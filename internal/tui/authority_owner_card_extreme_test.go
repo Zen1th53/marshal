@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -170,6 +171,62 @@ func ownerAnswer(card boardmodel.InboxItem, allow bool) inbox.Decision {
 	return d
 }
 
+// pollQueue routes what is queued once, as the permission loop does.
+func pollQueue(t *testing.T, w *Workspace) {
+	t.Helper()
+	for _, queued := range w.permissions.queue.Take(false) {
+		if !w.routeBuildPermission(t.Context(), queued) {
+			t.Fatalf("%s fell through to a second card", queued.Object)
+		}
+	}
+}
+
+// The owner can also decide a memory in the memory review. A request about it
+// then never becomes a card, and an open card goes away.
+func TestMemoryDecidedElsewhereLeavesNoCard(t *testing.T) {
+	for _, allow := range []bool{true, false} {
+		for _, open := range []bool{false, true} {
+			t.Run(fmt.Sprintf("allow=%v/card open=%v", allow, open), func(t *testing.T) {
+				w, rt, _ := boardWithNativeChat(t)
+				req := permission.Request{Kind: "memory", Object: ownerCardMemory(t, w), Scope: "this project", Who: "worker-1", Reason: "keep the convention"}
+				if err := w.queuePermissionChecked(req); err != nil {
+					t.Fatal(err)
+				}
+				pollQueue(t, w)
+				if open {
+					expireDelivery(t, w, req)
+					pollQueue(t, w)
+					if len(w.boardInbox()) != 1 {
+						t.Fatal("no owner card")
+					}
+				}
+				rec, err := rt.Store().GetMemoryV2(t.Context(), w.projectID, req.Object)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if err := w.decidePermission(t.Context(), memoryPermission(rec), allow, "operator memory review"); err != nil {
+					t.Fatal(err)
+				}
+				if !open {
+					expireDelivery(t, w, req)
+				}
+				pollQueue(t, w)
+				if len(w.boardInbox()) != 0 || !w.permissions.queue.Empty() || len(w.permissions.outstanding) != 0 || len(w.permissions.build.pending) != 0 {
+					t.Fatalf("a decided memory still waits: %+v", w.boardInbox())
+				}
+				if decided, _ := recordedDecisions(t, rt, req.Object); len(decided) != 1 || decided[0].Data["allow"] != allow {
+					t.Fatalf("want the owner's one decision: %+v", decided)
+				}
+				w.mu.RLock()
+				defer w.mu.RUnlock()
+				if strings.Contains(w.state.LastOutput, "Nothing was allowed") {
+					t.Fatalf("a decided memory is reported as unanswered: %q", w.state.LastOutput)
+				}
+			})
+		}
+	}
+}
+
 // A memory review waits in the Marshal's inbox. A chat that runs but never
 // answers leaves it to the owner as one card after one finite window, with
 // one notice in the inbox. Time grants nothing.
@@ -203,13 +260,13 @@ func TestSilentChatLeavesMemoryReviewToTheOwner(t *testing.T) {
 			if !w.routeBuildPermission(t.Context(), req) {
 				t.Fatal("unanswered review not handled")
 			}
-			w.permissions.queue.Take(false)
 			// The same request arriving again adds nothing.
 			if err := w.queuePermissionChecked(req); err != nil {
 				t.Fatal(err)
 			}
+			pollQueue(t, w)
 			cards := w.boardInbox()
-			if len(cards) != 1 || cards[0].Request != req || !w.permissions.queue.Empty() || len(w.permissions.build.pending) != 0 || !w.permissions.outstanding[req.Key()] {
+			if len(cards) != 1 || cards[0].Request != req || len(w.permissions.build.pending) != 0 || !w.permissions.outstanding[req.Key()] {
 				t.Fatalf("want one owner card and nothing left with the Marshal: %+v", cards)
 			}
 			data, err := os.ReadFile(inboxPath(rt.ProjectRoot(), marshalInboxReader))
@@ -236,6 +293,10 @@ func TestSilentChatLeavesMemoryReviewToTheOwner(t *testing.T) {
 			want := model.MemoryRejected
 			if tc.allow {
 				want = model.MemoryDurable
+			}
+			pollQueue(t, w)
+			if len(w.boardInbox()) != 0 || !w.permissions.queue.Empty() || len(w.permissions.outstanding) != 0 {
+				t.Fatal("the answered card is still waiting")
 			}
 			rec, err = rt.Store().GetMemoryV2(t.Context(), w.projectID, req.Object)
 			if decided, _ := recordedDecisions(t, rt, req.Object); err != nil || rec.Lifecycle != want || len(decided) != 1 || decided[0].Data["allow"] != tc.allow {
@@ -303,18 +364,10 @@ func TestMemoryCardOfAChatEndsWithTheChat(t *testing.T) {
 				t.Fatal("not handled")
 			}
 			expireDelivery(t, w, req)
-			poll := func() {
-				t.Helper()
-				for _, queued := range w.permissions.queue.Take(false) {
-					if !w.routeBuildPermission(t.Context(), queued) {
-						t.Fatal("queued copy fell through to a second card")
-					}
-				}
-			}
-			poll()
-			poll()
+			pollQueue(t, w)
+			pollQueue(t, w)
 			w.requeueBoardInbox() // The owner hides the Board; the card must survive.
-			poll()
+			pollQueue(t, w)
 			cards := w.boardInbox()
 			if len(cards) != 1 || cards[0].Request != req || len(w.permissions.build.pending) != 0 {
 				t.Fatalf("want one owner card: %+v", cards)
@@ -333,9 +386,9 @@ func TestMemoryCardOfAChatEndsWithTheChat(t *testing.T) {
 				w.chatRestarted()
 				bindWorkspaceMCP(t, w)
 			}
-			poll()
-			poll()
-			if len(w.boardInbox()) != 0 || !w.permissions.queue.Empty() || len(w.permissions.outstanding) != 0 || len(w.permissions.build.pending) != 0 || len(w.permissions.build.chatCards) != 0 {
+			pollQueue(t, w)
+			pollQueue(t, w)
+			if len(w.boardInbox()) != 0 || !w.permissions.queue.Empty() || len(w.permissions.outstanding) != 0 || len(w.permissions.build.pending) != 0 || len(w.permissions.build.memoryCards) != 0 {
 				t.Fatalf("left behind: cards %+v, outstanding %v", w.boardInbox(), w.permissions.outstanding)
 			}
 			rec, err := w.store.GetMemoryV2(t.Context(), w.projectID, object)

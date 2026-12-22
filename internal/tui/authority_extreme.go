@@ -47,9 +47,9 @@ type buildPermissionState struct {
 	// ownerHeld holds project-contract requests: only the owner's Accept
 	// applies them, so they are never put to the Marshal as a decision.
 	ownerHeld map[string]permission.Request
-	// chatCards holds, by occurrence, the owner cards that end with the chat
-	// that proposed them (see chatCardPolled).
-	chatCards map[string]permission.Request
+	// memoryCards holds the open owner cards of memory reviews (see
+	// memoryCardPolled).
+	memoryCards map[string]permission.Request
 }
 type marshalDecisionRecord struct {
 	requestID string
@@ -107,7 +107,7 @@ func (w *Workspace) routeBuildPermission(ctx context.Context, req permission.Req
 		w.holdProjectContractForOwner(ctx, req)
 		return true
 	}
-	if w.chatCardPolled(ctx, req) {
+	if w.memoryCardPolled(ctx, req) {
 		return true
 	}
 	if marshalDecisionNeedsOwner(req) {

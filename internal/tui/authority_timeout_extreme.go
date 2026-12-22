@@ -193,11 +193,11 @@ func (w *Workspace) showOwnerCard(req permission.Request) bool {
 	if added {
 		w.permissions.inbox = append(w.permissions.inbox, req)
 	}
-	if req.Kind == "memory" && req.SourceLaunch != "" && req.SourceOccurrence != "" {
-		if w.permissions.build.chatCards == nil {
-			w.permissions.build.chatCards = map[string]permission.Request{}
+	if req.Kind == "memory" {
+		if w.permissions.build.memoryCards == nil {
+			w.permissions.build.memoryCards = map[string]permission.Request{}
 		}
-		w.permissions.build.chatCards[req.SourceOccurrence] = req
+		w.permissions.build.memoryCards[memoryCardID(req)] = req
 		w.permissions.queue.Add(req)
 	}
 	w.permissions.mu.Unlock()
@@ -213,9 +213,14 @@ func ownerSettlesMemory(req permission.Request) bool {
 }
 
 // holdUnansweredMemory ends the Marshal's review of a memory with one owner
-// card, or closes it when the chat that proposed it is over.
+// card, unless the memory was decided elsewhere or the chat that proposed it
+// is over.
 func (w *Workspace) holdUnansweredMemory(ctx context.Context, req permission.Request, id, provider string) {
 	const cause = "decision timeout"
+	if w.memoryDecided(ctx, req) {
+		w.dropMemoryRequest(req, req)
+		return
+	}
 	if w.settledProposalMCP(req) {
 		w.closeUnansweredRequest(ctx, req, id, provider, cause)
 		return
@@ -223,23 +228,60 @@ func (w *Workspace) holdUnansweredMemory(ctx context.Context, req permission.Req
 	w.holdUnansweredForOwner(ctx, req, id, provider, cause, 1)
 }
 
-// chatCardPolled handles the queued copy of an owner card for a memory the
-// Marshal chat itself proposed, and reports whether req is one. Such a
-// proposal ends with its chat, and no answer applies afterwards, so the card
-// is closed then instead of staying without a working answer. The occurrence
-// identifies the card, because a chat restart renames the queued copy.
-func (w *Workspace) chatCardPolled(ctx context.Context, req permission.Request) bool {
-	if req.Kind != "memory" || req.SourceOccurrence == "" {
+// memoryDecided reports whether the memory req asks about is no longer a
+// candidate: the owner also decides memory in the memory review.
+func (w *Workspace) memoryDecided(ctx context.Context, req permission.Request) bool {
+	if w.store == nil {
+		return false
+	}
+	rec, err := w.store.GetMemoryV2(ctx, w.projectID, req.Object)
+	return err == nil && rec.Lifecycle != model.MemoryCandidate
+}
+
+// memoryCardID names the owner card of a memory review. A proposal of the
+// Marshal chat is named by its occurrence, because a chat restart changes the
+// key of the queued copy.
+func memoryCardID(req permission.Request) string {
+	if req.SourceOccurrence != "" {
+		return req.SourceOccurrence
+	}
+	return req.Key()
+}
+
+// dropMemoryRequest takes a settled memory review and its card off every
+// list. queued is the queued copy of card.
+func (w *Workspace) dropMemoryRequest(card, queued permission.Request) {
+	key := card.Key()
+	w.permissions.mu.Lock()
+	delete(w.permissions.build.memoryCards, memoryCardID(card))
+	delete(w.permissions.build.redeliver, key)
+	delete(w.permissions.outstanding, key)
+	delete(w.permissions.outstanding, queued.Key())
+	w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key })
+	w.permissions.mu.Unlock()
+	if w.executionHost != nil {
+		w.executionHost.ResolvePermission(key)
+	}
+	w.requestRepaint()
+}
+
+// memoryCardPolled handles the queued copy of a memory review that is an owner
+// card, and reports whether req is one. The card stays until the owner
+// answers. It goes away when the memory was decided elsewhere, and is closed
+// when the Marshal chat that proposed the memory ended: no answer to such a
+// proposal applies afterwards.
+func (w *Workspace) memoryCardPolled(ctx context.Context, req permission.Request) bool {
+	if req.Kind != "memory" {
 		return false
 	}
 	w.permissions.mu.Lock()
-	card, ok := w.permissions.build.chatCards[req.SourceOccurrence]
+	card, ok := w.permissions.build.memoryCards[memoryCardID(req)]
 	w.permissions.mu.Unlock()
 	if !ok {
 		return false
 	}
-	ended := false
-	if w.store != nil {
+	decided, ended := w.memoryDecided(ctx, req), false
+	if req.SourceLaunch != "" && w.store != nil {
 		p, err := w.store.MCPProposal(ctx, w.projectID, req.SourceOccurrence)
 		ended = err == nil && (p.State == "expired" || p.State == "uncertain")
 	}
@@ -248,7 +290,7 @@ func (w *Workspace) chatCardPolled(ctx context.Context, req permission.Request) 
 	// The owner's answer clears the request; hiding the Board only takes the
 	// card out of the inbox for a moment.
 	waiting := w.permissions.outstanding[key] || w.permissions.outstanding[req.Key()]
-	if waiting && !ended {
+	if waiting && !decided && !ended {
 		if !slices.ContainsFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key }) {
 			w.permissions.inbox = append(w.permissions.inbox, card)
 		}
@@ -256,13 +298,10 @@ func (w *Workspace) chatCardPolled(ctx context.Context, req permission.Request) 
 		w.permissions.mu.Unlock()
 		return true
 	}
-	delete(w.permissions.build.chatCards, req.SourceOccurrence)
-	delete(w.permissions.outstanding, req.Key())
-	w.permissions.inbox = slices.DeleteFunc(w.permissions.inbox, func(p permission.Request) bool { return p.Key() == key })
 	w.permissions.mu.Unlock()
-	if waiting {
+	w.dropMemoryRequest(card, req)
+	if waiting && !decided {
 		w.closeUnansweredRequest(ctx, card, "", "", "the chat that proposed it ended")
-		w.requestRepaint()
 	}
 	return true
 }
