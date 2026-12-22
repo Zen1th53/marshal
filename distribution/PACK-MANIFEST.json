@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "ab17c35a4f10a9fcd5b393420959e1a29f33d0df38178f8188a199bc3f03acda",
-      "bytes": 224931
+      "sha256": "4678661e22dbebbc77bfbdef0f1faf21da330395898cf30fe1384388f7602006",
+      "bytes": 225662
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -571,8 +571,8 @@
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "774ed81528689598926ab0e94e0755dff8ded16d0f079c43f8691f5914effeb9",
-      "bytes": 52876
+      "sha256": "6d723b1a41c685a09639bb66cdf11790548d9ddf5461dac59620a05ea6b233f5",
+      "bytes": 53671
     },
     {
       "path": "docs/index.md",
@@ -3915,6 +3915,16 @@
       "bytes": 20141
     },
     {
+      "path": "internal/app/marshal_manual_merge_review_extreme_test.go",
+      "sha256": "d020e62d5a6f0ac5f1d3f2606507e38b662f83ee4b017c601c004eed8fab8b0b",
+      "bytes": 3967
+    },
+    {
+      "path": "internal/app/marshal_manual_merge_review_test.go",
+      "sha256": "4521721186beb4b01eef8ade8a76bc3a3186e57fdd3af227777af8f68045772e",
+      "bytes": 3402
+    },
+    {
       "path": "internal/app/marshal_manual_moved_branch_extreme_test.go",
       "sha256": "0c95c73b168e05d33638d786ba4a1aeff10868be4d9bb3afd11d00824ff881cf",
       "bytes": 14141
@@ -3971,8 +3981,8 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "eb2d24d6c8bea390ce7da6407becf0f3fbca19320961c24b60203db46e254dda",
-      "bytes": 90352
+      "sha256": "9d757a78a464e00a2af107364ed01b2db61c1a6e44666d1619dee8d0e4adad1d",
+      "bytes": 90227
     },
     {
       "path": "internal/app/marshal_manual_task_wall_test.go",
@@ -6233,6 +6243,11 @@
       "path": "internal/app/unconfined_test.go",
       "sha256": "968f3c911d93279b324cbe3c187c0d1d05287882df795e6d23fac7c5dc01198c",
       "bytes": 2458
+    },
+    {
+      "path": "internal/app/undelivered_work.go",
+      "sha256": "8f7422ae3a8d1fb2e70a5f12d73c4c2210d2232adc4e9a13b3db3c3f9e23b827",
+      "bytes": 3615
     },
     {
       "path": "internal/app/unexpected.txt",
@@ -9360,6 +9375,11 @@
       "bytes": 2742
     },
     {
+      "path": "internal/execution/stopped_lane_extreme_test.go",
+      "sha256": "7d8f85311ab40ac449056c8f90e7eedef1145019f2575098de18fd544539837d",
+      "bytes": 2811
+    },
+    {
       "path": "internal/execution/store.go",
       "sha256": "4ebb227b125edf6c6d44b00018a68775b13a43557ea15875d3119cf005971359",
       "bytes": 6961
@@ -10698,6 +10718,11 @@
       "path": "internal/marshal/task_state_test.go",
       "sha256": "651ebfa17e12bb327f2b2e487f19eaa54378e6e37d03efd6259e6cee3ab68f10",
       "bytes": 4332
+    },
+    {
+      "path": "internal/marshal/undelivered.go",
+      "sha256": "d9f2bc1e53163647cb06a3d985f84f29982679c12cfaa01f337c5e0db273091b",
+      "bytes": 1668
     },
     {
       "path": "internal/marshal/verifier_attribution_community.go",
@@ -16740,6 +16765,16 @@
       "bytes": 1480
     },
     {
+      "path": "internal/tui/chat_goal_orders.go",
+      "sha256": "31dfa546b01d6d939f9595b61132e5a8121c63c498aeffd5c49938bcebb67fdf",
+      "bytes": 7825
+    },
+    {
+      "path": "internal/tui/chat_goal_orders_test.go",
+      "sha256": "be2ae585ba3fa25657e7aed96909261ada4b3d42d665f16a0cf77e04fa631842",
+      "bytes": 2371
+    },
+    {
       "path": "internal/tui/chat_input_observe_test.go",
       "sha256": "0d700d9a1bc05b2573a34d5f7d62c1b61db4c3eadd4a61a12a2bbfcd4280db60",
       "bytes": 2389
@@ -16753,6 +16788,11 @@
       "path": "internal/tui/chat_live_claude_tmux_test.go",
       "sha256": "dfbb8232276e7c888a8db34011b2996751c4cc04424d6e4aca88a08522af4e92",
       "bytes": 5776
+    },
+    {
+      "path": "internal/tui/chat_manual_orders_test.go",
+      "sha256": "d50e53317494361e0a7cf5ebe01f0cdeb60da733b14f32a2b1d25140e7767cdc",
+      "bytes": 12246
     },
     {
       "path": "internal/tui/chat_mcp_reconnect.go",
@@ -16826,8 +16866,8 @@
     },
     {
       "path": "internal/tui/chat_sentence.go",
-      "sha256": "f90ba3cfd7f78f7ddd7b6c989555434b71e379b8bf7dde51efe544ad544bac66",
-      "bytes": 20799
+      "sha256": "e5fff807cf6ccdeaf7fe828671da43c91cac02d7880e094d23c505c926ce6530",
+      "bytes": 21607
     },
     {
       "path": "internal/tui/chat_slash.go",
