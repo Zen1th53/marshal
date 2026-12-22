@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
 // cardKinds is every constant decision… of the package: the kinds of cards.
@@ -134,6 +135,7 @@ func TestTheHostsQuestionsAreAnsweredInAnAttachedWindow(t *testing.T) {
 		t.Fatal(err)
 	}
 	host.readOldWorkers(t.Context(), host.runtime)
+	host.openNextCard(boardmodel.RunHead{ID: "one", Done: 1, Total: 1}, false)
 	s := host.v2CardState()
 	s.mu.Lock()
 	s.oldWorkers.read = true
@@ -151,10 +153,11 @@ func TestTheHostsQuestionsAreAnsweredInAnAttachedWindow(t *testing.T) {
 		}
 		return found[i], true
 	}
-	waitForCrashReport(t, "both questions", func() bool {
+	waitForCrashReport(t, "the questions", func() bool {
+		_, next := card(window, decisionNext)
 		_, records := card(window, decisionOldWorkers)
 		_, memories := card(window, decisionImportedMemories)
-		return records && memories
+		return next && records && memories
 	})
 
 	old, _ := card(stranger, decisionOldWorkers)

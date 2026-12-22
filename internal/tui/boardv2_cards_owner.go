@@ -65,7 +65,24 @@ func (w *Workspace) v2OwnerCards() []v2Decision {
 		// is clicked, not keyed.
 		enter = "click"
 	}
+	out := w.ownOwnerCards(enter, true)
+	if w.attachedWindow() {
+		for _, d := range w.attached.decisions() {
+			if ownerCardKind(d.kind) {
+				out = append(out, d)
+			}
+		}
+	}
+	return out
+}
+
+// ownOwnerCards are the owner cards that this Board raised itself. withUndo
+// also shows the undo that is being asked about here.
+func (w *Workspace) ownOwnerCards(enter string, withUndo bool) []v2Decision {
 	alert, prefix, armed, undo := w.guardPaint()
+	if !withUndo {
+		armed, undo = false, guardUndo{}
+	}
 	next, ask, req, change := w.currentNext(), w.currentAsk(), w.currentReq(), w.currentChange()
 	var out []v2Decision
 	for _, kind := range (ownerCardsOpen{guard: alert != nil, next: next != nil, ask: ask != nil, req: req != nil, change: change != nil}).kinds() {
@@ -80,13 +97,6 @@ func (w *Workspace) v2OwnerCards() []v2Decision {
 			out = append(out, requirementsDecision(*req, enter))
 		case decisionChange:
 			out = append(out, changeDecision(*change, w.changeRun(change.runID), enter))
-		}
-	}
-	if w.attachedWindow() {
-		for _, d := range w.attached.decisions() {
-			if ownerCardKind(d.kind) {
-				out = append(out, d)
-			}
 		}
 	}
 	return out
@@ -254,9 +264,8 @@ func changeDecision(c changeCard, run *marshal.Run, enter string) v2Decision {
 // ("later") while it waits, and the inbox still lists it.
 func (w *Workspace) handleV2OwnerKey(event KeyEvent, d v2Decision) bool {
 	var took bool
-	switch {
-	case w.attachedWindow() && (d.kind == decisionGuard || d.kind == decisionNext || d.kind == decisionChange):
-		took = w.handleHostedCardKey(event, d)
+	if w.attachedWindow() && carriedCard(d.kind) && w.handleHostedCardKey(event, d) {
+		return true
 	}
 	switch d.kind {
 	case decisionGuard:
