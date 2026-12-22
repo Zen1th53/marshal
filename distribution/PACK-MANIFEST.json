@@ -2130,6 +2130,16 @@
       "bytes": 5559
     },
     {
+      "path": "internal/app/control/settings_decisions.go",
+      "sha256": "6395fb50c6b0c0e8dd3bd4724050c01f40579bbd73f4bec96bf38f9fce1d9e5c",
+      "bytes": 4580
+    },
+    {
+      "path": "internal/app/control/settings_decisions_test.go",
+      "sha256": "fa9b2128af194323d46ea9993789d0c9caf1d805fb11aef2ecbdac97124aa71e",
+      "bytes": 2956
+    },
+    {
       "path": "internal/app/control_adapter.go",
       "sha256": "f621ee4df383f15f5a44f9fbc2fcf2b334f94d37842d045ba7a374470f3494df",
       "bytes": 5129
@@ -2161,8 +2171,18 @@
     },
     {
       "path": "internal/app/control_settings.go",
-      "sha256": "ba47e3246e13d7d837c3df8581a9cc466943bea2e736e2cf6508e7c28bcdd4e4",
-      "bytes": 3560
+      "sha256": "cfb818dd8a826d91ebabeed7cb31e17662f073825e9e7c7ff48b4e9541393cd9",
+      "bytes": 9496
+    },
+    {
+      "path": "internal/app/control_settings_decisions_test.go",
+      "sha256": "1603cc808ef896f3335976864958fd86acbf1f2968172833f4c748521f56e569",
+      "bytes": 9320
+    },
+    {
+      "path": "internal/app/control_settings_integrity_test.go",
+      "sha256": "5bddd917b9a81a421a4e8e2361da284c6485d87730db540cfd91348f85a0c2d4",
+      "bytes": 3100
     },
     {
       "path": "internal/app/control_settings_registry_test.go",
@@ -6226,13 +6246,13 @@
     },
     {
       "path": "internal/app/settings_observer.go",
-      "sha256": "72c857e2ecd8ecd37aa67e960eb55cd018ea15811c963eddab73d498891c8ea7",
-      "bytes": 30571
+      "sha256": "1370f7d135e5bad43d4d72507a296648170c74e391a6f4dcb013e1cb65156155",
+      "bytes": 31626
     },
     {
       "path": "internal/app/settings_observer_test.go",
-      "sha256": "7cba63431de4a70f3fe8e08d39b2b922e5303bc4b4230072e7cea1bc22023940",
-      "bytes": 36124
+      "sha256": "08df715180969b3625b7f1a42c062fe10c9f68a800b389cacdb46d1ef24520e5",
+      "bytes": 37427
     },
     {
       "path": "internal/app/settings_policy.go",
@@ -7726,13 +7746,13 @@
     },
     {
       "path": "internal/autolayer/decide/caps.go",
-      "sha256": "53de4c8b746658546bb98cd27265acd09ba8683336435870fa8fb73fdbf591b9",
-      "bytes": 9952
+      "sha256": "2b2340f39c15efc0a840dfc05799ab0dd9d9f98958a79e6af4fa469ede602aa1",
+      "bytes": 11164
     },
     {
       "path": "internal/autolayer/decide/caps_test.go",
-      "sha256": "066475d901ac2528888e01340ba3030cbd16b4cb012dd49a4e78e08d4aff2dc0",
-      "bytes": 14549
+      "sha256": "d7adf9a52d0cb20b16db7887ac0b2cb25fa770b86bf83cc8cc692bf5bb22e3b2",
+      "bytes": 16356
     },
     {
       "path": "internal/autolayer/decide/checks.go",
@@ -9656,8 +9676,8 @@
     },
     {
       "path": "internal/doctor/doctor.go",
-      "sha256": "677baa06731f217dac4bcb60772eee645bdf26b9846fe6429fbb29bf970ad8fe",
-      "bytes": 40325
+      "sha256": "ccc23c8e908f8930fb3712d6444ad9ca99eaa6f4bdfa3609236b9c63c43ad40c",
+      "bytes": 41432
     },
     {
       "path": "internal/doctor/doctor_test.go",
@@ -9673,6 +9693,11 @@
       "path": "internal/doctor/resources_row_test.go",
       "sha256": "b8cb2c114e6595ddb910752b88db5e5b24ed10b60def7e86664d9cfbdad5c3e3",
       "bytes": 2126
+    },
+    {
+      "path": "internal/doctor/settings_row_test.go",
+      "sha256": "290d3b48b612b5846711db0ace07d99cc115a8a1e3919aeba046be6765fad77b",
+      "bytes": 3284
     },
     {
       "path": "internal/egm/EGM.lock.json",
