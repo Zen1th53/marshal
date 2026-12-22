@@ -7851,8 +7851,8 @@
     },
     {
       "path": "internal/chattransport/process_unix_test.go",
-      "sha256": "4c7551bd771ab7c3fabcd8a343614eb10d50d79d8b4793b01fd10a167f091134",
-      "bytes": 4737
+      "sha256": "909ed6c13fa44ab18ce44c31e8eb10480c41f1045d4e0bc5cbe76446bcad3246",
+      "bytes": 6087
     },
     {
       "path": "internal/chattransport/selector.go",
@@ -7906,8 +7906,8 @@
     },
     {
       "path": "internal/chattransport/transport.go",
-      "sha256": "7e43e44a75bf3eedd96e8e3e5d58d4e0ec82c3a1682567893b6bccccf12ad681",
-      "bytes": 13413
+      "sha256": "d1c6a7dce4149b76953793937221659d9a66cf0d4d8ef0fb26a28eb5aefd53cb",
+      "bytes": 13504
     },
     {
       "path": "internal/cli/adapter_observe.go",
@@ -12621,8 +12621,8 @@
     },
     {
       "path": "internal/processgroup/session_unix_test.go",
-      "sha256": "00642cfd87960f1000d7c32d4c72ccaa7d2eb5b6a4a1a396419eebf07b4ee6d4",
-      "bytes": 9418
+      "sha256": "8da74240a79793e27924fb12a5e51f338bfb7dbc827f1d77441c923c6140c463",
+      "bytes": 9419
     },
     {
       "path": "internal/processgroup/starter.go",
