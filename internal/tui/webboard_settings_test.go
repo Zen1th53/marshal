@@ -113,9 +113,20 @@ func TestWebSettingRejectsStaleRevisionAndLockedKey(t *testing.T) {
 		if cap.Op != "settings/set" {
 			continue
 		}
-		d, err := settingscatalog.Find(cap.Target.ID)
-		if err != nil || d.LockReason != "" {
-			t.Fatal(cap)
+		keys := []string{cap.Target.ID}
+		if cap.Target.ID == settingPinKey {
+			// The pin has its own writer. It takes no locked setting either.
+			keys = nil
+			for _, row := range cap.Values {
+				keys = append(keys, pinnedKeys(row)...)
+			}
+		} else if cap.Target.ID == settingscatalog.ReadClaudeLimitsKey {
+			continue // A user setting with its own writer.
+		}
+		for _, key := range keys {
+			if d, err := settingscatalog.Find(key); err != nil || d.LockReason != "" {
+				t.Fatal(key, cap)
+			}
 		}
 	}
 	a.Command.RequestID = "10112233445566778899aabbccddeeff"

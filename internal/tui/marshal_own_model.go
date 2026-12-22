@@ -558,6 +558,10 @@ func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingsca
 		default:
 			r.Source = "no choice for " + own.name
 		}
+		if choice == "" {
+			// The value was set for another provider. The pin holds for all.
+			note = strings.ReplaceAll(note, "pinned: you set this value", "pinned: you decide this setting")
+		}
 		if noted && own.notApplicable == "" && !own.unread {
 			r.Source += " · " + note
 		}
