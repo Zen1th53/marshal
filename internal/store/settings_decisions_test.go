@@ -286,6 +286,33 @@ func TestSettingDecisionRefusesWhatDoesNotBelong(t *testing.T) {
 	}
 }
 
+func TestSettingDecisionAcceptsRealNames(t *testing.T) {
+	s := openTestStore(t)
+	d := syntheticDecision("1")
+	var err error
+	if d.RunID, err = model.NewID("RUN-"); err != nil {
+		t.Fatal(err)
+	}
+	if d.AttemptID, err = model.NewID("ATTEMPT-"); err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range settingscatalog.Catalogue() {
+		switch row.Key {
+		case settingscatalog.WorkerTestCommandKey, settingscatalog.WorkerCommandsKey, settingscatalog.WorkerDirsKey:
+			continue
+		}
+		d.Key = row.Key
+		if _, recorded, err := s.RecordSettingDecision(t.Context(), "p", d); err != nil || !recorded {
+			t.Errorf("%s: recorded %v, %v", row.Key, recorded, err)
+		}
+	}
+	d.Scope = "user"
+	for _, key := range []string{"thermal-trigger", "web-auto-open", settingscatalog.CodexHomeKey, settingscatalog.CrashReportsKey} {
+		d.Key = key
+		recordDecision(t, s, d, true)
+	}
+}
+
 // fillDecisions puts copies of the first record at 2..through.
 func fillDecisions(t *testing.T, s *Store, through int64) {
 	t.Helper()
