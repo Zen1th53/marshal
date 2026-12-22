@@ -6,6 +6,8 @@
 // previewTeam(capability, button, status) owns preview, confirmation and
 // receipts. refreshLimits(button, status) owns the explicit read. Both can
 // return promises and put owner-safe feedback in their local status node.
+import "./console-marks.js";
+
 const percent = value => Number.isFinite(value) && value >= 0 && value <= 100;
 const known = value => Number.isSafeInteger(value) && value >= 0;
 const join = (...parts) => parts.filter(Boolean).join(" · ");
@@ -142,13 +144,14 @@ function account(quota, many, now) {
   const absent = quota.state === "not installed";
   const stale = staleAccount(quota, now);
   const read = age(Date.parse(quota.readAt), now);
+  const unknown = consoleMarks.unknown.glyph + " " + consoleMarks.unknown.word;
   let state = label(quota.state);
   if (absent) state = quota.state;
-  else if (stale) state = "Unknown: stale" + (read ? ", read " + read : "");
-  else if (expired) state = room ? "Unknown: awaiting new reading" : "Awaiting new reading";
+  else if (stale) state = unknown + ": stale" + (read ? ", read " + read : "");
+  else if (expired) state = room ? unknown + ": awaiting new reading" : "Awaiting new reading";
   else if (room?.state === "limited") state = join("Limit reached", back > now && "back " + resetTime(back, now));
   else if (room?.state === "room") state = "Has room now";
-  else if (room) state = join("Unknown", ["not signed in", "not checked"].includes(state) && state);
+  else if (room) state = join(unknown, ["not signed in", "not checked"].includes(state) && state);
   else if (quota.state === "out") state = "Limit reached";
 
   // The Board marks the driving window. Never predict consumption from a reset date.

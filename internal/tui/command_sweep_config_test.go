@@ -239,22 +239,22 @@ printf 'CONFIG-DOCTOR-ARGV\n'
 		t.Fatal(err)
 	}
 	project := initProject(t, bin)
-	for _, line := range []string{"/doctor codex", "/doctor provider"} {
+	for _, line := range []string{"/codex doctor --all"} {
 		t.Run(line, func(t *testing.T) {
 			s := startFrozenTUIInProject(t, 50, 180, bin, project, "tui")
 			s.send(line)
 			s.send("\x1b")
 			s.send("\r")
 			s.mustSee("CONFIG-DOCTOR-ARGV")
-			s.mustSee("codex doctor has ended.")
+			s.mustSee("codex doctor --all has ended.")
 			data, err := os.ReadFile(logPath)
 			if err != nil {
 				t.Fatal(err)
 			}
 			argv := strings.Split(strings.TrimSpace(string(data)), "\n")
-			// Native briefing may add flags; the command tail must be doctor alone.
-			if len(argv) == 0 || argv[len(argv)-1] != "doctor" {
-				t.Fatalf("alias forwarded as extra native argument: %q", argv)
+			// Native briefing may add flags before the command.
+			if len(argv) < 2 || argv[len(argv)-2] != "doctor" || argv[len(argv)-1] != "--all" {
+				t.Fatalf("Codex's own report was not asked for: %q", argv)
 			}
 		})
 	}
@@ -363,7 +363,7 @@ func TestCommandSweepConfigAuthority(t *testing.T) {
 		t.Fatal("malformed model changed preference")
 	}
 	for _, line := range []string{"/doctor codex", "/doctor provider"} {
-		sweepWorkRun(t, ws, line, "CODEX DOCTOR DIAGNOSTICS")
+		sweepWorkRun(t, ws, line, "Codex doctor: 2 checks")
 	}
 	for _, line := range []string{"/search", "/search on", "/search off", "/search enable", "/search disable", "/search true", "/search false"} {
 		sweepWorkRun(t, ws, line, "")

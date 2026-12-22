@@ -495,7 +495,7 @@ func TestCommandSweepAgentsClaudeManagementHeadless(t *testing.T) {
 type sweepAgentsDoctorAuthority struct{ *fakeAuthority }
 
 func (a *sweepAgentsDoctorAuthority) CodexDoctor(context.Context) (codex.DoctorReport, error) {
-	return codex.DoctorReport{OverallStatus: "failed", CheckCount: 2}, nil
+	return codex.DoctorReport{OverallStatus: "failed", CheckCount: 14, NeedAttention: 3, Attention: []string{"auth", "terminal"}, OtherAttention: 1}, nil
 }
 
 func TestCommandSweepAgentsHonestDiagnostics(t *testing.T) {
@@ -505,7 +505,7 @@ func TestCommandSweepAgentsHonestDiagnostics(t *testing.T) {
 	source.Authority = &sweepAgentsDoctorAuthority{fakeAuthority: auth}
 	ws.AttachControlSource(source)
 	out := sweepAgentExecute(t, ws, "/codex doctor")
-	if strings.Contains(out, "checks passed") || !strings.Contains(out, "checks reported") || !strings.Contains(out, "FAILED") {
+	if !strings.Contains(out, "Codex doctor: 3 of 14 need attention: auth, terminal, and 1 Marshal does not know") {
 		t.Fatal(out)
 	}
 	// A successful but empty provider response is not one feature flag.
