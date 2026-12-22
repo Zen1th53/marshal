@@ -126,14 +126,12 @@ var excluded = map[string]bool{
 	"Inbox.Fallback":            true,
 	// The delivery evidence is projected into Console.Run only.
 	"NowLine.ManualDeliveryChecked": true,
-	// Collected for the status line and the Limits page; no page reads
-	// them yet.
-	"Board.Accounts":              true,
-	"ProviderLimits.ResetCredits": true,
-	"ProviderLimits.UsageAllowed": true,
-	"Marshal.Rate":                true,
-	"Marshal.RateSamples":         true,
-	"Lane.Rate":                   true,
+	// Sent as ProviderLimits.Room and in the resets texts, both worked out
+	// at the frame's own time. An account's id can be a path.
+	"Board.Accounts": true,
+	// The Console status has the speed to show, not the samples behind it.
+	"Marshal.Rate":        true,
+	"Marshal.RateSamples": true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in
@@ -146,6 +144,9 @@ func TestFrameMapsEveryField(t *testing.T) {
 		reflect.TypeOf(vm.DecisionIdentity{}): reflect.TypeOf(Attention{}),
 		reflect.TypeOf(vm.Attention{}):        reflect.TypeOf(Attention{}),
 		reflect.TypeOf(vm.ConsoleStatus{}):    reflect.TypeOf(ConsoleStatus{}),
+		reflect.TypeOf(vm.LimitsStatus{}):     reflect.TypeOf(LimitsStatus{}),
+		reflect.TypeOf(vm.ResetsStatus{}):     reflect.TypeOf(ResetsStatus{}),
+		reflect.TypeOf(vm.ResetsBeside{}):     reflect.TypeOf(ResetsBeside{}),
 		// These fields use the view model types on the wire.
 		reflect.TypeOf(vm.LimitReset{}):         reflect.TypeOf(vm.LimitReset{}),
 		reflect.TypeOf(vm.Thread{}):             reflect.TypeOf(Thread{}),
@@ -497,6 +498,24 @@ var retained = map[string]string{
 	"ConsoleStatus.coreCopyNotice": "nonblocking changed project copy notice for Console",
 	"ConsoleStatus.limitsStale":    "freshness of the Marshal's limits for Console",
 
+	// The status line draws its own limits text until it reads these.
+	"ConsoleStatus.rate":          "model speed for the Console status line",
+	"LimitsStatus.medium":         "limits text without reset times, for a narrower line",
+	"LimitsStatus.short":          "the tighter window alone, for the narrowest line",
+	"LimitsStatus.timed":          "whether the full limits text has a reset time, which picks the resets text",
+	"LimitsStatus.reset5h":        "moves the 5-hour countdown in the full limits text",
+	"LimitsStatus.resetWk":        "moves the weekly countdown in the full limits text",
+	"ResetsStatus.medium":         "who resets next without the time of day",
+	"ResetsStatus.short":          "who resets next at the narrowest width",
+	"ResetsStatus.besideLimits":   "who resets next beside a limits text that has the time",
+	"ResetsBeside.medium":         "that text without the time of day",
+	"ResetsBeside.short":          "that text at the narrowest width",
+	"Lane.rate":                   "speed of the lane's last finished task",
+	"ProviderLimits.resetCredits": "limit resets left to use, for the Limits page",
+	"ProviderLimits.usageAllowed": "the provider's own word on ordinary use, behind an unknown room",
+	"AccountRoom.returnsAt":       "when a limited account is back, for the Limits page",
+	"AccountRoom.resetsNext":      "which of several accounts is back first, for the Limits page",
+
 	"Frame.thread":              "optional conversation snapshot pending an authorized replay source",
 	"Thread.resync":             "warn the conversation view about gaps in replay",
 	"Thread.turns":              "ordered rows for the optional conversation view",
@@ -682,8 +701,8 @@ func TestConsoleFrame(t *testing.T) {
 	b := vm.Board{
 		Top:      vm.TopBar{WorkMode: "manual", Inbox: 3, Built: 2, Failed: 1},
 		Decision: &vm.Decision{Kind: "ask"},
-		Plan:     vm.Plan{Total: 4, TokensKnown: true},
-		Marshal:  vm.Marshal{ContextWindow: 100, ContextPct: 0, LimitsStale: true},
+		Plan:     vm.Plan{Total: 4, TokensKnown: true, Tokens: 900},
+		Marshal:  vm.Marshal{ContextWindow: 100, ContextPct: 0, ContextUsed: 12, LimitsStale: true},
 		System:   vm.System{ThermalGuard: true},
 	}
 	body, err := encodeFrame(FromBoard(b))
@@ -701,7 +720,7 @@ func TestConsoleFrame(t *testing.T) {
 	}
 	s := c.Status
 	if s.Tasks == nil || *s.Tasks != (TaskProgress{Total: 4, Built: 2, Failed: 1}) || s.ContextPct == nil || *s.ContextPct != 0 ||
-		s.Tokens == nil || *s.Tokens != 0 || !s.LimitsStale || !s.ThermalGuard {
+		s.Tokens == nil || *s.Tokens != 12 || f.Plan.Tokens != 900 || !s.LimitsStale || !s.ThermalGuard {
 		t.Fatalf("lost status facts: %+v", s)
 	}
 	if FromBoard(vm.Board{}).Console != nil {

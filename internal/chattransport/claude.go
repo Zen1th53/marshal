@@ -118,7 +118,7 @@ func (c *Claude) spawnLocked() error {
 	}
 	c.gen++
 	c.proc = proc
-	go c.read(c.ctx, proc, c.gen)
+	go c.read(c.ctx, proc, c.gen, usage.NewClaudeTurns(c.sessionID))
 	return nil
 }
 
@@ -277,10 +277,10 @@ func (c *Claude) emit(ctx context.Context, e Event) {
 	}
 }
 
-func (c *Claude) read(ctx context.Context, proc Process, gen int) {
+func (c *Claude) read(ctx context.Context, proc Process, gen int, turns *usage.ClaudeTurns) {
 	sc := bufio.NewScanner(proc.Stdout())
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	var p claudeParser
+	p := claudeParser{turns: turns}
 	for sc.Scan() {
 		for _, e := range p.parse(sc.Bytes()) {
 			c.mu.Lock()
@@ -333,7 +333,10 @@ func (c *Claude) read(ctx context.Context, proc Process, gen int) {
 // claudeParser turns stream-json lines into Events. It keeps the message
 // being streamed so deltas name the message they belong to.
 // claudeParser implements the stream-json v1 contract selected by ClaudeRange.
-type claudeParserV1 struct{ message string }
+type claudeParserV1 struct {
+	message string
+	turns   *usage.ClaudeTurns // the process's reply speed; nil measures nothing
+}
 
 // claudeParser selects the qualified stream contract.
 type claudeParser = claudeParserV1
@@ -374,6 +377,7 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 	}
 	// Claude reports its limits only in this stream now; keep the latest.
 	usage.RecordClaudeRateLimit(line)
+	p.turns.Record(line)
 	var l claudeLine
 	if json.Unmarshal(line, &l) != nil {
 		log.Printf("claude events v1: malformed event")

@@ -56,7 +56,7 @@ func Accounts(limits []ProviderLimits, now time.Time) []AccountRoom {
 	var out []AccountRoom
 	folders := map[string][]string{} // the home folders of each provider's accounts, in their order
 	for _, l := range limits {
-		if l.Provider == "opencode" || l.State == LimitNotInstalled {
+		if l.Provider == "" || l.Provider == "opencode" || l.State == LimitNotInstalled {
 			continue
 		}
 		out = append(out, accountRoom(l, now))
@@ -384,19 +384,29 @@ func accountGroup(accounts []AccountRoom, engine string) []AccountRoom {
 // if it is limited, else its tighter window, the one the short limits
 // element shows.
 func resetText(a AccountRoom, tier StatusTier, now time.Time) (string, Tone) {
-	at, tone := a.Reset5h, ToneNone
-	switch {
-	case a.State == RoomLimited:
-		at, tone = a.ReturnsAt, ToneBad
-	case a.Stale:
-		return "", ToneNone
-	case a.UsedWk > a.Used5h:
-		at = a.ResetWk
-	}
+	at := a.nextReset()
 	if !at.After(now) {
 		return "", ToneNone
 	}
+	tone := ToneNone
+	if a.State == RoomLimited {
+		tone = ToneBad
+	}
 	return "resets " + resetTime(at, tier, now), tone
+}
+
+// nextReset is the reset time the resets element shows for a provider's only
+// account; zero when there is none to show.
+func (a AccountRoom) nextReset() time.Time {
+	switch {
+	case a.State == RoomLimited:
+		return a.ReturnsAt
+	case a.Stale:
+		return time.Time{}
+	case a.UsedWk > a.Used5h:
+		return a.ResetWk
+	}
+	return a.Reset5h
 }
 
 // resetTime is the time left until at, and at the full tier also the clock.

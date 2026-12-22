@@ -19,6 +19,7 @@ func (w *Workspace) boardV2() vm.Board {
 	b.Top.WorkMode, b.Top.ChooseWorkMode = settings.workMode, settings.chooseWorkMode
 	b.Top.ProviderHomeNotice = providerHomeNotice(w.providerHomeState())
 	w.collectV2Marshal(&b)
+	b.Accounts = vm.Accounts(b.Limits, b.Now)
 	w.collectV2Chat(&b)
 	w.collectV2CardsFrom(&b, in)
 	w.collectV2System(&b)

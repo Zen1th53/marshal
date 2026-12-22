@@ -1,6 +1,12 @@
 package vm
 
-import "github.com/Zen1th53/marshal/internal/marshal"
+import (
+	"math"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/usage"
+)
 
 // Console is derived from one snapshot. Attention selects existing detail on
 // that same Board, never an action, a revision or authority to answer.
@@ -52,12 +58,46 @@ type TaskProgress struct {
 // ConsoleStatus distinguishes missing measurements from measured zero.
 // Engine, model, clock and provider details remain on Marshal, Top and Limits.
 type ConsoleStatus struct {
-	Tasks          *TaskProgress
-	ContextPct     *int
-	Tokens         *int64
+	Tasks      *TaskProgress
+	ContextPct *int
+	// Tokens is the context size of the Marshal chat's last turn.
+	Tokens *int64
+	// Rate is the Marshal chat's speed as RateFigure gives it.
+	Rate           *int          `json:",omitempty"`
+	Limits         *LimitsStatus `json:",omitempty"`
+	Resets         *ResetsStatus `json:",omitempty"`
 	LimitsStale    bool
 	ThermalGuard   bool
 	CoreCopyNotice string `json:",omitempty"`
+}
+
+// LimitsStatus is the limits element at its three widths (LimitsText).
+type LimitsStatus struct {
+	Full, Medium, Short string
+	Stale               bool
+	// Timed is whether Full has a reset time in it. The other two never do.
+	Timed bool
+	// Reset5h and ResetWk are the times Full counts down to, so a client can
+	// keep the countdown moving; zero when Full has none for that window.
+	Reset5h, ResetWk time.Time
+}
+
+// ResetsStatus is the resets element at its three widths (ResetsText).
+type ResetsStatus struct {
+	Full, Medium, Short string
+	Tone                Tone
+	// BesideLimits replaces the texts above while the limits element is on
+	// the line at a width that has a reset time, so that no time is written
+	// twice; nil hides the element there.
+	BesideLimits *ResetsBeside
+	// At is the one time these texts count down to; zero when they have none.
+	At time.Time
+}
+
+// ResetsBeside is the resets element next to a limits element with a time.
+type ResetsBeside struct {
+	Full, Medium, Short string
+	Tone                Tone
 }
 
 func ProjectConsole(b Board) Console {
@@ -73,10 +113,12 @@ func ProjectConsole(b Board) Console {
 			Built: b.Top.Built, Failed: b.Top.Failed,
 		}
 	}
-	if b.Plan.TokensKnown && b.Plan.Tokens >= 0 {
-		tokens := b.Plan.Tokens
+	if b.Marshal.ContextUsed > 0 {
+		tokens := int64(b.Marshal.ContextUsed)
 		c.Status.Tokens = &tokens
 	}
+	c.Status.Rate = RateFigure(b.Marshal.Rate)
+	c.Status.Limits, c.Status.Resets = limitsStatus(b)
 	if pct := b.Marshal.ContextPct; b.Marshal.ContextWindow > 0 && pct >= 0 && pct <= 100 {
 		c.Status.ContextPct = &pct
 	}
@@ -84,6 +126,98 @@ func ProjectConsole(b Board) Console {
 	c.Status.ThermalGuard = b.System.ThermalGuard
 	c.Status.CoreCopyNotice = b.Home.ChangedCoreCopy.notice()
 	return c
+}
+
+// RateFigure is a speed in whole tokens per second; 0 is a measured speed
+// below one, shown as "<1". It is nil when there is no speed to show: none
+// was measured, or the figure cannot be one.
+func RateFigure(rate *float64) *int {
+	if rate == nil || !(*rate > 0 && *rate < 1e6) { // NaN fails both
+		return nil
+	}
+	n := 0
+	if *rate >= 1 {
+		n = int(math.Round(*rate))
+	}
+	return &n
+}
+
+// StatusNow is the time the status line counts from. Whole seconds, so that
+// a client that has the frame's own times gets the same countdown.
+func (b Board) StatusNow() time.Time {
+	return b.Now.Truncate(time.Second)
+}
+
+// limitsStatus is the limits and resets elements for the provider the
+// Marshal runs on; nil when nothing is known.
+func limitsStatus(b Board) (*LimitsStatus, *ResetsStatus) {
+	m := b.Marshal
+	if m.Provider == "" || b.Now.IsZero() {
+		return nil, nil
+	}
+	now := b.StatusNow()
+	// The account the Marshal runs on.
+	var account ProviderLimits
+	for _, l := range b.Limits {
+		if l.Provider == m.Provider && (l.Dispatch || account.Provider == "") {
+			account = l
+			if l.Dispatch {
+				break
+			}
+		}
+	}
+	signedOut := account.State == LimitNotSignedIn || account.State == LimitNotInstalled
+	var limits *LimitsStatus
+	if !signedOut {
+		m.LimitsStale = m.LimitsStale || account.Stale || account.Err != "" ||
+			!account.AsOf.IsZero() && now.Sub(account.AsOf) >= usage.FreshFor
+		full, timed := LimitsText(m, account.Rows, StatusFull, now, false)
+		if full != "" {
+			limits = &LimitsStatus{Full: full, Stale: m.LimitsStale, Timed: timed}
+			limits.Medium, _ = LimitsText(m, account.Rows, StatusMedium, now, false)
+			limits.Short, _ = LimitsText(m, account.Rows, StatusShort, now, false)
+			shown := func(window string, left int, resets []LimitReset) time.Time {
+				at, passed := plannerReset(account.Rows, window, left, resets, now)
+				if passed || left < 0 || left > 100 {
+					return time.Time{}
+				}
+				return at
+			}
+			limits.Reset5h = shown("5h", m.Limit5hPct, m.Limit5hResets)
+			limits.ResetWk = shown("weekly", m.WeeklyPct, m.WeeklyResets)
+		}
+	}
+
+	// From the readings, not from Board.Accounts: a kept Board can be shown
+	// again at a later time.
+	accounts := Accounts(b.Limits, now)
+	group := accountGroup(accounts, m.Provider)
+	if len(group) == 0 || len(group) == 1 && signedOut {
+		return limits, nil
+	}
+	texts := func(limitsTimed bool) (r ResetsBeside) {
+		r.Full, r.Tone = ResetsText(accounts, m.Provider, limitsTimed, StatusFull, now, false)
+		r.Medium, _ = ResetsText(accounts, m.Provider, limitsTimed, StatusMedium, now, false)
+		r.Short, _ = ResetsText(accounts, m.Provider, limitsTimed, StatusShort, now, false)
+		return r
+	}
+	alone, beside := texts(false), texts(true)
+	if alone.Full == "" {
+		return limits, nil
+	}
+	resets := &ResetsStatus{Full: alone.Full, Medium: alone.Medium, Short: alone.Short, Tone: alone.Tone}
+	if beside.Full != "" {
+		resets.BesideLimits = &beside
+	}
+	if len(group) == 1 {
+		resets.At = group[0].nextReset()
+	}
+	for _, a := range group {
+		if len(group) > 1 && a.ResetsNext {
+			resets.At = a.ReturnsAt
+		}
+	}
+	return limits, resets
 }
 
 // CoreCopy identifies a project mirror reported as changed by the runtime.
