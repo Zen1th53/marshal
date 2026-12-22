@@ -18336,8 +18336,8 @@
     },
     {
       "path": "internal/tui/board_typing_holes_test.go",
-      "sha256": "88de1a7e8aa0d7dcd82b96dbbde8ac306fc63442fe31c874dfa1cef08b5616d2",
-      "bytes": 14754
+      "sha256": "f76592b5aabefb446e674b42f0beeabfd7e5201a4dfd8168579ec16880dcd9ca",
+      "bytes": 14199
     },
     {
       "path": "internal/tui/board_typing_ported_test.go",
@@ -20396,8 +20396,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_turn_test.go",
-      "sha256": "d608590a8253b4f1a6c08853495e7d0f31fda68377c8926e31d5624f09d0f218",
-      "bytes": 15809
+      "sha256": "b048a152cb432d2498ed2156df219632362b6281588e3ee51bfc63f78f5e4d49",
+      "bytes": 15865
     },
     {
       "path": "internal/tui/marshal_mcp.go",
