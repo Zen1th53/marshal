@@ -35,14 +35,13 @@ func withChatHost(t *testing.T, w *Workspace) {
 func hostedFake(t *testing.T, w *Workspace) *fakeChatTransport {
 	t.Helper()
 	fake := newFakeChatTransport()
-	probe, transport, history := nativeChatProbe, nativeChatTransport, nativeChatHistoryDir
-	nativeChatProbe = func(context.Context, string, string) error { return nil }
-	nativeChatTransport = func(string) (chattransport.Transport, error) { return fake, nil }
+	standInProvider(t, func(string) (chattransport.Transport, error) { return fake, nil })
+	history := nativeChatHistoryDir
 	empty := t.TempDir()
 	nativeChatHistoryDir = func(string) (string, error) { return empty, nil }
 	t.Cleanup(func() {
 		w.stopNativeChat()
-		nativeChatProbe, nativeChatTransport, nativeChatHistoryDir = probe, transport, history
+		nativeChatHistoryDir = history
 	})
 	return fake
 }
@@ -53,7 +52,7 @@ func launchHostedFake(t *testing.T, w *Workspace) error {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = w.launchNativeChat(t.Context(), "codex", w.providerRoot(), "/opt/codex", nil, nil, dir, nil)
+	_, err = w.launchNativeChat(t.Context(), "codex", w.providerRoot(), "/opt/codex", marshalChatArgs(t, w, "codex"), nil, dir, nil)
 	return err
 }
 

@@ -246,7 +246,7 @@ func (t *NativeTaskDriver) begin(ctx context.Context, req driver.Request) (*nati
 	n.launches.Add(1)
 	launchCtx, cancel := context.WithCancel(ctx)
 	stopHost := context.AfterFunc(n.ctx, cancel)
-	task := &nativeTask{view: NativeTaskView{Record: NativeAgentRecord{Namespace: statepath.DirName, AttemptID: attemptID, StartedAt: time.Now().UTC(), ID: id, Role: "task", LaunchOrigin: NativeLaunchAutomated, TaskID: req.Task.PlanTaskID, Provider: req.Task.Worker, RunID: req.RunID, Label: "Task " + req.Task.PlanTaskID + " (" + req.Task.Worker + ")", Outcome: "working", Project: projectid.PathHash(opts.Root), Session: opts.Session}, Driver: t.inner}, options: opts, monitorDone: make(chan struct{}), launchDone: make(chan struct{}), cancel: cancel}
+	task := &nativeTask{view: NativeTaskView{Record: NativeAgentRecord{Namespace: statepath.DirName, AttemptID: attemptID, StartedAt: time.Now().UTC(), ID: id, Role: "task", LaunchOrigin: NativeLaunchAutomated, TaskID: req.Task.PlanTaskID, Provider: req.Task.Worker, RunID: req.RunID, Worktree: req.Worktree, Label: "Task " + req.Task.PlanTaskID + " (" + req.Task.Worker + ")", Outcome: "working", Project: projectid.PathHash(opts.Root), Session: opts.Session}, Driver: t.inner}, options: opts, monitorDone: make(chan struct{}), launchDone: make(chan struct{}), cancel: cancel}
 	launch := &nativeTaskLaunch{t: t, task: task, req: req, driver: t.inner, stopHost: stopHost}
 	if previous != nil {
 		// An explicit continuation after Wait is the same attempt, so it keeps

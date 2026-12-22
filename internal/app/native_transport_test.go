@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -43,9 +44,19 @@ func (f *nativeTransportFixture) SessionID() string { return f.session.SessionID
 
 func (f *nativeTransportFixture) Permissions() <-chan chattransport.PermissionAsk { return nil }
 
-func (f *nativeTransportFixture) launch(session chattransport.Session, cleanup func()) HostChatLaunch {
-	return HostChatLaunch{Provider: "provider", Session: session, Cleanup: cleanup,
-		Driver: TransportDriver("provider", func(string) (chattransport.Transport, error) { return f, nil })}
+func (f *nativeTransportFixture) launch(t *testing.T, env []string, session string, cleanup func()) HostChatLaunch {
+	l := marshalTestLaunch(t, sessiontest.TransportDriver("claude", func(string) (chattransport.Transport, error) { return f, nil }))
+	l.Env, l.ProviderSession, l.Cleanup = env, session, cleanup
+	return l
+}
+
+// marshalTestLaunch is a launch of the Marshal on Claude whose driver is a
+// stand-in.
+func marshalTestLaunch(t *testing.T, driver chattransport.DriverFactory) HostChatLaunch {
+	t.Helper()
+	t.Cleanup(SetHostDriverForTest(func(string) chattransport.DriverFactory { return driver }))
+	return HostChatLaunch{HostLaunch: HostLaunch{Provider: "claude", Binary: "/provider",
+		Args: []string{"--permission-mode", "manual", "--restricted", "--tools", "Read,Glob,Grep,Edit,Write"}}}
 }
 
 func nativeTestHost(t *testing.T) *ExecutionHost {
@@ -71,9 +82,9 @@ func TestNativeChatHasOneProcessForEveryView(t *testing.T) {
 	h := nativeTestHost(t)
 	n := h.NativeTransport()
 	fixture := &nativeTransportFixture{events: make(chan chattransport.Event, 8)}
-	session := chattransport.Session{Binary: "/provider", Dir: t.TempDir(), Args: []string{"--model", "selected", "literal argument"}, Env: []string{"ENV=value", "EXTRA=literal value"}, SessionID: "saved-session"}
 	var cleanup atomic.Int32
-	launch := fixture.launch(session, func() { cleanup.Add(1) })
+	launch := fixture.launch(t, []string{"ENV=value", "EXTRA=literal value"}, "saved-session", func() { cleanup.Add(1) })
+	session := chattransport.Session{Binary: "/provider", Dir: h.runtime.ProjectRoot(), Args: launch.Args, Env: launch.Env, SessionID: "saved-session"}
 	caller, cancel := context.WithCancel(t.Context())
 	first, fresh, err := h.LaunchNativeChat(caller, launch)
 	if err != nil || !fresh {
@@ -110,7 +121,7 @@ func TestNativeChatHasOneProcessForEveryView(t *testing.T) {
 		t.Fatalf("%d starts and %d sends", fixture.starts.Load(), fixture.sends.Load())
 	}
 	other := launch
-	other.Provider = "other"
+	other.Provider = "codex"
 	if _, _, err := h.LaunchNativeChat(t.Context(), other); !errors.Is(err, model.ErrConflict) {
 		t.Fatalf("provider replacement: %v", err)
 	}
@@ -120,7 +131,7 @@ func TestNativeChatHasOneProcessForEveryView(t *testing.T) {
 	if fixture.closes.Load() != 1 || cleanup.Load() != 1 || fixture.ctx.Err() == nil {
 		t.Fatal("host did not close its process and launch resources exactly once")
 	}
-	if _, err := n.NativeChat("provider"); !errors.Is(err, os.ErrClosed) {
+	if _, err := n.NativeChat("claude"); !errors.Is(err, os.ErrClosed) {
 		t.Fatalf("closed host: %v", err)
 	}
 }
@@ -130,7 +141,7 @@ func TestNativeTransportShutdownCancelsInFlightLaunch(t *testing.T) {
 	entered := make(chan struct{})
 	fixture := &nativeTransportFixture{events: make(chan chattransport.Event), start: func(ctx context.Context) error { close(entered); <-ctx.Done(); return ctx.Err() }}
 	result := make(chan error, 1)
-	launch := fixture.launch(chattransport.Session{Dir: t.TempDir()}, nil)
+	launch := fixture.launch(t, nil, "", nil)
 	go func() {
 		_, _, err := h.LaunchNativeChat(t.Context(), launch)
 		result <- err
@@ -153,7 +164,7 @@ func TestNativeTransportCanceledAdmissionDoesNotLaunch(t *testing.T) {
 	fixture := &nativeTransportFixture{}
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
-	if _, _, err := h.LaunchNativeChat(ctx, fixture.launch(chattransport.Session{}, nil)); !errors.Is(err, context.Canceled) {
+	if _, _, err := h.LaunchNativeChat(ctx, fixture.launch(t, nil, "", nil)); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
 	if fixture.starts.Load() != 0 {
@@ -230,5 +241,38 @@ func TestNativeModelProbeShutdownJoinsProvider(t *testing.T) {
 	}
 	if _, found := host.CurrentModel(t.Context(), "provider"); found || calls.Load() != 1 {
 		t.Fatal("closed host admitted another provider probe")
+	}
+}
+
+// A conversation never goes on with the rights of the other work mode.
+func TestMarshalNeverKeepsTheRightsOfTheOtherMode(t *testing.T) {
+	if hostEdition() != hostEditionDefault {
+		t.Skip("only the default edition frees the Marshal")
+	}
+	h := nativeTestHost(t)
+	fixture := &nativeTransportFixture{events: make(chan chattransport.Event)}
+	launch := fixture.launch(t, nil, "", nil)
+	launch.Free, launch.Args = true, nil
+	open, _, err := h.LaunchNativeChat(t.Context(), launch)
+	if err != nil || !open.HasRightsOf(true) || open.HasRightsOf(false) {
+		t.Fatalf("the free Marshal: %v", err)
+	}
+	confined := fixture.launch(t, nil, "", nil)
+	if _, _, err := h.LaunchNativeChat(t.Context(), confined); !errors.Is(err, ErrOtherRights) {
+		t.Fatalf("a confined launch took over the free conversation: %v", err)
+	}
+	if err := h.NativeTransport().StopNativeChat(); err != nil {
+		t.Fatal(err)
+	}
+	if view, fresh, err := h.LaunchNativeChat(t.Context(), confined); err != nil || !fresh || !view.HasRightsOf(false) {
+		t.Fatalf("after the end: fresh=%v err=%v", fresh, err)
+	}
+	unsafe := confined
+	unsafe.Args = nil
+	if err := h.NativeTransport().StopNativeChat(); err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := h.LaunchNativeChat(t.Context(), unsafe); !errors.Is(err, model.ErrPolicyDenied) {
+		t.Fatalf("started without the settings that hold it back: %v", err)
 	}
 }

@@ -23,3 +23,7 @@ func (w *Workspace) recordProjectContractInstruction(context.Context, string, st
 func configureHostedWorkerDriver(d driver.Driver, _ string, _ func() app.NativeAgentRecord) driver.Driver {
 	return d
 }
+
+// marshalOwnToolNames is empty: in this edition the owner decides about every
+// tool of the Marshal.
+func (w *Workspace) marshalOwnToolNames(string) []string { return nil }

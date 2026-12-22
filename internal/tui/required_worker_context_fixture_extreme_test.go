@@ -5,14 +5,15 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"testing"
+	"time"
+
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/store"
-	"testing"
-	"time"
 )
 
 // The fixture accepts the exact current inventory through the real separate

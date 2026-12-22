@@ -969,7 +969,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 			dash = "-"
 		}
 		keys = v.chatKeysNote(dash)
-		if b.Top.Run != "" && !v.chatSlash {
+		if b.Top.Run != "" {
 			keys = "F11 to the Board, then ^K for more"
 		}
 	}

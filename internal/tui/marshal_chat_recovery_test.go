@@ -29,7 +29,7 @@ import (
 func recoveryChatWorkspace(t *testing.T) *Workspace {
 	isolateRequiredFixtureProviders(t)
 	t.Helper()
-	setupFakeTmux(t)
+	signedIn(t)
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0755); err != nil {
 		t.Fatal(err)
@@ -38,13 +38,10 @@ func recoveryChatWorkspace(t *testing.T) *Workspace {
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
 	// Governed workers mask the socket's parent directory. Give the fake
 	// server its own directory so that mask leaves the provider fixtures visible.
-	t.Setenv("TMUX", filepath.Join(t.TempDir(), "default")+",1,0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 	_, w, _ := acceptanceWorkspace(t)
 	checkRoleFixture(t, w, "codex", "codex-cli 0.159.2")
-	cleanupTmuxWorkspace(t, w)
-	w.tmuxSession, w.tmuxMarshalWin, w.tmuxPath = fixtureTmuxNamespace(t, w.providerRoot()), statepath.Name, "tmux"
-	w.tmuxActiveWins = make(map[string]*activeTmuxAgent)
+	stopWorkspaceWatchers(t, w)
 	if err := saveDefaultProvider(w.providerRoot(), "codex"); err != nil {
 		t.Fatal(err)
 	}

@@ -258,7 +258,7 @@ func (w *Workspace) queuePermissionChecked(req permission.Request) error {
 		return nil
 	}
 	// Without a terminal there is no decision surface. Keep requests pending;
-	// InitTmux starts the queue after publishing the terminal identity.
+	// OpenBoard starts the queue after publishing the terminal identity.
 	if w.permissions.ready {
 		w.permissions.running = true
 		w.startBackground(context.Background(), w.runPermissionQueue)

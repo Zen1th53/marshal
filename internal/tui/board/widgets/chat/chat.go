@@ -66,6 +66,7 @@ var asciiSpinner = []string{"|", "/", "-", "\\"}
 
 // Header is the chat's first row.
 type Header struct {
+	Name     string // who answers here; empty means the Marshal
 	Provider string // codex, claude …
 	Role     string // planner/reviewer
 	State    string // e.g. "plan v2 approved 13:41" or "starting"
@@ -370,14 +371,18 @@ func (v *View) Render(width, height int, st Style) (lines []string, cursorRow, c
 
 func (v *View) headerLine(width int, st Style) string {
 	g := st.glyphs()
-	parts := []string{apply(st.Title, "MARSHAL")}
+	name := "MARSHAL"
+	if v.header.Name != "" {
+		name = clean(v.header.Name)
+	}
+	parts := []string{apply(st.Title, name)}
 	var meta []string
 	for _, s := range []string{v.header.Provider, v.header.Role, v.header.State} {
 		if s = clean(s); s != "" {
 			meta = append(meta, s)
 		}
 	}
-	text := "MARSHAL"
+	text := name
 	if len(meta) > 0 {
 		m := strings.Join(meta, " "+g.sep+" ")
 		parts = append(parts, apply(st.Dim, m))
@@ -417,6 +422,9 @@ func (v *View) transcript(width int, st Style, g glyphs) []string {
 					out = append(out, "")
 				}
 				name := string(speaker)
+				if speaker == Marshal && v.header.Name != "" {
+					name = clean(v.header.Name)
+				}
 				label := apply(st.You, name)
 				if speaker == Marshal {
 					label = apply(st.Marshal, name)

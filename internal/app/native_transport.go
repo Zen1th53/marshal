@@ -3,12 +3,11 @@ package app
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"strings"
 	"sync"
 
-	"github.com/Zen1th53/marshal/internal/chattransport"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/workerenv"
@@ -45,19 +44,14 @@ type nativeConversation struct {
 	cleanup  func()
 }
 
-// HostChatLaunch is a prepared start of the Marshal's conversation.
+// HostChatLaunch is a prepared start of the Marshal's conversation. The table of
+// providers decides what comes of it, so its ID and Role are not read.
 type HostChatLaunch struct {
+	HostLaunch
 	// Conversation is the host's ID of the conversation that was open last, or
-	// empty. It is continued only when Session continues the same session of the
-	// provider, or when that conversation has no session yet.
+	// empty. It is continued only when ProviderSession continues the same session
+	// of the provider, or when that conversation has no session yet.
 	Conversation string
-	Provider     string
-	Driver       chattransport.DriverFactory
-	Session      chattransport.Session
-	// Again is the owner's word to try once more what the provider refused or a
-	// crash cut off; see ErrNotContinued.
-	Again   bool
-	Secrets func() []string // values to mask in what is kept; can be nil
 	// Cleanup removes what the provider process was started with. It is called
 	// once, after the conversation has ended.
 	Cleanup func()
@@ -85,7 +79,7 @@ func (n *NativeTransport) NativeChat(provider string) (*HostChat, error) {
 		n.forget(chat)
 		return nil, model.ErrNotFound
 	}
-	if chat.provider != provider {
+	if chat.provider != providerspec.Canonical(provider) {
 		return nil, model.ErrConflict
 	}
 	return newHostChat(chat.session), nil
@@ -108,6 +102,9 @@ func (n *NativeTransport) forget(chat *nativeConversation) {
 // view of it. While it is open, another launch returns a view of the same one and
 // starts nothing. l.Cleanup is taken over only when fresh is true. The provider
 // belongs to the host and goes on when ctx ends.
+//
+// ErrOtherRights: it runs with the rights of the other work mode. Nothing was
+// changed; the caller ends it before it launches again.
 func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) (chat *HostChat, fresh bool, err error) {
 	n := h.nativeTransport
 	n.chatMu.Lock()
@@ -115,24 +112,24 @@ func (h *ExecutionHost) LaunchNativeChat(ctx context.Context, l HostChatLaunch) 
 	if err := ctx.Err(); err != nil {
 		return nil, false, err
 	}
+	l.Provider, l.Role = providerspec.Canonical(l.Provider), HostRoleMarshal
 	if open, err := n.NativeChat(l.Provider); !errors.Is(err, model.ErrNotFound) {
+		if err == nil && !open.HasRightsOf(l.Free) {
+			_ = open.Close()
+			return nil, false, otherRights()
+		}
 		return open, false, err
-	}
-	if l.Driver == nil {
-		return nil, false, fmt.Errorf("%w: the conversation has no provider driver", model.ErrInvalid)
 	}
 	sessions, err := n.conversations(ctx, h)
 	if err != nil {
 		return nil, false, err
 	}
-	session, err := sessions.Open(ctx, HostSessionStart{
-		ID: sessions.continued(l), Provider: l.Provider, Session: l.Session, Secrets: l.Secrets, Again: l.Again,
-		Driver: func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-			fresh = true // not called for a conversation that already runs
-			return l.Driver(o)
-		},
-	})
+	l.ID = sessions.continued(l)
+	session, fresh, err := sessions.start(ctx, l.HostLaunch)
 	if err != nil {
+		if session != nil && fresh {
+			_ = sessions.CloseSession(session.ID())
+		}
 		return nil, false, err
 	}
 	n.mu.Lock()
@@ -171,7 +168,7 @@ func (n *NativeTransport) conversations(ctx context.Context, h *ExecutionHost) (
 func (s *HostSessions) continued(l HostChatLaunch) string {
 	id := ""
 	for _, c := range s.Conversations() {
-		if c.Provider != l.Provider || c.ProviderSession != l.Session.SessionID {
+		if c.Provider != l.Provider || c.ProviderSession != l.ProviderSession {
 			continue
 		}
 		if c.ID == l.Conversation {
@@ -251,14 +248,6 @@ func (n *NativeTransport) Close() error {
 	close(n.closeDone)
 	n.mu.Unlock()
 	return err
-}
-
-// ProbeNativeChat qualifies structured transport without starting a conversation.
-func ProbeNativeChat(ctx context.Context, provider, binary string) error {
-	return chattransport.Probe(ctx, provider, binary, nil)
-}
-func NewNativeChatTransport(provider string) (chattransport.Transport, error) {
-	return chattransport.New(provider, nil)
 }
 
 // NativeChatProcessEnv preserves briefing variables. A provider must not reach

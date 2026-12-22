@@ -12,6 +12,3 @@ internal/cli/control_centre_binary.go
 internal/cli/control_centre_supervision.go
 internal/cli/tui_cli.go
 internal/doctor/doctor.go
-internal/tui/native_codex.go
-internal/tui/tmux_native.go
-internal/tui/workspace.go

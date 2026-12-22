@@ -44,12 +44,6 @@ func (w *Workspace) chatStartupBlocksDelivery(string) bool { return true }
 
 var errOldChatWindow = errors.New("this chat was opened in its own window by an earlier version; close that window, then start the Marshal chat again")
 
-// captureChatStartup does not read an earlier version's chat window. The last
-// caller's change removes it.
-func (w *Workspace) captureChatStartup(context.Context, any, *string) (string, error) {
-	return "", errOldChatWindow
-}
-
 // startChatAfterWorkModeChoice starts the Marshal chat at launch, once a new
 // project's work mode is chosen.
 func (w *Workspace) startChatAfterWorkModeChoice(projectRoot string) {
@@ -82,7 +76,7 @@ func (w *Workspace) launchMarshalChatAtStart(ctx context.Context, projectRoot st
 		w.ensureMarshalChatAuto(projectRoot)
 	}
 	if w.runtime != nil && w.chatCanBeShown() && !w.attachedWindow() {
-		if _, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)); err != nil && ctx.Err() == nil && !isProviderAuthError(err) {
+		if _, err := w.marshalChat(ctx); err != nil && ctx.Err() == nil && !isProviderAuthError(err) {
 			if busyResuming(err) {
 				// The run is already being continued (the chat's own resume
 				// or the automatic one got there first): this second
@@ -101,7 +95,7 @@ func (w *Workspace) launchMarshalChatAtStart(ctx context.Context, projectRoot st
 
 // chatCanBeShown reports a screen on which Marshal can draw the chat.
 func (w *Workspace) chatCanBeShown() bool {
-	return w.terminal != nil && w.terminal.IsTerminal() || w.isTmuxActive()
+	return w.terminal != nil && w.terminal.IsTerminal()
 }
 
 // ensureMarshalChatAuto starts the Marshal chat unless one is open.
@@ -161,7 +155,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 	if err == nil {
 		env = plannerCodexEnv(append(providerHomeEnv(os.Getenv), env...), home)
 		w.noteMarshalWritesFor(provider, policy)
-		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceTmuxExecution, provider, projectRoot, policy)
+		decision := w.enforceMarshalLaunchConfinementFor(ctx, surfaceMarshalProcess, provider, projectRoot, policy)
 		env = append(env, marshalConfinementEnv(decision)...)
 	}
 	if err == nil {
@@ -228,15 +222,6 @@ func marshalChatCommand(binary string, args []string) []string {
 	}
 	cmd = append(cmd, noPromptSuggestionVar+"=false", binary)
 	return append(cmd, args...)
-}
-
-// restartMarshalChat and respawnMarshalChat never start a second provider in
-// or beside an earlier version's chat window. The last callers' changes
-// remove them.
-func (w *Workspace) restartMarshalChat(context.Context, any, string) error { return errOldChatWindow }
-
-func (w *Workspace) respawnMarshalChat(context.Context, any, string, bool) error {
-	return errOldChatWindow
 }
 
 // oldChatStillOpen refuses to start the chat while the window an earlier
@@ -468,22 +453,6 @@ func loadChatBinding(root string) chatBinding {
 		return chatBinding{RunID: binding.RunID, Sessions: binding.Sessions}
 	}
 	return binding
-}
-
-// saveChatBindingForAgent keeps the saved conversation bound to the current
-// run. Nothing of an earlier version's window is saved. The last caller's
-// change removes it.
-func (w *Workspace) saveChatBindingForAgent(root string, _ any) error {
-	m := w.marshalSession()
-	m.mu.Lock()
-	runID := m.runID
-	m.mu.Unlock()
-	saved := loadChatBinding(root)
-	if runID == "" || saved.RunID == runID {
-		return nil
-	}
-	saved.RunID = runID
-	return saveChatBinding(root, saved)
 }
 
 // drawnChatProvider is the provider of the open chat that watch follows, when

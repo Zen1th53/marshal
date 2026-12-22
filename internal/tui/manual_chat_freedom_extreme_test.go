@@ -49,14 +49,14 @@ func TestManualChatLaunchHasNoReadOnlySettings(t *testing.T) {
 				// The free chat is the owner's own Codex configuration:
 				// no approval or sandbox setting of Marshal's, while
 				// Marshal's MCP tool approval stays.
-				if free && (codexConfigOverrides(args, "approval_policy") || codexConfigOverrides(args, "sandbox_mode") || codexConfigOverrides(args, "default_permissions") || codexArgsHave(args, "-a", "--ask-for-approval", "-s", "--sandbox")) {
+				if free && (codexConfigOverrides(args, "sandbox_mode") || codexConfigOverrides(args, "default_permissions") || codexArgsHave(args, "-a", "--ask-for-approval", "-s", "--sandbox")) {
 					t.Fatalf("free codex chat overrides the owner's approval or sandbox: %q", args)
 				}
 				if !mfPair(args, "-c", codexMarshalToolApproval) {
 					t.Fatalf("codex free=%v: Marshal's MCP tool approval missing: %q", free, args)
 				}
-				if !free && !codexConfigOverrides(args, "approval_policy") {
-					t.Fatalf("Auto codex chat lost its approval policy: %q", args)
+				if codexConfigOverrides(args, "approval_policy") {
+					t.Fatalf("the codex chat, which can ask the owner, has an approval policy of its own: %q", args)
 				}
 			case "claude":
 				if claudeArgsConfined(args) == free {
@@ -191,7 +191,7 @@ func TestManualProjectTypesNoRunStartOrPauseNotice(t *testing.T) {
 // is off in every row it records.
 func TestManualFreeOnlyInDefaultEdition(t *testing.T) {
 	for _, edition := range []string{"default", "governed"} {
-		for _, surface := range []marshalBoundarySurface{surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceTmuxExecution, surfacePermissionAdapter} {
+		for _, surface := range []marshalBoundarySurface{surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceMarshalProcess, surfacePermissionAdapter} {
 			d := evaluateMarshalConfinement(marshalConfinementRequest{Edition: edition, Platform: "darwin", Surface: surface, Provider: "claude", Rights: marshal.RightsReadOnly, ManualFree: true, ExplicitOperatorGrant: true, OwnerAnswer: true, ToolName: "Bash", Command: "git commit -am x"})
 			if (d.Mechanism == confinementManualOwn) != (edition == "default") {
 				t.Fatalf("%s %s: mechanism %s", edition, surface, d.Mechanism)

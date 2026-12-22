@@ -988,7 +988,7 @@ features:
       - internal/tui/board_task_detail.go
       - internal/tui/commands_marshal.go
       - internal/tui/verify_view_live.go
-      - internal/tui/tmux_native.go
+      - internal/tui/live_workers.go
       - internal/tui/redact.go
       - internal/tui/webboard_details.go
       - internal/webboard/details.go
@@ -1144,7 +1144,7 @@ features:
       - internal/chattransport/durable.go
       - internal/tui/chat_paste_outbox.go
       - internal/tui/chat_binding.go
-      - internal/tui/tmux_native.go
+      - internal/tui/chat_startup.go
       - internal/tui/board_statusline.go
       - internal/tui/workspace.go
       - internal/tui/marshal_mcp.go
@@ -1164,7 +1164,7 @@ features:
       - internal/tui.TestChatPendingSurvivesClosedChat
       - internal/tui.TestStructuredChatFailureRestoresOwnerInput
       - internal/tui.TestNativeChatTurnConsumesAskFile
-      - internal/tui.TestDrawnChatStartResumeAndExit
+      - internal/tui.TestDrawnChatStartsAtLaunch
       - internal/tui.TestMarshalChatCrashLoop
       - internal/tui.TestFailedMarshalChatHeader
       - internal/workerlaunch.TestCodexOuterSandboxArgv
@@ -1682,7 +1682,7 @@ features:
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
-      - internal/tui/tmux_native.go
+      - internal/tui/worker_transcript.go
       - internal/webboard/page/index.html
     tests: []
     docs:
@@ -3079,7 +3079,6 @@ features:
     editions: [default]
     sources:
       - internal/tui/marshal_confine.go
-      - internal/tui/tmux_native.go
       - internal/tui/native_briefing.go
       - internal/tui/board_guard.go
       - internal/tui/board_next.go

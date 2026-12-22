@@ -1,0 +1,130 @@
+package app
+
+import (
+	"bufio"
+	"cmp"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/processgroup"
+)
+
+// ErrNoWorkerConversation: the provider's own conversation of this worker is not
+// known, so nothing can go on with it. It is also a model.ErrConflict.
+var ErrNoWorkerConversation = errors.New("the conversation of this worker is not known, so it cannot go on")
+
+// workerConversationLines is how far from the start the output of a worker names
+// its conversation. All providers do so in their first event.
+const workerConversationLines = 20
+
+// WorkerConversation is the provider's own ID of the conversation a worker had,
+// as its output tells it.
+func WorkerConversation(root string, worker NativeAgentRecord) (string, error) {
+	if hostEdition() != hostEditionDefault {
+		// The governed worker's provider keeps its conversations in a home that
+		// ends with the worker.
+		return "", fmt.Errorf("%w: %w", model.ErrConflict, ErrNoWorkerConversation)
+	}
+	last := WorkerOutputFile(root, worker.RunID, worker.TaskID, worker.StartedAt)
+	if last != "" {
+		// Long output is in several files. Most providers name the conversation in
+		// each event, Codex only in the first.
+		files, _ := filepath.Glob(filepath.Join(filepath.Dir(last), "stdout.*"))
+		place := func(file string) int64 {
+			n, _ := strconv.ParseInt(strings.TrimPrefix(filepath.Base(file), "stdout."), 10, 64)
+			return n
+		}
+		slices.SortFunc(files, func(a, b string) int { return cmp.Compare(place(a), place(b)) })
+		for _, file := range files {
+			if id := conversationNamedIn(file); id != "" {
+				return id, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("%w: %w", model.ErrConflict, ErrNoWorkerConversation)
+}
+
+func conversationNamedIn(file string) string {
+	f, err := os.Open(file)
+	if err != nil {
+		return ""
+	}
+	defer f.Close()
+	lines := bufio.NewReader(io.LimitReader(f, 4<<20))
+	for range workerConversationLines {
+		line, err := lines.ReadBytes('\n')
+		var event struct {
+			Claude   string `json:"session_id"`
+			Codex    string `json:"thread_id"`
+			Agy      string `json:"conversation_id"`
+			OpenCode string `json:"sessionID"`
+		}
+		if json.Unmarshal(line, &event) == nil {
+			for _, id := range []string{event.Claude, event.Codex, event.Agy, event.OpenCode} {
+				if id != "" && !strings.HasPrefix(id, "-") && control.Ref(id).Valid() {
+					return id
+				}
+			}
+		}
+		if err != nil {
+			return ""
+		}
+	}
+	return ""
+}
+
+// takeOver makes the launch go on with the work of a worker that has ended.
+func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op control.NewSession) error {
+	root := h.runtime.ProjectRoot()
+	records, err := WorkerAttempts(root)
+	at := slices.IndexFunc(records, func(r NativeAgentRecord) bool { return r.AttemptID != "" && r.AttemptID == string(op.Worker) })
+	if at < 0 {
+		return errors.Join(fmt.Errorf("%w: there is no such worker in this project", model.ErrNotFound), err)
+	}
+	worker := records[at]
+	if providerspec.Canonical(worker.Provider) != providerspec.Canonical(launch.Provider) {
+		return fmt.Errorf("%w: this worker is another provider's", model.ErrInvalid)
+	}
+	// Two agents never work in one folder.
+	for _, r := range records {
+		if r.RunID != worker.RunID || r.TaskID != worker.TaskID || r.Supervisor.PID <= 0 {
+			continue
+		}
+		if runs, err := processgroup.RunningReference(r.Supervisor); err != nil || runs {
+			return fmt.Errorf("%w: a worker of this task still runs; stop it first", model.ErrConflict)
+		}
+	}
+	service := h.runtime.Marshal()
+	if service == nil {
+		return model.ErrUnavailable
+	}
+	run, err := service.Snapshot(ctx, worker.RunID)
+	if err != nil {
+		return err
+	}
+	task := slices.IndexFunc(run.Tasks, func(t marshal.Task) bool { return t.PlanTaskID == worker.TaskID })
+	if task < 0 {
+		return fmt.Errorf("%w: the task of this worker is not in its run", model.ErrNotFound)
+	}
+	launch.Folder = worker.Worktree
+	if filepath.Dir(launch.Folder) != filepath.Clean(service.Worktrees) {
+		launch.Folder = filepath.Join(service.Worktrees, taskArtifactID(worker.RunID, run.Tasks[task]))
+	}
+	if op.Anew {
+		return nil
+	}
+	launch.ProviderSession, err = WorkerConversation(root, worker)
+	return err
+}

@@ -56,8 +56,6 @@ func runningManualReviewBoard(t *testing.T, runID string) (*Workspace, *app.Runt
 // The quit question says what would be cut off, not only that something runs.
 func TestQuitQuestionNamesTheRunningReview(t *testing.T) {
 	w, _, _ := runningManualReviewBoard(t, "RUN-quit-review")
-	t.Setenv("TMUX", "")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "")
 	w.homeBoard = true
 	w.requestQuit(t.Context())
 	kind, hold := w.quitAsking()

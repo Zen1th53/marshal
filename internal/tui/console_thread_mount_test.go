@@ -3,7 +3,6 @@
 package tui
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -40,15 +39,12 @@ func TestConsoleThreadMountLaunchAndExit(t *testing.T) {
 	w.mu.Unlock()
 	withChatHost(t, w)
 	fake := newFakeChatTransport()
-	probe, factory := nativeChatProbe, nativeChatTransport
-	nativeChatProbe = func(context.Context, string, string) error { return nil }
-	nativeChatTransport = func(string) (chattransport.Transport, error) { return fake, nil }
-	t.Cleanup(func() { nativeChatProbe, nativeChatTransport = probe, factory })
+	standInProvider(t, func(string) (chattransport.Transport, error) { return fake, nil })
 	dir, err := newBriefingDir(runtime.ProjectRoot(), "codex")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.launchNativeChat(t.Context(), "codex", runtime.ProjectRoot(), "codex", nil, nil, dir, nil); err != nil {
+	if _, err := w.launchNativeChat(t.Context(), "codex", runtime.ProjectRoot(), "codex", marshalChatArgs(t, w, "codex"), nil, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(w.stopNativeChat)

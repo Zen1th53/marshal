@@ -70,7 +70,7 @@ func TestConfineMarshalChatArgsPerProvider(t *testing.T) {
 				}
 			case provider == "claude":
 				want := []string{"--permission-mode", "manual", "--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--", "Hello."}
-				if codexMarshalConfineEnforced { // the shipped edition
+				if editionExtreme { // the shipped edition
 					want = []string{"--permission-mode", "dontAsk", "--settings", wantClaudeSettings, "--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--", "Hello."}
 				}
 				if !slices.Equal(args, want) {
@@ -109,7 +109,7 @@ func TestPrepareMarshalLaunchCodexUsesPlannerSandbox(t *testing.T) {
 		if confined && workspaceWrite {
 			t.Fatalf("%q: workspace-write sandbox beside the read-only profile: %q", rights, args)
 		}
-		if !confined && codexMarshalConfineEnforced && !workspaceWrite {
+		if !confined && editionExtreme && !workspaceWrite {
 			t.Fatalf("small-tasks lost its workspace-write sandbox: %q", args)
 		}
 		if turn := openingTurnArg(args); turn != "" {
@@ -130,7 +130,7 @@ func TestPrepareMarshalLaunchClaudeConfined(t *testing.T) {
 	defer dir.remove()
 	mode := "manual"
 	want := wantClaudeStateSettings
-	if codexMarshalConfineEnforced {
+	if editionExtreme {
 		mode = "dontAsk"
 		want = wantClaudeConfinedStateSettings
 	}
@@ -178,12 +178,9 @@ func TestWorkspaceMarshalChatConfinement(t *testing.T) {
 	if !hasCodexPlannerSandbox(args) {
 		t.Fatalf("codex Marshal chat not read-only by default: %q", args)
 	}
-	want := marshalWritesUnblocked
-	if codexMarshalConfineEnforced {
-		want = marshalWritesBlocked
-	}
-	if got := w.guard.marshalWrites; got != want {
-		t.Fatalf("guard told %v, want %v", got, want)
+	// Codex asks, and during a run the owner can say yes.
+	if got := w.guard.marshalWrites; got != marshalWritesUnblocked {
+		t.Fatalf("guard told %v", got)
 	}
 	// The default edition starts agy's chat under agy's own permission
 	// modes; the governed edition refuses it without OS confinement.

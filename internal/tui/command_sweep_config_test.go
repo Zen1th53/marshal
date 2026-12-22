@@ -5,16 +5,16 @@ package tui
 import (
 	"context"
 	"encoding/json"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/statepath"
+
 	"github.com/Zen1th53/marshal/internal/bundle"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
@@ -246,7 +246,7 @@ printf 'CONFIG-DOCTOR-ARGV\n'
 			s.send("\x1b")
 			s.send("\r")
 			s.mustSee("CONFIG-DOCTOR-ARGV")
-			s.mustSee("Codex exited.")
+			s.mustSee("codex doctor has ended.")
 			data, err := os.ReadFile(logPath)
 			if err != nil {
 				t.Fatal(err)
@@ -458,8 +458,6 @@ printf 'CONFIG-NATIVE-RAN\n'
 	useCodexByDefault(t, project)
 	for _, c := range []struct{ line, tail string }{
 		{"/features", "features\nlist"}, {"/features list", "features\nlist"}, {"/features enable test_flag", "features\nenable\ntest_flag"}, {"/features disable test_flag", "features\ndisable\ntest_flag"},
-		{"/login", "login"}, {"/logout", "logout"}, {"/search on", "--search"}, {"/search enable", "--search"}, {"/search true", "--search"},
-		{"/search off", "web_search=\"disabled\""}, {"/search disable", "web_search=\"disabled\""}, {"/search false", "web_search=\"disabled\""},
 	} {
 		t.Run(c.line, func(t *testing.T) {
 			if err := os.Remove(logPath); err != nil && !os.IsNotExist(err) {
@@ -470,7 +468,7 @@ printf 'CONFIG-NATIVE-RAN\n'
 			s.send("\x1b")
 			s.send("\r")
 			s.mustSee("CONFIG-NATIVE-RAN")
-			s.mustSee("Codex exited.")
+			s.mustSee("codex " + strings.ReplaceAll(c.tail, "\n", " ") + " has ended.")
 			data, err := os.ReadFile(logPath)
 			if err != nil || !strings.HasSuffix(strings.TrimSpace(string(data)), c.tail) {
 				t.Fatalf("%s argv: %q %v", c.line, data, err)
@@ -584,58 +582,6 @@ func TestCommandSweepConfigModelRepeatedSelection(t *testing.T) {
 	}
 	if auth.codexModelRevision != 3 {
 		t.Fatalf("revision: %d", auth.codexModelRevision)
-	}
-}
-
-func TestCommandSweepConfigSelectedModelNativePTY(t *testing.T) {
-	bin := buildMarshalBinary(t)
-	sweepWorkEnvironment(t)
-	logPath := filepath.Join(t.TempDir(), "argv")
-	t.Setenv("MARSHAL_CONFIG_ARGV", logPath)
-	// Background probes (sign-in, version, capability help) may run after
-	// the native command; they must not overwrite its argv log.
-	script := roleCLI("codex-cli 0.169.0") + `
-case "$*" in
- "exec --help"|"exec resume --help") exit 0 ;;
-esac
-printf '%s\n' "$@" > "$MARSHAL_CONFIG_ARGV"
-printf 'CONFIG-SELECTED-MODEL-RAN\n'
-`
-	if err := os.WriteFile(filepath.Join(os.Getenv("PATH"), "codex"), []byte(script), 0700); err != nil {
-		t.Fatal(err)
-	}
-	root := initProject(t, bin)
-	layout, err := project.Discover(root)
-	if err != nil {
-		t.Fatal(err)
-	}
-	st, err := store.Open(context.Background(), layout.Database)
-	if err != nil {
-		t.Fatal(err)
-	}
-	projectRecord, err := st.Project(context.Background())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if _, err := st.SetExecutionModelPreference(context.Background(), model.ExecutionModelPreference{ProjectID: projectRecord.ID, Adapter: "codex", Model: "sweep-preferred-model"}, 0); err != nil {
-		t.Fatal(err)
-	}
-	if err := st.Close(); err != nil {
-		t.Fatal(err)
-	}
-	for _, line := range []string{"/search on", "/search off"} {
-		t.Run(line, func(t *testing.T) {
-			s := startFrozenTUIInProject(t, 50, 180, bin, root, "tui")
-			s.send(line)
-			s.send("\x1b")
-			s.send("\r")
-			s.mustSee("CONFIG-SELECTED-MODEL-RAN")
-			s.mustSee("Codex exited.")
-			data, err := os.ReadFile(logPath)
-			if err != nil || !strings.Contains(string(data), "--model\nsweep-preferred-model\n") {
-				t.Fatalf("selected model dropped by %s: %q %v", line, data, err)
-			}
-		})
 	}
 }
 

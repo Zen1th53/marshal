@@ -3,11 +3,12 @@
 package tui
 
 import (
-	"github.com/Zen1th53/marshal/internal/app"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/app"
 )
 
 func checkAdoptedPlannerMCP(t *testing.T, w *Workspace, root string) {

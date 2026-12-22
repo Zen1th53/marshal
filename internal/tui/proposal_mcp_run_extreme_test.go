@@ -13,7 +13,7 @@ import (
 )
 
 func TestLiveMCPRefusesAutoDeliveryAndClose(t *testing.T) {
-	setupFakeTmux(t)
+	signedIn(t)
 	w, _, cfg := liveMCPFixture(t)
 	const runID = "RUN-auto-owner-delivery"
 	settings := marshal.DefaultSettings()

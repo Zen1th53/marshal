@@ -313,14 +313,23 @@ func (w *Workspace) signInClient() control.Ref {
 // must not be called on the screen's own loop.
 func (w *Workspace) signInHere(ctx context.Context, provider string) (string, error) {
 	answer, err := w.signInProgramHere(ctx, providerspec.Canonical(provider))
-	if err != nil && ctx.Err() == nil {
-		text := err.Error()
-		for _, kind := range []error{model.ErrConflict, model.ErrUnavailable, model.ErrNotFound, model.ErrInvalid} {
-			text = strings.TrimPrefix(text, kind.Error()+": ")
-		}
-		err = plainSentence(text, err)
+	return answer, inItsOwnWords(ctx, err)
+}
+
+// inItsOwnWords marks an error whose text was written for the owner, so that it
+// is shown and not only logged.
+func inItsOwnWords(ctx context.Context, err error) error {
+	if err == nil || ctx.Err() != nil {
+		return err
 	}
-	return answer, err
+	if _, already := err.(*plainSentenceError); already {
+		return err
+	}
+	text := err.Error()
+	for _, kind := range []error{model.ErrConflict, model.ErrUnavailable, model.ErrNotFound, model.ErrInvalid} {
+		text = strings.TrimPrefix(text, kind.Error()+": ")
+	}
+	return plainSentence(text, err)
 }
 
 func (w *Workspace) signInProgramHere(ctx context.Context, provider string) (string, error) {

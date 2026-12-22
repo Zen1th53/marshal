@@ -245,11 +245,6 @@ func proposalMCPListenOptions(provider, root string) proposalmcp.Options {
 	return proposalmcp.Options{SpoolParent: statepath.Path(root, "proposals")}
 }
 
-// activateProposalMCP gives an earlier version's chat window nothing: only the
-// chat Marshal launched itself holds a proposal launch
-// (activateNativeProposalMCP). The last caller's change removes it.
-func (w *Workspace) activateProposalMCP(any) {}
-
 func (w *Workspace) revokeProposalLease(l *proposalMCPLease) {
 	w.proposalMCP.mu.Lock()
 	if l.revoked {
@@ -279,10 +274,6 @@ func (w *Workspace) revokeProposalLease(l *proposalMCPLease) {
 	w.proposalMCP.mu.Unlock()
 	l.cleanupOnce.Do(l.cleanup)
 }
-
-// revokeProposalMCP has nothing to end, as activateProposalMCP gives nothing.
-// The last caller's change removes it.
-func (w *Workspace) revokeProposalMCP(any) {}
 
 func (w *Workspace) closeProposalMCP() {
 	if w.executionHost != nil {
