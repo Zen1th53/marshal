@@ -68,6 +68,44 @@ func TestSyntheticTemperatures(t *testing.T) {
 	}
 }
 
+// The file holds the readings of a real laptop, one "chip/file=text" per line.
+func TestRecordedLaptopTemperatures(t *testing.T) {
+	data, err := os.ReadFile("testdata/sensors/recorded_linux_laptop.txt")
+	if err != nil {
+		t.Fatal(err)
+	}
+	files := map[string]string{}
+	for line := range strings.Lines(string(data)) {
+		name, text, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			t.Fatalf("line %q", line)
+		}
+		files[name] = text
+	}
+	got, why := readTemperatures(syntheticChips(t, files))
+	if why != "" || len(got) != 24 {
+		t.Fatalf("why %q, %d sensors, want 24: %+v", why, len(got), got)
+	}
+	none, noLimit := unknownSensor("the chip does not give it"), unknownSensor("the value is not plausible")
+	for _, want := range []TemperatureSensor{
+		{"acpitz", "temp1", celsius(62), none, none},
+		{"nvme", "Composite", celsius(43.85), celsius(82.85), celsius(84.85)},
+		{"nvme", "Sensor 1", celsius(62.85), noLimit, none},
+		{"iwlwifi_1", "temp1", celsius(49), none, none},
+		{"coretemp", "Package id 0", celsius(64), celsius(105), celsius(105)},
+		{"coretemp", "Core 33", celsius(57), celsius(105), celsius(105)},
+	} {
+		if !slices.Contains(got, want) {
+			t.Errorf("missing %+v in %+v", want, got)
+		}
+	}
+	for _, sensor := range got {
+		if !sensor.C.Known {
+			t.Errorf("a recorded temperature is unknown: %+v", sensor)
+		}
+	}
+}
+
 func TestSensorListMissingIsNotEmpty(t *testing.T) {
 	s := &Sampler{SysRoot: t.TempDir(), ProcRoot: t.TempDir()}
 	if got := s.Sensors(); !got.At.IsZero() || got.TemperaturesKnown {
