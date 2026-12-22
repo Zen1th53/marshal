@@ -593,7 +593,7 @@ func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, has
 	case p.SignedIn:
 		p.State = "ready"
 	default:
-		p.State, p.Reason = "unchecked", "one model call, made by MARSHAL itself"
+		p.State, p.Reason = "unchecked", "not checked yet; a check is one model call"
 	}
 	return p
 }

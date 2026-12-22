@@ -261,7 +261,16 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 			l.wrap(ThreadScroll{}, where, "", threadDim)
 			rows = append(rows, l.rows...)
 		}
-		typed := slices.ContainsFunc(options, attentionOption.numbered)
+		diff := func() {
+			if len(a.current().Files) > 0 {
+				add("tab d open diff", threadAccent)
+			}
+		}
+		// Of a finished run the diff is the first thing to look at.
+		done := a.current().Card.Kind == "finished"
+		if done {
+			diff()
+		}
 		for _, o := range options {
 			tab := "tab "
 			if o.numbered() {
@@ -269,11 +278,11 @@ func (a *Attention) footer(v ThreadView, width int) []threadRow {
 			}
 			add(o.words(tab), threadAccent)
 		}
-		if typed {
+		if slices.ContainsFunc(options, attentionOption.numbered) {
 			add("type the number, then enter", threadDim)
 		}
-		if len(a.current().Files) > 0 {
-			add("tab d open diff", threadAccent)
+		if !done {
+			diff()
 		}
 		if len(a.items) > 1 {
 			add("tab left/right pending", threadDim)
