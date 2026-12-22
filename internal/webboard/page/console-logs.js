@@ -1,9 +1,24 @@
 // Mount once per visible run. subscribe(update) connects the existing frame
 // controller and returns its detach function. Without it the view is static.
 // project may supply additional structured, redacted facts for each snapshot.
+import "./console-marks.js";
+
 const sources = ["run", "worker", "tool", "event"];
 const levels = ["debug", "info", "warn", "error"];
 const limit = 240;
+
+// What became of one attempt, from the outcomes Marshal records. A review that
+// ended is done whatever it advises, unless it left the decision to the owner.
+function attemptMark(a, finished) {
+  if (!finished) return consoleMarks[/^queued\b/.test(a.phase || "") ? "queued" : "running"];
+  const outcome = a.outcome || "";
+  if (outcome === "review needs your decision") return consoleMarks.needsYou;
+  if (/^(review waits|waiting) /.test(outcome)) return consoleMarks.queued;
+  if (/^review stopped\b/.test(outcome)) return consoleMarks.interrupted;
+  if (/^not merged\b/.test(outcome)) return consoleMarks.failed;
+  if (/^(review|already) |^plan check fix /.test(outcome)) return consoleMarks.done;
+  return consoleMarks.of(outcome);
+}
 
 // Activity and steps arrive newest first. A folded event's last occurrence
 // determines its position, while the first occurrence identifies the row.
@@ -29,7 +44,7 @@ export function logRows(frame) {
       const finished = a.finished?.startsWith("0001-") ? "" : a.finished;
       rows.push({ source: "run", task: a.taskId || task.id, first: started,
         at: finished || started, kind: a.stage, text: [a.stage, a.phase].filter(Boolean).join(" · "),
-        detail: a.outcome });
+        mark: attemptMark(a, finished), detail: a.outcome });
     }
   }
   return rows;
@@ -80,7 +95,8 @@ function snapshot(input) {
     const fields = { source, task, branch, level, kind, first: began !== shown ? began : "", at: shown, count, detail };
     const info = Object.entries(fields).filter(([, v]) => v)
       .map(([name, v]) => name.padEnd(9) + v).join("\n");
-    const message = (text || kind) + (count ? " ×" + count : "");
+    const mark = item.mark ? item.mark.glyph + " " + item.mark.word + " · " : "";
+    const message = mark + (text || kind) + (count ? " ×" + count : "");
     rows.push({ key: base + nth, group, source, task, branch, level, message, info,
       clock: shown.match(/ (\d\d:\d\d:\d\d)$/)?.[1] || shown,
       time: Date.parse(at) || 0, search: (message + "\n" + info).toLowerCase() });

@@ -1,7 +1,7 @@
 const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const test = require("node:test");
-const source = fs.readFileSync("page/console-health.js", "utf8");
+const source = fs.readFileSync("page/console-health.js", "utf8").replace('import "./console-marks.js";', fs.readFileSync("page/console-marks.js", "utf8"));
 const css = fs.readFileSync("page/console-health.css", "utf8");
 const shell = fs.readFileSync("page/app.css", "utf8");
 const ready = import("data:text/javascript;base64," + Buffer.from(source).toString("base64"));
@@ -71,7 +71,7 @@ if (process.argv.includes("--frame")) {
     assert.match(slot.textContent, /codex app-server/);
     assert.match(slot.textContent, /Harness verification · current/);
     tick(now + 1800000);
-    assert.match(slot.textContent, /Unknown: stale, read 32m ago.*Stale · 99\.1% used/);
+    assert.match(slot.textContent, /\? unknown: stale, read 32m ago.*Stale · 99\.1% used/);
     const host = await mount("host", frame);
     assert.match(host.slot.textContent, /CPU 0%/);
     assert.match(host.slot.textContent, /Temperature unknown/);
@@ -107,7 +107,7 @@ test("one account shows local resets, dated sources and only reported Codex cred
   update({limits: [{...quota, room: {state: "unknown"}, readAt: "", rows: [
     {...window, notStarted: true, resetsAt: "", percentLeft: 100}
   ]}]}, now);
-  assert.match(slot.textContent, /Unknown: awaiting new reading/);
+  assert.match(slot.textContent, /\? unknown: awaiting new reading/);
   assert.doesNotMatch(slot.textContent, /% used|Updated|Has room now/);
 });
 
@@ -119,7 +119,7 @@ test("only comparable live windows show the Board's driving mark", async () => {
   assert.match(slot.textContent, /5h 79% used Runs out first Resets .*\(in <1m\)/);
   assert.match(slot.textContent, /weekly 30% used Resets Dec \d+ \d\d:\d\d \(in 3d 4h\)/);
   tick(now + 59000);
-  assert.match(slot.textContent, /Unknown: awaiting new reading/);
+  assert.match(slot.textContent, /\? unknown: awaiting new reading/);
   assert.doesNotMatch(slot.textContent, /Runs out first|79% used|Has room now/);
   for (const change of [{otherModel: true}, {percentLeft: 21}, {percentLeft: -1}, {notStarted: true}, {resetsAt: iso(0)}]) {
     update(frame({...week, ...change}), now);
