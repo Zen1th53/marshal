@@ -71,7 +71,7 @@ func TestConsoleOwnerTypedAttachment(t *testing.T) {
 	if lines := consoleOwnerFrame(w); !strings.Contains(lines[39], " adv ") {
 		t.Fatalf("Advanced missing on the next frame: %q", lines[39])
 	}
-	for _, panel := range []struct{ key, title string }{{"l", "Logs"}, {"t", "Tasks"}, {"h", "Host"}} {
+	for _, panel := range []struct{ key, title string }{{"l", "Limits and host"}, {"L", "Logs"}, {"t", "Tasks"}, {"h", "Host"}} {
 		statusPress(t, w, panel.key)
 		if text := strings.Join(consoleOwnerFrame(w), "\n"); !c.panels.Open() || !strings.Contains(text, panel.title) {
 			t.Fatalf("%s did not open %s\n%s", panel.key, panel.title, text)

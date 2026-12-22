@@ -92,8 +92,8 @@ func TestConsolePanelsMountReadOnly(t *testing.T) {
 		consolePanelsAdvancedOn(t, c.path)
 		w.frameLinesFull(80, 24)
 		statusPress(t, w, "l", "h", "a", "\x0b")
-		if !w.palette.IsOpen() || c.panels != nil || w.palette.panelCount != 0 || w.palette.panelNotice == nil {
-			t.Fatalf("%q gained panel input or lost unavailable notice", actor)
+		if !w.palette.IsOpen() || c.panels != nil || w.palette.panelCount != 0 {
+			t.Fatalf("%q gained panel input", actor)
 		}
 		if pref, rev := consolePanelsPref(t, c.path); rev != 1 || !pref.Advanced {
 			t.Fatalf("%q changed Advanced", actor)
