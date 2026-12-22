@@ -1295,3 +1295,17 @@ test('the turn time counts by the page, stands still at the end and gives up the
   api.update({ ...options, preference: only('mode', 'turn'), now: start, snapshot: frame(undefined) });
   assert.equal(item('turn'), undefined);
 });
+
+test('the branch, the last answer and the full workers come from the frame', async () => {
+  const status = { tasks: { done: 2, total: 4 }, tokens: 16584, answer: 'in 4k · cache 32k · out 6.2k',
+    repository: { branch: 'main', dirty: 3, added: 120, removed: 14, pullRequest: 707 } };
+  const frame = { ...statusFrame(status), top: { workers: 4 }, lanes: { max: 4 } };
+  const { item, line } = await mount({}, { snapshot: frame, repository: undefined, preference: only('mode', 'branch', 'task', 'tokens') });
+  const label = id => item(id).attrs['aria-label'];
+  assert.equal(label('branch'), 'Branch · main · 3 changed files · lines +120 −14 since the last commit · open pull request #707');
+  assert.equal(label('tokens'), 'Tokens in context · 16.6k tok\nLast answer · in 4k · cache 32k · out 6.2k');
+  assert.ok(find(item('task'), el => hasClass(el, 'cs-full')));
+  line.clientWidth = line.scrollWidth - 1;
+  line.resize();
+  assert.equal(item('branch').hidden, false);
+});
