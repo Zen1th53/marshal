@@ -9801,8 +9801,8 @@
     },
     {
       "path": "internal/crashsend/crashsend_test.go",
-      "sha256": "efbfc82239bad766ddc4925162fcca355c985d41dcc20add37114334342817bf",
-      "bytes": 21676
+      "sha256": "1e4ee85f8de3741505842ab0c8f8008517d6009e3e789df8ea7776e1cc0ac9bf",
+      "bytes": 21675
     },
     {
       "path": "internal/crashsend/lock_other.go",

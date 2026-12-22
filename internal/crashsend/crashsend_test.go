@@ -105,7 +105,7 @@ func record(t *testing.T, at time.Time, class string) bugreport.FailureRecord {
 		ProjectRoot: "/Users/alice/secret-project",
 		Env: bugreport.Environment{
 			Version: "0.7.0", Commit: "abcdef1", BuildDate: "2026-12-01T00:00:00Z", Edition: "default",
-			SchemaVersion: "112", OS: "darwin", Arch: "arm64", GoVersion: "go1.26.0", 
+			SchemaVersion: "112", OS: "darwin", Arch: "arm64", GoVersion: "go1.26.0",
 			TermProgram: "iTerm.app", Providers: []bugreport.Provider{{Name: "claude", Version: "2.1.0", Login: "logged_in"}},
 		},
 	}
