@@ -2,12 +2,14 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"sort"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/crashsend"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -16,7 +18,153 @@ import (
 	"github.com/Zen1th53/marshal/internal/store"
 )
 
+const (
+	launchEnvironmentSource = "launch environment" // as the settings catalogue writes it
+	changedOutsideSource    = string(store.SettingChangedOutside) + "; set it again to confirm it"
+)
+
+// readControlSettings is what Settings shows. Beside the source of a value it
+// says what Marshal would choose and why; nothing there can be applied.
 func readControlSettings(ctx context.Context, st *store.Store, projectID, root string) (settingscatalog.Snapshot, error) {
+	snapshot, err := readSettingRows(ctx, st, projectID, root)
+	if err != nil {
+		return settingscatalog.Snapshot{}, err
+	}
+	choices, err := settingChoices(ctx, st, projectID, snapshot.Rows)
+	if err != nil {
+		return settingscatalog.Snapshot{}, err
+	}
+	for i := range snapshot.Rows {
+		row := &snapshot.Rows[i]
+		text := choices[row.Key].Text()
+		// Settings shows a model and its effort as one row, the model's.
+		if provider, ok := strings.CutSuffix(row.Key, "-model"); ok {
+			if effort := choices[provider+"-effort"].Text(); effort != "" {
+				if text != "" {
+					text = "model: " + text + " · "
+				}
+				text += "effort: " + effort
+			}
+		}
+		if text != "" {
+			row.Source += " · " + text
+		}
+	}
+	return snapshot, nil
+}
+
+// SettingsReport says in plain lines what Marshal would choose, for a place
+// without the settings list, such as doctor.
+type SettingsReport struct {
+	// Outside names the settings that something other than Marshal changed.
+	Outside []string
+	// Choices has one line for each setting that Marshal has looked at.
+	Choices []string
+}
+
+// ReadSettingsReport reads the settings and the decision log of the project
+// whose state is in st. It writes nothing.
+func ReadSettingsReport(ctx context.Context, st *store.Store, root string) (SettingsReport, error) {
+	return readSettingsReport(ctx, st, localProjectID, root)
+}
+
+func readSettingsReport(ctx context.Context, st *store.Store, projectID, root string) (SettingsReport, error) {
+	snapshot, err := readSettingRows(ctx, st, projectID, root)
+	if err != nil {
+		return SettingsReport{}, err
+	}
+	choices, err := settingChoices(ctx, st, projectID, snapshot.Rows)
+	if err != nil {
+		return SettingsReport{}, err
+	}
+	var out SettingsReport
+	for _, row := range snapshot.Rows {
+		if row.Source == changedOutsideSource {
+			out.Outside = append(out.Outside, row.Key)
+		}
+		if text := choices[row.Key].Text(); text != "" {
+			value := row.Effective
+			if value == "" {
+				value = "not set"
+			}
+			out.Choices = append(out.Choices, row.Key+" "+value+" · "+text)
+		}
+	}
+	return out, nil
+}
+
+// settingChoices reads the latest decision for each shown setting that Marshal
+// may choose. A log that cannot be read gives "unknown" and hides no setting.
+func settingChoices(ctx context.Context, st *store.Store, projectID string, rows []settingscatalog.Row) (map[string]control.SettingChoice, error) {
+	unknown := control.SettingChoiceNone
+	latest, err := st.LatestSettingDecisions(ctx, projectID)
+	switch {
+	case ctx.Err() != nil:
+		return nil, ctx.Err()
+	case errors.Is(err, store.ErrSettingDecisionFormat):
+		unknown = control.SettingChoiceNewer
+	case err != nil:
+		unknown = control.SettingChoiceUnreadable
+	}
+	decisions := map[string]store.SettingDecision{}
+	for _, d := range latest {
+		if before, ok := decisions[d.Key]; !ok || d.Seq > before.Seq {
+			decisions[d.Key] = d
+		}
+	}
+	automatic := map[string]bool{}
+	for _, r := range settingscatalog.Registry() {
+		automatic[r.Key] = r.Policy.Decider.Automatic()
+	}
+	out := map[string]control.SettingChoice{}
+	for _, row := range rows {
+		// A value that the edition or this launch fixes leaves nothing to choose.
+		if !automatic[row.Key] || row.Source == launchEnvironmentSource {
+			continue
+		}
+		if unknown != control.SettingChoiceNone {
+			out[row.Key] = control.SettingChoice{Key: row.Key, State: unknown}
+		} else if d, ok := decisions[row.Key]; ok {
+			out[row.Key] = settingChoice(d, row)
+		}
+	}
+	return out, nil
+}
+
+// settingChoice copies a decision for display. Its reason is about the value
+// that was in use then, so it is not shown beside another one.
+func settingChoice(d store.SettingDecision, row settingscatalog.Row) control.SettingChoice {
+	c := control.SettingChoice{Key: d.Key}
+	edition := "governed"
+	if marshal.ManualSafeguardsOptional {
+		edition = "default"
+	}
+	same := d.Effective.State == store.SettingValueUnknown || d.Effective.Text == row.Effective
+	ownModel := row.Key == settingscatalog.MarshalModelKey || row.Key == settingscatalog.MarshalEffortKey
+	if ownModel && d.Stored.State != store.SettingValueUnknown {
+		// A choice made for another provider is saved but not in use.
+		same = d.Stored.Text == row.Value
+	}
+	if d.Edition != edition || !same {
+		c.State = control.SettingChoiceOutdated
+		return c
+	}
+	c.State, c.Why, c.Owner, c.At = control.SettingChoiceOpen, d.Why, d.Pin, d.At
+	if d.Proposed.State == store.SettingValueSet || d.Proposed.State == store.SettingValueUnset {
+		c.State, c.Value = control.SettingChoiceMade, d.Proposed.Text
+		c.Same = d.Proposed == d.Effective
+		if settingscatalog.IsWorkerDefaultKey(d.Key) && c.Value == "none" || ownModel && c.Value == "provider default" {
+			c.Value = ""
+			c.Same = c.Same || d.Effective.State == store.SettingValueUnset
+		}
+	}
+	for _, r := range d.Rejected {
+		c.PassedOver = append(c.PassedOver, control.SettingPassedOver{Value: r.Value.Text, Reason: r.Reason})
+	}
+	return c
+}
+
+func readSettingRows(ctx context.Context, st *store.Store, projectID, root string) (settingscatalog.Snapshot, error) {
 	rec, err := st.GetMarshalSettings(ctx, projectID)
 	if err != nil {
 		return settingscatalog.Snapshot{}, err
@@ -49,6 +197,12 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 		return settingscatalog.Snapshot{}, err
 	}
 	userRows := settingscatalog.UserRows(prefs, os.Getenv)
+	for i := range userRows {
+		// A value set for this launch is not the one in the file.
+		if userRows[i].Source != launchEnvironmentSource {
+			nameOutsideChange(&userRows[i], prefs)
+		}
+	}
 	if dir, err := bugreport.Dir(); err == nil {
 		for i := range userRows {
 			if userRows[i].Key == settingscatalog.CrashReportsKey {
@@ -70,6 +224,7 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 			help = "Launch preference only; provider history still requires its read grant."
 		}
 		rows = append(rows, settingscatalog.Row{Key: key, Value: value, Effective: value, Next: value, Scope: "project file", Source: "project file or default", Applies: "next chat or launch", Help: help})
+		nameOutsideChange(&rows[len(rows)-1], p)
 		for _, c := range p.Changes {
 			changes = append(changes, store.SettingChange{ID: c.ID, Revision: c.Revision, Key: key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At})
 		}
@@ -80,6 +235,14 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 	}
 	return settingscatalog.Snapshot{Revision: rec.Revision, Preset: settingscatalog.PresetFor(rec.Value), Rows: rows, Changes: changes}, nil
 }
+
+// nameOutsideChange says where a value came from when Marshal did not save it.
+func nameOutsideChange(row *settingscatalog.Row, saved settingscatalog.Preferences) {
+	if store.CheckSavedSetting(saved, row.Key) == store.SettingChangedOutside {
+		row.Source = changedOutsideSource
+	}
+}
+
 func controlProjectFileSetting(root, key string) (string, bool) {
 	switch key {
 	case "notifications":

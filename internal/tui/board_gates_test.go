@@ -4,15 +4,12 @@ package tui
 
 import (
 	"context"
-	"os/exec"
-	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
@@ -47,18 +44,9 @@ func (fakePlanSource) PlanOverview(context.Context, string) (store.PlanOverview,
 // The architecture gate never types into the docked chat, and neither does
 // the plan card: it approves the exact plan revision shown, not by words.
 func TestOwnerGateRepliesReachTheChatExactly(t *testing.T) {
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not installed")
-	}
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	w := realTmuxWorkspace(t)
-	t.Cleanup(w.Close)
-	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
-	w.homeBoard = true
-	oldPoll, oldSettle := sayPoll, saySettle
-	sayPoll, saySettle = 50*time.Millisecond, 80*time.Millisecond
-	defer func() { sayPoll, saySettle = oldPoll, oldSettle }()
-	pane := fakeChatPane(t, w)
+	w := emptyBoardWorkspace(t)
+	defer w.Close()
+	tr := withDrawnChat(t, w)
 	ctx := context.Background()
 	w.gateContractSource = func(context.Context) (*gateContract, error) { return walkContract(), nil }
 	w.refreshGates(ctx)
@@ -67,9 +55,9 @@ func TestOwnerGateRepliesReachTheChatExactly(t *testing.T) {
 	// the chat.
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y'})
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter})
-	time.Sleep(4 * saySettle)
-	if out, _ := tmux.CapturePane(ctx, pane); strings.Contains(out, "accept architecture") {
-		t.Fatalf("the architecture gate typed into the chat:\n%s", out)
+	time.Sleep(50 * time.Millisecond)
+	if out := tr.sentTurns(); len(out) != 0 {
+		t.Fatalf("the architecture gate wrote to the chat: %q", out)
 	}
 	if w.gateArmed() != "" || len(w.sayEchoList()) != 0 {
 		t.Fatalf("the architecture gate armed or sent: armed %q echoes %+v", w.gateArmed(), w.sayEchoList())
@@ -87,9 +75,9 @@ func TestOwnerGateRepliesReachTheChatExactly(t *testing.T) {
 	// no key on it types words into the chat.
 	w.boardUI.decisionRev = ""
 	w.handleV2CardKey(KeyEvent{Type: KeyEnter})
-	time.Sleep(4 * saySettle)
-	if out, _ := tmux.CapturePane(ctx, pane); strings.Contains(out, "approve the plan") {
-		t.Fatalf("the plan card typed into the chat:\n%s", out)
+	time.Sleep(50 * time.Millisecond)
+	if out := tr.sentTurns(); len(out) != 0 {
+		t.Fatalf("the plan card wrote to the chat: %q", out)
 	}
 	if w.v2PlanArmed() != "" || w.gateArmed() != "" || len(w.sayEchoList()) != 0 {
 		t.Fatalf("the plan card armed or sent: armed %q echoes %+v", w.v2PlanArmed(), w.sayEchoList())

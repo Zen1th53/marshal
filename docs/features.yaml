@@ -1,5 +1,60 @@
 version: 1
 features:
+  - id: console-status-metrics
+    name: Console status line editor, chat and worker measurements, account limits and resets
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/tui/board/console/status.go
+      - internal/tui/board/console/status_render.go
+      - internal/settingscatalog/console_preferences.go
+      - internal/board/vm/status.go
+      - internal/board/vm/console.go
+      - internal/board/vm/accounts.go
+      - internal/chattransport/claude.go
+      - internal/usage/turn_rate.go
+      - internal/tui/boardv2_collect_marshal.go
+      - internal/marshal/driver/turn_usage.go
+      - internal/tui/console_worker_rate.go
+      - internal/tui/board_run_view.go
+      - internal/webboard/frame.go
+      - internal/webboard/page/index.html
+      - internal/webboard/page/console-status.js
+      - internal/webboard/page/console-health.js
+      - internal/webboard/page/console-runs.js
+    tests:
+      - internal/settingscatalog.TestConsolePreferenceOlderLayouts
+      - internal/tui/board/console.TestStatusKeys
+      - internal/tui/board/console.TestStatusQuotaResize
+      - internal/tui/board/console.TestStatusMeasuredInputs
+      - internal/tui.TestPTYConsoleMetrics
+      - internal/board/vm.TestConsoleTokens
+      - internal/board/vm.TestConsoleLimitsAndResets
+      - internal/usage.TestClaudeTurnsKeepTheLastTenReplies
+      - internal/chattransport.TestClaudeMeasuresRepliesPerProcess
+      - internal/tui.TestMarshalRateOfTheStructuredChat
+      - internal/marshal/driver.TestNativeUsageCountsEveryModelCall
+      - internal/tui.TestConsoleWorkerRatePublication
+      - internal/tui.TestConsoleLimitsAccounts
+      - internal/webboard.TestConsoleStatus
+      - internal/webboard.TestConsoleHealth
+      - internal/webboard.TestConsoleRuns
+    docs:
+      - docs/board-and-keys.md#status-line-elements
+      - docs/board-and-keys.md#narrow-terminals-and-ascii-mode
+      - docs/providers.md#limits-and-resets-per-account
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'class="console-entry" href="#console"'
+        kind: control
+      - routeOrCommand: "#home"
+        anchor: 'id="console-edit-status"'
+        kind: control
+    tui:
+      - routeOrCommand: Console KEYS > S
+        anchor: 'if key == "S" || e.Open && key == "esc"'
+        kind: control
+
   - id: worker-project-permissions
     name: Owner grants for worker commands and read-only folders
     status: partial

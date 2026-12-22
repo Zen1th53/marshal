@@ -1,12 +1,8 @@
 package tui
 
 import (
-	"context"
-	"errors"
 	"strings"
-	"sync"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -43,50 +39,6 @@ func TestProviderDialogOpenOnlyForTheTrustPrompt(t *testing.T) {
 	}
 	if providerDialogOpen("We discussed: do you trust this folder?\n> hello\n") {
 		t.Fatal("scrollback that mentions trust held the chat")
-	}
-}
-
-// dialogAfterIdle shows an idle prompt to the first looks and the trust
-// dialog from the look right before the paste on.
-type dialogAfterIdle struct {
-	mu       sync.Mutex
-	captures int
-	pasted   bool
-}
-
-func (f *dialogAfterIdle) run(_ context.Context, args ...string) ([]byte, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	switch args[0] {
-	case "display-message":
-		return []byte("%7 0 0\n"), nil
-	case "capture-pane":
-		f.captures++
-		// look 1 and 2 are chatIdleFrame's pair, 3 its plain frame.
-		if f.captures <= 3 {
-			return []byte(s10IdleFrame), nil
-		}
-		return []byte(s10TrustFrame), nil
-	case "paste-buffer":
-		f.pasted = true
-	}
-	return nil, nil
-}
-
-func TestNothingIsTypedWhenADialogAppearsBeforeThePaste(t *testing.T) {
-	old := saySettle
-	saySettle = time.Millisecond
-	defer func() { saySettle = old }()
-	w := emptyBoardWorkspace(t)
-	defer w.Close()
-	f := &dialogAfterIdle{}
-	w.chatRun = f.run
-	_, err := w.typeIntoChatStrict(context.Background(), "%7", "orient yourself")
-	if !errors.Is(err, errChatBusy) {
-		t.Fatalf("err = %v, want errChatBusy", err)
-	}
-	if f.pasted {
-		t.Fatal("text was pasted into the provider's trust dialog")
 	}
 }
 

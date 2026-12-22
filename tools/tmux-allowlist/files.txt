@@ -15,11 +15,8 @@ internal/doctor/doctor.go
 internal/tui/auth_preflight.go
 internal/tui/authority_delivery_readiness_extreme.go
 internal/tui/authority_extreme.go
-internal/tui/board_ask.go
-internal/tui/board_empty.go
 internal/tui/board_guard.go
 internal/tui/board_live.go
-internal/tui/board_say.go
 internal/tui/boardv2_collect_chat.go
 internal/tui/boardv2_collect_flow.go
 internal/tui/boardv2_marshal_state.go
@@ -27,7 +24,6 @@ internal/tui/boardv2_ready_keys.go
 internal/tui/chat_mcp_reconnect_default.go
 internal/tui/chat_mcp_reconnect_extreme.go
 internal/tui/chat_popup.go
-internal/tui/chat_slash.go
 internal/tui/commands_egress.go
 internal/tui/commands_marshal.go
 internal/tui/commands_runcontrol.go

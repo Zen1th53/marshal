@@ -128,6 +128,52 @@ func TestGlobalCap(t *testing.T) {
 	}
 }
 
+// The free memory is what the running workers left, so it is room for more
+// workers and not for all of them.
+func TestGlobalCapCountsRunningWorkers(t *testing.T) {
+	beside := func(free uint64, workers Reading[int]) []Machine {
+		looks := steady(16, free)
+		for i := range looks {
+			looks[i].Workers = workers
+		}
+		return looks
+	}
+	s := automatic("global-cap", "12")
+	// 12 GiB for workers of 2 GiB each: six, however many of them run already.
+	for running := range 7 {
+		d := GlobalCap(s, beside(uint64(12-2*running)*gib+1, read(running)))
+		check(t, d, "6", "allow this many")
+		if running > 0 {
+			check(t, d, "6", "beside "+workers(running)+" already running")
+		}
+		if strings.Contains(d.Why, "not known") {
+			t.Errorf("%d running: %s", running, d.Why)
+		}
+	}
+	for name, c := range map[string]struct {
+		inUse string
+		looks []Machine
+		want  string
+		why   string
+	}{
+		"half the processors still":  {"12", beside(32*gib, read(5)), "8", ""},
+		"never above the one in use": {"4", beside(4*gib, read(9)), "4", "owner's choice"},
+		"more than twelve run":       {"20", beside(gib, read(40)), "8", ""},
+		"pressure":                   {"12", pressed(beside(4*gib, read(5))...), "1", "critical"},
+		"count not known":            {"12", beside(4*gib, Reading[int]{}), "2", "not known how many workers run now"},
+		"count too old":              {"12", beside(4*gib, stale(5)), "2", "not known how many workers run now"},
+		"a count below zero":         {"12", beside(4*gib, read(-3)), "2", ""},
+	} {
+		t.Run(name, func(t *testing.T) {
+			check(t, GlobalCap(automatic("global-cap", c.inUse), c.looks), c.want, c.why)
+		})
+	}
+	// The count plays no part when the memory does not decide.
+	if d := GlobalCap(s, beside(64*gib, Reading[int]{})); strings.Contains(d.Why, "not known") {
+		t.Error(d.Why)
+	}
+}
+
 // A short peak changes nothing; a lasting change does, in both directions.
 func TestGlobalCapIsSteady(t *testing.T) {
 	s := automatic("global-cap", "12")

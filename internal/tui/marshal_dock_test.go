@@ -440,12 +440,14 @@ func TestMarshalKeyFocusesDockedChat(t *testing.T) {
 	w.state.Marshal = &MarshalPanel{RunID: "run"}
 	w.mu.Unlock()
 	for range 3 {
-		w.handleTerminalKey(ctx, KeyEvent{Type: KeyF11})
+		if err := w.focusMarshalChat(ctx); err != nil {
+			t.Fatal(err)
+		}
 		log := f.take()
 		mustContain(t, log, "select-pane -t %7")
 		mustNotContain(t, log, "break-pane")
 		if w.dockedChat() != "%7" {
-			t.Fatal("F11 closed the dock")
+			t.Fatal("focusing the chat closed the dock")
 		}
 	}
 	// Esc is not a dock key either.
