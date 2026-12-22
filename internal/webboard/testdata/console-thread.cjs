@@ -470,5 +470,36 @@ assert.doesNotMatch(JSON.stringify(element, (k, v) => k === "parentNode" ? undef
   view.dispose();
 }
 
+// Inline code in a reply is code. The rest of the text, the prompt and what
+// a screen reader hears stay as written.
+{
+  Text.prototype.remove = Element.prototype.remove;
+  Text.prototype.contains = function (n) { return n === this; };
+  const view = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
+  const [, cViewport, , cLive] = view.element.children;
+  const block = {id: "1", kind: "text", text: "Run `go te", state: "streaming"};
+  const chat = {available: true, turns: [{id: "c", state: "running", prompt: "see `app.js`", blocks: [block]}]};
+  view.update(chat);
+  const [prompt, answer] = cViewport.firstChild.children.map(row => row.children[1]);
+  const shape = () => answer.children.map(n => (n.tag === "code" ? "<" + n.textContent + ">" : n.textContent));
+  assert.equal(prompt.textContent, "see `app.js`");
+  assert.deepEqual(shape(), ["Run `go te"]);
+  const start = answer.firstChild;
+  block.text = "Run `go test ./...` first, then `x";
+  view.update(chat);
+  assert.deepEqual(shape(), ["Run ", "<go test ./...>", " first, then `x"]);
+  assert.equal(answer.firstChild, start, "the unchanged start was rebuilt");
+  block.text = "Run `go test ./...` first, then `x`.\n```\nlet a = `b`;\n```\n``c`` and a ` alone";
+  block.state = "complete";
+  view.update(chat);
+  assert.deepEqual(shape(), ["Run ", "<go test ./...>", " first, then ", "<x>", ".\n```\nlet a = `b`;\n```\n``c`` and a ` alone"]);
+  assert.equal(answer.children[1].className, "ct-code");
+  assert.equal(cLive.textContent, "Marshal: " + block.text);
+  block.text = "plain";
+  view.update(chat);
+  assert.deepEqual(shape(), ["plain"]);
+  view.dispose();
+}
+
 dispose();
 assert.ok(observers[0].disconnected);
