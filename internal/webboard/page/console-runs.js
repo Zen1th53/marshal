@@ -135,6 +135,13 @@ function createConsoleRuns(dependencies) {
     return "last task " + (l.rate === 0 ? "<1" : l.rate) + " t/s";
   }
 
+  // The shared mark and word of a state. States of a task that the table does
+  // not have, such as review, keep their own word.
+  function marked(state) {
+    const mark = globalThis.consoleMarks?.of(state);
+    return mark && (mark.word !== "unknown" || state === "unknown") ? mark.glyph + " " + mark.word : state;
+  }
+
   function ago(seconds) {
     const s = Math.max(0, Math.floor(seconds));
     return (s >= 60 ? Math.floor(s / 60) + "m " : "") + s % 60 + "s";
@@ -442,7 +449,7 @@ function createConsoleRuns(dependencies) {
       const e = byID.get(id);
       const state = task.state || "unknown";
       row.title.textContent = task.title || id;
-      row.state.textContent = state;
+      row.state.textContent = marked(state);
       row.state.className = "cr-state " + (["failed", "blocked", "building", "working", "paused", "returned"].includes(state) ? "cr-" + state : "");
       // Earlier runs come and go with the details read. They are never news.
       if (known && !known.has(id)) {
