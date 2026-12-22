@@ -23776,8 +23776,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "d6c2e99e7f116c558218d5cbc73b70291bf87e02c6f646983765cbac81163804",
-      "bytes": 367966
+      "sha256": "f188c45e56dec1447f717af6f18f51ac7b0bde4c54b48882ac9ebb07c36a6206",
+      "bytes": 367971
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -24316,8 +24316,8 @@
     },
     {
       "path": "internal/webboard/testdata/home-work.cjs",
-      "sha256": "379da580a49f378c3be118b8e325e20b4076ef5c84d871bd4d9df865736b9b4e",
-      "bytes": 70949
+      "sha256": "d8c67e32b7f4a57e28080c434aeab57e97d23b34ea4ef5fbbd002f738f33bf53",
+      "bytes": 71141
     },
     {
       "path": "internal/webboard/testdata/liveness.cjs",
