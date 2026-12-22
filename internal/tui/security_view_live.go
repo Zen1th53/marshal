@@ -407,7 +407,7 @@ func (w *Workspace) applyEgressDecision(row string, d inbox.Decision) {
 		s.busy = ""
 		s.mu.Unlock()
 		if err != nil {
-			w.memoryAnswer("Permission decision failed: "+err.Error(), true)
+			w.sayPressFailed("Permission decision failed: ", err)
 		} else if d.Allow {
 			w.memoryAnswer("Allowed "+object+" for the run.", false)
 		} else {

@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -195,6 +196,10 @@ func init() {
 	})
 }
 
+// endSettles is how long the end of a conversation waits for one that is only busy
+// for a moment.
+const endSettles = time.Second
+
 // endConversation closes a conversation of the owner's own, on his word only. Its
 // history stays in the list, and a task he had taken over is Marshal's again.
 func (h *ExecutionHost) endConversation(ctx context.Context, id string) error {
@@ -211,6 +216,15 @@ func (h *ExecutionHost) endConversation(ctx context.Context, id string) error {
 	session, err := sessions.Session(id)
 	if err != nil {
 		return nil // it is closed already
+	}
+	// The look at an empty queue counts as busy for a moment. A message that is
+	// really under way stays so.
+	for until := time.Now().Add(endSettles); session.busy() && time.Now().Before(until); {
+		select {
+		case <-ctx.Done():
+			return ctx.Err()
+		case <-time.After(20 * time.Millisecond):
+		}
 	}
 	if session.busy() {
 		return fmt.Errorf("%w: the agent still works on a message; wait for its answer or stop it first", model.ErrConflict)
