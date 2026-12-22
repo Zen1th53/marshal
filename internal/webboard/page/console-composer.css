@@ -52,3 +52,18 @@
 /* The messages that wait, next to the box. */
 #console-composer > .console-delivery { max-height:35dvh; overflow:auto; }
 #console-shell:has(#console-auto > .console-auto:not([hidden])) #console-composer :is(.cp-above,.cp-bar) { display:none; }
+
+#console-shell .cc-row { position:relative; }
+#console-shell .cc-context {
+  position:absolute; top:-1px; left:0; height:2px; border-radius:2px;
+  background:var(--accent); pointer-events:none;
+}
+#console-shell .cp-dialog h3 { margin:10px 0 4px; font:600 14px var(--sans); }
+#console-shell .cp-list { max-height:min(26dvh,220px); overflow:auto; }
+#console-shell .cp-filter {
+  box-sizing:border-box; width:100%; min-height:44px; margin-bottom:4px;
+  border:1px solid var(--muted); border-radius:4px; padding:6px 10px;
+  color:var(--text); background:var(--panel); font:16px var(--sans);
+}
+#console-shell .cp-list:focus-visible { outline:2px solid var(--accent); outline-offset:1px; }
+#console-shell .cp-list .cp-row { min-height:44px; }
