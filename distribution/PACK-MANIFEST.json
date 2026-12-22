@@ -16776,8 +16776,8 @@
     },
     {
       "path": "internal/tui/chat_sentence.go",
-      "sha256": "f90ba3cfd7f78f7ddd7b6c989555434b71e379b8bf7dde51efe544ad544bac66",
-      "bytes": 20799
+      "sha256": "7691cf08e4d9b7c9ca496fd7ba951cfc88f8a3cea351fd8e7219e2d269104352",
+      "bytes": 21535
     },
     {
       "path": "internal/tui/chat_slash.go",
@@ -17981,8 +17981,8 @@
     },
     {
       "path": "internal/tui/marshal_manual.go",
-      "sha256": "18a2d622b0c9ec000fa70c5c400736c9c4bb3970e6b9435c3143b56a4e8f1d63",
-      "bytes": 45015
+      "sha256": "597e0a65231897784fbe26daa20496eee28ce08bc73721d27b65e5be11ff99f1",
+      "bytes": 45475
     },
     {
       "path": "internal/tui/marshal_manual_attempts.go",
@@ -18003,6 +18003,11 @@
       "path": "internal/tui/marshal_manual_build_limits_test.go",
       "sha256": "74f5b3c5c256e197de353c8e622179cc22d702f2ef8489e50c3f6f2a1fda442b",
       "bytes": 8707
+    },
+    {
+      "path": "internal/tui/marshal_manual_compound_goal_test.go",
+      "sha256": "4dfea8f97d2486234252312e63e16c29fe4bec07a91baa6385497f9055794510",
+      "bytes": 4012
     },
     {
       "path": "internal/tui/marshal_manual_edit.go",
