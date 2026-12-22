@@ -91,6 +91,7 @@ function readings(options, source = options.now ?? options.clock, fallback) {
     path: repository?.path || "",
     branch: branchText ? { name: repository.branch, dirty, text: branchText } : null,
     plan: account?.plan || "",
+    modeChange: workModeChange(frame),
     task: taskValid ? {
       done: tasks.done,
       total: tasks.total,
@@ -103,6 +104,8 @@ function readings(options, source = options.now ?? options.clock, fallback) {
       used5h,
       usedWk,
       peak: limitPeak,
+      // The tighter window, for the compact line.
+      short: (used5h !== null && used5h === limitPeak ? "5h " : "wk ") + limitPeak + "% used" + (stale ? " stale" : ""),
       stale,
       text: limitText
     } : null,
@@ -114,6 +117,15 @@ function readings(options, source = options.now ?? options.clock, fallback) {
     } : null,
     time: clock || ""
   };
+}
+
+// The Board withdraws the work-mode action while a goal is open and gives the
+// row a reason. "" means the frame says neither: a read-only page.
+function workModeChange(frame) {
+  const row = frame?.settings?.rows?.find(r => r.key === "work-mode");
+  if (row?.lockedReason) return "locked";
+  return frame?.settingsActions?.capabilities?.some(c => c.op === "settings/set" && c.token &&
+    c.target.kind === "setting" && c.target.id === "work-mode") ? "open" : "";
 }
 
 function node(tag, className, text) {
@@ -212,10 +224,12 @@ function button(className, text, action) {
   return el;
 }
 
-function itemLabel(id, val) {
+function itemLabel(id, val, change) {
   if (id === "mode") {
-    return val === "Mode" ? "Mode unavailable" :
-      val + " is fixed for this goal. Choose a mode at the next goal.";
+    if (val === "Mode") return change === "open" ? "Choose Auto or Manual" : "Mode unavailable";
+    return val + (change === "open" ? ". You can change the mode now; it stays fixed once a goal starts." :
+      change === "locked" ? " is fixed for this goal. Finish or close it to choose a mode for the next goal." :
+      ". The mode is fixed during a goal and can change between goals.");
   }
   if (id === "ctx") return labels.ctx + " · " + val.pct + "% used";
   if (id === "task" && val.failed > 0) return labels.task + " · " + val.text + ", " + val.failed + " failed";
@@ -226,15 +240,16 @@ function itemLabel(id, val) {
 // Import /console-status.js and mount once in an empty slot under #console-shell.
 // Pass {snapshot: Frame, preference: ConsolePreference, presets: StatusPreset[],
 // repository?: {path, branch, dirty}, now?: Date|number|string|(() => ...),
-// callbacks: {change?, engine?, details?}}.
+// callbacks: {change?, engine?, mode?, details?}}.
 // Use validated preference JSON and the VM's ID/Name/Suggested/Layout presets.
 // Only pass display-safe repository data when available. Quota values from the VM
 // are remaining percentages and are converted to unambiguous % used everywhere.
 // Pass now on updates or call tick(now) from the page's shared clock (or rely on
 // #t-clock) so idle boards advance the clock without an extra polling loop.
 // Callbacks are capabilities: change(nextPreference) receives local edits,
-// engine(anchor) opens the authorized menu, details[id](anchor) opens a read-only
-// panel. No callback changes goal mode. update(options) replaces inputs on refresh,
+// engine(anchor) and mode(anchor) open the authorized menus and return false
+// when there is none, details[id](anchor) opens a read-only panel. mode is
+// called only while the frame offers the change. update(options) replaces inputs on refresh,
 // tick(now?) samples the supplied instant or configured clock once for both
 // display and quota deadlines without a new frame, open() edits locally,
 // destroy() releases the slot. The caller owns preferences, routing and Functions.
@@ -285,9 +300,12 @@ export function renderStatus(root, options) {
     const focused = document.activeElement;
     const mode = items.get("mode");
     const width = line.clientWidth;
-    const phone = width > 0 && width <= 640;
-    line.dataset.phone = String(phone);
-    mode.dataset.compact = String(!enabled(preference.layout).includes("mode") || phone);
+    const compact = on => {
+      line.dataset.phone = String(on);
+      mode.dataset.compact = String(on || !enabled(preference.layout).includes("mode"));
+    };
+    compact(false);
+    line.dataset.bars = "true";
     for (const el of items.values()) el.hidden = false;
     const engine = items.get("engine");
     mode.dataset.narrow = "false";
@@ -296,8 +314,18 @@ export function renderStatus(root, options) {
     // An explicit opt-out leaves engine selection to Functions.
     alternate.hidden = !callbacks.engine || !!engine || !enabled(preference.layout).includes("engine");
     if (width > 0) {
+      // Each step is narrower than the one before, so a narrower line never
+      // brings an item back: the time goes first, then the bars, the tokens
+      // and the longer words, then whole items by priority.
       for (const id of dropOrder) {
         if (line.scrollWidth <= width) break;
+        if (id === "tokens") {
+          line.dataset.bars = "false";
+          if (line.scrollWidth <= width) break;
+        } else if (id !== "time" && line.dataset.phone === "false") {
+          compact(true);
+          if (line.scrollWidth <= width) break;
+        }
         const el = items.get(id);
         if (!el) continue;
         el.hidden = true;
@@ -379,7 +407,8 @@ export function renderStatus(root, options) {
       const tone = toneFor(val.peak);
       if (tone) el.className += " cs-" + tone;
       if (val.stale) el.dataset.stale = "true";
-      el.append(node("span", "cs-sk", "limits"), barGauge("cs-meter", val.peak, tone), node("span", "cs-val", val.text));
+      el.append(node("span", "cs-sk", "limits"), barGauge("cs-meter", val.peak, tone), node("span", "cs-val", val.text),
+        node("span", "cs-short", val.short));
       return;
     }
     if (id === "host") {
@@ -417,10 +446,11 @@ export function renderStatus(root, options) {
     el.onblur = el.onmouseleave = () => { if (disclosed === el) hideInfo(); };
     el.onkeydown = dismissInfo;
     el.onclick = () => {
-      const action = id === "engine" ? callbacks.engine : callbacks.details?.[id];
-      if (!action || id === "mode") return show();
+      const action = id === "engine" ? callbacks.engine :
+        id === "mode" ? values.modeChange === "open" && callbacks.mode : callbacks.details?.[id];
+      if (!action) return show();
       hideInfo();
-      action(el);
+      if (action(el) === false) show();
     };
     return el;
   }
@@ -446,7 +476,11 @@ export function renderStatus(root, options) {
       items.set(id, el);
       if (line.children[i] !== el) line.insertBefore(el, line.children[i]);
       if (id === "engine") menuHint(el);
-      const label = itemLabel(id, values[id]);
+      if (id === "mode") {
+        if (values.modeChange === "open" && callbacks.mode) el.setAttribute("aria-haspopup", "dialog");
+        else el.removeAttribute("aria-haspopup");
+      }
+      const label = itemLabel(id, values[id], values.modeChange);
       el.setAttribute("aria-label", label);
       if (disclosed === el) info.textContent = label;
       el.className = "cs-item";

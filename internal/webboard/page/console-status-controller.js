@@ -38,7 +38,7 @@ export function mountStatus(root, trigger, board) {
     const presets = source.presets.map(p => ({
       ID: p.id, Name: p.name, Suggested: p.suggested, Layout: p.layout
     }));
-    const options = { snapshot, preference, presets, now: Date.now, callbacks: { change, engine: board.engine } };
+    const options = { snapshot, preference, presets, now: Date.now, callbacks: { change, engine: board.engine, mode: board.mode } };
     if (api) api.update(options);
     else {
       api = renderStatus(root, options);
