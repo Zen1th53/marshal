@@ -103,7 +103,8 @@ async function run() {
   const calls = [];
   const ui = mountConsoleSettings(root, {
     claudeLimitsKey: claude,
-    evidence: row => row.key === 'jobs' ? {pick: '2', overridden: true, restoreValue: '',
+    evidence: row => row.key === 'reading' ? {reason: 'Waiting for a reading.'} :
+      row.key === 'jobs' ? {pick: '2', overridden: true, restoreValue: '',
       reason: 'Two slots available.', age: '1 minute ago', previews: {'2': 'Two parallel jobs'}} : null,
     submit: async (action, value, project) => {
       calls.push({action, value, project});
@@ -202,6 +203,53 @@ async function run() {
   frame.settings.rows = [fixture.timeout];
   ui.update(frame);
   assert.ok(!find('value') && !find('row-console-display') && !find('row-' + claude));
+  // Check the list before opening any of the affected settings.
+  const availability = catalogue ? fixture.availability : [
+    {key: 'worker-stall-minutes', lockedReason: 'Not used in this edition.'},
+    {key: 'failover-order', value: 'not available', lockedReason: 'Not configurable in this edition.'},
+    {key: 'infra-failover-streak', effective: 'not available', lockedReason: 'Not available in this edition.'},
+    {key: 'infra-cooldown-seconds', value: 'not available', lockedReason: 'Not available in this edition.'}
+  ];
+  const rows = [...availability,
+    {key: 'reading', value: 'Unknown'},
+    {key: 'missing', help: 'General instructions'},
+    {key: 'unexplained', value: 'not available'},
+    {key: 'redacted', effective: 'Unknown', lockedReason: 'Missing ?token=private-marker'},
+    {key: 'zero', value: 0, effective: '15'},
+    {key: 'effective-zero', value: '', effective: 0, next: '0'},
+    {key: 'string-zero', value: '0', lockedReason: 'Fixed'}];
+  ui.update({settings: {rows}, settingsActions: {capabilities: [cap('missing'), cap('redacted')]}});
+  const reason = id => find('row-' + id).querySelector('.cs-reason')?.textContent;
+  const value = id => find('row-' + id).children.find(child => child.tag === 'code').textContent;
+  for (const id of ['worker-stall-minutes', 'failover-order', 'infra-failover-streak', 'infra-cooldown-seconds']) {
+    const row = availability.find(row => row.key === id);
+    assert.ok(row, id);
+    if (row.lockedReason) {
+      assert.equal(value(id), id === 'worker-stall-minutes' ? 'Unknown' : 'not available');
+      assert.equal(reason(id), row.lockedReason);
+    } else {
+      assert.equal(value(id), row.value || row.effective);
+      assert.equal(reason(id), undefined);
+    }
+  }
+  assert.equal(reason('reading'), 'Waiting for a reading.');
+  assert.equal(reason('missing'), 'No value reported.');
+  assert.equal(reason('unexplained'), 'No reason provided.');
+  assert.equal(reason('redacted'), 'Missing [hidden]');
+  for (const id of ['zero', 'effective-zero', 'string-zero']) {
+    assert.equal(value(id), '0');
+    assert.equal(reason(id), undefined);
+  }
+  find('row-effective-zero').onclick();
+  assert.match(root.querySelector('.cs-detail').textContent, /Current choice · 0.*Effective · 0 \/ Next · 0/);
+  find('row-redacted').onclick();
+  assert.equal(find('row-redacted').attrs['aria-pressed'], 'true');
+  assert.ok(!find('value'));
+  assert.doesNotMatch(root.textContent, /private-marker|opaque-authority/);
+  find('row-missing').onclick();
+  assert.ok(find('value'));
+  assert.equal(calls.length, count);
+  assert.match(css, /\.cs-nav \.cs-reason\s*\{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
   assert.doesNotMatch(source, /fetch\(|localStorage|sessionStorage|innerHTML|\/api\/report|validSettingText/);
   assert.match(css, /#0b0d11[\s\S]*#41b8ee/);
   assert.match(css, /data-theme="light"[\s\S]*#f5f6f8[\s\S]*#09608f/);

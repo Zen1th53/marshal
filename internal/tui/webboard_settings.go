@@ -133,8 +133,11 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 		}
 		receipt, committed, err := st.ApplyWebSettingChanges(ctx, i, nextBuild)
 		if err != nil {
-			_, _ = st.RefuseWebSetting(context.Background(), i, "stale_or_locked")
-			return refused("The setting changed or is locked; refresh the page.")
+			failure, writeErr := st.RefuseWebSettingError(ctx, i, err)
+			if writeErr != nil {
+				return refused("The Board could not record the setting outcome. Refresh before trying again.")
+			}
+			return refused(failure.Result)
 		}
 		changes = committed
 		w.requestRepaint()

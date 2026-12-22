@@ -1,6 +1,10 @@
 package vm
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -13,10 +17,10 @@ func TestStatusPresetPreviews(t *testing.T) {
 		id, name, enabled, disabled string
 		compact                     bool
 	}{
-		{"default", "Default", "mode engine path branch plan task limits host", "ctx tokens time", false},
-		{"lean", "Lean", "engine branch ctx", "mode path plan task tokens limits host time", true},
-		{"repo", "Repository", "path branch engine ctx tokens", "mode plan task limits host time", true},
-		{"full", "Everything", "mode engine path branch plan task ctx tokens limits host time", "", false},
+		{"default", "Default", "mode engine path branch plan task limits resets rate host", "ctx tokens time", false},
+		{"lean", "Lean", "engine branch ctx", "mode path plan task tokens limits rate resets host time", true},
+		{"repo", "Repository", "path branch engine ctx tokens", "mode plan task limits rate resets host time", true},
+		{"full", "Everything", "mode engine path branch plan task ctx tokens limits rate resets host time", "", false},
 	}
 	presets := StatusPresets()
 	if len(presets) != len(want) {
@@ -49,7 +53,7 @@ func TestStatusCustomPreview(t *testing.T) {
 	layout[len(layout)-1].Enabled = false
 	before := slices.Clone(layout)
 	preview := PreviewStatus(layout)
-	if !preview.CompactMode || preview.PresetID != "" || strings.Join(preview.Enabled, " ") != "time host limits tokens ctx task plan branch path engine" {
+	if !preview.CompactMode || preview.PresetID != "" || strings.Join(preview.Enabled, " ") != "time host resets rate limits tokens ctx task plan branch path engine" {
 		t.Fatalf("custom preview: %+v", preview)
 	}
 	if !slices.Equal(before, layout) || !slices.Equal(PreviewStatus(StatusPresets()[3].Layout).Enabled, settingscatalog.StatusIDs()) {
@@ -73,7 +77,12 @@ func TestStatusSegmentMetadata(t *testing.T) {
 			t.Errorf("no label for %q", id)
 		}
 	}
-	if got := strings.Join(StatusDropOrder(), " "); got != "time tokens plan path branch ctx task limits engine host" {
+	for id, want := range map[string]string{"rate": "Model speed (t/s)", "resets": "Who resets next", "tokens": "Tokens in context"} {
+		if labels[id] != want {
+			t.Errorf("%s label: %q", id, labels[id])
+		}
+	}
+	if got := strings.Join(StatusDropOrder(), " "); got != "rate time tokens plan path branch ctx task resets limits engine host" {
 		t.Fatalf("drop order: %s", got)
 	}
 }
@@ -83,7 +92,7 @@ func TestTerminalStatusDropOrder(t *testing.T) {
 	before := slices.Clone(layout)
 	preview := PreviewStatus(layout)
 	order := TerminalStatusDropOrder(preview.CompactMode)
-	if got := strings.Join(order, " "); got != "time tokens plan path branch ctx task limits engine mode" {
+	if got := strings.Join(order, " "); got != "rate time tokens plan path branch ctx task resets limits engine mode" {
 		t.Fatalf("terminal drop order: %s", got)
 	}
 	// Only one segment fits alongside the focus indicator.
@@ -103,5 +112,35 @@ func TestTerminalStatusDropOrder(t *testing.T) {
 	preview = PreviewStatus(layout)
 	if !preview.CompactMode || !slices.Equal(TerminalStatusDropOrder(preview.CompactMode), order[:len(order)-1]) {
 		t.Fatal("compact mode and host warning must both stay pinned")
+	}
+}
+
+// The page keeps its own copy of the order, so a reordering on one side only
+// would make the two clients hide different things. An element that the page
+// does not draw yet may be missing there, and then it has no label either.
+func TestStatusDropOrderMatchesPage(t *testing.T) {
+	raw, err := os.ReadFile(filepath.Join("..", "..", "webboard", "page", "console-status.js"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := string(raw)
+	match := regexp.MustCompile(`(?m)^const dropOrder = (\[[^\]]*\]);$`).FindStringSubmatch(page)
+	var got []string
+	if match == nil || json.Unmarshal([]byte(match[1]), &got) != nil {
+		t.Fatal("no drop order in the page")
+	}
+	labels := regexp.MustCompile(`(?s)const labels = \{(.*?)\};`).FindString(page)
+	if labels == "" {
+		t.Fatal("no labels in the page")
+	}
+	var want []string
+	for _, id := range StatusDropOrder() {
+		if (id == "rate" || id == "resets") && !slices.Contains(got, id) && !strings.Contains(labels, id+":") {
+			continue
+		}
+		want = append(want, id)
+	}
+	if !slices.Equal(got, want) {
+		t.Fatalf("page drops %v, want %v", got, want)
 	}
 }

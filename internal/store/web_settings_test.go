@@ -166,3 +166,51 @@ func TestWebConsoleQueuedRefusalFence(t *testing.T) {
 		})
 	}
 }
+
+func TestWebSettingSafeRefusalReplay(t *testing.T) {
+	for _, tc := range []struct{ name, key, value, code, want string }{
+		{"private value", "review-provider", "/private/example/token", "invalid_value", "The setting value is invalid. Check the value and try again."},
+		{"audit failure", "rework-limit", "5", "writer_refused", "The Board could not apply this change; refresh and preview again."},
+		{"legacy", "rework-limit", "5", "stale_or_locked", "The setting changed or is locked; refresh and preview again."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := t.Context()
+			st := openTestStore(t)
+			marshalTestProject(t, st)
+			i := webTestIntent()
+			i.Key, i.Value = tc.key, tc.value
+			if _, err := st.AdmitWebSetting(ctx, i); err != nil {
+				t.Fatal(err)
+			}
+			if tc.name == "audit failure" {
+				if _, err := st.db.Exec(`CREATE TRIGGER reject_web_audit BEFORE INSERT ON audit_events BEGIN SELECT RAISE(ABORT,'private /example/path token=secret'); END`); err != nil {
+					t.Fatal(err)
+				}
+			}
+			var r WebReceipt
+			var err error
+			if tc.name == "legacy" {
+				r, err = st.RefuseWebSetting(ctx, i, tc.code)
+			} else {
+				_, changes, cause := st.ApplyWebSettingChanges(ctx, i, false)
+				if cause == nil || len(changes) != 0 {
+					t.Fatalf("apply returned %v, %v", changes, cause)
+				}
+				r, err = st.RefuseWebSettingError(ctx, i, cause)
+			}
+			if err != nil || r.Status != "refused" || r.Code != tc.code || r.Result != tc.want || len(r.Effects) != 0 {
+				t.Fatalf("refusal = %+v, %v", r, err)
+			}
+			replay, err := st.WebReceipt(ctx, i.ProjectID, i.Owner, i.RequestID, i.Digest)
+			if err != nil || replay.Status != r.Status || replay.Code != r.Code || replay.Result != r.Result {
+				t.Fatalf("replay = %+v, %v", replay, err)
+			}
+			if rec, err := st.GetMarshalSettings(ctx, i.ProjectID); err != nil || rec.Revision != 0 {
+				t.Fatalf("settings after refusal = %+v, %v", rec, err)
+			}
+			if changes, err := st.MarshalSettingsChanges(ctx, i.ProjectID); err != nil || len(changes) != 0 {
+				t.Fatalf("audit after refusal = %+v, %v", changes, err)
+			}
+		})
+	}
+}

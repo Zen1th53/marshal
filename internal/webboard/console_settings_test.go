@@ -696,13 +696,18 @@ func TestConsoleSettingsCards(t *testing.T) {
 		t.Fatal("missing default backdrop")
 	}
 	var timeout settingscatalog.Row
+	var availability []settingscatalog.Row
 	for _, row := range settingscatalog.Rows(before, 0) {
-		if row.Key == key {
+		switch row.Key {
+		case key:
 			timeout = row
+		case "worker-stall-minutes", "failover-order", "infra-failover-streak", "infra-cooldown-seconds":
+			availability = append(availability, row)
 		}
 	}
 	input, err := json.Marshal(map[string]any{
 		"console": state.Console, "timeout": timeout, "reason": refusal.Error(),
+		"availability": availability,
 	})
 	if err != nil {
 		t.Fatal(err)

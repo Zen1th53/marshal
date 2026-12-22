@@ -71,6 +71,12 @@
   color: var(--cs-muted);
 }
 .console-settings .cs-nav code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.console-settings .cs-nav .cs-reason {
+  font-size: 13px;
+  font-weight: 400;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
 .console-settings .cs-nav [aria-pressed="true"] {
   color: var(--cs-text);
   background: var(--cs-raised);

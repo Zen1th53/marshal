@@ -7466,13 +7466,13 @@
     },
     {
       "path": "internal/board/vm/status.go",
-      "sha256": "32e46615060b55e4a33c0c618a10d943b762be1fc5c4bb9ddac9b096433f72c0",
-      "bytes": 2872
+      "sha256": "e6780f0572ee33d910fb60581143767e4deacb24b333a79605f66f8d0eab0c75",
+      "bytes": 2965
     },
     {
       "path": "internal/board/vm/status_test.go",
-      "sha256": "ac7e35cb39c3d6ad1992d92ca1522b6501086cade73d7d571d52e38ea94ae1d9",
-      "bytes": 3725
+      "sha256": "00a4fa36e2ed7c86e06f721f54ee51eac6b3355a3b9ad8d93f248afc27b55270",
+      "bytes": 5156
     },
     {
       "path": "internal/board/vm/testdata/console/changed-core-copy.json",
@@ -13571,13 +13571,13 @@
     },
     {
       "path": "internal/settingscatalog/console_preferences.go",
-      "sha256": "4674f5b579da1d4a900f2628d1859d4cbf30415e7f451079c3f04498606eb6bb",
-      "bytes": 6773
+      "sha256": "7db28d79a88628b97f64bb6652de351993bfa359595d58b4c2f434b4f4f681d5",
+      "bytes": 8825
     },
     {
       "path": "internal/settingscatalog/console_preferences_test.go",
-      "sha256": "af274cd7f14220b834bc71c880ac09a5fe7be839a261974cb3354c4e0b2ea404",
-      "bytes": 9619
+      "sha256": "01246bb5c182d07d55ffbdda42f85954ce067d8a5c64eae77ede85d31325ad5a",
+      "bytes": 14768
     },
     {
       "path": "internal/settingscatalog/crash_reports.go",
@@ -15671,8 +15671,8 @@
     },
     {
       "path": "internal/store/web_settings.go",
-      "sha256": "67b1dc31c2e0b57add13e07bdb018becd4721a379135929015517cd5cb995422",
-      "bytes": 19808
+      "sha256": "7c488676ffcaf96044ca5aa1c21d0875b0b82677e78fd44b983b86216328e920",
+      "bytes": 23294
     },
     {
       "path": "internal/store/web_settings_memory_test.go",
@@ -15681,8 +15681,8 @@
     },
     {
       "path": "internal/store/web_settings_test.go",
-      "sha256": "23209ec125e764112951fee3705f1c17cb05c66008e204d79d84deef038a6769",
-      "bytes": 5115
+      "sha256": "039ab6bb8763e2de40e6a742ab62d8440de8a0634ce9fe8d55b471d3d6f06f6a",
+      "bytes": 7212
     },
     {
       "path": "internal/store/work_mode.go",
@@ -16366,8 +16366,8 @@
     },
     {
       "path": "internal/tui/board/console/status_test.go",
-      "sha256": "3fc12103ff96bb3214e190b54a011a457c492c4904fdd4585592fe0d40ff7a51",
-      "bytes": 25230
+      "sha256": "b512a7a74b6160a18457f2a26f0dcf4e51655fe6be5e72e72d0a2f29a1441d63",
+      "bytes": 25493
     },
     {
       "path": "internal/tui/board/console/thread.go",
@@ -20626,8 +20626,8 @@
     },
     {
       "path": "internal/tui/testdata/board/console/editor-dark-48x30.golden",
-      "sha256": "518a8fb0755d85f7a6768a0d0e01bd811ca3630db8981c6f935002c29a102442",
-      "bytes": 1122
+      "sha256": "0b9fc50cca969e1850c50625c2b4304626e44c18a62feae720e9b07539e19649",
+      "bytes": 1110
     },
     {
       "path": "internal/tui/testdata/board/console/editor-dark-80x24.golden",
@@ -20636,8 +20636,8 @@
     },
     {
       "path": "internal/tui/testdata/board/console/editor-light-120x40.golden",
-      "sha256": "74f26c420700bb18eac9823c585b483967a77bf95c49a1e36cd0b5739dc13e65",
-      "bytes": 701
+      "sha256": "397cbada287d84652c6f166c73608a59def3be27c10936469f8dc185af91b7a5",
+      "bytes": 747
     },
     {
       "path": "internal/tui/testdata/board/console/firstuse-ascii-48x30.golden",
@@ -21551,13 +21551,13 @@
     },
     {
       "path": "internal/tui/webboard_settings.go",
-      "sha256": "1eb94d5318b762c84950e79313770264f4d50f6d62b2bc565ba90817b56a064a",
-      "bytes": 12191
+      "sha256": "c9e0b9bc82ff824986dafa8ea8d61c18f07542d87324bfbcb99d771170e0851f",
+      "bytes": 12268
     },
     {
       "path": "internal/tui/webboard_settings_test.go",
-      "sha256": "2a7ffe56c54c49560d602dca6042a76289d3c7e61ba36c20cc236287ab1e35f5",
-      "bytes": 12163
+      "sha256": "b9dfe302e0bbc586c7c546ab990b6415cd8a04aaf235426fc20725bb3828f85a",
+      "bytes": 14950
     },
     {
       "path": "internal/tui/webboard_team.go",
@@ -22291,8 +22291,8 @@
     },
     {
       "path": "internal/webboard/console_settings_test.go",
-      "sha256": "547a187f41b654e93c9709a9bfb33dd3c91d1ae2b409aba5c63569487567c343",
-      "bytes": 27237
+      "sha256": "5476e21a36de6fe0a07fded300b4e2db35c027a4248c50052a07a4a6192eabbb",
+      "bytes": 27462
     },
     {
       "path": "internal/webboard/console_status_controller_test.go",
@@ -22586,13 +22586,13 @@
     },
     {
       "path": "internal/webboard/page/console-settings.css",
-      "sha256": "465dd388aea30f12bdf5ea888806ee8e5b2c20ec2c8bff4591a0218c28769b31",
-      "bytes": 4527
+      "sha256": "cde01932187e8d40a673fe323cb6b80c767634947c6abcf712556072bf18dd47",
+      "bytes": 4657
     },
     {
       "path": "internal/webboard/page/console-settings.js",
-      "sha256": "ad5ab5efe2d6ed0801d93362bb6752f8bc5c3187c77db19012b5454ff1ab538e",
-      "bytes": 12344
+      "sha256": "2eaa7f4728abbf99f95eb03c7900639a585b8ba17c4fe680d116fb75dbdb00d6",
+      "bytes": 12908
     },
     {
       "path": "internal/webboard/page/console-status-controller.js",
@@ -22891,8 +22891,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-settings.cjs",
-      "sha256": "3988f45d7b4bd050e455d8164099864740bb41cbfa37f22ea405d6a0a6081b56",
-      "bytes": 10367
+      "sha256": "49576d8bfa31c0c5bf7e1708b53cd2c7830576c825d6319ea8c4e9ffe44f3e7d",
+      "bytes": 13123
     },
     {
       "path": "internal/webboard/testdata/console-shell.cjs",
@@ -22901,7 +22901,7 @@
     },
     {
       "path": "internal/webboard/testdata/console-status-controller.cjs",
-      "sha256": "0040504428808f6eb6cf0c162225dea0bd59b23de42178f2fdd1e70df838c495",
+      "sha256": "aa5c54781b22f707cdd7a553ff868049d7612562da3624bd0911cc303e881484",
       "bytes": 10070
     },
     {
@@ -24676,8 +24676,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "ff5736cf271611e851225dead0ef25da9b2b8fce120a9e5c73d2759f1224d20d",
-      "bytes": 683420
+      "sha256": "de7ce21df06a4e9d0c9500dd898cd65c583e6c76f8bb79451d43a7ea7b6f9b37",
+      "bytes": 683738
     },
     {
       "path": "tools/extreme/prq/main_default.go",
