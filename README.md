@@ -168,7 +168,7 @@ Rules for this job:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
 
-6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, and start and heartbeat times; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
+6. Telemetry. Run `marshal telemetry status`. Tell me in one line: whether it is on; that it is off unless I turn it on; that when on, Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, and start and heartbeat times; never code, prompts or file paths); and that `marshal telemetry disable` turns it off. Do not change it yourself.
 
 7. Report. Finish with this short report and nothing after it:
    Marshal: <version> at <path> (PATH: ok | added to <file> | needs fixing)
@@ -370,9 +370,10 @@ prints the command for you to run and exits with status 1. It never installs oth
 
 ### Telemetry
 
-Published releases enable anonymous install and usage telemetry by default. Source builds
-skip the production endpoint by default. Run `marshal telemetry disable` to opt out, or use
-this command to skip install registration and keep telemetry off.
+Anonymous install and usage telemetry is off unless you turn it on: answer `y` to
+"Enable anonymous telemetry?" during project setup, or run `marshal telemetry enable`.
+Source builds do not contact the production endpoint. `marshal telemetry disable` turns it
+off again. To save an opt-out already at installation, use this command.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_CLOUD_ENDPOINT=off sh

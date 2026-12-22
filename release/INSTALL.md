@@ -80,6 +80,7 @@ by v0.0.x keep their `.marshal/` state, and old schema-90 databases upgrade in
 place. Recovery details are in
 [the upgrade guide](https://github.com/Zen1th53/marshal/blob/main/docs/upgrading.md).
 
-Anonymous telemetry is enabled at `https://marshal.blackhat.uz`. Opt out with
-`marshal telemetry disable`, or set `MARSHAL_CLOUD_ENDPOINT=off` to prevent
+Anonymous telemetry is off unless you turn it on (answer `y` during project setup,
+or run `marshal telemetry enable`); it then goes to `https://marshal.blackhat.uz`.
+`marshal telemetry disable` turns it off, and `MARSHAL_CLOUD_ENDPOINT=off` prevents
 all telemetry requests. Project content is never sent.

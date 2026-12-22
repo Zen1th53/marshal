@@ -48,7 +48,7 @@ open the chat with `Enter`. For the stop and confirmation keys, see
 ## Does Marshal send my code anywhere?
 
 No. Your code goes only to the providers you choose, through their CLIs.
-Marshal's own anonymous telemetry sends a random installation ID, a public
+Marshal's own anonymous telemetry is off unless you turn it on. When on, it sends a random installation ID, a public
 signing key made on your computer, the version, OS/architecture, and start and heartbeat times, never code, prompts,
 paths or commands.
 Turn it off with `marshal telemetry disable` or `MARSHAL_CLOUD_ENDPOINT=off`.

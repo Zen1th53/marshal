@@ -52,7 +52,7 @@ Marshal opens in your terminal. After the first-run screen it shows [the Console
 
 ## 3. The first-run screen and readiness
 
-The first time a project opens, one screen holds everything Marshal needs from you, on the terminal Board and on the Web Board alike. It has only three parts:
+The first time a project opens, one screen holds everything Marshal needs from you, on the terminal Board and on the Web Board alike. It has only two parts:
 
 - **Each provider's sign-in state**, and how to sign in or install when it needs that:
 
@@ -62,10 +62,9 @@ The first time a project opens, one screen holds everything Marshal needs from y
    agy         not installed · see its own install page
   ```
 
-- **The setup question**: whether anonymous usage counts stay on. Nothing is sent before you answer.
 - **Auto or Manual**, asked once per project, at project start (see [Choose Auto or Manual](#choose-auto-or-manual)).
 
-There is no "Who plans?" question. Marshal chooses the planner by itself from the providers that are installed, switched on in the project's settings, signed in and not out of limit. It prefers Claude Code, then Codex, then Antigravity, and it keeps the planner you chose earlier while that one can plan. Claude Code plans on `opus` and Codex on `gpt-6.2-sol` when your installed CLI offers them, unless you chose a model. If no provider can plan, the screen shows only the provider rows and the usage-counts question: sign in or install, press `r` to check again, `Enter` to go on to the Board without a Marshal chat, or `q` to quit.
+There is no "Who plans?" question. Marshal chooses the planner by itself from the providers that are installed, switched on in the project's settings, signed in and not out of limit. It prefers Claude Code, then Codex, then Antigravity, and it keeps the planner you chose earlier while that one can plan. Claude Code plans on `opus` and Codex on `gpt-6.2-sol` when your installed CLI offers them, unless you chose a model. If no provider can plan, the screen shows only the provider rows: sign in or install, press `r` to check again, `Enter` to go on to the Board without a Marshal chat, or `q` to quit.
 
 **Changing the Marshal later.** Claude Code, Codex or Antigravity can be the Marshal ([details](providers.md#choosing-the-marshal)). The first-run screen does not show this; it is always available afterwards.
 
@@ -98,7 +97,7 @@ The readiness checklist (the Marshal's provider, the workers, the platform, the 
 - **A provider that is not checked yet**: nothing to do. MARSHAL checks a provider by itself, with one model call, the first time a plan routes work to it, and writes one line in Activity with the result. If the check fails, only the task that needed that provider stops, with a *From you* card that names the cause; sign in to the provider and retry the task, and it is checked again. To check one now, type `/provider check <name>`.
 - **Repo** with changes: workers start from the last commit, so commit what they should see.
 
-On a first open, *From you* says that anonymous usage counts are on (install and version counts to marshal.blackhat.uz, never code, prompts or file names). Press `y`, then `Enter` a moment later, to keep them on, or `t` to turn them off; `marshal telemetry disable` turns them off later. [Exactly what is sent →](telemetry.md)
+Anonymous usage counts (telemetry) are off unless you turn them on: by answering `y` to "Enable anonymous telemetry? [y/N]" during setup, or with `marshal telemetry enable`. If they are on and Marshal has not told you yet, *From you* says so: press `y`, then `Enter` a moment later, to keep them on, or `t` to turn them off. `marshal telemetry disable` turns them off at any time. [Exactly what is sent →](telemetry.md)
 
 At least one provider has to be ready. Reviews prefer another available provider;
 otherwise they use a fresh session of the same provider. Unknown capacity or tool
