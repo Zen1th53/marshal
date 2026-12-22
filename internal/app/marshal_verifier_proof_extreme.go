@@ -257,7 +257,7 @@ func (s *MarshalService) validateVerifierRuntimeProof(ctx context.Context, run m
 		}
 	}
 	for _, task := range run.Tasks {
-		if task.OwnerDropped {
+		if marshal.TaskDropped(run, task) {
 			continue
 		}
 		if task.HoneypotRequired || task.Mode == marshal.Governed && s.HandInGuard != nil {
@@ -271,7 +271,7 @@ func (s *MarshalService) validateVerifierRuntimeProof(ctx context.Context, run m
 
 func (s *MarshalService) addRuntimeHoneypotProof(ctx context.Context, run marshal.Run, proof *verification.RuntimeProof) error {
 	for _, task := range run.Tasks {
-		if task.OwnerDropped {
+		if marshal.TaskDropped(run, task) {
 			continue
 		}
 		if !task.HoneypotRequired && !(task.Mode == marshal.Governed && s.HandInGuard != nil) {

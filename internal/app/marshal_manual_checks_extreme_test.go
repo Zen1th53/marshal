@@ -259,6 +259,51 @@ func TestManualReviewInterruptedByARestartIsDescribedAndOfferedAgain(t *testing.
 	}
 }
 
+// After a restart a chat order resumes its review by itself while the Boards
+// also offer "review again": together they are still one review.
+func TestManualReviewAgainAndAResumedChatOrderReviewOnce(t *testing.T) {
+	calls := manualReviewStub(t)
+	ctx, r, service, order := manualOrderFixture(t, func() bool { return true })
+	if _, err := manualStageAt(t, ctx, r, service, order.RunID, "build", order.TaskID); err != nil {
+		t.Fatal(err)
+	}
+	if err := service.recordClosedReview(ctx, marshal.ManualAttempt{RunID: order.RunID, TaskID: order.TaskID, Stage: "review"}); err != nil {
+		t.Fatal(err)
+	}
+	run, rev, err := service.load(ctx, order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	task := run.Tasks[taskIndex(run, order.TaskID)]
+	if task.PendingReviewWait(MarshalReviewAttempt(task)) == nil {
+		t.Fatal("the closed review left no notice")
+	}
+	resumed := WithOwnerSequenceTask(WithMarshalChatOrder(ctx), OwnerSequenceTask{PlanID: run.PlanID, PlanVersion: run.PlanVersion, Digest: TaskCommandDigest(task), Attempt: 1, Commit: task.ResultCommit})
+	type answer struct {
+		reply string
+		err   error
+	}
+	answers := make(chan answer, 2)
+	for _, c := range []context.Context{resumed, ctx} {
+		go func() {
+			reply, err := r.ManualRunStage(c, service, order.RunID, rev, "review", order.TaskID)
+			answers <- answer{reply, err}
+		}()
+	}
+	for range 2 {
+		if a := <-answers; a.err != nil {
+			t.Errorf("review = %q, %v", a.reply, a.err)
+		}
+	}
+	turns, err := os.ReadFile(calls)
+	if err != nil || strings.Count(string(turns), "turn") != 1 {
+		t.Fatalf("reviewer turns = %q, %v; want one", turns, err)
+	}
+	if after := manualTaskOf(t, ctx, service, order.RunID, order.TaskID); after.PendingReviewWait(MarshalReviewAttempt(after)) != nil {
+		t.Fatal("the finished review still shows as stopped")
+	}
+}
+
 // An owner stop and a deadline are not reported as Marshal closing.
 func TestManualReviewStoppedByTheOwnerIsNotCalledAShutdown(t *testing.T) {
 	calls := manualReviewStub(t)

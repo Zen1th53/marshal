@@ -33,6 +33,44 @@ func reviewUnavailable(provider, reason string, reset time.Time, cause error) *r
 	}
 }
 
+// reviewClosedReason is why a review that Marshal's own end cut off has no
+// verdict. Nothing is wrong with the hand-in or the reviewer.
+const reviewClosedReason = "Marshal was closed while it ran"
+
+// reviewCouldNotRun opens the reason of a review that failed by itself.
+const reviewCouldNotRun = "could not run: "
+
+// ReviewCutOff reports whether a requested review was only stopped, by Marshal
+// closing, the owner or a deadline. It can simply be asked for again; another
+// provider is no remedy, because none refused or failed.
+func ReviewCutOff(w marshal.ReviewWait) bool {
+	return !w.Superseded && w.Provider == "" && !strings.HasPrefix(w.Reason, NoStrongModel) && !strings.HasPrefix(w.Reason, reviewCouldNotRun)
+}
+
+// ErrMarshalClosing is the cause a running Manual step's context carries when
+// Marshal itself is closing, as opposed to the owner's stop or a deadline.
+var ErrMarshalClosing error = marshalClosing{}
+
+type marshalClosing struct{}
+
+func (marshalClosing) Error() string        { return "Marshal was closed" }
+func (marshalClosing) Is(target error) bool { return target == context.Canceled }
+
+// recordClosedReview says on the task that its review ended with the process
+// that ran it, when the hand-in still waits for that review.
+func (s *MarshalService) recordClosedReview(ctx context.Context, a marshal.ManualAttempt) error {
+	run, _, err := s.load(ctx, a.RunID)
+	if err != nil {
+		return err
+	}
+	i := taskIndex(run, a.TaskID)
+	if i < 0 || run.State == marshal.Closed || run.Operation != nil || run.Tasks[i].State != marshal.HandedIn || run.Tasks[i].ResultCommit == "" {
+		return nil
+	}
+	_, err = s.recordRequestedReviewWait(ctx, a.RunID, a.TaskID, TaskCommandDigest(run.Tasks[i]), marshal.ReviewWait{Reason: reviewClosedReason})
+	return err
+}
+
 var handInReviewProviders = []string{"codex", "claude", "agy", "opencode"}
 
 // reviewAdmission uses the same launch eligibility for routing and for the

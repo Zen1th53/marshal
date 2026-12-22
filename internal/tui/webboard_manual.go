@@ -133,6 +133,14 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 					if task := app.ManualReviewPauseTask(run); task != "" {
 						addRun("accept-unreviewed", task)
 					}
+					if run.FinalCheckOverride() != nil {
+						// The final check was the owner's choice: they can run
+						// it again or deliver the result as it is.
+						if !run.Pause.SafetyDecision() {
+							addRun("check", "")
+						}
+						addRun("close", "")
+					}
 				case marshal.Verifying:
 					if run.Operation == nil {
 						addRun("check", "")

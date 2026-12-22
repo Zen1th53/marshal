@@ -727,6 +727,9 @@ func runClosedDetail(data map[string]any) string {
 			parts = append(parts, "· previous tip "+previous)
 		}
 	}
+	if check, _ := data["final_check"].(string); check != "" {
+		parts = append(parts, "· final check "+check)
+	}
 	return strings.Join(parts, " ")
 }
 

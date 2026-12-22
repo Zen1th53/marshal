@@ -965,8 +965,13 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		pause = "Final check refused"
 		if in.run.CanFixFinalCheck() {
 			pause += " · " + marshal.FinalFixOrder
+			if in.run.FinalCheckOverride() != nil {
+				pause += " or deliver the run"
+			}
 		} else if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
 			pause += " · Deliver anyway / Stop"
+		} else if in.run.FinalCheckOverride() != nil {
+			pause += " · rerun the check or deliver the run"
 		} else {
 			pause += " · rerun the check or stop"
 		}
@@ -1710,9 +1715,12 @@ func projectReviewWait(in flowIn, task marshal.Task, row *vm.Task) {
 	if in.panel != nil {
 		review.RunID = in.panel.RunID
 	}
-	for _, provider := range in.reviewProviders {
-		if provider != wait.Provider {
-			review.Providers = append(review.Providers, provider)
+	review.Again = app.ReviewCutOff(*wait)
+	if !review.Again {
+		for _, provider := range in.reviewProviders {
+			if provider != wait.Provider {
+				review.Providers = append(review.Providers, provider)
+			}
 		}
 	}
 	canMerge := marshal.ManualSafeguardsOptional && task.CheckFailedLine() == "" && task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""

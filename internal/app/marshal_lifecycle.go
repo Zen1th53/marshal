@@ -1503,7 +1503,13 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		}
 		h = stored.Value
 	}
-	if err := marshal.ValidateHandIn(*t, h); err != nil {
+	validate := marshal.ValidateHandIn
+	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		// The owner can build without checks. The reviewer is told that none
+		// ran (marshalReviewPacket); that never keeps the work from a review.
+		validate = marshal.ValidateHandInWithoutChecks
+	}
+	if err := validate(*t, h); err != nil {
 		return "", err
 	}
 	if s.Model == nil {
@@ -2667,10 +2673,13 @@ func (s *MarshalService) CancelTask(ctx context.Context, runID, taskID string) e
 }
 
 func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) error {
-	return s.merge(ctx, runID, taskID, ManualCheckedMerge{}, "")
+	return s.merge(ctx, runID, taskID, ManualCheckedMerge{}, "", nil)
 }
 
-func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checked ManualCheckedMerge, actor string) (retErr error) {
+// merge integrates an accepted result. acceptance is the decision event of an
+// owner's merge order that also accepts the hand-in: it is recorded only once
+// the staged result may be merged, so a refused merge changes no review state.
+func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checked ManualCheckedMerge, actor string, acceptance *events.Event) (retErr error) {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -2680,7 +2689,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 	}
 	ownerChecked := checked.Attempt != 0 && actor != "" && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
 	mergeable := func(t marshal.Task) bool {
-		return t.State == marshal.Accepted || ownerChecked && t.OwnerCheckedMergeEligible()
+		return t.State == marshal.Accepted || acceptance != nil && t.State == marshal.HandedIn || ownerChecked && t.OwnerCheckedMergeEligible()
 	}
 	i := taskIndex(run, taskID)
 	if i < 0 || !mergeable(run.Tasks[i]) {
@@ -2694,6 +2703,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 	}
 	accepted := run.Tasks[i].ResultCommit
 	sourceState := run.Tasks[i].State
+	accepting := acceptance != nil && sourceState == marshal.HandedIn
 	if err := s.checkHoneypotAdmission(ctx, run.Tasks[i], accepted); err != nil {
 		return err
 	}
@@ -2779,7 +2789,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		return derr
 	} else if sets {
 		const reason = "merge refused: the hand-in declares a merge driver in .gitattributes"
-		if ownerChecked && sourceState != marshal.Accepted {
+		if ownerChecked && sourceState != marshal.Accepted && !accepting {
 			return &MergeRefusedError{TaskID: taskID, Reason: reason, Kind: MergeRefusedOther}
 		}
 		return s.returnUnmergeable(ctx, runID, run, rev, i, before, reason, nil)
@@ -2792,7 +2802,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		return err
 	}
 	if refusal != "" {
-		if ownerChecked && (sourceState != marshal.Accepted || strings.HasPrefix(refusal, mergeCheckRefused)) ||
+		if ownerChecked && (sourceState != marshal.Accepted && !accepting || strings.HasPrefix(refusal, mergeCheckRefused)) ||
 			standaloneManualRun(run) && strings.HasPrefix(refusal, mergeCheckRefused) {
 			// A check that failed at the merge does not send a finished
 			// hand-in back for rework by itself: nothing changes, and the
@@ -2810,6 +2820,20 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 			data["merge_refusal"] = ErrStaleBase.Error()
 		}
 		return s.returnUnmergeable(ctx, runID, run, rev, i, before, refusal, data)
+	}
+	if accepting {
+		if err := marshal.SetTaskState(&run.Tasks[i], marshal.Accepted); err != nil {
+			return err
+		}
+		if err := s.saveMarshalState(ctx, runID, run, rev, acceptance, nil, 0); err != nil {
+			return err
+		}
+		if run, rev, err = s.load(ctx, runID); err != nil {
+			return err
+		}
+		if i = taskIndex(run, taskID); i < 0 || run.Tasks[i].State != marshal.Accepted || run.Tasks[i].ResultCommit != accepted {
+			return errors.New("the task changed while it was being merged; merge it again")
+		}
 	}
 	next := run
 	next.Tasks = append([]marshal.Task(nil), run.Tasks...)
@@ -3083,7 +3107,11 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 	if err = unfinishedMarshalOperation(run); err != nil {
 		return closeVerificationStage(err)
 	}
-	if run.State != marshal.Verifying {
+	// The final check of a standalone Manual run is the owner's choice: when it
+	// did not pass, their close still delivers and the record says how it ended.
+	// The pause stays on the run until the delivery is done.
+	override := run.FinalCheckOverride()
+	if run.State != marshal.Verifying && override == nil {
 		return errors.New("run is not verified")
 	}
 	if err := s.checkGoverningIntegrity(ctx, runID, run); err != nil {
@@ -3258,9 +3286,21 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 	if ownerDelivery {
 		op.Event.Data["owner_delivery"] = true
 	}
-	if manual && run.ManualVerificationCommit != head {
+	if manual && (run.ManualVerificationCommit != head || override != nil) {
 		next.DeliveryKind = "manual_unverified"
 		op.Event.Data["delivery_kind"] = next.DeliveryKind
+	}
+	if override != nil {
+		// A pass from before the check was run again no longer counts.
+		next.Pause, next.DeliveredOverCheck, next.ManualVerificationCommit = nil, override, ""
+		op.Event.Data["final_check"] = "not finished"
+		if override.Refused {
+			op.Event.Data["final_check"] = "not accepted"
+		}
+		op.Event.Data["final_check_reason"] = boundedRedacted(override.Reason, runNoticeDetailLimit)
+		if override.Commit != "" {
+			op.Event.Data["final_check_commit"] = override.Commit
+		}
 	}
 	if receipt != nil {
 		// The close, its checkpoint, event and next state all name the exact
