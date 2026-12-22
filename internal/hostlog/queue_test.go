@@ -448,7 +448,7 @@ func TestOwnerAnswersForAMessage(t *testing.T) {
 			if r := receiptTest(t, s, "new"); r.Repeats != id {
 				t.Errorf("the new receipt repeats %q", r.Repeats)
 			}
-			if old := queuedTest(t, s, id); old.State != MessageResent || len(old.Text) != 0 {
+			if old := queuedTest(t, s, id); old.State != MessageResent || old.RepeatedBy != "new" || len(old.Text) != 0 {
 				t.Errorf("the old message %+v", old)
 			}
 			if _, err := s.RepeatQueued(ctx, "s", id, "third", recordTest); !errors.Is(err, ErrMessageState) {

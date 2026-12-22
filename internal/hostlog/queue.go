@@ -91,7 +91,7 @@ SELECT * FROM (
 			WHEN q.state != 'acknowledged' OR t.state IN ('sending', 'acknowledged') THEN q.state
 			WHEN t.state = 'completed' THEN 'completed'
 			ELSE 'uncertain'
-		END AS state, q.held, q.message, q.turn, q.repeats, q.repeated_by, COALESCE(q.text, r.text) AS text, q.digest, q.place
+		END AS state, q.held, q.message, q.turn, q.repeats, COALESCE(r.repeated_by, q.repeated_by) AS repeated_by, COALESCE(q.text, r.text) AS text, q.digest, q.place
 	FROM queue q
 	LEFT JOIN receipts r ON r.id = q.message AND q.turn = ''
 	LEFT JOIN receipts t ON t.id = q.turn
@@ -226,7 +226,8 @@ type Take struct {
 	ID       string
 	Revision uint64
 	// Steer adds the named message to the running turn, if there is one. The
-	// provider must support that.
+	// provider must support that. A notice of Marshal is never added: if its
+	// outcome were lost, the owner would have to answer for it.
 	Steer bool
 }
 
@@ -266,7 +267,7 @@ func (s *Store) TakeQueued(ctx context.Context, session string, take Take, recor
 		} else if !errors.Is(err, ErrNoMessage) {
 			return QueuedMessage{}, err
 		}
-		if take.ID != "" && take.Steer {
+		if take.ID != "" && take.Steer && !m.Notice {
 			running, _, err := scanReceipt(tx.QueryRowContext(ctx, "SELECT "+receiptColumns+" FROM receipts WHERE session = ? AND state = 'acknowledged'", session))
 			if err == nil {
 				return s.steer(ctx, tx, m, running.ID, record)

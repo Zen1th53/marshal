@@ -521,6 +521,36 @@ func (h *queueHost) count(message string) (n int) {
 	return n
 }
 
+// A notice of Marshal gets a turn of its own. If that is lost, nobody has to
+// answer for it and nothing waits.
+func TestLostNoticeHoldsNoQueue(t *testing.T) {
+	h := newQueueHost(t, chattransport.Capabilities{Steer: true})
+	h.add("turn")
+	if _, err := h.queue.Add(context.Background(), OutboxMessage{ID: "notice", Text: "text of notice", Notice: true}); err != nil {
+		t.Fatal(err)
+	}
+	h.add("next")
+	if _, err := h.next(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := h.sendNow("notice"); !errors.Is(err, hostlog.ErrMessageBusy) {
+		t.Errorf("a notice during a turn: %v", err)
+	}
+	h.wantState("notice", hostlog.MessageIntent)
+	h.finish()
+	h.provider.Fail(sessiontest.StepReceived, sessiontest.Crash)
+	if _, err := h.next(); err == nil {
+		t.Error("a lost notice gave no error")
+	}
+	h.observe()
+	h.reopen()
+	h.wantState("notice", hostlog.MessageInterrupted)
+	if _, err := h.next(); err != nil {
+		t.Errorf("after the lost notice: %v", err)
+	}
+	h.wantReceived("turn=text of turn", "notice=text of notice", "next=text of next")
+}
+
 // The outcome of an addition cannot be saved. The next request settles it.
 func TestSendNowWithAnUnsavedOutcome(t *testing.T) {
 	h := newQueueHost(t, chattransport.Capabilities{Steer: true})

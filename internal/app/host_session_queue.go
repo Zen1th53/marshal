@@ -104,8 +104,9 @@ func (q *SessionQueue) Next(ctx context.Context, driver chattransport.SessionDri
 
 // SendNow sends one waiting message before the others, also a held one. If a
 // turn is running and the driver can steer, the message is added to that turn;
-// its Turn then says so. If the driver cannot, the error is
-// hostlog.ErrMessageBusy and nothing changes. Otherwise it is like Next.
+// its Turn then says so. If the driver cannot, or the message is a notice of
+// Marshal, the error is hostlog.ErrMessageBusy and nothing changes. Otherwise it
+// is like Next.
 //
 // An addition that the provider certainly did not get waits again at its place.
 // One with an unknown outcome is uncertain, also when its turn is lost, and is
