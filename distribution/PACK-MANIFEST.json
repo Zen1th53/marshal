@@ -106,8 +106,8 @@
     },
     {
       "path": ".github/workflows/ci.yml",
-      "sha256": "4aa78e9191136634c118b1329e97a3ad3924a1e2a6e2ea0798cbeec99e01814b",
-      "bytes": 14446
+      "sha256": "36ac609d2fba0ac9cf9f9101ae6de044afd150700aa676ad67dd7439a63c724a",
+      "bytes": 15562
     },
     {
       "path": ".github/workflows/codeql.yml",
@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "e875ac6bd14744e9909005dc80ad80bb951c0ade7ff4eb31bcd1b25cfd538557",
-      "bytes": 223783
+      "sha256": "57650a099841ba15b63a14a0b38ce55e4ea79782d5b3815a594ca7a1c483bf29",
+      "bytes": 223978
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -581,7 +581,7 @@
     },
     {
       "path": "docs/installation.md",
-      "sha256": "05dda1942c263034bed748f4e9e1a2a513b71101e4d106de5baa03316c91c568",
+      "sha256": "eeedcf67b711ab4e8955d22a969f4a88385483a654d4af48e70bcc1e4b491f14",
       "bytes": 7937
     },
     {
@@ -651,7 +651,7 @@
     },
     {
       "path": "docs/telemetry.md",
-      "sha256": "c4e7ca2857a61c6b6082b13537df11adab8ab8991eb689389a1b359c9c4093f2",
+      "sha256": "26c97d73f697e86334b197bb0746f41ba1ea08a4c74af03c2dbf7946175c7a27",
       "bytes": 11983
     },
     {
@@ -3411,8 +3411,8 @@
     },
     {
       "path": "internal/app/marshal_direct_refill_test.go",
-      "sha256": "7b33705895f6c508df6b4cfde37dab2af34eb0328015a0e304aea3b9121d16d4",
-      "bytes": 3253
+      "sha256": "84624e767a3c4a6ab3832a0031311ce8053f417fc09734238f5ad775a37bbdcc",
+      "bytes": 4583
     },
     {
       "path": "internal/app/marshal_dispatch_default.go",
@@ -12560,9 +12560,14 @@
       "bytes": 1057
     },
     {
+      "path": "internal/redaction/command_forms_test.go",
+      "sha256": "511feb7ad24e9d288acb084199591b698f455bb6f8d4aa65f36ed537497eaac6",
+      "bytes": 1938
+    },
+    {
       "path": "internal/redaction/content.go",
-      "sha256": "9d4aebb997afe2c377130c9cd66d1e4132b13a796447f1c192ca145ea6381156",
-      "bytes": 16149
+      "sha256": "f4770472cc777bf867240092f464baafba1c3192c17aeb707f453fca6810658d",
+      "bytes": 16713
     },
     {
       "path": "internal/redaction/detector_test.go",
@@ -18546,8 +18551,8 @@
     },
     {
       "path": "internal/tui/native_chat_extreme_test.go",
-      "sha256": "e3b5368e981b130b3a4fc368662cc701f6fed92bf58280d23b33f45111e37fd8",
-      "bytes": 18093
+      "sha256": "e3e6c4d425972f7956452fe88ca93f9b07ae01653c40a11211b1113aa7952b13",
+      "bytes": 19495
     },
     {
       "path": "internal/tui/native_chat_test.go",
@@ -20266,8 +20271,8 @@
     },
     {
       "path": "internal/tui/tmux_native_osc_test.go",
-      "sha256": "557ffb40c28ddad7c4023e4d063a1366b28f959819816e76e0ffded152e379c1",
-      "bytes": 5879
+      "sha256": "8c53c540b5904abf9c6ad4506a8abc3b29c84a32fe776f08c887d209c8df03d2",
+      "bytes": 6051
     },
     {
       "path": "internal/tui/tmux_native_test.go",
@@ -21826,7 +21831,7 @@
     },
     {
       "path": "release/INSTALL.md",
-      "sha256": "3f533556af621baf29c5b5f306c52ea71bffe0d5e3c08ae0e7c35e80af9ee071",
+      "sha256": "b2c67a999666ecf189b0afddfdf6b587a5826ae2a8e9d6a05af42acb59e062bc",
       "bytes": 3629
     },
     {
@@ -22388,6 +22393,11 @@
       "path": "release/RELEASE_NOTES_1.0.7.md",
       "sha256": "b72460e7006b2d832ccb89139422d3e628a4a76f4c40dbc30d499bc33e412b8f",
       "bytes": 163
+    },
+    {
+      "path": "release/RELEASE_NOTES_1.0.8.md",
+      "sha256": "4574d8eed05d45e79bfe0746cfcef0dbd9f917d6120cab8c5c3669823db2fbb6",
+      "bytes": 358
     },
     {
       "path": "release/archive/RELEASE_NOTES_0.0.2.md",
@@ -23036,8 +23046,8 @@
     },
     {
       "path": "tools/feature-inventory/main_test.go",
-      "sha256": "5bc9a94c62a7d36fadf8dcd0c0f9371c0544ee46fddfb7272fc52a7c62593c59",
-      "bytes": 16268
+      "sha256": "ddaa12fddf88f0a1faed7dddd673bfad938bc85885a65d38d25b2f62b62724a3",
+      "bytes": 16282
     },
     {
       "path": "tools/install_extreme.sh",
