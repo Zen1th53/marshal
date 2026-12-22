@@ -132,40 +132,24 @@ var v2ProbeParts = struct {
 type v2Chat struct {
 	Live     bool
 	Provider string
-	Model    string // the native chat's model, or ""
+	Model    string // the model the session reported, or ""
 	Args     []string
 	History  string
 }
 
-// v2LiveChat is the Marshal chat now running: the tmux chat pane or the
-// native chat, whichever is live.
+// v2LiveChat is the Marshal chat now open.
 func (w *Workspace) v2LiveChat() v2Chat {
-	w.tmuxMu.Lock()
-	a := w.tmuxActiveWins["marshal-chat"]
-	var c v2Chat
-	if a != nil && a.state != "done" && a.state != "failed" {
-		c = v2Chat{Live: true, Provider: canonicalNeutralProvider(a.provider), Args: slices.Clone(a.args), History: a.historyPath}
-	}
-	w.tmuxMu.Unlock()
-	if c.Live {
-		return c
-	}
 	w.chat.mu.Lock()
-	if w.chat.tr != nil {
-		c = v2Chat{Live: true, Provider: canonicalNeutralProvider(w.chat.provider), Model: w.chat.model, Args: slices.Clone(w.chat.args), History: w.chat.historyPath}
+	defer w.chat.mu.Unlock()
+	if w.chat.tr == nil {
+		return v2Chat{}
 	}
-	w.chat.mu.Unlock()
-	return c
+	return v2Chat{Live: true, Provider: canonicalNeutralProvider(w.chat.provider), Model: w.chat.model, Args: slices.Clone(w.chat.args), History: w.chat.historyPath}
 }
 
-// chatInProviderPane reports whether the Marshal chat runs in the provider's
-// own terminal, as v2LiveChat decides it.
-func (w *Workspace) chatInProviderPane() bool {
-	w.tmuxMu.Lock()
-	defer w.tmuxMu.Unlock()
-	a := w.tmuxActiveWins["marshal-chat"]
-	return a != nil && a.state != "done" && a.state != "failed"
-}
+// chatInProviderPane is always false: Marshal draws the chat itself. The
+// last caller's change removes it.
+func (w *Workspace) chatInProviderPane() bool { return false }
 
 // v2MarshalSnapshot is the last probe, a copy of what verify said about
 // sign-in, and the models the provider CLIs reported. It starts a probe in

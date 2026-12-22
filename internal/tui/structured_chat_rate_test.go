@@ -107,16 +107,6 @@ func TestMarshalRateOfTheStructuredChat(t *testing.T) {
 		t.Fatalf("speed while a turn runs: %+v", m)
 	}
 
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", provider: "claude", state: "working"}
-	w.tmuxMu.Unlock()
-	if m := collect(); m.Rate != nil || m.RateSamples != 0 {
-		t.Fatalf("a chat in the provider's own terminal has a speed: %+v", m)
-	}
-	w.tmuxMu.Lock()
-	delete(w.tmuxActiveWins, "marshal-chat")
-	w.tmuxMu.Unlock()
-
 	w.chat.mu.Lock()
 	w.chat.provider = "codex"
 	w.chat.mu.Unlock()

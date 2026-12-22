@@ -54,14 +54,8 @@ func TestMarshalDraftWatcherSupersedesDraftingRun(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"tasks":"invalid"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat"}
-	w.tmuxMu.Unlock()
-	defer func() {
-		w.tmuxMu.Lock()
-		delete(w.tmuxActiveWins, "marshal-chat")
-		w.tmuxMu.Unlock()
-	}()
+	openQuietChat(w, "codex")
+	defer w.stopNativeChat()
 	w.watchMarshalDraft(m, watchID, root, "codex", "")
 	defer stopRecoveryDraftWatcher(w)
 	deadline := time.Now().Add(4 * time.Second)
