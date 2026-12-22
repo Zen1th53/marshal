@@ -495,10 +495,12 @@ func (w *Workspace) settleKey(event KeyEvent, act func()) {
 	})
 }
 
-// paletteStop is a stop the palette chose: its command and when it asked.
+// paletteStop is a stop or a Manual step the palette chose: its command, when
+// it asked, and the step's words ("merge T1"), empty for a stop.
 type paletteStop struct {
 	command string
 	arm     keyArm
+	step    string
 }
 
 // paletteStops are the palette's commands that stop work; each asks first,
@@ -508,14 +510,21 @@ var paletteStops = map[string]string{
 	"/stop": stopRunAsk,
 }
 
-// askPaletteStop asks before a stop chosen in the palette with event (its
-// Enter); it reports whether a reports such a stop.
+// askPaletteStop asks before a stop or a Manual step chosen in the palette
+// with event (its Enter); it reports whether a is one.
 func (w *Workspace) askPaletteStop(event KeyEvent, a PaletteAction) bool {
 	prompt, ok := paletteStops[strings.TrimSpace(a.Command)]
+	step := ""
+	if strings.HasPrefix(a.ID, "manual.") && !strings.HasPrefix(a.ID, "manual.return/") {
+		// Their names are everyday words: " merge" typed as a sentence opens
+		// the palette with its Space and finds the row.
+		step = strings.TrimPrefix(a.Command, "/marshal ")
+		prompt, ok = keyStepAsk(step), true
+	}
 	if !ok || a.Inbox != "" || a.View || a.Key != nil {
 		return false
 	}
-	w.paletteStop = paletteStop{command: a.Command, arm: w.armKey(event)}
+	w.paletteStop = paletteStop{command: a.Command, arm: w.armKey(event), step: step}
 	w.setOutput(prompt, false)
 	return true
 }
@@ -530,11 +539,15 @@ func (w *Workspace) handlePaletteStopKey(ctx context.Context, event KeyEvent) (t
 	}
 	w.paletteStop = paletteStop{}
 	if !w.deliberateConfirm(p.arm, event) {
+		nothing := "nothing was stopped"
+		if p.step != "" {
+			nothing = "nothing was done"
+		}
 		if w.tooSoonEnter(p.arm, event) {
-			w.setOutput(tooSoonNote("nothing was stopped", "Choose it in the palette again, then press Enter a moment later."), true)
+			w.setOutput(tooSoonNote(nothing, "Choose it in the palette again, then press Enter a moment later."), true)
 			return true, false
 		}
-		w.setOutput("Nothing was stopped.", false)
+		w.setOutput("N"+nothing[1:]+".", false)
 		return true, false
 	}
 	w.runCommand(ctx, p.command)

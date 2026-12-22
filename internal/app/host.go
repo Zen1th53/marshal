@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -55,6 +56,8 @@ func ServeHost(ctx context.Context, root string, adapters HostAdapters) (result 
 	if adapters.StartBoard == nil || adapters.ServeRuntime == nil || adapters.ServeOperator == nil {
 		return errors.New("host adapters are incomplete")
 	}
+	byClient, restore := takeStartedByClient()
+	defer restore()
 	layout, err := Bootstrap(ctx, root)
 	if err != nil {
 		return err
@@ -64,11 +67,30 @@ func ServeHost(ctx context.Context, root string, adapters HostAdapters) (result 
 		return err
 	}
 	defer func() { result = errors.Join(result, runtime.Close()) }()
+	// What a crashed host left running ends before anything new starts.
+	var notices []string
+	children, err := OpenHostChildren(ctx, runtime)
+	if err != nil {
+		notices = append(notices, "Marshal could not check for processes that an earlier run left behind: "+err.Error())
+	} else {
+		defer children.Close()
+		notices = append(notices, leftoverNotices(children)...)
+	}
 	host, err := NewExecutionHost(runtime)
 	if err != nil {
 		return err
 	}
+	// The journal closes after everything that writes to it has ended.
+	sessions, err := newHostSessions(ctx, host)
+	defer func() { result = errors.Join(result, sessions.close()) }()
 	defer func() { result = errors.Join(result, host.Shutdown(context.Background())) }()
+	defer func() { result = errors.Join(result, sessions.stop()) }()
+	if err != nil {
+		notices = append(notices, "Marshal could not read the project's saved conversations: "+err.Error())
+	}
+	lifetime := newHostLifetime(host, sessions, byClient)
+	hostParts.Store(host, lifetime)
+	defer hostParts.Delete(host)
 	credential, err := workerlaunch.EnsureOperator(ctx)
 	if err != nil {
 		return err
@@ -84,11 +106,16 @@ func ServeHost(ctx context.Context, root string, adapters HostAdapters) (result 
 	if err := host.StartRecovery("default-session"); err != nil {
 		return err
 	}
-	board, err := adapters.StartBoard(serveCtx, runtime, host)
+	started, err := adapters.StartBoard(serveCtx, runtime, host)
 	if err != nil {
 		return err
 	}
-	defer board.Close()
+	defer started.Close()
+	board := &lifetimeBoard{HostBoard: started}
+	lifetime.board = board
+	if len(notices) > 0 {
+		board.CommandFailure(&CommandFailureUpdate{Text: boundedRedacted(redactWorkerDiagnostic(strings.Join(notices, " ")), hostNoticeBytes), TerminalID: "host", UpdateNumber: 1})
+	}
 	// PID metadata is diagnostic. The kernel owner lock precedes publication.
 	if err := os.WriteFile(layout.PID, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0600); err != nil {
 		return err
@@ -110,7 +137,32 @@ func ServeHost(ctx context.Context, root string, adapters HostAdapters) (result 
 		}
 		results <- nil
 	}()
+	ended := make(chan struct{})
+	go func() {
+		defer close(ended)
+		lifetime.run(serveCtx, cancel)
+	}()
 	err = <-results
 	cancel()
+	<-ended
 	return errors.Join(err, <-results, <-results)
+}
+
+// hostNoticeBytes bounds what the Board shows about the start of the host.
+const hostNoticeBytes = 600
+
+// leftoverNotices tells the owner which processes of a crashed host still run.
+func leftoverNotices(children *HostChildren) []string {
+	notices := make([]string, 0, len(children.Left))
+	for _, left := range children.Left {
+		text := "An earlier run may have left processes behind"
+		if left.Program != "" {
+			text = "An earlier run left " + left.Program + " behind"
+			if len(left.Running) > 0 {
+				text += fmt.Sprintf(" (process %d)", left.Running[0].PID)
+			}
+		}
+		notices = append(notices, text+", and Marshal did not stop it: "+left.Reason+".")
+	}
+	return notices
 }
