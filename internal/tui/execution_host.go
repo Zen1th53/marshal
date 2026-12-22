@@ -70,6 +70,7 @@ func (w *Workspace) AttachExecutionClient(client control.Client) {
 	w.hostCodexAccount, _ = client.(codexAccountClient)
 	w.watchExecutionClient(client)
 	w.followHostedChat(client)
+	w.joinHost(client)
 }
 
 func (w *Workspace) watchExecutionClient(client control.Client) {

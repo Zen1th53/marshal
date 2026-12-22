@@ -192,6 +192,16 @@ func TestSessionOperationBodyIsStrictAndBounded(t *testing.T) {
 	if code, reply := post(operatorSessionPath, string(largest)); code != http.StatusOK || spy.calls != 1 {
 		t.Errorf("the largest attachment: %d %s", code, reply)
 	}
+	// The same body is too large for every other operation.
+	other := strings.Replace(string(largest), "attachment/put", "turn/add", 1)
+	for _, path := range []string{operatorSessionPath, "/v1/operator/submit"} {
+		if code, reply := post(path, other); code != http.StatusBadRequest || !strings.Contains(reply, "at most 1 MiB") || spy.calls != 1 {
+			t.Errorf("%s: a large body that is no attachment: %d %s", path, code, reply)
+		}
+	}
+	if code, reply := post(operatorSessionPath, string(largest)+strings.Repeat(" ", maxSessionBody)); code != http.StatusBadRequest || !strings.Contains(reply, "at most 10 MiB") || spy.calls != 1 {
+		t.Errorf("over the attachment limit: %d %s", code, reply)
+	}
 
 	// What a client of an earlier version sends keeps working as it was.
 	spy.called = false
