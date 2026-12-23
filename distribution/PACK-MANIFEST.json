@@ -19876,8 +19876,8 @@
     },
     {
       "path": "internal/tui/console_activation.go",
-      "sha256": "503ac46a518bf836d38cf7c332897bc4478272a0633f86e60ee75aa569b952bd",
-      "bytes": 10207
+      "sha256": "d54a1904a51a11d40278062c72b9e1fe6bdc81034ad2901cc2f4879da7872b30",
+      "bytes": 10610
     },
     {
       "path": "internal/tui/console_activation_default_test.go",
@@ -19941,8 +19941,8 @@
     },
     {
       "path": "internal/tui/console_empty_line_test.go",
-      "sha256": "c372a5bbb670df2ae17e462f7afa217457a81c674b160b859a98d59b19c0d367",
-      "bytes": 1476
+      "sha256": "65628ea0148212fdd00971d0d133d284c546a7b9c19358f074ee57b5b5666fbf",
+      "bytes": 3171
     },
     {
       "path": "internal/tui/console_firstuse.go",
