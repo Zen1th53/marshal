@@ -24,11 +24,11 @@ function eventTarget() {
 
 function page(hash = '#home', arg = {}) {
   const fetch = typeof arg === 'function' ? arg : undefined;
-  const { light = false, storage = new Map(), readMemory } = typeof arg === 'function' ? {} : arg;
+  const { light = false, storage = new Map(), readMemory, search = '', network } = typeof arg === 'function' ? {} : arg;
   const document = eventTarget();
   const system = { ...eventTarget(), matches: light };
   const window = { ...eventTarget(), matchMedia: () => system, scrollTo() {} };
-  const location = { hash, search: '' };
+  const location = { hash, search };
   class Element {
     constructor(tag, attrs = '') {
       Object.assign(this, eventTarget());
@@ -88,12 +88,13 @@ function page(hash = '#home', arg = {}) {
   };
   const read = (path, options) => {
     if (path === '/api/events') return new Promise(() => {});
+    if (network) return network(path, options);
     if (path === '/api/report/results') return Promise.resolve({ok: true, json: async () => ({results: []})});
     return fetch(path, options);
   };
   const previews = [];
   const context = vm.createContext({
-    document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, setInterval() {}, setTimeout() {}, clearTimeout() {},
+    document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, URLSearchParams, setInterval() {}, setTimeout() {}, clearTimeout() {},
     fetch: read, sessionStorage, IntersectionObserver: arg.IntersectionObserver,
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     crypto: require('node:crypto').webcrypto
@@ -1431,4 +1432,66 @@ test('The current run keeps its mixed counts while an earlier run is merged', ()
   f.tasks = [{ id: 'T1', state: 'merged' }];
   work('Current run · 1 building · 0 reviewing · 1 interrupted' + tail, 'Current run · 1 interrupted' + tail);
   work('Current run · 1 building · 0 reviewing' + tail, 'Current run · none running' + tail);
+});
+
+// reportPage opens the page on its report form with a network that counts how
+// often the list of earlier reports is read. The link is opened by hand.
+function reportPage(arg) {
+  const reply = d => ({ ok: true, status: 200, json: async () => d });
+  const results = [], sent = [];
+  let open;
+  const p = page('#settings/report', { ...arg, network(path, options = {}) {
+    if (path === '/api/session') return new Promise(resolve => { open = () => resolve(reply({ session: 'synthetic-session' })); });
+    if (path === '/api/report/preview') return Promise.resolve(reply({ id: 'MR-ABCDEFGH', token: 'synthetic-preview', text: 'Scrubbed preview', body: '{}' }));
+    if (path === '/api/report/send') {
+      sent.push(JSON.parse(options.body).token);
+      return Promise.resolve(reply({ state: 'sent', line: 'The report was sent.' }));
+    }
+    if (path !== '/api/report/results') return Promise.resolve(reply({}));
+    results.push(options.headers.Authorization);
+    return Promise.resolve(reply({ results: sent.map(() => ({ line: 'MR-ABCDEFGH was sent' })) }));
+  } });
+  return { ...p, results, sent, open: () => open(), settle: () => new Promise(resolve => setImmediate(resolve)) };
+}
+
+test('The report page reads the earlier reports once with a fresh link', async () => {
+  const p = reportPage({ search: '?t=synthetic-link' });
+  await p.settle();
+  assert.deepEqual(p.results, [], 'nothing is read before the link is opened');
+  p.open();
+  await p.settle();
+  assert.deepEqual(p.results, ['Bearer synthetic-session']);
+});
+
+test('The report page reads the earlier reports once with a saved session', async () => {
+  const p = reportPage({ session: new Map([['marshal-board-session', 'saved-session']]) });
+  await p.settle();
+  assert.deepEqual(p.results, ['Bearer saved-session']);
+});
+
+test('The report page reads the earlier reports once when the address changes while it connects', async () => {
+  const p = reportPage({ search: '?t=synthetic-link' });
+  p.location.hash = '#settings/report/MR-ABCDEFGH';
+  p.window.dispatch('hashchange');
+  await p.settle();
+  assert.deepEqual(p.results, []);
+  p.open();
+  await p.settle();
+  assert.deepEqual(p.results, ['Bearer synthetic-session']);
+  assert.match(p.get('problem-about').textContent, /MR-ABCDEFGH/);
+});
+
+test('The report page reads the earlier reports again after Submit', async () => {
+  const p = reportPage({ session: new Map([['marshal-board-session', 'saved-session']]) });
+  await p.settle();
+  assert.equal(p.get('problem-results').children.length, 0);
+  p.get('problem-summary').value = 'Summary';
+  p.get('problem-preview').onclick();
+  await p.settle();
+  assert.equal(p.results.length, 1, 'a preview reads nothing again');
+  p.get('problem-submit').onclick();
+  await p.settle();
+  assert.deepEqual(p.sent, ['synthetic-preview']);
+  assert.equal(p.results.length, 2);
+  assert.equal(p.get('problem-results').textContent, 'MR-ABCDEFGH was sent');
 });
