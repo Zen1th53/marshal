@@ -195,9 +195,10 @@ func TestConsoleControlBorderContrast(t *testing.T) {
 		if m == nil || !control.MatchString(r.selector) || strings.Contains(r.selector, ":disabled") {
 			continue
 		}
-		// The beginnings on the first screen say in words what a press does;
-		// their quiet line is decoration, and the hover gives the full edge.
-		if strings.HasSuffix(r.selector, "#console-starts button") {
+		// The beginnings on the first screen and the steps of planning, drawn the
+		// same, say in words what a press does; their quiet line is decoration,
+		// and the hover gives the full edge.
+		if strings.HasSuffix(r.selector, "#console-starts button") || strings.HasSuffix(r.selector, "#console-shell :is(#console-starts,#console-steps) button") {
 			continue
 		}
 		for _, d := range m {
