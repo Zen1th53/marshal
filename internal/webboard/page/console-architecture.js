@@ -345,10 +345,10 @@ export function architecture(root, actions = {}) {
   const verdict = element("div", null, { class: "ca-verdict" });
   words.append(title, line);
   head.append(words, verdict);
-  const bands = element("div", null, { class: "ca-bands" });
+  const bands = element("div", null, { class: "ca-bands" }), chosen = element("div", null, { class: "ca-bands ca-chosen" });
   const controls = element("div", null, { class: "ca-controls" });
   const graph = element("div", null, { class: "ca-graph" });
-  panel.append(controls, graph);
+  panel.append(controls, chosen, graph);
   root.replaceChildren(head, bands, panel, reviewHost);
   root.setAttribute("class", "ca-root");
   root.setAttribute("data-review", "none");
@@ -533,13 +533,17 @@ export function architecture(root, actions = {}) {
     }
   }
 
-  function band(tone, text, ...more) {
+  const inWords = status => String(status || "").replaceAll("_", " ").toLowerCase();
+  // What a press in the toolbar brings stands under it, so the toolbar stays where the pointer is.
+  function band(tone, text, ...more) { bandIn(bands, tone, text, ...more); }
+  function bandIn(host, tone, text, ...more) {
     const box = element("div", null, { class: "ca-band ca-" + tone, role: tone === "stop" ? "alert" : "status" });
     box.append(element("p", text), ...more);
-    bands.append(box);
+    host.append(box);
   }
   function drawBands() {
     bands.replaceChildren();
+    chosen.replaceChildren();
     if (!snapshot) return;
     const accept = live.accept;
     if (snapshot.proposal && accept && !accept.accepted && (accept.blocked || accept.reason)) {
@@ -547,20 +551,20 @@ export function architecture(root, actions = {}) {
       band("stop", (accept.blocked ? "Accept waits: " : "Not accepted: ") + accept.reason, ...fix);
     }
     if (lastFrame.architecture?.withdrawn && snapshot.proposal && !accept?.blocked) band("stop", lastFrame.architecture.withdrawn);
-    if (snapshot.selected && actions.revision) band("back", "This is " + revisionName(snapshot.selected).replace("Before · ", "").replace("Now · ", "") + ".",
+    if (snapshot.selected && actions.revision) bandIn(chosen, "back", "This is " + revisionName(snapshot.selected).replace("Before · ", "").replace("Now · ", "") + ".",
       button("Back to now", () => actions.revision(""), { "aria-label": "Back to now" }));
     else if (live.compare?.ref) {
       const label = refLabel(live.compare.ref);
       const stopBtn = actions.compare ? [button("Stop comparing", () => { sideTab = ""; actions.compare(""); }, { "aria-label": "Stop comparing" })] : [];
-      if (live.compare.phase === "loading") band("back", "Reading " + label + " to compare…", ...stopBtn);
-      else if (live.compare.phase === "failed") band("stop", "Could not read " + label + " to compare.", ...stopBtn);
+      if (live.compare.phase === "loading") bandIn(chosen, "back", "Reading " + label + " to compare…", ...stopBtn);
+      else if (live.compare.phase === "failed") bandIn(chosen, "stop", "Could not read " + label + " to compare.", ...stopBtn);
       else if (compareDiff) {
         const partsSummary = [
           compareDiff.addedParts.length && count(compareDiff.addedParts.length, "added part"),
           compareDiff.changedParts.length && count(compareDiff.changedParts.length, "changed part"),
           compareDiff.removedParts.length && count(compareDiff.removedParts.length, "removed part")
         ].filter(Boolean).join(", ") || "no part differences";
-        band("back", "Comparing now with " + label + " · " + partsSummary + ".", ...stopBtn);
+        bandIn(chosen, "back", "Comparing now with " + label + " · " + partsSummary + ".", ...stopBtn);
       }
     } else if (snapshot.notice) band("note", snapshot.notice);
     if (snapshot.stale_baseline) band("drift", "The recorded baseline is older than the current working tree.");
@@ -1007,11 +1011,11 @@ export function architecture(root, actions = {}) {
     const later = Math.max(1, layout.width);
     for (const edge of layout.edges || []) {
       const d = softPath(edge.points), connection = ends(edge.id);
-      const wire = shape("path", { d, "marker-end": "url(#" + arrow + ")", style: "--at:" + (edge.points[0][0] / later * 8 + 2).toFixed(1) });
+      const wire = shape("path", { d, "marker-end": "url(#" + arrow + ")" });
       wire.append(shape("title", {}, edge.caption || (connection?.access ? edge.id + " · " + connection.access : edge.id)));
       const edgeProblems = !logic && connection ? problemsOf(edge.id) : [];
       const g = shape("g", {
-        class: "ca-edge",
+        class: "ca-edge", style: "--at:" + (edge.points[0][0] / later * 8 + 2).toFixed(1),
         "data-change": connection && !logic && changeOf(edge.id) || "",
         "data-problem": edgeProblems.length ? worstSeverity(edgeProblems) : "",
         "aria-label": connection ? nameOf(connection.from) + " to " + nameOf(connection.to) : edge.caption || edge.id
@@ -1260,7 +1264,7 @@ export function architecture(root, actions = {}) {
       heading(host, "Review comments" + (openCount ? " · " + openCount + " open" : ""));
       for (const c of comments.slice(0, 6)) {
         const targetId = c.target?.id || c.target?.component_ids?.[0] || "";
-        row(host, c.comment || "(comment)", [targetId, c.request_type === "change" ? "change request" : "comment", c.status].filter(Boolean).join(" · "),
+        row(host, c.comment || "(comment)", [targetId, c.request_type === "change" ? "change request" : "comment", inWords(c.status)].filter(Boolean).join(" · "),
           () => targetId && diagrams.has(targetId) && reveal(targetId), c.resolved ? "" : "ca-row-warn");
       }
     }
@@ -1288,7 +1292,7 @@ export function architecture(root, actions = {}) {
       const box = element("div", null, { class: "ca-info-card" });
       const badgeTone = d.state === "DRIFTED" ? "bad" : d.state === "PENDING" ? "warn" : "ok";
       box.append(
-        element("span", d.state, { class: "ca-pill ca-pill-" + badgeTone }),
+        element("span", { DRIFTED: "the code has moved on", PARTIAL: "no difference found", PENDING: "comparing" }[d.state] || inWords(d.state), { class: "ca-pill ca-pill-" + badgeTone }),
         element("p", d.reason || "")
       );
       if (d.commit || d.head_findings || d.manual_findings) {
@@ -1376,9 +1380,6 @@ export function architecture(root, actions = {}) {
   function drawCompare(host) {
     const label = refLabel(live.compare?.ref || "");
     topic(host, "Compare with " + label, () => controls.querySelector?.('[aria-label="History"]'));
-    if (actions.compare) {
-      host.append(button("Stop comparing", () => { sideTab = ""; actions.compare(""); }, { "aria-label": "Stop comparing", class: "ca-quiet" }));
-    }
     if (live.compare?.phase === "loading") {
       host.append(element("p", "Reading " + label + "…"));
       return;
@@ -1590,7 +1591,7 @@ export function architecture(root, actions = {}) {
         const meta = element("div", null, { class: "ca-comment-meta" });
         meta.append(
           element("span", c.request_type === "change" ? "Change request" : "Comment", { class: "ca-pill ca-pill-info" }),
-          element("span", c.withdrawn ? "withdrawn" : c.status || (c.resolved ? "resolved" : "open"), { class: "ca-pill ca-pill-" + (c.resolved ? "ok" : "warn") })
+          element("span", c.withdrawn ? "withdrawn" : inWords(c.status) || (c.resolved ? "resolved" : "open"), { class: "ca-pill ca-pill-" + (c.resolved ? "ok" : "warn") })
         );
         card.append(meta, element("p", c.comment || ""));
         if (c.reply) card.append(element("p", "Marshal: " + c.reply, { class: "ca-comment-reply" }));

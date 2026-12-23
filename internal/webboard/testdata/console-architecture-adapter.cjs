@@ -324,6 +324,10 @@ test('revision comparison and manual refresh use the architecture endpoint safel
   assert.match(t.map.textContent, /Reading Before · revision 1 to compare/);
   await answer(t.queue, 'history');
   assert.match(t.map.textContent, /Comparing now with Before · revision 1/);
+  // The line about it stands under the toolbar, which stays where the pointer is; one button ends it.
+  const order = [...t.map.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label'));
+  assert.ok(order.indexOf('Stop comparing') > order.indexOf('History'));
+  assert.equal(order.filter(name => name === 'Stop comparing').length, 1);
   label(t.map, 'Stop comparing').click();
   assert.doesNotMatch(t.map.textContent, /Comparing now with/);
 });

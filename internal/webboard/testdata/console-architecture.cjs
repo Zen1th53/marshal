@@ -420,6 +420,8 @@ test('filters, access letters, revision info, comparison, refresh, tests and rev
   for (const text of ['abcdef1234567', 'imports', 'observed', 'archconform', 'Grouping quality', 'Nightly reconciliation', 'Whole contract']) {
     assert.ok(details().includes(text), text);
   }
+  assert.match(details(), /no difference found/);
+  assert.doesNotMatch(details(), /PARTIAL/);
   label(label(root, 'Component details'), 'services').click();
   assert.match(details(), /Members · 2/);
   // History comparison triggers actions.compare and renders Before vs After diff.

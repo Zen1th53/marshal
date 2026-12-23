@@ -735,7 +735,7 @@
         el.focus();
         el.value = words;
         el.dispatchEvent(new Event("input", {bubbles: true}));
-      } else el.click();
+      } else el.dispatchEvent(new MouseEvent("click", {bubbles: true, cancelable: true})); // a drawn part has no click()
       await pause(60);
     }
   }
