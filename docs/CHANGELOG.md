@@ -149,6 +149,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - A question that waits for a key, such as "Press Ctrl+X again to stop", stays in the footer while a build reports.
 - On a Mac, Marshal starts Git directly and less often, so the final check in Auto should take less time.
 - `marshal doctor` in the governed edition says that it cannot run work on a Mac and that the default edition can.
+- A setting refused on the Web says why, for example that a worker command cannot use `sudo`.
+- **This conversation** on the Web names everything that is not known yet in one line.
 - `Esc` stops the running answer wherever the line says TYPE, also after you reopened the window. The conversation then says "Stopped by you" instead of "Turn failed".
 - A change of the work mode no longer takes away what you are typing in the terminal.
 - `Ctrl+K`, **Continue** works in the terminal Console after a Stop, and the stopped worker starts again instead of "Marshal could not start a worker".
@@ -187,6 +189,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 - On macOS the default edition was tried with stand-in engines only, and the automatic macOS check on GitHub did not run for this version.
 - These were tried with stand-in engines only, not with a real provider: another provider taking over the conversation or a build, waiting for a reset, and `/takeover`.
+- Marshal recognises secrets by their form. A password with no recognisable form or name beside it stays readable in a worker's saved output.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
 - Governed edition: Antigravity can be chosen as the Marshal, but its chat does not start there yet, because Marshal cannot confirm Antigravity inside its boundary.
 

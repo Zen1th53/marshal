@@ -84,6 +84,14 @@ func describeCompletion(candidate string) string {
 	if !strings.HasPrefix(candidate, "/") {
 		return ""
 	}
+	switch candidate {
+	case "/?":
+		return "List actions and commands"
+	case "/agents":
+		candidate = "/roster" // the same command
+	case "/agy", "/antigravity":
+		return "Open a conversation of your own with Antigravity"
+	}
 	for _, cap := range GlobalRegistry.All() {
 		surface := strings.TrimSpace(cap.TUISurface)
 		if surface == "" {

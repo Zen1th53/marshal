@@ -285,9 +285,12 @@ export function createAttention(root, controller) {
       const token = shown.act?.tokens[action.name];
       const label = trigger.textContent;
       pending = true;
-      trigger.textContent = "Sending…";
+      // An order is only prepared here: its confirmation opens under the card.
+      const progress = action.cap ? "Confirm below." : "Sending…";
+      trigger.textContent = progress;
       disableActions(true);
-      message("Sending…");
+      message(progress);
+      current.sent = () => { trigger.textContent = "Sending…"; message("Sending…"); };
       if (editor?.input) editor.input.readOnly = true;
       if (editor?.pick) editor.pick.disabled = true;
       let result;
@@ -298,6 +301,7 @@ export function createAttention(root, controller) {
       }
       if (current?.card !== card) return;
       pending = false;
+      current.sent = null;
       if (locked) return;
       trigger.textContent = label;
       disableActions(false);
@@ -612,7 +616,7 @@ export function createAttention(root, controller) {
       idle: () => !pending && !editor && !armed && !page, nav: step => step < 0 ? back : onward};
   }
 
-  return {update, destroy() {
+  return {update, sent() { current?.sent?.(); }, destroy() {
     clearWait();
     if (front === show) front = null;
     current = move = null;
