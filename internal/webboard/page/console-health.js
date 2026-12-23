@@ -427,6 +427,11 @@ const metrics = [
   {name: "Disk", key: "diskPct", unit: "%", valid: percent, size: "disk", still: true}
 ];
 
+function lasted(ms) {
+  const s = Math.max(1, Math.floor(ms / 1000));
+  return s >= 120 ? "2 minutes" : s >= 60 ? "1 min" + (s > 60 ? " " + (s - 60) + " s" : "") : s + " s";
+}
+
 function gauge(metric) {
   const el = node("li", "ch-gauge"), name = node("h2", "", metric.name), value = node("b"), fact = node("p");
   const picture = node("div", metric.still ? "ch-meter" : "ch-trace");
@@ -446,13 +451,16 @@ function gauge(metric) {
         fill.style.transform = "scaleX(" + (is ? at / 100 : 0) + ")";
         return setText(fact, join(size, hot && "nearly full") || (is ? "in use" : "This computer does not say"));
       }
-      const seen = samples.map(s => s[metric.key]).filter(metric.valid);
+      const read = samples.filter(s => metric.valid(s[metric.key])), seen = read.map(s => s[metric.key]);
       if (seen.length < 2) {
         picture.replaceChildren();
         return setText(fact, size || (is ? "watched from now on" : "This computer does not say"));
       }
       const least = Math.min(...seen), most = Math.max(...seen);
-      setText(fact, size || (least === most ? "steady for 2 minutes" : least + " to " + most + metric.unit + " in 2 minutes"));
+      // Until two minutes were watched, what there is fills the cell and the
+      // words give its true length.
+      const watched = Math.min(windowMs, now - read[0].at);
+      setText(fact, size || (least === most ? "steady for " : least + " to " + most + metric.unit + " in ") + lasted(watched));
       // Real spacing in time, and a gap where nothing was measured. A small
       // change stays small: the scale never covers fewer than ten steps.
       const middle = (least + most) / 2, span = Math.max(10, most - least);
@@ -464,7 +472,7 @@ function gauge(metric) {
       };
       for (const s of samples) {
         if (!metric.valid(s[metric.key])) { flush(); continue; }
-        points.push([(300 * (1 - (now - s.at) / windowMs)).toFixed(1), (20 - 34 * (s[metric.key] - middle) / span).toFixed(1)]);
+        points.push([(300 * (1 - (now - s.at) / watched)).toFixed(1), (20 - 34 * (s[metric.key] - middle) / span).toFixed(1)]);
       }
       flush();
       picture.replaceChildren(graph);
@@ -476,20 +484,23 @@ function hostSay(current, top, any) {
   if (!any && !current.mcpFailed) return "Marshal has no reading of this computer yet.";
   const cap = known(current.thermalCap) && current.thermalCap > 0 && current.thermalCap;
   return [
-    current.thermalGuard && "It runs hot. " + (cap ? "Marshal keeps at most " + cap + (cap === 1 ? " worker" : " workers") + " until it cools." : "Marshal starts no new worker until it cools."),
+    current.thermalGuard && "It runs hot. " + (cap ? "Marshal starts no more than " + cap + (cap === 1 ? " worker" : " workers") + " until it cools." : "Marshal starts no new worker until it cools."),
     current.lowDisk && "The disk is nearly full. Free some space before the next build.",
     current.mcpFailed && "Marshal lost the connection to its own tools.",
     !current.thermalGuard && !current.lowDisk && !current.mcpFailed && "Nothing here holds the work back."
   ].filter(Boolean).join(" ");
 }
 
-function hostPanel(root) {
+function hostPanel(root, act) {
   const says = node("p", "cv-says"), work = node("p", "ch-work"), list = node("ul", "ch-gauges"), source = node("p", "ch-source");
   const about = node("p", "ch-source"), fault = node("p", "ch-work");
+  const news = node("div", "ch-news");
+  let install, offer;
   const gauges = metrics.map(gauge);
   list.append(...gauges.map(g => g.el));
-  root.append(node("h1", "", "This computer"), says, fault, work, list, source, about);
-  let samples = [], current = {}, top = {}, lastAt = -Infinity;
+  root.append(node("h1", "", "This computer"), says, fault, work, list, source, news);
+  news.append(about);
+  let samples = [], current = {}, top = {}, offers = [], lastAt = -Infinity;
   function draw(now) {
     // The point just before the two minutes stays, so the line enters from the edge.
     while (samples.length > 1 && now - samples[1].at > windowMs) samples.shift();
@@ -499,7 +510,16 @@ function hostPanel(root) {
     setText(fault, current.mcpFailed && current.mcpFailure || "");
     fault.hidden = !fault.textContent;
     const own = top.version && "Marshal " + top.version;
-    setText(about, current.updateAvailable ? "Marshal " + current.updateAvailable.replace(/^v/, "") + " is available." + (own ? " You have " + top.version + "." : "") + " A new version is installed from the terminal." : own ? own + "." : "");
+    setText(about, current.updateAvailable ? "Marshal " + current.updateAvailable.replace(/^v/, "") + " is available." + (own ? " You have " + top.version + "." : "") : own ? own + "." : "");
+    // The offer holds the release it was made for; its button goes with it.
+    offer = act && current.updateAvailable && offers.find(c => c.op === "team/update.install" && c.token);
+    if (!offer) {
+      install?.remove();
+      install = null;
+    } else {
+      if (!install) news.append(install = press("", button => act(offer, button), "cv-act first"));
+      setText(install, "Install " + (offer.values?.[0] || current.updateAvailable).replace(/^v/, ""));
+    }
     const jobs = [known(top.workers) && top.workers + (top.workers === 1 ? " worker" : " workers") + " building",
       known(top.reviewing) && top.reviewing > 0 && top.reviewing + " reviewing"].filter(Boolean).join(", ");
     setText(work, jobs && jobs + ".");
@@ -518,6 +538,10 @@ function hostPanel(root) {
     update(frame, now) {
       const at = Date.parse(frame.now);
       top = frame.top || {};
+      offers = frame.settingsActions?.capabilities || [];
+      // What the server watched before this view was open comes first.
+      const first = samples.length ? samples[0].at : at;
+      samples = (frame.system?.history || []).map(s => ({...s, at: Date.parse(s.at)})).filter(s => s.at < first).concat(samples);
       if (at < lastAt) {
         // Frame timestamps have second precision. Retain a newer event's
         // gauges but still accept guard and disk flags from the frame.
@@ -540,7 +564,7 @@ function hostPanel(root) {
 
 export function renderHealth(slot, {view, frame, now = Date.now(), act, answered, refreshLimits}) {
   const root = node("div", "cv ch-view");
-  const panel = view === "host" ? hostPanel(root) : limitsPanel(root, act, refreshLimits, answered);
+  const panel = view === "host" ? hostPanel(root, act) : limitsPanel(root, act, refreshLimits, answered);
   let closed = false;
   slot.replaceChildren(root);
   panel.update(frame, now);

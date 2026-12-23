@@ -266,7 +266,7 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     });
     assert.ok(vitals > 0 && blocks > vitals);
     const cards = p.slot.all("ch-gauge");
-    assert.match(cards[0].textContent, /Processor 20%.*10 to 20% in 2 minutes/);
+    assert.match(cards[0].textContent, /Processor 20%.*10 to 20% in \d+ s/);
     assert.match(cards[2].textContent, /Temperature 45 °C watched from now on/);
 
     // The clock draws the same frame again: no reading is made up from it.
