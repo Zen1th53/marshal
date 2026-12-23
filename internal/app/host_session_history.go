@@ -329,15 +329,21 @@ func requestedConversation(request string) string {
 
 // newConversation starts one. Without a provider it is the Marshal's, which the
 // Board opens with its permissions and tools.
-func (h *ExecutionHost) newConversation(ctx context.Context, request string, op control.NewSession) (*control.SessionEntry, error) {
+func (h *ExecutionHost) newConversation(ctx context.Context, request string, op control.NewSession) (_ *control.SessionEntry, failed error) {
 	if op.Provider == "" {
 		return h.openMarshalChat(ctx, "", op.Last)
 	}
 	launch := HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: string(op.Provider), Folders: op.Folders, Settings: op.Settings}
 	if op.Worker != "" {
-		if err := h.takeOver(ctx, &launch, op); err != nil {
+		notOpened, err := h.takeOver(ctx, &launch, op)
+		if err != nil {
 			return nil, err
 		}
+		defer func() {
+			if failed != nil {
+				failed = errors.Join(failed, notOpened())
+			}
+		}()
 	} else if op.From != "" {
 		from, err := h.EarlierConversation(ctx, string(op.From))
 		switch {
@@ -534,28 +540,37 @@ func (s *HostSessions) fork(ctx context.Context, id, made string, before control
 	return s.mark(ctx, made, max(conversation.Generation, 1), hostlog.CheckpointEnded, "")
 }
 
-// shown reads the whole displayed transcript of a conversation.
+// shown reads the whole displayed transcript of a conversation. One whose old text
+// was removed is refused: a copy would lack its beginning, while the provider's own
+// copy has it.
 func (s *HostSessions) shown(ctx context.Context, id string) ([]hostlog.TranscriptRecord, error) {
+	all, cut, err := s.kept(ctx, id)
+	if err == nil && cut {
+		return nil, fmt.Errorf("%w: %w", model.ErrUnavailable, ErrTranscriptCut)
+	}
+	return all, err
+}
+
+// kept reads what is saved of the displayed transcript of a conversation. cut
+// says that older text was removed to make room.
+func (s *HostSessions) kept(ctx context.Context, id string) (all []hostlog.TranscriptRecord, cut bool, err error) {
 	journal, err := s.Journal(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	var all []hostlog.TranscriptRecord
 	cursor := hostlog.TranscriptCursor{Session: id, HostEpoch: journal.HostEpoch()}
 	for {
 		page, err := journal.ReadTranscript(ctx, cursor, 1000)
 		if errors.Is(err, hostlog.ErrNoSession) {
-			return nil, nil
+			return nil, false, nil
 		}
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		if page.CutThrough > 0 {
-			return nil, fmt.Errorf("%w: %w", model.ErrUnavailable, ErrTranscriptCut)
-		}
+		cut = page.CutThrough > 0
 		all = append(all, page.Records...)
 		if cursor = page.Next; cursor.Seq >= page.Head || len(page.Records) == 0 {
-			return all, nil
+			return all, cut, nil
 		}
 	}
 }

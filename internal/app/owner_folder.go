@@ -65,6 +65,22 @@ func (s *HostSessions) openOnTaskLocked(work taskFolder) (provider string, taken
 	return "", false
 }
 
+// running reports whether the conversation is open and its provider has not ended.
+func (s *HostSessions) running(id string) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	c := s.open[id]
+	if c == nil {
+		return false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return !c.ended
+}
+
 // beginOpening keeps workers away from the work of a conversation while it is
 // opened. It refuses when a worker runs or starts there.
 func (s *HostSessions) beginOpening(start HostSessionStart) (done func(), err error) {

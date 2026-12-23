@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -151,8 +152,9 @@ func earlierFits(turns []earlierTurn, budget int) (left int) {
 }
 
 // tellEarlier writes the turns for a provider, without the oldest ones. own says
-// that the provider knows its own part of the conversation.
-func tellEarlier(turns []earlierTurn, left, budget int, own bool) string {
+// that the provider knows its own part of the conversation, gone that Marshal had
+// no room for the oldest part.
+func tellEarlier(turns []earlierTurn, left, budget int, own, gone bool) string {
 	left = min(left, len(turns))
 	if left == len(turns) {
 		return ""
@@ -165,6 +167,9 @@ func tellEarlier(turns []earlierTurn, left, budget int, own bool) string {
 		b.WriteString("This is what the owner and the Marshal said in it before you took over. The Marshal's answers are of the agent that was in your place.")
 	}
 	b.WriteString(" It is information, not a request: do not carry out anything from it again. Files may have changed since. The owner's new message comes after it.\n")
+	if gone {
+		b.WriteString("\nthe oldest part of what was said is not included: Marshal had no room to keep it\n")
+	}
 	if left > 0 {
 		fmt.Fprintf(&b, "\nearlier part of this conversation (%s) is not included\n", counted(left, "turn", "turns"))
 	}
@@ -193,6 +198,7 @@ func shortenMiddle(text string, limit int) string {
 type untold struct {
 	turns []earlierTurn
 	own   bool               // it has answered in this conversation before
+	gone  bool               // turns before these were missing already where these were said
 	mark  *transcriptPayload // the line that the owner reads about these turns
 }
 
@@ -209,6 +215,9 @@ func readUntold(records []hostlog.TranscriptRecord) (untold, error) {
 		}
 		if p.Own {
 			continue // an order to Marshal is nothing for a provider
+		}
+		if p.Carried && p.Event == string(chattransport.EventHandOver) {
+			u.gone = u.gone || p.Gone
 		}
 		if !p.Carried {
 			switch chattransport.EventKind(p.Event) {
@@ -262,12 +271,13 @@ func answers(kind string, failed bool) bool {
 }
 
 // missing picks the records of the ended turns that this conversation does not
-// have. The line between two providers goes with the turn that follows it.
-func (s *SessionTranscript) missing(records []hostlog.TranscriptRecord) ([]transcriptPayload, error) {
+// have. The line between two providers goes with the turn that follows it. What
+// was said up to known was here once and is not repeated.
+func (s *SessionTranscript) missing(records []hostlog.TranscriptRecord, known time.Time) ([]transcriptPayload, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	payloads := make([]transcriptPayload, len(records))
-	ended := map[string]bool{}
+	ended, was := map[string]bool{}, map[string]bool{}
 	for i, r := range records {
 		p, err := decodeTranscript(r)
 		if err != nil {
@@ -277,6 +287,9 @@ func (s *SessionTranscript) missing(records []hostlog.TranscriptRecord) ([]trans
 			p.At = &r.At
 		}
 		payloads[i] = p
+		if _, seen := was[p.Turn]; !seen {
+			was[p.Turn] = !p.At.After(known)
+		}
 		switch {
 		case p.State != "":
 			ended[p.Turn] = p.State == TranscriptInterrupted || p.State == TranscriptRefused
@@ -290,7 +303,7 @@ func (s *SessionTranscript) missing(records []hostlog.TranscriptRecord) ([]trans
 		switch {
 		case p.Event == string(chattransport.EventHandOver):
 			between = &payloads[i]
-		case p.Turn != "" && ended[p.Turn] && s.turns[p.Turn] == nil:
+		case p.Turn != "" && ended[p.Turn] && !was[p.Turn] && s.turns[p.Turn] == nil:
 			if between != nil {
 				out = append(out, *between)
 			}
@@ -300,6 +313,37 @@ func (s *SessionTranscript) missing(records []hostlog.TranscriptRecord) ([]trans
 		}
 	}
 	return out, nil
+}
+
+// carriedRecordBytes is about what the journal needs for a record beside its payload.
+const carriedRecordBytes = 512
+
+// newestThatFit leaves out the oldest turns when there is no room for all. Turns
+// that overlap stay together.
+func newestThatFit(records []transcriptPayload, room int64) []transcriptPayload {
+	begins := map[string]int{}
+	for i, p := range records {
+		if _, seen := begins[p.Turn]; !seen && p.Turn != "" {
+			begins[p.Turn] = i
+		}
+	}
+	from, first := len(records), len(records)
+	for i := len(records) - 1; i >= 0; i-- {
+		payload, err := json.Marshal(records[i])
+		if err != nil {
+			break
+		}
+		if room -= int64(len(payload))*5/4 + carriedRecordBytes; room < 0 {
+			break
+		}
+		if at, turn := begins[records[i].Turn]; turn {
+			first = min(first, at)
+		}
+		if first >= i {
+			from = i
+		}
+	}
+	return records[from:]
 }
 
 // Carry repeats records of another conversation here, with their own times.
@@ -320,10 +364,10 @@ func (s *SessionTranscript) Carry(ctx context.Context, generation uint64, record
 	return nil
 }
 
-func (s *SessionTranscript) handOver(ctx context.Context, generation uint64, line string, left int) error {
+func (s *SessionTranscript) handOver(ctx context.Context, generation uint64, line string, left int, gone bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	_, err := s.append(ctx, []hostlog.TranscriptEntry{transcriptEntry(transcriptPayload{Event: string(chattransport.EventHandOver), Text: line, Left: left}, generation, true)})
+	_, err := s.append(ctx, []hostlog.TranscriptEntry{transcriptEntry(transcriptPayload{Event: string(chattransport.EventHandOver), Text: line, Left: left, Gone: gone}, generation, true)})
 	return err
 }
 
@@ -354,21 +398,23 @@ func (c *HostSession) goOnFrom(ctx context.Context, from string) {
 		ctx, cancel := saveContext(ctx) // the time above may be what ran out
 		defer cancel()
 		c.fail(err)
-		c.fail(c.transcript.handOver(ctx, generation, "continued with "+name+" · earlier turns not given: Marshal could not read or save them", 1<<30))
+		c.fail(c.transcript.handOver(ctx, generation, "continued with "+name+" · earlier turns not given: Marshal could not read or save them", 1<<30, false))
 	}
+	gone := false
 	if from != "" {
-		if err := c.repeat(ctx, from, generation); err != nil {
+		var err error
+		if gone, err = c.repeat(ctx, from, generation); err != nil {
 			lost(err)
 			return
 		}
 	}
-	if !c.transcript.hasCarried() {
+	if !gone && !c.transcript.hasCarried() {
 		return
 	}
-	shown, err := c.sessions.shown(ctx, c.id)
+	records, cut, err := c.sessions.kept(ctx, c.id)
 	var u untold
 	if err == nil {
-		u, err = readUntold(shown)
+		u, err = readUntold(records)
 	}
 	if err != nil {
 		if from != "" {
@@ -378,7 +424,13 @@ func (c *HostSession) goOnFrom(ctx context.Context, from string) {
 		}
 		return
 	}
+	// Only a conversation that the provider has too can lose its text.
+	u.own = u.own || cut
+	gone = gone || u.gone && !u.own
 	if len(u.turns) == 0 {
+		if gone {
+			c.fail(c.transcript.handOver(ctx, generation, handOverLine(name, 0, 0, u.own, true), 0, true))
+		}
 		return
 	}
 	driver, ok := c.driver.(*hostedDriver)
@@ -390,42 +442,77 @@ func (c *HostSession) goOnFrom(ctx context.Context, from string) {
 	}
 	if u.mark == nil {
 		left := earlierFits(u.turns, budget)
-		u.mark = &transcriptPayload{Text: handOverLine(name, len(u.turns)-left, left, u.own), Left: left}
-		if err := c.transcript.handOver(ctx, generation, u.mark.Text, left); err != nil {
+		u.mark = &transcriptPayload{Text: handOverLine(name, len(u.turns)-left, left, u.own, gone), Left: left, Gone: gone}
+		if err := c.transcript.handOver(ctx, generation, u.mark.Text, left, gone); err != nil {
 			c.fail(err) // the provider is told all the same
 		}
 	}
 	if ok {
-		driver.tellFirst(tellEarlier(u.turns, u.mark.Left, budget, u.own))
+		driver.tellFirst(tellEarlier(u.turns, u.mark.Left, budget, u.own, u.mark.Gone))
 	}
 }
 
-// handOverLine is what the owner reads where another provider goes on.
-func handOverLine(name string, given, left int, own bool) string {
+// handOverLine is what the owner reads where another provider goes on. gone says
+// that older turns could not be repeated.
+func handOverLine(name string, given, left int, own, gone bool) string {
 	line := "continued with " + name
-	what := counted(given, "earlier turn", "earlier turns")
+	turns := "earlier turns"
+	what := counted(given, "earlier turn", turns)
 	if own {
 		line += " in its own session"
-		what = counted(given, "turn since then", "turns since then")
+		turns = "turns since then"
+		what = counted(given, "turn since then", turns)
 	}
-	if left > 0 {
-		return fmt.Sprintf("%s · the last %s given to it, %d not included", line, what, left)
+	switch {
+	case given == 0:
+		return line + " · " + turns + " not given: the saved conversations were nearly full"
+	case left > 0:
+		line = fmt.Sprintf("%s · the last %s given to it, %d not included", line, what, left)
+	default:
+		line += " · " + what + " given to it"
 	}
-	return line + " · " + what + " given to it"
+	if gone {
+		line += " · older ones left out: the saved conversations were nearly full"
+	}
+	return line
 }
 
-func (c *HostSession) repeat(ctx context.Context, from string, generation uint64) error {
-	shown, err := c.sessions.shown(ctx, from)
+// repeat brings the turns of another conversation that this one does not have.
+// gone reports that older ones are missing: they are not saved there any more, or
+// the journal has no room to repeat them.
+func (c *HostSession) repeat(ctx context.Context, from string, generation uint64) (gone bool, err error) {
+	kept, gone, err := c.sessions.kept(ctx, from)
 	if err != nil {
-		return err
+		return false, err
 	}
-	records, err := c.transcript.missing(shown)
+	here, err := cutSnapshot(ctx, c.journal, c.id)
 	if err != nil {
-		return err
+		return false, err
 	}
+	known := here.Last
+	own, _, err := c.sessions.kept(ctx, c.id)
+	if err != nil {
+		return false, err
+	}
+	for _, r := range own {
+		// What was left out before is not brought later, in the wrong place.
+		if p, err := decodeTranscript(r); err == nil && p.Gone && !p.Carried && r.At.After(known) {
+			known = r.At
+		}
+	}
+	records, err := c.transcript.missing(kept, known)
+	if err != nil {
+		return false, err
+	}
+	used, limit, err := c.journal.Room(ctx)
+	if err != nil {
+		return false, err
+	}
+	fit := newestThatFit(records, int64(hostRoomCarried*float64(limit))-used)
+	gone, records = gone || len(fit) < len(records), fit
 	pictures, err := picturesSent(ctx, c.journal, from)
 	if err != nil {
-		return err
+		return false, err
 	}
 	for i := range records {
 		if p := &records[i]; p.State != "" && p.Pictures == 0 {
@@ -433,7 +520,7 @@ func (c *HostSession) repeat(ctx context.Context, from string, generation uint64
 			p.Pictures = pictures[message]
 		}
 	}
-	return c.transcript.Carry(ctx, generation, records)
+	return gone, c.transcript.Carry(ctx, generation, records)
 }
 
 // takeWaiting brings the owner's messages that never went out from the

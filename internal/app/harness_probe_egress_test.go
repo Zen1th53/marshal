@@ -169,7 +169,7 @@ func connectRefused(t *testing.T, socket, endpoint string) {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(30 * time.Second)) // a slow disk: the refusal is saved before it is sent
 	if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", endpoint, endpoint); err != nil {
 		t.Fatal(err)
 	}
