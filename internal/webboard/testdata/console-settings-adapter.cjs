@@ -367,7 +367,7 @@ async function run() {
   find('value').oninput();
   project = 'other';
   await context.refresh();
-  assert.equal(find('row-console-display').attrs['aria-pressed'], 'true');
+  assert.equal(find('row-rework-limit').attrs['aria-pressed'], 'false');
   find('row-rework-limit').onclick();
   assert.equal(find('value').value, '3');
   project = null;
@@ -382,6 +382,7 @@ async function run() {
   assert.equal(record(), undefined);
   project = null;
   await context.refresh();
+  find('row-console-display').onclick();
 
   // The project moves while a receipt is followed: the reads stop, and the
   // change is settled once its project is back.
@@ -397,6 +398,7 @@ async function run() {
   assert.ok(record());
   project = slowReceipts = null;
   await context.refresh();
+  find('row-console-display').onclick();
   find('option-1').onclick();
   await until(() => /^Previous change/.test(status()), 'the change of the first project');
   assert.equal(record(), undefined);
@@ -432,6 +434,7 @@ async function run() {
   // stays.
   ui = mountConsoleSettingsAdapter(root, host);
   await context.refresh();
+  find('row-console-display').onclick();
   slowReceipts = Array(50).fill('applying');
   find('option-1').onclick();
   await until(() => slowReceipts.length < 50, 'the waiting receipt');
@@ -445,6 +448,7 @@ async function run() {
   slowReceipts = null;
   ui = mountConsoleSettingsAdapter(root, host);
   await context.refresh();
+  find('row-console-display').onclick();
   mark = requests.length;
   find('option-0').onclick();
   await until(settled, 'the change of the earlier visit');
