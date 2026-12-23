@@ -8891,8 +8891,8 @@
     },
     {
       "path": "internal/board/vm/thread.go",
-      "sha256": "d762c0f3def85626bc714db6791c358ad6b3f12ac9cf77b79a7ceb9b8d5f9e15",
-      "bytes": 54302
+      "sha256": "787bd8c865b76ffdae73ba92ea0331c15512fa75a8ae4a8a023f32ca0a4bf900",
+      "bytes": 54322
     },
     {
       "path": "internal/board/vm/thread_cost_test.go",

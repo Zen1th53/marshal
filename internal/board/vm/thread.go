@@ -146,7 +146,7 @@ const ReplyCutNotice = "Reply truncated here. Check the agent’s own conversati
 // call does. Its output is asked for apart, and provider diagnostics have no
 // display-safe source here.
 type ThreadBlock struct {
-	ReplyCut bool
+	ReplyCut bool `json:",omitempty"`
 	ID       uint64
 	Kind     chattransport.EventKind
 	State    ThreadState
