@@ -19271,8 +19271,8 @@
     },
     {
       "path": "internal/tui/board_notes.go",
-      "sha256": "e0bf40d3934db229f476fdba1efc956c4f630cbf858b3cfb5e40223259644e44",
-      "bytes": 5889
+      "sha256": "7ba561949d3eed4d60f35012f43270bab6a529161aa0f460e04bc4f98334759c",
+      "bytes": 5932
     },
     {
       "path": "internal/tui/board_notes_test.go",
@@ -21626,8 +21626,8 @@
     },
     {
       "path": "internal/tui/look_again.go",
-      "sha256": "031b02f3d0fbcab7a1e28eb6f8cdd58ae2eed7568d950c30b96528437e59c7d9",
-      "bytes": 2400
+      "sha256": "33dac6dd5573962819e23c7e256ccedbc11c3df7b8eea3dc4f4ffa14b8e30d4f",
+      "bytes": 2417
     },
     {
       "path": "internal/tui/look_again_test.go",
@@ -23086,8 +23086,8 @@
     },
     {
       "path": "internal/tui/planner_only_engine_test.go",
-      "sha256": "4bd4390736e139a034c40d541db70297481a6951980e9025355e2cb901318e07",
-      "bytes": 8773
+      "sha256": "098a867dea09810cd709d70dfe10d046fc52399791d01757b290afe6e89daf32",
+      "bytes": 9173
     },
     {
       "path": "internal/tui/planner_readings_test.go",
