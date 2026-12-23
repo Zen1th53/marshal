@@ -571,13 +571,13 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "550ddf2e2dc1228795e946888d41b6ef256bc40d39dcb159068d4eb43c3d0a4a",
-      "bytes": 34629
+      "sha256": "a1a685263f680cacd145a2ffe41356e7df9cf1bd9059c5ea43728048726564b7",
+      "bytes": 34744
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "a527c50ae77ff6f74f8a4af39c07c6ce29dcdfdc206376aad1eca817915d7cc4",
-      "bytes": 56279
+      "sha256": "cbe8f0b6656719f50ff9c0f15750ae7ebc0f80c6cd40bf0b582d4f8a32cd7449",
+      "bytes": 56415
     },
     {
       "path": "docs/index.md",
@@ -4111,8 +4111,8 @@
     },
     {
       "path": "internal/app/marshal_failed_checks_test.go",
-      "sha256": "792897533872156cc213bb52f039d255c7504c171300ea06ee086981e07307de",
-      "bytes": 16330
+      "sha256": "7ac9c3c7d5bfc3446e1d1e51fc644c424335c6da1a05af20dc96f05561b020d0",
+      "bytes": 17013
     },
     {
       "path": "internal/app/marshal_failover_lane_rebind_extreme_test.go",
@@ -4651,8 +4651,8 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "27e09f7928d5f363905612231af2f4d3d63332ad71b65a01d7501d98a35e5fdf",
-      "bytes": 100586
+      "sha256": "a382d67518c2efe25b9259bfe0eef29e29cf799cd32b0454ea2658528faff0e3",
+      "bytes": 101436
     },
     {
       "path": "internal/app/marshal_manual_task_wall_test.go",
@@ -5591,8 +5591,8 @@
     },
     {
       "path": "internal/app/native_task_transport.go",
-      "sha256": "0ea0c781e6a2113be9383e1db1474aecd49a7ae23affbe30249287c3dbf9188b",
-      "bytes": 20221
+      "sha256": "5cb0b0f8c75276b26ad4d65bb160b991c10ee29ad80fe3093ee5c12354cbc085",
+      "bytes": 20282
     },
     {
       "path": "internal/app/native_task_transport_test.go",
@@ -7421,13 +7421,13 @@
     },
     {
       "path": "internal/app/worker_signin_wait.go",
-      "sha256": "b45a2c5e100be71554f0543d31b19deab0daad980fb1486eb502a1ef039de1de",
-      "bytes": 1400
+      "sha256": "7c06b56bb4b466cebc6a41b5740da437537ce1d32ad0f3dc2a3138fa62a56dca",
+      "bytes": 1667
     },
     {
       "path": "internal/app/worker_signin_wait_test.go",
-      "sha256": "d13bb307ab012cb01cfdbca7bc7820694af16d4f43080bc2a0af57848d62ccaa",
-      "bytes": 1216
+      "sha256": "0bc28f7e7c9e9c6675336c3f59c3dd762e34f4e0472834cfbfd2eb21e34667ff",
+      "bytes": 1632
     },
     {
       "path": "internal/app/worker_stall_default.go",
@@ -17876,8 +17876,8 @@
     },
     {
       "path": "internal/tui/auth_preflight.go",
-      "sha256": "3530bd159f962e2530696407def9f97f247c8555651699c2d2e31143a56e2fe4",
-      "bytes": 24388
+      "sha256": "7045007caf9545cd2d3c7778d75bbfb11f357ff7c82da3545beb3bafe8ae55ef",
+      "bytes": 24582
     },
     {
       "path": "internal/tui/auth_preflight_launch_test.go",
@@ -22771,8 +22771,8 @@
     },
     {
       "path": "internal/tui/runtime_macos_regression_test.go",
-      "sha256": "3574f08bd0e8ae7df754f73a99b6388d4a82c9768dd71c5d08e850705a926a42",
-      "bytes": 4596
+      "sha256": "d3c1400179928c3ca4f31f3c27c847706245d6c728967a1ee19289dd9489d8a2",
+      "bytes": 4911
     },
     {
       "path": "internal/tui/runtime_proposal_recovery_extreme_test.go",
