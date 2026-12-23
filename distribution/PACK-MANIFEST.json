@@ -22950,6 +22950,11 @@
       "bytes": 6939
     },
     {
+      "path": "internal/tui/small_rules_test.go",
+      "sha256": "4c811b299f3efcf691bfec7ea6bd2d3474ce7ccc2ab53ef6199db9ee2cafc98d",
+      "bytes": 7885
+    },
+    {
       "path": "internal/tui/small_state_fixes_test.go",
       "sha256": "c7c188329b05c722cffbecd8b012fee4e7e47493d9c5fa70a372e28190e72b5c",
       "bytes": 6804
