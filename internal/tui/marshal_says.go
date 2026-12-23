@@ -7,6 +7,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 // marshalSaid is the final text of the Marshal's last chat turn: assistant
@@ -67,6 +68,34 @@ func (w *Workspace) noteMarshalText(text string, at time.Time) {
 		if w.marshalSaid.CompareAndSwap(prev, next) {
 			return
 		}
+	}
+}
+
+// noteMarshalHistory takes the Marshal's last turn from a conversation that is
+// shown again. Only its end counts: a question that nobody wrote after is open,
+// also when it was seen before.
+func (w *Workspace) noteMarshalHistory(history []chat.Entry) {
+	var wrote *chat.Entry // what the owner wrote after it
+	prose := ""
+	for i := len(history) - 1; i >= 0 && prose == ""; i-- {
+		switch e := &history[i]; {
+		case e.Role == chat.You && wrote == nil:
+			wrote = e
+		case e.Role == chat.Marshal && !e.CutOff:
+			prose = marshalProse(e.Text)
+			w.noteMarshalText(e.Text, e.At)
+		}
+	}
+	prev := w.marshalSaid.Load()
+	switch {
+	case prev == nil:
+	case wrote == nil && prev.answered && prev.text == prose:
+		open := *prev
+		open.answered = false
+		w.marshalSaid.CompareAndSwap(prev, &open)
+	case wrote != nil && (prev.text == prose || !prev.at.After(wrote.At)):
+		// What was said while the history was read is not answered by it.
+		w.markMarshalAnswered()
 	}
 }
 

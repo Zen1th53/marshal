@@ -24,7 +24,12 @@ func codexFixture(account string, expires time.Time) []byte {
 // as Codex. Only it writes auth.json; all provider calls stay on net.Pipe.
 func subscriptionFixture(t *testing.T) (*CredentialBroker, string, []byte, []byte) {
 	t.Helper()
-	dir := t.TempDir()
+	// The CLI compares its folder with this path; a Mac's temporary folder is
+	// behind a link, and the shell reports the real one.
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	home := filepath.Join(dir, "host")
 	if err := os.Mkdir(home, 0700); err != nil {
 		t.Fatal(err)

@@ -70,7 +70,7 @@ func TestConfineMarshalChatArgsPerProvider(t *testing.T) {
 					}
 				}
 			case provider == "claude":
-				want := []string{"--permission-mode", "manual", "--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--", "Hello."}
+				want := []string{"--permission-mode", "manual", "--restricted", "--tools", "Read,Glob,Grep,Edit,Write,AskUserQuestion", "--", "Hello."}
 				if editionExtreme { // the shipped edition
 					want = []string{"--permission-mode", "dontAsk", "--settings", wantClaudeSettings, "--restricted", "--tools", "Read,Glob,Grep,Edit,Write", "--", "Hello."}
 				}

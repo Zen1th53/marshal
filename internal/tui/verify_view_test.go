@@ -365,9 +365,9 @@ func TestVerifyReturnUsesMarshalCommand(t *testing.T) {
 }
 
 func TestVerifyRefreshOnlyWhileOpen(t *testing.T) {
-	old := verifyRefreshEvery
-	verifyRefreshEvery = 20 * time.Millisecond
-	defer func() { verifyRefreshEvery = old }()
+	old := verifyRefreshEvery.get()
+	verifyRefreshEvery.set(20 * time.Millisecond)
+	defer func() { verifyRefreshEvery.set(old) }()
 	w, f := verifyWorkspace(t)
 	defer w.Close()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -397,7 +397,7 @@ func TestVerifyRefreshOnlyWhileOpen(t *testing.T) {
 	}
 
 	// Painting does not read: frames come from the last snapshot.
-	verifyRefreshEvery = time.Hour
+	verifyRefreshEvery.set(time.Hour)
 	w.openVerifyView()
 	memWaitFor(t, "a read on reopen", func() bool { m, _ := f.calls(); return m == n+1 })
 	th := NewTheme(ThemeNoColor, true, true)

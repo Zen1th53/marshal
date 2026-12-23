@@ -84,6 +84,7 @@ type composerState struct {
 
 	conversation string
 	pictures     []composerPicture
+	typed        []string // picture paths of the draft that were attached once
 
 	said []string // earlier inputs, oldest first
 	at   int      // which one is shown, plus one
@@ -181,14 +182,17 @@ func (w *Workspace) composerSync(c composerChat) {
 	pasted := w.chat.view.FoldEnd()
 	w.chat.mu.Unlock()
 	s := &w.chatLine
+	var dropped []composerPicture
+	defer func() { w.picturesLeft(dropped) }() // after the lock
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c.id != s.conversation {
+		dropped = s.pictures
 		// What was open or attached belonged to the other conversation.
 		if s.menu.picker() {
 			s.closeLocked()
 		}
-		s.conversation, s.pictures, s.setting, s.stopped, s.noStop = c.id, nil, "", "", ""
+		s.conversation, s.pictures, s.typed, s.setting, s.stopped, s.noStop = c.id, nil, nil, "", "", ""
 	}
 	if !focused {
 		s.closeLocked()
@@ -640,9 +644,15 @@ func (w *Workspace) composerEnter(ctx context.Context, c composerChat, text stri
 		}
 		return false
 	}
+	if w.attachTyped(ctx, c, line) {
+		return true
+	}
 	s := &w.chatLine
 	s.mu.Lock()
 	pictures := slices.Clone(s.pictures)
+	if len(pictures) == 0 {
+		s.typed = nil
+	}
 	s.mu.Unlock()
 	switch {
 	case len(pictures) == 0:
@@ -655,7 +665,7 @@ func (w *Workspace) composerEnter(ctx context.Context, c composerChat, text stri
 		return true
 	}
 	s.mu.Lock()
-	s.pictures = nil
+	s.pictures, s.typed = nil, nil
 	s.mu.Unlock()
 	w.composerSaid(line)
 	w.chat.mu.Lock()
@@ -863,6 +873,36 @@ func picturePaths(paste string) []string {
 	return read([]string{paste}) // a path with spaces, as it is
 }
 
+// typedPictures are the picture files that a message names by their full path.
+func typedPictures(line string) (paths []string) {
+	for _, word := range strings.Fields(line) {
+		word = strings.Trim(strings.TrimRight(word, ".,;:!?)"), `"'(`)
+		if found := picturePaths(word); len(found) == 1 && !slices.Contains(paths, found[0]) {
+			paths = append(paths, found[0])
+		}
+	}
+	return paths
+}
+
+// attachTyped attaches the pictures a message names, before it is sent. The
+// owner sees them and presses Enter again, or takes them away: a path can also
+// be meant as text. Each is offered once.
+func (w *Workspace) attachTyped(ctx context.Context, c composerChat, line string) bool {
+	if can := c.can(canPictures); can == nil || !*can {
+		return false
+	}
+	s := &w.chatLine
+	s.mu.Lock()
+	paths := slices.DeleteFunc(typedPictures(line), func(path string) bool { return slices.Contains(s.typed, path) })
+	s.typed = append(s.typed, paths...)
+	s.mu.Unlock()
+	if len(paths) == 0 || !w.attachPictures(ctx, c, paths) {
+		return false
+	}
+	w.chatNote(chat.Note, "The picture named in your message is attached to it. Enter sends both; Backspace at the start of the message removes it.")
+	return true
+}
+
 // pastePictures attaches pasted picture files to the next message.
 func (w *Workspace) pastePictures(ctx context.Context, c composerChat, paste string) bool {
 	paths := picturePaths(paste)
@@ -877,6 +917,11 @@ func (w *Workspace) pastePictures(ctx context.Context, c composerChat, paste str
 		w.chatNote(chat.Note, c.name()+" does not take pictures here. The path stays in your message as text.")
 		return false
 	}
+	return w.attachPictures(ctx, c, paths)
+}
+
+// attachPictures hands picture files over for the next message.
+func (w *Workspace) attachPictures(ctx context.Context, c composerChat, paths []string) bool {
 	s := &w.chatLine
 	s.mu.Lock()
 	room := max(0, app.MessagePictures-len(s.pictures))
@@ -903,6 +948,19 @@ func (w *Workspace) pastePictures(ctx context.Context, c composerChat, paste str
 	})
 	w.requestRepaint()
 	return true
+}
+
+// picturesLeft names the pictures that do not come along into the conversation
+// that is open now.
+func (w *Workspace) picturesLeft(pictures []composerPicture) {
+	if len(pictures) == 0 {
+		return
+	}
+	names := make([]string, len(pictures))
+	for i, p := range pictures {
+		names[i] = p.name
+	}
+	w.chatNote(chat.Note, w.composerSafe("Another conversation is open now. Not attached here: "+strings.Join(names, ", ")+". Paste again what you want to send."))
 }
 
 func (w *Workspace) handOverPicture(ctx context.Context, conversation string, key uint64, path string) {

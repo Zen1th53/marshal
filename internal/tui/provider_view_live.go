@@ -17,7 +17,7 @@ import (
 
 // providerRefreshEvery is how often the open Providers view reads the
 // store again. A closed view reads nothing.
-var providerRefreshEvery = 10 * time.Second
+var providerRefreshEvery = newInterval(10 * time.Second)
 
 // providerViewSource is everything the Providers view reads and acts through.
 type providerViewSource interface {
@@ -205,7 +205,7 @@ func (w *Workspace) followProviders(ctx context.Context) {
 		if w.boardVisible() {
 			w.refreshProviders(ctx)
 		}
-		t := time.NewTimer(providerRefreshEvery)
+		t := time.NewTimer(providerRefreshEvery.get())
 		select {
 		case <-ctx.Done():
 			t.Stop()

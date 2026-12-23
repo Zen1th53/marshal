@@ -178,7 +178,9 @@ func TestMarshalChatUnreadableRunPreservesBinding(t *testing.T) {
 		t.Fatal(err)
 	}
 	m := w.marshalSession()
+	m.mu.Lock() // the host watcher reads the run too
 	m.runID = binding.RunID
+	m.mu.Unlock()
 	layout, err := project.Discover(root)
 	if err != nil {
 		t.Fatal(err)

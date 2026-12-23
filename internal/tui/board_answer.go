@@ -195,6 +195,10 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 		ui.answerScroll = min(ui.answerMax, ui.answerScroll+10)
 	case event.Type == KeyPgUp:
 		ui.answerScroll = max(0, ui.answerScroll-10)
+	case event.Type == KeyHome:
+		ui.answerScroll = 0
+	case event.Type == KeyEnd:
+		ui.answerScroll = ui.answerMax
 	case event.Type == KeyEsc || event.Type == KeyEnter:
 		w.clearCommandFailure()
 		ui.ack, ui.ackSeq, ui.answerScroll = out, w.outputSeq.Load(), 0

@@ -19,8 +19,6 @@ type chatBindingState struct {
 	mu        sync.Mutex
 	modeReady chan struct{}
 	failure   string
-	errorPane string
-	paneError string
 	restarts  int
 	restartAt time.Time
 	reboundAt time.Time

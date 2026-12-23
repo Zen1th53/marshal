@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -20,6 +21,9 @@ const (
 	// workerTranscriptKept is how many lines the open view holds. The host
 	// keeps more of them.
 	workerTranscriptKept = 1000
+	// workerTranscriptHeld is the limit while the view is scrolled back: taking
+	// lines away at the start would move the text under the reader.
+	workerTranscriptHeld = 10 * workerTranscriptKept
 	// workerTranscriptWide is the longest line shown.
 	workerTranscriptWide  = 2000
 	workerTranscriptPause = 150 * time.Millisecond
@@ -45,6 +49,8 @@ type workerTranscript struct {
 	// follow keeps the end in sight; it belongs to the painting loop, like
 	// the scroll position.
 	follow, painted bool
+	// back says the same to the goroutine that reads.
+	back atomic.Bool
 
 	// The rest belongs to the goroutine that reads.
 	lines []string
@@ -61,7 +67,11 @@ func (t *workerTranscript) add(lines ...string) {
 		}
 		t.lines = append(t.lines, line)
 	}
-	if extra := len(t.lines) - workerTranscriptKept; extra > 0 {
+	keep := workerTranscriptKept
+	if t.back.Load() {
+		keep = workerTranscriptHeld
+	}
+	if extra := len(t.lines) - keep; extra > 0 {
 		t.lines, t.left = append([]string(nil), t.lines[extra:]...), t.left+extra
 	}
 }
@@ -224,6 +234,7 @@ func (w *Workspace) syncWorkerTranscript() bool {
 	}
 	// Scrolled up, it stays where it is; back at the end, it follows again.
 	t.follow = !t.painted || ui.answerScroll >= ui.answerMax
+	t.back.Store(!t.follow)
 	return true
 }
 

@@ -104,6 +104,7 @@ func (w *Workspace) readCutOffs(ctx context.Context, p *MarshalPanel) map[string
 	if err != nil {
 		return nil
 	}
+	w.recallManualStop(p, attempts)
 	found := make(map[string]vm.CutOff)
 	for _, task := range p.run.Tasks {
 		if c := vm.CutOffBuild(task, attempts, rt.ProjectRoot()); c != nil {
@@ -112,6 +113,24 @@ func (w *Workspace) readCutOffs(ctx context.Context, p *MarshalPanel) map[string
 		}
 	}
 	return found
+}
+
+// recallManualStop gives a new Marshal back what the one before it knew: that the
+// owner stopped the newest build of a task that waits to be built again.
+// attempts are newest first.
+func (w *Workspace) recallManualStop(p *MarshalPanel, attempts []marshal.ManualAttempt) {
+	if w.manualRefused.Load() != nil {
+		return
+	}
+	i := slices.IndexFunc(attempts, func(a marshal.ManualAttempt) bool { return a.Stage == "build" })
+	if i < 0 || attempts[i].Finished.IsZero() || attempts[i].Outcome != "stopped by owner" {
+		return
+	}
+	task, ok := runTask(p.run, attempts[i].TaskID)
+	if !ok || task.State != marshal.Queued || task.ResultCommit != "" {
+		return
+	}
+	w.manualRefused.CompareAndSwap(nil, &manualRefusal{runID: p.RunID, task: task.PlanTaskID, reason: "you stopped it", started: true, at: attempts[i].Finished})
 }
 
 // runningManualReviews reports the live requests and their tasks, including

@@ -179,7 +179,7 @@ marshal status
 ```text
 MARSHAL Doctor Verdict: DEGRADED
 ========================================
-[DEGRADED] execution.readiness No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model <name>` chooses one yourself.
+[DEGRADED] execution.readiness No engine is your Marshal yet. Marshal takes one when it is the only one ready; `/marshal model <name>` chooses one yourself.
 3 more checks are fine or optional; run with --verbose to list them.
 ```
 
@@ -187,7 +187,7 @@ With `--verbose` the same run also shows the rows that passed:
 
 ```text
 [PASS]     git              Git is available
-[DEGRADED] execution.readiness No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model <name>` chooses one yourself.
+[DEGRADED] execution.readiness No engine is your Marshal yet. Marshal takes one when it is the only one ready; `/marshal model <name>` chooses one yourself.
 [PASS]     permissions      runtime directory mode is 0700 and every entry in it is private to you
 [NOT_RUN]  codex            optional provider probe not run
 ```

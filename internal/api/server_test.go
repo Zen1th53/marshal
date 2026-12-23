@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestUnixServerVersionStatusAndLifecycle(t *testing.T) {
@@ -122,7 +123,7 @@ func TestUnixServerRejectsMalformedAndOversizedJSON(t *testing.T) {
 }
 
 func TestPrepareSocketRefusesUnknownLiveSocket(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "runtime.sock")
+	path := filepath.Join(tmuxshim.SocketDir(t), "runtime.sock")
 	address := &net.UnixAddr{Name: path, Net: "unixgram"}
 	listener, err := net.ListenUnixgram("unixgram", address)
 	if err != nil {

@@ -201,7 +201,8 @@ func (w *Workspace) openSignIn() {
 		if err != nil {
 			answer = err.Error()
 		}
-		w.memoryAnswer(answer, err != nil)
+		w.publishAnswerHere(answer, err != nil)
+		w.requestRepaint()
 		if w.pickerOpen() {
 			// The launch screen waits for a provider that can plan.
 			w.closePicker()

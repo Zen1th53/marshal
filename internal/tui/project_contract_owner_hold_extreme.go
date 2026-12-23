@@ -73,12 +73,6 @@ func (w *Workspace) applyOwnerAcceptedContract(ctx context.Context) (bool, error
 // The browser and the Board both apply the same owner acceptance. Clear
 // planning notices for that gate once the accepted revision is active.
 func (w *Workspace) clearArchitecturePlanningBlock() {
-	w.chatBinding.mu.Lock()
-	if line, _ := planningContextLine(w.chatBinding.paneError); line == architectureReviewNext {
-		w.chatBinding.paneError = ""
-	}
-	w.chatBinding.mu.Unlock()
-
 	w.draftReject.mu.Lock()
 	if line, _ := planningContextLine(w.draftReject.mark.reason); line == architectureReviewNext {
 		w.draftReject.mark = draftRejectMark{}
