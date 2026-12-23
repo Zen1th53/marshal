@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
@@ -152,5 +153,28 @@ func TestOwnConversationBoxCompletesAndRemembers(t *testing.T) {
 	s.view.SetDraft("a draft", 7)
 	if press(KeyUp) || s.view.Text() != "a draft" {
 		t.Fatalf("a draft became %q", s.view.Text())
+	}
+}
+
+type unreadableHistory struct{ mode marshal.WorkMode }
+
+func (unreadableHistory) MarshalSettingsChanges(context.Context, string) ([]store.SettingChange, error) {
+	return nil, store.ErrSettingsHistory
+}
+
+func (h unreadableHistory) GetMarshalSettings(context.Context, string) (store.MarshalRecord[marshal.Settings], error) {
+	s := marshal.DefaultSettings()
+	s.WorkMode = h.mode
+	return store.MarshalRecord[marshal.Settings]{Value: s}, nil
+}
+
+// A newer choice of the work mode counts also when the history cannot be read.
+func TestNewerModeCountsWithoutTheHistory(t *testing.T) {
+	c := store.SettingChange{Key: "work-mode", New: string(marshal.WorkModeManual)}
+	if modeChangedAgain(t.Context(), unreadableHistory{marshal.WorkModeManual}, "p", c) {
+		t.Error("the mode is still the chosen one")
+	}
+	if !modeChangedAgain(t.Context(), unreadableHistory{marshal.WorkModeAuto}, "p", c) {
+		t.Error("the newer mode was not noticed")
 	}
 }
