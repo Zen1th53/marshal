@@ -28,7 +28,7 @@ import (
 // the Board's collectors take.
 type Source func() vm.Board
 
-//go:embed page
+//go:embed page/*.html page/*.css page/*.js
 var pageFS embed.FS
 
 // Content-Security-Policy of every response: nothing but this origin, no

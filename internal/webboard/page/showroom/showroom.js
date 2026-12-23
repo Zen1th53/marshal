@@ -1,0 +1,317 @@
+// The showroom: the Board's real page without Marshal. This file stands in for
+// the Board's server and plays recorded frames. Only the folder written by
+// tools/showroom-export.sh loads it, before app.js. The product never does.
+// README.md beside it says how to add a state.
+(function () {
+  "use strict";
+  const scenes = new Map(globalThis.showroomScenes.map(scene => [scene.id, scene]));
+
+  // What follows an answer. The first line that fits counts: the scene on
+  // screen ("" is any), what was done, and the scene that then plays.
+  const follows = [
+    ["answer", "say", "permission"],
+    ["", "say", "answer"],
+    ["", "decide:from-you.decide/allow", "allowed"],
+    ["", "decide:from-you.decide/deny", "denied"],
+    ["", "decide:card.choose/", "worker"],
+    ["", "decide:pause/", "auto"],
+    ["", "work:manual/merge", "merged"],
+    ["", "work:task/return", "worker"],
+    ["", "set:work-mode/auto", "auto"],
+    ["", "set:work-mode/manual", "open"]
+  ];
+
+  // ---- the frame on screen
+  let scene, frame, step = 0, timers = [], speed = 1, ended = true, down = false;
+  let jump = 0;                 // a new conversation for the page at every jump
+  const picked = {};            // model, level and mode, as chosen here
+  let display = null;           // the Console's own preference, as saved here
+  const prompts = new Map();    // the recorded words of a message: the typed ones
+  const gone = new Set();       // waiting messages that were removed
+  let stopped = "";             // the turn that was stopped here
+  const receipts = new Map();
+  const streams = new Set();
+  const moment = /"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)"/g;
+
+  function shown() {
+    const f = JSON.parse(JSON.stringify(frame));
+    const talk = f.conversation, turns = f.thread?.turns || [];
+    if (talk) {
+      talk.id += "-" + jump;
+      if (talk.queue) talk.queue = talk.queue.filter(m => !gone.has(m.id));
+      for (const kind of ["model", "level", "mode"]) {
+        if (picked[kind] && talk.facts?.[kind]) Object.assign(talk.facts[kind], {current: picked[kind], chosenBy: "owner"});
+      }
+      if (picked.model) f.marshal.model = talk.facts.model.options.find(o => o.id === picked.model).name.toLowerCase().replace(" ", "-");
+      if (picked.level) f.marshal.effort = picked.level;
+    }
+    for (const turn of turns) if (prompts.has(turn.prompt)) turn.prompt = prompts.get(turn.prompt);
+    const last = turns.at(-1);
+    if (stopped && last?.id === stopped) {
+      Object.assign(last, {state: "interrupted", cut: "Stopped by you"});
+      for (const b of last.blocks) if (["running", "streaming"].includes(b.state)) b.state = "interrupted";
+      if (talk?.facts) talk.facts.turn = null;
+    }
+    if (display && f.settingsActions?.console) Object.assign(f.settingsActions.console, display);
+    // The recorded clock is moved to this device's.
+    const off = Date.now() - Date.parse(scene.base) - scene.steps[step].at;
+    return JSON.stringify(f).replace(moment, (_, at) => '"' + new Date(Date.parse(at) + off).toISOString() + '"');
+  }
+  function send() {
+    const event = new TextEncoder().encode("event: board\ndata: " + shown() + "\n\n");
+    for (const stream of streams) stream.enqueue(event);
+    paint();
+  }
+  function advance(to) {
+    for (; step < to; step++) Object.assign(frame, scene.steps[step + 1].frame);
+  }
+
+  function clear() { timers.forEach(clearTimeout); timers = []; ended = true; }
+  function start(id) {
+    clear();
+    scene = scenes.get(id);
+    step = 0;
+    frame = {...scene.steps[0].frame};
+    stopped = "";
+    // Which step begins the talk again from an empty conversation.
+    if (!(frame.thread?.turns || []).length) prompts.clear();
+  }
+  // show puts the last step of a scene on the screen, at once.
+  function show(id, at = Infinity) {
+    jump++;
+    gone.clear();
+    start(id);
+    advance(Math.min(at, scene.steps.length - 1));
+    connect(true);
+    send();
+  }
+  function play(id, fresh) {
+    if (fresh) { jump++; gone.clear(); }
+    start(id);
+    connect(true);
+    if (fresh || scene.steps.length === 1) send();
+    ended = scene.steps.length === 1;
+    // What the scene before left on the screen stays until the first change.
+    scene.steps.slice(1).forEach((s, i, all) => timers.push(setTimeout(() => {
+      advance(i + 1);
+      ended = i === all.length - 1;
+      send();
+    }, (s.at + (fresh ? 500 : 0)) / speed)));
+    paint();
+  }
+  function follow(what) {
+    const next = follows.find(([from, did]) => (!from || from === scene.id) && what.startsWith(did));
+    if (next) play(next[2]);
+    return !!next;
+  }
+  function said(text) {
+    const next = follows.find(([from, did]) => (!from || from === scene.id) && did === "say")[2];
+    const first = scenes.get(next).steps.find(s => s.frame.thread)?.frame.thread;
+    const recorded = scenes.get(next).steps.flatMap(s => s.frame.thread?.turns || []).at(-1)?.prompt || first?.turns.at(-1)?.prompt;
+    const fresh = !(scenes.get(next).steps[0].frame.thread?.turns || []).length && (frame.thread?.turns || []).length > 0;
+    play(next, fresh);
+    if (recorded) prompts.set(recorded, text);
+  }
+
+  // ---- the server's answers
+  const json = (body, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), {status, headers: {"Content-Type": "application/json"}});
+  const soon = (body, status, ms = 60) => new Promise(done => setTimeout(() => done(json(body, status)), ms));
+  const refused = text => soon({status: "refused", text}, 404);
+
+  function events(signal) {
+    if (down) return Promise.reject(new TypeError("offline"));
+    let stream;
+    return new Response(new ReadableStream({
+      start(c) {
+        stream = c;
+        streams.add(c);
+        signal?.addEventListener("abort", () => { if (streams.delete(c)) c.error(new DOMException("closed", "AbortError")); });
+        c.enqueue(new TextEncoder().encode("event: board\ndata: " + shown() + "\n\n"));
+      },
+      cancel() { streams.delete(stream); }
+    }), {headers: {"Content-Type": "text/event-stream"}});
+  }
+  setInterval(() => { for (const s of streams) s.enqueue(new TextEncoder().encode(":\n\n")); }, 15000);
+  function connect(on) {
+    if (down === !on) return;
+    down = !on;
+    if (down) {
+      for (const s of streams) s.close();
+      streams.clear();
+    } else document.getElementById("console-retry-now")?.click();
+  }
+
+  function act(body) {
+    if (body.preview) return soon({status: "preview", confirmation: "synthetic-confirmation"}, 200, 20);
+    if (body.action === "say") { said(body.text); return soon({status: "sent", text: "Sent to the Marshal."}); }
+    if (body.action === "decide") {
+      follow("decide:" + body.choice + "/" + body.value);
+      return soon({status: "done", text: "Done."});
+    }
+    if (body.action !== "cmd") return soon({status: "done", text: "Done."});
+    const key = body.payload?.key || body.target.id, value = body.payload?.value;
+    if (key === "console-display") {
+      display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
+      send();
+    } else follow(body.op === "settings/set" ? "set:" + key + "/" + value : "work:" + body.op);
+    const receipt = {requestId: body.requestId, status: "applied", result: "Done.", effects: []};
+    receipts.set(body.requestId, receipt);
+    return soon(receipt);
+  }
+
+  const files = ["tasks/task.go", "tasks/task_test.go", "tasks/store.go", "tasks/due.go", "web/index.html", "web/tasks.css", "docs/testing.md", "go.mod"];
+  function provider(body) {
+    if (body.action === "here") return soon({status: "done", text: "", place: {folder: "tasklist", branch: "due-dates",
+      names: ["goal", "marshal", "status", "board", "help"], commands: [
+        {line: "/goal", hint: "<sentence>", meaning: "Say what this project should reach"},
+        {line: "/marshal build", hint: "<task>", meaning: "Build a task", manual: true},
+        {line: "/marshal status", hint: "", meaning: "Say where the work stands"}]}});
+    if (body.action === "files") return soon({status: "done", text: "", files: files.filter(f => f.includes(body.text))});
+    if (["model", "level", "mode"].includes(body.action)) {
+      // The answer first, then the frame that shows it, as the Board does.
+      setTimeout(() => { picked[body.action] = body.value; send(); }, 220);
+      return soon({status: "done", text: "Done.", current: body.value}, 200, 200);
+    }
+    if (body.action === "stop") {
+      setTimeout(() => {
+        clear();
+        stopped = frame.thread.turns.at(-1).id;
+        send();
+      }, 90);
+      return soon({status: "done", text: "Stopped."}, 200, 80);
+    }
+    if (body.action === "send" || body.action === "command") said(body.text || "/" + body.value);
+    return soon({status: "done", text: "Sent."});
+  }
+  function conversation(body) {
+    const waiting = (frame.conversation?.queue || []).find(m => m.id === body.message);
+    if (body.action === "text") return soon({status: "done", text: "", message: waiting?.text, revision: waiting?.revision});
+    if (body.action === "remove") { gone.add(body.message); send(); }
+    if (body.action === "edit" && waiting) { waiting.text = body.text; send(); }
+    if (body.action === "sessions") return soon({status: "done", text: "", sessions: []});
+    if (body.action === "messages") return soon({status: "done", text: "", past: []});
+    if (body.action === "earlier") return soon({status: "done", text: "", turns: [], more: false});
+    return soon({status: "done", text: "Done."});
+  }
+  function workerOutput(q) {
+    const [task, at] = (q.get("id") || q.get("task") + ":0").split(":");
+    const lines = (scene.workers?.[task] || "").split("\n").filter(Boolean), n = +at;
+    if (!lines.length) return refused("Nothing was kept of this worker.");
+    return soon({entries: lines[n] ? [{lines: [lines[n]]}] : [], next: task + ":" + Math.min(n + 1, lines.length),
+      ...(ended && n >= lines.length ? {ended: true, exitCode: 0} : {})});
+  }
+
+  const network = globalThis.fetch;
+  globalThis.fetch = (path, options = {}) => {
+    const at = new URL(path, "http://showroom");
+    if (!at.pathname.startsWith("/api/")) return network(path, options);
+    if (at.pathname === "/api/events") return Promise.resolve().then(() => events(options.signal));
+    if (down) return Promise.reject(new TypeError("offline"));
+    const body = typeof options.body === "string" ? JSON.parse(options.body) : null;
+    switch (at.pathname) {
+    case "/api/session": return soon({session: "synthetic-session"});
+    case "/api/board": return soon(JSON.parse(shown()), 200, 10);
+    case "/api/act": return act(body);
+    case "/api/conversation": return conversation(body);
+    case "/api/conversation/provider": return provider(body);
+    case "/api/conversation/picture": return soon({status: "done", text: "", picture: "synthetic-picture"});
+    case "/api/conversation/output": {
+      const text = scene.outputs?.[at.searchParams.get("block")];
+      return text === undefined ? refused("Nothing was kept.") : soon({text, cut: false}, 200, 120);
+    }
+    case "/api/details": return scene.details ? soon(scene.details) : refused("No run is open.");
+    case "/api/details/page": {
+      const text = Object.values(scene.diffs || {})[0];
+      return text ? soon({text}) : refused("Nothing was kept.");
+    }
+    case "/api/worker-output": return workerOutput(at.searchParams);
+    case "/api/diff-sources": return soon({sources: []});
+    }
+    if (at.pathname.startsWith("/api/act/receipts/")) {
+      const receipt = receipts.get(at.pathname.split("/").at(-1));
+      return receipt ? soon(receipt) : Promise.resolve(json(null, 204));
+    }
+    return refused("The showroom has no answer for this.");
+  };
+  try { sessionStorage.setItem("marshal-board-session", "synthetic-session"); } catch { /* in memory only */ }
+
+  // ---- the page's modules. A page opened as a file cannot import any, so the
+  // export wraps each one in a function.
+  const loaded = new Map();
+  globalThis.showroomModule = name => {
+    name = name.replace(/^.*\/|\?.*$/g, "");
+    if (!loaded.has(name)) {
+      const out = {};
+      loaded.set(name, out);
+      globalThis.showroomModules[name](out);
+    }
+    return loaded.get(name);
+  };
+  globalThis.showroomImport = async name => globalThis.showroomModule(name);
+
+  // ---- the switcher in the corner, apart from the page's own styles
+  let label, picker, replay, tempo, box;
+  function paint() {
+    if (!label) return;
+    label.textContent = scene.title + (ended ? "" : " …");
+    picker.value = down ? "offline" : "";
+  }
+  function build() {
+    const host = document.createElement("div");
+    const root = host.attachShadow({mode: "open"});
+    root.innerHTML = `<style>
+      :host { position:fixed; top:8px; right:8px; z-index:2147483647; font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+      details { color:#dfe5ec; background:#24272e; border:1px solid #646973; border-radius:8px; box-shadow:0 8px 24px rgb(0 0 0 / .35); }
+      summary { padding:6px 10px; cursor:pointer; list-style:none; max-width:min(260px,60vw); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+      summary::before { content:"Showroom · "; color:#9ba0aa; }
+      summary::-webkit-details-marker { display:none; }
+      .in { display:grid; gap:6px; padding:0 10px 10px; width:230px; }
+      select, button { font:inherit; color:inherit; background:#111318; border:1px solid #646973; border-radius:6px; padding:6px; min-height:30px; }
+      button { cursor:pointer; } .row { display:flex; gap:6px; } .row > * { flex:1; }
+      :focus-visible { outline:2px solid #41b8ee; outline-offset:1px; }
+      p { margin:0; color:#9ba0aa; }
+    </style><details><summary></summary><div class="in">
+      <select id="show" aria-label="Show a state"></select>
+      <select id="play" aria-label="Play a sequence"></select>
+      <div class="row"><button type="button" id="again">Play again</button><select id="tempo" aria-label="Speed">
+        <option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select></div>
+      <p>Or use the page: send a message, answer the card, change the model.</p></div></details>`;
+    box = root.querySelector("details");
+    label = root.querySelector("summary");
+    picker = root.getElementById("show");
+    replay = root.getElementById("play");
+    tempo = root.getElementById("tempo");
+    const option = (into, value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; into.append(o); };
+    option(picker, "", "Show a state…");
+    option(replay, "", "Play a sequence…");
+    for (const s of scenes.values()) {
+      option(picker, s.id, s.group + " · " + s.title);
+      if (s.steps.length > 1) option(replay, s.id, s.title);
+    }
+    option(picker, "offline", "States · The connection is lost");
+    picker.onchange = () => { if (picker.value === "offline") { clear(); connect(false); paint(); } else if (picker.value) show(picker.value); };
+    replay.onchange = () => { if (replay.value) play(replay.value, true); replay.value = ""; };
+    root.getElementById("again").onclick = () => play(scene.id, true);
+    tempo.onchange = () => { speed = +tempo.value; if (speed !== 1) slow(); };
+    // The page closes its panels on a press outside them. This is no part of it.
+    for (const type of ["pointerdown", "keydown", "click"]) host.addEventListener(type, e => e.stopPropagation());
+    document.body.append(host);
+    paint();
+  }
+  // The page's own movements at the chosen speed.
+  function slow() {
+    for (const a of document.getAnimations()) if (a.playbackRate !== speed) a.playbackRate = speed;
+    if (speed !== 1) requestAnimationFrame(slow);
+  }
+
+  // index.html?state=permission opens a state, ?play=answer a sequence.
+  const wish = new URLSearchParams(location.search);
+  const first = [wish.get("state"), wish.get("play"), "open"].find(id => scenes.has(id));
+  start(first);
+  if (first === wish.get("state")) advance(scene.steps.length - 1);
+  globalThis.showroom = {show, play, connect, scenes: [...scenes.keys()], get scene() { return scene.id; }, get ended() { return ended; }};
+  document.addEventListener("DOMContentLoaded", () => {
+    if (!wish.has("bare")) build();
+    if (first === wish.get("play")) play(first, true);
+  });
+})();
