@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "180583c038561015a4b26ca43d516866cb26f0124a8274cbdcd55b768b2bfcdc",
-      "bytes": 78072
+      "sha256": "6a9ddebe8490bb76cf9fd57d9a6f0a7e78f6f80f73960a0ea8b9ac999bd864ef",
+      "bytes": 78167
     },
     {
       "path": "docs/bug-reports.md",
@@ -19426,8 +19426,8 @@
     },
     {
       "path": "internal/tui/command_queue_test.go",
-      "sha256": "3f49473f70d53e298ad8253c31e1f53c4506681fafc6a191f28a19856176f64f",
-      "bytes": 9549
+      "sha256": "e99e9b50ddece06691dcae1780d2010e8ed72152ba347be091416039badbb2a4",
+      "bytes": 9521
     },
     {
       "path": "internal/tui/command_sweep_agents_test.go",
@@ -23786,8 +23786,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "ae12dd4e57528448ccc955cb1ede91b6276411c1be114fc4b02326abc092e644",
-      "bytes": 112694
+      "sha256": "5676402f94fecd6971fae7cabcf81daa98e3fcb8c9d632633b86ca2713c6213d",
+      "bytes": 112724
     },
     {
       "path": "internal/tui/workspace_activity.go",
@@ -24886,8 +24886,8 @@
     },
     {
       "path": "internal/webboard/page/console-status.js",
-      "sha256": "665f26b8ea80a8df83e4b7f139d7aaa14484fa55c0241a8dba1bd6081fa00e73",
-      "bytes": 40444
+      "sha256": "93d65aba34e13b535b9099c7063d696b7de8e9a90250d812ecadb2c2c866c32c",
+      "bytes": 40562
     },
     {
       "path": "internal/webboard/page/console-tasks-adapter.js",
@@ -25256,8 +25256,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-status.cjs",
-      "sha256": "aafbb209f513dfd70cf1ddf12ed19cfaeeec05a58be1b8baf1bc1772b72ad639",
-      "bytes": 72129
+      "sha256": "8cdcee4b5cf764a04b8cf661dd104910142c6734bf9e37a5a9d8db6020128800",
+      "bytes": 72216
     },
     {
       "path": "internal/webboard/testdata/console-tasks-adapter.cjs",
