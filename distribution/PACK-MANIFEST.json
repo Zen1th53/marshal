@@ -566,8 +566,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "1ccd8d6605e8b9a079d73d0a999f4d8802f0fe7f1cdfd65db8ccd434ad1279b3",
-      "bytes": 200755
+      "sha256": "c31c41f7856e837262852a8bb83b81f49c4aab1e246ecf2887f1a545399dada8",
+      "bytes": 200719
     },
     {
       "path": "docs/getting-started.md",
@@ -19636,8 +19636,8 @@
     },
     {
       "path": "internal/tui/boardv2_flow.go",
-      "sha256": "607a05c11dc8104de4586a57b6d704d60bec5517537679cd33944130c7de02e2",
-      "bytes": 89475
+      "sha256": "2c264980ad94fff9698daa07cde8344b54613cf944f1145287c7cb8bf6e5373f",
+      "bytes": 89568
     },
     {
       "path": "internal/tui/boardv2_flow_default.go",
