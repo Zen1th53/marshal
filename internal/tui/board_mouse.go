@@ -75,8 +75,7 @@ const (
 	hitAction     boardHitKind = "action"
 	hitToolReason boardHitKind = "tool-reason"
 	// hitPaletteRow is a visible row of the command palette (palette.go):
-	// its id is the row's index in cp.filtered. A first click selects it, a
-	// click on the selected row runs it exactly as Enter does.
+	// its id is the row's index in cp.filtered.
 	hitPaletteRow boardHitKind = "palette"
 )
 

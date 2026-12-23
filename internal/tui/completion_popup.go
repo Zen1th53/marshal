@@ -17,6 +17,10 @@ const completionName = 14
 // opening, cycling and closing the popup all repaint in place and never add to
 // scrollback — which is what pressing Tab repeatedly used to do.
 func renderCompletionPopup(matches []string, selected int, th *Theme, cols int, descriptions ...map[string]string) []string {
+	return completionWindow(matches, selected, max(0, selected-maxPopupRows+1), th, cols, descriptions...)
+}
+
+func completionWindow(matches []string, selected, start int, th *Theme, cols int, descriptions ...map[string]string) []string {
 	if len(matches) == 0 {
 		return nil
 	}
@@ -24,11 +28,6 @@ func renderCompletionPopup(matches []string, selected int, th *Theme, cols int, 
 		th = NewTheme(ThemeDefault, true, true)
 	}
 
-	// Window the list around the selection so a long list stays navigable.
-	start := 0
-	if selected >= maxPopupRows {
-		start = selected - maxPopupRows + 1
-	}
 	end := start + maxPopupRows
 	if end > len(matches) {
 		end = len(matches)

@@ -148,6 +148,7 @@ type Workspace struct {
 	mouseOn         bool
 	completions     []string
 	completionIndex int
+	completionFirst int
 	// completionCycled records that Tab has already put a candidate on the
 	// line, so the first press takes the highlighted one instead of the next.
 	completionCycled bool
@@ -2369,7 +2370,7 @@ func (w *Workspace) refreshCompletion() {
 		selected = w.completions[w.completionIndex]
 	}
 	w.completions = matches
-	w.completionIndex = 0
+	w.completionIndex, w.completionFirst = 0, 0
 	for i, m := range matches {
 		if m == selected {
 			w.completionIndex = i
@@ -2535,7 +2536,7 @@ func (w *Workspace) closeCompletion() {
 	w.completionSelected = false
 	w.completionText = ""
 	w.completions = nil
-	w.completionIndex = 0
+	w.completionIndex, w.completionFirst = 0, 0
 	w.completionCycled = false
 	w.completer.Reset()
 }
@@ -3045,7 +3046,11 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	} else if w.palette.IsOpen() {
 		popup = w.palette.Render(cols, rows)
 	} else if w.completionOpen && len(w.completions) > 0 {
-		popup = renderCompletionPopup(w.completions, w.completionIndex, th, cols, w.completionDescriptions())
+		// Hovering within the current window must leave the rows in place.
+		if w.completionIndex < w.completionFirst || w.completionIndex >= w.completionFirst+maxPopupRows {
+			w.completionFirst = max(0, w.completionIndex-maxPopupRows+1)
+		}
+		popup = completionWindow(w.completions, w.completionIndex, w.completionFirst, th, cols, w.completionDescriptions())
 	}
 
 	// The Board is the screen, a run or not, unless /view classic chose

@@ -28,7 +28,7 @@ import (
 
 // The menus over the chat's input line: "/" lists commands, "@" finds project
 // files, and keys open the lists of models, thinking levels and modes. A list
-// only offers. Nothing is sent before Enter, and what is shown as set is what
+// only offers. A click or Enter confirms a choice. The value shown is what
 // the provider reports, never what was asked for.
 
 type composerMenu int
@@ -1318,12 +1318,16 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 		above = append(above, row("dim", hint))
 	}
 	if s.menu != menuNone {
+		setHint, fileHint, commandHint := "Enter sets it", "Tab takes one", "Tab takes one"
+		if inConsole {
+			setHint, fileHint, commandHint = "Click or Enter to set", "Click or Tab to insert", "Click to run"+sep+"Tab to insert"
+		}
 		title := map[composerMenu]string{
-			menuCommands: "Commands" + sep + "Tab takes one" + sep + "Esc closes",
-			menuFiles:    "Project files" + sep + "Tab takes one" + sep + "Esc closes",
-			menuModel:    "Model for this conversation" + sep + "Enter sets it" + sep + "Esc changes nothing",
-			menuLevel:    "Thinking level for this conversation" + sep + "Enter sets it" + sep + "Esc changes nothing",
-			menuMode:     "Mode for this conversation" + sep + "Enter sets it" + sep + "Esc changes nothing",
+			menuCommands: "Commands" + sep + commandHint + sep + "Esc closes",
+			menuFiles:    "Project files" + sep + fileHint + sep + "Esc closes",
+			menuModel:    "Model for this conversation" + sep + setHint + sep + "Esc changes nothing",
+			menuLevel:    "Thinking level for this conversation" + sep + setHint + sep + "Esc changes nothing",
+			menuMode:     "Mode for this conversation" + sep + setHint + sep + "Esc changes nothing",
 			menuHelp:     "This input and " + c.name() + sep + "Esc closes",
 		}[s.menu]
 		note := s.note

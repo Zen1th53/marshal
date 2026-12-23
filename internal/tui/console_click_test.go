@@ -119,10 +119,15 @@ func TestClickConversations(t *testing.T) {
 func TestClickConversationRow(t *testing.T) {
 	w := consoleStatusWorkspace(t)
 	mountPanelConsole(t, w, "owner")
-	w.palette.OpenList(paletteList{title: "CONVERSATIONS"}, []PaletteAction{{Title: "first"}, {Title: "second", Command: "/status"}})
-	pressCell(t, w, "second", 0)
-	if w.palette.IsOpen() {
-		t.Fatal("one click only selected")
+	rows := w.conversationRows(&control.SessionList{Sessions: []control.SessionEntry{{Session: "previous", Provider: "claude", Title: "Earlier discussion"}}})
+	w.palette.OpenList(paletteList{title: "CONVERSATIONS"}, rows)
+	var got string
+	old := commandSeen
+	commandSeen = func(cmd string) { got = cmd }
+	t.Cleanup(func() { commandSeen = old })
+	pressCell(t, w, "Earlier discussion", 0)
+	if w.palette.IsOpen() || got != "/sessions open previous" {
+		t.Fatal("one click should open the earlier conversation", got)
 	}
 }
 
@@ -181,5 +186,23 @@ func TestClickModeChoice(t *testing.T) {
 	pressCell(t, w, "manual", 0)
 	if !w.palette.IsOpen() || !strings.Contains(strings.Join(w.palette.Render(140, 40), ""), "auto") {
 		t.Fatal("no mode list")
+	}
+}
+
+func TestClickCompletionWindow(t *testing.T) {
+	w := consoleStatusWorkspace(t)
+	mountPanelConsole(t, w, "owner")
+	w.composer.SetText("@")
+	w.composer.SetCursor(1)
+	w.completionOpen = true
+	w.completions = []string{"@one", "@two", "@three", "@four", "@five", "@six", "@seven", "@eight", "@nine", "@ten"}
+	w.completionIndex = len(w.completions) - 1
+	row, col := cellOf(t, w, 140, 40, "@three", 0)
+	for _, button := range []int{35, 0} {
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: row, MouseColumn: col, MouseButton: button})
+		w.frameLinesFull(140, 40)
+	}
+	if got := strings.TrimSpace(w.composer.Text()); got != "@three" {
+		t.Fatal("hover moved the row or the click missed", got)
 	}
 }

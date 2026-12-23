@@ -960,7 +960,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// the search list.
 	if w.completionOpen && len(popup) > 0 && !w.palette.IsOpen() {
 		r := l.Overlay(0)
-		start := max(0, w.completionIndex-maxPopupRows+1)
+		start := w.completionFirst
 		for i := range min(maxPopupRows, len(w.completions)-start, r.H-1) {
 			overlayHits = append(overlayHits, boardHit{kind: hitCompletionRow, row: r.Y + 1 + i, x0: r.X + 2, x1: r.X + min(r.W, VisibleLen(popup[0])), index: start + i, id: w.completions[start+i]})
 		}
