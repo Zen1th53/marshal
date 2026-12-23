@@ -10,6 +10,7 @@
 [2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Architecture view                                         [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Verify view                                               [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open Security view                                             [38;5;239m│[0m[2m[0m
+[2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Return to the Console                                          [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Open the classic transcript                                    [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Return from the classic transcript to the Board                [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m  [1mCtrl+K     [0m Use Marshal's native chat view                                 [38;5;239m│[0m[2m[0m
@@ -17,8 +18,7 @@
 [2m[0m [38;5;239m│[0m [1mHOME[0m                                                                        [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m  [1mEnter      [0m open the Marshal chat; with a From-you card, answer yes        [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m  [1mw          [0m open the Web Board: every card                                 [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m│[0m  [1ms          [0m say it to the Marshal, Enter                                   [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m                                                                             [38;5;239m│[0m[2m[0m
 [2m[0m [38;5;239m│[0m [38;5;245manonymous telemetry: off[0m                                                    [38;5;239m│[0m[2m[0m
-[2m[0m [38;5;239m╰─[0m[38;5;245m Esc or ? closes · j/k scroll · 50 more lines [0m[38;5;239m──────────────────────────────╯[0m[2m[0m
+[2m[0m [38;5;239m╰─[0m[38;5;245m Esc or ? closes · j/k scroll · 51 more lines [0m[38;5;239m──────────────────────────────╯[0m[2m[0m
  [1ms[0m [38;5;245msay[0m   [1mspace[0m [38;5;245mactions[0m                                                          

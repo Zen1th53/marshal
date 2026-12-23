@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -54,5 +55,19 @@ func TestOwnersStopIsKnownAfterARestart(t *testing.T) {
 	w.recallManualStop(&MarshalPanel{RunID: "R-1", run: run}, []marshal.ManualAttempt{again, stopped})
 	if w.manualRefused.Load() != nil {
 		t.Fatal("a build ordered again still reads as stopped")
+	}
+}
+
+func TestIdentityRefusalEndsWithItsPause(t *testing.T) {
+	w := &Workspace{}
+	in, run := manualIdleFlow(w, marshal.Queued)
+	w.noteManualRefusal("R-1", "order-1", false, errors.New("Git has no user.name here"))
+	paused := run
+	paused.State, paused.Pause = marshal.AwaitingUser, &marshal.Pause{Code: marshal.CodeGitIdentity, TaskID: "order-1"}
+	if turn := w.manualTurnNow("R-1", paused, in.v); turn == nil || !strings.Contains(turn.refused, "user.name") {
+		t.Fatalf("while it waits: %+v", turn)
+	}
+	if turn := w.manualTurnNow("R-1", run, in.v); turn == nil || turn.refused != "" {
+		t.Fatalf("after Continue: %+v", turn)
 	}
 }

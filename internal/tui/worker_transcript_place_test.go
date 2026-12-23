@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 func TestWorkerViewKeepsItsPlaceWhileScrolledBack(t *testing.T) {
@@ -48,6 +49,7 @@ func TestFailedTurnIsAProviderErrorAndAStoppedOneIsNot(t *testing.T) {
 	if got := end("overloaded"); got != "overloaded" {
 		t.Fatalf("failed turn: %q", got)
 	}
+	w.chat.view.Append(chat.Entry{Role: chat.You, Text: "again"})
 	if got := end("interrupted"); got != "" {
 		t.Fatalf("stopped turn: %q", got)
 	}
