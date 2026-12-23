@@ -37,7 +37,7 @@ func TestTurnTimeAsksForPicturesOnlyWhileATurnRuns(t *testing.T) {
 		}
 	}
 	now := time.Now()
-	for _, id := range []control.TurnID{"m1", "m2"} {
+	for _, id := range []control.Ref{"m1", "m2"} {
 		h.add(control.JournalRecord{Turn: id, State: "running", Text: "work", At: now})
 		show(true)
 		chatWaitFor(t, "the pictures of a running turn", w.consoleTurnRuns)
