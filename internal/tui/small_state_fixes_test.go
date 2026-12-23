@@ -3,6 +3,8 @@ package tui
 import (
 	"context"
 	"errors"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -106,5 +108,16 @@ func TestPaletteOffersNoBuildThatNeedsAContract(t *testing.T) {
 	p.needsContract = true
 	if rows := w.manualStepRows(p, ""); len(rows) != 0 {
 		t.Fatalf("offered: %+v", rows)
+	}
+}
+
+func TestTypedPicturePathsAreFiles(t *testing.T) {
+	picture := filepath.Join(t.TempDir(), "plan.png")
+	if err := os.WriteFile(picture, []byte("x"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	got := typedPictures("look at " + picture + ", then at /no/such.png and plan.png; again " + picture)
+	if len(got) != 1 || got[0] != picture {
+		t.Fatalf("%q", got)
 	}
 }

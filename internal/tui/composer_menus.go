@@ -84,6 +84,7 @@ type composerState struct {
 
 	conversation string
 	pictures     []composerPicture
+	typed        []string // picture paths of the draft that were attached once
 
 	said []string // earlier inputs, oldest first
 	at   int      // which one is shown, plus one
@@ -188,7 +189,7 @@ func (w *Workspace) composerSync(c composerChat) {
 		if s.menu.picker() {
 			s.closeLocked()
 		}
-		s.conversation, s.pictures, s.setting, s.stopped, s.noStop = c.id, nil, "", "", ""
+		s.conversation, s.pictures, s.typed, s.setting, s.stopped, s.noStop = c.id, nil, nil, "", "", ""
 	}
 	if !focused {
 		s.closeLocked()
@@ -640,9 +641,15 @@ func (w *Workspace) composerEnter(ctx context.Context, c composerChat, text stri
 		}
 		return false
 	}
+	if w.attachTyped(ctx, c, line) {
+		return true
+	}
 	s := &w.chatLine
 	s.mu.Lock()
 	pictures := slices.Clone(s.pictures)
+	if len(pictures) == 0 {
+		s.typed = nil
+	}
 	s.mu.Unlock()
 	switch {
 	case len(pictures) == 0:
@@ -655,7 +662,7 @@ func (w *Workspace) composerEnter(ctx context.Context, c composerChat, text stri
 		return true
 	}
 	s.mu.Lock()
-	s.pictures = nil
+	s.pictures, s.typed = nil, nil
 	s.mu.Unlock()
 	w.composerSaid(line)
 	w.chat.mu.Lock()
@@ -862,6 +869,36 @@ func picturePaths(paste string) []string {
 	return read([]string{paste}) // a path with spaces, as it is
 }
 
+// typedPictures are the picture files that a message names by their full path.
+func typedPictures(line string) (paths []string) {
+	for _, word := range strings.Fields(line) {
+		word = strings.Trim(strings.TrimRight(word, ".,;:!?)"), `"'(`)
+		if found := picturePaths(word); len(found) == 1 && !slices.Contains(paths, found[0]) {
+			paths = append(paths, found[0])
+		}
+	}
+	return paths
+}
+
+// attachTyped attaches the pictures a message names, before it is sent. The
+// owner sees them and presses Enter again, or takes them away: a path can also
+// be meant as text. Each is offered once.
+func (w *Workspace) attachTyped(ctx context.Context, c composerChat, line string) bool {
+	if can := c.can(canPictures); can == nil || !*can {
+		return false
+	}
+	s := &w.chatLine
+	s.mu.Lock()
+	paths := slices.DeleteFunc(typedPictures(line), func(path string) bool { return slices.Contains(s.typed, path) })
+	s.typed = append(s.typed, paths...)
+	s.mu.Unlock()
+	if len(paths) == 0 || !w.attachPictures(ctx, c, paths) {
+		return false
+	}
+	w.chatNote(chat.Note, "The picture named in your message is attached to it. Enter sends both; Backspace at the start of the message removes it.")
+	return true
+}
+
 // pastePictures attaches pasted picture files to the next message.
 func (w *Workspace) pastePictures(ctx context.Context, c composerChat, paste string) bool {
 	paths := picturePaths(paste)
@@ -876,6 +913,11 @@ func (w *Workspace) pastePictures(ctx context.Context, c composerChat, paste str
 		w.chatNote(chat.Note, c.name()+" does not take pictures here. The path stays in your message as text.")
 		return false
 	}
+	return w.attachPictures(ctx, c, paths)
+}
+
+// attachPictures hands picture files over for the next message.
+func (w *Workspace) attachPictures(ctx context.Context, c composerChat, paths []string) bool {
 	s := &w.chatLine
 	s.mu.Lock()
 	room := max(0, app.MessagePictures-len(s.pictures))

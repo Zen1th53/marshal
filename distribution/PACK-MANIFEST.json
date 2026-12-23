@@ -19621,8 +19621,8 @@
     },
     {
       "path": "internal/tui/composer_menus.go",
-      "sha256": "4c771df619c5c7e9f1833e2cf528313f405910e46199d3cbaabe36b106b66433",
-      "bytes": 37941
+      "sha256": "8d94a21c3e9a6556798d3a6080a53dbe39956b2501cf0e8e84a24c7ad1dcb589",
+      "bytes": 39530
     },
     {
       "path": "internal/tui/composer_menus_test.go",
@@ -22601,8 +22601,8 @@
     },
     {
       "path": "internal/tui/small_state_fixes_test.go",
-      "sha256": "46d750653992a3569b730dad3f1f4dddee99dcd2cf05d43a0daecbe4c05d78dc",
-      "bytes": 4122
+      "sha256": "23bc3a2cae06fcf6a81449998a182c020dea89062b1b07ca1a6d5e796eedab5e",
+      "bytes": 4503
     },
     {
       "path": "internal/tui/state_namespace_test.go",
