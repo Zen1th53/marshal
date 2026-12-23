@@ -2700,6 +2700,12 @@ func marshalOutcomeNote(run marshal.Run, err error) string {
 		return "waiting for you"
 	case marshal.Closed:
 		return "done"
+	case marshal.Drafting:
+		if len(run.Tasks) > 0 {
+			// The plan is written: nothing drafts any more.
+			return "plan drafted: " + count(len(run.Tasks), "task", "tasks")
+		}
+		return string(run.State)
 	default:
 		return string(run.State)
 	}

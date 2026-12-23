@@ -1142,7 +1142,7 @@ func (in flowIn) pauseLine() string {
 	if v.quotaCardActive() {
 		return "limits reached: choose how to continue"
 	}
-	if v.board.Run.UserPaused && in.hasRun {
+	if v.board.Run.UserPaused && in.hasRun && runState(in.run, v.board) != marshal.Closed {
 		return "You stopped the run. Choose Ctrl+K Continue or use the Web Continue button when ready."
 	}
 	return ""
