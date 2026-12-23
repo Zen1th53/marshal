@@ -157,7 +157,10 @@ func TestStopTakesBackTheWaitForAReset(t *testing.T) {
 		return record.Value
 	}
 	before := newMarshalPanel(id, "codex", run, "")
-	w.marshalPublish(w.marshalSession(), id, before)
+	// As after a restart: the Board shows the run, the session has none yet.
+	w.mu.Lock()
+	w.state.Marshal = before
+	w.mu.Unlock()
 
 	answer, err := w.ExecuteCommand(t.Context(), "/stop")
 	if err != nil || !strings.Contains(answer, "build of one, the review of two, the final check asks you again") {
