@@ -17,12 +17,14 @@
   overflow-wrap: anywhere;
 }
 .ca-slot { position: relative; }
-@media (min-width: 701px) {
-  .ca-slot { margin-inline-start: 76px; }
-}
 .ca-slot:has(.ca-card) { margin-top: 26px; }
 /* A built task may wait: its line on top is quiet. */
 .ca-face[data-result] { border-top-color: var(--control-edge); }
+/* An answer that was given and not read yet: a line, no card. */
+.ca-saved { margin: 8px 0 0; color: var(--muted); font: 13px/1.5 var(--sans); }
+.ca-saved:empty { display: none; }
+/* The card asks who the Marshal is with the same answers as this row. */
+#console-shell:has(.ca-card[data-planner] .ca-answers button) #console-planner { display: none; }
 /* The controller previews every answer. The press was the confirmation. */
 .console-attention-host > .command-confirm { display: none; }
 /* In the More menu, beside Advanced and drawn like it. */
@@ -73,6 +75,10 @@
   font: 13px/1.5 var(--ca-mono);
   white-space: pre-wrap;
 }
+/* A command to take along: it is copied here and run elsewhere. */
+.ca-copy { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--ca-line); border-radius: var(--radius-md); }
+.ca-copy code { flex: 1; color: var(--ca-text); font: 13px/1.5 var(--ca-mono); user-select: all; }
+.ca-face .ca-copy button { flex: none; min-width: 76px; min-height: 32px; padding: 2px 12px; }
 .ca-facts { overflow: auto; max-height: min(27vh, 300px); }
 .ca-face[data-compact] .ca-facts { max-height: 6.8em; }
 .ca-face .ca-facts.ca-open { max-height: none; }
@@ -197,7 +203,7 @@
 @media (pointer: coarse), (max-width: 640px) {
   .ca-face textarea { font-size: 16px; }
   .ca-face :is(.ca-answers, .ca-tools, .ca-send, .ca-picks) button { min-height: 44px; }
-  .ca-face .ca-pager button, .cd :is(.cd-from, .cd-files, .cd-pages, .cd-more) button { min-height: 44px; }
+  .ca-face :is(.ca-pager, .ca-copy) button, .cd :is(.cd-from, .cd-files, .cd-pages, .cd-more) button { min-height: 44px; }
   .cd .cd-code { max-height: 30vh; }
 }
 @media (max-width: 640px) {

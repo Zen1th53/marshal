@@ -160,10 +160,10 @@ export function mountConsoleAttention(slot, board) {
   const changed = {status: "stale", text: "The card changed. Look it over and choose the action again."};
 
   async function request(shown, choice, value, extra) {
-    if (disposed || !frame?.act) return {status: "refused", text: "Not connected to the Board yet."};
+    if (disposed || !frame?.act) return {status: "refused", text: "Marshal is not connected yet. Try again in a moment."};
     if (!sameCard(shown, frame)) return changed;
     const token = frame.act.tokens["choice:" + choice + "/" + value];
-    if (!token) return {status: "refused", text: "That button is not on the Board now."};
+    if (!token) return {status: "refused", text: "This answer is not offered any more. Look at the card again."};
     // A reconnect can redraw the card while an earlier reply is open.
     if (sending) return {status: "refused", text: "Wait for the previous action to finish."};
     sending = true;
@@ -182,7 +182,7 @@ export function mountConsoleAttention(slot, board) {
       const same = frame && sameCard(shown, frame);
       return {status: same ? "refused" : "stale", text: result?.text || changed.text};
     }
-    if (!response.ok) return {status: "refused", text: result?.text || "The Board answered " + response.status + "."};
+    if (!response.ok) return {status: "refused", text: result?.text || "Marshal could not take this answer. Press again; if it stays so, reload this page."};
     if (!result) throw new Error("unreadable reply");
     // A reply can carry a private link. Pass on only what the card shows.
     return {status: result.status, text: result.text, confirm: result.confirm};

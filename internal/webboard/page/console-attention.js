@@ -17,6 +17,7 @@
 // mountNotify(menu) adds the "Notify me" switch. Optional
 // controller.reveal() brings the card's view to the front.
 import {diffView} from "./console-diff.js";
+import {engineName} from "./console-engines.js";
 
 // How long an answer that can be taken back offers that in its own place.
 const undoFor = 6000;
@@ -33,7 +34,8 @@ export function createAttention(root, controller) {
   function clearWait() {
     observed.clear();
     if (ticker != null) clearInterval(ticker);
-    ticker = null;
+    if (watch != null) clearInterval(watch);
+    ticker = watch = null;
   }
   let first, at = ""; // the card's own key, and the other waiting row in view
   let move = null;    // steps from the row in view to another one
@@ -47,8 +49,11 @@ export function createAttention(root, controller) {
   // rises, when its evidence arrives.
   const place = element("div", "ca-place");
   slot.append(place);
-  root.replaceChildren(notice, slot);
-  let rising, leaving;
+  // An answer that is on its way holds no card any more. One line says so.
+  const saved = element("p", "ca-saved");
+  saved.setAttribute("role", "status");
+  root.replaceChildren(notice, saved, slot);
+  let rising = null, leaving, watch;
   place.addEventListener("animationend", e => { if (e.target === place) settle(); });
   function rise() {
     clearTimeout(rising);
@@ -57,6 +62,7 @@ export function createAttention(root, controller) {
   }
   function settle() {
     clearTimeout(rising);
+    rising = null;
     place.removeAttribute("data-enter");
   }
 
@@ -96,6 +102,8 @@ export function createAttention(root, controller) {
     notice.textContent = projection?.mode === "manual" && warning?.reason && warning.reading && warning.suggestion
       ? [warning.reason, warning.reading, warning.suggestion].join(" · ") : projection?.status?.coreCopyNotice || "";
     if (notice.textContent !== said) current?.moved();
+    const kept = projection && frame.decision?.answerPending ? "Your answer is saved. Marshal has not read it yet." : "";
+    if (saved.textContent !== kept) saved.textContent = kept;
     const attention = projection?.attention;
     if (!attention) {
       clearWait();
@@ -136,7 +144,10 @@ export function createAttention(root, controller) {
     });
     for (const key of observed.keys()) if (!rows.includes(key)) observed.delete(key);
     for (const key of rows) if (key && !observed.has(key)) observed.set(key, performance.now());
-    if (ticker == null && typeof setInterval === "function") ticker = setInterval(() => current?.tick(), 1000);
+    if (ticker == null && typeof setInterval === "function") {
+      ticker = setInterval(() => current?.tick(), 1000);
+      watch = setInterval(() => { if (!doc.hidden) current?.steady(); }, 100);
+    }
     // Another card takes the first place, and the view goes back to it.
     if (first !== primary.key) at = "";
     if (!at && incoming && (!current || current.idle())) at = incoming;
@@ -219,7 +230,7 @@ export function createAttention(root, controller) {
     const facts = element("div", "ca-facts");
     let told;
     function tell() {
-      told = JSON.stringify([model.lines, model.command]);
+      told = JSON.stringify([model.lines, model.command, model.copy]);
       const edit = model.actions.find(a => a.edit && a.choice?.id === "requirements.edit");
       facts.replaceChildren(...model.lines.map(line => {
         const key = model.lineKeys?.get(line), name = key && line.split(" · ")[0];
@@ -239,8 +250,24 @@ export function createAttention(root, controller) {
           openEditor(edit, null, key);
         };
         return row;
-      }), ...(model.command ? [element("pre", "", model.command)] : []));
+      }), ...(model.command ? [element("pre", "", model.command)] : []), ...(model.copy ? [copyBox(model.copy)] : []));
       if (model.lines.length || model.command) facts.tabIndex = 0;
+    }
+    // What Marshal cannot do from here is given to take along, never to type.
+    function copyBox(text) {
+      const box = element("div", "ca-copy"), code = element("code", "", text);
+      box.append(code);
+      const take = button(box, "Copy", async () => {
+        try {
+          await navigator.clipboard.writeText(text);
+          take.textContent = "Copied";
+        } catch { // No clipboard on a page without a secure address.
+          doc.getSelection?.()?.selectAllChildren(code);
+          take.textContent = "Selected";
+        }
+      });
+      take.setAttribute("aria-live", "polite");
+      return box;
     }
     // Long facts are cut to keep the answers in view, and a button says so.
     const more = element("div", "ca-more");
@@ -276,15 +303,18 @@ export function createAttention(root, controller) {
     // not wait for this.
     let steadyAt = readyAt, ground;
     const moved = () => { steadyAt = performance.now() + 500; };
-    // The answers stand on the ground of the card. Only when that moves, by
-    // another window or a longer message, do they move too.
+    // Anything on the page can move the answers: a longer message, a waiting
+    // one, a question of another view, the owner's own scrolling. So their place
+    // itself is compared, ten times a second and again at the press. A card
+    // that rises into its place is no such move.
+    function steady() {
+      const now = actions.getBoundingClientRect?.();
+      if (!now) return;
+      if (ground && rising === null && (Math.abs(ground.top - now.top) > 1 || Math.abs(ground.left - now.left) > 1)) moved();
+      ground = {top: now.top, left: now.left};
+    }
     if (typeof ResizeObserver === "function") {
-      const sizes = new ResizeObserver(() => {
-        measure();
-        const now = actions.getBoundingClientRect?.().top;
-        if (ground !== undefined && Math.abs(ground - now) > 1) moved();
-        ground = now;
-      });
+      const sizes = new ResizeObserver(() => { measure(); steady(); });
       sizes.observe(facts);
       sizes.observe(card);
     }
@@ -360,8 +390,8 @@ export function createAttention(root, controller) {
         disableActions(false);
         message("The figures changed. Choose again.");
       }
-      if (model !== updated && JSON.stringify([updated.lines, updated.command]) !== told) {
-        Object.assign(model, {lines: updated.lines, command: updated.command, lineKeys: updated.lineKeys});
+      if (model !== updated && JSON.stringify([updated.lines, updated.command, updated.copy]) !== told) {
+        Object.assign(model, {lines: updated.lines, command: updated.command, copy: updated.copy, lineKeys: updated.lineKeys});
         tell();
         measure();
       }
@@ -375,12 +405,13 @@ export function createAttention(root, controller) {
       b.type = "button";
       const answer = parent === answers;
       // The press counts, not its release: pressing can itself move the card.
-      let pressedAt = Infinity;
-      if (answer) b.addEventListener("pointerdown", e => { pressedAt = e.timeStamp; });
+      let early = false;
+      if (answer) b.addEventListener("pointerdown", e => { steady(); early = e.timeStamp < steadyAt; });
       b.onclick = e => {
         if (!live() || !card.contains(b) || pending || locked) return;
         // detail counts the clicks of a mouse or a finger. A key has none.
-        if (e?.detail > 1 || answer && e?.detail && pressedAt < steadyAt) return;
+        if (e?.detail > 1) return;
+        if (answer && e?.detail && early) return message("The buttons had just moved. Press again.");
         disarm();
         run(b);
       };
@@ -453,7 +484,7 @@ export function createAttention(root, controller) {
           return;
         }
         // These only show something. The card still waits for its answer.
-        if (action.choice?.id === "inbox.inspect" || action.name === "choice:pause/details/") {
+        if (action.stays || action.choice?.id === "inbox.inspect" || action.name === "choice:pause/details/") {
           press(trigger);
           return;
         }
@@ -462,7 +493,7 @@ export function createAttention(root, controller) {
       } else {
         const waiting = ["sent", "queued", "started", "applying"].includes(result?.status);
         if (waiting) press(trigger, "sending");
-        message(waiting ? "Waiting for the Board…" : "Outcome unknown. Check the Board before taking another action.");
+        message(waiting ? "Marshal is on it…" : "Nobody knows yet whether this was done. Reload this page before you choose again.");
       }
       locked = true;
       disableActions(true);
@@ -573,7 +604,7 @@ export function createAttention(root, controller) {
     }
     function submitAction(action, b, extra) {
       if (action.spent && action.spent === frame.act.tokens[action.name]) {
-        message("Waiting for a fresh Board action.");
+        message("Marshal still reads your last answer. Press again in a moment.");
         return;
       }
       return send(action, b, extra);
@@ -623,12 +654,12 @@ export function createAttention(root, controller) {
     }
     function draw() {
       card.setAttribute("aria-label", [model.title, model.command].filter(Boolean).join(" · "));
-      for (const [name, on] of [["data-compact", model.compact], ["data-result", model.quiet], ["data-list", model.list]]) {
+      for (const [name, on] of [["data-compact", model.compact], ["data-result", model.quiet], ["data-list", model.list], ["data-planner", model.planner]]) {
         if (on) card.setAttribute(name, "");
         else card.removeAttribute(name);
       }
       if (title.textContent !== model.title) title.textContent = model.title;
-      if (JSON.stringify([model.lines, model.command]) !== told) tell();
+      if (JSON.stringify([model.lines, model.command, model.copy]) !== told) tell();
       model.actions.forEach((action, i) => {
         if (action.button) return;
         action.button = button(answers, action.label, () => choose(action), !i && !model.list);
@@ -693,7 +724,7 @@ export function createAttention(root, controller) {
       }
     };
     draw();
-    return {card, moved, tick, identity: model.identity, refresh, measure, adopt, undo, aside: null, close: () => page?.close(),
+    return {card, moved, steady, tick, identity: model.identity, refresh, measure, adopt, undo, aside: null, close: () => page?.close(),
       idle: () => !pending && !editor && !armed && !page, sign: count, nav: step => step < 0 ? back : onward};
   }
 
@@ -967,7 +998,7 @@ function selection(f, kind, review, controller) {
   const editable = (d?.lines || []).filter(l => l.key);
   const tokens = f.act?.tokens || {};
   const caps = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c => c.token) : [];
-  let title = "Waiting on you", diffs = [], diffNote = "", subject, command = "";
+  let title = "Waiting on you", diffs = [], diffNote = "", subject, command = "", copy = "", planner = false;
   const lineKeys = new Map(), heads = new Set();
 
   function work(cap, label, edit, key) {
@@ -1070,15 +1101,21 @@ function selection(f, kind, review, controller) {
     }
   } else if (kind === "pause" && f.paused) {
     const p = f.paused;
-    title = p.title || title;
+    title = (p.title || title).replace(/· (claude|codex|agy|opencode)\b/, (_, id) => "· " + engineName(id));
+    // The sign-in is the engine's own program, on the computer of Marshal.
+    const signin = p.kind === "auth" && /^(\S+)( is not signed in for workers\.) To sign in, (?:run|start) (.+?)(?: \(or set \w+\))?(?: to sign in again)?\.$/.exec(p.cause || "");
     // The words that add the task for a refused final check are the owner's to
     // say in the chat. Here a button says them.
     const said = /^In chat, say “([^”]+)” to add a Final check fix task\./.exec(p.will || "");
     const chat = said && controller.work && caps.find(c => c.op === "run/chat.send" && c.runId && c.runId === f.currentRunId);
     const will = chat ? "Marshal can add a task to this run that fixes what the check found." : p.will?.replace(/ ?Press y to [^.]+\./, "");
     // The button is there, so no key is named. A cause can begin with a command.
-    lines.push(p.cause, upper(p.resets), upper(will), upper(p.room), p.run);
+    lines.push(signin ? engineName(signin[1]) + signin[2] : p.cause, upper(p.resets), upper(will), upper(p.room), p.run);
     for (const task of p.tasks || []) lines.push([task.title, task.progress, task.kept].filter(Boolean).join(" · "));
+    if (signin) {
+      lines.push("On the computer where Marshal runs, open a terminal and paste this:");
+      copy = signin[3];
+    }
     // Delegate pause confirmation (including safety stop) to its own controller.
     if (!f.decision && controller.pause && controller.cardButtons) {
       // The raw error is there to be read. It comes after every answer.
@@ -1094,6 +1131,11 @@ function selection(f, kind, review, controller) {
         if (!op || !tokens[name]) continue;
         const move = p.kind === "quota" && op === "continue" && /^move to (\S+)$/i.exec(b.label);
         actions.push({name, label: move ? "Move to " + upper(move[1]) : b.label, run: shown => controller.pause(b, shown)});
+      }
+      const verify = signin && caps.find(c => c.op === "team/provider.verify" && c.target.id === signin[1]);
+      if (verify) {
+        actions.splice(1, 0, {cap: verify, label: "Check it again", stays: true,
+          run: (shown, payload, trigger) => controller.work(verify, {provider: verify.target.id}, trigger, shown)});
       }
       if (chat) {
         actions.splice(1, 0, {cap: chat, label: "Add a fix task",
@@ -1123,13 +1165,27 @@ function selection(f, kind, review, controller) {
       actions.push({name, label: "Inspect request", run: shown => controller.openInbox(subject, shown)});
     }
   } else if (kind === "chat" || kind === "owner") {
-    const words = (kind === "chat" && f.nowLine?.chatPrompt || f.nowLine?.fromYou || f.waiting?.label || "")
-      // This page has no choice of the engine, so the command says where it is typed.
-      .replace("`/marshal model <name>` chooses one yourself", "type /marshal model <name> in the terminal to choose one yourself");
+    const words = kind === "chat" && f.nowLine?.chatPrompt || f.nowLine?.fromYou || f.waiting?.label || "";
+    // Who is the Marshal is chosen by one press. The terminal names a command.
+    planner = /^(?:No engine is your Marshal yet|Choose which engine is your Marshal)\b/.test(words);
+    if (planner) {
+      title = "Which engine is your Marshal?";
+      const offered = caps.filter(c => ["team/provider.choose", "team/provider.check"].includes(c.op));
+      for (const c of offered) {
+        const id = c.target.id;
+        actions.push({cap: c, label: c.values?.[0] || engineName(id),
+          run: (shown, payload, trigger) => controller.work(c, {provider: id}, trigger, shown)});
+      }
+      if (offered.length) lines.push("It talks with you, plans and gives out the work. You can change it later in Settings.");
+      else {
+        lines.push("None can be chosen yet. As soon as one engine is signed in, Marshal takes it.");
+        if (controller.go) actions.push({label: "See the engines", open: () => controller.go("team")});
+      }
+    }
     const offer = mergeOffer(f, words, f.console.attention.runId, controller);
     const step = runOffer(f, words, f.console.attention.runId, controller);
     // The card says what waits. The button is there, so nothing is typed.
-    offerHandIn(offer, upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
+    if (!planner) offerHandIn(offer, upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
     if (step) {
       title = step.label + "?";
       work(step.cap, step.label, false);
@@ -1187,7 +1243,7 @@ function selection(f, kind, review, controller) {
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
   // A hand-in and a delivery are reviewed: their changes are on the way.
   const awaits = !diffs.length && !!controller.evGet && !f.console.quietResult && (!!link?.resultId || d?.kind === "delivery");
-  return {identity, key, title, command, lineKeys, heads, awaits, result: task?.result, list: d?.kind === "ask" && actions.length > 1, noticeTitle, moving, quiet: f.console.quietResult,
+  return {identity, key, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     // The page has a place for what the terminal reaches with a command.
     lines: lines.filter(Boolean).map(line => line.replace("change it in /marshal settings", "change it in Settings")), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};

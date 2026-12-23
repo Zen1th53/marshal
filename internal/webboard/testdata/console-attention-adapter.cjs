@@ -141,7 +141,7 @@ function board() {
     vm.runInContext(app.slice(from, to), context);
   }
   // The page loads these as modules. Here they share one scope.
-  const source = (page("console-diff.js") + page("console-attention.js")).replace(/^import .*$/gm, "").replace(/^export /gm, "") + "\n" +
+  const source = (page("console-engines.js") + page("console-diff.js") + page("console-attention.js")).replace(/^import .*$/gm, "").replace(/^export /gm, "") + "\n" +
     page("console-attention-adapter.js").replace(/^import .*$/gm, "").replace(/^export /gm, "");
   vm.runInContext(source + "\nthis.mountConsoleAttention = mountConsoleAttention;", context, {filename: "console-attention-adapter.js"});
   const run = code => vm.runInContext(code, context);
@@ -312,7 +312,7 @@ const cases = {
     b.context.reply = () => { throw new Error("offline"); };
     s.button("Approve").click();
     await flush();
-    assert.match(s.status(), /Outcome unknown/);
+    assert.match(s.status(), /Nobody knows yet whether this was done/);
     s.button("Approve").click();
     s.view.update(null);
     assert.equal(s.card(), undefined);

@@ -30,7 +30,7 @@ function page(hash = "#console", legacy = false) {
     async loadReturn() { return {update() {}}; },
     async load(path) {
       imports.push(path);
-      const source = read("page/console-diff.js") + "\n" + read("page/console-attention.js") + "\n" + read("page" + path);
+      const source = read("page/console-engines.js") + "\n" + read("page/console-diff.js") + "\n" + read("page/console-attention.js") + "\n" + read("page" + path);
       return vm.runInContext("(() => {" + source.replace(/^import .*$/gm, "").replace(/^export /gm, "") +
         "\nreturn {mountConsoleAttention, attentionFrame, attentionLead};})()", env);
     },
@@ -986,7 +986,7 @@ test("returning to the Board shows progress and lets the owner retry the stream"
   get("console-return").append(new env.Element("span"), new env.Element("button"));
   get("console-news").append(new env.Element("strong"), new env.Element("button"));
   env.loadReturn = async () => {
-    const source = read("page/console-diff.js") + "\n" + read("page/console-attention.js") + "\n" + read("page/console-return.js");
+    const source = read("page/console-engines.js") + "\n" + read("page/console-diff.js") + "\n" + read("page/console-attention.js") + "\n" + read("page/console-return.js");
     return vm.runInContext("(() => {" + source.replace(/^import .*$/gm, "").replace(/^export /gm, "") +
       "\nreturn {update};})()", env);
   };

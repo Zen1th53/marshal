@@ -9,7 +9,7 @@ const timers = new Map();
 const context = {performance: {now: () => now}, clearTimeout: id => timers.delete(id),
   setTimeout(fn, ms) { const id = {}; timers.set(id, [fn, ms]); return id; }};
 const elapse = ms => { for (const [id, [fn, at]] of timers) if (at <= ms) { timers.delete(id); fn(); } };
-vm.runInNewContext((read("console-diff.js") + read("console-attention.js")).replace(/^import .*$/gm, "").replace(/^export /gm, ""), context);
+vm.runInNewContext((read("console-engines.js") + read("console-diff.js") + read("console-attention.js")).replace(/^import .*$/gm, "").replace(/^export /gm, ""), context);
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {
@@ -220,7 +220,7 @@ async function edits() {
   v.update(f);
   v.button("Send back").click();
   assert.equal(sent.length, 3);
-  assert.match(v.root.textContent, /Outcome unknown/);
+  assert.match(v.root.textContent, /Nobody knows yet whether this was done/);
   assert.equal(v.one("TEXTAREA").value, "Please revise");
   const req = decision("requirements", [{id: "requirements.edit", label: "Edit"}],
     {lines: [{key: "a", text: "Old"}, {key: "b", text: "Other"}]});
@@ -314,7 +314,7 @@ async function owner() {
   v.button("Switch").click();
   await settle();
   assert.deepEqual(sent, ["guard:0"]);
-  assert.match(v.root.textContent, /Waiting for the Board/);
+  assert.match(v.root.textContent, /Marshal is on it/);
   const warning = {reason: "Warm", reading: "93 °C", suggestion: "Consider fewer workers"};
   v.update({console: {mode: "manual", status: {thermalGuard: true}}}, {warning});
   assert.match(v.root.textContent, /Warm · 93 °C · Consider fewer workers/);
@@ -351,8 +351,8 @@ async function owner() {
 // never holds up the next one.
 function motion() {
   const v = mount({decide() {}});
-  const place = () => v.root.children[1].children[0];
-  const ghost = () => v.root.children[1].children[1];
+  const place = () => v.root.children[2].children[0];
+  const ghost = () => v.root.children[2].children[1];
   const entering = () => "data-enter" in place().attrs;
   const card = () => v.one("SECTION");
   const shown = JSON.parse(JSON.stringify(plan));
@@ -597,6 +597,115 @@ function styles() {
   assert.doesNotMatch(css, /@import|@font-face|url\(/i);
 }
 
+// Whatever moves the answers, a press just after it counts for none of them.
+async function stillness() {
+  const sent = [];
+  const v = mount({decide: choice => { sent.push(choice.value); return {status: "started"}; }});
+  v.update(decision("delivery", [{id: "from-you.decide", value: "allow", label: "Deliver"}, {id: "from-you.decide", value: "defer", label: "Not now"}]));
+  elapse(400); // The card has risen into its place.
+  const row = v.button("Deliver").parent.parent, place = {top: 600, left: 360};
+  row.getBoundingClientRect = () => ({...place});
+  const press = (label, detail = 1) => { const b = v.button(label); b.onpointerdown({timeStamp: now}); b.onclick({detail}); };
+  v.button("Deliver").onpointerdown({timeStamp: now}); // Where the row stands is known from here on.
+  for (const move of [{top: 504}, {left: 180}]) {
+    now += 2000;
+    Object.assign(place, move);
+    now += 40;
+    press("Not now");
+    assert.deepEqual(sent, []);
+    assert.match(v.root.textContent, /The buttons had just moved. Press again./);
+    press("Not now", 2);
+    now += 400;
+    press("Not now");
+    assert.deepEqual(sent, [], "it stands still for less than half a second");
+  }
+  // The page can move under the finger that already presses. That press counts.
+  now += 2000;
+  const deliver = v.button("Deliver");
+  deliver.onpointerdown({timeStamp: now});
+  place.top = 560;
+  deliver.onclick({detail: 1});
+  await settle();
+  assert.deepEqual(sent, ["allow"]);
+  v.destroy();
+}
+
+function paused(cause, caps = []) {
+  return {console: {mode: "manual", attention: {kind: "pause", remaining: 0}}, act: {card: "auth", tokens: {"choice:pause/continue/": "t"}},
+    inbox: {lines: [], open: []}, settingsActions: {capabilities: caps},
+    paused: {kind: "auth", title: "Paused · codex not signed in", cause, will: "retry T02.", tasks: [], actions: [], binding: "b"}};
+}
+
+// A sign-in runs outside this page: its command is copied, never typed, and
+// the check stands beside the way on and leaves the card open.
+async function signin() {
+  const work = [], cap = {op: "team/provider.verify", token: "v", target: {kind: "team", id: "codex"}};
+  const controller = {pause() {}, cardButtons: () => [{key: "y", label: "Continue after signing in"}],
+    work: (c, payload) => { work.push([c.op, payload.provider]); return {status: "applied", result: "Codex is signed in."}; }};
+  for (const [cause, name, command] of [
+    ["codex is not signed in for workers. To sign in, run codex login (or set CODEX_HOME).", "Codex", "codex login"],
+    ["claude is not signed in for workers. To sign in, run claude auth login (or set CLAUDE_CONFIG_DIR).", "Claude", "claude auth login"],
+    ["agy is not signed in for workers. To sign in, start agy to sign in again.", "Antigravity", "agy"]]) {
+    const v = mount(controller);
+    v.update(paused(cause));
+    assert.match(v.root.textContent, new RegExp(name + " is not signed in for workers\\."));
+    assert.doesNotMatch(v.root.textContent, /To sign in, (run|start)|CODEX_HOME/);
+    assert.equal(v.one("CODE").textContent, command);
+    assert.ok(!v.root.all("BUTTON").some(b => b.textContent === "Check it again"));
+    v.destroy();
+  }
+  const v = mount(controller), copied = [];
+  context.navigator = {clipboard: {writeText: async text => { copied.push(text); }}};
+  v.update(paused("codex is not signed in for workers. To sign in, run codex login (or set CODEX_HOME).", [cap]));
+  now += 1000;
+  v.button("Copy").click();
+  await settle();
+  assert.deepEqual(copied, ["codex login"]);
+  v.button("Copied");
+  delete context.navigator;
+  v.button("Check it again").click();
+  await settle();
+  assert.deepEqual(work, [["team/provider.verify", "codex"]]);
+  assert.match(v.root.textContent, /Codex is signed in/);
+  assert.equal(v.button("Continue after signing in").attrs["aria-disabled"], undefined, "the card still takes its answer");
+  v.destroy();
+}
+
+// The Marshal's engine is one press on the card. No command is named.
+async function planner() {
+  const work = [], went = [];
+  const v = mount({go: to => went.push(to), work: (c, payload) => { work.push([c.op, payload.provider]); return {status: "applied", result: "Done."}; }});
+  const frame = (chatPrompt, caps) => ({console: {mode: "manual", attention: {kind: "chat", remaining: 0}}, act: {card: chatPrompt, tokens: {}},
+    inbox: {lines: [], open: []}, nowLine: {chatPrompt}, settingsActions: {capabilities: caps}});
+  const choose = (id, label) => ({op: "team/provider.choose", token: "t" + id, target: {kind: "team", id}, values: [label]});
+  v.update(frame("Choose which engine is your Marshal: `/marshal model claude|codex`.", [choose("claude", "Claude · ready"), choose("codex", "Codex · ready")]));
+  assert.match(v.root.textContent, /Which engine is your Marshal\?/);
+  assert.doesNotMatch(v.root.textContent, /\/marshal|terminal/);
+  now += 1000;
+  v.button("Claude · ready");
+  v.button("Codex · ready").click();
+  await settle();
+  assert.deepEqual(work, [["team/provider.choose", "codex"]]);
+  v.update(frame("No engine is your Marshal yet. Marshal takes one when it is the only one ready; `/marshal model <name>` chooses one yourself.", []));
+  assert.doesNotMatch(v.root.textContent, /\/marshal|terminal/);
+  now += 1000;
+  v.button("See the engines").click();
+  assert.deepEqual(went, ["team"]);
+  v.destroy();
+}
+
+function savedAnswer() {
+  const v = mount({decide() {}});
+  const f = decision("ask", [{id: "card.choose", value: "ask:0", label: "Yes"}], {answerPending: true});
+  f.console.attention = undefined;
+  v.update(f);
+  assert.equal(v.root.textContent, "Your answer is saved. Marshal has not read it yet.");
+  f.decision = null;
+  v.update(f);
+  assert.equal(v.root.textContent, "");
+  v.destroy();
+}
+
 (async () => {
   styles();
   const pager = mount({});
@@ -624,4 +733,8 @@ function styles() {
   motion();
   facts();
   await longDiff();
+  await stillness();
+  await signin();
+  await planner();
+  savedAnswer();
 })().catch(err => { console.error(err); process.exitCode = 1; });
