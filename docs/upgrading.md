@@ -292,11 +292,11 @@ Nothing to do.
   return action or `/marshal return <task> <reason>` to send work back.
 - If Marshal is killed, run `marshal` again in the project to recover the
   session. Recovery keeps the uncommitted work of interrupted builds in their
-  checkouts and pins committed work. In Manual, the Board's Activity line for
-  an interrupted build names the checkout (`interrupted work kept at …`); in
-  Auto the Board does not list the path. The interrupted task is queued to
-  build again. An Auto run then continues by
-  itself; in Manual, confirm the next build when the Board offers it.
+  checkouts and pins committed work. In Manual, the waiting card and the
+  Board's Activity name the folder (`its files are kept in …`); in Auto the
+  Board does not list the path. The interrupted task is queued to build again.
+  Nothing starts by itself: in Manual, confirm the build when Marshal offers
+  it; in Auto, type `/continue`.
 - Tasks that edit the same file run one after another. When a reviewer or the
   final checker cannot run, Marshal moves the check to another provider; if
   none is left, the paused card lists what you can do (wait, enable a provider,

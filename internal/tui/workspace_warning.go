@@ -49,6 +49,13 @@ func ShowWorkspaceLaunchWarning(ctx context.Context, in io.Reader, out io.Writer
 	}
 }
 
+// SetWorkspaceNotice shows what the start of this window has to tell. The
+// Console keeps it above the prompt until the owner does something, and
+// Activity keeps it after that.
 func (w *Workspace) SetWorkspaceNotice(notice string) {
 	w.workspaceNotice = notice
+	if notice != "" {
+		w.memoryAnswer(notice, false)
+		w.RecordActivity(notice)
+	}
 }
