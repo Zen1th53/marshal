@@ -147,7 +147,8 @@ func parseCooldown(text string, now time.Time) time.Duration {
 // parseCooldownFound reads a provider's reset time from its message:
 // "Resets in 103h", "Retry-After: 120", "resets at <RFC3339>", "reset at
 // 5:03 AM" or "resets 3pm" (next such clock time, local unless it names a zone),
-// "try again in 2 hours" and "today's free messages" (next
+// "try again in 2 hours", "try again after 2026-10-30 05:03" and "today's free
+// messages" without a time (next
 // local midnight). It reports false and the default when none is named.
 func parseCooldownFound(text string, now time.Time) (time.Duration, bool) {
 	d, ok := parseCooldownText(text, now)
@@ -164,6 +165,9 @@ func parseCooldownText(text string, now time.Time) (time.Duration, bool) {
 		if d, ok := parseCompoundResetsIn(text); ok {
 			return d, true
 		}
+	}
+	if d, ok := parseTryAgainAfter(text, now); ok {
+		return d, true
 	}
 	if d, ok := parseClockReset(text, now); ok {
 		return d, true
@@ -202,6 +206,34 @@ func parseCompoundResetsIn(text string) (time.Duration, bool) {
 		return 0, false
 	}
 	return d, true
+}
+
+// rxTryAgainAfter matches a time with its date, e.g. "Try again after 2026-10-30
+// 05:03". It is local unless it names a zone.
+var rxTryAgainAfter = regexp.MustCompile(`(?i)\b(?:try\s+again|retry)\s+(?:after|at)[:\s]+(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?(?:\.\d+)?\s*(Z\b|UTC\b|GMT\b|[+-]\d{2}:?\d{2}\b)?`)
+
+func parseTryAgainAfter(text string, now time.Time) (time.Duration, bool) {
+	m := rxTryAgainAfter.FindStringSubmatch(text)
+	if m == nil {
+		return 0, false
+	}
+	seconds, zone, where := m[3], strings.ToUpper(strings.ReplaceAll(m[4], ":", "")), now.Location()
+	if seconds == "" {
+		seconds = ":00"
+	}
+	layout, value := "2006-01-02 15:04:05", m[1]+" "+m[2]+seconds
+	switch zone {
+	case "":
+	case "Z", "UTC", "GMT":
+		where = time.UTC
+	default:
+		layout, value = layout+"-0700", value+zone
+	}
+	at, err := time.ParseInLocation(layout, value, where)
+	if err != nil || !at.After(now) {
+		return 0, false
+	}
+	return at.Sub(now), true
 }
 
 var (

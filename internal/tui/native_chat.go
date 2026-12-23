@@ -1230,9 +1230,14 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 	}
 	msg := ""
 	if !allow {
-		msg = "Denied by the operator in the MARSHAL inbox."
-		if i := strings.Index(source, "; reason="); i >= 0 {
-			msg += " Reason: " + chattransport.OneLine(source[i+len("; reason="):], 300)
+		msg = chattransport.DeniedInInbox
+		if by, reason, ok := strings.Cut(source, "; reason="); ok {
+			reason = chattransport.OneLine(reason, 300)
+			if strings.Contains(by, "; refused=") {
+				msg = chattransport.RefusedByMarshal + reason
+			} else {
+				msg += chattransport.DeniedReason + reason
+			}
 		}
 		if rootRefused {
 			msg = marshal.RootCommandRefusal

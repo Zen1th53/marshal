@@ -85,14 +85,14 @@ func TestIdleHostStaysForWhoeverComesLast(t *testing.T) {
 	if _, err := l.join("terminal-1"); err != nil {
 		t.Fatal(err)
 	}
-	if l.leaveIdle() || l.draining() {
+	if l.leaveIdle(true) || l.draining() {
 		t.Error("the host ended under a client that had just joined")
 	}
 	l.leave("terminal-1")
 	l.mu.Lock()
 	l.phase, l.seen = HostDraining, l.activity
 	l.mu.Unlock()
-	if !l.leaveIdle() {
+	if !l.leaveIdle(true) {
 		t.Error("an idle host stays")
 	}
 }

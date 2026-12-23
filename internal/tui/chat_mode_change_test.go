@@ -67,6 +67,41 @@ func TestAnswerDuringAModeChangeReachesTheNewChatOnce(t *testing.T) {
 	}
 }
 
+// The change of the work mode ends right after the answer was turned away and
+// before the waiting answer looks for the first time. The new chat still gets it.
+func TestAnswerInTheLastMomentOfAModeChangeReachesTheNewChat(t *testing.T) {
+	old := newFakeChatTransport()
+	w, _ := durableChat(t, old)
+	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
+		t.Fatal(err)
+	}
+	w.openAsk(portableAskProposal(t, "Which way?", `[{"key":"enter","label":"the short way"},{"key":"s","label":"stop"}]`))
+	saved := w.chatBinding.beginModeWrite()
+	var next *fakeChatTransport
+	ledger := w.askLedger()
+	ledger.mu.Lock()
+	ledger.deliverHook = func(context.Context, askRecord, string) error {
+		ledger.mu.Lock()
+		ledger.deliverHook = nil
+		ledger.mu.Unlock()
+		next = replaceChat(t, w)
+		saved()
+		return chattransport.ErrTurnBusy
+	}
+	ledger.mu.Unlock()
+	w.answerAsk(0)
+	if next == nil {
+		t.Fatal("the answer was not tried")
+	}
+
+	const told = `Before the work mode changed, the owner was asked "Which way?" and answered "the short way".`
+	chatWaitFor(t, "the answer in the new chat", func() bool { return turnsWith(next, told) == 1 })
+	chatWaitFor(t, "the question to close", func() bool { return w.currentAsk() == nil })
+	if turnsWith(next, "the short way") != 1 || turnsWith(old, "the short way") != 0 {
+		t.Errorf("the new chat got %q, the old one %q", next.sentTurns(), old.sentTurns())
+	}
+}
+
 // A notice waits for the end of a turn, and that end comes in the middle of a
 // change of the work mode. It goes to the new chat, once.
 func TestHeldNoticeDuringAModeChangeGoesToTheNewChat(t *testing.T) {
