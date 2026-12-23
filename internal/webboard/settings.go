@@ -122,7 +122,7 @@ type settingsWaitKey struct{}
 // An owner's change waits for it: on a busy disk the actions that were cut off
 // would look as if the change was no longer offered.
 const (
-	readSettingsWait   = 250 * time.Millisecond
+	readSettingsWait   = 250 * time.Millisecond * raceSlowdown
 	changeSettingsWait = 3 * time.Second
 )
 

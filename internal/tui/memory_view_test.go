@@ -394,9 +394,9 @@ func TestMemoryViewKeys(t *testing.T) {
 }
 
 func TestMemoryRefreshOnlyWhileOpen(t *testing.T) {
-	old := memoryRefreshEvery
-	memoryRefreshEvery = 20 * time.Millisecond
-	defer func() { memoryRefreshEvery = old }()
+	old := memoryRefreshEvery.get()
+	memoryRefreshEvery.set(20 * time.Millisecond)
+	defer func() { memoryRefreshEvery.set(old) }()
 	w, f := memoryWorkspace(t)
 	defer w.Close()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -420,7 +420,7 @@ func TestMemoryRefreshOnlyWhileOpen(t *testing.T) {
 	}
 
 	// A decision reads again at once, not at the next period.
-	memoryRefreshEvery = time.Hour
+	memoryRefreshEvery.set(time.Hour)
 	w.runBoardAction(t.Context(), "view.memory")
 	memWaitFor(t, "a read on reopen", func() bool { m, _ := f.calls(); return m == n+1 })
 	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'a'})

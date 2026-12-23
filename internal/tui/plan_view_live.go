@@ -15,7 +15,7 @@ import (
 
 // planRefreshEvery is how often the open Plan view reads the store again.
 // A closed view reads nothing.
-var planRefreshEvery = 10 * time.Second
+var planRefreshEvery = newInterval(10 * time.Second)
 
 // planViewSource is what the Plan view reads.
 type planViewSource interface {
@@ -139,7 +139,7 @@ func (w *Workspace) followPlan(ctx context.Context) {
 		if w.boardVisible() {
 			w.refreshPlan(ctx)
 		}
-		t := time.NewTimer(planRefreshEvery)
+		t := time.NewTimer(planRefreshEvery.get())
 		select {
 		case <-ctx.Done():
 			t.Stop()

@@ -181,6 +181,7 @@ func TestFirstUseHostReasonPriority(t *testing.T) {
 		}
 	}
 	add("brew")
+	add("xcode-select") // what brings Git on a Mac
 	add("npm")
 	add("node")
 	for _, id := range []string{"git", "codex"} {

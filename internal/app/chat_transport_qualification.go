@@ -26,18 +26,26 @@ func (r *Runtime) RecordChatTransportQualification(ctx context.Context, provider
 		data["range_min"], data["range_below"] = r.Min, r.Below
 		if err := r.Qualify(version); err != nil {
 			data["result"], data["reason"] = "refused", err.Error()
-			line = fmt.Sprintf("Chat: %s %s is older than %s, so its chat stays in its own pane.", provider, version, r.Min)
+			line = fmt.Sprintf("Chat: %s %s is older than %s; update it before you open its chat.", provider, version, r.Min)
 		} else {
 			data["result"] = "qualified"
-			line = fmt.Sprintf("Chat: %s %s can also chat inside the Board.", provider, version)
+			line = fmt.Sprintf("Chat: %s %s can chat in Marshal.", provider, version)
 		}
 	} else if provider == "codex" {
 		data["result"] = "capability-check-required"
 		data["transport"] = "exec JSON events v1; exec and resume help checked at launch"
 		line = "Chat: codex uses structured chat when the installed CLI advertises exec and resume JSON support."
+	} else if provider == "agy" {
+		data["result"] = "capability-check-required"
+		data["transport"] = "Agent Client Protocol; checked at launch"
+		line = "Chat: agy chats in Marshal, like the other engines."
+		if hostEdition() == hostEditionGoverned {
+			data["result"], data["reason"] = "unsupported", "the governed edition does not start the Marshal's chat on agy yet"
+			line = "Chat: with agy as the Marshal, the chat does not start in the governed edition yet."
+		}
 	} else {
 		data["result"], data["reason"] = "unsupported", "no structured chat transport is qualified for this provider"
-		line = "Chat: " + provider + " chats in its own pane beside the Board."
+		line = "Chat: " + providerspec.OpenCodeWorkerOnly
 	}
 	if r.store == nil {
 		return line, errors.New("store unavailable: native chat transport contract not recorded")

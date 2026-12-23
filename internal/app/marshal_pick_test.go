@@ -131,9 +131,8 @@ func TestMarshalPickAfterCancel(t *testing.T) {
 	}
 }
 
-// The caller's readiness check moves the automatic choice to the first ready
-// CLI; it never changes a saved choice and never leaves an installed host
-// without a Marshal.
+// With a readiness check the only ready CLI is taken, and the owner chooses in
+// every other case; a saved choice is never changed.
 func TestMarshalPickPrefersAReadyProvider(t *testing.T) {
 	syntheticCLIs(t, "claude", "codex", "agy")
 	ready := func(names ...string) func(string) bool {
@@ -145,13 +144,16 @@ func TestMarshalPickPrefersAReadyProvider(t *testing.T) {
 		canPlan func(string) bool
 		want    string
 	}{
-		{"all ready", ready("agy", "codex", "claude"), "claude"},
-		{"the first is not ready", ready("agy", "codex"), "codex"},
-		{"none is ready", ready(), "claude"},
+		{"one is ready", ready("codex"), "codex"},
 		{"no check", nil, "claude"},
 	} {
 		if got := PickReadyMarshal(t.Context(), root, tc.canPlan); got != (MarshalPick{Provider: tc.want}) {
 			t.Errorf("%s: pick %+v, want %s", tc.name, got, tc.want)
+		}
+	}
+	for ids, canPlan := range map[string]func(string) bool{"codex|agy": ready("agy", "codex"), "claude|codex|agy": ready()} {
+		if got := PickReadyMarshal(t.Context(), root, canPlan); got.Provider != "" || !strings.Contains(got.Blocker, "/marshal model "+ids) {
+			t.Errorf("the owner's choice of %s: pick %+v", ids, got)
 		}
 	}
 	saved := savedChoices(t, map[string]string{"marshal-provider": "claude\n"})
