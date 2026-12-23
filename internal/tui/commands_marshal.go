@@ -2449,6 +2449,12 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 				// Both Boards read this notice from the durable return decision.
 				return nil
 			}
+			if app.SavedResultNotice(entry) {
+				// The owner reads the worker's last words here, so the line is
+				// neither cut nor folded into the count of waiting notices.
+				w.RecordActivity(chattransport.OneLine(strings.TrimSpace(rendered), 700))
+				return nil
+			}
 			activity(entry, rendered)
 			return nil
 		}

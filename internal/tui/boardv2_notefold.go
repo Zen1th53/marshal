@@ -1,6 +1,9 @@
 package tui
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Board v2 Activity folds a background message that repeats: the same text
 // within foldWindow of its last time is one line with a count, not another
@@ -34,14 +37,26 @@ func (n *boardNotes) fold(text string, isError bool, at time.Time) {
 			break
 		}
 		f.Count++
+		if at.Before(f.Last) {
+			return
+		}
 		f.Last = at
 		moved := *f
-		copy(n.folded[1:i+1], n.folded[:i])
-		n.folded[0] = moved
+		n.folded = slices.Delete(n.folded, i, i+1)
+		n.insertFolded(moved)
 		return
 	}
-	n.folded = append([]foldedNote{{Text: text, Err: isError, First: at, Last: at, Count: 1}}, n.folded...)
+	n.insertFolded(foldedNote{Text: text, Err: isError, First: at, Last: at, Count: 1})
 	n.folded = n.folded[:min(len(n.folded), foldedNoteLimit)]
+}
+
+// insertFolded keeps n.folded newest first.
+func (n *boardNotes) insertFolded(note foldedNote) {
+	i := 0
+	for i < len(n.folded) && n.folded[i].Last.After(note.Last) {
+		i++
+	}
+	n.folded = slices.Insert(n.folded, i, note)
 }
 
 // foldedNotes is the folded background messages for a frame, newest first.
