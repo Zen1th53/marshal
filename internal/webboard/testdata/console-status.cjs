@@ -696,6 +696,20 @@ test('approved visual indicators render for populated and warning states without
   assert.ok(!item('host').attrs['aria-label'].includes('°C'));
 });
 
+test('the switch that takes the place of the engine keeps its name while there is room', async () => {
+  const { api, line, shown } = await mount({ engine() {} }, { preference: { ...preference,
+    layout: preset('lean', 'Lean', ['mode', 'engine']).Layout } });
+  const names = new Set();
+  for (let width = 400; width >= 40; width--) {
+    line.clientWidth = width;
+    line.resize();
+    assert.equal(shown().includes('alternate'), !shown().includes('engine'), `one of the two at ${width}`);
+    if (shown().includes('alternate')) names.add(line.children.at(-1).textContent);
+  }
+  assert.deepEqual([...names], [snapshot.marshal.provider, '⚙'], 'the name first, the sign only without room for it');
+  api.destroy();
+});
+
 test('fit drops whole segments in order, keeps compact mode and alternate engine access', async () => {
   let calls = 0;
   const { api, root, line, shown, cards, list, info } = await mount({ engine: () => calls++ });

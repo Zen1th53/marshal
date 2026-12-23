@@ -38,7 +38,7 @@ func (m *MarshalCLI) prepareRequiredArchitectureMarshalTurn(ctx context.Context,
 		return nil, "", nil, projectcontext.ErrReviewPending
 	}
 	r := target.runtime
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, "")
 	if err != nil || principal.ID != target.principal.ID {
 		return nil, "", nil, projectcontext.Changed("project_context_architecture_producer_extreme.go:42")
 	}

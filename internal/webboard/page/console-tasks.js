@@ -246,9 +246,10 @@ export function createConsoleTasks(root, view, hooks = {}) {
   }
 
   // What the workers of a task do now, in the words of the Runs sheet. The
-  // page's own script has them; without it there is no such line.
-  const live = globalThis.createConsoleRuns?.live;
+  // sheet's own script has them and may arrive after this view, so ask each
+  // time; without it there is no such line.
   function liveLines(row, items, id) {
+    const live = globalThis.createConsoleRuns?.live;
     const lines = !live ? [] : (items || []).filter(l => {
       const subject = l.reviewing ? (l.task || "").replace(/^review /, "") : l.task || "";
       return id && (subject === id || subject.startsWith(id + " "));
@@ -263,15 +264,18 @@ export function createConsoleTasks(root, view, hooks = {}) {
       if (!at) continue;
       row.clocks.push([node(line, "span", "", live.clock(before, at)), before, at]);
       node(line, "span", "", after);
+      ticking ||= setInterval(tick, 1000);
     }
     row.live.hidden = !lines.length;
   }
-  const ticking = live && !reviews && setInterval(() => {
+  let ticking = 0;
+  function tick() {
     if (root.ownerDocument.hidden) return;
+    const live = globalThis.createConsoleRuns.live;
     for (const row of rows.values()) {
       for (const [span, before, at] of row.clocks || []) setText(span, live.clock(before, at));
     }
-  }, 1000);
+  }
 
   function fill(row) {
     const {frame, task, detail, runId} = row;
