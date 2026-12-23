@@ -9341,8 +9341,8 @@
     },
     {
       "path": "internal/chattransport/acp/acptest/face.go",
-      "sha256": "e8678bf9de796259043c758d460f199ebf84c32214c7414d9fc28257ce5720c6",
-      "bytes": 13662
+      "sha256": "7b5f62e7d127a896b3c6d5b717a7fadff58b3323070d9ea24f93cde017fcd8f1",
+      "bytes": 13735
     },
     {
       "path": "internal/chattransport/acp/acptest/runner.go",
