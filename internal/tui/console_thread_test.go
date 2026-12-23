@@ -127,9 +127,7 @@ func TestConsoleThreadFollowsTheRealChat(t *testing.T) {
 	w.state.KnownSecrets = []string{"hidden-value-4821"}
 	w.mu.Unlock()
 
-	if got := consoleThreadText(c, 80, 21); !strings.Contains(got, "Transcript unavailable") {
-		t.Fatalf("empty chat shows %q", got)
-	}
+	consoleThreadWait(t, c, "the empty chat", 80, 21, func(s string) bool { return strings.Contains(s, "Transcript unavailable") })
 	turn := consoleThreadSay(t, c, "explain T-031")
 	consoleThreadWait(t, c, "the running prompt", 80, 21, func(s string) bool {
 		return strings.Contains(s, "explain T-031") && strings.Contains(s, "Turn running")
@@ -319,9 +317,10 @@ func TestConsoleThreadReattachReplaceDispose(t *testing.T) {
 	c.key(t.Context(), KeyEvent{Type: KeyUp})
 	c.toggleTools()
 	consoleThreadAttach(t, w, newFakeChatTransport())
-	if got := consoleThreadText(c, 80, 21); strings.Contains(got, "old launch") || !strings.Contains(got, "Transcript unavailable") {
+	if got := consoleThreadText(c, 80, 21); strings.Contains(got, "old launch") {
 		t.Fatalf("replacement shows stale data:\n%s", got)
 	}
+	consoleThreadWait(t, c, "the empty replacement", 80, 21, func(s string) bool { return strings.Contains(s, "Transcript unavailable") })
 	if c.scroll != (console.ThreadScroll{}) || c.expand {
 		t.Fatal("replacement kept the old client state")
 	}

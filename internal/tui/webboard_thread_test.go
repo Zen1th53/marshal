@@ -129,9 +129,9 @@ func TestWebThreadShowsTheRealChat(t *testing.T) {
 	}
 	chatWaitFor(t, "the turn", func() bool { return len(consoleThreadTurns(w)) == 1 })
 	turn := consoleThreadTurns(w)[0]
-	fake.events <- chattransport.Event{Kind: chattransport.EventTextDelta, TurnID: turn, MessageID: "native-message", Text: "Looking at"}
+	fake.events <- chattransport.Event{Kind: chattransport.EventTextDelta, TurnID: turn, MessageID: "native-message", Text: "Looking at it"}
 	streaming := page.wait("the streaming reply", func(th *webboard.Thread) bool {
-		return th != nil && len(th.Turns) == 1 && len(th.Turns[0].Blocks) == 1 && th.Turns[0].Blocks[0].Text == "Looking at"
+		return th != nil && len(th.Turns) == 1 && len(th.Turns[0].Blocks) == 1 && strings.TrimSpace(th.Turns[0].Blocks[0].Text) == "Looking at"
 	})
 
 	board := page.base + "/?t=" + strings.Repeat("Ab3_", 10) + "xyz"

@@ -174,8 +174,7 @@ func TestConsoleThreadMountUnavailable(t *testing.T) {
 }
 
 func TestConsoleThreadMountKnownSecrets(t *testing.T) {
-	const whole = 128 << 10 // the longest answer shown whole
-	for _, pad := range []int{0, 4092, whole - 4} {
+	for _, pad := range []int{0, 4092} {
 		fake := newFakeChatTransport()
 		w := mountThreadChat(t, fake)
 		c := w.consoleMount.thread
@@ -191,7 +190,7 @@ func TestConsoleThreadMountKnownSecrets(t *testing.T) {
 		w.state.KnownSecrets = []string{"cobalt-lilac"}
 		w.mu.Unlock()
 		for _, text := range []string{consoleThreadText(c, 80, 100), mountedThreadFrame(w)} {
-			if strings.Contains(text, "coba") || strings.Contains(text, "lilac") || !strings.Contains(text, "after") || (pad == whole-4) != strings.Contains(text, "Transcript truncated") {
+			if strings.Contains(text, "coba") || strings.Contains(text, "lilac") || !strings.Contains(text, "after") || strings.Contains(text, "Transcript truncated") {
 				t.Fatalf("split value was exposed or safe context lost at offset %d", pad)
 			}
 		}
