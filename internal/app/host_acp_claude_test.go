@@ -458,3 +458,28 @@ func TestClaudeSignedOutOverACP(t *testing.T) {
 		t.Errorf("after the sign-in: %q", got)
 	}
 }
+
+// When Claude Code no longer knows the session, the conversation goes on with
+// what Marshal kept of it, and the owner reads why the connection changed.
+func TestClaudeLostSessionOverACP(t *testing.T) {
+	b := newClaudeBench(t, "good-then-crash", switchedOn)
+	b.next("session-gone")
+	chat := b.chat(HostLaunch{})
+	chat.say("one")
+	b.turns(1)
+	chat.idle()
+	chat.say("two")
+	chat.until("the message is uncertain", func() bool { return chat.receipt("two") == hostlog.MessageUncertain })
+	if err := chat.Arrived(t.Context(), "two"); err != nil {
+		t.Fatal(err)
+	}
+	chat.say("three")
+	chat.until("the message goes out", func() bool { return len(b.direct.Received()) == 1 })
+	got := b.direct.Received()[0].Text
+	if !strings.Contains(got, "text of one") || !strings.Contains(got, "text of three") {
+		t.Errorf("the next session was told: %s", got)
+	}
+	if text := chat.transcriptText(); !strings.Contains(text, "own connection") {
+		t.Errorf("the owner does not read why: %s", text)
+	}
+}
