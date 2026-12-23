@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
+	"github.com/Zen1th53/marshal/internal/reportbuild"
 )
 
 // The showroom's scenes of the views that read more than the frame:
@@ -488,12 +490,186 @@ func showLargeContract() projectcontext.Contract {
 	return c
 }
 
+func (v *viewStage) place(view, id, title string) *showPlaceScene {
+	return &showPlaceScene{showScene: v.view(view, id, title).showScene, View: view}
+}
+
+// showActivity is a morning of work: events, the Marshal's own steps and what
+// it asked.
+func showActivity(t *testing.T) *viewStage {
+	v := showWork(t)
+	at := func(ago time.Duration) time.Time { return v.began.Add(-ago) }
+	v.board.Activity = []vm.Event{ // newest first
+		{ID: "e12", At: at(70 * time.Second), Last: at(70 * time.Second), Kind: "review", Task: "T06", Text: "Claude reads “Remind me one day before”", Tone: vm.ToneInfo},
+		{ID: "e11", At: at(3 * time.Minute), Last: at(3 * time.Minute), Kind: "signal", Task: "T06", Text: "Antigravity handed in “Remind me one day before”", Detail: "2 files, 58 lines added", Tone: vm.ToneOK},
+		{ID: "e10", At: at(16 * time.Minute), Last: at(5 * time.Minute), Kind: "signal", Task: "T03", Text: "Codex ran npm test: 1 of 34 failed", Detail: "list_test.js: a done task is not late\nexpected false, got true", Tone: vm.ToneBad, Count: 3},
+		{ID: "e9", At: at(17 * time.Minute), Last: at(17 * time.Minute), Kind: "review", Task: "T03", Text: "Claude sent “Show late tasks first” back", Detail: "A task that is done but late is still shown first.", Tone: vm.ToneWarn},
+		{ID: "e8", At: at(34 * time.Minute), Last: at(34 * time.Minute), Kind: "merge", Task: "T02", Text: "“Say when a task is late” is on your branch", Tone: vm.ToneOK},
+		{ID: "e7", At: at(38 * time.Minute), Last: at(38 * time.Minute), Kind: "merge", Task: "T01", Text: "“Save a due date with a task” is on your branch", Tone: vm.ToneOK},
+		{ID: "e6", At: at(42 * time.Minute), Last: at(42 * time.Minute), Kind: "plan", Text: "You accepted a plan with 8 tasks", Tone: vm.ToneInfo},
+		{ID: "e5", At: at(66 * time.Minute), Last: at(66 * time.Minute), Kind: "arch", Text: "You accepted revision 1 of the architecture", Tone: vm.ToneOK},
+		{ID: "e4", At: at(67 * time.Minute), Last: at(67 * time.Minute), Kind: "note", Text: "Marshal decision requested: decision-8a8d3f0c91b2e4d7a6c5 project-contract tasklist", Tone: vm.ToneInfo},
+		{ID: "e2", At: at(26 * time.Hour), Last: at(26 * time.Hour), Kind: "merge", Text: "“Share a list by link” is on your branch", Tone: vm.ToneOK},
+		{ID: "e1", At: at(27 * time.Hour), Last: at(27 * time.Hour), Kind: "memory", Text: "You confirmed “Keep private lists private”", Tone: vm.ToneOK},
+	}
+	v.board.Steps = vm.Steps{Model: "opus-5.6", Quiet: 42 * time.Second, Items: []vm.Step{
+		{At: at(41 * time.Minute), Kind: "assign", Text: "T01 to Claude"},
+		{At: at(43 * time.Minute), Kind: "draft", Text: "a plan with 8 tasks"},
+		{At: at(47 * time.Minute), Kind: "read", Text: "tasks/task.go and tasks/store.go"},
+	}}
+	v.board.Requests = []vm.Request{
+		{Sent: at(42*time.Minute + 20*time.Second), What: "three workers at the same time", Answer: "allow", Latency: 5 * time.Second, Tone: vm.ToneOK},
+		{Sent: at(65 * time.Minute), What: "memory import", Answer: "decline", Latency: 4 * time.Second},
+	}
+	v.board.Chat = vm.Chat{Bound: true, InputClear: true, InputKnown: true, Answered: 2, Restarts: 1, ReboundAt: at(68 * time.Minute)}
+	return v
+}
+
+func showActivities(t *testing.T) []*showPlaceScene {
+	v := showActivity(t)
+	full := v.place("activity", "activity", "Activity: new things arrive")
+	for i, e := range []vm.Event{
+		{Kind: "signal", Task: "T04", Text: "Claude ran npm test: 36 passed", Tone: vm.ToneOK},
+		{Kind: "review", Task: "T06", Text: "Claude accepted “Remind me one day before”", Detail: "The reminder comes once, and a changed date moves it.", Tone: vm.ToneOK},
+		{Kind: "signal", Task: "T05", Text: "Codex has been quiet for 2 minutes", Tone: vm.ToneWarn},
+	} {
+		v.after(2600, func() {
+			e.ID, e.At, e.Last = fmt.Sprintf("n%d", i+1), v.at(), v.at()
+			v.board.Activity = append([]vm.Event{e}, v.board.Activity...)
+		})
+	}
+
+	v = showActivity(t)
+	at := func(ago time.Duration) time.Time { return v.began.Add(-ago) }
+	v.board.Activity = append([]vm.Event{
+		{ID: "x2", At: at(40 * time.Second), Last: at(40 * time.Second), Kind: "error", Text: "The Marshal's chat ended by itself", Detail: "exit status 1", Tone: vm.ToneBad},
+		{ID: "x1", At: at(2 * time.Minute), Last: at(2 * time.Minute), Kind: "signal", Task: "T05", Text: "Codex stopped: its weekly limit is used up", Tone: vm.ToneBad},
+	}, v.board.Activity...)
+	v.board.Requests = append([]vm.Request{{Sent: at(50 * time.Second), What: "give T05 to Claude", Answer: "pending", Tone: vm.ToneWarn}}, v.board.Requests...)
+	v.board.Marshal.ChatBound = false
+	v.board.Chat = vm.Chat{Stage: "failed", Error: "the program ended", Restarts: 2, Resent: 1, ReboundAt: at(9 * time.Minute)}
+	trouble := v.place("activity", "activity-trouble", "Activity: the chat stopped")
+
+	v = showWork(t)
+	v.board.Tasks, v.board.Lanes, v.board.Activity, v.board.Steps, v.board.Requests, v.board.Top.Run, v.board.CurrentRunID, v.caps = nil, vm.Lanes{}, nil, vm.Steps{}, nil, "", "", nil
+	v.board.Plan, v.board.Top.Workers, v.board.Top.Reviewing, v.board.Top.State = vm.Plan{}, 0, 0, "READY"
+	return []*showPlaceScene{full, trouble, v.place("activity", "activity-empty", "Activity: nothing happened yet")}
+}
+
+// showTeam is the work of showWork with every engine's figures.
+func showTeam(t *testing.T) *viewStage {
+	v, limits := showWork(t), showLimits(t)
+	v.board.Limits, v.board.Workers = limits.board.Limits, limits.board.Workers
+	v.board.Limits[2], v.board.Limits = v.board.Limits[3], append(v.board.Limits[:2:2], v.board.Limits[3:]...)
+	v.board.Limits[1].OnlyAccount = true
+	v.board.Chat = vm.Chat{Bound: true, InputClear: true, InputKnown: true}
+	v.board.Ready = vm.Readiness{Ready: 5, Total: 5, Checked: v.began.Add(-9 * time.Minute), Checks: []vm.Check{
+		{Mark: "ok", Label: "Marshal", Text: "claude · Opus 5.6 · signed in", Tag: "in use"},
+		{Mark: "ok", Label: "Workers", Text: "claude, codex and agy can build", Tag: "ready"},
+		{Mark: "ok", Label: "Platform", Text: "workers can run here", Tag: "ready"},
+		{Mark: "ok", Label: "Repo", Text: "clean · due-dates", Tag: "ready"},
+		{Mark: "ok", Label: "Browser", Text: "links open by themselves", Tag: "ready"},
+	}, Defaults: [][2]string{{"workers", "claude 2 · codex 1 · agy 1"}, {"fallback", "codex"}, {"review", "other provider"}, {"approval", "you: architecture and merge"}}}
+	v.caps = append(v.caps, limits.caps...)
+	return v
+}
+
+func showTeams(t *testing.T) []*showPlaceScene {
+	v := showTeam(t)
+	v.caps = append(v.caps, showCap("team/session.import.request", "team", "0123456789abcdef"), showCap("team/session.import.request", "team", "fedcba9876543210"))
+	full := v.place("team", "team", "Team: two build, one reviews")
+	// What the server should say about an earlier session: see "about".
+	for i := range full.Steps {
+		if raw := full.Steps[i].Frame["settingsActions"]; raw != nil {
+			var actions map[string]any
+			if err := json.Unmarshal(raw, &actions); err != nil {
+				t.Fatal(err)
+			}
+			for _, c := range actions["capabilities"].([]any) {
+				c := c.(map[string]any)
+				switch c["target"].(map[string]any)["id"] {
+				case "0123456789abcdef":
+					c["about"] = map[string]any{"provider": "claude", "sessions": 14, "last": v.began.Add(-20 * time.Hour)}
+				case "fedcba9876543210":
+					c["about"] = map[string]any{"provider": "codex", "sessions": 3, "last": v.began.Add(-9 * 24 * time.Hour)}
+				}
+			}
+			full.Steps[i].Frame["settingsActions"], _ = json.Marshal(actions)
+		}
+	}
+
+	v = showTeam(t)
+	claude, codex := &v.board.Limits[0], &v.board.Limits[1]
+	claude.Rows = []vm.LimitRow{v.window("5h", 14, 65*time.Minute, true), v.window("weekly", 52, 3*24*time.Hour, false)}
+	codex.State, codex.Reason = vm.LimitOut, "its weekly limit is used up"
+	codex.Rows = []vm.LimitRow{v.window("5h", 44, 3*time.Hour, false), v.window("weekly", 0, 53*time.Hour, true)}
+	v.board.Limits = v.board.Limits[:2]
+	v.board.Workers[2].SignedIn, v.board.Workers[2].Facts, v.board.Workers[2].Tag = false, nil, "not signed in"
+	v.board.Lanes.Items[1].Stale, v.board.Lanes.Items[1].LastSignal = true, 3*time.Minute
+	v.board.Marshal.ChatBound, v.board.Marshal.InUse, v.board.Marshal.ContextPct = false, false, 88
+	v.board.Marshal.Doing = "waiting for your next order"
+	v.board.Chat = vm.Chat{InputKnown: true}
+	v.board.Ready.Ready = 3
+	v.board.Ready.Checks[1] = vm.Check{Mark: "warn", Label: "Workers", Text: "agy is installed but not signed in", Tag: "action"}
+	v.board.Ready.Checks[3] = vm.Check{Mark: "bad", Label: "Repo", Text: "the disk is full, nothing can be saved", Tag: "action"}
+	v.caps = slices.DeleteFunc(v.caps, func(c SettingCapability) bool { return c.Op == "team/provider.verify" && c.Target.ID != "claude" })
+	v.caps = append(v.caps, showProvider("team/provider.signin.start", "agy"), showProvider("team/provider.route-around", "codex"))
+	trouble := v.place("team", "team-trouble", "Team: one is out, one needs you, one is quiet")
+
+	v = showTeam(t)
+	v.board.Limits, v.board.Workers, v.board.Marshal, v.board.Lanes, v.board.Ready, v.caps = nil, nil, vm.Marshal{}, vm.Lanes{}, vm.Readiness{}, nil
+	return []*showPlaceScene{full, trouble, v.place("team", "team-empty", "Team: no engine found")}
+}
+
+// showReports hold what the report form reads. The showroom itself answers
+// Preview and Submit.
+func showReports(t *testing.T) []*showPlaceScene {
+	keep := func(s *showPlaceScene, path string, code int, body any) {
+		raw, err := json.Marshal(body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if s.Reads == nil {
+			s.Reads = map[string]showRead{}
+		}
+		s.Reads[path] = showRead{Code: code, Body: raw}
+	}
+	scene := func(view, id, title string, past ...reportbuild.ProblemOutcome) *showPlaceScene {
+		v := showWork(t)
+		crash, counts := showCap("team/crash-reports.choose", "team", "crash-reports"), showCap("team/telemetry.choose", "team", "telemetry")
+		crash.Values, counts.Values = []string{"always", "never", "ask"}, []string{"keep", "off"}
+		v.caps = append(v.caps, crash, counts)
+		s := v.place(view, id, title)
+		for i := range past {
+			past[i].At = v.began.Add(-time.Duration(3+i*50) * time.Hour).Format(time.RFC3339)
+		}
+		keep(s, "/api/report/results", http.StatusOK, map[string]any{"results": append([]reportbuild.ProblemOutcome{}, past...)})
+		view_ := ReportView{ID: "MR-ABCDEFGH", FileName: "marshal-report-MR-ABCDEFGH.md", Public: true, Issue: "https://github.com/Zen1th53/marshal/issues/new?title=Problem",
+			Summary: []ReportField{{"Marshal", "1.1.0 (default)"}, {"System", "darwin/arm64"}, {"Mode", "Manual"}, {"Engines", "Claude 2.1.212 · Codex 0.148.0 · Antigravity 1.9.3"}, {"Last error", "none"}},
+			Check:   []string{"A folder name in line 14 may say who you are"},
+			Text:    "# Marshal problem report MR-ABCDEFGH\n\n- Marshal 1.1.0 (default)\n- darwin/arm64\n- Mode: Manual\n\n## Engines\n\n- Claude 2.1.212, signed in\n- Codex 0.148.0, signed in\n- Antigravity 1.9.3, signed in\n\n## Last events\n\n- npm test failed 3 times in <project>/web\n- the chat was restarted once\n"}
+		if !validReportView(view_) {
+			t.Fatal("the report of the showroom is not one the page is given")
+		}
+		keep(s, "/api/report", http.StatusOK, view_)
+		return s
+	}
+	sent := reportbuild.ProblemOutcome{ID: "MR-QRSTUVWX", State: reportbuild.ProblemStateSent, Line: "Sent — MR-QRSTUVWX"}
+	saved := reportbuild.ProblemOutcome{ID: "MR-JKLMNPQR", State: reportbuild.ProblemStateSaved, Queued: true, Line: "Saved on this computer, not sent (offline) — MR-JKLMNPQR"}
+	failed := scene("report", "report-failed", "Report: Marshal cannot prepare it")
+	keep(failed, "/api/report/results", http.StatusServiceUnavailable, map[string]any{"text": "Not available."})
+	keep(failed, "/api/report", http.StatusServiceUnavailable, map[string]any{"text": "The report could not be built; run marshal report in a terminal."})
+	return []*showPlaceScene{scene("report", "report", "Report: a new one"),
+		scene("report/MR-ABCDEFGH", "report-failure", "Report: about one failure"),
+		scene("report", "report-kept", "Report: earlier ones, and this computer is offline", saved, sent), failed}
+}
+
 func TestShowroomPlaces(t *testing.T) {
 	out := os.Getenv("MARSHAL_SHOWROOM_OUT")
 	if out == "" {
 		t.Skip("MARSHAL_SHOWROOM_OUT names the folder to write to")
 	}
-	for _, scene := range append(showArchitectures(t), showMemoryScenes(t)...) {
+	for _, scene := range slices.Concat(showArchitectures(t), showMemoryScenes(t), showActivities(t), showTeams(t), showReports(t)) {
 		data, err := json.Marshal(scene)
 		if err != nil {
 			t.Fatal(err)

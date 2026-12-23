@@ -5,6 +5,7 @@
 //   GET /api/memory?view=&category=&q=&after=&limit=   GET /api/memory/record?id=
 //   memory/confirm, memory/edit, memory/reject, memory/tombstone
 import {make, press, drawing, plural, capital, ago, moment, mark, heading, choices, rows, scene, waiting, drawer} from "./console-places.js";
+import {engineName} from "./console-engines.js";
 
 const bodyMax = 16384, titleMax = 256, reasonMax = 2000;
 const kinds = {
@@ -30,7 +31,7 @@ const art = () => drawing("0 0 460 190", [
   "M250 108h150a10 10 0 0110 10v24a10 10 0 01-10 10H250a10 10 0 01-10-10v-24a10 10 0 0110-10zM258 124h96M258 136h60"], "pl-art");
 
 export function mountConsoleView(slot, board) {
-  const root = make("div", "pl-root me-root");
+  const root = make("div", "cv pl-root me-root");
   slot.append(root);
   const head = heading(root, "Memory");
   const search = make("input", "", null, {type: "search", "aria-label": "Search memory", placeholder: "Search memory", autocomplete: "off", spellcheck: "false"});
@@ -197,7 +198,7 @@ export function mountConsoleView(slot, board) {
         box.append(make("p", "", "Nothing here fits."), press("Show everything in use", () => { view = "active"; category = query = search.value = ""; load(); }, "pl-edge"));
         return box;
       }
-      const box = make("section", "me-group", null, {"aria-label": g.name}), top = make("header");
+      const box = make("section", "me-group pl-group", null, {"aria-label": g.name}), top = make("header");
       top.append(make("h2", "", g.name), make("p"));
       box.append(top, make("div", "me-cards"));
       if (g.id === "waits") box.onpointerleave = release;
@@ -226,7 +227,7 @@ export function mountConsoleView(slot, board) {
     top.children[0].textContent = e.title || e.id;
     top.children[1].textContent = e.snippet || "";
     const who = provider(e);
-    node.querySelector(".me-from").textContent = [waits ? kinds[e.category]?.[1] || "Note" : state.id === "past" ? state.text : who, e.corrects ? "corrects an earlier rule" : "", ago(e.updatedAt, board.now())].filter(Boolean).join(" · ");
+    node.querySelector(".me-from").textContent = [waits ? kinds[e.category]?.[1] || "Note" : state.id === "past" ? state.text : engineName(who), e.corrects ? "corrects an earlier rule" : "", ago(e.updatedAt, board.now())].filter(Boolean).join(" · ");
     const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? [e.revision, !!may(e, "confirm"), !!may(e, "reject"), !!may(e, "tombstone")].join() : "";
     if (acts.dataset.key === key) return;
     acts.dataset.key = key;
@@ -310,7 +311,7 @@ export function mountConsoleView(slot, board) {
     const steps = [], step = (at, text, who) => { if (at) steps.push({at, text, who}); };
     const line = ({at, text, who}) => { const li = make("li"); if (who) li.append(mark({provider: who})); else li.append(make("i")); const words = make("div"); words.append(make("b", "", text), make("span", "", moment(at) + " · " + ago(at, board.now()))); li.append(words); way.append(li); };
     const who = provider(rec);
-    step(rec.observedAt || rec.createdAt, (who ? capital(who) + " noticed it" : rec.sourceKind === "owner" ? "You said it" : "Marshal noticed it") + (rec.sourceReference ? ": " + rec.sourceReference : ""), who);
+    step(rec.observedAt || rec.createdAt, (who ? engineName(who) + " noticed it" : rec.sourceKind === "owner" ? "You said it" : "Marshal noticed it") + (rec.sourceReference ? ": " + rec.sourceReference : ""), who);
     step(rec.lastVerifiedAt, "Checked against the project");
     if (rec.confirmedBy) step(rec.updatedAt, rec.confirmedBy === "owner" ? "You confirmed it" : "Confirmed by " + rec.confirmedBy);
     if (rec.tombstoneReason) step(rec.updatedAt, "Forgotten: " + rec.tombstoneReason);

@@ -28,6 +28,6 @@ export function engineMark(el, {provider, model, level, activity = "idle"} = {})
 const wanted = new WeakMap();
 function living(el, look, tries) {
   if (wanted.get(el) !== look) return;
-  if (globalThis.MarshalParticles || !tries) return globalThis.consoleLiving?.model(el, look);
+  if (globalThis.MarshalParticles || !tries) return globalThis.consoleLiving?.worker(el, look); // TEMP W4A: model() is gone
   setTimeout(living, 400, el, look, tries - 1).unref?.();
 }

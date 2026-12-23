@@ -18,7 +18,7 @@
 #console-shell :is(.ca-nav,.ca-root) :is(button,input,textarea) {
   min-width:44px; min-height:44px; max-width:100%; box-sizing:border-box; padding:0 14px;
   background:transparent; color:var(--muted); border:1px solid transparent;
-  border-radius:var(--radius-md); font:500 13.5px/1.3 var(--sans); white-space:normal;
+  border-radius:var(--radius-sm); font:500 13px/1.3 var(--mono); white-space:normal;
 }
 #console-shell .ca-root button { cursor:pointer; }
 #console-shell .ca-root button:disabled { cursor:default; opacity:.5; }
@@ -34,7 +34,7 @@
 /* words and verdict */
 #console-shell .ca-head { display:flex; align-items:center; gap:12px 20px; min-height:48px; margin:0 0 14px; }
 #console-shell .ca-words { flex:1; min-width:0; }
-#console-shell .ca-title { font:600 22px/1.2 var(--sans); letter-spacing:-.02em; margin:0; }
+#console-shell .ca-title { font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em; margin:0; }
 #console-shell .ca-line { margin:4px 0 0; color:var(--muted); font-size:14px; }
 #console-shell .ca-line:empty { display:none; }
 #console-shell .ca-verdict { display:flex; align-items:center; gap:6px; }

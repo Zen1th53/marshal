@@ -244,6 +244,40 @@
       .replace("<script>", () => start + "<script>");
   };
 
+  // TEMP W4A: the report form. What looks private is taken out, as the server
+  // does it, and a token is good for one press.
+  let letter = null;
+  function reportPreview(body) {
+    if (scene.id === "report-failed") return soon({text: "The report could not be prepared. Try it again in a moment."}, 503, 700);
+    const removed = {secrets: 0, paths: 0, names: 0};
+    const clean = text => text.replace(/\b(?:sk|ghp|xox\w)[-_][\w-]{8,}/g, () => { removed.secrets++; return "<secret>"; })
+      .replace(/(?:\/Users|\/home)\/[^\s"':]+/g, () => { removed.paths++; return "<path>"; }).replace(/[\w.]+@[\w.]+\w/g, () => { removed.names++; return "<name>"; });
+    const id = "MR-" + Array.from({length: 8}, () => "ABCDEFGHJKLMNPQRSTUVWXYZ"[Math.floor(Math.random() * 24)]).join("");
+    const words = {id, summary: clean(body.summary), details: clean(body.details), contact: body.contact, security: body.security, version: "1.1.0"};
+    const report = body.attach ? scene.reads["/api/report"].body.text : "";
+    letter = {token: "synthetic-token-" + Math.random(), id};
+    return soon({token: letter.token, id, removed, notes: [], line: "", public: true, issue: body.security ? "" : "https://github.com/Zen1th53/marshal/issues/new?title=Problem",
+      body: JSON.stringify({...words, report}),
+      text: "Report id: " + id + "\nKind: manual · Marshal 1.1.0 (default) · darwin/arm64\nSecurity problem: " + (body.security ? "yes" : "no") + "\nSummary: " + words.summary + "\nContact: " + (words.contact || "(none)") +
+        "\n\n----- details -----\n" + (words.details || "(none)") + "\n----- end of details -----\n\n" + (report ? "----- attached report -----\n" + report + "----- end of attached report -----\n" : "No generated report attached.\n")}, 200, 700);
+  }
+  function reportSend(body) {
+    if (!letter || body.token !== letter.token) return soon({text: "Preview the report again, then press Submit."}, 409);
+    const off = scene.id === "report-kept", id = letter.id;
+    letter = null;
+    const out = {id, state: off ? "saved" : "sent", queued: off, line: off ? "Saved on this computer, not sent (offline) — " + id : "Sent — " + id, at: new Date().toISOString()};
+    scene.reads["/api/report/results"].body.results.unshift(out);
+    return soon(out, 200, 800);
+  }
+  // What an action on an engine or an earlier session answers.
+  function teamDid(op, id) {
+    const c = frame.settingsActions.capabilities.findIndex(x => x.op === op && x.target.id === id), name = {claude: "Claude", codex: "Codex", agy: "Antigravity"}[id] || id;
+    if (op === "team/session.import.request" || op === "team/provider.route-around" || op.endsWith(".choose")) { frame.settingsActions.capabilities.splice(c, 1); setTimeout(send, 90); }
+    return {"team/provider.verify": name + " answered: it is signed in and ready.", "team/provider.route-around": "Its waiting tasks went to Claude.",
+      "team/provider.signin.start": "To sign in to " + id + ", type  marshal " + id + " login  in a terminal in this project's folder. Marshal checks " + id + " again when it ends.",
+      "team/session.import.request": "Asked for your permission to read it. Nothing was read yet."}[op] || "Your choice is saved.";
+  }
+
   // ---- the server's answers
   const json = (body, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), {status, headers: {"Content-Type": "application/json"}});
   const soon = (body, status, ms = 60) => new Promise(done => setTimeout(() => done(json(body, status)), ms));
@@ -316,6 +350,10 @@
     if (key === "console-display") {
       display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
       send();
+    } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) { // TEMP W4A
+      const receipt = {requestId: body.requestId, status: "applied", result: teamDid(body.op, body.target.id), effects: []};
+      receipts.set(body.requestId, receipt);
+      return soon(receipt, 200, 260);
     } else if (body.op.startsWith("memory/")) { // TEMP W4A
       const receipt = {requestId: body.requestId, status: "applied", result: memoryDid(body.op, body.payload), effects: []};
       receipts.set(body.requestId, receipt);
@@ -405,6 +443,8 @@
       const text = Object.values(scene.diffs || {})[0];
       return text ? soon({text}) : refused("Nothing was kept.");
     }
+    case "/api/report/preview": return reportPreview(body); // TEMP W4A
+    case "/api/report/send": return reportSend(body); // TEMP W4A
     case "/api/worker-output": return workerOutput(at.searchParams);
     case "/api/diff-sources": return soon({sources: []});
     }

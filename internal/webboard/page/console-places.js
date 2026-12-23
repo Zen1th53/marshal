@@ -1,7 +1,7 @@
 // What the views Memory, Activity, Team and Report share: the words above a
 // view, a list that keeps its rows between two frames, the states without
 // content, and the mark of a model.
-import "./console-living.js";
+import {engineMark} from "./console-engines.js";
 
 export function make(tag, cls, text, attrs) {
   const node = document.createElement(tag);
@@ -54,16 +54,12 @@ export function moment(iso) {
   return at > 0 ? new Date(at).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
 }
 
-// The one place that draws which model or provider somebody is.
-const glyphs = {claude: "✳", codex: "⬡", agy: "◆", opencode: "●"};
+// Which model or engine somebody is, drawn as every working view draws it.
 export function mark(look, cls = "") {
-  const node = make("span", "pl-mark " + cls, null, {"aria-hidden": "true", "data-provider": look.provider || ""});
-  node.append(make("span", "pl-glyph", look.glyph || glyphs[look.provider] || "·"), make("span", "pl-live"));
-  live(node, look);
-  return node;
-}
-export function live(node, look) {
-  globalThis.consoleLiving?.worker(node.querySelector(".pl-live"), {provider: look.provider, model: look.model || look.provider || "", level: look.level || "medium", activity: look.activity || "idle"});
+  const el = make("i");
+  engineMark(el, look);
+  if (cls) el.classList.add(cls);
+  return el;
 }
 
 // The words above a view. tools holds its search and choices, side its button.
@@ -83,17 +79,36 @@ export function heading(root, title) {
 }
 
 // One of several: the chosen one is pressed, a count stands beside its name.
+// A button that stays is never replaced: a frame may come while it is pressed.
+const picks = new WeakMap();
 export function choices(host, label, items, chosen, pick) {
-  const old = host.querySelector?.('[aria-label="' + label + '"]');
-  const focused = old?.contains(document.activeElement) ? document.activeElement.dataset.id : null;
-  const box = old || make("div", "pl-choices", null, {role: "group", "aria-label": label});
-  box.replaceChildren(...items.map(({id, name, count, tone}) => {
-    const item = press(name, () => pick(id), tone ? "pl-" + tone : "", {"aria-pressed": String(id === chosen), "data-id": id});
-    if (count) item.append(make("span", "pl-count", String(count)));
+  let box = [...host.children].find(n => n.getAttribute("aria-label") === label);
+  if (!box) {
+    box = make("div", "pl-choices", null, {role: "group", "aria-label": label});
+    host.append(box);
+  }
+  picks.set(box, pick);
+  const old = new Map([...box.children].map(n => [n.dataset.id, n]));
+  const wanted = items.map(({id, name, count, tone, provider}) => {
+    let item = old.get(id);
+    if (!item) {
+      item = press(null, () => picks.get(box)(id), "cv-filter", {"data-id": id});
+      if (provider) item.append(mark({provider}));
+      item.append(make("span"), make("small"));
+    }
+    item.setAttribute("aria-pressed", String(id === chosen));
+    item.dataset.tone = tone || "";
+    const [word, number] = [...item.children].slice(-2);
+    if (word.textContent !== name) word.textContent = name;
+    const figure = count ? String(count) : "";
+    if (number.textContent !== figure) number.textContent = figure;
     return item;
-  }));
-  if (!old) host.append(box);
-  if (focused !== null) [...box.children].find(n => n.dataset.id === focused)?.focus();
+  });
+  if (wanted.length !== box.children.length || wanted.some((n, i) => n !== box.children[i])) {
+    const focused = box.contains(document.activeElement) && document.activeElement;
+    box.replaceChildren(...wanted);
+    if (focused && focused.isConnected) focused.focus({preventScroll: true});
+  }
   return box;
 }
 
