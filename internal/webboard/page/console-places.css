@@ -1,0 +1,82 @@
+/* What the views Memory, Activity, Team and Report share. Headings, buttons, filters
+   and marks are the working views' own (cv-, console-tasks.css). */
+@keyframes pl-arrive { from { opacity:0; transform:translateY(8px); } }
+@keyframes pl-appear { from { opacity:0; } }
+@keyframes pl-slide { from { opacity:0; transform:translateX(48px); } }
+@keyframes pl-breathe { 50% { opacity:.45; } }
+#console-shell .pl-root { position:relative; }
+#console-shell .pl-root h1:focus { outline:none; }
+#console-shell .pl-root button:where(:not(.cv-filter,.pl-plain)), #console-shell .pl-root a.pl-button {
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:36px; margin:0; padding:0 13px; border:1px solid var(--line); border-radius:var(--radius-sm);
+  color:var(--muted); font:500 13px/1.3 var(--mono); text-align:center; text-decoration:none; cursor:pointer;
+}
+#console-shell .pl-root :is(button,a).pl-edge { color:var(--text); border-color:var(--control-edge); }
+#console-shell .pl-root :is(button,a).pl-main { color:var(--bg); background:var(--text); border-color:var(--text); }
+#console-shell .pl-root button:disabled { opacity:.55; cursor:default; }
+#console-shell .pl-root button.pl-word { min-height:28px; padding:0; border:0; color:var(--muted); font:12px/1.5 var(--mono); text-decoration:underline; text-decoration-color:var(--control-edge); text-underline-offset:4px; }
+#console-shell .pl-root :is(input,textarea) {
+  width:100%; min-height:40px; margin:0; padding:9px 12px; color:var(--text); background:var(--panel); border:1px solid var(--control-edge); border-radius:var(--radius-sm); font:14px/1.5 var(--sans);
+}
+#console-shell .pl-root textarea { display:block; resize:vertical; }
+#console-shell .pl-root ::placeholder { color:var(--muted); opacity:1; }
+#console-shell .pl-root summary { display:flex; align-items:center; min-height:36px; color:var(--muted); font:12px/1.5 var(--mono); cursor:pointer; }
+#console-shell .pl-root summary::before { content:"›"; width:14px; }
+#console-shell .pl-root details[open] > summary::before { transform:rotate(90deg) translateX(-3px); transform-origin:30% 50%; }
+
+#console-shell .pl-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px 20px; }
+#console-shell .pl-words { flex:1; }
+#console-shell .pl-line { margin-top:6px; color:var(--muted); text-wrap:pretty; }
+#console-shell .pl-line:empty, #console-shell .pl-tools:empty { display:none; }
+#console-shell .pl-side { display:flex; align-items:center; gap:8px; padding-top:4px; }
+#console-shell .pl-tools { display:grid; gap:4px; margin-top:18px; }
+#console-shell .pl-search { max-width:340px; margin-bottom:6px; }
+#console-shell .pl-choices { display:flex; flex-wrap:wrap; gap:2px; margin-left:-9px; }
+#console-shell .pl-root .cv-filter[data-tone="warn"] small { color:var(--warn); opacity:1; }
+#console-shell .pl-root .cv-filter[data-tone="bad"] small { color:var(--bad); opacity:1; }
+
+#console-shell .pl-band { position:relative; display:flex; align-items:center; flex-wrap:wrap; gap:6px 14px; margin-top:18px; padding:10px 0 10px 14px; border-left:2px solid var(--warn); font-size:14px; }
+#console-shell .pl-band p { flex:1 1 280px; }
+#console-shell .pl-group { padding-top:28px; }
+#console-shell .pl-group > header { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 14px; padding-bottom:7px; border-bottom:1px solid var(--line); }
+#console-shell .pl-group > header p { color:var(--muted); font-size:13px; }
+#console-shell .pl-light { position:relative; }
+#console-shell .pl-light::before { content:""; position:absolute; left:-12px; top:0; bottom:0; width:2px; border-radius:2px; background:var(--light,var(--accent)); }
+
+/* one thing of the view, over it */
+#console-shell .pl-drawer {
+  position:fixed; z-index:8; right:0; top:0; bottom:45px; width:min(440px,100%); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  background:var(--panel); border-left:1px solid var(--line); box-shadow:var(--float);
+}
+#console-shell .pl-inside { padding:22px 24px 32px; }
+#console-shell .pl-root button.pl-close { position:sticky; z-index:1; float:right; top:12px; width:36px; margin:12px 12px 0 0; padding:0; border-color:transparent; font-size:19px; background:var(--panel); }
+
+/* nothing to show */
+#console-shell .pl-scene { max-width:520px; padding:7vh 0 0; color:var(--muted); }
+#console-shell .pl-root .pl-scene h2 { margin-bottom:4px; color:var(--text); font:600 19px/1.4 var(--sans); letter-spacing:-.02em; text-transform:none; }
+#console-shell .pl-scene p { margin-bottom:18px; }
+#console-shell .pl-art { display:block; width:min(420px,100%); margin:0 0 26px; fill:none; stroke:var(--control-edge); stroke-width:1.3; stroke-linecap:round; stroke-linejoin:round; }
+#console-shell .pl-waiting { display:grid; gap:0; margin-top:26px; }
+#console-shell .pl-waiting i { height:76px; border-top:1px solid var(--line); background:linear-gradient(var(--chosen) 0 0) 0 18px/38% 11px no-repeat, linear-gradient(var(--hover) 0 0) 0 42px/72% 9px no-repeat; }
+
+@media (hover:hover) {
+  #console-shell .pl-root :is(button:where(:not(.cv-filter,.pl-plain)):enabled,a.pl-button):hover { color:var(--text); border-color:var(--accent); }
+  #console-shell .pl-root :is(button:enabled,a).pl-main:hover { color:var(--bg); }
+}
+@media (max-width:719px) {
+  #console-shell .pl-root :is(button,a.pl-button,summary) { min-height:44px; }
+  #console-shell .pl-head { flex-wrap:wrap; }
+  #console-shell .pl-search { max-width:none; }
+  #console-shell .pl-choices { flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; }
+  #console-shell .pl-choices button { flex:none; }
+  #console-shell .pl-drawer { width:100%; border-left:0; }
+  #console-shell .pl-root button.pl-close { width:44px; }
+}
+@media (prefers-reduced-motion:no-preference) {
+  #console-shell .pl-new { animation:pl-arrive var(--motion-slow) var(--motion-arrive) calc(var(--at,0) * 24ms) backwards; }
+  #console-shell [data-leaving] { opacity:0; transform:scale(.98); transition:opacity var(--motion-base) var(--motion-soft), transform var(--motion-base) var(--motion-soft); }
+  #console-shell .pl-drawer { animation:pl-slide var(--motion-slow) var(--motion-arrive); }
+  #console-shell :is(.pl-band,.pl-scene) { animation:pl-arrive var(--motion-panel) var(--motion-arrive) backwards; }
+  #console-shell .pl-art path { animation:pl-appear var(--motion-slow) var(--motion-soft) calc(var(--at,0) * 60ms) backwards; }
+  #console-shell .pl-waiting i { animation:pl-breathe 1.8s ease-in-out calc(var(--at,0) * 110ms) infinite; }
+  #console-shell .pl-root button:where(:not(.cv-filter,.pl-plain)):enabled:active { transform:scale(.97); }
+}
