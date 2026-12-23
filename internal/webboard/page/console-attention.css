@@ -213,6 +213,9 @@
   min-height: 0;
   max-height: max-content;
 }
+/* A short conversation leaves room below it. The card stands on the message box
+   there too, so that its answers keep their place when it grows. */
+#console-shell .console-scroll:has(#console-attention .ca-card) #console-attention { margin-top: auto; }
 /* A phone keeps room to read next to the card, more in Auto, where the goal
    above it fills the first screen anyway. */
 @media (max-width: 640px) {
