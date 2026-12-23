@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"regexp"
 	"slices"
@@ -1599,11 +1600,18 @@ func (w *Workspace) releaseWorkModeHold() {
 // chooseWorkMode saves the owner's first-start choice through the same
 // settings path as /marshal settings work-mode.
 func (w *Workspace) chooseWorkMode(ctx context.Context, mode string) {
+	w.saveWorkMode(ctx, mode, true)
+}
+
+func (w *Workspace) saveWorkMode(ctx context.Context, mode string, first bool) {
 	// Save the choice before another Board key can answer the same prompt.
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()
 	label := "/marshal settings work-mode " + mode
-	reply, err := w.applyMarshalSettings(ctx, []string{"work-mode", mode}, true)
+	reply, err := w.applyMarshalSettings(ctx, []string{"work-mode", mode}, first)
+	if errors.Is(err, marshal.ErrWorkModeLocked) {
+		err = plainSentence("Work mode is fixed for this goal. Finish or close it to choose a mode for the next goal.", err)
+	}
 	w.recordCommandResult(label, reply, err)
 	if err == nil {
 		w.addNote(reply, false)

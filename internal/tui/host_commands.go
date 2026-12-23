@@ -253,7 +253,7 @@ func (w *Workspace) pressForClient(ctx context.Context, p hostCardPress) (text s
 		recheckSignIns(w.runtime)
 		return "", nil
 	}
-	if p.Kind == pressPause && p.Choice == "pause/continue" {
+	if p.Kind == pressPause && (p.Choice == "pause/continue" || strings.HasPrefix(p.Choice, "pause/check-")) {
 		return w.continuePauseForClient(ctx, p)
 	}
 	done := make(chan struct{})
@@ -407,9 +407,17 @@ func (w *Workspace) continuePauseForClient(ctx context.Context, p hostCardPress)
 	if !ok || pauseRevision(z) != p.Revision {
 		return "", errCardGone
 	}
+	if strings.HasPrefix(p.Choice, "pause/check-") {
+		if err := w.choosePauseChecker(ctx, z, p.Choice); err != nil {
+			return "", err
+		}
+	}
 	if z.wait {
 		w.armQuotaResume(context.Background(), z.until)
 		return "No provider has limit left yet: the run resumes as soon as one has, the work stays saved.", nil
+	}
+	if z.needsReworkPlan() {
+		return w.continueRework(ctx, z)
 	}
 	stop := z.enter
 	if stop.action == marshal.PauseUsePlan && stop.amendment.PlanID == "" {

@@ -213,6 +213,7 @@ func Catalogue() []Descriptor {
 			rows[i].Help = "Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room."
 		}
 		if rows[i].Key == "final-provider" {
+			rows[i].Applies = "to the next final check, including a retry in this run"
 			rows[i].Default = "any"
 			rows[i].Help = "Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding."
 		}

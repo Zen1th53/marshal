@@ -192,7 +192,7 @@ func (s *MarshalService) approveReservedMerge(ctx context.Context, runID, taskID
 	if s.ReservedMergeRequest != nil {
 		s.ReservedMergeRequest(ctx, runID, taskID, revision, t.ResultCommit, reserved)
 	}
-	return errors.New("reserved governance changes require explicit operator popup approval")
+	return errors.New("reserved governance changes require explicit owner approval on the card")
 }
 
 // Operational records under .marshal change during normal work. Only governing

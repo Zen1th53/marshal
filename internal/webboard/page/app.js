@@ -774,7 +774,7 @@
     }
     var out = [], choices = d && (d.kind === "ask" || d.kind === "guard");
     keys.forEach(function (k) {
-      if (terminalOnly[k.key] && !choices || p && p.kind !== "safety" && k.key === "x") return;
+      if (terminalOnly[k.key] && !choices || p && p.kind !== "safety" && p.kind !== "rework" && k.key === "x") return;
       if (d && d.kind === "inbox" && k.key === "⏎") return; // details: the terminal's inspector
       out.push({ key: k.key, label: cap(k.label), local: k.key === "k" && !choices && !!d && (d.kind === "architecture" || d.kind === "plan") });
     });
@@ -993,8 +993,9 @@
     prim.hidden = false;
     bs.forEach(function (b, i) {
       var safetyStop = p && p.kind === "safety" && b.key === "x";
-      var confirmStop = safetyStop && armedSafetyStop === cardID;
-      var label = safetyStop ? (confirmStop ? "Confirm stop at safety limit" : "Stop at safety limit") : b.label;
+      var reworkStop = p && p.kind === "rework" && b.key === "x";
+      var confirmStop = (safetyStop || reworkStop) && armedSafetyStop === cardID;
+      var label = safetyStop ? (confirmStop ? "Confirm stop at safety limit" : "Stop at safety limit") : reworkStop && confirmStop ? "Confirm stop" : b.label;
       var go = function () {
         if (b.section) { location.hash = "#" + b.section; return; }
         if (b.choice && b.choice.id === "architecture.open" && ((f.review && !f.review.readOnly) || arvHanded)) {
@@ -1005,7 +1006,8 @@
         if (b.local) { location.hash = "#home"; openComposer(d && d.kind === "architecture" ? "run/architecture.comment" : d && d.kind === "plan" ? "run/plan.comment" : "run/chat.send"); feedback("wait", "Write what to change in \"Tell the Marshal\" and press Send."); return; }
         if (b.choice && b.choice.id === "requirements.edit") { editing = { line: "", text: "" }; sigs.card = ""; render(frame); return; }
         if (b.choice) { armedSafetyStop = null; decide(b.choice, null, null, f); return; }
-        if (safetyStop && !confirmStop) {
+        if (p && p.kind === "rework" && b.key === "t") { openComposer(); return; }
+        if ((safetyStop || reworkStop) && !confirmStop) {
           armedSafetyStop = cardID;
           render(frame);
           setTimeout(function () {
@@ -1014,7 +1016,7 @@
           return;
         }
         armedSafetyStop = null;
-        var op = safetyStop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[b.key];
+        var op = safetyStop || reworkStop ? "pause/stop" : /^[1-4]$/.test(b.key) ? "pause/check-" + b.key : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", k: "pause/drop-task", b: "pause/keep"}[b.key];
         if (!f.paused || !op) { feedback("bad", "Refresh the page and choose a named action."); return; }
         if (op === "pause/drop-task") {
           confirmStep = { choice: op, value: "", binding: cardBinding(f), prompt: label + "?" };
@@ -2510,7 +2512,7 @@
     if (wait.merge) {
       var merge = reviewMergeCapability(f, t);
       if (merge) {
-        var button = el("button", "ghost", "Merge on your own checks");
+        var button = el("button", "ghost", "Merge without a review");
         button.type = "button";
         button.onclick = function () { (preview || previewSetting)(newWorkRequest(merge, {}), button); };
         box.appendChild(button);

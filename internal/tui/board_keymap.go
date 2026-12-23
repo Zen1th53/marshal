@@ -944,6 +944,11 @@ func (w *Workspace) focusedConsoleAttention(event KeyEvent) *consoleAttention {
 }
 
 func (a *consoleAttention) handleFocused(event KeyEvent) bool {
+	// Releasing the button that opened the reason editor is part of
+	// the same click. It must not cancel the pending answer.
+	if event.Type == KeyMouse && event.MouseRelease && a.dock.Target().Kind == decisionInbox && a.dock.Answering() {
+		return true
+	}
 	target := a.dock.Target()
 	// Stop, status editing, Tab, chords and function keys stay with
 	// the shell. A reserved key cancels any pending card answer.

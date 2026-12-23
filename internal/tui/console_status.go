@@ -475,6 +475,11 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
 	status.Open = status.Open && home.Keys
+	if !home.Asking && !status.Open && !listing && !b.Top.ChooseWorkMode && c.actor == "owner" {
+		status.ModeCells = func(start, end int) {
+			v.hit(boardHit{kind: hitConsoleMode, row: rows - 1, x0: 6 + start, x1: 6 + end, id: b.Top.WorkMode})
+		}
+	}
 	// The colored line owns the entire last row, including the focus
 	// badge. Use the home callback directly for unstyled output.
 	if home.Plain {
@@ -574,11 +579,39 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
 			lines = renderConsoleBody(home, body, thread)
+			target := a.dock.Target()
+			if !asking && c.actor == "owner" && len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				a.dock.OptionRows(func(row, width int, choice vm.Choice) {
+					if width <= view.Cols-6 && len(choice.Key) == 1 {
+						v.hit(boardHit{kind: hitConsoleAnswer, row: start + row, x0: 4, x1: 4 + width, id: target.Revision, action: rune(choice.Key[0])})
+					}
+				})
+			}
+			if row := a.dock.ReasonRow; row > 0 && !home.Asking && a.dock.Target().Kind == decisionInbox {
+				v.hit(boardHit{kind: hitToolReason, id: a.dock.Target().Revision,
+					row: conversationEnd(lines) + len(a.warning) + row - 1, x0: 4, x1: home.Cols - 2})
+			}
 			if len(lines) >= 3 {
 				start := conversationEnd(lines) + len(a.warning)
 				for row, key := range a.dock.PlannerRows() {
 					c.plannerHits = append(c.plannerHits, boardHit{kind: hitPlanner, row: start + row, x0: 2, x1: cols - 2, id: key, planner: a.dock.Target().Revision})
 				}
+			}
+			if !status.Open && !asking && len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				for _, hit := range a.dock.ReworkRows() {
+					v.hit(boardHit{row: start + hit.Row, x0: 4, x1: 4 + hit.Width, kind: hitRework, id: a.drawn.Revision + ":" + hit.Key})
+				}
+			}
+			if !home.Asking && len(lines) >= 3 && c.actor == "owner" {
+				top := conversationEnd(lines) + len(a.warning)
+				a.dock.ReviewButtons(func(row, width int, answer console.AttentionAnswer) {
+					hit := answer
+					if width <= view.Cols-6 {
+						v.hit(boardHit{kind: hitReviewChoice, row: top + row, x0: 4, x1: 4 + width, review: &hit})
+					}
+				})
 			}
 			lines = afterConversation(lines, card)
 		}

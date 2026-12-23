@@ -137,6 +137,8 @@ type manualTurn struct {
 	// edition): the merge accepts and delivers it.
 	built        bool
 	mergeWarning string
+	unreviewed   string
+	reviewDigest string
 	// returned says, on a build step, that the owner sent the hand-in back
 	// and what he asked for.
 	returned string
@@ -167,6 +169,15 @@ func (t *manualTurn) ask() string {
 		// Said right after "is built" when the line says it; after the line
 		// otherwise (accepted, review advice).
 		line += t.checkSuffix()
+	}
+	if t.unreviewed != "" {
+		if t.broken == "" && t.checkFailed == "" && t.checkAdvice == "" && t.mergeWarning == "" {
+			line = t.task + t.checkSuffix()
+			if t.buildNote != "" {
+				line += " · " + t.buildNote
+			}
+		}
+		return t.unreviewed + " · " + line
 	}
 	if ready && t.step == "merge" && t.task != "" {
 		if marshal.ManualSafeguardsOptional {
@@ -239,6 +250,12 @@ func (t *manualTurn) mergeAction() string {
 
 // label is y's action for the step.
 func (t *manualTurn) label() string {
+	if t.unreviewed != "" && t.broken == "" && t.checkFailed == "" {
+		if t.step == "merge" {
+			return "Merge without a review"
+		}
+		return "Review again"
+	}
 	if t.broken != "" {
 		return "send back or drop " + t.task
 	}
@@ -256,6 +273,9 @@ func (t *manualTurn) label() string {
 
 // waiting is the task row's reason while the step is the owner's.
 func (t *manualTurn) waiting() string {
+	if t.unreviewed != "" {
+		return t.ask()
+	}
 	if t.broken != "" {
 		return t.ask() + ": " + marshal.DoesNotCompileAction(t.task)
 	}
@@ -425,6 +445,10 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 	if turn.task != "" && (turn.step == "merge" || turn.step == "review") {
 		for _, t := range run.Tasks {
 			if t.PlanTaskID == turn.task {
+				if wait := t.PendingReviewWait(app.MarshalReviewAttempt(t)); wait != nil {
+					turn.unreviewed = reviewFailureLine(wait.Description())
+					turn.reviewDigest = app.TaskCommandDigest(t)
+				}
 				if t.OwnerWork != nil {
 					turn.buildNote = t.OwnerWork.LeftOut
 				}
@@ -1011,6 +1035,9 @@ func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 			}
 			if task.State == marshal.Accepted || (marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) {
 				ask := task.PlanTaskID + mergeWaits
+				if wait := task.PendingReviewWait(app.MarshalReviewAttempt(task)); wait != nil {
+					ask = reviewFailureLine(wait.Description()) + " · " + task.PlanTaskID
+				}
 				if line := ownerCheckProblem(task); line != "" {
 					ask += " · " + line
 				}
