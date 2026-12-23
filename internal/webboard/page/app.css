@@ -1009,7 +1009,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-lost > p { margin:0; padding:6px 0; color:var(--warn); font:13px/1.5 var(--sans); font-variant-numeric:tabular-nums; }
 #console-shell #console-retry-now { flex:none; min-height:32px; margin:0 -10px 0 0; padding:0 10px; border:0; border-radius:var(--radius-md); background:none; color:var(--text); font:500 13px/1.5 var(--sans); }
 #console-shell #console-retry-now:hover { background:var(--hover); }
-#console-shell[data-expired] .console-column { padding-top:66px; }
+body.is-expired #console-shell .console-column { padding-top:66px; }
 @media (max-width:719px) { #console-lost { right:8px; } #console-shell[data-section]:not([data-section="chat"]) #console-lost { top:auto; bottom:calc(var(--status-high, 45px) + 8px); } #console-shell #console-retry-now { min-height:44px; } }
 /* The first screen: the question, the box and three ways to begin, in the middle. */
 #console-shell[data-start] #console-chat { flex:0 0 auto; margin-top:auto; overflow:visible; }

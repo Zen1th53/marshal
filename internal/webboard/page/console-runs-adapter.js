@@ -47,6 +47,27 @@ export function mountConsoleRunsAdapter(host, board) {
   });
   host.append(sheet.element);
 
+  // In Manual the workers stand in the conversation too, above the card that
+  // may wait there.
+  const lanes = {view: null, place: null, asked: false};
+  function drawLanes() {
+    const shown = live && frame?.top?.workMode?.toLowerCase() === "manual";
+    if (!shown || !frame.lanes?.items?.length) return lanes.view?.update(shown ? frame : {});
+    if (lanes.view) return lanes.view.update(frame);
+    const card = !lanes.asked && host.ownerDocument?.getElementById?.("console-attention");
+    if (!card) return;
+    lanes.asked = true;
+    import("/console-worker.js").then(module => {
+      if (!live) return;
+      lanes.place = host.ownerDocument.createElement("section");
+      lanes.place.id = "console-lanes";
+      lanes.place.setAttribute("aria-label", "Workers");
+      card.before(lanes.place);
+      lanes.view = module.createLanes(lanes.place, {evGet: path => board.evGet(path)});
+      drawLanes();
+    }).catch(() => { lanes.asked = false; });
+  }
+
   // cancel drops an open that still waits for the run's ID.
   function cancel() { opening++; waiting = null; }
 
@@ -65,11 +86,15 @@ export function mountConsoleRunsAdapter(host, board) {
     // what it last showed; a missing frame closes it.
     update(next, {downAt = 0} = {}) {
       if (!live) return;
-      if (downAt) return sheet.lost?.();
+      if (downAt) {
+        lanes.view?.lost();
+        return sheet.lost?.();
+      }
       if (!next) {
         cancel();
         sheet.sent();
         frame = null;
+        drawLanes();
         return;
       }
       const owner = JSON.stringify([(next.settingsActions || {}).projectId, next.top.project]);
@@ -83,6 +108,7 @@ export function mountConsoleRunsAdapter(host, board) {
       // A finished run keeps its ID after its controls are gone.
       run = runFromFrame(next) || run;
       draw();
+      drawLanes();
     },
     // open shows the sheet under trigger. task undefined opens the first row,
     // "" the folded list, an ID that task. keyboard false is a pointer press.
@@ -125,6 +151,8 @@ export function mountConsoleRunsAdapter(host, board) {
       cancel();
       const focused = sheet.element.contains(sheet.element.ownerDocument.activeElement);
       sheet.dispose();
+      lanes.view?.destroy();
+      lanes.place?.remove();
       return focused;
     }
   };

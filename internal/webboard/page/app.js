@@ -2277,7 +2277,7 @@
           updateConsoleAuto(frame);
         }, function () {
           if (token && !conversationClosed && route.name === "console" && frame?.console?.mode === "auto") {
-            feedback("bad", "Could not load Auto progress. Return to the Board to review the run.");
+            feedback("bad", "Could not load Auto progress. Reload the page to try again.");
           }
         });
       }
@@ -2382,7 +2382,7 @@
         });
       }
       if (attentionFailed) {
-        setText("console-attention", f.console.attention ? "Could not load this card. Return to the Board to review it." : "");
+        setText("console-attention", f.console.attention ? "Could not load this card. Reload the page to try again." : "");
       }
       return;
     }
@@ -2535,8 +2535,6 @@
     setText("console-project", project);
     setText("console-offline", offline.hidden ? "" : lostWords());
     show("console-offline", !offline.hidden);
-    var shell = $("console-shell");
-    if (!token && !offline.hidden) shell.dataset.expired = ""; else delete shell.dataset.expired;
   }
 
   function renderTop(f) {
@@ -7146,6 +7144,7 @@
     l.className = "live " + toneClass(state === "live" ? "ok" : state === "down" ? "bad" : "warn") +
       (downAt && token && retrying ? " live-retry" : "");
     document.body.classList.toggle("is-down", state === "down");
+    document.body.classList.toggle("is-expired", state === "down" && !token);
   }
 
   var retryAt = 0, offlineMessage = "";

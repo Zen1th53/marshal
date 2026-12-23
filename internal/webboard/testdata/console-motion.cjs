@@ -40,7 +40,7 @@ function browser() {
     removeAttribute(k) { delete this.attrs[k]; }
     addEventListener(k, fn) { this.events[k] = fn; }
     contains(n) { return n === this || this.children.some(c => c.contains(n)); }
-    append(...all) { for (const n of all) this.insertBefore(n, null); }
+    append(...all) { for (const n of all) this.insertBefore(typeof n === "string" ? new Text(n) : n, null); }
     appendChild(n) { this.append(n); return n; }
     after(n) { this.parentNode.insertBefore(n, after(this)); }
     insertBefore(n, before) {
@@ -512,10 +512,38 @@ test("sections: a place arrives from its side of the rail, and the mark travels 
   assert.deepEqual(b.take(), []);
 });
 
+test("workers' lanes: a new worker arrives and one that left fades, and nothing moves while it only works", () => {
+  const b = browser();
+  b.context.performance = {now: () => 0};
+  b.Element.prototype.toggleAttribute = function (k, on) { on ? this.setAttribute(k, "") : this.removeAttribute(k); };
+  b.Element.prototype.getAttribute = function (k) { return this.attrs[k] ?? null; };
+  b.Element.prototype.getBoundingClientRect = () => ({top: 0});
+  b.load("console-worker.js", "createLanes");
+  const root = new b.Element("div");
+  b.document.body.append(root);
+  const lanes = b.context.createLanes(root), at = "2026-01-01T10:00:00Z";
+  const frame = (doing, ...ids) => ({tasks: ids.map(id => task(id, "building")), lanes: {items: ids.map(id => ({name: "claude-" + id, task: id, doing, doingSince: at, signal: {state: "alive", at}}))}});
+  lanes.update(frame("edit a.go", "T1"));
+  assert.deepEqual(kinds(b.take()), ["sink 300", "slide 300"]);
+  lanes.update(frame("edit a.go", "T1"));
+  assert.deepEqual(b.take(), [], "the same work again is still");
+  lanes.update(frame("run go test", "T1"));
+  assert.deepEqual(kinds(b.take()), ["sink 220"], "only the new step comes in");
+  lanes.update({tasks: [task("T1", "building")], lanes: {items: []}});
+  assert.deepEqual(kinds(b.take()), ["fade 180"]);
+  b.calm(true);
+  lanes.update(frame("edit b.go", "T2"));
+  assert.deepEqual(b.take(), []);
+  b.calm(false);
+  b.document.hidden = true;
+  lanes.update(frame("edit c.go", "T3"));
+  assert.deepEqual(b.take(), []);
+});
+
 test("endless motion needs a page in view and the system's consent", () => {
   assert.match(page, /if \(document\.hidden\) document\.documentElement\.dataset\.away = "";/);
   assert.match(page, /addEventListener\("visibilitychange", markAway\)/);
-  for (const name of ["app.css", "console-thread.css", "console-runs.css", "console-tasks.css", "console-logs.css", "console-settings.css", "console-composer.css", "console-status.css"]) {
+  for (const name of ["app.css", "console-thread.css", "console-runs.css", "console-worker.css", "console-tasks.css", "console-logs.css", "console-settings.css", "console-composer.css", "console-status.css"]) {
     const css = read(name);
     for (const m of css.matchAll(/^.*animation:[^;]*infinite.*$/gm)) {
       assert.match(m[0], /^\s*:root:not\(\[data-away\]\) /, name);
@@ -528,7 +556,7 @@ test("endless motion needs a page in view and the system's consent", () => {
 
 test("every page file asks before it starts motion, and moves only what is cheap", () => {
   const files = fs.readdirSync("page").filter(name => name.endsWith(".js"));
-  const known = {"app.js": 5, "console-composer.js": 1, "console-logs.js": 1, "console-nav.js": 3, "console-runs.js": 4, "console-settings.js": 1, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 3};
+  const known = {"app.js": 5, "console-composer.js": 1, "console-logs.js": 1, "console-nav.js": 3, "console-runs.js": 4, "console-settings.js": 1, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 3, "console-worker.js": 1};
   for (const name of files) {
     const source = read(name);
     const starts = [...source.matchAll(/\.animate(?:\?\.)?\(/g)];

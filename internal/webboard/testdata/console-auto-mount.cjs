@@ -311,9 +311,9 @@ test("the requirements card of a run paused for a new plan is shown and answered
     await p.enter();
     await p.ready();
     assert.match(p.card().textContent, /Confirm requirements/);
-    assert.equal(p.buttons("confirm all").length, 1);
+    assert.equal(p.buttons("Confirm all").length, 1);
     p.env.post = () => reply({status: "done"});
-    p.button("confirm all").click();
+    p.button("Confirm all").click();
     await p.ready();
     assert.deepEqual([p.posts[0].choice, p.posts[0].token], ["requirements.confirm", "requirements"]);
 
@@ -322,7 +322,7 @@ test("the requirements card of a run paused for a new plan is shown and answered
     f.console = {...f.console, run: "working"};
     p.show();
     await p.ready();
-    assert.equal(p.buttons("confirm all").length, 0);
+    assert.equal(p.buttons("Confirm all").length, 0);
   }
 });
 

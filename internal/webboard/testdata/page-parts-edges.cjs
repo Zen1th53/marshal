@@ -36,7 +36,7 @@ function output() {
   const body = new Element("body");
   doc = {body, activeElement: body, createElement: tag => new Element(tag), getElementById: () => null};
   const context = vm.createContext({document: doc, encodeURIComponent, setTimeout: (fn, ms) => p.waits.push({fn, ms})});
-  vm.runInContext(read("page/console-worker.js").replace("export ", "") + "\nglobalThis.open = open;", context);
+  vm.runInContext(read("page/console-worker.js").replace(/^import .*$/m, "").replace(/^export /gm, "") + "\nglobalThis.open = open;", context);
   p.trigger = new Element("button");
   p.doc = doc;
   p.open = (task, name) => context.open(task, name, p.trigger, path => new Promise((resolve, reject) => p.asked.push({path, resolve, reject})));

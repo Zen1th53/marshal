@@ -358,7 +358,7 @@ func (g *showStage) card(d *vm.Decision, words string) {
 	g.board.Decision = d
 	g.board.Top.State, g.board.Top.StateTone = "YOUR TURN", vm.ToneWarn
 	g.board.NowLine.FromYou, g.board.NowLine.FromYouOK = words, false
-	g.board.Inbox = vm.Inbox{Count: 1, Lines: []string{words}, Next: words}
+	g.board.Inbox = vm.Inbox{Count: 1, Lines: []string{words}, Next: words, Fallback: true}
 	g.board.Marshal.Doing = "waiting on your choice"
 }
 
@@ -488,7 +488,7 @@ func (g *showStage) handIn() {
 	words := "T02 is built · your check passed: merge it to put it on your branch (a review first is optional) · say “merge T02” in chat"
 	g.board.NowLine.FromYou, g.board.NowLine.FromYouOK = words, false
 	g.board.Top.State, g.board.Top.StateTone, g.board.Screen = "YOUR TURN", vm.ToneWarn, vm.ScreenReady
-	g.board.Inbox = vm.Inbox{Count: 1, Lines: []string{words}, Next: words}
+	g.board.Inbox = vm.Inbox{Count: 1, Lines: []string{words}, Next: words, Fallback: true}
 	g.board.Home.Source = vm.AttentionOwner
 	g.board.OwnerTurn = &vm.DecisionIdentity{RunID: showRun, TaskID: "T02", AttemptID: "attempt-1", ResultID: showResult}
 	merge := showCap("manual/merge", "run", showRun)

@@ -30,8 +30,8 @@ function page(hash = "#console", legacy = false) {
     async loadReturn() { return {update() {}}; },
     async load(path) {
       imports.push(path);
-      const source = read("page/console-attention.js") + "\n" + read("page" + path);
-      return vm.runInContext("(() => {" + source.replace(/^import .*$/m, "").replace(/^export /gm, "") +
+      const source = read("page/console-diff.js") + "\n" + read("page/console-attention.js") + "\n" + read("page" + path);
+      return vm.runInContext("(() => {" + source.replace(/^import .*$/gm, "").replace(/^export /gm, "") +
         "\nreturn {mountConsoleAttention, attentionFrame, attentionLead};})()", env);
     },
     async fetch(path, options) {
@@ -124,7 +124,10 @@ test("plain Enter is inert, double activation spends only the latest choice toke
   const card = p.card(), approve = p.button("Approve");
   card.focus();
   card.key("Enter");
-  assert.ok(approve.key("Enter"));
+  // On a button Enter is the browser's own click, but a held key is not.
+  assert.ok(!approve.key("Enter"));
+  assert.ok(approve.key("Enter", {repeat: true}));
+  card.focus();
   card.key("y");
   p.frame.act.tokens[choice] = "latest";
   p.frame.console.attention.remaining = 3;
@@ -210,7 +213,7 @@ function queue() {
   p.frame.settingsActions.capabilities = ["order-1", "order-2"].map(taskId => ({...merge, taskId, attemptId: "attempt-" + taskId, token: "merge-" + taskId}));
   p.env.read = () => reply({}, 404);
   p.move = label => p.slot.all("button").find(b => b.getAttribute("aria-label") === label).click();
-  p.labels = () => p.slot.querySelector(".ca-actions").children.map(b => b.textContent).join();
+  p.labels = () => [".ca-answers", ".ca-tools"].flatMap(k => p.slot.querySelector(k).children).map(b => b.textContent).filter(Boolean).join();
   return p;
 }
 
@@ -304,15 +307,14 @@ test("a row's action names its own task and request", async () => {
   p.button("Merge order-2").click();
   await settle();
   assert.deepEqual([p.posts[0].op, p.posts[0].attemptId, p.posts[0].token, p.posts[0].preview], ["manual/merge", "attempt-order-2", "merge-order-2", true]);
-  p.move("Next");
-  await p.ready();
-  p.button("Inspect request").click();
+  // The sign leads straight into a request that the Board can open.
+  p.slot.all("button").find(b => /3 wait for you|4 wait for you/.test(b.textContent)).click();
   await settle();
   const {choice, value, token} = p.posts.at(-1);
   assert.deepEqual([choice, value, token], ["card/open", "ask-1", "open-token"]);
 });
 
-test("a count that cannot be stepped through is not shown", async () => {
+test("a count that cannot be stepped through still shows and opens the rest", async () => {
   for (const [lines, remaining] of [[["Review plan"], 3], [[], 1], [["a", "b"], 1], [["Review plan", "b", "b"], 2], [["Review plan", "b"], undefined]]) {
     const p = page();
     p.frame.inbox = {lines};
@@ -321,6 +323,14 @@ test("a count that cannot be stepped through is not shown", async () => {
     await p.ready();
     assert.doesNotMatch(p.slot.textContent, /\d of \d/);
     assert.ok(!p.slot.all("button").some(b => b.getAttribute("aria-label") === "Next"));
+    assert.ok(p.button("Approve"));
+    const sign = p.slot.all("button").find(b => /wait for you$/.test(b.textContent));
+    assert.equal(sign?.textContent, remaining && remaining + 1 + " wait for you");
+    if (!sign) continue;
+    sign.click();
+    for (const line of lines) assert.ok(p.slot.textContent.includes(line));
+    assert.ok(!p.button("Approve"));
+    p.button("Back to the first card").click();
     assert.ok(p.button("Approve"));
   }
   // The card's own row is not counted twice.
@@ -475,19 +485,18 @@ test("task confirmation uses the existing preview and receipt with refreshed aut
   };
   p.show();
   await p.ready();
-  const accept = p.button("Accept task");
+  const accept = p.button("Accept task"), post = p.env.post;
+  p.env.post = body => {
+    if (body.preview) p.frame.settingsActions.capabilities[0].token = "renewed";
+    return post(body);
+  };
+  p.env.read = () => reply(receipt);
+  // One press is previewed and carried out, and the second is not another.
   accept.click();
   accept.click();
   await p.ready();
-  assert.equal(p.posts.length, 1);
   assert.equal(p.posts[0].preview, true);
   assert.equal(p.posts[0].attemptId, "one");
-  p.frame.settingsActions.capabilities[0].token = "renewed";
-  p.env.read = () => reply(receipt);
-  const confirm = p.button("Confirm");
-  confirm.click();
-  confirm.click();
-  await p.ready();
   assert.equal(p.posts.length, 2);
   assert.equal(p.posts[1].token, "renewed");
   assert.deepEqual(p.posts[1].confirmation, {digest: "checked"});
@@ -499,12 +508,12 @@ test("task confirmation uses the existing preview and receipt with refreshed aut
 test("a stale confirmation cannot submit after authority loss or disconnect", async () => {
   for (const loss of ["capability", "offline", "session", "route"]) {
     const p = linked();
-    p.env.post = () => reply({status: "preview", confirmation: {digest: "checked"}});
+    let preview;
+    p.env.post = () => new Promise(resolve => { preview = resolve; });
     p.show();
     await p.ready();
     p.button("Accept task").click();
     await p.ready();
-    const confirm = p.button("Confirm");
     if (loss === "session") p.env.loseSession();
     if (loss === "route") p.go("#home");
     if (loss === "offline") p.env.disconnected("Offline");
@@ -512,8 +521,7 @@ test("a stale confirmation cannot submit after authority loss or disconnect", as
       p.frame.settingsActions.capabilities = [];
       p.show();
     }
-    assert.equal(confirm.isConnected, false, loss);
-    confirm.click();
+    preview(reply({status: "preview", confirmation: {digest: "checked"}}));
     await p.ready();
     assert.equal(p.posts.length, 1, loss);
   }
@@ -521,13 +529,13 @@ test("a stale confirmation cannot submit after authority loss or disconnect", as
 
 test("a changed result during the confirmation refresh stops submission", async () => {
   const p = linked();
-  p.env.post = () => reply({status: "preview", confirmation: {digest: "checked"}});
+  p.env.post = () => {
+    p.frame.console.attention.resultId = "b".repeat(40);
+    return reply({status: "preview", confirmation: {digest: "checked"}});
+  };
   p.show();
   await p.ready();
   p.button("Accept task").click();
-  await p.ready();
-  p.frame.console.attention.resultId = "b".repeat(40);
-  await p.button("Confirm").click();
   await p.ready();
   assert.equal(p.posts.length, 1);
   assert.ok(!p.button("Confirm"));
@@ -550,7 +558,7 @@ function delivery(tasks, choices = [["from-you.decide", "allow", "Deliver"], ["f
     {...intake, op: "run/goal.amend.propose", attemptId: "amend", token: "amend"}, intake];
   p.env.read = path => path.includes("/page?") ? reply({text: "diff --git a/a.py b/a.py\n@@ -1 +1 @@\n-old\n+new " + path.split("%2F")[1] +
     "\ndiff --git a/b.py b/b.py\n@@ -0,0 +1 @@\n+second"}) : reply({run: "RUN-1", tasks});
-  p.labels = () => p.slot.querySelector(".ca-actions").children.map(b => b.textContent).join();
+  p.labels = () => [".ca-answers", ".ca-tools"].flatMap(k => p.slot.querySelector(k).children).map(b => b.textContent).filter(Boolean).join();
   return p;
 }
 
@@ -559,29 +567,28 @@ test("the delivery card opens what it delivers, task by task and file by file", 
   p.show();
   await p.ready();
   assert.deepEqual(p.reads, ["/api/details?run=RUN-1"]);
-  assert.equal(p.labels(), "Open diff,Deliver,Not now,Ask for changes");
+  assert.equal(p.labels(), "Deliver,Not now,Ask for changes,Open diff");
   assert.equal(p.button("Deliver").className, "ca-primary");
-  assert.equal(p.button("Open diff").className, "");
+  assert.equal(p.button("Open diff").className, "ca-look");
   p.card().focus();
   p.button("Open diff").click();
   await settle();
   assert.equal(p.reads.at(-1), "/api/details/page?id=diff%2FT1");
   assert.match(p.slot.textContent, /Each task's own changes, as handed in/);
-  const code = () => p.slot.querySelector(".ca-code");
-  assert.equal(code().querySelector(".ca-add").textContent, "+new T1\n");
-  assert.equal(code().querySelector(".ca-del").textContent, "-old\n");
-  assert.equal(p.env.document.activeElement, p.button("a.py"));
-  p.button("b.py").click();
-  assert.equal(code().querySelector(".ca-add").textContent, "+second\n");
-  const pick = p.slot.querySelector(".ca-tasks");
-  assert.equal(pick.children.map(o => o.textContent).join("|"), "T1 · Title of T1|T2 · Title of T2");
-  pick.focus();
-  pick.value = "1";
-  pick.onchange();
+  const code = () => p.slot.querySelector(".cd-code");
+  assert.equal(code().querySelector(".cd-add").textContent, "new T1\n");
+  assert.equal(code().querySelector(".cd-del").textContent, "old\n");
+  assert.equal(p.env.document.activeElement, p.button("a.py+1−1"));
+  p.button("b.py+1").click();
+  assert.equal(code().querySelector(".cd-add").textContent, "second\n");
+  const pick = () => p.slot.querySelector(".cd-from").children;
+  assert.equal(pick().map(o => o.textContent).join("|"), "T1 · Title of T1|T2 · Title of T2");
+  pick()[1].focus();
+  pick()[1].click();
   await settle();
-  assert.equal(code().querySelector(".ca-add").textContent, "+new T2\n");
-  assert.equal(p.slot.querySelector(".ca-tasks").value, "1");
-  assert.equal(p.env.document.activeElement, p.slot.querySelector(".ca-tasks"));
+  assert.equal(code().querySelector(".cd-add").textContent, "new T2\n");
+  assert.equal(pick().map(o => o.getAttribute("aria-pressed")).join(), "false,true");
+  assert.equal(p.env.document.activeElement, pick()[1]);
   // Delivery can still be answered beside the open diff.
   p.env.post = () => reply({status: "started", text: "Delivering."});
   p.button("Deliver").click();
@@ -589,15 +596,48 @@ test("the delivery card opens what it delivers, task by task and file by file", 
   assert.deepEqual([p.posts[0].choice, p.posts[0].value, p.posts[0].cardRevision], ["from-you.decide", "allow", "d1"]);
 });
 
+test("a press on an answer counts only where its button stood still, and once", async () => {
+  const p = delivery([merged("T1")]);
+  p.env.post = () => reply({status: "started", text: "Delivering."});
+  p.show();
+  await p.ready();
+  const press = (label, detail) => {
+    const b = p.button(label);
+    b.dispatchEvent({type: "pointerdown", timeStamp: p.env.now});
+    b.onclick({detail});
+  };
+  press("Open diff", 1);
+  await settle();
+  // The answers stand where they stood, so the end of a double-click on the
+  // diff's button reaches none of them.
+  assert.equal(p.labels(), "Deliver,Not now,Ask for changes,Close diff");
+  press("Close diff", 2);
+  assert.ok(p.button("Close diff"));
+  press("Deliver", 2);
+  // A line above the card moves it. Its answers wait until they stand still.
+  p.frame.console.status = {coreCopyNotice: "A file was changed"};
+  p.show();
+  press("Deliver", 1);
+  p.env.now += 499;
+  press("Deliver", 1);
+  assert.deepEqual(p.posts, []);
+  p.env.now += 2;
+  press("Deliver", 1);
+  press("Deliver", 1);
+  await settle();
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.posts[0].value, "allow");
+});
+
 test("a set-aside delivery shows the same, and evidence of another run is not used", async () => {
   const p = delivery([merged("T1")], [["delivery.show", "", "Show delivery actions"]]);
   p.show();
   await p.ready();
-  assert.equal(p.labels(), "Open diff,Show delivery actions,Ask for changes");
+  assert.equal(p.labels(), "Show delivery actions,Ask for changes,Open diff");
   p.button("Open diff").click();
   await settle();
   assert.match(p.slot.textContent, /The task's changes, as handed in/);
-  assert.ok(!p.slot.querySelector(".ca-tasks"));
+  assert.equal(p.slot.querySelector(".cd-from").children.length, 0);
   for (const change of [
     q => { q.env.read = () => reply({run: "RUN-2", tasks: [merged("T1")]}); },
     q => { q.env.read = () => reply({}, 404); },
@@ -611,6 +651,42 @@ test("a set-aside delivery shows the same, and evidence of another run is not us
     assert.ok(q.button("Deliver"));
     assert.ok(!q.button("Open diff"));
     if (!q.frame.currentRunId || q.frame.settingsActions.capabilities.length === 1) assert.ok(!q.button("Ask for changes"));
+  }
+});
+
+test("a delivery that is set aside can be taken back in the same place for a moment", async () => {
+  for (const back of [true, false]) {
+    const answers = [["from-you.decide", "allow", "Deliver"], ["from-you.decide", "defer", "Not now"]];
+    const p = delivery([merged("T1")], answers);
+    const set = (revision, choices) => {
+      Object.assign(p.frame.decision, {revision, choices: choices.map(([id, value, label]) => ({id, value, label}))});
+      p.frame.act.tokens = Object.fromEntries(choices.map(([id, value]) => ["choice:" + id + "/" + value, id + value + revision]));
+    };
+    p.show();
+    await p.ready();
+    const card = p.card(), later = p.button("Not now");
+    p.env.post = body => {
+      if (body.choice === "delivery.show") set("d1", answers);
+      else set("d1:deferred", [["delivery.show", "", "Show delivery actions"]]);
+      return reply({status: "done", text: "Set aside."});
+    };
+    later.click();
+    await settle();
+    assert.equal(p.card(), card);
+    assert.equal(later.textContent, "Undo");
+    assert.equal(p.button("Deliver").getAttribute("aria-disabled"), "true");
+    if (back) {
+      later.click();
+      await settle();
+      assert.equal(p.posts.at(-1).choice, "delivery.show");
+      assert.ok(p.button("Not now") && !p.button("Undo"));
+      assert.equal(p.button("Deliver").getAttribute("aria-disabled"), undefined);
+    } else {
+      p.env.now += 7000;
+      p.show();
+      assert.ok(p.button("Show delivery actions") && !p.button("Undo"));
+      assert.equal(p.posts.length, 1);
+    }
   }
 });
 
@@ -636,7 +712,6 @@ test("asking for changes sends the reason to the Marshal and delivers nothing", 
   p.env.read = () => reply(receipt);
   p.button("Send").click();
   await settle();
-  p.button("Confirm").click();
   await p.ready();
   assert.equal(p.posts.length, 2);
   for (const body of p.posts) {
@@ -680,23 +755,22 @@ test("a card that leaves takes its open question with it", async () => {
     copy.text = this.text;
     return copy;
   };
-  p.env.post = () => reply({status: "preview", confirmation: {digest: "checked"}});
+  let preview;
+  p.env.post = () => new Promise(resolve => { preview = resolve; });
   p.show();
   await p.ready();
   p.button("Accept task").click();
   await p.ready();
-  const confirm = p.button("Confirm");
-  assert.ok(confirm);
   p.card().offsetHeight = 100;
   p.frame.console.attention = {kind: "owner", remaining: 0};
   p.frame.nowLine.fromYou = "Something else";
   p.show();
   const gone = p.slot.querySelector(".ca-ghost");
   assert.ok(gone, "the old card did not leave");
-  assert.equal(confirm.isConnected, false);
   assert.equal(p.slot.querySelectorAll(".ca-card").length, 1);
   assert.match(p.card().textContent, /Something else/);
-  confirm.click();
+  preview(reply({status: "preview", confirmation: {digest: "checked"}}));
+  await p.ready();
   gone.all("button").forEach(b => b.click());
   await p.ready();
   assert.equal(p.posts.length, 1);
@@ -912,8 +986,8 @@ test("returning to the Board shows progress and lets the owner retry the stream"
   get("console-return").append(new env.Element("span"), new env.Element("button"));
   get("console-news").append(new env.Element("strong"), new env.Element("button"));
   env.loadReturn = async () => {
-    const source = read("page/console-attention.js") + "\n" + read("page/console-return.js");
-    return vm.runInContext("(() => {" + source.replace(/^import .*$/m, "").replace(/^export /gm, "") +
+    const source = read("page/console-diff.js") + "\n" + read("page/console-attention.js") + "\n" + read("page/console-return.js");
+    return vm.runInContext("(() => {" + source.replace(/^import .*$/gm, "").replace(/^export /gm, "") +
       "\nreturn {update};})()", env);
   };
   frame.top.version = "1.2.3";
@@ -938,7 +1012,7 @@ test("returning to the Board shows progress and lets the owner retry the stream"
   p.show();
   assert.equal(p.notes.length, 3);
   question.onclick();
-  assert.equal(env.location.hash, "#home");
+  assert.equal(env.location.hash, "#console");
   p.hide(false);
   p.events.dispatchEvent(new Event("visibilitychange"));
   assert.match(get("console-return").textContent, /1 task finished.*1 task failed.*2 decisions wait/);
@@ -973,7 +1047,7 @@ test("a finished run opens its retained diff and spends only the seen choice", a
   p.button("Open diff").click();
   await settle();
   assert.equal(p.reads.at(-1), "/api/details/page?id=diff%2FT1");
-  assert.equal(p.card().querySelector(".ca-add").textContent, "+new T1\n");
+  assert.equal(p.card().querySelector(".cd-add").textContent, "new T1\n");
   assert.deepEqual(p.posts, []);
   p.button("Mark as seen").click();
   await p.ready();
