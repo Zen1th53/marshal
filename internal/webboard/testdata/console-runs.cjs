@@ -70,6 +70,12 @@ const ctx = vm.createContext({document,
   setInterval() {}, clearInterval() {}
 });
 vm.runInContext(asset("js"), ctx);
+// The page's own modules, as the browser would import them.
+const load = async file => {
+  const source = fs.readFileSync(path.join(__dirname, "../page", file), "utf8"), names = [...source.matchAll(/^export (?:function|const) (\w+)/gm)].map(m => m[1]);
+  if (file === "/console-worker.js") return {watch() {}};
+  return vm.runInContext("(() => {" + source.replace(/^export /gm, "") + ";return {" + names + "};})()", ctx);
+};
 const requests = [];
 function evGet(url) {
   return new Promise(resolve => requests.push({url, resolve}));
@@ -112,7 +118,7 @@ function workerRates() {
   const show = (items, lastRun = false) => view.update({...frame, tasks, lastRun, lanes: {items}});
   const absent = () => assert.doesNotMatch(view.element.visible, /last task|t\/s/);
   const expect = value => {
-    const fact = view.element.find(n => n.className === "cr-fact" && n.firstChild.textContent === "Lane");
+    const fact = view.element.find(n => n.className === "cr-fact" && n.firstChild.textContent === "Worker now");
     assert.equal(fact.children[1].textContent, "Builder · idle · last task " + value + " t/s");
   };
   show([lane]);
@@ -169,14 +175,12 @@ attemptTimes();
 async function interactions() {
   const trigger = new Element("button"), composer = new Element("textarea");
   const routes = [];
-  let changed;
-  const view = ctx.createConsoleRuns({evGet, onTask: id => routes.push(id ? "#work/" + encodeURIComponent(id) : "#work"),
-    setAdvanced: value => { changed = value; }});
+  const view = ctx.createConsoleRuns({evGet, load, onTask: id => routes.push(id ? "#work/" + encodeURIComponent(id) : "#work")});
   const root = view.element;
   document.body.append(trigger, root, composer);
   const control = text => root.find(n => n.tag === "button" && n.visible.includes(text));
   const openLink = hash => view.open(trigger, decodeURIComponent(hash.slice("#work/".length)));
-  view.update(frame, {advanced: false});
+  view.update(frame);
   assert.equal(requests.length, 0);
   openLink("#work/T1");
   const first = control("Build parser");
@@ -187,85 +191,93 @@ async function interactions() {
   const manualRows = () => root.find(n => n.className === "cr-lines" && n.visible.includes("build · finished")).visible;
   const attempts = manualRows();
   await reply(details, evidence);
-  assert.equal(root.find(n => n.tag === "h4" && n.visible.startsWith("Latest retained")).visible,
-    "Latest retained hand-in · attempt 7");
+  assert.match(root.visible, /Kept for you\s+Commits to current\s+Handed in by attempt 7/);
   assert.equal(manualRows(), attempts);
   // Manual has no use for the goal's planning stages. What happened stays.
   assert.doesNotMatch(root.visible, /reqs/);
   assert.match(root.visible, /review · skipped · accepted without a separate review/);
   for (const text of ["Worker 1", "Read grammar", "codex", "build · finished · failed", "review · queued",
-    "Parser plan", "Started build", "Latest retained hand-in", "current", "unit — not run", "lint skipped"]) {
+    "Parser plan", "Started build", "current", "unit — not run", "lint skipped"]) {
     assert.ok(root.visible.includes(text), text);
   }
   assert.doesNotMatch(root.visible, /wrong|0001-|earlier|passed|block|do not render/i);
-  control("Advanced").click();
-  assert.equal(changed, true);
-  view.update({...frame, tasks: [...frame.tasks].reverse()}, {advanced: true});
+  assert.equal(control("Advanced"), undefined, "a switch that changes nothing is not drawn");
+  view.update({...frame, tasks: [...frame.tasks].reverse()});
   assert.equal(document.activeElement, first);
   await reply(details, evidence);
   control("Old parser").click();
   assert.equal(routes.at(-1), "#work/old%2FT1");
   assert.match(root.visible, /earlier/);
-  assert.equal(root.find(n => n.tag === "h4" && n.visible.startsWith("Latest retained")).visible,
-    "Latest retained hand-in");
+  assert.doesNotMatch(root.visible, /Handed in by|Lane|[Rr]etained|Board/);
   assert.match(root.visible, /Needs work/);
   assert.match(root.visible, /lint — failed/);
   assert.doesNotMatch(root.visible, /current|Started build|Parser plan|do not render/);
-  control("Open diff").click();
+  const look = control("Open diff");
+  look.click();
+  assert.equal(look.visible, "Close diff", "the same button closes it again");
+  assert.equal(look.attrs["aria-expanded"], "true");
+  const sources = "/api/diff-sources";
   composer.focus();
   const fileA = "diff --git a/one b/one\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n-old\n+<script>\n";
   const fileB = "diff --git a/two words b/two words\n@@ -1 +1 @@\n-original\n+replacement";
   await reply(page + "old%2Bpage", {text: fileA + fileB, next: "second"});
+  await reply(sources, {sources: [{id: "tree", label: "Working tree"}]});
   assert.equal(document.activeElement, composer);
-  assert.match(root.visible, /\+<script>/);
-  const pick = root.find(n => n.attrs["aria-label"] === "Changed file");
-  const reviewed = root.find(n => n.attrs["aria-label"] === "Reviewed diff");
-  assert.deepEqual(pick.children.map(n => n.textContent), ["one", "two words"]);
-  assert.equal(reviewed.textContent, fileA);
-  assert.equal(reviewed.children[2].className, "cr-meta-line");
-  assert.equal(reviewed.children[4].className, "cr-del");
-  assert.equal(reviewed.children[5].className, "cr-add");
-  pick.value = "1";
-  pick.fire("change");
-  assert.equal(reviewed.textContent, fileB);
+  assert.match(root.visible, /<script>/);
+  assert.ok(control("This task") && control("Working tree"), "what else there is to compare is one click away");
+  const code = () => root.find(n => n.tag === "pre");
+  assert.deepEqual(code().children.map(n => [n.className, n.textContent]), [["cd-meta", "Line 1\n"], ["cd-del", "old\n"], ["cd-add", "<script>\n"]]);
+  control("two words").click();
+  assert.match(code().textContent, /original\nreplacement/);
   assert.equal(requests.length, 0);
-  control("Next page").click();
-  control("Next page").click();
+  control("Next files").click();
   assert.equal(requests.length, 1);
-  const long = "-removed\n" + "+line\n".repeat(2500) + "+end";
-  await reply(page + "second", {text: long});
-  assert.doesNotMatch(root.visible, /<script>|Next page/);
-  assert.equal(pick.hidden, true);
+  await reply(page + "second", {text: "-removed\n" + "+line\n".repeat(2500) + "+end"});
+  assert.doesNotMatch(root.visible, /<script>|Next files/);
   // The page starts inside a file of the page before it, and says which.
   assert.match(root.visible, /Page 2 · two words, continued/);
-  assert.equal(reviewed.children[0].className, "cr-del");
-  assert.equal(reviewed.children.length, 2000);
+  assert.equal(code().children.length, 2000);
   control("Show more lines").click();
-  assert.equal(reviewed.textContent, long);
-  assert.equal(reviewed.children.at(-1).className, "cr-add");
+  assert.equal(code().children.at(-1).textContent, "end\n");
   assert.doesNotMatch(root.visible, /Show more lines/);
-  control("Previous page").click();
+  control("Previous files").click();
   await reply(page + "old%2Bpage", {text: "private error"}, 409);
-  assert.match(root.visible, /Diff changed/);
-  assert.equal(pick.children.length, 0);
-  assert.equal(reviewed.textContent, "");
-  assert.doesNotMatch(root.visible, /private error|removed|Previous page/);
-  control("Back").click();
+  assert.match(root.visible, /replaced by newer ones/);
+  assert.doesNotMatch(root.visible, /private error|removed|Previous files/);
+  // The newer changes are read at once and take the place of the old ones.
+  const newer = {...evidence, tasks: [evidence.tasks[0], {...evidence.tasks[1], diffId: "newer"}]};
+  await reply(details, newer);
+  await reply(page + "newer", {text: fileB});
+  await reply(sources, {sources: []});
+  assert.match(root.visible, /Newer changes took the place[^]*replacement/);
+  // Other news of the run leaves the open diff alone.
+  view.update({...frame, tasks: [task, {id: "T2", title: "Docs", state: "building"}]});
+  assert.match(root.visible, /replacement/);
+  await reply(details, newer);
+  assert.match(root.visible, /replacement/);
+  control("Old parser").click();
   assert.equal(document.activeElement, control("Old parser"));
   assert.equal(routes.at(-1), "#work");
+  assert.doesNotMatch(root.visible, /replacement/);
   first.click();
   control("Open diff").click();
   control("Docs").click();
   first.click();
   await reply(page + "a%2Fb", {text: "abandoned"});
+  await reply(sources, {sources: []});
   assert.doesNotMatch(root.visible, /abandoned/);
   control("Open diff").click();
   const retried = {...frame, tasks: [{...task, manualAttempts: [{...task.manualAttempts[0], requestId: "retry"}]}]};
   view.update(retried);
+  assert.doesNotMatch(root.visible, /Close diff/, "a new attempt drops what was known of the one before");
   await reply(page + "a%2Fb", {text: "stale page"});
   await reply(details, {scope: "previous", tasks: evidence.tasks});
+  await reply(sources, {sources: []});
   assert.doesNotMatch(root.visible, /stale page|Open diff|current|Advanced/);
-  assert.match(root.visible, /Run changed/);
+  assert.match(root.visible, /The run changed while its details were read\./);
+  control("Read it again").click();
+  await reply(details, evidence);
+  assert.doesNotMatch(root.visible, /The run changed|Read it again/);
   let prevented, stopped;
   root.fire("keydown", {key: "Escape", preventDefault() { prevented = true; }, stopPropagation() { stopped = true; }});
   assert.ok(prevented && stopped && root.hidden);
@@ -291,7 +303,7 @@ async function interactions() {
 
   const invalid = ctx.createConsoleRuns({evGet});
   document.body.append(invalid.element);
-  const heading = () => invalid.element.find(n => n.tag === "h4" && n.visible.startsWith("Latest retained"));
+  const heading = () => invalid.element.find(n => n.tag === "h4" && n.visible === "Kept for you");
   invalid.update(frame);
   invalid.open(trigger, "T1");
   await reply(details, {scope: "R", tasks: [{task: "old/T1", handInAttempt: 7}, {task: "T1", checks: ["not run"]}]});
@@ -299,7 +311,7 @@ async function interactions() {
   for (const handInAttempt of [undefined, null, 0, -1, 1.5, "7", true, Number.MAX_SAFE_INTEGER + 1]) {
     invalid.update(frame, {revision: String(handInAttempt)});
     await reply(details, {scope: "R", tasks: [{task: "T1", result: "legacy", manualAttemptId: "guess", handInAttempt}]});
-    assert.equal(heading().visible, "Latest retained hand-in");
+    assert.ok(heading());
     assert.doesNotMatch(invalid.element.visible, /guess|attempt [0-9]/i);
   }
   invalid.dispose();
@@ -312,7 +324,7 @@ async function interactions() {
   assert.equal(document.activeElement.attrs["aria-label"], "Close tasks");
   assert.equal(sheet.find(n => n.className === "cr-row").attrs["aria-expanded"], "true");
   assert.equal(sheet.attrs["aria-label"], "Tasks");
-  assert.match(sheet.visible, /Stages/);
+  assert.match(sheet.visible, /Steps of the run/);
   assert.match(sheet.visible, /reqs · skipped/);
   assert.doesNotMatch(sheet.visible, /Attempts|Open diff|Advanced/);
   const leave = () => sheet.fire("pointerleave", {pointerType: "mouse"});
@@ -348,26 +360,67 @@ async function interactions() {
   const snapshot = {...frame, tasks: [task, {id: "old/T1", title: "Old parser"}],
     lanes: {items: [{task: "T10", elapsedSec: 90}, lane, {...lane, task: "old/T1"}]}};
   timed.update(snapshot);
-  timed.open(trigger, "");
+  timed.open(trigger, "T1");
   const current = timed.element.find(n => n.className === "cr-meta" && n.textContent.startsWith("T1"));
-  assert.match(current.textContent, /Builder · 4m 12s · last signal 20s ago/);
+  assert.equal(current.textContent, "T1 · codex · 4m 12s", "the row says who and how long");
   assert.equal(current.find(n => n.className === "el").attrs["data-lane"], "1");
-  const signal = current.find(n => n.className === "sig");
+  // The signal and the worker's own name are for who looks closer.
+  const signal = timed.element.find(n => n.className === "sig");
+  assert.equal(signal.textContent, "20s ago");
   assert.equal(signal.attrs["data-lane"], "1");
   signal.textContent = "21s ago";
   timed.update(snapshot);
-  assert.match(current.textContent, /21s ago/);
-  assert.doesNotMatch(timed.element.find(n => n.className === "cr-meta" && n.textContent.startsWith("old/")).textContent, /last signal|Builder/);
+  assert.match(timed.element.visible, /Builder\s+· last sign of life\s+21s ago/);
+  assert.deepEqual(timed.element.find(n => n.className === "cr-list").children.map(n => n.attrs["data-group"]), ["Short title", "Earlier runs"]);
+  assert.equal(timed.element.find(n => n.className === "cr-list").children[1].find(n => n.className === "cr-meta").textContent, "old · T1");
   timed.update({...snapshot, lanes: {items: [{task: "T1", elapsedSec: 0, lastSignalSec: 0}]}});
-  assert.doesNotMatch(current.textContent, /last signal|0s|Builder/);
+  assert.doesNotMatch(timed.element.visible, /last sign of life| 0s/);
   timed.dispose();
   assert.equal(requests.length, 0);
 }
 
+// The kept conversation stands under the runs, a page at a time. Earlier runs
+// say how many they are.
+async function kept() {
+  const view = ctx.createConsoleRuns({evGet, load}), root = view.element;
+  document.body.append(root);
+  const control = text => root.find(n => n.tag === "button" && n.visible.includes(text));
+  const talk = (role, text, more) => ({messages: [{role, text, at: "2026-01-01T12:00:00Z"}], note: "", ...more});
+  view.update({...frame, nowLine: {earlierRuns: "2 earlier runs · 3 tasks merged"}});
+  view.open(null);
+  await reply(details, {...evidence, transcript: {messages: [], unavailable: "Nothing is kept."}});
+  assert.equal(control("Kept conversation"), undefined, "an empty one has no button");
+  assert.equal(root.find(n => n.className === "cr-list").children.at(-1).attrs["data-group"], "2 earlier runs · 3 tasks merged");
+  view.update({...frame, tasks: [task]});
+  await reply(details, {...evidence, transcript: talk("owner", "Start with the parser.", {older: "p/1"})});
+  assert.doesNotMatch(root.visible, /Start with the parser/);
+  control("Kept conversation").click();
+  assert.equal(control("Kept conversation").attrs["aria-expanded"], "true");
+  assert.match(root.visible, /You · [^]*Start with the parser\./);
+  control("Earlier messages").click();
+  await reply(page + "p%2F1", talk("codex", "The grammar is read.", {newer: "p/2", unavailable: "Older ones are not kept."}));
+  assert.match(root.visible, /Older ones are not kept\.[^]*[Cc]odex · [^]*The grammar is read/);
+  assert.doesNotMatch(root.visible, /Start with the parser|Earlier messages/);
+  // News of the run leaves the page that is being read.
+  view.update(frame);
+  await reply(details, {...evidence, transcript: talk("owner", "Something newer.")});
+  assert.match(root.visible, /The grammar is read/);
+  control("Later messages").click();
+  await reply(page + "p%2F2", {text: "private"}, 409);
+  assert.match(root.visible, /The grammar is read[^]*The conversation went on since this page was read/);
+  assert.doesNotMatch(root.visible, /private/);
+  control("Show the newest messages").click();
+  await reply(details, {...evidence, transcript: talk("owner", "Something newer.")});
+  assert.match(root.visible, /Something newer/);
+  control("Kept conversation").click();
+  assert.doesNotMatch(root.visible, /Something newer/);
+  view.dispose();
+  assert.equal(requests.length, 0);
+}
+
 const css = asset("css");
-for (const item of ["light-dark(#fff, #181a1e)", "light-dark(#09608f, #41b8ee)", "border-radius: 6px",
-  "border-radius: 4px", "max-width: 640px", "calc(100% - 24px)", "min-height: 44px", "min-width: 44px",
+for (const item of ["var(--panel)", "var(--accent)", "var(--radius-lg)", "var(--radius-md)", "max-width: 640px", "calc(100% - 24px)", "min-height: 44px", "min-width: 44px",
   "overflow-wrap: anywhere", "white-space: pre-wrap", ":focus-visible", "prefers-reduced-motion",
-  "-apple-system", "ui-monospace"]) assert.ok(css.includes(item), item);
+  "var(--sans)", "var(--mono)"]) assert.ok(css.includes(item), item);
 assert.doesNotMatch(css, /@import|@font-face|url\(/i);
-interactions().catch(err => { console.error(err); process.exitCode = 1; });
+interactions().then(kept).catch(err => { console.error(err); process.exitCode = 1; });

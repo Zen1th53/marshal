@@ -7,15 +7,16 @@ const vm = require("node:vm");
 
 const cfg = JSON.parse(process.argv[2]);
 const dataURL = text => "data:text/javascript;base64," + Buffer.from(text).toString("base64");
-const component = fs.readFileSync("page/console-health.js", "utf8").replace('import "./console-marks.js";', fs.readFileSync("page/console-marks.js", "utf8"));
+const component = fs.readFileSync("page/console-health.js", "utf8").replace(/^import .*$/m, fs.readFileSync("page/console-engines.js", "utf8").replace(/^export /gm, ""));
 const adapterSource = fs.readFileSync("page/console-health-adapter.js", "utf8");
 assert.ok(adapterSource.includes('from "./console-health.js"'));
-assert.doesNotMatch(adapterSource, /fetch\(|setInterval|setTimeout|addEventListener|localStorage|console\.log/);
+assert.doesNotMatch(adapterSource, /fetch\(|setTimeout|addEventListener|localStorage|console\.log/);
 const adapter = import(dataURL(adapterSource.replace('"./console-health.js"', JSON.stringify(dataURL(component)))));
 
 class Element {
-  constructor(tag) { Object.assign(this, {tag, children: [], attrs: {}, text: "", hidden: false, parentNode: null}); }
+  constructor(tag) { Object.assign(this, {tag, children: [], attrs: {}, style: {}, text: "", hidden: false, parentNode: null}); }
   get ownerDocument() { return document; }
+  get firstChild() { return this.children[0] || this.text || null; }
   get isConnected() { return this === document.body || !!this.parentNode?.isConnected; }
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return this.attrs[name] ?? null; }
@@ -49,7 +50,7 @@ class Element {
     this.append(...children);
   }
   set textContent(s) { this.replaceChildren(); this.text = String(s); }
-  get textContent() { return [this.text, ...this.children.map(c => c.textContent)].filter(Boolean).join(" "); }
+  get textContent() { return this.hidden ? "" : [this.text, ...this.children.map(c => c.textContent)].filter(Boolean).join(" "); }
   tags(tag) { return [this, ...this.children.flatMap(c => c.tags(tag))].filter(c => c.tag === tag); }
   all(cls) { return [this, ...this.children.flatMap(c => c.all(cls))].filter(c => (c.className || "").split(" ").includes(cls)); }
 }
@@ -67,7 +68,7 @@ function load(context, ranges) {
 }
 
 function page(base = cfg.board, token = cfg.token) {
-  const requests = [], said = [];
+  const requests = [], said = [], sent = [];
   const context = vm.createContext({
     crypto: require("node:crypto").webcrypto, Uint8Array, frame: null, token,
     frameAt: 0, lastOK: null, retry: 0, downAt: 0, performance, render() {},
@@ -81,8 +82,8 @@ function page(base = cfg.board, token = cfg.token) {
   });
   load(context, [
     ["  function el(", "  function clear("],
-    ["  function newWorkRequest(", "  function renderWorkControls("],
-    ["  function teamPayload(", "  function teamButton("],
+    ["  function newWorkRequest(", "  var composerOps"],
+    ["  function teamPayload(", "  function openAccepted("],
     ["  function newSettingRequest(", "  function settingPost("],
     ["  function settingPost(", "  function settingReceipt("],
     ["  function commandQuestion(", "  function scheduleSettingReceipt("],
@@ -90,12 +91,16 @@ function page(base = cfg.board, token = cfg.token) {
     ["  function onFrame(", "  // connect reads"]
   ]);
   const controller = {
-    previewSetting: context.previewSetting, newWorkRequest: context.newWorkRequest,
-    teamPayload: context.teamPayload, postBoardStatus: context.postBoardStatus
+    // The first half of the page's doNow: the server binds the request it is given.
+    act: async cap => {
+      const body = context.newWorkRequest(cap, context.teamPayload(cap));
+      try { sent.push({...body, confirmation: (await context.settingPost({...body, preview: true})).confirmation}); } catch (e) { said.push(e.message); }
+    },
+    postBoardStatus: context.postBoardStatus
   };
   const slot = new Element("div");
   document.body.append(slot);
-  return {slot, context, controller, requests, said};
+  return {slot, context, controller, requests, said, sent};
 }
 
 async function get(base, token, path) {
@@ -128,33 +133,30 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     p.context.frame = frame;
     const now = Date.now(), before = JSON.stringify(frame);
     pane.update(frame, now);
-    const codex = card(p.slot, "codex"), accounts = codex.all("ch-account");
+    const codex = card(p.slot, "Codex"), accounts = codex.all("ch-account");
     assert.equal(accounts.length, 2);
-    assert.match(accounts[0].textContent, /^Team · Codex 1 Dispatch · Limit reached · back .*\d\d:\d\d \(in \d+m\) · \.codex Resets next/);
-    assert.match(accounts[0].textContent, /weekly 100% used.*weekly out of limit.*Resets .*\d\d:\d\d \(in \d+m\).*Reset \d{4}-\d\d-\d\d .* UTC/);
-    assert.match(accounts[1].textContent, /^Plus · Codex 2 Has room now · \.codex-2 .*37% used.*Resets .*\d\d:\d\d \(in 2h \d\dm\)/);
-    assert.match(card(p.slot, "claude").textContent, /Max · sam…@example\.invalid.*60% used/);
+    assert.match(accounts[0].textContent, /^Team plan · Codex 1 · \.codex · workers run here .*At its limit , back in \d+m \d\ds/);
+    assert.match(accounts[0].textContent, /Week 0% left Full again in \d+m \d\ds .*\d\d:\d\d.*The next one to be full again/);
+    assert.match(accounts[1].textContent, /^Plus plan · Codex 2 · \.codex-2 Has room .*63% left Full again in 2h \d\dm \d\ds/);
+    assert.match(card(p.slot, "Claude").textContent, /Max plan · sam…@example\.invalid.*40% left/);
     // Neither the whole address nor a path reaches the pane.
     assert.doesNotMatch(p.slot.textContent, /sample\.person|~\/|\/home|private-account/);
     assert.equal(JSON.stringify(frame), before, "the page's frame is not changed");
-    // A provider without a reading says so.
-    assert.match(card(p.slot, "agy").textContent, /Limits unknown/);
-    // Two absent programs read alike, whatever an earlier reading left.
-    for (const name of ["agy", "opencode"]) {
-      assert.equal(card(p.slot, name).all("ch-account")[0].textContent, "Plan unknown Dispatch · not installed Limits unknown", name);
-    }
+    // Absent programs are one quiet line, whatever an earlier reading left.
+    assert.match(p.slot.textContent, /Not installed: .*Antigravity/);
+    assert.match(p.slot.textContent, /Not installed: .*OpenCode/);
+    assert.equal(card(p.slot, "Antigravity") || card(p.slot, "OpenCode"), undefined);
     // Accounts are only shown: nothing on the pane switches one.
-    assert.deepEqual(p.slot.tags("button").map(b => b.textContent), ["Refresh limits", "Recheck"]);
+    assert.deepEqual(p.slot.tags("button").map(b => b.textContent), ["Refresh limits", "Check it again", "Details", "Details"]);
 
     // The clock passes the reset: the old figure is no longer used, and the
     // account waits for a new reading instead of counting as free again.
     pane.tick(now + 11 * 60000);
-    assert.match(accounts[0].textContent, /\? unknown: awaiting new reading/);
-    assert.match(accounts[0].textContent, /Reset passed/);
-    assert.doesNotMatch(accounts[0].textContent, /out of limit|100% left|usable|Has room now|Resets next|% used/);
+    assert.match(accounts[0].textContent, /Reset, waits for a new reading/);
+    assert.doesNotMatch(accounts[0].textContent, /At its limit|100% left|Has room|next one|used/);
     // An hour without an answer: every reading is old, and says so.
     pane.tick(now + 3600000);
-    assert.match(accounts[1].textContent, /Stale · 37% used/);
+    assert.match(accounts[1].textContent, /Old reading.*63% left, by the old reading/);
     assert.deepEqual(p.requests, [], "opening, frames and the clock send nothing");
     assert.equal(await asked(), 0);
 
@@ -163,12 +165,12 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     frame = await boardFrame();
     p.context.frame = frame;
     pane.update(frame, Date.now());
-    assert.equal(card(p.slot, "codex"), codex, "a new frame keeps the cards");
-    assert.match(codex.all("ch-account")[0].textContent, /Codex 1 Dispatch · Has room now · \.codex.*0% used/);
+    assert.equal(card(p.slot, "Codex"), codex, "a new frame keeps the cards");
+    assert.match(codex.all("ch-account")[0].textContent, /Codex 1 · \.codex · workers run here Has room.*100% left/);
 
     // Recheck goes through the page's own request and the server's preview,
     // bound to the state on screen now, and keeps focus over a new binding.
-    const recheck = button(codex, "Recheck");
+    const recheck = button(codex, "Check it again");
     recheck.focus();
     await step("rebind");
     frame = await boardFrame();
@@ -176,39 +178,27 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     pane.update(frame, Date.now());
     assert.equal(document.activeElement, recheck);
     await recheck.onclick();
-    // The page's own confirmation opens at the button, over a request the
-    // server has accepted for the current binding.
-    const preview = p.context.commandPreview;
-    assert.ok(preview, p.said.join(" / "));
-    const {body, panel} = preview;
+    // One press is one request, bound to what the server says now.
+    assert.equal(p.sent.length, 1, p.said.join(" / "));
+    const [body] = p.sent;
     assert.deepEqual([body.op, body.target.id, body.attemptId, body.projectId, body.payload.provider],
       ["team/provider.verify", "codex", "state-2", "project", "codex"]);
     assert.ok(body.confirmation.digest);
-    const row = recheck.parentNode;
-    assert.equal(row.children[row.children.indexOf(recheck) + 1], panel);
-    assert.match(panel.textContent, /^Recheck codex.*Confirm Cancel$/);
-    // A frame and the clock leave the open confirmation and its focus alone.
-    const confirm = document.activeElement;
-    assert.equal(confirm.textContent, "Confirm");
     pane.update(await boardFrame(), Date.now());
     pane.tick(Date.now());
-    assert.equal(document.activeElement, confirm);
-    panel.tags("button")[1].onclick();
-    assert.equal(panel.parentNode, null);
     assert.equal(document.activeElement, recheck);
 
     // The state changes before the page hears of it: the server refuses and
-    // no confirmation opens.
+    // nothing is carried out.
     await step("rebind");
     const heard = p.said.length;
     await recheck.onclick();
-    assert.equal(p.context.commandPreview, null);
-    assert.equal(row.children.length, 2);
+    assert.equal(p.sent.length, 1);
     assert.ok(p.said.length > heard);
     assert.match(p.said.at(-1), /settings or session changed/);
 
     // Refresh limits asks once, on the owner's click, and shows the answer.
-    const refresh = button(p.slot, "Refresh limits"), note = refresh.parentNode.all("ch-feedback")[0];
+    const refresh = button(p.slot, "Refresh limits"), note = p.slot.all("ch-feedback")[0];
     await refresh.onclick();
     assert.equal(await asked(), 1);
     assert.match(note.textContent, /~\/\.codex-2: limits read completed\./);
@@ -219,14 +209,14 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     const post = p.context.boardFetch;
     p.context.boardFetch = () => Promise.reject(new Error("offline"));
     await refresh.onclick();
-    assert.equal(note.textContent, "The Board is not answering.");
+    assert.equal(note.textContent, "Marshal is not answering. Try again in a moment.");
     p.context.boardFetch = post;
 
     // An action the server no longer offers goes away.
     await step("no-actions");
     frame = await boardFrame();
     pane.update(frame, Date.now());
-    assert.equal(button(codex, "Recheck"), undefined);
+    assert.equal(button(codex, "Check it again"), undefined);
 
     // Leaving returns focus to the opener and leaves nothing behind.
     refresh.focus();
@@ -268,30 +258,30 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
       if (block.includes("event: board") && !moved) {
         moved = true;
         // A sensor the host does not have is unknown, not 0 and not a guess.
-        assert.match(p.slot.textContent, /CPU 10%.*Temperature unknown.*Disk 55% used/);
+        assert.match(p.slot.textContent, /Processor 10%.*Temperature Unknown.*Disk 55%/);
         assert.equal(p.slot.tags("svg").length, 0, "one reading is no history");
         await step("gauges");
       }
       return p.context.frame?.system.cpuPct === 20;
     });
     assert.ok(vitals > 0 && blocks > vitals);
-    const cards = p.slot.tags("section");
-    assert.match(cards[0].textContent, /CPU 20%.*Low 10%, high 20% in the last 2 minutes/);
-    assert.match(cards[2].textContent, /Temperature 45 °C 2-minute history unknown/);
+    const cards = p.slot.all("ch-gauge");
+    assert.match(cards[0].textContent, /Processor 20%.*10 to 20% in \d+ s/);
+    assert.match(cards[2].textContent, /Temperature 45 °C watched from now on/);
 
     // The clock draws the same frame again: no reading is made up from it.
     const line = cards[0].tags("polyline")[0].attrs.points;
     const seen = p.context.frame;
     pane.update(seen);
     pane.update(seen);
-    assert.equal(p.slot.tags("section")[0].tags("polyline")[0].attrs.points.split(" ").length, line.split(" ").length);
+    assert.equal(p.slot.all("ch-gauge")[0].tags("polyline")[0].attrs.points.split(" ").length, line.split(" ").length);
     // Nothing heard for over two minutes: the history is gone, not flat.
     pane.tick(Date.now() + 130000);
     assert.equal(p.slot.tags("svg").length, 0);
 
     // A new stream after a dropped one carries on with a whole frame.
     await until("frame", block => block.includes("event: board"));
-    assert.match(p.slot.textContent, /CPU 20%/);
+    assert.match(p.slot.textContent, /Processor 20%/);
     assert.deepEqual(p.requests, [], "the pane reads nothing itself");
     assert.equal(p.slot.tags("button").length, 0);
     pane.dispose();
@@ -306,7 +296,7 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     const frame = await get(cfg.readOnly, cfg.readOnlyToken, "/api/board");
     const pane = mountConsoleHealth(p.slot, "limits", {});
     pane.update(frame);
-    assert.equal(p.slot.textContent, "Limits No provider reported yet");
+    assert.match(p.slot.textContent, /^Limits No engine reported yet\./);
     assert.equal(p.slot.tags("button").length, 0);
     pane.dispose();
   }

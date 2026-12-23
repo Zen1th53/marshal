@@ -13,13 +13,30 @@ func FirstUseBinding(f Frame) string {
 		f.MarshalSays.Text != "" || f.FirstUse == nil {
 		return ""
 	}
-	for _, row := range f.FirstUse.Engines {
-		if row.State == "missing" {
-			return cardDigest(struct {
-				Project string
-				Card    *FirstUse
-			}{f.Top.Project, f.FirstUse})
+	if !f.FirstUse.asks() {
+		return ""
+	}
+	return cardDigest(struct {
+		Project string
+		Card    *FirstUse
+	}{f.Top.Project, f.FirstUse})
+}
+
+// asks reports whether the card has something for the owner to do: a program
+// is missing, or no engine can work because each one is signed out. An engine
+// in an unknown state may still work.
+func (u *FirstUse) asks() bool {
+	signedOut, usable := false, false
+	for _, row := range u.Engines {
+		switch {
+		case row.State == "missing":
+			return true
+		case row.Required:
+		case row.State == "not signed in":
+			signedOut = true
+		default:
+			usable = true
 		}
 	}
-	return ""
+	return signedOut && !usable
 }

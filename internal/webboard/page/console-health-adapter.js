@@ -3,29 +3,26 @@
 // it from the calls it already makes:
 //
 //   const pane = mountConsoleHealth(slot, "limits" | "host", {
-//     previewSetting, newWorkRequest, teamPayload, // existing team actions
-//     postBoardStatus                              // existing explicit limits read
+//     act(capability, button),  // carries an action out with this one press
+//     answered(),               // the view shows the last answer itself
+//     postBoardStatus           // the page's explicit limits read
 //   });
 //   pane.update(frame);  // on every render: a new frame, a vitals event, the clock
 //   pane.tick(now);      // from the page's clock while the Board is not answering
 //   pane.dispose();      // on leaving the view
 //
-// The adapter adds no transport, listener or timer of its own. A provider is
-// asked for its limits only when the owner presses Refresh limits: opening
-// the pane, a frame, the clock and a passed reset ask for nothing. A passed
-// reset waits for a new reading and never counts as room.
+// The adapter adds no transport or listener. Its one timer moves the countdowns
+// on the screen, second by second, on the page's own clock. A provider is asked
+// for its limits only when the owner presses Refresh limits: opening the pane, a
+// frame, the clock and a passed reset ask for nothing.
 import { renderHealth } from "./console-health.js";
 
 export function mountConsoleHealth(slot, view, controller = {}) {
   const doc = slot.ownerDocument;
   // Leaving the view gives focus back to whatever opened it.
   const opener = doc.activeElement;
-  const { previewSetting, newWorkRequest, teamPayload, postBoardStatus } = controller;
-  let pane, source, system, disposed = false;
-
-  // The page's own preview, confirmation and receipt, placed at this button.
-  const previewTeam = previewSetting && newWorkRequest && teamPayload &&
-    ((capability, button) => previewSetting(newWorkRequest(capability, teamPayload(capability)), button));
+  const { act, answered, postBoardStatus } = controller;
+  let pane, source, system, disposed = false, ahead = 0;
 
   const refreshLimits = postBoardStatus && (async (button, status) => {
     status.textContent = "Asking…";
@@ -35,15 +32,21 @@ export function mountConsoleHealth(slot, view, controller = {}) {
       const result = await reply.json();
       text = result.text || (reply.ok ? "Limits refresh requested." : "The refresh was refused.");
     } catch {
-      text = "The Board is not answering.";
+      text = "Marshal is not answering. Try again in a moment.";
     }
     if (!disposed) status.textContent = text;
   });
 
+  const seconds = setInterval(() => {
+    if (pane && !doc.hidden) pane.tick(Date.now() + ahead);
+  }, 1000);
+  seconds?.unref?.();
+
   function update(frame, now = Date.now()) {
     if (disposed || !frame) return;
+    ahead = now - Date.now();
     if (!pane) {
-      pane = renderHealth(slot, {view, frame, now, previewTeam, refreshLimits});
+      pane = renderHealth(slot, {view, frame, now, act, answered, refreshLimits});
     } else if (frame !== source) {
       pane.update(frame, now);
     } else if (frame.system !== system) {
@@ -65,6 +68,7 @@ export function mountConsoleHealth(slot, view, controller = {}) {
     if (disposed) return;
     const focused = slot.contains(doc.activeElement);
     disposed = true;
+    clearInterval(seconds);
     if (pane) pane.destroy();
     pane = source = system = undefined;
     if (focused && opener && opener !== doc.body && opener.isConnected !== false && typeof opener.focus === "function") {

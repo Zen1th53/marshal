@@ -1,5 +1,7 @@
+import { engineName, modelName } from "./console-engines.js";
+
 const labels = {
-  mode: "Mode", engine: "Engine and model", path: "Folder", branch: "Branch and dirty count",
+  mode: "Mode", engine: "Engine and model", path: "Folder", branch: "Branch and changed files",
   plan: "Account plan", task: "Task progress", ctx: "Context gauge", tokens: "Tokens in context",
   limits: "Limits", resets: "Who resets next", rate: "Model speed (t/s)", turn: "Turn time", host: "CPU and temperature", time: "Time"
 };
@@ -80,6 +82,9 @@ function turnReading(turn, sent, now, received) {
   return { short, text: [short, turn.firstWords].filter(Boolean).join(" · ") };
 }
 
+// The Board writes what is used. The page says what is left, everywhere.
+const asLeft = text => text.replace(/(\d+)% used/g, (_, used) => Math.max(0, 100 - used) + "% left");
+
 // text with its countdown to end, written at sent, moved on to now.
 function countdown(text, end, sent, now) {
   if (!Number.isFinite(end) || !Number.isFinite(sent)) return text;
@@ -112,11 +117,15 @@ function liveLimits(limits, sent, now, aged) {
   });
   const tighter = windows.reduce((a, b) => b.used > a.used ? b : a);
   const passed = windows.some(w => w.passed);
+  // One figure says enough: the week, or the five hours when they run out first.
+  const [short, long] = ["5h", "wk"].map(name => windows.find(w => w.used >= 0 && w.brief.startsWith(name)));
+  const one = short && (!long || short.used >= 80 && short.used > long.used) ? short : long;
   return {
     full: mark(windows.map(w => w.full).join(" · ")),
     medium: mark(passed ? windows.map(w => w.brief).join(" · ") : limits.medium),
     short: mark(passed ? tighter.brief : limits.short),
     timed: windows.some(w => w.timed),
+    left: one && !stale ? { word: one === long ? "week" : "5 hours", pct: Math.max(0, 100 - one.used) } : null,
     peak: tighter.used < 0 ? null : tighter.used,
     stale
   };
@@ -177,9 +186,9 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   const facts = frame?.conversation?.facts;
   const sessionPlan = provider && facts?.provider?.toLowerCase() === provider.toLowerCase() &&
     facts.signedIn !== false && accounts.length <= 1 ? facts.plan : "";
-  const modelName = modelDefault ? (model ? model + " (default)" : "default (model unknown)") : (model || "");
-  const modelLabel = [modelName, modelName && effort, connection].filter(Boolean).join(" · ");
-  const engineText = [provider, modelLabel].filter(Boolean).join(" ");
+  const named = modelName(model), modelWords = modelDefault ? (named ? named + " (default)" : "default (model unknown)") : named;
+  const modelLabel = [modelWords, modelWords && effort, connection].filter(Boolean).join(" · ");
+  const engineText = [engineName(provider), modelLabel].filter(Boolean).join(" ");
 
   const dirty = count(repository?.dirty) && repository.dirty > 0 ? repository.dirty : 0;
   const figure = n => count(n) ? n : 0;
@@ -210,7 +219,7 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
 
   return {
     mode: mode === "auto" ? "Auto" : mode === "manual" ? "Manual" : "Mode",
-    engine: engineText ? { provider: provider || "", model: modelLabel, text: engineText } : null,
+    engine: engineText ? { provider: engineName(provider), model: modelLabel, text: engineText } : null,
     path: repository?.path || "",
     branch: branchText ? { name: repository.branch, dirty, added, removed, pull, text: branchText } : null,
     plan: account?.plan || sessionPlan || "",
@@ -379,7 +388,7 @@ function itemLabel(id, val, change, autoLocked) {
   if (id === "task") {
     return labels.task + " · " + [val.text, val.failed > 0 && val.failed + " failed", val.workers && val.workers + (val.full ? " (no place free)" : "")].filter(Boolean).join(", ");
   }
-  if (id === "limits") return labels.limits + " · " + val.full;
+  if (id === "limits") return labels.limits + " · " + asLeft(val.full);
   if (id === "resets") return [labels.resets + " · " + val.alone.full, ...val.accounts].join("\n");
   if (id === "rate") return labels.rate + " · " + val + ". Output tokens per second of model time, over the last 10 replies.";
   const text = typeof val === "string" ? val : val.text;
@@ -412,7 +421,7 @@ export function renderStatus(root, options) {
   const header = node("div", "cs-header");
   const intro = node("div");
   intro.append(node("h2", "", "Status line"), node("p", "",
-    "One line. Choose what it shows and in what order. Marshal suggests an arrangement, and yours always wins."));
+    "Choose what the line shows and in what order. Each choice is kept at once."));
   const close = button("cs-close", "×", () => editor.close());
   close.setAttribute("aria-label", "Close");
   header.append(intro, close);
@@ -427,7 +436,8 @@ export function renderStatus(root, options) {
   dock.append(line, info);
   root.replaceChildren(dock, editor);
 
-  let preference, presets, callbacks, values, drag, ticked, prevSnapshot;
+  // quiet: what the message box already shows. brief: the line leaves that out.
+  let quiet = [], brief = false, preference, presets, callbacks, values, drag, ticked, prevSnapshot;
   let received, receivedAt; // when the frame of that time came
   let disclosed;
   const items = new Map();
@@ -459,7 +469,7 @@ export function renderStatus(root, options) {
   function shorten(tier) {
     const { limits, resets } = values;
     const beside = items.get("limits"), el = items.get("resets");
-    if (beside) writeValue(beside, limits[tier]);
+    if (beside) writeValue(beside, asLeft(limits[tier]));
     if (!el) return;
     const form = resetsForm(resets, beside && limits, tier);
     el.hidden = !form;
@@ -479,7 +489,7 @@ export function renderStatus(root, options) {
     compact(false);
     line.dataset.bars = line.dataset.more = line.dataset.workers = "true";
     for (const el of items.values()) el.hidden = false;
-    shorten("full");
+    shorten(line.dataset.quiet === "true" ? "short" : "full");
     const turn = items.get("turn");
     if (turn) writeValue(turn, values.turn.text);
     const engine = items.get("engine");
@@ -530,21 +540,22 @@ export function renderStatus(root, options) {
     }
   }
 
-  function populateItem(el, id, val) {
+  // With Auto locked nothing is left to change, once a mode is chosen.
+  function modeLocked() { return values.autoLocked && values.mode !== "Mode"; }
+
+  function populateItem(el, id, val, one = brief) {
     if (id === "mode") {
       if (val === "Mode") {
         el.append(node("span", "", val));
         return;
       }
-      for (const name of ["Auto", "Manual"]) {
-        const part = node("span", name === val ? "cs-active" : "cs-other");
-        if (name === "Auto" && values.autoLocked) {
-          part.className += " cs-locked";
-          part.append(lockIcon(), node("b", "", name), node("small", "", "Soon"));
-        } else part.textContent = name;
-        el.append(part);
+      for (const name of ["Auto", "Manual"]) el.append(node("span", name === val ? "cs-active" : "cs-other", name));
+      if (values.autoLocked) {
+        el.dataset.locked = "";
+        el.firstChild.append(svgIcon("cs-lock", "0 0 12 12", [["path", { d: "M2.5 5.5h7v5h-7zM4 5.500v-1.500a2 2 0 0 1 4 0v1.500", fill: "none", stroke: "currentColor", "stroke-width": "1.2", "stroke-linejoin": "round" }]]), node("i", "cs-soon", "Soon"));
+        return;
       }
-      if (values.autoLocked) return;
+      delete el.dataset.locked;
       const swap = node("span", "cs-swap", "⇄");
       swap.setAttribute("aria-hidden", "true");
       el.append(swap);
@@ -605,8 +616,15 @@ export function renderStatus(root, options) {
       if (tone) el.className += " cs-" + tone;
       if (val.stale) el.dataset.stale = "true";
       el.append(node("span", "cs-sk", "limits"));
-      if (val.peak !== null) el.append(barGauge("cs-meter", val.peak, tone));
-      el.append(node("span", "cs-val", val.full));
+      if (val.peak !== null) el.append(barGauge("cs-meter", 100 - val.peak, tone));
+      el.append(node("span", "cs-val", asLeft(val.full)));
+      if (one && val.left) {
+        const one = node("span", "cs-left");
+        const share = node("b", "", val.left.pct + "%");
+        share.append(node("span", "cs-more", " left"));
+        one.append(node("span", "", val.left.word), barGauge("cs-meter", val.left.pct, tone), share);
+        el.append(one);
+      }
       return;
     }
     if (id === "resets") {
@@ -649,7 +667,7 @@ export function renderStatus(root, options) {
     el.onkeydown = dismissInfo;
     el.onclick = () => {
       const action = id === "engine" ? callbacks.engine :
-        id === "mode" ? values.modeChange === "open" && callbacks.mode : callbacks.details?.[id];
+        id === "mode" ? !modeLocked() && values.modeChange === "open" && callbacks.mode : callbacks.details?.[id];
       if (!action) return show();
       hideInfo();
       if (action(el) === false) show();
@@ -698,7 +716,7 @@ export function renderStatus(root, options) {
       }
     }
     if (id === "ctx" || limits) {
-      fillFrom(el.querySelector(limits ? ".cs-meter" : ".cs-gauge").firstChild, (limits ? previous.peak : previous.pct) / 100);
+      fillFrom(el.querySelector(limits ? ".cs-meter" : ".cs-gauge").firstChild, (limits ? 100 - previous.peak : previous.pct) / 100);
     } else if (id === "task") {
       const lit = litTicks(previous.done, previous.total);
       Array.from(el.querySelector(".cs-ticks").children).forEach((tick, i) => fillFrom(tick.firstChild, i < lit ? 1 : 0));
@@ -723,7 +741,7 @@ export function renderStatus(root, options) {
       if (line.children[i] !== el) line.insertBefore(el, line.children[i]);
       if (id === "engine") menuHint(el);
       if (id === "mode") {
-        if (values.modeChange === "open" && callbacks.mode) el.setAttribute("aria-haspopup", "dialog");
+        if (!modeLocked() && values.modeChange === "open" && callbacks.mode) el.setAttribute("aria-haspopup", "dialog");
         else el.removeAttribute("aria-haspopup");
       }
       const val = values[id];
@@ -734,7 +752,7 @@ export function renderStatus(root, options) {
       }
       // Compare display content, independent of frame and callback identity.
       // Labels can change alone, and fit chooses the reset form below.
-      const content = id === "engine" ? [val, Boolean(callbacks.engine)] :
+      const content = id === "mode" ? [val, values.autoLocked] : id === "limits" ? [val, brief] : id === "engine" ? [val, Boolean(callbacks.engine)] :
         id === "ctx" ? val.pct : id === "tokens" ? val.text : id === "resets" ? [val.alone, val.beside] : val;
       const key = JSON.stringify(content);
       const previous = painted.get(el);
@@ -761,26 +779,19 @@ export function renderStatus(root, options) {
     }
   }
 
-  function sampleText(id, ids) {
-    const val = values[id];
-    if (!val) return "";
-    if (id === "limits") return val.full;
-    if (id === "resets") return resetsForm(val, ids.includes("limits") && values.limits, "full")?.full || "";
-    if (id === "task") {
-      const totalTicks = Math.min(val.total, 5);
-      const lit = litTicks(val.done, val.total);
-      return val.text + " " + "█".repeat(lit) + "░".repeat(totalTicks - lit) + (val.workers ? " · " + val.workers : "");
-    }
-    if (id === "ctx") {
-      const used = Math.round(6 * val.pct / 100);
-      return "━".repeat(used) + val.pct + "%" + "━".repeat(6 - used);
-    }
-    if (id === "mode" && val !== "Mode") return val.toLowerCase();
-    return typeof val === "string" ? val : val.text;
-  }
-
-  function preview(el, ids) {
-    const parts = ids.map(id => sampleText(id, ids)).filter(Boolean).map(text => node("span", "", text));
+  // An example is drawn by the same hand as the line itself.
+  function preview(el, ids, one) {
+    const parts = ids.filter(id => values[id]).flatMap(id => {
+      const part = node("span", "cs-item");
+      part.dataset.id = id;
+      populateItem(part, id, values[id], one);
+      if (id === "resets") {
+        const form = resetsForm(values.resets, ids.includes("limits") && values.limits, "full");
+        if (!form) return [];
+        part.firstChild.textContent = form.full;
+      }
+      return [part];
+    });
     el.replaceChildren(...(parts.length ? parts : [node("span", "", "Nothing shown")]));
   }
 
@@ -848,9 +859,10 @@ export function renderStatus(root, options) {
       drag = null;
     };
     fingerDrag(row, id);
-    const toggle = button("cs-toggle", labels[id], () => edit(preference.layout.map(item =>
+    const toggle = button("cv-switch cs-toggle", labels[id], () => edit(preference.layout.map(item =>
       item.id === id ? { ...item, enabled: !item.enabled } : item)));
     toggle.setAttribute("role", "switch");
+    toggle.append(node("i"));
     row.append(toggle);
     for (const delta of [-1, 1]) {
       const arrow = button("cs-arrow", delta < 0 ? "↑" : "↓", () => move(id, index() + delta));
@@ -866,13 +878,21 @@ export function renderStatus(root, options) {
   }
 
   function paint() {
-    const ids = enabled(preference.layout);
+    // What the message box already says is not said twice, until the owner
+    // arranges the line.
+    const asked = enabled(preference.layout);
+    const active = layout => enabled(layout).join();
+    const suggested = presets.find(preset => preset.Suggested) || presets[0];
+    const calm = layout => quiet.length > 0 && Boolean(suggested) && active(layout) === active(suggested.Layout);
+    const drawn = layout => enabled(layout).filter(id => !calm(layout) || !quiet.includes(id));
+    brief = calm(preference.layout);
+    const ids = drawn(preference.layout);
+    line.dataset.quiet = String(brief);
     paintLine(ids);
-    preview(current, ids);
+    preview(current, ids, brief);
     custom.hidden = false;
     presets.forEach((preset, i) => {
-      const active = enabled(preset.Layout);
-      const selected = active.join() === ids.join();
+      const selected = active(preset.Layout) === asked.join();
       if (selected) custom.hidden = true;
       let card = cards.children[i];
       if (!card) {
@@ -883,7 +903,7 @@ export function renderStatus(root, options) {
       if (preset.Suggested) heading.append(node("small", "", "Marshal’s pick"));
       if (selected) heading.append(node("span", "cs-check", "✓"));
       const sample = node("span", "cs-preview");
-      preview(sample, active);
+      preview(sample, drawn(preset.Layout), calm(preset.Layout));
       // The preview is not part of the name. A hint would only repeat the name,
       // over the preset above.
       card.dataset.hint = "none";
@@ -908,7 +928,7 @@ export function renderStatus(root, options) {
 
   function update(next) {
     options = next;
-    ({ preference, presets, callbacks = {} } = next);
+    ({ preference, presets, callbacks = {}, quiet = [] } = next);
     const sameFrame = next.snapshot === prevSnapshot;
     if ("now" in next || "clock" in next || !sameFrame) ticked = undefined;
     prevSnapshot = next.snapshot;

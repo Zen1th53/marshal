@@ -1,10 +1,10 @@
 // One visit ends when this tab is hidden. Activity may keep arriving until
 // the next visit, so the last frame received and the last one seen differ.
-import {announce, notifyActivity} from "./console-attention.js";
+import {notifyActivity} from "./console-attention.js";
 
 const byID = id => document.getElementById(id);
 const summary = byID("console-return"), news = byID("console-news");
-const inbox = byID("console-inbox"), activity = byID("activity-waiting");
+const inbox = byID("console-inbox");
 let latest, visit, storageKey, version;
 const failures = new Set();
 
@@ -15,13 +15,19 @@ function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* This tab still works. */ }
 }
 
-function release(value) {
-  if (!value || value === version) return;
-  version = value;
-  const key = "marshal-news-" + version;
-  news.hidden = version === "dev" || read(key) === true;
+// The bar stands only with something to say: a version without words of what
+// is new in it shows nothing.
+function release(value, words) {
+  if (!value || value + words === version) return;
+  version = value + words;
+  const key = "marshal-news-" + value;
+  news.hidden = value === "dev" || !words || read(key) === true;
   if (news.hidden) return;
-  news.querySelector("strong").textContent = "What's new in " + version.replace(/^v/, "");
+  const title = news.querySelector("strong");
+  title.textContent = "New in " + value.replace(/^v/, "") + ":";
+  const text = document.createElement("span");
+  text.textContent = " " + words;
+  news.querySelector("span").replaceChildren(title, text);
   news.querySelector("button").onclick = () => {
     news.hidden = true;
     save(key, true);
@@ -36,12 +42,12 @@ function waitingCount(frame) {
 }
 
 inbox.onclick = () => {
-  byID("console-more").click();
   const views = byID("console-views").querySelectorAll("button");
   Array.from(views).find(b => b.textContent === "Chat")?.click();
   const card = byID("console-attention").querySelector(".ca-card");
+  // Without a card what waits is said above the message box.
   if (card) card.focus();
-  else location.hash = "#home";
+  else byID("console-lead").focus();
 };
 summary.querySelector("button").onclick = () => { summary.hidden = true; };
 
@@ -113,11 +119,9 @@ export function update(frame) {
     visit = read(key);
     if (!Array.isArray(visit?.rows)) visit = null;
   }
-  release(frame.top.version);
-  if (byID("console-shell").hidden) announce(frame);
-  inbox.hidden = activity.hidden = !next.waiting;
-  inbox.querySelector("span").textContent = activity.textContent = next.waiting || "";
-  if (next.waiting) activity.setAttribute("aria-label", next.waiting + " waiting");
+  release(frame.top.version, typeof frame.top.releaseNote === "string" ? frame.top.releaseNote.trim() : "");
+  inbox.hidden = !next.waiting;
+  inbox.querySelector("span").textContent = next.waiting || "";
 
   const notices = new Map();
   for (const task of next.failed) {

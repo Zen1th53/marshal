@@ -16,8 +16,18 @@
     return selection.toString() === code.textContent;
   }
 
+  function address(text) {
+    try { return !/\s/.test(text) && new URL(text).protocol === "https:"; } catch { return false; }
+  }
+
+  // PATH is a word for programmers. What it means here is one short sentence.
+  function plain(reason, name) {
+    return /\bPATH\b/.test(reason) ? name + " is not installed on this computer." : reason;
+  }
+
   // "One engine is missing.", with required programs named, not counted.
   function headline(rows) {
+    if (signedOut(rows)) return "No engine is signed in.";
     const missing = rows.filter(row => row.state === "missing");
     const engines = missing.filter(row => !row.required).length;
     const parts = missing.filter(row => row.required).map(row => row.label);
@@ -25,6 +35,14 @@
     if (!parts.length) return "";
     const last = parts.pop();
     return (parts.length ? parts.join(", ") + " and " + last : last) + (missing.length === 1 ? " is" : " are") + " missing.";
+  }
+
+  // No engine can work, and at least one only needs its sign-in.
+  function signedOut(rows) {
+    const engines = rows.filter(row => !row.required);
+    return engines.some(row => row.state === "not signed in") &&
+      engines.every(row => row.state === "not signed in" || row.state === "missing") &&
+      !rows.some(row => row.required && row.state === "missing");
   }
 
   // Only the server's firstUse projection may supply guidance. Never derive
@@ -57,7 +75,7 @@
   // Mount once in a dedicated slot. Call update(frame.firstUse) on each
   // snapshot and update(null) on exit. checkAgain requests a fresh snapshot;
   // its return value never establishes readiness.
-  window.MarshalConsoleFirst = function (slot, checkAgain) {
+  window.MarshalConsoleFirst = function (slot, checkAgain, signIn) {
     let previous;
     let generation = 0;
     const resets = new Map();
@@ -134,8 +152,18 @@
 
       const copies = [];
       let check;
-      // One command or link, exactly as the server sent it.
+      // One command to copy, exactly as the server sent it, or one address to open.
       function install(parent, text, name) {
+        if (address(text)) {
+          const link = element("a", "How to install " + name);
+          link.className = "first-link";
+          link.href = text;
+          link.target = "_blank";
+          link.rel = "noopener noreferrer";
+          link.title = text;
+          parent.append(link);
+          return;
+        }
         const line = element("div");
         const code = element("code", text);
         const copy = button("Copy", async () => {
@@ -149,33 +177,40 @@
         line.className = "first-command";
         parent.append(line);
       }
-      const never = "Marshal never installs anything itself. ";
       const missing = data.rows.filter(row => row.state === "missing");
       const multiple = missing.filter(row => row.install).length + (data.command ? 1 : 0) > 1;
-      if ((multiple || !data.command) && data.rows.some(row => row.install)) card.append(element("p", never.trim()));
       const first = firstUse.guidance && data.command ? firstUse.guidance.label : missing.find(row => row.install)?.label;
       for (const row of missing) {
         const verified = data.command && row.label === firstUse.guidance.label;
         const text = verified ? data.command : row.install;
-        const reason = verified ? (multiple ? "" : never) + data.reason : row.reason;
+        const name = row.label.replace(/ \(.*\)$/, "");
+        const reason = plain(verified ? data.reason : row.reason, name);
         let parent = card;
         if (multiple && text) {
           parent = element("details");
           parent.setAttribute("name", "engine-setup");
           parent.open = row.label === first;
-          parent.append(element("summary", row.label + " setup"));
+          parent.append(element("summary", name + " setup"));
           card.append(parent);
         }
         if (reason) parent.append(element("p", reason));
-        if (text) install(parent, text, row.label);
+        if (text) install(parent, text, name);
       }
 
+      if (typeof signIn === "function" && signedOut(data.rows)) {
+        card.append(element("p", "Marshal works through an engine's own account. Sign in to one of them to begin."));
+        const go = element("button", "Sign in to an engine");
+        go.type = "button";
+        go.onclick = () => { if (version === generation) signIn(); };
+        card.append(go);
+      }
       if (typeof checkAgain === "function") {
         check = button("Check again", async node => {
           node.textContent = "Checking…";
           await checkAgain();
           return "Check again";
         }, () => "Check failed. Try again");
+        if (signedOut(data.rows) && typeof signIn === "function") check.className = "first-continue";
         card.append(check);
       }
       if (skip) {

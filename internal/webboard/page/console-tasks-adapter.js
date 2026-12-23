@@ -3,11 +3,9 @@
 // Advanced view and feeds it every frame it already receives:
 //
 //   const pane = mountConsoleTasks(slot, "tasks" | "reviews", {
-//     evGet,                    // the page's authenticated GET (resolves {ok, code, d})
-//     renderWorkControls,       // existing task and lane actions with previews and receipts
-//     renderReviewWaitActions,  // existing review-provider switch and own-checks merge
-//     renderDiff,               // optional: (diffId, box) retained diff pager
-//     renderManualTask          // optional: (scopedFrame, task, box)
+//     evGet,        // the page's authenticated GET (resolves {ok, code, d})
+//     press,        // optional: (capability, payload, button) carries an action out
+//     renderDiff    // optional: (diffId, box) retained diff pager
 //   });
 //   pane.update(frame);         // on every frame, including after a reconnect
 //   pane.dispose();             // on leaving the view
@@ -72,43 +70,12 @@ function withoutTokens(frame) {
   return {...frame, settingsActions: {...frame.settingsActions, capabilities: bare}};
 }
 
-// A new run revision redraws the same actions. While they still address the
-// same attempt, keepDrafts carries typed text into the redrawn fields; a new
-// attempt starts empty.
-function keepDrafts(render) {
-  const drawn = new Map();
-  const draw = (frame, id, box) => {
-    const binding = JSON.stringify(capabilities(frame).map(c => [c.op, c.target.id, c.runId, c.attemptId]));
-    const before = drawn.get(id);
-    render(frame, id, box);
-    const fields = fieldsIn(box);
-    if (before && before.binding === binding) {
-      fields.forEach((field, i) => { if (before.fields[i]) field.value = before.fields[i].value; });
-    }
-    drawn.set(id, {binding, fields, kept: before && before.binding === binding ? before.fields : []});
-  };
-  // successor is the field that took over from a redrawn one.
-  draw.successor = field => {
-    for (const {fields, kept} of drawn.values()) {
-      const i = kept.indexOf(field);
-      if (i >= 0) return fields[i];
-    }
-  };
-  draw.clear = () => drawn.clear();
-  return draw;
-}
-
-function fieldsIn(box) {
-  return [...box.children].flatMap(c => /^input$/i.test(c.tagName) ? [c] : fieldsIn(c));
-}
-
 export function mountConsoleTasks(root, view, controller = {}) {
   const doc = root.ownerDocument;
   // Leaving the view gives focus back to whatever opened it.
   const opener = doc.activeElement;
   let disposed = false;
   const live = fn => typeof fn === "function" ? (...args) => disposed ? undefined : fn(...args) : undefined;
-  const work = typeof controller.renderWorkControls === "function" ? keepDrafts(controller.renderWorkControls) : undefined;
   // The figures of a task and the switch of its diff are a module of their own.
   // Without it a task has neither.
   let looks = null, last = null;
@@ -129,9 +96,8 @@ export function mountConsoleTasks(root, view, controller = {}) {
   }
   const pane = createConsoleTasks(root, view, {
     figures: e => looks?.figures(e),
-    renderWorkControls: live(work),
-    renderReviewWaitActions: live(controller.renderReviewWaitActions),
-    renderManualTask: live(controller.renderManualTask),
+    press: live(controller.press),
+    steps: live(controller.steps),
     renderDiff: typeof controller.renderDiff === "function" ? live(renderDiff) : undefined
   });
   // key: what the last read was for; reply: its answer once settled;
@@ -192,16 +158,7 @@ export function mountConsoleTasks(root, view, controller = {}) {
       // Later ones wait: 5 seconds, then twice as long up to a minute.
       read(runId, frame.tasks || []);
     }
-    const active = doc.activeElement;
-    const { selectionStart, selectionEnd } = active || {};
-    const done = pane.update(frame, runId, pending || reply);
-    // The owner keeps typing where they were when their field was redrawn.
-    const field = active !== doc.activeElement && work && work.successor(active);
-    if (field) {
-      field.focus({ preventScroll: true });
-      if (typeof selectionStart === "number") field.setSelectionRange(selectionStart, selectionEnd);
-    }
-    return done;
+    return pane.update(frame, runId, pending || reply);
   }
 
   function dispose() {
@@ -211,12 +168,11 @@ export function mountConsoleTasks(root, view, controller = {}) {
     key = null;
     reply = undefined;
     pending = null;
-    if (work) work.clear();
     pane.destroy();
     if (focused && opener && opener !== doc.body && opener.isConnected !== false && typeof opener.focus === "function") {
       opener.focus({ preventScroll: true });
     }
   }
 
-  return { update, dispose };
+  return { update, open: id => pane.open(id), dispose };
 }

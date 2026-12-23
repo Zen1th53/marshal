@@ -12,70 +12,41 @@ function functions() {
   const harness = read("testdata/console-functions.cjs");
   return new Function("require", harness.slice(harness.indexOf("const fs ="), harness.indexOf("async function check()"))
     .replace(/^/, 'const assert = require("node:assert/strict");\n') +
-    "\nreturn {document, composer, ui, input, trigger, dialog, filter, find, frame, calls, chat, changes, state, actions, update, feedback: ui.element.children[2]};")(require);
+    "\nreturn {document, composer, ui, input, trigger, dialog, filter, find, frame, calls, chat, changes, pressed, state, actions, update, feedback: ui.element.children[1]};")(require);
 }
 const setting = id => ({op: "settings/set", revision: 4, target: {kind: "setting", id}});
 const names = p => p.dialog.querySelectorAll("button").map(b => b.textContent);
 
-test("a form that is open says so when the setting is locked meanwhile", () => {
-  const p = functions();
-  const row = more => ({settings: {rows: [{key: "marshal-choice", value: "small high"}, more].filter(Boolean)}});
-  p.update([setting("marshal-choice")], row());
-  p.ui.engineButton.click();
-  p.find("Change model and effort").click();
-  const model = p.dialog.querySelector("form").querySelector("input");
-  assert.equal(model.value, "small");
-  model.value = "large";
-  p.update([setting("marshal-choice")], row());
-  assert.equal(p.dialog.querySelector("form").querySelector("input").value, "large", "what is typed outlives a frame");
-  p.update([setting("marshal-choice")], row({key: "marshal-effort", lockedReason: "locked"}));
-  assert.equal(p.dialog.open, false);
-  assert.equal(p.feedback.textContent, "The model and effort cannot be changed now.");
-  assert.equal(p.changes.length, 0);
-});
-
-test("a list of commands that comes late joins the open dialog and keeps the place", () => {
+test("a list that comes late keeps the place, and no command stands in it", () => {
   const p = functions();
   p.input.readOnly = false;
-  let commands = [];
-  p.state.commands = () => commands;
+  p.state.commands = () => [{text: "/review", of: "Codex", meaning: "Review the changes"}];
   p.state.terminalCommands = () => ["claude", "quit"];
   p.update();
   p.trigger.click();
-  assert.ok(!names(p).some(n => n.startsWith("/review")));
   p.find("Build").focus();
-  commands = [{text: "/review", of: "Codex", meaning: "Review the changes"}, {text: "/usage", hint: "limits"}];
   p.state.refreshCommands();
-  assert.ok(names(p).includes("/reviewCodex · Review the changes"));
   assert.equal(p.document.activeElement, p.find("Build"));
-  p.filter.type("codex changes");
-  assert.deepEqual(names(p).slice(1), ["/reviewCodex · Review the changes"]);
-  p.filter.type("quit");
-  assert.match(p.dialog.textContent, /\/quit · Terminal only/);
-  p.filter.type("no such thing");
-  assert.match(p.dialog.textContent, /No matching functions\./);
-  // The list of a frame before this one changes nothing.
+  assert.ok(!names(p).some(n => n.startsWith("/")));
+  for (const words of ["quit", "codex changes", "no such thing"]) {
+    p.filter.type(words);
+    assert.match(p.dialog.textContent, /No matching functions\./);
+    assert.doesNotMatch(p.dialog.textContent, /Terminal only/);
+  }
   p.filter.type("");
-  const old = p.state.refreshCommands;
-  p.ui.update({...p.frame}, {...p.state, commands: () => []}, p.actions);
-  commands = [{text: "/late"}];
-  old();
-  assert.ok(!names(p).some(n => n.startsWith("/late")));
+  p.find("Keys").click();
+  assert.doesNotMatch(p.dialog.textContent, /\/|command/);
 });
 
-test("a command goes into an empty box only", () => {
+test("the list of files opens in an empty box only", () => {
   const p = functions();
   p.input.setSelectionRange = () => {};
-  p.state.commands = () => [{text: "/review"}];
+  p.state.commands = () => [];
   p.update();
   p.input.type("half a sentence");
   p.trigger.click();
-  p.find("/review").click();
+  p.find("Files of the project").click();
   assert.deepEqual([p.input.value, p.feedback.textContent], ["half a sentence", "Set aside or finish your draft first."]);
-  p.input.type("");
-  p.trigger.click();
-  p.find("/review").click();
-  assert.equal(p.input.value, "/review ");
   p.input.type("");
   p.trigger.click();
   p.find("Files of the project").click();
@@ -106,8 +77,8 @@ test("Stop is offered while a worker works, and is one order", async () => {
   button.click();
   button.click();
   await tick();
-  assert.equal(p.calls.length, 1);
-  assert.deepEqual([p.calls[0].cap.op, p.dialog.open, p.feedback.textContent], ["run/stop", false, "Confirmed"]);
+  assert.equal(p.calls.length, 0);
+  assert.deepEqual([p.pressed.length, p.pressed[0].cap.op, p.dialog.open, p.feedback.textContent], [1, "run/stop", false, ""]);
 });
 
 test("two runs with a task of one name are told apart", async () => {
@@ -115,7 +86,7 @@ test("two runs with a task of one name are told apart", async () => {
   const build = run => ({op: "manual/build", runId: run, attemptId: "a", taskId: "T1", target: {kind: "run", id: run}});
   p.update([build("one"), build("two"), {...build("three"), target: {kind: "run", id: "other"}}]);
   p.trigger.click();
-  assert.deepEqual(names(p).filter(n => n.startsWith("Build")), ["Build task T1/marshal build one/T1", "Build task T1/marshal build two/T1"]);
+  assert.deepEqual(names(p).filter(n => n.startsWith("Build")), ["Build task T1one", "Build task T1two"]);
   p.ui.dismiss();
   p.input.type("/marshal build T1");
   p.input.key("Enter");

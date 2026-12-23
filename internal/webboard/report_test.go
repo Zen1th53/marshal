@@ -6,7 +6,6 @@ import (
 	"errors"
 	"net/http"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -139,16 +138,6 @@ func TestReportBuildsOneAtATime(t *testing.T) {
 	close(release)
 	if code := <-first; code != http.StatusOK {
 		t.Fatalf("first build: %d", code)
-	}
-}
-
-func TestReportPanelInteractions(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed for page interaction checks")
-	}
-	if out, err := exec.Command(node, "testdata/report.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("report panel: %v\n%s", err, out)
 	}
 }
 

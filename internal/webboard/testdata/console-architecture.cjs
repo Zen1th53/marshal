@@ -16,8 +16,9 @@ class Node {
   }
   get textContent() { return this.text + this.children.map(n => n.textContent).join(''); }
   set textContent(value) { this.text = String(value); this.children = []; }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
+  append(...children) { this.children.push(...children); for (const n of children) n.parent = this; }
+  replaceChildren(...children) { this.children = []; this.append(...children); }
+  remove() { this.parent.children = this.parent.children.filter(n => n !== this); }
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return this.attrs[name] ?? null; }
   contains(node) { return node === this || this.children.some(n => n.contains(node)); }
@@ -46,7 +47,7 @@ const label = (root, name) => root.querySelectorAll('[aria-label]').find(n => n.
 const buttons = root => root.querySelectorAll('button');
 const button = (root, text) => buttons(root).find(n => n.textContent === text);
 
-test('Advanced navigation, terminal counterparts, and legacy access', async () => {
+test('Advanced navigation, terminal counterparts', async () => {
   const {advancedNavigation} = await ready;
   const root = new Node('div');
   const terminal = read('../tui/board_keymap.go');
@@ -60,7 +61,6 @@ test('Advanced navigation, terminal counterparts, and legacy access', async () =
   assert.match(terminal, /Keys: "o".*open in the browser.*ID: "arch.open"/);
   assert.match(read('../tui/architecture_board_link.go'), /return link \+ "#architecture"/);
   assert.match(terminal, /ID: "view.security"/);
-  assert.match(read('page/index.html'), /id="problem-security"/);
   const names = ['Chat', 'Architecture', ...Object.keys(parity).slice(1)];
   const calls = [];
   const open = Object.fromEntries(names.map(name => [name.toLowerCase(), () => calls.push(name)]));
@@ -139,45 +139,44 @@ test('revision, accepted fallback, durable links, live review, drafts and read-o
   assert.equal(buttons(root).length, 0);
   assert.match(root.textContent, /unavailable/);
   page.update(frame, null);
-  button(root, 'Show the accepted architecture map (read only)').click();
+  label(root, 'Show the accepted architecture map (read only)').click();
   assert.deepEqual(calls, [accepted]);
   page.update(frame, snapshot);
   assert.equal(page.select('missing'), false);
   assert.equal(page.select('p'), true);
-  assert.equal(label(root, 'Diagram').value, 'sub:services');
+  assert.equal(label(root, 'Inside services').attrs['aria-current'], 'page');
   const details = label(root, 'Component details');
   for (const text of ['Charges and refunds', 'services/payments/', 'Receives from', 'charge',
     'Sends to', 'receipt', 'Changed in revision', 'Owner note: <b>Review scope</b>']) assert.ok(details.textContent.includes(text), text);
-  assert.equal(root.querySelectorAll('b').length, 0);
-  assert.equal(root.querySelectorAll('polyline').filter(n => n.attrs.class === 'ca-linked').length, 2);
-  assert.equal(label(root, 'payments').children[0].attrs.class, 'ca-changed');
+  assert.equal(root.querySelectorAll('b').filter(n => n.textContent.includes('Review scope')).length, 0);
+  assert.equal(root.querySelectorAll('g').filter(n => n.attrs.class === 'ca-edge ca-linked').length, 2);
+  assert.equal(label(root, 'payments').attrs['data-change'], 'changed');
   const input = label(root, 'Owner note');
   input.value = 'unfinished note';
   input.oninput();
   nav.activate('chat');
   nav.activate('architecture');
   assert.equal(composer.value, 'unfinished chat');
-  button(details, 'api').click();
+  label(details, 'api').click();
   assert.equal(label(root, 'api').attrs['aria-pressed'], 'true');
   label(root, 'payments').key('Enter');
   assert.equal(label(root, 'Owner note').value, 'unfinished note');
-  button(root, 'Preview owner note').click();
+  label(root, 'Save note').click();
   assert.deepEqual(calls.pop(), [note, 'unfinished note']);
-  const revision = label(root, 'Revision');
-  revision.value = 'THEN:2';
-  revision.onchange();
+  assert.equal(label(root, 'Before · revision 2'), undefined, 'the history opens on demand');
+  label(root, 'History').click();
+  label(root, 'Before · revision 2').click();
   assert.equal(calls.pop(), 'THEN:2');
   page.update(frame, {...snapshot, selected: snapshot.history[0], read_only: true});
-  assert.equal(label(root, 'Revision').value, 'THEN:2');
-  assert.match(root.textContent, /Read only/);
+  assert.match(root.textContent, /This is revision 2\./);
+  assert.match(root.textContent, /nothing here can be changed/);
   assert.equal(label(root, 'Owner note'), undefined);
-  label(root, 'Revision').value = '';
-  label(root, 'Revision').onchange();
+  label(root, 'Back to now').click();
   assert.equal(calls.pop(), '');
   for (const unavailable of [{}, {...frame, review: {readOnly: true}},
     {settingsActions: {capabilities: [{...note, revision: 4}]}}]) {
     page.update(unavailable, snapshot);
-    assert.equal(button(root, 'Preview owner note'), undefined);
+    assert.equal(label(root, 'Save note'), undefined);
     assert.match(root.textContent, /Owner note:/);
   }
   page.update(frame, snapshot);
@@ -187,17 +186,53 @@ test('revision, accepted fallback, durable links, live review, drafts and read-o
   assert.ok(root.contains(review));
   label(root, 'Close details').click();
   assert.equal(document.activeElement, label(root, 'payments'));
-  label(root, 'Diagram').value = 'architecture';
-  label(root, 'Diagram').onchange();
-  label(root, 'Diagram').value = 'sub:services';
-  label(root, 'Diagram').onchange();
+  label(root, 'All parts').click();
+  assert.equal(label(root, 'Select payments'), undefined);
+  label(root, 'services').click();
   label(root, 'Select ledger').click();
   assert.equal(label(root, 'ledger').attrs['aria-pressed'], 'true');
   label(root, 'ledger').key(' ');
   assert.equal(label(root, 'ledger').attrs['aria-pressed'], 'false');
   architecture(root).update(frame, snapshot);
-  assert.equal(label(root, 'Revision'), undefined);
-  assert.doesNotMatch(root.textContent, /Show the accepted|Preview owner note/);
+  for (const name of ['History', 'Save note', 'Show the accepted architecture map (read only)']) assert.equal(label(root, name), undefined);
+});
+
+test('the full review is driven from the page, with one Accept on the screen', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div'), asked = [], accepts = [];
+  const page = architecture(root, {review: (what, value) => asked.push([what, value]), accept: () => accepts.push(1)});
+  const {history, records, ...rest} = snapshot;
+  const draft = {...rest, proposal: {revision: 4}};
+  const live = {accept: {revision: 4, accepted: false}, review: {state: {}, rules: []}};
+  const names = () => buttons(root).map(n => n.attrs['aria-label']);
+  const last = () => asked.at(-1);
+  page.update({review: {key: 'k'}}, draft, live);
+  assert.deepEqual(last(), ['bar', false]);
+  label(root, 'Full review').click();
+  assert.equal(root.attrs['data-review'], 'full');
+  assert.deepEqual(last(), ['bar', true]);
+  assert.equal(names().filter(n => n === 'Accept revision 4').length, 1);
+  label(root, 'Accept revision 4').click();
+  assert.equal(accepts.length, 1);
+  for (const [name, what] of [['Zoom in', 'zoom-in'], ['Zoom out', 'zoom-out'], ['Fit', 'fit'], ['History', 'history'], ['More about the drawing', 'more'], ['How to use the map', 'help']]) {
+    label(root, name).click();
+    assert.equal(last()[0], what);
+  }
+  const find = label(root, 'Find a part');
+  find.value = 'ledger';
+  find.oninput();
+  label(root, 'Show ledger').click();
+  assert.deepEqual(last(), ['show', 'ledger']);
+  // What stops Accept stands above the review too, with its way out.
+  page.update({review: {key: 'k'}}, draft, {...live, accept: {revision: 4, blocked: true, reason: 'an open question', fixLabel: 'Open it'}});
+  assert.match(root.textContent, /Accept waits: an open question/);
+  assert.ok(label(root, 'Open it'));
+  label(root, 'Back to the map').click();
+  assert.deepEqual(last(), ['bar', false]);
+  // A review the page cannot draw keeps its own row of controls.
+  page.update({review: {key: 'k'}}, null, {...live, reviewOnly: true});
+  assert.equal(root.attrs['data-review'], 'only');
+  assert.deepEqual(last(), ['bar', false]);
 });
 
 test('follow a connection into a different diagram', async () => {
@@ -206,10 +241,229 @@ test('follow a connection into a different diagram', async () => {
   const page = architecture(root);
   page.update({}, {...snapshot, connections: {...snapshot.connections, cross: {from: 'payments', to: 'web'}}});
   assert.equal(page.select('p'), true);
-  button(label(root, 'Component details'), 'web').click();
-  assert.equal(label(root, 'Diagram').value, 'sub:experience');
+  label(label(root, 'Component details'), 'web').click();
+  assert.equal(label(root, 'Inside experience').attrs['aria-current'], 'page');
   assert.equal(document.activeElement, label(root, 'web'));
   assert.equal(document.activeElement.attrs['aria-pressed'], 'true');
+});
+
+test('a line on the map opens what goes over it', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div');
+  const page = architecture(root);
+  page.update(frame, snapshot);
+  page.select('p');
+  const line = name => root.querySelectorAll('g').find(n => n.attrs['aria-label'] === name);
+  const details = () => label(root, 'Component details');
+  assert.equal(line('api to payments').attrs.tabindex, '0', 'the lines of an open part are reached with Tab');
+  const dots = () => root.querySelectorAll('circle').length, before = dots();
+  assert.ok(before > 0);
+  for (const g of root.querySelectorAll('g')) g.replaceChildren = () => assert.fail('a drawn line put in again plays its arrival again');
+  line('api to payments').click();
+  assert.ok(dots() > 0 && dots() <= before, 'the old dots go');
+  assert.match(details().textContent, /api → payments/);
+  assert.match(details().textContent, /charge/);
+  assert.match(details().textContent, /Charge calls bypass the declared retry policy/);
+  assert.equal(line('api to payments').attrs.class, 'ca-edge ca-linked');
+  assert.equal(line('payments to ledger').attrs.class, 'ca-edge ca-dim');
+  // Passing over the map changes nothing that is open, nor the target of a press.
+  const target = line('api to payments').children[1];
+  label(root, 'ledger').onpointerenter();
+  label(root, 'ledger').onpointerleave();
+  assert.equal(line('api to payments').children[1], target);
+  assert.equal(line('api to payments').attrs.class, 'ca-edge ca-linked');
+  page.update(frame, {...snapshot});
+  assert.match(details().textContent, /api → payments/, 'a new reply keeps the connection open');
+  const copied = [];
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {clipboard: {writeText: text => { copied.push(text); return Promise.resolve(); }}}});
+  root.baseURI = 'http://127.0.0.1:43117/?t=secret#console';
+  page.select('p');
+  label(root, 'Copy link').click();
+  assert.deepEqual(copied, ['http://127.0.0.1:43117/#console/architecture/p'], 'the secret of the link is never copied');
+  line('api to payments').click();
+  label(details(), 'api').click();
+  assert.equal(label(root, 'api').attrs['aria-pressed'], 'true');
+  line('api to payments').key('Enter');
+  label(root, 'Close details').click();
+  assert.equal(document.activeElement, line('api to payments'));
+  assert.doesNotMatch(details().textContent, /api → payments/);
+});
+
+test('the logic of the project is one press away, and only where there is one', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div');
+  const page = architecture(root);
+  page.update(frame, snapshot);
+  assert.equal(label(root, 'Logic'), undefined);
+  const step = (id, x) => ({id, x, y: 40, width: 200, height: 90});
+  const drawing = {width: 700, height: 200, nodes: [step('s1', 30), step('s2', 330)],
+    edges: [{id: 't1', points: [[230, 85], [330, 85]], label_at: [280, 85], caption: 'card is valid'}]};
+  const logic = {layouts: {charge: drawing, refund: {...drawing, edges: []}}, labels: {s1: 'Take the card', s2: 'Charge it'},
+    ends: {t1: ['s1', 's2']}, kinds: {s1: 'step', s2: 'state'}, actors: {s1: 'Shopper', s2: 'Bank'}, sources: {charge: 'docs/charge.md'}, links: {payments: ['charge']}};
+  page.update(frame, {...snapshot, logic});
+  const before = buttons(root).filter(n => ['Parts', 'Logic'].includes(n.textContent)).length;
+  assert.equal(before, 2);
+  label(root, 'Logic').click();
+  assert.equal(label(root, 'Logic').attrs['aria-pressed'], 'true');
+  for (const name of ['Take the card', 'Charge it', 'Which logic']) assert.ok(label(root, name), name);
+  assert.match(root.textContent, /card is valid/);
+  label(root, 'Take the card').click();
+  assert.match(label(root, 'Component details').textContent, /Leads to.*Charge it/);
+  label(root, 'Which logic').click();
+  label(root, 'refund').click();
+  assert.doesNotMatch(root.textContent, /card is valid/);
+  label(root, 'Parts').click();
+  assert.equal(label(root, 'Take the card'), undefined);
+  // A filter of the parts does not dim the steps, and pressing Logic moves nothing before it.
+  page.update(frame, {...snapshot, logic});
+  page.select('p');
+  const first = () => buttons(root).map(n => n.attrs['aria-label']).slice(0, buttons(root).findIndex(n => n.textContent === 'Logic'));
+  const standing = first();
+  assert.ok(standing.includes('All parts'));
+  buttons(root).find(n => /changes?$/.test(n.textContent)).click();
+  assert.ok(root.querySelectorAll('g').some(n => /ca-dim/.test(n.attrs.class)));
+  label(root, 'Logic').click();
+  assert.ok(label(root, 'Take the card'));
+  assert.equal(root.querySelectorAll('g').some(n => /ca-dim/.test(n.attrs.class)), false);
+  assert.deepEqual(first(), standing);
+  label(root, 'Parts').click();
+  // From a part to how it works, and back by its link.
+  page.select('p');
+  label(label(root, 'Component details'), 'charge').click();
+  assert.ok(label(root, 'Take the card'));
+  assert.equal(page.select('p'), true);
+  assert.equal(label(root, 'payments').attrs['aria-pressed'], 'true');
+  // Hybrid mode exposes per-part logic badges directly on the map.
+  label(root, 'Hybrid').click();
+  assert.equal(label(root, 'Hybrid').attrs['aria-pressed'], 'true');
+  const badge = label(root, 'Open logic for payments');
+  assert.ok(badge, 'hybrid mode renders logic badge on linked part');
+  badge.click();
+  assert.equal(label(root, 'Logic').attrs['aria-pressed'], 'true');
+  assert.ok(label(root, 'Take the card'));
+});
+
+test('filters, access letters, revision info, comparison, refresh, tests and review comments', async () => {
+  const {architecture, proposalSnapshot} = await ready;
+  const root = new Node('div');
+  const calls = {reload: 0, compare: [], finding: [], comment: []};
+  const page = architecture(root, {
+    reload: () => calls.reload++,
+    revision: () => {},
+    compare: v => calls.compare.push(v),
+    finding: (cap, value, text) => calls.finding.push([cap.target.id, value, text]),
+    comment: (cap, text) => calls.comment.push(text)
+  });
+  const rich = {
+    ...snapshot,
+    baseline: {commit: 'abcdef1234567', dirty_digest: 'dirty99', build_tags: ['default']},
+    coverage: [{scope: 'imports', status: 'observed', evidence: ['e1']}, {scope: 'runtime', status: 'unknown'}],
+    evidence_refs: [{id: 'e1', source: 'archconform', digest: '1234567890abcdef'}],
+    drift: {state: 'PARTIAL', commit: 'abcdef1', reason: 'No import violation found.', grouping: {parts: 4, largest_part: 'payments', largest_share: 30, crossing_share: 80, directory_uses: 5}, sync: 1},
+    members: {'': ['block: payments', 'path: services/payments/pay.go'], services: ['block: payments', 'block: ledger']},
+    parts: {
+      ...snapshot.parts,
+      payments: {kind: 'component', purpose: 'Charges and refunds', compiled: true, source_files: 2, files: ['services/payments/pay.go', 'services/payments/pay_test.go'], parent: 'services'}
+    },
+    connections: {
+      ...snapshot.connections,
+      'experience--services': {from: 'experience', to: 'services', carries: 'HTTPS', access: 'RX'},
+      'api--payments': {from: 'api', to: 'payments', carries: 'charge', protocol: 'http', access: 'RW', origin: 'extracted', imports: 'Charge'},
+      'payments--ledger': {from: 'payments', to: 'ledger', carries: 'receipt', protocol: 'sql', access: 'W', origin: 'planned'}
+    },
+    findings: {
+      payments: [
+        {id: 'f-err', kind: 'conformance', title: 'Direct DB write', severity: 'error', status: 'open', evidence: 'pay.go:10', source: 'check', provenance: [{task: 'T01', reviewer: 'codex', commit: 'abcdef1'}]},
+        {id: 'f-info', kind: 'note', title: 'Retry note', severity: 'info', status: 'open', evidence: 'pay.go:20', source: 'review'},
+        {id: 'f-fixed', kind: 'conformance', title: 'Old leak', severity: 'warning', status: 'fixed', evidence: 'fixed in commit 111', source: 'check'}
+      ],
+      'api--payments': [{id: 'f-edge', kind: 'mismatch', title: 'Missing timeout', severity: 'warning', status: 'open', evidence: 'api.go:5', source: 'review'}]
+    },
+    functions: {
+      payments: [{id: 'fn1', title: 'Refund payment', status: 'partial'}],
+      ledger: [{id: 'fn2', title: 'Post entry', status: 'works'}],
+      '': [{id: 'fn3', title: 'Nightly reconciliation', status: 'unknown'}]
+    }
+  };
+  const findingCap = {op: 'architecture/finding.status', target: {kind: 'architecture-element', id: 'f-err'}, revision: 3};
+  const richFrame = {settingsActions: {capabilities: [note, accepted, findingCap]}};
+  page.update(richFrame, rich);
+  // Access letters appear on connection lines and in ? help legend.
+  assert.ok(root.querySelectorAll('text').some(n => n.textContent === 'RX'), 'access letters drawn on top edge');
+  label(root, 'How to use the map').click();
+  assert.match(root.textContent, /R = read.*W = write.*X = execute/);
+  // Refresh button calls actions.reload().
+  label(root, 'Refresh diagram').click();
+  assert.equal(calls.reload, 1);
+  // Enter services area to inspect part-level badges and filters.
+  label(root, 'services').click();
+  assert.ok(root.querySelectorAll('text').some(n => n.textContent === 'RW'), 'access letters drawn on sub edge');
+  // Filters: severity, status, kind, all connections, reset.
+  label(root, 'Filters').click();
+  label(root, 'Severity: Info').click();
+  assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 problem'), true);
+  label(root, 'Status: fixed').click();
+  label(root, 'Severity: All').click();
+  assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 problem'), true);
+  label(root, 'Kind: Functions').click();
+  assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 function'), true);
+  label(root, 'Show all connections').click();
+  assert.equal(root.querySelectorAll('svg')[0].attrs['data-edges'], 'linked');
+  label(root, 'Reset filters').click();
+  assert.equal(root.querySelectorAll('svg')[0].attrs['data-edges'], 'all');
+  // Part details separate files vs tests, show functions, provenance, access and closure.
+  page.select('p');
+  const details = () => label(root, 'Component details').textContent;
+  assert.match(details(), /pay\.go/);
+  assert.match(details(), /Tests.*pay_test\.go/);
+  assert.match(details(), /Refund payment/);
+  assert.match(details(), /Direct DB write/);
+  assert.match(details(), /task T01/);
+  assert.match(details(), /RW/);
+  // Revision details panel: baseline, coverage, evidence, grouping, areas.
+  label(root, 'Revision details').click();
+  for (const text of ['abcdef1234567', 'imports', 'observed', 'archconform', 'Grouping quality', 'Nightly reconciliation', 'Whole contract']) {
+    assert.ok(details().includes(text), text);
+  }
+  assert.match(details(), /no difference found/);
+  assert.doesNotMatch(details(), /PARTIAL/);
+  label(label(root, 'Component details'), 'services').click();
+  assert.match(details(), /Members · 2/);
+  // History comparison triggers actions.compare and renders Before vs After diff.
+  label(root, 'History').click();
+  label(root, 'Compare with Before · revision 2').click();
+  assert.deepEqual(calls.compare, ['THEN:2']);
+  const older = {...rich, parts: {ledger: snapshot.parts.ledger, oldpart: {kind: 'component', purpose: 'Legacy service'}}, connections: {}};
+  page.update(richFrame, rich, {compare: {ref: 'THEN:2', phase: '', snapshot: older}});
+  assert.match(root.textContent, /Comparing now with Before · revision 2/);
+  assert.match(details(), /Added parts/);
+  assert.match(details(), /Removed parts.*oldpart/);
+  // Search hits findings and functions too.
+  const find = label(root, 'Find a part');
+  find.value = 'Refund payment';
+  find.oninput();
+  assert.ok(label(root, 'Show function Refund payment'));
+  // Proposal snapshot carries builders, access, and review comments.
+  const draftState = {
+    revision: 4,
+    architecture: {
+      title: 'tasklist', purpose: 'Tasks',
+      components: [{id: 'payments', responsibility: 'Pay', files: ['pay.go'], change: 'changed'}],
+      connections: [{id: 'c1', source: 'payments', target: 'payments', label: 'self', access: 'R'}]
+    },
+    layouts: snapshot.layouts,
+    builders: {payments: 'claude'},
+    comments: [{id: 'c1', request_type: 'comment', target: {kind: 'component', id: 'payments'}, comment: 'Keep idempotent', status: 'answered', resolved: true, reply: 'Done'}]
+  };
+  const draftSnap = proposalSnapshot(draftState);
+  const commentCap = {op: 'run/architecture.comment', target: {kind: 'run', id: 'r1'}, revision: 4};
+  page.update({review: {key: 'k'}, settingsActions: {capabilities: [commentCap]}}, draftSnap, {accept: {revision: 4, accepted: false}, review: {state: draftState, rules: []}});
+  label(root, 'payments').click();
+  assert.match(details(), /Builder.*claude/);
+  assert.match(details(), /Keep idempotent/);
+  assert.match(details(), /Marshal: Done/);
+  label(root, 'Comment on payments').click();
+  assert.match(details(), /Comment on payments/);
 });
 
 test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden viewport', async () => {
@@ -218,7 +472,10 @@ test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden vi
   architecture(root).update({}, snapshot);
   const svg = root.querySelectorAll('svg')[0];
   const box = () => svg.attrs.viewBox.split(' ').map(Number);
+  assert.ok(Math.abs(390 / box()[2] - 0.58) < 0.001, 'names can be read when the map opens');
+  label(root, 'Fit').click();
   const fit = box();
+  assert.deepEqual(fit.slice(2), [848, 288], 'Fit shows all of it');
   label(root, 'Zoom in').click();
   assert.ok(box()[2] < fit[2]);
   label(root, 'Zoom out').click();
@@ -241,6 +498,9 @@ test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden vi
   const anchor = () => box()[0] + box()[2] * 260 / 390;
   const before = anchor();
   const wheel = {...pointer, deltaY: -1, preventDefault() {}};
+  svg.onwheel(wheel);
+  assert.deepEqual(box(), fit, 'the plain wheel scrolls the page');
+  wheel.ctrlKey = true;
   svg.onwheel(wheel);
   assert.ok(box()[2] < fit[2]);
   assert.ok(Math.abs(anchor() - before) < 0.001);

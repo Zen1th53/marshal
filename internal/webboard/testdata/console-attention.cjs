@@ -9,7 +9,7 @@ const timers = new Map();
 const context = {performance: {now: () => now}, clearTimeout: id => timers.delete(id),
   setTimeout(fn, ms) { const id = {}; timers.set(id, [fn, ms]); return id; }};
 const elapse = ms => { for (const [id, [fn, at]] of timers) if (at <= ms) { timers.delete(id); fn(); } };
-vm.runInNewContext(read("console-attention.js").replace(/^export /gm, ""), context);
+vm.runInNewContext((read("console-engines.js") + read("console-diff.js") + read("console-attention.js")).replace(/^import .*$/gm, "").replace(/^export /gm, ""), context);
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {
@@ -106,7 +106,7 @@ async function keyboard() {
   // Exercise the existing decision request builder against the displayed frame.
   const app = read("app.js");
   const bridge = {act(body) { sent.push(body); return {status: "done"}; }};
-  vm.runInNewContext(app.slice(app.indexOf("  function decide("), app.indexOf("  document.addEventListener", app.indexOf("  function decide("))) +
+  vm.runInNewContext(app.slice(app.indexOf("  function decide("), app.indexOf("  var pending = false")) +
     app.slice(app.indexOf("  function cardBinding("), app.indexOf("  function sameCardBinding(")), bridge);
   const v = mount(bridge);
   v.update(first);
@@ -116,7 +116,9 @@ async function keyboard() {
   old.click();
   now += 500;
   assert.ok(v.key("Enter"));
-  assert.ok(v.key("Enter", old));
+  // On a button Enter is the browser's own click, but a held key is not.
+  assert.ok(!v.key("Enter", old));
+  assert.ok(v.key("Enter", old, {repeat: true}));
   v.key("y"); v.key("Enter", v.one("SECTION"), {repeat: true});
   v.key("y"); v.key("Escape"); v.key("Enter");
   v.key("y"); v.update(second); v.key("Enter");
@@ -129,7 +131,7 @@ async function keyboard() {
   assert.equal(sent[0].value, "allow");
   await settle();
   v.update(second);
-  assert.ok(v.button("Done"));
+  assert.equal(v.button("Approve").attrs["data-state"], "done");
   assert.match(v.root.textContent, /1 of 2/);
   const changed = {...plan, decision: {...plan.decision, revision: "plan:2"}};
   v.update(changed);
@@ -163,7 +165,8 @@ async function race() {
   for (const v of [a,b]) v.update(plan);
   now += 500;
   a.button("Approve").click();
-  a.button("Sending…").click();
+  assert.equal(a.button("Approve").attrs["data-state"], "sending");
+  a.button("Approve").click();
   b.button("Approve").click();
   await settle();
   assert.equal(winner, "a");
@@ -217,15 +220,16 @@ async function edits() {
   v.update(f);
   v.button("Send back").click();
   assert.equal(sent.length, 3);
-  assert.match(v.root.textContent, /Outcome unknown/);
+  assert.match(v.root.textContent, /Nobody knows yet whether this was done/);
   assert.equal(v.one("TEXTAREA").value, "Please revise");
   const req = decision("requirements", [{id: "requirements.edit", label: "Edit"}],
     {lines: [{key: "a", text: "Old"}, {key: "b", text: "Other"}]});
   v.update(req);
   now += 500;
   v.button("Edit").click();
-  const pick = v.one("SELECT");
-  pick.value = "b"; pick.onchange();
+  // A line, or its name above the note, is the one to change.
+  assert.equal(v.one("TEXTAREA").value, "Old");
+  v.button("b").click();
   assert.equal(v.one("TEXTAREA").value, "Other");
   v.one("TEXTAREA").value = "Revised";
   v.button("Send the edit").click();
@@ -310,7 +314,7 @@ async function owner() {
   v.button("Switch").click();
   await settle();
   assert.deepEqual(sent, ["guard:0"]);
-  assert.match(v.root.textContent, /Waiting for the Board/);
+  assert.match(v.root.textContent, /Marshal is on it/);
   const warning = {reason: "Warm", reading: "93 °C", suggestion: "Consider fewer workers"};
   v.update({console: {mode: "manual", status: {thermalGuard: true}}}, {warning});
   assert.match(v.root.textContent, /Warm · 93 °C · Consider fewer workers/);
@@ -347,8 +351,8 @@ async function owner() {
 // never holds up the next one.
 function motion() {
   const v = mount({decide() {}});
-  const place = () => v.root.children[1].children[0];
-  const ghost = () => v.root.children[1].children[1];
+  const place = () => v.root.children[2].children[0];
+  const ghost = () => v.root.children[2].children[1];
   const entering = () => "data-enter" in place().attrs;
   const card = () => v.one("SECTION");
   const shown = JSON.parse(JSON.stringify(plan));
@@ -496,6 +500,24 @@ async function oldWorkers() {
   }
 }
 
+// An adapter that is being set up asks nothing: no waiting clock, and its
+// progress moves on the same card.
+async function adapterProgress() {
+  const v = mount({decide() {}});
+  const at = (card, line) => {
+    const f = decision("adapter", [], {title: "Setting up Claude Code…", summary: line, revision: "adapter:claude:2"});
+    f.act.card = card;
+    return f;
+  };
+  v.update(at("a", "Looking for the newest version."));
+  const card = v.one("SECTION");
+  now += 5000;
+  v.update(at("b", "12 of 40 MB"));
+  assert.equal(v.one("SECTION"), card);
+  assert.match(v.root.textContent, /12 of 40 MB/);
+  assert.doesNotMatch(v.root.textContent, /waits \d|Looking for/);
+}
+
 // Every line of a long file keeps its colour, a part at a time.
 // The figures of the used-up account's question move in place. Another
 // account on offer is another card.
@@ -574,23 +596,164 @@ async function longDiff() {
   await settle();
   const lines = () => v.one("PRE").children;
   assert.equal(lines().length, 2000);
-  assert.deepEqual(lines().slice(0, 6).map(l => l.className), ["ca-meta", "ca-meta", "ca-meta", "ca-meta", "ca-add", "ca-del"]);
+  assert.deepEqual(lines().slice(0, 3).map(l => [l.className, l.attrs["data-s"], l.textContent].join("|")),
+    ["cd-meta||Line 1\n", "cd-add|+|0\n", "cd-del|−|1\n"]);
   v.button("Show more lines").click();
   v.button("Show more lines").click();
-  assert.equal(lines().length, 4504);
-  assert.equal(lines().at(-1).className, "ca-del");
+  assert.equal(lines().length, 4501);
+  assert.equal(lines().at(-1).className, "cd-del");
   assert.ok(!v.root.all("BUTTON").some(b => b.textContent === "Show more lines"));
   v.destroy();
 }
 
 function styles() {
   const css = read("console-attention.css");
-  for (const value of ["#111318", "#41b8ee", "#ffffff", "#09608f", '[data-theme="light"]',
-    "border-radius: 6px", "border-radius: 4px", "focus-visible", "max-width: 640px",
-    "min-width: 44px", "min-height: 44px", "overflow-wrap: anywhere", "ui-monospace", "-apple-system"]) {
+  for (const value of ["var(--panel)", "var(--accent)", "var(--radius-lg)", "var(--radius-md)", "focus-visible", "max-width: 640px",
+    "min-width: 44px", "min-height: 44px", "overflow-wrap: anywhere", "var(--mono)", "var(--sans)"]) {
     assert.ok(css.includes(value), value);
   }
   assert.doesNotMatch(css, /@import|@font-face|url\(/i);
+}
+
+// Whatever moves the answers, a press just after it counts for none of them.
+async function stillness() {
+  const sent = [];
+  const v = mount({decide: choice => { sent.push(choice.value); return {status: "started"}; }});
+  v.update(decision("delivery", [{id: "from-you.decide", value: "allow", label: "Deliver"}, {id: "from-you.decide", value: "defer", label: "Not now"}]));
+  elapse(400); // The card has risen into its place.
+  const row = v.button("Deliver").parent.parent, place = {top: 600, left: 360};
+  row.getBoundingClientRect = () => ({...place});
+  const press = (label, detail = 1) => { const b = v.button(label); b.onpointerdown({timeStamp: now}); b.onclick({detail}); };
+  v.button("Deliver").onpointerdown({timeStamp: now}); // Where the row stands is known from here on.
+  for (const move of [{top: 504}, {left: 180}]) {
+    now += 2000;
+    Object.assign(place, move);
+    now += 40;
+    press("Not now");
+    assert.deepEqual(sent, []);
+    assert.match(v.root.textContent, /The buttons had just moved. Press again./);
+    press("Not now", 2);
+    now += 400;
+    press("Not now");
+    assert.deepEqual(sent, [], "it stands still for less than half a second");
+  }
+  // The page can move under the finger that already presses. That press counts.
+  now += 2000;
+  const deliver = v.button("Deliver");
+  deliver.onpointerdown({timeStamp: now});
+  place.top = 560;
+  deliver.onclick({detail: 1});
+  await settle();
+  assert.deepEqual(sent, ["allow"]);
+  v.destroy();
+}
+
+function paused(cause, caps = []) {
+  return {console: {mode: "manual", attention: {kind: "pause", remaining: 0}}, act: {card: "auth", tokens: {"choice:pause/continue/": "t"}},
+    inbox: {lines: [], open: []}, settingsActions: {capabilities: caps},
+    paused: {kind: "auth", title: "Paused · codex not signed in", cause, will: "retry T02.", tasks: [], actions: [], binding: "b"}};
+}
+
+// The way a card rises into its place is no move of its buttons.
+async function rise() {
+  const sent = [];
+  const v = mount({decide: choice => { sent.push(choice.value); return {status: "started"}; }});
+  v.update(decision("delivery", [{id: "from-you.decide", value: "allow", label: "Deliver"}]));
+  const deliver = v.button("Deliver"), place = {top: 640, left: 360};
+  deliver.parent.parent.getBoundingClientRect = () => ({...place});
+  deliver.onpointerdown({timeStamp: now});
+  elapse(400);
+  place.top = 600;
+  now += 600;
+  deliver.onpointerdown({timeStamp: now});
+  deliver.onclick({detail: 1});
+  await settle();
+  assert.deepEqual(sent, ["allow"]);
+  v.destroy();
+}
+
+// A sign-in runs outside this page: its command is copied, never typed, and
+// the check stands beside the way on and leaves the card open.
+async function signin() {
+  const work = [], cap = {op: "team/provider.verify", token: "v", target: {kind: "team", id: "codex"}};
+  const controller = {pause() {}, cardButtons: () => [{key: "y", label: "Continue after signing in"}],
+    work: (c, payload) => { work.push([c.op, payload.provider]); return {status: "applied", result: "Codex is signed in."}; }};
+  for (const [cause, name, command] of [
+    ["codex is not signed in for workers. To sign in, run codex login (or set CODEX_HOME).", "Codex", "codex login"],
+    ["claude is not signed in for workers. To sign in, run claude auth login (or set CLAUDE_CONFIG_DIR).", "Claude", "claude auth login"],
+    ["agy is not signed in for workers. To sign in, start agy to sign in again.", "Antigravity", "agy"]]) {
+    const v = mount(controller);
+    v.update(paused(cause));
+    assert.match(v.root.textContent, new RegExp(name + " is not signed in for workers\\."));
+    assert.doesNotMatch(v.root.textContent, /To sign in, (run|start)|CODEX_HOME/);
+    assert.equal(v.one("CODE").textContent, command);
+    assert.ok(!v.root.all("BUTTON").some(b => b.textContent === "Check it again"));
+    v.destroy();
+  }
+  const v = mount(controller), copied = [];
+  context.navigator = {clipboard: {writeText: async text => { copied.push(text); }}};
+  v.update(paused("codex is not signed in for workers. To sign in, run codex login (or set CODEX_HOME).", [cap]));
+  now += 1000;
+  v.button("Copy").click();
+  await settle();
+  assert.deepEqual(copied, ["codex login"]);
+  v.button("Copied");
+  delete context.navigator;
+  v.button("Check it again").click();
+  await settle();
+  assert.deepEqual(work, [["team/provider.verify", "codex"]]);
+  assert.match(v.root.textContent, /Codex is signed in/);
+  assert.equal(v.button("Continue after signing in").attrs["aria-disabled"], undefined, "the card still takes its answer");
+  v.destroy();
+}
+
+// The Marshal's engine is one press on the card. No command is named.
+async function planner() {
+  const work = [], went = [];
+  const v = mount({go: to => went.push(to), work: (c, payload) => { work.push([c.op, payload.provider]); return {status: "applied", result: "Done."}; }});
+  const frame = (chatPrompt, caps) => ({console: {mode: "manual", attention: {kind: "chat", remaining: 0}}, act: {card: chatPrompt, tokens: {}},
+    inbox: {lines: [], open: []}, nowLine: {chatPrompt}, settingsActions: {capabilities: caps}});
+  const choose = (id, label) => ({op: "team/provider.choose", token: "t" + id, target: {kind: "team", id}, values: [label]});
+  v.update(frame("Choose which engine is your Marshal: `/marshal model claude|codex`.", [choose("claude", "Claude · ready"), choose("codex", "Codex · ready")]));
+  assert.match(v.root.textContent, /Which engine is your Marshal\?/);
+  assert.doesNotMatch(v.root.textContent, /\/marshal|terminal/);
+  now += 1000;
+  v.button("Claude · ready");
+  v.button("Codex · ready").click();
+  await settle();
+  assert.deepEqual(work, [["team/provider.choose", "codex"]]);
+  v.update(frame("No engine is your Marshal yet. Marshal takes one when it is the only one ready; `/marshal model <name>` chooses one yourself.", []));
+  assert.doesNotMatch(v.root.textContent, /\/marshal|terminal/);
+  now += 1000;
+  v.button("See the engines").click();
+  assert.deepEqual(went, ["team"]);
+  v.destroy();
+}
+
+// A question in words stands in the conversation: a card would only repeat
+// that there is one. With something to press it stays.
+function askedInWords() {
+  const v = mount({decide() {}});
+  const f = {console: {mode: "manual", attention: {kind: "chat", remaining: 0}}, act: {card: "c", tokens: {}}, inbox: {lines: [], open: []},
+    nowLine: {fromYou: "the Marshal asked you something in chat", chatAsked: true}, settingsActions: {capabilities: []}};
+  v.update(f);
+  assert.equal(v.root.textContent, "");
+  f.nowLine.chatPrompt = "Which port?";
+  v.update(f);
+  assert.match(v.root.textContent, /Which port\?/);
+  v.destroy();
+}
+
+function savedAnswer() {
+  const v = mount({decide() {}});
+  const f = decision("ask", [{id: "card.choose", value: "ask:0", label: "Yes"}], {answerPending: true});
+  f.console.attention = undefined;
+  v.update(f);
+  assert.equal(v.root.textContent, "Your answer is saved. Marshal has not read it yet.");
+  f.decision = null;
+  v.update(f);
+  assert.equal(v.root.textContent, "");
+  v.destroy();
 }
 
 (async () => {
@@ -617,7 +780,14 @@ function styles() {
   await owner();
   await oldWorkers();
   await codexAccount();
+  await adapterProgress();
   motion();
   facts();
   await longDiff();
+  await stillness();
+  await rise();
+  await signin();
+  await planner();
+  savedAnswer();
+  askedInWords();
 })().catch(err => { console.error(err); process.exitCode = 1; });

@@ -29,7 +29,7 @@ function board(hash) {
   };
   env.loadTasks = async path => {
     p.imports.push(path);
-    const component = read("page/console-tasks.js").replace(/^export /gm, "");
+    const component = read("page/console-tasks.js").replace(/^import .*$/m, read("page/console-engines.js")).replace(/^export /gm, "");
     const source = read("page" + path).replace(/^import .*$/m, "").replace(/^export /gm, "");
     return vm.runInContext("(() => {" + component + "\n" + source + "\nreturn {mountConsoleTasks};})()", env);
   };
@@ -68,7 +68,9 @@ function board(hash) {
     for (let n = line; n; n = n.parentNode) assert.ok(!n.hidden, id);
     return line.textContent;
   }
-  return Object.assign(p, {slot, action, all, button, visible});
+  // The pointer leaves an answered task: only then may the list move.
+  const leave = () => all("ct-row").forEach(row => row.onpointerleave());
+  return Object.assign(p, {slot, action, all, button, visible, leave});
 }
 
 async function open(p, name = "Tasks") {
@@ -84,19 +86,17 @@ async function open(p, name = "Tasks") {
 test("opt-in only, existing Work route, lane updates, diff errors and disposal", async () => {
   assert.equal(html.split('href="/console-tasks.css"').length, 2);
   assert.match(html, /id="console-shell"[^]*id="console-tasks" hidden><\/div>[^]*id="console-chat"/);
-  const p = board("#work/T1");
+  const p = board();
   p.preference.advanced = false;
   p.show();
-  assert.equal(p.get("s-work").hidden, false);
-  p.go("#console");
   await settle();
   assert.equal(p.imports.length, 0);
   p.preference.advanced = true;
   await open(p);
   assert.equal(p.env.location.hash, "#console");
   assert.deepEqual([...p.reads], ["/api/details?run=RUN-1"]);
-  assert.equal(p.all("ct-lane").length, 4);
-  const toggle = p.all("ct-toggle").find(n => n.textContent.startsWith("T1 "));
+  assert.equal(p.all("ct-lane").length, 5);
+  const toggle = p.all("ct-toggle").find(n => n.title === "T1");
   toggle.click();
   assert.equal(p.all("ct-findings")[0].textContent, "Check input for <email>");
   assert.deepEqual(Array.from(p.all("ct-checks")[0].children, n => n.textContent), ["lint — skipped", "tests — not run"]);
@@ -137,104 +137,96 @@ test("opt-in only, existing Work route, lane updates, diff errors and disposal",
   assert.equal(p.doc.activeElement, p.env.button(p.nav, "Chat"));
   assert.ok(p.slot.hidden && !p.slot.children.length && !p.get("console-chat").hidden);
   p.view("Tasks");
-  p.go("#work/T1");
-  await settle();
-  assert.equal(p.get("s-work").hidden, false);
-  assert.equal(p.slot.children.length, 0);
   assert.equal(p.imports.filter(x => x === "/console-tasks-adapter.js").length, 1);
-  // "view work" on a card of the Console.
+  p.view("Chat");
+  // "view work" on a card.
   p.go("#console/tasks");
   assert.equal(p.get("console-shell").hidden, false);
   assert.ok(!p.slot.hidden && p.get("console-chat").hidden);
 });
 
+const plain = value => JSON.parse(JSON.stringify(value));
+
 for (const refuse of [false, true]) {
-  test("Confirm posts the reviewed request with renewed authority and shows " + (refuse ? "refusal" : "receipt"), async () => {
+  test("one press sends the task back with its reason and shows " + (refuse ? "the refusal" : "the receipt"), async () => {
     const p = board();
     p.refuse = refuse;
     delete p.frame.currentRunId; // Older acting frames still supply the binding.
     await open(p, "Reviews");
     p.all("ct-toggle")[0].click();
-    p.slot.querySelector("input").value = "Handle blanks";
-    p.button("Return for rework").click();
+    p.button("Send back…").click();
+    const field = p.slot.querySelector("input");
+    field.value = "Handle blanks";
+    field.oninput();
+    const send = p.button("Send back");
+    send.click();
+    send.click();
     await settle();
-    const confirm = p.button("Confirm");
-    assert.equal(p.doc.activeElement, confirm);
-    assert.equal(p.posts.length, 1);
-    const preview = JSON.parse(JSON.stringify(p.posts[0]));
+    assert.equal(p.posts.length, 2, "a double press counts once");
+    const [preview, commit] = plain(p.posts);
     assert.equal(preview.preview, true);
-    assert.equal(preview.token, "initial");
     assert.equal(preview.payload.reason, "Handle blanks");
-    assert.deepEqual([preview.op, preview.target.id, preview.runId, preview.attemptId], ["task/return", "T1", "RUN-1", "first"]);
-    p.action.token = "renewed";
-    await confirm.click();
-    await settle();
-    assert.equal(p.posts.length, 2);
+    assert.deepEqual([preview.op, preview.target.id, preview.runId, preview.attemptId, preview.token], ["task/return", "T1", "RUN-1", "first", "initial"]);
     const {preview: ignored, ...body} = preview;
-    assert.deepEqual(JSON.parse(JSON.stringify(p.posts[1])), {...body, token: "renewed", confirmation: {nonce: "confirmed"}});
+    assert.deepEqual(commit, {...body, confirmation: {nonce: "confirmed"}});
     assert.match(p.visible(refuse ? "command-recovery" : "feedback"), refuse ? /Review changed/ : /Done\./);
     assert.equal(p.button("Confirm"), undefined);
+    assert.equal(p.env.location.hash, "#console");
   });
 }
 
-test("a late preview cannot attach to a replacement task", async () => {
-  const p = board();
-  await open(p);
-  let release;
-  p.preview = new Promise(resolve => { release = resolve; });
-  p.all("ct-toggle").find(n => n.textContent.startsWith("T1 ")).click();
-  p.button("Return for rework").click();
-  await settle();
-  assert.equal(p.posts.length, 1);
-  p.frame.tasks.shift();
-  p.show();
-  release(p.reply({status: "preview", confirmation: {nonce: "old"}}));
-  await settle();
-  assert.equal(p.button("Confirm"), undefined);
-  assert.match(p.visible("command-failure"), /action changed/);
-  assert.doesNotMatch(p.slot.textContent, /Parser/);
+test("the address of a task opens it in the Console, from a link and as the first page", async () => {
+  for (const cold of [false, true]) {
+    const p = board(cold ? "#console/tasks/T1" : "#console");
+    p.show();
+    await settle();
+    if (!cold) p.go("#console/tasks/T1");
+    await settle();
+    p.show();
+    await settle();
+    assert.equal(p.slot.hidden, false);
+    assert.equal(p.all("ct-toggle").filter(n => n.attrs["aria-expanded"] === "true").map(n => n.title).join(), "T1");
+  }
 });
 
-test("pending review controls retire with the request even when the setting remains", async () => {
+test("a review that waits offers an engine and the merge, and both go with the wait", async () => {
   const p = board();
   p.frame.tasks[0].reviewWait = {description: "Waiting for review", providers: ["codex"], merge: true, runId: "RUN-1"};
   p.frame.settingsActions.capabilities.push(
     {op: "settings/set", target: {kind: "setting", id: "review-provider"}, revision: 1, token: "setting"},
     {op: "manual/merge", target: {kind: "run", id: "RUN-1"}, taskId: "T1", runId: "RUN-1", revision: 4, token: "merge"});
   await open(p);
-  p.all("ct-toggle").find(n => n.textContent.startsWith("T1 ")).click();
-  assert.ok(p.button("Merge without a review"));
-  const change = p.button("Switch to codex");
+  assert.ok(p.button("Merge without a review"), "no row has to be opened first");
+  const change = p.button("Let Codex review");
   change.click();
   await settle();
-  const confirm = p.button("Confirm");
-  assert.equal(p.posts[0].payload.value, "codex");
+  assert.deepEqual([p.posts.length, p.posts[0].target.id, p.posts[0].payload.value], [2, "review-provider", "codex"]);
   delete p.frame.tasks[0].reviewWait;
   p.show();
-  assert.match(p.visible("command-failure"), /action changed/);
-  confirm.click();
+  assert.ok(p.button("Let Codex review")?.disabled, "an answered task keeps its place, with its buttons off");
+  p.leave();
+  assert.ok(!p.button("Let Codex review"));
   change.click();
   await settle();
-  assert.equal(p.posts.length, 1);
-  assert.equal(p.button("Switch to codex"), undefined);
+  assert.equal(p.posts.length, 2, "a button that is gone does nothing");
 });
 
 test("a Manual task offers its own steps, without the merge a review wait already has", async () => {
   const p = board();
   const step = (op, more) => ({op, target: {kind: "run", id: "RUN-1"}, runId: "RUN-1", taskId: "T1", attemptId: "first", revision: 4, token: op, ...more});
-  p.frame.manualMergeAction = "Merge";
   p.frame.settingsActions.capabilities = [step("manual/build"), step("manual/build.from-scratch"), step("manual/build.skip-tests"),
     step("manual/review"), step("manual/accept-unreviewed"), step("manual/merge", {warning: "not reviewed"}), step("manual/build", {taskId: "T2"}),
     step("manual/close", {taskId: ""})];
   await open(p);
-  p.all("ct-toggle").find(n => n.textContent.startsWith("T1 ")).click();
+  p.all("ct-toggle").find(n => n.title === "T1").click();
   const names = () => p.all("ct-actions").flatMap(box => Array.from(box.querySelectorAll("button"), b => b.textContent));
-  assert.deepEqual(names(), ["Rebuild", "Build from scratch", "Build without tests", "Review", "Accept without review", "Merge · not reviewed"]);
+  assert.deepEqual(names(), ["Merge · not reviewed", "Review", "Accept without review", "Build again", "Build from scratch", "Build without tests"]);
   p.button("Review").click();
   await settle();
-  assert.deepEqual([p.posts[0].op, p.posts[0].runId, p.posts[0].attemptId, p.posts[0].preview], ["manual/review", "RUN-1", "first", true]);
+  assert.deepEqual([p.posts[0].op, p.posts[0].runId, p.posts[0].attemptId, p.posts.length], ["manual/review", "RUN-1", "first", 2]);
   p.frame.tasks[0].reviewWait = {runId: "RUN-1", description: "No reviewer has room.", merge: true, providers: []};
   p.show();
+  p.leave();
   await settle();
   assert.ok(!names().some(n => /not reviewed/.test(n)));
 });
@@ -247,7 +239,7 @@ test("closed and read-only frames can identify evidence without granting actions
   await open(p, "Reviews");
   p.all("ct-toggle")[0].click();
   assert.match(p.slot.textContent, /Check input/);
-  assert.equal(p.all("ct-actions")[0].children.length, 0);
+  assert.equal(p.all("ct-actions")[0].querySelectorAll("button").length, 0);
   p.frame.settingsActions.capabilities = [];
   p.show();
   await settle();
@@ -302,7 +294,7 @@ test("replacement clears evidence immediately and discards late reads across run
   release(p.reply(details));
   await settle();
   assert.equal(p.reads.at(-1), "/api/details?run=RUN-2");
-  assert.equal(p.all("ct-name")[0].textContent, "T1 Replacement");
+  assert.equal(p.all("ct-name")[0].textContent, "Replacement");
   assert.doesNotMatch(p.slot.textContent, /Parser/);
   p.frame.tasks = [{id: "T3", title: "New task", state: "waiting"}];
   p.show();
@@ -318,33 +310,26 @@ test("replacement clears evidence immediately and discards late reads across run
   assert.equal(p.slot.children.length, 0);
 });
 
-test("stale attempts, loss of authority and leaving the pane cancel confirmations", async () => {
+test("a button of a view that was left, or without authority, sends nothing", async () => {
   for (const change of [
-    p => { p.action.attemptId = "second"; p.show(); },
     p => { delete p.action.token; p.show(); },
     p => { delete p.frame.act; p.show(); },
-    p => { p.frame.settingsActions.projectId = "other"; p.show(); },
     p => { p.preference.advanced = false; p.show(); },
     p => p.view("Reviews"),
-    p => p.go("#home"),
     p => p.env.disconnected("Offline"),
     p => p.env.loseSession(),
     p => p.env.window.dispatchEvent(new Event("pagehide"))
   ]) {
     const p = board();
     await open(p);
-    p.all("ct-toggle").find(n => n.textContent.startsWith("T1 ")).click();
-    const send = p.button("Return for rework");
-    send.click();
-    await settle();
-    const confirm = p.button("Confirm");
+    p.all("ct-toggle").find(n => n.title === "T1").click();
+    p.button("Send back…").click();
+    const field = p.slot.querySelector("input"), send = p.button("Send back");
+    field.value = "Handle blanks";
     change(p);
-    assert.equal(confirm.isConnected, false);
-    confirm.click();
     send.click();
     await settle();
-    assert.equal(p.posts.length, 1);
-    assert.equal(p.posts[0].preview, true);
+    assert.equal(p.posts.length, 0, String(change));
   }
 });
 
@@ -357,24 +342,18 @@ test("unavailable Tasks module leaves Chat and Architecture available", async ()
   assert.ok(p.slot.hidden && !p.get("console-chat").hidden);
 });
 
-test("Review again asks in the Console and not on the old page", async () => {
+test("Review again is one press in the Console and not on the old page", async () => {
   const p = board();
   p.frame.tasks[0].reviewWait = {description: "Review stopped", runId: "RUN-1", again: true};
   p.frame.settingsActions.capabilities.push({op: "manual/review", target: {kind: "run", id: "RUN-1"}, runId: "RUN-1",
     attemptId: "second", taskId: "T1", revision: 1, token: "again"});
   await open(p, "Reviews");
   p.all("ct-toggle")[0].click();
-  await p.button("Review again").click();
+  const again = p.button("Review again");
+  again.click();
   await settle();
-  assert.equal(p.posts.length, 1);
-  assert.deepEqual([p.posts[0].op, p.posts[0].preview, p.posts[0].attemptId], ["manual/review", true, "second"]);
-  const confirm = p.button("Confirm");
-  assert.ok(confirm && p.slot.contains(confirm), "the question is beside the task");
-  assert.equal(p.doc.activeElement, confirm);
+  assert.deepEqual([p.posts.length, p.posts[0].op, p.posts[0].attemptId], [2, "manual/review", "second"]);
+  assert.deepEqual(plain(p.posts[1].confirmation), {nonce: "confirmed"});
   assert.equal(p.get("console-shell").hidden, false);
   assert.equal(p.env.location.hash, "#console");
-  await confirm.click();
-  await settle();
-  assert.equal(p.posts.length, 2);
-  assert.deepEqual(JSON.parse(JSON.stringify(p.posts[1].confirmation)), {nonce: "confirmed"});
 });

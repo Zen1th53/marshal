@@ -146,7 +146,7 @@ func TestBearerToken(t *testing.T) {
 		r := get(t, s, "GET", path, "", "")
 		body, _ := io.ReadAll(r.Body)
 		if strings.HasPrefix(path, "/?t=") {
-			if r.StatusCode != http.StatusGone || !strings.Contains(string(body), "Disconnected from the Marshal Board") || !strings.Contains(string(body), "get a new link") {
+			if r.StatusCode != http.StatusGone || !strings.Contains(string(body), "Disconnected from Marshal") || !strings.Contains(string(body), "get a new link") {
 				t.Errorf("%s: expected disconnected page, got %d: %s", path, r.StatusCode, body)
 			}
 		} else if r.StatusCode != http.StatusOK {
@@ -248,11 +248,14 @@ func TestPageIsSelfContained(t *testing.T) {
 		// SVG arrowheads reference definitions in the same document; they do not
 		// load external resources. Keep rejecting every other url() reference.
 		s = regexp.MustCompile(`url\(#aw-arrow-`).ReplaceAllString(s, "local-arrow(")
-		// Only the theme preference belongs in storage shared across tabs.
+		// Only how the page looks belongs in storage shared across tabs: the
+		// theme, and the sections as a menu or as a rail.
 		if name == "page/app.js" {
 			s = strings.NewReplacer(
 				`localStorage.getItem("marshal-board-theme")`, "",
 				`localStorage.setItem("marshal-board-theme", setting.value)`, "",
+				`localStorage.getItem("marshal-board-sections")`, "",
+				`localStorage.setItem("marshal-board-sections", this.now)`, "",
 			).Replace(s)
 		}
 		for _, bad := range []string{`src="http`, `href="http`, "src='http", "//cdn", "googleapis", "@import", "url(", "innerHTML", "outerHTML", "insertAdjacentHTML", "document.write", "eval(", "new Function", "localStorage"} {

@@ -213,7 +213,7 @@ about and asks again at the next crash. Nothing is asked, and nothing is sent,
 without a terminal, on `--json` or MCP paths, or while the choice is unanswered.
 
 Change the choice at any time with `/marshal settings crash-reports
-always|never|ask` in the TUI, or under **Team** on the Web Board (Crash reports).
+always|never|ask` in the TUI, or under **Report a problem** on the Web Board (Crash reports).
 `MARSHAL_CLOUD_ENDPOINT=off` sends nothing whatever the choice.
 
 ### Exactly What a Crash Report Holds

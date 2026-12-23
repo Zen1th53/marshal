@@ -7,7 +7,7 @@ const vm = require("node:vm");
 
 const cfg = JSON.parse(process.argv[2]);
 const dataURL = text => "data:text/javascript;base64," + Buffer.from(text).toString("base64");
-const component = fs.readFileSync("page/console-tasks.js", "utf8");
+const component = fs.readFileSync("page/console-tasks.js", "utf8").replace(/^import .*$/m, fs.readFileSync("page/console-engines.js", "utf8").replace(/^export /gm, ""));
 const adapterSource = fs.readFileSync("page/console-tasks-adapter.js", "utf8");
 assert.ok(adapterSource.includes('from "./console-tasks.js"'));
 const adapter = import(dataURL(adapterSource.replace('"./console-tasks.js"', JSON.stringify(dataURL(component)))));
@@ -71,22 +71,21 @@ function page() {
   const script = fs.readFileSync("page/app.js", "utf8");
   for (const [start, end] of [
     ["  function el(", "  function clear("],
-    ["  function reviewMergeCapability(", "  function modelChoiceNotice("],
-    ["  function workCapabilities(", "  var composerOps"],
+    ["  function newWorkRequest(", "  var composerOps"],
     ["  function settingCapability(", "  // memDraft"],
     ["  function settingPost(", "  function settingReceipt("],
     ["  function commandQuestion(", "  function scheduleSettingReceipt("],
-    ["  function evGet(", "  function evStatus("]
+    ["  function evGet(", "  function drawDiffLines("]
   ]) {
     const from = script.indexOf(start), to = script.indexOf(end, from);
     assert.ok(from >= 0 && to > from, start);
     vm.runInContext(script.slice(from, to), context);
   }
-  // Every request goes on to the page's own confirmation and is noted here.
-  const confirm = context.previewSetting;
-  context.previewSetting = (body, trigger) => {
-    const opened = confirm(body, trigger);
-    previews.push({body, trigger, opened});
+  // The first half of the page's doNow: the server binds the request it is given.
+  const press = (cap, payload) => {
+    const body = cap.op === "settings/set" ? context.newSettingRequest(cap, payload.value) : context.newWorkRequest(cap, payload);
+    const opened = context.settingPost({...body, preview: true}).then(() => true, e => { said.push(e.message); return false; });
+    previews.push({body, opened});
     return opened;
   };
   // Reads pass through here so the test can count, hold or drop them.
@@ -98,8 +97,7 @@ function page() {
       const answer = () => context.evGet(path);
       return hold ? hold.then(answer) : answer();
     },
-    renderWorkControls: context.renderWorkControls,
-    renderReviewWaitActions: context.renderReviewWaitActions
+    press
   };
   const slot = doc.body.appendChild(doc.createElement("div"));
   return {doc, slot, context, controller, previews, reads, said,
@@ -119,7 +117,7 @@ async function step(name) {
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));
 
 function toggleFor(slot, id) {
-  return slot.all("ct-toggle").find(b => b.one("ct-name").textContent.startsWith(id + " "));
+  return slot.all("ct-toggle").find(b => b.title === id);
 }
 function laneOf(slot, id) {
   const lane = slot.all("ct-lane").find(l => l.contains(toggleFor(slot, id)));
@@ -146,20 +144,28 @@ function laneOf(slot, id) {
     toggleFor(p.slot, "T1").onclick();
     const open = p.slot.one("ct-open");
     // The worker's exact sentence, the review findings and the check line stay apart.
-    assert.equal(open.one("ct-last").textContent, "I cannot proceed because the required fixture is missing.");
+    assert.equal(open.one("ct-why").textContent, "I cannot proceed because the required fixture is missing.");
     assert.equal(open.one("ct-findings").textContent, "Handle empty input.");
     assert.equal(open.one("ct-checks").textContent, "go test ./... — failed");
-    // The page's own renderer draws Return for rework, bound to this task.
-    const reason = open.one("ct-actions").tags("input")[0];
-    assert.equal(reason.attrs["aria-label"], "Action reason");
+    // Send back asks for a reason under the buttons, bound to this task.
+    const button = text => open.one("ct-actions").tags("button").find(b => b.textContent === text);
+    const field = () => open.one("ct-field");
+    button("Send back…").onclick();
+    let reason = field();
+    // An answered task stands still until the pointer leaves it.
+    const leave = async () => { await settle(); open.onpointerleave(); };
     reason.value = "half-typed reason";
-    const button = open.one("ct-actions").tags("button")[0];
-    assert.equal(button.textContent, "Return for rework");
-    button.onclick();
+    reason.oninput();
+    button("Send back").onclick();
     assert.equal(p.previews.length, 1);
+    assert.equal(await p.previews[0].opened, true, "the server accepts the request");
     const body = p.previews[0].body;
     assert.deepEqual([body.op, body.target.id, body.runId, body.attemptId, body.projectId, body.payload.reason],
       ["task/return", "T1", "run-1", "a1-T1", "project", "half-typed reason"]);
+    await leave();
+    reason = field();
+    assert.ok(!reason.disabled);
+    assert.equal(reason.value, "half-typed reason");
 
     // The same frame again (a background refresh): no new read, the row stays
     // open and the typed reason stays in its field.
@@ -170,70 +176,68 @@ function laneOf(slot, id) {
     }
     assert.equal(p.reads.length, 1, "no read without a change");
     assert.equal(p.slot.one("ct-open"), open);
-    assert.equal(open.one("ct-actions").tags("input")[0], reason);
+    assert.equal(field(), reason);
     assert.equal(reason.value, "half-typed reason");
 
     // The run's revision moves while the attempt stays (another task went on):
-    // the actions are redrawn for the new revision, and the text, the focus and
-    // the caret stay with the owner.
+    // the actions are redrawn for the new revision, and the text and the focus
+    // stay with the owner.
     reason.focus();
-    reason.setSelectionRange(4, 9);
     await step("revision");
     frame = await boardFrame();
     p.context.frame = frame;
     await pane.update(frame);
-    const redrawn = open.one("ct-actions").tags("input")[0];
-    assert.notEqual(redrawn, reason);
+    const redrawn = field();
+    assert.ok(redrawn !== reason);
     assert.equal(redrawn.value, "half-typed reason");
     assert.equal(p.doc.activeElement, redrawn);
-    assert.deepEqual([redrawn.selectionStart, redrawn.selectionEnd], [4, 9]);
-    open.one("ct-actions").tags("button")[0].onclick();
+    button("Send back").onclick();
     const {body: fresh, opened} = p.previews.pop();
     assert.deepEqual([fresh.revision, fresh.attemptId], [body.revision + 1, "a1-T1"]);
 
-    // The page's own confirmation opens in the row over a request the server
-    // accepted. That spends the action's token; the frame with the new one
-    // leaves the confirmation, its focus and the typed reason alone.
-    await opened;
-    const {panel} = p.context.commandPreview;
-    assert.equal(panel.parentNode, redrawn.parentNode);
-    assert.match(panel.textContent, /^Return task T1 for rework.*half-typed reason/);
-    const confirm = p.doc.activeElement, token = frame.settingsActions.capabilities[0].token;
-    assert.equal(confirm.textContent, "Confirm");
+    // The preview spends the action's token; the frame with the new one leaves
+    // the focus and the typed reason alone.
+    assert.equal(await opened, true);
+    await leave();
+    const token = frame.settingsActions.capabilities[0].token;
     frame = await boardFrame();
     assert.notEqual(frame.settingsActions.capabilities[0].token, token);
     p.context.frame = frame;
     await pane.update(frame);
-    assert.equal(p.doc.activeElement, confirm);
-    assert.equal(open.one("ct-actions").tags("input")[0], redrawn);
-    panel.lastChild.onclick(); // Cancel
+    const kept = field();
+    assert.equal(kept.value, "half-typed reason");
+    assert.ok(p.doc.activeElement === kept);
 
     // The attempt changes before the page hears of it: the server refuses the
     // action, and the refusal leaves the open row and the typed reason alone.
     const seen = p.reads.length;
     await step("attempt2");
-    open.one("ct-actions").tags("button")[0].onclick();
-    await p.previews.pop().opened;
-    assert.equal(p.context.commandPreview, null);
+    button("Send back").onclick();
+    assert.equal(await p.previews.pop().opened, false);
     assert.match(p.said.at(-1), /settings or session changed/);
     assert.equal(p.slot.one("ct-open"), open);
-    assert.equal(redrawn.value, "half-typed reason");
+    await leave();
+    assert.equal(field().value, "half-typed reason");
 
     // A new attempt: one read, the new verdict, actions bound to the new attempt.
     frame = await boardFrame();
     p.context.frame = frame;
     await pane.update(frame);
     assert.equal(p.reads.length, seen + 1);
-    assert.equal(laneOf(p.slot, "T1"), "Review");
+    assert.equal(laneOf(p.slot, "T1"), "In review");
     const reopened = toggleFor(p.slot, "T1").parentNode;
     assert.equal(reopened.className, "ct-row ct-open", "the open row follows its task across lanes");
     assert.match(reopened.one("ct-verdict").textContent, /Accepted/);
     assert.equal(reopened.one("ct-findings"), undefined);
     // Checked and skipped stay what the source says: a skipped check is not a pass.
     assert.deepEqual(reopened.one("ct-checks").children.map(c => c.textContent), ["go test ./... — passed", "go vet ./... — not run"]);
-    assert.equal(reopened.one("ct-actions").tags("input")[0].value, "", "a reason for the old attempt is not carried over");
-    reopened.one("ct-actions").tags("button")[0].onclick();
+    assert.equal(reopened.one("ct-field"), undefined, "a reason for the old attempt is not carried over");
+    button("Send back…").onclick();
+    assert.equal(field().value, "");
+    field().value = "again";
+    button("Send back").onclick();
     assert.equal(p.previews[1].body.attemptId, "a2-T1");
+    await p.previews[1].opened;
 
     // Leaving the view returns focus to its opener and leaves nothing behind.
     toggleFor(p.slot, "T1").focus();
@@ -253,7 +257,7 @@ function laneOf(slot, id) {
     let frame = await boardFrame();
     p.context.frame = frame;
     await pane.update(frame);
-    assert.deepEqual(p.slot.all("ct-name").map(n => n.textContent), ["T1 Parse input", "T2 Format output"]);
+    assert.deepEqual(p.slot.all("ct-name").map(n => n.textContent), ["Parse input", "Format output"]);
     assert.deepEqual(p.slot.all("ct-result").map(n => n.textContent), ["Accepted", "Accepted"]);
 
     // A slow read for an older frame must not overwrite a newer one.
@@ -276,8 +280,8 @@ function laneOf(slot, id) {
     frame = {...frame, tasks: frame.tasks.map(t => ({...t, note: "changed"}))};
     await pane.update(frame);
     assert.equal(p.reads.length, reads + 1);
-    assert.equal(p.slot.one("ct-status").textContent, "Review details are unavailable.");
-    assert.equal(p.slot.one("ct-reviews").hidden, true);
+    assert.match(p.slot.one("ct-status").textContent, /is unavailable now/);
+    assert.equal(p.slot.one("ct-lanes").hidden, true);
 
     // The new run arrives: its own tasks only, nothing carried from the old run.
     await step("run2");
@@ -286,18 +290,18 @@ function laneOf(slot, id) {
     assert.equal(trustedRunId(frame), "run-2");
     await pane.update(frame);
     assert.equal(p.reads.at(-1), "/api/details?run=run-2");
-    assert.equal(p.slot.one("ct-status").textContent, "No reviews recorded.");
+    assert.equal(p.slot.one("cv-none").hidden, false);
     assert.doesNotMatch(p.slot.visible(), /Parse input|Format output/);
 
     // A dropped connection: unavailable, then one fresh read with the next frame.
     frame = {...frame, tasks: frame.tasks.map(t => ({...t, note: "after reconnect"}))};
     p.dropReads(1);
     await pane.update(frame);
-    assert.equal(p.slot.one("ct-status").textContent, "Review details are unavailable.");
+    assert.match(p.slot.one("ct-status").textContent, /is unavailable now/);
     const before = p.reads.length;
     await pane.update(frame);
     assert.equal(p.reads.length, before + 1);
-    assert.equal(p.slot.one("ct-status").textContent, "No reviews recorded.");
+    assert.equal(p.slot.one("cv-none").hidden, false);
     await pane.update(frame);
     assert.equal(p.reads.length, before + 1, "a success is not read again");
 
@@ -314,7 +318,7 @@ function laneOf(slot, id) {
       Date.now = () => now() + 5000;
       await pane.update(frame);
       assert.equal(p.reads.length, failed + 1);
-      assert.equal(p.slot.one("ct-status").textContent, "No reviews recorded.");
+      assert.equal(p.slot.one("cv-none").hidden, false);
     } finally { Date.now = now; }
 
     // A read still in flight when the view closes paints nothing.
@@ -334,11 +338,11 @@ function laneOf(slot, id) {
     assert.equal(frame.settingsActions, undefined);
     const tasks = mountConsoleTasks(p.slot, "tasks", p.controller);
     tasks.update(frame);
-    assert.deepEqual(p.slot.all("ct-lane").map(l => l.one("ct-muted").hidden), [false, false, false, false]);
+    assert.equal(p.slot.one("cv-none").hidden, false);
     const reviews = mountConsoleTasks(p.slot, "reviews", p.controller);
     reviews.update(frame);
     assert.equal(p.reads.length, 0);
-    assert.equal(p.slot.all("ct-status")[1].textContent, "Review details are unavailable.");
+    assert.ok(p.slot.all("cv-none").every(n => !n.hidden));
     tasks.dispose();
     reviews.dispose();
     assert.equal(p.slot.children.length, 0);
@@ -347,7 +351,7 @@ function laneOf(slot, id) {
   // --- Without the page's details read the pane still lists tasks, and shows no evidence.
   {
     const p = page();
-    const pane = mountConsoleTasks(p.slot, "tasks", {renderWorkControls: p.controller.renderWorkControls});
+    const pane = mountConsoleTasks(p.slot, "tasks", {press: p.controller.press});
     const frame = await boardFrame();
     pane.update(frame);
     assert.equal(laneOf(p.slot, "T5"), "Building");

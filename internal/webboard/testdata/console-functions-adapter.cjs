@@ -13,7 +13,7 @@ const page = name => fs.readFileSync("page/" + name, "utf8");
 
 function board() {
   const elements = new Map(), stored = new Map(), posts = [], reads = [], receipts = new Map();
-  const document = {activeElement: null, body: null, addEventListener() {}};
+  const document = {activeElement: null, body: null, addEventListener() {}, removeEventListener() {}};
   class Element {
     constructor(tag, id = "") {
       this.tag = tag; this.tagName = tag.toUpperCase(); this.id = id;
@@ -115,8 +115,8 @@ function board() {
     clearTimeout: () => {}, setTimeout: (fn, ms) => { if (ms === 4000) context.fade = fn; else context.poll = fn; },
   });
   for (const [start, end] of [
-    ["  function el(", "  function toneClass("],
-    ["  var terminalOnly", "  // renderEdit"],
+    ["  function el(", "  function pad("],
+    ["  var terminalOnly", "  // ---- header and nav"],
     ["  var settingStorage", "  // ---- render"],
     ["  function postBoardStatus(", "  function refreshLimits("],
     ["  var boardFailureSequence", "  // refresh reads"],
@@ -157,10 +157,9 @@ function shell(b, controller) {
   slot.appendChild(composer.element);
   const adapter = context.createConsoleFunctionsAdapter(controller || {
     newWorkRequest: context.newWorkRequest, newSettingRequest: context.newSettingRequest,
-    previewSetting: context.previewSetting,
+    previewSetting: context.previewSetting, sendNow: context.sendCommandNow,
     message: () => $("feedback").textContent,
     failure: () => $("command-failure").textContent,
-    recovery: () => $("command-recovery").querySelector("p")?.textContent || "",
   });
   const functions = adapter.mount(slot, composer);
   const chat = [];
@@ -215,32 +214,48 @@ const cases = {
     assert.equal(b.document.activeElement, s.input, "focus leaves the closed panel for the composer");
   },
 
-  // The palette route reaches the same controller; a queued receipt keeps the
-  // draft until the receipt is applied, and a changed draft is kept.
-  async paletteReviewQueuedThenApplied() {
-    for (const edit of [false, true]) {
+  // An entry of the list is the same action as the card's button: one press,
+  // no question, and the message box is left alone.
+  async paletteOnePress() {
+    for (const outcome of ["applied", "queued", "refused"]) {
       const b = board(), s = shell(b);
-      b.context.reply = body => body.preview ? b.response(200, {status: "preview"}) :
-        b.response(200, {requestId: body.requestId, status: "queued"});
+      b.context.reply = body => body.preview ? b.response(200, {status: "preview", confirmation: {digest: "d"}}) :
+        b.response(200, {requestId: body.requestId, status: outcome, result: outcome === "queued" ? "" : "Said by Marshal."});
+      s.input.type("my next thought");
       s.trigger.click();
       s.find("Review").click();
       await flush();
-      assert.equal(b.posts.at(-1).op, "manual/review");
-      await s.button("Confirm").click();
-      await flush();
-      assert.equal(s.input.value, "/marshal review run-a/T2");
-      assert.equal(s.status.textContent, "Waiting for the outcome…");
-      assert.equal(s.feedback.textContent, "");
-      if (edit) s.input.type("my next thought");
-      const id = b.posts.at(-1).requestId;
-      b.receipts.set(id, {requestId: id, status: "applied", result: "Review started."});
-      await b.context.poll();
-      await flush();
-      assert.deepEqual(b.reads, [id]);
-      assert.equal(s.input.value, edit ? "my next thought" : "");
-      assert.equal(s.status.textContent, "Review started.");
+      assert.deepEqual(b.posts.map(p => [p.op, !!p.preview]), [["manual/review", true], ["manual/review", false]]);
+      assert.equal(b.posts[1].requestId, b.posts[0].requestId);
+      assert.deepEqual(b.posts[1].confirmation, {digest: "d"});
+      assert.equal(s.panel(), undefined);
+      assert.equal(s.input.value, "my next thought");
+      assert.equal(s.status.textContent + s.feedback.textContent, "", "the page's own line says it");
+      if (outcome === "queued") {
+        const id = b.posts[1].requestId;
+        assert.match(b.$("feedback").textContent, /Waiting to start/);
+        b.receipts.set(id, {requestId: id, status: "applied", result: "Said by Marshal."});
+        await b.context.poll();
+        await flush();
+      }
+      assert.equal(b.$("feedback").textContent + b.$("command-failure").textContent, "Said by Marshal.");
       assert.equal(b.posts.length, 2, "no retry");
     }
+  },
+
+  // A press takes the place of a typed command that still waits for its answer.
+  async pressReplacesQuestion() {
+    const b = board(), s = shell(b);
+    s.input.type("/marshal merge T2");
+    s.input.key("Enter");
+    await flush();
+    assert.ok(s.panel());
+    s.trigger.click();
+    s.find("Build").click();
+    await flush();
+    assert.equal(s.panel(), undefined);
+    assert.equal(s.status.textContent, "");
+    assert.deepEqual(b.posts.filter(p => !p.preview).map(p => p.op), ["manual/build"]);
   },
 
   // Cancel leaves nothing sent, keeps the draft and returns focus to the composer.
@@ -363,11 +378,9 @@ const cases = {
     await s.button("Confirm").click();
     await flush();
     b.context.deliver();
-    assert.match(s.status.textContent, /connection lost/);
-    const link = s.status.querySelector("a");
-    assert.equal(link.getAttribute("href"), "#home");
-    b.context.deliver();
-    assert.equal(s.status.querySelector("a"), link, "a repeated frame keeps the link and its focus");
+    // The page's own question stands beside the message box.
+    assert.match(b.$("command-recovery").textContent, /connection lost/);
+    assert.equal(s.status.querySelector("a"), undefined);
     assert.equal(b.posts.length, 2, "no automatic resend");
     assert.equal(s.input.value, "/marshal merge T2");
     // The controller's own recovery previews the same request again.
@@ -395,8 +408,7 @@ const cases = {
     await s.button("Confirm").click();
     await flush();
     b.context.deliver();
-    assert.match(s.status.textContent, /confirmation expired/);
-    assert.ok(s.status.querySelector("a"));
+    assert.match(b.$("command-recovery").textContent, /confirmation expired/);
     assert.equal(b.posts.length, 2);
     assert.equal(s.input.value, "/marshal merge T2");
   },
@@ -480,30 +492,21 @@ const cases = {
     }
   },
 
-  // Work mode goes through settings/set with the advertised capability; the
-  // engine menu offers its model and effort in place.
-  async modeAndEngine() {
+  // Work mode goes through settings/set with the advertised capability.
+  async workMode() {
     const b = board(), s = shell(b);
     s.functions.modeButton.click();
     s.find("Auto").click();
     await flush();
-    const preview = b.posts.at(-1);
+    const preview = b.posts[0];
     assert.equal(preview.op, "settings/set");
     assert.deepEqual(preview.payload, {key: "work-mode", value: "auto"});
     assert.equal(preview.token, "mode-token");
-    await s.button("Confirm").click();
-    await flush();
     assert.equal(b.posts.length, 2);
-    assert.equal(s.status.textContent, "Done");
+    assert.deepEqual([b.posts[1].preview, b.posts[1].requestId], [undefined, preview.requestId]);
+    assert.equal(s.panel(), undefined, "one press, no second question");
+    assert.equal(b.$("feedback").textContent, "Done");
     assert.doesNotMatch(s.functions.element.textContent, /Confirm or cancel/);
-    s.functions.engineButton.click();
-    assert.match(s.dialog.textContent, /OpenCode · worker only/);
-    s.find("Change model").click();
-    await flush();
-    assert.notEqual(b.context.location.hash, "#settings");
-    assert.match(s.dialog.textContent, /Model and effort/);
-    assert.equal(b.posts.length, 2);
-    assert.doesNotMatch(s.functions.element.textContent, /Confirmed/);
   },
 
   // Real frames: Manual withholds task/return and no capability means no row.
@@ -545,7 +548,7 @@ const cases = {
     b.context.deliver();
     s.trigger.click();
     assert.equal(s.find("Build"), undefined);
-    assert.ok(s.find("Keys and commands"));
+    assert.ok(s.find("Keys"));
     s.functions.dismiss();
   },
 
@@ -631,15 +634,10 @@ async function live({addr, token}) {
   assert.equal(s.functions.modeButton.textContent, "Manual");
   s.trigger.click();
   s.find("Build").click();
-  await until(() => s.panel(), "build preview");
-  assert.equal(s.input.value, "/marshal build run/T2");
-  await s.button("Confirm").click();
-  await until(() => s.status.textContent === "Build finished.", "build receipt");
+  await until(() => b.$("feedback").textContent === "Build finished.", "build receipt");
   assert.equal(s.input.value, "");
   s.functions.modeButton.click();
   s.find("Auto").click();
-  await until(() => s.panel(), "mode preview");
-  await s.button("Confirm").click();
   await until(() => s.functions.modeButton.textContent === "Auto", "the saved mode arrives in the next frame");
   assert.deepEqual(posts.map(p => [p.op, !!p.preview]),
     [["manual/build", true], ["manual/build", false], ["settings/set", true], ["settings/set", false]]);

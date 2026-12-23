@@ -39,13 +39,7 @@ function board() {
   }
   const root = new Element('div', 'root');
   const $ = id => elements.get(id) || root.appendChild(new Element('div', id));
-  const composer = $('composer');
-  composer.appendChild(new Element('textarea', 'say-text'));
-  composer.appendChild(new Element('button', 'say-send'));
-  const toolbar = $('controls');
-  $('drawer').hidden = true;
-  $('drawer').appendChild(new Element('div', 'work-confirm'));
-  for (const id of ['command-receipts', 'command-recovery', 'run-confirm', 'team-confirm', 'settings-confirm']) $(id);
+  for (const id of ['command-receipts', 'command-recovery', 'run-confirm']) $(id);
   const response = (status, value) => ({status, ok: status < 400, json: async () => value});
   const context = vm.createContext({
     $, window: {addEventListener() {}}, SETTING_META: {}, document: {addEventListener() {}, createElement: tag => new Element(tag)}, crypto: require('node:crypto').webcrypto, Uint8Array,
@@ -68,17 +62,16 @@ function board() {
       response(200, {requestId: body.requestId, status: 'applied', result: 'Done'}),
     refresh: async () => {},
     render: () => {},
-    changed: () => true, asksOwner: () => false, renderPlanPreview: () => {},
+    changed: () => true,
     cap: value => value.charAt(0).toUpperCase() + value.slice(1),
 
-    sigs: {}, location: {hash: '#home'}, route: {name: 'home', task: ''}, clearTimeout: () => {},
+    sigs: {}, location: {hash: '#console'}, clearTimeout: () => {},
     setTimeout: (fn, ms) => { if (ms === 4000) context.fade = fn; else context.poll = fn; },
   });
   const slices = [
-    ['  function el(', '  function toneClass('],
+    ['  function el(', '  function show('],
     ['  var conversation, ', '  // sayFromConsole'],
-    ['  var terminalOnly', '  // renderEdit'],
-    ['  function reviewTaskCapability(', '  function modelChoiceNotice('],
+    ['  var terminalOnly', '  function button('],
     ['  var settingStorage', '  // ---- render'],
     ['  function postBoardStatus(', '  function refreshLimits('],
     ['  var boardFailureSequence', '  // refresh reads'],
@@ -104,68 +97,13 @@ function board() {
       if (found) return found;
     }
   }
-  return {context, $, posts, reads, receipts, run, flush, response, visibleText, findButton, toolbar, composer};
+  return {context, $, posts, reads, receipts, run, flush, response, visibleText, findButton};
 }
 
 const cap = (op, kind, id, fields = {}) => ({op, target: {kind, id}, revision: 3, token: op + '-token', ...fields});
 
 const cases = {
-  async nextDetails() {
-    const {context, $, posts, run} = board();
-    context.frame.decision = {kind: 'next', summary: 'Run done', choices: [
-      {id: 'next.details', key: 'd', label: 'view work', local: true},
-    ]};
-    run('renderButtons(frame)');
-    await $('primary').click();
-    assert.equal(context.location.hash, '#work');
-    assert.equal(posts.length, 0);
-  },
 
-  async B01() {
-    for (const field of ['card', 'revision', 'digest']) {
-      for (const duringRequest of [true, false]) {
-        const {context, run, $, posts, response} = board();
-        const {frame} = context;
-        frame.act.tokens['choice:plan.approve/'] = 'approve-token';
-        frame.decision = {kind: 'plan', revision: 'rev-1', plan: {digest: 'digest-1'}, summary: 'A plan',
-          choices: [{id: 'plan.approve', label: 'Approve'}], nodes: [], lines: []};
-        context.render = f => run('renderCard(frame)');
-        context.reply = async () => {
-          if (duringRequest) change();
-          return response(200, {status: 'done', confirm: {label: 'Send the reply', prompt: 'Send this reply?'}});
-        };
-        function change() {
-          if (field === 'card') frame.act.card = 'card-2';
-          if (field === 'revision') frame.decision.revision = 'rev-2';
-          if (field === 'digest') frame.decision.plan.digest = 'digest-2';
-          context.render(frame);
-        }
-        await run('decide(frame.decision.choices[0])');
-        if (!duringRequest) {
-          const confirm = $('primary');
-          change();
-          await confirm.click();
-        }
-        assert.equal(run('confirmStep'), null, `${field} change kept the old prompt`);
-        assert.equal(posts.filter(p => p.action === 'decide').length, 1, `${field} change allowed a second decision`);
-        assert.equal(posts.at(-1).action, 'report-card-refusal');
-        await new Promise(resolve => setImmediate(resolve));
-        assert.match($('command-failure').textContent, /choose.*again/i);
-      }
-    }
-    const {context, run, $, posts, response, visibleText} = board();
-    context.frame.act.tokens['choice:plan.approve/'] = 'old-token';
-    context.frame.decision = {kind: 'plan', revision: 'rev-1', plan: {digest: 'digest-1'}, summary: 'A plan',
-      choices: [{id: 'plan.approve', label: 'Approve'}], nodes: [], lines: []};
-    context.render = () => run('renderCard(frame)');
-    context.reply = () => response(200, posts.length === 1 ?
-      {status: 'done', confirm: {label: 'Send the reply', prompt: 'Send this reply?'}} : {status: 'done'});
-    await run('decide(frame.decision.choices[0])');
-    assert.match(visibleText($('card-confirm-prompt')), /Send this reply\?/);
-    context.frame.act.tokens['choice:plan.approve/'] = 'fresh-token';
-    await $('primary').click();
-    assert.deepEqual(posts[1], {...posts[0], token: 'fresh-token', confirmed: true, text: ''});
-  },
   async A02() {
     const {context, posts, run} = board();
     for (const op of ['manual/build', 'manual/review', 'manual/merge', 'task/approve-task']) {
@@ -210,81 +148,6 @@ const cases = {
     assert.equal(reads.at(-1), restart.requestId);
     assert.equal(posts.length, 2, 'checking the receipt replayed a request');
   },
-  async A05() {
-    const {context, $, run, flush, visibleText, findButton, toolbar, posts} = board();
-    context.route = {name: 'work', task: ''};
-    $('drawer').hidden = false;
-    context.frame.tasks.push({id: 'export', title: 'Export data'});
-    context.frame.settingsActions.capabilities = [cap('task/retry', 'task', 'export', {runId: 'run', attemptId: 'export-attempt'})];
-    context.renderWorkControls(context.frame, 'export', toolbar);
-    toolbar.firstChild.firstChild.onclick();
-    await flush();
-    assert.match(visibleText(), /Retry task export in a fresh session\?/);
-    const confirm = findButton('Confirm', toolbar);
-    assert.ok(confirm, 'Retry failed to show the confirmation in the task drawer');
-    context.refresh = async () => { context.frame.settingsActions.capabilities[0].attemptId = 'new-attempt'; };
-    await confirm.click();
-    assert.equal(posts.length, 1, 'an old preview submitted after the attempt changed');
-    assert.equal(findButton('Confirm'), undefined);
-    assert.equal(context.sessionStorage.getItem('marshal-board-setting-request-submitted'), null);
-  },
-  async B03() {
-    for (const typed of [false, true]) {
-      const {$, context, run, flush, response} = board();
-      let reply;
-      context.reply = () => new Promise(resolve => { reply = resolve; });
-      $('say-text').value = '  Send this  ';
-      run('send()');
-      if (typed) $('say-text').value = 'Next message';
-      reply(response(200, {status: 'sent'}));
-      await flush();
-      assert.equal($('say-text').value, typed ? 'Next message' : '');
-    }
-  },
-  async C03() {
-    for (const typed of [false, true]) {
-      const {$, context, composer, posts, receipts, run, flush, response, visibleText, findButton} = board();
-      $('say-scope').value = 'run/chat.send';
-      context.frame.settingsActions.capabilities = [cap('run/chat.send', 'run', 'run', {runId: 'run', attemptId: 'chat'})];
-      $('say-text').value = '  <b>Send this</b>  ';
-      run('send()'); await flush();
-      assert.match(visibleText(composer), /Send this message to the Marshal\?/);
-      assert.match(visibleText(composer), /<b>Send this<\/b>/);
-      assert.doesNotMatch(visibleText(), /run\/chat\.send|\{"text"/);
-      findButton('Cancel', composer).click();
-      assert.equal(posts.length, 1, 'cancel sent a message');
-      assert.equal($('say-text').value, '  <b>Send this</b>  ');
-      assert.equal(findButton('Confirm', composer), undefined, 'cancel left the confirmation open');
-      run('send()'); await flush();
-      context.reply = body => response(200, {requestId: body.requestId, status: 'queued'});
-      findButton('Confirm', composer).click(); await flush();
-      assert.equal($('say-text').value, '  <b>Send this</b>  ', 'queued is not yet sent');
-      const sent = posts.at(-1);
-      assert.equal(sent.payload.text, '<b>Send this</b>');
-      if (typed) $('say-text').value = 'Next message';
-      receipts.set(sent.requestId, {requestId: sent.requestId, status: 'applied', result: 'Sent'});
-      context.poll(); await flush();
-      assert.equal($('say-text').value, typed ? 'Next message' : '');
-    }
-  },
-  async C04() {
-    for (const scope of ['run/chat.send', 'run/plan.comment']) {
-      const {$, context, run, flush, posts} = board();
-      context.frame.settingsActions.capabilities = [cap(scope, 'run', 'run', {runId: 'run', attemptId: 'context'})];
-      $('say-scope').value = scope;
-      $('say-text').value = '/goal cancel confirm';
-      run('send()'); await flush();
-      assert.equal(posts.length, 1);
-      if (scope === 'run/chat.send') {
-        assert.equal(posts[0].action, 'say');
-        assert.equal(posts[0].text, '/goal cancel confirm');
-      } else {
-        assert.equal(posts[0].op, 'run/plan.comment');
-        assert.equal(posts[0].payload.text, '/goal cancel confirm');
-        assert.equal(posts[0].preview, true);
-      }
-    }
-  },
   async finishedRunReceiptSurvivesFailedRead() {
     const {context, $, reads, response, flush, run} = board();
     const body = {requestId: 'next-goal', op: 'manual/goal', target: {kind: 'project'}};
@@ -319,6 +182,27 @@ const cases = {
     run('feedback("ok", "One.")'); run('feedback("ok", "Two.")'); run('fade()');
     assert.equal($('feedback').hidden, true);
   },
+  async matchingReceiptRemovesRecovery() {
+    const {context, $} = board();
+    const body = {requestId: 'merge-1', op: 'manual/merge', target: {kind: 'task'}};
+    context.sessionStorage.setItem('marshal-board-setting-request', JSON.stringify(body));
+    $('command-recovery').appendChild(context.document.createElement('button'));
+    context.showSettingReceipt({...body, requestId: 'other'}, {status: 'applying'});
+    assert.equal($('command-recovery').children.length, 1);
+    context.showSettingReceipt(body, {status: 'applying'});
+    assert.equal($('command-recovery').children.length, 0);
+    assert.ok(context.sessionStorage.getItem('marshal-board-setting-request'));
+  },
+  // Browser storage keeps what a request is for, never the owner's words.
+  async memoryDraftStaysInThePage() {
+    const {context, run} = board();
+    context.body = {requestId: 'req-1', op: 'memory/edit', target: {kind: 'memory', id: 'project'},
+      payload: {key: 'MEM-1', memoryRevision: 7, memoryDigest: 'digest', title: 'Title', body: 'Text', reason: 'Why'}};
+    run('rememberSetting(body)');
+    const kept = JSON.parse(context.sessionStorage.getItem('marshal-board-setting-request'));
+    assert.deepEqual(kept.payload, {key: 'MEM-1', memoryRevision: 7, memoryDigest: 'digest'});
+    assert.equal(run('memDraft.payload.body'), 'Text');
+  },
   async newPreviewDoesNotLookUpAnUnsentReceipt() {
     const {context, reads, posts} = board();
     context.frame.settingsActions.capabilities = [cap('manual/plan', 'goal', 'goal')];
@@ -327,36 +211,38 @@ const cases = {
     assert.equal(posts.length, 1);
     assert.equal(posts[0].preview, true);
   },
-  async stoppedReviewIsOfferedAgain() {
-    const {context, posts, flush, visibleText, findButton, toolbar} = board();
-    const task = {id: 'order-1', reviewWait: {description: 'review stopped: Marshal was closed while it ran', runId: 'run', again: true}};
-    context.renderReviewWaitActions(context.frame, task, toolbar);
-    assert.match(visibleText(toolbar), /Review it again: \/marshal review order-1/);
-    assert.doesNotMatch(visibleText(toolbar), /provider/);
-    toolbar.children.slice().forEach(child => child.remove());
-    context.frame.settingsActions.capabilities = [
-      cap('manual/review', 'run', 'run', {runId: 'run', attemptId: 'order-2', taskId: 'order-2'}),
-      cap('manual/review', 'run', 'run', {runId: 'run', attemptId: 'order-1', taskId: 'order-1'}),
-    ];
-    context.renderReviewWaitActions(context.frame, task, toolbar);
-    findButton('Review again', toolbar).click(); await flush();
-    assert.equal(posts.length, 1);
-    assert.equal(posts[0].op, 'manual/review');
-    assert.equal(posts[0].attemptId, 'order-1');
-    // A provider that could not take the review keeps its own answer.
-    toolbar.children.slice().forEach(child => child.remove());
-    context.renderReviewWaitActions(context.frame, {id: 'order-1', reviewWait: {runId: 'run'}}, toolbar);
-    assert.match(visibleText(toolbar), /No other enabled review provider has room/);
-  },
   async manualReview() {
     const {$, context} = board();
     const body = {requestId: 'manual-review', op: 'manual/architecture', target: {kind: 'run'}};
     const receipt = {code: 'manual-architecture-ready', link: 'legacy-review-link'};
     await context.showSettingReceipt(body, {...receipt, status: 'queued'});
-    assert.equal(context.location.hash, '#home');
+    assert.equal(context.location.hash, '#console');
     await context.showSettingReceipt(body, {...receipt, status: 'applied'});
-    assert.equal(context.location.hash, '#architecture');
+    assert.equal(context.location.hash, '#console/architecture');
     assert.equal($('run-confirm').firstChild, undefined);
+  },
+  // The server spends a token at the preview, so what is sent at once needs the next one.
+  async onePressReadsTheNextToken() {
+    for (const send of ['doNow(body, {})', 'sendCommandNow(body, {})', 'openAccepted(offered, {})']) {
+      const {context, posts, run, response} = board();
+      vm.runInContext(source.slice(source.indexOf('  function doNow('), source.indexOf('  // A preview that could not')), context);
+      const offered = cap('team/architecture.open', 'team', 'architecture'), spent = new Set();
+      let at = 0;
+      context.refresh = async () => { context.frame.settingsActions.capabilities = [{...offered, token: 'token-' + ++at}]; };
+      await context.refresh();
+      context.offered = offered;
+      context.body = {requestId: 'one-press', projectId: 'project', op: offered.op, target: offered.target, revision: 3, payload: {}};
+      const answer = context.reply;
+      context.reply = body => {
+        if (spent.has(body.token)) return response(409, {text: 'This action token was already used.', code: 'not_started'});
+        spent.add(body.token);
+        return answer(body);
+      };
+      await run(send);
+      assert.deepEqual(posts.map(p => !!p.preview), [true, false], send);
+      assert.notEqual(posts[0].token, posts[1].token, send);
+      assert.equal(posts[1].confirmation.digest, 'preview-digest', send);
+    }
   },
 };
 (async () => {

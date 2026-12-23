@@ -80,13 +80,14 @@ async function page([address, session], hash = '#console') {
   });
   // Load the actual modules in each tab's DOM realm. Limit Board paints to
   // the Console route while retaining the real preview, refresh and recovery.
-  vm.runInContext(read('console-status.js').replace('export function', 'function'), context);
+  vm.runInContext(read('console-engines.js').replace(/^export /gm, '') +
+    read('console-status.js').replace(/^import .*$/m, '').replace('export function', 'function'), context);
   vm.runInContext(read('console-status-controller.js').replace(/^import .*$/m, '').replace('export function', 'function'), context);
   vm.runInContext(read('app.js').replace('import("/console-status-controller.js")', 'Promise.resolve({mountStatus})')
     .replace(/\}\)\(\);\s*$/, `
-      render = f => { if (route.name === "console") renderConsole(f); checkCommandPreview(); };
+      render = f => { renderConsole(f); checkCommandPreview(); };
       globalThis.board = { refresh, applyRoute, get frame() { return frame; },
-        get loading() { return statusLoading; }, tick: now => consoleStatus.tick(now),
+        get loading() { return statusLoading; }, tick: now => consoleStatus.tick(now), disconnected,
         receive: f => onFrame(JSON.stringify(f)) };
     })();`), context);
   const board = context.board;
@@ -99,29 +100,41 @@ async function page([address, session], hash = '#console') {
     open() {
       trigger.click();
       const dialog = root.querySelector('dialog');
-      const [message, save, reload, keep] = dialog.querySelector('.cs-save').children;
-      return { dialog, message, save, reload, keep, line: root.querySelector('.cs-line'),
-        cards: dialog.querySelector('.cs-cards').children, list: dialog.querySelector('ol'),
-        confirm: () => dialog.querySelector('.command-confirm')?.children[1] };
+      const [message, undo, again] = dialog.querySelector('.cs-save').children;
+      return { dialog, message, undo, again, line: root.querySelector('.cs-line'),
+        cards: dialog.querySelector('.cs-cards').children, list: dialog.querySelector('ol') };
     }
   };
 }
 
+// The page's stream is not here: a new frame is asked for while waiting.
+async function until(what, check, board) {
+  for (let i = 0; i < 400; i++) {
+    if (check()) return;
+    await board?.refresh();
+    await new Promise(resolve => setTimeout(resolve, 10));
+  }
+  assert.fail('waited for ' + what);
+}
+const sends = p => p.posts.filter(post => !post.preview);
+const layoutOf = post => JSON.parse(post.payload.value).preference.layout;
+const kept = p => p.board.frame.settingsActions.console.preference.layout;
+const saved = (view, p) => until('the save', () => view.message.textContent === 'Saved.', p.board);
+const pressed = view => view.cards.findIndex(card => card.attrs['aria-pressed'] === 'true');
+
 async function run() {
-  const a = await page(owner, '#home');
-  assert.equal(a.board.loading, undefined);
-  a.go('#console');
-  await a.board.loading;
+  const a = await page(owner);
   const first = a.open();
   assert.equal(first.cards.length, 4);
   assert.equal(a.document.activeElement, first.dialog.querySelector('.cs-close'));
+  assert.ok(first.undo.hidden && first.again.hidden);
+  assert.equal(first.message.textContent, '');
   const b = await page(owner), second = b.open();
-  second.cards[1].click();
-  assert.equal(second.line.children[0].dataset.compact, 'true');
-  await second.save.click();
-  const stale = second.confirm();
-  assert.ok(stale);
+  const before = pressed(first);
+
+  // One press draws the line and saves it. There is nothing to confirm.
   first.cards[3].click();
+  assert.equal(first.message.textContent, 'Saving…');
   const time = first.line.children.find(el => el.dataset.id === 'time');
   a.board.tick(new Date(2026, 1, 2, 10, 11).getTime());
   assert.match(time.attrs['aria-label'], /10:11/);
@@ -136,22 +149,44 @@ async function run() {
   first.line.clientWidth = 1440;
   first.line.resize();
   assert.equal(time.hidden, false);
-  await first.save.click();
-  assert.equal(a.document.activeElement, first.confirm());
-  await first.confirm().click();
-  assert.match(first.message.textContent, /saved/i);
+  await saved(first, a);
   assert.equal(a.posts.length, 2);
   assert.equal(a.posts[0].requestId, a.posts[1].requestId);
   assert.equal(a.posts[0].payload.value, a.posts[1].payload.value);
   assert.ok(a.posts[1].confirmation);
   assert.equal(a.root.querySelector('dialog'), first.dialog);
+  assert.equal(pressed(first), 3);
 
-  // The second tab's confirmation must be retired on its pre-submit refresh.
-  await stale.click();
-  assert.equal(b.posts.length, 1);
-  assert.match(second.message.textContent, /changed elsewhere/);
-  assert.equal(second.cards[1].attrs['aria-pressed'], 'true');
-  second.keep.click();
+  // Undo leads back to what stood before the choice, and is saved as well.
+  assert.equal(first.undo.hidden, false);
+  first.undo.click();
+  assert.equal(pressed(first), before);
+  await saved(first, a);
+  assert.equal(sends(a).length, 2);
+  assert.ok(first.undo.hidden);
+
+  // Choices made while one is on its way are sent together, the newest only.
+  first.cards[1].click();
+  first.cards[2].click();
+  first.cards[3].click();
+  first.list.children[0].firstChild.click();
+  await until('two saves', () => sends(a).length === 4, a.board);
+  await saved(first, a);
+  assert.equal(sends(a).length, 4);
+  assert.equal(layoutOf(sends(a)[3])[0].enabled, false);
+  assert.deepEqual(JSON.parse(JSON.stringify(kept(a))), layoutOf(sends(a)[3]));
+
+  // The other tab has not seen this. Its choice is refused, said and one press away.
+  second.cards[1].click();
+  await until('the refusal', () => /^Not saved/.test(second.message.textContent));
+  assert.match(second.message.textContent, /The line is as it was\.$/);
+  assert.equal(second.again.hidden, false);
+  assert.equal(second.list.children[0].firstChild.attrs['aria-checked'], 'false', 'the saved line came back');
+  second.again.click();
+  await saved(second, b);
+  assert.equal(pressed(second), 1);
+  assert.ok(second.again.hidden);
+
   const rows = second.list.children;
   const disabled = rows[3];
   assert.equal(disabled.firstChild.attrs['aria-checked'], 'false');
@@ -161,47 +196,57 @@ async function run() {
   disabled.ondragstart({ dataTransfer: { setData() {} } });
   rows[5].ondrop({ preventDefault() {} });
   assert.equal(rows[5], disabled);
+  await saved(second, b);
+
+  // Refused before it was sent: nothing is left on its way.
   b.context.deny = true;
-  await second.save.click();
-  assert.match(second.message.textContent, /Could not preview/);
-  assert.equal(rows[5], disabled);
+  const place = disabled.children[1];
+  place.click();
+  assert.equal(rows[4], disabled);
+  await until('the refusal', () => /^Not saved/.test(second.message.textContent));
+  assert.equal(second.list.children[5].firstChild.textContent, disabled.firstChild.textContent);
   b.context.deny = false;
+
+  // The reply is lost, the outcome is asked for once and nothing is sent twice.
   b.context.loseReply = true;
-  await second.save.click();
-  await second.confirm().click();
-  assert.equal(b.receipts.length, 1);
-  assert.equal(b.posts.filter(p => !p.preview).length, 1);
-  assert.match(second.message.textContent, /saved/i);
+  const already = sends(b).length, asked = b.receipts.length;
+  second.again.click();
+  await saved(second, b);
+  assert.equal(b.receipts.length, asked + 1);
+  assert.equal(sends(b).length, already + 1);
+  b.context.loseReply = false;
+
+  // Without a connection the choice stays on screen and goes out with the next frame.
+  b.board.disconnected('');
+  second.cards[0].click();
+  assert.match(second.message.textContent, /^Not connected\. This is saved when/);
+  assert.equal(sends(b).length, already + 1);
+  assert.equal(pressed(second), 0);
+  await b.board.refresh();
+  await saved(second, b);
+  assert.equal(sends(b).length, already + 2);
   second.dialog.close();
   assert.equal(b.document.activeElement, b.trigger);
-  const reloaded = await page(owner);
-  const saved = reloaded.board.frame.settingsActions.console.preference;
-  assert.equal(saved.layout.length, 14);
-  assert.equal(saved.layout[5].id, 'mode');
-  assert.equal(saved.layout[5].enabled, false);
-  assert.ok(saved.hideDots && saved.advanced);
-  const opened = reloaded.open();
-  opened.cards[0].click();
-  await opened.save.click();
-  opened.cards[1].click();
-  assert.equal(opened.confirm(), undefined);
-  reloaded.go('#work');
-  assert.equal(opened.dialog.open, false);
-  assert.equal(reloaded.get('console-shell').hidden, true);
 
+  const reloaded = await page(owner);
+  const preference = reloaded.board.frame.settingsActions.console.preference;
+  assert.equal(preference.layout.length, 14);
+  assert.ok(preference.hideDots && preference.advanced);
+  const opened = reloaded.open();
+  assert.equal(pressed(opened), 0);
+  opened.dialog.close();
+
+  // A page that only shows says so and sends nothing.
   const ro = await page(visitor), local = ro.open();
+  assert.match(local.message.textContent, /only shows/);
   local.cards[3].click();
   await ro.board.refresh();
-  assert.equal(local.cards[3].attrs['aria-pressed'], 'true');
-  assert.equal(local.save.hidden, true);
+  assert.equal(pressed(local), 3);
   assert.equal(ro.posts.length, 0);
-  local.reload.click();
-  assert.equal(local.cards[0].attrs['aria-pressed'], 'true');
-  local.cards[3].click();
   const f = ro.board.frame;
   const status = limits => ({ ...f, console: { ...f.console, status: { limits } } });
   ro.board.receive(status({ full: 'wk 100% used', medium: 'wk 100% used', short: 'wk 100% used' }));
-  assert.match(local.line.children.find(el => el.dataset.id === 'limits').attrs['aria-label'], /100% used/);
+  assert.match(local.line.children.find(el => el.dataset.id === 'limits').attrs['aria-label'], /wk 0% left/);
   // Percentages alone are not drawn: the Board sends the text, or nothing.
   ro.board.receive({ ...status(undefined), marshal: { weeklyPct: 0, limit5hPct: 0 } });
   assert.ok(!local.line.children.some(el => el.dataset.id === 'limits'));

@@ -13,7 +13,7 @@ const {page, settle} = vm.runInNewContext(fixture.slice(0, fixture.indexOf('test
   "\n({page, settle})", {require, EventTarget, Event, performance, setImmediate});
 
 test("after a delivery the status line offers the mode for the next goal, as the Auto view does", async () => {
-  const p = page("#home"), {env, frame} = p;
+  const p = page(), {env, frame} = p;
   env.document.createElement = tag => Object.assign(new env.Element(tag), {dataset: {}});
   env.document.createElementNS = (_, tag) => env.document.createElement(tag);
   env.ResizeObserver = class { observe() {} disconnect() {} };

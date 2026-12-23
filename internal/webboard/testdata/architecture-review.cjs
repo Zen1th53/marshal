@@ -9,7 +9,7 @@ const address = `http://127.0.0.1:12345/?token=${'a'.repeat(64)}`;
 const first = { key: '1111111111111111', readOnly: false };
 const second = { key: '2222222222222222', readOnly: false };
 
-function page({ hash = '#home', search = '', session = 'board-session', refusal } = {}) {
+function page({ hash = '#console', open = false, search = '', session = 'board-session', refusal } = {}) {
   const nodes = new Map(), requests = [], notices = [], replacements = [], removed = [], decoded = [];
   const frames = [], timers = new Map();
   let timerID = 0;
@@ -52,7 +52,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
   };
   const system = { matches: true, addEventListener(_, fn) { this.change = fn; } };
   const context = vm.createContext({
-    consoleStatus: undefined, consoleFirst: undefined, commandPreview: null,
+    consoleStatus: undefined, consoleFirst: undefined, disposeConsoleFirst() {}, disposeConsoleAuto() {}, disposeConsoleRuns() {}, commandPreview: null,
     $: node, location, URLSearchParams, performance,
     setTimeout: fn => { timers.set(++timerID, fn); return timerID; },
     clearTimeout: id => timers.delete(id),
@@ -79,22 +79,17 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     clear: el => { el.children.length = 0; return el; },
     button: (_, label, click) => ({ label, click }),
     decide() {},
-    kv(box, label, value) { box.appendChild({ label, value }); }, awLoad() {}, awRevision() {}, awSnapshot: null, awShown: false, pending: false, teamCapabilities: () => [],
     cap: text => text, chip() {}, retryTask: () => null,
     evGet: path => new Promise((resolve, reject) => requests.push({ path, resolve, reject })),
     frame: null, teamLimitsAsked: false, settingsRecovered: true, buildReceiptWaiting: false,
-    renderHeaderLimits() {}, renderCard() {}, renderInbox() {}, renderHome() {}, renderWork() {}, renderMemory() {},
-    renderTeam() {}, renderTeamActions() {}, renderActivity() {}, renderSettings() {}, renderRunControls() {}, renderManualPlanning() {},
-    renderInterruptedReceipts() {}, checkCommandPreview() {},
+    // The rest of the page: here only the review is drawn.
+    render(f) { context.renderReview(f); }, renderConsole() {}, updateConsoleAuto() {}, updateConsoleAttention() {},
   });
   for (const [start, end] of [
     ['  var tokenKey', '  var docsURL'],
-    ['  function asksOwner(', '  // ---- small helpers'],
     ['  var sigs', '  // ---- the frame'],
-    ['  // ---- header and nav', '  // ---- Home'],
-    ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
-    ['  function renderArchitecture(', '  // ---- Team'],
-    ['  function render(f, ', '  function feedback('],
+    ['  var themes =', '  function updateConsoleStatus('],
+    ['  // ---- Architecture review frame', '  // ---- Memory'],
     ['  function live(', '  // ---- run details'],
   ]) {
     const from = script.indexOf(start), to = script.indexOf(end, from + start.length);
@@ -103,25 +98,16 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
   }
   context.setupTheme();
   context.applyRoute(false);
-  const states = [];
-  let workspaceReads = 0;
-  const kv = context.kv;
-  context.kv = (box, name, value) => {
-    kv(box, name, value);
-    if (name === 'State') states.push(value);
-  };
-  context.awLoad = () => { workspaceReads++; };
+  context.architectureOpen = open;
   const tick = () => new Promise(resolve => setImmediate(resolve));
   return {
-    location, requests, notices, replacements, removed, decoded, states,
-    get workspaceReads() { return workspaceReads; },
+    location, requests, notices, replacements, removed, decoded,
     runTimers() { for (const [id, fn] of [...timers]) { timers.delete(id); fn(); } },
     get frame() { return context.frame; },
     event(block) { context.onBlock(block); },
-    offline: node('offline'), live: node('t-live'),
-    panel: node('ar-review'), help: node('aw-help-btn'), note: node('ar-review-note'), loading: node('ar-review-loading'), frames,
+    offline: node('offline'), 
+    panel: node('ar-review'), note: node('ar-review-note'), loading: node('ar-review-loading'), frames,
     get iframe() { return node('ar-review-frame'); },
-    dot: node('n-architecture').querySelector('.dot'), acts: node('ar-acts'), empty: node('ar-note'),
     async spend() {
       let connected = false;
       context.spendLink(() => { connected = true; });
@@ -140,14 +126,14 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     async refuse(options) { return (await context.boardFetch('/api/board', options)).status; },
     get session() { return context.token; },
     // The Console opens its Architecture view once its parts are loaded.
-    openView() { context.architectureOpen = true; },
-    navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
-    theme(choice) { node('theme-set-' + choice).click(); },
-    document: context.document, board: node('board-shell'), viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
+    openView() { context.architectureOpen = true; if (context.frame) context.render(context.frame); },
+    // Another section, by its address.
+    closeView() { context.architectureOpen = false; context.location.hash = '#console/tasks'; context.applyRoute(false); },
+    theme(choice) { context.consoleTheme.set(choice); },
+    document: context.document, viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
     fromFrame(message, source, origin = 'http://127.0.0.1:12345') { context.window.message({ source, origin, data: message }); },
     pressKey(key, extra = {}) { context.window.keydown({ key, target: { tagName: 'BODY' }, preventDefault() {}, ...extra }); },
     systemTheme(light) { system.matches = light; system.change(); },
-    get facts() { return Object.fromEntries(node('ar-facts').children.map(row => [row.label, row.value])); },
     render(review, decision, chatAsked, stages = [], architecture) {
       context.frame = { review, decision, architecture, top: {}, nowLine: { chatAsked, fromYouArchitecture: !!decision && !chatAsked, architecturePending: !!review && !review.readOnly }, plan: { stages }, ready: { checks: [] }, requests: [] };
       if (decision) context.frame.act = { tokens: { 'choice:architecture.open/': 'choice-token' } };
@@ -168,21 +154,18 @@ test('the review iframe is named, sandboxed and initially hidden', () => {
   assert.match(html, /id="ar-review-loading" role="status" hidden/);
   assert.match(html, /<template id="ar-review-template">\s*<iframe/);
   assert.match(html, /id="ar-review"[^>]* hidden>/);
-  assert.match(html, /<h2 id="h-now" tabindex="-1">NOW architecture diagram<\/h2>/);
   assert.doesNotMatch(html, /review-link|new tab/i);
 });
 
-test('a pending review keeps its dot when opened and loads only on Architecture', async () => {
+test('a pending review loads only when Architecture is open', async () => {
   const p = page();
   p.render();
   assert.equal(p.panel.hidden, true);
   assert.equal(p.iframe, null);
-  assert.equal(p.dot.hidden, true);
 
   p.render(first);
   assert.equal(p.requests.length, 0);
-  assert.equal(p.dot.hidden, false);
-  p.navigate('#architecture');
+  p.openView();
   p.render(first);
   await p.answer(ok(first));
   assert.equal(p.panel.hidden, false);
@@ -193,13 +176,11 @@ test('a pending review keeps its dot when opened and loads only on Architecture'
   assert.equal(p.loading.hidden, true);
   assert.equal(p.iframe.attrs.has('data-loading'), false);
   assert.equal(p.note.textContent, 'Review, comment and accept here.');
-  assert.equal(p.dot.hidden, false);
-  assert.equal(p.help.hidden, false, 'the ? help is available while the review is open');
 
-  p.navigate('#home');
+  p.closeView();
   assert.equal(p.iframe.attrs.has('src'), true, 'leaving the section keeps the frame');
   for (let i = 0; i < 10; i++) p.render(first);
-  p.navigate('#architecture');
+  p.openView();
   assert.equal(p.requests.length, 0);
   assert.equal(p.frames.length, 1, 'a repaint or route change reinstated the iframe');
 
@@ -215,27 +196,10 @@ test('a pending review keeps its dot when opened and loads only on Architecture'
   assert.equal(p.loading.hidden, true);
   assert.equal(p.panel.hidden, true);
   assert.deepEqual(p.notices, ['The architecture review closed.']);
-  assert.match(p.empty.textContent, /When the Marshal proposes a revision/);
-});
-
-test('review preparation and the nav dot follow the decision and live review', async () => {
-  const p = page();
-  const decision = { kind: 'architecture', choices: [{ id: 'architecture.open' }], lines: [], nodes: [] };
-  p.render(undefined, decision);
-  assert.equal(p.dot.hidden, false);
-  p.render(undefined, decision, true);
-  assert.equal(p.dot.hidden, true, 'a chat question takes priority over a decision');
-  p.navigate('#architecture');
-  assert.equal(p.acts.firstChild.label, 'Show the review here');
-  assert.equal(p.empty.textContent, 'The review opens in this section. Accept happens in it.');
-  p.render(first, decision);
-  assert.equal(p.acts.firstChild, undefined);
-  assert.equal(p.empty.textContent, '');
-  await p.answer(ok(first));
 });
 
 test('the endpoint response must be successful and match the frame key and review address', async () => {
-  const p = page({ hash: '#architecture' });
+  const p = page({ open: true });
   for (const result of [
     ok(first, address.replace('127.0.0.1', 'localhost')),
     ok(first, address.replace('127.0.0.1', 'example.com')),
@@ -261,7 +225,7 @@ test('the endpoint response must be successful and match the frame key and revie
 });
 
 test('Board auth loss unloads the iframe and invalidates outstanding lookups', async () => {
-  const p = page({ hash: '#architecture' });
+  const p = page({ open: true });
   p.render(first);
   await p.answer(ok(first));
   assert.equal(p.panel.hidden, false);
@@ -270,11 +234,11 @@ test('Board auth loss unloads the iframe and invalidates outstanding lookups', a
   assert.equal(p.iframe, null);
   assert.deepEqual(p.removed, ['marshal-board-session']);
   assert.match(p.offline.textContent, /expired/);
-  p.navigate('#home');
-  p.navigate('#architecture');
+  p.closeView();
+  p.openView();
   assert.equal(p.requests.length, 0);
 
-  const inFlight = page({ hash: '#architecture' });
+  const inFlight = page({ open: true });
   inFlight.render(first);
   await inFlight.loseAuth();
   await inFlight.answer(ok(first));
@@ -289,13 +253,13 @@ test('a replay disconnect keeps the last Board frame and explains recovery', asy
   p.event('event: board\ndata: {"v":1}');
   assert.equal(p.frame, last);
   assert.equal(p.offline.hidden, false);
-  assert.match(p.offline.textContent, /session has expired.*get a new link/);
-  assert.match(p.offline.textContent, /marshal web.*marshal board/);
+  assert.match(p.offline.textContent, /session has expired.*get a new link.*Marshal’s own window/);
+  assert.doesNotMatch(p.offline.textContent, /\/marshal|marshal board/, 'no command to type');
   assert.deepEqual(p.removed, ['marshal-board-session']);
 });
 
 test('an outstanding lookup cannot restore a superseded or closed review', async () => {
-  const p = page({ hash: '#architecture' });
+  const p = page({ open: true });
   p.render(first);
   const old = p.requests.shift();
   p.render(second);
@@ -312,7 +276,7 @@ test('an outstanding lookup cannot restore a superseded or closed review', async
 });
 
 test('a removed iframe cannot end loading for its replacement', async () => {
-  const p = page({ hash: '#architecture' });
+  const p = page({ open: true });
   p.render(first);
   await p.answer(ok(first));
   const old = p.iframe;
@@ -325,12 +289,11 @@ test('a removed iframe cannot end loading for its replacement', async () => {
   assert.equal(p.loading.hidden, true);
 });
 
-test('a read-only review has a status but no needs-you dot', async () => {
+test('a read-only review says so', async () => {
   const p = page();
   const readOnly = { ...first, readOnly: true };
   p.render(readOnly);
-  assert.equal(p.dot.hidden, true);
-  p.navigate('#architecture');
+  p.openView();
   await p.answer(ok(readOnly));
   assert.equal(p.note.textContent, 'The accepted architecture, read only.');
 });
@@ -338,12 +301,13 @@ test('a read-only review has a status but no needs-you dot', async () => {
 test('a spent link explains how to get a new one without connecting', async () => {
   const p = page({ search: '?t=fresh', refusal: {
     code: 'link-already-used',
-    text: 'For safety the Board page opened with this link was signed out. Get a new link: type /marshal web in the chat, or run marshal board.',
+    text: 'For safety the page opened with this link was signed out. To get a new link, choose “open the Web Board” under Functions in Marshal’s own window.',
   } });
   assert.equal(await p.spend(), false);
   assert.equal(p.offline.hidden, false);
-  assert.match(p.offline.textContent, /signed out.*Get a new link/);
-  assert.equal(p.live.textContent, 'link already used');
+  assert.match(p.offline.textContent, /signed out.*To get a new link/);
+  assert.equal(p.offline.textContent.split('To get a new link').length, 2, 'the way is said once');
+  assert.doesNotMatch(p.offline.textContent, /\/marshal|marshal board/, 'no command to type');
 });
 
 test('the hosted handoff requires a successful link spend and yields to a Board review', async () => {
@@ -405,7 +369,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
 });
 
 test('one transient review lookup failure recovers on a quiet Board without a reload', async () => {
-  const p = page({ hash: '#architecture' });
+  const p = page({ open: true });
   p.render(first);
   await p.fail();
   p.runTimers();
@@ -416,36 +380,20 @@ test('one transient review lookup failure recovers on a quiet Board without a re
 
 test('a withdrawn revision says so, on load and live, instead of asking for the Accept', async () => {
   const note = 'Revision 2 was withdrawn when its run was closed. The next goal drafts a new one.';
-  const live = page({ hash: '#architecture' });
+  const live = page({ open: true });
   live.render(first, undefined, false, [], { revision: 2 });
   await live.answer(ok(first));
   assert.equal(live.note.textContent, 'Review, comment and accept here.');
   live.render(first, undefined, false, [], { revision: 2, withdrawn: note });
   assert.equal(live.note.textContent, note);
-  assert.equal(live.states.at(-1), note);
-  const reload = page({ hash: '#architecture' });
+  const reload = page({ open: true });
   reload.render(first, undefined, false, [], { revision: 2, withdrawn: note });
   await reload.answer(ok(first));
   assert.equal(reload.note.textContent, note);
-  assert.doesNotMatch(reload.states.at(-1), /Accept/);
-});
-
-test('drafting and accepting revision 2 do not reload the accepted workspace', () => {
-  const p = page({ hash: '#architecture' });
-  p.render(undefined, undefined, false, [{ name: 'arch', state: 'current', note: 'Drafting revision 2' }]);
-  assert.equal(p.states.at(-1), 'Drafting revision 2');
-  assert.equal(p.acts.firstChild, undefined);
-  const decision = { kind: 'architecture', title: 'Review and Accept revision 2', choices: [{ id: 'architecture.open' }], lines: [], nodes: [] };
-  p.render(undefined, decision);
-  const reads = p.workspaceReads;
-  for (const summary of ['Five parts', 'Five parts with two edges']) p.render(undefined, { ...decision, summary });
-  assert.equal(p.workspaceReads, reads);
-  assert.equal(p.states.at(-1), 'Review and Accept revision 2');
-  assert.equal(p.acts.firstChild.label, 'Show the review here');
 });
 
 test('the embedded review follows the Board theme without reloading', async () => {
-  const p = page({ hash: '#architecture' });
+  const p = page({ open: true });
   p.render(first);
   await p.answer(ok(first));
   const frame = p.iframe;
@@ -454,32 +402,24 @@ test('the embedded review follows the Board theme without reloading', async () =
   p.theme('system');
   p.systemTheme(false);
   assert.equal(p.iframe, frame);
-  assert.deepEqual(frame.messages.filter(([message]) => message.type === 'marshal-board-theme').map(([message, origin]) => [message.theme, origin]),
+  // A choice is shown and then kept: the frame may hear of it twice.
+  assert.deepEqual(frame.messages.filter(([message]) => message.type === 'marshal-board-theme').map(([message, origin]) => [message.theme, origin])
+    .filter(([theme], i, all) => theme !== all[i - 1]?.[0]),
     ['light', 'dark', 'light', 'dark'].map(theme => [theme, 'http://127.0.0.1:12345']));
 });
 
-test('a saved revision ready for Accept is shown even without an open server', () => {
-  const p = page({ hash: '#architecture' });
-  p.render(undefined, undefined, false, [{ name: 'arch', state: 'current', note: 'rev 2', reviewReady: true }]);
-  assert.equal(p.facts.Revision, 'revision 2');
-  assert.match(p.facts.State, /ready for you to accept/);
-  assert.match(p.empty.textContent, /Open architecture review/);
-});
-
 test('a revision becomes ready in the existing review frame', async () => {
-  const p = page({ hash: '#architecture' });
+  const p = page({ open: true });
   p.render(first, undefined, false, [{ name: 'arch', state: 'current', note: 'rev 1' }]);
   await p.answer(ok(first));
   const iframe = p.iframe;
   p.render(first, undefined, false, [{ name: 'arch', state: 'current', note: 'rev 2', reviewReady: true }]);
-  assert.equal(p.facts.Revision, 'revision 2');
-  assert.match(p.facts.State, /ready for you to accept/);
   assert.equal(p.iframe, iframe);
   assert.deepEqual(p.requests, []);
 });
 
-test('the review frame goes full screen over the Board page without reloading', async () => {
-  const p = page({ hash: '#architecture' });
+test('the review frame goes full screen over the page without reloading', async () => {
+  const p = page({ open: true });
   p.render(first);
   await p.answer(ok(first));
   const frame = p.iframe;
@@ -490,26 +430,23 @@ test('the review frame goes full screen over the Board page without reloading', 
   p.fromFrame({ type: 'marshal-board-review-fullscreen', on: true }, { postMessage() {} });
   assert.equal(p.viewport.classList.set.has('full'), false);
   p.fromFrame({ type: 'marshal-board-review-fullscreen', on: true }, frame.contentWindow);
-  // The frame hears first; the window widens a moment later.
-  assert.equal(states().at(-1)[0], true);
-  assert.equal(p.viewport.classList.set.has('full'), false);
-  p.runTimers();
   assert.equal(p.viewport.classList.set.has('full'), true);
   assert.equal(p.body.classList.set.has('ar-full'), true);
   assert.match(html, /id="ar-review-exit-full"[^>]*>Exit full screen/);
   assert.equal(states().at(-1)[0], true);
   assert.equal(p.iframe, frame);
-  // Esc on the Board leaves.
+  // Esc leaves.
   p.pressKey('Escape');
   p.runTimers();
   assert.equal(p.viewport.classList.set.has('full'), false);
   assert.equal(p.body.classList.set.has('ar-full'), false);
-  // Enter Console with the review expanded. Neither the mounted frame
-  // nor a late browser transition may put it back over the Board.
-  p.pressKey('f');
+  // Another section opens with the review expanded. Neither the mounted frame
+  // nor a late browser transition may put it back over the page.
+  p.fromFrame({ type: 'marshal-board-review-fullscreen', on: true }, frame.contentWindow);
   p.runTimers();
   assert.equal(p.body.classList.set.has('ar-full'), true);
-  p.navigate('#console');
+  p.closeView();
+  p.runTimers();
   assert.equal(p.body.classList.set.has('ar-full'), false);
   assert.equal(p.viewport.classList.set.has('full'), false);
   p.fromFrame({ type: 'marshal-board-review-fullscreen', on: true }, frame.contentWindow);
@@ -520,26 +457,15 @@ test('the review frame goes full screen over the Board page without reloading', 
   p.document.exitFullscreen = async () => { p.document.fullscreenElement = null; };
   p.document.listeners.fullscreenchange();
   assert.equal(p.document.fullscreenElement, null);
-  // The review stays mounted behind Console, where f belongs to the user.
-  p.navigate('#home');
-  p.navigate('#console');
-  assert.equal(p.board.hidden, true);
+  // The review stays mounted behind the section, where f belongs to the user.
   assert.equal(p.iframe, frame);
-  p.pressKey('f', { preventDefault() { assert.fail('Console consumed f'); } });
+  p.pressKey('f', { preventDefault() { assert.fail('f was taken'); } });
   p.runTimers();
   assert.equal(states().at(-1)[0], false);
-  assert.equal(p.viewport.classList.set.has('full'), false);
   assert.equal(p.body.classList.set.has('ar-full'), false);
-  p.navigate('#home');
-  assert.equal(p.board.hidden, false);
-  assert.equal(p.body.classList.set.has('ar-full'), false);
-  p.navigate('#architecture');
+  p.openView();
   assert.equal(p.iframe, frame);
-  // f on the Board toggles; typing an f does not.
-  p.pressKey('f', { target: { tagName: 'TEXTAREA' } });
-  p.runTimers();
-  assert.equal(p.viewport.classList.set.has('full'), false);
-  p.pressKey('f');
+  p.fromFrame({ type: 'marshal-board-review-fullscreen', on: true }, frame.contentWindow);
   p.runTimers();
   assert.equal(p.viewport.classList.set.has('full'), true);
   // A replacement frame is told the state when it loads.
@@ -548,11 +474,10 @@ test('the review frame goes full screen over the Board page without reloading', 
   assert.equal(p.viewport.classList.set.has('full'), false);
 });
 
-test('the Board page offers the Full screen control and covers its own chrome', () => {
+test('the page offers the Full screen control and covers all of itself', () => {
   assert.match(html, /<button id="ar-review-full"[^>]*>Full screen<\/button>/);
   const css = fs.readFileSync('page/app.css', 'utf8');
   assert.match(css, /\.ar-review-viewport\.full \{[^}]*position: fixed; inset: 0;[^}]*height: 100dvh !important/);
-  assert.match(css, /body\.ar-full \.side \{ display: none; \}/);
 });
 
 test('only a refusal of the session that is open now ends it', async () => {

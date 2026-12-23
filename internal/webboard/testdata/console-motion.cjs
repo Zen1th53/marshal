@@ -40,7 +40,7 @@ function browser() {
     removeAttribute(k) { delete this.attrs[k]; }
     addEventListener(k, fn) { this.events[k] = fn; }
     contains(n) { return n === this || this.children.some(c => c.contains(n)); }
-    append(...all) { for (const n of all) this.insertBefore(n, null); }
+    append(...all) { for (const n of all) this.insertBefore(typeof n === "string" ? new Text(n) : n, null); }
     appendChild(n) { this.append(n); return n; }
     after(n) { this.parentNode.insertBefore(n, after(this)); }
     insertBefore(n, before) {
@@ -87,13 +87,13 @@ function browser() {
     // take returns what started since the last call.
     take() { return log.splice(0); },
     context: vm.createContext({document, setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}, Date,
-      matchMedia(q) { assert.equal(q, "(prefers-reduced-motion: reduce)"); return {matches: calm}; },
+      matchMedia(q) { assert.equal(q, "(prefers-reduced-motion: reduce)"); return {get matches() { return calm; }}; },
       MutationObserver: class {
         constructor(cb) { this.cb = cb; this.targets = []; observers.push(this); }
         observe(el, options) { this.targets.push(el); this.options = options; }
       }}),
     load(name, ...globals) {
-      vm.runInContext(read(name).replace(/^export /gm, "") + ";Object.assign(globalThis, {" + globals.join() + "})", this.context);
+      vm.runInContext(read(name).replace(/^import .*console-engines\.js.*$/m, () => read("console-engines.js")).replace(/^export /gm, "") + ";Object.assign(globalThis, {" + globals.join() + "})", this.context);
     }};
   browserApi.context.window = browserApi.context;
   return browserApi;
@@ -215,20 +215,20 @@ async function tasks(view = "tasks") {
     show(list, details, run = "r1") { pane.update({top: {run: "Label", project: "p"}, tasks: list}, run, details); return b.take(); }});
 }
 
-test("tasks: a changed state blinks and its row slides to the new column", async () => {
+test("tasks: a changed state blinks and its row slides to its new group", async () => {
   const b = await tasks();
   assert.deepEqual(b.show([task("T1"), task("T2")]), []);
   assert.deepEqual(b.show([task("T1"), task("T2")]), []);
   assert.deepEqual(b.show([{...task("T1"), note: "x"}, task("T2")]), []);
   const started = b.show([task("T1", "building"), task("T2")]);
-  assert.deepEqual(kinds(started), ["blink 300", "slide 180", "slide 180"]);
+  assert.deepEqual(kinds(started), ["blink 600", "slide 240", "slide 240"]);
   const [, moved, up] = started;
-  assert.deepEqual([title(moved), moved.frames.transform[0]], ["T1 T1", "translate(-100px, 0px)"]);
-  assert.deepEqual([title(up), up.frames.transform[0]], ["T2 T2", "translate(0px, 10px)"]);
-  assert.deepEqual(kinds(b.show([task("T1", "building"), task("T2"), task("T3")])), ["fade 180"]);
+  assert.deepEqual([title(moved), moved.frames.transform[0]], ["T1", "translate(200px, 0px)"]);
+  assert.deepEqual([title(up), up.frames.transform[0]], ["T2", "translate(0px, 10px)"]);
+  assert.deepEqual(kinds(b.show([task("T1", "building"), task("T2"), task("T3")])), ["sink 240"]);
   assert.deepEqual(b.show([task("T1", "building"), task("T2"), task("T3")], undefined, "r2"), [], "another run starts still");
-  b.show(many(21));
-  assert.deepEqual(kinds(b.show([task("T1", "merged"), ...many(21).slice(1)])), ["blink 300"], "a long list jumps");
+  b.show(many(41));
+  assert.deepEqual(kinds(b.show([task("T1", "merged"), ...many(41).slice(1)])), ["blink 600"], "a long list jumps");
 });
 
 test("reviews: the first details are still, a later verdict is not", async () => {
@@ -237,8 +237,8 @@ test("reviews: the first details are still, a later verdict is not", async () =>
   const list = [task("T1"), task("T2")], reply = (...all) => ({run: "r1", scope: "r1", tasks: all});
   assert.deepEqual(b.show(list), []);
   assert.deepEqual(b.show(list, reply(review("T1", "return"))), []);
-  assert.deepEqual(kinds(b.show(list, reply(review("T1", "return"), review("T2", "accept")))), ["fade 180"]);
-  assert.deepEqual(kinds(b.show(list, reply(review("T1", "accept"), review("T2", "accept")))), ["blink 300"]);
+  assert.deepEqual(kinds(b.show(list, reply(review("T1", "return"), review("T2", "accept")))), ["sink 240"]);
+  assert.deepEqual(kinds(b.show(list, reply(review("T1", "accept"), review("T2", "accept")))), ["blink 600"]);
   b.show(list);
   assert.deepEqual(b.show(list, reply(review("T1", "accept"), review("T2", "accept"))), [], "the same reviews read again");
 });
@@ -274,7 +274,7 @@ test("reply: a new block and each new chunk fade in once, and end as one run of 
   const b = thread();
   assert.deepEqual(b.show(), [], "the conversation found on opening is history");
   let started = b.show(streaming("Hello"));
-  assert.deepEqual(kinds(started), ["fade 120"]);
+  assert.deepEqual(kinds(started), ["sink 280"], "a new row comes up into its place");
   assert.equal(started[0].el.tag, "li");
   const first = b.body().firstChild;
   started = b.show(streaming("Hello there"));
@@ -321,7 +321,7 @@ test("reply: history, a gap and a lost connection bring nothing in with a fade",
   b.view.lost();
   assert.deepEqual(b.raw({available: true, turns: [...longer, {id: "b", state: "complete", prompt: "meanwhile"}]}), []);
   assert.deepEqual(kinds(b.raw({available: true, turns: [...longer, {id: "b", state: "complete", prompt: "meanwhile"},
-    {id: "c", state: "queued", prompt: "queued"}]})), ["fade 120"], "a queued message joins the conversation");
+    {id: "c", state: "queued", prompt: "queued"}]})), ["sink 370"], "a queued message joins the conversation");
 });
 
 test("reply: one caret and one ring move, and none when the connection is lost", () => {
@@ -368,6 +368,10 @@ test("Reduce motion keeps short fades and drops movement", async () => {
   assert.deepEqual(kinds(b.show(task("T2"), task("T1", "building"), task("T3"))), ["blink 150", "fade 150"]);
   b.sheet.close();
   assert.deepEqual([b.take(), b.host.children.length], [[], 1]);
+  const chat = thread();
+  chat.calm(true);
+  chat.show();
+  assert.deepEqual(kinds(chat.show(streaming("Hello"))), ["fade 120"]);
   const board = await tasks();
   board.calm(true);
   board.show([task("T1")]);
@@ -407,7 +411,7 @@ test("status line editor: it closes at once and a picture of it slides away", ()
 
 const page = read("app.js");
 function notices() {
-  const b = browser(), start = page.indexOf("  // fadeNotices softens"), end = page.indexOf("  function live(state, text)");
+  const b = browser(), start = page.indexOf("  // fadeNotices softens"), end = page.indexOf("  function live(state)");
   assert.ok(start > 0 && end > start);
   const board = new b.Element("div"), console = new b.Element("main"), alert = new b.Element("div"), copy = new b.Element("p");
   board.append(alert);
@@ -458,25 +462,73 @@ test("connection alert: it fades in and out, and its flag never waits", () => {
   assert.deepEqual(b.turn([b.alert, false], [b.copy, false]), []);
 });
 
-test("connection pill: it pulses only while the page tries again", () => {
-  const pill = {}, at = page.indexOf("    var l = $(\"t-live\");");
-  const code = page.slice(at, page.indexOf("    document.body.classList", at));
-  const cls = (state, downAt, token, retrying) => {
-    vm.runInNewContext(code, {$: () => pill, text: "", toneClass: t => "tone-" + t, state, downAt, token, retrying});
-    return pill.className;
+test("sections: a place arrives from its side of the rail, and the mark travels only to another place", () => {
+  const b = browser();
+  b.context.localStorage = {getItem: () => null, setItem() {}};
+  b.context.ResizeObserver = class { observe() {} disconnect() {} };
+  b.document.addEventListener = b.document.removeEventListener = () => {};
+  // Rows stand one under the other, 40 high.
+  let row = 0;
+  const make = b.document.createElement;
+  b.document.createElement = tag => {
+    const el = make(tag);
+    if (tag === "button") Object.assign(el, {offsetHeight: 40, offsetWidth: 200, offsetLeft: 8, offsetTop: 40 * row++});
+    return el;
   };
-  assert.equal(cls("live", 0, "t", false), "live tone-ok");
-  assert.equal(cls("wait", 0, "t", false), "live tone-warn", "the first connection is not a lost one");
-  assert.equal(cls("down", 5, "t", true), "live tone-bad live-retry");
-  assert.equal(cls("wait", 5, "t", true), "live tone-warn live-retry");
-  assert.equal(cls("down", 5, null, true), "live tone-bad", "an expired session does not try again");
-  assert.equal(cls("down", 5, "t", false), "live tone-bad", "a Board this page cannot read is not a retry");
+  b.document.createElementNS = (_, tag) => make(tag);
+  b.load("console-nav.js", "mountConsoleNav", "arrive");
+  const shell = new b.Element("div"), root = new b.Element("nav"), pane = new b.Element("div"), away = new b.Element("div");
+  shell.append(root);
+  root.parentElement = shell;
+  away.hidden = true;
+  b.context.arrive([pane, away], "chat", "tasks");
+  b.context.arrive([pane], "tasks", "chat");
+  assert.deepEqual(b.take().map(run => [run.el === pane, run.frames[0].transform]), [[true, "translateY(14px)"], [true, "translateY(-14px)"]]);
+  const nav = b.context.mountConsoleNav(root, {open() {}, sheet: () => false});
+  nav.update(null, {current: "chat"});
+  assert.deepEqual(b.take(), [], "the first place is only shown");
+  nav.update(null, {current: "tasks"});
+  assert.deepEqual(b.take().map(run => run.duration), [320, 420]);
+  nav.update(null, {current: "tasks"});
+  assert.deepEqual(b.take(), []);
+  b.calm(true);
+  nav.update(null, {current: "chat"});
+  b.context.arrive([pane], "tasks", "chat");
+  assert.deepEqual(b.take(), []);
+});
+
+test("workers' lanes: a new worker arrives and one that left fades, and nothing moves while it only works", () => {
+  const b = browser();
+  b.context.performance = {now: () => 0};
+  b.Element.prototype.toggleAttribute = function (k, on) { on ? this.setAttribute(k, "") : this.removeAttribute(k); };
+  b.Element.prototype.getAttribute = function (k) { return this.attrs[k] ?? null; };
+  b.Element.prototype.getBoundingClientRect = () => ({top: 0});
+  b.load("console-worker.js", "createLanes");
+  const root = new b.Element("div");
+  b.document.body.append(root);
+  const lanes = b.context.createLanes(root), at = "2026-01-01T10:00:00Z";
+  const frame = (doing, ...ids) => ({tasks: ids.map(id => task(id, "building")), lanes: {items: ids.map(id => ({name: "claude-" + id, task: id, doing, doingSince: at, signal: {state: "alive", at}}))}});
+  lanes.update(frame("edit a.go", "T1"));
+  assert.deepEqual(kinds(b.take()), ["sink 300", "slide 300"]);
+  lanes.update(frame("edit a.go", "T1"));
+  assert.deepEqual(b.take(), [], "the same work again is still");
+  lanes.update(frame("run go test", "T1"));
+  assert.deepEqual(kinds(b.take()), ["sink 220"], "only the new step comes in");
+  lanes.update({tasks: [task("T1", "building")], lanes: {items: []}});
+  assert.deepEqual(kinds(b.take()), ["fade 180"]);
+  b.calm(true);
+  lanes.update(frame("edit b.go", "T2"));
+  assert.deepEqual(b.take(), []);
+  b.calm(false);
+  b.document.hidden = true;
+  lanes.update(frame("edit c.go", "T3"));
+  assert.deepEqual(b.take(), []);
 });
 
 test("endless motion needs a page in view and the system's consent", () => {
   assert.match(page, /if \(document\.hidden\) document\.documentElement\.dataset\.away = "";/);
   assert.match(page, /addEventListener\("visibilitychange", markAway\)/);
-  for (const name of ["app.css", "console-thread.css", "console-runs.css", "console-tasks.css", "console-composer.css", "console-status.css"]) {
+  for (const name of ["app.css", "console-thread.css", "console-runs.css", "console-worker.css", "console-tasks.css", "console-logs.css", "console-settings.css", "console-composer.css", "console-status.css"]) {
     const css = read(name);
     for (const m of css.matchAll(/^.*animation:[^;]*infinite.*$/gm)) {
       assert.match(m[0], /^\s*:root:not\(\[data-away\]\) /, name);
@@ -484,12 +536,11 @@ test("endless motion needs a page in view and the system's consent", () => {
       assert.match(css.slice(guard, m.index), /^@media \(prefers-reduced-motion:\s*no-preference\)/, name);
     }
   }
-  assert.match(page, /behavior: calmMotion\(\) \? "auto" : "smooth"/);
 });
 
 test("every page file asks before it starts motion, and moves only what is cheap", () => {
   const files = fs.readdirSync("page").filter(name => name.endsWith(".js"));
-  const known = {"app.js": 4, "console-composer.js": 1, "console-runs.js": 4, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 1};
+  const known = {"app.js": 5, "console-composer.js": 1, "console-logs.js": 1, "console-nav.js": 3, "console-runs.js": 4, "console-settings.js": 1, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 3, "console-worker.js": 1};
   for (const name of files) {
     const source = read(name);
     const starts = [...source.matchAll(/\.animate(?:\?\.)?\(/g)];

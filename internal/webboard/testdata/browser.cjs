@@ -11,21 +11,14 @@ const {after, before, test} = require('node:test');
 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const base = JSON.stringify(input.frame);
-let frame, streams = new Set(), posts = [], typedBars = true;
+let frame, streams = new Set(), posts = [];
 
 const board = http.createServer((q, r) => {
   const at = new URL(q.url, 'http://board').pathname;
   const reply = (type, body) => { r.writeHead(200, {'Content-Type': type, 'Content-Security-Policy': input.policy, 'Cache-Control': 'no-store'}); r.end(body); };
   if (input.files[at]) {
     const [name, type] = input.files[at];
-    let body = fs.readFileSync(name);
-    // An older browser knows no typed attr() and takes the other rule.
-    if (at === '/app.css' && !typedBars) {
-      const rule = '@supports (transform: scaleX(attr(';
-      assert.ok(body.includes(rule));
-      body = body.toString().replace(rule, '@supports (display: synthetic-unknown) and (transform: scaleX(attr(');
-    }
-    return reply(type, body);
+    return reply(type, fs.readFileSync(name));
   }
   if (at === '/api/events') {
     r.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store'});
@@ -89,7 +82,7 @@ async function open(hash, change = () => {}) {
   posts = [];
   await command('Page.navigate', {url: 'about:blank'});
   await command('Page.navigate', {url: origin + '/?t=synthetic-link' + hash});
-  await until('the first frame', () => document.getElementById('t-limits')?.children.length && document.fonts.status === 'loaded');
+  await until('the first frame', () => document.getElementById('console-project')?.textContent && document.fonts.status === 'loaded');
 }
 // push sends the next frame of the open page.
 function push(change) {
@@ -218,7 +211,7 @@ test('one 760 px column holds the heading, the conversation and the composer', a
 });
 
 for (const [width, height] of [[1440, 900], [390, 844]]) {
-  test(`the status line editor fits a window of ${width}x${height} and keeps Save layout in view`, async () => {
+  test(`the status line editor fits a window of ${width}x${height} and keeps what became of a choice in view`, async () => {
     await size(width, height);
     await open('#console');
     await openEditor();
@@ -229,17 +222,17 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     for (const end of [0, 1e6]) {
       const save = await run(to => {
         document.querySelector('.cs-editor').scrollTop = to;
-        const b = [...document.querySelectorAll('.cs-save button')].find(x => x.textContent === 'Save layout').getBoundingClientRect();
-        return {top: b.top, bottom: b.bottom, hit: document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.textContent};
+        const bar = document.querySelector('.cs-save'), b = bar.getBoundingClientRect();
+        return {top: b.top, bottom: b.bottom, hit: bar.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))};
       }, end);
-      assert.ok(save.top >= 0 && save.bottom <= height && save.hit === 'Save layout', JSON.stringify(save));
+      assert.ok(save.top >= 0 && save.bottom <= height && save.hit, JSON.stringify(save));
     }
   });
 }
 
 test('no view is wider than a phone', async () => {
   await size(390, 844);
-  for (const hash of ['#console', '#home', '#work', '#architecture', '#memory', '#team', '#activity', '#settings', '#settings/report']) {
+  for (const hash of ['#console', '#home', '#work', '#architecture', '#memory', '#team', '#activity', '#settings', '#settings/report', '#console/reviews', '#console/limits', '#console/logs']) {
     await open(hash);
     await run(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.deepEqual(await run(outside, 'body'), [], hash);
@@ -300,6 +293,7 @@ test('the messages that wait are changed with the mouse and the keyboard', async
     await click('Keep', labelled, 'Keep: ' + second);
     assert.equal(sent('remove'), undefined);
     await click('Remove', labelled, 'Remove: ' + second);
+    await pause(600); // An answer that asks first takes no press at once.
     await click('Remove for good', labelled, 'Remove for good: ' + second);
     await until('the answer', () => document.querySelector('.console-delivery .cc-feedback').textContent === 'Done.');
     assert.equal(sent('remove').message, 'm2');
@@ -348,12 +342,12 @@ test('an old reading fades out where the new one fades in, and the gauge fills b
     const fill = document.querySelector('.cs-line .cs-meter i').getAnimations().map(a => [a.effect.getTiming().duration, a.effect.getKeyframes().map(k => k.transform)]);
     return {before: out.content, after: now.textContent, place: out.position + ' ' + out.top + ' ' + out.left, fades, fill};
   });
-  assert.match(middle.before, /42% used/);
-  assert.match(middle.after, /60% used/);
+  assert.match(middle.before, /58% left/);
+  assert.match(middle.after, /40% left/);
   assert.equal(middle.place, 'absolute 0px 0px');
   assert.deepEqual(middle.fades.map(f => f[0]), [160, 160]);
   assert.equal(middle.fades[0][1], middle.fades[1][1], 'both fades start together');
-  assert.deepEqual(middle.fill, [[400, ['scaleX(0.42)', 'scaleX(0.6)']]]);
+  assert.deepEqual(middle.fill, [[400, ['scaleX(0.58)', 'scaleX(0.4)']]]);
   await speed(1);
   await until('the end', still);
 });
@@ -362,7 +356,7 @@ test('a window that changes its size moves nothing on the status line twice', as
   await size(1440, 900);
   await openLine();
   push(limits(60));
-  await until('the new reading', shows, '60% used');
+  await until('the new reading', shows, '40% left');
   await until('the end', still);
   const places = () => [...document.querySelectorAll('#console-status .cs-item')].filter(el => el.checkVisibility()).map(el => [el.dataset.id, el.getBoundingClientRect().left, el.getBoundingClientRect().right]);
   const at = await run(places), before = await run(() => started.length);
@@ -406,54 +400,14 @@ test('Reduce motion is followed while the page is open', async () => {
   await media();
   const before = await run(() => started.length);
   push(limits(60));
-  await until('the reading without motion', shows, '60% used');
+  await until('the reading without motion', shows, '40% left');
   assert.ok(await run(still));
   assert.equal(await run(() => started.length), before);
   calm = false;
   await media();
   push(limits(70));
-  await until('the reading with motion', shows, '70% used');
+  await until('the reading with motion', shows, '30% left');
   await until('its motion', before => started.length > before, before);
-});
-
-test('a bar is as long with the typed attr() as in a browser without it', async () => {
-  await size(1440, 900);
-  const window5h = f => f.limits.find(l => l.provider === 'claude').rows.find(r => r.window === '5h' && !r.family);
-  const bars = () => [...document.querySelectorAll('.bar')].filter(b => b.checkVisibility()).map(b => {
-    const whole = b.getBoundingClientRect(), fill = b.firstElementChild.getBoundingClientRect();
-    return [b.getAttribute('aria-label'), b.getAttribute('aria-valuenow'), Math.round(100 * fill.width / whole.width)];
-  });
-  const seen = {};
-  for (typedBars of [true, false]) {
-    await open('#team');
-    assert.equal(await run(() => getComputedStyle(document.querySelector('.bar')).getPropertyValue('--bar-fill') !== ''), typedBars);
-    const read = async left => {
-      await until('the bar', left => { const b = document.querySelector('#t-limits .bar'); return left < 0 ? b.getAttribute('aria-valuenow') !== '58' : b.getAttribute('aria-valuenow') === String(left); }, left);
-      await until('the bars to stand', () => !document.getAnimations().some(a => a.effect.target.closest('.bar')));
-      return run(bars);
-    };
-    const known = await read(58);
-    push(f => { window5h(f).percentLeft = -1; });
-    const absent = await read(-1);
-    push(f => { window5h(f).percentLeft = 23; });
-    const restored = await read(23);
-    // The page takes a bar without a reading away, so one is emptied by hand.
-    const width = value => run(value => {
-      const bar = document.querySelector('#t-limits .bar'), fill = bar.firstElementChild;
-      if (value === null) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow', value);
-      fill.style.width = (value || 0) + '%';
-      fill.getAnimations().forEach(a => a.finish());
-      return Math.round(100 * fill.getBoundingClientRect().width / bar.getBoundingClientRect().width);
-    }, value);
-    const byHand = [await width('23'), await width(null), await width('23')];
-    assert.deepEqual(byHand, [23, 0, 23]);
-    seen[typedBars] = {known, absent, restored};
-  }
-  typedBars = true;
-  assert.deepEqual(seen[true], seen[false]);
-  const all = Object.values(seen[true]).flat();
-  assert.ok(all.length > 20);
-  for (const [name, value, drawn] of all) assert.ok(Math.abs(drawn - Number(value || 0)) <= 1, `${name}: ${value} is drawn as ${drawn}`);
 });
 
 // ---- an answer counts only when that button was meant.
@@ -489,21 +443,27 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
       await pause(600);
       const at = await middle('Open diff');
       assert.equal(await under(at), 'Open diff');
+      const stood = await middle('Deliver');
       await press(at, 1);
-      await until('the diff', () => document.querySelector('.ca-code'));
+      await until('the diff', () => document.querySelector('.ca-diff').innerText.includes('a line'));
       const now = await under(at);
       covered ||= /diff|Deliver/.test(now);
       await press(at, second);
       await pause(100);
       assert.deepEqual(posts, [], `${width}x${height}: ${now || 'nothing'} was under the mouse`);
-      // Nor is Deliver itself, straight after it moved.
+      assert.deepEqual(await middle('Deliver'), stood, 'the diff opens and closes above the answers');
+      // Nor is Deliver itself, straight after something moved it.
+      const lift = by => run(by => { document.querySelector('.ca-card').style.translate = by; }, by);
+      await lift('0 -24px');
       await press(await middle('Deliver'), second);
       await pause(100);
       assert.deepEqual(posts, [], `${width}x${height}: Deliver had just moved`);
-      assert.ok(await run(() => !!document.querySelector('.ca-code')), 'the diff closed again');
+      await lift('');
+      // The button keeps its place, so a separate click there closes the diff.
+      if (second === 2) assert.ok(await run(() => document.querySelector('.ca-diff').innerText.includes('a line')), 'the diff closed again');
       await pause(600);
       await click('Deliver', withText, 'Deliver');
-      await until('the answer', () => /Started|Waiting for the Board/.test(document.querySelector('.ca-status').textContent));
+      await until('the answer', () => /Started|Marshal is on it/.test(document.querySelector('.ca-status').textContent));
       await pause(100);
       assert.deepEqual(posts.map(p => [p.choice, p.value, p.token]), [['from-you.decide', 'allow', 'one']]);
     }
@@ -511,7 +471,8 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
   });
 }
 
-test('a double-click on an answer that asks first does not confirm it', async () => {
+// The button names its answer in full, so one press sends it.
+test('a double-click on an answer sends it once', async () => {
   for (const [width, height] of [[1440, 900], [900, 640], [390, 600]]) {
     await size(width, height);
     await open('#console', permission);
@@ -519,9 +480,101 @@ test('a double-click on an answer that asks first does not confirm it', async ()
     await pause(600);
     const at = await middle('Approve');
     await press(at, 1);
-    await until('the question', withText, 'Confirm');
     await press(at, 2);
+    await until('the answer', () => !document.querySelector('.ca-status').textContent.includes('Sending') && document.querySelector('.ca-status').textContent);
     await pause(200);
-    assert.deepEqual(posts.filter(p => !p.preview), []);
+    assert.equal(posts.filter(p => !p.preview).length, 1, `${width}x${height}`);
+    assert.equal(posts.find(p => !p.preview).op, 'task/approve-task');
+  }
+});
+
+// The handle of the thinking bar stands on the chosen level, follows the
+// pointer, and comes to rest on the nearest level.
+test('the round handle of the thinking bar follows the hand and rests on a level', async () => {
+  await size(1440, 900);
+  await open('#console');
+  await ready();
+  await run(() => new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/console-level.js';
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.append(script);
+  }));
+  await run(() => {
+    const list = ['low', 'medium', 'high', 'max'].map(id => ({id, name: id})), chosen = [];
+    const level = consoleLevel(() => list, o => chosen.push(o.id));
+    window.bar = {element: level.element, chosen};
+    level.element.style.cssText = 'position:fixed;z-index:99;left:100px;top:100px;width:320px';
+    document.getElementById('console-shell').append(level.element);
+    level.update(list, 1, true);
+  });
+  const look = () => run(() => {
+    const at = el => { const b = el.getBoundingClientRect(); return b.x + b.width / 2; }, {element, chosen} = window.bar;
+    const handle = at(element.querySelector('.cl-knob')), word = element.querySelector('.cl-word').getBoundingClientRect();
+    return {handle, dots: [...element.querySelectorAll('.cl-dots i')].map(at), chosen: [...chosen], level: element.getAttribute('aria-valuetext'),
+      clear: word.right < handle - 10 || word.left > handle + 10};
+  });
+  const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, what + ': ' + a + ' and ' + b);
+  await until('the bar', () => window.bar.element.querySelector('.cl-knob').getBoundingClientRect().x > 120);
+  await pause(300);
+  let now = await look();
+  near(now.handle, now.dots[1], 'at rest');
+  assert.ok(now.clear, 'the name lies under the handle');
+  // A finger finds it a little above the bar too.
+  assert.equal(await run(x => window.bar.element.contains(document.elementFromPoint(x, 96)), now.handle), true);
+  const mouse = (type, x) => command('Input.dispatchMouseEvent', {type, x, y: 114, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
+  await mouse('mousePressed', now.handle);
+  await mouse('mouseMoved', now.dots[3] - 25);
+  await pause(250);
+  now = await look();
+  assert.ok(now.handle > now.dots[2] + 20 && now.handle < now.dots[3], 'it does not follow the hand: ' + JSON.stringify(now));
+  assert.deepEqual(now.chosen, [], 'chosen before the hand lets go');
+  await mouse('mouseReleased', now.dots[3] - 25);
+  await pause(450);
+  now = await look();
+  near(now.handle, now.dots[3], 'let go');
+  assert.deepEqual(now.chosen, ['max']);
+  await run(() => window.bar.element.focus());
+  for (const type of ['keyDown', 'keyUp']) await command('Input.dispatchKeyEvent', {type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37});
+  await pause(400);
+  now = await look();
+  near(now.handle, now.dots[2], 'the arrow');
+  assert.equal(now.level, 'high');
+  assert.ok(now.clear, 'the name lies under the handle');
+});
+
+// The owner chooses in Settings how the sections stand. The rail holds them in
+// sight, its M opens the rest, and the choice is there after a reload.
+test('the sections stand as a menu or as a rail of icons, and the page remembers which', async () => {
+  const opened = () => [...document.querySelectorAll('#console-nav button')].filter(b => b.checkVisibility({visibilityProperty: true})).map(b => b.dataset.section || b.dataset.tool || b.textContent);
+  await size(1280, 800);
+  await open('#console');
+  await ready();
+  await until('the menu', () => document.getElementById('console-nav').dataset.mode === 'sheet');
+  try {
+    await run(() => localStorage.setItem('marshal-board-sections', 'icons'));
+    await open('#console');
+    await ready();
+    await until('the rail', () => document.getElementById('console-nav').dataset.mode === 'rail');
+    const rail = await run(opened);
+    assert.ok(['chat', 'tasks', 'architecture', 'team', 'settings', 'report'].every(id => rail.includes(id)), rail.join());
+    const before = await run(() => document.querySelector('[data-section="tasks"]').getBoundingClientRect().toJSON());
+    assert.ok(before.x >= 0 && before.right <= 60 && before.width >= 32);
+    await run(() => document.querySelector('.cn-opener').click());
+    await pause(250);
+    assert.equal(await run(() => document.querySelector('.cn-opener').getAttribute('aria-expanded')), 'true');
+    assert.deepEqual(await run(() => document.querySelector('[data-section="tasks"]').getBoundingClientRect().toJSON()), before, 'the rail stands still');
+    const menu = await run(() => { const b = document.getElementById('console-menu').getBoundingClientRect(); return [b.x, b.y, b.right, b.bottom]; });
+    assert.ok(menu[0] >= 60 && menu[1] >= 0 && menu[2] <= 1280 && menu[3] <= 800, menu.join());
+    for (const type of ['keyDown', 'keyUp']) await command('Input.dispatchKeyEvent', {type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+    assert.equal(await run(() => document.querySelector('.cn-opener').getAttribute('aria-expanded')), 'false');
+    // A phone has no room for it.
+    await size(390, 800);
+    await until('the menu on a phone', () => document.getElementById('console-nav').dataset.mode === 'sheet');
+    await size(1280, 800);
+    await until('the rail again', () => document.getElementById('console-nav').dataset.mode === 'rail');
+  } finally {
+    await run(() => localStorage.removeItem('marshal-board-sections'));
   }
 });

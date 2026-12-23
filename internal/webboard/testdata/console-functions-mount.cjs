@@ -74,13 +74,12 @@ function page(hash = "#console", legacy = false, storage = new Map([["marshal-bo
   }
   // Omit unrelated Board paints. Keep render(), including preview checks.
   // The status line's own modules, in this DOM.
-  env.load = async () => vm.runInContext("(() => {" + read("page/console-status.js").replace(/^export /gm, "") +
+  env.load = async () => vm.runInContext("(() => {" + read("page/console-engines.js").replace(/^export /gm, "") +
+    read("page/console-status.js").replace(/^import .*$/m, "").replace(/^export /gm, "") +
     read("page/console-status-controller.js").replace(/^import .*$/m, "").replace(/^export /gm, "") +
     "\nreturn {mountStatus};})()", env);
   vm.runInContext(read("page/app.js").replace('import("/console-status-controller.js")', "load()").replace(/\}\)\(\);\s*$/, `
-    renderReview = renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork =
-      renderArchitecture = renderMemory = renderTeam = renderTeamActions = renderActivity =
-      renderSettings = renderRunControls = renderManualPlanning = function () {};
+    renderReview = function () {};
     Object.assign(globalThis, {onFrame, disconnected, loseSession, showConsoleView});
   })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
@@ -90,7 +89,7 @@ function page(hash = "#console", legacy = false, storage = new Map([["marshal-bo
     show() { env.onFrame(JSON.stringify(frame)); },
     go(next) { env.location.hash = next; window.dispatchEvent(new Event("hashchange")); },
     async load() {
-      const names = ["marks", "thread-turn", "thread", "composer", "conversation"];
+      const names = ["marks", "particles", "living", "level", "thread-turn", "thread", "composer", "conversation"];
       if (!legacy) names.push("functions", "functions-adapter");
       for (const [i, name] of names.entries()) {
         assert.equal(scripts[i].src, "/console-" + name + ".js");
@@ -102,16 +101,11 @@ function page(hash = "#console", legacy = false, storage = new Map([["marshal-bo
     }};
 }
 
-test("opt-in loading, no late mount, one composer per launch, disposal on exit", async () => {
+test("one composer per launch, disposal with the session", async () => {
   assert.equal(html.split('href="/console-functions.css"').length, 2);
-  const p = page("#home");
+  const p = page();
   p.show();
-  assert.equal(p.scripts.length, 0);
-  p.go("#console");
-  p.go("#work");
   await p.load();
-  assert.equal(p.input(), undefined);
-  p.go("#console");
   const editor = p.input();
   editor.type("keep");
   p.chat.token = "fresh";
@@ -128,7 +122,7 @@ test("opt-in loading, no late mount, one composer per launch, disposal on exit",
   const dialog = p.dock.querySelector("dialog");
   assert.ok(dialog.open);
   assert.match(dialog.textContent, /Build task T2/);
-  assert.doesNotMatch(dialog.textContent, /Return task|Review task|Engine and model/);
+  assert.doesNotMatch(dialog.textContent, /Return task|Review task|Engine and model|\/marshal/);
   p.chat.attemptId = "next";
   p.show();
   assert.ok(!dialog.open && !dialog.isConnected);
@@ -137,12 +131,7 @@ test("opt-in loading, no late mount, one composer per launch, disposal on exit",
   p.frame.settingsActions.projectId = "next";
   p.show();
   assert.ok(!host.isConnected);
-  p.go("#home");
-  assert.equal(p.dock.querySelectorAll("textarea").length, 0);
-  assert.equal(p.get("console-functions").children.length, 0);
-  assert.equal(p.get("board-shell").hidden, false);
-  p.go("#console");
-  assert.equal(p.scripts.length, 7);
+  assert.equal(p.scripts.length, 10);
   p.env.loseSession();
   assert.equal(p.get("console-functions").children.length, 0);
 });
@@ -171,19 +160,31 @@ test("preview is withdrawn before the same frame updates Functions", async () =>
   assert.equal(editor.key("k", {ctrlKey: true}), false);
 });
 
-test("palette stages once, preserves preview identity across rotation and clears only on apply", async () => {
+test("an entry of the list is carried out by its one press, and the box keeps its words", async () => {
+  const p = page();
+  p.show();
+  await p.load();
+  p.input().type("half a thought");
+  p.button("Functions").click();
+  p.button("Build task").click();
+  await settle();
+  assert.deepEqual(p.posts.map(b => [b.op, !!b.preview, b.token]), [["manual/build", true, "build"], ["manual/build", false, "build"]]);
+  assert.equal(p.posts[1].requestId, p.posts[0].requestId);
+  assert.equal(p.posts[1].confirmation.nonce, "confirmed");
+  assert.equal(p.button("Confirm"), undefined);
+  assert.equal(p.input().value, "half a thought");
+  assert.equal(p.get("feedback").textContent, "Done");
+});
+
+test("a typed command keeps its preview across a renewed token and leaves the box only when applied", async () => {
   const stored = new Map([["marshal-board-session", "fixture"]]), p = page("#console", false, stored);
   p.show();
   await p.load();
-  p.button("Functions").click();
-  p.button("Build task").click();
+  p.input().type("/marshal build run/T2");
   p.input().key("Enter");
   await settle();
   const draft = [...stored.keys()].find(key => key.startsWith("marshal-board-draft-"));
   assert.equal(stored.get(draft), "/marshal build run/T2");
-  assert.equal(p.posts.length, 1);
-  assert.equal(p.posts[0].op, "manual/build");
-  assert.equal(p.input().value, "/marshal build run/T2");
   const confirm = p.button("Confirm");
   p.build.token = "rotated";
   p.show();
@@ -192,7 +193,6 @@ test("palette stages once, preserves preview identity across rotation and clears
   await settle();
   assert.equal(p.posts.length, 2);
   assert.equal(p.posts[1].requestId, p.posts[0].requestId);
-  assert.equal(p.posts[1].confirmation.nonce, "confirmed");
   assert.equal(p.posts[1].token, "rotated");
   assert.equal(p.input().value, "");
   assert.equal(stored.get(draft), undefined, "a reload offers the finished command again");
@@ -223,21 +223,23 @@ test("the status line is the one place for mode and engine, and opens both from 
   assert.match(dialog().textContent, /Work mode.*Auto/);
   p.button("Auto").click();
   await settle();
-  assert.deepEqual(p.posts[0].payload, {key: "work-mode", value: "auto"});
-  assert.ok(p.button("Confirm"), "the mode changed without a confirmation");
-  p.button("Cancel").click();
-  assert.equal(p.posts.length, 1);
+  assert.deepEqual(p.posts.map(b => [b.payload.value, !!b.preview]), [["auto", true], ["auto", false]], "one press");
 
+  // The engine opens the model window, also from another section.
+  const pick = p.env.document.createElement("button");
+  let picked = 0;
+  pick.className = "cp-pick-model";
+  pick.getClientRects = () => [{}];
+  pick.addEventListener("click", () => picked++);
+  p.get("console-composer").append(pick);
   item("engine").click();
-  assert.match(dialog().textContent, /Engine.*claude · current/);
-  dialog().querySelectorAll("button").find(b => b.textContent === "×").click();
-
-  // The choices live beside the composer. Elsewhere it comes back first.
   p.env.showConsoleView("settings");
   assert.equal(p.get("console-composer").hidden, true);
   item("engine").click();
   assert.equal(p.get("console-composer").hidden, false);
-  dialog().querySelectorAll("button").find(b => b.textContent === "×").click();
+  assert.equal(picked, 2);
+  assert.equal(dialog(), undefined);
+  assert.equal(p.posts.length, 2, "nothing more was sent");
 
   // During a goal the press explains when, and opens nothing.
   p.frame.settings.rows[0].lockedReason = "work mode is locked";
@@ -248,7 +250,7 @@ test("the status line is the one place for mode and engine, and opens both from 
   assert.match(status.querySelector(".cs-info").textContent, /fixed for this goal\. Finish or close it/);
 });
 
-test("mode uses the Board setting preview and leaving Console retires its confirmation", async () => {
+test("mode is one press, and nothing is asked after it", async () => {
   const p = page();
   p.show();
   await p.load();
@@ -260,14 +262,10 @@ test("mode uses the Board setting preview and leaving Console retires its confir
   p.button("Auto").click();
   await settle();
   assert.equal(p.posts[0].op, "settings/set");
-  assert.deepEqual(p.posts[0].payload, {key: "work-mode", value: "auto"});
-  const confirm = p.button("Confirm");
-  p.go("#settings");
-  assert.ok(!confirm.isConnected);
-  confirm.click();
-  await settle();
-  assert.equal(p.posts.length, 1);
-  assert.equal(p.get("s-settings").hidden, false);
+  assert.deepEqual(p.posts[1].payload, {key: "work-mode", value: "auto"});
+  assert.equal(p.posts[1].requestId, p.posts[0].requestId);
+  assert.equal(p.posts.length, 2);
+  assert.equal(p.button("Confirm"), undefined);
 });
 
 for (const legacy of [false, true]) {
@@ -356,16 +354,16 @@ test("a box that cannot send says why in one line", async () => {
     assert.equal(p.input().readOnly, !line.hidden);
     return line.hidden ? "" : line.textContent;
   };
-  assert.equal(why(), "This Board is read-only.");
+  assert.equal(why(), "This page can only be read.");
   p.frame.act = {card: "screen", tokens: {say: "one"}, sayMax: 60};
   p.show();
   assert.equal(why(), "");
   p.env.disconnected("Offline");
-  assert.equal(why(), "Not connected to the Board.");
+  assert.equal(why(), "Not connected to Marshal. The page tries again by itself.");
   p.frame.console.mode = "auto";
   delete p.frame.act.tokens.say;
   p.show();
-  assert.match(why(), /^No Marshal chat is open here\. Write in “Tell the Marshal”/);
+  assert.match(why(), /^The conversation is closed\. Open Chat in Marshal’s window on the computer, then write here\.$/);
   delete p.frame.console.mode;
   p.show();
   assert.equal(why(), "Choose Auto or Manual first.");

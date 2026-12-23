@@ -222,4 +222,4 @@ When you install an engine while Marshal is open, Marshal notices it and chooses
 
 In the terminal the Console follows the `display-theme` setting. On the Web it follows **Settings → Advanced → Theme**: **Follow system**, **Light** or **Dark**. It is one centred column on a wide screen and uses the full width on a phone.
 
-When the page loses the Board, the Console shows the same **Disconnected from the Marshal Board** notice as the Web Board, with the time of the last update.
+When the page loses the Board, the Console shows **Disconnected from Marshal** and how to open the page again, with the time of the last update.

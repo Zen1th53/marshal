@@ -17,7 +17,7 @@ function createConsoleProvider(composer, board, sent) {
   const maxPictures = 8, maxBytes = 10 << 20, maxRows = 50, pause = 60;
   const pictureTypes = ["image/png", "image/jpeg", "image/gif", "image/webp"];
   const kinds = {model: "Model", level: "Thinking level", mode: "Mode"};
-  const names = {claude: "Claude", codex: "Codex", agy: "agy", opencode: "OpenCode"};
+  const names = {claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode"};
 
   function make(tag, cls, text) {
     const el = document.createElement(tag);
@@ -32,6 +32,34 @@ function createConsoleProvider(composer, board, sent) {
     return el;
   }
   function label(el, text) { if (el.textContent !== text) el.textContent = text; }
+  // A small line drawing beside a word, which says the same.
+  function icon(...paths) {
+    const el = make("span", "cp-icon");
+    el.setAttribute("aria-hidden", "true");
+    if (!document.createElementNS) return el;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    for (const d of paths) {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    el.append(svg);
+    return el;
+  }
+
+  const partIcons = {
+    folder: ["M1.5 4.5v8h13v-7h-7l-1.500-2h-4.500z"],
+    branch: ["M4.500 5.200a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400ZM4.500 14.200a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400ZM11.500 6.700a1.700 1.700 0 1 0 0-3.400 1.700 1.700 0 0 0 0 3.400Z", "M4.500 5.200v5.600M11.500 6.700c0 2.600-7 1.600-7 4.100"],
+    plan: ["M8 7.600a2.600 2.600 0 1 0 0-5.200 2.600 2.600 0 0 0 0 5.200ZM3 14c.4-3 2.400-4.600 5-4.600s4.600 1.600 5 4.600"]
+  };
+  // How far the thinking goes, as a part of a ring.
+  function ringMark() {
+    const el = icon("M8 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z", "M8 2a6 6 0 1 1 0 12 6 6 0 0 1 0-12Z");
+    el.className = "cp-icon cp-ring";
+    el.querySelectorAll?.("path").forEach(path => path.setAttribute?.("pathLength", "1"));
+    return el;
+  }
 
   const input = composer.element.querySelector("textarea"), row = input.parentElement;
   const above = make("div", "cp-above");
@@ -50,23 +78,27 @@ function createConsoleProvider(composer, board, sent) {
   const chips = make("div", "cc-queue cp-pictures");
   above.append(doing, menu, menuSaid, chips);
   const bar = make("div", "cp-bar");
-  const pick = {};
+  const pick = {}, value = {}, ring = ringMark();
   for (const kind of Object.keys(kinds)) {
-    pick[kind] = button("cp-pick", "", () => open(kind, pick[kind]));
+    pick[kind] = button("cp-pick cp-pick-" + kind, "", () => open(kind, pick[kind]));
     pick[kind].setAttribute("aria-haspopup", "dialog");
+    pick[kind].append(make("span", "cp-name", kinds[kind] + ":"), ...(kind === "model" ? [ring] : []), value[kind] = make("span", "cp-value"));
   }
+  // The model and its thinking are one choice in one window.
+  const pair = make("span", "cp-pair");
+  pair.append(pick.model, pick.level);
   const file = make("input", "");
   file.type = "file";
   file.accept = pictureTypes.join(",");
   file.multiple = true;
   file.hidden = true;
-  const picture = button("cp-pick", "Add a picture", () => canPicture() && file.click());
+  const picture = button("cp-pick cp-picture", "", () => canPicture() && file.click());
+  picture.append(make("span", "cp-word", "Add a picture"), icon("M8 3.2v9.6M3.2 8h9.6"));
   const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
-  bar.append(pick.model, pick.level, pick.mode, picture, file, line);
-  // Functions already opens these controls in Manual. Keep an entry point
-  // in conversations without Functions, with steering always in reach.
+  bar.append(pair, pick.mode, picture, file, line);
+  // A phone shows the model and its thinking, and the rest on demand.
   const more = button("cp-more", "⋯", () => {
     const expanded = more.getAttribute("aria-expanded") !== "true";
     more.setAttribute("aria-expanded", String(expanded));
@@ -82,16 +114,18 @@ function createConsoleProvider(composer, board, sent) {
   const notes = make("div", "cp-notes");
   const dialog = make("dialog", "cp-dialog");
   composer.element.insertBefore(above, row);
-  row.after(bar, said, notes, dialog);
+  row.insertBefore(bar, input.nextSibling || row.querySelector(".cc-functions"));
+  row.after(said, notes, dialog);
   input.setAttribute("aria-haspopup", "listbox");
   input.setAttribute("aria-autocomplete", "list");
 
   const store = createConsoleProvider.pictureStore?.();
-  let conversation = "", facts = null, quotas = [], owner = false, online = false, disposed = false;
+  let conversation = "", facts = null, quotas = [], engines = {}, dirty = 0, owner = false, online = false, disposed = false;
   let most = 0, hinted = "";    // the Board's limit for a message; a draft that was questioned once
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]", listed = "";
   let catalog;
   let setting = null;          // the pick that waits for the provider
+  let waiting = null;          // the pick that follows it
   let pictures = [];           // {file, id, request, conversation}
   let unsure = null;           // a message whose answer was lost: {key, id}
   let searching = false, failedAt = 0;
@@ -100,17 +134,41 @@ function createConsoleProvider(composer, board, sent) {
   const positions = {};
   const modelFilter = make("input", "cp-filter");
   modelFilter.type = "search";
-  modelFilter.placeholder = "Find a model";
-  modelFilter.setAttribute("aria-label", modelFilter.placeholder);
+  modelFilter.placeholder = "Search models…";
+  modelFilter.setAttribute("aria-label", "Search models");
   modelFilter.addEventListener("input", () => {
     positions.model = 0;
     paint();
   });
+  // The window of the model and its thinking. Its parts stay while it is open,
+  // so that what moves in it is never cut short by a frame.
+  const seek = make("label", "cp-seek");
+  seek.append(icon("M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10ZM10.7 10.7 14 14"), modelFilter);
+  const makers = make("div", "cp-makers"), models = make("div", "cp-models"), foot = make("div", "cp-foot");
+  makers.setAttribute("role", "tablist");
+  makers.setAttribute("aria-orientation", "vertical");
+  makers.setAttribute("aria-label", "Providers");
+  const ticked = {};           // the choice that had the tick at the last drawing
+  let maker = "";              // whose models the window shows
+  const thinking = consoleLevel(() => optionsFor("level"), o => choose("level", o, true));
+  const thinks = make("span", "cp-thinks", "Thinking");
+  // The models of one provider: the one that answers here, or another one the
+  // Board has a list of.
+  function modelsOf(p) {
+    const list = p === provider ? facts?.model?.options : engines[p]?.model?.options;
+    return (list || []).map(o => p === provider ? o : {...o, provider: p});
+  }
+  // An engine that only builds and reviews keeps its place in the window, and
+  // says there that it cannot lead a conversation.
+  const aside = p => p === "opencode" && p !== provider;
+  const makersKnown = () => ["claude", "codex", "agy", "opencode", provider]
+    .filter((p, i, all) => p && all.indexOf(p) === i && (p === provider || modelsOf(p).length));
   function optionsFor(kind) {
-    const options = facts?.[kind]?.options || [];
+    if (kind !== "model") return facts?.[kind]?.options || [];
     const query = modelFilter.value.trim().toLowerCase();
-    return kind !== "model" || !query ? options :
-      options.filter(o => [o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
+    if (!query) return aside(maker) ? [] : modelsOf(maker || provider);
+    return makersKnown().filter(p => !aside(p)).flatMap(modelsOf).filter(o =>
+      [names[o.provider || provider], o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
   }
 
   const who = () => names[provider] || (provider ? provider[0].toUpperCase() + provider.slice(1) : "The provider");
@@ -351,7 +409,7 @@ function createConsoleProvider(composer, board, sent) {
       }
       ids.push(p.id);
     }
-    if (to !== conversation) return {message: "The Board shows another conversation now. The message was not sent."};
+    if (to !== conversation) return {message: "Another conversation is open now. The message was not sent."};
     const back = sent(draft);
     const answer = await once(JSON.stringify([to, draft, ids]), id => request({action: "send", text: draft, pictures: ids}, id));
     if (answer.status === "done") {
@@ -532,19 +590,31 @@ function createConsoleProvider(composer, board, sent) {
     shut();
     shown = what;
     opener = source;
-    modelFilter.value = "";
+    modelFilter.value = maker = "";
     for (const kind of Object.keys(kinds)) {
       positions[kind] = Math.max(0, optionsFor(kind).findIndex(o => o.id === facts[kind].current));
     }
     about = "";
     if (what === "about") here();
     paint();
+    stand(source);
     if (!dialog.open) dialog.showModal();
-    (dialog.querySelector(".cp-list-" + what) || dialog.querySelector("[role=listbox]") || dialog.querySelector("button")).focus();
+    (what === "level" && !why("level") ? thinking.element :
+      dialog.querySelector(".cp-list-" + what) || dialog.querySelector("[role=listbox]") || dialog.querySelector("button") || modelFilter).focus();
     document.activeElement?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
+  }
+  // Right above the message box, where its button is. A window without room for
+  // it there is centred by its style.
+  function stand(source) {
+    const box = row.getBoundingClientRect?.();
+    if (!box || !source) return;
+    const from = pair.contains(source) ? pair : source;
+    const at = from.offsetWidth ? from.getBoundingClientRect().left : box.left;
+    dialog.style.cssText = `--cp-left:${Math.round(at)}px; --cp-edge:${Math.round(box.right)}px; --cp-start:${Math.round(box.left)}px; --cp-bottom:${Math.round(innerHeight - box.top + 8)}px`;
   }
   function close() {
     if (!shown) return;
+    thinking.settle();
     shown = "";
     dialog.close();
     (opener?.disabled || bar.contains(opener) ? input : opener)?.focus();
@@ -582,42 +652,98 @@ function createConsoleProvider(composer, board, sent) {
   function paint() {
     if (!shown) return;
     const combined = shown === "model" || shown === "level";
-    const key = JSON.stringify([shown, facts, place, positions, modelFilter.value, owner, online, setting?.kind, shown === "about" && accountLimits()]);
+    const key = JSON.stringify([shown, facts, place, positions, maker, engines, modelFilter.value, owner, online, setting?.kind, setting?.option, waiting?.option.id, said.textContent, quotas, shown === "about" && accountLimits()]);
     if (key === about) return;
     about = key;
     const activeElement = dialog.contains(document.activeElement) && document.activeElement;
     const focused = activeElement && activeElement.getAttribute("data-choice");
-    const head = make("div", "cp-head");
     const title = shown === "about" ? "This conversation" :
       combined ? "Model and thinking" : kinds[shown] + " of this conversation";
-    const x = button("", "×", close);
+    dialog.setAttribute("aria-label", title);
+    if (combined) return paintModels(activeElement, focused);
+    const head = make("div", "cp-head");
+    const x = button("cp-close", "×", close);
     x.setAttribute("aria-label", "Close");
     head.append(make("h2", "", title), x);
-    dialog.setAttribute("aria-label", title);
-    const body = [];
-    if (shown === "about") body.push(...everything());
-    else {
-      for (const kind of combined ? ["model", "level"] : [shown]) {
-        if (combined) body.push(make("h3", "", kinds[kind]));
-        if (kind === "model" && facts?.model?.options?.length > 1) body.push(modelFilter);
-        body.push(...choices(kind));
-      }
-      body.push(make("p", "cp-meaning", !online ? "Disconnected." : owner ?
-        "Enter chooses. It counts for this conversation only." : "This Board is read-only."));
-    }
+    const body = shown === "about" ? everything() : [...choices(shown), hint()];
     dialog.replaceChildren(head, ...body);
+    dialog.setAttribute("data-kind", shown);
     if (activeElement) {
-      const target = activeElement === modelFilter && body.includes(modelFilter) ? modelFilter :
-        focused && dialog.querySelector(".cp-list-" + focused);
+      const target = focused && dialog.querySelector(".cp-list-" + focused);
       (target || x).focus();
       target?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
     }
+  }
+  const hint = () => make("p", "cp-hint", !online ? "Disconnected." : owner ? "It counts for this conversation only." : "This page can only be read.");
+
+  // The conversation draws "Working" with the model that answers here.
+  function tell() {
+    globalThis.consoleLiving?.marshal({provider, model: facts?.model?.current, level: facts?.level?.current});
+  }
+
+  function paintModels(activeElement, focused) {
+    makers.replaceChildren(...providers());
+    models.replaceChildren(...choices("model"));
+    const reason = facts?.model?.current && facts.level?.options && !facts.level.options.length ? "This model has no thinking levels." : why("level"), failed = /not changed|did not take/.test(said.textContent) && said.textContent;
+    const level = facts?.level, options = level?.options || [];
+    const wanted = waiting?.kind === "level" ? waiting.option.id : setting?.kind === "level" ? setting.option : level?.current;
+    // A model that is on its way shows its own kind at once, and its levels
+    // when the provider names them.
+    const coming = setting?.kind === "model" && setting;
+    globalThis.consoleLiving?.control(thinking, {provider: coming?.other || provider, model: coming?.option || facts?.model?.current, activity: running() ? "working" : "idle"});
+    if (!reason) thinking.update(options, options.findIndex(o => o.id === wanted), online && owner && !coming?.other);
+    foot.replaceChildren(...(reason ? [make("p", "cp-hint", reason)] : [thinks, thinking.element]));
+    if (reason || !online || !owner || failed) foot.append(!online || !owner ? hint() : make("p", "cp-hint", failed || ""));
+    if (dialog.getAttribute("data-kind") !== "models") {
+      dialog.setAttribute("data-kind", "models");
+      dialog.replaceChildren(seek, makers, models, foot);
+    }
+    seek.hidden = !(facts?.model?.options?.length > 1 || makersKnown().length > 1);
+    if (!activeElement || activeElement === modelFilter) return;
+    if (activeElement.classList?.contains("cp-maker")) return makers.querySelector("[aria-selected=true]")?.focus();
+    const target = focused === "level" ? thinking.element : focused && dialog.querySelector(".cp-list-" + focused);
+    if (target) target.focus({preventScroll: true});
+    else if (focused) modelFilter.focus();
+    target?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
+  }
+
+  // Whose models are shown. The letter stands for the name where there is no room.
+  function providers() {
+    const shownNow = maker || provider, searching = !!modelFilter.value.trim(), known = makersKnown();
+    const light = make("i", "cp-light");
+    light.style.transform = "translateY(" + 100 * Math.max(0, known.indexOf(shownNow)) + "%)";
+    if (searching) light.style.opacity = "0";
+    return [light, ...known.map(p => {
+      const name = names[p] || p[0].toUpperCase() + p.slice(1), on = !searching && p === shownNow;
+      const el = button(aside(p) ? "cp-maker cp-aside" : "cp-maker", "", () => {
+        maker = p;
+        modelFilter.value = "";
+        positions.model = Math.max(0, optionsFor("model").findIndex(o => !o.provider && o.id === facts?.model?.current));
+        paint();
+      });
+      el.append(make("i", "cp-letter", {codex: "X"}[p] || name[0]), make("span", "cp-maker-name", name));
+      el.setAttribute("role", "tab");
+      el.setAttribute("aria-selected", String(on));
+      el.setAttribute("aria-label", name + roomLeft(p));
+      el.setAttribute("data-hint", "none");
+      el.title = name + roomLeft(p);
+      el.tabIndex = p === shownNow ? 0 : -1;
+      return el;
+    })];
+  }
+  function roomLeft(p) {
+    if (aside(p)) return ", workers and reviews only";
+    const mine = quotas.filter(q => q.provider === p);
+    const least = mine.length === 1 && !mine[0].stale && !mine[0].err ?
+      Math.min(...(mine[0].rows || []).filter(r => !r.otherModel && r.percentLeft >= 0 && !(Date.parse(r.resetsAt) <= Date.now())).map(r => r.percentLeft)) : Infinity;
+    return Number.isFinite(least) ? ", " + Math.floor(least) + "% of the limit left" : "";
   }
 
   function choices(kind) {
     const reason = why(kind);
     if (reason) return [make("p", "", reason)];
     const options = optionsFor(kind);
+    if (kind === "model" && aside(maker) && !modelFilter.value.trim()) return [make("p", "", names[maker] + ": workers and reviews only. Another engine leads this conversation.")];
     if (!options.length) return [make("p", "", "No matching models.")];
     const c = facts[kind], list = make("div", "cp-list cp-list-" + kind);
     list.setAttribute("data-choice", kind);
@@ -630,49 +756,78 @@ function createConsoleProvider(composer, board, sent) {
       const el = make("div", "cp-row" + (i === at ? " cp-at" : ""));
       el.id = "cp-" + kind + "-" + i;
       el.setAttribute("role", "option");
-      el.setAttribute("aria-selected", String(o.id === c.current));
+      const used = !o.provider && o.id === c.current;
+      el.setAttribute("aria-selected", String(used));
       if (!online || !owner || o.forbidden) el.setAttribute("aria-disabled", "true");
       el.append(make("strong", "", o.name || o.id));
-      if (o.id === c.current) el.append(make("span", "cp-of", c.chosenBy === "owner" ? "in use, chosen by you" : "in use"));
+      const next = setting?.kind === kind && setting.option === o.id;
+      if (next) el.setAttribute("data-next", "");
       if (o.forbidden) el.append(make("span", "cp-meaning", "Not available: " + o.forbidden));
-      else if (o.meaning) el.append(make("span", "cp-meaning", o.meaning));
-      el.addEventListener("click", () => { if (dialog.open && dialog.contains(el)) choose(kind, o); });
+      else if (o.meaning || o.provider && modelFilter.value.trim()) el.append(make("span", "cp-meaning", [modelFilter.value.trim() && names[o.provider || provider], o.meaning].filter(Boolean).join(" · ")));
+      if (used) {
+        // It draws itself when the choice is new, not each time the list is shown.
+        const tick = make("span", ticked[kind] && ticked[kind] !== o.id ? "cp-of cp-drawn" : "cp-of");
+        ticked[kind] = o.id;
+        tick.append(icon("m3 8.4 3.2 3.2L13 4.8"), make("span", "cp-word", c.chosenBy === "owner" ? "in use, chosen by you" : "in use"));
+        el.append(tick);
+      }
+      el.addEventListener("click", () => {
+        if (!dialog.open || !dialog.contains(el)) return;
+        positions[kind] = i;
+        choose(kind, o);
+      });
       list.append(el);
     });
     return [list];
   }
 
-  async function choose(kind, option) {
+  // stay keeps the window open: the thinking is tried out in it.
+  // The window of the model stays: its thinking level is the next choice there.
+  async function choose(kind, option, stay = kind === "model") {
     if (!owner || !online || option.forbidden) return paint();
     const c = facts[kind];
-    close();
-    input.focus();
-    if (option.id === c.current && c.chosenBy === "owner") return;
-    if (setting) {
-      said.textContent = "Wait until the " + kinds[setting.kind].toLowerCase() + " is set.";
-      return;
+    if (!stay) {
+      close();
+      input.focus();
     }
-    const mine = setting = {kind, conversation, generation: facts.generation};
+    // One request at a time. A pick in the meantime goes out next, so that a
+    // level and then a model take two clicks and no waiting.
+    if (setting) {
+      waiting = {kind, option, conversation};
+      return draw();
+    }
+    if (!option.provider && option.id === c.current && c.chosenBy === "owner") return;
+    const mine = setting = {kind, conversation, generation: facts.generation, option: option.id, other: option.provider};
     said.textContent = "";
     draw();
-    const answer = await request({action: kind, value: option.id});
+    const answer = await request({action: kind, value: option.id, ...(option.provider && {provider: option.provider})});
     if (disposed || setting !== mine) return;
     if (answer.status !== "done") {
       setting = null;
       said.textContent = kinds[kind] + " not changed. " + answer.text;
-      return draw();
+      draw();
+      return following();
     }
     // What is shown comes from the provider, never from the pick.
     mine.now = answer.current || "";
-    said.textContent = mine.now === option.id ? kinds[kind] + ": " + (option.name || option.id) + ", chosen by you." :
-      mine.now ? who() + " did not take it and uses " + mine.now + "." : "";
+    said.textContent = mine.now && mine.now !== option.id ? who() + " did not take it and uses " + mine.now + "." : "";
     settle();
     draw();
   }
   function settle() {
     if (!setting || setting.now === undefined) return;
     const c = facts?.[setting.kind];
-    if (!facts || setting.generation !== facts.generation || !setting.now || c.current === setting.now) setting = null;
+    if (!facts || setting.generation !== facts.generation || !setting.now || c.current === setting.now) {
+      setting = null;
+      following();
+    }
+  }
+  // The levels of the model before are not always those of the new one.
+  const optionsOf = next => next.option.provider || facts?.[next.kind]?.options?.some(o => o.id === next.option.id);
+  function following() {
+    const next = waiting;
+    waiting = null;
+    if (next?.conversation === conversation && optionsOf(next)) choose(next.kind, next.option, true);
   }
 
   // What is left of the limits of the account this conversation uses, as the
@@ -686,7 +841,7 @@ function createConsoleProvider(composer, board, sent) {
       // After the reset the old figure says nothing.
       if (!(left >= 0) || reset <= Date.now()) return [];
       return [(r.label || [r.family, r.window].filter(Boolean).join(" ")) + ": " + (left > 0 && left < 1 ? "less than 1" : Math.floor(left)) + "% left" +
-        (Number.isFinite(reset) ? ", resets " + new Date(reset).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "")];
+        (Number.isFinite(reset) ? ", resets " + new Date(reset).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}) : "")];
     });
     if (lines.length && (quota.stale || quota.err)) lines.push("This is an older reading.");
     return lines.join("\n");
@@ -707,7 +862,7 @@ function createConsoleProvider(composer, board, sent) {
     row("Provider", (provider ? who() : "Not known yet.") + (f.cliVersion ? " " + f.cliVersion : ""));
     row("Connection", !f.connection ? undefined : f.connection === "direct" ? "Marshal's own connection." : "Over the ACP adapter " + f.connection.replace(/^ACP /, "") + ".");
     row("Title", f.title || undefined);
-    row("Signed in", f.signedIn === true ? "Yes." : f.signedIn === false ? "No. Sign in with " + who() + "'s own program in a terminal." : "Not known yet.");
+    row("Signed in", f.signedIn === true ? "Yes." : f.signedIn === false ? "No. Limits shows how to sign in." : "Not known yet.");
     row("Account", known(f.account));
     row("Plan", known(f.plan));
     row("Account limits", known(accountLimits()));
@@ -718,7 +873,7 @@ function createConsoleProvider(composer, board, sent) {
     row("Context", c && c.used != null ? c.used.toLocaleString("en-US") + (c.size ? " of " + c.size.toLocaleString("en-US") : "") + " tokens" : "Not known yet.");
     const u = f.usage;
     row("Last answer", u && u.outputTokens != null ? u.outputTokens.toLocaleString("en-US") + " tokens" + (u.modelTime ? " in " + (u.modelTime / 1000).toFixed(1) + " s" : "") : "Not known yet.");
-    row("Commands", f.commands ? f.commands.length ? f.commands.length + ". Type / to see them." : who() + " does not offer any here." : "Not known yet.");
+    row("Commands", f.commands ? f.commands.length ? f.commands.length + "." : who() + " does not offer any here." : "Not known yet.");
     row("Files", "Type @ to name a file of the project.");
     row("Pictures", offers(can.pictures));
     row("Stop a turn", can.stop === true ? "Yes: Esc, or the stop button." : offers(can.stop));
@@ -736,6 +891,12 @@ function createConsoleProvider(composer, board, sent) {
     return [list];
   }
 
+  makers.addEventListener("keydown", e => {
+    const step = {ArrowDown: 1, ArrowUp: -1}[e.key], all = [...makers.querySelectorAll("button")];
+    if (!step || !all.length) return;
+    e.preventDefault();
+    all[(all.indexOf(document.activeElement) + step + all.length) % all.length].click();
+  });
   dialog.addEventListener("cancel", e => { e.preventDefault(); close(); });
   dialog.addEventListener("click", e => { if (e.target === dialog) close(); });
   dialog.addEventListener("keydown", e => {
@@ -750,6 +911,9 @@ function createConsoleProvider(composer, board, sent) {
       return;
     }
     const kind = e.target.getAttribute("data-choice");
+    if (kind === "level") return;
+    // Typing on the list searches it.
+    if (kind === "model" && e.key.length === 1 && e.key !== " " && !seek.hidden) return modelFilter.focus();
     const options = optionsFor(kind), at = positions[kind];
     if (!options?.length || e.target.getAttribute("role") !== "listbox") return;
     const to = {ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: options.length - 1}[e.key];
@@ -764,6 +928,17 @@ function createConsoleProvider(composer, board, sent) {
   });
 
   // Conversation options and the summary shown in Functions.
+
+  // A new value takes the place of the old one with a short fade.
+  function change(el, text) {
+    if (el.textContent === text) return;
+    const known = el.textContent && text !== "setting…";
+    el.textContent = text;
+    el.className = "cp-value";
+    if (!known || document.hidden) return;
+    void el.offsetWidth;
+    el.className = "cp-value cp-new";
+  }
 
   let mode = "", statusPct = null;
   function contextPercent() {
@@ -788,15 +963,31 @@ function createConsoleProvider(composer, board, sent) {
       const unknown = count ? "? (" + count + " to choose from)" : count === 0 ? "not offered" : "?";
       return [kind, setting?.kind === kind ? "setting…" : chosen(kind) || unknown];
     });
-    const key = JSON.stringify([parts, setting?.kind, owner, online, labels, running(), facts?.can?.steer, writes]);
+    const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, owner, online, labels, running(), facts?.can?.steer, writes]);
     if (key !== drawnBar) {
+      tell();
       drawnBar = key;
-      line.replaceChildren(...parts.map((text, i) => make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "", text)));
+      line.replaceChildren(...parts.map((text, i) => {
+        const el = make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "");
+        const part = ["provider", "context", "folder", "branch", "plan", "account"][i];
+        if (partIcons[part]) el.append(icon(...partIcons[part]));
+        el.append(document.createTextNode?.(text) || make("span", "", text));
+        el.setAttribute("data-part", part);
+        if (part === "branch" && dirty) el.append(make("span", "cp-dirty", "?" + dirty));
+        return el;
+      }), icon("M8 14.2A6.2 6.2 0 1 0 8 1.8a6.2 6.2 0 0 0 0 12.4ZM8 7.4v3.4M8 5.1v.1"));
       line.setAttribute("aria-label", "About this conversation: " + parts.join(", "));
-      for (const [kind, value] of labels) {
-        label(pick[kind], kinds[kind] + ": " + value);
-        pick[kind].disabled = !online || !!setting;
+      for (const [kind, now] of labels) {
+        change(value[kind], now);
+        const next = setting?.kind === kind && facts?.[kind]?.options?.find(o => o.id === setting.option);
+        // The words on the way, for the eye. A screen reader hears "setting…".
+        if (next) pick[kind].setAttribute("data-next", next.name || next.id);
+        else pick[kind].removeAttribute("data-next");
+        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + now);
+        pick[kind].disabled = !online;
       }
+      const levels = facts?.level?.options || [], level = levels.findIndex(o => o.id === facts.level.current);
+      ring.style.setProperty?.("--rest", levels.length && level >= 0 ? String(1 - (level + 1) / levels.length) : "1");
       picture.hidden = !owner;
       picture.disabled = !online;
       add.hidden = !(running() && facts.can?.steer === true && writes);
@@ -825,18 +1016,23 @@ function createConsoleProvider(composer, board, sent) {
       return state;
     }
     if ((now?.id || "") !== conversation) {
+      // Another engine can answer in a conversation of its own. The window in
+      // which it was chosen stays for its thinking level.
+      const chosen = conversation && now?.id && setting?.other && setting.other === now.facts?.provider;
       conversation = now?.id || "";
-      setting = place = unsure = left = null;
+      setting = waiting = place = unsure = left = null;
       hinted = "";
       asked = 0;
       said.textContent = "";
       shut();
-      close();
+      if (!chosen) close();
     }
     facts = now?.facts || null;
     provider = (facts?.provider || frame.marshal?.provider || "").trim().toLowerCase();
     owner = !!frame.act;
     quotas = frame.limits || [];
+    engines = frame.settings?.engines || {};
+    dirty = frame.console?.status?.repository?.dirty || 0;
     mode = frame.console?.mode || "";
     const pct = frame.console?.status?.contextPct;
     statusPct = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;

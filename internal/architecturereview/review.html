@@ -89,14 +89,32 @@ body:has(#only-changes:checked,#all-connections:checked,:is(#area,#advanced)[ari
 @media (prefers-reduced-motion:reduce){.node,.edge,.caption,#diagram>g,#roomy-svg [data-id],#roomy-svg [data-edge],#logic-svg .logic-edge{transition:none}}
 @media(max-width:700px){header{padding:8px 10px;gap:7px}h1{font-size:14px}button{padding:7px 9px}header .spacer{display:none}#search{width:125px}#editor,#design,#history-panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:calc(100% - 16px)}#minimap-box{width:116px}#minimap{width:106px;height:64px}#zoom{margin-left:auto}}
 /* Inside the Console the frame wears the Console's own colours, letters and dotted ground. */
-body.console{--bg:#0b0d11;--panel:#111318;--panel-2:#181a1e;--line:#24272e;--line-2:#24272e;--text:#dfe5ec;--muted:#9ba0aa;--dim:#9ba0aa;--accent:#41b8ee;--accent-ink:#0b0d11;--accent-bg:color-mix(in srgb,var(--accent) 12%,transparent);--accent-line:color-mix(in srgb,var(--accent) 50%,transparent);--amber:#edaf34;--node:#181a1e;--node-chosen:#181a1e;--node-stroke:#9ba0aa;--edge:#9ba0aa;--halo:#111318;--focus:#41b8ee;--radius-sm:4px;--ctl:36px;color:var(--text)}
-:root[data-theme=light] body.console{--bg:#f5f6f8;--panel:#fff;--panel-2:#fff;--line:#dcdfe5;--line-2:#dcdfe5;--text:#14171c;--muted:#586070;--dim:#586070;--accent:#09608f;--accent-ink:#fff;--amber:#8a5a00;--node:#fff;--node-chosen:#fff;--node-stroke:#586070;--edge:#586070;--halo:#fff;--focus:#09608f}
+body.console{--bg:#0b0d11;--panel:#111318;--panel-2:#181a1e;--control-edge:#646973;--line:#24272e;--line-2:#24272e;--text:#dfe5ec;--muted:#9ba0aa;--dim:#9ba0aa;--accent:#41b8ee;--accent-ink:#0b0d11;--accent-bg:color-mix(in srgb,var(--accent) 12%,transparent);--accent-line:color-mix(in srgb,var(--accent) 50%,transparent);--amber:#edaf34;--node:#181a1e;--node-chosen:#181a1e;--node-stroke:#9ba0aa;--edge:#9ba0aa;--halo:#111318;--focus:#41b8ee;--radius-sm:4px;--ctl:36px;color:var(--text)}
+:root[data-theme=light] body.console{--bg:#f5f6f8;--panel:#fff;--panel-2:#fff;--control-edge:#858994;--line:#dcdfe5;--line-2:#dcdfe5;--text:#14171c;--muted:#586070;--dim:#586070;--accent:#09608f;--accent-ink:#fff;--amber:#8a5a00;--node:#fff;--node-chosen:#fff;--node-stroke:#586070;--edge:#586070;--halo:#fff;--focus:#09608f}
 body.console:not(.full) h1{display:none}body.console header{min-height:0;padding:10px 12px;gap:8px;background:var(--panel)}
 body.console button{font:12.5px var(--mono)}body.console header button:not(#approve):not([aria-expanded=true]){color:var(--muted)}body.console header button:hover:not(:disabled,#approve){color:var(--text)}
 body.console #approve{background:var(--text);border-color:var(--text);color:var(--bg);font-weight:500}body.console #revision-bar{font:12px var(--mono)}
 body.console #canvas{background:radial-gradient(color-mix(in oklab,var(--text) 13%,transparent) 1px,transparent 1.2px) 0 0/20px 20px var(--panel)}
 @media(max-width:719px){body.console{--ctl:44px}}
 body:not(.full).board-accept #approve{display:none}
+/* The same drawing of a part and of a line as the Console's own map. */
+body.console .band{display:none}
+body.console .node rect.box{rx:12px;fill:var(--node);stroke:var(--control-edge);stroke-width:1.2}
+body.console .node .name{font-size:19px}
+body.console .node .change-outline,body.console .edge.changed .edge-casing{display:none}
+body.console .node :is(.tag,.changed-badge){font-size:14px;fill:var(--accent);transform:translateY(-22px)}
+body.console .node:is(.new,.changed) rect.box{stroke:var(--accent);stroke-width:2}
+body.console .node.new rect.box{fill:color-mix(in oklab,var(--accent) 14%,var(--node))}
+body.console .node.removed{opacity:1}body.console .node.removed rect.box{stroke:var(--red);stroke-dasharray:6 5}body.console .node.removed .tag{fill:var(--red)}
+body.console .node:is(:hover,.match) rect.box{stroke:var(--text);stroke-width:2.4}
+body.console .node:is(:focus-visible,.chosen) rect.box{stroke:var(--accent);stroke-width:2.4}body.console .node:focus-visible rect.box{stroke-width:4}
+body.console .edge-line{stroke-opacity:.5;stroke-width:1.5}body.console .arrow-head{opacity:.6}
+body.console .edge:is(.new,.changed,.removed) .edge-line{stroke:var(--accent);stroke-opacity:.9}body.console .edge.removed .edge-line{stroke:var(--red)}
+body.console .edge:is(:hover,:focus,.chosen,.lit) .edge-line{stroke:var(--accent);stroke-opacity:1;stroke-width:2}
+body.console #diagram.focusing :is(.node,.edge):not(.lit){opacity:.24}
+/* The page around the frame holds the one row of controls and what stops Accept. */
+body.hosted:not(.full) :is(header,#accept-summary,#accept-fix){display:none!important}
+body.hosted:not(.full).accept-blocked:not(:has(#editor:not([hidden]))) #accept-line{order:2;border-top:1px solid var(--line);border-bottom:0}
 </style>
 <header><h1 data-i18n="architecture">Architecture</h1><span id="revision-bar" role="status"></span><nav aria-label="Diagram"><button id="traffic" aria-pressed="true">Traffic</button><button id="marshal" aria-pressed="false">Marshal</button></nav><div id="search-box"><input id="search" type="search" autocomplete="off" aria-label="Find a part" aria-controls="search-results" placeholder="Find a part"><ul id="search-results" class="overlay" hidden aria-label="Parts found"></ul></div><button id="design-open" hidden>Design</button><span class="spacer"></span><span id="busy" role="status"></span><button id="approve" aria-describedby="accept-next" disabled>Accept architecture</button><button id="history-open" aria-expanded="false" aria-controls="history-panel">History</button><div id="zoom" role="toolbar" aria-label="Zoom"><button id="zoom-out" aria-label="Zoom out" title="Zoom out (−)">−</button><button id="fit" title="Fit to screen (0)">Fit</button><button id="zoom-in" aria-label="Zoom in" title="Zoom in (+)">+</button></div><button id="help-open" aria-label="How to use the diagram" title="How to use the diagram (?)" aria-expanded="false" aria-controls="help-panel">?</button><button id="more-open" title="More switches" aria-expanded="false" aria-controls="more-panel">More</button></header>
 <div id="accept-line"><span id="accept-summary" role="status"></span><button id="accept-fix" hidden></button><span id="accept-next"></span><span id="workspace-notice" role="status" hidden></span></div>
@@ -1416,6 +1434,23 @@ async function acceptRevision(version,digest){
  }
 }
 $('approve').onclick=()=>acceptRevision(Number(state?.revision),state?.digest);
+// What the page around the frame may press in its own row of controls. It only
+// looks at the drawing: Accept has its own message, bound to the revision.
+const hostPress={'zoom-in':'zoom-in','zoom-out':'zoom-out',fit:'fit',history:'history-open',help:'help-open',more:'more-open'};
+let hosted=false;
+function setHosted(on){
+ if(on===hosted)return;
+ const kept=holdView();
+ hosted=on;
+ document.body.classList.toggle('hosted',on);
+ if(on&&!$('all-connections').checked){$('all-connections').checked=true;showAllConnections();}
+ if(kept?.fitted){camKey='';drawDiagram();}
+}
+function hostAsks(message){
+ if(message.do==='bar')setHosted(message.value===true);
+ else if(message.do==='show'){if(state&&typeof message.value==='string'&&viewOf(message.value))jumpTo(message.value);}
+ else if(Object.hasOwn(hostPress,message.do))$(hostPress[message.do]).click();
+}
 globalThis.addEventListener?.('message',event=>{
  if(event.source!==globalThis.parent||!embedded()||!boardOrigin||event.origin!==boardOrigin)return;
  const message=event.data;
@@ -1424,6 +1459,7 @@ globalThis.addEventListener?.('message',event=>{
   boardAccept=message.visible===true&&!$('approve').disabled?{version:message.version,digest:message.digest}:null;
   document.body.classList.toggle('board-accept',!!boardAccept);
  }
+ if(message?.type==='marshal-board-review-do')hostAsks(message);
  if(message?.type==='marshal-board-review-accept')acceptRevision(message.version,message.digest);
  if(message?.type==='marshal-board-review-unblock'&&state&&Number(state.revision)===message.version&&state.digest===message.digest){
   const reason=selectedHistory!==null?t('history_readonly'):acceptBlocker();

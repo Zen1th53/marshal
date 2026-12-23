@@ -3,7 +3,7 @@ package webboard
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -448,7 +448,7 @@ func TestApprovalFrameIncludesAgeAndRedactsReason(t *testing.T) {
 }
 
 // A worker Marshal cannot verify is said to be unverifiable, never exited
-// or dead: on the wire and as the page renders it.
+// or dead on the wire.
 func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 	now := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
 	b := vm.Board{Now: now, Lanes: vm.Lanes{Items: []vm.Lane{
@@ -478,14 +478,6 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 		if strings.Contains(strings.ToLower(string(body)), bad) {
 			t.Errorf("frame says %q: %s", bad, body)
 		}
-	}
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Log("node not found: the page rendering check is skipped")
-		return
-	}
-	if out, err := exec.Command(node, "testdata/liveness.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("liveness rendering: %v\n%s", err, out)
 	}
 }
 
@@ -613,16 +605,48 @@ var retained = map[string]string{
 	"Plan.goal":                  "the Console's automation line draws it (console-auto.js)",
 	"Plan.reworked":              "counts return events; Home and Work count sent-back tasks from the task rows, as the Work filter does, and earlier pages read this",
 	"NowLine.notDeliveredBranch": "notDelivered says it in full; earlier pages read this",
-	// Earlier pages read these fields. Home now summarizes worker capacity.
+
+	"Marshal.contextUsed":        "drawn by console-status.js in the detail of the context element",
+	"System.diskPct":             "the Host view draws it (console-health.js)",
+	"TaskProgress.built":         "the status line counts the tasks that are done",
+	"ConversationHelper.call":    "which tool call started a helper",
+	"Decision.corner":            "it names the terminal's own keys",
+	"Frame.marshalModelRule":     "the pages that drew it are gone and no section draws it yet",
+	"Frame.commandWaits":         "the pages that drew it are gone and no section draws it yet",
+	"TopBar.stateTone":           "the pages that drew it are gone and no section draws it yet",
+	"TopBar.built":               "the pages that drew it are gone and no section draws it yet",
+	"TopBar.providerHomeNotice":  "the pages that drew it are gone and no section draws it yet",
+	"NowLine.manualDelivered":    "the pages that drew it are gone and no section draws it yet",
+	"NowLine.fromYouOK":          "the pages that drew it are gone and no section draws it yet",
+	"Stage.reviewReady":          "the pages that drew it are gone and no section draws it yet",
+	"Plan.etaSec":                "the pages that drew it are gone and no section draws it yet",
+	"Plan.throughput":            "the pages that drew it are gone and no section draws it yet",
+	"Plan.mergedPerHr":           "the pages that drew it are gone and no section draws it yet",
+	"Plan.tokensKnown":           "the pages that drew it are gone and no section draws it yet",
+	"Worker.tagTone":             "the pages that drew it are gone and no section draws it yet",
+	"Worker.firstRun":            "the pages that drew it are gone and no section draws it yet",
+	"Approval.ageSec":            "the pages that drew it are gone and no section draws it yet",
+	"LimitRow.durationSec":       "the pages that drew it are gone and no section draws it yet",
+	"ProviderLimits.onlyAccount": "the pages that drew it are gone and no section draws it yet",
+	"Readiness.sessionLabel":     "the pages that drew it are gone and no section draws it yet",
 }
 
 // A field sent to the browser is drawn by the page or listed in retained
 // with its reason; a retained field is still on the wire. An empty startup
 // frame and a frame from before the field existed both decode and encode.
 func TestWireFieldDispositionsAndConsumerCompatibility(t *testing.T) {
-	js, err := os.ReadFile("page/app.js")
-	if err != nil {
-		t.Fatal(err)
+	// The page is app.js and the module of each part.
+	files, err := filepath.Glob("page/*.js")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	var js []byte
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		js = append(js, b...)
 	}
 	drawn := func(name string) bool { return strings.Contains(string(js), "."+name) }
 	seen := map[reflect.Type]bool{}

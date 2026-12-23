@@ -109,8 +109,7 @@ test('real frames show all four sources, follow, and are not drawn twice', async
   t.send('first');
   assert.equal(t.logs.hidden, false);
   assert.deepEqual(t.messages(), ['read plan', 'worker-1 · quiet', '● running · build · started', 'event a', 'event b', 'event c']);
-  assert.deepEqual(t.logs.all('cl-origin').map(n => n.textContent), ['tool', 'worker', 'run', 'event']);
-  assert.equal(t.logs.all('cl-branch').length, 0, 'the frame names no branch for a line');
+  assert.deepEqual(t.logs.all('cv-filter').slice(0, 5).map(n => n.textContent), ['All6', 'Builds1', 'Workers1', 'Marshal1', 'Events3']);
   const line = t.logs.all('cl-toggle')[0];
   // The page draws its last frame again on every tick and host reading, and
   // a reconnect sends an equal frame as a new object.
@@ -131,17 +130,17 @@ test('lines from every source show one local clock, in the order they happened',
   t.send('mixed');
   assert.deepEqual(t.messages(), ['note once', 'plan approved', 'read plan', 'worker-1 · quiet', 'read again', '? unknown · build · started', 'note twice ×2']);
   // Midnight has passed here but not in UTC, so the date must move as well.
-  assert.deepEqual(t.logs.all('time').map(n => n.textContent), ['01:32:11', '01:32:13', '01:32:14', '01:32:15', '01:32:17', '01:32:18']);
+  assert.deepEqual(t.logs.all('time').map(n => n.textContent), ['01:32:11', '01:32:12', '01:32:13', '01:32:14', '01:32:15', '01:32:17', '01:32:18']);
   const lines = t.logs.all('cl-toggle').length;
   for (let n = 0; n < lines; n++) {
     t.logs.all('cl-toggle')[n].fire('click');
-    const info = t.logs.all('pre')[0].textContent;
-    assert.match(info, /^at +2026-01-02 01:32:1\d$/m);
+    const info = t.logs.all('cl-more')[0].textContent;
+    assert.match(info, /(?:at|to) 01:32:1\d · 2026-01-02$/m);
     assert.doesNotMatch(info, /20:32|\d\dT\d\d|Z$|\+05/m);
     t.logs.all('cl-toggle')[n].fire('click');
   }
   t.logs.all('cl-toggle').at(-1).fire('click');
-  assert.match(t.logs.all('pre')[0].textContent, /^first +2026-01-02 01:32:16$/m);
+  assert.match(t.logs.all('cl-more')[0].textContent, /from 01:32:16 to 01:32:18/);
   const search = t.logs.all('input')[0];
   search.value = '01:32:12';
   search.fire('input');
@@ -157,7 +156,7 @@ test('a paused tail and the search survive a reconnect of the same run', async (
   tail.fire('click');
   t.send('grown');
   assert.equal(t.messages().length, 3);
-  assert.equal(tail.textContent, '↓ 2 new');
+  assert.equal(tail.textContent, '2 new lines');
   tail.fire('click');
   assert.deepEqual(t.messages(), ['event a', 'event b', 'event c', 'event d', 'event e']);
   assert.equal(t.mounts, 1);
@@ -188,7 +187,7 @@ test('another run or project starts a new list and keeps the focus in it', async
 test('an empty run says so and fills when the first line arrives', async () => {
   const t = await mount();
   t.send('empty');
-  assert.equal(t.logs.all('cl-empty')[0].textContent, 'No log lines.');
+  assert.match(t.logs.all('cv-none')[0].textContent, /^Nothing happened yet\./);
   t.send('first');
   assert.equal(t.messages().length, 6);
 });

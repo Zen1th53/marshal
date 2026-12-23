@@ -6,13 +6,10 @@ const vm = require("node:vm");
 const read = path => fs.readFileSync(path, "utf8");
 
 // Use the Functions fixture for the real page startup, stream, composer and
-// receipt flow. Include the Board's own Work filters and task links.
+// receipt flow.
 const fixture = read("testdata/console-functions-mount.cjs");
 const {page, html, settle} = vm.runInNewContext(fixture.slice(0, fixture.indexOf('test("'))
   .replace('read("page/app.js")', 'read("page/app.js").replace(\'import("/console-runs-adapter.js")\', "loadRuns()")')
-  .replace("Object.assign(globalThis, {onFrame", `
-    renderWork = f => { renderFilters(f); renderTasks(f); };
-    Object.assign(globalThis, {onFrame`)
   .replace("return {get, env, dock", "return {events, get, env, dock") +
   "\n({page, html, settle})", {require, EventTarget, Event, performance, setImmediate});
 
@@ -20,7 +17,7 @@ const response = data => ({ok: true, status: 200, json: async () => data});
 const details = result => response({scope: "run", tasks: [{task: "T1", result, checks: ["not run"]}]});
 
 function board() {
-  const p = page("#home");
+  const p = page();
   const {env, frame, get} = p;
   const host = get("console-runs"), trigger = get("console-open-runs");
   env.Element.prototype.ownerDocument = env.document;
@@ -72,15 +69,10 @@ function board() {
     }});
 }
 
-test("Console loads once, preserves Work filters and leaves task addresses alone", async () => {
+test("Console loads once and keeps the draft, the place and the focus", async () => {
   assert.equal(html.split('href="/console-runs.css"').length, 2);
   assert.match(html, /id="console-shell"[^]*id="console-runs"[^]*id="console-status"[^]*id="console-open-runs"/);
   const p = board();
-  p.go("#work");
-  p.get("filters").children.find(b => b.textContent.startsWith("Merged")).click();
-  const links = () => p.get("task-rows").querySelectorAll("a").map(a => a.href);
-  assert.deepEqual(Array.from(links()), ["#work/T2"]);
-  assert.deepEqual(p.loads, []);
   await p.enter();
   assert.equal(p.trigger.textContent, "Runs");
   assert.deepEqual(p.reads, []);
@@ -93,7 +85,8 @@ test("Console loads once, preserves Work filters and leaves task addresses alone
   assert.equal(p.env.document.activeElement, sheet.querySelector(".cr-dismiss"));
   const row = sheet.querySelectorAll(".cr-row")[1];
   row.click();
-  sheet.querySelectorAll(".cr-back")[1].click();
+  assert.equal(row.getAttribute("aria-expanded"), "true");
+  row.click();
   assert.equal(p.env.document.activeElement, row);
   assert.equal(p.env.location.hash, "#console");
   assert.equal(p.escape({isComposing: true}), false);
@@ -102,12 +95,6 @@ test("Console loads once, preserves Work filters and leaves task addresses alone
   assert.equal(input.value, "keep this draft");
   assert.equal(thread.scrollTop, 75);
   await p.open();
-  p.go("#work/T2");
-  assert.ok(!p.host.firstChild && p.trigger.hidden);
-  assert.equal(links()[0], "#work/T2");
-  assert.equal(p.get("task-rows").firstChild.className, "sel");
-  assert.equal(links().length, 1);
-  p.go("#console");
   assert.deepEqual(p.loads, ["module", "/console-runs.js"]);
   assert.equal(p.host.children.length, 1);
   p.env.window.dispatchEvent(new Event("pagehide"));
@@ -120,8 +107,9 @@ test("new attempt rejects stale details and preserves the focused row across fra
   let finish;
   p.read = () => new Promise(resolve => { finish = resolve; });
   const sheet = await p.open();
-  assert.match(sheet.textContent, /failed/);
   const row = sheet.querySelector(".cr-row");
+  row.click();
+  assert.match(sheet.textContent, /failed/);
   row.focus();
   sheet.scrollTop = 85;
   p.chat.token = "rotated";
@@ -134,13 +122,13 @@ test("new attempt rejects stale details and preserves the focused row across fra
   await settle();
   finish(details("obsolete"));
   await settle();
-  assert.match(sheet.textContent, /retrying.*replacement.*not run/);
+  assert.match(sheet.textContent, /retrying.*not run.*Commits to replacemen/);
   assert.doesNotMatch(sheet.textContent, /obsolete|failed/);
   assert.equal(p.env.document.activeElement, row);
   assert.equal(sheet.scrollTop, 85);
   p.env.disconnected("Offline");
   assert.equal(p.get("console-offline").hidden, false);
-  assert.match(sheet.textContent, /replacement/);
+  assert.match(sheet.textContent, /replacemen/);
   p.show();
   assert.equal(p.reads.length, 2);
   p.env.disconnected("Offline");
@@ -211,15 +199,12 @@ test("only a confirmed chat send dismisses Runs, without stealing editor focus",
   assert.equal(p.env.document.activeElement, input);
 });
 
-test("leaving during load cannot mount, and an undecided mode has no trigger", async () => {
+test("an undecided mode has no trigger", async () => {
   const p = board();
-  p.go("#console");
-  p.go("#home");
-  await p.load();
-  assert.ok(!p.host.firstChild);
   p.frame.top.chooseWorkMode = true;
   p.show();
   p.go("#console");
+  await p.load();
   assert.ok(!p.host.firstChild && p.trigger.hidden);
   assert.deepEqual(p.reads, []);
 });

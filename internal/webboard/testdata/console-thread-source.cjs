@@ -15,12 +15,12 @@ vm.runInContext(dom.slice(dom.indexOf("let selected;"), dom.indexOf("const scrip
   "\nObject.assign(globalThis, {view: createConsoleThread()});", context);
 const {element, update} = context.view;
 const [notice, viewport] = element.children;
-const rows = () => viewport.firstChild.children;
+const rows = () => viewport.firstChild.firstChild.children;
 // The same fallback the conversation mount uses for a frame without a thread.
 const show = frame => update(frame.thread || {available: false});
 
 show(none);
-assert.equal(notice.textContent, "Conversation unavailable.");
+assert.equal(notice.textContent, "This conversation cannot be shown now. Open it again under Conversations.");
 assert.equal(rows().length, 0);
 
 show(empty);

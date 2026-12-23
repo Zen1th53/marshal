@@ -93,11 +93,12 @@ function page(hash = "#console") {
   doc.body.classList = {toggle() {}};
   Object.assign(doc, {head: make("head"), documentElement: make("html"), getElementById: get,
     querySelectorAll: () => [], querySelector: () => make("a"), addEventListener: events.addEventListener.bind(events)});
-  get("s-architecture").append(get("ar-open"), get("ar-review"), get("h-now"));
+  get("console-parked").append(get("ar-review"));
   get("ar-review").append(get("ar-review-note"), get("ar-review-viewport"));
   get("ar-review-template").content = {firstElementChild: {cloneNode: () => make("iframe")}};
   const nav = get("console-views"), map = get("console-map");
-  get("console-shell").append(nav, map, get("console-chat"), get("console-composer"));
+  get("console-feedback").append(...["command-failure", "run-confirm", "feedback", "command-recovery", "command-receipts"].map(get));
+  get("console-shell").append(nav, map, get("console-chat"), get("console-feedback"), get("console-composer"));
   get("console-chat").append(get("console-lead"), get("console-thread"));
 
   // Load each module in the page's own realm. Keep the actual hash, frame,
@@ -114,7 +115,7 @@ function page(hash = "#console") {
       updateConsoleStatus = function () {};
       render = function (f) {
         renderReview(f);
-        if (route.name === "console") renderConsole(f);
+        renderConsole(f);
         checkCommandPreview();
       };
       Object.assign(globalThis, {onFrame, boardFetch, boardNow, disconnected, recoverSetting, loseSession,
@@ -129,17 +130,13 @@ function page(hash = "#console") {
 }
 
 test("Advanced only, no Security action or route, no late mount, reversible Chat", async () => {
-  const p = page("#home");
+  const p = page();
   p.preference.advanced = false;
   p.show();
-  p.go("#console");
   assert.deepEqual(p.imports, []);
   p.preference.advanced = true;
   p.show();
-  p.go("#work");
   await settle();
-  assert.equal(p.nav.children.length, 0);
-  p.go("#console");
   const editor = p.get("console-composer").querySelector("textarea");
   editor.value = "draft";
   assert.deepEqual(p.imports.sort(), ["/console-architecture-adapter.js", "/console-architecture.js"]);
@@ -178,12 +175,13 @@ test("Advanced only, no Security action or route, no late mount, reversible Chat
   assert.equal(p.nav.children.length + p.map.children.length, 0);
   for (const hash of ["#security", "#console/security"]) {
     p.go(hash);
-    assert.equal(p.get("s-home").hidden, false);
+    assert.equal(p.get("console-chat").hidden, false, hash);
   }
 });
 
-async function opened() {
+async function opened(empty = false) {
   const p = page();
+  p.env.empty = empty;
   p.show();
   await settle();
   p.view("Architecture");
@@ -197,7 +195,7 @@ test("notes use live authority and matching receipts, leaving cancels confirmati
   const input = p.find("Owner note");
   input.value = "Check this";
   input.oninput();
-  const preview = p.find("Preview owner note");
+  const preview = p.find("Save note");
   preview.click();
   await settle();
   const stale = p.env.button(p.map, "Confirm");
@@ -222,7 +220,9 @@ test("notes use live authority and matching receipts, leaving cancels confirmati
   p.storage.set("marshal-board-setting-request", JSON.stringify({...p.posts[2], requestId: "restored"}));
   await p.env.recoverSetting();
   assert.equal(p.reads.length, before + 2);
-  const revoked = p.find("Preview owner note");
+  p.find("Owner note").value = "Another note";
+  p.find("Owner note").oninput();
+  const revoked = p.find("Save note");
   revoked.click();
   await settle();
   const confirm = p.env.button(p.map, "Confirm");
@@ -256,9 +256,8 @@ test("accepted fallback, live review and revision survive frame and view changes
   p.frame.architecture = {accepted: true, revision: 3};
   p.show();
   await settle();
-  const picker = p.find("Revision");
-  picker.value = "THEN:1";
-  picker.onchange();
+  p.find("History").click();
+  p.find("Before · revision 1").click();
   await settle();
   const history = "/api/architecture?kind=THEN&revision=1";
   assert.equal(p.reads.at(-1), history);
@@ -268,19 +267,12 @@ test("accepted fallback, live review and revision survive frame and view changes
   assert.equal(p.reads.at(-1), history);
   assert.equal(p.get("ar-review-frame"), iframe);
   assert.equal(p.reads.filter(r => r.endsWith("/review")).length, 1);
-  for (const hash of ["#arch-part", "#architecture/r=review", "#architecture"]) {
-    p.go(hash);
-    assert.equal(p.get("s-architecture").hidden, false);
-    assert.equal(p.get("ar-open").nextSibling, p.get("ar-review"));
-    assert.equal(p.get("ar-review-frame"), iframe);
-    assert.equal(p.map.children.length, 0);
-  }
 });
 
 test("reconnect reads once, project and session changes retire pending work", async () => {
   const p = await opened();
   p.env.disconnected("Offline");
-  assert.equal(p.map.hidden, true);
+  assert.equal(p.map.hidden, false, "the map stays to be read");
   p.show();
   await settle();
   assert.deepEqual(p.reads, ["/api/architecture", "/api/architecture"]);
@@ -289,7 +281,10 @@ test("reconnect reads once, project and session changes retire pending work", as
   p.frame.architecture = {accepted: true, revision: 4};
   p.show();
   assert.equal(p.reads.length, 3);
-  const old = p.find(accepted);
+  p.find("Service").click();
+  p.find("Owner note").value = "Check this";
+  p.find("Owner note").oninput();
+  const old = p.find("Save note");
   p.frame.settingsActions.projectId = "other";
   p.show();
   release(p.reply({...p.snapshot, notice: "obsolete"}));
@@ -306,11 +301,11 @@ test("reconnect reads once, project and session changes retire pending work", as
   p.env.loseSession();
   p.show();
   assert.equal(p.nav.children.length + p.map.children.length, 0);
-  assert.equal(p.get("ar-open").nextSibling, p.get("ar-review"));
+  assert.equal(p.get("ar-review").parentNode, p.get("console-parked"));
 });
 
 test("leaving during an accepted preview prevents dispatch and teardown restores the panel", async () => {
-  const p = await opened();
+  const p = await opened(true);
   const pending = p.find(accepted).click();
   p.view("Chat");
   await pending;
@@ -319,33 +314,8 @@ test("leaving during an accepted preview prevents dispatch and teardown restores
   p.view("Architecture");
   p.env.window.dispatchEvent(new Event("pagehide"));
   p.show();
-  assert.equal(p.get("ar-open").nextSibling, p.get("ar-review"));
+  assert.equal(p.get("ar-review").parentNode, p.get("console-parked"));
   assert.equal(p.map.children.length + p.nav.children.length, 0);
-});
-
-test("going from the Console to a review while a question is open sends nothing and shows the review", async () => {
-  const p = await opened();
-  p.find("Service").click();
-  const input = p.find("Owner note");
-  input.value = "Check this";
-  input.oninput();
-  p.find("Preview owner note").click();
-  await settle();
-  const confirm = p.env.button(p.map, "Confirm");
-  assert.ok(confirm);
-  p.frame.review = {key: "review", readOnly: false};
-  p.show();
-  await settle();
-  p.go("#architecture");
-  await settle();
-  assert.equal(p.get("console-shell").hidden, true);
-  assert.equal(p.get("s-architecture").hidden, false);
-  assert.equal(p.get("ar-review").hidden, false);
-  assert.ok(p.get("s-architecture").contains(p.get("ar-review-frame")));
-  confirm.click();
-  await settle();
-  assert.deepEqual(p.posts.map(b => !!b.preview), [true], "only the question was asked");
-  assert.equal(p.env.button(p.get("board-shell"), "Confirm"), undefined);
 });
 
 for (const advanced of [false, true]) {
@@ -359,7 +329,6 @@ for (const advanced of [false, true]) {
     await settle();
     const looks = () => {
       assert.equal(p.get("console-shell").hidden, false);
-      assert.equal(p.get("s-architecture").hidden, true);
       assert.ok(!p.map.hidden && p.get("console-chat").hidden);
       assert.ok(p.map.contains(p.get("ar-review-frame")));
     };

@@ -4,7 +4,7 @@ export function mountThreadFind({element, viewport, node, label, turn, jump}) {
   const bar = node("div", "ct-find");
   const input = node("input", "ct-query");
   input.type = "search";
-  input.placeholder = "Find in conversation";
+  input.placeholder = "Find";
   input.setAttribute("aria-label", "Find in loaded messages");
   const count = node("span", "ct-count");
   count.setAttribute("role", "status");
@@ -27,9 +27,34 @@ export function mountThreadFind({element, viewport, node, label, turn, jump}) {
   sticky.className = "ct-pinned";
   sticky.hidden = true;
   const copy = turn.copyButton("Copy conversation", () => turn.transcript(turns));
-  bar.append(input, count, back, forward, previous, next, copy.button, copy.result, sticky);
+  const shut = button("✕", "Close the search", () => { hide(); viewport.focus({preventScroll: true}); });
+  bar.append(input, count, back, forward, previous, next, copy.button, copy.result, shut, sticky);
+  // The tools show while the search has the focus, so a press on one keeps it there.
+  bar.addEventListener("mousedown", event => { if (event.target !== input) event.preventDefault(); });
   bar.hidden = true;
   element.insertBefore(bar, viewport);
+
+  // The search stands on the page only while it is used. It opens from the
+  // sections' menu and from Functions.
+  let wanted = false;
+  function hide() {
+    wanted = false;
+    bar.hidden = true;
+    input.value = "";
+    find(false);
+  }
+  bar.ready = () => !!turns.length;
+  bar.open = () => {
+    if (!turns.length) return;
+    wanted = true;
+    bar.hidden = false;
+    input.focus();
+  };
+  // An empty search goes when the owner turns to something else on the page,
+  // not when he looks at another window for a moment.
+  bar.addEventListener("focusout", () => setTimeout(() => {
+    if (wanted && !input.value && !bar.contains(document.activeElement)) hide();
+  }));
 
   function go(view) {
     if (!view) return;
@@ -93,8 +118,7 @@ export function mountThreadFind({element, viewport, node, label, turn, jump}) {
     if (event.isComposing) return;
     if (event.key === "Enter") step(event.shiftKey ? -1 : 1);
     else if (event.key === "Escape") {
-      input.value = "";
-      find(false);
+      hide();
       viewport.focus({preventScroll: true});
     } else return;
     event.preventDefault();
@@ -103,7 +127,7 @@ export function mountThreadFind({element, viewport, node, label, turn, jump}) {
 
   function update(snapshot, entries) {
     turns = snapshot.available ? snapshot.turns || [] : [];
-    bar.hidden = !turns.length;
+    bar.hidden = !wanted || !turns.length;
     const partial = snapshot.truncated || snapshot.resync || snapshot.earlier;
     label(copy.button, "Copy conversation" + (partial ? " (" + turns.length + " loaded)" : ""));
     rows = [];

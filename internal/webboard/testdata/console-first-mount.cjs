@@ -75,7 +75,7 @@ function page(hash = "#console", legacy = false) {
     .replace('import("/console-attention-adapter.js")', 'load("/console-attention-adapter.js")')
     .replace(/\}\)\(\);\s*$/, `
       updateConsoleStatus = function () {};
-      render = function (f) { if (route.name === "console") renderConsole(f); };
+      render = function (f) { renderConsole(f); };
       Object.assign(globalThis, {onFrame, disconnected, loseSession, updateConsoleAttention});
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
@@ -86,24 +86,13 @@ function page(hash = "#console", legacy = false) {
     go(hash) { env.location.hash = hash; window.dispatchEvent(new Event("hashchange")); }};
 }
 
-test("opt-in slot, late import, route exit and legacy page", async () => {
+test("opt-in slot, late import and a page without it", async () => {
   assert.match(html, /href="\/app.css"[\s\S]*href="\/console-first.css"/);
   assert.match(html, /class="console-column">[^]*?<div id="console-first" hidden><\/div>/);
-  const p = page("#home");
-  p.show();
+  const p = page();
   assert.deepEqual(p.imports, []);
-  p.go("#console");
-  p.go("#work");
+  p.show();
   await settle();
-  assert.ok(p.slot.hidden);
-  p.go("#console");
-  assert.equal(p.document.activeElement, p.slot.querySelector("h2"));
-  const old = p.check();
-  p.go("#home");
-  assert.ok(p.slot.hidden && !p.slot.firstChild);
-  await old.click();
-  assert.deepEqual(p.posts, []);
-  p.go("#console");
   assert.deepEqual(p.imports, ["/console-first-adapter.js"]);
   assert.equal(p.slot.children.length, 1);
   p.env.window.dispatchEvent(new Event("pagehide"));
@@ -113,7 +102,7 @@ test("opt-in slot, late import, route exit and legacy page", async () => {
   const legacy = page("#console", true);
   legacy.show();
   assert.deepEqual(legacy.imports, []);
-  assert.equal(legacy.get("console-dots").hidden, false);
+  assert.equal(legacy.get("console-lead").textContent, "What should Marshal build?");
 });
 
 test("read-only guidance, withdrawal, connection changes, focus and empty backdrop", async () => {
@@ -123,7 +112,7 @@ test("read-only guidance, withdrawal, connection changes, focus and empty backdr
   await settle();
   assert.match(slot.textContent, /Codexmissing.*OpenCode \(worker only\)unknown/);
   assert.equal(slot.querySelectorAll("button").length, 0);
-  assert.ok(get("console-lead").hidden && get("console-dots").hidden);
+  assert.ok(get("console-lead").hidden);
   frame.firstUse.guidance = {label: "Codex", reason: "Codex is missing.", copyCommand: "npm i -g @openai/codex"};
   p.show();
   assert.match(slot.textContent, /Codex is missing\./);
@@ -151,11 +140,10 @@ test("read-only guidance, withdrawal, connection changes, focus and empty backdr
   frame.firstUse.engines[0].state = "unknown";
   p.show();
   assert.equal(p.document.activeElement, get("console-lead"));
-  assert.ok(slot.hidden && !get("console-dots").hidden);
-  frame.settingsActions.console = {preference: {hideDots: true}};
+  assert.ok(slot.hidden);
+  assert.equal(get("console-lead").textContent, "What should Marshal build?");
   delete frame.firstUse;
   p.show();
-  assert.ok(get("console-dots").hidden);
   assert.deepEqual(p.posts, []);
 });
 
@@ -184,13 +172,13 @@ test("latest authority, one click in flight, one refresh and preserved conversat
   assert.equal(p.posts.length, 1);
   p.frame.top.run = "active";
   p.show();
-  assert.ok(p.slot.hidden && p.get("console-dots").hidden);
+  assert.ok(p.slot.hidden);
   assert.equal(p.document.activeElement, editor);
   assert.equal(editor.value, "draft");
   delete p.frame.top.run;
   p.frame.thread = {available: true, turns: [{id: "one", state: "complete", prompt: "Earlier message"}]};
   p.show();
-  assert.ok(p.slot.hidden && p.get("console-dots").hidden);
+  assert.ok(p.slot.hidden);
   assert.equal(p.document.activeElement, editor);
   delete p.frame.thread;
   p.show();
@@ -211,7 +199,7 @@ test("only the refreshed frame clears the card and restores the empty screen", a
   await p.check().click();
   assert.equal(p.posts.length, 1);
   assert.equal(p.reads.length, 1);
-  assert.ok(p.slot.hidden && !p.get("console-dots").hidden && !p.get("console-lead").hidden);
+  assert.ok(p.slot.hidden && !p.get("console-lead").hidden);
   assert.equal(p.document.activeElement, p.get("console-lead"));
 });
 

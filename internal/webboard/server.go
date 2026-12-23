@@ -28,7 +28,7 @@ import (
 // the Board's collectors take.
 type Source func() vm.Board
 
-//go:embed page
+//go:embed page/*.html page/*.css page/*.js
 var pageFS embed.FS
 
 // Content-Security-Policy of every response: nothing but this origin, no
@@ -354,13 +354,13 @@ func (s *Server) LinkReused() bool {
 }
 
 const (
-	newLinkText   = "To get a new link, type /marshal web in the chat, or run marshal board."
-	spentLinkText = "For safety the Board page opened with this link was signed out. Get a new link: type /marshal web in the chat, or run marshal board."
-	goneLinkText  = "This Board link is no longer available. " + newLinkText
-	openLinkText  = "Open the link the Board printed. " + newLinkText
+	newLinkText   = "To get a new link, choose “open the Web Board” under Functions in Marshal’s own window."
+	spentLinkText = "For safety the page opened with this link was signed out. " + newLinkText
+	goneLinkText  = "This link is no longer available. " + newLinkText
+	openLinkText  = "Open the link Marshal gave you. " + newLinkText
 	spentLinkHTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Disconnected from the Marshal Board</title></head>
-<body><main><h1>Disconnected from the Marshal Board</h1><p>%s</p></main></body></html>`
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Disconnected from Marshal</title></head>
+<body><main><h1>Disconnected from Marshal</h1><p>%s</p></main></body></html>`
 )
 
 func (s *Server) sessionRequired(w http.ResponseWriter, q *http.Request) string {
@@ -417,7 +417,7 @@ func (s *Server) finishLinkRevocation() {
 // serveSession trades each link for an API bearer once.
 func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	if !s.originAllowed(q.Header.Get("Origin")) {
-		refuse(w, http.StatusForbidden, "Open the Web Board from its own link.")
+		refuse(w, http.StatusForbidden, "Open the page from its own link.")
 		return
 	}
 	presented := bearer(q)
@@ -478,6 +478,7 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-thread-turn.js": {"page/console-thread-turn.js", "text/javascript; charset=utf-8"},
 	"/console-thread-find.js": {"page/console-thread-find.js", "text/javascript; charset=utf-8"},
 	"/console-marks.js":       {"page/console-marks.js", "text/javascript; charset=utf-8"},
+	"/console-living.js":      {"page/console-living.js", "text/javascript; charset=utf-8"},
 
 	"/console-thread.js":       {"page/console-thread.js", "text/javascript; charset=utf-8"},
 	"/console-thread.css":      {"page/console-thread.css", "text/css; charset=utf-8"},
@@ -532,6 +533,18 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-settings-adapter.js": {"page/console-settings-adapter.js", "text/javascript; charset=utf-8"},
 
 	"/console-status-controller.js": {"page/console-status-controller.js", "text/javascript; charset=utf-8"},
+}
+
+// The Console's own files need no line above: each one in the folder is served.
+func init() {
+	files, _ := fs.Glob(pageFS, "page/console-*.*")
+	for _, name := range files {
+		kind := "text/javascript; charset=utf-8"
+		if strings.HasSuffix(name, ".css") {
+			kind = "text/css; charset=utf-8"
+		}
+		static[strings.TrimPrefix(name, "page")] = struct{ name, contentType string }{name, kind}
+	}
 }
 
 func deny(w http.ResponseWriter, status int, text string) {

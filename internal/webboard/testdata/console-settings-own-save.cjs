@@ -11,7 +11,7 @@ const from = harness.indexOf("const doc = {"), to = harness.indexOf("function pa
 assert.ok(from >= 0 && to > from, "the page elements of the live test moved");
 const Element = vm.runInThisContext("(() => {" + harness.slice(from, to) + "return Element;})()");
 const dataURL = text => "data:text/javascript;base64," + Buffer.from(text).toString("base64");
-const component = fs.readFileSync("page/console-settings.js", "utf8");
+const component = fs.readFileSync("page/console-settings.js", "utf8").replace(/^import .*$/m, () => fs.readFileSync("page/console-engines.js", "utf8").replace(/^export /gm, ""));
 const adapter = import(dataURL(fs.readFileSync("page/console-settings-adapter.js", "utf8")
   .replace('"./console-settings.js"', JSON.stringify(dataURL(component)))));
 
@@ -44,8 +44,7 @@ async function board(revision) {
   const status = () => root.querySelector('[role="status"]')?.textContent || "";
   return {posts, status, async choose(key, option) {
     const count = posts.length;
-    find("row-" + key).onclick();
-    find("option-" + option).onclick();
+    find(key + ":option-" + option).onclick();
     for (let i = 0; i < 200 && !(posts.length >= count + 2 && status() === "Saved."); i++) await new Promise(resolve => setImmediate(resolve));
     return posts.slice(count);
   }};

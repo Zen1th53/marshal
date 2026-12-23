@@ -42,7 +42,8 @@ const document = {createElement: tag => new Element(tag), activeElement: null};
 function setup(answer, saved) {
   const posts = [], uploads = [], sent = [], made = {}; // made.hold delays a picture
   const env = vm.createContext({document, setTimeout, clearTimeout, Event: class { constructor(type) { this.type = type; } }});
-  vm.runInContext(read("console-composer.js") + read("console-provider.js"), env);
+  vm.runInContext("document.addEventListener = () => {};" + read("console-particles.js") + `
+    MarshalParticles.create = (el, look) => ({set() {}, destroy() {}});` + read("console-level.js") + read("console-composer.js") + read("console-provider.js"), env);
   const composer = env.createConsoleComposer(), kept = [];
   if (saved) {
     env.createConsoleProvider.pictureStore = () => ({load: async () => saved, save: files => { kept.push(files); }});
@@ -90,7 +91,7 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
     {status: "done", text: "Sent as a command."});
   p.show(full());
   await settle();
-  assert.match(p.text(), /Claude 2\.1\.0 context 25% shop main Max o\*\*\*@e\*\*\*/);
+  assert.match(p.text(), /Claude 2\.1\.0\s+context 25%\s+shop\s+main\s+Max\s+o\*\*\*@e\*\*\*/);
   assert.match(p.text(), /The message went out without a\.txt/);
   p.show({...full(), connection: "ACP 0.119.2"});
   assert.match(p.text(), /ACP 0\.119\.2/);
@@ -146,13 +147,18 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.equal(p.posts.length, before);
   assert.equal(p.dialog.open, false);
   p.button("Model").fire("click"); p.key("ArrowDown"); p.key("Enter");
-  assert.match(p.text(), /Model: setting…/);
+  assert.match(p.text(), /Model:\s+setting…/);
+  assert.equal(p.dialog.open, true, "the window stays for the thinking level");
   await settle();
-  assert.match(p.text(), /Model: setting…/);
+  assert.match(p.text(), /Model:\s+setting…/);
   p.show({...full(), model: {...full().model, current: "small", chosenBy: "owner"}});
-  assert.match(p.text(), /Model: Small/);
+  assert.match(p.text(), /Model:\s+Small/);
+  assert.equal(p.dialog.open, true);
+  assert.equal(p.dialog.querySelector(".cp-list-model").children[1].attrs["aria-selected"], "true", "the tick moves to it");
+  p.key("Escape");
+  assert.equal(p.dialog.open, false);
   p.button("Model").fire("click"); p.key("ArrowUp"); p.key("Enter"); await settle();
-  assert.match(p.text(), /Model: Small.*Model not changed\. Not now\./s);
+  assert.match(p.text(), /Model:\s+Small.*Model not changed\. Not now\./s);
   const asked = p.posts.length;
   p.button("Mode:").fire("click"); p.key("ArrowDown"); p.key("Enter"); await settle();
   assert.match(p.dialog.textContent, /Not available: It never asks/);
@@ -270,7 +276,7 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   const s = setup(body => body.action === "here" ? {status: "done", place} : new Promise(resolve => { answerPick = resolve; }));
   s.show(full()); await settle();
   s.button("Model").fire("click"); s.key("ArrowDown"); s.key("Enter"); await settle();
-  assert.match(s.text(), /Model: setting…/);
+  assert.match(s.text(), /Model:\s+setting…/);
   s.show(full(), other(full())); await settle();
   assert.doesNotMatch(s.text(), /setting…/, "the other conversation has no pick on its way");
   answerPick({status: "refused", text: "Not now."}); await settle();
@@ -296,12 +302,12 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   g.show(full(), other(full()));
   arrived(); await settle(20);
   assert.equal(g.posts.filter(b => b.action === "send").length, 0);
-  assert.match(g.text(), /shows another conversation now\. The message was not sent\./);
+  assert.match(g.text(), /Another conversation is open now\. The message was not sent\./);
   assert.equal(chips().length, 1, "the picture is still there");
   // Nothing is known: never a zero, never "not offered".
   const u = setup(() => { throw new Error("offline"); });
   u.show(null, {marshal: {provider: "Codex"}}); await settle();
-  assert.match(u.text(), /Codex version \? context \? folder \? branch \? plan \?/);
+  assert.match(u.text(), /Codex version \?\s+context \?\s+folder \?\s+branch \?\s+plan \?/);
   u.button("Model").fire("click");
   assert.match(u.dialog.textContent, /models of Codex are not known yet/);
   u.key("Escape");
@@ -311,4 +317,20 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   u.composer.update(u.ui.update({act: {}, console: {mode: "manual"}}, {mode: "manual", send: async () => ({accepted: true})}));
   assert.equal(u.composer.element.querySelector(".cp-bar").hidden, true);
   u.ui.update(null, {});
+
+  // OpenCode builds and reviews: its place in the window says so and chooses nothing.
+  const o = setup(() => ({status: "done", place}));
+  o.show(full(), {settings: {engines: {opencode: {model: {options: [{id: "kimi", name: "Kimi"}]}}}}});
+  await settle();
+  o.button("Model").fire("click");
+  const maker = o.dialog.querySelectorAll("button").find(b => b.attrs["aria-label"]?.startsWith("OpenCode"));
+  assert.equal(maker.attrs["aria-label"], "OpenCode, workers and reviews only");
+  const postedBefore = o.posts.length;
+  maker.fire("click"); await settle();
+  assert.match(o.dialog.textContent, /OpenCode: workers and reviews only\. Another engine leads this conversation\./);
+  assert.doesNotMatch(o.dialog.textContent, /Kimi/);
+  const seek = o.dialog.querySelectorAll("input")[0];
+  seek.value = "kimi"; seek.fire("input");
+  assert.doesNotMatch(o.dialog.textContent, /Kimi/, "a search offers no model that cannot be chosen");
+  assert.equal(o.posts.length, postedBefore);
 })().catch(err => { console.error(err); process.exitCode = 1; });

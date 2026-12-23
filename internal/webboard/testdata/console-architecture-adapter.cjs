@@ -91,6 +91,13 @@ document.body = new Node('body');
 const label = (root, name) => root.querySelectorAll('[aria-label]').find(n => n.attrs['aria-label'] === name);
 const buttons = root => root.querySelectorAll('button');
 const button = (root, text) => buttons(root).find(n => n.textContent === text);
+// Revisions are chosen from the History list.
+const pick = (root, name) => {
+  if (!label(root, 'History list')) label(root, 'History').click();
+  label(root, name).click();
+};
+// The drawing of a map, not the outline of an empty one.
+const drawings = root => root.querySelectorAll('svg').filter(n => /^ca-canvas/.test(n.attrs.class));
 
 // The page's own reader, request builder, confirmation, sender and receipt
 // handling, run from the page source unchanged. Only the network answers and
@@ -132,9 +139,9 @@ function pageController(state) {
   });
   Object.defineProperty(context, 'frame', {get: () => state.frame});
   for (const [start, end] of [
-    ['  function el(', '  function toneClass('],
+    ['  function el(', '  function pad('],
     ['  var settingStorage', '  // ---- render'],
-    ['  function evGet(', '  function evStatus(']
+    ['  function evGet(', '  function drawDiffLines(']
   ]) {
     const from = page.indexOf(start), to = page.indexOf(end, from);
     assert.ok(from >= 0 && to > from, start);
@@ -251,8 +258,6 @@ test('real workspace: one read, deep link, no redraw on equal frames', async () 
   assert.equal(t.map.querySelectorAll('svg')[0], svg);
   assert.equal(svg.attrs.viewBox, camera);
   assert.equal(t.calls.get.length, 1);
-  button(t.map, 'Show the accepted architecture map (read only)').click();
-  assert.equal(t.calls.accepted[0][0].op, 'team/architecture.open');
   assert.equal(t.console.deepLink('#arch-missing'), false);
   assert.match(t.map.textContent, /This component is not in the diagram shown here\./);
   assert.equal(t.console.deepLink('#arch-' + encodeURIComponent(id)), true);
@@ -268,35 +273,28 @@ test('revision choice, read-only history and stale replies', async () => {
   const t = mount(component, adapter, state);
   t.update('advanced', {current: 'architecture'});
   await answer(t.queue, 'live');
-  const picker = label(t.map, 'Revision');
-  picker.value = 'THEN:1';
-  picker.onchange();
+  pick(t.map, 'Before · revision 1');
   assert.equal(t.calls.get.at(-1), '/api/architecture?kind=THEN&revision=1');
   // A newly accepted revision does not replace the revision the owner picked.
   t.update('newAccepted', {current: 'architecture'});
   assert.equal(t.calls.get.length, 2);
   await answer(t.queue, 'history');
-  assert.match(t.map.textContent, /Read only/);
-  assert.equal(label(t.map, 'Revision').value, 'THEN:1');
+  assert.match(t.map.textContent, /This is revision 1\./);
   assert.equal(label(t.map, 'Owner note'), undefined);
-  label(t.map, 'Revision').value = '';
-  label(t.map, 'Revision').onchange();
-  label(t.map, 'Revision').value = 'THEN:1';
-  label(t.map, 'Revision').onchange();
+  label(t.map, 'Back to now').click();
+  pick(t.map, 'Before · revision 1');
   // The earlier read answers last and is dropped.
   const [first, second] = t.queue.splice(0);
   second.resolve(reply('history'));
   await settle();
   first.resolve(reply('live'));
   await settle();
-  assert.equal(label(t.map, 'Revision').value, 'THEN:1');
+  assert.match(t.map.textContent, /This is revision 1\./);
   // A failed read keeps the drawn revision and puts the choice back to it.
-  label(t.map, 'Revision').value = '';
-  label(t.map, 'Revision').onchange();
+  label(t.map, 'Back to now').click();
   await answer(t.queue, 'failed');
   assert.match(t.map.textContent, /Could not load the architecture/);
-  assert.equal(label(t.map, 'Revision').value, 'THEN:1');
-  assert.match(t.map.textContent, /Read only/);
+  assert.match(t.map.textContent, /This is revision 1\./);
   const reads = t.calls.get.length;
   t.update('newAccepted', {current: 'architecture'});
   assert.equal(t.calls.get.length, reads, 'a failed read is not repeated on every frame');
@@ -308,19 +306,44 @@ test('revision choice, read-only history and stale replies', async () => {
   assert.match(t.map.textContent, /Could not load the architecture/);
 });
 
+test('revision comparison and manual refresh use the architecture endpoint safely', async () => {
+  const [component, adapter] = await ready;
+  const t = mount(component, adapter, {});
+  t.update('advanced', {current: 'architecture'});
+  await answer(t.queue, 'live');
+  // Explicit refresh reads /api/architecture and clears aria-busy on reply.
+  label(t.map, 'Refresh diagram').click();
+  assert.equal(label(t.map, 'Refresh diagram').attrs['aria-busy'], 'true');
+  assert.equal(t.calls.get.at(-1), '/api/architecture');
+  await answer(t.queue, 'live');
+  assert.equal(label(t.map, 'Refresh diagram').attrs['aria-busy'], 'false');
+  // Compare with a historical revision reads ?kind=THEN&revision=1 alongside Now.
+  label(t.map, 'History').click();
+  label(t.map, 'Compare with Before · revision 1').click();
+  assert.equal(t.calls.get.at(-1), '/api/architecture?kind=THEN&revision=1');
+  assert.match(t.map.textContent, /Reading Before · revision 1 to compare/);
+  await answer(t.queue, 'history');
+  assert.match(t.map.textContent, /Comparing now with Before · revision 1/);
+  // The line about it stands under the toolbar, which stays where the pointer is; one button ends it.
+  const order = [...t.map.querySelectorAll('[aria-label]')].map(e => e.getAttribute('aria-label'));
+  assert.ok(order.indexOf('Stop comparing') > order.indexOf('History'));
+  assert.equal(order.filter(name => name === 'Stop comparing').length, 1);
+  label(t.map, 'Stop comparing').click();
+  assert.doesNotMatch(t.map.textContent, /Comparing now with/);
+});
+
 test('a read that fails after leaving does not leave the wrong revision chosen', async () => {
   const [component, adapter] = await ready;
   const t = mount(component, adapter, {});
   t.update('advanced', {current: 'architecture'});
   await answer(t.queue, 'live');
-  label(t.map, 'Revision').value = 'THEN:1';
-  label(t.map, 'Revision').onchange();
+  pick(t.map, 'Before · revision 1');
   t.update('advanced', {current: 'chat'});
   await answer(t.queue, 'failed');
   t.update('advanced', {current: 'architecture'});
   assert.equal(t.calls.get.at(-1), '/api/architecture');
   await answer(t.queue, 'live');
-  assert.equal(label(t.map, 'Revision').value, '');
+  assert.doesNotMatch(t.map.textContent, /This is revision 1\./);
 });
 
 test('owner note through the page\'s confirmation, sender and receipt', async () => {
@@ -347,7 +370,7 @@ test('owner note through the page\'s confirmation, sender and receipt', async ()
     const id = Object.values(reply('live').d.records.elements).find(e => e.key === 'api').id;
     note().value = 'Keep the API stateless';
     note().oninput();
-    const trigger = button(t.map, 'Preview owner note');
+    const trigger = label(t.map, 'Save note');
     trigger.click();
     await settle();
     const [preview] = t.calls.posts;
@@ -416,20 +439,21 @@ test('nothing accepted, accepted map only, unavailable and expired reads', async
     ['acceptedFrame', 'pending', /Use Show the accepted architecture map above/],
     ['noCapability', 'pending', /No project-wide architecture contract has been accepted yet/],
     ['advanced', 'failed', /Could not load the architecture/],
-    ['advanced', 'expired', /This Board session expired/]
+    ['advanced', 'expired', /This session has expired/]
   ]) {
     const state = {};
     const t = mount(component, adapter, state, controllerChange);
     t.update(frameName, {current: 'architecture'});
     await answer(t.queue, replyName);
     assert.match(t.map.textContent, text, frameName + ' ' + replyName);
-    assert.equal(t.map.querySelectorAll('svg').length, 0);
+    assert.equal(drawings(t.map).length, 0);
   }
   const state = {};
   const t = mount(component, adapter, state);
   t.update('advanced', {current: 'architecture'});
   await answer(t.queue, 'pending');
-  assert.match(t.map.textContent, /The accepted diagram is unavailable|Show the accepted/);
+  label(t.map, 'Show the accepted architecture map (read only)').click();
+  assert.equal(t.calls.accepted[0][0].op, 'team/architecture.open');
   assert.doesNotMatch(t.map.textContent, /No project-wide/, 'an accepted revision is never reported as missing');
 });
 
@@ -443,9 +467,10 @@ test('read-only review, live review host, project replacement and focus return',
   await answer(t.queue, 'live');
   assert.ok(t.map.contains(review));
   t.update('readOnly', {current: 'architecture'});
-  assert.match(t.map.textContent, /Read only/);
-  t.update('advanced', {current: 'architecture'});
   label(t.map, 'Select web').click();
+  assert.equal(label(t.map, 'Owner note'), undefined);
+  t.update('advanced', {current: 'architecture'});
+  if (!label(t.map, 'Owner note')) label(t.map, 'Select web').click();
   const draft = label(t.map, 'Owner note');
   draft.value = 'from the first project';
   draft.oninput();
@@ -468,6 +493,27 @@ test('read-only review, live review host, project replacement and focus return',
   assert.equal(label(t.map, 'Owner note').value, '', 'no draft crosses projects');
   t.update('advanced', {current: 'architecture'});
   assert.equal(t.calls.get.length, 4, 'the first project reads again');
+});
+
+test('the page\'s row of controls reaches only the open review, by its own origin', async () => {
+  const [component, adapter] = await ready;
+  let ask;
+  const t = mount({...component, architecture: (root, actions) => { ask = actions.review; return component.architecture(root, {...actions, review: undefined}); }}, adapter, {});
+  const review = new Node('iframe'), said = [];
+  review.reviewOrigin = 'http://127.0.0.1:43117';
+  review.contentWindow = {postMessage: (data, origin) => said.push([data, origin])};
+  t.console.reviewHost.append(review);
+  t.console.reviewHost.querySelector = tag => t.console.reviewHost.children.find(n => n.tag === tag);
+  t.update('advanced', {current: 'architecture'});
+  await answer(t.queue, 'live');
+  said.length = 0;
+  ask('bar', true);
+  assert.deepEqual(said.pop(), [{type: 'marshal-board-review-do', do: 'bar', value: true}, 'http://127.0.0.1:43117']);
+  t.update('advanced', {current: 'architecture', accept: {version: 1, digest: 'd', revision: 1}});
+  assert.equal(said.at(-1)[0].value, true, 'a review that loads later is told again');
+  ask('zoom-in');
+  assert.equal(said.at(-1)[0].do, 'zoom-in');
+  assert.ok(said.every(([data]) => !/accept/.test(data.type)));
 });
 
 test('hidden views defer reads; dispose detaches and ignores late replies', async () => {

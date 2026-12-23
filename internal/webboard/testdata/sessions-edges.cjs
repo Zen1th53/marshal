@@ -27,7 +27,7 @@ class El {
 }
 
 function sessions(answers) {
-  const create = new Function(read("page/console-sessions.js").replace("export function", "function") + "\nreturn createConsoleSessions;")();
+  const create = new Function(read("page/console-sessions.js").replace("export function", "function").replace(/^import .*$/m, "const engineName = id => ({claude: 'Claude', codex: 'Codex'})[id] || id || '';") + "\nreturn createConsoleSessions;")();
   const asked = [], parent = new El("main"), make = (tag, cls, text) => new El(tag, cls, text);
   const button = (label, click) => Object.assign(new El("button", "", label), {click});
   const view = create(parent, make, button, body => { asked.push(body); return answers(body); });
@@ -44,7 +44,7 @@ test("only the conversation on screen offers to go back, and an own one opens in
   assert.deepEqual(p.names(), ["Go back…", "Pin", "Rename", "Open", "Unpin", "Rename", "Pin", "Rename"]);
   assert.match(p.dialog.textContent, /GardenCodexCurrent/);
   assert.match(p.dialog.textContent, /Pinned · Shed/);
-  assert.match(p.dialog.textContent, /Without a titleClaudeOpen it in the terminal with \/sessions\./);
+  assert.match(p.dialog.textContent, /Without a titleClaudeMarshal’s own\. It opens in Marshal’s window on the computer\./);
   assert.equal(p.status(), "Older conversations are not shown.");
 });
 
@@ -144,7 +144,7 @@ test("a review that would load again moves only when its own view is opened", ()
   const source = app.slice(from, app.indexOf("\n  }\n", take) + 5);
   const run = (safe, open) => {
     const moved = [], place = name => ({name, insertBefore(p) { p.parentNode = this; moved.push("reload"); }, ...(safe && {moveBefore(p) { p.parentNode = this; moved.push("kept"); }})});
-    const board = place("board"), host = place("console"), panel = {parentNode: board}, ids = {"ar-review": panel, "s-architecture": board};
+    const board = place("board"), host = place("console"), panel = {parentNode: board}, ids = {"ar-review": panel, "console-parked": board};
     new Function("$", "consoleArchitecture", "architectureOpen", "arvTheme", "arvRenderAccept", "arvTellMirror",
       "let arvConsole, arvAccept;" + source + "\ntakeReview(); takeReview();")(id => ids[id], {reviewHost: host}, open, () => {}, () => {}, () => {});
     return [panel.parentNode.name, moved];

@@ -36,16 +36,35 @@ export function taskFromHash(hash) {
 //   evGet(path)        the page's authenticated read
 //   showTask(hash, id) optional: the owner opened a task or went back ("")
 //   closed()           optional: the sheet closed
-//   setAdvanced(on)    optional: the page's saved Advanced switch
 export function mountConsoleRunsAdapter(host, board) {
   let live = true, frame = null, project, run = "", opening = 0, waiting = null, moving = false;
   const sheet = board.createConsoleRuns({
     evGet: path => board.evGet(path),
     onTask: id => { if (live && board.showTask) board.showTask(hashForTask(id), id); },
-    onClose: () => { if (live && !moving && board.closed) board.closed(); },
-    setAdvanced: board.setAdvanced && (on => { if (live) board.setAdvanced(on); })
+    onClose: () => { if (live && !moving && board.closed) board.closed(); }
   });
   host.append(sheet.element);
+
+  // In Manual the workers stand in the conversation too, above the card that
+  // may wait there.
+  const lanes = {view: null, place: null, asked: false};
+  function drawLanes() {
+    const shown = live && frame?.top?.workMode?.toLowerCase() === "manual";
+    if (!shown || !frame.lanes?.items?.length) return lanes.view?.update(shown ? frame : {});
+    if (lanes.view) return lanes.view.update(frame);
+    const card = !lanes.asked && host.ownerDocument?.getElementById?.("console-attention");
+    if (!card) return;
+    lanes.asked = true;
+    import("/console-worker.js").then(module => {
+      if (!live) return;
+      lanes.place = host.ownerDocument.createElement("section");
+      lanes.place.id = "console-lanes";
+      lanes.place.setAttribute("aria-label", "Workers");
+      card.before(lanes.place);
+      lanes.view = module.createLanes(lanes.place, {evGet: path => board.evGet(path)});
+      drawLanes();
+    }).catch(() => { lanes.asked = false; });
+  }
 
   // cancel drops an open that still waits for the run's ID.
   function cancel() { opening++; waiting = null; }
@@ -56,8 +75,7 @@ export function mountConsoleRunsAdapter(host, board) {
     // the session's own, so an unknown run reads nothing.
     const shown = !settings ? frame : {...frame, settingsActions: {...settings,
       capabilities: (settings.capabilities || []).filter(c => !sessionOps.has(c.op))}};
-    const preference = ((settings || {}).console || {}).preference || {};
-    sheet.update(shown, {runId: run || undefined, advanced: preference.advanced});
+    sheet.update(shown, {runId: run || undefined});
   }
 
   return {
@@ -65,11 +83,15 @@ export function mountConsoleRunsAdapter(host, board) {
     // what it last showed; a missing frame closes it.
     update(next, {downAt = 0} = {}) {
       if (!live) return;
-      if (downAt) return sheet.lost?.();
+      if (downAt) {
+        lanes.view?.lost();
+        return sheet.lost?.();
+      }
       if (!next) {
         cancel();
         sheet.sent();
         frame = null;
+        drawLanes();
         return;
       }
       const owner = JSON.stringify([(next.settingsActions || {}).projectId, next.top.project]);
@@ -83,9 +105,10 @@ export function mountConsoleRunsAdapter(host, board) {
       // A finished run keeps its ID after its controls are gone.
       run = runFromFrame(next) || run;
       draw();
+      drawLanes();
     },
-    // open shows the sheet under trigger. task undefined opens the first row,
-    // "" the folded list, an ID that task. keyboard false is a pointer press.
+    // open shows the sheet under trigger. task undefined or "" is the folded
+    // list, an ID opens that task. keyboard false is a pointer press.
     // It resolves to whether the sheet opened.
     async open(trigger, {task, keyboard = true} = {}) {
       if (!live || !frame) return false;
@@ -125,6 +148,8 @@ export function mountConsoleRunsAdapter(host, board) {
       cancel();
       const focused = sheet.element.contains(sheet.element.ownerDocument.activeElement);
       sheet.dispose();
+      lanes.view?.destroy();
+      lanes.place?.remove();
       return focused;
     }
   };

@@ -14,6 +14,7 @@
 // host.recheck()      optional: asks the host to look for the programs again
 //                     and resolves once it has. Without it there is no
 //                     "Check again" button; reading a frame is not a check.
+// host.signIn()       optional: opens the place where an engine is signed in
 import "./console-first.js";
 
 // The same empty screen the Console shows its backdrop on: the project has no
@@ -25,6 +26,14 @@ function firstScreen(f) {
   if (attention && !(attention.kind === "inbox" && f.inbox?.setup && top.inbox === 1)) return false;
   return f.screen === "ready" && !top.run && (!top.inbox || (top.inbox === 1 && f.inbox?.setup)) && !f.decision && !f.paused &&
     !f.lastRun && !now.chatPrompt && !now.chatStartup && !now.chatQueued && !f.marshalSays?.text;
+}
+
+// A program is missing, or no engine can work because each one is signed out.
+// An engine in an unknown state may still work.
+function asks(rows) {
+  if (rows.some(e => e?.state === "missing")) return true;
+  const engines = rows.filter(e => e && !e.required);
+  return engines.length > 0 && engines.every(e => e.state === "not signed in");
 }
 
 // Remember only this page's choice for the same project and readiness.
@@ -39,7 +48,7 @@ function optionalSetup(frame, engines) {
 }
 
 export function mountConsoleFirstAdapter(slot, host = {}) {
-  const render = window.MarshalConsoleFirst(slot, host.recheck);
+  const render = window.MarshalConsoleFirst(slot, host.recheck, host.signIn);
   let project, disposed = false;
 
   function show(data, skip) {
@@ -63,8 +72,7 @@ export function mountConsoleFirstAdapter(slot, host = {}) {
       // While the Board does not answer, its last rows may be out of date.
       const current = frame && active && !downAt && firstScreen(frame);
       const engines = frame?.firstUse?.engines;
-      const missing = Array.isArray(engines) && engines.some(e => e?.state === "missing");
-      if (!current || !missing) return show(null);
+      if (!current || !Array.isArray(engines) || !asks(engines)) return show(null);
       const key = optionalSetup(frame, engines);
       if (key && dismissed === key) return show(null);
       return show(frame.firstUse, key ? () => {

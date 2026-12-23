@@ -25,7 +25,7 @@ const settingsAdapterRecord106 = `{"revision":7,"values":{"notifications":"off",
 // TestConsoleSettingsAdapter runs the Settings adapter in Node against this
 // live server. The page side is the Board's own request code from app.js;
 // the server side is the real preview, confirmation, commit and receipt
-// path, with the Console record written to a 1.0.6 preferences file.
+// path, beside a 1.0.6 preferences file.
 func TestConsoleSettingsAdapter(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -114,7 +114,6 @@ func TestConsoleSettingsAdapter(t *testing.T) {
 	fmt.Fprintf(stdin, "%s\n", hello)
 
 	steps := map[string]func() error{
-		"backdrop-off": func() error { return checkAdapterPreferences(path, true, 8) },
 		"end-goal": func() error {
 			active.Store(false)
 			rev.Add(1)
@@ -178,7 +177,7 @@ func TestConsoleSettingsAdapter(t *testing.T) {
 	if strings.Contains(stderr.String(), s.token) {
 		t.Fatal("session secret printed")
 	}
-	if err := checkAdapterPreferences(path, false, 17); err != nil {
+	if err := checkAdapterPreferences(path); err != nil {
 		t.Fatal(err)
 	}
 }
@@ -193,9 +192,9 @@ func wholeFrames(t *testing.T) {
 	t.Cleanup(func() { frameSettingsWait = saved })
 }
 
-// The upgraded record keeps every 1.0.6 value and its history; only the
-// backdrop flag and the revision move.
-func checkAdapterPreferences(path string, hideDots bool, revision int64) error {
+// The page's changes go to the project's settings. The 1.0.6 preferences file
+// keeps every value, its history and its revision.
+func checkAdapterPreferences(path string) error {
 	p, err := settingscatalog.ReadPreferences(path)
 	if err != nil {
 		return err
@@ -205,11 +204,10 @@ func checkAdapterPreferences(path string, hideDots bool, revision int64) error {
 		return err
 	}
 	want := settingscatalog.DefaultConsolePreference()
-	want.HideDots = hideDots
 	if fmt.Sprint(pref) != fmt.Sprint(want) {
 		return fmt.Errorf("console preference %+v, want %+v", pref, want)
 	}
-	if p.Revision != revision || p.Values["notifications"] != "off" || p.Values["display-theme"] != "light" {
+	if p.Revision != 7 || p.Values["notifications"] != "off" || p.Values["display-theme"] != "light" {
 		return fmt.Errorf("1.0.6 values lost: revision %d values %v", p.Revision, p.Values)
 	}
 	if len(p.Changes) == 0 || p.Changes[0].ID != "c106" {

@@ -23,7 +23,8 @@ function createConsoleDelivery(thread, host) {
   function button(label, click) {
     const el = make("button", "", label);
     el.type = "button";
-    el.addEventListener("click", click);
+    // The second click of a double-click is no second answer.
+    el.addEventListener("click", event => { if (!(event?.detail > 1)) click(event); });
     return el;
   }
 
@@ -31,8 +32,7 @@ function createConsoleDelivery(thread, host) {
   const older = button("Load earlier messages", () => earlier());
   const start = make("span", "cc-reason");
   start.setAttribute("role", "status");
-  const conversations = button("Conversations", openSessions);
-  above.append(older, start, conversations);
+  above.append(older, start);
   const below = make("div", "console-compose console-delivery");
   const card = make("div", ""), list = make("div", "");
   const said = make("div", "cc-feedback");
@@ -44,7 +44,7 @@ function createConsoleDelivery(thread, host) {
   let conversation = "", owner = false, online = false, busy = false, disposed = false;
   let was = {id: "", mode: ""}; // the last conversation and its work mode
   let past = [], live = [], shown = [], loading = false, begins = "";
-  let queue = null, limit = null, drawn = "", editing = null, removing = "";
+  let queue = null, limit = null, drawn = "", editing = null, removing = "", asked = 0, whole = "";
 
   // One press is one request. A lost answer is asked for again under the same
   // ID, so that it never becomes a second action.
@@ -159,8 +159,14 @@ function createConsoleDelivery(thread, host) {
     const box = make("div", "cc-item cc-tools");
     const text = message.text.replace(/\s+/g, " ").trim();
     const label = message.fromMarshal ? "Marshal's note: " : message.state === "refused" ? "Refused by the provider: " : message.held ? "Held: " : "";
-    const name = make("span", "", label + text);
-    name.title = text;
+    // A long message is cut after a few lines. A press shows the rest of it.
+    const long = (label + text).length > 160;
+    const name = make(long ? "button" : "span", "cc-words", label + text);
+    if (long) {
+      name.type = "button";
+      name.setAttribute("aria-expanded", String(whole === message.id));
+      name.addEventListener("click", () => { whole = whole === message.id ? "" : message.id; draw(true); });
+    }
     box.append(name);
     if (!owner) return box;
     const named = (what, click) => {
@@ -169,7 +175,13 @@ function createConsoleDelivery(thread, host) {
       box.append(el);
     };
     if (removing === message.id) {
-      named("Remove for good", () => { removing = ""; act({action: "remove", message: message.id, revision: message.revision}); });
+      // It takes a press only when it has stood there for a moment, and Keep
+      // stands where Remove was.
+      named("Remove for good", () => {
+        if (Date.now() - asked < 500) return;
+        removing = "";
+        act({action: "remove", message: message.id, revision: message.revision});
+      });
       named("Keep", () => { removing = ""; draw(true); });
       return box;
     }
@@ -177,16 +189,21 @@ function createConsoleDelivery(thread, host) {
     if (next) named("Move down", () => move(message, next));
     if (!message.fromMarshal && draftBox()) named("Pull back", () => pull(message));
     if (!message.fromMarshal) named("Edit", () => edit(message));
-    named("Remove", () => { removing = message.id; draw(true); });
     if (!message.fromMarshal && message.state === "intent") {
       named("Send now", () => act({action: "send-now", message: message.id, revision: message.revision}));
     }
+    named("Remove", () => {
+      removing = message.id;
+      asked = Date.now();
+      draw(true);
+      [...list.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === "Keep: " + text.slice(0, 80))?.focus();
+    });
     return box;
   }
 
   function when(at) {
     const today = at.toDateString() === new Date().toDateString();
-    return at.toLocaleString([], {...(today ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit"});
+    return at.toLocaleString([], {...(today ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
   }
 
   function draw(force) {
@@ -224,7 +241,10 @@ function createConsoleDelivery(thread, host) {
       said.textContent = "This message does not wait any more. Your text is still in the box.";
     }
     const rows = [], held = waits.filter(m => m.held);
-    if (waits.length) rows.push(make("div", "cc-reason", waits.length === 1 ? "1 message waits" : waits.length + " messages wait"));
+    const refused = waits.filter(m => m.state === "refused").length, still = waits.length - refused;
+    const counts = [still && (still === 1 ? "1 message waits" : still + " messages wait"),
+      refused && (still ? refused : refused === 1 ? "1 message" : refused + " messages") + (refused === 1 ? " was" : " were") + " refused"];
+    if (waits.length) rows.push(make("div", "cc-reason", counts.filter(Boolean).join(", ")));
     if (limit && waits.some(m => m.state === "intent" && !m.held)) {
       rows.push(make("div", "cc-reason", isNaN(reset)
         ? "The provider's limit is reached, and it did not say when it resets. What waits stays here until you send it."
@@ -311,8 +331,6 @@ function createConsoleDelivery(thread, host) {
     if (conversation) was = {id: conversation, mode: frame.console?.mode || was.mode};
     online = true;
     owner = !!frame.act;
-    conversations.hidden = !owner;
-    conversations.disabled = false;
     if (!owner) sessions?.close();
     older.disabled = loading;
     queue = now?.queue || null;
@@ -332,21 +350,22 @@ function createConsoleDelivery(thread, host) {
       older.hidden = true;
       start.textContent = "No more earlier messages can be shown at once.";
     } else if (begins && !loading) start.textContent = begins;
-    if (!past.length) return frame;
+    // What the button brings is not left out.
+    const more = owner && !older.hidden;
+    if (!past.length) return more ? {...frame, thread: {...frame.thread, more}} : frame;
     // With every part loaded nothing is left out in front. A turn with as many
     // parts as the Board sends can still be shortened.
     const whole = begins === beginning && !live.some(t => t.blocks?.length >= 16);
-    return {...frame, thread: {...frame.thread, turns: shown, earlier: past.length, truncated: frame.thread.truncated && !whole}};
+    return {...frame, thread: {...frame.thread, turns: shown, more, earlier: past.length, truncated: frame.thread.truncated && !whole}};
   }
 
   function lost() {
     online = false;
     sessions?.close();
-    conversations.disabled = true;
     for (const el of [older, ...below.querySelectorAll("button")]) el.disabled = true;
   }
 
-  return {update, lost, dispose() {
+  return {update, lost, openSessions, hasSessions: () => owner && online, dispose() {
     disposed = true;
     observer?.disconnect();
     sessions?.close();

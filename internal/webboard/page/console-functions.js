@@ -1,9 +1,10 @@
 // One instance per composer and thread. Mount element beside the composer,
-// or move modeButton and engineButton into the corresponding status slots.
+// or move modeButton into the status line.
 // Call update(frame, composerState, controller) on every Board snapshot.
-// controller.work(cap, payload, originalLine) owns the existing work request,
-// confirmation and receipt flow. controller.setting(cap, value) does the same
-// for settings, the model and effort of the Marshal among them.
+// controller.press(cap, payload, button) carries out what one press asked for,
+// and controller.choose(cap, value, button) one setting; the page's own line
+// says how it went. controller.work(cap, payload, originalLine) stages a task
+// command that was typed into the message box.
 // Supply only authorized callbacks. As for createConsoleComposer, resolve
 // with {accepted:true, message} only on confirmed delivery. Messages must be
 // display-safe. Never treat completing a preview as completing the action.
@@ -25,7 +26,6 @@ function createConsoleFunctions(composer) {
   const element = node("div");
   element.className = "console-functions";
   const modeButton = button("", () => open("mode", modeButton));
-  const engineButton = button("", () => open("engine", engineButton));
   const trigger = composer.element.querySelector(".cc-functions");
   const input = composer.element.querySelector(".cc-input");
   const submit = composer.element.querySelector(".cc-submit");
@@ -42,10 +42,9 @@ function createConsoleFunctions(composer) {
   close.setAttribute("aria-label", "Close");
   header.append(title, filter, close);
   dialog.append(header, list);
-  element.append(modeButton, engineButton, feedback, dialog);
+  element.append(modeButton, feedback, dialog);
   modeButton.className = "cf-mode";
-  engineButton.className = "cf-engine";
-  for (const el of [trigger, modeButton, engineButton]) {
+  for (const el of [trigger, modeButton]) {
     el.setAttribute("aria-haspopup", "dialog");
     el.setAttribute("aria-expanded", "false");
   }
@@ -54,17 +53,15 @@ function createConsoleFunctions(composer) {
   trigger.setAttribute("data-hint", "Ctrl K / Cmd K in the message box");
   trigger.append(node("kbd", "Ctrl K"));
 
-  let mode, marshal, controller, choice, restartChoice, restartButton, modes, opener, panel, catalog;
-  let saved = "", form;
+  let mode, controller, modes, opener, panel, catalog;
   let autoLocked = "", autoSaid = false;
-  let stop, commands = [], installed = [], busy = false, composing = false;
+  let stop, commands = [], steps = [], asking = null, composing = false;
   const labels = {manual: "Manual", auto: "Auto"};
 
   // Match only the Board's advertised task operations. Never derive permission
   // from a task state, a visible worker or another operation on the same run.
   function taskCommands(caps) {
     const rows = [];
-    const hints = new Map();
     for (const cap of caps) {
       if (!cap.runId || !cap.attemptId) continue;
       const returning = cap.op === "task/return";
@@ -73,9 +70,7 @@ function createConsoleFunctions(composer) {
       const task = returning ? cap.target.id : cap.taskId;
       const step = {"manual/check": "check", "manual/close": "close"}[cap.op];
       if (step && !task) {
-        const line = "/marshal " + step;
-        hints.set(line, 1);
-        rows.push({cap, task: "", target: "", verb: step, option: "", line, short: line});
+        rows.push({cap, task: "", target: "", verb: step, option: ""});
         continue;
       }
       if (!task) continue;
@@ -90,14 +85,32 @@ function createConsoleFunctions(composer) {
       default: continue;
       }
       const target = cap.runId + "/" + task;
-      const line = ["/marshal", verb, target, option].filter(Boolean).join(" ");
-      const short = ["/marshal", verb, task, option].filter(Boolean).join(" ");
-      hints.set(short, (hints.get(short) || 0) + 1);
-      rows.push({cap, task, target, verb, option, line, short});
+      rows.push({cap, task, target, verb, option});
     }
-    // Keep ambiguous targets qualified. Selection always stages the full line.
-    for (const row of rows) row.hint = hints.get(row.short) === 1 ? row.short : row.line;
     return rows;
+  }
+
+  // The steps before the first task, in the order in which they come.
+  const planning = [
+    ["manual/goal", "Save as the goal"], ["manual/plan", "Draft requirements and design"],
+    ["manual/architecture", "Draw the architecture"], ["manual/tasks", "Prepare tasks"],
+    ["manual/tasks.import", "Import the prepared tasks"], ["manual/approve", "Approve plan"],
+    ["manual/use-plan", "Use the approved plan"]
+  ];
+  function planningSteps(caps) {
+    return planning.flatMap(([op, name]) => {
+      const cap = caps.find(c => c.op === op && c.attemptId && (op === "manual/approve" ?
+        c.runId && c.target.kind === "run" && c.target.id === c.runId :
+        c.target.kind === "goal" || c.target.kind === "project"));
+      return cap ? [{cap, name}] : [];
+    });
+  }
+
+  function rowName(row) {
+    const step = {check: "Run the final check", close: "Deliver the run"}[row.verb];
+    if (step) return step;
+    const detail = {"--skip-tests": " without tests", "--from-scratch": " from scratch"}[row.option] || "";
+    return row.verb[0].toUpperCase() + row.verb.slice(1) + " task " + row.task + (row.verb === "return" ? " with a note" : detail);
   }
 
   function send(text) {
@@ -127,102 +140,85 @@ function createConsoleFunctions(composer) {
     dialog.close();
     (opener === input ? trigger : opener).setAttribute("aria-expanded", "false");
     composing = false;
+    asking = null;
     if (opener.isConnected && !opener.hidden && !opener.disabled) opener.focus();
     else composer.focus();
   }
 
-  function pick(row) {
-    dismiss();
-    composer.focus();
-    // Use the composer's own send path, including its draft generation and
-    // pending guard. Never overwrite a draft or click a streaming Stop button.
-    if (input.value && input.value !== row.line) {
-      feedback.textContent = "Finish or clear your draft before choosing a task.";
-      return;
-    }
-    input.value = row.line + (row.verb === "return" ? " " : "");
-    input.dispatchEvent(new Event("input", {bubbles: true}));
-    if (row.verb === "return") feedback.textContent = "Add a note explaining what to change.";
-    else if (submit.getAttribute("aria-label") === "Send") submit.click();
-    else feedback.textContent = "Command ready. Press Enter to send.";
+  // The list goes away under the pointer. What a double-click hits then, on the
+  // page below, was never meant.
+  function guard() {
+    const stray = e => {
+      if (!(e.detail > 1)) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    document.addEventListener("click", stray, true);
+    setTimeout(() => document.removeEventListener("click", stray, true), 500);
   }
 
-  async function change(action) {
-    if (busy) return;
-    busy = true;
+  // One press does it. The page's own line says what came of it.
+  function press(run) {
+    guard();
     dismiss();
-    feedback.textContent = "Waiting for confirmation…";
-    try {
-      const result = await action();
-      feedback.textContent = result?.message ||
-        (result?.accepted === true ? "Confirmed" : "Check the result before trying again.");
-    } catch {
-      feedback.textContent = "Could not confirm. Check the result before trying again.";
-    } finally {
-      busy = false;
-    }
+    feedback.textContent = "";
+    run();
   }
+  const same = (a, b) => ["op", "runId", "attemptId", "taskId"].every(k => a[k] === b[k]) &&
+    a.target.kind === b.target.kind && a.target.id === b.target.id;
 
-  function insert(text) {
+  // Two steps need words of the owner first. They are written here, so the
+  // message box and what is in it stay as they are.
+  function ask(cap, texts) {
+    asking = {cap, ...texts};
+    open("ask");
+  }
+  function askForm() {
+    const field = node("textarea");
+    field.rows = 4;
+    field.maxLength = 2000;
+    field.setAttribute("aria-label", asking.label);
+    field.placeholder = asking.label;
+    const gone = node("p");
+    gone.setAttribute("role", "status");
+    const go = button(asking.go, e => {
+      if (e?.detail > 1) return;
+      const text = field.value.trim();
+      if (!text) { field.focus(); return; }
+      const now = asking && offered().find(cap => same(cap, asking.cap));
+      if (!now) return;
+      const payload = {[asking.key]: text};
+      press(() => controller.press(now, payload, go));
+    });
+    go.className = "cf-go";
+    asking.draw = () => {
+      const can = offered().some(cap => same(cap, asking.cap));
+      go.disabled = !can;
+      gone.textContent = can ? "" : "This step cannot be done now. Your words stay here.";
+    };
+    field.addEventListener("keydown", e => {
+      if (e.key !== "Enter" || e.shiftKey || composing || e.isComposing || e.keyCode === 229) return;
+      e.preventDefault();
+      if (!e.repeat && !go.disabled) go.click();
+    });
+    list.replaceChildren();
+    list.append(field, gone, go);
+  }
+  function offered() { return [...commands, ...steps].map(row => row.cap); }
+
+  function addFile() {
     dismiss();
     composer.focus();
     if (input.readOnly) return;
-    if (input.value) {
-      feedback.textContent = "Set aside or finish your draft first.";
-      return;
-    }
-    composer.fill(text + (text === "@" || text === "/" ? "" : " "), false);
-  }
-
-  // The model and its effort are one choice and one request.
-  function choiceForm() {
-    const [model, effort] = ["Model", "Effort"].map((label, i) => {
-      const field = node("input");
-      field.value = saved.split(/\s+/)[i] || "default";
-      field.setAttribute("aria-label", label);
-      field.setAttribute("autocomplete", "off");
-      field.setAttribute("spellcheck", "false");
-      return field;
-    });
-    const wrong = node("p");
-    wrong.setAttribute("role", "alert");
-    form = node("form");
-    for (const [label, field] of [["Model", model], ["Effort", effort]]) {
-      const row = node("label", label);
-      row.append(field);
-      form.append(row);
-    }
-    const save = node("button", "Save model and effort");
-    save.type = "submit";
-    form.append(node("p", "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Type default for the usual one. An effort is minimal, low, medium, high, xhigh, max or ultra."), wrong, save);
-    restartButton = node("button", "Save and restart chat now");
-    restartButton.type = "submit";
-    restartButton.hidden = !restartChoice;
-    form.append(restartButton);
-    form.addEventListener("submit", e => {
-      e.preventDefault();
-      const values = [model.value.trim(), effort.value.trim().toLowerCase()];
-      if (values.some(v => !v || /\s/.test(v))) {
-        wrong.textContent = "Give one model and one effort, each a name without spaces.";
-        return;
-      }
-      const action = e.submitter === restartButton ? restartChoice : choice;
-      if (action) change(() => controller.setting(action, values.join(" ")));
-    });
-    list.replaceChildren();
-    list.append(form);
+    if (input.value) feedback.textContent = "Set aside or finish your draft first.";
+    else composer.fill("@", false);
   }
 
   function render() {
-    if (panel === "choice") {
+    if (panel === "ask") {
       // What is being typed outlives a new snapshot.
-      if (choice) {
-        if (!form) choiceForm();
-        restartButton.hidden = !restartChoice;
-        return;
-      }
-      feedback.textContent = "The model and effort cannot be changed now.";
-      dismiss();
+      if (!asking.draw) askForm();
+      asking.draw();
       return;
     }
     const active = document.activeElement;
@@ -231,8 +227,9 @@ function createConsoleFunctions(composer) {
     function item(label, hint, action, extra = "") {
       const words = [label, hint, extra].join(" ").toLowerCase();
       if (panel === "functions" && !query.every(part => words.includes(part))) return;
-      const el = button(label, () => {
-        if (dialog.open && list.contains(el)) action();
+      const el = button(label, e => {
+        // The second click of a double-click was meant for what was here before.
+        if (!(e?.detail > 1) && dialog.open && list.contains(el)) action(el);
       });
       if (hint) el.append(node("code", hint));
       el.setAttribute("aria-label", [label, hint].filter(Boolean).join(" · "));
@@ -261,18 +258,21 @@ function createConsoleFunctions(composer) {
       list.append(said);
     }
     if (panel === "functions") {
-      for (const row of commands) {
-        const step = {check: "Run the final check", close: "Deliver the run"}[row.verb];
-        if (step) {
-          item(step, row.hint, () => pick(row), row.line);
-          continue;
-        }
-        const name = row.verb[0].toUpperCase() + row.verb.slice(1);
-        const detail = row.verb === "return" ? " with a note" :
-          {"--skip-tests": " without tests", "--from-scratch": " from scratch"}[row.option] || "";
-        const warning = row.cap.warning ? " · " + row.cap.warning : "";
-        item(name + " task " + row.task + detail + warning, row.hint, () => pick(row), row.line);
+      // The goal comes from the owner, the other steps from Marshal.
+      for (const {cap, name} of controller.press ? steps : []) {
+        item(name, "", el => cap.op === "manual/goal" ?
+          ask(cap, {title: name, label: "What do you want built?", go: "Save as the goal", key: "text"}) :
+          press(() => controller.press(cap, {}, el)));
       }
+      const names = controller.press ? commands.map(rowName) : [];
+      names.forEach((name, i) => {
+        const row = commands[i], warning = row.cap.warning ? " · " + row.cap.warning : "";
+        // Two runs can have a task of one name.
+        const run = names.indexOf(name) !== names.lastIndexOf(name) ? row.cap.runId : "";
+        item(name + warning, run, el => row.verb === "return" ?
+          ask(row.cap, {title: "Return task " + row.task, label: "What should change?", go: "Return the task", key: "reason"}) :
+          press(() => controller.press(row.cap, {}, el)));
+      });
       if (catalog.streaming && catalog.stop && !submit.disabled && submit.getAttribute("aria-label") === "Stop reply") {
         item("Stop the answer", "Esc", () => {
           dismiss();
@@ -280,9 +280,10 @@ function createConsoleFunctions(composer) {
         });
       }
       if (stop) {
-        item("Stop running work", "/marshal stop", () => change(() => controller.work(stop, {})));
+        item("Stop running work", "", el => press(() => controller.press(stop, {}, el)));
       }
-      if (!modeButton.hidden) item("Work mode", modeButton.textContent, () => open("mode"));
+      // With Auto locked nothing is left to choose, once a mode is chosen.
+      if (!modeButton.hidden && !(autoLocked && mode)) item("Work mode", modeButton.textContent, () => open("mode"));
       const tools = catalog.tools?.() || [];
       const primary = ["Runs", "Tasks", "Open diff", "Status line", "Advanced"];
       function tool([label, hint, run, extra]) {
@@ -293,58 +294,31 @@ function createConsoleFunctions(composer) {
         if (entry) tool(entry);
       }
       for (const [label, control] of catalog.pickers?.() || []) {
-        item(label, control.textContent === label ? "" : control.textContent, () => {
+        const now = (control.getAttribute?.("aria-label") || "").match(/^[^:]+: (.*)$/)?.[1] ?? control.textContent;
+        item(label, now === label ? "" : now, () => {
           dismiss();
           if (!control.hidden && !control.disabled) control.click();
         });
       }
-      if (!engineButton.hidden) item("Engine and model", marshal.provider, () => open("engine"));
       for (const entry of tools) if (!primary.includes(entry[0])) tool(entry);
       const drafts = composer.tools?.querySelector("button[aria-controls=cc-drafts]");
       if (drafts && !drafts.hidden) item("Drafts", drafts.textContent, () => { dismiss(); drafts.click(); });
-      if (!input.readOnly && catalog.commands) {
-        item("Files of the project", "@", () => insert("@"));
-        item("Commands", "/", () => insert("/"));
-        for (const command of catalog.commands()) {
-          const hint = [command.of, command.meaning, command.hint].filter(Boolean).join(" · ");
-          item(command.text, hint, () => insert(command.text));
-        }
-      }
-      item("Keys and commands", "Ctrl K / Cmd K", () => open("help"));
-      if (query[0]) {
-        for (const name of catalog.terminalCommands?.() || []) {
-          if (query.every(part => ("/" + name).toLowerCase().includes(part))) {
-            list.append(node("p", "/" + name + " · Terminal only"));
-          }
-        }
-      }
+      if (!input.readOnly && catalog.commands) item("Files of the project", "", addFile);
+      item("Keys", "", () => open("help"));
       if (!list.children.length) list.append(node("p", "No matching functions."));
-    } else if (panel === "engine") {
-      // Worker installation and sign-in data do not authorize a switch.
-      if (marshal.provider) list.append(node("p", marshal.provider + " · current"));
-      for (const name of installed) list.append(node("p", name + " · installed"));
-      list.append(node("p", "OpenCode · worker only"));
-      if (marshal.provider) {
-        list.append(node("h3", "Model"));
-        if (marshal.model) list.append(node("p", marshal.model + (marshal.modelDefault ? " (default)" : "")));
-        else if (marshal.modelDefault) list.append(node("p", "Default model (name unknown)"));
-        if (choice) item("Change model and effort", "", () => open("choice"));
-        else if (marshal.provider.toLowerCase() === "agy") list.append(node("p", "agy offers no model choice."));
-      }
     } else if (panel === "mode") {
       if (mode) list.append(node("p", labels[mode] + " · current"));
       if (!modes && !autoLocked) list.append(node("p", "You can change mode at the next goal."));
       else for (const value of modes?.values || []) {
         if (value !== mode && (value === "manual" || value === "auto")) {
-          item(labels[value], "", () => change(() => controller.setting(modes, value)));
+          item(labels[value], value === "auto" ? "plans, builds and checks by itself" : "you lead, step by step", el => press(() => controller.choose(modes, value, el)));
         }
       }
       if (autoLocked) lockedAuto();
     } else {
       list.append(node("p", "Ctrl K or Cmd K opens Functions. Use the arrow keys to move, Enter to choose and Esc to close."));
       list.append(node("p", "Enter sends a message. Shift Enter adds a line. Up in an empty box recalls earlier messages."));
-      if (catalog.commands) list.append(node("p", "Type / for commands or @ for files. Tab accepts a suggestion. Esc closes the list."));
-      for (const row of commands) list.append(node("p", row.line + (row.verb === "return" ? " <note>" : "")));
+      if (catalog.commands) list.append(node("p", "@ lists the files of the project. Tab accepts a suggestion. Esc closes the list."));
     }
     if (active && active !== document.activeElement && dialog.open) {
       const same = Array.from(list.querySelectorAll("button")).find(b => b.textContent === active.textContent);
@@ -353,23 +327,23 @@ function createConsoleFunctions(composer) {
   }
 
   function open(next, source) {
-    if (busy || (source && dialog.open)) return;
+    if (source && dialog.open) return;
     if (source) {
       opener = source;
       (source === input ? trigger : source).setAttribute("aria-expanded", "true");
     }
     panel = next;
-    form = null;
+    if (panel !== "ask") asking = null;
     autoSaid = false;
     dialog.className = "cf-" + panel;
-    title.textContent = {functions: "Functions", engine: "Engine", choice: "Model and effort", mode: "Work mode", help: "Keys and commands"}[panel];
+    title.textContent = {functions: "Functions", ask: asking?.title, mode: "Work mode", help: "Keys"}[panel];
     dialog.setAttribute("aria-label", title.textContent);
     title.hidden = panel === "functions";
     filter.hidden = !title.hidden;
     filter.value = "";
     render();
     if (!dialog.open) dialog.showModal();
-    (filter.hidden ? list.querySelector("input") || list.querySelector("button") || close : filter).focus();
+    (filter.hidden ? list.querySelector("textarea") || list.querySelector("button") || close : filter).focus();
   }
 
   filter.addEventListener("input", render);
@@ -385,8 +359,8 @@ function createConsoleFunctions(composer) {
     if (e.key === "Escape") {
       e.preventDefault();
       dismiss();
-    } else if (panel === "choice") {
-      // Enter saves the form. The arrows stay in the text.
+    } else if (panel === "ask") {
+      // The keys belong to the text.
     } else if (e.key === "Enter" && (e.target === filter || e.repeat)) {
       e.preventDefault();
       if (!e.repeat) list.querySelector("button")?.click();
@@ -412,29 +386,17 @@ function createConsoleFunctions(composer) {
     const setting = key => caps.find(c => c.op === "settings/set" &&
       c.target.kind === "setting" && c.target.id === key);
     commands = mode === "manual" && actions.work ? taskCommands(caps) : [];
+    steps = mode === "manual" ? planningSteps(caps) : [];
     // Auto has its own Stop button. In Manual it is offered while a worker works.
-    stop = mode === "manual" && actions.work && frame.tasks?.some(t => t.state === "building" || t.state === "review") &&
+    stop = mode === "manual" && actions.press && frame.tasks?.some(t => t.state === "building" || t.state === "review") &&
       caps.find(c => c.op === "run/stop" && c.target.kind === "run" && c.token);
-    modes = actions.setting && setting("work-mode");
+    modes = actions.choose && setting("work-mode");
     // top.run is a display title, including the last completed run. The
     // writer withdraws work-mode while a goal or run is active.
     const locked = key => frame.settings?.rows?.some(r => r.key === key && r.lockedReason);
     if (!modes?.values?.length || locked("work-mode")) modes = null;
     modeButton.textContent = labels[mode] || "Choose mode";
     modeButton.hidden = !labels[mode] && !modes;
-    marshal = frame.marshal || {};
-    const provider = marshal.provider?.trim().toLowerCase();
-    if (provider === "opencode") marshal = {};
-    installed = (frame.workers || []).filter(w => w.installed)
-      .map(w => w.provider.toLowerCase())
-      .filter(name => name !== provider && ["claude", "codex", "agy"].includes(name));
-    choice = (provider === "codex" || provider === "claude") && actions.setting &&
-      !locked("marshal-model") && !locked("marshal-effort") && setting("marshal-choice");
-    restartChoice = choice && setting("marshal-choice-restart");
-    saved = frame.settings?.rows?.find(r => r.key === "marshal-choice")?.value || "";
-    engineButton.hidden = !provider && !frame.workers?.length;
-    engineButton.textContent = marshal.provider || "Engine";
-    if (marshal.model) engineButton.append(node("span", " " + marshal.model));
     const manual = mode === "manual";
     composer.update({
       ...state, mode, contextPct: state.contextPct ?? frame.console?.status?.contextPct,
@@ -442,10 +404,10 @@ function createConsoleFunctions(composer) {
       send: state.send || commands.length ? send : null
     });
     if (dialog.open) {
-      if ((opener === trigger || opener === input) && !manual ||
-          panel === "engine" && engineButton.hidden || panel === "mode" && modeButton.hidden) dismiss();
+      if (panel === "ask") render();
+      else if ((opener === trigger || opener === input) && !manual || panel === "mode" && modeButton.hidden) dismiss();
       else render();
     }
   }
-  return {element, modeButton, engineButton, update, dismiss};
+  return {element, modeButton, update, dismiss};
 }

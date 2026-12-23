@@ -47,7 +47,7 @@ function board() {
 }
 
 test("off by default, on and off by confirmation, shown only as the Board reports it", async () => {
-  assert.match(html, /<div class="console-status-row">[^]*id="console-advanced" role="switch" aria-checked="false" hidden>Advanced<\/button>\s*<button [^>]*id="console-open-runs"[^]*<div id="console-menu"/);
+  assert.match(html, /<div class="console-status-row">[^]*id="console-advanced" role="switch" aria-checked="false" hidden>Advanced<\/button>\s*<button [^>]*id="console-look"[^]*id="console-open-runs"[^]*<div id="console-menu"/);
   const p = board();
   p.show();
   await settle();
@@ -107,7 +107,6 @@ test("cancel, a moved preference, lost authority and leaving retire the confirma
     p => { delete p.action.token; p.show(); assert.ok(p.toggle.hidden); },
     p => { p.settings.capabilities = []; p.show(); assert.ok(p.toggle.hidden); },
     p => { p.settings.projectId = "other"; p.show(); },
-    p => p.go("#home"),
     p => { p.env.disconnected("Offline"); assert.ok(p.toggle.disabled); },
     p => p.env.loseSession()
   ]) {

@@ -3,7 +3,6 @@ package webboard
 import (
 	"encoding/json"
 	"math"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -53,15 +52,5 @@ func TestProviderLimitWireCompatibility(t *testing.T) {
 		if !strings.Contains(string(data), field) {
 			t.Errorf("frame missing %s: %s", field, data)
 		}
-	}
-}
-
-func TestProviderLimitsTickBetweenFrames(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed for the provider limit clock")
-	}
-	if out, err := exec.Command(node, "testdata/provider-limits.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("provider limit clock: %v\n%s", err, out)
 	}
 }

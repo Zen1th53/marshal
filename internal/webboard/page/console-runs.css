@@ -1,11 +1,11 @@
 .console-runs {
-  --cr-panel: light-dark(#fff, #181a1e);
-  --cr-bg: light-dark(#f5f6f8, #0b0d11);
-  --cr-line: light-dark(#dcdfe5, #24272e);
-  --cr-text: light-dark(#14171c, #dfe5ec);
-  --cr-muted: light-dark(#586070, #9ba0aa);
-  --cr-accent: light-dark(#09608f, #41b8ee);
-  --cr-mono: ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  --cr-panel: var(--panel);
+  --cr-bg: var(--bg);
+  --cr-line: var(--line);
+  --cr-text: var(--text);
+  --cr-muted: var(--muted);
+  --cr-accent: var(--accent);
+  --cr-mono: var(--mono);
   position: absolute;
   z-index: 20;
   inset-inline: 0;
@@ -19,9 +19,9 @@
   background: var(--cr-panel);
   color: var(--cr-text);
   border: 1px solid var(--cr-line);
-  border-radius: 6px;
-  box-shadow: 0 18px 40px -18px rgb(0 0 0 / .45);
-  font: 15px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--float);
+  font: 15px/1.45 var(--sans);
 }
 .console-runs, .console-runs * { box-sizing: border-box; min-width: 0; }
 .console-runs[hidden], .console-runs [hidden] { display: none; }
@@ -29,10 +29,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 8px 4px 18px;
+  padding: 16px 10px 0 18px;
 }
 .console-runs h2, .console-runs h4 { margin: 0; font: inherit; font-weight: 600; }
-.console-runs h2 { font-size: 19px; line-height: 1.25; letter-spacing: -.02em; }
+.console-runs h2 { font-size: 19px; line-height: 36px; letter-spacing: -.02em; }
 .console-runs h4 { margin-top: 12px; font-size: 14px; }
 .console-runs button {
   background: transparent;
@@ -42,24 +42,33 @@
   min-width: 44px;
   max-width: 100%;
   border: 0;
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   padding: 0 10px;
   cursor: pointer;
 }
-.console-runs button:hover { background: var(--cr-bg); }
+.console-runs button:hover { background: var(--hover); }
 .console-runs :focus-visible { outline: 2px solid var(--cr-accent); outline-offset: -2px; }
 .console-runs .cr-dismiss { color: var(--cr-muted); font-size: 21px; }
-.console-runs .cr-list { list-style: none; margin: 0; padding: 0 8px 8px; }
+.console-runs .cr-list { list-style: none; margin: 0; padding: 0 10px 8px; }
+.console-runs .cr-list > [data-group]:not([data-group=""])::before {
+  content: attr(data-group);
+  display: block;
+  padding: 14px 8px 4px;
+  font: 600 11px/1.4 var(--sans);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--cr-muted);
+}
 .console-runs .cr-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(42%);
-  gap: 2px 12px;
-  align-items: center;
+  gap: 0 10px;
+  align-items: baseline;
   position: relative;
   width: 100%;
-  min-height: 56px;
+  min-height: 52px;
   text-align: left;
-  padding: 9px 10px;
+  padding: 8px;
   color: inherit;
 }
 /* Shown for a moment when the task's state changes. */
@@ -76,13 +85,21 @@
 .console-runs .cr-row[aria-expanded="false"] .cr-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .console-runs .cr-state { text-align: right; font-size: 13px; color: var(--cr-muted); }
 .console-runs .cr-working, .console-runs .cr-building { color: var(--cr-accent); }
-.console-runs .cr-failed { color: light-dark(#c0262c, #ff6b70); }
-.console-runs .cr-blocked, .console-runs .cr-paused, .console-runs .cr-returned { color: light-dark(#8a5a00, #edaf34); }
+.console-runs .cr-failed { color: var(--bad); }
+.console-runs .cr-blocked, .console-runs .cr-paused, .console-runs .cr-returned { color: var(--warn); }
 .console-runs .cr-meta { grid-column: 1 / -1; font: 12px/1.5 var(--cr-mono); color: var(--cr-muted); }
 .console-runs .cr-live { grid-column: 1 / -1; font-size: 13px; }
 .console-runs .cr-live-line { display: block; }
 .console-runs .cr-row[aria-expanded="false"] .cr-live-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.console-runs .cr-detail { padding: 0 10px 14px; font-size: 14px; }
+.console-runs .cr-detail { margin: 0 8px 0 10px; padding: 4px 0 12px 12px; border-left: 1px solid var(--cr-line); font-size: 13.5px; }
+.console-runs .cr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+.console-runs .cr-acts:not(:has(button)) { display: none; }
+.console-runs .cr-output { display: contents; }
+.console-runs .cr-acts button { min-height: 36px; padding: 4px 12px; border: 1px solid var(--control-edge); color: var(--cr-text); font: 500 13px/1.35 var(--cr-mono); }
+.console-runs .cr-acts button:hover { border-color: var(--cr-accent); }
+.console-runs .cr-changes:not(:empty) { margin-top: 10px; }
+#console-shell .console-runs .cw-out { padding: 10px 0 0; }
+#console-shell .console-runs .cw-lines { background: var(--cr-bg); }
 .console-runs .cr-fact { display: grid; grid-template-columns: 25% minmax(0, 1fr); gap: 8px; padding: 3px 0; }
 .console-runs .cr-label, .console-runs .cr-status { color: var(--cr-muted); }
 .console-runs .cr-old { color: var(--cr-text); }
@@ -91,39 +108,59 @@
 .console-runs .cr-result, .console-runs .cr-foot { border-top: 1px solid var(--cr-line); margin-top: 6px; }
 .console-runs .cr-result:empty { display: none; }
 .console-runs .cr-foot { padding: 10px 12px 12px; }
-.console-runs .cr-advanced::before { content: ""; display: inline-block; width: 20px; height: 10px; margin-right: 8px; border: 1px solid currentColor; border-radius: 4px; box-shadow: inset 9px 0 currentColor; }
-.console-runs .cr-advanced[aria-checked="false"] { color: var(--cr-muted); }
-.console-runs .cr-advanced[aria-checked="true"]::before { box-shadow: inset -9px 0 currentColor; }
-.console-runs .cr-files { max-width: 100%; border-radius: 4px; }
-.console-runs .cr-meta-line { color: var(--cr-muted); }
-.console-runs .cr-add { color: light-dark(#17734a, #4cc38a); background: light-dark(#e4f5ea, #12291d); }
-.console-runs .cr-del { color: light-dark(#c0262c, #ff6b70); background: light-dark(#fbe6e6, #331517); }
-.console-runs pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 32dvh;
-  overflow: auto;
-  padding: 10px;
-  background: var(--cr-bg);
-  font: 12.5px/1.6 var(--cr-mono);
-  border-radius: 4px;
-}
+.console-runs .cr-foot button, .console-runs .cr-again { min-height: 36px; font-size: 13.5px; }
+.console-runs .cr-said { color: var(--cr-muted); }
+.console-runs .cr-said::before { content: "›"; display: inline-block; width: 14px; }
+.console-runs .cr-said[aria-expanded="true"]::before { transform: rotate(90deg); }
+.console-runs .cr-again { margin: 0 8px 8px; }
+.console-runs .cr-talk { display: grid; gap: 10px; padding: 4px 10px 6px; font-size: 13.5px; justify-items: start; }
+.console-runs .cr-talk p { margin: 0; white-space: pre-wrap; }
+.console-runs .cr-talk b { font: 12px/1.6 var(--cr-mono); color: var(--cr-muted); }
+.console-runs .cr-turn { margin-inline: -10px; }
 @media (max-width: 640px) {
+  .console-runs :is(.cr-acts, .cr-foot) button, .console-runs .cr-again { min-height: 44px; }
   .console-runs .cr-fact { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .console-runs .cr-row { column-gap: 6px; }
 }
+/* It stands at the right edge, and the conversation makes way for it. On a
+   smaller window it lies over the page. */
+@media (min-width: 641px) {
+  .console-runs {
+    inset: 0 0 46px auto;
+    width: 360px;
+    max-height: none;
+    margin: 0;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+    box-shadow: none;
+  }
+}
+@media (min-width: 1141px) {
+  #console-shell { --aside: 0px; }
+  #console-shell:has(.console-runs:not([hidden], .cr-ghost)) { --aside: -180px; --tools-at: 360px; }
+  #console-shell:has(.console-runs:not([hidden], .cr-ghost)):not([data-start]) .console-column { padding-top: 50px; }
+  /* The column itself stays, so that the tools in the corner keep their corner. */
+  #console-shell :is(.console-column > :not(#console-thread, .console-earlier), .ct-viewport, .ct-jump, #console-composer, #console-feedback, #console-auto-dock, #console-offline) { translate: var(--aside) 0; }
+}
+@media (min-width: 641px) and (max-width: 1140px) { .console-runs { width: min(420px, 100%); box-shadow: var(--float); } }
+@keyframes cr-rise { from { opacity: 0; transform: translateY(16px); } }
+@keyframes cr-slide { from { transform: translateX(calc(100% + 12px)); } }
 @media (prefers-reduced-motion: no-preference) {
-  .console-runs:not(.cr-ghost) { animation: cr-rise var(--motion-panel) var(--motion-ease); }
-  @keyframes cr-rise { from { opacity: 0; transform: translateY(16px); } }
+  .console-runs .cr-said::before { transition: transform var(--motion-fast) var(--motion-soft); }
+  .console-runs:not(.cr-ghost) { animation: cr-rise var(--motion-panel) var(--motion-arrive); }
+  @media (min-width: 641px) {
+    .console-runs:not(.cr-ghost) { animation: cr-slide 240ms var(--motion-arrive); }
+    #console-shell :is(.console-column > :not(#console-thread, .console-earlier), .ct-viewport, .ct-jump, #console-composer, #console-feedback, #console-auto-dock) { transition: translate 240ms var(--motion-arrive); }
+  }
 }
 
-.console-runs .cr-waiting, .console-runs .cr-reviewing, .console-runs .cr-running { color: var(--cr-accent); }
-.console-runs .cr-done, .console-runs .cr-completed, .console-runs .cr-merged { color: var(--ok); }
+.console-runs .cr-reviewing, .console-runs .cr-running { color: var(--cr-accent); }
 .console-runs .cr-last { font: 13px/1.5 var(--cr-mono); }
-.console-runs .cr-steps { list-style: none; padding: 0; margin: 8px 0; }
+.console-runs .cr-steps { list-style: none; padding: 0; margin: 4px 0; }
+.console-runs .cr-took { margin-left: auto; font: 12px/22px var(--cr-mono); }
 .console-runs :is(.cr-steps,.cr-last):empty { display: none; }
-.console-runs .cr-steps li { display: flex; gap: 10px; padding: 4px 0; color: var(--cr-muted); }
-.console-runs .cr-steps li::before { content: "○"; font: 16px var(--cr-mono); }
+.console-runs .cr-steps li { display: flex; gap: 8px; padding: 2px 0; color: var(--cr-muted); }
+.console-runs .cr-steps li::before { content: "○"; font: 13px/20px var(--cr-mono); }
 .console-runs .cr-steps :is([data-state="completed"],[data-state="accepted"],[data-state="done"])::before {
   content: "✓"; color: var(--ok);
 }
@@ -134,7 +171,3 @@
   content: "!"; color: var(--bad);
 }
 .console-runs .cr-more summary { cursor: pointer; min-height: 44px; padding: 12px 0; color: var(--cr-muted); }
-.console-runs .cr-diff button, .console-runs .cr-files {
-  border: 1px solid var(--cr-muted); font: 13px var(--cr-mono); color: inherit; min-height: 44px;
-}
-.console-runs .cr-files { background: var(--cr-panel); }
