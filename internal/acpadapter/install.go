@@ -50,6 +50,11 @@ func entry(a Adapter, dir, version string) (string, error) {
 		var named map[string]string
 		_ = json.Unmarshal(info.Bin, &named)
 		program = named[path.Base(a.Package)]
+		for _, only := range named {
+			if len(named) == 1 {
+				program = only // whatever it is called
+			}
+		}
 	}
 	if program = filepath.FromSlash(program); !filepath.IsLocal(program) {
 		return "", errors.New("the package names no program")

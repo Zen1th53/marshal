@@ -83,7 +83,11 @@ fi
 
 func newWorld(t *testing.T) *world {
 	t.Helper()
-	w := &world{t: t, root: t.TempDir()}
+	root, err := filepath.EvalSymlinks(t.TempDir()) // a program sees its real folder
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := &world{t: t, root: root}
 	w.program("node", `case "$1" in --version) echo v22.4.1 ;; -p) exit 1 ;; *) exec /bin/sh "$@" ;; esac`)
 	w.program("codex", "echo codex-cli 0.166.0")
 	w.program("claude", "echo '2.1.327 (Claude Code)'")
@@ -602,6 +606,31 @@ func TestBrokenCopyIsInstalledAgain(t *testing.T) {
 	w.use("2.17.0")
 	if n := w.installs(); n != 2 {
 		t.Errorf("installed %d times", n)
+	}
+}
+
+func TestProgramOfThePackage(t *testing.T) {
+	t.Parallel()
+	for bin, want := range map[string]string{
+		`"dist/index.js"`:                              "dist/index.js",
+		`{"codex-acp":"dist/index.js"}`:                "dist/index.js",
+		`{"another-name":"dist/index.js"}`:             "dist/index.js",
+		`{"codex-acp":"dist/index.js","x":"other.js"}`: "dist/index.js",
+		`{"y":"dist/index.js","x":"dist/index.js"}`:    "",
+		`"../../../outside.js"`:                        "",
+		`"missing.js"`:                                 "",
+	} {
+		w := &world{t: t, root: t.TempDir()}
+		home := "node_modules/@agentclientprotocol/codex-acp/"
+		w.write(home+"dist/index.js", "")
+		w.write("outside.js", "")
+		w.write(home+"package.json", `{"name":"@agentclientprotocol/codex-acp","version":"2.17.0","bin":`+bin+`}`)
+		if want != "" {
+			want = filepath.Join(w.root, home, want)
+		}
+		if got, err := entry(table[1], w.root, "2.17.0"); got != want || (err == nil) != (want != "") {
+			t.Errorf("%s gives %q %v, want %q", bin, got, err, want)
+		}
 	}
 }
 
