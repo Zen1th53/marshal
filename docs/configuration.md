@@ -355,7 +355,9 @@ conversation. More is under [Marshal chat](board-and-keys.md#marshal-chat).
 A background Marshal that a terminal started ends by itself about five minutes
 after its work is done, nothing waits for your answer, and every window and
 browser tab of the project is closed; one you start with `marshal serve` runs
-until you stop it. All terminals of a project use the same one. An older
+until you stop it. A plan that you neither approved nor dropped and a message
+that still waits in a conversation count as work to do, so they keep it running
+too. All terminals of a project use the same one. An older
 Marshal does not join a newer one: it names both versions and leaves the
 running one alone. If the running one does not answer,
 Marshal says so, leaves it running and starts no second one.
