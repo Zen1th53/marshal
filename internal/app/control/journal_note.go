@@ -4,7 +4,7 @@ package control
 // optional: a record written before these fields existed has none of them.
 type JournalNote struct {
 	// Note is on a record that tells something about the conversation: model,
-	// warning, retry or compacted. Detail has its words then.
+	// warning, retry, compacted, added or helper. Detail has its words then.
 	Note string `json:",omitempty"`
 	// Detail is on a tool call: what the call does, in one line.
 	Detail Text `json:",omitempty"`
@@ -28,6 +28,10 @@ const (
 	NoteWarning   = "warning"
 	NoteRetry     = "retry"
 	NoteCompacted = "compacted"
+	// NoteAdded has a message that the owner added to the turn while it ran.
+	NoteAdded = "added"
+	// NoteHelper has the report of a helper that worked in the background.
+	NoteHelper = "helper"
 )
 
 // The values of SessionHelper.Kind.

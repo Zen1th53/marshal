@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -144,7 +145,34 @@ func (w *Workspace) nativeChatAsked() bool {
 		return false
 	}
 	s := w.marshalSaid.Load()
-	return s != nil && !s.answered && endsWithQuestion(s.text)
+	return s != nil && !s.answered && endsWithQuestion(s.text) && w.conversationAsks()
+}
+
+// conversationAsks reports whether the last words of the agent in the shown
+// conversation are a question: nobody is sent to a chat that does not have it.
+// A chat without a journal has only what is drawn.
+func (w *Workspace) conversationAsks() bool {
+	log := w.followedThread()
+	if log == nil {
+		return true
+	}
+	log.mu.Lock()
+	defer log.mu.Unlock()
+	own := map[string]bool{} // turns that Marshal answered itself
+	for _, r := range log.records {
+		own[r.Turn.ID] = own[r.Turn.ID] || r.Own
+	}
+	for i := len(log.records) - 1; i >= 0; i-- {
+		switch e := log.records[i].Event; e.Kind {
+		case chattransport.EventText:
+			if !own[e.TurnID] {
+				return endsWithQuestion(e.Text)
+			}
+		case chattransport.EventTextDelta:
+			return false // not the whole text yet, or cut off
+		}
+	}
+	return false
 }
 
 // endsWithQuestion reports whether the text's last line asks something.

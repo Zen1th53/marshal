@@ -333,6 +333,7 @@ type Workspace struct {
 	// chatResults is which tasks the owner ordered in the chat and the result
 	// lines waiting for a free chat input (chat_result_line.go).
 	chatResults chatResultState
+	heldOrders  heldOrders
 	// runTold is what the Marshal chat was told about the run's progress
 	// (marshal_run_notices.go): the run it was told started, and the pause
 	// it was told of last, so a re-published panel says nothing twice; and
@@ -374,6 +375,9 @@ type Workspace struct {
 	// outputSeq.
 	answer              string
 	answerIsError       bool
+	plannerToSay        string // sayPlanner's sentence, until the next paint
+	plannerSaid         string // the same once shown, until the next command answer
+	plannerSaidAt       time.Time
 	lastRefusal         *marshal.RefusalReceipt
 	commandFailure      commandFailure                       // guarded by mu
 	commandFailureAck   uint64                               // output sequence dismissed with the failure, guarded by mu
@@ -1902,6 +1906,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		return
 	}
 	resp, err := w.handleCommand(ctx, cmd)
+	answerOrder(ctx, cmd, resp, err)
 	_ = w.RefreshState(ctx)
 	w.recordCommandResultFrom(src, cmd, resp, err)
 	w.renderFullView()
@@ -1939,6 +1944,7 @@ func (w *Workspace) startBoardManualCommand(parent context.Context, label string
 	return w.workers.start(parent, &w.commandWG, func(ctx context.Context) {
 		w.recordChatEvents(boardCommandStartEventFrom(src, w.redactedLabel(label)))
 		resp, err := run(ctx)
+		answerOrder(ctx, label, resp, err)
 		_ = w.RefreshState(ctx)
 		deliver, cancel := context.WithCancel(parent)
 		defer cancel()
@@ -2025,6 +2031,10 @@ type queuedCommand struct {
 // while /marshal use-plan was finishing used to vanish). Never two at once:
 // the lane passes from one command to the next under commandQueueMu.
 func (w *Workspace) queueCommand(ctx context.Context, label string, do func(context.Context) (string, error)) {
+	refuse := func(why string) {
+		orderOf(ctx).answer(why, true)
+		w.recordBoardCommandFailure(why)
+	}
 	w.commandQueueMu.Lock()
 	if w.commandBusy.CompareAndSwap(false, true) {
 		// The lane freed between the caller's check and this lock.
@@ -2036,19 +2046,19 @@ func (w *Workspace) queueCommand(ctx context.Context, label string, do func(cont
 		// A Marshal stage pressed again while it runs (two /marshal tasks)
 		// would only race its own result; the first one's answer comes.
 		w.commandQueueMu.Unlock()
-		w.recordBoardCommandFailure(fmt.Sprintf("%s is already running; its result will show here.", w.redactedLabel(label)))
+		refuse(fmt.Sprintf("%s is already running; its result will show here.", w.redactedLabel(label)))
 		return
 	}
 	if n := len(w.commandQueue); n > 0 && w.commandQueue[n-1].label == label {
 		// A repeated key or line (Enter pressed again on a retry) is
 		// already waiting; running it twice would only repeat it.
 		w.commandQueueMu.Unlock()
-		w.recordBoardCommandFailure(fmt.Sprintf("%s is already queued.", w.redactedLabel(label)))
+		refuse(fmt.Sprintf("%s is already queued.", w.redactedLabel(label)))
 		return
 	}
 	if len(w.commandQueue) >= commandQueueLimit {
 		w.commandQueueMu.Unlock()
-		w.recordBoardCommandFailure(fmt.Sprintf("%s was not run: %d commands are already waiting. Wait for them, or press Ctrl+C to cancel the running command and clear the queue.", w.redactedLabel(label), commandQueueLimit))
+		refuse(fmt.Sprintf("%s was not run: %d commands are already waiting. Wait for them, or press Ctrl+C to cancel the running command and clear the queue.", w.redactedLabel(label), commandQueueLimit))
 		return
 	}
 	w.commandQueue = append(w.commandQueue, queuedCommand{ctx: ctx, label: label, do: do})
@@ -2126,6 +2136,7 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 // the answer to a later command does not cover it. Orders and failures always
 // show.
 func (w *Workspace) recordCommandResultInTurn(ctx context.Context, cmd, resp string, err error) {
+	answerOrder(ctx, cmd, resp, err)
 	turn, _ := ctx.Value(commandTurnKey{}).(uint64)
 	if turn != 0 && turn < w.answeredTurn && err == nil && oneOf(strings.ToLower(strings.TrimSpace(cmd)), "/help", "/status", "/models") {
 		return
@@ -2156,7 +2167,7 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 	w.state.LastOutputIsError = err != nil
 	if err != nil {
 		reason := plainCommandError(cmd, err)
-		if from != commandSourceChat {
+		if from != commandSourceChat && !errors.Is(err, errOnlyHere) {
 			w.setCommandFailureLocked(textForSource(from, reason))
 		}
 		if !privateLink {
@@ -2173,6 +2184,9 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 	}
 	if cmd != "/help all" {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
+	}
+	if !privateLink {
+		w.state.LastOutput = w.keepPlannerSaidLocked(cmd, w.state.LastOutput)
 	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
 	w.bindAnswerLink(w.answer)
@@ -2195,7 +2209,7 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 		w.scrollOffset = strings.Count(w.state.LastOutput, "\n") + 2
 	}
 	transient := ""
-	if err == nil && (strings.HasPrefix(resp, "Work mode set to ") || strings.HasPrefix(resp, "Work mode is set to ")) {
+	if err == nil && leavesByItself(resp) {
 		// A confirmation, not a state: it leaves the bottom line by itself.
 		transient = w.answer
 	}
@@ -2536,6 +2550,16 @@ func (w *Workspace) setOutputWithRefusal(text string, isError bool, receipt mars
 }
 
 func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marshal.RefusalReceipt) {
+	w.publishAnswer(text, isError, refusal, true)
+}
+
+// publishAnswerHere is an answer for the person at this terminal alone: a
+// failure in it is not the project's, so the other windows do not show it.
+func (w *Workspace) publishAnswerHere(text string, isError bool) {
+	w.publishAnswer(text, isError, nil, false)
+}
+
+func (w *Workspace) publishAnswer(text string, isError bool, refusal *marshal.RefusalReceipt, shared bool) {
 	text = StripANSI(text)
 	w.mu.Lock()
 	w.outputSeq.Add(1)
@@ -2547,8 +2571,11 @@ func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marsh
 	failure := ""
 	// The opener already recorded its failure. Keep the selectable answer out of Activity.
 	if isError && !isWebLinkReply(text) || refusal != nil {
-		w.setCommandFailureLocked(text)
-		failure = w.commandFailure.text
+		failure = redaction.Private(RedactContent(text, w.state.KnownSecrets))
+		if shared {
+			w.setCommandFailureLocked(text)
+			failure = w.commandFailure.text
+		}
 	}
 	w.mu.Unlock()
 	if failure != "" {
@@ -2897,6 +2924,7 @@ func (w *Workspace) controlSource() *ControlSource {
 }
 
 func (w *Workspace) renderFullView() {
+	w.showPlannerSaid()
 	w.paint()
 }
 

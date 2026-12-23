@@ -151,6 +151,8 @@ test('The browser tab names what waits, else whether Marshal works; the Board ke
     assert.equal(show({ run: 'ready' }, { thread: { turns: [{ state: 'running' }, { state }] } }), want, state);
   }
 
+  assert.equal(show({ run: 'ready' }, { thread: { turns: [{ state: 'running' }, { state: 'complete', engine: 'Marshal' }] } }), 'Working · Marshal', 'an order carried out meanwhile');
+
   // The whole top bar runs on both routes, and only the Board's names itself.
   for (const name of ['home', 'work', 'architecture', 'team', 'activity']) {
     Object.assign(p.get('n-' + name), { querySelector: () => ({}), removeAttribute() {} });

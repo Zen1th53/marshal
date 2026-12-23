@@ -138,7 +138,8 @@ func TestSavedWorkerOutputIsOfItsOwnAttempt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	save(first.StartedAt.Add(time.Second), "first\n", 1)
+	save(first.StartedAt.Add(time.Second), "before the approval\n", 0)
+	save(first.StartedAt.Add(2*time.Second), "first\n", 1)
 	second := savedAttempt(t, root, "ATTEMPT-two", first.StartedAt.Add(time.Minute))
 	third := savedAttempt(t, root, "ATTEMPT-three", first.StartedAt.Add(time.Hour))
 	save(third.StartedAt.Add(time.Second), "third\n", 0)
@@ -149,7 +150,7 @@ func TestSavedWorkerOutputIsOfItsOwnAttempt(t *testing.T) {
 		return r.ReadWorkerOutput(t.Context(), control.ReadWorkerOutput{Worker: control.Ref(record.ID), Attempt: control.Ref(record.AttemptID), After: after})
 	}
 	page, err := read(first, 0)
-	if err != nil || len(page.Lines) != 1 || page.Lines[0] != "first" || !page.Ended || page.ExitCode == nil || *page.ExitCode != 1 {
+	if err != nil || len(page.Lines) != 2 || page.Lines[0] != "before the approval" || page.Lines[1] != "first" || !page.Ended || page.ExitCode == nil || *page.ExitCode != 1 {
 		t.Fatalf("%+v %v", page, err)
 	}
 	if _, err := read(first, page.Next); err != nil {

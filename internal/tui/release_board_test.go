@@ -41,10 +41,10 @@ func TestReleaseRestartAutomaticallyReplacesUnavailablePlanner(t *testing.T) {
 				t.Fatal(err)
 			}
 			if w.decideMarshalPicker(t.Context()) || w.pickerOpen() {
-				t.Fatal("restart asked for a planner despite a usable replacement")
+				t.Fatal("the launch screen opened although an engine is ready")
 			}
-			if got := loadDefaultProvider(w.providerRoot()); got != "claude" {
-				t.Fatalf("automatic replacement was not saved: %s", got)
+			if got := loadDefaultProvider(w.providerRoot()); got != "codex" || w.plannerAsked().over != "codex" {
+				t.Fatalf("the owner's engine was replaced without a question: %s", got)
 			}
 		})
 	}

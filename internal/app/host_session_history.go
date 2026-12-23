@@ -281,15 +281,19 @@ func (s *HostSessions) entry(ctx context.Context, c HostConversation) (entry con
 			entry.UpdatedAt = left.Last
 		}
 	}
+	order := "" // the title when there is nothing but orders to Marshal
 	for _, r := range first.Records {
 		if r.State == "" || r.Carried {
 			continue
 		}
 		said = true
-		if entry.Title == "" {
+		if r.Own {
+			order = cmp.Or(order, titleOfMessage(r.Turn.Text))
+		} else if entry.Title == "" {
 			entry.Title = control.Text(titleOfMessage(r.Turn.Text))
 		}
 	}
+	entry.Title = cmp.Or(entry.Title, control.Text(order))
 	if said = said || first.CutThrough > 0 || first.Head > uint64(len(first.Records)); !said {
 		return entry, false, nil
 	}
@@ -498,8 +502,12 @@ func (s *HostSessions) fork(ctx context.Context, id, made string, before control
 		}
 	}
 	if err != nil {
-		if errors.Is(err, chattransport.ErrTurnBusy) {
+		switch {
+		case errors.Is(err, chattransport.ErrTurnBusy):
 			err = fmt.Errorf("%w: %w", model.ErrConflict, err)
+		case errors.Is(err, chattransport.ErrRefused):
+			// Otherwise a client takes the refusal for a lost answer and asks again.
+			err = fmt.Errorf("%w: %s", model.ErrUnavailable, strings.TrimPrefix(err.Error(), chattransport.ErrRefused.Error()+": "))
 		}
 		return c.outbox.maskError(err)
 	}
@@ -565,8 +573,14 @@ func cutBefore(shown []hostlog.TranscriptRecord, turn control.Ref) (kept []hostl
 			continue
 		}
 		if journalRef(p.Turn) != turn {
-			earlier[p.Turn] = earlier[p.Turn] || !p.Carried
+			earlier[p.Turn] = earlier[p.Turn] || !p.Carried && !p.Own
 			continue
+		}
+		if p.Own {
+			return nil, "", fmt.Errorf("%w: Marshal carried out this order itself; go back to a message that the agent got", model.ErrInvalid)
+		}
+		if p.Notice {
+			return nil, "", fmt.Errorf("%w: Marshal itself asked the agent for this answer; go back to a message of yours", model.ErrInvalid)
 		}
 		if p.Carried {
 			return nil, "", fmt.Errorf("%w: this message was sent before this agent took over; go back in the earlier conversation of /sessions", model.ErrInvalid)

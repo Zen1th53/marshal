@@ -64,13 +64,14 @@ func NoStrongModelReason(cause error) string {
 
 // UncheckedModelReason is what the owner reads when only the check of the model
 // he chose is missing, "" for any other cause. The command comes first: a screen
-// may show only the beginning.
+// may show only the beginning. It has no colon: a window that gets it from the
+// host as text shows only what follows the last one.
 func UncheckedModelReason(cause error) string {
 	var refusal *roleModelError
 	if !errors.As(cause, &refusal) || refusal.check == "" {
 		return ""
 	}
-	return RedactApprovalText("Run " + refusal.check + ", then try again: " + refusal.detail + ".")
+	return RedactApprovalText("Run " + refusal.check + ", then try again. This model is not checked yet.")
 }
 
 func modelChoicePause(pause *marshal.Pause, cause error) bool {
@@ -81,8 +82,7 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	if refusal.taskID != "" {
 		pause.TaskID = refusal.taskID
 	}
-	pause.Reason = RedactApprovalText(refusal.Error())
-	pause.Detail = RedactApprovalText(refusal.Error())
+	refusal.raiseRoleModel(pause)
 	pause.Resolutions = []string{refusal.resolution()}
 	return true
 }
@@ -126,8 +126,8 @@ func (r *Runtime) roleAuth(ctx context.Context, provider string) ProviderAuthSta
 				return AuthStatusSignedIn
 			}
 		}
-		if polling := r.pollingService.Load(); polling != nil {
-			q, _ := usage.DispatchQuota(polling.Quotas(), provider)
+		if quotas := r.limitReadings(ctx); quotas != nil {
+			q, _ := usage.DispatchQuota(quotas, provider)
 			if q.Known && !q.Stale && q.Err == "" && (q.From == "Claude subscription" || q.From == "agy /usage") {
 				return AuthStatusSignedIn
 			}

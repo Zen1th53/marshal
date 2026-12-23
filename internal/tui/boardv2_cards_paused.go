@@ -334,7 +334,7 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 		c.Will = willText(z.enter)
 	}
 	if run.Pause != nil && strings.HasPrefix(run.Pause.Reason, app.NoStrongModel) {
-		c.Cause = firstNonEmpty(z.detail, run.Pause.Reason)
+		c.Cause = run.Pause.Reason // whole, not its first line; the raw text is behind d
 	}
 	for _, t := range z.tasks {
 		c.Tasks = append(c.Tasks, w.pausedTask(p, t))

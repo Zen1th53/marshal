@@ -47,6 +47,7 @@ func (w *Workspace) observeHostedChat(h *hostChatView) {
 	h.Observe(app.HostChatObserver{
 		Surface:    surface,
 		TurnBegins: func(turn chattransport.Turn) func() { return w.hostedTurnBegins(h, turn) },
+		Allowed:    w.guardAllows,
 		AskClosed:  func(ask chattransport.PermissionAsk) { w.closeHostedAsk(h, ask) },
 		Unsent:     func(m hostlog.QueuedMessage) { w.hostedUnsent(h, m) },
 		Trouble:    func(text string) { w.hostedTrouble(h, text) },
@@ -244,12 +245,11 @@ func (w *Workspace) noteOldPendingChat(root string) {
 	if err := statepath.CheckPath(root, path); err != nil {
 		return
 	}
-	old, err := chattransport.Persisted(nil, path)
+	old, err := chattransport.OpenOutbox(path)
 	if err != nil {
 		w.RecordActivity("Marshal chat outbox: " + err.Error())
 		return
 	}
-	defer old.Close()
 	w.notePendingNativeChat(old)
 }
 

@@ -93,7 +93,10 @@ type SessionTranscriptRecord struct {
 	CutBy string
 	// Carried is a record of an earlier conversation, repeated here so that the
 	// owner sees it. The provider of this one was not there; see goOnFrom.
-	Carried    bool
+	Carried bool
+	// Own is of a turn that Marshal answered itself: an order of the owner that
+	// it carried out. No provider knows of it.
+	Own        bool
 	OtherModel bool                 // of a session: another model answers from here on
 	Usage      *chattransport.Usage // of a result; nil when it is not known
 	Shortened  bool                 // the end of the text was left out; of a tool result, the beginning of the output
@@ -116,7 +119,9 @@ type transcriptPayload struct {
 	State     TranscriptTurnState `json:"state,omitempty"`
 	CutBy     string              `json:"cut_by,omitempty"`
 	Carried   bool                `json:"carried,omitempty"`
-	At        *time.Time          `json:"at,omitempty"`       // of a carried or copied record: when it was said
+	Own       bool                `json:"own,omitempty"`      // Marshal's own turn; see RecordOrder
+	Notice    bool                `json:"notice,omitempty"`   // a notice of Marshal started the turn; its text is not here
+	At        *time.Time          `json:"at,omitempty"`       // of a carried or copied record or an own turn: when it was said
 	Pictures  int                 `json:"pictures,omitempty"` // of a carried turn
 	Left      int                 `json:"left,omitempty"`     // of a hand-over: turns the provider was not told
 	Event     string              `json:"event,omitempty"`
@@ -167,6 +172,17 @@ type SessionTranscript struct {
 	open       int    // queued and running turns
 	running    int
 	turns      map[string]*transcriptTurn
+	unsaid     *unsaidTurn // nil when no notice waits for the first words
+}
+
+// unsaidTurn is a turn that a notice of Marshal started and in which the agent
+// has said nothing yet. The notice is not for the owner, but the answer is: with
+// its first words the turn becomes visible, without the notice. One in which
+// nothing is said leaves nothing.
+type unsaidTurn struct {
+	id         string
+	generation uint64
+	began      time.Time
 }
 
 type transcriptTurn struct {
@@ -178,6 +194,8 @@ type transcriptTurn struct {
 	toolsLeft  bool            // the owner was told that later calls are left out
 	drafts     []*transcriptDraft
 	carried    bool
+	own        bool
+	notice     bool
 
 	began, spoke time.Time // zero when this host did not see it
 }
@@ -245,8 +263,8 @@ func ReadSessionTranscript(ctx context.Context, journal *hostlog.Store, cursor h
 // ran.
 //
 // A message that only waits in the outbox has no state here and must not be
-// recorded. Turns that Marshal sends itself are ignored. Recording the same
-// state twice changes nothing. A running turn whose outcome is lost is closed
+// recorded. A turn that Marshal starts itself becomes visible with its first
+// words; see unsaidTurn. Recording the same state twice changes nothing. A running turn whose outcome is lost is closed
 // by its caller with TranscriptInterrupted.
 func (s *SessionTranscript) RecordTurn(ctx context.Context, generation uint64, turn chattransport.Turn, state TranscriptTurnState) ([]SessionTranscriptRecord, error) {
 	return s.recordTurn(ctx, generation, turn, state, "")
@@ -258,12 +276,12 @@ func (s *SessionTranscript) CutTurn(ctx context.Context, generation uint64, turn
 	return s.recordTurn(ctx, generation, turn, TranscriptInterrupted, mode)
 }
 
-// said reports whether anything was said in this conversation itself.
+// said reports whether anything was said to the provider of this conversation.
 func (s *SessionTranscript) said() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.turns {
-		if !t.carried {
+		if !t.carried && !t.own {
 			return true
 		}
 	}
@@ -271,9 +289,6 @@ func (s *SessionTranscript) said() bool {
 }
 
 func (s *SessionTranscript) recordTurn(ctx context.Context, generation uint64, turn chattransport.Turn, state TranscriptTurnState, cutBy string) ([]SessionTranscriptRecord, error) {
-	if !turn.Owner {
-		return nil, nil
-	}
 	switch state {
 	case TranscriptQueued, TranscriptRunning, TranscriptRefused, TranscriptInterrupted:
 	default:
@@ -287,6 +302,13 @@ func (s *SessionTranscript) recordTurn(ctx context.Context, generation uint64, t
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	t := s.turns[turn.ID]
+	if t == nil && !turn.Owner {
+		s.unsaid = nil
+		if state == TranscriptRunning {
+			s.unsaid = &unsaidTurn{id: turn.ID, generation: generation, began: time.Now()}
+		}
+		return nil, nil
+	}
 	var entries []hostlog.TranscriptEntry
 	var stored transcriptPayload
 	if t == nil {
@@ -337,6 +359,42 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	begun, err := s.firstWords(ctx, id, o)
+	if err != nil {
+		return nil, err
+	}
+	records, err := s.observe(ctx, id, o)
+	return append(begun, records...), err
+}
+
+// firstWords makes the turn of a notice visible when the agent begins to answer
+// the owner in it. The caller holds mu.
+func (s *SessionTranscript) firstWords(ctx context.Context, id string, o chattransport.Observation) ([]SessionTranscriptRecord, error) {
+	u, e := s.unsaid, o.Event
+	if u == nil || id != u.id || o.Generation != u.generation || s.turns[id] != nil {
+		return nil, nil
+	}
+	switch e.Kind {
+	case chattransport.EventResult, chattransport.EventExit:
+		s.unsaid = nil
+		return nil, nil
+	case chattransport.EventText, chattransport.EventTextDelta:
+	default:
+		return nil, nil
+	}
+	if text, _ := s.mask(e.Text); e.IsError || strings.TrimSpace(text) == "" {
+		return nil, nil
+	}
+	begun, err := s.append(ctx, []hostlog.TranscriptEntry{transcriptEntry(transcriptPayload{Turn: id, State: TranscriptRunning, Notice: true}, u.generation, true)})
+	if err == nil {
+		s.turns[id].began, s.unsaid = u.began, nil
+	}
+	return begun, err
+}
+
+// observe is Observe for a turn whose beginning is recorded. The caller holds mu.
+func (s *SessionTranscript) observe(ctx context.Context, id string, o chattransport.Observation) ([]SessionTranscriptRecord, error) {
+	e := o.Event
 	t := s.turns[id]
 	running := t != nil && t.state == TranscriptRunning && t.generation == o.Generation
 	current := o.Generation >= s.generation
@@ -375,7 +433,11 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		}
 	case chattransport.EventError:
 		if e.Note != "" {
-			p.Note, p.Detail = e.Note, transcriptLine(s.mask, e.Text, transcriptNoteBytes)
+			limit := transcriptNoteBytes
+			if e.Note == control.NoteHelper {
+				limit = transcriptAddedBytes
+			}
+			p.Note, p.Detail = e.Note, transcriptLine(s.mask, e.Text, limit)
 			if !running && current {
 				// It is about the conversation. An error without a running turn
 				// would stop a display, and a session record does not.
@@ -401,7 +463,7 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		}
 	case chattransport.EventToolUse:
 		p.Tool, p.ToolName, p.Message = transcriptID(e.ToolID), transcriptName(e.ToolName), transcriptID(e.MessageID)
-		if shown {
+		if shown = shown && !t.notice; shown { // how the agent deals with a notice is not for the owner
 			_, known := t.tools[p.Tool]
 			shown = !known && len(t.tools) < transcriptTurnTools
 			leftOut = !shown && !known && !t.toolsLeft
@@ -490,9 +552,9 @@ func (s *SessionTranscript) apply(p transcriptPayload, generation uint64) {
 	if p.State != "" {
 		s.enter(p.Turn, p.State, generation)
 		t := s.turns[p.Turn]
-		t.carried = p.Carried
+		t.carried, t.own, t.notice = p.Carried, p.Own, p.Notice
 		if t.state == TranscriptQueued || t.state == TranscriptRunning {
-			t.stored = transcriptPayload{Text: p.Text, Shortened: p.Shortened}
+			t.stored = transcriptPayload{Text: p.Text, Shortened: p.Shortened, Notice: p.Notice}
 		}
 		return
 	}
@@ -801,12 +863,12 @@ func transcriptRecords(stored []hostlog.TranscriptRecord) ([]SessionTranscriptRe
 		if err != nil {
 			return nil, err
 		}
-		record := SessionTranscriptRecord{Session: r.Session, Seq: r.TranscriptSeq, Generation: r.Generation, At: r.At, State: p.State, CutBy: p.CutBy, Carried: p.Carried, OtherModel: p.NewModel, Shortened: p.Shortened}
+		record := SessionTranscriptRecord{Session: r.Session, Seq: r.TranscriptSeq, Generation: r.Generation, At: r.At, State: p.State, CutBy: p.CutBy, Carried: p.Carried, Own: p.Own, OtherModel: p.NewModel, Shortened: p.Shortened}
 		if p.At != nil {
 			record.At = *p.At
 		}
 		if p.State != "" {
-			record.Turn = chattransport.Turn{ID: p.Turn, Text: p.Text, Owner: true}
+			record.Turn = chattransport.Turn{ID: p.Turn, Text: p.Text, Owner: !p.Notice}
 		} else {
 			record.Event = chattransport.Event{
 				TurnID: p.Turn, Kind: chattransport.EventKind(p.Event), MessageID: p.Message, Text: p.Text,

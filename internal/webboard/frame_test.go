@@ -539,6 +539,7 @@ var retained = map[string]string{
 	"ThreadTurn.cut":                     "why an answer ends in the middle, in the conversation view",
 	"ThreadTurn.advice":                  "what the owner can do about a cut answer, in the conversation view",
 	"ThreadTurn.after":                   "where another provider went on and what it was told, in the conversation view",
+	"ThreadTurn.fromMarshal":             "no message of the owner started the turn, so the conversation view draws none",
 	"ThreadTurn.blocks":                  "ordered text and tool rows for the optional conversation view",
 	"Frame.firstUse":                     "optional readiness card pending browser integration",
 	"FirstUse.engines":                   "current dispatch readiness for the first-use card",
@@ -937,7 +938,6 @@ func TestConsoleFrameObligationCounts(t *testing.T) {
 		{vm.HomeFacts{}, `{"kind":"decision","remaining":1}`},
 		{vm.HomeFacts{OtherDecisions: 1}, `{"kind":"decision","remaining":2}`},
 		{vm.HomeFacts{OtherDecisions: 1, UnknownOverlap: true}, `{"kind":"decision"}`},
-		{vm.HomeFacts{BlockedChatAside: true}, `{"kind":"decision","remaining":2}`},
 		{vm.HomeFacts{AnswerPending: true, AnswerInLines: true}, `{"kind":"decision","remaining":0}`},
 	} {
 		b.Home = tc.home

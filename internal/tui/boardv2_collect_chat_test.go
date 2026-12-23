@@ -48,24 +48,7 @@ func TestCollectV2ChatRequestsAndState(t *testing.T) {
 		t.Fatalf("binding: %+v", c)
 	}
 
-	// A blocked delivery shows as the stage; a restart not yet rebound too.
-	w.noteChatOnce(chatQueuedOwnerInput)
-	w.noteChatOnce(chatQueuedOwnerInput)
-	b = vm.Board{}
-	w.collectV2Chat(&b)
-	if c.Bound && b.Chat.Stage != "waiting on your input" {
-		t.Fatalf("stage: %q", b.Chat.Stage)
-	}
-	n := 0
-	for _, note := range w.noteList() {
-		if note.Text == chatQueuedOwnerInput {
-			n++
-		}
-	}
-	if n != 1 {
-		t.Fatalf("repeated delivery note logged %d times", n)
-	}
-	w.chatDeliveryUnblocked()
+	// A restart not yet rebound shows as the stage.
 	w.chatRestarted()
 	b = vm.Board{}
 	w.collectV2Chat(&b)
@@ -83,37 +66,6 @@ func TestCollectV2ChatRequestsAndState(t *testing.T) {
 	(&Workspace{}).collectV2Chat(&b)
 	if b.Chat.Bound || b.Chat.Stage != "" || len(b.Requests) != 0 || b.Marshal.InputClear {
 		t.Fatalf("empty: %+v", b.Chat)
-	}
-}
-
-// Equal delivery notes are logged once per blockage, however often the
-// delivery is retried, and once more after it cleared.
-func TestNoteChatOnceLogsOncePerBlockage(t *testing.T) {
-	w := &Workspace{}
-	for range 5 {
-		w.noteChatOnce(chatQueuedOwnerInput)
-		w.RecordActivity("something else")
-	}
-	count := func() (n int) {
-		for _, note := range w.noteList() {
-			if note.Text == chatQueuedOwnerInput {
-				n++
-			}
-		}
-		return n
-	}
-	if count() != 1 {
-		t.Fatalf("logged %d times", count())
-	}
-	w.noteChatOnce(chatQueuedOwnerInput)
-	if w.noteList()[0].Text != chatQueuedOwnerInput || count() != 1 {
-		t.Fatal("repeat did not update the standing note")
-	}
-	w.chatDeliveryUnblocked()
-	w.RecordActivity("Marshal decision requested")
-	w.noteChatOnce(chatQueuedOwnerInput)
-	if count() != 2 {
-		t.Fatalf("new blockage not logged: %d", count())
 	}
 }
 

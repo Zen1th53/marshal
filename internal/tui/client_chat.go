@@ -212,23 +212,35 @@ func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 }
 
 func (c *clientChat) drawn(r control.JournalRecord) []chattransport.Event {
+	if r.Own {
+		return nil // no turn of the agent; the answer was a note here
+	}
 	id, text := string(r.Turn), string(r.Text)
 	switch r.State {
 	case "running":
-		turn := chattransport.Turn{ID: id, Text: text, Owner: nativeChatVisibleText(text) == text}
+		turn := chattransport.Turn{ID: id, Text: text, Owner: !r.FromMarshal && nativeChatVisibleText(text) == text}
 		c.mu.Lock()
 		c.turns[id] = turn
 		c.mu.Unlock()
 		return []chattransport.Event{{Kind: app.HostTurnBegan, TurnID: id, Text: text}}
 	case "refused", "interrupted":
-		if cut := vm.CutOffLine(r.CutBy); cut != "" {
+		cut := vm.CutOffLine(r.CutBy)
+		if r.FromMarshal {
+			cut = vm.CutOffWords(r.CutBy) // there is no message to send again
+		}
+		if cut != "" {
 			return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}, {Kind: chatNote, TurnID: id, Text: cut}}
 		}
 		return []chattransport.Event{{Kind: chattransport.EventResult, TurnID: id}}
 	}
 	e := chattransport.Event{Kind: chattransport.EventKind(r.Kind), TurnID: id, MessageID: string(r.Message), ToolID: string(r.Call), ToolName: r.Tool, Text: text, IsError: r.Failed}
 	if r.Note != "" && e.Kind != chattransport.EventToolUse {
-		return []chattransport.Event{{Kind: chatNote, TurnID: id, Text: string(r.Detail)}}
+		note := chattransport.Event{Kind: chatNote, TurnID: id, Text: string(r.Detail)}
+		switch r.Note {
+		case control.NoteAdded, control.NoteHelper:
+			note.Note = r.Note // stands below its turn; see chat.Entry.Kept
+		}
+		return []chattransport.Event{note}
 	}
 	switch e.Kind {
 	case chattransport.EventText, chattransport.EventTextDelta:

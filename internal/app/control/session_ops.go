@@ -598,6 +598,7 @@ var sessionOperations = func() map[string]sessionOperationSpec {
 	add(RunProviderCommand{}, inSession, once, message)
 	add(StopTurn{}, inSession, once, done)
 	add(AddToTurn{}, inSession, once, message)
+	add(NoteOrder{}, inSession, once, done)
 	add(FindFiles{}, inProject, repeatable, func(r SessionReply) bool { return r.Files != nil })
 	add(PutAttachment{}, inSession, once, func(r SessionReply) bool { return r.Attachment != nil })
 	add(LabelSession{}, inSession, once, done)
@@ -747,7 +748,15 @@ type JournalRecord struct {
 	CutBy string `json:",omitempty"`
 	// Carried is on a record that is repeated from an earlier conversation. The
 	// agent of this one knows nothing of it.
-	Carried    bool   `json:",omitempty"`
+	Carried bool `json:",omitempty"`
+	// Own is on every record of a turn that Marshal answered itself; see
+	// NoteOrder. The agent of the conversation knows nothing of it.
+	Own bool `json:",omitempty"`
+	// FromMarshal is on the State records of a turn that a notice of Marshal
+	// started. What the agent says in it is for the owner; the notice is not,
+	// so Text is empty.
+	FromMarshal bool `json:",omitempty"`
+
 	Kind       string `json:",omitempty"` // text, text_delta (a part of a text), tool_use, tool_result, result, error, exit, session (nothing to show), thinking, plan
 	Message    Ref    `json:",omitempty"`
 	Call       Ref    `json:",omitempty"` // the tool call

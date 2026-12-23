@@ -22,6 +22,8 @@ const (
 	NoteWarning   = "warning"
 	NoteRetry     = "retry"
 	NoteCompacted = "compacted"
+	NoteAdded     = "added"
+	NoteHelper    = "helper"
 )
 
 // TurnFigures is what one turn took and who answered it. Everything here can be

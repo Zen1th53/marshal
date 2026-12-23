@@ -744,7 +744,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if v.planning || v.goalGiven {
 		v.milestone = w.milestone.Load()
 	}
-	if r, ok := w.executionReadiness(); ok && r.Blocker != "" {
+	if r, ok := w.executionReadiness(); ok && r.Blocker != "" && w.limitAsked(r) == limitNotAsked {
 		v.readinessWaits = true
 	}
 	v.manualWaits = len(manualInboxAsks(p.run, w.manualTurnNow(p.RunID, p.run, v)))
