@@ -115,6 +115,8 @@ var excluded = map[string]bool{
 	"Board.ManualAttemptRunning": true,
 	// The original Marshal wire type omits this. Console maps it separately.
 	"Marshal.LimitsStale": true,
+	// The browser gets the notice as the last words of the block's text.
+	"ThreadBlock.ReplyCut": true,
 	// Home selection and row provenance only inform the projection.
 	// These two sources project into the selected Attention only.
 	"Board.OwnerTurn":           true,

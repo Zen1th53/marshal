@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/verification"
 )
 
@@ -158,5 +159,25 @@ func TestPausedRunCanBeClosedWithoutDelivery(t *testing.T) {
 	}
 	if _, _, err := s.CloseUndelivered(ctx, "run"); err == nil {
 		t.Fatal("a closed run cannot be closed again")
+	}
+}
+
+func TestCheckerIdentityPauseNeedsOwner(t *testing.T) {
+	s, _ := checkFailoverFixture(t, "claude")
+	ctx := t.Context()
+	run, rev, err := s.load(ctx, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause := &checkerIdentityError{"codex", "Codex did not confirm which model answered."}
+	if !errors.Is(s.pauseUnavailableVerifier(ctx, "run", run, rev, cause), cause) {
+		t.Fatal("lost refusal")
+	}
+	run, _, err = s.load(ctx, "run")
+	if err != nil || run.Pause == nil || run.Pause.UnidentifiedChecker != "codex" || run.Pause.Reason != cause.reason || run.FinalCheckOverride() != nil {
+		t.Fatal(run.Pause, err)
+	}
+	if err := s.ChooseRetryChecker(ctx, "run", run.Pause.NoticeID, "claude"); !errors.Is(err, model.ErrUnauthorized) {
+		t.Fatal(err)
 	}
 }

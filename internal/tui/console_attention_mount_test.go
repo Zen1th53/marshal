@@ -207,3 +207,72 @@ func TestConsoleAttentionMountEvidence(t *testing.T) {
 		t.Fatal("evidence survived a changed tree")
 	}
 }
+
+func TestConsoleAttentionToolReason(t *testing.T) {
+	for _, click := range []bool{true, false} {
+		w := consoleStatusWorkspace(t)
+		req := permission.Request{Kind: app.MarshalToolPermissionKind, Object: "read", Who: "Marshal", SourceOccurrence: "first"}
+		w.permissions.inbox = []permission.Request{req}
+		c := newConsoleStatus("owner")
+		c.focus = &consoleFocus{keys: !click}
+		c.keys = !click
+		w.palette.consoleStatus = c
+		var hits []boardHit
+		frame := w.paintHome(boardVisual{theme: w.theme, hits: &hits}, 80, 24)
+		var button boardHit
+		for _, h := range hits {
+			if h.kind == hitToolReason {
+				button = h
+			}
+		}
+		if !strings.Contains(StripANSI(frame[button.row]), "Deny with a reason") {
+			t.Fatal(StripANSI(strings.Join(frame, "\n")))
+		}
+		if click {
+			w.boardHits.set(hits)
+			event := KeyEvent{Type: KeyMouse, MouseRow: button.row + 1, MouseColumn: button.x0 + 1}
+			w.handleTerminalKey(t.Context(), event)
+			event.MouseRelease = true
+			w.handleTerminalKey(t.Context(), event)
+		} else {
+			statusPress(t, w, "r")
+		}
+		text := StripANSI(strings.Join(w.paintHome(boardVisual{theme: w.theme}, 80, 24), "\n"))
+		if !strings.Contains(text, "Reason then Enter") || len(w.boardInbox()) != 1 {
+			t.Fatal(text)
+		}
+	}
+}
+
+func TestUnreviewedMouseTargets(t *testing.T) {
+	w := typingWorkspace(t)
+	defer w.Close()
+	task := &w.state.Marshal.run.Tasks[0]
+	task.ResultCommit = "result"
+	task.ReviewWait = &marshal.ReviewWait{Commit: "result", Attempt: app.MarshalReviewAttempt(*task), Provider: "codex", Reason: "could not run: exit status 1"}
+	c := mountTestAttention(w)
+	for _, keys := range []bool{true, false} {
+		c.keys = keys
+		var hits []boardHit
+		lines := w.paintHome(boardVisual{theme: w.theme, hits: &hits}, 120, 40)
+		count := 0
+		for _, h := range hits {
+			if h.review == nil {
+				continue
+			}
+			count++
+			if !strings.Contains(StripANSI(lines[h.row]), h.review.Choice.Label) {
+				t.Fatalf("wrong button %v on %s", h, lines[h.row])
+			}
+			saved := task.ReviewWait
+			task.ReviewWait = nil
+			if !c.attention.submit(*h.review).Stale {
+				t.Fatal("old click still works")
+			}
+			task.ReviewWait = saved
+		}
+		if count < 2 {
+			t.Fatalf("no review buttons %d: %s", count, strings.Join(lines, "\n"))
+		}
+	}
+}

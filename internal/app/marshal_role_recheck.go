@@ -14,10 +14,15 @@ import (
 )
 
 func (s *MarshalService) currentRoleProfile(ctx context.Context, provider string, p *model.HarnessProfile) bool {
-	if p == nil || p.MarshalVersion != buildversion.Version || p.ExpiresAt.IsZero() || p.ProbedAt.After(s.clock()) || strings.TrimSpace(p.DefaultModel) == "" {
+	if !s.roleProfileReady(p) {
 		return false
 	}
 	return harness.AssessGovernance(*p, installedCLIVersion(ctx, provider), s.clock()).Governed()
+}
+
+func (s *MarshalService) roleProfileReady(p *model.HarnessProfile) bool {
+	return p != nil && p.MarshalVersion == buildversion.Version && !p.ExpiresAt.IsZero() &&
+		!p.ProbedAt.After(s.clock()) && strings.TrimSpace(p.DefaultModel) != ""
 }
 
 // plansWithNativeAgy reports whether agy may plan on its native check. Where

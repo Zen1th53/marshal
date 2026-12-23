@@ -4,14 +4,17 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
-// The Console takes a click on the mode or a recovery answer directly.
-// An inbox action still opens the same confirmation its key opens.
+// The Console takes a click on the mode, a recovery answer or an action of the
+// rework card directly. An inbox action still opens the same confirmation its
+// key opens.
 
 // boardHitKind is what a click on a region reaches.
 type boardHitKind string
@@ -19,6 +22,8 @@ type boardHitKind string
 const (
 	hitConsoleAnswer boardHitKind = "console-answer"
 	hitConsoleMode   boardHitKind = "console-mode"
+	hitRework        boardHitKind = "rework"
+	hitReviewChoice  boardHitKind = "review-choice"
 	hitTask          boardHitKind = "task"  // a task row: select, then inspect
 	hitLane          boardHitKind = "lane"  // a lane row or chip: focus, then show
 	hitChip          boardHitKind = "chip"  // a header chip: its view
@@ -65,7 +70,8 @@ const (
 	// hitAction is a button a painter draws for a registry action
 	// (board_keymap.go): its id is the action's ID, and a click runs that
 	// action the way its key would.
-	hitAction boardHitKind = "action"
+	hitAction     boardHitKind = "action"
+	hitToolReason boardHitKind = "tool-reason"
 	// hitPaletteRow is a visible row of the command palette (palette.go):
 	// its id is the row's index in cp.filtered. A first click selects it, a
 	// click on the selected row runs it exactly as Enter does.
@@ -75,6 +81,7 @@ const (
 // boardHit is one clickable region of the last Board paint: frame row and
 // the cells [x0, x1), both from zero.
 type boardHit struct {
+	review      *console.AttentionAnswer
 	row, x0, x1 int
 	kind        boardHitKind
 	id          string // task id, lane worker, chip name, inbox request key
@@ -158,6 +165,37 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 		return true
 	}
 	h, ok := w.boardHits.at(event.MouseRow-1, event.MouseColumn-1)
+	if ok && h.kind == hitToolReason {
+		if c := w.mountedConsole(); c != nil && c.focus != nil && w.consoleShownFree() && !w.consoleAsking() && !w.inboxView.Confirming() {
+			a := &c.attention
+			a.sync(c.focused, event)
+			if a.dock.FocusReason(h.id) {
+				w.consoleTakeKeys(ctx, c)
+				c.focused = true
+				w.requestRepaint()
+			}
+		}
+		return true
+	}
+	if ok && h.kind == hitRework {
+		if c := w.homeConsoleStatus(); c != nil && c == w.consoleMount && w.consoleShownFree() {
+			a := &c.attention
+			if key, ok := strings.CutPrefix(h.id, a.drawn.Revision+":"); ok {
+				a.event = event
+				a.dock.ClickRework(a.drawn, key)
+			}
+		}
+		return true
+	}
+	if ok && h.kind == hitReviewChoice && h.review != nil {
+		c := w.homeConsoleStatus()
+		if c != nil && c.actor == "owner" && c == w.consoleMount && w.consoleShownFree() && !w.consoleAsking() && !w.inboxView.Confirming() && c.attention.dock.Target() == h.review.ID && c.attention.dock.Offers(h.review.Choice.Key) {
+			if result := c.attention.submit(*h.review); result.Feedback != "" {
+				w.memoryAnswer(result.Feedback, true)
+			}
+		}
+		return true
+	}
 	// The hint bar's lead for the confirmation, picker or composer that has
 	// the keyboard is that owner's own key (board_hints.go); it acts even
 	// where every other click is held back below.

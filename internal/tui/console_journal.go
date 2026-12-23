@@ -536,6 +536,7 @@ func journalThreadRecord(session string, r control.JournalRecord) vm.ThreadRecor
 	e := chattransport.Event{Kind: chattransport.EventKind(r.Kind), TurnID: string(r.Turn), MessageID: string(r.Message), ToolID: string(r.Call), Text: string(r.Text), IsError: r.Failed}
 	switch e.Kind {
 	case chattransport.EventText, chattransport.EventTextDelta:
+		out.ReplyCut = r.Shortened
 		if e.Text == "" || e.IsError {
 			e = chattransport.Event{Kind: chattransport.EventSession}
 		}

@@ -336,6 +336,10 @@ func (w *Workspace) askPauseContinue(event KeyEvent, z v2Pause, act func()) {
 
 // handleV2PauseKey handles recovery, details and the Stop confirmation.
 func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
+	if event.Type == KeyRune && !event.Burst && !w.boardUI.decisionStop && z.checkers[string(event.Rune)] != "" {
+		w.runPauseAction("pause/check-"+string(event.Rune), z)
+		return true
+	}
 	if ui := &w.boardUI; ui.decisionStop {
 		ui.decisionStop = false
 		// Only a deliberate Enter stops the run: not x again (a held key
@@ -502,7 +506,7 @@ func (w *Workspace) armRunStop(event KeyEvent, z v2Pause) {
 // Web Board's stop comes here only after its own confirmation.
 func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	ctx := w.workers.context()
-	if w.attachedWindow() && (op == "pause/keep" || op == "pause/continue" || op == "pause/wait" || op == "pause/stop") {
+	if w.attachedWindow() && (strings.HasPrefix(op, "pause/check-") || op == "pause/keep" || op == "pause/continue" || op == "pause/wait" || op == "pause/stop") {
 		if text, err, handled := w.pressPauseInHost(op, z); err != nil {
 			w.sayHostPressFailed(err)
 			return true
@@ -512,6 +516,13 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 			}
 			return true
 		}
+	}
+	if strings.HasPrefix(op, "pause/check-") {
+		if err := w.choosePauseChecker(ctx, z, op); err != nil {
+			w.memoryAnswer(err.Error(), true)
+			return true
+		}
+		op = "pause/continue"
 	}
 	switch op {
 	case "pause/keep":
@@ -534,6 +545,11 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 		} else {
 			w.memoryAnswer(text, false)
 		}
+	case "pause/change":
+		if z.card.Kind != pauseRework {
+			return false
+		}
+		w.openSay()
 	case "pause/continue":
 		// The Web's press has no owner in its context yet, the terminal's has.
 		if owner, err := w.manualOwner(ctx); err == nil {
@@ -550,6 +566,8 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	case "pause/details":
 		if z.detail == "" {
 			w.memoryAnswer("No raw error was recorded for this stop.", false)
+		} else if z.card.Kind == pauseRework {
+			w.memoryAnswer(z.detail, false)
 		} else {
 			w.memoryAnswer("Raw error: "+z.detail, true)
 		}
@@ -563,6 +581,21 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 		return false
 	}
 	return true
+}
+
+func (w *Workspace) choosePauseChecker(ctx context.Context, z v2Pause, op string) error {
+	p := z.checkers[strings.TrimPrefix(op, "pause/check-")]
+	if p == "" || isAutomaticProposalContext(ctx) || z.cause != pauseFinalCheck || z.deliverAnyway {
+		return errCardGone
+	}
+	owner, err := w.manualOwner(ctx)
+	if err != nil {
+		return err
+	}
+	if err = w.runtime.Marshal().ChooseRetryChecker(owner, z.runID, z.noticeID, p); err != nil {
+		return errCardGone
+	}
+	return nil
 }
 
 func (w *Workspace) dropPausedTask(ctx context.Context, z v2Pause) (string, error) {
@@ -588,6 +621,15 @@ func (w *Workspace) actOnPause(ctx context.Context, z v2Pause) {
 	if z.wait {
 		w.armQuotaResume(context.Background(), z.until)
 		w.memoryAnswer("No provider has limit left yet: the run resumes as soon as one has, the work stays saved.", false)
+		return
+	}
+	if z.needsReworkPlan() {
+		text, err := w.continueRework(ctx, z)
+		if err != nil {
+			w.setOutput(err.Error(), true)
+		} else {
+			w.setOutput(text, false)
+		}
 		return
 	}
 	w.actOnStop(pauseContinueContext(ctx, z), z.enter)

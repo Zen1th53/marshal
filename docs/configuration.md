@@ -93,7 +93,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 |---|---|---|---|---|
 | `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
 | `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room. |
-| `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
+| `final-provider` | any, codex, claude, opencode, agy | `any` | to the next final check, including a retry in this run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal` | next run | Approved and running settings keep their snapshot. |
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
 | `cross-review` | required, off | `required` | next run | Controls optional independent hand-in cross-review for upcoming runs. Omission is recorded per attempt; mandatory architecture verdicts remain required. |
@@ -142,7 +142,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 |---|---|---|---|---|
 | `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
 | `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room. |
-| `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
+| `final-provider` | any, codex, claude, opencode, agy | `any` | to the next final check, including a retry in this run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal-then-user` | next run | Approved and running settings keep their snapshot. |
 | `control` | free, strict | `free` | next run | Approved and running settings keep their snapshot. |
 | `cross-review` | required, off | `required` | this build | Locked: review policy is locked in this edition. Approved and running settings keep their snapshot. |

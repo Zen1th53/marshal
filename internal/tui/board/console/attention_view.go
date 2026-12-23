@@ -66,6 +66,8 @@ func (a *Attention) Render(v ThreadView) []string {
 	a.shown = false
 	a.painted = nil
 	a.optionRow = -1
+	a.ReasonRow = 0
+	a.reworkRows = nil
 	defer func() {
 		if !a.shown && !a.input.WantsText() {
 			a.cancel()
@@ -114,7 +116,10 @@ func (a *Attention) Render(v ThreadView) []string {
 		if a.Aside && left >= 0 || left >= attentionDiffLeast {
 			// The whole card stays in sight, and the diff has a frame of its own.
 			a.shown = a.current().Card.Title != ""
-			out = append(out, v.frame("  ", title, append(append(body, threadRow{}), foot...), width, false)...)
+			if a.optionRow >= 0 {
+				a.optionRow += len(out) + len(body) + 2
+			}
+			out = append(out, v.frame("  ", title, append(append(body, threadRow{}), foot...), width, false, false)...)
 			if !a.Aside {
 				out = append(out, a.diffFrame(v, left)...)
 			}
@@ -140,9 +145,17 @@ func (a *Attention) Render(v ThreadView) []string {
 		if a.optionRow >= 0 {
 			a.optionRow += len(out) + 1 + len(rows)
 		}
+		for i, r := range foot {
+			if (r.text == "r" || r.text == "tab r") && a.Offers("r") {
+				a.ReasonRow = len(out) + 2 + len(rows) + i
+			}
+		}
+		for i := range a.reworkRows {
+			a.reworkRows[i].Row += len(out) + 1 + len(rows)
+		}
 		rows = append(rows, foot...)
 	}
-	return append(out, v.frame("  ", title, rows, width, a.limit > 0)...)
+	return append(out, v.frame("  ", title, rows, width, a.limit > 0, len(a.reworkRows) > 0)...)
 }
 
 // attentionDiffLeast is the least height of the diff's own frame: its border,
@@ -182,7 +195,7 @@ func (a *Attention) diffFrame(v ThreadView, rows int) []string {
 	body := a.diffBody(v, width, false)
 	a.scroll(len(body), rows-3)
 	lines := append(slices.Clone(body[a.offset:min(len(body), a.offset+a.page)]), a.diffKeys(false))
-	return v.frame("", threadRow{text: a.diffName(v, width), tone: threadPrompt}, lines, width, a.limit > 0)
+	return v.frame("", threadRow{text: a.diffName(v, width), tone: threadPrompt}, lines, width, a.limit > 0, false)
 }
 
 // diffKeys are the keys that work on the open diff now. While a note or an
@@ -222,7 +235,7 @@ func (v ThreadView) cells(r threadRow, width int) string {
 }
 
 // frame is a box around rows of width cells, with margin at its left.
-func (v ThreadView) frame(margin string, title threadRow, rows []threadRow, width int, more bool) []string {
+func (v ThreadView) frame(margin string, title threadRow, rows []threadRow, width int, more, rework bool) []string {
 	bar, side := v.glyph("─", "-"), v.glyph("│", "|")
 	head := v.fit(title.text, width-1)
 	out := []string{v.tinted(margin+v.glyph("┌", "+")+bar+" ", threadDim) + v.tinted(head, title.tone) +
@@ -233,6 +246,9 @@ func (v ThreadView) frame(margin string, title threadRow, rows []threadRow, widt
 	scroll := ""
 	if more {
 		scroll = " j/k more "
+		if rework {
+			scroll = " up/down "
+		}
 	}
 	return append(out, v.tinted(margin+v.glyph("└", "+")+strings.Repeat(bar, width+2-len(scroll))+scroll+v.glyph("┘", "+"), threadDim))
 }
@@ -344,6 +360,11 @@ func (a *Attention) body(v ThreadView, width int) []threadRow {
 func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	var rows []threadRow
 	add := func(s string, t threadTone) { rows = append(rows, threadRow{text: s, tone: t}) }
+	record := func(k string, text string) {
+		if uniseg.StringWidth(text) <= width {
+			a.reworkRows = append(a.reworkRows, ReworkRow{Row: len(rows), Width: uniseg.StringWidth(text), Key: k})
+		}
+	}
 	key := func(k, does string) {
 		rows = append(rows, threadRow{text: k, tone: threadAccent, suffix: " " + does})
 	}
@@ -367,15 +388,27 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 		return rows
 	}
 	if a.choice.ID != "" {
+		if a.choice.ID == "pause.rework" {
+			record("enter", "enter "+attentionText(a.choice.Label))
+		}
 		add("enter "+attentionText(a.choice.Label)+"  esc cancel", threadAccent)
 		return rows
 	}
 	options := a.options()
-	a.painted = options
+	a.painted = nil
 	if !a.keys && v.Asking {
 		return rows
 	}
+	a.painted = options
+	a.optionRow = len(rows)
 	where := attentionText(a.current().Where)
+	option := func(o attentionOption, tab string) {
+		k, label := o.words(tab)
+		if o.choice.ID == "pause.rework" {
+			record(o.key, k+" "+label)
+		}
+		key(k, label)
+	}
 	if !a.keys {
 		if where != "" {
 			l := ThreadLayout{view: ThreadView{Cols: width + 2}}
@@ -398,7 +431,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 			if o.numbered() {
 				tab = ""
 			}
-			key(o.words(tab))
+			option(o, tab)
 		}
 		if slices.ContainsFunc(options, attentionOption.numbered) {
 			add("type the number, then enter", threadDim)
@@ -410,7 +443,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	}
 	a.optionRow = len(rows)
 	for _, o := range options {
-		key(o.words(""))
+		option(o, "")
 	}
 	if where != "" {
 		l := ThreadLayout{view: ThreadView{Cols: width + 2}}
@@ -436,7 +469,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 // comes before a key that works only in KEYS.
 func (o attentionOption) words(tab string) (key, does string) {
 	does = attentionText(o.choice.Label)
-	if o.now || o.key >= "1" && o.key <= "9" {
+	if o.action == 'r' && o.key == "r" || o.now || o.numbered() {
 		return tab + o.key, does
 	}
 	return tab + o.key + " enter", does

@@ -758,7 +758,7 @@ func (w *Workspace) pressPauseInHost(op string, z v2Pause) (text string, err err
 	if op == "pause/details" {
 		return "", nil, false
 	}
-	if op == "pause/continue" && !z.wait && z.enter.action == marshal.PauseUsePlan && z.enter.amendment.PlanID == "" && z.enter.code != marshal.CodePlanCheckFix {
+	if op == "pause/continue" && z.card.Kind != pauseRework && !z.wait && z.enter.action == marshal.PauseUsePlan && z.enter.amendment.PlanID == "" && z.enter.code != marshal.CodePlanCheckFix {
 		return "", nil, false // opens the line to the Marshal
 	}
 	text, err = w.pressInHost(hostCardPress{Kind: pressPause, Choice: op, Revision: pauseRevision(z)})

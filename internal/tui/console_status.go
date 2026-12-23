@@ -586,6 +586,25 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 					}
 				})
 			}
+			if row := a.dock.ReasonRow; row > 0 && !home.Asking && a.dock.Target().Kind == decisionInbox {
+				v.hit(boardHit{kind: hitToolReason, id: a.dock.Target().Revision,
+					row: conversationEnd(lines) + len(a.warning) + row - 1, x0: 4, x1: home.Cols - 2})
+			}
+			if !status.Open && !asking && len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				for _, hit := range a.dock.ReworkRows() {
+					v.hit(boardHit{row: start + hit.Row, x0: 4, x1: 4 + hit.Width, kind: hitRework, id: a.drawn.Revision + ":" + hit.Key})
+				}
+			}
+			if !home.Asking && len(lines) >= 3 && c.actor == "owner" {
+				top := conversationEnd(lines) + len(a.warning)
+				a.dock.ReviewButtons(func(row, width int, answer console.AttentionAnswer) {
+					hit := answer
+					if width <= view.Cols-6 {
+						v.hit(boardHit{kind: hitReviewChoice, row: top + row, x0: 4, x1: 4 + width, review: &hit})
+					}
+				})
+			}
 			lines = afterConversation(lines, card)
 		}
 		if len(card) == 0 {
