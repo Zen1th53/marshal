@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"testing"
 	"time"
 
@@ -84,10 +85,7 @@ func TestRunTakenOutOfALimitPauseIsNotTheOwner(t *testing.T) {
 	if err := s.save(t.Context(), "run", run, rev); err != nil {
 		t.Fatal(err)
 	}
-	now := time.Now()
-	s.now = func() time.Time { return now }
-	reset := now.Add(time.Minute)
-	markProviderUnavailable("codex", reset)
+	markProviderUnavailable("codex", time.Now().Add(time.Minute))
 	worker := &ownerSeenDriver{extremeMockDriver{mode: marshal.Governed}, make(chan bool, 1)}
 	s.GovernedDrivers = map[string]driver.Driver{"codex": worker}
 	s.Drivers = s.GovernedDrivers
@@ -95,10 +93,17 @@ func TestRunTakenOutOfALimitPauseIsNotTheOwner(t *testing.T) {
 		t.Fatal("a worker started at its limit")
 	}
 	assertProviderLimitPause(t, mustSnapshot(t, s, "run"))
-	now = reset.Add(time.Second)
+	ResetProviderCooldowns() // the limit has lifted
 	s.QuotaLeft = func(provider string) (int, bool) { return 100, provider == "codex" }
-	owner, err := auth.LocalOwner(t.TempDir(), "project")
+	state := t.TempDir()
+	if err := os.Chmod(state, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	owner, err := auth.LocalOwner(state, "project")
 	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.BindMarshal("run", s); err != nil {
 		t.Fatal(err)
 	}
 	h.recoverLimitPauses(owner.Context(t.Context()))
@@ -108,6 +113,6 @@ func TestRunTakenOutOfALimitPauseIsNotTheOwner(t *testing.T) {
 			t.Fatal("the run went on with the owner's identity")
 		}
 	case <-time.After(15 * time.Second):
-		t.Fatalf("the run did not go on: %+v", mustSnapshot(t, s, "run"))
+		t.Fatalf("the run did not go on: %+v", mustSnapshot(t, s, "run").Pause)
 	}
 }

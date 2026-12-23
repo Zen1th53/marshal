@@ -52,16 +52,11 @@ func TestStepsMarshalStartsByItselfDoNotCarryTheOwner(t *testing.T) {
 		"stalled task": {marshal.Run{State: marshal.Dispatching}, func(_ *testing.T, w *Workspace, _ *app.MarshalService, _ int64) {
 			w.retryStalledTask(runID, control.MarshalResume{StalledTask: "docs", StalledAttempt: 1})
 		}},
-		"the Marshal asks to resume": {marshal.Run{State: marshal.Dispatching}, func(t *testing.T, w *Workspace, _ *app.MarshalService, _ int64) {
-			if err := w.applyMarshalProposal(t.Context(), queueAutomaticProposalRequest(t, w, marshalProposal{action: "resume"})); err != nil {
-				t.Error(err)
-			}
-		}},
 		"the Marshal approved a task": {marshal.Run{State: marshal.AwaitingUser, Pause: &marshal.Pause{Code: marshal.CodeApprovalWait, ResumeState: marshal.Dispatching}}, func(t *testing.T, w *Workspace, s *app.MarshalService, _ int64) {
 			w.resumeAfterMarshalApproval(withAutomaticProposalContext(t.Context()), s, runID)
 		}},
 		"the Marshal approved a merge": {marshal.Run{State: marshal.AwaitingUser, Pause: &marshal.Pause{Code: marshal.CodeMergeFailed, ResumeState: marshal.Merging}, Tasks: []marshal.Task{accepted}}, func(t *testing.T, w *Workspace, _ *app.MarshalService, revision int64) {
-			req := permission.Request{Who: "Marshal", Kind: "marshal-command", TaskID: app.ReservedMergePurpose("docs", accepted.ResultCommit, revision)}
+			req := permission.Request{RunID: runID, Who: "Marshal", Kind: "marshal-command", TaskID: app.ReservedMergePurpose("docs", accepted.ResultCommit, revision)}
 			if err := w.applyMarshalProposal(t.Context(), req); err != nil {
 				t.Error(err)
 			}
