@@ -193,7 +193,7 @@ func (w *Workspace) consoleKeyRows(c *consoleStatus, b vm.Board) []console.ListR
 	add(true, "ctrl k", "functions")
 	add(true, "1-9", "answer what waits on you")
 	add(true, "y enter", "approve what waits")
-	add(owner && b.Top.WorkMode == "auto", "s", "stop or continue")
+	add(owner && b.Top.WorkMode == "auto" && c.attention.dock.Target().Kind != decisionRequirements, "s", "stop or continue")
 	add(true, "ctrl x", "twice: stop the work")
 	add(owner, "j / k", "scroll")
 	add(true, "esc", "close what is open")
@@ -279,9 +279,11 @@ func (w *Workspace) consoleKey(ctx context.Context, c *consoleStatus, event KeyE
 }
 
 // consoleStopKey is s in Auto: it stops the run, after a question, or
-// continues what stands still. It reports false when there is neither.
+// continues what stands still, also while a card waits. It reports false when
+// there is neither, and for the requirements, whose own s types a correction.
 func (w *Workspace) consoleStopKey(c *consoleStatus, event KeyEvent) bool {
-	if c.actor != "owner" || w.consolePanelSession() != c {
+	card := c.attention.dock.Target()
+	if c.actor != "owner" || !w.consoleKeysHere(c) || card.Kind == decisionRequirements {
 		return false
 	}
 	b := w.boardV2()
@@ -300,6 +302,21 @@ func (w *Workspace) consoleStopKey(c *consoleStatus, event KeyEvent) bool {
 	w.settleKey(event, func() {
 		if command == "/stop" {
 			w.askPaletteStop(event, PaletteAction{Command: command})
+			return
+		}
+		if c.attention.dock.Holds(func(kind string) bool { return kind == waitsPause }) {
+			// Going on is an answer to the pause's card, given as with its own key:
+			// Enter confirms it. The key was meant for the card on screen then.
+			if c.attention.dock.Target() != card {
+				w.setOutput("The card on screen has changed. Nothing was done; read it, then press the key again.", false)
+			} else if card.Kind == waitsPause && c.attention.dock.Offers("y") {
+				event.Rune = 'y'
+				c.attention.handleFocused(event)
+			} else if card.Kind == waitsPause {
+				w.setOutput("The run is paused. The waiting card says what it needs.", false)
+			} else {
+				w.setOutput("The run is paused. Press the right arrow until its card shows, then the key on it.", false)
+			}
 			return
 		}
 		for _, a := range w.registryPaletteActions() {

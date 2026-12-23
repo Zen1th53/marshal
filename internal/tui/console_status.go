@@ -650,13 +650,17 @@ func (c *consoleStatus) panelsBeside() bool {
 }
 
 func (w *Workspace) consolePanelSession() *consoleStatus {
-	c := w.homeConsoleStatus()
-	if c == nil || c != w.consoleMount || c.focus == nil || !c.focus.keys || !c.keys ||
-		c.editor.Open || c.attention.arm.armed || !c.panelsBeside() ||
-		w.composing() || !w.consoleKeysFree() || !w.consoleBehindMenu() {
-		return nil
+	if c := w.homeConsoleStatus(); c != nil && w.consoleKeysHere(c) && c.panelsBeside() {
+		return c
 	}
-	return c
+	return nil
+}
+
+// consoleKeysHere reports whether single keys go to c now, whatever card waits.
+func (w *Workspace) consoleKeysHere(c *consoleStatus) bool {
+	return c == w.homeConsoleStatus() && c == w.consoleMount && c.focus != nil && c.focus.keys && c.keys &&
+		!c.editor.Open && !c.attention.arm.armed &&
+		!w.composing() && w.consoleKeysFree() && w.consoleBehindMenu()
 }
 
 func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool {
