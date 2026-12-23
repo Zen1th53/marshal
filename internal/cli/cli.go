@@ -188,7 +188,10 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 		}
 	}
 	if !c.reopened && !c.machineFacing(args) && startsSession(args) {
-		if !startsControlCenter(args) {
+		if startsControlCenter(args) {
+			// The Board asks about a crash itself; it only has to be known.
+			importCrashes()
+		} else {
 			c.crashNotices(ctx)
 		}
 		c.startCrashReports(ctx, crashReports, args)

@@ -136,7 +136,9 @@ func (w *Workspace) chooseCrashReports(ctx context.Context, choice crashsend.Cho
 		}
 		w.requestRepaint()
 	}
-	if !w.startBackground(ctx, func(ctx context.Context) { run(ctx, true) }) {
+	// The answer of an attached window comes with the context of its command,
+	// which ends with this call; the report is still to be sent then.
+	if !w.startBackground(context.WithoutCancel(ctx), func(ctx context.Context) { run(ctx, true) }) {
 		// Closing: the choice is saved; the queue is sent at the next start.
 		run(ctx, false)
 	}

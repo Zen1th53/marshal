@@ -2026,6 +2026,7 @@ const directWorkerBlock = `\s*blocked(?:\s+(?:by|on|because)\b|\s*:|[.!?]?\s*$)`
 
 var (
 	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t\n]+`)
+	workerListPoint   = regexp.MustCompile(`^(?:[-*•+]|[0-9]{1,3}[.)]) `)
 	// A direct stop or inability to perform the task outweighs a
 	// first-person observation about an unrelated issue.
 	// Match "Blocked by ..." or a status label at the sentence start,
@@ -2094,28 +2095,21 @@ func workerBlocker(h marshal.HandIn, topic *regexp.Regexp) string {
 		if marshal.ManualSafeguardsOptional {
 			claim = redaction.Private(claim)
 		}
-		if topic == workerTaskBlock && strings.Contains(claim, "\n") {
-			// As in RedactApprovalText, mask the entire claim before splitting
-			// so a credential spanning lines cannot reach the preview.
-			claim = redaction.RedactAll(redaction.StripDiagnosticControls(strings.ReplaceAll(claim, "\r", " ")))
-			lines := strings.Split(claim, "\n")
-			for i, line := range lines {
-				lines[i] = strings.Join(strings.Fields(line), " ")
-			}
-			claim = strings.Join(lines, "\n")
-		} else {
-			claim = RedactApprovalText(claim)
-		}
+		// As in RedactApprovalText, mask the entire claim before splitting so
+		// a credential spanning lines cannot reach the preview.
+		claim = redaction.RedactAll(redaction.StripDiagnosticControls(strings.ReplaceAll(claim, "\r", " ")))
 		if strings.TrimSpace(claim) == "" {
 			continue
 		}
 		var found []string
-		start := 0
-		for _, end := range append(workerSentenceEnd.FindAllStringIndex(claim, -1), []int{len(claim), len(claim)}) {
-			if reason := blockerSentence(claim[start:end[1]], topic); reason != "" && !slices.Contains(found, reason) {
-				found = append(found, reason)
+		for _, part := range workerParagraphs(claim) {
+			start := 0
+			for _, end := range append(workerSentenceEnd.FindAllStringIndex(part, -1), []int{len(part), len(part)}) {
+				if reason := blockerSentence(part[start:end[1]], topic); reason != "" && !slices.Contains(found, reason) {
+					found = append(found, reason)
+				}
+				start = end[1]
 			}
-			start = end[1]
 		}
 		return joinBlockers(found)
 	}
@@ -2142,6 +2136,35 @@ func joinBlockers(found []string) string {
 		}
 	}
 	return out
+}
+
+// workerParagraphs splits a reply where a sentence ends without a full stop: at
+// an empty line and before each point of a list. The points under a line such
+// as "I cannot continue:" stay with it, because they are its reason. A single
+// line break stays, because prose is wrapped with it.
+func workerParagraphs(claim string) []string {
+	var parts, lines []string
+	gap, reasons := false, false
+	for _, line := range strings.Split(claim, "\n") {
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" {
+			gap = true
+			continue
+		}
+		point := workerListPoint.FindString(line)
+		if len(lines) > 0 && (gap || point != "") {
+			last := lines[len(lines)-1]
+			reasons = reasons && point != "" || strings.HasSuffix(last, ":") && workerBlockWords.MatchString(last)
+			if !reasons {
+				parts, lines = append(parts, strings.Join(lines, "\n")), nil
+			}
+		}
+		if !reasons {
+			line = line[len(point):]
+		}
+		lines, gap = append(lines, line), false
+	}
+	return append(parts, strings.Join(lines, "\n"))
 }
 
 func blockerSentence(sentence string, topic *regexp.Regexp) string {

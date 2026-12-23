@@ -73,6 +73,12 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 		return []string{v.paintStatus(v.field(title, w), statusBold, false)}
 	}
 
+	// A line of the owner's own is none of the presets; the title says so.
+	active := vm.PreviewStatus(layout).PresetID
+	heading := "Status line"
+	if active == "" {
+		heading += v.glyph(" · ", " - ") + "custom"
+	}
 	paint := func(s string, t statusTone) string { return v.paintStatus(s, t, false) }
 	vertical := paint(v.glyph("│", "|"), statusMuted)
 	rule := v.glyph("─", "-")
@@ -82,12 +88,11 @@ func (v StatusView) Panel(b vm.Board, cols, height int) []string {
 	if side {
 		suffix = " "
 		room = h - 4
-		lines = append(lines, prefix+paint(v.field("Status line", inside), statusBold)+suffix, prefix+paint(statusSpaces(inside), statusNormal)+suffix)
+		lines = append(lines, prefix+paint(v.field(heading, inside), statusBold)+suffix, prefix+paint(statusSpaces(inside), statusNormal)+suffix)
 	} else {
-		title := " " + strings.TrimSpace(v.field("Status line", w-8)) + " "
-		lines = append(lines, paint(v.glyph("┌", "+")+rule, statusMuted)+paint(title, statusBold)+paint(strings.Repeat(rule, w-3-len([]rune(title)))+v.glyph("┐", "+"), statusMuted))
+		title := " " + strings.TrimSpace(v.field(heading, w-8)) + " "
+		lines = append(lines, paint(v.glyph("┌", "+")+rule, statusMuted)+paint(title, statusBold)+paint(strings.Repeat(rule, w-3-uniseg.StringWidth(title))+v.glyph("┐", "+"), statusMuted))
 	}
-	active := vm.PreviewStatus(layout).PresetID
 	focus := len(presets) + 1 + v.Selected
 	start := min(max(0, bodyLen-room), max(0, focus-room+min(room, 4)))
 	for i := start; i < start+room; i++ {

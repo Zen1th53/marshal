@@ -67,7 +67,8 @@ type sayState struct {
 	// Protected by chat.mu so a delivery sees the boundary and transport
 	// together. Only an explicit conversation choice sets this boundary.
 	firstLaunch uint64
-	switching   int // attached windows waiting for the host's choice
+	switching   int       // attached windows waiting for the host's choice
+	choosing    []sayItem // typed since then, for the conversation that opens (say_choosing.go)
 }
 
 type sayItem struct {
@@ -78,6 +79,7 @@ type sayItem struct {
 	turn       chattransport.Turn
 	at         time.Time
 	delivery   context.Context
+	settled    func() bool // whether a note has nothing to say any more
 }
 
 // echo is the item as Activity shows it in state.
@@ -162,12 +164,18 @@ func (w *Workspace) sayToMarshal(ctx context.Context, text string) int {
 // turn counts as the owner's). The Activity, the Board and the Marshal's
 // inbox carry the information instead.
 func (w *Workspace) noticeToMarshal(ctx context.Context, text string) {
+	w.noticeUnless(ctx, text, nil)
+}
+
+// noticeUnless is noticeToMarshal for a note that is not sent when settled says
+// so, now or when the Marshal is free to read it.
+func (w *Workspace) noticeUnless(ctx context.Context, text string, settled func() bool) {
 	if w.manualChatFree(ctx) || w.followsHost() {
 		// The host of an attached window sends its notices itself, and refuses
 		// this window's.
 		return
 	}
-	_ = w.sayAs(ctx, text, true)
+	_ = w.sayNotice(ctx, text, settled)
 }
 
 // ownerNoticeToMarshal forwards something the owner just asked for on
@@ -179,10 +187,14 @@ func (w *Workspace) noticeToMarshal(ctx context.Context, text string) {
 // already holds the request; the caller tells the owner that the Marshal
 // reads it when he next speaks to it.
 func (w *Workspace) ownerNoticeToMarshal(ctx context.Context, text string) bool {
+	return w.ownerNoticeUnless(ctx, text, nil)
+}
+
+func (w *Workspace) ownerNoticeUnless(ctx context.Context, text string, settled func() bool) bool {
 	if w.manualChatFree(ctx) && !w.nativeChatShown() {
 		return false
 	}
-	return w.sayAs(ctx, text, true) != 0
+	return w.sayNotice(ctx, text, settled) != 0
 }
 
 // manualNotTypedNote is what the owner is told when a request he made on
@@ -194,13 +206,21 @@ func manualNotTypedNote(what string) string {
 
 // sayAs returns the message's echo id, 0 when nothing was taken.
 func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
+	return w.saySettled(ctx, text, runtime, nil)
+}
+
+func (w *Workspace) sayNotice(ctx context.Context, text string, settled func() bool) int {
+	return w.saySettled(ctx, text, true, settled)
+}
+
+func (w *Workspace) saySettled(ctx context.Context, text string, runtime bool, settled func() bool) int {
 	text = strings.TrimSpace(cleanBoard(text))
 	if text == "" {
 		return 0
 	}
 	turn := chattransport.NewTurn(text)
 	turn.Owner = !runtime
-	return w.sayTurn(ctx, turn, nil)
+	return w.sayItem(turn, nil, settled)
 }
 
 // sayTurn takes one message for the Marshal and queues it: messages reach the
@@ -208,7 +228,11 @@ func (w *Workspace) sayAs(ctx context.Context, text string, runtime bool) int {
 // notice to the lifetime of the waiting request; ordinary owner messages and
 // notices stay in the workspace queue.
 func (w *Workspace) sayTurn(_ context.Context, turn chattransport.Turn, delivery context.Context) int {
-	if delivery != nil && delivery.Err() != nil {
+	return w.sayItem(turn, delivery, nil)
+}
+
+func (w *Workspace) sayItem(turn chattransport.Turn, delivery context.Context, settled func() bool) int {
+	if delivery != nil && delivery.Err() != nil || settled != nil && settled() {
 		return 0
 	}
 	w.chat.mu.Lock()
@@ -220,11 +244,12 @@ func (w *Workspace) sayTurn(_ context.Context, turn chattransport.Turn, delivery
 	id := w.say.next
 	w.say.mu.Unlock()
 	now := time.Now()
-	item := sayItem{id: id, launch: launch, messageID: turn.ID, turn: turn, at: now, delivery: delivery}
+	item := sayItem{id: id, launch: launch, messageID: turn.ID, turn: turn, at: now, delivery: delivery, settled: settled}
 
 	// A runtime notice is not a chat message: it is one Activity line. Only a
 	// notice whose line was really written stays out of the chat.
-	folded := runtime && w.noticeActivity(text)
+	// The line of a note that may still be dropped comes when it is sent.
+	folded := settled != nil || runtime && w.noticeActivity(text)
 	if !runtime {
 		w.markMarshalAnswered()
 	}
@@ -341,7 +366,15 @@ func (w *Workspace) holdSaidForChoice() func() {
 			w.say.firstLaunch = max(w.say.firstLaunch, launch+1)
 		}
 		w.say.switching--
+		var typed []sayItem
+		if w.say.switching == 0 {
+			typed, w.say.choosing = w.say.choosing, nil
+		}
+		opened := w.chat.tr != nil && w.chat.launchGeneration != launch
 		w.chat.mu.Unlock()
+		if len(typed) > 0 {
+			w.postUI(w.workers.context(), func() { w.sayChosen(typed, opened) })
+		}
 	}
 }
 
@@ -394,13 +427,19 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 				continue
 			}
 		} else if closed = (time.Time{}); item.turn.Owner && hostedConversation(tr) != "" || !w.marshalAnswering(tr) {
+			if item.settled != nil && item.settled() {
+				w.popSaid(item)
+				w.forgetSaid(item.id)
+				continue
+			}
+			notes, turn := w.notesTogether(item)
 			waits := w.marshalAnswering(tr)
 			w.chat.mu.Lock()
 			if w.chat.tr == tr {
 				w.chat.view.SetThinking(true)
 			}
 			w.chat.mu.Unlock()
-			receipt := w.sendMarshalChat(ctx, tr, item.turn)
+			receipt := w.sendMarshalChat(ctx, tr, turn)
 			if receipt.State != app.ChatAccepted && !w.marshalAnswering(tr) {
 				w.chat.mu.Lock()
 				if w.chat.tr == tr {
@@ -410,13 +449,18 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			}
 			switch {
 			case receipt.State == app.ChatAccepted:
-				w.popSaid(item)
-				w.settleSaid(item)
-				echo := item.echo(saySent, "")
-				if waits {
-					echo.State, echo.handed = sayQueued, true
+				for _, item := range notes {
+					w.popSaid(item)
+					w.settleSaid(item)
+					if item.settled != nil {
+						w.noticeActivity(item.turn.Text)
+					}
+					echo := item.echo(saySent, "")
+					if waits {
+						echo.State, echo.handed = sayQueued, true
+					}
+					w.sayNote(echo)
 				}
-				w.sayNote(echo)
 				continue
 			case ctx.Err() != nil && receipt.State == app.ChatRefused:
 				w.dropSaid()
@@ -424,12 +468,16 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			case receipt.State == app.ChatRefused && (errors.Is(receipt.Err, chattransport.ErrTurnBusy) || errors.Is(receipt.Err, errChatClosed)):
 				// Another message was faster, or the chat was replaced.
 			case receipt.State == app.ChatRefused:
-				w.popSaid(item)
-				w.saidRefused(item, w.sayReason(receipt.Err))
+				for _, item := range notes {
+					w.popSaid(item)
+					w.saidRefused(item, w.sayReason(receipt.Err))
+				}
 				continue
 			default:
-				w.popSaid(item)
-				w.saidUncertain(item, tr, w.sayReason(receipt.Err))
+				for _, item := range notes {
+					w.popSaid(item)
+					w.saidUncertain(item, tr, w.sayReason(receipt.Err))
+				}
 				continue
 			}
 		}

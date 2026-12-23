@@ -38,7 +38,10 @@ func (*Workspace) architectureSessionCurrent(context.Context, *app.ArchitectureR
 
 // wakeMarshalAfterAccept does nothing here: Community's Marshal is told in its
 // inbox only.
-func (w *Workspace) wakeMarshalAfterAccept() {}
+func (w *Workspace) wakeMarshalAfterAccept(bool) {}
+
+// architectureSubmitted is always true here: Community has no project contract.
+func (*Workspace) architectureSubmitted() bool { return true }
 
 // applyOwnerAcceptedContract does nothing here: Community has no project
 // contract; the browser Accept itself is the acceptance.

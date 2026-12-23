@@ -22,6 +22,16 @@ func TestContinueLeavesAFinishedRunInPlace(t *testing.T) {
 	}
 	m := w.marshalSession()
 	m.runID, m.service = "RUN-finished", w.runtime.Marshal()
+	var release func()
+	if editionExtreme {
+		// The default edition's run is still driven while it waits for the
+		// owner's Deliver card.
+		_, cancel, err := m.reserve()
+		if err != nil {
+			t.Fatal(err)
+		}
+		release = func() { m.finish(cancel) }
+	}
 
 	for _, line := range []string{"/marshal continue", "/marshal resume", "continue"} {
 		out, err := w.cmd.Handle(ctx, line)
@@ -39,5 +49,14 @@ func TestContinueLeavesAFinishedRunInPlace(t *testing.T) {
 	saved, err := w.store.GetMarshalRun(ctx, w.runtime.Marshal().ProjectID, "RUN-finished")
 	if err != nil || runID != "RUN-finished" || saved.Revision != 1 || saved.Value.State != marshal.Verifying {
 		t.Fatalf("the finished run changed: session %s, %+v %v", runID, saved, err)
+	}
+	if release == nil {
+		return
+	}
+	// With nothing driving it, Marshal ended under the open card. Close
+	// cannot deliver such a run, so Continue takes it on again.
+	release()
+	if out, err := w.cmd.Handle(ctx, "/marshal continue"); err != nil || !strings.Contains(out, "Checking recovery for Marshal run RUN-finished") {
+		t.Fatalf("a finished run nobody drives: %q %v", out, err)
 	}
 }

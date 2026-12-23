@@ -15,7 +15,8 @@ import (
 // ("no worker has started ... a plan decision is holding the start") while the
 // Board already shows workers running, and a pause passes in silence. In Auto
 // the chat is therefore told, through the runtime notice channel, when the run
-// it planned starts and when it pauses and why. The close has its own notice
+// pauses and why; that it started is in Activity and the inbox, because the
+// Marshal has nothing to do about it (marshal_note_turns.go). The close has its own notice
 // (board_next.go). In Manual nothing is typed into the chat.
 
 // runNoticeTextLimit bounds each quoted part of a run notice: the notice is
@@ -40,10 +41,10 @@ func runNoticePart(s string) string {
 	return strings.TrimRight(s, ". ")
 }
 
-// runStartedNotice tells the Marshal that the plan it submitted was approved
-// and workers are on it, so it stops saying an approval is still waiting.
+// runStartedNotice is the inbox note that the plan the Marshal submitted was
+// approved and workers are on it, so it stops saying an approval still waits.
 func runStartedNotice(total int) string {
-	return fmt.Sprintf(marshalNotePrefix+"The run started: the plan is approved and %s for workers. No plan decision is waiting for the person. Tell the person in one line that work has begun. MARSHAL tells you here when the run pauses or closes; task results arrive in %s.", countQueued(total), marshalInboxFile)
+	return fmt.Sprintf(marshalNotePrefix+"The run started: the plan is approved and %s for workers. No plan decision is waiting for the person. The person sees on the Board that work has begun. MARSHAL tells you in the chat when the run pauses or closes; task results arrive here.", countQueued(total))
 }
 
 func countQueued(total int) string {
@@ -134,7 +135,7 @@ func samePause(a, b marshal.Pause) bool {
 }
 
 // noteRunMoved compares the previously published panel with the new one and
-// tells the Marshal chat when the run starts and when it pauses. Like
+// tells the Marshal when the run starts and when it pauses. Like
 // noteRunClosed, it speaks only of a change this TUI watched: the first
 // publish after a start of the TUI has no predecessor, so a run recovered
 // already running or already paused is recorded without a notice (the
@@ -148,14 +149,14 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 	// A task the owner ordered in the chat reports its result (chat_result_line.go).
 	w.noteChatResults(prev, cur)
 	run := cur.run
-	started, paused := "", ""
+	started, paused := false, ""
 	w.runTold.mu.Lock()
 	if runCarriedOut(run.State) && w.runTold.started != cur.RunID {
 		w.runTold.started = cur.RunID
 		// A run this TUI saw before it executed, or saw appear beside an
 		// earlier run, has just started.
 		if prev != nil && (prev.RunID != cur.RunID || prev.run.State == marshal.Drafting || prev.run.State == marshal.Approved || prev.run.State == "") {
-			started = runStartedNotice(len(run.Tasks))
+			started = true
 		}
 	}
 	if runCarriedOut(run.State) {
@@ -194,7 +195,10 @@ func (w *Workspace) noteRunMoved(prev, cur *MarshalPanel) {
 	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return
 	}
-	for _, text := range []string{started, paused, archWait} {
+	if started {
+		w.startBackground(w.workers.context(), func(context.Context) { w.noteRunStarted(len(run.Tasks)) })
+	}
+	for _, text := range []string{paused, archWait} {
 		if text == "" {
 			continue
 		}

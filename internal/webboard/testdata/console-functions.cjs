@@ -83,7 +83,6 @@ const state = {send(text) { chat.push(text); return {accepted:true}; }};
 const actions = {
   work(cap, payload, line) { calls.push({cap, payload, line}); return receipt(); },
   setting(cap, value) { changes.push([cap, value]); return {accepted:true}; },
-  editChoice(cap) { changes.push([cap]); return {message:"Choice refused"}; }
 };
 function update(caps = work, extra = {}, callbacks = actions) {
   ui.update({...frame, ...extra, settingsActions:{...frame.settingsActions, capabilities:caps}}, state, callbacks);
@@ -291,10 +290,23 @@ async function check() {
   assert.equal(find("Change model"), undefined);
   update([choice]);
   assert.match(dialog.textContent, /codex · current/);
+  // The choice is made here, and a new snapshot leaves the typed text alone.
+  update([choice], {settings:{rows:[{key:"marshal-choice", value:"gpt-6 high"}]}});
   find("Change model").click();
+  const [model, effort] = dialog.querySelectorAll("input").slice(1);
+  assert.deepEqual([model.value, effort.value, document.activeElement === model], ["gpt-6", "high", true]);
+  model.type("two words");
+  const save = () => dialog.querySelector("form").dispatchEvent({type:"submit", preventDefault() {}});
+  save();
+  assert.match(dialog.textContent, /without spaces/);
+  model.type("gpt-7");
+  const newer = {...choice, revision:5};
+  update([newer]);
+  assert.equal(model.value, "gpt-7");
+  save();
   await tick();
-  assert.deepEqual(changes, [[modes, "auto"], [choice]]);
-  assert.match(ui.element.textContent, /Choice refused/);
+  assert.deepEqual(changes, [[modes, "auto"], [newer, "gpt-7 high"]]);
+  assert.equal(dialog.open, false);
   assert.equal(input.value, "draft");
 
   const css = read("functions.css");

@@ -619,17 +619,26 @@ func (w *Workspace) boardThreadFindKey(event KeyEvent) bool {
 	if rows <= 0 {
 		return false
 	}
-	if !finding {
+	delta := threadScrollStep(event)
+	if event.Type == KeyUp || event.Type == KeyDown {
+		delta = 0 // the arrows belong to the prompt
+	}
+	if !finding && delta == 0 {
 		switch event.Type {
 		case KeyCtrlF, KeyCtrlP, KeyCtrlN, KeyCtrlD, KeyCtrlB, KeyEnd:
 		default:
 			return false
 		}
 	}
-	if w.composer.Text() != "" || w.composer.IsSearchMode() || !w.consoleInputFree() ||
+	// Scrolling leaves a draft alone; every other key would edit it.
+	if w.composer.Text() != "" && delta == 0 || w.composer.IsSearchMode() || !w.consoleInputFree() ||
 		w.stopAsk.Load() || w.interruptArmed || w.keyQuestionOpen() || !w.consoleKeysFree() ||
 		w.homeThread() != thread {
 		return false
+	}
+	if delta != 0 {
+		thread.scrollBy(w, event, delta, cols, rows)
+		return true
 	}
 	if event.Type == KeyEnd {
 		if finding || w.scrollOffset > 0 {
@@ -667,46 +676,60 @@ func (c *consoleThread) key(ctx context.Context, event KeyEvent) bool {
 	if rows > 0 && c.threadKey(w, event, cols, rows) {
 		return true
 	}
-	delta, latest := 0, false
+	delta := threadScrollStep(event)
 	switch {
-	case event.Type == KeyUp || event.Type == KeyPgUp:
-		delta = -1
-	case event.Type == KeyDown || event.Type == KeyPgDn:
-		delta = 1
-	case event.Type == KeyMouse && event.MouseButton == 64:
-		delta = -3
-	case event.Type == KeyMouse && event.MouseButton == 65:
-		delta = 3
+	case delta != 0:
 	case event.Type == KeyEnd && w.consoleThreadDraft() == "":
-		latest = true
 	case event.Type == KeyEnter:
 		return c.submit(ctx, w, event)
 	default:
 		return w.handleNativeChatKey(ctx, event)
 	}
 	if rows > 0 {
-		layout := c.refresh(w, cols, rows)
-		c.mu.Lock()
-		was := c.scroll
-		if event.Type == KeyPgUp || event.Type == KeyPgDn {
-			delta *= layout.PageSize()
-		}
-		if latest {
-			c.scroll = console.ThreadScroll{}
-		} else {
-			c.scroll = layout.Scroll(c.scroll, delta)
-		}
-		top := delta < 0 && c.scroll == was
-		if !top && !c.past.loading {
-			c.past.note = ""
-		}
-		c.mu.Unlock()
-		if top {
-			c.loadEarlier(w)
-		}
-		w.requestRepaint()
+		c.scrollBy(w, event, delta, cols, rows)
 	}
 	return true
+}
+
+// threadScrollStep is how far a key or the wheel scrolls the conversation, in
+// rows, or in pages for Page Up and Page Down; 0 for any other key.
+func threadScrollStep(event KeyEvent) int {
+	switch {
+	case event.Type == KeyUp || event.Type == KeyPgUp:
+		return -1
+	case event.Type == KeyDown || event.Type == KeyPgDn:
+		return 1
+	case event.Type == KeyMouse && event.MouseButton == 64:
+		return -3
+	case event.Type == KeyMouse && event.MouseButton == 65:
+		return 3
+	}
+	return 0
+}
+
+// scrollBy scrolls the conversation by delta, 0 for its latest message. At its
+// top it asks for the messages before it.
+func (c *consoleThread) scrollBy(w *Workspace, event KeyEvent, delta, cols, rows int) {
+	layout := c.refresh(w, cols, rows)
+	c.mu.Lock()
+	was := c.scroll
+	if event.Type == KeyPgUp || event.Type == KeyPgDn {
+		delta *= layout.PageSize()
+	}
+	if delta == 0 {
+		c.scroll = console.ThreadScroll{}
+	} else {
+		c.scroll = layout.Scroll(c.scroll, delta)
+	}
+	top := delta < 0 && c.scroll == was
+	if !top && !c.past.loading {
+		c.past.note = ""
+	}
+	c.mu.Unlock()
+	if top {
+		c.loadEarlier(w)
+	}
+	w.requestRepaint()
 }
 
 func (w *Workspace) consoleThreadDraft() string {

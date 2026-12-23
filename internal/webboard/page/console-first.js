@@ -34,7 +34,7 @@
     const rows = [];
     for (const entry of firstUse.engines) {
       if (typeof entry?.label !== "string" || !entry.label.trim()) continue;
-      const state = ["ready", "missing"].includes(entry.state) ? entry.state : "unknown";
+      const state = ["ready", "missing", "not signed in"].includes(entry.state) ? entry.state : "unknown";
       const reason = state === "missing" && typeof entry.reason === "string" &&
         !/[\x00-\x1f\x7f-\x9f\u2028\u2029]/.test(entry.reason) ? entry.reason.trim() : "";
       const install = state === "missing" && typeof entry.install === "string" &&
@@ -93,7 +93,7 @@
       const list = element("ul");
       for (const row of data.rows) {
         const item = element("li");
-        item.className = row.state;
+        item.className = row.state === "not signed in" ? "unknown" : row.state;
         const icon = element("span", row.state === "ready" ? "✓" : row.state === "missing" ? "×" : "?");
         icon.setAttribute("aria-hidden", "true");
         item.append(icon, element("b", row.label), element("span", row.state));

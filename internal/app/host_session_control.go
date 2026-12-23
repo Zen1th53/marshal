@@ -474,7 +474,7 @@ func (d *hostedDriver) pass(o chattransport.Observation) {
 	if d.view.Apply(o) {
 		d.changedLocked()
 	}
-	d.followTurnLocked(o)
+	d.followTurnLocked(&o)
 	d.followEarlierLocked(o)
 	if e := o.Event; e != nil {
 		if e.Kind == chattransport.EventExit {
@@ -514,6 +514,7 @@ func (d *hostedDriver) answer(o chattransport.Observation, r ruling) {
 }
 
 func (d *hostedDriver) Decide(ctx context.Context, ask chattransport.PermissionAsk, answer chattransport.Decision) error {
+	d.ownerAnswers(ask.ID)
 	if !answer.Allow {
 		d.mu.Lock()
 		d.refused, d.why = "", "" // now it was the owner
@@ -532,6 +533,7 @@ func (d *hostedDriver) Decide(ctx context.Context, ask chattransport.PermissionA
 }
 
 func (d *hostedDriver) Answer(ctx context.Context, ask chattransport.PermissionAsk, answers []chattransport.Answer) error {
+	d.ownerAnswers(ask.ID)
 	return chattransport.AnswerQuestions(ctx, d.SessionDriver, ask, answers)
 }
 

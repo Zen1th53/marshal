@@ -289,7 +289,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		service, provider, err := w.withManualPlanner(runCtx, !importTasks, func(service *app.MarshalService) error {
 			var data []byte
 			if importTasks {
-				raw, found, err := consumeMarshalDraft(service.Repository)
+				raw, found, err := w.takeMarshalDraft(service.Repository)
 				if err != nil {
 					return err
 				}
@@ -979,7 +979,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	}
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
-		note := "waiting for a Manual command"
+		note := manualWaitsNote
 		if stage == "drop" && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
 			note = reply
 		}
@@ -1023,6 +1023,9 @@ func (w *Workspace) workModeChanged(mode string) {
 	w.mu.Unlock()
 	w.rebriefWorkMode(mode, ready)
 }
+
+// manualWaitsNote is the note of a Manual run once a step has ended.
+const manualWaitsNote = "waiting for a Manual command"
 
 func (w *Workspace) setWorkModeLocked(mode string) chan struct{} {
 	ready := make(chan struct{})
@@ -1068,15 +1071,22 @@ func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 // provider switch does, so everything the chat's start decides by the work
 // mode (its protocol, and the Auto draft watcher) is decided again. The
 // chat learns the mode from its setup, never from a message in the owner's
-// chat. A chat that was started for this mode already goes on.
+// chat. A chat that was started for this mode, or for the one that is saved
+// now, goes on.
 func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string) {
 	// The old chat is closed first, whatever happens next: a chat started
 	// free must not go on once the mode confines it. No launch comes between
 	// the look at its mode and its end.
 	w.chatBinding.launchMu.Lock()
-	if w.executionHost != nil && w.nativeChatActive() && w.executionHost.NativeTransport().ChatWorkMode() == mode {
-		w.chatBinding.launchMu.Unlock()
-		return
+	if w.executionHost != nil && w.nativeChatActive() {
+		// A change that waited for a launch can be older than the saved mode
+		// that the launch has read already.
+		open := w.executionHost.NativeTransport().ChatWorkMode()
+		saved, known := w.savedWorkMode(ctx)
+		if open == mode || known && open == saved.mode {
+			w.chatBinding.launchMu.Unlock()
+			return
+		}
 	}
 	stopped := w.stopChatForRestart(mode)
 	w.chatBinding.launchMu.Unlock()

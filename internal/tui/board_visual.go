@@ -60,6 +60,8 @@ type boardVisual struct {
 	// typing, an armed retry, or the last command's answer until the next
 	// key.
 	status string
+	// covered says that a box lies over the card, so that its keys do not act.
+	covered bool
 	// pauseConfirm gives the paused card the footer’s Enter hint.
 	pauseConfirm bool
 	// statusInput marks the status as the line being typed (its cursor is
@@ -67,6 +69,9 @@ type boardVisual struct {
 	// status is drawn in ("failed" for an error), "" for none.
 	statusInput bool
 	statusTone  string
+	// failure is what a command could not do. It stays until the owner types
+	// on. The Console draws it above the prompt.
+	failure string
 	// quit is the open quit question: it takes the footer line itself,
 	// highlighted, instead of a status row under it (quit_footer.go).
 	quit string

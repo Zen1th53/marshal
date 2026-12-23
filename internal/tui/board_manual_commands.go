@@ -68,6 +68,9 @@ func boardOrderWait(o store.DeferredOwnerOrder) string {
 	return boardOrderLabel(o) + " waits for " + boardOrderStep(o) + "."
 }
 
+// boardCommandSaved ends the answer of every command that was saved and not run.
+const boardCommandSaved = "Command saved."
+
 // boardOrderStep is what a saved command waits for, in words.
 func boardOrderStep(o store.DeferredOwnerOrder) string {
 	if o.Command == "" || o.Command == "review" {
@@ -148,7 +151,7 @@ func (w *Workspace) saveBoardCommand(ctx context.Context, run, task, stage strin
 	w.recordActivityFrom(ctx, line)
 	w.requestRepaint()
 	w.kickDeferredOrders(run, task)
-	return line + " Command saved.", nil
+	return line + " " + boardCommandSaved, nil
 }
 
 func (w *Workspace) deferredBoardApply(o store.DeferredOwnerOrder) (func(context.Context) (string, error), string, error) {
