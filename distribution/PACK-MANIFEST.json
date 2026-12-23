@@ -27416,8 +27416,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "2d27e92478a936b80336c077dfbc4be85c1e6f58ac5d278899da04a6b8f7178d",
-      "bytes": 666229
+      "sha256": "e04b86159257783da518e7525aa8269c40ae7fea7a6fd88127d6e8b4a0c6866d",
+      "bytes": 666339
     },
     {
       "path": "tools/extreme/prq/main_default.go",
