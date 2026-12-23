@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -54,10 +55,10 @@ func (w *runWriter) reviewBlocker(task string) error {
 
 type runTaskReview struct {
 	done   chan struct{}
-	cancel context.CancelFunc
+	cancel context.CancelCauseFunc
 }
 
-func (w *runWriter) beginReview(task string, cancel context.CancelFunc) func() {
+func (w *runWriter) beginReview(task string, cancel context.CancelCauseFunc) func() {
 	w.stateMu.Lock()
 	if w.reviews == nil {
 		w.reviews = make(map[string]runTaskReview)
@@ -81,8 +82,26 @@ func (w *runWriter) cancelTaskReview(task string) {
 	cancel := w.reviews[task].cancel
 	w.stateMu.Unlock()
 	if cancel != nil {
-		cancel()
+		cancel(nil)
 	}
+}
+
+// errReviewStoppedByOwner is why a review ended when the owner pressed Stop.
+var errReviewStoppedByOwner = errors.New("you stopped the review")
+
+// StopReviews is the owner's Stop for the reviews of a run that he has just
+// stopped: each reviewer ends with its whole process group, its hand-in stays
+// as it is, and Continue has it reviewed again. It returns their tasks.
+func (s *MarshalService) StopReviews(runID string) (tasks []string) {
+	w := s.runWriter(runID)
+	w.stateMu.Lock()
+	defer w.stateMu.Unlock()
+	for task, review := range w.reviews {
+		review.cancel(errReviewStoppedByOwner)
+		tasks = append(tasks, task)
+	}
+	slices.Sort(tasks)
+	return tasks
 }
 
 // ReviewingManualTask reports whether this exact run and task have an active

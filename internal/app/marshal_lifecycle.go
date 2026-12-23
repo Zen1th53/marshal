@@ -1645,6 +1645,9 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, errReviewStoppedByOwner) && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+			return "", nil // the stopped run waits; its hand-in is still to be reviewed
+		}
 		current, _, readErr := s.readRun(context.WithoutCancel(ctx), runID)
 		if i := taskIndex(current, taskID); readErr == nil && i >= 0 && current.Tasks[i].OwnerDropped {
 			return "", nil
