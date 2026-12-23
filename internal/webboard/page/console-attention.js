@@ -816,13 +816,14 @@ function mergeOffer(f, words, runId, controller) {
 // last merge the final check or the delivery. It is offered only when the Board offers
 // exactly that step.
 function runOffer(f, words, runId, controller) {
-  // A build that was stopped, or not started yet, waits for the owner's order.
-  const build = /^(\S+) (?:is ready to build$|build ended without a result: )/.exec(words)?.[1];
-  if (build) {
+  // A build that was stopped, or not started yet, waits for the owner's order. The
+  // words name the task; which task can be built is the Board's to say.
+  if (/\bready to build\b|\bbuild it again\b|\bbuild ended without a result\b/i.test(words)) {
+    const named = words.split(/[^\w.-]+/).map(w => w.replace(/\.$/, ""));
     const offers = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
-      c.token && c.op === "manual/build" && c.target.kind === "run" && c.taskId === build &&
+      c.token && c.op === "manual/build" && c.target.kind === "run" && c.taskId && named.includes(c.taskId) &&
       c.runId === c.target.id && (!runId || c.runId === runId)) : [];
-    return offers.length === 1 ? {cap: offers[0], label: "Build " + build} : null;
+    return offers.length === 1 ? {cap: offers[0], label: "Build " + offers[0].taskId} : null;
   }
   const step = /^every task is merged: (run the final check|close the run to deliver it)/.exec(words)?.[1];
   const op = step && (step.startsWith("run") ? "manual/check" : "manual/close");
