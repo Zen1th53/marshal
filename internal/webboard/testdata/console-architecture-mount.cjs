@@ -117,7 +117,7 @@ function page(hash = "#console") {
         if (route.name === "console") renderConsole(f);
         checkCommandPreview();
       };
-      Object.assign(globalThis, {onFrame, disconnected, recoverSetting, loseSession,
+      Object.assign(globalThis, {onFrame, boardFetch, boardNow, disconnected, recoverSetting, loseSession,
         activate: id => consoleArchitecture.activate(id)});
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));

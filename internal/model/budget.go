@@ -35,12 +35,12 @@ func (s TerminationState) IsValid() bool {
 type ReasonCode string
 
 const (
-	ReasonGoalAchieved             ReasonCode = "GOAL_ACHIEVED"
-	ReasonCriticalClaimMissing     ReasonCode = "CRITICAL_CLAIM_MISSING"
-	ReasonUnresolvedContradiction  ReasonCode = "UNRESOLVED_CONTRADICTION"
-	ReasonConstraintViolated       ReasonCode = "CONSTRAINT_VIOLATED"
-	ReasonHighRiskDecisionPending  ReasonCode = "HIGH_RISK_DECISION_PENDING"
-	ReasonUserCancelled            ReasonCode = "USER_CANCELLED"
+	ReasonGoalAchieved            ReasonCode = "GOAL_ACHIEVED"
+	ReasonCriticalClaimMissing    ReasonCode = "CRITICAL_CLAIM_MISSING"
+	ReasonUnresolvedContradiction ReasonCode = "UNRESOLVED_CONTRADICTION"
+	ReasonConstraintViolated      ReasonCode = "CONSTRAINT_VIOLATED"
+	ReasonHighRiskDecisionPending ReasonCode = "HIGH_RISK_DECISION_PENDING"
+	ReasonUserCancelled           ReasonCode = "USER_CANCELLED"
 )
 
 // BudgetLimit is the legacy shape of the goal ceilings older projects stored.

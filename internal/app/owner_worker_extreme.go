@@ -38,7 +38,7 @@ func (s *MarshalService) workerCannotStart(ctx context.Context, worker, model st
 	if s.InstalledVersion != nil && s.InstalledVersion(ctx, worker) == "" {
 		return "is not installed"
 	}
-	s.runtime.switchCodexHomeForDispatch(worker, model, now)
+	s.runtime.askCodexSwitchForDispatch(worker, model, now)
 	signedOut := s.SignedOut != nil && s.SignedOut(worker)
 	if !signedOut && s.runtime != nil {
 		signedOut = s.runtime.ProviderCheckSnapshot(worker).Auth.Status == AuthStatusNotSignedIn
@@ -54,7 +54,7 @@ func (s *MarshalService) workerCannotStart(ctx context.Context, worker, model st
 // is the one predicate dispatch admission and the first-use provider check
 // both ask, so a check never calls a provider the admission would refuse.
 func (s *MarshalService) workerLimitReason(worker, model string, now time.Time) string {
-	s.runtime.switchCodexHomeForDispatch(worker, model, now)
+	s.runtime.askCodexSwitchForDispatch(worker, model, now)
 	placed := false
 	if model != "" && s.ModelQuotaLeft != nil {
 		left, known, scoped := s.ModelQuotaLeft(worker, model)

@@ -704,9 +704,18 @@ function arrived(doc, frame, model) {
       window.focus();
       mine.close();
       if (note === mine) note = null;
-      front?.();
+      if (front) front();
+      else location.hash = "#home";
     };
   } catch { /* Some mobile browsers have no page notices. */ }
+}
+
+// announce follows the frames while no card is on the page, as on the classic
+// Board. The card has the same key there, so it is announced once.
+export function announce(frame) {
+  if (!frame.console) return;
+  const attention = frame.console.attention;
+  arrived(document, frame, attention && !frame.console.quietResult ? selection(frame, attention.kind, null, {}) : null);
 }
 
 // A short name for the card. The key itself can hold the card's words.
@@ -886,7 +895,9 @@ function selection(f, kind, review, controller) {
     if (d.plan && comment) work(comment, "Request plan edits", true);
     // Merged work has no task to return, and the plan cannot be amended while
     // delivery waits. The Marshal takes the reason and proposes the change.
-    const intake = d.kind === "delivery" && caps.find(c => c.op === "run/goal.intake" && c.runId && c.runId === f.currentRunId);
+    // In Manual the reason goes to the chat like any other message.
+    const intake = d.kind === "delivery" && ["run/goal.intake", "run/chat.send"].map(op =>
+      caps.find(c => c.op === op && c.runId && c.runId === f.currentRunId)).find(Boolean);
     if (intake) {
       actions.push({cap: intake, label: "Ask for changes", edit: true, changes: true,
         run: (shown, payload, trigger) => controller.work(intake, {text: notYet + payload.text.trim()}, trigger, shown)});

@@ -165,9 +165,11 @@ type Workspace struct {
 	paletteStop paletteStop
 	// quitAsk is the open quit question (quit_ask.go) and quitAskHold what
 	// it was opened for; guarded by mu.
-	quitAsk               quitAskKind
-	quitAskHold           quitHold
-	quitArm               keyArm
+	quitAsk     quitAskKind
+	quitAskHold quitHold
+	quitArm     keyArm
+	// otherTerminals asks the host how many more are open (client_presence.go).
+	otherTerminals        atomic.Pointer[func(context.Context) int]
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -277,6 +279,7 @@ type Workspace struct {
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes              boardNotes
+	chatFeed           chatFeedWriter
 	credentialActivity atomic.Pointer[credentialActivitySnapshot]
 	// gates is the owner gates the Board's inbox shows (board_gates.go);
 	// gateContractSource replaces the store's pending contract in tests.
@@ -1728,7 +1731,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 					w.recordCommandResult(strings.TrimSpace(cmd), reply, err)
 				}
 			} else {
-				w.sayToMarshal(ctx, cmd)
+				w.sayFromLine(ctx, cmd)
 			}
 			w.renderFullView()
 			return false

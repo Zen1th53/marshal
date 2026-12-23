@@ -96,10 +96,10 @@ func TestCodexSwitchCardAsksOncePerExhaustion(t *testing.T) {
 	}
 	for range 20 {
 		f.at = f.at.Add(time.Minute)
-		f.SwitchCodexHomeForModel(codexMain, f.at)
-		f.SwitchCodexHomeForModel(codexOther, f.at)
+		f.AskCodexSwitchForModel(codexMain, f.at)
+		f.AskCodexSwitchForModel(codexOther, f.at)
 		// Work on a model with room of its own neither closes nor repeats it.
-		f.SwitchCodexHomeForModel(codexSpark, f.at)
+		f.AskCodexSwitchForModel(codexSpark, f.at)
 		f.read(0, 0, 40, 90)
 		if got := f.card(); got.ID != card.ID {
 			t.Fatalf("a second card for one exhaustion: %+v", got)
@@ -232,7 +232,7 @@ func TestCodexSwitchCardSwitchAppliesToNewWorkOnly(t *testing.T) {
 	if _, err := f.UseCodexHome("~/.codex"); err != nil {
 		t.Fatal(err)
 	}
-	f.SwitchCodexHomeForModel(codexMain, f.at)
+	f.AskCodexSwitchForModel(codexMain, f.at)
 	f.noCard("the owner went back to the spent home")
 	if notes := f.CodexHomeNotes(); len(notes) != 2 || !strings.Contains(notes[1], "now uses ~/.codex-5") {
 		t.Fatalf("Activity lines = %q", notes)
@@ -252,7 +252,7 @@ func TestCodexSwitchCardWaitHoldsUntilTheShownReset(t *testing.T) {
 	f.CodexHomeNotes()
 	for f.at = f.at.Add(time.Minute); f.at.Before(codexShortReset); f.at = f.at.Add(30 * time.Minute) {
 		f.read(0, 0, 40, 90)
-		f.SwitchCodexHomeForModel(codexMain, f.at)
+		f.AskCodexSwitchForModel(codexMain, f.at)
 		f.noCard("waiting")
 	}
 	if notes := f.CodexHomeNotes(); len(notes) != 0 || len(f.set) != 0 {

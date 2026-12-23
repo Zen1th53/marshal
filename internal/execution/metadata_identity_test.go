@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
@@ -46,6 +47,9 @@ func TestHandInRejectsReplacedGitMetadata(t *testing.T) {
 					t.Fatal(err)
 				}
 				if replacement == "pointer" {
+					if runtime.GOOS != "linux" {
+						t.Skip("the worker that replaces the pointer runs in bubblewrap, which exists only on Linux")
+					}
 					backend := sandbox.NewBwrap("/usr/bin/bwrap")
 					if capability := backend.Probe(t.Context()); !capability.Available {
 						t.Fatal(capability.Reason)

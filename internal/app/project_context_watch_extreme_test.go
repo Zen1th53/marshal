@@ -147,7 +147,7 @@ func acceptWatchContract(t *testing.T, r *Runtime, next projectcontext.Contract,
 	if err = r.store.SetMCPProposalState(t.Context(), r.ProjectID(), req.SourceOccurrence, "applying", "protected test effect"); err != nil {
 		t.Fatal(err)
 	}
-	current, err := r.store.CommitMCPProjectContractDecision(t.Context(), req, true, audience, time.Now().UTC(), model.Event{ID: "watch-accepted-" + suffix, ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: time.Now().UTC(), Data: map[string]any{"source_occurrence": req.SourceOccurrence}})
+	current, err := r.store.CommitMCPProjectContractDecision(t.Context(), req, true, audience, time.Now().UTC(), model.Event{ID: "watch-accepted-" + suffix, ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: time.Now().UTC(), Data: map[string]any{"kind": req.Kind, "object": req.Object, "scope": req.Scope, "allow": true, "source": "marshal", "source_occurrence": req.SourceOccurrence}})
 	if err != nil {
 		t.Fatal(err)
 	}

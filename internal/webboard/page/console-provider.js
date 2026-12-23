@@ -86,6 +86,7 @@ function createConsoleProvider(composer, board, sent) {
   input.setAttribute("aria-haspopup", "listbox");
   input.setAttribute("aria-autocomplete", "list");
 
+  const store = createConsoleProvider.pictureStore?.();
   let conversation = "", facts = null, owner = false, online = false, disposed = false;
   let most = 0, hinted = "";    // the Board's limit for a message; a draft that was questioned once
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]", listed = "";
@@ -93,6 +94,7 @@ function createConsoleProvider(composer, board, sent) {
   let setting = null;          // the pick that waits for the provider
   let pictures = [];           // {file, id, request, conversation}
   let unsure = null;           // a message whose answer was lost: {key, id}
+  let searching = false, failedAt = 0;
   let rows = [], active = 0, from = 0, search = 0, timer = null, left = null, moved = false;
   let shown = "", shownFor = "", opener = null, about = "";
   const positions = {};
@@ -293,7 +295,33 @@ function createConsoleProvider(composer, board, sent) {
     drawPictures();
   }
 
+  // A small drawing of the picture. It is a canvas because the page loads
+  // pictures from Marshal's address only.
+  function preview(p) {
+    if (p.preview || typeof createImageBitmap !== "function") return p.preview;
+    const canvas = p.preview = make("canvas", "cp-preview");
+    canvas.setAttribute("aria-hidden", "true");
+    canvas.width = canvas.height = 1;
+    createImageBitmap(p.file).then(image => {
+      const scale = Math.min(1, 96 / Math.max(image.width, image.height));
+      canvas.width = Math.max(1, Math.round(image.width * scale));
+      canvas.height = Math.max(1, Math.round(image.height * scale));
+      canvas.getContext("2d").drawImage(image, 0, 0, canvas.width, canvas.height);
+      image.close();
+    }).catch(() => { canvas.hidden = true; });
+    return canvas;
+  }
+
+  // The pictures come back after a reload. A message that was sent takes them
+  // out again, and what a closed tab left behind goes after a day.
+  store?.load().then(files => {
+    if (disposed || !files?.length || pictures.length) return;
+    pictures = files.slice(0, maxPictures).map(file => ({file, name: file.name || "Picture"}));
+    drawPictures();
+  });
+
   function drawPictures() {
+    store?.save(pictures.map(p => p.file));
     chips.replaceChildren(...pictures.map(p => {
       const chip = make("div", "cc-item");
       const remove = button("", "Remove", () => {
@@ -302,6 +330,8 @@ function createConsoleProvider(composer, board, sent) {
         input.focus();
       });
       remove.setAttribute("aria-label", "Remove " + p.name);
+      const small = preview(p);
+      if (small) chip.append(small);
       chip.append(make("span", "", p.name + " · " + size(p.file.size)), remove);
       return chip;
     }));
@@ -442,8 +472,18 @@ function createConsoleProvider(composer, board, sent) {
     const query = match[1] ?? match[2], start = before.lastIndexOf("@", before.length - query.length);
     if (shownFor !== "file") show("file", [], start);
     say(rows.length ? "" : "Searching…");
-    timer = setTimeout(async () => {
+    timer = setTimeout(async function find() {
+      // One search at a time, and a rest after one that failed: when the files
+      // cannot be listed, every try can take long. The newest text waits.
+      const rest = searching ? pause : failedAt + 2000 - Date.now();
+      if (rest > 0) {
+        timer = setTimeout(find, rest);
+        return;
+      }
+      searching = true;
       const answer = await board.post({conversation, action: "files", text: query}).catch(() => null);
+      searching = false;
+      failedAt = answer?.status === "done" ? 0 : Date.now();
       // Only the newest search counts, and none after the menu was closed.
       if (disposed || mine !== search) return;
       if (answer?.status !== "done") {
@@ -851,3 +891,40 @@ function createConsoleProvider(composer, board, sent) {
     close();
   }};
 }
+
+// The pictures of the message box in this browser, for this tab. Without the
+// browser's database they last as long as the page.
+createConsoleProvider.pictureStore = function () {
+  "use strict";
+  let tab, last = Promise.resolve();
+  try {
+    if (typeof indexedDB === "undefined") return null;
+    tab = sessionStorage.getItem("marshal-board-tab");
+    if (!tab) sessionStorage.setItem("marshal-board-tab", tab = Date.now().toString(36) + Math.random().toString(36).slice(2));
+  } catch { return null; }
+  const day = 24 * 3600 * 1000;
+  const done = request => new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+  async function open() {
+    const request = indexedDB.open("marshal-board-pictures", 1);
+    request.onupgradeneeded = () => request.result.createObjectStore("tabs");
+    return done(request);
+  }
+  // One after another, so that an older list never replaces a newer one.
+  function use(work) {
+    return last = last.then(async () => {
+      const db = await open();
+      try { return await work(db.transaction("tabs", "readwrite").objectStore("tabs")); } finally { db.close(); }
+    }).catch(() => null);
+  }
+  return {
+    load: () => use(async tabs => {
+      const [keys, all] = await Promise.all([done(tabs.getAllKeys()), done(tabs.getAll())]);
+      keys.forEach((key, i) => { if (key !== tab && !(Date.now() - all[i].at < day)) tabs.delete(key); });
+      return all[keys.indexOf(tab)]?.files;
+    }),
+    save: files => use(tabs => done(files.length ? tabs.put({at: Date.now(), files}, tab) : tabs.delete(tab)))
+  };
+};

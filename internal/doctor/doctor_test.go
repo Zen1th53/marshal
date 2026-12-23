@@ -448,6 +448,14 @@ func TestProbeMCPProviders(t *testing.T) {
 func TestDoctorBeforeInitIsPlain(t *testing.T) {
 	repo := doctorRepo(t)
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
+	if healthyVerdict == Fail {
+		// Setting the project up would not help here, and the report must not
+		// say that it would.
+		if row := report.Check("isolation"); report.Verdict != Fail || report.NotSetUp || row == nil || row.Verdict != Fail {
+			t.Fatalf("not set up = %v:\n%s", report.NotSetUp, report.FormattedText())
+		}
+		return
+	}
 	if report.Verdict != Fail || !report.NotSetUp {
 		t.Fatalf("verdict = %s, not set up = %v", report.Verdict, report.NotSetUp)
 	}
@@ -777,8 +785,11 @@ func TestDoctorMissingProvidersAndTmux(t *testing.T) {
 	if !strings.Contains(text, "[NOT_INSTALLED] claude") || strings.Contains(text, "[PASS]     claude") {
 		t.Fatalf("claude row:\n%s", text)
 	}
-	if report.Verdict == Fail {
-		t.Fatalf("missing optional providers failed the report:\n%s", text)
+	for _, row := range report.Results {
+		// The governed edition always fails its isolation row on a Mac.
+		if row.Verdict == Fail && (row.Name != "isolation" || healthyVerdict != Fail) {
+			t.Fatalf("missing optional providers failed the report at %s:\n%s", row.Name, text)
+		}
 	}
 }
 

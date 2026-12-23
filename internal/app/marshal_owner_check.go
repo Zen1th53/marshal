@@ -316,6 +316,25 @@ func (s *MarshalService) finishOwnerCheck(ctx context.Context, runID, taskID, co
 	}
 }
 
+// endCutOwnerChecks closes the checks that ran when the last Marshal ended.
+// Only a start may call it: nothing of this process runs a check yet. The same
+// check can then be given again.
+func (s *MarshalService) endCutOwnerChecks(ctx context.Context, runID string, run marshal.Run, rev int64) (marshal.Run, int64, error) {
+	cut := false
+	for i := range run.Tasks {
+		if t := &run.Tasks[i]; t.OwnerCheckState == marshal.OwnerCheckRunning {
+			t.OwnerCheckState, t.OwnerCheckLine, cut = marshal.OwnerCheckNotRun, "interrupted by a restart of Marshal", true
+		}
+	}
+	if !cut {
+		return run, rev, nil
+	}
+	if err := s.save(ctx, runID, run, rev); err != nil {
+		return run, rev, err
+	}
+	return s.load(ctx, runID)
+}
+
 func (s *MarshalService) withTaskDependencies(ctx context.Context, runID string, t marshal.Task) context.Context {
 	if s.Worktrees == "" || t.Mode == marshal.Governed {
 		return ctx

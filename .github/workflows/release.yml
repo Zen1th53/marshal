@@ -8,11 +8,18 @@ on:
     tags:
       - 'v[0-9]+.[0-9]+.[0-9]+'
       - 'v[0-9]+.[0-9]+.[0-9]+-*'
+  # By hand it is a rehearsal unless told otherwise: every step up to the
+  # finished files runs on the chosen branch, no tag is needed, and nothing is
+  # published: gh workflow run release.yml --ref <branch> -f version=v1.2.3
   workflow_dispatch:
     inputs:
       version:
         description: 'Release version tag (e.g. v0.2.0)'
         required: true
+      rehearsal:
+        description: 'Rehearse on this branch: build and check everything, publish nothing. Untick to publish an existing tag.'
+        type: boolean
+        default: true
 
 permissions:
   actions: read
@@ -29,12 +36,14 @@ jobs:
     env:
       MARSHAL_CLOUD_ENDPOINT: 'off'
       GOFLAGS: -buildvcs=false
+      # "true" only for a rehearsal started by hand, never for a pushed tag.
+      REHEARSAL: ${{ github.event_name == 'workflow_dispatch' && inputs.rehearsal }}
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.version || github.ref }}
+          ref: ${{ github.event_name == 'workflow_dispatch' && !inputs.rehearsal && inputs.version || github.ref }}
           fetch-depth: 0
 
       - name: Set up Go
@@ -85,8 +94,11 @@ jobs:
           # published nothing, which reads as a broken build rather than a
           # refused one.
           printf '%s' "$TAG_NAME" | grep -Eq "^v[0-9]+[.][0-9]+[.][0-9]+(-[0-9A-Za-z.-]+)?$"
-          test "$(git cat-file -t "$TAG_NAME")" = "tag"
-          test "$(git rev-parse "$TAG_NAME^{commit}")" = "$(git rev-parse HEAD)"
+          # A rehearsal runs before the tag exists.
+          if [ "$REHEARSAL" != "true" ]; then
+            test "$(git cat-file -t "$TAG_NAME")" = "tag"
+            test "$(git rev-parse "$TAG_NAME^{commit}")" = "$(git rev-parse HEAD)"
+          fi
           echo "tag_name=${TAG_NAME}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION_NUM}" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
@@ -112,6 +124,7 @@ jobs:
       # The commit is the tag's (on a manual dispatch github.sha is the branch
       # head, not the tag).
       - name: Require a successful CI run on this commit
+        if: env.REHEARSAL != 'true'
         timeout-minutes: 50
         env:
           GH_TOKEN: ${{ github.token }}
@@ -149,7 +162,7 @@ jobs:
 
       - name: Run Marshal release gates
         env:
-          MARSHAL_RELEASE_SUITE_FROM_CI: "1"
+          MARSHAL_RELEASE_SUITE_FROM_CI: ${{ env.REHEARSAL == 'true' && 'rehearsal' || '1' }}
         run: scripts/community-release-gate.sh
 
       - name: Build release artifacts
@@ -164,14 +177,34 @@ jobs:
         run: |
           python3 tools/release_trust.py generate-manifest --dist dist --commit "${{ steps.version.outputs.commit }}" --version "${{ steps.version.outputs.tag_name }}" --output dist/RELEASE-MANIFEST.json
           python3 tools/release_trust.py verify --manifest dist/RELEASE-MANIFEST.json --dist dist
-          (cd dist && sha256sum -c checksums.txt)
+          (cd dist && sha256sum -c checksums.txt RELEASE-MANIFEST.json.sha256)
+
+      - name: Check the packed program
+        run: |
+          unpacked=$(mktemp -d)
+          tar -xzf "dist/marshal_${{ steps.version.outputs.version }}_linux_amd64.tar.gz" -C "$unpacked"
+          said=$(HOME="$unpacked" MARSHAL_NO_UPDATE_CHECK=1 "$unpacked/marshal" version)
+          printf '%s\n' "$said"
+          printf '%s\n' "$said" | grep -Fq "${{ steps.version.outputs.tag_name }}"
+          printf '%s\n' "$said" | grep -Fq "${{ steps.version.outputs.commit }}"
+
+      - name: End the rehearsal
+        if: env.REHEARSAL == 'true'
+        run: |
+          ls -l dist
+          {
+            echo "### Rehearsal of ${{ steps.version.outputs.tag_name }}: nothing was published"
+            echo "The tag, the CI run of the commit, the attestation and the publishing were not tried."
+          } | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Generate Artifact Attestation
+        if: env.REHEARSAL != 'true'
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
         with:
           subject-path: 'dist/*'
 
       - name: Publish GitHub Release
+        if: env.REHEARSAL != 'true'
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:
           tag_name: ${{ steps.version.outputs.tag_name }}

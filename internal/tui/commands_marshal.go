@@ -55,7 +55,8 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal model [` + marshalProviderUsage + `]  Show model settings or switch the Marshal provider
   /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
     Check is the raw text after TASK-id, with its quotes and spacing preserved.
-  /marshal settings [key value]    Show the settings catalogue, defaults, edition locks and applies boundaries; set one key`
+  /marshal settings [key value]    Show the settings catalogue, defaults, edition locks and applies boundaries; set one key
+    pin as the value keeps the value in use, for a setting that Marshal may choose.`
 
 // marshalSession is the workspace's Marshal state: the service, the active
 // run, and the approvals the person has given in this session.
@@ -3420,6 +3421,9 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	if !proposed && isAutomaticProposalContext(ctx) {
 		actor = "Marshal"
 		ctx = context.WithValue(ctx, settingsActorKey{}, actor)
+	}
+	if keys := pinCommandKeys(args); keys != nil {
+		return w.pinSettingCommand(ctx, keys, actor)
 	}
 	if len(args) > 0 && marshalOwnKey(args[0]) {
 		// The Marshal's own model and effort are checked against what its
