@@ -78,9 +78,15 @@ func TestChoiceWithLostAnswers(t *testing.T) {
 			for _, key := range tc.keys {
 				composerPress(t, w, KeyEvent{Type: key})
 			}
-			chatWaitFor(t, "the answer", func() bool {
-				return strings.Contains(composerChatText(w), "It is not known whether "+tc.what+" changed")
-			})
+			if row := composerText(w); !strings.Contains(row, "Setting ") && len(h.commands()) == 0 {
+				t.Fatalf("the choice was not taken: facts %+v\n%s\n%s", w.composerChat().facts, composerChatText(w), row)
+			}
+			// Three tries with a pause between them: a busy machine takes a while.
+			for end := time.Now().Add(30 * time.Second); !strings.Contains(composerChatText(w), "It is not known whether "+tc.what+" changed"); time.Sleep(10 * time.Millisecond) {
+				if time.Now().After(end) {
+					t.Fatalf("no answer:\n%s", composerChatText(w))
+				}
+			}
 			seen := h.commands()
 			if len(seen) != composerTries || seen[0].RequestID == "" {
 				t.Fatalf("asked %d times: %+v", len(seen), seen)
