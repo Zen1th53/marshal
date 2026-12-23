@@ -30,7 +30,7 @@ type boardVisual struct {
 	// with limit left). The stop, its card and its inbox entry are then not
 	// shown.
 	runtimeOwns bool
-	board     model.Board
+	board       model.Board
 	// readinessWaits is the readiness blocker the Inbox queues first; the
 	// header counts it as the Inbox does.
 	readinessWaits bool
