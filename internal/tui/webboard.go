@@ -332,6 +332,7 @@ func (w *Workspace) webBoardFrame() vm.Board {
 	b.ProjectNotice = w.launch.notice
 	w.launch.mu.Unlock()
 	w.webGauges(&b)
+	w.webEngineRows(&b)
 	failure := w.boardCommandFailure()
 	b.CommandFailure, b.CommandFailureSequence = failure.text, failure.sequence
 	if snap := w.archSnapshotNow(); snap.Loaded && snap.Status.Exists {
@@ -673,6 +674,7 @@ func (w *Workspace) webDisplaySource(settingsRev *atomic.Uint64) func(uint64) vm
 	var collected time.Time
 	return func(frameRev uint64) vm.Board {
 		now := boardNow()
+		w.refreshWebEngines(now)
 		rev := w.boardRevision.Load()
 		w.mu.RLock()
 		st := w.store

@@ -6,6 +6,7 @@ import (
 	"compress/gzip"
 	"context"
 	"crypto/sha256"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -20,15 +21,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/update"
 )
 
-func TestConfirmedUpdateUsesOfferedRelease(t *testing.T) {
-	if update.PrivateEdition() || runtime.GOOS != "darwin" && runtime.GOOS != "linux" || runtime.GOARCH != "arm64" && runtime.GOARCH != "amd64" {
-		t.Skip("no public release for this build")
-	}
-	const (
-		running = "v0.6.1"
-		target  = "v0.6.2"
-		binary  = "new Marshal binary"
-	)
+// packedRelease is a release archive that holds binary, and its checksum.
+func packedRelease(t *testing.T, binary string) ([]byte, string) {
+	t.Helper()
 	var packed bytes.Buffer
 	z := gzip.NewWriter(&packed)
 	a := tar.NewWriter(z)
@@ -38,12 +33,22 @@ func TestConfirmedUpdateUsesOfferedRelease(t *testing.T) {
 	if _, err := a.Write([]byte(binary)); err != nil {
 		t.Fatal(err)
 	}
-	if err := a.Close(); err != nil {
+	if err := errors.Join(a.Close(), z.Close()); err != nil {
 		t.Fatal(err)
 	}
-	if err := z.Close(); err != nil {
-		t.Fatal(err)
+	return packed.Bytes(), fmt.Sprintf("%x", sha256.Sum256(packed.Bytes()))
+}
+
+func TestConfirmedUpdateUsesOfferedRelease(t *testing.T) {
+	if update.PrivateEdition() || runtime.GOOS != "darwin" && runtime.GOOS != "linux" || runtime.GOARCH != "arm64" && runtime.GOARCH != "amd64" {
+		t.Skip("no public release for this build")
 	}
+	const (
+		running = "v0.6.1"
+		target  = "v0.6.2"
+		binary  = "new Marshal binary"
+	)
+	packed, sum := packedRelease(t, binary)
 	archive := fmt.Sprintf("marshal_%s_%s_%s.tar.gz", target[1:], runtime.GOOS, runtime.GOARCH)
 	download := "/" + update.Repository + "/releases/download/" + target + "/"
 	oldVersion, oldChecker := BuildVersion, newUpdateChecker
@@ -64,10 +69,10 @@ func TestConfirmedUpdateUsesOfferedRelease(t *testing.T) {
 					fmt.Fprintf(w, `{"tag_name":%q}`, target)
 				case download + archive:
 					assets.Add(1)
-					w.Write(packed.Bytes())
+					w.Write(packed)
 				case download + "checksums.txt":
 					assets.Add(1)
-					fmt.Fprintf(w, "%x  %s\n", sha256.Sum256(packed.Bytes()), archive)
+					fmt.Fprintf(w, "%s  %s\n", sum, archive)
 				case "/v1/installations/register", "/v1/telemetry/events":
 					telemetry.Add(1)
 					fmt.Fprint(w, `{}`)

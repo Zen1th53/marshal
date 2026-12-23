@@ -74,7 +74,18 @@ type SettingCapability struct {
 	AttemptID       string   `json:"attemptId,omitempty"`
 	ApprovalID      string   `json:"approvalId,omitempty"`
 	MarshalProvider string   `json:"-"`
+	// About says what an earlier session's source is, when that is known.
+	About *SessionsAbout `json:"about,omitempty"`
 }
+
+// SessionsAbout is the engine that has earlier sessions of this project, how
+// many there are and when the last one was used. What is not known is left out.
+type SessionsAbout struct {
+	Provider string     `json:"provider"`
+	Sessions int        `json:"sessions,omitempty"`
+	Last     *time.Time `json:"last,omitempty"`
+}
+
 type SettingsState struct {
 	Console         *ConsoleSettings `json:"console,omitempty"`
 	consolePath     string
@@ -423,7 +434,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		key = c.Target.ID
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
-	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/build.from-scratch", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop", "manual/check", "manual/close", "task/retry", "task/retry.debug", "task/stop", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
+	case "manual/goal", "manual/plan", "manual/architecture", "manual/tasks", "manual/tasks.import", "manual/approve", "manual/use-plan", "manual/build", "manual/build.skip-tests", "manual/build.from-scratch", "manual/review", "manual/accept-unreviewed", "manual/merge", "manual/drop", "manual/check", "manual/close", "task/retry", "task/retry.debug", "task/stop", "task/reassign", "task/skip", "task/accept", "task/return", "task/approve-task", "task/deny-task", "task/model.set", "lane/nudge", "lane/restart", "run/pause", "run/stop", "run/resume", "run/close", "run/stop-workers", "run/amend.deny", "run/chat.send", "run/plan.comment", "run/architecture.comment", "run/goal.intake", "run/goal.amend.propose":
 		if !validWorkPayload(c) {
 			s.refuseAction(w, q, 400, "Invalid work payload.")
 			return
@@ -431,7 +442,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		key = c.Target.ID
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
-	case "team/provider.choose", "team/provider.check", "team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose":
+	case "team/provider.choose", "team/provider.check", "team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose", "team/tools.reconnect", "team/update.install":
 		if !validTeamPayload(c) {
 			s.refuseAction(w, q, 400, "Invalid team payload.")
 			return

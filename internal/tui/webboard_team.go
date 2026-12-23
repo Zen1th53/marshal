@@ -43,12 +43,19 @@ import (
 //	team/crash-reports.choose    the automatic crash report preference
 //	                             (always, never or ask), as /marshal settings
 //	                             crash-reports sets it
+//	team/tools.reconnect         a new connection to Marshal's own tools for
+//	                             the chat that lost them or never had them
+//	team/update.install          the release that the update check found, as
+//	                             /update install puts it in place
 
 // webImportCandidate is one earlier-session source for this project.
 type webImportCandidate struct {
 	Provider string
 	Folder   string
 	Granted  bool
+	// Sessions and Last are 0 and nil while they are not known.
+	Sessions int
+	Last     *time.Time
 }
 
 // webTeamParts are the effects and reads behind the team actions; tests
@@ -268,6 +275,13 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 	project := w.webProjectID()
 	for _, c := range webTeamParts.candidates(ctx, w) {
 		add("team/session.import.request", webCandidateID(project, c), teamDigest("import", c.Provider, c.Folder, fmt.Sprint(c.Granted)), 0)
+		caps[len(caps)-1].About = &webboard.SessionsAbout{Provider: c.Provider, Sessions: c.Sessions, Last: c.Last}
+	}
+	if binding := w.webReconnectBinding(); binding != "" {
+		add("team/tools.reconnect", "marshal-tools", binding, 0)
+	}
+	if tag := w.webUpdateOffered(); tag != "" {
+		add("team/update.install", "marshal", teamDigest("update", w.buildVersion(), tag), 0, tag)
 	}
 	if rev, digest := webTeamParts.accepted(ctx, w); digest != "" {
 		add("team/architecture.open", "architecture", digest, rev)
@@ -466,6 +480,18 @@ func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webb
 			return refused("Earlier " + c.Provider + " sessions have no read grant and none is asked for here; nothing was read."), ""
 		}
 		return refused("That earlier-session source is no longer offered."), ""
+	case "team/tools.reconnect":
+		text, err := w.webReconnectTools(ctx, i.AttemptID)
+		if err != nil {
+			return refused(webSentence(err)), ""
+		}
+		return webboard.Result{Status: "done", Text: text}, "tools-reconnected"
+	case "team/update.install":
+		text, err := w.webInstallUpdate(ctx, i.AttemptID)
+		if err != nil {
+			return refused(webSentence(err)), ""
+		}
+		return webboard.Result{Status: "done", Text: text}, "update-installed"
 	case "team/architecture.open":
 		if err := webTeamParts.openReview(ctx, w, i.AttemptID); err != nil {
 			return refused("The accepted architecture could not be opened: " + RedactContent(err.Error(), nil)), ""

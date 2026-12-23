@@ -183,7 +183,8 @@ func TestWebSessionImportUsesAuthorizedCandidate(t *testing.T) {
 	t.Cleanup(func() { webTeamParts = orig })
 	var mu sync.Mutex
 	var loaded, asked []string
-	candidates := []webImportCandidate{{"claude", "/earlier/claude-folder", true}, {"codex", "/earlier/codex-folder", false}}
+	last := time.Date(2026, 5, 4, 3, 2, 1, 0, time.UTC)
+	candidates := []webImportCandidate{{Provider: "claude", Folder: "/earlier/claude-folder", Granted: true, Sessions: 3, Last: &last}, {Provider: "codex", Folder: "/earlier/codex-folder"}}
 	webTeamParts.candidates = func(context.Context, *Workspace) []webImportCandidate { return candidates }
 	webTeamParts.load = func(_ context.Context, _ *Workspace, provider, folder string) error {
 		mu.Lock()
@@ -209,6 +210,12 @@ func TestWebSessionImportUsesAuthorizedCandidate(t *testing.T) {
 	for _, c := range imports {
 		if strings.ContainsAny(c.Target.ID, "/\\") || strings.Contains(c.Target.ID, "earlier") || len(c.Target.ID) != 16 {
 			t.Fatalf("candidate id %q is not opaque", c.Target.ID)
+		}
+	}
+	// The page says whose sessions they are, and only what is known of them.
+	for i, want := range []string{`{"provider":"claude","sessions":3,"last":"2026-05-04T03:02:01Z"}`, `{"provider":"codex"}`} {
+		if got, err := json.Marshal(imports[i].About); err != nil || string(got) != want {
+			t.Fatalf("about = %s %v, want %s", got, err, want)
 		}
 	}
 	// The browser names the id; the Board resolves the folder itself.

@@ -51,8 +51,10 @@ const (
 	webGaugeEvery  = 5 * time.Second
 )
 
-// webGauges fills b.System.History from the watcher's ring.
+// webGauges fills b.System.History from the watcher's ring, and says a failure
+// of Marshal's tools in the page's words.
 func (w *Workspace) webGauges(b *vm.Board) {
+	b.System.MCPFailure = webToolsWords(b.System.MCPFailure)
 	b.System.History = nil
 	if h := w.hostWatch.Load(); h != nil {
 		b.System.History = gaugeHistory(h.snapshot())
