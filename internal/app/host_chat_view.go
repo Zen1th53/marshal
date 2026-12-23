@@ -234,8 +234,11 @@ func (v *HostChat) Decide(ctx context.Context, ask chattransport.PermissionAsk, 
 // its end. It closes with the view or the conversation. It has one reader.
 func (v *HostChat) Events() <-chan chattransport.Event {
 	v.startLive.Do(func() {
+		// Read before the steps are followed: a turn that begins in between comes
+		// with them, after the last words of the one before it.
+		newest := v.session.turns.newest()
 		live := v.session.Follow(v.ctx)
-		go v.follow(live, v.changes())
+		go v.follow(live, v.changes(), newest)
 	})
 	return v.events
 }
@@ -283,7 +286,7 @@ func (v *HostChat) emit(e chattransport.Event) bool {
 	}
 }
 
-func (v *HostChat) follow(live <-chan HostLive, changed <-chan struct{}) {
+func (v *HostChat) follow(live <-chan HostLive, changed <-chan struct{}, newest string) {
 	defer close(v.events)
 	begun := v.since // the newest turn shown
 	running := ""    // the turn shown as running
@@ -320,7 +323,7 @@ func (v *HostChat) follow(live <-chan HostLive, changed <-chan struct{}) {
 	}
 	// A turn that this view came too late for, also when it is over: settle
 	// tells its end.
-	if !begin(v.session.turns.newest()) {
+	if !begin(newest) {
 		return
 	}
 	told, trouble := map[string]hostlog.MessageState{}, ""

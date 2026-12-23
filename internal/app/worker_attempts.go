@@ -250,6 +250,13 @@ func WorkerOutput(root, runID, taskID string, since time.Time, limit int) (strin
 	return savedOutputText(record, limit), nil
 }
 
+func outputSize(n int64) string {
+	if n < 1<<20 {
+		return fmt.Sprintf("%d KB", max(1, n>>10))
+	}
+	return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
+}
+
 // savedOutputText is the masked end of a saved output, at most limit bytes of
 // it and then its error output.
 func savedOutputText(record workerlog.Record, limit int) string {
@@ -274,7 +281,8 @@ func savedOutputText(record workerlog.Record, limit int) string {
 			if _, rest, ok := strings.Cut(text, "\n"); ok {
 				text = rest
 			}
-			text = "[The earlier output is left out here.]\n" + text
+			// Masking changes the length a little, so the size is about right.
+			text = fmt.Sprintf("[The earlier output is left out here, about %s.]\n", outputSize(out.Written-int64(len(text)))) + text
 		}
 		return text
 	}

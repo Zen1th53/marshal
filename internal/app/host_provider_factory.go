@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/buildversion"
@@ -395,6 +396,26 @@ func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) 
 		return HostSessionStart{}, fmt.Errorf("%w: this conversation goes on when it is opened", model.ErrUnavailable)
 	}
 	return s.Prepare(ctx, l)
+}
+
+// signInKnownWithin is how long a recovery waits for the first sign-in check.
+const signInKnownWithin = 20 * time.Second
+
+// StartAfterCrash is StartAgain for a conversation that nobody asked for. It
+// refuses while the provider is signed out, so that this counts as no attempt.
+func (s *HostSessions) StartAfterCrash(ctx context.Context, c HostConversation) (HostSessionStart, error) {
+	check := s.runtime.ProviderCheckSnapshot(c.Provider)
+	for until := time.Now().Add(signInKnownWithin); s.runtime.ProviderChecksRun() && check.CheckedAt.IsZero() && time.Now().Before(until); check = s.runtime.ProviderCheckSnapshot(c.Provider) {
+		select {
+		case <-ctx.Done():
+			return HostSessionStart{}, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if check.Auth.Status == AuthStatusNotSignedIn {
+		return HostSessionStart{}, fmt.Errorf("%w: %s is signed out; sign in and open the conversation again", model.ErrUnavailable, providerspec.Must(c.Provider).Name)
+	}
+	return s.StartAgain(c)
 }
 
 // again is the same launch, unless something in it was not recorded.

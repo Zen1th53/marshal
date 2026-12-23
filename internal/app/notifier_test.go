@@ -54,7 +54,7 @@ var syntheticMac = fstest.MapFS{"usr/bin/osascript": {}}
 
 func TestDesktopNoticeUsesTheToolOfThisMachine(t *testing.T) {
 	const title, body = `-title "q"`, `body $HOME; \ 'x'`
-	linux := []string{"/bin/notify-send", "-a", "MARSHAL", title, body}
+	linux := []string{"/bin/notify-send", "-a", "MARSHAL", "--", title, body}
 	for _, tt := range []struct {
 		name, goos string
 		root       fs.FS
@@ -181,7 +181,7 @@ func TestDesktopNoticeStartsTheProgram(t *testing.T) {
 	dir := t.TempDir()
 	tool, capture := filepath.Join(dir, "notify-send"), filepath.Join(dir, "args")
 	t.Setenv("NOTICE_CAPTURE", capture)
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$NOTICE_CAPTURE\"\n[ \"$4\" != fail ]\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$NOTICE_CAPTURE\"\n[ \"$5\" != fail ]\n"
 	if err := os.WriteFile(tool, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
@@ -196,7 +196,7 @@ func TestDesktopNoticeStartsTheProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(capture)
-	if err != nil || string(data) != "-a\nMARSHAL\ntitle; literal\nbody $literal\n" {
+	if err != nil || string(data) != "-a\nMARSHAL\n--\ntitle; literal\nbody $literal\n" {
 		t.Fatalf("args %q %v", data, err)
 	}
 	if err := n.Notify(context.Background(), "title", "fail"); err == nil {

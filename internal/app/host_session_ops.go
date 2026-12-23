@@ -10,9 +10,11 @@ import (
 	"os"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/authz"
@@ -157,6 +159,7 @@ func (h *ExecutionHost) sessionOperation(ctx context.Context, c control.SessionC
 			}
 			h.mu.Lock()
 			h.receipts[c.RequestID] = receipt
+			h.rememberAnsweredLocked(c.RequestID, time.Now())
 			h.mu.Unlock()
 			h.hub.Publish(c.Session, 0)
 		}()
@@ -166,6 +169,29 @@ func (h *ExecutionHost) sessionOperation(ctx context.Context, c control.SessionC
 		reply, err = h.finishSessionReply(c, reply)
 	}
 	return reply, err
+}
+
+// answeredRequestKept is how long the host knows a finished request and its reply.
+// A client repeats one that it got no answer to within minutes. The messages of a
+// conversation have receipts of their own in the journal.
+const answeredRequestKept = time.Hour
+
+type answeredRequest struct {
+	id string
+	at time.Time
+}
+
+// rememberAnsweredLocked notes that a request is finished and forgets those that
+// were finished long ago, so that a host which lives for weeks does not keep every
+// reply it gave. The caller holds mu.
+func (h *ExecutionHost) rememberAnsweredLocked(id string, now time.Time) {
+	old := 0
+	for old < len(h.answered) && now.Sub(h.answered[old].at) >= answeredRequestKept {
+		delete(h.commands, h.answered[old].id)
+		delete(h.receipts, h.answered[old].id)
+		old++
+	}
+	h.answered = append(slices.Delete(h.answered, 0, old), answeredRequest{id, now})
 }
 
 // finishSessionReply returns a masked copy of the handler's reply.
