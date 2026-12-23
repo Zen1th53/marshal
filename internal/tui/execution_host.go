@@ -45,7 +45,7 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 		sessions := host.Sessions()
 		var began []app.HostConversation
 		err := sessions.Recover(ctx, func(c app.HostConversation) (app.HostSessionStart, error) {
-			how, err := sessions.StartAgain(c)
+			how, err := sessions.StartAfterCrash(ctx, c)
 			if err != nil && (c.Role == "" || c.Role == app.HostRoleMarshal) {
 				return how, errMarshalOpensItself
 			}
