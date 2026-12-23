@@ -39,7 +39,7 @@ func validateProject(ctx context.Context, root string, statePermissionNotice io.
 			return project.Layout{}, errors.New(refused.InsideReason())
 		}
 		if errors.Is(err, project.ErrStatePreparation) {
-			return project.Layout{}, fmt.Errorf("cannot open Marshal project in %q: %w", root, err)
+			return project.Layout{}, fmt.Errorf("cannot open Marshal project in %q: %w. Run marshal doctor in a terminal to see why", root, err)
 		}
 		if _, missing := exec.LookPath("git"); missing != nil {
 			// Without Git nothing is known about the folder.

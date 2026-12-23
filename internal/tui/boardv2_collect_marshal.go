@@ -571,7 +571,7 @@ func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, has
 		p.State = "checking"
 		return p
 	case !p.Installed:
-		p.State, p.Reason = "not installed", name+" is not installed: put its CLI on PATH"
+		p.State, p.Reason = "not installed", name+" is not installed. Install it: "+installHint(name)
 		return p
 	}
 	signIn, _ := in.providerAuth(name)
