@@ -513,7 +513,11 @@ type Task struct {
 	EscalationCode        string  `json:",omitempty"`
 	AutomaticFreshRetries int     `json:",omitempty"`
 	OwnerRetryCredit      bool    `json:",omitempty"`
-	FreshSessionRetries   int     `json:",omitempty"`
+	// CutOffStarts counts the starts in a row that Marshal's own end cut off
+	// before the task's worker ran. They use up no automatic retry; at
+	// CutOffStartLimit the task waits for the owner.
+	CutOffStarts        int `json:",omitempty"`
+	FreshSessionRetries int `json:",omitempty"`
 	// LimitRecoveries counts the times the runtime itself took this task on
 	// again after an out-of-limit pause (moved it to a provider with room or
 	// waited for the reset). It is held to the same bound as automatic fresh
