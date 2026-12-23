@@ -185,7 +185,7 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 				t.Fatal(err)
 			}
 			args := strings.Split(strings.TrimSuffix(string(b), "\x00"), "\x00")
-			wantSuffix := []string{"--restricted", "--resume", "existing"}
+			wantSuffix := []string{"--restricted", "--strict-mcp-config", "--resume", "existing"}
 			if provider == "agy" {
 				wantSuffix = []string{"--mode", "plan", "--conversation", "existing"}
 			}
@@ -193,7 +193,7 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 				if provider == "agy" {
 					wantSuffix = slices.Insert(wantSuffix, 2, "--model", "gemini-4-neon-high")
 				} else {
-					wantSuffix = slices.Insert(wantSuffix, 1, "--model", "opus")
+					wantSuffix = slices.Insert(wantSuffix, 2, "--model", "opus")
 				}
 			}
 

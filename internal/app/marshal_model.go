@@ -260,7 +260,7 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	var args []string
 	switch m.Provider {
 	case "claude":
-		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--restricted"}
+		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--restricted", "--strict-mcp-config"}
 		if reviewDir != "" {
 			readPages := "Read(/" + filepath.ToSlash(reviewDir) + "/*.txt)"
 			args = append(args, "--add-dir="+reviewDir, "--allowedTools", readPages)
@@ -367,6 +367,9 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	}
 	startedAt := time.Now().UTC()
 	cmd.Env = append(append(os.Environ(), launchEnv...), workerenv.NoBytecode)
+	if m.Provider == "claude" {
+		cmd.Env = append(cmd.Env, workerenv.NoClaudeServices)
+	}
 	var codexHome string
 	if m.Provider == "codex" {
 		home, err := providerspec.Must("codex").StateDirIn(providerspec.EnvSlice(cmd.Env), m.Dir)
