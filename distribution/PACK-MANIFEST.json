@@ -22151,8 +22151,8 @@
     },
     {
       "path": "internal/tui/planner_later_look_test.go",
-      "sha256": "9745153964725b2817dbf67e44c08fb5b73f4eb80ae05c001dfae4a44e9fe43d",
-      "bytes": 2996
+      "sha256": "498e7c8b12d64110874c12da0fd3bffa258a8cc3684bcf049cd9f32125c46a37",
+      "bytes": 3718
     },
     {
       "path": "internal/tui/planner_notices_test.go",
@@ -22916,8 +22916,8 @@
     },
     {
       "path": "internal/tui/sign_in_interrupted_test.go",
-      "sha256": "6f7c8ed9a1e77865b1d8f9f7c5fe843ebf3849acc1bbe8529287b8412194103c",
-      "bytes": 4953
+      "sha256": "b4e4344e9be9c26c6bd7d07dd5671d63640e40b5be2b496e884eddbf7c271db9",
+      "bytes": 5490
     },
     {
       "path": "internal/tui/sign_in_request_opening_test.go",
