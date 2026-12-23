@@ -21,7 +21,7 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 	if st == nil {
 		return state
 	}
-	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, webboard.SettingsReadWait(ctx))
 	defer cancel()
 	rec, err := st.GetMarshalSettings(ctx, project)
 	if err != nil {
