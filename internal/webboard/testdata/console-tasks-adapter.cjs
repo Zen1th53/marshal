@@ -71,12 +71,11 @@ function page() {
   const script = fs.readFileSync("page/app.js", "utf8");
   for (const [start, end] of [
     ["  function el(", "  function clear("],
-    ["  function reviewMergeCapability(", "  function modelChoiceNotice("],
-    ["  function workCapabilities(", "  var composerOps"],
+    ["  function newWorkRequest(", "  var composerOps"],
     ["  function settingCapability(", "  // memDraft"],
     ["  function settingPost(", "  function settingReceipt("],
     ["  function commandQuestion(", "  function scheduleSettingReceipt("],
-    ["  function evGet(", "  function evStatus("]
+    ["  function evGet(", "  function drawDiffLines("]
   ]) {
     const from = script.indexOf(start), to = script.indexOf(end, from);
     assert.ok(from >= 0 && to > from, start);

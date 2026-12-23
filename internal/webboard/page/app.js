@@ -86,9 +86,7 @@
           next();
           return;
         }
-        var used = x.d.code === "link-already-used";
-        disconnected(x.d.text || "This link could not be opened.",
-          used ? "link already used" : "");
+        disconnected(x.d.text || "This link could not be opened.");
       })
       .catch(function () { disconnected("Marshal is not answering."); });
   }
@@ -1338,7 +1336,7 @@
         post: settingPost, receipt: settingReceipt, refresh: refresh, receiptMessage: receiptMessage,
         remember: function (body) {
           var submitted = sessionStorage.getItem(settingSubmitted);
-          if (submitted && submitted !== body.requestId) throw new Error("An earlier action is still unresolved. Open All settings to finish it.");
+          if (submitted && submitted !== body.requestId) throw new Error("An earlier action is still unresolved. Finish it above the message box first.");
           rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId);
         },
         forget: function (body) {
@@ -2120,15 +2118,6 @@
     show("console-offline", !offline.hidden);
   }
 
-  // ---- Home ------------------------------------------------------------------
-
-  // ---- Work ------------------------------------------------------------------
-  // ---- liveness: pure helpers, read by testdata/liveness.cjs
-  // ---- end liveness
-
-  // ---- Accepted architecture workspace ----------------------------------------
-  // ---- Diagram viewport: the scroll box scrolls natively; the drawing scales
-  // An error in the message line stays until it is dismissed.
   $("command-failure").addEventListener("click", dismissCommandFailure);
   $("command-failure").addEventListener("keydown", function (e) {
     if (e.key === "Enter" || e.key === " " || e.key === "Escape") {
@@ -2423,12 +2412,6 @@
     });
   }
 
-  // ---- Architecture ------------------------------------------------------------
-
-  // ---- Team ------------------------------------------------------------------
-
-  // ---- Activity ------------------------------------------------------------------
-
   // ---- Memory ------------------------------------------------------------------
   var memState = { category: "", view: "active", q: "", entries: [], next: "", counts: null, selected: "", record: null, shown: false, seq: 0, recordSeq: 0, timer: null };
   function memBytes(text) { return new TextEncoder().encode(String(text || "")).length; }
@@ -2542,7 +2525,7 @@
     if (row.key === "work-mode" && frame && frame.top && frame.top.autoLocked) return frame.top.autoLocked;
     if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes between goals. Finish or close the current goal first.";
     var reason = String(serverReason || "").trim();
-    if (/choose the work mode first/i.test(reason)) return frame && frame.top && frame.top.autoLocked ? "Choose Manual on Home before changing this setting." : "Choose Auto or Manual on Home before changing this setting.";
+    if (/choose the work mode first/i.test(reason)) return frame && frame.top && frame.top.autoLocked ? "Choose Manual before changing this setting." : "Choose Auto or Manual before changing this setting.";
     if (reason) return reason.charAt(0).toUpperCase() + reason.slice(1) + (/[.!?]$/.test(reason) ? "" : ".");
     return "Read only here.";
   }
@@ -2555,8 +2538,6 @@
       return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, code: r.status, d: d || {} }; });
     });
   }
-
-  // ---- Report a problem: share it yourself -----------------------------------
 
   var settingStorage = "marshal-board-setting-request";
   var consoleStatus;
@@ -3371,13 +3352,12 @@
   }
 
   var retrying = false; // the stream ended, and the page tries again by itself
-  function live(state, text) {
+  function live(state) {
     if (state === "down") {
       updateConsoleAuto(frame);
       updateConsoleAttention(null);
       renderConsole(frame);
     }
-    document.body.classList.toggle("is-down", state === "down");
     document.body.classList.toggle("is-expired", state === "down" && !token);
   }
 
@@ -3409,7 +3389,7 @@
     if (token && retryTimer !== null) connect();
   }
 
-  function disconnected(why, label) {
+  function disconnected(why) {
     if (!downAt) downAt = performance.now();
     arvKey = "";
     arvAsking = null;
@@ -3421,7 +3401,7 @@
     offlineMessage = "Disconnected from Marshal. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;
-    live("down", label || "disconnected");
+    live("down");
     // Nothing is being sent any more, and whether it arrived is not known yet.
     if ($("feedback")?.textContent === "Sending the action…") {
       feedback("wait", "The connection was lost while the action was sent. Marshal's answer is asked for as soon as it is back.");
@@ -3437,7 +3417,7 @@
     retrying = false;
     frame = f; frameAt = performance.now(); lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;
-    live("live", "live");
+    live("live");
     render(f, true);
 
     // Only accepted frames advance the visit, never clock or vitals redraws.
@@ -3493,7 +3473,7 @@
     cancelRetry();
     if (retrying && token) paintRetry();
     if (!token) { disconnected("Open the link that Marshal gave you."); return; }
-    live("wait", retry ? "reconnecting…" : "connecting…");
+    live("wait");
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var watchdog = null, ended = false;
     function armWatch() {

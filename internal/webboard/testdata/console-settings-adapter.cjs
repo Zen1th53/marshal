@@ -136,8 +136,8 @@ async function run() {
     part('  function cap(s)', '\n'), '\n',
     part('  function auth()', '  var newLinkMessage'),
     part('  function boardFetch', '  // spendLink'),
-    part('  var SETTING_GROUPS', '  function settingOption('),
-    part('  function settingLockText', '  function buildSettingRow'),
+    part('  var SETTING_META', '  function settingLockText'),
+    part('  function settingLockText', '  // ---- Report a problem: the form'),
     part('  var settingStorage =', '  var commandPreview'),
     part('  var memDraft = null;', '  function savedSetting()'),
     part('  function savedSetting()', '  function interruptedReceipts'),
@@ -152,7 +152,7 @@ async function run() {
     post: settingPost, receipt: settingReceipt, refresh: refresh, receiptMessage: receiptMessage,
     remember: function (body) {
       var submitted = sessionStorage.getItem(settingSubmitted);
-      if (submitted && submitted !== body.requestId) throw new Error("An earlier action is still unresolved. Open All settings to finish it.");
+      if (submitted && submitted !== body.requestId) throw new Error("An earlier action is still unresolved. Finish it above the message box first.");
       rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId);
     },
     forget: function (body) {

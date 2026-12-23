@@ -3,6 +3,7 @@ package webboard
 import (
 	"encoding/json"
 	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
@@ -611,9 +612,18 @@ var retained = map[string]string{
 // with its reason; a retained field is still on the wire. An empty startup
 // frame and a frame from before the field existed both decode and encode.
 func TestWireFieldDispositionsAndConsumerCompatibility(t *testing.T) {
-	js, err := os.ReadFile("page/app.js")
-	if err != nil {
-		t.Fatal(err)
+	// The page is app.js and the module of each part.
+	files, err := filepath.Glob("page/*.js")
+	if err != nil || len(files) == 0 {
+		t.Fatal(files, err)
+	}
+	var js []byte
+	for _, file := range files {
+		b, err := os.ReadFile(file)
+		if err != nil {
+			t.Fatal(err)
+		}
+		js = append(js, b...)
 	}
 	drawn := func(name string) bool { return strings.Contains(string(js), "."+name) }
 	seen := map[reflect.Type]bool{}

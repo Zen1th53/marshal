@@ -1,7 +1,7 @@
 // The Console shell owns both slots and passes the Board controller helpers.
 // Call update(frame) on render, update(null) on disconnect and dispose() on
 // teardown. A rotated command token does not identify a new chat launch.
-// board.say(text) sends as the Home page's own message box does. It serves
+// board.say(text) sends the owner's words. It serves
 // Manual while no chat launch is offered: before the first order, between
 // goals and after a delivery. board.draft(project[, text]) reads or keeps the
 // unsent text of a project. board.provider reaches the provider's own functions

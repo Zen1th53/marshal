@@ -16,7 +16,7 @@
 //   saved()             the remembered body or null (savedSetting), so a change
 //                       left behind by an earlier visit is settled too
 //   docsURL, editStatus, evidence, claudeLimitsKey   optional pass-through
-// A change runs the same steps as the classic page: preview, confirmation,
+// A change runs the steps of every action: preview, confirmation,
 // a fresh token from the next frame, commit, then the receipt. A change whose
 // outcome is unknown stays remembered, and is looked up before another one.
 // A refusal names its cause from what the server publishes: the row's lock,
@@ -180,7 +180,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     try { receipt = await host.receipt(body); } catch { throw new Error(unknownOutcome); }
     if (waiting(receipt)) throw new Error(message(receipt));
     if (!receipt && body.target?.kind !== "setting") {
-      // The classic page offers to repeat or check it; it is not ours to drop.
+      // The page offers to repeat or check it; it is not ours to drop.
       throw new Error("An earlier change has no answer yet. Wait a moment and press again.");
     }
     if (receipt?.status === "interrupted") host.interrupted?.(body, receipt);
@@ -198,7 +198,7 @@ export function mountConsoleSettingsAdapter(root, host) {
   }
 
   // The server took the change but has not finished it: read its receipt
-  // until it has, like the classic page. Leaving Settings or the project
+  // until it has. Leaving Settings or the project
   // stops the reads; the change stays remembered.
   async function follow(body, receipt) {
     while (waiting(receipt)) {
