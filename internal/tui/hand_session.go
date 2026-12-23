@@ -940,7 +940,7 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	secrets := w.consoleThreadSecrets()
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	st := chatStyle(th)
+	st := chatStyle(th, secrets)
 	s.view.SetHeader(chat.Header{Name: s.name, Provider: "your own conversation", Role: s.choicesLocked(), State: s.placesLocked()})
 	hint := "message " + s.name + " (Enter send · / commands · F11 Marshal · Ctrl+Y copy)"
 	if s.turn != "" {

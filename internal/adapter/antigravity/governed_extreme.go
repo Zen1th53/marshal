@@ -7,6 +7,7 @@ import (
 	"fmt"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 )
@@ -61,7 +62,7 @@ func (c *Client) prepareInvocation(ctx context.Context, req adapter.Request, arg
 	}
 	args = append([]string(nil), args...)
 	args[1] = "accept-edits"
-	args, env, cleanup, err := sessionmcp.ConfigureBoundAntigravity(ctx, args, req.TaskID, req.Worktree)
+	args, env, cleanup, err := sessionmcp.ConfigureBoundAntigravity(ctx, args, req.TaskID, req.Worktree, marshal.AgyRootDenyRules())
 	return ctx, args, env, cleanup, err
 }
 
