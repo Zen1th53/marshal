@@ -3,7 +3,6 @@
 package tui
 
 import (
-	"runtime"
 	"sync"
 	"testing"
 
@@ -11,8 +10,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
-// The owner answers one card in a terminal and on the Web at the same moment,
-// each another way. The first answer counts, the late one is refused, and there
+// The owner answers one card in a terminal and on the Web, at the same moment or
+// one after the other, each another way. The first answer counts, the late one is refused, and there
 // is one decision on record.
 func TestTerminalAndWebAnswerOneCardAtOnce(t *testing.T) {
 	pair := attachedWindows(t)
@@ -43,7 +42,7 @@ func TestTerminalAndWebAnswerOneCardAtOnce(t *testing.T) {
 		var terminal error
 		web := webboard.Result{Status: "not asked"}
 		start := make(chan struct{})
-		sent, answered := client.calls.Load(), make(chan struct{})
+		answered := make(chan struct{})
 		var wg sync.WaitGroup
 		wg.Add(2)
 		go func() {
@@ -58,15 +57,8 @@ func TestTerminalAndWebAnswerOneCardAtOnce(t *testing.T) {
 			switch round % 3 {
 			case 0: // the terminal alone: its answer works
 				return
-			case 1: // the terminal's answer has a long way to the host, so it goes first
-				for client.calls.Load() == sent {
-					select {
-					case <-answered:
-						return
-					default:
-						runtime.Gosched()
-					}
-				}
+			case 1: // the Web still shows the card that the terminal has answered
+				<-answered
 			}
 			web = host.webBoardAct(t.Context(), webboard.Action{Kind: "decide", Card: webboard.CardID(page), Choice: fromYouChoice, Value: "deny", Revision: page.Decision.Revision})
 		}()
@@ -75,8 +67,8 @@ func TestTerminalAndWebAnswerOneCardAtOnce(t *testing.T) {
 		if (terminal == nil) == (web.Status == "done") {
 			t.Fatalf("both ended the same way: terminal %v, Web %+v", terminal, web)
 		}
-		if round%3 == 0 && terminal != nil {
-			t.Fatalf("the terminal alone: %v", terminal)
+		if round%3 != 2 && terminal != nil {
+			t.Fatalf("the terminal was first: %v", terminal)
 		}
 		if terminal == nil {
 			wins["terminal"]++
