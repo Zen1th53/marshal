@@ -10,6 +10,7 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -338,6 +339,13 @@ func (w *Workspace) webThread(snap consoleThreadSnapshot) webboard.ThreadSource 
 	src := webboard.ThreadSource{Session: snap.session, Version: snap.version, Records: snap.records,
 		Truncated: snap.truncated, Secrets: w.consoleThreadSecrets()}
 	snap.webConversation(&src)
+	if h := w.hostWatch.Load(); h != nil && src.Facts != nil {
+		// The host tells its facts when something happens in the conversation;
+		// the machine does not wait for that.
+		facts := *src.Facts
+		facts.Signals.Warnings = app.FreshHostWarnings(facts.Signals.Warnings, h.observation())
+		src.Facts = &facts
+	}
 	if len(snap.records) == 0 {
 		src.Note = w.earlierChatNote(snap.session)
 	}

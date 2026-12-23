@@ -68,6 +68,8 @@ func (r *Runtime) ArchitectureWorkspace(ctx context.Context, reviewer ...archite
 		history, err = r.store.ArchitectureSetHistory(ctx, project)
 	}
 	snapshot.History = history
+	// Like the live badge below, this stays out of a saved revision.
+	r.namePartChanges(ctx, &snapshot)
 	// The live badge is set after any saved revision was made from this
 	// view, so a saved revision never carries one.
 	if head := r.ArchitectureRevisionCommit(ctx); head != "" {

@@ -136,12 +136,16 @@ type MarshalSays struct {
 	Answered bool
 }
 
+// Space is the bytes in use of a whole; a zero Total is unknown.
+type Space struct{ Used, Total uint64 }
+
 // System is the computer and the install the Board runs on: host load, the
 // thermal guard, a newer release, whether MCP works. Figures are -1 when
 // unknown.
 type System struct {
 	CPUPct, MemPct, DiskPct int
 	TempC                   int
+	Memory, Disk            Space
 	LowDisk                 bool
 	ThermalGuard            bool   // the thermal rule is active
 	ThermalCap              int    // temporary lane cap the owner approved for the guard; 0 none

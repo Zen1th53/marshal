@@ -26,6 +26,11 @@ func webOwnerSettingCapabilities(revision int64) []webboard.SettingCapability {
 		return webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: key}, Revision: revision, Values: values}
 	}
 	out := []webboard.SettingCapability{action(settingPinKey, pinnableRows()), action(settingscatalog.ClaudeChatServicesKey, []string{"on", "off"})}
+	if homes := settingscatalog.CodexHomeLabels(); len(homes) > 1 {
+		account := action(settingscatalog.CodexHomeKey, append([]string{settingscatalog.CodexHomeStart}, homes...))
+		account.Warning = "New Codex work uses the account you choose. Work and chats already running keep theirs."
+		out = append(out, account)
+	}
 	// The environment of the launch outranks the saved choice.
 	if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
 		out = append(out, action(settingscatalog.ReadClaudeLimitsKey, []string{"on", "off"}))

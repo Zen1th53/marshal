@@ -466,6 +466,7 @@ func (w *Workspace) showHostRun(ctx context.Context, p *MarshalPanel) {
 	if service := w.runtime.Marshal(); service != nil && service.Store != nil {
 		p.manualReviews = readManualReviewOutcomes(ctx, service.Store, p)
 		p.manualMerges = readManualMergeOptions(ctx, service.Store, p)
+		p.deliveryStop = w.readDeliveryStop(ctx, p)
 		w.noteRunWaits(service, p.RunID, p)
 		if events, _, _, err := w.boardFeed.read(ctx, service.Store, p.RunID); err == nil {
 			p.Board = w.projectBoard(p, events)
@@ -594,7 +595,8 @@ func (w *Workspace) addHostNote(n hostedNote) {
 			return
 		}
 	}
-	w.addNote(n.Text, n.Err)
+	// Its own time: what the host said earlier is not news for this window.
+	w.addNoteAt(n.Text, n.Err, n.At)
 }
 
 // readHostPermissions reads the tool calls that wait for the owner in the host.
