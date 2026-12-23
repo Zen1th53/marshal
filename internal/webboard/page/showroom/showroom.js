@@ -9,7 +9,7 @@
   // What follows an answer. The first line that fits counts: the scene on
   // screen ("" is any), what was done, and the scene that then plays.
   const follows = [
-    // TEMP W3: the cards. "card-*" is any of them.
+    // The cards. "card-*" is any of them.
     ["card-delivery", "decide:from-you.decide/defer", "card-delivery-aside"],
     ["card-delivery-aside", "decide:delivery.show", "card-delivery"],
     ["card-old-workers", "decide:old-workers.list", "card-old-workers-list"],
@@ -281,7 +281,7 @@
       .replace("<script>", () => start + "<script>");
   };
 
-  // TEMP W4A: the report form. What looks private is taken out, as the server
+  // the report form. What looks private is taken out, as the server
   // does it, and a token is good for one press.
   let letter = null;
   function reportPreview(body) {
@@ -387,7 +387,7 @@
   function act(body) {
     if (body.preview) return soon({status: "preview", confirmation: "synthetic-confirmation"}, 200, 20);
     if (body.action === "say") { said(body.text); return soon({status: "sent", text: "Sent to the Marshal."}); }
-    // TEMP W3: a card's answer takes the time it takes, and some open a step of their own.
+    // A card's answer takes the time it takes, and some open a step of their own.
     if (body.action === "decide" && scene.id.startsWith("card-")) {
       if (body.choice === "inbox.return" && !body.confirmed) return soon({status: "done", confirm: {label: "Return", prompt: "Reason", text: true}}, 200, 200);
       const words = {"requirements.edit": "Sent to the Marshal. The line changes when it answers.",
@@ -404,11 +404,11 @@
     if (key === "console-display") {
       display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
       send();
-    } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) { // TEMP W4A
+    } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) { // 
       const receipt = {requestId: body.requestId, status: "applied", result: teamDid(body.op, body.target.id), effects: []};
       receipts.set(body.requestId, receipt);
       return soon(receipt, 200, 260);
-    } else if (body.op.startsWith("memory/")) { // TEMP W4A
+    } else if (body.op.startsWith("memory/")) { // 
       const receipt = {requestId: body.requestId, status: "applied", result: memoryDid(body.op, body.payload), effects: []};
       receipts.set(body.requestId, receipt);
       return soon(receipt, 200, 160);
@@ -510,8 +510,8 @@
       const text = Object.values(scene.diffs || {})[0];
       return text ? soon({text}) : refused("Nothing was kept.");
     }
-    case "/api/report/preview": return reportPreview(body); // TEMP W4A
-    case "/api/report/send": return reportSend(body); // TEMP W4A
+    case "/api/report/preview": return reportPreview(body); // 
+    case "/api/report/send": return reportSend(body); // 
     case "/api/worker-output": return workerOutput(at.searchParams);
     case "/api/diff-sources": return soon({sources: []});
     }
@@ -583,12 +583,22 @@
     const option = (into, value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; into.append(o); };
     option(picker, "", "Show a state…");
     option(replay, "", "Play a sequence…");
+    const groups = new Map();
+    const group = name => {
+      if (!groups.has(name)) {
+        const g = document.createElement("optgroup");
+        g.label = name;
+        picker.append(g);
+        groups.set(name, g);
+      }
+      return groups.get(name);
+    };
     for (const s of scenes.values()) {
-      option(picker, s.id, s.group + " · " + s.title);
+      option(group(s.group), s.id, s.title);
       if (s.steps.length > 1) option(replay, s.id, s.title);
     }
-    option(picker, "offline", "States · The connection is lost");
-    option(picker, "expired", "States · The link has expired");
+    option(group("States"), "offline", "The connection is lost");
+    option(group("States"), "expired", "The link has expired");
     picker.onchange = () => { if (["offline", "expired"].includes(picker.value)) lose(picker.value); else if (picker.value) show(picker.value); };
     replay.onchange = () => { if (replay.value) play(replay.value, true); replay.value = ""; };
     // Two choices for the owner to compare, kept in the address.
@@ -618,6 +628,10 @@
 
   // index.html?state=permission opens a state, ?play=answer a sequence.
   const wish = new URLSearchParams(location.search);
+  // Another scene is no other visit: nobody was away.
+  const keep = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) { if (!String(key).startsWith("marshal-visit-")) keep.call(this, key, value); };
+  try { for (const key of Object.keys(localStorage)) if (key.startsWith("marshal-visit-")) localStorage.removeItem(key); } catch { /* nothing was kept */ }
   if (wish.has("theme")) try { localStorage.setItem("marshal-board-theme", wish.get("theme")); } catch { /* follows the system */ }
   if (wish.has("living")) document.documentElement.dataset.living = wish.get("living");
   const first = [wish.get("state"), wish.get("play"), "open"].find(id => scenes.has(id));
