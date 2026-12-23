@@ -32,6 +32,19 @@ function sourceText(row) {
   return row.pick ? String(row.source || "").replace(/ · Marshal would .*$/, "") : row.source;
 }
 
+// What Marshal may send without a press: both are actions of their own.
+const sends = {
+  "team/crash-reports.choose": {name: "When Marshal crashes", hint: "A crash report holds Marshal’s own error, nothing of your project.", say: {always: "Always send it", never: "Never", ask: "Ask me"}},
+  "team/telemetry.choose": {name: "Counts of what is used", hint: "How often a function is used, never what is in your project.", say: {keep: "Send counts", off: "Send nothing"}}
+};
+const sendsOf = (frame, host) => host.choose ? (frame.settingsActions?.capabilities || []).filter(c => sends[c.op] && c.token) : [];
+// What is chosen now, or "" while nobody has answered.
+function sendsNow(frame, op) {
+  const ready = frame.ready || {};
+  if (op === "team/crash-reports.choose") return (frame.settings?.rows || []).find(r => r.key === "crash-reports")?.value || "";
+  return ready.telemetryAsk || !ready.checks?.length && !ready.defaults?.length ? "" : ready.telemetryOn ? "keep" : "off";
+}
+
 // Which engine a model row belongs to, and the models and thinking levels to
 // choose from. The Settings list them for each engine; without that list only
 // the engine of the Marshal's conversation has reported its own. Absent lists
@@ -51,7 +64,7 @@ function settingsRows(frame, host) {
   const actions = frame.settingsActions || {};
   const source = frame.settings?.rows || [];
   const listed = (host.mergeChoiceRows ? host.mergeChoiceRows(source) : source)
-    .filter(row => row.key !== displayKey);
+    .filter(row => row.key !== displayKey && !(row.key === "crash-reports" && sendsOf(frame, host).some(c => c.op === "team/crash-reports.choose")));
   const first = firstKeys.map(keys => keys.map(key => listed.find(row => row.key === key && row.scope !== "build"))
     .find(Boolean)).filter(Boolean);
   const rows = first.concat(listed.filter(row => !first.includes(row)));
@@ -282,6 +295,10 @@ export function mountConsoleSettings(root, host) {
   const rest = add(view, "div", null, "cs-rest");
   const past = add(view, "section", null, "cs-section");
   let told;
+  const sent = doc.createElement("section"), sentRows = new Map();
+  sent.className = "cs-section";
+  add(sent, "h2", "What Marshal may send");
+  const sentCells = add(sent, "div", null, "cs-cells");
   const none = add(view, "p", "", "cs-none");
   const foot = add(view, "div", null, "cs-foot");
   if (host.docsURL) {
@@ -634,7 +651,11 @@ export function mountConsoleSettings(root, host) {
   function replace() {
     for (const c of cells.values()) c.sets?.forEach(s => { s.at = null; place(s, s.made.find(({b}) => b.getAttribute?.("aria-checked") === "true")?.b); });
   }
-  const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(replace) : null;
+  function replaceAll() {
+    replace();
+    for (const r of sentRows.values()) { r.at = null; place(r, r.made.get(r.chosen)); }
+  }
+  const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(replaceAll) : null;
   watcher?.observe(view);
 
   // ---- the page
@@ -675,6 +696,7 @@ export function mountConsoleSettings(root, host) {
       }
       sections.push({...s, box});
     }
+    columns[0].appendChild(sent);
   }
 
   function filter() {
@@ -691,6 +713,7 @@ export function mountConsoleSettings(root, host) {
       s.box.hidden = !any && !(s.status && !query);
     }
     rest.hidden = !moreOpen && !query;
+    sent.hidden = !sentRows.size || !!query && !sent.textContent.toLowerCase().includes(query);
     past.hidden = !moreOpen || !!query;
     more.hidden = !behind || !!query;
     more.setAttribute("aria-expanded", String(moreOpen));
@@ -701,7 +724,41 @@ export function mountConsoleSettings(root, host) {
     find.hidden = !items.length;
     setText(says, !items.length ? "" : items.every(i => i.lock) ? "Read only here. The values can be seen, not changed." :
       "One press changes a value, and it works at once.");
-    replace();
+    replaceAll();
+  }
+
+  // The two choices of what is sent, each one press.
+  function sending(frame) {
+    const caps = sendsOf(frame, host);
+    const key = JSON.stringify(caps.map(c => [c.op, c.values]));
+    if (key !== sentCells.dataset.key) {
+      sentCells.dataset.key = key;
+      sentCells.replaceChildren();
+      sentRows.clear();
+      for (const {op, values} of caps) {
+        const {name, hint, say} = sends[op], el = add(sentCells, "section", null, "cs-cell"), r = {made: new Map(), at: null};
+        add(add(el, "div", null, "cs-head"), "span", name, "cs-name");
+        r.set = add(add(el, "div", null, "cs-control"), "div", null, "cs-options");
+        r.set.setAttribute("role", "group");
+        r.set.setAttribute("aria-label", name);
+        r.thumb = add(r.set, "i", null, "cs-thumb");
+        for (const value of (values || []).filter(v => say[v])) r.made.set(value, button(r.set, say[value], op + ":" + value, async () => {
+          if (r.busy || r.chosen === value) return;
+          r.busy = true;
+          try { await host.choose(r.cap, value, r.made.get(value)); } catch { /* The page says what went wrong. */ } finally { r.busy = false; }
+        }));
+        add(el, "p", hint, "cs-lead");
+        sentRows.set(op, r);
+      }
+      filter();
+    }
+    for (const cap of caps) {
+      const r = sentRows.get(cap.op);
+      r.cap = cap;
+      r.chosen = sendsNow(frame, cap.op);
+      for (const [value, b] of r.made) b.setAttribute("aria-pressed", String(value === r.chosen));
+      place(r, r.made.get(r.chosen));
+    }
   }
 
   // What was changed, by whom and when, the newest first.
@@ -743,6 +800,7 @@ export function mountConsoleSettings(root, host) {
       const now = JSON.stringify(updated.map(({cap, pin, restart, ...others}) => [others, restart?.attemptId, cap?.revision, cap?.warning, pin?.revision]));
       if (now === signature) {
         record(frame.settings?.changes);
+        sending(frame);
         updated.forEach((entry, i) => { items[i].cap = entry.cap; items[i].restart = entry.restart; items[i].pin = entry.pin; });
         return;
       }
@@ -760,6 +818,7 @@ export function mountConsoleSettings(root, host) {
       build();
       for (const {row} of items) paint(row.key);
       record(frame.settings?.changes);
+      sending(frame);
       filter();
     },
     destroy() {

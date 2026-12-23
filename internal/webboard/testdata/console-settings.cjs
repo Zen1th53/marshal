@@ -308,12 +308,29 @@ async function run() {
   assert.match(cell('allowed').textContent, /Nothing set/);
   assert.doesNotMatch(cell('allowed').textContent, /Unknown|No value reported/);
 
+  // What Marshal may send is chosen by one press, and only where the server offers it.
+  ui.destroy();
+  const chosen = [], choice = (op, values, token) => ({op, target: {kind: 'team', id: op}, values, token});
+  const sender = mountConsoleSettings(root, {choose: async (c, value) => { chosen.push([c.token, value]); }});
+  const ask = token => ({ready: {checks: [1], telemetryAsk: true}, settings: {rows: [{key: 'crash-reports', value: 'ask', scope: 'user'}, {key: 'jobs', value: '1'}]},
+    settingsActions: {projectId: 'project', capabilities: [choice('team/crash-reports.choose', ['always', 'never', 'ask'], token), choice('team/telemetry.choose', ['keep', 'off'], token)]}});
+  sender.update(ask('t1'));
+  assert.ok(!cell('crash-reports'), 'the choice takes the place of the line that only shows it');
+  const lit = () => root.all().filter(x => x.attrs['aria-pressed'] === 'true').map(x => x.textContent);
+  assert.deepEqual(lit(), ['Ask me'], 'nobody has answered the counts yet');
+  sender.update(ask('t2'));
+  await find('team/telemetry.choose:off').onclick();
+  await find('team/crash-reports.choose:ask').onclick();
+  assert.deepEqual(chosen, [['t2', 'off']], 'the newest offer is used, and what is chosen is not sent again');
+  sender.update({...ask('t3'), ready: {checks: [1]}});
+  assert.deepEqual(lit(), ['Ask me', 'Send nothing']);
+  sender.destroy();
+
   assert.doesNotMatch(source, /fetch\(|localStorage|sessionStorage|innerHTML|\/api\/report|validSettingText/);
   // Colours come from the page's tokens, in both themes.
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|url\(|@import|@font-face/i);
   assert.match(css, /@media \(max-width: \d+px\)[\s\S]*grid-template-columns: minmax\(0, 1fr\)/);
   assert.match(fs.readFileSync('page/console-tasks.css', 'utf8'), /#console-shell \.cv :focus-visible/); // the frame that Settings stands in
-  ui.destroy();
   assert.equal(root.children.length, 0);
   await ownerActions(mountConsoleSettings);
 }
