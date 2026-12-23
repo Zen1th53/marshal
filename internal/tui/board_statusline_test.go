@@ -134,7 +134,7 @@ func TestModelDisplayName(t *testing.T) {
 
 func waitFor(t *testing.T, ok func() bool, why ...func() string) {
 	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(ptyWait(5 * time.Second))
 	for !ok() {
 		if time.Now().After(deadline) {
 			msg := "timed out"

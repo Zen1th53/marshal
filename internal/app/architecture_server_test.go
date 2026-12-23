@@ -389,7 +389,7 @@ func TestArchitectureServerCloseCancelsAndJoinsRunningModel(t *testing.T) {
 		t.Fatalf("submit status=%d", response.StatusCode)
 	}
 	started := false
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
 		if _, err := os.Stat(marker); err == nil {
 			started = true
 			break

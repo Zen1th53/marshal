@@ -84,6 +84,7 @@ func TestOwnConversationCardSettles(t *testing.T) {
 }
 
 func TestBoardCardSettles(t *testing.T) {
+	newTypingClock(t) // no key may act after this test
 	for _, focused := range []bool{false, true} {
 		w := emptyBoardWorkspace(t)
 		t.Cleanup(w.Close)
@@ -114,6 +115,7 @@ func TestBoardCardSettles(t *testing.T) {
 }
 
 func TestDidThisArriveSettles(t *testing.T) {
+	newTypingClock(t)
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	w.attachConsole("owner")
