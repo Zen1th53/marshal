@@ -4,9 +4,9 @@
 Usage: tool_tests.py GROUP
        tool_tests.py --check
 
-The release-build and board-walk tests take most of the suite's time, so each
-is a group of its own; every other test_*.py file belongs to the group "rest",
-so a new test file is never left out. Each file is loaded the way
+The release-build test takes most of the suite's time, so it is a group of its
+own; every other test_*.py file belongs to the group "rest", so a new test file
+is never left out. Each file is loaded the way
 `python3 -m unittest discover -s tools/tests` loads it.
 
 --check verifies that the groups together hold exactly the tests a plain
@@ -22,7 +22,6 @@ TESTS = pathlib.Path(__file__).resolve().parents[1] / "tests"
 # Slow files that get a CI job of their own. Everything else is "rest".
 GROUPS = {
     "release-build": ["test_build_release.py"],
-    "board-walk": ["test_board_walk.py"],
 }
 REST = "rest"
 

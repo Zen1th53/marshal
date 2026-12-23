@@ -189,6 +189,14 @@ func TestRecordsOfNoKnownRun(t *testing.T) {
 	if list := listOldRecords(t, r); len(list) != 0 {
 		t.Fatalf("offered beside a damaged record: %+v", list)
 	}
+	// Written before this computer was started, so what it names is gone.
+	old := time.Now().AddDate(-1, 0, 0)
+	if err := os.Chtimes(path, old, old); err != nil {
+		t.Fatal(err)
+	}
+	if e := listOldRecords(t, r)[""]; len(e.paths) != 2 {
+		t.Fatalf("an old damaged record is not offered: %+v", e)
+	}
 	if err := os.Remove(path); err != nil {
 		t.Fatal(err)
 	}

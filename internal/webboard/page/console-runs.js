@@ -65,7 +65,10 @@ function createConsoleRuns(dependencies) {
   const advanced = button("cr-advanced", "Advanced", () => setAdvanced(!options.advanced));
   advanced.setAttribute("role", "switch");
   footer.append(advanced);
-  element.append(header, list, status, footer);
+  // The rows stay readable while the connection is lost, but they are old.
+  const old = node("div", "cr-status cr-old");
+  old.setAttribute("role", "status");
+  element.append(header, old, list, status, footer);
 
   let frame, options, manual, run, trigger, selected = "";
   let generation = 0, signature, evidence = [], message = "";
@@ -132,6 +135,7 @@ function createConsoleRuns(dependencies) {
     }
     frame = next;
     options = config;
+    old.textContent = "";
     run = current;
     manual = mode;
     heading.textContent = manual ? "Runs" : "Tasks";
@@ -140,6 +144,11 @@ function createConsoleRuns(dependencies) {
     footer.hidden = !setAdvanced || typeof config.advanced !== "boolean";
     advanced.setAttribute("aria-checked", String(!!config.advanced));
     if (!element.hidden) refresh();
+  }
+
+  // lost says that the rows are those of an earlier time.
+  function lost() {
+    if (!disposed) old.textContent = "Not up to date: the connection is lost.";
   }
 
   function laneRate(l) {
@@ -316,7 +325,10 @@ function createConsoleRuns(dependencies) {
     const pick = node("select", "cr-files");
     pick.setAttribute("aria-label", "Changed file");
     pick.hidden = true;
-    let files = [];
+    // A file can go on over several pages: carried[n] is the name of the file
+    // that page n starts in.
+    let files = [], names = [], carried = [];
+    const rest = node("div", "");
     pick.addEventListener("change", () => show(Number(pick.value)));
     if (looks) {
       panel.append(looks.diffSwitch(evGet, first, id => {
@@ -324,25 +336,29 @@ function createConsoleRuns(dependencies) {
         busy = false;
         pages.length = 0;
         pages.push(id);
+        carried = [];
         next = undefined;
         index = -1;
         load(0);
       }, "cr-files"));
     }
-    panel.append(note, pick, pre, back, forward);
+    panel.append(note, pick, pre, rest, back, forward);
 
-    // show draws one file of the page, at most 2000 lines as elements.
+    // show draws one file of the page, 2000 lines at a time.
     function show(at) {
       pre.textContent = "";
       const lines = files[at].split("\n");
-      let hunk = false;
-      for (const [i, line] of lines.slice(0, 2000).entries()) {
-        const head = line.startsWith("@@");
-        if (head) hunk = true;
-        const cls = head || !hunk ? "cr-meta-line" : line.startsWith("+") ? "cr-add" : line.startsWith("-") ? "cr-del" : "";
-        pre.append(node("span", cls, line + (i + 1 < lines.length ? "\n" : "")));
-      }
-      if (lines.length > 2000) pre.append(node("span", "", lines.slice(2000).join("\n")));
+      let hunk = !at && !!carried[index], drawn = 0;
+      (function more() {
+        for (const end = Math.min(drawn + 2000, lines.length); drawn < end; drawn++) {
+          const line = lines[drawn], head = line.startsWith("@@");
+          if (head) hunk = true;
+          const cls = head || !hunk ? "cr-meta-line" : line.startsWith("+") ? "cr-add" : line.startsWith("-") ? "cr-del" : "";
+          pre.append(node("span", cls, line + (drawn + 1 < lines.length ? "\n" : "")));
+        }
+        rest.textContent = "";
+        if (drawn < lines.length) rest.append(button("", "Show more lines", () => { more(); pre.focus(); }));
+      })();
       pre.scrollTop = 0;
     }
 
@@ -365,7 +381,7 @@ function createConsoleRuns(dependencies) {
           note.textContent = "Diff changed. Reopen the sheet.";
           pre.textContent = "";
           files = [];
-          pick.textContent = "";
+          pick.textContent = rest.textContent = "";
           pick.hidden = pre.hidden = back.hidden = forward.hidden = true;
           if (panel.contains(document.activeElement)) rows.get(selected)?.toggle.focus();
         } else {
@@ -378,11 +394,14 @@ function createConsoleRuns(dependencies) {
       pages[index] = id;
       pages.length = index + 1;
       next = reply.d.next;
-      note.textContent = join("Page " + (index + 1), reply.d.note);
       files = reply.d.text.split(/(?<=\n)(?=diff --git )/);
+      if (files[0].startsWith("diff --git ")) carried[index] = "";
+      names = files.map((file, i) => /^diff --git .* b\/(.+)/.exec(file)?.[1] || (!i && carried[index]) || "File " + (i + 1));
+      carried[index + 1] = names[names.length - 1];
+      note.textContent = join("Page " + (index + 1), carried[index] && carried[index] + ", continued", reply.d.note);
       pick.textContent = "";
       files.forEach((file, i) => {
-        const option = node("option", "", /^diff --git .* b\/(.+)/.exec(file)?.[1] || "File " + (i + 1));
+        const option = node("option", "", names[i]);
         option.value = String(i);
         pick.append(option);
       });
@@ -648,7 +667,7 @@ function createConsoleRuns(dependencies) {
       close(element.contains(focus));
     }, 1400);
   });
-  return {element, update, open, outside, escape, sent: () => close(false),
+  return {element, update, lost, open, outside, escape, sent: () => close(false),
     close: () => close(true), dispose() {
       disposed = true;
       close(false, true);

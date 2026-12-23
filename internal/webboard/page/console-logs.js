@@ -123,6 +123,9 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
   const head = add(root, "div", "cl-head");
   add(head, "h1", "", "Logs");
   const count = add(head, "span", "cl-count");
+  // The terminal can run in another zone than this browser.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (zone) add(head, "span", "cl-count", "Times in " + zone);
   const bar = add(root, "div", "cl-bar");
   const chips = add(bar, "div", "cl-sources");
   chips.setAttribute("role", "group");

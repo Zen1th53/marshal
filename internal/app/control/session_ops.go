@@ -1066,8 +1066,12 @@ type PermissionQuestion struct {
 // PermissionOption is one possible answer.
 type PermissionOption struct{ Label, Description Text }
 
-// ClientLease says when the client must announce itself again.
-type ClientLease struct{ RenewBefore time.Time }
+// ClientLease says when the client must announce itself again, and how many other
+// terminals are open.
+type ClientLease struct {
+	RenewBefore time.Time
+	Others      int `json:",omitempty"`
+}
 
 // SessionClaim marks the request ID of a session operation as used. It keeps a
 // digest, so no message or picture stays in memory for it.
