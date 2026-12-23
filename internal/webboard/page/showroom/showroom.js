@@ -9,7 +9,7 @@
   // What follows an answer. The first line that fits counts: the scene on
   // screen ("" is any), what was done, and the scene that then plays.
   const follows = [
-    // TEMP W3: the cards. "card-*" is any of them.
+    // The cards. "card-*" is any of them.
     ["card-delivery", "decide:from-you.decide/defer", "card-delivery-aside"],
     ["card-delivery-aside", "decide:delivery.show", "card-delivery"],
     ["card-old-workers", "decide:old-workers.list", "card-old-workers-list"],
@@ -281,7 +281,7 @@
       .replace("<script>", () => start + "<script>");
   };
 
-  // TEMP W4A: the report form. What looks private is taken out, as the server
+  // the report form. What looks private is taken out, as the server
   // does it, and a token is good for one press.
   let letter = null;
   function reportPreview(body) {
@@ -307,12 +307,18 @@
     return soon(out, 200, 800);
   }
   // What an action on an engine or an earlier session answers.
-  function teamDid(op, id) {
+  function teamDid(op, id, value) {
+    if (op.endsWith(".choose")) {
+      if (op === "team/telemetry.choose") frame.ready.telemetryOn = value === "keep";
+      else frame.settings.rows.find(r => r.key === "crash-reports").value = value;
+      setTimeout(send, 90);
+      return "Your choice is saved.";
+    }
     const c = frame.settingsActions.capabilities.findIndex(x => x.op === op && x.target.id === id), name = {claude: "Claude", codex: "Codex", agy: "Antigravity"}[id] || id;
-    if (op === "team/session.import.request" || op === "team/provider.route-around" || op.endsWith(".choose")) { frame.settingsActions.capabilities.splice(c, 1); setTimeout(send, 90); }
+    if (op === "team/session.import.request" || op === "team/provider.route-around") { frame.settingsActions.capabilities.splice(c, 1); setTimeout(send, 90); }
     return {"team/provider.verify": name + " answered: it is signed in and ready.", "team/provider.route-around": "Its waiting tasks went to Claude.",
       "team/provider.signin.start": "To sign in to " + id + ", type  marshal " + id + " login  in a terminal in this project's folder. Marshal checks " + id + " again when it ends.",
-      "team/session.import.request": "Asked for your permission to read it. Nothing was read yet."}[op] || "Your choice is saved.";
+      "team/session.import.request": "Asked for your permission to read it. Nothing was read yet."}[op] || "Done.";
   }
 
   // ---- the server's answers
@@ -321,6 +327,7 @@
   const refused = text => soon({status: "refused", text}, 404);
 
   function events(signal) {
+    if (down === "expired") return json({text: "The link has expired."}, 401);
     if (down) return Promise.reject(new TypeError("offline"));
     let stream;
     return new Response(new ReadableStream({
@@ -346,12 +353,20 @@
     for (const s of streams) s.enqueue(event);
   }, 1500);
   function connect(on) {
-    if (down === !on) return;
+    if (!!down === !on) return;
     down = !on;
     if (down) {
       for (const s of streams) s.close();
       streams.clear();
     } else document.getElementById("console-retry-now")?.click();
+  }
+
+  // The page loses Marshal, or its link is not taken any more.
+  function lose(how) {
+    clear();
+    connect(false);
+    if (how === "expired") down = how; // told by the page's next try, a second later
+    paint();
   }
 
   // A scene of the Settings view keeps what is chosen in it.
@@ -378,7 +393,7 @@
   function act(body) {
     if (body.preview) return soon({status: "preview", confirmation: "synthetic-confirmation"}, 200, 20);
     if (body.action === "say") { said(body.text); return soon({status: "sent", text: "Sent to the Marshal."}); }
-    // TEMP W3: a card's answer takes the time it takes, and some open a step of their own.
+    // A card's answer takes the time it takes, and some open a step of their own.
     if (body.action === "decide" && scene.id.startsWith("card-")) {
       if (body.choice === "inbox.return" && !body.confirmed) return soon({status: "done", confirm: {label: "Return", prompt: "Reason", text: true}}, 200, 200);
       const words = {"requirements.edit": "Sent to the Marshal. The line changes when it answers.",
@@ -395,11 +410,11 @@
     if (key === "console-display") {
       display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
       send();
-    } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) { // TEMP W4A
-      const receipt = {requestId: body.requestId, status: "applied", result: teamDid(body.op, body.target.id), effects: []};
+    } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) {
+      const receipt = {requestId: body.requestId, status: "applied", result: teamDid(body.op, body.target.id, body.payload?.value), effects: []};
       receipts.set(body.requestId, receipt);
       return soon(receipt, 200, 260);
-    } else if (body.op.startsWith("memory/")) { // TEMP W4A
+    } else if (body.op.startsWith("memory/")) {
       const receipt = {requestId: body.requestId, status: "applied", result: memoryDid(body.op, body.payload), effects: []};
       receipts.set(body.requestId, receipt);
       return soon(receipt, 200, 160);
@@ -465,7 +480,7 @@
     if (body.action === "edit" && waiting) { waiting.text = body.text; send(); }
     if (body.action === "sessions") return soon({status: "done", text: "", sessions: talks()});
     if (body.action === "messages") return soon({status: "done", text: "", past: []});
-    if (body.action === "earlier") return soon({status: "done", text: "", turns: [], more: false});
+    if (body.action === "earlier") return soon({status: "done", text: "", turns: scene.earlier || [], more: false}, 200, 400);
     return soon({status: "done", text: "Done."});
   }
   function workerOutput(q) {
@@ -503,8 +518,8 @@
       const text = Object.values(scene.diffs || {})[0];
       return text ? soon({text}) : refused("Nothing was kept.");
     }
-    case "/api/report/preview": return reportPreview(body); // TEMP W4A
-    case "/api/report/send": return reportSend(body); // TEMP W4A
+    case "/api/report/preview": return reportPreview(body);
+    case "/api/report/send": return reportSend(body);
     case "/api/worker-output": return workerOutput(at.searchParams);
     case "/api/diff-sources": return soon({sources: []});
     }
@@ -535,7 +550,7 @@
   function paint() {
     if (!label) return;
     label.textContent = scene.title + (ended ? "" : " …");
-    picker.value = down ? "offline" : "";
+    picker.value = down === "expired" ? "expired" : down ? "offline" : "";
   }
   function build() {
     const host = document.createElement("div");
@@ -576,12 +591,23 @@
     const option = (into, value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; into.append(o); };
     option(picker, "", "Show a state…");
     option(replay, "", "Play a sequence…");
+    const groups = new Map();
+    const group = name => {
+      if (!groups.has(name)) {
+        const g = document.createElement("optgroup");
+        g.label = name;
+        picker.append(g);
+        groups.set(name, g);
+      }
+      return groups.get(name);
+    };
     for (const s of scenes.values()) {
-      option(picker, s.id, s.group + " · " + s.title);
+      option(group(s.group), s.id, s.title);
       if (s.steps.length > 1) option(replay, s.id, s.title);
     }
-    option(picker, "offline", "States · The connection is lost");
-    picker.onchange = () => { if (picker.value === "offline") { clear(); connect(false); paint(); } else if (picker.value) show(picker.value); };
+    option(group("States"), "offline", "The connection is lost");
+    option(group("States"), "expired", "The link has expired");
+    picker.onchange = () => { if (["offline", "expired"].includes(picker.value)) lose(picker.value); else if (picker.value) show(picker.value); };
     replay.onchange = () => { if (replay.value) play(replay.value, true); replay.value = ""; };
     // Two choices for the owner to compare, kept in the address.
     const variant = (id, key, value, on, off) => {
@@ -610,6 +636,10 @@
 
   // index.html?state=permission opens a state, ?play=answer a sequence.
   const wish = new URLSearchParams(location.search);
+  // Another scene is no other visit: nobody was away.
+  const keep = Storage.prototype.setItem;
+  Storage.prototype.setItem = function (key, value) { if (!String(key).startsWith("marshal-visit-")) keep.call(this, key, value); };
+  try { for (const key of Object.keys(localStorage)) if (key.startsWith("marshal-visit-")) localStorage.removeItem(key); } catch { /* nothing was kept */ }
   if (wish.has("theme")) try { localStorage.setItem("marshal-board-theme", wish.get("theme")); } catch { /* follows the system */ }
   if (wish.has("living")) document.documentElement.dataset.living = wish.get("living");
   const first = [wish.get("state"), wish.get("play"), "open"].find(id => scenes.has(id));
@@ -620,6 +650,7 @@
     const pause = ms => new Promise(done => setTimeout(done, ms));
     for (const order of orders.split(";")) {
       const [, what, rest] = /^\s*(\w+)\s*(.*)$/.exec(order) || [];
+      if (what === "lose") { lose(rest); continue; }
       if (what === "wait") { await pause(+rest); continue; }
       if (what === "key") { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: rest, bubbles: true, cancelable: true})); await pause(60); continue; }
       const [, to, words] = /^(.*?)(?:\s*=\s*(.*))?$/.exec(rest);

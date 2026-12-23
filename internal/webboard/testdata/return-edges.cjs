@@ -151,5 +151,5 @@ test("each kind of notice has its own switch, and sound is off until asked for",
   context.tell("error", "d", "x");
   assert.equal(notes.length, 2);
   notes[1].onclick();
-  assert.deepEqual([window.focused, notes[1].closed, location.hash], [true, true, "#activity"]);
+  assert.deepEqual([window.focused, notes[1].closed, location.hash], [true, true, "#console/activity"]);
 });

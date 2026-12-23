@@ -309,7 +309,7 @@
 }
 /* On a phone the search takes the width: its steps stand in a line of their own. */
 @media (max-width: 719px) {
-  #console-shell :is(.console-thread .ct-query, .console-earlier > .ce-open, .ct-find button) { min-height: 44px; }
+  #console-shell :is(.console-thread .ct-query, .console-earlier > button, .console-earlier > .ce-open, .ct-find button) { min-height: 44px; }
   .console-thread .ct-find:not([hidden]), #console-shell .console-earlier > .ce-open { top: 2px; }
   .console-thread .ct-find:is(:focus-within, :has(.ct-query:not(:placeholder-shown))) { z-index: 4; right: 14px; left: 14px; flex-wrap: wrap; justify-content: space-between; gap: 4px 0; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel-2); box-shadow: var(--float); }
   .console-thread .ct-find:is(:focus-within, :has(.ct-query:not(:placeholder-shown))) > :not(.ct-query) { order: 10; padding-inline: 6px; }

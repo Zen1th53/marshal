@@ -34,6 +34,8 @@ type showScene struct {
 	Details *DetailsReply     `json:"details,omitempty"`
 	Diffs   map[string]string `json:"diffs,omitempty"`
 	Workers map[string]string `json:"workers,omitempty"`
+	// Earlier is what "Load earlier messages" brings.
+	Earlier []json.RawMessage `json:"earlier,omitempty"`
 }
 
 type showStep struct {
@@ -356,7 +358,7 @@ func (g *showStage) card(d *vm.Decision, words string) {
 	g.board.Decision = d
 	g.board.Top.State, g.board.Top.StateTone = "YOUR TURN", vm.ToneWarn
 	g.board.NowLine.FromYou, g.board.NowLine.FromYouOK = words, false
-	g.board.Inbox = vm.Inbox{Count: 1, Lines: []string{words}, Next: words}
+	g.board.Inbox = vm.Inbox{Count: 1, Lines: []string{words}, Next: words, Fallback: true}
 	g.board.Marshal.Doing = "waiting on your choice"
 }
 
@@ -486,7 +488,7 @@ func (g *showStage) handIn() {
 	words := "T02 is built · your check passed: merge it to put it on your branch (a review first is optional) · say “merge T02” in chat"
 	g.board.NowLine.FromYou, g.board.NowLine.FromYouOK = words, false
 	g.board.Top.State, g.board.Top.StateTone, g.board.Screen = "YOUR TURN", vm.ToneWarn, vm.ScreenReady
-	g.board.Inbox = vm.Inbox{Count: 1, Lines: []string{words}, Next: words}
+	g.board.Inbox = vm.Inbox{Count: 1, Lines: []string{words}, Next: words, Fallback: true}
 	g.board.Home.Source = vm.AttentionOwner
 	g.board.OwnerTurn = &vm.DecisionIdentity{RunID: showRun, TaskID: "T02", AttemptID: "attempt-1", ResultID: showResult}
 	merge := showCap("manual/merge", "run", showRun)
@@ -597,6 +599,23 @@ func showStates(t *testing.T) []*showScene {
 		g.thread.Facts.Turn.State = "failed"
 		g.board.Marshal.Turn = nil
 	})
+
+	talk("earlier", "Earlier messages", func(g *showStage) {
+		g.prompt("Which files would you change?")
+		g.now += 2 * time.Second
+		g.said("`tasks/task.go` for the field, `tasks/due.go` for the rule, and the list page.")
+		g.done(24, 32_000)
+	})
+	earlier := all[len(all)-1]
+	var thread map[string]json.RawMessage
+	var turns []json.RawMessage
+	if json.Unmarshal(earlier.Steps[0].Frame["thread"], &thread) != nil || json.Unmarshal(thread["turns"], &turns) != nil || len(turns) < 2 {
+		t.Fatal("the conversation has no earlier turn")
+	}
+	earlier.Earlier = turns[:len(turns)-1]
+	thread["turns"], _ = json.Marshal(turns[len(turns)-1:])
+	thread["truncated"] = json.RawMessage("true")
+	earlier.Steps[0].Frame["thread"], _ = json.Marshal(thread)
 
 	first := showManual(t)
 	first.board.Limits = []vm.ProviderLimits{

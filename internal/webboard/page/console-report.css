@@ -38,5 +38,7 @@
 #console-shell .rp-ask { display:flex; flex-wrap:wrap; align-items:center; gap:10px 20px; padding:14px 0; border-bottom:1px solid var(--line); }
 #console-shell .rp-ask > div:first-child { flex:1 1 280px; }
 #console-shell .rp-ask b { font-weight:500; font-size:14px; }
+#console-shell .cv .rp-ask button[aria-pressed="true"] { color:var(--text); background:var(--hover); border-color:var(--control-edge); }
+#console-shell .cv .rp-missed { margin:28px 0 0; padding:2px 0 2px 16px; border-left:2px solid var(--warn); font-size:14px; }
 @media (max-width:719px) { #console-shell .cv .rp-facts { grid-template-columns:minmax(0,1fr); } #console-shell .rp-past { flex-wrap:wrap; } }
 @media (prefers-reduced-motion:no-preference) { #console-shell .rp-tick > i::before { transition:transform var(--motion-base) var(--motion-arrive); } }
