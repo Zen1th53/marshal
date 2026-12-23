@@ -72,14 +72,19 @@ func onlyCodex(t *testing.T, signed, checked bool) (*Workspace, string) {
 	if !checked {
 		return w, signedIn
 	}
-	// Codex has passed its check before.
+	passCodex(t, w, filepath.Join(dir, "codex"))
+	return w, signedIn
+}
+
+// passCodex records that codex passed its check.
+func passCodex(t *testing.T, w *Workspace, binary string) {
+	t.Helper()
 	now := time.Now().UTC()
-	if err := rt.Store().SaveHarnessProfile(t.Context(), model.HarnessProfile{Harness: "codex", InstalledVersion: "1", MarshalVersion: buildversion.Version,
-		BinaryPath: filepath.Join(dir, "codex"), SupportedModels: []string{"gpt-6.2-sol"}, DefaultModel: "gpt-6.2-sol", ProbeEvidenceID: "synthetic_evidence",
+	if err := w.runtime.Store().SaveHarnessProfile(t.Context(), model.HarnessProfile{Harness: "codex", InstalledVersion: "1", MarshalVersion: buildversion.Version,
+		BinaryPath: binary, SupportedModels: []string{"gpt-6.2-sol"}, DefaultModel: "gpt-6.2-sol", ProbeEvidenceID: "synthetic_evidence",
 		ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour)}); err != nil {
 		t.Fatal(err)
 	}
-	return w, signedIn
 }
 
 // untilPlanner reads the card as a painting window does, until done.
@@ -158,7 +163,8 @@ func TestOnlyReadyEngineIsNotAskedAbout(t *testing.T) {
 	})
 }
 
-// A check that failed at the start is not run again by painting the card.
+// A check that failed at the start is not run again by painting the card, and a
+// later check that passes closes the question.
 func TestFailedCheckOfTheOnlyEngineIsNotRepeated(t *testing.T) {
 	w, _ := onlyCodex(t, true, false)
 	w.refreshV2Marshal(t.Context(), v2ProbeInput{Root: w.providerRoot()})
@@ -170,6 +176,11 @@ func TestFailedCheckOfTheOnlyEngineIsNotRepeated(t *testing.T) {
 			t.Fatal("the check ran again")
 		}
 		return strings.Contains(c.Choices[0].Label, "· ready")
+	})
+	passCodex(t, w, "codex")
+	w.recordVerifyNote("codex", "Verified codex.", nil)
+	untilPlanner(t, w, "the closed question", func(_ vm.Decision, ok bool) bool {
+		return !ok && project.SavedPlanner(w.providerRoot()) == "codex"
 	})
 }
 

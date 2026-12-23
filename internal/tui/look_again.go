@@ -76,7 +76,7 @@ func recheckSignIns(rt *app.Runtime) {
 func (w *Workspace) engineChecked() {
 	s := &w.v2m
 	s.mu.Lock()
-	s.plannersTried, s.key = nil, ""
+	s.plannersTried, s.onlyTried, s.key = nil, "", ""
 	s.mu.Unlock()
 	w.requestRepaint()
 }
