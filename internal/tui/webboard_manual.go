@@ -108,8 +108,11 @@ func (w *Workspace) manualSteps(ctx context.Context) []webboard.SettingCapabilit
 						}
 					}
 				case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
-					if run.Operation == nil && !w.manualBuildRunning(runID) {
+					if building, free := w.manualTasksBuilding(runID); run.Operation == nil && free {
 						for _, task := range run.Tasks {
+							if building[task.PlanTaskID] {
+								continue
+							}
 							legacyMerge := (task.State == marshal.Accepted || marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) &&
 								task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""
 							addMerge(task, legacyMerge)
