@@ -521,7 +521,7 @@ func webSetOwn(t *testing.T, w *Workspace, requestID, key, value string, before 
 	if len(offered.Values) != 0 {
 		t.Fatalf("%s is offered with fixed values %v", key, offered.Values)
 	}
-	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(state.Fence), ProjectID: state.ProjectID, TargetKind: "setting", MarshalProvider: offered.MarshalProvider, Owner: "owner", Session: w.sessionID,
+	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(state.Fence), ProjectID: state.ProjectID, TargetKind: "setting", MarshalProvider: offered.MarshalProvider, AttemptID: offered.AttemptID, Owner: "owner", Session: w.sessionID,
 		RequestID: requestID, Digest: key + "=" + value, Op: "settings/set", Key: key, Value: value, Revision: offered.Revision}
 	if _, err := w.store.AdmitWebSetting(t.Context(), i); err != nil {
 		t.Fatal(err)

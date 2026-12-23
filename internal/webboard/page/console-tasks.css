@@ -132,3 +132,4 @@
   .ct-panel .ct-row::before { transition:transform var(--motion-panel) var(--motion-arrive), opacity var(--motion-base) var(--motion-ease); }
   .cv .ct-mark::before, .cv .ct-mark::after { transition:opacity var(--motion-base) ease-out, transform var(--motion-panel) var(--motion-arrive); }
 }
+#console-shell .cv .ct-begin { margin-top:18px; }

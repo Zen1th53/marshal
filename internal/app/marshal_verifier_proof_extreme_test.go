@@ -681,7 +681,7 @@ func TestSkippedCheckIsAcceptedUnderTheRunsOwnTreeDigest(t *testing.T) {
 		status verification.Status
 		record marshal.CommandRecord
 	}{
-		{verification.StatusSkipped, marshal.CommandRecord{Output: "?   \texample.invalid/notes\t[no test files]\nok  \texample.invalid/notes/health\t0.001s"}},
+		{verification.StatusSkipped, marshal.CommandRecord{Output: "?   \texample.invalid/notes\t[no test files]\nok  \texample.invalid/notes/health\t0.001s [no tests to run]"}},
 		{verification.StatusCouldNotRun, marshal.CommandRecord{ExitCode: 127, Output: "go: command not found"}},
 	} {
 		t.Run(string(tc.status), func(t *testing.T) {

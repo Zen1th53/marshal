@@ -57,7 +57,7 @@ func finalCheckFixture(t *testing.T, verdict string) (*Runtime, context.Context,
 	service.Verify = service.verifyByChecks
 	service.GateState = service.observedGateState
 	service.GovernedCheck = func(_ context.Context, _, _, _, _, command string) marshal.CommandRecord {
-		return marshal.CommandRecord{Command: command, Output: "?   \texample.invalid/notes\t[no test files]\nok  \texample.invalid/notes/health\t0.001s\n"}
+		return marshal.CommandRecord{Command: command, Output: "?   \texample.invalid/notes\t[no test files]\nok  \texample.invalid/notes/health\t0.001s [no tests to run]\n"}
 	}
 	id := source.marshalRunID
 	stored, err := r.store.GetMarshalRun(ctx, r.ProjectID(), id)
@@ -145,7 +145,21 @@ func TestDeliverAnywayAfterRefusedFinalCheckDelivers(t *testing.T) {
 // An accepted final check in which a check reported tests it did not run is
 // delivered by the ordinary card.
 func TestDeliverAcceptedResultWithASkippedCheck(t *testing.T) {
+	checkAcceptedDelivery(t, true)
+}
+
+func TestDeliverAcceptedResultWithMixedGoPackages(t *testing.T) {
+	checkAcceptedDelivery(t, false)
+}
+
+func checkAcceptedDelivery(t *testing.T, skipped bool) {
+	t.Helper()
 	r, ctx, s, id, head := finalCheckFixture(t, "PASS")
+	if !skipped {
+		s.GovernedCheck = func(_ context.Context, _, _, _, _, command string) marshal.CommandRecord {
+			return marshal.CommandRecord{Command: command, Output: "?   \texample.invalid/notes\t[no test files]\nok  \texample.invalid/notes/health\t0.001s\n"}
+		}
+	}
 	run, err := s.finish(ctx, id, func() (marshal.Run, error) { return s.Snapshot(ctx, id) }, func(marshal.Run) {
 		if card, confirmed := r.OwnerDeliveryStatus(id); !confirmed && card.RunID == id {
 			if err := r.ConfirmOwnerDelivery(ctx, card, "test owner delivers"); err != nil {
@@ -153,7 +167,7 @@ func TestDeliverAcceptedResultWithASkippedCheck(t *testing.T) {
 			}
 		}
 	})
-	if err != nil || run.State != marshal.Closed || !run.FinalCheckSkipped {
+	if err != nil || run.State != marshal.Closed || run.FinalCheckSkipped != skipped {
 		t.Fatalf("not delivered: %s, skipped %v, pause %+v, %v", run.State, run.FinalCheckSkipped, run.Pause, err)
 	}
 	if got := marshalGit(t, r.ProjectRoot(), "rev-parse", run.TargetRef); got != head {

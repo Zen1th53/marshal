@@ -148,6 +148,7 @@ function createConsoleProvider(composer, board, sent) {
   makers.setAttribute("role", "tablist");
   makers.setAttribute("aria-orientation", "vertical");
   makers.setAttribute("aria-label", "Providers");
+  const ticked = {};           // the choice that had the tick at the last drawing
   let maker = "";              // whose models the window shows
   const thinking = consoleLevel(() => optionsFor("level"), o => choose("level", o, true));
   const thinks = make("span", "cp-thinks", "Thinking");
@@ -405,7 +406,7 @@ function createConsoleProvider(composer, board, sent) {
       }
       ids.push(p.id);
     }
-    if (to !== conversation) return {message: "The Board shows another conversation now. The message was not sent."};
+    if (to !== conversation) return {message: "Another conversation is open now. The message was not sent."};
     const back = sent(draft);
     const answer = await once(JSON.stringify([to, draft, ids]), id => request({action: "send", text: draft, pictures: ids}, id));
     if (answer.status === "done") {
@@ -670,7 +671,7 @@ function createConsoleProvider(composer, board, sent) {
       target?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
     }
   }
-  const hint = () => make("p", "cp-hint", !online ? "Disconnected." : owner ? "It counts for this conversation only." : "This Board is read-only.");
+  const hint = () => make("p", "cp-hint", !online ? "Disconnected." : owner ? "It counts for this conversation only." : "This page can only be read.");
 
   // The conversation draws "Working" with the model that answers here.
   function tell() {
@@ -756,7 +757,9 @@ function createConsoleProvider(composer, board, sent) {
       if (o.forbidden) el.append(make("span", "cp-meaning", "Not available: " + o.forbidden));
       else if (o.meaning || o.provider && modelFilter.value.trim()) el.append(make("span", "cp-meaning", [modelFilter.value.trim() && names[o.provider || provider], o.meaning].filter(Boolean).join(" · ")));
       if (used) {
-        const tick = make("span", "cp-of");
+        // It draws itself when the choice is new, not each time the list is shown.
+        const tick = make("span", ticked[kind] && ticked[kind] !== o.id ? "cp-of cp-drawn" : "cp-of");
+        ticked[kind] = o.id;
         tick.append(icon("m3 8.4 3.2 3.2L13 4.8"), make("span", "cp-word", c.chosenBy === "owner" ? "in use, chosen by you" : "in use"));
         el.append(tick);
       }
@@ -843,7 +846,7 @@ function createConsoleProvider(composer, board, sent) {
     const pickable = kind => chosen(kind) ? chosen(kind) + (f[kind].chosenBy === "owner" ? " (chosen by you)" : "") : why(kind) || "Not known yet.";
     row("Provider", (provider ? who() : "Not known yet.") + (f.cliVersion ? " " + f.cliVersion : ""));
     row("Title", f.title || undefined);
-    row("Signed in", f.signedIn === true ? "Yes." : f.signedIn === false ? "No. Sign in with " + who() + "'s own program in a terminal." : "Not known yet.");
+    row("Signed in", f.signedIn === true ? "Yes." : f.signedIn === false ? "No. Limits shows how to sign in." : "Not known yet.");
     row("Account", known(f.account));
     row("Plan", known(f.plan));
     row("Account limits", known(accountLimits()));
@@ -854,7 +857,7 @@ function createConsoleProvider(composer, board, sent) {
     row("Context", c && c.used != null ? c.used.toLocaleString("en-US") + (c.size ? " of " + c.size.toLocaleString("en-US") : "") + " tokens" : "Not known yet.");
     const u = f.usage;
     row("Last answer", u && u.outputTokens != null ? u.outputTokens.toLocaleString("en-US") + " tokens" + (u.modelTime ? " in " + (u.modelTime / 1000).toFixed(1) + " s" : "") : "Not known yet.");
-    row("Commands", f.commands ? f.commands.length ? f.commands.length + ". Type / to see them." : who() + " does not offer any here." : "Not known yet.");
+    row("Commands", f.commands ? f.commands.length ? f.commands.length + "." : who() + " does not offer any here." : "Not known yet.");
     row("Files", "Type @ to name a file of the project.");
     row("Pictures", offers(can.pictures));
     row("Stop a turn", can.stop === true ? "Yes: Esc, or the stop button." : offers(can.stop));

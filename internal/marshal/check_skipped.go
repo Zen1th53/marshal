@@ -12,7 +12,11 @@ var skippedTest = regexp.MustCompile(`(?im)` +
 	`\b[1-9][0-9]*\s+(?:tests?\s+)?skipped\b|\bskipped(?:\s*[:=]\s*|\s+)[1-9][0-9]*\b|` +
 	`\bskipping (?:the )?(?:browser|playwright|selenium|conditional)\b|` +
 	`\b(?:test|checks?|browser|playwright|selenium)\s+(?:(?:was|were)\s+)?(?:skipped|not run|did not run)\b|` +
-	`\[no (?:tests to run|test files)\]|^#\s*tests\s+0\b|\b(?:ran|running) 0 tests?\b|\bno tests (?:ran|found|collected)\b|#\s+skip\b`)
+	`\[no tests to run\]|^#\s*tests\s+0\b|\b(?:ran|running) 0 tests?\b|\bno tests (?:ran|found|collected)\b|#\s+skip\b`)
+
+// Go lists packages without tests alongside packages that passed.
+var goNoTests = regexp.MustCompile(`(?i)\[no test files\]`)
+var goPassed = regexp.MustCompile(`(?m)^ok[ \t]+\S+[ \t]+(?:[0-9]+(?:\.[0-9]+)?s|\(cached\))(?:\s|$)`)
 
 // CheckSkippedReason is the not-run reason of a check that exited 0 but
 // reported skipped or absent tests. It informs the receipt; it never holds
@@ -26,6 +30,9 @@ func (r CommandRecord) CheckSkipped() bool {
 	}
 	if skippedTest.MatchString(r.Output) || skippedTest.MatchString(r.Stderr) {
 		return true
+	}
+	if goNoTests.MatchString(r.Output) || goNoTests.MatchString(r.Stderr) {
+		return !goPassed.MatchString(r.Output) && !goPassed.MatchString(r.Stderr)
 	}
 	// A silent shell guard can succeed without entering the test branch.
 	cmd := strings.TrimSpace(r.Command)

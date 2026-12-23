@@ -252,3 +252,11 @@ func TestRowsReuseCatalogue(t *testing.T) {
 		}
 	}
 }
+
+func TestFinalCheckerTiming(t *testing.T) {
+	for _, row := range Catalogue() {
+		if row.Key == "final-provider" && !strings.Contains(row.Applies, "next final check") {
+			t.Fatal(row.Applies)
+		}
+	}
+}

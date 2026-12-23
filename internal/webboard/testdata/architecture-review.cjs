@@ -289,8 +289,8 @@ test('a replay disconnect keeps the last Board frame and explains recovery', asy
   p.event('event: board\ndata: {"v":1}');
   assert.equal(p.frame, last);
   assert.equal(p.offline.hidden, false);
-  assert.match(p.offline.textContent, /session has expired.*get a new link/);
-  assert.match(p.offline.textContent, /marshal web.*marshal board/);
+  assert.match(p.offline.textContent, /session has expired.*open the page again.*Marshal’s own window/);
+  assert.doesNotMatch(p.offline.textContent, /\/marshal|marshal board/, 'no command to type');
   assert.deepEqual(p.removed, ['marshal-board-session']);
 });
 

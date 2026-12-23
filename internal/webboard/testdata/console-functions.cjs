@@ -56,7 +56,7 @@ class Element {
   showModal() { assert.ok(!this.open); this.open = true; }
   close() { this.open = false; }
 }
-const document = {createElement: tag => new Element(tag)};
+const document = {createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag)};
 const read = file => fs.readFileSync("page/console-" + file, "utf8");
 const context = {document, Event:class { constructor(type) { this.type = type; } }};
 const {composer, ui} = vm.runInNewContext(read("composer.js") + "\n" + read("functions.js") +
@@ -270,6 +270,30 @@ async function check() {
   assert.ok(find("Auto") && find("Manual"));
   ui.dismiss();
 
+  // While Auto is locked it stays in the list, and choosing it only says why.
+  const sentence = "Auto is locked for now.";
+  update([], {top:{workMode:"manual", autoLocked:sentence}});
+  ui.modeButton.click();
+  assert.match(dialog.textContent, /Manual · current/);
+  assert.doesNotMatch(dialog.textContent, /next goal|locked for now/);
+  assert.match(find("Auto").textContent, /Auto.*Soon/);
+  assert.equal(find("Auto").querySelectorAll("svg").length, 1, "the lock is drawn");
+  assert.equal(find("Auto").getAttribute("aria-disabled"), "true");
+  find("Auto").click();
+  await tick();
+  assert.match(dialog.textContent, /locked for now/);
+  update([], {top:{workMode:"manual", autoLocked:sentence}});
+  assert.match(dialog.textContent, /locked for now/, "a new frame keeps the answer");
+  assert.equal(changes.length, 1);
+  ui.dismiss();
+  ui.modeButton.click();
+  assert.doesNotMatch(dialog.textContent, /locked for now/);
+  ui.dismiss();
+  update([{...modes, values:["manual"]}], {top:{chooseWorkMode:true, autoLocked:sentence}});
+  ui.modeButton.click();
+  assert.ok(find("Auto") && find("Manual"));
+  ui.dismiss();
+
   const choice = setting("marshal-choice");
   for (const provider of ["OpenCode", "agy"]) {
     update([choice], {marshal:{provider, model:"old"}});
@@ -295,6 +319,11 @@ async function check() {
   find("Change model").click();
   const [model, effort] = dialog.querySelectorAll("input").slice(1);
   assert.deepEqual([model.value, effort.value, document.activeElement === model], ["gpt-6", "high", true]);
+  assert.match(dialog.textContent, /next start of the Marshal chat/);
+  assert.equal(find("Save and restart").hidden, true);
+  const restart = {...setting("marshal-choice-restart"), attemptId:"first"};
+  update([choice, restart]);
+  assert.equal(find("Save and restart").hidden, false);
   model.type("two words");
   const save = () => dialog.querySelector("form").dispatchEvent({type:"submit", preventDefault() {}});
   save();
@@ -302,12 +331,23 @@ async function check() {
   model.type("gpt-7");
   const newer = {...choice, revision:5};
   update([newer]);
+  assert.equal(find("Save and restart").hidden, true);
   assert.equal(model.value, "gpt-7");
   save();
   await tick();
   assert.deepEqual(changes, [[modes, "auto"], [newer, "gpt-7 high"]]);
   assert.equal(dialog.open, false);
   assert.equal(input.value, "draft");
+
+  update([choice, restart]);
+  ui.engineButton.click();
+  find("Change model").click();
+  const [nextModel, nextEffort] = dialog.querySelectorAll("input").slice(1);
+  nextModel.type("gpt-7");
+  nextEffort.type("low");
+  dialog.querySelector("form").dispatchEvent({type:"submit", submitter:find("Save and restart"), preventDefault() {}});
+  await tick();
+  assert.deepEqual(changes.at(-1), [restart, "gpt-7 low"]);
 
   const css = read("functions.css");
   for (const token of ["text", "accent", "muted", "panel-2"]) {

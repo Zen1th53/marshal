@@ -190,6 +190,30 @@ test('Home puts the last Marshal message and reply in one card ahead of Run deta
   assert.match(p.get('says-meta').textContent, /Reply/);
 });
 
+test('a locked Auto stays in sight on Home and only answers why', () => {
+  const p = page();
+  const frame = firstRunFrame();
+  const sentence = 'Auto is locked for now.';
+  frame.top = { chooseWorkMode: true, autoLocked: sentence };
+  frame.settingsActions = { projectId: 'fixture', capabilities: [{ op: 'settings/set', revision: 3, token: 'one', values: ['manual'],
+    target: { kind: 'setting', id: 'work-mode' } }] };
+  p.setFrame(frame);
+  p.renderHome(frame);
+  const options = p.get('work-mode-options');
+  assert.match(options.children[0].textContent, /Manual/);
+  const auto = options.children[1];
+  assert.match(auto.textContent, /Auto.*Soon/);
+  assert.equal(auto.attrs.get('aria-disabled'), 'true');
+  assert.doesNotMatch(options.textContent, /locked for now/);
+  auto.onclick();
+  assert.match(options.textContent, /locked for now/, 'the answer is beside the choice');
+  assert.equal(p.previews.length, 0, 'nothing is sent');
+  options.children[0].onclick();
+  assert.equal(p.previews[0][0].payload.value, 'manual');
+  for (const reason of [sentence, '', 'work mode is locked']) assert.equal(p.settingLockText({ key: 'work-mode' }, reason), sentence);
+  assert.doesNotMatch(p.settingLockText({ key: 'review-provider' }, 'choose the work mode first'), /Auto/);
+});
+
 test('Auto and Manual use the existing settings preview from Home and survive a token refresh', () => {
   for (const mode of ['auto', 'manual']) {
     const p = page();
@@ -1405,8 +1429,8 @@ test('Memory shows its search as soon as there is one record', () => {
 test('Activity says the provider command in a sentence', () => {
   const p = page('#activity');
   // 0.9.2 "Marshal picks the planner itself from the signed-in providers".
-  assert.equal(p.plainText('Choose your planner: run `/provider use <name>`.'), 'Marshal chooses the planner once a provider is signed in.');
-  assert.equal(p.plainText('No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model <name>` chooses one yourself.'), 'Marshal chooses the planner once a provider is signed in.');
+  assert.equal(p.plainText('Choose your planner: run `/provider use <name>`.'), 'No engine is your Marshal yet. Choose one in Settings, under The Marshal.');
+  assert.equal(p.plainText('No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model <name>` chooses one yourself.'), 'No engine is your Marshal yet. Choose one in Settings, under The Marshal.');
   assert.doesNotMatch(p.plainText('Choose another planner with `/provider use <name>`.'), /<name>/);
 });
 

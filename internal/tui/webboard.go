@@ -312,8 +312,12 @@ func (w *Workspace) webBoardFrame() vm.Board {
 	b.Inbox.Open = make([]string, len(b.Inbox.Refs))
 	for i, ref := range b.Inbox.Refs {
 		// A notice such as readiness has no request to open.
-		if w.inboxDecisionKey(ref) != "" {
+		if key := w.inboxDecisionKey(ref); key != "" {
 			b.Inbox.Open[i] = webInboxID(ref)
+			// A revision can add its version to the key of the row.
+			if d := b.Decision; d != nil && (d.Revision == key || strings.HasPrefix(d.Revision, key+":")) {
+				b.Inbox.Selected = b.Inbox.Open[i]
+			}
 		}
 	}
 	if key := w.webInboxDecision(); key != "" {
@@ -321,7 +325,7 @@ func (w *Workspace) webBoardFrame() vm.Board {
 		if d, ok := w.v2DecisionFrom(in.now, in.panel, in.v.board.Inbox, in.v.gates, key, in.architectureBlocks()); ok {
 			b.Decision = w.boardDecisionCard(d, in.v.gates)
 			b.Paused = nil
-			b.Inbox.Inspecting = true
+			b.Inbox.Inspecting, b.Inbox.Selected = true, ""
 		}
 	}
 	failure := w.boardCommandFailure()

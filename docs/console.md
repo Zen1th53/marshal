@@ -47,7 +47,7 @@ A card with numbered answers takes its number and then `Enter`, also from the me
 
 A one-line answer to a `/` command appears above the prompt and the Console stays on screen. Press `Esc` to take it off. If you were in TYPE, `Esc` may also switch you to KEYS; `Tab` takes you back.
 
-A new project asks for its work mode above the prompt: `[a/A] Auto · [m/M] Manual`. In TYPE it says `Tab, then` first, because the letters belong to your message there.
+A new project asks for its work mode above the prompt: `[m/M] Manual · ⊘ Auto · Soon`. Auto is locked in 1.1.0: `a` answers with one sentence and changes nothing. In TYPE it says `Tab, then` first, because the letters belong to your message there.
 
 ### What waits on you
 
@@ -89,9 +89,11 @@ If the Marshal is still answering, your message [waits](#waiting-messages-and-ea
 
 In Manual, **Functions** (`Ctrl+K` or `Cmd+K` in the message box) lists what you can order now: build, review, merge or return a task, with the build variants. Only the steps the Board offers at that moment are listed. Type to filter, move with the arrow keys and press `Enter` to choose. The order appears in the message box and asks for confirmation before it runs. A return asks for a note first. If the box already holds a draft, finish or clear it first.
 
-The buttons beside it show the work mode and the engine. You can change the mode between goals. What you are typing in the terminal at that moment stays, and so does the place you type in. **Change model and effort** opens the Web Board's Settings page.
+The buttons beside it show the work mode and the engine. Auto is locked in 1.1.0: the switch shows it with a lock and **Soon**, and choosing it only says why. What you are typing in the terminal at that moment stays, and so does the place you type in. **Change model and effort** opens the Web Board's Settings page.
 
 ### An Auto goal
+
+Auto is locked in 1.1.0 and comes back soon. This is what it shows when it is open.
 
 In Auto, one card follows the goal: a headline, the goal, its progress through **Plan**, **Architecture**, **Build**, **Review** and **Deliver**, and the last three Activity lines. **Stop** and **Continue** appear when they apply. While the goal runs, the card's own field, **Add a note for Marshal**, replaces the message box. When the goal has ended, the same field reads **Tell Marshal the next goal**, and you can choose the mode for it.
 

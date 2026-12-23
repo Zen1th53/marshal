@@ -1055,3 +1055,21 @@ test("a finished run opens its retained diff and spends only the seen choice", a
   assert.equal(p.posts[0].choice, "finished.seen");
   assert.ok(!p.card());
 });
+
+test("an unsuccessful review offers only the actions for this hand-in", async () => {
+  const p = page();
+  p.frame.decision = null;
+  p.frame.console = {mode: "manual", run: "needs-you", attention: {kind: "owner", runId: "R1", taskId: "docs", resultId: "result", attemptId: "attempt"}};
+  p.frame.nowLine.fromYou = "Not reviewed: the reviewer stopped · docs";
+  const review = {op: "manual/review", target: {kind: "run", id: "R1"}, runId: "R1", taskId: "docs",
+    attemptId: "attempt", revision: 3, token: "review-token"};
+  p.frame.settingsActions.capabilities = [review, {...review, op: "manual/merge", token: "merge-token"},
+    {...review, op: "task/return", target: {kind: "task", id: "docs"}, token: "return-token"}];
+  p.show();
+  await p.ready();
+  for (const label of ["Review again", "Merge without a review", "Return"]) assert.ok(p.button(label), p.slot.textContent);
+  review.attemptId = "old";
+  p.show();
+  await p.ready();
+  assert.ok(!p.button("Review again"));
+});

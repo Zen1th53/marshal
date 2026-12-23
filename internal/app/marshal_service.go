@@ -742,6 +742,11 @@ func (s *MarshalService) ApproveAndResumeAmendment(ctx context.Context, runID st
 
 func (s *MarshalService) approve(ctx context.Context, runID string, resumeAmendment bool, reviewed ...PlanApprovalSnapshot) (marshal.Run, error) {
 	run, rev, err := s.load(ctx, runID)
+	if err == nil {
+		if err := run.AutoRunLocked(); err != nil {
+			return run, err
+		}
+	}
 	if s.RequireArchitectureAcceptance != nil && (err != nil || !deferArchitectureGate(run)) {
 		required := err != nil || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual
 		if !required {

@@ -167,6 +167,7 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 		data["summary"] = pause.Reason
 	} else if reason, next, code, ok := s.verificationVerdictStop(ctx, cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail, pause.Code = reason, []string{next}, cause.Error(), code
+		bindCheckerFailure(&pause, cause)
 		var verdict *architectureNotAcceptedError
 		if errors.As(cause, &verdict) {
 			verdict.bindPause(&pause)

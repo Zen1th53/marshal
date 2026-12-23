@@ -260,6 +260,11 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 		} else if !a.Finished.IsZero() {
 			// A finished attempt keeps its task, step and outcome only.
 			text = joinDot(label, outcome)
+			if a.Stage == "review" {
+				if line := reviewFailureLine(outcome); line != "" {
+					text = joinDot(a.TaskID, line)
+				}
+			}
 			if a.Stage == "build" && (outcome == marshal.ManualInterrupted || outcome == marshal.ManualStopped) {
 				root := ""
 				if w.runtime != nil {
@@ -481,4 +486,40 @@ func (w *Workspace) displayAttempts(run string) ([]marshal.ManualAttempt, []stor
 	}
 	// collectManualAttempts edits and filters the slice in place.
 	return slices.Clone(c.attempts), c.waiting
+}
+
+// reviewFailureLine reads the saved attempt as well as a live review wait.
+func reviewFailureLine(outcome string) string {
+	name, reason := "The reviewer", ""
+	if rest, ok := strings.CutPrefix(outcome, "review waits ("); ok {
+		provider, detail, found := strings.Cut(rest, "): ")
+		if !found {
+			return ""
+		}
+		name, reason = app.ProviderDisplayName(provider), detail
+	} else if rest, ok := strings.CutPrefix(outcome, "review stopped: "); ok {
+		reason = rest
+	} else {
+		return ""
+	}
+	lower := strings.ToLower(reason)
+	switch {
+	case strings.Contains(lower, "invalid character"), strings.Contains(lower, "json"), strings.Contains(lower, "structured"), strings.Contains(lower, "unmarshal"):
+		reason = "gave an unreadable answer"
+	case strings.Contains(lower, "not supported"):
+		reason = "does not support the selected model"
+	case strings.Contains(lower, "sign-in"):
+		reason = "needs you to sign in"
+	case strings.Contains(lower, "deadline exceeded"):
+		reason = "ran out of time"
+	case strings.Contains(lower, "canceled"):
+		reason = "was stopped"
+	case strings.Contains(lower, "exit status"):
+		reason = "stopped before giving an answer"
+	case strings.Contains(reason, "Marshal was closed"):
+		return "Not reviewed: Marshal closed during the review"
+	default:
+		reason = "— " + reason
+	}
+	return cleanBoard("Not reviewed: " + name + " " + reason)
 }

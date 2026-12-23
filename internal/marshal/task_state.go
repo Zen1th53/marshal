@@ -194,7 +194,8 @@ func TaskDefinitionUnchanged(old, next Task) bool {
 // ReworkDropTask names the unfinished task the owner can drop from this pause.
 func (run Run) ReworkDropTask() string {
 	p := run.Pause
-	if run.State != AwaitingUser || p == nil || p.TaskID == "" || p.Kind == SafetyStoppedKind {
+	draft := run.State == Drafting && run.PendingAmendment != nil && run.AmendmentPendingResume && run.Settings.EffectiveWorkMode() == WorkModeAuto
+	if (run.State != AwaitingUser && !draft) || p == nil || p.TaskID == "" || p.Kind == SafetyStoppedKind {
 		return ""
 	}
 	for _, task := range run.Tasks {

@@ -93,10 +93,7 @@ func (a *Attention) Handle(k AttentionKey) bool {
 		}
 		a.feedback = "Nothing was done: " + k.Key + " is not a key of this card."
 	case "left", "right":
-		if len(a.items) < 2 {
-			return false
-		}
-		a.selectItem(attentionStep(a.index, len(a.items), k.Key == "right"))
+		return a.Page(k.Target.Revision, k.Key == "right")
 	case "d", "esc":
 		if it := a.current(); k.Key == "d" && len(it.Files) == 0 && it.Tree != "" {
 			a.feedback = "The changes are still being read. Press d again in a moment."
@@ -195,5 +192,40 @@ func (a *Attention) submit() {
 	}
 	if result.Stale {
 		a.feedback = "Request changed or closed."
+	}
+}
+
+// ReworkRow is a complete action label in the last rendered card.
+type ReworkRow struct {
+	Row, Width int
+	Key        string
+}
+
+func (a *Attention) ReworkRows() []ReworkRow {
+	if !a.shown {
+		return nil
+	}
+	return a.reworkRows
+}
+
+// ClickRework uses the painted choice. Submit checks the live revision too.
+func (a *Attention) ClickRework(target AttentionID, key string) {
+	if target != a.Target() || !slices.ContainsFunc(a.ReworkRows(), func(r ReworkRow) bool { return r.Key == key }) {
+		return
+	}
+	if key == "enter" && a.choice.ID == "pause.rework" {
+		a.submit()
+		return
+	}
+	for _, o := range a.painted {
+		if o.choice.ID == "pause.rework" && o.key == key {
+			a.choice = o.choice
+			if key == "k" || key == "x" {
+				a.controller.Arm()
+				return
+			}
+			a.submit()
+			return
+		}
 	}
 }

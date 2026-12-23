@@ -472,7 +472,7 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 		out = append(out, ownerGate{key: key, kind: "architecture", title: "waits for your Accept", summary: summary, details: 'y'})
 	}
 	checkFix := p != nil && p.run.Pause != nil && p.run.Pause.Code == marshal.CodePlanCheckFix && p.run.PendingAmendment != nil
-	if p != nil && (amendmentAwaitsApproval(p) || (ownerPlanGate || checkFix) && planAwaitsApproval(p)) {
+	if p != nil && !reworkDraft(p.run) && (amendmentAwaitsApproval(p) || (ownerPlanGate || checkFix) && planAwaitsApproval(p)) {
 		b := p.Board
 		title := "drafted plan waits for your approval"
 		summary := fmt.Sprintf("%d task", b.Run.Total)

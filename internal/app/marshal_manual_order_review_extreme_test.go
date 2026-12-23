@@ -742,3 +742,34 @@ func TestStandaloneReviewRequiresNamedProvider(t *testing.T) {
 		}
 	}
 }
+
+func TestRetryCheckerOwnerChoice(t *testing.T) {
+	manualReviewStub(t)
+	ctx, _, s, order := manualOrderFixture(t, func() bool { return true })
+	run, rev, err := s.load(ctx, order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause := &checkerIdentityError{"claude", "Claude did not confirm which model answered."}
+	if !errors.Is(s.pauseUnavailableVerifier(ctx, order.RunID, run, rev, cause), cause) {
+		t.Fatal("lost refusal")
+	}
+	run, _, err = s.load(ctx, order.RunID)
+	if err != nil || run.Pause == nil || !slices.Contains(s.ReadyCheckers(ctx, run), "codex") {
+		t.Fatal(run.Pause, s.ReadyCheckers(ctx, run), err)
+	}
+	if err = s.ChooseRetryChecker(ctx, order.RunID, "old", "codex"); !errors.Is(err, model.ErrConflict) {
+		t.Fatal(err)
+	}
+	if err = s.ChooseRetryChecker(ctx, order.RunID, run.Pause.NoticeID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	run, _, err = s.load(ctx, order.RunID)
+	if err != nil || s.checkerRun(ctx, run).EffectiveReviewPolicy().FinalProvider != "codex" {
+		t.Fatal(run.RetryChecker, err)
+	}
+	pauseMarshal(&run, marshal.Pause{Code: marshal.CodeVerificationStopped})
+	if run.RetryChecker != "" || s.checkerRun(ctx, run).EffectiveReviewPolicy().FinalProvider == "codex" {
+		t.Fatal("selection leaked past the retry")
+	}
+}

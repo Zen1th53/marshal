@@ -61,7 +61,7 @@ export function createConsoleDrafts(project, box) {
     const text = box.text();
     if (!text.trim() || !put(text, read())) return;
     box.fill("");
-    box.say("Set aside in this browser, until the Board starts again.");
+    box.say("Set aside in this browser, until Marshal starts again.");
     draw();
     box.focus();
   });

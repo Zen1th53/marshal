@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -51,11 +52,13 @@ type v2Pause struct {
 	wait  bool
 	until time.Time
 	// detail is the raw error d shows.
-	detail string
+	detail   string
+	checkers map[string]string
 	// target is the provider paused tasks move to, "" for none.
 	target        string
 	deliverAnyway bool
 	dropTask      string
+	draft         *vm.PlanPreview
 	tasks         []marshal.Task
 }
 
@@ -146,8 +149,8 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 		return v2Pause{}, false
 	}
 	run := p.run
-	if amendedPlanAwaitsResume(p) {
-		// Process 04 can approve the draft before the paused run binds it.
+	if amendedPlanAwaitsResume(p) || reworkDraft(run) {
+		// A paused run still needs an answer while its amendment is being reviewed.
 		v.board.Run.State = marshal.AwaitingUser
 	}
 	stop, ok := v.stopNotice()
@@ -253,6 +256,23 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 				z.enter.commands = []string{"/marshal check"}
 			}
 		}
+		if run.Pause.UnidentifiedChecker != "" && z.enter.action == marshal.PauseResume {
+			z.enter.verb = "Run again after fixing the checker"
+			c.Will = "Choose a different checker for this run, or fix the missing information before trying again."
+			z.checkers = map[string]string{}
+			if w.runtime != nil {
+				for _, provider := range w.runtime.Marshal().ReadyCheckers(w.workers.context(), run) {
+					key := map[string]string{"claude": "1", "codex": "2", "opencode": "3", "agy": "4"}[provider]
+					if key != "" {
+						z.checkers[key] = provider
+						c.Actions = append(c.Actions, vm.Key{Key: key, Label: "Check with " + app.ProviderDisplayName(provider)})
+					}
+				}
+			}
+			if len(z.checkers) == 0 {
+				c.Will = "No other checker is ready. Enable and check another engine in Settings, or fix the current checker first."
+			}
+		}
 		if run.CanFixFinalCheck() {
 			c.Will = "In chat, say “" + marshal.FinalFixOrder + "” to add a Final check fix task. Press y to check the same result again."
 		}
@@ -264,7 +284,7 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 		if run.FinalCheckOverride() != nil {
 			c.Will = strings.TrimSpace(c.Will + " " + marshal.FinalCheckDeliverNext)
 		}
-		if strings.HasPrefix(p.Note, resumeFailedPrefix) {
+		if strings.HasPrefix(p.Note, resumeFailedPrefix) && !strings.Contains(p.Note, c.Cause) {
 			c.Cause += " " + firstLine(p.Note)
 		}
 	case pauseLaneAdmission:
@@ -328,7 +348,14 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 			c.Will += "\n" + strings.Join(wrapWords("The run asks: "+cleanBoard(next), 68), "\n")
 		}
 	}
-	if stop.retryDelivery {
+	if z.recoverable() {
+		z.enter.verb = "Continue"
+	}
+	if stop.cutOff {
+		c.Will = "Restart the interrupted build and continue the run from there."
+	} else if z.cause == pauseInterrupted && z.enter.action != marshal.PauseRetryTask {
+		c.Will = "Resume the interrupted run from the last saved step."
+	} else if stop.retryDelivery {
 		c.Will = stop.next
 	} else if c.Will == "" {
 		c.Will = willText(z.enter)
@@ -339,7 +366,19 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 	for _, t := range z.tasks {
 		c.Tasks = append(c.Tasks, w.pausedTask(p, t))
 	}
-	c.Actions = []vm.Key{{Key: "y", Label: pauseLabel(z)}}
+	c.Actions = append(c.Actions, vm.Key{Key: "y", Label: pauseLabel(z)})
+	primary := len(c.Actions) - 1 // other checkers come before it
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto && ((z.cause == pauseStopped && p.Stopped && run.State == marshal.Verifying) || z.cause == pauseFinalCheck) {
+		if stop.retryDelivery || strings.HasPrefix(p.Note, knownCloseStopPrefix) {
+			c.Actions[primary].Label = retryDeliveryLabel
+			c.Will = "Choose Retry delivery to put the checked work on your branch."
+			if stop.next != "" && !strings.HasPrefix(stop.next, "Press y") {
+				c.Will = stop.next + " " + c.Will
+			}
+		}
+		c.Will += " Keep branch closes the run without delivery so you can merge the integration branch by hand."
+		c.Actions = append(c.Actions, vm.Key{Key: "b", Label: "Keep branch and close run"})
+	}
 	if z.cause != pauseSafety && !z.until.IsZero() {
 		c.Actions = append(c.Actions, vm.Key{Key: "w", Label: "wait until " + resetClock(z.until, now)})
 	}
@@ -354,10 +393,14 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 		}
 	}
 	if z.dropTask != "" {
-		if !c.AmendedPlanReady {
-			c.Title = "Paused · rework limit"
+		if run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+			w.reworkCard(p, &z, &c)
+		} else {
+			if !c.AmendedPlanReady {
+				c.Title = "Paused · rework limit"
+			}
+			c.Actions = append(c.Actions, vm.Key{Key: "k", Label: "Drop task " + cleanBoard(z.dropTask) + " and revise the plan"})
 		}
-		c.Actions = append(c.Actions, vm.Key{Key: "k", Label: "Drop task " + cleanBoard(z.dropTask) + " and revise the plan"})
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "x", Label: "Stop"})
 	z.card = c
@@ -491,6 +534,14 @@ func willText(s runStop) string {
 		return s.verb + "."
 	}
 	return strings.Join(parts, ", then ") + "."
+}
+
+func (z v2Pause) recoverable() bool {
+	return z.enter.cutOff || z.cause == pauseInterrupted || z.cause == pauseOrphan
+}
+
+func (z v2Pause) canKeepBranch() bool {
+	return slices.ContainsFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == "b" })
 }
 
 // pauseLabel is the paused card's main action label.

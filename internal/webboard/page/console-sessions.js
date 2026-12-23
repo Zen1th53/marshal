@@ -1,3 +1,5 @@
+import {engineName} from "./console-engines.js";
+
 // The host supplies the order and the masked titles. A late answer from a
 // closed picker must not redraw one opened on another conversation.
 export function createConsoleSessions(parent, make, button, ask) {
@@ -79,9 +81,9 @@ export function createConsoleSessions(parent, make, button, ask) {
     box.tabIndex = -1;
     const title = make("span", "cc-talk-name", (entry.pinned ? "Pinned · " : "") + (entry.title || "Without a title"));
     title.title = title.textContent;
-    const facts = [make("span", "", [entry.provider, when(entry.updatedAt)].filter(Boolean).join(" · "))];
+    const facts = [make("span", "", [engineName(entry.provider), when(entry.updatedAt)].filter(Boolean).join(" · "))];
     if (target === current) facts.push(make("span", "cc-talk-here", "Current"));
-    else if (entry.own) facts.push(make("span", "", "Open it in the terminal with /sessions."));
+    else if (entry.own) facts.push(make("span", "", "Marshal’s own. It opens in Marshal’s window on the computer."));
     box.append(words(title, ...facts));
     if (target === current) {
       if (entry.back) box.append(button("Go back…", () => request({action: "messages", target})));

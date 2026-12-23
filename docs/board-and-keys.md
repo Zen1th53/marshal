@@ -25,6 +25,8 @@ the terminal, set `/marshal settings display-theme light` and reopen the Board.
 
 The home shows only the header, a faint rule, **Now**, **From you** and one key line on the second-last row; the status or composer row is last. Home has five keys: `Enter`, `w`, `s`, `Ctrl+X` and `q`; `^K more` opens the palette, which has everything else. Only `MARSHAL` and the **From you** text have a colour.
 
+Auto is locked in 1.1.0 and comes back soon. What this page says about Auto describes it when it is open.
+
 - **Top line**: `MARSHAL · <project> · Auto` (or `Manual`; `choose mode` before a mode is chosen) on the left. On the right: the state with its mark (`○ READY`, `● RUNNING`, `◆ YOUR TURN`, `PAUSED` …), the building and reviewing counts while a run is on, the inbox, the Marshal's `5h` and `weekly` limits (percent left, left out while unknown) and the clock. When it does not fit, parts drop from the right: the clock first, then `weekly`, then `5h`.
 - **Now**: one line. During a run: the tasks building, reviewing and queued, with `(done/total done)`; before one: `waiting for a goal`, or what the Marshal is doing.
 - **From you**: `nothing` (with the next thing you will be asked), or the one thing that needs you:
@@ -87,7 +89,7 @@ In the terminal, `/roster` (also `/agents`) lists registered participants, their
 |---|---|
 | `Enter`, `w`, `s`, `Ctrl+X`, `q` | The five keys of the home (its key line: `⏎ chat   w web   s say   ^X stop   q quit`, with `^X stop` only while workers build or review). |
 | `Enter` | With no **From you** decision showing, open the Marshal chat, start it if closed, or retry it after a failure. |
-| `a` or `A` / `m` or `M` | While the Board asks you to choose a work mode, press `a` or `A` for Auto, or `m` or `M` for Manual. This also works while the first-run sign-in screen is open. Activity confirms the choice, and the Marshal chat starts with the selected mode’s briefing. A chat you opened earlier restarts with that briefing. |
+| `a` or `A` / `m` or `M` | While the Board asks you to choose a work mode, press `m` or `M` for Manual. Auto is locked in 1.1.0 and shown as `⊘ Auto · Soon`: `a` or `A` only says so. This also works while the first-run sign-in screen is open. Activity confirms the choice, and the Marshal chat starts with the selected mode’s briefing. A chat you opened earlier restarts with that briefing. |
 | `F11` | Switch between chat and the Board. From the Board, F11 opens chat or retries a failed chat. `Alt+←` moves to the chat and `Alt+→` to the Board, in a terminal that sends them. You can also click a side. |
 | `Enter` / `y`, `n` | On Home, answer the **From you** decision card. The keys beside the choices show what each answer does. |
 | `y` | With no decision card, open a confirmation for the step named in **From you**. Press `Enter` a moment later to run it. Pressing `y` again keeps the confirmation open. On the requirements card `y` confirms all at once (so does `Enter` on the open card), and `s` opens the line to type a correction. In Manual, the step can be a build, review, merge, final check or delivery. After fixing a missing Git identity, confirm the build again to retry. |
@@ -122,7 +124,7 @@ Marshal opens in the [Console](console.md). `/view board` shows the Board in thi
 | `←` / `→` in KEYS | Show the previous or next card. |
 | `d` in KEYS | Open or close the changes the card is about. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |
 | `u` in KEYS | Open or close the list of [waiting messages](console.md#waiting-messages-and-earlier-messages). |
-| `a` / `m` in KEYS | Choose Auto or Manual while Marshal asks for the work mode. Later, `m` switches between the two. |
+| `a` / `m` in KEYS | Choose Manual with `m` while Marshal asks for the work mode. Auto is locked in 1.1.0: `a`, and later `m`, answer with one sentence and change nothing. |
 | `p` in KEYS | Choose the Marshal's engine. |
 | `s` in KEYS, in Auto | Stop the run, after a question, or continue it. |
 | `j` / `k` in KEYS | Scroll the conversation. |
@@ -610,7 +612,7 @@ confinement covers, and what it does not, is described in
 
 ### Manual planning controls
 
-Choose Auto or Manual before your first goal. Both Boards show the current
+Choose Manual before your first goal; Auto is locked in 1.1.0 and comes back soon. Both Boards show the current
 mode and offer the actions for the active Manual goal. The commands and button
 names are in [Manual planning](how-it-works.md#manual-planning); a
 step-by-step start is in

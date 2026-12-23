@@ -45,7 +45,11 @@ func TestRequiredArchitectureUnknownIdentityMetadataCannotCreateCompatibilityOrF
 				}
 				var proof *requiredArchitectureCompletionProof
 				receipt, err := r.produceRequiredArchitectureReview(ctx, cli, id, envelope, &proof)
-				if err != nil || receipt.Outcome != "UNKNOWN" || proof != nil {
+				reason, _, _, ok := r.Marshal().verificationVerdictStop(ctx, err)
+				if !ok || !strings.Contains(reason, ProviderDisplayName(cli.Provider)) || !strings.Contains(reason, field) {
+					t.Errorf("checker explanation %q (%v)", reason, err)
+				}
+				if !errors.Is(err, projectcontext.ErrReviewPending) || receipt.Outcome != "UNKNOWN" || proof != nil {
 					t.Fatalf("sentinel native identity became compatible data/live proof: outcome=%s proof=%t error=%v", receipt.Outcome, proof != nil, err)
 				}
 				canonical, err := r.store.ReadProjectContextReceipt(ctx, receipt.ID)
@@ -191,6 +195,9 @@ func TestRequiredVerifierActualUnknownModelMetadataCannotGrantFinalProof(t *test
 	blocked, _, err := r.verifyRequiredMarshalIntegrationWithCLI(ctx, service, source.marshalRunID, source.marshalRun, source.head, cli)
 	if err == nil {
 		t.Fatal("actual UNKNOWN native-model label created final proof")
+	}
+	if why, _, _, ok := service.verificationVerdictStop(ctx, err); !ok || !strings.Contains(why, "model") || !strings.Contains(why, ProviderDisplayName(cli.Provider)) {
+		t.Fatalf("verifier explanation %q (%v)", why, err)
 	}
 	latest, err := r.store.GetVerificationSession(ctx, blocked.ID)
 	if err != nil || latest.ID == session.ID || latest.State != verification.Blocked || latest.Version != 1 {
