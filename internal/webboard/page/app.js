@@ -2846,7 +2846,8 @@
       kv(facts, "Manual " + a.stage, detail);
     });
     var n = rework(t);
-    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
+    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.starts > 1 ? "a worker was started " + plural(t.starts, "time") :
+      t.state === "building" || t.state === "review" ? "first attempt" : "");
     kv(facts, "Files", t.files);
     // What the worker side says now, as its own block under the review.
     var wnote = clear($("dr-worker-body")), said = [];
