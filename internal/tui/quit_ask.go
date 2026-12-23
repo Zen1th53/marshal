@@ -243,9 +243,13 @@ func (w *Workspace) closeQuitAsk() {
 // handleQuitAskKey handles the leave confirmation and reports whether the
 // terminal loop should exit.
 func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took, exit bool) {
-	kind, _ := w.quitAsking()
+	kind, hold := w.quitAsking()
 	if kind == quitAskNone {
 		return false, false
+	}
+	if hold.early && event.Type == KeyRune && event.Rune == 'q' {
+		w.requestQuitKey(ctx, event) // asked again, not answered
+		return true, false
 	}
 	if event.Type == KeyMouse || event.Type == KeyUnknown {
 		// A pointer move or a report the terminal sent on its own is not

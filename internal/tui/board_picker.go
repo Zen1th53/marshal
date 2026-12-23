@@ -699,8 +699,9 @@ func (w *Workspace) paintPicker(l layout.Layout, th *Theme, v boardVisual) []str
 		return out
 	}
 	rows := v.pickerBody(body.W, body.H, body.Y)
-	if !strings.Contains(StripANSI(strings.Join(rows, "\n")), pickerKeys[len(pickerKeys)-1].text) {
-		// The keys did not fit under the providers; the footer names them.
+	if v.quit != "" || v.status != "" || !strings.Contains(StripANSI(strings.Join(rows, "\n")), pickerKeys[len(pickerKeys)-1].text) {
+		// A question or an answer stands in the footer; so do the keys when
+		// they did not fit under the providers.
 		place(layout.Footer)
 	}
 	for i := 0; i < body.H; i++ {
