@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // limitedBuild is a Manual build that met its provider's limit, which is back
@@ -115,6 +117,26 @@ func TestManualReviewAtTheLimitAsks(t *testing.T) {
 	}
 }
 
+// A step that starts by itself after its reset looks at the owner's Stop once
+// its attempt is recorded. After a Stop no worker starts.
+func TestWaitedBuildSeesTheStopBeforeItsWorker(t *testing.T) {
+	ctx, r, service, result, _ := ownerWorkerProject(t)
+	started := false
+	service.Drivers["codex"] = manualTestWorker{driver.Governed{Provider: "codex",
+		Run: func(context.Context, driver.Request) ([]marshal.CommandRecord, error) {
+			started = true
+			return nil, nil
+		}}}
+	looked := 0
+	reply, err := manualStageAt(t, WithStopCheck(ctx, func() bool { looked++; return true }), r, service, result.RunID, "build", result.TaskID)
+	if !IsManualAttemptStopped(err) || looked == 0 || started {
+		t.Fatalf("build = %q, %v; looked %d times, worker started: %v", reply, err, looked, started)
+	}
+	if task := ownerWorkerTask(t, ctx, service, result.RunID, result.TaskID); task.State != marshal.Queued {
+		t.Errorf("the task is %s", task.State)
+	}
+}
+
 // The question of a final check belongs to the run: a check that got past the
 // limit closes it, and an answer to it after that changes nothing.
 func TestFinalCheckClosesItsQuestion(t *testing.T) {
@@ -153,4 +175,51 @@ func TestFinalCheckClosesItsQuestion(t *testing.T) {
 		t.Fatal(err)
 	}
 	closed("checked", second.ID)
+}
+
+// The step that starts by itself after a reset carries an authority for that
+// step alone: it is not the owner's, and no other step or task takes it.
+func TestWaitedStepIsNotTheOwner(t *testing.T) {
+	ctx, r, service, result, launches := ownerWorkerProject(t)
+	// The order was never built, so its draft is approved on the way, too.
+	stopped := &LimitAskError{Ask: marshal.LimitAsk{From: "codex", ResetAt: time.Now().Add(-time.Hour)}, Task: result.TaskID}
+	wait := func(stage string) context.Context {
+		t.Helper()
+		if err := service.settleLimitAsk(ctx, result.RunID, result.TaskID, stage, stopped); !errors.Is(err, stopped) {
+			t.Fatal(err)
+		}
+		ask := ownerWorkerTask(t, ctx, service, result.RunID, result.TaskID).OpenLimitAsk()
+		if ask == nil {
+			t.Fatal("there is no question")
+		}
+		if _, err := r.AnswerLimitAsk(ctx, service, result.RunID, result.TaskID, ask.ID, marshal.LimitWait); err != nil {
+			t.Fatal(err)
+		}
+		own, err := r.EndLimitWait(t.Context(), service, result.RunID, result.TaskID, ask.ID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, owner := auth.LocalFromContext(own); owner || own.Value(localControlKey{}) != nil {
+			t.Fatal("the step starts with the owner's identity")
+		}
+		return own
+	}
+	own := wait("build")
+	if _, err := r.requireManualPlanningOwner(own); !errors.Is(err, model.ErrUnauthorized) {
+		t.Errorf("an order of the owner was taken: %v", err)
+	}
+	for _, stage := range []string{"merge", "close", "drop", "accept-unreviewed", "review"} {
+		if _, err := manualStageAt(t, own, r, service, result.RunID, stage, result.TaskID); !errors.Is(err, model.ErrUnauthorized) {
+			t.Errorf("%s = %v", stage, err)
+		}
+	}
+	if _, err := manualStageAt(t, own, r, service, result.RunID, "build", "another"); !errors.Is(err, model.ErrUnauthorized) {
+		t.Errorf("another task = %v", err)
+	}
+	if reply, err := manualStageAt(t, own, r, service, result.RunID, "build", result.TaskID); err != nil || launches.by["codex"] != 1 {
+		t.Fatalf("the build = %q, %v, %d launches", reply, err, launches.by["codex"])
+	}
+	if reply, err := manualStageAt(t, wait("review"), r, service, result.RunID, "review", result.TaskID); err != nil {
+		t.Fatalf("the review = %q, %v", reply, err)
+	}
 }

@@ -110,3 +110,34 @@ func (r *Runtime) runPrincipal(ctx context.Context, runID string) (string, bool)
 	}
 	return "", false
 }
+
+// waitedStep is the one Manual step that starts by itself: the owner chose to
+// wait for a provider's reset. Every other step and task refuses it.
+type waitedStep struct {
+	runtime            *Runtime
+	runID, stage, task string
+}
+
+type waitedStepKey struct{}
+
+// waitedStepActor is who the journal names for such a step.
+const waitedStepActor = "marshal-runtime"
+
+// waitedStepContext is the authority of a step whose wait is over. Like the one
+// of a run that continues by itself it starts empty and is not the owner.
+func (r *Runtime) waitedStepContext(runID, taskID string, ask marshal.LimitAsk) (context.Context, error) {
+	reader, err := auth.LocalOwner(r.layout.RuntimeDir, r.ProjectIdentity())
+	if err != nil {
+		return nil, localOwnerRefusal(err)
+	}
+	ctx := context.WithValue(context.Background(), runContinuationKey{}, runContinuation{runtime: r, runID: runID, reader: reader.ID()})
+	return context.WithValue(ctx, waitedStepKey{}, waitedStep{r, runID, ask.WaitedStage(), taskID}), nil
+}
+
+func (r *Runtime) isWaitedStep(ctx context.Context, runID, stage, taskID string) bool {
+	step, ok := ctx.Value(waitedStepKey{}).(waitedStep)
+	return ok && step == waitedStep{r, runID, stage, taskID} && r.IsLifecycleOwner()
+}
+
+// IsWaitedStep reports the authority EndLimitWait gives.
+func IsWaitedStep(ctx context.Context) bool { return ctx.Value(waitedStepKey{}) != nil }

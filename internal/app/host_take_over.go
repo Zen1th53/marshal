@@ -85,39 +85,40 @@ func conversationNamedIn(file string) string {
 }
 
 // takeOver makes the launch go on with the work of a worker that has ended.
-func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op control.NewSession) error {
+// notOpened is for a launch that fails: the owner did not work there then.
+func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op control.NewSession) (notOpened func() error, _ error) {
 	root := h.runtime.ProjectRoot()
 	records, err := WorkerAttempts(root)
 	at := slices.IndexFunc(records, func(r NativeAgentRecord) bool { return r.AttemptID != "" && r.AttemptID == string(op.Worker) })
 	if at < 0 {
-		return errors.Join(fmt.Errorf("%w: there is no such worker in this project", model.ErrNotFound), err)
+		return nil, errors.Join(fmt.Errorf("%w: there is no such worker in this project", model.ErrNotFound), err)
 	}
 	worker := records[at]
 	if providerspec.Canonical(worker.Provider) != providerspec.Canonical(launch.Provider) {
-		return fmt.Errorf("%w: this worker is another provider's", model.ErrInvalid)
+		return nil, fmt.Errorf("%w: this worker is another provider's", model.ErrInvalid)
 	}
 	// Open refuses while a worker of this task runs.
 	launch.RunID, launch.TaskID = worker.RunID, worker.TaskID
 	service := h.runtime.Marshal()
 	if service == nil {
-		return model.ErrUnavailable
+		return nil, model.ErrUnavailable
 	}
 	run, err := service.Snapshot(ctx, worker.RunID)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	task := slices.IndexFunc(run.Tasks, func(t marshal.Task) bool { return t.PlanTaskID == worker.TaskID })
 	if task < 0 {
-		return fmt.Errorf("%w: the task of this worker is not in its run", model.ErrNotFound)
+		return nil, fmt.Errorf("%w: the task of this worker is not in its run", model.ErrNotFound)
 	}
 	if !op.Anew {
 		if launch.ProviderSession, err = WorkerConversation(root, worker); err != nil {
-			return err
+			return nil, err
 		}
 	}
 	lane, err := h.runtime.workerLane(ctx, worker)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if lane.Path == "" {
 		lane = marshal.OwnerFolder{Path: worker.Worktree, BaseCommit: run.Tasks[task].BaseCommit}
@@ -129,10 +130,22 @@ func (h *ExecutionHost) takeOver(ctx context.Context, launch *HostLaunch, op con
 	}
 	// The task can have a newer base by now than this folder.
 	if lane.BaseCommit, err = gitMarshal(ctx, lane.Path, "merge-base", "HEAD", lane.BaseCommit); err != nil {
-		return fmt.Errorf("the folder of this worker cannot be read: %w", err)
+		return nil, fmt.Errorf("the folder of this worker cannot be read: %w", err)
 	}
 	launch.Folder = lane.Path
 	// The next worker can get another folder. Kept before the conversation opens,
 	// so that nothing written there can be forgotten.
-	return service.keepOwnerFolder(ctx, worker.RunID, worker.TaskID, lane)
+	added, err := service.keepOwnerFolder(ctx, worker.RunID, worker.TaskID, lane)
+	if err != nil {
+		return nil, err
+	}
+	return func() error {
+		if !added || service.hostSessions().running(launch.ID) {
+			return nil
+		}
+		if err := service.forgetOwnerFolder(context.WithoutCancel(ctx), worker.RunID, worker.TaskID, lane.Path); err != nil {
+			return fmt.Errorf("the worker's folder is still noted as your work, so the next worker starts with its files: %w", err)
+		}
+		return nil
+	}, nil
 }

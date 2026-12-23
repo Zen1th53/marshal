@@ -37,6 +37,7 @@ type CommandHandler struct {
 	stoppedPlanning *manualStageMark
 	stoppedManual   []marshal.ManualAttempt
 	workControlRev  atomic.Int64
+	stops           atomic.Int64 // Stops begun, for a step that starts by itself
 }
 
 func NewCommandHandler(ws *Workspace) *CommandHandler {
