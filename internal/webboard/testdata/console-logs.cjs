@@ -245,7 +245,7 @@ test('Console dark and light tokens, narrow targets, visible focus and offline a
   for (const token of ['radius-sm', 'mono', 'sans', 'warn', 'bad', 'accent']) assert.ok(css.includes('var(--' + token + ')'), token);
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}[;} ]/, 'colours come from the tokens');
   assert.match(css, /pointer:coarse\)[^@]*min-height:44px/);
-  assert.match(css, /prefers-reduced-motion:reduce/);
+  assert.match(css, /prefers-reduced-motion:no-preference/);
   assert.match(read('console-tasks.css'), /\.cv :focus-visible[^}]*outline:2px solid var\(--accent\)/);
   assert.doesNotMatch(css + source, /@import|@font-face|url\(|innerHTML|outerHTML|insertAdjacentHTML|fetch\(|setInterval|setTimeout|localStorage|window\./);
 });

@@ -54,7 +54,6 @@ function settingsRows(frame, host) {
     .find(Boolean)).filter(Boolean);
   const rows = first.concat(listed.filter(row => !first.includes(row)));
   return rows.map(row => {
-    const dots = row.key === displayKey;
     const claude = row.key === (host.claudeLimitsKey || claudeLimitsKey);
     const cap = actions.capabilities?.find(c => c.op === "settings/set" &&
       c.target.kind === "setting" && c.target.id === row.key);
@@ -66,10 +65,10 @@ function settingsRows(frame, host) {
       c.op === "settings/set" && c.target.kind === "setting" && c.target.id === pinKey &&
       c.token && host.submit && c.values?.includes(row.key));
     const outside = /changed outside Marshal[^·]*/.exec(source)?.[0].trim() || "";
-    const meta = dots ? {label: "Backdrop"} : host.settingMeta?.(row);
-    const facts = dots ? {pick: "on", overridden: row.value === "off"} : host.evidence?.(row) ||
+    const meta = host.settingMeta?.(row);
+    const facts = host.evidence?.(row) ||
       (row.pick ? {pick: row.pick, why: row.pickReason, observed: true} : {});
-    const values = dots ? ["on", "off"] : cap?.values || [];
+    const values = cap?.values || [];
     const writable = cap?.token && host.submit && (!claude || values.length);
     const lock = row.lockedReason || (writable ? "" : "Read only on this Board.");
     const value = hasValue(row.value) ? row.value : row.effective;
@@ -80,9 +79,8 @@ function settingsRows(frame, host) {
       reason = row.lockedReason?.trim() || facts.reason?.trim() ||
         (hasValue(value) ? "No reason provided." : "No value reported.");
     }
-    return {row, cap, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, dots, claude, current, reason, label: meta?.label || row.key,
-      help: facts.reason || row.help || meta?.help, project: actions.projectId,
-      display: dots ? display : null};
+    return {row, cap, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, claude, current, reason, label: meta?.label || row.key,
+      help: facts.reason || row.help || meta?.help, project: actions.projectId};
   });
 }
 
@@ -106,8 +104,7 @@ const words = {
   [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine starts with the next conversation."],
   "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
   "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
-  "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],
-  [displayKey]: ["Backdrop", "Faint dots in the empty space of the first screen."]
+  "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."]
 };
 
 // What can be pressed for a setting that is a number. Any other number is
@@ -130,14 +127,18 @@ function amount(value, units) {
   return value + (units === "seconds" ? " s" : units === "°C" ? " °C" : "");
 }
 
+// The word of a choice stays the same whatever is set, so that no button moves
+// when one is pressed. What "Automatic" means now is said by standing().
 function numberWord(key, value, row) {
-  const limit = /-limit$/.test(key) && !zeros[key];
-  if (value === "0" && (zeros[key] || limit)) {
-    const automatic = limit || key === "global-cap";
-    return (zeros[key] || "Automatic") + (automatic && row.value === "0" && row.effective > 0 ? " · " + row.effective : "");
-  }
-  if (value === "default") return "Usual" + (!hasValue(row.value) && hasValue(row.effective) ? " · " + amount(row.effective, row.units) : "");
-  return amount(value, row.units);
+  if (value === "0" && (zeros[key] || /-limit$/.test(key))) return zeros[key] || "Automatic";
+  return value === "default" ? "Usual" : amount(value, row.units);
+}
+
+function standing(row) {
+  const key = row.key, automatic = key === "global-cap" || /-limit$/.test(key) && !zeros[key];
+  if (automatic && String(row.value) === "0" && row.effective > 0) return "Automatic is " + row.effective + " now.";
+  if (steps[key]?.includes("default") && !hasValue(row.value) && hasValue(row.effective)) return "Usual is " + amount(row.effective, row.units) + " now.";
+  return "";
 }
 
 // A model's id in the form people say it: "gpt-6.2-sol" is "GPT 6.2 Sol".
@@ -148,11 +149,21 @@ const half = value => !value || value === "default" ? "Default" : value === "non
 // The letter that stands for an engine, as in the model window.
 const engineLetter = id => ({codex: "X", agy: "A", opencode: "O"})[id] || id.charAt(0).toUpperCase();
 
+const engineOrder = row => String(row.effective || row.value || "").split(",").map(v => v.trim()).filter(v => engineNames[v]);
+
 // What a row offers to press: groups of choices, each with the value that a
 // press sends. Nothing here decides what is allowed; the server does.
-function offers(item) {
+// A choice keeps its place for as long as the page is open: "kept" holds what
+// was offered, by setting.
+function offers(item, kept) {
   const {row, facts, values, models} = item, key = row.key, value = String(row.value ?? "");
-  if (item.dots || values.length) {
+  const keep = (name, found) => {
+    const all = kept.get(key + name) || [];
+    for (const v of found) if (v && !all.includes(v)) all.push(v);
+    kept.set(key + name, all);
+    return all;
+  };
+  if (values.length) {
     const flip = values.length === 2 && values.includes("on") && values.includes("off");
     return {kind: flip ? "switch" : "row", groups: [{current: value, choices: values.map(v => ({value: v,
       name: engineNames[v] || item.options?.[v]?.[0] || v.charAt(0).toUpperCase() + v.slice(1),
@@ -163,29 +174,29 @@ function offers(item) {
     const [pickModel, pickLevel] = String(facts.pick || "").split(/\s+/);
     // A list the engine did not report holds what is known: the value in use,
     // Marshal's pick and the two words that every engine takes.
-    const list = (known, current, pick, word) => {
+    const list = (name, known, current, pick, word) => {
       const out = known.map(o => o.name === o.value ? {...o, name: word(o.value)} : o);
-      for (const v of [current, pick]) if (v && !["default", "none"].includes(v) && !out.some(o => o.value === v)) out.unshift({value: v, name: word(v)});
+      const more = keep(name, [current, pick]);
+      out.unshift(...more.filter(v => !["default", "none"].includes(v) && !out.some(o => o.value === v)).map(v => ({value: v, name: word(v)})));
       out.push({value: "default", name: "Default", meaning: "Marshal’s usual choice for this engine."});
-      if (current === "none") out.push({value: "none", name: "Engine’s own", meaning: "Whatever the engine itself starts with."});
+      if (more.includes("none")) out.push({value: "none", name: "Engine’s own", meaning: "Whatever the engine itself starts with."});
       return out;
     };
     return {kind: "row", groups: [
-      {label: "Model", current: model, choices: list(models.models, model, pickModel, modelWord).map(o => ({...o, send: o.value + " " + level, engine: models.engine, model: o.value, level, pick: o.value === pickModel}))},
-      {label: "Thinking", current: level, choices: list(models.levels, level, pickLevel, levelWord).map(o => ({...o, meaning: "", send: model + " " + o.value, pick: o.value === pickLevel}))}
+      {label: "Model", current: model, choices: list(":model", models.models, model, pickModel, modelWord).map(o => ({...o, send: o.value + " " + level, engine: models.engine, model: o.value, level, pick: o.value === pickModel}))},
+      {label: "Thinking", current: level, choices: list(":level", models.levels, level, pickLevel, levelWord).map(o => ({...o, meaning: "", send: model + " " + o.value, pick: o.value === pickLevel}))}
     ]};
   }
   if (key === "failover-order") {
-    const order = String(row.effective || value).split(",").map(v => v.trim()).filter(v => engineNames[v]);
+    const order = engineOrder(row);
     if (order.length < 2) return {kind: "text", groups: []};
     const first = String(facts.pick || "").split(",")[0];
-    return {kind: "row", numbered: true, groups: [{current: order[0], choices: order.map(v => ({value: v, name: engineNames[v], engine: v,
+    return {kind: "row", numbered: true, groups: [{current: order[0], choices: keep(":order", order).filter(v => order.includes(v)).map(v => ({value: v, name: engineNames[v], engine: v,
       send: [v, ...order.filter(o => o !== v)].join(","), pick: v === first}))}]};
   }
   const list = steps[key] || (/^(codex|claude|agy|opencode)-limit$/.test(key) ? ["0", "1", "2", "3", "4"] : null);
   if (list) {
-    const current = value === "" ? "default" : value, all = list.slice();
-    for (const v of [current, facts.pick]) if (v && !all.includes(v)) all.push(v);
+    const current = value === "" ? "default" : value, all = list.concat(keep(":value", [current, facts.pick]).filter(v => !list.includes(v)));
     return {kind: "row", groups: [{current, choices: all.map(v => ({value: v, name: numberWord(key, v, row), pick: v === facts.pick}))}]};
   }
   return {kind: "text", groups: []};
@@ -210,7 +221,7 @@ export function mountConsoleSettings(root, host) {
   let openKey, moreOpen = false, query = "", project, layout;
   const cells = new Map(), sections = [];
   // key → the value on its way; key → {text, tone, undo}; key → draft of a text.
-  const wanted = new Map(), notes = new Map(), drafts = new Map();
+  const wanted = new Map(), notes = new Map(), drafts = new Map(), kept = new Map();
 
   function add(parent, tag, text, cls) {
     const node = doc.createElement(tag);
@@ -241,7 +252,7 @@ export function mountConsoleSettings(root, host) {
   const top = add(view, "div", null, "cs-top");
   const words_ = add(top, "div", null, "cs-title");
   add(words_, "h1", "Settings");
-  add(words_, "p", "One press changes a value, and it works at once.");
+  const says = add(words_, "p", "");
   const find = add(top, "input", null, "cs-find");
   find.type = "search";
   find.placeholder = "Find a setting";
@@ -290,12 +301,7 @@ export function mountConsoleSettings(root, host) {
       if (disposed || !item || (!pin && wanted.get(key) !== request)) return;
       let note;
       try {
-        let body = value;
-        if (item.dots) {
-          const {revision, preference} = item.display;
-          body = JSON.stringify({revision, preference: {...preference, hideDots: value === "off"}});
-        }
-        const receipt = await host.submit(pin ? item.pin : item.cap, body, item.project);
+        const receipt = await host.submit(pin ? item.pin : item.cap, value, item.project);
         const applied = receipt?.status === "applied";
         if (applied && drafts.get(key)?.value === value) drafts.delete(key);
         note = [receipt?.result || receipt?.text || (applied ? "Saved." : "Check the receipt before trying again."),
@@ -378,6 +384,7 @@ export function mountConsoleSettings(root, host) {
     const made = g.choices.map((choice, i) => {
       const b = button(set, null, key + ":option-" + (offset + i), () => press(key, c.offer.groups[index].choices[i]));
       b.setAttribute("role", "radio");
+      const rank = offer.numbered && add(b, "small", "", "cs-rank");
       if (choice.engine && !choice.model && !choice.level) add(b, "i", engineLetter(choice.engine), "cs-mark").setAttribute("aria-hidden", "true");
       const label = add(b, "span", choice.name);
       if (choice.pick) {
@@ -401,7 +408,7 @@ export function mountConsoleSettings(root, host) {
         event.preventDefault();
         event.stopPropagation();
       };
-      return {b, label};
+      return {b, label, rank};
     });
     return {set, thumb, made, at: null};
   }
@@ -461,7 +468,7 @@ export function mountConsoleSettings(root, host) {
     const item = itemOf(key), c = cells.get(key);
     if (disposed || !item || !c) return;
     const {row, facts} = item, open = openKey === key;
-    const offer = c.offer = offers(item), sent = wanted.get(key);
+    const offer = c.offer = offers(item, kept), sent = wanted.get(key);
     for (const g of offer.groups) for (const o of g.choices) {
       const value = o.send ?? o.value;
       o.checked = sent && offer.groups.length === 1 ? sent.shown === value || sent.value === value :
@@ -510,13 +517,15 @@ export function mountConsoleSettings(root, host) {
     }
     c.sets?.forEach((s, i) => {
       const at = offer.groups[i].choices.findIndex(o => o.checked);
-      s.made.forEach(({b}, n) => {
+      const order = offer.numbered && (sent ? sent.value.split(",") : engineOrder(row));
+      s.made.forEach(({b, rank}, n) => {
         b.setAttribute("aria-checked", String(n === at));
+        if (rank) setText(rank, String(order.indexOf(offer.groups[i].choices[n].value) + 1));
         if (!s.set.contains(doc.activeElement)) b.tabIndex = n === Math.max(0, at) ? 0 : -1;
       });
       place(s, s.made[at]?.b);
     });
-    setText(c.lead, lead(item, offer));
+    setText(c.lead, [standing(row), lead(item, offer)].filter(Boolean).join(" "));
     c.lead.hidden = !c.lead.textContent;
 
     const note = notes.get(key), noteKey = JSON.stringify([note, item.outside, item.cap?.warning]);
@@ -541,7 +550,7 @@ export function mountConsoleSettings(root, host) {
       c.drawn = drawn;
       c.details.replaceChildren();
       if (open) {
-        const free = !item.lock && !item.values.length && !item.dots;
+        const free = !item.lock && !item.values.length;
         if (free && (offer.kind === "text" || !item.models)) writer(c.details, item);
         else if (free) {
           if (key !== "marshal-choice" && row.value !== "none none") button(c.details, "Let the engine use its own", key + ":own", () => send(key, "none none"), "cs-quiet");
@@ -557,7 +566,7 @@ export function mountConsoleSettings(root, host) {
         fact("Set by", sourceText(row) || "Unknown");
         fact("Holds for", row.scope === "user" ? "you, in every project" : row.scope === "build" ? "this build" : row.scope);
         fact("Seen", facts.age);
-        fact("Name", key === displayKey ? "" : key);
+        fact("Name", key);
         if (row.ownerOnly) add(c.details, "p", "Only you can change this, never the Marshal or a worker.");
         if (item.pin) {
           button(c.details, "Keep this value", key + ":pin", () => send(key, key, "", true), "cs-quiet");
@@ -578,9 +587,11 @@ export function mountConsoleSettings(root, host) {
     if (item.reason) return item.current;
     if (item.models) {
       const [model, level] = String(item.row.value).split(/\s+/);
-      const name = item.models.models.find(o => o.value === model)?.name || (/^(default|none|)$/.test(model) ? half(model) : modelWord(model));
+      const known = item.models.models.find(o => o.value === model && o.name !== model)?.name;
+      const name = known || (/^(default|none|)$/.test(model) ? half(model) : modelWord(model));
       return name + " · thinking " + (/^(default|none|)$/.test(level || "") ? half(level) : levelWord(level)).toLowerCase();
     }
+    if (offer.numbered) return engineOrder(item.row).map(v => engineNames[v]).join(", then ");
     const shown = item.row.value === "" ? "default" : String(item.row.value ?? "");
     const word = offer.groups[0]?.choices.find(o => o.value === shown)?.name || item.options?.[shown]?.[0] || engineNames[shown];
     return word || amount(item.current, /^\d+$/.test(item.current) ? item.row.units : "");
@@ -611,7 +622,7 @@ export function mountConsoleSettings(root, host) {
     const out = [
       {title: "Work", keys: take(first)},
       {title: "Models", keys: take(models)},
-      {title: "Look", keys: take([displayKey]), status: !!host.editStatus}
+      {title: "Look", keys: [], status: !!host.editStatus}
     ];
     const groups = new Map(Object.keys(groupTitles).map(g => [g, []]));
     for (const key of left) groups.get(groupTitles[itemOf(key).group] ? itemOf(key).group : "advanced").push(key);
@@ -664,6 +675,8 @@ export function mountConsoleSettings(root, host) {
     setText(none, !items.length ? "No settings reported yet." : query && !found ? "No setting is called that." : "");
     none.hidden = !none.textContent;
     find.hidden = !items.length;
+    setText(says, items.length && items.every(i => i.lock) ? "Read only on this Board. The values can be seen, not changed." :
+      "One press changes a value, and it works at once.");
     replace();
   }
 
@@ -692,6 +705,7 @@ export function mountConsoleSettings(root, host) {
         openKey = undefined;
         wanted.clear();
         notes.clear();
+        kept.clear();
         drafts.clear();
       }
       for (const key of drafts.keys()) if (!itemOf(key) || itemOf(key).lock) drafts.delete(key);

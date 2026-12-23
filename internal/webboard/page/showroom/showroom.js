@@ -111,7 +111,8 @@
   }
   // The scenes stand apart, but the page is one: a section opened from the M
   // shows its own recorded work, and the conversation comes back as it was left.
-  const homes = {tasks: "tasks", reviews: "reviews", architecture: "arch-accepted", limits: "limits", logs: "logs", host: "host", settings: "settings"};
+  const homes = {tasks: "tasks", reviews: "reviews", architecture: "arch-accepted", limits: "limits", logs: "logs", host: "host", settings: "settings",
+    memory: "memory", team: "team", activity: "activity", report: "report"};
   let talk = null;
   function visit(view) {
     if (!view || view === (scene.view || "chat")) return;

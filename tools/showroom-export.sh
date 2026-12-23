@@ -73,6 +73,9 @@ if single:
     text = (out / "index.html").read_text()
     code = lambda t: re.sub(r"</(?=script)", r"<\\/", t, flags=re.I).replace("<!--", r"<\!--")
     text = re.sub(r'<link rel="stylesheet" href="([^"]+)">', lambda m: "<style>\n" + (out / m[1]).read_text() + "</style>", text)
+    linked = set(re.findall(r'href="([^"]+\.css)"', (out / "index.html").read_text()))
+    rest = "".join(f.read_text() for f in sorted(out.glob("*.css")) if f.name not in linked)
+    text = text.replace("</head>", "<style>\n" + rest + "</style>\n</head>", 1)
     # What the page loads later is kept as text and runs when it asks for it.
     later = {f.name: f.read_text() for f in sorted(out.glob("console-*.js"))}
     start = "globalThis.showroomScripts = " + json.dumps(later).replace("<", "\\u003c") + """;
@@ -80,6 +83,8 @@ Object.defineProperty(HTMLScriptElement.prototype, "src", {set(address) {
   this.textContent = showroomScripts[address.replace(/^.*\\//, "")] ?? "throw new Error('Not in this file.')";
   setTimeout(() => this.dispatchEvent(new Event("load")));
 }});
+// Every style is in the file already.
+Object.defineProperty(HTMLLinkElement.prototype, "href", {set() { setTimeout(() => this.dispatchEvent(new Event("load"))); }});
 """
     last = "<script>\n" + code((out / "app.js").read_text()) + "</script>\n</body>"
     text = text.replace('<script src="app.js" defer></script>', "<script>\n" + start + "</script>")

@@ -5,8 +5,6 @@ const source = fs.readFileSync('page/console-settings.js', 'utf8');
 const css = fs.readFileSync('page/console-settings.css', 'utf8');
 const catalogue = process.argv.includes('--catalogue');
 const fixture = catalogue ? JSON.parse(fs.readFileSync(0, 'utf8')) : {
-  console: {revision: 4, preference: {version: 1, advanced: true,
-    layout: [{id: 'time', enabled: true}, {id: 'mode', enabled: false}]}},
   timeout: {key: 'manual-build-minutes', value: '30', scope: 'project', source: 'project'},
   reason: 'manual-build-minutes needs a number of minutes from 1 to 1440 (24 hours), or default'
 };
@@ -18,16 +16,18 @@ class Element {
     this.ownerDocument = doc;
     this.dataset = {};
     this.attrs = {};
+    this.style = {};
     this.children = [];
     this.text = '';
   }
   appendChild(node) { this.children.push(node); }
   replaceChildren() { this.children = []; }
   setAttribute(key, value) { this.attrs[key] = value; }
+  getAttribute(key) { return this.attrs[key] ?? null; }
   get textContent() { return this.text + this.children.map(x => x.textContent).join(''); }
   set textContent(value) { this.text = value; this.replaceChildren(); }
   all() { return this.children.flatMap(x => [x, ...x.all()]); }
-  contains(node) { return this.all().includes(node); }
+  contains(node) { return node === this || this.all().includes(node); }
   querySelectorAll(sel) {
     return this.all().filter(x => sel === '[data-focus]' ? x.dataset.focus :
       sel === '[role="status"]' ? x.attrs.role === 'status' : x.className === sel.slice(1));
@@ -38,9 +38,13 @@ class Element {
 
 const root = new Element('main');
 const find = id => root.all().find(x => x.dataset.focus === id);
+const cell = id => root.all().find(x => x.dataset.key === id);
+const inside = (id, cls) => cell(id).all().find(x => x.className === cls);
+const choice = (id, name) => cell(id).all().find(x => x.attrs.role === 'radio' && x.textContent.startsWith(name));
+const checked = id => cell(id).all().filter(x => x.attrs.role === 'radio' && x.attrs['aria-checked'] === 'true').map(x => x.textContent).join();
+const status = () => root.querySelector('[role="status"]').textContent;
 const key = (node, key) => node.onkeydown({key, preventDefault() {}, stopPropagation() {}});
 const flush = () => new Promise(resolve => setImmediate(resolve));
-const settle = () => new Promise(resolve => setTimeout(resolve, 80));
 const cap = (id, values) => ({op: 'settings/set', target: {kind: 'setting', id},
   revision: 9, values, token: 'opaque-authority'});
 const claude = 'fixture-permission';
@@ -48,55 +52,15 @@ const frame = {
   settings: {rows: [fixture.timeout,
     {key: 'policy', value: 'required', source: 'edition policy', scope: 'build', lockedReason: 'Fixed policy'},
     {key: claude, value: 'on', ownerOnly: true, scope: 'user'},
+    {key: 'review-provider', value: 'codex', scope: 'project', source: 'project'},
+    {key: 'work-mode', value: 'manual', scope: 'project'},
     {key: 'jobs', value: '1', source: 'project', scope: 'project'}]},
-  settingsActions: {projectId: 'project', console: fixture.console, capabilities: [
-    cap('console-display'), cap('manual-build-minutes'), cap('policy'), cap(claude, ['on', 'off']),
-    cap('jobs', ['1', '2']), {op: 'memory/edit', target: {kind: 'memory', id: 'project'}}
+  settingsActions: {projectId: 'project', capabilities: [
+    cap('manual-build-minutes'), cap('policy'), cap(claude, ['on', 'off']), cap('review-provider', ['any', 'claude', 'codex']),
+    cap('work-mode', ['auto', 'manual']), cap('jobs', ['1', '2']), {op: 'memory/edit', target: {kind: 'memory', id: 'project'}}
   ]}
 };
-
-// Follow the actual hash links into the retained controller. Opening the
-// form and previewing it must never invoke its separate Submit handler.
-async function retainedPages() {
-  const app = fs.readFileSync('page/app.js', 'utf8');
-  const part = (from, to) => {
-    const start = app.indexOf(from), end = app.indexOf(to, start);
-    assert.ok(start >= 0 && end > start);
-    return app.slice(start, end);
-  };
-  const fields = new Map(), posts = [];
-  function field(id) {
-    if (!fields.has(id)) fields.set(id, {value: '', addEventListener() {}, focus() {}, scrollIntoView() {}});
-    return fields.get(id);
-  }
-  const context = vm.createContext({
-    location: {}, sections: ['memory', 'settings'], $: field, auth: () => ({}),
-    show: (id, on) => { field(id).hidden = !on; },
-    setText: (id, text) => { field(id).textContent = text; },
-    clear: node => node, evGet: async () => ({ok: true, d: {results: []}}),
-    setTimeout: callback => callback(),
-    boardFetch: async path => {
-      posts.push(path);
-      return {ok: true, json: async () => ({token: 'opaque-preview', text: 'Scrubbed preview', body: 'Summary'})};
-    }
-  });
-  vm.runInContext(part('  function readRoute()', '  function applyRoute(') +
-    part('  var problemState =', '  window.addEventListener("hashchange", problemRoute)'), context);
-  context.location.hash = find('#memory').href;
-  assert.equal(context.readRoute().name, 'memory');
-  context.location.hash = find('#settings/report').href;
-  assert.equal(context.readRoute().name, 'settings');
-  context.problemRoute();
-  assert.equal(field('problem-submit').hidden, true);
-  assert.equal(posts.length, 0);
-  field('problem-summary').value = 'Summary';
-  field('problem-preview').onclick();
-  await flush();
-  assert.equal(field('problem-text').textContent, 'Scrubbed preview');
-  assert.deepEqual(posts, ['/api/report/preview']);
-  context.location.hash = find('#settings').href;
-  assert.equal(context.readRoute().name, 'settings');
-}
+const setRow = (id, value) => { frame.settings.rows = frame.settings.rows.map(r => r.key === id ? {...r, value} : r); };
 
 // The Claude switch, the pin and a value changed outside Marshal.
 async function ownerActions(mount) {
@@ -108,24 +72,24 @@ async function ownerActions(mount) {
       cap('setting-pin', ['jobs', 'marshal-choice'])]}});
   show('project');
   assert.doesNotMatch(root.textContent, /outside Marshal/i);
-  find('pin').onclick();
+  find('row-jobs').onclick();
+  find('jobs:pin').onclick();
   await flush();
-  find('option-0').onclick(); // The value in use: nothing to send.
+  choice('jobs', '1').onclick(); // The value in use: nothing to send.
+  await flush();
   show('changed outside Marshal; set it again to confirm it · pinned: you set this value');
-  assert.ok(!find('pin'));
-  assert.match(find('row-jobs').textContent, /Changed outside Marshal/);
-  assert.match(root.querySelector('.cs-detail').textContent, /Changed outside Marshal; set it again to confirm it\./);
-  find('option-0').onclick();
+  assert.ok(!find('jobs:pin'));
+  assert.match(inside('jobs', 'cs-note').textContent, /Changed outside Marshal\. Press the value to keep it\./);
+  choice('jobs', '1').onclick();
   await flush();
   show('saved', 'marshal-choice');
   find('row-marshal-choice').onclick();
   show('saved · model: pinned: you set this value', 'marshal-choice');
-  assert.ok(find('pin'), 'the effort is not pinned yet');
+  assert.ok(find('marshal-choice:pin'), 'the effort is not pinned yet');
   show('saved · model: pinned: you set this value · effort: pinned: you set this value', 'marshal-choice');
-  assert.ok(!find('pin'));
-  find('row-read-claude-limits').onclick();
-  assert.match(root.querySelector('.cs-detail').textContent, /sign-in token only to show limits/);
-  find('option-1').onclick();
+  assert.ok(!find('marshal-choice:pin'));
+  assert.match(cell('read-claude-limits').textContent, /sign-in token only to show limits/);
+  find('read-claude-limits:switch').onclick();
   await flush();
   assert.deepEqual(sent, [['setting-pin', 'jobs'], ['jobs', '1'], ['read-claude-limits', 'off']]);
   page.destroy();
@@ -138,7 +102,7 @@ async function run() {
     claudeLimitsKey: claude,
     evidence: row => row.key === 'reading' ? {reason: 'Waiting for a reading.'} :
       row.key === 'jobs' ? {pick: '2', overridden: true, restoreValue: '',
-      reason: 'Two slots available.', age: '1 minute ago', previews: {'2': 'Two parallel jobs'}} : null,
+      reason: 'Two slots available.', age: '1 minute ago'} : null,
     submit: async (action, value, project) => {
       calls.push({action, value, project});
       if (value === '0') return {status: 'refused', result: fixture.reason};
@@ -147,100 +111,107 @@ async function run() {
     }
   });
   ui.update(frame);
-  assert.deepEqual(root.all().filter(x => x.tag === 'a').map(x => x.href), ['#memory', '#settings/report', '#settings']);
-  // Backdrop stands last and the linked pages stand under the list.
-  assert.equal(root.all().filter(x => x.dataset.focus?.startsWith('row-')).at(-1), find('row-console-display'));
-  assert.ok(root.all().indexOf(find('#memory')) > root.all().indexOf(root.querySelector('.cs-detail')));
-  find('row-console-display').onclick();
-  await retainedPages();
-  assert.equal(calls.length, 0);
+
+  // No way out to a page with the old look. The chosen few stand open, the
+  // rest waits behind "More settings".
+  assert.deepEqual(root.all().filter(x => x.tag === 'a'), []);
+  assert.ok(root.querySelector('.cs-few').contains(cell('review-provider')));
+  assert.ok(root.querySelector('.cs-rest').contains(cell('jobs')) && root.querySelector('.cs-rest').hidden);
+  assert.match(find('more').textContent, /^More settings\d+$/);
+  find('more').onclick();
+  assert.equal(root.querySelector('.cs-rest').hidden, false);
   assert.doesNotMatch(root.textContent, /opaque-authority|memory\/edit/);
-  assert.equal(find('option-0').attrs['aria-checked'], 'true');
-  assert.match(find('option-0').textContent, /Marshal’s pick/);
-  assert.equal(find('option-0').tabIndex, 0);
-  assert.equal(find('option-1').tabIndex, -1);
-  find('option-1').onpointerenter({pointerType: 'touch'});
-  await settle();
-  assert.equal(root.querySelector('.cs-preview').textContent, '');
-  key(find('option-0'), 'ArrowRight');
-  assert.equal(doc.activeElement, find('option-1'));
-  await settle();
-  assert.match(root.querySelector('.cs-preview').textContent, /Plain background/);
-  key(doc.activeElement, 'Escape');
-  assert.equal(root.querySelector('.cs-preview').textContent, '');
+
+  // The arrows only move along the choices; a press sends, once.
+  assert.equal(checked('review-provider'), 'XCodex');
+  const last = find('review-provider:option-2'), first = find('review-provider:option-0');
+  assert.equal(last.tabIndex, 0);
+  assert.equal(first.tabIndex, -1);
+  key(last, 'ArrowRight');
+  assert.equal(doc.activeElement, first);
   assert.equal(calls.length, 0);
-  const original = JSON.stringify(fixture.console.preference);
-  find('option-1').onclick();
-  find('option-1').onclick();
+  first.onclick();
+  first.onclick();
   await flush();
   assert.equal(calls.length, 1);
-  const edit = calls[0];
-  assert.equal(edit.action, frame.settingsActions.capabilities[0]);
-  assert.equal(edit.project, 'project');
-  assert.equal(JSON.stringify(fixture.console.preference), original);
-  const saved = JSON.parse(edit.value);
-  assert.deepEqual(saved, {revision: fixture.console.revision, preference: {...fixture.console.preference, hideDots: true}});
-  frame.settingsActions.console = {...saved, revision: saved.revision + 1};
+  assert.equal(calls[0].action, frame.settingsActions.capabilities[3]);
+  assert.deepEqual([calls[0].value, calls[0].project], ['any', 'project']);
+  setRow('review-provider', 'any');
   ui.update(frame);
-  assert.equal(doc.activeElement, find('option-1'));
-  assert.equal(find('option-1').attrs['aria-checked'], 'true');
-  find('option-0').onclick();
+  assert.equal(find('review-provider:option-0'), first, 'the pressed button was drawn anew');
+  assert.equal(checked('review-provider'), 'Any');
+  // Undo sends what was there before.
+  find('review-provider:undo').onclick();
   await flush();
-  assert.deepEqual(JSON.parse(calls.at(-1).value), {revision: saved.revision + 1,
-    preference: {...fixture.console.preference, hideDots: false}});
+  assert.equal(calls.at(-1).value, 'codex');
+
+  // Auto is drawn and says it is not there yet.
+  const count = calls.length;
+  find('work-mode:option-0').onclick();
+  await flush();
+  assert.match(status(), /Auto is coming soon/);
+  assert.equal(calls.length, count);
 
   find('row-policy').onclick();
-  assert.match(root.textContent, /edition policy.*build.*Locked · Fixed policy/);
-  assert.ok(!find('option-0') && !find('value'));
+  assert.match(cell('policy').textContent, /Locked · Fixed policy.*edition policy.*this build/);
+  assert.ok(!cell('policy').all().some(x => /:(option|value|switch)/.test(x.dataset.focus)));
   find('row-jobs').onclick();
-  assert.match(root.textContent, /You chose 1.*Two slots available.*1 minute ago.*Two parallel jobs/);
-  find('option-1').onclick();
+  assert.equal(find('row-policy').attrs['aria-expanded'], 'false');
+  assert.match(cell('jobs').textContent, /2Marshal’s pick.*Marshal would choose 2\. Two slots available\..*1 minute ago/);
+  assert.equal(checked('jobs'), '1');
+  choice('jobs', '2').onclick();
   await flush();
   assert.equal(calls.at(-1).value, '');
-  find('row-' + claude).onclick();
-  assert.match(root.textContent, /Claude sign-in token only to show limits.*read-only/);
-  find('option-1').onclick();
+  assert.match(cell(claude).textContent, /Claude sign-in token only to show limits.*read-only/);
+  assert.equal(find(claude + ':switch').attrs['aria-checked'], 'true');
+  find(claude + ':switch').onclick();
   await flush();
   assert.equal(calls.at(-1).action.target.id, claude);
   assert.equal(calls.at(-1).value, 'off');
 
-  // The previous digit-only browser rule rejected 15m and allowed 0.
-  // Both must reach the controller unchanged. Go supplies the actual verdicts.
-  const oldDigits = /^\d+$/;
-  assert.equal(oldDigits.test('15m'), false);
-  assert.equal(oldDigits.test('0'), true);
-  find('row-manual-build-minutes').onclick();
+  // The page has no rule for a written value: 15m and 0 reach the controller
+  // unchanged. Go supplies the actual verdicts.
+  const minutes = 'manual-build-minutes';
+  find('row-' + minutes).onclick();
   async function apply(value) {
-    const field = find('value');
+    const field = find(minutes + ':value');
     assert.equal(field.type, 'text');
     field.value = value;
     field.oninput();
-    root.all().find(x => x.tag === 'form').onsubmit({preventDefault() {}});
+    cell(minutes).all().find(x => x.tag === 'form').onsubmit({preventDefault() {}});
     await flush();
     assert.equal(calls.at(-1).value, value);
-    return root.querySelector('[role="status"]').textContent;
+    return status();
   }
   assert.equal(await apply('15m'), 'Saved');
   assert.equal(await apply('0'), fixture.reason);
-  const input = find('value');
-  const rotated = {...frame.settingsActions.capabilities[1], token: 'rotated'};
-  frame.settingsActions.capabilities[1] = rotated;
+  const input = find(minutes + ':value');
+  const rotated = {...frame.settingsActions.capabilities[0], token: 'rotated'};
+  frame.settingsActions.capabilities[0] = rotated;
   ui.update(frame);
-  assert.equal(find('value'), input);
-  assert.equal(find('value').value, '0');
+  assert.equal(find(minutes + ':value'), input);
+  assert.equal(input.value, '0');
   assert.equal(await apply('bad'), 'Refused [hidden]');
   assert.equal(calls.at(-1).action, rotated);
   assert.ok(!root.textContent.includes('private-marker'));
-  const count = calls.length;
-  frame.settingsActions.capabilities[1].revision++;
+  const before = calls.length;
+  frame.settingsActions.capabilities[0].revision++;
   ui.update(frame);
-  assert.ok(find('reload') && !find('apply'));
-  assert.equal(calls.length, count);
+  assert.ok(find(minutes + ':reload') && !find(minutes + ':apply'));
+  assert.equal(calls.length, before);
+
+  // The search looks behind "More settings" too.
+  const search = find('find');
+  search.value = 'policy';
+  search.oninput();
+  assert.deepEqual(root.all().filter(x => x.dataset.key && !x.hidden).map(x => x.dataset.key), ['policy']);
+  search.value = '';
+  search.oninput();
+
   frame.settingsActions = {};
   frame.settings.rows = [fixture.timeout];
   ui.update(frame);
-  assert.ok(!find('value') && !find('row-console-display') && !find('row-' + claude));
-  // Check the list before opening any of the affected settings.
+  assert.ok(!find(minutes + ':value') && !cell('jobs') && !cell(claude));
   const availability = catalogue ? fixture.availability : [
     {key: 'worker-stall-minutes', lockedReason: 'Not used in this edition.'},
     {key: 'failover-order', value: 'not available', lockedReason: 'Not configurable in this edition.'},
@@ -256,48 +227,61 @@ async function run() {
     {key: 'effective-zero', value: '', effective: 0, next: '0'},
     {key: 'string-zero', value: '0', lockedReason: 'Fixed'}];
   ui.update({settings: {rows}, settingsActions: {capabilities: [cap('missing'), cap('redacted')]}});
-  const reason = id => find('row-' + id).querySelector('.cs-reason')?.textContent;
-  const value = id => find('row-' + id).children.find(child => child.tag === 'code').textContent;
-  for (const id of ['worker-stall-minutes', 'failover-order', 'infra-failover-streak', 'infra-cooldown-seconds']) {
-    const row = availability.find(row => row.key === id);
-    assert.ok(row, id);
-    if (row.lockedReason) {
-      assert.equal(value(id), id === 'worker-stall-minutes' ? 'Unknown' : 'not available');
-      assert.equal(reason(id), row.lockedReason);
-    } else {
-      assert.equal(value(id), row.value || row.effective);
-      assert.equal(reason(id), undefined);
-    }
+  // A value that cannot be changed is shown with its true reason.
+  const value = id => inside(id, 'cs-still').children[0].textContent;
+  const said = id => cell(id).textContent;
+  for (const row of availability) {
+    if (!row.lockedReason) continue;
+    assert.equal(value(row.key), row.value || row.effective || 'Unknown', row.key);
+    assert.ok(said(row.key).includes('Locked · ' + row.lockedReason), row.key);
   }
-  assert.equal(reason('reading'), 'Waiting for a reading.');
-  assert.equal(reason('missing'), 'No value reported.');
-  assert.equal(reason('unexplained'), 'No reason provided.');
-  assert.equal(reason('redacted'), 'Missing [hidden]');
-  for (const id of ['zero', 'effective-zero', 'string-zero']) {
-    assert.equal(value(id), '0');
-    assert.equal(reason(id), undefined);
-  }
+  // A Board that only shows says so once, and speaks of engines by name.
+  const other = new Element('main'), still = mountConsoleSettings(other, {});
+  still.update({settings: {rows: [{key: 'failover-order', value: '', effective: 'codex,agy', lockedReason: 'Fixed'},
+    {key: 'codex-worker-choice', value: 'gpt-6.2-sol medium', lockedReason: 'Fixed'}], engines: {codex: {model: {options: [{id: 'gpt-6.2-sol'}]}}}}});
+  assert.match(other.textContent, /Read only on this Board\..*Codex, then Antigravity.*GPT 6\.2 Sol · thinking medium/);
+  still.destroy();
+
+  // Whatever is pressed, the buttons stand where they stood.
+  const steady = mountConsoleSettings(other, {submit: async () => ({status: 'applied'})});
+  const names = id => other.all().filter(x => x.dataset.focus?.startsWith(id + ':option-')).map(x => x.children.at(-1).textContent);
+  const ranks = () => other.all().filter(x => x.className === 'cs-rank').map(x => x.textContent).join('');
+  const showWith = (order, cap_, model) => steady.update({settings: {rows: [{key: 'failover-order', value: order, effective: order},
+    {key: 'global-cap', value: cap_, effective: cap_ === '0' ? 12 : Number(cap_)}, {key: 'claude-worker-choice', value: model}],
+    engines: {claude: {model: {options: [{id: 'opus'}, {id: 'haiku'}]}}}},
+    settingsActions: {projectId: 'project', capabilities: [cap('failover-order'), cap('global-cap'), cap('claude-worker-choice')]}});
+  showWith('codex,claude,agy', '0', 'sonnet medium');
+  const before_ = ['failover-order', 'global-cap', 'claude-worker-choice'].map(names);
+  assert.deepEqual(before_[0], ['Codex', 'Claude', 'Antigravity']);
+  assert.equal(ranks(), '123');
+  assert.match(other.textContent, /Automatic is 12 now\./);
+  showWith('agy,codex,claude', '2', 'opus medium');
+  assert.deepEqual(['failover-order', 'global-cap', 'claude-worker-choice'].map(names), before_);
+  assert.equal(ranks(), '231');
+  steady.destroy();
+  assert.match(said('reading'), /Waiting for a reading\./);
+  assert.match(value('missing'), /Nothing set/);
+  assert.match(said('unexplained'), /not available.*No reason provided\./);
+  assert.match(said('redacted'), /Missing \[hidden\]/);
+  for (const id of ['zero', 'effective-zero', 'string-zero']) assert.equal(value(id), '0', id);
   find('row-effective-zero').onclick();
-  assert.match(root.querySelector('.cs-detail').textContent, /Current choice · 0.*Effective · 0 \/ Next · 0/);
+  assert.match(inside('effective-zero', 'cs-detail').textContent, /Now0/);
   find('row-redacted').onclick();
-  assert.equal(find('row-redacted').attrs['aria-pressed'], 'true');
-  assert.ok(!find('value'));
+  assert.equal(find('row-redacted').attrs['aria-expanded'], 'true');
+  assert.ok(!find('redacted:value'));
   assert.doesNotMatch(root.textContent, /private-marker|opaque-authority/);
-  find('row-missing').onclick();
-  assert.ok(find('value'));
-  assert.equal(calls.length, count);
-  assert.match(css, /\.cs-nav \.cs-reason\s*\{[^}]*white-space: normal;[^}]*overflow-wrap: anywhere;/);
+  find('missing:write').onclick();
+  assert.ok(find('missing:value'));
+  assert.equal(calls.length, before);
+
   assert.doesNotMatch(source, /fetch\(|localStorage|sessionStorage|innerHTML|\/api\/report|validSettingText/);
-  assert.match(css, /#0b0d11[\s\S]*#41b8ee/);
-  assert.match(css, /data-theme="light"[\s\S]*#f5f6f8[\s\S]*#09608f/);
-  assert.match(css, /@media \(max-width: 760px\)[\s\S]*grid-template-columns: minmax\(0, 1fr\)/);
-  for (const rule of ['min-height: 44px', ':focus-visible', 'border-radius: 6px',
-    'border-radius: 4px', '-apple-system', 'ui-monospace']) assert.ok(css.includes(rule));
-  assert.doesNotMatch(css, /url\(|@import|@font-face/);
+  // Colours come from the page's tokens, in both themes.
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|url\(|@import|@font-face/i);
+  assert.match(css, /@media \(max-width: \d+px\)[\s\S]*grid-template-columns: minmax\(0, 1fr\)/);
+  assert.ok(css.includes(':focus-visible'));
   ui.destroy();
   assert.equal(root.children.length, 0);
   await ownerActions(mountConsoleSettings);
-  if (catalogue) process.stdout.write(edit.value);
 }
 
-run().catch(error => { console.error(error.message); process.exitCode = 1; });
+run().catch(error => { console.error(error.stack); process.exitCode = 1; });
