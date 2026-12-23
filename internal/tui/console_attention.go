@@ -390,14 +390,16 @@ func (w *Workspace) hostWarning(b vm.Board) (console.AttentionWarning, bool) {
 	return console.AttentionWarning{Reason: first.Reason + " · " + first.Reading, Suggestion: first.Suggestion}, true
 }
 
-// hostWarningRows leaves the warning out of a window with no room for it.
+// hostWarningRows leaves the warning out of a window with no room for it. With
+// no warning of the machine the rows name a core file changed in the project.
 func (w *Workspace) hostWarningRows(v console.ThreadView, boards ...vm.Board) []string {
 	if len(boards) == 0 || v.Rows < 8 {
 		return nil
 	}
 	warning, ok := w.hostWarning(boards[0])
 	if !ok {
-		return nil
+		what, instead, _ := strings.Cut(boards[0].Home.ChangedCoreCopy.Notice(), "; ")
+		warning = console.AttentionWarning{Reason: what, Suggestion: instead}
 	}
 	var notice console.Attention
 	notice.Sync(nil, time.Now(), false, warning, console.AttentionController{})

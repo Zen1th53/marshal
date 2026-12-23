@@ -496,6 +496,7 @@ var retained = map[string]string{
 	"Frame.console":                "optional shared Console projection",
 	"Frame.currentRunId":           "the Console's Tasks and Reviews read it to ask for the displayed run's evidence; omitted when unknown",
 	"Console.mode":                 "active work mode for Console",
+	"Event.branch":                 "drawn by console-logs.js: the branch of the line's task",
 	"Console.run":                  "run outcome for Console",
 	"Console.attention":            "primary item for Console",
 	"Console.status":               "known status facts for Console",
