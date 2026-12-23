@@ -1258,7 +1258,7 @@
           if (commandPreview && commandPreview.notify) closeCommandPreview();
         },
         now: boardNow,
-        engine: function (anchor) { return openConsoleChoice("engineButton", anchor); },
+        engine: function (anchor) { return openConsoleModel(anchor); }, // TEMP WEBFIX-W1
         mode: function (anchor) { return openConsoleChoice("modeButton", anchor); }
       });
       if (route.name === "console") updateConsoleStatus(frame);
@@ -1281,6 +1281,19 @@
     // The dialog returns focus here when it closes.
     anchor.focus();
     button.click();
+    return true;
+  }
+
+  // TEMP WEBFIX-W1: the engine of the status line opens the model window.
+  function openConsoleModel(anchor) {
+    var pick = $("console-composer").querySelector(".cp-pick-model");
+    if (!pick || pick.hidden || pick.disabled || !$("offline").hidden) return false;
+    if ($("console-composer").hidden) {
+      showConsoleView("chat");
+      renderConsole(frame);
+    }
+    anchor.focus();
+    pick.click();
     return true;
   }
 
@@ -1588,7 +1601,7 @@
       if (row.key === "console-display") continue;
       const meta = settingMeta(row);
       var aliases = row.effectiveWords ? row.key.replace(/choice$/, "model") + " " + row.key.replace(/choice$/, "effort") : "";
-      items.push([meta.label, "Setting · " + row.key, () => openSetting(row.key, meta.label), [aliases, meta.help, row.help].join(" ")]);
+      items.push([meta.label, settingWords(row, meta, row.effective ?? row.value), () => openSetting(row.key, meta.label), [aliases, row.key, meta.help, row.help].join(" ")]);
     }
     return items;
   }
@@ -1602,9 +1615,9 @@
       mount: function (composer) {
         adapter = createConsoleFunctionsAdapter({
           newWorkRequest, newSettingRequest, previewSetting,
+          sendNow: sendCommandNow, // TEMP WEBFIX-W1
           message: () => $("feedback").textContent,
-          failure: () => $("command-failure").textContent,
-          recovery: consoleRecovery
+          failure: () => $("command-failure").textContent
         });
         adapter.mount(slot, composer);
         consoleFunctions = adapter;
