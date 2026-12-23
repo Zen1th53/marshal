@@ -147,7 +147,8 @@ func (w *Workspace) workerLiveness(runID string) map[string]boardmodel.WorkerLiv
 		if l.Process == app.ProcessExited {
 			continue
 		}
-		x := boardmodel.WorkerLiveness{Process: l.Process, Turn: l.Turn, LastAction: l.LastAction, Note: l.Note, LaneActivity: l.LaneActivity}
+		x := boardmodel.WorkerLiveness{Process: l.Process, Turn: l.Turn, LastAction: l.LastAction, Note: l.Note, LaneActivity: l.LaneActivity,
+			Starting: l.Process == app.ProcessUnverifiable && !l.Stale}
 		if l.ModelWaitSince != nil {
 			x.ModelWaitSince = *l.ModelWaitSince
 		}
@@ -273,7 +274,7 @@ func workersFingerprint(ws []boardmodel.Worker, now time.Time) string {
 			fmt.Fprintf(&b, "beat %d %t;", x.Beat.UnixNano(), now.Sub(x.Beat) > boardmodel.WorkerBeatGrace)
 			if l := x.Liveness; l.Process != "" {
 				waitLong := !l.ModelWaitSince.IsZero() && now.Sub(l.ModelWaitSince) >= app.ModelWaitNoticeAfter
-				fmt.Fprintf(&b, "%s %s %d %t;", l.Process, l.Turn, l.ModelWaitSince.UnixNano(), waitLong)
+				fmt.Fprintf(&b, "%s %s %t %d %t;", l.Process, l.Turn, l.Starting, l.ModelWaitSince.UnixNano(), waitLong)
 				// The zero time gives the words without a running clock.
 				fmt.Fprintf(&b, "%q;", l.LaneActivity.Words(time.Time{}))
 			}
@@ -721,6 +722,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	var hits []boardHit
 	v := boardVisual{board: b, now: boardNow(), theme: th, frame: frame, focus: focus, edition: boardEdition(), note: p.Note, stopped: p.Stopped, stall: sv.stall, runtimeOwns: sv.runtimeOwns, stopArmed: ui.stopArmed, hits: &hits}
+	if v.note == manualWaitsNote && (w.manualStage.Load() != nil || boardWorkCounts(b).Workers+boardWorkCounts(b).Reviewing > 0) {
+		v.note = "" // another step still runs
+	}
 	// The shipped header shows "Marshal leads" when the Marshal leads
 	// acceptance. A fresh project has no run yet, so it reads the default.
 	accMode := p.run.Settings.AcceptanceMode
@@ -963,7 +967,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The mid-run Marshal picker (m) is an overlay like help; its rows record
 	// click regions kept past the popup hit sweep below.
 	marshalPickerPopup := false
-	answerOpen := false
 	if len(popup) == 0 && w.marshalPickerOpen() {
 		r := l.Overlay(0)
 		popup = v.marshalPickerOverlay(r, w.marshalPickerPaint())
@@ -985,19 +988,15 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		}
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
-		answerOpen = true
 	}
 	// The docked chat sends Esc to the Board while ANSWER is open.
 	if v.docked {
 	}
 	if len(popup) > 0 {
-		if answerOpen {
-			// The ANSWER box clears the rows it covers: no label of the
-			// Board behind it is left cut ("Deli") or with a stray tail.
-			lines = overlayBoardClear(lines, l, th, 0, popup)
-		} else {
-			lines = overlayBoard(lines, l, th, 0, popup)
-		}
+		// A box clears the rows it covers: no label of the Board behind it is
+		// left cut ("Deli") or with a stray tail, and what stands below a short
+		// box stays whole.
+		lines = overlayBoardClear(lines, l, th, 0, popup)
 	}
 	if len(popup) > 0 {
 		// Something covers the body: only the header, the hint bar and the

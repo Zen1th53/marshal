@@ -63,3 +63,23 @@ func TestSessionFacts(t *testing.T) {
 		t.Errorf("unknown became known: %+v", f)
 	}
 }
+
+func TestFirstWordsLeaveOutTheOwnersTime(t *testing.T) {
+	start := time.Now()
+	at := func(s int) time.Time { return start.Add(time.Duration(s) * time.Second) }
+	d := &hostedDriver{turn: &hostedTurn{id: "one", state: hostedTurnRunning, started: start}}
+	see := func(o chattransport.Observation) chattransport.Observation {
+		o.Turn = "one"
+		d.followTurnLocked(&o)
+		return o
+	}
+	// Two cards at once count once.
+	see(chattransport.Observation{At: at(2), Ask: &chattransport.PermissionAsk{ID: "a"}})
+	see(chattransport.Observation{At: at(3), Ask: &chattransport.PermissionAsk{ID: "b"}})
+	d.turn.answered("a", at(20))
+	d.turn.answered("b", at(32))
+	words := see(chattransport.Observation{At: at(34), Event: &chattransport.Event{Kind: chattransport.EventText, Text: "done"}})
+	if words.OwnerTook != 30*time.Second || !d.turn.first.Equal(at(4)) {
+		t.Errorf("the owner took %v, first words after %v", words.OwnerTook, d.turn.first.Sub(start))
+	}
+}

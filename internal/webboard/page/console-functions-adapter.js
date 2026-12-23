@@ -152,11 +152,6 @@ function createConsoleFunctionsAdapter(board) {
     }
     if (typeof board.newSettingRequest === "function") {
       out.setting = function (cap, value) { return stage(board.newSettingRequest(cap, value)); };
-      // The paired model and effort editor is the Settings section's own.
-      out.editChoice = function () {
-        location.hash = "#settings";
-        return {message: "Change the Marshal's model and effort together in Settings."};
-      };
     }
     return out;
   }

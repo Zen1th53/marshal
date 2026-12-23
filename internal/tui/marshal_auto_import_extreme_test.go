@@ -146,8 +146,8 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 			}
 			w.draftTell = func(message string) {
 				// Once the run is approved Marshal tells the chat that it
-				// started or paused. That is a report, not a question.
-				if !strings.HasPrefix(message, marshalNotePrefix+"The run started:") && !strings.HasPrefix(message, marshalNotePrefix+"The run paused") {
+				// paused. That is a report, not a question.
+				if !strings.HasPrefix(message, marshalNotePrefix+"The run paused") {
 					t.Errorf("import asked the planner: %s", message)
 				}
 			}

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/setup"
 )
@@ -57,6 +58,7 @@ func (w *Workspace) recheckFirstUse(ctx context.Context) error {
 	settled := w.launchSettled()
 	s.mu.Lock()
 	s.probe.Installed = installed
+	s.rechecked = time.Now()
 	setup.Publish(snapshot)
 	choose := settled && s.beginPlannerChoice()
 	s.mu.Unlock()
@@ -65,4 +67,27 @@ func (w *Workspace) recheckFirstUse(ctx context.Context) error {
 	}
 	w.requestRepaint()
 	return nil
+}
+
+// programsRechecked is when Check again last looked at PATH here.
+func (w *Workspace) programsRechecked() time.Time {
+	w.v2m.mu.Lock()
+	defer w.v2m.mu.Unlock()
+	return w.v2m.rechecked
+}
+
+// followHostRecheck looks at PATH once more after a Check again in the host,
+// which the Web asks for: this window keeps a result of its own.
+func (w *Workspace) followHostRecheck(at time.Time) {
+	s := &w.v2m
+	s.mu.Lock()
+	due := !at.IsZero() && at.After(s.hostRechecked) && !s.running && !s.at.IsZero()
+	if due {
+		s.hostRechecked = at
+		due = at.After(s.at) && at.After(s.rechecked)
+	}
+	s.mu.Unlock()
+	if due {
+		w.startBackground(w.workers.context(), func(ctx context.Context) { _ = w.recheckFirstUse(ctx) })
+	}
 }

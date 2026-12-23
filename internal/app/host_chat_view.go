@@ -433,6 +433,9 @@ func (v *HostChat) followAsks(changed <-chan struct{}) {
 		}
 		waits := map[string]bool{}
 		for _, ask := range v.session.Asks() {
+			if ask.onCard {
+				continue
+			}
 			id := ask.Decision.ID
 			waits[id] = true
 			if _, old := shown[id]; old {

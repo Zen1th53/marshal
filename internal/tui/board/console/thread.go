@@ -257,6 +257,9 @@ func (l ThreadLayout) Scroll(s ThreadScroll, delta int) ThreadScroll {
 	return l.rows[max(0, top+delta)].ThreadScroll
 }
 
+// AtTop reports whether s shows the first row.
+func (l ThreadLayout) AtTop(s ThreadScroll) bool { return len(l.rows) == 0 || l.start(s) == 0 }
+
 // Render returns Rows lines of Cols cells for positive sizes. A notice stays
 // visible across scrollback. Reserve a separate line for more when possible.
 func (l ThreadLayout) Render(s ThreadScroll) []string {

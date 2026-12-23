@@ -1224,6 +1224,12 @@ func nextAsk(in flowIn) string {
 	if marshal.ManualSafeguardsOptional && in.manual {
 		return ""
 	}
+	plan := "plan approval"
+	if editionExtreme {
+		// Auto approves its own plan here. The exceptions, reduced review
+		// and a plan left unapproved, are asked when they happen.
+		plan = ""
+	}
 	if !in.hasRun {
 		switch m := in.milestone; {
 		case m != nil && m.Step < stageArch:
@@ -1231,7 +1237,7 @@ func nextAsk(in flowIn) string {
 		case m != nil && m.Step == stageArch && !m.OwnerTurn && !m.Applying:
 			return "architecture review"
 		case m != nil, in.planning:
-			return "plan approval"
+			return plan
 		case in.goalGiven:
 			return "architecture review"
 		}
@@ -1245,8 +1251,8 @@ func nextAsk(in flowIn) string {
 	switch runState(in.run, in.v.board) {
 	case marshal.Drafting, "":
 		// No stored plan yet (a panel before the first import, for example
-		// after a refused draft): the plan is what the owner approves next.
-		return "plan approval"
+		// after a refused draft): the plan comes next.
+		return plan
 	case marshal.Closed:
 		return ""
 	}
@@ -1637,6 +1643,8 @@ func flowLanes(in flowIn) vm.Lanes {
 			row.Step = l.Status
 		case !l.Liveness.ModelWaitSince.IsZero():
 			row.Step = "waiting on model"
+		case l.Liveness.Starting:
+			row.Step = "starting"
 		case l.Liveness.Process == app.ProcessUnverifiable:
 			row.Step = "unverified"
 		default:
@@ -1791,11 +1799,17 @@ func flowTasks(in flowIn) []vm.Task {
 	}
 	approvals := pendingApprovals(in)
 	dropped := ownerDroppedTasks(b.Events)
+	starts := map[string]int{}
+	for _, e := range b.Events {
+		if e.Type == events.EventTypeMarshalTaskDispatched {
+			starts[e.TaskID]++
+		}
+	}
 	rows := slices.Clone(b.Tasks)
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
 	out := make([]vm.Task, 0, len(rows))
 	for _, t := range rows {
-		row := vm.Task{Returns: t.Returns, ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
+		row := vm.Task{Returns: t.Returns, Starts: starts[t.ID], ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
 		if t.Worker == "" {
 			row.Writer = ""
 		}
@@ -2501,6 +2515,8 @@ func laneSignal(row *vm.Lane, l boardmodel.Lane, now time.Time) {
 		row.Signal.State, row.Signal.Label = vm.SignalExited, "the worker exited"
 	case l.State == boardmodel.LaneLost:
 		row.Signal.State, row.Signal.Label = vm.SignalStale, "no heartbeat for "+quietFor(quiet)+": cannot verify the worker, it may still run"
+	case l.Liveness.Starting:
+		row.Signal = vm.Signal{State: vm.SignalNone, Label: "starting, no signal yet"}
 	case l.Liveness.Process == app.ProcessUnverifiable:
 		row.Signal.State, row.Signal.Label = vm.SignalUnverifiable, "cannot verify: "+firstSet(l.Liveness.Note, "Marshal cannot see the worker process")
 	case quiet > staleSignal:

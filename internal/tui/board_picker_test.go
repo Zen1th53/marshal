@@ -153,8 +153,9 @@ func TestPickerQQuits(t *testing.T) {
 	}
 }
 
-// At its start an attached window leaves the check of the chosen engine to its
-// host: with a check in both, one sign-in is asked for twice. An engine that is
+// At its start an attached window of the governed edition leaves the check of the
+// chosen engine to its host: with a check in both, one sign-in is asked for
+// twice. The default edition asks for none and checks at the start. An engine that is
 // known to be out, or none chosen, is still this window's matter.
 func TestAttachedWindowLeavesThePlannerCheckToItsHost(t *testing.T) {
 	reset := time.Now().Add(3 * time.Hour)
@@ -164,7 +165,7 @@ func TestAttachedWindowLeavesThePlannerCheckToItsHost(t *testing.T) {
 		left          float64
 		checks, opens bool
 	}{
-		"attached, chosen":           {attached: true, saved: "claude", left: 60},
+		"attached, chosen":           {attached: true, saved: "claude", left: 60, checks: editionExtreme},
 		"own host":                   {saved: "claude", left: 60, checks: true},
 		"attached, none chosen":      {attached: true, left: 60, checks: true},
 		"attached, another asked":    {attached: true, saved: "claude", asked: "codex", left: 60, checks: true},

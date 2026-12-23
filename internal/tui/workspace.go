@@ -365,6 +365,7 @@ type Workspace struct {
 	// replaces its delivery to the Marshal chat in tests.
 	draftReject draftRejectState
 	draftTell   func(text string)
+	drafts      draftCount // marshal_note_turns.go
 	// stall times a run on the Board that does not move
 	// (marshal_plan_stall.go).
 	stall stallWatch

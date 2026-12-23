@@ -32,6 +32,18 @@ func TestWorkerThatWaitsForASignInIsNoticed(t *testing.T) {
 	if w.waits("claude", at.Add(time.Hour)) {
 		t.Fatal("a worker that went on was taken for one that waits")
 	}
+	// Antigravity can ask before its first record; after it, all is its reply.
+	for _, first := range []string{"", `{"event":"init"}` + "\n"} {
+		w = watch()
+		w.records = true
+		if first != "" {
+			w.output("stdout", []byte(first), at)
+		}
+		w.output("stdout", []byte("not logged in"), at)
+		if got := w.waits("agy", at.Add(signInQuiet)); got != (first == "") {
+			t.Fatalf("after %q: waits = %v", first, got)
+		}
+	}
 	if (*signInWatch)(nil).waits("claude", at) {
 		t.Fatal("a worker without a watch waits")
 	}

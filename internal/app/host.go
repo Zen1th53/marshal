@@ -114,7 +114,7 @@ func ServeHost(ctx context.Context, root string, adapters HostAdapters) (result 
 	board := &lifetimeBoard{HostBoard: started}
 	lifetime.board = board
 	if len(notices) > 0 {
-		board.CommandFailure(&CommandFailureUpdate{Text: boundedRedacted(redactWorkerDiagnostic(strings.Join(notices, " ")), hostNoticeBytes), TerminalID: "host", UpdateNumber: 1})
+		board.CommandFailure(&CommandFailureUpdate{Text: startNotices(notices), TerminalID: "host", UpdateNumber: 1})
 	}
 	// PID metadata is diagnostic. The kernel owner lock precedes publication.
 	if err := os.WriteFile(layout.PID, []byte(fmt.Sprintf("%d\n", os.Getpid())), 0600); err != nil {
@@ -148,8 +148,25 @@ func ServeHost(ctx context.Context, root string, adapters HostAdapters) (result 
 	return errors.Join(err, <-results, <-results)
 }
 
-// hostNoticeBytes bounds what the Board shows about the start of the host.
-const hostNoticeBytes = 600
+// hostNoticeBytes bounds each notice about the start of the host, and
+// hostNoticeCount how many of them the Board shows.
+const (
+	hostNoticeBytes = 600
+	hostNoticeCount = 5
+)
+
+// startNotices is what the Board says about the start of the host. A long
+// notice is cut by itself, and those left out are counted.
+func startNotices(notices []string) string {
+	shown := make([]string, 0, hostNoticeCount+1)
+	for _, notice := range notices[:min(len(notices), hostNoticeCount)] {
+		shown = append(shown, boundedRedacted(redactWorkerDiagnostic(notice), hostNoticeBytes))
+	}
+	if more := len(notices) - hostNoticeCount; more > 0 {
+		shown = append(shown, fmt.Sprintf("And %d more like these.", more))
+	}
+	return strings.Join(shown, " ")
+}
 
 // leftoverNotices tells the owner which processes of a crashed host still run.
 func leftoverNotices(children *HostChildren) []string {

@@ -115,7 +115,7 @@ func TestRunUsesEditionSandboxAndNormalizesJSONL(t *testing.T) {
 	if workerlaunch.OSConfinement {
 		want = append(want, "--dangerously-bypass-approvals-and-sandbox", "-")
 	} else {
-		want = append(want, "--sandbox", "workspace-write", "-")
+		want = append(want, "--sandbox", "workspace-write", "-c", "tools.update_plan.enabled=true", "-")
 	}
 	if !slices.Equal(runner.command.Args, want) {
 		t.Fatalf("args = %#v, want %#v", runner.command.Args, want)
@@ -147,7 +147,7 @@ func TestRunPassesTypedModelToNativeCLI(t *testing.T) {
 	if workerlaunch.OSConfinement {
 		want = append(want, "--dangerously-bypass-approvals-and-sandbox", "-")
 	} else {
-		want = append(want, "--sandbox", "workspace-write", "-")
+		want = append(want, "--sandbox", "workspace-write", "-c", "tools.update_plan.enabled=true", "-")
 	}
 	if !slices.Equal(runner.command.Args, want) {
 		t.Fatalf("args = %#v, want %#v", runner.command.Args, want)

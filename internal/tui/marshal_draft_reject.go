@@ -94,9 +94,10 @@ func draftRejectNotice(reason string) string {
 }
 
 // tellMarshalDraftRejected wakes the Marshal with the refusal through the
-// runtime notice path (tellMarshal, marshal_plan_stall.go).
+// runtime notice path (tellMarshalUnless, marshal_plan_stall.go), unless it has
+// corrected the draft by the time it could read this.
 func (w *Workspace) tellMarshalDraftRejected(text string) {
-	w.tellMarshal(text)
+	w.tellMarshalUnless(text, w.untilNextDraft())
 }
 
 const draftRefusalPrefix = "Marshal can't offer plan approval"

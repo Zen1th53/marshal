@@ -36,7 +36,7 @@ func TestLimitLowOffersAReadyEngine(t *testing.T) {
 		t.Fatalf("card: %q %q", d.card.Title, d.card.Summary)
 	}
 	choices := decisionChoices(d)
-	if len(choices) != 2 || choices[0].ID != limitLowContinue || choices[0].Value != "codex" || choices[1].ID != limitLowWait || choices[1].Label != "wait until 14:20" {
+	if len(choices) != 2 || choices[0].ID != limitLowContinue || choices[0].Value != "codex" || choices[1].ID != limitLowWait || choices[1].Label != "stay with Claude Code" {
 		t.Fatalf("choices: %+v", choices)
 	}
 	// An old reading says nothing about now.

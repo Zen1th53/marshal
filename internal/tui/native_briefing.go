@@ -133,6 +133,9 @@ func (e *marshalStartError) Error() string {
 	if e.cause != nil && (e.cause.Error() == providerspec.OpenCodeWorkerOnly || e.cause.Error() == providerspec.AgyNotGovernedMarshal) {
 		return prefix + e.cause.Error()
 	}
+	if reason := app.UncheckedModelReason(e.cause); reason != "" {
+		return reason
+	}
 	if reason := app.NoStrongModelReason(e.cause); reason != "" {
 		return prefix + reason
 	}

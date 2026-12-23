@@ -62,6 +62,8 @@ type Result struct {
 	// text, when set, is what the human report shows in place of Detail. The
 	// machine-readable report keeps Detail unchanged.
 	text string
+	// verboseText, when set, takes the place of text with --verbose.
+	verboseText string
 	// folded rows are left out of the human report because another row
 	// already says, once, why they fail; the machine-readable report keeps
 	// them.
@@ -144,7 +146,9 @@ func (r Report) FormattedText() string {
 		}
 		status := fmt.Sprintf("[%s]", label(res))
 		detail := res.Detail
-		if res.text != "" {
+		if r.Verbose && res.verboseText != "" {
+			detail = res.verboseText
+		} else if res.text != "" {
 			detail = res.text
 		}
 		sb.WriteString(fmt.Sprintf("%-*s %-16s %s\n", width, status, res.Name, detail))
@@ -225,9 +229,16 @@ func settingsResult(report app.SettingsReport, err error) Result {
 	if len(report.Choices) == 0 {
 		lines = append(lines, "Marshal has written down no choices of its own yet")
 	}
+	const next = "\n            "
+	short := lines
+	if n := len(report.Choices); n > 0 {
+		// The row is a warning about the lines above; the choices are only
+		// for information.
+		short = append(slices.Clone(lines), fmt.Sprintf("choices that Marshal has written down: %d; run with --verbose to list them", n))
+	}
 	lines = append(lines, report.Choices...)
 	result.Detail = strings.Join(lines, "; ")
-	result.text = strings.Join(lines, "\n"+strings.Repeat(" ", 12))
+	result.text, result.verboseText = strings.Join(short, next), strings.Join(lines, next)
 	return result
 }
 

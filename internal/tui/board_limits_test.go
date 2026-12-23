@@ -46,7 +46,6 @@ func TestLowLimitNoteOncePerPeriod(t *testing.T) {
 	warned := map[string]limitWarned{}
 	got := lowLimitNotes(limitsQuotas(12), nil, warned, limitsNow)
 	want := []string{
-		"opencode limits not reported",
 		"codex weekly: 19% left · resets Nov 21 09:00",
 		"agy Claude and GPT 5h: 12% left · resets 14:32",
 	}
@@ -65,7 +64,7 @@ func TestLowLimitNoteOncePerPeriod(t *testing.T) {
 		t.Fatalf("new period = %q", got)
 	}
 	// A healthy window is never noted.
-	if n := lowLimitNotes(usageFresh(), nil, map[string]limitWarned{}, usageNow); len(n) != 1 || n[0] != "opencode limits not reported" {
+	if n := lowLimitNotes(usageFresh(), nil, map[string]limitWarned{}, usageNow); len(n) != 0 {
 		t.Fatalf("healthy reading noted: %q", n)
 	}
 }
@@ -75,7 +74,7 @@ func TestLowLimitNoteOncePerPeriod(t *testing.T) {
 func TestLowLimitSpentNamesOtherProvider(t *testing.T) {
 	warned := map[string]limitWarned{}
 	board := limitsBoard("agy", 3)
-	if n := lowLimitNotes(limitsQuotas(12), board, warned, limitsNow); len(n) != 3 || n[0] != "opencode limits not reported" {
+	if n := lowLimitNotes(limitsQuotas(12), board, warned, limitsNow); len(n) != 2 {
 		t.Fatalf("first notes = %q", n)
 	}
 	got := lowLimitNotes(limitsQuotas(0), board, warned, limitsNow.Add(20*time.Minute))
