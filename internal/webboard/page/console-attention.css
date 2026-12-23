@@ -80,6 +80,7 @@
 .ca-copy code { flex: 1; color: var(--ca-text); font: 13px/1.5 var(--ca-mono); user-select: all; }
 .ca-face .ca-copy button { flex: none; min-width: 76px; min-height: 32px; padding: 2px 12px; }
 .ca-facts { overflow: auto; max-height: min(27vh, 300px); }
+.ca-facts:has(.ca-copy) { max-height: min(44vh, 380px); }
 .ca-face[data-compact] .ca-facts { max-height: 6.8em; }
 .ca-face .ca-facts.ca-open { max-height: none; }
 .ca-face .ca-facts .ca-item { margin-top: 10px; color: var(--ca-text); }
@@ -217,6 +218,10 @@
    The conversation starts from the room it needs at least and takes what is left. */
 #console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
 #console-shell .console-scroll:has(#console-attention .ca-card) .console-column { flex: 1 0 auto; }
+/* It has the message box's own edges and stands close on it. The box brings 18px of its own. */
+#console-shell #console-attention:has(.ca-card) { margin-bottom: -8px; }
+#console-shell .console-scroll:has(.ca-saved:not(:empty)) .console-column { flex: 1 0 auto; }
+#console-shell .console-scroll:has(.ca-saved:not(:empty)) #console-attention { margin-top: auto; }
 /* While a card waits the headline scrolls too. It goes under the strip of the corner's tools softly. */
 @media (max-width: 1360px) {
   #console-shell:has(#console-attention .ca-card):not([data-start]) .console-earlier:has(> .ce-open:not([hidden]))::before {

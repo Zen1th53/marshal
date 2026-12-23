@@ -178,6 +178,7 @@ function createConsoleRuns(dependencies) {
   // that waits for its merge is not queued.
   function marked(state) {
     if (state === "waiting") return state;
+    if (state === "handed_in") return "built";
     const mark = globalThis.consoleMarks?.of(state);
     return mark && (mark.word !== "unknown" || state === "unknown") ? mark.glyph + " " + mark.word : state;
   }
