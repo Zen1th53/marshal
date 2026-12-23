@@ -9,6 +9,9 @@ on:
 
 env:
   MARSHAL_CLOUD_ENDPOINT: 'off'
+  # A program built with the detector otherwise sleeps a second when it ends. The
+  # check that a worker reaches no socket starts several and has five seconds.
+  GORACE: 'atexit_sleep_ms=0'
 
 permissions:
   contents: read

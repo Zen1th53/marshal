@@ -86,8 +86,12 @@ func inspect(platform string, uid int, find func(string) presence) *Snapshot {
 			break
 		}
 	}
-	if platform == "darwin" && manager != "brew" && find("xcode-select") == present {
-		s.commands["git"] = "xcode-select --install"
+	if platform == "darwin" {
+		// Homebrew needs Apple's developer tools too, and they bring Git.
+		if find("xcode-select") == present {
+			s.commands["git"] = "xcode-select --install"
+		}
+		return s
 	}
 	prefix := ""
 	if manager != "brew" && uid != 0 {
@@ -106,9 +110,7 @@ func inspect(platform string, uid int, find func(string) presence) *Snapshot {
 	default:
 		return s
 	}
-	if platform != "darwin" || manager == "brew" {
-		s.commands["git"] = prefix + "git"
-	}
+	s.commands["git"] = prefix + "git"
 	return s
 }
 

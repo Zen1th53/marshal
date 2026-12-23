@@ -7,6 +7,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -351,18 +352,31 @@ func conversationText(list *control.SessionList) string {
 	return b.String()
 }
 
+// rewindPages is how many pages of a conversation listMessages reads.
+const rewindPages = 20
+
 // listMessages offers the owner's messages of a conversation, the newest first.
 func (w *Workspace) listMessages(ctx context.Context, session string) (string, error) {
-	reply, err := w.sessionOperation(ctx, session, control.ReadJournal{Before: math.MaxInt64, Limit: control.MaxSessionPage})
-	if err != nil {
-		return "", err
-	}
-	if reply.Journal == nil {
-		return "", errors.New("the Marshal host sent no conversation")
+	var records []control.JournalRecord
+	before := uint64(math.MaxInt64)
+	for range rewindPages {
+		reply, err := w.sessionOperation(ctx, session, control.ReadJournal{Before: before, Limit: control.MaxSessionPage})
+		if err != nil {
+			return "", err
+		}
+		if reply.Journal == nil {
+			return "", errors.New("the Marshal host sent no conversation")
+		}
+		page := reply.Journal.Records
+		records = append(slices.Clone(page), records...)
+		if len(page) == 0 || page[0].Seq <= 1 || page[0].Seq >= before || reply.Journal.CutHere {
+			break
+		}
+		before = page[0].Seq
 	}
 	var rows []PaletteAction
 	seen := map[control.Ref]bool{}
-	for _, r := range reply.Journal.Records {
+	for _, r := range records {
 		text := nativeChatVisibleText(string(r.Text))
 		if r.State == "" || seen[r.Turn] || strings.TrimSpace(text) == "" {
 			continue

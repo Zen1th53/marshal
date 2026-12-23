@@ -14,6 +14,11 @@ import (
 // OS distribution. It only names the command; nothing here runs it.
 func InstallCommandFor(pkg string) string {
 	if runtime.GOOS == "darwin" {
+		// Git is missing on a Mac only without Apple's developer tools, and
+		// Homebrew needs those too.
+		if pkg == "git" {
+			return "xcode-select --install"
+		}
 		return "brew install " + pkg
 	}
 

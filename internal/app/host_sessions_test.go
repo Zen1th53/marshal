@@ -511,17 +511,23 @@ func TestSlowFollowerLosesOldEvents(t *testing.T) {
 	live := c.Follow(t.Context())
 	for i := range hostFollowEvents + 10 {
 		c.mu.Lock()
-		c.tellLocked(chattransport.Observation{Generation: uint64(i)})
+		// Every other one is a part of a text, which comes again whole.
+		kind := chattransport.EventToolUse
+		if i%2 == 1 {
+			kind = chattransport.EventTextDelta
+		}
+		c.tellLocked(chattransport.Observation{Generation: uint64(i), Event: &chattransport.Event{Kind: kind}})
 		c.mu.Unlock()
 	}
-	total, last := 0, uint64(0)
+	total, steps, last := 0, 0, uint64(0)
 	for range hostFollowEvents {
 		step := <-live
 		total += 1 + step.Skipped
+		steps += step.SkippedSteps
 		last = step.Generation
 	}
-	if total != hostFollowEvents+10 || last != hostFollowEvents+9 {
-		t.Errorf("%d events are accounted for, the last is %d", total, last)
+	if total != hostFollowEvents+10 || last != hostFollowEvents+9 || steps != 5 {
+		t.Errorf("%d events are accounted for, the last is %d, %d steps are missing", total, last, steps)
 	}
 }
 

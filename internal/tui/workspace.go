@@ -180,6 +180,7 @@ type Workspace struct {
 
 	// Scroll and activity unread tracking
 	uiEvents    chan func()
+	promptMu    sync.Mutex // composer and completer, which piped input reads without an input loop
 	repaint     chan struct{}
 	animator    atomic.Pointer[anim.Animator] // set while runRawTerminal owns the screen
 	commandBusy atomic.Bool
@@ -372,6 +373,8 @@ type Workspace struct {
 	// outputSeq.
 	answer              string
 	answerIsError       bool
+	plannerSaid         string // sayPlanner's sentence, until the next command answer
+	plannerSaidAt       time.Time
 	lastRefusal         *marshal.RefusalReceipt
 	commandFailure      commandFailure                       // guarded by mu
 	commandFailureAck   uint64                               // output sequence dismissed with the failure, guarded by mu
@@ -482,6 +485,10 @@ type Workspace struct {
 	// outputSeq counts command answers and status outputs, so the Board
 	// can tell an answer that arrived with a run note from an older one.
 	outputSeq atomic.Uint64
+	// commandTurns counts the commands given; answeredTurn is the latest one
+	// whose answer was shown, and belongs to the UI loop.
+	commandTurns atomic.Uint64
+	answeredTurn uint64
 	// launch is the per-start project check: the doctor runs at every start,
 	// safe fixes apply, and the Marshal chat waits until it is ready.
 	launch launchState
@@ -853,6 +860,8 @@ func (w *Workspace) refreshState(ctx context.Context, probe bool) error {
 	}
 
 	w.postUI(ctx, func() {
+		w.promptMu.Lock()
+		defer w.promptMu.Unlock()
 		if w.scrollOffset > 0 && len(state.RecentMessages) > previousMessages {
 			w.unreadNew += len(state.RecentMessages) - previousMessages
 		}
@@ -1852,7 +1861,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		w.renderFullView()
 		return
 	}
-	ctx = w.stampCommandSource(ctx)
+	ctx = context.WithValue(w.stampCommandSource(ctx), commandTurnKey{}, w.commandTurns.Add(1))
 	src := commandSourceOf(ctx)
 	if w.uiEvents != nil && priorityCommand(cmd) {
 		// Safety and navigation must remain available while ordinary work runs.
@@ -1861,7 +1870,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 			commandCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 			defer cancel()
 			resp, err := w.handleCommand(commandCtx, cmd)
-			w.postUI(ctx, func() { w.recordCommandResultFrom(src, cmd, resp, err) })
+			w.postUI(ctx, func() { w.recordCommandResultInTurn(ctx, cmd, resp, err) })
 		})
 		return
 	}
@@ -1870,7 +1879,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
 			resp, err := w.handleCommand(ctx, cmd)
 			_ = w.RefreshState(ctx)
-			w.postUI(ctx, func() { w.recordCommandResultFrom(src, cmd, resp, err) })
+			w.postUI(ctx, func() { w.recordCommandResultInTurn(ctx, cmd, resp, err) })
 		})
 		return
 	}
@@ -1960,7 +1969,7 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 		}
 		_ = w.RefreshState(deliver)
 		if !w.postUI(deliver, func() {
-			w.recordCommandResultFrom(src, label, resp, err)
+			w.recordCommandResultInTurn(parent, label, resp, err)
 			if next, ok := w.nextQueuedCommand(); ok {
 				w.startCommand(next.ctx, next.label, next.do)
 				return
@@ -2098,6 +2107,19 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 	w.recordCommandResultAt(from, cmd, resp, err, nil)
 }
 
+// recordCommandResultInTurn records the result of the command of ctx. Commands
+// can run side by side, so an answer that only shows something and comes after
+// the answer to a later command does not cover it. Orders and failures always
+// show.
+func (w *Workspace) recordCommandResultInTurn(ctx context.Context, cmd, resp string, err error) {
+	turn, _ := ctx.Value(commandTurnKey{}).(uint64)
+	if turn != 0 && turn < w.answeredTurn && err == nil && oneOf(strings.ToLower(strings.TrimSpace(cmd)), "/help", "/status", "/models") {
+		return
+	}
+	w.answeredTurn = max(w.answeredTurn, turn)
+	w.recordCommandResultFrom(commandSourceOf(ctx), cmd, resp, err)
+}
+
 func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, expected *uint64) {
 	// Every line of the answer names where the command was really given.
 	// Remove credentials before any surface wraps or clips an answer.
@@ -2119,7 +2141,7 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 	w.state.LastOutputIsError = err != nil
 	if err != nil {
 		reason := plainCommandError(cmd, err)
-		if from != commandSourceChat {
+		if from != commandSourceChat && !errors.Is(err, errOnlyHere) {
 			w.setCommandFailureLocked(textForSource(from, reason))
 		}
 		if !privateLink {
@@ -2136,6 +2158,9 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 	}
 	if cmd != "/help all" {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
+	}
+	if !privateLink {
+		w.state.LastOutput = w.keepPlannerSaidLocked(cmd, w.state.LastOutput)
 	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
 	w.bindAnswerLink(w.answer)
@@ -2158,7 +2183,7 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 		w.scrollOffset = strings.Count(w.state.LastOutput, "\n") + 2
 	}
 	transient := ""
-	if err == nil && (strings.HasPrefix(resp, "Work mode set to ") || strings.HasPrefix(resp, "Work mode is set to ")) {
+	if err == nil && leavesByItself(resp) {
 		// A confirmation, not a state: it leaves the bottom line by itself.
 		transient = w.answer
 	}
@@ -2496,6 +2521,16 @@ func (w *Workspace) setOutputWithRefusal(text string, isError bool, receipt mars
 }
 
 func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marshal.RefusalReceipt) {
+	w.publishAnswer(text, isError, refusal, true)
+}
+
+// publishAnswerHere is an answer for the person at this terminal alone: a
+// failure in it is not the project's, so the other windows do not show it.
+func (w *Workspace) publishAnswerHere(text string, isError bool) {
+	w.publishAnswer(text, isError, nil, false)
+}
+
+func (w *Workspace) publishAnswer(text string, isError bool, refusal *marshal.RefusalReceipt, shared bool) {
 	w.mu.Lock()
 	w.outputSeq.Add(1)
 	w.state.LastOutput = text
@@ -2506,8 +2541,11 @@ func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marsh
 	failure := ""
 	// The opener already recorded its failure. Keep the selectable answer out of Activity.
 	if isError && !isWebLinkReply(text) || refusal != nil {
-		w.setCommandFailureLocked(text)
-		failure = w.commandFailure.text
+		failure = redaction.Private(RedactContent(text, w.state.KnownSecrets))
+		if shared {
+			w.setCommandFailureLocked(text)
+			failure = w.commandFailure.text
+		}
 	}
 	w.mu.Unlock()
 	if failure != "" {
@@ -3031,7 +3069,9 @@ func (w *Workspace) printBatchFrame(out io.Writer) {
 	w.mu.RUnlock()
 
 	const cols = 100
+	w.promptMu.Lock()
 	frame := BuildFrame(state, th, workDir, w.composer, nil, cols, 40)
+	w.promptMu.Unlock()
 
 	for _, line := range frame.Header {
 		fmt.Fprintln(out, strings.TrimRight(line, " "))

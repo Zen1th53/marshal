@@ -103,7 +103,7 @@ func TestConsoleActivationDraft(t *testing.T) {
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyLeft})
 	const draft = "SsiX hello"
 	c := w.consoleMount
-	if c == nil || c.keys || c.draft != draft || c.editor.Open || w.stopAsk.Load() {
+	if c == nil || c.keys || c.draft+c.after != draft || c.after != "o" || c.editor.Open || w.stopAsk.Load() {
 		t.Fatal("TYPE ran shortcuts or lost draft")
 	}
 	statusPress(t, w, "\x18")

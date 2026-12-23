@@ -350,8 +350,12 @@ jobs:
 
       # How workers are confined, what doctor reports and how a hand-in is read
       # differ on a Mac.
+      # A socket's path has room for 104 bytes on macOS, and the temporary folder
+      # of a runner takes half of them.
       - name: Test what behaves differently on a Mac
         run: |
+          TMPDIR=$(mktemp -d /tmp/m.XXXXXX)
+          export TMPDIR
           go test -p 4 ./internal/doctor ./internal/execution ./internal/marshal/driver ./internal/statepath
           go test -p 4 -tags governed ./internal/doctor ./internal/execution ./internal/marshal/driver ./internal/permission ./internal/statepath ./internal/workerlaunch
 

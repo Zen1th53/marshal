@@ -18,7 +18,7 @@ import (
 
 // securityRefreshEvery is how often the open Security view reads the
 // store again. A closed view reads nothing.
-var securityRefreshEvery = 10 * time.Second
+var securityRefreshEvery = newInterval(10 * time.Second)
 
 // securityViewSource is everything the Security view reads and acts
 // through.
@@ -184,7 +184,7 @@ func (w *Workspace) followSecurity(ctx context.Context) {
 		if w.boardVisible() {
 			w.refreshSecurity(ctx)
 		}
-		t := time.NewTimer(securityRefreshEvery)
+		t := time.NewTimer(securityRefreshEvery.get())
 		select {
 		case <-ctx.Done():
 			t.Stop()

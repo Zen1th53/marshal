@@ -135,6 +135,7 @@ func TestConversationOutlivesAKilledClient(t *testing.T) {
 		}
 	}
 	until("the host sees that the terminal is gone", func() bool { return !connected() })
+	until("the provider gets the message", func() bool { return len(provider.Received()) > 0 })
 	if got := provider.Received(); len(got) != 1 || got[0].Text != "a long task" {
 		t.Fatalf("the provider got %+v", got)
 	}

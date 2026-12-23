@@ -43,6 +43,8 @@ func (r *Runtime) reconcileInterruptedLane(ctx context.Context, parent *executio
 	return err
 }
 
+const rebindTries = 20
+
 // rebindTaskLane runs rebind on the version of the lane parent the caller read.
 // Tasks start side by side, and each one that opens its lane or ends raises the
 // parent's version: when only another task did so in between, rebind runs again
@@ -50,9 +52,9 @@ func (r *Runtime) reconcileInterruptedLane(ctx context.Context, parent *executio
 // returned as it is.
 func (r *Runtime) rebindTaskLane(ctx context.Context, read *execution.ExecutionRun, taskID string, rebind func(version int64) (*execution.ExecutionRun, error)) (*execution.ExecutionRun, error) {
 	version := read.Version
-	for {
+	for try := 1; ; try++ {
 		parent, err := rebind(version)
-		if !errors.Is(err, execution.ErrRunConflict) {
+		if try == rebindTries || !errors.Is(err, execution.ErrRunConflict) {
 			return parent, err
 		}
 		now, readErr := r.Execution().Engine().GetRun(ctx, read.RunID)

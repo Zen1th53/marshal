@@ -372,7 +372,10 @@ func TestPromptPriorityAndOptionalSemantics(t *testing.T) {
 		}
 		gotActive := grid(t, v, active)
 		active.Screen = vm.ScreenDecision
-		active.Decision = &vm.Decision{Kind: "inbox", Title: "Allow memory MEM-IMPORT-1?", Summary: "Remember this preference."}
+		active.Decision = &vm.Decision{Kind: "inbox", MemoryRequest: true, Title: "Allow memory MEM-IMPORT-1?", Summary: "Remember this preference."}
+		if marshal.ManualSafeguardsOptional {
+			active.Home.OptionalMemory = 1
+		}
 		active.NowLine.FromYou = active.Decision.Title
 		card := grid(t, v, active)
 		if !strings.Contains(card, active.Decision.Title) || !strings.Contains(card, active.Decision.Summary) ||
@@ -380,10 +383,10 @@ func TestPromptPriorityAndOptionalSemantics(t *testing.T) {
 			strings.Contains(card, "waits on you") == marshal.ManualSafeguardsOptional {
 			t.Fatal("incorrect active memory card")
 		}
-		active.Decision.Title = "Allow memory MEM-IMPORT-10?"
+		active.Decision.Title, active.Decision.MemoryRequest = "Allow memory MEM-IMPORT-10?", false
 		active.NowLine.FromYou = active.Decision.Title
 		if strings.Contains(grid(t, v, active), "Optional") {
-			t.Fatal("unrelated memory request marked optional")
+			t.Fatal("a request that is no memory offer is marked optional")
 		}
 		gotDismissed := grid(t, v, dismissed)
 		if marshal.ManualSafeguardsOptional {

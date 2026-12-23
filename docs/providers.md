@@ -81,17 +81,21 @@ can be the Marshal. OpenCode remains available for worker tasks and hand-in revi
 > one short live probe of its structured mode, not in a full real session. In the
 > governed edition it can be chosen, but its chat does not start yet.
 
-- **At first start**, nobody is asked. Marshal chooses the Marshal by itself
-  from the providers that are installed, switched on in the project's settings,
-  signed in and not out of limit: Claude Code first, then Codex, then Antigravity. It keeps the one you chose earlier while that one can plan. The
-  first-run screen shows each provider's sign-in state and how to sign in, and
-  does not show this choice. Claude Code plans on `opus` and Codex on
+- **At first start**, an engine is ready when it is installed, switched on in the
+  project's settings, signed in and not out of limit. When several are ready, the
+  terminal Console asks which one is your Marshal. When exactly one is ready,
+  Marshal takes it and says so, with the engines it left out and why. While none
+  is known to be ready, the Console asks too. On the Web, type
+  `/marshal model <provider>`.
+- **At a later start** the one you chose stays while it can work. When it cannot,
+  for example because it is out of limit, Marshal takes another one that is ready
+  (Claude Code first, then Codex, then Antigravity) and says so. Claude Code plans on `opus` and Codex on
   `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
 - **Later**, choose **Change the Marshal** from **Ctrl+K**. Move to a row and press `Enter` a moment
   later; `Esc` keeps the current Marshal. `/marshal model <provider>` does the
   same. If a step is running, the switch waits until it ends.
 - **A provider that is out of limit** cannot be chosen: the picker stays open
-  and says why and until when. At first start such a provider is skipped.
+  and says why and until when. At first start such a provider is not taken.
 - **The model** is chosen with `/model select <provider> <model>`; see
   [Model selection](#model-selection-and-configuration).
 
@@ -491,7 +495,7 @@ The top row shows what each provider reports, never a guess:
 
 In the terminal Console, press `l` in **KEYS**. On the Web, turn on **More → Advanced** and choose **Limits**. Look for the provider, plan and each reported window. For example, `5h 42% used` means you have used 42% of the five-hour allowance. `Resets 14:05 (in 1h05m)` gives the local time and countdown. The weekly window has its own reset.
 
-**Updated** gives the age of the newest reading. A reading becomes stale after 30 minutes, or when the last refresh failed. A stale reading cannot confirm room to work. When a reset passes, **awaiting reading** means Marshal needs a fresh report from the provider before it can show the new balance. If several windows are exhausted, the account can come back only after the last of those windows resets. Marshal shows a return time when all those reset times are known.
+**Updated** gives the age of the newest reading. A reading becomes stale after 30 minutes, or when the last refresh failed. A stale reading cannot confirm room to work. When a reset passes, the window says **Reset passed** and Limits says **awaiting new reading**: Marshal needs a fresh report from the provider before it can show the new balance. If several windows are exhausted, the account can come back only after the last of those windows resets. Marshal shows a return time when all those reset times are known.
 
 If Codex reports a positive number of available limit resets in a fresh reading, Limits shows the count. You can use a reset yourself in Codex with `/usage`. Marshal never spends a reset or switches accounts automatically.
 

@@ -318,6 +318,12 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 		return nil, false
 	}
 
+	switch consoleStatusKey(k) {
+	case "shift+up":
+		k.Type = KeyUp
+	case "shift+down":
+		k.Type = KeyDown
+	}
 	switch k.Type {
 	case KeyEsc, KeyCtrlK:
 		cp.Close()

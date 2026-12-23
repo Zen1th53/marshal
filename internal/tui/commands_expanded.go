@@ -384,8 +384,9 @@ func (h *CommandHandler) handleMemory(ctx context.Context, args []string, line s
 	}
 }
 
-// handleMemoryInject governs how a starting native session is told what the
-// other providers already did in this project.
+// handleMemoryInject governs how a starting Marshal chat is told what the
+// other providers already did in this project. Conversations of the owner's own
+// get no briefing.
 func (h *CommandHandler) handleMemoryInject(ctx context.Context, args []string) (string, error) {
 	h.ws.mu.RLock()
 	root := h.ws.workDir
@@ -412,7 +413,8 @@ func (h *CommandHandler) handleMemoryInject(ctx context.Context, args []string) 
 		b.WriteString("  system-prompt  Append to the agent's system prompt; costs no turn (Claude only)\n")
 		b.WriteString("  project-doc    Write a marked block into AGENTS.md / CLAUDE.md; costs no turn\n")
 		b.WriteString("  prompt         Pass as the opening prompt; always works, consumes one turn\n")
-		b.WriteString("  off            Start native sessions with no briefing\n")
+		b.WriteString("  off            Start the Marshal with no briefing\n")
+		b.WriteString("\nIt applies to the Marshal chat from its next start. Conversations of your own start without it.\n")
 		b.WriteString("\n  /memory inject <channel>     Change the channel\n")
 		b.WriteString("  /memory inject preview [claude|codex|opencode|agy|antigravity]   Show the briefing a provider would receive\n")
 		b.WriteString("  /memory inject clear         Remove MARSHAL blocks from the project documents\n")
