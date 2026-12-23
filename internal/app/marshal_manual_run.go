@@ -1223,6 +1223,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return RedactApprovalText(after.Pause.DisplayReason() + " " + strings.Join(after.Pause.DisplayResolutions(), " ")), nil
 			}
 		}
+		if refused := finalCheckRefusal(err); refused != nil {
+			attemptOutcome = "did not accept the result"
+			next := marshal.VerificationNotAcceptedNext
+			if after, readErr := s.Snapshot(ctx, runID); readErr == nil && after.FinalCheckOverride() != nil {
+				next = strings.Join(after.Pause.DisplayResolutions(), " ")
+			}
+			return refused.reason() + " " + next, nil
+		}
 		if err != nil {
 			return "", err
 		}
@@ -1709,6 +1717,11 @@ func manualOverCheckText(o marshal.FinalCheckOverride) string {
 	text := " You delivered it although the final check " + o.Words() + "."
 	for _, point := range o.Points {
 		text += " " + RedactApprovalText(point)
+	}
+	if o.Refused && len(o.Points) == 0 {
+		if why, ok := strings.CutPrefix(o.Reason, marshal.VerificationNotAccepted+" "); ok {
+			text += " " + RedactApprovalText(why)
+		}
 	}
 	return text + " Run your project's own checks on the delivered commit."
 }

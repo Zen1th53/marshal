@@ -179,7 +179,15 @@ func (w *Workspace) consoleFocusKey(ctx context.Context, event KeyEvent) bool {
 // typing guard. Leave an empty prompt free for global chords and overlays.
 func (w *Workspace) beginConsoleInput(event KeyEvent) {
 	c := w.homeConsoleStatus()
-	if c == nil || c.focus == nil || c.focus.keys || event.settled || !w.consoleAttentionFree() {
+	if c == nil || c.focus == nil || c.focus.keys || event.settled {
+		return
+	}
+	// The first letter of a message closes an open answer and is still typed.
+	// The answer keeps its own keys.
+	if !w.composing() && (event.Type == KeyPaste || event.Type == KeyRune && !strings.ContainsRune("/jkcD", event.Rune)) {
+		w.closeBoardAnswer()
+	}
+	if !w.consoleAttentionFree() {
 		return
 	}
 	if event.Type == KeyPaste || event.Type == KeyEnter || event.Type == KeyRune && event.Rune != '/' {

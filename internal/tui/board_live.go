@@ -609,6 +609,7 @@ type boardUI struct {
 	// outSeq is the workspace's output sequence at the last paint, so a
 	// run note and a command answer arriving together keep the answer.
 	outSeq uint64
+	outAt  time.Time // when that answer was first painted
 }
 
 func (u *boardUI) pane(inbox bool) layout.PaneID {
@@ -801,12 +802,15 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		// A command that also republished the run (/view chat native
 		// starting the chat) leaves both at once: the answer wins then.
 		// The output of an open worker stays: such a note tells of its end.
-		if seq == ui.outSeq && !answerIsError && !openWorker {
+		// A window of the background Marshal gets the run a moment after its
+		// own command's answer, which that must not take away unread.
+		late := w.attachedWindow() && time.Since(ui.outAt) < transientAnswerFor
+		if seq == ui.outSeq && !late && !answerIsError && !openWorker {
 			ui.ack, ui.ackSeq = state.LastOutput, seq
 		}
 	}
-	if question == "" {
-		ui.outSeq = seq
+	if question == "" && seq != ui.outSeq {
+		ui.outSeq, ui.outAt = seq, time.Now()
 	}
 	cursorRow, cursorCol := rows, 1
 	text := w.composer.Text()

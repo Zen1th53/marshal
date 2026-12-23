@@ -5,6 +5,7 @@ import (
 	"errors"
 	"regexp"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -196,6 +197,37 @@ func (w *Workspace) goalOrdersMessage(ctx context.Context, text string) (ours bo
 	}
 	line := RedactContent("Goal saved: "+goal, w.GetUIState().KnownSecrets)
 	w.recordActivityFrom(ctx, line)
-	w.chatNote(chat.Note, line)
+	w.noteSavedGoal(text, line+"\nOnly the goal was saved. The rest of your message is for the Marshal, who gets all of it.")
 	return true, nil
+}
+
+// noteSavedGoal says under the owner's message what was saved from it. The
+// Console shows only what was said since that message, and the Board's line and
+// the Web draw the message after the goal was saved: then the note waits for it.
+func (w *Workspace) noteSavedGoal(text, line string) {
+	w.chat.mu.Lock()
+	entries := w.chat.view.Entries()
+	n := len(entries)
+	drawn := n > 0 && entries[n-1].Role == chat.You && strings.TrimSpace(entries[n-1].Text) == strings.TrimSpace(text)
+	w.chat.savedGoal = savedGoalNote{}
+	if !drawn {
+		w.chat.savedGoal = savedGoalNote{message: strings.TrimSpace(cleanBoard(text)), line: line}
+	}
+	w.chat.mu.Unlock()
+	if drawn {
+		w.chatNote(chat.Note, line)
+	}
+}
+
+// savedGoalNote is a note that waits for its message to be drawn.
+type savedGoalNote struct{ message, line string }
+
+// drawSavedGoalLocked adds the note under the message that has just been drawn.
+func (w *Workspace) drawSavedGoalLocked(message string, at time.Time) {
+	note := w.chat.savedGoal
+	if note.line == "" || note.message != message {
+		return
+	}
+	w.chat.savedGoal = savedGoalNote{}
+	w.chat.view.Append(chat.Entry{Role: chat.Note, At: at, Text: note.line})
 }

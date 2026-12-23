@@ -269,6 +269,9 @@ func (w *Workspace) sayTurn(_ context.Context, turn chattransport.Turn, delivery
 		if runtime || item.launch >= w.say.firstLaunch && w.say.switching == 0 {
 			w.chat.view.ScrollEnd()
 			w.chat.view.Append(chat.Entry{Role: role, At: now, Text: visible})
+			if !runtime {
+				w.drawSavedGoalLocked(text, now)
+			}
 		}
 		w.chat.mu.Unlock()
 	}

@@ -20,6 +20,13 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 	if _, err := w.manualOwner(ctx); err != nil {
 		return nil
 	}
+	return w.manualSteps(ctx)
+}
+
+// manualSteps reads which Manual steps the project's state allows now. It gives
+// no right to take one: a window attached to a host can read them as well, and
+// the command that takes the step has its own admission.
+func (w *Workspace) manualSteps(ctx context.Context) []webboard.SettingCapability {
 	caps := w.webDropCapabilities(ctx)
 	if manual, err := w.manualMode(ctx); err != nil || !manual {
 		return caps
