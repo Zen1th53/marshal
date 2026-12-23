@@ -41,7 +41,7 @@
 .console-settings button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
 .console-settings .cs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 26px; padding: 0; border-radius: var(--radius-sm); }
 .console-settings .cs-name { font-weight: 550; }
-.console-settings .cs-tail { font-size: 12px; color: var(--muted); opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease); }
+.console-settings .cs-tail { font-size: 12px; color: var(--muted); opacity: 0; }
 .console-settings .cs-cell:is(:hover, :focus-within) .cs-tail, .console-settings [aria-expanded="true"] .cs-tail { opacity: 1; }
 .console-settings .cs-lead { margin-top: 7px; font-size: 13px; text-wrap: pretty; }
 .console-settings .cs-control { margin-top: 5px; }
@@ -52,7 +52,7 @@
 .console-settings .cs-glabel { font-size: 12px; line-height: 38px; color: var(--muted); }
 .console-settings .cs-options { position: relative; display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; padding: 3px; border-radius: calc(var(--radius) + 3px); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
 .console-settings .cs-thumb { position: absolute; border-radius: var(--radius); background: color-mix(in oklab, var(--accent) 20%, var(--panel)); box-shadow: inset 0 0 0 1px var(--accent); transform-origin: 0 0; }
-.console-settings .cs-options button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 38px; min-height: 32px; padding: 4px 11px; border-radius: var(--radius); color: var(--muted); transition: color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease); }
+.console-settings .cs-options button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 38px; min-height: 32px; padding: 4px 11px; border-radius: var(--radius); color: var(--muted); }
 #console-shell .console-settings .cs-options button[role="radio"] { background: none; }
 .console-settings .cs-options button[aria-checked="true"] { color: var(--text); }
 .console-settings .cs-options button:active { transform: scale(.97); }
@@ -69,8 +69,8 @@
 
 .console-settings .cs-switch { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 4px 0 0; border-radius: var(--radius); }
 .console-settings .cs-knob { position: relative; width: 38px; height: 22px; border-radius: 11px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--control-edge); }
-.console-settings .cs-knob::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: 0; transition: opacity var(--motion-base) var(--motion-ease); }
-.console-settings .cs-knob::after { content: ""; position: absolute; left: 4px; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform var(--motion-base) var(--motion-ease), background-color var(--motion-base) var(--motion-ease); }
+.console-settings .cs-knob::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: 0; }
+.console-settings .cs-knob::after { content: ""; position: absolute; left: 4px; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); }
 .console-settings [aria-checked="true"] > .cs-knob::before { opacity: 1; }
 .console-settings [aria-checked="true"] > .cs-knob::after { transform: translateX(16px); background: var(--bg); }
 
@@ -84,7 +84,6 @@
 .console-settings .cs-ok > span::before { content: "✓ "; color: var(--ok); }
 .console-settings .cs-bad { color: var(--bad); }
 .console-settings .cs-warn { color: var(--warn); }
-.console-settings [data-busy="true"] .cs-thumb { animation: cs-wait 900ms ease-in-out infinite alternate; }
 @keyframes cs-wait { to { opacity: .45; } }
 
 .console-settings .cs-detail { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
@@ -126,6 +125,12 @@
   .console-settings .cs-glabel { line-height: 1.6; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .console-settings [data-busy="true"] .cs-thumb { animation: none; }
   .console-settings .cs-options button:active { transform: none; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .console-settings .cs-tail { transition: opacity var(--motion-fast) var(--motion-ease); }
+  .console-settings .cs-options button { transition: transform var(--motion-fast) var(--motion-ease); }
+  .console-settings .cs-knob::before { transition: opacity var(--motion-base) var(--motion-ease); }
+  .console-settings .cs-knob::after { transition: transform var(--motion-base) var(--motion-ease); }
+  .console-settings [data-busy="true"] .cs-thumb { animation: cs-wait 900ms ease-in-out infinite alternate; }
 }
