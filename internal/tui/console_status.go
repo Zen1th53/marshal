@@ -295,6 +295,12 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 	if w.nativeChatFocused() {
 		c.keys, home.Keys = false, false
 		home.Draft, other = other, home.Draft
+		text, at := w.consoleThreadCaret()
+		before, after := redactChatText(text[:at], secrets), redactChatText(text[at:], secrets)
+		if before+after == home.Draft {
+			// A secret is never cut in two parts that would pass as text.
+			home.Draft, home.After = before, after
+		}
 	}
 	var lines []string
 	add := func(text, tone string) {
@@ -315,7 +321,7 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 		add(redactChatText(StripANSI(v.status), secrets), v.statusTone)
 	}
 	lines = append(lines, c.quitRows(v, *home)...)
-	if other != "" && other != home.Draft {
+	if other != "" && other != home.Draft+home.After {
 		add("Draft: "+other, "dim")
 	}
 	// Leave room for the transcript, rule, prompt and status.

@@ -704,6 +704,14 @@ func (w *Workspace) consoleThreadDraft() string {
 	return w.chat.view.Text()
 }
 
+// consoleThreadCaret is the draft, and the byte its caret stands before.
+func (w *Workspace) consoleThreadCaret() (text string, at int) {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	text = w.chat.view.Text()
+	return text, len(string([]rune(text)[:w.chat.view.Cursor()]))
+}
+
 // submit hands Enter to the controller. A sent message returns the
 // transcript to its latest row, as the controller does for its own.
 func (c *consoleThread) submit(ctx context.Context, w *Workspace, event KeyEvent) bool {

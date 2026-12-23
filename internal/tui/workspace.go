@@ -479,6 +479,10 @@ type Workspace struct {
 	// outputSeq counts command answers and status outputs, so the Board
 	// can tell an answer that arrived with a run note from an older one.
 	outputSeq atomic.Uint64
+	// commandTurns counts the commands given; answeredTurn is the latest one
+	// whose answer was shown, and belongs to the UI loop.
+	commandTurns atomic.Uint64
+	answeredTurn uint64
 	// launch is the per-start project check: the doctor runs at every start,
 	// safe fixes apply, and the Marshal chat waits until it is ready.
 	launch launchState
@@ -1849,7 +1853,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		w.renderFullView()
 		return
 	}
-	ctx = w.stampCommandSource(ctx)
+	ctx = context.WithValue(w.stampCommandSource(ctx), commandTurnKey{}, w.commandTurns.Add(1))
 	src := commandSourceOf(ctx)
 	if w.uiEvents != nil && priorityCommand(cmd) {
 		// Safety and navigation must remain available while ordinary work runs.
@@ -1858,7 +1862,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 			commandCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 			defer cancel()
 			resp, err := w.handleCommand(commandCtx, cmd)
-			w.postUI(ctx, func() { w.recordCommandResultFrom(src, cmd, resp, err) })
+			w.postUI(ctx, func() { w.recordCommandResultInTurn(ctx, cmd, resp, err) })
 		})
 		return
 	}
@@ -1867,7 +1871,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
 			resp, err := w.handleCommand(ctx, cmd)
 			_ = w.RefreshState(ctx)
-			w.postUI(ctx, func() { w.recordCommandResultFrom(src, cmd, resp, err) })
+			w.postUI(ctx, func() { w.recordCommandResultInTurn(ctx, cmd, resp, err) })
 		})
 		return
 	}
@@ -1957,7 +1961,7 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 		}
 		_ = w.RefreshState(deliver)
 		if !w.postUI(deliver, func() {
-			w.recordCommandResultFrom(src, label, resp, err)
+			w.recordCommandResultInTurn(parent, label, resp, err)
 			if next, ok := w.nextQueuedCommand(); ok {
 				w.startCommand(next.ctx, next.label, next.do)
 				return
@@ -2093,6 +2097,19 @@ func (w *Workspace) recordCommandResult(cmd, resp string, err error) {
 // commandSource).
 func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 	w.recordCommandResultAt(from, cmd, resp, err, nil)
+}
+
+// recordCommandResultInTurn records the result of the command of ctx. Commands
+// can run side by side, so an answer that only shows something and comes after
+// the answer to a later command does not cover it. Orders and failures always
+// show.
+func (w *Workspace) recordCommandResultInTurn(ctx context.Context, cmd, resp string, err error) {
+	turn, _ := ctx.Value(commandTurnKey{}).(uint64)
+	if turn != 0 && turn < w.answeredTurn && err == nil && oneOf(strings.ToLower(strings.TrimSpace(cmd)), "/help", "/status", "/models") {
+		return
+	}
+	w.answeredTurn = max(w.answeredTurn, turn)
+	w.recordCommandResultFrom(commandSourceOf(ctx), cmd, resp, err)
 }
 
 func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, expected *uint64) {

@@ -12,13 +12,15 @@ import (
 
 // View contains only local presentation state. Status may supply plain text
 // for the cells after the focus label, including the mode. Nil uses a compact
-// default. Draft is the current single-line input with the caret at its end.
+// default. Draft is the current single-line input before the caret, and
+// After what follows the caret.
 type View struct {
 	Cols, Rows                int
 	Keys, ASCII, Light, Plain bool
 	// Asking leaves out the idle line: the caller shows a question itself.
 	Asking bool
 	Draft  string
+	After  string
 	// Note stands where the conversation would while it is empty.
 	Note   string
 	Status func(vm.Board, int) string

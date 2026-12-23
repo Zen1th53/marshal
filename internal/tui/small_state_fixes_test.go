@@ -1,0 +1,58 @@
+package tui
+
+import (
+	"context"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
+)
+
+func TestLateHelpDoesNotCoverALaterAnswer(t *testing.T) {
+	w := &Workspace{}
+	at := func(turn uint64) context.Context {
+		return context.WithValue(context.Background(), commandTurnKey{}, turn)
+	}
+	w.recordCommandResultInTurn(at(2), "/review", "the review", nil)
+	w.recordCommandResultInTurn(at(1), "/help", "the help", nil)
+	if w.state.LastOutput != "the review" {
+		t.Fatalf("shown: %q", w.state.LastOutput)
+	}
+	w.recordCommandResultInTurn(at(1), "/marshal build a", "Build of a started.", nil)
+	if w.state.LastOutput != "Build of a started." {
+		t.Fatalf("an order's answer is hidden behind %q", w.state.LastOutput)
+	}
+}
+
+func TestPromptDrawsTheCaretWhereTheOwnerEdits(t *testing.T) {
+	view := console.View{Cols: 30, Rows: 3, Plain: true, Draft: "helo", After: " world"}
+	row := StripANSI(view.Render(vm.Board{})[1])
+	if !strings.Contains(row, "helo world") || VisibleLen(row) != 30 {
+		t.Fatalf("prompt %q", row)
+	}
+	view.Plain = false
+	if row := view.Render(vm.Board{})[1]; !strings.Contains(row, "helo") || !strings.Contains(StripANSI(row), "helo world") {
+		t.Fatalf("prompt %q", row)
+	}
+}
+
+func TestOwnersStopIsKnownAfterARestart(t *testing.T) {
+	w := &Workspace{}
+	in, run := manualIdleFlow(w, marshal.Queued)
+	now := time.Now()
+	stopped := marshal.ManualAttempt{RunID: "R-1", TaskID: "order-1", Stage: "build", Started: now, Finished: now, Outcome: "stopped by owner"}
+	w.recallManualStop(&MarshalPanel{RunID: "R-1", run: run}, []marshal.ManualAttempt{stopped})
+	w.applyManualFlow(&in)
+	if from, _ := fromYou(in); !strings.Contains(from, "you stopped it") {
+		t.Fatalf("from you = %q", from)
+	}
+	w = &Workspace{}
+	again := marshal.ManualAttempt{RunID: "R-1", TaskID: "order-1", Stage: "build", Started: now}
+	w.recallManualStop(&MarshalPanel{RunID: "R-1", run: run}, []marshal.ManualAttempt{again, stopped})
+	if w.manualRefused.Load() != nil {
+		t.Fatal("a build ordered again still reads as stopped")
+	}
+}

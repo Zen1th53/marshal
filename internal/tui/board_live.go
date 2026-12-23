@@ -232,6 +232,9 @@ func (w *Workspace) boardWorkers(runID string) []boardmodel.Worker {
 		x := boardmodel.Worker{ID: fmt.Sprintf("%s-%d", a.provider, seen[a.provider]), Provider: a.provider, TaskID: a.task, Last: last}
 		if a.id != "" {
 			x.Wait = providerWait(a.provider, relayLatestPath(root, a.id))
+		} else if a.beat != nil && a.task != "" {
+			// A worker that outlived an earlier Marshal has only its signs of life.
+			x.Wait = providerWait(a.provider, app.WorkerOutputFile(root, runID, a.task, time.Time{}))
 		}
 		if a.beat != nil {
 			x.Model = a.beat.Model
