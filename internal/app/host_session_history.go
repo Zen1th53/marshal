@@ -575,6 +575,9 @@ func cutBefore(shown []hostlog.TranscriptRecord, turn control.Ref) (kept []hostl
 		if p.Own {
 			return nil, "", fmt.Errorf("%w: Marshal carried out this order itself; go back to a message that the agent got", model.ErrInvalid)
 		}
+		if p.Notice {
+			return nil, "", fmt.Errorf("%w: Marshal itself asked the agent for this answer; go back to a message of yours", model.ErrInvalid)
+		}
 		if p.Carried {
 			return nil, "", fmt.Errorf("%w: this message was sent before this agent took over; go back in the earlier conversation of /sessions", model.ErrInvalid)
 		}

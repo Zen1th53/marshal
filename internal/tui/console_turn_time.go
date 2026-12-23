@@ -10,7 +10,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
-// journalTurn is the times of the newest turn that the owner's message started.
+// journalTurn is the times of the newest turn. One that a notice of Marshal
+// started begins with its first words, as in the journal.
 // Its start and end are those of the host's journal. The first words are not:
 // the journal has streamed text only in parts, which come later, so they are
 // known only from the host's facts.

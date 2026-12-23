@@ -192,6 +192,9 @@ func TestPendingOutboxAloneMakesNoTurn(t *testing.T) {
 	if records, err := s.RecordTurn(t.Context(), 1, notice, TranscriptRunning); err != nil || records != nil {
 		t.Fatalf("%v %v", records, err)
 	}
+	// Its turn stays out as long as the agent has no words for the owner.
+	transcriptObserve(t, s, 1, ct.Event{TurnID: "n", Kind: ct.EventToolUse, ToolID: "1", ToolName: "Read"})
+	transcriptObserve(t, s, 1, ct.Event{TurnID: "n", Kind: ct.EventResult})
 	transcriptObserve(t, s, 1, ct.Event{TurnID: "n", Kind: ct.EventText, MessageID: "m", Text: "x"})
 	if got := transcriptOf(t, s.journal); len(got) != 0 {
 		t.Fatalf("displayed: %q", transcriptTold(got))
