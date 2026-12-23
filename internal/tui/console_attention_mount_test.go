@@ -207,3 +207,36 @@ func TestConsoleAttentionMountEvidence(t *testing.T) {
 		t.Fatal("evidence survived a changed tree")
 	}
 }
+
+func TestConsoleAttentionToolReason(t *testing.T) {
+	for _, click := range []bool{true, false} {
+		w := consoleStatusWorkspace(t)
+		req := permission.Request{Kind: app.MarshalToolPermissionKind, Object: "read", Who: "Marshal", SourceOccurrence: "first"}
+		w.permissions.inbox = []permission.Request{req}
+		c := newConsoleStatus("owner")
+		c.focus = &consoleFocus{keys: !click}
+		c.keys = !click
+		w.palette.consoleStatus = c
+		var hits []boardHit
+		frame := w.paintHome(boardVisual{theme: w.theme, hits: &hits}, 80, 24)
+		var button boardHit
+		for _, h := range hits {
+			if h.kind == hitToolReason {
+				button = h
+			}
+		}
+		if !strings.Contains(StripANSI(frame[button.row]), "Deny with a reason") {
+			t.Fatal(StripANSI(strings.Join(frame, "\n")))
+		}
+		if click {
+			w.boardHits.set(hits)
+			w.handleBoardMouse(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: button.row + 1, MouseColumn: button.x0 + 1})
+		} else {
+			statusPress(t, w, "r")
+		}
+		text := StripANSI(strings.Join(w.paintHome(boardVisual{theme: w.theme}, 80, 24), "\n"))
+		if !strings.Contains(text, "Reason then Enter") || len(w.boardInbox()) != 1 {
+			t.Fatal(text)
+		}
+	}
+}

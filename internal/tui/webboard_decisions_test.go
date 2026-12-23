@@ -255,3 +255,17 @@ func TestWebInboxChoiceRejectsHiddenInbox(t *testing.T) {
 		})
 	}
 }
+
+func TestWebInboxToolReason(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
+	t.Cleanup(func() { v2Cards.Delete(w) })
+	w.permissions.inbox = []permission.Request{{Kind: "marshal-tool", Object: "read", SourceOccurrence: "first"}}
+	f := webCard(t, w)
+	webChoice(t, f, fromYouChoice, "deny")
+	webChoice(t, f, "inbox.return", "")
+	result := webDecideNow(t, w, f, "inbox.return", "", nil)
+	if result.Confirm == nil || !result.Confirm.Text || len(w.boardInbox()) != 1 {
+		t.Fatalf("expected a reason prompt before denial: %+v", result)
+	}
+}

@@ -86,6 +86,9 @@ func decisionChoices(d v2Decision) []vm.Choice {
 		if len(d.card.Actions) > 1 {
 			choices = append(choices, vm.Choice{ID: id, Value: deny, Key: d.card.Actions[1].Key, Label: d.card.Actions[1].Label})
 		}
+		if d.request.Kind == app.MarshalToolPermissionKind {
+			choices = append(choices, vm.Choice{ID: "inbox.return", Key: "r", Label: "Deny with a reason"})
+		}
 		return choices
 	}
 	out := []vm.Choice{}

@@ -381,6 +381,10 @@ func afterConversation(lines, card []string) []string {
 	if len(card) == 0 || len(lines) < 3 {
 		return lines
 	}
+	return slices.Insert(lines, conversationEnd(lines), card...)
+}
+
+func conversationEnd(lines []string) int {
 	end := len(lines) - 3
 	at := end
 	for at > 0 && strings.TrimSpace(StripANSI(lines[at-1])) == "" {
@@ -389,7 +393,7 @@ func afterConversation(lines, card []string) []string {
 	if at < end && at > 0 {
 		at++
 	}
-	return slices.Insert(lines, at, card...)
+	return at
 }
 
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
@@ -568,6 +572,10 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
 			lines = renderConsoleBody(home, body, thread)
+			if row := a.dock.ReasonRow; row > 0 && !home.Asking && a.dock.Target().Kind == decisionInbox {
+				v.hit(boardHit{kind: hitToolReason, id: a.dock.Target().Revision,
+					row: conversationEnd(lines) + len(a.warning) + row - 1, x0: 4, x1: home.Cols - 2})
+			}
 			lines = afterConversation(lines, card)
 		}
 		if len(card) == 0 {

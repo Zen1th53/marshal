@@ -193,7 +193,9 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 	switch c.ID {
 	case fromYouChoice, settingRaiseChoice:
 		return d.fromYou()
-	case "inbox.decide", "inbox.return":
+	case "inbox.return":
+		return d.kind == decisionInbox && (!d.fromYou() || d.request.Kind == app.MarshalToolPermissionKind)
+	case "inbox.decide":
 		return d.kind == decisionInbox && !d.fromYou()
 	case showDeliveryChoice:
 		return d.deliveryDeferred
