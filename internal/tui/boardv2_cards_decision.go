@@ -257,6 +257,9 @@ func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPa
 	if w.followsHost() {
 		return w.withHostCards(found), preferred
 	}
+	if _, paused := w.v2PauseNow(now); !paused {
+		found = append(found, w.stateCardsNow(now, p)...)
+	}
 	if id := w.crashAskNow(); id != "" && !chatAsked {
 		// The one-time crash report question comes last, and never over a
 		// chat question or a paused run.
