@@ -133,6 +133,7 @@ func (f *consoleFirstUse) lookForMissing(s *setup.Snapshot) {
 			}
 			if _, err := v2ProbeParts.lookPath(name); err == nil {
 				f.w.findEngines()
+				f.w.tellHostToLook()
 				return
 			}
 		}
@@ -143,7 +144,11 @@ func (f *consoleFirstUse) actions() console.FirstUseActions {
 	return console.FirstUseActions{
 		// The Board's one clipboard path, which a test can replace.
 		Copy:       func(text string) (bool, error) { return f.w.copyBoardLink(text) },
-		CheckAgain: f.w.recheckFirstUse,
+		CheckAgain: func(ctx context.Context) error {
+			err := f.w.recheckFirstUse(ctx)
+			f.w.tellHostToLook()
+			return err
+		},
 	}
 }
 

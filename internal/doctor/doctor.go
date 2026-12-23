@@ -236,7 +236,7 @@ func settingsResult(report app.SettingsReport, err error) Result {
 		// for information.
 		short = append(slices.Clone(lines), fmt.Sprintf("choices that Marshal has written down: %d; run with --verbose to list them", n))
 	}
-	lines = append(lines, report.Choices...)
+	lines = append(append(slices.Clone(lines), report.Pinned...), report.Choices...)
 	result.Detail = strings.Join(lines, "; ")
 	result.text, result.verboseText = strings.Join(short, next), strings.Join(lines, next)
 	return result

@@ -25,16 +25,25 @@ func (w *Workspace) lookAgainAtEngines(ctx context.Context) {
 		recheckSignIns(rt)
 		return
 	}
-	w.startBackground(w.workers.context(), func(ctx context.Context) {
-		// A host that does not know this looks again at its own time.
-		_, _ = w.askHost(ctx, string(hostCardName), hostCommand{Source: commandSourceBoard, Card: &hostCardPress{Kind: hostLookAgain}})
-	})
+	w.tellHostToLook()
 	if installed["codex"] {
 		// The start is decided in this window, before the host has answered.
 		if env, err := w.signInEnv(ctx, "codex"); err == nil {
 			_ = w.preflightProviderAuth(ctx, "codex", "", env)
 		}
 	}
+}
+
+// tellHostToLook has the background Marshal look for the programs as well when
+// this window found out by itself: the Web Console shows what the host knows.
+func (w *Workspace) tellHostToLook() {
+	if !w.attachedWindow() {
+		return
+	}
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		// A host that does not know this looks again at its own time.
+		_, _ = w.askHost(ctx, string(hostCardName), hostCommand{Source: commandSourceBoard, Card: &hostCardPress{Kind: hostLookAgain}})
+	})
 }
 
 // findEngines looks for the programs on PATH and shows the result at once. A

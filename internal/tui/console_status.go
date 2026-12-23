@@ -649,10 +649,20 @@ func (c *consoleStatus) panelsBeside() bool {
 	})
 }
 
+// consolePanelSession is the Console whose panel keys are free.
 func (w *Workspace) consolePanelSession() *consoleStatus {
+	c := w.consoleKeysSession()
+	if c == nil || !c.panelsBeside() {
+		return nil
+	}
+	return c
+}
+
+// consoleKeysSession is the Console in KEYS, whatever waits on the owner.
+func (w *Workspace) consoleKeysSession() *consoleStatus {
 	c := w.homeConsoleStatus()
 	if c == nil || c != w.consoleMount || c.focus == nil || !c.focus.keys || !c.keys ||
-		c.editor.Open || c.attention.arm.armed || !c.panelsBeside() ||
+		c.editor.Open || c.attention.arm.armed ||
 		w.composing() || !w.consoleKeysFree() || !w.consoleBehindMenu() {
 		return nil
 	}
@@ -663,6 +673,7 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 	if w.consoleMount == nil || event.Burst || event.Paste != "" || w.palette.IsOpen() || w.boardHelp.Load() {
 		return false
 	}
+	advanced := isRune(event, 'A')
 	switch event.Type {
 	case KeyRune:
 		if event.Rune == 'a' {
@@ -676,6 +687,10 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 		return false
 	}
 	c := w.consolePanelSession()
+	if k := w.consoleKeysSession(); c == nil && advanced && k != nil && !k.attention.dock.Offers("A") {
+		// Advanced covers nothing, so a waiting card does not hold it back.
+		c = k
+	}
 	if c == nil || c.actor != "owner" || c.panels == nil {
 		return false
 	}

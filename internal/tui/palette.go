@@ -409,7 +409,7 @@ func (cp *CommandPalette) filter() {
 		cp.selected = max(0, min(cp.selected, len(cp.filtered)-1))
 		return
 	}
-	if c := cp.consoleStatus; cp.active && cp.list == nil && c != nil && c.attention.w != nil && c.attention.w.consolePanelSession() == c {
+	if c := cp.consoleStatus; cp.active && cp.list == nil && c != nil && c.attention.w != nil && c.attention.w.consoleKeysSession() == c {
 		defer cp.filterPanels(c)
 	}
 
@@ -860,7 +860,7 @@ func (cp *CommandPalette) filterPanels(c *consoleStatus) {
 		}
 		action := PaletteAction{Title: item.Label, Shortcut: item.Key, panel: &item}
 		action.Run = func(w *Workspace, ctx context.Context) {
-			if w.consolePanelSession() != c || c.actor != "owner" || c.panels == nil || !w.consoleAttentionFree() {
+			if w.consoleKeysSession() != c || c.actor != "owner" || c.panels == nil || !w.consoleAttentionFree() {
 				return
 			}
 			_, hint := c.panels.Choose(ctx, true, query, item)
