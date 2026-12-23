@@ -337,7 +337,8 @@ func TestLaunchOverTheAdapter(t *testing.T) {
 // or a source of adapters there is none at all.
 func TestWhereABridgeIs(t *testing.T) {
 	for key, cell := range hostCells {
-		if want := key.role == HostRoleSession && (key.provider == "claude" || key.provider == "codex"); cell.bridge != want {
+		if want := key.role == HostRoleSession && (key.provider == "claude" || key.provider == "codex") ||
+			codexMarshalOverACP && key == (hostCellKey{hostEditionDefault, HostRoleMarshal, "codex"}); cell.bridge != want {
 			t.Errorf("%+v has a bridge: %v", key, cell.bridge)
 		}
 	}

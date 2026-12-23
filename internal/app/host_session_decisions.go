@@ -144,6 +144,9 @@ func describeToolInput(input json.RawMessage) string {
 			return chattransport.OneLine(maskDecisionText(text), maxDecisionSummary-len([]rune(also))) + also
 		}
 	}
+	if places := toolPlaces(fields); places != "" {
+		return chattransport.OneLine(maskDecisionText(places), maxDecisionSummary)
+	}
 	names := strings.Join(slices.Sorted(maps.Keys(fields)), ", ")
 	return chattransport.OneLine(maskDecisionText("fields: "+names), maxDecisionSummary)
 }
@@ -196,6 +199,30 @@ func describeToolChanges(input json.RawMessage) string {
 		lines = append(lines[:maxCardChanges], "…")
 	}
 	return "\n" + strings.Join(lines, "\n")
+}
+
+// toolPlaces are the files of a call that names them only as its places, and
+// what it says it does with them. A long list says how many there are.
+func toolPlaces(fields map[string]any) string {
+	list, _ := fields["locations"].([]any)
+	var paths []string
+	for _, one := range list {
+		place, _ := one.(map[string]any)
+		if path, _ := place["path"].(string); strings.TrimSpace(path) != "" {
+			paths = append(paths, path)
+		}
+	}
+	if len(paths) == 0 {
+		return ""
+	}
+	title, _ := fields["title"].(string)
+	if title == "" {
+		title = "Files"
+	}
+	if len(paths) > 1 {
+		title += fmt.Sprintf(" (%d)", len(paths))
+	}
+	return title + ": " + strings.Join(paths, ", ")
 }
 
 // otherToolFields names what a described call has besides the field shown, so

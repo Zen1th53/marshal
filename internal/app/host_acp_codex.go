@@ -26,6 +26,13 @@ import (
 // codexOverACPByDefault decides while the owner has chosen nothing.
 const codexOverACPByDefault = true
 
+// codexMarshalOverACP is for the Marshal's own conversation, in the default
+// edition. Marshal's own connection reads in Codex's reply that the project
+// cannot be written; the adapter does not pass that on. It says only the name of
+// the mode. This stays off until the whole of Marshal has been seen to be refused
+// each write to the project.
+const codexMarshalOverACP = false
+
 func init() {
 	registerHostBridge("codex", hostBridge{convert: codexOverACP, anyVersion: func(err error) bool { return errors.Is(err, acp.ErrNotOwnersMode) }})
 }
@@ -64,8 +71,15 @@ var codexAdapterVars = []string{"CODEX_CONFIG", "INITIAL_AGENT_MODE", "MODEL_PRO
 // codexOverACP is the converter of the bridge.
 func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 	cell, ok := hostCells[hostCellKey{hostEdition(), l.Role, "codex"}]
-	if !ok || l.Role != HostRoleSession {
+	switch {
+	case ok && l.Role == HostRoleSession:
+	case !ok || l.Role != HostRoleMarshal:
 		return bridgedLaunch{}, notCarried("a conversation other than the owner's own")
+	case l.Free:
+		return bridgedLaunch{}, notCarried("the Marshal in Manual mode")
+	case hostEdition() == hostEditionGoverned:
+		// The adapter does not know a permission profile that only the launch names.
+		return bridgedLaunch{}, notCarried("the Marshal's permission profile")
 	}
 	if l.Model != "" {
 		l.Args = append([]string{"--model", l.Model}, l.Args...)
@@ -81,6 +95,9 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 		return bridgedLaunch{}, err
 	}
 	l.Folders, l.note = folders, note
+	if l.confined() && (cell.confined == nil || !cell.confined(l)) {
+		return bridgedLaunch{}, notCarried("a launch without the settings that keep the Marshal from changing the project")
+	}
 	own, err := readCodexOwn(&l)
 	if err != nil {
 		return bridgedLaunch{}, notCarried("a Codex configuration that Marshal cannot read")
@@ -120,6 +137,9 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 	if mode != acp.CodexReadOnly && mode != acp.CodexWorkspaceWrite {
 		return bridgedLaunch{}, notCarried("the Codex setting sandbox_mode=" + codexSettingText(config["sandbox_mode"]))
 	}
+	if l.confined() && (mode != acp.CodexWorkspaceWrite || !codexKeepsToPlans(l.root, config["sandbox_workspace_write"])) {
+		return bridgedLaunch{}, notCarried("a Marshal without its own sandbox")
+	}
 	if err := codexNamesTrust(l, config); err != nil {
 		return bridgedLaunch{}, err
 	}
@@ -157,10 +177,27 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 		}
 	}
 	made.Open = func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-		o.Runner = codexHeldRunner(l, o.Runner)
+		if l.Role == HostRoleSession { // the Marshal's launch has the rule already
+			o.Runner = codexHeldRunner(l, o.Runner)
+		}
 		return acp.NewCodex(acp.CodexOptions{Version: buildversion.Version, Mode: mode, Instructions: l.Instructions, MCPServers: l.servers(), Folders: l.Folders}, o)
 	}
 	return made, nil
+}
+
+// codexKeepsToPlans reports that these details of the sandbox, as the adapter
+// gets them, leave nothing to write but the planning folders. Codex's own reply
+// does not come through the adapter, so each detail has to be there.
+func codexKeepsToPlans(root string, details any) bool {
+	given, _ := details.(map[string]any)
+	roots, ok := given["writable_roots"].([]any)
+	if !ok || len(given) != 4 || given["network_access"] != false || given["exclude_slash_tmp"] != true || given["exclude_tmpdir_env_var"] != true {
+		return false
+	}
+	return !slices.ContainsFunc(roots, func(folder any) bool {
+		path, _ := folder.(string)
+		return !filepath.IsAbs(path) || !planningPath(root, path)
+	})
 }
 
 // codexHeldRunner keeps Marshal's rule against commands as root in the folder
@@ -216,8 +253,8 @@ func codexSettings(args []string) (map[string]any, error) {
 			switch {
 			case err == nil && len(parsed) == 1:
 				setting = parsed["value"]
-			case codexBareWord.MatchString(value):
-				setting = value // Codex takes such a word as text
+			case codexBareWord.MatchString(value) || at == "developer_instructions":
+				setting = value // Codex takes what is no value as text
 			default:
 				return nil, notCarried("the Codex setting " + chattransport.OneLine(at, 80))
 			}

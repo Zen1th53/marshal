@@ -41,6 +41,14 @@ type toolContent struct {
 	} `json:"_meta"`
 }
 
+func (c toolContent) diffBytes() int {
+	n := len(c.New)
+	if c.Old != nil {
+		n += len(*c.Old)
+	}
+	return n
+}
+
 // readEdits are the changes that a call shows. An agent can send one part for
 // each hunk, so parts of one file belong together.
 func readEdits(content []toolContent) []edit {
@@ -191,7 +199,8 @@ type terminalMeta struct {
 		Data string `json:"data"`
 	} `json:"terminal_output_delta"`
 	Exit *struct {
-		Code *int `json:"exit_code"`
+		Signal string `json:"signal"`
+		Code   *int   `json:"exit_code"`
 	} `json:"terminal_exit"`
 }
 
@@ -207,6 +216,12 @@ func (t *toolCall) terminal(u toolUpdate) {
 		}
 		if in.Exit != nil {
 			t.exit = in.Exit.Code
+			switch {
+			case in.Exit.Signal != "":
+				t.ending = "\n(ended by " + in.Exit.Signal + ")"
+			case t.exit != nil && *t.exit != 0:
+				t.ending = fmt.Sprintf("\n(exit code %d)", *t.exit)
+			}
 		}
 	}
 	if len(t.printed) > maxPrinted {

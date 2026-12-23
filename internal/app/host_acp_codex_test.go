@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -249,13 +250,19 @@ func TestCodexElsewhereHasNoAdapter(t *testing.T) {
 	b := newCodexBench(t, "plain")
 	h := serveTestHost(t, diffTestRepo(t))
 	root := h.runtime.ProjectRoot()
-	for _, role := range []HostRole{HostRoleMarshal, HostRoleWorker} {
-		if _, err := codexOverACP(HostLaunch{Role: role, Provider: "codex", root: root, dir: root}); err == nil {
-			t.Errorf("a %s is carried over", role)
+	for name, l := range map[string]HostLaunch{
+		"a worker":                      {Role: HostRoleWorker},
+		"a Marshal without its sandbox": {Role: HostRoleMarshal},
+		"a Marshal in Manual mode":      {Role: HostRoleMarshal, Free: true, Args: marshalsCodexArgs(root)},
+	} {
+		l.Provider, l.root, l.dir = "codex", root, root
+		if _, err := codexOverACP(l); err == nil {
+			t.Errorf("%s is carried over", name)
 		}
 	}
 	for key, cell := range hostCells {
-		if key.provider == "codex" && cell.bridge != (key.role == HostRoleSession) {
+		want := key.role == HostRoleSession || key.role == HostRoleMarshal && codexMarshalOverACP && key.edition == hostEditionDefault
+		if key.provider == "codex" && cell.bridge != want {
 			t.Errorf("%+v: %v", key, cell.bridge)
 		}
 	}
@@ -671,5 +678,128 @@ func TestCodexRootRuleOverTheAdapter(t *testing.T) {
 	c.until("the rule is taken back", func() bool { mu.Lock(); defer mu.Unlock(); return len(did) == 2 })
 	if want := []string{"held " + filepath.Base(c.host.runtime.ProjectRoot()) + " with 0 starts", "gone"}; !slices.Equal(did, want) {
 		t.Errorf("%q, want %q", did, want)
+	}
+}
+
+// What the real adapter asks, as the core hands it on: a file change has only
+// its places, and a command stands inside a shell's.
+func TestCodexRequestsMeetTheHostsRules(t *testing.T) {
+	root := t.TempDir()
+	command := func(line string) chattransport.PermissionAsk {
+		input, _ := json.Marshal(map[string]string{"command": "/bin/bash -lc " + strconv.Quote(line), "cwd": root})
+		return chattransport.PermissionAsk{ToolName: "execute", Input: input, Summary: line}
+	}
+	change := func(files ...string) chattransport.PermissionAsk {
+		var places, diffs []map[string]string
+		for _, file := range files {
+			places = append(places, map[string]string{"path": file})
+			diffs = append(diffs, map[string]string{"type": "diff", "path": file, "newText": "sudo make\n"})
+		}
+		input, _ := json.Marshal(map[string]any{"toolCallId": "1", "title": "Edit files", "kind": "edit", "locations": places, "content": diffs})
+		return chattransport.PermissionAsk{ToolName: "edit", Input: input, Summary: "Edit files"}
+	}
+	plan := filepath.Join(root, ".marshal", "marshal", "plan.md")
+	allow, refuse, owner := ruling{decided: true, allow: true}, ruling{decided: true}, ruling{}
+	for name, c := range map[string]struct {
+		ask            chattransport.PermissionAsk
+		confined, free ruling
+	}{
+		"command":             {command("make"), owner, owner},
+		"root":                {command("sudo make"), refuse, refuse},
+		"root, second":        {command("cd x && sudo -n make"), refuse, refuse},
+		"commit":              {command("git commit -m x"), refuse, owner},
+		"project file":        {change(filepath.Join(root, "main.go")), refuse, owner},
+		"plan":                {change(plan), allow, owner},
+		"plan and project":    {change(plan, filepath.Join(root, "main.go")), refuse, owner},
+		"out of the plans":    {change(filepath.Join(root, ".marshal", "marshal") + "/../../main.go"), refuse, owner},
+		"a change of nothing": {change(), refuse, owner},
+	} {
+		for confined, want := range map[bool]ruling{true: c.confined, false: c.free} {
+			rules := hostRules{provider: "codex", root: root, dir: root, confined: confined, marshal: confined}
+			got := rules.rule(chattransport.Observation{Ask: &c.ask})
+			if got.decided != want.decided || got.allow != want.allow {
+				t.Errorf("%s, confined %v: %+v", name, confined, got)
+			}
+		}
+	}
+}
+
+// marshalsCodexArgs is the Marshal's launch as the terminal makes it.
+func marshalsCodexArgs(root string) []string {
+	return []string{"-c", `mcp_servers.marshal.default_tools_approval_mode="approve"`, "-c", `mcp_servers.marshal.env_vars=["CODEX_HOME"]`,
+		"-c", `mcp_servers.marshal.command="/bin/marshal"`, "-c", fmt.Sprintf(`mcp_servers.marshal.args=["mcp","serve","--stdio","--project",%q,"--role","marshal"]`, root),
+		"-c", "mcp_servers.marshal.startup_timeout_sec=8", "--disable", "hooks", "-c", "developer_instructions=MARSHAL PROTOCOL\nmandatory\n\nThe project root is \"" + root + "\". Resolve paths against it.",
+		"-c", "check_for_update_on_startup=false", "-c", "tui.show_tooltips=false", "-c", `model_reasoning_effort="high"`,
+		"--sandbox", "workspace-write", "--cd", filepath.Join(root, ".marshal", "marshal"),
+		"-c", fmt.Sprintf("sandbox_workspace_write={writable_roots=[%q],exclude_tmpdir_env_var=true,exclude_slash_tmp=true,network_access=false}", filepath.Join(root, ".marshal", "proposals"))}
+}
+
+// The Marshal's own conversation takes its sandbox along: its folder, the one
+// folder more, and the owner as the one who approves. The switch is off, so the
+// test turns the table's on.
+func TestCodexMarshalOverTheAdapter(t *testing.T) {
+	key := hostCellKey{hostEdition(), HostRoleMarshal, "codex"}
+	before := hostCells[key]
+	t.Cleanup(func() { hostCells[key] = before })
+	cell := before
+	cell.bridge = true
+	hostCells[key] = cell
+
+	b := newCodexBench(t, "settings")
+	h := serveTestHost(t, diffTestRepo(t))
+	root := h.runtime.ProjectRoot()
+	for _, folder := range MarshalPlanningFolders {
+		if err := os.MkdirAll(filepath.Join(root, ".marshal", folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hostEdition() == hostEditionGoverned {
+		if _, err := codexOverACP(HostLaunch{Role: HostRoleMarshal, Provider: "codex", root: root, dir: root, Args: marshalsCodexArgs(root)}); err == nil {
+			t.Error("the governed Marshal is carried over")
+		}
+		return
+	}
+	for _, more := range []string{`sandbox_workspace_write.writable_roots=["/"]`, `sandbox_workspace_write.writable_roots=["` + root + `"]`, `sandbox_workspace_write.network_access=true`,
+		`sandbox_workspace_write.exclude_slash_tmp=false`, `sandbox_workspace_write.exclude_tmpdir_env_var=false`, `sandbox_workspace_write.other=1`,
+		`sandbox_workspace_write={network_access=true}`, `sandbox_mode="read-only"`, `sandbox_mode="danger-full-access"`, `default_permissions=":danger-full-access"`} {
+		l := HostLaunch{Role: HostRoleMarshal, Provider: "codex", root: root, dir: root, Args: append(marshalsCodexArgs(root), "-c", more)}
+		if _, err := codexOverACP(l); err == nil {
+			t.Errorf("a Marshal with %s is carried over", more)
+		}
+	}
+	b.chat(h, HostLaunch{ID: "free", Role: HostRoleMarshal, Free: true}).over("")
+	// What the owner's own configuration allows is not for the Marshal.
+	b.own("sandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n")
+	if _, err := codexOverACP(HostLaunch{Role: HostRoleMarshal, Provider: "codex", root: root, dir: root, Args: marshalsCodexArgs(root)}); err != nil {
+		t.Fatal(err)
+	}
+	c := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Args: marshalsCodexArgs(root)})
+	c.over("ACP 2.17.0")
+	start := strings.Join(b.wrote("start"), "\n")
+	for _, part := range []string{`INITIAL_AGENT_MODE`, `workspace-write`, `on-request`, `approvals_reviewer`, `exclude_slash_tmp`, filepath.Join(root, ".marshal", "proposals"), "MARSHAL PROTOCOL", "/bin/marshal"} {
+		if !strings.Contains(start, part) {
+			t.Errorf("%s is not in the start: %s", part, start)
+		}
+	}
+	if strings.Contains(start, "danger-full-access") {
+		t.Errorf("started with %s", start)
+	}
+	if got := c.Driver().(*hostedDriver).rules; !got.confined || !got.marshal || got.dir != filepath.Join(root, ".marshal", "marshal") {
+		t.Errorf("the rules: %+v", got)
+	}
+	c.send("one", "which")
+	c.ends("one")
+	if text := c.transcriptText(); !strings.Contains(text, "mode=workspace-write") {
+		t.Errorf("the answer: %s", text)
+	}
+	facts, _ := c.State().Facts, 0
+	for _, mode := range facts.Mode.List {
+		if safe := mode.ID == acp.CodexReadOnly || mode.ID == acp.CodexWorkspaceWrite; safe == (mode.Forbidden != "") {
+			t.Errorf("the mode %s: %q", mode.ID, mode.Forbidden)
+		}
+	}
+	// It is refused also when the owner would choose it.
+	if err := chattransport.Configure(t.Context(), c.Driver(), chattransport.Choice{Option: chattransport.OptionMode, Value: "agent-full-access"}); err == nil {
+		t.Error("the Marshal can have full access")
 	}
 }

@@ -282,7 +282,9 @@ type generation struct {
 	own     voice // the conversation itself
 	helpers []*helper
 	texts   int
-	edits   []edit // that the running turn has made
+	edits   []edit
+	diffs   []toolContent // original changes for a later permission request
+	ending  string        // exit status for the command record // that the running turn has made
 
 	early      []json.RawMessage // notices from before ready
 	retry      string            // the last retry of the running turn
@@ -1346,7 +1348,7 @@ func (g *generation) request(id json.RawMessage, method string, params json.RawM
 	tool := g.tool(v, update, true)
 	input := tool.input
 	if len(input) == 0 {
-		input = append(json.RawMessage{}, in.ToolCall...) // what the agent did say
+		input = tool.asked(in.ToolCall)
 		if edits := tool.changes(); len(edits) > 0 {
 			input = editInput(input, edits)
 		}
@@ -1562,8 +1564,10 @@ type toolCall struct {
 	done              bool
 
 	edits   []edit
-	places  []string // the files it names
-	printed string   // the output of a command so far
+	diffs   []toolContent // original changes for a later permission request
+	ending  string        // exit status for the command record
+	places  []string      // the files it names
+	printed string        // the output of a command so far
 	exit    *int
 }
 
@@ -1576,10 +1580,47 @@ func (t *toolCall) name() string {
 	return "tool"
 }
 
+// asked is what a request is about when the call has no input: what the agent
+// did say, with the changes it showed when the call began.
+func (t *toolCall) asked(call json.RawMessage) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if len(t.diffs) == 0 || json.Unmarshal(call, &fields) != nil || !absent(fields["content"]) {
+		return append(json.RawMessage{}, call...)
+	}
+	diffs, err := json.Marshal(t.diffs)
+	if err != nil {
+		return append(json.RawMessage{}, call...)
+	}
+	fields["content"] = diffs
+	whole, err := json.Marshal(fields)
+	if err != nil {
+		return append(json.RawMessage{}, call...)
+	}
+	return whole
+}
+
+// words are the title of a call without an input, with the files that it leaves
+// out: nobody can say yes to "Edit files".
+func (t *toolCall) words() string {
+	var missing []string
+	for _, place := range t.places {
+		if !strings.Contains(t.title, filepath.Base(place)) {
+			missing = append(missing, place)
+		}
+	}
+	if len(missing) == 0 {
+		return t.title
+	}
+	return t.title + ": " + strings.Join(missing, ", ")
+}
+
 // summary prefers the real input to the agent's own description of it.
 func (t *toolCall) summary() string {
 	if len(t.input) > 0 {
 		return chattransport.Summarize(t.input, 160)
+	}
+	if len(t.places) > 0 && t.title != "" && (len(t.diffs) == 0 || t.diffs[0].Meta.Kind == "") {
+		return chattransport.OneLine(t.words(), 160)
 	}
 	if edits := t.changes(); len(edits) > 0 {
 		return chattransport.OneLine(describeEdits(edits), 160)
@@ -1588,7 +1629,7 @@ func (t *toolCall) summary() string {
 }
 
 func (t *toolCall) record() chattransport.EventRecord {
-	record := chattransport.LineRecord(t.title)
+	record := chattransport.LineRecord(t.words())
 	if len(t.input) > 0 {
 		record = chattransport.CallRecord(t.input)
 	} else if edits := t.changes(); len(edits) > 0 {
@@ -1643,10 +1684,23 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 		return t // all it had to say was taken
 	}
 	if edits := readEdits(u.Content); len(edits) > 0 {
+		for _, e := range t.edits {
+			v.toolBytes -= len(e.diff)
+		}
 		for _, e := range edits {
 			v.toolBytes += len(e.diff)
 		}
 		t.edits = edits
+		for _, c := range t.diffs {
+			v.toolBytes -= c.diffBytes()
+		}
+		t.diffs = nil
+		for _, c := range u.Content {
+			if c.Type == "diff" && c.Path != "" {
+				v.toolBytes += c.diffBytes()
+				t.diffs = append(t.diffs, c)
+			}
+		}
 	}
 	if len(u.Places) > 0 {
 		t.places = nil
@@ -1656,7 +1710,9 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 			}
 		}
 	}
+	v.toolBytes -= len(t.printed)
 	t.terminal(u)
+	v.toolBytes += len(t.printed)
 	turn := g.turn()
 	if fresh && (announce || !final) {
 		g.closeText(v)
@@ -1677,6 +1733,9 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 		record := chattransport.OutputRecord(strings.Join(parts, "\n"))
 		if t.printed != "" {
 			text, record = t.printed, chattransport.OutputRecord(t.printed)
+		}
+		if t.ending != "" && g.s.options.Provider == "codex" {
+			record = chattransport.OutputRecord(text + t.ending)
 		} else if text == "" && u.Status == "completed" && len(t.edits) > 0 {
 			record = chattransport.DiffRecord(patch(t.edits, g.dir()))
 		}
@@ -1688,7 +1747,7 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 		case text == "":
 			text = "failed"
 		}
-		t.edits, t.printed = nil, ""
+		t.edits, t.diffs, t.printed = nil, nil, ""
 		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolResult, ToolID: u.ID, Text: text, IsError: u.Status == "failed", EventRecord: record})
 		g.helperEnded(u.ID, u.Status == "failed")
 	}

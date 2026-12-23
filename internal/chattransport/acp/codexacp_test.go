@@ -3,6 +3,7 @@ package acp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -505,5 +506,65 @@ func TestCodexCommands(t *testing.T) {
 	}
 	if n != 2 {
 		t.Errorf("%d commands", n)
+	}
+}
+
+// Requests as the real adapter sends them: a file change has no input and says
+// only "Edit files", and a command stands inside a shell's.
+func TestCodexRequestsOfTheRealAdapter(t *testing.T) {
+	const update, request = `{"send":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"{session}","update":%s}}}`,
+		`{"send":{"jsonrpc":"2.0","id":%q,"method":"session/request_permission","params":{"sessionId":"{session}","toolCall":%s,"options":[{"optionId":"allow_once","name":"Yes, proceed","kind":"allow_once"},{"optionId":"allow_for_session","name":"Yes, and don't ask again","kind":"allow_always"},{"optionId":"cancel","name":"No","kind":"reject_once"}]}}}`
+	steps := strings.Join([]string{
+		fmt.Sprintf(update, `{"sessionUpdate":"tool_call","toolCallId":"call6","kind":"edit","title":"Editing files","status":"in_progress","content":[{"type":"diff","oldText":null,"newText":"x\n","path":"/project/c.txt"}],"locations":[{"path":"/project/c.txt"}]}`),
+		fmt.Sprintf(request, "r1", `{"toolCallId":"call6","title":"Edit files","locations":[{"path":"/project/c.txt"}],"kind":"edit","status":"pending"}`),
+		fmt.Sprintf(request, "r2", `{"toolCallId":"call7","title":"make","rawInput":{"command":"/bin/bash -lc 'make'","cwd":"/project"},"kind":"execute","status":"pending"}`),
+		fmt.Sprintf(update, `{"sessionUpdate":"tool_call_update","toolCallId":"call7","_meta":{"terminal_output_delta":{"data":"cc a.c\n","terminal_id":"call7"}}}`),
+		`{"send":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"{session}","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"error":{"message":"overloaded","willRetry":true}}}}}}}`,
+		`{"send":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"{session}","update":{"sessionUpdate":"session_info_update","_meta":{"codex":{"error":{"message":"overloaded","willRetry":true}}}}}}}`,
+		fmt.Sprintf(update, `{"sessionUpdate":"tool_call_update","toolCallId":"call7","status":"failed","_meta":{"terminal_output_delta":{"data":"no a.c\n","terminal_id":"call7"},"terminal_exit":{"exit_code":2,"signal":null,"terminal_id":"call7"}}}`),
+		`{"say":"done"}`}, ",")
+	var s acptest.Scenario
+	if err := json.Unmarshal([]byte(`{"turns":[{"steps":[`+steps+`]}]}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	c := codexTalks(t, CodexOptions{}, s).start()
+	c.say("1")
+	used := c.until("the call", codexKind(chattransport.EventToolUse)).Event
+	if used.ToolInput != "Editing files: /project/c.txt" {
+		t.Errorf("the call is shown as %q", used.ToolInput)
+	}
+	ask := c.asks().Ask
+	if ask.ToolName != "edit" || ask.Summary != "Edit files: /project/c.txt" || !strings.Contains(string(ask.Input), "/project/c.txt") {
+		t.Errorf("a file change: %+v, %s", ask, ask.Input)
+	}
+	if err := c.Decide(timeout(t, patience), *ask, chattransport.Decision{Allow: true}); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(ask.Input), `"newText":"x\n"`) {
+		t.Errorf("the request does not say what changes: %s", ask.Input)
+	}
+	ask = c.asks().Ask
+	if ask.ToolName != "execute" || !strings.Contains(ask.Summary, "make") {
+		t.Errorf("a command: %+v", ask)
+	}
+	if err := c.Decide(timeout(t, patience), *ask, chattransport.Decision{Allow: true}); err != nil {
+		t.Fatal(err)
+	}
+	c.result()
+	var printed []string
+	again := 0
+	for _, o := range c.seen {
+		if codexKind(chattransport.EventToolResult)(o) {
+			printed = append(printed, o.Event.Output)
+		}
+		if o.Event != nil && o.Event.Note == chattransport.NoteRetry {
+			again++
+		}
+	}
+	if len(printed) != 1 || printed[0] != "cc a.c\nno a.c\n\n(exit code 2)" {
+		t.Errorf("the command printed %q", printed)
+	}
+	if again != 1 {
+		t.Errorf("it says %d times that Codex tries again", again)
 	}
 }
