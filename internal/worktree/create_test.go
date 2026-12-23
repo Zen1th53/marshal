@@ -302,3 +302,29 @@ func TestPrepareWaitsForACreationInProgress(t *testing.T) {
 	}
 	c.ready(c.manager.Prepare(t.Context(), c.request))
 }
+
+// Tasks that start together add their worktrees at the same time, and Git cannot
+// list the worktrees while one registration is half written.
+func TestPrepareWaitsForAnotherRegistration(t *testing.T) {
+	c := newCutStart(t)
+	other := filepath.Join(c.repo, ".git", "worktrees", "other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(other, name), []byte(text), 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	write("gitdir", filepath.Join(filepath.Dir(c.target), "other", ".git")+"\n")
+	write("HEAD", c.request.BaseCommit+"\n")
+	write("locked", "initializing\n")
+	write("commondir", "")
+	written := make(chan struct{})
+	time.AfterFunc(50*time.Millisecond, func() { defer close(written); write("commondir", "../..\n") })
+	state, err := c.manager.Prepare(t.Context(), c.request)
+	<-written
+	if err != nil || state.Path != c.target || state.Branch != c.request.Branch || state.HEAD != c.request.BaseCommit {
+		t.Fatalf("worktree = %#v, %v", state, err)
+	}
+}

@@ -96,7 +96,9 @@ func (m *Manager) Prepare(ctx context.Context, request model.WorktreeRequest) (m
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return model.Worktree{}, fmt.Errorf("inspect worktree target: %w", err)
 	}
-	if err := m.create(ctx, repository, target, request); err != nil {
+	// Another task's worktree can be on its way at the same time. A branch that
+	// a refused attempt leaves is at the base commit, and create attaches it.
+	if err := hostgit.AwaitRegistrations(ctx, func() error { return m.create(ctx, repository, target, request) }); err != nil {
 		return model.Worktree{}, err
 	}
 	state, err := m.Inspect(ctx, target)
@@ -230,6 +232,18 @@ func (m *Manager) RemoveFinished(ctx context.Context, worktree model.Worktree) e
 // worktrees hold worker-written content; creating or reattaching one must
 // not run a post-checkout hook a worker could have configured.
 func (m *Manager) git(ctx context.Context, directory string, args ...string) (string, error) {
+	if len(args) < 2 || args[0] != "worktree" || args[1] != "list" {
+		return m.gitOnce(ctx, directory, args...)
+	}
+	var output string
+	err := hostgit.AwaitRegistrations(ctx, func() (err error) {
+		output, err = m.gitOnce(ctx, directory, args...)
+		return err
+	})
+	return output, err
+}
+
+func (m *Manager) gitOnce(ctx context.Context, directory string, args ...string) (string, error) {
 	cmd, err := hostgit.Command(ctx, directory, args...)
 	if err != nil {
 		return "", err
