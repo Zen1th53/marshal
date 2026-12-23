@@ -4421,8 +4421,8 @@
     },
     {
       "path": "internal/app/marshal_manual_after_merge_test.go",
-      "sha256": "2fba5aedf91dcd72f73a90f23b6bcda9115f2a0a1c6ea9233b71e7a16a03b223",
-      "bytes": 6506
+      "sha256": "c0d7cb3e7c88addb5d79a1659e07dc14e17035d768c384a70f777482105a8664",
+      "bytes": 6878
     },
     {
       "path": "internal/app/marshal_manual_attempt_stop_test.go",
