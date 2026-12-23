@@ -1,0 +1,9 @@
+{
+  "about": "The agent calls a tool of the server named marshal and waits for the permission. The server itself is not called.",
+  "turns": [
+    {"steps": [
+      {"tool": {"name": "project_status", "server": "marshal", "input": {}, "output": "no open task", "ask": true}},
+      {"say": "The project has no open task."}
+    ]}
+  ]
+}

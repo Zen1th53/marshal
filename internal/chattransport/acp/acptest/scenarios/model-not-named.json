@@ -1,0 +1,5 @@
+{
+  "about": "Claude Code only: a session for which no model was named uses Fable.",
+  "model": "fable",
+  "turns": [{"steps": [{"say": "model={model}"}]}]
+}

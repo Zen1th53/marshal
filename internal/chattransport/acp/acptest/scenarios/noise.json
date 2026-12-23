@@ -1,0 +1,4 @@
+{
+  "about": "A line that is not part of the protocol stands before the greeting.",
+  "noise": "(node:4711) ExperimentalWarning: something is experimental"
+}

@@ -1,0 +1,7 @@
+{
+  "about": "The use of the plan rises during the conversation.",
+  "quota": {"five_hour": {"used": 40, "resets_in": "2h"}, "week": {"used": 10, "resets_in": "90h"}},
+  "turns": [
+    {"steps": [{"quota": {"five_hour": {"used": 81, "resets_in": "2h"}, "week": {"used": 12, "resets_in": "90h"}}}, {"say": "Much is used now."}]}
+  ]
+}

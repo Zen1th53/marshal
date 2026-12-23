@@ -1,0 +1,6 @@
+{
+  "about": "The adapter itself goes on when its input closes, with a program below it that does the same.",
+  "child": "stubborn",
+  "stubborn": true,
+  "turns": [{"steps": [{"say": "I am working."}, {"hold": true}]}]
+}

@@ -1,0 +1,14 @@
+{
+  "about": "A command and a file change that each wait for a permission. The journal says which of them ran.",
+  "turns": [
+    {"steps": [
+      {"say": "I need to run a command."},
+      {"tool": {"name": "Bash", "input": {"command": "make check"}, "output": "ok", "ask": true}},
+      {"say": "Done with the command."}
+    ]},
+    {"steps": [
+      {"tool": {"name": "Write", "input": {"file_path": "notes.md", "content": "hello"}, "output": "written", "ask": true}},
+      {"say": "Done with the file."}
+    ]}
+  ]
+}

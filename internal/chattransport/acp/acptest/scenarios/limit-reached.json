@@ -1,0 +1,4 @@
+{
+  "about": "The five-hour limit ends the turn, and the refusal says when it resets. The message after it is answered.",
+  "turns": [{"steps": [{"say": "I begin."}, {"limit": {"resets_in": "45s"}}]}]
+}
