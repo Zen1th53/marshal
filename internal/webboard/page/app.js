@@ -6705,6 +6705,10 @@
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;
     live("down", label || "disconnected");
+    // Nothing is being sent any more, and whether it arrived is not known yet.
+    if ($("feedback")?.textContent === "Sending the action…") {
+      feedback("wait", "The connection was lost while the action was sent. Marshal's answer is asked for as soon as it is back.");
+    }
   }
 
   function onFrame(data, fromRefresh) {
