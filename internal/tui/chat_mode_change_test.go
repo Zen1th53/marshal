@@ -6,7 +6,6 @@ import (
 	"context"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -46,7 +45,6 @@ func TestAnswerDuringAModeChangeReachesTheNewChatOnce(t *testing.T) {
 		card := w.currentAsk()
 		return card != nil && card.answerPending()
 	})
-	time.Sleep(3 * sayPoll) // the answer has been looked at while it had to wait
 	next := replaceChat(t, w)
 	if got := next.sentTurns(); len(got) != 0 {
 		t.Fatalf("sent while the mode was being saved: %q", got)

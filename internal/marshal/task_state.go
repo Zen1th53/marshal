@@ -63,6 +63,7 @@ const (
 	ownerDrop
 	checkedMerge
 	handInView
+	mergeUndone
 )
 
 // HandInSnapshot reconstructs the pre-review state for a command digest.
@@ -72,6 +73,14 @@ func (t Task) HandInSnapshot() Task {
 		_ = setTaskState(&t, HandedIn, nil, handInView)
 	}
 	return t
+}
+
+// UndoMergeAcceptance gives a hand-in back that only the owner's merge order
+// had accepted, when that merge ended before it moved anything. It reports
+// whether the task changed.
+func (in *MergeIntent) UndoMergeAcceptance(task *Task) bool {
+	return in != nil && in.OwnerAccepted && task != nil && task.PlanTaskID == in.Task && task.ResultCommit == in.Result &&
+		task.State == Accepted && setTaskState(task, HandedIn, nil, mergeUndone) == nil
 }
 
 // ApplyCheckedMerge requires the same result and owner authorization as the journal.
@@ -105,7 +114,7 @@ func setTaskState(task *Task, next TaskState, previous *Task, kind taskMoveKind)
 		reset := kind == amendmentReset && knownSource && next == Queued
 		drop := kind == ownerDrop && knownSource && next == Cancelled && task.State != Merged
 		merge := kind == checkedMerge && next == Merged && task.OwnerCheckedMergeEligible()
-		view := kind == handInView && task.State == Accepted && next == HandedIn
+		view := (kind == handInView || kind == mergeUndone) && task.State == Accepted && next == HandedIn
 		if !initial && !restore && !reset && !drop && !merge && !view {
 			return fmt.Errorf("task %s: %w; reload the task before retrying", task.PlanTaskID, err)
 		}

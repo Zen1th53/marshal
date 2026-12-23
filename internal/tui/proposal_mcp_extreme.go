@@ -801,8 +801,12 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 	w.proposalMCP.mu.Lock()
 	var superseded *proposalMCPLease
 	var rebound *proposalMCPRebind
+	var adopt func()
 	defer func() {
 		w.proposalMCP.mu.Unlock()
+		if adopt != nil {
+			adopt()
+		}
 		if superseded != nil {
 			superseded.cleanupOnce.Do(superseded.cleanup)
 		}
@@ -828,6 +832,8 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 		if _, err := w.runtime.OpenLocalControl(context.Background()); err != nil {
 			return
 		}
+		launch, owner, provider := l.id, l.owner, l.provider
+		adopt = func() { w.executionHost.AdoptOwnerQuestion(launch, owner, provider) }
 	}
 
 	superseded, rebound = w.takeRebindSourceLocked(l)

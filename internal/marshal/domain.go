@@ -764,7 +764,10 @@ type MergeIntent struct {
 	// OwnerChecked is set only by an explicit Manual merge of a hand-in
 	// whose own check passed. It binds recovery to that authority.
 	OwnerChecked bool `json:",omitempty"`
-	CheckSkipped bool `json:",omitempty"`
+	// OwnerAccepted: the hand-in was accepted by this merge order alone. A
+	// merge that ends before it moved anything takes the acceptance back.
+	OwnerAccepted bool `json:",omitempty"`
+	CheckSkipped  bool `json:",omitempty"`
 	// ChecksRun: the task's checks were run again on the candidate.
 	ChecksRun bool `json:",omitempty"`
 	// ChecksNotRun says, one line a check, which checks could not run at the

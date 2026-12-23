@@ -38,7 +38,6 @@ func TestGovernedManualBuildOnAHotMachine(t *testing.T) {
 		t.Fatal("a worker started before the approval")
 	}
 	f.approve()
-	warnings = nil
 	_ = f.build("build")
 	if launches != 1 {
 		t.Fatalf("%d workers were started on a hot machine, want 1", launches)

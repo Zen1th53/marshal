@@ -3073,7 +3073,7 @@ features:
         kind: view
     tui:
       - routeOrCommand: /marshal merge
-        anchor: ' waits for the review of '
+        anchor: '" waits for " + boardOrderStep(o)'
         kind: control
 
   - id: manual-chat-freedom
