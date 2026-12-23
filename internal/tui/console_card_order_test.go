@@ -171,7 +171,8 @@ func TestConsoleCardCountsAgree(t *testing.T) {
 	if line := last(); !strings.HasPrefix(c.attention.dock.Pager(), "2 wait for you") || !strings.Contains(line, " 2 waits ") {
 		t.Fatalf("%q, %q", c.attention.dock.Pager(), line)
 	}
-	if a := webboard.FromBoard(w.webBoardFrame()).Console.Attention; a == nil || a.Remaining == nil || *a.Remaining != 1 {
-		t.Fatalf("page %+v", a)
+	f := webboard.FromBoard(w.webBoardFrame())
+	if a := f.Console.Attention; a == nil || a.Remaining == nil || *a.Remaining != 1 || !slices.Equal(f.Inbox.Beside, []string{"The note is done"}) {
+		t.Fatalf("page %+v, %+v", a, f.Inbox)
 	}
 }

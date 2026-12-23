@@ -824,8 +824,10 @@ function others(f, attention, model) {
 }
 
 function waitingRows(f, attention, model) {
-  const rows = (f.inbox?.lines || []).slice(), left = attention.remaining;
-  if (!(left > 0) || new Set(rows).size !== rows.length || rows.some(row => !row)) return [];
+  const rows = (f.inbox?.lines || []).slice(), beside = f.inbox?.beside || [];
+  // Cards without a line in the inbox come after those that have one.
+  const all = rows.concat(beside), left = attention.remaining - beside.length;
+  if (!(attention.remaining > 0) || left < 0 || new Set(all).size !== all.length || all.some(row => !row)) return [];
   const selected = attention.kind === "decision" && f.inbox.selected;
   if (selected && f.inbox.open?.includes(selected)) rows.splice(f.inbox.open.indexOf(selected), 1);
   else if (attention.kind === "inbox") rows.shift();
@@ -836,10 +838,10 @@ function waitingRows(f, attention, model) {
     if (own.length) {
       rows.splice(rows.indexOf(own[0]), 1);
       // The Board can count the card beside its own row.
-      if (rows.length === left - 1) return rows;
+      if (rows.length === left - 1) return rows.concat(beside);
     }
   }
-  return rows.length === left ? rows : [];
+  return rows.length === left ? rows.concat(beside) : [];
 }
 
 // The terminal says what to type for the merge. Here it is a button, and
@@ -886,10 +888,11 @@ function waitingRow(f, line, controller) {
     actions.push({cap: offer.cap, label: "Merge " + offer.task, edit: false,
       run: (shown, payload, trigger) => controller.work(offer.cap, payload, trigger, shown)});
   }
-  const title = "Also waiting on you";
+  const title = "Also waiting on you", lines = [offer.line];
+  if (f.inbox.beside?.includes(line)) lines.push("Answer the first card. This one then takes its place.");
   const identity = JSON.stringify(["row", f.act?.card, line,
     actions.map(a => [a.name, a.label, a.cap && {...a.cap, token: undefined}])]);
-  return {identity, title, lines: [offer.line], editable: [], actions, diffs: []};
+  return {identity, title, lines, editable: [], actions, diffs: []};
 }
 
 // restRow is all that waits when it cannot be told apart from the card.

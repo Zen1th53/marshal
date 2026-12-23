@@ -604,6 +604,11 @@ function styles() {
   assert.match(pager.root.textContent, /choose what is next/);
   pager.button("2 wait for you · 2 of 2").click();
   assert.match(pager.root.textContent, /Allow Write note/);
+  // A finished run has no line in the inbox. It is still one click away.
+  f.inbox = {selected: "write", open: ["write"], lines: ["permission to write"], beside: ["The note is done"]};
+  pager.update(f);
+  pager.button("2 wait for you · 1 of 2").click();
+  assert.match(pager.root.textContent, /The note is done/);
   pager.destroy();
   await keyboard();
   await race();
