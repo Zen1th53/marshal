@@ -380,7 +380,7 @@ func (s *PollingService) noteCodexCardLocked(now time.Time) {
 	if ex := s.codexExhausted[card.key]; ex.candidate != card.Candidate.Label {
 		ex.candidate = card.Candidate.Label
 		s.codexExhausted[card.key] = ex
-		s.noteCodexHomeLocked(codexSwitchQuestion(card.CodexSwitchCard, now))
+		s.noteCodexHomeLocked(codexSwitchQuestion(card.CodexSwitchCard, s.codexNameLocked, now))
 	}
 }
 
@@ -540,20 +540,32 @@ func (s *PollingService) AnswerCodexSwitch(id, candidate string, choice CodexSwi
 	label := card.Account.Label
 	if choice == CodexSwitchWait {
 		s.closeCodexCardLocked(true)
-		s.noteCodexHomeLocked(fmt.Sprintf("You chose to wait. MARSHAL keeps the Codex account %s until its limit resets (%s).", label, QuotaResetClock(card.ResetsAt, now)))
+		s.noteCodexHomeLocked(fmt.Sprintf("You chose to wait. MARSHAL keeps the Codex account %s until its limit resets (%s).", s.codexNameLocked(label), QuotaResetClock(card.ResetsAt, now)))
 	} else {
 		label = s.quotaJobs[next].Label
 		s.useCodexHomeLocked(next)
 		s.codexAutoModel = card.model
-		s.noteCodexHomeLocked(fmt.Sprintf("You switched the Codex account. MARSHAL now uses %s (%d%% left) for the Codex limit and for Codex workers and the Codex planner started from now on; the ones already running keep theirs.", label, card.Candidate.Left))
+		s.noteCodexHomeLocked(fmt.Sprintf("You switched the Codex account. MARSHAL now uses %s (%d%% left) for the Codex limit and for Codex workers and the Codex planner started from now on; the ones already running keep theirs.", s.codexNameLocked(label), card.Candidate.Left))
 	}
 	s.hub.PublishObservation(control.Observation{Quotas: s.quotaSnapshotLocked()})
 	return label, nil
 }
 
-// codexSwitchQuestion is the card as one Activity line. It names both homes
-// by label only and the command that switches.
-func codexSwitchQuestion(card CodexSwitchCard, now time.Time) string {
+// codexNameLocked names a Codex account in a text: its masked email, or the
+// label of its home while the email is unknown.
+func (s *PollingService) codexNameLocked(label string) string {
+	for _, q := range s.quotaSnapshotLocked() {
+		if q.Provider == "codex" && q.Label == label && q.Email != "" {
+			return q.Email
+		}
+	}
+	return label
+}
+
+// codexSwitchQuestion is the card as one Activity line. Only the command that
+// switches names the home.
+func codexSwitchQuestion(card CodexSwitchCard, name func(label string) string, now time.Time) string {
+	account := name(card.Account.Label)
 	reason := "has no limit left"
 	if card.Account.Left > 0 {
 		reason = fmt.Sprintf("has too little limit left to dispatch (%d%% left)", card.Account.Left)
@@ -562,7 +574,7 @@ func codexSwitchQuestion(card CodexSwitchCard, now time.Time) string {
 		reason += " for " + card.Model
 	}
 	return fmt.Sprintf("Codex account %s %s (resets %s). %s has %d%% left. MARSHAL keeps %s until you choose. To switch: /marshal settings %s %s",
-		card.Account.Label, reason, QuotaResetClock(card.ResetsAt, now), card.Candidate.Label, card.Candidate.Left, card.Account.Label, settingscatalog.CodexHomeKey, card.Candidate.Label)
+		account, reason, QuotaResetClock(card.ResetsAt, now), name(card.Candidate.Label), card.Candidate.Left, account, settingscatalog.CodexHomeKey, card.Candidate.Label)
 }
 
 func (s *PollingService) noteCodexHomeLocked(note string) {
