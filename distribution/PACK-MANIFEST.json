@@ -19931,8 +19931,8 @@
     },
     {
       "path": "internal/tui/console_turn_time_drawing_test.go",
-      "sha256": "149e405330b3a0eb4fb2b8ba4ac02328a26f41c847aa649a93becf1046478866",
-      "bytes": 1850
+      "sha256": "b8bc3f1383636b936c237acd1f9555ef5ca8b7352b9783839654e12f4cca4146",
+      "bytes": 1847
     },
     {
       "path": "internal/tui/console_turn_time_edges_test.go",
