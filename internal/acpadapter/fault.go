@@ -20,8 +20,8 @@ var (
 )
 
 // userFault says in the user's words what is wrong with their own setup, or
-// nothing when text does not tell. named means that it names the file or the
-// folder, so no other version of the adapter would do better.
+// nothing when text does not tell. named means that the text is a known one about
+// a file or folder, so no other version of the adapter would do better.
 func (m *Manager) userFault(a Adapter, text string) (what string, named bool) {
 	text = strings.Join(strings.Fields(text), " ")
 	if found := missingFolder.FindStringSubmatch(text); found != nil {
@@ -32,7 +32,7 @@ func (m *Manager) userFault(a Adapter, text string) (what string, named bool) {
 	}
 	for _, file := range settingsFile.FindAllString(text, -1) {
 		if !strings.HasPrefix(file, m.Dir) { // a file of the adapter is not the user's
-			return a.Name + " reports a problem with the file " + oneLine(file), true
+			return a.Name + " reports a problem with the file " + oneLine(file), false
 		}
 	}
 	if providerEnded.MatchString(text) {

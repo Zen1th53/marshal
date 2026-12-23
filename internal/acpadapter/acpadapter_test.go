@@ -697,7 +697,7 @@ func TestUserFaultWords(t *testing.T) {
 		"Codex process has exited with code 101: panicked":                   "Codex itself did not start",
 		"Internal error": "",
 	} {
-		if got, _ := w.userFault(table[1], text); got != want {
+		if got, named := w.userFault(table[1], text); got != want || named { // a guess: another version is still worth a try
 			t.Errorf("%q gives %q", text, got)
 		}
 	}
