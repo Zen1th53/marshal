@@ -1,4 +1,4 @@
-╭─ ACTIONS  type to search all 51 ─────────────────────────────────────╮|
+╭─ ACTIONS  type to search all 50 ─────────────────────────────────────╮|
 │ > _                                                                  │|
 ├──────────────────────────────────────────────────────────────────────┤|
 │ ▶ Enter   open the Marshal chat                                      │|
@@ -6,5 +6,5 @@
 │   s       say to the Marshal                                         │|
 │   Ctrl+X  Stop                                                       │|
 │   q       quit                                                       │|
-│   46 more · type a word, e.g. "retry", "approve", "telemetry"        │|
+│   45 more · type a word, e.g. "retry", "approve", "telemetry"        │|
 ╰─ Enter run · ↑↓ choose · type to filter · Esc close ─────────────────╯|
