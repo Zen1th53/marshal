@@ -3411,8 +3411,8 @@
     },
     {
       "path": "internal/app/host_session_history.go",
-      "sha256": "26d059ba927892d0eeaa6e5f3e216d97303172ffd1c05aa36f76875f46e90502",
-      "bytes": 22284
+      "sha256": "0b7f5573fbc3c0cba2e52bbfa39bb8a724c80a78c19c81bea25635c10f41120c",
+      "bytes": 22546
     },
     {
       "path": "internal/app/host_session_history_test.go",
@@ -17016,13 +17016,13 @@
     },
     {
       "path": "internal/store/project_contract_history_extreme.go",
-      "sha256": "6c75bb050f72a045b4df437852edb463af3b26b8290d1e6bf532cc8c01bdf88c",
-      "bytes": 3792
+      "sha256": "6b8b7676ceba438939878cdae73db6d82f4684bfaba226224eadd04b6fed7a53",
+      "bytes": 4442
     },
     {
       "path": "internal/store/project_contract_history_extreme_test.go",
-      "sha256": "ffca6f47d8367950d984bf179db5a4d0cddaffdf2730dc2e0cb106bef0aa3fb1",
-      "bytes": 3621
+      "sha256": "ff9fbf1bc1f6d0a82cbb8e432828e3b14ecab0cebbdf593c9a87bd0f85babc67",
+      "bytes": 5033
     },
     {
       "path": "internal/store/project_contract_instruction_extreme.go",
