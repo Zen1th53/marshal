@@ -389,10 +389,13 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 		return refused("That action is not on the card. Refresh the page."), false, 0
 	}
 	if a.Choice == "pause/stop" {
-		if f.Paused.Kind != "safety" {
+		if f.Paused.Kind != "safety" && f.Paused.Kind != pauseRework {
 			return refused("Use Stop in the toolbar."), false, 0
 		}
 		if !a.Confirmed {
+			if f.Paused.Kind == pauseRework {
+				return refused("Confirm that you want to stop."), false, 0
+			}
 			return refused("Confirm the safety decision to stop at this limit."), false, 0
 		}
 	}
@@ -402,6 +405,12 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	z, ok := w.v2PauseNow(boardNow())
 	if !ok {
 		return staleCard("The paused card closed. Refresh the page."), false, 0
+	}
+	if f.Paused.Kind == pauseRework && (z.card.Kind != pauseRework || f.Paused.Revision != z.enter.binding) {
+		return staleCard("The rework pause changed. Refresh the page."), false, 0
+	}
+	if a.Choice == "pause/change" {
+		return webboard.Result{Status: "done", Text: "Tell the Marshal what to change."}, false, 0
 	}
 	if a.Choice == "pause/drop-task" {
 		shown := f.Paused.Actions[index]
@@ -436,13 +445,13 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if (a.Choice == "pause/continue" || a.Choice == "pause/keep") && (f.Paused.Binding != z.card.Binding || f.Paused.Revision != z.enter.binding) {
 		return staleCard("The paused card changed. Refresh the page."), false, 0
 	}
-	if a.Choice == "pause/continue" && z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady {
+	if a.Choice == "pause/continue" && z.card.Kind != pauseRework && z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady {
 		return webboard.Result{Status: "done", Text: "Tell the Marshal what to change."}, false, 0
 	}
 	if finalContinue && z.enter.action != marshal.PauseResume {
 		return refused(firstSet(z.enter.next, z.card.Cause)), false, 0
 	}
-	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait && (z.enter.action != marshal.PauseUsePlan || z.card.AmendedPlanReady) {
+	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait {
 		if err := w.marshalSession().busyErrorIfBusy("paused_enter"); err != nil {
 			return refusedErr(err), false, 0
 		}

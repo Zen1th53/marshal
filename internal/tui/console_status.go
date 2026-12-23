@@ -590,6 +590,12 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				v.hit(boardHit{kind: hitToolReason, id: a.dock.Target().Revision,
 					row: conversationEnd(lines) + len(a.warning) + row - 1, x0: 4, x1: home.Cols - 2})
 			}
+			if !status.Open && !asking && len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				for _, hit := range a.dock.ReworkRows() {
+					v.hit(boardHit{row: start + hit.Row, x0: 4, x1: 4 + hit.Width, kind: hitRework, id: a.drawn.Revision + ":" + hit.Key})
+				}
+			}
 			lines = afterConversation(lines, card)
 		}
 		if len(card) == 0 {

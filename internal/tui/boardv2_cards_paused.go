@@ -57,6 +57,7 @@ type v2Pause struct {
 	target        string
 	deliverAnyway bool
 	dropTask      string
+	draft         *vm.PlanPreview
 	tasks         []marshal.Task
 }
 
@@ -147,8 +148,8 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 		return v2Pause{}, false
 	}
 	run := p.run
-	if amendedPlanAwaitsResume(p) {
-		// Process 04 can approve the draft before the paused run binds it.
+	if amendedPlanAwaitsResume(p) || reworkDraft(run) {
+		// A paused run still needs an answer while its amendment is being reviewed.
 		v.board.Run.State = marshal.AwaitingUser
 	}
 	stop, ok := v.stopNotice()
@@ -373,10 +374,14 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 		}
 	}
 	if z.dropTask != "" {
-		if !c.AmendedPlanReady {
-			c.Title = "Paused · rework limit"
+		if run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+			w.reworkCard(p, &z, &c)
+		} else {
+			if !c.AmendedPlanReady {
+				c.Title = "Paused · rework limit"
+			}
+			c.Actions = append(c.Actions, vm.Key{Key: "k", Label: "Drop task " + cleanBoard(z.dropTask) + " and revise the plan"})
 		}
-		c.Actions = append(c.Actions, vm.Key{Key: "k", Label: "Drop task " + cleanBoard(z.dropTask) + " and revise the plan"})
 	}
 	c.Actions = append(c.Actions, vm.Key{Key: "x", Label: "Stop"})
 	z.card = c

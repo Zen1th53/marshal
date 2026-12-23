@@ -534,6 +534,11 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 		} else {
 			w.memoryAnswer(text, false)
 		}
+	case "pause/change":
+		if z.card.Kind != pauseRework {
+			return false
+		}
+		w.openSay()
 	case "pause/continue":
 		// The Web's press has no owner in its context yet, the terminal's has.
 		if owner, err := w.manualOwner(ctx); err == nil {
@@ -550,6 +555,8 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	case "pause/details":
 		if z.detail == "" {
 			w.memoryAnswer("No raw error was recorded for this stop.", false)
+		} else if z.card.Kind == pauseRework {
+			w.memoryAnswer(z.detail, false)
 		} else {
 			w.memoryAnswer("Raw error: "+z.detail, true)
 		}
@@ -588,6 +595,15 @@ func (w *Workspace) actOnPause(ctx context.Context, z v2Pause) {
 	if z.wait {
 		w.armQuotaResume(context.Background(), z.until)
 		w.memoryAnswer("No provider has limit left yet: the run resumes as soon as one has, the work stays saved.", false)
+		return
+	}
+	if z.needsReworkPlan() {
+		text, err := w.continueRework(ctx, z)
+		if err != nil {
+			w.setOutput(err.Error(), true)
+		} else {
+			w.setOutput(text, false)
+		}
 		return
 	}
 	w.actOnStop(pauseContinueContext(ctx, z), z.enter)

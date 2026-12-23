@@ -24,19 +24,19 @@ func TestDecisionReminderIsHiddenFromTheOwnersChat(t *testing.T) {
 }
 
 // Trial: a request the Marshal refused was written to its inbox as the
-// owner's "operator popup decision: declined" though the owner declined
+// owner's "operator decision: declined" though the owner declined
 // nothing. Only the owner's own decline says "declined".
 func TestMarshalRefusalIsNotRecordedAsTheOwnersDecline(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-decline-notice", false)
 	req := permission.Request{Kind: "marshal-command", Object: "/marshal settings control strict", Who: "Marshal", ProposalID: "setting"}
 	w.marshalProposalDecisionNotice(req, false, nil, "marshal")
 	raw, _ := os.ReadFile(inboxPath(rt.ProjectRoot(), "marshal"))
-	if strings.Contains(string(raw), "declined") || strings.Contains(string(raw), "operator popup decision") || !strings.Contains(string(raw), "not an owner decision") {
+	if strings.Contains(string(raw), "declined") || strings.Contains(string(raw), "operator decision") || !strings.Contains(string(raw), "not an owner decision") {
 		t.Fatalf("the Marshal's refusal reads as the owner's: %s", raw)
 	}
 	w.marshalProposalDecisionNotice(req, false, nil, "owner")
 	raw, _ = os.ReadFile(inboxPath(rt.ProjectRoot(), "marshal"))
-	if !strings.Contains(string(raw), "operator popup decision\n\ndeclined: /marshal settings control strict") {
+	if !strings.Contains(string(raw), "operator decision\n\ndeclined: /marshal settings control strict") {
 		t.Fatalf("the owner's decline is missing: %s", raw)
 	}
 }

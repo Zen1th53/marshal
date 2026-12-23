@@ -530,7 +530,23 @@ const cases = {
     assert.equal(b.posts[0].choice, "pause/keep");
     assert.equal(b.posts[0].cardRevision, keep.act.card);
 
-    // The run's Stop asks first and carries the revision that was shown.
+    for (const [label, choice] of [["Approve amended plan and resume", "continue"], ["Tell the Marshal what to change", "change"], ["Full reason", "details"]]) {
+      b = board();
+      s = shell(b, pauseFrame("rework", [{key: "y", label: "Approve amended plan and resume"},
+        {key: "t", label: "Tell the Marshal what to change"}, {key: "k", label: "Drop task"},
+        {key: "d", label: "Full reason"}, {key: "x", label: "Stop"}],
+        "pause/continue/", "pause/change/", "pause/drop-task/", "pause/details/", "pause/stop/"));
+      b.context.reply = () => b.response(200, {status: "done", text: "Missing examples."});
+      s.button("Drop task");
+      s.button("Stop");
+      s.button(label).click();
+      await flush();
+      assert.deepEqual(b.posts.map(p => [p.choice, p.cardRevision]), [["pause/" + choice, "card-1"]]);
+      assert.equal(b.context.composed || 0, choice === "change" ? 1 : 0);
+    }
+
+    // A refused final check has two ways out: its own choice and the run's Stop,
+    // which asks first and carries the revision that was shown.
     const stopRun = {op: "run/stop", target: {kind: "run", id: "session"}, revision: 4, runId: "session", attemptId: "board-work-control", token: "stop-token"};
     const refusedCheck = () => {
       const f = pauseFrame("final_check", [{key: "y", label: "deliver anyway"}, {key: "x", label: "stop"}], "pause/continue/");

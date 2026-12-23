@@ -4,14 +4,16 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
-// The Console takes a click on the mode or a recovery answer directly.
-// An inbox action still opens the same confirmation its key opens.
+// The Console takes a click on the mode, a recovery answer or an action of the
+// rework card directly. An inbox action still opens the same confirmation its
+// key opens.
 
 // boardHitKind is what a click on a region reaches.
 type boardHitKind string
@@ -19,6 +21,7 @@ type boardHitKind string
 const (
 	hitConsoleAnswer boardHitKind = "console-answer"
 	hitConsoleMode   boardHitKind = "console-mode"
+	hitRework        boardHitKind = "rework"
 	hitTask          boardHitKind = "task"  // a task row: select, then inspect
 	hitLane          boardHitKind = "lane"  // a lane row or chip: focus, then show
 	hitChip          boardHitKind = "chip"  // a header chip: its view
@@ -167,6 +170,16 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 				w.consoleTakeKeys(ctx, c)
 				c.focused = true
 				w.requestRepaint()
+			}
+		}
+		return true
+	}
+	if ok && h.kind == hitRework {
+		if c := w.homeConsoleStatus(); c != nil && c == w.consoleMount && w.consoleShownFree() {
+			a := &c.attention
+			if key, ok := strings.CutPrefix(h.id, a.drawn.Revision+":"); ok {
+				a.event = event
+				a.dock.ClickRework(a.drawn, key)
 			}
 		}
 		return true
