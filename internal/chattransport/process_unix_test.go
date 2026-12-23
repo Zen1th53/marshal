@@ -94,7 +94,9 @@ func TestProviderEndIsSeenDespiteHeldOutput(t *testing.T) {
 // Wait does not take away what was written before the end, however late it is
 // read.
 func TestWaitKeepsTheOutput(t *testing.T) {
-	p := startProcess(t, t.TempDir(), "/bin/sh", "-c", `i=0; while [ $i -lt 1500 ]; do echo "output line $i"; i=$((i+1)); done; echo why >&2; exit 3`)
+	// The process ends before anyone reads, so all of it has to fit into the
+	// pipe. Linux gives a user who has many of them pipes of one page only.
+	p := startProcess(t, t.TempDir(), "/bin/sh", "-c", `i=0; while [ $i -lt 200 ]; do echo "output line $i"; i=$((i+1)); done; echo why >&2; exit 3`)
 	err := p.Wait()
 	var exit *exec.ExitError
 	if !errors.As(err, &exit) || exit.ExitCode() != 3 || !strings.HasSuffix(err.Error(), ": why") {
@@ -102,7 +104,7 @@ func TestWaitKeepsTheOutput(t *testing.T) {
 	}
 	time.Sleep(2 * outputQuiet)
 	var out strings.Builder
-	small := make([]byte, 4096)
+	small := make([]byte, 1000)
 	for {
 		n, err := p.Stdout().Read(small)
 		out.Write(small[:n])
@@ -114,7 +116,7 @@ func TestWaitKeepsTheOutput(t *testing.T) {
 		}
 		time.Sleep(outputQuiet + 50*time.Millisecond) // a reader slower than the quiet period
 	}
-	if got := out.String(); strings.Count(got, "\n") != 1500 || !strings.HasSuffix(got, "output line 1499\n") {
+	if got := out.String(); strings.Count(got, "\n") != 200 || !strings.HasSuffix(got, "output line 199\n") {
 		t.Errorf("%d lines, end %q", strings.Count(got, "\n"), got[max(0, len(got)-40):])
 	}
 	if n, err := p.Stdout().Read(small); n != 0 || err != io.EOF {
@@ -139,12 +141,13 @@ func TestLateReaderGetsTheWholeOutput(t *testing.T) {
 		return o, w
 	}
 	o, w := open()
-	text := strings.Repeat("0123456789abcde\n", 1000)
+	// Written before the first read, so it has to fit into a pipe of one page.
+	text := strings.Repeat("0123456789abcde\n", 250)
 	if _, err := w.WriteString(text); err != nil {
 		t.Fatal(err)
 	}
 	var got strings.Builder
-	small := make([]byte, 1000)
+	small := make([]byte, 250)
 	for {
 		n, err := o.Read(small)
 		got.Write(small[:n])
