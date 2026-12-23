@@ -174,7 +174,11 @@ func (a *Attention) body(width int) []threadRow {
 		case vm.ToneInfo:
 			tone = threadAccent
 		}
-		add(strings.TrimSpace(strings.Join([]string{line.Label, line.Text, line.Note}, " ")), tone)
+		label := line.Label
+		if label == "After Accept" {
+			label = "" // its text says so itself: "Accept lets the Marshal …"
+		}
+		add(strings.TrimSpace(strings.Join([]string{label, line.Text, line.Note}, " ")), tone)
 	}
 	if d.Plan != nil {
 		for _, task := range d.Plan.Tasks {
