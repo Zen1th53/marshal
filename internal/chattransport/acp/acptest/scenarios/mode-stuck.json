@@ -1,0 +1,4 @@
+{
+  "about": "The agent takes a choice of the mode and keeps its own.",
+  "mode": {"stuck": true}
+}

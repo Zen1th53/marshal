@@ -1,0 +1,4 @@
+{
+  "about": "The agent ends instead of greeting.",
+  "on": {"initialize": {"crash": "Error: Cannot find module './lib.js'"}}
+}

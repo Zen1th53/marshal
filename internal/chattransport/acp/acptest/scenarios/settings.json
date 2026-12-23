@@ -1,0 +1,9 @@
+{
+  "about": "Each answer names the model, the thinking level, the mode and the Codex home in use.",
+  "turns": [
+    {"steps": [{"say": "model={model} level={level} mode={mode} home={home}"}]},
+    {"steps": [{"say": "model={model} level={level} mode={mode} home={home}"}]},
+    {"steps": [{"say": "model={model} level={level} mode={mode} home={home}"}]},
+    {"steps": [{"say": "model={model} level={level} mode={mode} home={home}"}]}
+  ]
+}
