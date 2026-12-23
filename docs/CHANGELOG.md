@@ -35,6 +35,11 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - In the terminal, `Ctrl+K` opens a short list of functions and `?` a short list of keys. Typing in `Ctrl+K` still finds every command, and `/help all` lists every key.
 - A card that waits for you stands right after the last message, in the terminal and on the Web, and shows its answers while you type.
 - The terminal uses the same colours as the Web Console when it supports 24-bit colour.
+- `/marshal continue` does the same as `/marshal resume`. When the work is finished and only waits for `/marshal close`, it says so and changes nothing.
+- Saving a setting at its present value makes it your choice, and Undo returns to the default where the default was in force. `/marshal settings console-display reset` puts the status line back to its default.
+- An installed engine without an account reads "not signed in".
+- The architecture review has one row of controls. `?` shows how to move around the drawing and what the signs mean, and **More** holds the switches that are used rarely, the overview map among them.
+- Settings in the Web Console starts with what is changed most: who builds, who reviews, how many at once, the checks, the commands allowed without a question and the work mode.
 
 ### Added
 
@@ -91,6 +96,14 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - In the terminal, `d` opens the changes of an order in a frame of their own, beside the conversation when the window has 100 columns or more.
 - When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine. Nothing changes until you choose.
 - When a Manual run is delivered in the default edition, a card says so until you mark it as seen.
+- A Claude conversation can be copied (`/claude fork <id>`, `/sessions copy`) and taken back to an earlier message (`/sessions back`). The first conversation stays as it is, and files are not changed. It needs Claude Code 2.0.73 or newer.
+- When Codex asks you something with choices, the question is a card in the terminal and on the Web. Your choice or your own words reach Codex at once.
+- Codex workers can use Marshal's project knowledge and show their to-do list on the Board.
+- The Web Console changes the Marshal's model and effort without leaving the conversation, and **Go back…** under **Conversations** goes on from before an earlier message where the provider offers it.
+- On the Web, the Host page shows how much memory and disk is in use, a component of the architecture names the goal that changed it last, and a task shows all its earlier reviews.
+- On the Web, Settings chooses the Codex account for new Codex work.
+- The Web has buttons for the final check and the delivery after the last merge, and in Manual **Stop running work** while a worker works.
+- In the terminal Console, `@` lists project files and `?` lists the keys as soon as you type them on the empty line.
 
 ### Fixed
 
@@ -171,6 +184,26 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - A worker that waits because its provider refused the sign-in is announced while it still runs.
 - Waiting for a provider's limit stays on when you stop it and start it again at once.
 - A line you type while no engine is installed stays in the message line, and Marshal says why it was not sent.
+- **Stop** also ends a review that runs. **Continue** has the work reviewed again.
+- In Auto, **Continue** on the Web after a Stop goes on to the review and the delivery.
+- A question of the Marshal survives a restart: your answer opens the conversation again if needed and arrives once.
+- After a crash, `/continue` takes on the Auto run that was cut off. A build you stopped still says so after a restart.
+- A key never answers a card that lies under an open box: the first press shows the card.
+- When you refuse a request and give a reason on the terminal Board, the reason reaches Codex, OpenCode and Antigravity with your next message.
+- Marshal recognises more forms of a reached limit from Claude, Antigravity and OpenCode, and waits until the time they name.
+- An architecture you accept before the plan is written no longer makes Marshal refuse that plan, and a second goal starts at its own requirements.
+- When the background Marshal ends in the middle of a command, the window says that it is not known whether it was done.
+- Text you type while Marshal is still opening, or while a new conversation opens, is kept.
+- A project you moved opens with its conversation; the provider gets the earlier turns with your next message.
+- `Page Up`, `Page Down` and the wheel scroll the conversation while you type.
+- The provider's own commands and the lists of models, levels and modes work from every message line of the terminal Console.
+- A question that waits for you is on the Board's top line, also after a delivery.
+- Marshal says why a build failed or ran out of time, also after a restart, and quotes the point in the worker's answer that names the reason.
+- On the Web, a card that waits for you is in full view above the message box, on a phone and a laptop too, and the page itself no longer scrolls with the conversation.
+- On the Web, a returned task says why it was sent back, and the browser's Back returns to the view you came from.
+- Package names with versions and ordinary words such as "key: value" are no longer hidden in a conversation.
+- Marshal finds browsers in your own Applications folder and passes over one that may not open local pages.
+- A machine without Git is told so, with the command that installs it.
 
 ### Governed edition
 
@@ -188,6 +221,10 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - Governed edition: Home and the guide no longer mention chat orders or merging before a review, which that edition does not have.
 - Governed edition: the question about using a sign-in comes to the front and can be answered in the Console. Marshal does not ask the same question again by itself.
 - Governed edition: Claude workers show the model's speed, also in results saved before Marshal was closed.
+- Governed edition: workers of Claude Code, OpenCode and Codex get the rules against `sudo` and `doas` too.
+- Governed edition: a written plan asks for your approval in the terminal.
+- Governed edition: `/marshal continue` is no longer read as a new goal, so a finished run can still be delivered.
+- Governed edition: Marshal says why Antigravity cannot be the Marshal and why OpenCode's own sign-in cannot be used, and what to choose.
 
 ### Known limits
 
