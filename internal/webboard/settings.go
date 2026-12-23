@@ -116,6 +116,24 @@ func (c *SettingsConfig) readState(ctx context.Context) SettingsState {
 	return c.Source()
 }
 
+type settingsWaitKey struct{}
+
+// A frame is painted again soon, so a slow read of the settings is cut short.
+// An owner's change waits for it: on a busy disk the actions that were cut off
+// would look as if the change was no longer offered.
+const (
+	readSettingsWait   = 250 * time.Millisecond
+	changeSettingsWait = 3 * time.Second
+)
+
+// SettingsReadWait is how long a SettingsConfig.SourceContext may take under ctx.
+func SettingsReadWait(ctx context.Context) time.Duration {
+	if wait, ok := ctx.Value(settingsWaitKey{}).(time.Duration); ok {
+		return wait
+	}
+	return readSettingsWait
+}
+
 // Admission tracks the session fence separately from the last store that
 // could have run Console work. Keep that store across failed recoveries
 // and further replacements until its pending outcomes are resolved.
@@ -447,7 +465,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	}
 	digest := commandDigest(c)
 	readAuthority := func(ctx context.Context) (SettingsState, uint64) {
-		state, generation := s.readSettingsAuthority(ctx, config)
+		state, generation := s.readSettingsAuthority(context.WithValue(ctx, settingsWaitKey{}, changeSettingsWait), config)
 		if c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey && state.consolePath != "" {
 			state.attachConsole(readConsoleSettings(state.consolePath), s.sink != nil)
 		}
@@ -498,6 +516,11 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		}
 	}
 	claims, ok := s.readClaims(req.Token)
+	if ok && state.Capabilities == nil && !s.commandEligible(state, c, claims) {
+		// The read was cut off, which says nothing about the change.
+		s.refuseAction(w, q, 503, "Marshal could not read the settings in time. Nothing was changed; try again.")
+		return
+	}
 	if !ok || !s.commandEligible(state, c, claims) {
 		s.refuseAction(w, q, 409, "The settings or session changed; refresh the page.")
 		return
@@ -592,6 +615,10 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 				config.CurrentStore != nil && config.CurrentStore() != journal
 			if replaced || !s.settingsAuthorityCurrent(config, generation) || !s.commandEligible(state, c, claims) {
 				s.actMu.Unlock()
+				if !replaced && state.Capabilities == nil {
+					_, _ = journal.RefuseWebSetting(context.Background(), i, "writer_refused")
+					return Result{Status: "refused", Text: "Marshal could not read the settings in time. Nothing was changed; try again."}
+				}
 				_, _ = journal.RefuseWebSetting(context.Background(), i, "authority_changed")
 				return Result{Status: "refused", Text: "Settings authority changed before the change started."}
 			}

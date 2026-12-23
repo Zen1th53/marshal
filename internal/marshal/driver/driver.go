@@ -539,7 +539,10 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 	}
 	// Never killed halfway: Git would leave an entry it calls locked, which
 	// neither a removal nor a later prune takes out of the repository.
-	if _, err := git(context.WithoutCancel(ctx), wt, "worktree", "add", "--detach", checkout, result); err != nil {
+	if err := hostgit.AwaitRegistrations(ctx, func() error {
+		_, err := git(context.WithoutCancel(ctx), wt, "worktree", "add", "--detach", checkout, result)
+		return err
+	}); err != nil {
 		return marshal.CommandRecord{Command: command, ExitCode: -1, Output: "prepare check checkout: " + err.Error()}
 	}
 	defer func() { _, _ = git(context.WithoutCancel(ctx), wt, "worktree", "remove", "--force", checkout) }()

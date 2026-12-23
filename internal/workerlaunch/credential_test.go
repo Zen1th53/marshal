@@ -11,6 +11,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestScrubOperatorAuthority(t *testing.T) {
@@ -63,7 +65,7 @@ func TestUnsafeCredentialRefused(t *testing.T) {
 }
 
 func TestConnectedBrokerDescriptorsRefused(t *testing.T) {
-	directory := credentialDirectory(t)
+	directory := tmuxshim.SocketDir(t)
 	listener, err := net.Listen("unix", filepath.Join(directory, "broker.sock"))
 	if err != nil {
 		t.Fatal(err)

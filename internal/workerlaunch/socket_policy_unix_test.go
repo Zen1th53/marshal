@@ -8,6 +8,8 @@ import (
 	"os/exec"
 	"path/filepath"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestWorkerCannotDelegateToUnselectedHostTmux(t *testing.T) {
@@ -19,7 +21,7 @@ func TestWorkerCannotConnectToArbitraryHostSocket(t *testing.T) {
 	// No tmux environment variable identifies this directory to the launcher.
 	t.Setenv("TMUX", "")
 	t.Setenv("TMUX_TMPDIR", "")
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(tmuxshim.SocketDir(t), "broker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -40,7 +42,7 @@ func TestWorkerCannotConnectToArbitraryHostSocket(t *testing.T) {
 		t.Fatalf("worker reached arbitrary host socket: %s %v", output, err)
 	}
 	// A host rename must not turn a forbidden socket into an allowed one.
-	moved := filepath.Join(t.TempDir(), "moved.sock")
+	moved := filepath.Join(tmuxshim.SocketDir(t), "moved.sock")
 	if err := os.Rename(socket, moved); err != nil {
 		t.Fatal(err)
 	}
@@ -56,7 +58,7 @@ func TestWorkerSocketAllowlist(t *testing.T) {
 	if _, err := EnsureOperator(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	socket := filepath.Join(t.TempDir(), "worker.sock")
+	socket := filepath.Join(tmuxshim.SocketDir(t), "worker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
