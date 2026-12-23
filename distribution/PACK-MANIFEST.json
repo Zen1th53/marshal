@@ -23986,8 +23986,8 @@
     },
     {
       "path": "internal/tui/window_leaves_test.go",
-      "sha256": "d019e3ef3c63c802fa40dbb6b2fec2fa36de6a7b2bdf4c3879f7c03323b3580d",
-      "bytes": 11950
+      "sha256": "c6107542a6ffb0bed6038349ad8549d3bde5d43bdfe2c38d328826637e612c77",
+      "bytes": 12010
     },
     {
       "path": "internal/tui/work_mode_chat_test.go",
