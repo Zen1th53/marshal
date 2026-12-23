@@ -368,7 +368,7 @@ body.is-down main { opacity: 1; }
   .bar { --bar-fill:calc(attr(aria-valuenow type(<number>), 0) / 100); }
   .bar > span { width:100% !important; transform-origin:left; transform:scaleX(var(--bar-fill)); }
   @media (prefers-reduced-motion: no-preference) {
-    .bar[aria-valuenow] > span { transition:transform 400ms var(--motion-ease); }
+    .bar[aria-valuenow] > span { transition:transform var(--motion-panel) var(--motion-ease); }
   }
 }
 
@@ -439,7 +439,7 @@ body.ar-full .side { display: none; }
 .aw-zoombar button {min-width:36px; min-height:32px; padding:0 8px; border:0; background:none; color:var(--text); font:13px var(--sans); border-radius:var(--radius-sm); cursor:pointer;}
 .aw-zoombar button:hover {background:var(--panel-2);}
 .aw-zoom-level {min-width:44px; text-align:center; font:11px var(--mono); color:var(--muted);}
-.aw-edge, .aw-target {transition:opacity .15s;}
+.aw-edge, .aw-target {transition:opacity var(--motion-base) var(--motion-ease);}
 .aw-filter-edges .aw-edge:not(.aw-lit), .aw-filter-edges .aw-pill:not(.aw-lit) {display:none;}
 .aw-focusing .aw-target:not(.aw-lit):not(.aw-zone), .aw-focusing .aw-edge:not(.aw-lit) {opacity:.22;}
 .aw-target.aw-chosen .aw-block, .aw-target.aw-chosen .aw-edge-pill {stroke:var(--focus); stroke-width:2.6;}
@@ -742,7 +742,7 @@ body.ar-full .side { display: none; }
 .seg.wide button { flex: 1 1 auto; min-height: var(--ctl); font-size: 13px; padding: 0 var(--space-3); }
 .seg.wide button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .switch { position: relative; width: 46px; min-width: 46px; height: 26px; min-height: 26px; padding: 0; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line-2); }
-.switch .knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: transform .12s; }
+.switch .knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: transform var(--motion-fast) var(--motion-ease); }
 .switch[aria-checked="true"] { background: var(--accent-bg); border-color: var(--accent-line); }
 .switch[aria-checked="true"] .knob { transform: translateX(20px); background: var(--accent); }
 .switch-word { font-weight: 500; }

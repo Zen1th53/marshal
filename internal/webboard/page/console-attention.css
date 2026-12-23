@@ -137,9 +137,28 @@
 .ca-code span { display: block; padding: 0 12px; }
 .ca-face:focus-visible, .ca-face :focus-visible { outline: 2px solid var(--ca-accent); outline-offset: 2px; }
 .ca-files button:focus-visible { outline-offset: -2px; }
+/* On a laptop's short window the card's title and answers both stay in sight. */
+@media (max-height: 800px) { .ca-code { max-height: 36vh; } }
 @media (pointer: coarse), (max-width: 640px) {
   .ca-face textarea { flex-basis: 100%; font-size: 16px; }
   .ca-code { max-height: 30vh; }
+}
+
+/* Where the column is longer than the window, it opens at its end: the whole
+   card stays in sight above the message box, also while its reason grows.
+   The conversation starts from the room it needs at least and takes what is left. */
+#console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
+#console-shell .console-scroll:has(#console-attention .ca-card) .console-column { flex: 1 0 auto; }
+#console-shell .console-scroll:has(#console-attention .ca-card) .ct-viewport:has(.ct-list > li) {
+  flex: 1 0 var(--ca-read);
+  min-height: 0;
+  max-height: max-content;
+}
+/* A phone keeps room to read next to the card, more in Auto, where the goal
+   above it fills the first screen anyway. */
+@media (max-width: 640px) {
+  #console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(10rem, 24dvh); }
+  #console-shell .console-scroll:has(#console-attention .ca-card):has(.console-auto:not([hidden])) { --ca-read: 36dvh; }
 }
 
 /* A new card rises into place. A gone one is a picture over the slot, so the
