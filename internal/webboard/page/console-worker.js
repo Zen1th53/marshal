@@ -226,7 +226,8 @@ export function outcome(task, reviewing) {
   if (task.state === "building") return reviewing ? ["back", "Sent back" + (note ? " · " + note : "")] : null;
   if (reviewing) return ["done", "Reviewed" + (note ? " · " + note : "")];
   if (last === "interrupted" || /interrupted/.test(task.note)) return ["stopped", "Interrupted" + (note && note !== "interrupted" ? " · " + note : "")];
-  if (last === "stopped" || /^stopped/.test(task.note)) return ["stopped", "Stopped"];
+  if (/^stopped/.test(last) || /^stopped/.test(task.note)) return ["stopped", "Stopped"];
+  if (last === "timed out") return ["failed", note || "Out of time"];
   if (last === "failed" || /fail|does not compile/.test(task.note)) return ["failed", note || "Failed"];
   return task.state === "failed" ? ["failed", note || "Failed"] : ["back", note || "Waits again"];
 }

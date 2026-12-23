@@ -160,7 +160,13 @@ function page(server) {
   const trigger = new Element('button'), composer = new Element('textarea');
   shell.hidden = false;
   shell.append(host, trigger, composer);
-  return {page: context.page, context, document, host, trigger, composer, reads, timers,
+  // The page's own modules, as the browser would import them.
+  const load = async file => {
+    if (file === '/console-worker.js') return {open() {}};
+    const source = fs.readFileSync('page' + file, 'utf8'), names = [...source.matchAll(/^export function (\w+)/gm)].map(m => m[1]);
+    return vm.runInContext('(() => {' + source.replace(/^export /gm, '') + ';return {' + names + '};})()', context);
+  };
+  return {page: context.page, load, context, document, host, trigger, composer, reads, timers,
     holdReads() { let release; hold = {promise: new Promise(r => { release = r; })}; return () => { hold = null; release(); }; }};
 }
 
@@ -181,7 +187,7 @@ async function mount(server) {
   assert.ok(p.page.frame(), 'the page read the Board frame');
   const api = await moduleReady;
   const routes = [], closed = [];
-  const view = api.mountConsoleRunsAdapter(p.host, {createConsoleRuns: p.context.createConsoleRuns, evGet: p.page.evGet,
+  const view = api.mountConsoleRunsAdapter(p.host, {createConsoleRuns: parts => p.context.createConsoleRuns({...parts, load: p.load}), evGet: p.page.evGet,
     showTask: (hash, id) => routes.push([hash, id]), closed: () => closed.push(true)});
   p.context.drawConsole = (f, state) => view.update(f, state);
   view.update(p.page.frame());
@@ -197,7 +203,7 @@ const scenarios = {
     const p = await mount(servers[0]);
     assert.equal(p.api.runFromFrame(p.page.frame()), 'run-a', 'the stop control names the session, not the run');
     assert.deepEqual(p.reads, [], 'nothing is read while the sheet is closed');
-    assert.equal(await p.view.open(p.trigger), true);
+    assert.equal(await p.view.open(p.trigger, {task: 'T1'}), true);
     await until(() => p.text().includes('go test — not run'), 'details');
     assert.deepEqual(p.reads, ['/api/details?run=run-a']);
     assert.equal(p.sheet.getAttribute('aria-label'), 'Runs');
@@ -207,14 +213,14 @@ const scenarios = {
 
     // The reviewed diff, page by page.
     p.button('Open diff').click();
-    await until(() => p.text().includes('+first page'), 'first page');
-    p.button('Next page').click();
-    await until(() => p.text().includes('+second page'), 'second page');
-    assert.equal(p.button('Next page'), undefined);
+    await until(() => p.text().includes('first page'), 'first page');
+    p.button('Next files').click();
+    await until(() => p.text().includes('second page'), 'second page');
+    assert.equal(p.button('Next files'), undefined);
     // A new result makes the pages stale: refused by the Board, not kept.
     await move('commit=c2');
-    p.button('Previous page').click();
-    await until(() => p.text().includes('Diff changed'), 'stale page');
+    p.button('Previous files').click();
+    await until(() => !/first page|second page/.test(p.text()), 'stale page');
     assert.doesNotMatch(p.text(), /first page|second page/);
 
     // An earlier run's task has its own address and only its own facts.
@@ -222,7 +228,7 @@ const scenarios = {
     assert.deepEqual(p.routes.at(-1), ['#work/old%2FT1', 'old/T1']);
     assert.ok(p.text().includes('Handle empty input') && p.text().includes('go vet — failed'));
     assert.ok(!p.text().includes('Parser plan'));
-    p.button('Back').click();
+    p.button('First parser').click();
     assert.deepEqual(p.routes.at(-1), ['#work', '']);
 
     // Escape closes once and gives the focus back.
@@ -240,7 +246,7 @@ const scenarios = {
   async ended() {
     const p = await mount(servers[0]);
     assert.equal(p.api.runFromFrame(p.page.frame()), '');
-    const opened = p.view.open(p.trigger);
+    const opened = p.view.open(p.trigger, {task: 'T1'});
     p.view.outside(p.trigger); // the same press, bubbling
     assert.equal(await opened, true);
     await until(() => p.text().includes('go test — not run'), 'details');

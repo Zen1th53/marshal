@@ -70,6 +70,12 @@ const ctx = vm.createContext({document,
   setInterval() {}, clearInterval() {}
 });
 vm.runInContext(asset("js"), ctx);
+// The page's own modules, as the browser would import them.
+const load = async file => {
+  const source = fs.readFileSync(path.join(__dirname, "../page", file), "utf8"), names = [...source.matchAll(/^export function (\w+)/gm)].map(m => m[1]);
+  if (file === "/console-worker.js") return {open() {}};
+  return vm.runInContext("(() => {" + source.replace(/^export /gm, "") + ";return {" + names + "};})()", ctx);
+};
 const requests = [];
 function evGet(url) {
   return new Promise(resolve => requests.push({url, resolve}));
@@ -170,7 +176,7 @@ async function interactions() {
   const trigger = new Element("button"), composer = new Element("textarea");
   const routes = [];
   let changed;
-  const view = ctx.createConsoleRuns({evGet, onTask: id => routes.push(id ? "#work/" + encodeURIComponent(id) : "#work"),
+  const view = ctx.createConsoleRuns({evGet, load, onTask: id => routes.push(id ? "#work/" + encodeURIComponent(id) : "#work"),
     setAdvanced: value => { changed = value; }});
   const root = view.element;
   document.body.append(trigger, root, composer);
@@ -211,59 +217,67 @@ async function interactions() {
   assert.match(root.visible, /Needs work/);
   assert.match(root.visible, /lint — failed/);
   assert.doesNotMatch(root.visible, /current|Started build|Parser plan|do not render/);
-  control("Open diff").click();
+  const look = control("Open diff");
+  look.click();
+  assert.equal(look.visible, "Close diff", "the same button closes it again");
+  assert.equal(look.attrs["aria-expanded"], "true");
+  const sources = "/api/diff-sources";
   composer.focus();
   const fileA = "diff --git a/one b/one\n--- a/one\n+++ b/one\n@@ -1 +1 @@\n-old\n+<script>\n";
   const fileB = "diff --git a/two words b/two words\n@@ -1 +1 @@\n-original\n+replacement";
   await reply(page + "old%2Bpage", {text: fileA + fileB, next: "second"});
+  await reply(sources, {sources: [{id: "tree", label: "Working tree"}]});
   assert.equal(document.activeElement, composer);
-  assert.match(root.visible, /\+<script>/);
-  const pick = root.find(n => n.attrs["aria-label"] === "Changed file");
-  const reviewed = root.find(n => n.attrs["aria-label"] === "Reviewed diff");
-  assert.deepEqual(pick.children.map(n => n.textContent), ["one", "two words"]);
-  assert.equal(reviewed.textContent, fileA);
-  assert.equal(reviewed.children[2].className, "cr-meta-line");
-  assert.equal(reviewed.children[4].className, "cr-del");
-  assert.equal(reviewed.children[5].className, "cr-add");
-  pick.value = "1";
-  pick.fire("change");
-  assert.equal(reviewed.textContent, fileB);
+  assert.match(root.visible, /<script>/);
+  assert.ok(control("This task") && control("Working tree"), "what else there is to compare is one click away");
+  const code = () => root.find(n => n.tag === "pre");
+  assert.deepEqual(code().children.map(n => [n.className, n.textContent]), [["cd-meta", "Line 1\n"], ["cd-del", "old\n"], ["cd-add", "<script>\n"]]);
+  control("two words").click();
+  assert.match(code().textContent, /original\nreplacement/);
   assert.equal(requests.length, 0);
-  control("Next page").click();
-  control("Next page").click();
+  control("Next files").click();
   assert.equal(requests.length, 1);
-  const long = "-removed\n" + "+line\n".repeat(2500) + "+end";
-  await reply(page + "second", {text: long});
-  assert.doesNotMatch(root.visible, /<script>|Next page/);
-  assert.equal(pick.hidden, true);
+  await reply(page + "second", {text: "-removed\n" + "+line\n".repeat(2500) + "+end"});
+  assert.doesNotMatch(root.visible, /<script>|Next files/);
   // The page starts inside a file of the page before it, and says which.
   assert.match(root.visible, /Page 2 · two words, continued/);
-  assert.equal(reviewed.children[0].className, "cr-del");
-  assert.equal(reviewed.children.length, 2000);
+  assert.equal(code().children.length, 2000);
   control("Show more lines").click();
-  assert.equal(reviewed.textContent, long);
-  assert.equal(reviewed.children.at(-1).className, "cr-add");
+  assert.equal(code().children.at(-1).textContent, "end\n");
   assert.doesNotMatch(root.visible, /Show more lines/);
-  control("Previous page").click();
+  control("Previous files").click();
   await reply(page + "old%2Bpage", {text: "private error"}, 409);
-  assert.match(root.visible, /Diff changed/);
-  assert.equal(pick.children.length, 0);
-  assert.equal(reviewed.textContent, "");
-  assert.doesNotMatch(root.visible, /private error|removed|Previous page/);
-  control("Back").click();
+  assert.match(root.visible, /replaced by newer ones/);
+  assert.doesNotMatch(root.visible, /private error|removed|Previous files/);
+  // The newer changes are read at once and take the place of the old ones.
+  const newer = {...evidence, tasks: [evidence.tasks[0], {...evidence.tasks[1], diffId: "newer"}]};
+  await reply(details, newer);
+  await reply(page + "newer", {text: fileB});
+  await reply(sources, {sources: []});
+  assert.match(root.visible, /replacement/);
+  // Other news of the run leaves the open diff alone.
+  view.update({...frame, tasks: [task, {id: "T2", title: "Docs", state: "building"}]});
+  assert.match(root.visible, /replacement/);
+  await reply(details, newer);
+  assert.match(root.visible, /replacement/);
+  control("Old parser").click();
   assert.equal(document.activeElement, control("Old parser"));
   assert.equal(routes.at(-1), "#work");
+  assert.doesNotMatch(root.visible, /replacement/);
   first.click();
   control("Open diff").click();
   control("Docs").click();
   first.click();
   await reply(page + "a%2Fb", {text: "abandoned"});
+  await reply(sources, {sources: []});
   assert.doesNotMatch(root.visible, /abandoned/);
   control("Open diff").click();
   const retried = {...frame, tasks: [{...task, manualAttempts: [{...task.manualAttempts[0], requestId: "retry"}]}]};
   view.update(retried);
+  assert.doesNotMatch(root.visible, /Close diff/, "a new attempt drops what was known of the one before");
   await reply(page + "a%2Fb", {text: "stale page"});
   await reply(details, {scope: "previous", tasks: evidence.tasks});
+  await reply(sources, {sources: []});
   assert.doesNotMatch(root.visible, /stale page|Open diff|current|Advanced/);
   assert.match(root.visible, /Run changed/);
   let prevented, stopped;
@@ -348,18 +362,21 @@ async function interactions() {
   const snapshot = {...frame, tasks: [task, {id: "old/T1", title: "Old parser"}],
     lanes: {items: [{task: "T10", elapsedSec: 90}, lane, {...lane, task: "old/T1"}]}};
   timed.update(snapshot);
-  timed.open(trigger, "");
+  timed.open(trigger, "T1");
   const current = timed.element.find(n => n.className === "cr-meta" && n.textContent.startsWith("T1"));
-  assert.match(current.textContent, /Builder · 4m 12s · last signal 20s ago/);
+  assert.equal(current.textContent, "T1 · codex · 4m 12s", "the row says who and how long");
   assert.equal(current.find(n => n.className === "el").attrs["data-lane"], "1");
-  const signal = current.find(n => n.className === "sig");
+  // The signal and the worker's own name are for who looks closer.
+  const signal = timed.element.find(n => n.className === "sig");
+  assert.equal(signal.textContent, "20s ago");
   assert.equal(signal.attrs["data-lane"], "1");
   signal.textContent = "21s ago";
   timed.update(snapshot);
-  assert.match(current.textContent, /21s ago/);
-  assert.doesNotMatch(timed.element.find(n => n.className === "cr-meta" && n.textContent.startsWith("old/")).textContent, /last signal|Builder/);
+  assert.match(timed.element.visible, /Builder\s+· last signal\s+21s ago/);
+  assert.deepEqual(timed.element.find(n => n.className === "cr-list").children.map(n => n.attrs["data-group"]), ["Short title", "Earlier runs"]);
+  assert.equal(timed.element.find(n => n.className === "cr-list").children[1].find(n => n.className === "cr-meta").textContent, "T1");
   timed.update({...snapshot, lanes: {items: [{task: "T1", elapsedSec: 0, lastSignalSec: 0}]}});
-  assert.doesNotMatch(current.textContent, /last signal|0s|Builder/);
+  assert.doesNotMatch(timed.element.visible, /last signal| 0s/);
   timed.dispose();
   assert.equal(requests.length, 0);
 }

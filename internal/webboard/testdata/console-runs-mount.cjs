@@ -93,7 +93,8 @@ test("Console loads once, preserves Work filters and leaves task addresses alone
   assert.equal(p.env.document.activeElement, sheet.querySelector(".cr-dismiss"));
   const row = sheet.querySelectorAll(".cr-row")[1];
   row.click();
-  sheet.querySelectorAll(".cr-back")[1].click();
+  assert.equal(row.getAttribute("aria-expanded"), "true");
+  row.click();
   assert.equal(p.env.document.activeElement, row);
   assert.equal(p.env.location.hash, "#console");
   assert.equal(p.escape({isComposing: true}), false);
@@ -120,8 +121,9 @@ test("new attempt rejects stale details and preserves the focused row across fra
   let finish;
   p.read = () => new Promise(resolve => { finish = resolve; });
   const sheet = await p.open();
-  assert.match(sheet.textContent, /failed/);
   const row = sheet.querySelector(".cr-row");
+  row.click();
+  assert.match(sheet.textContent, /failed/);
   row.focus();
   sheet.scrollTop = 85;
   p.chat.token = "rotated";

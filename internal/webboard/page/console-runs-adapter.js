@@ -110,8 +110,8 @@ export function mountConsoleRunsAdapter(host, board) {
       draw();
       drawLanes();
     },
-    // open shows the sheet under trigger. task undefined opens the first row,
-    // "" the folded list, an ID that task. keyboard false is a pointer press.
+    // open shows the sheet under trigger. task undefined or "" is the folded
+    // list, an ID opens that task. keyboard false is a pointer press.
     // It resolves to whether the sheet opened.
     async open(trigger, {task, keyboard = true} = {}) {
       if (!live || !frame) return false;

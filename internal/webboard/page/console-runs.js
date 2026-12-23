@@ -8,7 +8,7 @@
 // sent() and escape() from the shell. Dispose on project/session change.
 function createConsoleRuns(dependencies) {
   "use strict";
-  const {evGet, onTask, onClose, setAdvanced} = dependencies === undefined ? {} : dependencies;
+  const {evGet, onTask, onClose, setAdvanced, load = path => import(path)} = dependencies === undefined ? {} : dependencies;
 
   function node(tag, cls, text) {
     const el = document.createElement(tag);
@@ -25,9 +25,10 @@ function createConsoleRuns(dependencies) {
   function join(...parts) { return parts.filter(Boolean).join(" · "); }
   function fact(box, label, value) {
     if (!value) return;
-    const line = node("div", "cr-fact");
-    line.append(node("span", "cr-label", label), node("span", "", value));
+    const line = node("div", "cr-fact"), said = node("span", "", value);
+    line.append(node("span", "cr-label", label), said);
     box.append(line);
+    return said;
   }
   function group(box, label, entries) {
     if (!entries?.length) return;
@@ -46,11 +47,14 @@ function createConsoleRuns(dependencies) {
     return day + date.toTimeString().slice(0, 5);
   }
   const {activity, ago, clock} = createConsoleRuns.live;
-  function attemptTime(a) {
+  function lasted(a) {
     const ms = instant(a.finished) - instant(a.started);
-    if (!(ms >= 0)) return join(time(a.started), time(a.finished) && "Finished " + time(a.finished));
-    const elapsed = ms < 100 ? "<0.1 s" : ms < 60000 ? (ms / 1000).toFixed(1) + " s" : ago(Math.floor(ms / 1000));
-    return time(a.started) + ", took " + elapsed;
+    if (!(ms >= 0)) return "";
+    return ms < 100 ? "<0.1 s" : ms < 60000 ? (ms / 1000).toFixed(1) + " s" : ago(Math.floor(ms / 1000));
+  }
+  function attemptTime(a) {
+    const took = lasted(a);
+    return took ? time(a.started) + ", took " + took : join(time(a.started), time(a.finished) && "Finished " + time(a.finished));
   }
 
   const element = node("aside", "console-runs");
@@ -72,7 +76,7 @@ function createConsoleRuns(dependencies) {
   element.append(header, old, list, status, footer);
 
   let frame, options, manual, run, trigger, selected = "";
-  let generation = 0, signature, evidence = [], message = "";
+  let generation = 0, signature, evidence = [], about = new Map(), message = "";
   let timer, keyboardFocus, disposed = false;
   const rows = new Map();
   // What the open sheet has shown: each task's state, and the order of the
@@ -203,22 +207,22 @@ function createConsoleRuns(dependencies) {
     }
   }
 
-  // The live output and the switch of a diff are modules of their own, read
-  // with the first open sheet. Without them there is no button and no switch.
-  let output = null, looks = null, asked = false;
-  function findOutput() {
+  // The live output, the diff and the names of the models are modules of their
+  // own, read with the first open sheet. Without them there is no button, and a
+  // model keeps the name the Board gives it.
+  let output = null, looks = null, engines = null, asked = false;
+  function findModules() {
     if (asked) return;
     asked = true;
-    import("/console-diff.js").then(module => {
-      looks = module;
-      for (const row of rows.values()) row.evidence = undefined; // drawn again, with the switch
+    const use = (path, take) => load(path).then(module => {
+      take(module);
       if (frame && !element.hidden) render();
-    }).catch(() => {});
-    import("/console-worker.js").then(module => {
-      output = module;
-      if (frame && !element.hidden) render();
-    }).catch(() => {});
+    }).catch(() => { asked = false; });
+    use("/console-diff.js", module => { looks = module; });
+    use("/console-worker.js", module => { output = module; });
+    use("/console-engines.js", module => { engines = module; });
   }
+  function modelOf(name) { return name && engines?.modelName(name) || name; }
   function outputButtons(row, id, lanes) {
     const names = output ? lanes.map(l => l.name).filter(Boolean) : [];
     const key = JSON.stringify(names);
@@ -245,9 +249,10 @@ function createConsoleRuns(dependencies) {
 
   function progress(task, historical) {
     const steps = node("ol", "cr-steps");
-    function step(name, state) {
+    function step(name, state, took) {
       if (!name) return;
       const line = node("li", "", join(name, stageWords(state)));
+      if (took) line.append(node("span", "cr-took", took));
       line.setAttribute("data-state", state || "");
       steps.append(line);
     }
@@ -257,7 +262,7 @@ function createConsoleRuns(dependencies) {
       for (const a of attemptsFor(task, historical)) {
         if (!stages.has(a.stage)) stages.set(a.stage, a);
       }
-      for (const a of [...stages.values()].reverse()) step(a.stage, a.outcome || a.phase);
+      for (const a of [...stages.values()].reverse()) step(a.stage, a.outcome || a.phase, lasted(a));
     } else {
       for (const s of frame.plan?.stages || []) step(s.name, s.state);
     }
@@ -275,7 +280,13 @@ function createConsoleRuns(dependencies) {
     fact(box, "Worker", worker);
     fact(box, "Reviewer", task.reviewer);
     for (const l of lanes) {
-      fact(box, l.reviewing ? "Review" : "Lane", join(l.name, l.step, l.process, l.note, laneRate(l)));
+      const said = fact(box, l.reviewing ? "Review" : "Lane", join(l.name, l.step, l.process, l.note, laneRate(l)));
+      // The page counts on in this node by the lane's place in the frame.
+      if (said && l.signal?.at && ["live", "quiet"].includes(l.signal.state) && l.lastSignalSec >= 0) {
+        const beat = node("span", "sig", seconds(l.lastSignalSec) + " ago");
+        beat.setAttribute("data-lane", String(frame.lanes.items.indexOf(l)));
+        said.append(node("span", "", " · last signal "), beat);
+      }
     }
     fact(box, "Files", task.files);
     fact(box, "Note", task.note);
@@ -321,112 +332,40 @@ function createConsoleRuns(dependencies) {
     group(box, "Checks", e.checks);
   }
 
-  function diff(first) {
-    const panel = node("div", "cr-diff");
-    const note = node("div", "cr-status");
-    note.setAttribute("role", "status");
-    const pre = node("pre", "");
-    pre.tabIndex = 0;
-    pre.setAttribute("aria-label", "Reviewed diff");
-    pre.hidden = true;
-    const pages = [first];
-    let index = -1, next, busy = false, turn = 0;
-    const back = button("", "Previous page", () => load(index - 1));
-    const forward = button("", "Open diff", () => load(index + 1));
-    back.hidden = true;
-    const pick = node("select", "cr-files");
-    pick.setAttribute("aria-label", "Changed file");
-    pick.hidden = true;
-    // A file can go on over several pages: carried[n] is the name of the file
-    // that page n starts in.
-    let files = [], names = [], carried = [];
-    const rest = node("div", "");
-    pick.addEventListener("change", () => show(Number(pick.value)));
-    if (looks) {
-      panel.append(looks.diffSwitch(evGet, first, id => {
-        turn++;
-        busy = false;
-        pages.length = 0;
-        pages.push(id);
-        carried = [];
-        next = undefined;
-        index = -1;
-        load(0);
-      }, "cr-files"));
-    }
-    panel.append(note, pick, pre, rest, back, forward);
-
-    // show draws one file of the page, 2000 lines at a time.
-    function show(at) {
-      pre.textContent = "";
-      const lines = files[at].split("\n");
-      let hunk = !at && !!carried[index], drawn = 0;
-      (function more() {
-        for (const end = Math.min(drawn + 2000, lines.length); drawn < end; drawn++) {
-          const line = lines[drawn], head = line.startsWith("@@");
-          if (head) hunk = true;
-          const cls = head || !hunk ? "cr-meta-line" : line.startsWith("+") ? "cr-add" : line.startsWith("-") ? "cr-del" : "";
-          pre.append(node("span", cls, line + (drawn + 1 < lines.length ? "\n" : "")));
-        }
-        rest.textContent = "";
-        if (drawn < lines.length) rest.append(button("", "Show more lines", () => { more(); pre.focus(); }));
-      })();
-      pre.scrollTop = 0;
-    }
-
-    async function load(to) {
-      if (busy || !element.contains(panel)) return;
-      const id = pages[to] || next;
-      if (!id) return;
-      busy = true;
-      panel.setAttribute("aria-busy", "true");
-      note.textContent = "Loading diff…";
-      const ticket = generation, mine = turn;
-      let reply;
-      try { reply = await evGet("/api/details/page?id=" + encodeURIComponent(id)); }
-      catch (_) { /* Keep transport errors out of the view. */ }
-      if (ticket !== generation || mine !== turn || !element.contains(panel)) return;
-      busy = false;
-      panel.setAttribute("aria-busy", "false");
-      if (!reply?.ok || typeof reply.d?.text !== "string") {
-        if (reply?.code === 409) {
-          note.textContent = "Diff changed. Reopen the sheet.";
-          pre.textContent = "";
-          files = [];
-          pick.textContent = rest.textContent = "";
-          pick.hidden = pre.hidden = back.hidden = forward.hidden = true;
-          if (panel.contains(document.activeElement)) rows.get(selected)?.toggle.focus();
-        } else {
-          note.textContent = "Diff page unavailable.";
-        }
-        return;
-      }
-      const focused = panel.contains(document.activeElement);
-      index = to;
-      pages[index] = id;
-      pages.length = index + 1;
-      next = reply.d.next;
-      files = reply.d.text.split(/(?<=\n)(?=diff --git )/);
-      if (files[0].startsWith("diff --git ")) carried[index] = "";
-      names = files.map((file, i) => /^diff --git .* b\/(.+)/.exec(file)?.[1] || (!i && carried[index]) || "File " + (i + 1));
-      carried[index + 1] = names[names.length - 1];
-      note.textContent = join("Page " + (index + 1), carried[index] && carried[index] + ", continued", reply.d.note);
-      pick.textContent = "";
-      files.forEach((file, i) => {
-        const option = node("option", "", names[i]);
-        option.value = String(i);
-        pick.append(option);
-      });
-      pick.value = "0";
-      pick.hidden = files.length < 2;
-      show(0);
-      pre.hidden = false;
-      back.hidden = !index;
-      forward.textContent = "Next page";
-      forward.hidden = !next;
-      if (focused) pre.focus();
-    }
-    return panel;
+  // The diff opens under the buttons of its row. Newer changes take the place
+  // of an open one, and other news of the run leaves it alone.
+  function changes(row, id, diffId) {
+    if (row.diffId === diffId && (row.look || !diffId || !looks)) return;
+    const again = !!row.view && !!diffId;
+    fold(row);
+    row.diffId = diffId;
+    row.look?.remove();
+    row.look = null;
+    if (!diffId || !looks) return;
+    row.look = button("cr-look", "Open diff", () => { if (row.view) fold(row); else show(row, id); });
+    row.look.setAttribute("aria-expanded", "false");
+    row.acts.append(row.look);
+    if (again) show(row, id);
+  }
+  function show(row, id) {
+    const view = row.view = looks.diffView({get: evGet, sources: [{id: row.diffId, label: "This task"}], more: true,
+      alive: () => row.view === view && !element.hidden,
+      onStale: () => { signature = undefined; refresh(); }});
+    row.changes.append(view.element);
+    row.look.textContent = "Close diff";
+    row.look.setAttribute("aria-expanded", "true");
+    appear(view.element);
+    view.open(0);
+  }
+  function fold(row) {
+    if (!row.view) return;
+    const focused = row.changes.contains(document.activeElement);
+    row.view.close();
+    row.view = null;
+    if (!row.look) return;
+    row.look.textContent = "Open diff";
+    row.look.setAttribute("aria-expanded", "false");
+    if (focused) row.look.focus();
   }
 
   function makeRow(id) {
@@ -440,48 +379,41 @@ function createConsoleRuns(dependencies) {
     const meta = node("span", "cr-meta");
     const live = node("span", "cr-live");
     live.hidden = true;
-    const mark = node("i", "cr-mark");
-    mark.setAttribute("aria-hidden", "true");
-    toggle.append(title, state, meta, live, mark);
+    toggle.append(title, state, meta, live);
     const detail = node("div", "cr-detail");
     const body = node("div", "");
     const result = node("div", "cr-result");
-    const output = node("div", "cr-output");
+    const acts = node("div", "cr-acts"), output = node("span", "cr-output");
+    acts.append(output);
     const brief = node("div", "cr-brief");
     const changes = node("div", "cr-changes");
     const more = node("details", "cr-more");
     more.append(node("summary", "", "Details and evidence"), body, result);
-    detail.append(brief, output, changes, more, button("cr-back", "Back", () => toggle.click()));
+    detail.append(brief, acts, changes, more);
     item.append(toggle, detail);
-    return {item, toggle, mark, title, state, meta, live, output, detail, body, result, brief, changes, more};
+    return {item, toggle, title, acts, state, meta, live, output, detail, body, result, brief, changes, more};
   }
 
-  // tickLanes updates el and sig in place by frame index. Keep those
-  // nodes across idle redraws so they never jump back to the snapshot.
+  function seconds(n) { return (n >= 60 ? Math.floor(n / 60) + "m " : "") + n % 60 + "s"; }
+
+  // tickLanes updates el in place by frame index. Keep that node across idle
+  // redraws so it never jumps back to the snapshot.
   function workerMeta(row, text, items, id) {
     const parts = [];
     for (const [index, lane] of (items || []).entries()) {
       if (!lane.task) continue;
       const subject = lane.reviewing ? lane.task.replace(/^review /, "") : lane.task;
       if (!id || (subject !== id && !subject.startsWith(id + " "))) continue;
-      const signal = lane.signal;
-      const elapsed = lane.elapsedSec > 0 && signal?.state !== "exited";
-      const beat = signal?.at && ["live", "quiet"].includes(signal.state) && lane.lastSignalSec >= 0;
-      if (!elapsed && !beat) continue;
-      const sep = () => (text || parts.length) ? " · " : "";
-      if (lane.name) parts.push([sep() + lane.name]);
-      if (elapsed) parts.push([sep(), "el", index, lane.elapsedSec]);
-      if (beat) parts.push([sep() + "last signal ", "sig", index, lane.lastSignalSec]);
+      if (!(lane.elapsedSec > 0) || lane.signal?.state === "exited") continue;
+      parts.push([(text || parts.length ? " · " : "") + (lane.reviewing ? "review " : ""), index, lane.elapsedSec]);
     }
     const key = JSON.stringify([text, parts]);
     if (row.metaKey === key) return;
     row.metaKey = key;
     row.meta.textContent = text;
-    for (const [prefix, cls, index, seconds] of parts) {
+    for (const [prefix, index, elapsed] of parts) {
       if (prefix) row.meta.append(node("span", "", prefix));
-      if (!cls) continue;
-      const value = (seconds >= 60 ? Math.floor(seconds / 60) + "m " : "") + seconds % 60 + "s";
-      const span = node("span", cls, value + (cls === "sig" ? " ago" : ""));
+      const span = node("span", "el", seconds(elapsed));
       row.meta.append(span);
       span.setAttribute("data-lane", String(index));
     }
@@ -515,7 +447,7 @@ function createConsoleRuns(dependencies) {
         rows.delete(id);
       }
     }
-    let previous = null;
+    let previous = null, group = "";
     for (const [id, task] of tasks) {
       const row = rows.get(id) || makeRow(id);
       rows.set(id, row);
@@ -527,6 +459,9 @@ function createConsoleRuns(dependencies) {
       const e = byID.get(id);
       const state = task.state || "unknown";
       row.title.textContent = task.title || id;
+      const name = !manual ? "" : historical ? "Earlier runs" : frame.top.run || "This run";
+      row.item.setAttribute("data-group", name === group ? "" : name);
+      group = name;
       row.state.textContent = marked(state);
       row.state.className = "cr-state " + (tones.includes(state) ? "cr-" + state : "");
       // Earlier runs come and go with the details read. They are never news.
@@ -542,7 +477,7 @@ function createConsoleRuns(dependencies) {
       if (expanded) {
         const key = JSON.stringify([task, historical ? null : [frame.plan, frame.activity,
           frame.lanes?.items?.map(l => [l.task, l.name, l.reviewing, l.provider, l.model, l.effort,
-            l.step, l.process, l.note, laneRate(l)])]]);
+            l.step, l.process, l.note, laneRate(l), l.signal?.state])]]);
         if (key !== row.key) {
           row.key = key;
           const note = join(task.wait || task.note, task.waiting?.label, task.reviewWait?.description);
@@ -552,22 +487,16 @@ function createConsoleRuns(dependencies) {
       }
       // A folded task must drop even a pending page, including when
       // reopened before the old request resolves.
-      const result = expanded ? e : undefined;
-      if (row.evidence !== result) {
-        row.evidence = result;
-        row.changes.replaceChildren();
-        if (result?.diffId) row.changes.append(diff(result.diffId));
+      const result = expanded ? e : undefined, evident = JSON.stringify(result);
+      if (row.evident !== evident) {
+        row.evident = evident;
         row.result.replaceChildren();
         if (result) showEvidence(row.result, result);
       }
-      workerMeta(row, join(id, task.writer, task.model, task.effort), historical ? null : frame.lanes?.items, id);
+      changes(row, id, result?.diffId || "");
+      const model = task.model || lanesOf(id).find(l => !l.reviewing && !historical)?.model;
+      workerMeta(row, join(historical ? id.slice(id.indexOf("/") + 1) : id, [modelOf(model) || task.writer, task.effort].filter(Boolean).join(" ")), historical ? null : frame.lanes?.items, id);
       const lanes = historical ? [] : lanesOf(id);
-      const lane = lanes.find(l => !l.reviewing) || lanes[0];
-      if (lane?.model) {
-        const step = lane.process === "exited" ? "idle" : lane.waiting || lane.stale ? "waiting" : "working";
-        globalThis.consoleLiving?.worker(row.mark, {provider: lane.provider, model: lane.model, level: lane.effort, activity: step});
-      }
-      row.mark.hidden = !lane?.model;
       liveLines(row, lanes, state !== "building" && e && looks?.figures(e));
       outputButtons(row, id, lanes);
     }
@@ -586,9 +515,12 @@ function createConsoleRuns(dependencies) {
     if (key === signature) return render();
     signature = key;
     const ticket = ++generation;
-    evidence = [];
+    // What is known of a task holds until the task itself changes.
+    const now = new Map([...frame.tasks || [], ...frame.paused?.tasks || []].map(t => [t.id, JSON.stringify(t)]));
+    evidence = evidence.filter(e => about.get(e.task) === now.get(e.task));
+    about = now;
     message = "";
-    if (!evGet || !run) return render();
+    if (!evGet || !run) { evidence = []; return render(); }
     message = "Loading details…";
     render();
     read(ticket);
@@ -603,6 +535,7 @@ function createConsoleRuns(dependencies) {
       evidence = reply.d.tasks || [];
       message = "";
     } else {
+      evidence = [];
       message = reply?.code === 409 || reply?.ok ? "Run changed. Reopen the sheet." : "Details unavailable.";
     }
     render();
@@ -613,8 +546,13 @@ function createConsoleRuns(dependencies) {
 
   function select(id, focus) {
     const previous = selected;
+    // The rows below glide to where the opened one leaves them.
+    const from = focus && rows.size <= 20 && !calm() ? [...rows.values()].filter(row => moves(row.item))
+      .map(row => ({row, was: row.item.getBoundingClientRect()})) : [];
     selected = id;
     render();
+    slide(from);
+    if (id && focus && rows.has(id)) appear(rows.get(id).detail);
     const target = rows.get(id || previous)?.toggle;
     if (focus) (target || dismiss).focus();
     if (id) target?.scrollIntoView({block: "nearest"});
@@ -631,10 +569,10 @@ function createConsoleRuns(dependencies) {
     element.hidden = false;
     clearInterval(ticking);
     ticking = setInterval(tick, 1000);
-    findOutput();
+    findModules();
     refresh();
     if (id === undefined) {
-      select(frame.tasks?.[0]?.id || "", false);
+      select(manual ? "" : frame.tasks?.[0]?.id || "", false);
       if (keyboard) dismiss.focus();
     } else {
       select(id, keyboard);
@@ -649,6 +587,7 @@ function createConsoleRuns(dependencies) {
     signature = undefined;
     selected = "";
     evidence = [];
+    for (const row of rows.values()) row.view?.close();
     seen = null;
     order = [];
     rows.clear();
