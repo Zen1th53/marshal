@@ -1253,17 +1253,10 @@
     if (statusLoading || !f || !f.settingsActions || !f.settingsActions.console) return;
     statusLoading = import("/console-status-controller.js").then(function (module) {
       consoleStatus = module.mountStatus($("console-status"), $("console-edit-status"), {
-        preview: function (cap, value, trigger, notify) {
-          var body = newSettingRequest(cap, value);
-          return previewSetting(body, trigger, null, notify);
-        },
         // One press saves. The answer resolves with the receipt.
         save: function (cap, value) {
           var body = newSettingRequest(cap, value);
           return {id: body.requestId, done: sendCommandNow(body, {})};
-        },
-        cancel: function () {
-          if (commandPreview && commandPreview.notify) closeCommandPreview();
         },
         now: boardNow,
         engine: function () {
@@ -1625,8 +1618,7 @@
         adapter = createConsoleFunctionsAdapter({
           newWorkRequest, newSettingRequest, previewSetting, sendNow: sendCommandNow,
           message: () => $("feedback").textContent,
-          failure: () => $("command-failure").textContent,
-          recovery: consoleRecovery
+          failure: () => $("command-failure").textContent
         });
         adapter.mount(slot, composer);
         consoleFunctions = adapter;
@@ -2717,7 +2709,8 @@
     var choosing = renderPlanner(f);
     var first = updateConsoleFirst(choosing ? null : f) || choosing;
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
-    show("console-lead", !first);
+    // The card that asks for the engine keeps the page's heading above it.
+    show("console-lead", !first || choosing && !!f.console?.attention);
     var starting = !first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       consoleViewNow() === "chat";
     consoleStart(starting, f);

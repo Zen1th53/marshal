@@ -122,11 +122,13 @@ func showHostViews(t *testing.T) []*showView {
 	install := showCap("team/update.install", "team", "marshal")
 	install.Values = []string{"1.1.1"}
 	update.caps = []SettingCapability{install}
+	lost := stage(cut)
+	lost.caps = []SettingCapability{showCap("team/tools.reconnect", "team", "marshal-tools")}
 	return []*showView{
 		stage(calm).view("host", "host", "This computer: two workers build"),
 		stage(hot).view("host", "host-hot", "This computer: hot, and the disk nearly full"),
 		update.view("host", "host-newer", "This computer: a newer Marshal"),
-		stage(cut).view("host", "host-cut", "This computer: a connection failed"),
+		lost.view("host", "host-cut", "This computer: a connection failed"),
 		stage(vm.System{CPUPct: -1, MemPct: -1, DiskPct: -1, TempC: -1}).view("host", "host-unknown", "This computer: no reading"),
 	}
 }

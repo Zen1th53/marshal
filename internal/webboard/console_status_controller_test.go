@@ -45,7 +45,7 @@ func TestConsoleStatusController(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := settingscatalog.ConsolePreferenceFor(saved)
-	if err != nil || saved.Revision != 4 || saved.Values["notifications"] != "off" || !got.Advanced || !got.HideDots {
+	if err != nil || saved.Revision != 11 || saved.Values["notifications"] != "off" || !got.Advanced || !got.HideDots {
 		t.Fatalf("unexpected saved Console record at revision %d: %v", saved.Revision, err)
 	}
 }

@@ -51,14 +51,15 @@ class Element {
       preventDefault() { this.defaultPrevented = true; }, ...extra});
   }
   type(value) { this.value = value; this.dispatchEvent({type:"input"}); }
-  click() { if (!this.disabled) this.dispatchEvent({type:"click"}); }
+  click(detail = 1) { if (!this.disabled) this.dispatchEvent({type:"click", detail}); }
   focus() { document.activeElement = this; }
   showModal() { assert.ok(!this.open); this.open = true; }
   close() { this.open = false; }
 }
-const document = {createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag)};
+const strays = [];
+const document = {addEventListener(type, fn) { strays.push(fn); }, removeEventListener(type, fn) { strays.splice(strays.indexOf(fn), 1); }, createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag)};
 const read = file => fs.readFileSync("page/console-" + file, "utf8");
-const context = {document, Event:class { constructor(type) { this.type = type; } }};
+const context = {document, setTimeout() {}, Event:class { constructor(type) { this.type = type; } }};
 const {composer, ui} = vm.runInNewContext(read("composer.js") + "\n" + read("functions.js") +
   "\nconst composer = createConsoleComposer(); ({composer, ui:createConsoleFunctions(composer)})", context);
 const tick = () => new Promise(resolve => setImmediate(resolve));
@@ -77,12 +78,13 @@ work[2].warning = "Check the changes";
 const frame = {top:{workMode:"manual", run:"A goal"}, marshal:{provider:"codex", model:"current"},
   workers:[{provider:"opencode", installed:true}, {provider:"claude", installed:true}],
   settingsActions:{projectId:"demo", capabilities:work}};
-const calls = [], chat = [], changes = [];
+const calls = [], chat = [], changes = [], pressed = [];
 let receipt = () => ({accepted:true});
 const state = {send(text) { chat.push(text); return {accepted:true}; }};
 const actions = {
   work(cap, payload, line) { calls.push({cap, payload, line}); return receipt(); },
-  setting(cap, value) { changes.push([cap, value]); return {accepted:true}; },
+  press(cap, payload, button) { pressed.push({cap, payload, button}); },
+  choose(cap, value) { changes.push([cap, value]); },
 };
 function update(caps = work, extra = {}, callbacks = actions) {
   ui.update({...frame, ...extra, settingsActions:{...frame.settingsActions, capabilities:caps}}, state, callbacks);
@@ -110,11 +112,23 @@ async function check() {
   filter.key("Escape");
   assert.equal(document.activeElement, input);
   assert.equal(input.value, "literal ?");
+  // One press on an entry does it, once, and leaves the message box alone.
   trigger.focus();
   trigger.click();
-  find("Build").click();
-  assert.equal(input.value, "literal ?");
+  find("Build").click(2);
+  assert.equal(pressed.length, 0, "the second click of a double-click chooses nothing");
+  const build = find("Build");
+  build.click();
+  build.click(2);
+  assert.deepEqual([pressed.length, pressed[0].cap, dialog.open, input.value], [1, work[0], false, "literal ?"]);
   assert.equal(calls.length, 0);
+  // The page below the list does not get that second click either.
+  let eaten = 0;
+  const stray = detail => strays.at(-1)({detail, preventDefault() { eaten++; }, stopPropagation() { eaten++; }});
+  stray(1);
+  assert.equal(eaten, 0);
+  stray(2);
+  assert.equal(eaten, 2);
   input.key("Enter");
   await tick();
   assert.deepEqual(chat, ["literal ?"]);
@@ -122,41 +136,56 @@ async function check() {
   for (const [i, verb] of ["build", "review", "merge", "return"].entries()) {
     const prefix = "/marshal " + verb + " ";
     const note = verb === "return" ? " fix  both\nlines?" : "";
-    const qualified = prefix + "run-a/T2" + note;
-    const before = calls.length;
-    input.type(prefix + "T2" + note);
-    input.key("Enter");
-    await tick();
-    assert.equal(input.value, "");
-    input.focus();
-    assert.equal(input.key("K", {metaKey:true}), true);
-    filter.type(verb);
-    filter.key("Enter");
-    if (note) {
-      assert.equal(calls.length, before + 1);
-      assert.equal(input.value, prefix + "run-a/T2 ");
-      assert.equal(document.activeElement, input);
+    const before = calls.length, done = pressed.length;
+    for (const target of ["T2", "run-a/T2"]) {
+      input.type(prefix + target + note);
       input.key("Enter");
       await tick();
-      assert.match(feedback.textContent, /Add a note/);
-      input.type(qualified);
-      input.key("Enter");
+      assert.equal(input.value, "");
     }
-    await tick();
     assert.equal(calls.length, before + 2);
-    assert.equal(calls[before].line, prefix + "T2" + note);
-    assert.equal(calls[before + 1].line, qualified);
     for (const call of calls.slice(before)) {
       assert.equal(call.cap, work[i]);
       assert.deepEqual({...call.payload}, note ? {reason:note.trim()} : {});
     }
-    assert.equal(input.value, "");
+    input.type("half a thought");
+    assert.equal(input.key("K", {metaKey:true}), true);
+    assert.doesNotMatch(dialog.textContent, /\/marshal|Commands|Terminal only/);
+    filter.type(verb);
+    filter.key("Enter");
+    if (note) {
+      const field = dialog.querySelector("textarea"), go = find("Return the task");
+      assert.equal(document.activeElement, field);
+      go.click();
+      assert.equal(pressed.length, done, "an empty note is not sent");
+      field.type(" fix  both\nlines? ");
+      update([{...work[i], token:"renewed", revision:8}]);
+      assert.equal(dialog.querySelector("textarea"), field, "what is typed outlives a frame");
+      update([]);
+      assert.ok(go.disabled);
+      assert.match(dialog.textContent, /cannot be done now\. Your words stay here/);
+      ui.update({}, state, actions);
+      assert.ok(dialog.open, "a lost connection keeps the words");
+      update([{...work[i], attemptId:"another"}]);
+      assert.ok(go.disabled, "the note was meant for the hand-in before this one");
+      const renewed = {...work[i], token:"renewed", revision:8};
+      update([renewed]);
+      assert.equal(field.key("Enter", {shiftKey:true}), false);
+      go.click(2);
+      assert.equal(pressed.length, done);
+      field.key("Enter");
+      assert.equal(pressed.at(-1).cap, renewed);
+      update();
+    } else assert.equal(pressed.at(-1).cap, work[i]);
+    assert.equal(pressed.length, done + 1);
+    assert.deepEqual({...pressed.at(-1).payload}, note ? {reason:"fix  both\nlines?"} : {});
+    assert.deepEqual([dialog.open, input.value], [false, "half a thought"]);
+    input.type("");
   }
 
   let finish;
   receipt = () => new Promise(resolve => { finish = resolve; });
-  trigger.click();
-  find("Review").click();
+  input.type("/marshal review run-a/T2");
   submit.click();
   input.key("Enter");
   assert.equal(calls.length, 9);
@@ -189,12 +218,12 @@ async function check() {
   assert.deepEqual([calls.length, calls[last].cap, calls[last].line], [last + 1, checkRun, "/marshal check"]);
   trigger.click();
   find("Run the final check").click();
-  await tick();
-  assert.equal(calls.length, last + 2);
+  assert.equal(pressed.at(-1).cap, checkRun);
+  assert.equal(calls.length, last + 1);
   input.type("/marshal close");
   input.key("Enter");
   await tick();
-  assert.deepEqual([calls.length, chat.slice(said)], [last + 2, ["/marshal close"]]);
+  assert.deepEqual([calls.length, chat.slice(said)], [last + 1, ["/marshal close"]]);
   chat.length = said;
   calls.length = last;
 
@@ -249,9 +278,36 @@ async function check() {
   trigger.click();
   find("Build").click();
   assert.equal(stops, 0);
-  assert.equal(input.value, "/marshal build run-a/T2");
+  assert.equal(input.value, "");
   assert.equal(calls.length, 12);
   input.type("draft");
+
+  // The steps before the first task, as the Board offers them in Manual.
+  const goal = {op:"manual/goal", revision:0, attemptId:"b", target:{kind:"project", id:"demo"}};
+  const planning = ["goal", "architecture", "plan", "tasks", "tasks.import", "use-plan"].map(op => ({...goal, op:"manual/" + op, target:{kind:"goal", id:"g"}}));
+  const approve = {op:"manual/approve", revision:2, runId:"run-a", attemptId:"b", target:{kind:"run", id:"run-a"}};
+  update([goal, ...planning.slice(1), approve]);
+  trigger.click();
+  assert.deepEqual(dialog.querySelectorAll("button").map(b => b.text).slice(1, 8), ["Save as the goal", "Draft requirements and design",
+    "Draw the architecture", "Prepare tasks", "Import the prepared tasks", "Approve plan", "Use the approved plan"]);
+  for (const [name, cap] of [["Prepare tasks", planning[3]], ["Use the approved", planning[5]], ["Approve", approve]]) {
+    if (!dialog.open) trigger.click();
+    find(name).click();
+    assert.equal(pressed.at(-1).cap, cap);
+    assert.deepEqual({...pressed.at(-1).payload}, {});
+  }
+  trigger.click();
+  find("Save as the goal").click();
+  dialog.querySelector("textarea").type("A tide table");
+  find("Save as the goal").click();
+  assert.equal(pressed.at(-1).cap, goal);
+  assert.deepEqual({...pressed.at(-1).payload}, {text:"A tide table"});
+  assert.equal(input.value, "draft");
+  update([goal], {top:{workMode:"auto"}});
+  assert.equal(trigger.hidden, true);
+  // Alone they do not open a box that has no chat.
+  ui.update({...frame, settingsActions:{projectId:"demo", capabilities:[goal]}}, {}, actions);
+  assert.equal(input.readOnly, true);
 
   const setting = id => ({op:"settings/set", revision:4, target:{kind:"setting", id}});
   const modes = {...setting("work-mode"), values:["manual", "auto"]};
@@ -294,60 +350,7 @@ async function check() {
   assert.ok(find("Auto") && find("Manual"));
   ui.dismiss();
 
-  const choice = setting("marshal-choice");
-  for (const provider of ["OpenCode", "agy"]) {
-    update([choice], {marshal:{provider, model:"old"}});
-    ui.engineButton.click();
-    assert.match(dialog.textContent, /OpenCode · worker only/);
-    assert.equal(find("Change model"), undefined);
-    if (provider === "agy") assert.match(dialog.textContent, /offers no model choice/);
-    else assert.doesNotMatch(dialog.textContent, /old/);
-    ui.dismiss();
-    assert.equal(document.activeElement, ui.engineButton);
-  }
-  update([setting("claude-worker-choice")]);
-  ui.engineButton.click();
-  assert.equal(find("Change model"), undefined);
-  assert.match(dialog.textContent, /claude · installed/);
-  assert.equal(find("claude"), undefined);
-  update([choice], {settings:{rows:[{key:"marshal-model", lockedReason:"locked"}]}});
-  assert.equal(find("Change model"), undefined);
-  update([choice]);
-  assert.match(dialog.textContent, /codex · current/);
-  // The choice is made here, and a new snapshot leaves the typed text alone.
-  update([choice], {settings:{rows:[{key:"marshal-choice", value:"gpt-6 high"}]}});
-  find("Change model").click();
-  const [model, effort] = dialog.querySelectorAll("input").slice(1);
-  assert.deepEqual([model.value, effort.value, document.activeElement === model], ["gpt-6", "high", true]);
-  assert.match(dialog.textContent, /next start of the Marshal chat/);
-  assert.equal(find("Save and restart").hidden, true);
-  const restart = {...setting("marshal-choice-restart"), attemptId:"first"};
-  update([choice, restart]);
-  assert.equal(find("Save and restart").hidden, false);
-  model.type("two words");
-  const save = () => dialog.querySelector("form").dispatchEvent({type:"submit", preventDefault() {}});
-  save();
-  assert.match(dialog.textContent, /without spaces/);
-  model.type("gpt-7");
-  const newer = {...choice, revision:5};
-  update([newer]);
-  assert.equal(find("Save and restart").hidden, true);
-  assert.equal(model.value, "gpt-7");
-  save();
-  await tick();
-  assert.deepEqual(changes, [[modes, "auto"], [newer, "gpt-7 high"]]);
-  assert.equal(dialog.open, false);
-  assert.equal(input.value, "draft");
-
-  update([choice, restart]);
-  ui.engineButton.click();
-  find("Change model").click();
-  const [nextModel, nextEffort] = dialog.querySelectorAll("input").slice(1);
-  nextModel.type("gpt-7");
-  nextEffort.type("low");
-  dialog.querySelector("form").dispatchEvent({type:"submit", submitter:find("Save and restart"), preventDefault() {}});
-  await tick();
-  assert.deepEqual(changes.at(-1), [restart, "gpt-7 low"]);
+  assert.equal(ui.engineButton, undefined);
 
   const css = read("functions.css");
   for (const token of ["text", "accent", "muted", "panel-2"]) {

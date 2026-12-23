@@ -323,6 +323,13 @@
     }
     const c = frame.settingsActions.capabilities.findIndex(x => x.op === op && x.target.id === id), name = {claude: "Claude", codex: "Codex", agy: "Antigravity"}[id] || id;
     if (op === "team/session.import.request" || op === "team/provider.route-around") { frame.settingsActions.capabilities.splice(c, 1); setTimeout(send, 90); }
+    if (op === "team/tools.reconnect") {
+      frame.settingsActions.capabilities.splice(c, 1);
+      frame.system.mcpFailed = false;
+      delete frame.system.mcpFailure;
+      setTimeout(send, 90);
+      return "Marshal's own tools are connected again.";
+    }
     return {"team/provider.verify": name + " answered: it is signed in and ready.", "team/provider.route-around": "Its waiting tasks went to Claude.",
       "team/provider.signin.start": "To sign in to " + id + ", type  marshal " + id + " login  in a terminal in this project's folder. Marshal checks " + id + " again when it ends.",
       "team/session.import.request": "Asked for your permission to read it. Nothing was read yet."}[op] || "Done.";
@@ -427,8 +434,12 @@
     if (body.action !== "cmd") return soon({status: "done", text: "Done."});
     const key = body.payload?.key || body.target.id, value = body.payload?.value;
     if (key === "console-display") {
-      display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
+      display = {preference: JSON.parse(value).preference, revision: (frame.settingsActions.console?.revision || 0) + 1};
       send();
+      // As the real server: the receipt names the revision it has written.
+      const receipt = {requestId: body.requestId, status: "applied", result: "Saved.", revision: display.revision, effects: []};
+      receipts.set(body.requestId, receipt);
+      return soon(receipt, 200, 200);
     } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) {
       const receipt = {requestId: body.requestId, status: "applied", result: teamDid(body.op, body.target.id, body.payload?.value), effects: []};
       receipts.set(body.requestId, receipt);

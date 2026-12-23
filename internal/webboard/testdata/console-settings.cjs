@@ -294,13 +294,17 @@ async function run() {
 
   // The changes of the settings stand behind "More settings", the newest first,
   // and the page says whose link it is.
-  const changed = {...frame, v: 7, settings: {rows: [{key: 'review-provider', value: 'codex', scope: 'project'}], changes: [
+  const changed = {...frame, v: 7, settings: {rows: [{key: 'review-provider', value: 'codex', scope: 'project'}, {key: 'claude-worker-choice', value: 'sonnet high', scope: 'project'}], changes: [
+    {key: 'marshal-model', old: 'opus-5.5', new: 'opus-5.6', actor: 'owner', at: '2026-11-30T10:00:00Z', revision: 1},
+    {key: 'claude-worker-effort', old: '', new: 'high', actor: 'owner', at: '2026-11-29T10:00:00Z', revision: 1},
     {key: 'review-provider', old: 'claude', new: 'codex', actor: 'owner', at: '2026-12-01T10:00:00Z', revision: 1},
     {key: 'console-display', old: 'a', new: 'b', actor: 'owner', at: '2026-12-02T10:00:00Z', revision: 2},
     {key: 'jobs', old: '', new: '2', actor: 'marshal', at: '2026-12-03T10:00:00Z', revision: 3}]}};
   ui.update(changed);
   const lines = root.all().filter(x => x.tag === 'li').map(x => x.textContent);
-  assert.equal(lines.length, 2);
+  assert.equal(lines.length, 4);
+  assert.match(lines[2], /Opus 5\.5 → Opus 5\.6you/);
+  assert.match(lines[3], /, thinkingDefault → Highyou/);
   assert.match(lines[0], /^jobsnothing → 2Marshal · Dec 3, /);
   assert.match(lines[1], /^Review engineClaude → Codexyou · Dec 1, /);
   assert.match(root.querySelector('.cs-foot').textContent, /this computer only.*keep it private.*Page format 7/);
