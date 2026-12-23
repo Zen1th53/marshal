@@ -80,11 +80,11 @@ func (w *Workspace) untilNextDraft() func() bool {
 }
 
 // planningGoesOn reports whether what autoPlanNotice asks for is done or cannot
-// be done yet: the requirements card waits for the owner, whose answer is a
-// message of its own, or the plan and an architecture came in the same turn as
-// the Goal.
-func (w *Workspace) planningGoesOn(drafted func() bool) bool {
-	if w.currentReq() != nil {
+// be done yet: a requirements card that came after the Goal waits for the owner,
+// whose answer is a message of its own, or the plan and an architecture came in
+// the same turn as the Goal.
+func (w *Workspace) planningGoesOn(goalAt time.Time, drafted func() bool) bool {
+	if card := w.currentReq(); card != nil && card.At.After(goalAt) {
 		return true
 	}
 	return drafted() && w.architectureSubmitted()
