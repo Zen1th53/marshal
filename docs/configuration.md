@@ -275,7 +275,8 @@ marshal --json memory list
 | Variable | Description |
 |---|---|
 | `MARSHAL_ACCEPT_SETUP=1` | Accept the first-launch setup (commit Marshal's three project files) without the question, for launches with no terminal. `marshal init` does the same explicitly. |
-| `MARSHAL_NO_UPDATE_CHECK=1` | Suppress automatic online checks for new Marshal versions. Set when you start `marshal`, it also reaches the Marshal in the background. A Marshal that already runs keeps the setting it started with. |
+| `MARSHAL_NO_UPDATE_CHECK=1` | Suppress automatic online checks for new versions of Marshal and of the [ACP adapters](providers.md#acp-adapters). Set when you start `marshal`, it also reaches the Marshal in the background. A Marshal that already runs keeps the setting it started with. |
+| `MARSHAL_ADAPTER_REGISTRY` | The address of the ACP registry file, for a mirror of your own. |
 | `MARSHAL_PROVIDER_PATH_ONLY=1` | Restrict agent CLI discovery strictly to directories listed in `$PATH`. |
 | `MARSHAL_CLOUD_ENDPOINT` | Specify the community cloud endpoint (default: `https://marshal.blackhat.uz`), or set to `off` to disable telemetry and cloud communication entirely. Set when you start `marshal`, it also reaches the Marshal in the background; a Marshal that already runs keeps the setting it started with. Installing with it saves telemetry as off. See [Telemetry](telemetry.md#how-to-opt-out). |
 | `MARSHAL_INSTALL_DIR` | Target installation folder when running `install.sh` (default: `$HOME/.local/bin`). |

@@ -239,6 +239,9 @@ When Codex starts with another sandbox than Marshal asked for, the conversation
 does not open and Marshal says what differs. Command rules and MCP servers in a
 project's `.codex` folder still count, so open only projects you trust with Codex.
 
+Conversations of your own with Claude Code and Codex can run over an
+[ACP adapter](#acp-adapters).
+
 `/takeover <worker>` stops a worker and goes on with its conversation yourself,
 in the worker's own folder. The run stops with it. When you are done, close the
 conversation with `/end`; **Continue** then gives the task back to Marshal.
@@ -250,6 +253,68 @@ it is kept, so that you can order it separately. While your conversation is open
 Marshal starts no worker on that task. When the worker's
 conversation is not known, as in the governed edition, the worker keeps running;
 `/takeover <worker> new` stops it and opens a new conversation in its folder.
+
+## ACP adapters
+
+The Agent Client Protocol (ACP) is an open protocol between a program like
+Marshal and a coding agent. For Claude Code and for Codex, the Agent Client
+Protocol organisation publishes an adapter that speaks it. A
+[conversation of your own](#conversations-of-your-own) can run over that adapter
+or over Marshal's own connection:
+
+| | Codex | Claude Code |
+|---|---|---|
+| Adapter | `@agentclientprotocol/codex-acp` | `@agentclientprotocol/claude-agent-acp` |
+| Used | unless you turn it off | only when you turn it on |
+| Needs | Codex 0.166.0 or newer | Claude Code 2.1.327 or newer |
+
+Both need Node.js 22 or newer with npm
+([how to get it](installation.md#nodejs-for-the-acp-adapters)). The conversation
+uses the Claude Code or Codex that you installed, with its own sign-in.
+
+**What always runs on Marshal's own connection:** the Marshal chat, workers,
+planning, reviews and the final check, and every other provider. A conversation
+that began on Marshal's own connection stays on it.
+
+**The download.** The first conversation that uses an adapter downloads it with your
+npm, and a card shows the progress. In the governed edition the card first asks
+you to press **Download the adapter**. Marshal puts it into its own folder, never
+into a project, and never uses `sudo`:
+
+- macOS: `~/Library/Application Support/Marshal/adapters`
+- Linux: `~/.local/share/marshal/adapters`, or `marshal/adapters` in `$XDG_DATA_HOME`
+
+**When there is no adapter,** the conversation runs on Marshal's own connection and
+says why. The card then has the one step that helps: **Try again** after a failed
+download, or **How to get Node.js**. An adapter you set up that way is used from your
+next new conversation.
+
+**New versions.** Marshal reads the ACP registry in the background. When a conversation next starts, it
+installs a newer version of the same major version beside the one in use, and goes back to
+the one before if the new one does not work. `MARSHAL_NO_UPDATE_CHECK=1` stops
+that background look, for the adapters as for Marshal itself.
+
+**In Settings,** each choice is one click, in the terminal (`/marshal settings`) and on
+the Web:
+
+- `claude-adapter` and `codex-adapter` turn the adapter on or off.
+- `claude-adapter-updates` and `codex-adapter-updates` follow the ACP registry, or stay
+  on the version tested with this Marshal.
+- `claude-adapter-version` and `codex-adapter-version` show the version in use, with
+  **Update now** and **Remove**. A version that an open conversation uses is deleted later.
+
+The status line names the connection of the Marshal chat, and the line at the message box that
+of the conversation you are in: `ACP` with the adapter's version, or `direct`.
+
+> [!NOTE]
+> With its adapter, Claude Code applies the settings files and hooks of the
+> project folder without its question whether you trust the folder, as
+> `claude -p` does. Turn the adapter on only if you trust the projects you open.
+
+The adapters are not made by Anthropic or OpenAI, and Marshal is not affiliated
+with either company or with the adapters' publisher. What a conversation costs
+and which terms apply is between you and the provider. The licences are in the
+[third-party notices](legal/THIRD_PARTY_NOTICES.md#acp-adapters).
 
 ## Harness Verification
 

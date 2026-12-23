@@ -4523,6 +4523,40 @@ features:
         anchor: 'func (w *Workspace) chooseCrashReports('
         kind: control
 
+  - id: acp-adapters
+    status: partial
+    name: ACP adapters of Claude Code and Codex, set up by Marshal with a card, their settings and the connection's name in the status line
+    editions: [default, governed]
+    sources:
+      - internal/app/host_acp_adapters.go
+      - internal/acpadapter/launch.go
+      - internal/settingscatalog/adapters.go
+      - internal/tui/adapter_card.go
+      - internal/tui/adapter_settings.go
+      - internal/tui/board/console/status.go
+      - internal/webboard/page/console-attention-adapter.js
+    tests:
+      - internal/app.TestFirstConversationSetsUpItsAdapter
+      - internal/app.TestDownloadWaitsForTheClick
+      - internal/app.TestConversationTakesTheAdapterIntoUse
+      - internal/settingscatalog.TestAdapterSettings
+      - internal/tui.TestAdapterCardInTheConsole
+      - internal/tui.TestAdapterCardOnTheWeb
+      - internal/tui.TestAdapterVersionRow
+      - internal/tui.TestAdapterSettingsOnTheWeb
+    docs:
+      - docs/providers.md
+      - docs/installation.md
+      - docs/configuration.md
+    web:
+      - routeOrCommand: "#settings"
+        anchor: '"codex-adapter-version"'
+        kind: control
+    tui:
+      - routeOrCommand: /marshal settings, then the row of the adapter
+        anchor: 'func (w *Workspace) actOnAdapter('
+        kind: control
+
   - id: update-check
     status: unknown
     name: Background release update check, one quiet "update available" line on Home, and typed install (MARSHAL_NO_UPDATE_CHECK, /update, marshal update install)

@@ -469,6 +469,9 @@ func TestConversationTakesTheAdapterIntoUse(t *testing.T) {
 	if got := chat.State().Conversation.Connection; got != "ACP "+codexTested {
 		t.Errorf("the connection is %q: %s", got, chat.transcriptText())
 	}
+	if got := chat.facts().Connection; got != "ACP "+codexTested {
+		t.Errorf("the screens are told %q", got)
+	}
 	for end := time.Now().Add(20 * time.Second); b.confirmed() != codexTested; time.Sleep(20 * time.Millisecond) {
 		if time.Now().After(end) {
 			t.Fatalf("the version is not in use: %q", b.confirmed())

@@ -51,6 +51,22 @@ or bundled in release archives.
 Provider CLIs are likewise discovered and executed as separately installed
 operator-selected tools; MARSHAL does not redistribute them.
 
+### ACP adapters
+
+Marshal can download two programs at run time, with the user's own npm, into its
+own folder on the user's computer. They are not part of this repository or of
+the release archives, and MARSHAL does not redistribute them.
+
+| Package | License | Copyright |
+|---|---|---|
+| `@agentclientprotocol/claude-agent-acp`, ACP adapter (Claude Agent) | Apache-2.0 | Zed Industries |
+| `@agentclientprotocol/codex-acp`, ACP adapter (Codex) | Apache-2.0 | JetBrains |
+
+* **Upstream**: published on npm by the Agent Client Protocol organisation, which is not affiliated with MARSHAL.
+* **License**: as stated in each package's npm record and LICENSE file. The ACP registry labels the Claude adapter "proprietary"; the package itself says Apache-2.0.
+* **Dependencies**: npm installs the packages that an adapter names, each under its own license. The Claude adapter depends on the Claude Agent SDK, which is not open source and is covered by Anthropic's Commercial Terms. Marshal leaves out the optional packages (`--omit=optional`), so the vendors' own programs that come that way are not downloaded.
+* **Trademarks**: Claude and Claude Code are names of Anthropic, and Codex is a name of OpenAI. They are used here only to say what an adapter connects to.
+
 ---
 
 ## 4. Policy Regarding Future Third-Party Submissions

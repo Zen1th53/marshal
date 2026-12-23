@@ -435,6 +435,17 @@ From 1.1.0 Marshal always draws the Marshal chat itself, on the left of the Boar
 
 If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the Marshal there: Marshal needs that file for its own rules and never changes yours. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working. In the governed edition Antigravity can be chosen as the Marshal, but its chat does not start yet (Marshal says that Antigravity cannot be the Marshal in the governed edition yet), even after `/harness verify-native agy` says it is ready. Choose Claude Code there. For any other reason, the message in the chat says what is missing, such as the sign-in or a check.
 
+## A Conversation "Is Running on Marshal's Own Connection"
+
+A conversation with Claude Code or Codex was to run over its [ACP adapter](providers.md#acp-adapters), and could not. It works all the same. The line in the conversation gives the reason:
+
+- **The adapter could not be downloaded.** Press **Try again** on the card once the network or npm works. Your next new conversation uses the adapter.
+- **The adapter needs Node.js 22 or newer.** See [Node.js for the ACP adapters](installation.md#nodejs-for-the-acp-adapters).
+- **The adapter needs a newer Claude Code or Codex.** Update that program.
+- **Something cannot be used over the ACP adapter.** The line names the launch option or the setting. In the governed edition, Codex needs `approval_policy = "on-request"` and a `sandbox_mode` in your own Codex configuration.
+
+To stop trying, turn `claude-adapter` or `codex-adapter` off in Settings.
+
 ## "Did This Message Arrive?"
 
 When the connection to the provider breaks while a message is on its way, Marshal cannot tell whether it got through. It never sends it again by itself, and later messages wait for your answer. Read the last replies first, then answer the card in the Console: **It arrived** or **Send again** (in the terminal, `Tab`, then `u`, then `y` or `a`).

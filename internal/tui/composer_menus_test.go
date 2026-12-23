@@ -125,7 +125,7 @@ func composerText(w *Workspace) string {
 func TestComposerOffersWhatTheProviderHas(t *testing.T) {
 	yes := true
 	w, h, tr := offeredComposer(t, control.SessionFacts{
-		Provider: "claude", CLIVersion: "9.8.7", Plan: "max",
+		Provider: "claude", CLIVersion: "9.8.7", Connection: "ACP 0.119.2", Plan: "max",
 		Commands: []control.ProviderCommand{{Name: "compact", Description: "shorten"}, {Name: "goal", Description: "its own goal"}},
 		Model:    control.Choices{Current: "fast", Options: []control.Choice{{ID: "fast", Name: "Fast"}, {ID: "deep", Name: "Deep"}, {ID: "slow", Name: "Slow"}}},
 		Level:    control.Choices{Current: "low", Options: []control.Choice{{ID: "low"}, {ID: "high"}}},
@@ -133,7 +133,7 @@ func TestComposerOffersWhatTheProviderHas(t *testing.T) {
 		Can:      control.Abilities{Stop: &yes, Pictures: &yes},
 		Turn:     &control.TurnFacts{ID: "t1", State: "running"},
 	})
-	if got := composerText(w); !strings.Contains(got, "9.8.7") || !strings.Contains(got, "Fast") || !strings.Contains(got, "context ?") {
+	if got := composerText(w); !strings.Contains(got, "9.8.7") || !strings.Contains(got, "ACP 0.119.2") || !strings.Contains(got, "Fast") || !strings.Contains(got, "context ?") {
 		t.Errorf("the facts line is\n%s", got)
 	}
 
