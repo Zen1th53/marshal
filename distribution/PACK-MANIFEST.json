@@ -25066,8 +25066,8 @@
     },
     {
       "path": "internal/webboard/testdata/browser.cjs",
-      "sha256": "6f1249b0ef274bf2e9c391765924090c663c5cbf06b3a3e4ffc60a590161e60b",
-      "bytes": 24436
+      "sha256": "209b1560a38e44f670e1f9b741810f68c1cf5185227a923d029975cc6d2bd29d",
+      "bytes": 24522
     },
     {
       "path": "internal/webboard/testdata/card.cjs",
