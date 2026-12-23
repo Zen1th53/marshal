@@ -489,7 +489,7 @@
     const [task, at] = (q.get("id") || q.get("task") + ":0").split(":");
     const lines = (scene.workers?.[task] || "").split("\n").filter(Boolean), n = +at;
     if (!lines.length) return refused("Nothing was kept of this worker.");
-    // TEMP W3: a worker whose lane is still there has not ended.
+    // a worker whose lane is still there has not ended.
     const lives = (frame.lanes?.items || []).some(l => l.task.replace(/^review /, "").split(" ")[0] === task);
     return soon({entries: lines[n] ? [{lines: [lines[n]]}] : [], next: task + ":" + Math.min(n + 1, lines.length),
       ...(ended && !lives && n >= lines.length ? {ended: true, exitCode: 0} : {})});

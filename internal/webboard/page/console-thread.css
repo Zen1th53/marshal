@@ -27,6 +27,8 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
+/* What scrolls away goes under a soft edge, not through a cut line. */
+.console-thread .ct-viewport::before { content: ""; position: sticky; z-index: 1; top: 0; display: block; height: 14px; margin-bottom: -14px; background: linear-gradient(var(--ct-bg), transparent); pointer-events: none; }
 /* A turn at work: a ring, the clock, and a word with a light that passes. */
 .console-thread .ct-run { display: none; }
 .console-thread .ct-list > .ct-working { position: relative; margin-top: 18px; color: var(--ct-muted); }
