@@ -19075,6 +19075,11 @@
       "bytes": 1551
     },
     {
+      "path": "internal/tui/chat_mcp_reconnect_extreme_test.go",
+      "sha256": "93eaec89232d26b3ba72994b407ad6c39aa2887911d201cbe244482507c8f83d",
+      "bytes": 785
+    },
+    {
       "path": "internal/tui/chat_opens_empty_test.go",
       "sha256": "89b7c19a75c26be051a9ab023cae2adc87d0d8115f0bece955588fe6dfc67335",
       "bytes": 5699
