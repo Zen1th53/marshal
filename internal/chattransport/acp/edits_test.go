@@ -30,7 +30,9 @@ func TestFileChangeWithoutInput(t *testing.T) {
 			}
 		}
 	}
-	diff := func(o chattransport.Observation) bool { return o.Event != nil && o.Event.Kind == chattransport.EventDiff }
+	diff := func(o chattransport.Observation) bool {
+		return o.Event != nil && o.Event.Kind == chattransport.EventDiff
+	}
 
 	show("f1", "/project/a.go")
 	if o := until("the diff", diff); o.Turn != "m1" || !strings.Contains(o.Event.Output, "-two\n+2\n") {

@@ -75,6 +75,9 @@ func NewCodex(o CodexOptions, d chattransport.DriverOptions) (chattransport.Sess
 		OwnAnswer:    "_note",
 		Steer:        SessionSteering("Codex"),
 		ToolName:     codexToolKind,
+		Notices:      true,
+		ModelNotice:  "Model rerouted",
+		Retrying:     "codex",
 		Limits:       &Limits{Main: "codex", From: "Codex over the ACP adapter", Window: codexLimit},
 		ReadsAccount: true,
 	}, d)

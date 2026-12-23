@@ -91,6 +91,15 @@ type Options struct {
 	// Compaction is the _meta key under which the agent says that it shortens
 	// the conversation. "" means that this provider has no such mark.
 	Compaction string
+	// Notices offers the agent to send what its program has to say, and the
+	// compaction of the conversation, as updates of their own. Without it an
+	// agent writes them into its answer.
+	Notices bool
+	// ModelNotice is the title of the notice that another model answers.
+	ModelNotice string
+	// Retrying is the _meta key under which the agent says that it tries a
+	// request again. "" means that this provider has no such mark.
+	Retrying string
 	// Check, when set, can refuse the binary before its first start. The
 	// starts after it rely on Accept.
 	Check func(ctx context.Context, runner chattransport.Runner, binary string) error
@@ -254,6 +263,7 @@ type generation struct {
 	known     known
 	ready     bool // it has a session
 	abandoned bool // it must not get one any more
+	replays   bool // the agent repeats the conversation before the session is open
 	over      bool // it takes no more work
 	running   chattransport.TurnID
 	limits    accountLimits
@@ -268,8 +278,13 @@ type generation struct {
 	helpers []*helper
 	texts   int
 	edits   []turnEdit // of the running turn
-	cost    *float64   // of the whole session, said during the running turn
-	ignored []string   // options that Marshal does not know
+
+	early      []json.RawMessage // notices from before ready
+	retry      string            // the last retry of the running turn
+	compacting []string          // compactions without an end
+	compacted  []string          // the newest that have one
+	cost       *float64          // of the whole session, said during the running turn
+	ignored    []string          // options that Marshal does not know
 }
 
 // voice is one speaker of a session: the conversation or one of its helpers.
@@ -516,6 +531,9 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 	if g.s.options.Questions {
 		client["elicitation"] = map[string]any{"form": struct{}{}}
 	}
+	if g.s.options.Notices {
+		client["session"] = map[string]any{"notices": struct{}{}, "compaction": struct{}{}}
+	}
 	if h := g.s.options.Helpers; h != nil && h.Capability != "" {
 		client["_meta"] = map[string]bool{h.Capability: true}
 	}
@@ -609,6 +627,9 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 			return fmt.Errorf("%s: resuming a session is %w", name, chattransport.ErrUnsupported)
 		}
 	}
+	g.s.mu.Lock()
+	g.replays = method == "session/load"
+	g.s.mu.Unlock()
 	choices := g.s.launchChoices()
 	handOver := func() error { return g.handOver(session, caps) }
 	err = g.client.exchange(ctx, method, params, nil, func(raw json.RawMessage, err error) error {
@@ -701,6 +722,10 @@ func (g *generation) handOver(session chattransport.Session, caps chattransport.
 	if !reflect.DeepEqual(facts, chattransport.Facts{}) {
 		g.report()
 	}
+	for _, notice := range g.early {
+		g.noticed(notice)
+	}
+	g.early = nil
 	if caps.Limits {
 		g.askLimits()
 	}
@@ -943,6 +968,10 @@ func (s *Session) promptLocked(text string, attachments []chattransport.Attachme
 func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, err error) {
 	g.closeTexts()
 	g.editsOver()
+	for _, id := range slices.Clone(g.compacting) {
+		g.compactionOver(turn, id, "interrupted", "")
+	}
+	g.retry = ""
 	g.own.forgetTools()
 	g.helpersOver()
 	var reply struct {

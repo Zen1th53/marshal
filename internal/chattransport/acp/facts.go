@@ -116,8 +116,22 @@ func (g *generation) learn(kind string, raw json.RawMessage) bool {
 			g.note(false, func(k *known) { k.facts.Title = chattransport.OneLine(title, maxName) })
 		}
 		if key := g.s.options.Compaction; key != "" && g.ready {
-			g.compacted(in.Meta[key])
+			g.compactedIn(in.Meta[key])
 		}
+		if key := g.s.options.Retrying; key != "" && g.ready {
+			g.retrying(in.Meta[key])
+		}
+	case "notice":
+		if g.ready {
+			g.noticed(raw)
+		} else if !g.repeating() && len(g.early) < maxEarlyNotices {
+			g.early = append(g.early, slices.Clone(raw))
+		}
+	case "compaction_update":
+		if g.ready {
+			g.compactions(raw)
+		}
+	case "compaction_summary_chunk": // for the agent, not for the owner
 	case "plan":
 		var in struct {
 			Entries *[]struct {
@@ -154,9 +168,8 @@ func (g *generation) learn(kind string, raw json.RawMessage) bool {
 	return true
 }
 
-// compacted says in the conversation that the agent shortened it, or that it
-// could not.
-func (g *generation) compacted(raw json.RawMessage) {
+// compactedIn reads the end of a compaction from the _meta of an update.
+func (g *generation) compactedIn(raw json.RawMessage) {
 	var in struct {
 		Status string `json:"status"`
 		Error  struct {
@@ -166,14 +179,20 @@ func (g *generation) compacted(raw json.RawMessage) {
 	if absent(raw) || json.Unmarshal(raw, &in) != nil {
 		return
 	}
+	g.compactedSaid(in.Status, in.Error.Message)
+}
+
+// compactedSaid says in the conversation that the agent shortened it, or that it
+// could not.
+func (g *generation) compactedSaid(status, why string) {
 	e := chattransport.Event{Kind: chattransport.EventError, EventRecord: chattransport.EventRecord{Note: chattransport.NoteCompacted}}
-	switch in.Status {
+	switch status {
 	case "completed":
 		e.Text = g.s.options.Name + " shortened the conversation"
 	case "failed":
 		e.Note = chattransport.NoteWarning
 		e.Text = g.s.options.Name + " could not shorten the conversation"
-		if why := chattransport.OneLine(in.Error.Message, 160); why != "" {
+		if why := chattransport.OneLine(why, 160); why != "" {
 			e.Text += ": " + why
 		}
 	default:
