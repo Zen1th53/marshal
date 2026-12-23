@@ -276,7 +276,7 @@ func runInterruptedLane(t *testing.T, finalFix, working bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if closed.State != execution.RunPaused || closed.Tasks["convert"].ResultCommit != "" || closed.Tasks["convert"].StartedAt == nil {
+	if closed.State != execution.RunPaused || closed.Tasks["convert"].ResultCommit != "" || (closed.Tasks["convert"].StartedAt != nil) != working {
 		t.Fatalf("the interrupted attempt was not closed with its record: %s %+v", closed.State, closed.Tasks["convert"])
 	}
 	root, err := service.GetRun(ctx, parent.RunID)
