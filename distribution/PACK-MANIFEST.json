@@ -1136,8 +1136,8 @@
     },
     {
       "path": "internal/api/server_test.go",
-      "sha256": "e00fd0c5ec1a2fa476f753b01e5fae1d5c88b0290e254cc0f4cd6aef5c246876",
-      "bytes": 7585
+      "sha256": "76d8d7d11ef15fc66bbd8b15ba7aa85eeb4cf6d2fbf1cc7db20d7279340ed84d",
+      "bytes": 7653
     },
     {
       "path": "internal/app/acceptance_broker_test.go",
@@ -4916,8 +4916,8 @@
     },
     {
       "path": "internal/app/marshal_provider_switch_extreme.go",
-      "sha256": "c6852d0eb9eff694ea40ea661539f04f702e0a1710a8633963a8af8413c81d6f",
-      "bytes": 9867
+      "sha256": "3e56a0d28e7baab1c2ad782fcaac99744155c0a19f71e4b868246d596f0d2fbb",
+      "bytes": 9931
     },
     {
       "path": "internal/app/marshal_provider_switch_test.go",
