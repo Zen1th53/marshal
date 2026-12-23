@@ -309,4 +309,20 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   u.composer.update(u.ui.update({act: {}, console: {mode: "manual"}}, {mode: "manual", send: async () => ({accepted: true})}));
   assert.equal(u.composer.element.querySelector(".cp-bar").hidden, true);
   u.ui.update(null, {});
+
+  // OpenCode builds and reviews: its place in the window says so and chooses nothing.
+  const o = setup(() => ({status: "done", place}));
+  o.show(full(), {settings: {engines: {opencode: {model: {options: [{id: "kimi", name: "Kimi"}]}}}}});
+  await settle();
+  o.button("Model").fire("click");
+  const maker = o.dialog.querySelectorAll("button").find(b => b.attrs["aria-label"]?.startsWith("OpenCode"));
+  assert.equal(maker.attrs["aria-label"], "OpenCode, workers and reviews only");
+  const postedBefore = o.posts.length;
+  maker.fire("click"); await settle();
+  assert.match(o.dialog.textContent, /OpenCode: workers and reviews only\. Another engine leads this conversation\./);
+  assert.doesNotMatch(o.dialog.textContent, /Kimi/);
+  const seek = o.dialog.querySelectorAll("input")[0];
+  seek.value = "kimi"; seek.fire("input");
+  assert.doesNotMatch(o.dialog.textContent, /Kimi/, "a search offers no model that cannot be chosen");
+  assert.equal(o.posts.length, postedBefore);
 })().catch(err => { console.error(err); process.exitCode = 1; });

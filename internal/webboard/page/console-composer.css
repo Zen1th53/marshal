@@ -190,6 +190,7 @@
 #console-shell .cp-makers { position:relative; grid-row:2; padding:6px; border-inline-end:1px solid var(--line); overflow:auto; }
 #console-shell .console-compose .cp-maker { position:relative; display:flex; align-items:center; gap:9px; width:100%; height:36px; font:13.5px var(--sans); text-align:start; }
 #console-shell .console-compose .cp-maker:hover { background:none; }
+#console-shell .console-compose .cp-aside :is(.cp-letter,.cp-maker-name) { opacity:.65; }
 #console-shell .console-compose .cp-maker[aria-selected="true"] { color:var(--text); }
 #console-shell .cp-letter { display:grid; place-items:center; flex:none; width:20px; height:20px; border:1px solid var(--control-edge); border-radius:var(--radius-md); font:500 11px/1 var(--mono); }
 #console-shell .cp-light { position:absolute; inset:6px 6px auto; height:36px; border-radius:var(--radius-md); background:color-mix(in oklab,var(--text) 8%,transparent); box-shadow:inset 2px 0 0 var(--accent); }
@@ -225,6 +226,7 @@
   #console-shell .cp-dialog { --cp-wide:calc(100vw - 28px); }
   #console-shell .cp-dialog[data-kind="models"] { --cp-wide:calc(100vw - 28px); left:14px; grid-template-columns:52px minmax(0,1fr); }
   #console-shell .cp-maker-name, #console-shell .cp-thinks { display:none; }
+  #console-shell .cp-light { height:40px; }
   #console-shell .console-compose .cp-maker { justify-content:center; padding:0; }
   #console-shell .cp-dialog .cp-row { flex-wrap:wrap; gap:0 10px; }
   #console-shell .cp-dialog .cp-row .cp-meaning { order:3; flex-basis:85%; white-space:normal; }
