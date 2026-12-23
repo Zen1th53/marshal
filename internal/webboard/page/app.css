@@ -1042,7 +1042,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   max-height:70dvh; overflow-y:auto; background:var(--panel-2); color:var(--text);
   border:1px solid var(--line); border-radius:var(--radius-lg); box-shadow:var(--float); font:13px var(--sans);
 }
-#console-shell #console-menu > :is(button,a) { margin:0; padding-inline:10px; text-align:left; font:inherit; }
+#console-shell #console-menu > :is(button,a) { margin:0; padding-inline:10px; text-align:left; font:inherit; color:var(--text); }
 #console-menu > button { display:flex; align-items:center; border:0; background:none; }
 #console-menu > button[hidden] { display:none; }
 #console-menu > button:hover { background:color-mix(in oklab,var(--text) 7%,transparent); }

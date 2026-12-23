@@ -87,6 +87,7 @@ func TestMotionCheckCatches(t *testing.T) {
 		{"overridden in a list", `.a, .b { transition:transform .12s; } @media (prefers-reduced-motion:reduce) { .b, .a { transition:none; } }`, ""},
 		{"reduced to a short fade", `.a { animation:rise var(--motion-panel) var(--motion-ease); } @media (prefers-reduced-motion:reduce) { .a { animation:fade 120ms; } }`, ""},
 		{"reduced to a fade with a capped token", `.a { transition:transform .2s; } @media (prefers-reduced-motion:reduce) { .a { transition:opacity var(--motion-panel); } }`, ""},
+		{"a fade that hides at its end", `@media (prefers-reduced-motion:no-preference) { .a { transition:opacity .2s, visibility 0s .2s; } }`, ""},
 
 		{"unguarded transition", `.a { transition:transform .12s; }`, unguarded},
 		{"unguarded fade", `.a { transition:opacity .12s; }`, unguarded},
@@ -534,7 +535,9 @@ func (m *motionSheet) problems() []motionProblem {
 				continue
 			}
 			for _, property := range properties {
-				if property != "transform" && property != "opacity" {
+				// translate is transform by another name. visibility moves nothing:
+				// it only keeps what fades out in place until the fade is over.
+				if !slices.Contains([]string{"transform", "translate", "opacity", "visibility"}, property) {
 					report(property, "the %s moves %s; only transform and opacity may move", kind, property)
 				}
 			}

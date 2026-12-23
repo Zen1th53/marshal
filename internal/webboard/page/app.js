@@ -2078,7 +2078,7 @@
     if (hash === "#home") return "chat";
     if (hash.indexOf("#arch-") === 0) return "architecture/" + hash.slice(6);
     var m = /^#(work|architecture|memory|team|activity|settings)(?:\/(.*))?$/.exec(hash);
-    if (!m) return "";
+    if (!m) return hash && readRoute().name === "home" ? "chat" : "";
     if (m[1] === "work") return "tasks" + (m[2] ? "/" + m[2] : "");
     if (m[1] === "settings" && /^report(?:\/|$)/.test(m[2] || "")) return m[2];
     return m[1];
