@@ -389,6 +389,13 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 				return &run, err
 			}
 		}
+		// A Stop between the request and the runtime's own grant leaves the
+		// request open. The approved plan covers it now as it did then.
+		if task.State == TaskNeedsApproval && task.BaseCommit == taskBase && e.grantOpenPlanTask(ctx, &run, &task) {
+			if err := e.persistRun(ctx, &run); err != nil {
+				return &run, err
+			}
+		}
 		// Re-entering an idle task lane must preserve its existing approval
 		// wait. The scheduler cannot dispatch NEEDS_APPROVAL tasks, so marking
 		// this run RUNNING would invent provider activity and lose the wait
@@ -422,6 +429,14 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			return &run, nil
 		}
 		replay := worktree.TaskReplay(ctx, selectedTask)
+		if replay != nil && replay.Owner && task.NativeTurn == nil && task.InterruptedAttempt == task.Attempts {
+			// No worker of this attempt has started, and it gets a worktree of its
+			// own. The owner may have changed the work since the last one.
+			if task.WorktreePath != "" {
+				task.LastWorktree = task.WorktreePath
+			}
+			task.RebuildReplay, task.WorktreePath = nil, ""
+		}
 		if replay != nil && (replay.Onto != taskBase || task.RebuildReplay != nil && *task.RebuildReplay != *replay) {
 			return &run, fmt.Errorf("%w: selected task rebuild source differs", ErrRunInvalid)
 		}
@@ -800,6 +815,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			result := TaskResult{TaskID: t.TaskID}
 			execErr := harnessErr
 			if harnessErr == nil {
+				noteWorkerStart(ctx, t)
 				result, execErr = e.dispatchTask(ctx, run, t, pkg, wtPath, harness)
 			}
 			// Cancellation is a durable canonical transition. A worker can return
@@ -1260,6 +1276,27 @@ func (e *Engine) DecideApproval(ctx context.Context, approvalID string, approve 
 	})
 
 	return nil
+}
+
+// grantOpenPlanTask grants the open request of a waiting task when the approved
+// plan covers exactly that task, and makes the task ready.
+func (e *Engine) grantOpenPlanTask(ctx context.Context, run *ExecutionRun, task *TaskExecution) bool {
+	if task.ApprovalID == "" || run.State != RunNeedsApproval && run.State != RunRunning {
+		return false
+	}
+	approval, err := e.approvals.GetApproval(task.ApprovalID)
+	if err != nil {
+		return false
+	}
+	resumed := *run
+	resumed.State, resumed.CurrentPhase = RunRunning, PhaseExecuting
+	if !e.grantApprovedPlanTask(ctx, resumed, *task, *approval) {
+		return false
+	}
+	task.State = TaskReady
+	*run = resumed
+	run.Tasks[task.TaskID] = *task
+	return true
 }
 
 // ClearExpiredTaskApproval clears an expired unanswered TASK_EXECUTE approval

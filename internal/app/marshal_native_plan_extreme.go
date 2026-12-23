@@ -57,6 +57,7 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 		settings := r.Marshal().projectSettingsSnapshot(ctx, marshal.DefaultSettings())
 		r.EnsurePlannerWorkers(ctx, draft.Tasks[0].Worker, settings)
 	}
+	keepOwnerOnlyModels(&draft, goal.DesiredOutcome, goal.OriginalRequest)
 	ownerLines, err := applyOwnerBuilders(&draft, packet)
 	if err != nil {
 		return MarshalDraft{}, err
@@ -84,9 +85,12 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 		if provider == "" || len(task.Criteria) != 1 {
 			return MarshalDraft{}, fmt.Errorf("%w: task %s requires an exact provider and one criterion for checks", model.ErrInvalid, task.PlanTaskID)
 		}
-		id, selected, err := service.selectDraftBuilder(ctx, settings, task)
+		id, selected, spent, err := service.selectDraftBuilder(ctx, settings, task)
 		if err != nil {
 			return MarshalDraft{}, err
+		}
+		if spent != "" {
+			draft.workerNotes = append(draft.workerNotes, ModelMovedActivity(selected, spent, id, marshal.LimitAsk{Stage: "build"}.Step(task.PlanTaskID)))
 		}
 		if selected != provider {
 			reassignments = append(reassignments, WorkerReassignment{
@@ -170,7 +174,11 @@ func (r *Runtime) prepareWorkerReassignments(ctx context.Context, draft *Marshal
 	var decisions []WorkerReassignment
 	// Own the task slice: a failed preparation must not mutate the caller's draft.
 	draft.Tasks = append([]marshal.Task(nil), draft.Tasks...)
-	err := reassignDraftWorkers(draft, func(provider string) bool { return r.currentVerifiedWorker(ctx, provider) }, func(task, from, to string) error {
+	// A usage limit is no reason here: below, only Auto moves the task for it,
+	// and says so.
+	now := time.Now()
+	limited := func(provider string) bool { return providerHealth.usageLimited(provider, now) }
+	err := reassignDraftWorkers(draft, limited, func(provider string) bool { return r.currentVerifiedWorker(ctx, provider) }, func(task, from, to string) error {
 		profile, err := r.store.GetHarnessProfile(ctx, marshalHarnessName(to))
 		if err != nil {
 			return err
@@ -189,20 +197,32 @@ func (r *Runtime) prepareWorkerReassignments(ctx context.Context, draft *Marshal
 	if err != nil {
 		return decisions, err
 	}
-	// A provider Marshal knows is out of limit never gets a task while
-	// another installed provider has limit left.
-	now := time.Now()
+	// In Auto a provider Marshal knows is out of limit never gets a task while
+	// another installed provider has limit left. In Manual the task keeps its
+	// provider and its build asks the owner.
+	settings, err := r.Marshal().reviewSettings(ctx)
+	if err != nil || settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return decisions, err
+	}
 	installed := installedMarshalProviders()
 	err = reassignLimitedDraftWorkers(draft, func(provider string) bool { return r.workerOutOfLimit(provider, now) }, func(provider string) bool {
 		return slices.Contains(installed, provider) && (provider != "agy" || privateAGYEnabled())
 	}, func(task, from, to string) error {
-		decisions = append(decisions, WorkerReassignment{Task: task, RequestedProvider: from, RequestedModel: draft.Plan.Routes[task].Model, SelectedProvider: to, Reason: from + " has no limit left"})
+		reason := from + " has no limit left"
+		if limited(from) {
+			reason = r.workerIneligibilityReason(ctx, from)
+		}
+		decisions = append(decisions, WorkerReassignment{Task: task, RequestedProvider: from, RequestedModel: draft.Plan.Routes[task].Model, SelectedProvider: to, Reason: reason})
+		draft.workerNotes = append(draft.workerNotes, buildMovedActivity(from, to, task))
 		return nil
 	})
 	return decisions, err
 }
 
-func (s *MarshalService) selectDraftBuilder(ctx context.Context, settings marshal.Settings, task marshal.Task) (string, string, error) {
+// selectDraftBuilder returns the model, the provider and, when a limit decided
+// the model in Auto, the model without limit. In Manual a model without limit
+// stays the task's model: its build asks the owner.
+func (s *MarshalService) selectDraftBuilder(ctx context.Context, settings marshal.Settings, task marshal.Task) (string, string, string, error) {
 	first := normalizeProvider(task.Worker)
 	order := []string{first}
 	if !task.HasOwnerWorker() {
@@ -223,14 +243,18 @@ func (s *MarshalService) selectDraftBuilder(ctx context.Context, settings marsha
 		}
 		if task.HasOwnerWorker() {
 			id, err := s.ownerBuilderModel(ctx, settings, provider, firstNonEmpty(explicit, preferred), nil)
-			return id, provider, err
+			return id, provider, "", err
 		}
-		id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, nil)
+		watched, note := watchModelLimit(ctx)
+		id, err := s.selectRoleModel(watched, settings, "builder", provider, explicit, preferred, nil)
+		if note.model != "" && settings.EffectiveWorkMode() == marshal.WorkModeManual {
+			return note.model, provider, "", nil
+		}
 		if err == nil {
-			return id, provider, nil
+			return id, provider, note.left(provider, id), nil
 		}
 		if explicit != "" {
-			return "", "", err
+			return "", "", "", err
 		}
 		var refusal *roleModelError
 		if errors.As(err, &refusal) {
@@ -239,7 +263,7 @@ func (s *MarshalService) selectDraftBuilder(ctx context.Context, settings marsha
 			rejected = append(rejected, reviewErrorText(err))
 		}
 	}
-	return "", "", &roleModelError{role: "builder", detail: strings.Join(rejected, "; ")}
+	return "", "", "", &roleModelError{role: "builder", detail: strings.Join(rejected, "; ")}
 }
 
 func assessmentFromGoal(saved map[string]string) (goalintake.Assessment, error) {

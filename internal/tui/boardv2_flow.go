@@ -35,6 +35,7 @@ type flowIn struct {
 	// run word, the inbox count, the stop) are reused so both Boards agree.
 	v                   boardVisual
 	planning, goalGiven bool
+	lateAnswer          bool // matching receipt seen at card selection after inbox capture
 	// ownerGoalSent: the owner's message after a closed run is the turn
 	// the planner runs now (ownerGoalSent in boardv2_collect_flow.go).
 	ownerGoalSent   bool
@@ -55,26 +56,25 @@ type flowIn struct {
 	archRev         int64
 	// memoryAwaiting is how many saved records wait for the owner's
 	// confirmation; From you names them calmly when nothing else waits.
-	memoryAwaiting  int
-	archPending     bool
+	memoryAwaiting int
+	archPending    bool
 	// archReviewFailed is From you for a stored revision whose review is not
 	// up ("" otherwise): why (failed, being prepared, not open since a
 	// restart) and the key that opens it. No Accept is offered for it.
 	archReviewFailed string
-	archAnswering   bool
-	archAccepted    bool
-	archReviewReady bool
-	notes           []foldedNote
-	steps           []marshalStep
-	lastCall        time.Time
-	stepsProvider   string
-	stepsModel      string
-	chatProvider    string
-	chatModel       string
-	marshalProvider string
-	marshalModel    string // as the top bar names it ("Opus 5.5")
-	chatBlocked     int
-	chatWaiting     int
+	archAnswering    bool
+	archAccepted     bool
+	archReviewReady  bool
+	notes            []foldedNote
+	steps            []marshalStep
+	lastCall         time.Time
+	stepsProvider    string
+	stepsModel       string
+	chatProvider     string
+	chatModel        string
+	marshalProvider  string
+	marshalModel     string // as the top bar names it ("Opus 5.5")
+	chatWaiting      int
 	// chatAsked is set when the Marshal's last chat turn asked the owner
 	// something and the chat's input sits idle (chatAskedIn).
 	chatPrompt  string
@@ -89,6 +89,8 @@ type flowIn struct {
 	// draftRejected is the Marshal's plan draft the runtime refused and no
 	// imported draft has replaced yet; nil for none.
 	draftRejected *draftRejectMark
+	// signInExpired asks for a new sign-in while a worker needs it; "" for none.
+	signInExpired string
 	// stall is how the run on the Board does not move, and since when
 	// (marshal_plan_stall.go); nil while it moves.
 	stall *planStall
@@ -240,6 +242,9 @@ func flowState(in flowIn) (string, vm.Tone) {
 		return "YOUR TURN", vm.ToneWarn
 	}
 	if in.lastRun {
+		if in.requestWaits() {
+			return "YOUR TURN", vm.ToneWarn
+		}
 		return "READY", vm.ToneMuted
 	}
 	if in.chatBlocksPlanning() {
@@ -277,6 +282,10 @@ func flowState(in flowIn) (string, vm.Tone) {
 	if in.manualTurn != nil {
 		// A Manual run with nothing running waits for the owner's next
 		// command: it is not running, whatever the run's stored state says.
+		return "YOUR TURN", vm.ToneWarn
+	}
+	if in.v.ask != nil && !in.v.ask.answerPending() && !b.Run.UserPaused {
+		// The Marshal's question outranks what comes next and how the run ended.
 		return "YOUR TURN", vm.ToneWarn
 	}
 	if in.ownerGoalSent {
@@ -325,6 +334,19 @@ func flowState(in flowIn) (string, vm.Tone) {
 	return "RUNNING", vm.ToneOK
 }
 
+// requestWaits reports a request that needs the owner's answer, which outranks
+// a finished run. "What next?" alone belongs to that run, and so do questions
+// about records of the past, which hold nothing up.
+func (in flowIn) requestWaits() bool {
+	return slices.ContainsFunc(ownerAsks(in), func(a ownerAsk) bool {
+		switch a.kind {
+		case "", decisionNext, decisionOldWorkers, decisionImportedMemories:
+			return false
+		}
+		return !strings.HasPrefix(a.line, optionalAsk)
+	})
+}
+
 func (in flowIn) chatBlocksPlanning() bool {
 	return (in.chatStartFailed || in.plannerError != "") && (!in.hasRun || runState(in.run, in.v.board) == marshal.Drafting && !in.v.board.Run.UserPaused)
 }
@@ -342,6 +364,8 @@ func flowNowLine(in flowIn) vm.NowLine {
 		n.EarlierRuns = in.earlierRunsSummary()
 	}
 	n.ManualDelivered = manualDeliveryShown(in)
+	// Skipped integrated tests are not a confirmed final check (1.0.6).
+	n.ManualDeliveryChecked = manualDeliveryChecked(in) && !in.run.FinalCheckSkipped
 	n.DeliveryBranch = cleanBoard(strings.TrimPrefix(in.run.TargetRef, "refs/heads/"))
 	n.ArchitecturePending = in.archPending
 	n.NotDeliveredBranch = notDeliveredBranch(in)
@@ -652,6 +676,10 @@ func notDeliveredBranch(in flowIn) string {
 	return cleanBoard(work.Integration)
 }
 
+func manualDeliveryChecked(in flowIn) bool {
+	return manualDeliveryShown(in) && !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != ""
+}
+
 func flowRunWork(in flowIn) string {
 	completion := "merged"
 	if slices.ContainsFunc(in.v.board.Events, marshal.IntegrationReusedHead) {
@@ -676,7 +704,11 @@ func flowRunWork(in flowIn) string {
 			if e.Type == events.EventTypeMarshalRunClosed && e.Data["owner_delivery"] == true {
 				if branch, _ := e.Data["target"].(string); branch != "" {
 					c := countTasks(in.v.board.Tasks)
-					return fmt.Sprintf("%d of %d tasks %s · delivered to %s", c.merged, c.total, completion, cleanBoard(branch))
+					text := fmt.Sprintf("%d of %d tasks %s · delivered to %s", c.merged, c.total, completion, cleanBoard(branch))
+					if line := cleanBoard(vm.FinalCheckNotRun(in.run)); line != "" {
+						text += " · " + line
+					}
+					return text
 				}
 			}
 		}
@@ -691,18 +723,23 @@ func flowRunWork(in flowIn) string {
 		final := " · final check passed"
 		if in.run.FinalCheckSkipped {
 			final = " · some integrated tests were not run"
+			if line := cleanBoard(vm.FinalCheckNotRun(in.run)); line != "" {
+				final = " · " + line
+			}
 		}
-		if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
-			text += final
+		if !manualDeliveryChecked(in) {
+			// No final check spoke for the result: its own check does.
+			final = ""
+			if line := cleanBoard(vm.MergedCheckNotRun(in.run)); line != "" {
+				final = " · " + line
+			}
 		}
+		text += final
 		if in.lastRun && in.scopesManualRuns() {
 			if session := sessionMergedWords(in, c.merged, where); session != "" {
 				// Each delivered order closes its run: the session's total, not
 				// the last run's own "1 of 1".
-				if !manualUnverifiedDelivery(in.run) && in.run.ManualVerificationCommit != "" {
-					session += final
-				}
-				return session
+				return session + final
 			}
 			text = "Last run: " + text
 		}
@@ -732,8 +769,26 @@ func flowRunWork(in flowIn) string {
 	if counts.Workers > 0 || counts.Reviewing > 0 {
 		parts = append(parts, counts.WorkCounts())
 	}
-	if c.queued > 0 {
-		parts = append(parts, fmt.Sprintf("%d queued", c.queued))
+	if n := len(in.v.cutOffTasks()); n > 0 {
+		parts = append(parts, fmt.Sprintf("%d interrupted", n))
+	}
+	cut, stopped := 0, 0
+	for _, t := range in.v.board.Tasks {
+		if c, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
+			cut++
+			if c.Stopped {
+				stopped++
+			}
+		}
+	}
+	if cut > stopped {
+		parts = append(parts, fmt.Sprintf("%d %s", cut-stopped, vm.CutOffNote))
+	}
+	if stopped > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", stopped, vm.StoppedNote))
+	}
+	if c.queued > cut {
+		parts = append(parts, fmt.Sprintf("%d queued", c.queued-cut))
 	}
 	if c.parked > 0 {
 		parts = append(parts, fmt.Sprintf("%d stuck", c.parked))
@@ -753,6 +808,9 @@ func flowRunWork(in flowIn) string {
 	return "none running"
 }
 
+// optionalAsk begins the line of a request that nothing waits on.
+const optionalAsk = "optional: "
+
 // ownerAsk is one thing that waits for the owner. inbox marks the ones the
 // inbox counts.
 type ownerAsk struct {
@@ -760,6 +818,8 @@ type ownerAsk struct {
 	inbox bool
 	kind  string
 	ref   string // the Inbox selection route and the target key
+	turn  bool   // the Manual command outside the inbox
+	step  bool   // the next step of a project without a run
 }
 
 // The refs of the inbox lines a click reaches (boardv2_mouse.go).
@@ -785,11 +845,11 @@ func ownerAsks(in flowIn) []ownerAsk {
 	for _, it := range planApprovalFirst(v.board.Inbox, v.gates) {
 		ref, kind = v2RefInbox+it.Request.Key(), decisionInbox
 		line := inboxAskLine(it)
-		if in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory {
+		if in.optionalMemory(it) {
 			// Manual (default edition): the owner asked for no memory
 			// decision, and nothing waits on it. It is offered, never
 			// presented as a step the owner owes.
-			line = "optional: " + line
+			line = optionalAsk + line
 		}
 		add(true, line)
 	}
@@ -827,19 +887,20 @@ func ownerAsks(in flowIn) []ownerAsk {
 		}
 		kind, ref = "", ""
 	}
+	add(true, in.signInExpired)
 	turn := in.manualTurn
 	pausedMerge := turn != nil && turn.step == "merge" && turn.afterPause
 	if pausedMerge {
 		add(true, turn.ask())
-	}
-	if in.chatBlocked > 0 {
-		add(false, "send or clear your unsent text in the Marshal chat")
 	}
 	if m := in.milestone; !in.hasRun && m != nil && m.OwnerTurn && len(out) == 0 {
 		if in.archPending && m.Step == stageArch {
 			kind = decisionArchitecture
 		}
 		add(false, m.Now)
+		if len(out) > 0 {
+			out[0].step = true
+		}
 	}
 	if r := in.draftRejected; in.fixingPlan() && r.overdue(in.now) {
 		// The Marshal was told the reason and has not sent a fix in time:
@@ -847,7 +908,9 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(false, "plan refused "+goalElapsed(in.now.Sub(r.since))+" ago, no fix yet: open the Marshal chat")
 	}
 	if t := in.manualTurn; t != nil && t.broken == "" && t.step != "merge" {
-		add(false, t.ask())
+		if line := homeAskLine(t.ask()); line != "" {
+			out = append(out, ownerAsk{line: line, turn: true})
+		}
 	}
 	for _, line := range manualInboxAsks(in.run, turn) {
 		if !pausedMerge || line != turn.ask() {
@@ -860,6 +923,10 @@ func ownerAsks(in flowIn) []ownerAsk {
 		add(false, stallAsk(s, in.now))
 	}
 	return out
+}
+
+func (in flowIn) optionalMemory(it boardmodel.InboxItem) bool {
+	return in.manual && marshal.ManualSafeguardsOptional && it.Kind == boardmodel.InboxMemory
 }
 
 // inboxAskLine is one permission request in a few words.
@@ -886,6 +953,8 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 		line = "allow credential " + object
 	case it.Kind == boardmodel.InboxMemory:
 		line = "keep memory " + object
+	case strings.TrimSpace(object) == "/marshal approve":
+		line = "approve the plan?"
 	default:
 		line = "confirm " + object
 	}
@@ -917,7 +986,9 @@ const (
 	fromYouRequirements
 	fromYouDecision
 	fromYouArchitecture
+	fromYouOffer // it can wait: no turn and no worker is held back
 	fromYouSavedAnswer
+	fromYouQuiet // nothing is held back by it
 	fromYouIdle
 )
 
@@ -935,9 +1006,25 @@ func decisionUrgency(kind string, answerPending, architectureBlocks bool) fromYo
 		return fromYouArchitectureBlock
 	case kind == decisionArchitecture:
 		return fromYouArchitecture
+	case kind == decisionNext, kind == decisionOldWorkers, kind == decisionImportedMemories, kind == decisionCrash:
+		return fromYouOffer
+	case quietCard(kind):
+		return fromYouQuiet
 	default:
 		return fromYouDecision
 	}
+}
+
+// urgency is the one order of the waiting cards. The terminal's queue and the
+// card the Web shows both follow it.
+func (d v2Decision) urgency(architectureBlocks bool) fromYouUrgency {
+	switch {
+	case d.card.Resume:
+		return fromYouPause
+	case d.card.MemoryRequest && !d.card.AnswerPending:
+		return fromYouOffer // a memory to keep holds up no turn
+	}
+	return decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)
 }
 
 func (in flowIn) architectureBlocks() bool {
@@ -949,10 +1036,12 @@ func (in flowIn) architectureBlocks() bool {
 }
 
 type fromYouItem struct {
-	rank fromYouUrgency
-	line string
-	ok   bool
-	card bool
+	source vm.AttentionKind
+	rank   fromYouUrgency
+	line   string
+	ok     bool
+	card   bool
+	turn   bool
 }
 
 func fromYou(in flowIn) (string, bool) {
@@ -964,24 +1053,14 @@ func fromYou(in flowIn) (string, bool) {
 // cards, so dismissed cards remain in the Inbox without taking over Home.
 func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	best := fromYouItem{rank: fromYouIdle, line: "nothing", ok: true}
-	pick := func(rank fromYouUrgency, line string, card ...bool) {
+	pick := func(rank fromYouUrgency, line string, card ...bool) bool {
 		if line != "" && rank < best.rank {
 			best = fromYouItem{rank: rank, line: line, card: len(card) > 0 && card[0]}
+			return true
 		}
+		return false
 	}
-	pause := in.pauseLine()
-	if in.run.FinalCheckRefused() {
-		// Keep the action visible even for a long refusal. The paused card
-		// carries the full reason and the individual findings.
-		pause = "Final check refused"
-		if in.run.CanFixFinalCheck() {
-			pause += " · " + marshal.FinalFixOrder
-		} else if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
-			pause += " · Deliver anyway / Stop"
-		} else {
-			pause += " · rerun the check or stop"
-		}
-	}
+	pause := in.pauseAsk()
 	if b != nil && b.Paused != nil {
 		pause = firstSet(pause, b.Paused.Cause, b.Paused.Title)
 	}
@@ -995,8 +1074,8 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	pick(fromYouPause, pause, needsReview)
 	// A provider dialog cannot take the owner's Manual key. Home
 	// shows the dialog alongside the command in that case.
-	if in.manualTurn == nil {
-		pick(fromYouQuestion, in.chatPrompt)
+	if in.manualTurn == nil && pick(fromYouQuestion, in.chatPrompt) {
+		best.source = vm.AttentionChat
 	}
 	archBlocks := in.architectureBlocks()
 	if b != nil && b.Decision != nil {
@@ -1013,8 +1092,8 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		}
 		pick(decisionUrgency(d.Kind, d.AnswerPending, archBlocks), line, true)
 	}
-	if in.chatAsked && in.chatBlocked == 0 {
-		pick(fromYouQuestion, vm.ChatAskedLine)
+	if in.chatAsked && pick(fromYouQuestion, vm.ChatAskedLine) {
+		best.source = vm.AttentionChat
 	}
 	if in.plannerError == marshalChatEndedLine && !in.chatBlocksPlanning() {
 		// A run goes on without the chat, but the owner is told it ended and
@@ -1039,8 +1118,15 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		pick(decisionUrgency(decisionArchitecture, false, archBlocks), in.archReviewFailed, archCard)
 	}
 	for _, ask := range ownerAsks(in) {
-		if b == nil || ask.kind == "" {
-			pick(decisionUrgency(ask.kind, false, archBlocks), ask.line)
+		// The line that it is the owner's turn hides no card that waits.
+		if best.card && best.rank == fromYouOffer && (ask.turn || ask.step && ask.kind == "") {
+			continue
+		}
+		if (b == nil || ask.kind == "") && pick(decisionUrgency(ask.kind, false, archBlocks), ask.line) {
+			best.source, best.turn = vm.AttentionOwner, ask.turn
+			if ask.inbox {
+				best.source = vm.AttentionInbox
+			}
 		}
 	}
 	if best.rank == fromYouIdle && in.run.FinalFixTask != "" && in.run.State != marshal.Closed {
@@ -1077,6 +1163,29 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	return best
 }
 
+// pauseAsk is what From you says of the run's pause, "" when there is none.
+func (in flowIn) pauseAsk() string {
+	pause := in.pauseLine()
+	if in.run.FinalCheckRefused() {
+		// Keep the action visible even for a long refusal. The paused card
+		// carries the full reason and the individual findings.
+		pause = "Final check refused"
+		if in.run.CanFixFinalCheck() {
+			pause += " · " + marshal.FinalFixOrder
+			if in.run.FinalCheckOverride() != nil {
+				pause += " or deliver the run"
+			}
+		} else if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+			pause += " · Deliver anyway / Stop"
+		} else if in.run.FinalCheckOverride() != nil {
+			pause += " · rerun the check or deliver the run"
+		} else {
+			pause += " · rerun the check or stop"
+		}
+	}
+	return pause
+}
+
 func (in flowIn) pauseLine() string {
 	v := in.v
 	if s, ok := v.stopNotice(); ok {
@@ -1088,7 +1197,7 @@ func (in flowIn) pauseLine() string {
 	if v.quotaCardActive() {
 		return "limits reached: choose how to continue"
 	}
-	if v.board.Run.UserPaused && in.hasRun {
+	if v.board.Run.UserPaused && in.hasRun && runState(in.run, v.board) != marshal.Closed {
 		return "You stopped the run. Choose Ctrl+K Continue or use the Web Continue button when ready."
 	}
 	return ""
@@ -1144,6 +1253,12 @@ func nextAsk(in flowIn) string {
 	if marshal.ManualSafeguardsOptional && in.manual {
 		return ""
 	}
+	plan := "plan approval"
+	if editionExtreme {
+		// Auto approves its own plan here. The exceptions, reduced review
+		// and a plan left unapproved, are asked when they happen.
+		plan = ""
+	}
 	if !in.hasRun {
 		switch m := in.milestone; {
 		case m != nil && m.Step < stageArch:
@@ -1151,7 +1266,7 @@ func nextAsk(in flowIn) string {
 		case m != nil && m.Step == stageArch && !m.OwnerTurn && !m.Applying:
 			return "architecture review"
 		case m != nil, in.planning:
-			return "plan approval"
+			return plan
 		case in.goalGiven:
 			return "architecture review"
 		}
@@ -1165,8 +1280,8 @@ func nextAsk(in flowIn) string {
 	switch runState(in.run, in.v.board) {
 	case marshal.Drafting, "":
 		// No stored plan yet (a panel before the first import, for example
-		// after a refused draft): the plan is what the owner approves next.
-		return "plan approval"
+		// after a refused draft): the plan comes next.
+		return plan
 	case marshal.Closed:
 		return ""
 	}
@@ -1200,7 +1315,11 @@ func (in flowIn) cliSetupPrompt() bool {
 }
 
 func (in flowIn) inboxCount() int {
-	return in.v.inboxCount() + len(manualInboxAsks(in.run, in.manualTurn))
+	n := in.v.inboxCount() + len(manualInboxAsks(in.run, in.manualTurn))
+	if in.signInExpired != "" {
+		n++
+	}
+	return n
 }
 
 // flowInbox is the Inbox pane.
@@ -1224,6 +1343,7 @@ func flowInbox(in flowIn) vm.Inbox {
 		if clear {
 			line = "Check the run for the next action"
 		}
+		ib.Fallback = true
 		ib.Count = 1
 		ib.Lines = append(ib.Lines, line)
 		ib.Refs = append(ib.Refs, "")
@@ -1518,7 +1638,7 @@ func throughput(evs []events.Event, runID string, now time.Time) ([]int, int) {
 // flowLanes is the Lanes pane, one row per live worker invocation.
 func flowLanes(in flowIn) vm.Lanes {
 	var out vm.Lanes
-	out.Limits = limitsText(in.limits, in.globalCap, in.v.board.Lanes)
+	out.Limits, out.Max = limitsText(in.limits, in.globalCap, in.v.board.Lanes), workerPlaces(in)
 	if !in.hasRun {
 		return out
 	}
@@ -1552,13 +1672,16 @@ func flowLanes(in flowIn) vm.Lanes {
 			row.Step = l.Status
 		case !l.Liveness.ModelWaitSince.IsZero():
 			row.Step = "waiting on model"
+		case l.Liveness.Starting:
+			row.Step = "starting"
 		case l.Liveness.Process == app.ProcessUnverifiable:
 			row.Step = "unverified"
 		default:
 			row.Step = "working"
 		}
 		laneLiveness(&row, l, in.now)
-		if l.Wait != "" {
+		row.LaneActivity = l.Liveness.LaneActivity
+		if l.Wait != "" && row.Notice == "" {
 			row.Note = l.Wait
 		}
 		laneSignal(&row, l, in.now)
@@ -1573,6 +1696,9 @@ func flowLanes(in flowIn) vm.Lanes {
 		if l.Heartbeat && !l.Beat.IsZero() {
 			row.LastSignal = max(0, in.now.Sub(l.Beat))
 			row.Stale = row.LastSignal > staleSignal
+		}
+		if in.panel != nil && in.panel.RunID == b.Run.ID && !in.lastRun && row.Waiting == nil {
+			row.Rate = in.panel.workerRates.forLane(b, in.run, l)
 		}
 		out.Items = append(out.Items, row)
 	}
@@ -1618,6 +1744,36 @@ func taskModel(run marshal.Run, taskID string) string {
 		}
 	}
 	return ""
+}
+
+// workerPlaces is how many workers the open tasks can have at once: the total,
+// or less when the limits of the providers that build them come to less. The
+// status line's "no place free" is true only for that number.
+func workerPlaces(in flowIn) int {
+	places := map[string]int{}
+	for _, l := range in.v.board.Lanes {
+		places[providerName(l.Provider)] = in.limits[providerName(l.Provider)]
+	}
+	for _, t := range in.v.board.Tasks {
+		if t.State == boardmodel.TaskMerged || t.State == boardmodel.TaskCancelled {
+			continue
+		}
+		if t.Worker == "" {
+			return in.globalCap // its provider is not chosen yet
+		}
+		places[providerName(t.Worker)] = in.limits[providerName(t.Worker)]
+	}
+	sum := 0
+	for _, n := range places {
+		if n <= 0 {
+			return in.globalCap // no limit of its own
+		}
+		sum += n
+	}
+	if sum == 0 || in.globalCap > 0 && in.globalCap < sum {
+		return in.globalCap
+	}
+	return sum
 }
 
 // limitsText is "limit claude 4 · agy 4 · total 12": the providers with a
@@ -1672,11 +1828,17 @@ func flowTasks(in flowIn) []vm.Task {
 	}
 	approvals := pendingApprovals(in)
 	dropped := ownerDroppedTasks(b.Events)
+	starts := map[string]int{}
+	for _, e := range b.Events {
+		if e.Type == events.EventTypeMarshalTaskDispatched {
+			starts[e.TaskID]++
+		}
+	}
 	rows := slices.Clone(b.Tasks)
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
 	out := make([]vm.Task, 0, len(rows))
 	for _, t := range rows {
-		row := vm.Task{Returns: t.Returns, ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
+		row := vm.Task{Returns: t.Returns, Starts: starts[t.ID], ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
 		if t.Worker == "" {
 			row.Writer = ""
 		}
@@ -1691,6 +1853,9 @@ func flowTasks(in flowIn) []vm.Task {
 			}
 		case boardmodel.TaskReview:
 			row.State = "review"
+			if b.ManualReviewing[t.ID] {
+				row.Note = "being reviewed"
+			}
 			if b.Run.PauseCode == marshal.CodePlanCheckFix && b.Run.PauseTask == t.ID {
 				row.State, row.Note = "waiting", "plan check fix"
 			}
@@ -1703,8 +1868,9 @@ func flowTasks(in flowIn) []vm.Task {
 				row.Note = "worker done, checking the result"
 			} else if !b.Run.Driving && !b.Live(t.ID) && !b.Run.UserPaused {
 				// The worker is gone and nothing drives the run (a restart):
-				// it is not building, it restarts when the run continues.
-				row.State, row.Note = "waiting", "interrupted · restarting"
+				// it is not building, and starts again only when the owner
+				// orders it or the run continues.
+				row.State, row.Note = "waiting", vm.CutOffNote
 			}
 		case boardmodel.TaskRework:
 			row.State, row.Note = "waiting", fmt.Sprintf("rework %d queued", max(1, t.Returns))
@@ -1717,6 +1883,12 @@ func flowTasks(in flowIn) []vm.Task {
 			}
 		default:
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
+			if c, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
+				row.Note = c.Note()
+			}
+		}
+		if i := manualTaskIndex(in.run, t.ID); i >= 0 {
+			row.Check = cleanBoard(vm.CheckOf(in.run.Tasks[i]).Line())
 		}
 		row.Waiting = taskWaiting(in, t, deps[t.ID], state, approvals)
 		if t.State == boardmodel.TaskRework && row.Waiting != nil {
@@ -1774,9 +1946,13 @@ func projectReviewWait(in flowIn, task marshal.Task, row *vm.Task) {
 	if in.panel != nil {
 		review.RunID = in.panel.RunID
 	}
-	for _, provider := range in.reviewProviders {
-		if provider != wait.Provider {
-			review.Providers = append(review.Providers, provider)
+	review.Description = reviewFailureLine(wait.Description())
+	review.Again = app.ReviewCutOff(*wait)
+	if !review.Again {
+		for _, provider := range in.reviewProviders {
+			if provider != wait.Provider {
+				review.Providers = append(review.Providers, provider)
+			}
 		}
 	}
 	canMerge := marshal.ManualSafeguardsOptional && task.CheckFailedLine() == "" && task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""
@@ -1898,24 +2074,31 @@ func flowActivity(in flowIn) []vm.Event {
 			workers[e.Sequence] = cleanBoard(marshal.WorkerWords(providerName(worker), chosen, effort))
 		}
 	}
+	add := func(l boardmodel.ActivityLine, e vm.Event) {
+		e.ID, e.Task = fmt.Sprintf("e%d", l.Seq), l.TaskID
+		if i := manualTaskIndex(in.run, l.TaskID); l.TaskID != "" && i >= 0 {
+			e.Branch = in.run.Tasks[i].Branch
+		}
+		evs = append(evs, e)
+	}
 	for _, l := range in.v.board.Activity {
 		if detail := laneAdmissionDetails[l.Seq]; detail != "" {
-			evs = append(evs, vm.Event{At: l.At, Kind: marshal.CodeLaneAdmission, Tone: vm.ToneWarn, Text: l.Detail, Detail: detail})
+			add(l, vm.Event{At: l.At, Kind: marshal.CodeLaneAdmission, Tone: vm.ToneWarn, Text: l.Detail, Detail: detail})
 			continue
 		}
 		if line := mergeRefusals[l.Seq]; line != "" {
-			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "refused", Tone: vm.ToneWarn, Text: line})
+			add(l, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "refused", Tone: vm.ToneWarn, Text: line})
 			continue
 		}
 		if line := reviewReturns[l.Seq]; line != "" && !strings.Contains(buildFailures[l.Seq], " was not allowed to ") {
-			evs = append(evs, vm.Event{At: l.At, Kind: app.TaskNoticeReviewReturned, Tone: vm.ToneWarn, Text: line})
+			add(l, vm.Event{At: l.At, Kind: app.TaskNoticeReviewReturned, Tone: vm.ToneWarn, Text: line})
 			continue
 		}
 		if rejectedHandIns[l.Seq] {
 			continue
 		}
 		if reason := buildFailures[l.Seq]; reason != "" {
-			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "error", Tone: vm.ToneBad, Text: l.TaskID + " build failed: " + buildFailureText(reason)})
+			add(l, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "error", Tone: vm.ToneBad, Text: l.TaskID + " build failed: " + buildFailureText(reason)})
 			continue
 		}
 		if l.Type == events.EventTypeMarshalTaskMerged && unchanged[l.Seq] {
@@ -1937,12 +2120,18 @@ func flowActivity(in flowIn) []vm.Event {
 			}
 		}
 		if e, ok := activityEvent(l); ok {
-			evs = append(evs, e)
+			add(l, e)
 		}
 	}
 	for _, n := range in.notes {
 		kind, tone := noteKind(n)
-		evs = append(evs, vm.Event{At: n.First, Last: n.Last, Kind: kind, Text: noteActivityText(n.Text), Tone: tone, Count: n.Count})
+		text, rest := noteActivityParts(n.Text)
+		if task, outcome, ok := strings.Cut(text, " "); ok {
+			if line := reviewFailureLine(outcome); line != "" {
+				text = joinDot(task, line)
+			}
+		}
+		evs = append(evs, vm.Event{At: n.First, Last: n.Last, Kind: kind, Text: text, Detail: ownerWords(rest), Tone: tone, Count: n.Count})
 	}
 	for i := range evs {
 		// A worker's note carries markdown emphasis (**Changed**); a terminal
@@ -2029,6 +2218,10 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	if d := firstLine(l.Detail); d != "" {
 		e.Text += " · " + d
 	}
+	if VisibleLen(e.Text) > 400 || strings.Contains(strings.TrimSpace(l.Detail), "\n") {
+		// An opened line shows the whole reason.
+		e.Detail = ownerWords(activityRest(strings.Split(l.Detail, "\n")))
+	}
 	e.Text = Truncate(e.Text, 400)
 	return e, true
 }
@@ -2040,6 +2233,9 @@ func noteKind(n foldedNote) (string, vm.Tone) {
 	}
 	low := strings.ToLower(n.Text)
 	switch {
+	case strings.HasPrefix(n.Text, "Build finished"):
+		// The result of a build, whatever else it mentions.
+		return "build", vm.ToneInfo
 	case strings.Contains(low, "memory"):
 		return "memory", vm.ToneMuted
 	case strings.Contains(low, "architecture"):
@@ -2174,9 +2370,10 @@ func runWaiting(in flowIn) *vm.Waiting {
 	return nil
 }
 
-// runStopWaiting is the run's stop or the owner's pause, nil for none.
+// runStopWaiting is the run's stop or the owner's pause, nil for none. A closed
+// run waits for nothing, also when the owner had stopped it before.
 func runStopWaiting(in flowIn) *vm.Waiting {
-	if !in.hasRun || in.lastRun {
+	if !in.hasRun || in.lastRun || runState(in.run, in.v.board) == marshal.Closed {
 		return nil
 	}
 	if s, ok := in.v.stopNotice(); ok {
@@ -2240,6 +2437,9 @@ func taskWaiting(in flowIn, t boardmodel.TaskRow, deps []string, state map[strin
 	case boardmodel.TaskAccepted:
 		return &vm.Waiting{Code: vm.WaitVerification, Label: "accepted: merge checks run", Source: "run", Inspect: inspectStatus}
 	case boardmodel.TaskReview:
+		if in.v.board.ManualReviewing[t.ID] {
+			return nil
+		}
 		for _, l := range in.v.board.Lanes {
 			if l.TaskID == t.ID && l.State == boardmodel.LaneReview {
 				return nil
@@ -2351,6 +2551,8 @@ func laneSignal(row *vm.Lane, l boardmodel.Lane, now time.Time) {
 		row.Signal.State, row.Signal.Label = vm.SignalExited, "the worker exited"
 	case l.State == boardmodel.LaneLost:
 		row.Signal.State, row.Signal.Label = vm.SignalStale, "no heartbeat for "+quietFor(quiet)+": cannot verify the worker, it may still run"
+	case l.Liveness.Starting:
+		row.Signal = vm.Signal{State: vm.SignalNone, Label: "starting, no signal yet"}
 	case l.Liveness.Process == app.ProcessUnverifiable:
 		row.Signal.State, row.Signal.Label = vm.SignalUnverifiable, "cannot verify: "+firstSet(l.Liveness.Note, "Marshal cannot see the worker process")
 	case quiet > staleSignal:
@@ -2366,6 +2568,9 @@ func laneWaiting(row vm.Lane, l boardmodel.Lane, now time.Time) *vm.Waiting {
 	switch row.Signal.State {
 	case vm.SignalStale, vm.SignalUnverifiable:
 		return &vm.Waiting{Code: vm.WaitSignal, Label: row.Signal.Label, BlockerID: l.Worker, Source: "heartbeat", Inspect: inspectStatus}
+	}
+	if at := l.Liveness.RetryAt; at != nil {
+		return &vm.Waiting{Code: vm.WaitProvider, Label: l.Liveness.Notice, BlockerID: l.Provider, RetryAt: *at, Source: "provider", Inspect: inspectStatus}
 	}
 	if since := l.Liveness.ModelWaitSince; !since.IsZero() && now.Sub(since) >= app.ModelWaitNoticeAfter {
 		return &vm.Waiting{Code: vm.WaitProvider, Label: "waiting on its model for " + quietFor(now.Sub(since)), BlockerID: l.Provider, Source: "heartbeat", Inspect: inspectStatus}

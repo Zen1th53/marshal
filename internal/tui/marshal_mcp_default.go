@@ -11,10 +11,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-func configureWorkerDriverExtreme(d driver.Driver, _ string, _ *activeTmuxAgent) driver.Driver {
-	return d
-}
-
 // nativeMarshalAuthority is false in the default edition: interactive
 // Marshal sessions use the token-scoped session memory server.
 const nativeMarshalAuthority = false
@@ -27,3 +23,7 @@ func (w *Workspace) recordProjectContractInstruction(context.Context, string, st
 func configureHostedWorkerDriver(d driver.Driver, _ string, _ func() app.NativeAgentRecord) driver.Driver {
 	return d
 }
+
+// marshalOwnToolNames is empty: in this edition the owner decides about every
+// tool of the Marshal.
+func (w *Workspace) marshalOwnToolNames(string) []string { return nil }

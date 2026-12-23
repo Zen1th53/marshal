@@ -61,10 +61,12 @@ type pageLine struct {
 // row's id, its index at the last paint (where the selection falls back to
 // when that row is gone), the first body row drawn and the body's height.
 type pageState struct {
-	sel          string
-	selIdx       int
-	scroll, room int
-	ids          []string
+	consoleLimits bool
+	sel           string
+	selIdx        int
+	scroll, room  int
+	ids           []string
+	runPalette    *CommandPalette
 }
 
 // renderHomePage is page of b in cols x rows. It keeps the selection on
@@ -78,12 +80,17 @@ func renderHomePage(v boardVisual, b vm.Board, page string, st *pageState, cols,
 	var left, right []pageLine
 	switch page {
 	case homePageRun:
+		b = terminalWorkerRates(b, st.runPalette)
 		left = append(laneAdmissionLines(v, b.Activity), runWorkLines(v, b, now)...)
 		right = runSideLines(v, b, now)
 	case homePageInbox:
 		left = inboxPageLines(v, b, now)
 	default:
-		left = readyPageLines(v, b, now)
+		if st.consoleLimits {
+			left = consoleLimitLines(v, b, now)
+			b.Limits = nil // Replace only the classic provider limit rows.
+		}
+		left = append(left, readyPageLines(v, b, now)...)
 	}
 	// Wide: work on the left, Activity and the Marshal on the right.
 	// Narrow: one column, the side sections under the work.
@@ -518,6 +525,24 @@ func runWorkLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	return out
 }
 
+// Run covers Home, so the mounted Console may be absent. Check the
+// configured attachment on each paint without changing the shared Web rows.
+func terminalWorkerRates(b vm.Board, palette *CommandPalette) vm.Board {
+	if palette != nil && palette.consoleStatus != nil {
+		return b
+	}
+	for i, lane := range b.Lanes.Items {
+		if lane.Rate != nil {
+			b.Lanes.Items = slices.Clone(b.Lanes.Items)
+			for j := i; j < len(b.Lanes.Items); j++ {
+				b.Lanes.Items[j].Rate = nil
+			}
+			break
+		}
+	}
+	return b
+}
+
 // laneItems is one lane as items: worker, provider and model, task, step,
 // elapsed, last signal and why it waits.
 func laneItems(v boardVisual, l vm.Lane, now time.Time) []string {
@@ -534,9 +559,22 @@ func laneItems(v boardVisual, l vm.Lane, now time.Time) []string {
 		// A worker window has no heartbeat to read: that is no news to the owner.
 		items = slices.Delete(items, 5, 6)
 	}
+	if rate := vm.RateFigure(l.Rate); rate != nil && l.Step == "idle" && !l.Reviewing && !l.Stale {
+		speed := fmt.Sprint(*rate)
+		if *rate == 0 {
+			speed = "<1"
+		}
+		items = append(items, "last task "+speed+" t/s")
+	}
+	activity := l.LaneActivity
 	if l.Waiting != nil {
 		items = append(items, "waits: "+waitText(*l.Waiting, now))
-	} else if l.Note != "" {
+		if activity.RetryAt != nil {
+			activity.RetryAt, activity.Notice = nil, "" // said in why it waits
+		}
+	}
+	items = append(items, activity.Words(now)...)
+	if l.Waiting == nil && l.Note != "" {
 		items = append(items, l.Note)
 	}
 	return items
@@ -651,6 +689,9 @@ func (v boardVisual) taskRows(t vm.Task, now time.Time, idW, stW, w int) []strin
 	case t.Note != "" && st != model.TaskQueued && st != "needs" && extra == "":
 		tail = append(tail, v.fg("dim", t.Note))
 	}
+	if t.Check != "" && (t.Waiting == nil || !strings.Contains(t.Waiting.Label, t.Check)) {
+		tail = append(tail, v.fg("waiting", t.Check))
+	}
 	title := strings.TrimSpace(t.Title)
 	room := max(1, w-headW)
 	titles := wrapWords(title, room)
@@ -704,7 +745,9 @@ func reviewWaitOptions(t vm.Task) []string {
 	for _, provider := range t.ReviewWait.Providers {
 		actions = append(actions, "Switch to "+provider+": /marshal settings review-provider "+provider)
 	}
-	if len(actions) == 0 {
+	if t.ReviewWait.Again {
+		actions = append(actions, "Review it again: /marshal review "+t.ID)
+	} else if len(actions) == 0 {
 		actions = append(actions, "No other enabled review provider has room.")
 	}
 	if t.ReviewWait.Merge {
@@ -790,10 +833,11 @@ func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	for _, s := range st.Items[max(0, len(st.Items)-4):] {
 		out = append(out, v.columnLine(clock(s.At), s.Kind, "", s.Text, false))
 	}
-	if len(b.Requests) > 0 {
-		out = append(out, v.dimLine("requests"))
-	}
-	for _, r := range b.Requests[max(0, len(b.Requests)-4):] {
+	for i, r := range b.Requests[max(0, len(b.Requests)-4):] {
+		if i == 0 {
+			// Cut off below the edge, a heading alone would say nothing.
+			out = append(out, v.dimLine(count(len(b.Requests), "request", "requests")+" to the Marshal"))
+		}
 		ans := r.Answer
 		if r.Latency > 0 {
 			ans += " in " + compactDur(r.Latency)
@@ -1134,9 +1178,6 @@ func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	out := []pageLine{v.section("FROM YOU")}
 	if b.NowLine.FromYou == "" {
 		out = append(out, v.dimLine("nothing"))
-	} else if slices.Contains(b.Inbox.Lines, b.NowLine.FromYou) {
-		// The queue below already holds this sentence: it is said once.
-		out = append(out, v.dimLine("queued below"))
 	} else {
 		out = append(out, wrapLine(b.NowLine.FromYou))
 	}
@@ -1231,6 +1272,129 @@ func (v boardVisual) readyMark(mark string) (string, string) {
 		return v.uniOr("✕", "x"), "failed"
 	}
 	return mark, ""
+}
+
+// consoleLimitLines uses the Board's account order and the driving window
+// chosen by dispatch. The account key is only for joining the readings.
+func consoleLimitLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
+	var newest time.Time
+	for _, a := range b.Accounts {
+		if a.ReadAt.After(newest) && !a.ReadAt.After(now) {
+			newest = a.ReadAt
+		}
+	}
+	updated := ""
+	if !newest.IsZero() {
+		updated = "Updated " + hostAgo(now.Sub(newest))
+	}
+	out := []pageLine{v.itemsLine(v.strong("LIMITS"), v.fg("dim", updated))}
+	for _, a := range b.Accounts {
+		i := slices.IndexFunc(b.Limits, func(l vm.ProviderLimits) bool {
+			return l.Provider == a.Provider && l.Account == a.Account
+		})
+		if i < 0 {
+			continue
+		}
+		l := b.Limits[i]
+		heading := []string{v.strong(a.Provider), cleanBoard(firstSet(a.Plan, "Plan unknown")), cleanBoard(a.Label)}
+		if a.Label != "" && a.Label != a.Email {
+			heading = append(heading, cleanBoard(a.Email))
+		}
+		if a.Dispatch && a.Label != "" {
+			heading = append(heading, "Dispatch")
+		}
+		if l.Provider != "agy" {
+			heading = append(heading, cleanBoard(l.Model))
+		}
+		heading = append(heading, consoleLimitState(a, l, now))
+		if a.ResetsNext {
+			heading = append(heading, v.fg("accent", "Resets next"))
+		}
+		parts := []pageLine{v.itemsLine(heading...)}
+		comparable := 0
+		for _, r := range l.Rows {
+			if !r.OtherModel && currentLimitFigure(r, now) {
+				comparable++
+			}
+		}
+		for _, r := range l.Rows {
+			if r.OtherModel && l.Provider != "agy" {
+				continue
+			}
+			mark := comparable >= 2 && r.Drives && !r.OtherModel && a.State != vm.RoomUnknown
+			parts = append(parts, consoleWindowLine(v, r, now, mark))
+		}
+		if a.Provider == "codex" && !a.Stale {
+			if credits := vm.ResetCreditsText(a.ResetCredits); credits != "" {
+				parts = append(parts, v.dimLine(credits))
+			}
+		}
+		var text []string
+		for _, part := range parts {
+			text = append(text, part.text)
+		}
+		out = append(out, pageLine{id: fmt.Sprintf("limit:%d", i), text: strings.Join(text, "\n"), fill: func(w int) []string {
+			var rows []string
+			for _, part := range parts {
+				rows = append(rows, part.fill(w)...)
+			}
+			return rows
+		}})
+	}
+	if len(out) == 1 {
+		out = append(out, v.dimLine("Limits unknown"))
+	}
+	return append(out, pageLine{})
+}
+
+func consoleLimitState(a vm.AccountRoom, l vm.ProviderLimits, now time.Time) string {
+	switch {
+	case a.State == vm.RoomAvailable:
+		return "Has room now"
+	case a.State == vm.RoomLimited:
+		if !a.ReturnsAt.IsZero() {
+			return vm.LimitReached + " · back " + consoleResetTime(a.ReturnsAt, now)
+		}
+		return vm.LimitReached
+	case a.Stale:
+		if !a.ReadAt.IsZero() && !a.ReadAt.After(now) {
+			return "Unknown: stale, read " + hostAgo(now.Sub(a.ReadAt))
+		}
+		return "Unknown: stale"
+	case l.State == vm.LimitNotSignedIn || l.State == vm.LimitNotChecked:
+		return "Unknown: " + string(l.State)
+	default:
+		return "Unknown: awaiting new reading"
+	}
+}
+
+func consoleResetTime(at, now time.Time) string {
+	return resetClock(at, now) + " (in " + vm.Left(at, now) + ")"
+}
+
+func currentLimitFigure(r vm.LimitRow, now time.Time) bool {
+	return r.PercentLeft >= 0 && r.PercentLeft <= 100 && !r.NotStarted && (r.ResetsAt.IsZero() || r.ResetsAt.After(now))
+}
+
+func consoleWindowLine(v boardVisual, r vm.LimitRow, now time.Time, mark bool) pageLine {
+	label := cleanBoard(strings.TrimSpace(r.Family + " " + r.Window))
+	switch {
+	case r.NotStarted && r.ResetsAt.IsZero() || !r.ResetsAt.IsZero() && !r.ResetsAt.After(now):
+		return v.itemsLine(label, "Reset passed", "awaiting new reading")
+	case r.NotStarted:
+		return v.itemsLine(label, "Not started")
+	case !currentLimitFigure(r, now):
+		return v.itemsLine(label, "Unknown", cleanBoard(r.Source))
+	}
+	used := 100 - r.PercentLeft
+	parts := []string{fmt.Sprintf("%s %s %d%% used", label, limitBar(used, v.unicode()), used)}
+	if !r.ResetsAt.IsZero() && r.ResetsAt.Year() <= 9999 {
+		parts = append(parts, "Resets "+consoleResetTime(r.ResetsAt, now))
+	}
+	if mark {
+		parts = append(parts, v.fg("waiting", "Runs out first"))
+	}
+	return v.itemsLine(parts...)
 }
 
 // readyPageLines is the readiness checklist, the providers with their
@@ -1352,7 +1516,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			rows = append(rows, strings.TrimSpace(label+" "+text))
 		}
 		who := l.Provider
-		if account := cleanBoard(accountLine(l.Provider, firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
+		if account := cleanBoard(accountLine(l.Provider, limitsAccount(l), l.Plan, l.Email)); account != "" {
 			who += " " + account
 		}
 		model := l.Model
@@ -1726,7 +1890,13 @@ func (w *Workspace) handleHomePageKey(event KeyEvent) bool {
 // with nothing on the page changing, so the next key was typed into the
 // chat unseen.
 func (w *Workspace) enterPageRow(page, sel string) {
+	if worker, lane := strings.CutPrefix(sel, "lane:"); lane && w.openLane(worker) {
+		return
+	}
 	b := w.boardV2()
+	if page == homePageRun {
+		b = terminalWorkerRates(b, w.palette)
+	}
 	if text := pageRowDetails(b, sel, time.Now()); text != "" {
 		w.boardUI.taskDropCard, w.boardUI.taskDropTarget = "", ""
 		if kind, id, _ := strings.Cut(sel, ":"); kind == "task" {
@@ -1757,6 +1927,13 @@ func pageRowDetails(b vm.Board, sel string, now time.Time) string {
 	kind, id, _ := strings.Cut(sel, ":")
 	var lines []string
 	switch kind {
+	case "limit":
+		for _, row := range consoleLimitLines(boardVisual{}, b, now) {
+			if row.id == sel {
+				return row.text
+			}
+		}
+		return ""
 	case "lane-admission":
 		for _, e := range b.Activity {
 			if e.Kind == marshal.CodeLaneAdmission && laneAdmissionRowID(e) == sel {
@@ -1895,7 +2072,10 @@ func (w *Workspace) openHomePage(page string) {
 	}
 	w.dropDecisionFocus()
 	ui.homePage = page
-	ui.homePageState = pageState{}
+	ui.homePageState = pageState{consoleLimits: page == homePageReady && w.palette != nil && w.palette.consoleStatus != nil}
+	if page == homePageRun {
+		ui.homePageState.runPalette = w.palette
+	}
 }
 
 // homePageKey is the page a home key opens, "" for none.

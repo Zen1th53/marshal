@@ -268,7 +268,9 @@ func (s *Store) GetMarshalSettings(ctx context.Context, projectID string) (Marsh
 	}
 	out, err := marshalRead[marshal.Settings](ctx, s, "marshal_settings", []string{"project_id"}, []any{projectID})
 	if errors.Is(err, model.ErrNotFound) {
-		return MarshalRecord[marshal.Settings]{Value: marshal.DefaultSettings()}, nil
+		out = MarshalRecord[marshal.Settings]{Value: marshal.DefaultSettings()}
+		out.Value.WorkMode = marshal.ProjectWorkMode(out.Value.WorkMode)
+		return out, nil
 	}
 	if err != nil {
 		return out, err
@@ -276,6 +278,7 @@ func (s *Store) GetMarshalSettings(ctx context.Context, projectID string) (Marsh
 	if err := out.Value.ReviewPolicy.Validate(); err != nil {
 		return out, err
 	}
+	out.Value.WorkMode = marshal.ProjectWorkMode(out.Value.WorkMode)
 	return out, nil
 }
 
@@ -302,12 +305,13 @@ func checkMarshalSlots(run marshal.Run) error {
 
 // MarshalUnfinishedRuns lists runs with a lifecycle operation, a pending
 // command, an active worker slot, an unacknowledged worker release, or a
-// final refusal/repair that may need reconciliation after an upgrade.
+// final refusal/repair that may need reconciliation after an upgrade. A check of
+// the owner that is said to run counts too: only a start can close it.
 func (s *Store) MarshalUnfinishedRuns(ctx context.Context, projectID string) ([]string, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT r.run_id FROM marshal_runs r JOIN marshal_run_compatibility c ON c.project_id=r.project_id AND c.run_id=r.run_id AND c.protocol_version=1 WHERE r.project_id=? AND (
         (json_extract(r.data_json,'$.State') <> 'closed' AND
          (json_extract(r.data_json,'$.FinalFixTask') <> '' OR json_array_length(r.data_json,'$.Pause.RefusedPoints') > 0))
-        OR json_extract(r.data_json,'$.Operation') IS NOT NULL OR EXISTS (SELECT 1 FROM json_each(r.data_json,'$.Commands') command WHERE json_extract(command.value,'$.State') IN ('queued','applying','reconciling')) OR EXISTS (SELECT 1 FROM json_each(r.data_json,'$.Slots') slot WHERE json_extract(slot.value,'$.State') IN ('reserved','running','held','staged') OR (json_extract(slot.value,'$.State')='released' AND COALESCE(json_extract(slot.value,'$.Acked'),0)=0))) ORDER BY r.rowid`, projectID)
+        OR json_extract(r.data_json,'$.Operation') IS NOT NULL OR EXISTS (SELECT 1 FROM json_each(r.data_json,'$.Tasks') task WHERE json_extract(task.value,'$.OwnerCheckState')='running') OR EXISTS (SELECT 1 FROM json_each(r.data_json,'$.Commands') command WHERE json_extract(command.value,'$.State') IN ('queued','applying','reconciling')) OR EXISTS (SELECT 1 FROM json_each(r.data_json,'$.Slots') slot WHERE json_extract(slot.value,'$.State') IN ('reserved','running','held','staged') OR (json_extract(slot.value,'$.State')='released' AND COALESCE(json_extract(slot.value,'$.Acked'),0)=0))) ORDER BY r.rowid`, projectID)
 	if err != nil {
 		return nil, err
 	}

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/claude"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -315,7 +316,12 @@ const marshalOwnApplies = "This applies to the next start of the Marshal chat; a
 // marshalOwnWorkModeFirst refuses a choice made before a new project's work
 // mode: saving it would create the project's settings, which ends the
 // first-start question and leaves the mode on Auto unasked.
-const marshalOwnWorkModeFirst = "choose the work mode first: on the Board press a for Auto or m for Manual, or run /marshal settings work-mode auto|manual. Nothing was saved; set the Marshal's model and effort after that"
+func marshalOwnWorkModeFirst() string {
+	if marshal.AutoLocked() {
+		return "choose the work mode first: on the Board press m for Manual (Auto is locked and comes back soon). Nothing was saved; set the Marshal's model and effort after that"
+	}
+	return "choose the work mode first: on the Board press a for Auto or m for Manual, or run /marshal settings work-mode auto|manual. Nothing was saved; set the Marshal's model and effort after that"
+}
 
 // marshalOwnChange is one change of the Marshal's own model and effort.
 var errMarshalOwnProviderChanged = errors.New("the Marshal provider changed; preview the setting again")
@@ -381,7 +387,7 @@ func (w *Workspace) commitMarshalOwn(ctx context.Context, provider string, c mar
 		return "", record.Revision, fmt.Errorf("%w, so nothing was changed", errMarshalOwnUnread)
 	}
 	if pending {
-		return "", record.Revision, errors.New(marshalOwnWorkModeFirst)
+		return "", record.Revision, errors.New(marshalOwnWorkModeFirst())
 	}
 	if wantsValue && offer == nil {
 		asked, err := askMarshalOffer(ctx, own.provider)
@@ -460,9 +466,29 @@ func (w *Workspace) commitMarshalOwn(ctx context.Context, provider string, c mar
 		w.v2m.key = ""
 		w.v2m.mu.Unlock()
 	}
+	if wantsValue && revision == record.Revision {
+		// The same choice again: the owner keeps it, so Marshal leaves it alone.
+		keys := []string{settingscatalog.MarshalModelKey, settingscatalog.MarshalEffortKey}
+		if err := app.PinSettings(ctx, service.Store, service.ProjectID, "owner", keys, revision); err != nil {
+			if errors.Is(err, model.ErrConflict) {
+				return "", revision, errors.New("the settings changed meanwhile, or their history cannot be read, so your choice was not recorded; look again and repeat")
+			}
+			return "", revision, errors.New("your choice could not be recorded, so nothing was changed")
+		}
+		w.v2m.mu.Lock()
+		w.v2m.key = ""
+		w.v2m.mu.Unlock()
+	}
+	unchecked := ""
+	if modelName != nil {
+		if check := w.runtime.RoleModelCheck(ctx, "planner", own.provider, *modelName); check != "" {
+			// First, because the Board shows only the beginning of an answer.
+			unchecked = "Run " + check + " first, or the chat cannot start. "
+		}
+	}
 	// What was saved is what is shown: no second read.
 	own = w.marshalOwnFor(ctx, provider, next, nil)
-	return fmt.Sprintf("The Marshal on %s: model %s · effort %s.%s %s", own.name, own.modelText(), own.effortText(), note, marshalOwnApplies), revision, nil
+	return unchecked + fmt.Sprintf("The Marshal on %s: model %s · effort %s.%s %s", own.name, own.modelText(), own.effortText(), note, marshalOwnApplies), revision, nil
 }
 
 // marshalOwnSetting answers /marshal settings marshal-model|marshal-effort
@@ -525,6 +551,9 @@ func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingsca
 			locked = "The settings could not be read; try again"
 		case w.workModeChoicePending(ctx):
 			locked = "Choose the work mode first: Auto or Manual, under Work mode and control"
+			if marshal.AutoLocked() {
+				locked = "Choose the work mode first: Manual, under Work mode and control"
+			}
 		}
 	}
 	for i := range view.Rows {
@@ -537,6 +566,12 @@ func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingsca
 			text, choice = own.effortText(), own.effort
 		default:
 			continue
+		}
+		// Who decides the setting, or that it was changed outside Marshal,
+		// follows the source and stays true for the Marshal's own choice.
+		_, note, noted := strings.Cut(r.Source, " · ")
+		if strings.HasPrefix(r.Source, string(store.SettingChangedOutside)) {
+			note, noted = r.Source, true
 		}
 		r.Value, r.Effective, r.Next = text, text, text
 		if web {
@@ -551,6 +586,13 @@ func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingsca
 			r.Source = "owner choice for " + own.name
 		default:
 			r.Source = "no choice for " + own.name
+		}
+		if choice == "" {
+			// The value was set for another provider. The pin holds for all.
+			note = strings.ReplaceAll(note, "pinned: you set this value", "pinned: you decide this setting")
+		}
+		if noted && own.notApplicable == "" && !own.unread {
+			r.Source += " · " + note
 		}
 	}
 	return own
@@ -573,6 +615,8 @@ func init() {
 // Marshal saves the staged values; Esc drops them. It is guarded by the
 // picker's lock.
 type pickerOwn struct {
+	restartTarget string
+	restart       bool
 	own           marshalOwn
 	model, effort string
 	offer         marshalOffer
@@ -582,7 +626,7 @@ type pickerOwn struct {
 
 func (w *Workspace) newPickerOwn(ctx context.Context) *pickerOwn {
 	own := w.marshalOwn(ctx, w.currentMarshalProvider())
-	return &pickerOwn{own: own, model: own.model, effort: own.effort}
+	return &pickerOwn{restartTarget: w.modelRestartTarget(own.provider), own: own, model: own.model, effort: own.effort}
 }
 
 func (p pickerOwn) changed() bool {
@@ -725,6 +769,9 @@ func (w *Workspace) applyMarshalChoiceOwn(ctx context.Context, choice string, p 
 		// guard, not the reason they are safe.
 		w.setOutput(stays+"Its model and effort were not changed: "+RedactContent(err.Error(), nil), true)
 		return
+	}
+	if staged.restart {
+		answer = w.restartForModel(ctx, staged.own.provider, staged.restartTarget)
 	}
 	w.setOutput(stays+answer, false)
 }

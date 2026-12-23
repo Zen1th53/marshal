@@ -84,15 +84,13 @@ func TestSessionInventoriesPTY(t *testing.T) {
 	seedGovernedInventory(t, root)
 	other := initProject(t, bin)
 	seedNativeInventory(t, other, map[string]string{"codex": "foreign-native"})
-	cases := []struct{ line, want, argv string }{
-		{"/sessions", "GOVERNED runs (1)", ""},
-		{"/codex sessions", "transcript imported; resumability unverified", ""},
-		{"/resume RUN-inventory", "governed run/task/session ID", ""},
-		{"/fork SESSION-inventory", "governed run/task/session ID", ""},
-		{"/resume " + app.NativeConversationID("claude", root, "claude-native"), "another provider", ""},
-		{"/resume " + app.NativeConversationID("codex", other, "foreign-native"), "another project", ""},
-		{"/resume --last", "Codex exited.", "resume\nlatest-native\n"},
-		{"/fork " + app.NativeConversationID("codex", root, "old-native"), "Codex exited.", "fork\nold-native\n"},
+	cases := []struct{ line, want string }{
+		{"/sessions", "GOVERNED runs (1)"},
+		{"/codex sessions", "transcript imported; resumability unverified"},
+		{"/resume RUN-inventory", "governed run/task/session ID"},
+		{"/fork SESSION-inventory", "governed run/task/session ID"},
+		{"/resume " + app.NativeConversationID("claude", root, "claude-native"), "another provider"},
+		{"/resume " + app.NativeConversationID("codex", other, "foreign-native"), "another project"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.line, func(t *testing.T) {
@@ -108,13 +106,7 @@ func TestSessionInventoriesPTY(t *testing.T) {
 				s.mustSee("latest-native")
 				s.mustSee("provider=claude")
 			}
-			if tc.argv != "" {
-				data, err := os.ReadFile(log)
-				if err != nil || !strings.HasSuffix(string(data), tc.argv) {
-					t.Fatalf("argv=%q want suffix=%q %v", data, tc.argv, err)
-				}
-				s.mustSee("Resumability unverified")
-			} else if strings.Contains(tc.want, "another ") || strings.Contains(tc.want, "governed run/task") {
+			if strings.Contains(tc.want, "another ") || strings.Contains(tc.want, "governed run/task") {
 				if data, err := os.ReadFile(log); !os.IsNotExist(err) {
 					t.Fatalf("refused selection launched provider: %q %v", data, err)
 				}

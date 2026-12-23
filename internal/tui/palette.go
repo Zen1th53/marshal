@@ -6,16 +6,20 @@ import (
 	"slices"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
 // PaletteAction represents a discoverable action in the Command Palette.
 type PaletteAction struct {
-	ID          string // e.g. "goal.edit"
-	Category    string // e.g. "GOAL", "TEAM", "POLICY", "SYSTEM"
-	Title       string // e.g. "Edit Goal & Objectives"
-	Description string // e.g. "Modify active goal objective and constraints"
-	Command     string // e.g. "/inspect task"
-	Shortcut    string // e.g. "g" or empty
+	panel       *console.PanelItem
+	cells       *listCells // the row of a list in columns
+	ID          string     // e.g. "goal.edit"
+	Category    string     // e.g. "GOAL", "TEAM", "POLICY", "SYSTEM"
+	Title       string     // e.g. "Edit Goal & Objectives"
+	Description string     // e.g. "Modify active goal objective and constraints"
+	Command     string     // e.g. "/inspect task"
+	Shortcut    string     // e.g. "g" or empty
 	Disabled    bool
 	Reason      string // reason if disabled
 	// Key is the Board key the entry sends instead of a command; View
@@ -74,12 +78,20 @@ const (
 
 // CommandPalette manages the actions palette modal (Space / Ctrl+K).
 type CommandPalette struct {
-	theme    *Theme
-	active   bool
-	query    []rune
-	actions  []PaletteAction
-	filtered []PaletteAction
-	selected int
+	// Installed only by the Console shell. Like the palette, the editor
+	// belongs to one workspace and survives closing the overlay.
+	consoleStatus *consoleStatus
+	panelNotice   *console.PanelItem
+	panelCount    int
+
+	theme        *Theme
+	active       bool
+	query        []rune
+	actions      []PaletteAction
+	filtered     []PaletteAction
+	selected     int
+	hovering     bool
+	firstVisible int
 	// context reads the PaletteContext as the palette opens; ctx is the
 	// one read.
 	context func() PaletteContext
@@ -87,6 +99,27 @@ type CommandPalette struct {
 	// refresh, when set, rebuilds the full list of actions each time the
 	// palette opens, so a row's availability is current.
 	refresh func() []PaletteAction
+	// list is set while the box shows rows of a command, such as /sessions,
+	// instead of the actions.
+	list *paletteList
+}
+
+// paletteList is what the box says around the rows of a command.
+type paletteList struct {
+	title string // instead of ACTIONS
+	hint  string // what Enter does
+	empty string // when nothing matches
+	// columns draws each row in columns over the whole width, and what belongs
+	// to the chosen row under the list (settings_list.go).
+	columns bool
+	custom  func(string) PaletteAction // a free-form setting value
+}
+
+// OpenList shows rows to choose from in place of the actions.
+func (cp *CommandPalette) OpenList(list paletteList, rows []PaletteAction) {
+	cp.Close()
+	cp.active, cp.list, cp.actions = true, &list, rows
+	cp.filter()
 }
 
 // NewCommandPalette creates a new CommandPalette with actions.
@@ -154,10 +187,13 @@ func (cp *CommandPalette) coreMode() bool {
 }
 
 func (cp *CommandPalette) totalCount() int {
-	return len(cp.actions) + len(cp.ctx.Selection) + len(cp.ctx.Others)
+	return cp.panelCount + len(cp.actions) + len(cp.ctx.Selection) + len(cp.ctx.Others)
 }
 
 func (cp *CommandPalette) boxWidth(width int) int {
+	if cp.list != nil && cp.list.columns {
+		return max(1, min(width, max(40, min(width-4, 124))))
+	}
 	bw := width - 8
 	if bw > 76 {
 		bw = 76
@@ -182,7 +218,11 @@ func (cp *CommandPalette) coreColumns(width, boxWidth int) int {
 func (cp *CommandPalette) Layout(width, height int) (boxWidth, start, end int) {
 	boxWidth = cp.boxWidth(width)
 	maxItems := 10
-	if height > 0 && maxItems > height-6 {
+	if cp.list != nil && cp.list.columns {
+		// Five rows are the box's own, and five of the screen are outside the
+		// overlay that shows it.
+		maxItems = height - 10 - cp.detailRows(height)
+	} else if height > 0 && maxItems > height-6 {
 		maxItems = height - 6
 	}
 	if maxItems < 3 {
@@ -191,6 +231,11 @@ func (cp *CommandPalette) Layout(width, height int) (boxWidth, start, end int) {
 	if cp.selected >= maxItems {
 		start = cp.selected - maxItems + 1
 	}
+	// Repainting a hover must not move a different row under the mouse.
+	if cp.hovering && cp.selected >= cp.firstVisible && cp.selected < cp.firstVisible+maxItems {
+		start = cp.firstVisible
+	}
+	cp.firstVisible = start
 	end = start + maxItems
 	if end > len(cp.filtered) {
 		end = len(cp.filtered)
@@ -239,7 +284,7 @@ func (cp *CommandPalette) Cells(width, height int) []PaletteCell {
 
 // Open activates the command palette and resets query.
 func (cp *CommandPalette) Open() {
-	cp.active = true
+	cp.active, cp.list = true, nil
 	cp.query = make([]rune, 0)
 	cp.selected = 0
 	cp.ctx = PaletteContext{}
@@ -255,6 +300,11 @@ func (cp *CommandPalette) Open() {
 // Close dismisses the command palette.
 func (cp *CommandPalette) Close() {
 	cp.active = false
+	cp.hovering = false
+	if cp.list != nil {
+		// The actions are read again when the palette opens.
+		cp.list, cp.actions = nil, nil
+	}
 	cp.query = nil
 	cp.selected = 0
 	cp.ctx = PaletteContext{}
@@ -277,6 +327,13 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 		return nil, false
 	}
 
+	cp.hovering = false
+	switch consoleStatusKey(k) {
+	case "shift+up":
+		k.Type = KeyUp
+	case "shift+down":
+		k.Type = KeyDown
+	}
 	switch k.Type {
 	case KeyEsc, KeyCtrlK:
 		cp.Close()
@@ -285,7 +342,7 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 	case KeyEnter:
 		if len(cp.filtered) > 0 && cp.selected >= 0 && cp.selected < len(cp.filtered) {
 			action := cp.filtered[cp.selected]
-			if action.ID == "run.resume" && k.Burst {
+			if (action.ID == "run.resume" || action.panel != nil || cp.list != nil) && k.Burst {
 				return nil, false
 			}
 			if !action.Disabled {
@@ -304,6 +361,9 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 		return nil, false
 
 	case KeyDown:
+		if cp.panelNotice != nil && len(cp.filtered) == 0 {
+			return nil, false
+		}
 		if cp.selected < len(cp.filtered)-1 {
 			cp.selected++
 		} else {
@@ -319,12 +379,30 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 		return nil, false
 
 	case KeyRune:
+		if (k.Rune == 'j' || k.Rune == 'k') && !k.Burst && cp.consoleShort() != nil {
+			// The short list moves as the other panels do.
+			move := KeyDown
+			if k.Rune == 'k' {
+				move = KeyUp
+			}
+			return cp.HandleKey(KeyEvent{Type: move})
+		}
 		cp.query = append(cp.query, k.Rune)
 		cp.filter()
 		return nil, false
 	}
 
 	return nil, false
+}
+
+// consoleShort is the Console while Ctrl+K shows its short list: nothing is
+// typed yet and the rows are not a command's own.
+func (cp *CommandPalette) consoleShort() *consoleStatus {
+	c := cp.consoleStatus
+	if c == nil || !cp.active || cp.list != nil || len(cp.query) != 0 || c.attention.w == nil || c.attention.w.consoleListOwner() != c {
+		return nil
+	}
+	return c
 }
 
 // filter orders the entries the query matches. When the query is empty and
@@ -335,7 +413,22 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 // other inbox actions), then core actions first on ties, then enabled before
 // disabled. The sort is stable, so one state always gives one order.
 func (cp *CommandPalette) filter() {
+	cp.panelNotice, cp.panelCount = nil, 0
+	if c := cp.consoleShort(); c != nil {
+		cp.filtered = c.attention.w.consoleFunctions(c, cp.actions)
+		cp.selected = max(0, min(cp.selected, len(cp.filtered)-1))
+		return
+	}
+	if c := cp.consoleStatus; cp.active && cp.list == nil && c != nil && c.attention.w != nil && c.attention.w.consoleKeysSession() == c {
+		defer cp.filterPanels(c)
+	}
+
 	raw := strings.TrimSpace(string(cp.query))
+	if cp.list != nil && cp.list.custom != nil && raw != "" {
+		cp.filtered = []PaletteAction{cp.list.custom(raw)}
+		cp.selected = 0
+		return
+	}
 	query := strings.ToLower(raw)
 	if query == "" && cp.coreCount() > 0 {
 		cp.filtered = cp.filtered[:0]
@@ -418,6 +511,13 @@ func (cp *CommandPalette) filter() {
 	}
 }
 
+// paletteAlso are other words for what an entry does: the answers of the card
+// it opens. A card has no entry of its own for them.
+var paletteAlso = map[string][]string{
+	"home.decide":         {"deliver", "delivery", "accept", "approve", "answer"},
+	"architecture.browse": {"accept", "approve", "review"},
+}
+
 // paletteMatch is how well an entry matches the query, raw as typed and
 // lowered: 3 for a key the entry is bound to, 2 for a title word the
 // query starts, 1 for the query anywhere in the entry, 0 for no match.
@@ -439,6 +539,13 @@ func paletteMatch(a PaletteAction, raw, query string) int {
 	for _, s := range []string{a.Title, a.CoreLabel} {
 		for _, f := range strings.FieldsFunc(strings.ToLower(s), isSep) {
 			if strings.HasPrefix(f, query) {
+				return 2
+			}
+		}
+	}
+	if len(query) >= 3 {
+		for _, word := range paletteAlso[a.ID] {
+			if strings.HasPrefix(word, query) {
 				return 2
 			}
 		}
@@ -507,6 +614,9 @@ func (cp *CommandPalette) selMarker() string {
 }
 
 func (cp *CommandPalette) formatCoreCell(act PaletteAction, isSel bool, colW int) string {
+	if act.panel != nil {
+		return consolePanelLine(*act.panel, cp.theme, colW, isSel)
+	}
 	const keyW = 6
 	labelW := max(1, colW-2-keyW-2)
 	key := cp.padCell(act.coreKey(), keyW)
@@ -540,6 +650,10 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			titleStyled = " " + cp.theme.Colorize(cp.theme.Marshal, "ACTIONS") +
 				cp.theme.Colorize(cp.theme.Muted, fmt.Sprintf("  type to search all %d", total)) + " "
 		}
+	}
+	if cp.list != nil {
+		titlePlain = " " + cp.list.title + " "
+		titleStyled = " " + cp.theme.Colorize(cp.theme.Marshal, cp.list.title) + " "
 	}
 	if titlePlain == "" {
 		titlePlain = " ACTIONS "
@@ -633,8 +747,12 @@ func (cp *CommandPalette) Render(width, height int) []string {
 				cp.theme.BoxVert,
 			))
 		}
-	} else if len(cp.filtered) == 0 {
-		emptyMsg := "  " + cp.theme.Colorize(cp.theme.Muted, "no matching actions")
+	} else if len(cp.filtered) == 0 && cp.panelNotice == nil {
+		none := "no matching actions"
+		if cp.list != nil {
+			none = cp.list.empty
+		}
+		emptyMsg := "  " + cp.theme.Colorize(cp.theme.Muted, none)
 		lines = append(lines, fmt.Sprintf("%s %s%s",
 			cp.theme.BoxVert,
 			cp.padCell(emptyMsg, boxWidth-3),
@@ -645,6 +763,14 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			act := cp.filtered[i]
 			isSel := i == cp.selected
 
+			if act.cells != nil {
+				lines = append(lines, cp.theme.BoxVert+" "+cp.columnRow(act, isSel, boxWidth-3)+cp.theme.BoxVert)
+				continue
+			}
+			if act.panel != nil {
+				lines = append(lines, cp.theme.BoxVert+" "+consolePanelLine(*act.panel, cp.theme, boxWidth-3, isSel)+cp.theme.BoxVert)
+				continue
+			}
 			catBadge := fmt.Sprintf("[%s]", act.Category)
 			title := cp.cleanText(act.Title)
 			// The right column shows the row's key; a row with none shows
@@ -661,6 +787,9 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			rowWidth := contentWidth - 2
 
 			leftPart := cp.padCell(catBadge, 10) + " " + title
+			if act.Category == "" && cp.list != nil {
+				leftPart = title
+			}
 			cmdWidth := VisibleLen(cmd)
 			if VisibleLen(leftPart)+cmdWidth+2 > rowWidth {
 				leftPart = cp.padCell(leftPart, rowWidth-cmdWidth-2)
@@ -685,6 +814,17 @@ func (cp *CommandPalette) Render(width, height int) []string {
 		}
 	}
 
+	if cp.panelNotice != nil {
+		lines = append(lines, cp.theme.BoxVert+" "+consolePanelLine(*cp.panelNotice, cp.theme, boxWidth-3, false)+cp.theme.BoxVert)
+	}
+
+	if cp.list != nil && cp.list.columns {
+		lines = append(lines, sep)
+		for _, line := range cp.columnDetail(boxWidth-4, cp.detailRows(height)) {
+			lines = append(lines, cp.theme.BoxVert+" "+cp.padCell(line, boxWidth-3)+cp.theme.BoxVert)
+		}
+	}
+
 	// Footer: the keys when the selected row can run, or that row's reason
 	// when it cannot.
 	var footerText string
@@ -693,7 +833,19 @@ func (cp *CommandPalette) Render(width, height int) []string {
 	} else {
 		footerText = " Enter run . Up/Dn choose . type to filter . Esc close "
 	}
-	if cp.selected >= 0 && cp.selected < len(cp.filtered) && cp.filtered[cp.selected].Disabled && cp.filtered[cp.selected].Reason != "" {
+	if cp.list != nil {
+		footerText = cp.cleanText(" " + cp.list.hint + " · ↑↓ choose · type to search · Esc close ")
+		if cp.list.custom != nil {
+			footerText = cp.cleanText(" " + cp.list.hint + " · Esc close ")
+		}
+	}
+	if cp.panelNotice != nil && cp.selected < 0 {
+		footerText = " Esc close "
+		if len(cp.filtered) > 0 {
+			footerText = " Up/Dn choose action . Esc close "
+		}
+	}
+	if cp.selected >= 0 && cp.selected < len(cp.filtered) && (cp.filtered[cp.selected].Disabled || cp.list != nil) && cp.filtered[cp.selected].Reason != "" {
 		footerText = " " + cp.cleanText(cp.filtered[cp.selected].Reason) + " "
 	}
 	if maxFooter := boxWidth - 3; maxFooter > 0 && VisibleLen(footerText) > maxFooter {
@@ -713,4 +865,42 @@ func (cp *CommandPalette) Render(width, height int) []string {
 	lines = append(lines, footer)
 
 	return lines
+}
+
+// Keep unavailable text outside the action and mouse lists. The legacy
+// Security view remains a separate Board action with its own permissions.
+func (cp *CommandPalette) filterPanels(c *consoleStatus) {
+	query := strings.TrimSpace(string(cp.query))
+	for _, item := range c.panelItems(true, query) {
+		if !item.Focusable() {
+			cp.panelNotice = &item
+			continue
+		}
+		if len(query) == 1 && query != strings.ToLower(query) {
+			continue
+		}
+		action := PaletteAction{Title: item.Label, Shortcut: item.Key, panel: &item}
+		if item.Covers() && !c.panelsBeside() {
+			action.Disabled, action.Reason = true, panelWaits
+		}
+		action.Run = func(w *Workspace, ctx context.Context) {
+			if w.consoleKeysSession() != c || c.actor != "owner" || c.panels == nil || !w.consoleAttentionFree() {
+				return
+			}
+			_, hint := c.panels.Choose(ctx, true, query, item)
+			c.panelHint = hint
+		}
+		if strings.EqualFold(query, item.Label) {
+			cp.filtered = slices.Insert(cp.filtered, 0, action)
+		} else {
+			cp.filtered = append(cp.filtered, action)
+		}
+		cp.panelCount++
+	}
+	if cp.panelNotice != nil && (len(cp.filtered) == 0 || strings.EqualFold(query, "security")) {
+		// Require deliberate navigation to any matching legacy command.
+		cp.selected = -1
+	} else if cp.selected < 0 {
+		cp.selected = 0
+	}
 }

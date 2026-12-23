@@ -1,0 +1,356 @@
+// What the owner can do with messages of the conversation that are not settled,
+// and its earlier parts. It draws beside the thread element: the way to earlier
+// messages above it, and below it one card for a message that may not have
+// arrived and the messages that wait. Every text is written with textContent.
+//
+// host.post(body) sends to the Board's server and resolves with its answer.
+// host.id() gives a new ID, host.again() waits before a lost answer is asked
+// for again, and host.redraw() paints the last frame anew.
+//
+// update(frame) draws and returns the frame whose thread has the earlier turns
+// that were loaded; lost() is for a dropped connection.
+function createConsoleDelivery(thread, host) {
+  "use strict";
+  const beginning = "The conversation begins here.";
+  const pastLimit = 400; // turns kept beside the live ones
+
+  function make(tag, cls, text) {
+    const el = document.createElement(tag);
+    el.className = cls || "";
+    if (text) el.textContent = text;
+    return el;
+  }
+  function button(label, click) {
+    const el = make("button", "", label);
+    el.type = "button";
+    el.addEventListener("click", click);
+    return el;
+  }
+
+  const above = make("div", "console-compose console-earlier");
+  const older = button("Load earlier messages", () => earlier());
+  const start = make("span", "cc-reason");
+  start.setAttribute("role", "status");
+  const conversations = button("Conversations", openSessions);
+  above.append(older, start, conversations);
+  const below = make("div", "console-compose console-delivery");
+  const card = make("div", ""), list = make("div", "");
+  const said = make("div", "cc-feedback");
+  said.setAttribute("role", "status");
+  below.append(card, list, said);
+  thread.before(above);
+  thread.after(below);
+
+  let conversation = "", owner = false, online = false, busy = false, disposed = false;
+  let was = {id: "", mode: ""}; // the last conversation and its work mode
+  let past = [], live = [], shown = [], loading = false, begins = "";
+  let queue = null, limit = null, drawn = "", editing = null, removing = "";
+
+  // One press is one request. A lost answer is asked for again under the same
+  // ID, so that it never becomes a second action.
+  async function ask(body) {
+    const request = {conversation, request: host.id(), ...body};
+    for (let tries = 0; ; tries++) {
+      const answer = await host.post(request).catch(() => null);
+      if (answer?.status === "done" || answer?.status === "refused") return answer;
+      if (disposed || tries === 20) return {status: "refused", text: "Not known whether this was done. Look at the conversation before you try again."};
+      await host.again();
+    }
+  }
+
+  async function act(body) {
+    if (busy || !online) return null;
+    busy = true;
+    said.textContent = "Waiting for Marshal…";
+    draw(true);
+    const from = conversation;
+    const answer = await ask(body);
+    busy = false;
+    if (disposed) return null;
+    if (from === conversation) said.textContent = answer.text || "";
+    draw(true);
+    return from === conversation ? answer : null;
+  }
+
+  let sessions;
+  async function openSessions() {
+    if (!owner || !online || disposed) return;
+    const from = conversation;
+    try {
+      const {createConsoleSessions} = await import("./console-sessions.js");
+      if (disposed || !online || !owner || from !== conversation) return;
+      sessions ||= createConsoleSessions(above, make, button, ask);
+      sessions.open(from);
+    } catch {
+      start.textContent = "Conversations could not be loaded. Try again.";
+    }
+  }
+
+  function draftBox() {
+    const el = document.getElementById?.("console-composer");
+    return el?.getAttribute("data-takes-draft") === "true" ? el : null;
+  }
+
+  // The composer updates after delivery, including when a connection returns.
+  const dock = document.getElementById?.("console-composer");
+  const observer = dock && typeof MutationObserver !== "undefined" ? new MutationObserver(() => draw(false)) : null;
+  observer?.observe(dock, {attributes: true, attributeFilter: ["data-takes-draft"]});
+
+  async function pull(message) {
+    const box = draftBox();
+    if (!box || !owner || message.fromMarshal) return;
+    // The frame can be shortened or masked. Only the editor's exact text
+    // for the revision that was clicked may go back into the composer.
+    const read = await act({action: "text", message: message.id});
+    if (read?.status !== "done") return;
+    if (!owner || draftBox() !== box || !read.message?.trim() || read.revision !== message.revision) {
+      said.textContent = "The box or message changed. Try again.";
+      return;
+    }
+    // The words are in the box, and in its saved draft, before the message
+    // leaves the list. Whatever happens to the answer, they are never nowhere.
+    box.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: read.message}}));
+    const answer = await act({action: "remove", message: message.id, revision: read.revision});
+    if (!answer) return;
+    if (answer.status !== "done") {
+      said.textContent = [answer.text, "The message box has a copy of it."].filter(Boolean).join(" ");
+    } else if (draftBox() === box) {
+      said.textContent = "Back in the message box.";
+    } else {
+      said.textContent = "Removed. The box is unavailable. Copy your message here.";
+      const copy = make("textarea", "cc-input");
+      copy.readOnly = true;
+      copy.value = read.message;
+      said.append(copy);
+    }
+  }
+
+  function move(first, second) {
+    return act({action: "move", message: first.id, revision: first.revision,
+      next: second.id, nextRevision: second.revision});
+  }
+
+  async function edit(message) {
+    const answer = await act({action: "text", message: message.id});
+    if (answer?.status !== "done") return;
+    said.textContent = "";
+    editing = {id: message.id, revision: answer.revision, input: make("textarea", "cc-input")};
+    editing.input.value = answer.message;
+    editing.input.setAttribute("aria-label", "Edit the waiting message");
+    editing.input.addEventListener("keydown", e => {
+      if (e.key !== "Escape" || e.isComposing) return;
+      e.preventDefault();
+      editing = null;
+      draw(true);
+    });
+    draw(true);
+    editing.input.focus();
+  }
+
+  async function save() {
+    const mine = editing;
+    const answer = await act({action: "edit", message: mine.id, revision: mine.revision, text: mine.input.value});
+    // A refused text stays in its box.
+    if (answer?.status === "done" && editing === mine) editing = null;
+    draw(true);
+  }
+
+  function row(message, previous, next) {
+    const box = make("div", "cc-item cc-tools");
+    const text = message.text.replace(/\s+/g, " ").trim();
+    const label = message.fromMarshal ? "Marshal's note: " : message.state === "refused" ? "Refused by the provider: " : message.held ? "Held: " : "";
+    const name = make("span", "", label + text);
+    name.title = text;
+    box.append(name);
+    if (!owner) return box;
+    const named = (what, click) => {
+      const el = button(what, click);
+      el.setAttribute("aria-label", what + ": " + text.slice(0, 80));
+      box.append(el);
+    };
+    if (removing === message.id) {
+      named("Remove for good", () => { removing = ""; act({action: "remove", message: message.id, revision: message.revision}); });
+      named("Keep", () => { removing = ""; draw(true); });
+      return box;
+    }
+    if (previous) named("Move up", () => move(previous, message));
+    if (next) named("Move down", () => move(message, next));
+    if (!message.fromMarshal && draftBox()) named("Pull back", () => pull(message));
+    if (!message.fromMarshal) named("Edit", () => edit(message));
+    named("Remove", () => { removing = message.id; draw(true); });
+    if (!message.fromMarshal && message.state === "intent") {
+      named("Send now", () => act({action: "send-now", message: message.id, revision: message.revision}));
+    }
+    return box;
+  }
+
+  function when(at) {
+    const today = at.toDateString() === new Date().toDateString();
+    return at.toLocaleString([], {...(today ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit"});
+  }
+
+  function draw(force) {
+    const messages = queue || [];
+    const reset = new Date(limit?.until || NaN), passed = reset <= Date.now();
+    const key = JSON.stringify([conversation, owner, messages, limit, passed, !!draftBox()]);
+    if (key === drawn && !force) return;
+    const had = below.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+    drawn = key;
+
+    const lost = messages.find(m => m.state === "uncertain" && !m.fromMarshal);
+    const face = [];
+    if (lost) {
+      const box = make("div", "command-confirm");
+      box.setAttribute("role", "group");
+      box.setAttribute("aria-label", "Did this message arrive?");
+      box.append(make("strong", "", "Did this message arrive?"), make("p", "", lost.text),
+        make("p", "cc-reason", "Marshal lost the provider before it confirmed the message. Later messages wait for your answer."));
+      if (owner) {
+        const answer = (what, body) => {
+          const el = button(what, () => act({message: lost.id, ...body}));
+          el.setAttribute("aria-label", what);
+          box.append(el);
+        };
+        answer("It arrived", {action: "arrived"});
+        answer("Send again", {action: "send-again", newId: host.id()});
+      }
+      face.push(box);
+    }
+    card.replaceChildren(...face);
+
+    const waits = messages.filter(m => m.state === "intent" || m.state === "refused");
+    if (editing && !waits.some(m => m.id === editing.id) && !editing.gone) {
+      editing.gone = true;
+      said.textContent = "This message does not wait any more. Your text is still in the box.";
+    }
+    const rows = [], held = waits.filter(m => m.held);
+    if (waits.length) rows.push(make("div", "cc-reason", waits.length === 1 ? "1 message waits" : waits.length + " messages wait"));
+    if (limit && waits.some(m => m.state === "intent" && !m.held)) {
+      rows.push(make("div", "cc-reason", isNaN(reset)
+        ? "The provider's limit is reached, and it did not say when it resets. What waits stays here until you send it."
+        : passed ? "The provider's limit was due to reset at " + when(reset) + ". What waits goes out by itself shortly."
+        : "The provider's limit is reached. What waits goes out by itself after the reset at " +
+          when(reset) + "."));
+    }
+    if (held.length && owner) {
+      const box = make("div", "cc-item");
+      box.append(make("span", "", "What is held goes out when you let it go on."));
+      const go = button("Let them go on", () => act({action: "continue", held: held.map(m => m.id)}));
+      go.setAttribute("aria-label", "Let the held messages go on");
+      box.append(go);
+      rows.push(box);
+    }
+    for (const [i, message] of waits.entries()) {
+      if (editing?.id !== message.id) rows.push(row(message, waits[i-1], waits[i+1]));
+    }
+    if (editing) {
+      const box = make("div", "cc-row");
+      const keep = button("Save", save), leave = button("Cancel", () => { editing = null; draw(true); });
+      keep.disabled = !!editing.gone;
+      box.append(editing.input, keep, leave);
+      rows.push(box);
+    }
+    list.replaceChildren(...rows);
+    for (const el of below.querySelectorAll("button")) el.disabled = el.disabled || busy || !online;
+    if (had) [...below.querySelectorAll("button"), ...below.querySelectorAll("textarea")].find(el => el.getAttribute("aria-label") === had)?.focus();
+  }
+
+  async function earlier() {
+    const oldest = shown[0]?.id;
+    if (loading || !online || !oldest) return;
+    loading = true;
+    start.textContent = "Loading…";
+    older.disabled = true;
+    const from = conversation;
+    const answer = await ask({action: "earlier", turn: oldest});
+    loading = false;
+    if (disposed) return;
+    older.disabled = false;
+    start.textContent = "";
+    if (from !== conversation) return;
+    if (answer.status !== "done") {
+      start.textContent = answer.text;
+      return;
+    }
+    if (shown[0]?.id !== oldest) return; // the window moved; press again
+    past = [...(answer.turns || []), ...past];
+    if (!answer.more) begins = answer.cut ? "Cut here: earlier history is not kept." : beginning;
+    host.redraw();
+  }
+
+  // What leaves the live window joins the loaded part, so there is no gap
+  // between the two. After a jump the loaded part does not fit any more.
+  function join(turns) {
+    if (past.length && turns.length) {
+      const at = live.findIndex(t => t.id === turns[0].id), back = past.findIndex(t => t.id === turns[0].id);
+      if (at >= 0) past = [...past, ...live.slice(0, at)];
+      else if (back >= 0) past = past.slice(0, back);
+      else past = [];
+      if (!past.length && at < 0) begins = "";
+      if (at > 0 && past.length > pastLimit) {
+        past = past.slice(-pastLimit);
+        begins = "";
+      }
+    } else if (live.length && turns.length && turns[0].id !== live[0].id) begins = "";
+    live = turns;
+    shown = [...past, ...turns];
+  }
+
+  function update(frame) {
+    const now = frame.conversation;
+    if ((now?.id || "") !== conversation) {
+      sessions?.close();
+      conversation = now?.id || "";
+      past = []; live = []; shown = [];
+      begins = removing = said.textContent = start.textContent = "";
+      editing = null;
+      if (was.id && conversation && was.mode && frame.console?.mode && was.mode !== frame.console.mode) {
+        start.textContent = "Changing the work mode began a new conversation. The earlier one is kept under Conversations.";
+      }
+    }
+    if (conversation) was = {id: conversation, mode: frame.console?.mode || was.mode};
+    online = true;
+    owner = !!frame.act;
+    conversations.hidden = !owner;
+    conversations.disabled = false;
+    if (!owner) sessions?.close();
+    older.disabled = loading;
+    queue = now?.queue || null;
+    limit = now?.limit || null;
+    above.hidden = below.hidden = !now;
+    if (!now) return frame;
+    draw(false);
+    for (const el of below.querySelectorAll("button")) if (!busy && !editing?.gone) el.disabled = false;
+    if (!frame.thread?.available || frame.thread.resync) {
+      older.hidden = true;
+      above.hidden = !owner;
+      return frame;
+    }
+    join(frame.thread.turns || []);
+    older.hidden = !!begins || !(frame.thread.truncated || now.oldest > 1 || past.length);
+    if (!begins && past.length >= pastLimit) {
+      older.hidden = true;
+      start.textContent = "No more earlier messages can be shown at once.";
+    } else if (begins && !loading) start.textContent = begins;
+    if (!past.length) return frame;
+    // With every part loaded nothing is left out in front. A turn with as many
+    // parts as the Board sends can still be shortened.
+    const whole = begins === beginning && !live.some(t => t.blocks?.length >= 16);
+    return {...frame, thread: {...frame.thread, turns: shown, earlier: past.length, truncated: frame.thread.truncated && !whole}};
+  }
+
+  function lost() {
+    online = false;
+    sessions?.close();
+    conversations.disabled = true;
+    for (const el of [older, ...below.querySelectorAll("button")]) el.disabled = true;
+  }
+
+  return {update, lost, dispose() {
+    disposed = true;
+    observer?.disconnect();
+    sessions?.close();
+    above.remove();
+    below.remove();
+  }};
+}

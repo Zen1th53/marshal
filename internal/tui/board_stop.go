@@ -39,6 +39,7 @@ type runStop struct {
 	retryDelivery bool
 	runID         string
 	binding       string
+	cutOff        bool // the Marshal that drove the run ended during a build
 	amendment     control.MarshalUsePlan
 }
 
@@ -109,6 +110,8 @@ func (w *Workspace) stopVisual(p *MarshalPanel) boardVisual {
 	}
 	v.board, v.note, v.stopped = p.Board, p.Note, p.Stopped
 	v.manualMerges = p.manualMerges
+	v.cutOffs, v.failedBuilds = p.cutOffs, p.failedBuilds
+	v.deliveryStop = p.deliveryStop
 	// An out-of-limit pause the host recovers by itself is not a stop the
 	// owner decides: it leaves the Board's stop, card and inbox.
 	v.runtimeOwns = w.executionHost != nil && w.executionHost.RecoversLimitPause(p.RunID, p.run)
@@ -120,7 +123,9 @@ func (w *Workspace) stopVisual(p *MarshalPanel) boardVisual {
 
 // runStall is the next step of a run that waits on a returned or stuck task
 // while nothing drives it: no Marshal step runs in this window and no task
-// is being worked on (a run another window drives has a dispatched task). A restart
+// is being worked on. Without a background Marshal a dispatched task may
+// belong to another window; with one, nothing else drives the run, so a
+// dispatched task without a worker was cut off. A restart
 // leaves a run like that ("reviewing · 0/1" with the inbox empty): Enter
 // then retries the task in a fresh session and resumes the run, through the
 // same /marshal retry and continue an owner would type.
@@ -145,15 +150,21 @@ func (w *Workspace) runStall(p *MarshalPanel) (runStop, bool) {
 		return runStop{}, false
 	}
 	board := map[string]model.TaskState{}
+	cut := ""
 	for _, t := range p.Board.Tasks {
 		if t.State == model.TaskWorking {
-			return runStop{}, false
+			if w.executionClient == nil || p.run.Operation != nil || p.Board.Run.Driving || p.Board.Live(t.ID) {
+				return runStop{}, false
+			}
+			if cut == "" {
+				cut = t.ID
+			}
 		}
 		board[t.ID] = t.State
 	}
 	var stuck, moved string
 	for _, t := range p.Tasks {
-		if t.State == marshal.Dispatched {
+		if t.State == marshal.Dispatched && cut == "" {
 			return runStop{}, false
 		}
 		if st, ok := board[t.ID]; ok && st != model.TaskParked && st != model.TaskRework {
@@ -178,6 +189,8 @@ func (w *Workspace) runStall(p *MarshalPanel) (runStop, bool) {
 		}
 	}
 	switch {
+	case cut != "":
+		return runStop{reason: vm.CutOff{}.Stop(cleanBoard(cut)), next: "Press y and confirm with Enter to continue the run.", commands: []string{"continue"}, verb: "continue", cutOff: true}, true
 	case stuck != "":
 		cid := cleanBoard(stuck)
 		reason := cid + " was returned and nothing is working on it."
@@ -350,6 +363,10 @@ func (v boardVisual) runWord() (runPhase, string, string) {
 			return phaseReviewing, "reviewing", "accent"
 		}
 		if v.liveLanes() == 0 && !v.board.Run.Driving {
+			if !rework {
+				// Built, with no review running: the owner reviews or merges it.
+				return phaseWaiting, "waiting for you", "needs"
+			}
 			return phaseWaiting, "waiting for a rebuild", "needs"
 		}
 	case marshal.Approved, marshal.Dispatching:

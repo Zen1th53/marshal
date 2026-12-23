@@ -54,17 +54,13 @@ func heldLanes(run marshal.Run, t marshal.Task, launched []MarshalDispatch) (int
 // It returns the families to take and their cap.
 func (s *MarshalService) recoveryAdmission(ctx context.Context, run marshal.Run, t marshal.Task, launched []MarshalDispatch, now time.Time) (DispatchAdmission, []string, int) {
 	taskModel := usedModel(t.Worker, s.taskModel(ctx, run, t, now))
-	return s.recoveryAdmissionForModel(run, t, launched, now, taskModel)
+	return s.recoveryAdmissionForRetry(run, t, launched, now, taskModel, false)
 }
 
-func (s *MarshalService) recoveryAdmissionForModel(run marshal.Run, t marshal.Task, launched []MarshalDispatch, now time.Time, taskModel string) (DispatchAdmission, []string, int) {
+func (s *MarshalService) recoveryAdmissionForRetry(run marshal.Run, t marshal.Task, launched []MarshalDispatch, now time.Time, taskModel string, retry bool) (DispatchAdmission, []string, int) {
 	adm := DispatchAdmission{Allowed: true, TaskID: safeAdmissionTaskID(t.PlanTaskID), Provider: providerHealthKey(t.Worker)}
 	limits, laneCap := marshal.EffectiveWorkerLimits(run.Settings)
-	if s.LaneCap != nil {
-		if c := s.LaneCap(laneCap); c > 0 && c < laneCap {
-			laneCap = c
-		}
-	}
+	laneCap = s.hostLaneCap(run, laneCap)
 	adm.EffectiveCap = laneCap
 	held, ids := heldLanes(run, t, launched)
 	if held >= laneCap {
@@ -81,7 +77,7 @@ func (s *MarshalService) recoveryAdmissionForModel(run marshal.Run, t marshal.Ta
 		if !providerHealth.Recovering(key, now, rampCap) {
 			continue
 		}
-		if !s.limitKnown(t.Worker, taskModel, i > 0) {
+		if !retry && !s.limitKnown(t.Worker, taskModel, i > 0) {
 			adm.Allowed = false
 			adm.Code = AdmissionQuotaUnknown
 			adm.Reason = fmt.Sprintf("%s's usage limit cannot be read after its reset; refresh its usage or approve a plan change", adm.Provider)
@@ -129,9 +125,11 @@ func (s *MarshalService) takeRecoveryStarts(keys []string, now time.Time, rampCa
 
 // reserveRecoveryStart checks the final provider and atomically takes all
 // recovering families, so other projects cannot admit the same interval.
-func (s *MarshalService) reserveRecoveryStart(_ context.Context, run marshal.Run, t marshal.Task, taskModel string) (func(), error) {
+func (s *MarshalService) reserveRecoveryStart(ctx context.Context, runID string, run marshal.Run, t marshal.Task, taskModel string) (func(), error) {
 	now := s.clock()
-	adm, keys, cap := s.recoveryAdmissionForModel(run, t, nil, now, taskModel)
+	answer, ok := ctx.Value(retryLimitKey{}).(*retryLimit)
+	allowUnknown := ok && manualLimitAsk(run) && answer.run == runID && answer.task == t.PlanTaskID && answer.provider == providerHealthKey(t.Worker) && answer.used.CompareAndSwap(false, true)
+	adm, keys, cap := s.recoveryAdmissionForRetry(run, t, nil, now, taskModel, allowUnknown)
 	if !adm.Allowed {
 		return nil, &DispatchAdmissionError{Admission: adm}
 	}

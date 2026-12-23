@@ -76,9 +76,12 @@ type SettingCapability struct {
 	MarshalProvider string   `json:"-"`
 }
 type SettingsState struct {
-	ProjectID    string              `json:"projectId"`
-	Fence        string              `json:"-"`
-	Capabilities []SettingCapability `json:"capabilities"`
+	Console         *ConsoleSettings `json:"console,omitempty"`
+	consolePath     string
+	projectRevision int64
+	ProjectID       string              `json:"projectId"`
+	Fence           string              `json:"-"`
+	Capabilities    []SettingCapability `json:"capabilities"`
 }
 type SettingsConfig struct {
 	Source        func() SettingsState
@@ -90,17 +93,13 @@ type SettingsConfig struct {
 	Revision               func() uint64
 	Store                  *store.Store
 	CurrentStore           func() *store.Store
-	journals               map[settingsJournal]bool
+	journals               map[string]settingsJournal
 	Session                string
 	Reconcile              func(context.Context)
 	ManualArchitectureLink func(store.WebReceipt) string
 	AuditContinue          func(context.Context) error
 }
 type settingsPointer struct{ atomic.Pointer[SettingsConfig] }
-type settingsJournal struct {
-	store   *store.Store
-	project string
-}
 
 // revision is c.Revision(); tracked is false without one.
 func (c *SettingsConfig) revision() (rev uint64, tracked bool) {
@@ -117,6 +116,31 @@ func (c *SettingsConfig) readState(ctx context.Context) SettingsState {
 	return c.Source()
 }
 
+type settingsWaitKey struct{}
+
+// A frame is painted again soon, so a slow read of the settings is cut short.
+// An owner's change waits for it: on a busy disk the actions that were cut off
+// would look as if the change was no longer offered.
+const (
+	readSettingsWait   = 250 * time.Millisecond * raceSlowdown
+	changeSettingsWait = 3 * time.Second
+)
+
+// SettingsReadWait is how long a SettingsConfig.SourceContext may take under ctx.
+func SettingsReadWait(ctx context.Context) time.Duration {
+	if wait, ok := ctx.Value(settingsWaitKey{}).(time.Duration); ok {
+		return wait
+	}
+	return readSettingsWait
+}
+
+// Admission tracks the session fence separately from the last store that
+// could have run Console work. Keep that store across failed recoveries
+// and further replacements until its pending outcomes are resolved.
+type settingsJournal struct {
+	current, console *store.Store
+}
+
 // journal is called under admission so a target switch cannot replace its store.
 func (c *SettingsConfig) journal(ctx context.Context, project string) (*store.Store, error) {
 	st := c.Store
@@ -126,17 +150,42 @@ func (c *SettingsConfig) journal(ctx context.Context, project string) (*store.St
 	if st == nil {
 		return nil, errors.New("settings store unavailable")
 	}
-	key := settingsJournal{st, project}
-	if !c.journals[key] {
+	j := c.journals[project]
+	if j.current != st {
 		if err := st.FenceWebSettings(ctx, project, c.Session); err != nil {
 			return nil, err
 		}
 		if c.journals == nil {
-			c.journals = map[settingsJournal]bool{}
+			c.journals = map[string]settingsJournal{}
 		}
-		c.journals[key] = true
+		j.current = st
+		if j.console == nil {
+			j.console = st
+		}
+		c.journals[project] = j
 	}
 	return st, nil
+}
+
+// Called under admission after journal, for a Console command or a receipt
+// lookup. A receipt ID alone carries no authority to identify the operation.
+func (c *SettingsConfig) recoverConsole(ctx context.Context, project, receiptID string) error {
+	j := c.journals[project]
+	if j.console == j.current {
+		return nil
+	}
+	if receiptID != "" {
+		pending, err := j.current.PendingConsoleRequest(ctx, project, "owner", receiptID, c.Session)
+		if err != nil || !pending {
+			return err
+		}
+	}
+	if err := j.current.RecoverConsoleJournal(ctx, project, c.Session, j.console); err != nil {
+		return err
+	}
+	j.console = j.current
+	c.journals[project] = j
+	return nil
 }
 
 // ConfigureSettings enables only operations supplied by the ready settings writer.
@@ -150,6 +199,9 @@ func (s *Server) ConfigureSettings(c SettingsConfig) error {
 	}
 	c.Session = session
 	state := c.readState(s.ctx)
+	if state.consolePath != "" {
+		state.attachConsole(readConsoleSettings(state.consolePath), s.sink != nil)
+	}
 	if _, err = c.journal(s.ctx, state.ProjectID); err != nil {
 		return err
 	}
@@ -184,6 +236,7 @@ func (s *Server) LockSettingsTarget() func() {
 }
 
 type commandClaims struct {
+	ConsoleRevision                               int64 `json:",omitempty"`
 	Project, Fence, Auth, Op                      string
 	Target                                        Target
 	Revision                                      int64
@@ -244,6 +297,11 @@ func (s *Server) mintSettingsFrame(state SettingsState) *SettingsState {
 		// Reuse an unspent token for the same binding while it has at least a
 		// minute left, so an idle Board's frame (and its stream) stays stable.
 		key := fmt.Sprintf("%s\x00%s\x00%s\x00%s\x00%v\x00%v", state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, fmt.Sprint(cap.Revision, "|", cap.RunID, "|", cap.AttemptID, "|", cap.ApprovalID, "|", cap.MarshalProvider))
+		var consoleRevision int64
+		if cap.Op == "settings/set" && cap.Target.ID == settingscatalog.ConsolePreferenceKey && state.Console != nil {
+			consoleRevision = state.Console.Revision
+			key += fmt.Sprintf("|%d", consoleRevision)
+		}
 		if t, ok := s.settingsTokens[key]; ok && t.expires-now.Unix() >= 60 {
 			cap.Token = t.token
 			continue
@@ -253,7 +311,7 @@ func (s *Server) mintSettingsFrame(state SettingsState) *SettingsState {
 			return nil
 		}
 		expires := now.Add(2 * time.Minute).Unix()
-		cap.Token = s.signClaims(commandClaims{state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, cap.Revision, nonce, expires, cap.RunID, cap.AttemptID, cap.ApprovalID, cap.MarshalProvider})
+		cap.Token = s.signClaims(commandClaims{consoleRevision, state.ProjectID, SettingsEpoch(state.Fence), auth, cap.Op, cap.Target, cap.Revision, nonce, expires, cap.RunID, cap.AttemptID, cap.ApprovalID, cap.MarshalProvider})
 		s.settingsTokens[key] = cachedSettingsToken{token: cap.Token, nonce: nonce, expires: expires}
 	}
 	return &state
@@ -303,6 +361,12 @@ func (s *Server) settingsAuthorityCurrent(config *SettingsConfig, generation uin
 func (s *Server) commandEligible(state SettingsState, c Command, claims commandClaims) bool {
 	if state.ProjectID != c.ProjectID || claims.Project != state.ProjectID || claims.Fence != SettingsEpoch(state.Fence) || claims.Auth != s.authIdentity() || claims.Expires <= time.Now().Unix() {
 		return false
+	}
+	if c.Op == "settings/set" && c.Target.ID == settingscatalog.ConsolePreferenceKey {
+		_, revision, err := parseConsoleEdit(c.Payload.Value)
+		if err != nil || state.Console == nil || revision != state.Console.Revision || revision != claims.ConsoleRevision {
+			return false
+		}
 	}
 	if c.Op == "task/stop" {
 		// The exact attempt can finish between rendering and clicking Stop.
@@ -367,7 +431,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		key = c.Target.ID
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
-	case "team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose":
+	case "team/provider.choose", "team/provider.check", "team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose":
 		if !validTeamPayload(c) {
 			s.refuseAction(w, q, 400, "Invalid team payload.")
 			return
@@ -376,6 +440,12 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
 	case "settings/set":
+		if key == settingscatalog.ConsolePreferenceKey {
+			if _, _, err := parseConsoleEdit(value); err != nil || c.Payload != (SettingPayload{Key: key, Value: value}) {
+				s.refuseAction(w, q, 400, "Invalid Console preference.")
+				return
+			}
+		}
 		if c.Target.Kind != "setting" {
 			s.refuseAction(w, q, 400, "Invalid setting target.")
 			return
@@ -394,7 +464,14 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		return
 	}
 	digest := commandDigest(c)
-	state, generation := s.readSettingsAuthority(q.Context(), config)
+	readAuthority := func(ctx context.Context) (SettingsState, uint64) {
+		state, generation := s.readSettingsAuthority(context.WithValue(ctx, settingsWaitKey{}, changeSettingsWait), config)
+		if c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey && state.consolePath != "" {
+			state.attachConsole(readConsoleSettings(state.consolePath), s.sink != nil)
+		}
+		return state, generation
+	}
+	state, generation := readAuthority(q.Context())
 	s.actMu.Lock()
 	unlock := true
 	defer func() {
@@ -411,13 +488,24 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		s.refuseAction(w, q, 409, "The project changed.")
 		return
 	}
-	journal, err := config.journal(q.Context(), c.ProjectID)
+	// Fencing, receipt repair, duplicate lookup and admission share the
+	// writer wait while unrelated actions are excluded by actMu.
+	admission := q.Context()
+	if c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey {
+		var cancel context.CancelFunc
+		admission, cancel = store.WebJournalContext(admission)
+		defer cancel()
+	}
+	journal, err := config.journal(admission, c.ProjectID)
+	if err == nil && c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey {
+		err = config.recoverConsole(admission, c.ProjectID, "")
+	}
 	if err != nil {
 		s.refuseAction(w, q, 503, "Settings store unavailable; check again before retrying.")
 		return
 	}
 	if !c.Preview {
-		receipt, err := journal.WebReceipt(q.Context(), c.ProjectID, "owner", c.RequestID, digest)
+		receipt, err := journal.WebReceipt(admission, c.ProjectID, "owner", c.RequestID, digest)
 		if err == nil {
 			config.writeReceipt(w, receipt)
 			return
@@ -427,9 +515,23 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			return
 		}
 	}
+	// This request has no receipt, and actMu keeps another copy of it out.
+	// A refusal from here to its admission is final: nothing was started.
+	refuseUnstarted := func(status int, reason string) {
+		result := s.publishActionFailure(q, reason)
+		if !c.Preview {
+			result.Code = "not_started"
+		}
+		writeJSON(w, status, result)
+	}
 	claims, ok := s.readClaims(req.Token)
+	if ok && state.Capabilities == nil && !s.commandEligible(state, c, claims) {
+		// The read was cut off, which says nothing about the change.
+		refuseUnstarted(503, "Marshal could not read the settings in time. Nothing was changed; try again.")
+		return
+	}
 	if !ok || !s.commandEligible(state, c, claims) {
-		s.refuseAction(w, q, 409, "The settings or session changed; refresh the page.")
+		refuseUnstarted(409, "The settings or session changed; refresh the page.")
 		return
 	}
 	now := time.Now().Unix()
@@ -450,7 +552,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		}
 	}
 	if _, spent := s.commandSpent[claims.Nonce]; spent {
-		s.refuseAction(w, q, 409, "This action token was already used.")
+		refuseUnstarted(409, "This action token was already used.")
 		return
 	}
 	if c.Preview {
@@ -480,21 +582,21 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	var preview Confirmation
 	if c.Op != "task/stop" {
 		if c.Confirmation == nil {
-			s.refuseAction(w, q, 409, "Preview this exact change before confirming.")
+			refuseUnstarted(409, "Preview this exact change before confirming.")
 			return
 		}
 		preview, ok = s.previews[c.Confirmation.Nonce]
 		if ok && preview.Provider != claims.MarshalProvider {
-			s.refuseAction(w, q, 409, "The Marshal provider changed. Preview the setting again.")
+			refuseUnstarted(409, "The Marshal provider changed. Preview the setting again.")
 			return
 		}
 		if !ok || preview != *c.Confirmation || preview.Digest != digest || preview.Revision != c.Revision || preview.Expires <= now {
-			s.refuseAction(w, q, 409, "The confirmation expired or the change differs from its preview.")
+			refuseUnstarted(409, "The confirmation expired or the change differs from its preview.")
 			return
 		}
 	}
 	i := store.WebIntent{AuthGeneration: claims.Auth, ProjectEpoch: claims.Fence, TargetKind: c.Target.Kind, MarshalProvider: claims.MarshalProvider, RequestID: c.RequestID, ProjectID: c.ProjectID, Owner: "owner", Session: config.Session, Digest: digest, Op: c.Op, Key: key, Value: value, Revision: c.Revision, RunID: c.RunID, AttemptID: c.AttemptID}
-	receipt, err := journal.AdmitWebSetting(q.Context(), i)
+	receipt, err := journal.AdmitWebSetting(admission, i)
 	if err != nil {
 		s.refuseAction(w, q, 409, admissionRefusal(c.Op, err))
 		return
@@ -514,10 +616,18 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			a.Memory = &memory
 		}
 		a.Commit = func(effect func() Result) Result {
-			state, generation := s.readSettingsAuthority(s.ctx, config)
+			state, generation := readAuthority(s.ctx)
 			s.actMu.Lock()
-			if !s.settingsAuthorityCurrent(config, generation) || !s.commandEligible(state, c, claims) {
+			// Replacement can precede the dispatch read and the first poll
+			// of the new journal. Never claim the old queue on a new store.
+			replaced := c.Op == "settings/set" && key == settingscatalog.ConsolePreferenceKey &&
+				config.CurrentStore != nil && config.CurrentStore() != journal
+			if replaced || !s.settingsAuthorityCurrent(config, generation) || !s.commandEligible(state, c, claims) {
 				s.actMu.Unlock()
+				if !replaced && state.Capabilities == nil {
+					_, _ = journal.RefuseWebSetting(context.Background(), i, "writer_refused")
+					return Result{Status: "refused", Text: "Marshal could not read the settings in time. Nothing was changed; try again."}
+				}
 				_, _ = journal.RefuseWebSetting(context.Background(), i, "authority_changed")
 				return Result{Status: "refused", Text: "Settings authority changed before the change started."}
 			}
@@ -568,12 +678,17 @@ func (s *Server) serveReceipt(w http.ResponseWriter, q *http.Request) {
 		refuse(w, 409, "The project changed.")
 		return
 	}
-	journal, err := c.journal(q.Context(), state.ProjectID)
+	ctx, cancel := store.WebJournalContext(q.Context())
+	defer cancel()
+	journal, err := c.journal(ctx, state.ProjectID)
+	if err == nil {
+		err = c.recoverConsole(ctx, state.ProjectID, id)
+	}
 	if err != nil {
 		refuse(w, 503, "Receipt unavailable; check again before retrying.")
 		return
 	}
-	r, err := journal.WebReceipt(q.Context(), state.ProjectID, "owner", id, "")
+	r, err := journal.WebReceipt(ctx, state.ProjectID, "owner", id, "")
 	if errors.Is(err, model.ErrNotFound) {
 		w.WriteHeader(http.StatusNoContent)
 		return
@@ -613,6 +728,8 @@ func admissionRefusal(op string, err error) string {
 		return "Too many changes from the Web Board are still waiting. Nothing was changed; try again when they finish."
 	case errors.Is(err, store.ErrWebNudgeRepeated):
 		return "This worker was nudged a moment ago. Wait 30 seconds before nudging it again."
+	case errors.Is(err, marshal.ErrAutoLocked):
+		return marshal.AutoLockedText
 	case errors.Is(err, marshal.ErrWorkModeLocked):
 		return "The work mode cannot change while a goal or run is open. Nothing was changed."
 	case errors.Is(err, model.ErrConflict) && op == "settings/set":

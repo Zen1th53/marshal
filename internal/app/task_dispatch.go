@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -71,6 +72,9 @@ func (r *taskLaunchRunner) Run(ctx context.Context, command adapter.Command) (ad
 	// process beats; an adapter's own short commands before it, such as
 	// model discovery, do not and are never held.
 	if command.Heartbeat != nil {
+		metered, exited := meterTaskWorker(ctx)
+		defer exited()
+		ctx = metered
 		if held, entry, ok := driver.HoldGovernedWorker(ctx); ok {
 			ctx = held
 			env := command.Env
@@ -87,9 +91,14 @@ func (r *taskLaunchRunner) Run(ctx context.Context, command adapter.Command) (ad
 	var once sync.Once
 	ack := func() { once.Do(release) }
 	defer ack()
+	var record *governedRecorder
+	if command.Heartbeat != nil {
+		record = r.runtime.recordGovernedWorker(ctx)
+	}
 	observer := command.OutputObserver
 	command.OutputObserver = func(stream string, data []byte) {
 		ack()
+		record.write(stream, data)
 		if observer != nil {
 			observer(stream, data)
 		}
@@ -104,7 +113,17 @@ func (r *taskLaunchRunner) Run(ctx context.Context, command adapter.Command) (ad
 			heartbeat()
 		}
 	}
-	return r.base.Run(ctx, command)
+	result, err := r.base.Run(ctx, command)
+	record.end(knownExit(ctx, result, err))
+	return result, err
+}
+
+// knownExit is the exit code of a worker process that ended by itself, or nil.
+func knownExit(ctx context.Context, result adapter.ProcessResult, err error) *int {
+	if ctx.Err() != nil || result.Cancelled || result.TimedOut || result.IdleTimedOut || result.Stalled || result.Interruption != 0 || err != nil && result.ExitCode == 0 {
+		return nil
+	}
+	return &result.ExitCode
 }
 
 func isOpenCodeAuthTransfer(args []string) bool {
@@ -158,6 +177,9 @@ func (p *observedTaskProvider) Run(ctx context.Context, request adapter.Request)
 	if p.provider == "opencode" && (err != nil || result.ExitCode != 0 || result.Status == adapter.StatusFailure) {
 		p.noteOpenCodeLimit(result, err)
 	}
+	if p.provider == "codex" && refusedRootCommand(result.Events) {
+		p.runtime.tellOwner(marshal.RootCommandRefusal)
+	}
 	if observationErr := p.runtime.observeProviderResult(p.provider, result, time.Since(started)); observationErr != nil {
 		err = errors.Join(err, observationErr)
 	}
@@ -197,4 +219,14 @@ func (p *observedTaskProvider) noteOpenCodeLimit(result adapter.Result, err erro
 		}
 		providerHealth.Mark(p.provider, reason, now.Add(window))
 	}
+}
+
+// refusedRootCommand reports a command as root that Codex names in its stream as
+// declined.
+func refusedRootCommand(events []map[string]any) bool {
+	return slices.ContainsFunc(events, func(event map[string]any) bool {
+		item, _ := event["item"].(map[string]any)
+		command, _ := item["command"].(string)
+		return event["type"] == "item.completed" && item["type"] == "command_execution" && item["status"] == "declined" && marshal.RunsAsRoot(command, nil)
+	})
 }

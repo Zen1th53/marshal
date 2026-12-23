@@ -21,7 +21,7 @@ import (
 
 // memoryRefreshEvery is how often the open Memory view reads the store
 // again. A closed view reads nothing.
-var memoryRefreshEvery = 10 * time.Second
+var memoryRefreshEvery = newInterval(10 * time.Second)
 
 // memoryOverviewLimits bounds the queue and the recalls one read returns.
 var memoryOverviewLimits = viewdata.MemoryOverviewLimits{Queue: 20, Recalls: 8}
@@ -68,7 +68,10 @@ func (m workspaceMemory) ReviewMemory(ctx context.Context, id string, keep bool)
 	if keep {
 		verb = "allow"
 	}
-	text, err := m.w.cmd.handleMemoryReview(ctx, []string{verb, id})
+	text, err, handled := m.w.cmd.inHost(ctx, "/memory "+verb+" "+id)
+	if !handled {
+		text, err = m.w.cmd.handleMemoryReview(ctx, []string{verb, id})
+	}
 	if err != nil {
 		return "", err
 	}
@@ -208,7 +211,7 @@ func (w *Workspace) followMemory(ctx context.Context) {
 		if w.boardVisible() {
 			w.refreshMemory(ctx)
 		}
-		t := time.NewTimer(memoryRefreshEvery)
+		t := time.NewTimer(memoryRefreshEvery.get())
 		select {
 		case <-ctx.Done():
 			t.Stop()

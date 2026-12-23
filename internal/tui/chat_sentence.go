@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -20,8 +21,9 @@ import (
 // (webManualCapabilities) can be asked for in a short plain sentence in the
 // Web chat box and in the terminal chat. A sentence names no new power: it is
 // matched to the capability the button would be offered with now, or, for a
-// named task whose button is not offered, to the typed command, whose own
-// admission then accepts or refuses it (namedTaskSentenceCommand).
+// named task or the run's last steps whose button is not offered, to the typed
+// command, whose own admission then accepts or refuses it
+// (namedTaskSentenceCommand, runSentenceCommand).
 //
 //	Web       the capability becomes the button's own request (webManualCommand):
 //	          full binding, goal key and revision, the request journal, the
@@ -198,7 +200,7 @@ func (w *Workspace) resolveManualSentence(ctx context.Context, s manualSentence)
 		}
 	}
 	var candidates []webboard.SettingCapability
-	for _, have := range w.webManualCapabilities(ctx) {
+	for _, have := range w.manualSteps(ctx) {
 		if have.Op == s.op {
 			candidates = append(candidates, have)
 		}
@@ -236,9 +238,33 @@ func (w *Workspace) resolveManualSentence(ctx context.Context, s manualSentence)
 		}
 	}
 	if !w.manualSentenceKnownTask(ctx, s.task) {
+		if !marshal.ManualSafeguardsOptional && chatOrderName.MatchString(s.task) {
+			// The chat of this edition has no orders of its own to name, and the
+			// Marshal behind it cannot carry out the step.
+			return c, w.noSuchOrder(ctx, s), true
+		}
 		return c, "", false
 	}
 	return c, "Not now: " + s.task + " cannot " + label + " at this point of the run. The Work page shows what each task allows.", true
+}
+
+var chatOrderName = regexp.MustCompile(`(?i)^order-\d+$`)
+
+// noSuchOrder names the tasks that the step could be meant for, and its command.
+func (w *Workspace) noSuchOrder(ctx context.Context, s manualSentence) string {
+	var tasks []string
+	if record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), w.selectedChatOrderRun(ctx)); err == nil {
+		for _, t := range record.Value.Tasks {
+			if t.State != marshal.Merged && t.State != marshal.Cancelled {
+				tasks = append(tasks, t.PlanTaskID)
+			}
+		}
+	}
+	if len(tasks) == 0 {
+		return "There is no " + s.task + ": the governed edition takes no work orders in the chat. Type /goal and a sentence for new work, then /marshal plan."
+	}
+	line := sentenceCommandLine(webboard.SettingCapability{Op: s.op, TaskID: tasks[0]}, s)
+	return "There is no " + s.task + ". Open tasks: " + strings.Join(tasks, ", ") + ". Type " + line + "."
 }
 
 // sentenceCommandLine is the typed command the capability's button stands for.
@@ -278,6 +304,11 @@ func (w *Workspace) ownerDecisionReply(text string) (string, bool) {
 	}
 	words := strings.TrimPrefix(strings.ToLower(normalizeChatSentence(text)), "you ")
 	switch words {
+	case "yes", "no", "y", "n", "allow", "deny":
+		if len(w.pendingInboxRequests()) != 0 {
+			return "Nothing sent. To answer a permission card, click a button or press the key shown on it.", true
+		}
+		return "", false
 	case "decide", "decide it", "decide this", "decide for me", "decide yourself", "make the decision", "make the call", "your call",
 		"approve", "approve it", "approve this", "approve the restart", "confirm", "confirm it", "confirm this", "confirm the restart",
 		"restart", "restart the run", "resume", "resume the run", "continue the run", "decide whether to restart":
@@ -305,6 +336,17 @@ func (w *Workspace) ownerDecisionReply(text string) (string, bool) {
 	return "This is your decision. On the terminal Board, press Ctrl+K and choose “decide the waiting card”. On Web Board Home, click “" + label + "”.", true
 }
 
+// workModeSaid takes "Manual" or "Auto" as the answer while the project still
+// asks for its work mode. Later the word is a message like any other.
+func (w *Workspace) workModeSaid(ctx context.Context, text string) (reply string, err error, handled bool) {
+	mode := strings.TrimSuffix(strings.ToLower(normalizeChatSentence(text)), " mode")
+	if mode != "auto" && mode != "manual" || !w.workModeChoicePending(ctx) {
+		return "", nil, false
+	}
+	reply, err = w.applyMarshalSettings(ctx, []string{"work-mode", mode}, true)
+	return reply, err, true
+}
+
 func normalizeChatSentence(text string) string {
 	s := strings.Join(strings.Fields(text), " ")
 	for {
@@ -321,10 +363,14 @@ func normalizeChatSentence(text string) string {
 // terminalSentence handles local guidance and Manual steps typed at the terminal.
 // Other text goes to the Marshal as a message.
 func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply string, err error, handled bool) {
+	ctx, order := w.saidOrder(w.stampCommandSource(ctx), text)
+	defer func() { order.settle(reply, err, handled) }()
 	if reply, handled := w.ownerDecisionReply(text); handled {
 		return reply, nil, true
 	}
-	ctx = w.stampCommandSource(ctx)
+	if reply, err, handled := w.workModeSaid(ctx, text); handled {
+		return reply, err, true
+	}
 	if reply, handled, err := w.startChatOrder(ctx, text); handled {
 		if err != nil {
 			return "", err, true
@@ -352,6 +398,9 @@ func (w *Workspace) terminalSentenceCommand(ctx context.Context, s manualSentenc
 	if line := w.namedTaskSentenceCommand(ctx, s); line != "" {
 		return line, "", true
 	}
+	if line, refusal := w.runSentenceCommand(ctx, s); line != "" || refusal != "" {
+		return line, refusal, true
+	}
 	if s.op == "manual/retry" {
 		return "", "", false
 	}
@@ -366,6 +415,18 @@ func (w *Workspace) terminalSentenceCommand(ctx context.Context, s manualSentenc
 	return line, "", true
 }
 
+// typedRunStep is the final check or the delivery typed as its command. The page's
+// box runs it as the button, which has its own confirmation and receipt.
+func typedRunStep(fields []string) (manualSentence, bool) {
+	if len(fields) == 2 && strings.EqualFold(fields[0], "/marshal") {
+		switch stage := strings.ToLower(fields[1]); stage {
+		case "check", "close":
+			return manualSentence{op: "manual/" + stage}, true
+		}
+	}
+	return manualSentence{}, false
+}
+
 // webSentence runs a Manual sentence or build command from the Web chat box
 // through the same request wrapper the buttons use (webManualCommand): the capability's
 // full binding and goal key and revision, the request journal and its
@@ -375,10 +436,17 @@ func (w *Workspace) terminalSentenceCommand(ctx context.Context, s manualSentenc
 // manual-architecture-ready one that opens the review). handled is false when
 // text is neither a Manual sentence nor a build command.
 func (w *Workspace) webSentence(text string) (res webboard.Result, request string, handled bool) {
+	ctx, order := w.saidOrder(context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb), text)
+	defer func() { order.settleWeb(res, request, handled) }()
 	if reply, handled := w.ownerDecisionReply(text); handled {
 		return webboard.Result{Status: "done", Text: reply, Code: ownerDecisionGuidanceCode}, "", true
 	}
-	ctx := context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb)
+	if reply, err, handled := w.workModeSaid(ctx, text); handled {
+		if err != nil {
+			return refusedErr(err), "", true
+		}
+		return webboard.Result{Status: "done", Text: reply}, "", true
+	}
 	if reply, handled, err := w.startChatOrder(ctx, text); handled {
 		if err != nil {
 			return refusedErr(err), "", true
@@ -398,6 +466,13 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 			return refused("Usage: /marshal build <task>"), "", true
 		}
 		s = manualSentence{op: "manual/build", task: fields[2]}
+	} else if step, ok := typedRunStep(fields); ok {
+		if manual, err := w.manualMode(ctx); err != nil {
+			return refusedErr(err), "", true
+		} else if !manual {
+			return refused("This Board command needs Manual work mode."), "", true
+		}
+		s = step
 	} else {
 		var ok bool
 		s, ok = parseManualSentence(text)
@@ -406,7 +481,18 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 		}
 	}
 	if line := w.namedTaskSentenceCommand(ctx, s); line != "" {
-		return w.webChatCommand(line), "", true
+		return w.webChatCommandIn(ctx, line), "", true
+	}
+	if line, refusal := w.runSentenceCommand(ctx, s); refusal != "" {
+		return refused(refusal), "", true
+	} else if line != "" {
+		// The final check can take minutes: its answer comes to the Board.
+		if !w.startBoardManualCommand(ctx, line, func(ctx context.Context) (string, error) {
+			return w.handleCommand(ctx, line)
+		}) {
+			return refused("The Board is closing."), "", true
+		}
+		return webboard.Result{Status: "done", Text: webCommandSubmitted}, "", true
 	}
 	if s.op == "manual/retry" {
 		return res, "", false
@@ -447,6 +533,7 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 		_, _ = w.store.RefuseWebSetting(context.WithoutCancel(ctx), i, "writer_refused")
 		return result, "", true
 	}
+	order.answersFor(i.RequestID)
 	if started := execute(); started.Status == "refused" {
 		return started, "", true
 	}
@@ -458,8 +545,7 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 // when that command must decide: its own admission says whether the task can
 // take the step now, whatever the run's other tasks do. Retry has only this
 // admission. A task under review goes there because the command can wait for
-// the review. So does a task whose button is not offered: the buttons go while
-// another task builds, but the command does not wait for that build.
+// the review. So does a task whose button is not offered: the command says why.
 func (w *Workspace) namedTaskSentenceCommand(ctx context.Context, s manualSentence) string {
 	stage := strings.TrimPrefix(s.op, "manual/")
 	if s.task == "" || w.runtime == nil || w.store == nil {
@@ -491,6 +577,61 @@ func (w *Workspace) namedTaskSentenceCommand(ctx context.Context, s manualSenten
 	return sentenceCommandLine(webboard.SettingCapability{Op: s.op, TaskID: run + "/" + task}, s)
 }
 
+// runSentenceCommand is the typed command for the final check and the delivery
+// when no button offers them: a run made of chat orders has no saved goal, so
+// it has none of the buttons, but the card asks for these very sentences. The
+// run decides, as it does for the command. A sentence never does what its words
+// do not say: /marshal close also ends a run without delivering it, so then the
+// sentence is refused and names that command. Both are "" when the buttons
+// decide.
+func (w *Workspace) runSentenceCommand(ctx context.Context, s manualSentence) (line, refusal string) {
+	if s.op != "manual/check" && s.op != "manual/close" || w.runtime == nil || w.store == nil {
+		return "", ""
+	}
+	if manual, err := w.manualMode(ctx); err != nil || !manual {
+		return "", ""
+	}
+	for _, c := range w.manualSteps(ctx) {
+		if c.Op == s.op {
+			return "", ""
+		}
+	}
+	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), w.selectedChatOrderRun(ctx))
+	if err != nil || record.Value.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return "", ""
+	}
+	run := record.Value
+	command := sentenceCommandLine(webboard.SettingCapability{Op: s.op}, s)
+	override := run.FinalCheckOverride()
+	switch {
+	case run.Operation != nil:
+		return "", "Not now: the run is in the middle of another step. Say it again when that step has ended."
+	case run.State == marshal.Verifying,
+		override != nil && (s.op == "manual/close" || !run.Pause.SafetyDecision()):
+		return command, ""
+	case run.State == marshal.Closed:
+		if s.op == "manual/check" {
+			return "", "" // answered with how the run ended
+		}
+		return command, ""
+	case run.State == marshal.AwaitingUser:
+		if s.op == "manual/check" {
+			return "", "Not now: the run is paused. Answer its card first."
+		}
+		return "", "Not now: the run is paused, so there is nothing to deliver yet. Answer its card first, or type /marshal close to end the run without delivering it."
+	}
+	var open []string
+	for _, t := range run.Tasks {
+		if t.State != marshal.Merged && t.State != marshal.Cancelled {
+			open = append(open, t.PlanTaskID)
+		}
+	}
+	if len(open) == 0 {
+		return "", ""
+	}
+	return "", "Not now: merge or drop the open tasks first: " + strings.Join(open, ", ") + "."
+}
+
 // sentenceWhat is the step in the owner's words, with its task.
 func sentenceWhat(c webboard.SettingCapability) string {
 	what := sentenceLabel[c.Op]
@@ -501,7 +642,7 @@ func sentenceWhat(c webboard.SettingCapability) string {
 }
 
 // webSlashChat reports whether the Web chat box runs the line as a typed
-// command. It recognizes /goal, /say, /msg, /handoff, and /marshal retry.
+// command: /goal, /say, /msg, /handoff, /sessions and steps of /marshal.
 func webSlashChat(text string) bool {
 	if boardManualCommand(text) {
 		return true
@@ -511,7 +652,7 @@ func webSlashChat(text string) bool {
 		return false
 	}
 	switch strings.ToLower(fields[0]) {
-	case "/goal", "/msg", "/say", "/handoff":
+	case "/goal", "/msg", "/say", "/handoff", "/sessions":
 		return true
 	case "/marshal":
 		return len(fields) > 1 && (oneOf(strings.ToLower(fields[1]), "retry", "drop", "cancel") ||
@@ -522,13 +663,22 @@ func webSlashChat(text string) bool {
 
 // webChatCommand runs such a line as the typed command, under the local owner.
 func (w *Workspace) webChatCommand(text string) webboard.Result {
-	ctx := context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb)
-	if boardManualCommand(text) {
-		if manual, err := w.manualMode(ctx); err != nil {
+	return w.webChatCommandIn(context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb), text)
+}
+
+func (w *Workspace) webChatCommandIn(ctx context.Context, text string) webboard.Result {
+	manual, ordered := false, boardManualCommand(text)
+	if ordered {
+		var err error
+		if manual, err = w.manualMode(ctx); err != nil {
 			return refusedErr(err)
-		} else if !manual {
+		}
+		// A retry works in both modes, as in the terminal.
+		if !manual && !strings.EqualFold(strings.Fields(text)[1], "retry") {
 			return refused("This Board command needs Manual work mode.")
 		}
+	}
+	if manual {
 		if saved, err := w.saveWaitingWebCommand(ctx, text); err != nil {
 			return refusedErr(err)
 		} else if saved != "" {
@@ -541,7 +691,7 @@ func (w *Workspace) webChatCommand(text string) webboard.Result {
 		}) {
 			return refused("The Board is closing.")
 		}
-		return webboard.Result{Status: "done", Text: "Command submitted. Its answer appears on the Board and in Activity."}
+		return webboard.Result{Status: "done", Text: webCommandSubmitted}
 	}
 	out, err := w.cmd.Handle(ctx, text)
 	if err != nil {

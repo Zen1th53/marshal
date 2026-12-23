@@ -106,6 +106,9 @@ func reviewCheckFailed(task marshal.Task, handIn marshal.HandIn, command string,
 			!slices.ContainsFunc(task.Checks, func(check marshal.Check) bool { return result.MatchesCheck(check, handIn) }) {
 			continue
 		}
+		if handIn.CheckDidNotRun(i) && !marshal.NotRunCheckBlocks {
+			continue
+		}
 		if !allowUnavailable && start >= 0 {
 			record := handIn.RuntimeObserved[start+i]
 			if record.Command == command && (record.Cut != "" || record.CheckCouldNotRun()) {
@@ -233,7 +236,37 @@ func acceptedReviewNotes(review marshal.Review) []string {
 	return visible
 }
 
+const sameReviewModelStart = "Both reviews ran on the same engine and model ("
+
+// sameReviewModelNote tells the owner that the second review did not come from
+// another engine or model. It is "" when they differ or one is not known.
+func sameReviewModelNote(first, second marshal.Review) string {
+	_, one, _ := strings.Cut(first.Reviewer, ":")
+	_, two, _ := strings.Cut(second.Reviewer, ":")
+	if one == "" || one != two || first.Model == "" || first.Model != second.Model {
+		return ""
+	}
+	return sameReviewModelStart + ProviderDisplayName(one) + ", " + first.Model + "), each in a new session."
+}
+
+// storedSameReviewModelNote is that sentence on a review already recorded.
+func storedSameReviewModelNote(review marshal.Review) string {
+	if review.Independent == nil {
+		return ""
+	}
+	for _, note := range review.Independent.Notes {
+		if strings.HasPrefix(note, sameReviewModelStart) {
+			return reviewNoteText(note)
+		}
+	}
+	return ""
+}
+
 func reviewNoteText(note string) string {
+	if before, rest, ok := strings.Cut(note, "HandIn.Model is empty"); ok {
+		_, after, _ := strings.Cut(rest, ". ")
+		note = before + "The worker did not report which model it used. The requested model alone cannot confirm that. " + after
+	}
 	return boundedRedacted(strings.Join(strings.Fields(note), " "), 1200)
 }
 
@@ -261,17 +294,21 @@ func acceptedReviewNotesBesideDrift(review marshal.Review) []string {
 
 // AcceptedReviewNotes projects the decision's notes for the shared Board feed.
 func AcceptedReviewNotes(event events.Event) []string {
-	if event.Type != events.EventTypeMarshalTaskAccepted && event.Type != events.EventTypeMarshalTaskMerged {
+	if event.Type != events.EventTypeMarshalTaskAccepted && event.Type != events.EventTypeMarshalTaskMerged && event.Type != events.EventTypeMarshalReviewAdvisedChanges {
 		return nil
 	}
 	switch notes := event.Data[acceptedReviewNotesKey].(type) {
 	case []string:
-		return notes
+		lines := slices.Clone(notes)
+		for i, n := range lines {
+			lines[i] = reviewNoteText(n)
+		}
+		return lines
 	case []any:
 		var lines []string
 		for _, note := range notes {
 			if line, ok := note.(string); ok {
-				lines = append(lines, line)
+				lines = append(lines, reviewNoteText(line))
 			}
 		}
 		return lines

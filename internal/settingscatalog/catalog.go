@@ -30,8 +30,11 @@ type Descriptor struct {
 	// them, never the Marshal or a worker.
 	OwnerOnly bool   `json:"ownerOnly,omitempty"`
 	Help      string `json:"help"`
-	get       func(marshal.Settings) string
-	set       func(*marshal.Settings, string) error
+	// Policy says who decides the setting and how its values compare. It comes
+	// from the registry and is not part of the JSON.
+	Policy Policy `json:"-"`
+	get    func(marshal.Settings) string
+	set    func(*marshal.Settings, string) error
 }
 
 func field[T ~string | ~int | ~int64](key, kind, units string, values []string, ptr func(*marshal.Settings) *T) Descriptor {
@@ -184,6 +187,11 @@ func Catalogue() []Descriptor {
 	workMode.Default = string(marshal.WorkModeAuto)
 	workMode.Applies = "between goals"
 	workMode.Help = "Auto follows the pipeline. Manual waits for an owner command at each stage."
+	if marshal.AutoLocked() {
+		workMode.Values = []string{string(marshal.WorkModeManual)}
+		workMode.Default = string(marshal.WorkModeManual)
+		workMode.LockedValues = map[string]string{string(marshal.WorkModeAuto): strings.TrimSuffix(marshal.AutoLockedText, ".")}
+	}
 	rows := []Descriptor{
 		workMode,
 		field("review-provider", "enum", "", []string{"any", "codex", "claude", "opencode", "agy"}, func(s *marshal.Settings) *string { return &s.ReviewProvider }),
@@ -210,6 +218,7 @@ func Catalogue() []Descriptor {
 			rows[i].Help = "Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room."
 		}
 		if rows[i].Key == "final-provider" {
+			rows[i].Applies = "to the next final check, including a retry in this run"
 			rows[i].Default = "any"
 			rows[i].Help = "Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding."
 		}
@@ -223,6 +232,7 @@ func Catalogue() []Descriptor {
 		rows[i].OwnerOnly = OwnerOnlyKey(rows[i].Key)
 		rows[i].Advanced = AdvancedKey(rows[i].Key)
 	}
+	attachPolicies(rows)
 	return rows
 }
 
@@ -354,6 +364,9 @@ func Apply(s marshal.Settings, key, value string) (marshal.Settings, error) {
 		}
 		return s, fmt.Errorf("%s: %s", key, d.LockReason)
 	}
+	if key == "work-mode" && value == string(marshal.WorkModeAuto) && marshal.AutoLocked() {
+		return s, marshal.ErrAutoLocked
+	}
 	if reason, locked := d.LockedValues[value]; locked {
 		if isReviewPolicyKey(key) {
 			return s, fmt.Errorf("%s=%s: %s: %w", key, value, reason, marshal.ErrReviewPolicyLocked)
@@ -391,7 +404,7 @@ func effective(s marshal.Settings, key string, raw *string) string {
 	}
 	switch key {
 	case "work-mode":
-		return string(s.EffectiveWorkMode())
+		return string(marshal.ProjectWorkMode(s.EffectiveWorkMode()))
 	case "cross-review":
 		return string(s.ReviewPolicy.Effective().CrossReview)
 	case "design-review":
@@ -435,6 +448,10 @@ type Row struct {
 	Scope        string `json:"scope"`
 	Advanced     bool   `json:"advanced,omitempty"`
 	OwnerOnly    bool   `json:"ownerOnly,omitempty"`
+	// Pick is the value Marshal would choose and PickReason why. An empty Pick
+	// means that Marshal names no value; Source then says what is known.
+	Pick       string `json:"pick,omitempty"`
+	PickReason string `json:"pickReason,omitempty"`
 }
 
 func isReviewPolicyKey(key string) bool {

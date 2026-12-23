@@ -49,7 +49,7 @@ In the default edition the owner can extend a project's permissions on either Bo
 
 Separate command prefixes and folders with commas. Use absolute paths or `~/` for existing folders. Marshal checks them again at launch and refuses the filesystem root, home itself, SSH and provider state, Marshal state and their enclosing folders. Folder grants are read only. Command grants can run project code, so grant only programs you trust. Specific runners such as `node --test`, `npx vitest` and `php vendor/bin/phpunit` already work without granting a whole interpreter.
 
-If a provider refuses a tool, see [A worker was not allowed to …](troubleshooting.md#a-worker-was-not-allowed-to-) for how to interpret the message and retry the order.
+If a provider refuses a tool, see [A worker was not allowed to do something](troubleshooting.md#a-worker-was-not-allowed-to-do-something) for how to interpret the message and retry the order.
 
 For a compound owner check such as `cd tools && node check.mjs && node --version`, follow the single `sh` invocation in the worker brief. Marshal writes a separate script in each worktree's Git directory and authorizes that exact invocation. If the script path contains spaces or shell metacharacters, or creation fails, the brief leaves the check to Marshal at hand-in. Marshal still verifies the recorded result independently.
 
@@ -59,7 +59,7 @@ For a compound owner check such as `cd tools && node check.mjs && node --version
 
 **Codex** keeps its own configuration and `--sandbox workspace-write`. A local macOS workspace sandbox check read a sibling file and ran Node without either grant. Codex receives the same compound check instructions.
 
-**OpenCode** keeps its existing permissions and check workflow, apart from the `sudo` and `doas` denial. Neither setting changes OpenCode or the governed edition.
+**OpenCode** keeps its existing permissions and check workflow, apart from the rule about [commands as root](#commands-as-root). Neither setting changes OpenCode or the governed edition. An OpenCode worker starts only when it really uses the chosen model; otherwise the task stops and says so. Its hand-in lists the permission requests that were refused, and Marshal waits for its sub-agents to finish.
 
 ## Final check
 
@@ -76,17 +76,27 @@ if no provider qualifies, the run pauses with the reason.
 The Marshal is the provider you talk to. Claude Code, Codex or Antigravity
 can be the Marshal. OpenCode remains available for worker tasks and hand-in reviews.
 
-- **At first start**, nobody is asked. Marshal chooses the Marshal by itself
-  from the providers that are installed, switched on in the project's settings,
-  signed in and not out of limit: Claude Code first, then Codex, then Antigravity. It keeps the one you chose earlier while that one can plan. The
-  first-run screen shows each provider's sign-in state and how to sign in, and
-  does not show this choice. Claude Code plans on `opus` and Codex on
-  `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
+> [!IMPORTANT]
+> As the Marshal, Antigravity has so far run only with a stand-in engine and in
+> one short live probe of its structured mode, not in a full real session. In the
+> governed edition it can be chosen, but its chat does not start yet.
+
+- **At first start**, an engine is ready when it is installed, switched on in the
+  project's settings, signed in and not out of limit. When several are ready, the
+  terminal Console asks which one is your Marshal. When exactly one is ready,
+  Marshal takes it and says so, with the engines it left out and why. While none
+  is known to be ready, the Console asks too. On the Web, type
+  `/marshal model <provider>`.
+- **At a later start** the one you chose stays while it can work. When it cannot,
+  for example because it is out of limit, and another one is ready, Marshal
+  changes nothing by itself: the terminal Console says why and asks who goes on.
+  Claude Code plans on `opus` and Codex on `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
+  Marshal's reviews and its final check on Claude Code also use `opus`, and workers use the model in `claude-worker-model`. Marshal never takes Fable by itself, not even when another model is at its limit or that setting is `none`: it runs only when you name it.
 - **Later**, choose **Change the Marshal** from **Ctrl+K**. Move to a row and press `Enter` a moment
   later; `Esc` keeps the current Marshal. `/marshal model <provider>` does the
   same. If a step is running, the switch waits until it ends.
 - **A provider that is out of limit** cannot be chosen: the picker stays open
-  and says why and until when. At first start such a provider is skipped.
+  and says why and until when. At first start such a provider is not taken.
 - **The model** is chosen with `/model select <provider> <model>`; see
   [Model selection](#model-selection-and-configuration).
 
@@ -96,14 +106,36 @@ provider's own earlier conversation.
 ## Commands as root
 
 Marshal never runs commands as root. The rules it gives Claude Code,
-Antigravity and OpenCode deny `sudo` and `doas`, for the Marshal chat and for
-workers, and an approval on the Board cannot allow them. Codex workers run in
-Codex's own sandbox, which does not let a program switch to root. If you need
-such a command, run it yourself in your own terminal.
+Antigravity and OpenCode deny `sudo`, `doas`, `sudoedit`, `su`, `pkexec` and
+`run0`, for the Marshal chat, for workers and for reviews, and an approval on the
+Board cannot allow them. Where Claude Code plans or reviews, it has no shell at all.
+Codex workers of the governed edition get the same rule. When Codex reports such a
+refused command, Activity says so. Codex workers of the default edition, and Codex
+reviews, run in Codex's own sandbox, which does not let a program switch to root.
+If you need such a command, run it yourself in your own terminal.
 
-A Codex chat or session that keeps your own Codex approval settings (the Manual
-chat, any chat in the governed edition, or a session with your own approval or
-sandbox flags) gets the same rule from a temporary file,
+When an agent asks before it runs a command, Marshal also finds these programs inside
+`if …; then …`, after a redirection, through `env`, `sh -c` or `xargs`, and in
+quotes. When a command's name is only known at run time (`$S`, `$(which sudo)`),
+it is refused if one of these programs is named anywhere in the line. Marshal can
+only judge what is written in the command. It does not see inside a script or
+Makefile, a name put together from several parts, or code for an interpreter
+such as `python -c`.
+
+In a [conversation of your own](#conversations-of-your-own), Claude Code, Codex
+and Antigravity get the same rule, also for commands they would run without
+asking. Where it does not hold, Activity says so. For Antigravity the rule is a
+temporary file, `.agents/hooks.json`, which Marshal keeps out of Git and removes
+at the end. A hooks file of your own is never changed.
+
+In the default edition the Marshal chat with Antigravity uses the same temporary
+file. It also refuses tool calls that name Marshal's private files; a script that
+opens one without naming it is stopped only by Antigravity's own question to you.
+If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the
+Marshal there, and Marshal says so.
+
+A Codex Marshal chat that keeps your own Codex approval settings (the Manual
+chat, or any chat in the governed edition) gets the same rule from a temporary file,
 `.codex/rules/marshal-session-*.rules` in the project. Marshal keeps it out of Git and removes it when the session ends, or at
 the next start after a crash. Your own rules files are never changed. While the
 file is there, it also applies to a Codex you start yourself in that project.
@@ -115,22 +147,29 @@ you start with your own `--settings`.
 
 ## Marshal chat
 
-The Marshal chat opens in the provider's own terminal interface by default,
-for every provider. What it may do depends on the work mode.
+Marshal draws the Marshal chat itself, on the left of the Board, for every
+provider ([Marshal chat](board-and-keys.md#marshal-chat)). What it may do
+depends on the work mode.
 
-**In Manual (default edition)** the chat is as free as the provider's own CLI.
-Marshal adds no read-only settings: Claude Code keeps its shell and its own
-permission prompts, Codex uses the approval and sandbox settings of your own
-Codex configuration, and Antigravity keeps its own. The chat does
+When Claude Code is the Marshal, it has only Marshal's own tools and the tool servers in the project's `.mcp.json`, not the services connected to your claude.ai account, your personal tool servers or those of plugins; `/marshal settings claude-chat-services on` loads them too, and they can use very many tokens. Claude workers, reviewers and checkers get only Marshal's own tools, and your own `/claude` conversations load the tool servers that you have set up. Over the [ACP adapter](#acp-adapters) they leave out the services connected to your claude.ai account; with `claude-adapter` off they load those too.
+
+**In Manual (default edition)** Marshal adds no read-only settings: Claude Code
+keeps its shell, and Codex uses the sandbox settings of your own
+Codex configuration. The chat does
 plain orders itself. A new chat opens empty, and Marshal types nothing
-into it on its own. Permission
-prompts are the provider's own. With Marshal's own chat
-(`/view chat native`) they come to the Board inbox; there, **A** allows later
-asks like the one you saw for the rest of the chat session (a file tool inside
-the project, a fetch on the same host, a plain command with the same first two
-words), but every Git command that is not a plain read, and a command that
-chains or wraps others, still ask each time. The full rule is in
-[Manual planning controls](board-and-keys.md#manual-planning-controls).
+into it on its own.
+
+- **Claude Code** asks before it uses a tool that needs your permission. The
+  question comes to the Board inbox under **From you**, in the terminal and on
+  the Web Board. There, **A** allows later
+  asks like the one you saw for the rest of the chat session (a file tool inside
+  the project, a fetch on the same host, a plain command with the same first two
+  words), but every Git command that is not a plain read, and a command that
+  chains or wraps others, still ask each time. The full rule is in
+  [Manual planning controls](board-and-keys.md#manual-planning-controls).
+- **Codex** works within its sandbox settings. Your own Codex approval setting
+  decides whether it asks for what they do not allow; its questions come to the
+  same places.
 
 **In Auto** the Marshal plans and does not change your project itself. What
 keeps it from doing so differs by provider:
@@ -141,17 +180,20 @@ keeps it from doing so differs by provider:
   asking, every write it was not given, so the CLI itself refuses project
   writes; only `.marshal/marshal` and `.marshal/proposals`, where the Marshal
   writes its plan files, stay writable.
-- **Antigravity** (default edition) uses its own permission prompts. Unless
-  you pass your own `--settings`, Marshal's agy session settings deny access to
-  `sqlite3`, `tmux`, `sudo`, `doas` and Marshal's private state files and ask
-  before `ssh`, `scp`, `sftp` and `rsync`. That guard applies in Manual and Auto.
-  What stops a project change
-  there is the Marshal's instructions and, after the fact, the plan-only guard:
-  while the chat is open and no run executes, a project file that changes is
-  shown on the Board as a decision to keep or undo.
+- When **Codex** in the default edition needs more than that, it asks. Marshal
+  itself refuses changes to project files and to Git outside a run; other
+  questions come to you.
+- **Antigravity** (default edition) starts in the mode in which it asks before
+  each tool. Marshal allows its own tools and the plan files the Marshal writes
+  in `.marshal/marshal` and `.marshal/proposals`, and refuses changes to
+  project files and to Git outside a run. Everything else comes to you.
 - The **governed edition** still starts a provider only when Marshal can
   confine it to read-only access, and otherwise offers its CLI tools instead
-  of its chat. This holds in Manual too.
+  of its chat. This holds in Manual too. Claude can be the Marshal there, and its
+  questions before it uses a tool come as cards. When you allow a change to a
+  project file, Claude makes it. Antigravity can be chosen
+  there too, but its chat does not start yet: Marshal cannot confirm
+  Antigravity inside its boundary.
 
 Switching the work mode restarts an open chat, so it starts with the new
 mode's settings.
@@ -161,16 +203,143 @@ answered within the last
 day, Home and `marshal doctor` no longer say its sign-in is not checked. Its
 workers still need one check (`y` on Home or `v` in Providers). This does not
 apply when the Marshal's provider is the only one that could run the final
-check and none is checked (doctor then still names the planner check). It has not been tried with an Antigravity Marshal yet.
-`/view chat native` selects Marshal's own chat for the project when the
-provider supports it: Marshal then shows the messages and replies itself. In
-this command `native` means Marshal's own chat, not the provider's interface.
-If Marshal's own chat fails to start, the chat goes back to the provider's own
-interface when it can. The chat header shows which form is active. A message
+check and none is checked (doctor then still names the planner check). A message
 that was not confirmed as delivered is kept across a restart and is not sent
 again by itself.
 
 ---
+
+## Conversations of your own
+
+`/claude`, `/codex`, `/agy` and `/opencode` open a conversation of your own with
+that provider, beside the Marshal's. Marshal draws it, and no window of the
+provider opens. What you write there goes to that provider only; it is never an
+order to the Marshal.
+
+- In it, `/` lists the commands, `@` the project files, and `↑` brings back what you sent.
+- A conversation that you close in one window closes in the others too. A window with an unsent draft in it keeps it on the screen.
+- `Enter` sends, `Esc` stops the answer, `Ctrl+Y` sends a copy of the last answer to your terminal, `F11` returns to Marshal. The conversation goes on until you close it with `/end` or Marshal closes; the same command comes back to it.
+- `/end` closes the conversation. Its history stays in `/sessions`.
+- `/model`, `/effort` and `/mode` show and change what the conversation uses. `/help` lists the provider's own commands.
+- Claude Code's own `/context` adds about 15,000 tokens to the conversation when you type it. The context figure Marshal shows costs nothing.
+- Codex sends a summary of its thinking only when your own Codex settings ask for one.
+- `/claude new --add-dir <folder>` lets the provider work in one more folder. Repeat it for others. The provider's own settings still decide what it may do there.
+- `/search on` or `off`, `/codex sandbox read-only` or `workspace-write` and `/codex approval on-request` or `never` open a new Codex conversation with that setting.
+- `/claude resume <id>` and `/claude continue` go on with an earlier one; `/claude fork <id>` opens a copy of it.
+- `/claude mcp`, `/codex features` and the provider's other programs run in this terminal, and the Board comes back when they end. So does `/claude login`. From a shell, `marshal claude login` (or `codex`, `agy`, `opencode`) signs in without the Board.
+
+A project's own `.codex/config.toml` cannot change the sandbox of a Codex
+conversation in Marshal. A `/codex` conversation may write in its folder and in
+the folders you named, and is read-only if your own Codex configuration says so.
+It never gets full access. In the Manual chat your own Codex configuration
+decides the sandbox and the approvals; a file in the project does not. If your
+configuration uses a permission profile of your own, name the sandbox when you
+open a conversation: `/codex sandbox read-only` or `/codex sandbox workspace-write`.
+When Codex starts with another sandbox than Marshal asked for, the conversation
+does not open and Marshal says what differs. Command rules and MCP servers in a
+project's `.codex` folder still count, so open only projects you trust with Codex.
+
+Conversations of your own with Claude Code and Codex run over an
+[ACP adapter](#acp-adapters).
+
+`/takeover <worker>` stops a worker and goes on with its conversation yourself,
+in the worker's own folder. The run stops with it. When you are done, close the
+conversation with `/end`; **Continue** then gives the task back to Marshal.
+The next worker starts with the files as you left them, whether you committed
+them or not. It works in a new folder, and your files stay in the old one
+too; files that Git ignores are only there. A task may still change only its own
+files. If a file of yours is not in the result, the card names it and says where
+it is kept, so that you can order it separately. While your conversation is open,
+Marshal starts no worker on that task. When the worker's
+conversation is not known, as in the governed edition, the worker keeps running;
+`/takeover <worker> new` stops it and opens a new conversation in its folder.
+
+## ACP adapters
+
+The Agent Client Protocol (ACP) is an open protocol between a program like
+Marshal and a coding agent. For Claude Code and for Codex, the Agent Client
+Protocol organisation publishes an adapter that speaks it. A
+[conversation of your own](#conversations-of-your-own) runs over that adapter,
+or over Marshal's own connection when you turn the adapter off or it cannot be used:
+
+| | Codex | Claude Code |
+|---|---|---|
+| Adapter | `@agentclientprotocol/codex-acp` | `@agentclientprotocol/claude-agent-acp` |
+| Needs | Codex 0.166.0 or newer | Claude Code 2.1.327 or newer |
+
+Both need Node.js 22 or newer with npm
+([how to get it](installation.md#nodejs-for-the-acp-adapters)). The conversation
+uses the Claude Code or Codex that you installed, with its own sign-in.
+
+In the default edition the Marshal chat in Manual mode and the workers of Claude Code
+and Codex use the adapter too. When it cannot be used, a worker starts on Marshal's
+own connection and Activity says why; work that has begun is never started a second time.
+
+**What runs on Marshal's own connection in this version:** planning, reviews and the
+final check, the Marshal chat and workers of the governed edition, and every other
+provider. So does a Marshal chat on Codex when your Codex configuration has
+`approval_policy = "never"`, no sandbox or a permission profile. A conversation that
+began on Marshal's own connection stays on it.
+
+**The download.** The first conversation that uses an adapter downloads it with your
+npm, and a card shows the progress. In the governed edition the card first asks
+you to press **Download the adapter**. Marshal puts it into its own folder, never
+into a project, and never uses `sudo`:
+
+- macOS: `~/Library/Application Support/Marshal/adapters`
+- Linux: `~/.local/share/marshal/adapters`, or `marshal/adapters` in `$XDG_DATA_HOME`
+
+**When there is no adapter,** the conversation runs on Marshal's own connection and
+says why. The card then has the one step that helps: **Try again** after a failed
+download or a mistake in the provider's own settings, or **How to get Node.js**. An adapter you set up that way is used from your
+next new conversation.
+
+**New versions.** Marshal reads the ACP registry in the background. When a conversation next starts, it
+installs a newer version of the same major version beside the one in use, and goes back to
+the one before if the new one does not work. `MARSHAL_NO_UPDATE_CHECK=1` stops
+that background look, for the adapters as for Marshal itself.
+
+**In Settings,** each choice is one click, in the terminal (`/marshal settings`) and on
+the Web:
+
+- `claude-adapter` and `codex-adapter` turn the adapter on or off.
+- `claude-adapter-updates` and `codex-adapter-updates` follow the ACP registry, or stay
+  on the version tested with this Marshal.
+- `claude-adapter-version` and `codex-adapter-version` show the version in use, with
+  **Update now** and **Remove**. A version that an open conversation uses is deleted later.
+
+**A mistake in your own Claude Code or Codex settings** does not turn the adapter off.
+Marshal names the file or folder when the provider's message does, and the next conversation
+after the repair uses the adapter. **Without a network** Marshal starts with the installed adapter, or
+with its own connection, and looks for the network again later. Marshal does not run the
+install scripts of the adapters' packages.
+
+The line at the message box of your own conversation names its connection: `ACP` with the
+adapter's version, or `direct`.
+
+> [!NOTE]
+> With its adapter, Claude Code applies the settings files, hooks and tool servers
+> of the project folder without its question whether you trust the folder, as
+> `claude -p` does. For a project you do not trust, turn `claude-adapter` off first.
+
+**What a conversation over an adapter does not have:**
+
+- Both: going back to before an earlier message, and the provider's skills listed apart from
+  its commands. Copying the whole conversation works.
+- Claude Code: the services connected to your claude.ai account, and
+  the speed of an answer. The conversation always starts in the mode that asks first, and
+  with Opus when you have not chosen a model.
+- Codex: the changes of an answer while it still runs, the note that another model answered, and Codex's own plan mode as a choice.
+  With `/codex approval never`, or with Codex settings that the adapter cannot take, the
+  conversation stays on Marshal's own connection. In the governed edition it uses the adapter
+  only when your own Codex configuration has `approval_policy = "on-request"` and a `sandbox_mode`.
+
+If you need one of these, turn the adapter off in Settings and open a new conversation.
+
+The adapters are not made by Anthropic or OpenAI, and Marshal is not affiliated
+with either company or with the adapters' publisher. What a conversation costs
+and which terms apply is between you and the provider. The licences are in the
+[third-party notices](legal/THIRD_PARTY_NOTICES.md#acp-adapters).
 
 ## Harness Verification
 
@@ -186,7 +355,7 @@ The harness probe tests the provider binary to verify:
 
 If a probe times out, exits with a non-zero status, or produces invalid output, the provider is marked `unverified` or `limited` and will not be assigned tasks until re-verified.
 
-The probe runs by itself the first time a plan routes work to a provider that has no current check. Once a provider has a current check, the default edition may run a task on any other model that check proved for the same installed CLI, and moves to another proven model when one is limited, without a new check. A new CLI version needs a new check, which is made by itself the next time a plan uses the provider.
+The probe runs by itself the first time a plan routes work to a provider that has no current check. Once a provider has a current check, the default edition may run a task on any other model that check proved for the same installed CLI, and moves to another proven model when one is limited (in Auto; in Manual it asks you first), without a new check. A new CLI version needs a new check, which is made by itself the next time a plan uses the provider.
 
 ---
 
@@ -206,7 +375,7 @@ Type `/` on the Board to open the command prompt. `/provider check <name> [model
 ```text
 /provider check codex
 /harness verify codex
-/harness verify claude claude-3-7-sonnet
+/harness verify claude opus
 /harness verify-native agy        # auto: the best model agy offers
 /harness verify-native agy fast
 /provider status
@@ -244,8 +413,8 @@ Marshal allows you to configure which models each provider uses:
 /model codex <model> <effort>
 
 # Select a model for a specific harness
-/model select claude claude-3-7-sonnet
-/model select codex o3-mini
+/model select claude opus
+/model select codex gpt-6.2-sol
 /model select agy best
 ```
 
@@ -260,16 +429,15 @@ model field and an effort field that are saved together or not at all.
 The Marshal chat, however it starts, and the Marshal's own review, planning
 and draft turns run the model you selected for the Marshal's provider (Claude
 Code `--model`, Codex `-m`). With
-no selection the provider's own default applies. agy's Marshal runs
-Gemini 4 Neon, the family its limit is judged on, when agy offers such a
-model. When agy lists none (or cannot list its models), the chat runs agy's
-own default model and the Activity says so.
+no selection the provider's own default applies.
 
 When you switch the Marshal to another provider with **Ctrl+K**, **Change the Marshal**, and later switch back, the
 chat resumes that provider's own earlier conversation. A provider that takes
-over gets the last few messages of the conversation in its hidden
-instructions, marked as information: it is never typed into the chat as your
-message, and it does not act on them until you ask.
+over gets the earlier conversation with your next message: what you and the Marshal
+wrote, and one line for each tool. When it is too long, the latest turns go over and
+Marshal says how many were left out. Pictures are only mentioned. The chat shows where
+the other provider took over and how many turns it was given. It is marked as
+information, and the provider is told not to carry anything out from it again.
 
 ### OpenCode: choose the model
 
@@ -327,6 +495,10 @@ dispatch and in the background, instead of asking you to run
 
 ## Handling Provider Limits and Failover
 
+What happens when a worker's provider or model has no limit left depends on the work mode. In **Auto**, Marshal moves the work to another provider that is turned on and has limit left, and writes one line in Activity for each move, for example `Codex has no limit left: the build of T01 moved to Claude.` In **Manual**, Marshal moves nothing by itself. The step stops, the work done so far is kept, and a card asks you: **Move to** the named provider or model (`y`), **Wait for the reset** at the time shown (`w`), or **Stop** (`x`). Only you can answer it, in the terminal or on the Web Board. The same holds for a review you asked for and for the final check. If you wait, the step starts again by itself shortly after the reset; if the provider named no reset time, start it again when you want.
+
+In the governed edition no task changes provider by itself, in either mode. A limit in the middle of a build stops that task for your decision; in Manual a change to another model of the same provider is asked on the card.
+
 If an AI provider encounters rate limits, billing caps, or network errors during a run:
 1. Marshal records the failure reason in `.marshal/state.db`.
 2. The affected provider lane is marked as limited.
@@ -339,7 +511,7 @@ When a reviewer or the final checker cannot run (out of credits, over its limit,
 or refused by its CLI), Marshal moves that check to another provider that is
 switched on, installed and has room, and records the move in Activity. A
 review move never goes back to the task's own worker provider or to one that
-already failed this check. If no provider is left, the run pauses and the paused card lists what you can do:
+already failed this check. In Manual, a limit is asked on the card described above; other causes move the check as described here. If no provider is left, the run pauses and the paused card lists what you can do:
 
 - wait until the provider's limit frees or it is signed in again, then press
   `y` and confirm with `Enter` after a moment, or take the recovery action on the Web Board’s paused card. For work you stopped yourself, choose **Ctrl+K**, then **Continue**, or use the Web Board’s **Continue** button;
@@ -349,33 +521,15 @@ already failed this check. If no provider is left, the run pauses and the paused
   and approve the change when asked. The task then merges without an
   independent review.
 
-## Antigravity as the Marshal
+## Antigravity sessions and limits
 
-Started with `marshal agy`, Antigravity leads the project with the same tools
-as Codex and Claude. agy has no per-session MCP setting, so when the project
-has no `.agents/mcp_config.json` of its own Marshal writes one naming only its
-own server (no secret: the session's token and lease reach the server through
-agy's environment), keeps it out of git and removes it with the session; a
-file you own is never touched. The session also starts with session-only
-`--settings` JSON that allows `mcp(marshal/*)` and Marshal’s permitted state/briefing paths, asks before
-`ssh`, `scp`, `sftp` or `rsync`, and denies direct access to private
-Marshal state files and the `sqlite3`, `tmux`, `sudo` and `doas` commands.
+`marshal agy` and `/agy` open a [conversation of your own](#conversations-of-your-own)
+with Antigravity. It does not get Marshal's own tools or briefing.
 
-agy's limits are per model family. The Marshal chat on agy runs Gemini 4 Neon
-at high effort (medium when your plan does not offer high), so the pickers judge
-agy by its Gemini quota: agy can lead while the "Claude and GPT" family is
-spent, and its row is labelled with the family (`Gemini 62% left`). When the
-Gemini family is spent, the planner picker shows its reset time.
-Planning and draft turns use Neon. Hand-in reviews, independent reviews and final
-checks can use another agy model group with quota left.
-A provider-wide cooldown from a run on another family does not stop agy as the
-Marshal while a Gemini reading taken after it shows room; the pickers, the
-Board's readiness and the launch check (`marshal doctor`) all apply that rule,
-the last from the figures Marshal saved, without running agy. With no figures,
-agy cannot be the Marshal while its offer lists Gemini 4 as spent. If agy lists
-no Neon model, the chat runs agy's own default model and the Activity says so;
-while every agy model family is at its limit, that chat does not start and says
-why.
+agy's limits are per model family. A spent family leaves the others available:
+hand-in reviews, independent reviews and final checks can use another agy model
+group with quota left. When every agy model family is at its limit, nothing
+new starts on agy until one resets.
 
 ## Provider Limits on the Board
 
@@ -386,12 +540,15 @@ The top row shows what each provider reports, never a guess:
   app-server readings. A newer report can update the 5-hour window while
   the weekly figure stays in effect until its own reset. Marshal keeps the
   reported usage for a period still in progress when the app-server gives
-  a full window that has yet to start. Older readings are marked stale in the
-  Web header and terminal Readiness. For a home that may be
+  a full window that has yet to start. A reading that is 30 minutes old, or whose
+  last refresh failed, is marked stale in the Web header and terminal Readiness. For a home that may be
   refreshed, it asks the local `codex app-server` (`account/rateLimits/read`)
   when you press **Refresh limits**. It also asks automatically for the home
   in use, and for another home whose figures are old when the home in use
-  runs low (10% left or less), so it can switch to an account with room.
+  runs low (10% left or less), so it has current figures for an account with
+  room. When the home in use has no limit left, the default edition asks you
+  whether to switch to that account or wait for the reset. It never switches
+  by itself.
   Codex handles the sign-in and the request to its servers. Marshal reads only
   the new lines of the session logs, and skips a log that has not changed.
 - **Claude** — % left of the 5-hour and weekly windows and when they reset.
@@ -405,6 +562,7 @@ The top row shows what each provider reports, never a guess:
   `CLAUDE_SECURESTORAGE_CONFIG_DIR`, else `CLAUDE_CONFIG_DIR`. If the service
   cannot be reached, the row says why. With an API key, a proxy base URL,
   Bedrock, Vertex or Foundry in use, Claude reports no subscription limits.
+  Turn this read off with `/marshal settings read-claude-limits off`.
 - **OpenCode** — the Go allowance, from the OpenCode Go usage service, or from
   OpenCode Console's when the credential has a selected workspace.
   Marshal opens the `credential` table of `opencode.db` read-only (the file
@@ -429,6 +587,17 @@ The top row shows what each provider reports, never a guess:
   5.5 or Claude Sonnet 5.5. Governed workers still require a verified model, and
   a task-specific worker model choice is binding. When agy cannot report quota,
   Marshal can still show which model families the CLI offers.
+
+### Limits and resets per account
+
+In the terminal Console, press `l` in **KEYS**. On the Web, turn on **More → Advanced** and choose **Limits**. Look for the provider, plan and each reported window. For example, `5h 42% used` means you have used 42% of the five-hour allowance. `Resets 14:05 (in 1h05m)` gives the local time and countdown. The weekly window has its own reset.
+
+**Updated** gives the age of the newest reading. A reading becomes stale after 30 minutes, or when the last refresh failed. A stale reading cannot confirm room to work. When a reset passes, the window says **Reset passed** and Limits says **awaiting new reading**: Marshal needs a fresh report from the provider before it can show the new balance. If several windows are exhausted, the account can come back only after the last of those windows resets. Marshal shows a return time when all those reset times are known.
+
+If Codex reports a positive number of available limit resets in a fresh reading, Limits shows the count. You can use a reset yourself in Codex with `/usage`. Marshal never spends a reset or switches accounts automatically.
+
+- **Runs out first** marks the window that currently limits the model when there are at least two comparable windows. It does not predict when usage will reach the limit.
+- With several accounts for one provider, **Resets next** marks the limited account with the earliest known return. The optional **Who resets next** status element can show `room 1/3 ?1 · next Codex 2 1h05m (14:05)`. One of three accounts has room, one has an unknown balance and Codex 2 is due back first. Accounts are identified by a masked address or a number.
 
 ### Changing provider homes while Marshal is running
 
@@ -476,9 +645,8 @@ part of one character shows none of it (`…@example.com`).
   whose sign-in names no user, which is read from its session log only.
 - **Provider directories at launch.** On Linux and macOS, Marshal passes its
   non-empty `HOME`, `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, XDG and other provider
-  directory overrides to new panes, including control centre and docked chat
-  restarts. If a directory variable is empty or unset in Marshal, the pane
-  launch clears any value inherited from tmux. Workers, reviewers, final
+  directory overrides to the sessions you open and to the Marshal chat. A
+  directory variable that is empty or unset in Marshal is not passed on. Workers, reviewers, final
   checkers and provider limit readers omit empty values from their process
   environments. Explicit launch choices, such as a selected Codex account or
   a sandbox home, take precedence. Existing provider sessions keep the
@@ -489,8 +657,9 @@ part of one character shows none of it (`…@example.com`).
   providers when Marshal can identify them.
 - **Account limits.** The Web header, Team page, `l` Providers view and
   Readiness page list every account. The terminal vitals row and Team's
-  "Limits readable" describe the dispatch account. Automatic account
-  selection checks the tightest applicable window of each eligible home.
+  "Limits readable" describe the dispatch account. To choose the account it
+  offers in the switch question, Marshal checks the tightest applicable window
+  of each eligible home.
 - **Codex plan.** The newest of three local sources: the plan
   `codex app-server` named on the last refresh, the `plan_type` in the newest
   session log, and the `chatgpt_plan_type` in the home's sign-in (dated by its

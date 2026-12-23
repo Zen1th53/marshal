@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,20 +36,27 @@ const boardNoteLimit = 16
 
 // addNote records a background message for the Board's Activity and
 // repaints. An empty message, or one repeating the newest, adds nothing.
-func (w *Workspace) addNote(text string, isError bool) {
+func (w *Workspace) addNote(text string, isError bool) { w.addNoteAt(text, isError, time.Now()) }
+
+// addNoteAt is addNote for a message that was recorded at an earlier time.
+func (w *Workspace) addNoteAt(text string, isError bool, at time.Time) {
 	text = strings.TrimSpace(stripMarkdownEmphasis(text))
 	if text == "" {
 		return
 	}
 	n := &w.notes
 	n.mu.Lock()
-	n.fold(text, isError, time.Now())
+	n.fold(text, isError, at)
 	if len(n.list) > 0 && n.list[0].Text == text && n.list[0].Err == isError {
 		n.mu.Unlock()
 		return
 	}
 	n.next++
-	n.list = append([]boardNote{{id: n.next, At: time.Now(), Text: text, Err: isError}}, n.list...)
+	i := 0
+	for i < len(n.list) && n.list[i].At.After(at) {
+		i++
+	}
+	n.list = slices.Insert(n.list, i, boardNote{id: n.next, At: at, Text: text, Err: isError})
 	n.list = n.list[:min(len(n.list), boardNoteLimit)]
 	n.mu.Unlock()
 	w.requestRepaint()
@@ -95,6 +103,9 @@ func (w *Workspace) recordVerifyNote(provider, text string, err error) (string, 
 	msg, isErr := verifyActivityNote(provider, text, err)
 	if w != nil {
 		w.noteV2Verify(provider, err)
+		if err == nil {
+			w.engineChecked()
+		}
 		w.addNote(msg, isErr)
 	}
 	return msg, isErr
@@ -118,14 +129,21 @@ const noteActivityBullets = 3
 
 // noteActivityText is a message's Activity text: its first line and, when the
 // lines after it are "- " bullets, the first few of them, each on its own line
-// (joined by "\n"; the Board paints one row each). Any other later line stays
-// dropped, as in noteSummary.
+// (joined by "\n"; the Board paints one row each).
 func noteActivityText(text string) string {
+	shown, _ := noteActivityParts(text)
+	return shown
+}
+
+// noteActivityParts is noteActivityText and what it leaves out of the message,
+// which the logs show when the line is opened.
+func noteActivityParts(text string) (shown, rest string) {
 	first := noteSummary(text)
 	if first == "" {
-		return ""
+		return "", ""
 	}
 	out := []string{first}
+	var left []string
 	seen := false
 	for _, l := range strings.Split(text, "\n") {
 		l = strings.TrimSpace(l)
@@ -133,17 +151,39 @@ func noteActivityText(text string) string {
 			seen = l != "" && cleanBoard(l) == first
 			continue
 		}
-		if !strings.HasPrefix(l, "- ") {
+		b := strings.TrimSpace(cleanBoard(l))
+		if b == "-" {
 			continue
 		}
-		if len(out) > noteActivityBullets {
-			break
+		if !strings.HasPrefix(l, "- ") || len(out) > noteActivityBullets {
+			left = append(left, l)
+			continue
 		}
-		if b := strings.TrimSpace(cleanBoard(l)); b != "-" {
-			out = append(out, Truncate(b, 400))
+		out = append(out, Truncate(b, 400))
+		if VisibleLen(b) > 400 {
+			left = append(left, l)
 		}
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(out, "\n"), activityRest(left)
+}
+
+// activityRestLimit bounds, in characters, what one Activity line carries for
+// an opened log line; the Web's log shows no more of a field either.
+const activityRestLimit = 4000
+
+// activityRest is lines as the detail of an Activity line.
+func activityRest(lines []string) string {
+	var out []string
+	for _, l := range lines {
+		if l = strings.TrimSpace(cleanBoard(l)); l != "" {
+			out = append(out, l)
+		}
+	}
+	rest := []rune(strings.Join(out, "\n"))
+	if len(rest) > activityRestLimit {
+		return string(rest[:activityRestLimit]) + "…"
+	}
+	return string(rest)
 }
 
 // noteSummary is a message's one Activity line: its first non-empty line.

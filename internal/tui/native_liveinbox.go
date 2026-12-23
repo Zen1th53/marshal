@@ -14,7 +14,6 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/nativehistory"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -776,14 +775,6 @@ func count(n int, one, many string) string {
 	return fmt.Sprintf("%d %s", n, plural(n, one, many))
 }
 
-// providerHistoryDir resolves where a provider keeps this project's history.
-//
-// It honours the operator's own home override, because native sessions run in
-// the operator's real environment rather than a MARSHAL-managed one.
-func providerHistoryDir(provider, root string) (string, error) {
-	return nativehistory.HistoryDir(nativehistory.Provider(provider), root)
-}
-
 // inboxBriefingNote tells the agent the view exists and what it is for.
 //
 // It states the pull explicitly. An agent told it would be "kept in sync" would
@@ -813,12 +804,6 @@ MARSHAL's own messages to you as the Marshal are not in that view: the owner's
 browser Accept, page requests, decision outcomes, grants and alerts arrive in
 %s. When MARSHAL tells you to check your inbox, read %s.
 `, marshalInboxFile, marshalInboxFile)
-}
-
-// indexEmpty reports whether this watcher has never recorded progress, which
-// is how a first run is told from a resumed one.
-func (w *nativeHistoryWatch) indexEmpty() bool {
-	return len(w.seen) == 0
 }
 
 var inboxRenderGate ioGate

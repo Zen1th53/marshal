@@ -23,13 +23,12 @@ func TestOpenCodeWorkerOnly(t *testing.T) {
 	t.Setenv("PATH", bin)
 	root := w.providerRoot()
 	before := loadDefaultProvider(root)
-	chat := &activeTmuxAgent{provider: "codex", paneID: "%77"}
-	w.tmuxActiveWins["marshal-chat"] = chat
-	defer delete(w.tmuxActiveWins, "marshal-chat")
+	chat := openQuietChat(w, "codex")
+	defer w.stopNativeChat()
 	if _, err := w.ExecuteCommand(t.Context(), "/marshal model opencode"); err == nil || !strings.Contains(err.Error(), "OpenCode cannot be the Marshal") {
 		t.Errorf("selection: %v", err)
 	}
-	if loadDefaultProvider(root) != before || w.tmuxActiveWins["marshal-chat"] != chat {
+	if loadDefaultProvider(root) != before || chat.isClosed() {
 		t.Error("default changed")
 	}
 	if _, err := os.Stat(marker); !os.IsNotExist(err) {
@@ -38,8 +37,8 @@ func TestOpenCodeWorkerOnly(t *testing.T) {
 	if _, err := w.runtime.MarshalWired(app.MarshalWiring{Provider: "opencode"}); err == nil || !strings.Contains(err.Error(), "OpenCode cannot be the Marshal") {
 		t.Errorf("wiring: %v", err)
 	}
-	if p, note := marshalRecommend(t.Context()); p != "" || !strings.Contains(note, "worker only") {
-		t.Errorf("recommendation %q %q", p, note)
+	if pick := app.PickInstalledMarshal(t.Context()); pick.Provider != "" || !strings.Contains(pick.Blocker, "worker only") {
+		t.Errorf("recommendation %+v", pick)
 	}
 	if got := autoPlanner([]pickerCand{{provider: "opencode"}}, "opencode"); got != "" {
 		t.Errorf("automatic planner %s", got)
@@ -75,6 +74,9 @@ func TestOpenCodeStoredPlannerAndPlainSession(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 	installPickerStubs(t, "codex", "opencode")
+	if _, err := w.selectFirstPlanner("codex"); err != nil {
+		t.Fatal(err)
+	}
 	if p, _ := w.chooseMarshalProvider(t.Context()); p != "codex" || project.SavedPlanner(root) != p {
 		t.Fatalf("planner %q", p)
 	}

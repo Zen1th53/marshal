@@ -16,6 +16,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Zen1th53/marshal/internal/isolatedhome"
 )
 
 type Host func(context.Context, string) error
@@ -37,6 +39,7 @@ var acceptTimeout = 60 * time.Second
 // Attach preserves the command envelope and output observers. The host receives
 // only a private terminal socket, never a worker command or process authority.
 func Attach(ctx context.Context, cmd *exec.Cmd) (func(), error) {
+	meterOutput(ctx, cmd)
 	host, _ := ctx.Value(contextKey{}).(Host)
 	if host == nil {
 		return func() {}, nil
@@ -46,7 +49,12 @@ func Attach(ctx context.Context, cmd *exec.Cmd) (func(), error) {
 		return nil, err
 	}
 	fail := func(err error) (func(), error) { master.Close(); return nil, err }
-	dir, err := os.MkdirTemp(socketParent(), "marshal-terminal-")
+	parent, err := socketParent()
+	if err != nil {
+		slave.Close()
+		return fail(err)
+	}
+	dir, err := os.MkdirTemp(parent, "marshal-terminal-")
 	if err != nil {
 		slave.Close()
 		return fail(err)
@@ -57,9 +65,9 @@ func Attach(ctx context.Context, cmd *exec.Cmd) (func(), error) {
 		os.RemoveAll(dir)
 		return fail(err)
 	}
-	// The host opens the pane (tmux) before the relay in it connects; on a
-	// slow host that alone can take many seconds, and a relay that missed
-	// the accept left the worker's terminal undrained. Bounded, not short.
+	// The host opens its terminal before the relay in it connects; on a slow
+	// computer that alone can take many seconds, and a relay that missed the
+	// accept left the session's terminal undrained. Bounded, not short.
 	listener.SetDeadline(time.Now().Add(acceptTimeout))
 	var mu sync.Mutex
 	var connection net.Conn
@@ -148,12 +156,12 @@ const maxSocketPath = 100
 
 // socketParent is the temporary directory unless its path would leave the
 // relay socket too long to bind (a deep per-user TMPDIR on macOS).
-func socketParent() string {
+func socketParent() (string, error) {
 	parent := os.TempDir()
 	if len(filepath.Join(parent, "marshal-terminal-0123456789", "terminal.sock")) > maxSocketPath {
-		return "/tmp"
+		return isolatedhome.Prepare("/tmp")
 	}
-	return parent
+	return parent, nil
 }
 
 // TIOCSWINSZ updates provider layout and signals the foreground process group.

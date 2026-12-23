@@ -79,18 +79,36 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, _ string, 
 		}
 	}
 	if s.runtime != nil && t.ImportedResult == nil {
-		id, err := s.builderSelector(ctx,*run,policy)(t,admission)
+		id, spent, err := s.builderSelector(ctx, *run, policy)(t, admission)
 		if err != nil {
 			return providerDispatch{}, err
 		}
-		admission.model = id
-		return admission, nil
+		admission.model, admission.spent = id, spent
+		return s.admitWorkerModel(marshalRunID(*run), *run, t, admission)
 	}
 	admission, ok := s.runtime.agyWorkerDispatch(t, admission, nil, s.clock())
 	if !ok {
 		return admission, errAgyGroupLimit
 	}
-	return admission, nil
+	return s.admitWorkerModel(marshalRunID(*run), *run, t, admission)
+}
+
+// admitWorkerModel lets Auto run a task on another model than the one without
+// limit and says so. In Manual that is the owner's answer.
+func (s *MarshalService) admitWorkerModel(runID string, run marshal.Run, t marshal.Task, admission providerDispatch) (providerDispatch, error) {
+	if admission.spent == "" {
+		return admission, nil
+	}
+	ask := marshal.LimitAsk{Stage: "build", From: t.Worker, FromModel: admission.spent, To: t.Worker, ToModel: admission.model}
+	if !manualLimitAsk(run) {
+		s.noteModelMoved(runID, t.Worker, admission.spent, admission.model, ask.Step(t.PlanTaskID))
+		return admission, nil
+	}
+	if answer := limitMoveAnswered(t.LimitAsk, true); answer != nil && answer.SameProvider() && answer.ToModel == admission.model {
+		return admission, nil
+	}
+	ask.ResetAt = s.limitReset(t.Worker, admission.spent, s.clock())
+	return providerDispatch{}, &LimitAskError{Ask: ask, Task: t.PlanTaskID}
 }
 
 func providerFailoverPending(marshal.Task) bool { return false }
@@ -99,15 +117,12 @@ func providerFailoverPending(marshal.Task) bool { return false }
 // number of workers Marshal starts (the thermal guard, in memory only). It
 // reads the hook only and never touches a running worker: a task waits
 // until a worker hands in. It admits when the hook is unset or does not
-// lower the configured global cap.
+// lower the configured global cap, and always in Manual.
 func (s *MarshalService) hostLaneCapAdmission(run marshal.Run, t marshal.Task, launched []MarshalDispatch) DispatchAdmission {
 	adm := DispatchAdmission{Allowed: true, TaskID: safeAdmissionTaskID(t.PlanTaskID)}
-	if s.LaneCap == nil {
-		return adm
-	}
 	_, globalCap := marshal.EffectiveWorkerLimits(run.Settings)
-	hostCap := s.LaneCap(globalCap)
-	if hostCap <= 0 || hostCap >= globalCap {
+	hostCap := s.hostLaneCap(run, globalCap)
+	if hostCap >= globalCap {
 		return adm
 	}
 	ids := activeDispatchTaskIDs(run, t, launched)
@@ -126,7 +141,7 @@ func (s *MarshalService) recoveryAdmission(_ context.Context, run marshal.Run, t
 
 func (s *MarshalService) takeRecoveryStarts([]string, time.Time, int) func() { return func() {} }
 
-func (s *MarshalService) reserveRecoveryStart(_ context.Context, run marshal.Run, t marshal.Task, _ string) (func(), error) {
+func (s *MarshalService) reserveRecoveryStart(_ context.Context, _ string, run marshal.Run, t marshal.Task, _ string) (func(), error) {
 	if adm := s.hostLaneCapAdmission(run, t, nil); !adm.Allowed {
 		return nil, &DispatchAdmissionError{Admission: adm}
 	}

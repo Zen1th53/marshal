@@ -12,7 +12,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 )
 
-// No request kind is ever denied because the Marshal did not answer in time.
+// No request kind is ever granted or denied because the Marshal did not answer
+// in time.
 // The live store once held 38 "decision timeout" memory denials.
 func TestExtremeUnansweredDecisionNeverDenies(t *testing.T) {
 	// Reads and network normally never reach a Marshal decision; route them
@@ -33,8 +34,8 @@ func TestExtremeUnansweredDecisionNeverDenies(t *testing.T) {
 			for _, e := range events {
 				// A network request for a run that no longer exists has
 				// nothing to grant; that is not a timeout denial.
-				if e.Type == "PERMISSION_DECIDED" && e.Data["object"] == req.Object && e.Data["allow"] == false && e.Data["source"] != "expired run request" {
-					t.Fatalf("unanswered %s request denied: %+v", kind, e.Data)
+				if e.Type == "PERMISSION_DECIDED" && e.Data["object"] == req.Object && e.Data["source"] != "expired run request" {
+					t.Fatalf("unanswered %s request decided: %+v", kind, e.Data)
 				}
 				if reason, _ := e.Data["decision_reason"].(string); reason == "decision timeout" {
 					t.Fatalf("timeout denial recorded: %+v", e.Data)

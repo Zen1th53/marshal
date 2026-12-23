@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
@@ -11,10 +12,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // v2Fixture is the readiness screen's machine: claude runs the Marshal
@@ -25,7 +28,8 @@ func v2Fixture(t *testing.T, now time.Time) *Workspace {
 	t.Helper()
 	w := emptyBoardWorkspace(t)
 	history := filepath.Join(t.TempDir(), "chat.jsonl")
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "claude", state: "working", historyPath: history}
+	openQuietChat(w, "claude")
+	w.chat.historyPath = history
 	w.v2m.probe = v2Probe{
 		Lead:      "claude",
 		Installed: map[string]bool{"claude": true, "agy": true, "codex": true, "opencode": false},
@@ -245,7 +249,8 @@ func TestV2MarshalProbeReadsTheChatTranscript(t *testing.T) {
 	if asked {
 		t.Fatal("the provider CLI was asked for its model while the chat runs")
 	}
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", provider: "claude", state: "working", historyPath: history}
+	openQuietChat(w, "claude")
+	w.chat.historyPath = history
 	b := vm.Board{Now: time.Now()}
 	w.collectV2Marshal(&b)
 	if b.Marshal.Model != "Opus 5.5" || b.Marshal.Effort != "high" || b.Marshal.ContextUsed != 41002 {
@@ -306,11 +311,98 @@ func TestFirstUseChipMarshalProviderInUse(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	w.firstUse.installed = map[string]bool{"codex": true, "claude": true, "agy": true, "opencode": true}
 	w.prov.snap.Loaded = true
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{role: "marshal-chat", provider: "claude", state: "working"}
+	openQuietChat(w, "claude")
 	chips := w.firstUseChips(time.Now())
 	for _, c := range chips {
 		if c.name == "claude" && c.state != "in use" {
 			t.Fatalf("claude chip %+v", c)
 		}
+	}
+}
+
+func TestV2MarshalOversizedPlannerResetFrame(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	oversized := time.Unix(now.UnixMilli(), 0)
+	week := now.Add(time.Hour)
+	q := usage.Quota{Provider: "codex", Known: true, AsOf: now, Windows: []usage.Window{
+		{Label: "5h", LeftPercent: 17, ResetsAt: oversized},
+		{Label: "wk", LeftPercent: 68, ResetsAt: week},
+	}}
+	in := v2MarshalIn{Now: now, Chat: v2Chat{Live: true, Provider: "codex"},
+		Quotas: map[string]usage.Quota{"codex": q}}
+	b := vm.Board{Now: now, Marshal: buildV2Marshal(in), Limits: buildV2Limits(in)}
+	frame := webboard.FromBoard(b)
+	if _, err := json.Marshal(frame); err != nil {
+		t.Fatal(err)
+	}
+	m := frame.Marshal
+	if m.Limit5hPct != 17 || len(m.Limit5hResets) != 0 || m.WeeklyPct != 68 ||
+		len(m.WeeklyResets) != 1 || m.WeeklyResets[0] != (vm.LimitReset{At: week, PercentLeft: 100}) {
+		t.Fatalf("projected planner limits = %+v", m)
+	}
+}
+
+func TestV2MarshalPlannerResets(t *testing.T) {
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	five, week := now.Add(time.Minute), now.Add(time.Hour)
+	q := usage.Quota{Provider: "codex", Known: true, AsOf: now, Model: "worker", Windows: []usage.Window{
+		{Label: "5h", LeftPercent: 10, ResetsAt: five, LimitID: "named", LimitModel: "planner"},
+		{Label: "5h", LeftPercent: 40, ResetsAt: five.Add(time.Minute)},
+		{Label: "wk", LeftPercent: 80, ResetsAt: week, LimitID: "named", LimitModel: "planner"},
+		{Label: "wk", LeftPercent: 80, ResetsAt: week.Add(time.Hour)},
+	}}
+	in := v2MarshalIn{Now: now, Chat: v2Chat{Live: true, Provider: "codex", Model: "planner"},
+		Quotas: map[string]usage.Quota{"codex": q}}
+	rows := limitsFor(t, buildV2Limits(in), "codex").Rows
+	if len(rows) != 4 {
+		t.Fatalf("expected planner and worker windows, got %+v", rows)
+	}
+	for _, row := range rows {
+		if row.OtherModel {
+			t.Fatalf("expected both models to apply in Limits: %+v", row)
+		}
+	}
+	m := buildV2Marshal(in)
+	if m.Limit5hPct != 10 || len(m.Limit5hResets) != 1 || m.Limit5hResets[0] != (vm.LimitReset{At: five, PercentLeft: 100}) ||
+		m.WeeklyPct != 80 || len(m.WeeklyResets) != 1 || m.WeeklyResets[0] != (vm.LimitReset{At: week, PercentLeft: 100}) {
+		t.Fatalf("planner resets = %+v", m)
+	}
+
+	// A second window for the same model still constrains the headline.
+	q.Windows[1].LimitID, q.Windows[1].LimitModel = "second", "planner"
+	q = providerRowQuota(q, "planner")
+	for _, read := range []func(usage.Quota, string, time.Time) (int, usage.Window){windowLeft, lastWindowLeft} {
+		left, resets := plannerLimit(q, "5h", now, read)
+		if left != 10 || len(resets) != 2 || resets[0] != (vm.LimitReset{At: five, PercentLeft: 40}) ||
+			resets[1] != (vm.LimitReset{At: five.Add(time.Minute), PercentLeft: 100}) {
+			t.Fatalf("overlapping planner windows = %d, %+v", left, resets)
+		}
+	}
+}
+
+// A conversation in the host is named by what the host says, never by the model
+// a worker was checked with or by the launch.
+func TestHostedMarshalIsNamedByTheHost(t *testing.T) {
+	now := time.Now()
+	in := v2MarshalIn{Now: now, Probed: true, Probe: v2Probe{Lead: "claude"},
+		Chat:      v2Chat{Live: true, Hosted: true, Provider: "claude", Args: []string{"--model", "opus", "--effort", "high"}},
+		Providers: map[string]store.ProviderStatus{"claude": {Provider: "claude", Model: "claude-sonnet-5-5", VerifiedAt: now}},
+		Quotas:    map[string]usage.Quota{"claude": {Provider: "claude", Model: "claude-sonnet-5-5"}}}
+	if m := buildV2Marshal(in); m.Model != "" || m.Effort != "" || m.ContextPct != -1 {
+		t.Fatalf("before the host said anything: %+v", m)
+	}
+	used, size := int64(50_000), int64(200_000)
+	in.Chat.Facts = &control.SessionFacts{RunsModel: "claude-opus-5-5", RunsLevel: "medium", Context: &control.ContextReading{Used: &used, Size: &size}}
+	if m := buildV2Marshal(in); m.Model != "Opus 5.5" || m.Effort != "medium" || m.ContextUsed != 50_000 || m.ContextWindow != 200_000 || m.ContextPct != 25 {
+		t.Fatalf("with the host's facts: %+v", m)
+	}
+	// The owner chose another model in the conversation.
+	in.Chat.Facts = &control.SessionFacts{RunsModel: "claude-haiku-5-5"}
+	if m := buildV2Marshal(in); m.Model != "Haiku 5.5" || m.Effort != "" {
+		t.Fatalf("after a choice: %+v", m)
+	}
+	in.Chat = v2Chat{}
+	if got := in.marshalModel("claude"); got != "" {
+		t.Fatalf("with no chat and no choice the Marshal is named %q", got)
 	}
 }

@@ -14,10 +14,8 @@ import (
 	"syscall"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -297,6 +295,9 @@ func defaultAuthPreflight(ctx context.Context, provider, binary string, env []st
 	cmd.Env = mergeAuthProbeEnv(os.Environ(), env)
 
 	out, err := workerlaunch.CombinedOutput(cmd)
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+		err = nil // it answered; a helper of it only keeps the output open
+	}
 	if err == nil {
 		RecordAuthPreflightObservation(AuthObservation{
 			Provider:   "codex",
@@ -506,7 +507,8 @@ func providerAuthFailureEvidence(provider, raw string) (detected, providerSpecif
 		if !looksQuotedLiteral(line, "sign in with chatgpt") &&
 			!looksQuotedLiteral(line, "failed to refresh token") &&
 			!looksQuotedLiteral(line, "refresh token was revoked") &&
-			!looksQuotedLiteral(line, "refresh_token_reused") {
+			!looksQuotedLiteral(line, "refresh_token_reused") &&
+			!looksQuotedLiteral(line, "authentication required. please visit") {
 			unquotedLines = append(unquotedLines, lower)
 		}
 	}
@@ -535,6 +537,11 @@ func providerAuthFailureEvidence(provider, raw string) (detected, providerSpecif
 		}
 	case "claude":
 		if strings.Contains(joined, "not logged in") && (strings.Contains(joined, "/login") || strings.Contains(joined, "claude login") || strings.Contains(joined, "claude auth login")) {
+			return true, true
+		}
+	case "agy":
+		// It prints a link to open and waits a minute for the answer.
+		if strings.Contains(joined, "authentication required. please visit the url to log in") {
 			return true, true
 		}
 	case "opencode":
@@ -627,30 +634,13 @@ func (w *Workspace) preflightProviderAuth(ctx context.Context, provider, binary 
 	return authErr
 }
 
-func (w *Workspace) hasHealthyMarshalChatWindow(ctx context.Context, provider string) bool {
-	if !w.isTmuxActive() {
-		return false
-	}
-	w.tmuxMu.Lock()
-	existing := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	session := w.tmuxSession
-	w.tmuxMu.Unlock()
-	if existing == nil || existing.paneID == "" || existing.state == "unavailable" {
-		return false
-	}
-	if canonicalAuthProvider(existing.provider) != canonicalAuthProvider(provider) {
-		return false
-	}
-	panes, err := tmux.ListPanes(ctx, session)
-	if err != nil {
-		return false
-	}
-	for _, p := range panes {
-		if p.PaneID == existing.paneID && !p.Dead {
-			return true
-		}
-	}
-	return false
+// hasHealthyMarshalChatWindow reports whether the Marshal's conversation with
+// this provider is open. Its driver then says whether the provider is signed
+// in, and no separate check is needed.
+func (w *Workspace) hasHealthyMarshalChatWindow(provider string) bool {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	return w.chat.tr != nil && canonicalAuthProvider(w.chat.provider) == canonicalAuthProvider(provider)
 }
 
 func (w *Workspace) markProviderAuthUnavailable(provider, msg string) {
@@ -708,16 +698,6 @@ func (w *Workspace) markProviderAuthUnavailable(provider, msg string) {
 	w.mu.Unlock()
 	w.addNote(sanitized, true)
 
-	w.tmuxMu.Lock()
-	if w.tmuxAlerts == nil {
-		w.tmuxAlerts = make(map[string]string)
-	}
-	w.tmuxAlerts["auth:"+canonical] = canonical + ": not signed in"
-	hasTmux := w.tmuxPath != "" && w.tmuxSession != ""
-	w.tmuxMu.Unlock()
-	if hasTmux {
-		w.updateTmuxStatusLine(context.Background())
-	}
 	w.requestRepaint()
 }
 
@@ -753,16 +733,7 @@ func (w *Workspace) clearProviderAuthUnavailable(provider string) bool {
 	}
 	authUnavailableMu.Unlock()
 
-	w.tmuxMu.Lock()
-	alertKey := "auth:" + canonical
-	_, hadAlert := w.tmuxAlerts[alertKey]
-	if hadAlert {
-		delete(w.tmuxAlerts, alertKey)
-	}
-	hasTmux := w.tmuxPath != "" && w.tmuxSession != ""
-	w.tmuxMu.Unlock()
-
-	if !wasUnavailable && !hadAlert {
+	if !wasUnavailable {
 		return false
 	}
 
@@ -779,19 +750,8 @@ func (w *Workspace) clearProviderAuthUnavailable(provider string) bool {
 	}
 	w.mu.Unlock()
 
-	if hasTmux && hadAlert {
-		w.updateTmuxStatusLine(context.Background())
-	}
 	w.requestRepaint()
 	return true
-}
-
-func (w *Workspace) providerSignInCompleted(provider string) {
-	w.mu.RLock()
-	rt := w.runtime
-	w.mu.RUnlock()
-	rt.NoteProviderSignedIn(canonicalAuthProvider(provider), "Provider CLI sign-in")
-	w.clearProviderAuthUnavailable(provider)
 }
 
 func isProviderBinaryInstalled(canonical string) bool {
@@ -878,12 +838,6 @@ func applyAuthUnavailableToState(s UIState, workDir string) (UIState, []string) 
 		notices = append(notices, unavailable[prov])
 	}
 	return s, notices
-}
-
-func (w *Workspace) monitorTaskAuthAndState(ctx context.Context, agent *activeTmuxAgent, h *driver.Handle) {
-	// A running worker's pane holds the worker's own words, so it is never
-	// read to mark its provider signed out; only the CLI's own exit does.
-	w.monitorTaskState(ctx, agent, h)
 }
 
 // Chat panes contain arbitrary tool output, including other providers' login

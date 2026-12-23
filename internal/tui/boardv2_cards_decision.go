@@ -68,6 +68,10 @@ type v2Decision struct {
 	// deliveryDeferred marks a set-aside delivery or plan approval card that
 	// waits behind every active card; its one action brings it back.
 	deliveryDeferred bool
+	// listed marks the old worker records card with its list open.
+	listed bool
+	// limit is the question a worker-limit card shows.
+	limit *limitQuestion
 }
 
 // v2Getenv is the environment the display check reads; tests replace it.
@@ -170,13 +174,28 @@ func (w *Workspace) v2HomeDecisionNow(now time.Time) (v2Decision, bool) {
 	return d, selectFromYou(in, &b).card
 }
 
+func coveredByPlanCard(item boardmodel.InboxItem) bool {
+	r := item.Request
+	return r.Kind == "marshal-command" && r.Object == "/marshal approve" && !r.OwnerConfirmation
+}
+
 // v2DecisionFrom selects a card using the frame's captured gates and inbox.
 // Esc dismisses a decision while that revision waits.
 func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string, architectureBlocks bool) (v2Decision, bool) {
-	found := w.v2OwnerCards()
+	found, preferred := w.v2Candidates(w.v2OwnerCards(), now, p, inbox, gates, preferred)
+	return w.selectV2Decision(found, p, preferred, architectureBlocks)
+}
+
+func (w *Workspace) v2Candidates(found []v2Decision, now time.Time, p *MarshalPanel, inbox []boardmodel.InboxItem, gates []ownerGate, preferred string) ([]v2Decision, string) {
 	if d, ok := providerHomeDecision(w.providerHomeState()); ok {
 		found = append([]v2Decision{d}, found...)
 	}
+	// Not held back by a pause: a used-up account is often what paused the run.
+	if d, ok := w.codexAccountDecision(now); ok {
+		found = append(found, d)
+	}
+	resumeLimitWaits(w, p, now)
+	found = append(found, workerLimitDecisions(p, now)...)
 	chatAsked := w.boardChatAsked()
 	for _, g := range gates {
 		switch g.kind {
@@ -189,11 +208,10 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 			found = append(found, w.planDecision(g, p))
 		}
 	}
-	s := w.v2CardState()
 	planCard := slices.ContainsFunc(found, func(d v2Decision) bool { return d.kind == decisionPlan })
 	inboxApprovals := make(map[string]bool)
 	for _, item := range planApprovalFirst(inbox, gates) {
-		if planCard && item.Request.Kind == "marshal-command" && item.Request.Object == "/marshal approve" && !item.Request.OwnerConfirmation {
+		if planCard && coveredByPlanCard(item) {
 			// The plan card is this approval: its answer decides the
 			// Marshal's request when one waits, so no second row asks it.
 			// An owner confirmation of reduced guarantees stays its own card.
@@ -236,6 +254,12 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 			}
 		}
 	}
+	if w.followsHost() {
+		return w.withHostCards(found), preferred
+	}
+	if _, paused := w.v2PauseNow(now); !paused {
+		found = append(found, w.stateCardsNow(now, p)...)
+	}
 	if id := w.crashAskNow(); id != "" && !chatAsked {
 		// The one-time crash report question comes last, and never over a
 		// chat question or a paused run.
@@ -243,6 +267,24 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 			found = append(found, crashDecision(id))
 		}
 	}
+	if !chatAsked && oldWorkersMayAsk(p) {
+		if d, ok := w.oldWorkersNow(); ok {
+			if _, paused := w.v2PauseNow(now); !paused {
+				found = append(found, d)
+			}
+		}
+		// The least urgent question of all comes last.
+		if d, ok := w.importedMemoriesNow(); ok {
+			if _, paused := w.v2PauseNow(now); !paused {
+				found = append(found, d)
+			}
+		}
+	}
+	return found, preferred
+}
+
+func (w *Workspace) selectV2Decision(found []v2Decision, p *MarshalPanel, preferred string, architectureBlocks bool) (v2Decision, bool) {
+	s := w.v2CardState()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	// A put-off decision that no longer waits is forgotten, so the same
@@ -278,10 +320,7 @@ func (w *Workspace) v2DecisionFrom(now time.Time, p *MarshalPanel, inbox []board
 	}
 	best, bestRank := v2Decision{}, fromYouIdle
 	for _, d := range found {
-		rank := decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)
-		if d.card.Resume {
-			rank = fromYouPause
-		}
+		rank := d.urgency(architectureBlocks)
 		if (!s.dismissed[d.key] || d.card.Resume) && rank < bestRank {
 			best, bestRank = d, rank
 		}
@@ -343,7 +382,9 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 				parts = append(parts, "covers "+cov)
 			}
 			c.Summary = strings.Join(parts, " · ")
-			if sk.Changed > 0 {
+			if sk.First {
+				c.ChangedNote = "The first map of this project"
+			} else if sk.Changed > 0 {
 				c.ChangedNote = count(sk.Changed, "part", "parts") + " changed by this goal (dashed)"
 			}
 			c.Nodes = append([]vm.Node(nil), sk.Nodes...)
@@ -366,6 +407,10 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 		branch := w.boardSettings.deliveryBranch
 		w.mu.RUnlock()
 		line := fmt.Sprintf(architectureAcceptAuto, firstSet(cleanBoard(branch), "your branch"))
+		if p := w.marshalPanel(); p != nil && p.run.State != marshal.Closed && len(p.run.Tasks) > 0 &&
+			!slices.ContainsFunc(p.run.Tasks, func(t marshal.Task) bool { return t.State != marshal.Merged && !marshal.TaskDropped(p.run, t) }) {
+			line = fmt.Sprintf("The work is built. After your Accept, delivery to %s still waits for your Deliver.", firstSet(cleanBoard(branch), "your branch"))
+		}
 		if w.manualModeSeen.Load() {
 			line = architectureAcceptManual
 		}
@@ -420,7 +465,7 @@ const planNote = "Approving binds this exact plan revision; if the plan changes 
 // exact plan revision it shows (decidePlanFromYou), n sets it aside. The
 // typed alias is /marshal approve.
 func (w *Workspace) planDecision(g ownerGate, p *MarshalPanel) v2Decision {
-	c := vm.Decision{Kind: decisionPlan, Title: "Approve plan", Summary: g.summary, ChangedNote: joinDot(g.limits, planNote)}
+	c := vm.Decision{Kind: decisionPlan, UncountedGate: g.sent || g.next, Title: "Approve plan", Summary: g.summary, ChangedNote: joinDot(g.limits, planNote)}
 	c.Actions = fromYouActions("Approve the plan", "Not now")
 	if p != nil {
 		c.Plan = planPreviewOf(p.run)
@@ -506,7 +551,7 @@ func fromYouCard(d *vm.Decision) bool {
 
 func (d v2Decision) fromYou() bool {
 	return len(d.card.Actions) > 0 && d.card.Actions[0].Key == "⏎/y" &&
-		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval || d.kind == decisionPlan || d.kind == decisionCrash || d.kind == decisionProviderHomes)
+		(d.kind == decisionInbox || d.kind == decisionDelivery || d.kind == decisionTaskApproval || d.kind == decisionPlan || d.kind == decisionCrash || d.kind == decisionProviderHomes || d.kind == decisionCodexAccount || d.kind == decisionImportedMemories)
 }
 
 // Hash the complete displayed request. A canonical inbox label can be shared
@@ -519,7 +564,7 @@ func permissionCardKey(r permission.Request) string {
 func inboxDecision(it boardmodel.InboxItem) v2Decision {
 	r := it.Request
 	d := v2Decision{kind: decisionInbox, key: permissionCardKey(r), request: r}
-	c := vm.Decision{Kind: decisionInbox}
+	c := vm.Decision{Kind: decisionInbox, MemoryRequest: it.Kind == boardmodel.InboxMemory}
 	switch {
 	case r.ReadOncePath != "":
 		d.readOnce = true

@@ -2,13 +2,14 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -17,7 +18,10 @@ import (
 type attnSnapshot struct {
 	observed, needsYou, closed, stopped bool
 	runID, stopNote                     string
-	seen                                map[string]time.Time
+	// waiting is how many decisions wait; exact is false for "at least".
+	waiting int
+	exact   bool
+	seen    map[string]time.Time
 }
 type attnEvent struct{ kind, title, body, runID string }
 type notifier interface {
@@ -31,6 +35,14 @@ type attentionState struct {
 	now      func() time.Time
 	notifier notifier
 	failures map[string]bool
+	program  programState // what the terminal was told last
+}
+
+// replying reports that Marshal worked or answered when it was last looked at.
+func (a *attentionState) replying() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.program.state == "working"
 }
 
 func (w *Workspace) attentionNow() attnSnapshot {
@@ -60,8 +72,12 @@ func attentionEdges(prev, next attnSnapshot, now time.Time) []attnEvent {
 		}
 		out = append(out, attnEvent{kind, title, body, next.runID})
 	}
-	if !prev.needsYou && next.needsYou {
-		add("attention", "Marshal needs you", "The Marshal needs you. Open the Board.")
+	if !prev.needsYou && next.needsYou || next.waiting > prev.waiting {
+		body := "The Marshal needs you. Open the Board."
+		if next.waiting > 0 && next.exact {
+			body = fmt.Sprintf("%d %s", next.waiting, pickWord(next.waiting, "decision waits", "decisions wait"))
+		}
+		add("attention", "Marshal needs you", body)
 	}
 	if !prev.closed && next.closed {
 		add("closed", "Run finished", "The run finished.")
@@ -74,8 +90,13 @@ func attentionEdges(prev, next attnSnapshot, now time.Time) []attnEvent {
 
 func (w *Workspace) attentionPoll(ctx context.Context) {
 	next := w.attentionNow()
+	board := w.boardV2()
+	next.waiting, next.exact = newDecisions(board)
+	program := programStateOf(board)
+	w.terminal.showProgram(program)
 	a := &w.attn
 	a.mu.Lock()
+	a.program = program
 	now := time.Now()
 	if a.now != nil {
 		now = a.now()
@@ -93,7 +114,7 @@ func (w *Workspace) attentionPoll(ctx context.Context) {
 	a.previous = next
 	n := a.notifier
 	if n == nil {
-		n = &desktopNotifier{terminal: w.terminal}
+		n = &desktopNotifier{root: w.providerRoot(), terminal: w.terminal, DesktopNotifier: app.NewDesktopNotifier()}
 		a.notifier = n
 	}
 	a.mu.Unlock()
@@ -122,7 +143,17 @@ func (w *Workspace) attentionFailure(kind string, err error) {
 	first := !a.failures[kind]
 	a.failures[kind] = true
 	a.mu.Unlock()
-	if first {
+	if !first {
+		return
+	}
+	// A tool that is not installed is not a failure: the note says how to get it.
+	var missing *app.MissingNotifierError
+	if errors.As(err, &missing) {
+		if headlessDisplay() || v2Getenv("SSH_CONNECTION") != "" {
+			return // no tool could show a notice where the owner is
+		}
+		w.addNote(missing.Error(), false)
+	} else {
 		w.addNote(fmt.Sprintf("Notification %s failed: %v", kind, err), true)
 	}
 }
@@ -158,10 +189,12 @@ func (w *Workspace) startAttention(ctx context.Context) {
 	}()
 }
 
+// desktopNotifier rings this terminal's bell and raises its notices; where the
+// terminal has none, the notifier the application chose for this machine does.
 type desktopNotifier struct {
+	root     string
 	terminal *Terminal
-	once     sync.Once
-	path     string
+	*app.DesktopNotifier
 }
 
 func (n *desktopNotifier) Bell() error {
@@ -170,14 +203,21 @@ func (n *desktopNotifier) Bell() error {
 	}
 	return nil
 }
+
+// Notify raises one notice: the terminal's own where it is known to have them,
+// else the desktop's. Of several open windows of a project, one raises it.
 func (n *desktopNotifier) Notify(ctx context.Context, title, body string) error {
-	n.once.Do(func() { n.path, _ = exec.LookPath("notify-send") })
-	if n.path == "" {
+	if !n.HasTurn(n.root) {
 		return nil
 	}
-	ctx, cancel := context.WithTimeout(ctx, 5*time.Second)
-	defer cancel()
-	return exec.CommandContext(ctx, n.path, "-a", "MARSHAL", title, body).Run()
+	text := body
+	if title == "Run stopped" {
+		text = "The run stopped. " + body
+	}
+	if n.terminal.notice("Marshal: " + text) {
+		return nil
+	}
+	return n.DesktopNotifier.Notify(ctx, title, body)
 }
 
 func attentionPath(root string) string { return filepath.Join(root, statepath.DirName, "notify") }

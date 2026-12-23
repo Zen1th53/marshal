@@ -323,9 +323,19 @@ func TestExtremeFailover_Audit(t *testing.T) {
 		t.Fatalf("dispatch: %v", err)
 	}
 
+	// The limited worker ran under this launch key.
+	run, rev, _ = s.load(t.Context(), "run")
+	run.Tasks[0].LaunchKey = "launch-used"
+	if err := s.save(t.Context(), "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+
 	_, err = s.CollectHandIn(t.Context(), "run", dispatch)
 	if err != nil {
 		t.Fatalf("CollectHandIn: %v", err)
+	}
+	if run, _, _ = s.load(t.Context(), "run"); run.Tasks[0].LaunchKey != "" {
+		t.Fatalf("the moved build keeps launch key %q, under which its worker is refused", run.Tasks[0].LaunchKey)
 	}
 
 	// Verify durable decision record
@@ -351,9 +361,10 @@ func TestExtremeFailover_Audit(t *testing.T) {
 	if len(activityLog) == 0 {
 		t.Fatal("expected activity log entry for failover")
 	}
+	want := "Codex has no limit left: the build of " + run.Tasks[0].PlanTaskID + " moved to " + ProviderDisplayName("agy") + "."
 	foundActivity := false
 	for _, msg := range activityLog {
-		if msg == "codex reached its limit — I moved 1 task to agy." {
+		if msg == want {
 			foundActivity = true
 			break
 		}
@@ -361,7 +372,7 @@ func TestExtremeFailover_Audit(t *testing.T) {
 	if !foundActivity {
 		t.Fatalf("activity log did not describe failover: %v", activityLog)
 	}
-	if failoverEvent.Data["summary"] != "codex reached its limit — I moved 1 task to agy." {
+	if failoverEvent.Data["summary"] != want {
 		t.Fatalf("failover summary is not the Activity line: %v", failoverEvent.Data["summary"])
 	}
 }

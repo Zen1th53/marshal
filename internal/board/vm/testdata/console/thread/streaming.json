@@ -1,0 +1,7 @@
+{"Available":true,"Resync":false,"Truncated":false,"Turns":[
+  {"ID":"t1","State":"running","Prompt":"Hello","Blocks":[
+    {"ID":3,"Kind":"text","State":"streaming","Text":"haha"},
+    {"ID":5,"Kind":"tool_use","State":"running","Text":"Read"}
+  ]},
+  {"ID":"t6","State":"queued","Prompt":"Hello","Blocks":null}
+]}

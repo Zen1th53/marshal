@@ -69,6 +69,27 @@ const (
 	yesPause = 250 * time.Millisecond
 )
 
+// boardCard is what one key answers on the Board: the decision or pause card,
+// or the step on the From-you line.
+type boardCard struct {
+	decision, pause, delivery string
+	manual                    manualTurn
+}
+
+// cardPainted notes the card of the frame that is drawn, the zero card for none.
+func (w *Workspace) cardPainted(card boardCard) {
+	if ui := &w.boardUI; card != ui.card {
+		ui.card, ui.cardAt = card, time.Now()
+	}
+}
+
+// cardTooNew reports a key from the terminal that came before its card was on the
+// screen for handCardSettles. One card can take the place of another at any
+// moment, and the key was meant for what was there before.
+func (w *Workspace) cardTooNew(event KeyEvent) bool {
+	return !event.At.IsZero() && w.keyDownAt(event).Sub(w.boardUI.cardAt) < handCardSettles
+}
+
 // boardTypedNote is the footer while typed text is dropped.
 const boardTypedNote = "Typing does nothing on the Board: press s, then type to the Marshal. Nothing was done."
 
@@ -77,6 +98,11 @@ const boardTypedNote = "Typing does nothing on the Board: press s, then type to 
 type boardTyping struct {
 	// keys counts every key the loop handled (not mouse reports).
 	keys uint64
+	// down is the key that is held, or was pressed last (keyDownAt).
+	down heldKey
+	// fromChat is set while the line to the Marshal stands in for the input of
+	// a chat that is being replaced.
+	fromChat bool
 	// lastAt and lastRune are the last letter read from the terminal;
 	// lastOff marks that it went to a text field, not to the Board, and
 	// lastNav that it was j or k moving through a list (navigationKey).
@@ -84,8 +110,16 @@ type boardTyping struct {
 	lastRune rune
 	lastOff  bool
 	lastNav  bool
+	// word is the letters typed close behind one another up to now, those a
+	// key of the Board took among them (console_type.go).
+	word []rune
+	// boxAt is when typed letters opened the Console's message box.
+	boxAt time.Time
 	// holdUntil ends the typing hold.
 	holdUntil time.Time
+	// text: the last thing done on the Board was typing, however long ago. An
+	// Enter alone may be the end of it and answers no card (typedEnter).
+	text bool
 	// settle is the y or q waiting out keySettle.
 	settle *settledKey
 	// ask is a step a single key asked about (y): only a deliberate Enter
@@ -184,6 +218,41 @@ func keyTime(event KeyEvent) time.Time {
 	return time.Now()
 }
 
+// A held key looks to a program like the same key pressed again and again: the
+// first repeat comes after a longer pause, the others close behind one another.
+const (
+	// keyRepeatDelay is the longest usual pause before the first repeat.
+	keyRepeatDelay = time.Second
+	// keyRepeatGap is the longest usual pause between two repeats.
+	keyRepeatGap = 300 * time.Millisecond
+)
+
+// heldKey is the last key read from the terminal and when it went down.
+type heldKey struct {
+	key      KeyType
+	letter   rune
+	at, down time.Time
+}
+
+// keyDownAt is when the key of event went down: event's own time, or for a
+// repeat of a held key the time of the first press. A repeat never answers what
+// was drawn after that. The same key pressed again within keyRepeatDelay counts
+// as its repeat once; the next press after a pause is a new one. Asking twice
+// about one event gives the same answer.
+func (w *Workspace) keyDownAt(event KeyEvent) time.Time {
+	last := &w.typing.down
+	switch gap := event.At.Sub(last.at); {
+	case event.At.IsZero():
+		return time.Now()
+	case event.Type == last.key && event.Rune == last.letter && gap >= 0 &&
+		(gap < keyRepeatGap || gap < keyRepeatDelay && last.at.Equal(last.down)):
+		last.at = event.At
+	default:
+		*last = heldKey{key: event.Type, letter: event.Rune, at: event.At, down: event.At}
+	}
+	return last.down
+}
+
 // countKey counts event as handled; a mouse press cancels a settling key.
 // A key handed back by holdBoardKey was counted when it came.
 func (w *Workspace) countKey(event KeyEvent) {
@@ -191,12 +260,13 @@ func (w *Workspace) countKey(event KeyEvent) {
 		return
 	}
 	if event.Type == KeyMouse && !event.MouseRelease && event.MouseButton&32 == 0 {
-		w.typing.settle = nil
+		w.typing.settle, w.typing.text = nil, false
 	}
 	if event.Type == KeyMouse || event.Type == KeyUnknown {
 		return
 	}
 	w.typing.keys++
+	w.keyDownAt(event)
 }
 
 // armKey records a question event asked.
@@ -242,13 +312,7 @@ func tooSoonNote(notDone, again string) string {
 // deliberate Enter answers: that Enter is judged by deliberateConfirm,
 // which refuses one that came too soon and says so.
 func (w *Workspace) keyQuestionOpen() bool {
-	if kind, _ := w.quitAsking(); kind != quitAskNone {
-		return true
-	}
-	if w.paletteStop.command != "" || w.boardUI.decisionStop || w.v2PlanArmed() != "" || w.typing.ask != nil {
-		return true
-	}
-	if w.inboxView.Confirming() && !w.inboxView.WantsText() {
+	if w.consoleQuestionOpen() {
 		return true
 	}
 	g := &w.guard
@@ -257,8 +321,28 @@ func (w *Workspace) keyQuestionOpen() bool {
 	return g.armed
 }
 
+// consoleQuestionOpen is keyQuestionOpen without the changed-files undo,
+// which the Console asks and answers on its own card.
+func (w *Workspace) consoleQuestionOpen() bool {
+	if kind, _ := w.quitAsking(); kind != quitAskNone {
+		return true
+	}
+	if w.paletteStop.command != "" || w.boardUI.decisionStop || w.v2PlanArmed() != "" || w.typing.ask != nil {
+		return true
+	}
+	return w.inboxView.Confirming() && !w.inboxView.WantsText()
+}
+
 // navigationKey reports whether r moves through a list: j and k.
 func navigationKey(r rune) bool { return r == 'j' || r == 'k' }
+
+// wordAfterS reports whether event goes on with a word that began with s. A
+// lone s opens an empty line; it belongs to the text only when the first letter
+// follows at typing speed, as in "salom".
+func (g *boardTyping) wordAfterS(event KeyEvent) bool {
+	gap := event.At.Sub(g.lastAt)
+	return !g.lastOff && g.lastRune == 's' && !g.lastAt.IsZero() && gap >= 0 && gap < typingGap && unicode.IsLetter(event.Rune)
+}
 
 // boardTypingApplies reports whether Board keys have the keyboard: the line
 // to the Marshal is closed and no palette or text field is open. The
@@ -292,13 +376,12 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		w.setOutput(boardTakenBackNote, false)
 		return true
 	}
+	if !printable && event.Type != KeyMouse && event.Type != KeyUnknown || !w.boardTypingApplies() {
+		g.text = false
+	}
 	if !w.boardTypingApplies() {
 		if event.Type == KeyRune {
-			// A lone s opens an empty line. Restore it only when the
-			// first letter follows at typing speed, as in "salom".
-			gap := event.At.Sub(g.lastAt)
-			if !g.lastOff && g.lastRune == 's' && !g.lastAt.IsZero() && gap >= 0 && gap < typingGap &&
-				unicode.IsLetter(event.Rune) && w.say.open.Load() && w.composer.Text() == "" {
+			if g.wordAfterS(event) && w.say.open.Load() && w.composer.Text() == "" {
 				w.composer.SetText("s")
 			}
 			g.lastAt, g.lastRune, g.lastOff = event.At, event.Rune, true
@@ -307,6 +390,11 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	}
 	now := event.At
 	stamped := !now.IsZero()
+	g.noteWord(event)
+	if w.cardTakesNumber(event, pending != nil) {
+		// The number is the card's: it neither ends nor begins a word.
+		g.holdUntil, g.word, g.text = time.Time{}, nil, false
+	}
 	held := stamped && now.Before(g.holdUntil)
 	// typed: the key itself is typed text; held: it only falls in the hold.
 	typed := false
@@ -350,6 +438,10 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		}
 		g.lastAt, g.lastRune, g.lastOff, g.lastNav = event.At, event.Rune, false, nav
 	case KeyEnter:
+		if w.consoleCardAsks() {
+			// The card judges it, and says so when it came too soon.
+			break
+		}
 		typed = event.Burst || pending != nil
 		// The Enter that ends a word typed on the Board: close behind a
 		// letter the Board took, not j or k moving through a list (on a
@@ -364,6 +456,10 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 			typed = true
 		}
 	}
+	if !typed && !held && w.typedEnter(event) {
+		w.setOutput(boardTypedEnterNote, false)
+		return true
+	}
 	if !typed && !held {
 		if printable && stamped && !now.Equal(g.focusAt) {
 			// A key pressed on its own after the o: the focus stays.
@@ -371,9 +467,15 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 		}
 		return false
 	}
+	if typed && w.typeFromKeys(event) {
+		return true
+	}
 	// Typed text: a focus its first letter opened closes with it.
 	w.closeTypedFocus()
-	if typed {
+	if typed && event.Type == KeyEnter && w.mountedConsole() != nil {
+		w.typedOnBoard(keyTime(event))
+		w.setOutput(consoleEarlyEnterNote, false)
+	} else if typed {
 		w.typedOnBoard(keyTime(event))
 	} else {
 		// j, k or an Enter inside the hold: dropped, the hold not
@@ -382,6 +484,16 @@ func (w *Workspace) boardTypingKey(event KeyEvent) bool {
 	}
 	return true
 }
+
+// typedEnter reports an Enter that would answer the card on the Board although
+// text was typed there before it. The card's own key, then Enter, answers it.
+func (w *Workspace) typedEnter(event KeyEvent) bool {
+	ui := &w.boardUI
+	return event.Type == KeyEnter && !event.At.IsZero() && w.typing.text && !w.consoleCardAsks() && !w.keyQuestionOpen() &&
+		(ui.decisionRev != "" || ui.homePauseRev != "" || ui.decisionFocus != "")
+}
+
+const boardTypedEnterNote = "You typed text on the Board, so Enter alone answers nothing. Press the card's own key, then Enter."
 
 // boardTakenBackNote is the footer when Esc or Backspace took back a key
 // that waited out keySettle.
@@ -424,7 +536,7 @@ func (w *Workspace) holdBoardKey(ctx context.Context, event KeyEvent) bool {
 // typedOnBoard drops typed text: it holds the Board's keys off for
 // typingHold, cancels every question a key asked, and says so.
 func (w *Workspace) typedOnBoard(at time.Time) {
-	w.typing.holdUntil = at.Add(typingHold)
+	w.typing.holdUntil, w.typing.text = at.Add(typingHold), true
 	w.droppedOnBoard()
 }
 
@@ -489,10 +601,13 @@ func (w *Workspace) settleKey(event KeyEvent, act func()) {
 	})
 }
 
-// paletteStop is a stop the palette chose: its command and when it asked.
+// paletteStop is a stop or a Manual step the palette chose: its command, when
+// it asked, the question, and the step's words ("merge T1"), empty for a stop.
 type paletteStop struct {
 	command string
+	prompt  string
 	arm     keyArm
+	step    string
 }
 
 // paletteStops are the palette's commands that stop work; each asks first,
@@ -502,14 +617,21 @@ var paletteStops = map[string]string{
 	"/stop": stopRunAsk,
 }
 
-// askPaletteStop asks before a stop chosen in the palette with event (its
-// Enter); it reports whether a reports such a stop.
+// askPaletteStop asks before a stop or a Manual step chosen in the palette
+// with event (its Enter); it reports whether a is one.
 func (w *Workspace) askPaletteStop(event KeyEvent, a PaletteAction) bool {
 	prompt, ok := paletteStops[strings.TrimSpace(a.Command)]
+	step := ""
+	if strings.HasPrefix(a.ID, "manual.") && !strings.HasPrefix(a.ID, "manual.return/") {
+		// Their names are everyday words: " merge" typed as a sentence opens
+		// the palette with its Space and finds the row.
+		step = strings.TrimPrefix(a.Command, "/marshal ")
+		prompt, ok = keyStepAsk(step), true
+	}
 	if !ok || a.Inbox != "" || a.View || a.Key != nil {
 		return false
 	}
-	w.paletteStop = paletteStop{command: a.Command, arm: w.armKey(event)}
+	w.paletteStop = paletteStop{command: a.Command, prompt: prompt, arm: w.armKey(event), step: step}
 	w.setOutput(prompt, false)
 	return true
 }
@@ -524,11 +646,15 @@ func (w *Workspace) handlePaletteStopKey(ctx context.Context, event KeyEvent) (t
 	}
 	w.paletteStop = paletteStop{}
 	if !w.deliberateConfirm(p.arm, event) {
+		nothing := "nothing was stopped"
+		if p.step != "" {
+			nothing = "nothing was done"
+		}
 		if w.tooSoonEnter(p.arm, event) {
-			w.setOutput(tooSoonNote("nothing was stopped", "Choose it in the palette again, then press Enter a moment later."), true)
+			w.setOutput(tooSoonNote(nothing, "Choose it in the palette again, then press Enter a moment later."), true)
 			return true, false
 		}
-		w.setOutput("Nothing was stopped.", false)
+		w.setOutput("N"+nothing[1:]+".", false)
 		return true, false
 	}
 	w.runCommand(ctx, p.command)
@@ -543,7 +669,7 @@ func (w *Workspace) holdAfterStray(event KeyEvent) {
 	if event.At.IsZero() {
 		return
 	}
-	w.typing.holdUntil = event.At.Add(typingHold)
+	w.typing.holdUntil, w.typing.text = event.At.Add(typingHold), true
 }
 
 // askKeyStep asks before act, the step a key read from the terminal named
@@ -606,6 +732,7 @@ func (w *Workspace) handleKeyAsk(event KeyEvent) bool {
 		// then ⏎ to confirm all" there after the requirements were
 		// confirmed.
 		w.retireFooterPrompt(a.prompt)
+		w.typing.text = false
 		a.act()
 	case event.Type == KeyEnter && !event.Burst && !event.At.IsZero() && event.At.Sub(a.arm.at) < a.pause:
 		w.setOutput(tooSoonNote("nothing was done", "Press y, then Enter a moment later."), true)
@@ -646,6 +773,9 @@ func (w *Workspace) noteFromYou(line string) bool {
 	w.mu.RUnlock()
 	seq := w.outputSeq.Load()
 	if last != prompt || seq == w.boardUI.ackSeq {
+		// This paint still shows the question; the next one shows the answer
+		// that came while it waited.
+		w.requestRepaint()
 		return false
 	}
 	w.boardUI.ack, w.boardUI.ackSeq = last, seq

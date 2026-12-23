@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,10 +16,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
+	"github.com/Zen1th53/marshal/internal/workerlog"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
-var errManualAttemptStopped = errors.New("stopped by owner")
+var errManualAttemptStopped = errors.New(marshal.ManualStopped)
 
 // IsManualAttemptStopped identifies the owner's cancellation cause or the
 // result of a cleanly settled stop. A stop with a settlement error is an error.
@@ -57,6 +59,21 @@ func WithManualAttemptRequest(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, manualAttemptRequestKey{}, id)
 }
 
+type manualStoppedKey struct{}
+
+// WithStopCheck gives a Manual step that nobody ordered just now a last look at
+// the owner's Stop. A Stop finds a step by its attempt, so the step asks once
+// its attempt is recorded: one of the two always sees the other.
+func WithStopCheck(ctx context.Context, stopped func() bool) context.Context {
+	return context.WithValue(ctx, manualStoppedKey{}, stopped)
+}
+
+// StartsByItself reports a step with such a look. It is never saved as an order
+// of the owner, which would outlive the Stop.
+func StartsByItself(ctx context.Context) bool {
+	return ctx.Value(manualStoppedKey{}) != nil
+}
+
 func WithManualAttemptObserver(ctx context.Context, notify func()) context.Context {
 	return context.WithValue(ctx, manualAttemptObserverKey{}, notify)
 }
@@ -83,7 +100,7 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	}
 	now := time.Now().UTC()
 	phase := map[string]string{
-		"build": "starting worker", "review": "reviewing hand-in", "merge": "integrating hand-in",
+		"build": marshal.ManualStarting, "review": "reviewing hand-in", "merge": "integrating hand-in",
 		"check": "checking integration", "close": "delivering run",
 	}[stage]
 	a := marshal.ManualAttempt{RequestID: id, RunID: runID, TaskID: task, Stage: stage, Phase: phase, Started: now, Deadline: deadline.UTC()}
@@ -139,6 +156,9 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	if notify, _ := ctx.Value(manualAttemptObserverKey{}).(func()); notify != nil {
 		notify()
 	}
+	if stopped, _ := ctx.Value(manualStoppedKey{}).(func() bool); stopped != nil && stopped() {
+		cancel(errManualAttemptStopped)
+	}
 	kept := new(atomic.Bool)
 	attemptCtx = context.WithValue(attemptCtx, manualHandInKeptKey{}, kept)
 	return context.WithValue(attemptCtx, activeManualAttemptKey{}, id), a, func() error {
@@ -192,12 +212,18 @@ func (r *Runtime) StopManualAttempt(ctx context.Context, runID, request string) 
 	}
 	reg := &r.manualAttempts
 	reg.mu.Lock()
-	defer reg.mu.Unlock()
-	if a, ok := reg.live[request]; ok && a.runID == runID && a.ctx.Err() == nil {
+	a, ok := reg.live[request]
+	ok = ok && a.runID == runID && a.ctx.Err() == nil
+	if ok {
 		a.cancel(errManualAttemptStopped)
-		return true, nil
 	}
-	return false, nil
+	reg.mu.Unlock()
+	if ok {
+		// Settling takes a moment. A crash meanwhile must not turn the owner's
+		// stop into an interruption; without this note only that is lost.
+		_ = r.store.SetManualAttemptOutcome(context.WithoutCancel(ctx), r.ProjectID(), request, marshal.ManualStopped)
+	}
+	return ok, nil
 }
 
 func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a marshal.ManualAttempt, cause, stageErr error, outcome string) error {
@@ -205,16 +231,17 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	case errors.Is(cause, errManualAttemptStopped):
 		outcome = cause.Error()
 	case errors.Is(cause, context.DeadlineExceeded) || errors.Is(stageErr, ErrMarshalTurnTimeout) || errors.Is(stageErr, context.DeadlineExceeded):
-		outcome = "timed out"
+		outcome = marshal.ManualTimedOut
 	case cause != nil:
-		outcome = "interrupted"
+		outcome = marshal.ManualInterrupted
+	case a.Stage == "close" && strings.HasPrefix(outcome, deliveryStopped):
 	case stageErr != nil && (a.Stage != "review" || outcome == ""):
-		outcome = "failed"
+		outcome = marshal.ManualFailed
 	case outcome == "":
 		outcome = "completed"
 	}
 	ctx = context.WithoutCancel(ctx)
-	interrupted := outcome == "stopped by owner" || outcome == "timed out" || outcome == "interrupted"
+	interrupted := outcome == marshal.ManualStopped || outcome == marshal.ManualTimedOut || outcome == marshal.ManualInterrupted
 	var chargeErr, recoveryErr error
 	if wall := manualBuildWallOf(ctx); wall != nil && !wall.started.IsZero() && !wall.recorded {
 		phase, charge := "dispatch_wall", zeroMarshalCharge()
@@ -226,13 +253,28 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	}
 	keptWork := ""
 	if interrupted && (a.Stage != "review" || !a.Deadline.IsZero()) {
-		if a.Stage == "build" && outcome == "timed out" {
+		if a.Stage == "build" && outcome == marshal.ManualTimedOut {
 			keptWork, recoveryErr = s.settleTimedOutManualBuild(ctx, a)
 		} else {
 			recoveryErr = s.recoverManualAttempt(ctx, a)
 		}
-	} else if a.Stage == "build" && outcome == "failed" {
+	} else if a.Stage == "build" && outcome == marshal.ManualFailed {
 		recoveryErr = s.settleFailedManualBuild(ctx, a)
+	}
+	if a.Stage == "build" && outcome == marshal.ManualTimedOut {
+		// One plain sentence: the limit, where the work is and how to go
+		// on. The deadline's own error says nothing more.
+		if marshal.ManualSafeguardsOptional && keptWork != "" {
+			keptWork = s.manualWorktreeLocation(keptWork, a.TaskID)
+		}
+		stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: a.Deadline.Sub(a.Started).Round(time.Minute), KeptWork: keptWork, Continues: marshal.ManualSafeguardsOptional}
+	}
+	if a.Stage == "build" && (outcome == marshal.ManualTimedOut || outcome == marshal.ManualFailed) {
+		// A Marshal that starts later says it too. Without this note only
+		// that is lost.
+		if reason := savedBuildEnd(stageErr); reason != "" {
+			_ = r.store.SaveManualBuildEnd(ctx, r.ProjectID(), a.RunID, a.RequestID, reason)
+		}
 	}
 	saveErr := r.store.FinishManualAttempt(ctx, r.ProjectID(), a.RequestID, outcome, time.Now())
 	if saveErr != nil {
@@ -241,15 +283,7 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	if IsManualAttemptStopped(cause) && chargeErr == nil && recoveryErr == nil && saveErr == nil && onlyManualCancellation(stageErr) {
 		return errManualAttemptStopped
 	}
-	switch {
-	case a.Stage == "build" && outcome == "timed out":
-		// One plain sentence: the limit, where the work is and how to go
-		// on. The deadline's own error says nothing more.
-		if marshal.ManualSafeguardsOptional && keptWork != "" {
-			keptWork = s.manualWorktreeLocation(keptWork, a.TaskID)
-		}
-		stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: a.Deadline.Sub(a.Started).Round(time.Minute), KeptWork: keptWork, Continues: marshal.ManualSafeguardsOptional}
-	case cause != nil:
+	if cause != nil && !(a.Stage == "build" && outcome == marshal.ManualTimedOut) {
 		stageErr = fmt.Errorf("Manual %s %s: %w", a.Stage, outcome, errors.Join(cause, stageErr))
 	}
 	if chargeErr != nil || recoveryErr != nil || saveErr != nil {
@@ -270,6 +304,9 @@ func (s *MarshalService) manualWorktreeLocation(worktree, taskID string) string 
 
 func onlyManualCancellation(err error) bool {
 	switch e := err.(type) {
+	case *exec.ExitError:
+		// The stop also kills the helper process that ran, such as Git.
+		return e.ProcessState != nil && !e.Exited()
 	case interface{ Unwrap() []error }:
 		for _, child := range e.Unwrap() {
 			if !onlyManualCancellation(child) {
@@ -384,14 +421,9 @@ func (s *MarshalService) settleManualAttemptAs(ctx context.Context, a marshal.Ma
 	}
 	workerGone := false
 	keep := func(path string) error {
-		if path == "" {
+		if !a.KeepCheckout(path) {
 			return nil
 		}
-		note := "interrupted work kept at " + path
-		if strings.Contains(a.Phase, note) {
-			return nil
-		}
-		a.Phase += " · " + note
 		return s.Store.SetManualAttemptPhase(ctx, s.ProjectID, a.RequestID, a.Phase)
 	}
 	if op := run.Operation; op != nil && (op.TaskID == a.TaskID || a.Stage == "merge" && op.TaskID == "") {
@@ -518,6 +550,7 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 		return err
 	}
 	for _, a := range attempts {
+		s.keepFinishedReply(ctx, &a)
 		if err := s.settleManualAttempt(ctx, a, true); err != nil {
 			// A retained intent still needs the normal lifecycle recovery
 			// path, which records the problem on the run.
@@ -526,12 +559,49 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 				return errors.Join(err, readErr)
 			}
 		}
-		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, s.settledManualOutcome(ctx, a), time.Now()); err != nil {
+		outcome := s.settledManualOutcome(ctx, a)
+		if outcome == marshal.ManualInterrupted && a.Outcome == marshal.ManualStopped {
+			outcome = a.Outcome
+		}
+		if a.Stage == "review" && (outcome == marshal.ManualInterrupted || outcome == marshal.ManualStopped) {
+			if err := s.recordClosedReview(ctx, a); err != nil {
+				return err
+			}
+		}
+		if err := s.Store.FinishManualAttempt(ctx, s.ProjectID, a.RequestID, outcome, time.Now()); err != nil {
 			return err
 		}
 	}
 	s.freeStrandedManualBuilds(ctx)
 	return nil
+}
+
+// keepFinishedReply notes on a build that its worker had finished when Marshal
+// died, with the last it said. That is only shown: the build is not taken as
+// done.
+func (s *MarshalService) keepFinishedReply(ctx context.Context, a *marshal.ManualAttempt) {
+	if a.Stage != "build" {
+		return
+	}
+	run, _, err := s.load(ctx, a.RunID)
+	if err != nil {
+		return
+	}
+	if op := run.Operation; op != nil && op.TaskID == a.TaskID && op.Next != nil {
+		run = *op.Next // the launch was not published yet
+	}
+	i := taskIndex(run, a.TaskID)
+	if i < 0 || run.Tasks[i].State != marshal.Dispatched {
+		return
+	}
+	// The attempt began before its worker, so an older record is not its own.
+	saved, ok, err := s.savedResult(a.RunID, run.Tasks[i], a.Started)
+	if err != nil || !ok || !saved.Ended && (saved.State != workerlog.Finished || saved.ExitCode == nil) {
+		return
+	}
+	if a.KeepReply(boundedRedacted(saved.Reply, 500)) {
+		_ = s.Store.SetManualAttemptPhase(ctx, s.ProjectID, a.RequestID, a.Phase)
+	}
 }
 
 // settledManualOutcome is the outcome to record for an attempt whose owner
@@ -542,11 +612,11 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 func (s *MarshalService) settledManualOutcome(ctx context.Context, a marshal.ManualAttempt) string {
 	run, err := s.Snapshot(ctx, a.RunID)
 	if err != nil {
-		return "interrupted"
+		return marshal.ManualInterrupted
 	}
 	i := taskIndex(run, a.TaskID)
 	if i < 0 {
-		return "interrupted"
+		return marshal.ManualInterrupted
 	}
 	t := run.Tasks[i]
 	switch a.Stage {
@@ -564,7 +634,7 @@ func (s *MarshalService) settledManualOutcome(ctx context.Context, a marshal.Man
 			}
 		}
 	}
-	return "interrupted"
+	return marshal.ManualInterrupted
 }
 
 func manualAttemptStage(stage string) string {

@@ -96,7 +96,9 @@ func (m *Manager) Prepare(ctx context.Context, request model.WorktreeRequest) (m
 	} else if !errors.Is(err, os.ErrNotExist) {
 		return model.Worktree{}, fmt.Errorf("inspect worktree target: %w", err)
 	}
-	if err := m.create(ctx, repository, target, request); err != nil {
+	// Another task's worktree can be on its way at the same time. A branch that
+	// a refused attempt leaves is at the base commit, and create attaches it.
+	if err := hostgit.AwaitRegistrations(ctx, func() error { return m.create(ctx, repository, target, request) }); err != nil {
 		return model.Worktree{}, err
 	}
 	state, err := m.Inspect(ctx, target)
@@ -226,10 +228,47 @@ func (m *Manager) RemoveFinished(ctx context.Context, worktree model.Worktree) e
 	return nil
 }
 
+// Checkouts lists the worktrees Git has registered under the manager's root,
+// each with its branch, that are still on disk.
+func (m *Manager) Checkouts(ctx context.Context) ([]model.Worktree, error) {
+	root, err := canonicalPath(m.root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	list, err := m.registrations(ctx, m.repository)
+	if err != nil {
+		return nil, err
+	}
+	var found []model.Worktree
+	for _, r := range list {
+		branch, onBranch := strings.CutPrefix(r.branch, "refs/heads/")
+		path, err := canonicalPath(r.path)
+		if err != nil || !onBranch || filepath.Dir(path) != root {
+			continue
+		}
+		found = append(found, model.Worktree{TaskID: filepath.Base(path), Path: path, Branch: branch})
+	}
+	return found, nil
+}
+
 // git runs the manager's git commands with repository hooks disabled. Task
 // worktrees hold worker-written content; creating or reattaching one must
 // not run a post-checkout hook a worker could have configured.
 func (m *Manager) git(ctx context.Context, directory string, args ...string) (string, error) {
+	if len(args) < 2 || args[0] != "worktree" || args[1] != "list" {
+		return m.gitOnce(ctx, directory, args...)
+	}
+	var output string
+	err := hostgit.AwaitRegistrations(ctx, func() (err error) {
+		output, err = m.gitOnce(ctx, directory, args...)
+		return err
+	})
+	return output, err
+}
+
+func (m *Manager) gitOnce(ctx context.Context, directory string, args ...string) (string, error) {
 	cmd, err := hostgit.Command(ctx, directory, args...)
 	if err != nil {
 		return "", err
@@ -410,23 +449,38 @@ func (m *Manager) RetireInterrupted(ctx context.Context, request model.WorktreeR
 		return "", err
 	}
 	target := filepath.Join(m.root, request.TaskID)
-	entries, err := m.git(ctx, m.repository, "worktree", "list", "--porcelain", "-z")
+	path, err := listed(target)
+	if err != nil {
+		return "", err
+	}
+	if workerGone {
+		// A checkout that was cut off before any worker had it does not count.
+		release, err := lockTarget(ctx, target)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		repository, err := canonicalPath(m.repository)
+		if err != nil {
+			return "", err
+		}
+		if err := m.clearUnfinished(ctx, repository, target, request); err != nil {
+			return "", err
+		}
+	}
+	list, err := m.registrations(ctx, m.repository)
 	if err != nil {
 		return "", err
 	}
 	checkedOut := false
-	for _, entry := range strings.Split(entries, "\x00\x00") {
-		fields := strings.Split(entry, "\x00")
-		for _, field := range fields {
-			if field == "branch "+ref {
-				path := strings.TrimPrefix(fields[0], "worktree ")
-				absolute, err := filepath.Abs(target)
-				if err != nil || path != absolute {
-					return "", fmt.Errorf("%w: interrupted branch has another checkout", model.ErrConflict)
-				}
-				checkedOut = true
-			}
+	for _, r := range list {
+		if r.branch != ref {
+			continue
 		}
+		if r.path != path {
+			return "", fmt.Errorf("%w: interrupted branch has another checkout", model.ErrConflict)
+		}
+		checkedOut = true
 	}
 	var kept string
 	if info, err := os.Lstat(target); err == nil {

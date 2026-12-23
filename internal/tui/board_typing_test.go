@@ -3,14 +3,14 @@ package tui
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/model"
-	"os"
 	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/model"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 )
@@ -29,7 +29,8 @@ type typingTimer struct {
 
 func newTypingClock(t *testing.T) *typingClock {
 	t.Helper()
-	c := &typingClock{now: time.Date(2026, 12, 6, 9, 0, 0, 0, time.UTC)}
+	// Cards note the real time at which they are drawn.
+	c := &typingClock{now: time.Now()}
 	orig := keySettleAfter
 	t.Cleanup(func() { keySettleAfter = orig })
 	keySettleAfter = func(d time.Duration, f func()) {
@@ -101,7 +102,7 @@ var typingSentences = []string{
 var typingGaps = []time.Duration{0, 90 * time.Millisecond, 300 * time.Millisecond, 600 * time.Millisecond, 2 * time.Second}
 
 // A sentence typed on the Board never stops anything or quits, at any
-// typing speed: not with work running in tmux, not with only the Marshal
+// typing speed: not with work running, not with only the Marshal
 // chat open, not on a paused run's card. Before, q opened the quit question
 // and the next s stopped everything; with only the chat open one q quit;
 // and on the paused card x armed the stop and a second x (or Enter) ran it.
@@ -116,14 +117,12 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 		make func(t *testing.T) (*Workspace, func(all bool) string)
 	}
 	setups := []setup{
-		{"work running in tmux", func(t *testing.T) (*Workspace, func(bool) string) {
+		{"work running", func(t *testing.T) (*Workspace, func(bool) string) {
 			w := quitTestWorkspace(t)
-			log := quitFakeTmux(t, w, `100\t/dev/ttys001\n`)
 			addQuitTestWorker(w)
 			return w, func(bool) string {
-				got := readLog(t, log)
-				if strings.Contains(got, "kill-") {
-					return "tmux: " + got
+				if len(w.runningWorkers()) != 1 && !w.workerShown() {
+					return "the worker is gone"
 				}
 				return ""
 			}
@@ -132,11 +131,8 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 			w := quitTestWorkspace(t)
 			// A sentence that starts with s writes to the Marshal; its
 			// delivery runs as a worker, stopped with the test so it does
-			// not reach a later test's tmux.
+			// not reach a later test.
 			t.Cleanup(func() { w.workers.stop(); w.workers.wg.Wait() })
-			w.tmuxMu.Lock()
-			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
-			w.tmuxMu.Unlock()
 			return w, func(bool) string { return "" }
 		}},
 		{"paused run, card in focus", func(t *testing.T) (*Workspace, func(bool) string) {
@@ -145,9 +141,6 @@ func TestTypedSentencesNeverStopOrQuit(t *testing.T) {
 			w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
 			// A paused run's Marshal chat stays open; with nothing open at
 			// all q quits at once, which loses nothing.
-			w.tmuxMu.Lock()
-			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
-			w.tmuxMu.Unlock()
 			dvWaitPaused(t, w)
 			// Since v0.9.4 (one screen, few keys) Decide is in Ctrl+K;
 			// a bare o on Home is a stray key.
@@ -215,31 +208,6 @@ func TestStandaloneQuitDoesNotStopWork(t *testing.T) {
 	}
 }
 
-// With only the Marshal chat open, q asks instead of ending the chat.
-func TestQuitAsksWhileTheMarshalChatIsOpen(t *testing.T) {
-	w := quitTestWorkspace(t)
-	log := quitFakeTmux(t, w, "")
-	// tmux.KillPane resolves its target first (display-message -p -t %3
-	// #{pane_id}); this tmux answers that too, so the kill reaches the log.
-	resolving := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$1\" in\n  display-message) [ \"$5\" = '#{session_id}' ] && printf '$1\\n'; [ \"$5\" = '#{pane_id}' ] && printf '%s\\n' \"$4\";;\nesac\nexit 0\n"
-	if err := os.WriteFile(w.tmuxPath, []byte(resolving), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
-	w.tmuxMu.Unlock()
-	if w.handleTerminalKey(context.Background(), runeKey('q')) {
-		t.Fatal("q ended the Marshal chat without asking")
-	}
-	kind, hold := w.quitAsking()
-	if kind != quitAskQuit || !hold.chat || !strings.Contains(quitAskStatus(kind, hold), "Quitting closes the Marshal chat.") {
-		t.Fatalf("question %v %+v", kind, hold)
-	}
-	if !answerQuitAfterSettle(t, w) || !strings.Contains(readLog(t, log), "kill-pane -t %3") {
-		t.Fatal("Enter did not confirm quit")
-	}
-}
-
 // Only a deliberate second Ctrl+X within the question window stops work.
 func TestPausedStopNeedsADeliberateEnter(t *testing.T) {
 	for _, tc := range []struct {
@@ -250,7 +218,7 @@ func TestPausedStopNeedsADeliberateEnter(t *testing.T) {
 	}{
 		{"bounce", confirmPause - time.Millisecond, false, "That Ctrl+X came too soon"},
 		{"burst", 2 * time.Second, true, "That Ctrl+X came too soon"},
-		{"deliberate", confirmPause, false, stopWorkAnswer},
+		{"deliberate", confirmPause, false, nothingRunsAnswer},
 		{"expired", stopAskWindow + time.Second, false, stopAskNote},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -422,7 +390,7 @@ func TestPaletteStopAsksFirst(t *testing.T) {
 		if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) || !w.stopAsk.Load() || quitOutput(w) != stopAskNote {
 			t.Fatalf("palette Stop did not ask for Ctrl+X: %q", quitOutput(w))
 		}
-		if w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: w.stopAskArm.at.Add(confirmPause)}) || w.stopAsk.Load() || !strings.Contains(quitOutput(w), stopWorkAnswer) {
+		if w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: w.stopAskArm.at.Add(confirmPause)}) || w.stopAsk.Load() || !strings.Contains(quitOutput(w), nothingRunsAnswer) {
 			t.Fatalf("confirming Stop: %q", quitOutput(w))
 		}
 	})
@@ -499,9 +467,6 @@ func TestTypedWordOfBoardKeysRunsNoCardAction(t *testing.T) {
 					ran := dvStopRecorder(t)
 					w, _ := dvPausedWorkspace(t)
 					w.terminal = NewTerminal(strings.NewReader(""), &strings.Builder{})
-					w.tmuxMu.Lock()
-					w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: "codex", paneID: "%3", state: "running"}
-					w.tmuxMu.Unlock()
 					dvWaitPaused(t, w)
 					if focused {
 						w.runBoardAction(t.Context(), "home.decide")
@@ -723,8 +688,8 @@ func TestHomePausedYesWaitsForEnter(t *testing.T) {
 	}
 }
 
-// A deliberate retry on a focused card runs once. Neither typed text
-// nor the Enter ending a paste can answer it.
+// The card's own key, then Enter, runs a focused card once. Neither typed text
+// nor an Enter after it can answer it.
 func TestPausedCardEnterAfterTyping(t *testing.T) {
 	ran := dvStopRecorder(t)
 	w, _ := dvPausedWorkspace(t)
@@ -739,9 +704,15 @@ func TestPausedCardEnterAfterTyping(t *testing.T) {
 	if len(*ran) != 0 {
 		t.Fatalf("text answered the card: %q", *ran)
 	}
+	// However late, an Enter alone may still be the end of that text.
+	typeOnBoard(w, clock, "\n", 2*time.Second)
+	if len(*ran) != 0 {
+		t.Fatalf("Enter after typed text ran %q", *ran)
+	}
+	typeOnBoard(w, clock, "y", 2*time.Second)
 	typeOnBoard(w, clock, "\n", 2*time.Second)
 	if !slices.Equal(*ran, []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}) {
-		t.Fatalf("deliberate Enter ran %q", *ran)
+		t.Fatalf("the card's key and Enter ran %q", *ran)
 	}
 }
 

@@ -1,0 +1,715 @@
+// Create one view per session. Mount element in a height-constrained slot
+// before calling update(snapshot). On session change call dispose() and
+// discard the view; it releases the resize listener or observer.
+// The wire adapter supplies ordered, bounded, display-safe vm.Thread snapshots
+// after validation and secret masking, never provider records or deltas:
+//   {available, resync, truncated, turns: [{id, state, prompt, cut, advice, after,
+//     blocks: [{id, kind: "text" | "tool_use" | "tool_group" | "note", state, text}]}]}
+// Keys are opaque strings (encode uint64 block IDs losslessly). On a gap
+// supply the projected prefix with resync until an authoritative rebuild.
+// {earlier: n} says that the first n turns are history that was asked for: a
+// row of theirs that comes in is not news, so it is neither read out nor faded.
+// Journal times survive reload. For turns without them call sent(text) as
+// the message leaves, and the function it returns if it was not taken.
+// Call lost() when the connection drops to stop the live clocks.
+function createConsoleThread() {
+  "use strict";
+
+  function node(tag, className, text) {
+    const el = document.createElement(tag);
+    el.className = className;
+    if (text) el.textContent = text;
+    return el;
+  }
+
+  function label(el, text) {
+    if (el.textContent !== text) el.textContent = text;
+  }
+
+  // Keep selection endpoints in the unchanged prefix, even when a final
+  // answer corrects the last few characters of a stream.
+  function write(el, text) {
+    const old = el.data;
+    if (old === text) return;
+    let i = 0;
+    while (i < old.length && old[i] === text[i]) i++;
+    el.replaceData(i, old.length - i, text.slice(i));
+  }
+
+  // A reply is a tree of {text} and {tag, cls, text | children}, read from
+  // the Markdown a reply uses: code, bold, lists and tables. Anything else
+  // stays as written. Code ends at as many backticks as it began with.
+  const codeOrBold = /(?<!`)(`+)(?!`)([^\n]*?[^`\n])\1(?!`)|\*\*(?=\S)((?:`[^`\n]+`|[^*\n`]|\*(?!\*))+?)(?<=\S)\*\*/g;
+  function inline(text) {
+    const out = [];
+    let from = 0;
+    const plain = to => { if (to > from) out.push({text: text.slice(from, to)}); };
+    for (const m of text.matchAll(codeOrBold)) {
+      plain(m.index);
+      // One space on each side only keeps a backtick apart from the marks.
+      out.push(m[1] ? {tag: "code", cls: "ct-code", text: m[2].replace(/^ (.*\S.*) $/, "$1")} :
+        {tag: "strong", cls: "", children: inline(m[3])});
+      from = m.index + m[0].length;
+    }
+    plain(text.length);
+    return out;
+  }
+
+  // The cells of a table row. A bar inside code or after a backslash is text.
+  function cells(line) {
+    const out = [""];
+    for (const [part] of line.trim().replace(/^\|/, "").matchAll(/`[^`]*`|\\\||[^]/g)) {
+      if (part === "|") out.push("");
+      else out[out.length - 1] += part === "\\|" ? "|" : part;
+    }
+    if (out.length > 1 && !out[out.length - 1].trim()) out.pop();
+    return out.map(c => c.trim());
+  }
+  const item = /^([ \t]*)(?:[-+*]|(\d{1,9})[.)])[ \t]+(\S.*)$/;
+  const rule = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
+
+  // The opening line of a code block: its indent and its marks.
+  const fence = /^([ \t]*)(`{3,}(?!.*`)|~{3,})/;
+
+  function blocks(text) {
+    const lines = text.split("\n"), out = [];
+    let prose = [];
+    // The line breaks next to a list or a table are its own margins.
+    function flush(last) {
+      if (out.length) while (prose.length && !prose[0].trim()) prose.shift();
+      if (!last) while (prose.length && !prose[prose.length - 1].trim()) prose.pop();
+      if (prose.length) out.push(...inline(prose.join("\n")));
+      prose = [];
+    }
+    for (let i = 0; i < lines.length; i++) {
+      const line = lines[i];
+      const open = fence.exec(line);
+      if (open) {
+        // Until its closing line, or to the end while the reply still grows.
+        flush();
+        const code = [], [, indent, marks] = open;
+        while (++i < lines.length) {
+          const end = lines[i].trim();
+          if (end.length >= marks.length && end === marks[0].repeat(end.length)) break;
+          let cut = 0;
+          while (cut < indent.length && /[ \t]/.test(lines[i][cut] ?? "")) cut++;
+          code.push(lines[i].slice(cut));
+        }
+        out.push({tag: "pre", cls: "ct-block", text: code.join("\n")});
+        continue;
+      }
+      const found = item.exec(line);
+      if (found) {
+        flush();
+        const list = {tag: found[2] ? "ol" : "ul", cls: "ct-items", children: []};
+        // Deeper items keep their place in the one list, set in by a step.
+        for (let next = found; next; next = item.exec(lines[i + 1] ?? "")) {
+          if (next !== found) i++;
+          const depth = Math.min(3, Math.floor(next[1].replace(/\t/g, "  ").length / 2));
+          let body = next[3];
+          while (/^[ \t]+\S/.test(lines[i + 1] ?? "") && !item.test(lines[i + 1]) && !fence.test(lines[i + 1])) body += "\n" + lines[++i].trim();
+          list.children.push({tag: "li", cls: depth ? "ct-in" + depth : "",
+            children: [{tag: "span", cls: "ct-mark", text: next[2] ? next[2] + "." : "•"},
+              {tag: "span", cls: "ct-item", children: inline(body)}]});
+        }
+        out.push(list);
+        continue;
+      }
+      if (line.includes("|") && (lines[i + 1] ?? "").includes("|") && rule.test(lines[i + 1])) {
+        const head = cells(line);
+        if (head.length === cells(lines[i + 1]).length) {
+          flush();
+          const row = (tag, texts) => ({tag: "tr", cls: "",
+            children: head.map((_, n) => ({tag, cls: "", children: inline(texts[n] || "")}))});
+          const body = [];
+          for (i++; (lines[i + 1] ?? "").includes("|"); i++) body.push(row("td", cells(lines[i + 1])));
+          out.push({tag: "div", cls: "ct-table", children: [{tag: "table", cls: "", children: [
+            {tag: "thead", cls: "", children: [row("th", head)]}, {tag: "tbody", cls: "", children: body}]}]});
+          continue;
+        }
+      }
+      prose.push(line);
+    }
+    flush(true);
+    // CSS cannot see that text stands before or after a block.
+    const first = out[0], last = out[out.length - 1];
+    if (/^ct-(items|table|block)/.test(first?.cls)) first.cls += " ct-first";
+    if (/^ct-(items|table|block)/.test(last?.cls)) last.cls += " ct-last";
+    return out;
+  }
+
+  // A fade says that something is new. It is short enough for Reduce motion,
+  // and none starts on a page nobody sees.
+  function moves(el) { return !document.hidden && typeof el.animate === "function"; }
+  function appear(el) { return el.animate({opacity: [0, 1]}, {duration: 120, easing: "ease-out"}); }
+
+  function size(tree) {
+    return tree.reduce((n, piece) => n + (piece.children ? size(piece.children) : piece.text.length), 0);
+  }
+
+  // paint writes a tree into el, keeping the nodes of the unchanged start.
+  // Text from the character at news.from on is new. It waits in a span beside
+  // the text it belongs to, noted in news.fresh, until settle joins the two.
+  function paint(el, parts, next, news) {
+    next.forEach((piece, i) => {
+      let part = parts[i];
+      if (!part || part.tag !== piece.tag || !part.parts !== !piece.children) {
+        for (const old of parts.splice(i)) old.node.remove();
+        part = {tag: piece.tag, parts: piece.children && []};
+        if (!part.parts) part.node = part.content = document.createTextNode("");
+        if (piece.tag) {
+          part.node = node(piece.tag, piece.cls);
+          if (part.content) part.node.append(part.content);
+        }
+        el.append(part.node);
+        parts.push(part);
+      }
+      if (piece.tag && part.node.className !== piece.cls) part.node.className = piece.cls;
+      if (part.parts) return paint(part.node, part.parts, piece.children, news);
+      const old = Math.max(0, Math.min(piece.text.length, news.from - news.at));
+      news.at += piece.text.length;
+      write(part.content, piece.text.slice(0, old));
+      if (old === piece.text.length) return;
+      const span = node("span", "", piece.text.slice(old));
+      part.content.parentNode.insertBefore(span, part.content.nextSibling);
+      news.fresh.push({content: part.content, span});
+    });
+    for (const old of parts.splice(next.length)) old.node.remove();
+  }
+
+  const turnsUI = typeof createConsoleThreadTurn === "function" ?
+    createConsoleThreadTurn(node, label, onResize, (id, turn) => createConsoleThread.readOutput?.(id, turn),
+      () => createConsoleThread.now?.() ?? Date.now()) : null;
+
+  function outcome(state, kind, gap) {
+    if (state === "stopped") return "Stopped";
+    if (state === "interrupted") return "Interrupted";
+    if (state === "complete") return "Complete";
+    if (kind !== "text" && state === "failed") return "Failed";
+    if (kind === "prompt" && state === "refused") return "Refused";
+    if (!gap) {
+      if (kind === "prompt" && state === "queued") return "Queued";
+      if (kind !== "text" && state === "running") return "Running";
+      if (kind === "text" && state === "streaming") return "Streaming";
+    }
+    return kind === "tool_use" ? "Outcome unavailable" : "Unavailable";
+  }
+
+  function message(kind) {
+    const row = node("li", "ct-message ct-" + kind);
+    const who = node("span", "ct-who", kind === "prompt" ? "you" : "marshal");
+    const status = node("span", "ct-state");
+    const body = node(kind === "prompt" ? "p" : "div", "ct-body");
+    const parts = [];
+    let shown = "", content, length = 0, fresh = [], fading = null;
+    // Text that has faded in joins the node before it, so a selection and the
+    // next chunk find one run of text.
+    function settle() {
+      for (const {content, span} of fresh) {
+        write(content, content.data + span.textContent);
+        span.remove();
+      }
+      fresh = [];
+      if (fading) fading.onfinish = null;
+      fading = null;
+    }
+    if (kind === "prompt") {
+      content = document.createTextNode("");
+      body.append(content);
+    }
+    who.append(status);
+    row.append(who, body);
+    const extras = turnsUI?.message(who, kind, () => shown);
+    return { row, text() { return shown; }, render(text, state, grows, data) {
+      settle();
+      if (content) write(content, text);
+      else {
+        // Only what was added at the end is new. Markdown can redraw what
+        // stood before it, and that stays still.
+        const tree = blocks(text), total = size(tree);
+        const from = grows && moves(body) && text.startsWith(shown) ? Math.max(length, total - (text.length - shown.length)) : total;
+        paint(body, parts, tree, {from, at: 0, fresh});
+        length = total;
+        for (const {span} of fresh) fading = appear(span);
+        if (fading) fading.onfinish = settle;
+      }
+      shown = text;
+      extras?.(data);
+      const item = turnsUI?.outcome(state);
+      label(status, item?.glyph ? item.glyph + " " + item.word : state);
+      status.classList.toggle("ct-complete", state === "Complete");
+      row.classList.toggle("ct-streaming", state === "Streaming");
+    }};
+  }
+
+  function tool() {
+    const row = node("li", "ct-tool");
+    const button = node("button", "ct-toggle");
+    button.type = "button";
+    // A turning ring, then a check or a cross. The words beside it say the same.
+    const icon = node("span", "ct-icon");
+    icon.setAttribute("aria-hidden", "true");
+    const name = node("span", "ct-name");
+    const nameText = document.createTextNode("");
+    name.append(nameText);
+    const status = node("span", "ct-result");
+    const statusText = document.createTextNode("");
+    status.append(statusText);
+    const detail = node("div", "ct-detail");
+    detail.hidden = true;
+    const detailName = document.createTextNode("");
+    const detailState = document.createTextNode("");
+    detail.append(
+      document.createTextNode("Tool\n"),
+      detailName,
+      document.createTextNode("\nOutcome\n"),
+      detailState
+    );
+    button.setAttribute("aria-expanded", "false");
+    button.addEventListener("click", () => {
+      detail.hidden = !detail.hidden;
+      button.setAttribute("aria-expanded", String(!detail.hidden));
+      extras?.toggle();
+      onResize();
+    });
+    button.append(icon, name, status);
+    row.append(button, detail);
+    const extras = turnsUI?.tool(icon, detail, status);
+    return { row, text() { return nameText.data; }, render(text, state, grows, data) {
+      write(nameText, text);
+      if (!extras) write(statusText, state);
+      const name = data?.kind === "tool_group" && data.count ? data.count + " calls" : data?.text;
+      write(detailName, name && name !== text ? name + "\n" + text : text);
+      write(detailState, extras ? turnsUI.outcome(state).word : state);
+      const timer = extras?.render(data, state);
+      if (timer) toolClocks.push(timer);
+      button.classList.toggle("ct-ok", state === "Complete");
+      button.classList.toggle("ct-failed", state === "Failed");
+      button.classList.toggle("ct-active", state === "Running");
+    }};
+  }
+
+  function clock() {
+    const row = node("li", "ct-time");
+    const content = document.createTextNode("");
+    row.append(content);
+    return { row, text() { return content.data; }, render(text) { write(content, text); }};
+  }
+
+  // The line where another provider went on with the conversation.
+  function divide() {
+    const view = clock();
+    view.row.className = "ct-after";
+    return view;
+  }
+
+  function duration(ms) {
+    const seconds = Math.max(0, Math.floor(ms / 1000));
+    const pad = n => String(n).padStart(2, "0");
+    const hours = Math.floor(seconds / 3600);
+    return (hours ? hours + ":" : "") + pad(Math.floor(seconds / 60) % 60) + ":" + pad(seconds % 60);
+  }
+
+  const element = node("div", "console-thread");
+  const notice = node("div", "ct-notice");
+  notice.setAttribute("role", "status");
+  const viewport = node("div", "ct-viewport");
+  viewport.tabIndex = 0;
+  viewport.setAttribute("role", "region");
+  viewport.setAttribute("aria-label", "Conversation");
+  const list = node("ol", "ct-list");
+  list.setAttribute("role", "log");
+  list.setAttribute("aria-label", "Conversation");
+  // Keep log role and busy state on the list while routing announcements
+  // through one persistent live region to avoid duplicate or missed reads.
+  list.setAttribute("aria-live", "off");
+  list.setAttribute("aria-busy", "false");
+  viewport.append(list);
+  const jump = node("button", "ct-jump", "Jump to latest");
+  jump.type = "button";
+  jump.hidden = true;
+  const live = node("div", "ct-live");
+  live.setAttribute("role", "status");
+  live.setAttribute("aria-live", "polite");
+  live.setAttribute("aria-atomic", "true");
+  element.append(notice, viewport, jump, live);
+
+  let find, pendingFind, disposed = false;
+  if (turnsUI) {
+    import("./console-thread-find.js").then(({mountThreadFind}) => {
+      if (disposed) return;
+      find = mountThreadFind({element, viewport, node, label, turn: turnsUI, jump(delta) {
+        viewport.scrollTop += delta;
+        following = atEnd() && viewport.scrollHeight > viewport.clientHeight && delta > 0;
+        lastTop = viewport.scrollTop;
+        syncJump();
+      }});
+      if (pendingFind) find.update(pendingFind.snapshot, pendingFind.next);
+      pendingFind = null;
+      onResize();
+    }).catch(() => {
+      if (!disposed) element.insertBefore(node("div", "ct-notice", "Conversation search unavailable. Reload to retry."), viewport);
+    });
+  }
+
+  let following = true;
+  let lastTop = 0;
+
+  function atEnd() {
+    return viewport.scrollHeight - viewport.clientHeight - viewport.scrollTop <= 1;
+  }
+
+  function syncJump() {
+    const latest = atEnd();
+    if (latest && document.activeElement === jump) viewport.focus({preventScroll: true});
+    jump.hidden = latest;
+    find?.scroll();
+  }
+
+  function pin() {
+    viewport.scrollTop = viewport.scrollHeight;
+    lastTop = viewport.scrollTop;
+    syncJump();
+  }
+
+  // A manual scroll can move the viewport before its scroll event is
+  // delivered. Reconcile intent from the position itself, so an update in
+  // between never pins the view back to the end.
+  function track() {
+    const top = viewport.scrollTop;
+    if (atEnd()) {
+      if (top > lastTop) following = true;
+    } else if (top < lastTop) {
+      following = false;
+    }
+    lastTop = top;
+  }
+
+  function onScroll() {
+    track();
+    syncJump();
+  }
+
+  function onResize() {
+    if (!viewport.clientHeight) return;
+    if (following) {
+      pin();
+    } else {
+      lastTop = viewport.scrollTop;
+      syncJump();
+    }
+  }
+
+  viewport.addEventListener("scroll", onScroll);
+  jump.addEventListener("click", () => {
+    following = true;
+    pin();
+  });
+  let observer = null;
+  let resizeTarget = null;
+  if (typeof ResizeObserver === "function") {
+    observer = new ResizeObserver(onResize);
+    observer.observe(viewport);
+    observer.observe(list);
+  } else if (typeof window !== "undefined" && typeof window.addEventListener === "function") {
+    resizeTarget = window;
+    resizeTarget.addEventListener("resize", onResize);
+  }
+
+  function dispose() {
+    disposed = true;
+    pendingFind = null;
+    toolClocks = [];
+    if (observer) observer.disconnect();
+    if (resizeTarget) resizeTarget.removeEventListener("resize", onResize);
+    observer = resizeTarget = null;
+    running = [];
+    tick();
+  }
+
+  // The clock of each turn sent from this page: {at} its send time, {took}
+  // once its end was seen, {lost} while an end could pass unseen.
+  const clocks = new Map();
+  let outgoing = [];  // sent, and not in the conversation yet
+  let known = null;   // the turns shown last, or null when that is unknown
+  let running = [];   // the clocks on screen that still move
+  let ticker = null;
+  let toolClocks = [];
+
+  // The chat takes line breaks and other controls as spaces.
+  function plain(text) {
+    return text.replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+  }
+
+  function sent(text) {
+    const mark = {text: plain(text), at: Date.now()};
+    // The same words again, with the first still not here: whichever turn
+    // comes could be either, so neither gets a time.
+    if (outgoing.some(m => m.text === mark.text)) {
+      outgoing = outgoing.filter(m => m.text !== mark.text);
+      return () => {};
+    }
+    outgoing.push(mark);
+    return () => { outgoing = outgoing.filter(m => m !== mark); };
+  }
+
+  function lost() {
+    for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
+    whole = false;
+    lead([]);
+    toolClocks = [];
+    if (!running.length) return tick();
+    for (const {key, view} of running) {
+      view.row.remove();
+      rows.delete(key);
+    }
+    running = [];
+    tick();
+    onResize();
+  }
+
+  function tick() {
+    for (const {view, at, suffix} of running) view.render("Elapsed " + duration(Date.now() - at) + (suffix || ""));
+    for (const update of toolClocks) update();
+    const active = running.length || toolClocks.length;
+    if (active && ticker === null) ticker = setInterval(tick, 1000);
+    else if (!active && ticker !== null) {
+      clearInterval(ticker);
+      ticker = null;
+    }
+  }
+
+  function replying(turn) {
+    return turn.state === "running" || turn.state === "streaming";
+  }
+
+  // Bind each new turn to the message that started it. Messages before that
+  // one never became a turn. A turn with other words is somebody else's, and
+  // then the order is no longer known.
+  function match(turns, earlier) {
+    // Without an earlier view, only the last turn can be the new one.
+    const fresh = known ? turns.slice(earlier).filter(t => !known.has(t.id)) :
+      turns.slice(-1).filter(t => !clocks.has(t.id) && (t.state === "queued" || replying(t)));
+    for (const turn of fresh) {
+      if (!outgoing.length) break;
+      if (turn.fromMarshal) continue; // no message started it
+      const words = plain(turn.prompt || "");
+      const i = outgoing.findIndex(m => m.text === words);
+      if (i >= 0) clocks.set(turn.id, outgoing[i]);
+      outgoing = i >= 0 ? outgoing.slice(i + 1) : [];
+    }
+    known = new Set(turns.map(t => t.id));
+    for (const id of clocks.keys()) if (!known.has(id)) clocks.delete(id);
+  }
+
+  // The time under a turn, or null. An end that passed unseen has no time.
+  function timing(turn, gap) {
+    const c = clocks.get(turn.id);
+    if (!c) return null;
+    if (c.took === undefined) {
+      if (gap) {
+        c.lost = true;
+        return null;
+      }
+      if (turn.state === "queued") return null;
+      if (replying(turn)) {
+        c.lost = false;
+        return {state: "Running", at: c.at, text: "Elapsed " + duration(Date.now() - c.at)};
+      }
+      if (c.lost || !["complete", "failed", "interrupted"].includes(turn.state)) {
+        clocks.delete(turn.id);
+        return null;
+      }
+      c.took = Date.now() - c.at;
+    }
+    return {state: "", text: "Took " + (c.took < 1000 ? "less than a second" : duration(c.took))};
+  }
+
+  // One caret and one ring move at a time: those of the last text and the last
+  // tool still at work. None moves on what may be out of date.
+  let leading = [];
+  function lead(next) {
+    for (const row of leading) row.classList.toggle("ct-lead", false);
+    for (const row of next) row.classList.toggle("ct-lead", true);
+    leading = next;
+  }
+
+  const rows = new Map();
+  // Whether the rows on screen are a whole conversation. Only then is what
+  // comes next new, and not history.
+  let whole = false;
+  const spoken = new Map();
+  // Rows whose state the live region currently describes.
+  let voiced = new Map();
+  let wasBusy = false;
+
+  function remember(key, state) {
+    spoken.delete(key);
+    spoken.set(key, state);
+    if (spoken.size > 512) spoken.delete(spoken.keys().next().value);
+  }
+
+  function announcement(kind, text, state, resync) {
+    if (kind === "text") {
+      if (state === "Streaming") return "";
+      if (state === "Unavailable" && resync) return "";
+      if (state === "Complete") return text ? "Marshal: " + text : "Marshal: Complete";
+      return text ? "Marshal, " + state + ": " + text : "Marshal: " + state;
+    }
+    if (kind === "note" || kind === "tool_group") return text;
+    if (kind === "tool_use") {
+      if (state === "Outcome unavailable" && resync) return "";
+      return "Tool " + text + ": " + state;
+    }
+    if (state === "Failed" || state === "Refused" || state === "Interrupted" || state.startsWith("Cut off") || state === "Stopped by you" || (state === "Unavailable" && !resync)) {
+      return "Prompt: " + state;
+    }
+    return "";
+  }
+
+  function update(snapshot, awaitingMode = false) {
+    const next = new Map();
+    toolClocks = [];
+    function add(turn, id, kind, text, state, past, data) {
+      // A reply whose whole text was withheld has nothing to show. Its
+      // block completing says nothing about the turn.
+      if (kind === "text" && state === "complete" && !text) return;
+      const key = JSON.stringify([turn.id, id, kind]);
+      const view = rows.get(key) || (kind === "note" ? turnsUI.note() :
+        kind === "tool_use" || kind === "tool_group" ? tool() : message(kind));
+      next.set(key, {view, kind, text, past, data, state: state === "interrupted" && turn.cut || outcome(state, kind, snapshot.resync)});
+    }
+    running = [];
+    if (!snapshot.available || snapshot.resync) {
+      for (const c of [...outgoing, ...clocks.values()]) c.lost = true;
+      known = null;
+    } else {
+      match(snapshot.turns || [], snapshot.earlier || 0);
+    }
+    if (snapshot.available) {
+      for (const [at, turn] of (snapshot.turns || []).entries()) {
+        const past = at < (snapshot.earlier || 0);
+        if (!turn.fromMarshal) add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
+        for (const block of turn.blocks || []) {
+          if (turnsUI && ["note", "tool_group", "tool_use"].includes(block.kind)) {
+            const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
+            add(turn, block.id, block.kind, turnsUI.summary(block), block.state, past, data);
+          } else if (block.kind === "text" || block.kind === "tool_use") {
+            add(turn, block.id, block.kind, block.text, block.state, past, block);
+          }
+        }
+        if (turn.cut && turn.advice) {
+          const key = JSON.stringify([turn.id, null, "cut"]);
+          next.set(key, {view: rows.get(key) || clock(), kind: "time", text: turn.advice, state: ""});
+        }
+        const local = timing(turn, snapshot.resync);
+        const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;
+        if (time) {
+          const key = JSON.stringify([turn.id, null, "time"]);
+          const view = rows.get(key) || clock();
+          next.set(key, {view, kind: "time", text: time.text || "", state: time.state});
+          if (time.state) running.push({key, view, at: time.at, suffix: time.suffix});
+        }
+        if (turn.after) {
+          const key = JSON.stringify([turn.id, null, "after"]);
+          next.set(key, {view: rows.get(key) || divide(), kind: "after", text: turn.after, state: ""});
+        }
+      }
+    }
+
+    track();
+    if (!snapshot.available) following = true;
+    // Anchor to a surviving row before changing heights or evicting history.
+    const follow = following;
+    let anchor, top;
+    if (!follow) {
+      const edge = viewport.getBoundingClientRect().top;
+      for (const {view} of next.values()) {
+        if (view.row.parentNode !== list) continue;
+        const rect = view.row.getBoundingClientRect();
+        if (rect.bottom > edge) {
+          anchor = view.row;
+          top = rect.top - edge;
+          break;
+        }
+      }
+    }
+
+    const warnings = [];
+    if (snapshot.resync) warnings.push("Conversation has a gap. Updates unavailable.");
+    else if (!snapshot.available && !awaitingMode) warnings.push("Conversation unavailable.");
+    if (snapshot.truncated) warnings.push("Some content was omitted.");
+    if (snapshot.note) warnings.push(snapshot.note);
+    label(notice, warnings.join(" "));
+
+    for (const [key, {row}] of rows) {
+      if (next.has(key)) continue;
+      if (row.contains(document.activeElement)) viewport.focus({preventScroll: true});
+      row.remove();
+      rows.delete(key);
+    }
+    let cursor = list.firstChild;
+    const announcements = [];
+    const announced = new Map();
+    let busy = false, caret, ring;
+    for (const [key, {view, kind, text, state, past, data}] of next) {
+      if (state === "Streaming" || state === "Running" || state === "Queued") busy = true;
+      const existed = rows.has(key);
+      const prevText = existed ? view.text() : "";
+      const prevSpoken = spoken.get(key);
+      if (kind !== "time" || !state) view.render(text, state, whole && existed, data);
+      if (whole && !existed && !past && moves(view.row)) appear(view.row);
+      if (state === "Streaming") caret = view.row;
+      if (state === "Running" && kind === "tool_use") ring = view.row;
+      if (cursor !== view.row) list.insertBefore(view.row, cursor);
+      cursor = view.row.nextSibling;
+      rows.set(key, view);
+      const msg = announcement(kind, text, state, snapshot.resync);
+      if (msg && past && !existed) remember(key, state);
+      else if (msg) {
+        if (prevSpoken !== state || (existed && kind !== "prompt" && prevText !== text)) {
+          announcements.push(msg);
+          announced.set(key, state);
+          remember(key, state);
+        }
+      } else if (state === "Streaming" || state === "Queued" || (kind === "prompt" && state === "Running")) {
+        spoken.delete(key);
+      }
+    }
+    tick();
+    lead([caret, ring].filter(Boolean));
+    whole = !!snapshot.available && !snapshot.resync;
+    if (busy !== wasBusy) {
+      wasBusy = busy;
+      list.setAttribute("aria-busy", String(busy));
+    }
+    if (announcements.length) {
+      const text = announcements.join(". ");
+      live.textContent = live.textContent === text ? text + "\u00A0" : text;
+      voiced = announced;
+    } else {
+      // Clear a statement whose row was removed or silently invalidated,
+      // such as by a gap or disconnect. Replays leave it untouched.
+      for (const [key, state] of voiced) {
+        if (next.get(key)?.state !== state) {
+          if (live.textContent) live.textContent = "";
+          voiced = new Map();
+          break;
+        }
+      }
+    }
+    if (find) find.update(snapshot, next);
+    else if (turnsUI && !disposed) pendingFind = {snapshot, next};
+    if (follow) {
+      pin();
+    } else {
+      if (anchor) {
+        viewport.scrollTop += anchor.getBoundingClientRect().top - viewport.getBoundingClientRect().top - top;
+      }
+      lastTop = viewport.scrollTop;
+      syncJump();
+    }
+  }
+
+  return {element, update, sent, lost, dispose};
+}

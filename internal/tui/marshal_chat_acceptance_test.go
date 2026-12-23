@@ -119,11 +119,11 @@ func TestManualChatReopeningPreservesPublishedDraft(t *testing.T) {
 	}
 }
 
-// A real chat launch of every provider, with and without saved intake, carries
-// no opening turn in its argv or in the saved chat record; the protocol and
+// A chat launch of every provider that can be the Marshal, with and without
+// saved intake, carries no opening turn in its argv or in the saved chat record; the protocol and
 // the intake reach the model through the hidden channel only.
 func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
-	for _, provider := range []string{"codex", "claude", "opencode", "antigravity"} {
+	for _, provider := range []string{"codex", "claude", "opencode"} { // agy takes no launch options
 		for _, saved := range []bool{false, true} {
 			t.Run(provider+map[bool]string{false: "/fresh", true: "/saved"}[saved], func(t *testing.T) {
 				w := recoveryChatWorkspace(t)
@@ -143,48 +143,23 @@ func TestMarshalNativeLaunchDeliversIntakeCueAllProviders(t *testing.T) {
 				// read-only flags without OS isolation; the default edition
 				// starts it under its own permission modes.
 				if provider == "opencode" {
-					w.tmuxMu.Lock()
-					started := w.tmuxActiveWins["marshal-chat"] != nil
-					w.tmuxMu.Unlock()
+					started := w.nativeChatActive()
 					if launchErr == nil || !strings.Contains(launchErr.Error(), "OpenCode cannot be the Marshal") || started {
 						t.Fatalf("unsafe launch: %v", launchErr)
 					}
 					return
 				}
-				if provider == "antigravity" && !editionExtreme {
-					if _, ok := probeMarshalOSSandbox(t.Context()); !ok {
-						if cause := marshalStartCause(launchErr); cause == nil || !strings.Contains(cause.Error(), "falling back to scoped tool-only read") {
-							t.Fatalf("launch without OS confinement: %v (%v)", launchErr, cause)
-						}
-						return
-					}
-				}
 				if launchErr != nil {
 					t.Fatalf("launch: %v (%v)", launchErr, marshalStartCause(launchErr))
 				}
-				w.tmuxMu.Lock()
-				a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-				w.tmuxMu.Unlock()
-				if a == nil {
-					t.Fatal("no Marshal launch")
-				}
-				if turn := openingTurnArg(a.args); turn != "" {
-					t.Fatalf("%s launch carried an opening turn %q: %q", provider, turn, a.args)
+				args := launchedMarshalArgs(t, w)
+				if turn := openingTurnArg(args); turn != "" {
+					t.Fatalf("%s launch carried an opening turn %q: %q", provider, turn, args)
 				}
 				if record := loadChatBinding(w.providerRoot()); openingTurnArg(record.Args) != "" {
 					t.Fatalf("%s saved chat record carries an opening turn: %q", provider, record.Args)
 				}
-				hidden := strings.Join(a.args, "\n")
-				if provider == "antigravity" {
-					if a.briefingDir == nil {
-						t.Fatal("no hidden briefing directory")
-					}
-					data, err := os.ReadFile(a.briefingDir.file())
-					if err != nil {
-						t.Fatal(err)
-					}
-					hidden = string(data)
-				}
+				hidden := strings.Join(args, "\n")
 				if !strings.Contains(hidden, strings.TrimSpace(protocol)) || !strings.Contains(hidden, "How the chat opens") || strings.Contains(hidden, `"Hello."`) {
 					t.Fatal("hidden protocol lost in native launch")
 				}
@@ -209,79 +184,65 @@ func TestMarshalNativeLaunchConfiguresMarshalMCPOnce(t *testing.T) {
 			if _, err := w.runNativeAgent(t.Context(), provider, nil, protocol); err != nil {
 				t.Fatal(err)
 			}
-			w.tmuxMu.Lock()
-			a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-			w.tmuxMu.Unlock()
-			if a == nil {
-				t.Fatal("no Marshal launch")
-			}
-			joined := strings.Join(a.args, "\n")
+			args := launchedMarshalArgs(t, w)
+			joined := strings.Join(args, "\n")
 			switch provider {
 			case "codex":
 				if n := strings.Count(joined, "mcp_servers.marshal.command="); n != 1 {
-					t.Fatalf("Marshal MCP server configured %d times: %v", n, a.args)
+					t.Fatalf("Marshal MCP server configured %d times: %v", n, args)
 				}
 			case "claude":
 				n := 0
-				for _, arg := range a.args {
+				for _, arg := range args {
 					if arg == "--mcp-config" {
 						n++
 					}
 				}
 				if n != 1 {
-					t.Fatalf("Marshal MCP config passed %d times: %v", n, a.args)
+					t.Fatalf("Marshal MCP config passed %d times: %v", n, args)
 				}
 			}
 		})
 	}
 }
 
-// A Marshal launch that resumes a saved chat in the tmux dock, directly or
-// after the native chat falls back to it, carries no opening cue: the saved
-// conversation already has its history and must not get a fresh turn.
+// A Marshal launch that resumes a saved chat carries no opening cue: the
+// saved conversation already has its history and must not get a fresh turn.
 func TestMarshalNativeLaunchResumedChatHasNoCue(t *testing.T) {
-	for _, tc := range []struct {
-		provider string
-		native   bool
-	}{{"codex", false}, {"codex", true}, {"claude", false}} {
-		t.Run(tc.provider+map[bool]string{false: "/tmux", true: "/native-fallback"}[tc.native], func(t *testing.T) {
+	for _, provider := range []string{"codex", "claude"} {
+		t.Run(provider, func(t *testing.T) {
 			w := recoveryChatWorkspace(t)
 			stubRoleModels(t, w, "codex", "claude")
+			started := drawnChats(t, w)
 			t.Setenv("CLAUDE_CONFIG_DIR", t.TempDir())
 			root := w.providerRoot()
-			if tc.native {
-				if err := saveChatView(root, "native"); err != nil {
-					t.Fatal(err)
-				}
-			}
 			setLaunchActiveRun(root, true) // a fresh opening here is Continue.
 			t.Cleanup(func() { setLaunchActiveRun(root, false) })
-			if err := saveChatBinding(root, chatBinding{Provider: tc.provider, SessionID: "saved-conversation"}); err != nil {
+			if err := saveChatBinding(root, chatBinding{Provider: provider, SessionID: "saved-conversation"}); err != nil {
 				t.Fatal(err)
 			}
 			protocol, err := marshalRoleBriefing([]string{"codex"}, marshal.DefaultSettings())
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, err := w.runNativeAgent(t.Context(), tc.provider, nil, protocol); err != nil {
+			if _, err := w.runNativeAgent(t.Context(), provider, nil, protocol); err != nil {
 				t.Fatal(err)
 			}
-			w.tmuxMu.Lock()
-			a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-			w.tmuxMu.Unlock()
-			if a == nil || len(a.args) == 0 {
-				t.Fatal("no Marshal launch")
+			chats := started()
+			if len(chats) != 1 || chats[0].session.SessionID != "saved-conversation" {
+				t.Fatalf("saved chat not resumed: %d chats", len(chats))
 			}
-			if !strings.HasPrefix(strings.Join(a.args, "\x00"), strings.Join(marshalResumeArgs(tc.provider, "saved-conversation"), "\x00")) {
-				t.Fatalf("saved chat not resumed: %q", a.args)
-			}
-			for _, arg := range a.args {
+			args := chats[0].session.Args
+			for _, arg := range args {
 				if arg == marshalKickoff || arg == marshalKickoffContinue {
-					t.Fatalf("resumed chat carried a cue %q: %q", arg, a.args)
+					t.Fatalf("resumed chat carried a cue %q: %q", arg, args)
 				}
 			}
-			if last := a.args[len(a.args)-1]; last == "--" {
-				t.Fatalf("resumed chat ends with a dangling separator: %q", a.args)
+			if len(args) > 0 && args[len(args)-1] == "--" {
+				t.Fatalf("resumed chat ends with a dangling separator: %q", args)
+			}
+			if sent := chats[0].sentTurns(); len(sent) != 0 {
+				t.Fatalf("resumed chat was sent %q", sent)
 			}
 		})
 	}

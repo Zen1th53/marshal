@@ -42,3 +42,12 @@ func TestRunPassesHostWorkerEnv(t *testing.T) {
 		t.Fatal("governed edition environment changed")
 	}
 }
+
+// The worker starts with the rules against commands as root, in both editions.
+func TestRunRefusesRootCommands(t *testing.T) {
+	runner := &envCaptureRunner{}
+	_, _ = NewWithRequiredVersion("opencode", runner, "", "").Run(t.Context(), adapter.Request{TaskID: "task", Title: "fix", Worktree: t.TempDir()})
+	if !strings.Contains(strings.Join(runner.env, "\n"), `"sudo *":"deny"`) {
+		t.Fatal("the worker's configuration does not refuse sudo")
+	}
+}

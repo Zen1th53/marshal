@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -27,6 +28,10 @@ func (w *Workspace) boardWithLiveReviews(p *MarshalPanel) model.Board {
 			b.CheckFailed = map[string]bool{}
 		}
 		b.CheckFailed[t.PlanTaskID] = true
+	}
+	if b.Run.State == marshal.Merging && !w.mergeRunning(p, p.run, boardNow()) {
+		// The record keeps "merging" after a merge has ended (settleRunState).
+		b.Run.State = marshal.Dispatching
 	}
 	return b
 }
@@ -108,11 +113,15 @@ func (p vitalsLeft) text() string {
 	return ""
 }
 
-var compactLimitReason = strings.NewReplacer(" to Claude", "", "OpenCode ", "", "limit read", "read", "limits reported", "report")
+var compactLimitReason = strings.NewReplacer("limits not reported", "no limits", " to Claude", "", "OpenCode ", "", "limit read", "read", "limits reported", "report")
 
 // vitalsQuota is the display reading shared by the vitals row and launch picker.
 func (v boardVisual) vitalsQuota(provider string) (usage.Quota, bool) {
 	q, found := quotaForDisplay(v.vitals.quotas, provider, v.now)
+	if found && provider == "codex" {
+		// Signed out is the reason that its limits cannot be read.
+		q = quotaAfterCodexAuth(q, v.vitals.models.Checks[provider], v.now)
+	}
 	return providerRowQuota(q, v.vitals.models.providerRowModel(provider)), found
 }
 
@@ -144,7 +153,7 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 		}
 		mk := v.mark(p, glyphColor)
 		account := ""
-		if label := codexAccountName(q.Label); label != "" {
+		if label := codexAccountName(q.Label); label != "" && severalAccounts(v.vitals.quotas, p) {
 			account = " " + label
 		}
 		compact := mk + v.fg("dim", strings.TrimSpace(account))
@@ -384,6 +393,37 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 	}
 	for !fits() && reduce() {
 	}
+	// A wide part that gave way last can leave more room than was missing:
+	// what still fits comes back, the most telling first.
+	giveBack := func(set, undo func()) {
+		if set(); !fits() {
+			undo()
+		}
+	}
+	// Providers grow together, so that each reads like the others.
+	grow := func(unavail bool, from, to int) {
+		before := slices.Clone(left)
+		giveBack(func() {
+			for i := range left {
+				if left[i].unavail == unavail && left[i].state == from {
+					left[i].state = to
+				}
+			}
+		}, func() { copy(left, before) })
+	}
+	grow(false, 3, 2)
+	for _, dropped := range []*bool{&dropRam, &dropDisk} {
+		if *dropped {
+			giveBack(func() { *dropped = false }, func() { *dropped = true })
+		}
+	}
+	grow(true, 3, 2)
+	if dropTemp {
+		giveBack(func() { dropTemp = false }, func() { dropTemp = true })
+	}
+	grow(false, 2, 1)
+	grow(false, 1, 0)
+	grow(true, 2, 0)
 
 	leftStr := joinLeft()
 	segs := rightSegs()

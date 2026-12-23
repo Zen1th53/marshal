@@ -16,9 +16,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
@@ -48,6 +51,9 @@ const (
 	EventError EventKind = "error"
 	// EventExit reports that the provider process ended.
 	EventExit EventKind = "exit"
+	// EventHandOver is a line of Marshal's own in a kept conversation: from here
+	// on another provider, or another session of the same one, goes on with it.
+	EventHandOver EventKind = "hand_over"
 )
 
 // Event is one structured conversation event. Text fields are provider
@@ -63,7 +69,85 @@ type Event struct {
 	ToolName  string
 	ToolInput string // bounded, single-line summary of the tool input
 	IsError   bool
+	At        time.Time // when it happened, on an event read from a journal; else zero
 	CostUSD   *float64
+	// Usage is what the turn used, on the result of a transport without a
+	// session driver. A driver has it in its Observation.
+	Usage *Usage
+	EventRecord
+}
+
+// EventRecord is what an event says only for the record of the conversation. Its
+// texts are not masked, so nothing shows them before the record has done that.
+type EventRecord struct {
+	// Note names an EventError that is no failure: Text has its words.
+	Note string
+	// Detail is the whole input of a tool call, in one line.
+	Detail string
+	// Output is the end of what a tool call printed. OutputCut says that there
+	// was more before it.
+	Output    string
+	OutputCut bool
+	// Quiet is of a call that only looks at something: QuietRead or QuietSearch.
+	Quiet string
+	// Answered is the model that answered, on an EventResult. Empty is not known.
+	Answered string
+}
+
+// The values of EventRecord.Quiet.
+const (
+	QuietRead   = "read"
+	QuietSearch = "search"
+)
+
+// The values of EventRecord.Note.
+const (
+	NoteModel   = "model"
+	NoteWarning = "warning"
+	NoteRetry   = "retry"
+	// NoteCompacted can be on a tool call too: the provider makes it to shorten
+	// the conversation.
+	NoteCompacted = "compacted"
+	// NoteHelper is the report of a helper that worked in the background.
+	NoteHelper = "helper"
+)
+
+const (
+	recordDetail = 16 << 10 // characters
+	recordOutput = 64 << 10 // bytes
+)
+
+// CallRecord is the record of a tool call with this input.
+func CallRecord(input json.RawMessage) EventRecord {
+	return EventRecord{Detail: Summarize(input, recordDetail)}
+}
+
+// LineRecord is the record of a tool call that one line of text describes.
+func LineRecord(text string) EventRecord { return EventRecord{Detail: OneLine(text, recordDetail)} }
+
+// OutputRecord is the record of what a tool call printed. A long output begins
+// at the start of a line, so that no value is cut in half.
+func OutputRecord(text string) EventRecord {
+	text = strings.ToValidUTF8(text, "")
+	if len(text) <= recordOutput {
+		return EventRecord{Output: text}
+	}
+	text = text[len(text)-recordOutput:]
+	_, text, _ = strings.Cut(text, "\n") // one endless line is not kept
+	return EventRecord{Output: text, OutputCut: true}
+}
+
+// DiffBytes is how much of a diff is kept.
+const DiffBytes = 256 << 10
+
+// DiffRecord is the record of a diff. A long one ends after a whole line.
+func DiffRecord(diff string) EventRecord {
+	diff = strings.ToValidUTF8(diff, "")
+	if len(diff) <= DiffBytes {
+		return EventRecord{Output: diff}
+	}
+	diff = diff[:DiffBytes]
+	return EventRecord{Output: diff[:strings.LastIndexByte(diff, '\n')+1], OutputCut: true}
 }
 
 // PermissionAsk is a provider asking whether a tool call may run. ID is
@@ -80,6 +164,35 @@ type PermissionAsk struct {
 type Decision struct {
 	Allow   bool
 	Message string // shown to the model on deny
+	// Words are what the owner wrote with a No, without Marshal's own words
+	// around them. Empty when the owner wrote nothing.
+	Words string
+	// Answers are the owner's answers to a question, by the text of each. Only
+	// an allowed request has them.
+	Answers map[string]string
+}
+
+// DeniedInInbox tells the model of a No of the owner. The owner's words may
+// follow it, after DeniedReason.
+const (
+	DeniedInInbox = "Denied by the operator in the MARSHAL inbox."
+	DeniedReason  = " Reason: "
+)
+
+// RefusedByMarshal begins the message of a request that the owner allowed and
+// Marshal's rules refused.
+const RefusedByMarshal = "Marshal refused this request: "
+
+// OwnerWords gives the part of a No's message that the owner wrote.
+func OwnerWords(message string) string {
+	message = strings.TrimSpace(message)
+	if strings.HasPrefix(message, RefusedByMarshal) {
+		return ""
+	}
+	if after, ok := strings.CutPrefix(message, DeniedInInbox); ok {
+		message = strings.TrimPrefix(after, DeniedReason)
+	}
+	return strings.TrimSpace(message)
 }
 
 // Session is how a transport launches its provider. Args are the provider's
@@ -113,8 +226,8 @@ type Transport interface {
 }
 
 // ErrUnqualified refuses a provider (or a provider version) whose structured
-// mode is not qualified. The caller falls back to the tmux-docked chat.
-var ErrUnqualified = errors.New("structured chat transport is not qualified")
+// mode is not qualified. The chat is then not started and says why.
+var ErrUnqualified = errors.New("Marshal cannot use this chat")
 
 // Process is one running provider process with piped stdio.
 type Process interface {
@@ -135,18 +248,23 @@ type Runner interface {
 type ExecRunner struct{}
 
 type execProcess struct {
-	cmd         *exec.Cmd
-	cleanup     func()
+	session     *processgroup.Session
 	stdin       io.WriteCloser
-	stdout      io.Reader
+	stdout      *processOutput
 	diagnostics boundedDiagnostics
+	reaped      chan struct{}
 }
 
 func (p *execProcess) Stdin() io.WriteCloser { return p.stdin }
 func (p *execProcess) Stdout() io.Reader     { return p.stdout }
+
+// Wait returns the outcome of the process. The process is reaped without it, and
+// it leaves the output open: what was written before the end can still be read.
 func (p *execProcess) Wait() error {
-	defer p.cleanup()
-	if err := p.cmd.Wait(); err != nil {
+	<-p.reaped
+	// A tool left behind can still hold the error output of a process that ended
+	// well.
+	if err := p.session.Wait(); err != nil && !errors.Is(err, exec.ErrWaitDelay) {
 		if detail := LastDiagnosticLine(p.diagnostics.String()); detail != "" {
 			return fmt.Errorf("%w: %s", err, detail)
 		}
@@ -154,17 +272,105 @@ func (p *execProcess) Wait() error {
 	}
 	return nil
 }
-func (p *execProcess) Kill() error {
-	if p.cmd.Process == nil {
-		return nil
+
+// Diagnostics is the end of the error output. It is complete after Wait.
+func (p *execProcess) Diagnostics() string {
+	select {
+	case <-p.reaped:
+		return p.diagnostics.String()
+	default:
+		return "" // still being written
 	}
-	return p.cmd.Cancel()
 }
+
+// Kill stops the process and everything it started. It does not wait for the
+// end: a caller may hold what the reader of the output needs.
+func (p *execProcess) Kill() error {
+	go func() { _ = p.session.Stop() }()
+	return nil
+}
+
+const (
+	// outputQuiet is how long the output of an ended process may stay silent
+	// before it counts as finished.
+	outputQuiet = 200 * time.Millisecond
+	// outputSettle is how long after the end the reader still waits that long.
+	// Later it takes little more than what is already there, which a slow reader
+	// must still get in full.
+	outputSettle = 5 * time.Second
+	outputRest   = 50 * time.Millisecond
+	// outputLate bounds what is read after the end. It is more than a pipe
+	// holds, so everything the process itself wrote fits.
+	outputLate = 1 << 20
+)
+
+// processOutput reads the output of a process to its end. A tool that the
+// process left behind can hold the pipe open for ever; then the output ends
+// with the process. It has one reader.
+type processOutput struct {
+	file  *os.File
+	ended atomic.Pointer[time.Time]
+	late  int
+	eof   bool
+}
+
+// finish says that the process has ended.
+func (o *processOutput) finish() {
+	now := time.Now()
+	o.ended.Store(&now)
+	_ = o.file.SetReadDeadline(now.Add(outputQuiet))
+}
+
+func (o *processOutput) Read(p []byte) (int, error) {
+	if o.eof {
+		return 0, io.EOF
+	}
+	// The time may have run out while the reader was busy elsewhere, with
+	// output still waiting. Only a full quiet period of its own ends a read.
+	for retried := false; ; retried = true {
+		n, err := o.file.Read(p)
+		if ended := o.ended.Load(); ended != nil {
+			o.late += n
+			if errors.Is(err, os.ErrDeadlineExceeded) && !retried {
+				quiet := outputQuiet
+				if time.Since(*ended) > outputSettle {
+					quiet = outputRest
+				}
+				_ = o.file.SetReadDeadline(time.Now().Add(quiet))
+				continue
+			}
+			if errors.Is(err, os.ErrDeadlineExceeded) || o.late > outputLate {
+				err = io.EOF
+			}
+		}
+		if err == io.EOF {
+			o.eof = true
+			_ = o.file.Close()
+			if n > 0 {
+				err = nil
+			}
+		}
+		return n, err
+	}
+}
+
+func (o *processOutput) Close() error { return o.file.Close() }
+
+// nodeError is the line on which Node names an error.
+var nodeError = regexp.MustCompile(`^(Uncaught )?\w*Error\b.*:`)
 
 // LastDiagnosticLine returns the last substantive line of provider stderr
 // or a dead pane capture, with joined terminal wraps supplied by the caller.
 func LastDiagnosticLine(output string) string {
 	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if strings.HasPrefix(strings.TrimSpace(lines[len(lines)-1]), "Node.js v") {
+		// Node ends with its version, below the stack of the error.
+		for i := len(lines) - 2; i >= 0; i-- {
+			if line := strings.TrimSpace(lines[i]); nodeError.MatchString(line) {
+				return line
+			}
+		}
+	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
 		if line != "" && !strings.HasPrefix(line, "Pane is dead (") {
@@ -199,39 +405,37 @@ func (ExecRunner) Start(ctx context.Context, binary, dir string, args, env []str
 	if err != nil {
 		return nil, err
 	}
-	releaseParent, err := processgroup.WrapParent(cmd, true)
+	stdin, err := cmd.StdinPipe()
 	if err != nil {
 		cleanup()
 		return nil, err
 	}
-	cleanupLaunch := cleanup
-	cleanup = func() {
-		releaseParent()
-		cleanupLaunch()
-	}
-	started := false
-	defer func() {
-		if !started {
-			cleanup()
-		}
-	}()
-	stdin, err := cmd.StdinPipe()
+	output, childOutput, err := os.Pipe()
 	if err != nil {
+		_ = stdin.Close()
+		cleanup()
 		return nil, err
 	}
-	stdout, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
+	cmd.Stdout = childOutput
 	// Bound diagnostics and surface rejection text through events, never directly
 	// through the Board's terminal.
-	process := &execProcess{cmd: cmd, cleanup: cleanup, stdin: stdin, stdout: stdout}
+	process := &execProcess{stdin: stdin, stdout: &processOutput{file: output}, reaped: make(chan struct{})}
 	cmd.Stderr = &process.diagnostics
-	if err := cmd.Start(); err != nil {
+	process.session, err = processgroup.StartSession(cmd, processgroup.SessionOptions{Stdin: stdin})
+	_ = childOutput.Close()
+	if err != nil {
+		_ = stdin.Close()
+		_ = output.Close()
+		cleanup()
 		return nil, err
 	}
-	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
-	started = true
+	centreproc.Record(process.session.PID(), cmd.Dir, nil)
+	go func() {
+		<-process.session.Ended()
+		process.stdout.finish()
+		cleanup()
+		close(process.reaped)
+	}()
 	return process, nil
 }
 
@@ -239,23 +443,6 @@ func (ExecRunner) Output(ctx context.Context, binary string, args ...string) ([]
 	cmd := exec.CommandContext(ctx, binary, args...)
 	cmd.WaitDelay = 100 * time.Millisecond
 	return workerlaunch.Output(cmd)
-}
-
-// New returns the structured transport for a Marshal provider, or
-// ErrUnqualified when that provider has none MARSHAL qualifies yet.
-func New(provider string, runner Runner) (Transport, error) {
-	if runner == nil {
-		runner = ExecRunner{}
-	}
-	switch provider {
-	case "claude":
-		return NewClaude(runner), nil
-	case "codex":
-		return NewCodex(runner), nil
-	default:
-		// Other providers keep the explicit tmux paste fallback.
-		return nil, fmt.Errorf("%w: %s has no qualified structured chat mode; the tmux-docked chat stays in use", ErrUnqualified, provider)
-	}
 }
 
 // version is a dotted numeric version.
@@ -358,25 +545,4 @@ func OneLine(s string, limit int) string {
 		out = string(runes[:max(0, limit-1)]) + "…"
 	}
 	return out
-}
-
-// Probe qualifies a provider binary without starting a conversation, so a
-// caller can fall back before preparing anything for the structured mode.
-func Probe(ctx context.Context, provider, binary string, runner Runner) error {
-	if runner == nil {
-		runner = ExecRunner{}
-	}
-	if provider == "codex" {
-		_, err := probeCodex(ctx, binary, runner)
-		return err
-	}
-	if provider != "claude" {
-		_, err := New(provider, runner)
-		return err
-	}
-	out, err := runner.Output(ctx, binary, "--version")
-	if err != nil {
-		return fmt.Errorf("%w: claude --version: %v", ErrUnqualified, err)
-	}
-	return ClaudeRange.Qualify(string(out))
 }

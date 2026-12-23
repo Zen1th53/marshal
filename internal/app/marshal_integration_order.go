@@ -270,6 +270,7 @@ func (s *MarshalService) stageMergeCandidate(ctx context.Context, runID string, 
 		if reason, err := s.checkMergeCandidate(ctx, runID, t, in); err != nil || reason != "" {
 			return nil, reason, err
 		}
+		in.ChecksRun = len(t.Checks) > 0
 	}
 	if threeWay {
 		// Only a merged result that passes both edition builds is merged; a
@@ -415,7 +416,8 @@ const (
 // (go build ./... and go build -tags governed ./...) in a scratch checkout.
 // Only two passing builds let the merge go on (built is true). A build that
 // fails refuses with mergeBuildFailed whatever the integration head does; a
-// build that could not run refuses with mergeBuildNotRun, in words of its own.
+// build that could not run refuses with mergeBuildNotRun where
+// NotRunCheckBlocks; elsewhere the merge goes on and records it.
 // A project without a root go.mod has no edition to build: built is false and
 // nothing is refused. Cancellation is the caller's error, not a refusal.
 func (s *MarshalService) checkMergeBuild(ctx context.Context, in *marshal.MergeIntent) (built bool, refusal string, err error) {
@@ -456,6 +458,14 @@ func (s *MarshalService) checkMergeBuild(ctx context.Context, in *marshal.MergeI
 		return false, failed, nil
 	case checkoutErr != nil:
 		return false, mergeBuildNotRun + "the project could not be checked out to build it", nil
+	case len(unclear) > 0 && !marshal.NotRunCheckBlocks:
+		// The build could not run: said with the merge, never a pass.
+		in.CheckSkipped = true
+		in.ChecksNotRun = append(in.ChecksNotRun, unclear...)
+		if s.RecordActivity != nil {
+			s.RecordActivity(in.Task + ": the merged result was not built: " + strings.Join(unclear, "; "))
+		}
+		return false, "", nil
 	case len(unclear) > 0:
 		return false, mergeBuildNotRun + strings.Join(unclear, "; "), nil
 	}
@@ -534,6 +544,8 @@ func (e *MergeRefusedError) Error() string {
 }
 
 // checkMergeCandidate runs the task's current checks on the staged candidate.
+// One that fails refuses the merge; one that could not run at all refuses it
+// only where NotRunCheckBlocks.
 func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, t marshal.Task, in *marshal.MergeIntent) (string, error) {
 	if request, _ := ctx.Value(activeManualAttemptKey{}).(string); request != "" && len(t.Checks) > 0 && s.Store != nil {
 		// The Board's Activity says the merge waits on the check; the stop
@@ -555,7 +567,7 @@ func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, 
 			})
 		}
 		// The check runs in its own detached checkout of the candidate.
-		record := driver.RunCheck(checkCtx, s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout)
+		record := driver.RunCheck(s.timeChecks(checkCtx, "merge"), s.Repository, in.Candidate, c.Command, driver.DefaultCheckTimeout)
 		if record.CheckSkipped() {
 			in.CheckSkipped = true
 		}
@@ -566,6 +578,18 @@ func (s *MarshalService) checkMergeCandidate(ctx context.Context, runID string, 
 			}
 			if record.Command == "" {
 				record.Command = c.Command
+			}
+			if !marshal.NotRunCheckBlocks {
+				if line := checkNotRunLine(record); line != "" {
+					// It says nothing about the candidate: the merge goes on
+					// and records what did not run.
+					in.CheckSkipped = true
+					in.ChecksNotRun = append(in.ChecksNotRun, line)
+					if s.RecordActivity != nil {
+						s.RecordActivity(t.PlanTaskID + ": check not run at the merge: " + line)
+					}
+					continue
+				}
 			}
 			// Keep the actual shell diagnostic for missing tools, even on exit 127.
 			missingTool := record.ExitCode == checkNotACommand && record.Cut == "" && missingCheckDependency(record.Output)

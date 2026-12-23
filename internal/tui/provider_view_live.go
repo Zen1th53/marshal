@@ -17,7 +17,7 @@ import (
 
 // providerRefreshEvery is how often the open Providers view reads the
 // store again. A closed view reads nothing.
-var providerRefreshEvery = 10 * time.Second
+var providerRefreshEvery = newInterval(10 * time.Second)
 
 // providerViewSource is everything the Providers view reads and acts through.
 type providerViewSource interface {
@@ -42,7 +42,10 @@ func (p workspaceProviders) VerifyHarness(ctx context.Context, provider, model s
 	if model != "" {
 		args = append(args, model)
 	}
-	text, err := p.w.cmd.handleHarness(ctx, args)
+	text, err, handled := p.w.cmd.inHost(ctx, "/harness "+strings.Join(args, " "))
+	if !handled {
+		text, err = p.w.cmd.handleHarness(ctx, args)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -57,6 +60,9 @@ func (p workspaceProviders) VerifyHarness(ctx context.Context, provider, model s
 func (p workspaceProviders) RouteTask(ctx context.Context, task, worker string) (string, error) {
 	if p.w.cmd == nil {
 		return "", fmt.Errorf("no command handler")
+	}
+	if answer, err, handled := p.w.cmd.inHost(ctx, "/marshal reassign "+task+" "+worker); handled {
+		return answer, err
 	}
 	return p.w.cmd.handleMarshal(ctx, []string{"reassign", task, worker})
 }
@@ -199,7 +205,7 @@ func (w *Workspace) followProviders(ctx context.Context) {
 		if w.boardVisible() {
 			w.refreshProviders(ctx)
 		}
-		t := time.NewTimer(providerRefreshEvery)
+		t := time.NewTimer(providerRefreshEvery.get())
 		select {
 		case <-ctx.Done():
 			t.Stop()

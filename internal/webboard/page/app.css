@@ -225,6 +225,12 @@ input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: va
 .mode-options .ghost { flex: 1 1 148px; display: grid; align-content: start; gap: var(--space-1); padding: var(--space-3); text-align: left; }
 .mode-options .ghost span { font-size: 13px; font-weight: 400; }
 .mode-options .command-confirm { order: 1; margin: 0; }
+.mode-options .mode-locked { cursor: default; border-style: dashed; color: var(--muted); }
+.mode-options .mode-locked b { display: flex; align-items: center; gap: var(--space-1); }
+.mode-options .mode-locked .mode-soon { margin-left: auto; font-size: 12px; }
+.mode-options .mode-locked-said { order: 2; flex: 1 1 100%; margin: 0; }
+.mode-options .mode-locked-said:empty { display: none; }
+.lock-icon { width: 14px; height: 14px; flex: none; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
 
 /* Views that come in a later release: listed, dimmed, not links. */
 .later { margin-top: var(--space-4); display: flex; flex-direction: column; gap: 0; }
@@ -363,8 +369,13 @@ body.is-down main { opacity: 1; }
   #set-facts dd { margin-bottom: var(--space-3); }
   #manual-planning-controls:not([hidden]), #run-controls:not([hidden]), #run-confirm:not(:empty), #team-confirm:not(:empty) { margin-inline: var(--space-4); }
 }
-@media (prefers-reduced-motion: no-preference) {
-  .bar > span { transition: width .4s ease; }
+/* Older browsers keep the inline percentage as a static fill. */
+@supports (transform: scaleX(attr(aria-valuenow type(<number>), 0))) {
+  .bar { --bar-fill:calc(attr(aria-valuenow type(<number>), 0) / 100); }
+  .bar > span { width:100% !important; transform-origin:left; transform:scaleX(var(--bar-fill)); }
+  @media (prefers-reduced-motion: no-preference) {
+    .bar[aria-valuenow] > span { transition:transform var(--motion-panel) var(--motion-ease); }
+  }
 }
 
 .ev-pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 24em; overflow: auto; font-size: 13px; }
@@ -434,7 +445,7 @@ body.ar-full .side { display: none; }
 .aw-zoombar button {min-width:36px; min-height:32px; padding:0 8px; border:0; background:none; color:var(--text); font:13px var(--sans); border-radius:var(--radius-sm); cursor:pointer;}
 .aw-zoombar button:hover {background:var(--panel-2);}
 .aw-zoom-level {min-width:44px; text-align:center; font:11px var(--mono); color:var(--muted);}
-.aw-edge, .aw-target {transition:opacity .15s;}
+.aw-edge, .aw-target {transition:opacity var(--motion-base) var(--motion-ease);}
 .aw-filter-edges .aw-edge:not(.aw-lit), .aw-filter-edges .aw-pill:not(.aw-lit) {display:none;}
 .aw-focusing .aw-target:not(.aw-lit):not(.aw-zone), .aw-focusing .aw-edge:not(.aw-lit) {opacity:.22;}
 .aw-target.aw-chosen .aw-block, .aw-target.aw-chosen .aw-edge-pill {stroke:var(--focus); stroke-width:2.6;}
@@ -737,7 +748,7 @@ body.ar-full .side { display: none; }
 .seg.wide button { flex: 1 1 auto; min-height: var(--ctl); font-size: 13px; padding: 0 var(--space-3); }
 .seg.wide button[aria-pressed="true"] { background: var(--accent-bg); color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent-line); }
 .switch { position: relative; width: 46px; min-width: 46px; height: 26px; min-height: 26px; padding: 0; border-radius: 999px; background: var(--panel-2); border: 1px solid var(--line-2); }
-.switch .knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: transform .12s; }
+.switch .knob { position: absolute; top: 3px; left: 3px; width: 18px; height: 18px; border-radius: 50%; background: var(--muted); transition: transform var(--motion-fast) var(--motion-ease); }
 .switch[aria-checked="true"] { background: var(--accent-bg); border-color: var(--accent-line); }
 .switch[aria-checked="true"] .knob { transform: translateX(20px); background: var(--accent); }
 .switch-word { font-weight: 500; }
@@ -882,3 +893,239 @@ main { max-width: none; padding-inline: var(--space-6); }
   resize: none;
   overflow-y: auto;
 }
+
+/* == Motion ==
+   Only transform and opacity move: fast for feedback, base for what appears or changes, panel for panels.
+   With the system's Reduce motion on, movement jumps to its end and a fade lasts at most 150ms. The shorter
+   tokens only cap fades: anything that moves still needs its own guard, as console_motion_test.go checks. */
+:root { --motion-fast:120ms; --motion-base:180ms; --motion-panel:240ms; --motion-ease:ease-out; }
+@media (prefers-reduced-motion:reduce) {
+  :root { --motion-base:150ms; --motion-panel:150ms; }
+  .switch .knob { transition:none; }
+}
+/* == End of motion == */
+
+/* Console uses the Board's font stacks and browser theme choice. */
+.console-entry { display:inline-flex; align-items:center; min-height:var(--ctl); }
+#console-shell {
+  --bg:#0b0d11; --panel:#111318; --panel-2:#181a1e; --line:#24272e;
+  --control-edge:light-dark(#858994, #646973);
+  --text:#dfe5ec; --muted:#9ba0aa; --accent:#41b8ee; --warn:#edaf34;
+  --ok:#4cc38a; --bad:#ff6b70; --add-bg:#12291d; --del-bg:#331517; --ok-bg:#143021;
+  /* --line edges containers; a control's edge needs 3:1. */
+  --line-2:var(--muted);
+  --radius:6px; --radius-sm:4px; --focus:var(--accent);
+  --shadow:0 1px 0 rgba(0,0,0,.05), 0 18px 40px -18px rgba(0,0,0,.45);
+  position:relative; display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
+  background:var(--bg); color:var(--text); font:15px/1.55 var(--sans);
+  -webkit-font-smoothing:antialiased; overflow-wrap:anywhere;
+}
+[data-theme="light"] #console-shell {
+  --bg:#f5f6f8; --panel:#ffffff; --panel-2:#ffffff; --line:#dcdfe5;
+  --text:#14171c; --muted:#586070; --accent:#09608f; --warn:#8a5a00;
+  --ok:#17734a; --bad:#c0262c; --add-bg:#e4f5ea; --del-bg:#fbe6e6; --ok-bg:#e1f3e8;
+}
+#console-tasks { flex:1; min-height:0; overflow:auto; }
+#console-health { flex:1; min-height:0; overflow:auto; }
+#console-settings { flex:1; min-height:0; overflow:auto; }
+/* The menu's link and the status line editor's preview are styled shell-wide. */
+#console-shell #console-settings a { margin-left:0; }
+#console-shell #console-settings .cs-preview { display:block; padding:0; border:0; background:none; font:inherit; }
+#console-logs:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
+#console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
+#console-map #ar-review:not(:has(iframe)) { display:none; }
+#console-shell .console-scroll {
+  /* Positioned, so that words only for a screen reader scroll along and never make the page longer. */
+  position:relative; flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  display:flex; flex-direction:column;
+}
+#console-shell .console-scroll .command-confirm { flex:none; }
+#console-shell .console-column { width:100%; max-width:760px; margin:0 auto; padding:28px 20px 20px; }
+#console-shell .console-column:has(#console-thread > *) {
+  display:flex; flex-direction:column; flex:1; min-height:0;
+}
+/* Short conversations end at the card. Long ones keep the thread's
+   scroll anchor, with room to read even under a tall review. */
+#console-thread, #console-thread .console-thread { display:contents; }
+#console-thread .console-thread > * { flex:none; min-width:0; }
+#console-thread .console-thread > .ct-viewport { flex:0 1 auto; overscroll-behavior-y:auto; }
+#console-thread .ct-viewport:has(.ct-list > li) { min-height:min(6rem,24dvh); }
+#console-thread .ct-list { padding-top:0; }
+#console-thread .ct-find :is(button,input) { min-width:44px; min-height:44px; }
+/* An offline card or a run action without an Attention card still
+   follows the conversation. Keep its controls inside the preview host. */
+#console-auto:has(.auto-card:not([hidden]), .auto-return),
+#console-auto:has(.auto-card:not([hidden]), .auto-return) > .console-auto:not([hidden]) { display:contents; }
+#console-auto .console-auto > * { flex:none; }
+#console-auto :is(.auto-card,.auto-rework,.auto-mode,.auto-feedback) { order:1; }
+#console-lead { flex:none; }
+#console-auto-dock {
+  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding-inline:20px;
+}
+#console-chat[hidden] ~ #console-auto-dock, #console-auto-dock:empty { display:none; }
+/* The column already has the side padding. */
+#console-shell .console-column .ct-list { padding-inline:0; }
+#console-lead {
+  font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em;
+  text-wrap:balance; padding:12px 0 30px;
+}
+/* The Auto view opens with its own sentence. */
+#console-shell:has(#console-auto > .console-auto:not([hidden])) #console-lead { display:none; }
+#console-first, #console-attention, #console-auto { flex:none; min-width:0; }
+#console-attention:has(.ca-card) { margin-bottom:20px; }
+/* One centred column: the composer and its results line up with the text above. */
+#console-composer {
+  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 10px;
+}
+/* The status line shows the mode and the engine and opens both choices. */
+#console-shell:has(#console-status .cs-line) .console-functions > button.cf-mode,
+#console-shell:has(#console-status .cs-line) .auto-mode,
+#console-shell:has(#console-status .cs-line :is(.cs-item[data-id="engine"],.cs-alternate):not([hidden])) .console-functions > button.cf-engine { display:none; }
+/* Keep the conversation's feedback and pending recovery reachable. */
+#console-shell:has(#console-auto > .console-auto:not([hidden])) #console-composer .cc-row { display:none; }
+#console-feedback {
+  flex:none; width:100%; max-width:760px; margin:0 auto; padding-inline:20px;
+  max-height:35vh; max-height:35dvh; overflow:auto; overscroll-behavior:contain;
+}
+#console-feedback .feedback, #console-feedback #run-confirm { margin:0; }
+#console-feedback #command-failure { color:var(--bad); border-color:var(--bad); }
+#console-feedback [data-console-repeat] { display:none; }
+#console-feedback button { min-height:44px; max-width:100%; white-space:normal; }
+#console-offline, #console-shell > .notice-ghost {
+  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin-inline:auto; padding-inline:20px; color:var(--warn);
+}
+#console-retry-now { flex:none; margin-inline-start:max(20px,calc(50% - 360px)); }
+#console-dots {
+  margin:auto 0 0 auto; width:min(62%,760px); height:58%; pointer-events:none;
+  background-image:radial-gradient(var(--accent) 1px,transparent 1.3px), radial-gradient(var(--muted) 1px,transparent 1.3px);
+  background-size:6px 6px,9px 9px; background-position:0 0,3px 4px; opacity:.3;
+  mask-image:linear-gradient(to top left,#000,transparent 62%);
+}
+#console-functions { max-height:35dvh; overflow:auto; }
+#console-functions .cf-status:empty { display:none; }
+/* Leave the status line below the sheet. */
+#console-runs { --console-runs-bottom:53px; }
+.console-status-row { position:relative; display:flex; flex:none; border-top:1px solid var(--line); }
+#console-status { flex:1; min-width:0; }
+#console-open-runs, #console-more {
+  flex:none; min-width:44px; min-height:44px; padding-inline:8px; border:0; background:var(--bg);
+  color:var(--muted); font:12.5px var(--mono);
+}
+:is(#console-open-runs,#console-more):is(:hover,[aria-expanded="true"]) { color:var(--text); }
+#console-menu:not([hidden]) {
+  position:absolute; z-index:21; right:8px; bottom:calc(100% + 8px); box-sizing:border-box;
+  display:flex; flex-direction:column; align-items:stretch; width:min(280px,calc(100% - 16px)); padding:6px;
+  max-height:70dvh; overflow-y:auto; background:var(--panel-2); color:var(--text);
+  border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); font:12.5px var(--mono);
+}
+#console-shell #console-menu > :is(button,a) { margin:0; padding-inline:10px; text-align:left; font:inherit; }
+#console-menu > button { display:flex; align-items:center; border:0; background:none; }
+#console-menu > button[hidden] { display:none; }
+#console-menu > button:hover { background:color-mix(in oklab,var(--text) 7%,transparent); }
+#console-menu .command-confirm { margin:4px 10px 8px; }
+#console-advanced::before {
+  content:""; display:inline-block; width:20px; height:10px; margin-right:8px;
+  border:1px solid currentColor; border-radius:4px; box-shadow:inset 9px 0 currentColor;
+}
+#console-advanced[aria-checked="false"] { color:var(--muted); }
+#console-advanced[aria-checked="true"]::before { box-shadow:inset -9px 0 currentColor; }
+#console-edit-status, #console-advanced, #console-shell .cs-editor .cs-save button {
+  min-height:44px; padding-inline:8px; color:var(--accent); font:inherit;
+}
+#console-shell .cs-save { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+#console-shell .cs-save [role="status"] { flex-basis:100%; }
+#console-project { flex:none; padding:8px 10px; color:var(--muted); overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#console-shell a {
+  display:flex; align-items:center; margin-left:auto; padding:0 8px; min-height:44px;
+  flex:none; max-width:100%; border-radius:var(--radius-sm); transition:transform 120ms ease-out;
+}
+#console-shell a:hover { background:var(--panel-2); }
+#console-shell a:active { transform:scale(.98); }
+/* The dot of the connection pill while the page tries to reconnect. */
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-away]) .live-retry::before { animation:live-retry .6s ease-in-out infinite alternate; }
+}
+@keyframes live-retry { to { opacity:.25; } }
+#console-shell :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+@media (max-width:640px) {
+  #console-shell .console-column { padding:18px 14px 20px; }
+  #console-composer, #console-auto-dock { padding-inline:14px; }
+  #console-feedback, #console-offline, #console-shell > .notice-ghost { padding-inline:14px; }
+  #console-retry-now { margin-inline-start:14px; }
+}
+@media (prefers-reduced-motion:reduce) {
+  #console-shell a { transition:none; }
+  #console-shell a:active { transform:none; }
+}
+
+.waiting-count {
+  margin-inline-start: 6px;
+  padding: 1px 5px;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  font: 12px var(--mono);
+}
+#console-shell .waiting-count { color: var(--warn); }
+.return-note:not([hidden]) {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  justify-content: space-between;
+  padding: 8px 12px;
+  margin-bottom: 8px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 14px;
+}
+.return-note button, .retry-now {
+  flex: none;
+  color: var(--accent);
+  background: none;
+  border: 1px solid currentColor;
+  border-radius: var(--radius);
+  min-height: 36px;
+  padding-inline: 10px;
+}
+.retry-now { align-self: flex-start; margin: 4px 12px; }
+
+#console-shell .console-theme {
+  box-sizing:border-box; width:min(360px,calc(100vw - 24px)); padding:16px;
+  max-height:calc(100dvh - 24px); overflow:auto; border:1px solid var(--line);
+  border-radius:6px; color:var(--text); background:var(--panel-2); box-shadow:var(--shadow);
+}
+#console-shell .console-theme::backdrop { background:rgb(0 0 0 / .32); }
+#console-shell .console-theme h2 { margin:0; font:600 16px var(--sans); }
+#console-shell .console-theme p { color:var(--muted); font:14px/1.5 var(--sans); }
+#console-shell .console-theme button {
+  display:block; width:100%; min-height:44px; padding:6px 10px; text-align:left;
+  border:0; border-radius:4px; background:transparent; color:inherit; font:inherit;
+}
+#console-shell .console-theme button[aria-pressed=true]::after { content:"✓"; float:right; color:var(--accent); }
+#console-shell .console-theme button:hover { background:var(--bg); }
+#console-shell .console-hint {
+  position:fixed; z-index:30; pointer-events:none; padding:5px 9px;
+  max-width:min(340px,calc(100vw - 32px)); box-sizing:border-box;
+  border:1px solid var(--muted); border-radius:4px; background:var(--panel-2);
+  color:var(--text); font:13px/1.45 var(--sans); overflow-wrap:anywhere;
+}
+#console-shell .ca-card .ca-head { flex-wrap:wrap; }
+#console-shell .cs-line:has(.cs-item[aria-haspopup]:is(:hover,:focus)) + .cs-info::after { content:" · Enter"; }
+#console-shell .ca-wait { font-variant-numeric:tabular-nums; }
+@media (prefers-reduced-motion:no-preference) {
+  #console-shell { --motion-ease:cubic-bezier(.25,1,.5,1); }
+  #console-shell .console-runs:not(.cr-ghost) { animation:console-slide 240ms var(--motion-ease); }
+  #console-shell :is(.cp-dialog,.console-theme,.console-functions dialog:not(.cf-functions))[open]:not([inert]) {
+    animation:console-open 120ms var(--motion-ease);
+  }
+  #console-shell :is(.cp-menu,.cp-menu-said):not([hidden]) { animation:console-fade 100ms ease-out; }
+  #console-shell :is(.console-hint,.ct-time,.cp-doing:not([hidden])) { animation:console-fade 120ms ease-out; }
+  #console-shell .ct-icon::before, #console-shell .ct-icon::after { transition:opacity 150ms ease-out; }
+  #console-shell .cs-info:not([hidden]) { animation:console-fade 120ms 500ms backwards; }
+  #console-shell[data-quick-hint=true] .cs-info:not([hidden]) { animation-delay:0ms; }
+  :root:has(#console-shell:not([hidden]))::view-transition-old(root),
+  :root:has(#console-shell:not([hidden]))::view-transition-new(root) { animation-duration:180ms; }
+}
+@keyframes console-slide { from { transform:translateY(100%); } }
+@keyframes console-open { from { opacity:0; transform:scale(.98); } }
+@keyframes console-fade { from { opacity:0; } }

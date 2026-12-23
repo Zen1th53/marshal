@@ -14,11 +14,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/model"
 )
 
-// WorkerBeat is one governed worker attempt this process is running for a
-// Marshal task, as its own heartbeats report it. Started is when the
+// WorkerBeat is one worker attempt this process is running for a Marshal
+// task. A governed worker's own heartbeats report it; a native one is a child
+// of this process and is reported while it has not ended. Started is when the
 // attempt was dispatched; Beat is the latest sign of life: the worker
 // process's last heartbeat, or Started before its first one.
 type WorkerBeat struct {
@@ -58,7 +58,8 @@ const RunNoticeModelWait = "model_wait"
 // WorkerLiveness is what Marshal can verify of one task's worker attempt.
 // Process comes from the attempt's own heartbeats and end, Turn from the
 // provider's stream events; neither is inferred from silence. LastAction is
-// one of a fixed set of words, never provider output.
+// one of a fixed set of words, never provider output; LaneActivity is what the
+// worker's masked output says, and only of a live process.
 type WorkerLiveness struct {
 	TaskID         string     `json:"task"`
 	AttemptID      string     `json:"attemptId,omitempty"`
@@ -69,12 +70,14 @@ type WorkerLiveness struct {
 	ModelWaitSince *time.Time `json:"modelWaitSince,omitempty"`
 	Stale          bool       `json:"stale"`
 	Note           string     `json:"note,omitempty"`
+	marshal.LaneActivity
 }
 
 // workerAttempt is the registry's record of one attempt.
 type workerAttempt struct {
 	WorkerBeat
 	attemptID  string
+	output     *workerOutputLog // nil when its output is not followed
 	beaten     bool
 	turn       string
 	lastAction string
@@ -86,15 +89,17 @@ type workerAttempt struct {
 	exitedAt   time.Time
 }
 
-// workerBeatRegistry holds the governed worker attempts in flight. Governed
-// workers run as headless processes with no tmux window, so this is the
-// only place the Board can learn that one is alive. Ended attempts are kept
+// workerBeatRegistry holds the worker attempts in flight. A worker may have no
+// window, so this is the only place the Board can learn that one is alive. Ended attempts are kept
 // briefly, without their context, so their exit can be shown.
 type workerBeatRegistry struct {
 	mu    sync.Mutex
 	next  uint64
 	beats map[uint64]*workerAttempt
 	ended []*workerAttempt
+	// results holds the last ended worker of each task for as long as its
+	// result stands (worker_results.go).
+	results map[workerResultKey]*endedWorker
 	// now is the liveness clock; nil is the wall clock (a test moves it).
 	now func() time.Time
 }
@@ -119,18 +124,20 @@ type workerBeatHandle struct {
 	id       uint64
 }
 
-// trackWorker records a governed worker attempt for runID's plan task until
-// the returned function is called. The returned context carries the attempt,
-// so the worker process's heartbeats renew its Beat (beatWorkerRequest).
+// trackWorker records a worker attempt for runID's plan task until the
+// returned function is called. The returned context carries the attempt, so
+// the worker process's heartbeats renew its Beat (beatWorkerRequest). An
+// attempt that already has an ID in ctx keeps it.
 func (r *Runtime) trackWorker(ctx context.Context, runID, taskID, worker string) (context.Context, func()) {
 	if r == nil || runID == "" || taskID == "" {
 		return ctx, func() {}
 	}
 	g := &r.workerBeats
-	attemptID, err := model.NewID("ATTEMPT-")
-	if err != nil {
-		attemptID = ""
+	attemptID := workerAttemptID(ctx)
+	if attemptID == "" {
+		attemptID, _ = newWorkerAttemptID()
 	}
+	output := r.workerOutput(attemptID, false)
 	g.mu.Lock()
 	now := g.clock()
 	if g.beats == nil {
@@ -138,7 +145,8 @@ func (r *Runtime) trackWorker(ctx context.Context, runID, taskID, worker string)
 	}
 	g.next++
 	id := g.next
-	g.beats[id] = &workerAttempt{WorkerBeat: WorkerBeat{RunID: runID, TaskID: taskID, Worker: worker, Started: now, Beat: now}, attemptID: attemptID, lastAction: "dispatched", lastSignal: now}
+	delete(g.results, workerResultKey{runID, taskID})
+	g.beats[id] = &workerAttempt{WorkerBeat: WorkerBeat{RunID: runID, TaskID: taskID, Worker: worker, Started: now, Beat: now}, attemptID: attemptID, output: output, lastAction: "dispatched", lastSignal: now}
 	g.mu.Unlock()
 	var once sync.Once
 	return context.WithValue(ctx, workerBeatKey{}, workerBeatHandle{g, id}), func() {
@@ -148,6 +156,7 @@ func (r *Runtime) trackWorker(ctx context.Context, runID, taskID, worker string)
 				delete(g.beats, id)
 				a.exitedAt, a.waitSince, a.turn, a.lastAction = g.clock(), time.Time{}, TurnGone, "exited"
 				g.ended = append(g.ended, a)
+				g.keepResultLocked(id, a)
 			}
 			g.pruneLocked()
 			g.mu.Unlock()
@@ -271,7 +280,7 @@ func beatWorkerRequest(ctx context.Context, request *adapter.Request) {
 	}
 }
 
-// WorkerBeats lists the governed worker attempts in flight for runID, in
+// WorkerBeats lists the worker attempts in flight for runID, in
 // task order.
 func (r *Runtime) WorkerBeats(runID string) []WorkerBeat {
 	if r == nil {
@@ -313,6 +322,9 @@ func (a *workerAttempt) liveness(now time.Time) WorkerLiveness {
 		return l
 	}
 	l.Process = ProcessLive
+	if a.output != nil {
+		l.LaneActivity = a.output.activity.Now(now)
+	}
 	if a.turn != "" {
 		l.Turn = a.turn
 	}
@@ -361,7 +373,8 @@ func (r *Runtime) WorkerLiveness(runID string) []WorkerLiveness {
 // RunLiveness is the liveness of every task of run that a worker holds or
 // held, one row per task: its latest attempt. A dispatched task whose
 // attempt this process does not hold (Marshal restarted, or the process
-// evidence was lost) is unverifiable, never exited.
+// evidence was lost) is unverifiable, never exited. A worker that ended stays
+// exited until its hand-in is read, however long that takes.
 func (r *Runtime) RunLiveness(runID string, run marshal.Run) []WorkerLiveness {
 	latest := map[string]WorkerLiveness{}
 	live := map[string]bool{}
@@ -370,6 +383,12 @@ func (r *Runtime) RunLiveness(runID string, run marshal.Run) []WorkerLiveness {
 		if l.Process != ProcessExited || !live[l.TaskID] {
 			latest[l.TaskID] = l
 			live[l.TaskID] = live[l.TaskID] || l.Process != ProcessExited
+		}
+	}
+	for _, w := range r.WorkerResults(runID, run) {
+		if _, known := latest[w.TaskID]; !known && !w.Read {
+			ended := w.Ended
+			latest[w.TaskID] = WorkerLiveness{TaskID: w.TaskID, AttemptID: w.AttemptID, Process: ProcessExited, Turn: TurnGone, LastSignalAt: &ended, LastAction: "exited"}
 		}
 	}
 	var out []WorkerLiveness

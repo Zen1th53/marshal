@@ -48,7 +48,7 @@ func newLaunchRepo(t *testing.T) string {
 }
 
 // readyLaunch marks the per-start project check as already passed, the state in
-// which InitTmux starts the Marshal chat. Tests that exercise the chat auto-start
+// which OpenBoard starts the Marshal chat. Tests that exercise the chat auto-start
 // without driving the real doctor establish that precondition with this.
 func readyLaunch(w *Workspace) {
 	w.launch.mu.Lock()
@@ -224,7 +224,7 @@ func TestLaunchLinesCoverEveryDoctorFailure(t *testing.T) {
 	}
 	// Every name doctor.Check can FAIL with today (every failure(...) call in
 	// doctor.go outside finalizeMissing). Re-grep failure(" when a check moves.
-	names := []string{"git", "tmux", "repository", "pack", "runtime_version", "sqlite", "security_subsystems", "permissions", "socket", "worktree", "artifacts", "policy"}
+	names := []string{"git", "repository", "pack", "runtime_version", "sqlite", "security_subsystems", "permissions", "socket", "worktree", "artifacts", "policy"}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
 			report := doctor.Report{Verdict: doctor.Fail, Results: []doctor.Result{{Name: name, Verdict: doctor.Fail, Detail: "DISTINCT-DETAIL-" + name}}}
@@ -235,6 +235,15 @@ func TestLaunchLinesCoverEveryDoctorFailure(t *testing.T) {
 			fallback := "I can't fix this safely: DISTINCT-DETAIL-" + name + ". Run marshal doctor, then press r."
 			if blockers[0] == fallback {
 				t.Fatalf("%s fell through to the fallback line: %q", name, blockers[0])
+			}
+			switch name {
+			case "pack", "runtime_version", "policy":
+				// The doctor names the file and the command that works for
+				// it, so its text is the line.
+				if want := "I can't fix this safely: DISTINCT-DETAIL-" + name + ", then press r."; blockers[0] != want {
+					t.Fatalf("%s line = %q, want %q", name, blockers[0], want)
+				}
+				return
 			}
 			if strings.Contains(blockers[0], "DISTINCT-DETAIL-"+name) {
 				t.Fatalf("%s reused its raw detail instead of a table line: %q", name, blockers[0])

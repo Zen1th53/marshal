@@ -44,7 +44,7 @@ func (c *command) hostWorkerNotice() error {
 	show := true
 	defer func() {
 		if show {
-			fmt.Fprintln(c.stderr, hostWorkersNotice)
+			fmt.Fprintln(c.stderr, wrapForTerminal(c.stderr, hostWorkersNotice))
 		}
 	}()
 	dir, err := c.machineCloudDir()

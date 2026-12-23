@@ -1,10 +1,7 @@
 package tui
 
 import (
-	"context"
-	"errors"
 	"testing"
-	"time"
 )
 
 // Each provider's collapsed-paste placeholder is recognised, with or
@@ -67,79 +64,5 @@ func TestComposerDialectHints(t *testing.T) {
 	}
 	if composerClear(composerDialectFor("claude"), "❯ Try \"x\"\n  esc to interrupt\n") {
 		t.Error("busy chat read as clear")
-	}
-}
-
-// Claude Code collapses a long paste into "[Pasted text #1]" and waits for
-// another Enter: the Board recognises the placeholder as its own paste and
-// submits it, and verifies the input cleared.
-func TestDeliverChatTurnSubmitsCollapsedPaste(t *testing.T) {
-	t.Cleanup(func() { forgetOwnPaste("%1") })
-	text := "Decision request (untrusted description): {\"id\":\"decision-1\"}. Submit through marshal_proposal_submit."
-	box := func(content string) string {
-		return "● earlier turn\n\n────────────────\n❯ " + content + "\n────────────────\n  ? for shortcuts\n"
-	}
-	f := &fakeTmux{frames: []string{box(""), box(""), box("[Pasted text #1]"), box("[Pasted text #1]"), box("[Pasted text #1]"), box("")}}
-	err := deliverChatTurnAs(t.Context(), f.run, composerDialectFor("claude"), "%1", text, deliverEnterTries, time.Millisecond)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if f.enters() != 2 {
-		t.Fatalf("Enter presses = %d, want 2", f.enters())
-	}
-	if _, ok := ownPasteFor("%1"); ok {
-		t.Fatal("submitted paste still recorded as unsent")
-	}
-	if clear, known := chatInputClear("%1"); !clear || !known {
-		t.Fatal("input not seen clear after submit")
-	}
-}
-
-// A paste the chat never took stays ours: the next attempt presses Enter
-// for it instead of pasting again or calling it the owner's draft; another
-// paste (the owner's, numbered differently) is still the owner's.
-func TestDeliverChatTurnResubmitsOwnLeftover(t *testing.T) {
-	t.Cleanup(func() { forgetOwnPaste("%1") })
-	text := "Decision request one\nwith two lines"
-	d := composerDialectFor("claude")
-	stuck := "❯ [Pasted text #4 +2 lines]\n"
-	f := &fakeTmux{frames: []string{"❯ ", "❯ ", stuck}}
-	if err := deliverChatTurnAs(t.Context(), f.run, d, "%1", text, 2, time.Millisecond); !errors.Is(err, errChatUnsubmitted) {
-		t.Fatalf("first attempt: %v", err)
-	}
-	if clear, _ := chatInputClear("%1"); clear {
-		t.Fatal("unsent paste reported as clear input")
-	}
-	f = &fakeTmux{frames: []string{stuck, stuck, "❯ "}}
-	if err := deliverChatTurnAs(t.Context(), f.run, d, "%1", text, 2, time.Millisecond); err != nil {
-		t.Fatalf("leftover not submitted: %v", err)
-	}
-	for _, c := range f.calls {
-		if c[0] == "paste-buffer" {
-			t.Fatal("pasted again over our own unsent paste")
-		}
-	}
-	if f.enters() != 1 {
-		t.Fatalf("Enter presses = %d, want 1", f.enters())
-	}
-	// The owner's own paste is never ours.
-	rememberOwnPaste("%1", text, "[Pasted text #4 +2 lines]")
-	f = &fakeTmux{frames: []string{"❯ [Pasted text #5 +2 lines]\n"}}
-	if err := deliverChatTurnAs(t.Context(), f.run, d, "%1", text, 2, time.Millisecond); !errors.Is(err, errChatBusy) {
-		t.Fatalf("owner paste: %v", err)
-	}
-	if f.enters() != 0 {
-		t.Fatal("owner's paste submitted")
-	}
-}
-
-// A fresh paste that shows a placeholder of another provider's form is not
-// taken: only the chat's own dialect counts after our paste.
-func TestSubmitChatTurnFreshPlaceholderNeedsDialect(t *testing.T) {
-	t.Cleanup(func() { forgetOwnPaste("%1") })
-	f := &fakeTmux{frames: []string{"› [Pasted text #1]"}}
-	err := submitChatTurnAs(context.Background(), f.run, composerDialectFor("codex"), "%1", "a long message", 2, time.Millisecond, true)
-	if err == nil || errors.Is(err, errChatUnsubmitted) || f.enters() != 0 {
-		t.Fatalf("unverified input submitted: %v, %d enters", err, f.enters())
 	}
 }

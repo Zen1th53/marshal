@@ -7,6 +7,9 @@ import (
 	"os"
 	pathpkg "path"
 	"path/filepath"
+
+	"github.com/Zen1th53/marshal/internal/constitution"
+	"github.com/Zen1th53/marshal/internal/policy"
 )
 
 //go:embed defaults/*.yaml
@@ -16,6 +19,60 @@ var defaultProjectFiles = []string{
 	"CAPABILITIES.yaml",
 	"PACK-VERSION.yaml",
 	"RUNTIME-VERSION.yaml",
+}
+
+// embeddedCoreFile returns Marshal's own copy of a core project file, checked
+// against the release digest. The copy in the project is a mirror for people
+// to read; Marshal never takes a value from it.
+func embeddedCoreFile(name string) ([]byte, error) {
+	data, err := fs.ReadFile(projectDefaults, pathpkg.Join("defaults", name))
+	if err != nil {
+		return nil, fmt.Errorf("read embedded project default %s: %w", name, err)
+	}
+	if err := constitution.VerifyCoreFile(name, data); err != nil {
+		return nil, err
+	}
+	return data, nil
+}
+
+// verifyEmbeddedCore checks the core files and protocols inside this binary
+// against the release digests.
+func verifyEmbeddedCore() error {
+	for _, name := range defaultProjectFiles {
+		if _, err := embeddedCoreFile(name); err != nil {
+			return err
+		}
+	}
+	return constitution.VerifyCoreProtocols()
+}
+
+// embeddedPolicy is the permission policy Marshal enforces: always its own,
+// read from memory, whatever the project's CAPABILITIES.yaml says.
+func embeddedPolicy() (*policy.Engine, error) {
+	data, err := embeddedCoreFile(constitution.CoreCapabilities)
+	if err != nil {
+		return nil, err
+	}
+	return policy.LoadBytes(data)
+}
+
+// ChangedCoreCopies names the core files whose copy in the project differs
+// from Marshal's own and from what earlier releases wrote. It only reads. A missing or unreadable copy is not
+// listed: opening the project and marshal doctor report those themselves.
+func ChangedCoreCopies(root string) []string {
+	var changed []string
+	for _, name := range defaultProjectFiles {
+		data, err := os.ReadFile(filepath.Join(root, name))
+		if err == nil && constitution.VerifyCoreFile(name, data) != nil && !constitution.EarlierCoreFile(name, data) {
+			changed = append(changed, name)
+		}
+	}
+	return changed
+}
+
+// CoreCopyNotice is the one line that tells the owner about a changed copy.
+func CoreCopyNotice(name string) string {
+	return name + " was changed outside Marshal; Marshal uses its own copy"
 }
 
 func ensureProjectDefaults(root string) error {
@@ -32,9 +89,9 @@ func ensureProjectDefaults(root string) error {
 			return fmt.Errorf("inspect project default %s: %w", path, err)
 		}
 
-		data, err := fs.ReadFile(projectDefaults, pathpkg.Join("defaults", name))
+		data, err := embeddedCoreFile(name)
 		if err != nil {
-			return fmt.Errorf("read embedded project default %s: %w", name, err)
+			return err
 		}
 		if err := createProjectDefault(path, data); err != nil {
 			return err

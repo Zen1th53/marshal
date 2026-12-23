@@ -21,7 +21,8 @@
   try { linkSecret = new URLSearchParams(location.search).get("t"); } catch (e) { linkSecret = null; }
   var reviewHandoff = linkSecret && location.hash.indexOf("#architecture/r=") === 0 ? location.hash : "";
   if (linkSecret) {
-    try { history.replaceState(null, "", "/" + (reviewHandoff ? "#architecture" : location.hash)); } catch (e) { /* keep going */ }
+    // Marshal's own link to the architecture opens the Console's view of it.
+    try { history.replaceState(null, "", "/" + (reviewHandoff || location.hash === "#architecture" ? "#console/architecture" : location.hash)); } catch (e) { /* keep going */ }
   } else {
     try { token = sessionStorage.getItem(tokenKey); } catch (e) { token = null; }
   }
@@ -31,17 +32,37 @@
 
   function loseSession() {
     token = null;
+    if (route.name === "console" && commandPreview) {
+      closeCommandPreview();
+      feedback("", "");
+    }
+    disposeConsoleFirst();
+    disposeConsoleAuto();
+    disposeConsoleRuns();
+    disposeConsoleAttention();
+    disposeConsoleConversation();
+    disposeConsoleArchitecture();
     arvHanded = "";
-    clearTimeout(retryTimer);
+    cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     disconnected("This session has expired.");
   }
 
+  // Marshal's clock counts down to a reset, also on a device whose own clock
+  // is wrong. Its answers have the time to the second, so a small difference
+  // is none.
+  var clockOff = 0;
+  function boardNow() { return Date.now() + clockOff; }
+
   function boardFetch(path, options) {
+    // A late refusal belongs to the session sent, even if a new link has opened.
+    var sent = options?.headers?.Authorization;
     return fetch(path, options).then(function (r) {
-      if (r.status === 401 && token) {
+      if (r.status === 401 && token && sent === auth().Authorization) {
         loseSession();
       }
+      var at = Date.parse(r.headers?.get?.("Date"));
+      if (at) clockOff = Math.abs(at - Date.now()) > 90000 ? at - Date.now() : 0;
       return r;
     });
   }
@@ -91,6 +112,7 @@
   }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
   function show(id, on) { $(id).hidden = !on; }
+  function calmMotion() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
   function setText(id, text) { $(id).textContent = text === undefined || text === null ? "" : String(text); }
   function toneClass(t) { return t ? "tone-" + t : ""; }
   function chip(node, text, tone) {
@@ -185,25 +207,372 @@
   var sections = ["home", "work", "architecture", "memory", "team", "activity", "settings"];
   var route = { name: "home", task: "" };
   function readRoute() {
-    var h;
-    try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); }
-    catch (_) { return { name: "home", task: "" }; }
-    var parts = h.split("/");
-    var name = h.indexOf("arch-") === 0 ? "architecture" : sections.indexOf(parts[0]) >= 0 ? parts[0] : "home";
-    return { name: name, task: name === "work" && parts[1] ? parts[1] : "" };
+    if (!location.hash || location.hash === "#console") return { name: "console", task: "" };
+    // Two of the Console's own views have an address.
+    var view = location.hash.indexOf("#console/") === 0 ? location.hash.slice(9) : "";
+    if (view === "architecture" || view === "tasks") return { name: "console", task: "", view: view };
+    // A task of an earlier run is run/task. Its own slash is escaped in the
+    // address, so split first and decode the rest once.
+    var h = location.hash.replace(/^#/, ""), cut = h.indexOf("/"), first, rest;
+    try {
+      first = decodeURIComponent(cut < 0 ? h : h.slice(0, cut));
+      rest = cut < 0 ? "" : decodeURIComponent(h.slice(cut + 1));
+    } catch (_) { return { name: "home", task: "" }; }
+    var name = first.indexOf("arch-") === 0 ? "architecture" : sections.indexOf(first) >= 0 ? first : "home";
+    return { name: name, task: name === "work" ? rest : "" };
   }
+  // The waiting messages, "did this arrive?" and earlier parts of the
+  // conversation. Only one that Marshal's host keeps has them.
+  var consoleDelivery, deliveryLoading;
+  function conversationRequestID() { return crypto.randomUUID ? crypto.randomUUID() : Date.now().toString(36) + "-" + Math.random().toString(36).slice(2); }
+  function conversationPause() { return new Promise(function (resolve) { setTimeout(resolve, 1000); }); }
+  function withDelivery(f) {
+    if (consoleDelivery) return consoleDelivery.update(f);
+    if (!f.conversation) return f;
+    if (typeof createConsoleDelivery !== "function") {
+      if (!deliveryLoading) {
+        deliveryLoading = loadConversationScript("/console-delivery.js").then(function () {
+          if ($("offline").hidden) updateConsoleConversation(frame);
+        }).catch(function () { deliveryLoading = null; });
+      }
+      return f;
+    }
+    consoleDelivery = createConsoleDelivery($("console-thread"), {
+      post: function (body) {
+        return boardFetch("/api/conversation", {
+          method: "POST", cache: "no-store", credentials: "omit", body: JSON.stringify(body),
+          headers: Object.assign({ "Content-Type": "application/json" }, auth())
+        }).then(function (r) { return r.json(); });
+      },
+      id: conversationRequestID,
+      again: conversationPause,
+      redraw: function () { if ($("offline").hidden && frame) updateConsoleConversation(frame); }
+    });
+    // What waits is next to the box it was written in.
+    $("console-composer").prepend(document.querySelector(".console-delivery"));
+    return consoleDelivery.update(f);
+  }
+
+  // The provider's commands, pickers and pictures, for the same conversations.
+  var providerLoading;
+  function loadConsoleProvider() {
+    if (typeof createConsoleProvider === "function" || providerLoading) return;
+    providerLoading = loadConversationScript("/console-provider.js").then(function () {
+      if ($("offline").hidden && frame) updateConsoleConversation(frame);
+    }).catch(function () { providerLoading = null; });
+  }
+  function providerFetch(path, type, body) {
+    return boardFetch(path, {
+      method: "POST", cache: "no-store", credentials: "omit", body: body, headers: Object.assign({ "Content-Type": type }, auth())
+    }).then(function (r) { return r.json(); });
+  }
+  var conversationPlace;
+  var providerFunctions = {
+    place: function (id, place) {
+      if (frame?.conversation?.id !== id || route.name !== "console") return;
+      conversationPlace = {id, project: frame.settingsActions?.projectId, place};
+      updateConsoleStatus(frame);
+    },
+    post: function (body) { return providerFetch("/api/conversation/provider", "application/json", JSON.stringify(body)); },
+    picture: function (id, request, file) {
+      return providerFetch("/api/conversation/picture?" + new URLSearchParams({ conversation: id, request: request }), file.type, file);
+    },
+    id: conversationRequestID,
+    again: conversationPause
+  };
+
+  var conversation, conversationProject, conversationOwner, conversationLoading, conversationClosed;
+  // An unsent message stays with its project in this tab, across a reload.
+  function consoleDraft(project, text) {
+    var key = "marshal-board-draft-" + project;
+    try {
+      if (text === undefined) return sessionStorage.getItem(key) || "";
+      if (text) sessionStorage.setItem(key, text);
+      else sessionStorage.removeItem(key);
+    } catch (e) { /* Without storage the text is only in the box. */ }
+    return text || "";
+  }
+  // An unsent note in Auto stays the same way, for the goal it was written for.
+  function autoNote(project, key, text) {
+    var name = project + "-auto";
+    if (text !== undefined) return consoleDraft(name, text && JSON.stringify([key, text]));
+    try {
+      var kept = JSON.parse(consoleDraft(name) || "[]");
+      return kept[0] === key ? kept[1] : "";
+    } catch (e) { return ""; }
+  }
+  function autoNoteSent(project, text) {
+    try {
+      if (JSON.parse(consoleDraft(project + "-auto") || "[]")[1] === text) consoleDraft(project + "-auto", "");
+    } catch (e) { /* Nothing of ours is kept there. */ }
+  }
+  // sayFromConsole is Home's own message box for a Console without a chat
+  // launch to bind to. The Board's answer is the composer's.
+  function sayFromConsole(text) {
+    var max = frame && frame.act ? frame.act.sayMax : 0, step = followedRequest;
+    if (max && text.length > max) return Promise.resolve({message: "Too long: at most " + max + " characters."});
+    if (pending) return Promise.resolve({message: "Wait for the previous action to finish."});
+    return act({action: "say", text: text}, "Send").then(function (ok) {
+      if (ok) return {accepted: true, replies: followedRequest === step, message: $("feedback").textContent || "Sent."};
+      return {message: $("command-failure").textContent || "Not sent. Look at the Board and try again."};
+    });
+  }
+  function disposeConsoleConversation() {
+    conversationPlace = null;
+    if (consoleDelivery) consoleDelivery.dispose();
+    consoleDelivery = null;
+    if (conversation) conversation.dispose();
+    conversation = null;
+  }
+
+  var consoleAttention, attentionModule, attentionLoading, attentionFailed, attentionProject, attentionOwner, attentionLaunch;
+  function closeAttentionPreview() {
+    if (commandPreview && commandPreview.anchor === $("console-attention")) closeCommandPreview();
+  }
+  function disposeConsoleAttention() {
+    if (!consoleAttention) return;
+    closeAttentionPreview();
+    consoleAttention.dispose();
+    consoleAttention = attentionLaunch = null;
+  }
+
+  var consoleArchitecture, architectureModules, architectureLoading, architectureProject, architectureOwner;
+  var architectureOpen = false, architectureOffline = false;
+
+  // Preserve the live frame when the browser supports state-preserving moves.
+  function moveReview(parent, before) {
+    var panel = $("ar-review");
+    if (parent.moveBefore) parent.moveBefore(panel, before);
+    else parent.insertBefore(panel, before);
+    // The frame may keep running through the move: tell it where it is now.
+    arvConsole = parent !== $("s-architecture");
+    arvTheme($("ar-review-frame"));
+    arvRenderAccept();
+    arvTellMirror(arvAccept);
+  }
+  // Elsewhere a move loads an open review again, so there the Console takes the
+  // panel only when its own Architecture view is opened.
+  function takeReview() {
+    var host = consoleArchitecture && consoleArchitecture.reviewHost;
+    if (host && $("ar-review").parentNode !== host && (host.moveBefore || architectureOpen)) moveReview(host, null);
+  }
+
+  // The optional views by their place in architectureModules. One that did not
+  // load is asked for again after a pause, under a new address: a browser may
+  // remember the failure of the old one.
+  var optionalViews = {
+    2: again => Promise.all([import("/console-logs.js" + again), import("/console-logs-adapter.js" + again)]),
+    3: again => import("/console-tasks-adapter.js" + again),
+    4: again => import("/console-health-adapter.js" + again),
+    5: again => import("/console-settings-adapter.js" + again)
+  };
+  var viewsAskedAt = 0, viewsAsked = 0, viewsLoading = false, viewsCame = false;
+  function loadMissingViews() {
+    if (viewsLoading || Date.now() - viewsAskedAt < 10000) return;
+    var missing = Object.keys(optionalViews).filter(i => !architectureModules[i]);
+    if (!missing.length) return;
+    viewsLoading = true;
+    viewsAsked++;
+    Promise.all(missing.map(i => optionalViews[i]("?again=" + viewsAsked).then(function (module) {
+      architectureModules[i] = module;
+      viewsCame = true;
+    }, () => null))).then(function () {
+      viewsLoading = false;
+      viewsAskedAt = Date.now();
+      if (viewsCame && frame) updateConsoleArchitecture(frame, consoleDisplay(frame));
+    });
+  }
+
+  var consoleLogs, logsOpen = false;
+  var consoleTasks, taskView = "";
+  var consoleHealth, healthFrame, healthSystem, healthView = "";
+  var consoleSettings, settingsOpen = false;
+
+  function closeHealthPreview() {
+    if (commandPreview?.anchor === $("console-health")) {
+      closeCommandPreview();
+      feedback("", "");
+    }
+  }
+
+  function showConsoleView(current) {
+    var open = current === "architecture", logs = current === "logs";
+    var tasks = current === "tasks" || current === "reviews" ? current : "";
+    var health = current === "limits" || current === "host" ? current : "";
+    var settings = current === "settings";
+    if (architectureOpen === open && logsOpen === logs && taskView === tasks && healthView === health &&
+        settingsOpen === settings) return;
+    if (consoleSettings) {
+      consoleSettings.dispose();
+      consoleSettings = null;
+      $("console-settings").hidden = true;
+    }
+    settingsOpen = settings;
+    if (consoleHealth) {
+      closeHealthPreview();
+      consoleHealth.dispose();
+      consoleHealth = healthFrame = null;
+      $("console-health").hidden = true;
+    }
+    healthView = health;
+    if (consoleTasks) {
+      if (commandPreview?.anchor === $("console-tasks")) {
+        closeCommandPreview();
+        feedback("", "");
+      }
+      consoleTasks.dispose();
+      consoleTasks = null;
+      $("console-tasks").hidden = true;
+    }
+    if (architectureOpen) {
+      closeCommandPreview();
+      if (arvFullOn) arvFull(false);
+    }
+    if (open || logs || tasks || health || settings) closeAutoPreview();
+    taskView = tasks;
+    architectureOpen = open;
+    if (open) takeReview();
+    logsOpen = logs;
+    $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health || settings;
+  }
+
+  // A view asked for by an address or a button of the Console, until the views
+  // are there. viewHere keeps it open while Advanced is off: the saved switch
+  // is the owner's and does not move. Chat ends it.
+  var viewAsked = null, viewHere = false;
+  function openConsoleView(name, then) {
+    viewAsked = {name: name, then: then, step: !!then};
+    if (frame) renderConsole(frame);
+  }
+  function openAskedView(f, saved) {
+    var asked = viewAsked, name = asked.name;
+    viewAsked = null;
+    // A link can come before the review it is for. The waiting card, with its
+    // reason and its buttons, is in the conversation.
+    if (asked.fromLink && name === "architecture" && f.decision && f.decision.kind === "architecture" && !f.review && !arvHanded) return;
+    var module = {logs: 2, tasks: 3, reviews: 3, limits: 4, host: 4, settings: 5}[name];
+    if (module && !architectureModules[module] || name === "logs" && !consoleLogs) {
+      feedback("bad", "This view could not be loaded. Reload the page to try again.");
+      return;
+    }
+    viewHere = !saved;
+    if (asked.step) rememberConsoleView(name);
+    goConsoleView(name);
+    if (asked.then) asked.then();
+    else if (asked.focus) $("console-views").querySelector('[aria-current="page"]')?.focus();
+  }
+
+  function disposeConsoleArchitecture() {
+    viewHere = false;
+    if (!consoleArchitecture) return;
+    showConsoleView("chat");
+    if (consoleLogs) {
+      consoleLogs.update(frame, {current: ""});
+      consoleLogs.dispose();
+      consoleLogs = null;
+    }
+    if ($("ar-review").parentNode === consoleArchitecture.reviewHost) moveReview($("s-architecture"), $("ar-open").nextSibling);
+    consoleArchitecture.dispose();
+    consoleArchitecture = null;
+    architectureOffline = false;
+    $("console-map").hidden = true;
+  }
+
+  // Move the live nodes only at route boundaries. Keep them outside the
+  // replaceable chat and map trees, including during receipt recovery.
+  var feedbackHomes, feedbackObserver;
+  function routeFeedback(active) {
+    if (active === !!feedbackHomes) return;
+    if (!active) {
+      if (feedbackObserver) feedbackObserver.disconnect();
+      // Adjacent siblings can themselves be moving back to the Board.
+      feedbackHomes.reverse().forEach(function (home) {
+        home.parent.insertBefore(home.node, home.next);
+      });
+      feedbackHomes = feedbackObserver = null;
+      return;
+    }
+    var host = $("console-feedback");
+    if (!host || !host.parentNode) return;
+    var nodes = ["command-failure", "run-confirm", "feedback", "command-recovery", "command-receipts"].map($);
+    feedbackHomes = nodes.map(node => ({node, parent: node.parentNode, next: node.nextSibling}));
+    nodes.forEach(node => host.appendChild(node));
+
+    // Adapters can echo the same outcome asynchronously after a receipt.
+    // Keep their distinct inline guidance, but announce matching text once.
+    if (typeof MutationObserver !== "undefined") {
+      var sources = [$("console-attention"), $("console-auto"), $("console-auto-dock"), $("console-composer")].filter(Boolean);
+      var echoes = new WeakMap();
+      function reconcile() {
+        var failure = $("command-failure").textContent;
+        var messages = new Set([failure, $("feedback").textContent]);
+        // An interrupted receipt can also be the dismissible failure.
+        host.querySelectorAll("#command-receipts p, #command-recovery > p").forEach(function (line) {
+          line.toggleAttribute("data-console-repeat", !!failure && line.textContent === failure);
+          messages.add(line.textContent);
+        });
+        sources.forEach(function (source) {
+          source.querySelectorAll(".ca-status, .ca-outcome, .auto-feedback, .cf-status, .cc-feedback, .console-functions > [role=status]").forEach(function (line) {
+            var text = line.textContent;
+            // Dismissal or fading must not reveal the old echo again.
+            if (text && messages.has(text)) echoes.set(line, text);
+            else if (echoes.get(line) !== text) echoes.delete(line);
+            line.hidden = echoes.has(line);
+          });
+        });
+      }
+      feedbackObserver = new MutationObserver(reconcile);
+      sources.concat(host).forEach(function (source) {
+        feedbackObserver.observe(source, {childList: true, subtree: true});
+      });
+      reconcile();
+    }
+  }
+
+  function consoleRecovery() {
+    // The adapters only need a link back to Home on older shells.
+    return feedbackHomes ? "" : $("command-recovery").querySelector("p")?.textContent || "";
+  }
+
   function applyRoute(focus) {
     route = readRoute();
+    var inConsole = route.name === "console";
+    viewAsked = null;
+    if (route.view) {
+      viewAsked = {name: route.view, focus: focus, fromLink: !focus};
+      consoleViewBack = undefined;
+      // The address is the Console's again, so that the same button works twice.
+      try { history.replaceState({consoleView: route.view, asked: true}, "", "#console"); } catch (e) { /* the address stays */ }
+    }
+    if (!inConsole) {
+      // Retire a pending preview before its source disposes the trigger.
+      if (feedbackHomes && commandPreview) checkCommandPreview();
+      disposeConsoleAuto();
+      disposeConsoleRuns();
+      disposeConsoleAttention();
+      if (consoleFirst) consoleFirst.update(frame, {active: false, downAt});
+      disposeConsoleConversation();
+      disposeConsoleArchitecture();
+      if (typeof consoleStatus !== "undefined" && consoleStatus) consoleStatus.dismiss();
+    }
+    if (inConsole && arvFullOn) arvFull(false);
+    routeFeedback(inConsole);
+    $("board-shell").hidden = inConsole;
+    $("console-shell").hidden = !inConsole;
+    if (!frame) document.title = "Marshal Board";
+    if (inConsole && !frame) renderConsole(null);
     if (route.name !== "team") teamLimitsAsked = false;
     sections.forEach(function (s) { $("s-" + s).hidden = s !== route.name; });
     Array.prototype.forEach.call(document.querySelectorAll("a.nav"), function (a) {
       if (a.dataset.route === route.name) a.setAttribute("aria-current", "page"); else a.removeAttribute("aria-current");
     });
-    var titles = { home: "Home", work: "Work", architecture: "Architecture", memory: "Memory", team: "Team", activity: "Activity", settings: "Settings" };
+    var titles = { console: "Console", home: "Home", work: "Work", architecture: "Architecture", memory: "Memory", team: "Team", activity: "Activity", settings: "Settings" };
     titleRoute = titles[route.name];
     if (frame) render(frame);
     if (focus) {
-      if (route.task && !$("drawer").hidden) {
+      if (inConsole) {
+        focusConsoleHeading();
+      } else if (route.task && !$("drawer").hidden) {
         // The task's details, wherever the layout put them.
         $("dr-title").setAttribute("tabindex", "-1");
         $("dr-title").focus({ preventScroll: true });
@@ -233,6 +602,7 @@
 
   function webHint(text) {
     return String(text || "")
+      .replace(/No engine is your Marshal yet\. Marshal takes[^;]*; `?\/marshal model <name>`? chooses one yourself\./g, "Marshal chooses the planner once a provider is signed in.")
       .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Marshal chooses the planner once a provider is signed in.")
       .replace(/`?(\/provider use) <name>`?/gi, "$1 and a provider name")
       .replace(/\bMARSHAL cannot check it from here: type \/provider check (\S+?)[,.]? then retry the task\./gi, "MARSHAL could not check it. Retry the task and it is checked again.");
@@ -292,8 +662,8 @@
     return counts.building + " building · " + counts.review + " reviewing";
   }
   // workSentence is the terminal's work sentence with its active part
-  // rebuilt from the same counts. Queued and stuck tasks stay; a sentence
-  // about the run as a whole (all merged, delivered, last run) is kept.
+  // rebuilt from the same counts. Keep interrupted, queued and stuck
+  // counts and whole-run summaries (all merged, delivered, last run).
   function workSentence(text, counts) {
     text = String(text || "");
     var runs = /^(Current run · )(.+)( · \d+ of \d+ merged in other runs \(\d+\))$/.exec(text);
@@ -301,7 +671,7 @@
     var parts = text ? text.split(" · ") : [];
     var lanes = /^\d+ building$/.test(parts[0] || "") && /^\d+ reviewing$/.test(parts[1] || "");
     var rest = lanes ? parts.slice(2) : parts;
-    var extras = rest.length > 0 && rest.every(function (x) { return /^\d+ (queued|stuck)$/.test(x); });
+    var extras = rest.length > 0 && rest.every(function (x) { return /^\d+ (interrupted|queued|stuck)$/.test(x); });
     if (!lanes && !extras && text !== "none running") return text;
     var out = counts.building || counts.review ? [workCountWords(counts)] : [];
     out = out.concat(extras ? rest : []);
@@ -336,6 +706,7 @@
         add(t.waiting ? manualWait(t.waiting, t.id) || pageTurn(t.waiting.label) : t.note ? t.note : "waiting", /stuck/.test(t.note || "") ? "bad" : ""); break;
       default: add(t.state || "–", /stuck/.test(t.note || "") ? "bad" : taskTone[t.state]);
     }
+    if (t.check) add(t.check, "warn");
     return out;
   }
   // taskElapsed is the running time of a building task; the clock fills it.
@@ -403,7 +774,7 @@
     }
     var out = [], choices = d && (d.kind === "ask" || d.kind === "guard");
     keys.forEach(function (k) {
-      if (terminalOnly[k.key] && !choices || p && p.kind !== "safety" && k.key === "x") return;
+      if (terminalOnly[k.key] && !choices || p && p.kind !== "safety" && p.kind !== "rework" && k.key === "x") return;
       if (d && d.kind === "inbox" && k.key === "⏎") return; // details: the terminal's inspector
       out.push({ key: k.key, label: cap(k.label), local: k.key === "k" && !choices && !!d && (d.kind === "architecture" || d.kind === "plan") });
     });
@@ -418,6 +789,12 @@
     shown = shown || frame;
     var d = shown && shown.decision;
     if (!d) return Promise.resolve();
+    if (d.kind === "imported-memories" && c.value === "allow") {
+      // Opens the list and decides nothing.
+      memState.view = $("mem-view").value = "candidate";
+      location.hash = "#memory";
+      return Promise.resolve();
+    }
     var body = Object.assign({ action: "decide", choice: c.id, value: c.value || "" }, cardBinding(shown));
     Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
     return act(body, label || c.label);
@@ -425,7 +802,7 @@
   document.addEventListener("keydown", function (event) {
     if (event.defaultPrevented || event.repeat || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey ||
         (event.target && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT|BUTTON|A)$/.test(event.target.tagName)))) return;
-    if (location.hash && location.hash !== "#home") return;
+    if (location.hash !== "#home") return;
     if (!frame || pending || $("card").hidden || !$("card").getClientRects().length) return;
     var d = frame.decision;
     if (confirmStep && confirmStep.pauseLabel) {
@@ -616,8 +993,9 @@
     prim.hidden = false;
     bs.forEach(function (b, i) {
       var safetyStop = p && p.kind === "safety" && b.key === "x";
-      var confirmStop = safetyStop && armedSafetyStop === cardID;
-      var label = safetyStop ? (confirmStop ? "Confirm stop at safety limit" : "Stop at safety limit") : b.label;
+      var reworkStop = p && p.kind === "rework" && b.key === "x";
+      var confirmStop = (safetyStop || reworkStop) && armedSafetyStop === cardID;
+      var label = safetyStop ? (confirmStop ? "Confirm stop at safety limit" : "Stop at safety limit") : reworkStop && confirmStop ? "Confirm stop" : b.label;
       var go = function () {
         if (b.section) { location.hash = "#" + b.section; return; }
         if (b.choice && b.choice.id === "architecture.open" && ((f.review && !f.review.readOnly) || arvHanded)) {
@@ -628,7 +1006,8 @@
         if (b.local) { location.hash = "#home"; openComposer(d && d.kind === "architecture" ? "run/architecture.comment" : d && d.kind === "plan" ? "run/plan.comment" : "run/chat.send"); feedback("wait", "Write what to change in \"Tell the Marshal\" and press Send."); return; }
         if (b.choice && b.choice.id === "requirements.edit") { editing = { line: "", text: "" }; sigs.card = ""; render(frame); return; }
         if (b.choice) { armedSafetyStop = null; decide(b.choice, null, null, f); return; }
-        if (safetyStop && !confirmStop) {
+        if (p && p.kind === "rework" && b.key === "t") { openComposer(); return; }
+        if ((safetyStop || reworkStop) && !confirmStop) {
           armedSafetyStop = cardID;
           render(frame);
           setTimeout(function () {
@@ -637,7 +1016,7 @@
           return;
         }
         armedSafetyStop = null;
-        var op = safetyStop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[b.key];
+        var op = safetyStop || reworkStop ? "pause/stop" : /^[1-4]$/.test(b.key) ? "pause/check-" + b.key : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", k: "pause/drop-task", b: "pause/keep"}[b.key];
         if (!f.paused || !op) { feedback("bad", "Refresh the page and choose a named action."); return; }
         if (op === "pause/drop-task") {
           confirmStep = { choice: op, value: "", binding: cardBinding(f), prompt: label + "?" };
@@ -733,7 +1112,8 @@
   }
 
   // ---- header and nav ------------------------------------------------------
-  // The Theme row in Settings (Advanced) is the only theme control.
+  // The Board and Console share one saved choice for this browser.
+  var consoleTheme;
   function themeButtons() {
     var out = [];
     ["system", "light", "dark"].forEach(function (c) {
@@ -746,8 +1126,10 @@
     var saved;
     try { saved = localStorage.getItem("marshal-board-theme"); } catch (e) { /* Follow the system. */ }
     setting.value = saved === "dark" || saved === "light" ? saved : "system";
+    var preview, transition;
     function apply() {
-      document.documentElement.dataset.theme = setting.value === "system" ? (system.matches ? "light" : "dark") : setting.value;
+      var value = preview || setting.value;
+      document.documentElement.dataset.theme = value === "system" ? (system.matches ? "light" : "dark") : value;
       themeButtons().forEach(function (x) { x.button.setAttribute("aria-pressed", String(setting.value === x.choice)); });
       arvTheme($("ar-review-frame"));
     }
@@ -766,6 +1148,67 @@
       x.button.addEventListener("click", function () { setting.value = x.choice; choose(); });
     });
     apply();
+
+    function tryTheme(value) {
+      if (preview === value) return;
+      preview = value;
+      transition?.skipTransition();
+      if (document.startViewTransition && window.matchMedia("(prefers-reduced-motion: no-preference)").matches) {
+        transition = document.startViewTransition(apply);
+      } else apply();
+    }
+    consoleTheme = function () {
+      var dialog = el("dialog", "console-theme");
+      dialog.setAttribute("aria-label", "Theme");
+      dialog.append(el("h2", "", "Theme"), el("p", "", "Move to preview. Enter saves for this browser. Esc restores."));
+      var buttons = [];
+      function finish(value) {
+        if (!dialog.open) return;
+        transition?.skipTransition();
+        preview = null;
+        if (value) { setting.value = value; choose(); }
+        else apply();
+        window.removeEventListener("hashchange", cancel);
+        dialog.close();
+        dialog.remove();
+      }
+      function cancel() { finish(); }
+      var current;
+      themeButtons().forEach(function (entry) {
+        var b = el("button", "", entry.button.textContent);
+        b.type = "button";
+        b.setAttribute("aria-pressed", String(entry.choice === setting.value));
+        if (entry.choice === setting.value) current = b;
+        b.onfocus = function () { tryTheme(entry.choice); };
+        // A theme transition can fire pointerenter under a stationary mouse.
+        // Only actual movement should replace the keyboard preview.
+        b.onpointermove = function (event) {
+          if (event.pointerType === "mouse") b.focus({preventScroll: true});
+        };
+        b.onclick = function () { finish(entry.choice); };
+        buttons.push(b);
+        dialog.append(b);
+      });
+      var close = el("button", "", "Cancel");
+      close.type = "button";
+      close.onclick = cancel;
+      dialog.append(close);
+      dialog.oncancel = function (event) { event.preventDefault(); cancel(); };
+      dialog.onkeydown = function (event) {
+        if (event.isComposing || event.altKey || event.ctrlKey || event.metaKey) return;
+        if (event.key === "Escape") { event.preventDefault(); cancel(); }
+        if (event.key === "ArrowUp" || event.key === "ArrowDown") {
+          event.preventDefault();
+          var step = event.key === "ArrowDown" ? 1 : -1;
+          buttons[(buttons.indexOf(event.target) + step + buttons.length) % buttons.length].focus();
+        }
+      };
+      window.addEventListener("hashchange", cancel);
+      $("console-shell").appendChild(dialog);
+      preview = setting.value;
+      current.autofocus = true;
+      dialog.showModal();
+    };
   }
 
   function runLabel(run) {
@@ -780,7 +1223,1111 @@
       .replace(/ \(y, or tell the Marshal\)/g, "");
   }
 
+  var statusLoading;
+  function updateConsoleStatus(f) {
+    if (typeof consoleStatus !== "undefined" && consoleStatus) {
+      var here = conversationPlace;
+      if (here && (here.id !== f?.conversation?.id || here.project !== f?.settingsActions?.projectId)) {
+        here = conversationPlace = null;
+      }
+      consoleStatus.update(f, $("offline").hidden, downAt && boardNow() - (performance.now() - downAt), here?.place);
+      return;
+    }
+    if (statusLoading || !f || !f.settingsActions || !f.settingsActions.console) return;
+    statusLoading = import("/console-status-controller.js").then(function (module) {
+      consoleStatus = module.mountStatus($("console-status"), $("console-edit-status"), {
+        preview: function (cap, value, trigger, notify) {
+          var body = newSettingRequest(cap, value);
+          return previewSetting(body, trigger, null, notify);
+        },
+        cancel: function () {
+          if (commandPreview && commandPreview.notify) closeCommandPreview();
+        },
+        now: boardNow,
+        engine: function (anchor) { return openConsoleChoice("engineButton", anchor); },
+        mode: function (anchor) { return openConsoleChoice("modeButton", anchor); }
+      });
+      if (route.name === "console") updateConsoleStatus(frame);
+    }).catch(function () {
+      setText("console-offline", "Could not load the status line. Reload the Board to try again.");
+      show("console-offline", true);
+    });
+  }
+
+  // The status line opens the choices the Functions list has. They live
+  // beside the composer, so another view gives way to the conversation.
+  var consoleFunctions;
+  function openConsoleChoice(name, anchor) {
+    var button = consoleFunctions && consoleFunctions.functions && consoleFunctions.functions[name];
+    if (!button || button.hidden || !$("offline").hidden) return false;
+    if ($("console-composer").hidden) {
+      showConsoleView("chat");
+      renderConsole(frame);
+    }
+    // The dialog returns focus here when it closes.
+    anchor.focus();
+    button.click();
+    return true;
+  }
+
+  function closeConsoleMenu(focus) {
+    var menu = $("console-menu"), more = $("console-more");
+    if (!menu || menu.hidden) return;
+    menu.hidden = true;
+    more.setAttribute("aria-expanded", "false");
+    if (focus) more.focus();
+  }
+
+  function setupConsoleHints() {
+    var shell = $("console-shell"), target, timer, tip, last = -Infinity;
+    if (!shell || !shell.addEventListener) return;
+    function hide() {
+      clearTimeout(timer);
+      if (tip) {
+        last = performance.now();
+        tip.remove();
+        tip = null;
+      }
+      if (target?.matches(".cs-item") && !shell.querySelector(".cs-info")?.hidden) last = performance.now();
+      target = null;
+    }
+    function showHint(event) {
+      if (event.pointerType === "touch") return;
+      // A tap focuses a button too. The hint is for a keyboard's focus.
+      if (event.type === "focusin" && !event.target.matches?.(":focus-visible")) return;
+      var button = event.target.closest?.("button");
+      if (!button || button === target || button.disabled || button.dataset.hint === "none") return;
+      hide();
+      target = button;
+      // Status already has a disclosure with the full, live reading.
+      if (button.matches(".cs-item")) {
+        shell.dataset.quickHint = String(performance.now() - last < 350);
+        timer = setTimeout(function () { last = performance.now(); }, 500);
+        return;
+      }
+      timer = setTimeout(function () {
+        if (!button.isConnected || !button.getClientRects().length) return;
+        var name = button.getAttribute("aria-label") || button.textContent.trim();
+        var keys = button.dataset.hint || button.getAttribute("aria-keyshortcuts") || "Enter";
+        if (!name) return;
+        tip = el("div", "console-hint", name + (keys ? " · " + keys : ""));
+        tip.setAttribute("aria-hidden", "true");
+        var host = button.closest("dialog") || shell;
+        host.insertBefore(tip, host.lastElementChild);
+        var box = button.getBoundingClientRect(), size = tip.getBoundingClientRect();
+        tip.style.left = Math.max(6, Math.min(innerWidth - size.width - 6, box.left + (box.width - size.width) / 2)) + "px";
+        tip.style.top = (box.top > size.height + 10 ? box.top - size.height - 6 : box.bottom + 6) + "px";
+      }, performance.now() - last < 350 ? 0 : 500);
+    }
+    shell.addEventListener("pointerover", showHint);
+    shell.addEventListener("focusin", showHint);
+    for (const type of ["pointerout", "focusout"]) shell.addEventListener(type, function (event) {
+      if (target?.contains(event.target) && !target.contains(event.relatedTarget)) hide();
+    });
+    for (const type of ["keydown", "pointerdown", "scroll"]) shell.addEventListener(type, hide, true);
+    window.addEventListener("hashchange", hide);
+    window.addEventListener("resize", hide);
+
+    // Close immediately. Only an inert picture fades, so the next key already
+    // belongs to the restored control.
+    shell.addEventListener("beforetoggle", function (event) {
+      var dialog = event.target;
+      if (event.newState !== "closed" || !dialog.matches(".cp-dialog,.console-theme,.console-functions dialog") ||
+          !dialog.animate || !window.matchMedia("(prefers-reduced-motion: no-preference)").matches) return;
+      var rect = dialog.getBoundingClientRect();
+      var copy = dialog.cloneNode(true);
+      copy.inert = true;
+      copy.setAttribute("aria-hidden", "true");
+      copy.removeAttribute("id");
+      copy.removeAttribute("open");
+      copy.querySelectorAll("[id]").forEach(node => node.removeAttribute("id"));
+      Object.assign(copy.style, {display: "block", position: "fixed", margin: "0", inset: "auto", left: rect.left + "px",
+        top: rect.top + "px", width: rect.width + "px", height: rect.height + "px", zIndex: "10"});
+      dialog.after(copy);
+      copy.scrollTop = dialog.scrollTop;
+      var fade = copy.animate({opacity: [1, 0]}, 80);
+      fade.onfinish = fade.oncancel = () => copy.remove();
+    }, true);
+  }
+
+  function setupConsoleMenu() {
+    setupConsoleHints();
+    var menu = $("console-menu"), more = $("console-more"), theme;
+    if (!menu || !more) return;
+    more.addEventListener("click", function () {
+      if (!menu.hidden) { closeConsoleMenu(); return; }
+      if (consoleTheme && !theme && menu.appendChild) {
+        theme = el("button", "", "Theme");
+        theme.type = "button";
+        theme.setAttribute("aria-haspopup", "dialog");
+        theme.onclick = consoleTheme;
+        menu.appendChild(theme);
+      }
+      menu.hidden = false;
+      more.setAttribute("aria-expanded", "true");
+    });
+    document.addEventListener("pointerdown", function (event) {
+      // The status line editor opens from here and returns here.
+      if (menu.hidden || menu.contains(event.target) || more.contains(event.target) ||
+          event.target.closest?.("dialog")) return;
+      closeConsoleMenu();
+    });
+    window.addEventListener("hashchange", function () { closeConsoleMenu(); });
+    document.addEventListener("keydown", function (event) {
+      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || menu.hidden ||
+          document.querySelector("dialog[open]")) return;
+      event.preventDefault();
+      closeConsoleMenu(true);
+    });
+  }
+
+  // Advanced is part of the shared Console preference, so the terminal and
+  // every open Board follow one switch. The server decides; the switch shows
+  // only what a frame reports.
+  var advancedRevision;
+  function consolePreferenceAction(f) {
+    var settings = f && f.settingsActions;
+    if (!token || !settings || !settings.console || !settings.console.preference) return;
+    return (settings.capabilities || []).find(function (c) {
+      return c.op === "settings/set" && c.target.kind === "setting" && c.target.id === "console-display" && c.token;
+    });
+  }
+
+  // A Board without settings has nothing to save the choice in. Its viewer
+  // turns Advanced on for this page alone.
+  var advancedHere = false;
+  function hasNoSettings(f) { return !!(token && f && !f.settingsActions); }
+  function consoleDisplay(f) {
+    return hasNoSettings(f) ? {preference: {advanced: advancedHere}} : f && f.settingsActions && f.settingsActions.console;
+  }
+
+  function updateConsoleAdvanced(f) {
+    var button = $("console-advanced"), connected = $("offline").hidden;
+    var capability = consolePreferenceAction(f), display = capability && f.settingsActions.console;
+    // The edit carries the preference's own revision, which can move while
+    // the action's revision stays.
+    if (commandPreview?.trigger === button && (!connected || !capability || display.revision !== advancedRevision)) {
+      closeCommandPreview();
+      if (connected) feedback("bad", "This action changed. Look it over and preview it again.");
+      else feedback("", "");
+    }
+    button.hidden = !capability && !hasNoSettings(f);
+    button.disabled = !connected;
+    if (hasNoSettings(f)) display = consoleDisplay(f);
+    button.setAttribute("aria-checked", String(!!display && display.preference.advanced === true));
+  }
+
+  function toggleConsoleAdvanced() {
+    var button = $("console-advanced"), capability = consolePreferenceAction(frame);
+    if (hasNoSettings(frame) && !button.disabled) {
+      advancedHere = !advancedHere;
+      renderConsole(frame);
+      return;
+    }
+    if (!capability || button.disabled) return;
+    var display = frame.settingsActions.console, preference = display.preference;
+    advancedRevision = display.revision;
+    var value = JSON.stringify({revision: display.revision, preference: {...preference, advanced: !preference.advanced}});
+    return previewSetting(newSettingRequest(capability, value), button, null, function (state) {
+      if (state === "submitted") button.focus();
+      previewNotRefreshed(state);
+    });
+  }
+
+  // These classic scripts only declare factories. Load them once, then use
+  // the current route and frame even if either changed during the download.
+  function loadConversationScript(src) {
+    return new Promise(function (resolve, reject) {
+      var script = document.createElement("script");
+      script.src = src;
+      script.onload = resolve;
+      script.onerror = reject;
+      document.head.appendChild(script);
+    });
+  }
+
+  var consoleRuns, runsModule, runsLoading, runsScope;
+  function disposeConsoleRuns() {
+    if (!consoleRuns) return;
+    var button = $("console-open-runs");
+    var focused = consoleRuns.dispose() || document.activeElement === button;
+    consoleRuns = null;
+    button.hidden = true;
+    if (focused) focusConsoleHeading();
+  }
+
+  function updateConsoleRuns(f) {
+    var host = $("console-runs"), button = $("console-open-runs");
+    if (!host || !button || !token || conversationClosed || route.name !== "console") return;
+    var mode = f?.top.workMode?.toLowerCase();
+    if (f?.top.chooseWorkMode || (mode !== "manual" && mode !== "auto")) {
+      disposeConsoleRuns();
+      return;
+    }
+    if (downAt) {
+      if (consoleRuns) {
+        consoleRuns.update(f, {downAt});
+        // Cancel a pending scope lookup, keeping an already open sheet readable.
+        if (button.getAttribute("aria-expanded") !== "true") {
+          consoleRuns.close();
+          button.setAttribute("aria-disabled", "true");
+        }
+      }
+      return;
+    }
+    if (!runsModule) {
+      if (!runsLoading) {
+        runsLoading = import("/console-runs-adapter.js").then(async function (module) {
+          await loadConversationScript("/console-runs.js");
+          runsModule = module;
+          updateConsoleRuns(frame);
+        }).catch(function () {
+          if (token && !conversationClosed && route.name === "console") {
+            feedback("bad", "Could not load task details. Open Work on the Board.");
+          }
+        });
+      }
+      return;
+    }
+    var canEdit = !!consolePreferenceAction(f);
+    var scope = JSON.stringify([f.settingsActions?.projectId, f.top.project, !!f.act, mode, canEdit]);
+    if (consoleRuns && scope !== runsScope) disposeConsoleRuns();
+    if (!consoleRuns) {
+      runsScope = scope;
+      // Task navigation stays in the sheet. A Work hash would exit Console.
+      consoleRuns = runsModule.mountConsoleRunsAdapter(host, {
+        createConsoleRuns, evGet,
+        setAdvanced: canEdit ? function (on) {
+          if (downAt || !consolePreferenceAction(frame) || frame.settingsActions.console.preference.advanced === on) return;
+          consoleRuns.close();
+          toggleConsoleAdvanced();
+        } : undefined,
+        closed: function () {
+          if (downAt) button.setAttribute("aria-disabled", "true");
+        }
+      });
+      button.textContent = mode === "manual" ? "Runs" : "Tasks";
+      button.hidden = false;
+    }
+    button.removeAttribute("aria-disabled");
+    var inside = host.contains(document.activeElement);
+    consoleRuns.update(f, {downAt});
+    if (inside && button.getAttribute("aria-expanded") === "false") button.focus();
+  }
+
+  function consoleTools(f) {
+    var items = [];
+    if (consoleTheme) items.push(["Theme", "Follow system, light or dark", consoleTheme]);
+    var edit = $("console-edit-status");
+    if (edit && !edit.hidden && !edit.disabled) items.push(["Status line", "Arrange items", function () {
+      if ($("console-menu").hidden) $("console-more").click();
+      edit.focus();
+      edit.click();
+    }]);
+    var runs = $("console-open-runs");
+    if (runs && !runs.hidden && !runs.disabled) items.push([runs.textContent, "Open panel", () => runs.click()]);
+    var diff = Array.from($("console-attention")?.querySelectorAll("button") || []).find(button =>
+      button.textContent === "Open diff" && !button.disabled && button.getClientRects().length);
+    if (diff) items.push(["Open diff", "Review changes", function () {
+      if (!downAt && diff.isConnected && !diff.disabled && diff.getClientRects().length) diff.click();
+    }]);
+    var find = $("console-thread").querySelector(".ct-query");
+    if (find && !find.closest("[hidden]")) items.push(["Find in conversation", "Enter / Shift Enter for matches", () => find.focus()]);
+    var advanced = consoleArchitecture && !architectureOffline && consoleDisplay(f)?.preference?.advanced;
+    function openSetting(key) {
+      openConsoleView("settings", function () {
+        var button = key && Array.from($("console-settings").querySelectorAll("button")).find(b => b.dataset.focus === "row-" + key);
+        if (button) { button.focus(); button.click(); return; }
+        if (!key) {
+          $("console-views").querySelector('[aria-current="page"]')?.focus();
+          return;
+        }
+        // The Console does not list this one. The Board's page does.
+        $("set-filter").value = settingUi.filter = key;
+        location.hash = "#settings";
+        filterSettings();
+      });
+    }
+    items.push(["Settings", "All settings", () => openSetting("")]);
+    if (advanced) items.push(["Backdrop", "Show dots", () => openSetting("console-display")]);
+    var advancedButton = $("console-advanced");
+    if (advancedButton && !advancedButton.hidden && !advancedButton.disabled) {
+      items.push(["Advanced", "Show more views", function () {
+        closeConsoleMenu();
+        advancedButton.focus();
+      }]);
+    }
+    for (const row of mergeChoiceRows(f.settings?.rows || [])) {
+      if (row.key === "console-display") continue;
+      const meta = settingMeta(row);
+      var aliases = row.effectiveWords ? row.key.replace(/choice$/, "model") + " " + row.key.replace(/choice$/, "effort") : "";
+      items.push([meta.label, "Setting · " + row.key, () => openSetting(row.key), [aliases, meta.help, row.help].join(" ")]);
+    }
+    return items;
+  }
+
+  function consoleFunctionsHook(slot) {
+    var adapter;
+    function closePreview() {
+      if (commandPreview && commandPreview.anchor === slot) closeCommandPreview();
+    }
+    return {
+      mount: function (composer) {
+        adapter = createConsoleFunctionsAdapter({
+          newWorkRequest, newSettingRequest, previewSetting,
+          message: () => $("feedback").textContent,
+          failure: () => $("command-failure").textContent,
+          recovery: consoleRecovery
+        });
+        adapter.mount(slot, composer);
+        consoleFunctions = adapter;
+      },
+      update: function (f, state) {
+        // Reconcile this preview before the adapter reads its panel and feedback.
+        if (!f) closePreview();
+        else if (commandPreview && commandPreview.anchor === slot) checkCommandPreview();
+        // Only a reconciled chat receipt dismisses the sheet.
+        var send = state.send;
+        if (send) state.send = async function (text) {
+          var runs = consoleRuns;
+          var result = await send(text);
+          if (result?.accepted) runs?.sent();
+          return result;
+        };
+        // The adapter ignores null. Withdraw actions while keeping the draft offline.
+        state.tools = () => f ? consoleTools(f) : [];
+        var build = f?.settingsActions?.capabilities?.find(c => c.op === "manual/build" &&
+          c.token && c.taskId && c.attemptId && c.runId && c.target.kind === "run" && c.target.id === c.runId);
+        state.buildTask = build?.taskId;
+        state.empty = !!f && !f.thread?.turns?.length && !f.console?.attention && !f.top?.run;
+        state.contextWindow ??= f?.marshal?.contextWindow;
+        adapter.update(f || {}, state);
+      },
+      dispose: function () {
+        closePreview();
+        adapter.dispose();
+        if (consoleFunctions === adapter) consoleFunctions = null;
+      }
+    };
+  }
+
+  function updateConsoleConversation(f) {
+    if (conversationClosed || route.name !== "console" || !token) return;
+    if (!f) {
+      if (consoleDelivery) consoleDelivery.lost();
+      if (conversation) conversation.update(null);
+      return;
+    }
+    var project = f.settingsActions && f.settingsActions.projectId;
+    if (conversation && (project !== conversationProject || !!f.act !== conversationOwner)) {
+      disposeConsoleConversation();
+    }
+    if (!project || !document.head) return;
+    var dock = $("console-composer"), slot = $("console-functions");
+    var withFunctions = slot && slot.parentElement === dock;
+    var loadChat = typeof mountConsoleConversation !== "function" || typeof createConsoleThread !== "function" ||
+      typeof createConsoleComposer !== "function";
+    var loadFunctions = withFunctions && (typeof createConsoleFunctions !== "function" ||
+      typeof createConsoleFunctionsAdapter !== "function");
+    if (loadChat || loadFunctions) {
+      if (!conversationLoading) {
+        var scripts = loadChat ? ["/console-marks.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        conversationLoading = Promise.all(scripts.map(loadConversationScript))
+          .then(function () {
+            if (loadFunctions) return loadConversationScript("/console-functions.js")
+              .then(() => loadConversationScript("/console-functions-adapter.js"));
+          }).then(function () {
+            if ($("offline").hidden) updateConsoleConversation(frame);
+          }).catch(function () {
+            if (!conversationClosed && route.name === "console" && token && $("offline").hidden) {
+              setText("console-thread", "Could not load the conversation. Reload the Board to try again.");
+            }
+          });
+      }
+      return;
+    }
+    if (!conversation) {
+      conversationProject = project;
+      conversationOwner = !!f.act;
+      if (typeof readConsoleToolOutput !== "function") return;
+      createConsoleThread.readOutput = (block, turn) =>
+        readConsoleToolOutput(evGet, frame?.conversation?.id, block, turn);
+      createConsoleThread.now = boardNow;
+      conversation = mountConsoleConversation($("console-thread"), dock, {
+        composer: withFunctions ? consoleFunctionsHook(slot) : null,
+        composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,
+        settingPost, settingReceipt, settingSubmitted, rememberSetting, savedSetting,
+        forgetSetting, saveInterruptedReceipt, receiptMessage, draft: consoleDraft, say: sayFromConsole, provider: providerFunctions
+      });
+    }
+    if (f.conversation) loadConsoleProvider();
+    conversation.update(withDelivery(f));
+  }
+
+  function updateConsoleArchitecture(f, display) {
+    if (conversationClosed || route.name !== "console" || !token) return;
+    var project = f && (f.settingsActions ? f.settingsActions.projectId : f.top.project);
+    var saved = !!(display && display.preference && display.preference.advanced === true);
+    // The first frame can come without the settings. The view a link opened
+    // stays when they arrive.
+    var kept = viewHere ? consoleViewNow() : "chat";
+    if (saved) viewHere = false;
+    else if (viewAsked) viewHere = true;
+    var advanced = saved || viewHere;
+    var nav = $("console-views"), map = $("console-map");
+    if (consoleArchitecture && (!advanced || !project || project !== architectureProject || !!f.act !== architectureOwner)) {
+      var focused = map.contains(document.activeElement) || nav.contains(document.activeElement) ||
+        (logsOpen && $("console-logs").contains(document.activeElement)) ||
+        (healthView && $("console-health").contains(document.activeElement)) ||
+        (settingsOpen && $("console-settings").contains(document.activeElement)) ||
+        (taskView && $("console-tasks").contains(document.activeElement));
+      disposeConsoleArchitecture();
+      if (advanced && project && kept !== "chat" && !viewAsked) viewAsked = {name: kept};
+      if (focused) focusConsoleHeading();
+    }
+    if (!advanced || !project) return;
+    if (!$("offline").hidden) {
+      if (consoleArchitecture) {
+        architectureOffline = true;
+        if (taskView) showConsoleView("chat");
+        if (healthView) {
+          closeHealthPreview();
+          $("console-health").querySelectorAll("button").forEach(button => { button.hidden = true; });
+        }
+        if (architectureOpen) closeCommandPreview();
+        map.hidden = nav.hidden = true;
+        // Settings stays as well: it holds a draft and the outcome of a change.
+        $("console-chat").hidden = logsOpen || !!healthView || settingsOpen;
+        updateConsoleViews(f, logsOpen ? "logs" : settingsOpen ? "settings" : healthView || "chat");
+      }
+      return;
+    }
+    if (!architectureModules) {
+      if (!architectureLoading) {
+        architectureLoading = Promise.all([
+          import("/console-architecture.js"), import("/console-architecture-adapter.js"),
+          // Load optional views independently so one failure leaves the others available.
+          optionalViews[2]("").catch(() => null),
+          optionalViews[3]("").catch(() => null),
+          optionalViews[4]("").catch(() => null),
+          optionalViews[5]("").catch(() => null)
+        ])
+          .then(function (modules) {
+            architectureModules = modules;
+            viewsAskedAt = Date.now();
+            if (frame) updateConsoleArchitecture(frame, consoleDisplay(frame));
+          }, function () {
+            if (!conversationClosed && token && route.name === "console") {
+              setText("console-offline", "Could not load Architecture. Reload the Board to try again.");
+              show("console-offline", true);
+            }
+          });
+      }
+      return;
+    }
+    loadMissingViews();
+    // The navigation offers what loaded when it was built. Build it again
+    // only while the conversation is on screen, so no open view is lost.
+    if (viewsCame && consoleArchitecture && !architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen &&
+        !nav.contains(document.activeElement)) disposeConsoleArchitecture();
+    if (!consoleArchitecture) {
+      viewsCame = false;
+      architectureProject = project;
+      architectureOwner = !!f.act;
+      var logs = architectureModules[2];
+      if (logs) consoleLogs = logs[1].mountConsoleLogsView({logs: $("console-logs"), nav}, logs[0]);
+      var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
+        get: evGet, newSettingRequest,
+        previewSetting: function (body, button, applied) {
+          if (active(button)) return previewSetting(body, button, applied);
+        },
+        openAccepted: function (cap, button) {
+          if (active(button)) return openAccepted(cap, button, active);
+        },
+        open: {
+          chat: () => switchView("chat"),
+          architecture: () => switchView("architecture"),
+          logs: consoleLogs && (() => switchView("logs")),
+          tasks: architectureModules[3] && (() => switchView("tasks")),
+          reviews: architectureModules[3] && (() => switchView("reviews")),
+          limits: architectureModules[4] && (() => switchView("limits")),
+          host: architectureModules[4] && (() => switchView("host")),
+          settings: architectureModules[5] && (() => switchView("settings"))
+        }
+      });
+      function active(button) {
+        return instance === consoleArchitecture && architectureOpen && !architectureOffline && map.contains(button);
+      }
+      function switchView(current) {
+        if (instance !== consoleArchitecture || architectureOffline) return;
+        rememberConsoleView(current);
+        goConsoleView(current);
+      }
+      consoleArchitecture = instance;
+      takeReview();
+    }
+    nav.hidden = false;
+    if (architectureOffline) {
+      architectureOffline = false;
+      $("console-chat").hidden = architectureOpen || logsOpen || !!healthView || settingsOpen;
+      if (healthView) $("console-health").querySelectorAll("button").forEach(button => { button.hidden = false; });
+      // Mark the hidden map stale before reopening so reconnect reads once.
+      consoleArchitecture.reload();
+    }
+    if (architectureOpen && commandPreview && commandPreview.body.op === "architecture/note.add" &&
+        ((f.review && f.review.readOnly) || !commandCapability(commandPreview.body))) closeCommandPreview();
+    if (viewAsked) openAskedView(f, saved);
+    // Back in Chat, a view opened with Advanced off is over.
+    if (viewHere && consoleViewNow() === "chat") {
+      var inside = nav.contains(document.activeElement);
+      disposeConsoleArchitecture();
+      if (inside) focusConsoleHeading();
+      return;
+    }
+    if (consoleArchitecture) updateConsoleViews(f, consoleViewNow());
+  }
+
+  function consoleViewNow() {
+    return architectureOpen ? "architecture" : logsOpen ? "logs" : settingsOpen ? "settings" : taskView || healthView || "chat";
+  }
+  function goConsoleView(current) {
+    var returnFocus = (taskView && $("console-tasks").contains(document.activeElement)) ||
+      (healthView && $("console-health").contains(document.activeElement)) ||
+      (settingsOpen && $("console-settings").contains(document.activeElement));
+    showConsoleView(current);
+    renderConsole(frame);
+    renderReview(frame);
+    if (returnFocus) $("console-views").querySelector('[aria-current="page"]')?.focus();
+  }
+  // A view the owner opens is a step in the browser's history, so that Back
+  // returns to the view before it. The address stays the Console's.
+  function rememberConsoleView(current) {
+    if (current === consoleViewNow()) return;
+    try { history.pushState(viewHere ? {consoleView: current, asked: true} : {consoleView: current}, ""); } catch (e) { /* Back then leaves the Console. */ }
+  }
+  var consoleViewBack, consoleAskedBack;
+  function returnConsoleView() {
+    // The address changes after this when Back comes from another page.
+    if (readRoute().name !== route.name) return;
+    var current = consoleViewBack;
+    consoleViewBack = undefined;
+    if (current === undefined || route.name !== "console" || !frame ||
+        current === consoleViewNow() || architectureOffline) return;
+    if (!consoleArchitecture) {
+      if (consoleAskedBack && current !== "chat") openConsoleView(current);
+      return;
+    }
+    goConsoleView(current);
+  }
+
+  function updateConsoleViews(f, current) {
+    // The navigation must mark the destination before Logs returns focus.
+    var advanced = viewHere || (hasNoSettings(f) ? advancedHere : undefined);
+    consoleArchitecture.update(f, {current, advanced});
+    consoleLogs?.update(f, {current, advanced});
+    if (healthView && !architectureOffline) updateConsoleHealth(f);
+    if (settingsOpen) updateConsoleSettings(f);
+    if (!taskView) return;
+    var slot = $("console-tasks");
+    if (!consoleTasks) {
+      slot.hidden = false;
+      slot.scrollTop = 0;
+      consoleTasks = architectureModules[3].mountConsoleTasks(slot, taskView, {
+        evGet,
+        renderWorkControls: (f, id, box) => renderWorkControls(f, id, box, previewTask),
+        renderReviewWaitActions: (f, t, box) => renderReviewWaitActions(f, t, box, previewTask),
+        renderManualTask,
+        renderDiff(id, box) {
+          var status = box.appendChild(el("p", "muted"));
+          status.setAttribute("role", "status");
+          evMore("Show the diff", id, box, drawDiffFiles, text => { status.textContent = text; });
+        }
+      });
+    }
+    consoleTasks.update(f);
+    // A review-provider setting can outlive the task that offered it.
+    if (commandPreview?.anchor === slot &&
+        (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
+      closeCommandPreview();
+      feedback("bad", "This action changed. Look it over and preview it again.");
+    }
+  }
+
+  function updateConsoleHealth(f) {
+    var slot = $("console-health");
+    if (!consoleHealth) {
+      slot.hidden = false;
+      slot.scrollTop = 0;
+      var pane = architectureModules[4].mountConsoleHealth(slot, healthView, f.act ? {
+        newWorkRequest, teamPayload,
+        previewSetting(body, button) {
+          if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
+          return previewSetting(body, button, null, previewNotRefreshed);
+        },
+        postBoardStatus(body) {
+          if (pane !== consoleHealth || architectureOffline) return;
+          return postBoardStatus(body);
+        }
+      } : {});
+      consoleHealth = pane;
+    }
+    // Skip hidden clock renders without delaying a new authority frame or
+    // dating a gauge reading later than it arrived.
+    if (document.hidden && f === healthFrame && f.system === healthSystem) return;
+    healthFrame = f;
+    healthSystem = f.system;
+    var caps = f.settingsActions?.capabilities;
+    if (healthView === "limits" && caps?.some(c => !c.token)) {
+      f = {...f, settingsActions: {...f.settingsActions, capabilities: caps.filter(c => c.token)}};
+    }
+    consoleHealth.update(f, boardNow());
+    if (commandPreview?.anchor === slot &&
+        (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
+      closeCommandPreview();
+      feedback("bad", "This action changed. Look it over and preview it again.");
+    }
+  }
+
+  // Every frame reaches the pane, in a hidden tab too: a change looks up its
+  // renewed authority in the frame that refresh() has just drawn.
+  function updateConsoleSettings(f) {
+    if (!consoleSettings) {
+      var slot = $("console-settings");
+      slot.hidden = false;
+      slot.scrollTop = 0;
+      consoleSettings = architectureModules[5].mountConsoleSettingsAdapter(slot, {
+        post: settingPost, receipt: settingReceipt, refresh: refresh, receiptMessage: receiptMessage,
+        remember: function (body) {
+          var submitted = sessionStorage.getItem(settingSubmitted);
+          if (submitted && submitted !== body.requestId) throw new Error("An earlier action is still unresolved. Open All settings to finish it.");
+          rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId);
+        },
+        forget: function (body) {
+          var saved = null;
+          try { saved = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { saved = null; }
+          if (saved && saved.requestId === body.requestId) forgetSetting();
+        },
+        interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL
+      });
+    }
+    consoleSettings.update(f);
+  }
+
+  function previewTask(body, button) {
+    if (!consoleTasks || !$("console-tasks").contains(button)) return;
+    return previewSetting(body, button, null, previewNotRefreshed);
+  }
+
+  // A preview that could not get a fresh frame ends without its own message.
+  function previewNotRefreshed(state) {
+    if (state === "refused" && $("feedback").className === "feedback wait") {
+      feedback("bad", "Could not refresh this action. Preview it again when connected.");
+    }
+  }
+
+  var consoleFirst, firstModule, firstLoading, firstWritable, firstBusy, firstSent;
+  var firstAction = "first-use/recheck";
+
+  function focusConsoleHeading() {
+    var slot = $("console-first");
+    var heading = consoleFirst && !slot.hidden && slot.querySelector("h2");
+    var auto = consoleAuto && $("console-auto").querySelector("h2");
+    (heading || auto || $("console-lead")).focus();
+  }
+
+  function disposeConsoleFirst() {
+    if (consoleFirst) consoleFirst.dispose();
+    consoleFirst = null;
+  }
+
+  function firstToken(f) {
+    var act = f && f.act;
+    return act && act.card && act.tokens && act.tokens[firstAction];
+  }
+
+  async function recheckConsoleFirst() {
+    var key = firstToken(frame);
+    if (!key || !token || downAt || route.name !== "console" || architectureOpen || logsOpen || taskView || healthView || settingsOpen ||
+        $("console-first").hidden || firstBusy || key === firstSent) throw new Error();
+    firstBusy = true;
+    firstSent = key;
+    try {
+      var headers = auth();
+      headers["Content-Type"] = "application/json";
+      var response = await boardFetch("/api/act", {
+        method: "POST", headers, credentials: "omit", cache: "no-store",
+        body: JSON.stringify({action: firstAction, card: frame.act.card, token: key})
+      });
+      var result = response.status === 409 ? {status: "stale"} : await response.json();
+      var done = response.ok && result.status === "done";
+      if (token && !downAt && !conversationClosed && (done || result.status === "stale")) {
+        await refresh();
+      }
+      if (!done) throw new Error();
+    } finally {
+      firstBusy = false;
+    }
+  }
+
+  function updateConsoleFirst(f) {
+    var slot = $("console-first");
+    if (!slot || !token || conversationClosed) return false;
+    if (!firstModule) {
+      if (!firstLoading && f && f.firstUse && !downAt) {
+        firstLoading = import("/console-first-adapter.js").then(function (module) {
+          firstModule = module;
+          if (route.name === "console" && token && !conversationClosed) {
+            renderConsole(frame);
+            updateConsoleAttention(frame);
+          }
+        }, function () {
+          if (route.name === "console" && token && !downAt && !conversationClosed) {
+            setText("console-offline", "Could not load engine readiness. Reload the Board to try again.");
+            show("console-offline", true);
+          }
+        });
+      }
+      return false;
+    }
+    // The adapter captures its optional callback at mount. Token rotation
+    // alone keeps the same card and reads the new binding at click time.
+    var writable = !!firstToken(f);
+    if (consoleFirst && writable !== firstWritable) disposeConsoleFirst();
+    if (!consoleFirst) {
+      firstWritable = writable;
+      consoleFirst = firstModule.mountConsoleFirstAdapter(slot, {
+        recheck: writable ? recheckConsoleFirst : undefined,
+        refresh: function () {
+          if (route.name !== "console" || !frame || conversationClosed) return;
+          renderConsole(frame);
+          updateConsoleAttention(frame);
+        },
+        leaveFocus: function () {
+          if (route.name === "console" && !architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen && !conversationClosed) {
+            show("console-lead", true);
+            focusConsoleHeading();
+          }
+        }
+      });
+    }
+    var active = route.name === "console" && !architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen && !f?.thread?.turns?.length;
+    return consoleFirst.update(f, {active, downAt});
+  }
+
+  var consoleAuto, autoModule, autoLoading, autoProject, autoOwner;
+  function autoPreview() {
+    var anchor = commandPreview?.anchor;
+    return anchor && (anchor === $("console-auto") || anchor === $("console-auto-dock"));
+  }
+  function closeAutoPreview() {
+    if (autoPreview()) {
+      closeCommandPreview();
+      feedback("", "");
+    }
+  }
+
+  function disposeConsoleAuto() {
+    if (!consoleAuto) return;
+    closeAutoPreview();
+    if (consoleAuto.dispose()) focusConsoleHeading();
+    consoleAuto = null;
+  }
+
+  function updateConsoleAuto(f) {
+    var slot = $("console-auto");
+    if (!slot || !token || conversationClosed || route.name !== "console") return;
+    var project = f?.settingsActions?.projectId;
+    var active = f?.console?.mode === "auto" && f.console.run && f.console.run !== "ready" && !f.top?.chooseWorkMode;
+    if (!active || (consoleAuto && (autoProject !== project || autoOwner !== !!f.act))) {
+      disposeConsoleAuto();
+      if (!active) return;
+    }
+    if (!autoModule) {
+      if (!autoLoading) {
+        autoLoading = import("/console-auto-adapter.js").then(function (module) {
+          autoModule = module;
+          updateConsoleAuto(frame);
+        }, function () {
+          if (token && !conversationClosed && route.name === "console" && frame?.console?.mode === "auto") {
+            feedback("bad", "Could not load Auto progress. Return to the Board to review the run.");
+          }
+        });
+      }
+      return;
+    }
+    if (!consoleAuto) {
+      autoProject = project;
+      autoOwner = !!f.act;
+      consoleAuto = autoModule.mountConsoleAutoAdapter(slot, {
+        newWorkRequest, newSettingRequest, decide, runPausedCard, feedback,
+        draft: (key, text) => autoNote(project, key, text),
+        previewSetting: function (body, trigger, clearDraft) {
+          var runs = consoleRuns;
+          return previewSetting(body, trigger, clearDraft && function () {
+            clearDraft();
+            runs?.sent();
+          });
+        },
+        act: async function (body, label) {
+          var runs = consoleRuns;
+          var accepted = await act(body, label);
+          if (accepted && body.action === "say") runs?.sent();
+          return accepted;
+        },
+        navigate: h => { location.hash = h; }, reviewHanded: () => !!arvHanded
+      });
+    }
+    if (downAt) closeAutoPreview();
+    // A frame may withdraw the action while its preview reply is in flight,
+    // before checkCommandPreview has a panel to reconcile.
+    if (autoPreview() && !commandCapability(commandPreview.body)?.token) {
+      closeCommandPreview();
+      feedback("bad", "This action changed. Look it over and preview it again.");
+    }
+    var current = withoutEmptyAttention(f);
+    consoleAuto.update(current, {downAt, pending});
+
+    // Attention owns the live question, its keys and its confirmation.
+    // Offline it withdraws, leaving Auto's read-only details in place.
+    var kind = current.console.attention?.kind;
+    if (!downAt && $("console-attention") && (kind === "decision" || kind === "pause")) {
+      var card = slot.querySelector(".auto-card");
+      if (card && !card.hidden) {
+        card.hidden = true;
+        card.replaceChildren();
+      }
+      if (kind === "pause") {
+        var controls = slot.querySelector(".auto-actions");
+        if (controls?.firstChild) controls.replaceChildren();
+      }
+    }
+  }
+
+  // Right after a step the frame can still name the owner while its own words
+  // say that nothing waits. That is no card, heading or sign of waiting.
+  function withoutEmptyAttention(f) {
+    if (f) f = attentionModule?.attentionFrame?.(f) || f;
+    var c = f && f.console, kind = c && c.attention && c.attention.kind, n = f && f.nowLine || {}, words;
+    if (kind === "owner" || kind === "chat") words = kind === "chat" && n.chatPrompt || n.fromYou || (f.waiting && f.waiting.label);
+    else if (kind === "inbox" && !(f.inbox && f.inbox.open && f.inbox.open.length)) words = f.inbox && ((f.inbox.lines || [])[0] || f.inbox.next);
+    else return f;
+    // Without words, a link to a task still has its review to show.
+    if (words ? !/^nothing\.?$/i.test(words.trim()) : c.attention.taskId) return f;
+    return Object.assign({}, f, {console: Object.assign({}, c, {attention: undefined})});
+  }
+
+  // The engine card already says what this notice says. Where the card is not
+  // on screen the notice stays.
+  function setupShown(f) {
+    var slot = $("console-first");
+    return !!(slot && !slot.hidden && f?.inbox?.setup && f.console?.attention?.kind === "inbox");
+  }
+
+  function updateConsoleAttention(f) {
+    f = withoutEmptyAttention(f);
+    var slot = $("console-attention");
+    if (!slot || !token || conversationClosed || route.name !== "console") return;
+    if (setupShown(f)) f = null;
+    if (!f || !$("offline").hidden) {
+      if (consoleAttention) {
+        closeAttentionPreview();
+        consoleAttention.update(null);
+      }
+      return;
+    }
+    if (!consoleAttention && !f.console) {
+      if (slot.textContent) slot.textContent = "";
+      return;
+    }
+    if (!attentionModule) {
+      if (!attentionLoading) {
+        attentionLoading = import("/console-attention-adapter.js").then(function (module) {
+          attentionModule = module;
+          if (route.name === "console" && frame && !conversationClosed) {
+            renderConsole(frame);
+            updateConsoleAuto(frame);
+          }
+          updateConsoleAttention(frame);
+        }, function () {
+          attentionFailed = true;
+          updateConsoleAttention(frame);
+        });
+      }
+      if (attentionFailed) {
+        setText("console-attention", f.console.attention ? "Could not load this card. Return to the Board to review it." : "");
+      }
+      return;
+    }
+
+    // Use the conversation's launch binding. A token refresh keeps the thread.
+    var project = f.settingsActions?.projectId;
+    var chat = composerCapabilities(f).find(function (c) {
+      return c.op === "run/chat.send" && c.token && c.attemptId && c.runId && c.runId === c.target.id;
+    });
+    var launch = chat && JSON.stringify([chat.runId, chat.attemptId]);
+    if (consoleAttention && (attentionProject !== project || attentionOwner !== !!f.act ||
+        (launch && attentionLaunch && launch !== attentionLaunch))) disposeConsoleAttention();
+    if (!consoleAttention) {
+      attentionProject = project;
+      attentionOwner = !!f.act;
+      consoleAttention = attentionModule.mountConsoleAttention(slot, {
+        send: postBoardStatus, refresh, evGet, cardButtons,
+        compose: function () {
+          var box = $("console-composer").querySelector("textarea");
+          if (!box || box.disabled || $("console-composer").hidden) return false;
+          box.focus();
+          return true;
+        },
+        newWorkRequest, previewSetting, settingReceipt,
+        message: () => $("feedback").textContent,
+        failure: () => $("command-failure").textContent,
+        recovery: consoleRecovery
+      });
+    }
+    if (launch) attentionLaunch = launch;
+    // Confirm refreshes the Board before submitting. Even an unchanged
+    // capability must not carry that confirmation onto a replacement card.
+    var previewCard = commandPreview?.anchor === slot && slot.querySelector(".ca-card");
+    consoleAttention.update(f);
+    if (previewCard && !previewCard.isConnected) closeAttentionPreview();
+  }
+
+  // consoleLead is the Console's heading: one sentence on what waits on the
+  // owner, or else on what Marshal does.
+  var attentionLeads = {decision: "One decision waits on you.", pause: "The run is paused and waits on you.",
+    chat: "One question waits on you.", approval: "One approval waits on you.",
+    inbox: "One request waits on you.", owner: "The next step is yours."};
+  var decisionLeads = {architecture: "The architecture waits on you.", delivery: "The result waits on you.",
+    plan: "The plan waits on you.", requirements: "The requirements wait on you.", ask: "One question waits on you."};
+  var workingLeads = {REVIEWING: "Marshal is reviewing.", MERGING: "Marshal is merging.", STARTING: "Marshal is starting.",
+    DELIVERING: "Marshal is delivering the result.", "FINAL CHECK": "Marshal is running the final check."};
+  var runLeads = {planning: "Marshal is planning.", working: "Marshal is working.", paused: "The run is paused.",
+    "limit-paused": "A limit has paused the run.", blocked: "The run is blocked.", failed: "The run failed.",
+    cancelled: "The run was cancelled.", "not-delivered": "Closed without delivery.",
+    "done-checked": "Done and checked.", "done-unchecked": "Done, not checked."};
+  function consoleLead(f) {
+    if (!f) return "Marshal Console";
+    if (!$("offline").hidden) return "Showing the last known state.";
+    var c = f.console || {}, state = String(f.top.state || "");
+    var current = attentionModule?.attentionLead?.(f);
+    if (current) return current;
+    // "What next?" after a run asks nothing about it: the heading keeps the result.
+    var next = c.attention?.kind === "decision" && f.decision?.kind === "next" && runLeads[c.run];
+    if (c.attention && !next) {
+      var lead = c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
+        attentionLeads[c.attention.kind] || "Something waits on you.";
+      // "One" would contradict the count on the card.
+      return c.attention.remaining > 0 && /^One /.test(lead) ? "More than one thing waits on you." : lead;
+    }
+    if (c.mode === "manual" && (c.status?.thermalGuard || f.system?.thermalGuard) &&
+        (c.run === "ready" || c.run === "working")) return "The host is warm.";
+    // The run's own state still says MERGING while the next task builds.
+    var rows = f.tasks || [];
+    var merged = state === "MERGING" && rows.some(function (t) { return t.state === "building"; }) &&
+      !rows.some(function (t) { return t.note === "merging"; });
+    if (c.run === "working" && workingLeads[state] && !merged) return workingLeads[state];
+    var notRun = /^done-/.test(c.run) && /check not run: .+/.exec(String(f.nowLine.work || ""));
+    if (notRun) return "Done. " + sentence(notRun[0]);
+    // A review of every task is not the final check of the result.
+    if (c.run === "done-unchecked" && (f.plan?.stages || []).some(function (s) { return s.name === "review" && s.state === "done"; }))
+      return "Done and reviewed, no final check.";
+    if (runLeads[c.run]) return runLeads[c.run];
+    if (replying(f)) return "Marshal is replying.";
+    // "needs-you" without a card: what waited was just answered.
+    if (c.run === "ready" || c.run === "needs-you" || /^ready$/i.test(state)) return "Nothing waits on you.";
+    return state ? sentence(state.toLowerCase()) : "Marshal Console";
+  }
+
+  // An order that Marshal carried out itself can stand below the answer that is
+  // still written.
+  function replying(f) {
+    var turn = (f && f.thread && f.thread.turns || []).filter(function (t) { return t.engine !== "Marshal"; }).slice(-1)[0];
+    return !!turn && (turn.state === "running" || turn.state === "streaming");
+  }
+
+  // consoleTitle is the browser tab's: what waits, else whether Marshal works.
+  function consoleTitle(f) {
+    if (!$("offline").hidden) return "Disconnected · Marshal";
+    var c = f && f.console || {}, left = c.attention && c.attention.remaining;
+    if (c.attention && !c.quietResult) return (left > 0 ? left + 1 + " need you" : left === 0 ? "1 needs you" : "Needs you") + " · Marshal";
+    return (c.run === "planning" || c.run === "working" || replying(f) ?
+      "Working · " : "") + "Marshal";
+  }
+
+  function renderPlanner(f) {
+    var slot = $("console-planner");
+    if (!slot) return false;
+    var choices = f && !downAt ? teamCapabilities(f).filter(function (c) { return plannerAction(c); }) : [];
+    // Nothing to choose and nothing drawn: there is nothing to do.
+    if (!choices.length && !slot.firstChild) return false;
+    slot.hidden = !choices.length;
+    if (!changed("console-planner", [pending, f?.settingsActions?.projectId, choices.map(c => [c.op, c.target.id, c.attemptId])])) return !!choices.length;
+    slot.replaceChildren();
+    if (!choices.length) return false;
+    var note = el("span", "", / and go on$/.test(choices[0].values[0]) ?
+      "This engine was never checked. The check makes one model call." : choices[0].op === "team/provider.check" ?
+      "Check for a working model with one model call. Then press Enter to send." : "Which engine is your Marshal?");
+    slot.append(note);
+    choices.forEach(function (c) {
+      var pick = button("ghost", c.values[0], async function () {
+        var body = newWorkRequest(c, teamPayload(c));
+        slot.querySelectorAll("button").forEach(b => b.disabled = true);
+        note.textContent = "Checking…";
+        try {
+          var preview = await settingPost({...body, preview: true});
+          if (!preview.confirmation || !slot.contains(pick)) return;
+          body.confirmation = preview.confirmation;
+          await refresh();
+          if (!slot.contains(pick)) return;
+          if (sessionStorage.getItem(settingSubmitted)) return recoverSetting();
+          rememberSetting(body);
+          sessionStorage.setItem(settingSubmitted, body.requestId);
+          var receipt = await settingPost(body);
+          note.textContent = receiptMessage(receipt);
+          await showSettingReceipt(body, receipt);
+        } catch (e) {
+          note.textContent = e.message;
+          if (e.code === "not_started") return settingNotStarted(body, e.message);
+          if (savedSetting()?.requestId === body.requestId) return recoverSetting(e.message);
+        } finally {
+          if (slot.contains(pick)) slot.querySelectorAll("button").forEach(b => b.disabled = false);
+        }
+      });
+      slot.append(pick);
+    });
+    return true;
+  }
+
+  function renderConsole(f) {
+    var offline = $("offline");
+    var calm = withoutEmptyAttention(f), lead = consoleLead(calm);
+    document.title = consoleTitle(calm);
+    var project = f && f.top.project;
+    var empty = f && offline.hidden && f.screen === "ready" && !f.top.run && !f.top.inbox &&
+      !f.decision && !f.paused && !f.lastRun && !f.nowLine.chatPrompt && !f.nowLine.chatStartup &&
+      !f.nowLine.chatQueued && !(f.marshalSays && f.marshalSays.text);
+    var display = consoleDisplay(f);
+    updateConsoleAdvanced(f);
+    updateConsoleStatus(f);
+    updateConsoleRuns(f);
+    updateConsoleConversation(offline.hidden ? f : null);
+    updateConsoleArchitecture(f, display);
+    var choosing = renderPlanner(f);
+    var first = updateConsoleFirst(choosing ? null : f) || choosing;
+    if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
+    show("console-lead", !first);
+    var dots = !first && empty && !calm.console?.attention && !(f.thread && f.thread.turns && f.thread.turns.length) &&
+      !(display && display.preference && display.preference.hideDots === true);
+    if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
+    setText("console-lead", lead);
+    setText("console-project", project);
+    setText("console-offline", offline.textContent);
+    show("console-offline", !offline.hidden);
+    show("console-dots", dots);
+  }
+
   function renderTop(f) {
+    if (route.name === "console") renderConsole(f);
     var t = f.top;
     setText("t-version", t.version);
     setText("provider-home-notice", t.providerHomeNotice);
@@ -789,7 +2336,7 @@
     setText("t-project", (t.project || "–") + (mode ? " · " + mode : ""));
     setText("t-run", t.run ? "· " + runLabel(t.run) : "");
     chip($("t-state"), t.state || "–", t.stateTone);
-    document.title = titleRoute + " · " + (t.state ? t.state + " · " : "") + (t.project || "Marshal") + " · Marshal Board";
+    if (route.name !== "console") document.title = titleRoute + " · " + (t.state ? t.state + " · " : "") + (t.project || "Marshal") + " · Marshal Board";
     var n = f.nowLine, pill = $("you-pill");
     var asked = asksOwner(f);
     var needs = !n.fromYouOK;
@@ -832,6 +2379,8 @@
     if (n.chatPrompt) return n.chatPrompt;
     if (n.chatStartup) return n.chatStartup;
     if (f.decision && f.decision.kind === "provider-homes") return f.decision.title;
+    // Marshal itself asks these, and nothing waits for the answer.
+    if (f.decision && ["old-workers", "crash", "imported-memories"].includes(f.decision.kind)) return sentence(f.decision.title);
     if (f.decision) return "The Marshal is waiting on you: " + sentence(f.decision.title);
     if (n.stallWaiting) return sentence(n.stallWaiting);
     if (f.paused) return "The run waits for your choice." + (n.work ? " Work: " + sentence(n.work) : "");
@@ -844,6 +2393,30 @@
     if (n.work) parts.push("Work: " + n.work);
     return parts.length ? parts.map(sentence).join(" ") : "Connected to the Board.";
   }
+  function lockIcon() {
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+    svg.setAttribute("class", "lock-icon");
+    svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
+    path.setAttribute("d", "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5");
+    svg.appendChild(path);
+    return svg;
+  }
+  // While Auto is locked its choice stays in sight, and a click only says why.
+  function lockedAutoChoice(modes, sentence) {
+    var button = el("button", "ghost mode-locked"), name = el("b"), said = el("p", "mode-locked-said");
+    button.type = "button";
+    button.setAttribute("aria-disabled", "true");
+    name.appendChild(lockIcon());
+    name.appendChild(document.createTextNode("Auto"));
+    name.appendChild(el("span", "mode-soon", "Soon"));
+    button.appendChild(name);
+    button.appendChild(el("span", "muted", "The Marshal guides the run."));
+    said.setAttribute("role", "status");
+    button.onclick = function () { said.textContent = sentence; };
+    modes.appendChild(button);
+    modes.appendChild(said);
+  }
+
   function renderCommandWaits(id, f) {
     var lines = f.commandWaits || [];
     if (!changed(id, lines)) return;
@@ -863,7 +2436,7 @@
     setText("earlier-runs", f.nowLine.earlierRuns);
     show("earlier-runs", !!f.nowLine.earlierRuns);
     var choice = f.top.chooseWorkMode && settingCapability(f, "work-mode");
-    if (changed("choose-work-mode", choice && [choice.revision, choice.values])) {
+    if (changed("choose-work-mode", choice && [choice.revision, choice.values, f.top.autoLocked])) {
       var modes = clear($("work-mode-options"));
       show("choose-work-mode", !!choice);
       if (choice) {
@@ -875,6 +2448,7 @@
           button.onclick = function () { previewSetting(newSettingRequest(choice, mode), button); };
           modes.appendChild(button);
         });
+        if (f.top.autoLocked) lockedAutoChoice(modes, f.top.autoLocked);
       }
     }
     var ph = phase(f), p = f.plan, nums = clear($("nums"));
@@ -934,31 +2508,43 @@
     show("evidence", ph !== "norun" || (f.system && f.system.mcpFailed) || (f.marshalSays && f.marshalSays.text));
     renderLatest(f, ph);
   }
-  function reviewMergeCapability(f, t) {
+  function reviewTaskCapability(f, t, op) {
     return ((f.settingsActions || {}).capabilities || []).find(function (c) {
-      return c.op === "manual/merge" && c.runId === t.reviewWait.runId && c.taskId === t.id;
+      return c.op === op && c.runId === t.reviewWait.runId && c.taskId === t.id;
     });
   }
-  function renderReviewWaitActions(f, t, box) {
+  function reviewMergeCapability(f, t) { return reviewTaskCapability(f, t, "manual/merge"); }
+  function reviewAgainCapability(f, t) { return t.reviewWait.again && reviewTaskCapability(f, t, "manual/review"); }
+  function renderReviewWaitActions(f, t, box, preview) {
     var wait = t.reviewWait;
     if (wait.historical) return;
     var setting = settingCapability(f, "review-provider");
-    if (!wait.providers || !wait.providers.length) {
+    if (wait.again) {
+      var again = reviewAgainCapability(f, t);
+      if (again) {
+        var review = el("button", "ghost", "Review again");
+        review.type = "button";
+        review.onclick = function () { (preview || previewSetting)(newWorkRequest(again, {}), review); };
+        box.appendChild(review);
+      } else {
+        box.appendChild(el("span", "muted", "Review it again: /marshal review " + t.id));
+      }
+    } else if (!wait.providers || !wait.providers.length) {
       box.appendChild(el("span", "muted", "No other enabled review provider has room."));
     } else if (setting) {
       wait.providers.forEach(function (provider) {
         var button = el("button", "ghost", "Switch to " + provider);
         button.type = "button";
-        button.onclick = function () { previewSetting(newSettingRequest(setting, provider), button); };
+        button.onclick = function () { (preview || previewSetting)(newSettingRequest(setting, provider), button); };
         box.appendChild(button);
       });
     }
     if (wait.merge) {
       var merge = reviewMergeCapability(f, t);
       if (merge) {
-        var button = el("button", "ghost", "Merge on your own checks");
+        var button = el("button", "ghost", "Merge without a review");
         button.type = "button";
-        button.onclick = function () { previewSetting(newWorkRequest(merge, {}), button); };
+        button.onclick = function () { (preview || previewSetting)(newWorkRequest(merge, {}), button); };
         box.appendChild(button);
       } else {
         box.appendChild(el("span", "muted", "Merge on your own checks: /marshal merge " + t.id));
@@ -973,7 +2559,8 @@
     var setting = settingCapability(f, "review-provider");
     var signature = tasks.map(function (t) {
       var merge = t.reviewWait && reviewMergeCapability(f, t);
-      return [t.id, t.reviewQueued, t.reviewWait, merge && merge.revision];
+      var again = t.reviewWait && reviewAgainCapability(f, t);
+      return [t.id, t.reviewQueued, t.reviewWait, merge && merge.revision, again && again.revision];
     });
     if (!changed("home-review-waits", [signature, setting && setting.revision])) return;
     var box = clear($("home-review-waits"));
@@ -1086,7 +2673,7 @@
     }
     var say = $("say-text");
     var manualSay = String((f.top || {}).workMode || "").toLowerCase() === "manual";
-    say.placeholder = asks ? "Reply to the Marshal…" : manualSay ? say.dataset.manualHint : "Write a message…";
+    say.placeholder = asks ? "Reply to the Marshal…" : manualSay ? (f.manualMergeAction ? say.dataset.manualHint : say.dataset.governedHint) : "Write a message…";
     var heading = clear($("says-title"));
     appendSaysInline(heading, title);
     heading.className = titleCls;
@@ -1144,7 +2731,10 @@
     var ul = $("sum-cards");
     var on = (ph === "run" || ph === "paused") && f.tasks.length > 0;
     var building = f.tasks.filter(function (t) { return matchesFilter(t, "building"); });
-    var back = f.tasks.filter(function (t) { return rework(t) > 0; });
+    // Returned once and since built, merged or dropped needs no rework.
+    var back = f.tasks.filter(function (t) {
+      return rework(t) > 0 && (t.state === "building" || t.state === "waiting" && !/^(built|accepted)$/.test(t.note || ""));
+    });
     var warn = f.workers.filter(function (w) { return w.reason || w.tagTone === "bad" || w.tagTone === "warn"; });
     if (!changed("summary", [on, building.map(function (t) { return t.id; }), back.map(function (t) { return t.id; }),
       warn.map(function (w) { return [w.provider, w.reason, w.tag]; }), f.lanes.items.length])) return;
@@ -1260,8 +2850,9 @@
       var ol = clear($("stages"));
       p.stages.forEach(function (s) {
         var st = s.state || "todo";
-        var li = el("li", st, (st === "done" ? "✓ " : st === "skipped" ? "– " : st === "current" ? "▸ " : "○ ") + s.name + (s.note ? " " + s.note : ""));
-        li.setAttribute("aria-label", s.name + ": " + (st === "current" ? "now" : st) + (s.note ? ", " + s.note : ""));
+        var name = s.name === "merge" ? "deliver" : s.name;
+        var li = el("li", st, (st === "done" ? "✓ " : st === "skipped" ? "– " : st === "current" ? "▸ " : "○ ") + name + (s.note ? " " + s.note : ""));
+        li.setAttribute("aria-label", name + ": " + (st === "current" ? "now" : st) + (s.note ? ", " + s.note : ""));
         if (st === "current") li.setAttribute("aria-current", "step");
         ol.appendChild(li);
       });
@@ -1304,7 +2895,8 @@
     if (f.top.finalization === "delivery_ready") {
       var refused = f.decision && String(f.decision.changedNote || "").startsWith("Deliver anyway");
       var skipped = f.decision && String(f.decision.changedNote || "").includes("Some integrated tests were not run.");
-      next = (refused ? "The final check refused this result. " : skipped ? "Some integrated tests were not run. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
+      var notRun = f.decision && /Check not run: .+/.exec(String(f.decision.changedNote || ""));
+      next = (refused ? "The final check refused this result. " : notRun ? notRun[0] + " " : skipped ? "Some integrated tests were not run. " : "The final check passed. ") + "Confirm delivery to " + target + " on Home.";
     }
     if (f.top.finalization === "delivering") next = "Delivery to " + target + " is in progress.";
     return "Merged work sits on this run's integration branch. " + next;
@@ -1363,7 +2955,8 @@
     var l = t ? laneFor(f, t.id) : null, rl = t ? reviewLaneFor(f, t.id) : null;
     var reviewSetting = t && t.reviewWait && settingCapability(f, "review-provider");
     var reviewMerge = t && t.reviewWait && reviewMergeCapability(f, t);
-    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, pending, f.act && f.act.card, !!f.paused, caps, reviewSetting && reviewSetting.revision, reviewMerge && reviewMerge.revision])) return;
+    var reviewAgain = t && t.reviewWait && reviewAgainCapability(f, t);
+    if (!changed("drawer", [id, t, pt, l && [l.lane.name, l.lane.model, l.lane.effort, l.lane.step, l.lane.process, l.lane.note, l.lane.signal.state], rl && rl.lane.name, pending, f.act && f.act.card, !!f.paused, caps, reviewSetting && reviewSetting.revision, reviewMerge && reviewMerge.revision, reviewAgain && reviewAgain.revision])) return;
     dr.hidden = false;
     var facts = clear($("dr-facts")), acts = clear($("dr-acts"));
     setText("dr-note", "");
@@ -1408,7 +3001,8 @@
       kv(facts, "Manual " + a.stage, detail);
     });
     var n = rework(t);
-    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
+    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.starts > 1 ? "a worker was started " + plural(t.starts, "time") :
+      t.state === "building" || t.state === "review" ? "first attempt" : "");
     kv(facts, "Files", t.files);
     // What the worker side says now, as its own block under the review.
     var wnote = clear($("dr-worker-body")), said = [];
@@ -2217,7 +3811,9 @@
     var status = $("ar-review-accept-status");
     if (!button || !status) return;
     var unblock = $("ar-review-unblock");
-    button.hidden = !arvAccept || arvAccept.accepted;
+    // In the Console the review's own row holds Accept and what stops it.
+    button.hidden = !arvAccept || arvAccept.accepted || arvConsole;
+    status.hidden = arvConsole && !!arvAccept;
     button.disabled = !arvAccept || arvAccept.blocked || arvAcceptPending;
     button.textContent = arvAccept ? "Accept revision " + arvAccept.revision : "";
     status.textContent = !arvAccept ? "" : arvAccept.accepted ? "Architecture accepted." :
@@ -2248,6 +3844,21 @@
     };
   }
 
+  // Set by moveReview: the review stands in the Console's Architecture view.
+  var arvConsole = false;
+
+  // The frame hides its own Accept only while the Board shows one it can press.
+  function arvTellMirror(shown) {
+    var review = $("ar-review-frame"), mirror = $("ar-review-accept");
+    if (!review || !review.contentWindow || !shown) return;
+    review.contentWindow.postMessage({
+      type: "marshal-board-review-accept-visible",
+      version: shown.version, digest: shown.digest,
+      visible: !!mirror && !mirror.hidden && !mirror.disabled,
+      mirror: !arvConsole
+    }, review.reviewOrigin);
+  }
+
   function validReviewAddress(url) {
     var match = typeof url === "string" && reviewAddress.exec(url);
     return match && match[0] === url && Number(match[1]) >= 1 && Number(match[1]) <= 65535;
@@ -2264,8 +3875,8 @@
   }
 
   function arvTheme(frameEl) {
-    if (!frameEl) return;
-    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme }, frameEl.reviewOrigin);
+    if (!frameEl || !frameEl.contentWindow) return;
+    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme, look: arvConsole ? "console" : "board" }, frameEl.reviewOrigin);
   }
 
   // Full screen: the review frame is never moved or reloaded; a class widens its
@@ -2276,13 +3887,17 @@
   }
   function arvFull(on) {
     var viewport = $("ar-review-viewport"), frameEl = $("ar-review-frame");
+    if (on && route.name === "console" && !architectureOpen) {
+      arvFullTell(frameEl);
+      return;
+    }
     on = !!on && !!frameEl;
     if (on === arvFullOn) return;
     arvFullOn = on;
     // The frame is told first, so it can note its zoom and centre at the old size;
     // the window then widens a moment later and the map follows.
     arvFullTell(frameEl);
-    setTimeout(function () {
+    function applyFull() {
       var now = arvFullOn;
       var launcher = $("ar-review-full"), exit = $("ar-review-exit-full");
       var active = document.activeElement;
@@ -2291,11 +3906,18 @@
       if (now && viewport.requestFullscreen && !document.fullscreenElement) viewport.requestFullscreen().catch(function () { /* The fixed layout already fills the window. */ });
       if (!now && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { /* Already out. */ });
       if (now && active === launcher) exit.focus({ preventScroll: true });
-      else if (!now && active === exit) launcher.focus({ preventScroll: true });
+      else if (!now && active === exit) (launcher.getClientRects().length ? launcher : frameEl || launcher).focus({ preventScroll: true });
       else if (now && frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
-    }, 50);
+    }
+    if (route.name === "console") applyFull();
+    else setTimeout(applyFull, 50);
   }
   document.addEventListener("fullscreenchange", function () {
+    // A native request can complete after the user has already left the review.
+    if (!arvFullOn && document.fullscreenElement && document.fullscreenElement === $("ar-review-viewport") && document.exitFullscreen) {
+      document.exitFullscreen().catch(function () { /* Already out. */ });
+      return;
+    }
     if (document.fullscreenElement) { fullApiUsed = true; return; }
     if (fullApiUsed) { fullApiUsed = false; arvFull(false); }
   });
@@ -2308,7 +3930,7 @@
     }
     var tag = (e.target && e.target.tagName) || "";
     if (e.key.toLowerCase() !== "f" || e.metaKey || e.ctrlKey || e.altKey || e.defaultPrevented || /^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (e.target && e.target.isContentEditable)) return;
-    if ($("ar-review").hidden || !$("ar-review-frame")) return;
+    if (route.name === "console" || $("ar-review").hidden || !$("ar-review-frame")) return;
     e.preventDefault();
     arvFull(!arvFullOn);
   });
@@ -2322,6 +3944,7 @@
       arvAccept = data.available ? data : null;
       arvAcceptPending = data.pending === true;
       arvRenderAccept();
+      arvTellMirror(data);
       return;
     }
     if (data.type === "marshal-board-review-fullscreen") {
@@ -2417,9 +4040,14 @@
     show("ar-review", !!url);
     awHelpSync();
     setText("ar-review-note", note || "");
+    $("ar-review-note").className = note === "Review, comment and accept here." ? "muted plain" : "muted";
     // Keep the Accept control and its status in view above the diagram.
     var panel = $("ar-review");
     if (url && panel.scrollIntoView) panel.scrollIntoView({ block: "start" });
+  }
+
+  function viewingArchitecture() {
+    return route.name === "architecture" || (route.name === "console" && architectureOpen);
   }
 
   function renderReview(f) {
@@ -2428,7 +4056,7 @@
     var r = f.review;
     if (r) arvHanded = "";
     var key = r ? r.key : arvHanded ? "handed" : "";
-    var looking = route.name === "architecture";
+    var looking = viewingArchitecture();
     if (arvAsking && arvAsking.key !== key) arvAsking = null;
     if (key === arvKey) {
       // The shown revision can be withdrawn while it is open: say so live.
@@ -2438,7 +4066,9 @@
     if (arvKey) {
       arvKey = "";
       arvShow("", "");
-      if (!key) feedback("ok", "The architecture review closed.");
+      var waits = f.decision && f.decision.kind === "architecture" ||
+        f.architecture && f.architecture.revision && !f.architecture.accepted && !f.architecture.ownerAccepted && !f.architecture.withdrawn;
+      if (!key) feedback("ok", waits ? "The diagram is closed for now. The proposal still waits for your Accept." : "The architecture review closed.");
     }
     if (!key || !looking || arvAsking) return;
     if (key === "handed") {
@@ -2450,7 +4080,7 @@
     arvAsking = request;
     evGet("/api/architecture/review").then(function (x) {
       // The Board may have announced a different review during the request.
-      if (arvAsking !== request || route.name !== "architecture") return;
+      if (arvAsking !== request || !viewingArchitecture()) return;
       if (!x.ok || !x.d || x.d.key !== key || !validReviewAddress(x.d.url)) return;
       arvKey = key;
       var gone = frame && frame.architecture && frame.architecture.withdrawn;
@@ -2459,7 +4089,7 @@
     }).catch(function () { /* Retry the lookup while the review is announced. */ }).finally(function () {
       if (arvAsking !== request) return;
       arvAsking = null;
-      if (arvKey !== key && route.name === "architecture") {
+      if (arvKey !== key && viewingArchitecture()) {
         arvRetry = setTimeout(function () {
           refresh().then(function () { renderReview(frame); });
         }, 1000);
@@ -2709,7 +4339,7 @@
   // Codex accounts are named by their home label.
   function accountText(quota) { return [quota.label, quota.plan, quota.provider === "codex" ? "" : quota.email].filter(Boolean).join(" · "); }
   function codexHomeText(quota) {
-    if (quota.provider !== "codex") return "";
+    if (quota.provider !== "codex" || quota.onlyAccount) return "";
     var label = quota.label || quota.account || "";
     return label && quota.dispatch ? label + " (in use)" : label;
   }
@@ -2784,7 +4414,7 @@
         text.appendChild(el("span", toneClass(entry.tone), entry.text));
       });
     });
-    tickLimits(Date.now());
+    tickLimits(boardNow());
   }
   function tickLimits(now) {
     headerLimitClocks.forEach(function (update) { update(now); });
@@ -2794,7 +4424,7 @@
     var box = el("div", "quota");
     var info = el("p", "quota-info muted");
     var account = quota.provider === "codex" ? [codexHomeText(quota), quota.plan].filter(Boolean).join(" · ") :
-      accountText(quota) || (quota.account ? "Account " + quota.account : "");
+      accountText(quota) || (quota.account && !quota.onlyAccount ? "Account " + quota.account : "");
     if (account) info.appendChild(el("span", "", account));
     if (quota.from) info.appendChild(el("span", "", quota.from));
     var stale = el("span");
@@ -2933,6 +4563,17 @@
     if (!defaulted) return model;
     return model ? model + " (default)" : "Codex default (model unknown)";
   }
+  // withLinks writes text into node; a web address in it can be opened.
+  function withLinks(node, text) {
+    String(text || "").split(/(https:\/\/[^\s<>"]+)/).forEach(function (part, i) {
+      if (!part) return;
+      if (i % 2 === 0) { node.appendChild(document.createTextNode(part)); return; }
+      var a = el("a", "", part);
+      a.href = part; a.target = "_blank"; a.rel = "noopener noreferrer";
+      node.appendChild(a);
+    });
+    return node;
+  }
   function teamCard(o) {
     var li = el("li", "tcard"), head = el("div", "tc-head");
     head.appendChild(el("b", "", (o.glyph ? o.glyph + " " : "") + o.name));
@@ -2961,7 +4602,7 @@
       ci.appendChild(newBar("Marshal context used", o.contextPct, o.contextPct >= 85 ? "bad" : o.contextPct >= 65 ? "warn" : ""));
       cl.appendChild(ci); li.appendChild(cl);
     }
-    (o.problems || []).forEach(function (p) { li.appendChild(el("p", "reason", p)); });
+    (o.problems || []).forEach(function (p) { li.appendChild(withLinks(el("p", "reason"), p)); });
     var det = el("details", "tc-details");
     det.appendChild(el("summary", "", "Details"));
     if (o.facts) det.appendChild(o.facts);
@@ -3020,7 +4661,7 @@
       e.appendChild(el("span", "", "The team appears once the Board has checked which providers are installed and signed in."));
       ul.appendChild(e);
     }
-    tickLimits(Date.now());
+    tickLimits(boardNow());
     var dl = clear($("tm-defaults"));
     kv(dl, "Lane caps", f.lanes.limits ? f.lanes.limits.replace(/^limit /, "") : "");
     f.ready.defaults.forEach(function (d) { kv(dl, cap(d.name), d.value); });
@@ -3397,8 +5038,9 @@
   function providerSetting(p, kind) {
     var name = PROVIDER_NAMES[p];
     if (kind === "enabled") return { g: "providers", label: "Use " + name, help: "Whether Marshal gives new work to " + name + ". Running workers finish first.", opts: { on: ["On", "Marshal may give work to " + name + "."], off: ["Off", "No new work goes to " + name + "."] } };
-    return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers." };
+    return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers. 0 uses the default limit." };
   }
+  var ADAPTER_UPDATES = { registry: ["Follow the ACP registry"], tested: ["Stay on the version tested with this Marshal"] };
   var SETTING_META = {
     "review-provider": { g: "review", label: "Review provider", help: "Which provider reviews task hand-ins. Changes apply to the next review.",
       opts: { any: ["Any provider", "Use a strong model on an enabled, signed-in provider with room."], codex: ["Codex"], claude: ["Claude"], opencode: ["OpenCode", "Use a strong model offered by the connected provider."], agy: ["Antigravity (agy)", "Use a strong Gemini or Claude model."] } },
@@ -3417,8 +5059,16 @@
       opts: { enforce: ["Enforce", "Findings can block delivery."], warn: ["Warn", "Findings are recorded; delivery goes on."], off: ["Off", "Skip the check when the plan allows it."] } },
     "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
     // The model and its effort are one choice: one row, two fields, saved together or not at all.
-    "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "The model and reasoning effort the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
-    "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
+    "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
+    "codex-home": { g: "providers", label: "Codex account", help: "Which Codex account new Codex work uses." },
+    "claude-chat-services": { g: "providers", label: "Your Claude services in the Marshal chat" },
+    "claude-adapter": { g: "providers", label: "Claude Code over its ACP adapter" },
+    "claude-adapter-updates": { g: "providers", label: "Claude Code adapter updates", opts: ADAPTER_UPDATES },
+    "claude-adapter-version": { g: "providers", label: "Claude Code adapter" },
+    "codex-adapter": { g: "providers", label: "Codex over its ACP adapter" },
+    "codex-adapter-updates": { g: "providers", label: "Codex adapter updates", opts: ADAPTER_UPDATES },
+    "codex-adapter-version": { g: "providers", label: "Codex adapter" },
+    "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers. 0 uses the default limit." },
     "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
     "worker-stall-minutes": { g: "advanced", label: "Stalled-worker watchdog", help: "Minutes of silence before a worker counts as stalled. 0 or off turns it off; blank restores 15.", zero: "Off" },
     "infra-retry-limit": { g: "advanced", label: "Infrastructure retries", help: "How often Marshal retries a task after an infrastructure failure.", zero: "Unlimited" },
@@ -3467,7 +5117,7 @@
       var shown = function (a, b) { return pairWord(half(a)) + " · effort " + pairWord(half(b)); };
       var pick = function (row, key) { return row[key] !== undefined && row[key] !== "" ? row[key] : row.effective !== undefined ? row.effective : row.value; };
       acc.push({ key: p.id, value: half(m.value) + " " + half(e.value), effective: shown(pick(m, "effective"), pick(e, "effective")), next: shown(pick(m, "next"), pick(e, "next")),
-        effectiveWords: true, applies: m.applies, lockedReason: m.lockedReason || e.lockedReason || "", source: m.source, help: "", units: "", scope: m.scope,
+        effectiveWords: true, applies: m.applies, pick: m.pick && e.pick ? m.pick + " " + e.pick : "", pickReason: [m.pickReason, e.pickReason].filter(Boolean).join(" "), lockedReason: m.lockedReason || e.lockedReason || "", source: m.source, help: "", units: "", scope: m.scope,
         advanced: !!(m.advanced || e.advanced), ownerOnly: false });
       return acc;
     }, []);
@@ -3643,9 +5293,15 @@
       // A choice with a stated meaning shows that meaning below; the value line is for numbers and free text.
       if (!(meta.opts && entry.kind !== "none")) {
         state.appendChild(el("span", "sval", settingWords(row, meta, row.effective !== undefined ? row.effective : row.value)));
-        if (row.source === "runtime default" || row.source === "catalogue default") state.appendChild(el("span", "", " · default"));
+        if (/^(runtime|catalogue) default( · |$)/.test(row.source || "")) state.appendChild(el("span", "", " · default"));
       }
     }
+    // Behind the source comes who decides the setting. A change made outside
+    // Marshal is said on every row.
+    (row.source || "").split(" · ").forEach(function (part, i) {
+      var outside = /^changed outside Marshal(;|$)/.test(part);
+      if (outside || i > 0) state.appendChild(el("span", outside ? "tone-warn" : "", " · " + part));
+    });
     var opt = entry.opt; clear(opt);
     if (meta.opts && !entry.locked) { var o = settingOption(meta, value); if (o.meaning) opt.textContent = o.label + ": " + o.meaning; }
     if (entry.kind === "seg") {
@@ -3701,7 +5357,7 @@
       b.onclick = function () {
         settingUi.active = g.id;
         settingUi.spyUntil = Date.now() + 900;   // the scroll we start must not move the highlight away
-        var t = $(g.id === "report" ? "report-panel" : "setsec-" + g.id); if (t && t.scrollIntoView) t.scrollIntoView({ block: "start", behavior: "smooth" });
+        var t = $(g.id === "report" ? "report-panel" : "setsec-" + g.id); if (t && t.scrollIntoView) t.scrollIntoView({ block: "start", behavior: calmMotion() ? "auto" : "smooth" });
         renderSettingNavState();
       };
       nav.appendChild(b);
@@ -3749,11 +5405,13 @@
     $("set-none").hidden = any || !q;
   }
   function settingLockText(row, serverReason) {
-    if (row.source === "launch environment") return "Set by the launch configuration. Change it there and restart Marshal.";
+    if (/^launch environment( · |$)/.test(row.source || "")) return "Set by the launch configuration. Change it there and restart Marshal.";
     if (row.key === "role-turn-timeout") return "Set by MARSHAL_ROLE_TURN_TIMEOUT before launch. For builds, use Manual build timeout in Settings.";
+    // With Auto locked there is no other mode to choose between goals either.
+    if (row.key === "work-mode" && frame && frame.top && frame.top.autoLocked) return frame.top.autoLocked;
     if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes between goals. Finish or close the current goal first.";
     var reason = String(serverReason || "").trim();
-    if (/choose the work mode first/i.test(reason)) return "Choose Auto or Manual on Home before changing this setting.";
+    if (/choose the work mode first/i.test(reason)) return frame && frame.top && frame.top.autoLocked ? "Choose Manual on Home before changing this setting." : "Choose Auto or Manual on Home before changing this setting.";
     if (reason) return reason.charAt(0).toUpperCase() + reason.slice(1) + (/[.!?]$/.test(reason) ? "" : ".");
     return "Read only on the Web Board.";
   }
@@ -3770,6 +5428,12 @@
     text.appendChild(h);
     if (row.key === "crash-reports" && route.name === "settings") deliveryNotice(text, row.notDelivered || "");
     if (meta.help || row.help) text.appendChild(el("p", "srow-help", meta.help || row.help));
+    if (row.key === "work-mode" && f.top && f.top.autoLocked) {
+      var auto = el("p", "srow-help");
+      auto.appendChild(lockIcon());
+      auto.appendChild(document.createTextNode("Auto · Soon" + (locked || reason ? "" : ". " + f.top.autoLocked)));
+      text.appendChild(auto);
+    }
     var state = el("p", "srow-state"); text.appendChild(state);
     var opt = el("p", "srow-opt"); text.appendChild(opt);
     var small = el("p", "srow-meta");
@@ -3959,7 +5623,10 @@
         if (settingStaged[key] !== value) return null;
         try { rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId); }
         catch (e) { throw new Error("Browser storage is unavailable. Enable it before applying."); }
-        return settingPost(body);
+        return settingPost(body).catch(function (e) {
+          if (e.code === "not_started") forgetSetting();
+          throw e;
+        });
       }).then(function (receipt) {
         if (!receipt) return null;
         return showSettingReceipt(body, receipt).then(function () { return receipt; });
@@ -4017,7 +5684,7 @@
   // those bytes. Submit posts only that token to /api/report/send; any edit
   // after Preview hides Submit until the next Preview. Every value goes into
   // the page as a text node.
-  var problemState = { token: "", seq: 0, failureId: "" };
+  var problemState = { connected: false, token: "", seq: 0, failureId: "" };
   var problemIdPattern = /^MR-[A-Z2-7]{8}$/;
   var problemRefPattern = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,63}$/;
   function problemPost(path, body) {
@@ -4045,6 +5712,7 @@
     show("problem-result", !!res.line);
   }
   function problemLoadResults() {
+    if (!problemState.connected || !token) return;
     evGet("/api/report/results").then(function (r) {
       var list = (r.ok && r.d.results) || [];
       var ul = clear($("problem-results"));
@@ -4134,7 +5802,7 @@
     }, 0);
   }
   window.addEventListener("hashchange", problemRoute);
-  document.addEventListener("DOMContentLoaded", function () { problemRoute(); problemLoadResults(); });
+  document.addEventListener("DOMContentLoaded", problemRoute);
 
   // ---- Report a problem: share it yourself -----------------------------------
   // GET /api/report builds the report in memory. Every value goes into the
@@ -4197,6 +5865,7 @@
   };
 
   var settingStorage = "marshal-board-setting-request";
+  var consoleStatus;
   var settingSubmitted = settingStorage + "-submitted";
   var interruptedStorage = settingStorage + "-interrupted";
   var settingReceiptTimer = null;
@@ -4211,8 +5880,8 @@
     body.runId = capability.runId; body.attemptId = capability.attemptId; body.payload = payload;
     return body;
   }
-  function renderWorkControls(f, id, box) {
-    var labels = {"manual/drop": "Drop task", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
+  function renderWorkControls(f, id, box, preview) {
+    var labels = {"manual/drop": "Drop task", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/restart": "Restart this worker"};
     var caps = workCapabilities(f, id);
     var hasRetry = caps.some(function (c) { return c.op === "task/retry"; });
     var hasReassign = caps.some(function (c) { return c.op === "task/reassign"; });
@@ -4236,7 +5905,7 @@
         }
         if (reason) payload.reason = reason.value.trim();
         if (c.approvalId) payload.approvalId = c.approvalId;
-        previewSetting(newWorkRequest(c, payload), button);
+        (preview || previewSetting)(newWorkRequest(c, payload), button);
       };
       row.appendChild(button); box.appendChild(row);
     });
@@ -4348,20 +6017,48 @@
     wrap.appendChild(open); wrap.appendChild(pop);
     return wrap;
   }
+  var manualLabels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Prepare tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/build.from-scratch": "Build from scratch", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
+  function manualLabel(f, c, rebuild, id) {
+    var name = id ? " " + id : "";
+    if (c.op === "manual/build" && rebuild) return "Rebuild" + name;
+    if (c.op === "manual/build.from-scratch") return "Build" + name + " from scratch";
+    if (c.op === "manual/build.skip-tests" && c.taskId) return "Build" + name + " without tests";
+    var label = manualLabels[c.op] + name;
+    if (c.op !== "manual/merge") return label;
+    if (f.manualMergeAction) label = (id ? id + " · " : "") + f.manualMergeAction;
+    return c.warning ? label + " · " + c.warning : label;
+  }
+  // The steps of one Manual task in the Console's Tasks and Reviews. What waits
+  // for a review has its own buttons, and Drop is among the task's own.
+  function renderManualTask(f, t, box) {
+    var wait = t.reviewWait && !t.reviewWait.historical ? t.reviewWait : {};
+    var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) {
+      return c.taskId === t.id && manualLabels[c.op] && !(c.op === "manual/merge" && wait.merge) && !(c.op === "manual/review" && wait.again);
+    });
+    var rebuild = caps.some(function (c) { return c.op === "manual/build.from-scratch"; });
+    caps.forEach(function (c) {
+      var button = el("button", "ghost", manualLabel(f, c, rebuild)); button.type = "button";
+      button.onclick = function () { previewTask(newWorkRequest(c, {}), button); };
+      box.appendChild(button);
+    });
+  }
   function renderManualPlanning(f) {
-    var labels = {"manual/goal": "Save goal", "manual/plan": "Draft requirements and design", "manual/architecture": "Open architecture review", "manual/tasks": "Prepare tasks", "manual/tasks.import": "Import published tasks", "manual/approve": "Approve plan", "manual/use-plan": "Bind approved plan", "manual/build": "Build", "manual/build.skip-tests": "Build without tests", "manual/build.from-scratch": "Build from scratch", "manual/review": "Review", "manual/accept-unreviewed": "Accept without review", "manual/merge": "Integrate", "manual/check": "Final check", "manual/close": "Deliver run"};
     var caps = ((f.settingsActions || {}).capabilities || []).filter(function (c) {
       // Home uses the chat for Manual steps and has a separate first-goal form.
-      if (route.name === "home") return c.op === "manual/goal";
-      return labels[c.op] && c.op !== "manual/goal" && !(route.name === "architecture" && c.op === "manual/architecture");
+      // Keep the bound Home editor mounted behind Console. A new binding
+      // replaces it even if Home is hidden when the frame arrives.
+      if (route.name === "home" || route.name === "console") return c.op === "manual/goal";
+      return manualLabels[c.op] && c.op !== "manual/goal" && !(route.name === "architecture" && c.op === "manual/architecture");
     });
-    if (!changed("manual-planning-controls", [route.name].concat(caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId, c.warning]; })))) return;
+    var project = (f.settingsActions || {}).projectId;
+    if (!changed("manual-planning-controls", [route.name, project].concat(caps.map(function (c) { return [c.op, c.target, c.runId, c.revision, c.attemptId, c.approvalId, c.warning]; })))) return;
     var box = clear($("manual-planning-controls")), goalBox = $("home-goal");
     var goalCap = caps.find(function (c) { return c.op === "manual/goal"; });
-    var drawGoal = changed("home-goal", goalCap && [goalCap.target, goalCap.revision, goalCap.attemptId]);
+    var drawGoal = changed("home-goal", goalCap && [project, goalCap.target, goalCap.runId, goalCap.revision, goalCap.attemptId, goalCap.approvalId]);
     var goal;
     box.hidden = !caps.some(function (c) { return c.op !== "manual/goal"; });
-    goalBox.hidden = !goalCap;
+    goalBox.hidden = !goalCap || route.name !== "home";
+    if (!goalBox.hidden && !drawGoal && (!window.CSS || !CSS.supports("field-sizing", "content"))) resizeGoal();
     if (drawGoal) clear(goalBox);
     if (drawGoal && goalCap) {
       goal = el("textarea");
@@ -4378,13 +6075,7 @@
     var rebuilds = new Set(caps.filter(function (c) { return c.op === "manual/build.from-scratch"; }).map(function (c) { return c.taskId; }));
     caps.forEach(function (c) {
       if (c === goalCap && !drawGoal) return;
-      var label = labels[c.op] + (c.taskId ? " " + c.taskId : "");
-      if (c.op === "manual/build" && rebuilds.has(c.taskId)) label = "Rebuild " + c.taskId;
-      if (c.op === "manual/build.from-scratch") label = "Build " + c.taskId + " from scratch";
-      if (c.op === "manual/build.skip-tests" && c.taskId) label = "Build " + c.taskId + " without tests";
-      if (c.op === "manual/merge" && f.manualMergeAction) label = c.taskId + " · " + f.manualMergeAction;
-      if (c.op === "manual/merge" && c.warning) label += " · " + c.warning;
-      var button = el("button", "ghost", label); button.type = "button";
+      var button = el("button", "ghost", manualLabel(f, c, rebuilds.has(c.taskId), c.taskId)); button.type = "button";
       button.onclick = function () {
         var payload = {};
         if (c.op === "manual/goal") {
@@ -4406,10 +6097,13 @@
   function teamCapabilities(f) {
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "team"; });
   }
+  function plannerAction(c) {
+    return c.op === "team/provider.choose" || c.op === "team/provider.check";
+  }
   // Team actions: each button previews and confirms its bound request. A
-  // provider's sign-in only opens the provider's own terminal window; no
+  // provider's sign-in only shows the command to type in a terminal; no
   // credential is typed on this page.
-  var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Open its sign-in window", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Show the accepted architecture map (read only)"};
+  var teamLabels = {"team/provider.verify": "Recheck", "team/provider.route-around": "Route its tasks around it", "team/provider.signin.start": "Show the sign-in command", "team/session.import.request": "Load an earlier session source", "team/architecture.open": "Show the accepted architecture map (read only)"};
   function teamPayload(c, value) {
     if (c.op === "team/telemetry.choose" || c.op === "team/crash-reports.choose" || c.op === "team/architecture.sync") return {value: value};
     return c.op.indexOf("team/provider.") === 0 ? {provider: c.target.id} : {};
@@ -4418,6 +6112,19 @@
     var b = el("button", "ghost", label); b.type = "button";
     b.onclick = function () { previewSetting(newWorkRequest(c, teamPayload(c, value)), b); };
     return b;
+  }
+  function openAccepted(c, view, active) {
+    var body = newWorkRequest(c, {});
+    view.disabled = true;
+    return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
+      if (active && !active(view)) return;
+      body.confirmation = preview.confirmation;
+      return settingPost(body).then(function (receipt) {
+        return showSettingReceipt(body, receipt);
+      });
+    }).catch(function (e) {
+      feedback("bad", e.message);
+    }).finally(function () { view.disabled = false; });
   }
   function renderTeamActions(f) {
     var caps = teamCapabilities(f);
@@ -4428,19 +6135,10 @@
     // Architecture page.
     awSyncCap = caps.filter(function (c) { return c.op === "team/architecture.sync"; })[0] || null; awRevision();
     caps.forEach(function (c) {
-      if (c.op === "team/architecture.sync") return;
+      if (plannerAction(c) || c.op === "team/architecture.sync") return;
       if (c.op === "team/architecture.open") {
         var view = button("ghost", teamLabels[c.op] + (c.revision ? " · revision " + c.revision : ""), function () {
-          var body = newWorkRequest(c, {});
-          view.disabled = true;
-          return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
-            body.confirmation = preview.confirmation;
-            return settingPost(body);
-          }).then(function (receipt) {
-            return showSettingReceipt(body, receipt);
-          }).catch(function (e) {
-            feedback("bad", e.message);
-          }).finally(function () { view.disabled = false; });
+          return openAccepted(c, view);
         });
         open.appendChild(view);
         return;
@@ -4469,7 +6167,7 @@
     var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
     var id = Array.from(bytes).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
     return {action: "cmd", requestId: id, target: cap.target, op: cap.op, projectId: frame.settingsActions.projectId,
-      revision: cap.revision, payload: {key: cap.target.id, value: value}};
+      revision: cap.revision, attemptId: cap.attemptId, payload: {key: cap.target.id, value: value}};
   }
   // memDraft is the whole memory request (title, body, reason) of this page.
   // Browser storage keeps only its identity, revision and digest: the
@@ -4494,6 +6192,7 @@
         if (!r.ok) {
           var error = new Error(result.text || "The change was refused.");
           error.commandFailureSequence = result.commandFailureSequence;
+          error.code = result.code;
           if (error.commandFailureSequence) feedback("bad", error.message, error.commandFailureSequence);
           throw error;
         }
@@ -4587,7 +6286,7 @@
       settingReceipt({requestId: id}).then(function (inner) {
         if (inner && inner.status !== "queued" && inner.status !== "applying") {
           feedback(inner.status === "applied" ? "ok" : "bad", receiptMessage(inner));
-          if (inner.code === "manual-architecture-ready" && inner.status === "applied") location.hash = "#architecture";
+          if (inner.code === "manual-architecture-ready" && inner.status === "applied") location.hash = architectureAddress();
           return refresh();
         }
         if (++tries < 900) setTimeout(poll, 1000);
@@ -4603,6 +6302,7 @@
   var buildReceiptWaiting = false;
   function showSettingReceipt(body, r) {
     var waiting = r.status === "queued" || r.status === "applying";
+    if (consoleStatus && body.target.id === "console-display") consoleStatus.receipt(body, r);
     if (r.status === "interrupted") saveInterruptedReceipt(body, r);
     feedback(r.code === "queued_for_chat" ? "wait" : r.status === "applied" ? "ok" : waiting ? "wait" : "bad", receiptMessage(r));
     buildReceiptWaiting = waiting && (body.op === "manual/build" || body.op === "manual/build.skip-tests" || body.op === "manual/build.from-scratch");
@@ -4616,11 +6316,25 @@
       if (waiting) scheduleSettingReceipt(true);
       else forgetSetting();
     }
+    if (r.status === "applied" && plannerAction(body) && route.name === "console" && conversationProject === body.projectId) {
+      if (body.op === "team/provider.check" && $("command-failure").textContent.startsWith("Not sent. Check your engine")) {
+        dismissCommandFailure();
+      }
+      if (!document.activeElement || $("console-planner").contains(document.activeElement) || document.activeElement === document.body) {
+        $("console-composer").querySelector("textarea")?.focus();
+      }
+    }
+    if (r.status === "applied" && body.op === "run/chat.send" && body.payload) {
+      // After a reload the confirmed message can still be the saved draft.
+      autoNoteSent(body.projectId, body.payload.text);
+      if (conversation) conversation.delivered(body.projectId, body.payload.text);
+      else if (consoleDraft(body.projectId).trim() === body.payload.text) consoleDraft(body.projectId, "");
+    }
     if (!waiting && submittedComposer && submittedComposer.requestId === body.requestId) {
       if (r.status === "applied") submittedComposer.clearDraft();
       submittedComposer = null;
     }
-    if (r.code === "manual-architecture-ready" && r.status === "applied") location.hash = "#architecture";
+    if (r.code === "manual-architecture-ready" && r.status === "applied") location.hash = architectureAddress();
     if (r.status === "applied") followSentenceEffects(r);
     if (route.name === "architecture" && r.status === "applied" && body && body.requestId === r.requestId &&
         (body.op.indexOf("architecture/") === 0 || body.op === "team/architecture.sync")) awLoad();
@@ -4628,6 +6342,12 @@
     return refresh();
   }
   function commandQuestion(body) {
+    if (body.op === "settings/set" && body.target.id === "console-display") {
+      var saved = frame.settingsActions?.console?.preference, next;
+      try { next = JSON.parse(body.payload.value).preference; } catch (e) { /* The server refuses a damaged edit. */ }
+      if (saved && next && next.advanced !== saved.advanced) return "Turn Advanced " + (next.advanced ? "on" : "off") + " in the Console?";
+      return "Save this Console layout?";
+    }
     var p = body.payload, id = body.target.id, capability = commandCapability(body);
     var task = "task " + (capability && capability.taskId || id);
     var buildWorker = capability && capability.worker ? " with " + capability.worker : "";
@@ -4640,7 +6360,6 @@
       "task/accept": "Accept " + task,
       "task/return": "Return " + task + " for rework",
       "task/approve-task": "Approve " + task,
-      "lane/nudge": "Ask " + id + " for a progress update",
       "lane/restart": "Restart worker " + id,
       "run/stop": "Stop running work and keep its worktrees, branches and hand-ins", "run/resume": "Continue work stopped here",
       "run/close": "Approve delivery for this run",
@@ -4648,7 +6367,7 @@
       "run/chat.send": "Send this message to the Marshal",
       "run/plan.comment": "Send this comment on the plan",
       "run/architecture.comment": "Send this comment on the architecture",
-      "run/goal.intake": "Send these goal details to the Marshal",
+      "run/goal.intake": frame.decision?.kind === "delivery" ? "Send these changes to the Marshal" : "Send these goal details to the Marshal",
       "run/goal.amend.propose": "Propose this change to the goal",
       "manual/goal": "Save this goal", "manual/plan": "Draft requirements and design",
       "manual/architecture": "Open an architecture review", "manual/tasks": "Prepare tasks for the goal",
@@ -4660,7 +6379,7 @@
       "manual/merge": frame.manualMergeAction ? "For " + task + ", " + frame.manualMergeAction : "Integrate " + task,
       "manual/drop": "Drop " + task + " from this run and keep its branch", "manual/check": "Run the final check", "manual/close": "Deliver the run",
       "team/provider.verify": "Recheck " + id, "team/provider.route-around": "Move pending tasks away from " + id,
-      "team/provider.signin.start": "Open the sign-in window for " + id,
+      "team/provider.signin.start": "Show the command that signs in to " + id,
       "team/session.import.request": "Request access to this earlier session",
       "team/architecture.open": "Show the accepted architecture map",
       "team/architecture.sync": p.value === "allow" ? "Draft an architecture revision that allows the new dependencies" :
@@ -4670,7 +6389,8 @@
         p.value === "never" ? "Never send crash reports" : "Ask at the next crash before sending a crash report",
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
-      "settings/set": SETTING_META[id] && SETTING_META[id].pair ? "Set " + SETTING_META[id].label + " to " + pairWords(p.value) :
+      "settings/set": id === "marshal-choice-restart" ? "Save " + pairWords(p.value) + " and restart the Marshal chat now" :
+        SETTING_META[id] && SETTING_META[id].pair ? "Set " + SETTING_META[id].label + " to " + pairWords(p.value) :
         "Set " + id.replace(/-/g, " ") + " to " + (p.value === "" && (id === "marshal-model" || id === "marshal-effort") ? "the default" : p.value),
     };
     if (body.op === "manual/merge" && capability && capability.warning) {
@@ -4695,12 +6415,26 @@
     }
     return question;
   }
-  function closeCommandPreview() {
+  // keepProgress leaves "Preparing confirmation…" for a caller that still has
+  // to say why the preview ended.
+  function closeCommandPreview(keepProgress) {
+    if (commandPreview && commandPreview.notify) commandPreview.notify("closed");
     if (commandPreview && commandPreview.panel) commandPreview.panel.remove();
+    else if (commandPreview && !keepProgress) clearPreviewProgress();
     commandPreview = null;
   }
+  function clearPreviewProgress() {
+    if ($("feedback")?.textContent === "Preparing confirmation…") feedback("", "");
+  }
   function placeCommandPreview(preview) {
-    if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
+    if ((preview.trigger && preview.trigger === $("console-advanced")) ||
+        (preview.anchor && preview.anchor === $("console-auto-dock"))) {
+      $("console-feedback").appendChild(preview.panel);
+    } else if (preview.anchor && preview.anchor === $("console-auto") && preview.anchor.isConnected) {
+      // Auto draws its buttons anew with each frame. Beside one of them the
+      // question would jump away under the owner's pointer.
+      preview.anchor.after(preview.panel);
+    } else if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
     else if (preview.anchor && preview.anchor.isConnected) preview.anchor.after(preview.panel);
     else commandPanel(preview.body).appendChild(preview.panel);
   }
@@ -4719,14 +6453,22 @@
       placeCommandPreview(preview);
     }
   }
-  function previewSetting(body, trigger, clearDraft) {
+  // A press must never end without a word: the page can let a preview go while
+  // it is still being prepared.
+  function previewLost(preview) {
+    if (commandPreview || preview.notify || preview.route.name !== route.name || preview.route.task !== route.task ||
+        $("feedback")?.textContent) return;
+    feedback("bad", "This action changed. Look it over and preview it again.");
+  }
+  function previewSetting(body, trigger, clearDraft, notify) {
     var unresolved = sessionStorage.getItem(settingSubmitted);
     if (unresolved && unresolved !== body.requestId) {
+      if (notify) notify("unresolved");
       feedback("wait", "Checking the previous action…");
       return recoverSetting();
     }
     closeCommandPreview();
-    var preview = {body: body, trigger: trigger, anchor: trigger && trigger.parentElement.closest("[id]"), route: route};
+    var preview = {body: body, notify: notify, trigger: trigger, anchor: trigger && trigger.parentElement.closest("[id]"), route: route};
     feedback("wait", "Preparing confirmation…");
     commandPreview = preview;
     // A newly generated request ID has never been submitted.
@@ -4734,10 +6476,17 @@
     return prior.then(function (receipt) {
       if (commandPreview !== preview) return;
       if (receipt) { closeCommandPreview(); return showSettingReceipt(body, receipt); }
+      var beforePreview = frame;
       return refresh().then(function () {
-        if (commandPreview !== preview) return;
+        if (commandPreview !== preview) return previewLost(preview);
+        if (notify && frame === beforePreview) {
+          closeCommandPreview(true);
+          notify("refused");
+          clearPreviewProgress();
+          return;
+        }
         return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})).then(function (r) {
-          if (commandPreview !== preview) return;
+          if (commandPreview !== preview) return previewLost(preview);
           body.confirmation = r.confirmation;
           var panel = preview.panel = el("div", "command-confirm");
           panel.appendChild(el("p", "", commandQuestion(body)));
@@ -4747,33 +6496,50 @@
           confirm.type = cancel.type = "button";
           panel.appendChild(confirm); panel.appendChild(cancel);
           placeCommandPreview(preview);
+          if (notify) notify("confirm");
           feedback("", "");
           confirm.focus();
           cancel.onclick = function () {
             if (commandPreview !== preview) return;
             closeCommandPreview();
-            if (trigger && trigger.isConnected) trigger.focus();
+            // The page may have drawn the button anew while the question was open.
+            var back = !trigger || trigger.isConnected ? trigger : preview.anchor && preview.anchor.isConnected &&
+              Array.from(preview.anchor.querySelectorAll("button")).find(function (b) { return b.textContent === trigger.textContent && !b.disabled; });
+            if (back) back.focus();
+            else if (trigger && route.name === "console") focusConsoleHeading();
           };
           confirm.onclick = function () {
             if (commandPreview !== preview) return;
             confirm.disabled = true;
             feedback("wait", "Sending the action…");
+            var beforeConfirm = frame;
             return refresh().then(function () {
               checkCommandPreview();
               if (commandPreview !== preview) return;
+              if (notify && frame === beforeConfirm) {
+                closeCommandPreview();
+                notify("refused");
+                return;
+              }
               try {
                 rememberSetting(body);
                 sessionStorage.setItem(settingSubmitted, body.requestId);
               } catch (e) {
                 confirm.disabled = false;
+                if (notify) notify("storage");
                 feedback("bad", "Browser storage is unavailable. Enable it before confirming.");
                 return;
               }
               if (clearDraft) submittedComposer = {requestId: body.requestId, clearDraft: clearDraft};
+              if (notify) notify("submitted", body.requestId);
               closeCommandPreview();
               return settingPost(body).then(function (receipt) {
                 return showSettingReceipt(body, receipt);
-              }).catch(function (e) { return recoverSetting(e.message); });
+              }).catch(function (e) {
+                // An earlier try of the same request can still be on its way.
+                if (e.code === "not_started" && unresolved !== body.requestId) return settingNotStarted(body, e.message);
+                return recoverSetting(e.message);
+              });
             });
           };
         });
@@ -4781,12 +6547,41 @@
     }).catch(function (e) {
       if (commandPreview !== preview) return;
       closeCommandPreview();
+      if (notify) notify("refused");
       feedback("bad", e.message, e.commandFailureSequence);
     });
   }
   function scheduleSettingReceipt(admitted) {
     clearTimeout(settingReceiptTimer);
     settingReceiptTimer = setTimeout(function () { return recoverSetting("", admitted); }, 1000);
+  }
+  function recoveryPanel() {
+    // The recovery question supersedes this command's progress, but leave
+    // concurrent chat feedback and a newer preview alone.
+    var line = $("feedback");
+    if (line.parentNode?.id === "console-feedback" && line.className === "feedback wait" &&
+        !pending && !queuedChatFeedback && !commandPreview) feedback("", "");
+    return clear($("command-recovery"));
+  }
+  // The Board refused a confirmation before it started anything. Its outcome is
+  // known, so other actions go on, and this one can be previewed again.
+  function settingNotStarted(body, reason) {
+    var saved = savedSetting();
+    if (!saved || saved.requestId !== body.requestId) return;
+    forgetSetting();
+    if (submittedComposer && submittedComposer.requestId === body.requestId) submittedComposer = null;
+    if (consoleStatus) consoleStatus.receipt(body, {requestId: body.requestId, status: "refused", result: reason});
+    if ($("feedback").textContent === "Sending the action…") feedback("", "");
+    var panel = recoveryPanel();
+    panel.appendChild(el("p", "", "Not done. " + reason));
+    var again = el("button", "", "Preview again"), drop = el("button", "", "Dismiss");
+    again.type = drop.type = "button";
+    again.onclick = function () { previewSetting(body, again); };
+    drop.onclick = function () {
+      if (commandPreview && commandPreview.trigger === again) closeCommandPreview();
+      clear($("command-recovery"));
+    };
+    panel.appendChild(again); panel.appendChild(drop);
   }
   function recoverSetting(error, admitted) {
     var body = savedSetting();
@@ -4795,15 +6590,23 @@
     return settingReceipt(body).then(function (r) {
       var current = savedSetting();
       if (!current || current.requestId !== body.requestId) return;
-      if (r) return showSettingReceipt(body, r);
+      if (r) {
+        // A restored request has no in-memory draft callback to refresh the map.
+        if (r.status === "applied" && r.requestId === body.requestId && body.op &&
+            (body.op.indexOf("architecture/") === 0 || body.op === "team/architecture.sync") &&
+            (!submittedComposer || submittedComposer.requestId !== body.requestId) &&
+            consoleArchitecture && body.projectId === architectureProject) consoleArchitecture.reload();
+        return showSettingReceipt(body, r);
+      }
       if (admitted) { scheduleSettingReceipt(true); return; }
+      if (consoleStatus) consoleStatus.uncertain(body);
       if (body.draftLost) {
         // The server never saw it and the draft stayed in the closed page.
         forgetSetting();
         feedback("bad", "A previous memory change was never applied; open the record and make it again.");
         return;
       }
-      var panel = clear($("command-recovery"));
+      var panel = recoveryPanel();
       panel.appendChild(el("p", "", error || "There is no outcome yet for the previous action."));
       var button = el("button", "", "Preview previous action"); button.type = "button";
       button.onclick = function () { previewSetting(body, button); };
@@ -4811,12 +6614,13 @@
     }).catch(function (e) {
       var current = savedSetting();
       if (!current || current.requestId !== body.requestId) return;
+      if (consoleStatus) consoleStatus.uncertain(body);
       if (e.status !== 401 && e.status !== 409) {
         feedback("wait", "Checking the previous action’s outcome…");
         scheduleSettingReceipt(admitted);
         return;
       }
-      var panel = clear($("command-recovery"));
+      var panel = recoveryPanel();
       panel.appendChild(el("p", "", "The previous outcome is unknown."));
       var check = el("button", "", "Check previous outcome"); check.type = "button";
       check.onclick = function () { recoverSetting(); };
@@ -4855,8 +6659,13 @@
     }).catch(function () { if (byHand) setText("team-refresh-note", "The Board is not answering."); });
   }
 
-  function render(f) {
+  // byItself: the owner did nothing that this drawing answers, so it can wait
+  // for the end of a press.
+  function render(f, byItself) {
     if (!f) return;
+    if (byItself && pressing) { frameWaits = true; return; }
+    var panel = route.name === "console" && commandPreview?.panel;
+    var focused = panel && panel.contains(document.activeElement) && document.activeElement;
     renderCommandFailure(f);
     if (route.name === "team" && !teamLimitsAsked) { teamLimitsAsked = true; refreshLimits(false); }
     if (!settingsRecovered) { settingsRecovered = true; recoverSetting(); }
@@ -4864,9 +6673,49 @@
     renderTop(f); renderHeaderLimits(f); renderCard(f); renderInbox(f); renderHome(f); renderWork(f); renderArchitecture(f); renderMemory(f);
     renderTeam(f); renderTeamActions(f); renderActivity(f); renderSettings(f); renderRunControls(f); renderManualPlanning(f);
     renderInterruptedReceipts();
+    if (route.name === "console") updateConsoleAuto(f);
     checkCommandPreview();
+    if (route.name === "console") updateConsoleAttention(f);
+    if (focused && commandPreview?.panel === panel && focused.isConnected &&
+        document.activeElement !== focused && !focused.disabled) focused.focus();
     if (queuedChatFeedback) showQueuedChatFeedback(f);
     if (buildReceiptWaiting && f.top.workers && $("feedback").textContent === receiptMessage({status: "applying"})) feedback("", "");
+  }
+
+  // A view draws its buttons anew with each frame. A button that is replaced
+  // between the press and the release gets no click, and the press is lost
+  // without a word. So a frame that comes in between is drawn after it.
+  var pressing = false, frameWaits = false, pressTimer;
+  function endPress() {
+    clearTimeout(pressTimer);
+    pressing = false;
+    if (!frameWaits) return;
+    frameWaits = false;
+    if (frame && token && !downAt) render(frame);
+  }
+  function watchPresses() {
+    document.addEventListener("pointerdown", function (event) {
+      if (!event.target.closest?.("button")) return;
+      clearTimeout(pressTimer);
+      pressing = true;
+      // A button that is held down does not stop the page.
+      pressTimer = setTimeout(endPress, 1000);
+    }, true);
+    // The click comes right after the release, a little later on a touch screen.
+    // What it does must find the page free to draw.
+    document.addEventListener("pointerup", function () {
+      if (!pressing) return;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(endPress, 50);
+    }, true);
+    document.addEventListener("click", function () {
+      if (!pressing) return;
+      pressing = false;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(endPress, 0);
+    }, true);
+    document.addEventListener("pointercancel", endPress, true);
+    window.addEventListener("blur", endPress);
   }
 
   function showQueuedChatFeedback(f, justSent) {
@@ -4937,7 +6786,15 @@
     if (text && kind === "ok") {
       fb.fadeTimer = setTimeout(function () {
         fb.fadeTimer = null;
-        if (fb.textContent === text && fb.className === "feedback ok") feedback("", "");
+        if (fb.textContent !== text || fb.className !== "feedback ok") return;
+        if (route.name !== "console" || !fb.animate || window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+          feedback("", "");
+          return;
+        }
+        var fade = fb.animate({opacity: [1, 0]}, 120);
+        fade.onfinish = function () {
+          if (fb.textContent === text && fb.className === "feedback ok" && !fb.fadeTimer) feedback("", "");
+        };
       }, 4000);
     }
   }
@@ -4946,7 +6803,7 @@
   function refresh() {
     return boardFetch("/api/board", { headers: auth(), cache: "no-store", credentials: "omit" }).then(function (r) {
       if (!r.ok) return null;
-      return r.text().then(onFrame);
+      return r.text().then(function (data) { onFrame(data, true); });
     }).catch(function () { return null; });
   }
 
@@ -5002,7 +6859,7 @@
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
         if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame, true);
         if (body.action === "say" && res.request) followManualRequest(res.request);
-        if (body.action === "decide" && body.choice === "architecture.open") location.hash = "#architecture";
+        if (body.action === "decide" && body.choice === "architecture.open") location.hash = architectureAddress();
         return true;
       })
       .catch(function () { feedback("bad", "Not sent: the Board is not answering."); return false; })
@@ -5013,6 +6870,11 @@
           return ok;
         });
       });
+  }
+
+  // From the Console the architecture opens in the Console.
+  function architectureAddress() {
+    return route.name === "console" ? "#console/architecture" : "#architecture";
   }
 
   function send() {
@@ -5028,22 +6890,89 @@
   }
 
   function tick() {
-    var now = new Date();
+    if (retryTimer !== null) paintRetry();
+    var now = new Date(boardNow());
+    if (route.name === "console" && consoleStatus) consoleStatus.tick(now);
     var c = $("t-clock");
     c.textContent = pad(now.getHours()) + ":" + pad(now.getMinutes());
     c.setAttribute("datetime", now.toISOString());
     tickLanes();
     tickLimits(now.getTime());
+    // Connected renders already advance the pane through update(frame).
+    if (downAt && consoleHealth && !document.hidden) consoleHealth.tick(now.getTime());
     // An idle Board sends no frame while nothing changes: draw the last
     // one again, so what reads the time ("2m ago") moves as it did.
-    if (frame && token && !downAt) render(frame);
+    if (frame && token && !downAt) render(frame, true);
   }
 
+  // fadeNotices softens the alert of a lost connection. Its hidden attribute is
+  // the page's connection flag and changes at once: the alert fades as it comes,
+  // and a picture of it, which nobody can reach, as it goes. The Console's copy
+  // moves only together with the alert, so opening the Console never does.
+  function fadeNotices() {
+    if (typeof MutationObserver === "undefined") return;
+    var alert = $("offline"), copy = $("console-offline"), pictures = new Map();
+    var observer = new MutationObserver(function (records) {
+      var before = new Map();
+      records.forEach(function (r) { if (!before.has(r.target)) before.set(r.target, r.oldValue === null); });
+      var turned = function (e) { return before.has(e) && before.get(e) === e.hidden; };
+      if (!turned(alert)) return;
+      [alert, copy].filter(turned).forEach(function (e) {
+        if (pictures.has(e)) pictures.get(e).remove();
+        pictures.delete(e);
+        if (document.hidden || typeof e.animate !== "function" || !e.parentNode.getClientRects().length) return;
+        var time = { duration: calmMotion() ? 150 : 180, easing: "ease-out" };
+        if (!e.hidden) { e.animate({ opacity: [0, 1] }, time); return; }
+        var picture = e.cloneNode(true);
+        picture.hidden = false;
+        ["id", "role"].forEach(function (name) { picture.removeAttribute(name); });
+        picture.setAttribute("aria-hidden", "true");
+        picture.classList.add("notice-ghost");
+        picture.inert = true;
+        pictures.set(e, picture);
+        e.after(picture);
+        picture.animate({ opacity: [1, 0] }, Object.assign({ fill: "forwards" }, time)).onfinish = function () { picture.remove(); };
+      });
+    });
+    [alert, copy].forEach(function (e) {
+      if (e) observer.observe(e, { attributes: true, attributeFilter: ["hidden"], attributeOldValue: true });
+    });
+  }
+
+  var retrying = false; // the stream ended, and the page tries again by itself
   function live(state, text) {
+    if (route.name === "console" && state === "down") {
+      updateConsoleAuto(frame);
+      updateConsoleAttention(null);
+      renderConsole(frame);
+    }
     var l = $("t-live");
     l.textContent = text || "";
-    l.className = "live " + toneClass(state === "live" ? "ok" : state === "down" ? "bad" : "warn");
+    l.className = "live " + toneClass(state === "live" ? "ok" : state === "down" ? "bad" : "warn") +
+      (downAt && token && retrying ? " live-retry" : "");
     document.body.classList.toggle("is-down", state === "down");
+  }
+
+  var retryAt = 0, offlineMessage = "";
+  function paintRetry() {
+    var waiting = !!token && retryTimer !== null;
+    var seconds = Math.max(1, Math.ceil((retryAt - performance.now()) / 1000));
+    var text = offlineMessage + (waiting ? " Retrying in " + seconds + "s." : " Reconnecting…");
+    for (var prefix of ["", "console-"]) {
+      $(prefix + "retry-now").hidden = !waiting;
+      var banner = $(prefix + "offline");
+      if (banner.textContent !== text) banner.textContent = text;
+    }
+  }
+
+  function cancelRetry() {
+    clearTimeout(retryTimer);
+    retryTimer = null;
+    $("retry-now").hidden = $("console-retry-now").hidden = true;
+  }
+
+  function retryNow() {
+    if (token && retryTimer !== null) connect();
   }
 
   function disconnected(why, label) {
@@ -5055,19 +6984,43 @@
     var o = $("offline");
     o.hidden = false;
     if (why.indexOf(newLinkMessage) === -1) why += " " + newLinkMessage;
-    o.textContent = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
+    offlineMessage = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
+    if (retryTimer !== null) paintRetry();
+    else o.textContent = offlineMessage;
     live("down", label || "disconnected");
+    // Nothing is being sent any more, and whether it arrived is not known yet.
+    if ($("feedback")?.textContent === "Sending the action…") {
+      feedback("wait", "The connection was lost while the action was sent. Marshal's answer is asked for as soon as it is back.");
+    }
   }
 
-  function onFrame(data) {
-    if (!token) return;
+  function onFrame(data, fromRefresh) {
+    // A late action refresh cannot restore a dropped event stream.
+    if (!token || (fromRefresh && retrying)) return;
     var f;
     try { f = JSON.parse(data); } catch (e) { return; }
     if (!f || f.v !== 1) { disconnected("This page does not read this Board's format; reload it."); return; }
+    retrying = false;
     frame = f; frameAt = performance.now(); lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;
     live("live", "live");
-    render(f);
+    render(f, true);
+
+    // Only accepted frames advance the visit, never clock or vitals redraws.
+    if (returnModule) updateReturn();
+    else if (!returnLoading) {
+      returnLoading = import("/console-return.js").then(function (view) {
+        returnModule = view;
+        updateReturn();
+      }).catch(function () { /* The Board works without notices. */ });
+    }
+  }
+
+  var returnModule, returnLoading;
+  function updateReturn() {
+    if (!token || downAt || !frame) return;
+    try { returnModule.update(withoutEmptyAttention(frame)); }
+    catch (e) { /* Optional notices must not interrupt the stream. */ }
   }
 
   // onBlock reads one Server-Sent Event: "event:" and "data:" lines; a
@@ -5094,14 +7047,17 @@
     var s = {}, old = frame.system || {};
     Object.keys(old).forEach(function (k) { s[k] = old[k]; });
     ["cpuPct", "memPct", "diskPct", "tempC"].forEach(function (k) { if (typeof v[k] === "number") s[k] = v[k]; });
+    // The bytes in use; an event without them says that they are not known.
+    s.memory = v.memory; s.disk = v.disk;
     frame.system = s;
-    render(frame);
+    render(frame, true);
   }
 
   // connect reads /api/events with fetch, since EventSource cannot send the
   // bearer header, and reconnects with backoff when the stream ends.
   function connect() {
-    retryTimer = null;
+    cancelRetry();
+    if (retrying && token) paintRetry();
     if (!token) { disconnected("Open the link the Board printed."); return; }
     live("wait", retry ? "reconnecting…" : "connecting…");
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
@@ -5116,9 +7072,10 @@
       ended = true;
       clearTimeout(watchdog);
       if (!token) return;
-      var wait = Math.min(30, Math.pow(2, retry)); retry++;
-      disconnected(why + " Retrying in " + wait + "s.");
+      var wait = Math.min(30, Math.pow(2, retry)); retry++; retrying = true;
+      retryAt = performance.now() + wait * 1000;
       retryTimer = setTimeout(connect, wait * 1000);
+      disconnected(why);
     }
     var opts = { headers: auth(), cache: "no-store", credentials: "omit" };
     if (ctrl) opts.signal = ctrl.signal;
@@ -5280,23 +7237,56 @@
       pre.appendChild(el("span", cls, line + (i < lines.length - 1 ? "\n" : "")));
     });
   }
-  function evMore(label, id, into, draw) {
+  // drawDiffFiles shows one page of a diff, one file at a time.
+  function drawDiffFiles(d, into, status) {
+    if (d.note) into.appendChild(el("p", "muted", d.note));
+    if (d.text) {
+      var box = into.appendChild(el("div", "dr-diff"));
+      var files = d.text.split(/\n(?=diff --git )/);
+      if (files.length > 1) {
+        var pick = box.appendChild(el("select"));
+        pick.setAttribute("aria-label", "Changed file");
+        files.forEach(function (file, i) {
+          var name = /^diff --git .* b\/(.+)/.exec(file);
+          var option = pick.appendChild(el("option", "", name ? name[1] : "File " + (i + 1)));
+          option.value = String(i);
+        });
+        pick.value = "0";
+        pick.onchange = function () { show(files[pick.value]); };
+      }
+      var pre = box.appendChild(el("pre", "dr-diff-text"));
+      pre.setAttribute("tabindex", "0");
+      pre.setAttribute("aria-label", "Reviewed diff");
+      var all = box.appendChild(el("button", "ghost", "Show all"));
+      all.type = "button";
+      show(files[0]);
+    }
+    if (d.next) evMore("Next files", d.next, into, drawDiffFiles, status);
+    function show(text) {
+      var preview = text.slice(0, 16000).split("\n", 400).join("\n");
+      drawDiffLines(pre, preview);
+      pre.scrollTop = 0;
+      all.hidden = preview.length === text.length;
+      all.onclick = function () {
+        drawDiffLines(pre, text);
+        all.hidden = true;
+        pre.focus();
+      };
+    }
+  }
+  function evMore(label, id, into, draw, status = evStatus) {
     var b = el("button", null, label);
     b.type = "button";
     b.addEventListener("click", function () {
       b.disabled = true;
       evGet("/api/details/page?id=" + encodeURIComponent(id)).then(function (x) {
-        if (!x.ok) { evStatus(x.d.text || "That page is out of date; show the details again."); b.disabled = false; return; }
+        if (!x.ok) { status(x.d.text || "That page is out of date; show the details again."); b.disabled = false; return; }
         b.remove();
-        draw(x.d, into);
-      }).catch(function () { evStatus("The Board is not answering."); b.disabled = false; });
+        if (status !== evStatus) status("");
+        draw(x.d, into, status);
+      }).catch(function () { status("The Board is not answering."); b.disabled = false; });
     });
     into.appendChild(b);
-  }
-  function evDiff(d, into) {
-    if (d.note) into.appendChild(el("p", "muted", d.note));
-    if (d.text) into.appendChild(evPre(d.text));
-    if (d.next) evMore("Next files", d.next, into, evDiff);
   }
   // evTranscript shows one page in place of the one before it.
   function evTranscript(t, into) {
@@ -5347,7 +7337,7 @@
       if (t.diffId) {
         var holder = el("div", "ev-diff");
         b.appendChild(holder);
-        evMore("Show the reviewed diff", t.diffId, holder, evDiff);
+        evMore("Show the reviewed diff", t.diffId, holder, drawDiffFiles);
       }
       out.appendChild(b);
     });
@@ -5368,9 +7358,54 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     setupTheme();
+    // Nothing endless moves on a page nobody sees.
+    var markAway = function () {
+      if (document.hidden) document.documentElement.dataset.away = "";
+      else delete document.documentElement.dataset.away;
+    };
+    markAway();
+    document.addEventListener("visibilitychange", markAway);
+    fadeNotices();
+    $("retry-now").onclick = $("console-retry-now").onclick = retryNow;
     $("docs-link").href = docsURL;
+    var runsButton = $("console-open-runs");
+    runsButton?.addEventListener("click", function (event) {
+      if (!consoleRuns) return;
+      if (runsButton.getAttribute("aria-expanded") === "true") consoleRuns.close();
+      else if (!downAt) consoleRuns.open(runsButton, {keyboard: event.detail === 0});
+    });
+    document.addEventListener("pointerdown", function (event) { consoleRuns?.outside(event.target); });
+    document.addEventListener("keydown", function (event) {
+      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && consoleRuns?.escape()) {
+        event.preventDefault();
+      }
+    });
+    watchPresses();
+    setupConsoleMenu();
+    $("console-advanced").onclick = toggleConsoleAdvanced;
     applyRoute(false);
-    window.addEventListener("hashchange", function () { applyRoute(true); });
+    // A reload keeps the view that an address opened.
+    try {
+      if (route.name === "console" && !viewAsked && history.state?.asked) viewAsked = {name: history.state.consoleView, fromLink: true};
+    } catch (e) { /* the conversation is shown */ }
+    window.addEventListener("pagehide", function (event) {
+      if (event.persisted) return;
+      conversationClosed = true;
+      disposeConsoleFirst();
+      disposeConsoleAuto();
+      disposeConsoleRuns();
+      disposeConsoleAttention();
+      disposeConsoleArchitecture();
+      disposeConsoleConversation();
+    });
+    // Back and Forward name the view first; another page of the Board is drawn
+    // by the change of the address that follows.
+    window.addEventListener("popstate", function (event) {
+      consoleViewBack = event.state?.consoleView || "chat";
+      consoleAskedBack = !!event.state?.asked;
+      returnConsoleView();
+    });
+    window.addEventListener("hashchange", function () { applyRoute(true); returnConsoleView(); });
     document.querySelector(".skip").addEventListener("click", function (e) {
       e.preventDefault();
       $("main").focus();
@@ -5413,13 +7448,19 @@
       document.addEventListener("click", function (e) { if (!pop.hidden && e.target !== btn && !pop.contains(e.target)) close(false); });
     })();
     $("ar-review-skip").onclick = function () {
-      var now = $("h-now");
+      var now = architectureOpen ? $("console-map").querySelector(".ca-panel") : $("h-now");
+      if (architectureOpen) now.setAttribute("tabindex", "-1");
       now.focus({ preventScroll: true });
       now.scrollIntoView({ block: "center" });
     };
     $("say-text").addEventListener("keydown", function (e) {
       if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); send(); }
     });
-    spendLink(connect);
+    spendLink(function () {
+      connect();
+      if (!token) return;
+      problemState.connected = true;
+      problemLoadResults();
+    });
   });
 })();

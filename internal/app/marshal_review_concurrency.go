@@ -19,12 +19,20 @@ func (s *MarshalService) reviewCap(ctx context.Context, run marshal.Run) int {
 	_, cap := marshal.EffectiveWorkerLimits(run.Settings)
 	_, currentCap := marshal.EffectiveWorkerLimits(s.projectSettingsSnapshot(ctx, run.Settings))
 	cap = min(cap, currentCap)
-	if s.LaneCap != nil {
-		if hostCap := s.LaneCap(cap); hostCap > 0 {
-			cap = min(cap, hostCap)
-		}
+	return s.hostLaneCap(run, cap)
+}
+
+// hostLaneCap is the number of workers or reviews this run may have at once:
+// configured, or fewer in Auto while the host is hot. In Manual the owner
+// decides, so the host only warns (warnManualHost) and nothing is lowered.
+func (s *MarshalService) hostLaneCap(run marshal.Run, configured int) int {
+	if s.LaneCap == nil || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return configured
 	}
-	return cap
+	if n := s.LaneCap(configured); n > 0 {
+		return min(configured, n)
+	}
+	return configured
 }
 
 // signalReviewChange requires stateMu.
@@ -95,15 +103,25 @@ func (s *MarshalService) runReviewTurns(ctx context.Context, run marshal.Run, ta
 			return fmt.Errorf("%w (worker cap %d)", errReviewCapacity, cap)
 		}
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	finish := w.beginReview(taskID, cancel)
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		// A Stop from before this review was listed did not find it.
+		if current, _, err := s.readRun(ctx, marshalRunID(run)); err == nil && current.CommandFence != run.CommandFence {
+			cancel(errReviewStoppedByOwner)
+		}
+	}
 	w.mu.Unlock()
 	defer func() {
 		w.mu.Lock()
 		finish()
 	}()
-	if err := turns(ctx); err != nil {
+	err := turns(ctx)
+	if cause := context.Cause(ctx); errors.Is(cause, errReviewStoppedByOwner) {
+		return cause // whatever the reviewer said while it was ended
+	}
+	if err != nil {
 		return err
 	}
 	return ctx.Err()

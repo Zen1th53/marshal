@@ -15,6 +15,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -197,16 +198,6 @@ func deleteCodexRule(path string) {
 	}
 }
 
-// adoptedCodexRule is the owner of a surviving session's rules file, so it is
-// removed when that session ends. It is nil when the session has none.
-func adoptedCodexRule(root, name string) *briefingDir {
-	path := filepath.Join(root, ".codex", "rules", name)
-	if name == "" || !slices.Contains(codexRuleFiles(root), path) {
-		return nil
-	}
-	return &briefingDir{codexRule: path}
-}
-
 // sweepCodexRules removes the rules files a crash left behind: the Marshal
 // that wrote the file is gone, and so is the session recorded with it.
 func sweepCodexRules(root string) {
@@ -226,17 +217,6 @@ func sweepCodexRules(root string) {
 	for _, path := range paths {
 		if pid, _, _, ok := readCodexRule(path); ok && !inUse[filepath.Base(path)] && !pidRunning(pid) {
 			deleteCodexRule(path)
-		}
-	}
-}
-
-// RemoveEndedCodexRules sweeps after the control centre's session was closed.
-// Sessions that session held can outlast Marshal by a moment, so they get one.
-func RemoveEndedCodexRules(root string) {
-	for end := time.Now().Add(time.Second); ; time.Sleep(50 * time.Millisecond) {
-		sweepCodexRules(root)
-		if len(codexRuleFiles(root)) == 0 || time.Now().After(end) {
-			return
 		}
 	}
 }
@@ -286,14 +266,54 @@ func codexSandboxedWithoutAsking(args []string) bool {
 // returns the directory that owns the rules file and removes it with the
 // session.
 func (w *Workspace) denyRootToCodex(provider, root string, args, env []string, dir *briefingDir) *briefingDir {
+	return w.denyRootToTrustedCodex(provider, root, args, env, dir, false)
+}
+
+// denyRootToTrustedCodex is denyRootToCodex for a launch in which Marshal
+// itself says that the project is trusted, if trusted is set.
+func (w *Workspace) denyRootToTrustedCodex(provider, root string, args, env []string, dir *briefingDir, trusted bool) *briefingDir {
 	if canonicalNeutralProvider(provider) != "codex" || codexSandboxedWithoutAsking(args) || dir != nil && dir.codexRule != "" {
 		return dir
 	}
+	path, note, err := addCodexRootRule(root, args, env, trusted)
+	if err != nil {
+		w.logTUIError("Codex rule against commands run as root", err)
+	}
+	if path != "" {
+		if dir == nil {
+			dir = &briefingDir{provider: provider}
+		}
+		dir.codexRule = path
+	}
+	if note != "" {
+		w.RecordActivity(note)
+	}
+	return dir
+}
+
+// The host adds the same rule to a conversation of the owner's own, also where
+// Codex asks nobody: a rule of the project can take a command out of the sandbox.
+func init() {
+	app.CodexRootRule = func(dir string, args []string, trusted bool) (func(), string) {
+		path, note, _ := addCodexRootRule(dir, args, nil, trusted)
+		if path == "" {
+			return func() {}, note
+		}
+		return func() { deleteCodexRule(path) }, note
+	}
+}
+
+// addCodexRootRule writes the rules file for one launch that works in root. note
+// says in one line when the rule does not hold there.
+func addCodexRootRule(root string, args, env []string, trusted bool) (path, note string, err error) {
 	home := codexHomeFromEnv(root, env)
 	if home == "" {
 		home, _ = codexHomeIn(root, os.Getenv("CODEX_HOME"))
 	}
 	trust := codexProjectTrust(root, home, args)
+	if trusted {
+		trust = "trusted"
+	}
 	why := ""
 	switch {
 	case codexWorksElsewhere(args):
@@ -301,25 +321,19 @@ func (w *Workspace) denyRootToCodex(provider, root string, args, env []string, d
 	case trust == "untrusted":
 		why = ": Codex does not trust this project"
 	default:
-		path, err := writeCodexRule(root, home)
-		if err != nil {
-			w.logTUIError("Codex rule against commands run as root", err)
+		if path, err = writeCodexRule(root, home); err != nil {
 			why = ": Marshal could not add its rule in .codex/rules"
 			break
 		}
-		if dir == nil {
-			dir = &briefingDir{provider: provider}
-		}
-		dir.codexRule = path
 		if trust != "trusted" {
 			// Codex reads the rule once the person accepts its trust question.
 			why = " unless Codex trusts this project"
 		}
 	}
 	if why != "" {
-		w.RecordActivity("sudo is not blocked in this Codex chat" + why + ". Decline a sudo prompt there.")
+		note = "sudo is not blocked in this Codex chat" + why + ". Decline a sudo prompt there."
 	}
-	return dir
+	return path, note, err
 }
 
 // codexWorksElsewhere reports a launch the person pointed at another folder,
@@ -328,11 +342,17 @@ func codexWorksElsewhere(args []string) bool {
 	return codexFlagSet(args, "-C", "--cd") || codexArgsHave(args, "--worktree", "--remote")
 }
 
+// codexSystemConfig is Codex's configuration for the whole computer. Tests
+// replace it.
+var codexSystemConfig = "/etc/codex/config.toml"
+
 // codexProjectTrust is the trust_level Codex has on record for root, "" for
-// none. The profile a launch names is read over config.toml, and the folder
-// itself comes before its repository, as in Codex.
+// none. The person's config.toml is read over the one of the whole computer and
+// the profile a launch names over both, and the folder itself comes before its
+// repository, as in Codex.
 func codexProjectTrust(root, home string, args []string) string {
 	levels := map[string]string{}
+	readCodexTrust(codexSystemConfig, levels)
 	readCodexTrust(filepath.Join(home, "config.toml"), levels)
 	// A profile is a plain name, as in Codex: never a path out of its home.
 	if profile := codexProfileArg(args); profile != "" && !strings.Contains(profile, "..") && !strings.ContainsAny(profile, `/\`) {

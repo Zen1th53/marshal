@@ -157,11 +157,7 @@ func deferPrivateDecisionDelivery(ctx context.Context) bool {
 // Only presentation is coalesced. Each original audited request, deadline and
 // live MCP decision callback retains its independent authority boundary.
 func (w *Workspace) registerPrivateProcess05Questions(ctx context.Context, batch []permission.Request) {
-	w.tmuxMu.Lock()
-	chat := w.tmuxActiveWins["marshal-chat"]
-	codex := chat != nil && chat.provider == "codex"
-	w.tmuxMu.Unlock()
-	if !codex {
+	if _, live := w.nativeChatDecisionTarget(); !live {
 		return
 	}
 	ctx = context.WithValue(ctx, privateDecisionRegistrationKey{}, true)
@@ -242,7 +238,7 @@ func (w *Workspace) privateDecisionPacket(id string, p *buildPendingDecision) ([
 		w.permissions.mu.Lock()
 		candidates := make([]privateDecisionItem, 0, len(w.permissions.build.pending))
 		for otherID, other := range w.permissions.build.pending {
-			if otherID != id && other.provider == p.provider && other.paneID == p.paneID && other.launchID == p.launchID && other.request.RunID == p.request.RunID && other.request.TaskID == p.request.TaskID && !other.delivered && other.answer == nil && time.Now().Before(other.deadline) {
+			if otherID != id && other.provider == p.provider && other.launchID == p.launchID && other.request.RunID == p.request.RunID && other.request.TaskID == p.request.TaskID && !other.delivered && other.answer == nil && time.Now().Before(other.deadline) {
 				candidates = append(candidates, privateDecisionItemFor(otherID, other))
 			}
 		}

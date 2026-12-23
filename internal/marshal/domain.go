@@ -419,6 +419,8 @@ type Task struct {
 	ResultCommit     string
 	// ReviewWait records why a requested review of this hand-in could not start.
 	ReviewWait *ReviewWait `json:",omitempty"`
+	// LimitAsk is the open question about a provider or model without limit.
+	LimitAsk *LimitAsk `json:",omitempty"`
 	// WaitForTask is an observed prerequisite of a returned hand-in.
 	// Approved plan dependencies remain in DependsOn.
 	WaitForTask       string `json:",omitempty"`
@@ -466,8 +468,10 @@ type Task struct {
 	OwnerCheckCommand string `json:",omitempty"`
 	OwnerCheckCommit  string `json:",omitempty"`
 	MergeCheckSkipped bool   `json:",omitempty"`
-	OwnerCheckState   string `json:",omitempty"`
-	OwnerCheckLine    string `json:",omitempty"`
+	// MergeChecksNotRun says which checks could not run at the merge and why.
+	MergeChecksNotRun []string `json:",omitempty"`
+	OwnerCheckState   string   `json:",omitempty"`
+	OwnerCheckLine    string   `json:",omitempty"`
 	State             TaskState
 	ReturnsByAgent    map[string]int
 	Checks            []Check
@@ -493,6 +497,9 @@ type Task struct {
 	// RebuildSeed keeps the last hand-in available if a rebuild stops before
 	// handing in a replacement.
 	RebuildSeed *RebuildSeed `json:",omitempty"`
+	// OwnerWork is what the owner did in a worker's folder after taking the task
+	// over. Every later attempt starts with it, until the task is merged.
+	OwnerWork *OwnerWork `json:",omitempty"`
 	// OwnerRebuildPending carries an owner order until its launch is recorded.
 	OwnerRebuildPending bool `json:",omitempty"`
 	// Instructions and ExpectedOutput are copied from the approved plan task;
@@ -506,7 +513,11 @@ type Task struct {
 	EscalationCode        string  `json:",omitempty"`
 	AutomaticFreshRetries int     `json:",omitempty"`
 	OwnerRetryCredit      bool    `json:",omitempty"`
-	FreshSessionRetries   int     `json:",omitempty"`
+	// CutOffStarts counts the starts in a row that Marshal's own end cut off
+	// before the task's worker ran. They use up no automatic retry; at
+	// CutOffStartLimit the task waits for the owner.
+	CutOffStarts        int `json:",omitempty"`
+	FreshSessionRetries int `json:",omitempty"`
 	// LimitRecoveries counts the times the runtime itself took this task on
 	// again after an out-of-limit pause (moved it to a provider with room or
 	// waited for the reset). It is held to the same bound as automatic fresh
@@ -582,7 +593,8 @@ type Pause struct {
 	// NoticeID is the stable event ID of the run notice announcing this
 	// pause. It is saved with the pause, so a notice that failed to record
 	// is recorded again on restart and a re-saved pause never repeats it.
-	NoticeID string `json:",omitempty"`
+	NoticeID            string `json:",omitempty"`
+	UnidentifiedChecker string `json:",omitempty"`
 	// ArchitectureNAReview identifies the review containing N/A assessments
 	// the owner may accept. Acceptance does not qualify the review for delivery.
 	ArchitectureNAReview   string `json:",omitempty"`
@@ -675,6 +687,23 @@ type RebuildSeed struct {
 	BaseCommit, ResultCommit string
 }
 
+// OwnerWork is the change from BaseCommit to Commit. Commit is empty until the
+// first attempt after the take-over is dispatched.
+type OwnerWork struct {
+	BaseCommit, Commit string        `json:",omitempty"`
+	Folders            []OwnerFolder `json:",omitempty"`
+	// LeftOut says which of these files the latest hand-in does not have, and
+	// where they are kept. Empty when it has them all.
+	LeftOut string `json:",omitempty"`
+}
+
+// OwnerFolder is a folder the owner has taken over, the commit its attempt
+// started from, and the commit that holds the folder as it was last saved.
+type OwnerFolder struct {
+	Path, BaseCommit string
+	Commit           string `json:",omitempty"`
+}
+
 // LaunchBasePin records the observed delivery ref, private integration head,
 // admitted attempt base, and exact merged dependency heads at launch admission.
 type LaunchBasePin struct {
@@ -736,7 +765,15 @@ type MergeIntent struct {
 	// OwnerChecked is set only by an explicit Manual merge of a hand-in
 	// whose own check passed. It binds recovery to that authority.
 	OwnerChecked bool `json:",omitempty"`
-	CheckSkipped bool `json:",omitempty"`
+	// OwnerAccepted: the hand-in was accepted by this merge order alone. A
+	// merge that ends before it moved anything takes the acceptance back.
+	OwnerAccepted bool `json:",omitempty"`
+	CheckSkipped  bool `json:",omitempty"`
+	// ChecksRun: the task's checks were run again on the candidate.
+	ChecksRun bool `json:",omitempty"`
+	// ChecksNotRun says, one line a check, which checks could not run at the
+	// merge and why.
+	ChecksNotRun []string `json:",omitempty"`
 	// Revalidated is set when the head advanced past the attempt's base and
 	// the approved checks and any required review ran again on the candidate.
 	Revalidated bool `json:",omitempty"`
@@ -793,6 +830,7 @@ type Run struct {
 	FinalFixTask           string  `json:",omitempty"`
 	FinalFixHead           string  `json:",omitempty"`
 	FinalFixWidened        bool    `json:",omitempty"`
+	RetryChecker           string  `json:",omitempty"`
 	OwnerDeliveryException string  `json:",omitempty"`
 	DeferredSafetyPauses   []Pause `json:",omitempty"`
 	// ArchitectureProgress is published by an active Auto execution while
@@ -847,6 +885,9 @@ type Run struct {
 	Undelivered *UndeliveredWork `json:",omitempty"`
 	// FinalCheckSkipped distinguishes a successful exit from full execution.
 	FinalCheckSkipped bool `json:",omitempty"`
+	// FinalChecksNotRun says, one line a check, which integrated checks could
+	// not run and why. FinalCheckSkipped is set with it.
+	FinalChecksNotRun []string `json:",omitempty"`
 	// FinalCheckCommit is the delivered commit of a closed Auto run whose
 	// final check passed on exactly that commit with nothing left out. Empty
 	// for a run closed without delivery, delivered on the owner's exception
@@ -854,6 +895,11 @@ type Run struct {
 	FinalCheckCommit string `json:",omitempty"`
 	// ManualVerificationCommit binds an eligible final check to its head.
 	ManualVerificationCommit string `json:",omitempty"`
+	// DeliveredOverCheck says how the final check had ended when the owner of
+	// a Manual run delivered it without a pass.
+	DeliveredOverCheck *FinalCheckOverride `json:",omitempty"`
+	// LimitAsk is that question for the final check of a Manual run.
+	LimitAsk *LimitAsk `json:",omitempty"`
 }
 
 // PausedPlanDraft keeps the proposed scope and the source of existing tasks
@@ -958,7 +1004,10 @@ type Review struct {
 	MissingPath            string `json:",omitempty"`
 	IntegrationHead        string `json:",omitempty"`
 	ReviewedCommit         string `json:",omitempty"`
-	Independent            *IndependentReview
+	// Model is the model the runtime started this review on, "" when it is
+	// not known. A model's answer cannot set it, and it is not stored.
+	Model       string `json:"-"`
+	Independent *IndependentReview
 	// SessionID and FreshSession are set by the runtime, never by a
 	// model's answer: the session the cross-reviewer ran in, and whether the
 	// runtime started it clean. They reach the record through Independent.
@@ -1057,6 +1106,8 @@ type HandIn struct {
 	// SkippedBuildOutputs are compiled executables the worker left untracked
 	// in its worktree: deleted, never recorded as part of the task's work.
 	SkippedBuildOutputs []string `json:",omitempty"`
+	// OwnerFilesLeftOut is OwnerWork.LeftOut of the task at this hand-in.
+	OwnerFilesLeftOut string `json:",omitempty"`
 	// Limits lists the parts of the hand-in kept out of it because they
 	// reached a byte cap, each with a pointer to the complete evidence.
 	Limits []model.Limit `json:",omitempty"`
@@ -1204,7 +1255,9 @@ func validScopePath(name string) bool {
 	return true
 }
 
-// CriteriaMet preserves exit-based eligibility. Receipts use CriterionEvidence.
+// CriteriaMet preserves exit-based eligibility: a criterion counts unless one
+// of its checks failed or is missing. A check that could not run counts against
+// it only where NotRunCheckBlocks. Receipts use CriterionEvidence.
 func CriteriaMet(task Task, h HandIn) (met, total int, failing []string) {
 
 	for _, criterion := range task.Criteria {
@@ -1257,6 +1310,7 @@ func CriterionEvidence(task Task, h HandIn, criterion string) CriterionResult {
 
 func criterionEvidence(task Task, h HandIn, criterion string, report bool) CriterionResult {
 	passed, failed, missing, applicable, skipped := false, false, false, false, false
+	notRun := false
 	for _, check := range task.Checks {
 		if !slices.Contains(check.Criteria, criterion) {
 			continue
@@ -1271,6 +1325,14 @@ func criterionEvidence(task Task, h HandIn, criterion string, report bool) Crite
 				skipped = true
 				continue
 			}
+			if h.CheckDidNotRun(i) && (report || !NotRunCheckBlocks) {
+				// It proves nothing. A report says so; the count for
+				// eligibility holds nothing against the result.
+				found = found || !report
+				notRun = true
+				passed = passed || !report
+				continue
+			}
 			found = true
 			passed = passed || result.Passed
 			failed = failed || !result.Passed
@@ -1281,7 +1343,7 @@ func criterionEvidence(task Task, h HandIn, criterion string, report bool) Crite
 	switch {
 	case failed:
 		result.Status = "failed"
-	case skipped:
+	case skipped || notRun && report:
 		result.Status, result.Incomplete = "not run", true
 	case missing && passed:
 		result.Status = "incomplete"

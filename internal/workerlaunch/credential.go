@@ -1,5 +1,5 @@
 // Package workerlaunch applies the operator credential boundary before provider
-// processes start, including providers launched through a persistent tmux server.
+// processes start, including providers that another program starts for Marshal.
 package workerlaunch
 
 import (
@@ -15,6 +15,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
+// OperatorFolder is the folder in the owner's home with the credential.
+const OperatorFolder = ".marshal-operator"
+
 // CredentialPath is deliberately independent of project and provider settings:
 // workers in another project must not inherit access to the operator credential.
 func CredentialPath() (string, error) {
@@ -22,8 +25,13 @@ func CredentialPath() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return filepath.Join(home, ".marshal-operator", "credential"), nil
+	return filepath.Join(home, OperatorFolder, "credential"), nil
 }
+
+// DeniedTmuxSocketEnv names the socket of the tmux server around the terminal
+// that started a Marshal host. The host does not inherit TMUX itself, but its
+// workers must still be kept away from that server.
+const DeniedTmuxSocketEnv = "MARSHAL_DENIED_TMUX_SOCKET"
 
 // darwinResolverSocket is the system DNS resolver endpoint on macOS.
 const darwinResolverSocket = "/private/var/run/mDNSResponder"
@@ -340,6 +348,10 @@ func scrub(env []string, path string) []string {
 	result := make([]string, 0, len(env))
 	for _, entry := range env {
 		key, value, ok := strings.Cut(entry, "=")
+		// The path of the owner's tmux server is for the launch rules only.
+		if strings.EqualFold(key, DeniedTmuxSocketEnv) {
+			continue
+		}
 		if !ok || strings.HasPrefix(strings.ToUpper(key), "MARSHAL_OPERATOR_") || strings.Contains(value, path) || strings.Contains(value, filepath.Dir(path)) {
 			continue
 		}
@@ -348,8 +360,9 @@ func scrub(env []string, path string) []string {
 	return result
 }
 
-// CommandInDir prepares an argv whose working directory is set by tmux.
-// Call cleanup if tmux fails to start the command. The pane cleans up on exit.
+// CommandInDir prepares an argv whose working directory is set by the program
+// that starts it. Call cleanup if that start fails; the command cleans up
+// after itself when it ends.
 func CommandInDir(command []string, dir string, env []string, wrapDir func(string, []string) []string, unset ...string) ([]string, func(), error) {
 	path, err := CredentialPath()
 	if err != nil {
@@ -376,7 +389,7 @@ func CommandInDir(command []string, dir string, env []string, wrapDir func(strin
 		if err != nil {
 			return nil, nil, err
 		}
-		// The tmux environment helper must execute the same trusted bootstrap
+		// The environment helper must execute the same trusted bootstrap
 		// that was recognized above, even if its PATH alias is later replaced.
 		command = append([]string{binary}, command[1:]...)
 	}
@@ -399,8 +412,8 @@ func CommandInDir(command []string, dir string, env []string, wrapDir func(strin
 		return nil, nil, err
 	}
 	if temp != "" {
-		// tmux owns the running pane and can outlive this caller. Use -p
-		// so the cleanup shell ignores functions from the pane environment.
+		// The command can outlive this caller. Use -p so the cleanup shell
+		// ignores functions from its environment.
 		cmd.Args = append([]string{"/bin/sh", "-pc", `
 scratch=$1
 shift
@@ -413,8 +426,9 @@ trap 'exit 143' TERM
 	return cmd.Args, cleanup, nil
 }
 
-// tmuxSocketDirectories covers the standard per-user locations and the server
-// selected by the launching owner. It is not a general broker socket allowlist.
+// tmuxSocketDirectories covers the standard per-user locations and the servers
+// around this process and around the terminal that started the host. It is not
+// a general broker socket allowlist.
 func tmuxSocketDirectories() []string {
 	uid := strconv.Itoa(os.Getuid())
 	roots := []string{"/tmp", "/var/tmp", os.TempDir(), os.Getenv("TMUX_TMPDIR")}
@@ -436,6 +450,9 @@ func tmuxSocketDirectories() []string {
 		}
 	}
 	if socket, _, ok := strings.Cut(os.Getenv("TMUX"), ","); ok && filepath.IsAbs(socket) {
+		add(filepath.Dir(socket))
+	}
+	if socket := os.Getenv(DeniedTmuxSocketEnv); filepath.IsAbs(socket) {
 		add(filepath.Dir(socket))
 	}
 	return result

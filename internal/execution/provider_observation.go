@@ -105,7 +105,12 @@ type ProviderUsage struct {
 	TotalTokens      *int64   `json:"total_tokens,omitempty"`
 	CostUSD          *float64 `json:"cost_usd,omitempty"`
 	ModelCalls       int      `json:"model_calls,omitempty"`
-	DurationMs       int64    `json:"duration_ms,omitempty"`
+	// DurationMs is process time. It includes setup, tools and waits.
+	DurationMs int64 `json:"duration_ms,omitempty"`
+	// ModelMs is the model time of exactly the calls that CompletionTokens
+	// counts, as the provider reported it. Nil means unknown; DurationMs must
+	// never stand in for it.
+	ModelMs *int64 `json:"model_ms,omitempty"`
 }
 
 // ValidateProviderObservation refuses unbounded or malformed metadata before
@@ -152,11 +157,14 @@ func ValidateProviderObservation(o *ProviderObservation) error {
 	if o.AttemptBasis != "" && o.AttemptBasis != "execution_engine_admission" {
 		return fmt.Errorf("%w: unknown provider observation attempt basis", ErrRunInvalid)
 	}
-	if !o.Usage.Reported && (o.Usage.PromptTokens != nil || o.Usage.CompletionTokens != nil || o.Usage.TotalTokens != nil || o.Usage.CostUSD != nil) {
+	if !o.Usage.Reported && (o.Usage.PromptTokens != nil || o.Usage.CompletionTokens != nil || o.Usage.TotalTokens != nil || o.Usage.CostUSD != nil || o.Usage.ModelMs != nil) {
 		return fmt.Errorf("%w: unreported provider observation resources", ErrRunInvalid)
 	}
 	if o.Usage.CostUSD != nil && (*o.Usage.CostUSD < 0 || math.IsNaN(*o.Usage.CostUSD) || math.IsInf(*o.Usage.CostUSD, 0)) {
 		return fmt.Errorf("%w: invalid provider observation cost", ErrRunInvalid)
+	}
+	if o.Usage.ModelMs != nil && *o.Usage.ModelMs <= 0 {
+		return fmt.Errorf("%w: invalid provider observation model time", ErrRunInvalid)
 	}
 	for _, n := range []*int64{o.Usage.PromptTokens, o.Usage.CompletionTokens, o.Usage.TotalTokens} {
 		if n != nil && *n < 0 {
@@ -179,6 +187,7 @@ func cloneProviderObservation(o *ProviderObservation) *ProviderObservation {
 	copied.Usage.CompletionTokens = cloneObservedValue(o.Usage.CompletionTokens)
 	copied.Usage.TotalTokens = cloneObservedValue(o.Usage.TotalTokens)
 	copied.Usage.CostUSD = cloneObservedValue(o.Usage.CostUSD)
+	copied.Usage.ModelMs = cloneObservedValue(o.Usage.ModelMs)
 	copied.CLIEvents = cloneObservedValue(o.CLIEvents)
 	copied.ProcessOutcome = cloneObservedValue(o.ProcessOutcome)
 	if copied.CLIEvents != nil {

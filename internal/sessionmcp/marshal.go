@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -73,7 +74,7 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 			cleanup()
 			return nil, nil, noop, err
 		}
-		return append(args, "--mcp-config", path), env, cleanup, nil
+		return append(onlyNamedServers(args), "--mcp-config", path), env, cleanup, nil
 	case "opencode":
 		// The server joins the OpenCode configuration the turn launches with,
 		// as a worker's does (Configure).
@@ -96,6 +97,14 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 	}
 }
 
+// onlyNamedServers makes Claude use no tool server but those its launch names.
+func onlyNamedServers(args []string) []string {
+	if slices.Contains(args, "--strict-mcp-config") {
+		return args
+	}
+	return append(args, "--strict-mcp-config")
+}
+
 // CodexServerFlags configures only the Marshal server for this invocation.
 func CodexServerFlags(command string, args []string) []string {
 	data, _ := json.Marshal(args)
@@ -104,4 +113,25 @@ func CodexServerFlags(command string, args []string) []string {
 		"-c", "mcp_servers.marshal.args=" + string(data),
 		"-c", "mcp_servers.marshal.startup_timeout_sec=8",
 	}
+}
+
+// knowledgeTools are Marshal's own tools that only read the project's
+// knowledge.
+var knowledgeTools = []string{"project_context", "project_overview", "find_symbol", "references", "related_files", "project_search"}
+
+// AllowCodexKnowledgeTools lets one Codex launch that nobody can answer call
+// Marshal's read-only knowledge tools. Codex refuses a tool that would need an
+// approval there. Every other tool of the server keeps Codex's own rule.
+func AllowCodexKnowledgeTools(args []string) []string {
+	at := len(args)
+	if at > 0 && args[at-1] == "-" {
+		at--
+	}
+	out := append([]string(nil), args[:at]...)
+	for _, name := range knowledgeTools {
+		if allow := "mcp_servers.marshal.tools." + name + `.approval_mode="approve"`; !slices.Contains(args, allow) {
+			out = append(out, "-c", allow)
+		}
+	}
+	return append(out, args[at:]...)
 }

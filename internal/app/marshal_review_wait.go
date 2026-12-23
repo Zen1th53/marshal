@@ -21,6 +21,10 @@ func requestedReview(ctx context.Context) bool {
 type reviewStartError struct {
 	wait  marshal.ReviewWait
 	cause error
+	// limit marks a provider or model without limit, so the owner is asked;
+	// fromModel and toModel name a change of model on the same provider.
+	limit              bool
+	fromModel, toModel string
 }
 
 func (e *reviewStartError) Error() string { return e.wait.Provider + ": " + e.wait.Detail() }
@@ -31,6 +35,44 @@ func reviewUnavailable(provider, reason string, reset time.Time, cause error) *r
 		wait:  marshal.ReviewWait{Provider: provider, Reason: redactWorkerDiagnostic(reason), ResetAt: reset},
 		cause: cause,
 	}
+}
+
+// reviewClosedReason is why a review that Marshal's own end cut off has no
+// verdict. Nothing is wrong with the hand-in or the reviewer.
+const reviewClosedReason = "Marshal was closed while it ran"
+
+// reviewCouldNotRun opens the reason of a review that failed by itself.
+const reviewCouldNotRun = "could not run: "
+
+// ReviewCutOff reports whether a requested review was only stopped, by Marshal
+// closing, the owner or a deadline. It can simply be asked for again; another
+// provider is no remedy, because none refused or failed.
+func ReviewCutOff(w marshal.ReviewWait) bool {
+	return !w.Superseded && w.Provider == "" && !strings.HasPrefix(w.Reason, NoStrongModel) && !strings.HasPrefix(w.Reason, reviewCouldNotRun)
+}
+
+// ErrMarshalClosing is the cause a running Manual step's context carries when
+// Marshal itself is closing, as opposed to the owner's stop or a deadline.
+var ErrMarshalClosing error = marshalClosing{}
+
+type marshalClosing struct{}
+
+func (marshalClosing) Error() string        { return "Marshal was closed" }
+func (marshalClosing) Is(target error) bool { return target == context.Canceled }
+
+// recordClosedReview says on the task that its review ended with the process
+// that ran it, when the hand-in still waits for that review.
+func (s *MarshalService) recordClosedReview(ctx context.Context, a marshal.ManualAttempt) error {
+	run, _, err := s.load(ctx, a.RunID)
+	if err != nil {
+		return err
+	}
+	i := taskIndex(run, a.TaskID)
+	if i < 0 || run.State == marshal.Closed || run.Operation != nil || run.Tasks[i].State != marshal.HandedIn || run.Tasks[i].ResultCommit == "" {
+		return nil
+	}
+	_, err = s.recordRequestedReviewWait(ctx, a.RunID, a.TaskID, TaskCommandDigest(run.Tasks[i]), marshal.ReviewWait{Reason: reviewClosedReason})
+	return err
 }
 
 var handInReviewProviders = []string{"codex", "claude", "agy", "opencode"}
@@ -55,7 +97,7 @@ func reviewErrorText(err error) string {
 }
 
 func (r *Runtime) reviewRoomError(provider, modelID string) *reviewStartError {
-	reason, reset := "at its limit", time.Time{}
+	reason, reset, limit := "at its limit", time.Time{}, true
 	if failure, failed := machineCheckFailure(provider); failed {
 		return reviewUnavailable(provider, "cannot start: "+failure, reset, model.ErrUnavailable)
 	}
@@ -100,9 +142,29 @@ func (r *Runtime) reviewRoomError(provider, modelID string) *reviewStartError {
 		}
 		if providerLimitReason([]byte(detail)) == "" {
 			reason = "cannot start: " + manualBuildText(detail, 240)
+			limit = !strings.HasPrefix(detail, "infrastructure failure") && strings.Contains(strings.ToLower(detail), "limit")
 		}
 	}
-	return reviewUnavailable(provider, reason, reset, model.ErrUnavailable)
+	refusal := reviewUnavailable(provider, reason, reset, model.ErrUnavailable)
+	refusal.limit = limit
+	return refusal
+}
+
+// recordReviewLimitAsk asks the owner about a requested review whose provider
+// or model has no limit left.
+func (s *MarshalService) recordReviewLimitAsk(ctx context.Context, runID, taskID string, blocked *reviewStartError) error {
+	ask := marshal.LimitAsk{From: blocked.wait.Provider, FromModel: blocked.fromModel, ResetAt: blocked.wait.ResetAt}
+	if blocked.toModel != "" {
+		ask.To, ask.ToModel = ask.From, blocked.toModel
+	} else if s.runtime != nil {
+		for _, provider := range s.runtime.ReviewProviderOptions(ctx) {
+			if provider != ask.From {
+				ask.To = provider
+				break
+			}
+		}
+	}
+	return s.recordLimitAsk(ctx, runID, taskID, "review", ask)
 }
 
 // ReviewProviderOptions reads current settings and admission facts, without
@@ -124,7 +186,8 @@ func (r *Runtime) ReviewProviderOptions(ctx context.Context) []string {
 // clearReviewWait runs under the run writer and clears the reviewed hand-in’s notice.
 func (s *MarshalService) clearReviewWait(ctx context.Context, runID string, before marshal.Run, task marshal.Task) error {
 	wait := task.PendingReviewWait(MarshalReviewAttempt(task))
-	if wait == nil {
+	asked := task.LimitAsk != nil && task.LimitAsk.Stage == "review"
+	if wait == nil && !asked {
 		return nil
 	}
 	current, revision, err := s.load(ctx, runID)
@@ -138,10 +201,17 @@ func (s *MarshalService) clearReviewWait(ctx context.Context, runID string, befo
 		return model.ErrConflict
 	}
 	// The verdict can change the task state and advance its attempt.
-	if saved := current.Tasks[i].ReviewWait; saved == nil || *saved != *wait {
+	saved := current.Tasks[i].ReviewWait
+	cleared := wait != nil && saved != nil && *saved == *wait
+	if cleared {
+		current.Tasks[i].ReviewWait = nil
+	}
+	if ask := current.Tasks[i].LimitAsk; asked && ask != nil && ask.ID == task.LimitAsk.ID {
+		current.Tasks[i].LimitAsk, cleared = nil, true
+	}
+	if !cleared {
 		return nil
 	}
-	current.Tasks[i].ReviewWait = nil
 	return s.save(ctx, runID, current, revision)
 }
 
@@ -167,4 +237,15 @@ func (s *MarshalService) recordRequestedReviewWait(ctx context.Context, runID, t
 	}
 	task.ReviewWait = &wait
 	return wait, s.save(ctx, runID, current, revision)
+}
+
+// reviewedMeanwhile reports whether the hand-in an order asked to review, bound
+// by digest, was accepted by another review while the order waited. Only the
+// task's state changed then: the order is answered with that review.
+func (s *MarshalService) reviewedMeanwhile(ctx context.Context, runID string, task marshal.Task, digest string, order OwnerSequenceTask) bool {
+	if !marshal.ManualSafeguardsOptional || digest == "" || task.PlanCheckRecheck || task.State != marshal.Accepted || TaskCommandDigest(task.HandInSnapshot()) != digest {
+		return false
+	}
+	row, err := s.Store.GetMarshalReview(ctx, runID, task.PlanTaskID, MarshalReviewAttempt(task))
+	return err == nil && s.isPrimaryReview(row.Value) && order.acceptsReviewer(row.Value)
 }

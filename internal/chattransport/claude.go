@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"slices"
 	"strings"
 	"sync"
 
@@ -45,6 +46,16 @@ type Claude struct {
 	closed    bool
 	gen       int // bumps per process, so a stale reader cannot clear a newer one
 
+	// native is set for a ClaudeSession only. Everything the process says then
+	// goes there instead of events, with what an Event cannot carry.
+	native  chan claudeOutput
+	version version
+	begun   bool     // the process said that it took up the message turnID
+	begins  bool     // it has said so of a message, so it does for every one
+	added   []string // messages for the running turn that it has not taken yet
+	tracked bool     // the process names the messages it takes up
+	said    bool     // the running turn has text of its own
+
 	writeMu sync.Mutex // serialises stdin writes without holding mu
 }
 
@@ -79,7 +90,7 @@ func ClaudeArgs(s Session, sessionID string) []string {
 		"--permission-prompt-tool", ClaudePermissionTool,
 	}
 	if sessionID != "" {
-		args = append(args, "--resume", sessionID)
+		args = append(args, claudeResumeArgs(s, sessionID)...)
 	}
 	return append(args, s.Args...)
 }
@@ -105,6 +116,10 @@ func (c *Claude) Start(ctx context.Context, s Session) error {
 		return errors.New("chat transport already started")
 	}
 	c.session = s
+	if c.native != nil {
+		c.version, _ = parseVersion(string(out))
+		c.session.Args = slices.Concat(claudeThinkingArgs(c.version, s), s.Args)
+	}
 	c.sessionID = s.SessionID
 	c.ctx, c.cancel = context.WithCancel(context.WithoutCancel(ctx))
 	c.started = true
@@ -118,7 +133,10 @@ func (c *Claude) spawnLocked() error {
 	}
 	c.gen++
 	c.proc = proc
-	go c.read(c.ctx, proc, c.gen)
+	// The totals of a new session count from zero, those of a continued one
+	// from a number that is not known.
+	resumed := c.sessionID != ""
+	go c.read(c.ctx, proc, c.gen, &claudeMeter{resumed: resumed, last: claudeTotals{known: !resumed}})
 	return nil
 }
 
@@ -143,16 +161,30 @@ type claudeUserLine struct {
 	Type    string `json:"type"`
 	UUID    string `json:"uuid,omitempty"`
 	Message struct {
-		Role    string `json:"role"`
-		Content []struct {
-			Type string `json:"type"`
-			Text string `json:"text"`
-		} `json:"content"`
+		Role    string        `json:"role"`
+		Content []claudeInput `json:"content"`
 	} `json:"message"`
+	// Priority "next" adds the message to the running turn.
+	Priority string `json:"priority,omitempty"`
 }
 
+// claudeInput is one block of an input message.
+type claudeInput struct {
+	Type   string        `json:"type"`
+	Text   string        `json:"text,omitempty"`
+	Source *claudeSource `json:"source,omitempty"` // of a picture
+}
+
+// claudeWriteError means that the message may have reached the process.
+type claudeWriteError struct{ err error }
+
+func (e claudeWriteError) Error() string { return "send to Claude Code: " + e.err.Error() }
+func (e claudeWriteError) Unwrap() error { return e.err }
+
 // Send writes one operator turn. A process that has ended is resumed first.
-func (c *Claude) Send(ctx context.Context, t Turn) error {
+func (c *Claude) Send(ctx context.Context, t Turn) error { return c.send(t, Delivery{}) }
+
+func (c *Claude) send(t Turn, how Delivery) error {
 	if strings.TrimSpace(t.Text) == "" {
 		return errors.New("empty message")
 	}
@@ -160,10 +192,10 @@ func (c *Claude) Send(ctx context.Context, t Turn) error {
 	line.Type = "user"
 	line.UUID = t.ID
 	line.Message.Role = "user"
-	line.Message.Content = append(line.Message.Content, struct {
-		Type string `json:"type"`
-		Text string `json:"text"`
-	}{"text", t.Text})
+	line.Message.Content = append(claudePictures(how.Attachments), claudeInput{Type: "text", Text: t.Text})
+	if how.Steer != "" {
+		line.Priority = "next"
+	}
 	data, err := json.Marshal(line)
 	if err != nil {
 		return err
@@ -171,23 +203,38 @@ func (c *Claude) Send(ctx context.Context, t Turn) error {
 	c.mu.Lock()
 	if !c.started || c.closed {
 		c.mu.Unlock()
-		return errors.New("chat transport is not running")
+		return Refuse(fmt.Errorf("the chat with Claude Code: %w", ErrNotRunning))
+	}
+	if how.Steer != "" {
+		if c.proc == nil || c.turnID != string(how.Steer) {
+			c.mu.Unlock()
+			return fmt.Errorf("%w: turn %s", ErrNotRunning, how.Steer)
+		}
+		proc := c.proc
+		c.added = append(c.added, t.ID)
+		c.mu.Unlock()
+		return c.write(proc, data)
 	}
 	if c.proc == nil {
 		if err := c.spawnLocked(); err != nil {
 			c.mu.Unlock()
-			return err
+			return Refuse(err)
 		}
 	}
 	proc := c.proc
-	c.turnID = t.ID
+	c.turnID, c.begun = t.ID, false
 	c.mu.Unlock()
+	return c.write(proc, data)
+}
+
+// write sends one line to a process.
+func (c *Claude) write(proc Process, data []byte) error {
 	// The write happens outside mu: a provider blocked on its own stdout
 	// must still be drained by the reader, which needs no lock to emit.
 	c.writeMu.Lock()
 	defer c.writeMu.Unlock()
 	if _, err := proc.Stdin().Write(append(data, '\n')); err != nil {
-		return fmt.Errorf("send to Claude Code: %w", err)
+		return claudeWriteError{err}
 	}
 	return nil
 }
@@ -227,12 +274,16 @@ func (c *Claude) Decide(_ context.Context, ask PermissionAsk, d Decision) error 
 }
 
 // ClaudePermissionResult is the permission tool's answer in the shape
-// Claude Code reads: allow with the unchanged input, or deny with a reason.
+// Claude Code reads: allow with the unchanged input, or deny with a reason. The
+// answers to a question are the one addition to an input.
 func ClaudePermissionResult(input json.RawMessage, d Decision) json.RawMessage {
 	var out []byte
 	if d.Allow {
 		if len(input) == 0 || !json.Valid(input) {
 			input = json.RawMessage("{}")
+		}
+		if answered, ok := claudeAnswered(input, d.Answers); ok {
+			input = answered
 		}
 		out, _ = json.Marshal(struct {
 			Behavior     string          `json:"behavior"`
@@ -241,7 +292,7 @@ func ClaudePermissionResult(input json.RawMessage, d Decision) json.RawMessage {
 	} else {
 		msg := strings.TrimSpace(d.Message)
 		if msg == "" {
-			msg = "Denied by the operator in the MARSHAL inbox."
+			msg = DeniedInInbox
 		}
 		out, _ = json.Marshal(struct {
 			Behavior string `json:"behavior"`
@@ -271,18 +322,31 @@ func (c *Claude) Close() error {
 }
 
 func (c *Claude) emit(ctx context.Context, e Event) {
+	if c.native != nil {
+		c.pass(ctx, claudeOutput{events: []Event{e}})
+		return
+	}
 	select {
 	case c.events <- e:
 	case <-ctx.Done():
 	}
 }
 
-func (c *Claude) read(ctx context.Context, proc Process, gen int) {
+func (c *Claude) read(ctx context.Context, proc Process, gen int, meter *claudeMeter) {
 	sc := bufio.NewScanner(proc.Stdout())
 	sc.Buffer(make([]byte, 64<<10), 16<<20)
-	var p claudeParser
+	p := claudeParser{thinking: c.native != nil}
 	for sc.Scan() {
-		for _, e := range p.parse(sc.Bytes()) {
+		events := p.parse(sc.Bytes())
+		if c.native != nil {
+			c.pass(ctx, c.follow(readClaudeNative(sc.Bytes()), events, gen))
+			continue
+		}
+		meter.line(sc.Bytes())
+		for _, e := range events {
+			if e.Kind == EventResult {
+				e.Usage = meter.next()
+			}
 			c.mu.Lock()
 			e.TurnID = c.turnID
 			if e.Kind == EventResult {
@@ -333,7 +397,11 @@ func (c *Claude) read(ctx context.Context, proc Process, gen int) {
 // claudeParser turns stream-json lines into Events. It keeps the message
 // being streamed so deltas name the message they belong to.
 // claudeParser implements the stream-json v1 contract selected by ClaudeRange.
-type claudeParserV1 struct{ message string }
+type claudeParserV1 struct {
+	message string
+	// thinking passes on the thinking text.
+	thinking bool
+}
 
 // claudeParser selects the qualified stream contract.
 type claudeParser = claudeParserV1
@@ -349,15 +417,18 @@ type claudeLine struct {
 	CostUSD   *float64        `json:"total_cost_usd"`
 	Event     json.RawMessage `json:"event"`
 	Message   json.RawMessage `json:"message"`
+	Detail    json.RawMessage `json:"tool_use_result"`
 }
 
 type claudeBlock struct {
 	Type      string          `json:"type"`
 	Text      string          `json:"text"`
+	Thinking  string          `json:"thinking"`
 	ID        string          `json:"id"`
 	Name      string          `json:"name"`
 	Input     json.RawMessage `json:"input"`
 	ToolUseID string          `json:"tool_use_id"`
+	ToolName  string          `json:"tool_name"` // of a tool_reference
 	Content   json.RawMessage `json:"content"`
 	IsError   bool            `json:"is_error"`
 }
@@ -384,6 +455,9 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 		if l.Subtype == "init" && l.SessionID != "" {
 			return []Event{{Kind: EventSession, SessionID: l.SessionID, Model: l.Model}}
 		}
+		if l.Subtype == "compact_boundary" {
+			return []Event{{Kind: EventError, Text: "Claude shortened the conversation", EventRecord: EventRecord{Note: NoteCompacted}}}
+		}
 	case "stream_event":
 		var se struct {
 			Type    string `json:"type"`
@@ -391,8 +465,9 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 				ID string `json:"id"`
 			} `json:"message"`
 			Delta struct {
-				Type string `json:"type"`
-				Text string `json:"text"`
+				Type     string `json:"type"`
+				Text     string `json:"text"`
+				Thinking string `json:"thinking"`
 			} `json:"delta"`
 		}
 		if json.Unmarshal(l.Event, &se) != nil {
@@ -405,6 +480,9 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 		case "content_block_delta":
 			if se.Delta.Type == "text_delta" && se.Delta.Text != "" {
 				return []Event{{Kind: EventTextDelta, MessageID: p.message, Text: se.Delta.Text}}
+			}
+			if p.thinking && se.Delta.Type == "thinking_delta" && se.Delta.Thinking != "" {
+				return []Event{{Kind: EventThinkingDelta, MessageID: p.message, Text: se.Delta.Thinking}}
 			}
 		case "content_block_start", "content_block_stop", "message_delta", "message_stop", "ping":
 		default:
@@ -422,8 +500,12 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 				if strings.TrimSpace(b.Text) != "" {
 					out = append(out, Event{Kind: EventText, MessageID: m.ID, Text: b.Text})
 				}
+			case "thinking":
+				if p.thinking && strings.TrimSpace(b.Thinking) != "" {
+					out = append(out, Event{Kind: EventThinking, MessageID: m.ID, Text: b.Thinking})
+				}
 			case "tool_use":
-				out = append(out, Event{Kind: EventToolUse, MessageID: m.ID, ToolID: b.ID, ToolName: b.Name, ToolInput: Summarize(b.Input, 160)})
+				out = append(out, Event{Kind: EventToolUse, MessageID: m.ID, ToolID: b.ID, ToolName: b.Name, ToolInput: Summarize(b.Input, 160), EventRecord: claudeCallRecord(b)})
 			}
 		}
 		return out
@@ -433,17 +515,22 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 			return nil
 		}
 		var out []Event
-		for _, b := range blocks(m.Content) {
+		content := blocks(m.Content)
+		for _, b := range content {
 			if b.Type == "tool_result" {
 				text := resultText(b.Content)
+				if report := helperReport(l.Detail); report != "" && len(content) == 1 && !b.IsError {
+					text = report
+				}
+				record := OutputRecord(text)
 				if !b.IsError {
 					text = OneLine(text, 160)
 				}
-				out = append(out, Event{Kind: EventToolResult, ToolID: b.ToolUseID, Text: text, IsError: b.IsError})
+				out = append(out, Event{Kind: EventToolResult, ToolID: b.ToolUseID, Text: text, IsError: b.IsError, EventRecord: record})
 			}
 		}
 		return out
-	case "rate_limit_event":
+	case "rate_limit_event", "command_lifecycle", "control_request", "control_response", "control_cancel_request", "keep_alive":
 		return nil
 	case "result":
 		e := Event{Kind: EventResult, SessionID: l.SessionID, IsError: l.IsError || (l.Subtype != "" && l.Subtype != "success"), CostUSD: l.CostUSD}
@@ -460,6 +547,17 @@ func (p *claudeParserV1) parse(line []byte) []Event {
 	return nil
 }
 
+func claudeCallRecord(b claudeBlock) EventRecord {
+	record := CallRecord(b.Input)
+	switch b.Name {
+	case "Read", "NotebookRead":
+		record.Quiet = QuietRead
+	case "Grep", "Glob", "LS":
+		record.Quiet = QuietSearch
+	}
+	return record
+}
+
 func blocks(raw json.RawMessage) []claudeBlock {
 	var bs []claudeBlock
 	if json.Unmarshal(raw, &bs) == nil {
@@ -468,18 +566,39 @@ func blocks(raw json.RawMessage) []claudeBlock {
 	return nil
 }
 
+// helperReport is what a helper reported, from the detail that Claude sends
+// beside the result of its call. The result itself wraps the report in a long
+// fixed introduction. It is empty for every other result.
+func helperReport(detail json.RawMessage) string {
+	var d struct {
+		Agent   string          `json:"agentId"`
+		Status  string          `json:"status"`
+		Content json.RawMessage `json:"content"`
+	}
+	if json.Unmarshal(detail, &d) != nil || d.Agent == "" || d.Status != "completed" {
+		return ""
+	}
+	return strings.TrimSpace(resultText(d.Content))
+}
+
 // resultText reads a tool_result content, which is a string or a list of
-// text blocks.
+// text blocks. A search for tools answers with their names instead.
 func resultText(raw json.RawMessage) string {
 	var s string
 	if json.Unmarshal(raw, &s) == nil {
 		return s
 	}
-	var parts []string
+	var parts, tools []string
 	for _, b := range blocks(raw) {
-		if b.Type == "text" {
+		switch {
+		case b.Type == "text":
 			parts = append(parts, b.Text)
+		case b.Type == "tool_reference" && b.ToolName != "":
+			tools = append(tools, b.ToolName)
 		}
+	}
+	if len(tools) > 0 {
+		parts = append(parts, strings.Join(tools, ", "))
 	}
 	return strings.Join(parts, " ")
 }

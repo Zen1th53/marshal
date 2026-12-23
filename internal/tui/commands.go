@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,17 +26,18 @@ type CommandHandler struct {
 	memoryReads operatorMemoryReadState
 	// Priority commands can cancel an offer while the ordinary lane is running.
 	pendingUpdate atomic.Pointer[update.Release]
-	// Every lane advances the sequence, so an intervening command cancels a
-	// report confirmation without accessing the ordinary lane's report.
-	commandSequence atomic.Uint64
+	// What the owner of this window was asked to confirm, and the owners of the
+	// windows attached to this one.
+	confirmations
+	clients         clientConfirmations
 	report          *tuiReport
-	cancelPreview   atomic.Pointer[runCancelPreview]
 	workControlMu   sync.Mutex
 	stoppedMarshal  string
 	stoppedDispatch string
 	stoppedPlanning *manualStageMark
 	stoppedManual   []marshal.ManualAttempt
 	workControlRev  atomic.Int64
+	stops           atomic.Int64 // Stops begun, for a step that starts by itself
 }
 
 func NewCommandHandler(ws *Workspace) *CommandHandler {
@@ -52,7 +54,10 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 
 	parts := strings.Fields(line)
 	cmd := strings.ToLower(parts[0])
-	sequence := h.commandSequence.Add(1)
+	if answer, err, handled := h.inHost(ctx, rawLine); handled {
+		return answer, err
+	}
+	sequence := h.asked(ctx).commandSequence.Add(1)
 	if cmd != "/update" {
 		h.pendingUpdate.Store(nil)
 	}
@@ -60,7 +65,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 	// it or withdrawn by any other command, so a confirm typed later cannot
 	// cancel a goal the person stopped asking about.
 	if h.ws != nil && !(cmd == "/goal" && len(parts) == 3 && strings.EqualFold(parts[1], "cancel") && strings.EqualFold(parts[2], "confirm")) {
-		h.ws.askGoalCancel(nil)
+		h.askGoalCancel(ctx, nil)
 	}
 	// Backup paths may contain spaces; parse argv rather than splitting them.
 	if cmd == "/backup" {
@@ -316,8 +321,11 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.ws.notifyCommand(parts[1:]), nil
 
 	case "/diff":
-		if len(parts) > 2 || (len(parts) == 2 && parts[1] != "staged" && parts[1] != "unstaged" && parts[1] != "untracked") {
-			return "Usage: /diff [staged|unstaged|untracked]", nil
+		if len(parts) > 2 {
+			return diffUsage, nil
+		}
+		if len(parts) == 2 && parts[1] != "staged" && parts[1] != "unstaged" && parts[1] != "untracked" {
+			return h.handleDiffSource(ctx, parts[1])
 		}
 		scope := ""
 		if len(parts) == 2 {
@@ -376,10 +384,7 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		return h.handleNeutral(ctx, "apply", parts[1:], line)
 
 	case "/sessions":
-		if len(parts) != 1 {
-			return "Usage: /sessions", nil
-		}
-		return h.handleSessionInventory(ctx, "")
+		return h.handleSessions(ctx, parts[1:])
 
 	case "/fork":
 		return h.handleNeutral(ctx, "fork", parts[1:], line)
@@ -412,6 +417,15 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		}
 		if strings.EqualFold(cmd, "/settings") {
 			return "There is no /settings command. Use /marshal settings to see and change the settings.", nil
+		}
+		h.ws.mu.RLock()
+		names := slices.Concat(h.ws.commandNames, marshalAliases)
+		h.ws.mu.RUnlock()
+		if near := nearestCommand(cmd, names); near != "" {
+			return fmt.Sprintf("Unknown command %q. Did you mean %s? Nothing was run.", cmd, near), nil
+		}
+		if c := h.ws.composerChat(); c.id != "" && c.facts != nil && c.facts.Commands != nil && sourceOfContext(ctx) == commandSourceBoard {
+			return fmt.Sprintf("Unknown command %q: neither Marshal nor %s has it here. If it is one of %s's own, it works only in %s's own terminal. Type /help for Marshal's.", cmd, c.name(), c.name(), c.name()), nil
 		}
 		return fmt.Sprintf("Unknown command %q. Type /help for available commands.", cmd), nil
 	}
@@ -533,6 +547,7 @@ func (h *CommandHandler) helpText() string {
   /review [instructions]   Native review (Codex only); governed commit review takes no instructions
   /approval [inspect|diff] <id>  Inspect an approval; /codex approval for native policy
   /diff [staged|unstaged|untracked]  Open the working-tree diff (also in Ctrl+K); default: combined
+  /diff branch|turn|<task>|<commit>  Open the diff of this branch, of the chat's last turn, of a task or of a recent commit; s goes to the next one
   /models [provider]       List models of the default provider, or of each installed provider
   /model [show]            Show execution model preferences and saved harness defaults
   /model <slug>            Select a model of the default provider (Codex, Claude)
@@ -561,8 +576,9 @@ func (h *CommandHandler) helpText() string {
   /claude [subcommand]     Full Claude control plane (status, models, doctor, exec, run)
   /opencode [subcommand]   Native OpenCode sessions (new, continue, resume, fork, cli, run)
   /agy /antigravity [subcommand] Native Antigravity sessions (new, continue, resume, cli, prompt)
-  /view [board|classic|chat native|tmux|focus|side-by-side|worker|show <agent>|hide|follow|readonly|takeover] Manage worker layouts and views (/focus alias)
-  /takeover, /take-over    Enable interactive typing in the active worker pane
+  /view [console|board|classic|chat|worker|show <agent>|hide|takeover] Choose what this terminal shows
+  /focus                   Return to Marshal; the same as F11 in a conversation of your own
+  /takeover, /take-over    Stop a worker and go on with its conversation yourself
   /task-model <task>       Choose the model a task runs on
   <prompt...>              Plain text runs nothing; use provider exec/run/prompt or a quoted prompt
   Unknown provider subcommands run nothing; /<provider> cli passes native arguments

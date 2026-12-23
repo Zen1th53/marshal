@@ -194,7 +194,7 @@ func TestBrokerDecisionDeliveryWithoutTerminal(t *testing.T) {
 	if err := brokers.DeliverBrokerDecision(t.Context(), "launch", "owner", "provider", "session", ask, decision); err != nil {
 		t.Fatal(err)
 	}
-	if transport.calls != 1 || transport.ask.ID != ask.ID || transport.ask.ToolName != ask.ToolName || string(transport.ask.Input) != string(ask.Input) || transport.decision != decision {
+	if transport.calls != 1 || transport.ask.ID != ask.ID || transport.ask.ToolName != ask.ToolName || string(transport.ask.Input) != string(ask.Input) || transport.decision.Allow != decision.Allow || transport.decision.Message != decision.Message {
 		t.Fatal("decision lost its reviewed binding or rationale")
 	}
 	transport.err = errors.New("delivery failed")

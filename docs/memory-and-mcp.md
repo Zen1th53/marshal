@@ -86,6 +86,12 @@ agent authority until you confirm them. Session history (scope `session`, import
 episodes) and task memory are never confirmed directly: save the decision as its own memory. They
 are not listed as awaiting your confirmation. You can still tombstone durable task memory.
 
+### Memories that wait for a review
+
+A memory that the Marshal proposed for review and did not answer about stays unreviewed; it is never kept by itself. After 20 minutes it becomes a card under **From you**.
+
+Memories imported from earlier chats share one card, for example `12 imported memories to review`. **Review** opens the memory list and decides nothing. **Not now** puts the card aside until more arrive or Marshal starts again. On the Web Board you can edit or reject an imported memory; keep one from the terminal's **Memory** view.
+
 ### Confirming memory
 
 When nothing else waits for you, the Board's **From you** row says how many saved rules wait for
@@ -242,7 +248,8 @@ The governed edition has no project contract, so these changes never make a cont
   the Marshal. In the governed edition, too, confirmed decisions, requirements and preferences go
   to the binding section, past the ten-record cap of optional recall; other confirmed records are
   optional context there.
-- **Native sessions** that start in the project get a briefing. It opens with a **Project memory
+- **Conversations of your own** (`/claude`, `/codex`, `/agy`, `/opencode`) do not get the briefing described here in 1.1.0, nor Marshal's MCP tools. What you say there still reaches the memory review.
+- **The Marshal chat** starts with a briefing. It opens with a **Project memory
   (confirmed by the owner)** section listing the confirmed decisions, requirements and preferences.
   Then come the other agents' recent sessions: for a conversation episode, its start and its end.
   `/memory inject` chooses how the briefing is delivered (`auto`, `system-prompt`, `prompt` or
@@ -258,10 +265,10 @@ The governed edition has no project contract, so these changes never make a cont
   preferences) and the other agents' session excerpts (up to 8 KiB). Every process of your user
   can read a command line, and so can other local accounts: on macOS with `ps`, on Linux with `ps`
   or `/proc/<pid>/cmdline` unless `/proc` is mounted with `hidepid`. Memory restricted to one
-  reader never enters the briefing. Plain OpenCode sessions and Antigravity read the briefing from a file Marshal
+  reader never enters the briefing. OpenCode and Antigravity read a briefing from a file Marshal
   writes with owner-only permissions (folder `0700`, file `0600`) under `.marshal/briefing/`, so
   it is not on their command line unless you choose the `prompt` channel. `/memory inject off`
-  removes only the native-session briefing from the command line: the Marshal chat's instructions,
+  removes only this briefing from the command line: the Marshal chat's instructions,
   including a handoff's list of confirmed-memory titles, always travel on the command line for
   Claude Code and Codex. On a machine you share with other accounts, the only full protection is to
   keep secrets out of memory you confirm, titles included.
@@ -329,7 +336,7 @@ Marshal opens in any folder and reads nothing from your earlier Claude or Codex 
 launch: no scan, no import, no count on the Board. The Home screen and the first run do not
 mention them either. When you want that history, you ask for it:
 
-- `/sessions` lists the native conversations recorded for this project (and the governed runs).
+- `/sessions` lists this project's conversations with title and time. Enter opens one, and the first row starts a new one. `/sessions pin <id>` keeps a conversation at the top and `/sessions rename <id> <name>` gives it a name; both are rows in the list too. With Codex and Claude Code (2.0.73 or newer), the open conversation can be copied (`/sessions copy`). Where the provider offers it, it can be taken back to an earlier message (`/sessions back`); files are not changed back.
 - `/continue <claude|codex> <exact provider folder>` loads that project's earlier work into the
   Marshal's inbox as labelled, read-only data. In the governed edition you decide the read first,
   unless a read grant for the folder is already stored. In the default edition the runtime applies

@@ -5,18 +5,34 @@ import (
 	"database/sql"
 	"errors"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"maps"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"testing/fstest"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/autolayer/adapters"
+	"github.com/Zen1th53/marshal/internal/autolayer/detect"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
+
+// healthyVerdict is the verdict when nothing else is wrong: the governed
+// edition does not work on a Mac, whatever the project's state.
+var healthyVerdict = func() Verdict {
+	if workerlaunch.OSConfinement && runtime.GOOS == "darwin" {
+		return Fail
+	}
+	return Pass
+}()
 
 func TestCheckHealthyRuntime(t *testing.T) {
 	repo := doctorRepo(t)
@@ -24,7 +40,7 @@ func TestCheckHealthyRuntime(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
-	if report.Verdict != Pass {
+	if report.Verdict != healthyVerdict {
 		t.Fatalf("report = %#v", report)
 	}
 	for _, required := range []string{"git", "repository", "pack", "runtime_version", "sqlite", "permissions", "socket", "worktree", "resources", "ollama_models", "codex", "opencode", "ollama", "agy", "claude", "bwrap", "artifacts", "policy"} {
@@ -62,7 +78,7 @@ func TestDefaultCheckDoesNotProbeOptionalProviders(t *testing.T) {
 		t.Fatal(err)
 	}
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: func(name string) (string, error) {
-		if name == "git" || name == "bwrap" || name == "tmux" {
+		if name == "git" || name == "bwrap" {
 			return availableTools(name)
 		}
 		if name == "/usr/bin/sandbox-exec" && workerlaunch.OSConfinement {
@@ -71,7 +87,7 @@ func TestDefaultCheckDoesNotProbeOptionalProviders(t *testing.T) {
 		t.Fatalf("unexpected provider lookup for %s", name)
 		return "", os.ErrNotExist
 	}, Run: successfulProbe})
-	if report.Verdict != Pass {
+	if report.Verdict != healthyVerdict {
 		t.Fatalf("report = %#v", report)
 	}
 	for _, name := range []string{"codex", "opencode", "ollama", "agy", "claude"} {
@@ -119,7 +135,7 @@ func TestDefaultDoctorDoesNotProbeBubblewrap(t *testing.T) {
 		t.Fatal("default doctor tried to run bubblewrap")
 		return "", os.ErrNotExist
 	}
-	probeBwrapForOS(t.Context(), "linux", lookup, run, reportAdder(&report))
+	probeBwrapForOS(t.Context(), "linux", lookup, run, reportAdder(&report), &toolFacts{})
 	if check := report.Check("bwrap"); check == nil || check.Verdict != Optional || report.Verdict != Pass {
 		t.Fatalf("default doctor reported missing bubblewrap as a problem: %+v", report)
 	}
@@ -159,7 +175,7 @@ func TestBwrapPlatformBehaviour(t *testing.T) {
 	missingLookup := func(string) (string, error) { return "", os.ErrNotExist }
 	t.Run("darwin_missing_bwrap_is_optional_and_does_not_degrade", func(t *testing.T) {
 		report := Report{Verdict: Pass}
-		probeBwrapForOS(context.Background(), "darwin", missingLookup, successfulProbe, reportAdder(&report))
+		probeBwrapForOS(context.Background(), "darwin", missingLookup, successfulProbe, reportAdder(&report), &toolFacts{})
 		check := report.Check("bwrap")
 		if check == nil || check.Verdict != Optional {
 			t.Fatalf("bwrap = %#v", check)
@@ -173,7 +189,7 @@ func TestBwrapPlatformBehaviour(t *testing.T) {
 	})
 	t.Run("linux_missing_bwrap_is_degraded", func(t *testing.T) {
 		report := Report{Verdict: Pass}
-		probeBwrapForOS(context.Background(), "linux", missingLookup, successfulProbe, reportAdder(&report))
+		probeBwrapForOS(context.Background(), "linux", missingLookup, successfulProbe, reportAdder(&report), &toolFacts{})
 		check := report.Check("bwrap")
 		if check == nil || check.Verdict != Degraded || check.Capability != "R2/R3 execution blocked" {
 			t.Fatalf("bwrap = %#v", check)
@@ -187,7 +203,7 @@ func TestBwrapPlatformBehaviour(t *testing.T) {
 		failRun := func(context.Context, string, ...string) (string, error) {
 			return "", os.ErrPermission
 		}
-		probeBwrapForOS(context.Background(), "linux", availableTools, failRun, reportAdder(&report))
+		probeBwrapForOS(context.Background(), "linux", availableTools, failRun, reportAdder(&report), &toolFacts{})
 		check := report.Check("bwrap")
 		if check == nil || check.Verdict != Degraded || !strings.Contains(check.Detail, os.ErrPermission.Error()) {
 			t.Fatalf("bwrap detail missing real error: %#v", check)
@@ -211,7 +227,7 @@ func TestDoctorHostGitAndWorktreeProbesAndErrorDetails(t *testing.T) {
 			t.Fatalf("worktree check = %#v", check)
 		}
 		if runtime.GOOS == "darwin" {
-			if report.Verdict != Pass {
+			if report.Verdict != healthyVerdict {
 				t.Fatalf("healthy darwin doctor verdict = %s:\n%s", report.Verdict, report.FormattedText())
 			}
 			if res := report.Check("resources"); res == nil || strings.Contains(res.Detail, "0 MiB RAM available") {
@@ -259,17 +275,71 @@ func TestCorruptSQLiteIsFail(t *testing.T) {
 	}
 }
 
-func TestInvalidPolicyIsFail(t *testing.T) {
+func TestMissingPolicyIsFail(t *testing.T) {
 	repo := doctorRepo(t)
 	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(repo.Path(), "CAPABILITIES.yaml"), []byte("version: 1\n"), 0o600); err != nil {
+	if err := os.Remove(filepath.Join(repo.Path(), "CAPABILITIES.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
 	if report.Verdict != Fail || report.Check("policy").Verdict != Fail {
 		t.Fatalf("report = %#v", report)
+	}
+	if got, want := report.Check("policy").Detail, "CAPABILITIES.yaml is missing. Run marshal init"; got != want {
+		t.Errorf("detail = %q, want %q", got, want)
+	}
+}
+
+func TestChangedCoreCopyIsAWarning(t *testing.T) {
+	for row, name := range map[string]string{
+		"pack": "PACK-VERSION.yaml", "runtime_version": "RUNTIME-VERSION.yaml", "policy": "CAPABILITIES.yaml",
+	} {
+		for kind, broken := range map[string]bool{"note added": false, "does not parse": true} {
+			t.Run(name+" "+kind, func(t *testing.T) {
+				repo := doctorRepo(t)
+				if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
+					t.Fatal(err)
+				}
+				path := filepath.Join(repo.Path(), name)
+				data, err := os.ReadFile(path)
+				if err != nil {
+					t.Fatal(err)
+				}
+				edited := string(data) + "# a note\n"
+				if broken {
+					edited = "invalid: ["
+				}
+				if err := os.WriteFile(path, []byte(edited), 0o600); err != nil {
+					t.Fatal(err)
+				}
+				report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
+				if report.Verdict != healthyVerdict {
+					t.Errorf("verdict = %s: Marshal works with its own copy, so nothing is broken", report.Verdict)
+				}
+				want := name + " was changed outside Marshal; Marshal uses its own copy"
+				if broken {
+					want += "; line 1 does not parse"
+				}
+				want += ". Nothing has to be done; to get Marshal's copy back, move the file away and run marshal init"
+				for _, other := range []string{"pack", "runtime_version", "policy"} {
+					got := report.Check(other)
+					if other == row && (got.Verdict != Warn || got.Detail != want) {
+						t.Errorf("%s = %#v, want the warning %q", other, got, want)
+					}
+					if other != row && got.Verdict != Pass {
+						t.Errorf("%s = %#v, want PASS", other, got)
+					}
+				}
+				if text := report.FormattedText(); strings.Count(text, want) != 1 {
+					t.Errorf("the report does not say it once:\n%s", text)
+				}
+				if got, err := os.ReadFile(path); err != nil || string(got) != edited {
+					t.Errorf("doctor changed the copy (err %v)", err)
+				}
+			})
+		}
 	}
 }
 
@@ -280,9 +350,6 @@ func availableTools(name string) (string, error) {
 func successfulProbe(_ context.Context, path string, args ...string) (string, error) {
 	if filepath.Base(path) == "codex" && len(args) > 0 && args[0] == "exec" {
 		return "--json --sandbox --ephemeral --ignore-user-config --cd", nil
-	}
-	if filepath.Base(path) == "tmux" {
-		return "tmux 3.4", nil
 	}
 	return filepath.Base(path) + " 1.0", nil
 }
@@ -381,6 +448,14 @@ func TestProbeMCPProviders(t *testing.T) {
 func TestDoctorBeforeInitIsPlain(t *testing.T) {
 	repo := doctorRepo(t)
 	report := Check(context.Background(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe})
+	if healthyVerdict == Fail {
+		// Setting the project up would not help here, and the report must not
+		// say that it would.
+		if row := report.Check("isolation"); report.Verdict != Fail || report.NotSetUp || row == nil || row.Verdict != Fail {
+			t.Fatalf("not set up = %v:\n%s", report.NotSetUp, report.FormattedText())
+		}
+		return
+	}
 	if report.Verdict != Fail || !report.NotSetUp {
 		t.Fatalf("verdict = %s, not set up = %v", report.Verdict, report.NotSetUp)
 	}
@@ -397,7 +472,7 @@ func TestDoctorBeforeInitIsPlain(t *testing.T) {
 	if !strings.Contains(text, notSetUpText) || strings.Count(text, "[NOT SET UP]") != 1 || strings.Contains(text, "[FAIL]") {
 		t.Fatalf("not one plain row:\n%s", text)
 	}
-	for _, gone := range []string{"canonical state cannot be opened", "pack version is invalid", "runtime version is invalid", "runtime directory must have mode 0700", "artifact directory", "policy is unavailable"} {
+	for _, gone := range []string{"canonical state cannot be opened", "pack version is invalid", "runtime version is invalid", "runtime directory must have mode 0700", "artifact directory", "policy is unavailable", "is missing. Run marshal init"} {
 		if strings.Contains(text, gone) {
 			t.Fatalf("human report still shows %q:\n%s", gone, text)
 		}
@@ -589,9 +664,13 @@ func TestDoctorPlannerNotChosenIsDegraded(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := marshal.ComputeReadiness("", map[string]marshal.ProviderReadiness{"claude": {Installed: true, SignedIn: true}}, marshal.ReviewPolicy{})
+	want := Degraded
+	if healthyVerdict == Fail {
+		want = Fail
+	}
 	report := Check(t.Context(), repo.Path(), Options{Lookup: availableTools, Run: successfulProbe, Readiness: &r})
 	row := report.Check("execution.readiness")
-	if row == nil || row.Verdict != Degraded || !strings.Contains(row.Detail, "/provider use <name>") || report.Verdict != Degraded {
+	if row == nil || row.Verdict != Degraded || !strings.Contains(row.Detail, "Choose an engine in the Console") || report.Verdict != want {
 		t.Fatalf("%+v", report)
 	}
 }
@@ -665,7 +744,7 @@ func mustDo(t *testing.T, errs ...error) {
 }
 
 // Without any provider CLI, a missing optional one is NOT_INSTALLED (neutral,
-// never PASS), the expected ones say how to install, and tmux is checked.
+// never PASS), the expected ones say how to install, and tmux is not asked for.
 func TestDoctorMissingProvidersAndTmux(t *testing.T) {
 	repo := doctorRepo(t)
 	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
@@ -693,8 +772,8 @@ func TestDoctorMissingProvidersAndTmux(t *testing.T) {
 	if row := report.Check("execution.readiness"); row == nil || row.Verdict != Degraded || strings.Contains(row.Detail, "/provider use") {
 		t.Fatalf("readiness = %#v", row)
 	}
-	if row := report.Check("tmux"); row == nil || row.Verdict != Pass || row.Detail != "tmux 3.4" {
-		t.Fatalf("tmux = %#v", row)
+	if row := report.Check("tmux"); row != nil {
+		t.Fatalf("doctor still asks for tmux: %#v", row)
 	}
 	// 0.9.2 "marshal doctor shows only what fails": the quiet report folds
 	// the optional claude row away; --verbose still lists it.
@@ -706,22 +785,11 @@ func TestDoctorMissingProvidersAndTmux(t *testing.T) {
 	if !strings.Contains(text, "[NOT_INSTALLED] claude") || strings.Contains(text, "[PASS]     claude") {
 		t.Fatalf("claude row:\n%s", text)
 	}
-	if report.Verdict == Fail {
-		t.Fatalf("missing optional providers failed the report:\n%s", text)
-	}
-}
-
-func TestDoctorTmuxTooOldOrMissing(t *testing.T) {
-	old := func(_ context.Context, _ string, _ ...string) (string, error) { return "tmux 3.2a", nil }
-	if row := tmuxResult(context.Background(), availableTools, old); row.Verdict != Fail || !strings.Contains(row.Detail, "3.2a") || !strings.Contains(row.Detail, "3.3a or newer") {
-		t.Fatalf("old tmux = %#v", row)
-	}
-	none := func(string) (string, error) { return "", os.ErrNotExist }
-	if row := tmuxResult(context.Background(), none, old); row.Verdict != Fail || !strings.Contains(row.Detail, "Install it with") {
-		t.Fatalf("missing tmux = %#v", row)
-	}
-	if row := tmuxResult(context.Background(), availableTools, successfulProbe); row.Verdict != Pass {
-		t.Fatalf("good tmux = %#v", row)
+	for _, row := range report.Results {
+		// The governed edition always fails its isolation row on a Mac.
+		if row.Verdict == Fail && (row.Name != "isolation" || healthyVerdict != Fail) {
+			t.Fatalf("missing optional providers failed the report at %s:\n%s", row.Name, text)
+		}
 	}
 }
 
@@ -764,5 +832,223 @@ func TestGitIdentityRowNamesTheCommands(t *testing.T) {
 	set := gitIdentityResult(context.Background(), func(context.Context, string, ...string) (string, error) { return "Owner\n", nil }, "git", t.TempDir())
 	if set.Verdict != Pass {
 		t.Fatalf("identity row = %+v", set)
+	}
+}
+
+// syntheticMachine is a hand-made machine that has only the named programs.
+// The given commands answer; every other one fails the test.
+func syntheticMachine(t *testing.T, goos, programs string, answers map[string]string) *detect.Host {
+	return &detect.Host{
+		OS: goos, Arch: "arm64", UID: 1000, Now: time.Now,
+		Root: fstest.MapFS{"etc/os-release": {Data: []byte("ID=debian\nVERSION_ID=12\n")}},
+		Look: adapters.Look(func(name string) (string, error) {
+			if slices.Contains(strings.Fields(programs), name) {
+				return "/usr/bin/" + name, nil
+			}
+			return "", errors.New(name + " binary missing")
+		}),
+		Run: func(_ context.Context, path string, args ...string) (string, error) {
+			command := strings.Join(append([]string{path}, args...), " ")
+			answer, ok := answers[command]
+			if !ok {
+				t.Errorf("unexpected command %q", command)
+			}
+			if answer == "" {
+				return "", exec.Command("false").Run()
+			}
+			return answer, nil
+		},
+	}
+}
+
+func TestMissingToolRowsSayHowToInstall(t *testing.T) {
+	repo := doctorRepo(t)
+	git := map[string]string{"/usr/bin/git --version": "git version 2.39.5"}
+	page := "; its own page explains how to install it, see "
+	for _, tt := range []struct {
+		name    string
+		machine *detect.Host
+		want    map[string]string
+	}{
+		{"npm is there", syntheticMachine(t, "linux", "git apt sudo npm node", git), map[string]string{
+			"codex":    "Codex CLI is not installed; install it with npm i -g @openai/codex",
+			"claude":   "Claude CLI is not installed" + page + "https://code.claude.com/docs/en/setup",
+			"agy":      "Antigravity CLI is not installed" + page + "https://antigravity.google",
+			"opencode": "OpenCode CLI is not installed" + page + "https://opencode.ai",
+			"machine":  "Linux debian, version 12; arm64; package manager apt; git 2.39.5",
+		}},
+		{"no npm", syntheticMachine(t, "linux", "git apt sudo", git), map[string]string{
+			"codex": "Codex CLI is not installed; npm with Node.js was not found, see https://github.com/openai/codex",
+		}},
+		{"Mac without Homebrew", syntheticMachine(t, "darwin", "git", map[string]string{
+			"/usr/bin/sw_vers -productVersion": "26.1", "/usr/bin/xcode-select -p": "/Library/Developer", "/usr/bin/git --version": "git version 2.50.1 (Apple Git-155)"}), map[string]string{
+			"machine": "macOS 26.1; arm64; package manager unknown (Homebrew was not found, or cannot be used by this user); git 2.50.1",
+		}},
+	} {
+		report := Check(t.Context(), repo.Path(), Options{ProbeProviders: true, Readiness: healthyReadiness(), Run: successfulProbe, machine: tt.machine, Lookup: func(name string) (string, error) {
+			if name == "git" || name == "bwrap" {
+				return availableTools(name)
+			}
+			return "", os.ErrNotExist
+		}})
+		for name, want := range tt.want {
+			row := report.Check(name)
+			verdict := NotInstalled
+			if name == "machine" {
+				verdict = Pass
+			}
+			if row == nil || row.Verdict != verdict || row.Detail != want {
+				t.Errorf("%s: %s = %+v, want %q", tt.name, name, row, want)
+			}
+		}
+	}
+}
+
+func TestMissingGitAndBubblewrapNameTheCommand(t *testing.T) {
+	notGit := t.TempDir()
+	missing := func(string) (string, error) { return "", errors.New("git binary missing") }
+	report := Check(t.Context(), notGit, Options{Lookup: missing, Run: successfulProbe, machine: syntheticMachine(t, "linux", "apt sudo", nil)})
+	if row := report.Check("git"); row.Verdict != Fail || row.Detail != "Git is unavailable: git binary missing; install it with sudo apt install git" {
+		t.Errorf("git = %+v", row)
+	}
+
+	// Every Mac has a git; without Apple's developer tools it only fails.
+	fails := func(context.Context, string, ...string) (string, error) { return "", errors.New("no developer tools") }
+	mac := syntheticMachine(t, "darwin", "git", map[string]string{"/usr/bin/sw_vers -productVersion": "26.1", "/usr/bin/xcode-select -p": ""})
+	report = Check(t.Context(), notGit, Options{Lookup: availableTools, Run: fails, machine: mac})
+	if row := report.Check("git"); row.Verdict != Fail || row.Detail != "Git probe failed: no developer tools; install it with xcode-select --install" {
+		t.Errorf("git on a Mac = %+v", row)
+	}
+
+	if !workerlaunch.OSConfinement {
+		return
+	}
+	bwrap := Report{Verdict: Pass}
+	probeBwrapForOS(t.Context(), "linux", missing, successfulProbe, reportAdder(&bwrap), &toolFacts{ctx: t.Context(), host: *syntheticMachine(t, "linux", "apt sudo", nil)})
+	if row := bwrap.Check("bwrap"); row.Verdict != Degraded || row.Detail != "bubblewrap is missing; isolation is process_only; install it with sudo apt install bubblewrap" {
+		t.Errorf("bwrap = %+v", row)
+	}
+}
+
+// A program that is there but may not be used is not reported as missing.
+func TestRefusedLookupIsNotCalledMissing(t *testing.T) {
+	refused := func(string) (string, error) { return "", os.ErrPermission }
+	machine := syntheticMachine(t, "linux", "", nil)
+	machine.Look = adapters.Look(refused)
+	report := Check(t.Context(), doctorRepo(t).Path(), Options{ProbeProviders: true, Readiness: healthyReadiness(), Run: successfulProbe, machine: machine, Lookup: refused})
+	for _, name := range []string{"codex", "claude", "agy", "opencode"} {
+		if row := report.Check(name); row == nil || row.Verdict != NotRun || !strings.Contains(row.Detail, "not known") || strings.Contains(row.Detail, "install it with") {
+			t.Errorf("%s = %+v", name, row)
+		}
+	}
+	if row := report.Check("git"); strings.Contains(row.Detail, "install it") {
+		t.Errorf("git = %+v", row)
+	}
+}
+
+// The lookup doctor really uses: a program found only through the current
+// folder could be the project's own, so it is neither used nor called missing.
+func TestProgramInTheCurrentFolderIsNotCalledMissing(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "codex"), []byte("#!/bin/sh\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Chdir(dir)
+	t.Setenv("PATH", ".")
+	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
+	tools := newToolFacts(t.Context(), Options{}, successfulProbe, successfulProbe)
+	if row := tools.providerNotFound("codex", "Codex", ""); row.Verdict != NotRun || !strings.Contains(row.Detail, "only relative to the current folder") {
+		t.Errorf("codex = %+v", row)
+	}
+	if row := tools.providerNotFound("claude", "Claude", ""); row.Verdict != NotInstalled || !strings.Contains(row.Detail, "https://") {
+		t.Errorf("claude = %+v", row)
+	}
+}
+
+// Opening Marshal runs these checks each time, so a machine that has
+// everything is not looked at, and no provider is asked for its version twice.
+func TestMachineIsLookedAtOnlyWhenNeeded(t *testing.T) {
+	repo := doctorRepo(t)
+	untouched := syntheticMachine(t, "linux", "", nil)
+	untouched.Look = func(name string) (string, error) {
+		t.Errorf("looked up %s", name)
+		return "", exec.ErrNotFound
+	}
+	report := Check(t.Context(), repo.Path(), Options{Readiness: healthyReadiness(), Lookup: availableTools, Run: successfulProbe, machine: untouched})
+	if report.Check("machine") != nil {
+		t.Error("the machine row is shown without --probe-providers")
+	}
+
+	asked := map[string]int{}
+	report = Check(t.Context(), repo.Path(), Options{ProbeProviders: true, Readiness: healthyReadiness(), Lookup: availableTools, Run: func(ctx context.Context, path string, args ...string) (string, error) {
+		asked[strings.Join(append([]string{filepath.Base(path)}, args...), " ")]++
+		return successfulProbe(ctx, path, args...)
+	}})
+	for _, provider := range []string{"codex", "claude", "agy", "opencode"} {
+		if n := asked[provider+" --version"]; n != 1 {
+			t.Errorf("%s asked for its version %d times", provider, n)
+		}
+	}
+	if report.Check("machine") == nil {
+		t.Error("no machine row with --probe-providers")
+	}
+}
+
+// A project saved by an earlier release keeps its values and its files when
+// doctor finds tools missing.
+func TestDoctorLeavesSavedValuesAndFilesAlone(t *testing.T) {
+	for _, release := range []string{"0.9.2", "1.0.7"} {
+		t.Run(release, func(t *testing.T) {
+			repo := doctorRepo(t)
+			layout, err := app.Bootstrap(t.Context(), repo.Path())
+			if err != nil {
+				t.Fatal(err)
+			}
+			saved := `{"WorkerStallMinutes":15,"manual_build_minutes":45,"ReworkLimit":2,"ProviderLimits":{}}`
+			if release == "1.0.7" {
+				saved = `{"WorkerStallMinutes":15,"manual_build_minutes":45,"ReworkLimit":2,"review_provider":"any","ProviderLimits":{}}`
+			}
+			db, err := sql.Open("sqlite", layout.Database)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer db.Close()
+			if _, err := db.Exec(`DELETE FROM marshal_settings; INSERT INTO marshal_settings(project_id, revision, data_json) VALUES('PROJECT-local', 3, ?)`, saved); err != nil {
+				t.Fatal(err)
+			}
+			files := func() map[string]string {
+				out := map[string]string{}
+				for _, name := range []string{"CAPABILITIES.yaml", "PACK-VERSION.yaml", "RUNTIME-VERSION.yaml"} {
+					data, err := os.ReadFile(filepath.Join(repo.Path(), name))
+					if err != nil {
+						t.Fatal(err)
+					}
+					out[name] = string(data)
+				}
+				return out
+			}
+			before := files()
+			report := Check(t.Context(), repo.Path(), Options{ProbeProviders: true, Readiness: healthyReadiness(), Run: successfulProbe,
+				machine: syntheticMachine(t, "linux", "apt sudo", nil), Lookup: func(name string) (string, error) {
+					if name == "git" || name == "bwrap" || name == "/usr/bin/sandbox-exec" {
+						return availableTools(name)
+					}
+					return "", os.ErrNotExist
+				}})
+			if report.Verdict != healthyVerdict {
+				t.Errorf("missing optional tools changed the verdict: %+v", report)
+			}
+			var revision int
+			var got string
+			if err := db.QueryRow(`SELECT revision, data_json FROM marshal_settings WHERE project_id = 'PROJECT-local'`).Scan(&revision, &got); err != nil {
+				t.Fatal(err)
+			}
+			if revision != 3 || got != saved {
+				t.Errorf("saved settings changed: revision %d, %s", revision, got)
+			}
+			if !maps.Equal(files(), before) {
+				t.Error("project files changed")
+			}
+		})
 	}
 }

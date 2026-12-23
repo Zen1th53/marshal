@@ -5,7 +5,7 @@ import (
 )
 
 // Every provider has a one-cell glyph and a two-letter ASCII form, worker
-// ids and store names resolve to their provider, the tmux names round-trip,
+// ids and store names resolve to their provider,
 // and the two palette maps agree with "parked" gone from both.
 func TestProviderMarks(t *testing.T) {
 	for _, p := range []string{"claude", "codex", "agy", "opencode"} {
@@ -22,9 +22,6 @@ func TestProviderMarks(t *testing.T) {
 		if got := providerOf(s); got != want {
 			t.Errorf("providerOf(%q) = %q, want %q", s, got, want)
 		}
-	}
-	if got := tmuxColour("accent"); got != "colour111" {
-		t.Errorf("tmuxColour(accent) = %q, want colour111", got)
 	}
 	for k := range boardHex {
 		if _, ok := board256[k]; !ok {

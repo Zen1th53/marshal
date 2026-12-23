@@ -23,7 +23,7 @@ func codexOuterSandbox(goos string, command, env []string, dir string) ([]string
 		return command, "", "", nil
 	}
 	binary := 0
-	// The tmux chat launches with env -u NAME ... [NAME=value ...] codex.
+	// A launch may start with env -u NAME ... [NAME=value ...] codex.
 	if filepath.Base(command[0]) == "env" {
 		binary++
 		for binary < len(command) {
@@ -294,7 +294,11 @@ func codexFilesystemProfile(env []string, dir string, additionalRoots []string, 
 		} {
 			profile += "(allow file-write* (regex " + strconv.Quote(pattern) + "))"
 		}
-		for _, path := range []string{"state.db", "state.db-wal", "state.db-shm", "state.db-journal", "knowledge", "backups", "architecture"} {
+		for _, path := range []string{
+			"state.db", "state.db-wal", "state.db-shm", "state.db-journal",
+			"host-journal.db", "host-journal.db-wal", "host-journal.db-shm", "host-journal.db-journal", "host-journal.db.lock",
+			"knowledge", "backups", "architecture", "attempts",
+		} {
 			profile += darwinFileRule("deny file-read* file-write*", statepath.Path(root, path))
 		}
 	}

@@ -43,6 +43,12 @@ func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID str
 		// the split that lets the check run, never a plain retry.
 		pause = limitPause(limit, machine)
 		data["summary"], data["code"], data["limit"] = pause.Reason, pause.Code, limit
+	} else if refused := finalCheckRefusal(cause); refused != nil && standaloneManualRun(run) {
+		// The check ended with an answer. In such a run it is advice, and
+		// the owner can deliver over it.
+		pause.Reason, pause.Resolutions, pause.Detail = refused.reason(), []string{marshal.VerificationNotAcceptedNext}, machine
+		pause.Code, pause.RefusedHead = marshal.CodeVerificationFailed, refused.head
+		data["summary"], data["code"] = pause.Reason, pause.Code
 	} else if internalVerificationStop(cause) && projectcontext.ChangeReason(cause) == "" {
 		// The runtime's own run bookkeeping stopped the check; nothing in
 		// it is the person's to fix. They read a plain sentence; the raw
@@ -56,6 +62,7 @@ func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID str
 		data["summary"] = pause.Reason
 	} else if reason, next, code, ok := s.verificationVerdictStop(ctx, cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail, pause.Code = reason, []string{next}, machine, code
+		bindCheckerFailure(&pause, cause)
 		var verdict *architectureNotAcceptedError
 		if errors.As(cause, &verdict) {
 			verdict.bindPause(&pause)
@@ -98,6 +105,10 @@ const memoryContractStaleNext = "Accept the updated architecture on the Web Boar
 // result (with the obligations and reasons), or a refusal because a memory
 // change left the accepted contract out of date.
 func (s *MarshalService) verificationVerdictStop(ctx context.Context, cause error) (reason, next, code string, ok bool) {
+	var missing *checkerIdentityError
+	if errors.As(cause, &missing) {
+		return missing.reason, "Choose another ready checker, or fix the checker before running it again.", marshal.CodeVerificationStopped, true
+	}
 	var notAccepted *architectureNotAcceptedError
 	if errors.As(cause, &notAccepted) {
 		reason, next = notAccepted.StopReason()
@@ -130,16 +141,23 @@ func pauseMarshal(run *marshal.Run, p marshal.Pause) {
 		return
 	}
 	if len(p.RefusedPoints) > 0 && p.Code == marshal.CodeVerificationFailed {
-		next := "In chat, say “" + marshal.FinalFixOrder + "” to add a Final check fix task to this run. The planner can use /marshal amend " + marshal.FinalFixOrder
+		next := "In chat, say “" + marshal.FinalFixOrder + "” to add a Final check fix task to this run."
+		if !isExtremeBuild { // there the owner approves the planner's command first
+			next += " The planner can use /marshal amend " + marshal.FinalFixOrder
+		}
 		if run.FinalFixExhausted() {
 			next = "Deliver anyway / Stop"
 		}
 		p.Resolutions = []string{next}
 	}
+	run.RetryChecker = ""
 	run.OwnerDeliveryException = ""
 	run.State = marshal.AwaitingUser
 	p.Resolutions = p.DisplayResolutions()
 	run.Pause = &p
+	if run.FinalCheckOverride() != nil {
+		p.Resolutions = append(p.Resolutions, marshal.FinalCheckDeliverNext)
+	}
 }
 
 // Cancellation leaves approved criteria unresolved, including on runs written

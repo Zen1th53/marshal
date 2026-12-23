@@ -61,6 +61,7 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 			}
 		}
 	}
+	nameOnlySeveral(out)
 	return out
 }
 
@@ -89,7 +90,8 @@ func withSpentGroups(l vm.ProviderLimits, now time.Time) string {
 func providerLimits(name string, q usage.Quota, read bool, now time.Time) vm.ProviderLimits {
 	q.Provider = name
 	result := vm.ProviderLimits{Provider: name, Rows: limitRows(q, read, now), Account: q.Account, Label: q.Label, Plan: q.Plan,
-		Email: q.Email, AsOf: q.AsOf, ReadAt: q.ReadAt, Err: q.Err, Stale: read && quotaStale(q, now)}
+		Email: q.Email, AsOf: q.AsOf, ReadAt: q.ReadAt, Err: q.Err, Stale: read && quotaStale(q, now),
+		ResetCredits: q.ResetCredits, UsageAllowed: q.UsageAllowed}
 	if read {
 		if q.Known {
 			result.From = q.Source()
@@ -202,7 +204,11 @@ func (in v2MarshalIn) workerModelID(name string) string {
 func (in v2MarshalIn) providerRowModel(name string) string {
 	if name == in.marshalProvider() {
 		if in.Chat.Live && in.Chat.Provider == name {
-			if id := firstNonEmpty(chatModelArg(in.Chat.Args), in.Chat.Model, in.liveSession().Model); id != "" && !internalReviewModel(id) {
+			id, _ := in.Chat.runs()
+			if !in.Chat.Hosted {
+				id = firstNonEmpty(id, in.liveSession().Model)
+			}
+			if id != "" && !internalReviewModel(id) {
 				return id
 			}
 			if name == "agy" {
@@ -210,7 +216,7 @@ func (in v2MarshalIn) providerRowModel(name string) string {
 				return ""
 			}
 		}
-		return firstNonEmpty(marshalChatModelID(name), in.marshalModelID(name))
+		return firstNonEmpty(marshalChatModelID(name), in.marshalModelID(name), in.workerModelID(name))
 	}
 	return firstNonEmpty(in.workerModelID(name), marshalChatModelID(name))
 }

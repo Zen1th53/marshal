@@ -1,6 +1,6 @@
 // Package vm is the Board's view model: everything the Board v2 screens show,
-// as plain data. Renderers read a Board and never reach into the store, the
-// runtime or tmux; collectors fill a Board from those sources. A zero value
+// as plain data. Renderers read a Board and never reach into the store or
+// the runtime; collectors fill a Board from those sources. A zero value
 // means "not known yet" and renders as a dash, so a screen can be drawn before
 // every collector is wired.
 package vm
@@ -44,7 +44,10 @@ const (
 
 // Board is one frame of data.
 type Board struct {
+	Home     HomeFacts `json:"-"`
 	Settings settingscatalog.Snapshot
+	// CurrentRunID identifies the displayed run for evidence reads only.
+	CurrentRunID string
 	// LastRun marks a finished result shown while waiting for a new goal.
 	LastRun     bool
 	Screen      Screen
@@ -52,6 +55,7 @@ type Board struct {
 	Top         TopBar
 	NowLine     NowLine
 	Marshal     Marshal
+	Repo        RepoStatus
 	Plan        Plan
 	Lanes       Lanes
 	Tasks       []Task
@@ -66,14 +70,16 @@ type Board struct {
 	Approvals []Approval
 	Workers   []Worker
 	Limits    []ProviderLimits
+	Accounts  []AccountRoom // which account has room and which resets next, from Limits
 	Inbox     Inbox
 	Activity  []Event
 	Steps     Steps
 	Requests  []Request
 	Chat      Chat
 	Ready     Readiness
-	Decision  *Decision // non-nil: the decision card is shown over the Board
-	Paused    *Paused   // non-nil: the paused card is shown
+	Decision  *Decision         // non-nil: the decision card is shown over the Board
+	OwnerTurn *DecisionIdentity // selected Manual turn, without a decision card
+	Paused    *Paused           // non-nil: the paused card is shown
 	Keys      []Key
 	System    System
 	Web       Web
@@ -87,6 +93,19 @@ type Board struct {
 
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
+}
+
+// DisplayRunID keeps the full RUN-<UnixNano> identifier minted by Marshal.
+// Omit other text instead of shortening or repairing it into another scope.
+func DisplayRunID(id string) string {
+	digits, ok := strings.CutPrefix(id, "RUN-")
+	if !ok || len(digits) > 19 {
+		return ""
+	}
+	if _, err := strconv.ParseUint(digits, 10, 63); err != nil {
+		return ""
+	}
+	return id
 }
 
 // RunTasks holds the tasks behind a collapsed row in the terminal Run view.
@@ -117,12 +136,16 @@ type MarshalSays struct {
 	Answered bool
 }
 
+// Space is the bytes in use of a whole; a zero Total is unknown.
+type Space struct{ Used, Total uint64 }
+
 // System is the computer and the install the Board runs on: host load, the
 // thermal guard, a newer release, whether MCP works. Figures are -1 when
 // unknown.
 type System struct {
 	CPUPct, MemPct, DiskPct int
 	TempC                   int
+	Memory, Disk            Space
 	LowDisk                 bool
 	ThermalGuard            bool   // the thermal rule is active
 	ThermalCap              int    // temporary lane cap the owner approved for the guard; 0 none
@@ -196,8 +219,9 @@ func (t TopBar) DoneCounts(done, total int) (full, short string) {
 // NowLine is row 1: what the Marshal does, what the work does, what is
 // needed from the owner. FromYou is never empty: "nothing" is an answer.
 type NowLine struct {
-	ManualDelivered  bool
-	VerificationNext string
+	ManualDelivered       bool
+	ManualDeliveryChecked bool // final check confirmed for this run’s delivery
+	VerificationNext      string
 	// DeliveryBranch is the branch the run delivers to (its target), "" unknown.
 	DeliveryBranch      string
 	Marshal             string
@@ -235,12 +259,20 @@ type Web struct {
 	LinkReused bool // the browser bearer was revoked after link reuse
 }
 
+// LimitReset is the planner's remaining percentage after a reported
+// deadline, accounting for any tighter windows still in effect.
+type LimitReset struct {
+	At          time.Time `json:"at"`
+	PercentLeft int       `json:"percentLeft"`
+}
+
 // Marshal is the Marshal pane and the Marshal segment of the top bar.
 type Marshal struct {
 	Provider      string // claude, codex, agy, opencode
 	Model         string // as the provider names it
 	ModelDefault  bool   // the live chat uses the provider's default model
 	Effort        string // low, medium, high ... empty when the provider has none
+	Connection    string // "ACP 2.17.0" or "direct"; empty where there is no choice
 	InUse         bool
 	Doing         string
 	ContextPct    int // -1 unknown
@@ -248,12 +280,22 @@ type Marshal struct {
 	ContextWindow int
 	Limit5hPct    int // -1 unknown; percent left
 	WeeklyPct     int // -1 unknown; percent left
+	Limit5hResets []LimitReset
+	WeeklyResets  []LimitReset
 	LimitsStale   bool
 	ChatBound     bool
 	InputClear    bool
 	// InputKnown is set once the chat's input box was looked at; until
 	// then the input is shown as nothing, neither clear nor waiting.
 	InputKnown bool
+	// Rate is output tokens per second of model time over the chat's last
+	// RateSamples replies; nil when the provider did not report both.
+	Rate        *float64
+	RateSamples int
+	// Answer is what the chat's last answer took.
+	Answer TokenSplit
+	// Turn is the times of the chat's newest turn; nil when they are not known.
+	Turn *TurnTime
 }
 
 // Stage is one step of the plan pipeline.
@@ -267,6 +309,7 @@ type Stage struct {
 // Plan is the Plan pane.
 type Plan struct {
 	Title                        string // "12 tasks · 18 requirements"
+	Goal                         string // the goal the shown run works on, "" before a run
 	Accepted                     string // "accepted rev 1 · 18:52"
 	Stages                       []Stage
 	Done, Active, Waiting, Total int
@@ -291,7 +334,7 @@ type Lane struct {
 	LastSignal time.Duration // since the last heartbeat; Stale beyond 60s
 	Stale      bool
 	Selected   bool
-	// Process (live, exited, unverifiable) and Turn (working, at_rest,
+	// Process (starting, live, exited, unverifiable) and Turn (working, at_rest,
 	// gone, unknown) are what Marshal can verify of a heartbeat worker,
 	// empty for a window. ModelWait is how long it has waited on its model.
 	Process, Turn string
@@ -301,6 +344,10 @@ type Lane struct {
 	// the lane does not move, nil while it works.
 	Signal  Signal
 	Waiting *Waiting
+	// Rate is output tokens per second of model time of the lane's last
+	// finished task; nil when the provider did not report both.
+	Rate *float64
+	LaneActivity
 }
 
 // Signal states. Quiet is known quiet past a minute (amber); stale is a
@@ -312,7 +359,7 @@ const (
 	SignalStale        = "stale"
 	SignalUnverifiable = "unverifiable"
 	SignalExited       = "exited"
-	SignalNone         = "none" // a worker window: no heartbeat to read
+	SignalNone         = "none" // no heartbeat to read: a worker window, or a worker that just started
 )
 
 // Signal is a lane's last worker signal. At is when it was observed (zero:
@@ -376,15 +423,21 @@ type Approval struct {
 type Lanes struct {
 	Items  []Lane
 	Limits string // "limit claude 4 · agy 4 · total 12"
+	// Max is the most workers that can run at once on the open tasks: all
+	// providers together, or the limits of those that build them; 0 unknown.
+	Max int
 }
 
 // Task is one plan task row.
 type Task struct {
 	Returns                            int
+	Starts                             int // how often a worker was started for it
 	ManualAttempts                     []marshal.ManualAttempt
 	ID, Title, Files, Writer, Reviewer string
 	State                              string // merged, review, building, waiting
 	Note                               string // "waits T03"
+	// Check is "check not run: <reason>" (TaskCheck.Line), "" when it ran.
+	Check string
 	// Provider is the retry or capacity notice of its worker, "" for none.
 	Provider string
 	// Waiting is why the task does not move; nil while it builds or is done.
@@ -401,9 +454,12 @@ type Task struct {
 type ReviewWait struct {
 	Description string   `json:"description"`
 	Providers   []string `json:"providers,omitempty"`
-	RunID       string   `json:"runId,omitempty"`
-	Merge       bool     `json:"merge,omitempty"`
-	Historical  bool     `json:"historical,omitempty"`
+	// Again says the review only has to be ordered again: it was stopped, and
+	// no provider refused it.
+	Again      bool   `json:"again,omitempty"`
+	RunID      string `json:"runId,omitempty"`
+	Merge      bool   `json:"merge,omitempty"`
+	Historical bool   `json:"historical,omitempty"`
 }
 
 // WriterWords is the task's worker as a card shows it: provider, model and
@@ -469,6 +525,15 @@ type ProviderLimits struct {
 	ReadAt   time.Time
 	Err      string
 	Stale    bool
+	// ResetCredits is how many limit resets the account can still use; nil
+	// when the provider did not say, which is not zero.
+	ResetCredits *int
+	// UsageAllowed is whether the provider says ordinary use is allowed now;
+	// nil when it did not say.
+	UsageAllowed *bool
+	// OnlyAccount is set when the provider has no other account: then no
+	// surface names this one.
+	OnlyAccount bool
 }
 
 // LimitRow is one limit window as the provider reported it. Nothing is
@@ -724,8 +789,12 @@ func limitResetClock(at, now time.Time) string {
 
 // Inbox is the Inbox pane.
 type Inbox struct {
+	Selected   string   // Web ID of the row shown as the decision
+	Beside     []string // titles of the waiting cards that have no line here
+	Fallback   bool     `json:"-"` // synthetic row for the current owner turn
 	Open       []string // Web decision IDs aligned with Lines
 	Inspecting bool
+	Setup      bool // the first line only says a program is missing, as the first-use card does
 	Count      int
 	Lines      []string // empty: "Nothing waits for you."
 	Next       string
@@ -741,6 +810,11 @@ type Event struct {
 	Tone   Tone
 	Count  int // >1 shows ×N
 	Last   time.Time
+	// ID names the event of the run that the row, or the first of its folded
+	// rows, shows; Task and Branch are the task it is about and that task's
+	// branch. All are "" for a note of the Board, and Branch is "" while it is
+	// not known.
+	ID, Task, Branch string
 }
 
 // Step is one Marshal step taken from its tool calls.
@@ -806,11 +880,18 @@ type Node struct {
 	Changed   bool
 }
 
+// DecisionIdentity names read-only evidence. Revision ties a decision to
+// its card. A Manual turn instead comes from the same snapshot as Home.
+type DecisionIdentity struct {
+	Revision, RunID, TaskID, AttemptID, ResultID string
+}
+
 // Decision is the card over the Board when the owner must act.
 type Decision struct {
+	Identity     *DecisionIdentity
 	Resume       bool   // this decision is the prerequisite for continuing a pause
 	Binding      string // opaque lifecycle binding for owner actions
-	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard: what the card decides
+	Kind         string // architecture, plan, inbox, ask, requirements, change, next, guard, old-workers, worker-limit: what the card decides
 	Title        string // "Accept architecture · rev 1"
 	Corner       string // the card's top-right note; empty: "esc later"
 	Summary      string
@@ -833,6 +914,8 @@ type Decision struct {
 	Plan *PlanPreview
 
 	AnswerPending bool // a saved answer is awaiting delivery
+	MemoryRequest bool `json:"-"` // selected inbox request is a memory offer
+	UncountedGate bool `json:"-"` // sent or upcoming gate, excluded by waitingGates
 }
 
 // Choice is one action of a decision card: ID is the typed action

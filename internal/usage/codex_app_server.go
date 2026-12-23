@@ -178,6 +178,32 @@ func codexRPCResult(scanner *bufio.Scanner, id string) (json.RawMessage, bool) {
 type codexRateLimitsResponse struct {
 	RateLimits *codexRateLimitSnapshot           `json:"rateLimits"`
 	ByLimitID  map[string]codexRateLimitSnapshot `json:"rateLimitsByLimitId"`
+	// These two stay raw, so a value of another shape is unknown and does
+	// not fail the whole report.
+	ResetCredits json.RawMessage `json:"rateLimitResetCredits"`
+	UsageAllowed json.RawMessage `json:"ordinaryUsageAllowed"`
+}
+
+// resetCredits is the number of limit resets the account can use; nil when
+// the answer gives no valid count.
+func (r codexRateLimitsResponse) resetCredits() *int {
+	var summary struct {
+		Available *int `json:"availableCount"`
+	}
+	if json.Unmarshal(r.ResetCredits, &summary) != nil || summary.Available == nil || *summary.Available < 0 {
+		return nil
+	}
+	return summary.Available
+}
+
+// usageAllowed is Codex's own word on ordinary plan usage; nil when the
+// answer gives none.
+func (r codexRateLimitsResponse) usageAllowed() *bool {
+	var allowed *bool
+	if json.Unmarshal(r.UsageAllowed, &allowed) != nil {
+		return nil
+	}
+	return allowed
 }
 
 type codexRateLimitSnapshot struct {
@@ -276,15 +302,22 @@ func codexNamedWindow(w Window, id, model string) Window {
 			model = "gpt-5.3-codex-spark"
 		}
 	}
-	if !safeCodexIdentifier(id) {
-		id = "other-" + codexDigest(id)
-	}
+	id = CodexLimitID(id)
 	if !safeCodexIdentifier(model) {
 		model = ""
 	}
 	w.Label = name + windowLabelSeparator + w.Label
 	w.LimitID, w.LimitModel = id, model
 	return w
+}
+
+// CodexLimitID is the name of a limit that every reader uses. One that could
+// carry something else than a name becomes a digest.
+func CodexLimitID(id string) string {
+	if safeCodexIdentifier(id) {
+		return id
+	}
+	return "other-" + codexDigest(id)
 }
 
 func safeCodexIdentifier(value string) bool {

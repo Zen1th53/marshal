@@ -42,6 +42,7 @@ type MarshalDispatch struct {
 	Started     time.Time
 	Deadline    time.Time
 	codexHomeID string
+	measured    *workerMeasure
 }
 
 func (s *MarshalService) Dispatch(ctx context.Context, runID, taskID, brief string) (MarshalDispatch, error) {
@@ -106,6 +107,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if i < 0 {
 		return MarshalDispatch{}, model.ErrNotFound
 	}
+	release, err := s.claimTask(runID, run.Tasks[i])
+	if err != nil {
+		return MarshalDispatch{}, err
+	}
+	defer release()
 	ownerRebuild := rebuildBy != ""
 	interruptedRetry := run.Tasks[i].InterruptedRetry != 0
 	automaticRetry := interruptedRetry || isExtremeBuild && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual &&
@@ -169,6 +175,13 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		// Unfinished work of a timed-out build is carried onto the run's
 		// current work (or saved aside) before admission checks the base.
 		if run, rev, err = s.carryManualKeptWork(ctx, runID, run, rev, i); err != nil {
+			return MarshalDispatch{}, err
+		}
+		handedIn = run
+		t = &run.Tasks[i]
+	}
+	if t.OwnerWork != nil && !ownerRebuild {
+		if run, rev, err = s.saveOwnerWork(ctx, runID, run, rev, i); err != nil {
 			return MarshalDispatch{}, err
 		}
 		handedIn = run
@@ -269,7 +282,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err := checkDispatchAdmission(run, *t, i); err != nil {
 		return MarshalDispatch{}, err
 	}
-	undoRecovery, err := s.reserveRecoveryStart(ctx, run, *t, providerAdmission.model)
+	undoRecovery, err := s.reserveRecoveryStart(ctx, runID, run, *t, providerAdmission.model)
 	if err != nil {
 		return MarshalDispatch{}, err
 	}
@@ -364,6 +377,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	}
 	fresh := !rebuildWorkspace && (t.ResultCommit != "" || t.FailedAttemptCommit != "") &&
 		(t.State == marshal.Reassigned || reworkInTaskLane(run, *t) || s.rebuildTaskOnHead(ctx, *t, buildHead))
+	// Work that goes on from a hand-in has the owner's work in it already.
+	carried, fromBase := replay, fresh || t.ResultCommit == "" && t.FailedAttemptCommit == "" || run.Process05Bound && run.Process05Parallel
+	if carried == nil && fromBase && (!rebuildWorkspace || movedLane) {
+		carried = ownerReplay(*t, pin.AdmittedBaseCommit)
+	}
 	t.BaseCommit = pin.AdmittedBaseCommit
 	testSettings := run.Settings
 	var commands, readDirs []string
@@ -394,8 +412,8 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	var keptMerge bool
 	var briefContext BriefContext
 	taskForBrief := *t
-	if replay != nil {
-		keptBrief = worktree.ReplayBrief
+	if carried != nil {
+		keptBrief = carried.Brief()
 	}
 	if builder != nil {
 		// Admission can reassign a cooling provider. Recall only for the final
@@ -416,6 +434,11 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	// the task's worktree: this build continues there, on the same base.
 	continueInterrupted := interruptedRetry && !fresh && !rebuildWorkspace
 	continueKept := !rebuildWorkspace && standaloneManualRun(run) && t.KeptWork != "" && t.ResultCommit == "" && t.FailedAttemptCommit == ""
+	// A Manual build that starts from the base gets the owner's work here, a
+	// stopped one in a new folder. A governed driver puts it into its own checkout.
+	ownerApply := carried != nil && carried.Owner && !rebuildWorkspace && standaloneManualRun(run) && d.Mode() != marshal.Governed &&
+		!continueInterrupted && !continueKept
+	ownerStart := ownerApply && t.ResultCommit == "" && t.FailedAttemptCommit == ""
 	if continueInterrupted && t.BaseCommit != prevTaskBase {
 		return MarshalDispatch{}, fmt.Errorf("task %s: the approved base changed before its retained work could be resumed", taskID)
 	}
@@ -448,7 +471,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		t.LaunchKey = ""
 		next.Tasks[i].LaunchKey = ""
 	} else if s.LaunchSupervisor != nil {
-		// Reuse the key of a launch recovery proved never started.
+		// Reuse the key of a launch recovery proved never started. A key whose
+		// worker ran and is gone belongs to that worker, as after a Stop in the
+		// moment it started: a new start under it is refused every time.
+		if j := run.SlotIndex(t.LaunchKey); (j < 0 || !run.Slots[j].Active()) && s.launchExited(t.LaunchKey) {
+			t.LaunchKey = ""
+		}
 		if t.LaunchKey == "" {
 			key, err := model.NewID("marshal-launch-")
 			if err != nil {
@@ -461,6 +489,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	finishProviderFailoverDispatch(&next.Tasks[i])
 	next.Tasks[i].OwnerRebuildPending = false
 	next.Tasks[i].WaitForTask = ""
+	if ownerStart {
+		next.Tasks[i].Branch = marshalTaskBranch(runID, taskID, rev+1)
+	}
 	if rebuildWorkspace {
 		next.Tasks[i].Branch = marshalTaskBranch(runID, taskID, rev+1)
 		next.Tasks[i].RebuildSeed = nil
@@ -530,6 +561,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		eventData["prior_result"] = t.ResultCommit
 		eventData["prior_result_ref"] = priorResultRef(runID, t.PlanTaskID, t.ResultCommit)
 	}
+	if carried != nil && carried.Owner {
+		eventData["owner_work"] = carried.Result
+	}
 	op := &marshal.LifecycleOperation{
 		Kind:       "launch",
 		TaskID:     taskID,
@@ -578,6 +612,10 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 				err = wt.ApplyReplay(ctx, tree.Path, *replay)
 			}
 		}
+	} else if ownerStart {
+		if tree, err = wt.Prepare(ctx, request); err == nil {
+			err = wt.ApplyReplay(ctx, tree.Path, *carried)
+		}
 	} else if continueInterrupted {
 		request.Continue = true
 		request.BaseCommit = firstNonEmpty(t.FailedAttemptCommit, firstNonEmpty(t.ResultCommit, t.BaseCommit))
@@ -597,6 +635,9 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		}
 		if err == nil && fresh {
 			err = restartTaskBranch(ctx, s.Repository, runID, t, tree.Path)
+			if err == nil && ownerApply {
+				err = wt.ApplyReplay(ctx, tree.Path, *carried)
+			}
 		}
 	} else {
 		dependent := len(pin.MergedDependencyHeads) > 0
@@ -631,7 +672,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		keptBrief += checkNote
 	}
 	conflictBrief := ""
-	if keptMerge || replay != nil && !governedDriver {
+	if keptMerge || ownerApply || replay != nil && !governedDriver {
 		conflictBrief, err = worktree.ConflictBrief(ctx, tree.Path)
 		if err != nil {
 			return MarshalDispatch{}, err
@@ -707,7 +748,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	launchTask := *t
 	launchTask.Branch = next.Tasks[i].Branch
 	launchTask.WorkerChoice = providerAdmission.choice
-	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Replay: replay, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
+	req := driver.Request{RunID: runID, Task: launchTask, Worktree: tree.Path, Replay: carried, Brief: keptBrief + testInstruction + brief, Model: modelName, SkipChecks: skipChecks,
 		Repository: s.Repository, RecordActivity: s.RecordActivity, CheckScripts: scripts, WorkerAllowCommands: commands, WorkerReadDirs: readDirs,
 		Manual: marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual, WorkerTestCommand: testCommand}
 	var codexHomeID string
@@ -717,6 +758,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			codexHomeID = usage.CodexHomeID(home)
 		}
 	}
+	dispatchCtx, measured := s.measureWorker(dispatchCtx, d.Mode())
 	var handle *driver.Handle
 	if s.LaunchSupervisor == nil || t.LaunchKey == "" {
 		handle, err = d.Launch(dispatchCtx, req)
@@ -726,6 +768,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 			return err
 		})
 	}
+	measured.follow(handle)
 	if err != nil {
 		// A canceled or timed-out acknowledgement does not prove that launch
 		// was refused. Retain the intent so recovery cannot dispatch it again;
@@ -775,7 +818,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		task := *t
 		s.ownedChecks().start(ctx, func(ctx context.Context) { s.checkDispatchBaseline(ctx, runID, run, task) })
 	}
-	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline, codexHomeID: codexHomeID}, nil
+	return MarshalDispatch{Driver: d, Handle: handle, TaskID: taskID, Started: s.clock(), Deadline: deadline, codexHomeID: codexHomeID, measured: measured}, nil
 }
 
 // restartTaskBranch sets a task's branch and worktree back to its base for a
@@ -938,7 +981,8 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 			return handin, errors.Join(err, s.abandonOperationBecause(ctx, runID, op, "Could not record the kept hand-in"))
 		}
 	} else {
-		handin, err = dispatch.Driver.Wait(ctx, dispatch.Handle)
+		handin, err = dispatch.Driver.Wait(s.timeChecks(ctx, "hand-in"), dispatch.Handle)
+		s.recordWorkerMeasured(ctx, dispatch, handin)
 	}
 	if err == nil {
 		// The hand-in exists: the attempt's deadline no longer applies to
@@ -1088,8 +1132,12 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 	}
 	if partialFailure == nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) && (dispatch.Deadline.IsZero() || time.Now().Before(dispatch.Deadline)) {
 		if isLimit, reason, cooldown := classifyProviderLimitAt(err, handin, dispatch.Handle, s.clock()); isLimit {
+			s.measureLimitHit(dispatch, handin, reason)
 			return s.handleWorkerLimit(ctx, runID, dispatch, handin, reason, cooldown)
 		}
+	}
+	if err == nil && !failed && partialFailure == nil && !recordingRetry {
+		s.measureLimitOver(ctx, dispatch, handin)
 	}
 	var interruption model.WorkerInterruption
 	if errors.As(err, &interruption) {
@@ -1106,6 +1154,9 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 				if retried, retryErr := s.retryInterruptedTask(ctx, runID, run, rev, i, exitAttempt, interruption); retried || retryErr != nil {
 					return handin, retryErr
 				}
+				if pauseErr := s.pauseInterruptedAtLimit(ctx, runID, run, rev, i, exitAttempt, interruption); pauseErr != nil {
+					return handin, pauseErr
+				}
 			}
 		}
 		return handin, err
@@ -1116,6 +1167,12 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		// stopping every other lane of the run.
 		if run, rev, loadErr := s.load(ctx, runID); loadErr == nil {
 			if i := taskIndex(run, dispatch.TaskID); i >= 0 && run.Tasks[i].State == marshal.Dispatched && infraRetryApplies(run, run.Tasks[i]) {
+				if errors.Is(err, context.Canceled) && s.ownerStopped(ctx, run, run.Tasks[i]) {
+					// The owner stopped the run, and its worker with it. That
+					// is no failure: Continue starts the task again
+					// (restartStoppedTask).
+					return handin, err
+				}
 				if laneRefused {
 					return marshal.HandIn{}, s.escalateTaskLaneAdmission(context.WithoutCancel(ctx), runID, run, rev, i, err)
 				}
@@ -1211,6 +1268,14 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 		handin.ConformanceFindings = append([]string(nil), conformance.Findings...)
 	}
 	handin.ConformanceOmitted = conformance.Omitted
+	if t.OwnerWork != nil {
+		work := *t.OwnerWork
+		work.LeftOut = s.ownerFilesLeftOut(ctx, *t, handin.FilesTouched)
+		t.OwnerWork, handin.OwnerFilesLeftOut = &work, work.LeftOut
+		if work.LeftOut != "" && s.RecordActivity != nil {
+			s.RecordActivity(t.PlanTaskID + ": " + work.LeftOut)
+		}
+	}
 	attempt := 1 + t.EvidenceAttemptBase
 	attempt += taskReturns(*t)
 	// Stage the proved exit with the result; the completion below commits
@@ -1452,8 +1517,17 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		if !errors.Is(err, errReviewHeadMoved) {
 			return verdict, maskProviderError(err)
 		}
+		if again, ok := ctx.Value(reviewAgainKey{}).(func() (context.Context, error)); ok {
+			if ctx, err = again(); err != nil {
+				return "", err
+			}
+		}
 	}
 }
+
+// reviewAgainKey holds what gives a review that repeats, because another task was
+// merged meanwhile, a time limit of its own.
+type reviewAgainKey struct{}
 
 func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID string, charge marshal.Charge) (marshal.Verdict, error) {
 	run, rev, err := s.load(ctx, runID)
@@ -1503,7 +1577,13 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		}
 		h = stored.Value
 	}
-	if err := marshal.ValidateHandIn(*t, h); err != nil {
+	validate := marshal.ValidateHandIn
+	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		// The owner can build without checks. The reviewer is told that none
+		// ran (marshalReviewPacket); that never keeps the work from a review.
+		validate = marshal.ValidateHandInWithoutChecks
+	}
+	if err := validate(*t, h); err != nil {
 		return "", err
 	}
 	if s.Model == nil {
@@ -1573,6 +1653,9 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		return nil
 	})
 	if err != nil {
+		if errors.Is(err, errReviewStoppedByOwner) && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+			return "", nil // the stopped run waits; its hand-in is still to be reviewed
+		}
 		current, _, readErr := s.readRun(context.WithoutCancel(ctx), runID)
 		if i := taskIndex(current, taskID); readErr == nil && i >= 0 && current.Tasks[i].OwnerDropped {
 			return "", nil
@@ -1692,6 +1775,9 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		if len(notes) > 0 {
 			crossReviewData["cross_review_reference_notes"] = notes
 		}
+		if note := sameReviewModelNote(proposal, crossReview); note != "" {
+			crossReview.Notes = append(crossReview.Notes, note)
+		}
 		if err = marshal.CheckCrossReviewProvider(crossReviewRequired, crossReviewerProvider); err != nil {
 			return "", crossReviewFailure(err)
 		}
@@ -1708,7 +1794,7 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 	ctx = context.WithValue(ctx, reviewChargeProviderKey{}, reviewer)
 	result := proposal.Verdict
 	eventData := crossReviewData
-	if commands, reasons := reviewPlanCheckFindings(*t, proposal); len(commands) > 0 {
+	if commands, reasons := reviewPlanCheckFindings(*t, h, proposal); len(commands) > 0 {
 		chargeReview := s.Charge
 		if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 			chargeReview = s.recordMarshalCharge
@@ -1727,6 +1813,10 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 	if failure := runtimeReviewFailure(*t, h); failure != "" {
 		proposal.Verdict, result = marshal.VerdictReturn, marshal.VerdictReturn
 		proposal.Reasons = append([]string{failure}, proposal.Reasons...)
+	}
+	if lines := handInChecksNotRun(h); len(lines) > 0 && !marshal.NotRunCheckBlocks {
+		// Said with the verdict, never held against it.
+		proposal.Reasons = append(proposal.Reasons, checksNotRunText(lines))
 	}
 	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		// Manual advice reflects the reviewers' judgment. Harness governance,
@@ -2515,6 +2605,11 @@ func (s *MarshalService) RetryTask(ctx context.Context, runID, taskID string, fr
 	if err != nil {
 		return err
 	}
+	if i := taskIndex(run, taskID); i >= 0 {
+		if err = s.OwnerConversationOn(runID, run.Tasks[i]); err != nil {
+			return err
+		}
+	}
 	if err = unfinishedMarshalOperation(run); err != nil {
 		return err
 	}
@@ -2667,10 +2762,13 @@ func (s *MarshalService) CancelTask(ctx context.Context, runID, taskID string) e
 }
 
 func (s *MarshalService) Merge(ctx context.Context, runID, taskID string) error {
-	return s.merge(ctx, runID, taskID, ManualCheckedMerge{}, "")
+	return s.merge(ctx, runID, taskID, ManualCheckedMerge{}, "", nil)
 }
 
-func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checked ManualCheckedMerge, actor string) (retErr error) {
+// merge integrates an accepted result. acceptance is the decision event of an
+// owner's merge order that also accepts the hand-in: it is recorded only once
+// the staged result may be merged, so a refused merge changes no review state.
+func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checked ManualCheckedMerge, actor string, acceptance *events.Event) (retErr error) {
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
 		return err
@@ -2680,7 +2778,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 	}
 	ownerChecked := checked.Attempt != 0 && actor != "" && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
 	mergeable := func(t marshal.Task) bool {
-		return t.State == marshal.Accepted || ownerChecked && t.OwnerCheckedMergeEligible()
+		return t.State == marshal.Accepted || acceptance != nil && t.State == marshal.HandedIn || ownerChecked && t.OwnerCheckedMergeEligible()
 	}
 	i := taskIndex(run, taskID)
 	if i < 0 || !mergeable(run.Tasks[i]) {
@@ -2694,6 +2792,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 	}
 	accepted := run.Tasks[i].ResultCommit
 	sourceState := run.Tasks[i].State
+	accepting := acceptance != nil && sourceState == marshal.HandedIn
 	if err := s.checkHoneypotAdmission(ctx, run.Tasks[i], accepted); err != nil {
 		return err
 	}
@@ -2779,7 +2878,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		return derr
 	} else if sets {
 		const reason = "merge refused: the hand-in declares a merge driver in .gitattributes"
-		if ownerChecked && sourceState != marshal.Accepted {
+		if ownerChecked && sourceState != marshal.Accepted && !accepting {
 			return &MergeRefusedError{TaskID: taskID, Reason: reason, Kind: MergeRefusedOther}
 		}
 		return s.returnUnmergeable(ctx, runID, run, rev, i, before, reason, nil)
@@ -2792,7 +2891,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		return err
 	}
 	if refusal != "" {
-		if ownerChecked && (sourceState != marshal.Accepted || strings.HasPrefix(refusal, mergeCheckRefused)) ||
+		if ownerChecked && (sourceState != marshal.Accepted && !accepting || strings.HasPrefix(refusal, mergeCheckRefused)) ||
 			standaloneManualRun(run) && strings.HasPrefix(refusal, mergeCheckRefused) {
 			// A check that failed at the merge does not send a finished
 			// hand-in back for rework by itself: nothing changes, and the
@@ -2811,6 +2910,16 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		}
 		return s.returnUnmergeable(ctx, runID, run, rev, i, before, refusal, data)
 	}
+	if accepting {
+		// Saved together with the merge's journal below, so no stop in between
+		// leaves a task accepted that nobody merges.
+		if err := marshal.SetTaskState(&run.Tasks[i], marshal.Accepted); err != nil {
+			return err
+		}
+		intent.OwnerAccepted = true
+	} else {
+		acceptance = nil
+	}
 	next := run
 	next.Tasks = append([]marshal.Task(nil), run.Tasks...)
 	if intent.MatchesOwnerCheckedResult(run, run.Tasks[i]) {
@@ -2823,6 +2932,11 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		return err
 	}
 	next.Tasks[i].MergeCheckSkipped = intent.CheckSkipped
+	next.Tasks[i].MergeChecksNotRun = intent.ChecksNotRun
+	if intent.ChecksRun && !intent.CheckSkipped && next.Tasks[i].CheckCouldNotRun() {
+		// It could not run on the hand-in, but did at the merge, and passed.
+		next.Tasks[i].OwnerCheckState, next.Tasks[i].OwnerCheckLine = marshal.OwnerCheckPassed, ""
+	}
 	next.State = marshal.Merging
 	all := true
 	for _, t := range next.Tasks {
@@ -2859,7 +2973,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		op.Event.Data["architecture_contract"] = intent.ArchitectureContract
 		op.Event.Data["architecture_receipt"] = intent.ArchitectureReceipt
 	}
-	rev, err = s.beginOperation(ctx, runID, run, rev, op)
+	rev, err = s.beginOperationWith(ctx, runID, run, rev, op, acceptance)
 	if err != nil {
 		return err
 	}
@@ -2923,6 +3037,8 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		line := taskID + " merged onto the newer integration head without a conflict"
 		if intent.ThreeWayBuilt {
 			line += "; go build ./... and go build -tags governed ./... pass"
+		} else if len(intent.ChecksNotRun) > 0 {
+			line += "; not run: " + strings.Join(intent.ChecksNotRun, "; ")
 		} else {
 			line += "; the project has no go.mod, so there was no edition build to run"
 		}
@@ -2970,7 +3086,7 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 	manual := run.Settings.EffectiveWorkMode() == marshal.WorkModeManual
 	if manual && run.ManualVerificationCommit != "" {
 		run.ManualVerificationCommit = ""
-		run.FinalCheckSkipped = false
+		setFinalChecks(&run, false, nil)
 		if err := s.save(ctx, runID, run, rev); err != nil {
 			return verification.Blocked, err
 		}
@@ -3012,7 +3128,7 @@ func (s *MarshalService) VerifyMerged(ctx context.Context, runID string, charge 
 		return verification.Blocked, err
 	}
 	result := verification.Evaluate(session, binding, s.clock())
-	run.FinalCheckSkipped = session.HasSkippedChecks()
+	setFinalChecks(&run, session.HasSkippedChecks(), sessionChecksNotRun(session))
 	if err := s.Charge(ctx, runID, "", "verification", charge); err != nil {
 		return result, err
 	}
@@ -3083,7 +3199,11 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 	if err = unfinishedMarshalOperation(run); err != nil {
 		return closeVerificationStage(err)
 	}
-	if run.State != marshal.Verifying {
+	// The final check of a standalone Manual run is the owner's choice: when it
+	// did not pass, their close still delivers and the record says how it ended.
+	// The pause stays on the run until the delivery is done.
+	override := run.FinalCheckOverride()
+	if run.State != marshal.Verifying && override == nil {
 		return errors.New("run is not verified")
 	}
 	if err := s.checkGoverningIntegrity(ctx, runID, run); err != nil {
@@ -3174,7 +3294,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 			return &closeVerificationError{err: errors.New("integrated result is not verified"), result: verification.VerificationFailed, session: checksOnlySession(observed)}
 		}
 		receipt = &observed
-		run.FinalCheckSkipped = observed.HasSkippedChecks()
+		setFinalChecks(&run, observed.HasSkippedChecks(), receiptChecksNotRun(observed))
 	} else {
 		// A checker that cannot produce a verdict for a provider-side reason
 		// is set aside for this run and the check moves to the next one.
@@ -3187,7 +3307,7 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 			// behind a session that had in fact verified.
 			return closeVerificationStage(fmt.Errorf("integrated result is not verified: %w", s.pauseUnavailableVerifier(ctx, runID, run, rev, err)))
 		}
-		run.FinalCheckSkipped = session.HasSkippedChecks()
+		setFinalChecks(&run, session.HasSkippedChecks(), sessionChecksNotRun(session))
 		if result := verification.Evaluate(session, binding, s.clock()); result != verification.VerifiedComplete {
 			return &closeVerificationError{err: errors.New("integrated result is not verified"), result: result, session: session}
 		}
@@ -3262,9 +3382,21 @@ func (s *MarshalService) closeRun(ctx context.Context, runID string, observe Mar
 	if next.FinalCheckCommit = deliveredFinalCheck(run, checksOnly, head); next.FinalCheckCommit != "" {
 		op.Event.Data["final_check"] = "passed"
 	}
-	if manual && run.ManualVerificationCommit != head {
+	if manual && (run.ManualVerificationCommit != head || override != nil) {
 		next.DeliveryKind = "manual_unverified"
 		op.Event.Data["delivery_kind"] = next.DeliveryKind
+	}
+	if override != nil {
+		// A pass from before the check was run again no longer counts.
+		next.Pause, next.DeliveredOverCheck, next.ManualVerificationCommit = nil, override, ""
+		op.Event.Data["final_check"] = "not finished"
+		if override.Refused {
+			op.Event.Data["final_check"] = "not accepted"
+		}
+		op.Event.Data["final_check_reason"] = boundedRedacted(override.Reason, runNoticeDetailLimit)
+		if override.Commit != "" {
+			op.Event.Data["final_check_commit"] = override.Commit
+		}
 	}
 	if receipt != nil {
 		// The close, its checkpoint, event and next state all name the exact
@@ -3495,7 +3627,7 @@ func (s *MarshalService) ProposeAmend(ctx context.Context, runID, reason string)
 		if err = s.preflightDraft(ctx, runID, run.BaseCommit, d); err == nil {
 			break
 		}
-		if turn != 0 || ctx.Err() != nil {
+		if turn != 0 || ctx.Err() != nil || errors.Is(err, errCheckStoppedByOwner) {
 			return MarshalDraft{}, false, err
 		}
 		prompt += "\nCorrect the proposed checks using these base-run diagnostics: " + err.Error()
@@ -3611,7 +3743,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 	// Any amendment invalidates a checks-only receipt; a close takes a fresh one.
 	run.ChecksOnly = nil
 	run.ManualVerificationCommit = ""
-	run.FinalCheckSkipped = false
+	setFinalChecks(&run, false, nil)
 	if major || policyChanged || requirementsChanged || checksChanged || headChanged {
 		run.DesignReview = nil
 		if run.CloseAuthorization != nil {
@@ -3685,6 +3817,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 				kept.Branch, kept.BaseCommit, kept.ResultCommit = previous[old].Branch, previous[old].BaseCommit, previous[old].ResultCommit
 				kept.CarryBuildGate(previous[old])
 				kept.KeptWork, kept.RebuildSeed = previous[old].KeptWork, previous[old].RebuildSeed
+				kept.OwnerWork = previous[old].OwnerWork
 				kept.OwnerRebuildPending = previous[old].OwnerRebuildPending
 				kept.FailedAttemptCommit, kept.ReturnsByAgent = previous[old].FailedAttemptCommit, previous[old].ReturnsByAgent
 				kept.EvidenceAttemptBase, kept.OwnerReworkRequirements = previous[old].EvidenceAttemptBase, previous[old].OwnerReworkRequirements
@@ -3707,6 +3840,9 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 			run.Tasks[i].BaseCommit = run.BaseCommit
 			run.Tasks[i].ResultCommit = ""
 			run.Tasks[i].FailedAttemptCommit = ""
+			if old >= 0 && previous[old].State != marshal.Merged && previous[old].State != marshal.Cancelled {
+				run.Tasks[i].OwnerWork = previous[old].OwnerWork
+			}
 		}
 		run.State = marshal.Drafting
 		if run.CloseAuthorization != nil {
@@ -3781,6 +3917,7 @@ func (s *MarshalService) applyAmendDraftBound(ctx context.Context, runID, reason
 					run.Tasks[i].CarryBuildGate(old)
 					run.Tasks[i].FailedAttemptCommit = old.FailedAttemptCommit
 					run.Tasks[i].RebuildSeed = old.RebuildSeed
+					run.Tasks[i].OwnerWork = old.OwnerWork
 					run.Tasks[i].OwnerRebuildPending = old.OwnerRebuildPending
 					run.Tasks[i].ReturnsByAgent = old.ReturnsByAgent
 					run.Tasks[i].EvidenceAttemptBase = old.EvidenceAttemptBase
@@ -4038,6 +4175,9 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			}
 		}
 	}
+	if err := s.autoRunLocked(ctx, runID); err != nil {
+		return marshal.Run{}, err
+	}
 	// The person's resume may apply a result staged while the run was paused.
 	ctx = withAuthorizedResume(ctx)
 	if err := s.drainRunCommands(ctx, runID); err != nil {
@@ -4045,6 +4185,9 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 	}
 	run, rev, err := s.load(ctx, runID)
 	if err != nil {
+		return run, err
+	}
+	if err := s.OwnerConversationIn(runID, run); err != nil {
 		return run, err
 	}
 	if err := run.ValidateReviewPolicy(); err != nil {
@@ -4240,6 +4383,9 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 				run, rev, err = s.load(ctx, runID)
 				if err != nil {
 					return run, err
+				}
+				if run.State == marshal.AwaitingUser {
+					return run, marshalPauseError(run)
 				}
 				continue
 			}

@@ -15,20 +15,14 @@ import (
 )
 
 func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
-	setupFakeTmux(t)
+	signedIn(t)
 	marshalSwitchEnvironment(t)
 	t.Setenv("HOME", t.TempDir())
 	_, w, _ := acceptanceWorkspace(t)
 	stubRoleModels(t, w, "claude", "codex")
-	cleanupTmuxWorkspace(t, w)
+	stopWorkspaceWatchers(t, w)
 	root := w.providerRoot()
-	if err := saveChatView(root, "tmux"); err != nil {
-		t.Fatal(err)
-	}
-	w.tmuxSession = fixtureTmuxNamespace(t, root)
-	w.tmuxMarshalWin = "marshal"
-	w.tmuxPath = "tmux"
-	w.tmuxActiveWins = make(map[string]*activeTmuxAgent)
+	started := drawnChats(t, w)
 
 	// Start the Marshal on Claude, then establish an active goal,
 	// confirmed requirements, an approved design record and an open decision.
@@ -118,28 +112,27 @@ func TestMarshalProviderSwitchCarriesActiveGoalHandoff(t *testing.T) {
 		t.Fatalf("switch to codex: %q %v", msg, err)
 	}
 
-	w.tmuxMu.Lock()
-	chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	w.tmuxMu.Unlock()
-	if chat == nil || chat.provider != "codex" {
-		t.Fatalf("expected new codex Marshal chat, got %+v", chat)
+	chats := started()
+	if provider, live := w.nativeChatDecisionTarget(); !live || provider != "codex" {
+		t.Fatalf("the open Marshal chat is %q, want codex", provider)
 	}
+	args := chats[len(chats)-1].session.Args
 	// The switched chat opens with no turn of its own: the handoff reaches
 	// the new Marshal through the hidden briefing only.
-	if turn := openingTurnArg(chat.args); turn != "" {
-		t.Fatalf("switched chat carries an opening turn %q: %q", turn, chat.args)
+	if turn := openingTurnArg(args); turn != "" {
+		t.Fatalf("switched chat carries an opening turn %q: %q", turn, args)
 	}
 
 	// Extract Codex's hidden developer_instructions briefing.
 	var hidden string
-	for i := 0; i < len(chat.args)-1; i++ {
-		if chat.args[i] == "-c" && strings.HasPrefix(chat.args[i+1], "developer_instructions=") {
-			hidden = strings.TrimPrefix(chat.args[i+1], "developer_instructions=")
+	for i := 0; i < len(args)-1; i++ {
+		if args[i] == "-c" && strings.HasPrefix(args[i+1], "developer_instructions=") {
+			hidden = strings.TrimPrefix(args[i+1], "developer_instructions=")
 			break
 		}
 	}
 	if hidden == "" {
-		t.Fatalf("missing codex developer_instructions in args: %q", chat.args)
+		t.Fatalf("missing codex developer_instructions in args: %q", args)
 	}
 	for _, want := range []string{
 		app.MarshalGoalHandoffHeader,

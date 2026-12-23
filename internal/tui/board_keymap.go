@@ -55,7 +55,7 @@ type boardKey struct {
 	Hint string
 	// When reports whether the action can run right now; nil means it
 	// always can. It reads only in-memory state (atomics, boardUI, the
-	// inbox), never disk, tmux or the store, because it runs on the paint
+	// inbox), never disk or the store, because it runs on the paint
 	// path when the palette or the hint bar asks.
 	When func(*Workspace) bool
 	// Why is one plain sentence for why the action cannot run now, shown on
@@ -106,13 +106,9 @@ var boardKeymap = []boardKey{
 
 	{Group: "VIEWS", What: "Verification results", View: "Verify", Class: KeyOpen, ID: "view.verify", When: func(w *Workspace) bool { return w.boardVisible() && w.hasRun() && w.verifySrc() != nil }, Why: runViewOff("Verify", "Verification results are unavailable.")},
 	{Group: "VIEWS", What: "Security and permission details", View: "Security", Class: KeyOpen, ID: "view.security", When: func(w *Workspace) bool { return w.boardVisible() && w.hasRun() && w.securitySrc() != nil }, Why: runViewOff("Security", "Security details are unavailable.")},
+	{Group: "VIEWS", What: "Return to the Console", Command: "/view console", Class: KeyOpen, ID: "view.console", When: func(w *Workspace) bool { return w.palette != nil && w.palette.consoleStatus == nil }, Why: reason("The Console is already open.")},
 	{Group: "VIEWS", What: "Open the classic transcript", Command: "/view classic", Class: KeyOpen, ID: "view.classic"},
 	{Group: "VIEWS", What: "Return from the classic transcript to the Board", Command: "/view board", Class: KeyOpen, ID: "view.from-classic", When: func(w *Workspace) bool { return !w.boardVisible() }, Why: reason("The Board is already open.")},
-	{Group: "VIEWS", What: "Show the active worker pane", Command: "/view worker", Class: KeyOpen, ID: "view.worker"},
-	{Group: "VIEWS", What: "Show the Board and worker side by side", Command: "/view side-by-side", Class: KeyOpen, ID: "view.split"},
-	{Group: "VIEWS", What: "Focus the Board pane", Command: "/view focus", Class: KeyOpen, ID: "view.focus"},
-	{Group: "VIEWS", What: "Use Marshal's native chat view", Command: "/view chat native", Class: KeyOpen, ID: "view.chat-native"},
-	{Group: "VIEWS", What: "Use the provider chat view in tmux", Command: "/view chat tmux", Class: KeyOpen, ID: "view.chat-tmux"},
 
 	// Home has five keys, the Core rows of the palette: Enter, w, s, Ctrl+X, q.
 	{Group: "HOME", Keys: "Enter", What: "open the Marshal chat; with a From-you card, answer yes", Press: &KeyEvent{Type: KeyEnter}, Class: KeyOpen, ID: "home.chat", Hint: "chat", Core: true, CoreOrder: 1, CoreKey: "Enter", CoreLabel: "open the Marshal chat", When: func(w *Workspace) bool { return w.boardVisible() && !w.anyBodyView() && w.boardUI.homePage == "" }, Why: reason("Go home first: Esc. On a page, Enter shows the selected row.")},
@@ -143,7 +139,7 @@ var boardKeymap = []boardKey{
 	{Group: "MANUAL", Keys: "/marshal build <task>", What: "Rebuild carries the last hand-in. Hand-in stages resolved conflicts.", Listed: true, HelpOnly: true},
 	{Group: "MANUAL", Keys: "--from-scratch", What: "Add to build to start fresh", Listed: true, HelpOnly: true},
 	{Group: "BOARD", What: "Open the working-tree diff", Command: "/diff", Class: KeyOpen, ID: "task.diff", Hint: "diff"},
-	{Group: "BOARD", What: "open the architecture summary or browser review", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
+	{Group: "BOARD", What: "open the architecture summary or browser review", Command: "/marshal architecture", Class: KeyOpen, ID: "architecture.browse", When: (*Workspace).boardWorkModeChosen, Why: workModeFirstReason},
 
 	{Group: "IN A VIEW", Keys: "a  r  i", What: "memory: a keep/confirm, r reject candidates only, i evidence", Class: KeyConfirm, Except: map[string]KeyClass{"i": KeyOpen}, ID: "memory.decide", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
 	{Group: "IN A VIEW", Keys: "PgUp PgDn", What: "memory: scroll", Class: KeyMove, ID: "memory.scroll", When: func(w *Workspace) bool { return w.memView.Load() }, Why: reason("Open the Memory view first.")},
@@ -151,7 +147,7 @@ var boardKeymap = []boardKey{
 	{Group: "IN A VIEW", Keys: "r", What: "providers: route around, then Enter", Class: KeyConfirm, ID: "providers.route", When: func(w *Workspace) bool { return w.provView.Load() }, Why: reason("Open the Providers view first.")},
 	{Group: "IN A VIEW", Keys: "o", What: "architecture: open in the browser", Press: pressRune('o'), Class: KeyOpen, ID: "arch.open", Hint: "open in browser", When: func(w *Workspace) bool { return w.archView.Load() }, Why: reason("Open the Architecture view first.")},
 
-	{Group: "MARSHAL", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", When: (*Workspace).boardWorkModeChosen, Why: reason("Choose a work mode first: a/A for Auto or m/M for Manual.")},
+	{Group: "MARSHAL", What: "change the Marshal", Hint: "Marshal", Press: pressRune('m'), Class: KeyOpen, ID: "marshal.pick", When: (*Workspace).boardWorkModeChosen, Why: workModeFirstReason},
 	{Group: "MARSHAL", Keys: "F11", What: f11Help, Hint: "chat", Press: &KeyEvent{Type: KeyF11}, Class: KeyOpen, ID: "marshal.chat"},
 	{Group: "MARSHAL", Keys: "/", What: "Open command completion", Class: KeyOpen, ID: "command.line", Hint: "command"},
 	{ID: "palette", Group: "MARSHAL", Keys: "space  Ctrl+K", What: "all actions; type to filter", Hint: "actions", Class: KeyOpen},
@@ -274,6 +270,7 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 				}
 			}
 		}
+		keys = append(keys, w.manualStepRows(p, "")...)
 		addReturn(p, "")
 		if p != nil {
 			for _, task := range p.Board.Tasks {
@@ -300,14 +297,14 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 			}
 			for _, lane := range p.Board.Lanes {
 				worker, runID := lane.Worker, p.RunID
-				if lane.Pane == "" {
+				if lane.TaskID == "" {
 					continue
 				}
 				keys = append(keys, PaletteAction{
-					ID: "worker.pane/" + worker, Category: "WORKERS", Title: "Open worker pane " + worker, Description: lane.TaskID,
+					ID: "worker.pane/" + worker, Category: "WORKERS", Title: "Open worker " + worker, Description: lane.TaskID,
 					Run: func(w *Workspace, _ context.Context) {
 						if w.paletteRunCurrent(runID) {
-							w.openWorkerPaneFromPalette(worker)
+							w.openWorkerFromPalette(worker)
 						}
 					},
 				})
@@ -316,12 +313,58 @@ func boardPaletteActions(w *Workspace) []PaletteAction {
 		if history := w.manualRunHistory.Load(); history != nil {
 			for _, saved := range *history {
 				if p == nil || saved.panel.RunID != p.RunID {
+					keys = append(keys, w.manualStepRows(saved.panel, saved.panel.RunID+"/")...)
 					addReturn(saved.panel, saved.panel.RunID+"/")
 				}
 			}
 		}
 	}
 	return append(views, keys...)
+}
+
+// manualStepRows are the palette's Build, Review and Merge for the tasks of a
+// Manual run whose typed command MARSHAL would take now. They read memory
+// only; the command checks again when it runs.
+func (w *Workspace) manualStepRows(p *MarshalPanel, prefix string) []PaletteAction {
+	if p == nil || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || p.run.Operation != nil || w.manualBuildRunning(p.RunID) {
+		return nil
+	}
+	run := p.run
+	var rows []PaletteAction
+	add := func(step string, task marshal.Task) {
+		target := prefix + task.PlanTaskID
+		rows = append(rows, PaletteAction{ID: "manual." + step + "/" + target, Category: "MANUAL",
+			Title: strings.ToUpper(step[:1]) + step[1:] + " " + target, Description: task.Title, Command: "/marshal " + step + " " + target})
+	}
+	for _, task := range run.Tasks {
+		checked := p.manualMerges[task.PlanTaskID].Attempt != 0
+		switch run.State {
+		case marshal.Drafting:
+			if marshal.ManualSafeguardsOptional && !p.needsContract && !run.Process05Bound && task.State == marshal.Queued && len(task.DependsOn) == 0 {
+				add("build", task)
+			}
+		case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
+			switch task.State {
+			case marshal.Queued, marshal.Returned, marshal.Reassigned:
+				add("build", task)
+			case marshal.HandedIn:
+				if marshal.ManualSafeguardsOptional {
+					add("build", task)
+				}
+				add("review", task)
+			}
+			legacy := (task.State == marshal.Accepted || marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) &&
+				manualCheckAdvice(task) == "" && task.DoesNotCompile() == ""
+			if p.manualMerges[task.PlanTaskID].Offered() || legacy {
+				add("merge", task)
+			}
+		case marshal.AwaitingUser:
+			if checked && run.Pause != nil && run.Pause.ResolvesWithOwnerMerge(task.PlanTaskID) {
+				add("merge", task)
+			}
+		}
+	}
+	return rows
 }
 
 const paletteRunChanged = "The run changed. Open Ctrl+K again to see its tasks and workers."
@@ -355,8 +398,13 @@ var shippedPaletteCommands = []paletteCommand{
 	{PaletteAction: PaletteAction{ID: "run.resume", Category: "MARSHAL", Title: "Continue", Description: "Continue work stopped here", Command: "/continue"}},
 	{PaletteAction: PaletteAction{ID: "run.close", Category: "MARSHAL", Title: "close the paused run without delivering", Description: "End the paused run; the finished work stays on the integration branch and nothing is delivered", Command: "/marshal close"}, When: func(w *Workspace) bool {
 		p := w.marshalPanel()
-		return p != nil && p.State == marshal.AwaitingUser && p.run.Pause != nil
-	}, Why: reason("No run is paused.")},
+		return p != nil && p.State == marshal.AwaitingUser && p.run.Pause != nil && p.run.FinalCheckOverride() == nil
+	}, Why: func(w *Workspace) string {
+		if p := w.marshalPanel(); p != nil && p.run.FinalCheckOverride() != nil {
+			return "This run can be delivered as it is: /marshal close puts its work on your branch."
+		}
+		return "No run is paused."
+	}},
 	{PaletteAction: PaletteAction{ID: "web.open", Category: "MARSHAL", Title: "Open the Board in the browser", Description: "This Board on this computer only: see it and answer its card from the browser; /marshal web copy copies a private link", Command: "/marshal web"}},
 	{PaletteAction: PaletteAction{ID: "app.doctor", Category: "MARSHAL", Title: "check the setup again", Description: "Run the health check the opening runs", Command: "/doctor"}},
 	{PaletteAction: PaletteAction{ID: "report.problem", Category: "MARSHAL", Title: "Report a problem", Description: "Write what happened, paste a log, preview exactly what is sent, then Submit: opens the Web Board form", Command: "/report"}},
@@ -526,6 +574,8 @@ func (w *Workspace) runPaletteAction(ctx context.Context, a PaletteAction) {
 	case a.Key != nil:
 		w.pressBoardKey(ctx, *a.Key)
 	case strings.HasPrefix(a.ID, "manual.return/"):
+		// The note belongs to this command, not to the Marshal's chat.
+		w.focusNativeChat(false)
 		w.openSay()
 		w.composer.SetText(a.Command)
 		w.setOutput("Enter the change you want, then press Enter.", false)
@@ -591,7 +641,7 @@ func paletteHelp() string {
 	out.WriteString("\nTASKS AND WORKERS\n")
 	out.WriteString("  Inspect task <id> · task details, instructions and review evidence\n")
 	out.WriteString("  Change task model for <id> · /task-model <id>\n")
-	out.WriteString("  Open worker pane <name> · available for live tmux panes\n")
+	out.WriteString("  Open worker <name> · its live output, while it runs\n")
 	out.WriteString("\n  Continue · /continue\n  Type / to open command completion. Commands can open a scrollable answer.\n")
 	return out.String()
 }
@@ -654,6 +704,9 @@ func (v boardVisual) boardHelpRows(w int) [][]helpLine {
 		// at most) instead of being cut.
 		keys := PadRight(k.Keys, 11)
 		label := k.What
+		if k.ID == "home.workmode" && marshal.AutoLocked() {
+			label = "when asked: Manual (" + lockedAutoLabel + ")"
+		}
 		if k.Keys == "" {
 			keys = PadRight("Ctrl+K", 11)
 			label = k.action().Title
@@ -813,4 +866,103 @@ func (w *Workspace) handleBlockedBoardKey(event KeyEvent) (handled, exit bool) {
 		return true, false
 	}
 	return true, false
+}
+
+// consoleStatusKey runs only at Home after the existing modal handlers.
+// The terminal retains modified arrows as raw CSI sequences.
+func consoleStatusKey(event KeyEvent) string {
+	switch event.Type {
+	case KeyRune:
+		return string(event.Rune)
+	case KeyEsc:
+		return "esc"
+	case KeyUp:
+		return "up"
+	case KeyDown:
+		return "down"
+	case KeyUnknown:
+		switch string(event.Raw) {
+		case "\x1b[1;2A":
+			return "shift+up"
+		case "\x1b[1;2B":
+			return "shift+down"
+		}
+	}
+	return ""
+}
+
+// Check both at paint and at dispatch. A modal can open between frames.
+func (w *Workspace) consoleAttentionFree() bool {
+	return !w.composing() && w.consoleInputFree()
+}
+
+func (w *Workspace) consoleInputFree() bool {
+	return !w.palette.IsOpen() && !w.boardHelp.Load() && w.consoleBehindMenu()
+}
+
+func (w *Workspace) consoleBehindMenu() bool {
+	return !w.nativeChatFocused() && w.consoleShownFree()
+}
+
+// consoleShownFree is consoleBehindMenu whichever editor has the keys: what
+// the Console shows does not depend on where the owner types.
+func (w *Workspace) consoleShownFree() bool {
+	return w.onBoardHome() && !w.boardUI.paletteKey && !w.completionOpen &&
+		!w.diffViewer.IsOpen() &&
+		!w.pickerOpen() && !w.marshalPickerOpen() &&
+		!w.launchBlocked() && !w.openingAnimating() && w.boardAnswerText() == "" &&
+		!w.boardUI.stopArmed && !w.boardConfirmArmed() && !w.inboxView.Inspecting() && w.firstUseArmed() == ""
+}
+
+// Offer only the last painted card a key. A question can arrive or first
+// use can end between paint and dispatch, including during the typing delay.
+func (w *Workspace) consoleFirstUseInput(event KeyEvent) bool {
+	if event.Type != KeyRune || event.Rune != 'c' && (event.Rune < '1' || event.Rune > '9') || event.Burst || event.Paste != "" {
+		return false
+	}
+	c := w.consoleMount
+	if c == nil || c != w.homeConsoleStatus() || !c.firstView.Focused || !c.keys || !c.focus.keys ||
+		c.editor.Open || c.panels != nil && c.panels.Open() || !w.consoleAttentionFree() {
+		return false
+	}
+	targets, show := w.firstUseSlot(w.boardV2())
+	if !show {
+		c.closeFirstUse()
+		return false
+	}
+	// A host check can publish a new command before the next paint.
+	if event.Rune != '1' && !slices.Equal(targets, c.firstTargets) {
+		return false
+	}
+	return c.firstUse.Key(c.firstView, event)
+}
+
+func (w *Workspace) focusedConsoleAttention(event KeyEvent) *consoleAttention {
+	c := w.consoleMount
+	if c == nil || !c.focused || !c.keys || c.editor.Open || c.delivery.open || event.settled || w.typing.settle != nil ||
+		c != w.homeConsoleStatus() || !w.consoleAttentionFree() {
+		return nil
+	}
+	return &c.attention
+}
+
+func (a *consoleAttention) handleFocused(event KeyEvent) bool {
+	// Releasing the button that opened the reason editor is part of
+	// the same click. It must not cancel the pending answer.
+	if event.Type == KeyMouse && event.MouseRelease && a.dock.Target().Kind == decisionInbox && a.dock.Answering() {
+		return true
+	}
+	target := a.dock.Target()
+	// Stop, status editing, Tab, chords and function keys stay with
+	// the shell. A reserved key cancels any pending card answer.
+	reserved := event.Type == KeyCtrlX || event.Type == KeyTab || isRune(event, 'X') || isRune(event, 'S') ||
+		event.Type != KeyRune && attentionKeys[event.Type] == ""
+	if !a.arm.armed && (reserved || event.Type == KeyRune && !strings.ContainsRune("yn123456789d[]jk", event.Rune) && !a.dock.Offers(string(event.Rune))) {
+		return false
+	}
+	took := a.handle(event, true, reserved)
+	if !took || event.Type == KeyEsc || target != a.dock.Target() {
+		a.arm = keyArm{}
+	}
+	return took
 }

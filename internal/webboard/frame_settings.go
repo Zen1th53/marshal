@@ -1,10 +1,14 @@
 package webboard
 
-import "time"
-
-const frameSettingsWait = 75 * time.Millisecond
+import (
+	"reflect"
+	"time"
+)
 
 var (
+	// frameSettingsWait is how long a frame waits for a capability read
+	// before it goes out with the previous one.
+	frameSettingsWait = 75 * time.Millisecond
 	// frameSettingsEvery is how long a frame reuses the last capability
 	// read when the settings source has no revision.
 	frameSettingsEvery = 2 * time.Second
@@ -15,7 +19,12 @@ var (
 )
 
 type frameSettingsRead struct {
-	revision uint64
+	// Store activity can change the source revision on every repaint.
+	// Reuse the user snapshot independently until an action or timeout.
+	consoleUntil time.Time
+	consolePath  string
+	console      *ConsoleSettings
+	revision     uint64
 	// source is the settings source's revision when the read started.
 	source uint64
 	// until is when the read is too old to reuse.
@@ -23,6 +32,8 @@ type frameSettingsRead struct {
 	config *SettingsConfig
 	state  *SettingsState
 	done   chan struct{}
+	// late says that a frame went out before the read had ended.
+	late bool
 }
 
 // settingsForFrame lets quota and run frames continue updating while a
@@ -51,6 +62,9 @@ func (s *Server) frameSettings(revision *uint64) *SettingsState {
 		return s.mintSettingsFrame(*state)
 	}
 	if read.done == nil {
+		if revision == nil || *revision != read.revision {
+			read.consoleUntil = time.Time{}
+		}
 		if revision != nil {
 			read.revision, read.source = *revision, source
 			read.until = time.Now().Add(frameSettingsEvery)
@@ -89,6 +103,7 @@ func (s *Server) frameSettings(revision *uint64) *SettingsState {
 	}
 	s.settingsReadMu.Lock()
 	state := read.state
+	read.late = read.late || read.done == done
 	s.settingsReadMu.Unlock()
 	if state == nil {
 		return nil
@@ -98,6 +113,12 @@ func (s *Server) frameSettings(revision *uint64) *SettingsState {
 
 func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 	var state *SettingsState
+	missed := false // a frame with older settings is out
+	defer func() {
+		if missed {
+			s.renewFrame()
+		}
+	}()
 	defer func() {
 		// A failing settings source must leave the previous snapshot usable.
 		_ = recover()
@@ -106,7 +127,11 @@ func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 		accepted := state != nil && (state.Capabilities != nil || read.state == nil ||
 			state.ProjectID != read.state.ProjectID || state.Fence != read.state.Fence)
 		if accepted {
+			missed = read.late && !reflect.DeepEqual(read.state, state)
 			read.state = state
+			if state.consolePath != "" && read.consoleUntil.Before(read.until) {
+				read.until = read.consoleUntil
+			}
 		}
 		if (!accepted || state.Capabilities == nil) && time.Now().Add(frameSettingsEvery).Before(read.until) {
 			// An incomplete read is retried after frameSettingsEvery, as
@@ -114,8 +139,16 @@ func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 			read.until = time.Now().Add(frameSettingsEvery)
 		}
 		close(read.done)
-		read.done = nil
+		read.done, read.late = nil, false
 	}()
 	next := read.config.readState(s.ctx)
+	if next.consolePath != "" {
+		if read.consolePath != next.consolePath || !time.Now().Before(read.consoleUntil) {
+			read.console = readConsoleSettings(next.consolePath)
+			read.consolePath = next.consolePath
+			read.consoleUntil = time.Now().Add(frameSettingsMaxAge)
+		}
+		next.attachConsole(read.console, s.sink != nil)
+	}
 	state = &next
 }

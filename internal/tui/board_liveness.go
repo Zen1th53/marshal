@@ -44,6 +44,22 @@ func (v boardVisual) noWorkerFor() (time.Duration, bool) {
 	return quiet, true
 }
 
+// cutOffTasks are the tasks that still say they are being built in a run
+// that stands still because its Marshal ended (runStall).
+func (v boardVisual) cutOffTasks() []string {
+	b := v.board
+	if v.stall == nil || !v.stall.cutOff {
+		return nil
+	}
+	var cut []string
+	for _, t := range b.Tasks {
+		if t.State == model.TaskWorking {
+			cut = append(cut, t.ID)
+		}
+	}
+	return cut
+}
+
 // quietFor is a quiet time as the header says it: "4m", "1h05m".
 func quietFor(d time.Duration) string {
 	return strings.TrimSuffix(hostAgo(d), " ago")
@@ -88,6 +104,10 @@ func laneLiveness(row *vm.Lane, l model.Lane, now time.Time) {
 	}
 	live := l.Liveness
 	row.Process, row.Turn, row.Note = live.Process, live.Turn, live.Note
+	if live.Starting && l.State != model.LaneLost {
+		// Every worker is silent at first. That is no news to the owner.
+		row.Process, row.Turn, row.Note = "starting", "", ""
+	}
 	if l.State == model.LaneLost && row.Note == "" {
 		row.Process, row.Turn = app.ProcessUnverifiable, app.TurnUnknown
 		row.Note = "no heartbeat for " + quietFor(now.Sub(l.Beat)) + "; the worker may still be running, Marshal cannot verify it"

@@ -13,6 +13,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -29,6 +30,10 @@ import (
 // it or undo exactly the listed files. When only the protocol stopped the
 // Marshal, the Board says the Marshal changed them and recommends undo. The
 // Marshal is told once per detection not to implement.
+//
+// What the owner allowed the Marshal to do on a permission card is his own
+// decision already: it raises no card, and undo never touches it
+// (guard_allowed.go).
 //
 // Detection is one git status per guardEvery, only while the Marshal chat
 // is open and no run executes; the baseline is retaken whenever watching
@@ -72,6 +77,9 @@ type guardAlert struct {
 	// answered is the owner's answer to the Marshal's question about these
 	// files when it chose an undo that has not happened yet; "" otherwise.
 	answered string
+	// allowed are the listed files that the owner allowed in this session, set
+	// on the copy of guardPaint. Undo leaves them.
+	allowed map[string]bool
 	// byMarshal: nothing but the protocol stopped the Marshal chat writing
 	// these files, so it made them; undo is the recommendation.
 	byMarshal bool
@@ -88,6 +96,8 @@ type guardState struct {
 	armed    bool
 	busy     bool
 	activity atomic.Bool
+	// allowed is what the owner allowed the Marshal to do (guard_allowed.go).
+	allowed guardPermitted
 	// marshalWrites is what stops the open Marshal chat writing project
 	// files, set when it is launched.
 	marshalWrites marshalWriteMode
@@ -311,7 +321,7 @@ func guardStatusAt(ctx context.Context, root string) (guardSnapshot, error) {
 	for p, e := range files {
 		e.stamp = "gone"
 		if fi, err := os.Lstat(filepath.Join(top, filepath.FromSlash(p))); err == nil {
-			if isCodexSessionRule(filepath.Join(top, filepath.FromSlash(p))) {
+			if full := filepath.Join(top, filepath.FromSlash(p)); isCodexSessionRule(full) || app.IsAgyGuardFile(full) {
 				delete(files, p)
 				continue
 			}
@@ -348,7 +358,7 @@ func guardRealPaths(top, root string) (string, string, error) {
 // the Marshal chat or the person: the Marshal chat is open, no run is
 // executing and no other agent window (a worker, a native session) is.
 func (w *Workspace) guardWatching() bool {
-	if w.sayPane() == "" && !w.nativeChatActive() {
+	if !w.nativeChatActive() {
 		return false
 	}
 	w.mu.RLock()
@@ -357,15 +367,7 @@ func (w *Workspace) guardWatching() bool {
 	if p != nil && slices.Contains(guardRunActive, p.Board.Run.State) {
 		return false
 	}
-	w.tmuxMu.Lock()
-	defer w.tmuxMu.Unlock()
-	for _, a := range w.tmuxActiveWins {
-		// A finished window writes nothing more; any other may.
-		if a != nil && a.role != "marshal-chat" && a.state != "done" && a.state != "failed" {
-			return false
-		}
-	}
-	return true
+	return len(w.openProviderSessions()) == 0 && len(w.liveWorkers()) == 0
 }
 
 // Arm and disarm promptly. Look again on chat activity or repository
@@ -393,12 +395,13 @@ func (w *Workspace) followGuard(ctx context.Context) {
 			w.requestRepaint()
 		}
 		on := w.guardWatching()
-		if w.manualChatFree(ctx) {
+		if w.guardElsewhere(ctx) {
 			w.guardStandDown()
 			on = false
 		}
 		active := w.guard.activity.Swap(false)
-		if on != watching || last.IsZero() || on && (changed || time.Since(last) >= guardEvery || active && time.Since(last) >= 5*time.Second) {
+		due := w.guard.allowed.due.Swap(false)
+		if on != watching || last.IsZero() || on && due || on && (changed || time.Since(last) >= guardEvery || active && time.Since(last) >= 5*time.Second) {
 			w.guardTick(ctx, on)
 			last, watching = time.Now(), on
 		} else if active && on {
@@ -413,12 +416,19 @@ func (w *Workspace) followGuard(ctx context.Context) {
 // before the switch is dropped so no stale undo/keep decision stays on the
 // Board.
 func (w *Workspace) guardLook(ctx context.Context) {
-	if w.manualChatFree(ctx) {
+	if w.guardElsewhere(ctx) {
 		w.guardStandDown()
 		w.guardTick(ctx, false)
 		return
 	}
 	w.guardTick(ctx, w.guardWatching())
+}
+
+// guardElsewhere reports a window that keeps no guard: in the default edition's
+// Manual mode nobody does, and an attached window shows the card of its host. A
+// second alert here would ask twice, and the answer would settle only one.
+func (w *Workspace) guardElsewhere(ctx context.Context) bool {
+	return w.followsHost() || w.manualChatFree(ctx)
 }
 
 // guardStandDown drops a pending guard alert and its armed undo.
@@ -441,6 +451,7 @@ func (w *Workspace) guardTick(ctx context.Context, watching bool) {
 	if !watching {
 		g.mu.Lock()
 		g.baseOK = false
+		g.allowed.settle(slices.Clone(g.allowed.open))
 		g.mu.Unlock()
 		return
 	}
@@ -448,11 +459,15 @@ func (w *Workspace) guardTick(ctx context.Context, watching bool) {
 	if read == nil {
 		read = w.readGuardStatus
 	}
+	g.mu.Lock()
+	calls := g.allowed.now()
+	g.mu.Unlock()
 	snap, err := read(ctx)
 	if err != nil || ctx.Err() != nil {
 		return
 	}
 	g.mu.Lock()
+	g.takeAllowed(calls, snap)
 	g.last = snap
 	if !g.baseOK {
 		g.base, g.baseOK = snap, true
@@ -506,15 +521,20 @@ func (w *Workspace) guardTick(ctx context.Context, watching bool) {
 		slices.Sort(a.paths)
 	}
 	var paths []string
-	byMarshal := false
+	byMarshal, onlyAllowed := false, false
 	if g.alert != nil {
+		onlyAllowed = len(g.allowedOf(g.alert.paths, snap.top)) == len(g.alert.paths)
 		paths = slices.Clone(g.alert.paths)
 		byMarshal = g.alert.byMarshal
 	}
 	prefix := snap.prefix
 	g.mu.Unlock()
 	if raised || grew {
-		w.addNote(guardNoteText(paths, prefix, byMarshal), true)
+		text := guardNoteText(paths, prefix, byMarshal)
+		if onlyAllowed {
+			text = guardAllowedNote(paths, prefix)
+		}
+		w.addNote(text, true)
 	}
 	if headMoved {
 		attr := attributeHistoricalCommit(ctx, movedTop, movedHead, nil, nil)
@@ -527,7 +547,11 @@ func (w *Workspace) guardTick(ctx context.Context, watching bool) {
 		w.addNote("Repository HEAD moved outside a run ("+shortCommit(movedHead)+", actor: "+attr.Actor+").", true)
 	}
 	if raised {
-		w.tellMarshalGuard(ctx, paths, prefix, byMarshal)
+		if onlyAllowed {
+			w.tellMarshalGuardText(ctx, guardAllowedMarshalText(paths, prefix))
+		} else {
+			w.tellMarshalGuard(ctx, paths, prefix, byMarshal)
+		}
 	}
 	w.requestRepaint()
 }
@@ -581,7 +605,7 @@ func (w *Workspace) tellMarshalGuardText(ctx context.Context, text string) {
 		w.guardTell(text)
 		return
 	}
-	if w.sayPane() == "" && !w.nativeChatActive() {
+	if !w.nativeChatActive() {
 		return
 	}
 	w.noticeToMarshal(ctx, text)
@@ -598,9 +622,10 @@ func (w *Workspace) guardPaint() (*guardAlert, string, bool, guardUndo) {
 	}
 	a := *g.alert
 	a.paths = slices.Clone(a.paths)
+	a.allowed = g.allowedOf(a.paths, g.last.top)
 	var u guardUndo
 	if g.armed {
-		u = planGuardUndo(a.paths, a.wasDirty, g.last.files, g.last.prefix)
+		u = planGuardUndo(a.paths, g.untouchable(&a, g.last), g.last.files, g.last.prefix)
 	}
 	return &a, g.last.prefix, g.armed, u
 }
@@ -654,10 +679,10 @@ func (w *Workspace) guardArm() {
 		g.mu.Unlock()
 		return
 	}
-	u := planGuardUndo(g.alert.paths, g.alert.wasDirty, g.last.files, g.last.prefix)
+	u := planGuardUndo(g.alert.paths, g.untouchable(g.alert, g.last), g.last.files, g.last.prefix)
 	if u.empty() {
 		g.mu.Unlock()
-		w.memoryAnswer("Nothing here can be undone safely: the files were already changed before, or are not new or tracked changes. [K] keeps them; change them by hand if needed.", false)
+		w.memoryAnswer("Nothing here can be undone safely: the files were already changed before, you allowed them, or they are not new or tracked changes. [K] keeps them; change them by hand if needed.", false)
 		return
 	}
 	g.armed = true
@@ -683,7 +708,7 @@ func (w *Workspace) guardKeep() {
 	if !w.guardKeepAlert(a) {
 		return
 	}
-	if card, i := w.askForGuard(a); card != nil && i >= 0 && (w.sayPane() != "" || w.nativeChatShown()) {
+	if card, i := w.askForGuard(a); card != nil && i >= 0 && w.nativeChatShown() {
 		w.answerAsk(i)
 	}
 }
@@ -735,7 +760,7 @@ func (w *Workspace) guardUndoNow() {
 		return
 	}
 	g.busy = true
-	paths, was := slices.Clone(a.paths), a.wasDirty
+	paths := slices.Clone(a.paths)
 	g.mu.Unlock()
 	w.memoryAnswer("Undoing the listed files…", false)
 	ok := w.startBackground(w.workers.context(), func(ctx context.Context) {
@@ -753,7 +778,10 @@ func (w *Workspace) guardUndoNow() {
 			w.memoryAnswer("Undo failed, nothing changed: "+err.Error(), true)
 			return
 		}
-		u := planGuardUndo(paths, was, snap.files, snap.prefix)
+		g.mu.Lock()
+		keep := g.untouchable(a, snap)
+		g.mu.Unlock()
+		u := planGuardUndo(paths, keep, snap.files, snap.prefix)
 		err = runGuardUndo(ctx, snap.top, u)
 		// Resolve a question tied to this alert while the hosted question
 		// reader can still associate it with the alert.
@@ -879,6 +907,10 @@ func runGuardUndo(ctx context.Context, top string, u guardUndo) error {
 
 // clickGuard is a click on the guard's buttons, the keys' paths.
 func (w *Workspace) clickGuard(action rune) {
+	if w.attachedWindow() {
+		w.pressOwnerCardInHost(decisionGuard, decisionGuard+":"+string(action))
+		return
+	}
 	g := &w.guard
 	g.mu.Lock()
 	armed := g.armed

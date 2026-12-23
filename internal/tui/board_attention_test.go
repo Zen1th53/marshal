@@ -5,12 +5,15 @@ package tui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/autolayer/cards"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -167,7 +170,7 @@ func TestAttentionDelivery(t *testing.T) {
 	w.attentionPoll(ctx)
 	select {
 	case m := <-n.messages:
-		if m[0] != "Marshal needs you" || m[1] != "The Marshal needs you. Open the Board." {
+		if m[0] != "Marshal needs you" || (m[1] != "The Marshal needs you. Open the Board." && !strings.Contains(m[1], " wait")) {
 			t.Fatal(m)
 		}
 	case <-time.After(time.Second):
@@ -218,36 +221,101 @@ func TestAttentionDelivery(t *testing.T) {
 	}
 }
 
-func TestAttentionDesktop(t *testing.T) {
+func TestAttentionBell(t *testing.T) {
 	var out bytes.Buffer
 	n := &desktopNotifier{terminal: NewTerminal(strings.NewReader(""), &out)}
 	if err := n.Bell(); err != nil || out.String() != "\a" {
 		t.Fatalf("bell %q %v", out.String(), err)
 	}
-	t.Setenv("PATH", t.TempDir())
-	if err := n.Notify(context.Background(), "title", "body"); err != nil {
-		t.Fatal(err)
+}
+
+// attentionMissing is a machine without a tool for desktop notices.
+type attentionMissing struct{ asked chan struct{} }
+
+func (n *attentionMissing) Bell() error { return nil }
+func (n *attentionMissing) Notify(context.Context, string, string) error {
+	n.asked <- struct{}{}
+	return &app.MissingNotifierError{Card: cards.Card{Name: "notify-send", Command: "sudo apt install libnotify-bin"}}
+}
+
+// Over SSH and without a display no tool could show a notice, so none is
+// offered. Another failure is told there too.
+func TestNoNoticeToolIsOfferedWhereNoneWouldHelp(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"ssh": {"DISPLAY": ":0", "SSH_CONNECTION": "synthetic"}, "no display": {}, "desktop": {"DISPLAY": ":0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			displaySeams(t, "linux", env)
+			w, _ := boardWorkspace(t)
+			told := func(kind string, err error) bool {
+				before := len(w.noteList())
+				w.attentionFailure(kind, err)
+				return len(w.noteList()) > before
+			}
+			if offered := told("desktop", (&attentionMissing{asked: make(chan struct{}, 1)}).Notify(t.Context(), "", "")); offered != (name == "desktop") {
+				t.Errorf("the tool is offered: %v", offered)
+			}
+			if !told("bell", errors.New("synthetic")) {
+				t.Error("a real failure is not told")
+			}
+		})
 	}
-	dir := t.TempDir()
-	capture := filepath.Join(dir, "args")
-	t.Setenv("ATTENTION_CAPTURE", capture)
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$ATTENTION_CAPTURE\"\n"
-	if err := os.WriteFile(filepath.Join(dir, "notify-send"), []byte(script), 0o700); err != nil {
-		t.Fatal(err)
+}
+
+func TestAttentionMissingToolIsOneNote(t *testing.T) {
+	displaySeams(t, "linux", map[string]string{"DISPLAY": ":0"}) // without a display no such note comes
+	w, _ := boardWorkspace(t)
+	p := newMarshalPanel("R1", "codex", fakeRun(), "")
+	w.setMarshalPanel(p)
+	n := &attentionMissing{asked: make(chan struct{}, 10)}
+	now := time.Unix(100, 0)
+	w.attn.notifier = n
+	w.attn.now = func() time.Time { return now }
+	ctx := context.Background()
+	needOwner := func() {
+		now = now.Add(time.Minute)
+		p.Board.Run.State = marshal.Dispatching
+		w.attentionPoll(ctx)
+		p.Board.Run.State = marshal.AwaitingUser
+		w.attentionPoll(ctx)
 	}
-	t.Setenv("PATH", dir)
-	if err := n.Notify(context.Background(), "cached absent", "body"); err != nil {
-		t.Fatal(err)
+	aboutNotices := func() (found []boardNote) {
+		for _, note := range w.noteList() {
+			if strings.HasPrefix(note.Text, "Desktop notices") {
+				found = append(found, note)
+			}
+		}
+		return found
 	}
-	if _, err := os.Stat(capture); !os.IsNotExist(err) {
-		t.Fatal("lookup not cached")
+
+	w.attentionPoll(ctx)
+	w.notifyCommand([]string{"off"})
+	needOwner()
+	if len(n.asked) != 0 || len(aboutNotices()) != 0 {
+		t.Fatalf("notices are off, yet asked %d times, notes %+v", len(n.asked), aboutNotices())
 	}
-	n = &desktopNotifier{}
-	if err := n.Notify(context.Background(), "title; literal", "body $literal"); err != nil {
-		t.Fatal(err)
+
+	w.notifyCommand([]string{"on"})
+	for range 2 {
+		needOwner()
+		select {
+		case <-n.asked:
+		case <-time.After(5 * time.Second):
+			t.Fatal("no notice was tried")
+		}
 	}
-	data, err := os.ReadFile(capture)
-	if err != nil || string(data) != "-a\nMARSHAL\ntitle; literal\nbody $literal\n" {
-		t.Fatalf("args %q %v", data, err)
+	deadline := time.Now().Add(5 * time.Second)
+	for len(aboutNotices()) == 0 && time.Now().Before(deadline) {
+		time.Sleep(5 * time.Millisecond)
+	}
+	// Later notices on the same machine say nothing more.
+	w.attentionFailure("desktop", n.Notify(ctx, "", ""))
+	notes := aboutNotices()
+	if len(notes) != 1 || notes[0].Err {
+		t.Fatalf("notes %+v", notes)
+	}
+	// The line on the Board itself carries the command, not only the opened note.
+	if line := noteActivityText(notes[0].Text); !strings.Contains(line, "sudo apt install libnotify-bin") {
+		t.Fatalf("Activity shows %q", line)
 	}
 }

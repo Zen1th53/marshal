@@ -10,13 +10,12 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // A standalone role reply has no authenticated launch or consumed proposal
 // receipt. Agy uses the same live MCP decision path as the other native chats.
 func TestExtremeAgyDecisionRequiresAuthenticatedLiveTransport(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	for _, provider := range []string{"agy", "antigravity"} {
 		t.Run(provider, func(t *testing.T) {
 			w, rt := realControlWorkspace(t, "SESSION-agy-live", false)
@@ -25,14 +24,8 @@ func TestExtremeAgyDecisionRequiresAuthenticatedLiveTransport(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "agy"), []byte("#!/bin/sh\ntouch '"+marker+"'\n"), 0700); err != nil {
 				t.Fatal(err)
 			}
-			fake := filepath.Join(dir, "tmux")
-			if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-				t.Fatal(err)
-			}
-			tmux.SetBinaryPath(fake)
-			t.Cleanup(tmux.ResetBinaryPath)
 			t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
-			w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: provider}}
+			openChat(t, w, provider, "", nil)
 			req := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "this session only, read-only", Reason: "inspect requested history"}
 			if !w.routeBuildPermission(t.Context(), req) {
 				t.Fatal("live decision not routed")
@@ -59,9 +52,8 @@ func TestExtremeAgyDecisionRequiresAuthenticatedLiveTransport(t *testing.T) {
 }
 
 func TestExtremeAgyWithoutLiveChatCannotGrant(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, rt := realControlWorkspace(t, "SESSION-agy-no-chat", false)
-	w.tmuxActiveWins = nil
 	w.marshalSession().provider = "agy"
 	req := permission.Request{Kind: "read", Object: t.TempDir(), Reason: "inspect requested history"}
 	if w.routeBuildPermission(t.Context(), req) || explicitReadGrant(rt, req.Object) {
@@ -70,7 +62,7 @@ func TestExtremeAgyWithoutLiveChatCannotGrant(t *testing.T) {
 }
 
 func TestExtremeAgyExpiredDecisionDenies(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, rt := realControlWorkspace(t, "SESSION-agy-expired", false)
 	req := permission.Request{Kind: "read", Object: t.TempDir(), Reason: "inspect requested history"}
 	w.permissions.build.pending = map[string]*buildPendingDecision{"expired": {request: req, provider: "agy", deadline: time.Now().Add(-time.Second)}}

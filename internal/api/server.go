@@ -15,7 +15,9 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/centreproc"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
@@ -291,15 +293,32 @@ func (s *Server) handleWithDeadline(next handler, longRun bool) http.HandlerFunc
 	}
 }
 
+// tooLarge refuses a request body of more than limit bytes.
+func tooLarge(limit int) error {
+	what := "it"
+	if limit == maxSessionBody {
+		what, limit = "an attachment", control.MaxAttachmentBytes
+	}
+	return fmt.Errorf("%w: the request is too large: %s has at most %d MiB", model.ErrInvalid, what, limit>>20)
+}
+
 func decode(request *http.Request, target any) error {
-	reader := io.LimitReader(request.Body, maxRequestBody+1)
+	// One byte past the limit is read, so that a longer body is told apart.
+	reader := &io.LimitedReader{R: request.Body, N: maxRequestBody + 1}
 	decoder := json.NewDecoder(reader)
 	decoder.DisallowUnknownFields()
 	if err := decoder.Decode(target); err != nil {
+		if reader.N <= 0 {
+			return tooLarge(maxRequestBody)
+		}
 		return fmt.Errorf("%w: malformed JSON: %v", model.ErrInvalid, err)
 	}
 	var trailing any
-	if err := decoder.Decode(&trailing); err != io.EOF {
+	err := decoder.Decode(&trailing)
+	if reader.N <= 0 {
+		return tooLarge(maxRequestBody)
+	}
+	if err != io.EOF {
 		return fmt.Errorf("%w: trailing JSON", model.ErrInvalid)
 	}
 	return nil
@@ -329,7 +348,7 @@ func errorStatus(err error) (int, string) {
 		return http.StatusBadRequest, "invalid_input"
 	case errors.Is(err, model.ErrNotFound):
 		return http.StatusNotFound, "not_found"
-	case errors.Is(err, model.ErrConflict):
+	case errors.Is(err, model.ErrConflict), errors.Is(err, execution.ErrRunConflict):
 		return http.StatusConflict, "conflict"
 	case errors.Is(err, model.ErrPolicyDenied):
 		return http.StatusForbidden, "policy_denied"

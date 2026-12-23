@@ -11,10 +11,12 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/project"
-	"github.com/Zen1th53/marshal/internal/tmux"
+	"github.com/Zen1th53/marshal/internal/setuphint"
 )
 
 // launchDoctor is the project check the launch gate runs. It is a package
@@ -66,6 +68,9 @@ type launchState struct {
 	// permissionNoted is set once opening's state-folder repair note is in
 	// Activity, so a retried check does not repeat it.
 	permissionNoted bool
+	// coreCopy is the project's first core file that differs from Marshal's
+	// own, as the last check found it.
+	coreCopy *vm.CoreCopy
 }
 
 // OpenBoardAfterSetup lets a newly set-up project reach the Board when
@@ -211,20 +216,26 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 		// Discovery failing is the repository check failing: the project is
 		// not a usable Git repository, so there is nothing else to report.
 		scanWG.Wait()
-		w.finishLaunchCheck([]string{blockLine("repository", "", project.Layout{})}, nil)
+		w.finishLaunchCheck(ctx, []string{blockLine("repository", "", project.Layout{})}, nil)
 		return
 	}
 	w.noteLaunchStep("git")
 
 	// Opening already restored the state folder's permissions; what it
 	// found is said here, since its notice went to a log nobody reads.
+	var changed *vm.CoreCopy
+	if names := app.ChangedCoreCopies(layout.Root); len(names) > 0 {
+		changed = new(vm.CoreCopy(names[0]))
+	}
 	w.launch.mu.Lock()
+	w.launch.coreCopy = changed
 	noted := w.launch.permissionNoted
 	w.launch.permissionNoted = true
 	w.launch.mu.Unlock()
 	if note := w.runtime.StatePermissionNote(); note != "" && !noted {
 		w.RecordActivity(note)
 	}
+	w.sayAutoLocked(ctx)
 	opts := doctor.Options{OnProgress: w.noteDoctorProgress}
 	report := launchDoctor(checkCtx, root, opts)
 	if fixed := launchSafeFix(layout, report); len(fixed) > 0 {
@@ -234,28 +245,34 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 
 	if checkCtx.Err() == context.DeadlineExceeded {
 		scanWG.Wait()
-		w.finishLaunchCheck([]string{"I can't fix this safely: the project check did not finish in 20 seconds. Run marshal doctor, then press r."}, nil)
+		w.finishLaunchCheck(ctx, []string{"I can't fix this safely: the project check did not finish in 20 seconds. Run marshal doctor, then press r."}, nil)
 		return
 	}
 
+	leavePlannerToOwner(report, root)
 	blockers, warnings := launchLines(report, layout)
 	for _, warning := range warnings {
 		w.RecordActivity(warning)
 	}
 	scanWG.Wait()
-	w.finishLaunchCheck(blockers, warnings)
+	w.finishLaunchCheck(ctx, blockers, warnings)
 }
 
 // finishLaunchCheck records the result, moves to the ready or blocked phase,
 // repaints, and runs the pending chat-start callbacks when ready. When ready it
 // first decides the Marshal picker (protocol v2 step 1): if the picker opens,
 // the callbacks are held until confirmPicker releases them.
-func (w *Workspace) finishLaunchCheck(blockers, warnings []string) {
+func (w *Workspace) finishLaunchCheck(ctx context.Context, blockers, warnings []string) {
 	ready := len(blockers) == 0
 	// The launch screen is decided while the opening screen still shows, so
 	// it never pops up over a Home the owner has started typing on: that
-	// decision reads providers and limits and can take seconds.
-	picker := ready && w.decideMarshalPicker(context.Background())
+	// decision reads providers and limits and can take seconds. In the governed
+	// edition it can also wait for the owner's answer about a sign-in, which
+	// ends, unanswered, when the owner leaves: ctx is the window's.
+	picker := ready && w.decideMarshalPicker(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 	w.launch.mu.Lock()
 	w.launch.blockers = blockers
 	w.launch.warnings = warnings
@@ -300,7 +317,10 @@ func (w *Workspace) retryLaunchCheck() {
 	w.launch.phase = launchChecking
 	w.launch.mu.Unlock()
 	w.requestRepaint()
-	w.startBackground(context.Background(), w.runLaunchCheck)
+	w.startBackground(context.Background(), func(ctx context.Context) {
+		w.lookAgainAtEngines(ctx)
+		w.runLaunchCheck(ctx)
+	})
 }
 
 // afterLaunchCheck runs fn once the check is ready: immediately if it already
@@ -421,6 +441,10 @@ func blockLine(name, detail string, layout project.Layout) string {
 		// A corrupt or unreadable state is not something a command restores;
 		// the owner is asked only to capture it for a bug report, untouched.
 		return prefix + "this project's MARSHAL state can't be read. Nothing was changed. Run marshal doctor --json > marshal-doctor.json and send it with a bug report, then press r."
+	case "pack", "runtime_version", "policy":
+		// The doctor names the file and the command that works for what is
+		// wrong with it: marshal init never rewrites a file that is there.
+		return prefix + detail + ", then press r."
 	}
 	if what, command, ok := launchTable(name, layout); ok {
 		return prefix + what + ". Run " + command + ", then press r."
@@ -433,15 +457,9 @@ func blockLine(name, detail string, layout project.Layout) string {
 func launchTable(name string, layout project.Layout) (what, command string, ok bool) {
 	switch name {
 	case "git":
-		return "Git is missing or not working", tmux.InstallCommandFor("git"), true
-	case "tmux":
-		return "tmux is missing or older than 3.3a", tmux.InstallCommandFor("tmux"), true
+		return "Git is missing or not working", setuphint.InstallCommandFor("git"), true
 	case "repository":
 		return "this folder is not a Git repository with a first commit", `git init && git add -A && git commit -m "first commit"`, true
-	case "pack", "runtime_version", "policy":
-		// marshal setup reports an initialized project as ready and will not
-		// rewrite these files, but marshal init regenerates all of them.
-		return "MARSHAL's project files are missing or damaged", "marshal init", true
 	case "permissions":
 		// Never a recursive chmod: the checkpoints' integrity digest covers
 		// each saved file's mode, so one would make every rollback fail.
@@ -467,7 +485,7 @@ func launchTable(name string, layout project.Layout) (what, command string, ok b
 // first letter upper-cased and a full stop, and no check name in front.
 func warnLine(result doctor.Result) string {
 	if result.Name == "bwrap" {
-		return "Workers run without isolation: bubblewrap is missing. Install it with " + tmux.InstallCommandFor("bubblewrap") + "."
+		return "Workers run without isolation: bubblewrap is missing. Install it with " + setuphint.InstallCommandFor("bubblewrap") + "."
 	}
 	detail := strings.TrimSpace(result.Detail)
 	if detail == "" {

@@ -16,7 +16,7 @@ import (
 
 // The Marshal chat (the Codex planner) is launched with the control
 // centre's own CODEX_HOME, the home in use, so its shell sees it. The default clears
-// any value left in the tmux server.
+// any value left in the environment.
 func TestProviderHomeEnvCarriesCodexHomeInUse(t *testing.T) {
 	env := map[string]string{"CODEX_HOME": "/homes/codex-5", "HOME": "/home/owner"}
 	got := providerHomeEnv(func(key string) string { return env[key] })
@@ -29,6 +29,12 @@ func TestProviderHomeEnvCarriesCodexHomeInUse(t *testing.T) {
 	}
 }
 
+// secondCodexHome is another Codex account than the one in use: the account
+// is named only where there are several.
+func secondCodexHome() usage.Quota {
+	return usage.Quota{Provider: "codex", Account: "~/.codex-2", Label: "~/.codex-2"}
+}
+
 // The Board's limits row names the Codex account in use by its home's
 // label, never by an absolute path or an e-mail.
 func TestVitalsNameCodexAccountByHomeLabel(t *testing.T) {
@@ -37,7 +43,7 @@ func TestVitalsNameCodexAccountByHomeLabel(t *testing.T) {
 		Known: true, AsOf: now, From: "codex session log",
 		Windows: []usage.Window{{Label: "wk", LeftPercent: 53, ResetsAt: now.Add(48 * time.Hour)}}}
 	visual := boardVisual{now: now, theme: NewTheme(ThemeNoColor, true, true), vitals: vitalsData{
-		read: true, quotas: []usage.Quota{q}, installed: map[string]bool{"codex": true},
+		read: true, quotas: []usage.Quota{q, secondCodexHome()}, installed: map[string]bool{"codex": true},
 	}}
 	line, _ := visual.vitalsLine(200)
 	text := StripANSI(line)
@@ -74,7 +80,7 @@ func TestCodexVitalsShowLabelInUnknownAndCompactRows(t *testing.T) {
 	now := time.Now()
 	q := usage.Quota{Provider: "codex", Label: "~/.codex-5", Reason: usage.ReasonNotSignedIn}
 	v := boardVisual{now: now, theme: NewTheme(ThemeNoColor, true, true), vitals: vitalsData{
-		read: true, quotas: []usage.Quota{q}, installed: map[string]bool{"codex": true},
+		read: true, quotas: []usage.Quota{q, secondCodexHome()}, installed: map[string]bool{"codex": true},
 	}}
 	for _, width := range []int{200, 60} {
 		line, _ := v.vitalsLine(width)
@@ -130,7 +136,7 @@ func TestCodexSwitchLeavesOldPreflightEvidenceBehind(t *testing.T) {
 	}
 }
 
-func TestTmuxChatUsesSelectedCodexHomeAndKeepsOpaqueBinding(t *testing.T) {
+func TestChatUsesSelectedCodexHomeAndKeepsOpaqueBinding(t *testing.T) {
 	root, homeA, homeB := t.TempDir(), t.TempDir(), t.TempDir()
 	history := filepath.Join(homeA, "sessions", "rollout-chat.jsonl")
 	if err := os.MkdirAll(filepath.Dir(history), 0700); err != nil {

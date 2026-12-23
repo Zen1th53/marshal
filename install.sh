@@ -199,7 +199,7 @@ for manager in brew pacman apt-get apt dnf zypper; do
     fi
 done
 # On macOS Homebrew wins; on Linux a system manager does (Linuxbrew is rare
-# and would install a second tmux beside the system one).
+# and would install a second Git beside the system one).
 if [ "$os" = linux ] && [ "$package_manager" = brew ]; then
     for manager in pacman apt-get apt dnf zypper; do
         if command -v "$manager" >/dev/null 2>&1; then package_manager="$manager"; break; fi
@@ -236,25 +236,6 @@ else
     report_missing git "Marshal works inside Git repositories"
 fi
 
-# tmux 3.3a or newer
-tmux_new_enough() {
-    version=$(tmux -V 2>/dev/null | sed -n 's/^tmux [^0-9]*\([0-9][0-9]*\)\.\([0-9][0-9]*\)\([a-z]\{0,1\}\).*/\1 \2 \3/p')
-    [ -n "$version" ] || return 0 # a build without a version number is assumed current
-    set -- $version
-    [ "$1" -gt 3 ] || { [ "$1" -eq 3 ] && { [ "$2" -gt 3 ] || { [ "$2" -eq 3 ] && [ -n "${3:-}" ]; }; }; }
-}
-tmux_reason="the Marshal TUI runs in it"
-if command -v tmux >/dev/null 2>&1; then
-    if tmux_new_enough; then
-        ok "$(tmux -V)"
-    else
-        warn "$(tmux -V) is too old; Marshal needs 3.3a or newer (Ubuntu 24.04+, Debian 12+, or tmux built from source)"
-        add_todo "upgrade tmux to 3.3a or newer"
-    fi
-else
-    report_missing tmux "$tmux_reason"
-fi
-
 # Coding agents: Marshal leads them, so at least one is needed. They are
 # never installed here; each has its own sign-in.
 agents=""
@@ -263,9 +244,10 @@ for agent in claude codex opencode agy; do
 done
 if [ -n "$agents" ]; then
     ok "Coding agents:$agents"
-    if [ "$agents" = " opencode" ]; then
-        add_todo "OpenCode is worker only. Install Claude Code, Codex or Antigravity to plan."
-    fi
+    case "$agents" in
+        *" claude"*|*" codex"*|*" agy"*) ;;
+        *) add_todo "install Claude Code, Codex or Antigravity to plan; OpenCode only works on tasks" ;;
+    esac
 else
     warn "No coding agent found: install Claude Code (claude), Codex (codex) or Antigravity (agy) to plan"
     add_todo "install a coding agent: Claude Code, Codex or Antigravity"
@@ -291,8 +273,8 @@ if [ -n "$todo" ]; then
     info "${bold}Left to do:${reset}$todo"
 fi
 info ""
-if ! command -v git >/dev/null 2>&1 || ! command -v tmux >/dev/null 2>&1; then
-    warn "Setup incomplete. Install the missing tools above before starting Marshal."
+if ! command -v git >/dev/null 2>&1; then
+    warn "Setup incomplete. Install Git before starting Marshal."
     exit 1
 fi
 info "${bold}Start:${reset}"

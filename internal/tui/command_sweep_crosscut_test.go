@@ -301,16 +301,18 @@ func TestCommandSweepCrosscutPTY(t *testing.T) {
 	s.send("\x1b")
 	// A malformed proxy URL refuses HTTP before any network connection.
 	for _, key := range []struct{ raw, want string }{
-		{"\x1bOP", "Talk to the Marshal: /marshal chat"}, {"\x1bOQ", "Install Codex"},
+		// The answer of /help itself, not words of the header: F2 answers at
+		// once, and a help still on its way would then cover that answer.
+		{"\x1bOP", "/help all lists the full command reference."}, {"\x1bOQ", "Install Codex"},
 		{"\x1bOS", "Run:"},
 		{"\x1b[15~", "Discover models failed"}, {"\x1b[17~", mcpNoFailure}, // F6 shows MCP only on failure
 		{"\x1b[18~", "Install Codex"}, {"\x1b[19~", "Install Claude"},
-		{"\x1b[20~", "OpenCode exited"}, {"\x1b[21~", "This is a dev build"},
-		{"\x1b[24~", "Antigravity exited"},
+		{"\x1b[20~", ""}, {"\x1b[21~", "This is a dev build"},
+		{"\x1b[24~", ""},
 	} {
 		if key.raw == "\x1b[19~" {
 			if _, err := os.Stat(filepath.Join(os.Getenv("PATH"), "claude")); err == nil {
-				key.want = "Claude exited"
+				key.want = ""
 			}
 		}
 		if key.raw == "\x1b[20~" {
@@ -604,6 +606,10 @@ func TestCommandSweepCrosscutDecisions(t *testing.T) {
 		t.Fatal("approved absent amendment")
 	}
 	stubRoleModels(t, w, "claude", "codex")
+	// Two engines are installed: the owner has chosen one.
+	if err := saveDefaultProvider(w.providerRoot(), "claude"); err != nil {
+		t.Fatal(err)
+	}
 	// The spelling guard applies to a single word; additional words are a goal.
 	out, err := w.cmd.Handle(ctx, "/marshal setings please")
 	if editionExtreme {
@@ -686,10 +692,12 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 		// ("not verified"; since 0.9.1 an Auto run's close answers that
 		// delivery needs the owner's Deliver card) or, for a run nothing
 		// drives any more, ends it without delivering and keeps its work on
-		// the integration branch.
+		// the integration branch. That answer is short-lived; the Board's
+		// first line keeps saying how the run ended.
 		if strings.Contains(out, "not verified") || strings.Contains(screen, "not verified") ||
 			strings.Contains(screen, "Auto delivery requires the owner's Deliver card") ||
-			strings.Contains(screen, "Run closed without delivering") {
+			strings.Contains(screen, "Run closed without delivering") ||
+			strings.Contains(screen, "CLOSED · NOT DELIVERED") {
 			found = true
 			break
 		}
@@ -731,7 +739,7 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	// /marshal stop is the one Stop since v0.9.2 ("One Stop, one Continue").
 	settleLaunchScreen()
 	s.sendLine("/marshal stop")
-	s.mustSee(stopWorkAnswer)
+	s.mustSee(nothingRunsAnswer)
 }
 
 func TestCommandSweepCrosscutMarshalFailuresKeepPanel(t *testing.T) {

@@ -5,54 +5,14 @@ package tui
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 )
-
-// realControlWorkspace constructs the real Workspace over a bootstrapped
-// runtime, exactly as the CLI does, for tests that exercise canonical authority
-// behaviour. The variadic parameter is retained for callers; it no longer
-// controls any navigation surface.
-func realControlWorkspace(t *testing.T, sessionID string, _ ...bool) (*Workspace, *app.Runtime) {
-	t.Helper()
-	repo := testgit.New(t)
-	for _, name := range []string{"CAPABILITIES.yaml", "PACK-VERSION.yaml", "RUNTIME-VERSION.yaml"} {
-		data, err := os.ReadFile(filepath.Join("..", "..", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(filepath.Join(repo.Path(), name), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, err := app.Bootstrap(context.Background(), repo.Path()); err != nil {
-		t.Fatalf("bootstrap: %v", err)
-	}
-	runtime, err := app.Open(context.Background(), repo.Path())
-	if err != nil {
-		t.Fatalf("open runtime: %v", err)
-	}
-	t.Cleanup(func() { _ = runtime.Close() })
-	status, err := runtime.Status(context.Background())
-	if err != nil {
-		t.Fatalf("runtime status: %v", err)
-	}
-	ws := NewWorkspace(runtime.Store(), string(status.Project.ID), sessionID)
-	ws.workDir = runtime.ProjectRoot()
-	t.Cleanup(func() { ws.Close(); _ = ws.runtime.Close() })
-	ws.AttachRuntime(runtime, projectid.ID(runtime.ProjectIdentity()))
-	ws.tmuxSession = fixtureTmuxNamespace(t, runtime.ProjectRoot())
-	return ws, runtime
-}
 
 // TestRestoreVerificationRequiresCanonicalProjectIdentity prevents a caller
 // from turning an unattached runtime into a cross-project restore oracle.

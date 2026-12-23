@@ -19,6 +19,7 @@ func WithHost(ctx context.Context, host Host) context.Context {
 	return context.WithValue(ctx, contextKey{}, host)
 }
 func Attach(ctx context.Context, cmd *exec.Cmd) (func(), error) {
+	meterOutput(ctx, cmd)
 	if ctx.Value(contextKey{}) != nil {
 		return nil, fmt.Errorf("worker terminal transport unavailable on this platform")
 	}

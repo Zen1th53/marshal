@@ -19,6 +19,16 @@ import (
 
 type settingsActorKey struct{}
 
+// settingsActor names who a settings change is recorded for. A command given
+// on this machine without an actor is the owner's. An explicit actor, even an
+// empty one, never becomes the owner by default.
+func settingsActor(ctx context.Context) (actor string, explicit bool) {
+	if actor, explicit = ctx.Value(settingsActorKey{}).(string); explicit {
+		return actor, true
+	}
+	return "owner", false
+}
+
 func formatSettingsView(rows []settingscatalog.Row, changes []store.SettingChange) string {
 	var out strings.Builder
 	writeRow := func(r settingscatalog.Row) {
@@ -79,6 +89,12 @@ func formatSettingsView(rows []settingscatalog.Row, changes []store.SettingChang
 	return strings.TrimSpace(out.String())
 }
 
+// The names of the joined rows.
+const (
+	marshalChoiceRow = "marshal model and effort"
+	workerChoiceRow  = " workers: model and effort"
+)
+
 // foldChoiceRows shows a model and its effort as ONE row, the way the Web
 // Board does: <provider>-worker-model with <provider>-worker-effort, and the
 // Marshal's own model with its effort. The row says how to set both. The keys
@@ -116,10 +132,10 @@ func foldChoiceRows(rows []settingscatalog.Row) []settingscatalog.Row {
 		joined.Effective = pair(r.Effective, effort.Effective)
 		joined.Next = pair(firstNonEmpty(r.Next, r.Effective), firstNonEmpty(effort.Next, effort.Effective))
 		if r.Key == settingscatalog.MarshalModelKey {
-			joined.Key = "marshal model and effort"
+			joined.Key = marshalChoiceRow
 			joined.Applies = "next chat start · m picker"
 		} else {
-			joined.Key = strings.TrimSuffix(prefix, "-worker") + " workers: model and effort"
+			joined.Key = strings.TrimSuffix(prefix, "-worker") + workerChoiceRow
 			joined.Applies = "next choice · /model " + strings.TrimSuffix(prefix, "-worker") + " <model> <effort>"
 		}
 		if joined.LockedReason == "" {
@@ -190,36 +206,58 @@ func (w *Workspace) noteProposedSetting(c store.SettingChange) {
 
 func (w *Workspace) firstSettingNotice(id string) bool {
 	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.firstSettingNoticeLocked(id)
+}
+
+func (w *Workspace) firstSettingNoticeLocked(id string) bool {
 	if w.settingNotices == nil {
 		w.settingNotices = map[string]bool{}
 	}
 	if w.settingNotices[id] {
-		w.mu.Unlock()
 		return false
 	}
 	w.settingNotices[id] = true
-	w.mu.Unlock()
 	return true
 }
 
 func (w *Workspace) publishSettingChange(c store.SettingChange) {
-	if !w.firstSettingNotice(c.ID) {
+	w.publishSettingChangeIf(c, nil)
+}
+
+// A Web commit can finish before another writer but publish after it.
+// Check the attachment and claim the mode revision in the same critical
+// section as the cache and chat readiness update. No I/O under mu.
+func (w *Workspace) publishSettingChangeIf(c store.SettingChange, currentLocked func() bool) {
+	w.mu.Lock()
+	if (currentLocked != nil && !currentLocked()) ||
+		(c.Key == "work-mode" && c.Revision <= w.boardSettings.modeRevision) ||
+		!w.firstSettingNoticeLocked(c.ID) {
+		w.mu.Unlock()
 		return
+	}
+	var ready chan struct{}
+	if c.Key == "work-mode" {
+		w.boardSettings.modeRevision = c.Revision
+		ready = w.setWorkModeLocked(c.New)
+	}
+	rt := w.runtime
+	w.mu.Unlock()
+	if ready != nil {
+		w.rebriefWorkMode(c.New, ready)
 	}
 	text := settingChangeNotice(c)
 	w.RecordActivity(hideSettingChangeID(text))
-	if w.runtime != nil {
-		if inbox, err := openMarshalInbox(w.runtime.ProjectRoot()); err == nil {
+	// The host of an attached window follows a mode change and notes it itself.
+	if rt != nil && !(c.Key == "work-mode" && w.attachedWindow()) {
+		if inbox, err := openMarshalInbox(rt.ProjectRoot()); err == nil {
 			if err = inbox.write(text + "\n"); err != nil {
 				w.RecordActivity("Settings notice delivery failed: " + err.Error())
 			}
 		}
 	}
 	if c.Key == "work-mode" {
-		// The work mode is part of the Marshal's briefing: a held chat starts
-		// with it and a live chat restarts with it (workModeChanged), never
-		// told in a message that would read as the owner's own turn.
-		w.workModeChanged(c.New)
+		// The briefing carries the mode. Never send it as an owner turn.
 		return
 	}
 	// Owner commands already have a receipt and the planner can read the
@@ -235,6 +273,9 @@ func readSettingsView(ctx context.Context, st *store.Store, projectID, root stri
 }
 
 func userSettingUsage(key string) (string, bool) {
+	if key == settingscatalog.ConsolePreferenceKey {
+		return "usage: /marshal settings " + key + " " + settingscatalog.ConsolePreferenceReset + " · user · the status line goes back to its default; S changes it", true
+	}
 	for _, r := range settingscatalog.UserRows(settingscatalog.Preferences{}, os.Getenv) {
 		if r.Key == key {
 			values := "on|off"
@@ -247,10 +288,13 @@ func userSettingUsage(key string) (string, bool) {
 			if key == settingscatalog.CodexHomeKey {
 				values = strings.Join(append([]string{settingscatalog.CodexHomeStart}, settingscatalog.CodexHomeLabels()...), "|")
 			}
+			if choices := settingscatalog.AdapterValues(key); choices != nil {
+				values = strings.Join(choices, "|")
+			}
 			if r.Units != "" {
 				values = "number in " + r.Units
 			}
-			return fmt.Sprintf("usage: /marshal settings %s <%s> · user · %s", key, values, r.Applies), true
+			return fmt.Sprintf("usage: /marshal settings %s <%s> · user · %s · %s", key, values, r.Applies, r.Help), true
 		}
 	}
 	return "", false
@@ -303,6 +347,11 @@ func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, act
 		}
 		return w.codexHomeSettingReply(value), nil
 	}
+	if key == settingscatalog.ConsolePreferenceKey && value != settingscatalog.ConsolePreferenceReset {
+		usage, _ := userSettingUsage(key)
+		return "", errors.New(usage)
+	}
+	_, damaged := settingscatalog.ConsolePreferenceFor(p)
 	next, err := settingscatalog.ApplyPreference(path, key, value, actor, p.Revision)
 	if err != nil {
 		return "", err
@@ -313,8 +362,26 @@ func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, act
 		w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: "next crash"})
 		return fmt.Sprintf("%s set to %s.", key, value), nil
 	}
-	w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: "next launch"})
-	return fmt.Sprintf("%s set to %s for the next launch.", key, value), nil
+	if key == settingscatalog.ConsolePreferenceKey {
+		w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: "saved layout", New: "default layout", Actor: c.Actor, At: c.At, Scope: "user", Applies: "now"})
+		if damaged != nil {
+			return "The status line is back to its default. The saved one could not be read; a copy is in " + settingscatalog.DamagedConsolePath(path, p.Revision) + ".", nil
+		}
+		return "The status line is back to its default.", nil
+	}
+	applies, reply := "next launch", "%s set to %s for the next launch."
+	if key == settingscatalog.ReadClaudeLimitsKey {
+		applies, reply = "within a few seconds", "%s set to %s. It applies within a few seconds."
+	}
+	if key == settingscatalog.ClaudeChatServicesKey {
+		applies, reply = settingscatalog.ClaudeChatServicesApplies, "%s set to %s. It applies "+settingscatalog.ClaudeChatServicesApplies+"."
+	}
+	if settingscatalog.AdapterValues(key) != nil {
+		applies, reply = settingscatalog.AdapterApplies, "%s set to %s. It applies "+settingscatalog.AdapterApplies+"."
+		w.adapterStatus.forget()
+	}
+	w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: applies})
+	return fmt.Sprintf(reply, key, value), nil
 }
 
 func (w *Workspace) manualCodexHomeSetting(ctx context.Context) bool {
@@ -351,9 +418,11 @@ func (w *Workspace) applyFileSetting(key, value, actor string) (string, error) {
 	return fmt.Sprintf("%s set to %s for this project.", key, value), nil
 }
 
-// addSessionSettings reads only workspace memory. Saved choices remain visible
+// addSessionSettings reads only workspace memory, and the installed ACP adapters
+// from the disk at most every few seconds. Saved choices remain visible
 // alongside the approved snapshot and current launch state.
 func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
+	w.addAdapterRows(view)
 	w.mu.RLock()
 	panel := w.state.Marshal
 	theme := w.theme
@@ -371,6 +440,9 @@ func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 			if r.Key == "work-mode" {
 				r.Effective = string(runSettings.EffectiveWorkMode())
 				r.LockedReason = marshal.ErrWorkModeLocked.Error()
+				if marshal.AutoLocked() {
+					r.LockedReason = marshal.AutoLockedText
+				}
 				continue
 			}
 			if r.Scope != "project" || r.Applies != "next run" {
@@ -396,11 +468,16 @@ func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 	chat := w.v2LiveChat()
 	if chat.Live {
 		add("current-provider", chat.Provider, "", "launch", "role picker", "chat restart", "")
-		add("current-model", firstNonEmpty(chat.Model, "provider default"), "", "launch", "role picker", "chat restart", "")
-		add("current-effort", firstNonEmpty(chatEffortArg(chat.Args), "provider default"), "", "launch", "role picker", "chat restart", "")
+		model, level, unnamed := chat.Model, chatEffortArg(chat.Args), "provider default"
+		if chat.Hosted {
+			model, level = chat.runs()
+			unnamed = "not known yet"
+		}
+		add("current-model", firstNonEmpty(model, unnamed), "", "launch", "role picker", "chat restart", "")
+		add("current-effort", firstNonEmpty(level, unnamed), "", "launch", "role picker", "chat restart", "")
 	}
 	add("usage-probes", map[bool]string{true: "suppressed; admission usage unknown", false: "enabled"}[os.Getenv("MARSHAL_NO_USAGE_PROBES") != ""], "", "launch", "environment", "this launch", "Unknown usage does not bypass quota.")
-	for _, key := range []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_CHAT_PERMISSION_CONFIG", "MARSHAL_OPENCODE_DB", "MARSHAL_MCP_BINARY", "MARSHAL_MCP_TOKEN", "MARSHAL_PROPOSAL_MCP_CONFIG", "MARSHAL_PROVIDER_PATH_ONLY", "MARSHAL_CODEX_TRUST_PROFILE"} {
+	for _, key := range []string{"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_OPENCODE_DB", "MARSHAL_MCP_BINARY", "MARSHAL_MCP_TOKEN", "MARSHAL_PROPOSAL_MCP_CONFIG", "MARSHAL_PROVIDER_PATH_ONLY", "MARSHAL_CODEX_TRUST_PROFILE"} {
 		value := "not configured"
 		if os.Getenv(key) != "" {
 			value = "configured (redacted)"

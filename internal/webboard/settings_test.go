@@ -27,7 +27,12 @@ type settingsHarness struct {
 
 func freshSettingsStore(t *testing.T) *store.Store {
 	t.Helper()
-	st, err := store.Open(t.Context(), filepath.Join(t.TempDir(), "settings.db"))
+	return settingsStoreAt(t, filepath.Join(t.TempDir(), "settings.db"))
+}
+
+func settingsStoreAt(t *testing.T, path string) *store.Store {
+	t.Helper()
+	st, err := store.Open(t.Context(), path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,6 +77,10 @@ func (h settingsHarness) command(id string) actRequest {
 }
 func (h settingsHarness) send(req actRequest, origin string) *httptest.ResponseRecorder {
 	raw, _ := json.Marshal(req)
+	return h.sendRaw(raw, origin)
+}
+
+func (h settingsHarness) sendRaw(raw []byte, origin string) *httptest.ResponseRecorder {
 	q := httptest.NewRequest(http.MethodPost, "http://"+h.s.addr+"/api/act", bytes.NewReader(raw))
 	q.Header.Set("Origin", origin)
 	q.Header.Set("Content-Type", "application/json")
@@ -385,6 +394,33 @@ func TestIdleSettingsFrameKeepsItsTokens(t *testing.T) {
 	h.s.forgetSettingsToken(claims.Nonce)
 	if third := h.s.settingsForFrame(); third.Capabilities[0].Token == first.Capabilities[0].Token {
 		t.Fatal("a spent token was offered again")
+	}
+}
+
+func TestExpiredConfirmationSaysThatNothingStarted(t *testing.T) {
+	h := newSettingsHarness(t)
+	req := h.preview(t, h.command("00112233445566778899aabbccddeeff"))
+	p := *req.Confirmation
+	p.Expires = time.Now().Unix() - 1
+	h.s.previews[p.Nonce], req.Confirmation = p, &p
+	w := h.send(req, "http://"+h.s.addr)
+	if w.Code != 409 || !bytes.Contains(w.Body.Bytes(), []byte(`"code":"not_started"`)) {
+		t.Fatalf("expired confirmation = %d %s", w.Code, w.Body.String())
+	}
+	if _, err := h.st.WebReceipt(t.Context(), "project", "owner", req.RequestID, ""); err == nil {
+		t.Fatal("an expired confirmation entered the journal")
+	}
+	// Previewed again, the same request goes through once.
+	req = h.preview(t, req)
+	for range 2 {
+		if w := h.send(req, "http://"+h.s.addr); w.Code != 200 {
+			t.Fatal(w.Code, w.Body.String())
+		}
+	}
+	// Another request under its ID can be about one that ran: no such promise.
+	req.Payload.Value = "5"
+	if w := h.send(req, "http://"+h.s.addr); w.Code != 409 || bytes.Contains(w.Body.Bytes(), []byte("not_started")) {
+		t.Fatalf("a request that has a receipt = %d %s", w.Code, w.Body.String())
 	}
 }
 

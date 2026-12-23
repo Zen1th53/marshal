@@ -18,8 +18,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/nativehistory"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
-	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -73,8 +71,6 @@ func nativeArgs(s string) ([]string, error) {
 	return args, nil
 }
 
-type nativeRequestedArgsKey struct{}
-
 func (w *Workspace) runOneShotHelp(ctx context.Context, provider, binary string, args []string) (string, error) {
 	cmdCtx, cancel := context.WithTimeout(ctx, 15*time.Second)
 	defer cancel()
@@ -94,12 +90,7 @@ func (w *Workspace) runOneShotHelp(ctx context.Context, provider, binary string,
 			cmd.Env = append(cmd.Env, "CLAUDE_CONFIG_DIR="+home)
 		}
 	}
-	cleanup, err := workerlaunch.Prepare(cmd)
-	if err != nil {
-		return "", err
-	}
-	defer cleanup()
-	out, err := cmd.CombinedOutput()
+	out, err := workerlaunch.ProbeCombinedOutput(cmd)
 	outStr := strings.TrimSpace(string(out))
 	if outStr == "" && err != nil {
 		return "", fmt.Errorf("%s %s failed: %w", provider, strings.Join(args, " "), err)
@@ -107,44 +98,40 @@ func (w *Workspace) runOneShotHelp(ctx context.Context, provider, binary string,
 	return outStr, nil
 }
 
-// Native mode intentionally uses the operator's real Codex environment. The
-// config-free task harness is a separate workflow with different guarantees.
 func (w *Workspace) runNativeCodex(ctx context.Context, args []string) (string, error) {
 	return w.runNativeAgent(ctx, "codex", args)
 }
 
-func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []string, marshalBrief ...string) (result string, resultErr error) {
-	if len(marshalBrief) > 0 && provider == "opencode" {
+// runNativeAgent opens the Marshal's chat when it is given the Marshal's
+// protocol. Without it the words are the owner's own for this provider.
+func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []string, marshalBrief ...string) (string, error) {
+	if len(marshalBrief) == 0 {
+		return w.openProviderCommand(ctx, provider, args)
+	}
+	return w.openMarshal(ctx, provider, args, marshalBrief[0])
+}
+
+// openMarshal prepares the Marshal's launch and opens its chat.
+func (w *Workspace) openMarshal(ctx context.Context, provider string, args []string, protocol string) (result string, resultErr error) {
+	if provider == "opencode" {
 		return "", marshalNotStarted(provider, errors.New(providerspec.OpenCodeWorkerOnly))
 	}
-	ctx, cancel := context.WithTimeout(ctx, 24*time.Hour)
-	defer cancel()
-	ctx = context.WithValue(ctx, nativeRequestedArgsKey{}, append([]string{}, args...))
 	args = app.NormalizeProviderArgs(provider, args)
-
-	label := "Codex"
-	switch provider {
-	case "claude":
-		label = "Claude"
-	case "opencode":
-		label = "OpenCode"
-	case "antigravity":
-		label = "Antigravity"
-	case "codex":
-	default:
+	if !oneOf(provider, "claude", "codex", "antigravity") {
 		return "", fmt.Errorf("unsupported native provider %q", provider)
 	}
-	if len(marshalBrief) > 0 && w.nativeChatActive() {
+	label := providerDisplayName(provider)
+	root := w.providerRoot()
+	if w.nativeChatActive() {
 		// One Marshal: the native chat already holds the conversation.
-		return "Marshal chat is open in the Board (native). m talks to it.", nil
+		return "The Marshal's conversation is open. " + w.chatOpenHint(), nil
 	}
-	if len(marshalBrief) > 0 && w.executionHost != nil {
+	if w.executionHost != nil {
 		if _, err := w.executionHost.NativeTransport().NativeChat(provider); err == nil {
-			root := w.providerRoot()
 			if !w.manualChatFree(ctx) || loadChatBinding(root).hasProviderPermissions(provider) {
 				return w.launchNativeChat(ctx, provider, root, "", nil, nil, nil, nil)
 			}
-			if err := w.executionHost.NativeTransport().StopNativeChat(); err != nil {
+			if err := w.endHostedChat(w.chosenWorkMode(ctx)); err != nil {
 				return "", err
 			}
 		} else if !errors.Is(err, model.ErrNotFound) {
@@ -152,607 +139,288 @@ func (w *Workspace) runNativeAgent(ctx context.Context, provider string, args []
 		}
 	}
 
-	binaryName := provider
-	if provider == "antigravity" {
-		binaryName = antigravityBinary
-	}
+	binaryName := canonicalNeutralProvider(provider)
 	binary, err := project.FindBinary(binaryName)
 	if err != nil {
 		return "", fmt.Errorf("%w; Install %s and make %s available on PATH, then retry", err, label, binaryName)
 	}
-	dialect := app.ObserveProviderDialect(ctx, provider)
-	if err := dialect.Check(app.ProviderArgOperation(provider, args), true); err != nil {
+	if err := app.ObserveProviderDialect(ctx, provider).Check(app.ProviderArgOperation(provider, args), true); err != nil {
 		return "", err
 	}
-	cleanArgv, refusal, _ := checkNativePassthroughSafety(provider, args)
+	args, refusal, _ := checkNativePassthroughSafety(provider, args)
 	if refusal != "" {
 		return refusal, nil
 	}
-	args = cleanArgv
-	if (w.terminal == nil || !w.terminal.IsTerminal()) && !tmux.IsInsideTmux() {
-		hint := fmt.Sprintf("use /%s exec for batch tasks", provider)
-		if provider == "opencode" || provider == "antigravity" {
-			hint = fmt.Sprintf("open marshal tui in a terminal, then retry /%s", map[string]string{"opencode": "opencode", "antigravity": "agy"}[provider])
-		}
-		return "", fmt.Errorf("native %s requires an interactive terminal; %s", label, hint)
+	// The host runs the chat, so a window without a terminal, as behind the Web
+	// Board, can open it too.
+	if w.executionHost == nil && (w.terminal == nil || !w.terminal.IsTerminal()) {
+		return "", fmt.Errorf("native %s requires an interactive terminal; open marshal tui in a terminal, then retry", label)
 	}
-	if hasHelpFlag(args) {
-		if !providerSubcommandSupportsHelp(provider, args) {
-			sub := ""
-			if len(args) > 1 {
-				sub = " " + args[1]
-			}
-			return fmt.Sprintf("Antigravity plugin%s does not support --help. Use /agy plugin help for usage.", sub), nil
-		}
-		if w.isTmuxActive() {
-			return w.runOneShotHelp(ctx, provider, binary, args)
-		}
+	plannerHome, err := w.plannerCodexHome(ctx, provider, root)
+	if err != nil {
+		return "", marshalNotStarted(provider, err)
 	}
-	root := w.workDir
-	if w.runtime != nil {
-		root = w.runtime.ProjectRoot()
+	watch, err := w.marshalHistoryWatch(provider, root, plannerHome)
+	if err != nil {
+		return "", err
 	}
-	var plannerHome string
-	if len(marshalBrief) > 0 {
-		plannerHome, err = w.plannerCodexHome(ctx, provider, root)
-		if err != nil {
-			return "", marshalNotStarted(provider, err)
-		}
-	}
-	var watch *nativeHistoryWatch
-	if provider == "opencode" {
-		watch = newOpenCodeHistoryWatch(binary, root)
-	} else if provider == "antigravity" {
-		watch, err = newAntigravityHistoryWatch(root)
-		if err != nil {
-			return "", err
-		}
-	} else {
-		historyPath, err := nativehistory.HistoryDir(nativehistory.Provider(provider), root)
-		if err != nil {
-			return "", err
-		}
-		if plannerHome != "" {
-			historyPath = filepath.Join(plannerHome, "sessions")
-		}
-		watch = newNativeHistoryWatch(historyPath, root)
-		watch.claude = provider == "claude"
-	}
-	if w.runtime != nil {
-		w.guardHistoryWatch(watch, provider)
-	}
-	watch.captureTools = true
-	var syncErr error
-	watch.indexPath = filepath.Join(root, statepath.DirName, provider, "history-index.json")
-	if err := watch.loadIndex(); err != nil {
-		syncErr = err
-	}
-	if provider == "opencode" {
-		// Establish a baseline before the child runs. The exit sync then imports
-		// only the session created or updated by this launch, rather than every
-		// historical OpenCode session already present on the machine.
-		if err := watch.primeOpenCode(); err != nil {
-			syncErr = joinNativeSyncError(syncErr, err)
-		}
-	}
-	if provider == "antigravity" {
-		// Establish the baseline and identify the launched conversation so the
-		// direct-TTY path imports this run even if agy has not yet recorded it
-		// in summaries. Sessions confirmed for another project remain skipped.
-		if err := watch.prepareAntigravityDirectLaunch(args); err != nil {
-			syncErr = joinNativeSyncError(syncErr, err)
-		}
-	}
-	imported := 0
-	// peerCapture is the memory capture other providers' live sessions use;
-	// the Marshal's own chat is not captured (nativeMemoryConsume).
-	var peerCapture func(importer.SessionTranscript) error
-	// preferredModel is the /model select model a Marshal chat launch would
-	// take; it is applied where the chat's arguments are built.
+	// preferredModel is the /model select model the launch would take; the
+	// Marshal's own model comes before it (marshalChatLaunchArgs).
 	var preferredModel string
 	if source := w.controlSource(); source != nil {
 		if authority, ok := source.Authority.(*runtimeControlAuthority); ok {
-			if (provider == "codex" && nativeUsesModelPreference(args)) || (provider == "claude" && claudeUsesModelPreference(args)) {
-				var selected string
-				var err error
-				if provider == "claude" {
-					selected, err = authority.SelectedClaudeModel(ctx)
-				} else {
-					selected, err = authority.SelectedCodexModel(ctx)
-				}
-				switch {
-				case err != nil || selected == "":
-				case len(marshalBrief) > 0:
-					// The Marshal chat's model is decided in one place
-					// (marshalChatLaunchArgs): the Marshal's own model
-					// comes before this preference.
-					preferredModel = selected
-				default:
-					args = append([]string{"--model", selected}, args...)
-				}
+			watch.consume = marshalChatMemoryConsume
+			if provider == "codex" && nativeUsesModelPreference(args) {
+				preferredModel, _ = authority.SelectedCodexModel(ctx)
+			} else if provider == "claude" && claudeUsesModelPreference(args) {
+				preferredModel, _ = authority.SelectedClaudeModel(ctx)
 			}
-			watch.consume, peerCapture = w.sessionMemoryConsume(ctx, authority.runtime, len(marshalBrief) > 0, &imported)
 		}
 	}
 	if watch.consume == nil {
 		return "", fmt.Errorf("native %s memory capture requires an attached runtime; open marshal tui in an initialized project (marshal init), then retry", label)
 	}
 
-	// The shared channel. Who joins it and who each agent sees in it are the
-	// operator's decisions, made before the work starts; an unreadable file
-	// means the default, because a missing preference is not a decision.
-	channelCfg, channelProblems := loadChannelConfig(root)
-
-	chStream, streamErr := openStream(root)
-	if streamErr != nil {
-		syncErr = joinNativeSyncError(syncErr, fmt.Errorf("open channel: %w", streamErr))
-	}
-
-	// Drop what this session does into the channel as it happens. One entry,
-	// whoever ends up reading it: the readers filter when they read, so nothing
-	// here depends on who is running.
-	captureTranscript := watch.consume
-	if chStream != nil && channelCfg.joins(provider) {
-		own := captureTranscript
-		watch.consume = func(tr importer.SessionTranscript) error {
-			if err := own(tr); err != nil {
-				return err
-			}
-			return publishNativeTranscript(chStream, provider, tr)
+	// The shared channel: what this chat does goes into it as it happens, and
+	// what the others did while it was closed is rendered before it starts. An
+	// unreadable file means the default, because a missing preference is not a
+	// decision.
+	peers, _ := loadChannelConfig(root)
+	if stream, err := openStream(root); err != nil {
+		w.logTUIError("open the channel", err)
+	} else {
+		if peers.joins(provider) {
+			watch.consume = func(tr importer.SessionTranscript) error { return publishNativeTranscript(stream, provider, tr) }
+		}
+		if err := drainInbox(root, provider, stream); err != nil {
+			w.logTUIError("read the channel", err)
 		}
 	}
 
-	// This agent's own view of the channel, and the cursor saying how far it
-	// has already looked.
-	view, viewErr := openInboxView(root, provider, true)
-	if viewErr != nil {
-		syncErr = joinNativeSyncError(syncErr, fmt.Errorf("open channel view: %w", viewErr))
-	}
-	positions, cursorErr := loadCursors(root)
-	if cursorErr != nil {
-		syncErr = joinNativeSyncError(syncErr, cursorErr)
-	}
-	// Render whatever flowed past while this agent was closed, before it starts
-	// work. This is the difference between joining a conversation and being
-	// handed a summary of one.
-	drainChannel := func() {
-		if chStream == nil || view == nil {
-			return
-		}
-		entries, err := chStream.since(positions[provider])
-		if err != nil {
-			syncErr = joinNativeSyncError(syncErr, err)
-			return
-		}
-		if len(entries) == 0 {
-			return
-		}
-		if err := refreshInboxView(root, view, chStream); err != nil {
-			syncErr = joinNativeSyncError(syncErr, err)
-			return
-		}
-		positions[provider] = entries[len(entries)-1].Seq
-		if err := saveCursors(root, positions); err != nil {
-			syncErr = joinNativeSyncError(syncErr, err)
-		}
-	}
-	drainChannel()
-
-	// Watch the other agents that capture live, so their work reaches the
-	// channel while they run. This also covers an agent running outside
-	// MARSHAL, which drops nothing in of its own.
-	var peers []*nativeHistoryWatch
-	if chStream != nil {
-		for _, peer := range knownProviders {
-			if peer == provider || !channelCfg.joins(peer) || !capturesLive(peer) {
-				continue
-			}
-			pw, err := newPeerHistoryWatch(peer, root)
-			if err != nil {
-				syncErr = joinNativeSyncError(syncErr, err)
-				continue
-			}
-			if w.runtime != nil {
-				w.guardHistoryWatch(pw, peer)
-			}
-			pw.captureTools = true
-			// A separate index: two MARSHAL sessions watching the same provider
-			// must not fight over one file, and this watcher's progress is not
-			// that provider's own import progress.
-			pw.indexPath = filepath.Join(root, statepath.DirName, provider, "peer-"+peer+"-index.json")
-			if err := pw.loadIndex(); err != nil {
-				syncErr = joinNativeSyncError(syncErr, err)
-			}
-			// Baseline the first run against what is already on disk. Without
-			// this a fresh index means the first poll drops the project's whole
-			// history into the channel — hundreds of messages, all of them
-			// already in durable memory and already summarised in the briefing —
-			// and every reader's view fills with them. The channel is for work
-			// happening now; the backlog it carries is the backlog it collected,
-			// not one replayed into it at startup.
-			if pw.indexEmpty() {
-				real := pw.consume
-				pw.consume = func(importer.SessionTranscript) error { return nil }
-				if err := pw.sync(); err != nil {
-					syncErr = joinNativeSyncError(syncErr, err)
-				}
-				pw.consume = real
-			}
-			peerName := peer
-			primary := captureTranscript
-			if peerCapture != nil {
-				primary = peerCapture
-			}
-			pw.consume = func(tr importer.SessionTranscript) error {
-				if err := primary(tr); err != nil {
-					return err
-				}
-				return publishNativeTranscript(chStream, peerName, tr)
-			}
-			peers = append(peers, pw)
-		}
-	}
-
-	// Hand this agent what the other providers already did here. A failure to
-	// compile or deliver the briefing is reported but never blocks the session:
-	// an agent with no briefing is the previous behaviour, not a broken one.
-	var briefingNotes []string
-	for _, problem := range channelProblems {
-		briefingNotes = append(briefingNotes, "live-peers: "+problem)
-	}
 	// A provider that reads instructions from files gets a directory of
-	// MARSHAL's own for this launch, created only when a briefing needs it and
-	// removed when the session ends.
+	// MARSHAL's own for this launch.
 	var dir *briefingDir
+	opened := false
 	defer func() {
-		if !w.isTmuxActive() {
+		if !opened {
 			dir.remove()
 		}
 	}()
-	deliver := func(briefing string, channel injectChannel) (string, error) {
+	deliver := func(briefing string, channel injectChannel) error {
 		if channel != injectMarshalDir {
-			updated, note, err := applyBriefing(provider, root, args, briefing, channel)
+			updated, _, err := applyBriefing(provider, root, args, briefing, channel)
 			if err == nil {
 				args = updated
 			}
-			return note, err
+			return err
 		}
 		if dir == nil {
-			created, err := newBriefingDir(root, provider)
-			if err != nil {
-				return "", err
+			if dir, err = newBriefingDir(root, provider); err != nil {
+				dir = nil
+				return err
 			}
-			dir = created
 		}
-		return dir.add(briefing)
+		_, err := dir.add(briefing)
+		return err
 	}
-	channel, fallbackNote := resolveInjectChannel(provider, loadInjectChannel(root))
-	if fallbackNote != "" {
-		briefingNotes = append(briefingNotes, fallbackNote)
-	}
+	channel, _ := resolveInjectChannel(provider, loadInjectChannel(root))
 	// Briefings no longer go into the project's AGENTS.md or CLAUDE.md unless
 	// the person chose that channel, so a block an earlier version left there
 	// is removed rather than going stale in their repository.
 	if channel != injectProjectDoc {
-		if cleared, err := clearProjectDocBlock(root); err != nil {
-			briefingNotes = append(briefingNotes, "Old MARSHAL memory block not removed: "+err.Error())
-		} else if cleared > 0 {
-			briefingNotes = append(briefingNotes, "Removed MARSHAL's old memory block from the project documents.")
+		if _, err := clearProjectDocBlock(root); err != nil {
+			w.logTUIError("remove the old memory block", err)
 		}
 	}
 	if channel != injectOff {
-		inboxNote := inboxBriefingNote(root, provider)
-		if len(marshalBrief) > 0 {
-			inboxNote += marshalInboxBriefingNote()
-		} else {
-			inboxNote += plainSessionBriefingNote(provider)
-		}
+		inboxNote := inboxBriefingNote(root, provider) + marshalInboxBriefingNote()
 		briefing, err := w.crossAgentBriefing(ctx, provider)
 		switch {
 		case err != nil:
-			briefingNotes = append(briefingNotes, "Cross-agent briefing unavailable: "+err.Error())
 		case strings.TrimSpace(briefing) == "":
-			// Nothing to summarize yet, but another agent may still start while
-			// this one runs, so the inbox pointer is delivered on its own.
-			if _, err := deliver(briefingHeader+inboxNote, channel); err != nil {
-				briefingNotes = append(briefingNotes, "Live inbox pointer not delivered: "+err.Error())
-			} else {
-				briefingNotes = append(briefingNotes,
-					"No other provider has recorded work here yet; live updates will arrive in this session's inbox.")
-			}
+			err = deliver(briefingHeader+inboxNote, channel)
 		case channel == injectPrompt && hasOperatorPrompt(args):
-			briefingNotes = append(briefingNotes, "Cross-agent briefing skipped: this session already carries its own prompt.")
 		default:
-			// The agent only benefits from the inbox if the briefing says it
-			// exists, so the pointer travels with the snapshot it will go stale
-			// against.
-			briefing += inboxNote
-			if note, err := deliver(briefing, channel); err != nil {
-				briefingNotes = append(briefingNotes, "Cross-agent briefing not delivered: "+err.Error())
-			} else {
-				briefingNotes = append(briefingNotes, note)
-			}
+			err = deliver(briefing+inboxNote, channel)
+		}
+		if err != nil {
+			// A chat with no briefing is not a broken one.
+			w.logTUIError("brief the Marshal", err)
 		}
 	}
-	if len(marshalBrief) > 0 {
-		args, err = w.marshalChatLaunchArgs(ctx, provider, root, args, preferredModel)
-		if err != nil {
-			return "", marshalNotStarted(provider, err)
-		}
-		// The protocol is mandatory and must never become a conversation turn.
-		if hiddenChannel(provider) == injectOff || strings.TrimSpace(marshalBrief[0]) == "" {
-			return "", marshalNotStarted(provider, fmt.Errorf("%s has no hidden instruction channel", label))
-		}
-		if err := scrubMarshalInboxes(root); err != nil {
-			return "", marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
-		}
-		resume, _ := loadChatBinding(root).plannerSessionFor(provider, root, plannerHome, w.marshalChatPolicy(ctx))
-		continuity := w.marshalContinuityBriefing(root, marshalBrief[0]) + chatHandoffBlock(root, provider, resume == "")
-		note, err := deliver(continuity, hiddenChannel(provider))
-		if err != nil {
-			return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
-		}
-		briefingNotes = append(briefingNotes, note)
-		// No opening turn is appended: the chat opens empty and waits for
-		// the person.
-		if args, err = w.confineWorkspaceMarshalChat(ctx, provider, root, args); err != nil {
-			return "", marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
-		}
-		if provider == "codex" && codexConfigOverrides(args, codexPlannerSandboxConfig) {
-			watch.codexAdditionalCWD = statepath.Path(watch.root, "marshal")
-		}
-		// MARSHAL's private state is read through its tools only
-		// (marshal_state_guard.go), whatever the execution rights.
-		args = denyMarshalStateFiles(provider, args)
-		args = marshalStatesHookArgs(provider, root, args)
-		args = marshalChatViewArgs(provider, root, args)
-		args = marshalChatUpdateArgs(provider, root, args)
+	if args, err = w.marshalChatLaunchArgs(ctx, provider, root, args, preferredModel); err != nil {
+		return "", marshalNotStarted(provider, err)
 	}
-	args, briefingEnv, err := dir.launch(args)
-	briefingEnv = plannerCodexEnv(briefingEnv, plannerHome)
+	// The protocol is mandatory and must never become a conversation turn.
+	if hiddenChannel(provider) == injectOff || strings.TrimSpace(protocol) == "" {
+		return "", marshalNotStarted(provider, fmt.Errorf("%s has no hidden instruction channel", label))
+	}
+	if err := scrubMarshalInboxes(root); err != nil {
+		return "", marshalNotStarted(provider, fmt.Errorf("retained briefing cleanup failed: %w", err))
+	}
+	resume, _ := loadChatBinding(root).plannerSessionFor(provider, root, plannerHome, w.marshalChatPolicy(ctx))
+	if err := deliver(w.marshalContinuityBriefing(root, protocol)+w.chatHandoff(ctx, root, provider, resume == ""), hiddenChannel(provider)); err != nil {
+		return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", err))
+	}
+	// No opening turn is appended: the chat opens empty and waits for the
+	// person.
+	if args, err = w.confineWorkspaceMarshalChat(ctx, provider, root, args); err != nil {
+		return "", marshalNotStarted(provider, fmt.Errorf("read-only launch settings failed: %w", err))
+	}
+	if provider == "codex" && codexConfigOverrides(args, codexPlannerSandboxConfig) {
+		watch.codexAdditionalCWD = statepath.Path(watch.root, "marshal")
+	}
+	// MARSHAL's private state is read through its tools only
+	// (marshal_state_guard.go), whatever the execution rights.
+	args = denyMarshalStateFiles(provider, args)
+	args = marshalStatesHookArgs(provider, root, args)
+	args = marshalChatViewArgs(provider, root, args)
+	args = marshalChatUpdateArgs(provider, root, args)
+	args, env, err := dir.launch(args)
 	if err != nil {
-		if len(marshalBrief) > 0 {
-			return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", redactedCause{err}))
-		}
-		return "", fmt.Errorf("Session not started: hidden instruction delivery failed: %s", RedactContent(err.Error(), nil))
+		return "", marshalNotStarted(provider, fmt.Errorf("hidden instruction delivery failed: %w", redactedCause{err}))
 	}
-	if len(marshalBrief) > 0 {
-		// A free Manual chat keeps the owner's own Codex approval and
-		// sandbox settings (freeManualChatArgs).
-		own := w.manualChatFree(ctx) && !marshalChatArgsConfined(provider, args)
-		args, briefingEnv, dir, err = configureMarshalMCPWith(provider, root, args, briefingEnv, dir, "marshal", "", own)
-		if err == nil && w.isTmuxActive() {
-			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(ctx, provider, root, args, briefingEnv, dir)
-		}
-		if err != nil {
-			if dir != nil {
-				dir.remove()
-			}
-			return "", w.marshalMCPLaunchFailed(ctx, provider, err)
-		}
+	env = plannerCodexEnv(env, plannerHome)
+	// A free Manual chat keeps the owner's own Codex approval and sandbox
+	// settings (freeManualChatArgs).
+	own := w.manualChatFree(ctx) && !marshalChatArgsConfined(provider, args)
+	if args, env, dir, err = configureMarshalMCPWith(provider, root, args, env, dir, "marshal", "", own); err == nil {
+		args, env, dir, err = w.prepareMarshalChatMCP(ctx, provider, root, args, env, dir)
 	}
-	if len(marshalBrief) == 0 {
-		args, briefingEnv, dir, err = configureMarshalMCP(provider, root, args, briefingEnv, dir, "session", w.sessionID)
-		if err != nil {
-			if dir != nil {
-				dir.remove()
-			}
-			return "", fmt.Errorf("session MCP configuration: %w", err)
-		}
-	}
-	if provider == "opencode" {
-		// OpenCode's TUI takes no --model: the model and the subagent
-		// refusal go in its per-launch config (openCodeLaunchEnv).
-		briefingEnv, err = w.openCodeSessionEnv(ctx, briefingEnv, argsNameModel(args), len(marshalBrief) > 0)
-		args = openCodeOwnServerArgs(ctx, binary, args)
-		if err != nil {
-			if dir != nil {
-				dir.remove()
-			}
-			return "", fmt.Errorf("OpenCode launch configuration: %w", err)
-		}
-	}
-
-	if len(marshalBrief) > 0 && w.nativeChatWanted() {
-		if !w.isTmuxActive() {
-			args, briefingEnv, dir, err = w.prepareMarshalChatMCP(ctx, provider, root, args, briefingEnv, dir)
-			if err != nil {
-				dir.remove()
-				dir = nil
-				return "", w.marshalMCPLaunchFailed(ctx, provider, err)
-			}
-		}
-		out, err := w.launchNativeChat(ctx, provider, root, binary, args, briefingEnv, dir, watch)
-		if err == nil {
-			// The native chat owns the briefing directory now.
-			dir = nil
-			return out, nil
-		}
-		if !w.isTmuxActive() && !errors.Is(err, chattransport.ErrUnqualified) {
-			return "", err
-		}
-		// Startup failed before any owner message was sent. Use visible paste fallback.
-		fallback := "provider terminal fallback"
-		if w.isTmuxActive() {
-			fallback = "tmux paste fallback"
-		}
-		w.RecordActivity("Structured chat unavailable; transport: " + fallback + ": " + err.Error())
-	}
-	if w.isTmuxActive() {
-		isChat := len(marshalBrief) > 0
-		if !isChat && watch != nil && watch.consume != nil {
-			prevConsume := watch.consume
-			watch.consume = func(tr importer.SessionTranscript) error {
-				if tr.SessionID != "" {
-					w.tmuxMu.Lock()
-					if a := w.tmuxActiveWins[provider]; a != nil {
-						a.sessionID = tr.SessionID
-					}
-					w.tmuxMu.Unlock()
-				}
-				return prevConsume(tr)
-			}
-		}
-		// This entry point serves operator commands, startup sessions and conversation selection.
-		// Runtime-dispatched workers instead enter tmuxTaskDriver.Launch.
-		return w.runNativeAgentInTmux(ctx, nativeLaunchOperator, provider, label, root, binary, args, briefingEnv, dir, watch, peers, chStream, view, briefingNotes, isChat)
-	}
-
-	if len(marshalBrief) > 0 {
-		args, err = w.prepareUnleasedNativePlanningLaunch(ctx, provider, root, args, dir)
-		if err != nil {
-			return "", err
-		}
-		args, briefingEnv, dir, err = attachCodexMarshalRelay(provider, root, args, briefingEnv, dir)
-		if err != nil {
-			return "", marshalNotStarted(provider, err)
-		}
-	}
-	// Direct TTY takeover runs the same provider-auth preflight as the tmux
-	// path. An unsigned-in provider refuses before MARSHAL surrenders the
-	// terminal, so the operator sees the "not signed in" message instead of a
-	// provider login prompt MARSHAL cannot watch: the child owns the terminal
-	// directly, so there is no captured pane output to inspect on exit.
-	var operatorArgs []string
-	if original, ok := ctx.Value(nativeRequestedArgsKey{}).([]string); ok {
-		operatorArgs = original
-	}
-	if !shouldSkipAuthPreflight(operatorArgs, args) {
-		if err := w.preflightProviderAuth(ctx, provider, binary, briefingEnv); err != nil {
-			return "", err
-		}
-		dir = w.denyRootToCodex(provider, root, args, briefingEnv, dir)
-	}
-
-	resume := w.SuspendTerminal()
-	defer resume()
-	// The Marshal model takes a moment to start under its briefing. Show the
-	// MARSHAL wordmark while it does, so the person sees MARSHAL taking the
-	// helm rather than a pause. It plays only for the Marshal launch, which is
-	// the one that carries a briefing.
-	if len(marshalBrief) > 0 {
-		animate := w.theme.AnimationEnabled && w.terminal != nil && w.terminal.IsTerminal()
-		playMarshalSplash(os.Stdout, w.theme, animate)
-		// The Marshal is presented as MARSHAL, never as the model behind it, so
-		// this line does not name the provider the way a plain native session
-		// does.
-		fmt.Fprintln(os.Stdout, "MARSHAL · the Marshal is planning with you · conversation and tool calls become candidates for operator memory review · exit to return to MARSHAL")
-	} else {
-		fmt.Fprintf(os.Stdout, "MARSHAL · native %s · conversation and tool calls become candidates for operator memory review · exit to return to MARSHAL\n", label)
-	}
-	for _, note := range briefingNotes {
-		if note != "" {
-			fmt.Fprintf(os.Stdout, "MARSHAL · %s\n", RedactContent(note, nil))
-		}
-	}
-	// Published on every pass so a long session shows capture working rather
-	// than only reporting once it is over.
-	publishStatus := func() {
-		status := liveStatus{Imported: imported, Delivered: view.Count(), LastSync: time.Now().UTC()}
-		if syncErr != nil {
-			status.Error = syncErr.Error()
-		}
-		// A status file that cannot be written is not worth failing a session
-		// over, and the session's own result already reports capture errors.
-		_ = writeLiveStatus(root, provider, status)
-	}
-	publishStatus()
-
-	launch := model.CommandSpec{Path: binary, Args: args}
-	if len(marshalBrief) > 0 {
-		launch, err = confineMarshalLaunch(ctx, provider, root, w.marshalChatPolicy(ctx), binary, args)
-		if err != nil {
-			return "", marshalNotStarted(provider, err)
-		}
-	}
-	cmd := exec.CommandContext(ctx, launch.Path, launch.Args...)
-	cmd.WaitDelay = 100 * time.Millisecond
-	cmd.Dir = root
-	cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr
-	cmd.Env = append(workerenv.Host(os.Environ()), briefingEnv...)
-	cleanup, err := workerlaunch.Start(cmd)
 	if err != nil {
-		return "", fmt.Errorf("start native %s: %w", label, err)
+		return "", w.marshalMCPLaunchFailed(ctx, provider, err)
 	}
-	w.nativeProvider = provider
-	done := make(chan error, 1)
-	go func() {
-		err := cmd.Wait()
-		cleanup()
-		done <- err
-	}()
-	ticker := time.NewTicker(2 * time.Second)
-	defer ticker.Stop()
-	for {
-		select {
-		case runErr := <-done:
-			if runErr == nil && isAuthLoginSubcommand(operatorArgs) {
-				w.providerSignInCompleted(provider)
-			}
-			if err := watch.sync(); err != nil {
-				syncErr = err
-			}
-			for _, pw := range peers {
-				if err := pw.sync(); err != nil {
-					syncErr = joinNativeSyncError(syncErr, err)
-				}
-			}
-			drainChannel()
-			publishStatus()
-			// The command is what the operator types, which for agy is not
-			// the provider's long name.
-			command := provider
-			if provider == "antigravity" {
-				command = antigravityBinary
-			}
-			result := fmt.Sprintf("%s exited. %d message(s) proposed for operator memory review.\n/%s continue resumes; /%s new starts a new session.", label, imported, command, command)
-			if delivered := view.Count(); delivered > 0 {
-				result += fmt.Sprintf("\n%d channel entr%s from other agents were shown to this session.", delivered, plural(delivered, "y", "ies"))
-			}
-			for _, note := range briefingNotes {
-				if note != "" {
-					result += "\n" + note
-				}
-			}
-			if syncErr != nil {
-				result += "\nMemory capture incomplete:\n" + syncErr.Error()
-			}
-			return result, runErr
-		case <-ticker.C:
-			if len(marshalBrief) > 0 {
-				w.observeMarshalProposalFiles(root)
-			}
-			// OpenCode's public history API is a CLI export backed by the same
-			// database the child is using. Export once the child exits; polling it
-			// here can delay interactive input and contend with the live session.
-			// Antigravity is different: its conversation databases are read
-			// read-only and SQLite serves readers under WAL, so polling them costs
-			// the running child nothing.
-			if capturesLive(provider) {
-				if _, err := watch.syncLive(ctx, ""); err != nil {
-					syncErr = err
-				}
-			}
-			for _, pw := range peers {
-				if _, err := pw.syncLive(ctx, ""); err != nil {
-					syncErr = joinNativeSyncError(syncErr, err)
-				}
-			}
-			drainChannel()
-			publishStatus()
-		}
-	}
+	// The Marshal's chat is drawn by Marshal or not at all: no window and no
+	// terminal of the provider's own opens in its place.
+	out, err := w.launchNativeChat(ctx, provider, root, binary, args, env, dir, watch)
+	opened = err == nil // the chat owns the briefing directory now
+	return out, err
 }
 
-// sessionMemoryConsume is the memory capture of a native launch: own for the
-// launched session's history, peer for other providers' live sessions. The
-// Marshal's own chat (marshalChat) is not captured (marshalChatMemoryConsume).
-func (w *Workspace) sessionMemoryConsume(ctx context.Context, rt *app.Runtime, marshalChat bool, imported *int) (own, peer func(importer.SessionTranscript) error) {
-	peer = w.nativeMemoryConsume(ctx, rt, imported)
-	if marshalChat {
-		return marshalChatMemoryConsume, peer
+// marshalHistoryWatch follows the history that the provider keeps of the
+// Marshal's chat.
+func (w *Workspace) marshalHistoryWatch(provider, root, plannerHome string) (*nativeHistoryWatch, error) {
+	var watch *nativeHistoryWatch
+	if provider == "antigravity" {
+		var err error
+		if watch, err = newAntigravityHistoryWatch(root); err != nil {
+			return nil, err
+		}
+	} else {
+		history, err := nativehistory.HistoryDir(nativehistory.Provider(provider), root)
+		if err != nil {
+			return nil, err
+		}
+		if plannerHome != "" {
+			history = filepath.Join(plannerHome, "sessions")
+		}
+		watch = newNativeHistoryWatch(history, root)
+		watch.claude = provider == "claude"
 	}
-	return peer, peer
+	if w.runtime != nil {
+		w.guardHistoryWatch(watch, provider)
+	}
+	watch.captureTools = true
+	watch.indexPath = filepath.Join(root, statepath.DirName, provider, "history-index.json")
+	if err := watch.loadIndex(); err != nil {
+		w.logTUIError("read the history index", err)
+	}
+	if provider == "antigravity" {
+		if err := watch.prepareAntigravityDirectLaunch(nil); err != nil {
+			w.logTUIError("prepare the history", err)
+		}
+	}
+	return watch, nil
+}
+
+// drainInbox renders what flowed past in the channel while this agent was
+// closed, and moves its place in it.
+func drainInbox(root, provider string, stream *stream) error {
+	view, err := openInboxView(root, provider, true)
+	if err != nil {
+		return err
+	}
+	positions, err := loadCursors(root)
+	if err != nil {
+		return err
+	}
+	entries, err := stream.since(positions[provider])
+	if err != nil || len(entries) == 0 {
+		return err
+	}
+	if err := refreshInboxView(root, view, stream); err != nil {
+		return err
+	}
+	positions[provider] = entries[len(entries)-1].Seq
+	return saveCursors(root, positions)
+}
+
+// StopAllWorkers stops every worker and never the Marshal, its chat or a
+// conversation of the owner's own.
+func (w *Workspace) StopAllWorkers(ctx context.Context) string {
+	w.cancelGovernedDispatches()
+	w.governedDispatchWG.Wait()
+	workers := w.liveWorkers()
+	if len(workers) == 0 {
+		return "No active worker sessions to stop. MARSHAL remains active."
+	}
+	if !w.stopsWorkers() {
+		return "The workers belong to the Marshal in another terminal; stop them there."
+	}
+	if err := w.stopWorkers(ctx, workers); err != nil {
+		return "Some workers could not be stopped: " + err.Error()
+	}
+	var names []string
+	for _, l := range workers {
+		names = append(names, l.Label)
+	}
+	return fmt.Sprintf("Stopped all worker sessions (%s). MARSHAL remains active.", strings.Join(names, ", "))
+}
+
+const viewUsage = "Usage: /view [console | board | classic | chat | worker | show <claude|codex|opencode|agy|chat|marshal> | hide | takeover]"
+
+// handleViewCommand implements the /view command family. All views are drawn by
+// this terminal itself.
+func (w *Workspace) handleViewCommand(ctx context.Context, args []string) (string, error) {
+	if len(args) == 0 {
+		return viewUsage, nil
+	}
+	sub, rest := strings.ToLower(args[0]), args[1:]
+	switch sub {
+	case "chat":
+		return w.handleViewChat(ctx, rest)
+	case "console", "board", "classic":
+		if len(rest) == 0 {
+			return w.selectTerminalView(ctx, sub)
+		}
+	case "focus", "marshal", "hide", "others":
+		w.hideHandSession()
+		return "View: showing MARSHAL.", nil
+	case "side-by-side", "split", "follow", "follow-active", "readonly", "view-only":
+		return "/view " + sub + " belonged to windows of the providers, which Marshal no longer opens. Workers and their output are in the Board; /takeover <worker> goes on with one yourself.", nil
+	case "worker", "active":
+		if len(w.liveWorkers()) == 0 {
+			return "No worker is running.", nil
+		}
+		return "Workers are in the Board: choose one there to read its output. /takeover <worker> stops it and goes on with it yourself.", nil
+	case "show":
+		if len(rest) == 0 {
+			return viewUsage, nil
+		}
+		switch target := strings.ToLower(rest[0]); target {
+		case "marshal":
+			w.hideHandSession()
+			return "View: showing MARSHAL.", nil
+		case "chat":
+			w.hideHandSession()
+			return w.handleViewChat(ctx, nil)
+		case "codex", "claude", "opencode", "agy", "antigravity":
+			return w.openHandSession(ctx, target, handOpen{})
+		}
+	case "takeover":
+		return w.handleTakeoverCommand(ctx, rest...)
+	}
+	return viewUsage, nil
 }
 
 // nativeMemoryConsume is a native session's history capture: each transcript
@@ -944,7 +612,6 @@ func (w *Workspace) marshalChatLaunchArgs(ctx context.Context, provider, root st
 }
 
 type nativeHistoryWatch struct {
-	live       nativehistory.LiveScan
 	authorized func(string) bool
 	chatFile   func(string) bool
 	claude     bool
@@ -985,18 +652,6 @@ func newNativeHistoryWatch(dir, root string) *nativeHistoryWatch {
 		root = resolved
 	}
 	return &nativeHistoryWatch{dir: dir, root: filepath.Clean(root), seen: make(map[string]string), resume: nativehistory.NewResume()}
-}
-
-func (w *nativeHistoryWatch) syncLive(ctx context.Context, bound string) (bool, error) {
-	capture, err := w.sharedCapture()
-	if err != nil {
-		return false, err
-	}
-	ran, err := capture.SyncLive(ctx, &w.live, bound)
-	if ran {
-		w.indexSaved, w.indexDirty = capture.IndexState()
-	}
-	return ran, err
 }
 
 func (w *nativeHistoryWatch) sync() error {
@@ -1043,34 +698,14 @@ func (w *nativeHistoryWatch) loadIndex() error {
 	return nil
 }
 
-// newPeerHistoryWatch builds a watcher for another agent's history.
-//
-// Each provider keeps its history its own way, and the watcher has to be built
-// for the one it is reading: Claude and Codex write files under a directory,
-// Antigravity keeps a SQLite database per conversation. A provider that cannot
-// be read while it runs has no peer watcher at all — its work reaches the
-// channel when its own session ends.
-func newPeerHistoryWatch(peer, root string) (*nativeHistoryWatch, error) {
-	if !capturesLive(peer) {
-		return nil, fmt.Errorf("%s is not read while it runs", peer)
-	}
-	switch peer {
-	case "antigravity":
-		return newAntigravityHistoryWatch(root)
-	case "opencode":
-		dbPath, err := openCodeDBPath()
-		if err != nil {
-			return nil, err
+// chatExitReason says why a chat ended, from the last line its CLI wrote.
+func chatExitReason(provider, paneText string, exitCode int) string {
+	reason := fmt.Sprintf("Marshal chat failed (exit %d)", exitCode)
+	if line := chattransport.LastDiagnosticLine(paneText); line != "" {
+		if refusal := app.EngineBoundaryRefusal(provider, line, ""); refusal != "" {
+			return "The Marshal chat could not start: " + refusal
 		}
-		watch := newNativeHistoryWatch(filepath.Dir(dbPath), root)
-		watch.openCodeDB = dbPath
-		return watch, nil
+		reason += ": " + line
 	}
-	dir, err := providerHistoryDir(peer, root)
-	if err != nil {
-		return nil, err
-	}
-	watch := newNativeHistoryWatch(dir, root)
-	watch.claude = peer == "claude"
-	return watch, nil
+	return reason
 }

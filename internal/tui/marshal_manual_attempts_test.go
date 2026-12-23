@@ -34,7 +34,8 @@ func waitManualAttempt(t *testing.T, w *Workspace, run, request, outcome string)
 	defer tick.Stop()
 	for {
 		for _, a := range w.manualAttempts(t.Context(), run) {
-			if a.RequestID == request && a.Outcome == outcome {
+			// A stop is noted before it has settled. No outcome asks for a running attempt.
+			if a.RequestID == request && a.Outcome == outcome && (outcome == "" || !a.Finished.IsZero()) {
 				return a
 			}
 		}
@@ -285,7 +286,7 @@ func TestReleaseBoardShowsCompletedReviewVerdict(t *testing.T) {
 	}
 	w.marshalPublish(w.marshalSession(), runID, newMarshalPanel(runID, "codex", run, ""))
 	b := w.boardV2()
-	if got := b.NowLine.FromYou; strings.Contains(got, "optional") || got != "docs: check not run: no check set — set a check (/marshal edit docs check …)" {
+	if got := b.NowLine.FromYou; strings.Contains(got, "optional") || got != "docs: check not run: no check set — set a check (/marshal edit docs check …), or merge it as it is (/marshal merge docs)" {
 		t.Errorf("From you after review = %q", got)
 	}
 	if !slices.ContainsFunc(b.Activity, func(e vm.Event) bool { return strings.Contains(e.Text, "review advises changes") }) {

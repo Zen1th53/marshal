@@ -95,12 +95,16 @@ func (s *MarshalService) captureIndependentVerification(ctx context.Context, run
 	}
 	expectedInput := verifierInputDigest(run, head, session)
 	record, err := s.IndependentVerify(ctx, run, head, session)
+	var refused *finalCheckRefusedError
+	settled := errors.As(err, &refused)
 	if session.RuntimeProof == nil {
 		expectedInput = verifierInputDigest(run, head, session)
 	} else if verifierInputDigest(run, head, session) != expectedInput {
 		err = errors.Join(err, errors.New("runtime verifier proof changed during review"))
+		settled = false
 	}
-	err = errors.Join(err, s.validateVerifierRuntimeProof(ctx, run, head, session))
+	proofErr := s.validateVerifierRuntimeProof(ctx, run, head, session)
+	err = errors.Join(err, proofErr)
 	if record.Commit != head || record.Reviewer == "" || record.Provider == "" || record.InputDigest == "" || record.InputDigest != expectedInput || record.Verdict != "pass" {
 		err = errors.Join(err, errors.New("independent verifier evidence is incomplete or refused"))
 	}
@@ -110,7 +114,12 @@ func (s *MarshalService) captureIndependentVerification(ctx context.Context, run
 		workers = append(workers, task.Worker)
 	}
 	data["worker_providers"] = workers
-	err = errors.Join(err, s.checkVerifierFreshSession(record, workers, workerSessions(session.RuntimeProof), data))
+	freshErr := s.checkVerifierFreshSession(record, workers, workerSessions(session.RuntimeProof), data)
+	err = errors.Join(err, freshErr)
+	if settled {
+		refused.settled = proofErr == nil && freshErr == nil && record.Commit == head &&
+			record.Reviewer != "" && record.Provider != "" && record.InputDigest != "" && record.InputDigest == expectedInput
+	}
 	if session.RuntimeProof != nil {
 		data["runtime_proof"] = session.RuntimeProof
 	}
@@ -130,6 +139,10 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 	if cause == nil {
 		return nil
 	}
+	var stopped *LimitAskError
+	if errors.As(cause, &stopped) {
+		return stopped // the owner's question takes the place of a pause
+	}
 	if cause.Error() == "verification refused" {
 		return cause
 	}
@@ -141,6 +154,10 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 	}
 	if exhausted != nil || errors.As(cause, &exhausted) {
 		pause.Reason, pause.Detail, pause.Resolutions = exhaustedCheckerPause(exhausted)
+		if standaloneManualRun(run) {
+			// Closing a Manual run delivers it: pauseMarshal says so.
+			pause.Resolutions = pause.Resolutions[:1]
+		}
 		data["summary"] = pause.Reason
 	} else if errors.Is(cause, errIndependentVerifierUnavailable) || cause.Error() == "independent verifier is unavailable" || cause.Error() == "verifier is unavailable" {
 		// The person must make an independent checker available; the
@@ -150,6 +167,7 @@ func (s *MarshalService) pauseUnavailableVerifier(ctx context.Context, runID str
 		data["summary"] = pause.Reason
 	} else if reason, next, code, ok := s.verificationVerdictStop(ctx, cause); ok {
 		pause.Reason, pause.Resolutions, pause.Detail, pause.Code = reason, []string{next}, cause.Error(), code
+		bindCheckerFailure(&pause, cause)
 		var verdict *architectureNotAcceptedError
 		if errors.As(cause, &verdict) {
 			verdict.bindPause(&pause)

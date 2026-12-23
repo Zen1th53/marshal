@@ -1,13 +1,10 @@
 package tui
 
 import (
-	"errors"
 	"fmt"
 )
 
-var errChatMCPBindingMismatch = errors.New("saved MCP conversation belongs to another project, tmux session, provider or pane")
-
-const chatMCPRepairInstructions = "In the chat type /exit, then in the TUI run /marshal chat to resume it with a fresh MCP binding."
+const chatMCPRepairInstructions = "Close the old chat window, then run /marshal chat to continue the conversation with a fresh connection."
 
 // The chat inbox is file-backed so the repair note remains readable even when
 // the chat's MCP transport is the part that has failed.

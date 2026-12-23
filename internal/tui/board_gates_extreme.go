@@ -23,6 +23,9 @@ const ownerPlanGate = false
 // that waits for the owner's browser Accept, nil when none does. Without a
 // live Marshal launch nothing can bind the owner's Accept, so nothing waits.
 func (w *Workspace) readPendingContract(ctx context.Context) (*gateContract, error) {
+	if w.attachedWindow() {
+		return w.attached.now().Contract, nil // the planner's launch is the host's
+	}
 	w.mu.RLock()
 	rt := w.runtime
 	w.mu.RUnlock()
@@ -35,8 +38,10 @@ func (w *Workspace) readPendingContract(ctx context.Context) (*gateContract, err
 	// review may be missing, unreadable or shown as withdrawn, so the
 	// store's interrupted draft alone decides; the check is paced.
 	now := time.Now().UnixNano()
-	if last := w.reviewRecoveryAt.Load(); err == nil && !found && !w.manualModeSeen.Load() &&
-		now-last >= int64(reviewRecoveryPace) && w.reviewRecoveryAt.CompareAndSwap(last, now) {
+	last := w.reviewRecoveryAt.Load()
+	look := err == nil && !found && !w.manualModeSeen.Load()
+	w.reviewRecoveryOwed.Store(look && now-last < int64(reviewRecoveryPace))
+	if look && now-last >= int64(reviewRecoveryPace) && w.reviewRecoveryAt.CompareAndSwap(last, now) {
 		if err = rt.RecoverInterruptedReview(ctx, w.sessionID); err != nil {
 			return nil, err
 		}
@@ -46,6 +51,12 @@ func (w *Workspace) readPendingContract(ctx context.Context) (*gateContract, err
 		return nil, err
 	}
 	return &gateContract{ID: p.ID, Revision: p.Revision, Digest: p.Digest, Purpose: p.Purpose, Submitted: p.Submitted, Launch: p.Launch}, nil
+}
+
+// reviewRecoveryDue reports whether a look that came too soon can be made now.
+// The run may have stopped since, and then nothing else asks for it.
+func (w *Workspace) reviewRecoveryDue() bool {
+	return w.reviewRecoveryOwed.Load() && time.Now().UnixNano()-w.reviewRecoveryAt.Load() >= int64(reviewRecoveryPace)
 }
 
 // pendingReviewContract includes runtime-generated drafts, which do not

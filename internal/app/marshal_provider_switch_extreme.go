@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"reflect"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
@@ -40,6 +41,28 @@ func (r *Runtime) reconcileInterruptedLane(ctx context.Context, parent *executio
 	}
 	_, err = engine.ReconcileOrphanTaskLane(ctx, parent.RunID, id, prior)
 	return err
+}
+
+const rebindTries = 20
+
+// rebindTaskLane runs rebind on the version of the lane parent the caller read.
+// Tasks start side by side, and each one that opens its lane or ends raises the
+// parent's version: when only another task did so in between, rebind runs again
+// on the new version. A change to this task, or a refusal for another reason, is
+// returned as it is.
+func (r *Runtime) rebindTaskLane(ctx context.Context, read *execution.ExecutionRun, taskID string, rebind func(version int64) (*execution.ExecutionRun, error)) (*execution.ExecutionRun, error) {
+	version := read.Version
+	for try := 1; ; try++ {
+		parent, err := rebind(version)
+		if try == rebindTries || !errors.Is(err, execution.ErrRunConflict) {
+			return parent, err
+		}
+		now, readErr := r.Execution().Engine().GetRun(ctx, read.RunID)
+		if readErr != nil || now.Version == version || now.TaskLanes[taskID] != read.TaskLanes[taskID] || !reflect.DeepEqual(now.Tasks[taskID], read.Tasks[taskID]) {
+			return nil, err
+		}
+		version = now.Version
+	}
 }
 
 // prepareProcess05ProviderSwitch rebinds a governed task to the provider an
@@ -85,9 +108,10 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 	}
 	now := time.Now().UTC()
 	if task.AssignedHarness == req.Task.Worker {
-		if choice := req.Task.WorkerChoiceFor(req.Task.Worker); choice != nil && choice.ModelArg != "" {
+		if choice := req.Task.WorkerChoiceFor(req.Task.Worker); choice != nil && choice.ModelArg != "" && !choice.ByDefault {
 			return p05, nil
 		}
+		// A default, built in or from Settings, replaces the plan's model here.
 		// Flexible worker models: the plan's model is a preference. When it
 		// is not verified or is limited, the task moves to another verified
 		// model of the same provider before its lane opens.
@@ -100,7 +124,9 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 		if err != nil {
 			return nil, err
 		}
-		return r.Execution().Engine().RebindTaskLaneProviderSwitch(ctx, p05.RunID, p05.Version, task.TaskID, task.AssignedHarness, req.Task.Worker, modelName, receipt, authorize)
+		return r.rebindTaskLane(ctx, p05, task.TaskID, func(version int64) (*execution.ExecutionRun, error) {
+			return r.Execution().Engine().RebindTaskLaneProviderSwitch(ctx, p05.RunID, version, task.TaskID, task.AssignedHarness, req.Task.Worker, modelName, receipt, authorize)
+		})
 	}
 	decisions, err := s.marshalDecisionsResolved(ctx, req.RunID)
 	if err != nil {
@@ -133,7 +159,9 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 			return nil, err
 		}
 	}
-	return r.Execution().Engine().RebindTaskLaneProviderSwitch(ctx, p05.RunID, p05.Version, task.TaskID, task.AssignedHarness, req.Task.Worker, modelName, receiptID, authorize)
+	return r.rebindTaskLane(ctx, p05, task.TaskID, func(version int64) (*execution.ExecutionRun, error) {
+		return r.Execution().Engine().RebindTaskLaneProviderSwitch(ctx, p05.RunID, version, task.TaskID, task.AssignedHarness, req.Task.Worker, modelName, receiptID, authorize)
+	})
 }
 
 // recordFlexibleWorkerChoice records the runtime's own choice of a task's

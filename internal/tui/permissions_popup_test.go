@@ -5,17 +5,17 @@ package tui
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/memory/importer"
-	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/store"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/memory/importer"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/store"
+
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 )
 
@@ -78,16 +78,7 @@ func TestLargeMemoryBatchRoutesToPerEntryReview(t *testing.T) {
 	if len(popup) != 2 || len(review) != 88 {
 		t.Fatalf("popup=%d review=%d", len(popup), len(review))
 	}
-	// Drive the real queue: the read popup allows, while no memory decision is made.
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/bash\nif [[ $* == *'#{client_height} #{client_width}'* ]]; then echo '40 120'; exit; fi\nif [[ $1 == list-clients ]]; then printf 'client|%%marshal|session\\n'; exit; fi\nif [[ $1 == display-message ]]; then printf '%%marshal\\n'; exit; fi\nif [[ $1 == display-popup ]]; then printf A | bash -c \"${@: -1}\"; exit; fi\nexit 1\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	defer tmux.ResetBinaryPath()
-	w.tmuxPath, w.tmuxSession = fake, "session"
-	w.tmuxMarshalPaneID = "%marshal"
+	// Drive the real queue: no memory decision is made.
 	for _, req := range requests {
 		w.permissions.queue.Add(req)
 	}

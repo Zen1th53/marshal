@@ -134,9 +134,15 @@ func (s *MarshalService) escalateTaskLaneAdmission(ctx context.Context, runID st
 		// A restart interrupted the task's attempt. Marshal closes that
 		// attempt (it keeps its work and evidence) and starts the task
 		// again in a fresh lane; nothing is counted against the task.
+		how := s.stoppedAttemptOf(ctx, run, t)
 		closeErr := s.process05CloseOrphanLane(ctx, run, t)
 		if closeErr == nil {
-			return s.restartInterruptedLaneTask(ctx, runID, run, rev, i, machine)
+			// As after a stop (restartStoppedTask), an attempt the owner
+			// stopped, or whose worker never started, uses up no automatic
+			// retry. One that was cut off at work does: that is what ends
+			// the restarts of a task that takes Marshal down each time.
+			run.Tasks[i].OwnerRetryCredit = run.Tasks[i].OwnerRetryCredit || how == attemptWorkerEnded || how == attemptCutOff || how == attemptCrashed
+			return s.restartInterruptedLaneTask(ctx, runID, run, rev, i, machine, countCutOffStart(&run.Tasks[i], how))
 		}
 		detail += ". Closing the interrupted attempt failed: " + redactLaneAdmissionDetail(closeErr.Error())
 	}
@@ -181,11 +187,35 @@ func (s *MarshalService) escalateTaskLaneAdmission(ctx context.Context, runID st
 	return s.saveWithDecision(ctx, runID, run, rev, &event)
 }
 
+// countCutOffStart counts a start that the end of Marshal itself cut off before
+// the worker ran, and reports whether the task has to wait for the owner now:
+// a task whose very start takes Marshal down would otherwise be started again
+// after every restart, without end.
+func countCutOffStart(t *marshal.Task, how stoppedAttempt) bool {
+	if how != attemptCrashed && how != attemptCrashedGoesOn {
+		t.CutOffStarts = 0
+		return false
+	}
+	t.CutOffStarts++
+	return t.CutOffStarts >= marshal.CutOffStartLimit
+}
+
+// waitAfterCutOffStarts pauses the run for the owner, whose Continue starts the
+// task again, and the count begins anew.
+func waitAfterCutOffStarts(run *marshal.Run, i int) (summary string) {
+	t := &run.Tasks[i]
+	t.CutOffStarts = 0
+	pause := safetyPause(marshal.CodeRetriesUsed, t.PlanTaskID, "", marshal.Reviewing)
+	pause.Reason = pause.CutOffStartReason()
+	pauseMarshal(run, pause)
+	return pause.Reason
+}
+
 // restartInterruptedLaneTask sends a task whose interrupted attempt Marshal
 // just closed back to be dispatched in its next lane. No worker of this
 // attempt handed anything in, so nothing is counted against the task; the
 // closed attempt keeps its lane, worktree and evidence.
-func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID string, run marshal.Run, rev int64, i int, machine string) error {
+func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID string, run marshal.Run, rev int64, i int, machine string, wait bool) error {
 	t := &run.Tasks[i]
 	run.Operation = nil
 	retireInterruptedLane(t)
@@ -194,6 +224,9 @@ func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID s
 	}
 	run.State = marshal.Reviewing
 	summary := firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID) + ": its earlier attempt was interrupted; Marshal closed it and will start the task again."
+	if wait {
+		summary = waitAfterCutOffStarts(&run, i)
+	}
 	if err := s.save(ctx, runID, run, rev); err != nil {
 		return err
 	}
@@ -201,7 +234,7 @@ func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID s
 	if s.RecordActivity != nil {
 		s.RecordActivity(summary)
 	}
-	return s.record(ctx, runID, t.PlanTaskID, events.EventTypeMarshalTaskReturned, map[string]any{"reason": machine, "summary": summary, "counted": false, "retry": true, "interrupted_lane_closed": true})
+	return s.record(ctx, runID, t.PlanTaskID, events.EventTypeMarshalTaskReturned, map[string]any{"reason": machine, "summary": summary, "counted": false, "retry": !wait, "interrupted_lane_closed": true})
 }
 
 // stoppedAttempt says how the current attempt of a task ended when the run
@@ -209,11 +242,13 @@ func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID s
 type stoppedAttempt int
 
 const (
-	attemptNotStopped  stoppedAttempt = iota
-	attemptWorkerEnded                // the owner stopped its worker
-	attemptCutOff                     // it was cut off before its worker started
-	attemptResultLost                 // its worker finished, but nobody took the result over
-	attemptGoesOn                     // nothing ended: the same attempt goes on
+	attemptNotStopped    stoppedAttempt = iota
+	attemptWorkerEnded                  // the owner stopped its worker
+	attemptCutOff                       // the owner's stop cut it off before its worker started
+	attemptCrashed                      // Marshal ended before its worker started
+	attemptResultLost                   // its worker finished, but nobody took the result over
+	attemptGoesOn                       // nothing ended: the same attempt goes on
+	attemptCrashedGoesOn                // Marshal ended before its worker started; the same attempt goes on
 )
 
 // stoppedAttemptOf reports whether the task's current attempt ended because
@@ -249,8 +284,12 @@ func (s *MarshalService) stoppedAttemptOf(ctx context.Context, run marshal.Run, 
 	switch idle {
 	case execution.IdleAttemptReady:
 		return attemptGoesOn
+	case execution.IdleAttemptReadyCrashed:
+		return attemptCrashedGoesOn
 	case execution.IdleAttemptCutOff:
 		return attemptCutOff
+	case execution.IdleAttemptCrashed:
+		return attemptCrashed
 	case execution.IdleAttemptCompleted:
 		// A finished lane is closed to a second hand-in, so the task is
 		// built again.
@@ -261,6 +300,17 @@ func (s *MarshalService) stoppedAttemptOf(ctx context.Context, run marshal.Run, 
 	return attemptNotStopped
 }
 
+// ownerStopped reports whether the owner's Stop, not a failure, ended the
+// worker of an Auto task. Either the run or its execution records the stop
+// first. In Manual a stopped build has its own Continue.
+func (s *MarshalService) ownerStopped(ctx context.Context, run marshal.Run, task marshal.Task) bool {
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+		return false
+	}
+	return run.Pause != nil && strings.HasPrefix(run.Pause.Reason, "operator requested stop") ||
+		s.stoppedAttemptOf(ctx, run, task) == attemptWorkerEnded
+}
+
 // restartStoppedTask sends a task whose attempt the stop ended back to be
 // dispatched, once the run continues. That is no failure and no rework, and
 // starting again uses up no automatic retry. The stopped attempt keeps its
@@ -268,11 +318,21 @@ func (s *MarshalService) stoppedAttemptOf(ctx context.Context, run marshal.Run, 
 // by a pause is (parkPausedTask).
 func (s *MarshalService) restartStoppedTask(ctx context.Context, runID string, run marshal.Run, rev int64, i int, how stoppedAttempt) error {
 	t := &run.Tasks[i]
-	if how == attemptGoesOn {
+	if how == attemptGoesOn || how == attemptCrashedGoesOn {
 		if err := marshal.SetTaskState(t, marshal.Queued); err != nil {
 			return err
 		}
-		return s.save(ctx, runID, run, rev)
+		waits := ""
+		if how == attemptCrashedGoesOn && countCutOffStart(t, how) {
+			waits = waitAfterCutOffStarts(&run, i)
+		}
+		if err := s.save(ctx, runID, run, rev); err != nil {
+			return err
+		}
+		if waits != "" && s.RecordActivity != nil {
+			s.RecordActivity(waits)
+		}
+		return nil
 	}
 	run.Operation = nil
 	if reworkFailedLaneWorker(run, *t) {
@@ -296,8 +356,12 @@ func (s *MarshalService) restartStoppedTask(ctx context.Context, runID string, r
 		reason, summary = "the run stopped before the worker started", "The run stopped before this task's worker started; Marshal starts it now."
 	}
 	summary = firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID) + ": " + summary
+	wait := countCutOffStart(t, how)
+	if wait {
+		summary = waitAfterCutOffStarts(&run, i)
+	}
 	event, err := s.decisionEvent(runID, t.PlanTaskID, events.EventTypeMarshalTaskReturned, map[string]any{
-		"reason": reason, "summary": summary, "counted": false, "retry": true, "fresh_session": true, "owner_stop": how == attemptWorkerEnded,
+		"reason": reason, "summary": summary, "counted": false, "retry": !wait, "fresh_session": true, "owner_stop": how == attemptWorkerEnded,
 	})
 	if err != nil {
 		return err

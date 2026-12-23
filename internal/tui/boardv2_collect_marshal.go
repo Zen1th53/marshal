@@ -8,6 +8,7 @@ import (
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -31,16 +32,19 @@ func (w *Workspace) collectV2Marshal(b *vm.Board) {
 	}
 	in := w.v2MarshalInput(now)
 	b.Marshal = buildV2Marshal(in)
+	b.Marshal.Rate, b.Marshal.RateSamples = w.chatSpeed()
+	b.Marshal.Turn = w.chatTurnTime()
+	b.Repo = w.branchFacts()
 	if b.Marshal.Provider != "" {
 		quotas, _ := w.displayUsageQuotas(now)
 		q, _ := quotaForDisplay(quotas, b.Marshal.Provider, now)
 		q = providerRowQuota(q, in.providerRowModel(b.Marshal.Provider))
 		if b.Marshal.Limit5hPct < 0 {
-			b.Marshal.Limit5hPct = lastWindowLeft(q, "5h", now)
+			b.Marshal.Limit5hPct, b.Marshal.Limit5hResets = plannerLimit(q, "5h", now, lastWindowLeft)
 			b.Marshal.LimitsStale = b.Marshal.LimitsStale || b.Marshal.Limit5hPct >= 0
 		}
 		if b.Marshal.WeeklyPct < 0 {
-			b.Marshal.WeeklyPct = lastWindowLeft(q, "weekly", now)
+			b.Marshal.WeeklyPct, b.Marshal.WeeklyResets = plannerLimit(q, "weekly", now, lastWindowLeft)
 			b.Marshal.LimitsStale = b.Marshal.LimitsStale || b.Marshal.WeeklyPct >= 0
 		}
 	}
@@ -107,6 +111,9 @@ type v2MarshalIn struct {
 	RunIdle   bool
 	Lanes     map[string]int
 	Milestone string
+	// PlannerWait is what stopped the last try to find the Marshal's engine
+	// after the owner was asked, and what to do about it.
+	PlannerWait string
 }
 
 func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
@@ -119,12 +126,13 @@ func (w *Workspace) v2MarshalInput(now time.Time) v2MarshalIn {
 	rt := w.runtime
 	w.mu.RUnlock()
 	in.Checks = make(map[string]app.ProviderCheck, len(v2ProviderOrder))
-	in.ChecksOff = !rt.ProviderChecksRun()
+	in.ChecksOff = !w.providerChecksOn(rt)
+	in.PlannerWait = w.plannerWait(func(engine string) string { return "Run `/harness verify " + engine + "`" })
 	for p := range w.v2AuthUnavailable() {
 		in.SignedOut[p] = notSignedInReason(p)
 	}
 	for _, p := range v2ProviderOrder {
-		in.Checks[p] = rt.ProviderCheckSnapshot(p)
+		in.Checks[p] = w.providerCheck(rt, p)
 		// The provider check read signed in after every failure it knows of
 		// (a failure is newer evidence): the Board's own marks are stale, so
 		// they go and cannot return.
@@ -199,11 +207,15 @@ func (in v2MarshalIn) liveSession() usage.Session {
 	return in.Probe.Session
 }
 
-// marshalModel is the displayed model. The model the owner configured for the
+// marshalModel is the displayed model. A conversation in the host has only what
+// the host tells about it. Otherwise the model the owner configured for the
 // chat (its --model) wins; otherwise a running Codex chat uses its own
 // rollout or native report, as the harness and quota can reflect another
 // session.
 func (in v2MarshalIn) marshalModel(prov string) string {
+	if in.Chat.Live && in.Chat.Hosted {
+		return v2ModelName(prov, in.marshalModelID(prov))
+	}
 	if prov == "codex" && in.Chat.Live {
 		for _, id := range []string{chatModelArg(in.Chat.Args), in.liveSession().Model, in.Chat.Model} {
 			if id != "" && !internalReviewModel(id) {
@@ -216,6 +228,9 @@ func (in v2MarshalIn) marshalModel(prov string) string {
 }
 
 func (in v2MarshalIn) marshalModelDefault(prov string) bool {
+	if in.Chat.Live && in.Chat.Hosted {
+		return prov == "codex" && in.Chat.Facts != nil && in.Chat.Facts.RunsModel != "" && in.Chat.Facts.Model.ChosenBy == control.ChosenByDefault
+	}
 	return prov == "codex" && in.Chat.Live && in.Probe.CodexModelDefault &&
 		!argsNameModel(in.Chat.Args) && !codexArgsHave(in.Chat.Args, "-p", "--profile") &&
 		!codexConfigOverrides(in.Chat.Args, "model")
@@ -236,12 +251,21 @@ func marshalModelWords(model string, defaulted bool) string {
 }
 
 func (in v2MarshalIn) marshalModelID(prov string) string {
-	// The configured model wins: the chat's own arguments or record, then
-	// the model its harness was verified on. The probed session is only a
-	// fallback, because the provider's newest session may be a worker's or
-	// the provider's internal reviewer ("codex-auto-review"), and reading it
-	// first made the label flip between models.
-	return firstNonReviewModel(chatModelArg(in.Chat.Args), in.Chat.Model, in.Providers[prov].Model, in.liveSession().Model, in.Quotas[prov].Model, in.Current[prov])
+	model, _ := in.Chat.runs()
+	switch {
+	case in.Chat.Live && in.Chat.Hosted:
+		return firstNonReviewModel(model)
+	case in.Chat.Live:
+		// The probed session comes last, because the provider's newest session
+		// may be a worker's or the provider's internal reviewer
+		// ("codex-auto-review").
+		return firstNonReviewModel(model, in.liveSession().Model)
+	case in.Probe.ChosenFor == marshalOwnProvider(prov):
+		return firstNonReviewModel(in.Probe.ChosenModel)
+	}
+	// The model a worker was checked with, or the one the provider's own program
+	// would take, says nothing about the Marshal.
+	return ""
 }
 
 func firstNonReviewModel(ids ...string) string {
@@ -278,6 +302,10 @@ func (w *Workspace) v2MarshalModelIn(now time.Time) v2MarshalIn {
 			in.Providers[providerWorker(p.Provider)] = p
 		}
 	}
+	w.mu.RLock()
+	rt := w.runtime
+	w.mu.RUnlock()
+	in.Checks = map[string]app.ProviderCheck{"codex": w.providerCheck(rt, "codex")}
 	return in
 }
 
@@ -333,7 +361,7 @@ func windowLeft(q usage.Quota, suffix string, now time.Time) (int, usage.Window)
 	return left, at
 }
 
-func lastWindowLeft(q usage.Quota, window string, now time.Time) int {
+func lastWindowLeft(q usage.Quota, window string, now time.Time) (int, usage.Window) {
 	var best usage.Window
 	for _, win := range q.Windows {
 		win = win.At(now)
@@ -344,9 +372,24 @@ func lastWindowLeft(q usage.Quota, window string, now time.Time) int {
 		}
 	}
 	if best.Known() {
-		return usageLeft(best)
+		return usageLeft(best), best
 	}
-	return -1
+	return -1, usage.Window{}
+}
+
+// plannerLimit follows the binding window through its reported resets.
+// Only the model-filtered quota that supplied the headline participates.
+func plannerLimit(q usage.Quota, kind string, now time.Time, read func(usage.Quota, string, time.Time) (int, usage.Window)) (int, []vm.LimitReset) {
+	left, win := read(q, kind, now)
+	var resets []vm.LimitReset
+	for pct := left; pct >= 0 && pct < 100 && win.ResetsAt.After(now); {
+		now = win.ResetsAt
+		pct, win = read(q, kind, now)
+		if pct >= 0 {
+			resets = append(resets, vm.LimitReset{At: now, PercentLeft: pct})
+		}
+	}
+	return left, resets
 }
 
 // buildV2Marshal is the Marshal pane and the top bar's Marshal segment.
@@ -363,16 +406,30 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	q = providerRowQuota(q, in.providerRowModel(prov))
 	m.Model = in.marshalModel(prov)
 	m.ModelDefault = in.marshalModelDefault(prov)
-	m.Effort = firstNonEmpty(session.Effort, chatEffortArg(in.Chat.Args))
-	if session.ContextUsed > 0 {
+	_, m.Effort = in.Chat.runs()
+	if in.Chat.Facts != nil {
+		m.Connection = in.Chat.Facts.Connection
+	}
+	if !in.Chat.Hosted {
+		m.Effort = firstNonEmpty(session.Effort, m.Effort)
+	}
+	if used, size, ok := in.Chat.context(); ok {
+		m.ContextUsed, m.ContextWindow = used, size
+		if size > 0 {
+			m.ContextPct = vm.ContextPercent(int64(used), int64(size))
+		}
+	} else if session.ContextUsed > 0 {
 		m.ContextUsed = session.ContextUsed
 		if session.ContextWindow > 0 {
 			m.ContextWindow = session.ContextWindow
-			m.ContextPct = min(100, session.ContextUsed*100/session.ContextWindow)
+			m.ContextPct = vm.ContextPercent(int64(session.ContextUsed), int64(session.ContextWindow))
 		}
 	}
-	m.Limit5hPct, _ = windowLeft(q, "5h", in.Now)
-	m.WeeklyPct, _ = windowLeft(q, "wk", in.Now)
+	if f := in.Chat.Facts; f != nil && f.Usage != nil {
+		m.Answer = vm.TokenSplit{Input: f.Usage.InputTokens, CacheRead: f.Usage.CacheReadTokens, CacheWrite: f.Usage.CacheWriteTokens, Output: f.Usage.OutputTokens}
+	}
+	m.Limit5hPct, m.Limit5hResets = plannerLimit(q, "5h", in.Now, windowLeft)
+	m.WeeklyPct, m.WeeklyResets = plannerLimit(q, "weekly", in.Now, windowLeft)
 	m.LimitsStale = quotaStale(q, in.Now)
 	m.Doing = v2Doing(in)
 	return m
@@ -517,7 +574,7 @@ func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, has
 		p.State = "checking"
 		return p
 	case !p.Installed:
-		p.State, p.Reason = "not installed", name+" is not installed: put its CLI on PATH"
+		p.State, p.Reason = "not installed", name+" is not installed. Install it: "+installHint(name)
 		return p
 	}
 	signIn, _ := in.providerAuth(name)
@@ -547,7 +604,7 @@ func (in v2MarshalIn) providerWithLimit(name, modelID string, q usage.Quota, has
 	case p.SignedIn:
 		p.State = "ready"
 	default:
-		p.State, p.Reason = "unchecked", "one model call, made by MARSHAL itself"
+		p.State, p.Reason = "unchecked", "not checked yet; a check is one model call"
 	}
 	return p
 }
@@ -853,7 +910,7 @@ func buildV2Ready(in v2MarshalIn) vm.Readiness {
 		installed++
 		q, _ := in.quota(name)
 		who := name
-		if name == "codex" && q.Label != "" {
+		if name == "codex" && q.Label != "" && severalAccounts(in.QuotaAccounts, name) {
 			who += " " + q.Label
 		}
 		head := who

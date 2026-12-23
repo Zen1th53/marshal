@@ -237,9 +237,9 @@ func (w *Workspace) applyDeferredOwnerOrder(ctx context.Context, o store.Deferre
 		}
 	}
 	if isBoardOrder(o) {
-		line := boardOrderLabel(o) + " ran after the review of " + o.TaskID + "."
+		line := boardOrderLabel(o) + " ran after " + boardOrderStep(o) + "."
 		if state != "applied" {
-			line = boardOrderLabel(o) + " could not run after the review of " + o.TaskID + "."
+			line = boardOrderLabel(o) + " could not run after " + boardOrderStep(o) + "."
 			w.recordBoardCommandFailure(line + " " + text)
 		} else {
 			w.RecordActivity(line + " " + text)

@@ -316,6 +316,7 @@ func (w *Workspace) readManualRunHistory(ctx context.Context, project string) bo
 		}
 		panel := newMarshalPanel(id, "", record.Value, "")
 		panel.Board = boardmodel.Project(boardmodel.Snapshot{RunID: id, Run: record.Value}, decisions)
+		panel.cutOffs, panel.failedBuilds = w.readBuildEnds(ctx, panel)
 		_, known := (*base)[id]
 		runs = append(runs, finishedRun{panel: panel, revision: record.Revision, thisSession: !known})
 	}

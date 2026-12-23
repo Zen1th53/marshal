@@ -10,10 +10,9 @@ tracked source and untracked source Git does not ignore, using the compiled
 scope below. Source means Go, JavaScript, TypeScript,
 Vue, Svelte and Python files, plus source in languages whose imports Marshal
 does not read yet (such as Rust, Java, C and C++). If Git cannot read a folder
-it needs to scan, Marshal reports the folder and the error. When the Marshal
-chat runs as Marshal's own chat (`/view chat native`), it can open the review
-in your browser and receive the instruction recorded when you select
-**Accept**.
+it needs to scan, Marshal reports the folder and the error. The Marshal
+chat can open the review in your browser and receive the instruction recorded
+when you select **Accept**.
 
 The project contract models top-level areas or planes as components with no
 `parent`. A child sets `components[].parent` to another component's ID, and
@@ -404,6 +403,10 @@ of the source files the largest part holds, and the share of the uses
 between directories that cross a part boundary. `marshal architecture check`
 prints the same line. A contract with one huge part, or with parts that
 never meet, can be VERIFIED and still check little.
+
+A client that calls Marshal's tools itself asks for the draft with the proposal
+`{"action":"stage","stage":"architecture"}`. The stage does not change a draft that
+already waits; ask the Marshal in the chat to name and describe its parts.
 
 ### Legacy architectures
 

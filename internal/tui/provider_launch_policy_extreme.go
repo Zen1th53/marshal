@@ -20,8 +20,8 @@ import (
 // prompts about MARSHAL's work:
 //
 //   - Codex: MARSHAL's own MCP server ("marshal") has its tools approved,
-//     approval_policy is "never" so shell commands do not stop for a person,
-//     and the sandbox stays workspace-write. --dangerously-bypass-approvals-
+//     approval_policy is "never" for workers and native sessions, so shell
+//     commands do not stop for a person, and the sandbox stays workspace-write. --dangerously-bypass-approvals-
 //     and-sandbox is never used. The Marshal chat is the exception: unless
 //     execution rights are small-tasks its sandbox writes only planning outputs
 //     (marshal_confine.go). In the default edition's Manual mode the chat
@@ -47,15 +47,17 @@ const codexMarshalToolApproval = `mcp_servers.marshal.default_tools_approval_mod
 func codexExtremeLaunchFlags(root string, args, env []string, role string, ownPermissions bool) []string {
 	flags := []string{"-c", codexMarshalToolApproval}
 	bypass := ownPermissions || codexArgsHave(args, "--dangerously-bypass-approvals-and-sandbox")
-	if !bypass && !codexArgsHave(args, "-a", "--ask-for-approval", "--approve-for-me") && !codexConfigOverrides(args, "approval_policy") {
+	// The Marshal's conversation can ask the owner, so only the others get it.
+	if !bypass && role != "marshal" && !codexArgsHave(args, "-a", "--ask-for-approval", "--approve-for-me") && !codexConfigOverrides(args, "approval_policy") {
 		flags = append(flags, "-c", `approval_policy="never"`)
 	}
 	// A read-only Marshal chat already supplies its sandbox flag.
 	if !bypass && !codexArgsHave(args, "-s", "--sandbox") && !codexConfigOverrides(args, "sandbox_mode") && !codexConfigOverrides(args, "default_permissions") {
 		flags = append(flags, "-c", `sandbox_mode="workspace-write"`)
 	}
-	// Headless `codex exec` workers never show the trust dialog.
-	if role != "worker" && !codexArgsHave(args, "-p", "--profile") {
+	// Headless `codex exec` workers never show the trust dialog, and the host
+	// trusts the project for the Marshal itself (app.HostSessions).
+	if role == "session" && !codexArgsHave(args, "-p", "--profile") {
 		if name, err := ensureCodexTrustProfile(root, env); err == nil && name != "" {
 			flags = append(flags, "-p", name)
 		}
@@ -237,9 +239,8 @@ func pruneCodexTrustProfiles(home, keep string) {
 // owner still confirms it.
 const chatTrustDefaultsToYes = true
 
-// codexMarshalConfineEnforced: with approval_policy "never" a Codex write
-// outside the Marshal's directories is refused, never offered for approval.
-const codexMarshalConfineEnforced = true
+// claudeMarshalQuestions is empty: "dontAsk" refuses every question.
+const claudeMarshalQuestions = ""
 
 // claudeMarshalConfineFlags make the Marshal chat's Claude Code refuse,
 // without asking, every write it was not given: "dontAsk" denies whatever no

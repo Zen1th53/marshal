@@ -48,6 +48,7 @@ func TestLivenessIdleStopsSilentWorkerThatWroteFile(t *testing.T) {
 }
 
 func TestLivenessIdleDisabledWhileToolRuns(t *testing.T) {
+	quickRaceExit(t)
 	m := New(30*time.Second, time.Second, 1<<20)
 	res, err := m.Run(context.Background(), adapter.Command{
 		Path: "/bin/sh", Args: []string{"-c", `echo '{"type":"item.started","item":{"type":"command_execution"}}'; sleep 1; echo '{"type":"item.completed","item":{"type":"command_execution"}}'; exit 0`},

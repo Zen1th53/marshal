@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 )
 
@@ -24,16 +23,17 @@ func ShowWorkspaceLaunchWarning(ctx context.Context, in io.Reader, out io.Writer
 	defer terminal.Restore()
 	terminal.EnterAltScreen()
 	defer terminal.LeaveAltScreen()
-	width, _ := terminal.Size()
-	fmt.Fprint(out, "Marshal Board\r\n\r\n")
+	width, height := terminal.Size()
+	lines := []string{"Marshal Board", ""}
 	for _, line := range wrap(warning, max(1, width-4)) {
-		fmt.Fprintf(out, "  %s\r\n", line)
+		lines = append(lines, "  "+line)
 	}
 	if canConfirm {
-		fmt.Fprint(out, "\r\n[y] Use this folder   [q] Quit\r\n")
+		lines = append(lines, "", "[y] Use this folder   [q] Quit", "")
 	} else {
-		fmt.Fprint(out, "\r\n[q] Quit\r\n")
+		lines = append(lines, "", "[q] Quit", "")
 	}
+	NewScreen(terminal).Render(lines, width, height, min(len(lines), height), 1)
 	for {
 		key, err := terminal.ReadKeyContext(ctx)
 		switch {
@@ -49,6 +49,13 @@ func ShowWorkspaceLaunchWarning(ctx context.Context, in io.Reader, out io.Writer
 	}
 }
 
+// SetWorkspaceNotice shows what the start of this window has to tell. The
+// Console keeps it above the prompt until the owner does something, and
+// Activity keeps it after that.
 func (w *Workspace) SetWorkspaceNotice(notice string) {
 	w.workspaceNotice = notice
+	if notice != "" {
+		w.memoryAnswer(notice, false)
+		w.RecordActivity(notice)
+	}
 }

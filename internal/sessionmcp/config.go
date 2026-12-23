@@ -16,6 +16,7 @@ type scope struct {
 	mu                sync.Mutex
 	bridge            *bridge
 	server            WorkerServer
+	agyDeny           []string
 }
 type key struct{}
 
@@ -72,7 +73,7 @@ func Configure(ctx context.Context, provider string, args, env []string) ([]stri
 	case "agy":
 		if s.server != nil {
 			env = nil
-			b.agyWorktree = s.root
+			b.agyWorktree, b.agyDeny = s.root, s.agyDeny
 			if err := configureAntigravityFiles(b, binary, serverArgs, false); err != nil {
 				cleanup()
 				return nil, nil, func() {}, err
@@ -94,6 +95,9 @@ func Configure(ctx context.Context, provider string, args, env []string) ([]stri
 		} else {
 			args = append(args, flags...)
 		}
+		if codexWorkersMayRead {
+			args = AllowCodexKnowledgeTools(args)
+		}
 	case "claude":
 		path := filepath.Join(b.dir, "mcp.json")
 		b.config = path
@@ -102,7 +106,7 @@ func Configure(ctx context.Context, provider string, args, env []string) ([]stri
 			cleanup()
 			return nil, nil, func() {}, err
 		}
-		args = append(args, "--strict-mcp-config", "--mcp-config", path)
+		args = append(onlyNamedServers(args), "--mcp-config", path)
 	case "opencode":
 		config, out, err := openCodeEnvironmentConfig(env)
 		if err != nil {

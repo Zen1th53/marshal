@@ -33,6 +33,8 @@ type ExecutionHost struct {
 	proposalDispatches     map[string]*hostProposalDispatch
 	proposalControl        *LocalControl
 	manualPlanning         func(context.Context, control.Command, control.ManualPlanning) (control.ManualPlanningResult, error)
+	chatOpener             HostChatOpener
+	ownerCommands          HostOwnerCommands
 	brokers                HostBrokers
 	permissions            map[string]permission.Request
 	latest                 string
@@ -41,6 +43,7 @@ type ExecutionHost struct {
 	limitRecoveryCancel    context.CancelFunc
 	nativeTransport        *NativeTransport
 	shutdownErr            error
+	manualRequests         hostManualRequests
 
 	queuedOwnerAnswerCancels map[string]context.CancelFunc
 
@@ -52,6 +55,7 @@ type ExecutionHost struct {
 	nativeCancels map[string][]context.CancelFunc
 	commands      map[string]control.Command
 	receipts      map[string]control.Receipt
+	answered      []answeredRequest // the oldest first; see rememberAnsweredLocked
 	wg            sync.WaitGroup
 	done          chan struct{}
 	noticeSink    func(string, string) error
@@ -182,6 +186,8 @@ func (h *ExecutionHost) submitManualPlanning(ctx context.Context, c control.Comm
 	if run == nil {
 		return control.Receipt{}, model.ErrUnavailable
 	}
+	ctx, done := h.manualRequests.begin(ctx, c.RequestID)
+	defer done()
 	result, err := run(ctx, c, op)
 	if err != nil {
 		return control.Receipt{}, err
@@ -284,6 +290,12 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		return control.Receipt{}, model.ErrInvalid
 	}
 	var stallRetry control.MarshalResume
+	byItself := false
+	if op, ok := c.Operation.(control.MarshalResume); ok {
+		byItself = op.ByItself || op.StalledTask != ""
+		op.ByItself = false
+		c.Operation = op
+	}
 	if op, ok := c.Operation.(control.MarshalResume); ok && op != (control.MarshalResume{}) {
 		if op.StalledTask == "" || op.StalledAttempt < 1 {
 			return control.Receipt{}, model.ErrInvalid
@@ -299,6 +311,15 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	}
 	if err := h.runtime.requireLifecycleOwner(); err != nil {
 		return control.Receipt{}, err
+	}
+	switch c.Operation.(type) {
+	case control.MarshalStop, control.MarshalClose, control.MarshalPlan:
+		// Stopping, closing and delivering finish a run; planning asks for
+		// the project's own work mode.
+	default:
+		if err := h.runtime.Marshal().autoRunLocked(ctx, c.TargetID); err != nil {
+			return control.Receipt{}, err
+		}
 	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -391,7 +412,8 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 				if err != nil {
 					return control.Receipt{}, err
 				}
-				if stopped {
+				// A step that is no attempt, planning for example, has only its request.
+				if stopped = stopped || h.manualRequests.end(attempt); stopped {
 					if err := h.runtime.Store().FinishHostCommand(settleCtx, h.runtime.ProjectID(), c.RequestID, int(control.Completed)); err != nil {
 						return control.Receipt{}, err
 					}
@@ -449,6 +471,13 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 				return control.Receipt{}, ErrOwnerDeliveryRequired
 			}
 		}
+		execCtx := ctx
+		if byItself {
+			var err error
+			if execCtx, err = service.ContinueByItself(ctx, c.TargetID); err != nil {
+				return control.Receipt{}, err
+			}
+		}
 		record.State = int(control.Accepted)
 		var releasePlanning func()
 		if planPayload != nil {
@@ -464,7 +493,7 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 			}
 			return control.Receipt{}, err
 		}
-		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		runCtx, cancel := context.WithCancel(context.WithoutCancel(execCtx))
 		e := &hostExecution{state: control.MarshalExecutionState{RunID: c.TargetID, Provider: service.ModelProvider, Running: true, RequestID: c.RequestID}, cancel: cancel}
 		_, e.resume = c.Operation.(control.MarshalResume)
 		e.stallRetry = stallRetry
@@ -670,7 +699,7 @@ func (h *ExecutionHost) Snapshot(ctx context.Context, q control.Query) (control.
 	}
 	if s := h.services[query.ID]; s != nil {
 		if pause := state.Run.Pause; !state.Running && (state.Run.PlanID != "" && takesPlanChange(state.Run) || state.Run.AmendmentPendingResume ||
-			pause != nil && pause.Code == marshal.CodePlanCheckFix) {
+			state.Run.ReworkDropTask() != "" || pause != nil && pause.Code == marshal.CodePlanCheckFix) {
 			// A live planner can stage a changed plan after this execution ended.
 			// Project its durable revision instead of the final pause snapshot.
 			run, err := s.Snapshot(ctx, query.ID)
@@ -716,6 +745,7 @@ func (h *ExecutionHost) Shutdown(ctx context.Context) error {
 	h.mu.Lock()
 	if !h.closed {
 		h.closed = true
+		h.manualRequests.endAll()
 		if h.ownerQuestionCancel != nil {
 			h.ownerQuestionCancel()
 		}

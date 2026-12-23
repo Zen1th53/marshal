@@ -22,7 +22,7 @@ import (
 // Snapshot is what the Board starts from. Run is the run as the store last
 // saved it; Requests and Workers are the live sources the store does not
 // hold: the permission queue in arrival order and the worker invocations the
-// tmux monitor tracks.
+// runtime tracks.
 type Snapshot struct {
 	RunID    string
 	Run      marshal.Run
@@ -52,7 +52,7 @@ type Snapshot struct {
 // this is four missed beats.
 const WorkerBeatGrace = 2 * time.Minute
 
-// Worker is one live worker invocation as the tmux monitor knows it, or a
+// Worker is one live worker invocation as the runtime knows it, or a
 // governed worker process as its heartbeats report it.
 // Status is the state the worker itself last reported over OSC 7501
 // (working, idle, blocked, done, error), empty when it reported none; Last
@@ -61,7 +61,7 @@ type Worker struct {
 	ID, Provider, Model, TaskID, Pane, Last string
 	Status                                  string
 	// Heartbeat marks a governed worker followed by its process's
-	// heartbeats rather than by a tmux window: Started is when its attempt
+	// heartbeats rather than by its terminal: Started is when its attempt
 	// began and Beat its last sign of life.
 	Heartbeat     bool
 	Started, Beat time.Time
@@ -78,7 +78,11 @@ type Worker struct {
 // WorkerLiveness is a heartbeat worker's verified liveness.
 type WorkerLiveness struct {
 	Process, Turn, LastAction, Note string
-	ModelWaitSince                  time.Time
+	// Starting is a worker that gave no signal yet and still has time to.
+	Starting       bool
+	ModelWaitSince time.Time
+	// What a live worker does now, from its own output.
+	marshal.LaneActivity
 }
 
 // Board is the read model. Fields that come from the snapshot change only
@@ -728,6 +732,9 @@ func runClosedDetail(data map[string]any) string {
 		if previous, _ := data["previous_commit"].(string); previous != "" {
 			parts = append(parts, "· previous tip "+previous)
 		}
+	}
+	if check, _ := data["final_check"].(string); check != "" && check != "passed" {
+		parts = append(parts, "· final check "+check)
 	}
 	return strings.Join(parts, " ")
 }

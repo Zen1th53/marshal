@@ -14,8 +14,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/tmux"
-
 	"github.com/Zen1th53/marshal/internal/adapter/codex"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -26,6 +24,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/hostgit"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/startup"
@@ -40,14 +39,14 @@ import (
 type Workspace struct {
 	manualDisplay       manualDisplayCache
 	boardRevision       atomic.Uint64
-	tmuxControl         atomic.Pointer[tmux.Control]
 	workspaceNotice     string
 	providerHomes       providerHomeControl
 	remoteProviderHomes centreproc.HomeRestartState
 	executionHost       *app.ExecutionHost
 	checkCheckoutNotice sync.Once
 	hostTaskObserver    sync.Once
-	hostTaskIDs         map[string]bool
+	workerList          workerList
+	live                liveWorkers
 	// deferredResume runs the start-up drain of saved chat orders once;
 	// deferredRecover settles what a stopped process left claimed, once,
 	// before any order is claimed.
@@ -55,8 +54,14 @@ type Workspace struct {
 	deferredRecover  sync.Once
 	executionClient  control.Client
 	hostCodexAccount codexAccountClient
-	hostCodexMu      sync.Mutex
-	hostCodexNotice  string
+	// A window attached to a host (client_state.go), and the host's side of it.
+	hostClientOnce  sync.Once
+	hostClient      control.Ref
+	attached        attachedState
+	hostCommands    hostCommands
+	hostWriter      *hostViewWriter
+	hostCodexMu     sync.Mutex
+	hostCodexNotice string
 
 	settingNotices map[string]bool
 	// marshalLive is marshal once it exists, for lock-free readers.
@@ -67,6 +72,9 @@ type Workspace struct {
 	quotaCard          quotaCard
 	proposalMCP        proposalMCPState
 	chat               nativeChatState
+	hand               handState
+	chatLine           composerState
+	lineFiles          composerState // the files named after "@" in the Board's own line
 	workers            workerLifecycle
 	permissions        permissionState
 	inboxView          inbox.View
@@ -140,6 +148,7 @@ type Workspace struct {
 	mouseOn         bool
 	completions     []string
 	completionIndex int
+	completionFirst int
 	// completionCycled records that Tab has already put a candidate on the
 	// line, so the first press takes the highlighted one instead of the next.
 	completionCycled bool
@@ -158,11 +167,11 @@ type Workspace struct {
 	paletteStop paletteStop
 	// quitAsk is the open quit question (quit_ask.go) and quitAskHold what
 	// it was opened for; guarded by mu.
-	quitAsk               quitAskKind
-	quitAskHold           quitHold
-	quitArm               keyArm
-	quitKeyTable          string
-	quitKeySession        string
+	quitAsk     quitAskKind
+	quitAskHold quitHold
+	quitArm     keyArm
+	// otherTerminals asks the host how many more are open (client_presence.go).
+	otherTerminals        atomic.Pointer[func(context.Context) int]
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -171,22 +180,9 @@ type Workspace struct {
 	// operator asked for by name.
 	nativeProvider string
 
-	tmuxPath          string
-	tmuxSession       string
-	tmuxMarshalWin    string
-	tmuxMarshalWinID  string
-	tmuxMarshalPaneID string
-	tmuxFollowActive  bool
-	tmuxAlerts        map[string]string
-	tmuxDelivered     map[string]bool
-	tmuxActiveWins    map[string]*activeTmuxAgent
-	tmuxMu            sync.Mutex
-	tmuxStatusBusy    atomic.Bool
-	tmuxStatusDirty   atomic.Bool
-	tmuxMonitors      sync.WaitGroup
-
 	// Scroll and activity unread tracking
 	uiEvents    chan func()
+	promptMu    sync.Mutex // composer and completer, which piped input reads without an input loop
 	repaint     chan struct{}
 	animator    atomic.Pointer[anim.Animator] // set while runRawTerminal owns the screen
 	commandBusy atomic.Bool
@@ -195,7 +191,7 @@ type Workspace struct {
 	webActing             atomic.Bool
 	commandWG             sync.WaitGroup
 	commandCancelMu       sync.Mutex
-	commandCancel         context.CancelFunc
+	commandCancel         context.CancelCauseFunc
 	commandQueueMu        sync.Mutex      // guards commandQueue and the hand-off of commandBusy
 	commandQueue          []queuedCommand // owner commands waiting for the ordinary lane
 	completionProbeBusy   atomic.Bool
@@ -212,7 +208,8 @@ type Workspace struct {
 
 	// boardUI is the Board's focus, selection and open inspector. Like
 	// inboxView it belongs to the loop that reads keys and paints.
-	boardUI boardUI
+	boardUI      boardUI
+	consoleMount *consoleStatus // last Console attachment painted on the terminal loop
 	// boardFeed caches the run's decisions so the Board reads only new ones.
 	boardFeed boardFeed
 	// beatSource, when set, lists a run's governed workers in place of the
@@ -223,11 +220,8 @@ type Workspace struct {
 	beatRuntime atomic.Pointer[app.Runtime]
 	// boardWake tells the Board follower that the panel or the view changed.
 	boardWake chan struct{}
-	// laneNudge tells the Board follower a worker pane reported a new
-	// OSC 7501 status; paneTaps holds the tap on each worker pane.
+	// laneNudge tells the Board follower that a figure of a worker changed.
 	laneNudge chan struct{}
-	tapMu     sync.Mutex
-	paneTaps  map[string]*paneTap
 	// boardHits is where the last Board paint put what a click can reach.
 	boardHits boardHitMap
 	// boardClassic is set by /view classic: a run is then shown on the
@@ -268,8 +262,13 @@ type Workspace struct {
 	// reviewRecoveryAt paces the interrupted architecture review recovery
 	// (board_gates_extreme.go), in Unix nanoseconds.
 	reviewRecoveryAt atomic.Int64
+	// reviewRecoveryOwed is set when a look for an interrupted review came too
+	// soon after the last one, so that it is made up for.
+	reviewRecoveryOwed atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
+	// adapterStatus is the last reading of the installed ACP adapters.
+	adapterStatus adapterStatusCache
 	// crashAsk is the one-time automatic crash report question
 	// (crash_reports.go).
 	crashAsk crashAskState
@@ -288,6 +287,7 @@ type Workspace struct {
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes              boardNotes
+	chatFeed           chatFeedWriter
 	credentialActivity atomic.Pointer[credentialActivitySnapshot]
 	// gates is the owner gates the Board's inbox shows (board_gates.go);
 	// gateContractSource replaces the store's pending contract in tests.
@@ -340,6 +340,7 @@ type Workspace struct {
 	// chatResults is which tasks the owner ordered in the chat and the result
 	// lines waiting for a free chat input (chat_result_line.go).
 	chatResults chatResultState
+	heldOrders  heldOrders
 	// runTold is what the Marshal chat was told about the run's progress
 	// (marshal_run_notices.go): the run it was told started, and the pause
 	// it was told of last, so a re-published panel says nothing twice; and
@@ -372,6 +373,7 @@ type Workspace struct {
 	// replaces its delivery to the Marshal chat in tests.
 	draftReject draftRejectState
 	draftTell   func(text string)
+	drafts      draftCount // marshal_note_turns.go
 	// stall times a run on the Board that does not move
 	// (marshal_plan_stall.go).
 	stall stallWatch
@@ -380,22 +382,14 @@ type Workspace struct {
 	// outputSeq.
 	answer              string
 	answerIsError       bool
+	plannerToSay        string // sayPlanner's sentence, until the next paint
+	plannerSaid         string // the same once shown, until the next command answer
+	plannerSaidAt       time.Time
 	lastRefusal         *marshal.RefusalReceipt
 	commandFailure      commandFailure                       // guarded by mu
 	commandFailureAck   uint64                               // output sequence dismissed with the failure, guarded by mu
 	hostFailure         *hostBoardFailure                    // configured before startup, guarded by mu
 	hostFailureReceipts map[string]app.CommandFailureReceipt // guarded by mu
-	// chatTypeMu is held while anything types into the tmux chat pane, so
-	// two writers never interleave in its composer.
-	chatTypeMu sync.Mutex
-	// chatStartupMu serializes startup screen observation with pane respawns.
-	chatStartupMu sync.Mutex
-	// chatRun runs tmux for chat delivery; nil means tmux.RunCommand (a seam
-	// for tests).
-	chatRun chatRunner
-	// leftoverRunning is set while the chat monitor submits a leftover
-	// paste of ours, so ticks never stack up behind one.
-	leftoverRunning atomic.Bool
 	// unsent is the paste of ours the chat has not taken yet and the status
 	// shown for it (chat_unsent.go).
 	unsentMu sync.Mutex
@@ -405,15 +399,14 @@ type Workspace struct {
 	chatBinding chatBindingState
 	// dock keeps the Marshal chat joined beside the Board.
 	dock marshalDock
-	// status is Marshal's tmux status line: the vitals row on every screen
-	// and, while the chat is docked, both panes' titles (tmux_status.go).
-	status statusBar
 	// hostWatch samples the host for as long as the screen runs; nil
 	// before then. Set once, before its goroutine starts.
 	hostWatch   atomic.Pointer[hostWatcher]
 	vitalsDirty atomic.Bool
 	// mcpFault is why MCP last failed (mcp_fault.go); nil while it works.
 	mcpFault atomic.Pointer[mcpFault]
+	// signInExpired is the last alert about an expired sign-in (sign_in_expired.go).
+	signInExpired atomic.Pointer[app.EgressAlert]
 	// marshalStartWhy is the plain reason the Marshal chat last failed to
 	// start (native_briefing.go); nil until it failed, cleared on a new start.
 	marshalStartWhy atomic.Pointer[string]
@@ -491,6 +484,8 @@ type Workspace struct {
 	arch       archViewState
 	archWake   chan struct{}
 	archSource archViewSource
+	// deliveryStatus replaces the runtime's verified delivery in tests.
+	deliveryStatus func(runID string) (permission.Request, bool)
 	// archCardLink keeps the card's one-use link across paints.
 	archCardLink architectureCardLinkState
 	// boardHelp is set while the help overlay (?) is open over the Board.
@@ -502,6 +497,10 @@ type Workspace struct {
 	// outputSeq counts command answers and status outputs, so the Board
 	// can tell an answer that arrived with a run note from an older one.
 	outputSeq atomic.Uint64
+	// commandTurns counts the commands given; answeredTurn is the latest one
+	// whose answer was shown, and belongs to the UI loop.
+	commandTurns atomic.Uint64
+	answeredTurn uint64
 	// launch is the per-start project check: the doctor runs at every start,
 	// safe fixes apply, and the Marshal chat waits until it is ready.
 	launch launchState
@@ -594,8 +593,8 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		Agents:      agentIDs,
 		Subcommands: make(map[string][]string),
 	}
-	compCtx.Subcommands["/view chat"] = []string{"native", "tmux"}
-	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "focus", "side-by-side", "worker", "show", "hide", "follow", "readonly", "takeover"}
+	compCtx.Subcommands["/view chat"] = []string{"new", "closed", "pending", "resolve"}
+	compCtx.Subcommands["/view"] = []string{"board", "classic", "chat", "show", "hide", "takeover", "console"}
 	compCtx.Subcommands["/view show"] = []string{"codex", "claude", "opencode", "agy", "marshal"}
 	compCtx.Subcommands["/report"] = []string{"--terminal", "--id", "g", "c", "f", "e", "--security"}
 	compCtx.Subcommands["/store"] = []string{"check", "counts"}
@@ -606,14 +605,14 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	compCtx.Subcommands["/task"] = []string{"create", "assign", "pause", "resume", "cancel", "retry"}
 
 	compCtx.Subcommands["/inspect"] = []string{"claim", "evidence", "checkpoint", "task", "handoff", "approval", "agent"}
-	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked"}
+	compCtx.Subcommands["/diff"] = []string{"staged", "unstaged", "untracked", "branch", "turn"}
 	compCtx.Subcommands["/memory"] = operatorMemoryReviewSubcommands([]string{"list", "search", "provenance", "inject", "peers", "review", "request", "allow", "deny"})
 	// Second level: the agents a channel line can name, plus the keywords.
 	// Offer both the short agent command and the canonical provider name.
 	compCtx.Subcommands["/memory peers"] = []string{"participants", "claude", "codex", "opencode", "agy", "antigravity"}
 	compCtx.Subcommands["/memory inject"] = []string{"auto", "system-prompt", "project-doc", "prompt", "off", "preview", "clear"}
 	compCtx.Subcommands["/memory inject preview"] = []string{"claude", "codex", "opencode", "agy", "antigravity"}
-	compCtx.Subcommands["/harness"] = []string{"probe", "status", "select"}
+	compCtx.Subcommands["/harness"] = []string{"probe", "status", "verify"}
 	compCtx.Subcommands["/provider"] = []string{"status", "use", "check", "config"}
 	compCtx.Subcommands["/providers"] = compCtx.Subcommands["/provider"]
 	compCtx.Subcommands["/alignment"] = []string{"scope", "violations", "blast", "deletions", "resolve", "status"}
@@ -705,6 +704,8 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 			Participants:       participants,
 		},
 	}
+	ws.live.byID = make(map[string]*runningWorker)
+	ws.workers.crashed = ws.terminal.handBack
 	ws.completer.ctx.InstallableSkills = ws.readInstallableSkills
 	ws.cmd = NewCommandHandler(ws)
 	// The palette ranks by the Board's focus and selection as it opens, and
@@ -713,7 +714,6 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 	ws.palette.refresh = func() []PaletteAction {
 		return append(boardPaletteActions(ws), ws.registryPaletteActions()...)
 	}
-	ws.tmuxActiveWins = make(map[string]*activeTmuxAgent)
 	ws.recoverOpenAsk()
 	return ws
 }
@@ -872,6 +872,8 @@ func (w *Workspace) refreshState(ctx context.Context, probe bool) error {
 	}
 
 	w.postUI(ctx, func() {
+		w.promptMu.Lock()
+		defer w.promptMu.Unlock()
 		if w.scrollOffset > 0 && len(state.RecentMessages) > previousMessages {
 			w.unreadNew += len(state.RecentMessages) - previousMessages
 		}
@@ -929,15 +931,12 @@ func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error 
 		w.startBackground(ctx, w.refreshProviderHomes)
 	}
 	w.startBackground(ctx, w.observeInboxApprovals)
+	w.startBackground(ctx, w.followLimitLow)
 	defer w.Close()
 	w.out = out
 	if w.terminal != nil && w.terminal.IsTerminal() && in == os.Stdin && out == os.Stdout {
 		w.uiEvents = make(chan func(), 64)
 	}
-	if tmux.IsInsideTmux() {
-		w.InitTmux()
-	}
-
 	_ = w.RefreshState(ctx)
 	w.replayWorkerAlerts(ctx)
 
@@ -1009,24 +1008,22 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	// seam keeps the classic screen for the classic composer's PTY tests.
 	w.homeBoard = os.Getenv("MARSHAL_TEST_CLASSIC_SCREEN") != "1"
 	w.mu.Unlock()
+	leaving := ""
 	defer func() {
 		w.terminal.DisableMouse()
 		w.terminal.DisableBracketedPaste()
 		w.terminal.ShowCursor()
 		w.terminal.LeaveAltScreen()
 		w.terminal.Restore()
-		w.reportActiveTmuxSessions()
-		fmt.Fprintln(w.out, "Exiting MARSHAL terminal workspace. Any durable session data is preserved.")
+		fmt.Fprintln(w.out, leaving)
 	}()
-	// Quitting ends the tmux session MARSHAL made for this workspace, after
-	// Close below has stopped the workers and the dock returned the chat.
-	defer w.endOwnedSession()
-
 	loopCtx, loopCancel := context.WithCancel(ctx)
 	ctx = loopCtx
 	defer func() { loopCancel(); w.Close() }()
+	defer func() { leaving = w.leavingNote() }()
 	w.startAnimator()
 	defer w.stopAnimator()
+	defer w.detachConsole()
 	// The doctor runs at every start, in the background, so the first paint
 	// and the opening animation are not blocked while it checks the project.
 	w.startBackground(ctx, w.runLaunchCheck)
@@ -1038,14 +1035,6 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 	w.resumeDeferredOwnerOrders()
 	// The host watcher runs for as long as this screen does.
 	w.startHostWatch(ctx)
-	// The Marshal chat is docked beside the Board while this screen runs and
-	// returned to its own window before the workspace closes.
-	// The status line of the tmux session Marshal made carries the vitals
-	// row above every pane; it is handed back after the dock has undocked.
-	w.startStatus(ctx)
-	defer w.endStatus()
-	w.startDock(ctx)
-	defer w.endDock()
 	// The opening animation plays on the first paint when the Board home has
 	// no active run and motion is allowed; it never blocks the doctor or the
 	// chat start running underneath it.
@@ -1058,14 +1047,15 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 		if provider == "" {
 			provider = "codex"
 		}
-		result, err := w.runNativeAgent(ctx, provider, args)
-		w.state.LastCommand = "native " + provider
-		w.state.LastOutput = result
-		if err != nil {
-			w.state.LastOutput += "\n" + err.Error()
-			w.state.LastOutputIsError = true
-		}
-		w.renderFullView()
+		// Not on this loop: opening waits for the host, and the provider's own
+		// programs wait for the loop to give them the terminal.
+		w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
+			result, err := w.openProviderCommand(ctx, provider, args)
+			w.postUI(ctx, func() {
+				w.recordCommandResultFrom(commandSourceBoard, "/"+canonicalNeutralProvider(provider), result, err)
+				w.renderFullView()
+			})
+		})
 	}
 
 	// Read keys on their own goroutine. ReadKey blocks on the terminal, so
@@ -1132,7 +1122,10 @@ func (w *Workspace) runRawTerminal(ctx context.Context) error {
 			return nil
 		case now := <-beat.C:
 			w.screen.tickClock(now)
-			if w.vitalsDirty.Swap(false) && !w.vitalsInStatus() {
+			if w.refreshConsoleEvidence(ctx) {
+				w.renderFullView()
+			}
+			if w.vitalsDirty.Swap(false) {
 				w.refreshVitalsRow()
 			}
 			if now.Sub(lastAttention) >= 2*time.Second {
@@ -1189,16 +1182,16 @@ const (
 
 // ctrlXConfirms judges a Ctrl+X while the stop question may be open. The
 // second press stops only when it is no burst, comes at least confirmPause
-// after the first and within stopAskWindow of it, and the footer still shows
+// after the first and within stopAskWindow of it, the time the footer shows
 // the question: a held key (auto-repeat), a bounce, or a press long after
-// the question left the screen never stops every worker.
+// the question was asked never stops every worker.
 func (w *Workspace) ctrlXConfirms(event KeyEvent) ctrlXStep {
 	if !w.stopAsk.Load() {
 		return ctrlXAsk
 	}
 	a := w.stopAskArm
 	at := keyTime(event)
-	if w.outputSeq.Load() != w.stopAskSeq || at.Sub(a.at) > stopAskWindow {
+	if !w.stopQuestionOpen(at) {
 		return ctrlXAsk
 	}
 	if event.Burst || !event.At.IsZero() && event.At.Sub(a.at) < confirmPause {
@@ -1233,17 +1226,18 @@ func (w *Workspace) confirmStopKey(ctx context.Context, event KeyEvent, key stri
 // asked the workspace to exit. Tests drive the Board through it so they
 // take exactly the branches the loop takes.
 func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit bool) {
+	// Motion never dismisses a question or sends input to a conversation.
+	if event.Type == KeyMouse && event.MouseButton&32 != 0 {
+		if event.MouseButton == 35 && !event.MouseRelease && w.consolePointer(ctx, event, true) {
+			w.renderFullView()
+		}
+		return false
+	}
 	// Every key counts, the ones the chat or Ctrl+C take too: a key that
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).
 	w.countKey(event)
-	// Enter in the chat while its input holds a /marshal line (chat_slash.go):
-	// no overlay or view may swallow it, or that Enter would do nothing.
-	if event.Type == KeyMarshalSlash {
-		w.submitChatSlash(ctx)
-		w.renderFullView()
-		return false
-	}
+	w.followLeftTyping()
 	if took, exit := w.handleQuitAskKey(ctx, event); took {
 		if exit {
 			w.clearTerminal()
@@ -1251,6 +1245,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		}
 		w.renderFullView()
 		return false
+	}
+	// A conversation of the owner's own has the whole window and every key.
+	if w.handleHandKey(ctx, event) {
+		w.renderFullView()
+		return w.commandExitRequested()
 	}
 	// The link popup's copy key also works when the docked chat has focus.
 	if event.Type == KeyRune && event.Rune == 'c' && isWebLinkReply(w.boardAnswerText()) && w.handleBoardAnswerKey(event) {
@@ -1265,8 +1264,13 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			return false
 		}
 	}
+	// A number typed for the card on screen is its answer, not a message.
+	if w.consoleBoxKey(event) {
+		w.renderFullView()
+		return false
+	}
 	// The native Marshal chat owns typing while its composer is focused.
-	if w.handleNativeChatKey(ctx, event) {
+	if w.handleDockedChatKey(ctx, event) {
 		switch event.Type {
 		case KeyRune, KeyPaste, KeyBackspace, KeyEsc:
 			w.clearCommandFailure()
@@ -1338,6 +1342,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			w.renderFullView()
 			return false
 		}
+		if c := w.homeConsoleStatus(); c != nil && c.panels != nil && c.panels.Open() && w.consoleAttentionFree() {
+			c.closePanels()
+			w.renderFullView()
+			return false
+		}
 		if w.composing() {
 			w.composer.SetText("")
 			w.say.open.Store(false)
@@ -1346,11 +1355,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			return false
 		}
 		// Only with nothing left to unwind does Ctrl+C stop the running
-		// command (a Manual build, review or merge among them), and it
-		// always says so.
+		// command, and it always says so. The Manual step of a task runs
+		// beside the commands; Stop (Ctrl+X) ends it.
 		if w.commandBusy.Load() {
 			dropped := w.clearCommandQueue()
-			w.cancelCommand()
+			w.cancelCommandFor(errOwnerCancelled)
 			switch {
 			case dropped == 1:
 				w.RecordActivity("Cancelled the running command; 1 queued command was dropped.")
@@ -1363,6 +1372,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		}
 		if !w.interruptArmed {
 			w.interruptArmed = true
+			w.renderFullView()
+			return false
+		}
+		if why := w.leaveRefused(); why != "" {
+			w.interruptArmed = false
+			w.setOutput(why, false)
 			w.renderFullView()
 			return false
 		}
@@ -1380,13 +1395,17 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// Once the question has left the footer the key is itself again.
 	shiftX := event.Type == KeyRune && event.Rune == 'X'
 	sameStopKey := shiftX && w.stopAskShift || event.Type == KeyCtrlX && !w.stopAskShift
-	if !sameStopKey && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && w.outputSeq.Load() == w.stopAskSeq {
+	stopShown := w.stopQuestionOpen(keyTime(event)) || w.outputSeq.Load() == w.stopAskSeq
+	if !sameStopKey && event.Type != KeyMouse && event.Type != KeyUnknown && w.stopAsk.Swap(false) && stopShown {
 		// A word starting with X can cancel the prompt on its next letter.
 		// Keep the rest of that word from invoking Board shortcuts.
 		if w.stopAskShift && event.Type == KeyRune {
 			w.holdAfterStray(event)
 		}
-		w.setOutput("Still here. Nothing was stopped.", false)
+		// An answer that came while the question waited shows now instead.
+		if w.outputSeq.Load() == w.stopAskSeq {
+			w.setOutput("Still here. Nothing was stopped.", false)
+		}
 		w.renderFullView()
 		return false
 	}
@@ -1400,7 +1419,33 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	if w.ignoreRepeatedYes(event) {
 		return false
 	}
-	if w.boardTypingKey(event) {
+	// The text of a waiting message is typed as fast as any other, and none
+	// of it answers a card.
+	if c := w.consoleMount; c != nil && c.delivery.editor != nil && w.consoleDeliveryKey(event) {
+		w.renderFullView()
+		return false
+	}
+	if w.boardThreadFindKey(event) {
+		w.renderFullView()
+		return false
+	}
+	// An armed inbox may own a typed ID or return note, including paste.
+	// Otherwise keep the Board typing guard and bind decisions before
+	// holdBoardKey can replay a delayed key on a replacement request.
+	if w.beginConsoleInput(ctx, event) {
+		w.clearCommandFailure()
+		w.renderFullView()
+		return w.commandExitRequested()
+	}
+	attention := w.focusedConsoleAttention(event)
+	if attention != nil && attention.arm.armed && attention.dock.Target().Kind == decisionInbox {
+		if attention.handleFocused(event) {
+			w.renderFullView()
+			return false
+		}
+		attention = nil
+	}
+	if w.boardTypingKey(event) || attention != nil && attention.handleFocused(event) {
 		w.renderFullView()
 		return false
 	}
@@ -1422,16 +1467,6 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 
 	// A step y asked about takes the next key (board_typing.go).
 	if w.handleKeyAsk(event) {
-		w.renderFullView()
-		return false
-	}
-
-	// A click on [m] in the chat's title row (tmux_status.go) opens the
-	// same Marshal picker as Change the Marshal in the palette.
-	if event.Type == KeyMarshalPick {
-		if w.boardVisible() && !w.marshalPickerOpen() && !w.pickerOpen() {
-			w.openMarshalPicker(ctx)
-		}
 		w.renderFullView()
 		return false
 	}
@@ -1491,7 +1526,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		w.renderFullView()
 		return false
 	}
-	if w.handleBoardKey(event) {
+	if w.consoleFocusKey(ctx, event) || w.handleBoardKey(event) {
 		if w.commandExitRequested() {
 			w.clearTerminal()
 			return true
@@ -1539,7 +1574,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 
 	// Handle Diff Viewer (d / Esc)
 	if w.diffViewer.IsOpen() {
-		if w.diffViewer.HandleKey(event) {
+		if w.switchDiffSource(ctx, event) || w.diffViewer.HandleKey(event) {
 			w.renderFullView()
 			return false
 		}
@@ -1581,6 +1616,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 		return false
 	}
 	if event.Type == KeyEsc && w.composer.Text() == "" && w.boardVisible() {
+		// The Board marked its answer as read. The Console takes it off.
+		if w.homeConsoleStatus() != nil {
+			w.renderFullView()
+		}
 		return false
 	}
 	if event.Type == KeyEsc && w.composer.Text() == "" && !w.completionOpen && !w.diffViewer.IsOpen() && !w.palette.IsOpen() {
@@ -1640,6 +1679,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			if w.completionShouldSubmit() {
 				w.closeCompletion()
 				cmd, submitted := w.composer.HandleKey(KeyEvent{Type: KeyEnter})
+				if submitted && w.runProviderLine(ctx, cmd) {
+					w.renderFullView()
+					return false
+				}
 				if submitted {
 					w.runCommand(ctx, cmd)
 					if w.commandExitRequested() {
@@ -1725,8 +1768,12 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 					w.recordCommandResult(strings.TrimSpace(cmd), reply, err)
 				}
 			} else {
-				w.sayToMarshal(ctx, cmd)
+				w.sayFromLine(ctx, cmd)
 			}
+			w.renderFullView()
+			return false
+		}
+		if w.runProviderLine(ctx, cmd) {
 			w.renderFullView()
 			return false
 		}
@@ -1783,7 +1830,7 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 				return false
 			}
 			if !w.boardWorkModeChosen() {
-				w.setOutput("Choose a work mode on Home: a/A for Auto or m/M for Manual.", true)
+				w.setOutput(chooseModeFirst("Choose a work mode on Home"), true)
 				return true
 			}
 			// In a typed word it does nothing (board_typing.go): the
@@ -1846,7 +1893,7 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 		w.renderFullView()
 		return
 	}
-	ctx = w.stampCommandSource(ctx)
+	ctx = context.WithValue(w.stampCommandSource(ctx), commandTurnKey{}, w.commandTurns.Add(1))
 	src := commandSourceOf(ctx)
 	if w.uiEvents != nil && priorityCommand(cmd) {
 		// Safety and navigation must remain available while ordinary work runs.
@@ -1855,15 +1902,25 @@ func (w *Workspace) runCommand(ctx context.Context, cmd string) {
 			commandCtx, cancel := context.WithTimeout(ctx, commandTimeout)
 			defer cancel()
 			resp, err := w.handleCommand(commandCtx, cmd)
-			w.postUI(ctx, func() { w.recordCommandResultFrom(src, cmd, resp, err) })
+			w.postUI(ctx, func() { w.recordCommandResultInTurn(ctx, cmd, resp, err) })
 		})
 		return
 	}
-	if w.uiEvents != nil && !w.directTerminalCommand(cmd) {
+	if w.uiEvents != nil && w.directTerminalCommand(cmd) {
+		// It has no time limit and does not hold up the ordinary lane.
+		w.workers.start(ctx, &w.commandWG, func(ctx context.Context) {
+			resp, err := w.handleCommand(ctx, cmd)
+			_ = w.RefreshState(ctx)
+			w.postUI(ctx, func() { w.recordCommandResultInTurn(ctx, cmd, resp, err) })
+		})
+		return
+	}
+	if w.uiEvents != nil {
 		w.runCommandFunc(ctx, cmd, func(ctx context.Context) (string, error) { return w.handleCommand(ctx, cmd) })
 		return
 	}
 	resp, err := w.handleCommand(ctx, cmd)
+	answerOrder(ctx, cmd, resp, err)
 	_ = w.RefreshState(ctx)
 	w.recordCommandResultFrom(src, cmd, resp, err)
 	w.renderFullView()
@@ -1901,6 +1958,7 @@ func (w *Workspace) startBoardManualCommand(parent context.Context, label string
 	return w.workers.start(parent, &w.commandWG, func(ctx context.Context) {
 		w.recordChatEvents(boardCommandStartEventFrom(src, w.redactedLabel(label)))
 		resp, err := run(ctx)
+		answerOrder(ctx, label, resp, err)
 		_ = w.RefreshState(ctx)
 		deliver, cancel := context.WithCancel(parent)
 		defer cancel()
@@ -1929,10 +1987,7 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 	} else {
 		w.recordChatEvents(boardCommandStartEventFrom(src, w.redactedLabel(label)))
 	}
-	commandCtx, cancel := context.WithTimeout(parent, commandTimeout)
-	w.commandCancelMu.Lock()
-	w.commandCancel = cancel
-	w.commandCancelMu.Unlock()
+	commandCtx, cancel := w.commandContext(parent, commandTimeout)
 	w.commandRunning.Store(&label)
 	started := w.workers.start(commandCtx, &w.commandWG, func(ctx context.Context) {
 		defer cancel()
@@ -1948,7 +2003,7 @@ func (w *Workspace) startCommand(parent context.Context, label string, do func(c
 		}
 		_ = w.RefreshState(deliver)
 		if !w.postUI(deliver, func() {
-			w.recordCommandResultFrom(src, label, resp, err)
+			w.recordCommandResultInTurn(parent, label, resp, err)
 			if next, ok := w.nextQueuedCommand(); ok {
 				w.startCommand(next.ctx, next.label, next.do)
 				return
@@ -1990,6 +2045,10 @@ type queuedCommand struct {
 // while /marshal use-plan was finishing used to vanish). Never two at once:
 // the lane passes from one command to the next under commandQueueMu.
 func (w *Workspace) queueCommand(ctx context.Context, label string, do func(context.Context) (string, error)) {
+	refuse := func(why string) {
+		orderOf(ctx).answer(why, true)
+		w.recordBoardCommandFailure(why)
+	}
 	w.commandQueueMu.Lock()
 	if w.commandBusy.CompareAndSwap(false, true) {
 		// The lane freed between the caller's check and this lock.
@@ -2001,19 +2060,19 @@ func (w *Workspace) queueCommand(ctx context.Context, label string, do func(cont
 		// A Marshal stage pressed again while it runs (two /marshal tasks)
 		// would only race its own result; the first one's answer comes.
 		w.commandQueueMu.Unlock()
-		w.recordBoardCommandFailure(fmt.Sprintf("%s is already running; its result will show here.", w.redactedLabel(label)))
+		refuse(fmt.Sprintf("%s is already running; its result will show here.", w.redactedLabel(label)))
 		return
 	}
 	if n := len(w.commandQueue); n > 0 && w.commandQueue[n-1].label == label {
 		// A repeated key or line (Enter pressed again on a retry) is
 		// already waiting; running it twice would only repeat it.
 		w.commandQueueMu.Unlock()
-		w.recordBoardCommandFailure(fmt.Sprintf("%s is already queued.", w.redactedLabel(label)))
+		refuse(fmt.Sprintf("%s is already queued.", w.redactedLabel(label)))
 		return
 	}
 	if len(w.commandQueue) >= commandQueueLimit {
 		w.commandQueueMu.Unlock()
-		w.recordBoardCommandFailure(fmt.Sprintf("%s was not run: %d commands are already waiting. Wait for them, or press Ctrl+C to cancel the running command and clear the queue.", w.redactedLabel(label), commandQueueLimit))
+		refuse(fmt.Sprintf("%s was not run: %d commands are already waiting. Wait for them, or press Ctrl+C to cancel the running command and clear the queue.", w.redactedLabel(label), commandQueueLimit))
 		return
 	}
 	w.commandQueue = append(w.commandQueue, queuedCommand{ctx: ctx, label: label, do: do})
@@ -2086,10 +2145,25 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 	w.recordCommandResultAt(from, cmd, resp, err, nil)
 }
 
+// recordCommandResultInTurn records the result of the command of ctx. Commands
+// can run side by side, so an answer that only shows something and comes after
+// the answer to a later command does not cover it. Orders and failures always
+// show.
+func (w *Workspace) recordCommandResultInTurn(ctx context.Context, cmd, resp string, err error) {
+	answerOrder(ctx, cmd, resp, err)
+	turn, _ := ctx.Value(commandTurnKey{}).(uint64)
+	if turn != 0 && turn < w.answeredTurn && err == nil && oneOf(strings.ToLower(strings.TrimSpace(cmd)), "/help", "/status", "/models") {
+		return
+	}
+	w.answeredTurn = max(w.answeredTurn, turn)
+	w.recordCommandResultFrom(commandSourceOf(ctx), cmd, resp, err)
+}
+
 func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, expected *uint64) {
 	// Every line of the answer names where the command was really given.
 	// Remove credentials before any surface wraps or clips an answer.
-	resp = redaction.RedactBoardLinks(resp)
+	// The answer box draws plain text, so a command's own colours come off.
+	resp = redaction.RedactBoardLinks(StripANSI(resp))
 	resp = textForSource(from, resp)
 	privateLink := isWebLinkReply(resp)
 	w.mu.Lock()
@@ -2107,7 +2181,7 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 	w.state.LastOutputIsError = err != nil
 	if err != nil {
 		reason := plainCommandError(cmd, err)
-		if from != commandSourceChat {
+		if from != commandSourceChat && !errors.Is(err, errOnlyHere) {
 			w.setCommandFailureLocked(textForSource(from, reason))
 		}
 		if !privateLink {
@@ -2124,6 +2198,9 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 	}
 	if cmd != "/help all" {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
+	}
+	if !privateLink {
+		w.state.LastOutput = w.keepPlannerSaidLocked(cmd, w.state.LastOutput)
 	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
 	w.bindAnswerLink(w.answer)
@@ -2146,7 +2223,7 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 		w.scrollOffset = strings.Count(w.state.LastOutput, "\n") + 2
 	}
 	transient := ""
-	if err == nil && (strings.HasPrefix(resp, "Work mode set to ") || strings.HasPrefix(resp, "Work mode is set to ")) {
+	if err == nil && leavesByItself(resp) {
 		// A confirmation, not a state: it leaves the bottom line by itself.
 		transient = w.answer
 	}
@@ -2272,6 +2349,10 @@ func (w *Workspace) refreshCompletion() {
 	}
 
 	word, matches := w.completer.Suggest(w.composer.Text(), w.composer.CursorPos())
+	if word == w.composer.Text() {
+		matches = append(matches, slices.Sorted(maps.Keys(w.boardProviderCommands(word)))...)
+	}
+	matches = append(matches, w.lineFileMatches(word)...)
 	if len(matches) == 0 || !completionTrigger(w.composer.Text(), word) {
 		w.closeCompletion()
 		return
@@ -2291,7 +2372,7 @@ func (w *Workspace) refreshCompletion() {
 		selected = w.completions[w.completionIndex]
 	}
 	w.completions = matches
-	w.completionIndex = 0
+	w.completionIndex, w.completionFirst = 0, 0
 	for i, m := range matches {
 		if m == selected {
 			w.completionIndex = i
@@ -2363,7 +2444,11 @@ func (w *Workspace) completionShouldSubmit() bool {
 			return true
 		}
 	}
-	return false
+	// A command that only resembles the word is offered, but Enter does not put
+	// it in the word's place.
+	return strings.HasPrefix(word, "/") && !slices.ContainsFunc(w.completions, func(c string) bool {
+		return strings.HasPrefix(strings.ToLower(c), strings.ToLower(word))
+	})
 }
 
 // completingWord returns the word the cursor sits in, which is what a
@@ -2453,7 +2538,7 @@ func (w *Workspace) closeCompletion() {
 	w.completionSelected = false
 	w.completionText = ""
 	w.completions = nil
-	w.completionIndex = 0
+	w.completionIndex, w.completionFirst = 0, 0
 	w.completionCycled = false
 	w.completer.Reset()
 }
@@ -2480,6 +2565,17 @@ func (w *Workspace) setOutputWithRefusal(text string, isError bool, receipt mars
 }
 
 func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marshal.RefusalReceipt) {
+	w.publishAnswer(text, isError, refusal, true)
+}
+
+// publishAnswerHere is an answer for the person at this terminal alone: a
+// failure in it is not the project's, so the other windows do not show it.
+func (w *Workspace) publishAnswerHere(text string, isError bool) {
+	w.publishAnswer(text, isError, nil, false)
+}
+
+func (w *Workspace) publishAnswer(text string, isError bool, refusal *marshal.RefusalReceipt, shared bool) {
+	text = StripANSI(text)
 	w.mu.Lock()
 	w.outputSeq.Add(1)
 	w.state.LastOutput = text
@@ -2490,8 +2586,11 @@ func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marsh
 	failure := ""
 	// The opener already recorded its failure. Keep the selectable answer out of Activity.
 	if isError && !isWebLinkReply(text) || refusal != nil {
-		w.setCommandFailureLocked(text)
-		failure = w.commandFailure.text
+		failure = redaction.Private(RedactContent(text, w.state.KnownSecrets))
+		if shared {
+			w.setCommandFailureLocked(text)
+			failure = w.commandFailure.text
+		}
 	}
 	w.mu.Unlock()
 	if failure != "" {
@@ -2531,6 +2630,7 @@ func (w *Workspace) AttachRuntime(runtime *app.Runtime, identity projectid.ID) {
 	}
 	if runtime != nil {
 		runtime.SetEgressAlertSink(w.deliverEgressAlert)
+		runtime.SetActivitySink(w.RecordActivity)
 		runtime.SetPermissionSink(w.queuePermission)
 		if runtime.IsLifecycleOwner() && !runtime.ExecutionHostActive() {
 			runtime.SetWorkspaceRecoveryHooks(w.recoveryHooks())
@@ -2825,6 +2925,7 @@ func (w *Workspace) controlSource() *ControlSource {
 				w.runtime = reopened
 				w.beatRuntime.Store(reopened)
 				reopened.SetEgressAlertSink(w.deliverEgressAlert)
+				reopened.SetActivitySink(w.RecordActivity)
 				reopened.SetPermissionSink(w.queuePermission)
 				w.store = reopened.Store()
 			},
@@ -2838,6 +2939,7 @@ func (w *Workspace) controlSource() *ControlSource {
 }
 
 func (w *Workspace) renderFullView() {
+	w.showPlannerSaid()
 	w.paint()
 }
 
@@ -2859,7 +2961,7 @@ func (w *Workspace) paint() {
 	// The Board comes and goes with a run, so the mouse follows the
 	// screen that is painted rather than the key that changed it.
 	w.syncMouseMode()
-	if !w.vitalsInStatus() && len(lines) > 0 && rows >= 2 {
+	if len(lines) > 0 && rows >= 2 {
 		w.mu.RLock()
 		th := w.theme
 		w.mu.RUnlock()
@@ -2890,7 +2992,7 @@ func (w *Workspace) refreshVitalsRow() {
 // It reads no terminal, so a test sees exactly the frame the screen would
 // get. frameLines wraps it to dock the native chat.
 func (w *Workspace) frameLinesFull(cols, rows int) ([]string, int, int) {
-	return w.frameLinesVitals(cols, rows, w.vitalsInStatus())
+	return w.frameLinesVitals(cols, rows, false)
 }
 
 // frameLinesVitals is frameLinesFull; outside says the vitals row is painted
@@ -2903,6 +3005,16 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	classic := w.boardClassic
 	home := w.homeBoard
 	w.mu.RUnlock()
+
+	if c := w.consoleMount; c != nil {
+		if w.palette.consoleStatus != c {
+			w.mountConsole(nil)
+		} else if classic || w.diffViewer.IsOpen() || !w.onBoardHome() || w.launchBlocked() || w.pickerOpen() || w.openingAnimating() {
+			c.closePanels()
+			c.closeFirstUse()
+			c.blurAttention()
+		}
+	}
 
 	// The diff viewer and palette own the screen while open. The vitals row
 	// stays on top of the diff viewer too.
@@ -2931,10 +3043,16 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	}
 
 	var popup []string
-	if w.palette.IsOpen() {
+	if w.consoleListOpen() {
+		// The Console draws its own Functions and Keys.
+	} else if w.palette.IsOpen() {
 		popup = w.palette.Render(cols, rows)
 	} else if w.completionOpen && len(w.completions) > 0 {
-		popup = renderCompletionPopup(w.completions, w.completionIndex, th, cols, w.completer.descriptionsFor(w.composer.Text(), w.composer.CursorPos()))
+		// Hovering within the current window must leave the rows in place.
+		if w.completionIndex < w.completionFirst || w.completionIndex >= w.completionFirst+maxPopupRows {
+			w.completionFirst = max(0, w.completionIndex-maxPopupRows+1)
+		}
+		popup = completionWindow(w.completions, w.completionIndex, w.completionFirst, th, cols, w.completionDescriptions())
 	}
 
 	// The Board is the screen, a run or not, unless /view classic chose
@@ -3001,7 +3119,9 @@ func (w *Workspace) printBatchFrame(out io.Writer) {
 	w.mu.RUnlock()
 
 	const cols = 100
+	w.promptMu.Lock()
 	frame := BuildFrame(state, th, workDir, w.composer, nil, cols, 40)
+	w.promptMu.Unlock()
 
 	for _, line := range frame.Header {
 		fmt.Fprintln(out, strings.TrimRight(line, " "))
@@ -3014,10 +3134,6 @@ func (w *Workspace) printBatchFrame(out io.Writer) {
 }
 
 func (w *Workspace) runLineScanner(ctx context.Context, in io.Reader, out io.Writer) error {
-	defer func() {
-		w.reportActiveTmuxSessions()
-	}()
-
 	// The headless path starts the launch check too, so the Marshal chat is
 	// never started without the project having passed the doctor.
 	w.startBackground(ctx, w.runLaunchCheck)
@@ -3035,7 +3151,7 @@ func (w *Workspace) runLineScanner(ctx context.Context, in io.Reader, out io.Wri
 		}
 		if line == "/quit" || line == "/exit" {
 			if w.quitWouldStopWork() {
-				fmt.Fprintln(out, leaveAfterWork)
+				fmt.Fprintln(out, leaveAfterRunning(w.runningManualSteps()))
 				continue
 			}
 			fmt.Fprintln(out, "Leaving the terminal.")
@@ -3089,18 +3205,32 @@ func (w *Workspace) requestRepaint() {
 	}
 }
 
-func (w *Workspace) cancelCommand() {
+// commandContext is the context of the command that holds the lane;
+// cancelCommandFor ends it.
+func (w *Workspace) commandContext(parent context.Context, limit time.Duration) (context.Context, context.CancelFunc) {
+	ctx, stop := context.WithCancelCause(parent)
+	ctx, cancel := context.WithTimeout(ctx, limit)
+	w.commandCancelMu.Lock()
+	w.commandCancel = stop
+	w.commandCancelMu.Unlock()
+	return ctx, func() { cancel(); stop(nil) }
+}
+
+func (w *Workspace) cancelCommand() { w.cancelCommandFor(nil) }
+
+// cancelCommandFor ends the running command and says why, nil for no reason.
+func (w *Workspace) cancelCommandFor(cause error) {
 	w.commandCancelMu.Lock()
 	defer w.commandCancelMu.Unlock()
 	if w.commandCancel != nil {
-		w.commandCancel()
+		w.commandCancel(cause)
 	}
 }
 
-// A direct PTY child takes exclusive stdin ownership while the workspace is
-// suspended. Production control-centre sessions use tmux and stay asynchronous.
+// directTerminalCommand reports a command that opens a conversation of the
+// owner's own or lends this terminal to a program of the provider.
 func (w *Workspace) directTerminalCommand(line string) bool {
-	if tmux.IsInsideTmux() || w.terminal == nil || !w.terminal.IsTerminal() {
+	if w.terminal == nil || !w.terminal.IsTerminal() {
 		return false
 	}
 	parts := strings.Fields(line)
@@ -3109,14 +3239,10 @@ func (w *Workspace) directTerminalCommand(line string) bool {
 	}
 	root := strings.ToLower(parts[0])
 	switch root {
-	case "/doctor":
-		return len(parts) > 1 && oneOf(strings.ToLower(parts[1]), "codex", "provider")
 	case "/resume":
 		return len(parts) > 1 && !strings.HasPrefix(parts[1], "run:") && !strings.EqualFold(parts[1], "all")
 	case "/review":
 		return len(parts) != 2 || !strings.HasPrefix(parts[1], "ver-")
-	case "/marshal":
-		return len(parts) == 2 && strings.EqualFold(parts[1], "chat")
 	}
 	if oneOf(root, "/fork", "/login", "/logout", "/mcp", "/plugin", "/plugins", "/features", "/search") {
 		return true
@@ -3128,6 +3254,9 @@ func (w *Workspace) directTerminalCommand(line string) bool {
 		return true
 	}
 	sub := strings.ToLower(parts[1])
+	if root == "/codex" && sub == "doctor" && len(parts) == 2 {
+		return false
+	}
 	if strings.HasPrefix(sub, "\"") || strings.HasPrefix(sub, "'") {
 		return true
 	}

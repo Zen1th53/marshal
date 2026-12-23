@@ -29,7 +29,7 @@ func (t *requiredArchitectureTurnTarget) architectureProof(snapshots map[string]
 		if !t.matches(r, b) {
 			return requiredProjectWorkspaceState{}, projectcontext.Changed("project_context_architecture_runtime_extreme.go:30")
 		}
-		if principal, err := requiredArchitectureOwner(ctx, r); err != nil || principal.ID != b.Principal {
+		if principal, err := requiredRunPrincipal(ctx, r, ""); err != nil || principal.ID != b.Principal {
 			return requiredProjectWorkspaceState{}, projectcontext.Changed("project_context_architecture_runtime_extreme.go:33")
 		}
 		source, err := r.requiredCompletionSourceFenced(ctx, snapshots, b.RunID)
@@ -103,7 +103,7 @@ func (r *Runtime) runRequiredArchitectureReviewWithCLI(ctx context.Context, cli 
 
 func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *MarshalCLI, verificationID string, envelope verification.BundleEnvelope, completion **requiredArchitectureCompletionProof) (projectcontext.Receipt, error) {
 	zero := projectcontext.Receipt{}
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, "")
 	if err != nil {
 		return zero, err
 	}
@@ -311,9 +311,12 @@ func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *Ma
 		*completion = &requiredArchitectureCompletionProof{runtime: r, receipt: receipt, capture: capture, target: target}
 		return receipt, nil
 	}
-	// A non-passing review carries diagnostics to the pause without
-	// minting a completion proof. UNKNOWN from missing identity metadata
-	// may have no shortfalls and follows the binding error path.
+	// The UNKNOWN receipt stays recorded. Never turn it into a proof.
+	if receipt.Outcome == "UNKNOWN" {
+		if err := missingCheckerIdentity("architecture check", cli, capture); err != nil {
+			return receipt, err
+		}
+	}
 	if shortfalls := architectureShortfalls(accepted.Contract, verdict.Assessments); len(shortfalls) > 0 {
 		return receipt, &architectureNotAcceptedError{Head: head, Outcome: receipt.Outcome, ReceiptID: receipt.ID, Shortfalls: shortfalls, ChecksSkipped: session.HasSkippedChecks()}
 	}

@@ -65,11 +65,23 @@ func boardOrderLabel(o store.DeferredOwnerOrder) string {
 }
 
 func boardOrderWait(o store.DeferredOwnerOrder) string {
-	return boardOrderLabel(o) + " waits for the review of " + o.TaskID + "."
+	return boardOrderLabel(o) + " waits for " + boardOrderStep(o) + "."
+}
+
+// boardCommandSaved ends the answer of every command that was saved and not run.
+const boardCommandSaved = "Command saved."
+
+// boardOrderStep is what a saved command waits for, in words.
+func boardOrderStep(o store.DeferredOwnerOrder) string {
+	if o.Command == "" || o.Command == "review" {
+		return "the review of " + o.TaskID
+	}
+	return app.ManualLongStepWords(o.Command)
 }
 
 // saveBoardCommand holds a typed command only for the review of its own
-// target, or behind a command already saved for that target. The runtime's
+// target, or behind a command already saved for that target, and a merge also
+// for the merge, check or close of its run that runs now. The runtime's
 // reviewed-task check is repeated under the writer, so a review starting
 // between this read and execution is saved as well.
 func (w *Workspace) saveBoardCommand(ctx context.Context, run, task, stage string, fresh bool, cause error) (string, error) {
@@ -78,10 +90,15 @@ func (w *Workspace) saveBoardCommand(ctx context.Context, run, task, stage strin
 		return "", cause
 	}
 	var review *app.ManualReviewWait
-	if cause != nil && !errors.As(cause, &review) {
+	_, step := app.ManualRunBusyStep(cause)
+	if stage != "merge" {
+		step = ""
+	}
+	if cause != nil && step == "" && !errors.As(cause, &review) {
 		return "", cause
 	}
-	if review == nil {
+	waits := step
+	if review == nil && step == "" {
 		bare := w.runtime.Marshal()
 		if bare == nil {
 			return "", nil
@@ -94,6 +111,7 @@ func (w *Workspace) saveBoardCommand(ctx context.Context, run, task, stage strin
 			if len(orders) == 0 {
 				return "", nil
 			}
+			waits = orders[len(orders)-1].Command
 		}
 	}
 	if _, err := w.manualOwner(ctx); err != nil {
@@ -106,14 +124,18 @@ func (w *Workspace) saveBoardCommand(ctx context.Context, run, task, stage strin
 		return "", app.ErrManualStageRequiresOwner
 	}
 	digest := app.ManualReviewTarget(ctx)
-	if stage == "review" && digest == "" {
+	if step != "" {
+		// The merge is for the hand-in the owner saw when he gave it.
+		digest = app.ManualTaskTarget(ctx)
+	}
+	if (stage == "review" || step != "") && digest == "" {
 		record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), run)
 		if err != nil {
 			return "", err
 		}
 		i := manualTaskIndex(record.Value, task)
 		if i < 0 {
-			return "", errors.New("the review task is no longer in the run")
+			return "", errors.New("the task is no longer in the run")
 		}
 		digest = app.TaskCommandDigest(record.Value.Tasks[i])
 	}
@@ -121,7 +143,7 @@ func (w *Workspace) saveBoardCommand(ctx context.Context, run, task, stage strin
 	if err != nil {
 		return "", err
 	}
-	o := store.DeferredOwnerOrder{RunID: run, TaskID: task, Kind: "board/" + stage, Command: "review", Payload: string(payload)}
+	o := store.DeferredOwnerOrder{RunID: run, TaskID: task, Kind: "board/" + stage, Command: firstSet(waits, "review"), Payload: string(payload)}
 	if _, err = w.store.QueueDeferredOwnerOrder(ctx, w.projectID, o); err != nil {
 		return "", plainSentence("Could not save "+boardOrderLabel(o)+": "+err.Error(), err)
 	}
@@ -129,7 +151,7 @@ func (w *Workspace) saveBoardCommand(ctx context.Context, run, task, stage strin
 	w.recordActivityFrom(ctx, line)
 	w.requestRepaint()
 	w.kickDeferredOrders(run, task)
-	return line + " Command saved.", nil
+	return line + " " + boardCommandSaved, nil
 }
 
 func (w *Workspace) deferredBoardApply(o store.DeferredOwnerOrder) (func(context.Context) (string, error), string, error) {
@@ -155,6 +177,8 @@ func (w *Workspace) deferredBoardApply(o store.DeferredOwnerOrder) (func(context
 		}
 		if stage == "review" {
 			ctx = app.WithManualReviewTarget(ctx, p.TaskDigest)
+		} else if p.TaskDigest != "" {
+			ctx = app.WithManualTaskTarget(ctx, p.TaskDigest)
 		}
 		return w.runManualStageRetrying(ctx, o.RunID, record.Revision, stage, o.TaskID)
 	}, p.Source, nil

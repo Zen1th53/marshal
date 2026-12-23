@@ -1,0 +1,5 @@
+{
+  "about": "The agent does not react to a stop.",
+  "deaf_to_cancel": true,
+  "turns": [{"steps": [{"say": "I am working."}, {"hold": true}]}]
+}

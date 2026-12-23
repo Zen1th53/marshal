@@ -152,6 +152,12 @@ func TestBoardExplainsEveryWaitingState(t *testing.T) {
 	if s := lanes[1].Signal; s.State != vm.SignalUnverifiable || !strings.HasPrefix(s.Label, "cannot verify") || lanes[1].Waiting == nil || lanes[1].Waiting.Code != vm.WaitSignal {
 		t.Errorf("unverifiable lane = %+v / %+v", s, lanes[1].Waiting)
 	}
+	// A worker that has only just started is neither unverified nor a wait.
+	starting := []boardmodel.Worker{{ID: "claude-1", Provider: "claude", TaskID: "T01", Heartbeat: true, Beat: waitNow,
+		Liveness: boardmodel.WorkerLiveness{Process: app.ProcessUnverifiable, Starting: true, Note: "no heartbeat yet"}}}
+	if l := flowLanes(waitInput(run, starting, nil, nil)).Items[0]; l.Signal.State != vm.SignalNone || l.Step != "starting" || l.Note != "" || l.Waiting != nil {
+		t.Errorf("starting lane = %+v", l)
+	}
 	// Quiet past a minute, then a heartbeat lost: amber, then stale.
 	quiet := []boardmodel.Worker{{ID: "claude-1", Provider: "claude", TaskID: "T01", Heartbeat: true, Beat: waitNow.Add(-90 * time.Second), Liveness: boardmodel.WorkerLiveness{Process: app.ProcessLive}}}
 	if s := flowLanes(waitInput(run, quiet, nil, nil)).Items[0].Signal; s.State != vm.SignalQuiet {
@@ -306,5 +312,19 @@ func TestQueuedTaskNamesGlobalCapAndEarlierReview(t *testing.T) {
 	row = waitTaskRow(t, flowTasks(waitInput(run, nil, nil, nil)), "queued")
 	if row.Waiting == nil || row.Waiting.Code != vm.WaitReviewQueue || row.Waiting.BlockerID != "earlier" {
 		t.Fatalf("serial task's review blocker = %+v", row.Waiting)
+	}
+}
+
+// A run that the owner stopped and then closed asks for nothing any more.
+func TestClosedRunWaitsForNothing(t *testing.T) {
+	stopped := waitInput(marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{waitTask("T01", marshal.Dispatched)}}, nil, nil, nil)
+	stopped.v.board.Run.UserPaused = true
+	if w := runWaiting(stopped); w == nil || !strings.Contains(w.Label, "You stopped the run") {
+		t.Fatalf("a stopped run waits for its owner: %+v", w)
+	}
+	closed := waitInput(marshal.Run{State: marshal.Closed, Tasks: []marshal.Task{waitTask("T01", marshal.Cancelled)}}, nil, nil, nil)
+	closed.v.board.Run.UserPaused = true
+	if w := runWaiting(closed); w != nil {
+		t.Fatalf("a closed run waits: %+v", w)
 	}
 }

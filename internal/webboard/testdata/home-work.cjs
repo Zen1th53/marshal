@@ -24,11 +24,11 @@ function eventTarget() {
 
 function page(hash = '#home', arg = {}) {
   const fetch = typeof arg === 'function' ? arg : undefined;
-  const { light = false, storage = new Map(), readMemory } = typeof arg === 'function' ? {} : arg;
+  const { light = false, storage = new Map(), readMemory, search = '', network } = typeof arg === 'function' ? {} : arg;
   const document = eventTarget();
   const system = { ...eventTarget(), matches: light };
   const window = { ...eventTarget(), matchMedia: () => system, scrollTo() {} };
-  const location = { hash, search: '' };
+  const location = { hash, search };
   class Element {
     constructor(tag, attrs = '') {
       Object.assign(this, eventTarget());
@@ -88,12 +88,13 @@ function page(hash = '#home', arg = {}) {
   };
   const read = (path, options) => {
     if (path === '/api/events') return new Promise(() => {});
+    if (network) return network(path, options);
     if (path === '/api/report/results') return Promise.resolve({ok: true, json: async () => ({results: []})});
     return fetch(path, options);
   };
   const previews = [];
   const context = vm.createContext({
-    document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, setInterval() {}, setTimeout() {}, clearTimeout() {},
+    document, window, location, performance, previews, readMemory, Node: Element, TextEncoder, URLSearchParams, setInterval() {}, setTimeout() {}, clearTimeout() {},
     fetch: read, sessionStorage, IntersectionObserver: arg.IntersectionObserver,
     localStorage: { getItem: key => storage.get(key), setItem: (key, value) => storage.set(key, value) },
     crypto: require('node:crypto').webcrypto
@@ -104,7 +105,7 @@ function page(hash = '#home', arg = {}) {
       const read = evGet;
       evGet = path => path.startsWith('/api/memory') ? globalThis.readMemory(path) : read(path);
     }
-    globalThis.board = { showReceipt(body, r) { refresh = () => {}; showSettingReceipt(body, r); }, renderHome, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
+    globalThis.board = { showReceipt(body, r) { refresh = () => {}; showSettingReceipt(body, r); }, renderHome, renderSummary, renderWork, renderInbox, renderFilters, renderTasks, renderDrawer, renderArchitecture,
       renderRunControls, renderManualPlanning, renderWorkControls, humaneWindow, windowTitle, headerWords, providerHealth, laneWords, workerLabel, dayName, kindWords, memStatus, renderActivity, renderTeam, marshalModelWords, renderSettings, memLoad, memOpen, renderTop, renderReview, renderPlan, showQueuedChatFeedback, settingLockText, settingRowsWithApplied, limitStanding, tightestLimit, memBare, ownerWaitingWords, plainText, renderHeaderLimits, tickLimits,
       setFrame(value) { frame = value; },
       routeSettings(value, send) { frame = value; render = renderSettings; postBoardStatus = send; applyRoute(true); },
@@ -164,6 +165,14 @@ test('a stale task deep link keeps the drawer named and the heading focused', ()
   assert.match(p.get('dr-state').textContent, /not on the Board/);
 });
 
+test('a link to a task of an earlier run opens that task', () => {
+  const p = page('#work/run-1%2FT1');
+  const f = firstRunFrame();
+  f.screen = 'run';
+  p.routeDrawer(f);
+  assert.equal(p.get('dr-title').textContent, 'run-1/T1');
+});
+
 test('Home puts the last Marshal message and reply in one card ahead of Run details', () => {
   const card = html.match(/<section id="conversation"[^>]*>([\s\S]*?)<\/section>/);
   assert.ok(card);
@@ -179,6 +188,30 @@ test('Home puts the last Marshal message and reply in one card ahead of Run deta
   p.renderHome(frame);
   assert.equal(p.get('marshal-says').hidden, false);
   assert.match(p.get('says-meta').textContent, /Reply/);
+});
+
+test('a locked Auto stays in sight on Home and only answers why', () => {
+  const p = page();
+  const frame = firstRunFrame();
+  const sentence = 'Auto is locked for now.';
+  frame.top = { chooseWorkMode: true, autoLocked: sentence };
+  frame.settingsActions = { projectId: 'fixture', capabilities: [{ op: 'settings/set', revision: 3, token: 'one', values: ['manual'],
+    target: { kind: 'setting', id: 'work-mode' } }] };
+  p.setFrame(frame);
+  p.renderHome(frame);
+  const options = p.get('work-mode-options');
+  assert.match(options.children[0].textContent, /Manual/);
+  const auto = options.children[1];
+  assert.match(auto.textContent, /Auto.*Soon/);
+  assert.equal(auto.attrs.get('aria-disabled'), 'true');
+  assert.doesNotMatch(options.textContent, /locked for now/);
+  auto.onclick();
+  assert.match(options.textContent, /locked for now/, 'the answer is beside the choice');
+  assert.equal(p.previews.length, 0, 'nothing is sent');
+  options.children[0].onclick();
+  assert.equal(p.previews[0][0].payload.value, 'manual');
+  for (const reason of [sentence, '', 'work mode is locked']) assert.equal(p.settingLockText({ key: 'work-mode' }, reason), sentence);
+  assert.doesNotMatch(p.settingLockText({ key: 'review-provider' }, 'choose the work mode first'), /Auto/);
 });
 
 test('Auto and Manual use the existing settings preview from Home and survive a token refresh', () => {
@@ -452,6 +485,9 @@ test('Home and Work count the same task rows even when lanes lag behind', () => 
   assert.equal(p.get('fact-work').textContent, '1 building');
   assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 2 queued');
   assert.match(p.get('now').textContent, /1 building · 1 reviewing · 2 queued/);
+  f.nowLine.work = '1 building · 1 reviewing · 1 interrupted · 2 queued';
+  p.renderHome(f);
+  assert.equal(p.get('fact-work-sub').textContent, '1 reviewing · 1 interrupted · 2 queued');
 });
 
 test('Home never says none running beside a task in review, and keeps queued and stuck', () => {
@@ -502,6 +538,21 @@ test('Sent back counts tasks on Home and Work, not historical returns', () => {
   assert.doesNotMatch(p.get('nums').textContent, /2 sent back/);
   assert.match(p.get('pl-stats').textContent, /^1 sent back|· 1 sent back/);
   assert.equal(p.get('filters').children[3].textContent, 'Sent back1');
+});
+
+test('The Sent back card names only the tasks that still need rework', () => {
+  const p = page();
+  const f = { lanes: { items: [] }, workers: [], tasks: [
+    { id: 'order-1', state: 'merged', returns: 1 }, { id: 'order-2', state: 'waiting', note: 'built', returns: 1 },
+    { id: 'order-3', state: 'waiting', note: 'accepted', returns: 2 }, { id: 'order-4', state: 'review', returns: 1 },
+    { id: 'order-5', state: 'waiting', note: 'rework 1 queued', returns: 1 }, { id: 'order-6', state: 'dropped', returns: 1 },
+    { id: 'order-7', state: 'building', returns: 1 }] };
+  p.renderSummary(f, 'run');
+  const back = () => p.get('sum-cards').children[1].textContent;
+  assert.equal(back(), 'Sent back2order-5, order-7 need rework');
+  f.tasks = f.tasks.slice(0, 4);
+  p.renderSummary(f, 'run');
+  assert.equal(back(), 'Sent back0no task was sent back');
 });
 
 test('Work filters count all task states and select the corresponding rows', () => {
@@ -591,6 +642,41 @@ test('Manual goal input and chat composer match the server limit', () => {
   assert.equal(goal.maxLength, sayMax);
   assert.equal(save.textContent, 'Save goal');
   assert.match(html, new RegExp(`<textarea id="say-text"[^>]*maxlength="${sayMax}"`));
+});
+
+test('Console preserves the Manual goal only while its binding survives', () => {
+  const p = page('#home');
+  const f = capabilities('project', 'example', 'manual/goal');
+  const cap = f.settingsActions.capabilities[0];
+  Object.assign(cap, { revision: 1, attemptId: 'one' });
+  f.settingsActions.projectId = 'first';
+  function visit(hash) {
+    p.location.hash = hash;
+    p.window.dispatch('hashchange');
+    p.renderManualPlanning(f);
+    assert.equal(p.get('home-goal').hidden, hash !== '#home');
+  }
+  visit('#home');
+  const goal = () => p.get('home-goal').firstChild;
+  goal().value = 'unfinished goal';
+  visit('#console');
+  visit('#home');
+  assert.equal(goal().value, 'unfinished goal');
+  for (const change of [
+    () => cap.revision++,
+    () => { cap.attemptId = 'two'; },
+    () => { cap.target.id = 'another'; },
+    () => { f.settingsActions.projectId = 'second'; },
+    () => { f.settingsActions.capabilities = []; }
+  ]) {
+    goal().value = 'discard on binding change';
+    visit('#console');
+    change();
+    p.renderManualPlanning(f);
+    f.settingsActions.capabilities = [cap];
+    visit('#home');
+    assert.equal(goal().value, '');
+  }
 });
 
 test('The goal box and Save goal live on Home only; Work has the planning step', () => {
@@ -1001,6 +1087,28 @@ test('Settings without a writer are read-only, and no rows yet shows a waiting s
   assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*Free Locked Read only on the Web Board/);
 });
 
+test('Settings show an outside edit until the server changes its source', () => {
+  const p = page('#settings');
+  const f = firstRunFrame();
+  f.v = 1; f.plan = {}; f.system = {}; f.ready = { checks: [], defaults: [] };
+  const source = 'changed outside Marshal; set it again to confirm it';
+  const row = { key: 'notifications', value: 'on', scope: 'project file', source };
+  f.settings = { revision: 1, rows: [row] };
+  p.setFrame(f);
+  p.renderSettings(f);
+  const controls = p.get('settings-controls');
+  assert.ok(controls.textContent.includes(source));
+  assert.equal(p.get('set-readonly').hidden, false);
+  assert.equal(p.get('set-bar').hidden, true);
+  row.source = 'project file or default';
+  p.renderSettings(f);
+  assert.doesNotMatch(controls.textContent, /changed outside Marshal/);
+  row.source = 'runtime default · pinned: you set this value';
+  p.renderSettings(f);
+  assert.match(controls.textContent, / · pinned: you set this value/);
+  assert.equal(p.previews.length, 0);
+});
+
 test('Marshal model field matches the catalogue in default Manual mode', () => {
   const find = (node, pred) => pred(node) ? node : node.children.map(c => find(c, pred)).find(Boolean);
   for (const [mode, frame] of Object.entries(modelFixture.frames)) {
@@ -1322,6 +1430,7 @@ test('Activity says the provider command in a sentence', () => {
   const p = page('#activity');
   // 0.9.2 "Marshal picks the planner itself from the signed-in providers".
   assert.equal(p.plainText('Choose your planner: run `/provider use <name>`.'), 'Marshal chooses the planner once a provider is signed in.');
+  assert.equal(p.plainText('No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model <name>` chooses one yourself.'), 'Marshal chooses the planner once a provider is signed in.');
   assert.doesNotMatch(p.plainText('Choose another planner with `/provider use <name>`.'), /<name>/);
 });
 
@@ -1334,4 +1443,87 @@ test('An older Settings receipt cannot override the current work mode', () => {
   applied['work-mode'] = { value: 'auto', revision: 4, at: 2000 };
   rows[0].lockedReason = 'goal active';
   assert.equal(p.settingRowsWithApplied(rows, applied, 3000, 3)[0].effective, 'manual');
+});
+
+test('The current run keeps its mixed counts while an earlier run is merged', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'run';
+  f.top = { run: 'Example', workers: 5, reviewing: 5 };
+  f.tasks = [{ id: 'T1', state: 'building' }, { id: 'T2', state: 'review' }, { id: 'T3', state: 'review' }];
+  const work = (sentence, now) => {
+    f.nowLine.work = sentence;
+    p.renderHome(f);
+    assert.ok(p.get('now').textContent.includes(now), p.get('now').textContent);
+  };
+  const tail = ' · 2 of 5 merged in other runs (1)';
+  // The rows are the truth for what is active; the rest is kept.
+  work('Current run · 3 building · 0 reviewing · 1 interrupted · 2 queued · 1 stuck' + tail,
+    'Current run · 1 building · 2 reviewing · 1 interrupted · 2 queued · 1 stuck' + tail);
+  work('Current run · 1 interrupted' + tail, 'Current run · 1 building · 2 reviewing · 1 interrupted' + tail);
+  f.tasks = [{ id: 'T1', state: 'merged' }];
+  work('Current run · 1 building · 0 reviewing · 1 interrupted' + tail, 'Current run · 1 interrupted' + tail);
+  work('Current run · 1 building · 0 reviewing' + tail, 'Current run · none running' + tail);
+});
+
+// reportPage opens the page on its report form with a network that counts how
+// often the list of earlier reports is read. The link is opened by hand.
+function reportPage(arg) {
+  const reply = d => ({ ok: true, status: 200, json: async () => d });
+  const results = [], sent = [];
+  let open;
+  const p = page('#settings/report', { ...arg, network(path, options = {}) {
+    if (path === '/api/session') return new Promise(resolve => { open = () => resolve(reply({ session: 'synthetic-session' })); });
+    if (path === '/api/report/preview') return Promise.resolve(reply({ id: 'MR-ABCDEFGH', token: 'synthetic-preview', text: 'Scrubbed preview', body: '{}' }));
+    if (path === '/api/report/send') {
+      sent.push(JSON.parse(options.body).token);
+      return Promise.resolve(reply({ state: 'sent', line: 'The report was sent.' }));
+    }
+    if (path !== '/api/report/results') return Promise.resolve(reply({}));
+    results.push(options.headers.Authorization);
+    return Promise.resolve(reply({ results: sent.map(() => ({ line: 'MR-ABCDEFGH was sent' })) }));
+  } });
+  return { ...p, results, sent, open: () => open(), settle: () => new Promise(resolve => setImmediate(resolve)) };
+}
+
+test('The report page reads the earlier reports once with a fresh link', async () => {
+  const p = reportPage({ search: '?t=synthetic-link' });
+  await p.settle();
+  assert.deepEqual(p.results, [], 'nothing is read before the link is opened');
+  p.open();
+  await p.settle();
+  assert.deepEqual(p.results, ['Bearer synthetic-session']);
+});
+
+test('The report page reads the earlier reports once with a saved session', async () => {
+  const p = reportPage({ session: new Map([['marshal-board-session', 'saved-session']]) });
+  await p.settle();
+  assert.deepEqual(p.results, ['Bearer saved-session']);
+});
+
+test('The report page reads the earlier reports once when the address changes while it connects', async () => {
+  const p = reportPage({ search: '?t=synthetic-link' });
+  p.location.hash = '#settings/report/MR-ABCDEFGH';
+  p.window.dispatch('hashchange');
+  await p.settle();
+  assert.deepEqual(p.results, []);
+  p.open();
+  await p.settle();
+  assert.deepEqual(p.results, ['Bearer synthetic-session']);
+  assert.match(p.get('problem-about').textContent, /MR-ABCDEFGH/);
+});
+
+test('The report page reads the earlier reports again after Submit', async () => {
+  const p = reportPage({ session: new Map([['marshal-board-session', 'saved-session']]) });
+  await p.settle();
+  assert.equal(p.get('problem-results').children.length, 0);
+  p.get('problem-summary').value = 'Summary';
+  p.get('problem-preview').onclick();
+  await p.settle();
+  assert.equal(p.results.length, 1, 'a preview reads nothing again');
+  p.get('problem-submit').onclick();
+  await p.settle();
+  assert.deepEqual(p.sent, ['synthetic-preview']);
+  assert.equal(p.results.length, 2);
+  assert.equal(p.get('problem-results').textContent, 'MR-ABCDEFGH was sent');
 });

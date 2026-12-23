@@ -30,7 +30,11 @@ func (in v2MarshalIn) readiness() marshal.Readiness {
 		providers[name] = fact
 	}
 	policy := in.Probe.Settings.ReviewPolicy
-	return marshal.ComputeReadiness(planner, providers, policy)
+	r := marshal.ComputeReadiness(planner, providers, policy)
+	if r.Blocker == marshal.NoPlannerBlocker && in.PlannerWait != "" {
+		r.Blocker = in.PlannerWait
+	}
+	return r
 }
 
 func (w *Workspace) runReadiness(run marshal.Run) marshal.Readiness {
@@ -48,7 +52,17 @@ func (w *Workspace) executionReadiness() (marshal.Readiness, bool) {
 	if !in.Probed {
 		return marshal.Readiness{}, false
 	}
-	return in.readiness(), true
+	r := in.readiness()
+	if r.SetupPending && !r.ProgramMissing && !r.SignInNeeded {
+		// Marshal is choosing the planner itself: nothing to ask yet.
+		w.v2m.mu.Lock()
+		choosing := w.v2m.quietChoice
+		w.v2m.mu.Unlock()
+		if choosing {
+			return marshal.Readiness{}, false
+		}
+	}
+	return r, true
 }
 
 // applyReadiness is shared by the terminal Board and its web snapshot.
@@ -71,6 +85,7 @@ func applyReadiness(b *vm.Board, r marshal.Readiness, probed bool) {
 	}
 	b.Inbox.Lines = append([]string{r.Blocker}, b.Inbox.Lines...)
 	b.Inbox.Refs = append([]string{"readiness"}, b.Inbox.Refs...)
+	b.Inbox.Setup = r.ProgramMissing
 	b.Inbox.Count++
 	b.Top.Inbox++
 	b.Inbox.Next = r.Blocker

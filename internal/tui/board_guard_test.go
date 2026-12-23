@@ -324,9 +324,7 @@ func TestGuardWatchingOnlyWhileTheMarshalPlans(t *testing.T) {
 	if w.guardWatching() {
 		t.Fatal("watching with no Marshal chat")
 	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%1"}
-	w.tmuxMu.Unlock()
+	withDrawnChat(t, w)
 	if !w.guardWatching() {
 		t.Fatal("not watching with the Marshal chat open and no run")
 	}
@@ -345,9 +343,7 @@ func TestGuardWatchingOnlyWhileTheMarshalPlans(t *testing.T) {
 	w.mu.Lock()
 	w.state.Marshal = nil
 	w.mu.Unlock()
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["codex"] = &activeTmuxAgent{id: "codex", role: "worker", paneID: "%2"}
-	w.tmuxMu.Unlock()
+	w.hand.open = &handSession{name: "Codex"}
 	if w.guardWatching() {
 		t.Fatal("watching while a native session is open")
 	}

@@ -1,6 +1,6 @@
 # Set up Marshal with your coding agent
 
-Paste the prompt below into Claude Code or Codex. It installs Marshal, checks Git, tmux and your
+Paste the prompt below into Claude Code or Codex. It installs Marshal, checks Git and your
 coding agents, fixes what is safe to fix, and ends with a short report of what is left. It does not create a project and does not touch your repositories.
 
 <!-- setup-prompt:start -->
@@ -22,13 +22,12 @@ Rules for this job:
 
 2. Install and set up. Run exactly:
    curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
-   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and tmux and lists the coding agents it finds. If Git or tmux is missing, it prints the command for me to run and exits with status 1. If it fails, show me its last lines and stop.
+   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and lists the coding agents it finds. If Git is missing, it prints the command for me to run and exits with status 1. If it fails, show me its last lines and stop.
 
 3. Left to do. If the installer printed "Left to do:", go through it:
    - A PATH line: run it in this session (export PATH="$HOME/.local/bin:$PATH").
-   - A package command for Git or tmux: leave it for me to run.
+   - A package command for Git: leave it for me to run.
    - macOS without Homebrew and no Git: ask me to run `xcode-select --install` (it opens a dialog).
-   - "too old" tmux that the package manager cannot upgrade (Ubuntu 22.04 ships 3.2a): do not build it from source. Tell me I need Ubuntu 24.04 or newer, Debian 12 or newer, or a tmux built from source.
    Then `marshal version` must print a line that starts with "Marshal v".
 
 4. Readiness. Run `marshal setup status`. It only reports and changes nothing. In this empty folder "No project is open" and "This directory is not part of a Git repository" are expected; ignore them. Tell me about any other line whose status is not READY or OPTIONAL.
@@ -38,13 +37,12 @@ Rules for this job:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
 
-6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, and start and heartbeat times; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
+6. Telemetry. Run `marshal telemetry status`. Tell me in one line: whether it is on; that it is off unless I turn it on; that when on, Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, and start and heartbeat times; never code, prompts or file paths); and that `marshal telemetry disable` turns it off. Do not change it yourself.
 
 7. Report. Finish with this short report and nothing after it:
    Marshal: <version> at <path> (PATH: ok | added to <file> | needs fixing)
    Platform: <Linux | macOS | WSL2> <cpu>
    Git: <version | missing>
-   tmux: <version> (<ok | too old | missing>)
    Agents: <name: version, signed in | not signed in | sign-in not checked>, one per installed agent; "none found" if none
    Fixed: <what you changed, or "nothing">
    Needs you: <one line per remaining step, or "nothing">

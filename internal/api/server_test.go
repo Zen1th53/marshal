@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,9 +15,11 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestUnixServerVersionStatusAndLifecycle(t *testing.T) {
@@ -96,6 +101,19 @@ func TestUnixServerTaskFlowAndTypedConflict(t *testing.T) {
 	}
 }
 
+// An attached window asks a run again after a conflict, so it has to see one.
+func TestRunConflictStaysAConflictForTheClient(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeError(w, "", fmt.Errorf("%w: run moved from version 1 to 2", execution.ErrRunConflict))
+	var reply Envelope
+	if err := json.NewDecoder(w.Body).Decode(&reply); err != nil {
+		t.Fatal(err)
+	}
+	if err := remoteError(reply.Error); !errors.Is(err, model.ErrConflict) || !strings.Contains(err.Error(), "run moved from version 1 to 2") {
+		t.Fatalf("the client sees %v", err)
+	}
+}
+
 func TestUnixServerRejectsMalformedAndOversizedJSON(t *testing.T) {
 	runtime, socket := apiRuntime(t)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -122,7 +140,7 @@ func TestUnixServerRejectsMalformedAndOversizedJSON(t *testing.T) {
 }
 
 func TestPrepareSocketRefusesUnknownLiveSocket(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "runtime.sock")
+	path := filepath.Join(tmuxshim.SocketDir(t), "runtime.sock")
 	address := &net.UnixAddr{Name: path, Net: "unixgram"}
 	listener, err := net.ListenUnixgram("unixgram", address)
 	if err != nil {

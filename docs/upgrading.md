@@ -1,8 +1,52 @@
 # Upgrading
 
+## Upgrading to 1.1.0
+
+These things work differently:
+
+- **Marshal opens in the [Console](console.md)**, in the terminal and on the Web. To see the Board, type `/view board` in the terminal or choose **More → Back to Board** on the Web. The terminal opens the Console again at the next start.
+- **Single keys** such as `w` or `y` need `Tab` first in the Console, because it starts in the line to the Marshal.
+- **The Marshal chat is always drawn by Marshal**, on the left of the Board. The view in the provider's own window (`/view chat tmux`) no longer exists; a saved choice is ignored, and Activity says so once.
+- **`/claude`, `/codex`, `/agy` and `/opencode` open no provider window.** Marshal draws the [conversation](providers.md#conversations-of-your-own). It does not get the briefing or Marshal's MCP tools. `/view side-by-side`, `/view follow` and `/view readonly` are gone.
+- **Workers have no window of their own.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
+- **`q` only leaves the terminal.** The question names the work that keeps running, and nothing stops.
+- **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
+- **Auto is locked in this version and comes back soon.** Every place that offered it shows it with a lock and **Soon**, and choosing it changes nothing. In Manual you order each step of the same work.
+- **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
+- **`sudo`, `doas`, `sudoedit`, `su`, `pkexec` and `run0`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
+
+**Marshal no longer uses tmux.** It keeps working in the background by itself and opens in your terminal. You can remove tmux if nothing else on your computer needs it. If you use tmux yourself, `marshal` runs inside it like any other program and leaves your sessions alone.
+
+**If the older Marshal is still running** when you start the new one in the same project, Marshal asks you:
+
+- **Finish there.** Nothing is stopped. Marshal prints the command that opens the older one, when it can tell. Run `marshal` again when you have finished.
+- **Stop it and continue here.** Marshal asks once more, then ends the older Marshal. Its chat and any running work stop; what is saved is kept, and work that was cut off is not shown as done: it is shown as interrupted and waits to be built again.
+
+Without a terminal to ask in, nothing is changed.
+
+**If only its chat may still be open**, Marshal does not continue that conversation, because two programs in one conversation would damage it. Start a new conversation, or choose **Not now**, close the old chat and run `marshal` again. If you started a new one, `/sessions earlier` goes back to the old conversation once its window is closed. Marshal never types into an old window and never closes one.
+
+**A project that was in Auto opens in Manual**, and Marshal says so once. Its conversation, tasks, results and branches are kept. An Auto run that had not finished is stopped: nothing of it is delivered or merged, and the notice and Activity name the branch and folder with its work. A plan you had not approved yet is set aside. Order what is left in Manual, for example by telling the Marshal which branch holds the work. If a worker of the run is still at work when you open the project, the run is stopped at a later start and nothing continues it until then. A stopped run stays stopped if you go back to 1.0.8, and the project stays in Manual there until you choose Auto again.
+
+**Your conversation with the Marshal goes on.** When you open the project, Marshal continues the conversation you had in the earlier version, where the provider can continue it, and says so. The provider still has all of it; Marshal does not show the older text. If the conversation is not continued, Marshal says that it opened a new one and who still has the earlier one: type `/sessions earlier` to go on with that. Settings, runs and task results are shown as before.
+
+**If you started `marshal serve` by hand**, stop it before you upgrade, or when the new window tells you that it has another version. It does not end by itself.
+
+**If you go back to 1.0.8**, first let the new Marshal end: close every window and browser tab of the project and wait until it has ended by itself, about five minutes after its work is done and nothing waits for your answer. 1.0.8 does not notice that a newer one is still running, and both would then write in the same conversation. 1.0.8 also needs tmux, so install it again if you removed it.
+
+Your status line arrangement, the Advanced switch and the backdrop choice are saved across projects. They change nothing on the Board.
+
+## Upgrading to 1.0.8
+
+Nothing to do. Your projects, settings and memory are kept. Closing Marshal now stops a check that is still running in the background.
+
+## Upgrading to 1.0.7
+
+Nothing to do. Your projects, settings and memory are kept. The installer now finishes on macOS.
+
 ## Upgrading to 1.0.6
 
-OpenCode stays available for worker tasks. An old OpenCode Marshal chat cannot resume. Choose Claude Code, Codex or Antigravity with **Ctrl+K → Change the Marshal**. You can still use `/provider use opencode` for ordinary sessions.
+OpenCode stays available for worker tasks. An old OpenCode Marshal chat cannot resume. Choose Claude Code, Codex or Antigravity with **Ctrl+K → Change the Marshal**. In the governed edition Antigravity's chat does not start yet, so choose another one there. You can still use `/provider use opencode` for ordinary sessions.
 
 ## Upgrading to 1.0.5
 
@@ -251,11 +295,11 @@ Nothing to do.
   return action or `/marshal return <task> <reason>` to send work back.
 - If Marshal is killed, run `marshal` again in the project to recover the
   session. Recovery keeps the uncommitted work of interrupted builds in their
-  checkouts and pins committed work. In Manual, the Board's Activity line for
-  an interrupted build names the checkout (`interrupted work kept at …`); in
-  Auto the Board does not list the path. The interrupted task is queued to
-  build again. An Auto run then continues by
-  itself; in Manual, confirm the next build when the Board offers it.
+  checkouts and pins committed work. In Manual, the waiting card and the
+  Board's Activity name the folder (`its files are kept in …`); in Auto the
+  Board does not list the path. The interrupted task is queued to build again.
+  Nothing starts by itself: in Manual, confirm the build when Marshal offers
+  it; in Auto, type `/continue`.
 - Tasks that edit the same file run one after another. When a reviewer or the
   final checker cannot run, Marshal moves the check to another provider; if
   none is left, the paused card lists what you can do (wait, enable a provider,
@@ -398,5 +442,6 @@ Keep the original database and the export until the new project is checked.
 
 ## Telemetry
 
-Anonymous telemetry is on by default and goes to `https://marshal.blackhat.uz`.
-See [telemetry](telemetry.md) to inspect or disable it.
+Anonymous telemetry is off unless you turn it on; it then goes to
+`https://marshal.blackhat.uz`. See [telemetry](telemetry.md) to turn it on,
+inspect it or turn it off.

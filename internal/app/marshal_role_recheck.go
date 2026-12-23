@@ -14,10 +14,27 @@ import (
 )
 
 func (s *MarshalService) currentRoleProfile(ctx context.Context, provider string, p *model.HarnessProfile) bool {
-	if p == nil || p.MarshalVersion != buildversion.Version || p.ExpiresAt.IsZero() || p.ProbedAt.After(s.clock()) || strings.TrimSpace(p.DefaultModel) == "" {
+	if !s.roleProfileReady(p) {
 		return false
 	}
 	return harness.AssessGovernance(*p, installedCLIVersion(ctx, provider), s.clock()).Governed()
+}
+
+func (s *MarshalService) roleProfileReady(p *model.HarnessProfile) bool {
+	return p != nil && p.MarshalVersion == buildversion.Version && !p.ExpiresAt.IsZero() &&
+		!p.ProbedAt.After(s.clock()) && strings.TrimSpace(p.DefaultModel) != ""
+}
+
+// plansWithNativeAgy reports whether agy may plan on its native check. Where
+// agy has no other check, the default edition would otherwise never let it be
+// the Marshal. Building on a governed route still needs the confined check.
+func plansWithNativeAgy(role, provider string) bool {
+	return hostEdition() == hostEditionDefault && role == "planner" && provider == "agy" && AgyVerifiesNatively()
+}
+
+// passedRoleCheck reports whether p is a current check that role accepts.
+func (s *MarshalService) passedRoleCheck(ctx context.Context, role, provider string, p *model.HarnessProfile) bool {
+	return s.currentRoleProfile(ctx, provider, p) && (!harnessReverifyNative(*p) || plansWithNativeAgy(role, provider))
 }
 
 func (s *MarshalService) roleDispatch(run marshal.Run, t marshal.Task) bool {
@@ -32,7 +49,7 @@ func (s *MarshalService) recheckRole(ctx context.Context, settings marshal.Setti
 		return failures
 	}
 	for _, provider := range MarshalProviders() {
-		if ctx.Err() != nil || !settings.ProviderEnabled(provider) || provider == "agy" && !privateAGYEnabled() {
+		if ctx.Err() != nil || !settings.ProviderEnabled(provider) || provider == "agy" && !privateAGYEnabled() && !plansWithNativeAgy(role, provider) {
 			continue
 		}
 		if installedCLIVersion(ctx, provider) == "" {
@@ -96,7 +113,7 @@ func (s *MarshalService) checkRoleProvider(ctx context.Context, settings marshal
 	if providers.SameModel(provider, id, preferred) && explicit == "" {
 		id = preferred
 	}
-	if s.currentRoleProfile(ctx, provider, p) && !harnessReverifyNative(*p) {
+	if s.passedRoleCheck(ctx, role, provider, p) {
 		if providers.ContainsModel(provider, p.SupportedModels, id) {
 			return nil
 		}
@@ -109,7 +126,11 @@ func (s *MarshalService) checkRoleProvider(ctx context.Context, settings marshal
 	if modelLimited(provider, id, time.Now()) || !s.runtime.reviewProviderHasRoom(provider, id) {
 		return fail("is at its limit")
 	}
-	_, err = s.runtime.VerifyMarshalWorker(ctx, provider, id)
+	if plansWithNativeAgy(role, provider) {
+		_, err = s.runtime.VerifyNativeAgyWorker(ctx, id)
+	} else {
+		_, err = s.runtime.VerifyMarshalWorker(ctx, provider, id)
+	}
 	message := "Re-checked " + provider + " " + id + " for " + role
 	if err != nil {
 		reason := roleCheckReason(err, id)
@@ -149,7 +170,7 @@ func (d *roleSelection) selectModel(ctx context.Context, settings marshal.Settin
 		models := allowed
 		if models == nil && s.runtime != nil && s.Store != nil && settings.ProviderEnabled(provider) {
 			p, err := s.Store.GetHarnessProfile(ctx, marshalHarnessName(provider))
-			if err == nil && s.currentRoleProfile(ctx, provider, p) && !harnessReverifyNative(*p) {
+			if err == nil && s.passedRoleCheck(ctx, d.role, provider, p) {
 				models = p.SupportedModels
 			} else if installedCLIVersion(ctx, provider) != "" {
 				return "", &roleModelError{role: d.role, detail: provider + " has not passed its check"}
@@ -167,20 +188,25 @@ func (d *roleSelection) selectModel(ctx context.Context, settings marshal.Settin
 
 // The closure lives only for one dispatch. Quota previews still use the
 // read-only workerRoleModel and cannot consume a verification attempt.
-func (s *MarshalService) builderSelector(ctx context.Context, run marshal.Run, settings marshal.Settings) func(marshal.Task, providerDispatch) (string, error) {
+//
+// The second result is the model it would have chosen if that one had limit
+// left, "" when no limit decided the choice.
+func (s *MarshalService) builderSelector(ctx context.Context, run marshal.Run, settings marshal.Settings) func(marshal.Task, providerDispatch) (string, string, error) {
 	var failures map[string]error
-	return func(t marshal.Task, a providerDispatch) (string, error) {
-		id, err := s.workerRoleModel(ctx, run, t, settings, a)
+	return func(t marshal.Task, a providerDispatch) (string, string, error) {
+		watched, note := watchModelLimit(ctx)
+		id, err := s.workerRoleModel(watched, run, t, settings, a)
 		if err == nil {
-			return id, nil
+			return id, note.left(t.Worker, id), nil
 		}
 		if failures == nil {
 			failures = s.recheckRole(ctx, settings, "builder", &run, t)
 		}
 		if failure := failures[marshal.WorkerProviderID(t.Worker)]; failure != nil {
-			return "", failure
+			return "", note.model, failure
 		}
-		return s.workerRoleModel(ctx, run, t, settings, a)
+		id, err = s.workerRoleModel(watched, run, t, settings, a)
+		return id, note.left(t.Worker, id), err
 	}
 }
 

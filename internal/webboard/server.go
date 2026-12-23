@@ -20,6 +20,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/browser"
 )
 
 // Source builds one Board frame. The server calls it on its own goroutines,
@@ -79,9 +80,14 @@ type Server struct {
 	settingsTokens map[string]cachedSettingsToken
 	previews       map[string]Confirmation
 	details        detailsPointer
+	diffSources    diffSourcesPointer
+	workerOutput   workerOutputPointer
 	architecture   architecturePointer
 	review         atomic.Pointer[architectureReviewAccess]
 	memory         memoryPointer
+	thread         threadFeed
+	conversation   atomic.Pointer[ConversationControl]
+	provider       atomic.Pointer[ProviderControl]
 	limitsRefresh  limitsRefreshPointer
 	// report builds the Settings view's problem report; reportBusy lets
 	// one build run at a time.
@@ -109,6 +115,7 @@ type Server struct {
 	lastBody   []byte
 	seq        uint64
 	epoch      uint64
+	renewed    uint64 // how often a frame had to be built again at once
 	frameRev   uint64
 	frameBuild *frameBuild
 	// The host gauges of the last frame built and the last vitals event
@@ -191,6 +198,7 @@ func start(addr, token string, source Source, sink Sink) (*Server, error) {
 		defer close(s.done)
 		_ = s.http.Serve(ln)
 	}()
+	browser.SweepLaunchers()
 	return s, nil
 }
 
@@ -218,6 +226,7 @@ func (s *Server) Close() {
 		}
 		_ = s.listener.Close()
 		<-s.done
+		browser.ForgetBoard(s.linkBase())
 		if joined != nil {
 			timer := time.NewTimer(closeJoinWait)
 			defer timer.Stop()
@@ -280,7 +289,7 @@ func (s *Server) Link() (string, error) {
 	s.tokenMu.Lock()
 	defer s.tokenMu.Unlock()
 	if s.demo {
-		return "http://" + s.addr + "/?t=" + s.token, nil
+		return s.linkURL(s.token), nil
 	}
 	link, err := randomToken(32)
 	if err != nil {
@@ -289,8 +298,13 @@ func (s *Server) Link() (string, error) {
 	now := time.Now()
 	s.makeLinkRoom(now)
 	s.links[link] = now.Add(LinkLifetime)
-	return "http://" + s.addr + "/?t=" + link, nil
+	browser.SweepLaunchersLater()
+	return s.linkURL(link), nil
 }
+
+func (s *Server) linkBase() string { return "http://" + s.addr + "/" }
+
+func (s *Server) linkURL(secret string) string { return s.linkBase() + "?t=" + secret }
 
 // LinkUnspent lets a terminal card replace a displayed link after use.
 func (s *Server) LinkUnspent(raw string) bool {
@@ -443,6 +457,8 @@ func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	token := s.token
 	s.tokenMu.Unlock()
 	writeJSON(w, http.StatusOK, map[string]string{"session": token})
+	// The app window's launcher page has done its work.
+	go browser.ForgetLink(s.linkURL(presented))
 }
 
 // hostAllowed is the DNS-rebinding guard: the Host header must name this
@@ -453,9 +469,69 @@ func (s *Server) hostAllowed(host string) bool {
 
 // static is the page: it holds no Board data, so it needs no token.
 var static = map[string]struct{ name, contentType string }{
-	"/":        {"page/index.html", "text/html; charset=utf-8"},
-	"/app.js":  {"page/app.js", "text/javascript; charset=utf-8"},
-	"/app.css": {"page/app.css", "text/css; charset=utf-8"},
+	"/":                   {"page/index.html", "text/html; charset=utf-8"},
+	"/app.js":             {"page/app.js", "text/javascript; charset=utf-8"},
+	"/app.css":            {"page/app.css", "text/css; charset=utf-8"},
+	"/console-status.js":  {"page/console-status.js", "text/javascript; charset=utf-8"},
+	"/console-status.css": {"page/console-status.css", "text/css; charset=utf-8"},
+
+	"/console-thread-turn.js": {"page/console-thread-turn.js", "text/javascript; charset=utf-8"},
+	"/console-thread-find.js": {"page/console-thread-find.js", "text/javascript; charset=utf-8"},
+	"/console-marks.js":       {"page/console-marks.js", "text/javascript; charset=utf-8"},
+
+	"/console-thread.js":       {"page/console-thread.js", "text/javascript; charset=utf-8"},
+	"/console-thread.css":      {"page/console-thread.css", "text/css; charset=utf-8"},
+	"/console-composer.js":     {"page/console-composer.js", "text/javascript; charset=utf-8"},
+	"/console-composer.css":    {"page/console-composer.css", "text/css; charset=utf-8"},
+	"/console-conversation.js": {"page/console-conversation.js", "text/javascript; charset=utf-8"},
+	"/console-drafts.js":       {"page/console-drafts.js", "text/javascript; charset=utf-8"},
+	"/console-sessions.js":     {"page/console-sessions.js", "text/javascript; charset=utf-8"},
+	"/console-delivery.js":     {"page/console-delivery.js", "text/javascript; charset=utf-8"},
+	"/console-provider.js":     {"page/console-provider.js", "text/javascript; charset=utf-8"},
+
+	"/console-return.js":        {"page/console-return.js", "text/javascript; charset=utf-8"},
+	"/console-first.js":         {"page/console-first.js", "text/javascript; charset=utf-8"},
+	"/console-first.css":        {"page/console-first.css", "text/css; charset=utf-8"},
+	"/console-first-adapter.js": {"page/console-first-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-runs.js":              {"page/console-runs.js", "text/javascript; charset=utf-8"},
+	"/console-runs.css":             {"page/console-runs.css", "text/css; charset=utf-8"},
+	"/console-runs-adapter.js":      {"page/console-runs-adapter.js", "text/javascript; charset=utf-8"},
+	"/console-worker.js":            {"page/console-worker.js", "text/javascript; charset=utf-8"},
+	"/console-worker.css":           {"page/console-worker.css", "text/css; charset=utf-8"},
+	"/console-auto.js":              {"page/console-auto.js", "text/javascript; charset=utf-8"},
+	"/console-auto.css":             {"page/console-auto.css", "text/css; charset=utf-8"},
+	"/console-auto-adapter.js":      {"page/console-auto-adapter.js", "text/javascript; charset=utf-8"},
+	"/console-attention.js":         {"page/console-attention.js", "text/javascript; charset=utf-8"},
+	"/console-attention.css":        {"page/console-attention.css", "text/css; charset=utf-8"},
+	"/console-attention-adapter.js": {"page/console-attention-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-functions.js":         {"page/console-functions.js", "text/javascript; charset=utf-8"},
+	"/console-functions.css":        {"page/console-functions.css", "text/css; charset=utf-8"},
+	"/console-functions-adapter.js": {"page/console-functions-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-architecture.js":         {"page/console-architecture.js", "text/javascript; charset=utf-8"},
+	"/console-architecture.css":        {"page/console-architecture.css", "text/css; charset=utf-8"},
+	"/console-architecture-adapter.js": {"page/console-architecture-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-logs.js":         {"page/console-logs.js", "text/javascript; charset=utf-8"},
+	"/console-logs.css":        {"page/console-logs.css", "text/css; charset=utf-8"},
+	"/console-logs-adapter.js": {"page/console-logs-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-diff.js":          {"page/console-diff.js", "text/javascript; charset=utf-8"},
+	"/console-tasks.js":         {"page/console-tasks.js", "text/javascript; charset=utf-8"},
+	"/console-tasks.css":        {"page/console-tasks.css", "text/css; charset=utf-8"},
+	"/console-tasks-adapter.js": {"page/console-tasks-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-health.js":         {"page/console-health.js", "text/javascript; charset=utf-8"},
+	"/console-health.css":        {"page/console-health.css", "text/css; charset=utf-8"},
+	"/console-health-adapter.js": {"page/console-health-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-settings.js":         {"page/console-settings.js", "text/javascript; charset=utf-8"},
+	"/console-settings.css":        {"page/console-settings.css", "text/css; charset=utf-8"},
+	"/console-settings-adapter.js": {"page/console-settings-adapter.js", "text/javascript; charset=utf-8"},
+
+	"/console-status-controller.js": {"page/console-status-controller.js", "text/javascript; charset=utf-8"},
 }
 
 func deny(w http.ResponseWriter, status int, text string) {
@@ -514,6 +590,23 @@ func (s *Server) Handler() http.Handler {
 			s.serveAct(w, q)
 			return
 		}
+		if q.URL.Path == conversationPath || q.URL.Path == providerPath || q.URL.Path == picturePath {
+			if q.Method != http.MethodPost {
+				h.Set("Allow", http.MethodPost)
+				deny(w, http.StatusMethodNotAllowed, "The conversation is changed with POST.")
+				return
+			}
+			if !s.authorized(q) {
+				refuse(w, http.StatusUnauthorized, s.sessionRequired(w, q))
+				return
+			}
+			if q.URL.Path != conversationPath {
+				s.serveProvider(w, q)
+				return
+			}
+			s.serveConversation(w, q)
+			return
+		}
 		if strings.HasPrefix(q.URL.Path, "/api/act/receipts/") && q.Method == http.MethodGet {
 			s.serveReceipt(w, q)
 			return
@@ -551,7 +644,7 @@ func (s *Server) Handler() http.Handler {
 			s.serveFile(w, f.name, f.contentType)
 			return
 		}
-		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath {
+		if q.URL.Path != "/api/architecture" && q.URL.Path != "/api/architecture/review" && q.URL.Path != "/api/board" && q.URL.Path != "/api/events" && q.URL.Path != outputPath && q.URL.Path != diffSourcesPath && q.URL.Path != "/api/details" && q.URL.Path != "/api/details/page" && q.URL.Path != "/api/memory" && q.URL.Path != "/api/memory/record" && q.URL.Path != "/api/report" && q.URL.Path != problemResultsPath && q.URL.Path != workerOutputPath {
 			deny(w, http.StatusNotFound, "Not found.")
 			return
 		}
@@ -588,8 +681,20 @@ func (s *Server) Handler() http.Handler {
 			s.serveProblemResults(w, q)
 			return
 		}
+		if q.URL.Path == workerOutputPath {
+			s.serveWorkerOutput(w, q)
+			return
+		}
 		if q.URL.Path == "/api/events" {
 			s.serveEvents(w, q)
+			return
+		}
+		if q.URL.Path == outputPath {
+			s.serveToolOutput(w, q)
+			return
+		}
+		if q.URL.Path == diffSourcesPath {
+			s.serveDiffSources(w, q)
 			return
 		}
 		if q.URL.Path == "/api/details" || q.URL.Path == "/api/details/page" {
@@ -615,6 +720,9 @@ func (s *Server) serveFile(w http.ResponseWriter, name, contentType string) {
 	if err != nil {
 		deny(w, http.StatusNotFound, "Not found.")
 		return
+	}
+	if name == "page/index.html" {
+		data = withReleaseNote(data)
 	}
 	w.Header().Set("Content-Type", contentType)
 	_, _ = w.Write(data)
@@ -677,6 +785,9 @@ func (s *Server) lastFrame(err error) ([]byte, uint64, error) {
 
 // refreshFrame does source I/O and encoding before taking the publication lock.
 func (s *Server) refreshFrame(build *frameBuild, revision, epoch uint64) {
+	s.frameMu.Lock()
+	renewed := s.renewed
+	s.frameMu.Unlock()
 	body, key, vitals, err := s.encodeCurrentFrame(epoch)
 	s.frameMu.Lock()
 	defer s.frameMu.Unlock()
@@ -691,6 +802,9 @@ func (s *Server) refreshFrame(build *frameBuild, revision, epoch uint64) {
 		return
 	}
 	s.lastBuilt = time.Now()
+	if renewed != s.renewed {
+		s.lastBuilt = time.Time{} // its settings came too late for this frame
+	}
 	s.lastBody = body
 	if !bytes.Equal(key, s.lastKey) {
 		s.lastKey = key
@@ -717,6 +831,7 @@ func (s *Server) encodeCurrentFrame(epoch uint64) (body, key []byte, vitals Vita
 	f := FromBoard(b)
 	f.SettingsActions = s.frameSettings(&revision)
 	f.Review = s.reviewForFrame()
+	f.Thread, f.Conversation = s.frameConversation()
 	if s.sink != nil {
 		f.Act = s.mint(f, epoch)
 	}
@@ -745,6 +860,16 @@ func (s *Server) invalidateFrame() {
 	s.frameRev++
 	s.lastBody = nil
 	s.frameMu.Unlock()
+}
+
+// renewFrame has the next frame built now, also when one is being built, and
+// gives it to the open pages.
+func (s *Server) renewFrame() {
+	s.frameMu.Lock()
+	s.lastBuilt = time.Time{}
+	s.renewed++
+	s.frameMu.Unlock()
+	s.wakeStreams()
 }
 
 // build calls the source; a panic in it is a failed frame, never a crash of
@@ -781,6 +906,14 @@ func (s *Server) subscribe() (chan struct{}, bool) {
 		go s.produce()
 	}
 	return ch, true
+}
+
+// OpenBrowsers is the number of pages that show the Board now. A page that is
+// hidden keeps its stream; one that reloads has none for a moment.
+func (s *Server) OpenBrowsers() int {
+	s.subMu.Lock()
+	defer s.subMu.Unlock()
+	return len(s.subs)
 }
 
 func (s *Server) unsubscribe(ch chan struct{}) {

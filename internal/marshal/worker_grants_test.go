@@ -36,3 +36,14 @@ func TestWorkerGrantsReadDirs(t *testing.T) {
 		}
 	}
 }
+
+func TestWorkerGrantsNameTheRootCommand(t *testing.T) {
+	for _, name := range []string{"sudo", "doas", "su", "pkexec", "run0"} {
+		want := "worker-allow-commands cannot use " + name + ". Marshal never uses sudo; run that command yourself."
+		for _, entry := range []string{name + " make", "/usr/bin/" + name} {
+			if _, err := WorkerGrants("make, "+entry, false); err == nil || err.Error() != want {
+				t.Errorf("%s: %v", entry, err)
+			}
+		}
+	}
+}

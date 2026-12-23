@@ -53,12 +53,18 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 				w.reofferOwnerCard()
 				return true
 			}
-			w.settleKey(event, func() { w.answerFromYouKey(event, painted) })
+			w.settleKey(event, func() { w.answerCardKey(event, painted) })
 		}
 		return true
 	}
 	if ownerCardKind(d.kind) {
 		return w.handleV2OwnerKey(event, d)
+	}
+	if (d.kind == decisionOldWorkers || d.kind == decisionWorkerLimit) && w.handleOwnKeyCard(event, w.boardUI.decisionRev) {
+		return true
+	}
+	if quietCard(d.kind) && w.handleStateCardKey(event, d) {
+		return true
 	}
 	ctx := w.workers.context()
 	if d.kind == decisionInbox && w.inboxView.Confirming() {
@@ -90,6 +96,24 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 	return false
 }
 
+// answerCardKey answers the painted card. y on the delivery card asks first, as
+// for a merge: what reaches the branch needs the Enter too.
+func (w *Workspace) answerCardKey(event KeyEvent, revision string) {
+	if isRune(event, 'y') {
+		d, ok := w.v2HomeDecisionNow(time.Now())
+		if w.boardUI.decisionFocus == focusDecision {
+			d, ok = w.focusedDecisionNow(time.Now())
+		}
+		if ok && d.kind == decisionDelivery && !d.deliveryDeferred && w.decisionRevision(d) == revision {
+			w.askKeyStep(event, lowerFirst(d.card.Title), func() {
+				w.answerFromYouKey(KeyEvent{Type: KeyEnter}, revision)
+			})
+			return
+		}
+	}
+	w.answerFromYouKey(event, revision)
+}
+
 func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 	allow := !isRune(event, 'n')
 	d, ok := w.v2HomeDecisionNow(time.Now())
@@ -102,7 +126,7 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 	}
 	if d.kind == decisionRequirements && allow {
 		if err := w.confirmRequirementsCard(d); err != nil {
-			w.memoryAnswer(err.Error(), true)
+			w.sayPressFailed("", err)
 		}
 		return
 	}
@@ -117,7 +141,9 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 	if errors.Is(err, errPlanCardChanged) {
 		w.reofferOwnerCard()
 	} else if err != nil {
-		w.memoryAnswer("Decision failed: "+err.Error(), true)
+		w.sayPressFailed("Decision failed: ", err)
+	} else if d.kind == decisionImportedMemories && allow {
+		w.openMemoryView()
 	} else if d.kind != decisionProviderHomes {
 		// The header follows the live home decision, including after a restart.
 		w.memoryAnswer(text, false)
@@ -125,6 +151,9 @@ func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {
 }
 
 func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool, deliverySource string) (string, error) {
+	if w.answeredInHost(d, allow) {
+		return w.decideInHost(d, allow)
+	}
 	if w.commandBusy.Load() && !(d.kind == decisionInbox && runningStepAsks(d.request)) {
 		return "", errors.New("a command is still running on the Board")
 	}
@@ -139,6 +168,10 @@ func (w *Workspace) decideFromYou(ctx context.Context, d v2Decision, allow bool,
 		return w.decideCrashFromYou(ctx, d, allow)
 	case decisionProviderHomes:
 		return w.decideProviderHomes(ctx, d.key, allow)
+	case decisionCodexAccount:
+		return w.decideCodexAccount(ctx, d, allow)
+	case decisionImportedMemories:
+		return w.decideImportedMemories(allow), nil
 	}
 	item, ok := w.inboxItemFor(d.key)
 	if !ok || item.Request != d.request {
@@ -303,6 +336,10 @@ func (w *Workspace) askPauseContinue(event KeyEvent, z v2Pause, act func()) {
 
 // handleV2PauseKey handles recovery, details and the Stop confirmation.
 func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
+	if event.Type == KeyRune && !event.Burst && !w.boardUI.decisionStop && z.checkers[string(event.Rune)] != "" {
+		w.runPauseAction("pause/check-"+string(event.Rune), z)
+		return true
+	}
 	if ui := &w.boardUI; ui.decisionStop {
 		ui.decisionStop = false
 		// Only a deliberate Enter stops the run: not x again (a held key
@@ -342,6 +379,14 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 	}
 	key := string(event.Rune)
 	op := webboard.PauseOp(key)
+	if op == "pause/keep" && z.canKeepBranch() {
+		w.askKeyStep(event, "keep the integration branch and close without delivery", func() {
+			if current, ok := w.currentPause(z.enter.binding); ok {
+				w.runPauseAction(op, current)
+			}
+		})
+		return true
+	}
 	if op == "pause/stop" {
 		// x only asks; a deliberate Enter stops (handleDecisionFocusKey),
 		// as the Web Board asks before its own stop.
@@ -351,7 +396,9 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 	if op == "pause/accept-na" && slices.ContainsFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == key }) {
 		w.askKeyStep(event, "accept the N/A assessments (delivery stays paused)", func() {
 			if err := w.acceptArchitectureNA(w.workers.context(), z, "terminal"); err != nil {
-				w.setOutput(err.Error(), true)
+				if !w.sayStillInHost(err) {
+					w.setOutput(err.Error(), true)
+				}
 				return
 			}
 			w.setOutput(architectureNAAccepted, false)
@@ -369,10 +416,10 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 				return
 			}
 			text, err := w.dropPausedTask(w.workers.context(), current)
-			if err != nil {
-				w.setOutput(err.Error(), true)
-			} else {
+			if err == nil {
 				w.setOutput(text, false)
+			} else if !w.sayStillInHost(err) {
+				w.setOutput(err.Error(), true)
 			}
 		})
 		if w.typing.ask != nil {
@@ -420,6 +467,10 @@ func (w *Workspace) refreshOwnerCardSoon() {
 const architectureNAAccepted = "Your acceptance of the N/A assessments was recorded. Delivery still requires a passing review."
 
 func (w *Workspace) acceptArchitectureNA(ctx context.Context, z v2Pause, origin string) error {
+	if w.attachedWindow() {
+		_, err, _ := w.pressPauseInHost("accept-na", z)
+		return err
+	}
 	m, service, runID, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return err
@@ -447,6 +498,7 @@ func (w *Workspace) armRunStop(event KeyEvent, z v2Pause) {
 	if z.cause == pauseSafety {
 		prompt = "Stop at this safety limit? Press Enter in a moment to confirm. Active workers can still hand in their work."
 	}
+	ui.stopPrompt = prompt
 	w.setOutput(prompt, false)
 }
 
@@ -454,8 +506,55 @@ func (w *Workspace) armRunStop(event KeyEvent, z v2Pause) {
 // Web Board's stop comes here only after its own confirmation.
 func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	ctx := w.workers.context()
+	if w.attachedWindow() && (strings.HasPrefix(op, "pause/check-") || op == "pause/keep" || op == "pause/continue" || op == "pause/wait" || op == "pause/stop") {
+		if text, err, handled := w.pressPauseInHost(op, z); err != nil {
+			w.sayHostPressFailed(err)
+			return true
+		} else if handled {
+			if text != "" {
+				w.memoryAnswer(text, false)
+			}
+			return true
+		}
+	}
+	if strings.HasPrefix(op, "pause/check-") {
+		if err := w.choosePauseChecker(ctx, z, op); err != nil {
+			w.memoryAnswer(err.Error(), true)
+			return true
+		}
+		op = "pause/continue"
+	}
 	switch op {
+	case "pause/keep":
+		if !z.canKeepBranch() {
+			return false
+		}
+		owner, err := w.manualOwner(ctx)
+		if err != nil {
+			w.memoryAnswer(err.Error(), true)
+			return true
+		}
+		m, service, id, provider, err := w.marshalActive(owner)
+		if err != nil || id != z.runID {
+			w.memoryAnswer(errCardGone.Error(), true)
+			return true
+		}
+		text, err := w.marshalCloseUndelivered(owner, m, service, id, provider)
+		if err != nil {
+			w.memoryAnswer(err.Error(), true)
+		} else {
+			w.memoryAnswer(text, false)
+		}
+	case "pause/change":
+		if z.card.Kind != pauseRework {
+			return false
+		}
+		w.openSay()
 	case "pause/continue":
+		// The Web's press has no owner in its context yet, the terminal's has.
+		if owner, err := w.manualOwner(ctx); err == nil {
+			ctx = owner
+		}
 		w.actOnPause(ctx, z)
 	case "pause/wait":
 		if z.until.IsZero() {
@@ -467,6 +566,8 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	case "pause/details":
 		if z.detail == "" {
 			w.memoryAnswer("No raw error was recorded for this stop.", false)
+		} else if z.card.Kind == pauseRework {
+			w.memoryAnswer(z.detail, false)
 		} else {
 			w.memoryAnswer("Raw error: "+z.detail, true)
 		}
@@ -482,7 +583,26 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	return true
 }
 
+func (w *Workspace) choosePauseChecker(ctx context.Context, z v2Pause, op string) error {
+	p := z.checkers[strings.TrimPrefix(op, "pause/check-")]
+	if p == "" || isAutomaticProposalContext(ctx) || z.cause != pauseFinalCheck || z.deliverAnyway {
+		return errCardGone
+	}
+	owner, err := w.manualOwner(ctx)
+	if err != nil {
+		return err
+	}
+	if err = w.runtime.Marshal().ChooseRetryChecker(owner, z.runID, z.noticeID, p); err != nil {
+		return errCardGone
+	}
+	return nil
+}
+
 func (w *Workspace) dropPausedTask(ctx context.Context, z v2Pause) (string, error) {
+	if w.attachedWindow() {
+		text, err, _ := w.pressPauseInHost("drop", z)
+		return text, err
+	}
 	_, service, runID, _, err := w.marshalActive(ctx)
 	if err != nil {
 		return "", err
@@ -501,6 +621,15 @@ func (w *Workspace) actOnPause(ctx context.Context, z v2Pause) {
 	if z.wait {
 		w.armQuotaResume(context.Background(), z.until)
 		w.memoryAnswer("No provider has limit left yet: the run resumes as soon as one has, the work stays saved.", false)
+		return
+	}
+	if z.needsReworkPlan() {
+		text, err := w.continueRework(ctx, z)
+		if err != nil {
+			w.setOutput(err.Error(), true)
+		} else {
+			w.setOutput(text, false)
+		}
 		return
 	}
 	w.actOnStop(pauseContinueContext(ctx, z), z.enter)

@@ -7,6 +7,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 // The Board keeps the final prose of the Marshal's last turn: never a tool
@@ -78,5 +79,39 @@ func TestEndsWithQuestion(t *testing.T) {
 		if got := endsWithQuestion(text); got != want {
 			t.Errorf("endsWithQuestion(%.30q) = %v", text, got)
 		}
+	}
+}
+
+// A conversation that is shown again keeps its open question; only what the
+// owner wrote after it answers it.
+func TestHistoryShownAgainKeepsTheQuestion(t *testing.T) {
+	at := time.Now().Add(-time.Hour)
+	said := func(minute int, role chat.Role, text string) chat.Entry {
+		return chat.Entry{Role: role, Text: text, At: at.Add(time.Duration(minute) * time.Minute)}
+	}
+	asked := []chat.Entry{said(0, chat.You, "hello"), said(1, chat.Marshal, "Good day."), said(2, chat.You, "build it"), said(3, chat.Marshal, "Which colour?")}
+	w := &Workspace{}
+	for _, c := range []struct {
+		name     string
+		history  []chat.Entry
+		text     string
+		answered bool
+	}{
+		{"first", asked, "Which colour?", false},
+		{"shown again", asked, "Which colour?", false},
+		{"answered", append(asked[:4:4], said(4, chat.You, "blue")), "Which colour?", true},
+		{"the answer did not arrive", asked, "Which colour?", false},
+		{"nothing to read", nil, "Which colour?", false},
+	} {
+		w.noteMarshalHistory(c.history)
+		if s := w.marshalSaid.Load(); s == nil || s.text != c.text || s.answered != c.answered {
+			t.Errorf("%s: %+v", c.name, s)
+		}
+	}
+	// This was said while the older history was read.
+	w.noteMarshalText("Which size?", time.Now())
+	w.noteMarshalHistory(append(asked[:4:4], said(4, chat.You, "blue")))
+	if s := w.marshalSaid.Load(); s.text != "Which size?" || s.answered {
+		t.Errorf("a newer question: %+v", s)
 	}
 }

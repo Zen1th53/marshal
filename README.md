@@ -73,7 +73,7 @@ flowchart LR
 | --- | --- |
 | **Any mix of providers** | The planner, builders, reviewer, and final checker can each be a different CLI. Marshal prefers a reviewer from a different provider than the builder. |
 | **Parallel work without collisions** | Every task has its own Git worktree and branch, a file scope, acceptance criteria, and a check. |
-| **Auto or Manual** | Default Auto asks for the requirements and architecture, then shows one Deliver card after the final check. Manual follows your orders in chat. |
+| **Auto or Manual** | Auto is locked in 1.1.0 and comes back soon; a project works in Manual. Default Auto asks for the requirements and architecture, then shows one Deliver card after the final check. Manual follows your orders in chat. |
 | **Your machine, your branch** | Marshal runs the CLIs you already installed and only pushes when you ask. |
 | **Tried on large code** | Goals were delivered on Kubernetes (32,119 tracked files). |
 
@@ -95,10 +95,10 @@ The installer verifies the release checksum. If it prints a PATH command, run it
 
 1. Run `marshal` in your repository. The setup preview shows which configuration files Marshal
    would commit and how many uncommitted paths workers will miss. Confirm to set up the project.
-2. Pick the planning agent and check readiness on the terminal Board. A new project asks
-   for a work mode. Press `a` or `A` for Auto, `m` or `M` for Manual.
-3. Press `Enter` on the Board's home screen to open the Marshal chat and describe what you
-   want done. Press `w` to open the Web Board or **Ctrl+K**, then `architecture`, to go to **Architecture**.
+2. When several engines are ready, Marshal asks which one is your Marshal; when only one is, it takes
+   that one and says so. A new project asks for a work mode: press `Tab`, then `m` for Manual. Auto is shown with a lock and **Soon**.
+3. Marshal opens in the Console. Type what you want done and press `Enter`. For single keys such as
+   `w` (open the Web Board), press `Tab` first. `/view board` shows the Board.
 
 Opening Marshal does not read or index your project. The project index and file digests are
 built only when a function needs them (the architecture, the planner's context read for a goal,
@@ -114,7 +114,7 @@ Use a dedicated project directory. Marshal refuses `/` and `$HOME` as project ro
 
 Stop (`Ctrl+X` or `Shift+X` twice on the terminal Board or **Stop** on the Web Board) stops the work and keeps
 everything, including the chat, run, and worktrees. **Continue** resumes the work.
-Press `q` to ask to leave the terminal Board or detach in tmux. Work keeps running.
+Press `q` to ask to leave the terminal Board. Work keeps running.
 
 <details>
 <summary>Essential terminal Board keys</summary>
@@ -123,7 +123,7 @@ Press `q` to ask to leave the terminal Board or detach in tmux. Work keeps runni
 | --- | --- |
 | `s`, then type and press `Enter` | Send a goal or message to the Marshal. The Board drops typed sentences and pasted text outside input fields. |
 | `F11` | Switch between chat and the Board. |
-| `y`, then `Enter` after a short pause | Confirm requirements when prompted. |
+| `y` | On the requirements card, confirm them all. Otherwise take the step named under **From you**, then `Enter` a moment later. |
 | `Ctrl+K` | Open the palette: the Run, Inbox and Readiness pages, the views, `architecture` (the Web Board's **Architecture** page, to review, comment and accept) and `decide` (the waiting card; on the architecture card, Enter opens **Architecture** in the Web Board). |
 | `m` / `?` | Choose the Marshal's provider / show all keys. |
 
@@ -153,13 +153,12 @@ Rules for this job:
 
 2. Install and set up. Run exactly:
    curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | sh
-   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and tmux and lists the coding agents it finds. If Git or tmux is missing, it prints the command for me to run and exits with status 1. If it fails, show me its last lines and stop.
+   It downloads the release for this machine, verifies its checksum, installs `marshal` into ~/.local/bin (or $MARSHAL_INSTALL_DIR if I set it), adds that folder to PATH in my shell's startup file, checks Git and lists the coding agents it finds. If Git is missing, it prints the command for me to run and exits with status 1. If it fails, show me its last lines and stop.
 
 3. Left to do. If the installer printed "Left to do:", go through it:
    - A PATH line: run it in this session (export PATH="$HOME/.local/bin:$PATH").
-   - A package command for Git or tmux: leave it for me to run.
+   - A package command for Git: leave it for me to run.
    - macOS without Homebrew and no Git: ask me to run `xcode-select --install` (it opens a dialog).
-   - "too old" tmux that the package manager cannot upgrade (Ubuntu 22.04 ships 3.2a): do not build it from source. Tell me I need Ubuntu 24.04 or newer, Debian 12 or newer, or a tmux built from source.
    Then `marshal version` must print a line that starts with "Marshal v".
 
 4. Readiness. Run `marshal setup status`. It only reports and changes nothing. In this empty folder "No project is open" and "This directory is not part of a Git repository" are expected; ignore them. Tell me about any other line whose status is not READY or OPTIONAL.
@@ -169,13 +168,12 @@ Rules for this job:
    - codex: run `codex login status`.
    - claude, opencode, agy: there is no read-only check. Report "installed, sign-in not checked" and tell me how to sign in: Claude Code: run `claude` and use /login. OpenCode: run `opencode auth login`. Antigravity: sign in inside the Antigravity app.
 
-6. Telemetry. Run `marshal telemetry status`. Tell me in one line: Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, and start and heartbeat times; never code, prompts or file paths), and `marshal telemetry disable` turns it off. Do not change it yourself.
+6. Telemetry. Run `marshal telemetry status`. Tell me in one line: whether it is on; that it is off unless I turn it on; that when on, Marshal sends anonymous usage telemetry (a random install ID, a public signing key made on this computer, the version, OS and CPU type, and start and heartbeat times; never code, prompts or file paths); and that `marshal telemetry disable` turns it off. Do not change it yourself.
 
 7. Report. Finish with this short report and nothing after it:
    Marshal: <version> at <path> (PATH: ok | added to <file> | needs fixing)
    Platform: <Linux | macOS | WSL2> <cpu>
    Git: <version | missing>
-   tmux: <version> (<ok | too old | missing>)
    Agents: <name: version, signed in | not signed in | sign-in not checked>, one per installed agent; "none found" if none
    Fixed: <what you changed, or "nothing">
    Needs you: <one line per remaining step, or "nothing">
@@ -225,6 +223,8 @@ manages the worktrees and keeps the task plan, reviews, and verification tied to
 Marshal only pushes when you ask.
 
 ### Auto
+
+**Auto is locked in 1.1.0 and comes back soon.** This is how it works when it is open; until then, use [Manual](#manual).
 
 1. **Agree on the scope.** Give the planning agent, called the *Marshal*, your goal. In the
    default edition, confirm your requirements. Marshal approves the imported task plan and
@@ -325,11 +325,12 @@ where you can inspect, comment on, and accept the proposal.
 
 ### Keep runs going without a terminal
 
-Plain `marshal` runs in tmux. Closing the terminal window detaches while the chat and
+Marshal works in the background. Closing the terminal window stops nothing: the chat and
 workers keep running. Run `marshal` again from the same repository to return.
 
-Use `marshal serve` to host the project independently of either Board. From another terminal
-in the same project, attach the terminal Board with `marshal tui --serve-host` or open the Web
+The background Marshal ends by itself about five minutes after its work is done, nothing waits
+for your answer, and every window and browser tab of the project is closed. Use `marshal serve`
+to keep it running until you stop it. From another terminal in the same project, open the terminal Board with `marshal` or open the Web
 Board with `marshal board`. A governed host issues links only after its worker socket
 isolation test passes. Work continues while the host runs, even with both Boards closed.
 [Host mode](docs/getting-started.md#running-without-a-terminal-attached)
@@ -339,7 +340,7 @@ isolation test passes. Work continues while the host runs, even with both Boards
 | Requirement | Details |
 | --- | --- |
 | Platform | Linux or macOS on amd64 or arm64. On Windows, install and run inside WSL2. |
-| Tools | Git and tmux 3.3a or newer. |
+| Tools | Git. The governed edition runs on Linux only and also needs `bubblewrap` and `socat` for its workers. |
 | Coding agent | At least one installed CLI with a usable model. Antigravity workers require Linux and the default edition. |
 
 Marshal is free and uses your own provider accounts where required. It keeps project state
@@ -350,12 +351,12 @@ one model call by itself the first time a plan uses it; to check one now, type `
 
 From the source checkout, run `go build -o marshal ./cmd/marshal` for the default edition
 or `go build -tags governed -o marshal ./cmd/marshal` for the governed edition. The governed
-edition adds OS confinement and runs workers on Linux. [Installation and source builds](docs/installation.md)
+edition adds OS confinement and runs on Linux only; on a Mac, use the default edition. [Installation and source builds](docs/installation.md)
 
 ### Installer options and what it changes
 
 By default the installer puts `marshal` in `~/.local/bin`, adds that folder to `PATH` with one line in
-your shell's startup file (only when it is not on `PATH` already), and checks Git and tmux. If either is missing, it explains why,
+your shell's startup file (only when it is not on `PATH` already), and checks Git. If it is missing, it explains why,
 prints the command for you to run and exits with status 1. It never installs other software or runs
 `sudo`. Set these variables in front of `sh` to customize installation.
 
@@ -367,13 +368,14 @@ prints the command for you to run and exits with status 1. It never installs oth
 | `MARSHAL_INSTALL_DEPS` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
 | `MARSHAL_INSTALL_YES` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
 | `MARSHAL_INSTALL_NONINTERACTIVE` | Accepted for compatibility. The installer always leaves dependencies to you. | unset |
-| `MARSHAL_CLOUD_ENDPOINT=off` | skip the install count and save telemetry as disabled | register |
+| `MARSHAL_CLOUD_ENDPOINT=off` | save telemetry as disabled during installation | production endpoint |
 
 ### Telemetry
 
-Published releases enable anonymous install and usage telemetry by default. Source builds
-skip the production endpoint by default. Run `marshal telemetry disable` to opt out, or use
-this command to skip install registration and keep telemetry off.
+Anonymous install and usage telemetry is off unless you turn it on: answer `y` to
+"Enable anonymous telemetry?" during project setup, or run `marshal telemetry enable`.
+Source builds do not contact the production endpoint. `marshal telemetry disable` turns it
+off again. To save an opt-out already at installation, use this command.
 
 ```sh
 curl -fsSL https://raw.githubusercontent.com/Zen1th53/marshal/main/install.sh | MARSHAL_CLOUD_ENDPOINT=off sh

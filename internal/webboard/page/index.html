@@ -7,11 +7,25 @@
 <meta name="referrer" content="no-referrer">
 <title>Marshal Board</title>
 <link rel="stylesheet" href="/app.css">
+<link rel="stylesheet" href="/console-first.css">
+<link rel="stylesheet" href="/console-attention.css">
+<link rel="stylesheet" href="/console-auto.css">
+<link rel="stylesheet" href="/console-status.css">
+<link rel="stylesheet" href="/console-runs.css">
+<link rel="stylesheet" href="/console-worker.css">
+<link rel="stylesheet" href="/console-thread.css">
+<link rel="stylesheet" href="/console-composer.css">
+<link rel="stylesheet" href="/console-functions.css">
+<link rel="stylesheet" href="/console-architecture.css">
+<link rel="stylesheet" href="/console-logs.css">
+<link rel="stylesheet" href="/console-tasks.css">
+<link rel="stylesheet" href="/console-health.css">
+<link rel="stylesheet" href="/console-settings.css">
 <script src="/app.js" defer></script>
 </head>
 <body>
+<div class="shell" id="board-shell">
 <a class="skip" href="#main">Skip to the section</a>
-<div class="shell">
 <nav class="side" aria-label="Sections">
   <p class="brand">MARSHAL <span id="t-version" class="faint"></span></p>
   <ul class="navlist">
@@ -32,7 +46,7 @@
       <span class="nl">Team</span><span class="dot" hidden><span class="sr"> (needs you)</span></span></a></li>
     <li><a id="n-activity" class="nav" href="#activity" data-route="activity">
       <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M3 12h4l3-7 4 14 3-7h4"/></svg>
-      <span class="nl">Activity</span><span class="dot" hidden><span class="sr"> (needs you)</span></span></a></li>
+      <span class="nl">Activity</span><span id="activity-waiting" class="waiting-count" hidden></span><span class="dot" hidden><span class="sr"> (needs you)</span></span></a></li>
   </ul>
   <a id="n-settings" class="nav settings" href="#settings" data-route="settings">
     <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M4.9 19.1L7 17M17 7l2.1-2.1"/></svg>
@@ -59,6 +73,7 @@
 <div id="team-confirm" role="status"></div>
 
 <div id="offline" class="offline" role="alert" hidden></div>
+<button type="button" id="retry-now" class="retry-now" hidden>Retry now</button>
 
 <main id="main" tabindex="-1">
   <p id="feedback" class="feedback" role="status" aria-live="polite" hidden></p>
@@ -67,7 +82,7 @@
 
   <!-- Home -->
   <section id="s-home" class="sect" aria-labelledby="h-home">
-    <div class="sect-head"><h1 id="h-home">Home</h1></div>
+    <div class="sect-head"><h1 id="h-home">Home</h1><a class="console-entry" href="#console">Open Console</a></div>
     <section id="home-goal" class="acts" aria-label="Goal" hidden></section>
 
     <section id="card" class="card" aria-labelledby="card-title" hidden>
@@ -154,7 +169,7 @@
         <label for="say-text" class="lbl">Tell the Marshal</label>
         <select id="say-scope" aria-label="What the message is about" hidden></select>
         <div class="sayrow">
-          <textarea id="say-text" rows="2" placeholder="Write a message…" data-manual-hint="“Review order-12, then merge it, then build order-13.” The build step is optional. Follow each step in Activity." maxlength="2000"></textarea>
+          <textarea id="say-text" rows="2" placeholder="Write a message…" data-manual-hint="“Review order-12, then merge it, then build order-13.” The build step is optional. Follow each step in Activity." data-governed-hint="Ask the Marshal about the work. To give an order, type /marshal build and the task, then review and merge it the same way." maxlength="2000"></textarea>
           <button id="say-send" type="button" class="send">Send</button>
         </div>
       </div>
@@ -495,11 +510,11 @@
       </details>
     </section>
     <p><a id="docs-link" href="#settings" target="_blank" rel="noopener noreferrer">Marshal documentation</a> <span class="faint">(opens in another tab)</span></p>
-    <section class="panel" id="terminal-board-help" data-search="terminal board palette help keys views classic transcript worker pane diff MCP" aria-labelledby="h-terminal-board">
+    <section class="panel" id="terminal-board-help" data-search="terminal board palette help keys views classic transcript worker diff MCP" aria-labelledby="h-terminal-board">
       <h2 id="h-terminal-board" class="lbl">Terminal Board help</h2>
       <p>Press <kbd>Ctrl+K</kbd> in the terminal to find views and actions by name, or type <code>/help</code> for the list. <kbd>F11</kbd> switches between chat and the Board.</p>
       <p id="terminal-report-key">On a pause or error card, <kbd>r</kbd> (<em>r report this</em>) opens <a href="#settings/report">Report a problem</a> here for that failure; <code>/report</code> and <kbd>Ctrl+K</kbd> → <em>Report a problem</em> open it too. When the terminal Board does not start, run <code>marshal report --send</code>.</p>
-      <p id="terminal-worker-views">Use <strong>Open the classic transcript</strong> or search for a worker pane in the terminal palette. Here, open <a href="#work">Work</a> and select a task to read its details, diff and transcript when available.</p>
+      <p id="terminal-worker-views">Use <strong>Open the classic transcript</strong> or search for a worker in the terminal palette. Here, open <a href="#work">Work</a> and select a task to read its details, diff and transcript when available.</p>
       <p id="terminal-view-links">For browser views, use <a href="#work">Work</a> for Plan and workers, <a href="#team">Team</a> for providers, <a href="#memory">Memory</a>, <a href="#architecture">Architecture</a>, and <a href="#settings">Settings</a> for host facts.</p>
       <p id="terminal-popup-help">In the terminal, search the palette for the working-tree diff or MCP failure details. Type <code>/</code> for command completion. Multi-line command results open in a scrollable answer.</p>
     </section>
@@ -528,5 +543,57 @@
 <footer class="foot faint">The Marshal Board on this computer. This link acts for you: keep it private.</footer>
 </div>
 </div>
+<main id="console-shell" aria-label="Marshal Console" hidden>
+  <div id="console-views"></div>
+  <div id="console-map" hidden></div>
+  <p id="console-offline" role="alert" hidden></p>
+  <button type="button" id="console-retry-now" class="retry-now" hidden>Retry now</button>
+  <div id="console-tasks" hidden></div>
+  <div id="console-health" hidden></div>
+  <div id="console-settings" hidden></div>
+  <div id="console-logs" hidden></div>
+  <div id="console-chat" class="console-scroll">
+    <div class="console-column">
+      <h1 id="console-lead" tabindex="-1">Marshal Console</h1>
+      <div id="console-planner" class="acts" hidden></div>
+      <div id="console-first" hidden></div>
+      <div id="console-return" class="return-note" role="status" hidden>
+        <span></span><button type="button" aria-label="Dismiss summary">Dismiss</button>
+      </div>
+      <div id="console-news" class="return-note" hidden>
+        <span><strong></strong> <!-- release note --></span><button type="button" aria-label="Dismiss update">Dismiss</button>
+      </div>
+      <div id="console-auto"></div>
+      <div id="console-thread"></div>
+      <div id="console-attention"></div>
+    </div>
+    <div id="console-dots" aria-hidden="true" hidden></div>
+  </div>
+  <div id="console-auto-dock"></div>
+  <section id="console-feedback" aria-label="Action results and confirmations"></section>
+  <div id="console-composer">
+    <div id="console-functions"></div>
+  </div>
+  <div id="console-runs"></div>
+  <div class="console-status-row">
+    <span class="console-mark" aria-hidden="true">M</span>
+    <div id="console-status"></div>
+    <button type="button" id="console-advanced" role="switch" aria-checked="false" hidden>Advanced</button>
+    <button type="button" id="console-open-runs" aria-controls="console-runs" aria-expanded="false" hidden></button>
+    <button type="button" id="console-more" aria-controls="console-menu" aria-expanded="false">More</button>
+    <div id="console-menu" role="group" aria-label="More" hidden>
+      <span id="console-project"></span>
+      <button type="button" id="console-edit-status" aria-haspopup="dialog" hidden>Status line</button>
+      <button id="console-inbox" type="button" hidden>Inbox <span class="waiting-count"></span></button>
+      <div id="notice-options" hidden>
+        <button type="button" role="switch" data-notice="decision">Needs you</button>
+        <button type="button" role="switch" data-notice="done">Finished</button>
+        <button type="button" role="switch" data-notice="error">Errors</button>
+        <button type="button" role="switch" data-notice="sound">Sound</button>
+      </div>
+      <a href="#home">Back to Board</a>
+    </div>
+  </div>
+</main>
 </body>
 </html>

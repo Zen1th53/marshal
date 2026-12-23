@@ -20,6 +20,13 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 	if _, err := w.manualOwner(ctx); err != nil {
 		return nil
 	}
+	return w.manualSteps(ctx)
+}
+
+// manualSteps reads which Manual steps the project's state allows now. It gives
+// no right to take one: a window attached to a host can read them as well, and
+// the command that takes the step has its own admission.
+func (w *Workspace) manualSteps(ctx context.Context) []webboard.SettingCapability {
 	caps := w.webDropCapabilities(ctx)
 	if manual, err := w.manualMode(ctx); err != nil || !manual {
 		return caps
@@ -67,16 +74,23 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 			run := record.Value
 			if p, err := w.store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil && p.Goal.Matches(goal) {
 				addRun := func(stage, task string) {
+					attempt := webBindingHash(binding, p.ID, fmt.Sprint(p.Version), task)
+					if i := manualTaskIndex(run, task); i >= 0 && run.StandaloneManual() {
+						attempt = w.webTaskBinding(runID, run.Tasks[i])
+					}
 					caps = append(caps, webboard.SettingCapability{Op: "manual/" + stage, Target: webboard.Target{Kind: "run", ID: runID},
-						TaskID: task, Revision: record.Revision, RunID: runID, AttemptID: webBindingHash(binding, p.ID, fmt.Sprint(p.Version), task)})
+						TaskID: task, Revision: record.Revision, RunID: runID, AttemptID: attempt})
 				}
 				addMerge := func(task marshal.Task, legacy bool) {
 					option, err := app.ReadManualCheckedMerge(ctx, w.store, runID, task)
-					if err != nil || option.Attempt == 0 && !legacy {
+					if err != nil || (option.Attempt == 0 || option.OwnerReturned && run.Pause == nil) && !legacy {
 						return
 					}
 					addRun("merge", task.PlanTaskID)
 					caps[len(caps)-1].Warning = option.Warning
+					if wait := task.PendingReviewWait(app.MarshalReviewAttempt(task)); wait != nil {
+						caps[len(caps)-1].Warning = joinDot(reviewFailureLine(wait.Description()), option.Warning)
+					}
 				}
 				addBuild := func(stage string, task marshal.Task) {
 					addRun(stage, task.PlanTaskID)
@@ -97,8 +111,11 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 						}
 					}
 				case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
-					if run.Operation == nil && !w.manualBuildRunning(runID) {
+					if building, free := w.manualTasksBuilding(runID); run.Operation == nil && free {
 						for _, task := range run.Tasks {
+							if building[task.PlanTaskID] {
+								continue
+							}
 							legacyMerge := (task.State == marshal.Accepted || marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) &&
 								task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""
 							addMerge(task, legacyMerge)
@@ -133,6 +150,14 @@ func (w *Workspace) webManualCapabilities(ctx context.Context) []webboard.Settin
 					if task := app.ManualReviewPauseTask(run); task != "" {
 						addRun("accept-unreviewed", task)
 					}
+					if run.FinalCheckOverride() != nil {
+						// The final check was the owner's choice: they can run
+						// it again or deliver the result as it is.
+						if !run.Pause.SafetyDecision() {
+							addRun("check", "")
+						}
+						addRun("close", "")
+					}
 				case marshal.Verifying:
 					if run.Operation == nil {
 						addRun("check", "")
@@ -164,9 +189,28 @@ func (w *Workspace) webDropCapabilities(ctx context.Context) []webboard.SettingC
 		}
 		caps = append(caps, webboard.SettingCapability{Op: "manual/drop", Target: webboard.Target{Kind: "run", ID: runID},
 			TaskID: task.PlanTaskID, Revision: record.Revision, RunID: runID,
-			AttemptID: webBindingHash(w.sessionID, runID, app.TaskCommandDigest(task))})
+			AttemptID: w.webTaskBinding(runID, task)})
 	}
 	return caps
+}
+
+// webTaskBinding names one task exactly as the page shows it.
+func (w *Workspace) webTaskBinding(runID string, task marshal.Task) string {
+	return webBindingHash(w.sessionID, runID, app.TaskCommandDigest(task))
+}
+
+// webTaskDigest is the digest of the task a press was given for, or "" when
+// the press is not bound to one task: it then stands for the whole run as shown.
+func (w *Workspace) webTaskDigest(ctx context.Context, i store.WebIntent, taskID string) string {
+	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), i.RunID)
+	if err != nil {
+		return ""
+	}
+	n := manualTaskIndex(record.Value, taskID)
+	if n < 0 || w.webTaskBinding(i.RunID, record.Value.Tasks[n]) != i.AttemptID {
+		return ""
+	}
+	return app.TaskCommandDigest(record.Value.Tasks[n])
 }
 
 func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.SettingPayload) (func() webboard.Result, webboard.Result) {
@@ -175,7 +219,8 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 	eligible := func() bool {
 		for _, c := range w.webManualCapabilities(ctx) {
 			if c.Op == i.Op && c.Target.Kind == i.TargetKind && c.Target.ID == i.Key &&
-				c.RunID == i.RunID && (i.Op == "manual/review" || c.Revision == i.Revision) && c.AttemptID == i.AttemptID {
+				c.RunID == i.RunID && c.AttemptID == i.AttemptID &&
+				(i.Op == "manual/review" || c.Revision == i.Revision || c.TaskID != "" && w.webTaskDigest(ctx, i, c.TaskID) != "") {
 				taskID = c.TaskID
 				return true
 			}
@@ -184,6 +229,12 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 	}
 	if !eligible() {
 		return nil, refused("The goal, plan or selected run changed.")
+	}
+	// A press for one task stays valid while other tasks of the run move: the
+	// stage checks the task itself.
+	taskDigest := ""
+	if i.TargetKind == "run" && i.Op != "manual/review" && taskID != "" {
+		taskDigest = w.webTaskDigest(ctx, i, taskID)
 	}
 	var goal model.GoalContract
 	if i.Op != "manual/drop" {
@@ -211,7 +262,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			var text string
 			var err error
 			switch {
-			case i.Op != "manual/review" && !eligible():
+			case i.Op != "manual/review" && taskDigest == "" && !eligible():
 				err = model.ErrGoalConflict
 			case i.Op == "manual/use-plan":
 				p, readErr := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
@@ -233,6 +284,8 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 				ctx = context.WithValue(ctx, commandSourceKey{}, commandSourceWeb)
 				if stage == "review" {
 					ctx = app.WithManualReviewTarget(ctx, i.AttemptID)
+				} else {
+					ctx = app.WithManualTaskTarget(ctx, taskDigest)
 				}
 				command := "/marshal " + stage + " " + taskID
 				switch stage {
@@ -253,7 +306,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 				}
 				text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, i.RequestID), i.RunID, i.Revision, stage, taskID)
 				var review *app.ManualReviewWait
-				if errors.As(err, &review) {
+				if _, step := app.ManualRunBusyStep(err); errors.As(err, &review) || stage == "merge" && step != "" {
 					text, err = w.saveBoardCommand(ctx, i.RunID, taskID, stage, false, err)
 				}
 				if _, step := app.ManualRunBusyStep(err); step != "" && manualBuildStage(stage) {
@@ -283,6 +336,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			} else if i.TargetKind != "run" && text != "" {
 				w.RecordActivity(firstLine(text))
 			}
+			answerWebOrder(i.RequestID, text, err != nil)
 			_ = st.FinishWebRequest(context.WithoutCancel(ctx), i, store.WebReceipt{RequestID: i.RequestID, Status: status,
 				Code: code, Revision: i.Revision, Result: text})
 			w.requestRepaint()
@@ -292,27 +346,6 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 		}
 		return webboard.Result{Status: "started"}
 	}, webboard.Result{Status: "started"}
-}
-
-// webStopManualAttempt uses the attempt bound in the owner's Web capability.
-func (w *Workspace) webStopManualAttempt(i store.WebIntent) webboard.Result {
-	ctx := context.Background()
-	if err := w.store.StartWebRequest(ctx, i, i.AttemptID); err != nil {
-		return refusedErr(err)
-	}
-	err := w.stopManualAttempt(ctx, i.RunID, i.AttemptID)
-	status, text := "applied", "Stop requested for this attempt."
-	if err != nil {
-		status, text = "refused", providerDiagnostic(err.Error(), w.GetUIState().KnownSecrets)
-	}
-	if err := w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: status, Code: status, Result: text}); err != nil {
-		return refusedErr(err)
-	}
-	w.requestRepaint()
-	if err != nil {
-		return refused(text)
-	}
-	return webboard.Result{Status: "done", Text: text}
 }
 
 var manualTerminalHint = regexp.MustCompile(` \(ask the Marshal to [^()\n]+, or type /marshal [^()\n]+ on the Board\)`)

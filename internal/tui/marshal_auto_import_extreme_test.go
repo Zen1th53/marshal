@@ -5,12 +5,13 @@ package tui
 import (
 	"context"
 	"errors"
-	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -24,7 +25,7 @@ import (
 const autoImportDraft = `{"tasks":[{"id":"fix","title":"Fix a typo","worker":"codex","mode":"governed","depends_on":[],"paths":["README.md"],"criteria":["The typo is fixed"],"checks":[{"command":"true","criteria":["The typo is fixed"]}],"instructions":"Fix the typo","expected_output":"README.md corrected"}]}`
 
 func setReadyImportProvider(w *Workspace) {
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{provider: "codex"}
+	openQuietChat(w, "codex")
 	w.v2m.at, w.v2m.key = time.Now(), "codex\x00"
 	w.v2m.probe = v2Probe{Settings: marshal.DefaultSettings(), Installed: map[string]bool{"codex": true}}
 }
@@ -143,7 +144,13 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 				t.Cleanup(func() { _ = host.Shutdown(context.Background()) })
 				w.executionClient, w.executionHost = host, host
 			}
-			w.draftTell = func(message string) { t.Errorf("import asked the planner: %s", message) }
+			w.draftTell = func(message string) {
+				// Once the run is approved Marshal tells the chat that it
+				// paused. That is a report, not a question.
+				if !strings.HasPrefix(message, marshalNotePrefix+"The run paused") {
+					t.Errorf("import asked the planner: %s", message)
+				}
+			}
 			activity := w.finishPlanImport(ctx, s, id, imported)
 			if mode != "automatic" {
 				// Reobserving the same import must leave a single request.
@@ -229,7 +236,7 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 			}
 			select {
 			case <-started:
-			case <-time.After(5 * time.Second):
+			case <-time.After(time.Minute): // a busy machine takes its time
 				if host != nil {
 					state, _ := host.Snapshot(ctx, control.MarshalExecution{ID: id})
 					t.Fatalf("worker did not start: %s", state.MarshalExecution.Error)

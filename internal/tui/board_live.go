@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -19,7 +20,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui/board/anim"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
@@ -147,7 +147,8 @@ func (w *Workspace) workerLiveness(runID string) map[string]boardmodel.WorkerLiv
 		if l.Process == app.ProcessExited {
 			continue
 		}
-		x := boardmodel.WorkerLiveness{Process: l.Process, Turn: l.Turn, LastAction: l.LastAction, Note: l.Note}
+		x := boardmodel.WorkerLiveness{Process: l.Process, Turn: l.Turn, LastAction: l.LastAction, Note: l.Note, LaneActivity: l.LaneActivity,
+			Starting: l.Process == app.ProcessUnverifiable && !l.Stale}
 		if l.ModelWaitSince != nil {
 			x.ModelWaitSince = *l.ModelWaitSince
 		}
@@ -160,6 +161,9 @@ func (w *Workspace) workerLiveness(runID string) map[string]boardmodel.WorkerLiv
 // saw end with no later attempt in flight: until the hand-in is recorded,
 // the Marshal is checking that result.
 func (w *Workspace) resultsInCheck(runID string) []string {
+	if w.attachedWindow() {
+		return w.attached.now().Checking
+	}
 	if w.beatSource != nil {
 		return nil
 	}
@@ -181,62 +185,57 @@ func (w *Workspace) resultsInCheck(runID string) []string {
 	return out
 }
 
-// boardWorkers lists the live worker invocations of a run from the tmux
-// windows the workspace already tracks. Workers are named by provider and
-// numbered in task order, as the lanes show them.
-//
-// A governed worker has no tmux window: it runs as a headless process and
-// is listed from its heartbeats (app.Runtime.WorkerBeats) instead, unless a
-// window already shows its task.
+// boardWorkers lists the running workers of a run: those the workspace knows,
+// with the heartbeats of the runtime (app.Runtime.WorkerBeats), and those only
+// the runtime knows. They are named by provider and numbered in task order, as
+// the lanes show them.
 func (w *Workspace) boardWorkers(runID string) []boardmodel.Worker {
+	if w.attachedWindow() {
+		if v := w.attached.now(); v.RunID == runID {
+			return v.Workers
+		}
+		return nil
+	}
 	type agent struct {
-		id, provider, task, pane, state string
-		beat                            *app.WorkerBeat
+		id, provider, task, state string
+		beat                      *app.WorkerBeat
 	}
 	var agents []agent
-	windowed := map[string]bool{}
-	w.tmuxMu.Lock()
-	for _, a := range w.tmuxActiveWins {
-		if a.role == "task" && a.runID == runID && a.taskID != "" {
-			agents = append(agents, agent{id: a.id, provider: a.provider, task: a.taskID, pane: a.paneID, state: a.state})
-			windowed[a.taskID] = true
+	for _, a := range w.runningWorkers() {
+		if a.RunID == runID {
+			agents = append(agents, agent{id: a.ID, provider: a.Provider, task: a.TaskID, state: a.State})
 		}
 	}
-	w.tmuxMu.Unlock()
 	liveness := w.workerLiveness(runID)
 	for _, b := range w.workerBeats(runID) {
-		if !windowed[b.TaskID] {
+		if i := slices.IndexFunc(agents, func(a agent) bool { return a.task == b.TaskID }); i >= 0 {
+			agents[i].beat = &b // the same worker, with its model and its signs of life
+		} else {
 			agents = append(agents, agent{provider: providerName(b.Worker), task: b.TaskID, beat: &b})
 		}
 	}
-	// A worker's own OSC 7501 report wins over the monitor's view of it.
-	reported := func(a agent) (string, string, bool) {
-		if a.pane == "" {
-			return "", "", false
-		}
-		st, ok := w.paneStatusOf(a.pane)
-		if !ok {
-			return "", "", false
-		}
-		return st.State, st.laneLast(), true
-	}
 	slices.SortFunc(agents, func(x, y agent) int {
-		return cmp.Or(strings.Compare(x.task, y.task), strings.Compare(x.provider, y.provider), strings.Compare(x.pane, y.pane))
+		return cmp.Or(strings.Compare(x.task, y.task), strings.Compare(x.provider, y.provider))
 	})
+	// Not providerRoot, which locks w.mu.
+	root := w.beatRuntime.Load().ProjectRoot()
+	if root == "" {
+		root = w.workDir
+	}
 	seen := map[string]int{}
 	out := make([]boardmodel.Worker, 0, len(agents))
 	for _, a := range agents {
 		seen[a.provider]++
-		last, status := a.state, ""
+		last := a.state
 		if last == "working" {
 			last = ""
 		}
-		if st, msg, ok := reported(a); ok {
-			status, last = st, msg
-		}
-		x := boardmodel.Worker{ID: fmt.Sprintf("%s-%d", a.provider, seen[a.provider]), Provider: a.provider, TaskID: a.task, Pane: a.pane, Last: last, Status: status}
+		x := boardmodel.Worker{ID: fmt.Sprintf("%s-%d", a.provider, seen[a.provider]), Provider: a.provider, TaskID: a.task, Last: last}
 		if a.id != "" {
-			x.Wait = providerWait(a.provider, relayLatestPath(w.workDir, a.id))
+			x.Wait = providerWait(a.provider, relayLatestPath(root, a.id))
+		} else if a.beat != nil && a.task != "" {
+			// A worker that outlived an earlier Marshal has only its signs of life.
+			x.Wait = providerWait(a.provider, app.WorkerOutputFile(root, runID, a.task, time.Time{}))
 		}
 		if a.beat != nil {
 			x.Model = a.beat.Model
@@ -275,7 +274,9 @@ func workersFingerprint(ws []boardmodel.Worker, now time.Time) string {
 			fmt.Fprintf(&b, "beat %d %t;", x.Beat.UnixNano(), now.Sub(x.Beat) > boardmodel.WorkerBeatGrace)
 			if l := x.Liveness; l.Process != "" {
 				waitLong := !l.ModelWaitSince.IsZero() && now.Sub(l.ModelWaitSince) >= app.ModelWaitNoticeAfter
-				fmt.Fprintf(&b, "%s %s %d %t;", l.Process, l.Turn, l.ModelWaitSince.UnixNano(), waitLong)
+				fmt.Fprintf(&b, "%s %s %t %d %t;", l.Process, l.Turn, l.Starting, l.ModelWaitSince.UnixNano(), waitLong)
+				// The zero time gives the words without a running clock.
+				fmt.Fprintf(&b, "%q;", l.LaneActivity.Words(time.Time{}))
 			}
 		}
 	}
@@ -534,7 +535,7 @@ func (w *Workspace) refreshBoardFrom(ctx context.Context, src decisionReader, p 
 	recheck := !slices.Equal(checking, p.Board.Run.Checking)
 	moved, _ := w.boardFeed.noteWorkers(p.RunID, w.boardWorkers(p.RunID), marshalOwnWork(p.run) || boardOwnWork(p.Board), boardNow())
 	paused := w.marshalSession().pausedFor(p.RunID)
-	if len(fresh) == 0 && !moved && !recheck && paused == p.Board.Run.UserPaused {
+	if len(fresh) == 0 && !moved && !recheck && p.Board.Seq == before && paused == p.Board.Run.UserPaused {
 		return false
 	}
 	next := *p
@@ -564,6 +565,9 @@ type boardUI struct {
 	stopArmed bool
 	// homeYesAt is when y last ran the home screen's safe action (homeYes).
 	homeYesAt time.Time
+	// card is what a key on the Board answers now, on the screen since cardAt.
+	card   boardCard
+	cardAt time.Time
 	// paletteKey is set while the Ctrl+K palette sends a key through the
 	// Board's handlers (pressBoardKey): r, i, c, o, a, the digits, b and h
 	// act then and nowhere else on Home, where they are stray keys.
@@ -582,6 +586,7 @@ type boardUI struct {
 	// decisionKey is the key of the decision card the focus is bound to.
 	decisionKey  string
 	decisionStop bool
+	stopPrompt   string // the question decisionStop waits on
 	// stopArm is when the armed stop was asked, and inboxArm when a
 	// permission decision was (board_typing.go).
 	stopArm, inboxArm keyArm
@@ -600,11 +605,17 @@ type boardUI struct {
 	helpScroll, helpMax int
 	// answerScroll and answerMax are the same for a command answer of
 	// several lines (board_answer.go).
-	answerScroll, answerMax      int
+	answerScroll, answerMax int
+	// worker is the worker whose output the answer box shows
+	// (worker_transcript.go).
+	worker                       *workerTranscript
 	taskDropCard, taskDropTarget string
 	// outSeq is the workspace's output sequence at the last paint, so a
 	// run note and a command answer arriving together keep the answer.
 	outSeq uint64
+	outAt  time.Time // when that answer was first painted
+	// heldSeq is the answer a newer run note waits behind (see boardFrameVitals).
+	heldSeq uint64
 }
 
 func (u *boardUI) pane(inbox bool) layout.PaneID {
@@ -678,14 +689,13 @@ func (w *Workspace) fillVitals(v *boardVisual, state UIState) {
 }
 
 // boardFrame paints the run on the Board with the composer, the inbox's
-// confirmation and any popup, and returns the frame with its cursor. The
-// vitals row is left out while Marshal's tmux status line carries it.
+// confirmation and any popup, and returns the frame with its cursor.
 func (w *Workspace) boardFrame(state UIState, th *Theme, popup []string, cols, rows int) ([]string, int, int) {
-	return w.boardFrameVitals(state, th, popup, cols, rows, w.vitalsInStatus())
+	return w.boardFrameVitals(state, th, popup, cols, rows, false)
 }
 
 // boardFrameVitals is boardFrame; outside says the vitals row is painted
-// elsewhere (the tmux status line, or full width above a native chat), so
+// elsewhere (full width above the chat), so
 // the Board lays out without it.
 func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, cols, rows int, outside bool) ([]string, int, int) {
 	p := state.Marshal
@@ -712,6 +722,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	var hits []boardHit
 	v := boardVisual{board: b, now: boardNow(), theme: th, frame: frame, focus: focus, edition: boardEdition(), note: p.Note, stopped: p.Stopped, stall: sv.stall, runtimeOwns: sv.runtimeOwns, stopArmed: ui.stopArmed, hits: &hits}
+	if v.note == manualWaitsNote && (w.manualStage.Load() != nil || boardWorkCounts(b).Workers+boardWorkCounts(b).Reviewing > 0) {
+		v.note = "" // another step still runs
+	}
 	// The shipped header shows "Marshal leads" when the Marshal leads
 	// acceptance. A fresh project has no run yet, so it reads the default.
 	accMode := p.run.Settings.AcceptanceMode
@@ -720,8 +733,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	v.marshalLeads = editionExtreme && accMode == marshal.AcceptMarshal
 	v.empty, v.docked, v.notes = empty, w.dock.docked.Load(), w.noteList()
-	v.chatKeys = v.docked && w.dock.chatKeys.Load() || w.nativeChatShown() && w.nativeChatFocused()
-	v.chatSlash = v.chatKeys && w.dock.chatSlash.Load()
+	v.chatKeys = w.nativeChatShown() && w.nativeChatFocused()
 	v.manualChatSaves = !empty && p.run.StandaloneManual()
 	v.planning = w.planningNow(empty, state.Goal)
 	if goal, ok := w.activeGoalNow(empty, state.Goal); ok {
@@ -732,7 +744,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if v.planning || v.goalGiven {
 		v.milestone = w.milestone.Load()
 	}
-	if r, ok := w.executionReadiness(); ok && r.Blocker != "" {
+	if r, ok := w.executionReadiness(); ok && r.Blocker != "" && w.limitAsked(r) == limitNotAsked {
 		v.readinessWaits = true
 	}
 	v.manualWaits = len(manualInboxAsks(p.run, w.manualTurnNow(p.RunID, p.run, v)))
@@ -775,6 +787,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	// Run notes can supersede ordinary answers. Command failures retain
 	// their own status until the owner acknowledges them.
+	openWorker := w.syncWorkerTranscript()
 	w.mu.RLock()
 	answer, answerIsError := w.answer, w.answerIsError
 	failure := w.commandFailure.text
@@ -790,16 +803,35 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		ui.ack, ui.ackSeq, ui.answerScroll = answer, seq, 0
 		overlayAnswer = ""
 	}
-	if p.Note != ui.note {
+	// A note never takes a question that waits for a key off the footer, and
+	// an answer that came meanwhile is still new once the question is gone.
+	question := w.waitingQuestion()
+	// A window of the background Marshal gets the run a moment after its own
+	// command's answer, which that must not take away unread: the note waits
+	// until the answer has stood long enough, and is shown then.
+	left := transientAnswerFor - time.Since(ui.outAt)
+	held := w.attachedWindow() && seq == ui.outSeq && left > 0 && p.Note != ui.note
+	if held && ui.heldSeq != seq {
+		ui.heldSeq = seq
+		time.AfterFunc(left+50*time.Millisecond, w.requestRepaint)
+	}
+	if question == "" && p.Note != ui.note && !held {
 		ui.note = p.Note
 		// A command that also republished the run (/view chat native
 		// starting the chat) leaves both at once: the answer wins then.
-		if seq == ui.outSeq && !answerIsError {
+		// The output of an open worker stays: such a note tells of its end.
+		if seq == ui.outSeq && !answerIsError && !openWorker {
 			ui.ack, ui.ackSeq = state.LastOutput, seq
 		}
 	}
-	ui.outSeq = seq
+	if question == "" && seq != ui.outSeq {
+		ui.outSeq, ui.outAt = seq, time.Now()
+	}
 	cursorRow, cursorCol := rows, 1
+	console := w.mountedConsole()
+	if console != nil {
+		console.drawn = false
+	}
 	text := w.composer.Text()
 	saying := w.say.open.Load()
 	quitKind, quitHeld := w.quitAsking()
@@ -817,6 +849,10 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		cursorCol = min(cols, 2+VisibleLen(prefix)+VisibleLen(string(runes[:min(len(runes), w.composer.CursorPos())])))
 	case w.interruptArmed:
 		v.status = "Press Ctrl+C again to exit, or /quit. Durable session data is preserved."
+	case question != "":
+		v.status = cleanBoard(question)
+	case openWorker && ui.worker.note != "":
+		v.status = cleanBoard(strings.TrimSpace(ui.worker.note))
 	case answer != "" && seq != ui.ackSeq && overlayAnswer == "":
 		// The footer answers what the operator did; background messages
 		// are Activity lines (board_notes.go) and never take it. An answer
@@ -828,6 +864,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 			v.status, v.statusTone = v.fg("failed", v.status), "failed"
 		}
 	}
+	v.failure = failure
 	// The hint bar follows the state this paint shows (board_hints.go).
 	v.indexing = w.knowledgeIndexLine(v.unicode())
 	if v.indexing == "" {
@@ -839,7 +876,8 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if pickerOpen {
 		v.pick = w.pickerPaint()
 		b := w.boardV2()
-		v.first = firstRunView{rows: firstRunRowsOf(b.Workers), ask: firstRunAsking(b)}
+		v.first = firstRunView{rows: firstRunRowsOf(b.Workers), ask: firstRunAsking(b), signIn: homeSignIn(b),
+			failed: w.plannerWait(func(string) string { return "Press r" })}
 	}
 	l := layout.Compute(cols, rows, w.boardLayoutMode())
 	if outside {
@@ -899,7 +937,14 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		lines = w.paintHome(v, cols, l.Rows)
 	}
 	var overlayHits []boardHit
-	if len(popup) == 0 && w.boardHelp.Load() {
+	consoleList := w.consoleListOpen()
+	if console != nil && console.drawn && !consoleList && quitKind == quitAskNone {
+		hits = append(hits, console.plannerHits...)
+	}
+	if consoleList {
+		overlayHits = w.palette.consoleStatus.listHits
+	}
+	if len(popup) == 0 && w.boardHelp.Load() && !consoleList {
 		r := l.Overlay(0)
 		var helpHits []boardHit
 		v.telemetry = w.telemetryLine()
@@ -916,7 +961,14 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// popup; its visible entries are clickable. Cells gives the same
 	// box-relative regions Render drew, for both the two-column core grid and
 	// the search list.
-	if w.palette.IsOpen() {
+	if w.completionOpen && len(popup) > 0 && !w.palette.IsOpen() {
+		r := l.Overlay(0)
+		start := w.completionFirst
+		for i := range min(maxPopupRows, len(w.completions)-start, r.H-1) {
+			overlayHits = append(overlayHits, boardHit{kind: hitCompletionRow, row: r.Y + 1 + i, x0: r.X + 2, x1: r.X + min(r.W, VisibleLen(popup[0])), index: start + i, id: w.completions[start+i]})
+		}
+	}
+	if w.palette.IsOpen() && !consoleList {
 		r := l.Overlay(0)
 		for _, c := range w.palette.Cells(cols, rows) {
 			overlayHits = append(overlayHits, boardHit{row: r.Y + c.Row, x0: r.X + c.X0, x1: r.X + c.X1, kind: hitPaletteRow, id: strconv.Itoa(c.Index)})
@@ -925,7 +977,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The mid-run Marshal picker (m) is an overlay like help; its rows record
 	// click regions kept past the popup hit sweep below.
 	marshalPickerPopup := false
-	answerOpen := false
 	if len(popup) == 0 && w.marshalPickerOpen() {
 		r := l.Overlay(0)
 		popup = v.marshalPickerOverlay(r, w.marshalPickerPaint())
@@ -934,27 +985,28 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// Only the answer to the operator's own command opens the overlay: a
 	// background message is never one (RecordActivity leaves answer and
 	// outputSeq alone).
-	if len(popup) == 0 && quitKind == quitAskNone && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && overlayAnswer != "" {
+	if len(popup) == 0 && !consoleList && quitKind == quitAskNone && text == "" && !saying && !w.inboxView.Confirming() && seq != ui.ackSeq && overlayAnswer != "" {
 		r := l.Overlay(0)
 		if isWebLinkReply(overlayAnswer) {
 			overlayAnswer = restoreBoardLink(overlayAnswer, w.answerDestination(overlayAnswer, seq))
 		}
+		if openWorker && ui.worker.follow {
+			ui.answerScroll = math.MaxInt
+		}
+		if openWorker {
+			ui.worker.painted = true
+		}
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
-		answerOpen = true
 	}
 	// The docked chat sends Esc to the Board while ANSWER is open.
 	if v.docked {
-		w.armChatPopup(answerOpen)
 	}
 	if len(popup) > 0 {
-		if answerOpen {
-			// The ANSWER box clears the rows it covers: no label of the
-			// Board behind it is left cut ("Deli") or with a stray tail.
-			lines = overlayBoardClear(lines, l, th, 0, popup)
-		} else {
-			lines = overlayBoard(lines, l, th, 0, popup)
-		}
+		// A box clears the rows it covers: no label of the Board behind it is
+		// left cut ("Deli") or with a stray tail, and what stands below a short
+		// box stays whole.
+		lines = overlayBoardClear(lines, l, th, 0, popup)
 	}
 	if len(popup) > 0 {
 		// Something covers the body: only the header, the hint bar and the
@@ -972,7 +1024,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The palette rows and help's clickable key lines are the overlay's own
 	// regions: they survive the body sweep above so a click reaches them.
 	hits = append(hits, overlayHits...)
-	if failure != "" && len(lines) > 0 {
+	if failure != "" && len(lines) > 0 && (console == nil || !console.drawn) {
 		row := len(lines) - 1
 		if row > 0 && (quitKind != quitAskNone || v.statusInput || w.interruptArmed ||
 			w.stopAsk.Load() || w.typing.ask != nil || w.inboxView.Confirming()) {
@@ -983,6 +1035,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		lines[row] = PadCell(v.fg("failed", " "+Truncate(cleanBoard(strings.Join(strings.Fields(failure), " ")), cols-1)), cols)
 	}
 	w.boardHits.set(hits)
+	if console != nil && console.drawn {
+		cursorRow, cursorCol = 0, 0 // the Console draws its own caret
+	}
 	return lines, cursorRow, cursorCol
 }
 
@@ -1055,10 +1110,10 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 	}
 	// A key during the opening animation (P2-03) ends it and is consumed, so
 	// it never reaches the Board; q and Ctrl+C still quit (Ctrl+C is handled
-	// before this path). A mouse click ends it too (board_mouse.go).
+	// before this path), and Tab still moves on. A mouse click ends it too (board_mouse.go).
 	if w.openingAnimating() && !w.answerWaitsForOwner() {
 		w.endOpening()
-		return !(event.Type == KeyRune && event.Rune == 'q')
+		return event.Type != KeyTab && !(event.Type == KeyRune && event.Rune == 'q')
 	}
 	if w.stopManualAttemptKey(event) {
 		return true
@@ -1130,6 +1185,9 @@ func (w *Workspace) strayBoardKey(event KeyEvent) bool {
 	if event.Type != KeyRune || event.Rune == '/' || !w.boardVisible() || w.composing() || w.completionOpen ||
 		w.palette.IsOpen() || w.pickerOpen() || w.inboxView.Confirming() || w.inboxView.Inspecting() {
 		return false
+	}
+	if typingLetter(event.Rune) && w.typeFromKeys(event) {
+		return true
 	}
 	key := string(event.Rune)
 	if event.Rune == ' ' {
@@ -1216,10 +1274,7 @@ func (w *Workspace) actOnStop(ctx context.Context, stop runStop) {
 		w.recordBoardCommandFailure("A command is still running; Ctrl+C cancels it.")
 		return
 	}
-	commandCtx, cancel := context.WithTimeout(ctx, 2*time.Minute)
-	w.commandCancelMu.Lock()
-	w.commandCancel = cancel
-	w.commandCancelMu.Unlock()
+	commandCtx, cancel := w.commandContext(ctx, 2*time.Minute)
 	w.workers.start(commandCtx, &w.commandWG, func(workerCtx context.Context) {
 		defer cancel()
 		var cmd, resp string
@@ -1280,21 +1335,8 @@ func init() {
 	}
 }
 
-// boardInTmux and boardFocusPane are the lane Enter key's tmux seams; tests
-// replace them.
-var (
-	boardInTmux    = func(w *Workspace) bool { return w.isTmuxActive() }
-	boardFocusPane = func(ctx context.Context, pane string, joined bool) error {
-		if joined {
-			return tmux.SelectPane(ctx, pane)
-		}
-		return tmux.SelectWindow(ctx, pane)
-	}
-)
-
-// enterLane is Enter on the selected lane: it shows the worker's tmux pane,
-// the way /view show does for a provider, or opens the inspector on the
-// lane's task when there is no pane to show.
+// enterLane is Enter on the selected lane: it opens the worker's output on the
+// Board, or the inspector on the lane's task when no run is on the screen.
 func (w *Workspace) enterLane(b boardmodel.Board) bool {
 	ui := &w.boardUI
 	i := slices.IndexFunc(b.Lanes, func(l boardmodel.Lane) bool { return l.Worker == ui.lane })
@@ -1302,30 +1344,14 @@ func (w *Workspace) enterLane(b boardmodel.Board) bool {
 		return false
 	}
 	lane := b.Lanes[i]
-	if lane.Pane != "" && boardInTmux(w) {
-		joined := false
-		w.tmuxMu.Lock()
-		for _, a := range w.tmuxActiveWins {
-			if a.paneID == lane.Pane {
-				joined = a.isJoined
-			}
-		}
-		w.tmuxMu.Unlock()
-		name := cleanBoard(lane.Worker)
-		w.startBackground(context.Background(), func(ctx context.Context) {
-			if err := boardFocusPane(ctx, lane.Pane, joined); err != nil {
-				w.memoryAnswer("Cannot show "+name+": "+err.Error(), true)
-				return
-			}
-			w.memoryAnswer("View: showing "+name+". Press F11 to return to the Board.", false)
-		})
+	if w.openLane(lane.Worker) {
 		return true
 	}
 	if lane.TaskID != "" && slices.ContainsFunc(b.Tasks, func(t boardmodel.TaskRow) bool { return t.ID == lane.TaskID }) {
 		ui.task = lane.TaskID
 		return true
 	}
-	w.memoryAnswer(cleanBoard(lane.Worker)+" has no pane to show and no task to inspect", false)
+	w.memoryAnswer(cleanBoard(lane.Worker)+" has no output to show and no task to inspect", false)
 	return true
 }
 
@@ -1488,29 +1514,28 @@ func (w *Workspace) inspectorDecision(taskID string, key rune) {
 	}
 }
 
-// openWorkerPaneFromPalette resolves the named lane against the current run.
-func (w *Workspace) openWorkerPaneFromPalette(worker string) {
-	panel := w.marshalPanel()
-	if panel != nil && boardInTmux(w) && slices.ContainsFunc(panel.Board.Lanes, func(l boardmodel.Lane) bool {
-		return l.Worker == worker && l.Pane != ""
-	}) {
-		w.boardUI.lane = worker
-		w.enterLane(panel.Board)
-		return
+// openWorkerFromPalette resolves the named lane against the current run.
+func (w *Workspace) openWorkerFromPalette(worker string) {
+	if !w.openLane(worker) {
+		w.setOutput(cleanBoard(worker)+" does not run any more. Its task shows how it ended.", true)
 	}
-	w.setOutput(cleanBoard(worker)+" has no worker pane open.", true)
 }
 
-// inspectorWorkerPane is o in the inspector: the task's worker pane, as
-// Enter on its lane shows it.
-func (w *Workspace) inspectorWorkerPane(b boardmodel.Board, taskID string) {
-	i := slices.IndexFunc(b.Lanes, func(l boardmodel.Lane) bool { return l.TaskID == taskID && l.Pane != "" })
-	if i < 0 {
-		w.setOutput(cleanBoard(taskID)+" has no worker pane open.", true)
+// inspectorWorker is o in the inspector: the output of the task's worker, also
+// of one that has ended.
+func (w *Workspace) inspectorWorker(taskID string) {
+	p := w.marshalPanel()
+	if p == nil {
+		w.setOutput("No run is open.", true)
 		return
 	}
-	w.boardUI.lane = b.Lanes[i].Worker
-	w.enterLane(b)
+	name := "worker"
+	for _, lane := range p.Board.Lanes {
+		if lane.TaskID == taskID {
+			name = lane.Worker
+		}
+	}
+	w.openWorker(p.RunID, taskID, name)
 }
 
 // TaskRow is one canonical task.

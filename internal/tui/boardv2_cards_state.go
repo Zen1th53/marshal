@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
@@ -49,6 +50,17 @@ type v2CardState struct {
 	// preferred is the decision the owner chose to focus (o on its Inbox
 	// row): the card shows it while it waits, not the first in line.
 	preferred string
+	// oldWorkers is the question about old worker records (old_worker_records.go).
+	oldWorkers oldWorkersAsk
+	// limitResumed holds the limit questions whose wait is over (worker_limit_card.go).
+	limitResumed map[string]bool
+	// codexCard is the host's question about a used-up Codex account, in a
+	// terminal attached to one (codex_account_card.go).
+	codexCard *control.CodexCard
+	// imported is the question about imported memories (imported_memories_card.go).
+	imported importedMemoriesAsk
+	// state is a low limit and a finished run (console_state_cards.go).
+	state stateCards
 	// shown is the v2 screen the last Board paint drew; "" when the
 	// classic Board or a view drew it (boardv2_paint.go).
 	shown vm.Screen
@@ -70,8 +82,11 @@ func (w *Workspace) v2CardState() *v2CardState {
 // draws it.
 type decisionSketch struct {
 	Parts, Links, Changed int
-	Covers                []string
-	Nodes                 []vm.Node
+	// First marks the first map of a project: it has nothing to compare
+	// with, so no part is said to be changed.
+	First  bool
+	Covers []string
+	Nodes  []vm.Node
 }
 
 // sketchContract draws pending against the accepted contract it revises
@@ -80,10 +95,10 @@ type decisionSketch struct {
 // top-level parts with the ones this goal adds, changes or removes marked.
 func sketchContract(pending, accepted projectcontext.Contract) decisionSketch {
 	changes := projectcontext.ContractChanges(accepted, pending)
-	var s decisionSketch
+	s := decisionSketch{First: accepted.Revision == 0}
 	covers := map[string]bool{}
 	for _, c := range changes.Components {
-		changed := c.Change != projectcontext.ChangeExisting
+		changed := !s.First && c.Change != projectcontext.ChangeExisting
 		if c.Change != projectcontext.ChangeRemoved {
 			s.Parts++
 			for _, r := range c.Covers {

@@ -139,8 +139,7 @@ func TestFailedTelemetryIsRetriedSoon(t *testing.T) {
 	}
 }
 
-// The control centre inside tmux keeps the heartbeat after the launcher has
-// gone, and never reports a second start.
+// The Board keeps the heartbeat and never reports a second start.
 func TestHeartbeatChildNeverReportsStart(t *testing.T) {
 	beats := make(chan struct{}, 8)
 	c := contractClient(t, func(w http.ResponseWriter, r *http.Request) {

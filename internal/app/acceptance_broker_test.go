@@ -66,6 +66,43 @@ func TestAcceptanceCredentialWaitTimeout(t *testing.T) {
 	}
 }
 
+// The owner leaves while the sign-in question is open: the wait ends at once,
+// nothing is decided, and the next start asks again.
+func TestLeavingEndsTheSignInQuestionWithoutADecision(t *testing.T) {
+	requireOperatorCredentialDecisions(t)
+	r := openNetpolRuntime(t)
+	asked := make(chan permission.Request, 2)
+	r.SetPermissionSink(func(req permission.Request) { asked <- req })
+	for range 2 {
+		window, leave := context.WithCancel(t.Context())
+		ended := make(chan error, 1)
+		go func() {
+			allowed, err := r.waitCredentialGrant(window, "codex", 90*time.Second)
+			if allowed {
+				t.Error("leaving allowed the sign-in")
+			}
+			ended <- err
+		}()
+		select {
+		case <-asked:
+		case <-time.After(10 * time.Second):
+			t.Fatal("the owner was not asked")
+		}
+		leave()
+		select {
+		case err := <-ended:
+			if !errors.Is(err, context.Canceled) {
+				t.Fatalf("the wait ended with %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatal("the window still waits for the answer")
+		}
+		if _, decided, _, err := r.standingCredentialDecision(t.Context(), "codex"); err != nil || decided {
+			t.Fatalf("leaving was recorded as a decision: %v, %v", decided, err)
+		}
+	}
+}
+
 func TestAcceptanceProviderBrokerContinuesAfterAllow(t *testing.T) {
 	requireOperatorCredentialDecisions(t)
 	t.Setenv("OPENAI_API_KEY", "synthetic-acceptance-key")

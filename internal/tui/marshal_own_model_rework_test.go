@@ -129,13 +129,12 @@ func marshalChatLaunchForTest(t *testing.T) (*Workspace, string) {
 
 func launchedMarshalArgs(t *testing.T, w *Workspace) []string {
 	t.Helper()
-	w.tmuxMu.Lock()
-	a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	w.tmuxMu.Unlock()
-	if a == nil {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	if w.chat.tr == nil {
 		t.Fatal("no Marshal launch")
 	}
-	return a.args
+	return w.chat.args
 }
 
 // P1 (native_codex.go:238,855). With /model select claude sonnet and
@@ -193,10 +192,7 @@ func TestMarshalChatLaunchOwnModelBeforeModelSelect(t *testing.T) {
 		if cause := marshalStartCause(err); cause == nil || !errors.Is(cause, errMarshalOwnUnread) {
 			t.Fatalf("launch with unreadable settings = %v (%v)", err, cause)
 		}
-		w.tmuxMu.Lock()
-		started := w.tmuxActiveWins["marshal-chat"] != nil
-		w.tmuxMu.Unlock()
-		if started {
+		if w.nativeChatActive() {
 			t.Fatal("the chat was started although its model setting could not be read")
 		}
 	})
@@ -509,20 +505,23 @@ func webOwnRow(t *testing.T, w *Workspace, key string) settingscatalog.Row {
 // capability the Board offers now.
 func webSetOwn(t *testing.T, w *Workspace, requestID, key, value string, before func()) webboard.Result {
 	t.Helper()
-	state := w.webSettingsStateContext(t.Context())
+	// A read that ran out of time offers nothing; the Board reads again for
+	// its next frame.
+	var state webboard.SettingsState
 	var offered *webboard.SettingCapability
-	for i, c := range state.Capabilities {
-		if c.Op == "settings/set" && c.Target.Kind == "setting" && c.Target.ID == key {
-			offered = &state.Capabilities[i]
+	chatWaitFor(t, "the Web Board to offer "+key, func() bool {
+		state = w.webSettingsStateContext(t.Context())
+		for i, c := range state.Capabilities {
+			if c.Op == "settings/set" && c.Target.Kind == "setting" && c.Target.ID == key {
+				offered = &state.Capabilities[i]
+			}
 		}
-	}
-	if offered == nil {
-		t.Fatalf("the Web Board does not offer to set %s", key)
-	}
+		return offered != nil
+	})
 	if len(offered.Values) != 0 {
 		t.Fatalf("%s is offered with fixed values %v", key, offered.Values)
 	}
-	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(state.Fence), ProjectID: state.ProjectID, TargetKind: "setting", MarshalProvider: offered.MarshalProvider, Owner: "owner", Session: w.sessionID,
+	i := store.WebIntent{ProjectEpoch: webboard.SettingsEpoch(state.Fence), ProjectID: state.ProjectID, TargetKind: "setting", MarshalProvider: offered.MarshalProvider, AttemptID: offered.AttemptID, Owner: "owner", Session: w.sessionID,
 		RequestID: requestID, Digest: key + "=" + value, Op: "settings/set", Key: key, Value: value, Revision: offered.Revision}
 	if _, err := w.store.AdmitWebSetting(t.Context(), i); err != nil {
 		t.Fatal(err)
@@ -574,7 +573,7 @@ func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 	}
 	// Shown for Claude Code, the Marshal now.
 	row := webOwnRow(t, w, settingscatalog.MarshalModelKey)
-	if row.Value != "opus" || row.Effective != "opus" || row.Source != "owner choice for Claude Code" || row.LockedReason != "" {
+	if row.Value != "opus" || row.Effective != "opus" || row.Source != "owner choice for Claude Code · model: pinned: you set this value · effort: pinned: you set this value" || row.LockedReason != "" {
 		t.Fatalf("web row for Claude Code = %+v", row)
 	}
 	// default on the page returns that half to the provider's own.
@@ -589,9 +588,14 @@ func TestWebBoardEditsAndShowsMarshalOwnModel(t *testing.T) {
 	// strong model, gpt-6.2-sol when Codex offers it.
 	stubRoleModels(t, w, "codex")
 	w.marshalSession().provider = "codex"
+	// The model's row speaks for both. Its pin holds for every provider.
+	pins := map[string]string{
+		settingscatalog.MarshalModelKey:  "no choice for Codex · model: pinned: you decide this setting · effort: pinned: you decide this setting",
+		settingscatalog.MarshalEffortKey: "no choice for Codex · pinned: you decide this setting",
+	}
 	for key, want := range map[string]string{settingscatalog.MarshalModelKey: "default: gpt-6.2-sol (preferred when offered; otherwise another strong model)", settingscatalog.MarshalEffortKey: "default: high (MARSHAL's default for the Marshal chat)"} {
 		row = webOwnRow(t, w, key)
-		if row.Value != "" || row.Effective != want || row.Next != want || row.Source != "no choice for Codex" {
+		if row.Value != "" || row.Effective != want || row.Next != want || row.Source != pins[key] {
 			t.Fatalf("web %s row after the switch to Codex = %+v", key, row)
 		}
 	}

@@ -31,14 +31,25 @@ import (
 // task again in its next lane. The run completes with no pause and no rework
 // counted.
 func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) {
-	runInterruptedLane(t, false)
+	runInterruptedLane(t, false, true, "")
+}
+
+// The stop came after the lane was opened and before its worker started.
+func TestLaneCutOffBeforeItsWorkerUsesUpNoRetry(t *testing.T) {
+	runInterruptedLane(t, false, false, "")
 }
 
 func TestInterruptedRunFinalFixBindsFirstModelAndDelivers(t *testing.T) {
-	runInterruptedLane(t, true)
+	runInterruptedLane(t, true, true, "")
 }
 
-func runInterruptedLane(t *testing.T, finalFix bool) {
+// The owner set a worker model in Settings and the approved plan names another
+// one: the task is moved to the owner's model and is not stopped by it.
+func TestOwnersModelInSettingsReplacesThePlansModel(t *testing.T) {
+	runInterruptedLane(t, true, true, "gpt-6.2-sol")
+}
+
+func runInterruptedLane(t *testing.T, finalFix, working bool, ownerModel string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
@@ -117,6 +128,11 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 		t.Fatal(err)
 	}
 	settings.Value.ReviewPolicy.FinalProvider = "claude"
+	if ownerModel != "" {
+		if err := settings.Value.SetWorkerDefaultModel("codex", ownerModel); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err = s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +206,9 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 	}
 	task := interrupted.Tasks["convert"]
 	started := time.Now().UTC()
-	task.State, task.Attempts, task.StartedAt = execution.TaskRunning, 1, &started
+	if working {
+		task.State, task.Attempts, task.StartedAt = execution.TaskRunning, 1, &started
+	}
 	interrupted.Tasks["convert"] = task
 	interrupted.State, interrupted.CurrentPhase = execution.RunRunning, execution.PhaseExecuting
 	if err = disk.UpdateRun(ctx, interrupted); err != nil {
@@ -246,6 +264,10 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 		if task.State != marshal.Merged || len(task.ReturnsByAgent) != 0 {
 			t.Fatalf("task %s ended %s (returns %v)", task.PlanTaskID, task.State, task.ReturnsByAgent)
 		}
+		// Only an attempt that was at work uses up an automatic retry.
+		if want := map[bool]int{true: 1}[working]; task.PlanTaskID == "convert" && task.AutomaticFreshRetries != want {
+			t.Fatalf("the restart used up %d automatic retries, want %d", task.AutomaticFreshRetries, want)
+		}
 	}
 	if finalFix {
 		parts, err := runtime.process05Runs(ctx, finished)
@@ -265,7 +287,7 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if closed.State != execution.RunPaused || closed.Tasks["convert"].ResultCommit != "" || closed.Tasks["convert"].StartedAt == nil {
+	if closed.State != execution.RunPaused || closed.Tasks["convert"].ResultCommit != "" || (closed.Tasks["convert"].StartedAt != nil) != working {
 		t.Fatalf("the interrupted attempt was not closed with its record: %s %+v", closed.State, closed.Tasks["convert"])
 	}
 	root, err := service.GetRun(ctx, parent.RunID)

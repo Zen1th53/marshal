@@ -71,6 +71,7 @@ func (s *MarshalService) returnInfraFailure(ctx context.Context, runID string, r
 	kind, reason := classifyInfraFailure(cause)
 	attempt := 1 + t.EvidenceAttemptBase + taskReturns(*t)
 	t.InfraRetries++
+	t.CutOffStarts = 0
 	// The failover streak counts only failures that can be the provider's.
 	if infraKindCoolsProvider(kind) {
 		if t.InfraStreakWorker == t.Worker {
@@ -121,6 +122,12 @@ func (s *MarshalService) returnInfraFailure(ctx context.Context, runID string, r
 	// The next attempt opens a fresh lane; the failed one stays as evidence.
 	t.LaneReworkBase++
 	t.ResultCommit = ""
+	// It is a new launch too: under the old key it is refused, because that
+	// worker already ran. A worker whose exit is not proven keeps its key, so
+	// no second one starts beside it.
+	if j := run.SlotIndex(t.LaunchKey); j < 0 || !run.Slots[j].Active() {
+		t.LaunchKey = ""
+	}
 	run.Operation = nil
 	kindEvent := events.EventTypeMarshalTaskReturned
 	if recoveryErr != nil {

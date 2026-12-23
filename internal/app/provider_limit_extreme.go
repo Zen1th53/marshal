@@ -14,9 +14,9 @@ import (
 // no limit left, that model is in a cooldown, the provider's own limit reads
 // 0%, or its provider-wide cooldown holds. It asks the same predicate as the
 // owner-worker refusal (workerLimitReason), judged on the model the launch
-// names. It changes no run or task; like that refusal it may switch a Codex
-// account's home (switchCodexHomeForDispatch) so the judgment reads the same
-// limits admission reads.
+// names. It changes no run or task; like that refusal it may open the owner's
+// question about a spent Codex home (askCodexSwitchForDispatch); it never
+// switches the home.
 func (s *MarshalService) providerLimitReason(ctx context.Context, run marshal.Run, t marshal.Task, now time.Time) string {
 	model := usedModel(t.Worker, s.taskModel(ctx, run, t, now))
 	return s.workerLimitReason(t.Worker, model, now)

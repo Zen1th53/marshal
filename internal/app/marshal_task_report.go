@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
@@ -21,10 +23,12 @@ type MarshalTaskReport struct {
 	Checks         []string                     `json:"checks,omitempty"` // "cmd (exit N)"
 	Review         *MarshalTaskReviewReport     `json:"review,omitempty"`
 	ReviewRequests []MarshalReviewRequestReport `json:"review_requests,omitempty"`
-	ModelWait      string                       `json:"model_wait,omitempty"`
-	ReviewWait     *marshal.ReviewWait          `json:"review_wait,omitempty"`
-	ReviewReturn   *MarshalReviewReturn         `json:"review_return,omitempty"`
-	Report         string                       `json:"report"` // the same, as plain sentences
+	// Interrupted says that Marshal ended before the newest build did.
+	Interrupted  string               `json:"build_interrupted,omitempty"`
+	ModelWait    string               `json:"model_wait,omitempty"`
+	ReviewWait   *marshal.ReviewWait  `json:"review_wait,omitempty"`
+	ReviewReturn *MarshalReviewReturn `json:"review_return,omitempty"`
+	Report       string               `json:"report"` // the same, as plain sentences
 }
 
 // MarshalReviewRequestReport records what happened to an owner-requested review.
@@ -71,6 +75,21 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		if err != nil {
 			problems = append(problems, "The review requests could not be read: "+reviewErrorText(err)+".")
 		}
+		if cut := marshal.InterruptedBuild(t, attempts); cut != nil {
+			rep.Interrupted = "The build was interrupted: build it again."
+			if cut.Outcome == marshal.ManualStopped {
+				rep.Interrupted = "The owner stopped the build. It is built again when the owner says so."
+			}
+			if t.State == marshal.Dispatched {
+				rep.Interrupted = "The build was interrupted; Marshal cannot tell whether its worker ended."
+			}
+			if reply, finished := cut.KeptReply(); finished {
+				rep.Interrupted += " Its worker had finished before Marshal ended; its last reply, not checked: " + manualBuildText(firstNonEmpty(reply, "none"), 500)
+			}
+			if kept := cut.KeptCheckout(); kept != "" {
+				rep.Interrupted += " Its files are kept in " + r.fromProjectRoot(kept) + "."
+			}
+		}
 		for _, a := range attempts {
 			if a.Stage != "review" || a.TaskID != t.PlanTaskID {
 				continue
@@ -105,7 +124,11 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		}
 	}
 	if t.MergeCheckSkipped {
-		rep.Checks = append(rep.Checks, "Merge check not run")
+		text := "Merge check not run"
+		if len(t.MergeChecksNotRun) > 0 {
+			text += ": " + strings.Join(t.MergeChecksNotRun, "; ")
+		}
+		rep.Checks = append(rep.Checks, text)
 	}
 	if rep.HandInAttempt > 0 {
 		for i := len(hand.Claims) - 1; i >= 0; i-- {
@@ -122,7 +145,8 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 					if record.CheckSkipped() {
 						text = "check not run: " + text
 					} else if record.CheckCouldNotRun() {
-						text = "check could not run: " + text
+						_, reason := classifyCheck(record, driver.DefaultCheckTimeout)
+						text = "check not run: " + text + ": " + reason
 					}
 					rep.Checks = append(rep.Checks, text)
 				}
@@ -174,12 +198,17 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 				b.WriteString(" to " + manualBuildText(branch, 200))
 			}
 			b.WriteString(".")
-			if ManualDeliveryNotice(ctx, st, r.ProjectID(), runID, run) == ManualDeliveryCheckWarning {
+			if o := run.DeliveredOverCheck; o != nil {
+				b.WriteString(manualOverCheckText(*o))
+			} else if ManualDeliveryNotice(ctx, st, r.ProjectID(), runID, run) == ManualDeliveryCheckWarning {
 				b.WriteString(" Marshal has no passing final check for this delivery. Marshal cannot run the final check after delivery: run your project's own checks on the delivered commit to verify it.")
 			}
 		} else {
 			b.WriteString(" The task is merged into the run branch and delivery is still pending.")
 		}
+	}
+	if rep.Interrupted != "" {
+		b.WriteString(" " + rep.Interrupted)
 	}
 	if rep.HandInAttempt == 0 {
 		b.WriteString(" No hand-in is recorded yet.")
@@ -229,4 +258,12 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 	}
 	rep.Report = b.String()
 	return rep
+}
+
+// fromProjectRoot shortens a path inside the project.
+func (r *Runtime) fromProjectRoot(path string) string {
+	if rel, err := filepath.Rel(r.ProjectRoot(), path); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+	return path
 }

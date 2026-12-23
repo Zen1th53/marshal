@@ -113,6 +113,11 @@ func (h *CommandHandler) handleNativeSelection(ctx context.Context, provider str
 	} else if len(args) > 1 && (target == "" || (strings.HasPrefix(target, "-") && target != "--last")) {
 		return fmt.Sprintf("Usage: /%s %s [id|--last]; use /%s cli for native arguments", provider, op, provider), nil
 	}
+	if interactive && target == "--last" {
+		want, _, _, other := providerOpening(canonicalNeutralProvider(provider), tail)
+		want.copy = want.copy || op == "fork"
+		return h.ws.openWanted(ctx, provider, want, "", true, other)
+	}
 	if provider == "codex" && !interactive {
 		checkArgs := append([]string{"exec", op, target}, tail...)
 		if op == "continue" {
@@ -156,8 +161,7 @@ func (h *CommandHandler) handleNativeSelection(ctx context.Context, provider str
 		note = "Provider listing includes this conversation; operation remains subject to provider dialect.\n"
 	}
 	if interactive {
-		out, err := h.ws.runNativeAgent(ctx, provider, argv)
-		return note + out, err
+		return h.ws.runNativeAgent(ctx, provider, argv)
 	}
 	out, err := auth.ExecuteNativeCodexConversation(ctx, op, c.ID, tail)
 	return note + out, err

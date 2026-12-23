@@ -18,7 +18,7 @@ import (
 
 // securityRefreshEvery is how often the open Security view reads the
 // store again. A closed view reads nothing.
-var securityRefreshEvery = 10 * time.Second
+var securityRefreshEvery = newInterval(10 * time.Second)
 
 // securityViewSource is everything the Security view reads and acts
 // through.
@@ -60,7 +60,8 @@ func (s *securityViewState) clampLocked() {
 	if slices.ContainsFunc(es, func(e viewdata.SecurityEgress) bool { return securityRowID(e) == s.selected }) {
 		return
 	}
-	s.selected = ""
+	// The answer was for the row that is gone.
+	s.selected, s.armed = "", 0
 	if len(es) > 0 {
 		s.selected = securityRowID(es[0])
 	}
@@ -183,7 +184,7 @@ func (w *Workspace) followSecurity(ctx context.Context) {
 		if w.boardVisible() {
 			w.refreshSecurity(ctx)
 		}
-		t := time.NewTimer(securityRefreshEvery)
+		t := time.NewTimer(securityRefreshEvery.get())
 		select {
 		case <-ctx.Done():
 			t.Stop()
@@ -407,7 +408,7 @@ func (w *Workspace) applyEgressDecision(row string, d inbox.Decision) {
 		s.busy = ""
 		s.mu.Unlock()
 		if err != nil {
-			w.memoryAnswer("Permission decision failed: "+err.Error(), true)
+			w.sayPressFailed("Permission decision failed: ", err)
 		} else if d.Allow {
 			w.memoryAnswer("Allowed "+object+" for the run.", false)
 		} else {

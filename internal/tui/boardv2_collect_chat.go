@@ -1,49 +1,86 @@
 package tui
 
 import (
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 const chatCheckingBinding = "checking binding"
 
+// The words for a chat whose session said something other than "running".
+const (
+	chatResumesOnMessage = "resumes on your next message"
+	chatProviderError    = "provider error"
+)
+
+// chatSession is what the Marshal chat's own session last reported.
+type chatSession struct {
+	open   bool   // a chat is open; a message reaches it, resuming it if needed
+	live   bool   // its session has not ended
+	failed string // why it ended or did not start, when that was an error
+	erred  string // the provider's error in the latest exchange
+}
+
+func (w *Workspace) chatSessionNow() chatSession {
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	if w.chat.tr == nil {
+		if failed := w.chat.startFailed.Load(); failed != nil {
+			return chatSession{failed: cleanBoard(providerDiagnostic(failed.err.Error(), nil))}
+		}
+		return chatSession{}
+	}
+	s := chatSession{open: true, live: w.nativeChatLiveLocked()}
+	if reason, ok := strings.CutPrefix(w.chat.status, "failed"); ok {
+		s.failed = cleanBoard(strings.Trim(reason, " ·"))
+		if s.failed == "" {
+			s.failed = "The Marshal chat stopped."
+		}
+	}
+	if strings.HasPrefix(w.chat.status, chatProviderError) {
+		// An error the provider got over is followed by its answer.
+		for _, e := range slices.Backward(w.chat.view.Entries()) {
+			if e.Role == chat.Error {
+				s.erred = cleanBoard(e.Text)
+			}
+			if e.Role == chat.Error || e.Role == chat.Marshal || e.Role == chat.You {
+				break
+			}
+		}
+	}
+	return s
+}
+
 // collectV2Chat fills the Marshal chat state (Chat, Requests, Marshal.ChatBound/InputClear/InputKnown) of the Board v2 view model. A field left at its zero
 // value renders as "not known yet".
 //
-// It reads only what the Board already holds: the chat window's state, the
-// live lease, the last input-box observation (the chat window's monitor
-// reads it from the capture it already takes every tick, and delivery from
-// its own), and the record of requests the Board sent. It never captures
-// the pane: an input not looked at yet is unknown and shows as nothing.
+// It reads only what the Board already holds: what the chat's session last
+// reported, the live lease, and the record of requests the Board sent.
 func (w *Workspace) collectV2Chat(b *vm.Board) {
-	w.tmuxMu.Lock()
-	pane, state := "", ""
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
-		pane, state = a.paneID, a.state
-	}
-	w.tmuxMu.Unlock()
-	_, native := w.nativeChatDecisionTarget()
-	live := state == "working" || pane == "" && native
+	session := w.chatSessionNow()
+	usable := session.open && session.failed == ""
 	bound, bindingKnown := false, true
-	if live {
-		bound, bindingKnown = w.boardChatAuthorityBound()
+	if usable {
+		if w.attachedWindow() {
+			// The host has the binding. This window draws the chat only while
+			// the host runs it.
+			bound = true
+		} else {
+			bound, bindingKnown = w.boardChatAuthorityBound()
+		}
 	}
-
-	inputClear, inputKnown := false, false
-	if pane != "" {
-		inputClear, inputKnown = chatInputClear(pane)
-	} else if native {
-		// The native chat has no input box of its own to block delivery.
-		inputClear, inputKnown = true, true
-	}
+	// The chat's input is Marshal's own; nothing typed there holds a message back.
+	inputClear, inputKnown := usable, usable
 
 	c := &w.chatBinding
 	c.mu.Lock()
-	chat := vm.Chat{Bound: bound, Restarts: c.restarts, ReboundAt: c.reboundAt, Resent: c.resent, InputClear: inputClear, InputKnown: inputKnown, Answered: c.answered}
-	restarting := state == "restarting" || c.restarts > 0 && c.restartAt.After(c.reboundAt) && bindingKnown && !bound
-	chat.Error = c.failure
-	blocked := c.blocked
+	view := vm.Chat{Bound: bound, Restarts: c.restarts, ReboundAt: c.reboundAt, Resent: c.resent, InputClear: inputClear, InputKnown: inputKnown, Answered: c.answered}
+	restarting := c.restarts > 0 && c.restartAt.After(c.reboundAt) && bindingKnown && !bound
+	view.Error = c.failure
 	requests := make([]vm.Request, 0, len(c.requests))
 	for i := len(c.requests) - 1; i >= 0; i-- { // newest first
 		r := c.requests[i]
@@ -56,32 +93,27 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 	c.mu.Unlock()
 
 	switch {
-	case state == "failed" || chat.Error != "" && !live && !restarting:
-		chat.Stage = "failed"
+	case session.failed != "" || view.Error != "" && !usable && !restarting:
+		view.Stage, view.Error = "failed", firstNonEmpty(view.Error, session.failed)
 	case restarting:
-		chat.Stage = "restarting"
-	case pane == "" && !native:
-		chat.Stage = ""
-	case !live:
-		chat.Stage = "starting"
+		view.Stage = "restarting"
+	case !usable:
+		view.Stage = ""
 	case !bindingKnown:
-		chat.Stage = chatCheckingBinding
-	case blocked == chatQueuedUnsent:
-		chat.Stage = "sending"
-	case blocked == chatQueuedOwnerInput:
-		chat.Stage = "waiting on your input"
+		view.Stage = chatCheckingBinding
 	case !bound:
-		chat.Stage = "not bound"
+		view.Stage = "not bound"
+	case !session.live:
+		view.Stage = chatResumesOnMessage
+	case session.erred != "":
+		view.Stage, view.Error = chatProviderError, session.erred
 	default:
-		chat.Stage = "live"
+		view.Stage = "live"
 	}
-	if !inputKnown {
-		chat.InputClear = false
-	}
-	b.Chat = chat
+	b.Chat = view
 	b.Requests = requests
 	b.Marshal.ChatBound = bound
-	b.Marshal.InputClear = chat.InputClear
+	b.Marshal.InputClear = view.InputClear
 	b.Marshal.InputKnown = inputKnown
 }
 

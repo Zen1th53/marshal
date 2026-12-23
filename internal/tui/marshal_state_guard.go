@@ -9,21 +9,27 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // The Marshal chat reads MARSHAL's state through MARSHAL's tools only. Its
-// state database, the database's journal files, the knowledge index and the
+// state database, the host's journal of conversations (it holds the exact text
+// of waiting messages), the side files of both, the knowledge index and the
 // database backups are MARSHAL's private state: a Marshal that opens them
 // itself (agy once ran sqlite3 on .marshal/state.db to work out a decision)
 // reads around the tools and can act on a half-written or stale state. Where
 // the provider CLI offers a per-launch rule, the Marshal chat is started so
 // that it cannot read or write them:
 //
-//   - Antigravity: deny rules in the session-only --settings
-//     (antigravityMarshalStateDeny), for its file tools and, through its
-//     terminal sandbox, for shell commands; sqlite3 is denied outright.
+//   - Antigravity: its conversation takes no per-launch rule, but it runs the
+//     hooks of the project. A hook of Marshal's refuses each tool call that
+//     names the private state, sqlite3 or tmux, also one that agy would not ask
+//     about (app.AgyGuardAnswer). It reads the words of a command: one that
+//     hides the name of the file is held back only by agy's question to the
+//     owner. In the governed edition the sandbox hides the files instead.
 //   - Codex: "none" entries in MARSHAL's read-only permission profile
 //     (codexMarshalConfineFlags), which its sandbox applies to every shell
 //     command. Only while that profile is on: with execution rights
@@ -53,24 +59,14 @@ import (
 // The architecture review's directory (.marshal/architecture/) is private
 // state as well: its review state is the owner's Accept record, and the
 // Marshal reads the architecture through its tools only. tmux is denied as a
-// command too: the Board runs in a pane of MARSHAL's tmux server, and a
-// Marshal that reads or types into that pane acts as the owner. Codex's
+// command too: the Board can run in a tmux pane, and a Marshal that reads or
+// types into that pane acts as the owner. Codex's
 // read-only profile already refuses the tmux socket (its sandbox has no
 // network), so Claude, agy and OpenCode get a command rule.
 
 // marshalPrivateStatePaths are the paths under .marshal/ only MARSHAL's tools
 // read or write. A path ending in "/" is a directory.
-func marshalPrivateStatePaths() []string {
-	return []string{
-		"state.db",
-		"state.db-wal",
-		"state.db-shm",
-		"state.db-journal",
-		"knowledge/",
-		"backups/",
-		"architecture/",
-	}
-}
+func marshalPrivateStatePaths() []string { return app.MarshalPrivateStatePaths() }
 
 // codexMarshalStateFilesystem are the permission-profile entries that take
 // every access to MARSHAL's private state from the Codex Marshal chat, in
@@ -85,10 +81,10 @@ func codexMarshalStateFilesystem() []string {
 
 // claudeMarshalStateDenyRules are the Claude Code deny rules for MARSHAL's
 // private state, relative to the project (the launch's working directory).
-// One "state.db*" pattern covers the database and its journal files. The rules
-// that refuse commands run as root go with them.
+// One pattern covers a database and all of its side files. The rules
+// that hold in every Claude session go with them.
 func claudeMarshalStateDenyRules() []string {
-	patterns := []string{"./" + statepath.DirName + "/state.db*"}
+	patterns := []string{"./" + statepath.DirName + "/state.db*", "./" + statepath.DirName + "/" + hostlog.FileName + "*"}
 	for _, rel := range marshalPrivateStatePaths() {
 		if strings.HasSuffix(rel, "/") {
 			patterns = append(patterns, "./"+statepath.DirName+"/"+rel+"**")
@@ -98,12 +94,18 @@ func claudeMarshalStateDenyRules() []string {
 	for _, p := range patterns {
 		rules = append(rules, "Read("+p+")", "Edit("+p+")")
 	}
-	return append(append(rules, claudeMarshalDenyCommands...), marshal.ClaudeRootDenyRules()...)
+	return slices.Concat(rules, claudeMarshalDenyCommands, claudeSessionDenyRules())
+}
+
+// claudeSessionDenyRules hold in every Claude Code session: no command as root,
+// and nobody opens the owner's credential.
+func claudeSessionDenyRules() []string {
+	return append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...)
 }
 
 // claudeMarshalDenyCommands are the shell commands the Claude Marshal chat may
 // never run: sqlite3 reads MARSHAL's state database behind its tools, and
-// tmux reads or types into the owner's Board pane. WebFetch of this
+// tmux reads or types into a pane where the owner has the Board open. WebFetch of this
 // computer's loopback is denied too: the owner's review page and Web Board
 // listen there, and the Marshal has no business with either. So is reading
 // /proc: a browser the opener started keeps the link it was given in its
@@ -198,15 +200,15 @@ func denyToClaude(args, denied []string) []string {
 	return slices.Concat(args[:at], []string{"--settings", settings}, args[at:])
 }
 
-// denyRootToClaudeSession denies commands run as root to a Claude Code session
+// denyRootToClaudeSession denies commands run as root and the owner's credential to a Claude Code session
 // opened from the Board. The Marshal chat gets these rules with its
 // private-state ones (denyMarshalStateFiles). The option goes ahead of the
 // person's own subcommand, or into the --settings they gave.
 func denyRootToClaudeSession(root string, args []string) []string {
 	if codexArgsHave(args, "--settings") {
-		return denyToClaude(args, marshal.ClaudeRootDenyRules())
+		return denyToClaude(args, claudeSessionDenyRules())
 	}
-	settings, _ := claudeDenySettings("", marshal.ClaudeRootDenyRules())
+	settings, _ := claudeDenySettings("", claudeSessionDenyRules())
 	return insertBeforeKickoff("claude", root, args, []string{"--settings", settings})
 }
 
@@ -302,7 +304,7 @@ func withStatesHook(value, command string) (string, bool) {
 
 // denyMarshalStateFiles adds the provider's private-state rules to a Marshal
 // chat launch that the launch has not already received elsewhere: Claude's
-// here; agy's come with its session settings (configureMarshalMCP) and
+// here; agy's are those of the host's guard, and
 // Codex's with its read-only permission profile (confineMarshalChat).
 func denyMarshalStateFiles(provider string, args []string) []string {
 	if canonicalNeutralProvider(provider) == "claude" {

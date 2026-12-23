@@ -445,14 +445,13 @@ func TestTerminalFindingReviewWithUnavailableCheck(t *testing.T) {
 	if _, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID); err != nil {
 		t.Fatal(err)
 	}
-	// v0.9.11: a review that cannot run says why instead of a "skipped"
-	// reply; here the stage refuses with the check that could not run.
+	// The check could not run: the review goes on and its reply says so.
 	reply, err := manualStageAt(t, ctx, r, service, result.RunID, "review", result.TaskID)
-	if err == nil || !strings.Contains(err.Error(), "check could not run: test -f order-1.txt") || strings.Contains(reply, "advises changes") {
+	if err != nil || !strings.Contains(strings.ToLower(reply), "check not run: test -f order-1.txt") {
 		t.Fatalf("review reply = %q, %v", reply, err)
 	}
-	if _, err := os.Stat(calls); !os.IsNotExist(err) {
-		t.Fatalf("reviewer was called after check launch failure: %v", err)
+	if _, err := os.Stat(calls); err != nil {
+		t.Fatalf("the reviewer was not called: %v", err)
 	}
 }
 
@@ -741,5 +740,36 @@ func TestStandaloneReviewRequiresNamedProvider(t *testing.T) {
 		if err != nil || review.Value.Reviewer != provider {
 			t.Fatalf("attempt %d: %+v %v", i+1, review.Value, err)
 		}
+	}
+}
+
+func TestRetryCheckerOwnerChoice(t *testing.T) {
+	manualReviewStub(t)
+	ctx, _, s, order := manualOrderFixture(t, func() bool { return true })
+	run, rev, err := s.load(ctx, order.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cause := &checkerIdentityError{"claude", "Claude did not confirm which model answered."}
+	if !errors.Is(s.pauseUnavailableVerifier(ctx, order.RunID, run, rev, cause), cause) {
+		t.Fatal("lost refusal")
+	}
+	run, _, err = s.load(ctx, order.RunID)
+	if err != nil || run.Pause == nil || !slices.Contains(s.ReadyCheckers(ctx, run), "codex") {
+		t.Fatal(run.Pause, s.ReadyCheckers(ctx, run), err)
+	}
+	if err = s.ChooseRetryChecker(ctx, order.RunID, "old", "codex"); !errors.Is(err, model.ErrConflict) {
+		t.Fatal(err)
+	}
+	if err = s.ChooseRetryChecker(ctx, order.RunID, run.Pause.NoticeID, "codex"); err != nil {
+		t.Fatal(err)
+	}
+	run, _, err = s.load(ctx, order.RunID)
+	if err != nil || s.checkerRun(ctx, run).EffectiveReviewPolicy().FinalProvider != "codex" {
+		t.Fatal(run.RetryChecker, err)
+	}
+	pauseMarshal(&run, marshal.Pause{Code: marshal.CodeVerificationStopped})
+	if run.RetryChecker != "" || s.checkerRun(ctx, run).EffectiveReviewPolicy().FinalProvider == "codex" {
+		t.Fatal("selection leaked past the retry")
 	}
 }

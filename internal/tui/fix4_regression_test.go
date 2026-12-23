@@ -15,7 +15,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestNativeMarshalOpeningKeepsProtocolHidden(t *testing.T) {
@@ -70,7 +69,6 @@ func TestHeadlessPermissionProposalsDoNotStartTerminalReaders(t *testing.T) {
 	}
 	// Terminal identity may be initialized after proposals arrive; no reader
 	// exists before initialization, so this reproduces the gate's write order.
-	w.tmuxPath, w.tmuxSession = "initialized-later", "session"
 }
 
 func TestEndedRunAlertIsEvidenceWithoutPermission(t *testing.T) {
@@ -103,28 +101,6 @@ func TestEndedRunAlertIsEvidenceWithoutPermission(t *testing.T) {
 	}
 }
 
-func TestControlPaneIdentityDoesNotFollowNativeChat(t *testing.T) {
-	fake, log := setupFakeTmux(t)
-	t.Setenv("TMUX_PANE", "%control")
-	pane, err := tmux.CurrentPaneID(context.Background())
-	if err != nil || pane != "%control" {
-		t.Fatalf("pane=%s err=%v", pane, err)
-	}
-	w := NewWorkspace(nil, "project", "session")
-	w.tmuxPath, w.tmuxSession, w.tmuxMarshalPaneID = fake, "test-session", pane
-	for _, p := range []string{"%control", "%chat", "%worker"} {
-		if err := w.bindWorkspaceKeys(context.Background(), p, t.TempDir()); err != nil {
-			t.Fatal(err)
-		}
-	}
-	data, _ := os.ReadFile(log)
-	// Ctrl+X and Alt+X are no longer forwarded from any pane: each pane's
-	// table unbinds them instead.
-	if strings.Contains(string(data), "send-keys -t %control C-x") || strings.Count(string(data), " C-x\n") != 3 || strings.Count(string(data), " M-x\n") != 3 || strings.Contains(string(data), "set-hook -t $0 after-new-window") || strings.Contains(string(data), "set-hook -t $0 after-split-window") {
-		t.Fatalf("wrong control routing or creation hooks: %s", data)
-	}
-}
-
 func TestSystemRecordsClearlyLabelledInMemoryViewAndBrief(t *testing.T) {
 	rec := model.MemoryRecordV2{ID: "MEM-RUN-old", Title: "Run success outcome", Source: model.MemorySource{Kind: "runtime_outcome"}, Scope: "task"}
 	brief := marshalTaskBrief(briefTask(), app.BriefContext{Memory: []model.MemoryRecordV2{rec}})
@@ -134,27 +110,20 @@ func TestSystemRecordsClearlyLabelledInMemoryViewAndBrief(t *testing.T) {
 }
 
 func TestAutomaticNativeMarshalLaunchUsesCompiledOpening(t *testing.T) {
-	setupFakeTmuxWithDeadFile(t)
-	t.Setenv("TMUX", "/tmp/fake-marshal/default,1,0")
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX", "1")
+	signedIn(t)
 	w := NewWorkspace(nil, "project", "session")
 	// Since v0.9.13 the chat starts only on a checked strong model, and a
 	// new project's chat waits for the work-mode choice.
 	readyForChatAtLaunch(t, w, "codex")
-	cleanupTmuxWorkspace(t, w)
-	fixtureTmuxNamespace(t, w.workDir)
+	stopWorkspaceWatchers(t, w)
+	drawnChats(t, w)
 	readyLaunch(w)
-	w.InitTmux(w.workDir)
-	w.tmuxMu.Lock()
-	a := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	w.tmuxMu.Unlock()
-	if a == nil || len(a.args) == 0 {
-		t.Fatal("automatic native Marshal has no launch")
+	w.OpenBoard(w.workDir)
+	args := launchedMarshalArgs(t, w)
+	if turn := openingTurnArg(args); turn != "" {
+		t.Fatalf("automatic launch carries an opening turn %q: %q", turn, args)
 	}
-	if turn := openingTurnArg(a.args); turn != "" {
-		t.Fatalf("automatic launch carries an opening turn %q: %q", turn, a.args)
-	}
-	if !strings.Contains(strings.Join(a.args, "\n"), "MARSHAL PROTOCOL") {
+	if !strings.Contains(strings.Join(args, "\n"), "MARSHAL PROTOCOL") {
 		t.Fatal("automatic launch lost hidden instructions")
 	}
 }

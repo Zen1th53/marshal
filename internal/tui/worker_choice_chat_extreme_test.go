@@ -5,6 +5,8 @@ package tui
 import (
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // In Manual the Marshal reassigns a task from the chat with the same
@@ -13,7 +15,7 @@ import (
 // confirmation popup; what cannot be done is refused with the reason.
 func TestManualChatReassignAndOrderNameTheWorker(t *testing.T) {
 	w, l := manualChatLease(t)
-	enableManualPlanningForTest(t, w)
+	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	manualTestModel(t, w)
 	w.noteMarshalTurn("owner-turn", true)
 

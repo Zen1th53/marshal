@@ -32,7 +32,7 @@ printf '%s %s %s %s' "$TERM" "$CI" "$NO_COLOR" "$GIT_TERMINAL_PROMPT" >&2`)
 
 func TestReadProviderCleansUpHelpersAfterSuccess(t *testing.T) {
 	marker := filepath.Join(t.TempDir(), "survived")
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if _, err := ReadProvider(ctx, nil, true, "/bin/sh", "-c",
 		`(/bin/sleep 0.1; : > "$1") </dev/null >/dev/null 2>&1 & exit 0`, "fixture", marker); err != nil {

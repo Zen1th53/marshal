@@ -1,12 +1,10 @@
 package cli
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"os"
-	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/api"
@@ -26,24 +24,6 @@ const (
 const legacyHomeNotice = "The running control centre could not report its provider homes. It may be using different homes from this launch."
 
 const legacyHostHomeChoice = legacyHomeNotice + " Keep it running with its existing homes, or stop it from its owning terminal and start Marshal again with the requested homes."
-
-// The project session has already been identified by the supervisor. Older
-// centres cannot render the new card, so ask before using the upgrade restart.
-func (c *command) confirmRestartForUnknownHomes() bool {
-	if !c.isInteractiveTerminal() {
-		fmt.Fprintln(c.stderr, legacyHostHomeChoice)
-		return false
-	}
-	fmt.Fprint(c.stderr, legacyHomeNotice+"\nRestart the control centre with this launch's provider homes? Anything it is running stops. [y/N] ")
-	line, _ := bufio.NewReader(c.stdin).ReadString('\n')
-	switch strings.ToLower(strings.TrimSpace(line)) {
-	case "y", "yes":
-		return true
-	default:
-		fmt.Fprintln(c.stderr, "The control centre keeps using its existing provider homes. Their values are unavailable.")
-		return false
-	}
-}
 
 // offerControlCentreHomes raises the same owner decision on the terminal and
 // Web Boards through the running centre's private operator handshake.
@@ -107,7 +87,7 @@ func (c *command) restartWithProviderHomes(exe string, argv []string, homes work
 	if c.stopTelemetry != nil {
 		c.stopTelemetry()
 	}
-	if err := relaunchExec(exe, argv, homes.Apply(os.Environ())); err != nil {
+	if err := relaunchExec(exe, argv, append(homes.Apply(os.Environ()), hostRestartedEnv+"=1")); err != nil {
 		return fmt.Errorf("restart with the requested provider homes: %w", err)
 	}
 	return nil

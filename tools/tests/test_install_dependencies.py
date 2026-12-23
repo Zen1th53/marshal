@@ -33,26 +33,28 @@ def quotes_in_expansions(script):
     the script. Double quotes there also differ between shells. Put such text
     in a plain variable first.
     """
+    lines = script.splitlines()
+    text = "\n".join(lines)
     found = []
-    for number, line in enumerate(script.splitlines(), 1):
-        if line.lstrip().startswith("#"):
+    for match in EXPANSION.finditer(text):
+        if lines[text.count("\n", 0, match.start())].lstrip().startswith("#"):
             continue
-        for match in EXPANSION.finditer(line):
-            depth, position = 1, match.end()
-            while position < len(line) and depth:
-                character = line[position]
-                if character == "\\":
-                    position += 2
-                    continue
-                if character in "'\"":
-                    found.append((number, line.strip()))
-                    break
-                if line.startswith("${", position):
-                    depth += 1
-                    position += 1
-                elif character == "}":
-                    depth -= 1
+        depth, position = 1, match.end()
+        while position < len(text) and depth:
+            character = text[position]
+            if character == "\\":
+                position += 2
+                continue
+            if character in "'\"":
+                number = text.count("\n", 0, position)
+                found.append((number + 1, lines[number].strip()))
+                break
+            if text.startswith("${", position):
+                depth += 1
                 position += 1
+            elif character == "}":
+                depth -= 1
+            position += 1
     return found
 
 
@@ -79,6 +81,10 @@ class InstallSyntaxTests(unittest.TestCase):
         for line in ("""x="${a:+it's}\"""", """x="${a:=it's}\"""", """x="${1:-"b"}\"""", """x="${a:-${b:-c}'s}\""""):
             with self.subTest(line=line):
                 self.assertTrue(quotes_in_expansions(line))
+        # The expansion opens on one line and the quote stands on a later one.
+        spanning = """x=1\ny="${a:-first\n# it's}"\nz='2'"""
+        self.assertEqual(quotes_in_expansions(spanning), [(3, "# it's}\"")])
+        self.assertEqual(quotes_in_expansions("""y="${a:-first\nsecond}"\nz='2'"""), [])
         for line in ("""x="${a:-b}'s\"""", """x="${a:-it\\'s}\"""", """x="${1#"$HOME"/}\"""", """[ -n "${3:-}" ] || x='y'"""):
             with self.subTest(line=line):
                 self.assertEqual(quotes_in_expansions(line), [])
@@ -86,7 +92,7 @@ class InstallSyntaxTests(unittest.TestCase):
 
 class InstallTests(unittest.TestCase):
     def install(self, manager=None, present=(), uname=("Linux", "x86_64"), platform="linux_amd64",
-                install_stub=False, tmux_version="3.4", env=None, on_path=False, runs=1, shell="/bin/bash"):
+                install_stub=False, env=None, on_path=False, runs=1, shell="/bin/bash"):
         directory = tempfile.mkdtemp(prefix="marshal-install-")
         self.addCleanup(shutil.rmtree, directory, True)
         root = pathlib.Path(directory)
@@ -110,17 +116,15 @@ class InstallTests(unittest.TestCase):
             # BSD install (macOS) has no -D; reject it as macOS does.
             stub("install", f'''for a in "$@"; do case "$a" in -D*) echo "install: illegal option -- D" >&2; exit 64;; esac; done
 exec {shutil.which("install")} "$@"''')
-        tmux = f'echo "tmux {tmux_version}"'
         stub("sudo", 'echo "$*" >> "$FIXTURES/sudo-calls"')
         if manager:
             # A manager records that it ran and provides what it was asked for.
             stub(manager, f'''echo "$*" >> "$FIXTURES/manager-calls"
 for a in "$@"; do case "$a" in
-    tmux) printf '#!/bin/sh\\n{tmux}\\n' > "$COMMANDS/tmux"; /bin/chmod 755 "$COMMANDS/tmux" ;;
     git) printf '#!/bin/sh\\necho git version 2.50.0\\n' > "$COMMANDS/git"; /bin/chmod 755 "$COMMANDS/git" ;;
 esac; done''')
         for name in present:
-            stub(name, tmux if name == "tmux" else 'echo "git version 2.50.0"' if name == "git" else "exit 0")
+            stub(name, 'echo "git version 2.50.0"' if name == "git" else "exit 0")
         binary = root / "marshal"
         binary.write_text(MARSHAL_STUB)
         binary.chmod(0o755)
@@ -149,7 +153,7 @@ esac''')
         for _ in range(runs):
             result = subprocess.run(["/bin/sh", str(ROOT / "install.sh")], env=environment,
                                     capture_output=True, text=True, stdin=subprocess.DEVNULL)
-            self.assertEqual(result.returncode, 0 if {"git", "tmux"} <= set(present) else 1, result.stderr)
+            self.assertEqual(result.returncode, 0 if "git" in present else 1, result.stderr)
         self.assertEqual((installed / "marshal").read_bytes(), binary.read_bytes())
         self.assertEqual((installed / "marshal").stat().st_mode & 0o777, 0o755)
         self.assertFalse((root / "sudo-calls").exists())
@@ -166,18 +170,18 @@ esac''')
         return result.stderr, read, home
 
     def test_bsd_install_without_dash_D(self):
-        self.install(None, ("git", "tmux"), uname=("Darwin", "arm64"), platform="darwin_arm64",
+        self.install(None, ("git",), uname=("Darwin", "arm64"), platform="darwin_arm64",
                      install_stub=True)
 
     def test_install_leaves_telemetry_registration_to_setup(self):
-        out, read, _ = self.install(None, ("git", "tmux"))
+        out, read, _ = self.install(None, ("git",))
         self.assertEqual(read("marshal-calls"), "version\n")
         self.assertNotIn("Anonymous telemetry is on", out)
 
     def test_path_is_added_once_to_the_shell_startup_file(self):
         for shell, rc in (("/bin/bash", ".bashrc"), ("/bin/zsh", ".zshrc"), ("/bin/sh", ".profile")):
             with self.subTest(shell=shell):
-                out, _, home = self.install(None, ("git", "tmux", "claude"), shell=shell, runs=2)
+                out, _, home = self.install(None, ("git", "claude"), shell=shell, runs=2)
                 text = (home / rc).read_text()
                 self.assertEqual(text.count("installed:$PATH"), 1, text)
                 self.assertIn("is in", out)  # the second run finds it
@@ -185,13 +189,13 @@ esac''')
                 self.assertIn("# only in this terminal", out)
 
     def test_path_left_alone_when_asked(self):
-        out, _, home = self.install(None, ("git", "tmux"), env={"MARSHAL_NO_MODIFY_PATH": "1"})
+        out, _, home = self.install(None, ("git",), env={"MARSHAL_NO_MODIFY_PATH": "1"})
         self.assertEqual(list(home.iterdir()), [])
         self.assertIn("Left to do:", out)
         self.assertIn("export PATH=", out)
 
     def test_path_already_set(self):
-        out, _, home = self.install(None, ("git", "tmux", "claude"), on_path=True)
+        out, _, home = self.install(None, ("git", "claude"), on_path=True)
         self.assertEqual(list(home.iterdir()), [])
         self.assertIn("is on PATH", out)
         self.assertNotIn("Left to do:", out)
@@ -206,10 +210,8 @@ esac''')
                     out, read, _ = self.install(manager, uname=(system, "x86_64"),
                                                 platform=system.lower() + "_amd64", env=env)
                     self.assertEqual(read("manager-calls"), "")
-                    for tool, reason in (("git", "Marshal works inside Git repositories"),
-                                         ("tmux", "the Marshal TUI runs in it")):
-                        self.assertIn(f"{tool} is missing: {reason}", out)
-                        self.assertEqual(out.splitlines().count(f"  {prefix} {tool}"), 1)
+                    self.assertIn("git is missing: Marshal works inside Git repositories", out)
+                    self.assertEqual(out.splitlines().count(f"  {prefix} git"), 1)
 
     def test_product_does_not_execute_sudo(self):
         command = re.compile(r'\b(?:Command|CommandContext)\s*\(\s*(?:[^,()]+,\s*)?["`]/?(?:usr/bin/)?sudo["`]')
@@ -219,37 +221,30 @@ esac''')
                     self.assertIsNone(command.search(path.read_text()), path)
 
     def test_sudo_managers_are_never_run_without_a_terminal(self):
-        for manager, command in (("apt-get", "sudo apt-get install -y tmux"), ("apt", "sudo apt install -y tmux"),
-                                 ("dnf", "sudo dnf install -y tmux"), ("zypper", "sudo zypper install -y tmux"),
-                                 ("pacman", "sudo pacman -S --needed --noconfirm tmux")):
+        for manager, command in (("apt-get", "sudo apt-get install -y git"), ("apt", "sudo apt install -y git"),
+                                 ("dnf", "sudo dnf install -y git"), ("zypper", "sudo zypper install -y git"),
+                                 ("pacman", "sudo pacman -S --needed --noconfirm git")):
             with self.subTest(manager=manager):
-                out, read, _ = self.install(manager, ("git",))
+                out, read, _ = self.install(manager)
                 self.assertEqual(read("manager-calls"), "")
-                self.assertIn("! tmux is missing: the Marshal TUI runs in it", out)
+                self.assertIn("! git is missing: Marshal works inside Git repositories", out)
                 self.assertIn("Left to do:", out)
                 self.assertIn(command, out)
 
     def test_deps_off_reports_only(self):
-        out, read, _ = self.install("brew", ("git",), uname=("Darwin", "arm64"), platform="darwin_arm64",
+        out, read, _ = self.install("brew", uname=("Darwin", "arm64"), platform="darwin_arm64",
                                     env={"MARSHAL_INSTALL_DEPS": "0"})
         self.assertEqual(read("manager-calls"), "")
-        self.assertIn("brew install tmux", out)
-
-    def test_old_tmux_is_reported(self):
-        for version, ok in (("3.2a", False), ("3.3", False), ("3.3a", True), ("3.5", True),
-                            ("next-3.6", True), ("4.0", True)):
-            with self.subTest(version=version):
-                out, _, _ = self.install(None, ("git", "tmux"), tmux_version=version)
-                self.assertEqual("too old" in out, not ok, out)
+        self.assertIn("brew install git", out)
 
     def test_no_package_manager_has_manual_instructions(self):
-        out, _, _ = self.install(None, ("git",))
-        self.assertIn("install tmux with your system's package manager", out)
+        out, _, _ = self.install(None)
+        self.assertIn("install git with your system's package manager", out)
 
     def test_coding_agents_are_listed(self):
-        out, _, _ = self.install(None, ("git", "tmux"))
+        out, _, _ = self.install(None, ("git",))
         self.assertIn("No coding agent found", out)
-        out, _, _ = self.install(None, ("git", "tmux", "claude", "codex"))
+        out, _, _ = self.install(None, ("git", "claude", "codex"))
         self.assertIn("Coding agents: claude codex", out)
 
 

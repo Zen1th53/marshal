@@ -21,6 +21,7 @@ let now = start;
 const refreshNote = new Element();
 let actions = 0;
 const context = vm.createContext({
+  boardNow: () => context.Date.now(),
   auth: () => ({}),
   setText: (id, value) => { assert.equal(id, 'team-refresh-note'); refreshNote.textContent = value; },
   boardFetch: async (url, opts) => {
@@ -157,6 +158,17 @@ assert.doesNotMatch(text(team) + title, /@example\.com/);
 
 context.renderHeaderLimits({limits: [{...homeMain, rows: []}]});
 assert.match(text(header), /codex ~\/\.codex \(in use\) Plus/);
+// Somebody with one account reads the engine's name and nothing about folders.
+const onlyHome = {...homeMain, label: '', account: 'default', onlyAccount: true};
+context.renderHeaderLimits({limits: [onlyHome]});
+const onlyTeam = context.teamWorkerCard({provider: 'codex', tag: 'ready'}, [onlyHome]);
+const onlyClaude = context.limitRows({provider: 'claude', account: 'default', onlyAccount: true, rows: []}, 'claude');
+context.tickLimits(start);
+assert.match(text(header), /codex Plus 5h 42% left/);
+assert.match(text(onlyTeam), /42% left/);
+for (const shown of [text(header), header.children[0].title, text(onlyTeam), text(onlyClaude)]) {
+  assert.doesNotMatch(shown, /default|\.codex|in use/, 'one account is named: ' + shown);
+}
 
 // The planner runs Gemini even when this account's other family is spent.
 const agy = {provider: 'agy', dispatch: true, state: 'usable', model: 'gemini-4-neon', asOf: at(0), rows: [
@@ -184,7 +196,7 @@ const dispatchFailed = context.teamProviderFacts({provider: 'codex'}, [homeA, {.
 context.tickLimits(start);
 assert.match(text(dispatchFailed), /Limits readable Read failed/);
 
-vm.runInContext(js.slice(js.indexOf('  var teamLimitsAsked'), js.indexOf('  function render(f)')), context);
+vm.runInContext(js.slice(js.indexOf('  var teamLimitsAsked'), js.indexOf('  function render(f, ')), context);
 context.refreshLimits(true).then(() => {
   assert.equal(actions, 1);
   assert.match(refreshNote.textContent, /~\/.codex: throttled\. Next read allowed Dec 1, 12:05/);

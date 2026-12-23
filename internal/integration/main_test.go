@@ -4,7 +4,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/Zen1th53/marshal/internal/tmux/tmuxtest"
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestMain(m *testing.M) {
@@ -16,5 +16,5 @@ func TestMain(m *testing.M) {
 		// test here may run a real CLI on a developer's machine.
 		_ = os.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
 	}
-	os.Exit(tmuxtest.Main(m))
+	os.Exit(tmuxshim.Main(m))
 }

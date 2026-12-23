@@ -52,6 +52,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
   };
   const system = { matches: true, addEventListener(_, fn) { this.change = fn; } };
   const context = vm.createContext({
+    consoleStatus: undefined, consoleFirst: undefined, commandPreview: null,
     $: node, location, URLSearchParams, performance,
     setTimeout: fn => { timers.set(++timerID, fn); return timerID; },
     clearTimeout: id => timers.delete(id),
@@ -93,7 +94,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     ['  // ---- header and nav', '  // ---- Home'],
     ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
     ['  function renderArchitecture(', '  // ---- Team'],
-    ['  function render(f)', '  function feedback('],
+    ['  function render(f, ', '  function feedback('],
     ['  function live(', '  // ---- run details'],
   ]) {
     const from = script.indexOf(start), to = script.indexOf(end, from + start.length);
@@ -136,9 +137,13 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     },
     async fail() { requests.shift().reject(new Error('disconnected')); await tick(); },
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
+    async refuse(options) { return (await context.boardFetch('/api/board', options)).status; },
+    get session() { return context.token; },
+    // The Console opens its Architecture view once its parts are loaded.
+    openView() { context.architectureOpen = true; },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
     theme(choice) { node('theme-set-' + choice).click(); },
-    viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
+    document: context.document, board: node('board-shell'), viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
     fromFrame(message, source, origin = 'http://127.0.0.1:12345') { context.window.message({ source, origin, data: message }); },
     pressKey(key, extra = {}) { context.window.keydown({ key, target: { tagName: 'BODY' }, preventDefault() {}, ...extra }); },
     systemTheme(light) { system.matches = light; system.change(); },
@@ -357,7 +362,8 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   assert.equal(demo.panel.hidden, true);
 
   const p = page({ hash, search: '?t=fresh' });
-  assert.deepEqual(p.replacements, ['/#architecture']);
+  assert.deepEqual(p.replacements, ['/#console/architecture', '#console']);
+  p.openView();
   p.render();
   assert.equal(p.panel.hidden, true, 'the handoff did not wait for the spend');
   assert.deepEqual(p.decoded, []);
@@ -368,6 +374,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
 
   const expired = page({ hash, search: '?t=fresh' });
   await expired.spend();
+  expired.openView();
   expired.render();
   await expired.loseAuth();
   expired.render();
@@ -382,6 +389,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
 
   const simultaneous = page({ hash, search: '?t=fresh' });
   await simultaneous.spend();
+  simultaneous.openView();
   simultaneous.render(first);
   assert.equal(simultaneous.frames.length, 0, 'the frame review wins on first render');
   await simultaneous.answer(ok(first, replacement));
@@ -390,6 +398,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   for (const url of [address.replace('127.0.0.1', 'example.com'), address.replace('12345', '00'), address.replace('12345', '65536')]) {
     const unsafe = page({ hash: '#architecture/r=' + Buffer.from(url).toString('base64url'), search: '?t=fresh' });
     await unsafe.spend();
+    unsafe.openView();
     unsafe.render();
     assert.equal(unsafe.panel.hidden, true);
   }
@@ -495,6 +504,37 @@ test('the review frame goes full screen over the Board page without reloading', 
   p.runTimers();
   assert.equal(p.viewport.classList.set.has('full'), false);
   assert.equal(p.body.classList.set.has('ar-full'), false);
+  // Enter Console with the review expanded. Neither the mounted frame
+  // nor a late browser transition may put it back over the Board.
+  p.pressKey('f');
+  p.runTimers();
+  assert.equal(p.body.classList.set.has('ar-full'), true);
+  p.navigate('#console');
+  assert.equal(p.body.classList.set.has('ar-full'), false);
+  assert.equal(p.viewport.classList.set.has('full'), false);
+  p.fromFrame({ type: 'marshal-board-review-fullscreen', on: true }, frame.contentWindow);
+  p.runTimers();
+  assert.equal(states().at(-1)[0], false);
+  assert.equal(p.body.classList.set.has('ar-full'), false);
+  p.document.fullscreenElement = p.viewport;
+  p.document.exitFullscreen = async () => { p.document.fullscreenElement = null; };
+  p.document.listeners.fullscreenchange();
+  assert.equal(p.document.fullscreenElement, null);
+  // The review stays mounted behind Console, where f belongs to the user.
+  p.navigate('#home');
+  p.navigate('#console');
+  assert.equal(p.board.hidden, true);
+  assert.equal(p.iframe, frame);
+  p.pressKey('f', { preventDefault() { assert.fail('Console consumed f'); } });
+  p.runTimers();
+  assert.equal(states().at(-1)[0], false);
+  assert.equal(p.viewport.classList.set.has('full'), false);
+  assert.equal(p.body.classList.set.has('ar-full'), false);
+  p.navigate('#home');
+  assert.equal(p.board.hidden, false);
+  assert.equal(p.body.classList.set.has('ar-full'), false);
+  p.navigate('#architecture');
+  assert.equal(p.iframe, frame);
   // f on the Board toggles; typing an f does not.
   p.pressKey('f', { target: { tagName: 'TEXTAREA' } });
   p.runTimers();
@@ -513,4 +553,25 @@ test('the Board page offers the Full screen control and covers its own chrome', 
   const css = fs.readFileSync('page/app.css', 'utf8');
   assert.match(css, /\.ar-review-viewport\.full \{[^}]*position: fixed; inset: 0;[^}]*height: 100dvh !important/);
   assert.match(css, /body\.ar-full \.side \{ display: none; \}/);
+});
+
+test('only a refusal of the session that is open now ends it', async () => {
+  const p = page({ search: '?t=fresh' });
+  assert.equal(await p.spend(), true);
+  assert.equal(p.session, 'board-session');
+  for (const [what, options] of [
+    ['a late refusal of an earlier session', { headers: { Authorization: 'Bearer reloaded-session' } }],
+    ['a request without a session', undefined],
+    ['a request with other headers only', { headers: { Accept: 'application/json' } }]
+  ]) {
+    assert.equal(await p.refuse(options), 401, what);
+    assert.equal(p.session, 'board-session', what);
+    assert.deepEqual(p.removed, [], what);
+    assert.notEqual(p.offline.hidden, false, what);
+  }
+  assert.equal(await p.refuse({ headers: { Authorization: 'Bearer board-session' } }), 401);
+  assert.equal(p.session, null);
+  assert.deepEqual(p.removed, ['marshal-board-session']);
+  assert.equal(p.offline.hidden, false);
+  assert.match(p.offline.textContent, /session has expired/);
 });

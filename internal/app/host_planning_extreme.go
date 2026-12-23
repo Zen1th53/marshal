@@ -270,10 +270,11 @@ func (s *MCPService) PersistPlanningDraft(ctx context.Context, launch MCPLaunch,
 	if !p.Complete() {
 		return marshal.Run{}, nil, ErrNoNativePlanningRead
 	}
-	goalID, revision, contract := p.goalID, p.goalRevision, p.contract
+	goalID, revision, written := p.goalID, p.goalRevision, draft
 	var run marshal.Run
 	var warnings []string
 	err := s.WithPlanningDraftRead(ctx, launch, read, goalID, revision, func(fenced context.Context) error {
+		draft, contract := written, p.token.bound
 		goal, err := s.store.GetActiveGoalContract(fenced, sessionID)
 		if err != nil {
 			return err
@@ -331,6 +332,9 @@ func (s *MCPService) PersistPlanningDraft(ctx context.Context, launch MCPLaunch,
 		draft.Plan.ArchitectureAtDelivery = settings.Value.EffectiveWorkMode() == marshal.WorkModeAuto
 		budget = settings.Value.Budget
 		run, err = service.StartPlanningFromDraft(fenced, runID, goal.OriginalRequest, draft, budget)
+		if err == nil {
+			service.recordManualWorkerNotes(draft)
+		}
 		return err
 	})
 	return run, warnings, err

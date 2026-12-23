@@ -71,8 +71,7 @@ To do it by hand instead:
    captured as project candidate memory when the OpenCode process exits.
 
 Workers run on the host without a sandbox. Use a dedicated project directory;
-`/` and `$HOME` itself are refused. The TUI requires tmux 3.3a or newer
-(check with `tmux -V`; Marshal refuses an older one and says so). Provider
+`/` and `$HOME` itself are refused. Marshal needs Git. Provider
 CLIs are not bundled; you need at least one to do work. Use
 `marshal doctor --probe-providers` to probe installed providers.
 
@@ -81,6 +80,7 @@ by v0.0.x keep their `.marshal/` state, and old schema-90 databases upgrade in
 place. Recovery details are in
 [the upgrade guide](https://github.com/Zen1th53/marshal/blob/main/docs/upgrading.md).
 
-Anonymous telemetry is enabled at `https://marshal.blackhat.uz`. Opt out with
-`marshal telemetry disable`, or set `MARSHAL_CLOUD_ENDPOINT=off` to prevent
+Anonymous telemetry is off unless you turn it on (answer `y` during project setup,
+or run `marshal telemetry enable`); it then goes to `https://marshal.blackhat.uz`.
+`marshal telemetry disable` turns it off, and `MARSHAL_CLOUD_ENDPOINT=off` prevents
 all telemetry requests. Project content is never sent.

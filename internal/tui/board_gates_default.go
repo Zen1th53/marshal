@@ -13,3 +13,6 @@ const ownerPlanGate = true
 func (w *Workspace) readPendingContract(context.Context) (*gateContract, error) {
 	return nil, nil
 }
+
+// reviewRecoveryDue: this edition never offers a lost review again.
+func (w *Workspace) reviewRecoveryDue() bool { return false }

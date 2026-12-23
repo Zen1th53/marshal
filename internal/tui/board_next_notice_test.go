@@ -20,13 +20,6 @@ func noticePanel(state marshal.RunState) *MarshalPanel {
 	return p
 }
 
-// withTmuxChat opens a tmux Marshal chat pane for the say path.
-func withTmuxChat(w *Workspace) {
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%4242"}
-	w.tmuxMu.Unlock()
-}
-
 // runtimeNotices is the run-closed notices sent so far, and whether each is
 // labelled as from the runtime.
 func runtimeNotices(w *Workspace) (texts []string, runtime []bool) {
@@ -57,7 +50,7 @@ func TestRunClosedNoticeSentOnceOnClose(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			w := emptyBoardWorkspace(t)
 			defer w.Close()
-			withTmuxChat(w)
+			withDrawnChat(t, w)
 			m := &marshalSession{runID: "RUN-1"}
 			publishPanel(w, m, noticePanel(tc.prev))
 			publishPanel(w, m, noticePanel(marshal.Closed))
@@ -88,7 +81,7 @@ func TestRunClosedNoticeSentOnceOnClose(t *testing.T) {
 func TestRunClosedNoticeNotSentOnStoppedRun(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
-	withTmuxChat(w)
+	withDrawnChat(t, w)
 	m := &marshalSession{runID: "RUN-1"}
 	publishPanel(w, m, noticePanel(marshal.Verifying))
 	stopped := noticePanel(marshal.AwaitingUser)

@@ -151,6 +151,8 @@ func (w *Workspace) retryStalledTask(runID string, retry control.MarshalResume) 
 	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
 		// Submit also returns the durable receipt if another Board or an
 		// earlier session already spent this retry.
+		// No one pressed a key for it, so it does not carry the owner.
+		retry.ByItself = true
 		receipt, err := w.executionClient.Submit(ctx, control.Command{
 			RequestID: key, IdempotencyKey: key, TargetID: runID, Operation: retry,
 		})
@@ -178,7 +180,9 @@ const assessingPlanApproval = "assessing plan approval"
 func (w *Workspace) publishImportedPlan(ctx context.Context, m *marshalSession, service *app.MarshalService, runID, provider string, run marshal.Run) string {
 	if run.AmendmentPendingResume {
 		note := "Amended plan ready for your review. Approve it, then resume from the paused card."
-		if run.Pause != nil && run.Pause.Code == marshal.CodeOwnerChange {
+		if reworkDraft(run) {
+			note = reworkReady
+		} else if run.Pause != nil && run.Pause.Code == marshal.CodeOwnerChange {
 			note = "The changed plan is ready for your review. Approve it and the run continues on its merged work."
 		}
 		w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, note))
@@ -300,14 +304,20 @@ func (w *Workspace) afterPlanImported(runID string, tasks int) string {
 // ended the delivery before the chat got it, see tellMarshalRunClosed).
 // Without an open chat the inbox note waits for the Marshal's next turn.
 // draftTell replaces the delivery in tests.
-func (w *Workspace) tellMarshal(text string) {
+func (w *Workspace) tellMarshal(text string) { w.tellMarshalUnless(text, nil) }
+
+// tellMarshalUnless is tellMarshal for a note that is not sent once settled says
+// that its matter is over.
+func (w *Workspace) tellMarshalUnless(text string, settled func() bool) {
 	if w.manualChatFree(context.Background()) {
 		// Manual (default edition): nothing typed into the owner's chat
 		// on the runtime's own initiative (noticeToMarshal).
 		return
 	}
 	if w.draftTell != nil {
-		w.draftTell(text)
+		if settled == nil || !settled() {
+			w.draftTell(text)
+		}
 		return
 	}
 	if w.sayPane() == "" && !w.nativeChatActive() {
@@ -315,6 +325,6 @@ func (w *Workspace) tellMarshal(text string) {
 	}
 	ctx := w.workers.context()
 	w.startBackground(ctx, func(context.Context) {
-		w.noticeToMarshal(ctx, text)
+		w.noticeUnless(ctx, text, settled)
 	})
 }

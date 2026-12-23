@@ -237,7 +237,8 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 		return err
 	}
 	if !*noOpen {
-		if err := browser.Open(ctx, url); err != nil {
+		// This link's key stays valid, so it opens as a tab.
+		if err := architectureOpenBrowser(ctx, url); err != nil {
 			fmt.Fprintln(c.stderr, "Open the architecture URL in your browser.")
 		}
 	}
@@ -247,6 +248,9 @@ func (c *command) architecture(ctx context.Context, args []string) error {
 	}
 	return err
 }
+
+// architectureOpenBrowser is a variable so tests never start a browser.
+var architectureOpenBrowser = browser.OpenApp
 
 func readArchitectureFile(path string) (json.RawMessage, error) {
 	file, err := os.Open(path)

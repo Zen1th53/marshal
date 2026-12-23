@@ -84,8 +84,12 @@ func TestRefusedDraftWakesMarshalAndShowsOnBoard(t *testing.T) {
 	if doing := flowDoing(in); !strings.HasPrefix(doing, "fixing the plan the runtime refused") {
 		t.Fatalf("Marshal line %q", doing)
 	}
-	if from, ok := fromYou(in); from != "nothing · next ask: plan approval" || !ok {
-		t.Fatalf("from you %q %v, want the plan as the next ask", from, ok)
+	want := "nothing · next ask: plan approval"
+	if editionExtreme {
+		want = "nothing" // Auto approves its own plan
+	}
+	if from, ok := fromYou(in); from != want || !ok {
+		t.Fatalf("from you %q %v, want %q", from, ok, want)
 	}
 
 	// Past the bound without a fix the owner is asked.
@@ -208,7 +212,7 @@ func TestDraftRefusalActivityWrapsFullReason(t *testing.T) {
 	}
 }
 
-func TestPlanningBriefingOmitsUnconfiguredWorker(t *testing.T) {
+func TestPlanningBriefingOffersInstalledWorkers(t *testing.T) {
 	t.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
 	_, w := settingsWorkspace(t)
 	if _, err := w.ExecuteCommand(t.Context(), "/marshal settings work-mode auto"); err != nil {

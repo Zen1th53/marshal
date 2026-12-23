@@ -6,6 +6,7 @@ import (
 	"context"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/usage"
@@ -78,15 +79,23 @@ func verifiedModelProfile(profile *model.HarnessProfile, now time.Time) bool {
 
 func (s *MarshalService) preferredDispatchModel(ctx context.Context, run marshal.Run, t marshal.Task, policy marshal.Settings, now time.Time) providerDispatch {
 	choice := s.dispatchWorkerChoice(ctx, policy, t)
-	if choice != nil && (choice.ModelArg != "" || t.Mode == marshal.Native && choice.EffortArg != "") {
-		return providerDispatch{model: choice.ModelArg, choice: choice}
-	}
+	planned := ""
 	if s.Store != nil {
 		if p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion); err == nil {
-			if route, ok := p.Routes[t.PlanTaskID]; ok && route.Model != "" && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
-				return providerDispatch{model: route.Model, choice: choice}
+			if route, ok := p.Routes[t.PlanTaskID]; ok && marshalHarnessName(route.Provider) == marshalHarnessName(t.Worker) {
+				planned = route.Model
 			}
 		}
+	}
+	// The plan took the model from Settings when it was made. Where it names
+	// another one by now, the built-in default does not replace it.
+	keepPlanned := planned != "" && t.Mode == marshal.Governed && choice != nil && t.WorkerChoiceFor(t.Worker) == nil &&
+		!policy.HasWorkerModelDefault(t.Worker) && !providers.SameModel(marshal.WorkerProviderID(t.Worker), planned, choice.ModelArg)
+	if !keepPlanned && choice != nil && (choice.ModelArg != "" || t.Mode == marshal.Native && choice.EffortArg != "") {
+		return providerDispatch{model: choice.ModelArg, choice: choice}
+	}
+	if planned != "" {
+		return providerDispatch{model: planned, choice: choice}
 	}
 	model := s.candidateModel(ctx, t.Worker, now)
 	return providerDispatch{model: model, choice: choice}
@@ -127,7 +136,7 @@ func (s *MarshalService) routingQuota(provider, model string) (int, bool) {
 // models stay usable) and out is true; a model with limit left marks
 // nothing. Otherwise the provider-level rule applies and out is false.
 func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time) (out bool) {
-	s.runtime.switchCodexHomeForDispatch(provider, model, now)
+	s.runtime.askCodexSwitchForDispatch(provider, model, now)
 	if providerHealthKey(provider) == "agy" {
 		q := s.runtime.agyQuota(now)
 		if !agyModelAvailable(q, model, now) {
@@ -167,9 +176,9 @@ func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time
 	return false
 }
 
-func (r *Runtime) switchCodexHomeForDispatch(provider, model string, now time.Time) {
+func (r *Runtime) askCodexSwitchForDispatch(provider, model string, now time.Time) {
 	if r != nil && providerHealthKey(provider) == "codex" {
-		r.pollingService.Load().SwitchCodexHomeForModel(model, now)
+		r.pollingService.Load().AskCodexSwitchForModel(model, now)
 	}
 }
 

@@ -147,7 +147,7 @@ func TestAskCardDigitsKeepViews(t *testing.T) {
 func TestAskNoChatKeepsCard(t *testing.T) {
 	w := askBoard(t)
 	defer w.Close()
-	if w.sayPane() != "" || w.nativeChatShown() {
+	if w.nativeChatShown() {
 		t.Fatal("the fixture already has a chat open")
 	}
 	if !w.handleV2CardKey(KeyEvent{Type: KeyRune, Rune: '2'}) {

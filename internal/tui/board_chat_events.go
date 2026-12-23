@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -35,6 +36,9 @@ const (
 )
 
 type commandSourceKey struct{}
+
+// commandTurnKey is the place of a command among those given to the Board.
+type commandTurnKey struct{}
 
 // stampCommandSource marks ctx with where the command comes from, unless it
 // already says: a line typed in the Marshal chat, a Web Board action, or the
@@ -262,6 +266,8 @@ func taskStatesText(p *MarshalPanel) string {
 	case p.run.State != marshal.Closed:
 	case ownerClosedUndelivered(p.run):
 		text += "; the run is closed and its merged work was not delivered"
+	case p.run.DeliveredOverCheck != nil:
+		text += "; the run is closed and its merged work was delivered although the final check " + p.run.DeliveredOverCheck.Words()
 	case manualUnverifiedDelivery(p.run):
 		text += "; the run is closed and its merged work was delivered without the final check"
 	default:
@@ -307,8 +313,7 @@ func capFeedText(text string, max int) string {
 }
 
 // recordChatEvents appends lines of the owner's own doing to the project's
-// Board event feed. The write is one short append, done in place so no write
-// outlives the workspace.
+// Board event feed.
 func (w *Workspace) recordChatEvents(lines ...string) {
 	feed := make([]feedLine, 0, len(lines))
 	for _, l := range lines {
@@ -317,9 +322,65 @@ func (w *Workspace) recordChatEvents(lines ...string) {
 	w.recordChatFeed(feed...)
 }
 
+// chatFeedWriter writes the feed apart from the screen, which a busy disk would
+// hold for as long as the write takes. One writer keeps the lines in order.
+type chatFeedWriter struct {
+	mu      sync.Mutex
+	waiting []func()
+	running bool
+	closed  bool
+	writer  sync.WaitGroup
+}
+
+// add hands over one write and returns at once. After stop there is no screen
+// left to hold, so the write is done in place.
+func (q *chatFeedWriter) add(write func()) {
+	q.mu.Lock()
+	if q.closed {
+		q.mu.Unlock()
+		q.writer.Wait()
+		write()
+		return
+	}
+	defer q.mu.Unlock()
+	q.waiting = append(q.waiting, write)
+	if q.running {
+		return
+	}
+	q.running = true
+	q.writer.Add(1)
+	go func() {
+		defer q.writer.Done()
+		for next := q.next(); next != nil; next = q.next() {
+			next()
+		}
+	}()
+}
+
+func (q *chatFeedWriter) next() func() {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if len(q.waiting) == 0 {
+		q.running = false
+		return nil
+	}
+	write := q.waiting[0]
+	q.waiting = q.waiting[1:]
+	return write
+}
+
+// stop waits until every line handed over is in the file.
+func (q *chatFeedWriter) stop() {
+	q.mu.Lock()
+	q.closed = true
+	q.mu.Unlock()
+	q.writer.Wait()
+}
+
 // recordChatFeed appends lines to the feed. Every line goes through the same
 // secret redaction the command lines get; lines with reported text are marked
-// so the planner reads them as a worker's or a tool's word.
+// so the planner reads them as a worker's or a tool's word. No write outlives
+// the workspace: Close waits for them.
 func (w *Workspace) recordChatFeed(lines ...feedLine) {
 	root := w.chatFeedRoot()
 	if root == "" {
@@ -327,15 +388,12 @@ func (w *Workspace) recordChatFeed(lines ...feedLine) {
 	}
 	at := time.Now()
 	for _, l := range lines {
-		text := redaction.RedactAll(l.Text)
+		text, reported := redaction.RedactAll(l.Text), l.Reported
 		if strings.TrimSpace(text) != "" {
-			_ = boardevents.AppendFrom(root, text, l.Reported, at)
+			w.chatFeed.add(func() { _ = boardevents.AppendFrom(root, text, reported, at) })
 		}
 	}
 }
-
-// waitChatEvents is kept for tests: the feed is written in place.
-func waitChatEvents() {}
 
 // emptyCommandAnswer is the answer of a Board command that finished without
 // one: every command answers (a /marshal merge that ended without a word

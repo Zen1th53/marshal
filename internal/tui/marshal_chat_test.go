@@ -166,25 +166,20 @@ func TestWatcherDoesNotMoveDraftDuringProducerReadBack(t *testing.T) {
 
 func TestMarshalChatReopenClosedRunStartsFreshDraftAndApproval(t *testing.T) {
 	isolateRequiredFixtureProviders(t)
-	_, fakeLog := setupFakeTmux(t)
-	_ = fakeLog
+	signedIn(t)
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 
 	_, ws, ctx := acceptanceWorkspace(t)
 	checkRoleFixture(t, ws, "codex", "codex-cli 0.159.2")
-	cleanupTmuxWorkspace(t, ws)
+	stopWorkspaceWatchers(t, ws)
 	root := ws.providerRoot()
-	ws.tmuxSession = fixtureTmuxNamespace(t, ws.providerRoot())
-	ws.tmuxMarshalWin = statepath.Name
-	ws.tmuxPath = "tmux"
-	ws.tmuxActiveWins = make(map[string]*activeTmuxAgent)
+	drawnChats(t, ws)
 
 	if err := saveDefaultProvider(root, "codex"); err != nil {
 		t.Fatal(err)
@@ -293,25 +288,20 @@ func TestMarshalChatReopenClosedRunStartsFreshDraftAndApproval(t *testing.T) {
 }
 
 func TestMarshalChatReopenNonTerminalRunKeepsRecovery(t *testing.T) {
-	_, fakeLog := setupFakeTmux(t)
-	_ = fakeLog
+	signedIn(t)
 	bin := t.TempDir()
 	if err := os.WriteFile(filepath.Join(bin, "codex"), []byte(roleCLI("codex-cli 0.159.2")+"exit 0\n"), 0755); err != nil {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
-	t.Setenv("TMUX", "/tmp/tmux-test/default,1,0")
 	t.Setenv("CODEX_HOME", t.TempDir())
 
 	_, ws, ctx := acceptanceWorkspace(t)
 	checkRoleFixture(t, ws, "codex", "codex-cli 0.159.2")
-	cleanupTmuxWorkspace(t, ws)
+	stopWorkspaceWatchers(t, ws)
 	root := ws.providerRoot()
-	ws.tmuxSession = fixtureTmuxNamespace(t, ws.providerRoot())
-	ws.tmuxMarshalWin = statepath.Name
-	ws.tmuxPath = "tmux"
-	ws.tmuxActiveWins = make(map[string]*activeTmuxAgent)
+	drawnChats(t, ws)
 
 	if err := saveDefaultProvider(root, "codex"); err != nil {
 		t.Fatal(err)

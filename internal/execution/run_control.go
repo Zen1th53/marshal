@@ -207,9 +207,15 @@ const (
 	// IdleAttemptReady: no worker started, and the attempt can go on as it is:
 	// it was being prepared, or waits for its approval.
 	IdleAttemptReady
-	// IdleAttemptCutOff: no worker started, but the lane is recorded as
-	// running or is still marked stopped, so only a next attempt can go on.
+	// IdleAttemptCutOff: no worker started, but the lane is still marked
+	// stopped by the owner, so only a next attempt can go on.
 	IdleAttemptCutOff
+	// IdleAttemptCrashed: the same, but the lane is recorded as running and
+	// nobody stopped it: Marshal ended while it started the worker.
+	IdleAttemptCrashed
+	// IdleAttemptReadyCrashed: Marshal ended while it started the worker, and
+	// the attempt can go on as it is: the task has no lane of its own.
+	IdleAttemptReadyCrashed
 	// IdleAttemptCompleted: the worker finished and its result is committed.
 	IdleAttemptCompleted
 )
@@ -236,8 +242,14 @@ func (e *Engine) IdleTaskAttempt(ctx context.Context, runID, taskID string) (Idl
 		return IdleAttemptOther, nil
 	case task.Attempts != 0 || task.State != TaskPending && task.State != TaskReady && task.State != TaskNeedsApproval:
 		return IdleAttemptOther, nil
-	case run.StoppedByOperator || run.ParentRunID != "" && (run.State == RunRunning || run.State == RunCancelling):
+	case run.StoppedByOperator:
 		return IdleAttemptCutOff, nil
+	case run.ParentRunID != "" && (run.State == RunRunning || run.State == RunCancelling):
+		return IdleAttemptCrashed, nil
+	case run.State == RunRunning && run.SelectedTask == taskID && task.State != TaskNeedsApproval && task.ApprovalID == "":
+		// A pause and an orderly end leave the run paused. An approval sets it
+		// running before anything starts, so an approved task is not told apart.
+		return IdleAttemptReadyCrashed, nil
 	}
 	return IdleAttemptReady, nil
 }

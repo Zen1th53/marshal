@@ -68,7 +68,7 @@ func fakeRun() marshal.Run {
 
 // boardWorkspace opens a workspace on a fake run the way the real path
 // does: the run's panel is published, the store's decisions are read
-// through the feed, and the workers come from the tracked tmux windows.
+// through the feed, and the workers come from the live worker record.
 func boardWorkspace(t *testing.T) (*Workspace, *fakeDecisions) {
 	t.Helper()
 	w := NewWorkspace(nil, "project", "session")
@@ -86,10 +86,10 @@ func boardWorkspace(t *testing.T) (*Workspace, *fakeDecisions) {
 		e.RunID = "R-7f3a"
 		src.add(e)
 	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["task-T-017"] = &activeTmuxAgent{id: "task-T-017", role: "task", provider: "codex", taskID: "T-017", runID: "R-7f3a", paneID: "%3", state: "working"}
-	w.tmuxActiveWins["task-T-018"] = &activeTmuxAgent{id: "task-T-018", role: "task", provider: "claude", taskID: "T-018", runID: "R-7f3a", paneID: "%4", state: "working"}
-	w.tmuxMu.Unlock()
+	w.live.mu.Lock()
+	w.live.byID["task-T-017"] = &runningWorker{ID: "task-T-017", Provider: "codex", TaskID: "T-017", RunID: "R-7f3a", State: "working"}
+	w.live.byID["task-T-018"] = &runningWorker{ID: "task-T-018", Provider: "claude", TaskID: "T-018", RunID: "R-7f3a", State: "working"}
+	w.live.mu.Unlock()
 	w.permissions.inbox = []permission.Request{{Kind: "network", TaskID: "T-023", Object: "registry.npmjs.org:443", Scope: "one run", Reason: "outside manifest", Who: "Marshal"}}
 
 	p := newMarshalPanel("R-7f3a", "codex", fakeRun(), "running")
@@ -199,9 +199,9 @@ func TestBoardFollowsTheRunIncrementally(t *testing.T) {
 	}
 
 	// A worker that leaves changes the lanes without any decision.
-	w.tmuxMu.Lock()
-	delete(w.tmuxActiveWins, "task-T-018")
-	w.tmuxMu.Unlock()
+	w.live.mu.Lock()
+	delete(w.live.byID, "task-T-018")
+	w.live.mu.Unlock()
 	if !w.refreshBoardFrom(t.Context(), src, after) {
 		t.Fatal("a worker change was not published")
 	}

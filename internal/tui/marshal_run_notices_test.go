@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"os"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -46,8 +48,9 @@ func runNoticePanel(runID string, state marshal.RunState, mode marshal.WorkMode,
 	return newMarshalPanel(runID, "claude", run, "")
 }
 
-// In Auto the Marshal chat is told when the run it planned starts and when it
-// pauses and why, once each. Its last message used to stay "no worker has
+// In Auto the Marshal chat is told when the run pauses and why, once each. That
+// the run started is in the inbox and in Activity, and starts no turn. The
+// chat's last message used to stay "no worker has
 // started ... a plan decision is holding the start" while the Board showed
 // workers running, and the pause passed in silence.
 func TestAutoRunStartAndPauseReachTheMarshalChat(t *testing.T) {
@@ -62,7 +65,16 @@ func TestAutoRunStartAndPauseReachTheMarshalChat(t *testing.T) {
 	publish(runNoticePanel("RUN-1", marshal.Approved, marshal.WorkModeAuto, nil))
 	noRunNotice(t, told, "the plan is only approved")
 	publish(runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil))
-	start := nextRunNotice(t, told)
+	var start string
+	chatWaitFor(t, "the inbox note", func() bool {
+		b, _ := os.ReadFile(inboxPath(w.workDir, "marshal"))
+		start = string(b)
+		return strings.Contains(start, "No plan decision")
+	})
+	if !slices.ContainsFunc(w.noteList(), func(n boardNote) bool { return n.Text == "The run started: 2 tasks are queued for workers." }) {
+		t.Fatalf("Activity: %+v", w.noteList())
+	}
+	noRunNotice(t, told, "the run only started")
 	for _, want := range []string{"[Marshal] The run started", "the plan is approved", "2 tasks are queued", "No plan decision is waiting for the person"} {
 		if !strings.Contains(start, want) {
 			t.Fatalf("start notice lacks %q: %q", want, start)

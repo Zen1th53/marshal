@@ -4,15 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
-	"github.com/Zen1th53/marshal/internal/auth"
-	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/mcp"
-	"github.com/Zen1th53/marshal/internal/opencodecli"
-	"github.com/Zen1th53/marshal/internal/projectid"
-	"github.com/Zen1th53/marshal/internal/sessionmcp"
-	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -20,6 +11,18 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/mcp"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
+	"github.com/Zen1th53/marshal/internal/projectid"
+	"github.com/Zen1th53/marshal/internal/sessionmcp"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
+	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerenv"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 func marshalMCPBinary() string {
@@ -151,7 +154,11 @@ func configureCodexMCP(root string, args []string, role, taskID string) []string
 	return insertBeforeKickoff("codex", root, args, sessionmcp.CodexServerFlags(bin, serverArgs))
 }
 
-func configureClaudeMCP(dir *briefingDir, root string, args []string, role, taskID string) ([]string, error) {
+// configureClaudeMCP names the tool servers of a Claude that Marshal starts:
+// Marshal's own and, for the Marshal, the project's. Claude loads no others, so
+// neither the services of the owner's claude.ai account nor the owner's personal
+// servers, unless the owner turned them on for the Marshal chat.
+func configureClaudeMCP(dir *briefingDir, root string, args, env []string, role, taskID string) ([]string, []string, error) {
 	cfgPath := filepath.Join(dir.path, "claude_mcp.json")
 	server := map[string]any{
 		"command": marshalMCPBinary(),
@@ -160,18 +167,31 @@ func configureClaudeMCP(dir *briefingDir, root string, args []string, role, task
 	if dir.mcpToken != "" {
 		server["env"] = map[string]string{"MARSHAL_MCP_TOKEN": dir.mcpToken}
 	}
-	cfg := map[string]any{"mcpServers": map[string]any{"marshal": server}}
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	servers := map[string]any{"marshal": server}
+	only := role == "worker" || !settingscatalog.ClaudeChatServices()
+	if only && role != "worker" {
+		for name, own := range projectClaudeServers(root) {
+			servers[name] = own
+		}
+	}
+	data, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := os.WriteFile(cfgPath, data, 0o600); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Tool pre-approval precedes --mcp-config: that option is variadic and is
 	// terminated by the "--" insertBeforeKickoff appends after it.
-	flags := append(claudeMarshalToolAllowFlags(), "--mcp-config", cfgPath)
-	return insertBeforeKickoff("claude", root, args, flags), nil
+	flags := claudeMarshalToolAllowFlags()
+	if only {
+		if !slices.Contains(args, "--strict-mcp-config") {
+			flags = append(flags, "--strict-mcp-config")
+		}
+		env = append(env, workerenv.NoClaudeServices)
+	}
+	flags = append(flags, "--mcp-config", cfgPath)
+	return insertBeforeKickoff("claude", root, args, flags), env, nil
 }
 
 func configureOpenCodeMCP(dir *briefingDir, root string, env []string, role, taskID string) ([]string, error) {
@@ -241,13 +261,13 @@ func configureOpenCodeMCP(dir *briefingDir, root string, env []string, role, tas
 // token and proposal lease reach it), keeps it out of git, and removes it
 // with the session. A file the person already has is left untouched and the
 // session falls back to the shell-tool knowledge transport.
-func configureAntigravityMCP(dir *briefingDir, root string, args, env []string, role, taskID string) ([]string, []string, error) {
-	return configureAntigravityMCPFor(dir, root, args, env, role, taskID, role == "marshal")
-}
-
-// configureAntigravityMCPFor is configureAntigravityMCP for a launch that is
-// (marshalChat) or is not the Marshal chat, whatever MCP role it runs in.
-func configureAntigravityMCPFor(dir *briefingDir, root string, args, env []string, role, taskID string, marshalChat bool) ([]string, []string, error) {
+func configureAntigravityMCP(dir *briefingDir, root string, args, env []string, role, taskID string, marshalChat bool) ([]string, []string, error) {
+	if marshalChat {
+		// The host gives the Marshal its instructions and tools over agy's
+		// protocol (agyConversation), so nothing is written into the project.
+		dir.workspaceMCPAttached = true
+		return args, env, nil
+	}
 	note := antigravityShellMCPNote
 	// Workers keep their own sealed MCP binding; only the person-facing
 	// chats get the workspace file.
@@ -263,7 +283,7 @@ func configureAntigravityMCPFor(dir *briefingDir, root string, args, env []strin
 			dir.workspaceMCPAttached = true
 			note = antigravityWorkspaceMCPNote
 		}
-		args = configureAntigravitySessionSettings(root, dir.path, ours, marshalChat, args)
+		args = configureAntigravitySessionSettings(root, dir.path, ours, args)
 	}
 	if _, err := dir.add(note); err != nil {
 		return nil, nil, err
@@ -303,7 +323,7 @@ func configureMarshalMCPWith(provider, root string, args, env []string, dir *bri
 	if !nativeMarshalAuthority && role == "marshal" {
 		role = "session"
 	}
-	if role == "session" && provider != "antigravity" && provider != "agy" {
+	if role == "session" && (marshalChat || canonicalNeutralProvider(provider) != "agy") {
 		var err error
 		if dir == nil {
 			dir, err = newBriefingDir(root, provider)
@@ -364,7 +384,7 @@ func configureMarshalMCPWith(provider, root string, args, env []string, dir *bri
 		if !marshalChat && role != "worker" {
 			args = denyRootToClaudeSession(root, args)
 		}
-		args, err = configureClaudeMCP(dir, root, args, role, taskID)
+		args, env, err = configureClaudeMCP(dir, root, args, env, role, taskID)
 		if err != nil {
 			return nil, nil, dir, err
 		}
@@ -381,7 +401,7 @@ func configureMarshalMCPWith(provider, root string, args, env []string, dir *bri
 				return nil, nil, dir, err
 			}
 		}
-		args, env, err = configureAntigravityMCPFor(dir, root, args, env, role, taskID, marshalChat)
+		args, env, err = configureAntigravityMCP(dir, root, args, env, role, taskID, marshalChat)
 		if err != nil {
 			return nil, nil, dir, err
 		}
@@ -423,7 +443,6 @@ func marshalMCPProvider(provider string) string {
 	}
 	return provider
 }
-func cleanupMarshalMCP(dir *briefingDir) { dir.remove() }
 
 // bindMarshalMCPChildEnvironment runs only after the parent has minted this
 // native Marshal launch's private configuration. Providers may filter inherited
@@ -441,7 +460,7 @@ func bindMarshalMCPChildEnvironment(provider, root string, args, env []string, d
 		cfgPath := filepath.Join(dir.path, "claude_mcp.json")
 		data, err := os.ReadFile(cfgPath)
 		if os.IsNotExist(err) {
-			args, err = configureClaudeMCP(dir, root, args, "marshal", "")
+			args, env, err = configureClaudeMCP(dir, root, args, env, "marshal", "")
 			if err == nil {
 				data, err = os.ReadFile(cfgPath)
 			}
@@ -667,20 +686,19 @@ var antigravityMarshalAskCommands = []string{
 }
 
 // antigravitySessionSettings builds the session-only --settings JSON for an
-// agy Marshal launch (never saved by agy). It allows Marshal's own MCP tools
+// agy session of the owner's own (never saved by agy). It allows Marshal's own MCP tools
 // when Marshal's workspace MCP config is attached, allows reading Marshal's
 // own state/briefing paths so agy does not ask per-file access prompts, and
 // keeps remote-machine commands behind the owner's approval. Commands run as
-// root are denied in every agy session (marshal.AgyRootDenyRules). For the
-// Marshal chat (marshalChat) it also denies the files only MARSHAL's tools
-// read (marshalPrivateStatePaths) and sqlite3.
+// root are denied in every agy session (marshal.AgyRootDenyRules). The Marshal
+// itself runs in the host, whose guard keeps it from MARSHAL's private state.
 //
 // Every path rule is absolute. agy 1.5.10 turns read_file/write_file rules
 // into its terminal sandbox profile and refuses a relative one ("sandbox
 // configuration error: readonly .marshal/inbox/: non-absolute file path"),
 // which fails every shell command of the session; its file tools match the
 // absolute path anyway.
-func antigravitySessionSettings(root, briefingPath string, allowMCP, marshalChat bool) string {
+func antigravitySessionSettings(root, briefingPath string, allowMCP bool) string {
 	allow := make([]string, 0, 1+(len(antigravityMarshalReadableDirs)+len(marshalWritableDirs))*2)
 	seen := map[string]bool{}
 	addAllow := func(rule string) {
@@ -723,50 +741,13 @@ func antigravitySessionSettings(root, briefingPath string, allowMCP, marshalChat
 			}
 		}
 	}
-	permissions := map[string]any{
+	data, _ := json.Marshal(map[string]any{"permissions": map[string]any{
 		"allow": allow,
 		"ask":   antigravityMarshalAskCommands,
-	}
-	var deny []string
-	if marshalChat {
-		deny = antigravityMarshalStateDeny(roots)
-	}
-	permissions["deny"] = append(deny, marshal.AgyRootDenyRules()...)
-	data, _ := json.Marshal(map[string]any{"permissions": permissions})
+		"deny":  marshal.AgyRootDenyRules(),
+	}})
 	return string(data)
 }
-
-// antigravityMarshalStateDeny denies the agy Marshal chat MARSHAL's private
-// state: read_file and write_file on each private path under every form of
-// the project root, and sqlite3. agy evaluates deny first, applies the file
-// rules to its own file tools and, through its terminal sandbox, to every
-// shell command (verified against agy 1.5.10: `cat` and `sqlite3` of a denied
-// file fail with "Operation not permitted"; MCP servers are not sandboxed, so
-// MARSHAL's own tools still open the database). A file rule matches only that
-// exact file, so the database's -wal, -shm and -journal files are listed one
-// by one; a directory rule ends in "/". command(sqlite3) covers an agy with
-// its terminal sandbox switched off, where only the file tools are checked.
-func antigravityMarshalStateDeny(roots []string) []string {
-	var deny []string
-	for _, base := range roots {
-		for _, rel := range marshalPrivateStatePaths() {
-			p := filepath.ToSlash(filepath.Join(base, statepath.DirName, rel))
-			if strings.HasSuffix(rel, "/") {
-				p = strings.TrimRight(p, "/") + "/"
-			}
-			deny = append(deny, "read_file("+p+")", "write_file("+p+")")
-		}
-	}
-	if len(deny) == 0 {
-		return nil
-	}
-	return append(deny, antigravityMarshalDenyCommands...)
-}
-
-// antigravityMarshalDenyCommands are the commands the agy Marshal chat may
-// never run: sqlite3 reads MARSHAL's state database behind its tools, and
-// tmux reads or types into the owner's Board pane.
-var antigravityMarshalDenyCommands = []string{"command(sqlite3)", "command(tmux)"}
 
 func antigravityRootPaths(root string) []string {
 	if strings.TrimSpace(root) == "" {
@@ -788,17 +769,11 @@ func antigravityRootPaths(root string) []string {
 
 // configureAntigravitySessionSettings adds the session-only --settings JSON
 // unless the launch already carries the person's own --settings.
-func configureAntigravitySessionSettings(root, briefingPath string, allowMCP, marshalChat bool, args []string) []string {
+func configureAntigravitySessionSettings(root, briefingPath string, allowMCP bool, args []string) []string {
 	for _, arg := range args {
 		if arg == "--settings" || strings.HasPrefix(arg, "--settings=") {
 			return args
 		}
 	}
-	return insertBeforeKickoff("antigravity", root, args, []string{"--settings", antigravitySessionSettings(root, briefingPath, allowMCP, marshalChat)})
-}
-
-// allowMarshalToolsForAntigravity adds the session-only setting unless the
-// launch already carries the person's own --settings.
-func allowMarshalToolsForAntigravity(root string, args []string) []string {
-	return configureAntigravitySessionSettings(root, "", true, false, args)
+	return insertBeforeKickoff("antigravity", root, args, []string{"--settings", antigravitySessionSettings(root, briefingPath, allowMCP)})
 }

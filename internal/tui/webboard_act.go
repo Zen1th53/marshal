@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -84,6 +85,24 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) (result 
 		if !claimed.CompareAndSwap(false, true) {
 			return
 		}
+		if a.Kind == webboard.FirstUseRecheck {
+			f := webboard.FromBoard(w.webBoardFrame())
+			if a.Revision == "" || a.Revision != webboard.FirstUseBinding(f) || a.Card != webboard.CardID(f) {
+				done <- webActed{res: staleCard("Setup changed. Check the current Board.")}
+				return
+			}
+			go func() {
+				switch err := w.recheckFirstUse(ctx); err {
+				case nil:
+					done <- webActed{res: webboard.Result{Status: "done", Text: "Checked the programs on PATH."}}
+				case errFirstUseBusy:
+					done <- webActed{res: w.webBusyResult(err.Error())}
+				default:
+					done <- webActed{res: refused(err.Error())}
+				}
+			}()
+			return
+		}
 		if a.Kind == "cmd" && a.Command != nil && (a.Command.Op == "architecture/note.add" || a.Command.Op == "architecture/finding.status") {
 			go func() { done <- webActed{res: w.webArchitectureNote(a)} }()
 			return
@@ -100,10 +119,9 @@ func (w *Workspace) webBoardAct(ctx context.Context, a webboard.Action) (result 
 			go func() { done <- webActed{res: w.webTeamCommand(a)} }()
 			return
 		}
-		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" && webChoiceKey(a.Command.Key) {
-			// A model-and-effort choice is checked against what the
-			// provider's CLI offers, which asks that CLI: off the input
-			// loop, like the team actions.
+		if a.Kind == "cmd" && a.Command != nil && a.Command.Op == "settings/set" {
+			// Even an ordinary edit can wait for another writer to release
+			// the admission lock during the commit-time authority check.
 			go func() { done <- webActed{res: w.webSetting(a)} }()
 			return
 		}
@@ -196,7 +214,7 @@ func (w *Workspace) webAct(a webboard.Action) webActed {
 		return webActed{res: w.webSetting(a)}
 	}
 	res, started, seq := w.webActNow(a)
-	return webActed{res: res, started: started, output: started && a.Choice == "pause/continue", seq: seq}
+	return webActed{res: res, started: started, output: started && (a.Choice == "pause/continue" || strings.HasPrefix(a.Choice, "pause/check-")), seq: seq}
 }
 
 // webActNow runs a on the loop; started is set when the key started a
@@ -372,10 +390,13 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 		return refused("That action is not on the card. Refresh the page."), false, 0
 	}
 	if a.Choice == "pause/stop" {
-		if f.Paused.Kind != "safety" {
+		if f.Paused.Kind != "safety" && f.Paused.Kind != pauseRework {
 			return refused("Use Stop in the toolbar."), false, 0
 		}
 		if !a.Confirmed {
+			if f.Paused.Kind == pauseRework {
+				return refused("Confirm that you want to stop."), false, 0
+			}
 			return refused("Confirm the safety decision to stop at this limit."), false, 0
 		}
 	}
@@ -385,6 +406,12 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	z, ok := w.v2PauseNow(boardNow())
 	if !ok {
 		return staleCard("The paused card closed. Refresh the page."), false, 0
+	}
+	if f.Paused.Kind == pauseRework && (z.card.Kind != pauseRework || f.Paused.Revision != z.enter.binding) {
+		return staleCard("The rework pause changed. Refresh the page."), false, 0
+	}
+	if a.Choice == "pause/change" {
+		return webboard.Result{Status: "done", Text: "Tell the Marshal what to change."}, false, 0
 	}
 	if a.Choice == "pause/drop-task" {
 		shown := f.Paused.Actions[index]
@@ -416,16 +443,24 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if finalContinue && (z.cause != pauseFinalCheck || f.Paused.Binding != z.card.Binding) {
 		return staleCard("The final-check pause changed. Refresh the page."), false, 0
 	}
-	if a.Choice == "pause/continue" && (f.Paused.Binding != z.card.Binding || f.Paused.Revision != z.enter.binding) {
+	if strings.HasPrefix(a.Choice, "pause/check-") {
+		if z.cause != pauseFinalCheck || z.checkers[f.Paused.Actions[index].Key] == "" || f.Paused.Binding != z.card.Binding || f.Paused.Revision != z.enter.binding {
+			return staleCard("The final checker changed. Refresh the page."), false, 0
+		}
+		if err := w.marshalSession().busyErrorIfBusy("paused_enter"); err != nil {
+			return refusedErr(err), false, 0
+		}
+	}
+	if (a.Choice == "pause/continue" || a.Choice == "pause/keep") && (f.Paused.Binding != z.card.Binding || f.Paused.Revision != z.enter.binding) {
 		return staleCard("The paused card changed. Refresh the page."), false, 0
 	}
-	if a.Choice == "pause/continue" && z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady {
+	if a.Choice == "pause/continue" && z.card.Kind != pauseRework && z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady {
 		return webboard.Result{Status: "done", Text: "Tell the Marshal what to change."}, false, 0
 	}
 	if finalContinue && z.enter.action != marshal.PauseResume {
 		return refused(firstSet(z.enter.next, z.card.Cause)), false, 0
 	}
-	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait && (z.enter.action != marshal.PauseUsePlan || z.card.AmendedPlanReady) {
+	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait {
 		if err := w.marshalSession().busyErrorIfBusy("paused_enter"); err != nil {
 			return refusedErr(err), false, 0
 		}

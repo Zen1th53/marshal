@@ -95,7 +95,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		// Where Manual safeguards are required (the governed edition, a run
 		// bound to an approval process) the owner's order is not an
 		// approval: a contract change goes through the amend gate.
-		return "", errors.New("changing a task needs an amended plan in this edition: /marshal amend <reason>")
+		return "", errors.New(EditNeedsAmendedPlan)
 	}
 	if err := unfinishedMarshalOperation(run); err != nil {
 		return "", err
@@ -289,7 +289,12 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		return "", err
 	}
 	ctx = context.WithValue(ctx, ownerTaskEditKey{}, &event)
-	if _, err := s.applyAmendDraftBound(ctx, runID, "owner changed task "+taskID, combined, run.PlanVersion, true, rev); err != nil {
+	trial := &ownerEditTrial{}
+	if _, err := s.applyAmendDraftBound(context.WithValue(ctx, ownerEditTrialKey{}, trial), runID, "owner changed task "+taskID, combined, run.PlanVersion, true, rev); err != nil {
+		if word := checkFirstWord(ownerCheck); checkChanged && checkWordNotOnPath(word) && strings.Contains(err.Error(), planCheckNoCommand) {
+			// The first word is what the shell did not find: name it.
+			return "", fmt.Errorf("'%s' is not a command, so the check of %s was not changed. Give the check as a shell command", word, taskID)
+		}
 		return "", err
 	}
 	if approved {
@@ -298,11 +303,15 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 			return "", err
 		}
 	}
-	started := false
+	started, stopped := false, false
 	if checkChanged {
 		switch t.State {
 		case marshal.HandedIn, marshal.Accepted:
-			started = s.beginOwnerCheck(ctx, runID, taskID, ownerCheck)
+			if trial.stopped {
+				_, stopped = s.setOwnerCheck(ctx, runID, taskID, ownerCheck, marshal.OwnerCheckNotRun, marshal.CheckStoppedByOwner)
+			} else {
+				started = s.beginOwnerCheck(ctx, runID, taskID, ownerCheck)
+			}
 		}
 	}
 	if checkChanged && len(changed) == 1 {
@@ -313,6 +322,9 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		case marshal.HandedIn, marshal.Accepted:
 			if started {
 				return reply + "\nIts hand-in is kept as it is. Marshal is running this check on its result now and shows the outcome before the merge (/marshal merge " + taskID + "); the merge and the next build run it again.", nil
+			}
+			if stopped {
+				return reply + "\nIts hand-in is kept as it is. You stopped the check, so there is no result of it; the merge and the next build run it (/marshal merge " + taskID + ").", nil
 			}
 			return reply + "\nIts hand-in is kept as it is. The merge and the next build run this check (/marshal merge " + taskID + ").", nil
 		}

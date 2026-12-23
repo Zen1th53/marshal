@@ -1,0 +1,1093 @@
+// One instance per mounted thread. Call update(frame, {review, warning}) only
+// with ordered authoritative Board frames. update(null) disconnects. destroy()
+// retires the view. No queue or authority lives here.
+//
+// review = {card: frame.act.card, task, attemptId, details: DetailsReply} only when the
+// controller knows which task this selection reviews. Never infer it from prose.
+// For a delivery card it is {card, delivery: true, details} of the card's run.
+// warning = {reason, reading, suggestion} from the host guard, when available.
+// Without one its line names a core file that was changed outside Marshal.
+// Inject evGet(path), decide(choice, extra, label, shown) and optionally
+// work(capability, payload, trigger, shown). The latter must use newWorkRequest
+// and the existing preview/confirmation + receipt controller. Return the actual
+// Result or journal receipt (including confirm), not a preview or HTTP success.
+// Keep the promise open through receipt recovery. Return null only for
+// cancellation before dispatch. No automatic resubmission.
+//
+// mountNotify(menu) adds the "Notify me" switch. Optional
+// controller.reveal() brings the card's view to the front.
+export function createAttention(root, controller) {
+  const doc = root.ownerDocument;
+  let current;
+  // The frame identifies requests but does not date every kind. Count only
+  // the time this view has observed the same request in the queue.
+  const observed = new Map();
+  let ticker;
+  function clearWait() {
+    observed.clear();
+    if (ticker != null) clearInterval(ticker);
+    ticker = null;
+  }
+  let first, at = ""; // the card's own key, and the other waiting row in view
+  let move = null;    // steps from the row in view to another one
+  let ghost = null;   // the picture of a card that has just left
+  const notice = element("p", "ca-warning");
+  notice.setAttribute("role", "status");
+  const slot = element("div", "ca-slot");
+  // The place moves, not the card in it: a card can be drawn again while it
+  // rises, when its evidence arrives.
+  const place = element("div", "ca-place");
+  slot.append(place);
+  root.replaceChildren(notice, slot);
+  let rising, leaving;
+  place.addEventListener("animationend", e => { if (e.target === place) settle(); });
+  function rise() {
+    clearTimeout(rising);
+    place.setAttribute("data-enter", "");
+    rising = setTimeout(settle, 400); // Where nothing animates.
+  }
+  function settle() {
+    clearTimeout(rising);
+    place.removeAttribute("data-enter");
+  }
+
+  function element(tag, cls, text) {
+    const node = doc.createElement(tag);
+    node.className = cls;
+    if (text) node.textContent = text;
+    return node;
+  }
+
+  // A gone card leaves as a picture: the card itself, its buttons and its open
+  // question end at once, and the next card never waits for it.
+  function leave() {
+    const card = current?.card;
+    vanish();
+    if (!card?.isConnected || !card.offsetHeight || doc.hidden) return;
+    ghost = card.cloneNode(true);
+    ghost.className = "ca-face ca-ghost";
+    ghost.removeAttribute("tabindex");
+    ghost.setAttribute("aria-hidden", "true");
+    ghost.setAttribute("inert", "");
+    ghost.addEventListener("animationend", vanish);
+    leaving = setTimeout(vanish, 150);
+    slot.append(ghost);
+  }
+  function vanish() {
+    clearTimeout(leaving);
+    ghost?.remove();
+    ghost = null;
+  }
+
+  function update(frame, {review, warning} = {}, stepped = false) {
+    const projection = frame?.console;
+    if (projection) front = show;
+    const said = notice.textContent;
+    notice.textContent = projection?.mode === "manual" && warning?.reason && warning.reading && warning.suggestion
+      ? [warning.reason, warning.reading, warning.suggestion].join(" · ") : projection?.status?.coreCopyNotice || "";
+    if (notice.textContent !== said) current?.moved();
+    const attention = projection?.attention;
+    if (!attention) {
+      clearWait();
+      if (projection) arrived(doc, frame, null);
+      if (projection && current) leave();
+      else if (!projection) vanish();
+      current = move = null;
+      if (projection) first = "";
+      at = "";
+      place.replaceChildren();
+      return;
+    }
+    const primary = selection(frame, attention.kind, review, controller);
+    // Its words, evidence and tokens can change while it waits. Only its key
+    // makes it another card.
+    const fresh = !!primary.key && primary.key !== first;
+    arrived(doc, frame, frame.console.quietResult ? null : primary);
+    const rows = [primary.key, ...others(frame, attention, primary)];
+    // A new question behind a hand-in should be visible immediately.
+    // Only change the viewed row. Inspecting it still takes an owner click.
+    const incoming = ["owner", "inbox"].includes(attention.kind) && attention.resultId && rows.slice(1).find(line => {
+      const id = frame.inbox.open?.[frame.inbox.lines.indexOf(line)];
+      return !observed.has(line) && id && frame.act?.tokens?.["choice:card/open/" + id];
+    });
+    for (const key of observed.keys()) if (!rows.includes(key)) observed.delete(key);
+    for (const key of rows) if (key && !observed.has(key)) observed.set(key, performance.now());
+    if (ticker == null && typeof setInterval === "function") ticker = setInterval(() => current?.tick(), 1000);
+    // Another card takes the first place, and the view goes back to it.
+    if (first !== primary.key) at = "";
+    if (!at && incoming && (!current || current.idle())) at = incoming;
+    first = primary.key;
+    const row = at ? Math.max(0, rows.indexOf(at, 1)) : 0;
+    if (!row) at = "";
+    const model = rows[row] === unmatched ? restRow(frame) : row ? waitingRow(frame, at, controller) : primary;
+    const matched = rows[1] !== unmatched;
+    const count = rows.length < 2 ? null : matched ?
+      {text: rows.length + " wait for you · " + (row + 1) + " of " + rows.length, steps: true} :
+      {text: row ? "Back to the first card" : attention.remaining + 1 + " wait for you"};
+    move = step => {
+      const to = (row + step + rows.length) % rows.length;
+      at = to ? rows[to] : "";
+      update(frame, {review, warning}, true);
+    };
+    // A token rotation alone is not resolution. Keep the same editor, selection
+    // and scroll position. Invalidate a partially typed shortcut on rotation.
+    if (current && current.identity === model.identity) {
+      current.shown = rows[row];
+      current.refresh(frame, count, model);
+      return;
+    }
+    const inside = slot.contains(doc.activeElement);
+    if (current && !stepped && current.shown !== rows[row]) leave();
+    current = cardView(model, frame);
+    current.shown = rows[row];
+    current.refresh(frame, count, model);
+    if (fresh && !row && !doc.hidden) rise();
+    place.replaceChildren(current.card);
+    current.measure();
+    if (inside) current.card.focus({preventScroll: true});
+  }
+
+  function show() {
+    controller.reveal?.();
+    current?.card.focus();
+  }
+
+  function cardView(model, frame) {
+    const card = element("section", "ca-face ca-card");
+    if (model.compact) card.setAttribute("data-compact", "");
+    if (model.quiet) card.setAttribute("data-result", "");
+    card.tabIndex = 0;
+    card.setAttribute("aria-label", model.title);
+    const head = element("div", "ca-head");
+    const count = element("button", "ca-count");
+    count.type = "button";
+    count.onclick = () => { if (live() && go(1)) current.sign.focus(); };
+    const nav = element("div", "ca-pager");
+    nav.setAttribute("role", "group");
+    nav.setAttribute("aria-label", "What waits on you");
+    const [back, onward] = [["Previous", "‹", -1], ["Next", "›", 1]].map(([label, sign, step]) => {
+      const b = element("button", "", sign);
+      b.type = "button";
+      b.setAttribute("aria-label", label);
+      b.onclick = () => { if (live() && go(step)) current.nav(step).focus(); };
+      return b;
+    });
+    const wait = element("span", "ca-count ca-wait");
+    head.append(element("h2", "", model.title), wait, nav);
+    function tick() {
+      const since = observed.get(current?.shown);
+      const seconds = Math.floor((performance.now() - since) / 1000);
+      const label = !model.quiet && seconds >= 0 ? "Waiting here " +
+        (seconds < 60 ? seconds + " s" : Math.floor(seconds / 60) + " min") : "";
+      if (wait.textContent !== label) wait.textContent = label;
+    }
+    const facts = element("div", "ca-facts");
+    let told;
+    function tell(lines) {
+      told = lines.join("\n");
+      facts.replaceChildren(...lines.map(line => element("p", "", line)));
+    }
+    tell(model.lines);
+    if (model.lines.length) facts.tabIndex = 0;
+    // Long facts are cut to keep the answers in view, and a button says so.
+    const more = element("div", "ca-more");
+    const all = element("button", "", "Show all");
+    all.type = "button";
+    all.setAttribute("aria-expanded", "false");
+    let open = false;
+    all.onclick = () => {
+      open = !open;
+      all.setAttribute("aria-expanded", String(open));
+      all.textContent = open ? "Show less" : "Show all";
+      facts.className = open ? "ca-facts ca-open" : "ca-facts";
+      if (!open) measure();
+    };
+    function measure() {
+      const cut = facts.scrollHeight > facts.clientHeight + 1;
+      if (open || cut === !!more.firstChild) return;
+      more.replaceChildren(...(cut ? [all] : []));
+    }
+    const diff = element("div", "ca-diff");
+    const actions = element("div", "ca-actions");
+    const status = element("p", "ca-status");
+    status.setAttribute("role", "status");
+    card.append(head, facts, more, diff, actions, status);
+
+    let armed, pending, locked, refused, editor, page, loading, request = 0;
+    const drafts = new Map();
+    const readyAt = performance.now() + 400;
+    // An answer takes a press only when its button has stood still for half a
+    // second, the usual longest double-click. Keys name their answer and do
+    // not wait for this.
+    let steadyAt = readyAt, height;
+    const moved = () => { steadyAt = performance.now() + 500; };
+    // Whatever makes the card longer or shorter moves its answers too.
+    if (typeof ResizeObserver === "function") {
+      const sizes = new ResizeObserver(() => {
+        measure();
+        if (height !== undefined && height !== card.offsetHeight) moved();
+        height = card.offsetHeight;
+      });
+      sizes.observe(facts);
+      sizes.observe(card);
+    }
+    const live = () => current?.card === card && card.isConnected && !card.closest("[hidden], [inert]");
+    const message = text => { status.textContent = text; };
+    function disarm() {
+      if (armed) message("");
+      armed = null;
+    }
+    // go shows another waiting row. It answers nothing. A request on its way
+    // and a note being written keep their card.
+    function go(step) {
+      if (!nav.firstChild || pending) return false;
+      if (editor?.input?.value) {
+        message("Send or cancel your note first.");
+        return false;
+      }
+      disarm();
+      move(step);
+      return true;
+    }
+    function disableActions(value) {
+      for (const control of actions.children) {
+        if (control.tagName !== "BUTTON") continue;
+        if (value) control.setAttribute("aria-disabled", "true");
+        else control.removeAttribute("aria-disabled");
+      }
+    }
+    function refresh(next, remaining, updated) {
+      if (armed?.name && frame.act.tokens[armed.name] !== next.act.tokens[armed.name]) disarm();
+      // Same ordered action identities. Refresh expiring capability envelopes
+      // without replacing a draft or transferring an armed key to a new token.
+      model.actions.forEach((action, i) => {
+        const cap = updated.actions[i].cap;
+        if (cap && cap.token !== action.cap.token) {
+          disarm();
+          action.cap = cap;
+          action.run = updated.actions[i].run;
+        }
+      });
+      frame = next;
+      // The Board refused a click because the card's words had just moved, and
+      // did nothing. This card stays in its place, so it takes answers again.
+      if (refused !== undefined && refused !== next.act.card) {
+        refused = undefined;
+        locked = false;
+        disableActions(false);
+        message("The figures changed. Choose again.");
+      }
+      if (updated.lines.join("\n") !== told) {
+        tell(updated.lines);
+        measure();
+      }
+      tick();
+      count.textContent = remaining?.text || "";
+      const shown = !remaining ? [] : remaining.steps ? [back, count, onward] : [count];
+      if (nav.children.length !== shown.length) nav.replaceChildren(...shown);
+    }
+    function button(parent, label, run, primary = false) {
+      const b = element("button", primary ? "ca-primary" : "", label);
+      b.type = "button";
+      // The press counts, not its release: pressing can itself move the card.
+      let pressedAt = Infinity;
+      if (parent === actions) b.addEventListener("pointerdown", e => { pressedAt = e.timeStamp; });
+      b.onclick = e => {
+        if (!live() || !card.contains(b) || pending || locked) return;
+        // detail counts the clicks of a mouse or a finger. A key has none.
+        if (parent === actions && (e?.detail > 1 || e?.detail && pressedAt < steadyAt)) return;
+        disarm();
+        run(b);
+      };
+      parent.append(b);
+      return b;
+    }
+
+    // Only a new authoritative snapshot can replace this item. Even "done"
+    // can be an intermediate prompt, and a queued command may still fail.
+    async function send(action, trigger, extra = {}) {
+      if (!live() || pending || locked || loading || performance.now() < readyAt) return;
+      const shown = frame;
+      const token = shown.act?.tokens[action.name];
+      const label = trigger.textContent;
+      pending = true;
+      // An order is only prepared here: its confirmation opens under the card.
+      const progress = action.cap ? "Confirm below." : "Sending…";
+      trigger.textContent = progress;
+      disableActions(true);
+      message(progress);
+      current.sent = () => { trigger.textContent = "Sending…"; message("Sending…"); };
+      if (editor?.input) editor.input.readOnly = true;
+      if (editor?.pick) editor.pick.disabled = true;
+      let result;
+      try {
+        result = await action.run(shown, extra, trigger);
+      } catch {
+        // An interrupted transport says nothing about application.
+      }
+      if (current?.card !== card) return;
+      pending = false;
+      moved(); // The label and a closed question gave their room back.
+      current.sent = null;
+      if (locked) return;
+      trigger.textContent = label;
+      disableActions(false);
+      if (editor?.input) editor.input.readOnly = false;
+      if (editor?.pick) editor.pick.disabled = false;
+      if (result === null) { // Controller cancelled the preview before submission.
+        message("");
+        return;
+      }
+      if (result?.status === "refused" || result?.status === "stale") {
+        message(result.text || result.result || "Review the current card and try again.");
+        if (result.status === "stale") {
+          locked = true;
+          if (model.moving) refused = shown.act.card;
+          disableActions(true);
+          controller.refresh?.();
+        } else if (action.name && token === frame.act.tokens[action.name]) {
+          // The controller refreshes spent tokens. Never replay this one.
+          action.spent = token;
+        }
+        return;
+      }
+      if (result?.confirm && action.choice) {
+        action.spent = token;
+        openEditor(action, result.confirm);
+        return;
+      }
+      if (result?.status === "applied" || result?.status === "done") {
+        trigger.textContent = "Done";
+        trigger.className = "ca-done";
+        message(result.result || result.text || "Done.");
+        if (action.changes) message((result.result || result.text || "Sent to the Marshal.") + " Nothing is delivered until you choose Deliver.");
+        if (action.dismiss || action.changes || action.cap?.op === "run/plan.comment") {
+          drafts.clear();
+          editor = null;
+          drawActions();
+          actions.firstChild?.focus();
+          return;
+        }
+        // These only show something. The card still waits for its answer.
+        if (action.choice?.id === "inbox.inspect" || action.name === "choice:pause/details/") {
+          trigger.textContent = label;
+          trigger.className = "";
+          return;
+        }
+      } else {
+        const waiting = ["sent", "queued", "started", "applying"].includes(result?.status);
+        message(waiting ? "Waiting for the Board…" : "Outcome unknown. Check the Board before taking another action.");
+      }
+      locked = true;
+      disableActions(true);
+    }
+
+    function openEditor(action, confirm) {
+      disarm();
+      actions.replaceChildren();
+      moved();
+      const edit = action.choice?.id === "requirements.edit";
+      const back = action.cap?.op === "task/return";
+      const plan = action.cap?.op === "run/plan.comment";
+      const prompt = confirm ? confirm.prompt || confirm.label :
+        edit ? "New text" : plan ? "What should change in the plan?" :
+          action.changes ? "What should change before delivery?" : "What should change?";
+      message(prompt);
+      editor = {action, confirm};
+      let pick, input;
+      if (edit) {
+        pick = editor.pick = element("select", "");
+        pick.setAttribute("aria-label", "Requirement");
+        for (const line of model.editable) {
+          const option = element("option", "", [line.key, line.label].filter(Boolean).join(" · "));
+          option.value = line.key;
+          pick.append(option);
+        }
+        actions.append(pick);
+      }
+      if (!confirm || confirm.text) {
+        input = editor.input = element("textarea", "");
+        input.rows = plan ? 4 : 2;
+        input.placeholder = prompt;
+        input.setAttribute("aria-label", prompt);
+        if (action.changes) input.maxLength = (frame.act.sayMax || 2000) - notYet.length;
+        const key = () => pick ? pick.value : action.label + prompt;
+        function restore() {
+          const line = model.editable.find(l => l.key === pick?.value);
+          input.value = drafts.get(key()) ?? (line && line.text !== "—" ? line.text : "");
+        }
+        if (pick) pick.onchange = restore;
+        restore();
+        input.oninput = () => drafts.set(key(), input.value);
+        actions.append(input);
+      }
+      const submit = button(actions, confirm?.label || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
+        const text = input?.value || "";
+        if (action.changes && !text.trim()) {
+          message(prompt);
+          input.focus();
+          return;
+        }
+        submitAction(action, b, confirm ? {confirmed: true, text} :
+          edit ? {line: pick.value, text} : back ? {reason: text} : {text});
+      }, true);
+      button(actions, "Cancel", cancel);
+      (input || submit).focus();
+    }
+
+    function cancel() {
+      const action = editor.action;
+      if (editor.confirm && frame.act.tokens["choice:card/dismiss/"] && controller.dismiss) {
+        return send({dismiss: true, run: shown => controller.dismiss(shown)}, actions.lastChild);
+      }
+      editor = null;
+      message("");
+      drawActions();
+      action.button.focus();
+    }
+    function submitAction(action, b, extra) {
+      if (action.spent && action.spent === frame.act.tokens[action.name]) {
+        message("Waiting for a fresh Board action.");
+        return;
+      }
+      return send(action, b, extra);
+    }
+    function choose(action) {
+      if (loading || performance.now() < readyAt) return;
+      if (action.edit) openEditor(action);
+      else submitAction(action, action.button);
+    }
+    function drawActions() {
+      actions.replaceChildren();
+      moved();
+      // A hand-in is read first. Delivery stays the delivery card's main answer.
+      const look = model.diffs.length > 0 && !page;
+      if (look) button(actions, "Open diff", () => load(0, [model.diffs[0].id]), !model.delivery);
+      // In the place of Open diff, so that the answers keep theirs.
+      if (page) button(actions, "Close diff", closeDiff);
+      model.actions.forEach((action, i) => {
+        action.button = button(actions, action.label, () => choose(action), !i && (!look || model.delivery));
+        if (action.key && model.actions.filter(a => a.key === action.key).length === 1) {
+          const keys = action.key + (/^[1-9]$/.test(action.key) ? "" : " then Enter");
+          action.button.setAttribute("data-hint", "On the card, " + keys);
+        }
+      });
+    }
+
+    function closeDiff() {
+      request++;
+      loading = false;
+      page = null;
+      diff.replaceChildren();
+      message("");
+      drawActions();
+      actions.firstChild.focus();
+    }
+    // load shows one page of the diff of model.diffs[at]. history holds the
+    // pages before it, for the way back.
+    async function load(at, history, picked = false) {
+      const id = ++request;
+      loading = true;
+      const focus = card.contains(doc.activeElement);
+      diff.replaceChildren(element("p", "", "Loading diff…"));
+      page = history;
+      if (!editor) drawActions();
+      if (focus) card.focus();
+      let response;
+      try {
+        response = await controller.evGet("/api/details/page?id=" + encodeURIComponent(history.at(-1)));
+      } catch { /* handled below */ }
+      if (id !== request || current?.card !== card) return;
+      loading = false;
+      diff.replaceChildren();
+      moved();
+      if (response?.code === 409) {
+        locked = true;
+        disableActions(true);
+        message("The reviewed result changed. Review the updated card.");
+        controller.refresh?.();
+        return;
+      }
+      const pick = model.diffs.length > 1 ? taskPicker(at) : null;
+      if (model.diffNote) diff.append(element("p", "", model.diffNote));
+      const data = response?.d;
+      if (!response?.ok || typeof data?.text !== "string") {
+        diff.append(element("p", "", "Diff unavailable."));
+        button(diff, "Try again", () => load(at, history));
+        return;
+      }
+      if (data.note) diff.append(element("p", "", data.note));
+      let first;
+      if (data.text) first = drawFiles(data.text);
+      else if (!data.note) diff.append(element("p", "", "No diff was saved."));
+      if (history.length > 1) button(diff, "Previous files", () => load(at, history.slice(0, -1)));
+      if (data.next) button(diff, "Next files", () => load(at, history.concat(data.next)));
+      if (doc.activeElement === card) (picked && pick || first)?.focus();
+    }
+    function taskPicker(at) {
+      const pick = element("select", "ca-tasks");
+      pick.setAttribute("aria-label", "Task");
+      model.diffs.forEach((d, i) => {
+        const option = element("option", "", d.label);
+        option.value = String(i);
+        pick.append(option);
+      });
+      pick.value = String(at);
+      pick.onchange = () => {
+        if (!live() || pending || locked) {
+          pick.value = String(at);
+          return;
+        }
+        disarm();
+        load(Number(pick.value), [model.diffs[pick.value].id], true);
+      };
+      diff.append(pick);
+      return pick;
+    }
+    function drawFiles(text) {
+      const files = text.split(/\n(?=diff --git )/);
+      const picker = element("div", "ca-files");
+      picker.setAttribute("role", "group");
+      picker.setAttribute("aria-label", "Changed files");
+      const code = element("pre", "ca-code");
+      code.tabIndex = 0;
+      const rest = element("div", "ca-more");
+      const tabs = files.map((file, i) => {
+        const name = /^diff --git .* b\/(.+)/.exec(file)?.[1] || "File " + (i + 1);
+        const tab = button(picker, name, () => select(i));
+        const hunk = file.search(/^@@ /m);
+        if (hunk >= 0) {
+          const patch = file.slice(hunk);
+          const added = patch.match(/^\+/gm)?.length || 0;
+          const removed = patch.match(/^-/gm)?.length || 0;
+          tab.setAttribute("data-count", "+" + added + " −" + removed);
+          tab.setAttribute("aria-label", name + ", " + added + " added, " + removed + " removed");
+        }
+        return tab;
+      });
+      function select(i) {
+        tabs.forEach((tab, n) => tab.setAttribute("aria-pressed", String(i === n)));
+        code.setAttribute("aria-label", tabs[i].textContent);
+        code.replaceChildren();
+        // Bound the number of DOM nodes even for a multi-megabyte page.
+        const lines = files[i].split("\n");
+        const start = lines.findIndex(line => line.startsWith("@@ "));
+        const newFile = start >= 0 && lines[start].startsWith("@@ -0,0 ");
+        let next = 0, hunk = false;
+        (function draw() {
+          for (const end = Math.min(next + 2000, lines.length); next < end; next++) {
+            const line = lines[next];
+            const at = line.startsWith("@@");
+            if (at) hunk = true;
+            const cls = at || !hunk ? "ca-meta" : line.startsWith("+") ? "ca-add" : line.startsWith("-") ? "ca-del" : "";
+            const row = element("span", cls, line + "\n");
+            // Keep locations between hunks and meaningful metadata for
+            // renames, mode changes and binary files.
+            if (start >= 0 && next < start && /^(diff --git |index |--- |\+\+\+ |new file mode 100644$)/.test(line)) row.hidden = true;
+            if (newFile && next === start) row.hidden = true;
+            code.append(row);
+          }
+          rest.replaceChildren();
+          if (next < lines.length) button(rest, "Show more lines", () => { draw(); code.focus(); });
+        })();
+        code.scrollTop = 0;
+      }
+      select(0);
+      diff.append(picker, code, rest);
+      return tabs[0];
+    }
+
+    card.addEventListener("focusout", disarm);
+    card.onkeydown = e => {
+      if (e.defaultPrevented || !live()) return;
+      // Keep legacy document shortcuts out of this card, including during
+      // arming, loading and editing. Leave text entry and native file keys alone.
+      if (e.key === "Enter" || /^[yn1-9]$/.test(e.key)) e.stopPropagation();
+      if (e.key === "Enter" && actions.contains(e.target) && e.target.tagName === "BUTTON") e.preventDefault();
+      if (e.key === "Escape" && !pending && !locked && (editor || page || armed)) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (armed) disarm();
+        else if (editor) cancel();
+        else closeDiff();
+        return;
+      }
+      if (e.target === card && (e.key === "ArrowLeft" || e.key === "ArrowRight") && nav.firstChild &&
+          !e.isComposing && !e.metaKey && !e.altKey && !e.shiftKey && !e.ctrlKey) {
+        e.preventDefault();
+        e.stopPropagation();
+        if (go(e.key === "ArrowLeft" ? -1 : 1)) current.card.focus();
+        return;
+      }
+      if (e.target !== card || doc.activeElement !== card || e.repeat || e.isComposing || e.metaKey || e.altKey || e.shiftKey || e.ctrlKey ||
+          pending || locked || editor || loading || performance.now() < readyAt) {
+        disarm();
+        return;
+      }
+      const prior = armed;
+      disarm();
+      if (e.key === "Enter") {
+        e.preventDefault();
+        e.stopPropagation();
+        if (prior) choose(prior);
+        return;
+      }
+      const matches = model.actions.filter(a => a.key && a.key === e.key);
+      if (matches.length !== 1) return;
+      const action = matches[0];
+      e.preventDefault();
+      e.stopPropagation();
+      if (/^[1-9]$/.test(e.key)) choose(action);
+      else {
+        armed = action;
+        message("Enter to confirm “" + action.label + "”. Esc cancels.");
+      }
+    };
+    drawActions();
+    steadyAt = readyAt;
+    return {card, moved, tick, identity: model.identity, refresh, measure,
+      idle: () => !pending && !editor && !armed && !page, sign: count, nav: step => step < 0 ? back : onward};
+  }
+
+  return {update, sent() { current?.sent?.(); }, destroy() {
+    clearWait();
+    if (front === show) front = null;
+    current = move = null;
+    vanish();
+    settle();
+    root.replaceChildren();
+  }};
+}
+
+// ---- browser notices. They outlive a card and its mount, so that a new
+// chat, a reconnect or another project does not announce a card twice.
+
+const notifyKey = "marshal-board-notify";
+let front = null;  // shows the current card of the mounted view
+let seen = null;   // the card this page showed or announced last
+let note = null;   // the open notice
+let control = null; // the menu's switch
+
+function permission() {
+  return typeof Notification === "undefined" ? "" : Notification.permission;
+}
+function wanted() {
+  try { return localStorage.getItem(notifyKey) === "on"; } catch { return false; }
+}
+function want(on) {
+  try {
+    if (on) localStorage.setItem(notifyKey, "on");
+    else localStorage.removeItem(notifyKey);
+  } catch { /* Without storage it stays off. */ }
+}
+
+// Sound is an explicit opt-in. The browser and OS may still silence it.
+function enabled(kind) {
+  try {
+    const value = localStorage.getItem(notifyKey + "-" + kind);
+    return kind === "sound" ? value === "on" : value !== "off";
+  } catch { return kind !== "sound"; }
+}
+
+function mayNotify(doc, kind) {
+  return doc.hidden && wanted() && permission() === "granted" && enabled(kind);
+}
+
+// Activity notices never carry a task, command, link or error text.
+export function notifyActivity(kind, key, message) {
+  if (!mayNotify(document, kind)) return;
+  try {
+    const notice = new Notification("Marshal", {
+      body: message, tag: "marshal-" + kind + "-" + digest(key), silent: !enabled("sound")
+    });
+    notice.onclick = () => {
+      window.focus();
+      notice.close();
+      location.hash = "#activity";
+    };
+  } catch { /* Page notices are unavailable in some browsers. */ }
+}
+
+function closeNote() {
+  note?.close();
+  note = null;
+}
+
+// arrived follows every connected frame. A card that was on the screen, or
+// was announced, is not new.
+function arrived(doc, frame, model) {
+  if (note && (!doc.hidden || model?.key !== seen)) closeNote();
+  if (!model) {
+    seen = null;
+    return;
+  }
+  // An answered decision can still hold its place for a moment.
+  if (!model.key || model.key === seen) return;
+  seen = model.key;
+  if (!mayNotify(doc, "decision")) return;
+  const line = text => String(text || "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
+  const project = line(frame.top?.project), title = line(model.noticeTitle);
+  try {
+    const mine = note = new Notification((project ? project + ": " : "") + "Marshal waits for your answer", {
+      // A title is masked already. One with an address in it stays out.
+      body: /:\/\//.test(title) ? "" : Array.from(title).slice(0, 120).join(""),
+      // Two tabs of one Board show one notice.
+      tag: "marshal-" + digest(model.key), silent: !enabled("sound")
+    });
+    mine.onclick = () => {
+      window.focus();
+      mine.close();
+      if (note === mine) note = null;
+      if (front) front();
+      else location.hash = "#home";
+    };
+  } catch { /* Some mobile browsers have no page notices. */ }
+}
+
+// announce follows the frames while no card is on the page, as on the classic
+// Board. The card has the same key there, so it is announced once.
+export function announce(frame) {
+  if (!frame.console) return;
+  const attention = frame.console.attention;
+  arrived(document, frame, attention && !frame.console.quietResult ? selection(frame, attention.kind, null, {}) : null);
+}
+
+// A short name for the card. The key itself can hold the card's words.
+function digest(text) {
+  let h = 5381;
+  for (let i = 0; i < text.length; i++) h = (Math.imul(h, 33) ^ text.charCodeAt(i)) >>> 0;
+  return h.toString(36);
+}
+
+// mountNotify puts the switch above the menu's last entry. The browser is
+// asked only when the owner turns it on, and never again after a refusal.
+export function mountNotify(menu) {
+  if (!menu || !permission() || control?.parentNode === menu) return;
+  const doc = menu.ownerDocument;
+  control = doc.createElement("button");
+  control.type = "button";
+  control.className = "ca-notify";
+  control.setAttribute("role", "switch");
+  const options = menu.querySelector("#notice-options");
+  const switches = options?.querySelectorAll("[data-notice]") || [];
+  for (const button of switches) {
+    button.classList.add("ca-notify");
+    const kind = button.dataset.notice;
+    button.onclick = () => {
+      try { localStorage.setItem(notifyKey + "-" + kind, enabled(kind) ? "off" : "on"); }
+      catch { /* Keep the stored choice. */ }
+      sync();
+    };
+  }
+  let asking = false;
+  function sync() {
+    const active = wanted() && permission() === "granted";
+    if (options) options.hidden = !active;
+    for (const button of switches) button.setAttribute("aria-checked", String(enabled(button.dataset.notice)));
+    if (!active || !enabled("decision")) closeNote();
+    const blocked = permission() === "denied";
+    control.setAttribute("aria-checked", String(active));
+    if (blocked) control.setAttribute("aria-disabled", "true");
+    else control.removeAttribute("aria-disabled");
+    control.textContent = blocked ? "Notify me: blocked by the browser" : "Notify me";
+  }
+  control.onclick = async () => {
+    if (asking) return;
+    if (permission() === "denied") return sync();
+    if (permission() === "granted") {
+      want(!wanted());
+      return sync();
+    }
+    asking = true;
+    try {
+      if (await Notification.requestPermission() === "granted") want(true);
+    } catch { /* Not granted. */ } finally {
+      asking = false;
+      sync();
+    }
+  };
+  // Another tab, or the browser's own settings, can change it.
+  window.addEventListener("storage", sync);
+  doc.addEventListener("visibilitychange", sync);
+  sync();
+  menu.insertBefore(control, options || menu.lastElementChild);
+}
+
+// others lists the waiting rows behind the card, in the Board's order. The
+// Board names the card's own row when it has one. When the rows do not add up
+// to the Board's count, none of them is stepped to on its own: one row stands
+// for the rest, so that the count is still seen and leads somewhere.
+const unmatched = "\0rest";
+function others(f, attention, model) {
+  const rows = waitingRows(f, attention, model);
+  return rows.length || !(attention.remaining > 0) ? rows : [unmatched];
+}
+
+function waitingRows(f, attention, model) {
+  const rows = (f.inbox?.lines || []).slice(), beside = f.inbox?.beside || [];
+  // Cards without a line in the inbox come after those that have one.
+  const all = rows.concat(beside), left = attention.remaining - beside.length;
+  if (!(attention.remaining > 0) || left < 0 || new Set(all).size !== all.length || all.some(row => !row)) return [];
+  const selected = attention.kind === "decision" && f.inbox.selected;
+  if (selected && f.inbox.open?.includes(selected)) rows.splice(f.inbox.open.indexOf(selected), 1);
+  else if (attention.kind === "inbox") rows.shift();
+  else {
+    const said = [f.nowLine?.fromYou, model.noticeTitle, model.title, ...model.lines].filter(Boolean);
+    const own = rows.filter(row => said.some(text => row === text || row.endsWith(" " + text)));
+    if (own.length > 1) return [];
+    if (own.length) {
+      rows.splice(rows.indexOf(own[0]), 1);
+      // The Board can count the card beside its own row.
+      if (rows.length === left - 1) return rows.concat(beside);
+    }
+  }
+  return rows.length === left ? rows.concat(beside) : [];
+}
+
+// The terminal says what to type for the merge. Here it is a button, and
+// without the action the sentence stands without the instruction.
+function mergeOffer(f, words, runId, controller) {
+  const typed = / · say “merge ([^”]+)” in chat/.exec(words) || / · type \/marshal merge (\S+)$/.exec(words);
+  const task = (typed || /^(\S+) waits for your merge(?: ·|$)/.exec(words))?.[1];
+  const caps = task && controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
+    c.token && c.op === "manual/merge" && c.target.kind === "run" && c.taskId === task &&
+    c.runId === c.target.id && (!runId || c.runId === runId)) : [];
+  return {line: typed ? words.replace(typed[0], "") : words, task, cap: caps.length === 1 ? caps[0] : null};
+}
+
+// runOffer is the button for a step that is the owner's to order: a build, or after the
+// last merge the final check or the delivery. It is offered only when the Board offers
+// exactly that step.
+function runOffer(f, words, runId, controller) {
+  // A build that was stopped, or not started yet, waits for the owner's order. The
+  // words name the task; which task can be built is the Board's to say.
+  if (/\bready to build\b|\bbuild it again\b|\bbuild ended without a result\b/i.test(words)) {
+    const named = words.split(/[^\w.-]+/).map(w => w.replace(/\.$/, ""));
+    const offers = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
+      c.token && c.op === "manual/build" && c.target.kind === "run" && c.taskId && named.includes(c.taskId) &&
+      c.runId === c.target.id && (!runId || c.runId === runId)) : [];
+    return offers.length === 1 ? {cap: offers[0], label: /build was interrupted/i.test(words) ? "Continue" : "Build " + offers[0].taskId} : null;
+  }
+  const step = /^every task is merged: (run the final check|close the run to deliver it)/.exec(words)?.[1];
+  const op = step && (step.startsWith("run") ? "manual/check" : "manual/close");
+  const caps = op && controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
+    c.token && c.op === op && c.target.kind === "run" && c.runId === c.target.id && (!runId || c.runId === runId)) : [];
+  return caps.length === 1 ? {cap: caps[0], label: op === "manual/check" ? "Run the final check" : "Deliver the run"} : null;
+}
+
+// waitingRow is another row in the card's place: its words, and only the
+// actions the Board offers for exactly that row. The card's review evidence
+// and its answers belong to the card and are never shown here.
+function waitingRow(f, line, controller) {
+  const actions = [], offer = mergeOffer(f, line, "", controller);
+  const id = f.inbox.open?.[f.inbox.lines.indexOf(line)], name = "choice:card/open/" + id;
+  if (id && f.act?.tokens[name] && controller.openInbox) {
+    actions.push({name, label: "Inspect request", run: shown => controller.openInbox(id, shown)});
+  }
+  if (offer.cap) {
+    actions.push({cap: offer.cap, label: "Merge " + offer.task, edit: false,
+      run: (shown, payload, trigger) => controller.work(offer.cap, payload, trigger, shown)});
+  }
+  const title = "Also waiting on you", lines = [offer.line];
+  if (f.inbox.beside?.includes(line)) lines.push("Answer the first card. This one then takes its place.");
+  const identity = JSON.stringify(["row", f.act?.card, line,
+    actions.map(a => [a.name, a.label, a.cap && {...a.cap, token: undefined}])]);
+  return {identity, title, lines, editable: [], actions, diffs: []};
+}
+
+// restRow is all that waits when it cannot be told apart from the card.
+function restRow(f) {
+  const lines = [...new Set((f.inbox?.lines || []).filter(Boolean))];
+  lines.push("Answer the first card. The next one then takes its place.");
+  return {identity: JSON.stringify(["rest", f.act?.card, lines]), title: "Everything that waits on you",
+    lines, editable: [], actions: [], diffs: []};
+}
+
+// The words before a reason sent from a delivery card.
+const notYet = "Do not deliver this result yet. It needs changes first: ";
+
+// Project only the selected detail. In particular, a saved answer can still
+// occupy frame.decision while attention points elsewhere.
+function selection(f, kind, review, controller) {
+  const d = kind === "decision" && !f.decision?.answerPending ? f.decision : null;
+  const auto = f.console.mode === "auto";
+  const actions = [], lines = [];
+  const editable = (d?.lines || []).filter(l => l.key);
+  const tokens = f.act?.tokens || {};
+  const caps = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c => c.token) : [];
+  let title = "Waiting on you", diffs = [], diffNote = "", subject;
+
+  function work(cap, label, edit, key) {
+    actions.push({cap, label, edit, key: auto ? key : undefined,
+      run: (shown, payload, trigger) => controller.work(cap,
+        cap.approvalId ? {...payload, approvalId: cap.approvalId} : payload, trigger, shown)});
+  }
+  function offerHandIn(offer) {
+    const a = f.console.attention;
+    if (!offer.line.startsWith("Not reviewed:")) {
+      lines.push(offer.line);
+      if (offer.cap) work(offer.cap, "Merge " + offer.task, false);
+      return;
+    }
+    title = offer.line;
+    if (!a.runId || !a.attemptId || !a.taskId || !a.resultId) return;
+    for (const [op, label] of [["manual/review", "Review again"], ["manual/merge", "Merge without a review"], ["task/return", "Return"]]) {
+      const matches = caps.filter(c => c.op === op && c.runId === a.runId &&
+        (op === "task/return" ? c.target.kind === "task" && c.target.id === a.taskId :
+          c.target.kind === "run" && c.target.id === a.runId && c.taskId === a.taskId) &&
+        (op === "manual/merge" || c.attemptId === a.attemptId));
+      if (matches.length === 1) work(matches[0], label, op === "task/return");
+    }
+  }
+  if (d) {
+    title = d.title || title;
+    const question = d.kind === "ask" && d.title?.startsWith("Marshal asks · ") && d.lines?.[0];
+    const inTitle = question?.text && !question.label && !question.key && !question.note;
+    if (inTitle) title = question.text;
+    const helper = inTitle && d.summary === "your answer goes to the Marshal chat as your own message";
+    lines.push(helper ? "" : d.summary, d.corner, d.changedNote, d.selfApproval);
+    if (d.kind === "inbox" && d.choices?.length) lines.push("Use a button on this card. Typing yes or no does not answer it.");
+    for (const node of d.nodes || []) lines.push([node.name, node.sub, node.changed && "changed by this goal"].filter(Boolean).join(" · "));
+    for (const l of d.lines || []) {
+      if (inTitle && l === question) continue;
+      // This text names the Accept itself, and a note can bring its own dot.
+      lines.push([l.label === "After Accept" ? "" : l.label || l.key, l.text, l.note?.replace(/^·\s*/, "")].filter(Boolean).join(" · "));
+    }
+    if (d.plan) {
+      lines.push([d.plan.id, "version " + d.plan.version].join(" · "));
+      for (const task of d.plan.tasks || []) {
+        lines.push([task.id, task.title].join(" · "));
+        if (task.dependsOn?.length) lines.push("After " + task.dependsOn.join(", "));
+        if (task.files?.length) lines.push(task.files.join(", "));
+        for (const criterion of task.criteria || []) lines.push("Done when " + criterion);
+        lines.push(...(task.checks || []));
+      }
+    }
+    for (const c of d.choices || []) {
+      const name = "choice:" + c.id + "/" + (c.value || "");
+      const edit = c.id === "requirements.edit";
+      if (!controller.decide || !f.act?.card || !d.revision || !tokens[name] || c.local ||
+          c.id === "architecture.accept-without-diagram" || (edit && !editable.length)) continue;
+      const owner = c.id === "from-you.decide" || c.id === "setting-raise.decide";
+      const seen = d.kind === "finished" && c.id === "finished.seen";
+      const offer = d.kind === "limit-low" && c.id === "limit-low.continue";
+      const wait = d.kind === "limit-low" && c.id === "limit-low.wait";
+      if (c.id === "limit-low.continue" && (!offer || !c.value)) continue;
+      if (!owner && !inTitle && !seen && !offer && !wait && c.id !== "delivery.show" && !lines.some(Boolean)) continue;
+      // Only the Board names a continuation target. The click spends the
+      // exact choice token and waits for its receipt like any other decision.
+      const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value :
+        c.label.replace(/ in the Web Board$/, "");
+      let key;
+      if (owner && auto) key = c.value === "allow" ? "y" : ["deny", "defer", "keep"].includes(c.value) ? "n" : undefined;
+      if (d.kind === "ask" && /^[1-9]$/.test(c.key)) key = c.key;
+      actions.push({choice: c, label, key, name, edit,
+        run: (shown, extra) => controller.decide(c, extra, label, shown)});
+    }
+    const comment = caps.find(c => c.op === "run/plan.comment" && c.target.kind === "run");
+    if (d.plan && comment) work(comment, "Request plan edits", true);
+    // Merged work has no task to return, and the plan cannot be amended while
+    // delivery waits. The Marshal takes the reason and proposes the change.
+    // In Manual the reason goes to the chat like any other message.
+    const intake = d.kind === "delivery" && ["run/goal.intake", "run/chat.send"].map(op =>
+      caps.find(c => c.op === op && c.runId && c.runId === f.currentRunId)).find(Boolean);
+    if (intake) {
+      actions.push({cap: intake, label: "Ask for changes", edit: true, changes: true,
+        run: (shown, payload, trigger) => controller.work(intake, {text: notYet + payload.text.trim()}, trigger, shown)});
+    }
+  } else if (kind === "pause" && f.paused) {
+    const p = f.paused;
+    title = p.title || title;
+    lines.push(p.cause, p.resets, p.will, p.room, p.run);
+    for (const task of p.tasks || []) lines.push([task.title, task.progress, task.kept].filter(Boolean).join(" · "));
+    // Delegate pause confirmation (including safety stop) to its own controller.
+    if (!f.decision && controller.pause && controller.cardButtons) {
+      for (const b of controller.cardButtons(f)) {
+        const op = /^[1-4]$/.test(b.key) ? "check-" + b.key : {y: "continue", "⏎": "continue", w: "wait", d: "details", n: "accept-na", k: "drop-task", b: "keep", t: "change", x: "stop"}[b.key];
+        const name = "choice:pause/" + op + "/";
+        if (!op || !tokens[name]) continue;
+        const move = p.kind === "quota" && op === "continue" && /^move to (\S+)$/i.exec(b.label);
+        actions.push({name, label: move ? "Continue on " + move[1] : b.label, run: shown => controller.pause(b, shown)});
+      }
+      // The other way out of a refused final check: the Board's own Stop.
+      const stop = p.kind === "final_check" && p.actions?.some(a => a.key === "x") && caps.find(c => c.op === "run/stop");
+      if (stop) work(stop, "Stop", false);
+    }
+  } else if (kind === "approval") {
+    const a = (f.approvals || []).find(a => a.awaiting === "owner" && a.status === "requested" &&
+      (!a.expiresAt || Date.parse(a.expiresAt) > Date.parse(f.now)));
+    if (a) {
+      subject = a.id;
+      title = [a.taskId, "Approval"].filter(Boolean).join(" · ");
+      lines.push(a.reason, a.destination, a.command, a.waiting?.label, a.expiresAt);
+      const cap = caps.find(c => c.op === "task/approve-task" && c.approvalId === a.id && c.target.id === a.taskId);
+      if (cap) work(cap, "Approve", false);
+    }
+  } else if (kind === "inbox") {
+    subject = f.inbox?.open?.[0];
+    const offer = mergeOffer(f, f.inbox?.lines?.[0] || f.inbox?.next || "", f.console.attention.runId, controller);
+    offerHandIn(offer);
+    const name = "choice:card/open/" + subject;
+    if (subject && tokens[name] && controller.openInbox) {
+      actions.push({name, label: "Inspect request", run: shown => controller.openInbox(subject, shown)});
+    }
+  } else if (kind === "chat" || kind === "owner") {
+    const words = (kind === "chat" && f.nowLine?.chatPrompt || f.nowLine?.fromYou || f.waiting?.label || "")
+      // This page has no choice of the engine, so the command says where it is typed.
+      .replace("`/marshal model <name>` chooses one yourself", "type /marshal model <name> in the terminal to choose one yourself");
+    const offer = mergeOffer(f, words, f.console.attention.runId, controller);
+    offerHandIn(offer);
+    const step = runOffer(f, words, f.console.attention.runId, controller);
+    if (step) work(step.cap, step.label, false);
+  }
+
+  // An inspected request took the place of the card that was here.
+  const back = "choice:card/primary/";
+  if (f.inbox?.inspecting && tokens[back] && controller.openFirst) {
+    actions.push({name: back, label: "Back to the first card", run: shown => controller.openFirst(shown)});
+  }
+
+  // What makes it another card for a notice: not its tokens, its review or
+  // words that move while it waits, such as a title's "2 of 5".
+  const about = d ? [d.kind, d.binding, d.revision || title] :
+    kind === "pause" && f.paused ? [f.paused.kind, f.paused.binding || title] :
+    subject ? [subject] : lines.some(Boolean) ? lines : null;
+  const link = f.console.attention;
+  const handIn = link?.resultId && [link.runId, link.taskId, link.attemptId, link.resultId];
+  const request = d ? about : handIn || about;
+  const key = request && JSON.stringify([f.settingsActions?.projectId, kind, request]);
+
+  const noticeTitle = d?.title || title;
+  const details = review?.card && review.card === f.act?.card && review.details;
+  if (details && review.delivery && ["delivery", "finished"].includes(d?.kind) && controller.evGet) {
+    // Tasks of earlier runs carry their run's name before a slash.
+    diffs = (details.tasks || []).filter(t => t.state === "merged" && t.diffId && !t.task.includes("/"))
+      .map(t => ({id: t.diffId, label: [t.task, t.title].filter(Boolean).join(" · ")}));
+    if (diffs.length) diffNote = diffs.length > 1 ? "Each task's own changes, as handed in." : "The task's changes, as handed in.";
+  }
+  const task = details && review.task && details.tasks?.find(t => t.task === review.task);
+  if (task) {
+    if ((kind === "owner" || kind === "inbox") && !title.startsWith("Not reviewed:")) title = task.title || task.task;
+    lines.push([task.task, task.title === title ? "" : task.title, task.verdict].filter(Boolean).join(" · "),
+      ...(task.reasons || []), ...(task.checks || []), ...(task.limits || []));
+    if (controller.evGet && task.diffId) diffs = [{id: task.diffId, label: task.task}];
+    for (const c of caps) {
+      if (!details.run || c.runId !== details.run || c.target.kind !== "task" || c.target.id !== task.task ||
+          !review.attemptId || c.attemptId !== review.attemptId) continue;
+      if (c.op === "task/accept") work(c, "Accept task", false, "y");
+      if (c.op === "task/return" && !actions.some(a => a.cap === c)) work(c, "Return", true, "n");
+    }
+  }
+  // Room and countdowns move while the question about a used-up Codex account
+  // waits. They change in place, so that they never take a click away. Its
+  // revision and its answers name the account. The Board's card ID follows the
+  // words, so it moves with them.
+  const moving = d?.kind === "codex-account";
+  const identity = JSON.stringify([kind, f.console.quietResult, f.console.mode,
+    moving ? null : f.act?.card, subject, d?.revision, d?.binding,
+    d?.plan?.digest, title, moving ? null : lines, details?.scope, task?.result, diffs,
+    actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
+  return {identity, key, title, noticeTitle, moving, quiet: f.console.quietResult,
+    compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
+    lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
+}

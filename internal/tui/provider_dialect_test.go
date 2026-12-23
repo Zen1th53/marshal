@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
 
@@ -264,14 +265,26 @@ func TestProviderDialectRefusesBeforeLaunch(t *testing.T) {
 	log := installDialectDoubles(t)
 	_, ws, ctx := newControlWorkspace(t)
 	ws.terminal = &Terminal{isTerm: true}
-	before, _ := os.ReadFile(os.Getenv("MARSHAL_DIALECT_PROBES"))
-	for _, tc := range []struct {
+	cases := []struct {
 		provider string
 		args     []string
 	}{
 		{"codex", []string{"--model", "X", "mcp", "enable", "name"}}, {"claude", []string{"plugin", "get", "name"}},
 		{"opencode", []string{"mcp", "remove", "name"}}, {"antigravity", []string{"mcp", "get", "name"}},
-	} {
+	}
+	// NewWorkspace observes all four dialects, but the shared cache can
+	// clear midway through that pass. Refill any evicted entries before
+	// measuring refusals against known dialects.
+	for _, tc := range cases {
+		if !app.ObserveProviderDialect(ctx, tc.provider).Probed {
+			t.Fatalf("%s: fixture dialect was not probed", tc.provider)
+		}
+	}
+	before, err := os.ReadFile(os.Getenv("MARSHAL_DIALECT_PROBES"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range cases {
 		out, err := ws.runNativeAgent(ctx, tc.provider, tc.args)
 		if err == nil || !strings.Contains(err.Error(), "UNSUPPORTED") {
 			t.Fatalf("%s: %s %v", tc.provider, out, err)
@@ -280,7 +293,10 @@ func TestProviderDialectRefusesBeforeLaunch(t *testing.T) {
 			t.Fatalf("operation launched: %q %v", data, err)
 		}
 	}
-	after, _ := os.ReadFile(os.Getenv("MARSHAL_DIALECT_PROBES"))
+	after, err := os.ReadFile(os.Getenv("MARSHAL_DIALECT_PROBES"))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if string(before) != string(after) {
 		t.Fatal("unsupported operation started even a probe process")
 	}
@@ -291,11 +307,9 @@ func TestProviderDialectRefusesBeforeLaunch(t *testing.T) {
 	}
 }
 
-func TestProviderDialectAliasesTerminalAndBatch(t *testing.T) {
+func TestProviderDialectAliasesInBatch(t *testing.T) {
 	sweepWorkEnvironment(t)
-	log := installDialectDoubles(t)
-	_, ws, ctx := acceptanceWorkspace(t)
-	ws.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
+	installDialectDoubles(t)
 	for _, tc := range []struct {
 		provider   string
 		args, want []string
@@ -305,18 +319,7 @@ func TestProviderDialectAliasesTerminalAndBatch(t *testing.T) {
 		{"opencode", []string{"auth", "list"}, []string{"providers", "list"}},
 		{"antigravity", []string{"plugins", "remove", "Name"}, []string{"plugin", "uninstall", "Name"}},
 	} {
-		requestArgs := append([]string(nil), tc.args...)
-		if destructive, _ := isDestructiveNativeSubcommand(tc.provider, requestArgs); destructive {
-			requestArgs = append(requestArgs, "--confirm")
-		}
-		if _, err := ws.runNativeAgent(ctx, tc.provider, requestArgs); err != nil {
-			t.Fatal(err)
-		}
-		data, err := os.ReadFile(log)
 		want := strings.Join(tc.want, "\n") + "\n"
-		if err != nil || !strings.HasSuffix(string(data), want) {
-			t.Fatalf("native %s: %q %v", tc.provider, data, err)
-		}
 		// All batch builders use the same application normalization. Claude,
 		// OpenCode and agy slash management remain terminal-only wrappers.
 		normalized := app.NormalizeProviderArgs(tc.provider, tc.args)
@@ -331,7 +334,7 @@ func TestProviderDialectAliasesTerminalAndBatch(t *testing.T) {
 			t.Fatalf("batch double: %s %v", out, err)
 		}
 		if tc.provider == "codex" {
-			if _, err := runGovernedCodexCmd(ctx, requestArgs); err != nil {
+			if _, err := runGovernedCodexCmd(t.Context(), append(slices.Clone(tc.args), "--confirm")); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -343,17 +346,12 @@ func TestProviderDialectPTY(t *testing.T) {
 	sweepWorkEnvironment(t)
 	log := installDialectDoubles(t)
 	root := initProject(t, bin)
-	seedNativeInventory(t, root, map[string]string{"codex": "codex-session", "claude": "session-id", "opencode": "opencode-session", "antigravity": "conversation-id"})
-	for _, tc := range []struct{ line, exit, argv string }{
-		{"/codex fork --last", "Codex exited.", "codex\nfork\ncodex-session\n"},
-		{"/claude resume session-id", "Claude exited.", "claude\n--resume\nsession-id\n"},
-		{"/opencode fork --last", "OpenCode exited.", "opencode\n--session\nopencode-session\n--fork\n"},
-		{"/agy resume conversation-id", "Antigravity exited.", "agy\n--conversation\nconversation-id\n"},
-		{"/codex cli mcp enable name", "UNSUPPORTED", ""},
-		{"/codex cli exec fork --last", "terminal-only", ""},
-		{"/claude cli plugin get name", "UNSUPPORTED", ""},
-		{"/opencode cli mcp remove name", "UNSUPPORTED", ""},
-		{"/agy cli mcp get name", "UNSUPPORTED", ""},
+	for _, tc := range []struct{ line, want string }{
+		{"/codex cli mcp enable name", "UNSUPPORTED"},
+		{"/codex cli exec fork --last", "terminal-only"},
+		{"/claude cli plugin get name", "UNSUPPORTED"},
+		{"/opencode cli mcp remove name", "UNSUPPORTED"},
+		{"/agy cli mcp get name", "UNSUPPORTED"},
 	} {
 		t.Run(tc.line, func(t *testing.T) {
 			s := startFrozenTUIInProject(t, 50, 200, bin, root, "tui")
@@ -361,17 +359,9 @@ func TestProviderDialectPTY(t *testing.T) {
 			s.send(tc.line)
 			s.send("\x1b")
 			s.send("\r")
-			s.mustSee(tc.exit)
-			if tc.argv != "" {
-				s.mustSee("DIALECT-RAN")
-			}
-			data, err := os.ReadFile(log)
-			if tc.argv == "" {
-				if !os.IsNotExist(err) {
-					t.Fatalf("unsupported started process: %q %v", data, err)
-				}
-			} else if err != nil || !strings.HasPrefix(string(data), strings.SplitN(tc.argv, "\n", 2)[0]+"\n") || !strings.HasSuffix(string(data), strings.SplitN(tc.argv, "\n", 2)[1]) {
-				t.Fatalf("argv=%q want=%q err=%v\n%s", data, tc.argv, err, tail(s.output(), 5000))
+			s.mustSee(tc.want)
+			if data, err := os.ReadFile(log); !os.IsNotExist(err) {
+				t.Fatalf("unsupported started process: %q %v", data, err)
 			}
 			s.sendLine("/status")
 			s.mustSee("Run:")
@@ -381,7 +371,6 @@ func TestProviderDialectPTY(t *testing.T) {
 
 func TestUnknownDialectChatOpeningOmitsQualificationLabel(t *testing.T) {
 	sweepWorkEnvironment(t)
-	t.Setenv("TMUX", "")
 	for _, provider := range []string{"codex", "claude"} {
 		path := filepath.Join(os.Getenv("PATH"), provider)
 		if err := os.WriteFile(path, []byte(roleCLI("999.0.0")+"exit 0\n"), 0700); err != nil {
@@ -391,6 +380,7 @@ func TestUnknownDialectChatOpeningOmitsQualificationLabel(t *testing.T) {
 			_, ws, _ := acceptanceWorkspace(t)
 			checkRoleFixture(t, ws, provider, "999.0.0")
 			ws.terminal = &Terminal{isTerm: true, out: io.Discard, inFd: -1, outFd: -1}
+			drawnChats(t, ws)
 			out, err := ws.runNativeAgent(context.Background(), provider, nil, brief...)
 			if err != nil || out == "" || strings.Contains(out, "UNKNOWN — unqualified pass-through") {
 				t.Fatalf("%s opening: %s (%v)", provider, out, err)

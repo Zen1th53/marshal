@@ -77,7 +77,6 @@ func render(r Report) []byte {
 	row("Platform", fmt.Sprintf("%s/%s", r.Env.OS, r.Env.Arch))
 	row("WSL", yesNo(r.Env.WSL))
 	row("Go", r.Env.GoVersion)
-	row("tmux", orValue(r.Env.TmuxVersion, "not found"))
 	row("Terminal", r.Env.TermProgram)
 	row("Telemetry", r.Settings.Telemetry)
 	row("Update check", r.Settings.UpdateCheck)
@@ -185,7 +184,8 @@ var ErrNoReportBlock = errors.New("the file has no intact marshal-report block")
 
 // ParseReport reads the JSON block of a rendered (and possibly edited)
 // report. Unknown fields are rejected, so an edit cannot smuggle data into
-// what an outbound action reads.
+// what an outbound action reads. The tmux version that reports of earlier
+// versions name is accepted and dropped.
 func ParseReport(data []byte) (Report, error) {
 	text := strings.ReplaceAll(string(data), "\r\n", "\n")
 	start := strings.LastIndex(text, jsonFenceOpen)
@@ -199,10 +199,18 @@ func ParseReport(data []byte) (Report, error) {
 	}
 	decoder := json.NewDecoder(strings.NewReader(body[:end]))
 	decoder.DisallowUnknownFields()
-	var r Report
-	if err := decoder.Decode(&r); err != nil {
+	var stored struct {
+		Report
+		Env struct {
+			Environment
+			TmuxVersion json.RawMessage `json:"tmux_version"`
+		} `json:"environment"`
+	}
+	if err := decoder.Decode(&stored); err != nil {
 		return Report{}, fmt.Errorf("%w: %v", ErrNoReportBlock, err)
 	}
+	r := stored.Report
+	r.Env = stored.Env.Environment
 	if r.Schema != ReportSchema || !ValidReportID(r.ID) {
 		return Report{}, fmt.Errorf("%w: unexpected schema or id", ErrNoReportBlock)
 	}

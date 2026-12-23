@@ -22,7 +22,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -260,7 +262,7 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	var args []string
 	switch m.Provider {
 	case "claude":
-		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--restricted"}
+		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--restricted", "--strict-mcp-config"}
 		if reviewDir != "" {
 			readPages := "Read(/" + filepath.ToSlash(reviewDir) + "/*.txt)"
 			args = append(args, "--add-dir="+reviewDir, "--allowedTools", readPages)
@@ -290,6 +292,7 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		// permission denied"; the folders the prompt names are added to
 		// its workspace, as for Claude.
 		args = append(args, agyAddDirArgs(outsideArgs)...)
+		args = append(args, driver.AgyRootDenyArgs()...)
 		if reviewDir != "" {
 			args = append(args, "--add-dir", reviewDir)
 		}
@@ -367,6 +370,17 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	}
 	startedAt := time.Now().UTC()
 	cmd.Env = append(append(os.Environ(), launchEnv...), workerenv.NoBytecode)
+	if m.Provider == "claude" {
+		cmd.Env = append(cmd.Env, workerenv.NoClaudeServices)
+	}
+	if m.Provider == "opencode" {
+		// The plan agent still runs a command that the owner's own rules allow.
+		env, err := opencodecli.DenyRootCommandsEnv(cmd.Env)
+		if err != nil {
+			return err
+		}
+		cmd.Env = env
+	}
 	var codexHome string
 	if m.Provider == "codex" {
 		home, err := providerspec.Must("codex").StateDirIn(providerspec.EnvSlice(cmd.Env), m.Dir)
@@ -386,11 +400,6 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		return err
 	}
 	defer cleanup()
-	releaseParent, err := processgroup.WrapParent(cmd, true)
-	if err != nil {
-		return err
-	}
-	defer releaseParent()
 	if m.beforeReviewLaunch != nil {
 		if err := m.beforeReviewLaunch(ctx); err != nil {
 			return err
@@ -405,7 +414,8 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 			return &ProviderDisabledError{Provider: m.Provider}
 		}
 	}
-	data, err := cmd.Output()
+	// A session of its own keeps the provider away from the Board's terminal.
+	data, err := processgroup.SessionOutput(cmd)
 	m.boundary = ""
 	if m.Provider == "codex" {
 		own, commands := codexDiagnostics(data)
@@ -651,7 +661,11 @@ func (m *MarshalCLI) Draft(ctx context.Context, goal string) (MarshalDraft, erro
 			}
 		}
 	}
-	return m.draftWithWorker(ctx, goal, "", choice)
+	draft, err := m.draftWithWorker(ctx, goal, "", choice)
+	if err == nil {
+		keepOwnerOnlyModels(&draft, goal)
+	}
+	return draft, err
 }
 
 func (m *MarshalCLI) draftWithWorker(ctx context.Context, goal, planningContext string, choice *marshal.WorkerChoice) (MarshalDraft, error) {
@@ -1231,6 +1245,9 @@ func (m *MarshalCLI) Verify(ctx context.Context, run marshal.Run, head string, s
 	return err
 }
 
+// droppedTasksInstruction keeps work the owner withdrew out of the final check.
+const droppedTasksInstruction = "The owner dropped the tasks listed in DroppedTasks from this run. Their work is not part of the result. Do not require it or report it as missing, even where Goal mentions it. "
+
 func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head string, session verification.Session) (marshal.VerifierEvidence, error) {
 	// The verifier starts clean: a CLI that already holds a conversation
 	// is not a fresh session, and its evidence says so.
@@ -1246,13 +1263,18 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 	}
 	sum := sha256.Sum256(input)
 	record.InputDigest = "sha256:" + hex.EncodeToString(sum[:])
-	instruction := marshalRuntimeProofInstruction(session) + "Perform independent pre-delivery verification of the current integration tree. The target branch intentionally remains unchanged until this verification passes and the runtime applies close authorization. Verify the committed task artifacts and all goal constraints on those artifacts; do not require the subsequent delivery or closed state to have happened already. For a goal that names worker effort, use the runtime-verified Session.worker_start_efforts for recorded settings on integrated tasks. Treat absent settings as unknown and do not fail solely because a setting is absent. Compare HEAD with the supplied commit, review task changes against their criteria, and return JSON with head, verdict (pass or fail), and findings. Fail if evidence is insufficient: "
+	instruction := marshalRuntimeProofInstruction(session) + notRunChecksInstruction(session) + "Perform independent pre-delivery verification of the current integration tree. The target branch intentionally remains unchanged until this verification passes and the runtime applies close authorization. Verify the committed task artifacts and all goal constraints on those artifacts; do not require the subsequent delivery or closed state to have happened already. For a goal that names worker effort, use the runtime-verified Session.worker_start_efforts for recorded settings on integrated tasks. Treat absent settings as unknown and do not fail solely because a setting is absent. Compare HEAD with the supplied commit, review task changes against their criteria, and return JSON with head, verdict (pass or fail), and findings. Fail if evidence is insufficient: "
+	if slices.ContainsFunc(run.Tasks, func(t marshal.Task) bool { return marshal.TaskDropped(run, t) }) {
+		instruction += droppedTasksInstruction
+	}
 	parts, err := m.finalMaterial(ctx, instruction, string(input), marshalVerifySchema, head, run.BaseCommit, session.RuntimeProof)
 	if err != nil {
 		return record, err
 	}
 	defer parts.close()
 	var refusal error
+	refused := &finalCheckRefusedError{head: head}
+	clear := m.boundary == ""
 	for i := range parts.prompts {
 		var verdict finalVerdict
 		if err := parts.turn(ctx, m, i, &verdict); err != nil {
@@ -1263,6 +1285,8 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 		}
 		record.Findings = append(record.Findings, verdict.Findings...)
 		if verdict.Head != head || verdict.Verdict != "pass" {
+			clear = clear && verdict.Head == head && verdict.Verdict == "fail"
+			refused.findings = append(refused.findings, verdict.Findings...)
 			if refusal == nil {
 				record.Commit, record.Verdict = verdict.Head, verdict.Verdict
 				refusal = fmt.Errorf("independent verification refused commit %s: verdict=%q findings=%v", head, verdict.Verdict, verdict.Findings)
@@ -1276,18 +1300,35 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 	}
 	if refusal == nil {
 		record.Verdict = "pass"
+	} else if clear {
+		refused.text = refusal.Error()
+		refusal = refused
 	}
 	return record, refusal
 }
 
 func verifierInput(run marshal.Run, head string, session verification.Session) ([]byte, error) {
+	// A dropped task is no part of the result. Only its ID and title stay,
+	// because the goal's own text can still name the work.
+	tasks, dropped := run.Tasks, []string(nil)
+	if slices.ContainsFunc(run.Tasks, func(t marshal.Task) bool { return marshal.TaskDropped(run, t) }) {
+		tasks = nil
+		for _, t := range run.Tasks {
+			if marshal.TaskDropped(run, t) {
+				dropped = append(dropped, t.PlanTaskID+": "+t.Title)
+			} else {
+				tasks = append(tasks, t)
+			}
+		}
+	}
 	return json.Marshal(struct {
-		Stage   string
-		Head    string
-		Goal    string
-		Tasks   []marshal.Task
-		Session verification.Session
-	}{"pre_delivery", head, run.GoalBinding, run.Tasks, session})
+		Stage        string
+		Head         string
+		Goal         string
+		Tasks        []marshal.Task
+		DroppedTasks []string `json:",omitempty"`
+		Session      verification.Session
+	}{"pre_delivery", head, run.GoalBinding, tasks, dropped, session})
 }
 
 func verifierInputDigest(run marshal.Run, head string, session verification.Session) string {

@@ -5,11 +5,13 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/plan"
+	"github.com/Zen1th53/marshal/internal/workerterminal"
 	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
@@ -42,12 +44,15 @@ func (r *Runtime) marshalGovernedRun(s *MarshalService) driver.GovernedRunner {
 		// The worker launch below serves this approved task; code evidence
 		// receipts are recorded with it and scoped to its approved paths.
 		ctx = withCodeEvidenceTask(ctx, s, req.RunID, req.Task, req.Brief)
-		// The Board follows this attempt's heartbeats: a governed worker has
-		// no tmux window to show it is alive.
+		// The Board follows this attempt's heartbeats. It is registered here,
+		// not by the task driver, because only this run sees them.
 		ctx, untrack := r.trackWorker(ctx, req.RunID, req.Task.PlanTaskID, req.Task.Worker)
 		defer untrack()
+		started := time.Now()
 		if run.Process05Bound {
-			return r.marshalProcess05Run(s)(ctx, req)
+			records, err := r.marshalProcess05Run(s)(ctx, req)
+			r.saveGovernedOutput(s, req, started, r.evidenceOutput(context.WithoutCancel(ctx), run, req.Task.PlanTaskID, started))
+			return records, err
 		}
 		head := ""
 		sourceWorktree := ""
@@ -76,10 +81,15 @@ func (r *Runtime) marshalGovernedRun(s *MarshalService) driver.GovernedRunner {
 			if _, err := r.ImportTasks(ctx, []model.Task{{ID: id, Title: req.Brief, Status: model.TaskReady, Risk: model.R1, BaseCommit: &base}}); err != nil {
 				return nil, err
 			}
+			// The worker's folder is named after this task: a take-over opens it.
+			if err := workerterminal.ReportIdentity(ctx, workerterminal.Identity{CanonicalTaskID: id}); err != nil {
+				return nil, err
+			}
 			result, err := r.Run(worktree.WithTaskReplay(ctx, id, req.Replay), RunRequest{TaskID: id, AgentID: agentID, Adapter: req.Task.Worker, Model: req.Model, NetworkRequired: true})
 			if err != nil {
 				return nil, err
 			}
+			r.saveGovernedOutput(s, req, started, r.artifactOutput(result))
 			if result.Status != "success" || result.ExitStatus != 0 || result.Isolation.Level != model.IsolationBwrap {
 				if cause := result.interruption; cause != 0 {
 					return nil, cause

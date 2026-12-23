@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 // collectV2Flow fills the top bar, the NOW line, Plan, Lanes, Tasks, Inbox, Activity and the Marshal steps of the Board v2 view model. A field left at its zero
@@ -35,6 +37,8 @@ func (w *Workspace) collectV2Flow(b *vm.Board, in flowIn) string {
 		}
 	}
 	b.Plan = flowPlan(in)
+	settleStages(in, b.Plan.Stages)
+	b.Plan.Goal = runGoalText(in)
 	b.Lanes = flowLanes(in)
 	earlier := in.otherManualRuns()
 	hasReviewWait := func(run marshal.Run) bool {
@@ -54,6 +58,12 @@ func (w *Workspace) collectV2Flow(b *vm.Board, in flowIn) string {
 			in.reviewProviders = w.runtime.ReviewProviderOptions(w.workers.context())
 		}
 	}
+	b.CurrentRunID = ""
+	// A drafting placeholder can already have an ID before it has a run.
+	if in.hasRun && in.panel != nil && in.panel.run.State != "" && !in.v.board.Stale &&
+		in.panel.RunID == in.v.board.Run.ID && (!in.lastRun || in.panel.run.State == marshal.Closed) {
+		b.CurrentRunID = vm.DisplayRunID(in.panel.RunID)
+	}
 	b.Tasks = flowTasks(in)
 	ids := make([]string, 0, len(earlier))
 	for _, saved := range earlier {
@@ -65,6 +75,7 @@ func (w *Workspace) collectV2Flow(b *vm.Board, in flowIn) string {
 		other := flowIn{now: in.now, hasRun: true, run: p.run, panel: p, manual: marshal.ManualSafeguardsOptional, reviewProviders: in.reviewProviders}
 		other.v.board = p.Board
 		other.v.manualMerges = p.manualMerges
+		other.v.cutOffs, other.v.failedBuilds = p.cutOffs, p.failedBuilds
 		tasks := flowTasks(other)
 		if in.scopesManualRuns() {
 			b.EarlierRuns = append(b.EarlierRuns, vm.RunTasks{ID: p.RunID, Tasks: tasks})
@@ -125,7 +136,8 @@ func (w *Workspace) flowInputs() flowIn {
 	v.board.Inbox, v.finalization = w.runBoardInbox(p, in.now)
 	v.gates = w.ownerGates(p)
 	v.ask, v.req, v.change, v.next = w.currentAsk(), w.currentReq(), w.currentChange(), w.currentNext()
-	v.guard, _, _, _ = w.guardPaint()
+	// Flow uses only the alert identity and its immutable opening time.
+	v.guard = w.guardAlertNow()
 	in.v = v
 	in.archPending = w.architectureAcceptPending()
 	if !in.archPending {
@@ -179,6 +191,12 @@ func (w *Workspace) flowInputs() flowIn {
 			}
 		}
 	}
+	if v.req != nil && !in.hasRun && (in.planning || in.goalGiven) {
+		// What this goal needs is still open: an architecture or a plan
+		// accepted for an earlier goal moves no stage of this one.
+		in.planning = false
+		in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: 1, Now: "the requirements card is ready for you", OwnerTurn: true}}
+	}
 	if in.archRev == 0 {
 		// The review is not read yet: the pending revision still names
 		// the Accept the owner is asked for.
@@ -190,27 +208,27 @@ func (w *Workspace) flowInputs() flowIn {
 	in.notes = w.foldedNotes()
 	in.steps, in.lastCall, in.stepsProvider = w.stepsLog().snapshot()
 	w.chat.mu.Lock()
-	in.chatProvider, in.chatModel = w.chat.provider, w.chat.model
+	in.chatProvider = w.chat.provider
 	w.chat.mu.Unlock()
+	in.chatModel, _ = w.v2LiveChat().runs()
 	in.stepsModel = marshalModelLabel(firstSet(in.chatProvider, in.stepsProvider), in.chatModel)
 	in.marshalProvider = firstSet(in.chatProvider, p.Provider, in.stepsProvider)
-	// The NOW line names the Marshal as the top bar does. In a tmux chat
-	// w.chat (the in-process chat) is empty, so read the same source as
-	// the top bar's Marshal segment: the live chat window and its probe.
+	// The NOW line names the Marshal as the top bar does: from the live
+	// chat and its probe.
 	mi := w.v2MarshalModelIn(in.now)
 	if prov := mi.marshalProvider(); prov != "" {
 		in.marshalProvider, in.marshalModel = prov, mi.marshalModelLabel(prov)
 		in.stepsModel = marshalModelLabel(prov, in.marshalModel)
 	}
-	in.chatBlocked, in.chatWaiting = w.chatDecisions()
+	in.chatWaiting = w.chatDecisions()
 	in.chatAsked = w.boardChatAsked()
 	in.ownerGoalSent = w.ownerGoalSent(in)
 	in.chatPrompt, in.chatSetup = w.terminalChatPromptKind()
-	in.chatStartup = w.chatStartupStatus()
 	in.milestone = w.timedMilestone(in)
 	w.applyManualFlow(&in)
 	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)
 	in.draftRejected = w.draftRejectedNow()
+	in.signInExpired = w.signInExpiredNow()
 	if in.fixingPlan() {
 		if line, _ := planningContextLine(in.draftRejected.reason); line != "" {
 			in.plannerError = firstNonEmpty(in.plannerError, in.draftRejected.reason)
@@ -244,6 +262,7 @@ func (w *Workspace) flowInputs() flowIn {
 			in.v.board.Inbox = inbox
 		}
 	}
+	w.settleRunState(&in)
 	if manualUnverifiedDelivery(in.run) && w.runtime != nil {
 		in.deliveryNotice = app.ManualDeliveryNotice(w.workers.context(), w.store, w.runtime.ProjectID(), in.panel.RunID, in.run)
 	}
@@ -337,15 +356,7 @@ func (w *Workspace) timedMilestone(in flowIn) *planningMark {
 }
 
 // boardChatAsked is shared by the status collector and card/key selection.
-func (w *Workspace) boardChatAsked() bool {
-	w.tmuxMu.Lock()
-	asked := false
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil && a.paneID != "" {
-		asked = chatAskedNow(a.paneID)
-	}
-	w.tmuxMu.Unlock()
-	return asked || w.nativeChatAsked()
-}
+func (w *Workspace) boardChatAsked() bool { return w.nativeChatAsked() }
 
 // ownerGoalSent reports whether, with a closed run on the Board, the owner's
 // own message (typed in the Marshal chat after the close) is the turn the
@@ -367,11 +378,16 @@ func (w *Workspace) ownerGoalSent(in flowIn) bool {
 	if closed.IsZero() {
 		return false
 	}
-	w.tmuxMu.Lock()
-	pane := ""
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
-		pane = a.paneID
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	if !w.chat.turnRunning || !w.chat.turnOwner {
+		return false
 	}
-	w.tmuxMu.Unlock()
-	return pane != "" && ownerTurnRunning(pane, closed)
+	// A /marshal command is not the owner's message to the planner.
+	for _, e := range slices.Backward(w.chat.view.Entries()) {
+		if e.Role == chat.You {
+			return e.At.After(closed) && !typedMarshalCommand(strings.TrimSpace(e.Text))
+		}
+	}
+	return false
 }

@@ -5,14 +5,15 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"testing"
+	"time"
+
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/store"
-	"testing"
-	"time"
 )
 
 // The fixture accepts the exact current inventory through the real separate
@@ -68,7 +69,7 @@ func acceptedWorkerContext(t *testing.T, r *app.Runtime, base context.Context) c
 	if err := r.Store().SetMCPProposalState(ctx, r.ProjectID(), req.SourceOccurrence, "applying", "protected fixture effect"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := r.Store().CommitMCPProjectContractDecision(ctx, req, true, audience, now, model.Event{ID: "extra-contract-accepted", ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: now, Data: map[string]any{"source_occurrence": req.SourceOccurrence}}); err != nil {
+	if _, err := r.Store().CommitMCPProjectContractDecision(ctx, req, true, audience, now, model.Event{ID: "extra-contract-accepted", ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: now, Data: map[string]any{"kind": req.Kind, "object": req.Object, "scope": req.Scope, "allow": true, "source": "marshal", "source_occurrence": req.SourceOccurrence}}); err != nil {
 		t.Fatal(err)
 	}
 	return ctx

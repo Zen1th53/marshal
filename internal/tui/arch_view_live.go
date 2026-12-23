@@ -14,7 +14,7 @@ import (
 // archRefreshEvery is how often the architecture review's state is read
 // again while the Board is on screen: the open view paints from that read,
 // never from a read per frame.
-var archRefreshEvery = 2 * time.Second
+var archRefreshEvery = newInterval(2 * time.Second)
 
 // archViewSource is everything the Architecture view reads and acts through.
 type archViewSource interface {
@@ -140,10 +140,10 @@ func (w *Workspace) followArch(ctx context.Context) {
 	var changes boardChanges
 	read := true
 	for {
-		if read || w.boardVisible() && (changes.changed(ctx, w.store) || w.archView.Load() || w.workRunning()) {
+		if read || w.boardVisible() && (changes.changed(ctx, w.store) || w.archView.Load() || w.workRunning() || w.reviewRecoveryDue()) {
 			w.refreshArch(ctx)
 		}
-		t := time.NewTimer(archRefreshEvery)
+		t := time.NewTimer(archRefreshEvery.get())
 		select {
 		case <-ctx.Done():
 			t.Stop()

@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -32,6 +33,41 @@ type PreferenceChange struct {
 }
 
 var preferencesMu sync.Mutex
+
+// ReadClaudeLimitsKey lets the owner stop the Claude limit read that uses
+// their sign-in.
+const ReadClaudeLimitsKey = "read-claude-limits"
+
+const readClaudeLimitsHelp = "on: Marshal uses your Claude sign-in to ask Anthropic how much of your limits is left. " +
+	"This read does nothing else, and Marshal never shows or logs the token. " +
+	"off: Marshal does not make this read; it shows the limits Claude Code itself reports, or none."
+
+// ClaudeLimitsReadAllowed reports whether the owner lets Marshal read the
+// Claude limits with their sign-in. It is on until they turn it off. A saved
+// choice that cannot be read counts as off, so a damaged file never undoes it.
+func ClaudeLimitsReadAllowed() bool {
+	path, err := PreferencesPath()
+	if err != nil {
+		return false
+	}
+	p, err := ReadPreferences(path)
+	return err == nil && Preference(p, ReadClaudeLimitsKey) == "on"
+}
+
+// ClaudeChatServicesKey lets the owner bring their claude.ai services and
+// personal tool servers into the Marshal chat.
+const ClaudeChatServicesKey = "claude-chat-services"
+
+const claudeChatServicesHelp = "on: when Claude is the Marshal, its chat also loads the services connected to your claude.ai account and your personal tool servers. Their tools can use hundreds of thousands of tokens in one turn. " +
+	"off: it has only Marshal's own tools and the servers in the project's .mcp.json. " +
+	"Your own /claude conversations always load yours; workers and reviewers never do."
+
+// ClaudeChatServicesApplies says when a change takes effect.
+const ClaudeChatServicesApplies = "when the Marshal chat next starts"
+
+// ClaudeChatServices reports whether the owner turned them on. A choice that
+// cannot be read counts as off.
+func ClaudeChatServices() bool { return UserPreference(ClaudeChatServicesKey) == "on" }
 
 func PreferencesPath() (string, error) {
 	dir, err := os.UserConfigDir()
@@ -61,8 +97,12 @@ func preferenceDefault(key string) (string, bool) {
 	switch key {
 	case "update-check", "thermal-enabled", "notifications", "session-import":
 		return "on", true
+	case ReadClaudeLimitsKey:
+		return "on", true
 	case "web-auto-open":
 		// The browser opens on launch only when the owner turns this on.
+		return "off", true
+	case ClaudeChatServicesKey:
 		return "off", true
 	case "memory-channel":
 		return "auto", true
@@ -76,8 +116,17 @@ func preferenceDefault(key string) (string, bool) {
 		return "85", true
 	case "thermal-window":
 		return "30", true
+	case ConsolePreferenceKey:
+		data, _ := json.Marshal(DefaultConsolePreference())
+		return string(data), true
 	case CrashReportsKey:
 		return CrashReportsAsk, true
+	case ClaudeAdapterKey:
+		return claudeAdapterDefault, true
+	case CodexAdapterKey:
+		return codexAdapterDefault, true
+	case ClaudeAdapterUpdatesKey, CodexAdapterUpdatesKey:
+		return AdapterUpdatesRegistry, true
 	}
 	if strings.HasPrefix(key, codexHomeChoicePrefix) {
 		// One on/off record per Codex home; the one that is on is the choice
@@ -105,6 +154,9 @@ func ApplyPreference(path, key, value, actor string, expected int64) (Preference
 }
 
 func applyPreferenceRecord(path, key, value, actor string, expected int64, p Preferences) (Preferences, error) {
+	if key == ConsolePreferenceKey && actor != "owner" {
+		return p, errors.New("only the owner can save console preferences")
+	}
 	preferencesMu.Lock()
 	defer preferencesMu.Unlock()
 
@@ -137,7 +189,34 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 	if actor == "" {
 		return p, fmt.Errorf("missing actor")
 	}
-	if key == "memory-channel" {
+	if (key == ReadClaudeLimitsKey || key == ClaudeChatServicesKey) && actor != "owner" {
+		return p, fmt.Errorf("%s is the owner's choice: /marshal settings %s on|off", key, key)
+	}
+	adapterValues := AdapterValues(key)
+	if adapterValues != nil && actor != "owner" {
+		return p, fmt.Errorf("%s is the owner's choice: /marshal settings %s %s", key, key, strings.Join(adapterValues, "|"))
+	}
+	if key == ConsolePreferenceKey && value == ConsolePreferenceReset {
+		if _, err := ConsolePreferenceFor(current); err != nil {
+			if err := keepDamagedConsole(path, current); err != nil {
+				return p, err
+			}
+		}
+		value = def
+	} else if key == ConsolePreferenceKey {
+		if _, err := ConsolePreferenceFor(current); err != nil {
+			return p, err
+		}
+		c, err := decodeConsolePreference(value)
+		if err != nil {
+			return p, err
+		}
+		data, err := json.Marshal(c)
+		if err != nil {
+			return p, err
+		}
+		value = string(data)
+	} else if key == "memory-channel" {
 		if !strings.Contains("|auto|off|system-prompt|project-doc|prompt|developer-instructions|marshal-dir|", "|"+value+"|") {
 			return p, fmt.Errorf("invalid memory channel")
 		}
@@ -145,9 +224,13 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 		if value != CrashReportsAsk && value != CrashReportsAlways && value != CrashReportsNever {
 			return p, fmt.Errorf("%s needs %s|%s|%s", key, CrashReportsAlways, CrashReportsNever, CrashReportsAsk)
 		}
+	} else if adapterValues != nil {
+		if !slices.Contains(adapterValues, value) {
+			return p, fmt.Errorf("%s needs %s", key, strings.Join(adapterValues, "|"))
+		}
 	} else if key == "display-theme" {
 		if value != "default" && value != "no-color" && value != "monochrome" && value != "high-contrast" && value != "light" {
-			return p, fmt.Errorf("invalid display theme")
+			return p, fmt.Errorf("display-theme needs default|light|monochrome|high-contrast|no-color")
 		}
 	} else if def == "on" || def == "off" {
 		if value != "on" && value != "off" {
@@ -234,7 +317,8 @@ func UserPreference(key string) string {
 
 func UserRows(p Preferences, getenv func(string) string) []Row {
 	out := []Row{}
-	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey, CodexHomeKey} {
+	keys := []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey, ReadClaudeLimitsKey, ClaudeChatServicesKey, CodexHomeKey}
+	for _, key := range append(keys, AdapterKeys()...) {
 		raw := Preference(p, key)
 		eff, source := raw, "user default"
 		if _, ok := p.Values[key]; ok {
@@ -260,6 +344,21 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 				eff, source = "off", "launch environment"
 			}
 		}
+		if key == ReadClaudeLimitsKey {
+			help, applies = readClaudeLimitsHelp, "within a few seconds"
+			if raw != "on" {
+				eff = "off"
+			}
+			if getenv("MARSHAL_NO_USAGE_PROBES") != "" {
+				eff, source = "off", "launch environment"
+			}
+		}
+		if key == ClaudeChatServicesKey {
+			help, applies = claudeChatServicesHelp, ClaudeChatServicesApplies
+		}
+		if AdapterValues(key) != nil {
+			help, applies = adapterHelp(key), AdapterApplies
+		}
 		if key == CodexHomeKey {
 			help, applies = CodexHomeHelp, "next Codex launch"
 			raw, eff, source = CodexHomePreference(p), CodexHomePreference(p), "user default"
@@ -275,9 +374,15 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 		if key == "thermal-window" {
 			units = "seconds"
 		}
-		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: applies, Help: help})
+		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: applies, Help: help, OwnerOnly: key == ReadClaudeLimitsKey || key == ClaudeChatServicesKey || AdapterValues(key) != nil})
 	}
 	return out
+}
+
+// UpdateChecksOff reports whether the environment of this launch forbids looking
+// for new versions.
+func UpdateChecksOff(getenv func(string) string) bool {
+	return updateOptOut(getenv("MARSHAL_NO_UPDATE_CHECK"))
 }
 
 func updateOptOut(v string) bool {

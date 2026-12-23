@@ -8,12 +8,19 @@ import (
 // maxPopupRows bounds the completion list so it never crowds out the workspace.
 const maxPopupRows = 8
 
+// completionName is the width of the name column.
+const completionName = 14
+
 // renderCompletionPopup draws the candidate list as rows of the current frame.
 //
 // It returns lines, not terminal output. The screen model places them, so
 // opening, cycling and closing the popup all repaint in place and never add to
 // scrollback — which is what pressing Tab repeatedly used to do.
 func renderCompletionPopup(matches []string, selected int, th *Theme, cols int, descriptions ...map[string]string) []string {
+	return completionWindow(matches, selected, max(0, selected-maxPopupRows+1), th, cols, descriptions...)
+}
+
+func completionWindow(matches []string, selected, start int, th *Theme, cols int, descriptions ...map[string]string) []string {
 	if len(matches) == 0 {
 		return nil
 	}
@@ -21,11 +28,6 @@ func renderCompletionPopup(matches []string, selected int, th *Theme, cols int, 
 		th = NewTheme(ThemeDefault, true, true)
 	}
 
-	// Window the list around the selection so a long list stays navigable.
-	start := 0
-	if selected >= maxPopupRows {
-		start = selected - maxPopupRows + 1
-	}
 	end := start + maxPopupRows
 	if end > len(matches) {
 		end = len(matches)
@@ -39,11 +41,11 @@ func renderCompletionPopup(matches []string, selected int, th *Theme, cols int, 
 	}
 	widest := 0
 	for _, m := range matches[start:end] {
-		if l := VisibleLen(m) + VisibleLen(description(m)) + 2; l > widest {
+		if l := max(completionName, VisibleLen(m)) + VisibleLen(description(m)) + 2; l > widest {
 			widest = l
 		}
 	}
-	boxWidth := widest + 6
+	boxWidth := widest + 3
 	if boxWidth > cols-4 {
 		boxWidth = cols - 4
 	}
@@ -60,7 +62,7 @@ func renderCompletionPopup(matches []string, selected int, th *Theme, cols int, 
 		label := matches[i]
 		desc := description(label)
 
-		row := fmt.Sprintf(" %s %s", PadCell(label, 14), th.Colorize(th.Muted, desc))
+		row := fmt.Sprintf(" %s %s", PadCell(label, max(completionName, VisibleLen(label))), th.Colorize(th.Muted, desc))
 		row = PadCell(row, inner)
 		if i == selected {
 			row = th.Colorize(th.Reverse, row)
@@ -83,6 +85,14 @@ func renderCompletionPopup(matches []string, selected int, th *Theme, cols int, 
 func describeCompletion(candidate string) string {
 	if !strings.HasPrefix(candidate, "/") {
 		return ""
+	}
+	switch candidate {
+	case "/?":
+		return "List actions and commands"
+	case "/agents":
+		candidate = "/roster" // the same command
+	case "/agy", "/antigravity":
+		return "Open a conversation of your own with Antigravity"
 	}
 	for _, cap := range GlobalRegistry.All() {
 		surface := strings.TrimSpace(cap.TUISurface)

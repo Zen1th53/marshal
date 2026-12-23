@@ -180,6 +180,10 @@ func (MarshalExecute) Name() string { return "marshal/execute" }
 type MarshalResume struct {
 	StalledTask    string `json:",omitempty"`
 	StalledAttempt int    `json:",omitempty"`
+	// ByItself marks a resume no key or click of the owner started. The host
+	// runs it without the owner's authority, whoever sends it. The retry of a
+	// stalled task is always one.
+	ByItself bool `json:",omitempty"`
 }
 
 func (MarshalResume) operation()   {}
@@ -244,8 +248,15 @@ type DecisionResult struct {
 	Version          int64
 }
 
+// ChatSend hands a message to an agent. Without a Launch it goes to the
+// conversation Session of the host, which keeps it under TurnID until the agent
+// has it. Owner is then not used.
 type ChatSend struct {
 	Launch, Owner, Provider, Session, TurnID, Text string
+	// Attachments are the IDs of pictures that were stored for the conversation,
+	// joined with commas. It is one string so commands remain comparable for
+	// replay checks.
+	Attachments string `json:",omitempty"`
 }
 
 func (ChatSend) operation()   {}
@@ -253,6 +264,9 @@ func (ChatSend) Name() string { return "chat/send" }
 
 // ChatDecide binds an owner answer to the retained provider launch and prompt.
 // Input stays a string so commands remain comparable for replay checks.
+// Without a Launch it answers a request in the conversation Session of the host:
+// AskID is the ID of the recorded decision, and the answers to questions are in
+// Message, as a JSON list.
 type ChatDecide struct {
 	Launch, Owner, Provider, Session             string
 	AskID, AskProvider, ToolName, Input, Summary string
@@ -372,6 +386,10 @@ type Receipt struct {
 	RequestID, TargetID string
 	Revision            int64
 	State               ReceiptState
+
+	// Session is the private result of a session operation. A receipt can be
+	// read without the operator credential, so it never leaves the process.
+	Session *SessionOutcome `json:"-"`
 }
 type Cursor struct {
 	HostEpoch string

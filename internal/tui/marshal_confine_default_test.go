@@ -26,7 +26,7 @@ func TestDefaultCodexMarshalChatUsesScopedWorkspaceWrite(t *testing.T) {
 		defer dir.remove()
 		want := []string{
 			"--sandbox", "workspace-write", "--cd", statepath.Path(root, "marshal"),
-			"-c", `approval_policy="never"`, "-c", fmt.Sprintf(
+			"-c", fmt.Sprintf(
 				`sandbox_workspace_write={writable_roots=[%q],exclude_tmpdir_env_var=true,exclude_slash_tmp=true,network_access=false}`,
 				statepath.Path(root, "proposals")),
 		}

@@ -47,7 +47,7 @@ func TestDefaultEditionWorkersMayRunBuildAndTestCommands(t *testing.T) {
 	defer func(old func() []string) { workerCacheDirs = old }(workerCacheDirs)
 	workerCacheDirs = func() []string { return []string{cache} }
 	codex := Codex("codex").Args(req)
-	if j := slices.Index(codex, "--add-dir"); j < 0 || codex[j+1] != cache || !slices.Contains(codex, "workspace-write") || codex[len(codex)-1] != req.Brief {
+	if j := slices.Index(codex, "--add-dir"); !slices.Contains(codex, "tools.update_plan.enabled=true") || j < 0 || codex[j+1] != cache || !slices.Contains(codex, "workspace-write") || codex[len(codex)-1] != req.Brief {
 		t.Fatalf("Codex worker args = %q", codex)
 	}
 }

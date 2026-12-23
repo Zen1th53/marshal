@@ -39,19 +39,25 @@ func TestReaper_EscalationToSigkill(t *testing.T) {
 	ctx := context.Background()
 
 	// Launch a python process that explicitly ignores SIGTERM
-	cmd := exec.Command("python3", "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); time.sleep(10)")
+	cmd := exec.Command("python3", "-c", "import signal, time; signal.signal(signal.SIGTERM, signal.SIG_IGN); print('ready', flush=True); time.sleep(10)")
 	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	ready, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := cmd.Start(); err != nil {
 		t.Fatalf("failed to start python process: %v", err)
 	}
 
 	reaper.Register("run-reap-2", "task-stubborn", cmd)
 
-	// Allow python to start and register SIG_IGN
-	time.Sleep(150 * time.Millisecond)
+	// Python ignores the signal only once it has started.
+	if _, err := ready.Read(make([]byte, 16)); err != nil {
+		t.Fatalf("python did not start: %v", err)
+	}
 
 	// Terminate with short grace period -> must escalate to SIGKILL
-	err := reaper.TerminateProcess(ctx, "run-reap-2", "task-stubborn", 300*time.Millisecond)
+	err = reaper.TerminateProcess(ctx, "run-reap-2", "task-stubborn", 300*time.Millisecond)
 	if err == nil {
 		t.Fatalf("expected error indicating SIGKILL escalation, got nil")
 	}

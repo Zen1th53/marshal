@@ -1,0 +1,16 @@
+{
+  "Mode": "auto",
+  "Run": "needs-you",
+  "Attention": {
+    "Kind": "decision",
+    "Remaining": 1
+  },
+  "Status": {
+    "Tasks": null,
+    "ContextPct": null,
+    "Tokens": null,
+    "LimitsStale": false,
+    "ThermalGuard": false,
+    "CoreCopyNotice": "CAPABILITIES.yaml was changed outside Marshal; Marshal uses its own copy"
+  }
+}

@@ -126,17 +126,17 @@ func TestWebReadinessActionsHonorProviderAndEdition(t *testing.T) {
 			t.Fatalf("route-around offered for %s", name)
 		}
 	}
-	// The sign-in window follows the readiness checklist's own button.
+	// The sign-in command follows the readiness checklist's own button.
 	if _, ok := teamCapability(w, "team/provider.signin.start", ""); ok {
 		t.Fatal("sign-in offered when the checklist does not offer it")
 	}
 	s := w.v2ReadyState()
 	s.mu.Lock()
-	s.offered = true
+	s.signedOut = []string{"agy"}
 	s.mu.Unlock()
 	mustTeamCapability(t, w, "team/provider.signin.start", "agy")
 	if _, ok := teamCapability(w, "team/provider.signin.start", "claude"); ok {
-		t.Fatal("sign-in offered for a provider with no sign-in window")
+		t.Fatal("sign-in offered for a provider that is not signed out")
 	}
 
 	// Verify runs the harness verify of the provider the capability named.
@@ -405,7 +405,7 @@ func TestBoardLinkRecoveryRequiresOwner(t *testing.T) {
 		}
 	}
 	try("POST", "/api/act", session.Session, http.StatusUnauthorized)
-	if text := homeWeb(w.webState()); !strings.Contains(text, "link reused") || !strings.Contains(text, "Press w") {
+	if text := homeWeb(w.webState()); !strings.Contains(text, "link was used before") || !strings.Contains(text, "Press w") {
 		t.Errorf("terminal Board did not explain the replay: %s", text)
 	}
 	// The owner's own w (or /marshal web) is what mints a fresh link.

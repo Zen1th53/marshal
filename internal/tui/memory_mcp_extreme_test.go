@@ -8,19 +8,19 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"os"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/mcp"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
-	"os"
-	"os/exec"
-	"path/filepath"
-	"strings"
-	"testing"
-	"time"
 )
 
 // A genuine separate stdio child opens its own Runtime; it cannot access the
@@ -151,11 +151,11 @@ func (c *memoryTestChild) call(t *testing.T, name string, args any, ok bool) str
 	if resp.Error != nil {
 		t.Fatal(resp.Error.Message)
 	}
-	// Proposal replies may interpose the current task states between the
-	// plain summary and the JSON receipt.
+	// Proposal and status replies may interpose the current task states between
+	// the plain summary and the JSON.
 	content := resp.Result.Content
 	n := len(content)
-	withStates := n == 3 && name == "marshal_proposal_submit" && strings.HasPrefix(content[1].Text, "Task states now: ") && !strings.Contains(content[1].Text, "{")
+	withStates := n == 3 && (name == "marshal_proposal_submit" || name == "marshal_status") && strings.HasPrefix(content[1].Text, "Task states now: ") && !strings.Contains(content[1].Text, "{")
 	if n != 1 && ((n != 2 && !withStates) || strings.Contains(content[0].Text, "{")) {
 		t.Fatalf("response=%s", c.scanner.Bytes())
 	}
@@ -168,14 +168,8 @@ func authorizeTestMemory(t *testing.T, w *Workspace, cfg proposalmcp.Config, all
 		t.Fatalf("candidate queue=%+v", batch)
 	}
 	req := batch[0]
-	// Test tmux is only a delivery sink. Runtime still mints the decision ID,
-	// and the authenticated parent handles the exact explicit MCP answer.
-	bin := t.TempDir()
-	if err := os.WriteFile(filepath.Join(bin, "tmux"), []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(filepath.Join(bin, "tmux"))
-	t.Cleanup(tmux.ResetBinaryPath)
+	// The chat only takes delivery. Runtime still mints the decision ID, and
+	// the authenticated parent handles the exact explicit MCP answer.
 	if req.Kind == "project-contract" {
 		// The project contract is never put to the Marshal: it waits for the
 		// owner's Accept, which applies it. Routing it asks nobody.
@@ -241,6 +235,36 @@ func decodeMemoryReceipt(t *testing.T, raw string) memoryMCPReceipt {
 	}
 	return r
 }
+
+// The status that the Marshal's own tool gives has the present states of the
+// run's tasks between its summary and the data.
+func TestLiveMCPStatusNamesTheTasks(t *testing.T) {
+	w, _, cfg := liveMCPFixture(t)
+	bare := w.runtime.Marshal()
+	run := marshal.Run{PlanID: "PLAN-status", PlanVersion: 1, State: marshal.Dispatching, Settings: marshal.DefaultSettings(),
+		Repository: w.workDir, BaseCommit: "initial", TargetRef: "refs/heads/main",
+		Tasks: []marshal.Task{{PlanTaskID: "docs", Worker: "codex", Mode: marshal.Native, State: marshal.Queued}}}
+	if _, err := bare.Store.SetMarshalRun(t.Context(), bare.ProjectID, "RUN-status", run, 0); err != nil {
+		t.Fatal(err)
+	}
+	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
+	raw := child.call(t, "marshal_status", map[string]any{}, true)
+	if !json.Valid([]byte(raw)) || !strings.Contains(raw, w.projectID) {
+		t.Fatalf("status: %s", raw)
+	}
+	var reply struct {
+		Result struct {
+			Content []struct{ Text string }
+		}
+	}
+	if err := json.Unmarshal(child.scanner.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	if parts := reply.Result.Content; len(parts) != 3 || !strings.Contains(parts[1].Text, "docs") {
+		t.Fatalf("the reply has other parts: %+v", parts)
+	}
+}
+
 func TestLiveMCPMemorySeparateChildApprovalDurableReopenAndIdempotency(t *testing.T) {
 	w, _, cfg := liveMCPFixture(t)
 	c := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
@@ -558,7 +582,7 @@ func TestLiveMCPMemoryRecoveryRejectsForgedSourceAndChangedRequest(t *testing.T)
 }
 
 func TestLiveMCPMemoryRecoveryClosedOrChangedNativeOwner(t *testing.T) {
-	for _, boundary := range []string{"closed", "changed-session", "changed-pane-owner"} {
+	for _, boundary := range []string{"closed", "changed-session", "changed-chat"} {
 		t.Run(boundary, func(t *testing.T) {
 			w, _, cfg := liveMCPFixture(t)
 			c := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
@@ -571,13 +595,12 @@ func TestLiveMCPMemoryRecoveryClosedOrChangedNativeOwner(t *testing.T) {
 			if boundary == "closed" {
 				w.closeProposalMCP()
 			} else {
-				w.tmuxMu.Lock()
 				if boundary == "changed-session" {
-					w.tmuxActiveWins["marshal-chat"].sessionID = "foreign-native-session"
+					openedChat(t, w).setSession("foreign-native-session")
 				} else {
-					w.tmuxActiveWins["marshal-chat"].role = "worker"
+					// Another chat runs now, without this launch.
+					openChat(t, w, "codex", "native-session", nil)
 				}
-				w.tmuxMu.Unlock()
 			}
 			if w.recoverBoundMCPMemory(rows[0]) {
 				t.Fatal("inactive owner recovered authenticated request")

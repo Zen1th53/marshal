@@ -1,0 +1,193 @@
+.ca-slot, .ca-warning {
+  --ca-bg: #0b0d11;
+  --ca-panel: #111318;
+  --ca-raised: #181a1e;
+  --ca-line: #24272e;
+  --ca-text: #dfe5ec;
+  --ca-muted: #9ba0aa;
+  --ca-accent: #41b8ee;
+  --ca-warn: #edaf34;
+  --ca-add: #4cc38a;
+  --ca-add-bg: #12291d;
+  --ca-del: #ff6b70;
+  --ca-del-bg: #331517;
+  --ca-mono: ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
+  font: 15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  color-scheme: dark;
+}
+.ca-slot { position: relative; }
+@media (min-width: 701px) {
+  .ca-slot { margin-inline-start: 76px; }
+}
+.ca-slot:has(.ca-card) { margin-top: 26px; }
+.ca-face[data-result]:not(:has(.ca-diff:not(:empty))) {
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
+  border: 0;
+}
+.ca-face[data-result] .ca-head h2 { font: 500 13px var(--ca-mono); }
+.ca-face[data-result] .ca-actions { margin-top: 6px; }
+[data-theme="light"] :is(.ca-slot, .ca-warning) {
+  --ca-bg: #f5f6f8;
+  --ca-panel: #ffffff;
+  --ca-raised: #ffffff;
+  --ca-line: #dcdfe5;
+  --ca-text: #14171c;
+  --ca-muted: #586070;
+  --ca-accent: #09608f;
+  --ca-warn: #8a5a00;
+  --ca-add: #17734a;
+  --ca-add-bg: #e4f5ea;
+  --ca-del: #c0262c;
+  --ca-del-bg: #fbe6e6;
+  color-scheme: light;
+}
+/* In the More menu, beside Advanced and drawn like it. */
+#console-shell .ca-notify { min-height: 44px; color: var(--accent); }
+#console-shell .ca-notify:is([aria-checked="false"], [aria-disabled="true"]) { color: var(--muted); }
+#console-shell .ca-notify[aria-disabled="true"] { cursor: default; }
+.ca-notify::before {
+  content: "";
+  flex: none;
+  width: 20px;
+  height: 10px;
+  margin-right: 8px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  box-shadow: inset 9px 0 currentColor;
+}
+.ca-notify[aria-checked="true"]::before { box-shadow: inset -9px 0 currentColor; }
+.ca-warning { color: var(--ca-warn); margin: 8px 0; }
+.ca-outcome:empty { margin: 0; }
+.ca-warning:empty, .ca-face :empty:is(div, p, span.ca-count) { display: none; }
+.ca-face, .ca-face * { box-sizing: border-box; min-width: 0; max-width: 100%; }
+.ca-face {
+  background: var(--ca-panel);
+  color: var(--ca-text);
+  border: 1px solid var(--ca-line);
+  border-top: 2px solid var(--ca-accent);
+  border-radius: 6px;
+  padding: 16px 18px 18px;
+  box-shadow: 0 1px 0 rgb(0 0 0 / 5%), 0 18px 40px -18px rgb(0 0 0 / 45%);
+}
+.ca-head, .ca-actions, .ca-files { display: flex; gap: 8px; align-items: center; }
+.ca-head { align-items: baseline; gap: 10px; }
+.ca-head h2 { margin: 0; color: inherit; font-family: inherit; font-size: 19px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; }
+.ca-face .ca-pager:empty { display: none; }
+.ca-face .ca-pager { margin-left: auto; display: flex; flex: none; align-items: center; gap: 4px; }
+.ca-face .ca-pager button { padding: 4px 12px; }
+.ca-count { white-space: nowrap; font: 12px var(--ca-mono); color: var(--ca-muted); }
+.ca-face p { margin: 4px 0 0; color: var(--ca-muted); white-space: pre-wrap; }
+.ca-facts, .ca-files, .ca-code { overflow: auto; }
+.ca-facts { max-height: min(27vh, 300px); }
+.ca-face[data-compact] .ca-facts { max-height: 3.6em; }
+.ca-face .ca-facts.ca-open { max-height: none; }
+.ca-more { margin-top: 6px; border-top: 1px solid var(--ca-line); }
+.ca-face .ca-more button { width: 100%; border-color: transparent; color: var(--ca-accent); }
+.ca-actions, .ca-files { flex-wrap: wrap; }
+.ca-actions, .ca-diff { margin-top: 14px; }
+.ca-files { gap: 4px; max-height: 16vh; }
+.ca-face .ca-tasks { width: 100%; margin-bottom: 8px; }
+.ca-face :is(button, textarea, select) {
+  color: var(--ca-text);
+  background: var(--ca-bg);
+  border: 1px solid var(--control-edge);
+  border-radius: 4px;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 6px 12px;
+  font: inherit;
+  caret-color: var(--ca-accent);
+}
+.ca-face textarea { flex: 1 1 180px; resize: vertical; }
+.ca-face button {
+  background: transparent;
+  font: 500 13px var(--ca-mono);
+  padding: 6px 14px;
+  cursor: pointer;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.ca-face .ca-primary { color: var(--ca-bg); background: var(--ca-text); border-color: var(--ca-text); }
+.ca-face .ca-done, .ca-code .ca-add { color: var(--ca-add); background: var(--ca-add-bg); }
+.ca-code .ca-meta { color: var(--ca-muted); }
+.ca-code .ca-del { color: var(--ca-del); background: var(--ca-del-bg); }
+.ca-files button { min-height: 44px; padding: 4px 10px; border-color: transparent; color: var(--ca-muted); }
+.ca-files [aria-pressed="true"] { color: var(--ca-text); border-color: var(--control-edge); background: var(--ca-raised); }
+.ca-face button:hover { border-color: var(--ca-accent); }
+.ca-face [aria-disabled="true"] { cursor: default; }
+.ca-code {
+  padding: 10px 0;
+  margin: 8px 0;
+  max-height: min(46vh, 420px);
+  background: var(--ca-panel);
+  color: var(--ca-text);
+  border: 1px solid var(--ca-line);
+  border-radius: 4px;
+  font: 12.5px/1.6 var(--ca-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 2;
+}
+.ca-files button[data-count]::after { content: attr(data-count); margin-left: 8px; font-size: 12px; }
+.ca-code span[hidden] { display: none; }
+.ca-code span { display: block; padding: 0 12px; }
+.ca-face:focus-visible, .ca-face :focus-visible { outline: 2px solid var(--ca-accent); outline-offset: 2px; }
+.ca-files button:focus-visible { outline-offset: -2px; }
+/* On a laptop's short window the card's title and answers both stay in sight. */
+@media (max-height: 800px) { .ca-code { max-height: 36vh; } }
+@media (pointer: coarse), (max-width: 640px) {
+  .ca-face textarea { flex-basis: 100%; font-size: 16px; }
+  .ca-code { max-height: 30vh; }
+}
+
+/* Where the column is longer than the window, it opens at its end: the whole
+   card stays in sight above the message box, also while its reason grows.
+   The conversation starts from the room it needs at least and takes what is left. */
+#console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
+#console-shell .console-scroll:has(#console-attention .ca-card) .console-column { flex: 1 0 auto; }
+#console-shell .console-scroll:has(#console-attention .ca-card) .ct-viewport:has(.ct-list > li) {
+  flex: 1 0 var(--ca-read);
+  min-height: 0;
+  max-height: max-content;
+}
+/* A phone keeps room to read next to the card, more in Auto, where the goal
+   above it fills the first screen anyway. */
+@media (max-width: 640px) {
+  #console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(10rem, 24dvh); }
+  #console-shell .console-scroll:has(#console-attention .ca-card):has(.console-auto:not([hidden])) { --ca-read: 36dvh; }
+}
+/* While a card waits, a phone or a short window keeps only the newest activity. */
+@media (max-width: 640px), (max-height: 960px) {
+  #console-shell:has(#console-attention .ca-card) .console-auto ul li + li { display: none; }
+}
+
+/* A new card rises into place. A gone one is a picture over the slot, so the
+   next card is there and answers at once. */
+.ca-ghost { position: absolute; z-index: 1; top: 0; left: 0; right: 0; pointer-events: none; }
+@keyframes ca-rise { from { opacity: 0; transform: translateY(8px); } }
+@keyframes ca-appear { from { opacity: 0; } }
+@keyframes ca-leave { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes ca-vanish { to { opacity: 0; } }
+@media (prefers-reduced-motion: no-preference) {
+  .ca-place[data-enter] { animation: ca-rise var(--motion-base) var(--motion-ease); }
+  .ca-ghost { animation: ca-leave 150ms var(--motion-ease) forwards; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .ca-place[data-enter] { animation: ca-appear var(--motion-fast) var(--motion-ease); }
+  .ca-ghost { animation: ca-vanish 150ms var(--motion-ease) forwards; }
+}
+
+#notice-options button {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  padding-inline: 26px 10px;
+  background: none;
+  border: 0;
+  font: inherit;
+}
+#notice-options button:hover { background: var(--panel); }

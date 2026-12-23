@@ -190,8 +190,29 @@ func (w *Workspace) manualBuildWorker(runID string, listed map[string]bool) (boa
 	return boardmodel.Worker{}, false
 }
 
+// manualTasksBuilding names the tasks of runID that a Manual build works on now.
+// free is false while such a build leaves no other step of the run to offer: in
+// the governed edition, where a build holds the session, and in a window that
+// only hears that some task is being built.
+func (w *Workspace) manualTasksBuilding(runID string) (tasks map[string]bool, free bool) {
+	if w.attachedWindow() || !marshal.ManualSafeguardsOptional {
+		return nil, !w.manualBuildRunning(runID)
+	}
+	tasks = map[string]bool{}
+	for _, mark := range w.runningManualBuilds() {
+		if mark.runID == runID {
+			tasks[mark.task] = true
+		}
+	}
+	return tasks, true
+}
+
 // manualBuildRunning reports whether a Manual build of runID runs now.
 func (w *Workspace) manualBuildRunning(runID string) bool {
+	if w.attachedWindow() {
+		v := w.attached.now()
+		return v.Building && v.RunID == runID
+	}
 	for _, mark := range w.runningManualBuilds() {
 		if mark.runID == runID {
 			return true
@@ -202,6 +223,10 @@ func (w *Workspace) manualBuildRunning(runID string) bool {
 
 // manualMergeRunning reports whether a merge of runID runs in this process.
 func (w *Workspace) manualMergeRunning(runID string) bool {
+	if w.attachedWindow() {
+		v := w.attached.now()
+		return v.Merging && v.RunID == runID
+	}
 	w.manualBuildsMu.Lock()
 	defer w.manualBuildsMu.Unlock()
 	return w.manualMerging[runID] > 0
@@ -347,6 +372,8 @@ func manualPlainError(err error) error {
 	case errors.As(err, &unchecked):
 		// Already a sentence naming the provider and what to do next.
 		return plainSentence(unchecked.Error(), err)
+	case app.DeliveryStopSentence(err) != "":
+		return plainSentence(app.DeliveryStopSentence(err), err)
 	case errors.Is(err, model.ErrNotFound) && strings.Contains(err.Error(), "marshal_runs"):
 		return plainSentence("There is no open run yet. Give an order first: MARSHAL adds it to a new run as a task.", err)
 	case errors.Is(err, projectcontext.ErrReviewPending):

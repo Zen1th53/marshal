@@ -292,7 +292,7 @@ func (w *Workspace) pendingRevisionWaiting() (*gateContract, bool) {
 	if p := w.marshalPanel(); p != nil && p.run.ArchitectureProgress == marshal.ArchitectureContinuing {
 		return nil, false
 	}
-	if w.archSnapshotNow().Status.OwnerAccepted {
+	if status := w.archSnapshotNow().Status; status.OwnerAccepted && status.ProposedRevision() == c.Revision {
 		return nil, false
 	}
 	return c, true
@@ -310,6 +310,9 @@ func (w *Workspace) architectureOwnerTurn() bool {
 // pendingReviewReady reports whether the review of the pending contract c is
 // up: a live review session built from exactly c's digest.
 func (w *Workspace) pendingReviewReady(c *gateContract) bool {
+	if c != nil && c.Digest != "" && w.attachedWindow() {
+		return w.attached.review(c.Digest).Ready
+	}
 	return c != nil && c.Digest != "" && w.liveArchitectureReview(ownerGate{kind: decisionArchitecture, contractDigest: c.Digest}) != nil
 }
 
@@ -320,6 +323,9 @@ func (w *Workspace) pendingReviewReady(c *gateContract) bool {
 func (w *Workspace) pendingReviewFailure(c *gateContract) string {
 	if c == nil || c.Digest == "" || w.pendingReviewReady(c) {
 		return ""
+	}
+	if w.attachedWindow() {
+		return w.attached.review(c.Digest).Failed
 	}
 	w.gates.mu.Lock()
 	defer w.gates.mu.Unlock()
@@ -409,8 +415,14 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 	var out []ownerGate
 	status := w.archSnapshotNow().Status
 	answering := status.Answering
-	if contract != nil && status.OwnerAccepted && status.Revision == contract.Revision {
+	if contract != nil && status.OwnerAccepted && status.ProposedRevision() == contract.Revision {
 		contract = nil
+	}
+	// A deferred request only offers to open the review. Once the owner
+	// has answered it, it must not replace the numbered card. A new
+	// contract or a standalone Manual review has its own gate below.
+	if status.Accepted || status.OwnerAccepted {
+		deferred = nil
 	}
 	if p != nil && p.run.ArchitectureProgress == marshal.ArchitectureContinuing {
 		contract, deferred = nil, nil
@@ -460,7 +472,7 @@ func (w *Workspace) ownerGates(p *MarshalPanel) []ownerGate {
 		out = append(out, ownerGate{key: key, kind: "architecture", title: "waits for your Accept", summary: summary, details: 'y'})
 	}
 	checkFix := p != nil && p.run.Pause != nil && p.run.Pause.Code == marshal.CodePlanCheckFix && p.run.PendingAmendment != nil
-	if p != nil && (amendmentAwaitsApproval(p) || (ownerPlanGate || checkFix) && planAwaitsApproval(p)) {
+	if p != nil && !reworkDraft(p.run) && (amendmentAwaitsApproval(p) || (ownerPlanGate || checkFix) && planAwaitsApproval(p)) {
 		b := p.Board
 		title := "drafted plan waits for your approval"
 		summary := fmt.Sprintf("%d task", b.Run.Total)
@@ -598,6 +610,10 @@ func (w *Workspace) clickGate(key string, action rune) {
 // open and not yet accepted: its key is bound to that review session, so a
 // new review is a new gate, and the gate goes once it is accepted or closes.
 func (w *Workspace) manualArchitectureGate() (key, summary string, ok bool) {
+	if w.attachedWindow() {
+		r := w.attached.now().Review
+		return r.OrderedKey, r.Ordered, r.OrderedKey != ""
+	}
 	// The session is read, never made: making it restores owner holds.
 	w.mu.RLock()
 	m := w.marshal

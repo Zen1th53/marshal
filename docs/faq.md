@@ -5,7 +5,8 @@
 You still use them, through their own CLIs. Marshal adds what a single agent
 session lacks: an architecture you accept, a separate worktree per task,
 independent review, a final check before the result reaches your branch, and
-one Board to watch it all. Auto runs the checks required by the approved plan.
+one Board to watch it all. Auto is locked in 1.1.0 and comes back soon. When it
+is open, Auto runs the checks required by the approved plan.
 In default Auto, Marshal asks once if the plan reduces guarantees. Delivery
 requires your architecture acceptance and a passing final check. In default
 Manual, request reviews and final checks when you need them.
@@ -27,7 +28,7 @@ governed edition keep their checks.
 
 ## Which agent can be the Marshal?
 
-Claude Code, Codex or Antigravity, each in its own interface. OpenCode is available for worker tasks.
+Claude Code, Codex or Antigravity. In the governed edition Antigravity's chat does not start yet. OpenCode is available for worker tasks.
 Marshal picks the planner at first start. To change it later, choose **Change the Marshal** from **Ctrl+K**. Choose the model with
 `/model select <provider> <model>`. See [Providers](providers.md#choosing-the-marshal).
 
@@ -48,7 +49,7 @@ open the chat with `Enter`. For the stop and confirmation keys, see
 ## Does Marshal send my code anywhere?
 
 No. Your code goes only to the providers you choose, through their CLIs.
-Marshal's own anonymous telemetry sends a random installation ID, a public
+Marshal's own anonymous telemetry is off unless you turn it on. When on, it sends a random installation ID, a public
 signing key made on your computer, the version, OS/architecture, and start and heartbeat times, never code, prompts,
 paths or commands.
 Turn it off with `marshal telemetry disable` or `MARSHAL_CLOUD_ENDPOINT=off`.
@@ -68,19 +69,17 @@ Marshal is free. Agents run on your existing provider accounts and plans.
 Linux and macOS. Prebuilt, checksum-verified binaries for amd64 and arm64
 (Apple Silicon included); the one-line install picks the right one. On Windows,
 run it inside **WSL2** — the Linux binary installs and runs there as usual.
-There is no native Windows build: the TUI requires tmux, which has no native
-Windows build.
+There is no native Windows build.
 
 In the standard release, workers run on your host in Git worktrees on Linux
 and macOS (amd64 and arm64). Antigravity (`agy`) workers run on Linux only.
 Builds compiled with `-tags governed` (the governed edition) add Marshal's own
-confinement around workers. It is built for Linux, on amd64 and arm64. On
-macOS those builds can plan and review, but stop when a governed task would
-start.
+confinement around workers. Those run on Linux only, on amd64 and arm64. On
+macOS a governed build can only plan and review; use the default edition there.
 
 ## Is it production-ready?
 
-It is still early: releases are 0.x. Expect rough edges and read what you
+It is still young. Expect rough edges and read what you
 accept. When something breaks, run `marshal report` and attach the file to
 an issue; see [How do I report a problem?](#how-do-i-report-a-problem)
 

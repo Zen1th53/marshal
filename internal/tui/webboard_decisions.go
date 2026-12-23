@@ -12,10 +12,13 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -38,6 +41,8 @@ const acceptWithoutDiagramChoice = "architecture.accept-without-diagram"
 //	inbox.decide, inbox.return  the inbox's own confirmation, on the request
 //	                            the card names, with the typed id of a hard
 //	                            gate and a return's reason
+//	old-workers.remove|keep|list what to do with the records of ended workers
+//	worker-limit.move|wait|stop what a Manual step without limit does
 //	card.choose                 an ask, guard or "what next?" choice
 //	architecture.open           prepare the review for the Architecture section
 
@@ -46,6 +51,9 @@ const acceptWithoutDiagramChoice = "architecture.accept-without-diagram"
 func (w *Workspace) decisionRevision(d v2Decision) string {
 	if d.deliveryDeferred {
 		return d.key + ":deferred"
+	}
+	if d.listed {
+		return d.key + ":list"
 	}
 	if d.kind == decisionRequirements {
 		if c := d.requirements; c != nil {
@@ -79,6 +87,9 @@ func decisionChoices(d v2Decision) []vm.Choice {
 		if len(d.card.Actions) > 1 {
 			choices = append(choices, vm.Choice{ID: id, Value: deny, Key: d.card.Actions[1].Key, Label: d.card.Actions[1].Label})
 		}
+		if d.request.Kind == app.MarshalToolPermissionKind {
+			choices = append(choices, vm.Choice{ID: "inbox.return", Key: "r", Label: "Deny with a reason"})
+		}
 		return choices
 	}
 	out := []vm.Choice{}
@@ -104,6 +115,12 @@ func decisionChoices(d v2Decision) []vm.Choice {
 			} else if ref != "" && ref != "next:q" {
 				c.ID, c.Value = "card.choose", ref
 			}
+		case decisionOldWorkers:
+			c.ID = oldWorkersChoice(k.Key)
+		case decisionLimitLow, decisionFinished, decisionAdapter:
+			c.ID, c.Value = stateChoice(ref)
+		case decisionWorkerLimit:
+			c.ID = workerLimitChoice(k.Key)
 		case decisionArchitecture:
 			if k.Key == "o" {
 				c.ID = "architecture.open"
@@ -282,6 +299,39 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		}
 		done.Text = text
 		return done
+	case limitLowContinue, limitLowWait, finishedSeen, adapterFetch, adapterNode, adapterClose:
+		text, err := w.decideStateCard(cur.key, c.ID, c.Value)
+		if errors.Is(err, errStateCardGone) {
+			return staleCard("The card changed since this page showed it; look again.")
+		}
+		if err != nil {
+			return refused(err.Error())
+		}
+		done.Text = text
+		return answered()
+	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
+		text, err := w.decideOldWorkers(d.Revision, c.ID)
+		if errors.Is(err, errOldWorkersChanged) {
+			return staleCard("The old worker records changed. Look at the card again.")
+		}
+		if err != nil {
+			return refused(err.Error())
+		}
+		done.Text = text
+		if c.ID == oldWorkersRemove {
+			done.Status = "started"
+		}
+		return done
+	case workerLimitRetry, workerLimitMove, workerLimitWait, workerLimitStop:
+		text, err := w.decideWorkerLimit(d.Revision, c.ID)
+		if errors.Is(err, errWorkerLimitChanged) {
+			return staleCard("The question about the limit changed. Look at the card again.")
+		}
+		if err != nil {
+			return refused(err.Error())
+		}
+		done.Text = text
+		return done
 	case "inbox.inspect":
 		if !w.boardInboxAvailable() || (!w.inboxView.Confirming() && w.composing()) {
 			return staleCard("The inbox is hidden. Close the open view and try again.")
@@ -301,6 +351,25 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		done.Text = cleanBoard(strings.Join(parts, " · "))
 		return done
 	case "inbox.decide", "inbox.return":
+		if c.ID == "inbox.return" && cur.fromYou() && cur.request.Kind == app.MarshalToolPermissionKind {
+			// The Web host has no terminal inbox. Bind the reason to the
+			// same request as Allow and Deny, independently of terminal focus.
+			var editor inbox.View
+			editor.Update([]boardmodel.InboxItem{boardmodel.NewInboxItem(cur.request)})
+			editor.Begin('r')
+			if !a.Confirmed {
+				return webboard.Result{Status: "done", Confirm: &webboard.Confirm{Label: "Confirm " + c.Label, Prompt: editor.Prompt(), Text: true}}
+			}
+			editor.Input(w.redactedLabel(a.Text))
+			decision, ok := editor.Confirm()
+			if !ok {
+				return refused("Write a reason before you deny this request.")
+			}
+			if err := w.decideBoundInbox(w.workers.context(), decision, &cur.request); err != nil {
+				return refused(err.Error())
+			}
+			return webboard.Result{Status: "done", Text: "Request denied."}
+		}
 		return w.webInboxChoice(d, c, a)
 	case "card.choose":
 		if cur.kind == decisionAsk {
@@ -460,4 +529,65 @@ func (w *Workspace) webInboxChoice(d *webboard.Decision, c webboard.Choice, a we
 	}
 	w.requestRepaint()
 	return webboard.Result{Status: "done", Text: c.Label + ": decided."}
+}
+
+// decisionIdentity never treats permission.Request.TaskID as a plan task:
+// for run proposals it holds the plan and record revisions. Only the typed
+// proposal and its frozen task digest identify the reviewed snapshot.
+func (w *Workspace) decisionIdentity(d v2Decision, p *MarshalPanel, now time.Time) *vm.DecisionIdentity {
+	if p == nil || p.RunID == "" || d.card.AnswerPending || d.deliveryDeferred || d.kind != d.card.Kind {
+		return nil
+	}
+	var id, digest string
+	switch d.kind {
+	case decisionTaskApproval:
+		a := d.taskApproval
+		if a == nil || a.run != p.RunID || a.id == "" || a.digest == "" {
+			return nil
+		}
+		matched := false
+		for _, notice := range p.approvals {
+			if notice.ApprovalID != a.id {
+				continue
+			}
+			if matched || notice.Attempt <= 0 || notice.MarshalRunID != p.RunID || notice.TaskID != a.task ||
+				notice.DecisionDigest != a.digest ||
+				notice.Authority != "owner" || notice.Status != execution.ApprovalRequested || notice.Revoked || approvalStatus(notice, now) != "requested" ||
+				taskApprovalDecision(p.RunID, notice, "", a.attempt).key != d.key {
+				return nil
+			}
+			matched = true
+		}
+		if !matched {
+			return nil
+		}
+		id, digest = a.task, a.attempt
+	case decisionInbox:
+		r := d.request
+		if r.Kind != "marshal-command" || r.RunID != p.RunID || r.ApprovalBinding == "" || permissionCardKey(r) != d.key {
+			return nil
+		}
+		w.permissions.mu.Lock()
+		proposal, ok := w.permissions.runProposals[r.Key()]
+		w.permissions.mu.Unlock()
+		if !ok || proposal.occurrence != r.ProposalID || proposal.command() != r.Object {
+			return nil
+		}
+		switch proposal.action {
+		case "accept", "return", "retry", "reassign":
+			id, digest = proposalTarget(proposal), r.ApprovalBinding
+		default:
+			return nil
+		}
+	default:
+		return nil
+	}
+	task := decisionTask(p.run, id)
+	if task == nil || digest != app.TaskCommandDigest(*task) {
+		return nil
+	}
+	if a := d.taskApproval; a != nil && task.Process05WaitApprovalID != "" && task.Process05WaitApprovalID != a.id {
+		return nil
+	}
+	return taskIdentity(p.RunID, *task, w.decisionRevision(d), digest)
 }

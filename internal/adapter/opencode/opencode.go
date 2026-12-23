@@ -31,6 +31,13 @@ type Client struct {
 	contract *opencodecli.Contract
 }
 
+// updateOpenCode ends the refusal of a CLI whose options do not fit, and says
+// what the owner can do.
+const (
+	UpdateAdvice   = "lacks options that a Marshal worker needs. Update it"
+	updateOpenCode = "OpenCode %s " + UpdateAdvice
+)
+
 // NewWithRequiredVersion binds an isolated CLI to its pinned offline libraries.
 func NewWithRequiredVersion(binary string, runner adapter.ProcessRunner, model, version string) *Client {
 	return &Client{binary: binary, runner: runner, model: model, requiredVersion: version}
@@ -69,13 +76,13 @@ func (c *Client) Probe(ctx context.Context) (adapter.Probe, error) {
 			return adapter.Probe{}, fmt.Errorf("%w: OpenCode CLI %s differs from pinned offline bootstrap %s and its run --help could not be read: %v", model.ErrUnavailable, raw, c.requiredVersion, helpErr)
 		}
 		if err := contract.WorkerError(); err != nil {
-			return adapter.Probe{}, fmt.Errorf("%w: OpenCode CLI %s differs from pinned offline bootstrap %s and does not match the adapter contract: %v", model.ErrUnavailable, raw, c.requiredVersion, err)
+			return adapter.Probe{}, fmt.Errorf("%w: OpenCode CLI %s differs from pinned offline bootstrap %s and does not match the adapter contract: %v: "+updateOpenCode, model.ErrUnavailable, raw, c.requiredVersion, err, raw)
 		}
 		capabilities["pinned_bootstrap_version"] = c.requiredVersion
 		capabilities["cli_contract"] = "verified " + version
 	}
 	if opencodecli.Major(contract.Version) >= 2 && !contract.Standalone {
-		return adapter.Probe{}, fmt.Errorf("%w: OpenCode CLI %s requires run --standalone for a worker session", model.ErrUnavailable, raw)
+		return adapter.Probe{}, fmt.Errorf("%w: OpenCode CLI %s requires run --standalone for a worker session: "+updateOpenCode, model.ErrUnavailable, raw, raw)
 	}
 	c.mu.Lock()
 	c.version, c.contract = version, nil
@@ -123,6 +130,10 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		return adapter.Result{}, err
 	}
 	defer cleanup()
+	// No command runs as root, whatever the owner's own configuration allows.
+	if env, err = opencodecli.DenyRootCommandsEnv(env); err != nil {
+		return adapter.Result{}, fmt.Errorf("prepare OpenCode worker rules: %w", err)
+	}
 	if !sandboxed {
 		var removeState func()
 		env, removeState, err = opencodecli.WorkerEnvironment(env)

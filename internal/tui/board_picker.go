@@ -18,10 +18,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
-// The launch check chooses the Marshal's provider by itself (protocol v2 step
-// 1): once it is ready and before the Marshal chat starts, the saved or
-// startup choice stays while it can plan, and otherwise the first provider
-// that can plan, in plannerRank, takes it. Nobody is asked. A provider can
+// The launch check keeps a saved or explicit choice. A sole working engine
+// can start immediately. Between installed planners, or with an unchecked
+// engine, the Console asks the owner (planner_choice.go). A provider can
 // plan when it is installed, switched on in the project's settings, signed in
 // and not out of limit. Only when none can does the launch screen open; it is
 // then the first-run sign-in screen (firstRunLines) with nothing to choose.
@@ -37,6 +36,8 @@ type pickerState struct {
 	cands       []pickerCand
 	sel         int
 	reason      string
+	// paintedAt is when the open screen was first drawn; zero before that.
+	paintedAt time.Time
 }
 
 // pickerCand is one installed provider as the pickers show it. left is the
@@ -45,6 +46,7 @@ type pickerState struct {
 // age is the reading's age as vitals shows it ("read 2h ago", readAgo), empty
 // while the reading is not over 30 minutes old.
 type pickerCand struct {
+	confirmed bool // current evidence that this engine works
 	provider  string
 	readiness string
 	left      int
@@ -70,6 +72,8 @@ type pickerCand struct {
 	// disabled is set when the project's settings switch the provider off:
 	// work is never moved to it.
 	disabled bool
+	// failed is what its check for the Marshal's work said, for a person.
+	failed string
 }
 
 // canPlan reports whether the provider can be the Marshal now: switched on,
@@ -111,6 +115,14 @@ func (w *Workspace) noProviderScreen() bool {
 	w.picker.mu.Lock()
 	defer w.picker.mu.Unlock()
 	return w.picker.open
+}
+
+// pickerSeen reports whether ev was pressed with the launch screen already
+// drawn. A key Marshal made itself (a click's key) always is.
+func (w *Workspace) pickerSeen(ev KeyEvent) bool {
+	w.picker.mu.Lock()
+	defer w.picker.mu.Unlock()
+	return ev.At.IsZero() || !w.picker.paintedAt.IsZero() && ev.At.After(w.picker.paintedAt)
 }
 
 // pickerPaint copies the launch screen for one frame.
@@ -155,8 +167,10 @@ func firstRunText(wk vm.Worker) string {
 // firstRunView is what the launch screen reads of the Board for its first-run
 // parts.
 type firstRunView struct {
-	rows []firstRunRow
-	ask  bool
+	rows   []firstRunRow
+	ask    bool
+	signIn string // the provider g signs in to, "" for none
+	failed string // what stopped the last try, "" for nothing
 }
 
 // firstRunAsking is whether the first-run screen still waits on the usage
@@ -170,8 +184,8 @@ func firstRunOpen(b vm.Board) bool {
 	return b.Top.ChooseWorkMode || b.Ready.TelemetryAsk && b.Top.Run == ""
 }
 
-// firstRunUsageLine is the usage-counts question as the sign-in screen asks
-// it; Home asks it on its own From-you line.
+// firstRunUsageLine is the usage-counts question as the sign-in screen and the
+// Console ask it; Home asks it on its own From-you line.
 const firstRunUsageLine = "Anonymous usage counts are on (docs/telemetry.md). Nothing is sent until you answer: [y] keep them on · [t] turn them off"
 
 // firstRunLines is one row per provider: its name, then its sign-in state and
@@ -350,6 +364,7 @@ func (w *Workspace) candidatesFor(ctx context.Context, providers []string, forMa
 		in.Probe.Lead = cands[i].provider
 		in.Chat = v2Chat{}
 		cands[i].readiness = pickerReadiness(in)
+		cands[i].confirmed = in.marshalSide(cands[i].provider).SignedIn || cands[i].known && !quotas[cands[i].provider].Stale
 	}
 	return cands
 }
@@ -377,11 +392,11 @@ func familyOf(q usage.Quota, modelID string) string {
 }
 
 // plannerRank is the order the Marshal's provider is chosen in when nobody
-// chose one: claude first, then codex, then the rest of providers in their
-// own order.
+// chose one: the shared order every surface picks by, then the rest of
+// providers in their own order.
 func plannerRank(providers []string) []string {
 	out := make([]string, 0, len(providers)+2)
-	for _, p := range []string{"claude", "codex"} {
+	for _, p := range app.MarshalPickOrder() {
 		if slices.Contains(providers, p) {
 			out = append(out, p)
 		}
@@ -394,21 +409,15 @@ func plannerRank(providers []string) []string {
 	return out
 }
 
-// autoPlanner is the provider that plans: the saved or startup choice while it
-// can plan, otherwise the first candidate that can in plannerRank. "" when none
-// can.
+// autoPlanner is the provider that plans when Marshal has to take one: the
+// saved or startup choice while it can plan, otherwise the first candidate that
+// can in plannerRank. "" when none can.
 func autoPlanner(cands []pickerCand, preferred string) string {
 	if i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == preferred }); i >= 0 && cands[i].canPlan() {
 		return preferred
 	}
-	names := make([]string, 0, len(cands))
-	for _, c := range cands {
-		names = append(names, c.provider)
-	}
-	for _, p := range plannerRank(names) {
-		if i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == p }); cands[i].canPlan() {
-			return p
-		}
+	if ready := readyPlanners(cands); len(ready) > 0 {
+		return ready[0]
 	}
 	return ""
 }
@@ -424,6 +433,120 @@ func (w *Workspace) plannerSettings(ctx context.Context) marshal.Settings {
 	return rec.Value
 }
 
+// plannerCandidates is the installed engines that could plan, each with what
+// stops it, and the reasons a model could not be chosen.
+func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, modelWaits []string) {
+	cands = w.marshalCandidates(ctx)
+	settings := w.plannerSettings(ctx)
+	for i := range cands {
+		cands[i].disabled = !settings.ProviderEnabled(cands[i].provider)
+	}
+	// Choosing between installed engines needs no model call or permission prompt.
+	if len(cands) > 1 && project.SavedPlanner(w.providerRoot()) == "" && w.nativeStartupProvider == "" {
+		return cands, nil
+	}
+	if w.runtime != nil {
+		selectModel := w.runtime.RoleModelSweep("planner")
+		if quotas, ok := w.usageQuotas(); ok {
+			ctx = app.WithLimitReadings(ctx, quotas)
+		}
+		for i := range cands {
+			candidate := &cands[i]
+			if candidate.disabled || candidate.out || candidate.readiness != "" {
+				continue
+			}
+			provider := candidate.provider
+			explicit := w.ownerMarshalModel(ctx, provider)
+			id, err := selectModel(ctx, provider, explicit, marshalDefaultModels[provider])
+			if err != nil {
+				candidate.readiness, candidate.failed = err.Error(), app.RoleCheckDetail(err)
+				modelWaits = append(modelWaits, err.Error())
+			} else {
+				candidate.model = id
+				candidate.confirmed = true
+			}
+		}
+	}
+	return cands, modelWaits
+}
+
+// plannersOnce reads the candidates of the automatic pick at most once, on the
+// first question.
+func (w *Workspace) plannersOnce(ctx context.Context) func() []pickerCand {
+	return sync.OnceValue(func() []pickerCand {
+		cands, _ := w.plannerCandidates(ctx)
+		return cands
+	})
+}
+
+// choosePlannerNow makes the launch check's own choice for an engine that was
+// installed or signed in later. It never opens the launch screen over the
+// Board: with no engine that can plan, the Board keeps saying what to do. A
+// launch screen still open closes once an engine can plan, and the start goes
+// on as if the first check had found it.
+func (w *Workspace) choosePlannerNow(ctx context.Context) {
+	defer func() {
+		w.v2m.mu.Lock()
+		w.v2m.choosing, w.v2m.quietChoice = false, false
+		w.v2m.mu.Unlock()
+		w.requestRepaint()
+	}()
+	root := w.providerRoot()
+	cands, _ := w.tryPlanners(ctx)
+	if w.saveFoundPlanner(ctx, root, cands) && w.closePicker() {
+		w.releaseLaunchPending()
+	}
+}
+
+// saveFoundPlanner saves the one engine that can plan, unless the owner chose
+// one meanwhile, and leaves the choice between several to the owner. It reports
+// whether the start can go on: an engine is saved or the owner is asked.
+func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []pickerCand) bool {
+	w.picker.selectionMu.Lock()
+	defer w.picker.selectionMu.Unlock()
+	// The owner may have chosen while the candidates were read.
+	if ctx.Err() != nil || project.SavedPlanner(root) != "" {
+		w.noteSavedPlanner(root)
+		return false
+	}
+	if needsPlannerChoice(cands) {
+		w.noteOnlyPlannerLooked(cands)
+		w.askPlanner(plannerQuestion{asked: true})
+		return true
+	}
+	p := autoPlanner(cands, "")
+	if p == "" {
+		return false
+	}
+	if err := w.savePlannerProvider(root, p); err != nil {
+		w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
+		return false
+	}
+	w.sayPlanner(p, cands)
+	return true
+}
+
+// hostChecksPlanner reports that this window leaves the check of the chosen
+// engine to its host, which makes it to open the chat. Only the governed edition
+// does: it asks the owner before a check uses the sign-in, and would ask in both.
+// The default edition asks nothing, so the start itself says whether the engine
+// answers. An engine that is missing, switched off, signed out or at its limit
+// opens the launch screen here in both.
+func (w *Workspace) hostChecksPlanner(ctx context.Context, root string) bool {
+	if editionExtreme || !w.attachedWindow() {
+		return false
+	}
+	saved := project.SavedPlanner(root)
+	if asked := providerWorker(w.nativeStartupProvider); saved == "" || providerspec.CanBeMarshal(asked) && asked != saved {
+		return false
+	}
+	settings := w.plannerSettings(ctx)
+	return slices.ContainsFunc(w.marshalCandidates(ctx), func(c pickerCand) bool {
+		c.disabled = !settings.ProviderEnabled(c.provider)
+		return c.provider == saved && c.canPlan()
+	})
+}
+
 // decideMarshalPicker decides who plans and whether the launch screen opens.
 // It returns true when the screen opens (no provider can plan); the caller
 // then holds the chat-start callbacks until the owner leaves it. When it
@@ -432,28 +555,15 @@ func (w *Workspace) plannerSettings(ctx context.Context) marshal.Settings {
 // first Auto or Manual question.
 func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	root := w.providerRoot()
-	cands := w.marshalCandidates(ctx)
-	settings := w.plannerSettings(ctx)
-	for i := range cands {
-		cands[i].disabled = !settings.ProviderEnabled(cands[i].provider)
+	if w.hostChecksPlanner(ctx, root) {
+		w.closePicker()
+		return false
 	}
-	var modelWaits []string
-	if w.runtime != nil {
-		for i := range cands {
-			candidate := &cands[i]
-			if candidate.disabled || candidate.out || candidate.readiness != "" {
-				continue
-			}
-			provider := candidate.provider
-			explicit := w.ownerMarshalModel(ctx, provider)
-			id, err := w.runtime.SelectMarshalRoleModel(ctx, "planner", provider, explicit, marshalDefaultModels[provider])
-			if err != nil {
-				candidate.readiness = err.Error()
-				modelWaits = append(modelWaits, err.Error())
-			} else {
-				candidate.model = id
-			}
-		}
+	w.awaitPlannerReadings(ctx)
+	cands, modelWaits := w.tryPlanners(ctx)
+	if ctx.Err() != nil {
+		// The window closes: a check cut short says nothing about an engine.
+		return true
 	}
 	// An explicit provider choice can arrive while startup probes candidates.
 	w.picker.selectionMu.Lock()
@@ -468,15 +578,45 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 		w.dropLaunchPending()
 		return false
 	}
+	w.askPlanner(plannerQuestion{})
+	if preferred == "" && needsPlannerChoice(cands) {
+		w.noteOnlyPlannerLooked(cands)
+		w.askPlanner(plannerQuestion{asked: true})
+		w.closePicker()
+		return false
+	}
 	if p := autoPlanner(cands, preferred); p != "" {
-		if p != saved {
-			_ = w.savePlannerProvider(root, p)
+		switch {
+		case p == saved:
+		case p != preferred && preferred == saved && onlyUnknown(cands, saved):
+			// Not known to be signed out: the owner's choice stays, and its
+			// first use shows whether it works.
+		case preferred != "" && p != preferred:
+			// Marshal does not replace the owner's engine by itself.
+			why := plannerWhyNot(preferred, cands)
+			w.RecordActivity(why + " Choose who is your Marshal now.")
+			w.askPlanner(plannerQuestion{asked: true, over: saved, why: why})
+		default:
+			if err := w.savePlannerProvider(root, p); err != nil {
+				w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
+			} else if p != preferred {
+				w.sayPlanner(p, cands)
+			}
 		}
 		w.closePicker()
 		return false
 	}
-	// Nobody can plan: no provider is named, whatever the saved or startup
-	// one was; the screen says what each one needs.
+	// A failed model check is not proof that the owner needs to sign in.
+	// Keep the conversation and its input available for an installed choice.
+	for _, c := range cands {
+		if c.provider == saved && !c.disabled && !c.out {
+			if c.readiness != "" {
+				w.RecordActivity(c.readiness)
+			}
+			w.closePicker()
+			return false
+		}
+	}
 	for _, reason := range modelWaits {
 		w.RecordActivity(reason)
 	}
@@ -487,6 +627,7 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 func (w *Workspace) openPicker(cands []pickerCand, sel int, reason string) {
 	w.picker.mu.Lock()
 	w.picker.open, w.picker.cands, w.picker.sel, w.picker.reason = true, cands, sel, reason
+	w.picker.paintedAt = time.Time{}
 	w.picker.mu.Unlock()
 	w.requestRepaint()
 }
@@ -506,10 +647,11 @@ func (w *Workspace) closePicker() bool {
 }
 
 // handlePickerKey answers the launch screen. It has nothing to choose, so it
-// takes the keys of the sign-in screen: r checks again, Enter goes on to the
-// Board without a Marshal chat, and q goes to the global quit. y and t answer
-// the usage counts question (handleFirstRunKey); the Board's other single keys
-// are swallowed. Function keys and Ctrl chords go on to the global keys.
+// takes the keys of the sign-in screen: g signs in to a provider in this
+// terminal, r checks again, Enter goes on to the Board without a Marshal chat,
+// and q goes to the global quit. y and t answer the usage counts question
+// (handleFirstRunKey); the Board's other single keys are swallowed. Function
+// keys and Ctrl chords go on to the global keys.
 func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 	w.picker.mu.Lock()
 	open := w.picker.open
@@ -522,9 +664,20 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 		// q asks before quitting even while the screen waits.
 		w.requestQuitKey(context.Background(), ev)
 		return true
+	case ev.Type == KeyRune && ev.Rune == 'g':
+		if homeSignIn(w.boardV2()) != "" {
+			w.settleKey(ev, w.openSignIn)
+		}
+		return true
 	case ev.Type == KeyRune && ev.Rune == 'r':
 		w.closePicker()
 		w.retryLaunchCheck()
+		return true
+	case ev.Type == KeyEnter && !w.pickerSeen(ev):
+		// Typed for an earlier screen (the Enter of "y, Enter" at the setup
+		// question): it only ends the opening that covers this one.
+		w.endOpening()
+		w.requestRepaint()
 		return true
 	case ev.Type == KeyEnter:
 		// Enter goes on to the Board without a Marshal chat: there is no
@@ -534,7 +687,7 @@ func (w *Workspace) handlePickerKey(ev KeyEvent) bool {
 		w.requestRepaint()
 		return true
 	}
-	// The screen takes only r, y, t, Enter and q among the keys.
+	// The screen takes only g, r, y, t, Enter and q among the keys.
 	return ev.Type == KeyRune || ev.Type == KeyEsc
 }
 
@@ -565,6 +718,11 @@ func (v boardVisual) pickerGlyph(provider string) string {
 // paintPicker paints the launch screen in the Board's body, with the Board's
 // header and footer around it, as the first-use card is painted.
 func (w *Workspace) paintPicker(l layout.Layout, th *Theme, v boardVisual) []string {
+	w.picker.mu.Lock()
+	if w.picker.open && w.picker.paintedAt.IsZero() {
+		w.picker.paintedAt = time.Now()
+	}
+	w.picker.mu.Unlock()
 	out := make([]string, l.Rows)
 	place := func(id layout.PaneID) {
 		if p, ok := l.Pane(id); ok {
@@ -574,16 +732,22 @@ func (w *Workspace) paintPicker(l layout.Layout, th *Theme, v boardVisual) []str
 			}
 		}
 	}
-	// The vitals row stays on top of this screen too (when the tmux status
-	// line carries it, the layout has no vitals pane and nothing is placed).
+	// The vitals row stays on top of this screen too (when the layout has no
+	// vitals pane, nothing is placed).
 	place(layout.Vitals)
 	place(layout.Header)
-	place(layout.Footer)
 	body := l.Body
 	if body.H <= 0 {
+		place(layout.Footer)
 		return out
 	}
 	rows := v.pickerBody(body.W, body.H, body.Y)
+	if strings.Contains(StripANSI(strings.Join(rows, "\n")), pickerKeys[len(pickerKeys)-1].text) {
+		v.hints = nil // the keys stand under the providers
+	}
+	if v.quit != "" || v.status != "" || len(v.hints) > 0 || v.footerLead(l.Cols) != "" {
+		place(layout.Footer)
+	}
 	for i := 0; i < body.H; i++ {
 		s := ""
 		if i < len(rows) {
@@ -609,6 +773,9 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		out = append(out, "")
 	}
 	out = append(out, v.homeLines("", "No provider can plan yet.", w, "needs", 1)...)
+	if v.first.failed != "" {
+		out = append(out, v.homeLines("", v.first.failed, w, "waiting", 3)...)
+	}
 	out = append(out, v.homeLines("", "For the Marshal, sign in to Claude, Codex or agy. OpenCode is worker only.", w, "dim", 3)...)
 	out = append(out, v.firstRunLines(v.first.rows, w)...)
 	if v.first.ask {
@@ -616,17 +783,44 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		out = append(out, v.homeLines("Usage", firstRunUsageLine, w, "needs", 3)...)
 	}
 	out = append(out, "")
-	keys := "[r] check again · [Enter] continue to the Board · [q] quit"
+	keys := ""
+	for i, k := range pickerKeys {
+		if i > 0 {
+			keys += " · "
+		}
+		keys += k.text
+	}
+	if v.first.signIn != "" {
+		keys = "[g] sign in to " + v.first.signIn + " · " + keys
+	}
 	if v.first.ask {
 		keys = "[y] keep usage counts on · [t] turn them off · " + keys
 	}
-	for _, part := range wrapWords(keys, max(1, w-1)) {
-		out = append(out, v.fg("dim", part))
+	parts := wrapWords(keys, max(1, w-2))
+	if len(out)+len(parts) < h {
+		out = append([]string{""}, out...) // the header stands apart, the mode chosen or not
+	}
+	for _, part := range parts {
+		for _, k := range pickerKeys {
+			if at := strings.Index(part, k.text); at >= 0 && len(out) < h {
+				x := 1 + VisibleLen(part[:at])
+				v.hit(boardHit{row: y + len(out), x0: x, x1: x + VisibleLen(k.text), kind: hitAction, id: k.id})
+			}
+		}
+		out = append(out, " "+v.fg("dim", part))
 	}
 	for i := range out {
 		out[i] = PadCell(out[i], w)
 	}
 	return out[:min(len(out), h)]
+}
+
+// pickerKeys are the keys of the sign-in screen and the actions a click on them
+// runs.
+var pickerKeys = []struct{ text, id string }{
+	{"[r] check again", "picker.recheck"},
+	{"[Enter] continue to the Board", "picker.board"},
+	{"[q] quit", "picker.quit"},
 }
 
 // pickerFigure is a known, choosable candidate's limit as the Marshal picker
@@ -692,9 +886,6 @@ func openCodeModelNote(c pickerCand) string {
 	}
 	return " · automatic strong model (/model select opencode <model>)"
 }
-
-// noProviderHead is the sentence for a Board with no coding CLI installed.
-const noProviderHead = "No coding CLI is installed."
 
 // installHint is how a provider's CLI is installed, from the provider table.
 func installHint(name string) string {

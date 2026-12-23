@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/adapter/opencode"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -18,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/bundle"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/reinjection"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -53,9 +55,9 @@ func (h *CommandHandler) handleDoctor(ctx context.Context, verbose bool) (string
 			continue
 		}
 		badge := th.RenderBadge(string(res.Verdict))
-		b.WriteString(fmt.Sprintf("%s %-12s %-20s %s\n",
+		b.WriteString(fmt.Sprintf("%s %s %-20s %s\n",
 			th.BoxVert,
-			badge,
+			PadRight(badge, 14),
 			res.Name,
 			th.Colorize(th.Muted, res.Detail),
 		))
@@ -163,7 +165,7 @@ func (h *CommandHandler) handleTasks(ctx context.Context, args []string, line st
 			}
 			badge := th.RenderBadge(status)
 			b.WriteString(fmt.Sprintf("  %-8s %s %-20s [Owner: %s | Risk: %s]\n",
-				t.ID, badge, t.Title, owner, t.Risk))
+				t.ID, PadRight(badge, 14), t.Title, owner, t.Risk))
 		}
 		return b.String(), nil
 	}
@@ -383,8 +385,9 @@ func (h *CommandHandler) handleMemory(ctx context.Context, args []string, line s
 	}
 }
 
-// handleMemoryInject governs how a starting native session is told what the
-// other providers already did in this project.
+// handleMemoryInject governs how a starting Marshal chat is told what the
+// other providers already did in this project. Conversations of the owner's own
+// get no briefing.
 func (h *CommandHandler) handleMemoryInject(ctx context.Context, args []string) (string, error) {
 	h.ws.mu.RLock()
 	root := h.ws.workDir
@@ -411,7 +414,8 @@ func (h *CommandHandler) handleMemoryInject(ctx context.Context, args []string) 
 		b.WriteString("  system-prompt  Append to the agent's system prompt; costs no turn (Claude only)\n")
 		b.WriteString("  project-doc    Write a marked block into AGENTS.md / CLAUDE.md; costs no turn\n")
 		b.WriteString("  prompt         Pass as the opening prompt; always works, consumes one turn\n")
-		b.WriteString("  off            Start native sessions with no briefing\n")
+		b.WriteString("  off            Start the Marshal with no briefing\n")
+		b.WriteString("\nIt applies to the Marshal chat from its next start. Conversations of your own start without it.\n")
 		b.WriteString("\n  /memory inject <channel>     Change the channel\n")
 		b.WriteString("  /memory inject preview [claude|codex|opencode|agy|antigravity]   Show the briefing a provider would receive\n")
 		b.WriteString("  /memory inject clear         Remove MARSHAL blocks from the project documents\n")
@@ -735,6 +739,30 @@ func harnessBinary(harness string) string {
 	return harness
 }
 
+// failedCheckError is a failed check of a provider as the owner reads it: what
+// went wrong with the provider and what to do about it. An error that is not
+// the provider's own state keeps its text.
+func failedCheckError(provider string, err error) error {
+	if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, errNoRuntime) {
+		return err
+	}
+	name := app.ProviderDisplayName(provider)
+	again := " Then run /harness verify " + provider + " again."
+	if verifySignedOut(provider, err) {
+		return plainSentence(name+" is not signed in. Sign in to it in your own terminal."+again, err)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return plainSentence(name+" did not answer Marshal's check in time. See that it starts in your own terminal."+again, err)
+	}
+	cause, _, _ := strings.Cut(err.Error(), "\n")
+	cause = strings.TrimSpace(strings.ReplaceAll(cause, model.ErrUnavailable.Error()+": ", ""))
+	if at := strings.LastIndex(cause, "OpenCode "); at >= 0 && strings.HasSuffix(cause, opencode.UpdateAdvice) {
+		return plainSentence(redaction.Private(cause[at:])+"."+again, err)
+	}
+	cause = strings.TrimRight(Truncate(redaction.Private(RedactContent(cause, nil)), 200), ".")
+	return plainSentence(name+" did not pass Marshal's check: "+cause+". See that it starts in your own terminal, and update or reinstall it if it does not."+again, err)
+}
+
 // handleHarness handles harness probe and selection.
 func (h *CommandHandler) handleHarness(ctx context.Context, args []string) (string, error) {
 	if len(args) >= 2 && (strings.EqualFold(args[0], "verify") || strings.EqualFold(args[0], "verify-native")) {
@@ -764,7 +792,7 @@ func (h *CommandHandler) handleHarness(ctx context.Context, args []string) (stri
 		}
 		if err != nil {
 			h.ws.recordVerifyNote(provider, "", err)
-			return "", err
+			return "", failedCheckError(provider, err)
 		}
 		// The first line is what the owner needs: the provider is ready and
 		// which model it runs. How it was checked follows as detail.
@@ -827,7 +855,10 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 		}
 		// The model and its effort are one choice: the choices come with the
 		// current selection.
-		models, err := h.handleNeutral(ctx, "models", nil, "/models")
+		models, err := h.lookupModels(ctx, nil, "/models")
+		if err == context.Canceled {
+			return "", err
+		}
 		if err != nil {
 			return current, nil
 		}
@@ -836,11 +867,11 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 	if strings.EqualFold(args[0], "list") {
 		// /models is an alias of /model list.
 		rest := args[1:]
-		return h.handleNeutral(ctx, "models", rest, strings.TrimSpace("/models "+strings.Join(rest, " ")))
+		return h.lookupModels(ctx, rest, strings.TrimSpace("/models "+strings.Join(rest, " ")))
 	}
 	if canonicalNeutralProvider(args[0]) != "" && len(args) == 1 {
 		// /model <provider> lists that provider's models with their efforts.
-		return h.handleNeutral(ctx, "models", args, "/models "+args[0])
+		return h.lookupModels(ctx, args, "/models "+args[0])
 	}
 	if strings.EqualFold(args[0], "effort") {
 		if len(args) < 2 {
@@ -894,11 +925,29 @@ func (h *CommandHandler) handleModel(ctx context.Context, args []string) (string
 		return fmt.Sprintf("Model selection was NOT applied: %v", err), nil
 	}
 	if adapter == "opencode" {
-		// The checked model is the one workers run; a check made on another
-		// model is out of date now.
-		return fmt.Sprintf("OpenCode will use %s (preference revision %d): the Marshal chat and OpenCode sessions from its next start, workers once it is checked (MARSHAL checks it by itself when a plan first uses it, or type /provider check opencode). Runs already started keep their model.", preference.Model, preference.Revision), nil
+		return openCodeSelectionReply(preference), nil
 	}
 	return fmt.Sprintf("Future governed %s runs will use %s (preference revision %d). Runs already started keep their model.", adapter, preference.Model, preference.Revision), nil
+}
+
+func openCodeSelectionReply(preference model.ExecutionModelPreference) string {
+	return fmt.Sprintf("%s New OpenCode sessions will use %s (preference revision %d). Workers use it after a check. Marshal checks it when a plan first uses it, or you can run /provider check opencode now. Runs already started keep their model.", openCodeRole, preference.Model, preference.Revision)
+}
+
+func (h *CommandHandler) lookupModels(ctx context.Context, args []string, line string) (string, error) {
+	// Only an interactive Board command has a pending answer to replace.
+	if h.ws.uiEvents == nil || ctx.Value(commandSourceKey{}) != commandSourceBoard {
+		return h.handleNeutral(ctx, "models", args, line)
+	}
+	h.ws.publishBoardAnswer("Looking up models… Ctrl+C to cancel.", false, nil)
+	h.ws.requestRepaint()
+	result, err := h.handleNeutral(ctx, "models", args, line)
+	// A provider may turn cancellation into timeout text. Return the lane's
+	// cancellation so it can deliver the answer after the context ends.
+	if ctx.Err() == context.Canceled {
+		return "", context.Canceled
+	}
+	return result, err
 }
 
 // setWorkerModelDefaults validates the model and effort together, then
@@ -988,7 +1037,7 @@ func (h *CommandHandler) renderModelSelections(ctx context.Context) (string, err
 		case "":
 			fmt.Fprintln(&b, "  No Marshal provider is chosen yet.")
 		case "opencode":
-			fmt.Fprintf(&b, "  %s · %s · no effort setting\n", own.name, workerDefaultText(h.ws.openCodeModel(ctx)))
+			fmt.Fprintln(&b, "  "+openCodeRole)
 		case "agy":
 			fmt.Fprintln(&b, "  Antigravity · Gemini 4 Neon · high effort when available")
 		default:
@@ -1267,6 +1316,20 @@ func (h *CommandHandler) handleExport(ctx context.Context, args []string) (strin
 // handleDiff toggles the interactive diff viewer.
 func (h *CommandHandler) handleDiff(ctx context.Context) (string, error) {
 	return h.handleDiffScope(ctx, "")
+}
+
+const diffUsage = "Usage: /diff [staged|unstaged|untracked|branch|turn|<task>|<commit>]"
+
+// handleDiffSource opens the diff view on something other than the working tree.
+func (h *CommandHandler) handleDiffSource(ctx context.Context, name string) (string, error) {
+	id, err := h.ws.diffSourceNamed(ctx, name)
+	if err != nil {
+		return diffUsage + ". " + h.ws.webSecret(err.Error()) + ".", nil
+	}
+	if err := h.ws.openDiffSource(ctx, id, name); err != nil {
+		return "Nothing to show: " + h.ws.webSecret(err.Error()) + ".", nil
+	}
+	return "Diff viewer opened (s: next source, n/p: hunks, Esc or q: close).", nil
 }
 
 func (h *CommandHandler) handleDiffScope(ctx context.Context, scope string) (string, error) {

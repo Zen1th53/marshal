@@ -35,12 +35,28 @@ func (w *Workspace) manualAttemptRunning(a marshal.ManualAttempt, now time.Time)
 		return false
 	}
 	if w.executionClient != nil && w.executionHost == nil {
+		if v := w.attached.now(); v.RunID == a.RunID && slices.Contains(v.Attempts, a.RequestID) {
+			return true
+		}
 		// The detached host owns the attempt. An open row alone does not
 		// prove that the host is driving the run.
 		session := w.marshalLive.Load()
 		return session != nil && session.hostRunning.Load() && (a.Deadline.IsZero() || now.Before(a.Deadline))
 	}
 	return w.runtime.ManualAttemptRunning(a.RunID, a.RequestID)
+}
+
+// runningAttempts are the requests of runID's attempts that this process runs.
+func (w *Workspace) runningAttempts(runID string) []string {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	var ids []string
+	for _, a := range w.manualAttempts(ctx, runID) {
+		if a.Finished.IsZero() && w.runtime.ManualAttemptRunning(runID, a.RequestID) {
+			ids = append(ids, a.RequestID)
+		}
+	}
+	return ids
 }
 
 // readManualReviewOutcomes loads the durable verdicts alongside a run snapshot.
@@ -74,6 +90,68 @@ func readManualMergeOptions(ctx context.Context, st *store.Store, p *MarshalPane
 		}
 	}
 	return options
+}
+
+// readDeliveryStop finds why the merged work of p is not delivered yet.
+func (w *Workspace) readDeliveryStop(ctx context.Context, p *MarshalPanel) string {
+	w.mu.RLock()
+	st, rt := w.store, w.runtime
+	w.mu.RUnlock()
+	if st == nil || rt == nil || p.run.State != marshal.Verifying || !p.run.StandaloneManual() {
+		return ""
+	}
+	attempts, err := st.ManualAttempts(ctx, rt.ProjectID(), p.RunID)
+	if err != nil {
+		return ""
+	}
+	return cleanBoard(w.webSecret(app.ManualDeliveryStop(p.run, attempts)))
+}
+
+// readBuildEnds finds, by task, the builds of p that ended with their Marshal
+// and those that failed or reached their limit.
+func (w *Workspace) readBuildEnds(ctx context.Context, p *MarshalPanel) (map[string]vm.CutOff, map[string]manualRefusal) {
+	w.mu.RLock()
+	st, rt := w.store, w.runtime
+	w.mu.RUnlock()
+	if st == nil || rt == nil || p.run.State == marshal.Closed || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return nil, nil
+	}
+	attempts, err := st.ManualAttempts(ctx, rt.ProjectID(), p.RunID)
+	if err != nil {
+		return nil, nil
+	}
+	w.recallManualStop(p, attempts)
+	found := make(map[string]vm.CutOff)
+	for _, task := range p.run.Tasks {
+		if c := vm.CutOffBuild(task, attempts, rt.ProjectRoot()); c != nil {
+			c.Kept, c.Reply = cleanBoard(w.webSecret(c.Kept)), cleanBoard(w.webSecret(c.Reply))
+			found[task.PlanTaskID] = *c
+		}
+	}
+	// Reasons that cannot be read leave the task ready to build.
+	reasons, _ := st.ManualBuildEnds(ctx, rt.ProjectID(), p.RunID)
+	for request, reason := range reasons {
+		reasons[request] = cleanBoard(w.webSecret(reason))
+	}
+	return found, failedBuilds(p.run, attempts, reasons)
+}
+
+// recallManualStop gives a new Marshal back what the one before it knew: that the
+// owner stopped the newest build of a task that waits to be built again.
+// attempts are newest first.
+func (w *Workspace) recallManualStop(p *MarshalPanel, attempts []marshal.ManualAttempt) {
+	if w.manualRefused.Load() != nil {
+		return
+	}
+	i := slices.IndexFunc(attempts, func(a marshal.ManualAttempt) bool { return a.Stage == "build" })
+	if i < 0 || attempts[i].Finished.IsZero() || attempts[i].Outcome != "stopped by owner" {
+		return
+	}
+	task, ok := runTask(p.run, attempts[i].TaskID)
+	if !ok || task.State != marshal.Queued || task.ResultCommit != "" {
+		return
+	}
+	w.manualRefused.CompareAndSwap(nil, &manualRefusal{runID: p.RunID, task: task.PlanTaskID, reason: "you stopped it", started: true, at: attempts[i].Finished})
 }
 
 // runningManualReviews reports the live requests and their tasks, including
@@ -182,6 +260,18 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 		} else if !a.Finished.IsZero() {
 			// A finished attempt keeps its task, step and outcome only.
 			text = joinDot(label, outcome)
+			if a.Stage == "review" {
+				if line := reviewFailureLine(outcome); line != "" {
+					text = joinDot(a.TaskID, line)
+				}
+			}
+			if a.Stage == "build" && (outcome == marshal.ManualInterrupted || outcome == marshal.ManualStopped) {
+				root := ""
+				if w.runtime != nil {
+					root = w.runtime.ProjectRoot()
+				}
+				text = joinDot(append([]string{text}, vm.CutOffAttempt(a, root).Lines()...)...)
+			}
 		} else if a.Deadline.IsZero() {
 			text = joinDot(label, a.Phase)
 		} else {
@@ -396,4 +486,40 @@ func (w *Workspace) displayAttempts(run string) ([]marshal.ManualAttempt, []stor
 	}
 	// collectManualAttempts edits and filters the slice in place.
 	return slices.Clone(c.attempts), c.waiting
+}
+
+// reviewFailureLine reads the saved attempt as well as a live review wait.
+func reviewFailureLine(outcome string) string {
+	name, reason := "The reviewer", ""
+	if rest, ok := strings.CutPrefix(outcome, "review waits ("); ok {
+		provider, detail, found := strings.Cut(rest, "): ")
+		if !found {
+			return ""
+		}
+		name, reason = app.ProviderDisplayName(provider), detail
+	} else if rest, ok := strings.CutPrefix(outcome, "review stopped: "); ok {
+		reason = rest
+	} else {
+		return ""
+	}
+	lower := strings.ToLower(reason)
+	switch {
+	case strings.Contains(lower, "invalid character"), strings.Contains(lower, "json"), strings.Contains(lower, "structured"), strings.Contains(lower, "unmarshal"):
+		reason = "gave an unreadable answer"
+	case strings.Contains(lower, "not supported"):
+		reason = "does not support the selected model"
+	case strings.Contains(lower, "sign-in"):
+		reason = "needs you to sign in"
+	case strings.Contains(lower, "deadline exceeded"):
+		reason = "ran out of time"
+	case strings.Contains(lower, "canceled"):
+		reason = "was stopped"
+	case strings.Contains(lower, "exit status"):
+		reason = "stopped before giving an answer"
+	case strings.Contains(reason, "Marshal was closed"):
+		return "Not reviewed: Marshal closed during the review"
+	default:
+		reason = "— " + reason
+	}
+	return cleanBoard("Not reviewed: " + name + " " + reason)
 }

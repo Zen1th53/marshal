@@ -11,7 +11,6 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // The owner's command against a local endpoint that answers 202, then 429,
@@ -26,8 +25,6 @@ func TestReportSendOwnerMessage(t *testing.T) {
 	t.Setenv("HOME", home)
 	t.Setenv("XDG_STATE_HOME", "")
 	t.Setenv("MARSHAL_MCP_TOKEN", "")
-	tmux.SetBinaryMissing(true)
-	t.Cleanup(tmux.ResetBinaryPath)
 	dir := t.TempDir()
 	previous := bugReportDir
 	bugReportDir = func() (string, error) { return dir, nil }
@@ -109,8 +106,6 @@ func TestReportSendShortAuthorization(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", "")
 	t.Setenv("MARSHAL_MCP_TOKEN", "")
-	tmux.SetBinaryMissing(true)
-	t.Cleanup(tmux.ResetBinaryPath)
 	dir := t.TempDir()
 	previous := bugReportDir
 	bugReportDir = func() (string, error) { return dir, nil }

@@ -121,7 +121,7 @@ func parseReportArgs(args []string) (reportOptions, error) {
 func insideMarshalAgent() bool { return os.Getenv("MARSHAL_MCP_TOKEN") != "" }
 
 // report builds a local problem report the person previews and shares
-// themselves. It runs from any folder, ~ included, with no tmux, daemon,
+// themselves. It runs from any folder, ~ included, with no daemon,
 // network or project lock; Marshal itself sends nothing.
 //
 //	marshal report [--output PATH] [--id MR-XXXXXXXX] [--security]
@@ -291,6 +291,7 @@ func copyReport(c *command, data []byte) error {
 			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 			defer cancel()
 			cmd := exec.CommandContext(ctx, path)
+			cmd.WaitDelay = time.Second
 			cmd.Stdin = strings.NewReader(string(data))
 			if err := cmd.Run(); err == nil {
 				return nil

@@ -4,15 +4,10 @@ package tui
 
 import (
 	"context"
-	"fmt"
-	"os"
 	"os/exec"
-	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
-	"time"
-
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestChatPromptIdle(t *testing.T) {
@@ -92,23 +87,6 @@ func TestChatWaitingFor(t *testing.T) {
 		if got := chatWaitingFor(tc.frame); got != tc.want {
 			t.Errorf("%s: got %v, want %v", name, got, tc.want)
 		}
-	}
-}
-
-func TestChatWaitWords(t *testing.T) {
-	got := chatWaitWords("agy", chatWaitTrust, false, false, chatReviewAsk{})
-	// v0.9.8 ("a safe first launch"): the trust question is named by
-	// chatTrustWords, and keys typed during startup are held back.
-	if !strings.Contains(got, "agy asks whether you trust this folder") || !strings.Contains(got, "F11") || !strings.Contains(got, "choose with the keys shown") {
-		t.Fatalf("unexpected trust message: %q", got)
-	}
-	gotQueued := chatWaitWords("agy", chatWaitTrust, true, false, chatReviewAsk{})
-	if !strings.Contains(gotQueued, "Your message stays queued") {
-		t.Fatalf("queued trust message missing queue notice: %q", gotQueued)
-	}
-	gotPerm := chatWaitWords("claude", chatWaitPermission, true, false, chatReviewAsk{})
-	if !strings.Contains(gotPerm, "Waiting for you: claude asks permission to continue") || !strings.Contains(gotPerm, "F11") {
-		t.Fatalf("unexpected permission message: %q", gotPerm)
 	}
 }
 
@@ -193,29 +171,6 @@ func TestChatNetworkError(t *testing.T) {
 	}
 }
 
-// fakeChatPane starts a provider-like CLI in its own tmux window and makes
-// it the Marshal chat: it prints a "> " prompt, echoes each line it reads as
-// "got:<line>", and for a line "slow" stays busy for a moment with an
-// "esc to interrupt" status before its next prompt.
-func fakeChatPane(t *testing.T, w *Workspace) string {
-	t.Helper()
-	script := `printf 'fake provider\n> '
-while IFS= read -r l; do
-  printf 'got:%s\n' "$l"
-  case "$l" in slow*) printf 'Working (esc to interrupt)'; sleep 2; printf '\r\033[K';; esac
-  printf '> '
-done`
-	var pane string
-	if err := tmux.NewWindow(context.Background(), w.tmuxSession, "marshal-chat-fake", w.workDir, nil, []string{"sh", "-c", script}, &pane); err != nil {
-		t.Fatal(err)
-	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: pane, window: "marshal-chat-fake", provider: "codex"}
-	w.tmuxMu.Unlock()
-	waitForTmuxOutput(t, pane, "fake provider")
-	return pane
-}
-
 func echoState(w *Workspace, text string) string {
 	for _, e := range w.sayEchoList() {
 		if e.Text == text {
@@ -225,71 +180,48 @@ func echoState(w *Workspace, text string) string {
 	return ""
 }
 
-// What the operator types on the Board reaches the docked chat as their
-// message; a message typed while the chat is busy waits, says so in
-// Activity, and goes in once the chat is back at its prompt.
-func TestBoardComposerReachesTheChat(t *testing.T) {
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not installed")
+// onlyEngines makes the Board's look at PATH find exactly names, whatever the
+// machine running the test has installed.
+func onlyEngines(t *testing.T, names ...string) {
+	t.Helper()
+	saved, savedFirst := v2ProbeParts, lookPath
+	t.Cleanup(func() { v2ProbeParts, lookPath = saved, savedFirst })
+	find := func(name string) (string, error) {
+		if slices.Contains(names, name) {
+			return "/bin/" + name, nil
+		}
+		return "", exec.ErrNotFound
 	}
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	w := realTmuxWorkspace(t)
-	// Close stops the deliverer before the tmux server goes.
+	v2ProbeParts.lookPath, lookPath = find, find
+}
+
+// With no coding CLI installed the typed text stays in the composer too.
+func TestBoardComposerWithoutCodingCLIKeepsTheText(t *testing.T) {
+	onlyEngines(t)
+	w := emptyBoardWorkspace(t)
 	t.Cleanup(w.Close)
-	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
-	w.homeBoard = true
-	oldPoll, oldSettle := sayPoll, saySettle
-	sayPoll, saySettle = 50*time.Millisecond, 80*time.Millisecond
-	defer func() { sayPoll, saySettle = oldPoll, oldSettle }()
-	pane := fakeChatPane(t, w)
-	ctx := context.Background()
-
-	// s opens the Board's composer for a message (b would otherwise open
-	// the Architecture view); typed and sent with Enter through the same
-	// key path the terminal takes.
-	for _, r := range "sslow build a todo app" {
-		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: r})
+	w.refreshV2Marshal(t.Context(), v2ProbeInput{})
+	if !w.noCodingCLI() {
+		t.Fatalf("installed = %v", w.installedProviders())
 	}
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter})
-	if w.composer.Text() != "" {
-		t.Fatalf("composer kept %q", w.composer.Text())
+	w.openSay()
+	for _, r := range "build it" {
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: r})
 	}
-	waitFor(t, func() bool { return echoState(w, "slow build a todo app") == saySent }, func() string {
-		out, _ := tmux.CapturePane(ctx, pane)
-		return fmt.Sprintf("echo %+v output %q pane:\n%s", w.sayEchoList(), w.state.LastOutput, out)
-	})
-	waitForTmuxOutput(t, pane, "got:slow build a todo app")
-
-	// The chat is busy now: the next message is queued, not typed.
-	waitForTmuxOutput(t, pane, "esc to interrupt")
-	w.sayToMarshal(ctx, "and add tests")
-	waitFor(t, func() bool { return echoState(w, "and add tests") == sayQueued }, func() string { return echoState(w, "and add tests") })
-	out, _ := tmux.CapturePane(ctx, pane)
-	if strings.Contains(out, "and add tests") {
-		t.Fatalf("a message was typed into a busy chat:\n%s", out)
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter})
+	if w.composer.Text() != "build it" || echoState(w, "build it") != sayFailed {
+		t.Fatalf("composer %q, echo %+v", w.composer.Text(), w.sayEchoList())
 	}
-	// Back at its prompt, the chat gets it.
-	waitForTmuxOutput(t, pane, "got:and add tests")
-	waitFor(t, func() bool { return echoState(w, "and add tests") == saySent }, func() string {
-		out, _ := tmux.CapturePane(ctx, pane)
-		return fmt.Sprintf("echo %+v output %q pane:\n%s", w.sayEchoList(), w.state.LastOutput, out)
-	})
-
-	// A draft the operator left in the chat is never typed over.
-	if _, err := tmux.RunCommand(ctx, "send-keys", "-t", pane, "-l", "my draft"); err != nil {
-		t.Fatal(err)
-	}
-	w.sayToMarshal(ctx, "third")
-	waitFor(t, func() bool { return echoState(w, "third") == sayQueued })
-	time.Sleep(300 * time.Millisecond)
-	if out, _ := tmux.CapturePane(ctx, pane); strings.Contains(out, "third") {
-		t.Fatalf("typed over a draft:\n%s", out)
+	if !strings.Contains(w.state.LastOutput, "no coding CLI is installed") {
+		t.Fatalf("answer %q", w.state.LastOutput)
 	}
 }
 
 // With no chat open nothing is sent and the text stays in the composer.
 func TestBoardComposerWithoutChatKeepsTheText(t *testing.T) {
+	onlyEngines(t, "codex")
 	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
 	ctx := context.Background()
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 's'})
 	lines, _, _ := w.frameLinesFull(100, 30)
@@ -325,250 +257,4 @@ func TestBoardComposerWithoutChatKeepsTheText(t *testing.T) {
 	if len(w.sayEchoList()) != 1 {
 		t.Fatal("a command was said to the Marshal")
 	}
-}
-
-func lastBoardOutput(w *Workspace) string {
-	w.mu.RLock()
-	defer w.mu.RUnlock()
-	return w.state.LastOutput
-}
-
-// When the provider CLI sits on a trust or permission prompt waiting for the
-// owner, the Board says what is waiting for whom (instead of "Marshal chat
-// busy") and keeps the queued message until the owner answers in the chat.
-func TestBoardSayShowsProviderTrustAndPermissionPrompts(t *testing.T) {
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not installed")
-	}
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	w := realTmuxWorkspace(t)
-	t.Cleanup(w.Close)
-	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
-	w.homeBoard = true
-	oldPoll, oldSettle, oldTurn, oldTrust := sayPoll, saySettle, sayTurnSettle, sayTrustSettle
-	sayPoll, saySettle, sayTurnSettle, sayTrustSettle = 50*time.Millisecond, 80*time.Millisecond, 200*time.Millisecond, 100*time.Millisecond
-	defer func() { sayPoll, saySettle, sayTurnSettle, sayTrustSettle = oldPoll, oldSettle, oldTurn, oldTrust }()
-
-	script := `printf 'Do you trust the contents of this project?\n\n❯ Yes, I trust the contents of this project\n  No, exit\n'
-IFS= read -r _
-printf '\033[2J\033[Hready\n> '
-while IFS= read -r l; do
-  printf 'got:%s\n' "$l"
-  if [ "$l" = "need-perm" ]; then
-    printf 'Do you want to proceed?\n❯ 1. Yes\n  2. No\n'
-    IFS= read -r _
-    printf 'allowed\n'
-  fi
-  printf '> '
-done`
-	var pane string
-	if err := tmux.NewWindow(context.Background(), w.tmuxSession, "marshal-chat-agy", w.workDir, nil, []string{"sh", "-c", script}, &pane); err != nil {
-		t.Fatal(err)
-	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: pane, window: "marshal-chat-agy", provider: "antigravity"}
-	w.tmuxMu.Unlock()
-	waitForTmuxOutput(t, pane, "Do you trust the contents of this project?")
-
-	ctx := context.Background()
-	w.sayToMarshal(ctx, "need-perm")
-	waitFor(t, func() bool {
-		return strings.Contains(lastBoardOutput(w), "agy asks whether you trust this folder")
-	}, func() string { return fmt.Sprintf("output %q echo %+v", lastBoardOutput(w), w.sayEchoList()) })
-	if strings.Contains(lastBoardOutput(w), "Marshal chat busy") {
-		t.Fatalf("Board said busy instead of waiting on trust: %q", lastBoardOutput(w))
-	}
-	if !strings.Contains(lastBoardOutput(w), "F11") {
-		t.Fatalf("Board did not tell owner how to open chat: %q", lastBoardOutput(w))
-	}
-	if out, _ := tmux.CapturePane(ctx, pane); strings.Contains(out, "need-perm") {
-		t.Fatalf("typed into trust prompt:\n%s", out)
-	}
-
-	// Owner accepts the trust prompt in the chat pane.
-	if _, err := tmux.RunCommand(ctx, "send-keys", "-t", pane, "Enter"); err != nil {
-		t.Fatal(err)
-	}
-	waitForTmuxOutput(t, pane, "got:need-perm")
-	waitFor(t, func() bool { return echoState(w, "need-perm") == saySent }, func() string { return fmt.Sprintf("%+v", w.sayEchoList()) })
-
-	// Now the provider asks for permission mid-turn; even before another
-	// message is queued, the Board tells the owner it is waiting on them.
-	waitForTmuxOutput(t, pane, "Do you want to proceed?")
-	waitFor(t, func() bool {
-		return strings.Contains(lastBoardOutput(w), "agy asks permission to continue")
-	}, func() string { return fmt.Sprintf("output %q", lastBoardOutput(w)) })
-	// Queue a follow-up while the permission prompt is already shown; it must
-	// not overwrite the prompt notice with "Marshal chat busy".
-	w.sayToMarshal(ctx, "after-perm")
-	waitFor(t, func() bool { return echoState(w, "after-perm") == sayQueued }, func() string { return echoState(w, "after-perm") })
-	if strings.Contains(lastBoardOutput(w), "Marshal chat busy") {
-		t.Fatalf("queued message overwrote permission notice with busy: %q", lastBoardOutput(w))
-	}
-	if _, err := tmux.RunCommand(ctx, "send-keys", "-t", pane, "Enter"); err != nil {
-		t.Fatal(err)
-	}
-	waitForTmuxOutput(t, pane, "got:after-perm")
-	waitFor(t, func() bool { return echoState(w, "after-perm") == saySent }, func() string { return fmt.Sprintf("%+v", w.sayEchoList()) })
-}
-
-// A network failure retains the uncertain owner message without replay and
-// holds queued messages until the owner recovers in the provider terminal.
-func TestBoardSayDoesNotReplayNetworkErrorAndKeepsQueued(t *testing.T) {
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not installed")
-	}
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	w := realTmuxWorkspace(t)
-	t.Cleanup(w.Close)
-	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
-	w.homeBoard = true
-	oldPoll, oldSettle, oldTurn := sayPoll, saySettle, sayTurnSettle
-	sayPoll, saySettle, sayTurnSettle = 50*time.Millisecond, 80*time.Millisecond, 200*time.Millisecond
-	defer func() { sayPoll, saySettle, sayTurnSettle = oldPoll, oldSettle, oldTurn }()
-
-	logFile := filepath.Join(t.TempDir(), "received.log")
-	script := fmt.Sprintf(`n1=0
-printf 'agy stub\n> '
-while IFS= read -r l; do
-  printf '%%s\n' "$l" >> %q
-  printf 'got:%%s\n' "$l"
-  case "$l" in
-    netfail1)
-      n1=$((n1 + 1))
-      printf 'Working (esc to interrupt)'
-      sleep 0.4
-      printf '\r\033[K'
-      if [ "$n1" -eq 1 ]; then
-        printf 'There was a network issue connecting to the server, please try again\n'
-      else
-        printf 'ok:netfail1\n'
-      fi
-      ;;
-    netfail2)
-      printf 'Working (esc to interrupt)'
-      sleep 0.3
-      printf '\r\033[KThere was a network issue connecting to the server, please try again\n'
-      ;;
-    *)
-      printf 'ok:%%s\n' "$l"
-      ;;
-  esac
-  printf '> '
-done`, logFile)
-	var pane string
-	if err := tmux.NewWindow(context.Background(), w.tmuxSession, "marshal-chat-net", w.workDir, nil, []string{"sh", "-c", script}, &pane); err != nil {
-		t.Fatal(err)
-	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: pane, window: "marshal-chat-net", provider: "antigravity"}
-	w.tmuxMu.Unlock()
-	waitForTmuxOutput(t, pane, "agy stub")
-
-	ctx := context.Background()
-	readLog := func() []string {
-		data, err := os.ReadFile(logFile)
-		if err != nil {
-			return nil
-		}
-		trimmed := strings.TrimSpace(string(data))
-		if trimmed == "" {
-			return nil
-		}
-		return strings.Split(trimmed, "\n")
-	}
-
-	w.sayToMarshal(ctx, "netfail1")
-	waitForTmuxOutput(t, pane, "esc to interrupt")
-	w.sayToMarshal(ctx, "queued-after-netfail")
-	waitFor(t, func() bool { return echoState(w, "queued-after-netfail") == sayQueued }, func() string { return echoState(w, "queued-after-netfail") })
-	waitFor(t, func() bool { return strings.Contains(lastBoardOutput(w), "no message was resent") }, func() string { return lastBoardOutput(w) })
-	time.Sleep(400 * time.Millisecond)
-	if got := strings.Join(readLog(), ","); got != "netfail1" {
-		t.Fatalf("uncertain turn replayed or queue released: %q", got)
-	}
-	if _, err := tmux.RunCommand(ctx, "send-keys", "-t", pane, "recover", "Enter"); err != nil {
-		t.Fatal(err)
-	}
-	waitForTmuxOutput(t, pane, "ok:recover")
-	waitForTmuxOutput(t, pane, "ok:queued-after-netfail")
-	waitFor(t, func() bool { return echoState(w, "queued-after-netfail") == saySent }, func() string { return echoState(w, "queued-after-netfail") })
-	if got := strings.Join(readLog(), ","); got != "netfail1,recover,queued-after-netfail" {
-		t.Fatalf("unexpected order: %q", got)
-	}
-	saved, err := pendingPasteIntents(w.providerRoot())
-	if err != nil {
-		t.Fatal(err)
-	}
-	found := false
-	for _, turn := range saved {
-		if turn.Text == "netfail1" {
-			found = true
-		}
-	}
-	if !found {
-		t.Fatal("uncertain paste lost from outbox")
-	}
-
-}
-
-// The CLI submits its own opening turn once the folder is trusted. A message
-// queued behind the trust prompt must not be pasted into the input box in the
-// gap before that turn starts; it goes in after the chat has held still.
-func TestBoardSayWaitsOutTheOpeningTurnAfterTrust(t *testing.T) {
-	if _, err := exec.LookPath("tmux"); err != nil {
-		t.Skip("tmux not installed")
-	}
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	w := realTmuxWorkspace(t)
-	t.Cleanup(w.Close)
-	w.screen = NewScreen(NewTerminal(strings.NewReader(""), &strings.Builder{}))
-	w.homeBoard = true
-	oldPoll, oldSettle, oldTurn, oldTrust := sayPoll, saySettle, sayTurnSettle, sayTrustSettle
-	sayPoll, saySettle, sayTurnSettle, sayTrustSettle = 50*time.Millisecond, 80*time.Millisecond, 200*time.Millisecond, 1500*time.Millisecond
-	defer func() { sayPoll, saySettle, sayTurnSettle, sayTrustSettle = oldPoll, oldSettle, oldTurn, oldTrust }()
-
-	script := `printf 'Do you trust the contents of this project?\n\n❯ Yes, I trust the contents of this project\n  No, exit\n'
-IFS= read -r _
-printf '\033[2J\Hready\n> '
-sleep 1
-printf '\033[2J\033[HHello. Working (esc to interrupt)'
-sleep 1
-printf '\033[2J\033[Hready\n> '
-while IFS= read -r l; do
-  printf 'got:%s\n' "$l"
-  printf '> '
-done`
-	script = strings.Replace(script, `\033[2J\Hready`, `\033[2J\033[Hready`, 1)
-	var pane string
-	if err := tmux.NewWindow(context.Background(), w.tmuxSession, "marshal-chat-agy", w.workDir, nil, []string{"sh", "-c", script}, &pane); err != nil {
-		t.Fatal(err)
-	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: pane, window: "marshal-chat-agy", provider: "antigravity"}
-	w.tmuxMu.Unlock()
-	waitForTmuxOutput(t, pane, "Do you trust the contents of this project?")
-
-	ctx := context.Background()
-	w.sayToMarshal(ctx, "first-goal")
-	waitFor(t, func() bool {
-		return strings.Contains(lastBoardOutput(w), "agy asks whether you trust this folder")
-	}, func() string { return lastBoardOutput(w) })
-
-	if _, err := tmux.RunCommand(ctx, "send-keys", "-t", pane, "Enter"); err != nil {
-		t.Fatal(err)
-	}
-	// While the input box stands idle before the opening turn starts, the
-	// goal must not be typed into it.
-	deadline := time.Now().Add(900 * time.Millisecond)
-	for time.Now().Before(deadline) {
-		if out, _ := tmux.CapturePane(ctx, pane); strings.Contains(out, "first-goal") {
-			t.Fatalf("goal typed before the opening turn:\n%s", out)
-		}
-		time.Sleep(30 * time.Millisecond)
-	}
-	// Submission includes the configured trust and paste settle periods;
-	// wait for delivery before using the shorter output-observation budget.
-	waitFor(t, func() bool { return echoState(w, "first-goal") == saySent }, func() string { return fmt.Sprintf("%+v", w.sayEchoList()) })
-	waitForTmuxOutput(t, pane, "got:first-goal")
 }

@@ -11,7 +11,7 @@ import (
 )
 
 func validStatus(s Status) bool {
-	return s.SuccessfulExit() || s == StatusFail || s == StatusBlocked || s == StatusNotRun || s == StatusUnknown
+	return s.SuccessfulExit() || s == StatusCouldNotRun || s == StatusFail || s == StatusBlocked || s == StatusNotRun || s == StatusUnknown
 }
 
 func ValidateBinding(b Binding) error {
@@ -112,10 +112,12 @@ func Evaluate(s Session, current Binding, now time.Time) Decision {
 		}
 	}
 	for _, st := range s.RequiredChecks {
-		if st == StatusFail {
+		if st == StatusFail || st == StatusCouldNotRun && st.Holds() {
 			return VerificationFailed
 		}
-		if !st.SuccessfulExit() {
+	}
+	for _, st := range s.RequiredChecks {
+		if st.Holds() {
 			return Blocked
 		}
 	}
@@ -144,7 +146,11 @@ func Evaluate(s Session, current Binding, now time.Time) Decision {
 				passed := ev.Status == StatusPass && ev.Passes > 0
 				skipped := ev.Status == StatusSkipped && ev.Passes == 0 && ev.Producer == "marshal-runtime" &&
 					ev.Oracle == "approved-integration-check" && s.skippedProof(ev)
-				if !ok || ev.ClaimID != claim.ID || (!passed && !skipped) || ev.ContentDigest == "" || ev.TreeDigest != s.Binding.TreeDigest || ev.EnvironmentDigest != s.Binding.EnvironmentDigest || (ev.ExpiresAt != nil && !now.Before(*ev.ExpiresAt)) || ev.Attempts < 1 {
+				// A check that could not run proves nothing and refutes
+				// nothing: the independent verdict decides the criterion.
+				notRun := ev.Status == StatusCouldNotRun && !ev.Status.Holds() && ev.Passes == 0 && ev.Producer == "marshal-runtime" &&
+					ev.Oracle == "approved-integration-check" && s.skippedProof(ev)
+				if !ok || ev.ClaimID != claim.ID || (!passed && !skipped && !notRun) || ev.ContentDigest == "" || ev.TreeDigest != s.Binding.TreeDigest || ev.EnvironmentDigest != s.Binding.EnvironmentDigest || (ev.ExpiresAt != nil && !now.Before(*ev.ExpiresAt)) || ev.Attempts < 1 {
 					claimOK = false
 					break
 				}
@@ -179,13 +185,17 @@ func Evaluate(s Session, current Binding, now time.Time) Decision {
 	return VerifiedComplete
 }
 
-// A skip is eligible only for the exact runtime observation that reported it.
+// A skip, or a check that could not run, is eligible only for the exact runtime
+// observation that reported it.
 func (s Session) skippedProof(ev Evidence) bool {
-	if s.RuntimeProof == nil || len(ev.Command) != 1 {
+	proof := s.RuntimeProof
+	if proof == nil || proof.Head == "" || proof.Tree == "" || len(ev.Command) != 1 {
 		return false
 	}
-	for _, check := range s.RuntimeProof.Checks {
-		if s.RequiredChecks[check.ID] != StatusSkipped || check.ExitCode != 0 || check.Command != ev.Command[0] || check.Tree != s.Binding.TreeDigest {
+	// The proof names Git's own tree; the binding's digest can be another kind
+	// (it covers uncommitted files too) and is compared with the evidence.
+	for _, check := range proof.Checks {
+		if s.RequiredChecks[check.ID] != ev.Status || (check.ExitCode == 0) != ev.Status.SuccessfulExit() || check.Command != ev.Command[0] || check.Head != proof.Head || check.Tree != proof.Tree {
 			continue
 		}
 		if sum, err := digest(check); err == nil && sum == ev.ContentDigest {
@@ -193,6 +203,12 @@ func (s Session) skippedProof(ev Evidence) bool {
 		}
 	}
 	return false
+}
+
+// SkipAccepted reports whether ev is a skipped check that does not hold back
+// completion.
+func (s Session) SkipAccepted(ev Evidence) bool {
+	return ev.Status == StatusSkipped && s.skippedProof(ev)
 }
 
 func digest(v any) (string, error) {

@@ -58,8 +58,26 @@ func requiredArchitectureOwner(ctx context.Context, r *Runtime) (authz.Principal
 	return principal, nil
 }
 
+// requiredRunPrincipal is the authority of a step of the run's own pipeline:
+// the owner's, or that of the run when it continues by itself. runID is the
+// Marshal run, "" where the step does not name it.
+func requiredRunPrincipal(ctx context.Context, r *Runtime, runID string) (authz.Principal, error) {
+	if r == nil || r.store == nil {
+		return authz.Principal{}, projectcontext.ErrMissing
+	}
+	reader, ok := r.runPrincipal(ctx, runID)
+	if !ok {
+		return authz.Principal{}, authz.ErrDenied
+	}
+	principal := authz.Principal{ID: reader, Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
+	if err := r.authorizeProjectContractInspection(ctx, principal); err != nil {
+		return authz.Principal{}, err
+	}
+	return principal, nil
+}
+
 func (r *Runtime) observeRequiredMarshalIntegrationSource(ctx context.Context, s *MarshalService, marshalRunID string, expected marshal.Run, head string) error {
-	if _, err := requiredArchitectureOwner(ctx, r); err != nil {
+	if _, err := requiredRunPrincipal(ctx, r, marshalRunID); err != nil {
 		return err
 	}
 	if s == nil || s.Store != r.store || s.ProjectID != r.ProjectID() || s.Repository != r.ProjectRoot() || s.Worktrees != r.layout.Worktrees || marshalRunID == "" || !expected.Process05Bound || expected.State != marshal.Verifying || !fullProofObject(head) {
@@ -197,7 +215,7 @@ func (source *requiredIntegrationSource) planningRecord() ([]string, error) {
 }
 
 func (r *Runtime) resolveRequiredIntegration(ctx context.Context, root execution.ExecutionRun) (*requiredIntegrationSource, error) {
-	if _, err := requiredArchitectureOwner(ctx, r); err != nil {
+	if _, err := requiredRunPrincipal(ctx, r, ""); err != nil {
 		return nil, err
 	}
 	engine := r.Execution().Engine()
@@ -223,7 +241,7 @@ func (r *Runtime) resolveRequiredIntegration(ctx context.Context, root execution
 }
 
 func (r *Runtime) requiredCompletionSourceFenced(ctx context.Context, snapshots map[string]execution.ExecutionRun, rootRunID string) (*requiredIntegrationSource, error) {
-	if _, err := requiredArchitectureOwner(ctx, r); err != nil {
+	if _, err := requiredRunPrincipal(ctx, r, ""); err != nil {
 		return nil, err
 	}
 	root, tasks, err := r.Execution().Engine().ValidateRequiredContextFenceCompletion(ctx, snapshots, rootRunID)

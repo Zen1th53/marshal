@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/google/uuid"
 )
 
@@ -78,6 +77,15 @@ func (w *Workspace) manualOwner(ctx context.Context) (context.Context, error) {
 		return nil, model.ErrUnauthorized
 	}
 	return a.localControl.Context(ctx), nil
+}
+
+// manualStepAuthority is the owner's, except for a step that starts by itself
+// after a provider's reset: that one has its own, for this step only.
+func (w *Workspace) manualStepAuthority(ctx context.Context) (context.Context, error) {
+	if app.IsWaitedStep(ctx) {
+		return ctx, nil
+	}
+	return w.manualOwner(ctx)
 }
 
 // manualPlanningCommand is used by the terminal and the Web Board. The
@@ -290,7 +298,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		service, provider, err := w.withManualPlanner(runCtx, !importTasks, func(service *app.MarshalService) error {
 			var data []byte
 			if importTasks {
-				raw, found, err := consumeMarshalDraft(service.Repository)
+				raw, found, err := w.takeMarshalDraft(service.Repository)
 				if err != nil {
 					return err
 				}
@@ -428,11 +436,12 @@ func (w *Workspace) manualTasksError(err error) error {
 }
 
 func (w *Workspace) submitManualPlanning(ctx context.Context, e app.CommandEnvelope, stage, text string, taskDigest ...string) (control.ManualPlanningResult, error) {
-	// The host runs the stage on this request's context: the command lane's
-	// deadline must not end it there either, only the owner's stop (ownerStop).
+	// The host runs the stage on its own. The command lane's deadline does not
+	// end the wait for it (ownerStop), and only the owner's Ctrl+C stops it
+	// there; closing this window does not.
 	submitCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
 	defer cancel()
-	stop := context.AfterFunc(ctx, ownerStop(ctx, cancel))
+	stop := context.AfterFunc(ctx, ownerStop(ctx, w.hostStageStop(ctx, e, cancel)))
 	defer stop()
 	op := control.ManualPlanning{Stage: stage, Text: text, Source: sourceOfContext(ctx)}
 	if stage == "review" || stage == orderedChatStagePrefix+"review" {
@@ -511,12 +520,15 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 		result.RunID = c.TargetID
 		if op.Stage == "review" {
 			ctx = app.WithManualReviewTarget(ctx, op.TaskDigest)
+		} else {
+			ctx = app.WithManualTaskTarget(ctx, op.TaskDigest)
 		}
 		result.Text, err = w.saveBoardCommand(ctx, c.TargetID, op.Text, op.Stage, false, nil)
 		if result.Text == "" && err == nil {
 			result.Text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, c.RequestID), c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
 			var review *app.ManualReviewWait
-			if errors.As(err, &review) {
+			_, step := app.ManualRunBusyStep(err)
+			if errors.As(err, &review) || op.Stage == "merge" && step != "" {
 				result.Text, err = w.saveBoardCommand(ctx, c.TargetID, op.Text, op.Stage, false, err)
 			}
 		}
@@ -728,13 +740,13 @@ func (w *Workspace) manualRunCommandFor(ctx context.Context, expectedRun, stage 
 			return "", err
 		}
 	}
+	// The stage is bound to the task as this window shows it, so a change of
+	// another task meanwhile does not refuse it.
 	digest := ""
-	if stage == "review" {
-		i := manualTaskIndex(record.Value, task)
-		if i < 0 {
-			return "", fmt.Errorf("there is no task %q in this run", task)
-		}
+	if i := manualTaskIndex(record.Value, task); i >= 0 {
 		digest = app.TaskCommandDigest(record.Value.Tasks[i])
+	} else if stage == "review" {
+		return "", fmt.Errorf("there is no task %q in this run", task)
 	}
 	if stage == "review" && !app.IsMarshalChatOrder(ctx) {
 		if !w.startBackground(context.WithoutCancel(ctx), func(bg context.Context) {
@@ -750,12 +762,8 @@ func (w *Workspace) manualRunCommandFor(ctx context.Context, expectedRun, stage 
 		}
 		return "Review requested for " + task + ". The Board shows queued reviews and their outcomes.", nil
 	}
-	chatBuild := marshal.ManualSafeguardsOptional && manualBuildStage(stage) && app.IsMarshalChatOrder(ctx)
 	if marshal.ManualSafeguardsOptional && task != "" && app.IsMarshalChatOrder(ctx) {
 		w.markChatOrdered(id, task)
-	}
-	if i := manualTaskIndex(record.Value, task); chatBuild && i >= 0 {
-		digest = app.TaskCommandDigest(record.Value.Tasks[i])
 	}
 	return w.runTargetedManualCommand(ctx, id, stage, task, record.Revision, digest)
 }
@@ -776,14 +784,24 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 		if err != nil && manualBuildStage(stage) {
 			w.noteManualRefusal(id, task, false, err)
 		}
+		if err != nil && stage == "close" {
+			// The host's sentence crossed as text with a prefix of its own.
+			if record, readErr := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id); readErr == nil {
+				if reason := w.readDeliveryStop(ctx, &MarshalPanel{RunID: id, run: record.Value}); reason != "" && strings.Contains(err.Error(), reason) {
+					err = plainSentence(reason, err)
+				}
+			}
+		}
 		return result.Text, manualPlainError(err)
 	}
-	ctx, err := w.manualOwner(ctx)
+	ctx, err := w.manualStepAuthority(ctx)
 	if err != nil {
 		return "", err
 	}
 	if stage == "review" {
 		ctx = app.WithManualReviewTarget(ctx, digest)
+	} else {
+		ctx = app.WithManualTaskTarget(ctx, digest)
 	}
 	if chatBuild {
 		return w.runManualRunStage(app.WithManualBuildQueue(ctx, digest, nil), id, revision, stage, task)
@@ -798,6 +816,9 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 		started, err := w.startManualBuild(ctx, id, task, func(bg context.Context) (string, error) {
 			return w.runManualStageRetrying(bg, id, revision, stage, task)
 		}, manualBuildStartWait)
+		if app.StartsByItself(ctx) && err != nil {
+			return "", err
+		}
 		if _, step := app.ManualRunBusyStep(err); step != "" {
 			if saved, ok := w.saveTypedOwnerBuild(context.WithoutCancel(ctx), id+"/"+task, stage, step); ok {
 				return saved, nil
@@ -813,7 +834,8 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 	}
 	reply, err := w.runManualStageRetrying(ctx, id, revision, stage, task)
 	var review *app.ManualReviewWait
-	if errors.As(err, &review) {
+	_, step := app.ManualRunBusyStep(err)
+	if !app.StartsByItself(ctx) && (errors.As(err, &review) || stage == "merge" && step != "") {
 		return w.saveBoardCommand(ctx, id, task, stage, false, err)
 	}
 	return reply, err
@@ -885,7 +907,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	defer stop()
 	// The operation context has its own cancellation, so carry the runtime
 	// owner authority through the same local-control boundary as planning.
-	runCtx, err = w.manualOwner(runCtx)
+	runCtx, err = w.manualStepAuthority(runCtx)
 	if err != nil {
 		return "", err
 	}
@@ -951,7 +973,8 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	if manualBuildStage(stage) {
 		reply = w.redactedLabel(reply)
 		var review *app.ManualReviewWait
-		if err != nil && !errors.Is(err, app.ErrManualRunBusy) && !errors.As(err, &review) {
+		var limit *app.LimitAskError // its card says it
+		if err != nil && !errors.Is(err, app.ErrManualRunBusy) && !errors.As(err, &review) && !errors.As(err, &limit) {
 			if text := w.redactedLabel(err.Error()); text != err.Error() {
 				err = plainSentence(text, err)
 			}
@@ -968,7 +991,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	}
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
-		note := "waiting for a Manual command"
+		note := manualWaitsNote
 		if stage == "drop" && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
 			note = reply
 		}
@@ -1007,127 +1030,82 @@ func (w *Workspace) manualStageService(ctx context.Context, id string) (*marshal
 // choice starts now, briefed for it, and a chat that was already running
 // restarts with the new mode's briefing. It runs off the caller's loop.
 func (w *Workspace) workModeChanged(mode string) {
+	w.mu.Lock()
+	ready := w.setWorkModeLocked(mode)
+	w.mu.Unlock()
+	w.rebriefWorkMode(mode, ready)
+}
+
+// manualWaitsNote is the note of a Manual run once a step has ended.
+const manualWaitsNote = "waiting for a Manual command"
+
+func (w *Workspace) setWorkModeLocked(mode string) chan struct{} {
 	ready := make(chan struct{})
 	w.chatBinding.mu.Lock()
 	w.chatBinding.modeReady = ready
 	w.chatBinding.mu.Unlock()
-	w.mu.Lock()
 	w.boardSettings.workMode, w.boardSettings.chooseWorkMode = mode, false
 	w.boardSettings.generation++
 	w.manualModeSeen.Store(mode == string(marshal.WorkModeManual))
-	w.mu.Unlock()
+	return ready
+}
+
+func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 	w.requestRepaint()
 	if !w.startBackground(context.Background(), func(ctx context.Context) {
 		defer close(ready)
-		// Only a chat that ran before the change is restarted; the held
-		// launch released below already starts with the new briefing. The
-		// chat is looked at under the launch lock, so a launch in flight
-		// (which read the old mode) registers first and is restarted too.
+		// The chat is looked at under the launch lock, so a launch in flight
+		// (which may have read the old mode) registers first.
 		w.chatBinding.launchMu.Lock()
-		tmuxLive, nativeLive := w.liveMarshalChat()
+		live := w.nativeChatActive()
 		w.chatBinding.launchMu.Unlock()
+		// A newer choice or a new attachment may have superseded this
+		// launch while it waited for the old chat to register.
+		w.mu.RLock()
+		w.chatBinding.mu.Lock()
+		current := w.chatBinding.modeReady == ready && w.boardSettings.workMode == mode
+		w.chatBinding.mu.Unlock()
+		w.mu.RUnlock()
+		if !current {
+			return
+		}
 		w.releaseWorkModeHold()
-		if tmuxLive || nativeLive {
-			w.rebriefMarshalChatForMode(ctx, mode, tmuxLive)
+		// An attached window only shows the conversation; the host briefs it.
+		if live && !w.attachedWindow() {
+			w.rebriefMarshalChatForMode(ctx, mode)
 		}
 	}) {
 		close(ready)
 	}
 }
 
-// liveMarshalChat reports a provider-terminal chat whose pane may still run
-// (any state but finished or failed, so also one whose MCP is unavailable
-// or that is restarting) and a running docked chat.
-func (w *Workspace) liveMarshalChat() (tmuxLive, nativeLive bool) {
-	w.tmuxMu.Lock()
-	agent := w.tmuxActiveWins["marshal-chat"]
-	tmuxLive = agent != nil && agent.paneID != "" && !marshalChatStateEnded(agent.state)
-	w.tmuxMu.Unlock()
-	return tmuxLive, w.nativeChatActive()
-}
-
-func marshalChatStateEnded(state string) bool {
-	return state == "done" || state == "failed" || state == "completed"
-}
-
-// retireChatForMode is the fail-closed end of a work-mode restart that
-// could not stop the old chat: when the new mode confines the chat, the old
-// (free) chat gets no more turns (sayPane skips a failed chat) and the
-// plan-only guard watches its writes, until it is started again.
-func (w *Workspace) retireChatForMode(ctx context.Context, provider string, cause error) {
-	if w.manualChatFree(ctx) {
-		w.RecordActivity("The Marshal chat keeps its earlier briefing until it restarts: " + cause.Error())
-		return
-	}
-	w.tmuxMu.Lock()
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
-		a.state = "failed"
-	}
-	w.tmuxMu.Unlock()
-	w.guard.mu.Lock()
-	w.guard.marshalWrites = marshalWritesUnblocked
-	w.guard.mu.Unlock()
-	w.RecordActivity("The Marshal chat could not be restarted confined for the new work mode, so it gets no more messages until it starts again (press Enter on the Board): " + cause.Error())
-}
-
 // rebriefMarshalChatForMode restarts a running Marshal chat the way a
 // provider switch does, so everything the chat's start decides by the work
 // mode (its protocol, and the Auto draft watcher) is decided again. The
 // chat learns the mode from its setup, never from a message in the owner's
-// chat.
-func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string, tmuxChat bool) {
-	m := w.marshalSession()
-	if tmuxChat {
-		w.tmuxMu.Lock()
-		chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-		w.tmuxMu.Unlock()
-		if chat == nil {
-			return
-		}
-		// Join the chat's monitor before closing the pane, so recovery
-		// cannot respawn it with the old briefing.
-		if chat.cancel != nil {
-			chat.cancel()
-		}
-		if chat.doneChan != nil {
-			select {
-			case <-chat.doneChan:
-			case <-ctx.Done():
-				w.retireChatForMode(context.WithoutCancel(ctx), chat.provider, ctx.Err())
-				return
-			}
-		}
-		if err := tmux.KillPane(ctx, chat.paneID); err != nil {
-			w.retireChatForMode(context.WithoutCancel(ctx), chat.provider, err)
-			return
-		}
-		w.tmuxMu.Lock()
-		delete(w.tmuxActiveWins, "marshal-chat")
-		w.tmuxMu.Unlock()
-		chat.briefingDir.remove()
-	} else {
-		w.stopNativeChat()
-	}
-	m.mu.Lock()
-	cancel, done := m.draftCancel, m.draftDone
-	m.mu.Unlock()
-	if cancel != nil {
-		cancel()
-	}
-	if done != nil {
-		select {
-		case <-done:
-		case <-ctx.Done():
+// chat. A chat that was started for this mode, or for the one that is saved
+// now, goes on.
+func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string) {
+	// The old chat is closed first, whatever happens next: a chat started
+	// free must not go on once the mode confines it. No launch comes between
+	// the look at its mode and its end.
+	w.chatBinding.launchMu.Lock()
+	if w.executionHost != nil && w.nativeChatActive() {
+		// A change that waited for a launch can be older than the saved mode
+		// that the launch has read already.
+		open := w.executionHost.NativeTransport().ChatWorkMode()
+		saved, known := w.savedWorkMode(ctx)
+		if open == mode || known && open == saved.mode {
+			w.chatBinding.launchMu.Unlock()
 			return
 		}
 	}
-	var err error
-	if tmuxChat {
-		_, err = w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true))
-	} else {
-		err = w.ensureMarshalChat(ctx)
+	stopped := w.stopChatForRestart(mode)
+	w.chatBinding.launchMu.Unlock()
+	if err := stopped(ctx); err != nil {
+		return
 	}
-	if err != nil {
+	if err := w.ensureMarshalChat(ctx); err != nil {
 		w.logTUIError("restart the Marshal chat for the work mode", err)
 		w.RecordActivity("The Marshal chat opens with the " + mode + " mode briefing when you press Enter: " + err.Error())
 		return

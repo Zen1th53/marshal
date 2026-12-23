@@ -8,9 +8,11 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 func TestAutoPolishPlanBeforeArchitecture(t *testing.T) {
@@ -33,21 +35,41 @@ func TestAutoPolishPlanBeforeArchitecture(t *testing.T) {
 	if line, _ := homeFromYou(b, homePrimary{}); !strings.Contains(line, "^K decide, then y to approve") || !strings.Contains(line, "n to decline") {
 		t.Errorf("Board approval key missing: %q", line)
 	}
+	checkReview := func(stage string, deferred bool) {
+		t.Helper()
+		b := w.webBoardFrame()
+		c, f := vm.ProjectConsole(b), webboard.FromBoard(b).Console
+		if b.Home.DeferredArchitecture != deferred || f == nil || f.Run != string(c.Run) {
+			t.Fatalf("%s: facts %+v, console %+v, frame %+v", stage, b.Home, c, f)
+		}
+		if deferred {
+			if c.Attention != nil || f.Attention != nil || c.Run != vm.RunPlanning {
+				t.Fatalf("%s: premature review %+v, frame %+v", stage, c, f)
+			}
+		} else if b.Decision == nil || b.Decision.Kind != decisionArchitecture ||
+			c.Attention == nil || c.Attention.Kind != vm.AttentionDecision ||
+			f.Attention == nil || f.Attention.Kind != "decision" || f.Attention.Remaining == nil || *f.Attention.Remaining != 0 {
+			t.Fatalf("%s: missing review %+v, frame %+v", stage, c.Attention, f.Attention)
+		}
+	}
 	w.state.Marshal = newMarshalPanel("run", "", marshal.Run{State: marshal.Drafting, PlanID: "plan"}, assessingPlanApproval)
 	w.permissions.inbox = nil
 	if d, ok := w.v2DecisionNow(now); ok && d.kind == decisionArchitecture {
 		t.Error("architecture was asked during plan assessment")
 	}
+	checkReview("assessment", true)
 	w.state.Marshal.Note = "plan ready"
 	w.permissions.runProposals = map[string]marshalProposal{"queued": {action: "approve"}}
 	w.permissions.outstanding = map[string]bool{"queued": true}
 	if d, ok := w.v2DecisionNow(now); ok && d.kind == decisionArchitecture {
 		t.Error("architecture was asked before the approval reached the inbox")
 	}
+	checkReview("queued approval", true)
 	delete(w.permissions.outstanding, "queued")
 	if d, ok := w.v2DecisionNow(now); !ok || d.kind != decisionArchitecture {
 		t.Fatalf("settled plan question did not bring up architecture: %+v", d)
 	}
+	checkReview("eligible", false)
 }
 
 func TestAutoPolishArchitectureContinuationOnBoard(t *testing.T) {

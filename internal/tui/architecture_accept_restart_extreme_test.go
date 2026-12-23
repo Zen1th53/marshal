@@ -38,10 +38,7 @@ func TestBrowserAcceptSurvivesChatRestartAndIdenticalResubmission(t *testing.T) 
 	digest := submitContractDraft(t, child, "contract-1", draft)
 
 	// The owner accepts the contract-built page in the browser.
-	session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
-	if err != nil {
-		t.Fatal(err)
-	}
+	session := startReviewAfterWorkspacePreparation(t, w)
 	t.Cleanup(func() { _ = session.Close() })
 	location, err := url.Parse(session.URL)
 	if err != nil {
@@ -93,7 +90,7 @@ func TestBrowserAcceptSurvivesChatRestartAndIdenticalResubmission(t *testing.T) 
 	authorizeTestMemory(t, w, cfg, true)
 
 	// The Board restarts the Marshal chat: a new launch.
-	w.retireProposalMCPForResume(w.tmuxActiveWins["marshal-chat"])
+	w.retireProposalMCPForResume(first.dir)
 	w.chatRestarted()
 	cfg = bindWorkspaceMCP(t, w)
 	live := w.proposalMCP.active

@@ -180,3 +180,19 @@ func requiredNativeStreamModel(provider string, raw []byte) string {
 	}
 	return model
 }
+
+func missingCheckerIdentity(stage string, cli *MarshalCLI, c *requiredMarshalTurnCapture) error {
+	name := ProviderDisplayName(cli.Provider)
+	why := "could not confirm a fresh session"
+	if !requiredVerifierKnownIdentity(c.observedModel) {
+		if cli.roleModel != "" {
+			name += " (requested " + boundedRedacted(cli.roleModel, 100) + ")"
+		}
+		why = "did not confirm which model answered"
+	} else if requiredVerifierKnownIdentity(c.session) {
+		return nil
+	} else {
+		name += " (" + boundedRedacted(c.observedModel, 100) + ")"
+	}
+	return &checkerIdentityError{provider: cli.Provider, reason: "Marshal refused the " + stage + ". " + name + " " + why + "."}
+}

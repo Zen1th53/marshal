@@ -7,7 +7,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/startup"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui"
 	"os"
 	"os/exec"
@@ -19,6 +18,20 @@ import (
 // These tests exercise the Process 01 entry point through the real CLI, in
 // real directories, because the defect being fixed was a behaviour of the
 // binary rather than of a function.
+
+// refuseHost makes every start stop where it connects with the host, and counts
+// how often that happened.
+func refuseHost(t *testing.T) *int {
+	t.Helper()
+	asked := new(int)
+	previous := connectHost
+	t.Cleanup(func() { connectHost = previous })
+	connectHost = func(context.Context, string, hostRequest) (hostAttachment, error) {
+		*asked++
+		return hostAttachment{}, errHostSilent
+	}
+	return asked
+}
 
 func runCLI(t *testing.T, root string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
@@ -72,17 +85,9 @@ func TestTUISetsUpProjectNotSetUpYet(t *testing.T) {
 						}
 					}
 				}
-				t.Setenv("TMUX", "")
-				stubLiveCentre(t)
-				t.Setenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH", "1")
 				t.Setenv(acceptSetupEnv, "1")
-				// tmux fails, so the launch stops right after setup.
-				fake := filepath.Join(t.TempDir(), "tmux")
-				if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 1\n"), 0700); err != nil {
-					t.Fatal(err)
-				}
-				tmux.SetBinaryPath(fake)
-				defer tmux.ResetBinaryPath()
+				// No host starts, so the launch stops right after setup.
+				refuseHost(t)
 				_, stderr, _ := runCLI(t, dir, args...)
 				want := `Set up Marshal in this project. Committed CAPABILITIES.yaml, PACK-VERSION.yaml and RUNTIME-VERSION.yaml to your repository (commit "Initialize MARSHAL project").`
 				if !strings.Contains(stderr, want) || strings.Contains(stderr, "isn't set up") {
@@ -107,7 +112,7 @@ func TestTUISetsUpProjectNotSetUpYet(t *testing.T) {
 
 // A project whose canonical state exists but lost one of Marshal's files is
 // not set up again on opening (init would put a default in its place): the
-// launch stops before tmux and writes nothing.
+// launch stops before a host is asked for and writes nothing.
 func TestTUIRejectsDamagedProjectWithoutWrites(t *testing.T) {
 	dir := gitDirectory(t)
 	if _, stderr, code := runCLI(t, dir, "init"); code != 0 {
@@ -116,24 +121,13 @@ func TestTUIRejectsDamagedProjectWithoutWrites(t *testing.T) {
 	if err := os.Remove(filepath.Join(dir, "CAPABILITIES.yaml")); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("TMUX", "")
-	stubLiveCentre(t)
-	t.Setenv("MARSHAL_TEST_FORCE_TMUX_LAUNCH", "1")
-	marker := filepath.Join(t.TempDir(), "called")
-	fake := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(fake, []byte(fmt.Sprintf("#!/bin/sh\ntouch %q\nexit 1\n", marker)), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	defer tmux.ResetBinaryPath()
+	asked := refuseHost(t)
 	stdout, stderr, code := runCLI(t, dir)
 	if code == 0 || stdout != "" || !strings.Contains(stderr, "Run `marshal init` here.") || strings.Contains(stderr, "Set up Marshal") {
 		t.Fatalf("code=%d stdout=%q stderr=%q", code, stdout, stderr)
 	}
-	for _, path := range []string{marker, filepath.Join(dir, "CAPABILITIES.yaml")} {
-		if _, err := os.Stat(path); !os.IsNotExist(err) {
-			t.Fatalf("startup wrote %s: %v", path, err)
-		}
+	if _, err := os.Stat(filepath.Join(dir, "CAPABILITIES.yaml")); !os.IsNotExist(err) || *asked != 0 {
+		t.Fatalf("startup wrote the file (%v) or asked for a host %d times", err, *asked)
 	}
 }
 
@@ -258,10 +252,35 @@ func assertNoInternalLeak(t *testing.T, output string) {
 func TestPlannerReadinessDoesNotHideControlCenter(t *testing.T) {
 	r := marshal.ComputeReadiness("codex", map[string]marshal.ProviderReadiness{"codex": {Installed: true}}, marshal.ReviewPolicy{})
 	a := startup.Summarize([]startup.Check{{ID: "execution.readiness", Dimension: startup.DimensionExecution, Required: true, Status: startup.StatusNeedsAttention, Summary: r.Blocker}}, startup.SummaryOptions{})
-	if a.ExecutionPermitted() || !onlyReadinessBlocks(a) {
+	if a.ExecutionPermitted() || !canOpenWithExecutionBlocked(a) {
 		t.Fatalf("%+v", a)
 	}
 	if got := renderAssessment(a); !strings.Contains(got, r.Blocker) || strings.Contains(got, "Readiness: READY") {
 		t.Fatal(got)
+	}
+}
+
+func TestControlCenterRequiresSeatbeltForBlockedWorkers(t *testing.T) {
+	worker := startup.Check{ID: "env.sandbox", Required: true, Status: startup.StatusMissing, Reason: startup.ReasonSandboxUnavailable}
+	probe := startup.Check{ID: "env.seatbelt", Required: true, Status: startup.StatusReady}
+	readiness := startup.Check{ID: "execution.readiness", Required: true, Status: startup.StatusNeedsAttention}
+	other := startup.Check{ID: "project.identity", Required: true, Status: startup.StatusBroken}
+	failed := probe
+	failed.Status = startup.StatusMissing
+	for _, tc := range []struct {
+		name   string
+		checks []startup.Check
+		open   bool
+	}{
+		{"missing bubblewrap", []startup.Check{worker}, false},
+		{"failed Seatbelt", []startup.Check{worker, failed}, false},
+		{"planning", []startup.Check{worker, probe}, true},
+		{"provider setup", []startup.Check{worker, probe, readiness}, true},
+		{"project blocked", []startup.Check{worker, probe, other}, false},
+	} {
+		a := startup.Summarize(tc.checks, startup.SummaryOptions{})
+		if a.ExecutionPermitted() || canOpenWithExecutionBlocked(a) != tc.open {
+			t.Errorf("%s: %+v", tc.name, a)
+		}
 	}
 }

@@ -475,6 +475,36 @@ func WithCheckRunner(ctx context.Context, run CheckRunner) context.Context {
 	return context.WithValue(ctx, checkRunnerKey{}, checkRunnerBinding{run})
 }
 
+// CheckTiming is how long the command of one check ran, without preparing its
+// checkout. For a governed check it includes preparing the sandbox.
+type CheckTiming struct {
+	Command string
+	Ran     time.Duration
+	// ExitZero is the command's own exit. It does not say that the check
+	// passed: a command can skip its tests or change the source.
+	ExitZero bool
+	// Cut is why the check was cut off (marshal.CheckCut...), if it was.
+	Cut string
+}
+
+type checkTimingKey struct{}
+
+// WithCheckTiming makes observe receive the timing of every check that ran
+// under ctx. A check that could not run or was stopped has none.
+func WithCheckTiming(ctx context.Context, observe func(CheckTiming)) context.Context {
+	return context.WithValue(ctx, checkTimingKey{}, observe)
+}
+
+// reportCheckTiming is called with the command's own result, before anything
+// else is read into it.
+func reportCheckTiming(ctx context.Context, record marshal.CommandRecord, ran time.Duration) {
+	observe, _ := ctx.Value(checkTimingKey{}).(func(CheckTiming))
+	if observe == nil || record.Cut == "" && (ctx.Err() != nil || record.CheckCouldNotRun()) {
+		return
+	}
+	observe(CheckTiming{Command: record.Command, Ran: ran, ExitZero: record.ExitCode == 0 && record.Cut == "", Cut: record.Cut})
+}
+
 // runCheck runs one approved check against the result commit and records it.
 //
 // Each check gets its own clean, detached checkout of the result, removed
@@ -509,7 +539,10 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 	}
 	// Never killed halfway: Git would leave an entry it calls locked, which
 	// neither a removal nor a later prune takes out of the repository.
-	if _, err := git(context.WithoutCancel(ctx), wt, "worktree", "add", "--detach", checkout, result); err != nil {
+	if err := hostgit.AwaitRegistrations(ctx, func() error {
+		_, err := git(context.WithoutCancel(ctx), wt, "worktree", "add", "--detach", checkout, result)
+		return err
+	}); err != nil {
 		return marshal.CommandRecord{Command: command, ExitCode: -1, Output: "prepare check checkout: " + err.Error()}
 	}
 	defer func() { _, _ = git(context.WithoutCancel(ctx), wt, "worktree", "remove", "--force", checkout) }()
@@ -546,13 +579,24 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 			checkCtx, cancel = context.WithTimeout(ctx, timeout)
 		}
 		defer cancel()
-		return binding.run(checkCtx, checkout, command)
+		started := time.Now()
+		record := binding.run(checkCtx, checkout, command)
+		ran := time.Since(started)
+		timed := record
+		timed.Command = command
+		if timed.Cut == "" && errors.Is(checkCtx.Err(), context.DeadlineExceeded) {
+			timed.Cut = marshal.CheckCutTimedOut
+		}
+		reportCheckTiming(ctx, timed, ran)
+		return record
 	}
 	var reuse string
 	if sandbox.HostExecutionPreferred() {
 		reuse = reuseCheckDependencies(ctx, checkout, wt, cloneDependencies)
 	}
+	started := time.Now()
 	process, err := worker.RunVerification(ctx, checkout, append([]string{"/bin/sh"}, ShellArgs(command)...), timeout, maxOutput)
+	ran := time.Since(started)
 	code := process.ExitCode
 	if err != nil {
 		code = -1
@@ -568,7 +612,9 @@ func runCheck(ctx context.Context, wt, result, command string, timeout time.Dura
 	case process.OutputTruncated:
 		cut = marshal.CheckCutOutputTooLarge
 	}
-	return marshal.CommandRecord{Command: command, ExitCode: code, Output: output, Stderr: string(process.Stderr), Cut: cut}
+	record = marshal.CommandRecord{Command: command, ExitCode: code, Output: output, Stderr: string(process.Stderr), Cut: cut}
+	reportCheckTiming(ctx, record, ran)
+	return record
 }
 
 // capBuffer keeps the first limit bytes written to it and counts the rest.

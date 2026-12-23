@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -291,10 +292,20 @@ func TestMarshalWebCopy(t *testing.T) {
 	t.Cleanup(func() { webLinkCopy = orig })
 	var copied string
 	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
+	note, display := webLinkNote, v2Getenv
+	t.Cleanup(func() { webLinkNote, v2Getenv = note, display })
+	var overSSH atomic.Bool
+	v2Getenv = func(name string) string {
+		if overSSH.Load() {
+			return map[string]string{"SSH_TTY": "/dev/fixture"}[name]
+		}
+		return map[string]string{"DISPLAY": ":0"}[name]
+	}
+	webLinkNote = func(context.Context, string) string { return "" }
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	resp, err := w.cmd.Handle(context.Background(), "/marshal web copy")
-	if err != nil || !strings.Contains(resp, "Copied a new Web Board link") || webLink.FindString(resp) != "" {
+	if err != nil || !strings.Contains(resp, "Copied a new Web Board link") || strings.Contains(resp, "\n") || webLink.FindString(resp) != "" {
 		t.Fatalf("/marshal web copy: %q %v", resp, err)
 	}
 	if webLink.FindString(copied) != copied || copied == "" {
@@ -304,6 +315,22 @@ func TestMarshalWebCopy(t *testing.T) {
 	resp, _ = w.cmd.Handle(context.Background(), "/marshal web copy")
 	if webLink.FindString(w.ownerLinkAnswer(resp)) == "" || webLink.FindString(resp) != "" || !strings.Contains(resp, "Could not reach the clipboard") {
 		t.Fatalf("with no clipboard: %q", resp)
+	}
+	// Where opening shows the link, both answers say so, and the private link
+	// still belongs to the answer.
+	webLinkNote = func(context.Context, string) string { return "Fixture note." }
+	resp, _ = w.cmd.Handle(context.Background(), "/marshal web copy")
+	if strings.Count(resp, "\nFixture note.") != 1 || webLink.FindString(w.ownerLinkAnswer(resp)) == "" || webLink.FindString(resp) != "" {
+		t.Fatalf("with no clipboard and a note: %q", resp)
+	}
+	webLinkCopy = func(*Workspace, string) (bool, error) { return true, nil }
+	if resp, _ = w.cmd.Handle(context.Background(), "/marshal web copy"); !strings.HasSuffix(resp, "\nFixture note.") {
+		t.Fatalf("with a note: %q", resp)
+	}
+	// Nothing opens over SSH, so there is nothing to say.
+	overSSH.Store(true)
+	if resp, _ = w.cmd.Handle(context.Background(), "/marshal web copy"); strings.Contains(resp, "Fixture note") {
+		t.Fatalf("over SSH: %q", resp)
 	}
 }
 
@@ -406,6 +433,30 @@ func TestPrivateBoardLinkOnlyInOwnerOverlay(t *testing.T) {
 	webLinkCopy = func(_ *Workspace, text string) (bool, error) { copied = text; return true, nil }
 	if !w.handleBoardAnswerKey(KeyEvent{Type: KeyRune, Rune: 'c'}) || copied != link {
 		t.Fatal("copy did not preserve the private link")
+	}
+}
+
+func TestWebEvidenceRetainedHandInAttempt(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "retained-evidence")
+	const id = "RUN-retained"
+	run := marshal.Run{State: marshal.Reviewing, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{
+		{PlanTaskID: "a", State: marshal.HandedIn, EvidenceAttemptBase: 3},
+		{PlanTaskID: "b", State: marshal.HandedIn, EvidenceAttemptBase: 3},
+	}}
+	s, _ := seedMarshalRunForReceiptTest(t, w, id, run)
+	for attempt, result := range map[int]string{4: "older", 7: "latest"} {
+		if _, err := w.store.SetMarshalHandIn(t.Context(), id, "a", attempt, marshal.HandIn{ResultCommit: result}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// A hand-in from before the task's current evidence window cannot identify it.
+	if _, err := w.store.SetMarshalHandIn(t.Context(), id, "b", 3, marshal.HandIn{ResultCommit: "prior"}); err != nil {
+		t.Fatal(err)
+	}
+	got := w.webTaskEvidence(t.Context(), s, id, run, id+"/")
+	if len(got) != 2 || got[0].Task != id+"/a" || got[0].HandInAttempt != 7 || got[0].Result != "latest" ||
+		got[1].HandInAttempt != 0 || got[1].Result != "" {
+		t.Fatalf("retained evidence = %+v", got)
 	}
 }
 

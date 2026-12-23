@@ -71,7 +71,8 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 		if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 			// Manual runs move forward only through the owner's Manual stage
 			// commands; keep the task controls that never start new work.
-			ops = slices.DeleteFunc(ops, func(op string) bool { return op != "reassign" && op != "model.set" && op != "skip" })
+			// A returned task waits until the owner builds it again.
+			ops = slices.DeleteFunc(ops, func(op string) bool { return op != "reassign" && op != "model.set" && op != "skip" && op != "return" })
 		}
 		if !app.CanReassignTask(task) {
 			ops = slices.DeleteFunc(ops, func(op string) bool { return op == "reassign" || op == "model.set" })
@@ -135,6 +136,11 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 					// This is the toolbar action issued without a card.
 					// Refuse if an owner card appeared after its preview.
 					ctx = context.WithValue(ctx, boardContinueKey{}, boardContinueTarget{})
+					// The run goes on under the owner who pressed Continue,
+					// as after the terminal's: its reviews ask who that is.
+					if owner, err := w.manualOwner(ctx); err == nil {
+						ctx = owner
+					}
 				}
 				w.cmd.commandSequence.Add(1)
 				line, err := w.cmd.controlWork(ctx, resume, &i.Revision)

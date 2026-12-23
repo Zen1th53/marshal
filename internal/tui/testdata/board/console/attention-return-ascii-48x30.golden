@@ -1,0 +1,12 @@
+  +- 2 wait for you  1 of 2 -------------------+
+  | Review the export                          |
+  | Keep the final newline.                    |
+  |                                            |
+  | Reason then Enter: Keep the newline|       |
+  | enter confirm  esc cancel                  |
+  +--------------------------------------------+
++- output.go  +1 -1  1 of 2 -------------------+
+| - write(text)                                |
+| + write(text + newline)                      |
+|                                              |
++----------------------------------------------+

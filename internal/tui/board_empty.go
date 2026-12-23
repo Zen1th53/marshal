@@ -3,14 +3,15 @@ package tui
 import (
 	"context"
 	"fmt"
+	"maps"
 	"os/exec"
 	"slices"
 	"strings"
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/startup"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
@@ -68,8 +69,17 @@ func (w *Workspace) loadFirstUse(ctx context.Context) {
 }
 
 // installedProviders is a copy of which providers have an executable on this
-// machine, as loadFirstUse found them; nil before it has run.
+// machine: the Board's latest look, or before its first one what loadFirstUse
+// found. nil before either has run. The Marshal in the background has only the
+// first.
 func (w *Workspace) installedProviders() map[string]bool {
+	w.v2m.mu.Lock()
+	probed := !w.v2m.at.IsZero()
+	latest := maps.Clone(w.v2m.probe.Installed)
+	w.v2m.mu.Unlock()
+	if probed && latest != nil {
+		return latest
+	}
 	w.firstUse.mu.Lock()
 	defer w.firstUse.mu.Unlock()
 	if w.firstUse.installed == nil {
@@ -176,26 +186,21 @@ func (w *Workspace) firstUseArmed() string {
 	return w.firstUse.armed
 }
 
-type retryMarshalChatKey struct{}
-
 // ensureMarshalChat opens the planner through the same launch path as the
 // command while keeping the Board visible until the caller requests focus.
 func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 	if _, running := w.nativeChatDecisionTarget(); running {
 		return nil
 	}
-	w.tmuxMu.Lock()
-	agent := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	w.tmuxMu.Unlock()
-	if agent != nil {
-		if agent.state == "restarting" {
-			return fmt.Errorf("Marshal chat is restarting.")
+	if w.executionHost != nil && !w.chatCanBeShown() {
+		// The Web Board's own controller has no terminal.
+		err := w.startHostedChat(ctx)
+		if err != nil {
+			w.reportMarshalStartFailure(err)
 		}
-		if w.hasHealthyMarshalChatWindow(ctx, agent.provider) {
-			return nil
-		}
+		return err
 	}
-	_, err := w.marshalChat(context.WithValue(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true), retryMarshalChatKey{}, true))
+	_, err := w.marshalChat(ctx)
 	if err != nil {
 		w.reportMarshalStartFailure(err)
 	}
@@ -203,14 +208,9 @@ func (w *Workspace) ensureMarshalChat(ctx context.Context) error {
 }
 
 func (w *Workspace) openChatFromBoard(ctx context.Context) {
-	// A live pane can be focused even while the provider owns its input
-	// for a dialog or a turn. Startup and delivery checks are for a new chat.
-	if pane := w.sayPane(); pane != "" {
-		if dead, err := tmux.IsPaneDead(ctx, pane); err == nil && !dead {
-			w.focusChatFromBoard(ctx)
-			return
-		}
-	}
+	ctx = byOwner(ctx)
+	// A running chat takes the keyboard even while a turn runs. Startup checks
+	// are for a new chat.
 	if _, live := w.nativeChatDecisionTarget(); live && w.nativeChatShown() {
 		w.focusNativeChat(true)
 		return
@@ -218,8 +218,8 @@ func (w *Workspace) openChatFromBoard(ctx context.Context) {
 	// With no coding CLI at all there is nothing to open: say what every
 	// other place says, not the missing binary of the documented first choice.
 	if ctx.Err() == nil {
-		if p, note := marshalRecommend(ctx); p == "" {
-			w.setOutput(startup.NoProviderBlockerFor(note, startup.NoProviderAfterBoard), true)
+		if pick := app.PickInstalledMarshal(ctx); pick.SetupNeeded() {
+			w.setOutput(startup.NoProviderBlockerFor(pick.Blocker, startup.NoProviderAfterBoard), true)
 			return
 		}
 	}
@@ -234,9 +234,7 @@ func (w *Workspace) openChatFromBoard(ctx context.Context) {
 			w.focusChatFromBoard(ctx)
 		}
 	}
-	// A standalone provider that takes over the terminal needs exclusive
-	// input. Its launch briefing does not scan the workspace.
-	if w.uiEvents == nil || w.directTerminalCommand("/marshal chat") {
+	if w.uiEvents == nil {
 		finish(w.ensureMarshalChat(ctx))
 		return
 	}
@@ -254,20 +252,12 @@ func (w *Workspace) openChatFromBoard(ctx context.Context) {
 	}
 }
 
-func (w *Workspace) focusChatFromBoard(ctx context.Context) {
+func (w *Workspace) focusChatFromBoard(context.Context) {
 	if w.nativeChatShown() {
 		w.focusNativeChat(true)
 		return
 	}
-	if err := w.focusMarshalChat(ctx); err != nil {
-		// A surviving undocked chat can be opened in its own window.
-		if pane := w.sayPane(); pane != "" {
-			if selectErr := tmux.SelectWindow(ctx, pane); selectErr == nil {
-				return
-			}
-		}
-		w.setOutput(err.Error(), true)
-	}
+	w.setOutput("No Marshal chat is open; /marshal chat starts it.", true)
 }
 
 // firstUseStateColor is the theme colour of a provider's readiness.

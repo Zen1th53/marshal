@@ -325,7 +325,7 @@ func TestMemoryDocsInjectOffDoesNotCoverMarshalChat(t *testing.T) {
 	if strings.Contains(text, "keep secrets out of memory you confirm, or set `/memory inject off`") {
 		t.Error("docs offer /memory inject off as a full mitigation for confirmed memory on argv")
 	}
-	if !strings.Contains(text, "`/memory inject off` removes only the native-session briefing from the command line") {
+	if !strings.Contains(text, "`/memory inject off` removes only this briefing from the command line: the Marshal chat's instructions, including a handoff's list of confirmed-memory titles, always travel on the command line") {
 		t.Error("docs do not say /memory inject off leaves the Marshal chat's instructions on the command line")
 	}
 }

@@ -569,6 +569,9 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 		if ctx.Err() != nil {
 			return marshal.Run{}, ctx.Err()
 		}
+		if errors.Is(err, errCheckStoppedByOwner) {
+			return marshal.Run{}, err
+		}
 		d, err = s.Model.Draft(ctx, goal+"\nCorrect the draft checks using these base-run diagnostics: "+err.Error())
 		if err != nil {
 			return marshal.Run{}, maskProviderError(err)
@@ -739,6 +742,11 @@ func (s *MarshalService) ApproveAndResumeAmendment(ctx context.Context, runID st
 
 func (s *MarshalService) approve(ctx context.Context, runID string, resumeAmendment bool, reviewed ...PlanApprovalSnapshot) (marshal.Run, error) {
 	run, rev, err := s.load(ctx, runID)
+	if err == nil {
+		if err := run.AutoRunLocked(); err != nil {
+			return run, err
+		}
+	}
 	if s.RequireArchitectureAcceptance != nil && (err != nil || !deferArchitectureGate(run)) {
 		required := err != nil || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual
 		if !required {
@@ -916,6 +924,19 @@ func (s *MarshalService) approve(ctx context.Context, runID string, resumeAmendm
 // external diff drivers and pagers are disabled; otherwise merging a hand-in
 // could run commands the worker chose, outside any worker sandbox.
 func gitMarshal(ctx context.Context, dir string, args ...string) (string, error) {
+	// Every worktree added here is detached, so adding it again is safe.
+	if len(args) > 1 && args[0] == "worktree" && (args[1] == "add" || args[1] == "list") {
+		var out string
+		err := hostgit.AwaitRegistrations(ctx, func() (err error) {
+			out, err = gitMarshalOnce(ctx, dir, args...)
+			return err
+		})
+		return out, err
+	}
+	return gitMarshalOnce(ctx, dir, args...)
+}
+
+func gitMarshalOnce(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd, err := hostgit.Command(ctx, dir, args...)
 	if err != nil {
 		return "", err

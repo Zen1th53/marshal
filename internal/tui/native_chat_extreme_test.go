@@ -5,7 +5,6 @@ package tui
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -34,12 +33,11 @@ func nativeChatLaunchFixture(t *testing.T) (*Workspace, string, *briefingDir, *f
 		t.Fatal(err)
 	}
 	tr := newFakeChatTransport()
-	oldProbe, oldTr, oldHist := nativeChatProbe, nativeChatTransport, nativeChatHistoryDir
-	nativeChatProbe = func(context.Context, string, string) error { return nil }
-	nativeChatTransport = func(string) (chattransport.Transport, error) { return tr, nil }
+	standInProvider(t, func(string) (chattransport.Transport, error) { return tr, nil })
+	oldHist := nativeChatHistoryDir
 	hist := t.TempDir()
 	nativeChatHistoryDir = func(string) (string, error) { return hist, nil }
-	t.Cleanup(func() { nativeChatProbe, nativeChatTransport, nativeChatHistoryDir = oldProbe, oldTr, oldHist })
+	t.Cleanup(func() { nativeChatHistoryDir = oldHist })
 	line := `{"type":"assistant","sessionId":"sess-old","cwd":"` + root + `","timestamp":"2026-11-06T09:00:00Z","message":{"role":"assistant","content":[{"type":"text","text":"Earlier answer."}]}}` + "\n"
 	if err := os.WriteFile(filepath.Join(hist, "sess-old.jsonl"), []byte(line), 0o600); err != nil {
 		t.Fatal(err)
@@ -65,20 +63,20 @@ func mcpServerEnv(t *testing.T, dir *briefingDir) map[string]any {
 	return cfg.MCPServers["marshal"].Env
 }
 
-// The native chat resumes the session the chat binding holds (shared with
-// the tmux chat), shows that session's transcript from the native history,
+// The chat resumes the session the chat binding holds, shows that session's transcript from the native history,
 // and records the provider's new session id for the next launch.
 func TestNativeChatLaunchResumesBoundSession(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
+	withChatHost(t, w)
 	if err := saveChatBinding(root, chatBinding{Provider: "claude", SessionID: "sess-old", RunID: "RUN-1"}); err != nil {
 		t.Fatal(err)
 	}
 	kick := legacyCueArgs("claude", root)[0]
-	out, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", []string{"--mcp-config", filepath.Join(dir.path, "claude_mcp.json"), "--", kick}, []string{"MARSHAL_X=1"}, dir, nil)
+	out, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", append(marshalChatArgs(t, w, "claude"), "--mcp-config", filepath.Join(dir.path, "claude_mcp.json"), "--", kick), []string{"MARSHAL_X=1"}, dir, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out, "native") || !w.nativeChatActive() {
+	if !strings.Contains(out, "conversation is open") || !w.nativeChatActive() {
 		t.Fatalf("launch: %q", out)
 	}
 	s := tr.session
@@ -100,18 +98,10 @@ func TestNativeChatLaunchResumesBoundSession(t *testing.T) {
 	if len(entries) < 2 || entries[0].Text != "Earlier answer." {
 		t.Fatalf("transcript not restored: %+v", entries)
 	}
-	path, _ := mcpServerEnv(t, dir)["MARSHAL_CHAT_PERMISSION_CONFIG"].(string)
-	if path == "" {
-		t.Fatal("permission broker not bound in the MCP config")
-	}
 	tr.events <- chattransport.Event{Kind: chattransport.EventSession, SessionID: "sess-new"}
 	chatWaitFor(t, "the new session in the binding", func() bool { return loadChatBinding(root).SessionID == "sess-new" })
 	if b := loadChatBinding(root); b.RunID != "RUN-1" || b.Provider != "claude" {
 		t.Fatalf("binding: %+v", b)
-	}
-	w.stopNativeChat()
-	if _, err := os.Stat(path); !errors.Is(err, os.ErrNotExist) {
-		t.Fatalf("broker config outlived the chat: %v", err)
 	}
 }
 
@@ -125,7 +115,8 @@ func TestNativeChatFreshSessionSendsNoOpening(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			w, root, dir, tr := nativeChatLaunchFixture(t)
-			if _, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", args, nil, dir, nil); err != nil {
+			withChatHost(t, w)
+			if _, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", append(marshalChatArgs(t, w, "claude"), args...), nil, dir, nil); err != nil {
 				t.Fatal(err)
 			}
 			if tr.session.SessionID != "" {
@@ -151,71 +142,23 @@ func TestNativeChatFreshSessionSendsNoOpening(t *testing.T) {
 	}
 }
 
-// Outside the qualified range nothing changes and the caller keeps tmux.
+// Outside the qualified range nothing changes and the reason is said.
 func TestNativeChatUnqualifiedChangesNothing(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
-	nativeChatProbe = func(context.Context, string, string) error {
-		return chattransport.ErrUnqualified
-	}
+	withChatHost(t, w)
+	standInProvider(t, func(string) (chattransport.Transport, error) { return nil, chattransport.ErrUnqualified })
 	before, _ := os.ReadFile(filepath.Join(dir.path, "claude_mcp.json"))
-	_, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", nil, nil, dir, nil)
-	if !errors.Is(err, chattransport.ErrUnqualified) {
-		t.Fatalf("want ErrUnqualified, got %v", err)
+	_, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", marshalChatArgs(t, w, "claude"), nil, dir, nil)
+	if err == nil || !strings.Contains(err.Error(), "cannot run in Marshal's chat") {
+		t.Fatalf("want a plain refusal, got %v", err)
 	}
 	after, _ := os.ReadFile(filepath.Join(dir.path, "claude_mcp.json"))
 	if string(before) != string(after) || w.nativeChatActive() || tr.started {
 		t.Fatal("an unqualified launch changed the MCP config or started a transport")
 	}
-	if _, err := w.launchNativeChat(t.Context(), "codex", root, "/opt/codex", nil, nil, dir, nil); !errors.Is(err, chattransport.ErrUnqualified) {
-		t.Fatalf("codex: want ErrUnqualified, got %v", err)
+	if _, err := w.launchNativeChat(t.Context(), "codex", root, "/opt/codex", marshalChatArgs(t, w, "codex"), nil, dir, nil); err == nil || !strings.Contains(err.Error(), "cannot run in Marshal's chat") {
+		t.Fatalf("codex: want a plain refusal, got %v", err)
 	}
-}
-
-// The MCP permission tool's broker: a pending ask long-polls, lands in the
-// inbox, and the inbox decision is the tool's answer.
-func TestNativeChatPermissionBrokerRoundTrip(t *testing.T) {
-	w, root, dir, tr := nativeChatLaunchFixture(t)
-	if _, err := w.launchNativeChat(t.Context(), "claude", root, "/opt/claude", nil, nil, dir, nil); err != nil {
-		t.Fatal(err)
-	}
-	old := chatPermissionPoll
-	chatPermissionPoll = 100 * time.Millisecond
-	t.Cleanup(func() { chatPermissionPoll = old })
-	path, _ := mcpServerEnv(t, dir)["MARSHAL_CHAT_PERMISSION_CONFIG"].(string)
-	cfg, err := proposalmcp.LoadConfig(path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	raw := json.RawMessage(`{"tool_name":"Bash","input":{"command":"npm view deja-vu"},"tool_use_id":"toolu_42"}`)
-	first, err := proposalmcp.Call(t.Context(), cfg, "permission_prompt", raw)
-	if err != nil || string(first) != `{"pending":true}` {
-		t.Fatalf("first poll: %s %v", first, err)
-	}
-	chatWaitFor(t, "the ask in the inbox", func() bool { return len(w.boardInbox()) == 1 })
-	if obj := w.boardInbox()[0].Request.Object; obj != "Bash npm view deja-vu" {
-		t.Fatalf("inbox object %q", obj)
-	}
-	w.inboxView.Update(w.boardInbox())
-	w.inboxView.Begin('a')
-	d, _ := w.inboxView.Confirm()
-	if err := w.decideInbox(t.Context(), d); err != nil {
-		t.Fatal(err)
-	}
-	second, err := proposalmcp.Call(t.Context(), cfg, "permission_prompt", raw)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var res struct {
-		Behavior     string         `json:"behavior"`
-		UpdatedInput map[string]any `json:"updatedInput"`
-	}
-	if json.Unmarshal(second, &res) != nil || res.Behavior != "allow" || res.UpdatedInput["command"] != "npm view deja-vu" {
-		t.Fatalf("answer: %s", second)
-	}
-	if _, err := proposalmcp.Call(t.Context(), cfg, "submit", raw); err == nil {
-		t.Fatal("the chat broker accepted another method")
-	}
-	_ = tr
 }
 
 func TestMemoryDecisionUsesMarshalInboxWithoutChatTurn(t *testing.T) {
@@ -279,8 +222,8 @@ func TestNativeChatReceivesMarshalDecisionRequests(t *testing.T) {
 	for pid, p := range w.permissions.build.pending {
 		if p.request.Key() == req.Key() {
 			id = pid
-			if p.paneID != nativeChatPane || p.provider != "claude" {
-				t.Errorf("pending decision bound to %q/%q", p.paneID, p.provider)
+			if p.provider != "claude" || !p.delivered || p.uncertain {
+				t.Errorf("pending decision for %q, delivered %v, uncertain %v", p.provider, p.delivered, p.uncertain)
 			}
 		}
 	}
@@ -332,8 +275,8 @@ func TestNativeChatHostReattachDoesNotLaunchOrSendAgain(t *testing.T) {
 	defer host.Shutdown(context.Background())
 	w.AttachExecutionHost(host)
 	calls := 0
-	nativeChatTransport = func(string) (chattransport.Transport, error) { calls++; return tr, nil }
-	args := []string{"--mcp-config", filepath.Join(dir.path, "claude_mcp.json"), "--", legacyCueArgs("claude", root)[0]}
+	standInProvider(t, func(string) (chattransport.Transport, error) { calls++; return tr, nil })
+	args := append(marshalChatArgs(t, w, "claude"), "--mcp-config", filepath.Join(dir.path, "claude_mcp.json"), "--", legacyCueArgs("claude", root)[0])
 	if _, err := w.launchNativeChat(t.Context(), "claude", root, "/provider", args, []string{"EXTRA=value"}, dir, nil); err != nil {
 		t.Fatal(err)
 	}
@@ -382,7 +325,8 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 		}
 	}
 	w, root, dir, _ := nativeChatLaunchFixture(t)
-	args, env, _, err := w.prepareProposalMCP(t.Context(), "claude", root, nil, nil, dir)
+	withChatHost(t, w)
+	args, env, _, err := w.prepareProposalMCP(t.Context(), "claude", root, marshalChatArgs(t, w, "claude"), nil, dir)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -395,8 +339,8 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 		t.Fatal(err)
 	}
 	launch := w.proposalLaunchID()
-	if launch == "" || w.tmuxActiveWins["marshal-chat"] != nil {
-		t.Fatal("expected a native proposal lease without a tmux chat")
+	if launch == "" {
+		t.Fatal("the chat holds no live launch")
 	}
 	// The fake is a fresh conversation without a provider ID. The live
 	// launch must suffice to bind the browser acceptance for this draft.
@@ -479,7 +423,8 @@ func TestNativeChatMCPArchitectureReviewAndBrowserAccept(t *testing.T) {
 
 func TestNativeChatTurnConsumesAskFile(t *testing.T) {
 	w, root, dir, tr := nativeChatLaunchFixture(t)
-	if _, err := w.launchNativeChat(t.Context(), "claude", root, "claude", nil, nil, dir, nil); err != nil {
+	withChatHost(t, w)
+	if _, err := w.launchNativeChat(t.Context(), "claude", root, "claude", marshalChatArgs(t, w, "claude"), nil, dir, nil); err != nil {
 		t.Fatal(err)
 	}
 	path := statepath.Path(root, "proposals", "question.json")

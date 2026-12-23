@@ -2,15 +2,16 @@ package tui
 
 import (
 	"context"
+	"os/exec"
+	"strings"
+	"testing"
+	"time"
+
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
-	"os/exec"
-	"strings"
-	"testing"
-	"time"
 )
 
 func TestReadinessSurfacesUsePlannerVerdict(t *testing.T) {

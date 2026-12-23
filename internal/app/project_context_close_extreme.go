@@ -58,8 +58,17 @@ type requiredChecksOnlyCloseProof struct {
 	consumed                     bool
 }
 
+// withChecks is the observed run as the close holds it once its checks ran.
+// How they ran is Marshal's own record, taken after the source was observed;
+// it comes from the proof, and every other field must still be the observed one.
+func (source *requiredIntegrationSource) withChecks(skipped bool, notRun []string) marshal.Run {
+	run := source.marshalRun
+	setFinalChecks(&run, skipped, notRun)
+	return run
+}
+
 func (r *Runtime) retainRequiredChecksOnlyCloseProof(ctx context.Context, id string, run marshal.Run, head string, receipt verification.ChecksOnlyReceipt) error {
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, id)
 	if err != nil {
 		return err
 	}
@@ -78,7 +87,7 @@ func (r *Runtime) retainRequiredChecksOnlyCloseProof(ctx context.Context, id str
 		}
 	}
 	r.requiredIntegrationSources.mu.Unlock()
-	if source == nil || source.runtime != r || source.head != head || !reflect.DeepEqual(source.marshalRun, run) {
+	if source == nil || source.runtime != r || source.head != head || !reflect.DeepEqual(source.withChecks(receipt.HasSkippedChecks(), receiptChecksNotRun(receipt)), run) {
 		return fmt.Errorf("required close checks-only source: %w", projectcontext.Changed("project_context_close_extreme.go:checks-only-source"))
 	}
 	p, err := r.store.GetActivePlan(ctx, source.rootRun.ProjectID)
@@ -206,7 +215,7 @@ func (r *Runtime) retainRequiredChecksOnlyCloseProof(ctx context.Context, id str
 // journal's two exact writes are the sole accepted Marshal revision change.
 // No model invocation or SQL transaction spans that effect.
 func (r *Runtime) withRequiredContextCloseEffect(ctx context.Context, service *MarshalService, id string, baseline marshal.Run, op *marshal.LifecycleOperation, effect func() error) error {
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, id)
 	if err != nil {
 		return err
 	}
@@ -231,6 +240,7 @@ func (r *Runtime) withRequiredContextCloseEffect(ctx context.Context, service *M
 		proof, checksProof = source.completion, source.checksOnly
 	}
 	r.requiredIntegrationSources.mu.Unlock()
+	var observed marshal.Run
 	if checksOnly {
 		// A checks-only close substitutes its receipt and live capability
 		// for the canonical session and attestation; every other predicate
@@ -250,6 +260,7 @@ func (r *Runtime) withRequiredContextCloseEffect(ctx context.Context, service *M
 			return fmt.Errorf("required close one-shot capability: %w", projectcontext.Changed("project_context_close_extreme.go:checks-only-once"))
 		}
 		checksProof.consumed = true
+		observed = source.withChecks(op.Next.ChecksOnly.HasSkippedChecks(), receiptChecksNotRun(*op.Next.ChecksOnly))
 	} else {
 		if source == nil || source.runtime != r || proof == nil {
 			return fmt.Errorf("%w: close has no live observed source or completion proof in this runtime (source present: %t, proof present: %t)", projectcontext.ErrReviewPending, source != nil, proof != nil)
@@ -263,8 +274,9 @@ func (r *Runtime) withRequiredContextCloseEffect(ctx context.Context, service *M
 			return fmt.Errorf("required close one-shot capability: %w", projectcontext.Changed("project_context_close_extreme.go:80"))
 		}
 		proof.consumed = true
+		observed = source.withChecks(proof.session.HasSkippedChecks(), sessionChecksNotRun(proof.session))
 	}
-	if !reflect.DeepEqual(baseline, source.marshalRun) || op.After != source.head || op.Target != baseline.TargetRef {
+	if !reflect.DeepEqual(baseline, observed) || op.After != source.head || op.Target != baseline.TargetRef {
 		return fmt.Errorf("required close approved baseline: %w", projectcontext.Changed("project_context_close_extreme.go:84"))
 	}
 	next := baseline

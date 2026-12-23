@@ -2,15 +2,12 @@ package tui
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 // typingWorkspace is a Board in Manual mode with a run that waits for the
@@ -254,8 +251,8 @@ func TestBoardCtrlXAsksBeforeStoppingAllWorkers(t *testing.T) {
 
 // The second Ctrl+X stops only as a deliberate press: not a repeat of a held
 // key or a bounce right behind the first, not one read in the same burst,
-// not one long after the question was asked or after another line replaced
-// it in the footer, and not after a click.
+// not one long after the question was asked, and not after a click. An
+// answer that comes meanwhile does not take the question off the footer.
 func TestBoardCtrlXSecondPressMustBeDeliberate(t *testing.T) {
 	stopped := func(w *Workspace) bool {
 		out := quitOutput(w)
@@ -278,10 +275,10 @@ func TestBoardCtrlXSecondPressMustBeDeliberate(t *testing.T) {
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyMouse, MouseButton: 35, At: at.Add(time.Minute)})
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(time.Hour)})
 		}, false, true},
-		{"after another line took the footer", func(w *Workspace, at time.Time) {
+		{"after another answer came while it waited", func(w *Workspace, at time.Time) {
 			w.setOutput("A task finished.", false)
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at.Add(2 * time.Second)})
-		}, false, true},
+		}, true, false},
 		{"after a click", func(w *Workspace, at time.Time) {
 			w.handleTerminalKey(ctx, KeyEvent{Type: KeyMouse, MouseButton: 0, At: at.Add(time.Second)})
 			if w.stopAsk.Load() {
@@ -332,42 +329,6 @@ func TestBoardCtrlXQuestionEndsWithTypedText(t *testing.T) {
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: at})
 	if !w.stopAsk.Load() || quitOutput(w) != stopAskNote {
 		t.Fatalf("Ctrl+X after typed text did not ask again: ask=%v answer=%q", w.stopAsk.Load(), quitOutput(w))
-	}
-}
-
-// Ctrl+X and Alt+X typed in the Marshal chat or a worker pane stay there:
-// no pane's key table forwards them to the Board as stop all workers
-// (Ctrl+X is OpenCode's leader key), and a table kept from an earlier build
-// has them unbound.
-func TestChatAndWorkerPanesKeepCtrlX(t *testing.T) {
-	w := quitTestWorkspace(t)
-	dir := t.TempDir()
-	log := filepath.Join(dir, "argv.log")
-	script := "#!/bin/sh\necho \"$*\" >> " + log + "\ncase \"$1\" in\n  display-message) echo 'marshal-test:@1';;\nesac\nexit 0\n"
-	fake := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(fake, []byte(script), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxPath, w.tmuxSession, w.tmuxMarshalPaneID = fake, "marshal-test", "%0"
-	root := t.TempDir()
-	for _, pane := range []string{"%1", "%2"} {
-		if err := w.bindWorkspaceKeys(context.Background(), pane, root); err != nil {
-			t.Fatal(err)
-		}
-	}
-	got := readLog(t, log)
-	table := workspaceKeyTable(root)
-	for _, line := range strings.Split(got, "\n") {
-		if strings.HasPrefix(line, "bind-key") && (strings.Contains(line, " C-x ") || strings.Contains(line, " M-x ")) {
-			t.Fatalf("a pane still forwards a stop key: %s", line)
-		}
-	}
-	for _, key := range []string{"C-x", "M-x"} {
-		if !strings.Contains(got, "unbind-key -q -T "+table+" "+key+"\n") {
-			t.Fatalf("%s is not unbound in %s:\n%s", key, table, got)
-		}
 	}
 }
 

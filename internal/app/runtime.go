@@ -26,12 +26,14 @@ import (
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/capability"
 	"github.com/Zen1th53/marshal/internal/cell"
+	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/dag"
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/evidence"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/gate"
 	"github.com/Zen1th53/marshal/internal/hostgit"
+	"github.com/Zen1th53/marshal/internal/measure"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/netpolicy"
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -69,13 +71,19 @@ type Runtime struct {
 	// ownerWorkers is what was read of each run's recorded reassignments by
 	// the owner (owner_worker.go).
 	ownerWorkers ownerWorkerRecord
+	// hostSessions are the conversations that the host of this runtime has open
+	// (owner_folder.go); nil without a host.
+	hostSessions atomic.Pointer[HostSessions]
+	// activity takes a line for the owner to Activity (SetActivitySink).
+	activity atomic.Pointer[func(string)]
 	// architectureReports keeps recent whole-tree checks by commit and
 	// contract, so an unchanged HEAD is not read again on every request.
 	architectureReports architectureReportCache
 	// acceptedContractMu serializes architecture acceptance with Auto delivery.
 	acceptedContractMu sync.Mutex
 	// statePermissionNote is what opening repaired in the state folder's
-	// permissions, "" for nothing (StatePermissionNote).
+	// permissions and which core copies it did not use, "" for nothing
+	// (StatePermissionNote).
 	statePermissionNote string
 	noticeDeliveryMu    sync.Mutex
 	proposalJournalMu   sync.Mutex
@@ -106,6 +114,7 @@ type Runtime struct {
 	permissionSink             func(permission.Request)
 	ownerDeliveries            sync.Map
 	backgroundChecks           backgroundChecks
+	taskStates                 taskStatesRefresh
 	layout                     project.Layout
 	admittedProjectIdentity    projectid.ID
 	store                      *store.Store
@@ -128,6 +137,7 @@ type Runtime struct {
 	memoryService              *MemoryService
 	quorumEngine               *quorum.Engine
 	execService                *ExecutionService
+	harnessChecks              harnessChecks
 	honeypotMu                 sync.Mutex
 	honeypots                  map[string]*worker.Honeypot
 	egressMu                   sync.Mutex
@@ -143,6 +153,10 @@ type Runtime struct {
 
 	// workerBeats are the governed worker attempts in flight (worker_liveness.go).
 	workerBeats workerBeatRegistry
+	// workerOutputs is what those workers print (host_worker_output.go).
+	workerOutputs workerOutputs
+	// limitWaits measures how long provider limits last (measurements.go).
+	limitWaits measure.LimitWaits
 	// launchSupervision is built once per runtime (marshal_launch_supervision.go).
 	launchSupervision launchSupervisionState
 
@@ -173,7 +187,8 @@ func (r *Runtime) SetWorkspaceRecoveryHooks(h SessionRecoveryHooks) {
 
 type Options struct {
 	adoptProject bool
-	// StatePermissionNotice receives the repair notice. It defaults to stderr.
+	// StatePermissionNotice receives the repair notice and a line for each
+	// changed core copy. It defaults to stderr.
 	StatePermissionNotice io.Writer
 	// ClientOnly never acquires lifecycle ownership, even if the host exits while opening.
 	ClientOnly bool
@@ -311,7 +326,11 @@ func BootstrapWithOptions(ctx context.Context, root string, options BootstrapOpt
 	if err := ensureProjectDefaults(layout.Root); err != nil {
 		return project.Layout{}, err
 	}
-	version, err := loadPackVersion(filepath.Join(layout.Root, "PACK-VERSION.yaml"))
+	pack, err := embeddedCoreFile(constitution.CorePackVersion)
+	if err != nil {
+		return project.Layout{}, err
+	}
+	version, err := decodePackVersion(bytes.NewReader(pack))
 	if err != nil {
 		return project.Layout{}, err
 	}
@@ -358,8 +377,9 @@ func BootstrapWithOptions(ctx context.Context, root string, options BootstrapOpt
 }
 
 // StatePermissionNote is the line opening wrote about the state folder's
-// permissions: what it restored to owner-only and what it had to leave. ""
-// when every entry was already private.
+// permissions: what it restored to owner-only and what it had to leave. It
+// also names each core file whose project copy was changed and is not used.
+// "" when every entry was already private and no copy was changed.
 func (r *Runtime) StatePermissionNote() string {
 	if r == nil {
 		return ""
@@ -392,10 +412,13 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 	if notice == nil {
 		notice = os.Stderr
 	}
-	// The repair notice is kept as well, for the Board's Activity: the
-	// writer is a terminal the owner may never see (a TUI child's log).
-	var repaired strings.Builder
-	layout, err := validateProject(ctx, root, io.MultiWriter(notice, &repaired))
+	if err := verifyEmbeddedCore(); err != nil {
+		return nil, err
+	}
+	// The notices are kept as well, for the Board's Activity: the writer is
+	// a terminal the owner may never see (a TUI child's log).
+	var kept strings.Builder
+	layout, err := validateProject(ctx, root, io.MultiWriter(notice, &kept))
 	if err != nil {
 		return nil, err
 	}
@@ -449,16 +472,19 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		}
 		identity.Repository = layout.Root
 	}
-	engine, err := policy.Load(filepath.Join(layout.Root, "CAPABILITIES.yaml"))
+	engine, err := embeddedPolicy()
 	if err != nil {
 		return nil, err
+	}
+	for _, name := range ChangedCoreCopies(layout.Root) {
+		fmt.Fprintln(io.MultiWriter(notice, &kept), CoreCopyNotice(name)+".")
 	}
 	instanceID, err := model.NewID("INSTANCE-")
 	if err != nil {
 		return nil, err
 	}
 	rt := &Runtime{
-		statePermissionNote:     strings.TrimSpace(repaired.String()),
+		statePermissionNote:     strings.ReplaceAll(strings.TrimSpace(kept.String()), "\n", " "),
 		ownerLock:               ownerLock,
 		layout:                  layout,
 		admittedProjectIdentity: admission.Identity,
@@ -564,6 +590,9 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		// A browser Accept the Marshal never applied (a chat restart lost
 		// its allow) is applied now, by the owner's exact acceptance only.
 		_, _ = rt.ReconcileOwnerAcceptedProjectContract(ctx)
+		if err := service.lockAutoProject(ctx); err != nil {
+			return nil, err
+		}
 		loopCtx, cancel := context.WithCancel(context.Background())
 		rt.harnessReverifyCancel = cancel
 		rt.startHarnessReverifyLoop(loopCtx)
@@ -1043,6 +1072,7 @@ func (r *Runtime) Close() error {
 		}
 		r.honeypotMu.Unlock()
 		if r.store != nil {
+			r.taskStates.stop() // its last write reads the store
 			r.closeErr = errors.Join(r.closeErr, r.store.Close())
 			return r.closeErr
 		}
@@ -1946,10 +1976,7 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 	}
 	var providerFailure string
 	if request.Adapter == "opencode" && result.Status == adapter.StatusFailure {
-		providerFailure = openCodeFailureSummary
-		if failure := openCodeFailure(result.Events); failure != nil {
-			providerFailure = failure.Error()
-		}
+		providerFailure = openCodeWorkerFailure(result)
 	}
 	return RunResult{
 		RunID:          runID,
@@ -2341,14 +2368,9 @@ func trustedBwrapPath() (string, error) {
 	return "", fmt.Errorf("trusted bubblewrap binary is unavailable")
 }
 
-func loadPackVersion(path string) (string, error) {
-	file, err := os.Open(path)
-	if err != nil {
-		return "", fmt.Errorf("open pack version: %w", err)
-	}
-	defer file.Close()
+func decodePackVersion(source io.Reader) (string, error) {
 	var doc versionDocument
-	decoder := yaml.NewDecoder(file)
+	decoder := yaml.NewDecoder(source)
 	if err := decoder.Decode(&doc); err != nil {
 		return "", fmt.Errorf("decode pack version: %w", err)
 	}

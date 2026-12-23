@@ -66,10 +66,40 @@ type Readiness struct {
 	// SetupPending marks a blocker that is a setup step not taken yet (no
 	// planner chosen) rather than an observed failure.
 	SetupPending bool
+	// ProgramMissing marks the blocker that no installed program can be the
+	// Marshal. It names nothing that the list of missing programs does not.
+	ProgramMissing bool
+	// SignInNeeded marks a setup step whose one thing to do is a sign-in: each
+	// installed engine that could be the Marshal is known to be signed out.
+	SignInNeeded bool
 }
 
 // NoProviderBlocker is the blocker while no coding CLI is installed.
 const NoProviderBlocker = "No coding CLI is installed: install claude, codex or agy (OpenCode is worker only), then press r."
+
+// NoPlannerBlocker is the blocker while no engine is the Marshal yet.
+const NoPlannerBlocker = "No engine is your Marshal yet. Choose an engine in the Console to send your first message."
+
+// ChoosePlannerBlocker is the blocker while the owner chooses between ids.
+func ChoosePlannerBlocker(ids []string) string {
+	return "Choose your engine in the Console (" + strings.Join(ids, ", ") + ")."
+}
+
+// severalReady is every engine known to be ready for the Marshal's work, when
+// there is more than one: Marshal does not choose between them.
+func severalReady(providers map[string]ProviderReadiness) []string {
+	var ready []string
+	for _, spec := range providerspec.All() {
+		if p := providers[spec.ID]; providerspec.CanBeMarshal(spec.ID) && !p.Disabled && p.SignedIn && p.Runnable() {
+			ready = append(ready, spec.ID)
+		}
+	}
+	if len(ready) < 2 {
+		return nil
+	}
+	return ready
+}
+
 const OpenCodeOnlyBlocker = "OpenCode is worker only. Install claude, codex or agy for the Marshal, then press r."
 
 func SignInCommand(provider string) string {
@@ -81,6 +111,32 @@ func SignInCommand(provider string) string {
 	default:
 		return provider
 	}
+}
+
+// signInFirst says how to sign in when every installed engine that could be the
+// Marshal is known to be signed out; "" when one of them may be signed in.
+func signInFirst(providers map[string]ProviderReadiness) string {
+	var out []string
+	for _, spec := range providerspec.All() {
+		p := providers[spec.ID]
+		if !p.Installed || !providerspec.CanBeMarshal(spec.ID) {
+			continue
+		}
+		if p.SignedIn || p.AuthUnknown {
+			return ""
+		}
+		out = append(out, spec.ID)
+	}
+	if len(out) == 1 {
+		return fmt.Sprintf("%s is not signed in: run `%s` in a terminal.", out[0], SignInCommand(out[0]))
+	}
+	for i, id := range out {
+		out[i] = "`" + SignInCommand(id) + "`"
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return "No engine that can be the Marshal is signed in: run " + strings.Join(out, " or ") + " in a terminal."
 }
 
 // ComputeReadiness resolves the effective policy supplied by the caller. For
@@ -107,13 +163,18 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 	case noneInstalled:
 		// Nothing to choose or sign in to yet: a setup step not taken, with
 		// one thing to do, whichever planner was saved or assumed.
-		r.SetupPending = true
+		r.SetupPending, r.ProgramMissing = true, true
 		r.Blocker = NoProviderBlocker
 	case !hasPlanner && providers["opencode"].Installed:
-		r.SetupPending = true
+		r.SetupPending, r.ProgramMissing = true, true
 		r.Blocker = OpenCodeOnlyBlocker
 	case planner == "":
-		r.Blocker = "Choose your planner: run `/provider use <name>`."
+		r.Blocker = NoPlannerBlocker
+		if signIn := signInFirst(providers); signIn != "" {
+			r.SignInNeeded, r.Blocker = true, signIn
+		} else if ready := severalReady(providers); ready != nil {
+			r.Blocker = ChoosePlannerBlocker(ready)
+		}
 	case !p.Installed:
 		r.Blocker = fmt.Sprintf("Your planner %s can't run: install `%s` on PATH.", planner, planner)
 	case !p.SignedIn && !p.AuthUnknown:

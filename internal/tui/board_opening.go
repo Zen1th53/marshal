@@ -77,6 +77,7 @@ var openingActiveRun = func(ctx context.Context, w *Workspace) bool {
 // first paint is the ordinary first-use body (or the static wordmark while the
 // launch check runs). It never blocks the first paint.
 func (w *Workspace) startOpening(ctx context.Context) {
+	w.openDefaultConsole(ctx)
 	if !w.openingEligible(ctx) {
 		w.opening.mu.Lock()
 		w.opening.active, w.opening.done = false, true
@@ -211,8 +212,8 @@ func (w *Workspace) paintOpening(l layout.Layout, th *Theme, v boardVisual, fram
 			}
 		}
 	}
-	// The vitals row stays on top of this screen too (when the tmux status
-	// line carries it, the layout has no vitals pane and nothing is placed).
+	// The vitals row stays on top of this screen too (when the
+	// frame carries it, the layout has no vitals pane and nothing is placed).
 	place(layout.Vitals)
 	place(layout.Header)
 	place(layout.Footer)

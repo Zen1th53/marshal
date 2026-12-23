@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"sort"
+	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
@@ -18,9 +20,13 @@ func egressScopeLive(socket string) bool {
 	if socket == "" {
 		return false
 	}
-	conn, err := net.DialTimeout("unix", socket, 100*time.Millisecond)
+	// A connection to a local socket succeeds or fails at once. The limit only
+	// guards against a stall, and must not take a slow machine for a run that
+	// is over: its request would be refused before the owner sees it.
+	conn, err := net.DialTimeout("unix", socket, 5*time.Second)
 	if err != nil {
-		return false
+		// The listener is there, but its queue is full for the moment.
+		return errors.Is(err, syscall.EAGAIN)
 	}
 	_ = conn.Close()
 	return true
@@ -60,6 +66,8 @@ func projectEgressScopes(history []events.Event) (map[string]*runEgress, error) 
 		case events.EventTypeNetworkEgressNotification:
 			if event.Data["requestable"] != false {
 				scope.pending[endpoint] = true
+			} else if event.Data["message"] == netpolicy.ClaudeSignInExpiredMessage {
+				scope.signInExpired = true
 			}
 		case events.EventTypeNetworkEgressGranted, events.EventTypeNetworkEgressRevoked:
 			if event.Data["source"] != "operator command" && !buildAutomaticEgressSource(event.Data["source"]) && !buildOpenEgressSource(event.Data["source"]) {
@@ -108,7 +116,7 @@ func (r *Runtime) sharedEgressStatus(ctx context.Context) ([]EgressStatus, error
 		if !egressScopeLive(scope.socket) {
 			continue
 		}
-		row := EgressStatus{RunID: scope.id, ParentRunID: scope.parent, TaskID: scope.task, Worker: scope.worker, Provider: scope.provider, Allowed: scope.allowlist.Endpoints()}
+		row := EgressStatus{RunID: scope.id, ParentRunID: scope.parent, TaskID: scope.task, Worker: scope.worker, Provider: scope.provider, Allowed: scope.allowlist.Endpoints(), SignInExpired: scope.signInExpired}
 		for endpoint := range scope.pending {
 			row.Pending = append(row.Pending, endpoint)
 		}

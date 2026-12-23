@@ -244,7 +244,7 @@ func runWorkerSupervisor(args []string) error {
 				os.Exit(0)
 			}
 			if exit, ok := err.(*exec.ExitError); ok {
-				os.Exit(exit.ExitCode())
+				os.Exit(exitCode(exit.ProcessState))
 			}
 			return err
 		default:
@@ -285,6 +285,16 @@ func runWorkerSupervisor(args []string) error {
 			return err
 		}
 	}
+}
+
+// exitCode passes the end of the worker on. A signal is reported as 128 and its
+// number, because the reader of this process sees only an exit code; without
+// that, a killed worker would look like one that failed by itself.
+func exitCode(state *os.ProcessState) int {
+	if status, ok := state.Sys().(syscall.WaitStatus); ok && status.Signaled() {
+		return 128 + int(status.Signal())
+	}
+	return state.ExitCode()
 }
 
 func emulateWorkerConnect(req workerNotification, grants map[string]int, valid func() error) error {

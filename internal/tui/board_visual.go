@@ -21,6 +21,9 @@ import (
 type boardVisual struct {
 	finalization    vm.Finalization
 	manualMerges    map[string]app.ManualCheckedMerge
+	cutOffs         map[string]vm.CutOff
+	failedBuilds    map[string]manualRefusal
+	deliveryStop    string
 	manualChatSaves bool
 	// runtimeOwns is set while the run's pause is one the runtime recovers by
 	// itself (an out-of-limit pause: it moves the task or waits for a provider
@@ -57,6 +60,8 @@ type boardVisual struct {
 	// typing, an armed retry, or the last command's answer until the next
 	// key.
 	status string
+	// covered says that a box lies over the card, so that its keys do not act.
+	covered bool
 	// pauseConfirm gives the paused card the footer’s Enter hint.
 	pauseConfirm bool
 	// statusInput marks the status as the line being typed (its cursor is
@@ -64,6 +69,9 @@ type boardVisual struct {
 	// status is drawn in ("failed" for an error), "" for none.
 	statusInput bool
 	statusTone  string
+	// failure is what a command could not do. It stays until the owner types
+	// on. The Console draws it above the prompt.
+	failure string
 	// quit is the open quit question: it takes the footer line itself,
 	// highlighted, instead of a status row under it (quit_footer.go).
 	quit string
@@ -182,8 +190,6 @@ type boardVisual struct {
 	docked bool
 	// chatKeys is set while the docked chat, not the Board, has the keyboard.
 	chatKeys bool
-	// chatSlash is set while the chat's input holds a /marshal command.
-	chatSlash bool
 	// launchProgress is the completed startup checks line shown under the
 	// opening wordmark while the launch check still runs (empty before any
 	// check finishes).
@@ -465,7 +471,7 @@ func (v boardVisual) ascii(lines []string, w int) []string {
 	return lines
 }
 
-var asciiReplacer = strings.NewReplacer("—", "-", "×", "x", "…", ".", "°C", "C", "▲", "^", "·", ".", "→", "->", "›", ">", "▰", "#", "▱", "-", "◎", "*", "↻", "~", "▮", "#", "✓", "v", "○", "o", "⏎", "Enter", "▸", ">")
+var asciiReplacer = strings.NewReplacer("⊘", "x", "—", "-", "×", "x", "…", ".", "°C", "C", "▲", "^", "·", ".", "→", "->", "›", ">", "▰", "#", "▱", "-", "◎", "*", "↻", "~", "▮", "#", "✓", "v", "○", "o", "⏎", "Enter", "▸", ">")
 
 // asciiText is s in the ASCII theme's characters. Some take more cells than
 // the symbol they replace ("⏎" is "Enter"), so text that is wrapped is
@@ -767,13 +773,8 @@ type footerSpan struct {
 	id     string
 }
 
-// chatKeysNote is the footer text while the keys go to the chat; with a /marshal command in the chat's
-// input it says instead that the Board runs it.
+// chatKeysNote is the footer text while the keys go to the chat.
 func (v boardVisual) chatKeysNote(dash string) string {
-	if v.chatSlash {
-		// A /marshal line typed in the chat: this replaces the generic hint.
-		return "Enter runs the /marshal line on the Board"
-	}
 	keys := "keys go to the chat " + dash + " F11 for the Board"
 	if v.manualChatSaves {
 		return keys + " " + dash + " Notes, rebuilds and new tasks are saved while a run step finishes"

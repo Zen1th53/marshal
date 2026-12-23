@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
+	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -234,8 +235,8 @@ func webOpenAtStart() bool {
 // autoStartWebBoard starts the Web Board as the Board opens and, where
 // there is a display, opens it in the browser. With no display the home
 // screen's Web line says so and /marshal web (or w) offers to copy the link. It runs
-// off the input loop (Run starts it in the background); the link is never
-// written anywhere.
+// off the input loop (Run starts it in the background); the link is
+// written nowhere but the app window's private launcher page (package browser).
 func (w *Workspace) autoStartWebBoard(ctx context.Context) {
 	url, err := w.webBoardLink()
 	if err != nil {
@@ -310,14 +311,21 @@ func (w *Workspace) webBoardFrame() vm.Board {
 	webHandInNotes(b.Tasks)
 	b.Inbox.Open = make([]string, len(b.Inbox.Refs))
 	for i, ref := range b.Inbox.Refs {
-		b.Inbox.Open[i] = webInboxID(ref)
+		// A notice such as readiness has no request to open.
+		if key := w.inboxDecisionKey(ref); key != "" {
+			b.Inbox.Open[i] = webInboxID(ref)
+			// A revision can add its version to the key of the row.
+			if d := b.Decision; d != nil && (d.Revision == key || strings.HasPrefix(d.Revision, key+":")) {
+				b.Inbox.Selected = b.Inbox.Open[i]
+			}
+		}
 	}
 	if key := w.webInboxDecision(); key != "" {
 		in := w.flowInputs()
 		if d, ok := w.v2DecisionFrom(in.now, in.panel, in.v.board.Inbox, in.v.gates, key, in.architectureBlocks()); ok {
 			b.Decision = w.boardDecisionCard(d, in.v.gates)
 			b.Paused = nil
-			b.Inbox.Inspecting = true
+			b.Inbox.Inspecting, b.Inbox.Selected = true, ""
 		}
 	}
 	failure := w.boardCommandFailure()
@@ -408,6 +416,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 			return server, nil
 		}
 	}
+	setup.Publish(setup.Check())
 	srv, err := webBoardStart(w.webBoardFrame, webBoardSink(w))
 	if err != nil {
 		return nil, err
@@ -419,6 +428,11 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	srv.ConfigureDisplay(w.webDisplaySource(settingsRev))
 	srv.ConfigureActionFailure(w.OperatorBoardFailure)
 	srv.ConfigureDetails(w.webDetailsSource())
+	srv.ConfigureDiffSources(w.webDiffSources())
+	srv.ConfigureWorkerOutput(w.webWorkerOutput())
+	srv.ConfigureThread(w.webThreadSource)
+	srv.ConfigureConversation(w.webSessions())
+	srv.ConfigureProvider(w.webProviderControl())
 	// The Team page asks for an explicit limits read when it opens and on
 	// Refresh limits; the polling service runs it off this request.
 	srv.ConfigureLimitsRefresh(w.polling.RefreshLimits)

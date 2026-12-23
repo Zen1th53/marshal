@@ -9,8 +9,7 @@ import (
 )
 
 // dockStrip is what the Board v2 MARSHAL CHAT strip says, taken from one
-// frame of the v2 view model: the chat pane's tmux title carries it, since
-// the chat itself is a tmux pane the Board cannot draw over. Empty strings
+// frame of the v2 view model; the title over the chat carries it. Empty strings
 // and a false known mean the collector has not said; that part is left out
 // of the title rather than shown as a dash.
 type dockStrip struct {
@@ -59,6 +58,8 @@ func dockStripOf(b vm.Board) dockStrip {
 	return s
 }
 
+// monitorDockStrip is the strip of the frame being painted: the home left it
+// there, another view did not.
 func (w *Workspace) monitorDockStrip() dockStrip {
 	if strip := w.dock.strip.Load(); strip != nil && w.dock.docked.Load() {
 		return *strip
@@ -67,8 +68,8 @@ func (w *Workspace) monitorDockStrip() dockStrip {
 }
 
 // dockStripNow is the strip for the chat's title now. It reads the chat,
-// so the caller must hold neither w.mu nor dock.mu: the collectors read the
-// workspace through GetUIState.
+// so the caller must not hold w.mu: the collectors read the workspace through
+// GetUIState.
 func (w *Workspace) dockStripNow() dockStrip {
 	var b vm.Board
 	// The strip uses only chat state and the Marshal model. In particular
@@ -80,9 +81,8 @@ func (w *Workspace) dockStripNow() dockStrip {
 	return s
 }
 
-// noteDockStrip is called with each painted v2 frame: when what the strip
-// says has changed, the dock is kicked so the chat's title follows. The kick
-// runs on its own goroutine so the paint never waits on dock.mu.
+// noteDockStrip is called with each painted v2 frame: the title of the chat
+// beside it says the same.
 func (w *Workspace) noteDockStrip(b vm.Board) {
 	if !w.dock.docked.Load() {
 		return
@@ -90,15 +90,11 @@ func (w *Workspace) noteDockStrip(b vm.Board) {
 	s := dockStripOf(b)
 	// The latest result line is shown in the strip until the owner types.
 	s.result = w.chatResultSeen(s.inputKnown, s.clear)
-	if old := w.dock.strip.Load(); old != nil && *old == s {
-		return
-	}
 	w.dock.strip.Store(&s)
-	go w.kickDock()
 }
 
-// dockStripText keeps a free-text field safe for a tmux title: printable,
-// no '#' (tmux formats), at most 40 runes, trimmed.
+// dockStripText keeps a free-text field safe for a title: printable,
+// no '#', at most 40 runes, trimmed.
 func dockStripText(s string) string {
 	var b strings.Builder
 	n := 0
@@ -115,7 +111,7 @@ func dockStripText(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// dockResultText keeps a result line safe for a tmux title: printable, no '#',
+// dockResultText keeps a result line safe for a title: printable, no '#',
 // at most 600 runes, trimmed (a failure's reason and the commands after it
 // are never clipped here; the strip cuts to its own width).
 func dockResultText(s string) string {
@@ -193,7 +189,7 @@ const (
 // answered, input clear, the stage, the "bound to run" label, the provider
 // name, the effort, " switch", the model name, the brand, the binding); then
 // the most important of those that went come back while they still fit. The
-// glyph and [m] are never dropped; tmux cuts what is still too wide, and the
+// glyph and [m] are never dropped; what is still too wide is cut, and the
 // title is always one row.
 func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int) {
 	if s.stage == "failed" {
@@ -327,8 +323,8 @@ func dockStripTitle(s dockStrip, unicode bool, width int, pad bool) (string, int
 			}
 		}
 		if last := forms[len(forms)-1]; strings.Contains(last, "/marshal ") {
-			// Never cut the command: tmux cuts the title only when even this
-			// cannot fit.
+			// Never cut the command: the frame cuts the title only when even
+			// this cannot fit.
 			result = last
 			return
 		}

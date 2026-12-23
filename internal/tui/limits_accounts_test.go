@@ -57,6 +57,50 @@ func TestLimitRowsCarryAccountIdentity(t *testing.T) {
 	}
 }
 
+// Each account carries its own reset count and usage permission; a value
+// Codex did not give stays unknown, never 0 or false.
+func TestLimitRowsCarryResetCredits(t *testing.T) {
+	credits, allowed := 2, false
+	extra, only := dispatchAndExtra()[0], dispatchAndExtra()[1]
+	reported := func(q usage.Quota) usage.Quota {
+		q.ResetCredits, q.UsageAllowed = &credits, &allowed
+		return q
+	}
+	for _, c := range []struct {
+		name     string
+		accounts []usage.Quota // the account in use is last
+		want     []string      // the account in use is first
+	}{
+		// One account is not named; its values are still carried.
+		{"one account", []usage.Quota{reported(only)}, []string{" 2 false"}},
+		{"one account, not reported", []usage.Quota{only}, []string{" unknown unknown"}},
+		{"another home", []usage.Quota{reported(extra), only}, []string{"~/.codex unknown unknown", "~/.codex-2 2 false"}},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			in := v2MarshalIn{Now: accountsNow, QuotaAccounts: c.accounts,
+				Quotas: map[string]usage.Quota{"codex": c.accounts[len(c.accounts)-1]}}
+			var got []string
+			for _, l := range buildV2Limits(in) {
+				credits, allowed := "unknown", "unknown"
+				if l.ResetCredits != nil {
+					credits = fmt.Sprint(*l.ResetCredits)
+				}
+				if l.UsageAllowed != nil {
+					allowed = fmt.Sprint(*l.UsageAllowed)
+				}
+				if l.Provider == "codex" {
+					got = append(got, l.Label+" "+credits+" "+allowed)
+				} else if credits != "unknown" || allowed != "unknown" {
+					t.Errorf("%s has values nothing reported", l.Provider)
+				}
+			}
+			if !slices.Equal(got, c.want) {
+				t.Errorf("accounts = %q, want %q", got, c.want)
+			}
+		})
+	}
+}
+
 func TestDispatchReadersIgnoreExtraHomes(t *testing.T) {
 	qs := dispatchAndExtra()
 	w := usageWorkspaceAccounts(qs)

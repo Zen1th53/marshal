@@ -1,0 +1,120 @@
+#console-shell :is(.ca-nav,.ca-panel) {
+  min-width:0; background:var(--bg); color:var(--text); overflow-wrap:anywhere;
+  font:15px/1.55 var(--sans);
+}
+#console-shell :is(.ca-nav,.ca-panel) :is(button,select,textarea) {
+  min-width:44px; min-height:44px; max-width:100%; padding:0 12px;
+  background:var(--panel); color:var(--muted); border:1px solid var(--muted);
+  border-radius:var(--radius-sm); font:12.5px var(--mono); white-space:normal;
+}
+#console-shell :is(.ca-nav,.ca-panel) button:is(:hover,:focus-visible,[aria-pressed="true"],[aria-current]) {
+  color:var(--text); border-color:var(--accent);
+}
+#console-shell :is(.ca-nav,.ca-panel) :focus-visible { outline:2px solid var(--accent); outline-offset:-3px; }
+#console-shell .ca-nav:not([hidden]) {
+  display:flex; flex-wrap:wrap; align-items:center; padding:0 12px; border-bottom:1px solid var(--line);
+}
+#console-shell .ca-nav button { border:none; background:none; border-radius:0; }
+#console-shell .ca-nav [aria-current] { box-shadow:inset 0 -2px var(--accent); }
+#console-shell .ca-unavailable { padding:10px 12px; color:var(--muted); font:12.5px var(--mono); cursor:not-allowed; }
+#console-shell .ca-unavailable small {
+  display:inline-block; padding:2px 4px; font-size:11px; border:1px dashed var(--muted); border-radius:var(--radius-sm);
+}
+#console-map { padding:22px max(24px, calc((100% - 1132px) / 2)) 28px; }
+#console-map > p { margin:0; color:var(--muted); }
+#console-shell .ca-controls:empty { display:none; }
+#console-shell .ca-grid aside:has(> p:only-child) {
+  display:grid; place-items:center; text-align:center; color:var(--muted);
+}
+#console-shell .ca-grid aside:has(> p:only-child) p { max-width:28ch; }
+#console-shell .ca-title { font:600 22px/1.2 var(--sans); letter-spacing:-.02em; margin:0 0 12px; }
+#console-shell .ca-panel h2 { font:600 17px/1.3 var(--sans); margin:0; }
+#console-shell .ca-controls, #console-shell .ca-list { display:flex; align-items:center; flex-wrap:wrap; gap:6px; }
+#console-shell .ca-controls { justify-content:space-between; margin-bottom:12px; }
+/* With no live review, simple zoom controls share the heading row. */
+#console-map > div:not(:has(.ca-review iframe)):has(.ca-controls > .ca-zoom:only-child) > .ca-title {
+  float:left; margin:8px 8px 0 0;
+}
+#console-shell .ca-zoom { display:flex; margin-left:auto; border:1px solid var(--line); border-radius:var(--radius-sm); }
+#console-shell .ca-zoom button { border:0; background:transparent; }
+#console-shell .ca-zoom button + button { border-left:1px solid var(--line); }
+#console-shell .ca-zoom button:first-child { border-radius:var(--radius-sm) 0 0 var(--radius-sm); }
+#console-shell .ca-zoom button:nth-child(2) { border-radius:0; }
+#console-shell .ca-zoom button:last-child { border-radius:0 var(--radius-sm) var(--radius-sm) 0; }
+#console-shell .ca-grid {
+  display:grid; grid-template-columns:minmax(0,1fr) 300px; background:var(--panel);
+  border:1px solid var(--line); border-radius:var(--radius); overflow:hidden;
+}
+#console-shell .ca-canvas {
+  width:100%; height:clamp(320px,45vh,560px); cursor:grab; user-select:none; touch-action:none;
+  background-image:radial-gradient(color-mix(in oklab,var(--text) 13%,transparent) 1px,transparent 1.2px);
+  background-size:20px 20px; color:var(--muted);
+}
+#console-shell .ca-canvas:active { cursor:grabbing; }
+#console-shell .ca-canvas g { cursor:pointer; }
+#console-shell .ca-canvas rect { fill:var(--panel-2); stroke:var(--muted); }
+#console-shell .ca-canvas text { fill:var(--text); font:500 14px var(--sans); }
+#console-shell .ca-canvas .ca-kind { fill:var(--muted); font:11px var(--mono); }
+#console-shell .ca-canvas polyline { fill:none; stroke:var(--muted); stroke-width:1.2; }
+#console-shell .ca-canvas .ca-changed { stroke:var(--accent); stroke-dasharray:5 3; }
+#console-shell .ca-canvas .ca-linked, #console-shell .ca-canvas g:is(:hover,:focus-visible,[aria-pressed="true"]) rect {
+  stroke:var(--accent); stroke-width:2; stroke-dasharray:none;
+}
+#console-shell .ca-canvas .ca-dim:not(:focus-visible,:hover) { opacity:.32; }
+#console-shell .ca-grid aside {
+  min-width:0; padding:16px 18px; background:var(--panel-2); border-left:1px solid var(--line);
+}
+#console-shell .ca-grid :is(p,dl) { margin:8px 0; font-size:14px; }
+#console-shell .ca-grid :is(code,dt) { display:block; color:var(--muted); font:12px/1.6 var(--mono); }
+#console-shell .ca-grid dd { margin:0 0 8px; }
+#console-shell .ca-grid textarea { display:block; width:100%; padding:8px; margin:8px 0; color:var(--text); }
+#console-shell .ca-list { display:none; margin-top:12px; }
+@media (max-width:860px) {
+  #console-shell .ca-grid { grid-template-columns:minmax(0,1fr); }
+  #console-shell .ca-grid aside { border-left:0; border-top:1px solid var(--line); }
+}
+@media (max-width:640px) {
+  #console-map { padding:16px 12px; }
+  #console-shell .ca-nav button { padding-inline:8px; }
+  #console-shell .ca-canvas { height:320px; }
+  #console-shell .ca-list { display:flex; }
+}
+
+/* The page keeps the same live review and fullscreen viewport across paints. */
+#console-map > div:has(#ar-review:not([hidden]) iframe) {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:0 16px;
+}
+#console-map :is(.ca-review,.ca-review > div):has(#ar-review:not([hidden]) iframe),
+#console-map #ar-review:not([hidden]):has(iframe) { display:contents; }
+#console-map > div:has(#ar-review:not([hidden]) iframe) .ca-panel { grid-column:1 / -1; margin-top:16px; }
+/* The frame's own row holds Accept, More and full screen. */
+#console-map #ar-review-full { display:none; }
+#console-map #ar-review .acts:not(:has(> :not([hidden],:empty,#ar-review-full))) { display:none; }
+#console-map #h-review { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+#console-map #ar-review-note { grid-column:1 / -1; font:14px/1.45 var(--sans); color:var(--muted); margin:0; }
+#console-map #ar-review-note:is(:empty,.plain), #console-map #ar-review-accept-status:empty { display:none; }
+#console-map #ar-review .acts { grid-column:2; justify-self:end; margin:-12px 0 0; gap:8px; min-width:0; }
+#console-map .ar-review-rules { grid-column:3; justify-self:end; margin:-12px 0 0; padding:0; min-width:0; border:0; background:none; }
+#console-map .ar-review-rules[open] { grid-column:1 / -1; justify-self:stretch; margin:0 0 8px; }
+#console-map .ar-review-rules summary { min-height:44px; padding:12px 0; color:var(--muted); font:12.5px/20px var(--mono); }
+#console-map #ar-review button {
+  background:var(--panel); color:var(--text); border:0;
+  min-width:44px; min-height:44px; border-radius:var(--radius-sm); font:13px var(--mono);
+}
+#console-map #ar-review #ar-review-skip { background:none; color:var(--muted); padding:0; font:12.5px/20px var(--mono); }
+#console-map #ar-review button:enabled:hover { color:var(--accent); }
+#console-map #ar-review button.primary:enabled { background:var(--text); color:var(--bg); }
+#console-map .ar-review-viewport:not(.full) { grid-column:1 / -1; width:100%; min-width:0; margin:0; }
+#console-map:not(:has(.ca-grid)) #ar-review-skip { display:none; }
+
+/* Shared Advanced view headings and touch targets. */
+#console-shell :is(.ch-header,.console-settings,.ct-panel) h1 {
+  font:600 22px/1.2 var(--sans); letter-spacing:-.02em;
+}
+#console-shell .ct-panel .ct-fold :is(button,select,textarea,input:not([type=checkbox],[type=radio])) {
+  min-width:44px; min-height:44px;
+}
+#console-shell .console-settings .cs-options button[aria-checked="false"] {
+  background:var(--panel-2); border:0;
+}
+#console-shell .ch-view button { border:0; }

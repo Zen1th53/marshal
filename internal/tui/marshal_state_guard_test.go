@@ -4,7 +4,6 @@ package tui
 
 import (
 	"encoding/json"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -13,8 +12,8 @@ import (
 )
 
 const (
-	wantClaudeRootDeny  = `"Bash(sudo:*)","Bash(doas:*)","Bash(/usr/bin/sudo:*)","Bash(/bin/sudo:*)","Bash(/usr/local/bin/sudo:*)","Bash(/opt/homebrew/bin/sudo:*)","Bash(/run/wrappers/bin/sudo:*)","Bash(/usr/bin/doas:*)","Bash(/bin/doas:*)","Bash(/usr/local/bin/doas:*)","Bash(/opt/homebrew/bin/doas:*)","Bash(/run/wrappers/bin/doas:*)"`
-	wantClaudeStateDeny = `"deny":["Read(./.marshal/state.db*)","Edit(./.marshal/state.db*)","Read(./.marshal/knowledge/**)","Edit(./.marshal/knowledge/**)","Read(./.marshal/backups/**)","Edit(./.marshal/backups/**)","Read(./.marshal/architecture/**)","Edit(./.marshal/architecture/**)","Bash(sqlite3:*)","Bash(tmux:*)","WebFetch(domain:127.0.0.1)","WebFetch(domain:localhost)","Read(//proc/**)",` + wantClaudeRootDeny + `]`
+	wantClaudeRootDeny  = `"Bash(sudo:*)","Bash(doas:*)","Bash(/usr/bin/sudo:*)","Bash(/bin/sudo:*)","Bash(/usr/local/bin/sudo:*)","Bash(/opt/homebrew/bin/sudo:*)","Bash(/run/wrappers/bin/sudo:*)","Bash(/usr/bin/doas:*)","Bash(/bin/doas:*)","Bash(/usr/local/bin/doas:*)","Bash(/opt/homebrew/bin/doas:*)","Bash(/run/wrappers/bin/doas:*)","Bash(sudoedit:*)","Bash(su:*)","Bash(pkexec:*)","Bash(run0:*)","Bash(/usr/bin/sudoedit:*)","Bash(/bin/sudoedit:*)","Bash(/usr/local/bin/sudoedit:*)","Bash(/opt/homebrew/bin/sudoedit:*)","Bash(/run/wrappers/bin/sudoedit:*)","Bash(/usr/bin/su:*)","Bash(/bin/su:*)","Bash(/usr/local/bin/su:*)","Bash(/opt/homebrew/bin/su:*)","Bash(/run/wrappers/bin/su:*)","Bash(/usr/bin/pkexec:*)","Bash(/bin/pkexec:*)","Bash(/usr/local/bin/pkexec:*)","Bash(/opt/homebrew/bin/pkexec:*)","Bash(/run/wrappers/bin/pkexec:*)","Bash(/usr/bin/run0:*)","Bash(/bin/run0:*)","Bash(/usr/local/bin/run0:*)","Bash(/opt/homebrew/bin/run0:*)","Bash(/run/wrappers/bin/run0:*)"`
+	wantClaudeStateDeny = `"deny":["Read(./.marshal/state.db*)","Edit(./.marshal/state.db*)","Read(./.marshal/host-journal.db*)","Edit(./.marshal/host-journal.db*)","Read(./.marshal/knowledge/**)","Edit(./.marshal/knowledge/**)","Read(./.marshal/backups/**)","Edit(./.marshal/backups/**)","Read(./.marshal/architecture/**)","Edit(./.marshal/architecture/**)","Read(./.marshal/attempts/**)","Edit(./.marshal/attempts/**)","Bash(sqlite3:*)","Bash(tmux:*)","WebFetch(domain:127.0.0.1)","WebFetch(domain:localhost)","Read(//proc/**)",` + wantClaudeRootDeny + `,"Read(~/.marshal-operator/**)","Edit(~/.marshal-operator/**)","Bash(*.marshal-operator*)"]`
 	// wantClaudeStateSettings is the governed edition's Claude Marshal chat
 	// --settings, and every edition's under small-tasks rights.
 	wantClaudeStateSettings = `{"permissions":{` + wantClaudeStateDeny + `}}`
@@ -36,7 +35,7 @@ func TestClaudeMarshalChatDeniesPrivateState(t *testing.T) {
 		}
 		args = denyMarshalStateFiles("claude", args)
 		want := wantClaudeStateSettings
-		if codexMarshalConfineEnforced && rights != marshal.RightsSmallTasks {
+		if editionExtreme && rights != marshal.RightsSmallTasks {
 			want = wantClaudeConfinedStateSettings
 		}
 		if !hasPair(args, "--settings", want) {
@@ -126,7 +125,9 @@ func TestCodexMarshalProfileDeniesPrivateState(t *testing.T) {
 	for _, entry := range []string{
 		`".marshal/marshal"="write"`, `".marshal/proposals"="write"`,
 		`".marshal/state.db"="none"`, `".marshal/state.db-wal"="none"`, `".marshal/state.db-shm"="none"`,
-		`".marshal/state.db-journal"="none"`, `".marshal/knowledge"="none"`, `".marshal/backups"="none"`, `".marshal/architecture"="none"`,
+		`".marshal/state.db-journal"="none"`, `".marshal/knowledge"="none"`, `".marshal/backups"="none"`, `".marshal/architecture"="none"`, `".marshal/attempts"="none"`,
+		`".marshal/host-journal.db"="none"`, `".marshal/host-journal.db-wal"="none"`, `".marshal/host-journal.db-shm"="none"`,
+		`".marshal/host-journal.db-journal"="none"`, `".marshal/host-journal.db.lock"="none"`,
 	} {
 		if !strings.Contains(filesystem, entry) {
 			t.Fatalf("profile %q lacks %s", filesystem, entry)
@@ -137,82 +138,22 @@ func TestCodexMarshalProfileDeniesPrivateState(t *testing.T) {
 	}
 }
 
-// The agy Marshal chat's session settings deny the private state to its file
-// tools and shell (absolute paths under every form of the root) and sqlite3,
-// keep its inbox, briefing, plan and proposals readable, and carry no
-// relative path rule, which agy's terminal sandbox refuses.
-func TestAntigravityMarshalChatDeniesPrivateState(t *testing.T) {
-	root := t.TempDir()
-	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
-	dir, err := newBriefingDir(root, "antigravity")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer dir.remove()
-	args, _, err := configureAntigravityMCP(dir, root, []string{"--print", "x"}, nil, "marshal", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	allow, _, deny := parseAntigravitySettingsArg(t, args)
-	if !slices.Contains(deny, "command(sqlite3)") {
-		t.Fatalf("sqlite3 not denied: %q", deny)
-	}
-	for _, base := range antigravityRootPaths(root) {
-		state := filepath.ToSlash(filepath.Join(base, ".marshal"))
-		for _, want := range []string{
-			"read_file(" + state + "/state.db)", "write_file(" + state + "/state.db)",
-			"read_file(" + state + "/state.db-wal)", "write_file(" + state + "/state.db-wal)",
-			"read_file(" + state + "/state.db-shm)", "write_file(" + state + "/state.db-shm)",
-			"read_file(" + state + "/state.db-journal)", "write_file(" + state + "/state.db-journal)",
-			"read_file(" + state + "/knowledge/)", "write_file(" + state + "/knowledge/)",
-			"read_file(" + state + "/backups/)", "write_file(" + state + "/backups/)",
-			"read_file(" + state + "/architecture/)", "write_file(" + state + "/architecture/)",
-		} {
-			if !slices.Contains(deny, want) {
-				t.Fatalf("missing deny rule %q in %q", want, deny)
-			}
-		}
-		for _, sub := range []string{"inbox", "briefing", "marshal", "proposals"} {
-			if want := "read_file(" + state + "/" + sub + "/)"; !slices.Contains(allow, want) {
-				t.Fatalf("missing allow rule %q in %q", want, allow)
-			}
-		}
-		// A read_file directory is read-only to agy's sandboxed shell; the
-		// Marshal's own plan and proposal directories stay writable.
-		for _, sub := range []string{"marshal", "proposals"} {
-			if want := "write_file(" + state + "/" + sub + "/)"; !slices.Contains(allow, want) {
-				t.Fatalf("missing allow rule %q in %q", want, allow)
-			}
-		}
-	}
-	for _, rule := range slices.Concat(allow, deny) {
-		if _, path, ok := strings.Cut(rule, "_file("); ok && !strings.HasPrefix(path, "/") {
-			t.Fatalf("relative path rule %q", rule)
-		}
-	}
-	for _, rule := range deny {
-		for _, open := range []string{"/inbox", "/briefing", "/proposals", "/marshal/"} {
-			if strings.Contains(rule, ".marshal"+open) {
-				t.Fatalf("deny rule %q closes a Marshal path", rule)
-			}
+// The journal of conversations is closed to an OpenCode Marshal chat too.
+func TestOpenCodeRulesCoverTheJournal(t *testing.T) {
+	permission := map[string]any{}
+	openCodeMarshalStateDeny(permission)
+	for _, tool := range []string{"read", "edit", "bash"} {
+		if rules := permission[tool].(map[string]any); rules["*.marshal/host-journal.db*"] != "deny" {
+			t.Errorf("%s rules %v", tool, rules)
 		}
 	}
 }
 
-// The private-state deny rules are the Marshal chat's: an operator's own agy
-// session is only refused commands run as root, and the Marshal chat keeps them when its MCP role is narrowed.
-func TestAntigravityStateDenyOnlyForTheMarshalChat(t *testing.T) {
+// An operator's own agy session is only refused commands run as root. The
+// Marshal's is kept from the private state by the host (app.hostRules).
+func TestAntigravityOwnSessionIsRefusedOnlyRoot(t *testing.T) {
 	root := t.TempDir()
-	if _, _, deny := parseAntigravitySettingsArg(t, configureAntigravitySessionSettings(root, "", true, false, []string{"x"})); !slices.Equal(deny, marshal.AgyRootDenyRules()) {
+	if _, _, deny := parseAntigravitySettingsArg(t, configureAntigravitySessionSettings(root, "", true, []string{"x"})); !slices.Equal(deny, marshal.AgyRootDenyRules()) {
 		t.Fatalf("operator session deny rules: %q", deny)
-	}
-	t.Setenv("MARSHAL_MCP_BINARY", "/usr/bin/true")
-	args, _, dir, err := configureMarshalMCP("antigravity", root, []string{"--print", "x"}, nil, nil, "marshal", "")
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer dir.remove()
-	if _, _, deny := parseAntigravitySettingsArg(t, args); !slices.Contains(deny, "command(sqlite3)") {
-		t.Fatalf("Marshal chat lost its deny rules: %q", deny)
 	}
 }

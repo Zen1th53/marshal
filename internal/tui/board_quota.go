@@ -2,9 +2,6 @@ package tui
 
 import (
 	"context"
-	"fmt"
-	"regexp"
-	"strconv"
 	"sync"
 	"time"
 
@@ -13,52 +10,6 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
-
-// rerouteActivityRE matches the one plain reroute line the Marshal records,
-// capturing the from provider, the count and the to provider.
-var rerouteActivityRE = regexp.MustCompile(`^(\S+) reached its limit — I moved (\d+) tasks? to (\S+)\.$`)
-
-// rerouteActivityLine is the reroute line for n tasks, in the exact wording
-// the Marshal records, so a collapsed line reads the same.
-func rerouteActivityLine(from string, n int, to string) string {
-	noun := "task"
-	if n != 1 {
-		noun = "tasks"
-	}
-	return fmt.Sprintf("%s reached its limit — I moved %d %s to %s.", from, n, noun, to)
-}
-
-// collapseReroute folds a reroute line into the newest Activity entry when
-// that entry is a reroute of the same provider pair younger than 60 s: it
-// replaces the entry in place with the summed count and returns the new and
-// the previous text. It reports false, and changes nothing, otherwise.
-func (w *Workspace) collapseReroute(msg string) (collapsed, prev string, ok bool) {
-	m := rerouteActivityRE.FindStringSubmatch(msg)
-	if m == nil {
-		return "", "", false
-	}
-	add, _ := strconv.Atoi(m[2])
-	from, to := m[1], m[3]
-	n := &w.notes
-	n.mu.Lock()
-	defer n.mu.Unlock()
-	if len(n.list) == 0 {
-		return "", "", false
-	}
-	top := &n.list[0]
-	if top.Err || time.Since(top.At) >= time.Minute {
-		return "", "", false
-	}
-	pm := rerouteActivityRE.FindStringSubmatch(top.Text)
-	if pm == nil || pm[1] != from || pm[3] != to {
-		return "", "", false
-	}
-	had, _ := strconv.Atoi(pm[2])
-	prev = top.Text
-	collapsed = rerouteActivityLine(from, had+add, to)
-	top.Text = collapsed
-	return collapsed, prev, true
-}
 
 // The quota card: the owner card for a run paused because every provider is
 // at its limit. The work is saved; the owner either arms auto-resume with r
@@ -74,6 +25,7 @@ const quotaResumeCheck = app.QuotaResumeCheckEvery
 type quotaCard struct {
 	mu     sync.Mutex
 	armed  bool
+	arming uint64 // counts the times it was armed
 	cancel context.CancelFunc
 	// Test seams; nil means the production clock, wait, resume call and
 	// free-provider check.
@@ -104,6 +56,8 @@ func (w *Workspace) armQuotaResume(parent context.Context, until time.Time) {
 		return
 	}
 	qc.armed = true
+	qc.arming++
+	arming := qc.arming
 	ctx, cancel := context.WithCancel(parent)
 	qc.cancel = cancel
 	now, wait, resume, free := qc.nowFn, qc.waitFn, qc.resumeFn, qc.freeFn
@@ -116,7 +70,13 @@ func (w *Workspace) armQuotaResume(parent context.Context, until time.Time) {
 		wait = app.DefaultQuotaResumeWait
 	}
 	if resume == nil {
-		resume = func(c context.Context) { _, _ = w.marshalResume(c) }
+		// The owner chose to wait, but the resume itself comes later, without
+		// a key: it must not answer whatever the run waits for by then.
+		resume = func(c context.Context) {
+			if _, err := w.marshalResume(withAutomaticProposalContext(c)); err != nil && c.Err() == nil {
+				w.RecordActivity("The limit has reset, but the run did not go on by itself: " + err.Error())
+			}
+		}
 	}
 	if free == nil {
 		free = w.anyProviderFree
@@ -124,16 +84,26 @@ func (w *Workspace) armQuotaResume(parent context.Context, until time.Time) {
 
 	w.requestRepaint()
 	go func() {
-		defer w.disarmQuotaResume()
+		// A loop that was stopped can end after the owner armed the next one.
+		// It must leave that one running.
+		defer w.endQuotaResume(arming)
 		app.AwaitQuotaResume(ctx, until, now, wait, free, resume)
 	}()
 }
 
 // disarmQuotaResume stops the auto-resume loop and leaves the card on its
 // resume key. Pressing s or a finished resume both call it.
-func (w *Workspace) disarmQuotaResume() {
+func (w *Workspace) disarmQuotaResume() { w.endQuotaResume(0) }
+
+// endQuotaResume disarms the arming with this number, or whichever is armed
+// for 0.
+func (w *Workspace) endQuotaResume(arming uint64) {
 	qc := &w.quotaCard
 	qc.mu.Lock()
+	if arming != 0 && arming != qc.arming {
+		qc.mu.Unlock()
+		return
+	}
 	changed := qc.armed
 	qc.armed = false
 	if qc.cancel != nil {

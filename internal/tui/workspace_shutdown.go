@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"sync"
-	"time"
 )
 
 // workerLifecycle serializes admission with shutdown so Add cannot race Wait.
@@ -15,6 +14,8 @@ type workerLifecycle struct {
 	closed bool
 	wg     sync.WaitGroup
 	bound  map[context.Context]context.CancelFunc
+	// crashed gives the terminal back before a panic ends the program.
+	crashed func()
 }
 
 func (l *workerLifecycle) context() context.Context {
@@ -78,7 +79,14 @@ func (l *workerLifecycle) start(ctx context.Context, group *sync.WaitGroup, fn f
 			defer group.Done()
 		}
 		defer cancel()
+		over := false
+		defer func() {
+			if !over && l.crashed != nil {
+				l.crashed()
+			}
+		}()
 		fn(ctx)
+		over = true
 	}()
 	return true
 }
@@ -95,6 +103,13 @@ func (l *workerLifecycle) stop() {
 	l.mu.Unlock()
 }
 
+// stopped reports whether the workspace is closing.
+func (l *workerLifecycle) stopped() bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.closed
+}
+
 func (w *Workspace) startBackground(ctx context.Context, fn func(context.Context)) bool {
 	return w.workers.start(ctx, nil, fn)
 }
@@ -107,18 +122,17 @@ func (w *Workspace) startMarshalBackground(ctx context.Context, fn func(context.
 }
 
 // Close cancels and joins workspace work before the caller closes its runtime
-// or store. It stops the local Marshal chat. Native worker sessions retain
-// their existing lifecycle.
+// or store. In a window that is attached to a Marshal host this ends the
+// window's own view and nothing else: the conversation, the run and the workers
+// belong to the host, which client_presence.go tells that the window has left.
+// Elsewhere the Marshal chat ends with it.
 // Close is safe to call repeatedly. A closed workspace cannot start new work.
 func (w *Workspace) Close() {
 	w.closeQuitAsk()
 	w.noteMarshalShutdown()
 	w.workers.stop()
 	w.cmd.closeOperatorMemoryReads()
-	w.closeNativeChat(true)
-	// After the chat's undock, which binds its keys again: no Enter, Escape or
-	// option is left that waits for a Board that is gone.
-	w.releaseChat()
+	w.closeNativeChat(true, "")
 	w.closeProposalMCP()
 	w.closeWebBoard()
 	w.closeWebTeamReview()
@@ -127,26 +141,8 @@ func (w *Workspace) Close() {
 	w.cancelCommand()
 	w.cancelGovernedDispatches()
 	w.workers.wg.Wait()
-	if c := w.tmuxControl.Swap(nil); c != nil {
-		c.Close()
-	}
-	if err := w.stopWorkspaceTmuxChat(); err != nil {
-		w.logTUIError("stop Marshal chat", err)
-	}
+	w.chatFeed.stop()
 	// Every Board-updating worker has stopped and joined, so this is the final
 	// snapshot; the caller closes the runtime and store only after Close.
 	w.saveBoardSeen()
-}
-
-// stopWorkspaceTmuxChat is shared by confirmed quit and terminal shutdown.
-func (w *Workspace) stopWorkspaceTmuxChat() error {
-	w.tmuxMu.Lock()
-	localPane := w.tmuxActiveWins["marshal-chat"] != nil
-	w.tmuxMu.Unlock()
-	if w.executionHost != nil || !localPane {
-		return nil
-	}
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
-	defer cancel()
-	return w.stopTmuxChat(ctx)
 }

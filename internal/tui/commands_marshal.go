@@ -32,7 +32,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/google/uuid"
 )
 
@@ -56,7 +55,8 @@ const marshalUsage = `Marshal mode — one model plans with you, then marshals t
   /marshal model [` + marshalProviderUsage + `]  Show model settings or switch the Marshal provider
   /marshal import <TASK-id> <check>  Review a finished CLI task through normal approval and merge
     Check is the raw text after TASK-id, with its quotes and spacing preserved.
-  /marshal settings [key value]    Show the settings catalogue, defaults, edition locks and applies boundaries; set one key`
+  /marshal settings [key value]    Show the settings catalogue, defaults, edition locks and applies boundaries; set one key
+    pin as the value keeps the value in use, for a setting that Marshal may choose.`
 
 // marshalSession is the workspace's Marshal state: the service, the active
 // run, and the approvals the person has given in this session.
@@ -231,10 +231,33 @@ func (w *Workspace) marshalSession() *marshalSession {
 	return w.marshal
 }
 
+// draftNeedsContract reports a Manual draft whose plan names a project contract.
+func (w *Workspace) draftNeedsContract(ctx context.Context, run marshal.Run) bool {
+	if w.store == nil || run.State != marshal.Drafting || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return false
+	}
+	p, err := w.store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	return err == nil && p.RequiredProjectContract != nil
+}
+
 // setMarshalPanel publishes a snapshot and repaints. It is safe to call from
 // the goroutine that runs the plan.
 func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 	p = w.withManualFlowGoal(context.Background(), p)
+	if p != nil {
+		// Every window, and the background Marshal that serves the Web, gets
+		// its run here. p may be on a screen already: change a copy.
+		if cut, failed := w.readBuildEnds(context.Background(), p); len(cut) > 0 || len(p.cutOffs) > 0 || len(failed) > 0 || len(p.failedBuilds) > 0 {
+			shown := *p
+			shown.cutOffs, shown.failedBuilds = cut, failed
+			p = &shown
+		}
+		if needs := w.draftNeedsContract(context.Background(), p.run); needs != p.needsContract {
+			shown := *p
+			shown.needsContract = needs
+			p = &shown
+		}
+	}
 	w.mu.Lock()
 	prior := w.state.Marshal
 	w.state.Marshal = p
@@ -421,6 +444,12 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 				return "", fmt.Errorf("usage: /marshal %s", strings.ToLower(args[0]))
 			}
 			return h.controlWork(ctx, strings.EqualFold(args[0], "resume"), nil)
+		case "continue":
+			// Alone it is Continue, never a goal of one word. With more words
+			// it stays the owner's sentence.
+			if len(args) == 1 {
+				return h.controlWork(ctx, true, nil)
+			}
 		}
 	}
 	// A displayed owner gate already identifies the pending revision.
@@ -519,7 +548,7 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 		if len(args) != 1 {
 			return "", errors.New("usage: /marshal chat")
 		}
-		return w.marshalChat(ctx)
+		return w.marshalChat(byOwner(ctx))
 	case "draft":
 		if len(args) == 3 && args[1] == "discard" && args[2] == "stored" {
 			return w.marshalDiscardStoredDraft(ctx)
@@ -823,33 +852,17 @@ func consumeMarshalDraft(root string) ([]byte, bool, error) {
 }
 
 func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
+	if w.attachedWindow() {
+		return w.openHostChat(ctx, false)
+	}
 	w.chatBinding.launchMu.Lock()
 	defer w.chatBinding.launchMu.Unlock()
 	w.marshalStartWhy.Store(nil)
 	retryingMCP := w.marshalMCPLaunchFailure() != ""
+	ctx = w.withLaunchWorkMode(ctx)
 	manual, err := w.manualMode(ctx)
 	if err != nil {
 		return "", err
-	}
-	w.tmuxMu.Lock()
-	chat := w.tmuxActiveWins["marshal-chat"]
-	unavailable := chat != nil && chat.state == "mcp-unavailable"
-	failed := chat != nil && chat.state == "failed"
-	restarting := chat != nil && chat.state == "restarting"
-	w.tmuxMu.Unlock()
-	if unavailable {
-		return "", errors.New("Marshal chat MCP is unavailable. " + chatMCPRepairInstructions)
-	}
-	if restarting {
-		return "", errors.New("Marshal chat is restarting")
-	}
-	if failed {
-		if tmuxLaunchInBackground(ctx) && ctx.Value(retryMarshalChatKey{}) == nil {
-			return "", errors.New("Marshal chat failed. Press Enter on the Board or run /marshal chat to retry.")
-		}
-		if err := w.stopTmuxChat(ctx); err != nil {
-			return "", err
-		}
 	}
 	if _, running := w.nativeChatDecisionTarget(); !running && w.nativeChatActive() {
 		w.stopNativeChat()
@@ -968,7 +981,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", w.markMarshalStartFailure(provider, fmt.Errorf("protocol unavailable: %w", err))
 	}
-	if !w.hasHealthyMarshalChatWindow(ctx, provider) {
+	if !w.hasHealthyMarshalChatWindow(provider) {
 		if bin, findErr := project.FindBinary(provider); findErr == nil {
 			if err := w.preflightProviderAuth(ctx, marshalChatProvider(provider), bin, nil); err != nil {
 				return "", err
@@ -992,21 +1005,8 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	m.mu.Lock()
 	m.runID, m.service, m.provider, m.switchedFrom = runID, service, provider, ""
 	m.mu.Unlock()
-	w.tmuxMu.Lock()
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil {
-		a.runID = runID
-		snapshot := copyAgentLocked(a)
-		w.tmuxMu.Unlock()
-		if err := w.saveChatBindingForAgent(root, snapshot); err != nil {
-			return result, err
-		}
-	} else {
-		w.tmuxMu.Unlock()
-		saved = loadChatBinding(root)
-		saved.RunID = runID
-		if err := saveChatBinding(root, saved); err != nil {
-			return result, err
-		}
+	if err := w.bindCurrentMarshalChatRun(root, runID); err != nil {
+		return result, err
 	}
 	if recoveringRun != nil {
 		p := newMarshalPanel(runID, provider, *recoveringRun, "stored run recovered")
@@ -1022,12 +1022,12 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if manual {
 		return result, nil
 	}
-	data, exists, err := consumeMarshalDraft(root)
+	data, exists, err := w.takeMarshalDraft(root)
 	if err != nil {
 		return result, err
 	}
 	if !exists {
-		if w.nativeChatActive() || w.isTmuxActive() {
+		if w.nativeChatActive() {
 			w.watchMarshalDraft(m, runID, root, provider, note)
 		}
 		if retryingMCP || resumeDraft {
@@ -1039,7 +1039,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	// picks up the Marshal's corrected draft without another owner command.
 	imported := false
 	defer func() {
-		if !imported && (w.nativeChatActive() || w.isTmuxActive()) {
+		if !imported && w.nativeChatActive() {
 			w.watchMarshalDraft(m, runID, root, provider, note)
 		}
 	}()
@@ -1150,19 +1150,12 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	if pickerWasOpen {
 		defer w.releaseLaunchPending()
 	}
-	w.tmuxMu.Lock()
-	chat := copyAgentLocked(w.tmuxActiveWins["marshal-chat"])
-	replace := chat != nil && canonicalNeutralProvider(chat.provider) != provider
-	w.tmuxMu.Unlock()
 	w.chat.mu.Lock()
-	nativeActive := w.chat.tr != nil
-	chatProvider := w.chat.provider
+	chatOpen, chatProvider := w.chat.tr != nil, w.chat.provider
 	w.chat.mu.Unlock()
 	prevProvider := ""
 	switch {
-	case chat != nil && chat.provider != "":
-		prevProvider = canonicalNeutralProvider(chat.provider)
-	case nativeActive && chatProvider != "":
+	case chatOpen && chatProvider != "":
 		prevProvider = canonicalNeutralProvider(chatProvider)
 	case before != "":
 		prevProvider = canonicalNeutralProvider(before)
@@ -1170,50 +1163,12 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 		prevProvider = canonicalNeutralProvider(savedDefault)
 	}
 	switched := prevProvider != "" && prevProvider != provider
+	// A chat that could not start on the old provider starts on the new one.
+	replace := switched && (chatOpen || w.chat.startFailed.Load() != nil)
 	if replace {
 		// Only this explicit operator command may stop the planning chat.
-		// Cancel and join its monitor before closing the pane so recovery
-		// cannot respawn the old provider between stop and replacement.
-		if chat.cancel != nil {
-			chat.cancel()
-		}
-		if chat.doneChan != nil {
-			select {
-			case <-chat.doneChan:
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		}
-		if err := tmux.KillPane(ctx, chat.paneID); err != nil {
-			return "", fmt.Errorf("default Marshal provider saved as %s, but the old chat could not be closed: %w", provider, err)
-		}
-		w.tmuxMu.Lock()
-		delete(w.tmuxActiveWins, "marshal-chat")
-		w.tmuxMu.Unlock()
-	}
-	if replace {
-		if chat.doneChan != nil {
-			select {
-			case <-chat.doneChan:
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
-		}
-		chat.briefingDir.remove()
-		// Finish any draft observer tied to the old provider before changing
-		// the session, so it cannot publish the old provider after the switch.
-		m.mu.Lock()
-		cancel, done := m.draftCancel, m.draftDone
-		m.mu.Unlock()
-		if cancel != nil {
-			cancel()
-		}
-		if done != nil {
-			select {
-			case <-done:
-			case <-ctx.Done():
-				return "", ctx.Err()
-			}
+		if err := w.closeChatForRestart(ctx); err != nil {
+			return "", fmt.Errorf("default Marshal provider saved as %s, but its chat was not started: %w", name, err)
 		}
 	}
 	m.mu.Lock()
@@ -1223,29 +1178,10 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	}
 	runID := m.runID
 	m.mu.Unlock()
-	handedOff := false
-	if replace {
-		background := context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)
-		var err error
-		if w.runtime != nil {
-			_, err = w.marshalChat(background)
-		} else {
-			err = w.startMarshalChat(background, root)
-		}
-		// The command is entered in the control centre; keep it visible.
-		w.tmuxMu.Lock()
-		target := w.marshalTarget()
-		w.tmuxMu.Unlock()
-		_ = tmux.SelectWindow(ctx, target)
-		if err != nil {
-			if w.reportMarshalStartFailure(err) {
-				return "", fmt.Errorf("The Marshal is now %s. %w", name, err)
-			}
-			return "", fmt.Errorf("The Marshal is now %s, but its chat did not start. Open Ctrl+K, select Change the Marshal and choose it again.", name)
-		}
-		handedOff = true
-	}
 	answer := "The Marshal is now " + name + "."
+	if !replace && app.AgyCannotPlan(provider) {
+		answer += " " + providerspec.AgyNotGovernedMarshal
+	}
 
 	// An open run keeps the service wired with the old Marshal until it is
 	// rebuilt: re-wire it from the new provider, the way a TUI restart does.
@@ -1262,21 +1198,19 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 			}
 		}
 	}
-	// In native chat mode the old provider keeps chatting until it is
-	// restarted on the new one, the same restart /view chat native uses.
-	w.chat.mu.Lock()
-	nativeActive = w.chat.tr != nil
-	chatProvider = w.chat.provider
-	w.chat.mu.Unlock()
-	if nativeActive && canonicalNeutralProvider(chatProvider) != provider {
-		w.stopNativeChat()
-		if _, err := w.marshalChat(context.WithValue(ctx, tmuxBackgroundLaunchKey{}, true)); err != nil {
-			w.reportMarshalStartFailure(err)
+	if replace {
+		var err error
+		if w.runtime != nil {
+			_, err = w.marshalChat(ctx)
+		} else {
+			err = w.startMarshalChat(ctx, root)
+		}
+		if err != nil {
+			if w.reportMarshalStartFailure(err) {
+				return "", fmt.Errorf("The Marshal is now %s. %w", name, err)
+			}
 			return "", fmt.Errorf("The Marshal is now %s, but its chat did not start. Open Ctrl+K, select Change the Marshal and choose it again.", name)
 		}
-		handedOff = true
-	}
-	if handedOff {
 		if _, hasGoal := w.marshalGoalHandoff(root); hasGoal {
 			w.RecordActivity("Handed off the active goal to " + name + ".")
 		}
@@ -1284,48 +1218,65 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	return answer, nil
 }
 
-// marshalRecommend chooses the Marshal provider when the project has no
-// default provider: the first installed CLI in plannerRank (claude, codex,
-// then the rest of app.PlannerProviders()), or a setup blocker when none is found. The
-// choice is deterministic for a given host; it never depends on usage history
-// and never probes a provider (probing Claude opens a billed session). The
-// notes never name the chosen provider: the person works with the Marshal, not
-// with the model behind it.
-func marshalRecommend(ctx context.Context) (string, string) {
-	installed := installedNeutralProviders(ctx)
-	order := plannerRank(app.PlannerProviders())
-	for _, p := range order {
-		if slices.Contains(installed, p) {
-			return p, "Marshal model selected automatically (first installed in the order " + strings.Join(order, ", ") + ")."
-		}
-	}
-	if slices.Contains(installed, "opencode") {
-		return "", marshal.OpenCodeOnlyBlocker
-	}
-	return "", marshal.NoProviderBlocker
+// closeChatForRestart closes the Marshal chat and the draft watcher tied to
+// it, so neither can act for the old provider or the old work mode once the
+// next chat starts. The only error is ctx ending first; the chat is closed
+// then too.
+func (w *Workspace) closeChatForRestart(ctx context.Context) error {
+	return w.stopChatForRestart("")(ctx)
 }
 
-// chooseMarshalProvider returns the project's default provider when it names
-// a Marshal provider, otherwise the deterministic automatic choice, which is
-// then written as the project's default provider so every later launch and
-// every other surface agrees on it.
+// stopChatForRestart closes the chat. The returned function ends its draft
+// watcher and waits for it; it is called without launchMu. mode is the work mode
+// that was chosen, or empty when the chat closes for another reason.
+func (w *Workspace) stopChatForRestart(mode string) func(context.Context) error {
+	w.endNativeChat(false, mode, true)
+	m := w.marshalSession()
+	m.mu.Lock()
+	cancel, done := m.draftCancel, m.draftDone
+	m.mu.Unlock()
+	return func(ctx context.Context) error {
+		if cancel != nil {
+			cancel()
+		}
+		if done != nil {
+			select {
+			case <-done:
+			case <-ctx.Done():
+				return ctx.Err()
+			}
+		}
+		return nil
+	}
+}
+
+// chooseMarshalProvider returns the Marshal app.PickReadyMarshal names for this
+// project. An automatic pick is then written as the project's default provider
+// so every later launch and every other surface agrees on it, and the owner is
+// told. When the choice is the owner's, the words say how to make it.
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
-	if p := project.SavedPlanner(root); slices.Contains(app.PlannerProviders(), p) {
-		return p, "Marshal model: the default provider."
+	cands := w.plannersOnce(ctx)
+	pick := app.PickReadyMarshal(ctx, root, func(provider string) bool {
+		return !needsPlannerChoice(cands()) && slices.Contains(readyPlanners(cands()), provider)
+	})
+	if pick.SetupNeeded() {
+		return "", pick.Blocker
 	}
-	provider, note := marshalRecommend(ctx)
-	if provider == "" {
-		return "", note
+	if pick.Saved {
+		return pick.Provider, "Marshal model: the default provider."
 	}
+	note := "Marshal model selected automatically."
 	if root != "" {
-		if err := w.savePlannerChoice(root, provider); err != nil {
+		if err := w.savePlannerChoice(root, pick.Provider); err != nil {
 			note += " The choice was not saved: " + err.Error()
+		} else if installed := installedPlanners(func(name string) bool { _, err := v2ProbeParts.lookPath(name); return err == nil }); len(installed) > 1 {
+			w.RecordActivity(plannerSentence(pick.Provider, cands()))
 		} else {
-			note = "Marshal model selected automatically."
+			w.RecordActivity(plannerSentence(pick.Provider, nil))
 		}
 	}
-	return provider, note
+	return pick.Provider, note
 }
 
 func (w *Workspace) marshalService(ctx context.Context, runID string) (*app.MarshalService, string, string, error) {
@@ -1366,9 +1317,7 @@ func (w *Workspace) marshalServiceForProvider(provider string) (*app.MarshalServ
 		return nil, err
 	}
 	service.ReservedMergeRequest = w.queueReservedMergeApproval
-	if w.isTmuxActive() {
-		w.wrapServiceDriversForTmux(service)
-	}
+	w.wrapServiceDrivers(service)
 	service.RecordActivity = w.RecordActivity
 	service.TellPlanner = w.tellPlannerOnce
 	service.QuotaLeft = w.providerLeft
@@ -1566,6 +1515,17 @@ func (w *Workspace) reserveMarshalOperationAs(ctx context.Context, meta marshal.
 	return w.marshalSession().reserveWithHolder(ownerCtx, meta)
 }
 
+// hostRunContext carries the workspace's owner authority with a command that
+// starts or continues a run. The socket of a host elsewhere adds it itself; a
+// host in this process, the one behind the Web Board, gets it here. Without
+// it the worker builds, and the review of its hand-in is refused.
+func (w *Workspace) hostRunContext(ctx context.Context) (context.Context, error) {
+	if w.executionHost == nil {
+		return ctx, nil
+	}
+	return w.marshalOperationOwnerContext(ctx)
+}
+
 func (m *marshalSession) finish(cancel context.CancelFunc) {
 	m.finishWithNativeTurn(cancel, false)
 }
@@ -1654,14 +1614,28 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 	if !current {
 		return
 	}
+	p.workerRates = nil
+	bare := service == nil
+	if bare && w.runtime != nil && p.run.State != "" {
+		// The host has opened no service of its own while it follows a run. The
+		// Board it shares with the Web still names the workers.
+		if stored := w.runtime.Marshal(); stored != nil && stored.Store != nil {
+			service = stored
+		}
+	}
 	if service != nil {
 		p.manualReviews = readManualReviewOutcomes(context.Background(), service.Store, p)
 		p.manualMerges = readManualMergeOptions(context.Background(), service.Store, p)
+		p.deliveryStop = w.readDeliveryStop(context.Background(), p)
 		w.noteRunWaits(service, runID, p)
 		// The feed reads only decisions it has not seen; the rest come
 		// from its cache, so a publish per run step stays one indexed query.
-		if events, _, _, err := w.boardFeed.read(context.Background(), service.Store, runID); err == nil {
+		if service.Store == nil {
+			p.Board.Stale = true
+		} else if events, _, _, err := w.boardFeed.read(context.Background(), service.Store, runID); err == nil {
 			p.Board = w.projectBoard(p, events)
+			// Web shares this snapshot even when the terminal is in classic mode.
+			p.workerRates = readWorkerRates(context.Background(), service.Store.GetMarshalHandIn, p)
 			if report, reportErr := service.CompletionReport(context.Background(), runID); reportErr == nil {
 				p.Report = &report
 			}
@@ -1669,10 +1643,8 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 			p.Board.Stale = true
 		}
 	}
-	if service == nil && w.runtime != nil && app.CanUseAmendedPlan(p.run) {
-		if bare := w.runtime.Marshal(); bare != nil {
-			w.noteApprovedAmendment(bare, p)
-		}
+	if bare && service != nil && app.CanUseAmendedPlan(p.run) {
+		w.noteApprovedAmendment(service, p)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -1929,6 +1901,9 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if reworkDraft(record.Value) {
+			return "", errors.New(reworkReady)
+		}
 		p, err := service.ApprovedAmendment(ctx, record.Value)
 		if err != nil {
 			return "", err
@@ -1942,6 +1917,9 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 
 	if target == "" && manual && (w.executionClient == nil || w.executionHost != nil) {
 		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
+		if errors.Is(err, plan.ErrPlanNotFound) {
+			return "", plainSentence("There is no approved plan to run yet.", err)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -1987,8 +1965,12 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 				return "", err
 			}
 		}
+		ownerCtx, err := w.hostRunContext(ctx)
+		if err != nil {
+			return "", err
+		}
 		id := uuid.NewString()
-		if _, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: expected, Operation: op}); err != nil {
+		if _, err := w.executionClient.Submit(ownerCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: expected, Operation: op}); err != nil {
 			return "", err
 		}
 		m.mu.Lock()
@@ -2025,19 +2007,18 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 	return "The Marshal is carrying out the approved plan.", nil
 }
 
+// bindCurrentMarshalChatRun records the run the saved conversation belongs
+// to. It changes recovery metadata only: provider, session and grants stay
+// those of the open chat, which writes the same file under the same lock.
 func (w *Workspace) bindCurrentMarshalChatRun(root, runID string) error {
-	w.tmuxMu.Lock()
-	chat := w.tmuxActiveWins["marshal-chat"]
-	if chat == nil || chat.role != "marshal-chat" || chat.state == "done" || chat.state == "failed" {
-		w.tmuxMu.Unlock()
+	w.chat.mu.Lock()
+	defer w.chat.mu.Unlock()
+	saved := loadChatBinding(root)
+	if saved.RunID == runID {
 		return nil
 	}
-	chat.runID = runID
-	snapshot := copyAgentLocked(chat)
-	w.tmuxMu.Unlock()
-	// This changes recovery metadata only: provider/session, native launch
-	// provenance, MCP lease and broker grants remain those of the live chat.
-	return w.saveChatBindingForAgent(root, snapshot)
+	saved.RunID = runID
+	return saveChatBinding(root, saved)
 }
 
 func (w *Workspace) marshalApproveProcess05Task(ctx context.Context, args []string) (string, error) {
@@ -2186,6 +2167,9 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		if readErr != nil {
 			return "", readErr
 		}
+		if reworkDraft(run) {
+			return reworkReady, nil
+		}
 		if run.State == marshal.Drafting && (marshalRunHasGovernedTask(run) || w.runReadiness(run).NeedsConfirmation) {
 			m.mu.Lock()
 			approving := m.approving
@@ -2196,7 +2180,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 			if err := w.queueMarshalRunProposal(marshalProposal{action: "approve"}); err != nil {
 				return "", err
 			}
-			return "Review the plan and what it will change, then approve or deny it in the popup.", nil
+			return "Review the plan and what it will change, then approve or deny it on the card.", nil
 		}
 	}
 	if w.executionClient != nil {
@@ -2487,6 +2471,12 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 				// Both Boards read this notice from the durable return decision.
 				return nil
 			}
+			if app.SavedResultNotice(entry) {
+				// The owner reads the worker's last words here, so the line is
+				// neither cut nor folded into the count of waiting notices.
+				w.RecordActivity(chattransport.OneLine(strings.TrimSpace(rendered), 700))
+				return nil
+			}
 			activity(entry, rendered)
 			return nil
 		}
@@ -2755,6 +2745,12 @@ func marshalOutcomeNote(run marshal.Run, err error) string {
 		return "waiting for you"
 	case marshal.Closed:
 		return "done"
+	case marshal.Drafting:
+		if len(run.Tasks) > 0 {
+			// The plan is written: nothing drafts any more.
+			return "plan drafted: " + count(len(run.Tasks), "task", "tasks")
+		}
+		return string(run.State)
 	default:
 		return string(run.State)
 	}
@@ -2978,6 +2974,11 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 	if pending {
 		return "", errors.New("decide the proposed amendment before resuming")
 	}
+	if run, readErr := service.Snapshot(ctx, runID); readErr == nil {
+		if err := service.OwnerConversationIn(runID, run); err != nil {
+			return "", err
+		}
+	}
 	if !isAutomaticProposalContext(ctx) {
 		w.resetAutomaticRefusalSuppression(runID, "")
 	}
@@ -2987,18 +2988,34 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 				return "", err
 			}
 		}
+		// The owner's Continue goes on under the owner. A resume Marshal starts
+		// by itself does not: the host gives it the run's own authority.
+		byItself := isAutomaticProposalContext(ctx)
+		runCtx := ctx
+		if !byItself {
+			if runCtx, err = w.hostRunContext(ctx); err != nil {
+				return "", err
+			}
+		}
 		id := uuid.NewString()
-		_, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: revision, Operation: control.MarshalResume{}})
+		_, err = w.executionClient.Submit(runCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: revision, Operation: control.MarshalResume{ByItself: byItself}})
 		if err != nil {
 			return "", err
 		}
 		return "Checking recovery for Marshal run " + runID + "; the panel will show whether it can resume.", nil
 	}
-	runCtx, holderID, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{
-		RunID: runID,
-		Kind:  "resume",
-		Title: "Resuming Marshal run",
-	})
+	holder := marshal.OperationHolder{RunID: runID, Kind: "resume", Title: "Resuming Marshal run"}
+	var runCtx context.Context
+	var holderID string
+	var cancel context.CancelFunc
+	if isAutomaticProposalContext(ctx) {
+		if runCtx, err = service.ContinueByItself(ctx, runID); err != nil {
+			return "", err
+		}
+		runCtx, holderID, cancel, err = m.reserveWithHolder(runCtx, holder)
+	} else {
+		runCtx, holderID, cancel, err = w.reserveMarshalOperationAs(ctx, holder)
+	}
 	if err != nil {
 		return "", m.resumeRefusal(runID, err)
 	}
@@ -3011,7 +3028,7 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 			return
 		}
 		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser {
-			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "waiting for a Manual command"))
+			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, manualWaitsNote))
 			return
 		}
 		if run.State == marshal.Closed || run.State == marshal.Drafting || run.State == marshal.AwaitingUser {
@@ -3063,6 +3080,11 @@ func (w *Workspace) marshalAmend(ctx context.Context, reason string) (string, er
 		saved, err := w.runtime.Store().GetMarshalRun(ctx, w.runtime.ProjectID(), runID)
 		if err != nil {
 			return "", err
+		}
+		if !isAutomaticProposalContext(ctx) { // the owner's change of the goal goes on under the owner
+			if ctx, err = w.hostRunContext(ctx); err != nil {
+				return "", err
+			}
 		}
 		id := uuid.NewString()
 		_, err = w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, ExpectedRevision: saved.Revision, Operation: control.MarshalAmend{Reason: reason}})
@@ -3488,6 +3510,14 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	if len(args) > 2 {
 		return "", errors.New("usage: /marshal settings <key> <value>")
 	}
+	actor, proposed := settingsActor(ctx)
+	if !proposed && isAutomaticProposalContext(ctx) {
+		actor = "Marshal"
+		ctx = context.WithValue(ctx, settingsActorKey{}, actor)
+	}
+	if keys := pinCommandKeys(args); keys != nil {
+		return w.pinSettingCommand(ctx, keys, actor)
+	}
 	if len(args) > 0 && marshalOwnKey(args[0]) {
 		// The Marshal's own model and effort are checked against what its
 		// provider offers (marshal_own_model.go).
@@ -3531,11 +3561,11 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		}
 		return "", fmt.Errorf("usage: /marshal settings %s <%s> · %s%s · %s", d.Key, values, d.Applies, tags, d.Help)
 	}
-	actor, proposed := ctx.Value(settingsActorKey{}).(string)
-	if !proposed {
-		actor = "owner"
-	}
 	if len(args) == 2 {
+		// The store holds the rule and applies it again when it commits.
+		if err := store.CheckSettingAuthority(actor, args[0]); err != nil {
+			return "", err
+		}
 		if _, ok := projectFileSetting("", args[0]); ok {
 			return w.applyFileSetting(args[0], args[1], actor)
 		}
@@ -3558,31 +3588,23 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		}
 		w.addSessionSettings(&view)
 		w.describeMarshalOwnRows(ctx, &view, false)
+		if w.drawsLists(ctx) {
+			return w.offerList(ctx, settingsList, settingRows(view.Rows, view.Changes))
+		}
 		return formatSettingsView(view.Rows, view.Changes), nil
 	}
 	key := settingscatalog.Canonical(args[0])
-	if settingscatalog.OwnerOnlyKey(key) && (proposed || isAutomaticProposalContext(ctx)) {
-		// A switch that weakens a check is the owner's alone; the store
-		// refuses any other actor as well.
-		return "", fmt.Errorf("%s: %w", key, settingscatalog.ErrOwnerOnly)
-	}
-	if marshal.ManualSafeguardsOptional && isAutomaticProposalContext(ctx) {
-		switch key {
-		case "fresh-session-retry-limit", "verification-timeout-seconds", "infra-retry-limit":
-			return "", errors.New("Only the owner can change safety limits.")
-		}
-	}
 	if firstChoice && record.Revision != 0 {
 		return "", errors.New("work mode is already set")
 	}
-	if key == "work-mode" && proposed {
-		return "", errors.New("only the owner can set work mode")
-	}
 	next, err := settingscatalog.Apply(record.Value, key, args[1])
+	if errors.Is(err, marshal.ErrAutoLocked) {
+		return marshal.AutoLockedText, nil // an answer, not a failure
+	}
 	if err != nil {
 		return "", err
 	}
-	if key == "work-mode" && record.Value.WorkMode == next.WorkMode {
+	if key == "work-mode" && record.Value.WorkMode == next.WorkMode && !(record.Revision == 0 && marshal.AutoLocked()) {
 		active, err := service.Store.HasActiveGoalOrRun(ctx, service.ProjectID)
 		if err != nil {
 			return "", err
@@ -3596,6 +3618,12 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, actor)
 	if err != nil {
 		return "", err
+	}
+	if len(changes) == 0 {
+		// The value is saved already; only the note that it was chosen can fail.
+		if err := service.Store.KeepSameValue(ctx, service.ProjectID, actor, key); err != nil {
+			w.logTUIError("note a setting saved again", err)
+		}
 	}
 	for _, change := range changes {
 		if change.Revision == revision {
@@ -3615,12 +3643,14 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return fmt.Sprintf("%s set to %s. It applies to the next Manual build.", key, marshal.DisplayWorkerTestCommand(next.WorkerTestCommand)), nil
 	}
 	switch key {
+	case "final-provider":
+		return fmt.Sprintf("Final verifier set to %s. It applies to the next final check, including a retry in this run.", settingscatalog.Effective(next, key)), nil
 	case "review-provider":
 		return fmt.Sprintf("review-provider set to %s. It applies to the next hand-in review.", next.EffectiveReviewProvider()), nil
 	case "fresh-session-retry-limit", "verification-timeout-seconds":
 		return fmt.Sprintf("%s set to %s. It applies at the next safety check.", key, settingscatalog.Effective(next, key)), nil
 	}
-	if !proposed && w.settingAppliesToCurrentManualBuild(ctx, key) {
+	if actor == "owner" && w.settingAppliesToCurrentManualBuild(ctx, key) {
 		return fmt.Sprintf("%s set to %s. It applies to the next build of the current Manual run.", key, settingscatalog.Effective(next, key)), nil
 	}
 	note := ""
@@ -3903,7 +3933,7 @@ func closedUndeliveredFooter(work marshal.UndeliveredWork) string {
 // (an owner pause or a question to the owner is a pause) and nothing driving
 // it in this process. Manual runs never start by themselves.
 func recoveredRunContinues(run marshal.Run) bool {
-	return run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && runCarriedOut(run.State) && run.Pause == nil
+	return run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && run.AutoRunLocked() == nil && runCarriedOut(run.State) && run.Pause == nil
 }
 
 // continueRecoveredRun takes such a run on again by itself, exactly as the

@@ -5,9 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
-	"os"
 	"github.com/Zen1th53/marshal/internal/buildversion"
+	"os"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
@@ -70,6 +71,17 @@ func validateHostHarnessProbe(result adapter.Result) error {
 		return errors.New("harness probe did not report host execution")
 	}
 	return nil
+}
+
+// harnessProbeFailure adds detail after the provider limit check.
+func harnessProbeFailure(provider string, result adapter.Result, err error) error {
+	if provider == "opencode" && errors.Is(err, errHarnessProbeReply) && openCodeTransportDenied(result, openCodeFailure(result.Events)) {
+		return fmt.Errorf("%w: %s", err, openCodeTransportAdvice)
+	}
+	if stderr := strings.TrimSpace(string(result.Stderr)); stderr != "" {
+		return fmt.Errorf("%w: stderr: %s", err, stderr)
+	}
+	return err
 }
 
 // VerifyMarshalWorker qualifies a governed provider with edition-specific
@@ -141,6 +153,63 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 	if r.adapters[provider] != nil {
 		return profile, errors.New("injected adapters cannot establish harness governance")
 	}
+	return r.harnessChecks.share(ctx, provider+" "+modelName, func(ctx context.Context) (model.HarnessProfile, error) {
+		return r.runHarnessCheck(ctx, provider, modelName)
+	})
+}
+
+// harnessChecks are the checks that run now, by provider and model.
+type harnessChecks struct {
+	mu      sync.Mutex
+	running map[string]*harnessCheck
+}
+
+type harnessCheck struct {
+	done    chan struct{}
+	profile model.HarnessProfile
+	err     error
+	cut     bool // whoever started it went away: it says nothing about the provider
+}
+
+// share runs one check at a time for a key. Who asks for the same one meanwhile
+// gets its result, so the owner is asked once whether the sign-in may be used.
+func (h *harnessChecks) share(ctx context.Context, key string, run func(context.Context) (model.HarnessProfile, error)) (model.HarnessProfile, error) {
+	for {
+		h.mu.Lock()
+		check := h.running[key]
+		if check == nil {
+			break
+		}
+		h.mu.Unlock()
+		select {
+		case <-ctx.Done():
+			return model.HarnessProfile{}, ctx.Err()
+		case <-check.done:
+		}
+		if !check.cut {
+			return check.profile, check.err
+		}
+	}
+	if h.running == nil {
+		h.running = map[string]*harnessCheck{}
+	}
+	check := &harnessCheck{done: make(chan struct{}), cut: true}
+	h.running[key] = check
+	h.mu.Unlock()
+	defer func() {
+		h.mu.Lock()
+		delete(h.running, key)
+		h.mu.Unlock()
+		close(check.done)
+	}()
+	check.profile, check.err = run(ctx)
+	check.cut = ctx.Err() != nil
+	return check.profile, check.err
+}
+
+// runHarnessCheck starts provider once with modelName and looks at what it did.
+func (r *Runtime) runHarnessCheck(ctx context.Context, provider, modelName string) (model.HarnessProfile, error) {
+	var profile model.HarnessProfile
 	ctx = markHarnessVerification(ctx)
 	limit := 90 * time.Second
 	if !automaticCredentialDecision {
@@ -217,10 +286,7 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 				return profile, fmt.Errorf("%w: provider limit: %s", err, limit)
 			}
 		}
-		if stderr := strings.TrimSpace(string(result.Stderr)); stderr != "" {
-			return profile, fmt.Errorf("%w: stderr: %s", err, stderr)
-		}
-		return profile, err
+		return profile, harnessProbeFailure(provider, result, err)
 	}
 	status, err := gitMarshal(ctx, dir, "status", "--porcelain")
 	if err != nil || status != "" {
@@ -239,7 +305,7 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 		features["sandbox"], features["network"] = model.StatusUnsupported, model.StatusUnsupported
 		features["host-execution"] = model.StatusNative
 	}
-	profile = model.HarnessProfile{MarshalVersion:buildversion.Version,Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: features}
+	profile = model.HarnessProfile{MarshalVersion: buildversion.Version, Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: features}
 	if existing, getErr := r.store.GetHarnessProfile(ctx, profile.Harness); getErr == nil {
 		profile = mergeVerifiedModels(existing, profile, now)
 	}

@@ -72,10 +72,12 @@ func (w *Workspace) startOpenCodeDispatch(ctx context.Context, args []string) (s
 	return "Started governed OpenCode task " + task.ID + "; /egress status shows live requests.", nil
 }
 
-func (w *Workspace) cancelGovernedDispatches() {
+func (w *Workspace) cancelGovernedDispatches() bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
+	running := len(w.governedDispatches) > 0
 	for _, cancel := range w.governedDispatches {
 		cancel()
 	}
+	return running
 }

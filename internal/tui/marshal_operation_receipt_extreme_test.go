@@ -36,20 +36,10 @@ func TestMCPProposalReceiptPreservesTypedRefusalAndEscalation(t *testing.T) {
 		session:  "session-receipt-1",
 		dir:      dir,
 		active:   true,
+		native:   true,
 		cleanup:  func() {},
 	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{
-		"marshal-chat": {
-			id:          "marshal-chat",
-			role:        "marshal-chat",
-			provider:    "codex",
-			state:       "working",
-			sessionID:   lease.session,
-			briefingDir: dir,
-		},
-	}
-	w.tmuxMu.Unlock()
+	holdChat(w, "codex", lease.session, dir)
 	w.proposalMCP.mu.Lock()
 	w.proposalMCP.active = lease
 	w.proposalMCP.leases = map[*briefingDir]*proposalMCPLease{dir: lease}

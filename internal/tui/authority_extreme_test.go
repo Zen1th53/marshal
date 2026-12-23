@@ -16,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 )
 
 func TestExtremeDecisionFilesCannotAuthorize(t *testing.T) {
@@ -42,26 +41,19 @@ func TestExtremeFallbackAndTimeout(t *testing.T) {
 	if w.routeBuildPermission(t.Context(), req) {
 		t.Fatal("no chat must fall back")
 	}
-	// An unanswered low-risk request applies under runtime authority instead
-	// of the former "decision timeout" denial.
+	// An unanswered request is neither applied nor denied: it is asked again.
 	w.permissions.build.pending = map[string]*buildPendingDecision{"expired": {request: req, deadline: time.Now().Add(-time.Second), provider: "claude"}}
-	if !w.routeBuildPermission(t.Context(), req) || !explicitReadGrant(rt, req.Object) {
-		t.Fatal("unanswered low-risk request must apply")
+	if !w.routeBuildPermission(t.Context(), req) || explicitReadGrant(rt, req.Object) || w.permissions.queue.Empty() {
+		t.Fatal("an unanswered request must stay open without a grant")
 	}
-	events, _ := rt.Store().ListEvents(t.Context())
-	found := false
+	events, err := rt.Store().ListEvents(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, e := range events {
-		if e.Type != "PERMISSION_DECIDED" || e.Data["object"] != req.Object {
-			continue
+		if e.Type == "PERMISSION_DECIDED" && e.Data["object"] == req.Object {
+			t.Fatalf("an unanswered request was decided: %+v", e.Data)
 		}
-		reason, _ := e.Data["decision_reason"].(string)
-		if e.Data["allow"] != true || e.Data["decided_by"] != marshalRuntimeDecider || !strings.HasPrefix(reason, extremeUnansweredApplyNote) {
-			t.Fatalf("unexpected decision evidence: %+v", e.Data)
-		}
-		found = true
-	}
-	if !found {
-		t.Fatal("missing audited automatic application")
 	}
 }
 
@@ -103,7 +95,7 @@ func TestExtremeRejectsInvalidAndLateDecisions(t *testing.T) {
 
 func TestExtremeAuthenticatedProposalAutoApplied(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-extreme-auto", false)
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: "claude", sessionID: "chat-sess"}}
+	openChat(t, w, "claude", "chat-sess", nil)
 	w.observeAuthenticatedMarshalProposals(importer.SessionTranscript{
 		SessionID: "chat-sess",
 		Messages: []importer.Message{{
@@ -146,17 +138,11 @@ func TestMarshalDecisionActivityIsPlain(t *testing.T) {
 
 func TestExtremeUnverifiedProposalFileNeverAutoApplied(t *testing.T) {
 	w, rt := realControlWorkspace(t, "SESSION-extreme-unverified", false)
-	fake := filepath.Join(t.TempDir(), "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	t.Cleanup(tmux.ResetBinaryPath)
 	before, err := rt.Store().GetMarshalSettings(t.Context(), rt.ProjectID())
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: "claude", sessionID: "chat-sess"}}
+	openChat(t, w, "claude", "chat-sess", nil)
 	root := rt.ProjectRoot()
 	dir := filepath.Join(root, statepath.DirName, "proposals")
 	if err := os.MkdirAll(dir, 0700); err != nil {
@@ -195,13 +181,10 @@ func TestExtremeUnverifiedProposalFileNeverAutoApplied(t *testing.T) {
 		t.Fatal("worker proposal modified settings without a Marshal decision")
 	}
 	// Without a live Marshal the request waits for it; no popup is opened.
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{}
+	w.stopNativeChat()
 	waiting := permission.Request{ProposalID: "worker-prop-2", Kind: "marshal-command", Object: "/marshal settings control strict", Who: "worker-2", Reason: "worker proposal"}
 	if !w.routeBuildPermission(t.Context(), waiting) || !w.permissions.build.awaiting[waiting.Key()] {
 		t.Fatal("disconnected Marshal fell back to an operator popup")
-	}
-	if w.permissionPopupTarget(t.Context(), w.permissions.queue.Take(false)) != "" {
-		t.Fatal("waiting request reached a popup surface")
 	}
 }
 
@@ -226,16 +209,9 @@ func TestExtremeStartupAndFinalBriefing(t *testing.T) {
 }
 
 func TestExtremeQueueAndOperatorStop(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, rt := realControlWorkspace(t, "SESSION-extreme-queue", false)
-	dir := t.TempDir()
-	fake := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nexit 0\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: "claude"}}
+	openChat(t, w, "claude", "", nil)
 	cfg := bindWorkspaceMCP(t, w)
 	// Drive the real queue loop rather than only its tagged routing seam.
 	req := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "session", Reason: "inspect"}
@@ -290,17 +266,9 @@ func TestExtremeQueueAndOperatorStop(t *testing.T) {
 }
 
 func TestExtremeStatusListsDecisions(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, rt := realControlWorkspace(t, "SESSION-extreme-status", false)
-	dir := t.TempDir()
-	log := filepath.Join(dir, "input")
-	fake := filepath.Join(dir, "tmux")
-	if err := os.WriteFile(fake, []byte("#!/bin/sh\nprintf '%s\\n' \"$@\" >> '"+log+"'\n"), 0700); err != nil {
-		t.Fatal(err)
-	}
-	tmux.SetBinaryPath(fake)
-	t.Cleanup(tmux.ResetBinaryPath)
-	w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {paneID: "%42", provider: "claude"}}
+	openChat(t, w, "claude", "", nil)
 	cfg := bindWorkspaceMCP(t, w)
 
 	// 1. Allowed decision

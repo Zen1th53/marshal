@@ -24,14 +24,14 @@ func codexHomeQuota(label string, left float64, now time.Time) usage.Quota {
 // never touches the process environment: ~/.codex is the home in use at
 // start and ~/.codex-5 is listed beside it. set receives every home put in
 // use.
-func codexHomeService(t *testing.T, autoSwitch bool, set *[]string) (*PollingService, []QuotaJob) {
+func codexHomeService(t *testing.T, cards bool, set *[]string) (*PollingService, []QuotaJob) {
 	t.Helper()
 	jobs := []QuotaJob{
 		{Provider: "codex", Label: "~/.codex", Home: "/homes/a"},
 		{Provider: "codex", Account: "~/.codex-5", Label: "~/.codex-5", Home: "/homes/b"},
 		{Provider: "claude"},
 	}
-	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, CodexAutoSwitch: &autoSwitch,
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, CodexSwitchCards: &cards,
 		SetCodexHome: func(dir string) { *set = append(*set, dir) }})
 	return service, jobs
 }
@@ -65,7 +65,7 @@ func TestStartCodexHomeDecidesLimitReadingAndLaunchEnvironment(t *testing.T) {
 
 	var set []string
 	off := false
-	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, CodexAutoSwitch: &off,
+	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, CodexSwitchCards: &off,
 		SetCodexHome: func(dir string) { set = append(set, dir) }})
 	for i, job := range jobs {
 		service.publishQuota(i, job, job.Read(t.Context(), now), now)
@@ -133,7 +133,7 @@ func TestSavedCodexHomeYieldsToStartCodexHome(t *testing.T) {
 	}
 }
 
-// The switch decision: only when the home in use is spent, and only to a
+// The home offered: only when the home in use is spent, and only a
 // listed home with a current reading and limit left, the one with the most.
 func TestCodexHomeSwitchChoosesListedHomeWithLimit(t *testing.T) {
 	now := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
@@ -155,10 +155,6 @@ func TestCodexHomeSwitchChoosesListedHomeWithLimit(t *testing.T) {
 	if !ok || to.Label != "~/.codex-5" || left != 53 {
 		t.Fatalf("switch = %q %d%% (%v), want ~/.codex-5 with 53%%", to.Label, left, ok)
 	}
-	note := CodexHomeSwitchNote("~/.codex", to.Label, left)
-	if !strings.Contains(note, "~/.codex has no limit left") || !strings.Contains(note, "~/.codex-5 (53% left)") {
-		t.Fatalf("note = %q", note)
-	}
 
 	withLimit := slices.Clone(qs)
 	withLimit[1] = account(codexHomeQuota("~/.codex", 7, now), "")
@@ -170,62 +166,6 @@ func TestCodexHomeSwitchChoosesListedHomeWithLimit(t *testing.T) {
 	}
 	if _, _, ok := CodexHomeSwitch(qs[:1], now); ok {
 		t.Fatal("switched before the home in use was read")
-	}
-}
-
-// When the Codex home in use reads as spent and another listed home has
-// limit, the service uses that one by itself: its reading becomes the one
-// the limit decision reads, the launch environment is given its directory,
-// and one Activity line says so, naming both homes by label.
-func TestPollingServiceUsesAnotherCodexHomeWhenSpent(t *testing.T) {
-	now := time.Now()
-	var set []string
-	service, jobs := codexHomeService(t, true, &set)
-	service.publishQuota(1, jobs[1], codexHomeQuota("~/.codex-5", 53, now), now)
-	if len(set) != 0 || service.CodexHomeLabel() != "~/.codex" {
-		t.Fatalf("switched before the home in use was spent: %q", set)
-	}
-	service.publishQuota(0, jobs[0], codexHomeQuota("~/.codex", 0, now), now)
-
-	if len(set) != 1 || set[0] != "/homes/b" {
-		t.Fatalf("launch environment given %q, want the home with limit /homes/b", set)
-	}
-	qs := service.Quotas()
-	q, ok := usage.DispatchQuota(qs, "codex")
-	if !ok || q.Label != "~/.codex-5" {
-		t.Fatalf("limit decision reads %+v (%v), want ~/.codex-5", q, ok)
-	}
-	if left, known := codexHomeLeft(q, "", now); !known || left != 53 {
-		t.Fatalf("codex limit left = %d (%v), want 53", left, known)
-	}
-	for _, other := range qs {
-		if other.Provider == "codex" && other.Label == "~/.codex" && other.Account != "~/.codex" {
-			t.Fatalf("the spent home is still the dispatch account: %+v", other)
-		}
-	}
-	notes := service.CodexHomeNotes()
-	if len(notes) != 1 || !strings.Contains(notes[0], "~/.codex has no limit left") || !strings.Contains(notes[0], "now uses ~/.codex-5 (53% left)") {
-		t.Fatalf("Activity lines = %q", notes)
-	}
-	if strings.Contains(notes[0], "/homes/") || strings.Contains(notes[0], "@") {
-		t.Fatalf("the Activity line shows a path or an e-mail: %q", notes[0])
-	}
-	if again := service.CodexHomeNotes(); len(again) != 0 {
-		t.Fatalf("the switch was said twice: %q", again)
-	}
-	// The same readings again change nothing and say nothing.
-	service.publishQuota(0, jobs[0], codexHomeQuota("~/.codex", 0, now), now)
-	if len(set) != 1 || len(service.CodexHomeNotes()) != 0 {
-		t.Fatalf("switched again: %q", set)
-	}
-
-	// Where MARSHAL does not switch by itself the spent home stays in use.
-	var kept []string
-	manual, jobs := codexHomeService(t, false, &kept)
-	manual.publishQuota(1, jobs[1], codexHomeQuota("~/.codex-5", 53, now), now)
-	manual.publishQuota(0, jobs[0], codexHomeQuota("~/.codex", 0, now), now)
-	if len(kept) != 0 || manual.CodexHomeLabel() != "~/.codex" || len(manual.CodexHomeNotes()) != 0 {
-		t.Fatalf("switched with the automatic switch off: %q", kept)
 	}
 }
 
@@ -250,8 +190,11 @@ func TestCodexHomeSwitchRequiresPaidPlanForWorkerModel(t *testing.T) {
 	spent := codexHomeQuota(jobs[0].Label, 0, now)
 	spent.Plan = "Plus"
 	service.publishQuota(0, jobs[0], spent, now)
-	if service.SwitchCodexHomeForModel(model, now) || len(set) != 0 || service.CodexHomeLabel() != jobs[0].Label {
+	if service.AskCodexSwitchForModel(model, now) || len(set) != 0 || service.CodexHomeLabel() != jobs[0].Label {
 		t.Fatal("switched to the Free account for a configured model")
+	}
+	if card, ok := service.CodexSwitchCard(); ok {
+		t.Fatalf("offered the Free account for a configured model: %+v", card)
 	}
 	if notes := service.CodexHomeNotes(); len(notes) != 1 || !strings.Contains(notes[0], "kept the current account") {
 		t.Fatalf("expected one explanation about keeping the account, got %q", notes)
@@ -320,12 +263,15 @@ func TestCodexHomeSwitchRespectsEdition(t *testing.T) {
 	service := NewPollingServiceWithOptions(PollingOptions{QuotaJobs: jobs, SetCodexHome: func(string) {}})
 	service.publishQuota(0, jobs[0], codexHomeQuota("a", 0, now), now)
 	service.publishQuota(1, jobs[1], codexHomeQuota("b", 53, now), now)
-	want := "a"
-	if settingscatalog.EditionLabel == "default" {
-		want = "b"
+	if got := service.CodexHomeLabel(); got != "a" {
+		t.Fatalf("active home %q: this edition switched by itself", got)
 	}
-	if got := service.CodexHomeLabel(); got != want {
-		t.Fatalf("active home %q, want %q for this edition", got, want)
+	asks := settingscatalog.EditionLabel == "default"
+	if card, ok := service.CodexSwitchCard(); ok != asks {
+		t.Fatalf("card = %+v, %v; want a card only in the default edition", card, ok)
+	}
+	if notes := service.CodexHomeNotes(); (len(notes) == 1) != asks || len(notes) > 1 {
+		t.Fatalf("Activity lines = %q", notes)
 	}
 }
 

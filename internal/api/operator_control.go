@@ -2,9 +2,12 @@ package api
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -14,7 +17,66 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 )
 
-var _ control.Client = (*Client)(nil)
+var (
+	_ control.Client        = (*Client)(nil)
+	_ control.SessionClient = (*Client)(nil)
+)
+
+// sessionWire is a session operation on the socket. The payload is decoded by
+// the operation's name, so a new operation changes nothing for the others.
+type sessionWire struct {
+	RequestID string `json:",omitempty"`
+	ProjectID string `json:",omitempty"`
+	Session   string `json:",omitempty"`
+	Operation string
+	Payload   json.RawMessage `json:",omitempty"`
+}
+
+func decodeSessionCommand(body []byte) (control.SessionCommand, error) {
+	var wire sessionWire
+	decoder := json.NewDecoder(bytes.NewReader(body))
+	decoder.DisallowUnknownFields()
+	if err := decoder.Decode(&wire); err != nil {
+		return control.SessionCommand{}, fmt.Errorf("%w: malformed JSON", model.ErrInvalid)
+	}
+	if err := decoder.Decode(new(any)); err != io.EOF {
+		return control.SessionCommand{}, fmt.Errorf("%w: trailing JSON", model.ErrInvalid)
+	}
+	// The operation is known only now, after the body was read up to maxSessionBody.
+	if len(body) > maxRequestBody && wire.Operation != (control.PutAttachment{}).Name() {
+		return control.SessionCommand{}, tooLarge(maxRequestBody)
+	}
+	op, err := control.DecodeSessionOperation(wire.Operation, wire.Payload)
+	if err != nil {
+		return control.SessionCommand{}, err
+	}
+	return control.SessionCommand{RequestID: wire.RequestID, ProjectID: wire.ProjectID, Session: wire.Session, Operation: op}, nil
+}
+
+// SessionOperation sends one operation on a hosted conversation. It is always
+// a POST, because a read needs the operator credential as well.
+func (c *Client) SessionOperation(ctx context.Context, command control.SessionCommand) (control.SessionReply, error) {
+	if err := command.Validate(); err != nil {
+		return control.SessionReply{}, err
+	}
+	payload, err := json.Marshal(command.Operation)
+	if err != nil {
+		return control.SessionReply{}, fmt.Errorf("encode session operation: %w", err)
+	}
+	wire := sessionWire{RequestID: command.RequestID, ProjectID: command.ProjectID, Session: command.Session, Operation: command.Operation.Name(), Payload: payload}
+	var reply control.SessionReply
+	_, err = c.do(ctx, http.MethodPost, operatorSessionPath, wire, &reply)
+	// A host of an earlier version answers with a plain "404 page not found",
+	// which begins with a number where the reply has an object.
+	var notReply *json.UnmarshalTypeError
+	if errors.As(err, &notReply) && notReply.Value == "number" && notReply.Field == "" {
+		return control.SessionReply{}, fmt.Errorf("%w: %w: the running host is an earlier version without %s", model.ErrUnavailable, control.ErrNoSessionOperations, wire.Operation)
+	}
+	if err != nil {
+		return control.SessionReply{}, err
+	}
+	return reply, nil
+}
 
 // Snapshot supports the copied observations exposed by the operator endpoint.
 func (c *Client) Snapshot(ctx context.Context, query control.Query) (control.Snapshot, error) {

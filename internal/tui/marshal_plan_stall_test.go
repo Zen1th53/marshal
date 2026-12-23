@@ -43,7 +43,7 @@ func TestUnapprovedImportedPlanBecomesOwnerAsk(t *testing.T) {
 	if state, _ := flowState(in); state != "PLANNING" {
 		t.Fatalf("fresh import: state %q, want PLANNING", state)
 	}
-	if from, ok := fromYou(in); from != "nothing · next ask: plan approval" || !ok {
+	if from, ok := fromYou(in); from != "nothing" || !ok {
 		t.Fatalf("fresh import: from you %q %v", from, ok)
 	}
 

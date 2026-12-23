@@ -4,10 +4,11 @@ package tui
 
 import (
 	"context"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
 
 	"github.com/Zen1th53/marshal/internal/alignment"
 	"github.com/Zen1th53/marshal/internal/execution"

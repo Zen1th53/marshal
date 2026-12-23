@@ -12,22 +12,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 )
 
-// marshalDecidesWork routes reads and network through the Marshal decision
-// protocol for one test, and keeps an unanswered read waiting for the Marshal
-// (re-delivery) instead of applying it. Production applies them automatically;
-// the protocol itself (delivery, deadlines, authenticated answers) still
-// serves memory and marshal-command requests, and these tests use reads as its
-// vehicle.
-func marshalDecidesWork(t *testing.T) {
-	t.Helper()
-	marshalDecidesReads(t)
-	saved := extremeUnansweredAppliesKinds
-	extremeUnansweredAppliesKinds = map[string]bool{}
-	t.Cleanup(func() { extremeUnansweredAppliesKinds = saved })
-}
-
-// marshalDecidesReads routes reads and network through a Marshal decision but
-// keeps the production handling of an unanswered one.
+// marshalDecidesReads routes reads and network through the Marshal decision
+// protocol for one test. Production applies them at once; the protocol itself
+// (delivery, deadlines, authenticated answers) still serves memory and
+// marshal-command requests, and these tests use reads as its vehicle.
 func marshalDecidesReads(t *testing.T) {
 	t.Helper()
 	saved := automaticWorkKinds

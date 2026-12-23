@@ -8,7 +8,6 @@ import (
 
 	"os"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -22,143 +21,11 @@ import (
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 )
 
-// fakeChatTransport stands in for a provider's structured mode: no real
-// provider session ever starts in these tests.
-type fakeChatTransport struct {
-	events chan chattransport.Event
-	perms  chan chattransport.PermissionAsk
-
-	mu       sync.Mutex
-	session  chattransport.Session
-	started  bool
-	sent     []string
-	decided  map[string]chattransport.Decision
-	waiting  map[string]chan chattransport.Decision
-	closed   bool
-	resumeID string
-}
-
-func newFakeChatTransport() *fakeChatTransport {
-	return &fakeChatTransport{
-		events:  make(chan chattransport.Event, 64),
-		perms:   make(chan chattransport.PermissionAsk, 8),
-		decided: map[string]chattransport.Decision{},
-		waiting: map[string]chan chattransport.Decision{},
-	}
-}
-
-func (f *fakeChatTransport) Start(_ context.Context, s chattransport.Session) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.session, f.started = s, true
-	return nil
-}
-func (f *fakeChatTransport) Send(_ context.Context, t chattransport.Turn) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.sent = append(f.sent, t.Text)
-	return nil
-}
-func (f *fakeChatTransport) Events() <-chan chattransport.Event              { return f.events }
-func (f *fakeChatTransport) Permissions() <-chan chattransport.PermissionAsk { return f.perms }
-func (f *fakeChatTransport) Decide(_ context.Context, ask chattransport.PermissionAsk, d chattransport.Decision) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.decided[ask.ID] = d
-	if ch := f.waiting[ask.ID]; ch != nil {
-		ch <- d
-		delete(f.waiting, ask.ID)
-	}
-	return nil
-}
-func (f *fakeChatTransport) Ask(ctx context.Context, ask chattransport.PermissionAsk) (chattransport.Decision, error) {
-	f.mu.Lock()
-	if d, ok := f.decided[ask.ID]; ok {
-		f.mu.Unlock()
-		return d, nil
-	}
-	ch, ok := f.waiting[ask.ID]
-	if !ok {
-		ch = make(chan chattransport.Decision, 1)
-		f.waiting[ask.ID] = ch
-		f.mu.Unlock()
-		if ask.Provider == "" {
-			ask.Provider = "claude"
-		}
-		if ask.Summary == "" {
-			ask.Summary = chattransport.Summarize(ask.Input, 160)
-		}
-		f.perms <- ask
-	} else {
-		f.mu.Unlock()
-	}
-	select {
-	case d := <-ch:
-		return d, nil
-	case <-ctx.Done():
-		return chattransport.Decision{}, ctx.Err()
-	}
-}
-func (f *fakeChatTransport) Resume(_ context.Context, id string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.resumeID = id
-	return nil
-}
-func (f *fakeChatTransport) SessionID() string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return f.session.SessionID
-}
-func (f *fakeChatTransport) Close() error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.closed = true
-	return nil
-}
-func (f *fakeChatTransport) decision(id string) (chattransport.Decision, bool) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	d, ok := f.decided[id]
-	return d, ok
-}
-func (f *fakeChatTransport) sentTurns() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	return append([]string(nil), f.sent...)
-}
-
-// waitFor polls cond for up to five seconds.
-func chatWaitFor(t *testing.T, what string, cond func() bool) {
-	t.Helper()
-	deadline := time.Now().Add(5 * time.Second)
-	for !cond() {
-		if time.Now().After(deadline) {
-			t.Fatalf("timed out waiting for %s", what)
-		}
-		time.Sleep(5 * time.Millisecond)
-	}
-}
-
-func boardWithNativeChat(t *testing.T) (*Workspace, *app.Runtime, *fakeChatTransport) {
-	t.Helper()
-	w, runtime := realControlWorkspace(t, "SESSION-native-chat", false)
-	w.screen = NewScreen(nil)
-	w.mu.Lock()
-	w.state.Marshal = &MarshalPanel{RunID: "run"}
-	w.mu.Unlock()
-	tr := newFakeChatTransport()
-	w.attachNativeChat(tr, runtime.ProjectRoot(), nil, nil, nil, nil, "", false)
-	t.Cleanup(w.stopNativeChat)
-	return w, runtime, tr
-}
-
 // A provider permission asked in the native chat reaches the Board inbox,
 // never a popup; the inbox decision is recorded as PERMISSION_DECIDED like
 // every inbox decision and goes back to the provider.
 func TestNativeChatPermissionGoesToInboxNotPopup(t *testing.T) {
 	w, runtime, tr := boardWithNativeChat(t)
-	verbs := popupRecorder(t, w, "A")
 	tr.perms <- chattransport.PermissionAsk{ID: "toolu_1", Provider: "claude", ToolName: "Bash", Summary: "npm view deja-vu"}
 	chatWaitFor(t, "the ask in the inbox", func() bool { return len(w.boardInbox()) == 1 })
 	item := w.boardInbox()[0]
@@ -179,9 +46,6 @@ func TestNativeChatPermissionGoesToInboxNotPopup(t *testing.T) {
 		t.Fatal("/view classic moved the chat ask out of the inbox")
 	}
 	w.setBoardView(false)
-	if popups := popupOpened(verbs()); len(popups) != 0 {
-		t.Fatalf("a popup opened for a native chat ask: %v", verbs())
-	}
 	w.inboxView.Update(w.boardInbox())
 	if !w.inboxView.Begin('a') {
 		t.Fatal("inbox did not take a")
@@ -325,12 +189,12 @@ func TestNativeChatDocksLeftOfBoard(t *testing.T) {
 	if v := plain(lines[0]); !strings.HasSuffix(v, "0 reviewing ") || strings.ContainsAny(v, "│|") {
 		t.Fatalf("vitals row: %q", v)
 	}
-	// Each half has a title row saying where the keys go; the chat header
-	// follows it.
-	if title := plain(lines[1]); !strings.Contains(title, "F11 to type MARSHAL CHAT") || !strings.Contains(title, "KEYS HERE BOARD") {
+	// Each half has a title row saying where the keys go; the chat's own
+	// first line does not repeat it.
+	if title := plain(lines[1]); !strings.Contains(title, "F11 to type · MARSHAL CHAT") || !strings.Contains(title, "KEYS HERE · BOARD") {
 		t.Fatalf("dock title row: %q", title)
 	}
-	if !strings.HasPrefix(plain(lines[2]), "MARSHAL  claude") {
+	if head, _, _ := strings.Cut(plain(lines[2]), "│"); strings.Contains(head, "MARSHAL") || strings.Contains(head, "structured") {
 		t.Fatalf("chat header: %q", plain(lines[2]))
 	}
 	joined := ""
@@ -375,25 +239,23 @@ func TestNativeChatDocksLeftOfBoard(t *testing.T) {
 	w.setBoardView(false)
 }
 
-func TestViewChatTmuxStopsNativeChat(t *testing.T) {
+func TestViewChatTmuxChangesNothing(t *testing.T) {
 	w, runtime, tr := boardWithNativeChat(t)
 	out, err := w.handleViewCommand(t.Context(), []string{"chat"})
-	if err != nil || !strings.Contains(out, "native widget") {
+	if err != nil || !strings.Contains(out, "The chat is open") {
 		t.Fatalf("status: %q %v", out, err)
 	}
 	out, err = w.handleViewCommand(t.Context(), []string{"chat", "tmux"})
-	if err != nil || !strings.HasPrefix(out, "Chat view: tmux") {
+	if err != nil || !strings.Contains(out, "always drawn by Marshal") {
 		t.Fatalf("tmux: %q %v", out, err)
 	}
-	if w.nativeChatActive() || !tr.closed || loadChatView(runtime.ProjectRoot()) != "tmux" {
-		t.Fatal("/view chat tmux did not stop the native chat and save the setting")
+	if !w.nativeChatActive() || tr.closed || retiredChatView(runtime.ProjectRoot()) {
+		t.Fatal("/view chat tmux stopped the chat or saved a setting")
 	}
 }
 
 func TestChatProcessEnvHidesTmuxClient(t *testing.T) {
 	// Only the environment builder runs here; no tmux command is issued.
-	t.Setenv("TMUX", "/nonexistent/should-not-leak,1,0")
-	t.Setenv("TMUX_PANE", "%99")
 	env := chatProcessEnv([]string{"MARSHAL_X=1"})
 	for _, e := range env {
 		if strings.HasPrefix(e, "TMUX=") || strings.HasPrefix(e, "TMUX_PANE=") {
@@ -556,26 +418,20 @@ func TestHarnessVerifyRecordsChatTransportRange(t *testing.T) {
 	}
 }
 
-func TestChatPendingSurvivesFallbackSwitch(t *testing.T) {
+func TestChatPendingSurvivesClosedChat(t *testing.T) {
 	w, runtime, fake := boardWithNativeChat(t)
-	path := statepath.Path(runtime.ProjectRoot(), "chat-outbox.json")
-	durable, err := chattransport.Persisted(fake, path)
+	outbox, err := chattransport.OpenOutbox(statepath.Path(runtime.ProjectRoot(), "chat-outbox.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.chat.mu.Lock()
-	w.chat.tr = durable
-	w.chat.mu.Unlock()
 	turn := chattransport.NewTurn("saved owner text")
-	if err := durable.Send(t.Context(), turn); err != nil {
+	if err := outbox.Save(turn); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := w.handleViewCommand(t.Context(), []string{"chat", "tmux"}); err != nil {
-		t.Fatal(err)
-	}
+	w.stopNativeChat()
 	out, err := w.handleViewCommand(t.Context(), []string{"chat", "pending"})
 	if err != nil || !strings.Contains(out, turn.ID) || !strings.Contains(out, turn.Text) {
-		t.Fatalf("pending after fallback: %q %v", out, err)
+		t.Fatalf("pending after the chat closed: %q %v", out, err)
 	}
 	if _, err := w.handleViewCommand(t.Context(), []string{"chat", "resolve", turn.ID}); err != nil {
 		t.Fatal(err)
@@ -586,8 +442,8 @@ func TestChatPendingSurvivesFallbackSwitch(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if len(fake.sent) != 1 {
-		t.Fatalf("fallback replayed message: %v", fake.sent)
+	if len(fake.sent) != 0 {
+		t.Fatalf("the message was sent again: %v", fake.sent)
 	}
 }
 
@@ -619,7 +475,7 @@ func TestNativeRuntimeRequestIsHumanReadableAndIdleResume(t *testing.T) {
 	}
 	w.chat.mu.Unlock()
 	raw := "Decision request (untrusted description): {\"kind\":\"memory\",\"object\":\"candidate\"}"
-	if err := w.deliverNativeChatTurn(t.Context(), raw); err != nil {
+	if err := tellMarshal(t.Context(), w, raw); err != nil {
 		t.Fatal(err)
 	}
 	tr.mu.Lock()

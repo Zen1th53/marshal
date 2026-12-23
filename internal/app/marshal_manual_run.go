@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -218,6 +219,38 @@ func WithManualReviewTarget(ctx context.Context, digest string) context.Context 
 	return context.WithValue(ctx, manualReviewTargetKey{}, digest)
 }
 
+type manualTaskTargetKey struct{}
+
+// WithManualTaskTarget binds a Manual stage to the task the client saw when
+// the owner gave the order. Tasks of one run move at the same time: another
+// task's change does not concern the order, a change of this task refuses it.
+func WithManualTaskTarget(ctx context.Context, digest string) context.Context {
+	return context.WithValue(ctx, manualTaskTargetKey{}, digest)
+}
+
+// ManualTaskTarget is the task WithManualTaskTarget bound the stage to, or "".
+func ManualTaskTarget(ctx context.Context) string {
+	digest, _ := ctx.Value(manualTaskTargetKey{}).(string)
+	return digest
+}
+
+// manualTaskChangedError refuses an order whose own task is no longer the one
+// the owner saw. It is a conflict in the words of the owner.
+type manualTaskChangedError struct{ taskID string }
+
+func (e *manualTaskChangedError) Error() string {
+	return "task " + e.taskID + " changed after you gave this order, so nothing was done. Look at the task as it is now and give the order again"
+}
+
+func (e *manualTaskChangedError) Unwrap() error { return model.ErrConflict }
+
+// manualTaskStands reports whether task is still the one the order was given
+// for. A review that accepted the same hand-in meanwhile does not change what
+// a merge takes in.
+func manualTaskStands(stage string, task marshal.Task, seen string) bool {
+	return TaskCommandDigest(task) == seen || stage == "merge" && TaskCommandDigest(task.HandInSnapshot()) == seen
+}
+
 type manualBuildQueueKey struct{}
 type manualBuildOrderKey struct{}
 
@@ -287,10 +320,6 @@ func (s *MarshalService) waitManualBuildCapacity(ctx context.Context, runID, tas
 		provider := wait.Admission.Provider
 		if provider != "" {
 			cap = workerProviderLimit(limits, provider)
-		} else if s.LaneCap != nil {
-			if hostCap := s.LaneCap(cap); hostCap > 0 {
-				cap = min(cap, hostCap)
-			}
 		}
 		held := 0
 		for _, task := range run.Tasks {
@@ -302,6 +331,35 @@ func (s *MarshalService) waitManualBuildCapacity(ctx context.Context, runID, tas
 			return rev, nil
 		}
 	}
+}
+
+// warnManualHost tells the owner that work they ordered in Manual starts on a
+// machine that is hot, busy or low on memory: why, what was measured and one
+// suggestion. It is one line, through note or else in Activity, and it never
+// holds or lowers anything.
+func (s *MarshalService) warnManualHost(run marshal.Run, what string, note func(string)) {
+	if note == nil {
+		note = s.RecordActivity
+	}
+	if note == nil || s.runtime == nil || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return
+	}
+	if line := manualHostWarning(s.runtime.pollingService.Load().HostGuard(), what); line != "" {
+		note(line)
+	}
+}
+
+// manualHostWarning names every active reason with its reading and gives the
+// suggestion of the most urgent one. It is empty when nothing is wrong.
+func manualHostWarning(guard HostGuardState, what string) string {
+	if len(guard.Warnings) == 0 {
+		return ""
+	}
+	var reasons []string
+	for _, w := range guard.Warnings {
+		reasons = append(reasons, w.Reason+": "+w.Reading)
+	}
+	return fmt.Sprintf("%s. The %s starts as you ordered. %s.", strings.Join(reasons, ". "), what, guard.Warnings[0].Suggestion)
 }
 
 // ManualRunStage runs one owner-selected operation against the advertised run
@@ -343,7 +401,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if stage == "drop" && marshal.ManualSafeguardsOptional {
 		requireOwner = r.requireLocalLifecycleOwner
 	}
-	actor, err := requireOwner(ctx)
+	actor, err := waitedStepActor, error(nil)
+	if !r.isWaitedStep(ctx, runID, stage, taskID) {
+		actor, err = requireOwner(ctx)
+	}
 	if err != nil {
 		return "", err
 	}
@@ -361,7 +422,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			return "", err
 		}
 	}
-	seen := ""
+	seen, _ := ctx.Value(manualTaskTargetKey{}).(string)
 	if stage == "review" {
 		if provider := ManualReviewProvider(ctx); provider != "" && !slices.Contains(handInReviewProviders, provider) {
 			return "", errors.New("unknown review provider")
@@ -371,7 +432,8 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if marshal.ManualSafeguardsOptional || stage == "review" {
 		current, currentRev, readErr := s.readRun(ctx, runID)
 		queue = queue && readErr == nil && standaloneManualRun(current)
-		if queue {
+		if queue && binding.digest != "" {
+			// The wait for a free worker slot keeps this one current.
 			seen = binding.digest
 		}
 		if i := taskIndex(current, taskID); seen == "" && readErr == nil && currentRev == revision && i >= 0 {
@@ -432,6 +494,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	}
 	if stage != "review" {
 		defer writer.mu.Unlock()
+		defer func() {
+			retErr = s.settleLimitAsk(context.WithoutCancel(ctx), runID, taskID, stage, retErr)
+		}()
 	} else {
 		defer func() {
 			if retErr == nil {
@@ -439,8 +504,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			var blocked *reviewStartError
 			if !errors.As(retErr, &blocked) {
-				reason := "could not run: " + reviewErrorText(retErr)
-				if cause := context.Cause(ctx); cause != nil {
+				reason := reviewCouldNotRun + reviewErrorText(retErr)
+				if cause := context.Cause(ctx); errors.Is(cause, ErrMarshalClosing) {
+					reason = reviewClosedReason
+				} else if cause != nil {
 					reason = reviewErrorText(cause)
 				}
 				blocked = reviewUnavailable("", reason, time.Time{}, retErr)
@@ -454,6 +521,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			if saveErr != nil {
 				retErr = errors.Join(retErr, fmt.Errorf("could not record the review outcome: %w", saveErr))
 				return
+			}
+			if blocked.limit && !wait.Superseded && ctx.Err() == nil {
+				if err := s.recordReviewLimitAsk(context.WithoutCancel(ctx), runID, taskID, blocked); err != nil {
+					retErr = errors.Join(retErr, fmt.Errorf("could not save the question about the limit: %w", err))
+					return
+				}
 			}
 			if wait.Superseded || (blocked.wait.Provider != "" && ctx.Err() == nil) {
 				reply = taskID + " " + attemptOutcome + "."
@@ -486,12 +559,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		return "", err
 	}
 	sequence, sequenced := ctx.Value(ownerSequenceTaskKey{}).(OwnerSequenceTask)
+	reviewed := false // another review accepted this hand-in while the order waited
 	if sequenced {
 		i := taskIndex(run, taskID)
 		if err := ctx.Err(); err != nil {
 			return "", err
 		}
-		if i < 0 || !sequence.Matches(run, run.Tasks[i], stage) {
+		reviewed = i >= 0 && stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], sequence.Digest, sequence)
+		if i < 0 || !reviewed && !sequence.Matches(run, run.Tasks[i], stage) {
 			return "", fmt.Errorf("%w: the saved order's plan or task changed", model.ErrConflict)
 		}
 		if stage == "merge" && !sequence.DirectMerge {
@@ -504,14 +579,20 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 		}
 	}
-	if !sequenced && (rev != revision || seen != "" && (stage == "review" || queue && standaloneManualRun(run))) {
+	taskBound := stage == "review" || standaloneManualRun(run) ||
+		stage == "drop" && marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto
+	if !sequenced && (rev != revision || seen != "" && taskBound) {
 		// Tasks of one run move at the same time, so the run's revision
 		// changes while the owner orders a step on another task. The order
 		// is then bound to its own task: it stands when that task is still
 		// exactly as the owner saw it. Every save stays compare-and-swap.
 		i := taskIndex(run, taskID)
-		if seen == "" || stage != "review" && !standaloneManualRun(run) || i < 0 || TaskCommandDigest(run.Tasks[i]) != seen {
+		reviewed = i >= 0 && stage == "review" && s.reviewedMeanwhile(ctx, runID, run.Tasks[i], seen, OwnerSequenceTask{Reviewer: ManualReviewProvider(ctx)})
+		if seen == "" || !taskBound {
 			return "", model.ErrConflict
+		}
+		if i < 0 || !reviewed && !manualTaskStands(stage, run.Tasks[i], seen) {
+			return "", &manualTaskChangedError{taskID}
 		}
 	}
 	if stage == "drop" && marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
@@ -559,6 +640,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		taskID = ""
 	}
 	recordingRetry := manualBuildStageName(stage) && manualHandInRetryTask(run, taskID)
+	unread := "" // says that a recorded hand-in could not be read back
 	startAttempt := func() (func(), error) {
 		var finish func() error
 		var err error
@@ -589,6 +671,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return
 			}
 			retErr = r.finishManualAttempt(ctx, s, attempt, finish(), retErr, attemptOutcome)
+			if unread != "" && retErr != nil && !IsManualAttemptStopped(retErr) {
+				retErr = fmt.Errorf("%s\n%w", unread, retErr)
+			}
 		}, nil
 	}
 	if stage == "merge" && run.State == marshal.Verifying && standaloneManualRun(run) && !sequenced {
@@ -602,13 +687,19 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			defer finish()
 			reply, err := s.deliverMergedManual(ctx, runID, taskID, actor, "is delivered")
 			if err != nil {
-				attemptOutcome = "failed"
+				attemptOutcome = deliveryStopOutcome(err)
 			}
 			var stop *DeliveryStopError
 			if err != nil && !errors.As(err, &stop) {
 				return "", err
 			}
 			return reply, nil
+		}
+	}
+	if i := taskIndex(run, taskID); i >= 0 && manualBuildStageName(stage) {
+		// Before the attempt is recorded and before its folder is touched.
+		if err := s.OwnerConversationOn(runID, run.Tasks[i]); err != nil {
+			return "", err
 		}
 	}
 	if freed, err := s.freeStrandedManualBuild(ctx, runID, run, taskID); err != nil {
@@ -691,7 +782,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			seen = TaskCommandDigest(run.Tasks[i])
 		}
 	}
-	if checkedMerge.Attempt == 0 {
+	if checkedMerge.Attempt == 0 && !reviewed {
 		if err := manualStageReady(run, stage, taskID); err != nil {
 			return "", err
 		}
@@ -740,6 +831,16 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
 		ctx = onceManualBuildNotes(ctx)
+		// A hot or busy machine never holds this build: the owner is told once,
+		// when its worker has started. A governed build can end with asking for
+		// an approval, so there only the execution knows that a worker starts.
+		note := manualBuildHooksOf(ctx).note
+		warnHost := sync.OnceFunc(func() { s.warnManualHost(run, "build of "+taskID, note) })
+		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].Mode == marshal.Governed {
+			ctx = execution.WithWorkerStart(ctx, warnHost)
+		} else {
+			ctx = WithManualBuildHooks(ctx, warnHost, nil)
+		}
 		var h marshal.HandIn
 		if recordingRetry {
 			if order, _ := ctx.Value(manualRebuildKey{}).(manualRebuildOrder); order.fromScratch {
@@ -858,6 +959,16 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			}
 			return "", errors.New(detail)
 		}
+		if i < 0 {
+			// The hand-in is recorded, but what it led to is not known: say
+			// that, and offer neither a merge nor another build.
+			why := "the task is missing from it"
+			if snapshotErr != nil {
+				why = manualBuildText(snapshotErr.Error(), 200)
+			}
+			unread = fmt.Sprintf("Build finished: the work on %s is kept as commit %s, but Marshal could not read the run (%s), so its result is not known. See /marshal status before you build it again.", taskID, shortCommit(h.ResultCommit), why)
+			return unread, nil
+		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))
 		if marshal.ManualSafeguardsOptional {
 			next = fmt.Sprintf("Next: %s (%s). A review first is optional (%s).", manualMergeEffect(run, taskID), manualNext("merge", taskID), manualNext("review", taskID))
@@ -897,12 +1008,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		handInAttempt := MarshalReviewAttempt(task)
 		advisory := marshal.ManualSafeguardsOptional
 		if advisory && !task.PlanCheckRecheck {
-			handIn, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, handInAttempt)
+			_, err := s.Store.GetMarshalHandIn(ctx, runID, taskID, handInAttempt)
 			if err != nil {
 				return "", err
-			}
-			if unavailable := unavailableCheckCommands(handIn.Value); len(unavailable) > 0 {
-				return "", fmt.Errorf("a check could not run: %s. Make the command available, then run the check again", strings.Join(unavailable, ", "))
 			}
 			if row, err := s.Store.GetMarshalReview(ctx, runID, taskID, handInAttempt); err == nil && s.isPrimaryReview(row.Value) && sequence.acceptsReviewer(row.Value) {
 				attemptOutcome = "already reviewed"
@@ -910,27 +1018,39 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 					return "", err
 				}
 				reasons := s.manualReviewReplyReasons(ctx, runID, taskID, handInAttempt, row.Value)
-				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, marshal.HandedIn, reasons), nil
+				return "This hand-in was already reviewed; no new review ran. " + manualReviewReply(taskID, row.Value.Verdict, task.State, reasons), nil
 			} else if err != nil && !errors.Is(err, model.ErrNotFound) {
 				return "", err
 			}
 		}
-		deadline := time.Now().Add(marshalRoleTurnTimeout())
-		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-			deadline = d
+		var advice marshal.Review
+		cancel := context.CancelFunc(func() {})
+		defer func() { cancel() }()
+		reviewCtx := ctx
+		var reviewTurn func() (context.Context, error)
+		reviewTurn = func() (context.Context, error) {
+			deadline := time.Now().Add(marshalRoleTurnTimeout())
+			if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+				deadline = d
+			}
+			if err := s.Store.StartManualReviewTurn(ctx, s.ProjectID, attempt.RequestID, deadline); err != nil {
+				return nil, err
+			}
+			attempt.Deadline = deadline
+			cancel()
+			reviewCtx, cancel = context.WithDeadline(ctx, deadline)
+			reviewCtx = context.WithValue(reviewCtx, reviewWriterContextKey{}, writer)
+			reviewCtx = context.WithValue(reviewCtx, requestedReviewKey{}, true)
+			reviewCtx = context.WithValue(reviewCtx, reviewAgainKey{}, reviewTurn)
+			if advisory {
+				reviewCtx = withAdvisoryReview(reviewCtx, &advice)
+			}
+			return reviewCtx, nil
 		}
-		if err := s.Store.StartManualReviewTurn(ctx, s.ProjectID, attempt.RequestID, deadline); err != nil {
+		if _, err := reviewTurn(); err != nil {
 			return "", err
 		}
-		attempt.Deadline = deadline
-		reviewCtx, cancel := context.WithDeadline(ctx, deadline)
-		defer cancel()
-		var advice marshal.Review
-		reviewCtx = context.WithValue(reviewCtx, reviewWriterContextKey{}, writer)
-		reviewCtx = context.WithValue(reviewCtx, requestedReviewKey{}, true)
-		if advisory {
-			reviewCtx = withAdvisoryReview(reviewCtx, &advice)
-		}
+		s.warnManualHost(run, "review of "+taskID, manualBuildHooksOf(ctx).note)
 		verdict, err := s.Review(reviewCtx, runID, taskID, unknownMarshalCharge())
 		if err != nil {
 			return "", errors.Join(err, reviewCtx.Err())
@@ -979,7 +1099,13 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		attemptOutcome = ManualReviewOutcome(verdict, state)
 		if mergeWarning != "" && (state == marshal.Returned || state == marshal.Reassigned || state == marshal.Escalated) {
-			return mergeWarning + "\nYour check passed. You can merge this hand-in with /marshal merge " + taskID + ".", nil
+			check := "Your check passed."
+			if s, err := s.Snapshot(ctx, runID); err == nil {
+				if i := taskIndex(s, taskID); i >= 0 && s.Tasks[i].CheckCouldNotRun() {
+					check = "Your check was not run: " + strings.TrimSuffix(s.Tasks[i].OwnerCheckLine, ".") + "."
+				}
+			}
+			return mergeWarning + "\n" + check + " You can merge this hand-in with /marshal merge " + taskID + ".", nil
 		}
 		return manualReviewReply(taskID, verdict, state, reasons), nil
 	case "accept-unreviewed":
@@ -1024,13 +1150,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				}
 			}()
 		}
+		var acceptance *events.Event
 		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].State == marshal.HandedIn && marshal.ManualSafeguardsOptional {
 			// The owner's merge order is the acceptance: it is recorded as an
-			// acceptance without review, as accept-unreviewed records it.
+			// acceptance without review, as accept-unreviewed records it, once
+			// nothing refuses the merge.
 			task := &run.Tasks[i]
-			if err := marshal.SetTaskState(task, marshal.Accepted); err != nil {
-				return "", err
-			}
 			data := map[string]any{"actor": actor, "review_omitted": true, "result_commit": task.ResultCommit, "accepted_by": ManualMergeAcceptance}
 			if stored, err := s.Store.GetMarshalReview(ctx, runID, taskID, 1+task.EvidenceAttemptBase+taskReturns(*task)); err == nil && s.isPrimaryReview(stored.Value) {
 				data["review_omitted"], data["review_advised"] = false, true
@@ -1043,11 +1168,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			if err != nil {
 				return "", err
 			}
-			if err := s.saveMarshalState(ctx, runID, run, rev, &event, nil, 0); err != nil {
-				return "", err
-			}
+			acceptance = &event
 		}
-		if err := s.merge(ctx, runID, taskID, checkedMerge, actor); err != nil {
+		if err := s.merge(ctx, runID, taskID, checkedMerge, actor, acceptance); err != nil {
 			var refused *MergeRefusedError
 			if errors.As(err, &refused) {
 				// Nothing changed: the hand-in is still a finished hand-in.
@@ -1096,7 +1219,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			// delivered at once, with no separate close the owner must give.
 			reply, err := s.deliverMergedManual(ctx, runID, taskID, actor, "is merged and delivered")
 			if err != nil {
-				attemptOutcome = "failed"
+				attemptOutcome = deliveryStopOutcome(err)
 			}
 			if alreadyPresent {
 				if err == nil {
@@ -1138,6 +1261,14 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return RedactApprovalText(after.Pause.DisplayReason() + " " + strings.Join(after.Pause.DisplayResolutions(), " ")), nil
 			}
 		}
+		if refused := finalCheckRefusal(err); refused != nil {
+			attemptOutcome = "did not accept the result"
+			next := marshal.VerificationNotAcceptedNext
+			if after, readErr := s.Snapshot(ctx, runID); readErr == nil && after.FinalCheckOverride() != nil {
+				next = strings.Join(after.Pause.DisplayResolutions(), " ")
+			}
+			return refused.reason() + " " + next, nil
+		}
 		if err != nil {
 			return "", err
 		}
@@ -1150,11 +1281,12 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		}
 		summary := "Final check passed."
 		if after.FinalCheckSkipped {
-			summary = skippedFinalTests
+			summary = finalChecksNotRunText(after)
 		}
 		return summary + " Next: close the run, which puts the work on your branch (" + manualNext("close", "") + ").", nil
 	case "close":
 		if err := s.closeManualRun(ctx, runID, actor); err != nil {
+			attemptOutcome = deliveryStopOutcome(err)
 			return "", err
 		}
 		closed, err := s.Snapshot(ctx, runID)
@@ -1291,6 +1423,12 @@ func ManualRunBusyStep(err error) (runID, step string) {
 var manualRunLockWait = 2 * time.Minute
 
 func lockManualOwnerOrder(ctx context.Context, w *runWriter) error {
+	if IsOwnerSequenceTask(ctx) {
+		// A step of "review X, then merge it" is about X alone: like the typed
+		// command it does not wait for the reviews of other tasks. A slow step
+		// holds the writer, and the stage refuses while X itself is reviewed.
+		return waitManualPlanWriter(ctx, &w.mu)
+	}
 	if DeferredOwnerApply(ctx) {
 		for {
 			if err := waitManualPlanWriter(ctx, &w.mu); err != nil {
@@ -1391,12 +1529,16 @@ const (
 // handInChecks is how the task's checks ended on hand-in h: passed only
 // when every check ran and exited zero.
 func handInChecks(h marshal.HandIn) string {
-	if len(h.CheckResults) == 0 || len(unavailableCheckCommands(h)) > 0 {
+	if len(h.CheckResults) == 0 {
 		return AcceptedChecksNotRun
 	}
 	status := AcceptedChecksPassed
 	start := len(h.RuntimeObserved) - len(h.CheckResults)
 	for i, check := range h.CheckResults {
+		if h.CheckDidNotRun(i) {
+			status = AcceptedChecksNotRun
+			continue
+		}
 		if !check.Passed {
 			return AcceptedChecksFailed
 		}
@@ -1529,7 +1671,10 @@ func (s *MarshalService) deliverMergedManual(ctx context.Context, runID, taskID,
 const (
 	ManualDeliveryNoFinalCheck = "Delivered."
 	ManualDeliveryCheckWarning = "Delivered without a passing final check: run your own checks on the delivered commit."
-	manualFinalCheckSetup      = "No final check is set: /marshal settings to add one."
+	// A delivery the owner ordered past a final check that had already ended.
+	manualDeliveryRefusedWarning = "Delivered although the final check did not accept the result: run your own checks on the delivered commit."
+	manualDeliveryStoppedWarning = "Delivered although the final check did not finish: run your own checks on the delivered commit."
+	manualFinalCheckSetup        = "No final check is set: /marshal settings to add one."
 	// Said after a merge whose task check passed: the run-wide final check is
 	// only an extra, named once in plain words.
 	manualTaskCheckPassedAtMerge = "Your check passed again at merge."
@@ -1542,6 +1687,12 @@ const (
 func ManualDeliveryNotice(ctx context.Context, st *store.Store, projectID, runID string, run marshal.Run) string {
 	if run.DeliveryKind != "manual_unverified" {
 		return ""
+	}
+	if o := run.DeliveredOverCheck; o != nil {
+		if o.Refused {
+			return manualDeliveryRefusedWarning
+		}
+		return manualDeliveryStoppedWarning
 	}
 	if marshal.ManualSafeguardsOptional && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && st != nil && runID != "" {
 		attempts, err := st.ManualAttempts(ctx, projectID, runID)
@@ -1605,6 +1756,34 @@ func (s *MarshalService) manualDeliveryReply(ctx context.Context, runID string, 
 	return s.manualDeliveryReplyChecked(ctx, runID, run, prefix, "")
 }
 
+// manualOverCheckText says how the final check had ended when the owner
+// delivered the run anyway.
+func manualOverCheckText(o marshal.FinalCheckOverride) string {
+	text := " You delivered it although the final check " + o.Words() + "."
+	for _, point := range o.Points {
+		text += " " + RedactApprovalText(point)
+	}
+	if o.Refused && len(o.Points) == 0 {
+		if why, ok := strings.CutPrefix(o.Reason, marshal.VerificationNotAccepted+" "); ok {
+			text += " " + RedactApprovalText(why)
+		}
+	}
+	return text + " Run your project's own checks on the delivered commit."
+}
+
+// mergeReceiptReason says why the checks of the run's last merges could not
+// run, to follow "was not run"; "" when no merge recorded a reason.
+func mergeReceiptReason(run marshal.Run) string {
+	var lines []string
+	for _, t := range run.Tasks {
+		lines = append(lines, t.MergeChecksNotRun...)
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return ": " + strings.TrimSuffix(strings.Join(lines, "; "), ".")
+}
+
 func mergeReceiptCheck(task marshal.Task) string {
 	if task.MergeCheckSkipped {
 		return marshal.OwnerCheckNotRun
@@ -1624,7 +1803,7 @@ func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID s
 		}
 		setup := manualFinalCheckSetup
 		if check == marshal.OwnerCheckNotRun {
-			notice += " Your check was not run."
+			notice += " Your check was not run" + mergeReceiptReason(run) + "."
 		} else if check == marshal.OwnerCheckPassed {
 			notice += " " + manualTaskCheckPassedAtMerge
 			setup = manualFinalCheckOptional
@@ -1639,9 +1818,11 @@ func (s *MarshalService) manualDeliveryReplyChecked(ctx context.Context, runID s
 	}
 	text := prefix + s.manualDeliveredWhere(ctx, run) + "."
 	if run.FinalCheckSkipped {
-		text += " " + skippedFinalTests
+		text += " " + finalChecksNotRunText(run)
 	}
-	if notice == ManualDeliveryCheckWarning {
+	if o := run.DeliveredOverCheck; o != nil && notice != "" {
+		text += manualOverCheckText(*o)
+	} else if notice == ManualDeliveryCheckWarning {
 		text += " Marshal has no passing final check for this delivery. Marshal cannot run the final check after delivery: run your project's own checks on the delivered commit to verify it."
 	}
 	return text
@@ -1668,6 +1849,57 @@ func manualDeliveryStopReply(taskID string, err error) string {
 		}
 	}
 	return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s. Once that is fixed, %s", taskID, strings.TrimSuffix(reason, "."), retry)
+}
+
+// deliveryStopped starts the outcome of a step whose delivery stopped for a
+// reason the owner can act on; the rest is that reason and the way on.
+const deliveryStopped = "not delivered: "
+
+func deliveryStopOutcome(err error) string {
+	if sentence := DeliveryStopSentence(err); sentence != "" {
+		return deliveryStopped + sentence
+	}
+	return "failed"
+}
+
+// DeliveryStopSentence is a known delivery stop in the owner's words: what is
+// in the way and what to do, without Git's own output. "" for another error.
+func DeliveryStopSentence(err error) string {
+	var stop *DeliveryStopError
+	if !errors.As(err, &stop) {
+		return ""
+	}
+	reason, next := stop.StopReason()
+	if stop.Cause != nil {
+		if names := gitFilesInTheWay(stop.Cause.Error()); names != "" {
+			reason = strings.TrimSuffix(strings.TrimSpace(reason), ".") + ": files in your checkout are in the way of the delivered ones (" + names + ")."
+			next = "Commit, move or remove them, then close the run again."
+		}
+	}
+	if strings.Contains(stop.Next, "redo the order") {
+		next = strings.TrimSuffix(strings.TrimSpace(next), ".") + ", or take back that change on your branch and close the run again."
+	}
+	return manualOneLine(redactWorkerDiagnostic(strings.TrimSpace(reason + " " + next)))
+}
+
+// ManualDeliveryStop is why the run's merged work is not on the owner's branch
+// yet, from its newest finished step; "" when nothing stopped its delivery.
+// attempts are newest first.
+func ManualDeliveryStop(run marshal.Run, attempts []marshal.ManualAttempt) string {
+	if run.State != marshal.Verifying {
+		return ""
+	}
+	for _, a := range attempts {
+		if a.Finished.IsZero() || a.Stage != "merge" && a.Stage != "close" {
+			continue
+		}
+		reason, stopped := strings.CutPrefix(a.Outcome, deliveryStopped)
+		if !stopped {
+			return ""
+		}
+		return reason
+	}
+	return ""
 }
 
 // gitFilesInTheWay names the files Git listed when it refused to overwrite
@@ -1713,7 +1945,11 @@ func manualAdviceReasons(r marshal.Review) []string {
 func (s *MarshalService) manualReviewReplyReasons(ctx context.Context, runID, taskID string, attempt int, review marshal.Review) []string {
 	returns, err := readMarshalReviewReturns(ctx, s.Store, runID)
 	if returned := returns[taskID]; err == nil && returned != nil && returned.Attempt == attempt {
-		return []string{returned.Reviewer + ": " + returned.Reason}
+		reasons := []string{returned.Reviewer + ": " + returned.Reason}
+		if note := storedSameReviewModelNote(review); note != "" {
+			reasons = append(reasons, "Review note · "+note)
+		}
+		return reasons
 	}
 	reasons := manualAdviceReasons(review)
 	if review.Verdict == marshal.VerdictAccept {
@@ -1807,6 +2043,7 @@ const directWorkerBlock = `\s*blocked(?:\s+(?:by|on|because)\b|\s*:|[.!?]?\s*$)`
 
 var (
 	workerSentenceEnd = regexp.MustCompile(`[.!?][ \t\n]+`)
+	workerListPoint   = regexp.MustCompile(`^(?:[-*•+]|[0-9]{1,3}[.)]) `)
 	// A direct stop or inability to perform the task outweighs a
 	// first-person observation about an unrelated issue.
 	// Match "Blocked by ..." or a status label at the sentence start,
@@ -1875,31 +2112,76 @@ func workerBlocker(h marshal.HandIn, topic *regexp.Regexp) string {
 		if marshal.ManualSafeguardsOptional {
 			claim = redaction.Private(claim)
 		}
-		if topic == workerTaskBlock && strings.Contains(claim, "\n") {
-			// As in RedactApprovalText, mask the entire claim before splitting
-			// so a credential spanning lines cannot reach the preview.
-			claim = redaction.RedactAll(redaction.StripDiagnosticControls(strings.ReplaceAll(claim, "\r", " ")))
-			lines := strings.Split(claim, "\n")
-			for i, line := range lines {
-				lines[i] = strings.Join(strings.Fields(line), " ")
-			}
-			claim = strings.Join(lines, "\n")
-		} else {
-			claim = RedactApprovalText(claim)
-		}
+		// As in RedactApprovalText, mask the entire claim before splitting so
+		// a credential spanning lines cannot reach the preview.
+		claim = redaction.RedactAll(redaction.StripDiagnosticControls(strings.ReplaceAll(claim, "\r", " ")))
 		if strings.TrimSpace(claim) == "" {
 			continue
 		}
-		start := 0
-		for _, end := range workerSentenceEnd.FindAllStringIndex(claim, -1) {
-			if reason := blockerSentence(claim[start:end[1]], topic); reason != "" {
-				return reason
+		var found []string
+		for _, part := range workerParagraphs(claim) {
+			start := 0
+			for _, end := range append(workerSentenceEnd.FindAllStringIndex(part, -1), []int{len(part), len(part)}) {
+				if reason := blockerSentence(part[start:end[1]], topic); reason != "" && !slices.Contains(found, reason) {
+					found = append(found, reason)
+				}
+				start = end[1]
 			}
-			start = end[1]
 		}
-		return blockerSentence(claim[start:], topic)
+		return joinBlockers(found)
 	}
 	return ""
+}
+
+// workerSaid is how a quoted worker's sentence begins.
+const workerSaid = ". The worker said: "
+
+// blockersMax leaves room for the failed check in front of what is quoted.
+const blockersMax = 240
+
+// joinBlockers quotes every sentence that says as clearly as the first why the
+// worker stopped, as long as they stay short: which of them is the reason is
+// for the reader to see.
+func joinBlockers(found []string) string {
+	if len(found) == 0 {
+		return ""
+	}
+	out := found[0]
+	for _, next := range found[1:] {
+		if next = ". " + strings.TrimPrefix(next, workerSaid); len(out)+len(next) <= blockersMax {
+			out += next
+		}
+	}
+	return out
+}
+
+// workerParagraphs splits a reply where a sentence ends without a full stop: at
+// an empty line and before each point of a list. The points under a line such
+// as "I cannot continue:" stay with it, because they are its reason. A single
+// line break stays, because prose is wrapped with it.
+func workerParagraphs(claim string) []string {
+	var parts, lines []string
+	gap, reasons := false, false
+	for _, line := range strings.Split(claim, "\n") {
+		line = strings.Join(strings.Fields(line), " ")
+		if line == "" {
+			gap = true
+			continue
+		}
+		point := workerListPoint.FindString(line)
+		if len(lines) > 0 && (gap || point != "") {
+			last := lines[len(lines)-1]
+			reasons = reasons && point != "" || strings.HasSuffix(last, ":") && workerBlockWords.MatchString(last)
+			if !reasons {
+				parts, lines = append(parts, strings.Join(lines, "\n")), nil
+			}
+		}
+		if !reasons {
+			line = line[len(point):]
+		}
+		lines, gap = append(lines, line), false
+	}
+	return append(parts, strings.Join(lines, "\n"))
 }
 
 func blockerSentence(sentence string, topic *regexp.Regexp) string {
@@ -1918,7 +2200,7 @@ func blockerSentence(sentence string, topic *regexp.Regexp) string {
 		return ""
 	}
 	sentence = strings.Join(strings.Fields(manualBuildText(sentence, 4000)), " ")
-	return ". The worker said: " + strings.TrimSuffix(sentence, ".")
+	return workerSaid + strings.TrimSuffix(sentence, ".")
 }
 
 // assemble appends one observed command for each check result, in the same
@@ -1946,7 +2228,7 @@ func observedCheckExits(h marshal.HandIn) string {
 		text = ". Approved checks recorded " + strings.Join(exits, ", ")
 	}
 	if unavailable := unavailableCheckCommands(h); len(unavailable) > 0 {
-		text += ". A check could not run: " + strings.Join(unavailable, ", ")
+		text += ". Check not run: " + strings.Join(unavailable, ", ")
 	}
 	return text
 }
@@ -2170,6 +2452,15 @@ func (s *MarshalService) manualReturnReason(ctx context.Context, runID, taskID s
 		}
 	}
 	return strings.Join(out, "; ")
+}
+
+// TaskReturnReason is why t was last sent back, or "" when it never was or no
+// return names a reason.
+func (s *MarshalService) TaskReturnReason(ctx context.Context, runID string, t marshal.Task) string {
+	if taskReturns(t) == 0 {
+		return ""
+	}
+	return s.manualReturnReason(ctx, runID, t.PlanTaskID)
 }
 
 func (s *MarshalService) manualReturnDecision(ctx context.Context, runID, taskID string) events.Event {

@@ -63,33 +63,53 @@ func (s *MarshalService) checkDispatchBaseline(ctx context.Context, runID string
 // that holds the run's writer.
 const ownerCheckWriterWait = 10 * time.Minute
 
+// stoppedCheckWriterWait is the same for a check the owner stopped. It ends
+// before closing the runtime gives up on its background checks.
+const stoppedCheckWriterWait = backgroundCheckStopLimit - 5*time.Second
+
 // beginOwnerCheck records, for the task's exact result commit, that the check
 // the owner just set is running, and runs it in the background outside the
 // run's writer lock. It reports whether a check was started. The caller holds
 // the run's writer lock.
 func (s *MarshalService) beginOwnerCheck(ctx context.Context, runID, taskID, command string) bool {
-	run, rev, err := s.load(ctx, runID)
-	if err != nil {
+	task, ok := s.setOwnerCheck(ctx, runID, taskID, command, marshal.OwnerCheckRunning, "")
+	if !ok {
 		return false
 	}
-	i := taskIndex(run, taskID)
-	if i < 0 || run.Tasks[i].ResultCommit == "" || (run.Tasks[i].State != marshal.HandedIn && run.Tasks[i].State != marshal.Accepted) {
-		return false
-	}
-	commit := run.Tasks[i].ResultCommit
-	t := &run.Tasks[i]
-	t.OwnerCheckCommand, t.OwnerCheckCommit, t.OwnerCheckState, t.OwnerCheckLine = command, commit, marshal.OwnerCheckRunning, ""
-	if err := s.save(ctx, runID, run, rev); err != nil {
-		return false
-	}
-	task := *t
-	return s.ownedChecks().start(ctx, func(ctx context.Context) {
+	commit := task.ResultCommit
+	return s.ownedChecks().startFor(ctx, taskID, func(ctx context.Context) {
 		state, line := s.runOwnerCheck(ctx, runID, task, command, commit)
+		if errors.Is(context.Cause(ctx), errCheckStoppedByOwner) {
+			// Whatever the ended process left behind is no result.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stoppedCheckWriterWait)
+			defer cancel()
+			s.finishOwnerCheck(ctx, runID, taskID, command, commit, marshal.OwnerCheckNotRun, marshal.CheckStoppedByOwner)
+			return
+		}
 		if ctx.Err() != nil {
 			return // cut by closing the runtime: that is no outcome of the check
 		}
 		s.finishOwnerCheck(ctx, runID, taskID, command, commit, state, line)
 	})
+}
+
+// setOwnerCheck records state for the check the owner just set on the task's
+// exact result commit. The caller holds the run's writer lock.
+func (s *MarshalService) setOwnerCheck(ctx context.Context, runID, taskID, command, state, line string) (marshal.Task, bool) {
+	run, rev, err := s.load(ctx, runID)
+	if err != nil {
+		return marshal.Task{}, false
+	}
+	i := taskIndex(run, taskID)
+	if i < 0 || run.Tasks[i].ResultCommit == "" || (run.Tasks[i].State != marshal.HandedIn && run.Tasks[i].State != marshal.Accepted) {
+		return marshal.Task{}, false
+	}
+	t := &run.Tasks[i]
+	t.OwnerCheckCommand, t.OwnerCheckCommit, t.OwnerCheckState, t.OwnerCheckLine = command, t.ResultCommit, state, line
+	if err := s.save(ctx, runID, run, rev); err != nil {
+		return marshal.Task{}, false
+	}
+	return *t, true
 }
 
 // runOwnerCheck runs the command in a clean checkout of the task's recorded
@@ -110,7 +130,7 @@ func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t mars
 		})
 	}
 	ctx = s.withTaskDependencies(ctx, runID, t)
-	record := driver.RunCheck(ctx, s.Repository, commit, command, ownerCheckTimeout)
+	record := driver.RunCheck(s.timeChecks(ctx, "task"), s.Repository, commit, command, ownerCheckTimeout)
 	record.Command = command
 	if (record.Cut == "" || record.Cut == marshal.CheckCutChangedSource) && errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		record.Cut = marshal.CheckCutTimedOut
@@ -120,16 +140,19 @@ func (s *MarshalService) runOwnerCheck(ctx context.Context, runID string, t mars
 
 // handInCheckOutcome reads how the task's checks ended from the runs the
 // driver already made at hand-in (the observed records), never from a second
-// run: the first failure takes precedence over skipped tests; all passing is a pass.
+// run. A check that failed comes first, whatever else could not run: a check
+// that could not run must never hide it. Then one whose result does not count,
+// one that could not run, skipped tests; all passing is a pass.
 func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (command, state, line string) {
 	if len(t.Checks) == 0 {
 		return "", "", ""
 	}
 	command = t.Checks[len(t.Checks)-1].Command
 	if skipped {
-		return command, marshal.OwnerCheckNotRun, "checks skipped (--skip-tests)"
+		return command, marshal.OwnerCheckNotRun, marshal.CheckOmittedByOwner
 	}
-	var skippedCommand string
+	type outcome struct{ command, state, line string }
+	var uncounted, notRun, skippedTests outcome
 	for _, c := range t.Checks {
 		var record *marshal.CommandRecord
 		for i := len(handin.RuntimeObserved) - 1; i >= 0; i-- {
@@ -139,19 +162,32 @@ func handInCheckOutcome(t marshal.Task, handin marshal.HandIn, skipped bool) (co
 			}
 		}
 		if record == nil {
-			return c.Command, marshal.OwnerCheckNotRun, "it did not run on this result"
-		}
-		state, line = classifyCheck(*record, driver.DefaultCheckTimeout)
-		if state == marshal.OwnerCheckNotRun && line == marshal.CheckSkippedReason {
-			skippedCommand = c.Command
+			if uncounted.state == "" {
+				uncounted = outcome{c.Command, marshal.OwnerCheckNotRun, "it did not run on this result"}
+			}
 			continue
 		}
-		if state != marshal.OwnerCheckPassed {
+		state, line = classifyCheck(*record, driver.DefaultCheckTimeout)
+		if state == marshal.OwnerCheckFailed {
 			return c.Command, state, line
 		}
+		if state != marshal.OwnerCheckNotRun {
+			continue
+		}
+		into := &uncounted
+		if line == marshal.CheckSkippedReason {
+			into = &skippedTests
+		} else if record.CheckDidNotRun() {
+			into = &notRun
+		}
+		if into.state == "" {
+			*into = outcome{c.Command, state, line}
+		}
 	}
-	if skippedCommand != "" {
-		return skippedCommand, marshal.OwnerCheckNotRun, marshal.CheckSkippedReason
+	for _, o := range []outcome{uncounted, notRun, skippedTests} {
+		if o.state != "" {
+			return o.command, o.state, o.line
+		}
 	}
 	return command, marshal.OwnerCheckPassed, ""
 }
@@ -174,11 +210,11 @@ func classifyCheck(record marshal.CommandRecord, limit time.Duration) (string, s
 		}
 		return marshal.OwnerCheckNotRun, "check timed out"
 	case marshal.CheckCutOutputTooLarge:
-		return marshal.OwnerCheckNotRun, "check output too large (stopped at " + strconv.Itoa(driver.CheckOutputLimit>>10) + " KB)"
+		return marshal.OwnerCheckNotRun, marshal.CheckOutputTooLargeReason + " (stopped at " + strconv.Itoa(driver.CheckOutputLimit>>10) + " KB)"
 	case marshal.CheckCutChangedSource:
 		// The run overwrote the exit code: it may have exited 0, so it is not
 		// reported as a failure of the code.
-		return marshal.OwnerCheckNotRun, "the check changed the tested source, so its result does not count"
+		return marshal.OwnerCheckNotRun, marshal.CheckChangedSourceReason
 	}
 	if record.ExitCode == checkNotACommand {
 		if word := checkFirstWord(record.Command); checkWordNotOnPath(word) {
@@ -198,6 +234,43 @@ func classifyCheck(record marshal.CommandRecord, limit time.Duration) (string, s
 		line = "exit " + strconv.Itoa(record.ExitCode)
 	}
 	return marshal.OwnerCheckFailed, line
+}
+
+// checkNotRunLine says why a check that could not run at all did not, as
+// "<command>: <reason>"; "" for any other record.
+func checkNotRunLine(record marshal.CommandRecord) string {
+	if !record.CheckDidNotRun() {
+		return ""
+	}
+	_, reason := classifyCheck(record, driver.DefaultCheckTimeout)
+	return manualBuildText(redactWorkerDiagnostic(record.Command), 200) + ": " + reason
+}
+
+// HandInCheckNotRun is "not run: <reason>" for check result i of h.
+func HandInCheckNotRun(h marshal.HandIn, i int) string {
+	record := h.RuntimeObserved[len(h.RuntimeObserved)-len(h.CheckResults)+i]
+	_, reason := classifyCheck(record, driver.DefaultCheckTimeout)
+	return marshal.OwnerCheckNotRun + ": " + reason
+}
+
+// handInChecksNotRun lists the hand-in's checks that could not run and why.
+func handInChecksNotRun(h marshal.HandIn) []string {
+	var out []string
+	start := len(h.RuntimeObserved) - len(h.CheckResults)
+	for i := range h.CheckResults {
+		if h.CheckDidNotRun(i) {
+			out = append(out, checkNotRunLine(h.RuntimeObserved[start+i]))
+		}
+	}
+	return out
+}
+
+// checksNotRunText is one sentence for lines of checks that could not run.
+func checksNotRunText(lines []string) string {
+	if len(lines) == 0 {
+		return ""
+	}
+	return "Check not run: " + strings.TrimSuffix(strings.Join(lines, "; "), ".") + "."
 }
 
 // checkNotACommand is the exit code a shell gives for a command not found.
@@ -261,6 +334,25 @@ func (s *MarshalService) finishOwnerCheck(ctx context.Context, runID, taskID, co
 			return
 		}
 	}
+}
+
+// endCutOwnerChecks closes the checks that ran when the last Marshal ended.
+// Only a start may call it: nothing of this process runs a check yet. The same
+// check can then be given again.
+func (s *MarshalService) endCutOwnerChecks(ctx context.Context, runID string, run marshal.Run, rev int64) (marshal.Run, int64, error) {
+	cut := false
+	for i := range run.Tasks {
+		if t := &run.Tasks[i]; t.OwnerCheckState == marshal.OwnerCheckRunning {
+			t.OwnerCheckState, t.OwnerCheckLine, cut = marshal.OwnerCheckNotRun, "interrupted by a restart of Marshal", true
+		}
+	}
+	if !cut {
+		return run, rev, nil
+	}
+	if err := s.save(ctx, runID, run, rev); err != nil {
+		return run, rev, err
+	}
+	return s.load(ctx, runID)
 }
 
 func (s *MarshalService) withTaskDependencies(ctx context.Context, runID string, t marshal.Task) context.Context {

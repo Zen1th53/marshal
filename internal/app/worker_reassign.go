@@ -33,7 +33,7 @@ func nextVerifiedWorker(order []string, failed string, verified func(string) boo
 // reassignDraftWorkers moves every governed draft task whose worker verified
 // rejects to the next verified provider, reporting each move through record
 // before it is made. A task with no verified alternative keeps its worker.
-func reassignDraftWorkers(draft *MarshalDraft, verified func(string) bool, record func(task, from, to string) error) error {
+func reassignDraftWorkers(draft *MarshalDraft, stays, verified func(string) bool, record func(task, from, to string) error) error {
 	known := map[string]bool{}
 	check := func(provider string) bool {
 		ok, seen := known[provider]
@@ -45,7 +45,7 @@ func reassignDraftWorkers(draft *MarshalDraft, verified func(string) bool, recor
 	}
 	for i, task := range draft.Tasks {
 		provider := reassignProviderName(task.Worker)
-		if provider == "" || task.HasOwnerWorker() || task.Mode != "governed" || check(provider) {
+		if provider == "" || task.HasOwnerWorker() || task.Mode != "governed" || stays != nil && stays(provider) || check(provider) {
 			continue
 		}
 		replacement := nextVerifiedWorker(workerFallbackOrder, provider, check)
@@ -200,7 +200,8 @@ func (r *Runtime) independentVerifierChoiceExcluding(run marshal.Run, unusable f
 func (s *MarshalService) independentVerifierModel(ctx context.Context, run marshal.Run, unusable func(string) (string, bool)) (string, string, bool, error) {
 	selection := roleSelection{service: s, role: "final checker"}
 	provider, id, worker, err := s.chooseVerifier(ctx, run, unusable, &selection)
-	if err != nil && selection.failures == nil {
+	var stopped *LimitAskError
+	if err != nil && selection.failures == nil && !errors.As(err, &stopped) {
 		selection.recheck(ctx, run.Settings)
 		return s.chooseVerifier(ctx, run, unusable, &selection)
 	}
@@ -210,6 +211,8 @@ func (s *MarshalService) independentVerifierModel(ctx context.Context, run marsh
 func (s *MarshalService) chooseVerifier(ctx context.Context, run marshal.Run, unusable func(string) (string, bool), selection *roleSelection) (string, string, bool, error) {
 	r := s.runtime
 	installed := installedMarshalProviders()
+	limited := map[string]string{} // left out only by a limit, with the model it is about
+	spentModels := map[string]string{}
 	var workers, available, excluded []string
 	models := map[string]string{}
 	for _, task := range run.Tasks {
@@ -224,15 +227,26 @@ func (s *MarshalService) chooseVerifier(ctx context.Context, run marshal.Run, un
 		} else if reason, limited := r.providerLimited(candidate); limited {
 			unavailable = "limited: " + reason
 		}
-		if unusable != nil && unavailable == "" && run.EffectiveReviewPolicy().Effective().FinalProvider != candidate {
+		atLimit := unavailable != "" && r.reviewRoomError(candidate, "").limit
+		if unusable != nil && run.EffectiveReviewPolicy().Effective().FinalProvider != candidate {
 			if reason, bad := unusable(candidate); bad {
-				unavailable = "cannot check: " + reason
+				atLimit = false
+				if unavailable == "" {
+					unavailable = "cannot check: " + reason
+				}
 			}
 		}
 		reasons := marshal.FinalCheckerGaps(candidate, slices.Contains(installed, candidate), !run.Settings.ProviderEnabled(candidate), unavailable, run.EffectiveReviewPolicy())
 		if len(reasons) == 0 {
 			explicit := s.knowledgeRoleCLI(candidate, s.Repository).ownerTurnModel(ctx)
-			id, err := selection.selectModel(ctx, run.Settings, candidate, explicit, "", nil)
+			watched, note := watchModelLimit(ctx)
+			id, err := selection.selectModel(watched, run.Settings, candidate, explicit, "", nil)
+			if spent := note.left(candidate, id); spent != "" {
+				spentModels[candidate] = spent
+				if err != nil {
+					limited[candidate] = spent
+				}
+			}
 			var noModel *roleModelError
 			switch {
 			case errors.As(err, &noModel):
@@ -242,6 +256,8 @@ func (s *MarshalService) chooseVerifier(ctx context.Context, run marshal.Run, un
 			default:
 				models[candidate] = id
 			}
+		} else if atLimit && len(marshal.FinalCheckerGaps(candidate, slices.Contains(installed, candidate), !run.Settings.ProviderEnabled(candidate), "", run.EffectiveReviewPolicy())) == 0 {
+			limited[candidate] = ""
 		}
 		if len(reasons) != 0 {
 			excluded = append(excluded, candidate+": "+strings.Join(reasons, ", "))
@@ -249,15 +265,53 @@ func (s *MarshalService) chooseVerifier(ctx context.Context, run marshal.Run, un
 			available = append(available, candidate)
 		}
 	}
-	if len(available) == 0 {
-		return "", "", false, errors.Join(errIndependentVerifierUnavailable, &roleModelError{role: "final checker", detail: strings.Join(excluded, "; ")})
+	first := func(from []string) (string, bool) {
+		for _, candidate := range from {
+			if !sameProviderAsWorker(candidate, workers...) {
+				return candidate, false
+			}
+		}
+		return from[0], true
 	}
-	for _, candidate := range available {
-		if !sameProviderAsWorker(candidate, workers...) {
-			return candidate, models[candidate], false, nil
+	chosen, workerProvider := "", false
+	if len(available) > 0 {
+		chosen, workerProvider = first(available)
+	}
+	// The checker that would be first if limits did not count.
+	wanted := chosen
+	if len(limited) > 0 {
+		wanted, _ = first(slices.DeleteFunc(MarshalProviders(), func(p string) bool {
+			_, out := limited[p]
+			return !out && !slices.Contains(available, p)
+		}))
+	}
+	if manualLimitAsk(run) {
+		if answer := limitMoveAnswered(run.LimitAsk, false); answer != nil && slices.Contains(available, answer.To) &&
+			(spentModels[answer.To] == "" || answer.ToModel == models[answer.To]) {
+			return answer.To, models[answer.To], sameProviderAsWorker(answer.To, workers...), nil
+		}
+		ask := marshal.LimitAsk{Stage: "check", From: wanted}
+		if spent, out := limited[wanted]; out && wanted != "" {
+			ask.FromModel, ask.To = spent, chosen
+		} else if spent := spentModels[wanted]; spent != "" {
+			ask.FromModel, ask.To, ask.ToModel = spent, wanted, models[wanted]
+		} else {
+			wanted = ""
+		}
+		if wanted != "" {
+			ask.ResetAt = s.limitReset(ask.From, ask.FromModel, time.Now())
+			return "", "", false, &LimitAskError{Ask: ask}
 		}
 	}
-	return available[0], models[available[0]], true, nil
+	if chosen == "" {
+		return "", "", false, errors.Join(errIndependentVerifierUnavailable, &roleModelError{role: "final checker", detail: strings.Join(excluded, "; ")})
+	}
+	if step := (marshal.LimitAsk{}).Step(""); wanted != chosen {
+		s.noteProviderMoved(marshalRunID(run), wanted, chosen, step)
+	} else if spent := spentModels[chosen]; spent != "" {
+		s.noteModelMoved(marshalRunID(run), chosen, spent, models[chosen], step)
+	}
+	return chosen, models[chosen], workerProvider, nil
 }
 
 // reviewSettings fails closed when project settings cannot be read.
@@ -373,6 +427,8 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 		pin := reviewProviderPin(ctx, settings)
 		var eligible []string
 		models := map[string]string{}
+		limited := map[string]*reviewStartError{} // the enabled providers left out only by their limit
+		spentModels := map[string]string{}
 		var blocked *reviewStartError
 		var reasons []string
 		if selection != nil && lastErr != nil {
@@ -382,10 +438,21 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 			if pin != "any" && pin != provider || slices.Contains(tried, provider) {
 				continue
 			}
-			if refusal := r.reviewAdmission(settings, provider, ""); refusal == nil {
+			refusal := r.reviewAdmission(settings, provider, "")
+			if refusal != nil && refusal.limit {
+				limited[provider] = refusal
+			}
+			if refusal == nil {
 				if selection != nil {
 					explicit := s.knowledgeRoleCLI(provider, s.Repository).ownerTurnModel(ctx)
-					id, err := selection.selectModel(ctx, settings, provider, explicit, "", nil)
+					watched, note := watchModelLimit(ctx)
+					id, err := selection.selectModel(watched, settings, provider, explicit, "", nil)
+					if spent := note.left(provider, id); spent != "" {
+						spentModels[provider] = spent
+						if err != nil {
+							limited[provider] = s.reviewModelLimit(provider, spent, "")
+						}
+					}
 					if err != nil {
 						var noModel *roleModelError
 						if errors.As(err, &noModel) {
@@ -413,6 +480,13 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 				selection.recheck(ctx, settings)
 				continue
 			}
+			if refusal := wantedReviewer(eligible, limited, worker, preferredOther, task.PlanTaskID); refusal != nil && requestedReview(ctx) {
+				if len(reasons) > 1 {
+					// No other provider can review either: say why.
+					refusal.wait.Reason = redactWorkerDiagnostic(strings.Join(reasons, " · "))
+				}
+				return marshal.Review{}, refusal.wait.Provider, refusal
+			}
 			if selection != nil && len(reasons) > 0 {
 				cause := &roleModelError{role: role, detail: strings.Join(reasons, "; "), taskID: task.PlanTaskID}
 				if requestedReview(ctx) {
@@ -435,6 +509,24 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 			return marshal.Review{}, "", fmt.Errorf("review-provider %s: no enabled and available provider with room to review task %s", pin, task.PlanTaskID)
 		}
 		provider, _ := crossReviewProvider(eligible, []string{worker}, preferredOther, task.PlanTaskID)
+		if refusal := wantedReviewer(eligible, limited, worker, preferredOther, task.PlanTaskID); refusal != nil && lastErr == nil {
+			if requestedReview(ctx) {
+				return marshal.Review{}, refusal.wait.Provider, refusal
+			}
+			if s != nil {
+				s.noteReviewMoved(task.PlanTaskID, ProviderDisplayName(refusal.wait.Provider), ProviderDisplayName(provider), "no limit left")
+			}
+		}
+		if spent := spentModels[provider]; spent != "" {
+			if requestedReview(ctx) {
+				answer := limitMoveAnswered(task.LimitAsk, false)
+				if answer == nil || !answer.SameProvider() || answer.ToModel != models[provider] {
+					return marshal.Review{}, provider, s.reviewModelLimit(provider, spent, models[provider])
+				}
+			} else {
+				s.noteModelMoved(task.Branch, provider, spent, models[provider], marshal.LimitAsk{Stage: "review"}.Step(task.PlanTaskID))
+			}
+		}
 		if lastErr != nil && s != nil {
 			s.noteReviewMoved(task.PlanTaskID, providerHealthKey(failedProvider), ProviderDisplayName(provider), failureReason)
 			if s.Store != nil {
@@ -453,6 +545,9 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 			}
 			return review, provider, nil
 		}
+		if errors.Is(context.Cause(ctx), errReviewStoppedByOwner) {
+			return review, provider, err // its end says nothing about the provider
+		}
 		reason, machine, fault := r.checkerFault(provider, err)
 		if machine {
 			noteMachineCheckFailure(provider, reason)
@@ -465,7 +560,7 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 			}
 			if reason == "quota or rate limit" || errors.Is(err, errAgyGroupLimit) {
 				refusal = r.reviewRoomError(provider, "")
-				refusal.cause = err
+				refusal.cause, refusal.limit = err, true
 				return review, provider, refusal
 			}
 			return review, provider, reviewUnavailable(provider, "could not run: "+reviewErrorText(err), time.Time{}, err)
@@ -482,6 +577,30 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 		tried = append(tried, provider)
 		lastErr, failedProvider, failureReason = err, provider, reason
 	}
+}
+
+// wantedReviewer is the refusal of the provider that would review if limits did
+// not count, nil when that provider can review.
+func wantedReviewer(eligible []string, limited map[string]*reviewStartError, worker, preferredOther, taskID string) *reviewStartError {
+	if len(limited) == 0 {
+		return nil
+	}
+	var all []string
+	for _, provider := range handInReviewProviders {
+		if limited[provider] != nil || slices.Contains(eligible, provider) {
+			all = append(all, provider)
+		}
+	}
+	provider, _ := crossReviewProvider(all, []string{worker}, preferredOther, taskID)
+	return limited[provider]
+}
+
+// reviewModelLimit refuses a requested review whose model has no limit left;
+// to is the provider's next model, "" when it has none.
+func (s *MarshalService) reviewModelLimit(provider, spent, to string) *reviewStartError {
+	refusal := reviewUnavailable(provider, "no limit left for "+spent, s.limitReset(provider, spent, time.Now()), model.ErrUnavailable)
+	refusal.limit, refusal.fromModel, refusal.toModel = true, spent, to
+	return refusal
 }
 
 // noteReviewMoved says in Activity, important words first, that the review of

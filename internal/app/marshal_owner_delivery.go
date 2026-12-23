@@ -52,10 +52,13 @@ func (s *MarshalService) beginOwnerDelivery(ctx context.Context, runID string, r
 
 	reviewed := "yes"
 	crossReview := run.EffectiveReviewPolicy().CrossReview != marshal.CrossReviewOff
-	var titles []string
+	var titles, leftOut []string
 	for _, task := range run.Tasks {
 		if task.State != marshal.Merged {
 			continue
+		}
+		if task.OwnerWork != nil && task.OwnerWork.LeftOut != "" {
+			leftOut = append(leftOut, task.OwnerWork.LeftOut)
 		}
 		title := strings.Join(strings.Fields(strings.Map(func(r rune) rune {
 			if unicode.IsControl(r) || unicode.Is(unicode.Cf, r) {
@@ -87,13 +90,17 @@ func (s *MarshalService) beginOwnerDelivery(ctx context.Context, runID string, r
 			changes += fmt.Sprintf(" and %d more tasks", len(titles)-1)
 		}
 	}
+	for _, files := range leftOut {
+		changes += " · " + files
+	}
 	id, err := model.NewID("deliver-")
 	if err != nil {
 		return nil, err
 	}
 	final, integrated := "Final check passed", "Integrated checks passed."
 	if run.FinalCheckSkipped {
-		final, integrated = skippedFinalTests, skippedFinalTests
+		final = finalChecksNotRunText(run)
+		integrated = final
 	}
 	req := permission.Request{
 		OwnerConfirmation: true,

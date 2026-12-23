@@ -49,14 +49,14 @@ func TestManualChatLaunchHasNoReadOnlySettings(t *testing.T) {
 				// The free chat is the owner's own Codex configuration:
 				// no approval or sandbox setting of Marshal's, while
 				// Marshal's MCP tool approval stays.
-				if free && (codexConfigOverrides(args, "approval_policy") || codexConfigOverrides(args, "sandbox_mode") || codexConfigOverrides(args, "default_permissions") || codexArgsHave(args, "-a", "--ask-for-approval", "-s", "--sandbox")) {
+				if free && (codexConfigOverrides(args, "sandbox_mode") || codexConfigOverrides(args, "default_permissions") || codexArgsHave(args, "-a", "--ask-for-approval", "-s", "--sandbox")) {
 					t.Fatalf("free codex chat overrides the owner's approval or sandbox: %q", args)
 				}
 				if !mfPair(args, "-c", codexMarshalToolApproval) {
 					t.Fatalf("codex free=%v: Marshal's MCP tool approval missing: %q", free, args)
 				}
-				if !free && !codexConfigOverrides(args, "approval_policy") {
-					t.Fatalf("Auto codex chat lost its approval policy: %q", args)
+				if codexConfigOverrides(args, "approval_policy") {
+					t.Fatalf("the codex chat, which can ask the owner, has an approval policy of its own: %q", args)
 				}
 			case "claude":
 				if claudeArgsConfined(args) == free {
@@ -169,7 +169,7 @@ func TestManualPlanImportSendsNoApprovalNudge(t *testing.T) {
 	}
 }
 
-// A run's start and pause are told to the Marshal chat in Auto only. With the
+// A run's pause is told to the Marshal chat in Auto only. With the
 // project in Manual nothing is typed, even for a run that was approved while
 // the project was still in Auto.
 func TestManualProjectTypesNoRunStartOrPauseNotice(t *testing.T) {
@@ -177,9 +177,9 @@ func TestManualProjectTypesNoRunStartOrPauseNotice(t *testing.T) {
 	told := make(chan string, 4)
 	w.draftTell = func(s string) { told <- s }
 	pause := &marshal.Pause{Reason: "Marshal could not review the handed-in work.", Code: marshal.CodeReviewFailed, NoticeID: "run:RUN-1:pause:1"}
-	w.noteRunMoved(runNoticePanel("RUN-1", marshal.Approved, marshal.WorkModeAuto, nil), runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil))
-	if got := nextRunNotice(t, told); !strings.Contains(got, "The run started") {
-		t.Fatalf("Auto start notice: %q", got)
+	w.noteRunMoved(runNoticePanel("RUN-1", marshal.Dispatching, marshal.WorkModeAuto, nil), runNoticePanel("RUN-1", marshal.AwaitingUser, marshal.WorkModeAuto, pause))
+	if got := nextRunNotice(t, told); !strings.Contains(got, "The run paused") {
+		t.Fatalf("Auto pause notice: %q", got)
 	}
 	setWorkModeQuietly(t, w, marshal.WorkModeManual)
 	w.noteRunMoved(runNoticePanel("RUN-2", marshal.Approved, marshal.WorkModeAuto, nil), runNoticePanel("RUN-2", marshal.Dispatching, marshal.WorkModeAuto, nil))
@@ -191,7 +191,7 @@ func TestManualProjectTypesNoRunStartOrPauseNotice(t *testing.T) {
 // is off in every row it records.
 func TestManualFreeOnlyInDefaultEdition(t *testing.T) {
 	for _, edition := range []string{"default", "governed"} {
-		for _, surface := range []marshalBoundarySurface{surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceTmuxExecution, surfacePermissionAdapter} {
+		for _, surface := range []marshalBoundarySurface{surfaceWorkspaceNativeLaunch, surfaceWorkspaceNativeReattach, surfaceMarshalProcess, surfacePermissionAdapter} {
 			d := evaluateMarshalConfinement(marshalConfinementRequest{Edition: edition, Platform: "darwin", Surface: surface, Provider: "claude", Rights: marshal.RightsReadOnly, ManualFree: true, ExplicitOperatorGrant: true, OwnerAnswer: true, ToolName: "Bash", Command: "git commit -am x"})
 			if (d.Mechanism == confinementManualOwn) != (edition == "default") {
 				t.Fatalf("%s %s: mechanism %s", edition, surface, d.Mechanism)
@@ -481,59 +481,6 @@ func TestManualTypesNoRuntimeTurnIntoTheChat(t *testing.T) {
 	orderWaitFor(t, "the owner's architecture request", func() bool { return len(tr.sent()) == 1 })
 }
 
-// In Manual, with the chat in the provider's own terminal, a request the
-// owner made on another surface (a to see the architecture, a browser
-// Accept, a request from the architecture page) is not typed into his chat:
-// there it would read as his own turn and start work he did not word. The
-// inbox holds it, and the Activity says the Marshal takes it up when he
-// next speaks to it. Auto still forwards it.
-func TestManualOwnerNoticeIsNotTypedIntoTheProvidersTerminal(t *testing.T) {
-	// An empty tmux server of the test's own: nothing can be pasted.
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_PANE", "")
-	w, _ := receiptTestWorkspace(t, "SESSION-manual-owner-notice")
-	ctx := t.Context()
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%4242", provider: "claude", state: "working"}
-	w.tmuxMu.Unlock()
-	if w.sayPane() == "" || w.nativeChatShown() {
-		t.Fatal("the fixture's chat is not in the provider's own terminal")
-	}
-	echoes := func() int {
-		w.say.mu.Lock()
-		defer w.say.mu.Unlock()
-		return len(w.say.echo)
-	}
-	setWorkModeQuietly(t, w, marshal.WorkModeManual)
-	for _, text := range []string{projectSummaryRequest, browserAcceptNudge, architectureRequestNudge} {
-		if w.ownerNoticeToMarshal(ctx, text) || echoes() != 0 {
-			t.Fatalf("Manual: %q was typed into the owner's chat", text[:40])
-		}
-	}
-	if w.askMarshalForProjectSummary() {
-		t.Fatal("Manual: the project summary request was typed into the owner's chat")
-	}
-	w.wakeMarshalAfterAccept()
-	if echoes() != 0 {
-		t.Fatal("Manual: the browser Accept nudge was typed into the owner's chat")
-	}
-	told := false
-	for _, n := range w.noteList() {
-		if strings.Contains(n.Text, "Your Accept of the architecture waits in the Marshal's inbox") {
-			told = true
-		}
-	}
-	if !told {
-		t.Fatalf("Manual: the owner was not told the Accept waits for the Marshal's next turn: %+v", w.noteList())
-	}
-	setWorkModeQuietly(t, w, marshal.WorkModeAuto)
-	if !w.ownerNoticeToMarshal(ctx, architectureRequestNudge) || echoes() != 1 {
-		t.Fatal("Auto: the owner's request was not forwarded to the chat")
-	}
-	w.commandWG.Wait()
-}
-
 // In Manual the docked chat's A answer is the provider CLI's own "always
 // allow": later asks for the same tool (a shell command by its first two
 // words) in this chat session are decided without asking again. A Git
@@ -653,52 +600,19 @@ func TestManualSessionGrantDecidesLaterAsksButNotGitWrites(t *testing.T) {
 	}
 }
 
-// A work-mode switch restarts every chat whose pane may still run, not only
-// a "working" one; and when the old chat cannot be stopped on the way to
-// Auto, it fails closed: no more turns reach it and the guard watches its
-// writes. Going to Manual a chat that cannot be stopped only keeps its
-// earlier briefing.
-func TestWorkModeSwitchRetiresAChatItCannotStop(t *testing.T) {
-	// An empty tmux server of the test's own: no pane exists, so the kill fails.
-	t.Setenv("TMUX_TMPDIR", t.TempDir())
-	t.Setenv("TMUX", "")
-	t.Setenv("TMUX_PANE", "")
-	w, _ := receiptTestWorkspace(t, "SESSION-mode-switch-retire")
-	register := func(state string) {
-		w.tmuxMu.Lock()
-		w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", paneID: "%4242", provider: "codex", state: state}
-		w.tmuxMu.Unlock()
-	}
-	for _, state := range []string{"working", "mcp-unavailable", "restarting", "starting"} {
-		register(state)
-		if live, _ := w.liveMarshalChat(); !live {
-			t.Fatalf("a %s chat is not restarted on a mode switch", state)
+// A work-mode switch closes the old chat before anything else, so a chat
+// started free never goes on once the mode confines it, also when the next one
+// cannot start.
+func TestWorkModeSwitchClosesTheOldChatFirst(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "SESSION-mode-switch-close")
+	for _, mode := range []marshal.WorkMode{marshal.WorkModeManual, marshal.WorkModeAuto} {
+		setWorkModeQuietly(t, w, mode)
+		old := openQuietChat(w, "codex")
+		ctx, cancel := context.WithCancel(t.Context())
+		cancel()
+		w.rebriefMarshalChatForMode(ctx, string(mode))
+		if !old.isClosed() || w.nativeChatActive() {
+			t.Fatalf("%s: the old chat still takes messages", mode)
 		}
-	}
-	for _, state := range []string{"done", "failed"} {
-		register(state)
-		if live, _ := w.liveMarshalChat(); live {
-			t.Fatalf("a %s chat would be restarted", state)
-		}
-	}
-	// Manual: the free chat could not be stopped; it keeps running.
-	setWorkModeQuietly(t, w, marshal.WorkModeManual)
-	register("working")
-	w.rebriefMarshalChatForMode(t.Context(), "manual", true)
-	if w.sayPane() == "" {
-		t.Fatal("going to Manual retired a chat that only keeps its earlier briefing")
-	}
-	// Auto: the old free chat is retired.
-	setWorkModeQuietly(t, w, marshal.WorkModeAuto)
-	register("mcp-unavailable")
-	w.rebriefMarshalChatForMode(t.Context(), "auto", true)
-	if w.sayPane() != "" {
-		t.Fatal("an unconfined chat still receives turns after the switch to Auto")
-	}
-	w.guard.mu.Lock()
-	writes := w.guard.marshalWrites
-	w.guard.mu.Unlock()
-	if writes != marshalWritesUnblocked {
-		t.Fatalf("the guard does not watch the unconfined chat's writes: %v", writes)
 	}
 }

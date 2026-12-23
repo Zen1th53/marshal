@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 )
@@ -34,6 +35,7 @@ type hostFigures struct {
 	TempKnown bool
 	Guard     bool
 	DiskPct   int
+	Disk      vm.Space
 	DiskKnown bool
 	LowDisk   bool
 }
@@ -46,6 +48,7 @@ func (s hostSnapshot) chip() hostFigures {
 	c.Guard = s.Active[ruleThermal]
 	if r, ok := s.root(); ok {
 		c.DiskPct = int(math.Round(float64(r.UsedBytes) / float64(r.TotalBytes) * 100))
+		c.Disk = vm.Space{Used: r.UsedBytes, Total: r.TotalBytes}
 		c.DiskKnown = true
 		// The agreed rule, the same as the doctor and the Host view: low
 		// when free space is below min(10 GB, 5% of the disk).
@@ -328,8 +331,11 @@ func (v boardVisual) hostTop(s hostSnapshot, w int) []string {
 func (v boardVisual) hostCPU(s hostSnapshot, w int) []string {
 	last, ok := s.latest()
 	avg, avgOK := avgPackage(s.Samples, s.Policy.ThermalWindow())
+	if ok && !last.CPUPackageTempCKnown && last.ThermalPressure != "" {
+		return append([]string{v.title("CPU", "heat "+last.ThermalPressure+" · degrees unknown", false, w)}, v.hostCPUWork(s, w)...)
+	}
 	if !ok || !last.CPUPackageTempCKnown {
-		return []string{v.title("CPU", "no package temperature sensor", false, w)}
+		return append([]string{v.title("CPU", "no package temperature sensor", false, w)}, v.hostCPUWork(s, w)...)
 	}
 	t := last.CPUPackageTempC
 	summary := fmt.Sprintf("package %.0f °C", t)
@@ -401,6 +407,18 @@ func (v boardVisual) hostCPU(s hostSnapshot, w int) []string {
 		thr = fmt.Sprintf("— /min · %s since boot", commas(last.CPUPackageThrottleCount))
 	}
 	out = append(out, v.kv("throttling", thr, w))
+	return out
+}
+
+// hostCPUWork is what stands under the CPU title when no temperature can: how
+// busy the processor is and its load, each only when it is known.
+func (v boardVisual) hostCPUWork(s hostSnapshot, w int) (out []string) {
+	if pct, ok := s.cpuBusy(); ok {
+		out = append(out, v.kv("in use", fmt.Sprintf("%.0f%%", pct), w))
+	}
+	if last, ok := s.latest(); ok && last.CPULoadAvgKnown {
+		out = append(out, v.kv("load", fmt.Sprintf("%.2f %.2f %.2f · over 1, 5 and 15 min", last.CPULoadAvg1, last.CPULoadAvg5, last.CPULoadAvg15), w))
+	}
 	return out
 }
 

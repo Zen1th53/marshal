@@ -12,6 +12,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/centreproc"
@@ -36,6 +37,10 @@ type Native struct {
 	// before argv or provider configuration is constructed.
 	ResolveModel    func(context.Context, Request) (string, error)
 	ConfigureLaunch func(context.Context, Request, []string, []string) ([]string, []string, func(), error)
+	// Route, when set, may start another program that does the work of the
+	// prepared command line. nil means the command line itself. What the program
+	// prints is read as the CLI's own output.
+	Route func(ctx context.Context, req Request, binary string, args, env []string) (*Route, error)
 	// Provider names the worker family recorded on the hand-in.
 	Provider string
 	// Binary is the CLI to run.
@@ -47,6 +52,17 @@ type Native struct {
 	Parse func(stream []byte) []marshal.CommandRecord
 	// CheckTimeout bounds each re-run acceptance check.
 	CheckTimeout time.Duration
+}
+
+// Route is the program that runs a worker in place of its CLI.
+type Route struct {
+	Binary string
+	Args   []string
+	// Line gets each line that the program prints.
+	Line func(line []byte)
+	// Done is called once, when the program has ended or was not started. code
+	// is -1 without an exit code of its own, also when Marshal stopped it.
+	Done func(code int)
 }
 
 func (Native) Mode() marshal.WorkerMode { return marshal.Native }
@@ -69,7 +85,7 @@ func Codex(binary string) Native {
 // its result as permission denials.
 func Claude(binary string) Native {
 	return Native{Provider: "claude", Binary: orDefault(binary, "claude"), Parse: parseClaude, Args: func(r Request) []string {
-		args := append([]string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"}, claudeWorkerArgs(r)...)
+		args := append([]string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--strict-mcp-config"}, claudeWorkerArgs(r)...)
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}
@@ -225,6 +241,9 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			cleanup = func() {}
 		}
 	}
+	if n.Provider == "claude" {
+		env = append(env, workerenv.NoClaudeServices)
+	}
 	finishTestRules := func() error { return nil }
 	if n.Provider == "codex" && req.WorkerTestCommand != "" {
 		workerEnv, removeRules, err := codexWorkerTestEnvironment(req, env)
@@ -267,8 +286,25 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			cleanup()
 		}
 	}()
+	binary, args := n.Binary, argv
+	routed := func(int) {}
+	var routedLine func([]byte)
+	if n.Route != nil {
+		route, err := n.Route(ctx, req, binary, argv, env)
+		if err != nil {
+			return nil, nil, err
+		}
+		if route != nil {
+			binary, args, routed, routedLine = route.Binary, route.Args, route.Done, route.Line
+		}
+	}
+	defer func() {
+		if !started {
+			routed(-1)
+		}
+	}()
 	runCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(runCtx, n.Binary, argv...)
+	cmd := exec.CommandContext(runCtx, binary, args...)
 	cmd.Dir = req.Worktree
 	cmd.Env = env
 	closeScratch, err := workerlaunch.Prepare(cmd)
@@ -284,9 +320,11 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	// A nil Stdin reads from the null device: never a terminal.
 	cmd.Stdin = nil
 	stdout := newStreamBuffer(maxStream)
+	stdout.observeLine = routedLine
 	manual := req.Manual && marshal.ManualSafeguardsOptional
 	manualAgy := n.Provider == "agy" && manual
 	var denials denialList
+	var agyCalls agyUsage
 	privateDiagnostic := func(string) bool { return false }
 	if n.Provider == "agy" {
 		home, _ := os.UserHomeDir()
@@ -299,26 +337,33 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				req.Worktree != "" && req.Worktree != "/" && strings.Contains(text, req.Worktree)
 		}
 		stdout.observeLine = func(line []byte) {
-			eachJSON(line, denials.agyEvent)
+			eachJSON(line, func(event map[string]any) {
+				denials.agyEvent(event)
+				agyCalls.event(event)
+			})
 		}
 	}
 	stderr := &capBuffer{limit: maxOutput}
-	cmd.Stdout = stdout
-	cmd.Stderr = stderr
-	setProcessGroup(cmd)
-	cmd.WaitDelay = time.Second
+	attempt := recordAttempt(n.Provider, req)
+	defer func() {
+		if !started {
+			attempt.discard()
+		}
+	}()
+	cmd.Stdout, cmd.Stderr = attempt.tee(stdout, stderr)
+	// closeGate also closes the worker's lifeline: on every path it runs only
+	// when the worker has ended or must not go on.
 	release, closeGate := func() error { return nil }, func() {}
 	if held {
-		var err error
 		release, closeGate, err = wrapHeld(cmd)
-		if err != nil {
-			cancel()
-			return nil, nil, err
-		}
-	} else if err := processgroup.Wrap(cmd); err != nil {
+	} else {
+		closeGate, err = processgroup.WrapOwned(cmd)
+	}
+	if err != nil {
 		cancel()
 		return nil, nil, err
 	}
+	setProcessGroup(cmd)
 	if manual {
 		runCtx = workerterminal.WithOutputFilter(runCtx, redaction.Private)
 	}
@@ -329,17 +374,18 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		return nil, nil, err
 	}
 	sleepAtStart := worker.HostSleepTime()
-	if err := cmd.Start(); err != nil {
+	if err := processgroup.Start(cmd); err != nil {
 		closeGate()
 		closeTerminal()
 		cancel()
 		return nil, nil, fmt.Errorf("start %s: %w", n.Provider, err)
 	}
+	startedAt := time.Now()
 	centreproc.Record(cmd.Process.Pid, cmd.Dir, nil)
 	if err := workerterminal.Started(runCtx, cmd); err != nil {
-		closeGate()
 		_ = processgroup.Stop(cmd)
 		_ = cmd.Wait()
+		closeGate()
 		closeTerminal()
 		cancel()
 		return nil, nil, err
@@ -350,11 +396,15 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		command = n.Binary + " " + strings.Join(argv, " ")
 	}
 	started = true
+	var released atomic.Bool
+	released.Store(!held)
 	go func() {
 		defer close(h.done)
 		defer cleanup()
 		defer closeScratch()
 		err := cmd.Wait()
+		took := time.Since(startedAt)
+		closeGate()
 		if runCtx.Err() == nil {
 			if cause := worker.ProcessInterruption(cmd.ProcessState, sleepAtStart); cause != 0 {
 				err = errors.Join(cause, err)
@@ -369,6 +419,22 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			if cmd.ProcessState != nil {
 				code = cmd.ProcessState.ExitCode()
 			}
+		}
+		if runCtx.Err() != nil {
+			routed(-1)
+		} else {
+			routed(code)
+		}
+		// Stored first: whatever Marshal does next with the result can be cut
+		// off by a crash, and the worker's work must not be lost with it.
+		var stopped model.WorkerInterruption
+		switch {
+		case !released.Load():
+			attempt.discard()
+		case runCtx.Err() != nil || errors.As(err, &stopped) || cmd.ProcessState == nil:
+			attempt.close()
+		default:
+			attempt.finish(code)
 		}
 		err = errors.Join(err, workerterminal.Completed(runCtx, code))
 		closeTerminal()
@@ -398,8 +464,13 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 				return n.Parse(stream)
 			}
 		}
-		if startEffort != "" {
-			observation := execution.ProviderObservation{Provider: n.Provider, StartEffort: startEffort, RunID: req.RunID, TaskID: req.Task.PlanTaskID, TimingBasis: "unknown"}
+		// One record holds both: a second one would make the effort ambiguous.
+		usage := nativeUsage(n.Provider, stdout, &agyCalls)
+		if req.Task.PlanTaskID != "" {
+			usage.DurationMs = took.Milliseconds()
+		}
+		if startEffort != "" || req.Task.PlanTaskID != "" {
+			observation := execution.ProviderObservation{Provider: n.Provider, StartEffort: startEffort, RunID: req.RunID, TaskID: req.Task.PlanTaskID, TimingBasis: "unknown", Usage: usage}
 			if err := execution.ValidateProviderObservation(&observation); err == nil {
 				raw, _ := json.Marshal(observation)
 				h.runtimeObserved = append(h.runtimeObserved, marshal.CommandRecord{Command: execution.NativeWorkerObservationCommand, Output: string(raw) + execution.ProviderObservationRecordSuffix})
@@ -488,7 +559,9 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	start := &HeldStart{
 		SessionID: heldKey,
 		Release: func() (*Handle, error) {
+			released.Store(true)
 			if err := release(); err != nil {
+				released.Store(false)
 				return nil, err
 			}
 			return h, nil
@@ -500,7 +573,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			select {
 			case <-h.done:
 			case <-time.After(5 * time.Second):
-				_ = cmd.Process.Kill()
+				_ = processgroup.Kill(cmd)
 				<-h.done
 			}
 			return nil

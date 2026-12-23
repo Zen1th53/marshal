@@ -1,0 +1,7 @@
+{
+  "about": "The agent greets and refuses to open a session, for a reason other than the sign-in.",
+  "on": {
+    "session/new": {"error": {"code": -32603, "message": "Internal error: unknown option '--initialize-fields=settings'"}},
+    "session/resume": {"error": {"code": -32603, "message": "Internal error: unknown option '--initialize-fields=settings'"}}
+  }
+}

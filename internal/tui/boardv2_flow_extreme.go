@@ -2,21 +2,15 @@
 
 package tui
 
-// chatDecisions counts the build decisions handed to the Marshal chat that
-// it has not answered: blocked ones wait for the owner's unsent chat text to
-// be sent or cleared; the rest wait for the Marshal.
-func (w *Workspace) chatDecisions() (blocked, waiting int) {
+// chatDecisions counts the build decisions handed to the Marshal chat that it
+// has not answered.
+func (w *Workspace) chatDecisions() (waiting int) {
 	w.permissions.mu.Lock()
 	defer w.permissions.mu.Unlock()
 	for _, p := range w.permissions.build.pending {
-		if p == nil || p.answer != nil {
-			continue
-		}
-		if p.blocked && !p.delivered {
-			blocked++
-		} else {
+		if p != nil && p.answer == nil {
 			waiting++
 		}
 	}
-	return blocked, waiting
+	return waiting
 }

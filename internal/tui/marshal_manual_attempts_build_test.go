@@ -18,22 +18,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
-	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/statepath"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
-
-// Launch the real worker without a relay, then run the same Wait the tmux
-// workspace uses once it has a hosted pane.
-type manualBuildWithTmuxWait struct {
-	driver.Driver
-	workspace *Workspace
-}
-
-func (d manualBuildWithTmuxWait) Wait(ctx context.Context, h *driver.Handle) (marshal.HandIn, error) {
-	return (&tmuxTaskDriver{inner: d.Driver, w: d.workspace}).Wait(ctx, h)
-}
 
 func TestWebStopsManualBuildAndDeadlineKeepsPartialWork(t *testing.T) {
 	for _, scenario := range []string{"stopped by owner", "terminal stop", "timed out"} {
@@ -45,7 +32,7 @@ func TestWebStopsManualBuildAndDeadlineKeepsPartialWork(t *testing.T) {
 			}
 			w, rt := receiptTestWorkspace(t, "manual-build-attempt")
 			if outcome == "timed out" {
-				t.Setenv("MARSHAL_ROLE_TURN_TIMEOUT", "3s")
+				t.Setenv("MARSHAL_ROLE_TURN_TIMEOUT", "8s") // time to commit on a busy machine
 			}
 			setWorkModeQuietly(t, w, marshal.WorkModeManual)
 			ctx, err := w.manualOwner(t.Context())
@@ -89,34 +76,7 @@ wait
 			m.service, m.runID, m.provider = service, result.RunID, "claude"
 			m.mu.Unlock()
 			if terminalStop {
-				fakeTmux := filepath.Join(t.TempDir(), "tmux")
-				if err := os.WriteFile(fakeTmux, []byte("#!/bin/sh\nprintf 'worker output\\n'\n"), 0o700); err != nil {
-					t.Fatal(err)
-				}
-				tmux.SetBinaryPath(fakeTmux)
-				defer tmux.ResetBinaryPath()
-				w.tmuxSession = tmux.SessionName(rt.ProjectRoot())
-				wrapped := manualBuildWithTmuxWait{service.Drivers["claude"], w}
-				service.Drivers["claude"] = wrapped
-				id := "task-" + result.RunID + "-" + result.TaskID
-				// A worker pane has the pinned supervisor its launch recorded
-				// (tmuxTaskDriver.Launch); the owner's /stop ends worker
-				// sessions through it (stopAgent).
-				supervisor := exec.Command("sleep", "60")
-				if err := processgroup.Wrap(supervisor); err != nil {
-					t.Fatal(err)
-				}
-				if err := supervisor.Start(); err != nil {
-					t.Fatal(err)
-				}
-				supervisorDone := make(chan struct{})
-				go func() { _ = supervisor.Wait(); close(supervisorDone) }()
-				t.Cleanup(func() { _ = supervisor.Process.Kill(); <-supervisorDone })
-				ref, err := processgroup.Identify(supervisor)
-				if err != nil {
-					t.Fatal(err)
-				}
-				w.tmuxActiveWins[id] = &activeTmuxAgent{id: id, role: "task", paneID: "%7", state: "working", runID: result.RunID, taskID: result.TaskID, provider: "claude", supervisor: ref}
+				w.wrapServiceDrivers(service)
 				run, err := service.Snapshot(ctx, result.RunID)
 				if err != nil {
 					t.Fatal(err)

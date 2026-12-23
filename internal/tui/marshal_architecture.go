@@ -33,7 +33,7 @@ func (w *Workspace) marshalArchitectureBound(ctx context.Context, goal, occurren
 	if rt == nil {
 		return "", plainSentence("No project is open.\nOpen Marshal from an initialized project folder.", nil)
 	}
-	if draft, _ := ctx.Value(architectureDraftKey{}).(bool); !draft && contractDigest == "" && strings.TrimSpace(goal) == "" && architectureBrowserWanted(ctx, occurrence) {
+	if draft, _ := ctx.Value(architectureDraftKey{}).(bool); !draft && contractDigest == "" && strings.TrimSpace(goal) == "" && (architectureBrowserWanted(ctx, occurrence) || askedFromWindow(ctx)) {
 		// A revision that waits for the owner's Accept is what the owner
 		// opens: the same page, with Accept, as the Web Board's link. Only
 		// with nothing pending does the accepted map open, read only.
@@ -327,6 +327,10 @@ func (w *Workspace) openAcceptedArchitecture(ctx context.Context, digest string)
 	if !architectureReviewLive(accepted) {
 		return "", plainSentence("The accepted map closed before it could open. Try /marshal architecture again.", nil)
 	}
+	if askedFromWindow(ctx) {
+		// That window opens the Web Board, which shows this map.
+		return "The accepted architecture is in the Web Board, Architecture section, read only." + w.withdrawnAfterOpen(ctx), nil
+	}
 	if draft := w.liveArchitectureReview(ownerGate{}); draft != nil {
 		// The Board stays on the pending review. Open the accepted inspection
 		// in its own tab, leaving the pending review and its requests intact.
@@ -394,7 +398,7 @@ func (w *Workspace) resolveArchitectureProposal(id string, err error) {
 	}
 }
 
-var launchArchitectureBrowser = browser.Open
+var launchArchitectureBrowser = browser.OpenApp
 
 // errBrowserKeptClosed: MARSHAL_WEB_OPEN=0 keeps every browser tab closed,
 // so the architecture view is offered by its link instead.
@@ -425,14 +429,6 @@ func (w *Workspace) boundMarshalArchitectureSource() string {
 // boundMarshalChatSession is the provider conversation ID of the live
 // Marshal chat, or "" while none was captured.
 func (w *Workspace) boundMarshalChatSession() string {
-	w.tmuxMu.Lock()
-	active := w.tmuxActiveWins["marshal-chat"]
-	if active != nil && active.role == "marshal-chat" && active.state != "done" && active.state != "failed" {
-		session := active.sessionID
-		w.tmuxMu.Unlock()
-		return session
-	}
-	w.tmuxMu.Unlock()
 	session, _ := w.nativeMarshalChatSession()
 	return session
 }
@@ -440,45 +436,24 @@ func (w *Workspace) boundMarshalChatSession() string {
 // boundMarshalArchitectureBinding names the live Marshal chat an owner
 // instruction is bound to, or says why there is none.
 //
-// The chat's provider conversation ID is learned from the provider's own
-// history file, which a launch may never write where MARSHAL reads it (or not
-// yet). Such a chat is still the bound Marshal when it holds the live MCP
-// launch its proposals are admitted under: that launch, the one a pending
-// project contract belongs to, then names it. A chat with neither is not
+// The provider names its conversation with the first turn. Before that, the
+// chat is still the bound Marshal when it holds the live launch its proposals
+// are admitted under: that launch then names it. A chat with neither is not
 // bound, and nothing from it is trusted.
 func (w *Workspace) boundMarshalArchitectureBinding() (string, error) {
-	w.tmuxMu.Lock()
-	active := w.tmuxActiveWins["marshal-chat"]
-	var state, session, launch string
-	chat := active != nil && active.role == "marshal-chat"
-	if chat {
-		state, session, launch = active.state, active.sessionID, active.mcpLaunchID
-	}
-	w.tmuxMu.Unlock()
-	if !chat || state == "done" || state == "failed" {
-		if nativeSession, live := w.nativeMarshalChatSession(); live {
-			if nativeSession != "" {
-				return nativeSession, nil
-			}
-			if nativeLaunch := w.nativeProposalLaunchID(); nativeLaunch != "" {
-				return "launch:" + nativeLaunch, nil
-			}
-			chat, state = true, "working"
-		}
-	}
+	session, live := w.nativeMarshalChatSession()
 	switch {
-	case !chat:
-		return "", errors.New("The Marshal chat is not running. Open it in your terminal, then press Accept again.")
-	case state == "done" || state == "failed":
-		return "", errors.New("The Marshal chat has ended. Start it again in your terminal, then press Accept again.")
+	case !live && w.nativeChatActive():
+		return "", errors.New("The Marshal chat has ended. Start it again with /marshal chat, then press Accept again.")
+	case !live:
+		return "", errors.New("The Marshal chat is not running. Start it with /marshal chat, then press Accept again.")
 	case session != "":
 		return session, nil
-	case w.chatLaunchBound(launch):
-		return "launch:" + launch, nil
-	case state == "mcp-unavailable":
-		return "", errors.New("The Marshal chat is open but its MARSHAL connection is unavailable. " + chatMCPRepairInstructions + " Then press Accept again.")
 	}
-	return "", errors.New("The Marshal chat is open, but MARSHAL has neither its conversation ID nor a live proposal connection for it, so the Accept cannot reach it. " + chatMCPRepairInstructions + " Then press Accept again.")
+	if launch := w.nativeProposalLaunchID(); launch != "" {
+		return "launch:" + launch, nil
+	}
+	return "", errors.New("The Marshal chat is open, but it has neither a conversation ID nor a live proposal connection yet, so the Accept cannot reach it. Send the Marshal a message, then press Accept again.")
 }
 
 func (w *Workspace) openManualArchitecture(turn context.Context, m *marshalSession, service *app.MarshalService, goal model.GoalContract) (*app.ArchitectureReviewSession, error) {

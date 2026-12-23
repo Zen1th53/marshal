@@ -42,7 +42,7 @@ func flexibleWorkerModel(ctx context.Context, store harnessProfileReader, provid
 		return "", false
 	}
 	candidates := []string{}
-	if preferred != "" && providers.ContainsModel(provider,profile.SupportedModels,preferred) {
+	if preferred != "" && providers.ContainsModel(provider, profile.SupportedModels, preferred) {
 		candidates = append(candidates, preferred)
 	}
 	if profile.DefaultModel != "" {
@@ -50,6 +50,9 @@ func flexibleWorkerModel(ctx context.Context, store harnessProfileReader, provid
 	}
 	candidates = append(candidates, profile.SupportedModels...)
 	for _, candidate := range candidates {
+		if ownerOnlyModel(candidate) && candidate != preferred {
+			continue
+		}
 		if providers.StrongModelRejection(providers.Model{ID: candidate}) != "" || modelLimited(provider, candidate, now) {
 			continue
 		}
@@ -65,7 +68,7 @@ func flexibleWorkerModel(ctx context.Context, store harnessProfileReader, provid
 // installed CLI proved, so a provider can switch between them; the newly
 // verified model becomes the default.
 func mergeVerifiedModels(existing *model.HarnessProfile, fresh model.HarnessProfile, now time.Time) model.HarnessProfile {
-	if existing == nil || existing.MarshalVersion!=fresh.MarshalVersion || existing.InstalledVersion != fresh.InstalledVersion || existing.ProbeEvidenceID == "" || !existing.IsFresh(now) {
+	if existing == nil || existing.MarshalVersion != fresh.MarshalVersion || existing.InstalledVersion != fresh.InstalledVersion || existing.ProbeEvidenceID == "" || !existing.IsFresh(now) {
 		return fresh
 	}
 	merged := append([]string(nil), fresh.SupportedModels...)

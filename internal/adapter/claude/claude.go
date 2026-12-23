@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/workerenv"
@@ -127,7 +128,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 	}
 	args := []string{
 		"-p", string(prompt), "--output-format", "json",
-		"--permission-mode", permissionMode, "--permission-prompts", "none",
+		"--permission-mode", permissionMode, "--permission-prompts", "none", "--strict-mcp-config",
 	}
 	if request.Model != "" {
 		if err := ValidateDangerousFlags([]string{request.Model}); err != nil {
@@ -141,7 +142,13 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		}
 		args = append(args, "--effort", request.Effort)
 	}
-	args, env, cleanup, err := sessionmcp.Configure(ctx, "claude", args, workerenv.Host(os.Environ()))
+	// No command runs as root, whatever the permission mode allows.
+	settings, err := json.Marshal(map[string]any{"permissions": map[string]any{"deny": marshal.ClaudeRootDenyRules()}})
+	if err != nil {
+		return adapter.Result{}, err
+	}
+	args = append(args, "--settings", string(settings))
+	args, env, cleanup, err := sessionmcp.Configure(ctx, "claude", args, append(workerenv.Host(os.Environ()), workerenv.NoClaudeServices))
 	if err != nil {
 		return adapter.Result{}, err
 	}
@@ -273,6 +280,9 @@ func parseClaudeOutput(output []byte, result *adapter.Result) {
 		if sessID, ok := event["session_id"].(string); ok && sessID != "" {
 			result.SessionID = sessID
 		}
+		if event["type"] == "result" {
+			result.Usage = resultUsage(event)
+		}
 		resText, ok := event["result"].(string)
 		if !ok || resText == "" {
 			continue
@@ -288,6 +298,29 @@ func parseClaudeOutput(output []byte, result *adapter.Result) {
 	if result.FinalText == "" && len(output) > 0 {
 		result.FinalText = string(output)
 	}
+}
+
+// resultUsage reads the output tokens and the model time of the record that ends
+// Claude's output. duration_api_ms and modelUsage both count every model call,
+// subagents included; the record's usage field covers the main conversation
+// only, so it does not belong to that time. What is not reported stays unknown.
+func resultUsage(event map[string]any) adapter.Usage {
+	took, _ := event["duration_api_ms"].(float64)
+	models, _ := event["modelUsage"].(map[string]any)
+	var sum float64
+	for _, model := range models {
+		used, _ := model.(map[string]any)
+		out, ok := used["outputTokens"].(float64)
+		if !ok || out < 0 {
+			return adapter.Usage{}
+		}
+		sum += out
+	}
+	if sum < 1 || took < 1 || sum >= 1<<53 || took >= 1<<53 {
+		return adapter.Usage{}
+	}
+	tokens, ms := int64(sum), int64(took)
+	return adapter.Usage{Reported: true, CompletionTokens: &tokens, ModelMs: &ms}
 }
 
 // DecodeOutputEvents reads Claude print output in each shape the CLI emits:

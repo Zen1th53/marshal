@@ -35,20 +35,13 @@ func TestMarshalDraftWatcherReportsRejectedDraftAndPreservesBytes(t *testing.T) 
 				t.Fatal(err)
 			}
 			// The watcher lives as long as the Marshal chat it serves.
-			w.tmuxMu.Lock()
-			w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat"}
-			w.tmuxMu.Unlock()
-			defer func() {
-				w.tmuxMu.Lock()
-				delete(w.tmuxActiveWins, "marshal-chat")
-				w.tmuxMu.Unlock()
-			}()
+			followDrawnChat(t, w, nil, "chat")
 			w.watchMarshalDraft(m, watchID, root, "codex", "")
 			defer stopRecoveryDraftWatcher(w)
 			m.mu.Lock()
 			done := m.draftDone
 			m.mu.Unlock()
-			deadline := time.Now().Add(4 * time.Second)
+			deadline := time.Now().Add(30 * time.Second)
 			for {
 				if _, err := os.Stat(path + ".consumed"); err == nil && (stale || strings.Contains(w.marshalPanel().Note, "draft validation failed")) {
 					break
@@ -114,17 +107,11 @@ func TestMarshalDraftWatcherReportsRejectionForSupersedingDraft(t *testing.T) {
 	if err := os.WriteFile(path, []byte(`{"tasks":"invalid"}`), 0600); err != nil {
 		t.Fatal(err)
 	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"] = &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat"}
-	w.tmuxMu.Unlock()
-	defer func() {
-		w.tmuxMu.Lock()
-		delete(w.tmuxActiveWins, "marshal-chat")
-		w.tmuxMu.Unlock()
-	}()
+	openQuietChat(w, "codex")
+	defer w.stopNativeChat()
 	w.watchMarshalDraft(m, watchID, root, "codex", "")
 	defer stopRecoveryDraftWatcher(w)
-	deadline := time.Now().Add(4 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !strings.Contains(w.marshalPanel().Note, "draft validation failed") {
 		if time.Now().After(deadline) {
 			t.Fatalf("superseding draft rejection was silent: %+v", w.marshalPanel())

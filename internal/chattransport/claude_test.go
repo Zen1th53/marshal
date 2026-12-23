@@ -155,17 +155,6 @@ func TestClaudeRefusesUnqualifiedVersionBeforeAnyProcess(t *testing.T) {
 	}
 }
 
-func TestNewRefusesProvidersWithoutAQualifiedMode(t *testing.T) {
-	for _, p := range []string{"opencode", "agy", "antigravity"} {
-		if _, err := New(p, newFakeRunner("")); !errors.Is(err, ErrUnqualified) {
-			t.Fatalf("%s: want ErrUnqualified, got %v", p, err)
-		}
-	}
-	if tr, err := New("claude", newFakeRunner("")); err != nil || tr == nil {
-		t.Fatalf("claude: %v", err)
-	}
-}
-
 func TestClaudeStreamsATurn(t *testing.T) {
 	c, _, p := startClaude(t, "")
 	if err := c.Send(context.Background(), Turn{Text: "why is T-023 parked?"}); err != nil {
@@ -201,8 +190,8 @@ func TestClaudeStreamsATurn(t *testing.T) {
 		{Kind: EventTextDelta, MessageID: "msg_1", Text: "T-023 "},
 		{Kind: EventTextDelta, MessageID: "msg_1", Text: "waits."},
 		{Kind: EventText, MessageID: "msg_1", Text: "T-023 waits."},
-		{Kind: EventToolUse, MessageID: "msg_1", ToolID: "tu_1", ToolName: "Bash", ToolInput: "go test ./internal/app/..."},
-		{Kind: EventToolResult, ToolID: "tu_1", Text: "ok pkg 0.3s"},
+		{Kind: EventToolUse, MessageID: "msg_1", ToolID: "tu_1", ToolName: "Bash", ToolInput: "go test ./internal/app/...", EventRecord: EventRecord{Detail: "go test ./internal/app/..."}},
+		{Kind: EventToolResult, ToolID: "tu_1", Text: "ok pkg 0.3s", EventRecord: EventRecord{Output: "ok\n  pkg 0.3s"}},
 	}
 	for i, w := range want {
 		if got := next(t, c.Events()); got != w {

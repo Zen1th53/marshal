@@ -7,6 +7,7 @@ package chat
 
 import (
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
@@ -29,13 +30,15 @@ type Entry struct {
 	Role      Role
 	At        time.Time
 	Text      string
-	MessageID string // assistant message a text segment belongs to
+	MessageID string // assistant message a text segment belongs to; of You, the turn
 	ToolID    string
 	ToolName  string
 	Result    string // tool result summary, once it arrived
 	Done      bool   // tool result arrived
 	Failed    bool   // tool result is an error
 	Streaming bool   // assistant text still arriving
+	CutOff    bool   // assistant text that ends in the middle; it is no answer
+	Kept      bool   // a note that the conversation shows below its turn; it is no news
 }
 
 // Style colours the widget's parts. A nil function leaves text plain, so
@@ -43,6 +46,9 @@ type Entry struct {
 type Style struct {
 	You, Marshal, Dim, Tool, Fail, Error, Title, Accent func(string) string
 	Unicode                                             bool
+	// Mask hides secrets in what the owner and the Marshal said. The entries
+	// keep their exact text: it is compared with what the host has.
+	Mask func(string) string
 }
 
 func apply(f func(string) string, s string) string {
@@ -66,9 +72,13 @@ var asciiSpinner = []string{"|", "/", "-", "\\"}
 
 // Header is the chat's first row.
 type Header struct {
+	Name     string // who answers here; empty means the Marshal
 	Provider string // codex, claude …
 	Role     string // planner/reviewer
 	State    string // e.g. "plan v2 approved 13:41" or "starting"
+	// Titled says that a title above the chat names who answers: the line holds
+	// only the rest.
+	Titled bool
 }
 
 // View is the chat widget's state. It is not safe for concurrent use; the
@@ -79,6 +89,7 @@ type View struct {
 	thinking bool
 	scroll   int // lines scrolled up from the bottom
 	input    []rune
+	folds    []fold // long pastes in input, in order
 	cursor   int
 	focused  bool
 	version  uint64
@@ -133,6 +144,16 @@ func (v *View) Append(e Entry) {
 	v.touch()
 }
 
+// NameLast gives the newest entry that fits its message ID.
+func (v *View) NameLast(messageID string, fits func(Entry) bool) {
+	for i := len(v.entries) - 1; i >= 0; i-- {
+		if fits(v.entries[i]) {
+			v.entries[i].MessageID = messageID
+			return
+		}
+	}
+}
+
 // Delta appends streamed assistant text to the open segment of messageID,
 // or opens one.
 func (v *View) Delta(at time.Time, messageID, text string) {
@@ -153,7 +174,15 @@ func (v *View) Delta(at time.Time, messageID, text string) {
 func (v *View) Final(at time.Time, messageID, text string) {
 	for i := len(v.entries) - 1; i >= 0; i-- {
 		e := &v.entries[i]
-		if e.Role == Marshal && e.Streaming && e.MessageID == messageID {
+		if e.Role != Marshal || e.MessageID != messageID {
+			continue
+		}
+		// History can already include this final block when we reattach.
+		// A message can have several different blocks around a tool call.
+		if !e.Streaming && messageID != "" && e.Text == text {
+			return
+		}
+		if e.Streaming {
 			e.Text, e.Streaming = text, false
 			v.touch()
 			return
@@ -229,21 +258,98 @@ func (v *View) Scrolled() int { return v.scroll }
 
 func (v *View) Text() string { return string(v.input) }
 
+// Cursor is the caret's place in Text, counted in runes.
+func (v *View) Cursor() int { return v.cursor }
+
+// A paste of this many lines or bytes is painted as one line. The composer is
+// one row high, so its text would hide everything else.
+const (
+	FoldLines = 4
+	FoldBytes = 800
+)
+
+// fold is a paste in the input, from from up to to, that is painted as label.
+// The input keeps the pasted text itself; only the painting is short.
+type fold struct {
+	from, to int
+	label    string
+}
+
+// SetDraft replaces the composer's text and puts the caret at cursor.
+func (v *View) SetDraft(text string, cursor int) {
+	v.input, v.folds, v.cursor = nil, nil, 0
+	v.insert(text, true)
+	v.cursor = min(len(v.input), max(0, cursor))
+	v.touch()
+}
+
+// KeepDraft takes over the draft of another view.
+func (v *View) KeepDraft(from *View) {
+	v.input, v.folds, v.cursor = from.input, from.folds, from.cursor
+	v.touch()
+}
+
+// Splice puts text in the place of the draft's runes from from up to to, and the
+// caret behind it.
+func (v *View) Splice(from, to int, text string) {
+	from = min(len(v.input), max(0, from))
+	v.cut(from, min(len(v.input), max(from, to)))
+	v.insert(text, true)
+	v.touch()
+}
+
+// FoldEnd is where the last folded paste before the caret ends, 0 without one.
+func (v *View) FoldEnd() int {
+	end := 0
+	for _, f := range v.folds {
+		if f.to <= v.cursor {
+			end = f.to
+		}
+	}
+	return end
+}
+
 func (v *View) Insert(s string) {
 	v.insert(s, false)
 }
 
 // InsertPaste keeps line breaks so pasted text can be sent verbatim and
-// cannot be interpreted as a single-line owner command.
+// cannot be interpreted as a single-line owner command. A long paste is folded.
 func (v *View) InsertPaste(s string) {
 	s = strings.ReplaceAll(strings.ReplaceAll(s, "\r\n", "\n"), "\r", "\n")
+	from := v.cursor
 	v.insert(s, true)
+	pasted := string(v.input[from:v.cursor])
+	lines := strings.Count(strings.TrimSuffix(pasted, "\n"), "\n") + 1
+	if lines < FoldLines && len(pasted) <= FoldBytes {
+		return
+	}
+	what := "Pasted " + itoa(lines) + " lines"
+	if lines < FoldLines {
+		what = "Pasted " + itoa(v.cursor-from) + " characters"
+	}
+	taken := func(label string) bool {
+		return slices.ContainsFunc(v.folds, func(f fold) bool { return f.label == label })
+	}
+	label := "[" + what + "]"
+	for n := 2; taken(label); n++ {
+		label = "[" + what + ", no. " + itoa(n) + "]"
+	}
+	at := 0
+	for at < len(v.folds) && v.folds[at].from < from {
+		at++
+	}
+	v.folds = slices.Insert(v.folds, at, fold{from, v.cursor, label})
+	v.touch()
 }
 
 func (v *View) insert(s string, lineBreaks bool) {
 	s = strings.Map(func(r rune) rune {
 		if lineBreaks && r == '\n' {
 			return r
+		}
+		if lineBreaks && r == '\t' {
+			return r // pasted code goes out as it came
 		}
 		if r == '\n' || r == '\t' {
 			return ' '
@@ -257,28 +363,70 @@ func (v *View) insert(s string, lineBreaks bool) {
 		return
 	}
 	r := []rune(s)
-	v.input = append(v.input[:v.cursor], append(r, v.input[v.cursor:]...)...)
+	v.input = slices.Insert(v.input, v.cursor, r...)
+	for i := range v.folds {
+		if v.folds[i].from >= v.cursor {
+			v.folds[i].from += len(r)
+			v.folds[i].to += len(r)
+		}
+	}
 	v.cursor += len(r)
 	v.touch()
 }
 
-func (v *View) Backspace() {
-	if v.cursor > 0 {
-		v.input = append(v.input[:v.cursor-1], v.input[v.cursor:]...)
-		v.cursor--
-		v.touch()
+// cut takes the runes from from up to to out and leaves the caret there. A fold
+// that loses only a part of its text is painted in full from then on.
+func (v *View) cut(from, to int) {
+	v.input = slices.Delete(v.input, from, to)
+	v.folds = slices.DeleteFunc(v.folds, func(f fold) bool { return f.from < to && f.to > from })
+	for i := range v.folds {
+		if v.folds[i].from >= to {
+			v.folds[i].from -= to - from
+			v.folds[i].to -= to - from
+		}
 	}
+	v.cursor = from
+	v.touch()
+}
+
+// Backspace and Delete take a folded paste out as one piece.
+func (v *View) Backspace() {
+	if v.cursor == 0 {
+		return
+	}
+	from := v.cursor - 1
+	for _, f := range v.folds {
+		if f.to == v.cursor {
+			from = f.from
+		}
+	}
+	v.cut(from, v.cursor)
 }
 
 func (v *View) Delete() {
-	if v.cursor < len(v.input) {
-		v.input = append(v.input[:v.cursor], v.input[v.cursor+1:]...)
-		v.touch()
+	if v.cursor == len(v.input) {
+		return
 	}
+	to := v.cursor + 1
+	for _, f := range v.folds {
+		if f.from == v.cursor {
+			to = f.to
+		}
+	}
+	v.cut(v.cursor, to)
 }
 
+// Move moves the caret, over a folded paste in one step.
 func (v *View) Move(delta int) {
 	c := min(len(v.input), max(0, v.cursor+delta))
+	for _, f := range v.folds {
+		if c > f.from && c < f.to {
+			if c = f.from; delta > 0 {
+				c = f.to
+			}
+			break
+		}
+	}
 	if c != v.cursor {
 		v.cursor = c
 		v.touch()
@@ -291,7 +439,7 @@ func (v *View) End()  { v.Move(len(v.input) - v.cursor) }
 // Clear empties the composer.
 func (v *View) Clear() {
 	if len(v.input) > 0 {
-		v.input, v.cursor = nil, 0
+		v.input, v.folds, v.cursor = nil, nil, 0
 		v.touch()
 	}
 }
@@ -359,14 +507,21 @@ func (v *View) Render(width, height int, st Style) (lines []string, cursorRow, c
 
 func (v *View) headerLine(width int, st Style) string {
 	g := st.glyphs()
-	parts := []string{apply(st.Title, "MARSHAL")}
+	name := "MARSHAL"
+	if v.header.Name != "" {
+		name = clean(v.header.Name)
+	}
+	parts := []string{apply(st.Title, name)}
+	if v.header.Titled {
+		name, parts = "", []string{""}
+	}
 	var meta []string
 	for _, s := range []string{v.header.Provider, v.header.Role, v.header.State} {
 		if s = clean(s); s != "" {
 			meta = append(meta, s)
 		}
 	}
-	text := "MARSHAL"
+	text := name
 	if len(meta) > 0 {
 		m := strings.Join(meta, " "+g.sep+" ")
 		parts = append(parts, apply(st.Dim, m))
@@ -406,6 +561,9 @@ func (v *View) transcript(width int, st Style, g glyphs) []string {
 					out = append(out, "")
 				}
 				name := string(speaker)
+				if speaker == Marshal && v.header.Name != "" {
+					name = clean(v.header.Name)
+				}
 				label := apply(st.You, name)
 				if speaker == Marshal {
 					label = apply(st.Marshal, name)
@@ -431,7 +589,7 @@ func (v *View) transcript(width int, st Style, g glyphs) []string {
 			if i > 0 && v.entries[i-1].Role == Marshal && e.Role == Marshal && v.entries[i-1].MessageID != e.MessageID {
 				out = append(out, "")
 			}
-			for _, l := range wrap(clean(e.Text), width-2) {
+			for _, l := range wrap(apply(st.Mask, clean(e.Text)), width-2) {
 				out = append(out, "  "+l)
 			}
 		case Tool:
@@ -485,21 +643,45 @@ func (v *View) composerLine(width int, st Style, g glyphs) (string, int) {
 	avail := max(1, width-pw-1)
 	// Keep the cursor in view: show the tail that ends at the cursor when
 	// the line is longer than the row.
-	paint := v.input
-	if strings.ContainsRune(string(paint), '\n') {
-		marker := '|'
-		if st.Unicode {
-			marker = '↵'
-		}
-		paint = []rune(strings.ReplaceAll(string(paint), "\n", string(marker)))
+	paint, caret := v.folded()
+	marker := '|'
+	if st.Unicode {
+		marker = '↵'
 	}
-	start := 0
-	for uniseg.StringWidth(string(paint[start:v.cursor])) > avail {
-		start++
+	for i, r := range paint {
+		switch r {
+		case '\n':
+			paint[i] = marker
+		case '\t':
+			paint[i] = ' '
+		}
+	}
+	start := caret
+	for start > 0 && uniseg.StringWidth(string(paint[start-1:caret])) <= avail {
+		start--
 	}
 	visible := string(paint[start:])
-	col := pw + 1 + uniseg.StringWidth(string(paint[start:v.cursor]))
+	col := pw + 1 + uniseg.StringWidth(string(paint[start:caret]))
 	return apply(st.Accent, prefix) + fit(visible, width-pw), col
+}
+
+// folded is the input as it is painted, and the caret's place in it.
+func (v *View) folded() (paint []rune, caret int) {
+	at := 0
+	add := func(to int) {
+		if v.cursor >= at && v.cursor <= to {
+			caret = len(paint) + v.cursor - at
+		}
+		paint = append(paint, v.input[at:to]...)
+		at = to
+	}
+	for _, f := range v.folds {
+		add(f.from)
+		paint = append(paint, []rune(f.label)...)
+		at = f.to
+	}
+	add(len(v.input))
+	return paint, caret
 }
 
 var ansi = regexp.MustCompile(`\x1b\[[0-?]*[ -/]*[@-~]|\x1b\][^\x07\x1b]*(\x07|\x1b\\)?|\x1b[@-_]?`)

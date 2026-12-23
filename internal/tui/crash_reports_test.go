@@ -130,7 +130,9 @@ func TestCrashAskAnswers(t *testing.T) {
 			w.workDir = rec.ProjectRoot
 			defer w.Close()
 			waitForCrashReport(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
-			w.chooseCrashReports(context.Background(), tc.choice)
+			ctx, cancel := context.WithCancel(t.Context())
+			w.chooseCrashReports(ctx, tc.choice)
+			cancel() // as at the end of a command from an attached window
 			if w.crashAskNow() != "" {
 				t.Fatal("the question stayed on the line")
 			}
@@ -198,5 +200,25 @@ func TestCrashCardAnswerNever(t *testing.T) {
 	waitForCrashReport(t, "never", func() bool { return sender.Consent() == settingscatalog.CrashReportsNever })
 	if d, ok := w.v2DecisionNow(time.Now()); ok && d.kind == decisionCrash {
 		t.Fatalf("asked again: %+v", d)
+	}
+}
+
+// A look at the saved failures while the answer is being saved does not bring the
+// answered question back.
+func TestCrashQuestionStaysAnsweredWhileItIsSaved(t *testing.T) {
+	_, sender, rec := crashTUIFixture(t)
+	w := emptyBoardWorkspace(t)
+	w.workDir = rec.ProjectRoot
+	defer w.Close()
+	w.crashAsk.once.Do(func() {})
+	w.crashAsk.answers = 1
+	w.readCrashQuestion(sender)
+	if w.crashAskNow() != "" {
+		t.Fatal("the question came back before the answer was saved")
+	}
+	w.crashAsk.answers = 2
+	w.readCrashQuestion(sender)
+	if w.crashAskNow() != rec.ID {
+		t.Fatal("a question that is still open is not asked")
 	}
 }

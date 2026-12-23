@@ -13,15 +13,33 @@ const secretAssignmentNames = `api[_-]?key|secret|token|db_password|password|pas
 
 // Prefer a complete quoted value. Keep the unquoted form for logs that cut off
 // a value or leave off its closing quote.
-const secretAssignmentValue = `("(?:[^"\\\r\n]|\\[^\r\n])+"|'[^'\r\n]+'|["']?[^"'\s]+)`
+// A quoted value inside JSON has escaped quotes.
+const secretAssignmentValue = `(\\+"(?:[^"\\\r\n]|\\[^"\r\n])+\\+"|"(?:[^"\\\r\n]|\\[^\r\n])+"|'[^'\r\n]+'|["']?[^"'\s]+)`
 
 // Terminal borders can also arrive JSON-escaped in memory metadata.
 const boardBorder = `(?:[ \t│┃║|]|\\t|(?:\x1b|\\u001[bB])\[[0-9;]*m)*`
 
+// The words of a curl command line before its user option. Outside quotes a
+// command ends at ; | & or a line end without a backslash. A word that is
+// neither an option nor an option's value has to look like an address, so that
+// a sentence about curl is not taken for a command. The second word of Marker
+// is allowed too, so that a later user option of the same command is found.
+const (
+	shellGap    = `(?:[ \t]|\\\r?\n)+`
+	shellQuoted = `(?:\\"[^"\r\n]*?\\"|"(?:[^"\\]|\\[\s\S])*"|'[^']*')`
+	shellUnit   = `(?:` + shellQuoted + `|[^\s;|&"'\\]|\\[^\r\n])`
+	curlOption  = `-` + shellUnit + `*(?:` + shellGap + `(?:` + shellQuoted + `|[^\s;|&"'\\-]|\\[^\r\n])` + shellUnit + `*)?`
+	curlAddress = `(?:localhost|secret\]|(?:[^\s;|&"'\\./:$-][^\s;|&"'\\./:$]*)?(?:` + shellQuoted + `|[./:$])` + shellUnit + `*)`
+	curlBefore  = `\bcurl(?:` + shellGap + `(?:` + curlOption + `|` + curlAddress + `))*?` + shellGap
+	// Flags without a value can stand before u in one word, as in -sSu.
+	curlUser     = `(?:-[#0-9BGIJLMNORSZafgijklnpqsv]*u(?:` + shellGap + `)?|--user(?:` + shellGap + `|=))`
+	curlUserPair = `(?:\\"[^"\r\n]*:[^"\r\n]*?\\"|"(?:[^"\\\r\n]|\\.)*:(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*:[^'\r\n]*'|[^\s:'";|&]*:(?:` + shellQuoted + `|[^\s;|&])[^\s;|&]*)`
+)
+
 var (
 	// Match curl's user option, not unrelated uses of -u. Keep the command
 	// and its options, and remove the entire pair, including quoted spaces.
-	curlUserPattern = regexp.MustCompile(`(\bcurl(?:[ \t]+-[^\s;|&]+)*?[ \t]+(?:-u[ \t]*|--user(?:[ \t]+|=)))(?:"(?:[^"\\\r\n]|\\.)*:(?:[^"\\\r\n]|\\.)*"|'[^'\r\n]*:[^'\r\n]*'|[^\s:'";|&]*:[^\s;|&]+)`)
+	curlUserPattern = regexp.MustCompile(`(` + curlBefore + curlUser + `)` + curlUserPair)
 
 	// Redact before wrapping or truncating. Also handle pasted terminal
 	// output with hard line breaks and incomplete loopback credentials.
@@ -51,7 +69,9 @@ var (
 	// observed "password=hunter2" reaching the store unredacted. One character
 	// is enough to match, while an empty value is left alone so ordinary prose
 	// such as "token: " is not mangled.
-	keyPattern        = regexp.MustCompile(`(?i)(?:^|[^a-zA-Z0-9_-])(` + secretAssignmentNames + `)\s*[:=]\s*` + secretAssignmentValue)
+	keyPattern = regexp.MustCompile(`(?i)(?:^|[^a-zA-Z0-9_-])(` + secretAssignmentNames + `)\s*[:=]\s*` + secretAssignmentValue)
+	// DB_PASSWORD is also a quoted name in JSON, and the end of a longer name.
+	dbPasswordPattern = regexp.MustCompile(`(?i)([a-z0-9_]*db_password)\\*["']?\s*[:=]\s*` + secretAssignmentValue)
 	keyNamePattern    = regexp.MustCompile(`(?i)^(?:` + secretAssignmentNames + `)$`)
 	genericKeyPattern = regexp.MustCompile(`(?i)\b((?:[a-zA-Z0-9]+[_-])*(?:secret|token|key|credential|passwd|password|auth)(?:[_-][a-zA-Z0-9]+)*)\s*[:=]\s*["']?([a-zA-Z0-9_\-\.\/+=]{16,})["']?`)
 )
@@ -142,7 +162,7 @@ func detectSecret(input string, assignments bool) string {
 	if hasSecretAssignment(passwordPattern, input) {
 		return "explicit secret/password assignment"
 	}
-	if hasSecretAssignment(keyPattern, input) {
+	if hasSecretAssignment(keyPattern, input) || hasSecretAssignment(dbPasswordPattern, input) {
 		return "explicit secret/key assignment"
 	}
 	if matches := genericKeyPattern.FindAllStringSubmatch(input, -1); len(matches) > 0 {
@@ -251,9 +271,22 @@ func isBearerToken(match string) bool {
 	return len(token) >= 8
 }
 
+// redactCurlUsers masks every user option of a curl command, also when one
+// command has several of them.
+func redactCurlUsers(input string) string {
+	for range 8 {
+		masked := curlUserPattern.ReplaceAllString(input, "${1}"+Marker)
+		if masked == input {
+			break
+		}
+		input = masked
+	}
+	return input
+}
+
 // RedactContent scrubs sensitive tokens, keys, and patterns from text before rendering in TUI.
 func RedactContent(input string, knownSecrets []string) string {
-	input = curlUserPattern.ReplaceAllString(input, "${1}"+Marker)
+	input = redactCurlUsers(input)
 	input = RedactBoardLinks(input)
 	if len(knownSecrets) > 0 {
 		b := auth.RedactSecrets([]byte(input), knownSecrets)
@@ -278,6 +311,9 @@ func RedactContent(input string, knownSecrets []string) string {
 		prefix := m[:strings.Index(strings.ToLower(m), strings.ToLower(parts[1]))]
 		return prefix + parts[1] + ": [REDACTED]"
 	})
+	// The name's own group ends where the value was: what keyPattern masked is
+	// matched here again and stays the same.
+	input = dbPasswordPattern.ReplaceAllString(input, "${1}: [REDACTED]")
 
 	return input
 }
@@ -337,11 +373,63 @@ const Marker = "[REDACTED secret]"
 // key/value assignment keeps its key and loses its value. Text a detector
 // still recognizes afterwards is redacted further by the caller, line by line;
 // see security.Firewall.Redact.
-func RedactAll(input string) string {
-	input = curlUserPattern.ReplaceAllString(input, "${1}"+Marker)
+func RedactAll(input string) string { return redactAll(input, &wordScan{}) }
+
+// wordScan answers whether a text can hold a match of a pattern at all, from
+// words without which the pattern cannot match. That is much faster than the
+// pattern and changes no result.
+type wordScan struct {
+	always bool // take every pattern as possible
+	text   string
+	lower  string
+}
+
+func (w *wordScan) any(text string, words ...string) bool {
+	// These two letters match s and k in a pattern that ignores case.
+	if w.always || strings.ContainsAny(text, "\u017f\u212a") {
+		return true
+	}
+	if text != w.text || w.lower == "" {
+		w.text, w.lower = text, strings.ToLower(text)
+	}
+	for _, word := range words {
+		if strings.Contains(w.lower, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// secretPatterns are the patterns that are replaced as a whole, with words of
+// which each match contains at least one, in small letters.
+var secretPatterns = []struct {
+	pattern *regexp.Regexp
+	words   []string
+}{
+	{netrcPattern, []string{"password"}},
+	{credentialFilePattern, []string{"aws_access_key_id", "aws_secret_access_key", "auth_token:", "://"}},
+	{skPattern, []string{"sk-"}},
+	{githubTokenPattern, []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"}},
+	{awsKeyPattern, []string{"akia", "abia", "acca", "asia"}},
+	{slackTokenPattern, []string{"xox"}},
+	{googleApiKeyPattern, []string{"aiza"}},
+	{dbConnStringPattern, []string{"://"}},
+	{jwtPattern, []string{"eyj"}},
+	{sessionCookiePattern, []string{"cookie"}},
+	{oauthTokenPattern, []string{"ya29."}},
+}
+
+func redactAll(input string, scan *wordScan) string {
+	if scan.any(input, "curl") {
+		input = redactCurlUsers(input)
+	}
 	input = RedactBoardLinks(input)
 	input = redactPrivateKeyBlocks(input, Marker)
-	for _, p := range []*regexp.Regexp{netrcPattern, credentialFilePattern, skPattern, githubTokenPattern, awsKeyPattern, slackTokenPattern, googleApiKeyPattern, dbConnStringPattern, jwtPattern, sessionCookiePattern, oauthTokenPattern} {
+	for _, secret := range secretPatterns {
+		p := secret.pattern
+		if !scan.any(input, secret.words...) {
+			continue
+		}
 		input = p.ReplaceAllStringFunc(input, func(m string) string {
 			// netrc's "password <value>" must not take a marker as its value.
 			if p == netrcPattern && strings.HasPrefix(m[strings.LastIndexAny(m, " \t\r\n")+1:], "[REDACTED") {
@@ -350,19 +438,26 @@ func RedactAll(input string) string {
 			return Marker
 		})
 	}
-	input = authorizationPattern.ReplaceAllStringFunc(input, func(m string) string {
-		if detectSecret(m, false) == "" {
-			return m
-		}
-		return Marker
-	})
-	input = bearerPattern.ReplaceAllStringFunc(input, func(m string) string {
-		if isBearerToken(m) {
+	if scan.any(input, "authorization") {
+		input = authorizationPattern.ReplaceAllStringFunc(input, func(m string) string {
+			if detectSecret(m, false) == "" {
+				return m
+			}
 			return Marker
+		})
+	}
+	if scan.any(input, "bearer") {
+		input = bearerPattern.ReplaceAllStringFunc(input, func(m string) string {
+			if isBearerToken(m) {
+				return Marker
+			}
+			return m
+		})
+	}
+	assignment := func(p *regexp.Regexp, value int, keep func([]string) bool, words ...string) {
+		if !scan.any(input, words...) {
+			return
 		}
-		return m
-	})
-	assignment := func(p *regexp.Regexp, value int, keep func([]string) bool) {
 		input = p.ReplaceAllStringFunc(input, func(m string) string {
 			idx := p.FindStringSubmatchIndex(m)
 			// A value that starts like Marker is a marker already placed: matching
@@ -376,9 +471,11 @@ func RedactAll(input string) string {
 			return head + " " + Marker
 		})
 	}
-	assignment(passwordPattern, 1, nil)
-	assignment(keyPattern, 2, nil)
-	assignment(genericKeyPattern, 2, func(m []string) bool { return len(m) < 3 || isIdentifierName(m[1]) || !isHighEntropyToken(m[2]) })
+	assignment(passwordPattern, 1, nil, "password", "passwd")
+	assignment(keyPattern, 2, nil, "key", "secret", "token", "password", "passwd", "authorization", "credential")
+	assignment(dbPasswordPattern, 2, nil, "db_password")
+	assignment(genericKeyPattern, 2, func(m []string) bool { return len(m) < 3 || isIdentifierName(m[1]) || !isHighEntropyToken(m[2]) },
+		"secret", "token", "key", "credential", "passwd", "password", "auth")
 	return input
 }
 
@@ -436,6 +533,29 @@ func redactPrivateKeyBlocks(input, replacement string) string {
 	}
 	out.WriteString(input[pos:])
 	return out.String()
+}
+
+// privateKeyLine is a line that only the body of a key has.
+var privateKeyLine = regexp.MustCompile(`(?m)^[ \t]*[A-Za-z0-9+/=]{40,}[ \t]*\r?$`)
+
+// OpenPrivateKey reports whether text ends inside a private-key block, so that
+// what follows can belong to it. body says that lines of a key are there and not
+// only the words of its BEGIN line, which prose can have too.
+func OpenPrivateKey(text string) (open, body bool) {
+	begins := privateKeyPattern.FindAllStringIndex(text, -1)
+	if len(begins) == 0 {
+		return false, false
+	}
+	rest := text[begins[len(begins)-1][1]:]
+	if privateKeyEndPattern.MatchString(rest) {
+		return false, false
+	}
+	for i := range len(rest) {
+		if !isPrivateKeyText(rest[i]) {
+			return false, false
+		}
+	}
+	return true, privateKeyLine.MatchString(rest)
 }
 
 // StripDiagnosticControls removes invisible formatting and terminal controls

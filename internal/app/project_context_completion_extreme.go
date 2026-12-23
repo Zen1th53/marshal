@@ -78,7 +78,7 @@ func (s *VerificationService) commitRequiredContextCompletionProof(ctx context.C
 	if proof.receipt.Outcome != "COMPATIBLE" || !proof.capture.consumed || proof.capture.priorSession != "" || !requiredVerifierKnownIdentity(proof.capture.session) || !requiredVerifierKnownIdentity(proof.capture.observedModel) || proof.capture.preparation.receipt.ID != proof.receipt.ParentReceiptID || proof.capture.preparation.receipt.Binding != proof.receipt.Binding || proof.target.receipt.ID != proof.receipt.ParentReceiptID || !reflect.DeepEqual(proof.target.session, session) {
 		return zero, fmt.Errorf("completion live capture: %w", projectcontext.Changed("project_context_completion_extreme.go:91"))
 	}
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, "")
 	if err != nil || principal.ID != proof.receipt.Binding.Principal {
 		return zero, projectcontext.Changed("project_context_completion_extreme.go:95")
 	}

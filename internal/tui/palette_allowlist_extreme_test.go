@@ -19,7 +19,10 @@ var shippedPaletteAllowList = []string{
 	// v0.9.4 ("One screen, few keys"): every view, overlay and inspector is
 	// in Ctrl+K; the core Home keys come first.
 	"view.board", "view.host", "view.memory", "view.providers", "view.plan", "view.architecture",
-	"view.verify", "view.security", "view.classic", "view.from-classic", "view.worker", "view.split", "view.focus", "view.chat-native", "view.chat-tmux",
+	"view.verify", "view.security",
+	// The way back to the Console, which had no row.
+	"view.console",
+	"view.classic", "view.from-classic",
 	"home.chat", "home.web", "marshal.say", "workers.stop", "home.quit", "task.retry", "home.decide", "home.run", "home.inbox", "home.ready", "board.close", "task.diff", "architecture.browse",
 	"memory.decide", "memory.scroll", "providers.verify", "providers.route", "arch.open",
 	"marshal.pick", "marshal.chat", "command.line", "palette", "help", "interrupt",
@@ -29,9 +32,9 @@ var shippedPaletteAllowList = []string{
 }
 
 // shippedPaletteRunRows are the families of rows a run adds to the live
-// palette since v0.9.4: one inspector and one model change per task, and one
-// row per worker pane.
-var shippedPaletteRunRows = []string{"task.details/", "task.model/", "worker.pane/"}
+// palette since v0.9.4: one inspector and one model change per task, one
+// row per worker pane, and the steps a Manual task may take now.
+var shippedPaletteRunRows = []string{"task.details/", "task.model/", "worker.pane/", "manual.build/", "manual.review/", "manual.merge/", "manual.return/"}
 
 func TestShippedPaletteAllowList(t *testing.T) {
 	check := func(name string, actions []PaletteAction) {

@@ -32,6 +32,7 @@ type Sampler struct {
 	gpuLast []GPUSample
 
 	platform platformSampler
+	sensors  sensorState
 }
 
 // NewSampler creates a Sampler configured with system defaults.
@@ -84,6 +85,9 @@ func (s *Sampler) Read(ctx context.Context) (Sample, error) {
 	s.readPressure(procRoot, &sample)
 	// 7. Disk statfs
 	s.readDiskMounts(&sample)
+
+	// 7b. More sensors, for the record only: they never change the sample
+	s.readSensors(ctx, procRoot, sysRoot, &sample)
 
 	if procRoot == "/proc" && sysRoot == "/sys" && s.platform.read(ctx, &sample) {
 		return sample, nil

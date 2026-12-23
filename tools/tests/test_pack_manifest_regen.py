@@ -33,6 +33,10 @@ class PackManifestRegenTests(unittest.TestCase):
             script = root / "tools" / "regen_pack_manifest.sh"
             shutil.copy2(ROOT / "tools" / script.name, script)
             subprocess.run(["git", "init", "-q"], cwd=root, check=True)
+            # A commit of this many files starts Git's maintenance in the
+            # background. It would still write while the folder is deleted.
+            for key, value in (("maintenance.auto", "false"), ("gc.auto", "0")):
+                subprocess.run(["git", "config", key, value], cwd=root, check=True)
             subprocess.run(["git", "add", "."], cwd=root, check=True)
             subprocess.run(
                 ["git", "-c", "user.name=Manifest Test", "-c",

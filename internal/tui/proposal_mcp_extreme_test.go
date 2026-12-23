@@ -6,23 +6,28 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/proposalmcp"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/proposalmcp"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
+// bindWorkspaceMCP opens a Marshal chat with a live launch in w, of the
+// provider of the chat it replaces.
 func bindWorkspaceMCP(t *testing.T, w *Workspace) proposalmcp.Config {
 	t.Helper()
-	provider := "codex"
-	if a := w.tmuxActiveWins["marshal-chat"]; a != nil && a.provider != "" {
-		provider = a.provider
+	provider, session := "codex", "native-session"
+	w.chat.mu.Lock()
+	if w.chat.tr != nil {
+		provider, session = w.chat.provider, w.chat.tr.SessionID()
 	}
+	w.chat.mu.Unlock()
 	_, env, dir, err := w.prepareProposalMCP(t.Context(), provider, w.runtime.ProjectRoot(), nil, nil, nil)
 	if err != nil {
 		t.Fatal(err)
@@ -37,15 +42,7 @@ func bindWorkspaceMCP(t *testing.T, w *Workspace) proposalmcp.Config {
 	if err != nil {
 		t.Fatal(err)
 	}
-	a := w.tmuxActiveWins["marshal-chat"]
-	if a == nil {
-		a = &activeTmuxAgent{id: "marshal-chat", provider: provider, paneID: "%42", sessionID: "native-session"}
-		w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": a}
-	}
-	a.role = "marshal-chat"
-	a.state = "working"
-	a.briefingDir = dir
-	w.activateProposalMCP(a)
+	openChat(t, w, provider, session, dir)
 	t.Cleanup(dir.remove)
 	return cfg
 }
@@ -134,7 +131,7 @@ func TestLiveMCPRevocationStaleRecoveryAndQueueIsolation(t *testing.T) {
 	}
 }
 func TestLiveMCPDecisionAcceptanceAndApplicationSeparate(t *testing.T) {
-	marshalDecidesWork(t)
+	marshalDecidesReads(t)
 	w, l, cfg := liveMCPFixture(t)
 	req := permission.Request{Kind: "read", Object: t.TempDir(), Scope: "session", Reason: "inspect"}
 	w.permissions.build.pending = map[string]*buildPendingDecision{"pending-decision": {request: req, provider: "codex", launchID: l.id, deadline: time.Now().Add(time.Minute)}}
@@ -167,9 +164,7 @@ func TestLiveMCPStrictArgumentsSessionAndUntrustedSources(t *testing.T) {
 			t.Fatalf("accepted %s", raw)
 		}
 	}
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"].sessionID = "foreign-session"
-	w.tmuxMu.Unlock()
+	openedChat(t, w).setSession("foreign-session")
 	if _, err := proposalmcp.Call(t.Context(), cfg, "submit", json.RawMessage(`{"submission_id":"x","proposal":{"action":"intake","language":"uz"}}`)); err == nil {
 		t.Fatal("foreign native session accepted")
 	}
@@ -309,9 +304,7 @@ func TestLiveMCPNativeProviderExplicitChildEnvironmentBinding(t *testing.T) {
 			if cfg.ProjectRoot != w.runtime.ProjectRoot() || cfg.ProjectID != w.projectID {
 				t.Fatal("launch config lost canonical scope")
 			}
-			a := &activeTmuxAgent{id: "marshal-chat", role: "marshal-chat", provider: provider, paneID: "%42", sessionID: "native-session", state: "working", briefingDir: dir}
-			w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": a}
-			w.activateProposalMCP(a)
+			openChat(t, w, provider, "native-session", dir)
 			t.Setenv("MARSHAL_PROPOSAL_MCP_CONFIG", "")
 			child := memoryChildWithConfigPath(t, w.runtime.ProjectRoot(), path)
 			r := decodeMemoryReceipt(t, child.call(t, "memory_remember", map[string]string{"submission_id": "explicit-env", "title": "bound native knowledge", "body": "Exact per-launch config reaches the filtered MCP child"}, true))
@@ -335,8 +328,7 @@ func TestLiveMCPNativeProviderExplicitChildEnvironmentBinding(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			a.briefingDir = newDir
-			w.activateProposalMCP(a)
+			openChat(t, w, provider, "native-session", newDir)
 			if newer.Endpoint == old.Endpoint {
 				t.Fatal("replacement silently reused source lease")
 			}

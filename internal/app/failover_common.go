@@ -19,6 +19,8 @@ type providerDispatch struct {
 	modelErr error
 	choice   *marshal.WorkerChoice
 	commit   func(int64) (int64, error)
+	// spent is the model this provider would run if it had limit left.
+	spent string
 }
 
 // admitProviderDispatch records a provider change immediately for ordinary dispatch.
@@ -43,7 +45,8 @@ func modelLimited(provider, modelName string, now time.Time) bool {
 
 var (
 	rxRetryAfter = regexp.MustCompile(`(?i)retry[- ]after[:\s]+(\d+)(?:s)?\b`)
-	rxResetsIn   = regexp.MustCompile(`(?i)(?:resets?\s+in|retry[- ]after)[:\s]+(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)\b`)
+	rxResetsIn   = regexp.MustCompile(`(?i)(?:resets?\s+in|retry[- ]after|try\s+again\s+in)[:\s]+(?:about\s+)?(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)\b`)
+	rxResetsMore = regexp.MustCompile(`(?i)^[\s,]*(?:and\s+)?(\d+)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|d)\b`)
 	rxResetsAt   = regexp.MustCompile(`(?i)resets?\s+at\s+([0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}(?:\.[0-9]+)?(?:Z|[+-][0-9]{2}:[0-9]{2}))`)
 )
 
@@ -55,6 +58,14 @@ type providerLimitError struct {
 }
 
 func (e *providerLimitError) Unwrap() error { return e.error }
+
+// workerStalledText begins the reason of a worker that hung. It is moved like a
+// limited one, but it reached no limit.
+const workerStalledText = "worker stalled: no output or worktree change for "
+
+func workerStalled(reason string) bool {
+	return strings.HasPrefix(strings.ToLower(reason), workerStalledText)
+}
 
 // classifyProviderLimit inspects worker execution error and output to determine
 // if the run ended on a provider usage or rate limit, extracting the reason and cooldown.
@@ -69,10 +80,10 @@ func classifyProviderLimitAt(err error, handin marshal.HandIn, h *driver.Handle,
 		return false, "", 0
 	}
 	lower := strings.ToLower(fullText)
-	if failed && providerLimitFallback && strings.Contains(lower, "worker stalled: no output or worktree change for ") {
+	if failed && providerLimitFallback && strings.Contains(lower, workerStalledText) {
 		maskedText, _ := workerFailureTextFrom(err, handin, h, false)
 		for _, line := range strings.Split(maskedText, "\n") {
-			if i := strings.Index(strings.ToLower(line), "worker stalled: no output or worktree change for "); i >= 0 {
+			if i := strings.Index(strings.ToLower(line), workerStalledText); i >= 0 {
 				return true, redactWorkerDiagnostic(strings.TrimSpace(line[i:])), 0
 			}
 		}
@@ -135,7 +146,9 @@ func parseCooldown(text string, now time.Time) time.Duration {
 
 // parseCooldownFound reads a provider's reset time from its message:
 // "Resets in 103h", "Retry-After: 120", "resets at <RFC3339>", "reset at
-// 5:03 AM" (next such local clock time) and "today's free messages" (next
+// 5:03 AM" or "resets 3pm" (next such clock time, local unless it names a zone),
+// "try again in 2 hours", "try again after 2026-10-30 05:03" and "today's free
+// messages" without a time (next
 // local midnight). It reports false and the default when none is named.
 func parseCooldownFound(text string, now time.Time) (time.Duration, bool) {
 	d, ok := parseCooldownText(text, now)
@@ -152,6 +165,9 @@ func parseCooldownText(text string, now time.Time) (time.Duration, bool) {
 		if d, ok := parseCompoundResetsIn(text); ok {
 			return d, true
 		}
+	}
+	if d, ok := parseTryAgainAfter(text, now); ok {
+		return d, true
 	}
 	if d, ok := parseClockReset(text, now); ok {
 		return d, true
@@ -192,15 +208,48 @@ func parseCompoundResetsIn(text string) (time.Duration, bool) {
 	return d, true
 }
 
+// rxTryAgainAfter matches a time with its date, e.g. "Try again after 2026-10-30
+// 05:03". It is local unless it names a zone.
+var rxTryAgainAfter = regexp.MustCompile(`(?i)\b(?:try\s+again|retry)\s+(?:after|at)[:\s]+(\d{4}-\d{2}-\d{2})[T ](\d{2}:\d{2})(:\d{2})?(?:\.\d+)?\s*(Z\b|UTC\b|GMT\b|[+-]\d{2}:?\d{2}\b)?`)
+
+func parseTryAgainAfter(text string, now time.Time) (time.Duration, bool) {
+	m := rxTryAgainAfter.FindStringSubmatch(text)
+	if m == nil {
+		return 0, false
+	}
+	seconds, zone, where := m[3], strings.ToUpper(strings.ReplaceAll(m[4], ":", "")), now.Location()
+	if seconds == "" {
+		seconds = ":00"
+	}
+	layout, value := "2006-01-02 15:04:05", m[1]+" "+m[2]+seconds
+	switch zone {
+	case "":
+	case "Z", "UTC", "GMT":
+		where = time.UTC
+	default:
+		layout, value = layout+"-0700", value+zone
+	}
+	at, err := time.ParseInLocation(layout, value, where)
+	if err != nil || !at.After(now) {
+		return 0, false
+	}
+	return at.Sub(now), true
+}
+
 var (
-	rxClockReset = regexp.MustCompile(`(?i)resets?\s+(?:at\s+)?(\d{1,2}):(\d{2})\s*(am|pm)?\b`)
+	rxClockReset = regexp.MustCompile(`(?i)resets?\s+(?:at\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\b(?:\s*\(([A-Za-z]+(?:/[A-Za-z_+-]+)*)\))?`)
 	rxToday      = regexp.MustCompile(`(?i)today'?s\s+(?:free\s+)?(?:messages|quota|limit)`)
 )
 
 func parseClockReset(text string, now time.Time) (time.Duration, bool) {
 	m := rxClockReset.FindStringSubmatch(text)
-	if len(m) < 4 {
-		return 0, false
+	if len(m) < 5 || m[2] == "" && m[3] == "" {
+		return 0, false // a number alone is no time of day
+	}
+	if m[4] != "" { // the time zone it is told in
+		if zone, err := time.LoadLocation(m[4]); err == nil {
+			now = now.In(zone)
+		}
 	}
 	hour, _ := strconv.Atoi(m[1])
 	minute, _ := strconv.Atoi(m[2])
@@ -228,16 +277,16 @@ func parseClockReset(text string, now time.Time) (time.Duration, bool) {
 func parseCooldownLegacy(text string, now time.Time) time.Duration {
 	if m := rxResetsIn.FindStringSubmatch(text); len(m) > 2 {
 		if val, err := strconv.Atoi(m[1]); err == nil && val > 0 {
-			switch strings.ToLower(m[2])[:1] {
-			case "s":
-				return safeCooldown(val, time.Second)
-			case "m":
-				return safeCooldown(val, time.Minute)
-			case "h":
-				return safeCooldown(val, time.Hour)
-			case "d":
-				return safeCooldown(val, 24*time.Hour)
+			wait := safeCooldown(val, cooldownUnit(m[2]))
+			// "2 hours 15 minutes" names one wait.
+			rest := text[rxResetsIn.FindStringIndex(text)[1]:]
+			for m = rxResetsMore.FindStringSubmatch(rest); m != nil && wait < 366*24*time.Hour; m = rxResetsMore.FindStringSubmatch(rest) {
+				if more, err := strconv.Atoi(m[1]); err == nil && more < 1000 {
+					wait += time.Duration(more) * cooldownUnit(m[2])
+				}
+				rest = rest[len(m[0]):]
 			}
+			return wait
 		}
 	}
 	if m := rxRetryAfter.FindStringSubmatch(text); len(m) > 1 {
@@ -253,6 +302,18 @@ func parseCooldownLegacy(text string, now time.Time) time.Duration {
 		}
 	}
 	return defaultCooldown
+}
+
+func cooldownUnit(name string) time.Duration {
+	switch strings.ToLower(name)[:1] {
+	case "s":
+		return time.Second
+	case "m":
+		return time.Minute
+	case "h":
+		return time.Hour
+	}
+	return 24 * time.Hour
 }
 
 func safeCooldown(n int, unit time.Duration) time.Duration {

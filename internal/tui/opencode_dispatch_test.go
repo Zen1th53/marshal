@@ -1,8 +1,9 @@
 package tui
 
 import (
-	"github.com/Zen1th53/marshal/internal/model"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 func TestGovernedOpenCodeDispatchRequiresMatchingDeveloper(t *testing.T) {

@@ -16,12 +16,10 @@ import (
 
 // Result lines for the Marshal chat. A task the owner ordered in the chat is
 // reported when it is built, fails or is merged: one short line per change of
-// state. Nothing here types into, or submits in, a chat pane:
-//   - the docked chat shows the line as a note in its own transcript, only
-//     while its input is empty;
-//   - the terminal (tmux) chat is never written to. The line is shown on the
-//     Board (Activity) and goes to the Board event feed, which the planner
-//     reads through marshal_status on its next turn.
+// state. Nothing here is sent to the Marshal as a message: the chat shows the
+// line as a note in its own transcript, only while its input is empty. The
+// line is also shown on the Board (Activity) and goes to the Board event feed,
+// which the planner reads through marshal_status on its next turn.
 
 const checkCheckoutNote = "It runs in a clean checkout of the hand-in; installed node_modules and vendor folders are reused when the lockfile matches, so an install step is needed only for a new lockfile."
 
@@ -31,7 +29,7 @@ const checkCheckoutNote = "It runs in a clean checkout of the hand-in; installed
 const manualChatCommandsNote = `Chat commands and results (this overrides any earlier line that says otherwise):
 - A task's check is stored as one runnable shell command line (Marshal runs it with sh -c, as written, when the task is handed in and again at merge). ` + checkCheckoutNote + ` When the owner gives a check in prose, write the command form for it (for example python3 -B app.py | grep -qx 5) and keep the owner's own words as the task's goal text. Prefer forms without |, ; and && (a worker cannot run those; a ; inside a quoted -c string counts too): python3 -B -m unittest, or python3 -B -c "assert __import__('calc').add(2, 3) == 5". The built line says whether the check ran: "your check passed", "check failed: <first line>" (never offered for merge) or "check not run: <reason>".
 - The owner can type /marshal commands (/marshal merge <task>, /marshal build <task>, /marshal return <task> <reason>, /marshal review <task>, /marshal check, /marshal close and the rest) in this chat: the line runs as the Board command. Never tell him to go to the Board to type one; tell him the command to type in this chat.
-- When a task the owner ordered in this chat is built, fails or is merged, MARSHAL posts one short result line itself: the docked chat shows it as a note in its transcript; the terminal chat shows it in the MARSHAL CHAT strip above the chat (the latest line, replaced by the next, gone when he types; tasks built and waiting are named together in one line, with one /marshal merge command per task since a merge takes one task), and the Board shows it in Activity. Nothing is typed into the chat. Tell him the line appears there, not in the chat's own text. Do not repeat it and do not tell him that results will not appear or that he must ask you. When he asks how a task went, call marshal_status or task_get and answer from it; marshal_status also hands you these lines.
+- When a task the owner ordered in this chat is built, fails or is merged, MARSHAL posts one short result line itself: the chat shows it as a note in its transcript, and the Board shows it in Activity. Nothing is typed into the chat. Tell him the line appears there, not in the chat's own text. Do not repeat it and do not tell him that results will not appear or that he must ask you. When he asks how a task went, call marshal_status or task_get and answer from it; marshal_status also hands you these lines.
 `
 
 // chatResultWait bounds how long a line waits for the owner to stop typing.
@@ -101,6 +99,8 @@ type chatResultState struct {
 	shownRun   string
 	shownTasks []chatShownTask
 	shownBuilt bool
+	// facts is what the lines shown in the conversation are about.
+	facts []chatResultFacts
 }
 
 // chatShownTask is one task the strip's line is true of, and what state of it.
@@ -408,7 +408,7 @@ func chatResultText(old chatSeen, t marshal.Task, othersOpen bool) string {
 	case marshal.Merged:
 		if old.state != marshal.Merged {
 			if othersOpen {
-				return fmt.Sprintf("Task %s is merged into the run; it reaches your branch when the run's last task is merged.", id)
+				return fmt.Sprintf("Task %s is merged into the run; "+reachesBranchLater, id)
 			}
 			return fmt.Sprintf("Task %s is merged.", id)
 		}
@@ -712,6 +712,7 @@ func (w *Workspace) postChatResult(line chatResultLine) bool {
 			w.chat.mu.Unlock()
 			return false
 		}
+		w.rememberChatResult(line.facts())
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: line.text})
 		w.chat.mu.Unlock()
 		w.requestRepaint()
@@ -724,6 +725,7 @@ func (w *Workspace) postChatResult(line chatResultLine) bool {
 		// the chat pane (its title), never into the CLI.
 		w.setChatResultFor(line)
 	}
+	w.noteHostResult(line)
 	if line.failed && !line.refused {
 		// Built and merged changes are already in the event feed
 		// (taskChangeFeed); the planner reads a failure there too.

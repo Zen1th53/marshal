@@ -32,7 +32,7 @@ func EngineBoundaryRefusal(provider, own, commands string) string {
 	// command's failure, not Codex's.
 	own = strings.ToLower(own)
 	if strings.Contains(own, "workspace routing discovery") || strings.Contains(own, "failed to lookup address information") {
-		return "Codex could not look up its server's address because the governed edition's boundary refuses the way it asks" + instead
+		return "Codex could not look up its server's address. Either this computer has no network connection now, or the governed edition's boundary refuses the way Codex asks" + instead
 	}
 	return ""
 }

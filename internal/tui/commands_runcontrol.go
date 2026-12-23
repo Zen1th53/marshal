@@ -12,7 +12,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/google/uuid"
 )
 
@@ -81,6 +83,8 @@ func waitingForMarshal(marshalOpen, held bool, executing func(string) bool) func
 	}
 }
 
+const runControlTries = 5
+
 // controlExecutionRuns applies Stop or Continue to the selected session
 // runs. Each mutation uses the current version through the operator boundary.
 func (h *CommandHandler) controlExecutionRuns(ctx context.Context, a *runtimeControlAuthority, targets []execution.ExecutionRun, operation string, state execution.RunState) error {
@@ -100,14 +104,13 @@ func (h *CommandHandler) controlExecutionRuns(ctx context.Context, a *runtimeCon
 	})
 	owner := a.localControl.Context(ctx)
 	var failures error
-	for _, target := range targets {
+	control := func(target execution.ExecutionRun) error {
 		current, err := service.Engine().GetRun(ctx, target.RunID)
 		if err != nil {
-			failures = errors.Join(failures, err)
-			continue
+			return err
 		}
 		if current.State != state || operation == "resume" && !current.StoppedByOperator {
-			continue
+			return nil
 		}
 		envelope := app.CommandEnvelope{
 			ProjectID: a.runtime.ProjectIdentity(), SessionID: a.sessionID, TargetID: "run:" + current.RunID,
@@ -119,8 +122,18 @@ func (h *CommandHandler) controlExecutionRuns(ctx context.Context, a *runtimeCon
 			_, err = runControlEach(owner, a.runtime, envelope, operation)
 		}
 		if err != nil {
-			failures = errors.Join(failures, fmt.Errorf("%s: %w", runControlName(target), err))
+			return fmt.Errorf("%s: %w", runControlName(target), err)
 		}
+		return nil
+	}
+	for _, target := range targets {
+		err := control(target)
+		// A part that saved in between has another version: it is read and
+		// asked again, so that a Stop does not leave it running.
+		for try := 1; try < runControlTries && (errors.Is(err, execution.ErrRunConflict) || errors.Is(err, model.ErrConflict)) && ctx.Err() == nil; try++ {
+			err = control(target)
+		}
+		failures = errors.Join(failures, err)
 	}
 	h.ws.noteRunControl(ctx)
 	return failures
@@ -168,7 +181,7 @@ func (h *CommandHandler) confirmRunCancel(ctx context.Context, args []string, se
 		return "", errors.New("Cancelling a run requires the owner")
 	}
 	const usage = "Type /cancel run:<id> to preview cancellation."
-	preview := h.cancelPreview.Swap(nil)
+	preview := h.asked(ctx).cancelPreview.Swap(nil)
 	if len(args) < 1 || len(args) > 2 || !strings.HasPrefix(args[0], "run:") {
 		return usage, nil
 	}
@@ -188,7 +201,7 @@ func (h *CommandHandler) confirmRunCancel(ctx context.Context, args []string, se
 			continue
 		}
 		if !confirm {
-			h.cancelPreview.Store(&runCancelPreview{id: args[0], version: run.Version, sequence: sequence})
+			h.asked(ctx).cancelPreview.Store(&runCancelPreview{id: args[0], version: run.Version, sequence: sequence})
 			return "Cancel " + args[0] + " and end its work? To confirm, type /cancel " + args[0] + " confirm.", nil
 		}
 		if run.Version != preview.version {
@@ -231,6 +244,7 @@ func (h *CommandHandler) controlWork(ctx context.Context, resume bool, revision 
 
 func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	w := h.ws
+	h.stops.Add(1) // before anything is listed: see app.WithStopCheck
 	w.disarmQuotaResume()
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -242,6 +256,7 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 
 	paused := w.runPausedNow(ctx, m, runID)
 	stopped := false // something was running and this call stopped it
+	step := w.marshalStepRunning()
 	a, runs, readErr := h.sessionRuns(ctx)
 	var failures error
 	// Fence new work before interrupting workers. Record only the runs that
@@ -263,6 +278,7 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 		failures = errors.Join(failures, readErr)
 	}
 
+	var reviews []string // of these tasks, ended here
 	hostRunning := false
 	if w.executionClient != nil && runID != "" {
 		snapshot, err := w.executionClient.Snapshot(ctx, control.MarshalExecution{ID: runID})
@@ -277,14 +293,17 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	}
 	if runID != "" && service != nil && (hostRunning || service.ActiveExecution(runID) != "") {
 		run, err := service.Snapshot(ctx, runID)
-		if err != nil {
-			failures = errors.Join(failures, err)
-		} else if run.State != marshal.AwaitingUser && run.State != marshal.Closed && run.CommandFence != "stop" {
-			if _, err := w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "stop"}); err != nil {
-				failures = errors.Join(failures, err)
-			} else {
+		if err == nil && run.State != marshal.AwaitingUser && run.State != marshal.Closed && run.CommandFence != "stop" {
+			if _, err = w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "stop"}); err == nil {
 				h.stoppedMarshal, stopped = runID, true
 			}
+		}
+		if err != nil {
+			failures = errors.Join(failures, err)
+		} else if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+			// The run is held now, so no other review starts in it.
+			reviews = service.StopReviews(runID)
+			stopped = stopped || len(reviews) != 0
 		}
 	} else if p := w.marshalPanel(); p != nil && p.RunID == runID && w.marshalStepRunning() && runCarriedOut(p.State) &&
 		p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
@@ -326,33 +345,118 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 			})
 		}
 	}
+	// The owner's check of a built task belongs to no step that ended above.
+	var checks []string
+	if w.stopsWorkers() {
+		checks = w.runtime.StopChecks()
+		stopped = stopped || len(checks) != 0
+	}
+	// Listed before anything below ends one, so the answer counts them.
+	workers := w.liveWorkers()
 	if w.executionClient == nil {
-		w.marshalStopFor(marshalStopByOwner)
+		stopped = w.marshalStopFor(marshalStopByOwner) != marshalNothingToStop || stopped
 	}
-	w.cancelGovernedDispatches()
-	w.tmuxMu.Lock()
-	var workers []*activeTmuxAgent
-	for _, agent := range w.tmuxActiveWins {
-		if agent != nil && agent.role != "marshal-chat" && !agent.operatorSession() {
-			workers = append(workers, agent)
-		}
-	}
-	w.tmuxMu.Unlock()
-	for _, worker := range workers {
-		failures = errors.Join(failures, w.stopAgent(worker))
-	}
-	if failures != nil {
+	stopped = w.cancelGovernedDispatches() || stopped
+	failures = errors.Join(failures, w.stopWorkers(ctx, workers))
+	waits, err := w.takeBackLimitWaits(ctx, service, runID)
+	stopped = stopped || len(waits) != 0
+	if failures = errors.Join(failures, err); failures != nil {
 		return "", failures
 	}
 	if paused && !stopped && len(workers) == 0 {
 		return alreadyPausedAnswer, nil
 	}
-	return "Stop requested. Worktrees, branches and hand-ins are kept.", nil
+	if paused && !stopped && !w.stopsWorkers() {
+		return "The run is already paused, but a worker still runs in the Marshal that hosts this project. Stop it there.", nil
+	}
+	if !stopped && !step && !hostRunning && len(workers) == 0 && w.stopsWorkers() {
+		return nothingRunsAnswer, nil
+	}
+	answer := "Stop requested. Worktrees, branches and hand-ins are kept."
+	if len(checks) != 0 {
+		answer += " Your check of " + strings.Join(checks, ", ") + " is stopped; it gave no result."
+	}
+	if len(reviews) != 0 {
+		answer += " The review of " + strings.Join(reviews, ", ") + " is stopped; it gave no result, and Continue has the work reviewed again."
+	}
+	if len(waits) != 0 {
+		answer += " Nothing starts by itself after the reset any more: the card of the " + strings.Join(waits, ", the ") + " asks you again."
+	}
+	return answer, nil
+}
+
+// liveWorker is one task worker whose process is proven to run now.
+type liveWorker struct {
+	app.NativeAgentRecord
+	owned bool // this process runs it
+}
+
+// liveWorkers lists the task workers of this project that run now: the ones
+// this process runs, then every recorded one whose exact process is still
+// there. A process ID used again by another program never matches.
+func (w *Workspace) liveWorkers() []liveWorker {
+	var out []liveWorker
+	for _, task := range w.workerTransport().Tasks() {
+		out = append(out, liveWorker{task.Record, true})
+	}
+	root := w.providerRoot()
+	if root == "" {
+		return out
+	}
+	// A record that cannot be read names no process that could be proven.
+	records, _ := app.WorkerAttempts(root)
+	for _, record := range records {
+		if record.Supervisor.PID <= 0 || record.Supervisor.Start == "" ||
+			slices.ContainsFunc(out, func(l liveWorker) bool { return l.Supervisor == record.Supervisor }) {
+			continue
+		}
+		if running, err := processgroup.RunningReference(record.Supervisor); err == nil && running {
+			out = append(out, liveWorker{record, false})
+		}
+	}
+	return out
+}
+
+// stopsWorkers reports whether this process may end the project's workers. A
+// terminal attached to another Marshal leaves them to that one.
+func (w *Workspace) stopsWorkers() bool {
+	return w.executionHost != nil || w.executionClient == nil && (w.runtime == nil || w.runtime.IsLifecycleOwner())
+}
+
+// stopWorkers ends the workers: one of this process through the transport that
+// runs it, which knows then that the owner stopped it, any other by its
+// recorded process, checked again right before the signal.
+func (w *Workspace) stopWorkers(ctx context.Context, workers []liveWorker) error {
+	if !w.stopsWorkers() {
+		return nil
+	}
+	var failures error
+	for _, worker := range workers {
+		if worker.owned {
+			if found, err := w.workerTransport().StopTask(ctx, worker.ID); found || err != nil {
+				failures = errors.Join(failures, err)
+				continue
+			}
+		}
+		if worker.Supervisor.PID <= 0 || worker.Supervisor.Start == "" {
+			continue
+		}
+		if running, err := processgroup.RunningReference(worker.Supervisor); err == nil && !running {
+			continue
+		}
+		if err := driver.StopRecovered(worker.Supervisor); err != nil {
+			failures = errors.Join(failures, fmt.Errorf("stop worker of %s: %w", worker.TaskID, err))
+		}
+	}
+	return failures
 }
 
 // alreadyPausedAnswer is Stop and Pause on a run that is paused with nothing
 // left to stop: it must not read as if this command had stopped something.
 const alreadyPausedAnswer = "The run is already paused. Nothing was running; worktrees, branches and hand-ins are kept."
+
+// nothingRunsAnswer is Stop and Pause when there was nothing to stop.
+const nothingRunsAnswer = "Nothing is running. Worktrees, branches and hand-ins are kept."
 
 // runPausedNow reports whether the run waits paused with no step of it
 // running, as Stop finds it before it does anything.
@@ -398,6 +502,8 @@ func checkFinalCheckPause(run marshal.Run) error {
 	return nil
 }
 
+const chooseSafetyAnswer = "Choose an answer on the safety decision card."
+
 type boardContinueKey struct{}
 
 type boardContinueTarget struct {
@@ -414,6 +520,9 @@ func (h *CommandHandler) continueBoardPause(ctx context.Context) (string, error,
 	now := time.Now()
 	changed := func() (string, error, bool) {
 		w.refreshOwnerCardSoon()
+		if z, ok := w.v2PauseNow(now); ok && z.card.Title != "" {
+			return "", fmt.Errorf("the Board changed; answer this card first: %s", z.card.Title), true
+		}
 		return "", errors.New("the Board changed; review the current From you action"), true
 	}
 	if d, ok := w.v2HomeDecisionNow(now); ok && (d.card.Resume || d.kind == decisionRequirements) {
@@ -433,6 +542,9 @@ func (h *CommandHandler) continueBoardPause(ctx context.Context) (string, error,
 		}
 	}
 	z, ok := w.v2PauseNow(now)
+	if ok && z.cause == pauseSafety && bound == (boardContinueTarget{}) {
+		return "", errors.New(chooseSafetyAnswer), true // Continue without a card
+	}
 	if bound.decision != "" || ok && bound.pause != z.enter.binding || !ok && bound.pause != "" {
 		return changed()
 	}
@@ -442,6 +554,10 @@ func (h *CommandHandler) continueBoardPause(ctx context.Context) (string, error,
 	if z.wait {
 		w.armQuotaResume(context.Background(), z.until)
 		return "Waiting for provider capacity to resume.", nil, true
+	}
+	if z.needsReworkPlan() {
+		text, err := w.continueRework(ctx, z)
+		return text, err, true
 	}
 	if z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady {
 		w.postUI(ctx, w.openSay)
@@ -500,7 +616,7 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	if run.Pause.SafetyDecision() {
 		binding, _ := ctx.Value(safetyContinueKey{}).(string)
 		if binding == "" || binding != run.Pause.NoticeID {
-			return "Choose an answer on the safety decision card.", nil
+			return chooseSafetyAnswer, nil
 		}
 	}
 	if run.Pause != nil && (run.Pause.Action == marshal.PauseUsePlan || run.State == marshal.Drafting && run.AmendmentPendingResume) {
@@ -520,6 +636,14 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 			return "", errors.New("use Final check or /marshal check for this Manual run")
 		}
 		return w.marshalResume(context.WithValue(ctx, finalCheckContinueKey{}, finalCheckTarget{runID, finalCheckPauseBinding(runID, run.Pause)}))
+	}
+	// Said before anything of the stop is taken back.
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual || cardRun != "" {
+		if err := service.OwnerConversationIn(runID, run); err != nil {
+			return "", err
+		}
+	} else if err := h.stoppedBuildsTakenOver(service); err != nil {
+		return "", err
 	}
 	pausedByStop := run.Pause != nil && (run.Pause.Code == marshal.CodeExecutionPaused ||
 		run.Pause.Code == marshal.CodeOperatorIntervention && run.Pause.Reason == "operator requested stop")
@@ -637,6 +761,17 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 		if run.State == marshal.AwaitingUser || run.Operation != nil || run.CommandFence != "" || p != nil && p.RunID == runID && p.Stopped {
 			return w.marshalResume(ctx)
 		}
+		// Finished work that the owner closes has nothing left to resume. It
+		// is asked before the crash below: such a run has no driver either.
+		if run.State == marshal.Verifying && !w.marshalStepRunning() && !app.OwnerDeliveryRequired(run) {
+			return "Nothing to continue: the work is finished and merged into the run. Type /marshal close to move it to your branch.", nil
+		}
+		// Marshal ended while the run was carried out, and nothing took it
+		// on since. A run that waited for its Deliver card is one of these:
+		// only the resumed run can ask for the delivery again.
+		if (recoveredRunContinues(run) || w.firstStartCutOff(ctx, run)) && !w.marshalDriving(runID) && !w.marshalStepRunning() && (service == nil || service.ActiveExecution(runID) == "") {
+			return w.marshalResume(ctx)
+		}
 	}
 	return "There is no work stopped here to continue.", nil
 }
@@ -644,6 +779,18 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 // executesRun reports whether part is an execution of the Marshal run's plan.
 func executesRun(part execution.ExecutionRun, run marshal.Run) bool {
 	return run.Process05Bound && part.PlanID == run.PlanID && part.PlanVersion == run.PlanVersion
+}
+
+// firstStartCutOff reports whether Marshal ended while an Auto run started its
+// first task. The run is then still recorded as approved, but its execution
+// exists. A plan that was only approved has none.
+func (w *Workspace) firstStartCutOff(ctx context.Context, run marshal.Run) bool {
+	if run.State != marshal.Approved || run.Pause != nil || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual ||
+		w.runtime == nil || w.runtime.Execution() == nil {
+		return false
+	}
+	parts, err := w.runtime.Execution().ListRuns(ctx)
+	return err == nil && slices.ContainsFunc(parts, func(part execution.ExecutionRun) bool { return executesRun(part, run) })
 }
 
 // resumeStoppedParts takes back the owner's Stop for runID before a retry, a
@@ -719,6 +866,22 @@ func (w *Workspace) resumeAfterDecision(ctx context.Context) error {
 	return nil
 }
 
+// stoppedBuildsTakenOver refuses when the owner has a conversation open on every
+// Manual build that Continue would start.
+func (h *CommandHandler) stoppedBuildsTakenOver(service *app.MarshalService) (refused error) {
+	for _, stopped := range h.stoppedManual {
+		if stopped.Stage != "build" {
+			return nil
+		}
+		err := service.OwnerConversationOn(stopped.RunID, marshal.Task{PlanTaskID: stopped.TaskID})
+		if err == nil {
+			return nil
+		}
+		refused = err
+	}
+	return refused
+}
+
 // Continue re-admits reversible Manual work from the attempt that Stop
 // interrupted. Merge and delivery have their own owner commands.
 func (h *CommandHandler) continueManualWork(ctx context.Context) (string, error) {
@@ -730,6 +893,13 @@ func (h *CommandHandler) continueManualWork(ctx context.Context) (string, error)
 		if stopped.Stage != "build" && stopped.Stage != "review" && stopped.Stage != "check" {
 			failures = errors.Join(failures, fmt.Errorf("the stopped Manual %s needs its own owner command", stopped.Stage))
 			continue
+		}
+		if stopped.Stage == "build" {
+			if err := w.runtime.Marshal().OwnerConversationOn(stopped.RunID, marshal.Task{PlanTaskID: stopped.TaskID}); err != nil {
+				remaining = append(remaining, stopped)
+				failures = errors.Join(failures, err)
+				continue
+			}
 		}
 		attempts, err := w.store.ManualAttempts(ctx, w.runtime.ProjectID(), stopped.RunID)
 		if err != nil {
@@ -773,12 +943,14 @@ func (h *CommandHandler) continueManualWork(ctx context.Context) (string, error)
 		if record.Value.State == marshal.Closed || record.Value.State == marshal.Drafting || record.Value.State == marshal.AwaitingUser {
 			continue
 		}
+		digest := "" // the task as it is read here, whatever other tasks do meanwhile
 		if stopped.TaskID != "" {
 			i := manualTaskIndex(record.Value, stopped.TaskID)
 			if i < 0 || stopped.Stage == "build" && record.Value.Tasks[i].State != marshal.Queued ||
 				stopped.Stage == "review" && record.Value.Tasks[i].State != marshal.HandedIn {
 				continue
 			}
+			digest = app.TaskCommandDigest(record.Value.Tasks[i])
 		}
 		staged := w.workers.start(context.WithoutCancel(ctx), &w.commandWG, func(bg context.Context) {
 			var reply string
@@ -787,9 +959,14 @@ func (h *CommandHandler) continueManualWork(ctx context.Context) (string, error)
 				result, submitErr := w.submitManualPlanning(bg, app.CommandEnvelope{
 					ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: stopped.RunID,
 					ExpectedVersion: record.Revision, IdempotencyKey: uuid.NewString(),
-				}, stopped.Stage, stopped.TaskID)
+				}, stopped.Stage, stopped.TaskID, digest)
 				reply, err = result.Text, submitErr
 			} else if owner, ownerErr := w.manualOwner(bg); ownerErr == nil {
+				if stopped.Stage == "review" {
+					owner = app.WithManualReviewTarget(owner, digest)
+				} else {
+					owner = app.WithManualTaskTarget(owner, digest)
+				}
 				reply, err = w.runManualRunStage(owner, stopped.RunID, record.Revision, stopped.Stage, stopped.TaskID)
 			} else {
 				err = ownerErr

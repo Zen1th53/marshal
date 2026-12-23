@@ -24,8 +24,11 @@ func TestMarshalOwnChatIsNotImportedAsMemory(t *testing.T) {
 			watch := newNativeHistoryWatch(dir, root)
 			w.guardHistoryWatch(watch, "codex")
 			imported := 0
-			watch.consume, _ = w.sessionMemoryConsume(t.Context(), rt, marshalChat, &imported)
-			w.tmuxActiveWins = map[string]*activeTmuxAgent{"marshal-chat": {id: "marshal-chat", provider: "codex", role: "marshal-chat", chatWatch: watch}}
+			watch.consume = marshalChatMemoryConsume
+			if !marshalChat {
+				watch.consume = w.nativeMemoryConsume(t.Context(), rt, &imported)
+			}
+			followDrawnChat(t, w, watch, "chat")
 			if _, err := w.prepareChatHistoryWatch(root, watch, ""); err != nil {
 				t.Fatal(err)
 			}
@@ -37,7 +40,7 @@ func TestMarshalOwnChatIsNotImportedAsMemory(t *testing.T) {
 			data := fmt.Sprintf("{\"type\":\"session_meta\",\"payload\":{\"id\":\"chat\",\"cwd\":%q}}\n"+
 				"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"user\",\"content\":[{\"type\":\"input_text\",\"text\":\"Decision: add a divide function\"}]}}\n"+
 				"{\"type\":\"response_item\",\"payload\":{\"type\":\"message\",\"role\":\"assistant\",\"phase\":\"final_answer\",\"content\":[{\"type\":\"output_text\",\"text\":\"I am filling the requirements card.\"}]}}\n", root)
-			if err := os.WriteFile(filepath.Join(dir, "current.jsonl"), []byte(data), 0o600); err != nil {
+			if err := os.WriteFile(filepath.Join(dir, "chat.jsonl"), []byte(data), 0o600); err != nil {
 				t.Fatal(err)
 			}
 			if err := watch.sync(); err != nil {

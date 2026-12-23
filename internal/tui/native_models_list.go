@@ -108,12 +108,13 @@ func openCodeFreeModel(id string) bool {
 	return strings.HasSuffix(strings.ToLower(strings.TrimSpace(id)), "-free")
 }
 
-// openCodeModelsFooter says how to choose OpenCode's model, and which one
-// runs now: OpenCode reports none itself.
+const openCodeRole = "OpenCode can only be a worker. It cannot be the Marshal."
+
+// OpenCode reports no running model. Show the choice for new sessions.
 func openCodeModelsFooter(current string) string {
 	now := "none chosen: OpenCode's own configuration decides"
 	if current != "" {
 		now = current
 	}
-	return "\nOpenCode model now: " + now + ".\nChoose one with /model select opencode <model> (free ones are marked free); the Marshal chat and OpenCode sessions use it from their next start."
+	return "\nOpenCode model for new sessions: " + now + ".\n" + openCodeRole + " Choose a model with /model select opencode <model> (free ones are marked free)."
 }

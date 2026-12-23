@@ -27,6 +27,7 @@ func TestRuntimeAuthProbeOperationalFailure(t *testing.T) {
 
 const (
 	authFixturePrompt      = "╭──────────────────────────────╮\n│ ❯ 1. Sign in with ChatGPT    │\n│   2. Sign in with Device Code│\n│   3. Provide your own API key│\n╰──────────────────────────────╯\n"
+	authFixtureAgyLink     = "Authentication required. Please visit the URL to log in:\n  https://accounts.example.com/o/oauth2/auth?state=synthetic\n\nWaiting for authentication (timeout 60s)...\n"
 	authFixtureRefreshLoop = "ERROR: Failed to refresh token: 401 Unauthorized: Your refresh token was revoked.\nReconnecting... 2/5\n"
 )
 
@@ -43,6 +44,9 @@ var authEvidenceFixtures = []struct {
 	{"other_provider_prompt", "claude", authFixturePrompt, false},
 	{"other_provider_refresh_loop", "claude", authFixtureRefreshLoop, false},
 	{"own_claude_login", "claude", "Not logged in · Please run /login", true},
+	{"own_agy_link", "agy", authFixtureAgyLink, true},
+	{"other_provider_agy_link", "claude", authFixtureAgyLink, false},
+	{"quoted_agy_link", "agy", "example: `Authentication required. Please visit the URL to log in:`", false},
 	{"quoted_prompt", "codex", "example: `Sign in with ChatGPT` using an API key", false},
 	{"quoted_refresh_error", "codex", "example: `Failed to refresh token: refresh token was revoked`", false},
 }

@@ -47,7 +47,12 @@ func (s *Store) CommitMarshalSettings(ctx context.Context, projectID string, set
 	return next, changes, nil
 }
 
-// MarshalSettingsChanges returns a bounded, newest-first history.
+// ErrSettingsHistory says that entries of the settings history cannot be read.
+var ErrSettingsHistory = errors.New("a part of the settings history cannot be read")
+
+// MarshalSettingsChanges returns a bounded, newest-first history. With
+// ErrSettingsHistory it is the readable part: enough to show, but nothing may be
+// decided from it, because the entry that is missing can be the newest one.
 func (s *Store) MarshalSettingsChanges(ctx context.Context, projectID string) ([]SettingChange, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT data_json FROM audit_events WHERE project_id=? AND event_type='marshal.settings.changed' ORDER BY timestamp DESC, event_id LIMIT 100`, projectID)
 	if err != nil {
@@ -55,24 +60,30 @@ func (s *Store) MarshalSettingsChanges(ctx context.Context, projectID string) ([
 	}
 	defer rows.Close()
 	out := []SettingChange{}
+	var unread error
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		var c SettingChange
 		if err = rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		if err = json.Unmarshal([]byte(raw), &c); err != nil {
-			return nil, err
+		if err = json.Unmarshal(raw, &c); err != nil {
+			unread = fmt.Errorf("%w: %w", ErrSettingsHistory, err)
+			continue
 		}
 		out = append(out, c.ForAudit())
 	}
-	return out, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, unread
 }
 
 func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, projectID string, settings marshal.Settings, expected int64, actor string) (int64, []SettingChange, error) {
 	old := marshal.DefaultSettings()
 	var raw string
-	err := tx.QueryRowContext(ctx, "SELECT data_json FROM marshal_settings WHERE project_id=?", projectID).Scan(&raw)
+	var current int64
+	err := tx.QueryRowContext(ctx, "SELECT data_json, revision FROM marshal_settings WHERE project_id=?", projectID).Scan(&raw, &current)
 	if err == nil {
 		old = marshal.Settings{}
 		if err = json.Unmarshal([]byte(raw), &old); err != nil {
@@ -81,16 +92,27 @@ func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, project
 	} else if !errors.Is(err, sql.ErrNoRows) {
 		return 0, nil, err
 	}
-	// A switch that weakens a check is the owner's alone, whoever asks: the
-	// Marshal and workers never change it, in either direction. The system
-	// itself (migrations) may carry it as it is.
-	if actor != "owner" && actor != "system" {
-		before, after := old.ReviewPolicy.Effective(), settings.ReviewPolicy.Effective()
-		if old.WorkerReadDirs != settings.WorkerReadDirs || old.WorkerAllowCommands != settings.WorkerAllowCommands || before.CrossReview != after.CrossReview || before.Design != after.Design || before.Conformance != after.Conformance {
-			return 0, nil, fmt.Errorf("%w: %w", model.ErrInvalid, settingscatalog.ErrOwnerOnly)
-		}
+	if !ownerOrSystem(actor) && current != expected {
+		// Against newer settings, an old proposal would look like an attempt
+		// to undo what the owner changed meanwhile.
+		return 0, nil, fmt.Errorf("%w: marshal_settings revision %d, expected %d", model.ErrConflict, current, expected)
 	}
-	if settings.WorkMode != old.WorkMode {
+	before := old
+	if marshal.AutoLocked() {
+		if settings.WorkMode == marshal.WorkModeAuto && old.WorkMode != marshal.WorkModeAuto {
+			return 0, nil, marshal.ErrAutoLocked
+		}
+		// While Auto is locked the project is in Manual already. Any saved
+		// setting saves that mode, and it is nobody's change to refuse.
+		settings.WorkMode, before.WorkMode = marshal.WorkModeManual, marshal.WorkModeManual
+	}
+	if err := checkSettingsAuthority(actor, before, settings); err != nil {
+		return 0, nil, err
+	}
+	if err := checkOutsidePrograms(actor, before, settings); err != nil {
+		return 0, nil, err
+	}
+	if settings.WorkMode != before.WorkMode {
 		if err := checkWorkModeUnlocked(ctx, tx, projectID); err != nil {
 			return 0, nil, err
 		}
@@ -108,8 +130,17 @@ func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, project
 		}
 		id := fmt.Sprintf("settings:%x:%d:%s", sha256.Sum256([]byte(projectID)), next, d.Key)
 		change := (SettingChange{ID: id, Revision: next, Key: d.Key, Old: before, New: after, Actor: actor, At: time.Now().UTC(), Scope: d.Scope, Applies: d.Applies}).ForAudit()
+		if settingscatalog.IsWorkerDefaultKey(d.Key) {
+			change.OldSaved = settingscatalog.OldSavedDefault
+			if workerDefaultSaved(old, d.Key) {
+				change.OldSaved = settingscatalog.OldSavedOwn
+			}
+		}
 		changes = append(changes, change)
 		data := map[string]any{"id": change.ID, "revision": next, "key": d.Key, "old": change.Old, "new": change.New, "actor": actor, "at": change.At, "scope": d.Scope, "applies": d.Applies}
+		if change.OldSaved != "" {
+			data["old_saved"] = change.OldSaved
+		}
 		err = s.appendEventTx(ctx, tx, model.Event{ID: id, Type: "marshal.settings.changed", ProjectID: projectID, AggregateRevision: next, Timestamp: change.At, Data: data})
 		if err != nil {
 			return 0, nil, err

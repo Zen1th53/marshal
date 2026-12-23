@@ -2,6 +2,7 @@ package hostwatch
 
 import (
 	"context"
+	"encoding/binary"
 	"fmt"
 	"net"
 	"os"
@@ -81,6 +82,9 @@ type platformSampler struct {
 	pressure string
 	gpuUse   float64
 	gpuKnown bool
+
+	notifyutil string // optional override for the notifyutil path
+	thermal    string // heat level as a word; "" is unknown
 }
 
 func defaultDiskMount() string {
@@ -108,14 +112,21 @@ func (p *platformSampler) read(ctx context.Context, sample *Sample) bool {
 		}
 		pressure := darwinMemoryPressure(ctx)
 		gpuUse, gpuKnown := darwinGPUUtilization(ctx)
+		notifyutil := p.notifyutil
+		if notifyutil == "" {
+			notifyutil = darwinNotifyutil
+		}
+		thermal := darwinThermalPressure(ctx, notifyutil)
 		if ctx.Err() != nil {
 			return true
 		}
+		p.thermal = thermal
 		p.probedAt, p.route, p.pressure = sample.At, iface, pressure
 		p.ifIndex, p.gpuUse, p.gpuKnown = index, gpuUse, gpuKnown
 	}
 	sample.NetInterface = p.route
 	sample.MemoryPressure = p.pressure
+	sample.ThermalPressure = p.thermal
 	sample.GPUUtilizationPercent, sample.GPUUtilizationKnown = p.gpuUse, p.gpuKnown
 	readDarwinInterfaceCounters(p.ifIndex, sample)
 	return true
@@ -254,6 +265,9 @@ func readPlatformHost(ctx context.Context, sample *Sample) {
 		sample.CPUTicksIdle = uint64(ticks[cpuStateIdle])
 		sample.CPUTicksKnown = true
 	}
+	if raw, err := unix.SysctlRaw("vm.loadavg"); err == nil {
+		readDarwinLoad(raw, sample)
+	}
 
 	pages, err := ReadDarwinMemoryPages(ctx)
 	if err != nil {
@@ -308,4 +322,20 @@ func ReadDarwinMemoryPages(ctx context.Context) (DarwinMemoryPages, error) {
 		Total: total, PageSize: pageSize, Free: free, Speculative: speculative,
 		Reclaimable: reclaimable, CachedBytes: cached * pageSize, CachedKnown: true,
 	}, nil
+}
+
+// readDarwinLoad reads the kernel's struct loadavg: three 32-bit numbers, and at
+// the next 8-byte place the 64-bit scale they are counted in.
+func readDarwinLoad(raw []byte, sample *Sample) {
+	if len(raw) != 24 {
+		return
+	}
+	scale := float64(int64(binary.NativeEndian.Uint64(raw[16:])))
+	if scale <= 0 {
+		return
+	}
+	for i, load := range []*float64{&sample.CPULoadAvg1, &sample.CPULoadAvg5, &sample.CPULoadAvg15} {
+		*load = float64(binary.NativeEndian.Uint32(raw[4*i:])) / scale
+	}
+	sample.CPULoadAvgKnown = true
 }

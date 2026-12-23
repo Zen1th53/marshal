@@ -23,10 +23,28 @@ const NoStrongModel = "No strong model for "
 type roleModelError struct {
 	role, detail string
 	taskID       string
+	check        string // the command that checks the chosen model, when only that is missing
 }
 
 func (e *roleModelError) Error() string {
 	return NoStrongModel + e.role + ". " + e.detail + ". Waiting for the owner."
+}
+
+// RoleCheckDetail is what stopped one engine ("codex did not pass the provider
+// check"), without the words around it; "" for any other error.
+func RoleCheckDetail(err error) string {
+	var role *roleModelError
+	if errors.As(err, &role) {
+		return role.detail
+	}
+	return ""
+}
+
+func (e *roleModelError) resolution() string {
+	if e.check != "" {
+		return "Run " + e.check + ", then continue."
+	}
+	return modelChoiceResolution
 }
 
 const modelChoiceResolution = "Choose a specific model or make a strong model available, then continue."
@@ -38,7 +56,22 @@ func NoStrongModelReason(cause error) string {
 	if !errors.As(cause, &refusal) {
 		return ""
 	}
-	return RedactApprovalText(NoStrongModel + refusal.role + ". " + refusal.detail + ". " + modelChoiceResolution)
+	if reason := UncheckedModelReason(cause); reason != "" {
+		return reason
+	}
+	return RedactApprovalText(NoStrongModel + refusal.role + ". " + refusal.detail + ". " + refusal.resolution())
+}
+
+// UncheckedModelReason is what the owner reads when only the check of the model
+// he chose is missing, "" for any other cause. The command comes first: a screen
+// may show only the beginning. It has no colon: a window that gets it from the
+// host as text shows only what follows the last one.
+func UncheckedModelReason(cause error) string {
+	var refusal *roleModelError
+	if !errors.As(cause, &refusal) || refusal.check == "" {
+		return ""
+	}
+	return RedactApprovalText("Run " + refusal.check + ", then try again. This model is not checked yet.")
 }
 
 func modelChoicePause(pause *marshal.Pause, cause error) bool {
@@ -49,13 +82,28 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	if refusal.taskID != "" {
 		pause.TaskID = refusal.taskID
 	}
-	pause.Reason = RedactApprovalText(refusal.Error())
-	pause.Detail = RedactApprovalText(refusal.Error())
-	pause.Resolutions = []string{modelChoiceResolution}
+	refusal.raiseRoleModel(pause)
+	pause.Resolutions = []string{refusal.resolution()}
 	return true
 }
 
 func (e *roleModelError) Unwrap() error { return model.ErrUnavailable }
+
+func modelCheckCommand(provider, id string) string { return "/harness verify " + provider + " " + id }
+
+// RoleModelCheck is the command the owner has to run before role can start with
+// the model he chose, "" when that model has passed the provider check.
+func (r *Runtime) RoleModelCheck(ctx context.Context, role, provider, id string) string {
+	s := r.Marshal()
+	if s == nil || s.Store == nil || id == "" {
+		return ""
+	}
+	p, err := s.Store.GetHarnessProfile(ctx, marshalHarnessName(provider))
+	if err == nil && s.passedRoleCheck(ctx, role, provider, p) && providers.ContainsModel(provider, p.SupportedModels, id) {
+		return ""
+	}
+	return modelCheckCommand(provider, id)
+}
 
 func (r *Runtime) roleAuth(ctx context.Context, provider string) ProviderAuthStatus {
 	auth := r.ProviderCheckSnapshot(provider).Auth.Status
@@ -78,8 +126,8 @@ func (r *Runtime) roleAuth(ctx context.Context, provider string) ProviderAuthSta
 				return AuthStatusSignedIn
 			}
 		}
-		if polling := r.pollingService.Load(); polling != nil {
-			q, _ := usage.DispatchQuota(polling.Quotas(), provider)
+		if quotas := r.limitReadings(ctx); quotas != nil {
+			q, _ := usage.DispatchQuota(quotas, provider)
 			if q.Known && !q.Stale && q.Err == "" && (q.From == "Claude subscription" || q.From == "agy /usage") {
 				return AuthStatusSignedIn
 			}
@@ -114,13 +162,22 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 			}
 		}
 		if modelLimited(provider, explicit, time.Now()) {
+			noteModelLimit(ctx, explicit)
 			return "", s.runtime.reviewRoomError(provider, explicit)
 		}
 		if allowed != nil && !providers.ContainsModel(provider, allowed, explicit) {
-			return "", &roleModelError{role: role, detail: provider + " " + explicit + " was not confirmed by the provider"}
+			refusal := &roleModelError{role: role, detail: provider + " " + explicit + " was not confirmed by the provider"}
+			if role != "builder" { // a builder's models are those of its approved route
+				refusal.detail, refusal.check = provider+" "+explicit+" is not checked yet", modelCheckCommand(provider, explicit)
+			}
+			return "", refusal
 		}
 		if !s.runtime.reviewProviderHasRoom(provider, explicit) {
-			return "", s.runtime.reviewRoomError(provider, explicit)
+			refusal := s.runtime.reviewRoomError(provider, explicit)
+			if refusal.limit {
+				noteModelLimit(ctx, explicit)
+			}
+			return "", refusal
 		}
 		return explicit, nil
 	}
@@ -131,6 +188,11 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	auth := s.runtime.roleAuth(ctx, provider)
 	if auth == AuthStatusNotSignedIn {
 		return "", &roleModelError{role: role, detail: provider + " is not signed in"}
+	}
+	// In the governed edition a build runs on the model of its approved plan.
+	approved := role == "builder" && !flexibleWorkerModels && len(allowed) == 1 && allowed[0] == preferred
+	if preferred == "" || ownerOnlyModel(preferred) && !approved {
+		preferred = roleDefaultModel(role, provider, catalog)
 	}
 	candidates := slices.Clone(catalog.Models)
 	slices.SortStableFunc(candidates, func(a, b providers.Model) int {
@@ -148,16 +210,30 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	var reasons []string
 	var fallback string
 	for _, entry := range candidates {
+		// Claude Code lists "sonnet"; the version the worker was given for it
+		// is the one that is checked for limits and started.
+		if role == "builder" && providers.SameModel(provider, entry.ID, preferred) && (allowed == nil || providers.ContainsModel(provider, allowed, preferred)) {
+			entry.ID = preferred
+		}
 		reason := providers.StrongModelRejection(entry)
 		switch {
 		case auth != AuthStatusSignedIn:
 			reason = "sign-in could not be confirmed"
+		case ownerOnlyModel(entry.ID) && !approved:
+			reason = "used only when you name it"
 		case allowed != nil && !providers.ContainsModel(provider, allowed, entry.ID):
 			reason = "not confirmed by the provider"
 		case modelLimited(provider, entry.ID, time.Now()):
+			if reason == "" {
+				noteModelLimit(ctx, entry.ID)
+			}
 			reason = "at its limit"
 		case !s.runtime.reviewProviderHasRoom(provider, entry.ID):
-			reason = s.runtime.reviewRoomError(provider, entry.ID).wait.Detail()
+			refusal := s.runtime.reviewRoomError(provider, entry.ID)
+			if reason == "" && refusal.limit {
+				noteModelLimit(ctx, entry.ID)
+			}
+			reason = refusal.wait.Detail()
 		case reason != "":
 			// A named reviewer may use a weaker model after all strong candidates.
 			if fallback == "" && requestedReview(ctx) && ManualReviewProvider(ctx) == provider {
@@ -222,8 +298,31 @@ func (s *MarshalService) warnRoleModel(role, provider, id string) {
 }
 
 func (r *Runtime) SelectMarshalRoleModel(ctx context.Context, role, provider, explicit, preferred string) (string, error) {
-	if role == "planner" && provider == "opencode" {
+	return r.RoleModelSweep(role)(ctx, provider, explicit, preferred)
+}
+
+// RoleModelSweep selects the model of one engine after the other for role. The
+// engines that need a check are checked once for all of them, so the owner is
+// not asked about the same sign-in for each engine in turn.
+func (r *Runtime) RoleModelSweep(role string) func(ctx context.Context, provider, explicit, preferred string) (string, error) {
+	sweep := roleSelection{role: role}
+	return func(ctx context.Context, provider, explicit, preferred string) (string, error) {
+		return r.selectSweepModel(ctx, &sweep, provider, explicit, preferred)
+	}
+}
+
+// AgyCannotPlan reports agy in an edition that has no check it accepts for the
+// Marshal. No model and no new check changes that.
+func AgyCannotPlan(provider string) bool {
+	return provider == "agy" && !privateAGYEnabled() && !plansWithNativeAgy("planner", provider)
+}
+
+func (r *Runtime) selectSweepModel(ctx context.Context, sweep *roleSelection, provider, explicit, preferred string) (string, error) {
+	if sweep.role == "planner" && provider == "opencode" {
 		return "", errors.New(providerspec.OpenCodeWorkerOnly)
+	}
+	if sweep.role == "planner" && AgyCannotPlan(provider) {
+		return "", errors.New(providerspec.AgyNotGovernedMarshal)
 	}
 	s := r.Marshal()
 	if s == nil {
@@ -233,7 +332,11 @@ func (r *Runtime) SelectMarshalRoleModel(ctx context.Context, role, provider, ex
 	if err != nil {
 		return "", err
 	}
-	return s.selectRoleModel(ctx, settings, role, provider, explicit, preferred, nil)
+	if sweep.role == "builder" {
+		return s.selectRoleModel(ctx, settings, sweep.role, provider, explicit, preferred, nil)
+	}
+	sweep.service = s
+	return sweep.selectModel(ctx, settings, provider, explicit, preferred, nil)
 }
 
 // workerRoleModel respects the model bounds of an approved governed route.
@@ -248,7 +351,7 @@ func (s *MarshalService) workerRoleModel(ctx context.Context, run marshal.Run, t
 		if err != nil || !s.currentRoleProfile(ctx, provider, profile) {
 			return "", &roleModelError{role: "builder", detail: provider + " has not passed its check"}
 		}
-		if preferred == "" && t.HasOwnerWorker() {
+		if preferred == "" && t.HasOwnerWorker() && !ownerOnlyModel(profile.DefaultModel) {
 			preferred = profile.DefaultModel
 		}
 		allowed = slices.Clone(profile.SupportedModels)
@@ -273,11 +376,7 @@ func (s *MarshalService) workerRoleModel(ctx context.Context, run marshal.Run, t
 	if t.HasOwnerWorker() {
 		return s.ownerBuilderModel(ctx, settings, provider, firstNonEmpty(explicit, preferred), allowed)
 	}
-	id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, allowed)
-	if err == nil && explicit == "" && providers.SameModel(provider, id, preferred) && (allowed == nil || providers.ContainsModel(provider, allowed, preferred)) {
-		id = preferred
-	}
-	return id, err
+	return s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, allowed)
 }
 
 // An owner-selected worker may use its default even when the catalog
@@ -288,7 +387,7 @@ func (s *MarshalService) ownerBuilderModel(ctx context.Context, settings marshal
 	}
 	if id == "" {
 		if catalog, err := s.workerCatalog(ctx, provider); err == nil {
-			id = catalog.Default
+			id = firstNonEmpty(catalog.Default, roleDefaultModel("builder", provider, catalog))
 		}
 	}
 	if id == "" && allowed == nil {
@@ -305,6 +404,8 @@ func explicitWorkerModel(t marshal.Task, settings marshal.Settings, c *marshal.W
 	return ""
 }
 
+type architectureCheckerKey struct{}
+
 // architectureReviewCLI prefers a fresh provider that performed none of the
 // approved run's work. A completion review cannot change the accepted drawing.
 func (r *Runtime) architectureReviewCLI(ctx context.Context, executionRunID string) (*MarshalCLI, error) {
@@ -315,6 +416,9 @@ func (r *Runtime) architectureReviewCLI(ctx context.Context, executionRunID stri
 	settings, err := s.reviewSettings(ctx)
 	if err != nil {
 		return nil, err
+	}
+	if chosen, _ := ctx.Value(architectureCheckerKey{}).(string); chosen != "" {
+		return s.strongRoleCLI(ctx, settings, "architecture reviewer", []string{chosen})
 	}
 	var workers []string
 	if run, err := r.Execution().Engine().GetRun(ctx, executionRunID); err == nil {
@@ -349,7 +453,7 @@ func (r *Runtime) ArchitectureDrafter(ctx context.Context) (*MarshalCLI, error) 
 	if err != nil {
 		return nil, err
 	}
-	cli, err := s.strongRoleCLI(ctx, settings, "architecture drafter", PlannerProviders())
+	cli, err := s.strongRoleCLI(ctx, settings, "architecture drafter", MarshalPickOrder())
 	if err == nil {
 		cli.Dir = s.Repository
 		cli.ProjectContext = r.MarshalArchitectureDiscoveryContext

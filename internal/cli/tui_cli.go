@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -13,11 +12,9 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/centreproc"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
-	"github.com/Zen1th53/marshal/internal/tmux"
 	"github.com/Zen1th53/marshal/internal/tui"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -27,24 +24,12 @@ func (c *command) tui(ctx context.Context, args []string) error {
 	return c.controlCenter(ctx, args)
 }
 
-// runWorkspace launches the full interactive workspace for a ready project.
-func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args []string, homeRestart ...*centreproc.HomeRestart) error {
-	var homes *centreproc.HomeRestart
-	if len(homeRestart) > 0 {
-		homes = homeRestart[0]
-	}
+// runWorkspace shows the Board of a ready project. The runtime of a window
+// never owns the project; only tests hand over one that does.
+func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args []string) error {
 	options := parseWorkspaceArgs(args)
-	var host *app.ExecutionHost
 	var remote *api.Client
 	owner := runtime.IsLifecycleOwner()
-	if options.executionHost && owner {
-		var err error
-		host, err = app.NewExecutionHost(runtime)
-		if err != nil {
-			return err
-		}
-		defer host.Shutdown(context.Background())
-	}
 	workspace := tui.NewWorkspace(runtime.Store(), runtime.ProjectID(), options.sessionID)
 	if !owner {
 		layout, err := project.Discover(runtime.ProjectRoot())
@@ -68,23 +53,20 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		cancel()
 		if version.Version != api.OperatorBoardOnlyVersion {
 			remote = client
+			watch, stop := context.WithCancel(ctx)
+			defer stop()
+			go watchHost(watch, layout, client, workspace.HostNotice)
 		}
 	}
 	if owner {
-		// Quotas and authentication follow the same runtime in both in-process
-		// modes. Detached terminals get their observations from serve.
 		workspace.SetPollingService(runtime.StartPollingService(ctx))
-		workspace.UseLocalProviderHomes(homes)
 	}
 	workspace.SetTheme(options.theme, options.animation)
 	workspace.SetWorkspaceNotice(c.workspaceNotice)
-	if c.workspaceNotice != "" {
-		workspace.RecordActivity(c.workspaceNotice)
-	}
 	// The terminal line about a repository Marshal just started is covered by
 	// the TUI at once; its first Activity line says it again.
-	if started := cmp.Or(options.startedRepository, c.startedRepository); started != "" {
-		workspace.RecordActivity(started)
+	if c.startedRepository != "" {
+		workspace.RecordActivity(c.startedRepository)
 		workspace.OpenBoardAfterSetup()
 	}
 	if options.nativeCodex != nil {
@@ -118,21 +100,18 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 		workspace.AttachRuntime(nil, "")
 	}
 
-	if host != nil {
-		workspace.AttachExecutionHost(host)
-	} else if remote != nil {
+	if remote != nil {
 		workspace.AttachExecutionClient(remote)
 	}
 
-	tmuxRoot := c.canonicalRoot(ctx)
-	workspace.InitTmux(tmuxRoot)
+	workspace.OpenBoard(runtime.ProjectRoot())
 
 	if owner {
 		serveCtx, cancel := context.WithCancel(ctx)
 		done := make(chan struct{})
 		go func() {
 			defer close(done)
-			if err := serveWorkspaceBoard(serveCtx, runtime, workspace, homes); err != nil && serveCtx.Err() == nil {
+			if err := serveWorkspaceBoard(serveCtx, runtime, workspace); err != nil && serveCtx.Err() == nil {
 				workspace.RecordActivity("Could not make the Web Board available to the marshal board command.")
 			}
 		}()
@@ -144,7 +123,7 @@ func (c *command) runWorkspace(ctx context.Context, runtime *app.Runtime, args [
 	return workspace.Run(ctx, c.stdin, c.stdout)
 }
 
-func serveWorkspaceBoard(ctx context.Context, runtime *app.Runtime, workspace *tui.Workspace, homes *centreproc.HomeRestart) error {
+func serveWorkspaceBoard(ctx context.Context, runtime *app.Runtime, workspace *tui.Workspace) error {
 	layout, err := project.Discover(runtime.ProjectRoot())
 	if err != nil {
 		return err
@@ -161,15 +140,12 @@ func serveWorkspaceBoard(ctx context.Context, runtime *app.Runtime, workspace *t
 		return err
 	}
 	return api.NewBoardOperatorServer(runtime, credential).
-		WithProviderHomes(layout.RuntimeDir, homes).
 		WithBoardLinks(workspace.OperatorBoardLink, workspace.OperatorBoardLinkReused).
 		WithBoardFailure(workspace.OperatorBoardFailure).
 		Serve(ctx, socket)
 }
 
 type workspaceOptions struct {
-	serveHost      bool
-	executionHost  bool
 	sessionID      string
 	theme          tui.ThemeMode
 	animation      bool
@@ -179,15 +155,11 @@ type workspaceOptions struct {
 	// nativeAntigravity carries agy's arguments when MARSHAL was launched as
 	// `marshal agy`.
 	nativeAntigravity []string
-	// startedRepository is the launcher's "Started a new Git repository …"
-	// line, shown again as the first Activity line.
-	startedRepository string
 }
 
-// startedRepositoryFlag carries the launcher's started-repository line to the
-// in-tmux control centre. It is internal: a relaunch drops it.
-const startedRepositoryFlag = "--marshal-internal-started-repository"
-
+// parseWorkspaceArgs reads the options of a Board. --serve-host,
+// --execution-host and --legacy-in-tui chose where the work ran before every
+// window used the background Marshal; they are accepted and change nothing.
 func parseWorkspaceArgs(args []string) workspaceOptions {
 	options := workspaceOptions{
 		sessionID: "default-session",
@@ -197,12 +169,6 @@ func parseWorkspaceArgs(args []string) workspaceOptions {
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		switch {
-		case arg == "--legacy-in-tui":
-			options.serveHost = false
-		case arg == "--serve-host":
-			options.serveHost = true
-		case arg == "--execution-host":
-			options.executionHost = true
 		case arg == "--claude":
 			options.nativeClaude = append([]string{}, args[i+1:]...)
 			return options
@@ -215,8 +181,6 @@ func parseWorkspaceArgs(args []string) workspaceOptions {
 		case arg == "--antigravity":
 			options.nativeAntigravity = append([]string{}, args[i+1:]...)
 			return options
-		case strings.HasPrefix(arg, startedRepositoryFlag+"="):
-			options.startedRepository = strings.TrimPrefix(arg, startedRepositoryFlag+"=")
 		case arg == "--no-animation":
 			options.animation = false
 		case arg == "--no-color":
@@ -244,10 +208,8 @@ var relaunchExec = syscall.Exec
 
 // relaunchSession finishes a workspace that returned tui.SessionRelaunch:
 // the workspace and its runtime have closed, so this process replaces itself
-// with `marshal tui SESSION-ID` on the same terminal. Inside tmux the pane
-// and its window stay as they were (the Marshal chat left the dock on exit
-// and the new workspace docks it again); the new workspace binds every
-// authority to the chosen session from its start.
+// with `marshal tui SESSION-ID` on the same terminal. The new workspace binds
+// every authority to the chosen session from its start.
 // Any other result passes through.
 func (c *command) relaunchSession(err error, tuiArgs []string) error {
 	var r *tui.SessionRelaunch
@@ -259,21 +221,17 @@ func (c *command) relaunchSession(err error, tuiArgs []string) error {
 	}
 	exe, xerr := os.Executable()
 	if xerr == nil {
-		xerr = relaunchExec(exe, relaunchArgs(exe, tuiArgs, r.SessionID, tmux.IsInsideTmux()), os.Environ())
+		xerr = relaunchExec(exe, relaunchArgs(exe, tuiArgs, r.SessionID), os.Environ())
 	}
 	return fmt.Errorf("open session %s: %w; run `marshal tui %s`", r.SessionID, xerr, r.SessionID)
 }
 
 // relaunchArgs is the command line of the relaunched workspace: the display
 // options of this one, none of its native-launch arguments (they belonged to
-// the session left), and the session to open. Inside tmux the launcher has
-// already reported this start, so the child flag keeps it from reporting a
-// second one.
-func relaunchArgs(exe string, tuiArgs []string, session string, insideTmux bool) []string {
-	argv := []string{exe, "tui"}
-	if insideTmux {
-		argv = append(argv, telemetryChildFlag)
-	}
+// the session left), and the session to open. The flag keeps it from being
+// counted as another start.
+func relaunchArgs(exe string, tuiArgs []string, session string) []string {
+	argv := []string{exe, "tui", reopenedFlag}
 	for i := 0; i < len(tuiArgs); i++ {
 		a := tuiArgs[i]
 		switch {

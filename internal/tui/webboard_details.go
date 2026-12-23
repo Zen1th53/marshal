@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -17,8 +18,8 @@ import (
 
 // The Web Board's run details are read from what the run retained: the
 // pause, the MCP failure, each task's latest hand-in and review, and the
-// project's recent conversation. Nothing here runs a command or touches Git;
-// a diff is the one the hand-in kept, paged by pageTaskDiff. The page's run
+// project's recent conversation. The one thing asked of Git is how many lines a
+// result changed, once per result; a diff is the one the hand-in kept, paged by pageTaskDiff. The page's run
 // scope is the run id; a diff is bound to its task and result commit.
 
 // maxDetailAttempts bounds the hand-in attempts read per task.
@@ -66,20 +67,36 @@ func (w *Workspace) webDetailRun(ctx context.Context) (*app.MarshalService, stri
 		service = w.runtime.Marshal()
 	}
 	if runID == "" {
-		if last := w.lastRun.Load(); last != nil {
-			runID = last.panel.RunID
-		} else if history := w.manualRunHistory.Load(); history != nil && len(*history) != 0 {
-			runID = (*history)[0].panel.RunID
-		}
+		runID = w.finishedRunID()
 	}
 	if service == nil || runID == "" {
 		return nil, "", marshal.Run{}
 	}
 	record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
+	if errors.Is(err, model.ErrNotFound) && w.currentRunID() != runID {
+		// A chat opened after a run closed works under a new ID that has no
+		// record yet. Until that run is on screen the Board shows the
+		// finished one, so its evidence is still the one asked for.
+		if runID = firstNonEmpty(w.currentRunID(), w.finishedRunID()); runID == "" {
+			return nil, "", marshal.Run{}
+		}
+		record, err = service.Store.GetMarshalRun(ctx, service.ProjectID, runID)
+	}
 	if err != nil {
 		return nil, "", marshal.Run{}
 	}
 	return service, runID, record.Value
+}
+
+// finishedRunID is the last finished run, or the newest one retained.
+func (w *Workspace) finishedRunID() string {
+	if last := w.lastRun.Load(); last != nil {
+		return last.panel.RunID
+	}
+	if history := w.manualRunHistory.Load(); history != nil && len(*history) != 0 {
+		return (*history)[0].panel.RunID
+	}
+	return ""
 }
 
 // latestAttempt is the newest stored hand-in of a task and its attempt.
@@ -134,8 +151,21 @@ func (w *Workspace) webRunDetails(ctx context.Context) webboard.RunDetails {
 	return d
 }
 
+// webReviewReasons is what a review found, with the independent one's words.
+func (w *Workspace) webReviewReasons(r marshal.Review) []string {
+	reasons := w.webSecrets(r.Reasons)
+	if ind := r.Independent; ind != nil {
+		reasons = append(reasons, "Independent review ("+string(ind.Verdict)+"): "+w.webSecret(strings.Join(ind.Reasons, "; ")))
+	}
+	return reasons
+}
+
 func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalService, runID string, run marshal.Run, prefix string) []webboard.TaskEvidence {
 	tasks := make([]webboard.TaskEvidence, 0, len(run.Tasks))
+	// Counting the lines of many results must not hold the page; the next read
+	// goes on from here.
+	counting, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
 	for _, t := range run.Tasks {
 		e := webboard.TaskEvidence{Task: prefix + t.PlanTaskID, Title: w.webSecret(t.Title), State: string(t.State), Scope: w.webSecrets(t.Files)}
 		e.RetainedPath = retainedTaskEvidencePath(w.workDir, runID, t.PlanTaskID)
@@ -143,6 +173,7 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 			e.Checks = append(e.Checks, w.webSecret(c.Command))
 		}
 		if h, attempt, ok := latestAttempt(ctx, service, runID, t); ok {
+			e.HandInAttempt = attempt
 			e.StartEffort = w.webSecret(app.MarshalHandInStartEffort(h, runID, t.PlanTaskID))
 			e.Changed, e.Base, e.Result = w.webSecrets(h.FilesTouched), h.BaseCommit, h.ResultCommit
 			e.ClaimsRefusal = w.webSecret(handInClaimsRefusal(h))
@@ -154,7 +185,9 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 			e.Checks = e.Checks[:0]
 			for i, c := range h.CheckResults {
 				verdict := "failed"
-				if c.Passed {
+				if h.CheckDidNotRun(i) {
+					verdict = app.HandInCheckNotRun(h, i)
+				} else if c.Passed {
 					verdict = "passed"
 					if h.CheckSkipped(i) {
 						verdict = "not run"
@@ -162,18 +195,30 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 				}
 				e.Checks = append(e.Checks, w.webSecret(c.Command)+" — "+verdict)
 			}
+			f := w.taskFigures(counting, h, runID, t.PlanTaskID)
+			e.DurationMs, e.OutputTokens, e.ModelMs = f.DurationMs, f.OutputTokens, f.ModelMs
+			e.Files, e.Added, e.Removed = f.Files, f.Added, f.Removed
 			if h.ResultCommit != "" {
 				e.DiffSubject = prefix + t.PlanTaskID + "@" + h.ResultCommit
 			}
 			if r, err := service.Store.GetMarshalReview(ctx, runID, t.PlanTaskID, attempt); err == nil {
-				e.Verdict, e.Reviewer, e.Reasons = string(r.Value.Verdict), r.Value.Reviewer, w.webSecrets(r.Value.Reasons)
-				if ind := r.Value.Independent; ind != nil {
-					e.Reasons = append(e.Reasons, "Independent review ("+string(ind.Verdict)+"): "+w.webSecret(strings.Join(ind.Reasons, "; ")))
+				e.Verdict, e.Reviewer, e.Reasons = string(r.Value.Verdict), joinNonEmpty(" ", r.Value.Reviewer, r.Value.Model), w.webReviewReasons(r.Value)
+			}
+			for n := attempt - 1; n > t.EvidenceAttemptBase; n-- {
+				if r, err := service.Store.GetMarshalReview(ctx, runID, t.PlanTaskID, n); err == nil {
+					e.Earlier = append(e.Earlier, webboard.EarlierReview{Attempt: n, Verdict: string(r.Value.Verdict), Reviewer: joinNonEmpty(" ", r.Value.Reviewer, r.Value.Model), Reasons: w.webReviewReasons(r.Value)})
 				}
 			}
 		}
+		if t.State != marshal.Merged {
+			e.Returned = w.webSecret(service.TaskReturnReason(ctx, runID, t))
+		}
 		if t.MergeCheckSkipped {
-			e.Checks = append(e.Checks, "Merge check not run")
+			text := "Merge check not run"
+			if len(t.MergeChecksNotRun) > 0 {
+				text = "Merge " + vm.CheckOf(t).Line()
+			}
+			e.Checks = append(e.Checks, w.webSecret(text))
 		}
 		if hint := app.MarshalChecksHint(t.Checks); hint != "" {
 			e.Checks = append(e.Checks, hint)

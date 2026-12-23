@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/bugreport"
 	"github.com/Zen1th53/marshal/internal/crashsend"
@@ -30,6 +31,9 @@ type crashAskState struct {
 	once    sync.Once
 	mu      sync.Mutex
 	records []bugreport.FailureRecord
+	// answers counts the beginnings and ends of an answer, so it is odd while a
+	// choice is being saved. What was read across one is out of date.
+	answers uint64
 }
 
 // crashAskNow is the newest failure id the card asks about, "" for none.
@@ -37,20 +41,10 @@ type crashAskState struct {
 func (w *Workspace) crashAskNow() string {
 	s := &w.crashAsk
 	s.once.Do(func() {
+		sender := crashAskParts.sender
 		go func() {
 			defer func() { _ = recover() }()
-			sender := crashAskParts.sender()
-			if sender == nil || !sender.Enabled() {
-				return
-			}
-			pending, err := sender.PendingForProject(w.providerRoot())
-			if err != nil || len(pending) == 0 {
-				return
-			}
-			s.mu.Lock()
-			s.records = pending
-			s.mu.Unlock()
-			w.requestRepaint()
+			w.readCrashQuestion(sender())
 		}()
 	})
 	s.mu.Lock()
@@ -61,24 +55,76 @@ func (w *Workspace) crashAskNow() string {
 	return s.records[len(s.records)-1].ID
 }
 
+func (w *Workspace) readCrashQuestion(sender *crashsend.Sender) {
+	if sender == nil || !sender.Enabled() {
+		return
+	}
+	s := &w.crashAsk
+	s.mu.Lock()
+	before := s.answers
+	s.mu.Unlock()
+	pending, err := sender.PendingForProject(w.providerRoot())
+	if err != nil {
+		return
+	}
+	s.mu.Lock()
+	if before%2 != 0 || s.answers != before {
+		s.mu.Unlock()
+		return
+	}
+	changed := len(s.records) != len(pending)
+	s.records = pending
+	s.mu.Unlock()
+	if changed {
+		w.requestRepaint()
+	}
+}
+
+const crashQuestionEvery = 20 * time.Second
+
+// followCrashQuestion looks for new failures in a host. It runs longer than the
+// windows whose failures it asks about.
+func (w *Workspace) followCrashQuestion(ctx context.Context) {
+	tick := time.NewTicker(crashQuestionEvery)
+	defer tick.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+			w.readCrashQuestion(crashAskParts.sender())
+		}
+	}
+}
+
 // chooseCrashReports answers the question: the line goes at once, the
 // choice is saved and any report sent off the input loop.
 func (w *Workspace) chooseCrashReports(ctx context.Context, choice crashsend.Choice) {
 	s := &w.crashAsk
 	s.mu.Lock()
 	records := s.records
-	s.records = nil
-	s.mu.Unlock()
 	if len(records) == 0 {
+		s.mu.Unlock()
 		return
 	}
+	s.records = nil
+	s.answers++
+	s.mu.Unlock()
 	w.requestRepaint()
+	saved := func() {
+		s.mu.Lock()
+		s.answers++
+		s.mu.Unlock()
+	}
 	run := func(ctx context.Context, send bool) {
 		sender := crashAskParts.sender()
 		if sender == nil {
+			saved()
 			return
 		}
-		if err := sender.Decide(choice, records, "owner"); err != nil {
+		err := sender.Decide(choice, records, "owner")
+		saved()
+		if err != nil {
 			w.memoryAnswer("Could not save the crash report choice: "+err.Error(), true)
 			w.requestRepaint()
 			return
@@ -90,7 +136,9 @@ func (w *Workspace) chooseCrashReports(ctx context.Context, choice crashsend.Cho
 		}
 		w.requestRepaint()
 	}
-	if !w.startBackground(ctx, func(ctx context.Context) { run(ctx, true) }) {
+	// The answer of an attached window comes with the context of its command,
+	// which ends with this call; the report is still to be sent then.
+	if !w.startBackground(context.WithoutCancel(ctx), func(ctx context.Context) { run(ctx, true) }) {
 		// Closing: the choice is saved; the queue is sent at the next start.
 		run(ctx, false)
 	}
@@ -107,6 +155,7 @@ func (w *Workspace) crashReportsChosen(value string) {
 	s.mu.Lock()
 	records := s.records
 	s.records = nil
+	s.answers += 2 // begun and ended: a reading from before it is out of date
 	s.mu.Unlock()
 	if len(records) == 0 {
 		return

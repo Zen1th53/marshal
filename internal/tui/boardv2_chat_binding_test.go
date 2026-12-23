@@ -12,13 +12,9 @@ import (
 
 func TestChatHeaderWhilePlannerHoldsLeaseLock(t *testing.T) {
 	dir := &briefingDir{}
-	lease := &proposalMCPLease{id: "launch", provider: "codex", dir: dir, active: true}
-	w := &Workspace{
-		proposalMCP: proposalMCPState{active: lease},
-		tmuxActiveWins: map[string]*activeTmuxAgent{
-			"marshal-chat": {role: "marshal-chat", state: "working", provider: "codex", paneID: "%7", briefingDir: dir},
-		},
-	}
+	lease := &proposalMCPLease{id: "launch", provider: "codex", dir: dir, active: true, native: true}
+	w := &Workspace{proposalMCP: proposalMCPState{active: lease}}
+	holdChat(w, "codex", "", dir)
 	var board vm.Board
 	w.collectV2Chat(&board)
 	if !board.Chat.Bound {

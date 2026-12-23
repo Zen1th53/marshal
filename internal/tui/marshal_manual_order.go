@@ -220,16 +220,24 @@ func manualOwnerWords(text string) string {
 
 // manualOrderContext is the owner context a default-edition order runs in
 // without taking the session's reservation: the same authority
-// reserveMarshalOperationAs grants, with a cancel of its own.
+// reserveMarshalOperationAs grants, with a cancel of its own. A cancel that
+// comes from Marshal closing says so, so the step it cuts off is not recorded
+// as a failure of its own.
 func (w *Workspace) manualOrderContext(ctx context.Context) (context.Context, context.CancelFunc, error) {
 	base := context.WithoutCancel(ctx)
-	if w.executionClient == nil || w.executionHost != nil {
+	if !app.IsWaitedStep(ctx) && (w.executionClient == nil || w.executionHost != nil) {
 		owner, err := w.marshalOperationOwnerContext(base)
 		if err != nil {
 			return nil, nil, err
 		}
 		base = owner
 	}
-	runCtx, cancel := context.WithCancel(base)
-	return runCtx, cancel, nil
+	runCtx, cancel := context.WithCancelCause(base)
+	return runCtx, func() {
+		if w.workers.stopped() {
+			cancel(app.ErrMarshalClosing)
+			return
+		}
+		cancel(nil)
+	}, nil
 }

@@ -1,0 +1,623 @@
+// Run standalone or with the real projected frames supplied by the Go test.
+const assert = require("node:assert/strict");
+const fs = require("node:fs");
+const vm = require("node:vm");
+const read = name => fs.readFileSync(__dirname + "/../page/" + name, "utf8");
+let now = 0;
+// Timers run only when a test says that their time has come.
+const timers = new Map();
+const context = {performance: {now: () => now}, clearTimeout: id => timers.delete(id),
+  setTimeout(fn, ms) { const id = {}; timers.set(id, [fn, ms]); return id; }};
+const elapse = ms => { for (const [id, [fn, at]] of timers) if (at <= ms) { timers.delete(id); fn(); } };
+vm.runInNewContext(read("console-attention.js").replace(/^export /gm, ""), context);
+const settle = () => new Promise(resolve => setImmediate(resolve));
+
+class Element {
+  constructor(tag, doc) {
+    this.ownerDocument = doc;
+    this.tagName = tag.toUpperCase();
+    this.attrs = {};
+    this.children = [];
+    this.text = "";
+  }
+  append(...children) {
+    for (const child of children) {
+      child.parent = this;
+      this.children.push(child);
+    }
+  }
+  replaceChildren(...children) {
+    for (const child of this.children) child.parent = null;
+    this.text = "";
+    this.children = [];
+    this.append(...children);
+  }
+  set textContent(value) { this.replaceChildren(); this.text = value; }
+  get textContent() { return this.text + this.children.map(c => c.textContent).join(""); }
+  get firstChild() { return this.children[0]; }
+  get lastChild() { return this.children.at(-1); }
+  get isConnected() { return this === this.ownerDocument.root || !!this.parent?.isConnected; }
+  contains(child) { return !!child && (child === this || this.contains(child.parent)); }
+  remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
+  cloneNode() {
+    const copy = Object.assign(new Element(this.tagName, this.ownerDocument), {className: this.className, text: this.text});
+    copy.attrs = {...this.attrs};
+    copy.append(...this.children.map(c => c.cloneNode()));
+    return copy;
+  }
+  closest() { return this.hidden ? this : this.parent?.closest(); }
+  setAttribute(key, value) { this.attrs[key] = value; }
+  addEventListener(event, fn) { this["on" + event] = fn; }
+  removeAttribute(key) { delete this.attrs[key]; }
+  focus() {
+    const old = this.ownerDocument.activeElement;
+    if (old !== this) for (let p = old; p; p = p.parent) p.onfocusout?.();
+    this.ownerDocument.activeElement = this;
+  }
+  click() { this.onclick(); }
+  all(tag) {
+    return [...(this.tagName === tag ? [this] : []), ...this.children.flatMap(c => c.all(tag))];
+  }
+}
+
+function mount(controller) {
+  const doc = {createElement: tag => new Element(tag, doc)};
+  const root = doc.root = doc.createElement("div");
+  const view = context.createAttention(root, controller);
+  function one(tag) {
+    assert.equal(root.all(tag).length, 1, tag);
+    return root.all(tag)[0];
+  }
+  function button(label) {
+    const b = root.all("BUTTON").find(b => b.textContent === label);
+    assert.ok(b, "missing " + label);
+    return b;
+  }
+  function key(key, target = one("SECTION"), options = {}) {
+    target.focus();
+    let prevented = false;
+    one("SECTION").onkeydown({key, target, preventDefault() { prevented = true; }, stopPropagation() {}, ...options});
+    return prevented;
+  }
+  return {root, doc, one, button, key, ...view};
+}
+
+function decision(kind, choices, extra = {}) {
+  const tokens = {};
+  for (const c of choices) tokens["choice:" + c.id + "/" + (c.value || "")] = "first";
+  return {
+    console: {mode: "auto", attention: {kind: "decision", remaining: 1}},
+    act: {card: kind, tokens},
+    inbox: {open: ["", ""], lines: ["Review", "check the requirements"]},
+    decision: {kind, title: "Review", summary: "Changes", revision: kind + ":1", choices, ...extra}
+  };
+}
+
+const plan = decision("plan", [
+  {id: "from-you.decide", value: "allow", label: "Approve", key: "⏎/y"},
+  {id: "from-you.decide", value: "deny", label: "Not now", key: "n"}
+], {plan: {id: "P", version: 1, digest: "first", tasks: [{id: "T1", checks: ["Check links"]}]}});
+const rotated = JSON.parse(JSON.stringify(plan));
+rotated.act.tokens["choice:from-you.decide/allow"] = "second";
+const [first, second] = process.argv.includes("--frames") ? JSON.parse(fs.readFileSync(0, "utf8")) : [plan, rotated];
+
+async function keyboard() {
+  const sent = [];
+  // Exercise the existing decision request builder against the displayed frame.
+  const app = read("app.js");
+  const bridge = {act(body) { sent.push(body); return {status: "done"}; }};
+  vm.runInNewContext(app.slice(app.indexOf("  function decide("), app.indexOf("  document.addEventListener", app.indexOf("  function decide("))) +
+    app.slice(app.indexOf("  function cardBinding("), app.indexOf("  function sameCardBinding(")), bridge);
+  const v = mount(bridge);
+  v.update(first);
+  assert.match(v.root.textContent, /1 of 2/);
+  assert.match(v.root.textContent, /Check links/);
+  const old = v.button("Approve");
+  old.click();
+  now += 500;
+  assert.ok(v.key("Enter"));
+  assert.ok(v.key("Enter", old));
+  v.key("y"); v.key("Enter", v.one("SECTION"), {repeat: true});
+  v.key("y"); v.key("Escape"); v.key("Enter");
+  v.key("y"); v.update(second); v.key("Enter");
+  assert.equal(sent.length, 0);
+  v.key("y"); v.key("Enter"); old.click();
+  assert.equal(sent.length, 1);
+  assert.equal(sent[0].card, first.act.card);
+  assert.equal(sent[0].cardRevision, "plan:1");
+  assert.equal(sent[0].planDigest, "first");
+  assert.equal(sent[0].value, "allow");
+  await settle();
+  v.update(second);
+  assert.ok(v.button("Done"));
+  assert.match(v.root.textContent, /1 of 2/);
+  const changed = {...plan, decision: {...plan.decision, revision: "plan:2"}};
+  v.update(changed);
+  now += 500;
+  old.click();
+  v.key("n"); v.key("Enter");
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].value, "deny");
+  assert.equal(sent[1].cardRevision, "plan:2");
+  v.update({...plan, console: {mode: "manual", attention: {kind: "decision"}}});
+  now += 500;
+  v.key("y"); v.key("Enter");
+  assert.equal(sent.length, 2);
+  assert.doesNotMatch(v.root.textContent, /1 of/);
+  v.update({...plan, act: null, inbox: {lines: []}});
+  // Without authority there is no answer. What else waits is still counted.
+  assert.deepEqual(v.root.all("BUTTON").map(b => b.textContent), ["2 wait for you"]);
+  v.destroy();
+}
+
+async function race() {
+  let winner, finish;
+  function client(name) {
+    return mount({decide() {
+      if (winner) return {status: "stale"};
+      winner = name;
+      return new Promise(resolve => { finish = resolve; });
+    }});
+  }
+  const a = client("a"), b = client("b");
+  for (const v of [a,b]) v.update(plan);
+  now += 500;
+  a.button("Approve").click();
+  a.button("Sending…").click();
+  b.button("Approve").click();
+  await settle();
+  assert.equal(winner, "a");
+  assert.match(b.root.textContent, /Review the current card/);
+  const next = decision("ask", [{id: "card.choose", value: "ask:0", label: "Pick", key: "1"}]);
+  for (const v of [a,b]) {
+    v.update(next);
+    v.update(next);
+    assert.ok(v.button("Pick"));
+  }
+  finish({status: "done", text: "Old response"});
+  await settle();
+  assert.doesNotMatch(a.root.textContent, /Old response/);
+  a.update(null);
+  assert.equal(a.root.all("SECTION").length, 0);
+}
+
+async function edits() {
+  const sent = [];
+  const v = mount({decide(c, extra) {
+    sent.push(extra);
+    if (!extra.confirmed && c.id === "inbox.return") {
+      return {status: "done", confirm: {label: "Send back", prompt: "Reason", text: true}};
+    }
+    if (sent.length === 2) return {status: "refused", text: "Reason required"};
+    throw Error("lost response");
+  }});
+  const f = decision("inbox", [{id: "inbox.return", label: "Return"}]);
+  v.update(f);
+  now += 500;
+  v.button("Return").click();
+  await settle();
+  const note = v.one("TEXTAREA");
+  assert.equal(v.doc.activeElement, note);
+  note.value = "Please revise";
+  note.oninput();
+  v.key("y", note); v.key("Enter", note);
+  v.button("Send back").click();
+  assert.equal(sent.length, 1);
+  v.update({...f, act: {card: f.act.card, tokens: {"choice:inbox.return/": "confirm"}}});
+  v.button("Send back").click();
+  await settle();
+  assert.match(v.root.textContent, /Reason required/);
+  assert.equal(sent[1].confirmed, true);
+  assert.equal(sent[1].text, note.value);
+  v.update({...f, act: {card: f.act.card, tokens: {"choice:inbox.return/": "new"}}});
+  assert.equal(v.doc.activeElement, note);
+  assert.equal(v.one("TEXTAREA").value, "Please revise");
+  v.button("Send back").click();
+  await settle();
+  v.update(f);
+  v.button("Send back").click();
+  assert.equal(sent.length, 3);
+  assert.match(v.root.textContent, /Outcome unknown/);
+  assert.equal(v.one("TEXTAREA").value, "Please revise");
+  const req = decision("requirements", [{id: "requirements.edit", label: "Edit"}],
+    {lines: [{key: "a", text: "Old"}, {key: "b", text: "Other"}]});
+  v.update(req);
+  now += 500;
+  v.button("Edit").click();
+  const pick = v.one("SELECT");
+  pick.value = "b"; pick.onchange();
+  assert.equal(v.one("TEXTAREA").value, "Other");
+  v.one("TEXTAREA").value = "Revised";
+  v.button("Send the edit").click();
+  assert.equal(sent[3].line, "b");
+  assert.equal(sent[3].text, "Revised");
+}
+
+async function review() {
+  const calls = [], pages = [];
+  let stale = false;
+  const v = mount({
+    work(cap, payload) { calls.push({cap, payload}); return {status: "interrupted"}; },
+    evGet(path) {
+      pages.push(path);
+      if (stale) return {ok: false, code: 409};
+      if (path.endsWith("next")) return {ok: true, d: {text: "", note: "Binary file"}};
+      return {ok: true, d: {text: "diff --git a/a b/a\n@@ -1 +1 @@\n-before\n+after\ndiff --git a/b b/b\n<literal>", next: "next"}};
+    }
+  });
+  const task = {task: "T1", diffId: "part/1", result: "one"};
+  const review = {card: "owner", task: task.task, attemptId: "attempt", details: {run: "R", tasks: [task]}};
+  const caps = ["task/accept", "task/return"].map(op => ({op, target: {kind: "task", id: task.task},
+    runId: "R", revision: 4, attemptId: "attempt", token: "available"}));
+  const f = {console: {mode: "auto", attention: {kind: "owner"}}, act: {card: "owner", tokens: {}},
+    settingsActions: {capabilities: caps}};
+  v.update(f, {review: {...review, card: "different"}});
+  assert.equal(v.root.all("BUTTON").length, 0);
+  v.update(f, {review: {...review, attemptId: "previous"}});
+  assert.deepEqual(v.root.all("BUTTON").map(b => b.textContent), ["Open diff"]);
+  v.update(f, {review});
+  now += 500;
+  v.button("Open diff").click();
+  await settle();
+  assert.equal(pages[0], "/api/details/page?id=part%2F1");
+  assert.match(v.one("PRE").textContent, /after/);
+  v.button("b").click();
+  assert.match(v.one("PRE").textContent, /<literal>/);
+  v.button("Next files").click();
+  await settle();
+  assert.match(v.root.textContent, /Binary file/);
+  v.button("Previous files").click();
+  await settle();
+  v.key("n"); v.key("Enter");
+  const note = v.one("TEXTAREA");
+  note.value = "Add tests"; note.oninput();
+  const old = v.button("Send back");
+  v.update(f, {review});
+  assert.equal(v.doc.activeElement, note);
+  old.click();
+  await settle();
+  old.click();
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].cap, caps[1]);
+  assert.equal(calls[0].payload.reason, "Add tests");
+  assert.equal(v.one("TEXTAREA").value, "Add tests");
+  task.result = "two"; task.diffId = "changed";
+  v.update(f, {review});
+  now += 500;
+  old.click();
+  stale = true;
+  v.button("Open diff").click();
+  await settle();
+  v.button("Accept task").click();
+  assert.equal(calls.length, 1);
+  assert.match(v.root.textContent, /reviewed result changed/);
+}
+
+async function owner() {
+  const sent = [];
+  const v = mount({decide(c) { sent.push(c.value); return {status: "queued"}; },
+    work(c, p) { sent.push(p.text); return {status: "applied"}; }});
+  const home = decision("guard", [
+    {id: "card.choose", value: "guard:0", label: "Switch"},
+    {id: "card.choose", value: "guard:1", label: "Wait for reset"}
+  ], {title: "Switch Codex home?", lines: [{label: "Current", text: "A resets at 16:00"}, {label: "Candidate", text: "B has 40% left"}]});
+  v.update(home);
+  now += 500;
+  assert.match(v.root.textContent, /B has 40% left/);
+  v.key("y"); v.key("Enter");
+  assert.ok(v.button("Wait for reset"));
+  assert.equal(sent.length, 0);
+  v.button("Switch").click();
+  await settle();
+  assert.deepEqual(sent, ["guard:0"]);
+  assert.match(v.root.textContent, /Waiting for the Board/);
+  const warning = {reason: "Warm", reading: "93 °C", suggestion: "Consider fewer workers"};
+  v.update({console: {mode: "manual", status: {thermalGuard: true}}}, {warning});
+  assert.match(v.root.textContent, /Warm · 93 °C · Consider fewer workers/);
+  assert.equal(v.root.all("SECTION").length, 0);
+  v.update({console: {mode: "manual", status: {thermalGuard: true}}});
+  assert.equal(v.root.textContent, "");
+  // A core file changed outside Marshal is named in both modes, after a machine warning.
+  for (const mode of ["manual", "auto"]) {
+    v.update({console: {mode, status: {coreCopyNotice: "A file was changed"}}});
+    assert.equal(v.root.textContent, "A file was changed");
+  }
+  v.update({console: {mode: "manual", status: {coreCopyNotice: "A file was changed"}}}, {warning});
+  assert.doesNotMatch(v.root.textContent, /A file was changed/);
+  v.update({...plan, settingsActions: {capabilities: [{op: "run/plan.comment", token: "available", target: {kind: "run"}}]}});
+  now += 500;
+  v.button("Request plan edits").click();
+  v.one("TEXTAREA").value = "Split the task";
+  v.button("Send the edit").click();
+  await settle();
+  assert.equal(sent[1], "Split the task");
+  assert.ok(v.button("Approve"));
+  assert.doesNotMatch(v.root.textContent, /Nothing is delivered/);
+  const ask = decision("ask", [{id: "card.choose", value: "ask:0", key: "1", label: "First"}]);
+  v.update(ask);
+  now += 500;
+  v.root.hidden = true;
+  v.button("First").click();
+  v.root.hidden = false;
+  v.key("1");
+  assert.deepEqual(sent, ["guard:0", "Split the task", "ask:0"]);
+}
+
+// The place rises for a new card only, and a gone card is a dead picture that
+// never holds up the next one.
+function motion() {
+  const v = mount({decide() {}});
+  const place = () => v.root.children[1].children[0];
+  const ghost = () => v.root.children[1].children[1];
+  const entering = () => "data-enter" in place().attrs;
+  const card = () => v.one("SECTION");
+  const shown = JSON.parse(JSON.stringify(plan));
+  shown.decision.revision = "motion:1";
+  v.update(shown);
+  assert.ok(entering());
+  // An animation inside the card is not the card's own.
+  place().onanimationend({target: card()});
+  assert.ok(entering());
+  place().onanimationend({target: place()});
+  assert.ok(!entering());
+  // A paint, a fresh token, other words and late evidence keep the card still.
+  const token = JSON.parse(JSON.stringify(shown));
+  token.act.tokens["choice:from-you.decide/allow"] = "third";
+  const words = JSON.parse(JSON.stringify(token));
+  words.decision.summary = "Other words";
+  for (const f of [shown, token, words]) {
+    card().offsetHeight = 100;
+    v.update(f);
+    assert.ok(!entering());
+    assert.ok(!ghost());
+  }
+  assert.match(card().textContent, /Other words/);
+  // Stepping to another row and back moves nothing.
+  for (const label of ["Next", "Previous"]) {
+    card().offsetHeight = 100;
+    v.root.all("BUTTON").find(b => b.attrs["aria-label"] === label).click();
+    assert.ok(!entering() && !ghost(), label);
+  }
+  // Answered: the next card is there at once, under the picture of the old one.
+  const old = card(), next = decision("ask", [{id: "card.choose", value: "ask:0", label: "Pick", key: "1"}]);
+  old.offsetHeight = 100;
+  v.update(next);
+  assert.ok(entering());
+  assert.ok(!old.isConnected);
+  assert.ok(place().children[0].textContent.includes("Pick"));
+  assert.equal(ghost().className, "ca-face ca-ghost");
+  assert.equal(ghost().attrs["aria-hidden"], "true");
+  assert.ok("inert" in ghost().attrs);
+  assert.ok(ghost().all("BUTTON").every(b => !b.onclick));
+  // Its evidence arrives while it still rises: drawn again, not started again.
+  const late = JSON.parse(JSON.stringify(next));
+  late.decision.summary = "Late facts";
+  const before = [...timers.keys()];
+  v.update(late);
+  assert.ok(entering() && ghost());
+  assert.deepEqual([...timers.keys()], before);
+  // Without animationend the picture goes after 150 ms, and the mark later.
+  elapse(149);
+  assert.ok(ghost());
+  elapse(150);
+  assert.ok(!ghost() && entering());
+  elapse(400);
+  assert.ok(!entering());
+  assert.equal(timers.size, 0);
+  // The last card leaves too. A lost connection is no answer, and the same
+  // card after it is not new.
+  card().offsetHeight = 100;
+  v.update(null);
+  assert.ok(!ghost() && !v.root.all("SECTION").length);
+  v.update(late);
+  assert.ok(!entering());
+  card().offsetHeight = 100;
+  v.update({console: {mode: "auto"}});
+  assert.ok(ghost() && !place().firstChild);
+  ghost().onanimationend({});
+  assert.ok(!ghost());
+  // In a hidden tab nothing moves.
+  v.doc.hidden = true;
+  v.update(shown);
+  assert.ok(!entering());
+  card().offsetHeight = 100;
+  v.update(next);
+  assert.ok(!entering() && !ghost());
+  v.destroy();
+  assert.equal(timers.size, 0);
+}
+
+// Text that is cut says so, and all of it can be shown.
+function facts() {
+  const lines = ["scope", "don't touch", "output"].map(key => ({key, label: key, text: "Text of " + key, note: "· Owner request"}));
+  const v = mount({decide() {}});
+  let resized;
+  context.ResizeObserver = class { constructor(fn) { resized = fn; } observe(node) { this.node = node; } };
+  v.update(decision("requirements", [{id: "requirements.confirm", label: "Confirm all"}], {lines}));
+  delete context.ResizeObserver;
+  assert.match(v.root.textContent, /scope · Text of scope · Owner request/);
+  const box = v.one("SECTION").children[1], has = label => v.root.all("BUTTON").some(b => b.textContent === label);
+  assert.ok(!has("Show all"));
+  Object.assign(box, {clientHeight: 100, scrollHeight: 260});
+  resized();
+  const all = v.button("Show all");
+  assert.equal(all.attrs["aria-expanded"], "false");
+  all.click();
+  assert.equal(box.className, "ca-facts ca-open");
+  assert.equal(v.button("Show less").attrs["aria-expanded"], "true");
+  box.clientHeight = 260;
+  resized();
+  assert.ok(has("Show less"));
+  box.clientHeight = 100;
+  all.click();
+  assert.equal(box.className, "ca-facts");
+  assert.ok(has("Show all"));
+  box.clientHeight = 260;
+  resized();
+  assert.ok(!has("Show all") && has("Confirm all"));
+  // The sentence after the Accept names it itself.
+  v.update(decision("architecture", [], {lines: [{label: "After Accept", text: "Accept lets the Marshal plan and build."}]}));
+  assert.match(v.root.textContent, /Accept lets the Marshal/);
+  assert.doesNotMatch(v.root.textContent, /After Accept/);
+  v.destroy();
+}
+
+// Old worker records have three answers. Opening the list is not one of them:
+// the card comes back with the list and both answers.
+async function oldWorkers() {
+  for (const mode of ["auto", "manual"]) {
+    const sent = [];
+    const v = mount({decide: c => { sent.push(c.id); return {status: c.id === "old-workers.remove" ? "started" : "done"}; }});
+    const card = (list, extra) => {
+      const f = decision("old-workers", [
+        {id: "old-workers.remove", label: "Remove them", key: "y"},
+        {id: "old-workers.keep", label: "Keep", key: "n"},
+        {id: "old-workers.list", label: list, key: "l"}], extra);
+      f.console.mode = mode;
+      return f;
+    };
+    v.update(card("Show the list"));
+    now += 1000;
+    v.key("Enter");
+    v.key("y");
+    v.key("Enter");
+    await settle();
+    assert.deepEqual(sent, []);
+    v.button("Show the list").click();
+    await settle();
+    v.update(card("Hide the list", {revision: "old-workers:1:list", lines: [{label: "2026-12-01 10:00", text: "1 worker · run one"}]}));
+    now += 1000;
+    assert.match(v.root.textContent, /run one/);
+    v.button("Keep");
+    v.button("Remove them").click();
+    await settle();
+    assert.deepEqual(sent, ["old-workers.list", "old-workers.remove"]);
+    v.destroy();
+  }
+}
+
+// Every line of a long file keeps its colour, a part at a time.
+// The figures of the used-up account's question move in place. Another
+// account on offer is another card.
+async function codexAccount() {
+  const sent = [];
+  const v = mount({decide(c, extra, label, shown) {
+    sent.push([c.value, shown.act.card, shown.decision.revision]);
+    return new Promise(() => {});
+  }});
+  const at = (card, left, revision = "codex-account:1:home:b", name = "Codex 2") => {
+    const f = decision("codex-account", [
+      {id: "from-you.decide", value: "allow", label: "Switch to " + name, key: "⏎/y"},
+      {id: "from-you.decide", value: "deny", label: "Wait for reset", key: "n"}
+    ], {title: "Switch the Codex account?", summary: "Codex has no limit left. It resets 11:05 (in " + left + ").",
+      revision, lines: [{label: name, text: "has room now · 5h 47% used"}]});
+    f.act.card = card;
+    return f;
+  };
+  v.update(at("a", "1h05m"));
+  const card = v.one("SECTION"), change = v.button("Switch to Codex 2");
+  assert.match(v.root.textContent, /has room now/);
+  now += 500;
+  v.update(at("b", "1h04m"));
+  assert.equal(v.one("SECTION"), card);
+  assert.match(v.root.textContent, /in 1h04m/);
+  assert.doesNotMatch(v.root.textContent, /1h05m/);
+  v.key("Enter");
+  assert.equal(sent.length, 0);
+  change.click();
+  assert.deepEqual(sent, [["allow", "b", "codex-account:1:home:b"]]);
+  v.update(at("c", "1h03m", "codex-account:1:home:c", "Codex 3"));
+  assert.notEqual(v.one("SECTION"), card);
+  now += 500;
+  v.button("Wait for reset").click();
+  assert.deepEqual(sent[1], ["deny", "c", "codex-account:1:home:c"]);
+  // Answered on the other surface.
+  v.update({console: {mode: "auto"}, act: {tokens: {}}});
+  assert.equal(v.root.all("SECTION").length, 0);
+  v.destroy();
+
+  // A click that crossed a moving figure is refused and can be made again,
+  // also when the new frame came before the refusal. An unknown outcome
+  // stays closed: it may have been carried out.
+  for (const early of [false, true]) {
+    const replies = [{status: "stale", text: "The card changed."}, {status: "unknown"}], cards = [];
+    const w = mount({decide(c, extra, label, shown) { cards.push(shown.act.card); return replies.shift(); }});
+    w.update(at("a", "1h05m"));
+    now += 500;
+    const b = w.button("Wait for reset");
+    b.click();
+    if (early) w.update(at("b", "1h04m"));
+    await settle();
+    if (!early) {
+      assert.equal(b.attrs["aria-disabled"], "true");
+      w.update(at("b", "1h04m"));
+    } else w.update(at("b", "1h04m"));
+    assert.equal(b.attrs["aria-disabled"], undefined);
+    b.click();
+    await settle();
+    assert.deepEqual(cards, ["a", "b"]);
+    w.update(at("c", "1h03m"));
+    b.click();
+    assert.equal(cards.length, 2);
+    assert.equal(b.attrs["aria-disabled"], "true");
+    w.destroy();
+  }
+}
+
+async function longDiff() {
+  const text = "diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1 @@\n" + Array.from({length: 4500}, (_, i) => (i % 2 ? "-" : "+") + i).join("\n");
+  const v = mount({evGet: () => ({ok: true, d: {text}})});
+  const task = {task: "T1", diffId: "p", result: "one"};
+  v.update({console: {mode: "auto", attention: {kind: "owner"}}, act: {card: "owner", tokens: {}}},
+    {review: {card: "owner", task: "T1", attemptId: "a", details: {run: "R", tasks: [task]}}});
+  v.button("Open diff").click();
+  await settle();
+  const lines = () => v.one("PRE").children;
+  assert.equal(lines().length, 2000);
+  assert.deepEqual(lines().slice(0, 6).map(l => l.className), ["ca-meta", "ca-meta", "ca-meta", "ca-meta", "ca-add", "ca-del"]);
+  v.button("Show more lines").click();
+  v.button("Show more lines").click();
+  assert.equal(lines().length, 4504);
+  assert.equal(lines().at(-1).className, "ca-del");
+  assert.ok(!v.root.all("BUTTON").some(b => b.textContent === "Show more lines"));
+  v.destroy();
+}
+
+function styles() {
+  const css = read("console-attention.css");
+  for (const value of ["#111318", "#41b8ee", "#ffffff", "#09608f", '[data-theme="light"]',
+    "border-radius: 6px", "border-radius: 4px", "focus-visible", "max-width: 640px",
+    "min-width: 44px", "min-height: 44px", "overflow-wrap: anywhere", "ui-monospace", "-apple-system"]) {
+    assert.ok(css.includes(value), value);
+  }
+  assert.doesNotMatch(css, /@import|@font-face|url\(/i);
+}
+
+(async () => {
+  styles();
+  const pager = mount({});
+  const f = decision("inbox", [], {title: "Allow Write note?"});
+  f.inbox = {selected: "write", open: ["other", "write"], lines: ["choose what is next", "permission to write"]};
+  pager.update(f);
+  assert.match(pager.root.textContent, /Allow Write note/);
+  pager.button("2 wait for you · 1 of 2").click();
+  assert.match(pager.root.textContent, /choose what is next/);
+  pager.button("2 wait for you · 2 of 2").click();
+  assert.match(pager.root.textContent, /Allow Write note/);
+  // A finished run has no line in the inbox. It is still one click away.
+  f.inbox = {selected: "write", open: ["write"], lines: ["permission to write"], beside: ["The note is done"]};
+  pager.update(f);
+  pager.button("2 wait for you · 1 of 2").click();
+  assert.match(pager.root.textContent, /The note is done/);
+  pager.destroy();
+  await keyboard();
+  await race();
+  await edits();
+  await review();
+  await owner();
+  await oldWorkers();
+  await codexAccount();
+  motion();
+  facts();
+  await longDiff();
+})().catch(err => { console.error(err); process.exitCode = 1; });

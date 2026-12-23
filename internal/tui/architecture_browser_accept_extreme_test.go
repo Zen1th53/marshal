@@ -157,10 +157,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 		link = requireArchitectureReviewURL(t, w)
 		assertArchitectureBoardTarget(t, target, link)
 	} else {
-		session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		session := startReviewAfterWorkspacePreparation(t, w)
 		t.Cleanup(func() { _ = session.Close() })
 		link = session.URL
 		m := w.marshalSession()
@@ -301,12 +298,15 @@ func submitBrowserContract(t *testing.T, w *Workspace, child *memoryTestChild, i
 	return draft
 }
 
-func nudgesSent(w *Workspace) (n int, other []string) {
-	for _, e := range w.sayEchoList() {
-		if e.Text == browserAcceptNudge {
+// nudgesSent counts the nudges among the chat's messages, once it has want of
+// them.
+func nudgesSent(t *testing.T, w *Workspace, want int) (n int, other []string) {
+	t.Helper()
+	for _, text := range sentToChat(t, w, want) {
+		if text == browserAcceptNudge {
 			n++
 		} else {
-			other = append(other, e.Text)
+			other = append(other, text)
 		}
 	}
 	return n, other
@@ -318,18 +318,15 @@ func TestBrowserAcceptWakesMarshalChatOnce(t *testing.T) {
 	w, _, cfg := liveMCPFixture(t)
 	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
 	submitBrowserContract(t, w, child, "wake", "wake-contract")
-	w.tmuxMu.Lock()
-	w.tmuxActiveWins["marshal-chat"].paneID = "%4242"
-	w.tmuxMu.Unlock()
 	state := browserAcceptState(1)
 	if err := w.beforeBrowserAccept()(t.Context(), state); err != nil {
 		t.Fatal(err)
 	}
-	if n, _ := nudgesSent(w); n != 0 {
+	if n, _ := nudgesSent(t, w, 0); n != 0 {
 		t.Fatal("the nudge was sent before the Accept was saved")
 	}
 	w.browserAccepted(state)
-	n, other := nudgesSent(w)
+	n, other := nudgesSent(t, w, 1)
 	if n != 1 || len(other) != 0 {
 		t.Fatalf("nudges %d, other messages %q", n, other)
 	}
@@ -348,18 +345,14 @@ func TestBrowserAcceptWithoutChatSendsNoNudge(t *testing.T) {
 		t.Fatal(err)
 	}
 	// The chat is closed by the time the Accept is saved.
-	w.mu.Lock()
-	w.boardClassic = true
-	w.mu.Unlock()
-	w.tmuxMu.Lock()
-	delete(w.tmuxActiveWins, "marshal-chat")
-	w.tmuxMu.Unlock()
-	if w.sayPane() != "" || w.nativeChatShown() {
+	chat := openedChat(t, w)
+	w.stopNativeChat()
+	if w.nativeChatShown() {
 		t.Fatal("a Marshal chat is still open")
 	}
 	w.browserAccepted(state)
-	if len(w.sayEchoList()) != 0 {
-		t.Fatalf("sent with no chat open: %+v", w.sayEchoList())
+	if len(chat.texts()) != 0 || len(w.sayEchoList()) != 0 {
+		t.Fatalf("sent with no chat open: %q %+v", chat.texts(), w.sayEchoList())
 	}
 	if raw, _ := os.ReadFile(inboxPath(w.runtime.ProjectRoot(), "marshal")); !strings.Contains(string(raw), "instruction_ref=browser:") {
 		t.Fatalf("the inbox note is missing: %s", raw)
@@ -379,9 +372,7 @@ func TestBrowserAcceptNudgeAcceptsNothing(t *testing.T) {
 	tr := ownerTypes(t, w, browserAcceptNudge, time.Now().UTC().Add(time.Millisecond))
 	w.observeAuthenticatedMarshalProposals(tr)
 	w.sayToMarshal(t.Context(), browserAcceptNudge)
-	w.tmuxMu.Lock()
-	session := w.tmuxActiveWins["marshal-chat"].sessionID
-	w.tmuxMu.Unlock()
+	session := openedChat(t, w).SessionID()
 	if _, _, err := w.runtime.RecordProjectContractOperatorInstruction(t.Context(), session, w.proposalLaunchID(), "browser:nudge", browserAcceptNudge, time.Now().UTC()); err == nil {
 		t.Fatal("the nudge was recorded as the owner's instruction")
 	}
@@ -433,11 +424,8 @@ func TestArchitectureWithoutContractAsksMarshalForSummary(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	InvalidateProbeCache()
 	t.Cleanup(InvalidateProbeCache)
-	w.tmuxMu.Lock()
 	checkRoleFixture(t, w, "codex", "1.0.0")
 	checkRoleFixture(t, w, "claude", "1.0.0")
-	w.tmuxActiveWins["marshal-chat"].paneID = "%4243"
-	w.tmuxMu.Unlock()
 	ownerCtx, err := w.marshalOperationOwnerContext(t.Context())
 	if err != nil {
 		t.Fatal(err)
@@ -459,13 +447,14 @@ func TestArchitectureWithoutContractAsksMarshalForSummary(t *testing.T) {
 		t.Fatal("a model turn ran without an accepted contract")
 	}
 	asked := 0
-	for _, e := range w.sayEchoList() {
-		if e.Text == projectSummaryRequest {
+	sent := sentToChat(t, w, 1)
+	for _, text := range sent {
+		if text == projectSummaryRequest {
 			asked++
 		}
 	}
 	if asked != 1 {
-		t.Fatalf("Marshal asked %d times: %+v", asked, w.sayEchoList())
+		t.Fatalf("Marshal asked %d times: %q", asked, sent)
 	}
 }
 
@@ -654,10 +643,7 @@ func TestBrowserReviewShowsPendingRevisionOfAcceptedContract(t *testing.T) {
 // that launch instead of being refused with "Open the Marshal chat".
 func TestBrowserAcceptBindsLiveChatWithoutCapturedSession(t *testing.T) {
 	w, l, cfg := liveMCPFixture(t)
-	w.tmuxMu.Lock()
-	a := w.tmuxActiveWins["marshal-chat"]
-	a.sessionID = ""
-	w.tmuxMu.Unlock()
+	openedChat(t, w).setSession("")
 	w.proposalMCP.mu.Lock()
 	l.session = ""
 	w.proposalMCP.mu.Unlock()
@@ -681,7 +667,7 @@ func TestBrowserAcceptBindsLiveChatWithoutCapturedSession(t *testing.T) {
 	// Without that launch the chat binds nothing, and the refusal says why.
 	w.revokeProposalLease(l)
 	err = ownerPressesAccept(t, w)
-	if err == nil || !strings.Contains(err.Error(), "neither its conversation ID nor a live proposal connection") {
+	if err == nil || !strings.Contains(err.Error(), "neither a conversation ID nor a live proposal connection") {
 		t.Fatalf("unbound chat Accept: %v", err)
 	}
 }
@@ -735,5 +721,49 @@ func testArchitectureCardRequestActions(t *testing.T, w *Workspace, digest strin
 	chatWaitFor(t, "withdrawn architecture request", func() bool { return !session.RequestControl().BlocksAccept })
 	if req := session.RequestControl(); req.Withdraw || req.Status != "withdrawn" {
 		t.Fatalf("withdrawn request's card controls: %+v", req)
+	}
+}
+
+// The Accept wakes the Marshal only when something is left for it: not in a run
+// that goes on, but in the same run when the architecture could not be applied,
+// and while planning waits for it.
+func TestAcceptWakesTheMarshalOnlyWhenItIsNeeded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		state   marshal.RunState
+		applied bool
+		want    int
+	}{
+		"the run goes on":                  {marshal.Dispatching, true, 0},
+		"the run goes on, but not applied": {marshal.Dispatching, false, 1},
+		"planning waits":                   {marshal.Drafting, true, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _, cfg := liveMCPFixture(t)
+			child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
+			if tc.applied {
+				submitBrowserContract(t, w, child, "needed", "needed-contract")
+			}
+			run := marshal.Run{PlanID: "plan", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: tc.state, Tasks: []marshal.Task{{PlanTaskID: "one", Worker: "codex", State: marshal.Queued}}}
+			run.Settings.WorkMode = marshal.WorkModeAuto
+			w.setMarshalPanel(newMarshalPanel("RUN-accept", "codex", run, "running"))
+			if goesOn := tc.state == marshal.Dispatching; w.runGoesOn() != goesOn {
+				t.Fatalf("the run goes on by itself: %v", !goesOn)
+			}
+			if tc.applied {
+				if err := ownerPressesAccept(t, w); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				w.finishArchitectureAcceptance(false, 1, nil, &app.OperatorInstructionBinding{Ref: "browser:test", ID: "needed", Revision: 1, Digest: "sha256:other"}, "in the browser")
+			}
+			n, _ := nudgesSent(t, w, tc.want)
+			if tc.want == 0 {
+				time.Sleep(3 * sayPoll) // nothing may come, so there is no state to wait for
+				n, _ = nudgesSent(t, w, 0)
+			}
+			if n != tc.want {
+				t.Fatalf("the Marshal was woken %d times, want %d", n, tc.want)
+			}
+		})
 	}
 }

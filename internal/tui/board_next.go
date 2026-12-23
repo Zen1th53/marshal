@@ -62,11 +62,14 @@ func (w *Workspace) noteRunClosed(prev, cur *MarshalPanel) {
 		return
 	}
 	// In the default edition's Manual mode the owner closed the run
-	// himself and already has its reply: the Board shows the run as done
-	// and asks nothing (no "what next?" card on From you, which a live
-	// trial read as a decision the owner had not asked about), and nothing
-	// is typed into the chat.
+	// himself and already has its reply: a card says that the run is done
+	// and opens its diff, but asks no "what next?" (a live trial read that
+	// as a decision the owner had not asked about), and nothing is typed
+	// into the chat.
 	if manualRunClosedQuietly(cur.run) {
+		if !ownerClosedUndelivered(cur.run) {
+			w.openFinished(cur.run, cur.RunID)
+		}
 		return
 	}
 	if ownerClosedUndelivered(cur.run) {
@@ -258,6 +261,9 @@ func (w *Workspace) handleNextKey(event KeyEvent) bool {
 func (w *Workspace) clickNext(id string) {
 	switch id {
 	case "n":
+		if w.attachedWindow() {
+			w.pressOwnerCardInHost(decisionNext, decisionNext+":n")
+		}
 		w.clearNext()
 		w.openChatFromBoard(w.workers.context())
 	case "d":

@@ -93,7 +93,7 @@ func (r *Runtime) agyQuotaModel(preferred string, candidates []string, now time.
 	}
 	best, bestRank := "", -1
 	for _, id := range candidates {
-		if len(offered) > 0 && !slices.Contains(offered, id) || !available(id) {
+		if len(offered) > 0 && !slices.Contains(offered, id) || !available(id) || ownerOnlyModel(id) {
 			continue
 		}
 		win, known := q.ModelBindingAt(id, now)
@@ -134,6 +134,10 @@ func (r *Runtime) agyWorkerDispatch(t marshal.Task, admission providerDispatch, 
 		return admission, false
 	}
 	if selected != admission.model {
+		q, preferred := r.agyQuota(now), usage.UsedModel("agy", admission.model)
+		if _, cooling := providerHealth.Cooling("agy", now); selected != preferred && (cooling || agyModelCooling(q, preferred, now) || q.OutOfLimit(preferred, now)) {
+			admission.spent = preferred
+		}
 		admission.model, admission.choice = selected, nil
 	}
 	return admission, true

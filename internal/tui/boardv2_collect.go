@@ -19,13 +19,15 @@ func (w *Workspace) boardV2() vm.Board {
 	b.Top.WorkMode, b.Top.ChooseWorkMode = settings.workMode, settings.chooseWorkMode
 	b.Top.ProviderHomeNotice = providerHomeNotice(w.providerHomeState())
 	w.collectV2Marshal(&b)
+	b.Accounts = vm.Accounts(b.Limits, b.Now)
 	w.collectV2Chat(&b)
 	w.collectV2CardsFrom(&b, in)
 	w.collectV2System(&b)
 	w.collectV2MarshalSays(&b)
+	w.settleReply(&b, in)
 	b.Ready.SessionLabel = firstNonEmpty(strings.ToUpper(settings.workMode), sessionLabel)
 	readiness, probed := w.executionReadiness()
-	applyReadiness(&b, readiness, probed)
+	w.applyReadinessOnce(&b, readiness, probed)
 	if plannerError != "" {
 		if line, ownerAction := planningContextLine(plannerError); line != "" {
 			if ownerAction {

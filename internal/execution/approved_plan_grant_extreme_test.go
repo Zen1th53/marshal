@@ -88,6 +88,26 @@ func TestExtremeApprovedPlanTaskApprovalRunsSameRound(t *testing.T) {
 	}
 }
 
+// A Stop can come between the request and the grant. The next dispatch grants
+// the open request instead of waiting for an answer nobody is asked for.
+func TestExtremeApprovedPlanGrantsARequestLeftOpen(t *testing.T) {
+	e, lane, base := approvedPlanLane(t, coveredGate())
+	calls := 0
+	succeedingHarness(e, &calls)
+	waiting, err := e.ExecuteTaskBound(t.Context(), lane.RunID, "task-1", base)
+	if err != nil || waiting.State != RunNeedsApproval || calls != 0 {
+		t.Fatalf("the request is not open: %+v calls=%d err=%v", waiting, calls, err)
+	}
+	again, err := e.ExecuteTaskBound(t.Context(), lane.RunID, "task-1", base)
+	if err != nil || again.State != RunNeedsApproval || calls != 0 {
+		t.Fatalf("a dispatch without the approved plan went on: %+v calls=%d err=%v", again, calls, err)
+	}
+	done, err := e.ExecuteTaskBound(WithApprovedPlanExecution(t.Context(), approvedPlanBinding(lane)), lane.RunID, "task-1", base)
+	if err != nil || done.Tasks["task-1"].State != TaskCompletedPendingVerify || calls != 1 || grantEvents(t, e, lane.RunID) != 1 {
+		t.Fatalf("the open request still waits: %+v calls=%d err=%v", done, calls, err)
+	}
+}
+
 func TestExtremeApprovedPlanTaskApprovalOutsideScopeWaits(t *testing.T) {
 	cases := map[string]struct {
 		gate   plan.ApprovalRequirement

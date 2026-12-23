@@ -136,7 +136,7 @@ func TestManualMergeCheckFailureKeepsHandInAndSaysWhy(t *testing.T) {
 		t.Fatalf("Activity outcome of the refused merge = %q", outcome)
 	}
 	after := manualTaskOf(t, ctx, service, runID, second.TaskID)
-	if after.State != marshal.Accepted || after.ResultCommit != built.ResultCommit || after.ResultCommit == "" || len(after.ReturnsByAgent) != 0 {
+	if after.State != marshal.HandedIn || after.ResultCommit != built.ResultCommit || after.ResultCommit == "" || len(after.ReturnsByAgent) != 0 {
 		t.Fatalf("the hand-in did not stay a finished hand-in: state %s, result %q (built %q), returns %v", after.State, after.ResultCommit, built.ResultCommit, after.ReturnsByAgent)
 	}
 	history, err := service.Store.MarshalDecisions(ctx, runID)
@@ -172,7 +172,7 @@ func TestManualMergeAfterCheckEditMergesTheKeptHandIn(t *testing.T) {
 		t.Fatal(err)
 	}
 	edited := run.Tasks[taskIndex(run, second.TaskID)]
-	if len(run.Tasks) != 2 || edited.State != marshal.Accepted || edited.ResultCommit != built.ResultCommit {
+	if len(run.Tasks) != 2 || edited.State != marshal.HandedIn || edited.ResultCommit != built.ResultCommit {
 		t.Fatalf("the check edit changed more than the check: %d tasks, state %s, result %q (built %q)", len(run.Tasks), edited.State, edited.ResultCommit, built.ResultCommit)
 	}
 	if reply, err := manualStageAt(t, ctx, r, service, runID, "merge", second.TaskID); err != nil || !manualDelivered(reply) {

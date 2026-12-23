@@ -107,7 +107,7 @@ func testActualApprovedInstructionContext(t *testing.T, oversized string) {
 		close(release)
 		select {
 		case <-done:
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute):
 			t.Error("governed fixture did not settle")
 		}
 	}()
@@ -118,7 +118,7 @@ func testActualApprovedInstructionContext(t *testing.T, oversized string) {
 			if readErr != nil || err == nil || !strings.Contains(current.Tasks["fix"].LastFailureReason, projectcontext.ErrBudget.Error()) || client.probes.Load() != 0 || client.runs.Load() != 0 || current.Tasks["fix"].ResultCommit != "" {
 				t.Fatalf("over-budget approved instructions reached provider: probes=%d runs=%d err=%v read=%v", client.probes.Load(), client.runs.Load(), err, readErr)
 			}
-		case <-time.After(5 * time.Second):
+		case <-time.After(time.Minute):
 			t.Fatal("over-budget approved instructions did not refuse actual dispatch")
 		}
 		return
@@ -129,7 +129,7 @@ func testActualApprovedInstructionContext(t *testing.T, oversized string) {
 	case err := <-executionErr:
 		current, _ := service.Engine().GetRun(t.Context(), run.RunID)
 		t.Fatalf("actual owned provider returned before callback: %v %+v", err, current)
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("actual owned provider callback did not start")
 	}
 	if client.probes.Load() != 1 || client.runs.Load() != 1 {

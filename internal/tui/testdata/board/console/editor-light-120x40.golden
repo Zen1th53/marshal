@@ -1,0 +1,37 @@
+│ Status line
+│
+│ 1 Default     ✓ Marshal suggests
+│ 2 Lean
+│ 3 Repository
+│ 4 Everything
+│
+│ › [x] Mode                    manual
+│   [x] Engine and model        codex model
+│   [x] Folder                  src
+│   [x] Branch and dirty count  topic ?2
+│   [x] Account plan            Team
+│   [x] Task progress           2/5 ██░░░
+│   [x] Limits                  wk 49% used
+│   [x] Model speed (t/s)       42 t/s
+│   [x] CPU and temperature
+│   [ ] Context gauge           ━━34%━━━━
+│   [ ] Tokens in context       68k tok
+│   [ ] Who resets next         resets 1h05m (13:50)
+│   [ ] Turn time
+│   [ ] Time                    12:45
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│
+│ space toggle  shift+↑↓ move  1-4 preset

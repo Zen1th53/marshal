@@ -658,6 +658,10 @@ func (w *Workspace) handleChangeKey(event KeyEvent) bool {
 // While the change is being applied a click does nothing, as for the keys:
 // it must not send "apply this change" again or release the hold.
 func (w *Workspace) clickChange(id string) {
+	if w.attachedWindow() {
+		w.pressOwnerCardInHost(decisionChange, decisionChange+":"+id)
+		return
+	}
 	if w.changeApplying() {
 		return
 	}

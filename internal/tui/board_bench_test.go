@@ -57,14 +57,14 @@ func benchWorkspace(tb testing.TB, tasks, decisions int) (*Workspace, *fakeDecis
 		}
 		src.add(e)
 	}
-	w.tmuxMu.Lock()
-	for i, t := range run.Tasks {
+	w.live.mu.Lock()
+	for _, t := range run.Tasks {
 		if t.State == marshal.Dispatched {
 			id := "task-" + t.PlanTaskID
-			w.tmuxActiveWins[id] = &activeTmuxAgent{id: id, role: "task", provider: t.Worker, taskID: t.PlanTaskID, runID: "R-bench", paneID: fmt.Sprintf("%%%d", i+3), state: "working"}
+			w.live.byID[id] = &runningWorker{ID: id, Provider: t.Worker, TaskID: t.PlanTaskID, RunID: "R-bench", State: "working"}
 		}
 	}
-	w.tmuxMu.Unlock()
+	w.live.mu.Unlock()
 	w.permissions.inbox = []permission.Request{
 		{Kind: "network", TaskID: "T-006", Object: "registry.npmjs.org:443", Scope: "one run", Reason: "outside manifest", Who: "Marshal"},
 		{Kind: "read", TaskID: "T-013", Object: "/srv/vendor", Scope: "this project", Reason: "vendored module", Who: "Marshal"},

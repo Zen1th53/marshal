@@ -1,5 +1,59 @@
 version: 1
 features:
+  - id: console-status-metrics
+    name: Console status line editor, chat and worker measurements, account limits and resets
+    status: partial
+    editions: [default, governed]
+    sources:
+      - internal/tui/board/console/status.go
+      - internal/tui/board/console/status_render.go
+      - internal/settingscatalog/console_preferences.go
+      - internal/board/vm/status.go
+      - internal/board/vm/console.go
+      - internal/board/vm/accounts.go
+      - internal/chattransport/claude.go
+      - internal/tui/console_chat_speed.go
+      - internal/tui/boardv2_collect_marshal.go
+      - internal/marshal/driver/turn_usage.go
+      - internal/tui/console_worker_rate.go
+      - internal/tui/board_run_view.go
+      - internal/webboard/frame.go
+      - internal/webboard/page/index.html
+      - internal/webboard/page/console-status.js
+      - internal/webboard/page/console-health.js
+      - internal/webboard/page/console-runs.js
+    tests:
+      - internal/settingscatalog.TestConsolePreferenceOlderLayouts
+      - internal/tui/board/console.TestStatusKeys
+      - internal/tui/board/console.TestStatusQuotaResize
+      - internal/tui/board/console.TestStatusMeasuredInputs
+      - internal/tui.TestPTYConsoleMetrics
+      - internal/board/vm.TestConsoleTokens
+      - internal/board/vm.TestConsoleLimitsAndResets
+      - internal/chattransport.TestClaudeMeasuresRepliesPerProcess
+      - internal/tui.TestSpeedOfAHostedConversation
+      - internal/marshal/driver.TestNativeUsageCountsEveryModelCall
+      - internal/tui.TestConsoleWorkerRatePublication
+      - internal/tui.TestConsoleLimitsAccounts
+      - internal/webboard.TestConsoleStatus
+      - internal/webboard.TestConsoleHealth
+      - internal/webboard.TestConsoleRuns
+    docs:
+      - docs/board-and-keys.md#status-line-elements
+      - docs/board-and-keys.md#narrow-terminals-and-ascii-mode
+      - docs/providers.md#limits-and-resets-per-account
+    web:
+      - routeOrCommand: "#home"
+        anchor: 'class="console-entry" href="#console"'
+        kind: control
+      - routeOrCommand: "#home"
+        anchor: 'id="console-edit-status"'
+        kind: control
+    tui:
+      - routeOrCommand: Console KEYS > S
+        anchor: 'if key == "S" || e.Open && key == "esc"'
+        kind: control
+
   - id: worker-project-permissions
     name: Owner grants for worker commands and read-only folders
     status: partial
@@ -209,7 +263,7 @@ features:
     editions: [default, governed]
     sources:
       - internal/app/host_owner_answers.go
-      - internal/chattransport/durable.go
+      - internal/app/host_session_outbox.go
       - internal/tui/board_ask.go
       - internal/tui/board_next_goal.go
       - internal/tui/boardv2_cards_owner.go
@@ -254,7 +308,7 @@ features:
         kind: view
     tui:
       - routeOrCommand: Home
-        anchor: 'rank := decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)'
+        anchor: 'rank := d.urgency(architectureBlocks)'
         kind: view
 
   - id: authenticated-settings-actions
@@ -520,7 +574,6 @@ features:
       - internal/tui/boardv2_collect_limits.go
       - internal/tui/board_run_view.go
       - internal/app/quota_polling.go
-      - internal/tmux/tmux.go
       - internal/workerenv/workerenv.go
       - internal/workerlaunch/credential.go
       - internal/workerlaunch/environment_unix.go
@@ -707,7 +760,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Home → From you
-        anchor: 'v.homeLines("From you", line, cols, "accent", 1)'
+        anchor: 'v.homeLines("From you", line, cols, "accent", most)'
         kind: control
 
   - id: F19
@@ -934,7 +987,7 @@ features:
       - internal/tui/board_task_detail.go
       - internal/tui/commands_marshal.go
       - internal/tui/verify_view_live.go
-      - internal/tui/tmux_native.go
+      - internal/tui/live_workers.go
       - internal/tui/redact.go
       - internal/tui/webboard_details.go
       - internal/webboard/details.go
@@ -1046,6 +1099,7 @@ features:
     sources:
       - internal/tui/commands.go
       - internal/tui/board_attention.go
+      - internal/app/notifier.go
     tests: []
     docs:
       - docs/board-and-keys.md
@@ -1079,19 +1133,19 @@ features:
 
   - id: TUI-CMD-marshal-chat
     status: unknown
-    name: Open or retry provider terminal chat by default or structured chat by choice, with proposal files, retained input, bounded recovery and scoped macOS Codex writes
+    name: Open or retry the chat Marshal draws, with proposal files, retained input, bounded recovery and scoped macOS Codex writes
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
       - internal/tui/native_chat.go
       - internal/chattransport/transport.go
       - internal/chattransport/claude.go
-      - internal/chattransport/codex.go
-      - internal/chattransport/durable.go
+      - internal/chattransport/codexrpc/session.go
+      - internal/chattransport/outbox.go
       - internal/tui/chat_paste_outbox.go
       - internal/tui/chat_binding.go
-      - internal/tui/tmux_native.go
-      - internal/tui/tmux_keys.go
+      - internal/tui/chat_startup.go
+      - internal/tui/board_statusline.go
       - internal/tui/workspace.go
       - internal/tui/marshal_mcp.go
       - internal/tui/boardv2_collect_chat.go
@@ -1103,25 +1157,25 @@ features:
       - internal/tui/chat_sentence.go
     tests:
       - internal/webboard.TestFrameMarshalSays
-      - internal/chattransport.TestVersionedFixtures
-      - internal/chattransport.TestDurableRetryAndRestart
-      - internal/chattransport.TestDurableCompletionDeduplicatesAcrossRestart
-      - internal/chattransport.TestCodexRuntimeQualificationAndResume
-      - internal/tui.TestChatPendingSurvivesFallbackSwitch
-      - internal/tui.TestStructuredChatFailureRestoresOwnerInput
+      - internal/chattransport.TestVersionedFixture
+      - internal/chattransport.TestOutboxOfAnEarlierVersion
+      - internal/app.TestOutboxSendsOnceAndCompletes
+      - internal/chattransport/codexrpc.TestSessionConversation
+      - internal/tui.TestChatPendingSurvivesClosedChat
+      - internal/tui.TestOwnerReadsWhatBecameOfAMessage
       - internal/tui.TestNativeChatTurnConsumesAskFile
-      - internal/tui.TestMarshalChatDefaultsToProviderTerminalForClaudeAndCodex
+      - internal/tui.TestDrawnChatStartsAtLaunch
       - internal/tui.TestMarshalChatCrashLoop
       - internal/tui.TestFailedMarshalChatHeader
       - internal/workerlaunch.TestCodexOuterSandboxArgv
       - internal/workerlaunch.TestCodexRuntimeWriteRules
       - internal/workerlaunch.TestCodexAuthWriteRules
       - internal/workerlaunch.TestCodexWorkspaceWriteRootsProtectMetadata
-      - internal/tui.TestBoardF11RetriesDeadDockedChat
+      - internal/tui.TestRefusedChatOpensNoWindow
       - internal/tui.TestResumedCodexChatReplacesMarshalMCPOverrides
       - internal/workerlaunch.TestDarwinCodexUsesMarshalProfile
       - internal/tui.TestPasteOutboxRecovery
-      - internal/tui.TestBoardSayDoesNotReplayNetworkErrorAndKeepsQueued
+      - internal/tui.TestOwnerMessageAfterFailedSend
     docs:
       - docs/board-and-keys.md
       - docs/configuration.md
@@ -1142,14 +1196,13 @@ features:
 
   - id: TUI-marshal-chat-startup-trust
     status: unknown
-    name: Hold startup keystrokes and guide the owner through provider startup dialogs, including folder trust
+    name: Guide the owner through provider startup dialogs, including folder trust
     editions: [default, governed]
     sources:
       - internal/tui/chat_startup.go
       - internal/tui/board_say.go
       - internal/tui/board_home.go
-      - internal/tmux/tmux.go
-      - internal/app/native_window_transport.go
+      - internal/tui/native_codex.go
       - internal/webboard/page/app.js
     tests: []
     docs:
@@ -1162,9 +1215,6 @@ features:
         anchor: 'if (n.chatPrompt) return n.chatPrompt;'
         kind: view
     tui:
-      - routeOrCommand: /marshal chat
-        anchor: 'Chat is starting. Keys typed in the chat pane now are discarded.'
-        kind: view
       - routeOrCommand: /marshal chat
         anchor: 'asks whether you trust this folder.'
         kind: view
@@ -1270,7 +1320,7 @@ features:
       - internal/tui/commands_marshal.go
       - internal/tui/board_marshal_picker.go
     tests:
-      - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
+      - internal/tui.TestMarshalProviderSwitchCarriesActiveGoalHandoff
     docs:
       - docs/providers.md#choosing-the-marshal
     web: []
@@ -1631,7 +1681,7 @@ features:
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
-      - internal/tui/tmux_native.go
+      - internal/tui/worker_transcript.go
       - internal/webboard/page/index.html
     tests: []
     docs:
@@ -1782,7 +1832,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Home → From you
-        anchor: 'v.homeLines("From you", line, cols, "accent", 1)'
+        anchor: 'v.homeLines("From you", line, cols, "accent", most)'
         kind: control
 
   - id: TUI-CMD-claims-evidence
@@ -1972,6 +2022,10 @@ features:
       - internal/tui/board_keymap.go
       - internal/tui/diff_view.go
       - internal/tui/board_task_diff.go
+      - internal/tui/diff_sources.go
+      - internal/app/diff_sources.go
+      - internal/webboard/diff_sources.go
+      - internal/webboard/page/console-diff.js
       - internal/webboard/page/app.js
     tests: []
     docs:
@@ -2035,7 +2089,7 @@ features:
 
   - id: TUI-CMD-sessions
     status: unknown
-    name: List native provider conversations and governed runs (/sessions, advanced)
+    name: List this project's conversations, continue one, start a new one, copy it or go back where the provider offers it (/sessions)
     editions: [default, governed]
     sources:
       - internal/tui/commands.go
@@ -2097,7 +2151,7 @@ features:
 
   - id: TUI-KEY-first-run-prompts
     status: unknown
-    name: First-run screen without a quiz (provider sign-in rows, usage counts y/t keys, g agy sign-in; Auto or Manual once per project)
+    name: First-run screen without a quiz (provider sign-in rows, usage counts y/t keys, g provider sign-in; Auto or Manual once per project)
     editions: [default, governed]
     sources:
       - internal/tui/board_home.go
@@ -2116,7 +2170,7 @@ features:
         anchor: 'w.chooseTelemetry(ctx, false)'
         kind: control
       - routeOrCommand: g
-        anchor: 'w.openAgySignIn(ctx)'
+        anchor: 'w.openSignIn()'
         kind: control
 
   - id: TUI-KEY-body-views
@@ -2383,16 +2437,17 @@ features:
         kind: control
     tui:
       - routeOrCommand: Home → From you
-        anchor: 'v.homeLines("From you", line, cols, "accent", 1)'
+        anchor: 'v.homeLines("From you", line, cols, "accent", most)'
         kind: control
 
   - id: TUI-CARD-unreachable-inspector
     status: unknown
-    name: Task inspector and worker pane from Ctrl+K
+    name: Task inspector and worker output from Ctrl+K
     editions: [default, governed]
     sources:
       - internal/tui/board_keymap.go
       - internal/tui/board_live.go
+      - internal/tui/worker_transcript.go
       - internal/webboard/page/app.js
       - internal/webboard/details.go
       - internal/tui/board_run_view.go
@@ -2416,7 +2471,7 @@ features:
       - routeOrCommand: Ctrl+K then Inspect task <id>
         anchor: 'ID: "task.details/"'
         kind: view
-      - routeOrCommand: Ctrl+K then Open worker pane <name>
+      - routeOrCommand: Ctrl+K then Open worker <name>
         anchor: 'ID: "worker.pane/"'
         kind: view
 
@@ -2431,7 +2486,7 @@ features:
       - internal/webboard/page/index.html
       - internal/tui/board_task_model.go
     tests:
-      - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
+      - internal/tui.TestMarshalProviderSwitchCarriesActiveGoalHandoff
     docs:
       - docs/board-and-keys.md
     web:
@@ -2687,7 +2742,7 @@ features:
         anchor: 'function renderReviewWaits(f)'
         kind: view
       - routeOrCommand: "#work"
-        anchor: 'function renderReviewWaitActions(f, t, box)'
+        anchor: 'function renderReviewWaitActions(f, t, box, preview)'
         kind: control
     tui:
       - routeOrCommand: Home
@@ -2771,11 +2826,14 @@ features:
 
   - id: setting-work-mode
     status: partial
-    name: Owner-selectable Auto and Manual work modes, asked once per project on the first-run screen, with an active-goal lock
+    name: Owner-selectable Auto and Manual work modes, asked once per project on the first-run screen, with an active-goal lock; Auto is locked in 1.1.0
     editions: [default, governed]
     sources:
       - internal/app/runtime.go
       - internal/marshal/domain.go
+      - internal/marshal/auto_lock.go
+      - internal/app/auto_lock.go
+      - internal/store/auto_lock.go
       - internal/settingscatalog/catalog.go
       - internal/store/work_mode.go
       - internal/store/web_settings.go
@@ -2799,6 +2857,19 @@ features:
       - internal/tui.TestHomeFirstStartWorkModeChoice
       - internal/tui.TestBoardWorkModeKeysBeforeChoice
       - internal/tui.TestBoardWorkModeKeysAfterChoice
+      - internal/settingscatalog.TestAutoIsLockedInTheCatalogue
+      - internal/store.TestAutoIsLockedInTheStore
+      - internal/store.TestMoveAutoProjectToManualOnce
+      - internal/app.TestSavedAutoProjectOpensInManual
+      - internal/app.TestLockSetsAsideAnAutoDraft
+      - internal/app.TestLockStopsAnApprovedAutoRun
+      - internal/app.TestLockKeepsTheWorkOfAnUndeliveredAutoRun
+      - internal/app.TestAutoRunCannotContinueWhileLocked
+      - internal/tui.TestAutoLockedInTheConsole
+      - internal/tui.TestAutoLockedOnTheClassicBoard
+      - internal/tui.TestTypedAutoIsRefusedWhileLocked
+      - internal/tui.TestAutoLockedOnTheWebBoard
+      - internal/tui.TestAutoLockNoticeIsShownOnce
     docs:
       - docs/configuration.md#changing-settings
       - docs/getting-started.md#choose-auto-or-manual
@@ -3018,7 +3089,7 @@ features:
         kind: view
     tui:
       - routeOrCommand: /marshal merge
-        anchor: ' waits for the review of '
+        anchor: '" waits for " + boardOrderStep(o)'
         kind: control
 
   - id: manual-chat-freedom
@@ -3027,7 +3098,6 @@ features:
     editions: [default]
     sources:
       - internal/tui/marshal_confine.go
-      - internal/tui/tmux_native.go
       - internal/tui/native_briefing.go
       - internal/tui/board_guard.go
       - internal/tui/board_next.go
@@ -3183,7 +3253,7 @@ features:
         anchor: 'if (f.top.finalization) return "run";'
         kind: view
     tui:
-      - routeOrCommand: Enter or y to deliver, n for Not now
+      - routeOrCommand: Enter, or y then Enter after a moment, to deliver, n for Not now
         anchor: 'c.Title = "Deliver to "'
         kind: control
       - routeOrCommand: Home decision card
@@ -3245,7 +3315,7 @@ features:
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualWebTaskActionsFollowActivePlan
     docs:
-      - docs/troubleshooting.md#a-worker-was-not-allowed-to-
+      - docs/troubleshooting.md#a-worker-was-not-allowed-to-do-something
       - docs/how-it-works.md#manual-planning
       - docs/how-it-works.md#merging-a-checked-hand-in
       - docs/board-and-keys.md#manual-planning-controls
@@ -3260,7 +3330,7 @@ features:
         anchor: '"manual/build": "Build " + task + buildWorker'
         kind: control
       - routeOrCommand: "#work"
-        anchor: 'if (c.op === "manual/merge" && c.warning)'
+        anchor: 'return c.warning ? label + " · " + c.warning : label;'
         kind: control
     tui:
       - routeOrCommand: Home with a task ready to merge
@@ -3301,7 +3371,7 @@ features:
         anchor: 'The worker brief lists any conflicted files, and hand-in stages resolved files.'
         kind: control
       - routeOrCommand: "#work"
-        anchor: '"Build " + c.taskId + " from scratch"'
+        anchor: 'if (c.op === "manual/build.from-scratch") return "Build" + name + " from scratch";'
         kind: control
     tui:
       - routeOrCommand: /marshal build <task>
@@ -4316,7 +4386,7 @@ features:
 
   - id: marshal-model
     status: unknown
-    name: Marshal chat provider and model selection (/marshal model, m picker; chosen automatically at first start, claude opus then codex gpt-6.2-sol, and not shown on the first-run screen)
+    name: Marshal chat provider and model selection (/marshal model, m picker; asked in the Console at first start when several engines are ready, taken and named when only one is)
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go
@@ -4325,7 +4395,7 @@ features:
       - internal/tui/board_picker.go
       - internal/tui/marshal_own_model.go
     tests:
-      - internal/tui.TestMarshalModelSwitchPersistsAndRestarts
+      - internal/tui.TestMarshalProviderSwitchCarriesActiveGoalHandoff
       - internal/tui.TestMarshalModelSettlesLaunchPicker
     docs:
       - docs/board-and-keys.md
@@ -4404,7 +4474,7 @@ features:
       - internal/bugreport/scrub.go
     tests:
       - internal/reportbuild.TestBuildWithoutSaveWritesNothing
-      - internal/cli.TestReportRunsFromHomeWithoutTmuxDaemonOrNetwork
+      - internal/cli.TestReportRunsFromHomeWithoutDaemonOrNetwork
       - internal/tui.TestReportIssueAsksThenOpensTheLink
       - internal/tui.TestWebReportSourceBuildsInMemory
       - internal/webboard.TestReportServesTheBuiltView
@@ -4467,6 +4537,40 @@ features:
     tui:
       - routeOrCommand: Home → From you (Always send / Never send); /marshal settings crash-reports
         anchor: 'func (w *Workspace) chooseCrashReports('
+        kind: control
+
+  - id: acp-adapters
+    status: partial
+    name: ACP adapters of Claude Code and Codex, set up by Marshal with a card, their settings and the name of a conversation's connection
+    editions: [default, governed]
+    sources:
+      - internal/app/host_acp_adapters.go
+      - internal/acpadapter/launch.go
+      - internal/settingscatalog/adapters.go
+      - internal/tui/adapter_card.go
+      - internal/tui/adapter_settings.go
+      - internal/tui/board/console/status.go
+      - internal/webboard/page/console-attention-adapter.js
+    tests:
+      - internal/app.TestFirstConversationSetsUpItsAdapter
+      - internal/app.TestDownloadWaitsForTheClick
+      - internal/app.TestConversationTakesTheAdapterIntoUse
+      - internal/settingscatalog.TestAdapterSettings
+      - internal/tui.TestAdapterCardInTheConsole
+      - internal/tui.TestAdapterCardOnTheWeb
+      - internal/tui.TestAdapterVersionRow
+      - internal/tui.TestAdapterSettingsOnTheWeb
+    docs:
+      - docs/providers.md
+      - docs/installation.md
+      - docs/configuration.md
+    web:
+      - routeOrCommand: "#settings"
+        anchor: '"codex-adapter-version"'
+        kind: control
+    tui:
+      - routeOrCommand: the card on the Console; /marshal settings, then the row of the adapter
+        anchor: 'func adapterDecision('
         kind: control
 
   - id: update-check

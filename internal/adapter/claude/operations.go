@@ -13,6 +13,7 @@ import (
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -269,9 +270,9 @@ func DiscoverModels(ctx context.Context, binary string, runner adapter.ProcessRu
 		Args: []string{
 			"-p", "--output-format", "stream-json", "--verbose",
 			"--permission-mode", "plan", "--permission-prompts", "none",
-			"--max-turns", "1", "--allowed-tools", "",
+			"--max-turns", "1", "--allowed-tools", "", "--strict-mcp-config",
 		},
-		Env:   append(os.Environ(), "CLAUDE_CONFIG_DIR="+governedHome),
+		Env:   append(os.Environ(), "CLAUDE_CONFIG_DIR="+governedHome, workerenv.NoClaudeServices),
 		Stdin: []byte("respond with the single word: ready\n"),
 	})
 	if runErr != nil {
