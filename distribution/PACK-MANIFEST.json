@@ -18211,8 +18211,8 @@
     },
     {
       "path": "internal/tui/board_attention_test.go",
-      "sha256": "f82161fd8b70b8010d08ce00bd1c8e42166edf9ffad2e3a1e37a10cf94238a32",
-      "bytes": 9303
+      "sha256": "26e669feca69662bb3b9ab1baa078c93b4f39fa53d4b9e998108d60a94841bff",
+      "bytes": 9405
     },
     {
       "path": "internal/tui/board_bench_test.go",
