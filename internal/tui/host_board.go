@@ -54,7 +54,7 @@ func StartHostBoard(ctx context.Context, runtime *app.Runtime, host *app.Executi
 	w.startHostView(ctx)
 	w.startBackground(ctx, w.followLimitLow)
 	if desk := app.Adapters(); desk != nil {
-		desk.OnChange(func() { w.requestRepaint(); w.publishHostBoardSoon() })
+		desk.OnChange(func() { w.adapterStatus.forget(); w.requestRepaint(); w.publishHostBoardSoon() })
 	}
 	w.resumeDeferredOwnerOrders()
 	// Web actions still pass through one serialized controller loop. It owns

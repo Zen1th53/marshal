@@ -240,6 +240,7 @@ const (
 	pressOldWorkers   = "old-workers"
 	pressStateCard    = "state-card"
 	pressWorkerLimit  = "worker-limit"
+	pressAdapter      = "adapter" // of the settings; Key is the provider
 )
 
 var errCardGone = plainSentence("The card changed since this window showed it. Nothing was done; look at it again.", nil)
@@ -338,6 +339,8 @@ func (w *Workspace) pressNow(ctx context.Context, p hostCardPress) (string, erro
 			return "", errCardGone
 		}
 		return text, err
+	case pressAdapter:
+		return w.actOnAdapter(ctx, p.Key, p.Choice)
 	case pressWorkerLimit:
 		text, err := w.decideWorkerLimit(p.Revision, p.Choice)
 		if errors.Is(err, errWorkerLimitChanged) {

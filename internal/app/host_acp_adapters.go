@@ -12,7 +12,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/acpadapter"
 	"github.com/Zen1th53/marshal/internal/buildversion"
-	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
@@ -76,9 +75,9 @@ type AdapterStatus struct {
 var adapterProviders = []string{string(acpadapter.Claude), string(acpadapter.Codex)}
 
 var (
-	errAdapterBusy = fmt.Errorf("%w: Marshal is already installing this adapter", model.ErrConflict)
-	errNoAdapter   = fmt.Errorf("%w: no ACP adapter for this provider", model.ErrNotFound)
-	errAdapterCard = fmt.Errorf("%w: the card about this adapter has changed", model.ErrConflict)
+	errAdapterBusy = errors.New("Marshal is already installing this adapter")
+	errNoAdapter   = errors.New("this provider has no ACP adapter")
+	errAdapterCard = errors.New("the card about this adapter has changed")
 )
 
 var openDesk atomic.Pointer[AdapterDesk]
@@ -358,7 +357,7 @@ func (d *AdapterDesk) Fetch(provider string) error {
 		d.mu.Unlock()
 		d.say(text)
 	}) {
-		return fmt.Errorf("%w: this Marshal host is ending", model.ErrUnavailable)
+		return errors.New("this Marshal is ending")
 	}
 	return nil
 }

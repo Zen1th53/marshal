@@ -288,6 +288,9 @@ func userSettingUsage(key string) (string, bool) {
 			if key == settingscatalog.CodexHomeKey {
 				values = strings.Join(append([]string{settingscatalog.CodexHomeStart}, settingscatalog.CodexHomeLabels()...), "|")
 			}
+			if choices := settingscatalog.AdapterValues(key); choices != nil {
+				values = strings.Join(choices, "|")
+			}
 			if r.Units != "" {
 				values = "number in " + r.Units
 			}
@@ -373,6 +376,10 @@ func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, act
 	if key == settingscatalog.ClaudeChatServicesKey {
 		applies, reply = settingscatalog.ClaudeChatServicesApplies, "%s set to %s. It applies "+settingscatalog.ClaudeChatServicesApplies+"."
 	}
+	if settingscatalog.AdapterValues(key) != nil {
+		applies, reply = settingscatalog.AdapterApplies, "%s set to %s. It applies "+settingscatalog.AdapterApplies+"."
+		w.adapterStatus.forget()
+	}
 	w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: applies})
 	return fmt.Sprintf(reply, key, value), nil
 }
@@ -414,6 +421,7 @@ func (w *Workspace) applyFileSetting(key, value, actor string) (string, error) {
 // addSessionSettings reads only workspace memory. Saved choices remain visible
 // alongside the approved snapshot and current launch state.
 func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
+	w.addAdapterRows(view)
 	w.mu.RLock()
 	panel := w.state.Marshal
 	theme := w.theme
