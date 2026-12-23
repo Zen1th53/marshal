@@ -149,6 +149,10 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In Auto, a Stop is no longer reported as a crash of the worker and uses up no automatic retry.
 - Marshal shows in every window and on the Web when Codex or Claude is signed out, with the command that signs in. **Check again** (`r`) looks at once.
 - With one account per engine, Marshal no longer names its folder.
+- In Manual, `plan it`, `build it`, `run the final check` and `deliver the run` work in every terminal window, also for a run made of chat orders. `deliver the run` never ends a run without delivering it; it says why it cannot deliver.
+- A final check that refuses the result is reported as refused, with its reasons, before and after you deliver over it.
+- The Console no longer repeats a build or merge line that is no longer true.
+- The answer to a command stays on the screen when the run changes because of it, and the first letter you type closes an open answer and is part of your message.
 
 ### Governed edition
 

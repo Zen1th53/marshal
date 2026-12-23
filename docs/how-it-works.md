@@ -141,6 +141,8 @@ and checks that the step is still offered when it starts. Requests run one at
 a time (a second `build order-12` while the first waits is refused). An owner
 command naming the task under review can wait for that review as described in
 [Manual planning controls](board-and-keys.md#manual-planning-controls).
+The final check and the delivery follow the run, also when no button offers
+them.
 The architecture sentence opens the review in the Architecture section when
 the draft is ready, as the button does. In the
 terminal the step is checked against what the buttons offer now, then runs as
