@@ -51,7 +51,7 @@ func (c *Codex) Start(ctx context.Context, s Session) error {
 		return err
 	}
 	// Never silently remove confinement or model options. Unsupported launch
-	// options cause qualification failure and visible paste fallback.
+	// options refuse the chat, with the option named.
 	for _, arg := range s.Args {
 		if strings.HasPrefix(arg, "-") {
 			flag := strings.SplitN(arg, "=", 2)[0]

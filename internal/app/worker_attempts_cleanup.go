@@ -48,6 +48,8 @@ var ErrWorkerRecordsChanged = errors.New("the old worker records changed meanwhi
 type OldWorkerRecords struct {
 	// RunID is empty for records that belong to no task of a known run.
 	RunID string
+	// Title is the first line of that run's goal, "" when it has none.
+	Title string
 	// Workers counts the launches, Bytes what removing the entry frees.
 	Workers int
 	Bytes   int64
@@ -159,6 +161,8 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 		e := entries[run]
 		if e == nil {
 			e = &OldWorkerRecords{RunID: run}
+			goal, _, _ := strings.Cut(strings.TrimSpace(runs[run].Value.GoalBinding), "\n")
+			e.Title = strings.TrimSpace(goal)
 			entries[run] = e
 		}
 		e.paths = append(e.paths, f.path)

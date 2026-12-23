@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/bundle"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/reinjection"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -737,6 +738,27 @@ func harnessBinary(harness string) string {
 	return harness
 }
 
+// failedCheckError is a failed check of a provider as the owner reads it: what
+// went wrong with the provider and what to do about it. An error that is not
+// the provider's own state keeps its text.
+func failedCheckError(provider string, err error) error {
+	if !errors.Is(err, model.ErrUnavailable) || errors.Is(err, errNoRuntime) {
+		return err
+	}
+	name := app.ProviderDisplayName(provider)
+	again := " Then run /harness verify " + provider + " again."
+	if verifySignedOut(provider, err) {
+		return plainSentence(name+" is not signed in. Sign in to it in your own terminal."+again, err)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		return plainSentence(name+" did not answer Marshal's check in time. See that it starts in your own terminal."+again, err)
+	}
+	cause, _, _ := strings.Cut(err.Error(), "\n")
+	cause = strings.TrimSpace(strings.ReplaceAll(cause, model.ErrUnavailable.Error()+": ", ""))
+	cause = strings.TrimRight(Truncate(redaction.Private(RedactContent(cause, nil)), 200), ".")
+	return plainSentence(name+" did not pass Marshal's check: "+cause+". See that it starts in your own terminal, and update or reinstall it if it does not."+again, err)
+}
+
 // handleHarness handles harness probe and selection.
 func (h *CommandHandler) handleHarness(ctx context.Context, args []string) (string, error) {
 	if len(args) >= 2 && (strings.EqualFold(args[0], "verify") || strings.EqualFold(args[0], "verify-native")) {
@@ -766,7 +788,7 @@ func (h *CommandHandler) handleHarness(ctx context.Context, args []string) (stri
 		}
 		if err != nil {
 			h.ws.recordVerifyNote(provider, "", err)
-			return "", err
+			return "", failedCheckError(provider, err)
 		}
 		// The first line is what the owner needs: the provider is ready and
 		// which model it runs. How it was checked follows as detail.

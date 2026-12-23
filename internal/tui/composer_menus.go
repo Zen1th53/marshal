@@ -715,6 +715,7 @@ func (w *Workspace) sendWithComposerPictures(ctx context.Context, conversation, 
 		w.chat.sent = map[string]hostedTurn{}
 	}
 	w.chat.sent[id] = bound
+	w.nameSentLocked(id, text)
 	w.chat.mu.Unlock()
 	command := control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), TargetID: conversation,
 		Operation: control.ChatSend{Session: conversation, TurnID: id, Text: text, Attachments: strings.Join(ids, ",")}}

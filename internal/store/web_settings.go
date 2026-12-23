@@ -218,6 +218,12 @@ func webValidationFailure(i WebIntent, cause error) error {
 		return &webSettingFailure{cause, "locked", marshal.ErrReviewPolicyLocked.Error()}
 	}
 
+	// This refusal names a program of a fixed list and nothing the owner typed.
+	var refusal *settingRefusal
+	if errors.As(cause, &refusal) {
+		return &webSettingFailure{cause, "invalid_value", refusal.text}
+	}
+
 	// Some validators quote commands, paths or provider names. Only pass
 	// through complete input-independent diagnostics from the catalogue.
 	text := cause.Error()

@@ -1253,7 +1253,7 @@ func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) 
 	if pick.Saved {
 		return pick.Provider, "Marshal model: the default provider."
 	}
-	note := "Marshal model selected automatically (first installed in the order " + strings.Join(app.MarshalPickOrder(), ", ") + ")."
+	note := "Marshal model selected automatically (first ready one in the order " + strings.Join(app.MarshalPickOrder(), ", ") + ")."
 	if root != "" {
 		if err := w.savePlannerChoice(root, pick.Provider); err != nil {
 			note += " The choice was not saved: " + err.Error()

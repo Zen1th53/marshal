@@ -115,6 +115,7 @@ type Server struct {
 	lastBody   []byte
 	seq        uint64
 	epoch      uint64
+	renewed    uint64 // how often a frame had to be built again at once
 	frameRev   uint64
 	frameBuild *frameBuild
 	// The host gauges of the last frame built and the last vitals event
@@ -784,6 +785,9 @@ func (s *Server) lastFrame(err error) ([]byte, uint64, error) {
 
 // refreshFrame does source I/O and encoding before taking the publication lock.
 func (s *Server) refreshFrame(build *frameBuild, revision, epoch uint64) {
+	s.frameMu.Lock()
+	renewed := s.renewed
+	s.frameMu.Unlock()
 	body, key, vitals, err := s.encodeCurrentFrame(epoch)
 	s.frameMu.Lock()
 	defer s.frameMu.Unlock()
@@ -798,6 +802,9 @@ func (s *Server) refreshFrame(build *frameBuild, revision, epoch uint64) {
 		return
 	}
 	s.lastBuilt = time.Now()
+	if renewed != s.renewed {
+		s.lastBuilt = time.Time{} // its settings came too late for this frame
+	}
 	s.lastBody = body
 	if !bytes.Equal(key, s.lastKey) {
 		s.lastKey = key
@@ -853,6 +860,16 @@ func (s *Server) invalidateFrame() {
 	s.frameRev++
 	s.lastBody = nil
 	s.frameMu.Unlock()
+}
+
+// renewFrame has the next frame built now, also when one is being built, and
+// gives it to the open pages.
+func (s *Server) renewFrame() {
+	s.frameMu.Lock()
+	s.lastBuilt = time.Time{}
+	s.renewed++
+	s.frameMu.Unlock()
+	s.wakeStreams()
 }
 
 // build calls the source; a panic in it is a failed frame, never a crash of
