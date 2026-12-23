@@ -2078,7 +2078,7 @@
     if (hash === "#home") return "chat";
     if (hash.indexOf("#arch-") === 0) return "architecture/" + hash.slice(6);
     var m = /^#(work|architecture|memory|team|activity|settings)(?:\/(.*))?$/.exec(hash);
-    if (!m) return "";
+    if (!m) return hash && readRoute().name === "home" ? "chat" : "";
     if (m[1] === "work") return "tasks" + (m[2] ? "/" + m[2] : "");
     if (m[1] === "settings" && /^report(?:\/|$)/.test(m[2] || "")) return m[2];
     return m[1];
@@ -2441,6 +2441,8 @@
     var next = c.attention?.kind === "decision" && f.decision?.kind === "next" && runLeads[c.run];
     if (c.attention && !next) return c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
       attentionLeads[c.attention.kind] || "Something waits on you.";
+    var queued = f.conversation?.queue || [];
+    if (queued.some(function (m) { return m.state === "uncertain" && !m.fromMarshal; })) return "One message waits for your answer.";
     if (c.mode === "manual" && (c.status?.thermalGuard || f.system?.thermalGuard) &&
         (c.run === "ready" || c.run === "working")) return "The host is warm.";
     // The run's own state still says MERGING while the next task builds.
@@ -2455,6 +2457,7 @@
       return "Done and reviewed, no final check.";
     if (runLeads[c.run]) return runLeads[c.run];
     if (replying(f)) return "Marshal is replying.";
+    if (f.conversation?.limit && queued.some(function (m) { return m.state === "intent" && !m.held; })) return "The limit is used up.";
     // "needs-you" without a card: what waited was just answered.
     if (c.run === "ready" || c.run === "needs-you" || /^ready$/i.test(state)) return "Nothing waits on you.";
     return state ? sentence(state.toLowerCase()) : "Marshal Console";

@@ -550,6 +550,54 @@ func showStates(t *testing.T) []*showScene {
 			{ID: "m2", Text: "And write one line for the changelog.", State: "intent", Revision: 1}}}
 	})
 
+	talk("limit", "The limit is used up: messages wait", func(g *showStage) {
+		until := g.at().Add(94 * time.Minute)
+		g.thread.Queue = &control.MessageQueue{Limit: &control.QueueLimit{Until: &until}, Messages: []control.QueuedMessage{
+			{ID: "m1", Text: "Build the due date field now.", State: "intent", Revision: 1}}}
+	})
+	talk("uncertain", "Did a message arrive?", func(g *showStage) {
+		g.thread.Queue = &control.MessageQueue{Messages: []control.QueuedMessage{
+			{ID: "m1", Text: "Build the due date field now.", State: "uncertain", Revision: 1},
+			{ID: "m2", Text: "Then run every test.", State: "intent", Held: true, Revision: 1}}}
+	})
+	talk("steps", "A long turn: its steps and helpers", func(g *showStage) {
+		g.prompt("Look for every place that sorts tasks, then put the late ones first.")
+		g.now += 3 * time.Second
+		g.said("Three places sort tasks. Two helpers read them while I change the first.")
+		call := g.tool("Bash", "go test ./tasks -run Sort")
+		g.now += 6 * time.Second
+		g.toolDone(call, "go test ./tasks -run Sort", "ok  \ttasklist/tasks\t0.204s", false)
+		g.tool("Edit", "tasks/sort.go")
+		g.now += 4 * time.Second
+		g.thread.Facts.Todo = []control.PlanStep{{Step: "Find every sort", State: "done"}, {Step: "Change tasks/sort.go", State: "running"},
+			{Step: "Change the list page", State: "pending"}, {Step: "Run every test", State: "pending"}}
+		g.thread.Facts.Helpers = []control.SessionHelper{{Name: "Read the list page", State: "running", Kind: "agent"}, {Name: "Read the import", State: "running", Kind: "agent"},
+			{Name: "go run ./web", State: "running", Kind: "background"}}
+	})
+	talk("notes", "What the engine reports in between", func(g *showStage) {
+		g.prompt("Explain how old files stay readable.")
+		g.now += time.Second
+		note := func(kind, text string) {
+			g.event(chattransport.Event{Kind: chattransport.EventError, Text: text, EventRecord: chattransport.EventRecord{Note: kind}}, vm.RecordDetail{Note: kind, Detail: text})
+			g.now += 2 * time.Second
+		}
+		note(chattransport.NoteRetry, "The connection was lost, trying again")
+		note(chattransport.NoteCompacted, "Claude shortened the conversation")
+		note(chattransport.NoteModel, "opus-5.6 → sonnet-5.6")
+		g.said("A task without a date loads as before. Nothing is rewritten until it is saved again.")
+		g.done(36, 12_000)
+	})
+	talk("failed", "An answer that failed", func(g *showStage) {
+		g.prompt("Now write the tests.")
+		g.now += 2 * time.Second
+		g.said("I start with the last minute of the day.")
+		g.now += 3 * time.Second
+		g.event(chattransport.Event{Kind: chattransport.EventError, Text: "Claude could not reach its server"}, vm.RecordDetail{})
+		g.event(chattransport.Event{Kind: chattransport.EventResult, IsError: true, Text: "Claude could not reach its server"}, vm.RecordDetail{})
+		g.thread.Facts.Turn.State = "failed"
+		g.board.Marshal.Turn = nil
+	})
+
 	first := showManual(t)
 	first.board.Limits = []vm.ProviderLimits{
 		{Provider: "claude", Dispatch: true, State: vm.LimitUsable},

@@ -561,11 +561,11 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
   t.pass(2);
   t.turns.at(-1).state = "failed";
   t.show();
-  assert.deepEqual(t.times(), ["Took 1:01:05", "Took 00:02"]);
+  assert.deepEqual(t.times(), ["Took 1:01:05", "The engine stopped before it was done. Send your message again.", "Took 00:02"]);
   t.turns.shift();
   t.turns.shift();
   t.show();
-  assert.deepEqual(t.times(), ["Took 00:02"]);
+  assert.deepEqual(t.times(), ["The engine stopped before it was done. Send your message again.", "Took 00:02"]);
 }
 {
   // The first message of a chat, before any conversation exists.

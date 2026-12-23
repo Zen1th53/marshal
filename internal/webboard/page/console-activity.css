@@ -1,0 +1,26 @@
+@import url("console-places.css");
+/* Activity: the pulse of the last hours, then one stream by time. */
+#console-shell .av-pulse { display:flex; align-items:flex-end; gap:3px; height:40px; margin-top:20px; border-bottom:1px solid var(--line); }
+#console-shell .av-pulse i { flex:1; height:100%; border-radius:2px 2px 0 0; background:var(--accent); transform:scaleY(var(--high,0)); transform-origin:bottom; }
+#console-shell .av-pulse i[data-tone="ok"] { background:var(--ok); }
+#console-shell .av-pulse i[data-tone="warn"] { background:var(--warn); }
+#console-shell .av-pulse i[data-tone="bad"] { background:var(--bad); }
+#console-shell .av-ends { display:flex; justify-content:space-between; margin-top:5px; color:var(--muted); font:11px/1.5 var(--mono); }
+#console-shell .av-row { position:relative; display:grid; grid-template-columns:46px 24px minmax(0,1fr); gap:0 12px; padding:12px 0; border-bottom:1px solid var(--line); }
+#console-shell .av-row::before { content:""; position:absolute; left:-12px; top:0; bottom:0; width:2px; border-radius:2px; opacity:0; }
+#console-shell .av-row[data-tone="warn"]::before { background:var(--warn); opacity:1; }
+#console-shell .av-row[data-tone="bad"]::before { background:var(--bad); opacity:1; }
+#console-shell .av-row time { color:var(--muted); font:12px/23px var(--mono); font-variant-numeric:tabular-nums; }
+#console-shell .av-row > i { margin-top:2px; }
+#console-shell .av-sign { display:grid; place-items:center; width:20px; height:20px; color:var(--text); background:var(--chosen); border-radius:var(--radius-sm); font:500 11px/1 var(--mono); font-style:normal; }
+#console-shell .av-sign:not(:empty) { overflow:hidden; font-size:9px; }
+#console-shell .av-by { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 14px; color:var(--muted); font:12px/1.7 var(--mono); }
+#console-shell .av-text pre { margin:2px 0 6px; padding:10px 12px; overflow:auto; border-left:2px solid var(--line); color:var(--muted); font:12px/1.65 var(--mono); white-space:pre-wrap; }
+#console-shell .av-chat li { position:relative; padding:9px 0 9px 18px; border-bottom:1px solid var(--line); color:var(--muted); font-size:14px; }
+#console-shell .av-chat li[data-tone]:not([data-tone=""])::before { content:""; position:absolute; left:2px; top:17px; width:7px; height:7px; border-radius:var(--radius-round); background:var(--warn); }
+#console-shell .av-chat li[data-tone="ok"]::before { background:var(--ok) !important; }
+#console-shell .av-chat li[data-tone="bad"]::before { background:var(--bad) !important; }
+#console-shell .av-none { display:grid; justify-items:start; gap:12px; padding:48px 0; color:var(--muted); }
+#console-shell .pl-root button.av-more { margin-top:20px; }
+@media (max-width:719px) { #console-shell .av-row { grid-template-columns:40px 22px minmax(0,1fr); gap:0 8px; } #console-shell .av-pulse { gap:2px; } }
+@media (prefers-reduced-motion:no-preference) { #console-shell .av-pulse i { transition:transform var(--motion-slow) var(--motion-arrive); } }

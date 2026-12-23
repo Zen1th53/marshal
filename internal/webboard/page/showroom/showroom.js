@@ -111,7 +111,8 @@
   }
   // The scenes stand apart, but the page is one: a section opened from the M
   // shows its own recorded work, and the conversation comes back as it was left.
-  const homes = {tasks: "tasks", reviews: "reviews", architecture: "arch-accepted", limits: "limits", logs: "logs", host: "host", settings: "settings"};
+  const homes = {tasks: "tasks", reviews: "reviews", architecture: "arch-accepted", limits: "limits", logs: "logs", host: "host", settings: "settings",
+    memory: "memory", team: "team", activity: "activity", report: "report"};
   let talk = null;
   function visit(view) {
     if (!view || view === (scene.view || "chat")) return;
@@ -174,11 +175,52 @@
   // ---- What a view reads, and its review
   let review = null;            // the review page's own state, after an answer
   function read(at) {
+    if (at.pathname.startsWith("/api/memory")) return memory(at);
     const kept = scene.reads?.[at.pathname + at.search] || scene.reads?.[at.pathname];
     if (!kept) return null;
     let body = kept.body;
     if (at.pathname === "/api/architecture/review") body = {...body, url: reviewURL(body.url), state: reviewState()};
     return new Promise(done => setTimeout(() => done(json(body, kept.code)), 90));
+  }
+  // The memory of a scene: what is answered in it changes it. A code of 0
+  // is an answer that never comes.
+  let kept = null;
+  const memoryPath = "/api/memory?view=all&limit=50";
+  function memory(at) {
+    const all = scene.reads?.[memoryPath];
+    if (!all) return null;
+    if (!all.code) return new Promise(() => {});
+    if (all.code !== 200) return soon(all.body, all.code, 200);
+    if (kept?.scene !== scene.id) kept = {scene: scene.id, counts: all.body.counts, records: JSON.parse(JSON.stringify((all.body.entries || []).map(e => scene.reads["/api/memory/record?id=" + e.id].body)))};
+    if (at.pathname.endsWith("/record")) {
+      const one = kept.records.find(r => r.id === at.searchParams.get("id"));
+      return one ? soon(one, 200, 110) : soon({}, 404);
+    }
+    const q = name => at.searchParams.get(name) || "", used = r => ["candidate", "durable", "verified"].includes(r.lifecycle), mine = r => r.authority === "operator";
+    const inView = {active: used, candidate: r => r.lifecycle === "candidate", awaiting: r => used(r) && r.lifecycle !== "candidate" && !mine(r), confirmed: r => used(r) && r.lifecycle !== "candidate" && mine(r), all: () => true};
+    const live = kept.records.filter(used), by = {};
+    for (const r of live) by[r.category] = (by[r.category] || 0) + 1;
+    const entries = kept.records.filter(r => inView[q("view")](r) && (!q("category") || r.category === q("category")) && (r.title + " " + r.body).toLowerCase().includes(q("q").toLowerCase()));
+    const mandatory = live.filter(r => r.mandatory).length, cap = kept.counts.mandatory.recordCap;
+    return soon({entries, counts: {...kept.counts, total: kept.records.length, by_category: by, candidates: live.filter(inView.candidate).length, awaiting_confirmation: live.filter(inView.awaiting).length,
+      confirmed: live.filter(inView.confirmed).length, mandatory: {...kept.counts.mandatory, records: mandatory, percent: Math.round(mandatory * 100 / cap)}}}, 200, 130);
+  }
+  function memoryDid(op, p) {
+    const r = kept?.records.find(x => x.id === p.key);
+    if (!r) return "Done.";
+    const now = new Date().toISOString();
+    const own = x => Object.assign(x, {lifecycle: "durable", authority: "operator", confirmedBy: "owner", updatedAt: now, actions: ["edit", "tombstone"], mandatory: ["decision", "requirement", "preference"].includes(x.category), revision: x.revision + 1});
+    if (op === "memory/confirm") { if (p.category) r.category = p.category; own(r); return "Kept. Every worker knows it from now on."; }
+    if (op === "memory/edit") {
+      const next = JSON.parse(JSON.stringify(r));
+      const id = "MEM-TASKLIST-" + (Math.max(...kept.records.map(x => +x.id.split("-").at(-1))) + 1);
+      Object.assign(next, {id, title: p.title, body: p.body, snippet: p.body, category: p.category || r.category, supersedes: [r.id], observedAt: now, createdAt: now, sourceKind: "owner", provider: "", sourceReference: ""});
+      kept.records.splice(kept.records.indexOf(r), 0, own(next));
+      Object.assign(r, {lifecycle: "superseded", supersededBy: [id], actions: [], mandatory: false, updatedAt: now});
+      return "Saved in your words.";
+    }
+    Object.assign(r, {lifecycle: op === "memory/reject" ? "rejected" : "tombstoned", tombstoneReason: p.reason || "", actions: [], mandatory: false, updatedAt: now});
+    return op === "memory/reject" ? "Not kept." : "Forgotten.";
   }
   const reviewURL = url => url.replace(/:\d+\//, ":" + (20000 + [...scenes.keys()].indexOf(scene.id)) + "/");
   function reviewState() {
@@ -227,6 +269,40 @@
       .replaceAll("event.source!==globalThis.parent", "event.source!==showParent")
       .replace("<script>", () => start + "<script>");
   };
+
+  // TEMP W4A: the report form. What looks private is taken out, as the server
+  // does it, and a token is good for one press.
+  let letter = null;
+  function reportPreview(body) {
+    if (scene.id === "report-failed") return soon({text: "The report could not be prepared. Try it again in a moment."}, 503, 700);
+    const removed = {secrets: 0, paths: 0, names: 0};
+    const clean = text => text.replace(/\b(?:sk|ghp|xox\w)[-_][\w-]{8,}/g, () => { removed.secrets++; return "<secret>"; })
+      .replace(/(?:\/Users|\/home)\/[^\s"':]+/g, () => { removed.paths++; return "<path>"; }).replace(/[\w.]+@[\w.]+\w/g, () => { removed.names++; return "<name>"; });
+    const id = "MR-" + Array.from({length: 8}, () => "ABCDEFGHJKLMNPQRSTUVWXYZ"[Math.floor(Math.random() * 24)]).join("");
+    const words = {id, summary: clean(body.summary), details: clean(body.details), contact: body.contact, security: body.security, version: "1.1.0"};
+    const report = body.attach ? scene.reads["/api/report"].body.text : "";
+    letter = {token: "synthetic-token-" + Math.random(), id};
+    return soon({token: letter.token, id, removed, notes: [], line: "", public: true, issue: body.security ? "" : "https://github.com/Zen1th53/marshal/issues/new?title=Problem",
+      body: JSON.stringify({...words, report}),
+      text: "Report id: " + id + "\nKind: manual · Marshal 1.1.0 (default) · darwin/arm64\nSecurity problem: " + (body.security ? "yes" : "no") + "\nSummary: " + words.summary + "\nContact: " + (words.contact || "(none)") +
+        "\n\n----- details -----\n" + (words.details || "(none)") + "\n----- end of details -----\n\n" + (report ? "----- attached report -----\n" + report + "----- end of attached report -----\n" : "No generated report attached.\n")}, 200, 700);
+  }
+  function reportSend(body) {
+    if (!letter || body.token !== letter.token) return soon({text: "Preview the report again, then press Submit."}, 409);
+    const off = scene.id === "report-kept", id = letter.id;
+    letter = null;
+    const out = {id, state: off ? "saved" : "sent", queued: off, line: off ? "Saved on this computer, not sent (offline) — " + id : "Sent — " + id, at: new Date().toISOString()};
+    scene.reads["/api/report/results"].body.results.unshift(out);
+    return soon(out, 200, 800);
+  }
+  // What an action on an engine or an earlier session answers.
+  function teamDid(op, id) {
+    const c = frame.settingsActions.capabilities.findIndex(x => x.op === op && x.target.id === id), name = {claude: "Claude", codex: "Codex", agy: "Antigravity"}[id] || id;
+    if (op === "team/session.import.request" || op === "team/provider.route-around" || op.endsWith(".choose")) { frame.settingsActions.capabilities.splice(c, 1); setTimeout(send, 90); }
+    return {"team/provider.verify": name + " answered: it is signed in and ready.", "team/provider.route-around": "Its waiting tasks went to Claude.",
+      "team/provider.signin.start": "To sign in to " + id + ", type  marshal " + id + " login  in a terminal in this project's folder. Marshal checks " + id + " again when it ends.",
+      "team/session.import.request": "Asked for your permission to read it. Nothing was read yet."}[op] || "Your choice is saved.";
+  }
 
   // ---- the server's answers
   const json = (body, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), {status, headers: {"Content-Type": "application/json"}});
@@ -300,6 +376,14 @@
     if (key === "console-display") {
       display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
       send();
+    } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) { // TEMP W4A
+      const receipt = {requestId: body.requestId, status: "applied", result: teamDid(body.op, body.target.id), effects: []};
+      receipts.set(body.requestId, receipt);
+      return soon(receipt, 200, 260);
+    } else if (body.op.startsWith("memory/")) { // TEMP W4A
+      const receipt = {requestId: body.requestId, status: "applied", result: memoryDid(body.op, body.payload), effects: []};
+      receipts.set(body.requestId, receipt);
+      return soon(receipt, 200, 160);
     } else if (body.op === "settings/set" && settingSet(key, value)) {
       const receipt = {requestId: body.requestId, status: "applied", result: key === "setting-pin" ? "Pinned. Marshal will not change this setting." : "Saved.", revision: frame.settings.revision, effects: [key]};
       receipts.set(body.requestId, receipt);
@@ -342,12 +426,25 @@
     if (body.action === "send" || body.action === "command") said(body.text || "/" + body.value);
     return soon({status: "done", text: "Sent."});
   }
+  // The conversations of the list. A name or a pin given here stays.
+  const others = [
+    {id: "synthetic-import", title: "Import tasks from a file", provider: "Claude", ago: 26},
+    {id: "synthetic-sharing", title: "Who may see a shared list?", provider: "Codex", ago: 51},
+    {id: "synthetic-first", title: "Read this project and explain it", provider: "Claude", ago: 74}
+  ], own = {title: "Due dates for tasks"};
+  const talks = () => [{...own, id: frame.conversation?.id + "-" + jump, provider: "Claude", ago: 0, back: false}, ...others]
+    .map(({ago, ...entry}) => ({...entry, updatedAt: new Date(Date.now() - ago * 3600e3).toISOString()}))
+    .sort((a, b) => !!b.pinned - !!a.pinned);
   function conversation(body) {
+    const entry = others.find(o => o.id === body.target) || own;
+    if (body.action === "rename") { entry.title = body.text; return soon({status: "done", text: "Renamed."}); }
+    if (body.action === "pin" || body.action === "unpin") { entry.pinned = body.action === "pin"; return soon({status: "done", text: "Done."}); }
+    if (body.action === "resume") { setTimeout(() => show("answer"), 120); return soon({status: "done", text: "Opened."}); }
     const waiting = (frame.conversation?.queue || []).find(m => m.id === body.message);
     if (body.action === "text") return soon({status: "done", text: "", message: waiting?.text, revision: waiting?.revision});
     if (body.action === "remove") { gone.add(body.message); send(); }
     if (body.action === "edit" && waiting) { waiting.text = body.text; send(); }
-    if (body.action === "sessions") return soon({status: "done", text: "", sessions: []});
+    if (body.action === "sessions") return soon({status: "done", text: "", sessions: talks()});
     if (body.action === "messages") return soon({status: "done", text: "", past: []});
     if (body.action === "earlier") return soon({status: "done", text: "", turns: [], more: false});
     return soon({status: "done", text: "Done."});
@@ -385,6 +482,8 @@
       const text = Object.values(scene.diffs || {})[0];
       return text ? soon({text}) : refused("Nothing was kept.");
     }
+    case "/api/report/preview": return reportPreview(body); // TEMP W4A
+    case "/api/report/send": return reportSend(body); // TEMP W4A
     case "/api/worker-output": return workerOutput(at.searchParams);
     case "/api/diff-sources": return soon({sources: []});
     }
@@ -431,6 +530,15 @@
       button { cursor:pointer; } .row { display:flex; gap:6px; } .row > * { flex:1; }
       :focus-visible { outline:2px solid #41b8ee; outline-offset:1px; }
       p { margin:0; color:#9ba0aa; }
+      /* On a phone it waits as a tab at the edge, clear of the page's words. */
+      @media (max-width:719px) {
+        :host { top:38%; left:0; }
+        details { border-left:0; border-radius:0 8px 8px 0; }
+        details:not([open]) summary { width:13px; height:44px; padding:0; font-size:0; line-height:44px; text-align:center; opacity:.8; }
+        details:not([open]) summary::before { content:"›"; font-size:18px; }
+        summary { padding-block:12px; } select, button { min-height:44px; font-size:16px; }
+        .in { width:min(270px,78vw); }
+      }
     </style><details><summary></summary><div class="in">
       <select id="show" aria-label="Show a state"></select>
       <select id="play" aria-label="Play a sequence"></select>
@@ -496,7 +604,7 @@
       const [, to, words] = /^(.*?)(?:\s*=\s*(.*))?$/.exec(rest);
       let el;
       for (let tries = 0; tries < 60 && !(el = [...document.querySelectorAll(what === "press" ? "button,[role=button],[role=option],a" : to)]
-        .find(e => e.offsetParent !== null && (what !== "press" || e.textContent.trim() === rest || e.getAttribute("aria-label") === rest))); tries++) await pause(50);
+        .find(e => e.getClientRects().length && (what !== "press" || e.textContent.trim() === rest || e.getAttribute("aria-label") === rest))); tries++) await pause(50);
       if (!el) { console.error("The showroom found nothing for: " + order); document.title = "missing: " + order; return; }
       if (what === "type") {
         el.focus();

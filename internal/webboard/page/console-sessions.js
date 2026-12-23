@@ -4,6 +4,7 @@ export function createConsoleSessions(parent, make, button, ask) {
   "use strict";
   const dialog = make("dialog", "cp-dialog");
   dialog.setAttribute("aria-label", "Conversations");
+  dialog.dataset.kind = "talks";
   const header = make("div", "cp-head"), list = make("div"), status = make("p", "cc-reason");
   status.setAttribute("role", "status");
   header.append(make("h2", "", "Conversations"), button("Close", close));
@@ -17,6 +18,7 @@ export function createConsoleSessions(parent, make, button, ask) {
     list.replaceChildren();
   }
   dialog.addEventListener("cancel", close);
+  dialog.addEventListener("click", event => { if (event.target === dialog) close(); });
 
   async function request(body) {
     if (busy || !dialog.open) return;
@@ -45,11 +47,12 @@ export function createConsoleSessions(parent, make, button, ask) {
       status.textContent = past.length ? "Choose a message to go on from before it. Files stay as they are, and the longer conversation stays in the list." :
         "This conversation has no message to go back to.";
       list.replaceChildren(button("All conversations", () => request({action: "sessions"})), ...past.map(message => {
-        const box = make("div", "cc-item cc-tools"), text = make("span", "", message.text);
+        const box = make("div", "cc-talk"), text = make("span", "cc-talk-name", message.text);
         text.title = message.text;
         const back = button("Go back to before", () => request({action: "back", target: body.target, message: message.id}));
         back.setAttribute("aria-label", "Go back to before: " + message.text.slice(0, 80));
-        box.append(text, make("span", "", message.at ? new Date(message.at).toLocaleString() : ""), back);
+        back.className = "cc-talk-open";
+        box.append(words(text, make("span", "", when(message.at))), back);
         return box;
       }));
       list.querySelector("button")?.focus();
@@ -62,20 +65,33 @@ export function createConsoleSessions(parent, make, button, ask) {
     if (body.target) [...list.children].find(el => el.dataset.id === body.target)?.focus();
   }
 
+  const when = at => at ? new Date(at).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
+  function words(name, ...facts) {
+    const el = make("div", "cc-talk-words"), line = make("div", "cc-talk-facts");
+    line.append(...facts);
+    el.append(name, line);
+    return el;
+  }
+
   function row(entry) {
-    const target = entry.id, box = make("div", "cc-item cc-tools");
+    const target = entry.id, box = make("div", "cc-talk");
     box.dataset.id = target;
     box.tabIndex = -1;
-    const title = make("span", "", (entry.pinned ? "Pinned · " : "") + (entry.title || "Without a title"));
+    const title = make("span", "cc-talk-name", (entry.pinned ? "Pinned · " : "") + (entry.title || "Without a title"));
     title.title = title.textContent;
-    const when = entry.updatedAt ? " · " + new Date(entry.updatedAt).toLocaleString() : "";
-    box.append(title, make("span", "", entry.provider + when));
+    const facts = [make("span", "", [entry.provider, when(entry.updatedAt)].filter(Boolean).join(" · "))];
+    if (target === current) facts.push(make("span", "cc-talk-here", "Current"));
+    else if (entry.own) facts.push(make("span", "", "Open it in the terminal with /sessions."));
+    box.append(words(title, ...facts));
     if (target === current) {
-      box.append(make("span", "", "Current"));
       if (entry.back) box.append(button("Go back…", () => request({action: "messages", target})));
     }
-    else if (entry.own) box.append(make("span", "", "Open it in the terminal with /sessions."));
-    else box.append(button("Open", () => request({action: "resume", target})));
+    else if (!entry.own) {
+      // The whole row opens it.
+      const open = button("Open", () => request({action: "resume", target}));
+      open.className = "cc-talk-open";
+      box.append(open);
+    }
     const action = entry.pinned ? "unpin" : "pin";
     box.append(button(entry.pinned ? "Unpin" : "Pin", () => request({action, target})),
       button("Rename", () => {
