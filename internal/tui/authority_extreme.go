@@ -65,9 +65,7 @@ type buildPendingDecision struct {
 	// never sent again to the same chat.
 	uncertain bool
 	// retryAt holds the next attempt back after the chat was busy.
-	retryAt time.Time
-	// blocked is never set any more; the Board's counters still read it.
-	blocked    bool
+	retryAt    time.Time
 	launchID   string
 	occurrence string
 	request    permission.Request
@@ -97,7 +95,6 @@ func (p *buildPendingDecision) extendForDelivery(now time.Time) {
 // markDelivered records that the request reached the Marshal chat.
 func (p *buildPendingDecision) markDelivered(now time.Time) {
 	p.delivered = true
-	p.blocked = false
 	p.extendForDelivery(now)
 }
 

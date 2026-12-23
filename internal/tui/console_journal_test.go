@@ -16,7 +16,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
-	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -102,7 +101,7 @@ func (h *journalHost) turn(n int) {
 // A short conversation is complete, though the provider's process started before
 // the first message, and a sent message with a path in it is not "not sent".
 func TestShortHostedConversationIsComplete(t *testing.T) {
-	w, runtime := receiptTestWorkspace(t, "hosted-short")
+	w, _ := receiptTestWorkspace(t, "hosted-short")
 	t.Cleanup(w.Close)
 	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one"}
 	h.add(control.JournalRecord{Kind: "session"})
@@ -128,17 +127,12 @@ func TestShortHostedConversationIsComplete(t *testing.T) {
 		t.Errorf("the Web gets truncated=%t of %q", src.Truncated, src.Conversation)
 	}
 	mark := log.mark()
-	text := "look at " + runtime.ProjectRoot() + "/main.go"
-	if mark.took(text) {
+	if mark.took() {
 		t.Error("nothing was sent yet")
 	}
 	h.add(control.JournalRecord{Turn: "m2", State: "running", Text: "look at main.go"})
-	chatWaitFor(t, "the sent message", func() bool { return mark.took(text) })
+	chatWaitFor(t, "the sent message", func() bool { return mark.took() })
 }
-
-type journalChat struct{ chattransport.Transport }
-
-func (journalChat) ConversationID() string { return "chat-1" }
 
 // A long conversation has the same end in the terminal and on the Web, goes on
 // after another run of the host, and says when a message may not have arrived.

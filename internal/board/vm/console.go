@@ -438,7 +438,6 @@ type HomeFacts struct {
 	DeferredArchitecture       bool
 	MergeResolvesPause         bool
 	MergeCheckAdvisory         bool // separate not-run row for the recovery task
-	BlockedChatAside           bool
 	PlanDuplicates             int
 	// SentGate: the selected plan card's reply was sent and no pending
 	// request it resolves remains, so it waits for the Marshal, not the owner.
@@ -539,9 +538,6 @@ func consoleAttention(b Board) *Attention {
 		remaining++
 	}
 	if b.Home.TurnAside {
-		remaining++
-	}
-	if b.Home.BlockedChatAside {
 		remaining++
 	}
 	a.Remaining = &remaining

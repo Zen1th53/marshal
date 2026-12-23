@@ -10,7 +10,7 @@ import (
 // The owner never focuses the chat by hand: the lists for @ and ? must come from
 // the line the Console shows, in both editions.
 func TestConsoleEmptyLineOpensTheChatsLists(t *testing.T) {
-	w, runtime := realControlWorkspace(t, "SESSION-empty-line", false)
+	w, _ := realControlWorkspace(t, "SESSION-empty-line", false)
 	chooseWorkModeForTest(t, w)
 	w.refreshBoardSettings(t.Context())
 	w.screen, w.homeBoard = NewScreen(nil), true
@@ -24,7 +24,7 @@ func TestConsoleEmptyLineOpensTheChatsLists(t *testing.T) {
 	}
 	w.boardHelp.Store(false)
 
-	consoleThreadAttach(t, w, runtime.ProjectRoot(), newFakeChatTransport())
+	consoleThreadAttach(t, w, newFakeChatTransport())
 	w.focusNativeChat(false) // as after /marshal chat typed on the Console's line
 	screen := func() string {
 		lines, _, _ := w.frameLinesFull(110, 36)

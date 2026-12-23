@@ -245,12 +245,11 @@ func (w *Workspace) noteOldPendingChat(root string) {
 	if err := statepath.CheckPath(root, path); err != nil {
 		return
 	}
-	old, err := chattransport.Persisted(nil, path)
+	old, err := chattransport.OpenOutbox(path)
 	if err != nil {
 		w.RecordActivity("Marshal chat outbox: " + err.Error())
 		return
 	}
-	defer old.Close()
 	w.notePendingNativeChat(old)
 }
 

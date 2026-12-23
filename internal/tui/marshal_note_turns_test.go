@@ -11,8 +11,8 @@ import (
 // owner's message is a turn of its own.
 func TestNotesThatWaitTogetherAreOneTurn(t *testing.T) {
 	tr := newFakeChatTransport()
-	w, _ := durableChat(t, tr)
-	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
+	w, _ := sayingChat(t, tr)
+	if err := tellMarshal(t.Context(), w, "earlier"); err != nil {
 		t.Fatal(err)
 	}
 	note := func(text string, settled func() bool) { w.noticeUnless(t.Context(), marshalNotePrefix+text, settled) }

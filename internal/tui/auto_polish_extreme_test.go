@@ -122,33 +122,3 @@ func TestAutoDependencyReturnIsNotAStall(t *testing.T) {
 		t.Fatal("unrelated stalled return went unnoticed")
 	}
 }
-
-func TestConsoleBlockedChatDelivery(t *testing.T) {
-	w := emptyBoardWorkspace(t)
-	defer w.Close()
-	defer v2Cards.Delete(w)
-	r := permission.Request{Kind: "read", Object: "file"}
-	w.permissions.inbox = []permission.Request{r}
-	w.permissions.build.pending = map[string]*buildPendingDecision{"first": {blocked: true}}
-	check := func(kind vm.AttentionKind, remaining int) {
-		t.Helper()
-		in := w.flowInputs()
-		b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
-		w.collectV2CardsFrom(&b, in)
-		a := vm.ProjectConsole(b).Attention
-		f := webboard.FromBoard(b).Console
-		if a == nil || a.Kind != kind || a.Remaining == nil || *a.Remaining != remaining ||
-			f == nil || f.Attention == nil || f.Attention.Kind != string(kind) || f.Attention.Remaining == nil || *f.Attention.Remaining != remaining {
-			t.Fatalf("blocked %d: got %+v, frame %+v, want %s with %d remaining", in.chatBlocked, a, f, kind, remaining)
-		}
-	}
-	check(vm.AttentionDecision, 1)
-	w.permissions.build.pending["second"] = &buildPendingDecision{blocked: true}
-	check(vm.AttentionDecision, 1)
-	w.dismissV2Card(permissionCardKey(r))
-	check(vm.AttentionOwner, 1)
-	for _, p := range w.permissions.build.pending {
-		p.blocked = false
-	}
-	check(vm.AttentionInbox, 0)
-}

@@ -261,10 +261,6 @@ func TestFromYouChatAsked(t *testing.T) {
 	if f := webboard.FromBoard(vm.Board{NowLine: n}); f.NowLine.FromYou != vm.ChatAskedLine {
 		t.Fatalf("web From you %q", f.NowLine.FromYou)
 	}
-	in.chatBlocked = 1
-	if n := flowNowLine(in); n.ChatAsked || n.FromYou == vm.ChatAskedLine {
-		t.Fatalf("a card's ask lost to the chat's: %+v", n)
-	}
 }
 
 // The Web Board starts with the Board but opens no browser tab uninvited
