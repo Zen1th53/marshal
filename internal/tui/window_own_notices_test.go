@@ -101,7 +101,7 @@ func TestEnterAfterTypedTextAnswersNoRequest(t *testing.T) {
 
 // A failed check of any engine names it, the cause and what to do.
 func TestFailedCheckOfEveryEngineSaysWhatToDo(t *testing.T) {
-	names := map[string]string{"claude": "Claude Code", "codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode"}
+	names := map[string]string{"claude": "Claude", "codex": "Codex", "agy": "Antigravity", "opencode": "OpenCode"}
 	if len(names) != len(v2ProviderOrder) || slices.ContainsFunc(v2ProviderOrder, func(p string) bool { return names[p] == "" }) {
 		t.Fatalf("this test has %v, Marshal has %v", names, v2ProviderOrder)
 	}
