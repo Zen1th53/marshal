@@ -82,8 +82,10 @@ export function createAttention(root, controller) {
   function update(frame, {review, warning} = {}, stepped = false) {
     const projection = frame?.console;
     if (projection) front = show;
+    const said = notice.textContent;
     notice.textContent = projection?.mode === "manual" && warning?.reason && warning.reading && warning.suggestion
       ? [warning.reason, warning.reading, warning.suggestion].join(" · ") : projection?.status?.coreCopyNotice || "";
+    if (notice.textContent !== said) current?.moved();
     const attention = projection?.attention;
     if (!attention) {
       clearWait();
@@ -200,7 +202,6 @@ export function createAttention(root, controller) {
       if (open || cut === !!more.firstChild) return;
       more.replaceChildren(...(cut ? [all] : []));
     }
-    if (typeof ResizeObserver === "function") new ResizeObserver(measure).observe(facts);
     const diff = element("div", "ca-diff");
     const actions = element("div", "ca-actions");
     const status = element("p", "ca-status");
@@ -210,6 +211,21 @@ export function createAttention(root, controller) {
     let armed, pending, locked, refused, editor, page, loading, request = 0;
     const drafts = new Map();
     const readyAt = performance.now() + 400;
+    // An answer takes a press only when its button has stood still for half a
+    // second, the usual longest double-click. Keys name their answer and do
+    // not wait for this.
+    let steadyAt = readyAt, height;
+    const moved = () => { steadyAt = performance.now() + 500; };
+    // Whatever makes the card longer or shorter moves its answers too.
+    if (typeof ResizeObserver === "function") {
+      const sizes = new ResizeObserver(() => {
+        measure();
+        if (height !== undefined && height !== card.offsetHeight) moved();
+        height = card.offsetHeight;
+      });
+      sizes.observe(facts);
+      sizes.observe(card);
+    }
     const live = () => current?.card === card && card.isConnected && !card.closest("[hidden], [inert]");
     const message = text => { status.textContent = text; };
     function disarm() {
@@ -268,8 +284,13 @@ export function createAttention(root, controller) {
     function button(parent, label, run, primary = false) {
       const b = element("button", primary ? "ca-primary" : "", label);
       b.type = "button";
-      b.onclick = () => {
+      // The press counts, not its release: pressing can itself move the card.
+      let pressedAt = Infinity;
+      if (parent === actions) b.addEventListener("pointerdown", e => { pressedAt = e.timeStamp; });
+      b.onclick = e => {
         if (!live() || !card.contains(b) || pending || locked) return;
+        // detail counts the clicks of a mouse or a finger. A key has none.
+        if (parent === actions && (e?.detail > 1 || e?.detail && pressedAt < steadyAt)) return;
         disarm();
         run(b);
       };
@@ -301,6 +322,7 @@ export function createAttention(root, controller) {
       }
       if (current?.card !== card) return;
       pending = false;
+      moved(); // The label and a closed question gave their room back.
       current.sent = null;
       if (locked) return;
       trigger.textContent = label;
@@ -358,6 +380,7 @@ export function createAttention(root, controller) {
     function openEditor(action, confirm) {
       disarm();
       actions.replaceChildren();
+      moved();
       const edit = action.choice?.id === "requirements.edit";
       const back = action.cap?.op === "task/return";
       const plan = action.cap?.op === "run/plan.comment";
@@ -431,9 +454,12 @@ export function createAttention(root, controller) {
     }
     function drawActions() {
       actions.replaceChildren();
+      moved();
       // A hand-in is read first. Delivery stays the delivery card's main answer.
       const look = model.diffs.length > 0 && !page;
       if (look) button(actions, "Open diff", () => load(0, [model.diffs[0].id]), !model.delivery);
+      // In the place of Open diff, so that the answers keep theirs.
+      if (page) button(actions, "Close diff", closeDiff);
       model.actions.forEach((action, i) => {
         action.button = button(actions, action.label, () => choose(action), !i && (!look || model.delivery));
         if (action.key && model.actions.filter(a => a.key === action.key).length === 1) {
@@ -441,7 +467,6 @@ export function createAttention(root, controller) {
           action.button.setAttribute("data-hint", "On the card, " + keys);
         }
       });
-      if (page) button(actions, "Close diff", closeDiff);
     }
 
     function closeDiff() {
@@ -470,6 +495,7 @@ export function createAttention(root, controller) {
       if (id !== request || current?.card !== card) return;
       loading = false;
       diff.replaceChildren();
+      moved();
       if (response?.code === 409) {
         locked = true;
         disableActions(true);
@@ -613,7 +639,8 @@ export function createAttention(root, controller) {
       }
     };
     drawActions();
-    return {card, tick, identity: model.identity, refresh, measure,
+    steadyAt = readyAt;
+    return {card, moved, tick, identity: model.identity, refresh, measure,
       idle: () => !pending && !editor && !armed && !page, nav: step => step < 0 ? back : onward};
   }
 
