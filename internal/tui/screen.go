@@ -103,7 +103,8 @@ func (s *Screen) Reset() {
 }
 
 // Render paints the frame, writing only rows whose content changed, then places
-// the hardware cursor at (cursorRow, cursorCol), both 1-indexed.
+// the hardware cursor at (cursorRow, cursorCol), both 1-indexed. Row 0 leaves it
+// hidden, for a frame that draws a caret of its own.
 //
 // The cursor is hidden for the duration of the paint so a partially drawn frame
 // never flickers under it. Where the terminal supports it, the frame is also
@@ -155,8 +156,10 @@ func (s *Screen) Render(lines []string, cols, rows int, cursorRow, cursorCol int
 		}
 	}
 
-	paint.CursorTo(cursorRow, cursorCol)
-	paint.ShowCursor()
+	if cursorRow > 0 {
+		paint.CursorTo(cursorRow, cursorCol)
+		paint.ShowCursor()
+	}
 	frame := output.String()
 	if s.sync && (!s.syncTmux || painted > 1) {
 		s.term.frameOpened()

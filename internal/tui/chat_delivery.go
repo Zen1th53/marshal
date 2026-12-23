@@ -1,8 +1,6 @@
 package tui
 
 import (
-	"context"
-	"errors"
 	"fmt"
 	"regexp"
 	"strconv"
@@ -160,27 +158,3 @@ func chatComposerBoxWithSeparator(frame, separator string) (string, composerClip
 	}
 	return "", composerClip{}, false
 }
-
-// errChatUnsubmitted is a message left unsent in an earlier version's chat
-// window. The last caller's change removes it.
-var errChatUnsubmitted = errors.New("the Marshal chat has not taken the message yet")
-
-// errChatNotReady is a chat that cannot take a message yet, with nothing for
-// the owner to send or clear. It is errChatBusy to callers that only wait.
-var errChatNotReady = fmt.Errorf("%w: not ready for a message", errChatBusy)
-
-// deliverChatTurnAs refuses: messages go to the Marshal through
-// sendMarshalChat, never into another program's screen. Nothing was sent, so
-// the caller keeps the request. The last caller's change removes it.
-func deliverChatTurnAs(context.Context, oldChatRunner, composerDialect, string, string, int, time.Duration) error {
-	return errChatNotReady
-}
-
-// submitChatTurnAs refuses, as deliverChatTurnAs does. The last caller's
-// change removes it.
-func submitChatTurnAs(context.Context, oldChatRunner, composerDialect, string, string, int, time.Duration, bool) error {
-	return errChatNotReady
-}
-
-// oldChatRunner is the command runner callers still pass; it is never called.
-type oldChatRunner = func(context.Context, ...string) ([]byte, error)

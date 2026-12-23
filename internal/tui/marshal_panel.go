@@ -42,6 +42,9 @@ type MarshalPanel struct {
 	manualMerges  map[string]app.ManualCheckedMerge
 	cutOffs       map[string]vm.CutOff // builds a killed or replaced Marshal left, by task
 	workerRates   workerRates
+	// needsContract is a draft whose plan waits for a project contract: a
+	// build of it is refused, so none is offered.
+	needsContract bool
 }
 
 // MarshalTaskRow is one task as the panel shows it.

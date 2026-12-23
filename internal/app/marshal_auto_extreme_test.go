@@ -34,6 +34,60 @@ func acceptAutoArchitecture(t *testing.T, r *Runtime, launch, ref string) {
 	}
 }
 
+// The first architecture can be accepted between the planner's read and its
+// plan. The plan is then taken with the accepted contract; a changed project
+// source is still refused.
+func TestPlanWrittenBeforeTheFirstAcceptIsStillTaken(t *testing.T) {
+	for _, moved := range []bool{false, true} {
+		r, draft, profile := canonicalNativeBridgeFixture(t, true)
+		ctx := t.Context()
+		writeRepoFile(t, r.ProjectRoot(), "app.js", "export const app = 1;\n")
+		gitTest(t, r.ProjectRoot(), "add", "app.js")
+		gitTest(t, r.ProjectRoot(), "commit", "-m", "Initial source")
+		if _, err := r.RegisterProjectStructureDraft(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := r.store.SaveHarnessProfile(ctx, profile); err != nil {
+			t.Fatal(err)
+		}
+		owner, err := r.OpenLocalControl(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := r.Marshal()
+		s.InstalledVersion = func(context.Context, string) string { return "fixture-1" }
+		s.GovernedDrivers = map[string]driver.Driver{"codex": &countingDriver{extremeMockDriver: extremeMockDriver{mode: marshal.Governed}}}
+		broker := &MCPService{runtime: r, store: r.store, LocalControl: owner}
+		launch := MCPLaunch{ID: "early-accept", Owner: "owner", Provider: "codex", Session: "auto-session"}
+		var read *NativePlanningLeaseRead
+		if _, err := broker.ReadPlanning(ctx, launch, "SESSION-required", &read); err != nil {
+			t.Fatal(err)
+		}
+		acceptAutoArchitecture(t, r, StructureLaunch, "browser:early-accept")
+		if moved {
+			gitTest(t, r.ProjectRoot(), "commit", "--allow-empty", "-m", "Another commit")
+		}
+		draft.Plan.ID, draft.Plan.Goal.GoalID, draft.Plan.Goal.Revision = "fixture", "GOAL-fixture", 1
+		_, _, err = broker.PersistPlanningDraft(ctx, launch, "SESSION-required", &read, s, "early-run", draft, marshal.Budget{})
+		if moved {
+			if err == nil {
+				t.Fatal("a plan for an older source was taken")
+			}
+			continue
+		}
+		if err != nil {
+			t.Fatalf("plan refused after an early Accept: %v", err)
+		}
+		accepted, err := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if snapshot, err := s.PlanApprovalSnapshot(ctx, "early-run"); err != nil || snapshot.ContractDigest != accepted.Digest {
+			t.Fatalf("contract=%q want %q: %v", snapshot.ContractDigest, accepted.Digest, err)
+		}
+	}
+}
+
 func TestAutoImportsAndDispatchesWhileArchitectureAcceptanceIsPending(t *testing.T) {
 	r, draft, profile := canonicalNativeBridgeFixture(t, true)
 	ctx := t.Context()

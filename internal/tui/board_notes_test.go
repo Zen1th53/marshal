@@ -91,7 +91,7 @@ func TestFirstUseVerifyResultIsAChipAndOneActivityLine(t *testing.T) {
 	w := emptyBoardWorkspace(t)
 	defer w.Close()
 	now := time.Now()
-	src := &multiLineVerify{fakeVerifySource{verified: make(chan string, 4)}}
+	src := &multiLineVerify{fakeVerifySource: fakeVerifySource{verified: make(chan string, 4)}}
 	w.provSource = src
 	lookPath = func(string) (string, error) { return "/bin/true", nil }
 	defer func() { lookPath = execLookPath }()
@@ -112,7 +112,7 @@ func TestFirstUseVerifyResultIsAChipAndOneActivityLine(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("did not run the check")
 	}
-	src.providers = []store.ProviderStatus{{Provider: "codex", VerifiedAt: now, ExpiresAt: now.Add(time.Hour)}}
+	src.set(store.ProviderStatus{Provider: "codex", VerifiedAt: now, ExpiresAt: now.Add(time.Hour)})
 	waitFor(t, func() bool { return len(w.noteList()) == 1 && w.firstUse.busy == "" })
 	w.refreshProviders(context.Background())
 	text := frameText(w, 120, 40)

@@ -208,7 +208,7 @@ func TestDraftRefusalActivityWrapsFullReason(t *testing.T) {
 	}
 }
 
-func TestPlanningBriefingOmitsUnconfiguredWorker(t *testing.T) {
+func TestPlanningBriefingOffersInstalledWorkers(t *testing.T) {
 	t.Setenv("MARSHAL_NO_USAGE_PROBES", "1")
 	_, w := settingsWorkspace(t)
 	if _, err := w.ExecuteCommand(t.Context(), "/marshal settings work-mode auto"); err != nil {

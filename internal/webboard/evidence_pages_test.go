@@ -107,7 +107,14 @@ func TestDetailsPagesBoundToRun(t *testing.T) {
 	if code := read(t, s, page(id), nil); code != 200 {
 		t.Fatalf("diff page: %d", code)
 	}
-	for name, bad := range map[string]string{"tampered": id[:len(id)-2] + "AA", "raw cursor": "T1@c1#1", "path": "../../etc/passwd", "empty": ""} {
+	// One character within the signature; the last one has bits that say nothing.
+	tampered := []byte(id)
+	if at := len(id) - 20; tampered[at] == 'A' {
+		tampered[at] = 'B'
+	} else {
+		tampered[at] = 'A'
+	}
+	for name, bad := range map[string]string{"tampered": string(tampered), "raw cursor": "T1@c1#1", "path": "../../etc/passwd", "empty": ""} {
 		if code := read(t, s, page(bad), nil); code != http.StatusBadRequest {
 			t.Errorf("%s id: %d", name, code)
 		}

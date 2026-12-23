@@ -17,7 +17,7 @@ import (
 
 // verifyRefreshEvery is how often the open Verify view reads the store
 // again. A closed view reads nothing.
-var verifyRefreshEvery = 10 * time.Second
+var verifyRefreshEvery = newInterval(10 * time.Second)
 
 // verifyViewSource is everything the Verify view reads and acts through.
 type verifyViewSource interface {
@@ -147,7 +147,7 @@ func (w *Workspace) followVerify(ctx context.Context) {
 		if w.boardVisible() {
 			w.refreshVerify(ctx)
 		}
-		t := time.NewTimer(verifyRefreshEvery)
+		t := time.NewTimer(verifyRefreshEvery.get())
 		select {
 		case <-ctx.Done():
 			t.Stop()

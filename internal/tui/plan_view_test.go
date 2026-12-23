@@ -305,9 +305,9 @@ func TestPlanViewKeys(t *testing.T) {
 }
 
 func TestPlanRefreshOnlyWhileOpen(t *testing.T) {
-	old := planRefreshEvery
-	planRefreshEvery = 20 * time.Millisecond
-	defer func() { planRefreshEvery = old }()
+	old := planRefreshEvery.get()
+	planRefreshEvery.set(20 * time.Millisecond)
+	defer func() { planRefreshEvery.set(old) }()
 	w, f, _ := viewsWorkspace(t)
 	defer w.Close()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -336,7 +336,7 @@ func TestPlanRefreshOnlyWhileOpen(t *testing.T) {
 		t.Fatalf("closed view kept reading: %d → %d", n, m)
 	}
 	// Painting does not read: frames come from the last snapshot.
-	planRefreshEvery = time.Hour
+	planRefreshEvery.set(time.Hour)
 	w.runBoardAction(t.Context(), "view.plan")
 	memWaitFor(t, "a read on reopen", func() bool { return f.calls() == n+1 })
 	th := NewTheme(ThemeNoColor, true, true)
@@ -349,7 +349,7 @@ func TestPlanRefreshOnlyWhileOpen(t *testing.T) {
 	}
 	// Switching to another view stops the reads.
 	w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: '8'})
-	planRefreshEvery = 20 * time.Millisecond
+	planRefreshEvery.set(20 * time.Millisecond)
 	w.wakePlan()
 	time.Sleep(100 * time.Millisecond)
 	if m := f.calls(); m != n+1 {

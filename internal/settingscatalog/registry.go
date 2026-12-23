@@ -194,6 +194,7 @@ func registrations() []Registration {
 	add(PlaceUser, "display-animation", by(DeciderAutoOwner))
 	add(PlaceUser, CrashReportsKey, by(DeciderOwner))
 	add(PlaceUser, ReadClaudeLimitsKey, by(DeciderOwner))
+	add(PlaceUser, ClaudeChatServicesKey, by(DeciderOwner))
 	add(PlaceUser, CodexHomeKey, by(DeciderOwner))
 	add(PlaceConsole, ConsolePreferenceKey, by(DeciderOwner))
 

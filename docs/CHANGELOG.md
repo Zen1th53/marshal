@@ -21,6 +21,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - `/takeover <worker>` stops the worker and goes on with its conversation yourself, in the worker's own folder. Where that conversation is not known, the worker keeps running until you add `new`. While your conversation is open, Marshal starts no worker on that task: **Continue** and a build tell you to finish or close it first. `/end` closes it, and the next worker starts with the files as you left them.
 - Conversations of your own no longer get the briefing about other agents' work or Marshal's MCP tools.
 - `/view side-by-side`, `/view follow` and `/view readonly` are gone with the provider windows they arranged. **Ctrl+K** no longer lists **Show the active worker pane**, **Show the Board and worker side by side** and **Focus the Board pane**.
+- With Claude Code, the Marshal chat no longer loads the services connected to your claude.ai account or your personal tool servers, because their tools can use hundreds of thousands of tokens in one turn. It keeps Marshal's own tools and the servers in the project's `.mcp.json`. The new setting `claude-chat-services`, off by default, brings the others back. Your own `/claude` conversations keep them; workers, reviewers and checkers do not load them.
 - For Claude Code, Marshal links the official setup page instead of showing a script piped into a shell.
 - Marshal refuses an agent's request to run a command with `sudo`, `doas`, `sudoedit`, `su`, `pkexec` or `run0`, also inside longer shell lines, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 - Leaving Marshal prints the name of the conversation and whether work goes on in the background.
@@ -86,7 +87,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The status line shows the branch with its changed files, added and removed lines and, through your own `gh`, its open pull request. The tokens open to what the last answer took: input, cache and output.
 - In a conversation, in the terminal and on the Web, you can search, copy, and open the details of a turn.
 - The Web Console says what finished while you were away, and its More menu lets you choose which browser notices you get.
-- While no Marshal is chosen, the terminal Console asks which installed engine it should be.
+- Marshal no longer chooses its engine in silence. When several engines are ready at the first start, the terminal Console asks which one is your Marshal. When exactly one is ready, Marshal takes it and says so, with the engines it left out and why. A signed-in Claude Code is no longer passed over because its sign-in was not known yet.
 - In the terminal, `d` opens the changes of an order in a frame of their own, beside the conversation when the window has 100 columns or more.
 - When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine. Nothing changes until you choose.
 - When a Manual run is delivered in the default edition, a card says so until you mark it as seen.
@@ -94,6 +95,8 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Fixed
 
 - The Web says that a review is running while it runs and offers no merge until it ends. A run whose tasks were all reviewed no longer reads "accepted without a separate review", and its heading says "Done and reviewed, no final check."
+- An engine that you install and choose at once is no longer called missing for half a minute.
+- When a second terminal is refused a sign-in that is already open, only that terminal says so.
 - Leaving a terminal no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
 - Approving a plan no longer waits for a busy disk.
 - In Auto, **Restart this worker** on the Web works for workers that run without a window.

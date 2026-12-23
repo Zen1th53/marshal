@@ -190,6 +190,23 @@ func (w *Workspace) manualBuildWorker(runID string, listed map[string]bool) (boa
 	return boardmodel.Worker{}, false
 }
 
+// manualTasksBuilding names the tasks of runID that a Manual build works on now.
+// free is false while such a build leaves no other step of the run to offer: in
+// the governed edition, where a build holds the session, and in a window that
+// only hears that some task is being built.
+func (w *Workspace) manualTasksBuilding(runID string) (tasks map[string]bool, free bool) {
+	if w.attachedWindow() || !marshal.ManualSafeguardsOptional {
+		return nil, !w.manualBuildRunning(runID)
+	}
+	tasks = map[string]bool{}
+	for _, mark := range w.runningManualBuilds() {
+		if mark.runID == runID {
+			tasks[mark.task] = true
+		}
+	}
+	return tasks, true
+}
+
 // manualBuildRunning reports whether a Manual build of runID runs now.
 func (w *Workspace) manualBuildRunning(runID string) bool {
 	if w.attachedWindow() {

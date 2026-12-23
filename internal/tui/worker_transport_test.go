@@ -320,20 +320,20 @@ func TestWorkerIsTheSameInAnotherTerminal(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer host.Shutdown(context.Background())
-	open := func(session string) *Workspace {
+	open := func(session, folder string) *Workspace {
 		w := NewWorkspace(runtime.Store(), runtime.ProjectID(), session)
-		w.workDir = runtime.ProjectRoot()
+		w.workDir = folder
 		w.AttachRuntime(runtime, runtime.AdmittedProjectIdentity())
 		w.AttachExecutionHost(host)
 		return w
 	}
-	first := open("first")
-	req := workerRequest(t, first, "RUN", "a")
+	req := workerRequest(t, &Workspace{workDir: runtime.ProjectRoot()}, "RUN", "a")
 	// Opened in a folder below the project: everything still goes to the project.
-	first.workDir = filepath.Join(first.workDir, "below")
-	if err := os.Mkdir(first.workDir, 0o700); err != nil {
+	below := filepath.Join(runtime.ProjectRoot(), "below")
+	if err := os.Mkdir(below, 0o700); err != nil {
 		t.Fatal(err)
 	}
+	first := open("first", below)
 	gate, launches := filepath.Join(t.TempDir(), "release"), filepath.Join(t.TempDir(), "launches")
 	inner := shellWorker("echo started >> '" + launches + "'; while [ ! -e '" + gate + "' ]; do sleep .02; done; echo synthetic end")
 	service := &app.MarshalService{Drivers: map[string]driver.Driver{"test": inner}, GovernedDrivers: map[string]driver.Driver{"test": inner}}
@@ -354,7 +354,7 @@ func TestWorkerIsTheSameInAnotherTerminal(t *testing.T) {
 		t.Fatal("the worker is not shown")
 	}
 	first.Close()
-	second := open("second")
+	second := open("second", runtime.ProjectRoot())
 	defer second.Close()
 	second.observeHostTasks()
 	second.recoverSurvivingWorkers(second.workDir)
