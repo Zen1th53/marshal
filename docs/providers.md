@@ -148,6 +148,8 @@ Marshal draws the Marshal chat itself, on the left of the Board, for every
 provider ([Marshal chat](board-and-keys.md#marshal-chat)). What it may do
 depends on the work mode.
 
+When Claude Code is the Marshal, it has only Marshal's own tools and the tool servers in the project's `.mcp.json`, not the services connected to your claude.ai account, your personal tool servers or those of plugins; `/marshal settings claude-chat-services on` loads them too, and they can use very many tokens. Claude workers, reviewers and checkers get only Marshal's own tools, and your own `/claude` conversations keep everything you have set up.
+
 **In Manual (default edition)** Marshal adds no read-only settings: Claude Code
 keeps its shell, and Codex uses the sandbox settings of your own
 Codex configuration. The chat does
