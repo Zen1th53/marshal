@@ -87,7 +87,7 @@ func (c *command) restartWithProviderHomes(exe string, argv []string, homes work
 	if c.stopTelemetry != nil {
 		c.stopTelemetry()
 	}
-	if err := relaunchExec(exe, argv, homes.Apply(os.Environ())); err != nil {
+	if err := relaunchExec(exe, argv, append(homes.Apply(os.Environ()), hostRestartedEnv+"=1")); err != nil {
 		return fmt.Errorf("restart with the requested provider homes: %w", err)
 	}
 	return nil
