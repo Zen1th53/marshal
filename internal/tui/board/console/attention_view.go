@@ -112,12 +112,15 @@ func (a *Attention) Render(v ThreadView) []string {
 		return out
 	}
 	head := "waits on you"
-	if len(a.items) > 1 {
+	if it := a.current().Card; it.Kind == "adapter" {
+		if len(it.Choices) == 0 {
+			head, wait = "under way", ""
+		}
+		if len(a.items) > 1 {
+			head += fmt.Sprintf("  %d of %d", a.index+1, len(a.items))
+		}
+	} else if len(a.items) > 1 {
 		head = a.Pager()
-	}
-	if it := a.current().Card; it.Kind == "adapter" && len(it.Choices) == 0 {
-		// Marshal is at work and asks nothing.
-		head, wait = strings.Replace(head, "waits on you", "under way", 1), ""
 	}
 	if uniseg.StringWidth(head+wait) <= width-1 {
 		head += wait
@@ -422,6 +425,11 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 	a.optionRow = len(rows)
 	where := attentionText(a.current().Where)
 	option := func(o attentionOption, tab string) {
+		// The adapter card shows Enter on the confirmation after a number.
+		if a.current().Card.Kind == "adapter" {
+			key(tab+o.key, attentionText(o.choice.Label))
+			return
+		}
 		k, label := o.words(tab)
 		if o.choice.ID == "pause.rework" {
 			record(o.key, k+" "+label)
