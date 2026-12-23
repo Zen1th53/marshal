@@ -273,13 +273,14 @@ func threadSources(snapshot vm.Thread, records []vm.ThreadRecord) map[uint64]*th
 	pending := make(map[message]*threadSource)
 	var last uint64
 	for _, r := range records {
-		if r.Seq == 0 || r.Seq > last+1 {
+		through, ok := r.Follows(last)
+		if !ok {
 			break
 		}
 		if r.Seq <= last {
 			continue
 		}
-		last = r.Seq
+		last = through
 		e := r.Event
 		key := message{e.TurnID, e.MessageID}
 		if src := visible[r.Seq]; src != nil {

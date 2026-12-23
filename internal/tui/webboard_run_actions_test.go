@@ -58,7 +58,7 @@ func TestWebContinueRequiresSafetyDecision(t *testing.T) {
 	})
 	action := runTestAction(t, w, mustRunCapability(t, w, "run/resume"), "10112233445566778899aabbccddeeff", webboard.SettingPayload{})
 	reply := w.webWorkCommand(action)
-	if reply.Status != "refused" || reply.Text != "the Board changed; review the current From you action" {
+	if reply.Status != "refused" || reply.Text != chooseSafetyAnswer {
 		t.Fatalf("Continue at a safety limit: %+v", reply)
 	}
 	run, err := service.Snapshot(t.Context(), "work")

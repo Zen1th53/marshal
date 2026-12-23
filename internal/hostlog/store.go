@@ -11,6 +11,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -42,6 +43,8 @@ type Store struct {
 	epoch    string
 	maxBytes int64
 	step     func(string)
+	// cleared: a message's text left the tables and is still in the write-ahead log.
+	cleared  atomic.Bool
 	close    sync.Once
 	closeErr error
 }

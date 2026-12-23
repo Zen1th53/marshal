@@ -224,7 +224,7 @@ type Transport interface {
 
 // ErrUnqualified refuses a provider (or a provider version) whose structured
 // mode is not qualified. The chat is then not started and says why.
-var ErrUnqualified = errors.New("structured chat transport is not qualified")
+var ErrUnqualified = errors.New("Marshal cannot use this chat")
 
 // Process is one running provider process with piped stdio.
 type Process interface {

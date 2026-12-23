@@ -22,6 +22,7 @@ import (
 
 type bridge struct {
 	agyWorktree                              string
+	agyDeny                                  []string
 	agyFiles                                 bool
 	agyMask                                  model.WorkerMCPMask
 	dir, binary, requests, responses, config string
