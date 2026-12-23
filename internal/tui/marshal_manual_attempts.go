@@ -92,6 +92,21 @@ func readManualMergeOptions(ctx context.Context, st *store.Store, p *MarshalPane
 	return options
 }
 
+// readDeliveryStop finds why the merged work of p is not delivered yet.
+func (w *Workspace) readDeliveryStop(ctx context.Context, p *MarshalPanel) string {
+	w.mu.RLock()
+	st, rt := w.store, w.runtime
+	w.mu.RUnlock()
+	if st == nil || rt == nil || p.run.State != marshal.Verifying || !p.run.StandaloneManual() {
+		return ""
+	}
+	attempts, err := st.ManualAttempts(ctx, rt.ProjectID(), p.RunID)
+	if err != nil {
+		return ""
+	}
+	return cleanBoard(w.webSecret(app.ManualDeliveryStop(p.run, attempts)))
+}
+
 // readCutOffs finds the builds of p that ended with their Marshal.
 func (w *Workspace) readCutOffs(ctx context.Context, p *MarshalPanel) map[string]vm.CutOff {
 	w.mu.RLock()

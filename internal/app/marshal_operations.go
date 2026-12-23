@@ -21,6 +21,12 @@ import (
 var ErrUnfinishedLifecycleOperation = errors.New("unfinished lifecycle operation")
 
 func (s *MarshalService) beginOperation(ctx context.Context, runID string, run marshal.Run, rev int64, op *marshal.LifecycleOperation) (int64, error) {
+	return s.beginOperationWith(ctx, runID, run, rev, op, nil)
+}
+
+// beginOperationWith journals op in the same save as the decision that leads
+// to it, when there is one.
+func (s *MarshalService) beginOperationWith(ctx context.Context, runID string, run marshal.Run, rev int64, op *marshal.LifecycleOperation, decision *events.Event) (int64, error) {
 	if run.Operation != nil {
 		return rev, unfinishedOperationRefusal(runID, run.Operation)
 	}
@@ -52,7 +58,7 @@ func (s *MarshalService) beginOperation(ctx context.Context, runID string, run m
 		return rev, err
 	}
 	run.Operation = op
-	if err = s.save(ctx, runID, run, rev); err != nil {
+	if err = s.saveWithDecision(ctx, runID, run, rev, decision); err != nil {
 		return rev, err
 	}
 	if op.Kind == "launch" {
@@ -425,6 +431,9 @@ func (s *MarshalService) abandonOperationBecause(ctx context.Context, runID stri
 	}
 	event := stored.Value.Operation.Event
 	run := stored.Value
+	if i := taskIndex(run, op.TaskID); i >= 0 && run.Operation.Merge.UndoMergeAcceptance(&run.Tasks[i]) && reason == "" {
+		reason = "the merge stopped before anything was merged; the hand-in is kept as it was"
+	}
 	run.Operation = nil
 	if op.Kind == "close" && run.Pause != nil && run.Pause.Code == marshal.CodeOperationRecovery {
 		// An earlier recovery held the run only for this operation. With the

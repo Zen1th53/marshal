@@ -466,6 +466,7 @@ func (w *Workspace) showHostRun(ctx context.Context, p *MarshalPanel) {
 	if service := w.runtime.Marshal(); service != nil && service.Store != nil {
 		p.manualReviews = readManualReviewOutcomes(ctx, service.Store, p)
 		p.manualMerges = readManualMergeOptions(ctx, service.Store, p)
+		p.deliveryStop = w.readDeliveryStop(ctx, p)
 		w.noteRunWaits(service, p.RunID, p)
 		if events, _, _, err := w.boardFeed.read(ctx, service.Store, p.RunID); err == nil {
 			p.Board = w.projectBoard(p, events)
