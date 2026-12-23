@@ -289,7 +289,7 @@ func (w *Workspace) followHostedChat(client control.Client) {
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		var view *clientChat
 		var ended chan error
-		last := "" // the conversation drawn before
+		last, lastMode := "", "" // the conversation drawn before, and its work mode
 		leave := func() {
 			if view == nil {
 				return
@@ -332,7 +332,12 @@ func (w *Workspace) followHostedChat(client control.Client) {
 				w.chat.mu.Lock()
 				chosen := w.say.switching > 0 // the command of this window tells it
 				w.chat.mu.Unlock()
-				w.attachNativeChat(view, "", nil, nil, nil, nil, w.earlierChatNote(binding.Conversation), false, binding.Provider)
+				mode, note := w.chosenWorkMode(ctx), w.earlierChatNote(binding.Conversation)
+				if note == "" && last != "" && lastMode != "" && mode != "" && mode != lastMode && !chosen {
+					note = "Changing the work mode began a new conversation. The earlier one is kept: type /sessions to open it."
+				}
+				lastMode = mode
+				w.attachNativeChat(view, "", nil, nil, nil, nil, note, false, binding.Provider)
 				go func(view *clientChat, ended chan<- error) { ended <- view.read(ctx); close(ended) }(view, ended)
 				before := last
 				last = binding.Conversation

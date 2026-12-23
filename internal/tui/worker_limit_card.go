@@ -201,7 +201,7 @@ func (w *Workspace) refreshLimitRun(ctx context.Context, id string) {
 	m.mu.Lock()
 	provider := m.provider
 	m.mu.Unlock()
-	w.marshalPublish(m, id, newMarshalPanel(id, provider, record.Value, "waiting for a Manual command"))
+	w.marshalPublish(m, id, newMarshalPanel(id, provider, record.Value, manualWaitsNote))
 }
 
 // startLimitStep starts the stopped step again in the background, as the

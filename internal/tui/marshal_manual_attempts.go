@@ -107,17 +107,18 @@ func (w *Workspace) readDeliveryStop(ctx context.Context, p *MarshalPanel) strin
 	return cleanBoard(w.webSecret(app.ManualDeliveryStop(p.run, attempts)))
 }
 
-// readCutOffs finds the builds of p that ended with their Marshal.
-func (w *Workspace) readCutOffs(ctx context.Context, p *MarshalPanel) map[string]vm.CutOff {
+// readBuildEnds finds, by task, the builds of p that ended with their Marshal
+// and those that failed or reached their limit.
+func (w *Workspace) readBuildEnds(ctx context.Context, p *MarshalPanel) (map[string]vm.CutOff, map[string]manualRefusal) {
 	w.mu.RLock()
 	st, rt := w.store, w.runtime
 	w.mu.RUnlock()
 	if st == nil || rt == nil || p.run.State == marshal.Closed || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
-		return nil
+		return nil, nil
 	}
 	attempts, err := st.ManualAttempts(ctx, rt.ProjectID(), p.RunID)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	w.recallManualStop(p, attempts)
 	found := make(map[string]vm.CutOff)
@@ -127,7 +128,12 @@ func (w *Workspace) readCutOffs(ctx context.Context, p *MarshalPanel) map[string
 			found[task.PlanTaskID] = *c
 		}
 	}
-	return found
+	// Reasons that cannot be read leave the task ready to build.
+	reasons, _ := st.ManualBuildEnds(ctx, rt.ProjectID(), p.RunID)
+	for request, reason := range reasons {
+		reasons[request] = cleanBoard(w.webSecret(reason))
+	}
+	return found, failedBuilds(p.run, attempts, reasons)
 }
 
 // recallManualStop gives a new Marshal back what the one before it knew: that the

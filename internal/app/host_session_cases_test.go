@@ -431,14 +431,25 @@ func TestCopyCutOffAfterTheProviderMadeIt(t *testing.T) {
 	}))
 	chat := openOwnChat(t, h, HostLaunch{ID: "own"}, func() *hostChatDriver { return driver })
 	chat.turn("one", "answer one")
-	if entry, err := h.copyConversation(cut, "copy", "own", ""); err == nil {
-		t.Fatalf("the copy was not cut off: %+v", entry)
+	// Right after a turn the host looks for the next message, and refuses a copy
+	// for that moment.
+	var entry *control.SessionEntry
+	var err error
+	copyWith := func(ctx context.Context) {
+		t.Helper()
+		chat.until("a copy that is not refused as busy", func() bool {
+			entry, err = h.copyConversation(ctx, "copy", "own", "")
+			return !errors.Is(err, model.ErrConflict)
+		})
+	}
+	copyWith(cut)
+	if err == nil || cut.Err() == nil {
+		t.Fatalf("the copy was not cut off after the provider made it: %+v, %v", entry, err)
 	}
 	if list := h.Sessions().Conversations(); len(list) != 1 {
 		t.Fatalf("half a copy counts: %+v", list)
 	}
-	entry, err := h.copyConversation(t.Context(), "copy", "own", "")
-	if err != nil {
+	if copyWith(t.Context()); err != nil {
 		t.Fatal(err)
 	}
 	if list := h.Sessions().Conversations(); len(list) != 2 || string(entry.Session) != requestedConversation("copy") {

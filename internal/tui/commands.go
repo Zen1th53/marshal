@@ -423,6 +423,9 @@ func (h *CommandHandler) Handle(ctx context.Context, line string) (string, error
 		if near := nearestCommand(cmd, names); near != "" {
 			return fmt.Sprintf("Unknown command %q. Did you mean %s? Nothing was run.", cmd, near), nil
 		}
+		if c := h.ws.composerChat(); c.id != "" && c.facts != nil && c.facts.Commands != nil && sourceOfContext(ctx) == commandSourceBoard {
+			return fmt.Sprintf("Unknown command %q: neither Marshal nor %s has it here. If it is one of %s's own, it works only in %s's own terminal. Type /help for Marshal's.", cmd, c.name(), c.name(), c.name()), nil
+		}
 		return fmt.Sprintf("Unknown command %q. Type /help for available commands.", cmd), nil
 	}
 }

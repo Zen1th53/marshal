@@ -561,15 +561,38 @@ func (w *Workspace) pumpChatEvents(ctx context.Context, tr chattransport.Transpo
 	}
 }
 
+// payloadReason is the sentence in a tool's structured answer that says why it
+// failed, "" when it has none.
+func payloadReason(payload json.RawMessage) string {
+	var fields map[string]json.RawMessage
+	if json.Unmarshal(payload, &fields) != nil {
+		return ""
+	}
+	for _, name := range []string{"message", "reason", "error"} {
+		var said string
+		if json.Unmarshal(fields[name], &said) == nil && strings.TrimSpace(said) != "" {
+			return said
+		}
+	}
+	if inner := fields["error"]; len(inner) > 0 && inner[0] == '{' {
+		return payloadReason(inner)
+	}
+	return ""
+}
+
 func failedToolReason(text string, knownSecrets []string) string {
 	text = strings.TrimSpace(text)
 	if strings.HasPrefix(text, "{") || strings.HasPrefix(text, "[") {
 		decoder := json.NewDecoder(strings.NewReader(text))
 		var payload json.RawMessage
+		said := ""
 		if decoder.Decode(&payload) == nil {
+			said = payloadReason(payload)
 			text = text[decoder.InputOffset():]
 		}
-		_, text, _ = strings.Cut(text, "\n")
+		if _, text, _ = strings.Cut(text, "\n"); strings.TrimSpace(text) == "" {
+			text = said
+		}
 	}
 	reason := firstLine(text)
 	if reason == "" || strings.HasPrefix(reason, "{") || strings.HasPrefix(reason, "[") ||
@@ -669,6 +692,8 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 			v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
 			// The chat goes on; the Board names the error until the next answer.
 			w.chat.status = chatProviderError + "; send your message again"
+		} else if strings.HasPrefix(w.chat.status, chatProviderError) {
+			w.chat.status = "live" // it answers again
 		}
 		turnEnded = true
 	case chattransport.EventError:
@@ -1443,11 +1468,15 @@ func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, i
 	secrets := w.consoleThreadSecrets()
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
-	state := w.chat.status
-	if state == "live" && model != "" {
-		state = model
+	// The title row above names the Marshal and, once it is known, the model.
+	header := chat.Header{Titled: true}
+	if state := w.chat.status; state != "live" {
+		header.State = state
 	}
-	w.chat.view.SetHeader(chat.Header{Provider: w.chat.provider, Role: "structured", State: state})
+	if model == "" {
+		header.Provider = w.chat.provider
+	}
+	w.chat.view.SetHeader(header)
 	lines, r, c := w.chat.view.Render(cols, rows-len(above), chatStyle(th, secrets))
 	if len(above) > 0 {
 		lines, r = slices.Insert(lines, len(lines)-1, above...), r+len(above)

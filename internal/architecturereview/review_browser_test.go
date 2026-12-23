@@ -112,6 +112,7 @@ const probe=setInterval(()=>{
  const edge=$('roomy-edge-counts');
  edge.dispatchEvent(new KeyboardEvent('keydown',{key:' ',bubbles:true,cancelable:true}));
  result.roomyKeyboard=String(target.kind==='connection'&&target.id==='counts'&&edge.tabIndex===0);
+ $('help-open').click();
  result.roomyLegend=String(!!$('legend-current').textContent&&getComputedStyle($('change-legend')).display!=='none');
  result.roomyNatural=String(Math.abs(svg.getBoundingClientRect().width-Number(svg.getAttribute('width')))<1);
  result.roomyScroll=String(host.scrollHeight>host.clientHeight&&host.scrollWidth>host.clientWidth);
@@ -348,11 +349,11 @@ const probe=setInterval(()=>{
  const box=$('diagram').querySelector('.node rect.box');
  if(!box||!cam)return;
  clearInterval(probe);
- const rect=el=>el.getBoundingClientRect(), legend=rect($('change-legend')), pane=rect($('canvas'));
+ const rect=el=>el.getBoundingClientRect(), pane=rect($('canvas'));
  const rows=[...$('diagram').querySelectorAll('.node rect.box')].map(rect);
  const spread=Math.max(...rows.map(r=>r.bottom))-Math.min(...rows.map(r=>r.top));
  const result={mobileWidth:String(innerWidth===390)};
- result.legendOutside=String(legend.top>=pane.bottom);
+ result.sheetsClosed=String($('help-panel').hidden&&$('more-panel').hidden);
  result.compact=String(pane.height<=Math.max(360,spread+160)&&cam.s<=1.25);
  openElement('component','capture');
  const title=$('target-title');
@@ -372,7 +373,7 @@ const probe=setInterval(()=>{
 	if err != nil {
 		t.Fatalf("browser failed: %v", err)
 	}
-	for _, key := range []string{"mobile-width", "legend-outside", "compact", "title-clear"} {
+	for _, key := range []string{"mobile-width", "sheets-closed", "compact", "title-clear"} {
 		if !strings.Contains(string(out), "data-"+key+`="true"`) {
 			t.Errorf("%s failed", key)
 		}

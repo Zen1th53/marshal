@@ -148,6 +148,10 @@ async function run() {
   });
   ui.update(frame);
   assert.deepEqual(root.all().filter(x => x.tag === 'a').map(x => x.href), ['#memory', '#settings/report', '#settings']);
+  // Backdrop stands last and the linked pages stand under the list.
+  assert.equal(root.all().filter(x => x.dataset.focus?.startsWith('row-')).at(-1), find('row-console-display'));
+  assert.ok(root.all().indexOf(find('#memory')) > root.all().indexOf(root.querySelector('.cs-detail')));
+  find('row-console-display').onclick();
   await retainedPages();
   assert.equal(calls.length, 0);
   assert.doesNotMatch(root.textContent, /opaque-authority|memory\/edit/);
