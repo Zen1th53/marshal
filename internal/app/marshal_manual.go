@@ -168,6 +168,7 @@ func (r *Runtime) ManualTasks(ctx context.Context, s *MarshalService, runID stri
 	if input.worker != nil {
 		bindGoalWorker(draft.Tasks, input.worker)
 	}
+	keepOwnerOnlyModels(&draft, input.TaskRequest, goal.DesiredOutcome, goal.OriginalRequest)
 	draft.Plan.Goal = plan.BindGoal(input.Goal)
 	settings, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
 	if err != nil {

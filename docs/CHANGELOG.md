@@ -43,6 +43,7 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - Settings names at most three models that Marshal would not choose, and counts the rest. Where Marshal would choose another model or thinking level, the row says which and why.
 - The thinking level is shown with the provider's own name, such as Antigravity's Extra.
 - `marshal doctor` stays short when a setting was changed outside Marshal: it counts the choices Marshal has noted, and `--verbose` lists them.
+- Marshal uses Claude's Fable only when you name it. Before, the Marshal chat, reviews, the final check and workers could start on it by themselves. They now use Opus, and workers the model in Settings. Activity names the engine and model of each review and final check.
 
 ### Added
 

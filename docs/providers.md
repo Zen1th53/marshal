@@ -91,6 +91,7 @@ can be the Marshal. OpenCode remains available for worker tasks and hand-in revi
   for example because it is out of limit, and another one is ready, Marshal
   changes nothing by itself: the terminal Console says why and asks who goes on.
   Claude Code plans on `opus` and Codex on `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
+  Marshal's reviews and its final check on Claude Code also use `opus`, and workers use the model in `claude-worker-model`. Marshal never takes Fable by itself, not even when another model is at its limit or that setting is `none`: it runs only when you name it.
 - **Later**, choose **Change the Marshal** from **Ctrl+K**. Move to a row and press `Enter` a moment
   later; `Esc` keeps the current Marshal. `/marshal model <provider>` does the
   same. If a step is running, the switch waits until it ends.

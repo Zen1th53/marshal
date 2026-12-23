@@ -58,6 +58,7 @@ func (s *MarshalService) reviewWithProvider(ctx context.Context, preferOther, ro
 		if err := cli.beforeReviewLaunch(ctx); err != nil {
 			return marshal.Review{}, err
 		}
+		s.noteRoleStarted("The "+label+" of "+task.PlanTaskID, provider, modelID)
 		review, err := cli.Review(ctx, task, handin, control)
 		review.Reviewer = role + ":" + provider
 		review.SessionID, review.FreshSession = cli.ConversationID, true

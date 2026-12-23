@@ -661,7 +661,11 @@ func (m *MarshalCLI) Draft(ctx context.Context, goal string) (MarshalDraft, erro
 			}
 		}
 	}
-	return m.draftWithWorker(ctx, goal, "", choice)
+	draft, err := m.draftWithWorker(ctx, goal, "", choice)
+	if err == nil {
+		keepOwnerOnlyModels(&draft, goal)
+	}
+	return draft, err
 }
 
 func (m *MarshalCLI) draftWithWorker(ctx context.Context, goal, planningContext string, choice *marshal.WorkerChoice) (MarshalDraft, error) {
