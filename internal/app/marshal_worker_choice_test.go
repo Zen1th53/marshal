@@ -177,7 +177,7 @@ func TestWorkerDefaultsComeFromSettingsWhenTheOwnerNamesAWorker(t *testing.T) {
 	// A default the installed CLI does not offer is not passed: only the
 	// part it offers applies, and nothing when it cannot be asked.
 	aliases := &MarshalService{WorkerModels: func(context.Context, string) (providers.Catalog, error) {
-		return providers.Catalog{Models: []providers.Model{{ID: "sonnet", Efforts: []string{"low", "medium", "high"}}, {ID: "opus", Efforts: []string{"low", "medium", "high"}}}}, nil
+		return providers.Catalog{Models: []providers.Model{{ID: "opus", Efforts: []string{"low", "medium", "high"}}}}, nil
 	}}
 	if choice, err := aliases.ownerWorkerChoice(ctx, "claude", "", ""); err != nil || choice == nil || choice.ModelArg != "" || choice.Model != "" || choice.EffortArg != "medium" || !choice.ByDefault {
 		t.Fatalf("default whose model is not offered = %+v, %v", choice, err)

@@ -102,7 +102,7 @@ func (w *manualTaskWorkers) resolve(provider, modelName, effort string) (*marsha
 	if fallback != nil && modelName != "" && modelName == fallback.ModelArg && (effort == "" || effort == fallback.Effort) {
 		return fallback, ""
 	}
-	if choice, err := resolveWorkerChoice(provider, catalog, modelName, effort, false); err == nil {
+	if choice, err := resolveWorkerChoice(provider, catalog, modelName, effort); err == nil {
 		choice.Model = choice.ModelArg
 		return &choice, ""
 	}
@@ -113,7 +113,7 @@ func (w *manualTaskWorkers) resolve(provider, modelName, effort string) (*marsha
 		for _, alias := range []string{"sonnet", "opus", "fable", "haiku"} {
 			if slices.Contains(words, alias) && !strings.EqualFold(modelName, alias) {
 				for _, aliasEffort := range []string{effort, ""} {
-					if choice, err := resolveWorkerChoice(provider, catalog, alias, aliasEffort, false); err == nil {
+					if choice, err := resolveWorkerChoice(provider, catalog, alias, aliasEffort); err == nil {
 						choice.Model = choice.ModelArg
 						return &choice, workerModelCorrection(provider, modelName, effort, &choice)
 					}
@@ -122,7 +122,7 @@ func (w *manualTaskWorkers) resolve(provider, modelName, effort string) (*marsha
 		}
 	}
 	if modelName != "" && effort != "" {
-		if choice, err := resolveWorkerChoice(provider, catalog, modelName, "", false); err == nil {
+		if choice, err := resolveWorkerChoice(provider, catalog, modelName, ""); err == nil {
 			choice.Model = choice.ModelArg
 			return &choice, workerModelCorrection(provider, modelName, effort, &choice)
 		}

@@ -205,6 +205,11 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	var reasons []string
 	var fallback string
 	for _, entry := range candidates {
+		// Claude Code lists "sonnet"; the version the worker was given for it
+		// is the one that is checked for limits and started.
+		if role == "builder" && providers.SameModel(provider, entry.ID, preferred) && (allowed == nil || providers.ContainsModel(provider, allowed, preferred)) {
+			entry.ID = preferred
+		}
 		reason := providers.StrongModelRejection(entry)
 		switch {
 		case auth != AuthStatusSignedIn:
@@ -364,11 +369,7 @@ func (s *MarshalService) workerRoleModel(ctx context.Context, run marshal.Run, t
 	if t.HasOwnerWorker() {
 		return s.ownerBuilderModel(ctx, settings, provider, firstNonEmpty(explicit, preferred), allowed)
 	}
-	id, err := s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, allowed)
-	if err == nil && explicit == "" && providers.SameModel(provider, id, preferred) && (allowed == nil || providers.ContainsModel(provider, allowed, preferred)) {
-		id = preferred
-	}
-	return id, err
+	return s.selectRoleModel(ctx, settings, "builder", provider, explicit, preferred, allowed)
 }
 
 // An owner-selected worker may use its default even when the catalog

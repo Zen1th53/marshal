@@ -79,10 +79,6 @@ func (s *MarshalService) workerCatalog(ctx context.Context, provider string) (pr
 // cannot be asked, a named model or effort is refused, never assumed.
 func (s *MarshalService) ResolveWorkerChoice(ctx context.Context, provider, modelName, effort string) (*marshal.WorkerChoice, error) {
 	modelName, effort = strings.TrimSpace(modelName), strings.ToLower(strings.TrimSpace(effort))
-	return s.resolveListedWorkerChoice(ctx, provider, modelName, effort, modelName != "")
-}
-
-func (s *MarshalService) resolveListedWorkerChoice(ctx context.Context, provider, modelName, effort string, namedModel bool) (*marshal.WorkerChoice, error) {
 	if modelName == "" && effort == "" {
 		return nil, nil
 	}
@@ -91,7 +87,7 @@ func (s *MarshalService) resolveListedWorkerChoice(ctx context.Context, provider
 	if err != nil {
 		return nil, fmt.Errorf("%s could not say which models it offers, so %s was not set: %w", id, marshal.WorkerWords("", modelName, effort), err)
 	}
-	choice, err := resolveWorkerChoice(id, catalog, modelName, effort, namedModel)
+	choice, err := resolveWorkerChoice(id, catalog, modelName, effort)
 	if err != nil {
 		return nil, err
 	}
@@ -102,7 +98,7 @@ func (s *MarshalService) resolveListedWorkerChoice(ctx context.Context, provider
 // what provider's CLI takes. A model is offered under its exact ID or name.
 // An effort is one the model advertises; for a provider whose model names
 // carry the effort ("<model>-<effort>"), the two name that one model.
-func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, effort string, namedModel bool) (marshal.WorkerChoice, error) {
+func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, effort string) (marshal.WorkerChoice, error) {
 	choice := marshal.WorkerChoice{Provider: provider, Model: modelName, Effort: effort}
 	find := func(name string) (providers.Model, bool) {
 		for _, m := range catalog.Models {
@@ -122,7 +118,7 @@ func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, 
 		ids = append(ids, m.ID)
 	}
 	if modelName == "" && catalog.Default != "" {
-		resolved, err := resolveWorkerChoice(provider, catalog, catalog.Default, effort, false)
+		resolved, err := resolveWorkerChoice(provider, catalog, catalog.Default, effort)
 		resolved.Model = ""
 		return resolved, err
 	}
@@ -145,9 +141,9 @@ func resolveWorkerChoice(provider string, catalog providers.Catalog, modelName, 
 	m, offered := find(modelName)
 	if !offered && provider == "claude" && (strings.EqualFold(modelName, "sonnet-5.5") || strings.EqualFold(modelName, "claude-sonnet-5-5")) {
 		m, offered = find("claude-sonnet-5-5")
-		if !offered && namedModel {
-			// Claude accepts a full model ID when the owner explicitly asks
-			// for this version. Implicit defaults need an advertised model.
+		if !offered {
+			// Claude Code lists only the name of the family. It takes the full ID
+			// of this version, whether the owner named it or Settings says it.
 			if sonnet, ok := find("sonnet"); ok {
 				m, offered = providers.Model{ID: "claude-sonnet-5-5", Efforts: sonnet.Efforts}, true
 			}
@@ -215,7 +211,7 @@ func (s *MarshalService) defaultWorkerChoice(ctx context.Context, settings marsh
 		return nil
 	}
 	if settings.HasWorkerModelDefault(id) {
-		if _, err := resolveWorkerChoice(id, catalog, modelName, effort, true); err != nil {
+		if _, err := resolveWorkerChoice(id, catalog, modelName, effort); err != nil {
 			if replacement := s.accountModel(id, modelName, catalog); replacement != modelName {
 				if err := settings.SetWorkerDefaultModel(id, replacement); err != nil {
 					return nil
@@ -232,7 +228,7 @@ func listedDefaultWorkerChoice(settings marshal.Settings, id string, catalog pro
 		if try[0] == "" && try[1] == "" {
 			continue
 		}
-		if choice, err := resolveWorkerChoice(id, catalog, try[0], try[1], settings.HasWorkerModelDefault(id)); err == nil {
+		if choice, err := resolveWorkerChoice(id, catalog, try[0], try[1]); err == nil {
 			choice.ByDefault = true
 			return &choice
 		}
@@ -262,22 +258,20 @@ func (s *MarshalService) ownerWorkerChoice(ctx context.Context, provider, modelN
 		filled[1] = defaultEffort
 	}
 	if filled != [2]string{modelName, effort} {
-		if both, err := s.resolveListedWorkerChoice(ctx, provider, filled[0], filled[1], modelName != ""); err == nil && both != nil {
+		if both, err := s.ResolveWorkerChoice(ctx, provider, filled[0], filled[1]); err == nil && both != nil {
 			return both, nil
 		}
 	}
 	return s.ResolveWorkerChoice(ctx, provider, modelName, effort)
 }
 
-// dispatchWorkerChoice keeps the model and effort validated for this task.
+// dispatchWorkerChoice keeps the model and effort validated for this task. A
+// task without any runs on what Settings says for its worker, whatever its mode.
 func (s *MarshalService) dispatchWorkerChoice(ctx context.Context, policy marshal.Settings, t marshal.Task) *marshal.WorkerChoice {
 	if choice := t.WorkerChoiceFor(t.Worker); choice != nil {
 		return choice
 	}
-	if t.Mode == marshal.Native || policy.HasWorkerModelDefault(t.Worker) {
-		return s.defaultWorkerChoice(ctx, policy, t.Worker)
-	}
-	return nil
+	return s.defaultWorkerChoice(ctx, policy, t.Worker)
 }
 
 // workerEffortArgs adds the task's effort to a native worker's command line
