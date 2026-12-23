@@ -1010,6 +1010,29 @@ func TestSessionBrokenProtocol(t *testing.T) {
 	}
 }
 
+// Codex can ask inside a message. Its turn then waits for more words of the owner.
+func TestSessionQuestionInAMessage(t *testing.T) {
+	c := newCodex()
+	d := startTurn(t, c)
+	c.current().event("item/completed", object{"item": object{"type": "agentMessage", "id": "q", "text": "Which?\n- tea\n- coffee", "delivery": "async",
+		"questions": []any{object{"title": "Which?", "options": []string{"tea", "coffee"}}, object{"title": "Why?", "options": nil}}}})
+	for {
+		select {
+		case o := <-d.Events():
+			if len(o.Questions) == 0 {
+				continue
+			}
+			if o.Ask != nil || o.Event == nil || o.Event.Kind != chattransport.EventText || o.Turn != "one" || len(o.Questions) != 2 ||
+				o.Questions[0].Text != "Which?" || len(o.Questions[0].Options) != 2 || o.Questions[0].Options[1].Label != "coffee" || len(o.Questions[1].Options) != 0 {
+				t.Fatalf("got %+v", o)
+			}
+			return
+		case <-testContext(t).Done():
+			t.Fatal("no question")
+		}
+	}
+}
+
 func TestSessionSteer(t *testing.T) {
 	c := newCodex()
 	d := startTurn(t, c)
