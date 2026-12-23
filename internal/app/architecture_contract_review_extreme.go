@@ -287,8 +287,17 @@ func (r *Runtime) RecoverInterruptedReview(ctx context.Context, session string) 
 	// read. Either way nothing pending is shown and the Board fell through
 	// to "the plan is written" with no review to open.
 	h, active, err := r.MarshalGoalHandoff(ctx, session)
-	if err != nil || !active || h.HasActiveRun || h.ArchitectureAccepted || h.ArchitectureApplying {
+	if err != nil || !active || h.ArchitectureAccepted || h.ArchitectureApplying {
 		return err
+	}
+	if h.HasActiveRun {
+		// Auto may build before the owner's Accept and asks for it at
+		// delivery. Without the draft there would be nothing to accept, and
+		// the finished work could never be delivered.
+		_, latest, err := r.store.LatestMarshalRun(ctx, r.ProjectID())
+		if err != nil || !r.Marshal().defersArchitecture(ctx, latest.Value) {
+			return err
+		}
 	}
 	digest, err := sub.Contract.CanonicalDigest()
 	if err != nil || len(digest) < 39 {
