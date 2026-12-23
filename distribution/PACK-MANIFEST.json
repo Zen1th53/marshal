@@ -5700,6 +5700,11 @@
       "bytes": 4315
     },
     {
+      "path": "internal/app/notice_turn_carried_test.go",
+      "sha256": "eb4444b59da7bf4a96616c4867994c8779ca84f5b209e1ec50f041c156d31e00",
+      "bytes": 2572
+    },
+    {
       "path": "internal/app/notifier.go",
       "sha256": "8ee889a8c523ecb62fc47e939db938a3195891796cf31de55724f75a461a2ed3",
       "bytes": 4835
@@ -24080,6 +24085,11 @@
       "bytes": 1437
     },
     {
+      "path": "internal/tui/unchecked_marshal_model_words_test.go",
+      "sha256": "c5bb1c069a431f3b10ff99169d7e734568ec316558fe097fe83fccd40c7e908f",
+      "bytes": 889
+    },
+    {
       "path": "internal/tui/unknown_order_open_tasks_governed_test.go",
       "sha256": "26297f90d65021c73d65ce9810e7f91c979bdc4a8f355a86d0af835e8f2339c8",
       "bytes": 1008
@@ -25981,8 +25991,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-shell.cjs",
-      "sha256": "9951216520c1e2f800ef68155861b07e29bed8203fb91ca6e7b473a1c4cec347",
-      "bytes": 14279
+      "sha256": "401e089c2077a610daba3bab34ec15840aa7fbafd8f0658562511eba0d07bec6",
+      "bytes": 14807
     },
     {
       "path": "internal/webboard/testdata/console-status-controller.cjs",
