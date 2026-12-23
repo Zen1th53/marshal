@@ -6591,8 +6591,8 @@
     },
     {
       "path": "internal/app/review_limit_wait_extreme_test.go",
-      "sha256": "d77b76ea9a68c9257b9ade8250941adc9a014674a5ad72d91db581c827e31604",
-      "bytes": 1557
+      "sha256": "2787d6e8b4433cfd0544009552c8814cd5df2ed05c4625f277c8b0d136d3a63e",
+      "bytes": 2098
     },
     {
       "path": "internal/app/root_rule_table_test.go",
@@ -7426,8 +7426,8 @@
     },
     {
       "path": "internal/app/worker_reassign.go",
-      "sha256": "48412810fc4614543250c39a090ec1677b34b6a1b26e130f10247b29bd9f54b6",
-      "bytes": 26569
+      "sha256": "94f051a6e81a91ef566f90415c60021ef3bda421f0c088e9d795d5edc54cfa08",
+      "bytes": 26589
     },
     {
       "path": "internal/app/worker_reassign_limit_extreme_test.go",
