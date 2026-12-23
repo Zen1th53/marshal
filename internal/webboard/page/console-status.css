@@ -140,10 +140,7 @@
 #console-shell .cs-editor .cs-toggle {
   display:flex; align-items:center; gap:8px; flex:1; padding-inline:12px; text-align:left; font:13.5px var(--sans);
 }
-#console-shell .cs-toggle > i { position:relative; order:-1; flex:none; width:34px; height:20px; margin-right:4px; border:1px solid var(--control-edge); border-radius:var(--radius-round); background:var(--panel); }
-#console-shell .cs-toggle > i::before { content:""; position:absolute; left:3px; top:3px; width:12px; height:12px; border-radius:var(--radius-round); background:var(--muted); }
-#console-shell .cs-toggle[aria-checked="true"] > i { border-color:var(--accent); }
-#console-shell .cs-toggle[aria-checked="true"] > i::before { background:var(--accent); transform:translateX(14px); }
+#console-shell .cs-toggle > i { order:-1; margin:0 4px 0 0; }
 #console-shell .cs-editor .cs-toggle[aria-checked="true"] { color:var(--text); }
 #console-shell .cs-editor .cs-arrow { border-left:1px solid var(--line); border-radius:0; font:14px var(--mono); }
 #console-shell .cs-arrow:disabled { opacity:.3; cursor:default; }
@@ -180,7 +177,6 @@
   }
   #console-shell .cs-editor[open] { animation:cs-enter var(--motion-panel) var(--motion-ease); }
   #console-shell .cs-card:active { transform:scale(.985); }
-  #console-shell .cs-toggle > i::before { transition:transform var(--motion-fast) var(--motion-ease); }
 }
 @keyframes cs-enter { from { transform:translateX(100%); } }
 

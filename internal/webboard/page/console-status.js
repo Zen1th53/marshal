@@ -857,7 +857,7 @@ export function renderStatus(root, options) {
       drag = null;
     };
     fingerDrag(row, id);
-    const toggle = button("cs-toggle", labels[id], () => edit(preference.layout.map(item =>
+    const toggle = button("cv-switch cs-toggle", labels[id], () => edit(preference.layout.map(item =>
       item.id === id ? { ...item, enabled: !item.enabled } : item)));
     toggle.setAttribute("role", "switch");
     toggle.append(node("i"));
