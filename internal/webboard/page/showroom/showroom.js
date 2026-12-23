@@ -654,7 +654,8 @@
     }
     option(group("States"), "offline", "The connection is lost");
     option(group("States"), "expired", "The link has expired");
-    picker.onchange = () => { if (["offline", "expired"].includes(picker.value)) lose(picker.value); else if (picker.value) show(picker.value); };
+    option(group("States"), "away", "You come back to the page");
+    picker.onchange = () => { if (["offline", "expired"].includes(picker.value)) lose(picker.value); else if (picker.value === "away") away(); else if (picker.value) show(picker.value); };
     replay.onchange = () => { if (replay.value) play(replay.value, true); replay.value = ""; };
     // Two choices for the owner to compare, kept in the address.
     const variant = (id, key, value, on, off) => {
@@ -692,12 +693,23 @@
   const first = [wish.get("state"), wish.get("play"), "open"].find(id => scenes.has(id));
   start(first);
   if (first === wish.get("state")) advance(Math.min(wish.get("step") ?? Infinity, scene.steps.length - 1));
+  // The owner looks at another page and comes back: in between a card came.
+  function away() {
+    const look = hidden => {
+      Object.defineProperty(document, "hidden", {configurable: true, get: () => hidden});
+      document.dispatchEvent(new Event("visibilitychange"));
+    };
+    look(true);
+    show("card-many");
+    setTimeout(() => { look(false); delete document.hidden; }, 600);
+  }
   // Pictures of what a click opens: &do=click .cp-pick-model;wait 300;key Escape
   async function walk(orders) {
     const pause = ms => new Promise(done => setTimeout(done, ms));
     for (const order of orders.split(";")) {
       const [, what, rest] = /^\s*(\w+)\s*(.*)$/.exec(order) || [];
       if (what === "lose") { lose(rest); continue; }
+      if (what === "away") { away(); await pause(900); continue; }
       if (what === "wait") { await pause(+rest); continue; }
       if (what === "key") { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: rest, bubbles: true, cancelable: true})); await pause(60); continue; }
       const [, to, words] = /^(.*?)(?:\s*=\s*(.*))?$/.exec(rest);

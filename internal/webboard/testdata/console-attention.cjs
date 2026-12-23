@@ -712,6 +712,20 @@ async function planner() {
   v.destroy();
 }
 
+// A question in words stands in the conversation: a card would only repeat
+// that there is one. With something to press it stays.
+function askedInWords() {
+  const v = mount({decide() {}});
+  const f = {console: {mode: "manual", attention: {kind: "chat", remaining: 0}}, act: {card: "c", tokens: {}}, inbox: {lines: [], open: []},
+    nowLine: {fromYou: "the Marshal asked you something in chat", chatAsked: true}, settingsActions: {capabilities: []}};
+  v.update(f);
+  assert.equal(v.root.textContent, "");
+  f.nowLine.chatPrompt = "Which port?";
+  v.update(f);
+  assert.match(v.root.textContent, /Which port\?/);
+  v.destroy();
+}
+
 function savedAnswer() {
   const v = mount({decide() {}});
   const f = decision("ask", [{id: "card.choose", value: "ask:0", label: "Yes"}], {answerPending: true});
@@ -756,4 +770,5 @@ function savedAnswer() {
   await signin();
   await planner();
   savedAnswer();
+  askedInWords();
 })().catch(err => { console.error(err); process.exitCode = 1; });

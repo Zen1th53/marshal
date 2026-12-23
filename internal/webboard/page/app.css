@@ -1010,7 +1010,14 @@ main { max-width: none; padding-inline: var(--space-6); }
 /* While the page begins the word stands beside the question, not on it. */
 @media (min-width:720px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
 @media (max-width:719px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { bottom:56px; } }
-#console-feedback #command-failure { color:var(--bad); border-color:var(--bad); }
+/* What failed is said in the frame of the page's other notices, and the whole line is its button. */
+#console-feedback #command-failure:not([hidden]) {
+  display:flex; align-items:center; gap:14px; margin:0 0 8px; padding:8px 12px; color:var(--text); background:var(--panel);
+  border:1px solid var(--line); border-radius:var(--radius-md); box-shadow:none; font:14px/1.5 var(--sans);
+}
+#console-feedback #command-failure::before { content:""; flex:none; width:7px; height:7px; border-radius:50%; background:var(--bad); }
+#console-feedback #command-failure::after { content:"Dismiss"; flex:none; margin-left:auto; color:var(--accent); font:500 13px/1.5 var(--sans); }
+#console-feedback #command-failure:hover::after { text-decoration:underline; text-underline-offset:3px; }
 #console-feedback [data-console-repeat] { display:none; }
 #console-feedback button { min-height:44px; max-width:100%; white-space:normal; }
 /* A lost connection is one line over the page: nothing under it moves. */

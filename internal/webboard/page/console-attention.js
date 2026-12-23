@@ -105,9 +105,12 @@ export function createAttention(root, controller) {
     const kept = projection && frame.decision?.answerPending ? "Your answer is saved. Marshal has not read it yet." : "";
     if (saved.textContent !== kept) saved.textContent = kept;
     const attention = projection?.attention;
-    if (!attention) {
+    const primary = attention && selection(frame, attention.kind, review, controller);
+    // A question asked in the conversation is read and answered there. It is
+    // still announced.
+    if (!attention || primary.said && !attention.remaining) {
       clearWait();
-      if (projection) arrived(doc, frame, null);
+      if (projection) arrived(doc, frame, primary && !projection.quietResult ? primary : null);
       if (projection && current) leave();
       else if (!projection) vanish();
       current = move = null;
@@ -116,7 +119,6 @@ export function createAttention(root, controller) {
       place.replaceChildren();
       return;
     }
-    const primary = selection(frame, attention.kind, review, controller);
     // Right after "Not now" the card stays a moment, with Undo in its place.
     const undone = primary.actions.find(a => a.name === "choice:delivery.show/");
     if (undone && current?.holding) return;
@@ -1254,7 +1256,8 @@ function selection(f, kind, review, controller) {
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
   // A hand-in and a delivery are reviewed: their changes are on the way.
   const awaits = !diffs.length && !!controller.evGet && !f.console.quietResult && (!!link?.resultId || d?.kind === "delivery");
-  return {identity, key, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, quiet: f.console.quietResult,
+  const said = kind === "chat" && !!f.nowLine?.chatAsked && !f.nowLine.chatPrompt && !actions.length;
+  return {identity, key, said, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     // The page has a place for what the terminal reaches with a command.
     lines: lines.filter(Boolean).map(line => line.replace("change it in /marshal settings", "change it in Settings")), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
