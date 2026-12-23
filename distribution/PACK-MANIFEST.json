@@ -26456,8 +26456,8 @@
     },
     {
       "path": "scripts/docs-audit.py",
-      "sha256": "6791e28ad55af5d023c3e11637a89cc276930424527ba63a0994c2cb22c5fe95",
-      "bytes": 7058
+      "sha256": "b20cbdc97d0eabf21070abb2489d8a21595a83a780aa7486c2b5d88b95dd59d0",
+      "bytes": 7141
     },
     {
       "path": "scripts/docs-check.sh",
