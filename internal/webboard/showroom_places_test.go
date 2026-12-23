@@ -2,6 +2,7 @@ package webboard
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -17,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecturereview"
 	"github.com/Zen1th53/marshal/internal/architectureworkspace"
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 )
 
@@ -288,6 +290,140 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 	return append(all, showPlace(g, "architecture", "arch-failed", "Architecture: it could not be read", showArchPath))
 }
 
+// showMemories is a memory in use: two records wait, one is proposed, and two
+// are not used any more.
+func showMemories(now time.Time) MemorySource {
+	type entry struct{ id, title, category, lifecycle, who, body, source string }
+	const operator = "operator"
+	var records []MemoryRecord
+	for i, e := range []entry{
+		{"31", "Reminders go out at eight in the morning", "decision", "durable", "claude", "The daily reminder is sent at 08:00 in the time zone of the list's owner. Nobody gets more than one a day.", "T07"},
+		{"30", "Import never overwrites a task", "requirement", "durable", "codex", "A list that is imported twice adds only the tasks that are new. What a person changed by hand stays.", "review of T04"},
+		{"29", "Check the page on a phone before hand-in", "preference", "candidate", "agy", "The last two hand-ins looked right on a wide screen and were cramped on a phone.", "review of T05"},
+		{"24", "Use SQLite for local storage", "decision", "durable", operator, "Store tasks and lists in SQLite. Provide CSV export so owners can take a copy.", ""},
+		{"23", "One program, no services", "decision", "verified", operator, "The app is one file that starts by itself. No database server, no queue, no container is needed to run it.", ""},
+		{"22", "Keep private lists private", "requirement", "durable", operator, "Only list members can see or change tasks in a shared list.", ""},
+		{"21", "Every change can be undone for a day", "requirement", "verified", operator, "Deleting a task or a list keeps it for 24 hours. The page offers to bring it back.", ""},
+		{"20", "It opens in under a second", "requirement", "durable", operator, "The first page shows its tasks within one second on an old laptop, with a thousand tasks in the list.", ""},
+		{"19", "Show completed tasks last", "preference", "durable", operator, "Keep completed tasks below open tasks in shared lists so the next action is easy to find.", ""},
+		{"18", "Short titles, plain words", "preference", "durable", operator, "Use short task titles. Put the extra context in the task notes. No abbreviations on the page.", ""},
+		{"15", "The store is the only part that writes files", "architecture", "durable", operator, "Every other part asks the store. The check of the architecture looks for it.", ""},
+		{"12", "Sharing by link is finished", "done", "verified", operator, "Tasks T03 and T08 are merged. A link can be taken back.", ""},
+		{"9", "The old export used semicolons", "note", "durable", operator, "Lists that were exported before October open wrongly in some programs.", ""},
+		{"7", "Send reminders by mail", "decision", "tombstoned", operator, "Reminders are sent by mail.", ""},
+		{"5", "Keep tasks in one JSON file", "decision", "superseded", operator, "Tasks are kept in tasks.json.", ""},
+	} {
+		r := MemoryRecord{MemoryEntry: MemoryEntry{ID: "MEM-TASKLIST-" + e.id, Title: e.title, Category: e.category, Kind: e.category, Lifecycle: e.lifecycle,
+			Authority: string(model.AuthorityAgent), Scope: "project", Revision: 1, SourceKind: "live_mcp", Snippet: e.body, BodyBytes: len(e.body),
+			UpdatedAt: now.Add(-time.Duration(7+i*i*190) * time.Minute), Actions: []string{}}, Body: e.body, Provider: e.who, SourceReference: e.source}
+		r.ContentDigest = fmt.Sprintf("%x", sha256.Sum256([]byte(e.body)))
+		r.ObservedAt, r.CreatedAt = r.UpdatedAt.Add(-3*time.Minute), r.UpdatedAt.Add(-3*time.Minute)
+		if e.who == operator {
+			r.Provider, r.SourceKind, r.Authority, r.ConfirmedBy = "", "owner", operator, "owner"
+		} else {
+			r.RunID, r.EvidenceCount, r.HeadCommit, r.BranchName = showRun, 2, "5fbd542", "main"
+		}
+		switch e.lifecycle {
+		case "candidate":
+			r.Actions = []string{"confirm", "edit", "reject"}
+		case "durable", "verified":
+			r.Actions = []string{"edit", "tombstone"}
+			if e.who != operator {
+				r.Actions = []string{"confirm", "edit", "tombstone"}
+			}
+		case "tombstoned":
+			r.TombstoneReason = "It is no longer true"
+		case "superseded":
+			r.SupersededBy = []string{"MEM-TASKLIST-24"}
+		}
+		if e.id == "24" {
+			r.Supersedes = []string{"MEM-TASKLIST-5"}
+		}
+		if e.lifecycle == "verified" {
+			at := r.UpdatedAt.Add(time.Minute)
+			r.LastVerifiedAt = &at
+		}
+		if len(r.Actions) > 0 && e.who == operator && (e.category == "decision" || e.category == "requirement" || e.category == "preference") {
+			r.Mandatory, r.MandatoryClass = true, e.category
+		}
+		records = append(records, r)
+	}
+	return MemorySource{
+		List: func(context.Context, MemoryQuery) (MemoryList, error) {
+			out := MemoryList{Counts: MemoryCounts{ProjectID: "tasklist", SchemaVersion: 2, Healthy: true, ByLifecycle: map[string]int{}, ByAuthority: map[string]int{}, ByCategory: map[string]int{},
+				Mandatory: MemoryMandatory{RecordCap: projectcontext.MaximumRequiredMemoryRefs, ByteCap: projectcontext.MaximumPacketBytes}}}
+			c := &out.Counts
+			for _, r := range records {
+				out.Entries = append(out.Entries, r.MemoryEntry)
+				c.Total++
+				c.ByLifecycle[r.Lifecycle]++
+				c.ByAuthority[r.Authority]++
+				if len(r.Actions) == 0 {
+					continue
+				}
+				c.ByCategory[r.Category]++
+				switch {
+				case r.Lifecycle == "candidate":
+					c.Candidates++
+				case r.ConfirmedBy == "":
+					c.AwaitingConfirmation++
+				default:
+					c.Confirmed++
+				}
+				if r.Mandatory {
+					c.Mandatory.Records++
+					c.Mandatory.Bytes += r.BodyBytes
+				}
+			}
+			c.Mandatory.Percent = max(c.Mandatory.Records*100/c.Mandatory.RecordCap, c.Mandatory.Bytes*100/c.Mandatory.ByteCap)
+			return out, nil
+		},
+		Record: func(_ context.Context, id string) (MemoryRecord, error) {
+			for _, r := range records {
+				if r.ID == id {
+					return r, nil
+				}
+			}
+			return MemoryRecord{}, model.ErrNotFound
+		},
+	}
+}
+
+const showMemoryPath = "/api/memory?view=all&limit=50"
+
+func showMemoryScenes(t *testing.T) []*showPlaceScene {
+	stage := func() *showStage {
+		g := showArchitectureBoard(t, "running")
+		for _, op := range MemoryOps {
+			g.caps = append(g.caps, SettingCapability{Op: op, Target: Target{Kind: "memory", ID: "project"}})
+		}
+		return g
+	}
+	g := stage()
+	g.server.ConfigureMemory(showMemories(g.at()))
+	full := showPlace(g, "memory", "memory", "Memory: two wait for you", showMemoryPath)
+	var list MemoryList
+	if err := json.Unmarshal(full.Reads[showMemoryPath].Body, &list); err != nil || len(list.Entries) == 0 {
+		t.Fatal("no memory was recorded", err)
+	}
+	for _, e := range list.Entries {
+		full.read(g, "/api/memory/record?id="+e.ID)
+	}
+	g = stage()
+	g.server.ConfigureMemory(MemorySource{List: func(context.Context, MemoryQuery) (MemoryList, error) {
+		return MemoryList{Counts: MemoryCounts{Healthy: true, ByCategory: map[string]int{}}}, nil
+	}})
+	empty := showPlace(g, "memory", "memory-empty", "Memory: nothing yet", showMemoryPath)
+	g = stage()
+	g.server.ConfigureMemory(MemorySource{List: func(context.Context, MemoryQuery) (MemoryList, error) {
+		return MemoryList{}, errors.New("unreadable")
+	}})
+	failed := showPlace(g, "memory", "memory-failed", "Memory: it could not be read", showMemoryPath)
+	wait := showPlace(stage(), "memory", "memory-loading", "Memory: being read")
+	wait.Reads = map[string]showRead{showMemoryPath: {}}
+	return []*showPlaceScene{full, wait, empty, failed}
+}
+
 func showNotes(view architectureworkspace.Snapshot, revision int64) []SettingCapability {
 	var caps []SettingCapability
 	for id, e := range view.Records.Elements {
@@ -357,7 +493,7 @@ func TestShowroomPlaces(t *testing.T) {
 	if out == "" {
 		t.Skip("MARSHAL_SHOWROOM_OUT names the folder to write to")
 	}
-	for _, scene := range showArchitectures(t) {
+	for _, scene := range append(showArchitectures(t), showMemoryScenes(t)...) {
 		data, err := json.Marshal(scene)
 		if err != nil {
 			t.Fatal(err)

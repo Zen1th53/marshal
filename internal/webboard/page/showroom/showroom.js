@@ -131,11 +131,52 @@
   // ---- TEMP W4A: what a view reads, and its review
   let review = null;            // the review page's own state, after an answer
   function read(at) {
+    if (at.pathname.startsWith("/api/memory")) return memory(at);
     const kept = scene.reads?.[at.pathname + at.search] || scene.reads?.[at.pathname];
     if (!kept) return null;
     let body = kept.body;
     if (at.pathname === "/api/architecture/review") body = {...body, url: reviewURL(body.url), state: reviewState()};
     return new Promise(done => setTimeout(() => done(json(body, kept.code)), 90));
+  }
+  // The memory of a scene: what is answered in it changes it. A code of 0
+  // is an answer that never comes.
+  let kept = null;
+  const memoryPath = "/api/memory?view=all&limit=50";
+  function memory(at) {
+    const all = scene.reads?.[memoryPath];
+    if (!all) return null;
+    if (!all.code) return new Promise(() => {});
+    if (all.code !== 200) return soon(all.body, all.code, 200);
+    if (kept?.scene !== scene.id) kept = {scene: scene.id, counts: all.body.counts, records: JSON.parse(JSON.stringify((all.body.entries || []).map(e => scene.reads["/api/memory/record?id=" + e.id].body)))};
+    if (at.pathname.endsWith("/record")) {
+      const one = kept.records.find(r => r.id === at.searchParams.get("id"));
+      return one ? soon(one, 200, 110) : soon({}, 404);
+    }
+    const q = name => at.searchParams.get(name) || "", used = r => ["candidate", "durable", "verified"].includes(r.lifecycle), mine = r => r.authority === "operator";
+    const inView = {active: used, candidate: r => r.lifecycle === "candidate", awaiting: r => used(r) && r.lifecycle !== "candidate" && !mine(r), confirmed: r => used(r) && r.lifecycle !== "candidate" && mine(r), all: () => true};
+    const live = kept.records.filter(used), by = {};
+    for (const r of live) by[r.category] = (by[r.category] || 0) + 1;
+    const entries = kept.records.filter(r => inView[q("view")](r) && (!q("category") || r.category === q("category")) && (r.title + " " + r.body).toLowerCase().includes(q("q").toLowerCase()));
+    const mandatory = live.filter(r => r.mandatory).length, cap = kept.counts.mandatory.recordCap;
+    return soon({entries, counts: {...kept.counts, total: kept.records.length, by_category: by, candidates: live.filter(inView.candidate).length, awaiting_confirmation: live.filter(inView.awaiting).length,
+      confirmed: live.filter(inView.confirmed).length, mandatory: {...kept.counts.mandatory, records: mandatory, percent: Math.round(mandatory * 100 / cap)}}}, 200, 130);
+  }
+  function memoryDid(op, p) {
+    const r = kept?.records.find(x => x.id === p.key);
+    if (!r) return "Done.";
+    const now = new Date().toISOString();
+    const own = x => Object.assign(x, {lifecycle: "durable", authority: "operator", confirmedBy: "owner", updatedAt: now, actions: ["edit", "tombstone"], mandatory: ["decision", "requirement", "preference"].includes(x.category), revision: x.revision + 1});
+    if (op === "memory/confirm") { if (p.category) r.category = p.category; own(r); return "Kept. Every worker knows it from now on."; }
+    if (op === "memory/edit") {
+      const next = JSON.parse(JSON.stringify(r));
+      const id = "MEM-TASKLIST-" + (Math.max(...kept.records.map(x => +x.id.split("-").at(-1))) + 1);
+      Object.assign(next, {id, title: p.title, body: p.body, snippet: p.body, category: p.category || r.category, supersedes: [r.id], observedAt: now, createdAt: now, sourceKind: "owner", provider: "", sourceReference: ""});
+      kept.records.splice(kept.records.indexOf(r), 0, own(next));
+      Object.assign(r, {lifecycle: "superseded", supersededBy: [id], actions: [], mandatory: false, updatedAt: now});
+      return "Saved in your words.";
+    }
+    Object.assign(r, {lifecycle: op === "memory/reject" ? "rejected" : "tombstoned", tombstoneReason: p.reason || "", actions: [], mandatory: false, updatedAt: now});
+    return op === "memory/reject" ? "Not kept." : "Forgotten.";
   }
   const reviewURL = url => url.replace(/:\d+\//, ":" + (20000 + [...scenes.keys()].indexOf(scene.id)) + "/");
   function reviewState() {
@@ -225,6 +266,10 @@
     if (key === "console-display") {
       display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
       send();
+    } else if (body.op.startsWith("memory/")) { // TEMP W4A
+      const receipt = {requestId: body.requestId, status: "applied", result: memoryDid(body.op, body.payload), effects: []};
+      receipts.set(body.requestId, receipt);
+      return soon(receipt, 200, 160);
     } else follow(body.op === "settings/set" ? "set:" + key + "/" + value : "work:" + body.op);
     const receipt = {requestId: body.requestId, status: "applied", result: "Done.", effects: []};
     receipts.set(body.requestId, receipt);
