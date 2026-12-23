@@ -208,7 +208,7 @@ func TestEarlierConversationThatCannotBeRead(t *testing.T) {
 	c.change("")
 	expired, cancel := context.WithCancel(t.Context())
 	cancel()
-	if err := c.repeat(expired, old.ID(), c.State().Conversation.Generation); err == nil {
+	if _, err := c.repeat(expired, old.ID(), c.State().Conversation.Generation); err == nil {
 		t.Fatal("a journal that cannot be read gave no error")
 	}
 	page, err := old.journal.ReadTranscript(t.Context(), hostlog.TranscriptCursor{Session: old.ID()}, 200)

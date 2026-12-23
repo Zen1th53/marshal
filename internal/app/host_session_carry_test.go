@@ -116,13 +116,13 @@ func TestEarlierConversationForAProvider(t *testing.T) {
 	}
 	size := len(turns[4].String()) + 1
 	left := earlierFits(turns, 2*size)
-	text := tellEarlier(turns, left, 2*size, false)
+	text := tellEarlier(turns, left, 2*size, false, false)
 	if left != 3 || !strings.Contains(text, "earlier part of this conversation (3 turns) is not included") ||
 		strings.Contains(text, "message 2") || strings.Index(text, "message 3") > strings.Index(text, "message 4") {
 		t.Errorf("%d left out: %q", left, text)
 	}
 	// The newest turn goes over even when it is too long, and says so.
-	if left := earlierFits(turns, 100); left != 4 || !strings.Contains(tellEarlier(turns, left, 100, false), "characters of this turn are not included") {
+	if left := earlierFits(turns, 100); left != 4 || !strings.Contains(tellEarlier(turns, left, 100, false, false), "characters of this turn are not included") {
 		t.Errorf("%d left out", left)
 	}
 }
