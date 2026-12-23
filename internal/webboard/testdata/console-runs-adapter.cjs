@@ -282,6 +282,7 @@ const scenarios = {
     p.page.disconnected('The Board closed the connection.');
     p.view.update(null, {downAt: 1});
     assert.ok(p.text().includes('go test — not run'));
+    assert.match(p.text(), /Not up to date: the connection is lost\./);
     await p.page.refresh();
     await settle();
     assert.equal(p.reads.length, 1);

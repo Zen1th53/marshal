@@ -268,7 +268,11 @@ func (c *command) openBoardWindow(ctx context.Context, root string, args []strin
 	defer runtime.Close()
 	err = c.runWorkspace(ctx, runtime, args)
 	// Close before a session relaunch replaces this process.
+	slow := time.AfterFunc(2*time.Second, func() {
+		fmt.Fprintln(c.stderr, "Marshal is closing: it waits for a check or a copy of the project to end, at most half a minute.")
+	})
 	_ = runtime.Close()
+	slow.Stop()
 	if ctx.Err() != nil {
 		return nil
 	}

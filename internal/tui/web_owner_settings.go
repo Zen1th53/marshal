@@ -48,16 +48,22 @@ func pinnedKeys(row string) []string {
 	})
 }
 
+// pinRow is the row that holds a setting: a model and its effort share one.
+func pinRow(key string) string {
+	if marshalOwnKey(key) {
+		return settingscatalog.MarshalChoiceKey
+	}
+	if settingscatalog.IsWorkerDefaultKey(key) {
+		provider, _, _ := strings.Cut(key, "-worker-")
+		return settingscatalog.WorkerChoiceKey(provider)
+	}
+	return key
+}
+
 func pinnableRows() []string {
 	rows := []string{}
 	for _, r := range settingscatalog.Registry() {
-		row := r.Key
-		if marshalOwnKey(row) {
-			row = settingscatalog.MarshalChoiceKey
-		} else if settingscatalog.IsWorkerDefaultKey(row) {
-			provider, _, _ := strings.Cut(row, "-worker-")
-			row = settingscatalog.WorkerChoiceKey(provider)
-		}
+		row := pinRow(r.Key)
 		if len(pinnedKeys(row)) > 0 && !slices.Contains(rows, row) {
 			rows = append(rows, row)
 		}
@@ -89,9 +95,7 @@ func (w *Workspace) webOwnerSetting(a webboard.Action, i store.WebIntent) webboa
 	var text string
 	var err error
 	if i.Key == settingPinKey {
-		if text, err = "Pinned. Marshal will not change this setting.", pinSetting(ctx, st, i); errors.Is(err, model.ErrConflict) {
-			err = errors.New("the settings changed meanwhile, or their history cannot be read. Check the value and try again")
-		}
+		text, err = "Pinned. Marshal will not change this setting.", pinSetting(ctx, st, i)
 	} else {
 		text, err = w.applyUserSettingContext(ctx, i.Key, i.Value, "owner")
 	}
@@ -103,12 +107,7 @@ func (w *Workspace) webOwnerSetting(a webboard.Action, i store.WebIntent) webboa
 		result = refused(text)
 	}
 	_ = st.FinishWebRequest(context.Background(), i, receipt)
-	// Read the rows again for the next frame: neither action changes the
-	// revision they are cached under.
-	w.v2m.mu.Lock()
-	w.v2m.key = ""
-	w.v2m.mu.Unlock()
-	w.requestRepaint()
+	w.rereadSettingRows() // neither action changes the revision
 	return result
 }
 
@@ -117,5 +116,55 @@ func pinSetting(ctx context.Context, st *store.Store, i store.WebIntent) error {
 	if len(keys) == 0 {
 		return errors.New("Marshal never changes this setting by itself")
 	}
-	return app.PinSettings(ctx, st, i.ProjectID, "owner", keys, i.Revision)
+	return pinKeys(ctx, st, i.ProjectID, "owner", keys, i.Revision)
+}
+
+func pinKeys(ctx context.Context, st *store.Store, projectID, actor string, keys []string, revision int64) error {
+	err := app.PinSettings(ctx, st, projectID, actor, keys, revision)
+	if errors.Is(err, model.ErrConflict) {
+		return errors.New("the settings changed meanwhile, or their history cannot be read. Check the value and try again")
+	}
+	return err
+}
+
+// settingPinValue in place of a value keeps the value in use.
+const settingPinValue = "pin"
+
+// pinCommandKeys are the settings that /marshal settings <key> pin keeps, nil
+// when the arguments are another command.
+func pinCommandKeys(args []string) []string {
+	if len(args) != 2 || !strings.EqualFold(args[1], settingPinValue) {
+		return nil
+	}
+	return pinnedKeys(pinRow(settingscatalog.Canonical(args[0])))
+}
+
+// pinSettingCommand is the terminal's way to pin, with the Web Board's rules.
+func (w *Workspace) pinSettingCommand(ctx context.Context, keys []string, actor string) (string, error) {
+	if w.runtime == nil || w.runtime.Marshal() == nil {
+		return "", errors.New("no project is open; reopen MARSHAL in an initialized project")
+	}
+	service := w.runtime.Marshal()
+	record, err := service.Store.GetMarshalSettings(ctx, service.ProjectID)
+	if err != nil {
+		return "", err
+	}
+	if err := pinKeys(ctx, service.Store, service.ProjectID, actor, keys, record.Revision); err != nil {
+		return "", err
+	}
+	w.rereadSettingRows()
+	what := "this setting"
+	if len(keys) > 1 {
+		what = "these settings"
+	}
+	return "Pinned: " + strings.Join(keys, " and ") + ". Marshal will not change " + what + ".", nil
+}
+
+// rereadSettingRows reads the rows of the settings again for the next frame: a
+// pin does not change the revision they are cached under.
+func (w *Workspace) rereadSettingRows() {
+	w.v2m.mu.Lock()
+	w.v2m.key = ""
+	w.v2m.mu.Unlock()
+	w.requestRepaint()
 }

@@ -16,6 +16,7 @@
 # passes and the test is listed as flaky in the log and on the summary page,
 # so one timing-dependent test does not cost a whole new CI run. A build
 # failure, a panic, a timeout or a test that fails twice still fails the shard.
+# So does a data race, which seldom shows itself twice.
 set -euo pipefail
 
 # Qualification must never enroll a test installation with the public service.
@@ -75,8 +76,9 @@ fi
 # and all of them passed the second time.
 retry_failed() {
   local log=$1 line name pkg again names="" any=0
-  # Nothing to retry when the run did not get as far as naming tests.
-  if grep -q -E -e '^panic: ' -e 'test timed out' -e '\[build failed\]' -e '\[setup failed\]' "$log"; then
+  # Nothing to retry when the run did not get as far as naming tests, and a
+  # data race that stays away the second time is still there.
+  if grep -q -E -e 'WARNING: DATA RACE' -e '^panic: ' -e 'test timed out' -e '\[build failed\]' -e '\[setup failed\]' "$log"; then
     return 1
   fi
   while IFS= read -r line; do
@@ -135,6 +137,10 @@ fi
 if [ "$status" -ne 0 ] && [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   {
     echo "### Shard $index/$count${GO_TEST_TAGS:+ ($GO_TEST_TAGS)}: failures"
+    races=$(grep -c 'WARNING: DATA RACE' "$output" || true)
+    if [ "$races" -gt 0 ]; then
+      echo "Data races reported: $races"
+    fi
     echo '```'
     grep -E -e '^[[:space:]]*--- FAIL: ' -e '^FAIL[[:space:]]' -e '^panic: ' "$output" | head -n 100 || true
     echo '```'

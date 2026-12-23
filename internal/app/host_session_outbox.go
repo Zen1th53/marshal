@@ -41,6 +41,13 @@ type SessionOutbox struct {
 	// process ended meanwhile. The call itself then decides what is true.
 	inCall string
 	lost   bool
+	// unsaved is the outcome of a send that the journal did not take.
+	unsaved *unsavedOutcome
+}
+
+type unsavedOutcome struct {
+	id     string
+	change hostlog.MessageChange
 }
 
 // OutboxMessage is one message to the agent.
@@ -141,6 +148,9 @@ func (o *SessionOutbox) Deliver(ctx context.Context, driver chattransport.Sessio
 	if errors.Is(err, hostlog.ErrMessageState) {
 		err = nil // the provider finished the turn before the call returned
 	}
+	if err != nil && !o.lost {
+		o.unsaved = &unsavedOutcome{id, change}
+	}
 	if err != nil && o.lost {
 		// The message is still marked as sending. Let the next look at this
 		// process, or the next process, settle it.
@@ -149,6 +159,30 @@ func (o *SessionOutbox) Deliver(ctx context.Context, driver chattransport.Sessio
 	o.inCall, o.lost = "", false
 	o.step("settled")
 	return receipt, errors.Join(o.maskError(sent), err)
+}
+
+// saveUnsaved saves the outcome that Deliver could not save, so that a journal
+// that was full or busy for a moment does not stop the conversation.
+func (o *SessionOutbox) saveUnsaved(ctx context.Context) error {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	if o.unsaved == nil {
+		return nil
+	}
+	ctx, cancel := saveContext(ctx)
+	defer cancel()
+	_, _, err := o.journal.MoveMessage(ctx, o.unsaved.id, o.unsaved.change)
+	if err != nil && !errors.Is(err, hostlog.ErrMessageState) {
+		return err
+	}
+	o.unsaved = nil // saved, or its turn or its process has ended meanwhile
+	return nil
+}
+
+func (o *SessionOutbox) hasUnsaved() bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	return o.unsaved != nil
 }
 
 // badTime reports a refusal that says nothing about the message itself: the

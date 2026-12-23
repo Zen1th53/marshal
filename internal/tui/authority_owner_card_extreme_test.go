@@ -539,3 +539,40 @@ func TestUnansweredCredentialReadIsStillRefused(t *testing.T) {
 		t.Fatal("an unanswered protected read was granted or kept")
 	}
 }
+
+// After a restart the owner's memory card needs no Marshal chat. A review that
+// was not the owner's yet waits for the chat as before.
+func TestHeldMemoryShowsItsCardWithoutAChat(t *testing.T) {
+	for _, held := range []bool{true, false} {
+		w, rt, _ := boardWithNativeChat(t)
+		w.stopNativeChat()
+		req := permission.Request{Kind: "memory", Object: ownerCardMemory(t, w), Scope: "this project", Who: "worker-1", Reason: "keep the convention"}
+		if held {
+			if err := rt.HoldForOwner(t.Context(), req, "decision-before", "claude", "decision timeout", 1); err != nil {
+				t.Fatal(err)
+			}
+		}
+		w.permissions.queue.Add(req)
+		pollQueue(t, w)
+		pollQueue(t, w)
+		cards := w.boardInbox()
+		if held != (len(cards) == 1) {
+			t.Fatalf("held %v: cards %+v", held, cards)
+		}
+		rec, err := w.store.GetMemoryV2(t.Context(), w.projectID, req.Object)
+		if err != nil || rec.Lifecycle != model.MemoryCandidate {
+			t.Fatalf("decided without an answer: %+v, %v", rec, err)
+		}
+		if !held {
+			continue
+		}
+		if err := w.decideInbox(t.Context(), ownerAnswer(cards[0], true)); err != nil {
+			t.Fatal(err)
+		}
+		pollQueue(t, w)
+		rec, err = w.store.GetMemoryV2(t.Context(), w.projectID, req.Object)
+		if err != nil || rec.Lifecycle != model.MemoryDurable || len(w.boardInbox()) != 0 {
+			t.Fatalf("the owner's answer: %+v, %v", rec, err)
+		}
+	}
+}
