@@ -401,7 +401,10 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 	if stage == "drop" && marshal.ManualSafeguardsOptional {
 		requireOwner = r.requireLocalLifecycleOwner
 	}
-	actor, err := requireOwner(ctx)
+	actor, err := waitedStepActor, error(nil)
+	if !r.isWaitedStep(ctx, runID, stage, taskID) {
+		actor, err = requireOwner(ctx)
+	}
 	if err != nil {
 		return "", err
 	}

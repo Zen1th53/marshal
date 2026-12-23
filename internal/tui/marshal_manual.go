@@ -79,6 +79,15 @@ func (w *Workspace) manualOwner(ctx context.Context) (context.Context, error) {
 	return a.localControl.Context(ctx), nil
 }
 
+// manualStepAuthority is the owner's, except for a step that starts by itself
+// after a provider's reset: that one has its own, for this step only.
+func (w *Workspace) manualStepAuthority(ctx context.Context) (context.Context, error) {
+	if app.IsWaitedStep(ctx) {
+		return ctx, nil
+	}
+	return w.manualOwner(ctx)
+}
+
 // manualPlanningCommand is used by the terminal and the Web Board. The
 // browser passes the exact goal it advertised, including an empty binding
 // when the command was offered before goal intake.
@@ -785,7 +794,7 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 		}
 		return result.Text, manualPlainError(err)
 	}
-	ctx, err := w.manualOwner(ctx)
+	ctx, err := w.manualStepAuthority(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -807,6 +816,9 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 		started, err := w.startManualBuild(ctx, id, task, func(bg context.Context) (string, error) {
 			return w.runManualStageRetrying(bg, id, revision, stage, task)
 		}, manualBuildStartWait)
+		if app.StartsByItself(ctx) && err != nil {
+			return "", err
+		}
 		if _, step := app.ManualRunBusyStep(err); step != "" {
 			if saved, ok := w.saveTypedOwnerBuild(context.WithoutCancel(ctx), id+"/"+task, stage, step); ok {
 				return saved, nil
@@ -823,7 +835,7 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 	reply, err := w.runManualStageRetrying(ctx, id, revision, stage, task)
 	var review *app.ManualReviewWait
 	_, step := app.ManualRunBusyStep(err)
-	if errors.As(err, &review) || stage == "merge" && step != "" {
+	if !app.StartsByItself(ctx) && (errors.As(err, &review) || stage == "merge" && step != "") {
 		return w.saveBoardCommand(ctx, id, task, stage, false, err)
 	}
 	return reply, err
@@ -895,7 +907,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	defer stop()
 	// The operation context has its own cancellation, so carry the runtime
 	// owner authority through the same local-control boundary as planning.
-	runCtx, err = w.manualOwner(runCtx)
+	runCtx, err = w.manualStepAuthority(runCtx)
 	if err != nil {
 		return "", err
 	}

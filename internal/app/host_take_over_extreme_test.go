@@ -14,6 +14,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
@@ -61,7 +62,27 @@ func TestTakeOverOfAWorkerThroughTheHost(t *testing.T) {
 		}
 		return reply
 	}
-	reply := operation("", control.NewSession{Provider: "claude", Worker: "ATTEMPT-ended"})
+	// While the conversation does not open the owner did not work there, and the
+	// next worker does not start with what the last one left.
+	takeOver := control.NewSession{Provider: "claude", Worker: "ATTEMPT-ended"}
+	driver.script.Fail(sessiontest.StepStart, sessiontest.Refuse)
+	if _, err := host.SessionOperation(m.ctx, control.SessionCommand{RequestID: "r-refused", ProjectID: m.r.ProjectIdentity(), Operation: takeOver}); err == nil {
+		t.Fatal("the conversation opened although its provider refused")
+	}
+	if work := m.task(first).OwnerWork; work != nil {
+		t.Errorf("a folder counts as the owner's work: %+v", work)
+	}
+	reply := operation("", takeOver)
+	if work := m.task(first).OwnerWork; work == nil || len(work.Folders) != 1 || realDir(work.Folders[0].Path) != realDir(folder) {
+		t.Errorf("the folder of the conversation is not kept: %+v", work)
+	}
+	// A second take-over is refused and leaves the record of the first.
+	if _, err := host.SessionOperation(m.ctx, control.SessionCommand{RequestID: "r-again", ProjectID: m.r.ProjectIdentity(), Operation: takeOver}); err == nil {
+		t.Error("the same conversation opened twice")
+	}
+	if work := m.task(first).OwnerWork; work == nil || len(work.Folders) != 1 {
+		t.Errorf("a failed second take-over took the first one's record: %+v", work)
+	}
 	id := string(reply.Session.Session)
 	got, err := host.EarlierConversation(t.Context(), id)
 	if err != nil {
