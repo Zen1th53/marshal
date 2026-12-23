@@ -30,10 +30,12 @@ func (w *Workspace) marshalStatus(ctx context.Context) (string, error) {
 					return "", err
 				}
 				panel.Report = &report
+				// The Board on screen keeps its workers.
+				w.showHostRun(ctx, panel)
 			} else {
 				panel = nil
+				w.setMarshalPanel(nil)
 			}
-			w.setMarshalPanel(panel)
 		}
 	}
 	var notice string
