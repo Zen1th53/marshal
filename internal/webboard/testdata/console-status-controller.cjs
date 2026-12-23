@@ -220,7 +220,7 @@ async function run() {
   b.context.loseReply = false;
 
   // Without a connection the choice stays on screen and goes out with the next frame.
-  b.board.disconnected();
+  b.board.disconnected('');
   second.cards[0].click();
   assert.match(second.message.textContent, /^Not connected\. This is saved when/);
   assert.equal(sends(b).length, already + 1);

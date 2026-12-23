@@ -2157,6 +2157,8 @@
     feedback("wait", "Sending the action…");
     return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
       body.confirmation = preview.confirmation;
+      return refresh(); // TEMP WEBFIX-W1: the preview has used its token
+    }).then(function () {
       rememberSetting(body);
       sessionStorage.setItem(settingSubmitted, body.requestId);
       return settingPost(body).then(receipt => Promise.resolve(showSettingReceipt(body, receipt)).then(() => receipt), function (e) {
@@ -6512,7 +6514,7 @@
     return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
       if (active && !active(view)) return;
       body.confirmation = preview.confirmation;
-      return settingPost(body).then(function (receipt) {
+      return refresh().then(() => settingPost(body)).then(function (receipt) { // TEMP WEBFIX-W1, as in doNow
         return showSettingReceipt(body, receipt);
       });
     }).catch(function (e) {
@@ -6959,6 +6961,9 @@
       return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined}));
     }).then(function (preview) {
       body.confirmation = preview.confirmation;
+      // The preview has used its token. The next frame brings a new one.
+      return refresh(); // TEMP WEBFIX-W1
+    }).then(function () {
       try {
         rememberSetting(body);
         sessionStorage.setItem(settingSubmitted, body.requestId);
