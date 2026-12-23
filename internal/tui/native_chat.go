@@ -458,15 +458,8 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.view = chat.View{}
 	for _, e := range history {
 		w.chat.view.Append(e)
-		switch e.Role {
-		case chat.Marshal:
-			if !e.CutOff {
-				w.noteMarshalText(e.Text, e.At)
-			}
-		case chat.You:
-			w.markMarshalAnswered()
-		}
 	}
+	w.noteMarshalHistory(history)
 	if note != "" {
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: note})
 	}
