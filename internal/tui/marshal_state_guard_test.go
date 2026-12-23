@@ -153,7 +153,7 @@ func TestOpenCodeRulesCoverTheJournal(t *testing.T) {
 // Marshal's is kept from the private state by the host (app.hostRules).
 func TestAntigravityOwnSessionIsRefusedOnlyRoot(t *testing.T) {
 	root := t.TempDir()
-	if _, _, deny := parseAntigravitySettingsArg(t, configureAntigravitySessionSettings(root, "", true, false, []string{"x"})); !slices.Equal(deny, marshal.AgyRootDenyRules()) {
+	if _, _, deny := parseAntigravitySettingsArg(t, configureAntigravitySessionSettings(root, "", true, []string{"x"})); !slices.Equal(deny, marshal.AgyRootDenyRules()) {
 		t.Fatalf("operator session deny rules: %q", deny)
 	}
 }

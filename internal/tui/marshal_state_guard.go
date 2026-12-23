@@ -304,7 +304,7 @@ func withStatesHook(value, command string) (string, bool) {
 
 // denyMarshalStateFiles adds the provider's private-state rules to a Marshal
 // chat launch that the launch has not already received elsewhere: Claude's
-// here; agy's come with its session settings (configureMarshalMCP) and
+// here; agy's are those of the host's guard, and
 // Codex's with its read-only permission profile (confineMarshalChat).
 func denyMarshalStateFiles(provider string, args []string) []string {
 	if canonicalNeutralProvider(provider) == "claude" {

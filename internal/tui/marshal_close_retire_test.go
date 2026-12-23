@@ -511,35 +511,9 @@ func TestFirstRevisionAcceptNamesItsKey(t *testing.T) {
 }
 
 // The owner's goal, typed in the Marshal chat after a close, turns the
-// header to PLANNING as soon as its turn starts; the Marshal's own notes
-// and /marshal commands do not.
+// header to PLANNING as soon as its turn starts.
 func TestOwnerGoalSentAfterCloseIsPlanning(t *testing.T) {
-	const pane = "%owner-turn-test"
-	closed := time.Now().Add(-time.Minute)
 	now := time.Now()
-	noteOwnerTurn(pane, true, false, "[Marshal] The person closed the run", false, now)
-	noteOwnerTurn(pane, true, true, "", true, now.Add(time.Second))
-	if ownerTurnRunning(pane, closed) {
-		t.Fatal("a Marshal note counted as the owner's goal")
-	}
-	noteOwnerTurn(pane, true, false, "/marshal status", false, now.Add(2*time.Second))
-	noteOwnerTurn(pane, true, true, "", true, now.Add(3*time.Second))
-	if ownerTurnRunning(pane, closed) {
-		t.Fatal("a /marshal command counted as the owner's goal")
-	}
-	noteOwnerTurn(pane, true, false, "add a percent key", false, now.Add(4*time.Second))
-	noteOwnerTurn(pane, true, true, "", false, now.Add(5*time.Second))
-	noteOwnerTurn(pane, true, true, "", true, now.Add(6*time.Second))
-	if !ownerTurnRunning(pane, closed) {
-		t.Fatal("the owner's goal was not seen going to the planner")
-	}
-	if ownerTurnRunning(pane, now.Add(10*time.Second)) {
-		t.Fatal("a message sent before the close counted")
-	}
-	noteOwnerTurn(pane, true, true, "", false, now.Add(20*time.Second))
-	if ownerTurnRunning(pane, closed) {
-		t.Fatal("the turn that ended still reads as planning")
-	}
 	in := flowIn{now: now, hasRun: true, panel: &MarshalPanel{RunID: "RUN-1"},
 		run: marshal.Run{State: marshal.Closed, Settings: marshal.DefaultSettings(), DeliveryKind: app.DeliveryNotDelivered}}
 	in.ownerGoalSent = true

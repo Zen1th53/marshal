@@ -24,9 +24,6 @@ func TestRetiredChatViewIsExplainedOnce(t *testing.T) {
 				t.Fatal(err)
 			}
 		}
-		if !w.nativeChatWanted() {
-			t.Fatalf("saved view %q turned the drawn chat off", saved)
-		}
 		w.explainRetiredChatView(root)
 		if got := strings.Count(w.GetUIState().LastOutput, retiredChatViewLine); got != lines {
 			t.Fatalf("saved view %q: explained %d times, want %d", saved, got, lines)

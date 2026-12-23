@@ -198,16 +198,6 @@ func deleteCodexRule(path string) {
 	}
 }
 
-// adoptedCodexRule is the owner of a surviving session's rules file, so it is
-// removed when that session ends. It is nil when the session has none.
-func adoptedCodexRule(root, name string) *briefingDir {
-	path := filepath.Join(root, ".codex", "rules", name)
-	if name == "" || !slices.Contains(codexRuleFiles(root), path) {
-		return nil
-	}
-	return &briefingDir{codexRule: path}
-}
-
 // sweepCodexRules removes the rules files a crash left behind: the Marshal
 // that wrote the file is gone, and so is the session recorded with it.
 func sweepCodexRules(root string) {
@@ -227,17 +217,6 @@ func sweepCodexRules(root string) {
 	for _, path := range paths {
 		if pid, _, _, ok := readCodexRule(path); ok && !inUse[filepath.Base(path)] && !pidRunning(pid) {
 			deleteCodexRule(path)
-		}
-	}
-}
-
-// RemoveEndedCodexRules sweeps after the control centre's session was closed.
-// Sessions that session held can outlast Marshal by a moment, so they get one.
-func RemoveEndedCodexRules(root string) {
-	for end := time.Now().Add(time.Second); ; time.Sleep(50 * time.Millisecond) {
-		sweepCodexRules(root)
-		if len(codexRuleFiles(root)) == 0 || time.Now().After(end) {
-			return
 		}
 	}
 }

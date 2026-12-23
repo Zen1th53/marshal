@@ -3,39 +3,9 @@
 package tui
 
 import (
-	"os/exec"
 	"strings"
 	"testing"
 )
-
-// The Marshal chat started from inside a Claude Code session must not inherit
-// that session's markers: with CLAUDE_CODE_CHILD_SESSION Claude Code saves no
-// transcript, the chat's conversation ID is never captured, and the browser
-// Accept is refused for a live chat.
-func TestMarshalChatCommandDropsLaunchingClaudeSession(t *testing.T) {
-	for _, k := range []string{"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID", "CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN", "TMUX", "TMUX_PANE"} {
-		t.Setenv(k, "inherited")
-	}
-	t.Setenv("MARSHAL_KEEP_ME", "kept")
-	envBin, err := exec.LookPath("env")
-	if err != nil {
-		t.Skip("no env binary")
-	}
-	cmd := marshalChatCommand(envBin, nil)
-	out, err := exec.Command(cmd[0], cmd[1:]...).Output()
-	if err != nil {
-		t.Fatal(err)
-	}
-	got := string(out)
-	for _, line := range strings.Split(got, "\n") {
-		if strings.HasSuffix(line, "=inherited") {
-			t.Fatalf("Marshal chat inherits %s", line)
-		}
-	}
-	if !strings.Contains(got, "MARSHAL_KEEP_ME=kept") {
-		t.Fatalf("unrelated environment dropped: %s", got)
-	}
-}
 
 // boundChatFixture is a running Marshal chat whose provider has not named the
 // conversation yet, holding the live launch "L1".

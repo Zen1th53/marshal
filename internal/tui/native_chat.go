@@ -89,7 +89,6 @@ type nativeChatState struct {
 	// result or exit event yet). held contains Manual notices and review
 	// requests waiting for that turn to end.
 	turnRunning bool
-	held        []heldNativeNotice
 	// sent are the messages this window gave to the host whose turn has not
 	// ended, by ID.
 	sent map[string]hostedTurn
@@ -122,10 +121,6 @@ func (w *Workspace) explainRetiredChatView(root string) {
 		w.RecordActivity(retiredChatViewLine)
 	}
 }
-
-// nativeChatWanted is always true: Marshal draws the chat itself. The last
-// caller's change removes it.
-func (w *Workspace) nativeChatWanted() bool { return true }
 
 func (w *Workspace) nativeChatActive() bool {
 	w.chat.mu.Lock()
@@ -447,7 +442,7 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.launch = fmt.Sprintf("%s:%d", instance, w.chat.launchGeneration)
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
 	w.chat.turnID, w.chat.turnOwner, w.chat.turnMergeTargets = "", false, nil
-	w.chat.turnRunning, w.chat.held, w.chat.sent = false, nil, nil
+	w.chat.turnRunning, w.chat.sent = false, nil
 	w.chat.hostSend = nil
 	w.chat.hostDecide = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
@@ -704,15 +699,6 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		w.chat.turnRunning = false
 		w.chat.turnMergeTargets = nil
 	}
-	var release *heldNativeNotice
-	for turnEnded && over && len(w.chat.held) > 0 {
-		next := w.chat.held[0]
-		w.chat.held = w.chat.held[1:]
-		if next.delivery == nil || next.delivery.Err() == nil {
-			release = &next
-			break
-		}
-	}
 	changed := v.Version() != before
 	root, watch, provider, tr := w.chat.root, w.chat.watch, w.chat.provider, w.chat.tr
 	var bindingErr error
@@ -734,9 +720,6 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 	}
 	if bindingErr != nil {
 		w.RecordActivity("Marshal chat binding: " + bindingErr.Error())
-	}
-	if release != nil {
-		w.releaseHeldNotice(tr, *release)
 	}
 	if turnEnded {
 		w.architectureRequests.turnEnded(e.TurnID)
@@ -849,10 +832,6 @@ func (w *Workspace) chatAskRequest(ask chattransport.PermissionAsk) permission.R
 	}
 }
 
-// nativeChatPane names the chat where a decision request records the place
-// it was delivered to.
-const nativeChatPane = "native:marshal-chat"
-
 // nativeChatDecisionTarget is the provider of the running native chat.
 func (w *Workspace) nativeChatDecisionTarget() (string, bool) {
 	w.chat.mu.Lock()
@@ -918,47 +897,6 @@ func (w *Workspace) setChatTurn(id string, owner, native bool, dropTarget string
 	}
 }
 
-type heldNativeNotice struct {
-	turn     chattransport.Turn
-	delivery context.Context
-}
-
-// holdNativeNotice keeps a runtime notice for the docked chat while a turn
-// runs, for Manual mode or an architecture request. The notice is sent
-// when the running turn ends.
-func (w *Workspace) holdNativeNotice(ctx context.Context, turn chattransport.Turn, delivery context.Context) bool {
-	if turn.Owner || delivery == nil && !w.manualChatFree(ctx) {
-		return false
-	}
-	w.chat.mu.Lock()
-	defer w.chat.mu.Unlock()
-	if !w.chat.turnRunning {
-		return false
-	}
-	w.chat.held = append(w.chat.held, heldNativeNotice{turn: turn, delivery: delivery})
-	return true
-}
-
-// releaseHeldNotice sends one held runtime notice once the turn before it
-// ended. A send that fails is reported like any notice the chat did not
-// take.
-func (w *Workspace) releaseHeldNotice(tr chattransport.Transport, notice heldNativeNotice) {
-	if tr == nil {
-		return
-	}
-	w.startBackground(w.workers.context(), func(ctx context.Context) {
-		if w.modeChangeOver(ctx) {
-			tr = w.chatNow() // the chat this was held for has been replaced
-		}
-		if notice.delivery != nil && notice.delivery.Err() != nil {
-			return
-		}
-		if receipt := w.sendMarshalChat(ctx, tr, notice.turn); receipt.State != app.ChatAccepted {
-			w.memoryAnswer("The Marshal chat did not take Marshal's notice: "+receipt.Err.Error(), true)
-		}
-	})
-}
-
 // marshalTurnFromOwner reports whether the owner's own message started the
 // Marshal's current turn. It is false until one is seen.
 func (w *Workspace) marshalTurnFromOwner() bool {
@@ -987,15 +925,6 @@ func (w *Workspace) ownerTurnMergeTarget(name string) (app.MarshalChatMergeTarge
 		}
 	}
 	return match, match.RunID != ""
-}
-
-// endMarshalMergeTurn clears the merge binding when a chat turn ends.
-func (w *Workspace) endMarshalMergeTurn(id string) {
-	w.chat.mu.Lock()
-	defer w.chat.mu.Unlock()
-	if w.chat.turnID == id {
-		w.chat.turnMergeTargets = nil
-	}
 }
 
 func (w *Workspace) nativeChatLiveLocked() bool {
