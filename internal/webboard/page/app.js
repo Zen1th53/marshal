@@ -6075,7 +6075,7 @@
     var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
     var id = Array.from(bytes).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
     return {action: "cmd", requestId: id, target: cap.target, op: cap.op, projectId: frame.settingsActions.projectId,
-      revision: cap.revision, payload: {key: cap.target.id, value: value}};
+      revision: cap.revision, attemptId: cap.attemptId, payload: {key: cap.target.id, value: value}};
   }
   // memDraft is the whole memory request (title, body, reason) of this page.
   // Browser storage keeps only its identity, revision and digest: the
@@ -6289,7 +6289,8 @@
         p.value === "never" ? "Never send crash reports" : "Ask at the next crash before sending a crash report",
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
-      "settings/set": SETTING_META[id] && SETTING_META[id].pair ? "Set " + SETTING_META[id].label + " to " + pairWords(p.value) :
+      "settings/set": id === "marshal-choice-restart" ? "Save " + pairWords(p.value) + " and restart the Marshal chat now" :
+        SETTING_META[id] && SETTING_META[id].pair ? "Set " + SETTING_META[id].label + " to " + pairWords(p.value) :
         "Set " + id.replace(/-/g, " ") + " to " + (p.value === "" && (id === "marshal-model" || id === "marshal-effort") ? "the default" : p.value),
     };
     if (body.op === "manual/merge" && capability && capability.warning) {

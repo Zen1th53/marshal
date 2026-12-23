@@ -295,6 +295,11 @@ async function check() {
   find("Change model").click();
   const [model, effort] = dialog.querySelectorAll("input").slice(1);
   assert.deepEqual([model.value, effort.value, document.activeElement === model], ["gpt-6", "high", true]);
+  assert.match(dialog.textContent, /next start of the Marshal chat/);
+  assert.equal(find("Save and restart").hidden, true);
+  const restart = {...setting("marshal-choice-restart"), attemptId:"first"};
+  update([choice, restart]);
+  assert.equal(find("Save and restart").hidden, false);
   model.type("two words");
   const save = () => dialog.querySelector("form").dispatchEvent({type:"submit", preventDefault() {}});
   save();
@@ -302,6 +307,7 @@ async function check() {
   model.type("gpt-7");
   const newer = {...choice, revision:5};
   update([newer]);
+  assert.equal(find("Save and restart").hidden, true);
   assert.equal(model.value, "gpt-7");
   save();
   await tick();

@@ -371,6 +371,10 @@ func (w *Workspace) saveAndRestartPicker(ctx context.Context) {
 
 // clickMarshalPicker applies the row a click reached, named by its provider.
 func (w *Workspace) clickMarshalPicker(ctx context.Context, provider string) {
+	if provider == "cycle-model" || provider == "cycle-effort" {
+		w.cycleMarshalOwn(ctx, provider == "cycle-effort")
+		return
+	}
 	if provider == restartPickerRow {
 		w.saveAndRestartPicker(ctx)
 		return
@@ -534,6 +538,14 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		body = append(body, "", v.fg("failed", view.note))
 	}
 	if view.own != nil {
+		if view.own.own.blocked() == "" {
+			for i, id := range []string{"cycle-model", "cycle-effort"} {
+				row := len(body) + 2 + i
+				if row < h-2 {
+					v.hit(boardHit{row: r.Y + 1 + row, x0: r.X + 1 + in, x1: r.X + 1 + in + inner, kind: hitPicker, id: id})
+				}
+			}
+		}
 		body = append(body, view.own.lines(view.onCurrent())...)
 		if view.onCurrent() && view.own.changed() && view.own.restartTarget != "" && len(body) < h-2 {
 			v.hit(boardHit{row: r.Y + 1 + len(body), x0: r.X + 1 + in, x1: r.X + 1 + in + inner, kind: hitPicker, id: restartPickerRow})

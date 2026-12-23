@@ -54,6 +54,10 @@ func TestSpeedWhenModelChoiceReturns(t *testing.T) {
 func TestPermissionWordsStayOnCard(t *testing.T) {
 	w := consoleStatusWorkspace(t)
 	dvInbox(w, "one.example")
+	w.v2m.running = true
+	if q := w.attentionQueue(); len(q.items) == 0 || !strings.Contains(q.items[0].Where, "Typing yes") {
+		t.Fatalf("missing guidance: %+v", q.items)
+	}
 	for _, word := range []string{"yes", " No ", "YES.", "allow", "deny"} {
 		if reply, ok := w.ownerDecisionReply(word); !ok || !strings.Contains(reply, "click") {
 			t.Errorf("%q: %q", word, reply)
@@ -79,5 +83,37 @@ func TestSettingsExplainWorkerZeroAndModelStart(t *testing.T) {
 	}
 	if text := settingRow(settingscatalog.Row{Key: marshalChoiceRow}, "").cells.text; !strings.Contains(text, "next start") {
 		t.Error(text)
+	}
+}
+
+func TestModelRestartNeedsSameIdleChat(t *testing.T) {
+	st, w := marshalOwnWorkspace(t, "claude")
+	ctx := t.Context()
+	tr := newFakeChatTransport()
+	w.chat.mu.Lock()
+	w.chat.tr, w.chat.launch, w.chat.provider = tr, "first", "claude"
+	w.chat.mu.Unlock()
+	w.openPickerFor(w.marshalPickerConfig(ctx, []pickerCand{{provider: "claude"}}))
+	w.clickMarshalPicker(ctx, "cycle-model")
+	view := w.marshalPickerPaint()
+	if view.own == nil || view.own.restartTarget == "" || view.own.model != "fable" {
+		t.Fatalf("missing choice: %+v", view.own)
+	}
+	w.chat.mu.Lock()
+	w.chat.launch = "other"
+	w.chat.mu.Unlock()
+	w.clickMarshalPicker(ctx, restartPickerRow)
+	if got := marshalOwnStored(t, st, w); got.MarshalModel != "fable" || !strings.Contains(w.GetUIState().LastOutput, "next start") {
+		t.Fatalf("save: %q, %q", got.MarshalModel, w.GetUIState().LastOutput)
+	}
+	w.chat.mu.Lock()
+	if w.chat.tr != tr {
+		w.chat.mu.Unlock()
+		t.Fatal("restarted a different chat")
+	}
+	w.chat.turnRunning = true
+	w.chat.mu.Unlock()
+	if w.modelRestartTarget("claude") != "" {
+		t.Fatal("offered a restart during a turn")
 	}
 }

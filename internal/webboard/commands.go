@@ -5,6 +5,8 @@ import (
 	"unicode/utf8"
 )
 
+const MarshalRestartKey = "marshal-choice-restart"
+
 func validCommandTarget(c Command) bool {
 	if c.Op == "task/stop" && c.Target.Kind == "run" {
 		return c.RunID != "" && c.Target.ID == c.RunID && c.AttemptID != ""
@@ -30,6 +32,9 @@ func validCommandTarget(c Command) bool {
 	case "architecture-element":
 		return c.Target.ID != "" && c.RunID == "" && c.AttemptID == "" && (c.Op == "architecture/note.add" || c.Op == "architecture/finding.status")
 	case "setting":
+		if c.Target.ID == MarshalRestartKey {
+			return c.Op == "settings/set" && c.RunID == "" && c.AttemptID != ""
+		}
 		return c.RunID == "" && c.AttemptID == "" && strings.HasPrefix(c.Op, "settings/")
 	case "run":
 		return c.Target.ID != "" && c.Target.ID == c.RunID && c.AttemptID != "" && strings.HasPrefix(c.Op, "run/")
