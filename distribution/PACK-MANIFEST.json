@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "ed4c3bf7fbb8329399304043c6758e3227e0775c195dae7ea7c8ffeb9cbe6fde",
-      "bytes": 38568
+      "sha256": "9845262dd62c233993048342672a400b71967f817e4098c87d513160b47a666d",
+      "bytes": 38616
     },
     {
       "path": "docs/requirements.txt",
@@ -27341,8 +27341,8 @@
     },
     {
       "path": "tools/e2e/button_walk.py",
-      "sha256": "26d1563874ed4c4fd0cd539fd26e5bed722d08a3a65d98b19b576e2ae1e972e1",
-      "bytes": 28561
+      "sha256": "a0afe0d8e299b9d7a9c2314e5c88bceb20dc73097eca5b61e5b022e8970e9d86",
+      "bytes": 11285
     },
     {
       "path": "tools/e2e/extreme-e2e.sh",
@@ -27351,8 +27351,8 @@
     },
     {
       "path": "tools/e2e/host_walk.py",
-      "sha256": "dc0f1dbd3e6741767b3ca88266dbe41153b1338d1da506adacd6131508401a63",
-      "bytes": 11667
+      "sha256": "bf41c2b1d988c4ec7e005b891d52739711641e508bf9c2219e07fdcfa8997009",
+      "bytes": 11713
     },
     {
       "path": "tools/e2e/mcp_probe.py",
@@ -27361,8 +27361,8 @@
     },
     {
       "path": "tools/e2e/pty_driver.py",
-      "sha256": "cdbc49ec3cb13df92635916e933e3a1b4dad3d8a8331780634afeff42b80c0db",
-      "bytes": 22496
+      "sha256": "8bf19f778a374ec084a8cd2cfd2969ff106eb35b44410c03ee8571e227d61eba",
+      "bytes": 21814
     },
     {
       "path": "tools/e2e/webboard_smoke.mjs",
@@ -27556,8 +27556,8 @@
     },
     {
       "path": "tools/tests/test_pty_driver.py",
-      "sha256": "6fccf5f2721e821252fe01e3f904b7a3ec8864123a6ff8b4f8af8bee3f03612b",
-      "bytes": 14795
+      "sha256": "f5a0a9b25d344c3904b02a1295c3fe20bec11282f03263fdfae9eb39146fa6ad",
+      "bytes": 12386
     },
     {
       "path": "tools/tests/test_readme.py",

@@ -594,19 +594,3 @@ class PtyDriver:
                 self.screen.feed(decoder.decode(data))
                 self._painted += 1
                 self._last = time.monotonic()
-
-
-def add_driver_args(ap):
-    ap.add_argument("--start-size", default="200x60", help="the terminal's size at the start")
-    ap.add_argument("--start-wait", type=float, default=30, help="seconds to wait for the first screen")
-    ap.add_argument("program", nargs="+", help="the program to run, after --")
-
-
-def open_driver(a, ready):
-    """Start the program the arguments name. ready tells from a screen that
-    it can be walked."""
-    driver = PtyDriver(a.program, *(int(x) for x in a.start_size.split("x")))
-    deadline = time.time() + a.start_wait
-    while not ready(driver.capture()) and time.time() < deadline and driver.wait(0.1) is None:
-        pass
-    return driver
