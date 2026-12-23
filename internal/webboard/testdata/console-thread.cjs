@@ -192,7 +192,7 @@ snapshot.turns.shift();
 snapshot.truncated = true;
 snapshot.resync = true;
 update(snapshot);
-assert.match(notice.textContent, /gap.*omitted/);
+assert.match(notice.textContent, /missing.*omitted/);
 assert.equal(notice.attrs.role, "status");
 assert.equal(list.attrs["aria-busy"], "false");
 // The tool's earlier Running statement is obsolete after the gap.
