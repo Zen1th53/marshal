@@ -2850,6 +2850,11 @@
       "bytes": 4578
     },
     {
+      "path": "internal/app/harness_check_shared_test.go",
+      "sha256": "1bd74b86285779953fcfe08964d95dbcd14cee638621a975849dbcd8ea6b376c",
+      "bytes": 2369
+    },
+    {
       "path": "internal/app/harness_current.go",
       "sha256": "5bb45b953ed6674e9886054763769f58254028c6d58a3fe8c128215ca6c73ddf",
       "bytes": 7362
@@ -2886,8 +2891,8 @@
     },
     {
       "path": "internal/app/harness_verify.go",
-      "sha256": "d2a74611454418d3bee78689fda906062b7b44730317663ca9ed23376eb1aa63",
-      "bytes": 17486
+      "sha256": "7fd8e4f64edcd7117e053d2e60a6bd4b6e6f9bbfa8f55e52489284aa64e5f24e",
+      "bytes": 19172
     },
     {
       "path": "internal/app/harness_verify_default_test.go",
@@ -6556,8 +6561,8 @@
     },
     {
       "path": "internal/app/runtime.go",
-      "sha256": "6da3d341d2cf9a3ea95ccfdd630e00c34448535b02307d9139570c006501b996",
-      "bytes": 102512
+      "sha256": "bec47747542aa62d7627697919110027068fa8b51bc67ceafdadf6c151e3280a",
+      "bytes": 102554
     },
     {
       "path": "internal/app/runtime_base_test.go",
@@ -17605,6 +17610,11 @@
       "bytes": 2764
     },
     {
+      "path": "internal/tui/answer_plain_test.go",
+      "sha256": "e73e5aed7de7fa551fca765adf57d7bfd20b73e8ea50d0dfb5462b02dcfb271a",
+      "bytes": 1626
+    },
+    {
       "path": "internal/tui/antigravity_lease_extreme_test.go",
       "sha256": "ad8f9f75a2903c1566734a58b2431d498dd092f1e252e0de9c496fd6daca5129",
       "bytes": 2664
@@ -19571,8 +19581,8 @@
     },
     {
       "path": "internal/tui/commands_expanded.go",
-      "sha256": "f8642cd4ca232c6d58d96ff1ff83e8c7650b0106ace47a28f97bf5a3dc34c842",
-      "bytes": 57266
+      "sha256": "5641f6ff2f9c7ade922bba069a50b25d71a109ddfe3276d21445182de44d6716",
+      "bytes": 57291
     },
     {
       "path": "internal/tui/commands_goal.go",
@@ -23821,8 +23831,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "ae12dd4e57528448ccc955cb1ede91b6276411c1be114fc4b02326abc092e644",
-      "bytes": 112694
+      "sha256": "56f7e639fbd3c042c50bad31254bc92b15fa06527b525aaf9e50a82472dd31f3",
+      "bytes": 112803
     },
     {
       "path": "internal/tui/workspace_activity.go",
