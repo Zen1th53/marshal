@@ -329,15 +329,21 @@ func requestedConversation(request string) string {
 
 // newConversation starts one. Without a provider it is the Marshal's, which the
 // Board opens with its permissions and tools.
-func (h *ExecutionHost) newConversation(ctx context.Context, request string, op control.NewSession) (*control.SessionEntry, error) {
+func (h *ExecutionHost) newConversation(ctx context.Context, request string, op control.NewSession) (_ *control.SessionEntry, failed error) {
 	if op.Provider == "" {
 		return h.openMarshalChat(ctx, "", op.Last)
 	}
 	launch := HostLaunch{ID: requestedConversation(request), Role: HostRoleSession, Provider: string(op.Provider), Folders: op.Folders, Settings: op.Settings}
 	if op.Worker != "" {
-		if err := h.takeOver(ctx, &launch, op); err != nil {
+		notOpened, err := h.takeOver(ctx, &launch, op)
+		if err != nil {
 			return nil, err
 		}
+		defer func() {
+			if failed != nil {
+				failed = errors.Join(failed, notOpened())
+			}
+		}()
 	} else if op.From != "" {
 		from, err := h.EarlierConversation(ctx, string(op.From))
 		switch {
