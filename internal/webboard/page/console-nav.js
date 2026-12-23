@@ -184,6 +184,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     opener.setAttribute("aria-controls", mode === "rail" && menu ? menu.id : body.id);
     rove(items.get(current)?.item || items.get("chat").item);
     name();
+    for (const light of [glow, bar]) light.getAnimations?.().forEach(a => a.cancel());
     place(true);
   }
 
