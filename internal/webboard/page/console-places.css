@@ -80,3 +80,5 @@
   #console-shell .pl-waiting i { animation:pl-breathe 1.8s ease-in-out calc(var(--at,0) * 110ms) infinite; }
   #console-shell .pl-root button:where(:not(.cv-filter,.pl-plain)):enabled:active { transform:scale(.97); }
 }
+/* The rows of filters scroll on a phone: the focus stands inside, where nothing cuts it. */
+#console-shell .pl-root .cv-filter:focus-visible { outline-offset:-2px; }
