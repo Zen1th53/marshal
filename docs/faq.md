@@ -73,8 +73,8 @@ There is no native Windows build.
 In the standard release, workers run on your host in Git worktrees on Linux
 and macOS (amd64 and arm64). Antigravity (`agy`) workers run on Linux only.
 Builds compiled with `-tags governed` (the governed edition) add Marshal's own
-confinement around workers. They run on Linux only, on amd64 and arm64. On
-macOS a governed build does not open; use the default edition there.
+confinement around workers. Those run on Linux only, on amd64 and arm64. On
+macOS a governed build can only plan and review; use the default edition there.
 
 ## Is it production-ready?
 
