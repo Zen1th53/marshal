@@ -13701,8 +13701,8 @@
     },
     {
       "path": "internal/netpolicy/broker_test.go",
-      "sha256": "a5086149bf266d068c36c1228fe65c8e23dd484e71d23a4ebc9e90e25f440af9",
-      "bytes": 14126
+      "sha256": "535f24d50f57cb8724087803050ba920a998ef4d5eca506b45b8b1b7303d194a",
+      "bytes": 14122
     },
     {
       "path": "internal/netpolicy/private_resolution_default.go",
