@@ -32,6 +32,7 @@ function createConsoleDelivery(thread, host) {
   const start = make("span", "cc-reason");
   start.setAttribute("role", "status");
   const conversations = button("Conversations", openSessions);
+  conversations.className = "ce-open";
   above.append(older, start, conversations);
   const below = make("div", "console-compose console-delivery");
   const card = make("div", ""), list = make("div", "");

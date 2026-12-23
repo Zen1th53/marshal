@@ -14,12 +14,22 @@
     ["", "decide:from-you.decide/allow", "allowed"],
     ["", "decide:from-you.decide/deny", "denied"],
     ["", "decide:card.choose/", "worker"],
-    ["", "decide:pause/", "auto"],
     ["", "work:manual/merge", "merged"],
     ["", "work:task/return", "worker"],
-    ["", "set:work-mode/auto", "auto"],
     ["", "set:work-mode/manual", "open"]
   ];
+
+  // The models of every engine, shaped as settings.engines of the frame.
+  const list = (...rows) => ({options: rows.map(([id, name, meaning]) => ({id, name, meaning: meaning || ""}))});
+  const engines = {
+    claude: {model: list(["opus", "Opus 5.6", "Deepest, for hard work"], ["fable", "Fable 5.2", "Finds bold ideas"], ["sonnet", "Sonnet 5.6", "Fast and balanced"], ["haiku", "Haiku 5.5", "Quick small jobs"]),
+      level: list(["low", "low"], ["medium", "medium"], ["high", "high"], ["max", "max"])},
+    codex: {model: list(["gpt-6.3-astra", "GPT-6.3 Astra", "Builds large changes"], ["gpt-6-sol", "GPT-6 Sol", "Everyday building"]),
+      level: list(["low", "low"], ["medium", "medium"], ["high", "high"], ["xhigh", "xhigh"])},
+    agy: {model: list(["gemini-4-neon", "Gemini 4 Neon", "Reads very long files"], ["gemini-3.8-pro", "Gemini 3.8 Pro", "Broad knowledge"]),
+      level: list(["low", "low"], ["medium", "medium"], ["high", "high"])},
+    opencode: {model: list(["glm-5.2", "GLM 5.2", "Open model, steady"], ["kimi-k3", "Kimi K3", "Open model, long tasks"]), level: list()}
+  };
 
   // ---- the frame on screen
   let scene, frame, step = 0, timers = [], speed = 1, ended = true, down = false;
@@ -37,9 +47,17 @@
   function shown() {
     const f = JSON.parse(JSON.stringify(frame));
     const talk = f.conversation, turns = f.thread?.turns || [];
+    if (f.top && !f.top.autoLocked) f.top.autoLocked = "Auto is coming soon. Until then you work in Manual.";
+    for (const c of f.settingsActions?.capabilities || []) if (c.target?.id === "work-mode" && c.values) c.values = c.values.filter(v => v !== "auto");
+    if (f.settings) f.settings.engines ||= engines;
     if (talk) {
       talk.id += "-" + jump;
       if (talk.queue) talk.queue = talk.queue.filter(m => !gone.has(m.id));
+      if (picked.provider && talk.facts) {
+        const theirs = engines[picked.provider];
+        f.marshal.provider = talk.facts.provider = picked.provider;
+        for (const kind of ["model", "level"]) talk.facts[kind] = {...talk.facts[kind], options: theirs[kind].options};
+      }
       for (const kind of ["model", "level", "mode"]) {
         if (picked[kind] && talk.facts?.[kind]) Object.assign(talk.facts[kind], {current: picked[kind], chosenBy: "owner"});
       }
@@ -175,7 +193,15 @@
     if (body.action === "files") return soon({status: "done", text: "", files: files.filter(f => f.includes(body.text))});
     if (["model", "level", "mode"].includes(body.action)) {
       // The answer first, then the frame that shows it, as the Board does.
-      setTimeout(() => { picked[body.action] = body.value; send(); }, 220);
+      setTimeout(() => {
+        if (body.action === "model") {
+          picked.provider = body.provider || picked.provider;
+          const levels = picked.provider && engines[picked.provider].level.options;
+          if (levels && !levels.some(o => o.id === picked.level)) picked.level = levels[Math.floor(levels.length / 2)]?.id;
+        }
+        picked[body.action] = body.value;
+        send();
+      }, 220);
       return soon({status: "done", text: "Done.", current: body.value}, 200, 200);
     }
     if (body.action === "stop") {
@@ -266,7 +292,7 @@
     const host = document.createElement("div");
     const root = host.attachShadow({mode: "open"});
     root.innerHTML = `<style>
-      :host { position:fixed; top:8px; right:8px; z-index:2147483647; font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+      :host { position:fixed; top:8px; left:8px; z-index:2147483647; font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
       details { color:#dfe5ec; background:#24272e; border:1px solid #646973; border-radius:8px; box-shadow:0 8px 24px rgb(0 0 0 / .35); }
       summary { padding:6px 10px; cursor:pointer; list-style:none; max-width:min(260px,60vw); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
       summary::before { content:"Showroom · "; color:#9ba0aa; }
@@ -281,6 +307,8 @@
       <select id="play" aria-label="Play a sequence"></select>
       <div class="row"><button type="button" id="again">Play again</button><select id="tempo" aria-label="Speed">
         <option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select></div>
+      <button type="button" id="rail"></button>
+      <button type="button" id="living"></button>
       <p>Or use the page: send a message, answer the card, change the model.</p></div></details>`;
     box = root.querySelector("details");
     label = root.querySelector("summary");
@@ -297,6 +325,18 @@
     option(picker, "offline", "States · The connection is lost");
     picker.onchange = () => { if (picker.value === "offline") { clear(); connect(false); paint(); } else if (picker.value) show(picker.value); };
     replay.onchange = () => { if (replay.value) play(replay.value, true); replay.value = ""; };
+    // Two choices for the owner to compare, kept in the address.
+    const variant = (id, key, value, on, off) => {
+      const button = root.getElementById(id), now = wish.get(key) === value;
+      button.textContent = now ? off : on;
+      button.onclick = () => {
+        const to = new URLSearchParams(location.search);
+        if (now) to.delete(key); else to.set(key, value);
+        location.search = to;
+      };
+    };
+    variant("rail", "sections", "icons", "Sections: show the icons always", "Sections: only behind the M");
+    variant("living", "living", "everywhere", "Particles: also while working", "Particles: only in the thinking bar");
     root.getElementById("again").onclick = () => play(scene.id, true);
     tempo.onchange = () => { speed = +tempo.value; if (speed !== 1) slow(); };
     // The page closes its panels on a press outside them. This is no part of it.
@@ -313,6 +353,7 @@
   // index.html?state=permission opens a state, ?play=answer a sequence.
   const wish = new URLSearchParams(location.search);
   if (wish.has("theme")) try { localStorage.setItem("marshal-board-theme", wish.get("theme")); } catch { /* follows the system */ }
+  if (wish.has("living")) document.documentElement.dataset.living = wish.get("living");
   const first = [wish.get("state"), wish.get("play"), "open"].find(id => scenes.has(id));
   start(first);
   if (first === wish.get("state")) advance(Math.min(wish.get("step") ?? Infinity, scene.steps.length - 1));

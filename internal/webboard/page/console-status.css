@@ -196,3 +196,16 @@
 
 #console-shell .cs-line .cs-item[data-narrow="true"] span { padding-inline:4px; }
 #console-shell .cs-line[data-phone="true"] .cs-item[data-id="mode"][data-narrow="true"] .cs-swap { display:none; }
+
+/* The quiet line: only what the message box does not say. */
+#console-shell .cs-line[data-quiet="true"] .cs-item::before, #console-shell .cs-line[data-quiet="true"] .cs-item[data-id="limits"] .cs-sk { display:none; }
+#console-shell .cs-line[data-quiet="true"] .cs-item[data-id="limits"] .cs-val { color:var(--muted); }
+/* Auto is not open yet. */
+#console-shell .cs-item[data-locked] .cs-other { display:inline-flex; align-items:center; gap:6px; opacity:.75; }
+#console-shell .cs-line[data-quiet="true"] .cs-alternate { display:none; }
+#console-shell .cs-item[data-id="mode"][data-locked]:not([data-compact="true"]) .cs-active { min-width:70px; box-sizing:border-box; text-align:center; box-shadow:inset 0 -2px var(--accent); }
+#console-shell .cs-item[data-locked]::after { display:none; }
+#console-shell .cs-item[data-locked] .cs-swap { display:none; }
+#console-shell .cs-lock { width:11px; height:11px; }
+#console-shell .cs-soon { padding:1px 5px; border:1px solid var(--line); border-radius:var(--radius-sm); font:10.5px/1.4 var(--sans); }
+#console-shell .cs-line[data-phone="true"] .cs-item[data-locked] .cs-soon { display:none; }

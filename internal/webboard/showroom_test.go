@@ -539,36 +539,11 @@ func showStates(t *testing.T) []*showScene {
 			{ID: "m2", Text: "And write one line for the changelog.", State: "intent", Revision: 1}}}
 	})
 
-	paused := newShowStage(t, demoBoard("paused", time.Now()), "auto")
-	paused.begin("States", "limit", "Auto: a limit is used up")
-	all = append(all, paused.scenes...)
-
-	auto := newShowStage(t, demoBoard("running", time.Now()), "auto")
-	auto.board.NowLine.FromYou, auto.board.NowLine.FromYouOK, auto.board.NowLine.ChatAsked = "nothing", true, false
-	auto.begin("Auto", "auto", "Auto: workers build a goal")
-	for i, id := range []string{"T03", "T02", "T05"} {
-		auto.after(1800, func() {
-			tasks := append([]vm.Task{}, auto.board.Tasks...)
-			for n := range tasks {
-				if tasks[n].ID == id {
-					tasks[n].State, tasks[n].Note = "merged", ""
-				}
-			}
-			auto.board.Tasks = tasks
-			auto.board.Plan.Done, auto.board.Plan.Active = 3+i, 6-i
-			auto.board.Lanes.Items = append([]vm.Lane{}, auto.board.Lanes.Items[1:]...)
-			auto.board.Top.Workers = len(auto.board.Lanes.Items)
-			auto.board.Activity = append([]vm.Event{{At: auto.at(), Kind: "merge", Text: id + " merged", Tone: vm.ToneOK}}, auto.board.Activity...)
-		})
-	}
-	all = append(all, auto.scenes...)
-
-	over := newShowStage(t, demoBoard("finished", time.Now()), "auto")
-	over.begin("Auto", "finished", "Auto: the goal is done")
-	all = append(all, over.scenes...)
-
-	first := newShowStage(t, demoBoard("ready", time.Now()), "")
-	first.board.Top.ChooseWorkMode = true
+	first := showManual(t)
+	first.board.Limits = []vm.ProviderLimits{
+		{Provider: "claude", Dispatch: true, State: vm.LimitUsable},
+		{Provider: "codex", Dispatch: true, State: vm.LimitUsable},
+		{Provider: "agy", Dispatch: true, State: vm.LimitNotInstalled, Stale: true}}
 	first.begin("States", "first", "The first start")
 	return append(all, first.scenes...)
 }

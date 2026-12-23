@@ -912,11 +912,13 @@ main { max-width: none; padding-inline: var(--space-6); }
   --line-2:var(--muted);
   --radius:6px; --radius-sm:4px; --focus:var(--accent);
   /* Small parts, cards and windows, and what is round. */
-  --radius-md:10px; --radius-lg:16px; --radius-round:999px;
+  --radius-md:4px; --radius-lg:6px; --radius-round:999px;
   /* A control under the pointer, and one that is chosen. */
   --hover:color-mix(in oklab,var(--text) 6%,transparent); --chosen:color-mix(in oklab,var(--text) 11%,transparent);
   --edge-soft:color-mix(in oklab,var(--text) 10%,transparent);
-  --float:0 0 0 1px rgb(0 0 0 / .18), 0 24px 60px -20px rgb(0 0 0 / .7), 0 8px 20px -10px rgb(0 0 0 / .45);
+  --float:0 0 0 1px rgb(0 0 0 / .25), 0 24px 60px -16px rgb(0 0 0 / .7);
+  /* The ground under a model's particles. */
+  --ground:#0e1015;
   --shadow:0 1px 0 rgba(0,0,0,.05), 0 18px 40px -18px rgba(0,0,0,.45);
   position:relative; display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
   background:var(--bg); color:var(--text); font:15px/1.55 var(--sans);
@@ -927,7 +929,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   --bg:#f5f6f8; --panel:#ffffff; --panel-2:#ffffff; --line:#dcdfe5;
   --text:#14171c; --muted:#586070; --accent:#09608f; --warn:#8a5a00;
   --ok:#17734a; --bad:#c0262c; --add-bg:#e4f5ea; --del-bg:#fbe6e6; --ok-bg:#e1f3e8;
-  --float:0 0 0 1px rgb(20 28 45 / .04), 0 24px 60px -22px rgb(20 28 45 / .32), 0 6px 16px -8px rgb(20 28 45 / .16);
+  --float:0 0 0 1px rgb(20 28 45 / .04), 0 24px 60px -20px rgb(20 28 45 / .35); --ground:#f7f8fa;
 }
 #console-tasks { flex:1; min-height:0; overflow:auto; }
 #console-health { flex:1; min-height:0; overflow:auto; }
@@ -944,7 +946,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   display:flex; flex-direction:column;
 }
 #console-shell .console-scroll .command-confirm { flex:none; }
-#console-shell .console-column { width:100%; max-width:760px; margin:0 auto; padding:28px 20px 20px; }
+#console-shell .console-column { width:100%; max-width:760px; margin:0 auto; padding:26px 20px 18px; }
 #console-shell .console-column:has(#console-thread > *) {
   display:flex; flex-direction:column; flex:1; min-height:0;
 }
@@ -955,7 +957,6 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-thread .console-thread > .ct-viewport { flex:0 1 auto; overscroll-behavior-y:auto; }
 #console-thread .ct-viewport:has(.ct-list > li) { min-height:min(6rem,24dvh); }
 #console-thread .ct-list { padding-top:14px; }
-#console-thread .ct-find :is(button,input) { min-width:44px; min-height:44px; }
 /* An offline card or a run action without an Attention card still
    follows the conversation. Keep its controls inside the preview host. */
 #console-auto:has(.auto-card:not([hidden]), .auto-return),
@@ -971,7 +972,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell .console-column .ct-list { padding-inline:0; }
 #console-lead {
   font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em;
-  text-wrap:balance; padding:12px 0 30px;
+  text-wrap:balance; padding:0 0 10px;
 }
 /* The Auto view opens with its own sentence. */
 #console-shell:has(#console-auto > .console-auto:not([hidden])) #console-lead { display:none; }
@@ -979,7 +980,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-attention:has(.ca-card) { margin-bottom:20px; }
 /* One centred column: the composer and its results line up with the text above. */
 #console-composer {
-  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 2px;
+  position:relative; flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 0;
 }
 /* The status line shows the mode and the engine and opens both choices. */
 #console-shell:has(#console-status .cs-line) .console-functions > button.cf-mode,
@@ -1006,6 +1007,16 @@ main { max-width: none; padding-inline: var(--space-6); }
   flex:none; box-sizing:border-box; width:100%; max-width:760px; margin-inline:auto; padding-inline:20px; color:var(--warn);
 }
 #console-retry-now { flex:none; margin-inline-start:max(20px,calc(50% - 360px)); }
+/* The first screen: the question, the box and three ways to begin, in the middle. */
+#console-shell[data-start] #console-chat { flex:0 0 auto; margin-top:auto; overflow:visible; }
+#console-shell[data-start] .console-status-row { margin-top:auto; }
+#console-shell[data-start] #console-lead { padding-bottom:0; }
+#console-shell[data-start] .console-column { display:block; padding-top:0; padding-bottom:10px; }
+#console-shell[data-start] #console-composer { margin-bottom:7vh; }
+#console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
+#console-shell #console-starts button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
+#console-shell #console-starts button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }
+#console-shell[data-start]:has(.cp-dialog[open]) #console-lead { opacity:0; }
 #console-dots {
   margin:auto 0 0 auto; width:min(62%,760px); height:58%; pointer-events:none;
   background-image:radial-gradient(var(--accent) 1px,transparent 1.3px), radial-gradient(var(--muted) 1px,transparent 1.3px);
@@ -1015,14 +1026,21 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-functions { max-height:35dvh; overflow:auto; }
 #console-functions .cf-status:empty { display:none; }
 /* Leave the status line below the sheet. */
-#console-runs { --console-runs-bottom:53px; }
+#console-runs { --console-runs-bottom:46px; }
 .console-status-row { position:relative; display:flex; flex:none; border-top:1px solid var(--line); }
 #console-status { flex:1; min-width:0; }
-#console-open-runs, #console-more {
+#console-open-runs, #console-more, #console-look {
   flex:none; min-width:44px; min-height:44px; padding-inline:8px; border:0; background:var(--bg);
   color:var(--muted); font:12.5px var(--mono);
 }
-:is(#console-open-runs,#console-more):is(:hover,[aria-expanded="true"]) { color:var(--text); }
+:is(#console-open-runs,#console-more,#console-look):is(:hover,[aria-expanded="true"]) { color:var(--text); }
+#console-look:not([hidden]) { display:flex; align-items:center; gap:8px; padding-inline:12px; }
+#console-look b { font-weight:400; }
+@media (max-width:640px) { #console-look b { display:none; } }
+#console-look span { position:relative; width:15px; height:15px; }
+#console-look svg { position:absolute; inset:0; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
+[data-theme="dark"] #console-look svg + svg, [data-theme="light"] #console-look svg:first-child { opacity:0; transform:rotate(-60deg) scale(.6); }
+#console-open-runs { padding-inline:12px; }
 #console-menu:not([hidden]) {
   position:absolute; z-index:21; right:8px; bottom:calc(100% + 8px); box-sizing:border-box;
   display:flex; flex-direction:column; align-items:stretch; width:min(280px,calc(100% - 16px)); padding:6px;
@@ -1143,3 +1161,8 @@ main { max-width: none; padding-inline: var(--space-6); }
 @keyframes console-open { from { opacity:0; transform:scale(.98); } }
 @keyframes console-fade { from { opacity:0; } }
 @keyframes console-lift { from { opacity:0; transform:translateY(8px); } }
+@media (prefers-reduced-motion:no-preference) {
+  #console-look svg { transition:opacity var(--motion-base) ease-out, transform 260ms var(--motion-arrive); }
+  #console-starts button { transition:transform var(--motion-fast) var(--motion-arrive); }
+  #console-lead { transition:opacity 80ms ease-out; }
+}

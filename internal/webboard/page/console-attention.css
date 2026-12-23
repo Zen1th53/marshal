@@ -51,14 +51,15 @@
 .ca-face {
   background: var(--ca-panel);
   color: var(--ca-text);
-  border: 1px solid color-mix(in oklab, var(--ca-accent) 45%, var(--ca-line));
+  border: 1px solid var(--ca-line);
+  border-top: 2px solid var(--ca-accent);
   border-radius: var(--radius-lg);
-  padding: 18px 20px 20px;
-  box-shadow: var(--float);
+  padding: 14px 18px 16px;
+  box-shadow: var(--shadow);
 }
 .ca-head, .ca-actions, .ca-files { display: flex; gap: 8px; align-items: center; }
 .ca-head { align-items: baseline; gap: 10px; }
-.ca-head h2 { margin: 0; color: inherit; font-family: inherit; font-size: 18px; font-weight: 600; line-height: 1.25; letter-spacing: -.02em; }
+.ca-head h2 { margin: 0; color: inherit; font-family: inherit; font-size: 19px; font-weight: 600; line-height: 1.2; letter-spacing: -.02em; }
 .ca-face .ca-pager:empty { display: none; }
 .ca-face .ca-pager { margin-left: auto; display: flex; flex: none; align-items: center; gap: 4px; }
 .ca-face .ca-pager button { padding: 4px 12px; }
@@ -73,7 +74,7 @@
 .ca-more { margin-top: 6px; border-top: 1px solid var(--ca-line); }
 .ca-face .ca-more button { width: 100%; min-height: 36px; border-color: transparent; color: var(--ca-muted); font-size: 13px; }
 .ca-actions, .ca-files { flex-wrap: wrap; }
-.ca-actions, .ca-diff { margin-top: 14px; }
+.ca-actions, .ca-diff { margin-top: 12px; }
 .ca-files { gap: 4px; max-height: 16vh; }
 .ca-face .ca-tasks { width: 100%; margin-bottom: 8px; }
 .ca-face :is(button, textarea, select) {
@@ -90,14 +91,15 @@
 .ca-face textarea { flex: 1 1 180px; resize: vertical; }
 .ca-face button {
   background: transparent;
-  font: 500 14px/1.35 var(--sans);
-  padding: 6px 16px;
+  min-height: 40px;
+  font: 500 13px/1.35 var(--ca-mono);
+  padding: 4px 14px;
   cursor: pointer;
   transition: background-color var(--motion-fast) var(--motion-soft), border-color var(--motion-fast) var(--motion-soft), transform var(--motion-fast) var(--motion-soft);
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.ca-face .ca-primary { color: var(--ca-bg); background: var(--ca-text); border-color: var(--ca-text); font-weight: 600; }
+.ca-face .ca-primary { color: var(--ca-bg); background: var(--ca-text); border-color: var(--ca-text); }
 .ca-face button:not(.ca-primary, .ca-done):hover { background: var(--hover); }
 .ca-face .ca-done, .ca-code .ca-add { color: var(--ca-add); background: var(--ca-add-bg); }
 .ca-code .ca-meta { color: var(--ca-muted); }

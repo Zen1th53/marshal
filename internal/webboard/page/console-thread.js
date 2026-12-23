@@ -304,10 +304,23 @@ function createConsoleThread() {
   function clock() {
     const row = node("li", "ct-time");
     const content = document.createTextNode("");
-    const mark = node("i", "ct-mark");
-    mark.setAttribute("aria-hidden", "true");
-    row.append(mark, content);
-    return { row, mark, text() { return content.data; }, render(text) { write(content, text); }};
+    const mark = node("i", "ct-living"), run = node("span", "ct-run"), time = node("span", "ct-clock"), said = node("span", "ct-said");
+    // The same words for the eye: a turning ring, the clock, and a light that passes over the word.
+    const sweep = node("span", "ct-sweep"), light = node("span", "ct-light"), word = node("b", "");
+    word.textContent = "Working";
+    sweep.append(document.createTextNode("Working"));
+    light.append(word);
+    sweep.append(light);
+    run.append(node("i", "ct-spin"), time, node("i", "ct-rule"), sweep);
+    for (const drawn of [mark, run]) drawn.setAttribute("aria-hidden", "true");
+    said.append(content);
+    row.append(mark, run, said);
+    const clockText = document.createTextNode("");
+    time.append(clockText);
+    return { row, mark, text() { return content.data; }, render(text) {
+      write(content, text);
+      write(clockText, /^Working /.test(text) ? text.slice(8) : "");
+    }};
   }
 
   // The line where another provider went on with the conversation.

@@ -215,6 +215,7 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
     branch: branchText ? { name: repository.branch, dirty, added, removed, pull, text: branchText } : null,
     plan: account?.plan || sessionPlan || "",
     modeChange: workModeChange(frame),
+    autoLocked: frame?.top?.autoLocked || "",
     task: taskValid ? {
       done: tasks.done,
       total: tasks.total,
@@ -418,7 +419,7 @@ export function renderStatus(root, options) {
   dock.append(line, info);
   root.replaceChildren(dock, editor);
 
-  let preference, presets, callbacks, values, drag, ticked, prevSnapshot;
+  let quiet = [], preference, presets, callbacks, values, drag, ticked, prevSnapshot;
   let received, receivedAt; // when the frame of that time came
   let disclosed;
   const items = new Map();
@@ -470,7 +471,7 @@ export function renderStatus(root, options) {
     compact(false);
     line.dataset.bars = line.dataset.more = line.dataset.workers = "true";
     for (const el of items.values()) el.hidden = false;
-    shorten("full");
+    shorten(line.dataset.quiet === "true" ? "short" : "full");
     const turn = items.get("turn");
     if (turn) writeValue(turn, values.turn.text);
     const engine = items.get("engine");
@@ -528,6 +529,12 @@ export function renderStatus(root, options) {
         return;
       }
       for (const name of ["Auto", "Manual"]) el.append(node("span", name === val ? "cs-active" : "cs-other", name));
+      if (values.autoLocked) {
+        el.dataset.locked = "";
+        el.firstChild.append(svgIcon("cs-lock", "0 0 12 12", [["path", { d: "M2.5 5.5h7v5h-7zM4 5.500v-1.500a2 2 0 0 1 4 0v1.500", fill: "none", stroke: "currentColor", "stroke-width": "1.2", "stroke-linejoin": "round" }]]), node("i", "cs-soon", "Soon"));
+        return;
+      }
+      delete el.dataset.locked;
       const swap = node("span", "cs-swap", "⇄");
       swap.setAttribute("aria-hidden", "true");
       el.append(swap);
@@ -632,7 +639,7 @@ export function renderStatus(root, options) {
     el.onkeydown = dismissInfo;
     el.onclick = () => {
       const action = id === "engine" ? callbacks.engine :
-        id === "mode" ? values.modeChange === "open" && callbacks.mode : callbacks.details?.[id];
+        id === "mode" ? !values.autoLocked && values.modeChange === "open" && callbacks.mode : callbacks.details?.[id];
       if (!action) return show();
       hideInfo();
       if (action(el) === false) show();
@@ -706,18 +713,18 @@ export function renderStatus(root, options) {
       if (line.children[i] !== el) line.insertBefore(el, line.children[i]);
       if (id === "engine") menuHint(el);
       if (id === "mode") {
-        if (values.modeChange === "open" && callbacks.mode) el.setAttribute("aria-haspopup", "dialog");
+        if (!values.autoLocked && values.modeChange === "open" && callbacks.mode) el.setAttribute("aria-haspopup", "dialog");
         else el.removeAttribute("aria-haspopup");
       }
       const val = values[id];
-      const label = itemLabel(id, val, values.modeChange);
+      const label = id === "mode" && values.autoLocked ? val + ". " + values.autoLocked : itemLabel(id, val, values.modeChange);
       if (el.getAttribute("aria-label") !== label) {
         el.setAttribute("aria-label", label);
         if (disclosed === el) info.textContent = label;
       }
       // Compare display content, independent of frame and callback identity.
       // Labels can change alone, and fit chooses the reset form below.
-      const content = id === "engine" ? [val, Boolean(callbacks.engine)] :
+      const content = id === "mode" ? [val, values.autoLocked] : id === "engine" ? [val, Boolean(callbacks.engine)] :
         id === "ctx" ? val.pct : id === "tokens" ? val.text : id === "resets" ? [val.alone, val.beside] : val;
       const key = JSON.stringify(content);
       const previous = painted.get(el);
@@ -849,13 +856,17 @@ export function renderStatus(root, options) {
   }
 
   function paint() {
-    const ids = enabled(preference.layout);
+    // What the message box already says is not said twice, until the owner
+    // arranges the line.
+    const asked = enabled(preference.layout);
+    const ids = asked.filter(id => !quiet.includes(id));
+    line.dataset.quiet = String(ids.length < asked.length);
     paintLine(ids);
-    preview(current, ids);
+    preview(current, asked);
     custom.hidden = false;
     presets.forEach((preset, i) => {
       const active = enabled(preset.Layout);
-      const selected = active.join() === ids.join();
+      const selected = active.join() === asked.join();
       if (selected) custom.hidden = true;
       let card = cards.children[i];
       if (!card) {
@@ -891,7 +902,7 @@ export function renderStatus(root, options) {
 
   function update(next) {
     options = next;
-    ({ preference, presets, callbacks = {} } = next);
+    ({ preference, presets, callbacks = {}, quiet = [] } = next);
     const sameFrame = next.snapshot === prevSnapshot;
     if ("now" in next || "clock" in next || !sameFrame) ticked = undefined;
     prevSnapshot = next.snapshot;

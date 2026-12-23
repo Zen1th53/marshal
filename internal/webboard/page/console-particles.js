@@ -150,7 +150,7 @@
       X = l + 0.55 * cos(fold) * w;
       Y = c + w * y;
       Z = cos(fold);
-      B = 0.6 + 0.2 * Z + 0.34 * pow(1.0 - w * 4.6, 4.0) + 0.3 * pow(abs(sin(fold)), 12.0);
+      B = 0.48 + 0.2 * Z + 0.4 * pow(1.0 - w * 4.6, 4.0) + 0.3 * pow(abs(sin(fold)), 12.0);
     },
     // Taut strings between moving knots, with bright beads racing along them.
     threads(l, v, k, K, s, T, F, q) {
@@ -221,8 +221,8 @@
       c, light, power,
       // Everything here is a number that moves softly to its new value.
       to: [
-        (.12 + .88 * pow(power, 1.3)) * act.points,      // 0 share of the points
-        (.74 + .26 * power) * act.bright,                   // 1 brightness
+        (.1 + .9 * pow(power, 1.5)) * act.points,      // 0 share of the points
+        (.7 + .42 * power) * act.bright,                   // 1 brightness
         c.speed * (.35 + .9 * power) * act.speed,         // 2 speed
         (.66 + .34 * power) * act.reach,                  // 3 how far it spreads
         act.gather, act.dust, act.breath,                 // 4 5 6
@@ -264,8 +264,8 @@
   }
 
   const AMOUNT = {silk: 1.6, threads: .95, braid: 1, lattice: .9, drift: .6};
-  const SHINE = {silk: 1.2, threads: 1.65, braid: 1.3, lattice: 1.6, drift: 1.9};
-  const TIGHT = {silk: .5, threads: .34, braid: .85, lattice: .5, drift: .62};   // how much of the shape a small square shows
+  const SHINE = {silk: 1.2, threads: 1.65, braid: 1.65, lattice: 1.6, drift: 1.9};
+  const TIGHT = {silk: .62, threads: .34, braid: 1.15, lattice: .5, drift: .62};   // how much of the shape a small square shows
 
   // How the drawing lies in its box, in units of the box's height.
   function layout(kind, w, h, dpr) {
@@ -273,6 +273,7 @@
     let stretch = aspect > 1.6 ? pow(aspect / 1.6, .42) : 1;
     // A square or a large field shows the ribbons rising; a strip has them lying.
     let angle = -.52 * (1 - wide), scale = h * (aspect < .8 ? max(aspect / .8, .6) : 1);
+    scale *= 1 + .25 * wide;
     if (small) { stretch = TIGHT[kind] || 1; scale *= 1.04; }
     let length = (w * abs(cos(angle)) + h * abs(sin(angle))) / (scale * stretch) + (small ? .1 : .5);
     const area = w * h, count = min(MOST, 3.6 * pow(area, .86) * AMOUNT[kind] * (1 + 1.6 * exp(-area / 9000 / dpr)));
@@ -308,7 +309,8 @@ void main() {
   vec2 bell = (r.xy - 0.5) * 8.0;
   float far = pow(r.z, 9.0);
   Y *= d[3] * (1.0 + 0.05 * d[6] * sin(T * 1.4)) * (1.0 - 0.35 * d[4]);
-  Y = 0.43 * tanh(Y / 0.43);   // near the border it bends back instead of being cut
+  float most = 0.44 * box.y / lay.z;
+  Y = most * tanh(Y / most);   // near the border it bends back instead of being cut
   vec2 at = vec2(X * lay.x, Y) + bell * (0.0022 + 0.05 * far * d[5] + 0.012 * max(0.0, d[5] - 1.0));
   float c = cos(lay.y), n = sin(lay.y);
   at = vec2(at.x * c - at.y * n, at.x * n + at.y * c) * lay.z;
@@ -326,11 +328,11 @@ void main() {
   vec3 body = mix(vec3(d[7], d[8], d[9]), vec3(d[13], d[14], d[15]), other);
   vec3 tone = mix(body, mix(vec3(d[10], d[11], d[12]), body, other * 0.8), smoothstep(0.55, 1.35, b));
   size = max(1.0, dpr * (0.56 + 0.26 * smoothstep(0.7, 1.4, b) + 0.4 * step(0.992, r.w)));
-  // One point in seventy is a wide, faint one: together they are the light around a ribbon.
-  float halo = light < 0.5 ? step(0.986, fract(r.w * 61.0)) : 0.0;
+  // One point in fifty is a wide, faint one: together they are the light around a ribbon.
+  float halo = light < 0.5 ? step(0.98, fract(r.w * 61.0)) : 0.0;
   alpha *= gain * d[1] * (0.2 + 0.62 * b) * (1.0 - 0.35 * far);
-  ink = light > 0.5 ? vec4(tone, 1.0) * min(1.0, alpha * 0.95) : vec4(tone, 0.7) * min(1.0, alpha) * mix(1.0, 0.14, halo);
-  size = mix(size, min(9.0 * dpr, box.y * 0.3), halo);
+  ink = light > 0.5 ? vec4(tone, 1.0) * min(1.0, alpha * 1.5) : vec4(tone, 0.7) * min(1.0, alpha) * mix(1.0, 0.05, halo);
+  size = mix(size, min(11.0 * dpr, box.y * 0.3), halo);
   gl_PointSize = size + 1.0;
   gl_Position = vec4(at.x / box.x * 2.0, -at.y / box.y * 2.0, 0.0, 1.0);
 }`;
@@ -442,7 +444,7 @@ void main() {
     out.fill(0);
     for (const layer of item.layers) {
       const d = layer.now, c = layer.c, move = MOTIONS[c.kind], K = linesIn(item, c), lay = item.lay[c.kind], full = lay.count;
-      const total = min(full, api.plainMost), many = min(1, d[0]) * total, gain = lay.gain * sqrt(full / total) * 1.3;
+      const total = min(full, api.plainMost), many = min(1, d[0]) * total, gain = lay.gain * sqrt(full / total) * (layer.light ? 1.9 : 1.3);
       const co = cos(lay.angle), si = sin(lay.angle), soft = min(.16, 26 * dpr / w);
       for (let i = 0; i < many; i++) {
         const o = i * 8, U = 1 / 65535, k = floor(data[o + 2] * U * K * .99999), rz = data[o + 6] * U, far = pow(rz, 9);
@@ -450,7 +452,7 @@ void main() {
         move((a - .5) * lay.length, (data[o + 1] * U * 2 - 1) * (1 - d[4] * .75), k, K, data[o + 3] * U, layer.T, layer.F, c.seed);
         const wide = .0022 + .05 * far * d[5] + .012 * max(0, d[5] - 1);
         const x = X * lay.stretch + (data[o + 4] * U - .5) * 8 * wide;
-        const y = .43 * Math.tanh(Y * d[3] * (1 + .05 * d[6] * sin(layer.T * 1.4)) * (1 - .35 * d[4]) / .43) + (data[o + 5] * U - .5) * 8 * wide;
+        const most = .44 * h / lay.scale, y = most * Math.tanh(Y * d[3] * (1 + .05 * d[6] * sin(layer.T * 1.4)) * (1 - .35 * d[4]) / most) + (data[o + 5] * U - .5) * 8 * wide;
         const px = floor((x * co - y * si) * lay.scale + w / 2), py = floor((x * si + y * co) * lay.scale + h / 2);
         if (px < 0 || py < 0 || px >= w || py >= h) continue;
         if (d[16] <= 1.5 && (d[16] - px / w) / soft < rz * rz * 1.6) continue;
@@ -642,102 +644,4 @@ void main() {
     get quality() { return quality; },
     get clockRuns() { return !!ticking; },
     get usesGL() { return !!gl; }};
-})(globalThis);
-
-// The control of the thinking level: the model's particles fill the chosen part.
-// Same contract as thinkingBar(options, choose) in console-provider.js, plus look().
-//   const c = MarshalLevelControl(() => list, option => ...);
-//   c.look({model, provider, theme, activity}); c.update(list, currentIndex, usable);
-(function (root) {
-  "use strict";
-  root.MarshalLevelControl = function (options, choose) {
-    const make = (tag, cls) => { const el = document.createElement(tag); el.className = cls; return el; };
-    const element = make("div", "pl"), room = make("div", "pl-room"), stops = make("div", "pl-stops"), word = make("span", "pl-word");
-    let count = 0, at = -1, held = null, usable = false, timer = null, model = {}, particles = null;
-    element.setAttribute("role", "slider");
-    element.setAttribute("aria-label", "Thinking level");
-    element.setAttribute("aria-valuemin", "1");
-    element.setAttribute("data-choice", "level");
-    element.tabIndex = 0;
-    element.append(room, stops, word);
-
-    // The name always stands behind the particles' end, so the last stop leaves room for it
-    // (.pl-room ends 68px before the right edge).
-    const place = i => (i + 1) / count * (1 - 68 / Math.max(200, element.clientWidth || 280));
-    function draw() {
-      const now = held ?? at, o = options()[now], text = o ? o.name || o.id : "not known", end = o ? place(now) : 0;
-      word.textContent = text;
-      word.style.left = `calc(${100 * end}% + 9px)`;
-      const width = element.clientWidth || 280, covered = end + (word.offsetWidth + 16) / width;
-      [...stops.children].forEach((stop, i) => {
-        stop.style.left = 100 * place(i) + "%";
-        stop.hidden = place(i) <= covered;
-      });
-      element.setAttribute("aria-valuenow", String(now + 1));
-      element.setAttribute("aria-valuetext", text);
-      const look = {...model, level: o ? (o.id in root.MarshalCharacters.LEVELS ? o.id : {index: now, count}) : undefined, fill: o ? (now + 1) / count : 0};
-      if (particles) particles.set(look); else particles = root.MarshalParticles.create(room, look);
-    }
-    function update(list, current, can) {
-      usable = can;
-      if (list.length !== count) {
-        count = list.length;
-        element.setAttribute("aria-valuemax", String(count));
-        stops.replaceChildren(...list.map(() => make("i", "")));
-      }
-      element.setAttribute("aria-disabled", String(!can));
-      at = current;
-      draw();
-    }
-    function pick() {
-      clearTimeout(timer);
-      timer = null;
-      const o = options()[held], same = held === at;
-      if (o && !same) at = held;
-      held = null;
-      if (o && !same) choose(o);
-      draw();
-    }
-    function near(e) {
-      const box = element.getBoundingClientRect(), x = (e.clientX - box.left) / box.width;
-      let best = 0;
-      for (let i = 1; i < count; i++) if (Math.abs(place(i) - x) < Math.abs(place(best) - x)) best = i;
-      return best;
-    }
-    element.addEventListener("pointerdown", e => {
-      if (!usable || e.button) return;
-      clearTimeout(timer);
-      timer = null;
-      element.setPointerCapture?.(e.pointerId);
-      held = near(e);
-      draw();
-    });
-    element.addEventListener("pointermove", e => {
-      if (held === null || timer || !element.hasPointerCapture?.(e.pointerId)) return;
-      const next = near(e);
-      if (next !== held) { held = next; draw(); }
-    });
-    element.addEventListener("pointerup", () => { if (held !== null && !timer) pick(); });
-    element.addEventListener("pointercancel", () => { held = null; draw(); });
-    // The keys move it at once. The choice goes out when they rest.
-    element.addEventListener("keydown", e => {
-      if (!usable || e.altKey || e.ctrlKey || e.metaKey) return;
-      const now = held ?? at;
-      const to = {ArrowRight: now + 1, ArrowUp: now + 1, ArrowLeft: now - 1, ArrowDown: now - 1, Home: 0, End: count - 1}[e.key];
-      if (e.key === "Enter" && held !== null) pick();
-      if (to === undefined) return;
-      e.preventDefault();
-      held = Math.max(0, Math.min(count - 1, to));
-      draw();
-      clearTimeout(timer);
-      timer = setTimeout(pick, 500);
-    });
-    const settle = () => { if (timer) pick(); };
-    element.addEventListener("blur", settle);
-    const sized = root.ResizeObserver && new ResizeObserver(() => { if (count) draw(); });
-    sized?.observe(element);
-    return {element, update, settle,
-      look(next) { model = next; if (count) draw(); },
-      destroy() { settle(); sized?.disconnect(); particles?.destroy(); particles = null; }};
-  };
 })(globalThis);

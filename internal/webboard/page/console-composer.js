@@ -179,14 +179,12 @@ function createConsoleComposer() {
   function prompt() {
     const label = state.mode === "auto" ? "Add a note for Marshal" : "Message Marshal";
     input.setAttribute("aria-label", label);
-    const wide = typeof window !== "undefined" && window.innerWidth >= 640;
-    input.placeholder = wide && state.mode === "manual" && state.functions ?
-      label + (state.buildTask ? ", or /marshal build " + state.buildTask : ", or / for commands") : label;
+    input.placeholder = label;
   }
   function fit() {
     prompt();
     input.style.height = "auto";
-    input.style.height = Math.min(160, Math.max(44, input.scrollHeight)) + "px";
+    input.style.height = Math.min(142, Math.max(46, input.scrollHeight)) + "px";
   }
   function controls() {
     const stop = stopping();
