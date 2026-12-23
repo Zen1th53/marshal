@@ -149,6 +149,9 @@ func (w *Workspace) attentionFailure(kind string, err error) {
 	// A tool that is not installed is not a failure: the note says how to get it.
 	var missing *app.MissingNotifierError
 	if errors.As(err, &missing) {
+		if headlessDisplay() || v2Getenv("SSH_CONNECTION") != "" {
+			return // no tool could show a notice where the owner is
+		}
 		w.addNote(missing.Error(), false)
 	} else {
 		w.addNote(fmt.Sprintf("Notification %s failed: %v", kind, err), true)
