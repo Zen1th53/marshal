@@ -25181,8 +25181,8 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "a67d5a09a0074cf94919a38db0198924b1d94ce2ef0e90a8062717cbe42ca544",
-      "bytes": 80949
+      "sha256": "ac9c4d33984eea0334537ae94c4c9769d7da6077cefb8aa41db07a60b8f26740",
+      "bytes": 81029
     },
     {
       "path": "internal/webboard/page/app.js",
@@ -25211,8 +25211,8 @@
     },
     {
       "path": "internal/webboard/page/console-attention.css",
-      "sha256": "e48e6ec4147a0b8cfb176f1dd805dfa4a46f6143472a38c5d078b21679fb719e",
-      "bytes": 6637
+      "sha256": "e46811264ab6a0e05b4868c483eb37db97ea76dd91ff81d86b6fcd870b716c06",
+      "bytes": 8025
     },
     {
       "path": "internal/webboard/page/console-attention.js",
@@ -25236,8 +25236,8 @@
     },
     {
       "path": "internal/webboard/page/console-composer.css",
-      "sha256": "3e75750be781a91e8243745580506f5ca29f8774069810a15f97b497352048c8",
-      "bytes": 8526
+      "sha256": "7757f2d675efa444cade1ede8d70fcd54a4477c38c6e1e016ba36c75ded55720",
+      "bytes": 8711
     },
     {
       "path": "internal/webboard/page/console-composer.js",
@@ -25416,8 +25416,8 @@
     },
     {
       "path": "internal/webboard/page/console-thread.css",
-      "sha256": "5108df85116a1dac1e0ebc938e7320938054f96199b680fc16a9f35e4d53b50f",
-      "bytes": 8953
+      "sha256": "a43ce960a6f1b2ef7e248b9aeec967a232b21efa1211bdbffbea8d205cfa572e",
+      "bytes": 9068
     },
     {
       "path": "internal/webboard/page/console-thread.js",
