@@ -24951,8 +24951,8 @@
     },
     {
       "path": "internal/tui/web_engine_model.go",
-      "sha256": "6a8bad9954a002f035525565f81409af05712815495cfa1ade8b2270d67dc0b1",
-      "bytes": 7194
+      "sha256": "db7e77fd5ede1a96e42e0d1d547d7d6507e5504199931e10dbc60a21269322a1",
+      "bytes": 7154
     },
     {
       "path": "internal/tui/web_engines.go",
@@ -24991,8 +24991,8 @@
     },
     {
       "path": "internal/tui/web_repair_test.go",
-      "sha256": "a786561b129dd9a19ed075c1665841da82920d24cb47e6181cb1fa5bb352000d",
-      "bytes": 5189
+      "sha256": "4fa63a4df6daadb63d0969def385c38a8dad6d969050872dfad11b0101e59aaf",
+      "bytes": 5307
     },
     {
       "path": "internal/tui/web_sessions.go",
@@ -25111,8 +25111,8 @@
     },
     {
       "path": "internal/tui/webboard_details.go",
-      "sha256": "3f1909c32ac601778d4d65d828cc75c1c197c172820e7bfe17b2e4bf5a1c8a44",
-      "bytes": 10687
+      "sha256": "2d4d8e9c9947d80088c7b34ec3539ac007dc48a7c0aa015862934db923a5ff61",
+      "bytes": 10702
     },
     {
       "path": "internal/tui/webboard_first_use.go",
