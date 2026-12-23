@@ -28,7 +28,8 @@ func TestManualMergeThatEndedEarlyGivesTheHandInBack(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			inTheWay := filepath.Join(m.service.Worktrees, integrationTaskID(m.runID, run))
+			// Git cannot make the run's branch: the merge breaks after its journal.
+			lock := filepath.Join(m.r.ProjectRoot(), ".git", "refs", "heads", integrationBranch(m.runID, run)+".lock")
 			if crash {
 				var saved marshal.Run
 				m.service.lifecycleBoundary = func(kind, boundary string) error {
@@ -54,16 +55,25 @@ func TestManualMergeThatEndedEarlyGivesTheHandInBack(t *testing.T) {
 					t.Fatal(err)
 				}
 			} else {
-				if err := os.MkdirAll(inTheWay, 0o700); err != nil {
+				if err := os.MkdirAll(filepath.Dir(lock), 0o755); err != nil {
 					t.Fatal(err)
 				}
-				if err := os.WriteFile(filepath.Join(inTheWay, "keep"), []byte("x"), 0o600); err != nil {
+				if err := os.WriteFile(lock, nil, 0o600); err != nil {
 					t.Fatal(err)
+				}
+				journaled := false
+				m.service.lifecycleBoundary = func(kind, boundary string) error {
+					journaled = journaled || kind == "merge" && boundary == "intent"
+					return nil
 				}
 				if reply, err := m.stage("merge", first); err == nil {
 					t.Fatalf("the merge did not fail: %q", reply)
 				}
-				if err := os.RemoveAll(inTheWay); err != nil {
+				m.service.lifecycleBoundary = nil
+				if !journaled {
+					t.Fatal("the merge failed before its journal")
+				}
+				if err := os.Remove(lock); err != nil {
 					t.Fatal(err)
 				}
 			}
