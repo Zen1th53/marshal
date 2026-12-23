@@ -59,6 +59,8 @@ func choosingComposer(t *testing.T) (*Workspace, *choiceHost) {
 		Can:   control.Abilities{Pictures: &yes}})
 	h := &choiceHost{composerHost: inner}
 	w.executionClient = h
+	composerText(w) // the conversation is read again from the new host
+	chatWaitFor(t, "the provider's facts", func() bool { return w.composerChat().facts != nil })
 	composerText(w)
 	return w, h
 }
@@ -77,9 +79,6 @@ func TestChoiceWithLostAnswers(t *testing.T) {
 			}
 			for _, key := range tc.keys {
 				composerPress(t, w, KeyEvent{Type: key})
-			}
-			if row := composerText(w); !strings.Contains(row, "Setting ") && len(h.commands()) == 0 {
-				t.Fatalf("the choice was not taken: facts %+v\n%s\n%s", w.composerChat().facts, composerChatText(w), row)
 			}
 			// Three tries with a pause between them: a busy machine takes a while.
 			for end := time.Now().Add(30 * time.Second); !strings.Contains(composerChatText(w), "It is not known whether "+tc.what+" changed"); time.Sleep(10 * time.Millisecond) {

@@ -16,6 +16,7 @@ func proposedRaise(t *testing.T, w *Workspace) string {
 	if err != nil {
 		t.Fatal(err)
 	}
+	p.who, p.occurrence = "Marshal", "runtime:raise-1"
 	w.startPermissionQueue()
 	w.enqueueValidatedMarshalProposal(p)
 	object := "/marshal settings rework-limit 3"

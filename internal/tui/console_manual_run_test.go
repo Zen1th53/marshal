@@ -72,7 +72,7 @@ func TestManualStepsFromTheConsole(t *testing.T) {
 		state                       marshal.TaskState
 	}{
 		{"build result", "build", "result", "result is built", marshal.HandedIn},
-		{"review result", "review", "review", "eview", marshal.HandedIn},
+		{"review result", "review", "Review passed: result is accepted.", "result is accepted", marshal.Accepted},
 		{"return result too short", "", "result", "returned", marshal.Returned},
 		{"build result", "build", "result", "result is built", marshal.HandedIn},
 		{"merge result", "merge", "Your check passed again at merge.", "elivered", marshal.Merged},
@@ -85,7 +85,8 @@ func TestManualStepsFromTheConsole(t *testing.T) {
 		statusPress(t, w, "\r")
 		finished := func() bool {
 			run, err := w.store.GetMarshalRun(t.Context(), w.runtime.ProjectID(), runID)
-			if err != nil || len(run.Value.Tasks) != 1 || run.Value.Tasks[0].State != step.state || w.outputSeq.Load() == before {
+			if err != nil || len(run.Value.Tasks) != 1 || run.Value.Tasks[0].State != step.state || w.outputSeq.Load() == before ||
+				!strings.Contains(strings.ToLower(w.GetUIState().LastOutput), strings.ToLower(step.says)) {
 				return false
 			}
 			if step.stage == "" {
@@ -113,16 +114,13 @@ func TestManualStepsFromTheConsole(t *testing.T) {
 		if step.stage != "" {
 			found := false
 			for _, a := range all {
-				found = found || a.Stage == step.stage && a.TaskID == "result" && a.Outcome == "completed"
+				found = found || a.Stage == step.stage && a.TaskID == "result" && (a.Outcome == "completed" || a.Outcome == "review accepted")
 			}
 			if !found {
 				t.Errorf("%s has no completed attempt on record: %+v", step.command, all)
 			}
 		}
 		attempts = len(all)
-		if said := w.GetUIState().LastOutput; !strings.Contains(strings.ToLower(said), strings.ToLower(step.says)) {
-			t.Errorf("%s answered %q", step.command, said)
-		}
 		var screen string
 		for end := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
 			select {
