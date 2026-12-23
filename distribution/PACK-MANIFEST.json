@@ -3545,6 +3545,11 @@
       "bytes": 1664
     },
     {
+      "path": "internal/app/host_start_notices_test.go",
+      "sha256": "6e4a7391999a9a081d54e906e3bb181f71fcde84013918aaa91568b7a574a2bf",
+      "bytes": 1178
+    },
+    {
       "path": "internal/app/host_start_order_test.go",
       "sha256": "0b6d7fce6918b7bd1d24b24a3ece33cf5430fa0ffe679bef6fe753840e4fda07",
       "bytes": 2176
@@ -7435,6 +7440,11 @@
       "bytes": 2711
     },
     {
+      "path": "internal/app/worker_long_reply_test.go",
+      "sha256": "376cd19f2d4ad154f6b5ce68770d287f2d97d09330aaf8299a2b716b01f90978",
+      "bytes": 1055
+    },
+    {
       "path": "internal/app/worker_mcp_agy_extreme_linux_test.go",
       "sha256": "32b87f9a2be821eb3975c9ead95732dfe4d35934c046f8b0cebd74c1fc0889e9",
       "bytes": 8544
@@ -10455,6 +10465,11 @@
       "bytes": 2126
     },
     {
+      "path": "internal/doctor/settings_choices_count_test.go",
+      "sha256": "f3e83f6b62eebf39835e5feb8dca589cee23b601cef9e18ca4677fed8c2b871c",
+      "bytes": 1872
+    },
+    {
       "path": "internal/doctor/settings_row_test.go",
       "sha256": "ec2309c205c06d77a56a2c09625e4d0fb837421116dbb49a23ffcd8a75e4231d",
       "bytes": 3533
@@ -12563,6 +12578,11 @@
       "path": "internal/marshal/marshal_chat_choice.go",
       "sha256": "5a736abacd638e423344c8ddb87b8a74125412f1be54a8b3f6698e597a3bcf7a",
       "bytes": 1888
+    },
+    {
+      "path": "internal/marshal/merge_acceptance_test.go",
+      "sha256": "e4dd0531d57e338b25bd4a6f5bc58b33ad6b8f3b91e2aa8643324cdd22027608",
+      "bytes": 1413
     },
     {
       "path": "internal/marshal/operator_folder.go",
@@ -16620,6 +16640,11 @@
       "bytes": 2896
     },
     {
+      "path": "internal/store/merge_acceptance_undone_test.go",
+      "sha256": "99fc62012cdedc882637f7ad5316a77e455568d8feb6a3050709a4402eff801d",
+      "bytes": 2267
+    },
+    {
       "path": "internal/store/mergequeue_persistence_a02_test.go",
       "sha256": "63af512a53f27af579a22f611ea8a4567d70b3969c6f75074a5a8d4e2a71d123",
       "bytes": 236
@@ -18153,6 +18178,11 @@
       "path": "internal/tui/board/console/list_panel.go",
       "sha256": "fa7a8adcf78195d58a0b3c8f0e7df464ecaa3b269997a65913d903abd409c2a9",
       "bytes": 5617
+    },
+    {
+      "path": "internal/tui/board/console/machine_warning_ascii_test.go",
+      "sha256": "29fa8f3b5864310fde152931893f0b6e133f7d39eb477cf0243d8a2e58800a8f",
+      "bytes": 933
     },
     {
       "path": "internal/tui/board/console/one_count_test.go",
@@ -21240,6 +21270,11 @@
       "bytes": 2142
     },
     {
+      "path": "internal/tui/marshal_failed_builds_order_test.go",
+      "sha256": "b1598c7a58253423d53f677d435ef3d11248d709aacb4bc73ac40978fbfa588d",
+      "bytes": 2375
+    },
+    {
       "path": "internal/tui/marshal_failed_builds_test.go",
       "sha256": "d9faea3ee1d43c70ecbf11e2bdf570dc367b917a25b872a4754d9dbdf37d88d5",
       "bytes": 1969
@@ -22115,6 +22150,11 @@
       "bytes": 1831
     },
     {
+      "path": "internal/tui/owner_line_rules_test.go",
+      "sha256": "2531e6eecfa2258497a04d1614fed6d9ef5bbd3782d41656bfb9c78d29c1f73c",
+      "bytes": 10287
+    },
+    {
       "path": "internal/tui/owner_only_links_test.go",
       "sha256": "c491f40f5f75dce2c47669957e52bce9e18ddf6742dd10fea3939f0d018b8d98",
       "bytes": 2681
@@ -22123,6 +22163,11 @@
       "path": "internal/tui/owner_sees_self_approval_extreme_test.go",
       "sha256": "eddac7936b0b192252213639c1139158651e85956349265aa3e2fb4bcbd7ceda",
       "bytes": 2478
+    },
+    {
+      "path": "internal/tui/owner_waits_kinds_test.go",
+      "sha256": "ce5785e2648ae25cff5ab5bde8e2476fb4dfe175b2792e4f711fdaef8becee7c",
+      "bytes": 2468
     },
     {
       "path": "internal/tui/owner_words.go",
@@ -22148,6 +22193,11 @@
       "path": "internal/tui/p70_review_ready_test.go",
       "sha256": "741fb177b2ca62696d22b406a64733647ffd40af6b98c256b81df61aa4a2dc93",
       "bytes": 611
+    },
+    {
+      "path": "internal/tui/page_up_in_type_test.go",
+      "sha256": "4e7135f76d520d957715eb4a0c22b8d8f26a47cfd658d65b9061e1c3730349e6",
+      "bytes": 1780
     },
     {
       "path": "internal/tui/palette.go",
