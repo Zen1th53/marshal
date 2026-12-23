@@ -747,6 +747,10 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 	if e.Kind == chattransport.EventExit && e.IsError {
 		w.setChatFailure("The Marshal chat stopped: " + e.Text + ".")
 	}
+	if e.Kind == chattransport.EventResult && !e.IsError {
+		// The provider answers again: the conversation went on after the stop.
+		w.chatWentOn()
+	}
 	if e.Kind == chattransport.EventText {
 		w.noteMarshalText(e.Text, now) // the Web Board's "The Marshal says"
 	}
