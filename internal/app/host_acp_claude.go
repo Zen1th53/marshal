@@ -51,6 +51,10 @@ func claudeOverACP(l HostLaunch) (bridgedLaunch, error) {
 	if l.Role != HostRoleSession {
 		return bridgedLaunch{}, errors.New("the Marshal's own chat with Claude Code does not use the ACP adapter")
 	}
+	if l.Binary == "" {
+		// Without its name the adapter would use a Claude Code of its own.
+		return bridgedLaunch{}, errors.New("the installed Claude Code was not found")
+	}
 	if len(l.Settings) > 0 {
 		return bridgedLaunch{}, notCarried("the launch setting " + chattransport.OneLine(l.Settings[0], 80))
 	}

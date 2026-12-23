@@ -1,9 +1,13 @@
 package app
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -25,7 +29,38 @@ type claudeBench struct {
 	agent  *acptest.Runner
 	direct *sessiontest.Provider
 	server string // the name of Marshal's tools in the launch
+
+	signedOut bool // the adapter opens a session and reports that nobody is signed in
+	env       []string
 }
+
+// Start is the runner of the stand-in, which also keeps the environment.
+func (b *claudeBench) Start(ctx context.Context, binary, dir string, args, env []string) (chattransport.Process, error) {
+	b.env = slices.Clone(env)
+	p, err := b.agent.Start(ctx, binary, dir, args, env)
+	if err != nil || !b.signedOut {
+		return p, err
+	}
+	in, out := io.Pipe()
+	go func() {
+		for lines := bufio.NewScanner(p.Stdout()); lines.Scan(); {
+			_, _ = io.WriteString(out, strings.Replace(lines.Text(), `"state":"authenticated"`, `"state":"unauthenticated"`, 1)+"\n")
+		}
+		_ = out.Close()
+	}()
+	return signedOutProcess{p, in}, nil
+}
+
+func (b *claudeBench) Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
+	return b.agent.Output(ctx, binary, args...)
+}
+
+type signedOutProcess struct {
+	chattransport.Process
+	out io.Reader
+}
+
+func (p signedOutProcess) Stdout() io.Reader { return p.out }
 
 type standInAdapters struct{}
 
@@ -66,7 +101,7 @@ func newClaudeBench(t *testing.T, scenario string, chosen func() (on, set bool))
 		}
 		if open := made.Open; open != nil {
 			made.Open = func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-				o.Runner = b.agent
+				o.Runner = b
 				return open(o)
 			}
 		}
@@ -448,14 +483,51 @@ func TestClaudeLimitWithoutATimeOverACP(t *testing.T) {
 // Without a sign-in the owner has to sign in. Marshal's own connection is no way
 // round it.
 func TestClaudeSignedOutOverACP(t *testing.T) {
-	b := newClaudeBench(t, "signed-out", switchedOn)
-	b.next("plain")
-	l := HostLaunch{ID: "own", Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude"}
-	if _, err := b.host.Sessions().Launch(t.Context(), l); !errors.Is(err, acp.ErrSignIn) || len(b.direct.Launches()) != 0 {
-		t.Errorf("%v; Marshal's own connection started %d times", err, len(b.direct.Launches()))
+	for name, scenario := range map[string]string{"no session": "signed-out", "a session that answers nothing": "plain"} {
+		t.Run(name, func(t *testing.T) {
+			b := newClaudeBench(t, scenario, switchedOn)
+			b.next("plain")
+			b.signedOut = scenario == "plain"
+			b.staysSignedOut()
+			b.signedOut = false
+			b.next("plain")
+			if got := b.chat(HostLaunch{}).State().Conversation.Connection; got != "ACP 0.119.2" {
+				t.Errorf("after the sign-in: %q", got)
+			}
+		})
 	}
-	if got := b.chat(HostLaunch{}).State().Conversation.Connection; got != "ACP 0.119.2" {
-		t.Errorf("after the sign-in: %q", got)
+}
+
+func (b *claudeBench) staysSignedOut() {
+	b.t.Helper()
+	l := HostLaunch{ID: "own", Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude"}
+	if _, err := b.host.Sessions().Launch(b.t.Context(), l); !errors.Is(err, acp.ErrSignIn) || len(b.direct.Launches()) != 0 {
+		b.t.Errorf("%v; Marshal's own connection started %d times", err, len(b.direct.Launches()))
+	}
+}
+
+// A conversation that is opened with a click names no program and no
+// environment. The adapter still gets the installed Claude Code, and all that
+// Claude Code needs to find its sign-in.
+func TestClaudeOverACPFromAClick(t *testing.T) {
+	b := newClaudeBench(t, "plain", switchedOn)
+	bin := t.TempDir()
+	program := filepath.Join(bin, "claude")
+	if err := os.WriteFile(program, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	path := bin + string(os.PathListSeparator) + os.Getenv("PATH")
+	t.Setenv("PATH", path)
+	if _, err := b.host.Sessions().Launch(t.Context(), HostLaunch{ID: "own", Role: HostRoleSession, Provider: "claude"}); err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"HOME=" + os.Getenv("HOME"), "PATH=" + path, "CLAUDE_CODE_EXECUTABLE=" + program} {
+		if !slices.Contains(b.env, want) {
+			t.Errorf("the adapter does not get %s", want)
+		}
+	}
+	if _, err := claudeOverACP(HostLaunch{Role: HostRoleSession}); err == nil {
+		t.Error("without a program the adapter would use one of its own")
 	}
 }
 
