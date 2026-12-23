@@ -1,0 +1,128 @@
+/* The sections of the Console. Colours, radius and curves are the shell's. */
+#console-shell { --sections-w:0px; }
+#console-shell[data-sections="open"] { --sections-w:212px; }
+#console-shell[data-sections="folded"] { --sections-w:60px; }
+#console-shell[data-sections] { padding-left:var(--sections-w); }
+/* The rail holds what this row held, and the mark of the row. */
+#console-shell[data-sections] #console-views, #console-shell[data-sections] #console-advanced:not([hidden]),
+#console-shell[data-sections] .console-status-row > .console-mark { display:none; }
+
+#console-nav { font:14px/1.3 var(--sans); }
+#console-shell #console-nav button {
+  min-width:0; margin:0; padding:0; border:0; background:none; color:var(--muted); font:inherit; text-align:left; cursor:pointer;
+}
+#console-nav svg { display:block; width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:1.5; stroke-linecap:round; stroke-linejoin:round; }
+#console-nav .cn-icon { flex:none; display:grid; place-items:center; width:20px; height:20px; }
+
+#console-nav:not([data-mode="sheet"]) .cn-body {
+  position:absolute; z-index:6; inset:0 auto 0 0; width:var(--sections-w); box-sizing:border-box;
+  display:flex; flex-direction:column; border-right:1px solid var(--line);
+  background:linear-gradient(color-mix(in oklab,var(--panel) 72%,var(--bg)),var(--bg) 60%);
+}
+#console-nav .cn-head { flex:none; display:flex; align-items:center; gap:10px; height:56px; padding:0 8px 0 20px; }
+#console-nav .cn-logo {
+  flex:none; width:16px; height:13px; background:var(--text);
+  clip-path:polygon(0 100%,0 0,12% 0,50% 49%,88% 0,100% 0,100% 100%,86% 100%,86% 27%,50% 74%,14% 27%,14% 100%);
+}
+#console-nav .cn-project { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--text); font-weight:600; letter-spacing:-.01em; }
+#console-shell #console-nav .cn-fold { flex:none; display:grid; place-items:center; width:32px; height:32px; min-height:0; border-radius:var(--radius); opacity:.55; }
+#console-shell #console-nav .cn-fold:is(:hover,:focus-visible) { opacity:1; background:color-mix(in oklab,var(--text) 7%,transparent); }
+
+#console-nav .cn-list { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; padding:4px 10px 10px; overflow:hidden auto; scrollbar-width:none; }
+#console-nav .cn-list > .cn-item { flex:none; }
+#console-nav .cn-group { flex:none; display:flex; flex-direction:column; margin-top:14px; }
+#console-nav .cn-end { margin-top:auto; padding-top:14px; }
+#console-nav .cn-label { margin:0 0 4px; padding-left:10px; color:var(--muted); font:500 11.5px/1.6 var(--sans); opacity:.8; }
+#console-shell #console-nav .cn-item {
+  position:relative; display:flex; align-items:center; gap:11px; width:100%; height:36px; min-height:0; padding:0 10px; border-radius:var(--radius);
+}
+#console-shell #console-nav .cn-item:not([aria-current]):hover { color:var(--text); background:color-mix(in oklab,var(--text) 5%,transparent); }
+#console-shell #console-nav .cn-item[aria-current] { color:var(--text); }
+#console-nav .cn-item[aria-current] .cn-icon { color:var(--accent); }
+#console-shell #console-nav .cn-item[aria-disabled] { opacity:.4; cursor:default; }
+#console-shell #console-nav .cn-item[aria-disabled]:hover { background:none; }
+#console-nav .cn-item .cn-name { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#console-nav .cn-note { flex:none; color:var(--muted); font:12px var(--mono); font-variant-numeric:tabular-nums; }
+#console-nav .cn-note:empty:not(.cn-point) { display:none; }
+#console-nav .cn-needs, #console-nav .cn-warn { color:var(--warn); }
+#console-nav :is(.cn-point,.cn-dot):not([hidden]) { width:7px; height:7px; border-radius:50%; background:var(--warn); }
+#console-nav :is(.cn-glow,.cn-bar) { position:absolute; top:0; left:0; pointer-events:none; }
+#console-nav .cn-glow { border-radius:var(--radius); background:color-mix(in oklab,var(--accent) 11%,transparent); }
+#console-nav .cn-bar { width:2px; border-radius:2px; background:var(--accent); transform-origin:top; }
+
+/* Folded: the icons alone. A name shows as the button's hint. */
+#console-nav[data-mode="folded"] :is(.cn-project,.cn-name,.cn-label) { display:none; }
+#console-nav[data-mode="folded"] .cn-head { flex-direction:column; justify-content:center; gap:0; height:auto; padding:22px 0 8px; }
+#console-nav[data-mode="folded"] .cn-fold { transform:rotate(180deg); margin-top:12px; }
+#console-nav[data-mode="folded"] .cn-group { padding-top:10px; margin-top:10px; border-top:1px solid var(--line); }
+#console-nav[data-mode="folded"] .cn-end { margin-top:auto; border:0; }
+#console-nav[data-mode="folded"] .cn-note { position:absolute; top:3px; right:0; padding:0 3px; border-radius:4px; background:var(--bg); font-size:10px; }
+#console-nav[data-mode="folded"] .cn-note.cn-point { top:7px; right:7px; padding:0; }
+/* A count that is only information would crowd the icon. */
+#console-nav[data-mode="folded"] .cn-note:not(.cn-needs,.cn-warn) { display:none; }
+
+/* The sheet: one button that says where you are, and all sections above it. */
+#console-nav:not([data-mode="sheet"]) :is(.cn-opener,.cn-shade) { display:none; }
+#console-shell[data-sections="sheet"] .console-status-row { padding-left:var(--opener-w,132px); }
+#console-shell #console-nav[data-mode="sheet"] .cn-opener {
+  position:absolute; z-index:24; left:0; bottom:0; box-sizing:border-box; width:var(--opener-w,132px); height:46px; padding:0 8px 0 14px;
+  display:flex; align-items:center; gap:9px; color:var(--text); font-size:13.5px;
+}
+#console-nav .cn-opener .cn-icon { color:var(--accent); }
+#console-nav .cn-opener .cn-name { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#console-nav[data-mode="sheet"] .cn-body {
+  position:absolute; z-index:23; left:8px; bottom:54px; width:min(420px,calc(100% - 16px)); box-sizing:border-box; max-height:calc(100dvh - 76px); overflow:auto;
+  padding:10px; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); box-shadow:var(--shadow);
+  visibility:hidden; opacity:0; transform:translateY(18px) scale(.985); transform-origin:left bottom;
+}
+#console-nav[data-mode="sheet"][data-open="true"] .cn-body { visibility:visible; opacity:1; transform:none; }
+#console-nav[data-mode="sheet"] .cn-head { display:none; }
+#console-nav[data-mode="sheet"] .cn-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 6px; padding:0; overflow:visible; }
+#console-nav[data-mode="sheet"] .cn-list > .cn-item, #console-nav[data-mode="sheet"] .cn-end { grid-column:1 / -1; }
+#console-nav[data-mode="sheet"] .cn-end { flex-direction:row; margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
+#console-shell #console-nav[data-mode="sheet"] .cn-item { height:46px; }
+#console-nav[data-mode="sheet"] .cn-group { margin-top:10px; }
+#console-nav[data-mode="sheet"] .cn-shade {
+  position:absolute; z-index:22; inset:0; background:rgb(0 0 0 / .38); opacity:0; visibility:hidden;
+}
+#console-nav[data-mode="sheet"][data-open="true"] .cn-shade { opacity:1; visibility:visible; }
+@media (max-width:719px) {
+  #console-nav[data-mode="sheet"] .cn-body {
+    left:0; right:0; bottom:46px; width:auto; padding:14px 12px; border-width:1px 0 0; border-radius:14px 14px 0 0; transform:translateY(28px);
+  }
+}
+
+/* A section that is not there yet. */
+#console-section { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
+.cn-arriving {
+  min-height:100%; box-sizing:border-box; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:32px 20px 12vh; text-align:center;
+}
+.cn-arriving-mark { position:relative; display:grid; place-items:center; width:84px; height:84px; margin-bottom:26px; border-radius:50%; color:var(--accent); }
+.cn-arriving-mark::before {
+  content:""; position:absolute; inset:-34px; border-radius:50%; opacity:.55;
+  background:radial-gradient(var(--accent) .9px,transparent 1.2px) 0 0/7px 7px;
+  mask-image:radial-gradient(closest-side,transparent 36%,#000 52%,transparent 100%);
+}
+.cn-arriving-mark svg { width:34px; height:34px; fill:none; stroke:currentColor; stroke-width:1.3; stroke-linecap:round; stroke-linejoin:round; }
+.cn-arriving h1 { font:600 28px/1.2 var(--sans); letter-spacing:-.025em; }
+.cn-arriving p { margin:10px 0 0; color:var(--muted); max-width:44ch; }
+.cn-arriving-state { font-size:13.5px; }
+#console-shell .cn-arriving button {
+  min-height:36px; margin-top:20px; padding:0 14px; border:1px solid var(--control-edge); border-radius:var(--radius); background:none; color:var(--text); font:inherit; font-size:14px; cursor:pointer;
+}
+#console-shell .cn-arriving button:hover { border-color:var(--accent); }
+
+@media (prefers-reduced-motion:no-preference) {
+  #console-shell[data-sections] { transition:padding-left 280ms var(--motion-ease); }
+  #console-nav .cn-item { transition:color 160ms ease-out,background-color 160ms ease-out; }
+  #console-nav .cn-item .cn-icon svg { transition:transform 260ms var(--motion-ease); }
+  #console-nav .cn-item:active .cn-icon svg { transform:scale(.86); }
+  #console-nav[data-mode="sheet"] .cn-body { transition:opacity 160ms ease-out,transform 200ms var(--motion-ease),visibility 0s 200ms; }
+  #console-nav[data-mode="sheet"][data-open="true"] .cn-body { transition:opacity 160ms ease-out,transform 320ms var(--motion-ease); }
+  #console-nav[data-mode="sheet"] .cn-shade { transition:opacity 200ms ease-out,visibility 0s 200ms; }
+  #console-nav[data-mode="sheet"][data-open="true"] .cn-shade { transition:opacity 200ms ease-out; }
+  :root:not([data-away]) .cn-arriving:not([data-missing]) .cn-arriving-mark::before { animation:cn-breathe 1.8s ease-in-out infinite alternate; }
+  .cn-arriving { animation:cn-come 260ms 140ms ease-out backwards; }
+}
+@keyframes cn-breathe { from { transform:scale(.94) rotate(0); opacity:.3; } to { transform:scale(1.05) rotate(6deg); opacity:.7; } }
+@keyframes cn-come { from { opacity:0; } }

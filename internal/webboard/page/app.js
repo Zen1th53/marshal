@@ -206,11 +206,21 @@
   // ---- routes -------------------------------------------------------------
   var sections = ["home", "work", "architecture", "memory", "team", "activity", "settings"];
   var route = { name: "home", task: "" };
+  // The Console's sections. The last four are modules of their own: see
+  // "the Console's sections" below.
+  var consoleSections = ["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings",
+    "memory", "team", "activity", "report"];
+  var ownSections = consoleSections.slice(8);
   function readRoute() {
     if (!location.hash || location.hash === "#console") return { name: "console", task: "" };
-    // Two of the Console's own views have an address.
-    var view = location.hash.indexOf("#console/") === 0 ? location.hash.slice(9) : "";
-    if (view === "architecture" || view === "tasks") return { name: "console", task: "", view: view };
+    // Every section of the Console has an address, and a thing in it another:
+    // #console/tasks/T02.
+    var asked = /^#console\/([a-z]+)(?:\/(.*))?$/.exec(location.hash);
+    if (asked && consoleSections.indexOf(asked[1]) >= 0) {
+      var detail = "";
+      try { detail = decodeURIComponent(asked[2] || ""); } catch (_) { /* The section opens without it. */ }
+      return { name: "console", task: "", view: asked[1], detail: detail };
+    }
     // A task of an earlier run is run/task. Its own slash is escaped in the
     // address, so split first and decode the rest once.
     var h = location.hash.replace(/^#/, ""), cut = h.indexOf("/"), first, rest;
@@ -399,9 +409,11 @@
     var open = current === "architecture", logs = current === "logs";
     var tasks = current === "tasks" || current === "reviews" ? current : "";
     var health = current === "limits" || current === "host" ? current : "";
-    var settings = current === "settings";
+    var settings = current === "settings", own = ownSections.indexOf(current) >= 0 ? current : "";
     if (architectureOpen === open && logsOpen === logs && taskView === tasks && healthView === health &&
-        settingsOpen === settings) return;
+        settingsOpen === settings && sectionOpen === own) return;
+    leaveSection();
+    sectionOpen = own;
     if (consoleSettings) {
       consoleSettings.dispose();
       consoleSettings = null;
@@ -428,12 +440,12 @@
       closeCommandPreview();
       if (arvFullOn) arvFull(false);
     }
-    if (open || logs || tasks || health || settings) closeAutoPreview();
+    if (open || logs || tasks || health || settings || own) closeAutoPreview();
     taskView = tasks;
     architectureOpen = open;
     if (open) takeReview();
     logsOpen = logs;
-    $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health || settings;
+    $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health || settings || !!own;
   }
 
   // A view asked for by an address or a button of the Console, until the views
@@ -458,6 +470,7 @@
     viewHere = !saved;
     if (asked.step) rememberConsoleView(name);
     goConsoleView(name);
+    openDetail(name, asked.detail);
     if (asked.then) asked.then();
     else if (asked.focus) $("console-views").querySelector('[aria-current="page"]')?.focus();
   }
@@ -539,7 +552,8 @@
     var inConsole = route.name === "console";
     viewAsked = null;
     if (route.view) {
-      viewAsked = {name: route.view, focus: focus, fromLink: !focus};
+      // The conversation is on screen already when no other section is open.
+      if (route.view !== "chat" || consoleArchitecture) viewAsked = {name: route.view, focus: focus, fromLink: !focus, detail: route.detail};
       consoleViewBack = undefined;
       // The address is the Console's again, so that the same button works twice.
       try { history.replaceState({consoleView: route.view, asked: true}, "", "#console"); } catch (e) { /* the address stays */ }
@@ -1695,8 +1709,8 @@
         if (architectureOpen) closeCommandPreview();
         map.hidden = nav.hidden = true;
         // Settings stays as well: it holds a draft and the outcome of a change.
-        $("console-chat").hidden = logsOpen || !!healthView || settingsOpen;
-        updateConsoleViews(f, logsOpen ? "logs" : settingsOpen ? "settings" : healthView || "chat");
+        $("console-chat").hidden = logsOpen || !!healthView || settingsOpen || !!sectionOpen;
+        updateConsoleViews(f, logsOpen ? "logs" : settingsOpen ? "settings" : healthView || sectionOpen || "chat");
       }
       return;
     }
@@ -1726,7 +1740,7 @@
     loadMissingViews();
     // The navigation offers what loaded when it was built. Build it again
     // only while the conversation is on screen, so no open view is lost.
-    if (viewsCame && consoleArchitecture && !architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen &&
+    if (viewsCame && consoleArchitecture && !architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen && !sectionOpen &&
         !nav.contains(document.activeElement)) disposeConsoleArchitecture();
     if (!consoleArchitecture) {
       viewsCame = false;
@@ -1767,7 +1781,7 @@
     nav.hidden = false;
     if (architectureOffline) {
       architectureOffline = false;
-      $("console-chat").hidden = architectureOpen || logsOpen || !!healthView || settingsOpen;
+      $("console-chat").hidden = architectureOpen || logsOpen || !!healthView || settingsOpen || !!sectionOpen;
       if (healthView) $("console-health").querySelectorAll("button").forEach(button => { button.hidden = false; });
       // Mark the hidden map stale before reopening so reconnect reads once.
       consoleArchitecture.reload();
@@ -1786,7 +1800,7 @@
   }
 
   function consoleViewNow() {
-    return architectureOpen ? "architecture" : logsOpen ? "logs" : settingsOpen ? "settings" : taskView || healthView || "chat";
+    return architectureOpen ? "architecture" : logsOpen ? "logs" : settingsOpen ? "settings" : taskView || healthView || sectionOpen || "chat";
   }
   function goConsoleView(current) {
     var returnFocus = (taskView && $("console-tasks").contains(document.activeElement)) ||
@@ -1825,6 +1839,7 @@
     consoleLogs?.update(f, {current, advanced});
     if (healthView && !architectureOffline) updateConsoleHealth(f);
     if (settingsOpen) updateConsoleSettings(f);
+    if (sectionOpen) updateSection(f);
     if (!taskView) return;
     var slot = $("console-tasks");
     if (!consoleTasks) {
@@ -1909,6 +1924,202 @@
       });
     }
     consoleSettings.update(f);
+  }
+
+  // ---- the Console's sections ----------------------------------------------
+  // console-nav.js draws the way to every section. A section of its own is the
+  // module /console-<id>.js with its styles in console-<id>.css:
+  //
+  //   export function mountConsoleView(slot, board) -> {update(frame, view), dispose(), open(detail)}
+  //
+  // The slot is empty and scrolls. update comes at once after the mount, with
+  // every frame, every five seconds with the host's gauges and when the
+  // connection goes; view is {now, offline}. open is optional and gets what
+  // stands behind the section in its address (#console/memory/<record>).
+  // The board is what a section may use:
+  //   get(path), post(path, body)          {ok, code, d}
+  //   capabilities()                       the actions the frame offers now
+  //   workRequest(cap, payload), settingRequest(cap, value), teamPayload(cap, value)
+  //   act(body, button)                    carries it out with this one press
+  //   preview(body, button, notify)        asks first, for what cannot be undone
+  //   openAccepted(cap, button), refreshLimits(), refresh(), feedback(kind, text)
+  //   frame(), now(), show(section, detail), docsURL
+  var consoleNav, navModule, navLoading, navView = "chat";
+  var sectionOpen = "", section = null, sectionModules = {}, sectionAsked = 0;
+
+  function leaveSection() {
+    var slot = $("console-section");
+    sectionAsked++;
+    if (!sectionOpen) return;
+    if (commandPreview?.anchor === slot) {
+      closeCommandPreview();
+      feedback("", "");
+    }
+    if (section) section.dispose();
+    section = null;
+    sectionOpen = "";
+    slot.replaceChildren();
+    slot.hidden = true;
+  }
+
+  // The address is relative: the page stands at "/", and in the showroom in a folder.
+  function sectionStyle(id) {
+    var href = "console-" + id + ".css";
+    if (document.querySelector('link[href$="' + href + '"]')) return Promise.resolve();
+    return new Promise(function (done) {
+      var sheet = document.createElement("link");
+      sheet.rel = "stylesheet";
+      sheet.href = href;
+      sheet.onload = sheet.onerror = done;
+      document.head.appendChild(sheet);
+    });
+  }
+
+  function sectionBoard(id, slot) {
+    var mine = sectionAsked;
+    function here(button) { return mine === sectionAsked && sectionOpen === id && !downAt && (!button || slot.contains(button)); }
+    return {
+      get: evGet, post: problemPost, docsURL: docsURL, now: boardNow, refresh: refresh, feedback: feedback,
+      frame: function () { return frame; },
+      capabilities: function () { return (frame?.settingsActions?.capabilities || []).filter(c => c.token); },
+      workRequest: newWorkRequest, settingRequest: newSettingRequest, teamPayload: teamPayload,
+      act: function (body, button) { return here(button) ? doNow(body, button) : Promise.resolve(); },
+      preview: function (body, button, notify) { if (here(button)) return previewSetting(body, button, null, notify || previewNotRefreshed); },
+      openAccepted: function (cap, button) { if (here(button)) return openAccepted(cap, button, here); },
+      refreshLimits: function () { return refreshLimits(false); },
+      show: goSection
+    };
+  }
+
+  function updateSection(f) {
+    var id = sectionOpen, slot = $("console-section");
+    if (section) {
+      section.update(f, {now: boardNow(), offline: !!downAt});
+      if (commandPreview?.anchor === slot &&
+          (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
+        closeCommandPreview();
+        feedback("bad", "This action changed. Look it over and preview it again.");
+      }
+      return;
+    }
+    if (!slot.hidden) return;
+    slot.hidden = false;
+    slot.scrollTop = 0;
+    loadSection(id, "");
+  }
+
+  function loadSection(id, again) {
+    var slot = $("console-section"), mine = ++sectionAsked;
+    var wait = navModule.arriving(slot, id, function () { loadSection(id, "?again=" + sectionAsked); });
+    var ready = sectionModules[id] ? Promise.resolve(sectionModules[id]) :
+      Promise.all([import("/console-" + id + ".js" + again), sectionStyle(id)]).then(x => x[0]);
+    ready.then(function (module) {
+      if (mine !== sectionAsked || sectionOpen !== id) return;
+      if (!module.mountConsoleView) throw new Error("no view");
+      sectionModules[id] = module;
+      slot.replaceChildren();
+      section = module.mountConsoleView(slot, sectionBoard(id, slot));
+      if (frame) updateSection(frame);
+      if (sectionDetail) openDetail(id, sectionDetail);
+    }).catch(function (error) {
+      if (mine !== sectionAsked || sectionOpen !== id) return;
+      if (section) { console.error(error); return; }
+      wait.missing();
+    });
+  }
+
+  // openDetail shows one thing of a section that has just opened.
+  var sectionDetail = "";
+  function openDetail(id, detail) {
+    sectionDetail = "";
+    if (!detail) return;
+    if (id === "architecture") { consoleArchitecture?.deepLink("#arch-" + encodeURIComponent(detail)); return; }
+    var view = id === "tasks" || id === "reviews" ? consoleTasks : id === "settings" ? consoleSettings :
+      id === "limits" || id === "host" ? consoleHealth : id === "logs" ? consoleLogs : section;
+    if (view) view.open?.(detail);
+    else sectionDetail = detail;
+  }
+
+  // goSection opens a section of the Console, from the rail, a link or a view.
+  function goSection(id, detail) {
+    if (consoleSections.indexOf(id) < 0 || route.name !== "console") return;
+    if (id === consoleViewNow()) { viewAsked = null; openDetail(id, detail); updateConsoleNav(frame); return; }
+    if (consoleArchitecture && (!architectureOffline || id === "chat")) {
+      viewAsked = null;
+      if (!architectureOffline) rememberConsoleView(id);
+      goConsoleView(id);
+      openDetail(id, detail);
+    } else if (!downAt) {
+      openConsoleView(id, function () {});
+      if (viewAsked) viewAsked.detail = detail;
+      else openDetail(id, detail);
+    }
+  }
+
+  // The pages of the earlier Board and the sections that took their place.
+  function sectionOf(hash) {
+    if (hash === "#home") return "chat";
+    if (hash.indexOf("#arch-") === 0) return "architecture/" + hash.slice(6);
+    var m = /^#(work|architecture|memory|team|activity|settings)(?:\/(.*))?$/.exec(hash);
+    if (!m) return "";
+    if (m[1] === "work") return "tasks" + (m[2] ? "/" + m[2] : "");
+    if (m[1] === "settings" && /^report(?:\/|$)/.test(m[2] || "")) return m[2];
+    return m[1];
+  }
+  // Nothing in the Console leads to a page of the earlier look: an address of
+  // one is turned to its section before the page reads it.
+  function rehome() {
+    var to = navModule && sectionOf(location.hash);
+    if (!to) return;
+    try { history.replaceState(null, "", "#console/" + to); } catch (e) { /* The address opens as it is. */ }
+  }
+
+  function updateConsoleNav(f) {
+    var root = $("console-nav");
+    if (!root || route.name !== "console") return;
+    if (!navModule) {
+      if (!navLoading) navLoading = import("/console-nav.js").then(function (module) {
+        navModule = module;
+        if (route.name === "console") updateConsoleNav(frame);
+        else if (sectionOf(location.hash)) { rehome(); applyRoute(false); }
+      }).catch(function () { navLoading = null; });
+      return;
+    }
+    if (!consoleNav) {
+      var phone = window.matchMedia("(max-width:719px)"), slim = window.matchMedia("(max-width:1179px)");
+      // The other way to the sections, for the owner to compare: ?sections=more
+      var more = new URLSearchParams(location.search).get("sections") === "more";
+      consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => more || phone.matches, narrow: () => slim.matches});
+    }
+    var current = viewAsked?.step ? viewAsked.name : consoleViewNow();
+    consoleNav.update(f, {current: current, offline: !!downAt});
+    var now = consoleViewNow();
+    if (now === navView) return;
+    navModule.arrive(["console-chat", "console-composer", "console-map", "console-tasks", "console-health", "console-settings",
+      "console-logs", "console-section"].map($), navView, now);
+    navView = now;
+  }
+
+  // doNow carries out the action of the button that was pressed, with no
+  // second question. The server still binds it to what the page shows.
+  function doNow(body, button) {
+    if (sessionStorage.getItem(settingSubmitted)) {
+      feedback("wait", "Checking the previous action…");
+      return recoverSetting();
+    }
+    closeCommandPreview();
+    if (button) button.disabled = true;
+    feedback("wait", "Sending the action…");
+    return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
+      body.confirmation = preview.confirmation;
+      rememberSetting(body);
+      sessionStorage.setItem(settingSubmitted, body.requestId);
+      return settingPost(body).then(receipt => showSettingReceipt(body, receipt), function (e) {
+        return e.code === "not_started" ? settingNotStarted(body, e.message) : recoverSetting(e.message);
+      });
+    }).catch(function (e) {
+      feedback("bad", e.message, e.commandFailureSequence);
+    }).finally(function () { if (button) button.disabled = false; });
   }
 
   function previewTask(body, button) {
@@ -2262,6 +2473,7 @@
     updateConsoleRuns(f);
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
+    updateConsoleNav(f);
     var first = updateConsoleFirst(f);
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
     show("console-lead", !first);
@@ -7302,7 +7514,7 @@
       consoleAskedBack = !!event.state?.asked;
       returnConsoleView();
     });
-    window.addEventListener("hashchange", function () { applyRoute(true); returnConsoleView(); });
+    window.addEventListener("hashchange", function () { rehome(); applyRoute(true); returnConsoleView(); });
     document.querySelector(".skip").addEventListener("click", function (e) {
       e.preventDefault();
       $("main").focus();
