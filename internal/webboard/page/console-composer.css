@@ -70,7 +70,6 @@
 #console-shell .console-compose .cp-pick:disabled { opacity:.6; }
 #console-shell .cp-name { display:none; }
 #console-shell .cp-value { overflow:hidden; text-overflow:ellipsis; }
-#console-shell .cp-value.cp-new { animation:cp-new var(--motion-base) var(--motion-soft); }
 @keyframes cp-new { from { opacity:.6; } }
 #console-shell .cp-pick[data-next]::after { content:attr(data-next); opacity:.6; }
 #console-shell .cp-pick[data-next] .cp-value { display:none; }
@@ -187,8 +186,7 @@
 }
 @media (prefers-reduced-motion:no-preference) {
   #console-shell .cp-dialog[open] { animation:cp-open 180ms var(--motion-arrive); }
-  #console-shell .cp-dialog { transition:opacity 80ms ease-out, display 80ms allow-discrete, overlay 80ms allow-discrete; }
-  #console-shell .cp-dialog:not([open]) { opacity:0; }
+  #console-shell .cp-value.cp-new { animation:cp-new var(--motion-base) var(--motion-soft); }
   #console-shell .cp-light { transition:transform var(--motion-base) var(--motion-arrive), opacity var(--motion-fast) ease-out; }
   #console-shell .cl-turn { animation:cl-turn 160ms var(--motion-arrive); }
 }

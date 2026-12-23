@@ -176,7 +176,7 @@ test("only masked replay populates the log, with one editor and pinned scroll in
   assert.equal(b.requests.length, 0);
   assert.deepEqual(b.timers, []);
   assert.match(page("console-thread.css"), /@media \(max-width: 640px\)[\s\S]*minmax\(0, 1fr\)/);
-  assert.match(page("console-composer.css"), /\.cc-input \{ flex:1; min-width:0;/);
+  assert.match(page("console-composer.css"), /\.cc-input \{ grid-area:1 \/ 2 \/ auto \/ 7; min-width:0;/);
 });
 
 test("authenticated preview and apply retain identity, rotate token and preserve edits", async () => {

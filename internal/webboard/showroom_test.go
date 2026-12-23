@@ -66,6 +66,17 @@ const showResult = "5fbd5420c1a94e7b8d36f2a1907c4be8d1530a77"
 
 func newShowStage(t *testing.T, b vm.Board, mode string) *showStage {
 	b.Top.WorkMode = mode
+	// Every scene agrees with the Limits view: each engine has room.
+	for i := range b.Workers {
+		b.Workers[i].LeftPct = map[string]int{"claude": 58, "codex": 34, "agy": 64}[b.Workers[i].Provider]
+	}
+	for i := range b.Limits {
+		for j := range b.Limits[i].Rows {
+			if row := &b.Limits[i].Rows[j]; row.PercentLeft < 34 {
+				row.PercentLeft = 34
+			}
+		}
+	}
 	g := &showStage{t: t, board: b, began: time.Now().UTC().Truncate(time.Second), outputs: map[string]string{}}
 	g.server, g.source, _ = startActing(t, b)
 	path := filepath.Join(t.TempDir(), "preferences.json")

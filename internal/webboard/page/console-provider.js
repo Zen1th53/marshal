@@ -82,9 +82,8 @@ function createConsoleProvider(composer, board, sent) {
   for (const kind of Object.keys(kinds)) {
     pick[kind] = button("cp-pick cp-pick-" + kind, "", () => open(kind, pick[kind]));
     pick[kind].setAttribute("aria-haspopup", "dialog");
-    pick[kind].append(make("span", "cp-name", kinds[kind] + ":"), value[kind] = make("span", "cp-value"));
+    pick[kind].append(make("span", "cp-name", kinds[kind] + ":"), ...(kind === "model" ? [ring] : []), value[kind] = make("span", "cp-value"));
   }
-  pick.model.prepend(ring);
   // The model and its thinking are one choice in one window.
   const pair = make("span", "cp-pair");
   pair.append(pick.model, pick.level);
@@ -949,10 +948,11 @@ function createConsoleProvider(composer, board, sent) {
       tell();
       drawnBar = key;
       line.replaceChildren(...parts.map((text, i) => {
-        const el = make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "", text);
+        const el = make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "");
         const part = ["provider", "context", "folder", "branch", "plan", "account"][i];
+        if (partIcons[part]) el.append(icon(...partIcons[part]));
+        el.append(document.createTextNode?.(text) || make("span", "", text));
         el.setAttribute("data-part", part);
-        if (partIcons[part]) el.prepend(icon(...partIcons[part]));
         if (part === "branch" && dirty) el.append(make("span", "cp-dirty", "?" + dirty));
         return el;
       }), icon("M8 14.2A6.2 6.2 0 1 0 8 1.8a6.2 6.2 0 0 0 0 12.4ZM8 7.4v3.4M8 5.1v.1"));

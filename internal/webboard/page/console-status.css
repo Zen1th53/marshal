@@ -22,11 +22,11 @@
 #console-shell .cs-item[data-id="mode"] { position:relative; }
 #console-shell .cs-item[data-id="mode"]:not([data-compact="true"]):has(.cs-active)::after {
   content:""; position:absolute; left:0; bottom:0; width:calc(4ch + 24px); height:2px;
-  background:var(--accent); transform-origin:0 50%; transition:transform var(--motion-panel) var(--motion-arrive);
+  background:var(--accent); transform-origin:0 50%; 
 }
 #console-shell .cs-item[data-id="mode"]:has(.cs-other + .cs-active)::after { transform:translateX(100%) scaleX(1.278); }
 #console-shell .cs-item[data-id="mode"]:not([data-compact="true"]) .cs-active { box-shadow:none; }
-@media (prefers-reduced-motion:reduce) { #console-shell .cs-item[data-id="mode"]::after { transition:none; } }
+@media (prefers-reduced-motion:no-preference) { #console-shell .cs-item[data-id="mode"]:not([data-compact="true"]):has(.cs-active)::after { transition:transform var(--motion-panel) var(--motion-arrive); } }
 #console-shell .cs-item[data-id="mode"] .cs-swap { display:none; color:var(--accent); padding:0 6px 0 0; }
 #console-shell [data-compact="true"] .cs-other { display:none; }
 #console-shell .cs-item[data-compact="true"] .cs-swap { display:inline; }
@@ -125,7 +125,7 @@
 }
 #console-shell .cs-card[aria-pressed="true"] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
 #console-shell .cs-card:focus-visible { outline-offset:2px; }
-#console-shell .cs-name { display:flex; align-items:center; gap:10px; font-weight:500; font-size:14px; min-height:20px; }
+#console-shell .cs-editor .cs-name { display:flex; align-items:center; gap:10px; font-weight:500; font-size:14px; min-height:20px; }
 #console-shell .cs-editor small { font:11.5px var(--mono); color:var(--muted); }
 #console-shell .cs-check { margin-left:auto; color:var(--accent); }
 #console-shell .cs-preview {
@@ -210,5 +210,5 @@
 #console-shell .cs-item[data-locked]::after { display:none; }
 #console-shell .cs-item[data-locked] .cs-swap { display:none; }
 #console-shell .cs-lock { width:11px; height:11px; }
-#console-shell .cs-soon { padding:1px 5px; border:1px solid var(--line); border-radius:var(--radius-sm); font:10.5px/1.4 var(--sans); }
+#console-shell .cs-line .cs-soon { padding:1px 5px; border:1px solid var(--line); border-radius:var(--radius-sm); font:10.5px/1.4 var(--sans); }
 #console-shell .cs-line[data-phone="true"] .cs-item[data-locked] .cs-soon { display:none; }

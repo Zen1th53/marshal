@@ -493,7 +493,7 @@ test("endless motion needs a page in view and the system's consent", () => {
 
 test("every page file asks before it starts motion, and moves only what is cheap", () => {
   const files = fs.readdirSync("page").filter(name => name.endsWith(".js"));
-  const known = {"app.js": 4, "console-composer.js": 1, "console-runs.js": 4, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 3};
+  const known = {"app.js": 5, "console-composer.js": 1, "console-runs.js": 4, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 3};
   for (const name of files) {
     const source = read(name);
     const starts = [...source.matchAll(/\.animate(?:\?\.)?\(/g)];

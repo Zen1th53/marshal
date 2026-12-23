@@ -141,7 +141,6 @@
   border-radius: var(--radius-md);
   min-height: 36px;
   font: 13px/1.3 var(--ct-mono);
-  transition: background-color var(--motion-fast) var(--motion-soft), color var(--motion-fast) var(--motion-soft);
 }
 .console-thread .ct-toggle {
   position: relative;
@@ -179,7 +178,6 @@
   border: solid currentColor;
   border-width: 1.5px 1.5px 0 0;
   transform: rotate(45deg);
-  transition: transform var(--motion-base) var(--motion-arrive);
 }
 .console-thread [aria-expanded="true"]::after { transform: rotate(135deg); }
 /* A bar at the side of a tool that is at work. It turns green or red, and goes. */
@@ -250,6 +248,8 @@
   :root:not([data-away]) .console-thread .ct-working .ct-spin { animation: ct-turn 1s linear infinite; }
   :root:not([data-away]) .console-thread .ct-working .ct-light { display: block; animation: ct-window 2s linear infinite; }
   :root:not([data-away]) .console-thread .ct-working .ct-light b { animation: ct-unwindow 2s linear infinite; }
+  .console-thread .ct-toggle::after { transition: transform var(--motion-base) var(--motion-arrive); }
+  .console-thread .ct-text .ct-copy { transition: opacity var(--motion-fast) var(--motion-soft); }
   .console-thread .ct-active::before { transition: opacity var(--motion-base) var(--motion-soft); animation: ct-grow 170ms var(--motion-arrive); transform-origin: top; }
   .console-thread .ct-done::before { animation: ct-end 850ms var(--motion-soft); }
   .console-thread .ct-done.ct-failed::before { background: var(--bad); }
@@ -294,7 +294,7 @@
 }
 /* The rest of the search comes with the search. */
 .console-thread .ct-query { order: 9; }
-.console-thread .ct-find:not(:focus-within):has(.ct-query:placeholder-shown) > :not(.ct-query) { visibility: hidden; transition: visibility 0s 200ms; }
+.console-thread .ct-find:not(:focus-within):has(.ct-query:placeholder-shown) > :not(.ct-query) { visibility: hidden; }
 .console-thread .ct-find:not(:focus-within) { pointer-events: none; }
 .console-thread .ct-find > * { pointer-events: auto; }
 #console-shell .console-thread .ct-query:hover { background: var(--hover); }
@@ -320,7 +320,7 @@
 .console-thread .ct-who .ct-copy { min-height: 28px; margin-left: -10px; font-size: 12px; }
 @media (hover: hover) {
   /* It comes with the pointer or the keyboard. */
-  .console-thread .ct-text .ct-copy { opacity: 0; transition: opacity var(--motion-fast) var(--motion-soft); }
+  .console-thread .ct-text .ct-copy { opacity: 0; }
   .console-thread .ct-text:hover .ct-copy, .console-thread .ct-text .ct-copy:focus-visible { opacity: 1; }
 }
 .console-thread .ct-nav { min-width: 34px; }

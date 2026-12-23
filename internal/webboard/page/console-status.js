@@ -601,7 +601,7 @@ export function renderStatus(root, options) {
       el.append(node("span", "cs-sk", "limits"));
       if (val.peak !== null) el.append(barGauge("cs-meter", val.peak, tone));
       el.append(node("span", "cs-val", val.full));
-      if (val.left) {
+      if (quiet.length && val.left) {
         const one = node("span", "cs-left");
         one.append(node("span", "", val.left.word), barGauge("cs-meter", val.left.pct, tone), node("b", "", val.left.pct + "% left"));
         el.append(one);
@@ -733,7 +733,7 @@ export function renderStatus(root, options) {
       }
       // Compare display content, independent of frame and callback identity.
       // Labels can change alone, and fit chooses the reset form below.
-      const content = id === "mode" ? [val, values.autoLocked] : id === "engine" ? [val, Boolean(callbacks.engine)] :
+      const content = id === "mode" ? [val, values.autoLocked] : id === "limits" ? [val, quiet.length] : id === "engine" ? [val, Boolean(callbacks.engine)] :
         id === "ctx" ? val.pct : id === "tokens" ? val.text : id === "resets" ? [val.alone, val.beside] : val;
       const key = JSON.stringify(content);
       const previous = painted.get(el);

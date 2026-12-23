@@ -39,7 +39,7 @@ export function mountConsoleHealth(slot, view, controller = {}) {
   const seconds = setInterval(() => {
     if (pane && !doc.hidden) pane.tick(Date.now() + ahead);
   }, 1000);
-  seconds.unref?.();
+  seconds?.unref?.();
 
   function update(frame, now = Date.now()) {
     if (disposed || !frame) return;

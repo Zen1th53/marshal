@@ -43,7 +43,7 @@ function setup(answer, saved) {
   const posts = [], uploads = [], sent = [], made = {}; // made.hold delays a picture
   const env = vm.createContext({document, setTimeout, clearTimeout, Event: class { constructor(type) { this.type = type; } }});
   vm.runInContext("document.addEventListener = () => {};" + read("console-particles.js") + `
-    MarshalParticles.create = (el, look) => ({set() {}, destroy() {}});` + read("console-composer.js") + read("console-provider.js"), env);
+    MarshalParticles.create = (el, look) => ({set() {}, destroy() {}});` + read("console-level.js") + read("console-composer.js") + read("console-provider.js"), env);
   const composer = env.createConsoleComposer(), kept = [];
   if (saved) {
     env.createConsoleProvider.pictureStore = () => ({load: async () => saved, save: files => { kept.push(files); }});
@@ -91,7 +91,7 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
     {status: "done", text: "Sent as a command."});
   p.show(full());
   await settle();
-  assert.match(p.text(), /Claude 2\.1\.0 context 25% shop main Max o\*\*\*@e\*\*\*/);
+  assert.match(p.text(), /Claude 2\.1\.0\s+context 25%\s+shop\s+main\s+Max\s+o\*\*\*@e\*\*\*/);
   assert.match(p.text(), /The message went out without a\.txt/);
 
   p.type("/");
@@ -144,13 +144,13 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.equal(p.posts.length, before);
   assert.equal(p.dialog.open, false);
   p.button("Model").fire("click"); p.key("ArrowDown"); p.key("Enter");
-  assert.match(p.text(), /Model: setting…/);
+  assert.match(p.text(), /Model:\s+setting…/);
   await settle();
-  assert.match(p.text(), /Model: setting…/);
+  assert.match(p.text(), /Model:\s+setting…/);
   p.show({...full(), model: {...full().model, current: "small", chosenBy: "owner"}});
-  assert.match(p.text(), /Model: Small/);
+  assert.match(p.text(), /Model:\s+Small/);
   p.button("Model").fire("click"); p.key("ArrowUp"); p.key("Enter"); await settle();
-  assert.match(p.text(), /Model: Small.*Model not changed\. Not now\./s);
+  assert.match(p.text(), /Model:\s+Small.*Model not changed\. Not now\./s);
   const asked = p.posts.length;
   p.button("Mode:").fire("click"); p.key("ArrowDown"); p.key("Enter"); await settle();
   assert.match(p.dialog.textContent, /Not available: It never asks/);
@@ -268,7 +268,7 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   const s = setup(body => body.action === "here" ? {status: "done", place} : new Promise(resolve => { answerPick = resolve; }));
   s.show(full()); await settle();
   s.button("Model").fire("click"); s.key("ArrowDown"); s.key("Enter"); await settle();
-  assert.match(s.text(), /Model: setting…/);
+  assert.match(s.text(), /Model:\s+setting…/);
   s.show(full(), other(full())); await settle();
   assert.doesNotMatch(s.text(), /setting…/, "the other conversation has no pick on its way");
   answerPick({status: "refused", text: "Not now."}); await settle();
@@ -299,7 +299,7 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   // Nothing is known: never a zero, never "not offered".
   const u = setup(() => { throw new Error("offline"); });
   u.show(null, {marshal: {provider: "Codex"}}); await settle();
-  assert.match(u.text(), /Codex version \? context \? folder \? branch \? plan \?/);
+  assert.match(u.text(), /Codex version \?\s+context \?\s+folder \?\s+branch \?\s+plan \?/);
   u.button("Model").fire("click");
   assert.match(u.dialog.textContent, /models of Codex are not known yet/);
   u.key("Escape");
