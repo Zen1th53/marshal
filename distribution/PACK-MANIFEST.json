@@ -20630,6 +20630,11 @@
       "bytes": 3195
     },
     {
+      "path": "internal/tui/drop_goes_on_extreme_test.go",
+      "sha256": "dcecc5b669c6fcd6d8275599501be43090e6a4846325d5fbed89c9e6e289aba4",
+      "bytes": 1399
+    },
+    {
       "path": "internal/tui/dynamic_e2e_test.go",
       "sha256": "d5a89b9f7b9879261f45cfd7e83656e55ef74d4060fabedd15093f7764e47cd4",
       "bytes": 9465
