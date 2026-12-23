@@ -60,7 +60,7 @@ func TestOrdersStandInTheConversation(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	carried, err := next.missing(shown)
+	carried, err := next.missing(shown, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
