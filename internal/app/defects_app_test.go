@@ -137,6 +137,42 @@ func TestSettingsStayReadableWithADamagedHistory(t *testing.T) {
 	}
 }
 
+// A No without words, or one that Marshal's rules gave, tells the agent nothing
+// that the owner did not write.
+func TestMarshalsWordsWithANoAreNotTheOwners(t *testing.T) {
+	caps := allAbilities
+	caps.NoWithoutWords = true
+	for message, wrote := range map[string]string{
+		"":                          "",
+		chattransport.DeniedInInbox: "",
+		marshal.RootCommandRefusal:  "",
+		chattransport.RefusedByMarshal + "outside the project":                             "",
+		chattransport.DeniedInInbox + chattransport.DeniedReason + "Use the other folder.": "Use the other folder.",
+	} {
+		chat, fake := startHosted(t, caps)
+		chat.say("one")
+		chat.received("one")
+		answer := fake.Ask("call")
+		if err := chat.Decide(chat.host.owner, HostAnswer{ID: chat.ask().Decision.ID, Message: message}); err != nil {
+			t.Fatal(err)
+		}
+		<-answer
+		if says := note(chat.facts(), "words-with-a-no"); (says != "") != (wrote != "") {
+			t.Errorf("%q: the note is %q", message, says)
+		}
+		fake.Finish()
+		chat.idle()
+		chat.say("two")
+		chat.received("two")
+		two := chat.driver.script.Received()[1].Text
+		if wrote == "" && two != "text of two" || wrote != "" && !strings.Contains(two, "wrote: "+wrote+"\n") {
+			t.Errorf("%q: the next message is %q", message, two)
+		}
+		fake.Finish()
+		chat.idle()
+	}
+}
+
 // What the owner writes with a No reaches an agent whose protocol has no place
 // for it: once, with the next message, and the journal keeps that as written.
 func TestWordsWithANoGoWithTheNextMessage(t *testing.T) {

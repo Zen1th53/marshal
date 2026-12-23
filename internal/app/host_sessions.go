@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/hostlog"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -1780,7 +1781,11 @@ func (c *HostSession) Decide(ctx context.Context, answer HostAnswer) error {
 	if len(questions) > 0 && answer.Allow {
 		err = chattransport.AnswerQuestions(c.ctx, c.driver, *ask.Seen.Ask, answer.Answers)
 	} else {
-		err = c.driver.Decide(c.ctx, *ask.Seen.Ask, chattransport.Decision{Allow: answer.Allow, Message: answer.Message})
+		decision := chattransport.Decision{Allow: answer.Allow, Message: answer.Message}
+		if !answer.Allow && answer.Message != marshal.RootCommandRefusal {
+			decision.Words = chattransport.OwnerWords(answer.Message)
+		}
+		err = c.driver.Decide(c.ctx, *ask.Seen.Ask, decision)
 	}
 	return c.outbox.maskError(err)
 }

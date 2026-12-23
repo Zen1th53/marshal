@@ -292,7 +292,7 @@ func ClaudePermissionResult(input json.RawMessage, d Decision) json.RawMessage {
 	} else {
 		msg := strings.TrimSpace(d.Message)
 		if msg == "" {
-			msg = "Denied by the operator in the MARSHAL inbox."
+			msg = DeniedInInbox
 		}
 		out, _ = json.Marshal(struct {
 			Behavior string `json:"behavior"`

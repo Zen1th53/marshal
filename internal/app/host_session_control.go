@@ -518,7 +518,7 @@ func (d *hostedDriver) Decide(ctx context.Context, ask chattransport.PermissionA
 		return d.SessionDriver.Decide(ctx, ask, answer)
 	}
 	// Kept first: the No can end the turn, and the next message goes out at once.
-	forget := d.keepSaid(ask, answer.Message)
+	forget := d.keepSaid(ask, answer.Words)
 	err := d.SessionDriver.Decide(ctx, ask, answer)
 	if err != nil {
 		forget()
