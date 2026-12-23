@@ -113,7 +113,7 @@ func decisionChoices(d v2Decision) []vm.Choice {
 			}
 		case decisionOldWorkers:
 			c.ID = oldWorkersChoice(k.Key)
-		case decisionLimitLow, decisionFinished:
+		case decisionLimitLow, decisionFinished, decisionAdapter:
 			c.ID, c.Value = stateChoice(ref)
 		case decisionWorkerLimit:
 			c.ID = workerLimitChoice(k.Key)
@@ -295,7 +295,7 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		}
 		done.Text = text
 		return done
-	case limitLowContinue, limitLowWait, finishedSeen:
+	case limitLowContinue, limitLowWait, finishedSeen, adapterFetch, adapterNode, adapterClose:
 		text, err := w.decideStateCard(cur.key, c.ID, c.Value)
 		if errors.Is(err, errStateCardGone) {
 			return staleCard("The card changed since this page showed it; look again.")

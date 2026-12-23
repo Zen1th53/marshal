@@ -74,7 +74,7 @@ func cardKinds(t *testing.T) map[string]string {
 // how their answer goes to the host.
 var cardsWithOwnKeys = map[string]string{
 	decisionGuard: pressOwnerCard, decisionNext: pressOwnerCard, decisionChange: pressOwnerCard,
-	decisionOldWorkers: pressOldWorkers, decisionLimitLow: pressStateCard, decisionFinished: pressStateCard,
+	decisionOldWorkers: pressOldWorkers, decisionLimitLow: pressStateCard, decisionFinished: pressStateCard, decisionAdapter: pressStateCard,
 }
 
 func TestEveryCardReachesAnAttachedWindow(t *testing.T) {

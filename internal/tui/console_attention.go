@@ -201,7 +201,7 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionAsk || d.kind == decisionGuard || d.kind == decisionNext
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		return d.kind == decisionOldWorkers
-	case limitLowContinue, limitLowWait, finishedSeen:
+	case limitLowContinue, limitLowWait, finishedSeen, adapterFetch, adapterNode, adapterClose:
 		return quietCard(d.kind)
 	case console.PlannerChoice:
 		return d.kind == console.PlannerCard
@@ -282,7 +282,7 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 			return console.AttentionResult{Sent: true, Feedback: askAnswerWaiting}
 		}
 		err = result.Err
-	case limitLowContinue, limitLowWait, finishedSeen:
+	case limitLowContinue, limitLowWait, finishedSeen, adapterFetch, adapterNode, adapterClose:
 		feedback, err = w.decideStateCard(d.key, ans.Choice.ID, ans.Choice.Value)
 		if errors.Is(err, errStateCardGone) {
 			return stale
