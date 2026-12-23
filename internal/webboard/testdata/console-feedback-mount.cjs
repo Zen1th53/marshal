@@ -239,5 +239,5 @@ test("a proposed change of the goal can be denied, once, after a question", asyn
   // Pressed before the page knew that the offer had gone.
   await button.onclick({detail: 1});
   assert.equal(p.posts.length, 2);
-  assert.match(p.get("feedback").textContent, /not offered any more/);
+  assert.match(p.host.textContent, /not offered any more/);
 });
