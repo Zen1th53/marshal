@@ -18331,8 +18331,8 @@
     },
     {
       "path": "internal/tui/board_live.go",
-      "sha256": "ec437621e55da02ed5efc4f2baf0649e79ae4192ea358a123812c049c57901c2",
-      "bytes": 52727
+      "sha256": "03f1d184f835120120e9636a14d07e7377d363ebd54ed4de61e8eb503944c1da",
+      "bytes": 52912
     },
     {
       "path": "internal/tui/board_live_regression_test.go",
@@ -19706,8 +19706,8 @@
     },
     {
       "path": "internal/tui/console_status.go",
-      "sha256": "39d5a35dade8d6d6e865bae713e5419b8e72212f1e22516adc3f9170d309ba3e",
-      "bytes": 23189
+      "sha256": "ff7b0363c1d08d66af1aeda3f37ddc6ba68727abe6b94f28c5429e190fd9a254",
+      "bytes": 23258
     },
     {
       "path": "internal/tui/console_status_test.go",
@@ -22341,8 +22341,8 @@
     },
     {
       "path": "internal/tui/screen.go",
-      "sha256": "af363aebdd9afc71d628dfbf8d0bba50e28b528c5f049f63b7bf254c2b9c576c",
-      "bytes": 9300
+      "sha256": "ac072049ca18b9d2a608c1612a65ebcbaddc3d3c604d3ce7b4520c5facb93c2e",
+      "bytes": 9395
     },
     {
       "path": "internal/tui/screen_sync_linux_test.go",
@@ -22471,8 +22471,8 @@
     },
     {
       "path": "internal/tui/small_state_fixes_test.go",
-      "sha256": "535d3ae3bef4c9abbd3ca37d5c23f2c97d7b69785b36e52865b152d41f592cfa",
-      "bytes": 3148
+      "sha256": "1a4d520b7f4816bc5df670849ffb7c43e1ae9d18c3d520c04598f20cb99d3b7d",
+      "bytes": 3510
     },
     {
       "path": "internal/tui/state_namespace_test.go",

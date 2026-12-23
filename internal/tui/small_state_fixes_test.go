@@ -80,3 +80,14 @@ func TestDraftIsNotCutThroughASecret(t *testing.T) {
 		t.Fatalf("%q %q", before, after)
 	}
 }
+
+func TestConsoleLeavesTheTerminalsCursorHidden(t *testing.T) {
+	w := consoleStatusWorkspace(t)
+	if _, row, _ := w.frameLinesFull(120, 40); row == 0 {
+		t.Fatal("the classic Board lost its cursor")
+	}
+	consoleViewCommand(t, w, t.Context(), "/view console")
+	if _, row, _ := w.frameLinesFull(120, 40); row != 0 {
+		t.Fatalf("a second cursor on row %d", row)
+	}
+}

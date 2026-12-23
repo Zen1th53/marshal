@@ -33,6 +33,7 @@ type consoleStatus struct {
 	keys      bool
 	draft     string // before the caret
 	after     string // behind it
+	drawn     bool   // in the frame that is being made
 
 	firstTargets []console.FirstUseTarget
 
@@ -417,6 +418,7 @@ func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) 
 
 func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []string {
 	c.refresh()
+	c.drawn = true
 	w := c.attention.w
 	home := console.View{Cols: cols, Rows: rows, Keys: c.keys, Draft: c.draft, After: c.after,
 		ASCII: !v.unicode()}
