@@ -311,6 +311,16 @@ func (a *Attention) Numbered(key string) bool {
 // DiffOpen reports whether the owner is looking at a diff of the card.
 func (a *Attention) DiffOpen() bool { return a.diff }
 
+// HasDiff reports whether the shown card has changes to open.
+func (a *Attention) HasDiff() bool { return len(a.current().Files) > 0 }
+
+// OpenDiff opens the changes of the shown card, as its key d does.
+func (a *Attention) OpenDiff() {
+	if a.HasDiff() {
+		a.diff, a.offset = true, 0
+	}
+}
+
 // Asks reports whether the painted card waits for the Enter of an answer.
 func (a *Attention) Asks() bool { return a.shown && a.choice.ID != "" }
 
