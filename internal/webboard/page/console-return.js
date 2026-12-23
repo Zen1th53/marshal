@@ -15,13 +15,19 @@ function save(key, value) {
   try { localStorage.setItem(key, JSON.stringify(value)); } catch { /* This tab still works. */ }
 }
 
-function release(value) {
-  if (!value || value === version) return;
-  version = value;
-  const key = "marshal-news-" + version;
-  news.hidden = version === "dev" || read(key) === true;
+// The bar stands only with something to say: a version without words of what
+// is new in it shows nothing.
+function release(value, words) {
+  if (!value || value + words === version) return;
+  version = value + words;
+  const key = "marshal-news-" + value;
+  news.hidden = value === "dev" || !words || read(key) === true;
   if (news.hidden) return;
-  news.querySelector("strong").textContent = "What's new in " + version.replace(/^v/, "");
+  const title = news.querySelector("strong");
+  title.textContent = "New in " + value.replace(/^v/, "") + ":";
+  const text = document.createElement("span");
+  text.textContent = " " + words;
+  news.querySelector("span").replaceChildren(title, text);
   news.querySelector("button").onclick = () => {
     news.hidden = true;
     save(key, true);
@@ -40,8 +46,9 @@ inbox.onclick = () => {
   const views = byID("console-views").querySelectorAll("button");
   Array.from(views).find(b => b.textContent === "Chat")?.click();
   const card = byID("console-attention").querySelector(".ca-card");
+  // Without a card what waits is said above the message box.
   if (card) card.focus();
-  else location.hash = "#home";
+  else byID("console-lead").focus();
 };
 summary.querySelector("button").onclick = () => { summary.hidden = true; };
 
@@ -113,7 +120,7 @@ export function update(frame) {
     visit = read(key);
     if (!Array.isArray(visit?.rows)) visit = null;
   }
-  release(frame.top.version);
+  release(frame.top.version, typeof frame.top.releaseNote === "string" ? frame.top.releaseNote.trim() : "");
   if (byID("console-shell").hidden) announce(frame);
   inbox.hidden = activity.hidden = !next.waiting;
   inbox.querySelector("span").textContent = activity.textContent = next.waiting || "";

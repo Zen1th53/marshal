@@ -218,7 +218,7 @@ test('one 760 px column holds the heading, the conversation and the composer', a
 });
 
 for (const [width, height] of [[1440, 900], [390, 844]]) {
-  test(`the status line editor fits a window of ${width}x${height} and keeps Save layout in view`, async () => {
+  test(`the status line editor fits a window of ${width}x${height} and keeps what became of a choice in view`, async () => {
     await size(width, height);
     await open('#console');
     await openEditor();
@@ -229,10 +229,10 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     for (const end of [0, 1e6]) {
       const save = await run(to => {
         document.querySelector('.cs-editor').scrollTop = to;
-        const b = [...document.querySelectorAll('.cs-save button')].find(x => x.textContent === 'Save layout').getBoundingClientRect();
-        return {top: b.top, bottom: b.bottom, hit: document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.textContent};
+        const bar = document.querySelector('.cs-save'), b = bar.getBoundingClientRect();
+        return {top: b.top, bottom: b.bottom, hit: bar.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))};
       }, end);
-      assert.ok(save.top >= 0 && save.bottom <= height && save.hit === 'Save layout', JSON.stringify(save));
+      assert.ok(save.top >= 0 && save.bottom <= height && save.hit, JSON.stringify(save));
     }
   });
 }
@@ -349,12 +349,12 @@ test('an old reading fades out where the new one fades in, and the gauge fills b
     const fill = document.querySelector('.cs-line .cs-meter i').getAnimations().map(a => [a.effect.getTiming().duration, a.effect.getKeyframes().map(k => k.transform)]);
     return {before: out.content, after: now.textContent, place: out.position + ' ' + out.top + ' ' + out.left, fades, fill};
   });
-  assert.match(middle.before, /42% used/);
-  assert.match(middle.after, /60% used/);
+  assert.match(middle.before, /58% left/);
+  assert.match(middle.after, /40% left/);
   assert.equal(middle.place, 'absolute 0px 0px');
   assert.deepEqual(middle.fades.map(f => f[0]), [160, 160]);
   assert.equal(middle.fades[0][1], middle.fades[1][1], 'both fades start together');
-  assert.deepEqual(middle.fill, [[400, ['scaleX(0.42)', 'scaleX(0.6)']]]);
+  assert.deepEqual(middle.fill, [[400, ['scaleX(0.58)', 'scaleX(0.4)']]]);
   await speed(1);
   await until('the end', still);
 });
@@ -363,7 +363,7 @@ test('a window that changes its size moves nothing on the status line twice', as
   await size(1440, 900);
   await openLine();
   push(limits(60));
-  await until('the new reading', shows, '60% used');
+  await until('the new reading', shows, '40% left');
   await until('the end', still);
   const places = () => [...document.querySelectorAll('#console-status .cs-item')].filter(el => el.checkVisibility()).map(el => [el.dataset.id, el.getBoundingClientRect().left, el.getBoundingClientRect().right]);
   const at = await run(places), before = await run(() => started.length);
@@ -407,13 +407,13 @@ test('Reduce motion is followed while the page is open', async () => {
   await media();
   const before = await run(() => started.length);
   push(limits(60));
-  await until('the reading without motion', shows, '60% used');
+  await until('the reading without motion', shows, '40% left');
   assert.ok(await run(still));
   assert.equal(await run(() => started.length), before);
   calm = false;
   await media();
   push(limits(70));
-  await until('the reading with motion', shows, '70% used');
+  await until('the reading with motion', shows, '30% left');
   await until('its motion', before => started.length > before, before);
 });
 

@@ -92,7 +92,7 @@ async function test() {
   assert.equal(slot.hidden, false);
   assert.deepEqual(slot.all('li').map(row => row.textContent),
     ['✓Claudeready', '?Antigravityunknown', '×Codexmissing']);
-  assert.equal(slot.all('p')[0].textContent, 'Marshal never installs anything itself. codex was not found on PATH.');
+  assert.equal(slot.all('p')[0].textContent, 'Codex is not installed on this computer.');
   assert.equal(slot.all('code')[0].textContent, 'npm i -g @openai/codex');
   assert.equal(buttons().length, 1);
   const [copy] = buttons();
@@ -189,9 +189,11 @@ async function test() {
     { label: 'Antigravity', state: 'missing', reason: "Antigravity (agy) isn't on PATH." },
     { label: 'OpenCode (worker only)', state: 'missing', reason: 'OpenCode was not found on PATH.' }
   ];
+  // Marshal's PATH is a word for programmers: the page says what it means.
+  const absent = row => row.label.replace(/ \(.*/, '') + ' is not installed on this computer.';
   update({ engines: [...missing, engines[2]], guidance });
   assert.deepEqual(slot.all('p').map(p => p.textContent),
-    [...missing.map(row => row.reason), 'Marshal never installs anything itself. ' + guidance.reason]);
+    [...missing.map(absent), 'Codex is not installed on this computer.']);
   assert.deepEqual(slot.all('code').map(code => code.textContent), [guidance.copyCommand]);
   const oldCopy = buttons()[0];
   oldCopy.focus();
@@ -203,11 +205,11 @@ async function test() {
     await oldCopy.onclick();
     assert.equal(clipboardCalls, 0);
     assert.equal(selected, null);
-    assert.deepEqual(slot.all('p').map(p => p.textContent), [row.reason]);
+    assert.deepEqual(slot.all('p').map(p => p.textContent), [absent(row)]);
     assert.deepEqual(buttons().map(b => b.textContent), ['Check again']);
     assert.equal(document.activeElement, buttons()[0]);
     assert.equal(slot.all('code').length + slot.all('a').length, 0);
-    assert.doesNotMatch(slot.textContent, /copy|install|npm|curl|http|\$ /i);
+    assert.doesNotMatch(slot.textContent, /copy|how to install|npm|curl|http|PATH|\$ /i);
     const before = calls;
     const pendingCheck = buttons()[0].onclick();
     assert.equal(calls, before + 1);

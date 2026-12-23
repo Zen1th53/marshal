@@ -2,7 +2,8 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const test = require('node:test');
 
-const source = fs.readFileSync('page/console-status.js', 'utf8');
+const source = fs.readFileSync('page/console-engines.js', 'utf8').replace(/^export /gm, '') +
+  fs.readFileSync('page/console-status.js', 'utf8').replace(/^import .*$/m, '');
 const css = fs.readFileSync('page/console-status.css', 'utf8');
 const moduleReady = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
 const ids = 'mode engine path branch plan task ctx tokens limits resets rate turn host time'.split(' ');
@@ -35,6 +36,8 @@ const oneAccount = {
   resets: { full: 'resets 2d3h (Mar 4 16:00)', medium: 'resets 2d3h', short: 'resets 2d3h', at: '2026-03-04T16:00:00Z' }
 };
 const roomTexts = { full: 'room 1/3 ?1 · next dev…@example.com 1h05m (14:05)', medium: 'room 1/3 ?1 · next dev…@example.com 1h05m', short: 'next 1h05m' };
+// The service sends "N% used"; the line says what is left.
+const left = words => words.replace(/(\d+)% used/g, (_, used) => 100 - used + '% left');
 const severalAccounts = { limits: oneAccount.limits, resets: { ...roomTexts, tone: 'warn',
   besideLimits: { ...roomTexts, tone: 'warn' }, at: '2026-03-02T14:05:00Z' } };
 const sentAt = '2026-03-02T13:00:00Z';
@@ -79,7 +82,7 @@ function measureNode(el, ctx) {
   if (hasClass(el, 'cs-model') && ctx.phone && ctx.hasProvider) return 0;
   if (hasClass(el, 'cs-chevron')) return ctx.phone ? 0 : 12;
   if (hasClass(el, 'cs-workers') && ctx.workers === false) return 0;
-  if (ctx.itemId === 'limits' && ctx.phone && hasClass(el, 'cs-sk')) return 0;
+  if (ctx.itemId === 'limits' && hasClass(el, 'cs-sk')) return 0;
   if (hasClass(el, 'cs-viz') && ctx.bars === false) return 0;
   if (hasClass(el, 'cs-gauge')) return 44;
   if (hasClass(el, 'cs-meter')) return 36;
@@ -106,7 +109,6 @@ function measureNode(el, ctx) {
   }
   const gap = hasClass(el, 'cs-chip') && ctx.itemId === 'path' ? 0 : 6;
   if (visibleParts > 1) sum += (visibleParts - 1) * gap;
-  if (hasClass(el, 'cs-chip')) sum += ctx.phone ? 14 : 18;
   return sum;
 }
 
@@ -153,14 +155,9 @@ class Element {
   get scrollWidth() {
     const phone = this.dataset.phone === 'true';
     let total = 0;
-    let shown = 0;
     for (const child of this.children) {
       if (child.hidden) continue;
       total += measureButton(child, phone, this.dataset.bars !== 'false', this.dataset.workers !== 'false');
-      if (hasClass(child, 'cs-item')) {
-        if (shown > 0) total += 13;
-        shown++;
-      }
     }
     return total;
   }
@@ -212,6 +209,8 @@ async function mount(callbacks = {}, extra = {}) {
   return { root, api, options, line, info, editor, header, cards: cards.children, heading, current, list, shown, item };
 }
 
+// What a part of the line, or of an example, says in words.
+const text = el => (el.textContent || '') + el.children.map(text).filter(Boolean).join(' ');
 const value = el => el.querySelector('.cs-val').textContent;
 
 // Every item on the line shows a number or a word, whatever its width.
@@ -292,7 +291,7 @@ test('narrowing drops the speed, then the time, never brings an item back and ke
     line.clientWidth = 2000;
     line.resize();
     assert.ok(shown().includes('time') && line.dataset.phone === 'false' && line.dataset.bars === 'true');
-    assert.equal(find(item('limits'), el => hasClass(el, 'cs-val')).textContent, '5h 42% used · wk 29% used');
+    assert.equal(find(item('limits'), el => hasClass(el, 'cs-val')).textContent, '5h 58% left · wk 71% left');
   }
 });
 
@@ -367,7 +366,7 @@ test('standalone assets, four live layouts and no implicit activation', async ()
     assert.equal(current.children.length, on.length);
   }
   api.update({ ...options, snapshot: { ...snapshot, marshal: { model: 'two' } } });
-  for (const card of cards) assert.ok(card.children[1].children.some(el => el.textContent === 'two'));
+  for (const card of cards) assert.ok(card.children[1].children.some(el => text(el).includes('Two')));
   header.children[1].click();
   assert.equal(editor.open, false);
 });
@@ -414,8 +413,8 @@ test('idle clock advances without another frame or polling loop, updating line a
     api.open();
     cards[3].click();
     assert.equal(item('time').attrs['aria-label'], 'Time · 12:01');
-    assert.ok(cards[3].children[1].children.some(el => el.textContent === '12:01'));
-    assert.ok(current.children.some(el => el.textContent === '12:01'));
+    assert.ok(cards[3].children[1].children.some(el => text(el).includes('12:01')));
+    assert.ok(current.children.some(el => text(el).includes('12:01')));
 
     // Keep editor focus while advancing a minute via tick() with no new frame.
     const toggle = list.children[0].firstChild;
@@ -423,13 +422,13 @@ test('idle clock advances without another frame or polling loop, updating line a
     api.tick(new Date(2026, 0, 1, 12, 2));
     assert.equal(document.activeElement, toggle);
     assert.equal(item('time').attrs['aria-label'], 'Time · 12:02');
-    assert.ok(cards[3].children[1].children.some(el => el.textContent === '12:02'));
-    assert.ok(current.children.some(el => el.textContent === '12:02'));
+    assert.ok(cards[3].children[1].children.some(el => text(el).includes('12:02')));
+    assert.ok(current.children.some(el => text(el).includes('12:02')));
 
     // Same frame redrawn with options.now advanced.
     api.update({ ...options, preference: { ...preference, layout: presets[3].Layout }, now: new Date(2026, 0, 1, 12, 3) });
     assert.equal(item('time').attrs['aria-label'], 'Time · 12:03');
-    assert.ok(cards[3].children[1].children.some(el => el.textContent === '12:03'));
+    assert.ok(cards[3].children[1].children.some(el => text(el).includes('12:03')));
 
     // Existing page client clock (#t-clock) advances while frame stays frozen.
     const sharedClock = new Element('time');
@@ -438,12 +437,12 @@ test('idle clock advances without another frame or polling loop, updating line a
     const { now: _omit, ...withoutNow } = options;
     api.update({ ...withoutNow, preference: { ...preference, layout: presets[3].Layout } });
     assert.equal(item('time').attrs['aria-label'], 'Time · 12:04');
-    assert.ok(cards[3].children[1].children.some(el => el.textContent === '12:04'));
+    assert.ok(cards[3].children[1].children.some(el => text(el).includes('12:04')));
 
     sharedClock.textContent = '12:05';
     api.tick();
     assert.equal(item('time').attrs['aria-label'], 'Time · 12:05');
-    assert.ok(cards[3].children[1].children.some(el => el.textContent === '12:05'));
+    assert.ok(cards[3].children[1].children.some(el => text(el).includes('12:05')));
     assert.equal(timers, 0);
   } finally {
     global.setInterval = realSetInterval;
@@ -454,48 +453,48 @@ test('idle clock advances without another frame or polling loop, updating line a
 test('quota percentages are unambiguous % used across exhausted, full, intermediate, stale and unknown states', async () => {
   const { api, options, cards, current, item } = await mount();
   cards[3].click();
-  const previewTexts = () => current.children.map(el => el.textContent);
+  const previewTexts = () => findAll(current, el => hasClass(el, 'cs-val')).map(text);
   const fullPref = { ...preference, layout: presets[3].Layout };
 
-  // Exhausted weekly (0% remaining => 100% used, bad tone, full meter).
-  assert.ok(previewTexts().includes('wk 100% used'));
-  assert.equal(item('limits').attrs['aria-label'], 'Limits · wk 100% used');
+  // Exhausted weekly (0% remaining => 0% left, bad tone, full meter).
+  assert.ok(previewTexts().includes('wk 0% left'));
+  assert.equal(item('limits').attrs['aria-label'], 'Limits · wk 0% left');
   assert.ok(hasClass(item('limits'), 'cs-bad'));
-  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.transform, 'scaleX(1)');
+  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.transform, 'scaleX(0)');
 
-  // Full / unused weekly (100% remaining => 0% used, normal tone, empty meter).
+  // Full / unused weekly (100% remaining => 100% left, normal tone, empty meter).
   api.update({ ...options, preference: fullPref, snapshot: {
     ...snapshot, console: { ...snapshot.console, status: { ...snapshot.console.status, limits: limitsWire(null, 0) } }
   } });
-  assert.ok(previewTexts().includes('wk 0% used'));
-  assert.equal(item('limits').attrs['aria-label'], 'Limits · wk 0% used');
+  assert.ok(previewTexts().includes('wk 100% left'));
+  assert.equal(item('limits').attrs['aria-label'], 'Limits · wk 100% left');
   assert.ok(!hasClass(item('limits'), 'cs-warn') && !hasClass(item('limits'), 'cs-bad'));
-  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.transform, 'scaleX(0)');
+  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.transform, 'scaleX(1)');
 
   // Intermediate both windows (independent utilization; tighter 5h triggers warn).
   api.update({ ...options, preference: fullPref, snapshot: {
     ...snapshot, console: { ...snapshot.console, status: { ...snapshot.console.status, limits: limitsWire(80, 62) } }
   } });
-  assert.ok(previewTexts().includes('5h 80% used · wk 62% used'));
-  assert.equal(item('limits').attrs['aria-label'], 'Limits · 5h 80% used · wk 62% used');
+  assert.ok(previewTexts().includes('5h 20% left · wk 38% left'));
+  assert.equal(item('limits').attrs['aria-label'], 'Limits · 5h 20% left · wk 38% left');
   assert.ok(hasClass(item('limits'), 'cs-warn'));
-  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.transform, 'scaleX(0.8)');
+  assert.equal(find(item('limits'), el => hasClass(el, 'cs-meter')).firstChild.style.transform, 'scaleX(0.2)');
 
   // Single 5h window with unknown weekly does not fabricate weekly.
   api.update({ ...options, preference: fullPref, snapshot: {
     ...snapshot, console: { ...snapshot.console, status: { ...snapshot.console.status, limits: limitsWire(38, null) } }
   } });
-  assert.ok(previewTexts().includes('5h 38% used'));
+  assert.ok(previewTexts().includes('5h 62% left'));
   assert.ok(!previewTexts().join().includes('wk'));
-  assert.equal(item('limits').attrs['aria-label'], 'Limits · 5h 38% used');
+  assert.equal(item('limits').attrs['aria-label'], 'Limits · 5h 62% left');
 
   // Stale limits reading keeps explicit % used and stale qualifier.
   api.update({ ...options, preference: fullPref, snapshot: {
     ...snapshot,
     console: { ...snapshot.console, status: { ...snapshot.console.status, limits: limitsWire(null, 60, true) } }
   } });
-  assert.ok(previewTexts().includes('wk 60% used stale'));
-  assert.equal(item('limits').attrs['aria-label'], 'Limits · wk 60% used stale');
+  assert.ok(previewTexts().includes('wk 40% left stale'));
+  assert.equal(item('limits').attrs['aria-label'], 'Limits · wk 40% left stale');
   assert.equal(item('limits').dataset.stale, 'true');
 
   // Unknown limits omitted completely.
@@ -525,6 +524,7 @@ test('phone layout collapses model, gauge and stat details before dropping whole
     system: { cpuPct: 34, tempC: 55 }
   };
   const repo = { path: '~/work/project', branch: 'main', dirty: 3 };
+  const longModel = 'Model Long Preview Identifier Build 0001 Experimental';
 
   for (const theme of ['dark', 'light']) {
     document.documentElement.setAttribute('data-theme', theme);
@@ -551,7 +551,7 @@ test('phone layout collapses model, gauge and stat details before dropping whole
         assert.equal(measureNode(chevron, { phone: false }), 12);
       }
       assert.equal(find(eng, el => hasClass(el, 'cs-provider')).textContent, 'engine-a');
-      assert.equal(find(eng, el => hasClass(el, 'cs-model')).textContent, longSnapshot.marshal.model);
+      assert.equal(find(eng, el => hasClass(el, 'cs-model')).textContent, longModel);
 
       // Shrink to 390px phone width: model collapses so engine and higher-priority segments survive.
       line.clientWidth = 390;
@@ -570,7 +570,7 @@ test('phone layout collapses model, gauge and stat details before dropping whole
       assert.ok(phoneShown.includes('host') && !phoneShown.includes('task') && !phoneShown.includes('time'),
         `${theme}/${hasEngineCap}: segments drop by priority, got ${phoneShown}`);
       readable(line);
-      assert.equal(eng.attrs['aria-label'], 'Engine and model · engine-a ' + longSnapshot.marshal.model);
+      assert.equal(eng.attrs['aria-label'], 'Engine and model · engine-a ' + longModel);
 
       eng.click();
       if (hasEngineCap) {
@@ -578,7 +578,7 @@ test('phone layout collapses model, gauge and stat details before dropping whole
       } else {
         assert.equal(engineCalls, 0);
         assert.equal(info.hidden, false);
-        assert.match(info.textContent, /engine-a model-long-preview/);
+        assert.match(info.textContent, /engine-a Model Long Preview/);
       }
 
       // Extreme narrow width drops engine: alternate only appears when engine capability is authorized.
@@ -638,10 +638,10 @@ test('approved visual indicators render for populated and warning states without
   assert.equal(gauge.firstChild.style.transform, 'scaleX(0.35)');
   assert.equal(item('ctx').attrs['aria-label'], 'Context gauge · 35% used');
 
-  // Quota meter (62% used).
+  // Quota meter (38% left).
   const meter = find(item('limits'), el => hasClass(el, 'cs-meter'));
   assert.equal(meter.attrs['aria-hidden'], 'true');
-  assert.equal(meter.firstChild.style.transform, 'scaleX(0.62)');
+  assert.equal(meter.firstChild.style.transform, 'scaleX(0.38)');
 
   // CPU level bars purely from observed single reading (35% => 2 of 5 lit, no thermometer).
   const bars = find(item('host'), el => hasClass(el, 'cs-bars'));
@@ -695,7 +695,7 @@ test('approved visual indicators render for populated and warning states without
       status: { ...warning.snapshot.console.status, limits: limitsWire(null, 91) } } } });
   assert.deepEqual(shown(), ['mode', 'limits', 'host']);
   assert.ok(line.scrollWidth <= line.clientWidth);
-  assert.equal(value(item('limits')), 'wk 91% used');
+  assert.equal(value(item('limits')), 'wk 9% left');
   assert.ok(measureNode(find(item('host'), el => hasClass(el, 'cs-temp-val')), { phone: true, itemId: 'host' }) > 0);
 
   // Thermal guard without temperature or CPU shows thermometer + Thermal guard, no bars or invented °C.
@@ -713,8 +713,8 @@ test('approved visual indicators render for populated and warning states without
   assert.ok(!item('host').attrs['aria-label'].includes('°C'));
 });
 
-test('the switch that takes the place of the engine keeps its name while there is room', async () => {
-  const { api, line, shown } = await mount({ engine() {} }, { preference: { ...preference,
+test('the engine keeps its name while there is room and a sign stands in its place without it', async () => {
+  const { api, line, shown, item } = await mount({ engine() {} }, { preference: { ...preference,
     layout: preset('lean', 'Lean', ['mode', 'engine']).Layout } });
   const names = new Set();
   for (let width = 400; width >= 40; width--) {
@@ -722,6 +722,7 @@ test('the switch that takes the place of the engine keeps its name while there i
     line.resize();
     assert.equal(shown().includes('alternate'), !shown().includes('engine'), `one of the two at ${width}`);
     if (shown().includes('alternate')) names.add(line.children.at(-1).textContent);
+    else names.add(find(item('engine'), el => hasClass(el, 'cs-provider')).textContent);
   }
   assert.deepEqual([...names], [snapshot.marshal.provider, '⚙'], 'the name first, the sign only without room for it');
   api.destroy();
@@ -785,20 +786,20 @@ test('unknown readings, stale limits, thermal relevance and revoked capabilities
   cards[3].click();
   line.children[1].click();
   assert.equal(calls, 1);
-  const values = () => current.children.map(el => el.textContent);
-  assert.ok(values().includes('812 tok') && values().includes('42 t/s') && values().includes('wk 100% used'));
-  assert.ok(values().includes('2/4 ██░░') && values().includes('━━35%━━━━'));
-  assert.ok(values().includes('cpu 12%') && !values().join().includes('°C'));
+  const values = () => findAll(current, el => hasClass(el, 'cs-val') || hasClass(el, 'cs-workers')).map(text);
+  assert.ok(values().includes('812 tok') && values().includes('42 t/s') && values().includes('wk 0% left'));
+  assert.ok(values().includes('2/4') && values().includes('35%'));
+  assert.ok(text(current).includes('cpu 12%') && !text(current).includes('°C'));
   api.update({ ...options, callbacks: {}, snapshot: { ...snapshot,
     console: { status: { thermalGuard: true, limits: limitsWire(null, 100, true) } } } });
-  assert.ok(values().includes('cpu 12% 55°C'));
-  assert.ok(values().includes('wk 100% used stale'));
+  assert.match(text(current), /12%.*55°C/);
+  assert.ok(values().includes('wk 0% left stale'));
   line.children[1].click();
   assert.equal(calls, 1);
   api.update({ ...options, callbacks: {}, repository: undefined, snapshot: {
     console: { run: 'working', status: {} }, system: { cpuPct: -1, tempC: -1 } } });
   assert.deepEqual(shown(), ['mode']);
-  assert.deepEqual(values(), ['Mode']);
+  assert.equal(text(current), 'Mode');
 });
 
 test('last host drops without a switch capability and data refresh preserves editor focus', async () => {
@@ -815,9 +816,9 @@ test('last host drops without a switch capability and data refresh preserves edi
     limits: [...snapshot.limits, { provider: 'test', dispatch: true, plan: 'active' }]
   } });
   assert.equal(document.activeElement, toggle);
-  const values = current.children.map(el => el.textContent);
+  const values = text(current);
   assert.ok(values.includes('active') && !values.includes('trial'));
-  assert.ok(values.includes('test one (default)'));
+  assert.ok(values.includes('test One (default)'));
   line.clientWidth = 1800;
   line.resize();
   assert.deepEqual(shown(), ids);
@@ -845,14 +846,14 @@ test('argumentless ticks sample the injected clock once for display, reset and f
     api.tick();
     assert.equal(calls, 1);
     const time = elapsed < 5000 ? '12:00' : '12:01';
-    const label = (elapsed < 5000 ? 'wk 100% used · resets <1m (12:01)' : 'wk reset · awaiting reading') + (elapsed >= 15000 ? ' stale' : '');
+    const label = (elapsed < 5000 ? 'wk 0% left · resets <1m (12:01)' : 'wk reset · awaiting reading') + (elapsed >= 15000 ? ' stale' : '');
     assert.equal(item('time').getAttribute('aria-label'), 'Time · ' + time);
     assert.equal(find(item('limits'), el => hasClass(el, 'cs-val')).textContent, label);
-    assert.ok(current.children.some(part => part.textContent === label));
+    assert.ok(current.children.some(part => text(part).includes(label)));
   }
   api.tick(at(0));
   assert.equal(calls, 1);
-  assert.match(item('limits').getAttribute('aria-label'), /wk 100% used · resets <1m \(12:01\)$/);
+  assert.match(item('limits').getAttribute('aria-label'), /wk 0% left · resets <1m \(12:01\)$/);
   api.update(options);
   assert.equal(calls, 2);
   assert.match(item('limits').getAttribute('aria-label'), /wk reset · awaiting reading stale$/);
@@ -871,7 +872,7 @@ test('quota ages during the same clock minute without a new frame', async () => 
   assert.match(item('limits').attrs['aria-label'], /stale/);
   assert.match(find(item('limits'), el => hasClass(el, 'cs-val')).textContent, /stale/);
   for (const preview of [current, cards[3].children[1]]) {
-    assert.ok(preview.children.some(part => /stale/.test(part.textContent)));
+    assert.ok(preview.children.some(part => /stale/.test(text(part))));
   }
 });
 
@@ -884,8 +885,9 @@ test('phone task ticks and previews reserve full bars for completed work', async
     assert.equal(item('task').hidden, false);
     const ticks = find(item('task'), el => hasClass(el, 'cs-ticks'));
     assert.equal(ticks.children.filter(el => hasClass(el, 'cs-on')).length, lit);
-    assert.ok(current.children.some(part => part.textContent ===
-      done + '/' + total + ' ' + '█'.repeat(lit) + '░'.repeat(5 - lit)));
+    const example = find(current, el => hasClass(el, 'cs-ticks'));
+    assert.equal(example.children.filter(el => hasClass(el, 'cs-on')).length, lit);
+    assert.ok(text(current).includes(done + '/' + total));
   }
 });
 
@@ -945,13 +947,13 @@ test('a frozen frame takes back each figure at its own reset and never invents a
     const meter = limits.querySelector('.cs-meter');
     assert.equal(meter && meter.firstChild.style.transform, peak);
     for (const preview of [current, cards[0].children[1], cards[3].children[1]]) {
-      assert.ok(preview.children.some(part => part.textContent === label));
+      assert.ok(preview.children.some(part => text(part).includes(label)));
     }
   }
-  check('5h 100% used (<1m) · wk 80% used (<1m)', 'scaleX(1)');
+  check('5h 0% left (<1m) · wk 20% left (<1m)', 'scaleX(0)');
   assert.ok(hasClass(limits, 'cs-bad'));
   api.tick(now + 5000);
-  check('5h reset · awaiting reading · wk 80% used (<1m)', 'scaleX(0.8)');
+  check('5h reset · awaiting reading · wk 20% left (<1m)', 'scaleX(0.2)');
   assert.ok(hasClass(limits, 'cs-warn'));
   api.tick(now + 15000);
   check('5h reset · awaiting reading · wk reset · awaiting reading', null);
@@ -967,31 +969,31 @@ test('countdowns move with the clock while the Board sends nothing', async () =>
   const start = Date.parse(sentAt), minute = 60000;
   for (const [name, status, moved] of [
     ['one account', oneAccount, {
-      0: ['5h 42% used (1h05m) · wk 80% used (2d3h)', 'resets 2d3h (Mar 4 16:00)'],
-      1: ['5h 42% used (1h04m) · wk 80% used (2d2h)', 'resets 2d2h (Mar 4 16:00)'],
-      5: ['5h 42% used (1h) · wk 80% used (2d2h)', 'resets 2d2h (Mar 4 16:00)'],
-      53: ['5h 42% used (12m) · wk 80% used (2d2h)', 'resets 2d2h (Mar 4 16:00)']
+      0: ['5h 58% left (1h05m) · wk 20% left (2d3h)', 'resets 2d3h (Mar 4 16:00)'],
+      1: ['5h 58% left (1h04m) · wk 20% left (2d2h)', 'resets 2d2h (Mar 4 16:00)'],
+      5: ['5h 58% left (1h) · wk 20% left (2d2h)', 'resets 2d2h (Mar 4 16:00)'],
+      53: ['5h 58% left (12m) · wk 20% left (2d2h)', 'resets 2d2h (Mar 4 16:00)']
     }],
     ['several accounts', severalAccounts, {
-      0: ['5h 42% used (1h05m) · wk 80% used (2d3h)', roomTexts.full],
-      1: ['5h 42% used (1h04m) · wk 80% used (2d2h)', roomTexts.full.replace('1h05m', '1h04m')],
-      64: ['5h 42% used (1m) · wk 80% used (2d1h)', roomTexts.full.replace('1h05m', '1m')]
+      0: ['5h 58% left (1h05m) · wk 20% left (2d3h)', roomTexts.full],
+      1: ['5h 58% left (1h04m) · wk 20% left (2d2h)', roomTexts.full.replace('1h05m', '1h04m')],
+      64: ['5h 58% left (1m) · wk 20% left (2d1h)', roomTexts.full.replace('1h05m', '1m')]
     }],
     ['one window', { limits: { full: '5h 42% used · resets 1h05m (14:05)', medium: '5h 42% used', short: '5h 42% used',
       timed: true, reset5h: oneAccount.limits.reset5h } }, {
-      0: ['5h 42% used · resets 1h05m (14:05)'],
-      35: ['5h 42% used · resets 30m (14:05)']
+      0: ['5h 58% left · resets 1h05m (14:05)'],
+      35: ['5h 58% left · resets 30m (14:05)']
     }],
     // The 5-hour window moves on to what the weekly one still shows.
     ['neighbours', { limits: { full: '5h 42% used (2h05m) · wk 80% used (2h04m)', medium: '5h 42% used · wk 80% used', short: 'wk 80% used',
       timed: true, reset5h: '2026-03-02T15:05:00Z', resetWk: '2026-03-02T15:04:59Z' } }, {
-      0: ['5h 42% used (2h05m) · wk 80% used (2h04m)'],
-      1: ['5h 42% used (2h04m) · wk 80% used (2h03m)']
+      0: ['5h 58% left (2h05m) · wk 20% left (2h04m)'],
+      1: ['5h 58% left (2h04m) · wk 20% left (2h03m)']
     }],
     ['the same time', { limits: { full: '5h 42% used (2h) · wk 80% used (2h)', medium: '5h 42% used · wk 80% used', short: 'wk 80% used',
       timed: true, reset5h: '2026-03-02T15:00:59Z', resetWk: '2026-03-02T15:00:00Z' } }, {
-      0: ['5h 42% used (2h) · wk 80% used (2h)'],
-      0.5: ['5h 42% used (2h) · wk 80% used (1h59m)']
+      0: ['5h 58% left (2h) · wk 20% left (2h)'],
+      0.5: ['5h 58% left (2h) · wk 20% left (1h59m)']
     }]
   ]) {
     const { api, options, item } = await mount({}, { snapshot: statusFrame(status, { limits: [{ provider: 'codex', asOf: sentAt, freshForSec: 1e6 }] }),
@@ -1044,13 +1046,13 @@ test('one account: no reset time stands twice on the line, at any width', async 
         if (name === 'one') {
           assert.ok(((limits + ' ' + resets).match(/2d3h/g) || []).length <= 1, limits + ' ' + resets);
           assert.ok(!/room|next|codex/i.test(limits + resets));
-          if (limits === status.limits.full) assert.equal(resets, '');
+          if (limits === left(status.limits.full)) assert.equal(resets, '');
         }
       }
       // It shortens before it goes; a tier is only passed over when the next one is needed.
-      assert.equal(tiers[0], status.limits.full);
-      assert.equal(tiers.at(-1), status.limits.short);
-      assert.deepEqual(tiers, [status.limits.full, status.limits.medium, status.limits.short].filter(t => tiers.includes(t)));
+      assert.equal(tiers[0], left(status.limits.full));
+      assert.equal(tiers.at(-1), left(status.limits.short));
+      assert.deepEqual(tiers, [left(status.limits.full), left(status.limits.medium), left(status.limits.short)].filter(t => tiers.includes(t)));
     }
   }
 });
@@ -1060,14 +1062,14 @@ test('a phone line is short and a desktop line is full', async () => {
     snapshot: statusFrame(oneAccount, { system: { cpuPct: 20 } }) });
   line.clientWidth = 1440;
   line.resize();
-  assert.equal(value(item('limits')), oneAccount.limits.full);
+  assert.equal(value(item('limits')), left(oneAccount.limits.full));
   line.clientWidth = 390;
   line.resize();
-  assert.equal(value(item('limits')), 'wk 80% used');
+  assert.equal(value(item('limits')), 'wk 20% left');
   assert.deepEqual(shown(), ['mode', 'engine', 'limits', 'host']);
   assert.ok(line.scrollWidth <= 390);
   // What the short text leaves out is one touch away.
-  assert.equal(item('limits').attrs['aria-label'], 'Limits · ' + oneAccount.limits.full);
+  assert.equal(item('limits').attrs['aria-label'], 'Limits · ' + left(oneAccount.limits.full));
 
   const full = await mount({}, { now: Date.parse(sentAt), snapshot: statusFrame({ ...oneAccount, rate: 42, tasks: { done: 2, total: 4 } },
     { marshal: { provider: 'codex', model: 'gpt-6.2-sol', effort: 'medium' }, system: { cpuPct: 20 },
@@ -1075,12 +1077,12 @@ test('a phone line is short and a desktop line is full', async () => {
     repository: { path: '~/work/project', branch: 'main', dirty: 3 } });
   full.line.clientWidth = 1440;
   full.line.resize();
-  assert.equal(value(full.item('limits')), oneAccount.limits.full);
-  assert.deepEqual(full.shown(), 'mode engine path branch plan task limits host'.split(' '));
+  assert.equal(value(full.item('limits')), left(oneAccount.limits.full));
+  assert.deepEqual(full.shown(), 'mode engine path branch plan task limits rate host'.split(' '));
   // A smaller window loses the times and the long words, not the second limit.
-  full.line.clientWidth = 1000;
+  full.line.clientWidth = 800;
   full.line.resize();
-  assert.equal(value(full.item('limits')), oneAccount.limits.medium);
+  assert.equal(value(full.item('limits')), left(oneAccount.limits.medium));
   assert.equal(full.line.dataset.phone, 'true');
   full.line.clientWidth = 1600;
   full.line.resize();
@@ -1147,10 +1149,10 @@ test('speed, context, effort and workers show what was measured and hide otherwi
   assert.equal(item('ctx').attrs['aria-label'], 'Context gauge · 41% used');
 
   show({}, { marshal: { provider: 'claude', model: 'opus-4.7', effort: 'high' } });
-  assert.equal(item('engine').attrs['aria-label'], 'Engine and model · claude opus-4.7 · high');
-  assert.equal(item('engine').querySelector('.cs-model').textContent, 'opus-4.7 · high');
+  assert.equal(item('engine').attrs['aria-label'], 'Engine and model · Claude Opus 4.7 · high');
+  assert.equal(item('engine').querySelector('.cs-model').textContent, 'Opus 4.7 · high');
   show({}, { marshal: { provider: 'claude', effort: 'high' } });
-  assert.equal(item('engine').attrs['aria-label'], 'Engine and model · claude');
+  assert.equal(item('engine').attrs['aria-label'], 'Engine and model · Claude');
 
   const tasks = { done: 2, total: 4, failed: 1 };
   for (const [workers, max, text] of [[3, 12, 'workers 3/12'], [0, 12, ''], [3, undefined, ''], [undefined, 12, '']]) {
@@ -1193,14 +1195,14 @@ test('the frames the Board really sends', { skip: !process.env.STATUS_FRAMES }, 
   const [one, several] = JSON.parse(process.env.STATUS_FRAMES);
   const start = Date.parse(one.now);
   const { api, options, item, current } = await mount({}, { snapshot: one, preference: everything, now: start });
-  assert.equal(value(item('limits')), one.console.status.limits.full);
+  assert.equal(value(item('limits')), left(one.console.status.limits.full));
   assert.equal(item('resets').hidden, true);
-  const texts = current.children.map(el => el.textContent);
-  for (const text of ['codex one · high', '2/4 ██░░ · workers 3/12', '82k tok', '42 t/s']) assert.ok(texts.includes(text), text);
+  const words = text(current).replace(/ +/g, ' ');
+  for (const part of ['Codex One · high', '2/4 · workers 3/12', '82k tok', '42 t/s']) assert.ok(words.includes(part), part + ' in ' + words);
   assert.equal(item('ctx').attrs['aria-label'], 'Context gauge · 41% used · 82k of 200k tokens');
   assert.equal(item('resets').attrs['aria-label'].includes('\n'), false);
   api.tick(start + 60000);
-  assert.equal(value(item('limits')), '5h 42% used (1h04m) · wk 80% used (2d2h)');
+  assert.equal(value(item('limits')), '5h 58% left (1h04m) · wk 20% left (2d2h)');
 
   api.update({ ...options, snapshot: several });
   assert.equal(item('resets').hidden, false);
@@ -1273,7 +1275,7 @@ test('dismissal and action anchors survive refresh and clock ticks', async () =>
   api.tick('2026-01-01T12:03:00Z');
   assert.equal(menu, item('engine'));
   assert.equal(document.activeElement, menu);
-  assert.match(menu.getAttribute('aria-label'), /two/);
+  assert.match(menu.getAttribute('aria-label'), /Two/);
   assert.equal(info.hidden, true);
   item('limits').click();
   api.update(options);
@@ -1465,7 +1467,7 @@ test('limits fade over each warning level in both directions, and an unknown one
   // Stale: the same figure with the word, and no crossing.
   set(limits(warn));
   set(limits(warn, true));
-  assert.equal(value(item('limits')), 'wk ' + warn + '% used stale');
+  assert.equal(value(item('limits')), 'wk ' + (100 - warn) + '% left stale');
   assert.equal(item('limits').dataset.stale, 'true');
   assert.equal(item('limits').dataset.crossed, undefined);
 

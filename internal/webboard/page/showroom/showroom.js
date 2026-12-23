@@ -427,8 +427,12 @@
     if (body.action !== "cmd") return soon({status: "done", text: "Done."});
     const key = body.payload?.key || body.target.id, value = body.payload?.value;
     if (key === "console-display") {
-      display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
+      display = {preference: JSON.parse(value).preference, revision: (frame.settingsActions.console?.revision || 0) + 1};
       send();
+      // As the real server: the receipt names the revision it has written.
+      const receipt = {requestId: body.requestId, status: "applied", result: "Saved.", revision: display.revision, effects: []};
+      receipts.set(body.requestId, receipt);
+      return soon(receipt, 200, 200);
     } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) {
       const receipt = {requestId: body.requestId, status: "applied", result: teamDid(body.op, body.target.id, body.payload?.value), effects: []};
       receipts.set(body.requestId, receipt);

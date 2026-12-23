@@ -8,22 +8,21 @@
 //
 // board carries the page's own controller functions, unchanged:
 //   newWorkRequest(cap, payload), newSettingRequest(cap, value),
-//   previewSetting(body, trigger, clearDraft) and, optionally,
+//   previewSetting(body, trigger, clearDraft), sendNow(body, button), which
+//   carries out one press without a second question, and, optionally,
 //   message() returning the Board's current progress line ("#feedback"),
-//   failure() returning its current failure line ("#command-failure"),
-//   recovery() returning the text of the Board's question about an earlier
-//   action that has no receipt ("#command-recovery p"), or "".
+//   failure() returning its current failure line ("#command-failure").
 // Call update after the page's own checkCommandPreview for the same frame.
 // The existing preview shows its Confirm/Cancel panel next to this adapter's
 // anchor, so the confirmation, authority and receipt rules stay the
-// controller's. A typed or picked command is acknowledged as staged, never
+// controller's. A typed command is acknowledged as staged, never
 // as done: the draft is cleared only by the controller's clearDraft, which it
 // calls after an applied receipt, and only if the draft is unchanged.
 function createConsoleFunctionsAdapter(board) {
   "use strict";
   var host = null, anchor = null, status = null, functions = null;
   var composer = null, project = null, pending = null, disposed = false;
-  var staged = "Confirm or cancel below.", check = null, asked = "";
+  var staged = "Confirm or cancel below.";
 
   function say(text) { if (status && status.textContent !== (text || "")) status.textContent = text || ""; }
   function read(name) {
@@ -116,31 +115,18 @@ function createConsoleFunctionsAdapter(board) {
       }
       if (inFlight(p)) {
         unstage();
-        if (!check || check.parentNode !== status) say("Waiting for the outcome…");
+        say("Waiting for the outcome…");
       }
       else if (p.applied) settle(read("message") || "Done.");
       else if (p.sent) settle(latest("Check the result before trying again."));
       else settle(latest("This action changed. Look it over and try again."));
     }
-    showRecovery();
   }
-  // The controller's recovery choice is on the classic Board pages. This also
-  // covers a request left over from before a reload.
-  function showRecovery() {
-    var shown = check && check.parentNode === status;
-    var question = unresolved() ? read("recovery") : "";
-    if (!question) {
-      if (shown) say("");
-      return;
-    }
-    if (shown && asked === question) return;
-    asked = question;
-    // It can also be the server's reason for a definite refusal.
-    say(question + " ");
-    check = document.createElement("a");
-    check.setAttribute("href", "#home");
-    check.textContent = "Check it on the Board";
-    status.append(check);
+  // one carries out what was pressed. A question about a typed command gives way.
+  function one(body, button) {
+    if (disposed) return;
+    if (!inFlight(pending)) settle("");
+    return board.sendNow(body, button);
   }
 
   function actions(frame) {
@@ -151,8 +137,9 @@ function createConsoleFunctionsAdapter(board) {
     if (typeof board.newWorkRequest === "function") {
       out.work = function (cap, payload, line) { return stage(board.newWorkRequest(cap, payload), line); };
     }
-    if (typeof board.newSettingRequest === "function") {
-      out.setting = function (cap, value) { return stage(board.newSettingRequest(cap, value)); };
+    if (typeof board.sendNow === "function") {
+      out.press = function (cap, payload, button) { return one(board.newWorkRequest(cap, payload), button); };
+      out.choose = function (cap, value, button) { return one(board.newSettingRequest(cap, value), button); };
     }
     return out;
   }
@@ -212,7 +199,7 @@ function createConsoleFunctionsAdapter(board) {
       host.remove();
     }
     host = anchor = status = functions = composer = null;
-    project = check = null;
+    project = null;
   }
 
   return {
