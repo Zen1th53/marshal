@@ -22,6 +22,7 @@ import (
 	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
@@ -222,6 +223,12 @@ func (b *CredentialBroker) Prepare(home, sandboxHome string, roots []byte) ([]st
 		}
 		raw, _ := json.Marshal(auth)
 		if os.WriteFile(filepath.Join(authDir, "auth.json"), raw, 0600) != nil {
+			return nil, ErrCredentialBroker
+		}
+		// Codex has no launch option for a command rule. It reads the rules files
+		// of its home, once and at its start.
+		rules := filepath.Join(authDir, "rules")
+		if os.Mkdir(rules, 0700) != nil || os.WriteFile(filepath.Join(rules, "marshal-root.rules"), []byte(marshal.CodexRootDenyRule()), 0600) != nil {
 			return nil, ErrCredentialBroker
 		}
 		env = append(env, "CODEX_HOME="+target+"codex")
