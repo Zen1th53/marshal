@@ -182,7 +182,7 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			notice(line, where)
 		}
 	}
-	if !choosing && w.plannerAsked().over != "" {
+	if !choosing && (w.plannerAsked().asked || w.marshalStartWhy.Load() != nil) {
 		// The saved Marshal cannot work now; the inbox has no line for that.
 		if card, ok := w.plannerCard(in.now); ok {
 			q.add(w, card, "")
@@ -242,6 +242,9 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionI
 	case pauseContinueChoice:
 		w.runPauseAction("pause/continue", q.pause)
 	case console.PlannerChoice:
+		if c := w.homeConsoleStatus(); c != nil && c.focus != nil && c.focus.keys {
+			w.consoleType(c)
+		}
 		w.choosePlanner(choice.Value)
 	case "change.apply", "change.keep", "change.release":
 		if w.changeApplying() {

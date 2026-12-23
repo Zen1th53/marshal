@@ -31,7 +31,7 @@ func TestEngineFoundWhileTheLaunchScreenIsOpen(t *testing.T) {
 				t.Fatal("the launch screen did not open")
 			}
 
-			installPickerStubs(t, "claude")
+			onlyPickerStubs(t, "claude")
 			InvalidateProbeCache()
 			t.Cleanup(InvalidateProbeCache)
 			w.usage.readFn = func(time.Time) []usage.Quota {

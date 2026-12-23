@@ -149,6 +149,8 @@ func TestTeamCommandPayloadsCarryNoPath(t *testing.T) {
 		return Command{Op: op, Target: Target{Kind: "team", ID: id}, AttemptID: "bound", Payload: p}
 	}
 	for _, c := range []Command{
+		cmd("team/provider.choose", "claude", SettingPayload{Provider: "claude"}),
+		cmd("team/provider.check", "claude", SettingPayload{Provider: "claude"}),
 		cmd("team/provider.verify", "claude", SettingPayload{Provider: "claude"}),
 		cmd("team/provider.route-around", "codex", SettingPayload{Provider: "codex"}),
 		cmd("team/provider.signin.start", "agy", SettingPayload{Provider: "agy"}),
@@ -165,6 +167,8 @@ func TestTeamCommandPayloadsCarryNoPath(t *testing.T) {
 	for _, c := range []Command{
 		cmd("team/session.import.request", "x", SettingPayload{Value: "/home/someone/.claude"}),
 		cmd("team/session.import.request", "x", SettingPayload{Key: "path"}),
+		cmd("team/provider.choose", "claude", SettingPayload{Provider: "codex"}),
+		cmd("team/provider.check", "claude", SettingPayload{Provider: "codex"}),
 		cmd("team/provider.verify", "claude", SettingPayload{Provider: "codex"}),
 		cmd("team/provider.verify", "claude", SettingPayload{Provider: "claude", Model: "x"}),
 		cmd("team/provider.signin.start", "agy", SettingPayload{Provider: "agy", Value: "token"}),

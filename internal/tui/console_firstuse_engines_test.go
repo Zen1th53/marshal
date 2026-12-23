@@ -164,7 +164,7 @@ func TestConsoleFirstUseRemovedEngine(t *testing.T) {
 }
 
 // An engine installed after the start is chosen as at the start, whichever
-// look at PATH finds it: nobody is asked.
+// look at PATH finds it. An unknown engine still needs a choice.
 func TestConsoleFirstUseInstalledLater(t *testing.T) {
 	for _, press := range []bool{true, false} {
 		w, dir := firstUseShellWith(t)
@@ -180,17 +180,17 @@ func TestConsoleFirstUseInstalledLater(t *testing.T) {
 		}
 		w.workers.wg.Wait()
 		text := firstUseSized(w, 80, 24)
-		if got := project.SavedPlanner(w.providerRoot()); got != "codex" {
+		if got := project.SavedPlanner(w.providerRoot()); got != "" || !strings.Contains(text, "Which engine is your Marshal?") {
 			t.Fatalf("press %v: planner %q:\n%s", press, got, text)
 		}
-		if b := w.boardV2(); b.Top.Inbox != 0 || strings.Contains(text, "No engine is your Marshal yet") || strings.Contains(consoleFirstUseRow(text, "Codex"), "missing") {
+		if b := w.boardV2(); b.Top.Inbox == 0 || strings.Contains(text, "No engine is your Marshal yet") || strings.Contains(consoleFirstUseRow(text, "Codex"), "missing") {
 			t.Fatalf("press %v: inbox %+v:\n%s", press, b.Inbox, text)
 		}
 	}
 }
 
 // Signing in often comes after installing. While no engine can plan the Board
-// asks, and it stops asking once one can.
+// asks. Clearing a sign-out alone is not evidence that the engine works.
 func TestConsoleFirstUseSignedInLater(t *testing.T) {
 	w, dir := firstUseShellWith(t)
 	firstUseLaunched(w)
@@ -221,7 +221,7 @@ func TestConsoleFirstUseSignedInLater(t *testing.T) {
 	w.v2m.plannersTriedAt = time.Now().Add(-plannerRetryEvery)
 	w.v2m.mu.Unlock()
 	look()
-	if b := w.boardV2(); project.SavedPlanner(w.providerRoot()) != "codex" || b.Top.Inbox != 0 {
+	if b := w.boardV2(); project.SavedPlanner(w.providerRoot()) != "" || !w.plannerAsked().asked {
 		t.Fatalf("signed in: planner %q inbox %+v", project.SavedPlanner(w.providerRoot()), b.Inbox)
 	}
 }

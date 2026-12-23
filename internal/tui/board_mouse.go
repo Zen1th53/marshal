@@ -19,10 +19,11 @@ import (
 type boardHitKind string
 
 const (
-	hitTask  boardHitKind = "task"  // a task row: select, then inspect
-	hitLane  boardHitKind = "lane"  // a lane row or chip: focus, then show
-	hitChip  boardHitKind = "chip"  // a header chip: its view
-	hitInbox boardHitKind = "inbox" // an inbox row, or one of its action buttons
+	hitPlanner boardHitKind = "planner"
+	hitTask    boardHitKind = "task"  // a task row: select, then inspect
+	hitLane    boardHitKind = "lane"  // a lane row or chip: focus, then show
+	hitChip    boardHitKind = "chip"  // a header chip: its view
+	hitInbox   boardHitKind = "inbox" // an inbox row, or one of its action buttons
 	// hitInspect is a button of the inspector's action row: the key it
 	// names, pressed in the inspector on that task.
 	hitInspect boardHitKind = "inspect"
@@ -75,6 +76,7 @@ const (
 // boardHit is one clickable region of the last Board paint: frame row and
 // the cells [x0, x1), both from zero.
 type boardHit struct {
+	planner     string
 	row, x0, x1 int
 	kind        boardHitKind
 	id          string // task id, lane worker, chip name, inbox request key
@@ -163,6 +165,15 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 	// where every other click is held back below.
 	if ok && h.kind == hitAction && hintHoldsKeyboard(h.id) {
 		w.runBoardAction(ctx, h.id)
+		return true
+	}
+	if ok && h.kind == hitPlanner && !w.inboxView.Confirming() {
+		if c := w.mountedConsole(); c != nil {
+			dock := &c.attention.dock
+			if target := dock.Target(); target.Revision == h.planner {
+				dock.Choose(target, h.id)
+			}
+		}
 		return true
 	}
 	// A confirmation in progress, or a command being typed, keeps the

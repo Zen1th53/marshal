@@ -65,6 +65,7 @@ func (a *Attention) Render(v ThreadView) []string {
 	wait := a.waitLabel()
 	a.shown = false
 	a.painted = nil
+	a.plannerRow = 0
 	defer func() {
 		if !a.shown && !a.input.WantsText() {
 			a.cancel()
@@ -135,6 +136,12 @@ func (a *Attention) Render(v ThreadView) []string {
 		a.shown = len(body) > 0 && a.current().Card.Title != ""
 		if len(rows)+len(foot) < room {
 			rows = append(rows, threadRow{})
+		}
+		if a.current().Card.Kind == PlannerCard && len(foot) >= len(a.painted) && len(a.painted) > 0 && !v.Asking {
+			a.plannerRow = len(out) + 1 + len(rows)
+			if a.feedback != "" {
+				a.plannerRow++
+			}
 		}
 		rows = append(rows, foot...)
 	}
@@ -396,7 +403,11 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 			key(o.words(tab))
 		}
 		if slices.ContainsFunc(options, attentionOption.numbered) {
-			add("type the number, then enter", threadDim)
+			if a.current().Card.Kind == PlannerCard {
+				add("Click an engine or press Tab, its number, then Enter.", threadDim)
+			} else {
+				add("type the number, then enter", threadDim)
+			}
 		}
 		if !done {
 			diff()
@@ -487,4 +498,18 @@ func diffHunkLine(hunk string) (line int) {
 		fmt.Sscanf(at, "%d", &line)
 	}
 	return line
+}
+
+// PlannerRows gives each visible engine button its row inside the card.
+func (a *Attention) PlannerRows() map[int]string {
+	if !a.shown || a.plannerRow == 0 {
+		return nil
+	}
+	rows := map[int]string{}
+	for i, o := range a.painted {
+		if o.choice.ID == PlannerChoice {
+			rows[a.plannerRow+i] = o.key
+		}
+	}
+	return rows
 }

@@ -36,6 +36,7 @@ type consoleStatus struct {
 	drawn     bool   // in the frame that is being made
 
 	firstTargets []console.FirstUseTarget
+	plannerHits  []boardHit
 
 	actor, path string
 	revision    int64
@@ -381,6 +382,10 @@ func afterConversation(lines, card []string) []string {
 	if len(card) == 0 || len(lines) < 3 {
 		return lines
 	}
+	return slices.Insert(lines, conversationEnd(lines), card...)
+}
+
+func conversationEnd(lines []string) int {
 	end := len(lines) - 3
 	at := end
 	for at > 0 && strings.TrimSpace(StripANSI(lines[at-1])) == "" {
@@ -389,7 +394,7 @@ func afterConversation(lines, card []string) []string {
 	if at < end && at > 0 {
 		at++
 	}
-	return slices.Insert(lines, at, card...)
+	return at
 }
 
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
@@ -477,6 +482,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	}
 	panel := status.Panel(b, cols, home.Rows-3)
 	c.listHits = nil
+	c.plannerHits = nil
 	if listing {
 		panel = c.listPanel(status, b, cols, home.Rows-3)
 	} else if p := c.panels; p != nil && p.Open() {
@@ -568,6 +574,12 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
 			lines = renderConsoleBody(home, body, thread)
+			if len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				for row, key := range a.dock.PlannerRows() {
+					c.plannerHits = append(c.plannerHits, boardHit{kind: hitPlanner, row: start + row, x0: 2, x1: cols - 2, id: key, planner: a.dock.Target().Revision})
+				}
+			}
 			lines = afterConversation(lines, card)
 		}
 		if len(card) == 0 {

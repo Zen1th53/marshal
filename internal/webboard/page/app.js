@@ -2248,6 +2248,50 @@
       "Working · " : "") + "Marshal";
   }
 
+  function plannerAction(c) {
+    return c.op === "team/provider.choose" || c.op === "team/provider.check";
+  }
+  function renderPlanner(f) {
+    var slot = $("console-planner");
+    if (!slot) return false;
+    var choices = f && !downAt ? teamCapabilities(f).filter(plannerAction) : [];
+    slot.hidden = !choices.length;
+    if (!changed("console-planner", [pending, f?.settingsActions?.projectId, choices.map(c => [c.op, c.target.id, c.attemptId])])) return !!choices.length;
+    slot.replaceChildren();
+    if (!choices.length) return false;
+    var note = el("span", "", choices[0].op === "team/provider.check" ?
+      "Check for a working model with one model call. Then press Enter to send." : "Which engine is your Marshal?");
+    slot.append(note);
+    choices.forEach(function (c) {
+      var pick = button("ghost", c.values[0], async function () {
+        var body = newWorkRequest(c, teamPayload(c));
+        slot.querySelectorAll("button").forEach(b => b.disabled = true);
+        note.textContent = "Checking…";
+        try {
+          var preview = await settingPost({...body, preview: true});
+          if (!preview.confirmation || !slot.contains(pick)) return;
+          body.confirmation = preview.confirmation;
+          await refresh();
+          if (!slot.contains(pick)) return;
+          if (sessionStorage.getItem(settingSubmitted)) return recoverSetting();
+          rememberSetting(body);
+          sessionStorage.setItem(settingSubmitted, body.requestId);
+          var receipt = await settingPost(body);
+          note.textContent = receiptMessage(receipt);
+          await showSettingReceipt(body, receipt);
+        } catch (e) {
+          note.textContent = e.message;
+          if (e.code === "not_started") return settingNotStarted(body, e.message);
+          if (savedSetting()?.requestId === body.requestId) return recoverSetting(e.message);
+        } finally {
+          if (slot.contains(pick)) slot.querySelectorAll("button").forEach(b => b.disabled = false);
+        }
+      });
+      slot.append(pick);
+    });
+    return true;
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var calm = withoutEmptyAttention(f), lead = consoleLead(calm);
@@ -2262,7 +2306,8 @@
     updateConsoleRuns(f);
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
-    var first = updateConsoleFirst(f);
+    var choosing = renderPlanner(f);
+    var first = updateConsoleFirst(choosing ? null : f) || choosing;
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
     show("console-lead", !first);
     var dots = !first && empty && !calm.console?.attention && !(f.thread && f.thread.turns && f.thread.turns.length) &&
@@ -6041,7 +6086,7 @@
     // Architecture page.
     awSyncCap = caps.filter(function (c) { return c.op === "team/architecture.sync"; })[0] || null; awRevision();
     caps.forEach(function (c) {
-      if (c.op === "team/architecture.sync") return;
+      if (plannerAction(c) || c.op === "team/architecture.sync") return;
       if (c.op === "team/architecture.open") {
         var view = button("ghost", teamLabels[c.op] + (c.revision ? " · revision " + c.revision : ""), function () {
           return openAccepted(c, view);
@@ -6221,6 +6266,14 @@
       clear($("command-recovery"));
       if (waiting) scheduleSettingReceipt(true);
       else forgetSetting();
+    }
+    if (r.status === "applied" && plannerAction(body) && route.name === "console" && conversationProject === body.projectId) {
+      if (body.op === "team/provider.check" && $("command-failure").textContent.startsWith("Not sent. Check your engine")) {
+        dismissCommandFailure();
+      }
+      if (!document.activeElement || $("console-planner").contains(document.activeElement) || document.activeElement === document.body) {
+        $("console-composer").querySelector("textarea")?.focus();
+      }
     }
     if (r.status === "applied" && body.op === "run/chat.send" && body.payload) {
       // After a reload the confirmed message can still be the saved draft.

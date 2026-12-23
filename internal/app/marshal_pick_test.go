@@ -152,7 +152,7 @@ func TestMarshalPickPrefersAReadyProvider(t *testing.T) {
 		}
 	}
 	for ids, canPlan := range map[string]func(string) bool{"codex|agy": ready("agy", "codex"), "claude|codex|agy": ready()} {
-		if got := PickReadyMarshal(t.Context(), root, canPlan); got.Provider != "" || !strings.Contains(got.Blocker, "/marshal model "+ids) {
+		if got := PickReadyMarshal(t.Context(), root, canPlan); got.Provider != "" || !strings.Contains(got.Blocker, "Choose your engine in the Console ("+strings.ReplaceAll(ids, "|", ", ")+")") {
 			t.Errorf("the owner's choice of %s: pick %+v", ids, got)
 		}
 	}
@@ -162,7 +162,7 @@ func TestMarshalPickPrefersAReadyProvider(t *testing.T) {
 	}
 	syntheticCLIs(t, "codex")
 	asked := false
-	if got := PickReadyMarshal(t.Context(), root, func(string) bool { asked = true; return false }); got.Provider != "codex" || asked {
+	if got := PickReadyMarshal(t.Context(), root, func(string) bool { asked = true; return false }); !got.SetupNeeded() || !asked {
 		t.Errorf("only one installed: pick %+v, asked %v", got, asked)
 	}
 }

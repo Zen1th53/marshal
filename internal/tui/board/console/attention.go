@@ -117,6 +117,7 @@ type Attention struct {
 	keys, shown, diff         bool
 	file, offset, page, limit int
 	painted                   []attentionOption
+	plannerRow                int
 	diffRows                  []threadRow
 	diffWidth                 int
 	diffNamed                 bool

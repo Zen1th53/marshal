@@ -1257,7 +1257,9 @@ func (w *Workspace) stopChatForRestart(mode string) func(context.Context) error 
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
 	cands := w.plannersOnce(ctx)
-	pick := app.PickReadyMarshal(ctx, root, func(provider string) bool { return slices.Contains(readyPlanners(cands()), provider) })
+	pick := app.PickReadyMarshal(ctx, root, func(provider string) bool {
+		return !needsPlannerChoice(cands()) && slices.Contains(readyPlanners(cands()), provider)
+	})
 	if pick.SetupNeeded() {
 		return "", pick.Blocker
 	}
