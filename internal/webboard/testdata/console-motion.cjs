@@ -274,7 +274,7 @@ test("reply: a new block and each new chunk fade in once, and end as one run of 
   const b = thread();
   assert.deepEqual(b.show(), [], "the conversation found on opening is history");
   let started = b.show(streaming("Hello"));
-  assert.deepEqual(kinds(started), ["fade 120"]);
+  assert.deepEqual(kinds(started), ["sink 280"], "a new row comes up into its place");
   assert.equal(started[0].el.tag, "li");
   const first = b.body().firstChild;
   started = b.show(streaming("Hello there"));
@@ -321,7 +321,7 @@ test("reply: history, a gap and a lost connection bring nothing in with a fade",
   b.view.lost();
   assert.deepEqual(b.raw({available: true, turns: [...longer, {id: "b", state: "complete", prompt: "meanwhile"}]}), []);
   assert.deepEqual(kinds(b.raw({available: true, turns: [...longer, {id: "b", state: "complete", prompt: "meanwhile"},
-    {id: "c", state: "queued", prompt: "queued"}]})), ["fade 120"], "a queued message joins the conversation");
+    {id: "c", state: "queued", prompt: "queued"}]})), ["sink 370"], "a queued message joins the conversation");
 });
 
 test("reply: one caret and one ring move, and none when the connection is lost", () => {
@@ -368,6 +368,10 @@ test("Reduce motion keeps short fades and drops movement", async () => {
   assert.deepEqual(kinds(b.show(task("T2"), task("T1", "building"), task("T3"))), ["blink 150", "fade 150"]);
   b.sheet.close();
   assert.deepEqual([b.take(), b.host.children.length], [[], 1]);
+  const chat = thread();
+  chat.calm(true);
+  chat.show();
+  assert.deepEqual(kinds(chat.show(streaming("Hello"))), ["fade 120"]);
   const board = await tasks();
   board.calm(true);
   board.show([task("T1")]);
@@ -489,7 +493,7 @@ test("endless motion needs a page in view and the system's consent", () => {
 
 test("every page file asks before it starts motion, and moves only what is cheap", () => {
   const files = fs.readdirSync("page").filter(name => name.endsWith(".js"));
-  const known = {"app.js": 4, "console-composer.js": 1, "console-runs.js": 4, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 1};
+  const known = {"app.js": 4, "console-composer.js": 1, "console-runs.js": 4, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 3};
   for (const name of files) {
     const source = read(name);
     const starts = [...source.matchAll(/\.animate(?:\?\.)?\(/g)];

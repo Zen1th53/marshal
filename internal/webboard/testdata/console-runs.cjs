@@ -365,9 +365,8 @@ async function interactions() {
 }
 
 const css = asset("css");
-for (const item of ["light-dark(#fff, #181a1e)", "light-dark(#09608f, #41b8ee)", "border-radius: 6px",
-  "border-radius: 4px", "max-width: 640px", "calc(100% - 24px)", "min-height: 44px", "min-width: 44px",
+for (const item of ["var(--panel-2)", "var(--accent)", "var(--radius-lg)", "var(--radius-md)", "max-width: 640px", "calc(100% - 24px)", "min-height: 44px", "min-width: 44px",
   "overflow-wrap: anywhere", "white-space: pre-wrap", ":focus-visible", "prefers-reduced-motion",
-  "-apple-system", "ui-monospace"]) assert.ok(css.includes(item), item);
+  "var(--sans)", "var(--mono)"]) assert.ok(css.includes(item), item);
 assert.doesNotMatch(css, /@import|@font-face|url\(/i);
 interactions().catch(err => { console.error(err); process.exitCode = 1; });

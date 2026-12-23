@@ -209,7 +209,9 @@ func (g *showStage) done(tokens, context int64) {
 	model := tokens * 1000 / 62
 	g.event(chattransport.Event{Kind: chattransport.EventResult}, vm.RecordDetail{FirstWordsMs: &first, Model: "opus-5.6",
 		Usage: &chattransport.Usage{OutputTokens: &tokens, ModelMs: &model}})
-	g.thread.Facts.Turn.State = "completed"
+	ended := *g.thread.Facts.Turn
+	ended.State = "completed"
+	g.thread.Facts.Turn = &ended
 	g.thread.Facts.Context = &control.ContextReading{Used: new(context), Size: new(int64(200_000)), At: g.at()}
 	at := g.at()
 	g.board.Marshal.Turn = &vm.TurnTime{StartedAt: g.board.Marshal.Turn.StartedAt, EndedAt: at}

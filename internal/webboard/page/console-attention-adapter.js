@@ -117,6 +117,11 @@ export function mountConsoleAttention(slot, board) {
     openFirst: shown => request(shown, "card/primary", "")
   };
   if (board.newWorkRequest && board.previewSetting && board.settingReceipt) controller.work = work;
+  // The card's button names these answers in full, and the hand-in stays on
+  // its branch. So the press itself is the confirmation. The controller still
+  // previews the action, and withdraws one that has changed. The other
+  // commands ask first.
+  const oneClick = controller.oneClick = new Set(["manual/merge", "task/return"]);
   const view = createAttention(root, controller);
 
   // Another Advanced view can cover the conversation and its card.
@@ -287,7 +292,8 @@ export function mountConsoleAttention(slot, board) {
         if (pending !== p) return;
         p.panel = panelAfter(anchor);
         if (!p.panel) finish(p, {status: "refused", text: latest("Not sent. Check the result before trying again.")});
-        else follow();
+        else if (oneClick.has(cap.op)) Array.from(p.panel.querySelectorAll("button")).find(b => b.textContent === "Confirm")?.click();
+        if (pending === p && p.panel) follow();
       }).catch(() => finish(p, {status: "refused", text: "Could not prepare this action."}));
     });
   }

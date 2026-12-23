@@ -142,6 +142,13 @@ function createConsoleThread() {
   // and none starts on a page nobody sees.
   function moves(el) { return !document.hidden && typeof el.animate === "function"; }
   function appear(el) { return el.animate({opacity: [0, 1]}, {duration: 120, easing: "ease-out"}); }
+  // A new row comes up into its place. The owner's own words come from the
+  // message box, so they travel further.
+  function arrive(el, far) {
+    if (matchMedia("(prefers-reduced-motion: reduce)").matches) return appear(el);
+    return el.animate({opacity: [0, 1], transform: [`translateY(${far ? 40 : 8}px)`, "none"]},
+      {duration: far ? 370 : 280, easing: "cubic-bezier(.16,1,.3,1)"});
+  }
 
   function size(tree) {
     return tree.reduce((n, piece) => n + (piece.children ? size(piece.children) : piece.text.length), 0);
@@ -237,7 +244,8 @@ function createConsoleThread() {
       extras?.(data);
       const item = turnsUI?.outcome(state);
       label(status, item?.glyph ? item.glyph + " " + item.word : state);
-      status.classList.toggle("ct-complete", state === "Complete");
+      // The working line says it for the eye.
+      status.classList.toggle("ct-complete", state === "Complete" || kind === "prompt" && state === "Running");
       row.classList.toggle("ct-streaming", state === "Streaming");
     }};
   }
@@ -275,6 +283,7 @@ function createConsoleThread() {
     button.append(icon, name, status);
     row.append(button, detail);
     const extras = turnsUI?.tool(icon, detail, status);
+    let seen = false;
     return { row, text() { return nameText.data; }, render(text, state, grows, data) {
       write(nameText, text);
       if (!extras) write(statusText, state);
@@ -283,6 +292,9 @@ function createConsoleThread() {
       write(detailState, extras ? turnsUI.outcome(state).word : state);
       const timer = extras?.render(data, state);
       if (timer) toolClocks.push(timer);
+      // Only a tool that was seen at work ends with a movement.
+      if (state === "Running") seen = true;
+      button.classList.toggle("ct-done", seen && state !== "Running");
       button.classList.toggle("ct-ok", state === "Complete");
       button.classList.toggle("ct-failed", state === "Failed");
       button.classList.toggle("ct-active", state === "Running");
@@ -292,8 +304,10 @@ function createConsoleThread() {
   function clock() {
     const row = node("li", "ct-time");
     const content = document.createTextNode("");
-    row.append(content);
-    return { row, text() { return content.data; }, render(text) { write(content, text); }};
+    const mark = node("i", "ct-mark");
+    mark.setAttribute("aria-hidden", "true");
+    row.append(mark, content);
+    return { row, mark, text() { return content.data; }, render(text) { write(content, text); }};
   }
 
   // The line where another provider went on with the conversation.
@@ -324,7 +338,10 @@ function createConsoleThread() {
   // through one persistent live region to avoid duplicate or missed reads.
   list.setAttribute("aria-live", "off");
   list.setAttribute("aria-busy", "false");
-  viewport.append(list);
+  // The rows glide inside this frame, so a glide never changes the scroll length.
+  const frame = node("div", "ct-frame");
+  frame.append(list);
+  viewport.append(frame);
   const jump = node("button", "ct-jump", "Jump to latest");
   jump.type = "button";
   jump.hidden = true;
@@ -390,14 +407,25 @@ function createConsoleThread() {
     syncJump();
   }
 
+  // A card or a taller message box takes room from the conversation, or gives it
+  // back. The rows glide by that much instead of jumping.
+  let room = 0, glide = null;
+  function slide(by) {
+    if (Math.abs(by) < 12 || !moves(list) || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    glide?.cancel();
+    glide = list.animate({transform: [`translateY(${by}px)`, "none"]}, {duration: 320, easing: "cubic-bezier(.16,1,.3,1)"});
+  }
+
   function onResize() {
     if (!viewport.clientHeight) return;
     if (following) {
       pin();
+      if (room && list.offsetHeight >= Math.max(room, viewport.clientHeight)) slide(room - viewport.clientHeight);
     } else {
       lastTop = viewport.scrollTop;
       syncJump();
     }
+    room = viewport.clientHeight;
   }
 
   viewport.addEventListener("scroll", onScroll);
@@ -469,7 +497,7 @@ function createConsoleThread() {
   }
 
   function tick() {
-    for (const {view, at, suffix} of running) view.render("Elapsed " + duration(Date.now() - at) + (suffix || ""));
+    for (const {view, at, suffix} of running) view.render("Working " + duration(Date.now() - at) + (suffix || ""));
     for (const update of toolClocks) update();
     const active = running.length || toolClocks.length;
     if (active && ticker === null) ticker = setInterval(tick, 1000);
@@ -514,7 +542,7 @@ function createConsoleThread() {
       if (turn.state === "queued") return null;
       if (replying(turn)) {
         c.lost = false;
-        return {state: "Running", at: c.at, text: "Elapsed " + duration(Date.now() - c.at)};
+        return {state: "Running", at: c.at, text: "Working " + duration(Date.now() - c.at)};
       }
       if (c.lost || !["complete", "failed", "interrupted"].includes(turn.state)) {
         clocks.delete(turn.id);
@@ -658,7 +686,11 @@ function createConsoleThread() {
       const prevText = existed ? view.text() : "";
       const prevSpoken = spoken.get(key);
       if (kind !== "time" || !state) view.render(text, state, whole && existed, data);
-      if (whole && !existed && !past && moves(view.row)) appear(view.row);
+      if (kind === "time") {
+        view.row.classList.toggle("ct-working", !!state);
+        if (state) globalThis.consoleLiving?.working(view.mark);
+      }
+      if (whole && !existed && !past && moves(view.row)) arrive(view.row, kind === "prompt");
       if (state === "Streaming") caret = view.row;
       if (state === "Running" && kind === "tool_use") ring = view.row;
       if (cursor !== view.row) list.insertBefore(view.row, cursor);

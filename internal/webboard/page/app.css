@@ -893,6 +893,8 @@ main { max-width: none; padding-inline: var(--space-6); }
    With the system's Reduce motion on, movement jumps to its end and a fade lasts at most 150ms. The shorter
    tokens only cap fades: anything that moves still needs its own guard, as console_motion_test.go checks. */
 :root { --motion-fast:120ms; --motion-base:180ms; --motion-panel:240ms; --motion-ease:ease-out; }
+/* Arrivals start fast and land softly; small changes are a little gentler. */
+:root { --motion-arrive:cubic-bezier(.16,1,.3,1); --motion-soft:cubic-bezier(.2,.7,.2,1); --motion-slow:320ms; }
 @media (prefers-reduced-motion:reduce) {
   :root { --motion-base:150ms; --motion-panel:150ms; }
   .switch .knob { transition:none; }
@@ -909,15 +911,26 @@ main { max-width: none; padding-inline: var(--space-6); }
   /* --line edges containers; a control's edge needs 3:1. */
   --line-2:var(--muted);
   --radius:6px; --radius-sm:4px; --focus:var(--accent);
+  /* Small parts, cards and windows, and what is round. */
+  --radius-md:10px; --radius-lg:16px; --radius-round:999px;
+  /* A control under the pointer, and one that is chosen. */
+  --hover:color-mix(in oklab,var(--text) 6%,transparent); --chosen:color-mix(in oklab,var(--text) 11%,transparent);
+  --edge-soft:color-mix(in oklab,var(--text) 10%,transparent);
+  --float:0 0 0 1px rgb(0 0 0 / .18), 0 24px 60px -20px rgb(0 0 0 / .7), 0 8px 20px -10px rgb(0 0 0 / .45);
+  /* The deep end of a light in the accent. */
+  --deep:#04324a;
   --shadow:0 1px 0 rgba(0,0,0,.05), 0 18px 40px -18px rgba(0,0,0,.45);
   position:relative; display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
   background:var(--bg); color:var(--text); font:15px/1.55 var(--sans);
-  -webkit-font-smoothing:antialiased; overflow-wrap:anywhere;
+  /* What slides in from outside must not become a place to scroll to. */
+  -webkit-font-smoothing:antialiased; overflow-wrap:anywhere; overflow:clip;
 }
 [data-theme="light"] #console-shell {
   --bg:#f5f6f8; --panel:#ffffff; --panel-2:#ffffff; --line:#dcdfe5;
   --text:#14171c; --muted:#586070; --accent:#09608f; --warn:#8a5a00;
   --ok:#17734a; --bad:#c0262c; --add-bg:#e4f5ea; --del-bg:#fbe6e6; --ok-bg:#e1f3e8;
+  --float:0 0 0 1px rgb(20 28 45 / .04), 0 24px 60px -22px rgb(20 28 45 / .32), 0 6px 16px -8px rgb(20 28 45 / .16);
+  --deep:#5cc0ea;
 }
 #console-tasks { flex:1; min-height:0; overflow:auto; }
 #console-health { flex:1; min-height:0; overflow:auto; }
@@ -944,7 +957,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-thread .console-thread > * { flex:none; min-width:0; }
 #console-thread .console-thread > .ct-viewport { flex:0 1 auto; overscroll-behavior-y:auto; }
 #console-thread .ct-viewport:has(.ct-list > li) { min-height:min(6rem,24dvh); }
-#console-thread .ct-list { padding-top:0; }
+#console-thread .ct-list { padding-top:14px; }
 #console-thread .ct-find :is(button,input) { min-width:44px; min-height:44px; }
 /* An offline card or a run action without an Attention card still
    follows the conversation. Keep its controls inside the preview host. */
@@ -969,7 +982,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-attention:has(.ca-card) { margin-bottom:20px; }
 /* One centred column: the composer and its results line up with the text above. */
 #console-composer {
-  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 10px;
+  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 2px;
 }
 /* The status line shows the mode and the engine and opens both choices. */
 #console-shell:has(#console-status .cs-line) .console-functions > button.cf-mode,
@@ -982,6 +995,13 @@ main { max-width: none; padding-inline: var(--space-6); }
   max-height:35vh; max-height:35dvh; overflow:auto; overscroll-behavior:contain;
 }
 #console-feedback .feedback, #console-feedback #run-confirm { margin:0; }
+/* A short word floats over the message box and moves nothing. Questions and
+   failures keep a place of their own. */
+#console-feedback:not(:has(.command-confirm,#run-confirm:not([hidden]),#command-failure:not([hidden]))) { position:relative; z-index:5; overflow:visible; }
+#console-feedback .feedback:is(.ok,.wait) {
+  position:absolute; left:50%; bottom:10px; translate:-50% 0; width:max-content; max-width:calc(100% - 40px); padding:6px 16px;
+  border:1px solid var(--line); border-radius:var(--radius-round); background:var(--panel-2); box-shadow:var(--float); font:500 13px/1.5 var(--sans);
+}
 #console-feedback #command-failure { color:var(--bad); border-color:var(--bad); }
 #console-feedback [data-console-repeat] { display:none; }
 #console-feedback button { min-height:44px; max-width:100%; white-space:normal; }
@@ -1010,7 +1030,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   position:absolute; z-index:21; right:8px; bottom:calc(100% + 8px); box-sizing:border-box;
   display:flex; flex-direction:column; align-items:stretch; width:min(280px,calc(100% - 16px)); padding:6px;
   max-height:70dvh; overflow-y:auto; background:var(--panel-2); color:var(--text);
-  border:1px solid var(--line); border-radius:var(--radius); box-shadow:var(--shadow); font:12.5px var(--mono);
+  border:1px solid var(--line); border-radius:var(--radius-lg); box-shadow:var(--float); font:13px var(--sans);
 }
 #console-shell #console-menu > :is(button,a) { margin:0; padding-inline:10px; text-align:left; font:inherit; }
 #console-menu > button { display:flex; align-items:center; border:0; background:none; }
@@ -1086,17 +1106,19 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell .console-theme {
   box-sizing:border-box; width:min(360px,calc(100vw - 24px)); padding:16px;
   max-height:calc(100dvh - 24px); overflow:auto; border:1px solid var(--line);
-  border-radius:6px; color:var(--text); background:var(--panel-2); box-shadow:var(--shadow);
+  border-radius:var(--radius-lg); color:var(--text); background:var(--panel-2); box-shadow:var(--float);
 }
-#console-shell .console-theme::backdrop { background:rgb(0 0 0 / .32); }
+/* The page behind it is the preview, so it stays as it is. */
+#console-shell .console-theme::backdrop { background:transparent; }
 #console-shell .console-theme h2 { margin:0; font:600 16px var(--sans); }
 #console-shell .console-theme p { color:var(--muted); font:14px/1.5 var(--sans); }
 #console-shell .console-theme button {
   display:block; width:100%; min-height:44px; padding:6px 10px; text-align:left;
-  border:0; border-radius:4px; background:transparent; color:inherit; font:inherit;
+  border:0; border-radius:var(--radius-md); background:transparent; color:inherit; font:inherit;
 }
+#console-shell .console-theme button[aria-pressed=true] { background:var(--chosen); }
 #console-shell .console-theme button[aria-pressed=true]::after { content:"✓"; float:right; color:var(--accent); }
-#console-shell .console-theme button:hover { background:var(--bg); }
+#console-shell .console-theme button:not([aria-pressed=true]):hover { background:var(--hover); }
 #console-shell .console-hint {
   position:fixed; z-index:30; pointer-events:none; padding:5px 9px;
   max-width:min(340px,calc(100vw - 32px)); box-sizing:border-box;
@@ -1108,18 +1130,19 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell .ca-wait { font-variant-numeric:tabular-nums; }
 @media (prefers-reduced-motion:no-preference) {
   #console-shell { --motion-ease:cubic-bezier(.25,1,.5,1); }
-  #console-shell .console-runs:not(.cr-ghost) { animation:console-slide 240ms var(--motion-ease); }
-  #console-shell :is(.cp-dialog,.console-theme,.console-functions dialog:not(.cf-functions))[open]:not([inert]) {
+  #console-shell :is(.console-theme,.console-functions dialog:not(.cf-functions))[open]:not([inert]) {
     animation:console-open 120ms var(--motion-ease);
   }
   #console-shell :is(.cp-menu,.cp-menu-said):not([hidden]) { animation:console-fade 100ms ease-out; }
-  #console-shell :is(.console-hint,.ct-time,.cp-doing:not([hidden])) { animation:console-fade 120ms ease-out; }
+  #console-shell :is(.console-hint,.cp-doing:not([hidden])) { animation:console-fade 120ms ease-out; }
   #console-shell .ct-icon::before, #console-shell .ct-icon::after { transition:opacity 150ms ease-out; }
   #console-shell .cs-info:not([hidden]) { animation:console-fade 120ms 500ms backwards; }
   #console-shell[data-quick-hint=true] .cs-info:not([hidden]) { animation-delay:0ms; }
+  #console-feedback .feedback:is(.ok,.wait):not([hidden]) { animation:console-lift var(--motion-panel) var(--motion-arrive); }
   :root:has(#console-shell:not([hidden]))::view-transition-old(root),
   :root:has(#console-shell:not([hidden]))::view-transition-new(root) { animation-duration:180ms; }
 }
 @keyframes console-slide { from { transform:translateY(100%); } }
 @keyframes console-open { from { opacity:0; transform:scale(.98); } }
 @keyframes console-fade { from { opacity:0; } }
+@keyframes console-lift { from { opacity:0; transform:translateY(8px); } }

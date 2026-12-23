@@ -211,7 +211,7 @@ export function createAttention(root, controller) {
     const drafts = new Map();
     const readyAt = performance.now() + 400;
     const live = () => current?.card === card && card.isConnected && !card.closest("[hidden], [inert]");
-    const message = text => { status.textContent = text; };
+    const message = (text, same) => { status.textContent = text; status.className = same ? "ca-status ca-same" : "ca-status"; };
     function disarm() {
       if (armed) message("");
       armed = null;
@@ -268,8 +268,10 @@ export function createAttention(root, controller) {
     function button(parent, label, run, primary = false) {
       const b = element("button", primary ? "ca-primary" : "", label);
       b.type = "button";
-      b.onclick = () => {
-        if (!live() || !card.contains(b) || pending || locked) return;
+      b.onclick = event => {
+        // Buttons can move under the pointer. The second press of a double
+        // click answers nothing.
+        if (event?.detail > 1 || !live() || !card.contains(b) || pending || locked) return;
         disarm();
         run(b);
       };
@@ -286,11 +288,11 @@ export function createAttention(root, controller) {
       const label = trigger.textContent;
       pending = true;
       // An order is only prepared here: its confirmation opens under the card.
-      const progress = action.cap ? "Confirm below." : "Sending…";
+      const progress = action.cap && !controller.oneClick?.has(action.cap.op) ? "Confirm below." : "Sending…";
       trigger.textContent = progress;
       disableActions(true);
-      message(progress);
-      current.sent = () => { trigger.textContent = "Sending…"; message("Sending…"); };
+      message(progress, progress === "Sending…");
+      current.sent = () => { trigger.textContent = "Sending…"; message("Sending…", true); };
       if (editor?.input) editor.input.readOnly = true;
       if (editor?.pick) editor.pick.disabled = true;
       let result;
@@ -332,7 +334,7 @@ export function createAttention(root, controller) {
       if (result?.status === "applied" || result?.status === "done") {
         trigger.textContent = "Done";
         trigger.className = "ca-done";
-        message(result.result || result.text || "Done.");
+        message(result.result || result.text || "Done.", /^done\.?$/i.test(result.result || result.text || "Done."));
         if (action.changes) message((result.result || result.text || "Sent to the Marshal.") + " Nothing is delivered until you choose Deliver.");
         if (action.dismiss || action.changes || action.cap?.op === "run/plan.comment") {
           drafts.clear();

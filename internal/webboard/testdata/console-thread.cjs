@@ -75,12 +75,12 @@ class Element {
     return this.children.map(c => c instanceof Element ? c.visibleText() : c.textContent).join("");
   }
   get height() { return 20 + 20 * reflow * this.visibleText().split("\n").length; }
-  get scrollHeight() { return this.firstChild.children.reduce((h, n) => h + n.height, 0); }
+  get scrollHeight() { return this.firstChild.firstChild.children.reduce((h, n) => h + n.height, 0); }
   get scrollTop() { return this.offset; }
   set scrollTop(n) { this.offset = Math.max(0, Math.min(n, Math.max(0, this.scrollHeight - this.clientHeight))); }
   getBoundingClientRect() {
     if (this.tag !== "li") return {top: 0};
-    let top = -this.parentNode.parentNode.scrollTop;
+    let top = -this.parentNode.parentNode.parentNode.scrollTop;
     for (const row of this.parentNode.children) {
       if (row === this) break;
       top += row.height;
@@ -102,7 +102,7 @@ class ResizeObserver {
 const script = fs.readFileSync("page/console-thread.js", "utf8");
 const {element, update, dispose} = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
 const [notice, viewport, jump, live] = element.children;
-const list = viewport.firstChild;
+const list = viewport.firstChild.firstChild;
 
 function resizeViewport(clientHeight, nextReflow = reflow, fireObserver = true) {
   viewport.clientHeight = clientHeight;
@@ -458,7 +458,7 @@ assert.doesNotMatch(JSON.stringify(element, (k, v) => k === "parentNode" ? undef
 {
   const view = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
   const [, pViewport, , pLive] = view.element.children;
-  const pList = pViewport.firstChild;
+  const pList = pViewport.firstChild.firstChild;
   const proposal = {available: true, turns: [{id: "p", state: "running", prompt: "Plan the change",
     blocks: [{id: "2", kind: "text", text: "", state: "complete"}]}]};
   view.update(proposal);
@@ -482,7 +482,7 @@ assert.doesNotMatch(JSON.stringify(element, (k, v) => k === "parentNode" ? undef
   const block = {id: "1", kind: "text", text: "Run `go te", state: "streaming"};
   const chat = {available: true, turns: [{id: "c", state: "running", prompt: "see `app.js`", blocks: [block]}]};
   view.update(chat);
-  const [prompt, answer] = cViewport.firstChild.children.map(row => row.children[1]);
+  const [prompt, answer] = cViewport.firstChild.firstChild.children.map(row => row.children[1]);
   const shape = () => answer.children.map(n => (n.tag === "code" ? "<" + n.textContent + ">" : n.textContent));
   assert.equal(prompt.textContent, "see `app.js`");
   assert.deepEqual(shape(), ["Run `go te"]);
@@ -511,7 +511,7 @@ function timed(first) {
   env.setInterval = (fn, ms) => { assert.equal(ms, 1000); env.ticks.set(++env.ids, fn); return env.ids; };
   env.clearInterval = id => { assert.ok(env.ticks.delete(id)); };
   const view = vm.runInNewContext(script + "\ncreateConsoleThread()", env);
-  const rows = view.element.children[1].firstChild;
+  const rows = view.element.children[1].firstChild.firstChild;
   const turns = [];
   const at = {...view, env, turns, live: view.element.children[3],
     show: (extra = {}) => view.update({available: true, turns, ...extra}),
@@ -536,24 +536,24 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
   assert.deepEqual(t.times(), []);
   mine.state = "running";
   t.show();
-  assert.deepEqual(t.times(), ["Elapsed 00:03"], "counted from the send, not from the first frame");
+  assert.deepEqual(t.times(), ["Working 00:03"], "counted from the send, not from the first frame");
   t.pass(4);
-  assert.deepEqual(t.times(), ["Elapsed 00:07"]);
+  assert.deepEqual(t.times(), ["Working 00:07"]);
   mine.blocks = [{id: "1", kind: "text", text: "Hi", state: "streaming"}];
   t.show();
   t.show();
   assert.equal(t.env.ticks.size, 1, "one timer, however many frames");
   t.pass(58);
-  assert.deepEqual(t.times(), ["Elapsed 01:05"]);
+  assert.deepEqual(t.times(), ["Working 01:05"]);
   t.pass(3600);
-  assert.deepEqual(t.times(), ["Elapsed 1:01:05"]);
+  assert.deepEqual(t.times(), ["Working 1:01:05"]);
   mine.state = mine.blocks[0].state = "complete";
   t.show();
   assert.equal(t.env.ticks.size, 0);
   t.pass(30);
   t.show();
   assert.deepEqual(t.times(), ["Took 1:01:05"]);
-  assert.doesNotMatch(t.live.writes.join(), /Elapsed|Took/, "a clock is not read aloud");
+  assert.doesNotMatch(t.live.writes.join(), /Working|Took/, "a clock is not read aloud");
   // A later reply does not touch it, and its own failure is timed as well.
   t.sent("next");
   t.turns.push(say("next", "next"));
@@ -576,7 +576,7 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
   t.pass(5);
   t.turns.push(say("a", "hello", "complete"), say("b", "hello"));
   t.show();
-  assert.deepEqual(t.times(), ["Elapsed 00:05"]);
+  assert.deepEqual(t.times(), ["Working 00:05"]);
   t.dispose();
   assert.equal(t.env.ticks.size, 0, "disposal left a timer");
 }
@@ -641,7 +641,7 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
   t.turns.at(-1).state = "complete";
   t.turns.push(say("2", "two"));
   t.show();
-  assert.deepEqual(t.times(), ["Took 00:02", "Elapsed 00:05"]);
+  assert.deepEqual(t.times(), ["Took 00:02", "Working 00:05"]);
   t.dispose();
 }
 for (const gap of ["lost", "resync", "unavailable"]) {
@@ -657,7 +657,7 @@ for (const gap of ["lost", "resync", "unavailable"]) {
   assert.equal(t.env.ticks.size, 0, gap);
   t.pass(8);
   t.show();
-  assert.deepEqual(t.times(), ["Elapsed 00:10"], "still running after " + gap);
+  assert.deepEqual(t.times(), ["Working 00:10"], "still running after " + gap);
   drop();
   t.pass(8);
   t.turns.at(-1).state = "complete";
@@ -668,7 +668,7 @@ for (const gap of ["lost", "resync", "unavailable"]) {
 // Bold, lists and tables, as elements around text nodes and never as HTML.
 {
   const {element, update, dispose} = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
-  const rows = element.children[1].firstChild;
+  const rows = element.children[1].firstChild.firstChild;
   const outline = n => n instanceof Text ? n.data : n.tag + "(" + n.children.map(outline).join("|") + ")";
   const show = (text, state = "complete") => {
     update({available: true, turns: [{id: "t", state: "running", prompt: "**as typed**", blocks: [{id: "r", kind: "text", text, state}]}]});
