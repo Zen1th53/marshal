@@ -20526,8 +20526,8 @@
     },
     {
       "path": "internal/tui/host_mutations_test.go",
-      "sha256": "cda5293ca66ed98e4cd621cf3d556f49a9cef1485537fe4f1481dc0a25fe8c15",
-      "bytes": 17127
+      "sha256": "bbb3da7c9fc1b911ce50eef360adbe669603559f8694b4aa0cefb6376084f6d0",
+      "bytes": 16126
     },
     {
       "path": "internal/tui/host_native_decision_linux_test.go",
