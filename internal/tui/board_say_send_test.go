@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -385,4 +386,31 @@ func TestWebSaysAWaitingMessageIsQueued(t *testing.T) {
 	}
 	endTurn(w, tr)
 	chatWaitFor(t, "the second message", func() bool { return len(tr.sentTurns()) == 2 })
+}
+
+// A window that opens while an answer waits in the host leaves it there: the
+// saved answer still waits, so a host that dies before it sent it can pass it on.
+func TestAttachedWindowLeavesAWaitingAnswerToItsHost(t *testing.T) {
+	tr := &stuckTransport{fakeChatTransport: newFakeChatTransport(), entered: make(chan string, 4), release: make(chan struct{})}
+	host, runtime := durableChat(t, tr)
+	t.Cleanup(func() { close(tr.release) })
+	go func() { _ = host.deliverNativeChatTurn(context.Background(), "earlier") }()
+	<-tr.entered
+	host.openAsk(portableAskProposal(t, "What now?", `[{"key":"enter","label":"go on"},{"key":"s","label":"stop"}]`))
+	host.answerAsk(0)
+	id := host.currentAsk().ID
+
+	if err := saveChatBinding(runtime.ProjectRoot(), chatBinding{Provider: "codex", Conversation: "chat-1"}); err != nil {
+		t.Fatal(err)
+	}
+	window := NewWorkspace(runtime.Store(), host.projectID, "SESSION-second-window")
+	window.workDir = runtime.ProjectRoot()
+	window.AttachRuntime(runtime, host.projectIdentity)
+	t.Cleanup(window.Close)
+	window.AttachExecutionClient(&restartingHost{hub: control.NewHub("one", 32), epoch: "one"})
+	chatWaitFor(t, "the window to draw the conversation", func() bool { return window.chatNow() != nil })
+	time.Sleep(3 * sayPoll)
+	if saved, ok := host.loadAskRecordFromStore(id); !ok || saved.Status != askStatusOpen || !saved.RequestReceipt.IsQueued() {
+		t.Fatalf("the window settled the host's answer: %+v %+v", saved, saved.RequestReceipt)
+	}
 }
