@@ -8806,8 +8806,8 @@
     },
     {
       "path": "internal/chattransport/acp/questions.go",
-      "sha256": "d48c3a6158234cda3de7a47229a430e65c9cfeaf102c884c6852d9b908b3aa40",
-      "bytes": 9963
+      "sha256": "b5ed5609a92d86c86563e44fb7ca7474514caee57747bfafb709221e9013247e",
+      "bytes": 1582
     },
     {
       "path": "internal/chattransport/acp/replay_test.go",
@@ -8816,8 +8816,8 @@
     },
     {
       "path": "internal/chattransport/acp/session.go",
-      "sha256": "323fab6e812436527bf23ef4e439197ccc5b04088de32c9f1f70ee4efdc132b9",
-      "bytes": 46754
+      "sha256": "b540aa282fcb7ca63c71bce4b1a97a953b26fd065447b7fd4265dacd83014ded",
+      "bytes": 46934
     },
     {
       "path": "internal/chattransport/acp/session_test.go",
@@ -8833,6 +8833,11 @@
       "path": "internal/chattransport/acp/testdata/recorded_agy_three_turns.jsonl",
       "sha256": "162d6f921500c323115b613f040eca2c6bddd5a4d3bcec0c18870cc5b0c465d5",
       "bytes": 10523
+    },
+    {
+      "path": "internal/chattransport/askform/form.go",
+      "sha256": "2094e0fa4e70c396fe117fba049aef1060287dcda1f5051c9e9f9a7c30a8d98d",
+      "bytes": 8981
     },
     {
       "path": "internal/chattransport/claude.go",
@@ -8891,13 +8896,13 @@
     },
     {
       "path": "internal/chattransport/codexrpc/approvals.go",
-      "sha256": "1ca0eb2ab97e4a9a1d15134403d9029aadb57dce1c38f8696dd9202aba5c1ac1",
-      "bytes": 14781
+      "sha256": "d5a573a15f880db298da8617704e38ee699d2fbc157abbd43344bc2594de9077",
+      "bytes": 15392
     },
     {
       "path": "internal/chattransport/codexrpc/approvals_test.go",
-      "sha256": "37af11a773f548f6c6aa23eaa45dace600b03a886f9c72be299bc9a26be49f4b",
-      "bytes": 18625
+      "sha256": "1411d8835b0c66d8bba9ffe635e79c855e7ad0d7e03c29bf6c348e024a644e67",
+      "bytes": 20061
     },
     {
       "path": "internal/chattransport/codexrpc/client.go",
@@ -8921,13 +8926,13 @@
     },
     {
       "path": "internal/chattransport/codexrpc/facts.go",
-      "sha256": "43cd04824c8a4dd879dc38f8369d020925a03c60a124d5686d2883a467670093",
-      "bytes": 27558
+      "sha256": "b90a2f93d7a483d94ccf2cac12327cd57e6601cf36b86265f85e5e122f32ed71",
+      "bytes": 27620
     },
     {
       "path": "internal/chattransport/codexrpc/facts_test.go",
-      "sha256": "9676a198f379b8cf81215c121d3fc65db66e757967c0b24ad2fe45108d2cb93e",
-      "bytes": 36886
+      "sha256": "6a17707cffb97a454e973b023e1c92ccf52db94103d102b0b471b6675aff6f6f",
+      "bytes": 38195
     },
     {
       "path": "internal/chattransport/codexrpc/messages.go",
@@ -8941,8 +8946,8 @@
     },
     {
       "path": "internal/chattransport/codexrpc/session.go",
-      "sha256": "a076bc75a97c2287ddd0da37ec55c140c511bafab69fa8f55482c8ca74f547a3",
-      "bytes": 55086
+      "sha256": "a9ba1848a056cc40835efecdffc25cfb619d2fdc6155ebec84e3a0a846c0098e",
+      "bytes": 55150
     },
     {
       "path": "internal/chattransport/codexrpc/session_test.go",

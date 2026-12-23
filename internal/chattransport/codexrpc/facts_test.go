@@ -897,3 +897,34 @@ func TestRecordedSession(t *testing.T) {
 		})
 	}
 }
+
+// A helper can have helpers. They are listed, and what they do and ask names
+// the call that made them.
+func TestHelpersOfAHelper(t *testing.T) {
+	c := newCodex()
+	d := startTurn(t, c)
+	p := c.current()
+	made := func(thread, turn, call, sub, path string) {
+		item := object{"type": "subAgentActivity", "id": call, "kind": "started", "agentThreadId": sub, "agentPath": path}
+		p.event("item/completed", object{"threadId": thread, "turnId": turn, "item": item})
+	}
+	made("new-thread", "codex-turn-1", "call-1", "sub", "/root/tester")
+	p.write(object{"method": "thread/started", "params": object{"thread": object{"id": "deep", "parentThreadId": "sub", "agentNickname": "Ada"}}})
+	made("sub", "s", "call-2", "deep", "/root/tester/ada")
+	p.event("item/completed", object{"threadId": "deep", "turnId": "x", "item": object{"type": "agentMessage", "id": "m", "text": "Found it"}})
+	p.ask(askCommand, object{"threadId": "deep", "turnId": "x", "itemId": "e", "command": "make"})
+	var said, asked bool
+	for !said || !asked {
+		o := observe(t, d)
+		if o.Event != nil && o.Event.Text == "Found it" {
+			if said = true; o.Parent != "call-2" {
+				t.Fatalf("its step is of %q", o.Parent)
+			}
+		}
+		if o.Ask != nil {
+			if asked = true; o.Parent != "call-2" {
+				t.Fatalf("its request is of %q", o.Parent)
+			}
+		}
+	}
+}
