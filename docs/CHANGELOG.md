@@ -254,6 +254,8 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - In the terminal, a number you type just as a question appears no longer answers it.
 - Logs mark a refused merge, a stopped delivery and a refused result as failed.
 - When a provider reaches its limit while a plan is being made, Manual keeps the task where it is and asks you; Auto moves it and says so.
+- In Auto, the worker model you set in Settings is used also when the approved plan names another one; before, the run stopped.
+- Marshal goes on with a conversation also when the last chat ended just after the provider had named it.
 
 ### Governed edition
 
