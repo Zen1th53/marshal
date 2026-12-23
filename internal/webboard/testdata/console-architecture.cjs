@@ -270,6 +270,13 @@ test('a line on the map opens what goes over it', async () => {
   assert.equal(line('api to payments').attrs.class, 'ca-edge ca-linked');
   page.update(frame, {...snapshot});
   assert.match(details().textContent, /api → payments/, 'a new reply keeps the connection open');
+  const copied = [];
+  Object.defineProperty(globalThis, 'navigator', {configurable: true, value: {clipboard: {writeText: text => { copied.push(text); return Promise.resolve(); }}}});
+  root.baseURI = 'http://127.0.0.1:43117/?t=secret#console';
+  page.select('p');
+  label(root, 'Copy link').click();
+  assert.deepEqual(copied, ['http://127.0.0.1:43117/#console/architecture/p'], 'the secret of the link is never copied');
+  line('api to payments').click();
   label(details(), 'api').click();
   assert.equal(label(root, 'api').attrs['aria-pressed'], 'true');
   line('api to payments').key('Enter');

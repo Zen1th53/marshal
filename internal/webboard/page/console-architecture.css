@@ -6,7 +6,7 @@
 #console-shell .ca-nav:not([hidden]) { display:flex; flex-wrap:wrap; padding:0 12px; border-bottom:1px solid var(--line); }
 #console-shell .ca-nav button { border:0; background:none; }
 #console-shell .ca-unavailable { padding:10px 12px; color:var(--muted); font:12.5px var(--mono); }
-#console-map { padding:22px max(24px, calc((100% - 1320px) / 2)) 28px; }
+#console-map { padding:26px max(20px, calc((100% - 1320px) / 2)) 28px; }
 #console-map > p { margin:0 0 10px; color:var(--muted); }
 #console-map > p:empty { display:none; }
 /* The empty view says it larger; the line stays for a screen reader. */
@@ -15,7 +15,7 @@
 #console-shell .ca-root[data-review="full"] .ca-graph,
 #console-shell .ca-root[data-review="only"] .ca-panel { display:none; }
 
-#console-shell :is(.ca-nav,.ca-root:where([data-review])) :is(button,input,textarea) {
+#console-shell :is(.ca-nav,.ca-root:where([data-review])) :is(button,textarea) {
   min-width:44px; min-height:44px; max-width:100%; box-sizing:border-box; padding:0 14px;
   background:transparent; color:var(--muted); border:1px solid transparent;
   border-radius:var(--radius-sm); font:500 13px/1.3 var(--mono); white-space:normal;
@@ -23,21 +23,24 @@
 #console-shell .ca-root:where([data-review]) button { cursor:pointer; }
 #console-shell .ca-root:where([data-review]) button:disabled { cursor:default; opacity:.5; }
 #console-shell .ca-root:where([data-review]) button:enabled:is(:hover,:focus-visible) { color:var(--text); background:var(--panel-2); }
-#console-shell .ca-root:where([data-review]) :is(input,textarea) { background:var(--panel); color:var(--text); border-color:var(--control-edge); }
+#console-shell .ca-root:where([data-review]) textarea { background:var(--panel); color:var(--text); border-color:var(--control-edge); }
 #console-shell .ca-root:where([data-review]) ::placeholder { color:var(--muted); opacity:1; }
-#console-shell .ca-root:where([data-review]) textarea { display:block; width:100%; padding:10px 12px; margin:10px 0; line-height:1.5; resize:vertical; }
+#console-shell .ca-root:where([data-review]) textarea { display:block; width:100%; padding:10px 12px; margin:10px 0; font:14px/1.5 var(--sans); resize:vertical; }
 #console-shell :is(.ca-nav,.ca-root:where([data-review])) :focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
 #console-shell .ca-root:where([data-review]) [hidden] { display:none; }
-#console-shell .ca-root:where([data-review]) .ca-accept { background:var(--text); color:var(--bg); font-weight:600; }
-#console-shell .ca-root:where([data-review]) .ca-accept:enabled:is(:hover,:focus-visible) { background:var(--accent); color:var(--bg); }
+#console-shell .ca-root:where([data-review]) .ca-accept { background:var(--text); color:var(--bg); border-color:var(--text); }
+#console-shell .ca-root:where([data-review]) .ca-accept:enabled:is(:hover,:focus-visible) { background:var(--text); color:var(--bg); border-color:var(--accent); }
+#console-shell .ca-root:where([data-review]) .ca-quiet { border-color:var(--line); }
+#console-shell .ca-root:where([data-review]) .ca-link { min-width:102px; margin-top:14px; }
 
 /* words and verdict */
-#console-shell .ca-root[data-review] .ca-head { display:flex; align-items:center; gap:12px 20px; min-height:48px; margin:0 0 14px; }
+#console-shell .ca-root[data-review] .ca-head { display:flex; align-items:center; gap:12px 20px; min-height:48px; max-width:860px; margin:0 auto 14px; }
 #console-shell .ca-words { flex:1; min-width:0; }
 #console-shell .ca-title { font:600 clamp(26px,3.8vw,38px)/1.12 var(--sans); letter-spacing:-.03em; margin:0; }
-#console-shell .ca-line { margin:4px 0 0; color:var(--muted); font-size:14px; }
+#console-shell .ca-line { margin:4px 0 0; color:var(--muted); font-size:15px; }
 #console-shell .ca-line:empty { display:none; }
 #console-shell .ca-verdict { display:flex; align-items:center; gap:6px; }
+#console-shell .ca-verdict button { min-height:40px; }
 #console-shell .ca-verdict .ca-accept { min-width:112px; }
 #console-shell .ca-stamp { color:var(--ok); font-weight:600; padding:0 10px; }
 #console-shell .ca-stamp::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:var(--radius-round); background:var(--ok); }
@@ -147,7 +150,7 @@
 #console-shell .ca-grid aside { box-sizing:border-box; border-left:1px solid var(--line); min-width:0; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; background:var(--panel-2); }
 #console-shell .ca-inside { box-sizing:border-box; width:320px; max-width:100%; padding:18px 18px 22px; }
 #console-shell .ca-inside h2 { font:600 18px/1.3 var(--sans); margin:0; }
-#console-shell .ca-inside h3 { font:600 13px/1.4 var(--sans); color:var(--muted); margin:20px 0 4px; }
+#console-shell .ca-inside h3 { font:600 11px/1.4 var(--sans); letter-spacing:.07em; text-transform:uppercase; color:var(--muted); margin:22px 0 6px; }
 #console-shell .ca-inside > :first-child { margin-top:0; }
 #console-shell .ca-inside p { margin:8px 0; font-size:14px; }
 #console-shell .ca-inside .ca-rule small { color:var(--muted); font-size:13px; }
@@ -159,7 +162,7 @@
 #console-shell .ca-root:where([data-review]) .ca-row { position:relative; display:grid; width:calc(100% + 20px); max-width:none; margin:0 -10px; padding:7px 10px; text-align:left; }
 #console-shell .ca-root:where([data-review]) .ca-row:enabled:is(:hover,:focus-visible) { background:var(--panel); }
 #console-shell .ca-row b { color:var(--text); font-weight:600; }
-#console-shell .ca-row span { font-weight:400; font-size:13px; }
+#console-shell .ca-row span { font:14px/1.5 var(--sans); }
 #console-shell .ca-row span:empty { display:none; }
 #console-shell .ca-root:where([data-review]) :is(.ca-row-bad,.ca-row-warn,.ca-row-new) { padding-left:26px; }
 #console-shell :is(.ca-row-bad,.ca-row-warn,.ca-row-new)::before, #console-shell .ca-problem::before {
@@ -205,10 +208,11 @@
   #console-shell .ca-field { height:clamp(320px,48vh,520px); }
 }
 @media (max-width:640px) {
-  #console-map { padding:14px 12px 20px; }
+  #console-map { padding:18px 14px 20px; }
   #console-shell .ca-root[data-review] .ca-head { flex-wrap:wrap; }
   #console-shell .ca-words { flex-basis:100%; }
   #console-shell .ca-verdict { flex:1; }
+  #console-shell .ca-verdict button { min-height:44px; }
   #console-shell .ca-verdict .ca-accept { flex:1; order:-1; }
   #console-shell .ca-verdict:empty { display:none; }
   #console-shell .ca-search { flex:1 1 100%; }

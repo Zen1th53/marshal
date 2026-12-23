@@ -432,7 +432,7 @@ export function architecture(root, actions = {}) {
       }
       controls.append(crumbs);
     }
-    finder = element("input", null, { type: "search", "aria-label": "Find a part", placeholder: "Find a part", autocomplete: "off", spellcheck: "false" });
+    finder = element("input", null, { type: "search", class: "cv-find", "aria-label": "Find a part", placeholder: "Find a part", autocomplete: "off", spellcheck: "false" });
     finder.value = query;
     finder.oninput = () => { query = finder.value; find(); };
     finder.onkeydown = event => {
@@ -857,6 +857,12 @@ export function architecture(root, actions = {}) {
 
   function drawNotes(host, record) {
     if (!record) return;
+    // The address of this part or connection; it never holds the link's secret.
+    const share = button("Copy link", () => {
+      const say = text => { share.textContent = text; setTimeout(() => { share.textContent = "Copy link"; }, 1600); };
+      return navigator.clipboard.writeText(new URL("/#console/architecture/" + encodeURIComponent(record.id), root.baseURI).href).then(() => say("Copied"), () => say("Not copied"));
+    }, { "aria-label": "Copy link", class: "ca-quiet ca-link" });
+    host.append(share);
     for (const note of Object.values(snapshot.records.notes || {})) {
       if (note.anchor === record.id) host.append(element("p", "Owner note: " + note.text, { class: "ca-note" }));
     }

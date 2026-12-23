@@ -4,7 +4,7 @@
 //
 //   GET /api/memory?view=&category=&q=&after=&limit=   GET /api/memory/record?id=
 //   memory/confirm, memory/edit, memory/reject, memory/tombstone
-import {make, press, drawing, plural, capital, ago, moment, mark, heading, choices, rows, scene, waiting, drawer} from "./console-places.js";
+import {make, press, drawing, plural, capital, ago, moment, mark, heading, choices, rows, scene, waiting, drawer, copyLink} from "./console-places.js";
 import {engineName} from "./console-engines.js";
 
 const bodyMax = 16384, titleMax = 256, reasonMax = 2000;
@@ -34,7 +34,7 @@ export function mountConsoleView(slot, board) {
   const root = make("div", "cv pl-root me-root");
   slot.append(root);
   const head = heading(root, "Memory");
-  const search = make("input", "", null, {type: "search", "aria-label": "Search memory", placeholder: "Search memory", autocomplete: "off", spellcheck: "false"});
+  const search = make("input", "cv-find", null, {type: "search", "aria-label": "Search memory", placeholder: "Search memory", autocomplete: "off", spellcheck: "false"});
   const searchBox = make("div", "pl-search");
   searchBox.append(search);
   const bands = make("div"), body = make("div", "me-body");
@@ -293,8 +293,10 @@ export function mountConsoleView(slot, board) {
     if (confirm) acts.append(press(kind === rec.category ? "Keep it" : "Keep it as " + kinds[kind][1].toLowerCase(), b => send("confirm", rec, {category: kind === rec.category ? "" : kind}, b), "pl-main"));
     if (edit) acts.append(press("Edit", () => { mode = "edit"; said = {title: rec.title || "", body: rec.body || "", reason: ""}; paintRecord(); host.querySelector("textarea").focus(); }, "pl-edge"));
     if (forget || refuse) acts.append(press(refuse ? "Do not keep it" : "Forget it", () => { mode = mode === "forget" ? "" : "forget"; paintRecord(); }, "pl-edge", {"aria-expanded": String(mode === "forget")}));
-    if (acts.children.length) host.append(acts);
-    else if ((rec.actions || []).length) host.append(make("p", "me-hint", "This page may only read. Open Marshal's own link to change the memory."));
+    const offered = acts.children.length > 0;
+    acts.append(copyLink("memory", rec.id, rec.title || rec.id));
+    host.append(acts);
+    if (!offered && (rec.actions || []).length) host.append(make("p", "me-hint", "This page may only read. Open Marshal's own link to change the memory."));
     if (mode === "forget") {
       const box = make("div", "me-why");
       box.append(make("p", "", "Why? One press does it."));
@@ -305,7 +307,7 @@ export function mountConsoleView(slot, board) {
       box.append(own);
       host.append(box);
     }
-    if (acts.children.length && recheck()) host.append(make("p", "me-hint", recheck()));
+    if (offered && recheck()) host.append(make("p", "me-hint", recheck()));
 
     host.append(make("h3", "", "Where it comes from"));
     const way = make("ol", "me-way");
@@ -366,7 +368,17 @@ export function mountConsoleView(slot, board) {
       paint();
       if (record && mode !== "edit") paintRecord();
     },
-    open(id) { if (/^MEM-[A-Za-z0-9-]+$/.test(id)) show(id); },
+    // One memory by its number, or the ones that a card speaks of.
+    open(id) {
+      if (/^MEM-[A-Za-z0-9-]+$/.test(id)) return void show(id);
+      const which = {proposed: "candidate", waits: "awaiting"}[id];
+      if (!which) return;
+      view = which;
+      category = query = search.value = "";
+      settled.clear();
+      load();
+      paint();
+    },
     dispose() { gone = true; clearTimeout(timer); root.remove(); }
   };
 }
