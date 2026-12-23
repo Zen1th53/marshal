@@ -139,45 +139,44 @@ test('revision, accepted fallback, durable links, live review, drafts and read-o
   assert.equal(buttons(root).length, 0);
   assert.match(root.textContent, /unavailable/);
   page.update(frame, null);
-  button(root, 'Show the accepted architecture map (read only)').click();
+  label(root, 'Show the accepted architecture map (read only)').click();
   assert.deepEqual(calls, [accepted]);
   page.update(frame, snapshot);
   assert.equal(page.select('missing'), false);
   assert.equal(page.select('p'), true);
-  assert.equal(label(root, 'Diagram').value, 'sub:services');
+  assert.equal(label(root, 'Inside services').attrs['aria-current'], 'page');
   const details = label(root, 'Component details');
   for (const text of ['Charges and refunds', 'services/payments/', 'Receives from', 'charge',
     'Sends to', 'receipt', 'Changed in revision', 'Owner note: <b>Review scope</b>']) assert.ok(details.textContent.includes(text), text);
-  assert.equal(root.querySelectorAll('b').length, 0);
-  assert.equal(root.querySelectorAll('polyline').filter(n => n.attrs.class === 'ca-linked').length, 2);
-  assert.equal(label(root, 'payments').children[0].attrs.class, 'ca-changed');
+  assert.equal(root.querySelectorAll('b').filter(n => n.textContent.includes('Review scope')).length, 0);
+  assert.equal(root.querySelectorAll('g').filter(n => n.attrs.class === 'ca-edge ca-linked').length, 2);
+  assert.equal(label(root, 'payments').attrs['data-change'], 'changed');
   const input = label(root, 'Owner note');
   input.value = 'unfinished note';
   input.oninput();
   nav.activate('chat');
   nav.activate('architecture');
   assert.equal(composer.value, 'unfinished chat');
-  button(details, 'api').click();
+  label(details, 'api').click();
   assert.equal(label(root, 'api').attrs['aria-pressed'], 'true');
   label(root, 'payments').key('Enter');
   assert.equal(label(root, 'Owner note').value, 'unfinished note');
-  button(root, 'Preview owner note').click();
+  label(root, 'Save note').click();
   assert.deepEqual(calls.pop(), [note, 'unfinished note']);
-  const revision = label(root, 'Revision');
-  revision.value = 'THEN:2';
-  revision.onchange();
+  assert.equal(label(root, 'Before · revision 2'), undefined, 'the history opens on demand');
+  label(root, 'History').click();
+  label(root, 'Before · revision 2').click();
   assert.equal(calls.pop(), 'THEN:2');
   page.update(frame, {...snapshot, selected: snapshot.history[0], read_only: true});
-  assert.equal(label(root, 'Revision').value, 'THEN:2');
-  assert.match(root.textContent, /Read only/);
+  assert.match(root.textContent, /This is revision 2\./);
+  assert.match(root.textContent, /nothing here can be changed/);
   assert.equal(label(root, 'Owner note'), undefined);
-  label(root, 'Revision').value = '';
-  label(root, 'Revision').onchange();
+  label(root, 'Back to now').click();
   assert.equal(calls.pop(), '');
   for (const unavailable of [{}, {...frame, review: {readOnly: true}},
     {settingsActions: {capabilities: [{...note, revision: 4}]}}]) {
     page.update(unavailable, snapshot);
-    assert.equal(button(root, 'Preview owner note'), undefined);
+    assert.equal(label(root, 'Save note'), undefined);
     assert.match(root.textContent, /Owner note:/);
   }
   page.update(frame, snapshot);
@@ -187,17 +186,15 @@ test('revision, accepted fallback, durable links, live review, drafts and read-o
   assert.ok(root.contains(review));
   label(root, 'Close details').click();
   assert.equal(document.activeElement, label(root, 'payments'));
-  label(root, 'Diagram').value = 'architecture';
-  label(root, 'Diagram').onchange();
-  label(root, 'Diagram').value = 'sub:services';
-  label(root, 'Diagram').onchange();
+  label(root, 'All parts').click();
+  assert.equal(label(root, 'Select payments'), undefined);
+  label(root, 'services').click();
   label(root, 'Select ledger').click();
   assert.equal(label(root, 'ledger').attrs['aria-pressed'], 'true');
   label(root, 'ledger').key(' ');
   assert.equal(label(root, 'ledger').attrs['aria-pressed'], 'false');
   architecture(root).update(frame, snapshot);
-  assert.equal(label(root, 'Revision'), undefined);
-  assert.doesNotMatch(root.textContent, /Show the accepted|Preview owner note/);
+  for (const name of ['History', 'Save note', 'Show the accepted architecture map (read only)']) assert.equal(label(root, name), undefined);
 });
 
 test('follow a connection into a different diagram', async () => {
@@ -206,8 +203,8 @@ test('follow a connection into a different diagram', async () => {
   const page = architecture(root);
   page.update({}, {...snapshot, connections: {...snapshot.connections, cross: {from: 'payments', to: 'web'}}});
   assert.equal(page.select('p'), true);
-  button(label(root, 'Component details'), 'web').click();
-  assert.equal(label(root, 'Diagram').value, 'sub:experience');
+  label(label(root, 'Component details'), 'web').click();
+  assert.equal(label(root, 'Inside experience').attrs['aria-current'], 'page');
   assert.equal(document.activeElement, label(root, 'web'));
   assert.equal(document.activeElement.attrs['aria-pressed'], 'true');
 });
@@ -218,7 +215,10 @@ test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden vi
   architecture(root).update({}, snapshot);
   const svg = root.querySelectorAll('svg')[0];
   const box = () => svg.attrs.viewBox.split(' ').map(Number);
+  assert.ok(Math.abs(390 / box()[2] - 0.58) < 0.001, 'names can be read when the map opens');
+  label(root, 'Fit').click();
   const fit = box();
+  assert.deepEqual(fit.slice(2), [848, 288], 'Fit shows all of it');
   label(root, 'Zoom in').click();
   assert.ok(box()[2] < fit[2]);
   label(root, 'Zoom out').click();
@@ -241,6 +241,9 @@ test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden vi
   const anchor = () => box()[0] + box()[2] * 260 / 390;
   const before = anchor();
   const wheel = {...pointer, deltaY: -1, preventDefault() {}};
+  svg.onwheel(wheel);
+  assert.deepEqual(box(), fit, 'the plain wheel scrolls the page');
+  wheel.ctrlKey = true;
   svg.onwheel(wheel);
   assert.ok(box()[2] < fit[2]);
   assert.ok(Math.abs(anchor() - before) < 0.001);

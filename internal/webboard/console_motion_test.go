@@ -163,8 +163,34 @@ func pageStylesheets(t *testing.T) []stylesheet {
 		sheets = append(sheets, stylesheet{name, string(raw)})
 		names = slices.DeleteFunc(names, func(n string) bool { return n == name })
 	}
+	// A section brings its own sheet, and what that sheet imports, when it is
+	// opened first: they come after the linked ones.
+	for _, name := range slices.Clone(names) {
+		module, err := pageFS.ReadFile(strings.TrimSuffix(name, ".css") + ".js")
+		if err != nil || !strings.Contains(string(module), "export function mountConsoleView(") {
+			continue
+		}
+		raw, err := pageFS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, link := range regexp.MustCompile(`(?m)^@import url\("([^"]+)"\);`).FindAllSubmatch(raw, -1) {
+			imported := "page/" + string(link[1])
+			if !slices.Contains(names, imported) {
+				continue
+			}
+			shared, err := pageFS.ReadFile(imported)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sheets = append(sheets, stylesheet{imported, string(shared)})
+			names = slices.DeleteFunc(names, func(n string) bool { return n == imported })
+		}
+		sheets = append(sheets, stylesheet{name, string(raw)})
+		names = slices.DeleteFunc(names, func(n string) bool { return n == name })
+	}
 	if len(names) != 0 {
-		t.Fatalf("index.html does not link %v", names)
+		t.Fatalf("neither index.html nor a section loads %v", names)
 	}
 	return sheets
 }
