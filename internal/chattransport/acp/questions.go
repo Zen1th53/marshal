@@ -6,10 +6,13 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"net/mail"
+	"net/url"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -266,7 +269,7 @@ func (f *field) words(text string) (any, error) {
 		if pattern, err := regexp.Compile(f.Pattern); err == nil && !pattern.MatchString(text) {
 			return nil, fmt.Errorf("it has to match %s", chattransport.OneLine(f.Pattern, 80))
 		}
-		return text, nil
+		return text, inFormat(f.Format, text)
 	}
 	text = strings.TrimSpace(text)
 	number, err := strconv.ParseFloat(text, 64)
@@ -287,6 +290,30 @@ func (f *field) words(text string) (any, error) {
 		return nil, fmt.Errorf("the largest number is %v", *f.Maximum)
 	}
 	return value, nil
+}
+
+// inFormat checks the formats that the protocol names. Any other is left to the
+// agent.
+func inFormat(format, text string) error {
+	switch format {
+	case "email":
+		if a, err := mail.ParseAddress(text); err != nil || a.Address != text {
+			return errors.New("it needs an e-mail address")
+		}
+	case "uri":
+		if u, err := url.Parse(text); err != nil || !u.IsAbs() {
+			return errors.New("it needs a whole address, such as https://example.com")
+		}
+	case "date":
+		if _, err := time.Parse(time.DateOnly, text); err != nil {
+			return errors.New("it needs a date, such as 2026-01-31")
+		}
+	case "date-time":
+		if _, err := time.Parse(time.RFC3339, text); err != nil {
+			return errors.New("it needs a date and time, such as 2026-01-31T09:30:00Z")
+		}
+	}
+	return nil
 }
 
 var _ chattransport.Answerer = (*Session)(nil)
