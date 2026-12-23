@@ -1493,14 +1493,12 @@ func (w *Workspace) homeYesPrimary(ctx context.Context, p homePrimary) {
 	}
 }
 
-const workModeKeys = "[a/A] Auto · [m/M] Manual — Auto runs every stage. Manual waits for you at each stage."
-
 // workModePrompt is the focused first-start choice on Home.
 func (v boardVisual) workModePrompt() string {
 	if v.chatKeys {
-		return "F11 to the Board, then " + workModeKeys
+		return "F11 to the Board, then " + workModeKeys()
 	}
-	return workModeKeys
+	return workModeKeys()
 }
 
 // workModeChoicePending reports whether this project still has to pick a
@@ -1544,6 +1542,9 @@ func (w *Workspace) handleWorkModeKey(event KeyEvent) bool {
 				if d, ok := w.v2DecisionNow(time.Now()); ok && d.kind == decisionArchitecture {
 					return false
 				}
+			}
+			if w.refuseLockedAuto(mode) {
+				return true
 			}
 			w.setOutput("Check the current mode in the header. To change it, use /marshal settings work-mode "+mode+".", false)
 			return true
@@ -1599,6 +1600,9 @@ func (w *Workspace) releaseWorkModeHold() {
 // chooseWorkMode saves the owner's first-start choice through the same
 // settings path as /marshal settings work-mode.
 func (w *Workspace) chooseWorkMode(ctx context.Context, mode string) {
+	if w.refuseLockedAuto(mode) {
+		return
+	}
 	// Save the choice before another Board key can answer the same prompt.
 	ctx, cancel := context.WithTimeout(ctx, 2*time.Second)
 	defer cancel()

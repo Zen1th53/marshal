@@ -56,6 +56,7 @@ function createConsoleFunctions(composer) {
 
   let mode, marshal, controller, choice, modes, opener, panel, catalog;
   let saved = "", form;
+  let autoLocked = "", autoSaid = false;
   let stop, commands = [], installed = [], busy = false, composing = false;
   const labels = {manual: "Manual", auto: "Auto"};
 
@@ -231,6 +232,20 @@ function createConsoleFunctions(composer) {
       el.setAttribute("aria-label", [label, hint].filter(Boolean).join(" · "));
       list.append(el);
     }
+    // Auto stays in sight while it is locked, and choosing it only says why.
+    function lockedAuto() {
+      const said = node("p", autoSaid ? autoLocked : "");
+      said.setAttribute("role", "status");
+      item("Auto", "Soon", () => {
+        autoSaid = true;
+        said.textContent = autoLocked;
+      });
+      const el = list.lastElementChild;
+      el.className = "cf-locked";
+      el.setAttribute("aria-disabled", "true");
+      el.setAttribute("aria-label", "Auto · locked · Soon");
+      list.append(said);
+    }
     if (panel === "functions") {
       for (const row of commands) {
         const step = {check: "Run the final check", close: "Deliver the run"}[row.verb];
@@ -304,12 +319,13 @@ function createConsoleFunctions(composer) {
       }
     } else if (panel === "mode") {
       if (mode) list.append(node("p", labels[mode] + " · current"));
-      if (!modes) list.append(node("p", "You can change mode at the next goal."));
-      else for (const value of modes.values) {
+      if (!modes && !autoLocked) list.append(node("p", "You can change mode at the next goal."));
+      else for (const value of modes?.values || []) {
         if (value !== mode && (value === "manual" || value === "auto")) {
           item(labels[value], "", () => change(() => controller.setting(modes, value)));
         }
       }
+      if (autoLocked) lockedAuto();
     } else {
       list.append(node("p", "Ctrl K or Cmd K opens Functions. Use the arrow keys to move, Enter to choose and Esc to close."));
       list.append(node("p", "Enter sends a message. Shift Enter adds a line. Up in an empty box recalls earlier messages."));
@@ -330,6 +346,7 @@ function createConsoleFunctions(composer) {
     }
     panel = next;
     form = null;
+    autoSaid = false;
     dialog.className = "cf-" + panel;
     title.textContent = {functions: "Functions", engine: "Engine", choice: "Model and effort", mode: "Work mode", help: "Keys and commands"}[panel];
     dialog.setAttribute("aria-label", title.textContent);
@@ -375,6 +392,7 @@ function createConsoleFunctions(composer) {
       if (dialog.open && panel === "functions" && catalog === state) render();
     };
     controller = {...actions, send: state.send};
+    autoLocked = frame.top?.autoLocked || "";
     mode = frame.top?.chooseWorkMode ? "" : frame.top?.workMode?.toLowerCase();
     const caps = frame.settingsActions?.capabilities || [];
     const setting = key => caps.find(c => c.op === "settings/set" &&

@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/rivo/uniseg"
 )
 
@@ -96,7 +97,8 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	ids := preview.Enabled
 	if preview.CompactMode {
 		ids = append([]string{"mode"}, ids...)
-		if mode := values["mode"]; mode != "" {
+		// The arrows say that the mode can be switched.
+		if mode := values["mode"]; mode != "" && !marshal.AutoLocked() {
 			values["mode"] = mode + v.glyph(" ⇄", " <>")
 		}
 	}

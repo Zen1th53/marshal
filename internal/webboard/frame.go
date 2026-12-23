@@ -592,8 +592,11 @@ type System struct {
 }
 
 type TopBar struct {
-	WorkMode           string `json:"workMode,omitempty"`
-	ChooseWorkMode     bool   `json:"chooseWorkMode,omitempty"`
+	WorkMode       string `json:"workMode,omitempty"`
+	ChooseWorkMode bool   `json:"chooseWorkMode,omitempty"`
+	// AutoLocked is what the page answers when Auto is chosen while it is
+	// locked; empty means that Auto can be chosen.
+	AutoLocked         string `json:"autoLocked,omitempty"`
 	Version            string `json:"version"`
 	Project            string `json:"project"`
 	Run                string `json:"run"`
@@ -1223,6 +1226,13 @@ func plannerResets(resets []vm.LimitReset) []vm.LimitReset {
 	return valid
 }
 
+func autoLockedText() string {
+	if marshal.AutoLocked() {
+		return marshal.AutoLockedText
+	}
+	return ""
+}
+
 // FromBoard is b in its wire form. Every slice is non-nil, so the page reads
 // an empty list, never null.
 func FromBoard(b vm.Board) Frame {
@@ -1233,7 +1243,7 @@ func FromBoard(b vm.Board) Frame {
 		CommandWaits: b.CommandWaits,
 		CurrentRunID: vm.DisplayRunID(b.CurrentRunID),
 		LastRun:      b.LastRun, V: Version, Screen: string(b.Screen), Now: stampMs(b.Now),
-		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
+		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, AutoLocked: autoLockedText(), Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Finalization: string(b.Top.Finalization), Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Built: b.Top.Built, Failed: b.Top.Failed, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock), ProviderHomeNotice: b.Top.ProviderHomeNotice},
 		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, DeliveryBranch: b.NowLine.DeliveryBranch, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, StallWaiting: b.NowLine.StallWaiting, EarlierRuns: b.NowLine.EarlierRuns, FromYou: b.NowLine.FromYou, FromYouArchitecture: b.NowLine.FromYouArchitecture, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatStartup: b.NowLine.ChatStartup, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending, NotDeliveredBranch: b.NowLine.NotDeliveredBranch, NotDelivered: b.NowLine.NotDelivered},
 		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, ModelDefault: b.Marshal.ModelDefault, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
