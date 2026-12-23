@@ -200,7 +200,7 @@ func countCutOffStart(t *marshal.Task, how stoppedAttempt) bool {
 	return t.CutOffStarts >= marshal.CutOffStartLimit
 }
 
-// waitAfterCutOffStarts pauses the run for the owner. His Continue starts the
+// waitAfterCutOffStarts pauses the run for the owner, whose Continue starts the
 // task again, and the count begins anew.
 func waitAfterCutOffStarts(run *marshal.Run, i int) (summary string) {
 	t := &run.Tasks[i]
