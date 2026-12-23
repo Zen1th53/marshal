@@ -161,7 +161,7 @@ func TestAttachedWindowLeavesThePlannerCheckToItsHost(t *testing.T) {
 	for name, c := range map[string]struct {
 		attached      bool
 		saved, asked  string
-		left          int
+		left          float64
 		checks, opens bool
 	}{
 		"attached, chosen":           {attached: true, saved: "claude", left: 60},
