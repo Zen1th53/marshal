@@ -5811,8 +5811,8 @@
     },
     {
       "path": "internal/app/notice_turn_carried_test.go",
-      "sha256": "eb4444b59da7bf4a96616c4867994c8779ca84f5b209e1ec50f041c156d31e00",
-      "bytes": 2572
+      "sha256": "d6f264180c102fe850f2c401bb761a1aa0338d77bef44683d19f784cbc061f23",
+      "bytes": 2593
     },
     {
       "path": "internal/app/notifier.go",
