@@ -214,3 +214,30 @@ test("session loss retires an open fallback without spending it", async () => {
   await p.ready();
   assert.equal(p.posts.length, 1);
 });
+
+test("a proposed change of the goal can be denied, once, after a question", async () => {
+  const p = board(), row = p.get("console-steps");
+  assert.equal(row.children.length, 0);
+  const deny = {op: "run/amend.deny", target: {kind: "run", id: "run"}, runId: "run", revision: 5, attemptId: "amend", token: "deny"};
+  p.frame.settingsActions.capabilities.push(deny);
+  p.show();
+  assert.equal(row.hidden, false);
+  const button = row.children[0];
+  assert.equal(button.textContent, "Deny the proposed change");
+  p.env.post = body => body.preview ? preview() : reply({requestId: body.requestId, status: "applied", result: "Amendment denied"});
+  await button.onclick({detail: 1});
+  await p.ready();
+  assert.equal(JSON.stringify(p.posts.map(b => [b.op, !!b.preview, b.revision, b.attemptId])), JSON.stringify([["run/amend.deny", true, 5, "amend"]]));
+  const confirm = p.env.root.all("button").find(b => b.textContent === "Confirm");
+  await confirm.click();
+  await p.ready();
+  assert.equal(p.posts.length, 2);
+  assert.equal(p.posts[1].confirmation.digest, "reviewed");
+  p.frame.settingsActions.capabilities = [];
+  p.show();
+  assert.equal(row.hidden, true);
+  // Pressed before the page knew that the offer had gone.
+  await button.onclick({detail: 1});
+  assert.equal(p.posts.length, 2);
+  assert.match(p.get("feedback").textContent, /not offered any more/);
+});

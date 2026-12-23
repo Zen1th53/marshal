@@ -1951,6 +1951,12 @@
       return c ? [{cap: c, label: step[1]}] : [];
     });
   }
+  // A proposed change of the goal can be denied in every mode, also while a
+  // card waits. It asks first.
+  function denialOffered(f) {
+    var c = f && !downAt && f.act && f.settingsActions?.capabilities?.find(function (c) { return c.op === "run/amend.deny" && c.token; });
+    return c ? [{cap: c, label: "Deny the proposed change"}] : [];
+  }
   function stepBinding(step) { return [step.cap.op, step.cap.target.id, step.cap.runId, step.cap.revision, step.cap.attemptId]; }
   function stepButton(step) {
     var b = el("button", "console-step", step.label);
@@ -1962,8 +1968,9 @@
   // for them.
   function takeStep(step, button) {
     var binding = JSON.stringify(stepBinding(step));
-    var now = planningOffered(frame).find(function (s) { return JSON.stringify(stepBinding(s)) === binding; });
+    var now = planningOffered(frame).concat(denialOffered(frame)).find(function (s) { return JSON.stringify(stepBinding(s)) === binding; });
     if (!now) return feedback("bad", "This step is not offered any more.");
+    if (step.cap.op === "run/amend.deny") return previewSetting(newWorkRequest(now.cap, {}), button);
     if (step.cap.op !== "manual/goal") return sendCommandNow(newWorkRequest(now.cap, {}), button);
     if ($("console-composer").hidden) goSection("chat");
     var input = $("console-composer").querySelector(".cc-input"), text = input ? input.value.trim() : "";
@@ -1983,6 +1990,7 @@
     var row = $("console-steps");
     if (!row) return;
     var steps = starting || !f || f.console?.attention || setupShown(f) || replying(f) ? [] : planningOffered(f);
+    if (!starting) steps = steps.concat(denialOffered(f));
     show("console-steps", !!steps.length);
     if (!changed("console-steps", steps.map(stepBinding))) return;
     clear(row);
