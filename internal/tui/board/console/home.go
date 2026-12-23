@@ -336,7 +336,7 @@ func attention(b vm.Board) *attentionCard {
 		if d.AnswerPending {
 			head = "Answer pending"
 		} else {
-			if d.Kind == "inbox" && optionalInboxDecision(b.Inbox.Lines, title) {
+			if d.Kind == "inbox" && d.MemoryRequest && b.Home.OptionalMemory > 0 {
 				head, deferred = "Optional", true
 			}
 			if count > 1 {
@@ -484,26 +484,6 @@ func selectedFromYou(b vm.Board) (string, bool) {
 		return s, true
 	}
 	return "", false
-}
-
-// The collector marks the inbox line optional but uses a different title
-// for its active card. Match the whole object, allowing a task prefix
-// on the inbox line.
-func optionalInboxDecision(lines []string, title string) bool {
-	object, ok := strings.CutPrefix(title, "Allow memory ")
-	if !ok || !strings.HasSuffix(object, "?") {
-		return false
-	}
-	want := "keep memory " + strings.TrimSuffix(object, "?")
-	for _, line := range lines {
-		if isOptionalAsk(line) {
-			_, ask, _ := strings.Cut(displayLine(line), ": ")
-			if ask == want || strings.HasSuffix(ask, ": "+want) {
-				return true
-			}
-		}
-	}
-	return false
 }
 
 func isOptionalAsk(s string) bool {

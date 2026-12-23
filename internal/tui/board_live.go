@@ -1090,10 +1090,10 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 	}
 	// A key during the opening animation (P2-03) ends it and is consumed, so
 	// it never reaches the Board; q and Ctrl+C still quit (Ctrl+C is handled
-	// before this path). A mouse click ends it too (board_mouse.go).
+	// before this path), and Tab still moves on. A mouse click ends it too (board_mouse.go).
 	if w.openingAnimating() && !w.answerWaitsForOwner() {
 		w.endOpening()
-		return !(event.Type == KeyRune && event.Rune == 'q')
+		return event.Type != KeyTab && !(event.Type == KeyRune && event.Rune == 'q')
 	}
 	if w.stopManualAttemptKey(event) {
 		return true
