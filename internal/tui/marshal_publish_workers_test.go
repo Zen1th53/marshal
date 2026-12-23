@@ -28,7 +28,7 @@ func TestPublishedBoardNamesTheWorkerWithoutAService(t *testing.T) {
 	w.marshalPublish(m, runID, newMarshalPanel(runID, "claude", run, ""))
 
 	p := w.marshalPanel()
-	if p == nil || len(p.Board.Workers) != 1 || p.Board.Workers[0].TaskID != "order-1" {
+	if p == nil || len(p.Board.Lanes) != 1 || p.Board.Lanes[0].TaskID != "order-1" {
 		t.Fatalf("published Board without its worker: %+v", p)
 	}
 }
