@@ -93,7 +93,7 @@
       const list = element("ul");
       for (const row of data.rows) {
         const item = element("li");
-        item.className = row.state;
+        item.className = row.state === "not signed in" ? "unknown" : row.state;
         const icon = element("span", row.state === "ready" ? "✓" : row.state === "missing" ? "×" : "?");
         icon.setAttribute("aria-hidden", "true");
         item.append(icon, element("b", row.label), element("span", row.state));
