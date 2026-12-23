@@ -3,6 +3,7 @@ package execution
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io/fs"
 	"os"
@@ -285,6 +286,12 @@ func (wm *WorktreeManager) PrepareWorktree(ctx context.Context, taskID, runID st
 			return "", err
 		}
 		_, gitErr := cmd.CombinedOutput()
+		if gitErr != nil && ctx.Err() != nil {
+			// A Stop, not a repository Git cannot check out: the next start
+			// makes a new checkout instead of using a plain copy.
+			delete(wm.owned, wtPath)
+			return "", errors.Join(ctx.Err(), root.RemoveAll(wtName))
+		}
 		gitCheckout = gitErr == nil
 	}
 	source, err := os.OpenRoot(wm.projectRoot)

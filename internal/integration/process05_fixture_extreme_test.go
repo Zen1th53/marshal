@@ -221,7 +221,7 @@ func acceptProcess05FixtureContract(t *testing.T, r *app.Runtime) {
 	if err = st.SetMCPProposalState(ctx, r.ProjectID(), request.SourceOccurrence, "applying", "protected fixture acceptance"); err != nil {
 		t.Fatal(err)
 	}
-	if _, err = st.CommitMCPProjectContractDecision(ctx, request, true, audience, now, model.Event{ID: "process05-accepted", ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: now, Data: map[string]any{"source_occurrence": request.SourceOccurrence}}); err != nil {
+	if _, err = st.CommitMCPProjectContractDecision(ctx, request, true, audience, now, model.Event{ID: "process05-accepted", ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: now, Data: map[string]any{"kind": request.Kind, "object": request.Object, "scope": request.Scope, "allow": true, "source": "marshal", "source_occurrence": request.SourceOccurrence}}); err != nil {
 		t.Fatal(err)
 	}
 }

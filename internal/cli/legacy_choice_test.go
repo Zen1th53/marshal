@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"errors"
@@ -105,5 +106,21 @@ func TestLegacyChoiceWithoutAttachCommand(t *testing.T) {
 	c.printLegacyCommands(legacycentre.Centre{}, "", "Go to the terminal where it is open.")
 	if said.String() != "Go to the terminal where it is open.\n" {
 		t.Errorf("%q", &said)
+	}
+}
+
+func TestStopFromTheOlderMarshalsOwnWindowWarns(t *testing.T) {
+	commands, interactive := legacyCommands, legacyInteractive
+	t.Cleanup(func() { legacyCommands, legacyInteractive = commands, interactive })
+	legacyCommands = func(legacycentre.Centre) []string { return nil }
+	legacyInteractive = func(*command) bool { return true }
+	for _, inside := range []string{"", "synthetic-window"} {
+		t.Setenv(centreInstanceEnv, inside)
+		var out strings.Builder
+		c := &command{stderr: &out}
+		c.askLegacyStop(legacycentre.Centre{State: legacycentre.Running}, bufio.NewReader(strings.NewReader("1\n")))
+		if strings.Contains(out.String(), "This window belongs to it") != (inside != "") {
+			t.Fatalf("window %q: %s", inside, out.String())
+		}
 	}
 }

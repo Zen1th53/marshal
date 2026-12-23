@@ -128,6 +128,7 @@ func (w *Workspace) sendFromClient(ctx context.Context, c *clientChat, turn chat
 		w.chat.sent = map[string]hostedTurn{}
 	}
 	w.chat.sent[turn.ID] = hostedTurn{}
+	w.nameSentLocked(turn.ID, turn.Text)
 	w.chat.mu.Unlock()
 	err := c.Send(ctx, turn)
 	if errors.Is(err, chattransport.ErrRefused) {

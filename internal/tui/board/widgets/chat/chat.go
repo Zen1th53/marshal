@@ -30,7 +30,7 @@ type Entry struct {
 	Role      Role
 	At        time.Time
 	Text      string
-	MessageID string // assistant message a text segment belongs to
+	MessageID string // assistant message a text segment belongs to; of You, the turn
 	ToolID    string
 	ToolName  string
 	Result    string // tool result summary, once it arrived
@@ -45,6 +45,9 @@ type Entry struct {
 type Style struct {
 	You, Marshal, Dim, Tool, Fail, Error, Title, Accent func(string) string
 	Unicode                                             bool
+	// Mask hides secrets in what the owner and the Marshal said. The entries
+	// keep their exact text: it is compared with what the host has.
+	Mask func(string) string
 }
 
 func apply(f func(string) string, s string) string {
@@ -135,6 +138,16 @@ func (v *View) Entries() []Entry { return append([]Entry(nil), v.entries...) }
 func (v *View) Append(e Entry) {
 	v.entries = append(v.entries, e)
 	v.touch()
+}
+
+// NameLast gives the newest entry that fits its message ID.
+func (v *View) NameLast(messageID string, fits func(Entry) bool) {
+	for i := len(v.entries) - 1; i >= 0; i-- {
+		if fits(v.entries[i]) {
+			v.entries[i].MessageID = messageID
+			return
+		}
+	}
 }
 
 // Delta appends streamed assistant text to the open segment of messageID,
@@ -561,7 +574,7 @@ func (v *View) transcript(width int, st Style, g glyphs) []string {
 			if i > 0 && v.entries[i-1].Role == Marshal && e.Role == Marshal && v.entries[i-1].MessageID != e.MessageID {
 				out = append(out, "")
 			}
-			for _, l := range wrap(clean(e.Text), width-2) {
+			for _, l := range wrap(apply(st.Mask, clean(e.Text)), width-2) {
 				out = append(out, "  "+l)
 			}
 		case Tool:

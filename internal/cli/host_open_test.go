@@ -130,6 +130,11 @@ func TestJoinOlderOrOtherwiseHeldProject(t *testing.T) {
 	if _, ok, err = join(legacycentre.Centre{}, hostAttachment{Older: true, OlderState: true}, nil); ok || err == nil || !strings.Contains(err.Error(), "Nothing was stopped") {
 		t.Fatalf("host with an earlier format: %v %v", ok, err)
 	}
+	// What differs between this terminal and the host is said, not hidden.
+	c, ok, err = join(legacycentre.Centre{}, hostAttachment{Ending: true, Edition: "governed", NotReached: "MARSHAL_OPENCODE_MODEL"}, nil)
+	if err != nil || !ok || !strings.Contains(c.workspaceNotice, "finishing its work") || !strings.Contains(c.workspaceNotice, "governed edition") || !strings.Contains(c.workspaceNotice, "MARSHAL_OPENCODE_MODEL set in this terminal") {
+		t.Fatalf("a host that differs: %v %v %q", ok, err, c.workspaceNotice)
+	}
 	// Somebody holds the project and does not answer yet: a host may be starting.
 	if _, ok, err = join(legacycentre.Centre{State: legacycentre.Held}, hostAttachment{}, nil); err != nil || !ok || asked.NewConversation {
 		t.Fatalf("held project: %v %v", ok, err)

@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
@@ -89,7 +90,7 @@ func TestOperatorBoardLinkRequiresCredential(t *testing.T) {
 
 func TestCompetingHostCannotCleanSocket(t *testing.T) {
 	runtime, _ := apiRuntime(t)
-	socket := filepath.Join(t.TempDir(), "stale.sock")
+	socket := filepath.Join(tmuxshim.SocketDir(t), "stale.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

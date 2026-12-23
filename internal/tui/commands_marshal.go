@@ -1239,7 +1239,7 @@ func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) 
 	if pick.Saved {
 		return pick.Provider, "Marshal model: the default provider."
 	}
-	note := "Marshal model selected automatically (first installed in the order " + strings.Join(app.MarshalPickOrder(), ", ") + ")."
+	note := "Marshal model selected automatically (first ready one in the order " + strings.Join(app.MarshalPickOrder(), ", ") + ")."
 	if root != "" {
 		if err := w.savePlannerChoice(root, pick.Provider); err != nil {
 			note += " The choice was not saved: " + err.Error()
@@ -1484,6 +1484,17 @@ func (w *Workspace) reserveMarshalOperationAs(ctx context.Context, meta marshal.
 		return nil, "", nil, err
 	}
 	return w.marshalSession().reserveWithHolder(ownerCtx, meta)
+}
+
+// hostRunContext carries the workspace's owner authority with a command that
+// starts or continues a run. The socket of a host elsewhere adds it itself; a
+// host in this process, the one behind the Web Board, gets it here. Without
+// it the worker builds, and the review of its hand-in is refused.
+func (w *Workspace) hostRunContext(ctx context.Context) (context.Context, error) {
+	if w.executionHost == nil {
+		return ctx, nil
+	}
+	return w.marshalOperationOwnerContext(ctx)
 }
 
 func (m *marshalSession) finish(cancel context.CancelFunc) {
@@ -1912,8 +1923,12 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 				return "", err
 			}
 		}
+		ownerCtx, err := w.hostRunContext(ctx)
+		if err != nil {
+			return "", err
+		}
 		id := uuid.NewString()
-		if _, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: expected, Operation: op}); err != nil {
+		if _, err := w.executionClient.Submit(ownerCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: expected, Operation: op}); err != nil {
 			return "", err
 		}
 		m.mu.Lock()
@@ -2916,8 +2931,13 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 				return "", err
 			}
 		}
+		// The run goes on under this authority up to its review and delivery.
+		ownerCtx, err := w.hostRunContext(ctx)
+		if err != nil {
+			return "", err
+		}
 		id := uuid.NewString()
-		_, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: revision, Operation: control.MarshalResume{}})
+		_, err = w.executionClient.Submit(ownerCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: revision, Operation: control.MarshalResume{}})
 		if err != nil {
 			return "", err
 		}
@@ -3522,6 +3542,12 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	revision, changes, err := service.Store.CommitMarshalSettings(ctx, service.ProjectID, next, record.Revision, actor)
 	if err != nil {
 		return "", err
+	}
+	if len(changes) == 0 {
+		// The value is saved already; only the note that it was chosen can fail.
+		if err := service.Store.KeepSameValue(ctx, service.ProjectID, actor, key); err != nil {
+			w.logTUIError("note a setting saved again", err)
+		}
 	}
 	for _, change := range changes {
 		if change.Revision == revision {

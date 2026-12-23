@@ -75,6 +75,9 @@ func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest strin
 	if err = json.Unmarshal([]byte(raw), &r); err != nil {
 		return r, err
 	}
+	if r.Result == webSettingOldRefusal {
+		r.Result = webSettingUnexplained
+	}
 	if time.Now().Unix()-created > int64((7*24*time.Hour)/time.Second) {
 		r = WebReceipt{RequestID: id, Status: "refused", Code: "expired", Effects: []string{}}
 		raw, _ := json.Marshal(r)
@@ -218,6 +221,12 @@ func webValidationFailure(i WebIntent, cause error) error {
 		return &webSettingFailure{cause, "locked", marshal.ErrReviewPolicyLocked.Error()}
 	}
 
+	// This refusal names a program of a fixed list and nothing the owner typed.
+	var refusal *settingRefusal
+	if errors.As(cause, &refusal) {
+		return &webSettingFailure{cause, "invalid_value", refusal.text}
+	}
+
 	// Some validators quote commands, paths or provider names. Only pass
 	// through complete input-independent diagnostics from the catalogue.
 	text := cause.Error()
@@ -243,11 +252,15 @@ func webValidationFailure(i WebIntent, cause error) error {
 func (s *Store) RefuseWebSettingError(ctx context.Context, i WebIntent, cause error) (WebReceipt, error) {
 	r := webSettingRefusal(i, "writer_refused")
 	var failure *webSettingFailure
+	var refusal *settingRefusal
 	switch {
 	case errors.As(cause, &failure):
 		r.Code, r.Result = failure.code, failure.result
 	case errors.Is(cause, marshal.ErrWorkModeLocked):
 		r.Code, r.Result = "locked", marshal.ErrWorkModeLocked.Error()
+	case errors.As(cause, &refusal):
+		// The store's own sentence. It names no private value.
+		r.Code, r.Result = "not_allowed", refusal.Error()
 	}
 	raw, _ := json.Marshal(r)
 	result, err := s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status='refused',receipt=?
@@ -270,11 +283,18 @@ func (s *Store) RefuseWebSettingError(ctx context.Context, i WebIntent, cause er
 	return saved, nil
 }
 
+// Earlier versions stored one sentence for every refusal, whatever its reason
+// was. Their records are read back with the sentence that is true for all.
+const (
+	webSettingOldRefusal  = "The setting changed or is locked; refresh and preview again."
+	webSettingUnexplained = "The change was not saved, and its record does not say why. Refresh and try again."
+)
+
 func webSettingRefusal(i WebIntent, code string) WebReceipt {
 	r := WebReceipt{RequestID: i.RequestID, Status: "refused", Code: code, Revision: i.Revision, Effects: []string{}}
 	switch code {
 	case "stale_or_locked":
-		r.Result = "The setting changed or is locked; refresh and preview again."
+		r.Result = webSettingUnexplained
 	case "authority_changed", "session_changed":
 		r.Result = "The project or authenticated session changed before this operation started."
 	case "writer_refused":
@@ -359,6 +379,9 @@ func (s *Store) ApplyWebSettingChanges(ctx context.Context, i WebIntent, nextBui
 			result = settingscatalog.WorkerGrantReply(value, i.Key)
 		}
 		next, changes, err = s.commitMarshalSettingsTx(ctx, tx, i.ProjectID, value, i.Revision, "owner")
+		if err == nil && len(changes) == 0 {
+			err = s.keepSameValueTx(ctx, tx, i.ProjectID, "owner", webChoiceKeys(i.Key))
+		}
 	default:
 		return WebReceipt{}, nil, model.ErrInvalid
 	}

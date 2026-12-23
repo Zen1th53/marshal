@@ -302,3 +302,66 @@ func TestPrepareWaitsForACreationInProgress(t *testing.T) {
 	}
 	c.ready(c.manager.Prepare(t.Context(), c.request))
 }
+
+// A leftover branch without commits of its own does not block the task when
+// the base has moved on since.
+func TestLeftoverBranchFollowsANewerBase(t *testing.T) {
+	c := newCutStart(t)
+	c.git("branch", c.request.Branch, c.request.BaseCommit)
+	c.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "newer base")
+	c.request.BaseCommit = c.git("rev-parse", "HEAD")
+	c.ready(c.manager.Prepare(t.Context(), c.request))
+}
+
+// A partial folder that no worker ever had does not keep an interrupted
+// attempt from being retired. Work in it does.
+func TestRetireInterruptedSetsPartialFolderAside(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		c := newCutStart(t)
+		c.git("branch", c.request.Branch, c.request.BaseCommit)
+		c.write("sub/b.txt", "")
+		if own {
+			c.write("mine.txt", "work")
+		}
+		_, err := c.manager.RetireInterrupted(t.Context(), c.request, true)
+		aside, _ := filepath.Glob(c.target + asideMark + "*")
+		if own {
+			if !errors.Is(err, model.ErrConflict) || len(aside) != 0 {
+				t.Fatalf("a folder with work: error = %v, set aside = %v", err, aside)
+			}
+			continue
+		}
+		if err != nil || len(aside) != 1 {
+			t.Fatalf("a partial folder: error = %v, set aside = %v", err, aside)
+		}
+		if left := c.git("branch", "--list", c.request.Branch); left != "" {
+			t.Fatalf("the unused branch is still there: %q", left)
+		}
+	}
+}
+
+// Tasks that start together add their worktrees at the same time, and Git cannot
+// list the worktrees while one registration is half written.
+func TestPrepareWaitsForAnotherRegistration(t *testing.T) {
+	c := newCutStart(t)
+	other := filepath.Join(c.repo, ".git", "worktrees", "other")
+	if err := os.MkdirAll(other, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	write := func(name, text string) {
+		if err := os.WriteFile(filepath.Join(other, name), []byte(text), 0o644); err != nil {
+			t.Error(err)
+		}
+	}
+	write("gitdir", filepath.Join(filepath.Dir(c.target), "other", ".git")+"\n")
+	write("HEAD", c.request.BaseCommit+"\n")
+	write("locked", "initializing\n")
+	write("commondir", "")
+	written := make(chan struct{})
+	time.AfterFunc(50*time.Millisecond, func() { defer close(written); write("commondir", "../..\n") })
+	state, err := c.manager.Prepare(t.Context(), c.request)
+	<-written
+	if err != nil || state.Path != c.target || state.Branch != c.request.Branch || state.HEAD != c.request.BaseCommit {
+		t.Fatalf("worktree = %#v, %v", state, err)
+	}
+}

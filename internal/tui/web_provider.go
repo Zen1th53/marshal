@@ -38,6 +38,7 @@ func (w *Workspace) webProviderControl() webboard.ProviderControl {
 // step of a task is offered by the page itself, as the button of that task.
 var webMarshalCommands = []webboard.MarshalCommand{
 	{Line: "/goal", Hint: "<sentence>", Meaning: "Say what this project should reach"},
+	{Line: "/sessions", Meaning: "List the conversations of this project"},
 	{Line: "/marshal build", Hint: "<task>", Meaning: "Build a task", Manual: true},
 	{Line: "/marshal review", Hint: "<task>", Meaning: "Review a task", Manual: true},
 	{Line: "/marshal merge", Hint: "<task>", Meaning: "Add a reviewed task to the project", Manual: true},
