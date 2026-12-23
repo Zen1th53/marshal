@@ -116,7 +116,7 @@ func TestRecoveryPublishesFreshRetryPause(t *testing.T) {
 func TestThreeCutOffStartsWaitForTheOwner(t *testing.T) {
 	s := safetyTestService(t, marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{{PlanTaskID: "T01", State: marshal.Dispatched}}})
 	ctx := t.Context()
-	for n, how := range []stoppedAttempt{attemptCrashed, attemptCrashed, attemptCutOff, attemptCrashed, attemptCrashed, attemptCrashed} {
+	for n, how := range []stoppedAttempt{attemptCrashed, attemptCrashed, attemptCutOff, attemptCrashed, attemptCrashedGoesOn, attemptCrashedGoesOn} {
 		run, rev, err := s.load(ctx, "run")
 		if err != nil {
 			t.Fatal(err)
