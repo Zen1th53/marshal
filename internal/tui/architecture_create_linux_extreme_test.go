@@ -42,6 +42,12 @@ func TestArchitectureWithoutContractOpensTheStructureDraft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The product opens a review only after marking that one is starting. The
+	// new draft's card then joins it instead of preparing a second review.
+	m := w.marshalSession()
+	m.mu.Lock()
+	m.architectureStarting = true
+	m.mu.Unlock()
 	session, err := w.startArchitectureReviewSession(ownerCtx, w.runtime, "codex", "")
 	if err != nil || session == nil {
 		t.Fatalf("session %v, err %v", session, err)

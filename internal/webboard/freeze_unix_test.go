@@ -42,7 +42,10 @@ wait
 	releaseHealthy := make(chan struct{})
 	finished := make(chan error, 1)
 	now := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
-	const deadline = 3 * time.Second
+	// Each wait below is far shorter than the hung read and the SQLite lock,
+	// so a Board that waits for either one still fails.
+	const deadline = 8 * time.Second
+	const wait = 3 * time.Second
 	poller := app.NewPollingServiceWithOptions(app.PollingOptions{
 		Now: func() time.Time { return now },
 		QuotaJobs: []app.QuotaJob{
@@ -77,7 +80,7 @@ wait
 		}
 		return b
 	}
-	db, err := sql.Open("sqlite", filepath.Join(dir, "busy.sqlite")+"?_pragma=busy_timeout(5000)")
+	db, err := sql.Open("sqlite", filepath.Join(dir, "busy.sqlite")+"?_pragma=busy_timeout(60000)")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -112,11 +115,11 @@ wait
 	began := time.Now()
 	poller.Start(t.Context())
 	defer poller.Stop()
-	provider.WaitStarted(t, time.Second)
-	child.WaitStarted(t, time.Second)
+	provider.WaitStarted(t, wait)
+	child.WaitStarted(t, wait)
 	_, stream := openStream(t, h.s, h.s.token)
 	var frame Frame
-	first, ok := nextBoard(t, stream, time.Second)
+	first, ok := nextBoard(t, stream, wait)
 	if !ok || json.Unmarshal([]byte(first.data), &frame) != nil || freezeFrameHasClaude(frame) {
 		t.Fatalf("no initial frame before the healthy read: %+v", first)
 	}
@@ -131,16 +134,16 @@ wait
 		if qs := event.Observation.Quotas; len(qs) != 1 || qs[0].Provider != "claude" {
 			t.Fatalf("first published quotas = %+v", qs)
 		}
-	case <-time.After(time.Second):
+	case <-time.After(wait):
 		t.Fatal("the healthy provider waited for the hung provider")
 	}
 
-	event, ok := nextBoard(t, stream, time.Second)
+	event, ok := nextBoard(t, stream, wait)
 	if !ok || event.id == first.id || json.Unmarshal([]byte(event.data), &frame) != nil || !freezeFrameHasClaude(frame) {
 		t.Fatalf("no healthy provider update in the stream: %+v", event)
 	}
 
-	client := &http.Client{Timeout: time.Second}
+	client := &http.Client{Timeout: wait}
 	q, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+h.s.Addr()+"/api/board", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -148,7 +151,7 @@ wait
 	q.Header.Set("Authorization", "Bearer "+h.s.token)
 	response, err := client.Do(q)
 	if err != nil {
-		t.Fatalf("GET /api/board did not answer within one second: %v", err)
+		t.Fatalf("GET /api/board did not answer in time: %v", err)
 	}
 	defer response.Body.Close()
 	if err := json.NewDecoder(response.Body).Decode(&frame); response.StatusCode != http.StatusOK || err != nil || !freezeFrameHasClaude(frame) {
@@ -161,14 +164,14 @@ wait
 	}
 	select {
 	case err := <-finished:
-		if !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > deadline+time.Second {
+		if !errors.Is(err, context.DeadlineExceeded) || time.Since(began) > deadline+wait {
 			t.Fatalf("provider deadline: %v after %s", err, time.Since(began))
 		}
-	case <-time.After(deadline + time.Second):
+	case <-time.After(deadline + wait):
 		t.Fatal("inherited provider pipe prevented the read from returning")
 	}
-	provider.WaitExited(t, time.Second)
-	child.WaitExited(t, time.Second)
+	provider.WaitExited(t, wait)
+	child.WaitExited(t, wait)
 }
 
 func freezeFrameHasClaude(frame Frame) bool {

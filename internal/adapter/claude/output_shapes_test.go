@@ -74,3 +74,19 @@ func TestClassifyStreamLineSeesVerboseArrayResult(t *testing.T) {
 		t.Fatal("error result seen as done")
 	}
 }
+
+// The model time of a governed worker comes with the tokens of the same calls,
+// or not at all.
+func TestResultCarriesTheModelTime(t *testing.T) {
+	var result adapter.Result
+	parseClaudeOutput([]byte(`{"type":"result","result":"done","duration_api_ms":9000,"usage":{"output_tokens":5},"modelUsage":{"one":{"outputTokens":600},"two":{"outputTokens":300}}}`), &result)
+	if u := result.Usage; !u.Reported || u.CompletionTokens == nil || *u.CompletionTokens != 900 || u.ModelMs == nil || *u.ModelMs != 9000 {
+		t.Fatalf("usage = %+v", u)
+	}
+	for _, end := range []string{`"duration_api_ms":9000`, `"modelUsage":{"one":{"outputTokens":600}}`, `"duration_api_ms":9000,"modelUsage":{"one":{}}`} {
+		result = adapter.Result{}
+		if parseClaudeOutput([]byte(`{"type":"result","result":"done",`+end+`}`), &result); result.Usage != (adapter.Usage{}) {
+			t.Errorf("%s: usage = %+v", end, result.Usage)
+		}
+	}
+}

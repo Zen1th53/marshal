@@ -70,7 +70,7 @@ func TestBoardCommandWithoutAnswerStillAnswers(t *testing.T) {
 	if got := w.state.LastOutput; got != "/marshal merge t1 finished. Task t1 is now built, its hand-in waits for review or merge. r then Enter on its row shows its card." {
 		t.Fatalf("answer = %q", got)
 	}
-	waitChatEvents()
+	w.chatFeed.writer.Wait()
 }
 
 func TestChatFeedRedactsAndCapsWorkerText(t *testing.T) {

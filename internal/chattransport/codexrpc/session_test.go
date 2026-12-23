@@ -13,6 +13,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -1268,7 +1269,7 @@ func TestSessionLimitsMergeSparseUpdates(t *testing.T) {
 		{"unreadable", object{"primary": short("40"), "secondary": week(50)}, []string{fiveHours(70), weekly(55)}},
 		{"a period that has not begun", object{"primary": object{"usedPercent": 0, "windowDurationMins": 300, "resetsAt": time.Now().Add(5 * time.Hour).Unix()}}, []string{fiveHours(70), weekly(55)}},
 		{"a new window without its reset", object{"limitId": "codex_new", "primary": object{"usedPercent": 1, "windowDurationMins": 300}}, []string{fiveHours(70), weekly(55)}},
-		{"a name that is no name", object{"limitId": "someone@example.com", "primary": short(1)}, []string{fiveHours(70), weekly(55)}},
+		{"a name that is no name", object{"limitId": "someone@example.com", "primary": short(1)}, []string{fiveHours(70), weekly(55), "Other Codex limit · " + fiveHours(99)}},
 	} {
 		p.reports(step.update)
 		q := limitsAfter(t, d, p)
@@ -1283,8 +1284,8 @@ func TestSessionLimitsMergeSparseUpdates(t *testing.T) {
 	p.reports(object{"limitId": "codex_other", "limitName": "private text", "normalModelSlug": "some-model", "primary": short(99)})
 	p.reports(object{"limitId": "codex_other", "primary": short(100)})
 	q = limitsAfter(t, d, p)
-	wantWindows(t, q, fiveHours(70), weekly(55), "Other Codex limit · "+fiveHours(0))
-	if w := q.Windows[2]; w.LimitID != "codex_other" || w.LimitModel != "some-model" {
+	wantWindows(t, q, fiveHours(70), weekly(55), "Other Codex limit · "+fiveHours(99), "Other Codex limit · "+fiveHours(0))
+	if w := q.Windows[3]; w.LimitID != "codex_other" || w.LimitModel != "some-model" {
 		t.Fatalf("got %+v", w)
 	}
 	if w, ok := q.Binding(); !ok || w.Duration != 7*24*time.Hour {
@@ -1413,5 +1414,83 @@ func TestSessionWithARealProcess(t *testing.T) {
 				t.Fatalf("the process did not end: %v", err)
 			}
 		})
+	}
+}
+
+// A stop that comes before Codex has begun to compact ends it when it begins.
+func TestStopBeforeACompactBegins(t *testing.T) {
+	c := newCodex()
+	c.preset = map[string]func(object) object{"thread/compact/start": always(object{})}
+	d := start(t, c)
+	if err := d.Send(testContext(t), command("one", "/compact"), chattransport.Delivery{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Interrupt(testContext(t), "one"); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(c.sent("turn/interrupt")); n != 0 {
+		t.Fatalf("%d stops without a name", n)
+	}
+	p := c.current()
+	id := p.open()
+	p.write(object{"method": "turn/started", "params": object{"threadId": "new-thread", "turn": object{"id": id}}})
+	expect(t, d, " session | new-thread | synthetic-model", "one result | new-thread | interrupted | error")
+	if got := c.sent("turn/interrupt"); len(got) != 1 || !strings.Contains(got[0], id) {
+		t.Fatalf("sent %s", got)
+	}
+	send(t, d, "two")
+}
+
+// Codex can stay silent about a message. The conversation goes on, and a turn
+// that begins after all still belongs to its message.
+func TestSilentCodexDoesNotKeepTheConversationBusy(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		c := newCodex()
+		c.silent["turn/start"] = true
+		d := driver(c, 1)
+		defer d.Close()
+		ctx := context.Background()
+		if err := d.Start(ctx, session()); err != nil {
+			t.Fatal(err)
+		}
+		for _, id := range []string{"one", "two"} {
+			err := d.Send(ctx, text(id), chattransport.Delivery{})
+			wantUncertain(t, err)
+			if !strings.Contains(err.Error(), "did not say within 1m0s") {
+				t.Fatal(err)
+			}
+		}
+		p := c.current()
+		p.write(object{"method": "turn/started", "params": object{"threadId": "new-thread", "turn": object{"id": p.open()}}})
+		p.complete("completed", nil)
+		expect(t, d, " session | new-thread | synthetic-model", "two result | new-thread")
+	})
+}
+
+// An addition is read by the model of the running turn, whatever was chosen
+// meanwhile.
+func TestPictureForTheRunningModel(t *testing.T) {
+	c := newCodex()
+	d, p, _ := told(t, c)
+	picture := []chattransport.Attachment{{MediaType: "image/png", Data: []byte("x")}}
+	blind := modelEntry("model-b", "medium")
+	blind["displayName"], blind["inputModalities"] = "Blind", []string{"text"}
+	p.tells(askModels, always(object{"data": []object{modelEntry("model-a", "low"), blind}}))
+	p.write(object{"method": "account/updated", "params": object{"reason": "workspaceRoutingReady"}})
+	factsUntil(t, d, "the new list", func(f chattransport.Facts) bool {
+		return slices.ContainsFunc(f.Model.List, func(m chattransport.ModelOption) bool { return m.Name == "Blind" })
+	})
+	send(t, d, "one")
+	if err := chattransport.Configure(testContext(t), d, chattransport.Choice{Option: chattransport.OptionModel, Value: "model-b"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Send(testContext(t), text("two"), chattransport.Delivery{Steer: "one", Attachments: picture}); err != nil {
+		t.Fatalf("the running model sees: %v", err)
+	}
+	p.complete("completed", nil)
+	for o := observe(t, d); o.Event.Kind != chattransport.EventResult; o = observe(t, d) {
+	}
+	if err := d.Send(testContext(t), text("three"), chattransport.Delivery{Attachments: picture}); !errors.Is(err, chattransport.ErrUnsupported) {
+		t.Fatalf("the next message is read by the blind one: %v", err)
 	}
 }

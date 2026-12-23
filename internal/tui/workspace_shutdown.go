@@ -14,6 +14,8 @@ type workerLifecycle struct {
 	closed bool
 	wg     sync.WaitGroup
 	bound  map[context.Context]context.CancelFunc
+	// crashed gives the terminal back before a panic ends the program.
+	crashed func()
 }
 
 func (l *workerLifecycle) context() context.Context {
@@ -77,7 +79,14 @@ func (l *workerLifecycle) start(ctx context.Context, group *sync.WaitGroup, fn f
 			defer group.Done()
 		}
 		defer cancel()
+		over := false
+		defer func() {
+			if !over && l.crashed != nil {
+				l.crashed()
+			}
+		}()
 		fn(ctx)
+		over = true
 	}()
 	return true
 }
@@ -132,6 +141,7 @@ func (w *Workspace) Close() {
 	w.cancelCommand()
 	w.cancelGovernedDispatches()
 	w.workers.wg.Wait()
+	w.chatFeed.stop()
 	// Every Board-updating worker has stopped and joined, so this is the final
 	// snapshot; the caller closes the runtime and store only after Close.
 	w.saveBoardSeen()

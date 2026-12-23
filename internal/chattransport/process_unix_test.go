@@ -92,10 +92,9 @@ func TestProviderEndIsSeenDespiteHeldOutput(t *testing.T) {
 }
 
 // Wait does not take away what was written before the end, however late it is
-// read.
+// read. The output is less than a page, the least a pipe holds: a busy system
+// gives no more, and the program would wait for a reader before it ends.
 func TestWaitKeepsTheOutput(t *testing.T) {
-	// The process ends before anyone reads, so all of it has to fit into the
-	// pipe. Linux gives a user who has many of them pipes of one page only.
 	p := startProcess(t, t.TempDir(), "/bin/sh", "-c", `i=0; while [ $i -lt 200 ]; do echo "output line $i"; i=$((i+1)); done; echo why >&2; exit 3`)
 	err := p.Wait()
 	var exit *exec.ExitError
@@ -141,13 +140,12 @@ func TestLateReaderGetsTheWholeOutput(t *testing.T) {
 		return o, w
 	}
 	o, w := open()
-	// Written before the first read, so it has to fit into a pipe of one page.
-	text := strings.Repeat("0123456789abcde\n", 250)
+	text := strings.Repeat("0123456789abcde\n", 250) // fits the smallest pipe
 	if _, err := w.WriteString(text); err != nil {
 		t.Fatal(err)
 	}
 	var got strings.Builder
-	small := make([]byte, 250)
+	small := make([]byte, 1000)
 	for {
 		n, err := o.Read(small)
 		got.Write(small[:n])
