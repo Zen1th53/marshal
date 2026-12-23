@@ -61,12 +61,24 @@ type ClaudeOptions struct {
 	// unless Tools names it, and no settings files of the owner or the project.
 	Restricted bool
 
+	// Unattended is a session at which nobody sits: Claude Code cannot ask
+	// questions. The agent also passes on ClaudeRecord as it is, each message in
+	// a notification ClaudeRawMessage, and Marshal's record of the limits is
+	// left to whoever reads that.
+	Unattended bool
 	// Settings are Claude Code settings for this session, in place of Deny.
 	Settings json.RawMessage
 	// Servers are more servers of this session, as Claude Code's own
 	// configuration describes them.
 	Servers map[string]json.RawMessage
 }
+
+// ClaudeRawMessage is the notification with a message of Claude Code itself.
+const ClaudeRawMessage = "_claude/sdkMessage"
+
+// ClaudeRecord are the types of the messages that the command line prints with
+// --output-format stream-json.
+var ClaudeRecord = []string{"system", "assistant", "user", "result", "rate_limit_event"}
 
 // NewClaude returns an unstarted session driver for Claude Code over its
 // adapter. It is also a chattransport.Configurer and a chattransport.Answerer.
@@ -92,6 +104,9 @@ func newClaude(o ClaudeOptions, d chattransport.DriverOptions, record func(line 
 	case claudeAsksNobody:
 		return nil, fmt.Errorf("Marshal does not start Claude Code in the mode %s", mode)
 	}
+	if o.Unattended {
+		record = func([]byte) {}
+	}
 	limits := &claudeLimitCache{record: record}
 	c := &claudeSession{model: o.Model, out: make(chan chattransport.Observation, 512), drain: make(chan chan struct{}), ended: make(chan struct{})}
 	c.Session = New(Options{
@@ -105,7 +120,7 @@ func newClaude(o ClaudeOptions, d chattransport.DriverOptions, record func(line 
 		Repeat:       true, // the adapter keeps none of it with the session
 		Choices:      []chattransport.Choice{{Option: chattransport.OptionMode, Value: mode}},
 		SignIn:       claudeSignIn,
-		Questions:    true,
+		Questions:    !o.Unattended,
 		OwnAnswer:    "_custom",
 		Steer:        SessionSteering(claudeName),
 		Helpers:      &Helpers{Capability: "subagent-transcript", Parent: claudeParent},
@@ -156,7 +171,15 @@ func (o ClaudeOptions) meta() map[string]any {
 	if len(o.Without) > 0 {
 		options["disallowedTools"] = o.Without
 	}
-	return map[string]any{"claudeCode": map[string]any{"options": options}}
+	claude := map[string]any{"options": options}
+	if o.Unattended {
+		var record []map[string]string
+		for _, kind := range ClaudeRecord {
+			record = append(record, map[string]string{"type": kind})
+		}
+		claude["emitRawSDKMessages"] = record
+	}
+	return map[string]any{"claudeCode": claude}
 }
 
 // claudeSession also looks at the model that a new process reports, and puts the

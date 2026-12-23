@@ -1008,11 +1008,15 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	return out, len(out), col
 }
 
+// choicesLocked names the connection, the model, the level and the mode.
 func (s *handSession) choicesLocked() string {
 	if s.facts == nil {
 		return ""
 	}
 	var parts []string
+	if s.facts.Connection != "" {
+		parts = append(parts, s.facts.Connection)
+	}
 	for _, c := range []control.Choices{s.facts.Model, s.facts.Level, s.facts.Mode} {
 		if c.Current != "" {
 			parts = append(parts, string(c.Current))
