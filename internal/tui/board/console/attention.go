@@ -138,6 +138,9 @@ func (a *Attention) current() AttentionItem {
 	return a.items[a.index]
 }
 
+// Answering reports an answer that the owner has begun and not sent.
+func (a *Attention) Answering() bool { return a.choice.ID != "" || a.input.WantsText() }
+
 func (a *Attention) cancel() {
 	a.choice = vm.Choice{}
 	a.input = inbox.View{}
@@ -158,7 +161,7 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 	old := a.current()
 	had := len(a.items) > 0
 	wasSent := a.sent[old.ID()]
-	answering := a.choice.ID != "" || a.input.WantsText()
+	answering := a.Answering()
 	a.warning, a.controller = warning, c
 	a.items = slices.DeleteFunc(slices.Clone(items), func(it AttentionItem) bool {
 		return !it.Expires.IsZero() && !now.Before(it.Expires)
