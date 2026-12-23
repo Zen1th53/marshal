@@ -1175,6 +1175,11 @@
       "bytes": 2083
     },
     {
+      "path": "internal/app/agy_native_check_roles_test.go",
+      "sha256": "2043248c00617f7d537b2b73de2437361f5b727405c68418a99117ef6a8d4f62",
+      "bytes": 1893
+    },
+    {
       "path": "internal/app/agy_preflight_extreme_linux.go",
       "sha256": "ba496c652ffd6f88c9592f1fee7b074daa41979d541e2a1cb70eb613c8c02229",
       "bytes": 1411
@@ -3100,6 +3105,11 @@
       "bytes": 5721
     },
     {
+      "path": "internal/app/host_copy_restart_test.go",
+      "sha256": "0441fedbf5ea161442694c6307cf584462ded87c68dca87beacb604caaaca654",
+      "bytes": 3140
+    },
+    {
       "path": "internal/app/host_delivery.go",
       "sha256": "444ce6141512ab7a287f86f7d68ffbaedf1fdc84a24c844bdb8e0a174cc35065",
       "bytes": 1776
@@ -3691,8 +3701,8 @@
     },
     {
       "path": "internal/app/limit_ask_answers_extreme_test.go",
-      "sha256": "d0f41743bb5c7ceb1979fac3dc8220f081fde97f4b01e7872676e57f3315d5ab",
-      "bytes": 5400
+      "sha256": "7149aeaaa54fca9045bf5ed69e030490812375c4e60445b23167f4cf3fa99702",
+      "bytes": 6939
     },
     {
       "path": "internal/app/limit_ask_extreme_test.go",
@@ -3715,6 +3725,21 @@
       "bytes": 439
     },
     {
+      "path": "internal/app/limit_model_ask_extreme_test.go",
+      "sha256": "b57f0e9bfc265128c827207f6f1232cbf4235d2f5fd62e2c7c96dc88083af7c6",
+      "bytes": 922
+    },
+    {
+      "path": "internal/app/limit_model_ask_governed_test.go",
+      "sha256": "f45a60f21f793de77ca8f8bf63d8ea6a1d64f1e9bf33b34fa65f544d5943feef",
+      "bytes": 683
+    },
+    {
+      "path": "internal/app/limit_model_ask_test.go",
+      "sha256": "1c82422a08c672a1e553f31c03e347ca328d5284c99816532ee6e9c46f5b3079",
+      "bytes": 3393
+    },
+    {
       "path": "internal/app/limit_notice.go",
       "sha256": "76937e77044cfdd54d636a692078bcbc05ff81593f11228637a116ab51c6e3a8",
       "bytes": 6197
@@ -3723,6 +3748,11 @@
       "path": "internal/app/limit_notice_test.go",
       "sha256": "30a8c225676d01e662e61bf04846e7a1259cba6d28fb1a19dbe7a6aceb00a729",
       "bytes": 3026
+    },
+    {
+      "path": "internal/app/limit_plan_moves_extreme_test.go",
+      "sha256": "87a9abaf37c024eea4c5b991906591af4da9725a8e55f691d306740bc00ca162",
+      "bytes": 2961
     },
     {
       "path": "internal/app/limit_recovery_default.go",
@@ -19700,6 +19730,11 @@
       "bytes": 2326
     },
     {
+      "path": "internal/tui/check_not_run_whole_test.go",
+      "sha256": "009e346b2878343a6f4fba64fe9cb02066b1bdd7260bca155793c976d6740046",
+      "bytes": 1365
+    },
+    {
       "path": "internal/tui/checkpoint_read_pty_test.go",
       "sha256": "90e04891446594a9ab4752d67ff445b44d6a9ffd5b6e38aede3c41c30f772f3f",
       "bytes": 1609
@@ -19725,6 +19760,11 @@
       "bytes": 702
     },
     {
+      "path": "internal/tui/claude_copy_open_test.go",
+      "sha256": "40c5337bf89a4b78bda54001b67380d86b5514cc79487d0b46a27382c53b1e53",
+      "bytes": 4210
+    },
+    {
       "path": "internal/tui/claude_servers.go",
       "sha256": "a2cd7ddd8376be66ad0471bfe0246de52fe878a6e3b2630aff3fa1f75c1071e3",
       "bytes": 3293
@@ -19733,6 +19773,11 @@
       "path": "internal/tui/claude_servers_test.go",
       "sha256": "ff1c1502229179c6cb6b43bdee0760c8bf618b8c73b95d4a74d4cd708083cb12",
       "bytes": 3142
+    },
+    {
+      "path": "internal/tui/claude_services_restart_test.go",
+      "sha256": "a8c57634033baa893ea921526422aa47ffdd7791577bda56d7e43383b8eb8c71",
+      "bytes": 1316
     },
     {
       "path": "internal/tui/client_chat.go",
@@ -21068,6 +21113,11 @@
       "path": "internal/tui/limit_notice_test.go",
       "sha256": "a630f2dba4ad3eb748f9d2135a11119a454d85d100276f41a07dfb9d34a4cd4e",
       "bytes": 2794
+    },
+    {
+      "path": "internal/tui/limit_one_card_test.go",
+      "sha256": "9f40fc88e960f15451260f8d348a00967ec6bc4cd5b23fa679d3ea82738022a7",
+      "bytes": 4919
     },
     {
       "path": "internal/tui/limits_accounts_test.go",
@@ -26448,6 +26498,11 @@
       "path": "internal/worker/verification_test.go",
       "sha256": "e36593ea3c835a87d710c4762e79a10261e9ba18163723807a4213f0790e4af3",
       "bytes": 6879
+    },
+    {
+      "path": "internal/workerenv/claude_launches_test.go",
+      "sha256": "a76dc10652ae88ca758e97afe23f3d16afd1cedc23dfda906ad8e5833bf37e55",
+      "bytes": 2582
     },
     {
       "path": "internal/workerenv/host_default.go",
