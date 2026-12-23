@@ -294,7 +294,7 @@ export function mountConsoleSettings(root, host) {
   const moreName = add(more, "span", "More settings"), moreCount = add(more, "small", "");
   const rest = add(view, "div", null, "cs-rest");
   const past = add(view, "section", null, "cs-section");
-  let told;
+  let told, sentKey = "[]";
   const sent = doc.createElement("section"), sentRows = new Map();
   sent.className = "cs-section";
   add(sent, "h2", "What Marshal may send");
@@ -731,8 +731,8 @@ export function mountConsoleSettings(root, host) {
   function sending(frame) {
     const caps = sendsOf(frame, host);
     const key = JSON.stringify(caps.map(c => [c.op, c.values]));
-    if (key !== sentCells.dataset.key) {
-      sentCells.dataset.key = key;
+    if (key !== sentKey) {
+      sentKey = key;
       sentCells.replaceChildren();
       sentRows.clear();
       for (const {op, values} of caps) {

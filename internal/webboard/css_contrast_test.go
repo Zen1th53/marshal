@@ -185,7 +185,7 @@ func TestConsoleControlBorderContrast(t *testing.T) {
 	}
 	// The parts that are controls without being a form element by name.
 	control := regexp.MustCompile(`(?:^|[\s,(>])(?:button|input|select|textarea)\b[^\s]*$|` +
-		`\.cc-row\S*$|\.cs-card\S*$|\.cl-source\S*$|\.ct-open$|\.ca-files \[aria-pressed="true"\]$|` +
+		`\.cv-find\S*$|\.cc-row\S*$|\.cs-card\S*$|\.cl-source\S*$|\.ct-open$|\.ca-files \[aria-pressed="true"\]$|` +
 		`#console-(?:open-runs|more|advanced|edit-status)\S*$|:is\([^)]*\b(?:button|input|select|textarea)\b[^)]*\)[^\s]*$`)
 	border := regexp.MustCompile(`(?:^|[;\s])border(-color)?\s*:\s*([^;]+)`)
 	named := map[string]string{"white": "#ffffff", "#fff": "#ffffff"}

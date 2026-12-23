@@ -310,10 +310,10 @@ async function run() {
 
   // What Marshal may send is chosen by one press, and only where the server offers it.
   ui.destroy();
-  const chosen = [], choice = (op, values, token) => ({op, target: {kind: 'team', id: op}, values, token});
+  const chosen = [], offer = (op, values, token) => ({op, target: {kind: 'team', id: op}, values, token});
   const sender = mountConsoleSettings(root, {choose: async (c, value) => { chosen.push([c.token, value]); }});
   const ask = token => ({ready: {checks: [1], telemetryAsk: true}, settings: {rows: [{key: 'crash-reports', value: 'ask', scope: 'user'}, {key: 'jobs', value: '1'}]},
-    settingsActions: {projectId: 'project', capabilities: [choice('team/crash-reports.choose', ['always', 'never', 'ask'], token), choice('team/telemetry.choose', ['keep', 'off'], token)]}});
+    settingsActions: {projectId: 'project', capabilities: [offer('team/crash-reports.choose', ['always', 'never', 'ask'], token), offer('team/telemetry.choose', ['keep', 'off'], token)]}});
   sender.update(ask('t1'));
   assert.ok(!cell('crash-reports'), 'the choice takes the place of the line that only shows it');
   const lit = () => root.all().filter(x => x.attrs['aria-pressed'] === 'true').map(x => x.textContent);

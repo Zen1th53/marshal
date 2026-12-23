@@ -237,8 +237,13 @@ export function architecture(root, actions = {}) {
   let past = []; // a past revision comes without the list of the others
   let nodes = new Map(), elements = new Map(), diagrams = new Map(), lines = [];
   let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", drawn, full = false, finder, slides = false;
+  let picked = "", logic = ""; // the connection that is open, and the logic drawing that stands for the map
 
   const layouts = () => Object.keys(snapshot?.layouts || {}).filter(id => snapshot.layouts[id].nodes?.length).sort();
+  const logicViews = () => Object.keys(snapshot?.logic?.layouts || {}).filter(id => snapshot.logic.layouts[id].nodes?.length).sort();
+  // A step or a connection by the name a person reads.
+  const nameOf = id => logic && snapshot.logic.labels?.[id] || id;
+  const ends = id => logic ? snapshot.logic.ends?.[id] && { from: snapshot.logic.ends[id][0], to: snapshot.logic.ends[id][1] } : snapshot.connections?.[id];
   const areaView = id => snapshot.layouts?.["sub:" + id]?.nodes?.length ? "sub:" + id : "";
   const changedParts = () => [...diagrams.keys()].filter(changeOf);
   const cap = (op, id) => caps.find(c => c.op === op && (id === undefined || c.target.id === id));
@@ -291,8 +296,9 @@ export function architecture(root, actions = {}) {
       drawEmpty();
     } else {
       if (!layouts().includes(view)) view = layouts().includes("architecture") ? "architecture" : layouts()[0];
+      if (!logicViews().includes(logic)) logic = "";
       drawControls();
-      draw(snapshot.layouts[view], old);
+      draw(logic ? snapshot.logic.layouts[logic] : snapshot.layouts[view], old);
     }
     showReview();
     if (focusKey) [...head.querySelectorAll("[aria-label]"), ...bands.querySelectorAll("[aria-label]"), ...panel.querySelectorAll("[aria-label]")].find(
@@ -411,11 +417,13 @@ export function architecture(root, actions = {}) {
 
   // ---- the one row of controls
   function drawControls() {
+    // Over the full review the same row drives its drawing.
+    const tell = (what, value) => actions.review?.(what, value);
     const crumbs = element("nav", null, { class: "ca-crumbs", "aria-label": "Where you are in the map" });
     const top = layouts().includes("architecture") ? "architecture" : layouts()[0];
     const chain = [];
     for (let id = view.replace(/^sub:/, ""), n = 0; view.startsWith("sub:") && id && n < 12; id = snapshot.parts?.[id]?.parent, n++) chain.unshift(id);
-    if (chain.length) {
+    if (chain.length && !full && !logic) {
       crumbs.append(button("All parts", () => go(top), { "aria-label": "All parts" }));
       for (const id of chain) {
         const here = "sub:" + id === view, item = button(id, () => go(areaView(id)), { "aria-label": "Inside " + id });
@@ -424,7 +432,7 @@ export function architecture(root, actions = {}) {
       }
       controls.append(crumbs);
     }
-    finder = element("input", null, { type: "search", "aria-label": "Find a part", placeholder: "Find a part", autocomplete: "off", spellcheck: "false" });
+    finder = element("input", null, { type: "search", class: "cv-find", "aria-label": "Find a part", placeholder: "Find a part", autocomplete: "off", spellcheck: "false" });
     finder.value = query;
     finder.oninput = () => { query = finder.value; find(); };
     finder.onkeydown = event => {
@@ -440,6 +448,20 @@ export function architecture(root, actions = {}) {
     search.append(finder, results);
     controls.append(search);
 
+    const kinds = logicViews();
+    if (kinds.length && !full) {
+      const which = element("div", null, { class: "ca-filters", role: "group", "aria-label": "What is drawn" });
+      which.append(button("Parts", () => go(view), { "aria-label": "Parts", "aria-pressed": String(!logic), class: "ca-choice" }),
+        button("Logic", () => showLogic(logic || kinds[0]), { "aria-label": "Logic", "aria-pressed": String(!!logic), class: "ca-choice" }));
+      controls.append(which);
+      if (logic && kinds.length > 1) menu(controls, "logic", logic, box => {
+        for (const id of kinds) {
+          const item = button(id, () => { opened = ""; showLogic(id); }, { "aria-label": id });
+          if (id === logic) item.setAttribute("aria-current", "true");
+          box.append(item);
+        }
+      }, "Which logic");
+    }
     const filters = element("div", null, { class: "ca-filters" });
     const problems = allProblems(), changes = changedParts();
     const filter = (id, text, tone) => filters.append(button(text, () => { focusOn = focusOn === id ? "" : id; selected = null; returning = false; redraw(); },
@@ -447,11 +469,14 @@ export function architecture(root, actions = {}) {
     if (focusOn === "problems" && !problems.length || focusOn === "changes" && !changes.length) focusOn = "";
     if (problems.length) filter("problems", count(problems.length, "problem"), "bad");
     if (changes.length) filter("changes", count(changes.length, "change"), "new");
-    if (filters.children.length) controls.append(filters);
+    if (filters.children.length && !full && !logic) controls.append(filters);
 
     const right = element("div", null, { class: "ca-right" });
-    const history = snapshot.history?.length ? snapshot.history : snapshot.selected ? past : [];
-    if ((history.length || snapshot.selected) && actions.revision) menu(right, "history", "History", box => {
+    if (full) for (const [text, what, label] of [["History", "history", "History"], ["More", "more", "More about the drawing"], ["?", "help", "How to use the map"]]) {
+      right.append(button(text, () => tell(what), { "aria-label": label }));
+    }
+    const history = full ? [] : snapshot.history?.length ? snapshot.history : snapshot.selected ? past : [];
+    if ((history.length || snapshot.selected && !full) && actions.revision) menu(right, "history", "History", box => {
       const at = snapshot.selected ? snapshot.selected.kind + ":" + snapshot.selected.revision : "";
       for (const [value, name] of [["", "Now"], ...history.map(r => [r.kind + ":" + r.revision, revisionName(r)])]) {
         const item = button(name, () => { opened = ""; actions.revision(value); }, { "aria-label": name });
@@ -459,8 +484,8 @@ export function architecture(root, actions = {}) {
         box.append(item);
       }
     });
-    menu(right, "help", "?", box => {
-      for (const [a, b] of [["Press a part", "what it does and who it talks to"], ["Press an area", "go inside it"], ["Drag, or arrow keys", "move the map"], ["Ctrl or ⌘ with the wheel, + and −", "zoom"], ["Home", "the whole map"]]) {
+    if (!full) menu(right, "help", "?", box => {
+      for (const [a, b] of [["Press a part", "what it does and who it talks to"], ["Press an area", "go inside it"], ["Press a line", "what goes over it"], ["Drag, or arrow keys", "move the map"], ["Ctrl or ⌘ with the wheel, + and −", "zoom"], ["Home", "the whole map"]]) {
         const row = element("p");
         row.append(element("b", a), element("span", b));
         box.append(row);
@@ -468,9 +493,9 @@ export function architecture(root, actions = {}) {
       for (const [tone, text] of [["new", "new or changed"], ["bad", "has a problem"], ["area", "has parts inside"]]) box.append(element("p", text, { class: "ca-key ca-key-" + tone }));
     }, "How to use the map");
     const zoom = element("div", null, { class: "ca-zoom", role: "group", "aria-label": "Zoom" });
-    zoom.append(button("−", () => lens.scale(0.8, 0, 0, true), { "aria-label": "Zoom out" }),
-      button("Fit", () => lens.fit(true), { "aria-label": "Fit" }),
-      button("+", () => lens.scale(1.25, 0, 0, true), { "aria-label": "Zoom in" }));
+    zoom.append(button("−", () => full ? tell("zoom-out") : lens.scale(0.8, 0, 0, true), { "aria-label": "Zoom out" }),
+      button("Fit", () => full ? tell("fit") : lens.fit(true), { "aria-label": "Fit" }),
+      button("+", () => full ? tell("zoom-in") : lens.scale(1.25, 0, 0, true), { "aria-label": "Zoom in" }));
     right.append(zoom);
     controls.append(right);
   }
@@ -500,7 +525,7 @@ export function architecture(root, actions = {}) {
     const at = id => (id.toLowerCase().indexOf(q) + 1 || 90) + id.length / 100;
     const hits = [...diagrams.keys()].filter(id => (id + " " + (snapshot.parts?.[id]?.purpose || "")).toLowerCase().includes(q)).sort((a, b) => at(a) - at(b));
     for (const id of hits.slice(0, 8)) {
-      const item = button(null, () => { query = finder.value = ""; find(); reveal(id); }, { "aria-label": "Show " + id });
+      const item = button(null, () => { query = finder.value = ""; find(); if (full) actions.review?.("show", id); else reveal(id); }, { "aria-label": "Show " + id });
       item.append(element("b", id), element("span", snapshot.parts?.[id]?.parent ? "in " + snapshot.parts[id].parent : snapshot.parts?.[id]?.purpose || ""));
       results.append(item);
     }
@@ -511,8 +536,16 @@ export function architecture(root, actions = {}) {
     if (!name) return;
     view = name;
     selected = null;
+    picked = logic = "";
     redraw();
     if (from) canvas.focus();
+  }
+  function showLogic(name) {
+    logic = name;
+    selected = null;
+    picked = "";
+    returning = false;
+    redraw();
   }
 
   // ---- the map
@@ -545,8 +578,8 @@ export function architecture(root, actions = {}) {
     if (position) lens.restore(position);
     const grid = element("div", null, { class: "ca-grid" });
     const field = element("div", null, { class: "ca-field" });
-    const hint = element("p", "Select a component to see what it does and what it talks to.", { class: "ca-hint" });
-    if (snapshot.baseline?.commit) hint.append(element("span", " Read from the code at " + snapshot.baseline.commit.slice(0, 7) + "."));
+    const hint = element("p", logic ? "Select a step to see where it leads." : "Select a component to see what it does and what it talks to.", { class: "ca-hint" });
+    if (snapshot.baseline?.commit && !logic) hint.append(element("span", " Read from the code at " + snapshot.baseline.commit.slice(0, 7) + "."));
     field.append(svg, small, hint);
     inspector = element("aside", null, { "aria-label": "Component details", "aria-live": "polite" });
     const list = element("div", null, { class: "ca-list", role: "group", "aria-label": "Components" });
@@ -558,26 +591,49 @@ export function architecture(root, actions = {}) {
     lines = [];
     const later = Math.max(1, layout.width);
     for (const edge of layout.edges || []) {
-      const d = softPath(edge.points), connection = snapshot.connections?.[edge.id];
+      const d = softPath(edge.points), connection = ends(edge.id);
       const wire = shape("path", { d, "marker-end": "url(#" + arrow + ")", style: "--at:" + (edge.points[0][0] / later * 8 + 2).toFixed(1) });
       wire.append(shape("title", {}, edge.caption || edge.id));
-      const g = shape("g", { class: "ca-edge", "data-change": connection && changeOf(edge.id) || "" });
-      g.append(wire);
+      const g = shape("g", { class: "ca-edge", "data-change": connection && !logic && changeOf(edge.id) || "", "aria-label": connection ? nameOf(connection.from) + " to " + nameOf(connection.to) : edge.caption || edge.id });
+      // A thin line is hard to hit: a wide one, unseen, takes the press.
+      const hit = shape("path", { d, class: "ca-hit" });
+      g.append(wire, hit);
+      // A line without a condition is named after its ends, which stand there already.
+      if (logic && edge.label_at && edge.caption && !edge.caption.includes(" → ")) g.append(shape("text", { class: "ca-kind ca-guard", x: edge.label_at[0], y: edge.label_at[1] - 9, "text-anchor": "middle" }, edge.caption));
       svg.append(g);
-      lines.push({ g, d, connection });
+      const own = g.children.length;
+      lines.push({ id: edge.id, g, d, connection, own });
+      if (!connection) continue;
+      g.setAttribute("role", "button");
+      g.onclick = () => choose(null, picked === edge.id ? "" : edge.id);
+      g.onpointerenter = () => light(null, edge.id);
+      g.onpointerleave = () => light(selected, picked);
+      g.onkeydown = event => {
+        if (event.key === "Escape" && picked) choose(null);
+        else if (event.key === "Enter" || event.key === " ") g.onclick();
+        else return;
+        event.preventDefault();
+        event.stopPropagation();
+      };
+    }
+    if (logic) {
+      // Who does a step stands above its lane.
+      const lanes = new Map();
+      for (const n of layout.nodes) { const who = snapshot.logic.actors?.[n.id]; if (who && !lanes.has(who)) lanes.set(who, n); }
+      for (const [who, n] of lanes) svg.append(shape("text", { class: "ca-kind", x: n.x, y: n.y - 16 }, who));
     }
     for (const node of layout.nodes) {
-      const { id, x, y, width, height } = node, part = snapshot.parts?.[id], area = areaView(id);
-      const change = changeOf(id), bad = problemsOf(id).length;
+      const { id, x, y, width, height } = node, part = logic ? null : snapshot.parts?.[id], area = logic ? "" : areaView(id), title = nameOf(id);
+      const change = logic ? "" : changeOf(id), bad = logic ? 0 : problemsOf(id).length;
       const about = [change, area ? count(snapshot.layouts[area].nodes.length, "part") + " inside" : "", bad ? count(bad, "problem") : ""].filter(Boolean).join(", ");
-      const group = shape("g", { role: "button", tabindex: 0, "aria-label": id, "aria-description": about, class: "ca-node", "data-change": change, transform: "translate(" + x + " " + y + ")" });
+      const group = shape("g", { role: "button", tabindex: 0, "aria-label": title, "aria-description": about, class: "ca-node", "data-change": change, transform: "translate(" + x + " " + y + ")" });
       const body = shape("g", { class: "ca-body", style: "--at:" + (x / later * 8).toFixed(1) });
       const text = 19, limit = Math.max(3, Math.floor((width - 22) / 10.4));
       const short = (words, n) => words.length > n ? words.slice(0, n - 1) + "…" : words;
-      const under = area ? count(snapshot.layouts[area].nodes.length, "part") : part?.kind && !["component", "area", "module"].includes(part.kind) ? part.kind : "";
+      const under = logic ? snapshot.logic.kinds?.[id] || "" : area ? count(snapshot.layouts[area].nodes.length, "part") : part?.kind && !["component", "area", "module"].includes(part.kind) ? part.kind : "";
       if (area) body.append(shape("rect", { class: "ca-under", x: 6, y: 6, width, height, rx: 12 }));
-      body.append(shape("rect", { class: "ca-box", width, height, rx: 12 }), shape("title", {}, id),
-        shape("text", { x: width / 2, y: height / 2 + (under ? 1 : text / 3), "text-anchor": "middle" }, short(id, limit)));
+      body.append(shape("rect", { class: "ca-box", width, height, rx: 12 }), shape("title", {}, title),
+        shape("text", { x: width / 2, y: height / 2 + (under ? 1 : text / 3), "text-anchor": "middle" }, short(title, limit)));
       if (under) body.append(shape("text", { class: "ca-kind", x: width / 2, y: height / 2 + 21, "text-anchor": "middle" }, short(under, Math.floor(limit * 1.4))));
       if (change) body.append(shape("text", { class: "ca-tag", x: 10, y: -7 }, change));
       if (bad) body.append(shape("circle", { class: "ca-dot", cx: width - 1, cy: 1, r: 12 }), shape("text", { class: "ca-dot-n", x: width - 1, y: 6, "text-anchor": "middle" }, String(bad)));
@@ -590,7 +646,7 @@ export function architecture(root, actions = {}) {
       group.onclick = toggle;
       group.onfocus = () => lens.reveal(node, false, slides && selected ? 330 : 0);
       group.onpointerenter = () => light(id);
-      group.onpointerleave = () => light(selected);
+      group.onpointerleave = () => light(selected, picked);
       group.onkeydown = event => {
         if (event.key === "Escape" && selected) { choose(null); event.stopPropagation(); return; }
         if (event.key !== "Enter" && event.key !== " ") return;
@@ -598,37 +654,41 @@ export function architecture(root, actions = {}) {
         event.stopPropagation();
         toggle();
       };
-      const chip = button(null, toggle, { "aria-label": "Select " + id, "data-change": change });
-      chip.append(element("b", id), element("span", under || part?.purpose || ""));
+      const chip = button(null, toggle, { "aria-label": "Select " + title, "data-change": change });
+      chip.append(element("b", title), element("span", under || part?.purpose || ""));
       if (bad) chip.append(element("i", String(bad)));
       nodes.set(id, { group, chip, node });
       svg.append(group);
       list.append(chip);
     }
-    const chosen = nodes.has(selected) ? selected : null;
+    const chosen = nodes.has(selected) ? selected : null, line = lines.some(l => l.id === picked) ? picked : "";
     choose(null);
-    if (chosen) choose(chosen);
+    if (chosen || line) choose(chosen, line);
     // No name on the map is smaller than eleven pixels when it opens.
     if (!position) lens.open?.(0.58);
     find();
   }
 
   // What is lit: a part with its neighbours, or everything the filter means.
-  function light(id) {
-    const near = new Set([id]);
+  function light(id, line = "") {
+    const near = new Set([id]), one = line && ends(line);
+    if (one) near.add(one.from).add(one.to);
     for (const { connection: c } of lines) {
+      if (!id) break;
       if (c?.from === id) near.add(c.to);
       if (c?.to === id) near.add(c.from);
     }
     const meant = key => focusOn === "problems" ? problemsOf(key).length > 0 : focusOn === "changes" ? !!changeOf(key) || holds(key) : true;
-    for (const [key, { group }] of nodes) group.setAttribute("class", "ca-node" + ((id ? near.has(key) : meant(key)) ? "" : " ca-dim"));
-    for (const { g, d, connection: c } of lines) {
-      const linked = !!id && !!c && (c.from === id || c.to === id);
+    for (const [key, { group }] of nodes) group.setAttribute("class", "ca-node" + ((id || one ? near.has(key) : meant(key)) ? "" : " ca-dim"));
+    for (const { id: name, g, d, connection: c, own } of lines) {
+      const linked = one ? name === line : !!id && !!c && (c.from === id || c.to === id);
+      // The lines of what is open can be reached with the keyboard as well.
+      if (c) g.setAttribute("tabindex", linked ? "0" : "-1");
       if ((g.getAttribute("class") === "ca-edge ca-linked") !== linked) {
-        g.replaceChildren(g.children[0]);
+        g.replaceChildren(...[...g.children].slice(0, own));
         if (linked) stream(g, d, 3, 2.6);
       }
-      g.setAttribute("class", "ca-edge" + (linked ? " ca-linked" : id && c || !id && focusOn ? " ca-dim" : ""));
+      g.setAttribute("class", "ca-edge" + (linked ? " ca-linked" : (id || one) && c || !id && focusOn ? " ca-dim" : ""));
     }
   }
   const holds = area => !!areaView(area) && changedParts().some(id => {
@@ -637,21 +697,23 @@ export function architecture(root, actions = {}) {
   });
 
   // ---- what stands beside the map
-  function choose(id) {
+  function choose(id, line = "") {
     selected = id;
+    picked = line;
     for (const [key, { group, chip }] of nodes) {
       group.setAttribute("aria-pressed", String(key === id));
       chip.setAttribute("aria-pressed", String(key === id));
     }
-    light(id);
+    light(id, line);
     inspector.replaceChildren();
     const inside = element("div", null, { class: "ca-inside" });
     inspector.append(inside);
-    if (id || returning) inspector.parentNode?.setAttribute("data-side", slides ? "over" : "open");
+    if (id || line || returning) inspector.parentNode?.setAttribute("data-side", slides ? "over" : "open");
     if (returning && snapshot.proposal) drawReturn(inside);
-    else if (id) drawPart(inside, id);
+    else if (line) drawLine(inside, line);
+    else if (id) (logic ? drawStep : drawPart)(inside, id);
     else drawSummary(inside);
-    if (id || returning) return;
+    if (id || line || returning) return;
     // With nothing to say beside it the map has the whole width, and a part
     // that is chosen later slides its details over it.
     slides = !inside.children.length;
@@ -665,6 +727,10 @@ export function architecture(root, actions = {}) {
   function heading(host, text) { host.append(element("h3", text)); }
 
   function drawSummary(host) {
+    if (logic) {
+      host.append(element("h2", logic), element("p", snapshot.logic.sources?.[logic] || snapshot.logic.source || ""));
+      return;
+    }
     const inside = view.startsWith("sub:") ? view.slice(4) : "";
     if (inside) host.append(element("h2", inside));
     const purpose = inside ? snapshot.parts?.[inside]?.purpose : snapshot.purpose;
@@ -711,12 +777,7 @@ export function architecture(root, actions = {}) {
 
   function drawPart(host, id) {
     const detail = snapshot.parts?.[id], record = elements.get(id);
-    const header = element("div", null, { class: "ca-part" });
-    header.append(element("h2", id), button("×", () => {
-      choose(null);
-      nodes.get(id).group.focus();
-    }, { "aria-label": "Close details" }));
-    host.append(header);
+    topic(host, id, () => nodes.get(id).group);
     if (changeOf(id)) host.append(element("p", changeOf(id) === "new" ? "New in this map" : cap1(changeOf(id)) + " in this map", { class: "ca-badge" }));
     if (detail?.purpose) host.append(element("p", detail.purpose));
     if (areaView(id)) host.append(button("Open its " + count(snapshot.layouts[areaView(id)].nodes.length, "part"), () => go(areaView(id), true), { "aria-label": "Open " + id, class: "ca-accept" }));
@@ -741,7 +802,67 @@ export function architecture(root, actions = {}) {
     const change = detail?.change;
     if (change) fact(change.revision > 1 ? "Changed by goal" : "First mapped for goal", (change.goal || "Not recorded") + " · revision " + change.revision);
     if (facts.children.length) host.append(facts);
+    const steps = (snapshot.logic?.links?.[id] || []).filter(name => logicViews().includes(name));
+    if (steps.length) heading(host, "How it works");
+    for (const name of steps) row(host, name, "", () => showLogic(name));
+    drawNotes(host, record);
+  }
+  function topic(host, text, from) {
+    const header = element("div", null, { class: "ca-part" });
+    header.append(element("h2", text), button("×", () => {
+      const back = from();
+      choose(null);
+      back?.focus();
+    }, { "aria-label": "Close details" }));
+    host.append(header);
+  }
+
+  // One connection: who sends, who receives, what goes over it and how it is known.
+  function drawLine(host, id) {
+    const c = ends(id), other = key => nodes.has(key) ? () => choose(key) : () => reveal(key);
+    topic(host, nameOf(c.from) + " → " + nameOf(c.to), () => lines.find(l => l.id === id)?.g);
+    const facts = element("dl");
+    const fact = (name, value) => { if (value) facts.append(element("dt", name), element("dd", value)); };
+    if (logic) {
+      fact("When", drawn.edges.find(e => e.id === id)?.caption);
+    } else {
+      const change = changeOf(id);
+      if (change) host.append(element("p", change === "new" ? "New in this map" : cap1(change) + " in this map", { class: "ca-badge" }));
+      for (const f of snapshot.findings?.[id] || []) problem(host, f);
+      fact("Carries", c.carries);
+      fact("How", c.protocol);
+      fact("May", c.access && c.access.split("").map(x => ({ R: "read", W: "write", X: "run" }[x] || x)).join(", "));
+      fact("Uses", c.imports);
+      fact("How it is known", { extracted: "Read from the code", planned: "Planned; the code does not have it yet", stated: "Stated, not read from the code" }[c.origin]);
+      const since = elements.get(id)?.changed_revision;
+      fact("Changed in revision", since > 1 ? since : "");
+    }
+    heading(host, "Between");
+    for (const key of [c.from, c.to]) row(host, nameOf(key), logic ? snapshot.logic.actors?.[key] || "" : snapshot.parts?.[key]?.purpose || "", other(key));
+    if (facts.children.length) host.append(facts);
+    if (!logic) drawNotes(host, elements.get(id));
+  }
+  // One step of a logic drawing, and where it leads.
+  function drawStep(host, id) {
+    topic(host, nameOf(id), () => nodes.get(id).group);
+    const facts = element("dl");
+    for (const [name, value] of [["Kind", snapshot.logic.kinds?.[id]], ["Who", snapshot.logic.actors?.[id]]]) if (value) facts.append(element("dt", name), element("dd", value));
+    host.append(facts);
+    for (const [name, mine, far] of [["Comes from", "to", "from"], ["Leads to", "from", "to"]]) {
+      const found = lines.filter(l => l.connection?.[mine] === id);
+      if (found.length) heading(host, name);
+      for (const l of found) row(host, nameOf(l.connection[far]), drawn.edges.find(e => e.id === l.id)?.caption || "", () => choose(null, l.id));
+    }
+  }
+
+  function drawNotes(host, record) {
     if (!record) return;
+    // The address of this part or connection; it never holds the link's secret.
+    const share = button("Copy link", () => {
+      const say = text => { share.textContent = text; setTimeout(() => { share.textContent = "Copy link"; }, 1600); };
+      return navigator.clipboard.writeText(new URL("/#console/architecture/" + encodeURIComponent(record.id), root.baseURI).href).then(() => say("Copied"), () => say("Not copied"));
+    }, { "aria-label": "Copy link", class: "ca-quiet ca-link" });
+    host.append(share);
     for (const note of Object.values(snapshot.records.notes || {})) {
       if (note.anchor === record.id) host.append(element("p", "Owner note: " + note.text, { class: "ca-note" }));
     }
@@ -782,7 +903,8 @@ export function architecture(root, actions = {}) {
   function reveal(id) {
     if (!diagrams.has(id)) return false;
     returning = false;
-    if (!nodes.has(id)) {
+    if (logic || !nodes.has(id)) {
+      logic = "";
       view = diagrams.get(id);
       selected = id;
       redraw();
@@ -793,9 +915,25 @@ export function architecture(root, actions = {}) {
     return true;
   }
 
+  const drawnIn = id => layouts().find(name => (snapshot.layouts[name].edges || []).some(e => e.id === id)) || "";
+  function revealLine(id) {
+    const name = drawnIn(id);
+    if (!name || !ends(id)) return false;
+    returning = false;
+    if (logic || view !== name) {
+      logic = "";
+      view = name;
+      selected = null;
+      redraw();
+    }
+    choose(null, id);
+    lines.find(l => l.id === id).g.focus();
+    return true;
+  }
+
   function select(anchor) {
     const entry = [...elements].find(([, record]) => record.id === anchor);
-    return !!entry && reveal(entry[0]);
+    return !!entry && (reveal(entry[0]) || revealLine(entry[0]));
   }
 
   // ---- the full review, on demand
@@ -804,19 +942,20 @@ export function architecture(root, actions = {}) {
     // Without the draft's own data the review page is the only map of it.
     const only = there && !snapshot?.proposal && !!live.reviewOnly;
     if (!there) full = false;
+    // The review brings its own row only where this page has none for it.
+    actions.review?.("bar", full && !only && !!layouts().length);
     root.setAttribute("data-review", !there ? "none" : only ? "only" : full ? "full" : "aside");
     if (full || only) reviewHost.removeAttribute?.("inert"); else reviewHost.setAttribute("inert", "");
     if (!there || only) return;
-    const toggle = button(full ? "Back to the map" : "Full review", () => { full = !full; redraw(); }, { "aria-label": full ? "Back to the map" : "Full review", class: "ca-quiet" });
-    // The review page has an Accept of its own: there is one on the screen.
-    verdict.replaceChildren(toggle, ...(full ? [] : [...verdict.children]));
+    const toggle = button(full ? "Back to the map" : "Full review", () => { full = !full; returning = false; opened = ""; redraw(); }, { "aria-label": full ? "Back to the map" : "Full review", class: "ca-quiet" });
+    verdict.replaceChildren(toggle, ...verdict.children);
   }
 
   // clearDraft drops a saved note, not what was typed in its place since then.
   function clearDraft(anchor, saved) {
     if (drafts.get(anchor) !== saved) return;
     drafts.delete(anchor);
-    if (nodes.has(selected) && elements.get(selected)?.id === anchor) choose(selected);
+    if (nodes.has(selected) && elements.get(selected)?.id === anchor || picked && elements.get(picked)?.id === anchor) choose(selected, picked);
   }
   function returned() { returning = false; returnText = ""; if (lastFrame) redraw(); }
 
