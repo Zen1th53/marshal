@@ -71,8 +71,9 @@ var (
 	// ErrTranscriptTurn refuses a turn, or a change of its state, that the
 	// transcript cannot show.
 	ErrTranscriptTurn = errors.New("the transcript does not accept this turn")
-	// ErrTranscriptCut refuses to copy a conversation whose saved text was removed.
-	ErrTranscriptCut = errors.New("the saved text of this conversation was removed to make room, so it cannot be copied; it can still go on")
+	// ErrTranscriptCut refuses to copy a conversation whose old text was removed, or
+	// to go back in it.
+	ErrTranscriptCut = errors.New("older saved text of this conversation was removed to make room, so it cannot be copied and you cannot go back in it; it can still go on")
 )
 
 // SessionTranscriptRecord is one displayed step of a conversation. It has
@@ -124,6 +125,7 @@ type transcriptPayload struct {
 	At        *time.Time          `json:"at,omitempty"`       // of a carried or copied record or an own turn: when it was said
 	Pictures  int                 `json:"pictures,omitempty"` // of a carried turn
 	Left      int                 `json:"left,omitempty"`     // of a hand-over: turns the provider was not told
+	Gone      bool                `json:"gone,omitempty"`     // of a hand-over: older turns could not be repeated here at all
 	Event     string              `json:"event,omitempty"`
 	Message   string              `json:"message,omitempty"`
 	Tool      string              `json:"tool,omitempty"`
