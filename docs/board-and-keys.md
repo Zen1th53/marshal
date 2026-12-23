@@ -274,6 +274,7 @@ The Web Board is the Board as a simple web page. It updates live (at most four t
 - At the top, one sentence of what is happening now and one **From you** line.
 - The Home and Work run toolbar offers **Stop** and **Continue**. Select a task in **Work** to open its **Details** and see the actions available for that attempt.
 - Owner requests appear one at a time under **From you** with two labeled buttons. A paused run shows the cause and one big button with the card's main action (for example **Retry T03 in a fresh session**, **Move to claude**, **Continue**) and at most two text buttons (for example **Wait until 21:10**).
+- In Manual, when a provider has no limit left, a card asks what to do: **Move to** the named provider or model (`y`), **Wait for the reset** (`w`) or **Stop** (`x`).
 - One box, **Tell the Marshal…**, with **Send**.
 - Everything else (the card in full, Plan, Lanes, Tasks, Workers, the Marshal, Inbox, Activity, Marshal steps, Requests, readiness) under **Details** sections: closed on a phone, open on a wide screen.
 - The page opens in the [Console](console.md); **More → Back to Board** shows this Home, and **Open Console** next to its title returns. Its keys are under [Console keys](#console-keys).
@@ -329,7 +330,7 @@ Not offered on the page: quitting, copying a link to the terminal's clipboard, o
 
 After each click the page says what happened: **Done** (with the Board's own answer; when the button runs commands, such as a retry and a resume, the page waits for them, up to 15 seconds, and says **Started** if they are still running), **Sent** or **Queued**, or **Refused** with the plain reason (a command that failed is refused with its error) (for example "The Board changed since this page showed it; look again", or "No Marshal chat is open"). Every action writes the Activity line the terminal key writes, plus "From the web: …".
 
-A button works once and only for the card the page shows: if the card changed, or the same click arrives twice, it is refused and the page shows the Board as it is now. Nothing is loaded from the internet, and the page never shows prompts, the chat transcript, file contents or secrets.
+A button works once and only for the card the page shows: if the card changed, or the same click arrives twice, it is refused and the page shows the Board as it is now. Nothing is loaded from the internet, and secrets that Marshal recognises are hidden.
 
 ### When a review returns a hand-in
 
@@ -391,8 +392,8 @@ such as a pay-per-token account: if no provider shows limit left, it keeps
 waiting and never continues on a reset time alone. It reads
 `fresh-session-retry-limit` afresh before each recovery and acts at most that
 many times per task; past that, or if you set it to `0`, the paused card comes
-back and the choice is yours. A mid-task limit (a worker that hits its limit
-while it builds) still stops with an escalated task and its card. In the
+back and the choice is yours. When a worker reaches its limit in the middle of a build, the build
+moves to another provider with limit left in the same way. In the
 governed edition nothing is automatic: the card stays, and `/marshal reassign`
 (or **Move to …**) is how you switch provider.
 

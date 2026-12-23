@@ -258,8 +258,9 @@ Type in the chat, in plain words, in any language:
 The Marshal uses the tools your provider allows in the project folder. If a
 tool is unavailable or denied, the chat tells you which tool was blocked.
 A permission question from Claude Code comes to the Board under **From you**,
-in the terminal and on the Web Board. Codex cannot ask in this chat; it works
-within its sandbox settings. A plain order leaves
+in the terminal and on the Web Board. Codex works within its sandbox settings;
+your own Codex approval setting decides whether it asks for what they do not
+allow, and its questions come to the same places. A plain order leaves
 you in the chat. Ask for a worker when you want one to take over.
 
 When you submit a comment from the review in the Web Board's **Architecture**

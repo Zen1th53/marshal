@@ -58,7 +58,7 @@ Everything that waits on you is a card above the prompt. One card shows at a tim
 
 In Manual, `y`, then `Enter` runs the step the card names. **Ctrl+K** also lists Build, Review, Merge and Return for each task that allows them, and Build, Review and Merge ask for a second `Enter`. Some answers ask for a note first, such as what to change when you return work.
 
-When the architecture waits for your review, the card opens it on the Web Board: the map is shown only there. When a card has no key for what you want, it says where to find it, for example under **Ctrl+K**. In Manual, a line above the prompt warns when the computer is hot, short of memory or busy. It holds nothing back.
+When the architecture waits for your review, the card opens it on the Web Board: the map is shown only there. When a card has no key for what you want, it says where to find it, for example under **Ctrl+K**. In Manual, a line above the prompt warns when the computer is hot, short of memory or busy. The Console on the Web shows the same warning. It holds nothing back.
 
 Stop and leave are asked inside the Console too, and `Esc` returns to the same card and draft.
 
@@ -66,7 +66,7 @@ Stop and leave are asked inside the Console too, and `Esc` returns to the same c
 
 ### The conversation
 
-The page shows your messages and the Marshal's replies, with bold text, lists, tables and inline code. A reply to a message you send from the Console shows its running time (**Elapsed**) and keeps the total when it ends (**Took**). "Conversation unavailable." means that no Marshal chat is open.
+The page shows your messages and the Marshal's replies, with bold text, lists, tables and inline code. A reply to a message you send from the Console shows its running time (**Elapsed**) and keeps the total when it ends (**Took**). While the page has lost the Board, this time stands still. "Conversation unavailable." means that no Marshal chat is open.
 
 ### The message box
 
@@ -147,7 +147,7 @@ The status line is the last line in the terminal and on the Web. Anything Marsha
 | Mode | Auto, Manual or "choose mode" |
 | Engine and model | The Marshal's provider, model and effort |
 | Folder | The project name, in the terminal. Not shown on the Web yet. |
-| Branch and dirty count | Not shown yet, in either place |
+| Branch and dirty count | The branch, how many files changed, and the lines added and removed since the last commit. New files count as changed files, not as lines. If you use GitHub's `gh` and are signed in there, also the open pull request of the branch. |
 | Account plan | The plan of the Marshal's account |
 | Task progress | Tasks done of the total, and the running workers. In the terminal only in Manual. |
 | Context gauge | How full the Marshal's context is |
