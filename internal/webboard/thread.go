@@ -103,14 +103,16 @@ type ThreadSource struct {
 // an unchanged conversation is not masked again, and a growing one only after
 // a pause of four times what the last snapshot took.
 type threadFeed struct {
-	mu      sync.Mutex
-	read    func() (ThreadSource, bool)
-	last    *Thread       // never modified once published
-	about   *Conversation // what the host knows, of the same moment as last
-	session string
-	version uint64
-	secrets []string
-	next    time.Time // earliest rebuild of the same session
+	mu       sync.Mutex
+	read     func() (ThreadSource, bool)
+	last     *Thread       // never modified once published
+	about    *Conversation // what the host knows, of the same moment as last
+	session  string
+	version  uint64
+	secrets  []string
+	next     time.Time             // earliest rebuild of the same session
+	warned   []control.HostWarning // those in about
+	warnedAt time.Time
 }
 
 // ConfigureThread supplies the conversation of display frames. read reports
@@ -163,6 +165,9 @@ func (s *Server) readThread() (out *Thread) {
 	start := time.Now()
 	if t.last != nil && t.last.Note == src.Note && t.session == src.Session && slices.Equal(t.secrets, src.Secrets) &&
 		(t.version == src.Version || start.Before(t.next)) {
+		if t.about != nil && t.warningsMoved(src, start) {
+			t.tellAbout(src, start)
+		}
 		return t.last
 	}
 	if len(src.Records) == 0 {
@@ -173,10 +178,32 @@ func (s *Server) readThread() (out *Thread) {
 	out.Truncated, out.Note = out.Truncated || src.Truncated, src.Note
 	out.fit()
 	t.last, t.session, t.version, t.secrets = out, src.Session, src.Version, slices.Clone(src.Secrets)
-	t.about = conversationForFrame(src)
+	t.tellAbout(src, start)
 	end := time.Now()
 	t.next = end.Add(4 * end.Sub(start))
 	return out
+}
+
+// warningsEvery is how often a reading of the same warnings is renewed.
+const warningsEvery = 5 * time.Second
+
+// warningsMoved reports that the warnings of the machine are no longer the ones
+// in about. They come and go with the machine, not with the conversation.
+func (t *threadFeed) warningsMoved(src ThreadSource, now time.Time) bool {
+	if src.Facts == nil {
+		return false
+	}
+	if !slices.EqualFunc(t.warned, src.Facts.Signals.Warnings, func(a, b control.HostWarning) bool { return a.Rule == b.Rule }) {
+		return true
+	}
+	return now.Sub(t.warnedAt) >= warningsEvery && !slices.Equal(t.warned, src.Facts.Signals.Warnings)
+}
+
+func (t *threadFeed) tellAbout(src ThreadSource, now time.Time) {
+	t.about, t.warned, t.warnedAt = conversationForFrame(src), nil, now
+	if src.Facts != nil {
+		t.warned = slices.Clone(src.Facts.Signals.Warnings)
+	}
 }
 
 // fit drops the oldest turns past the frame's share of text. The newest turn

@@ -32,7 +32,7 @@ export function autoNoteRoute(text, frame) {
 //   previewSetting(body, trigger, clearDraft), newWorkRequest(cap, payload),
 //   newSettingRequest(cap, value), decide(choice, extra, label, shown),
 //   runPausedCard(frame, label), act(body, label), feedback(kind, text),
-//   navigate(hash), and optionally reviewHanded() (an architecture review
+//   navigate(hash), draft(key, text), and optionally reviewHanded() (an architecture review
 //   handed to this page by a link).
 export function mountConsoleAutoAdapter(host, board) {
   let live = true, latest = null;
@@ -42,6 +42,7 @@ export function mountConsoleAutoAdapter(host, board) {
   const view = mountConsoleAuto(host, {
     dock,
     work: bound((cap, payload, button) => board.previewSetting(board.newWorkRequest(cap, payload), button)),
+    draft: bound((key, text) => board.draft?.(key, text)),
     mode: bound((cap, value, button) => board.previewSetting(board.newSettingRequest(cap, value), button)),
     decide: bound((choice, extra, label, shown) => {
       // An architecture review this page already holds opens in place,
@@ -76,7 +77,12 @@ export function mountConsoleAutoAdapter(host, board) {
         // The button is redrawn while the confirmation is open; the editor
         // stays, so take it now.
         const box = (dock || host).querySelector("textarea");
-        const clearDraft = () => { if (live && box && box.value === text) box.value = ""; };
+        const clearDraft = () => {
+          if (live && box && box.value === text) {
+            box.value = "";
+            box.oninput?.();
+          }
+        };
         return board.previewSetting(board.newWorkRequest(route.cap, {text: route.text}), button, clearDraft);
       }
       return board.act({action: "say", text: route.text}, "Send");

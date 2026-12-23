@@ -82,8 +82,11 @@ func (w *Workspace) v2CardState() *v2CardState {
 // draws it.
 type decisionSketch struct {
 	Parts, Links, Changed int
-	Covers                []string
-	Nodes                 []vm.Node
+	// First marks the first map of a project: it has nothing to compare
+	// with, so no part is said to be changed.
+	First  bool
+	Covers []string
+	Nodes  []vm.Node
 }
 
 // sketchContract draws pending against the accepted contract it revises
@@ -92,10 +95,10 @@ type decisionSketch struct {
 // top-level parts with the ones this goal adds, changes or removes marked.
 func sketchContract(pending, accepted projectcontext.Contract) decisionSketch {
 	changes := projectcontext.ContractChanges(accepted, pending)
-	var s decisionSketch
+	s := decisionSketch{First: accepted.Revision == 0}
 	covers := map[string]bool{}
 	for _, c := range changes.Components {
-		changed := c.Change != projectcontext.ChangeExisting
+		changed := !s.First && c.Change != projectcontext.ChangeExisting
 		if c.Change != projectcontext.ChangeRemoved {
 			s.Parts++
 			for _, r := range c.Covers {
