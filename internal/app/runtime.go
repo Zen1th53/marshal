@@ -590,6 +590,9 @@ func OpenWithOptions(ctx context.Context, root string, options Options) (*Runtim
 		// A browser Accept the Marshal never applied (a chat restart lost
 		// its allow) is applied now, by the owner's exact acceptance only.
 		_, _ = rt.ReconcileOwnerAcceptedProjectContract(ctx)
+		if err := service.lockAutoProject(ctx); err != nil {
+			return nil, err
+		}
 		loopCtx, cancel := context.WithCancel(context.Background())
 		rt.harnessReverifyCancel = cancel
 		rt.startHarnessReverifyLoop(loopCtx)

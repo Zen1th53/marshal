@@ -1915,6 +1915,9 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 
 	if target == "" && manual && (w.executionClient == nil || w.executionHost != nil) {
 		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
+		if errors.Is(err, plan.ErrPlanNotFound) {
+			return "", plainSentence("There is no approved plan to run yet.", err)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -3593,10 +3596,13 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return "", errors.New("work mode is already set")
 	}
 	next, err := settingscatalog.Apply(record.Value, key, args[1])
+	if errors.Is(err, marshal.ErrAutoLocked) {
+		return marshal.AutoLockedText, nil // an answer, not a failure
+	}
 	if err != nil {
 		return "", err
 	}
-	if key == "work-mode" && record.Value.WorkMode == next.WorkMode {
+	if key == "work-mode" && record.Value.WorkMode == next.WorkMode && !(record.Revision == 0 && marshal.AutoLocked()) {
 		active, err := service.Store.HasActiveGoalOrRun(ctx, service.ProjectID)
 		if err != nil {
 			return "", err
@@ -3925,7 +3931,7 @@ func closedUndeliveredFooter(work marshal.UndeliveredWork) string {
 // (an owner pause or a question to the owner is a pause) and nothing driving
 // it in this process. Manual runs never start by themselves.
 func recoveredRunContinues(run marshal.Run) bool {
-	return run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && runCarriedOut(run.State) && run.Pause == nil
+	return run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && run.AutoRunLocked() == nil && runCarriedOut(run.State) && run.Pause == nil
 }
 
 // continueRecoveredRun takes such a run on again by itself, exactly as the

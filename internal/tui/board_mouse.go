@@ -12,14 +12,19 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
-// The Console takes a click on the mode, a recovery answer or an action of the
-// rework card directly. An inbox action still opens the same confirmation its
-// key opens.
+// The Board's mouse is navigation and the way into a confirmation: a click
+// selects, focuses, inspects or opens a view, and a click on an inbox action
+// opens the same confirmation its key opens. The Console takes a click on the
+// mode, on an answer of its card and on an action of the rework card directly,
+// as the Web does.
 
 // boardHitKind is what a click on a region reaches.
 type boardHitKind string
 
 const (
+	// hitConsoleNext is the sign "N wait for you" of the Console's card: a
+	// click shows the next one. hitConsoleAnswer is an answer of that card.
+	hitConsoleNext   boardHitKind = "console-next"
 	hitConsoleAnswer boardHitKind = "console-answer"
 	hitConsoleStatus boardHitKind = "console-status"
 	hitComposerRow   boardHitKind = "composer-row"
@@ -211,6 +216,11 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 		w.runBoardAction(ctx, h.id)
 		return true
 	}
+	// The card stands above the message box, so a draft in it stays as it is.
+	if ok && (h.kind == hitConsoleNext || h.kind == hitConsoleAnswer) {
+		w.clickConsoleCard(h, event)
+		return true
+	}
 	// A confirmation in progress, or a command being typed, keeps the
 	// keyboard: a click must not move the decision under it.
 	if w.inboxView.Confirming() || w.composing() {
@@ -250,11 +260,6 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 	w.inboxView.Update(items)
 	focus := ui.pane(len(items) > 0)
 	switch h.kind {
-	case hitConsoleAnswer:
-		if c := w.homeConsoleStatus(); c != nil && c.actor == "owner" {
-			c.attention.dock.Click(h.id, string(h.action))
-			w.requestRepaint()
-		}
 	case hitTask:
 		if !slices.ContainsFunc(p.Board.Tasks, func(t boardmodel.TaskRow) bool { return t.ID == h.id }) {
 			return true

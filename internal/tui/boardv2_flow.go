@@ -819,6 +819,7 @@ type ownerAsk struct {
 	kind  string
 	ref   string // the Inbox selection route and the target key
 	turn  bool   // the Manual command outside the inbox
+	step  bool   // the next step of a project without a run
 }
 
 // The refs of the inbox lines a click reaches (boardv2_mouse.go).
@@ -897,6 +898,9 @@ func ownerAsks(in flowIn) []ownerAsk {
 			kind = decisionArchitecture
 		}
 		add(false, m.Now)
+		if len(out) > 0 {
+			out[0].step = true
+		}
 	}
 	if r := in.draftRejected; in.fixingPlan() && r.overdue(in.now) {
 		// The Marshal was told the reason and has not sent a fix in time:
@@ -982,6 +986,7 @@ const (
 	fromYouRequirements
 	fromYouDecision
 	fromYouArchitecture
+	fromYouOffer // it can wait: no turn and no worker is held back
 	fromYouSavedAnswer
 	fromYouQuiet // nothing is held back by it
 	fromYouIdle
@@ -1001,11 +1006,25 @@ func decisionUrgency(kind string, answerPending, architectureBlocks bool) fromYo
 		return fromYouArchitectureBlock
 	case kind == decisionArchitecture:
 		return fromYouArchitecture
+	case kind == decisionNext, kind == decisionOldWorkers, kind == decisionImportedMemories, kind == decisionCrash:
+		return fromYouOffer
 	case quietCard(kind):
 		return fromYouQuiet
 	default:
 		return fromYouDecision
 	}
+}
+
+// urgency is the one order of the waiting cards. The terminal's queue and the
+// card the Web shows both follow it.
+func (d v2Decision) urgency(architectureBlocks bool) fromYouUrgency {
+	switch {
+	case d.card.Resume:
+		return fromYouPause
+	case d.card.MemoryRequest && !d.card.AnswerPending:
+		return fromYouOffer // a memory to keep holds up no turn
+	}
+	return decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)
 }
 
 func (in flowIn) architectureBlocks() bool {
@@ -1099,6 +1118,10 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		pick(decisionUrgency(decisionArchitecture, false, archBlocks), in.archReviewFailed, archCard)
 	}
 	for _, ask := range ownerAsks(in) {
+		// The line that it is the owner's turn hides no card that waits.
+		if best.card && best.rank == fromYouOffer && (ask.turn || ask.step && ask.kind == "") {
+			continue
+		}
 		if (b == nil || ask.kind == "") && pick(decisionUrgency(ask.kind, false, archBlocks), ask.line) {
 			best.source, best.turn = vm.AttentionOwner, ask.turn
 			if ask.inbox {

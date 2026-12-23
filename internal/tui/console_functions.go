@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
@@ -78,7 +79,11 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		if auto {
 			mode = "Manual"
 		}
-		add(PaletteAction{ID: "console.mode", Run: func(w *Workspace, ctx context.Context) { w.consoleSwitchMode(ctx) }}, "Switch to "+mode, "m")
+		title := "Switch to " + mode
+		if !auto && marshal.AutoLocked() {
+			title = lockedAutoLabel
+		}
+		add(PaletteAction{ID: "console.mode", Run: func(w *Workspace, ctx context.Context) { w.consoleSwitchMode(ctx) }}, title, "m")
 	}
 	panel := func(id, title, key string) {
 		if c.panels == nil || id != "advanced" && !c.panelsBeside() {
@@ -193,8 +198,13 @@ func (w *Workspace) consoleKeyRows(c *consoleStatus, b vm.Board) []console.ListR
 	add(owner, "t", "tasks")
 	add(owner && !(advanced && c.panels.last.OpenArchitectureWeb != nil), "o", "open the tool output")
 	add(owner, "p", "engine: claude, codex, agy")
-	add(owner, "m", "mode: auto or manual")
+	mode := "mode: auto or manual"
+	if marshal.AutoLocked() {
+		mode = "mode: manual · " + lockedAutoLabel
+	}
+	add(owner, "m", mode)
 	add(true, "ctrl k", "functions")
+	add(true, "left/right", "previous or next waiting card")
 	add(true, "1-9", "answer what waits on you")
 	add(true, "y enter", "approve what waits")
 	add(owner && b.Top.WorkMode == "auto" && c.attention.dock.Target().Kind != decisionRequirements, "s", "stop or continue")

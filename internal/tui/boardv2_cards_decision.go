@@ -320,10 +320,7 @@ func (w *Workspace) selectV2Decision(found []v2Decision, p *MarshalPanel, prefer
 	}
 	best, bestRank := v2Decision{}, fromYouIdle
 	for _, d := range found {
-		rank := decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)
-		if d.card.Resume {
-			rank = fromYouPause
-		}
+		rank := d.urgency(architectureBlocks)
 		if (!s.dismissed[d.key] || d.card.Resume) && rank < bestRank {
 			best, bestRank = d, rank
 		}

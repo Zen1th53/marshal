@@ -406,9 +406,10 @@ func TestRecoveryChoiceClickBoundToVisibleCard(t *testing.T) {
 		dock.Sync([]AttentionItem{item}, time.Now(), keys, AttentionWarning{}, dock.hooks)
 		lines := dock.Render(ThreadView{Rows: 12, Cols: 80, Plain: true})
 		count := 0
-		dock.OptionRows(func(row, width int, c vm.Choice) {
+		dock.OptionRows(func(row, width int, key string) {
+			label := map[string]string{"y": "Continue", "b": "Keep branch and close run"}[key]
 			count++
-			if !strings.Contains(lines[row], c.Label) || width < len(c.Label) {
+			if label == "" || !strings.Contains(lines[row], label) || width < len(label) {
 				t.Fatalf("wrong button row %q", lines[row])
 			}
 		})

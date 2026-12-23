@@ -20,6 +20,10 @@
 #console-shell .cs-active { color:var(--accent); box-shadow:inset 0 -2px var(--accent); }
 #console-shell .cs-item[data-id="mode"] .cs-swap { display:none; color:var(--accent); padding:0 6px 0 0; }
 #console-shell [data-compact="true"] .cs-other { display:none; }
+#console-shell .cs-locked { opacity:.8; }
+#console-shell .cs-locked .cs-lock { width:12px; height:12px; margin-right:5px; vertical-align:-1px; }
+#console-shell .cs-locked b { font-weight:inherit; }
+#console-shell .cs-locked small { margin-left:6px; font-size:11px; }
 #console-shell .cs-item[data-compact="true"] .cs-swap { display:inline; }
 
 #console-shell .cs-chip {

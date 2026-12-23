@@ -58,6 +58,14 @@ func (a *Attention) waitLabel() string {
 	return ""
 }
 
+// Pager is the clickable part of the card heading.
+func (a *Attention) Pager() string {
+	if len(a.items) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("%d wait for you  %d of %d", len(a.items), a.index+1, len(a.items))
+}
+
 // Render returns the dock's natural height, bounded by v.Rows. Reserve
 // these rows above the composer and give the remainder to ThreadView.
 // The caller applies its known-secret policy before supplying snapshots.
@@ -104,7 +112,7 @@ func (a *Attention) Render(v ThreadView) []string {
 	}
 	head := "waits on you"
 	if len(a.items) > 1 {
-		head += fmt.Sprintf("  %d of %d", a.index+1, len(a.items))
+		head = a.Pager()
 	}
 	if uniseg.StringWidth(head+wait) <= width-1 {
 		head += wait

@@ -171,6 +171,9 @@ func (w *Workspace) consoleBoxKey(event KeyEvent) bool {
 	}
 	a := &c.attention
 	switch event.Type {
+	case KeyLeft, KeyRight:
+		// Keep cursor movement in drafts and searches.
+		return !w.composer.IsSearchMode() && w.consoleBoxText() == "" && a.dock.Page(a.drawn.Revision, event.Type == KeyRight)
 	case KeyRune:
 		a.number = nil
 		if key := string(event.Rune); event.Rune >= '1' && event.Rune <= '9' && w.consoleBoxText() == "" {
@@ -210,6 +213,27 @@ func (w *Workspace) consoleBoxKey(event KeyEvent) bool {
 	}
 	w.clearConsoleBox()
 	return true
+}
+
+// clickConsoleCard is a click on the Console's card: the sign that shows the
+// next waiting card, or one of the answers. An answer counts only on a card
+// that has been on screen for a moment, so the second click of a double-click
+// never answers the card that took the first one's place.
+func (w *Workspace) clickConsoleCard(h boardHit, event KeyEvent) {
+	c := w.homeConsoleStatus()
+	if c == nil || c != w.consoleMount || c.actor != "owner" || !w.consoleShownFree() || w.inboxView.Confirming() {
+		return
+	}
+	a := &c.attention
+	if h.kind == hitConsoleNext {
+		if a.dock.Page(h.id, true) {
+			a.arm, a.number = keyArm{}, nil
+		}
+	} else if event.At.IsZero() || a.dock.Target() == a.drawn && event.At.Sub(a.drawnAt) >= handCardSettles {
+		a.event = event
+		a.dock.Click(h.id, string(h.action))
+	}
+	w.requestRepaint()
 }
 
 func (w *Workspace) clearConsoleBox() {

@@ -79,13 +79,10 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		if d.key == selected.key {
 			return -1
 		}
-		if d.card.Resume {
-			return fromYouPause
-		}
 		if set[d.key] {
 			return fromYouIdle
 		}
-		return decisionUrgency(d.kind, d.card.AnswerPending, blocks)
+		return d.urgency(blocks)
 	}
 	// A card set aside still waits, so it stays in the queue, last.
 	state := w.v2CardState()
@@ -125,6 +122,8 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 				}
 			}
 		}
+		it.Offer = set[d.key] || d.urgency(blocks) > fromYouDecision
+		it.Clickable = d.kind == decisionAsk || d.kind == decisionInbox && d.fromYou()
 		it.Urgent = d.kind == decisionInbox && (d.request.Kind == "credential" || d.request.Kind == "credential-bound")
 		if d.kind == decisionDelivery {
 			it.Call = d.request.SourceOccurrence

@@ -145,6 +145,9 @@ func (s *Store) AdmitWebSetting(ctx context.Context, i WebIntent) (WebReceipt, e
 		err = tx.QueryRowContext(ctx, `SELECT revision FROM architecture_workspace_records WHERE project_id=?`, i.ProjectID).Scan(&revision)
 	case "settings/set":
 		if settingscatalog.Canonical(i.Key) == "work-mode" {
+			if i.Value == string(marshal.WorkModeAuto) && marshal.AutoLocked() {
+				return WebReceipt{}, marshal.ErrAutoLocked
+			}
 			if err := checkWorkModeUnlocked(ctx, tx, i.ProjectID); err != nil {
 				return WebReceipt{}, err
 			}

@@ -53,6 +53,7 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionWorkerLimit, decisionCodexAccount, decisionImportedMemories, decisionLimitLow, decisionFinished:
 			if b.Decision == nil || candidate.kind != d.kind || candidate.key != d.key {
 				b.Home.OtherDecisions++
+				b.Inbox.Beside = append(b.Inbox.Beside, w.redactedLabel(candidate.card.Title))
 			}
 		}
 	}

@@ -56,6 +56,7 @@ function createConsoleFunctions(composer) {
 
   let mode, marshal, controller, choice, restartChoice, restartButton, modes, opener, panel, catalog;
   let saved = "", form;
+  let autoLocked = "", autoSaid = false;
   let stop, commands = [], installed = [], busy = false, composing = false;
   const labels = {manual: "Manual", auto: "Auto"};
 
@@ -236,6 +237,28 @@ function createConsoleFunctions(composer) {
       if (hint) el.append(node("code", hint));
       el.setAttribute("aria-label", [label, hint].filter(Boolean).join(" · "));
       list.append(el);
+      return el;
+    }
+    // Auto stays in sight while it is locked, and choosing it only says why.
+    function lockedAuto() {
+      const said = node("p", autoSaid ? autoLocked : "");
+      said.setAttribute("role", "status");
+      const el = item("Auto", "Soon", () => {
+        autoSaid = true;
+        said.textContent = autoLocked;
+      });
+      const ns = "http://www.w3.org/2000/svg", lock = document.createElementNS(ns, "svg"), shape = document.createElementNS(ns, "path");
+      lock.setAttribute("class", "lock-icon");
+      lock.setAttribute("viewBox", "0 0 16 16");
+      lock.setAttribute("aria-hidden", "true");
+      shape.setAttribute("d", "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5");
+      lock.append(shape);
+      el.textContent = "";
+      el.append(lock, node("span", "Auto"), node("code", "Soon"));
+      el.className = "cf-locked";
+      el.setAttribute("aria-disabled", "true");
+      el.setAttribute("aria-label", "Auto · locked · Soon");
+      list.append(said);
     }
     if (panel === "functions") {
       for (const row of commands) {
@@ -310,12 +333,13 @@ function createConsoleFunctions(composer) {
       }
     } else if (panel === "mode") {
       if (mode) list.append(node("p", labels[mode] + " · current"));
-      if (!modes) list.append(node("p", "You can change mode at the next goal."));
-      else for (const value of modes.values) {
+      if (!modes && !autoLocked) list.append(node("p", "You can change mode at the next goal."));
+      else for (const value of modes?.values || []) {
         if (value !== mode && (value === "manual" || value === "auto")) {
           item(labels[value], "", () => change(() => controller.setting(modes, value)));
         }
       }
+      if (autoLocked) lockedAuto();
     } else {
       list.append(node("p", "Ctrl K or Cmd K opens Functions. Use the arrow keys to move, Enter to choose and Esc to close."));
       list.append(node("p", "Enter sends a message. Shift Enter adds a line. Up in an empty box recalls earlier messages."));
@@ -336,6 +360,7 @@ function createConsoleFunctions(composer) {
     }
     panel = next;
     form = null;
+    autoSaid = false;
     dialog.className = "cf-" + panel;
     title.textContent = {functions: "Functions", engine: "Engine", choice: "Model and effort", mode: "Work mode", help: "Keys and commands"}[panel];
     dialog.setAttribute("aria-label", title.textContent);
@@ -381,6 +406,7 @@ function createConsoleFunctions(composer) {
       if (dialog.open && panel === "functions" && catalog === state) render();
     };
     controller = {...actions, send: state.send};
+    autoLocked = frame.top?.autoLocked || "";
     mode = frame.top?.chooseWorkMode ? "" : frame.top?.workMode?.toLowerCase();
     const caps = frame.settingsActions?.capabilities || [];
     const setting = key => caps.find(c => c.op === "settings/set" &&

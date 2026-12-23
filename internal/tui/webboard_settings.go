@@ -32,6 +32,9 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 		state.EnableConsole(path, rec.Revision)
 	}
 	active, activityErr := st.HasActiveGoalOrRun(ctx, project)
+	if marshal.AutoLocked() && !w.workModeChoicePending(ctx) {
+		active = true // Manual is taken and there is no other mode to choose
+	}
 	ownProvider := marshalOwnProvider(w.currentMarshalProvider())
 	ownEditable := w.webMarshalOwnEditable(ctx, ownProvider)
 	workerEditable := w.runtime != nil && w.runtime.Marshal() != nil

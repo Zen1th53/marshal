@@ -62,7 +62,7 @@ The first time a project opens, one screen holds everything Marshal needs from y
    agy         not installed · see its own install page
   ```
 
-- **Auto or Manual**, asked once per project, at project start (see [Choose Auto or Manual](#choose-auto-or-manual)).
+- **Auto or Manual**, asked once per project, at project start; Auto is locked in 1.1.0 (see [Choose Auto or Manual](#choose-auto-or-manual)).
 
 **Who is your Marshal.** An engine is ready when it is installed, switched on in the project's settings, signed in and not out of limit. When several are ready, the terminal Console asks which one is your Marshal; press its number, then `Enter`. When exactly one is ready, Marshal takes it, says so in one sentence and names the engines it left out and why. While none is known to be ready, the Console asks too. The engine you chose earlier stays while it can work. When it cannot and another one is ready, the Console says why and asks who goes on; Marshal does not switch by itself. Claude Code plans on `opus` and Codex on `gpt-6.2-sol` when your installed CLI offers them, unless you chose a model. If no provider can plan, the screen shows only the provider rows: sign in or install, press `r` to check again, `Enter` to go on to the Board without a Marshal chat, or `q` to quit.
 
@@ -73,7 +73,7 @@ The first time a project opens, one screen holds everything Marshal needs from y
 
 The Board shows `CHECKING` until the first probe finishes. It shows `READY` only
 when readiness checks pass; otherwise it names the blocker. The Board's home screen, when ready, looks like this
-(after you chose Auto):
+(in Auto, when it is open; in Manual the first line says `Manual`):
 
 ```text
  MARSHAL · my-project · Auto                                    ○ READY · inbox 0 · 5h 80% · weekly 60% · 18:22
@@ -106,25 +106,29 @@ access does not count as ready.
 ### Choose Auto or Manual
 
 A new project asks once how Marshal runs your goals. Home shows a
-`[a/A] Auto · [m/M] Manual` prompt, and the header says
-"choose mode" until you pick. Press `a` or `A` for Auto, `m` or `M` for Manual, or use the Auto and
-Manual buttons on the Web Board's Home. `/marshal settings work-mode <auto|manual>`
-sets it too. The first press sets the mode, even while the first-run sign-in
-screen is open. The header then shows `Auto` or `Manual`, and the Marshal chat
+`[m/M] Manual · ⊘ Auto · Soon` prompt, and the header says
+"choose mode" until you pick. Press `m` or `M` for Manual, or use the
+Manual button on the Web Board's Home. Auto is locked in 1.1.0: choosing it changes
+nothing and answers with one sentence. The first press of `m` sets the mode, even while the first-run sign-in
+screen is open. The header then shows `Manual`, and the Marshal chat
 starts by itself, briefed for that mode.
 
 - **Auto** runs every stage for you: requirements, architecture, tasks, build,
   review, merge, final check and close. You accept the architecture and, in the
   default edition, confirm the plan if prompted about reduced guarantees.
   Sections 4 to 9 below follow an Auto run.
+  **Auto is locked in 1.1.0 and comes back soon**: until then these sections
+  describe what it will do, and you start with
+  [Working in Manual](#working-in-manual).
 - **Manual**: nothing starts on its own and nothing is forced. In the default
   edition the Marshal chat is as free as plain Claude Code or Codex. See
   [Working in Manual](#working-in-manual).
 
-A project that already has saved settings, goals or runs keeps Auto and is not
-asked. You can change the mode between goals.
+A project that already has saved settings, goals or runs is not asked. One that
+was in Auto opens in Manual; see
+[Upgrading to 1.1.0](upgrading.md#upgrading-to-110).
 
-In the Console, press `Tab` before `a` or `m`: the line above the prompt says so.
+In the Console, press `Tab` before `m`: the line above the prompt says so.
 
 **Keys on the Board are single presses.** Every letter on the Board is a key. If
 you type a sentence while the Board has the keyboard, nothing stops, quits or

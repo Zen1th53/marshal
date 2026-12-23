@@ -43,6 +43,13 @@ const board = http.createServer((q, r) => {
       return reply('application/json', JSON.stringify({status: 'done', text: 'Done.',
         ...(body.action === 'text' ? {message: message.text, revision: message.revision} : {})}));
     }
+    if (q.method === 'POST' && at === '/api/act') {
+      const body = JSON.parse(sent);
+      posts.push(body);
+      return reply('application/json', JSON.stringify(body.preview ? {status: 'preview', confirmation: {nonce: 'synthetic'}} : {status: 'started', text: 'Started.'}));
+    }
+    if (at === '/api/details') return reply('application/json', JSON.stringify({run: 'RUN-1', tasks: [{task: 'T1', title: 'The parser', state: 'merged', diffId: 'diff/T1'}]}));
+    if (at === '/api/details/page') return reply('application/json', JSON.stringify({text: 'diff --git a/a.py b/a.py\n@@ -0,0 +1,60 @@\n' + '+a line\n'.repeat(60)}));
     reply('application/json', '{}');
   });
 });
@@ -146,6 +153,16 @@ async function click(what, find, ...args) {
   })()`);
   for (const type of ['mousePressed', 'mouseReleased']) await command('Input.dispatchMouseEvent', {type, ...at, button: 'left', clickCount: 1});
 }
+// middle is the place of a button, and press a click there, whatever is there now.
+const middle = text => run(text => {
+  const b = [...document.querySelectorAll('#console-attention button')].find(el => el.textContent === text).getBoundingClientRect();
+  return {x: b.x + Math.min(b.width / 2, 30), y: b.y + b.height / 2};
+}, text);
+const under = at => run(at => document.elementFromPoint(at.x, at.y)?.closest('button')?.textContent || '', at);
+async function press(at, clickCount) {
+  for (const type of ['mousePressed', 'mouseReleased']) await command('Input.dispatchMouseEvent', {type, ...at, button: 'left', clickCount});
+}
+const pause = ms => new Promise(resolve => setTimeout(resolve, ms));
 const labelled = label => [...document.querySelectorAll('#console-shell button, #console-shell textarea')].find(el => el.getAttribute('aria-label') === label && el.checkVisibility());
 const withText = text => [...document.querySelectorAll('#console-shell button')].find(el => el.textContent === text && el.checkVisibility());
 
@@ -437,4 +454,74 @@ test('a bar is as long with the typed attr() as in a browser without it', async 
   const all = Object.values(seen[true]).flat();
   assert.ok(all.length > 20);
   for (const [name, value, drawn] of all) assert.ok(Math.abs(drawn - Number(value || 0)) <= 1, `${name}: ${value} is drawn as ${drawn}`);
+});
+
+// ---- an answer counts only when that button was meant.
+
+const waits = (attention, change) => f => {
+  f.console.mode = 'auto';
+  f.console.attention = {remaining: 0, ...attention};
+  delete f.console.quietResult;
+  f.currentRunId = 'RUN-1';
+  f.act = {...f.act, card: 'synthetic-card', tokens: {}};
+  f.decision = f.paused = undefined;
+  f.approvals = [];
+  change(f);
+};
+const deliver = waits({kind: 'decision'}, f => {
+  f.decision = {kind: 'delivery', title: 'Deliver to main', summary: '1 file changed', revision: 'd1',
+    choices: [['allow', 'Deliver'], ['deny', 'Not now']].map(([value, label]) => ({id: 'from-you.decide', value, label}))};
+  f.inbox = {...f.inbox, lines: ['Deliver to main'], open: ['']};
+  f.act.tokens = {'choice:from-you.decide/allow': 'one', 'choice:from-you.decide/deny': 'two'};
+});
+const permission = waits({kind: 'approval'}, f => {
+  f.approvals = [{id: 'A1', taskId: 'T2', awaiting: 'owner', status: 'requested', reason: 'The task asks for the network.', command: 'fetch'}];
+  f.settingsActions.capabilities = [{op: 'task/approve-task', target: {kind: 'task', id: 'T2'}, runId: 'RUN-1', attemptId: 'a1', approvalId: 'A1', revision: 1, token: 'cap'}];
+});
+
+for (const [name, second] of [['the second click of a double-click', 2], ['a click right after the buttons moved', 1]]) {
+  test(name + ' on Open diff delivers nothing', async () => {
+    let covered = false; // Another button stood under the mouse at least once.
+    for (const [width, height] of [[900, 640], [1440, 900], [390, 600]]) {
+      await size(width, height);
+      await open('#console', deliver);
+      await until('Open diff', withText, 'Open diff');
+      await pause(600);
+      const at = await middle('Open diff');
+      assert.equal(await under(at), 'Open diff');
+      await press(at, 1);
+      await until('the diff', () => document.querySelector('.ca-code'));
+      const now = await under(at);
+      covered ||= /diff|Deliver/.test(now);
+      await press(at, second);
+      await pause(100);
+      assert.deepEqual(posts, [], `${width}x${height}: ${now || 'nothing'} was under the mouse`);
+      // Nor is Deliver itself, straight after it moved.
+      await press(await middle('Deliver'), second);
+      await pause(100);
+      assert.deepEqual(posts, [], `${width}x${height}: Deliver had just moved`);
+      assert.ok(await run(() => !!document.querySelector('.ca-code')), 'the diff closed again');
+      await pause(600);
+      await click('Deliver', withText, 'Deliver');
+      await until('the answer', () => /Started|Waiting for the Board/.test(document.querySelector('.ca-status').textContent));
+      await pause(100);
+      assert.deepEqual(posts.map(p => [p.choice, p.value, p.token]), [['from-you.decide', 'allow', 'one']]);
+    }
+    assert.ok(covered);
+  });
+}
+
+test('a double-click on an answer that asks first does not confirm it', async () => {
+  for (const [width, height] of [[1440, 900], [900, 640], [390, 600]]) {
+    await size(width, height);
+    await open('#console', permission);
+    await until('Approve', withText, 'Approve');
+    await pause(600);
+    const at = await middle('Approve');
+    await press(at, 1);
+    await until('the question', withText, 'Confirm');
+    await press(at, 2);
+    await pause(200);
+    assert.deepEqual(posts.filter(p => !p.preview), []);
+  }
 });

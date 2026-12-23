@@ -55,7 +55,8 @@ func (q *attentionQueue) add(w *Workspace, card vm.Decision, where string) {
 // addTree adds a card about the hand-in tree, whose diff the card can open.
 func (q *attentionQueue) addTree(w *Workspace, card vm.Decision, where, tree string) {
 	w.cleanAttentionCard(&card)
-	it := console.AttentionItem{Card: card, Where: w.redactedLabel(where), Tree: tree}
+	it := console.AttentionItem{Card: card, Where: w.redactedLabel(where), Tree: tree,
+		Offer: card.Kind == waitsManual || card.Kind == waitsNotice}
 	if q.has(it.ID()) {
 		return
 	}

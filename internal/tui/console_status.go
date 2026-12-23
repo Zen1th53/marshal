@@ -525,7 +525,6 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			card = a.render(view, c.focused, b)
 		}
 		home.Cols -= side
-		b.Top.Inbox += a.dock.Count(quietCard)
 		if thread != nil {
 			thread.mu.Lock()
 			thread.carded = len(card) > 0
@@ -588,9 +587,12 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			target := a.dock.Target()
 			if !asking && c.actor == "owner" && len(lines) >= 3 {
 				start := conversationEnd(lines) + len(a.warning)
-				a.dock.OptionRows(func(row, width int, choice vm.Choice) {
-					if width <= view.Cols-6 && len(choice.Key) == 1 {
-						v.hit(boardHit{kind: hitConsoleAnswer, row: start + row, x0: 4, x1: 4 + width, id: target.Revision, action: rune(choice.Key[0])})
+				if pager := a.dock.Pager(); pager != "" {
+					v.hit(boardHit{kind: hitConsoleNext, row: start, x0: 5, x1: min(view.Cols-2, 5+len(pager)), id: target.Revision})
+				}
+				a.dock.OptionRows(func(row, width int, key string) {
+					if width <= view.Cols-6 && len(key) == 1 {
+						v.hit(boardHit{kind: hitConsoleAnswer, row: start + row, x0: 4, x1: 4 + width, id: target.Revision, action: rune(key[0])})
 					}
 				})
 			}
@@ -667,9 +669,6 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		lines = slices.Insert(lines, len(lines)-3, typing...)
 	}
 	if len(lines) > 0 && !home.Plain {
-		if len(panel) > 0 {
-			b.Top.Inbox += c.attention.dock.Count(quietCard)
-		}
 		lines[rows-1] = status.RenderLine(b, cols)
 	}
 	if rows >= 3 && status.Open && c.notice != "" {

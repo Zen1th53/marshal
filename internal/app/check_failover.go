@@ -338,7 +338,7 @@ const OwnerClosedReason = "run closed without delivery"
 // stays in the proposal history as expired, and the next goal drafts its
 // own revision against the accepted architecture.
 func (s *MarshalService) CloseUndeliveredDetail(ctx context.Context, runID string) (UndeliveredClose, error) {
-	return s.closeUndelivered(ctx, runID, "")
+	return s.closeUndelivered(ctx, runID, undeliveredCause{})
 }
 
 // CloseSupersededRun ends an open run nothing executes, once another goal's
@@ -350,11 +350,18 @@ func (s *MarshalService) CloseSupersededRun(ctx context.Context, runID, supersed
 	if err != nil || supersededBy == "" || runID == supersededBy || run.State == marshal.Closed || run.State == marshal.Drafting && !run.AmendmentPendingResume {
 		return UndeliveredClose{}, false, err
 	}
-	closed, err := s.closeUndelivered(ctx, runID, supersededBy)
+	closed, err := s.closeUndelivered(ctx, runID, undeliveredCause{supersededBy: supersededBy})
 	return closed, err == nil, err
 }
 
-func (s *MarshalService) closeUndelivered(ctx context.Context, runID, supersededBy string) (UndeliveredClose, error) {
+// undeliveredCause is why a run ends without delivery when the owner did not
+// close it himself.
+type undeliveredCause struct {
+	supersededBy string // the run of another goal that took its place
+	autoLocked   bool   // it is an Auto run and Auto is locked
+}
+
+func (s *MarshalService) closeUndelivered(ctx context.Context, runID string, cause undeliveredCause) (UndeliveredClose, error) {
 	var out UndeliveredClose
 	if id := s.ActiveExecution(runID); id != "" {
 		return out, errors.New("the run is still executing; stop it first, then close it")
@@ -369,7 +376,7 @@ func (s *MarshalService) closeUndelivered(ctx context.Context, runID, superseded
 	// A changed plan nobody approved yet waits on a run with its own work.
 	changing := run.State == marshal.Drafting && run.AmendmentPendingResume
 	paused := run.State == marshal.AwaitingUser && run.Pause != nil || changing
-	if !paused && !StoppedRunState(run.State) {
+	if !paused && !StoppedRunState(run.State) && !(cause.autoLocked && run.State == marshal.Approved) {
 		return out, errors.New("run is not paused")
 	}
 	if !paused {
@@ -391,6 +398,9 @@ func (s *MarshalService) closeUndelivered(ctx context.Context, runID, superseded
 	out.Integration = out.Work.Integration
 	out.Target = run.TargetRef
 	reason := "the owner closed the run before delivery"
+	if cause.autoLocked {
+		reason = "Auto is locked in this version"
+	}
 	if run.Pause != nil {
 		reason = run.Pause.Reason
 	}
@@ -407,12 +417,17 @@ func (s *MarshalService) closeUndelivered(ctx context.Context, runID, superseded
 		_, _ = s.runtime.CloseRunApprovals(ctx, runID, run, "marshal run closed without delivery", s.clock())
 	}
 	summary := "The owner closed the run without delivering. "
-	if supersededBy != "" {
+	role := "owner"
+	switch {
+	case cause.supersededBy != "":
 		summary = "The run was closed without delivering because a new goal took its place. "
+	case cause.autoLocked:
+		role = "marshal"
+		summary = "Auto is locked in this version, so its unfinished run was stopped and nothing was delivered. "
 	}
 	summary += out.Work.Sentences()
 	data := map[string]any{
-		"role": "owner", "reason": OwnerClosedReason, "summary": summary,
+		"role": role, "reason": OwnerClosedReason, "summary": summary,
 		"detail": boundedRedacted(reason, runNoticeDetailLimit), "work_place": out.Work.Short(), "counted": false,
 	}
 	if out.Integration != "" {
@@ -420,8 +435,8 @@ func (s *MarshalService) closeUndelivered(ctx context.Context, runID, superseded
 	}
 	// Closed at its final check or stopped earlier: the revision drafted
 	// for this run's goal no longer waits for the owner either way.
-	if supersededBy != "" {
-		data["superseded_by"] = supersededBy
+	if cause.supersededBy != "" {
+		data["superseded_by"] = cause.supersededBy
 	} else if withdrawn, werr := s.withdrawRevisionOnClose(ctx); werr == nil && withdrawn > 0 {
 		out.WithdrawnRevision = withdrawn
 		data["withdrawn_revision"] = withdrawn
