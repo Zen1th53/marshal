@@ -91,3 +91,20 @@ func TestConsoleLeavesTheTerminalsCursorHidden(t *testing.T) {
 		t.Fatalf("a second cursor on row %d", row)
 	}
 }
+
+func TestPaletteOffersNoBuildThatNeedsAContract(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional {
+		t.Skip("this edition builds no draft")
+	}
+	w := &Workspace{}
+	run := marshal.Run{State: marshal.Drafting, Settings: marshal.Settings{WorkMode: marshal.WorkModeManual},
+		Tasks: []marshal.Task{{PlanTaskID: "a", State: marshal.Queued}}}
+	p := newMarshalPanel("R-1", "", run, "")
+	if rows := w.manualStepRows(p, ""); len(rows) != 1 {
+		t.Fatalf("a plain draft offers %d steps", len(rows))
+	}
+	p.needsContract = true
+	if rows := w.manualStepRows(p, ""); len(rows) != 0 {
+		t.Fatalf("offered: %+v", rows)
+	}
+}

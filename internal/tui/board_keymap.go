@@ -341,7 +341,7 @@ func (w *Workspace) manualStepRows(p *MarshalPanel, prefix string) []PaletteActi
 		checked = checked && p.manualMerges[task.PlanTaskID].Attempt != 0
 		switch run.State {
 		case marshal.Drafting:
-			if marshal.ManualSafeguardsOptional && !run.Process05Bound && task.State == marshal.Queued && len(task.DependsOn) == 0 {
+			if marshal.ManualSafeguardsOptional && !p.needsContract && !run.Process05Bound && task.State == marshal.Queued && len(task.DependsOn) == 0 {
 				add("build", task)
 			}
 		case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
