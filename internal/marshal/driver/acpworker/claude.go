@@ -9,6 +9,8 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp"
@@ -22,7 +24,7 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 		return 0, err
 	}
 	task.options.Version = a.Marshal
-	record := &claudeRecord{}
+	record := &claudeRecord{news: make(chan struct{}, 1)}
 	record.out = stdout
 	tap := &tap{read: record.line}
 	d, err := acp.NewClaude(task.options, chattransport.DriverOptions{Runner: tap})
@@ -34,13 +36,13 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 	}
 	connected(stdout, Connection{Adapter: a.Version})
 	record.open()
-	err = claudeWork(d, task.brief)
+	err = claudeWork(d, task.brief, record)
 	closed := d.Close()
 	tap.end()
 	switch {
-	case record.finished && record.failed:
+	case record.over() && record.failed:
 		return 1, nil // as the command line ends when its result is an error
-	case record.finished:
+	case record.over():
 		return 0, nil
 	case err == nil:
 		err = errors.New("it ended the task without a result")
@@ -50,12 +52,42 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 
 // claudeWork sends the task and follows it to its end. Nobody sits at a worker:
 // what the launch does not allow is refused, as the command line does.
-func claudeWork(d chattransport.SessionDriver, brief string) error {
+//
+// The answer to the task is not the end while a helper works in the background:
+// Claude Code then goes on by itself when that is done, and ends with another
+// result. It is idle only after all of that.
+func claudeWork(d chattransport.SessionDriver, brief string, record *claudeRecord) error {
 	ctx := context.Background()
 	if err := d.Send(ctx, chattransport.Turn{ID: "task", Text: brief}, chattransport.Delivery{}); err != nil {
 		return err
 	}
-	for o := range d.Events() {
+	answered := false
+	silence := time.NewTimer(idleWait)
+	defer silence.Stop()
+	for {
+		if finished, idle := record.now(); answered && idle {
+			if !finished {
+				return errors.New("Claude Code went idle without a result")
+			}
+			return nil
+		}
+		var o chattransport.Observation
+		var more bool
+		select {
+		case o, more = <-d.Events():
+			if !more {
+				return errAdapterEnded
+			}
+		case <-record.news:
+			silence.Reset(idleWait)
+			continue
+		case <-silence.C:
+			if answered && record.over() {
+				return nil // it did not say that it is idle, and nothing is left to wait for
+			}
+			silence.Reset(idleWait)
+			continue
+		}
 		switch {
 		case o.Ask != nil:
 			// Not waited for: the adapter may be busy writing before it reads.
@@ -64,13 +96,16 @@ func claudeWork(d chattransport.SessionDriver, brief string) error {
 		case o.Event.Kind == chattransport.EventResult && o.Event.IsError:
 			return errors.New(o.Event.Text)
 		case o.Event.Kind == chattransport.EventResult:
-			return nil
+			answered = true
 		case o.Event.Kind == chattransport.EventExit:
 			return errors.Join(errAdapterEnded, errors.New(o.Event.Text))
 		}
 	}
-	return errAdapterEnded
 }
+
+// idleWait bounds the silence after a result when Claude Code does not say that
+// it is idle.
+const idleWait = 30 * time.Second
 
 type task struct {
 	brief   string
@@ -143,13 +178,38 @@ func readServers(path string) (map[string]json.RawMessage, error) {
 // claudeRecord takes Claude Code's own messages out of the adapter's stream.
 type claudeRecord struct {
 	printer
-	finished, failed bool // of the last result
+	news chan struct{} // a message arrived; holds one
+
+	state            sync.Mutex
+	finished, failed bool // of the last result; not finished once work follows it
+	rests            bool // idle by its own word
+	tasks            int  // in the background
+	late             []json.RawMessage
+}
+
+// now reports whether the work has its result, and whether Claude Code said
+// that it is idle.
+func (r *claudeRecord) now() (finished, idle bool) {
+	r.state.Lock()
+	defer r.state.Unlock()
+	return r.finished, r.rests
+}
+
+// over reports whether a result is there and no work is known that follows it.
+func (r *claudeRecord) over() bool {
+	r.state.Lock()
+	defer r.state.Unlock()
+	return r.finished && (r.rests || r.tasks == 0)
 }
 
 func (r *claudeRecord) line(line []byte) (taken bool) {
 	message, own := claudeMessage(line)
 	if own {
 		r.print(message)
+		select {
+		case r.news <- struct{}{}:
+		default:
+		}
 	}
 	return own
 }
@@ -177,19 +237,41 @@ func (r *claudeRecord) print(message json.RawMessage) {
 		Subtype string `json:"subtype"`
 		Replay  bool   `json:"isReplay"`
 		Error   bool   `json:"is_error"`
+		State   string `json:"state"`
+		Tasks   []any  `json:"tasks"`
 	}
 	if json.Unmarshal(message, &about) != nil || !slices.Contains(acp.ClaudeRecord, about.Type) {
 		return
 	}
+	r.state.Lock()
+	defer r.state.Unlock()
 	// The adapter asks Claude Code for these two; the command line has neither.
-	if about.Replay || about.Subtype == "session_state_changed" {
+	if about.Replay {
 		return
+	}
+	if about.Subtype == "session_state_changed" {
+		if r.rests = about.State == "idle"; !r.rests {
+			r.finished = false
+		}
+		return
+	}
+	if about.Subtype == "background_tasks_changed" {
+		r.tasks = len(about.Tasks)
 	}
 	switch {
 	case about.Type == "result":
-		r.finished, r.failed = true, about.Error
+		r.finished, r.failed, r.rests = true, about.Error, false
 	case r.finished && (about.Type == "system" || about.Type == "rate_limit_event"):
-		return // the result is the last line of a record, and readers look there
+		// The result is the last line of a record, and readers look there. This
+		// is written only when more work follows.
+		r.late = append(r.late, message)
+		return
+	case about.Type != "system" && about.Type != "rate_limit_event":
+		r.finished = false
 	}
+	for _, m := range r.late {
+		r.write(m)
+	}
+	r.late = nil
 	r.write(message)
 }

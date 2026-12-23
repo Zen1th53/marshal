@@ -211,6 +211,9 @@ func claudeSays(message string) string {
 	return `{"send":{"method":"_claude/sdkMessage","params":{"sessionId":"{session}","message":` + message + `}}}`
 }
 
+// claudeIdle is how Claude Code says that nothing is left to do.
+var claudeIdle = claudeSays(`{"type":"system","subtype":"session_state_changed","state":"idle"}`)
+
 // Claude Code's own record comes through as it is, up to its result.
 func TestClaudeWorkerOverTheAdapter(t *testing.T) {
 	record := []string{
@@ -221,7 +224,7 @@ func TestClaudeWorkerOverTheAdapter(t *testing.T) {
 	b := newBench(t, acptest.Claude, `{"turns":[{"steps":[`+strings.Join([]string{
 		claudeSays(`{"type":"user","isReplay":true}`), claudeSays(record[0]), claudeSays(record[1]),
 		`{"tool":{"name":"Bash","input":{"command":"go version"},"output":"x","ask":true}}`,
-		claudeSays(record[2]), claudeSays(`{"type":"system","subtype":"late"}`)}, ",")+`]}]}`)
+		claudeSays(record[2]), claudeSays(`{"type":"system","subtype":"late"}`), claudeIdle}, ",")+`]}]}`)
 	in := b.work()
 	if len(b.lines) != 4 {
 		t.Fatalf("the record: %q", b.lines)
@@ -245,6 +248,27 @@ func TestClaudeWorkerOverTheAdapter(t *testing.T) {
 	}
 	if turn := b.journal("turn")[0]; !strings.Contains(turn, `"mode":"acceptEdits"`) || !strings.Contains(turn, "the task") {
 		t.Errorf("the turn: %s", turn)
+	}
+}
+
+// A helper in the background is still at work when Claude Code has answered. The
+// worker stays until Claude Code has gone on by itself and is idle, and hands in
+// what came last.
+func TestClaudeWorkerWaitsForItsHelper(t *testing.T) {
+	tasks := func(list string) string {
+		return claudeSays(`{"type":"system","subtype":"background_tasks_changed","tasks":[` + list + `]}`)
+	}
+	b := newBench(t, acptest.Claude, `{"turns":[{"steps":[`+strings.Join([]string{
+		tasks(`{"task_id":"a"}`), claudeSays(`{"type":"result","result":"I wait for the helper."}`)}, ",")+`],"after":[`+strings.Join([]string{
+		`{"wait":"300ms"}`, tasks(""), claudeSays(`{"type":"assistant","message":{"content":[{"type":"text","text":"The helper is done."}]}}`),
+		`{"tool":{"name":"Bash","input":{"command":"go version"},"output":"x","ask":true}}`,
+		claudeSays(`{"type":"result","result":"FINAL REPLY"}`), claudeIdle}, ",")+`]}]}`)
+	in := b.work()
+	if last := b.lines[len(b.lines)-1]; !strings.Contains(last, "FINAL REPLY") || len(b.lines) != 6 || !slices.Contains(in.Claims, "FINAL REPLY") {
+		t.Errorf("the record: %q; handed in %q", b.lines, in.Claims)
+	}
+	if tools := b.journal("tool"); len(tools) != 1 || strings.Contains(tools[0], `"ran":true`) {
+		t.Errorf("nobody could allow it: %q", tools)
 	}
 }
 
