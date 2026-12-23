@@ -168,7 +168,7 @@ How each figure is measured is under [Status line elements](board-and-keys.md#st
 
 ### Arranging it
 
-On the Web, choose **More → Status line**. In the terminal, press `S` (capital) in KEYS. Pick an arrangement, switch single elements on or off, and move them. On the Web, **Save layout** asks you to confirm; in the terminal each change is saved at once.
+On the Web, choose **More → Status line**. In the terminal, press `S` (capital) in KEYS. Pick an arrangement, switch single elements on or off, and move them. On the Web, **Save layout** asks you to confirm; in the terminal each change is saved at once. `/marshal settings console-display reset` puts the status line back to its default; if the saved one cannot be read, a copy of it is kept beside `preferences.json`.
 
 | Arrangement | Elements |
 |---|---|
