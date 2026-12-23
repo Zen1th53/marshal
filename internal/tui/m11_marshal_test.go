@@ -29,6 +29,9 @@ func TestM11MarshalUsageAndEmptyStatus(t *testing.T) {
 	}
 	// CI has no provider CLIs; the terminal check comes after CLI resolution.
 	fakeProviderCLIs(t, "codex")
+	if err := saveDefaultProvider(ws.providerRoot(), "codex"); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := ws.ExecuteCommand(ctx, "/marshal chat"); err == nil || !strings.Contains(err.Error(), "requires an interactive terminal") {
 		t.Fatalf("/marshal chat should launch a native session: %v", err)
 	}

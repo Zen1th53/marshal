@@ -158,13 +158,16 @@ function createConsoleProvider(composer, board, sent) {
     const list = p === provider ? facts?.model?.options : engines[p]?.model?.options;
     return (list || []).map(o => p === provider ? o : {...o, provider: p});
   }
+  // An engine that only builds and reviews keeps its place in the window, and
+  // says there that it cannot lead a conversation.
+  const aside = p => p === "opencode" && p !== provider;
   const makersKnown = () => ["claude", "codex", "agy", "opencode", provider]
     .filter((p, i, all) => p && all.indexOf(p) === i && (p === provider || modelsOf(p).length));
   function optionsFor(kind) {
     if (kind !== "model") return facts?.[kind]?.options || [];
     const query = modelFilter.value.trim().toLowerCase();
-    if (!query) return modelsOf(maker || provider);
-    return makersKnown().flatMap(modelsOf).filter(o =>
+    if (!query) return aside(maker) ? [] : modelsOf(maker || provider);
+    return makersKnown().filter(p => !aside(p)).flatMap(modelsOf).filter(o =>
       [names[o.provider || provider], o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
   }
 
@@ -705,11 +708,11 @@ function createConsoleProvider(composer, board, sent) {
   function providers() {
     const shownNow = maker || provider, searching = !!modelFilter.value.trim(), known = makersKnown();
     const light = make("i", "cp-light");
-    light.style.transform = "translateY(" + 36 * Math.max(0, known.indexOf(shownNow)) + "px)";
+    light.style.transform = "translateY(" + 100 * Math.max(0, known.indexOf(shownNow)) + "%)";
     if (searching) light.style.opacity = "0";
     return [light, ...known.map(p => {
       const name = names[p] || p[0].toUpperCase() + p.slice(1), on = !searching && p === shownNow;
-      const el = button("cp-maker", "", () => {
+      const el = button(aside(p) ? "cp-maker cp-aside" : "cp-maker", "", () => {
         maker = p;
         modelFilter.value = "";
         positions.model = Math.max(0, optionsFor("model").findIndex(o => !o.provider && o.id === facts?.model?.current));
@@ -726,6 +729,7 @@ function createConsoleProvider(composer, board, sent) {
     })];
   }
   function roomLeft(p) {
+    if (aside(p)) return ", workers and reviews only";
     const mine = quotas.filter(q => q.provider === p);
     const least = mine.length === 1 && !mine[0].stale && !mine[0].err ?
       Math.min(...(mine[0].rows || []).filter(r => !r.otherModel && r.percentLeft >= 0 && !(Date.parse(r.resetsAt) <= Date.now())).map(r => r.percentLeft)) : Infinity;
@@ -736,6 +740,7 @@ function createConsoleProvider(composer, board, sent) {
     const reason = why(kind);
     if (reason) return [make("p", "", reason)];
     const options = optionsFor(kind);
+    if (kind === "model" && aside(maker) && !modelFilter.value.trim()) return [make("p", "", names[maker] + ": workers and reviews only. Another engine leads this conversation.")];
     if (!options.length) return [make("p", "", "No matching models.")];
     const c = facts[kind], list = make("div", "cp-list cp-list-" + kind);
     list.setAttribute("data-choice", kind);

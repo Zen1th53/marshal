@@ -1974,7 +1974,7 @@
           if (saved && saved.requestId === body.requestId) forgetSetting();
         },
         interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL,
-        choose: (cap, value, button) => doNow(newWorkRequest(cap, teamPayload(cap, value)), button) // TEMP WEBFIX-W4B: the two choices of what Marshal may send.
+        choose: (cap, value, button) => doNow(newWorkRequest(cap, teamPayload(cap, value)), button) // The two choices of what Marshal may send.
       });
     }
     consoleSettings.update(f);
