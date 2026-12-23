@@ -187,7 +187,7 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		}
 	}
 	i := a.find(old.ID())
-	if i > 0 && !answering && !a.diff && old.chatKey() && !a.items[0].chatKey() && !known[a.items[0].ID()] {
+	if i > 0 && old.chatKey() && !answering && !a.diff && !a.items[0].chatKey() && !known[a.items[0].ID()] {
 		// A new question does not arrive behind a card that asks nothing.
 		a.selectItem(0)
 	} else if i < 0 || !had {

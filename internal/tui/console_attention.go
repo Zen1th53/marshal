@@ -118,7 +118,7 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 				}
 			}
 		}
-		it.Offer = set[d.key] || d.urgency(blocks) == fromYouQuiet
+		it.Offer = set[d.key] || d.urgency(blocks) > fromYouDecision
 		it.Clickable = d.kind == decisionAsk || d.kind == decisionInbox && d.fromYou()
 		it.Urgent = d.kind == decisionInbox && (d.request.Kind == "credential" || d.request.Kind == "credential-bound")
 		if d.kind == decisionDelivery {
