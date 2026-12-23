@@ -76,6 +76,7 @@ func claudeEnvironment(s Session, name string) bool {
 type claudeNative struct {
 	Type    string `json:"type"`
 	Subtype string `json:"subtype"`
+	UUID    string `json:"uuid"`
 	Parent  string `json:"parent_tool_use_id"`
 
 	// system/init, sent at the start of every turn
