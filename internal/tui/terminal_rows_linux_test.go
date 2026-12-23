@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 // Going back offers the messages of a long conversation, not only those of the
@@ -46,8 +47,8 @@ func TestGoingBackOffersMessagesOfEarlierPages(t *testing.T) {
 	}
 }
 
-// A paste that was cut is told where the owner types: the Console shows no
-// notes of the chat view.
+// A paste that was cut is told in the Console as an answer, which stays until
+// the owner closes it. A note of the chat view goes with the next one.
 func TestCutPasteIsToldInTheConsole(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "cut-paste")
 	h := &journalHost{hub: control.NewHub("one", 32), epoch: "one"}
@@ -68,8 +69,10 @@ func TestCutPasteIsToldInTheConsole(t *testing.T) {
 		t.Fatal("the Console does not show the conversation")
 	}
 	w.notePasteCut("half")
-	if shown := mountedThreadFrame(w); !strings.Contains(shown, "The paste arrived incomplete") {
-		t.Errorf("the Console shows:\n%s", shown)
+	w.chatNote(chat.Note, "a later note")
+	const told = "The paste arrived incomplete"
+	if shown := mountedThreadFrame(w); !strings.Contains(shown, told) || !strings.Contains(w.boardAnswerText(), told) {
+		t.Errorf("the answer is %q, the Console shows:\n%s", w.boardAnswerText(), shown)
 	}
 }
 
