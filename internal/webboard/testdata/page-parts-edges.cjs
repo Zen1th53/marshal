@@ -185,7 +185,7 @@ function runs(now, imports = async () => { throw new Error("no module"); }) {
     };
     globalThis.document = {createElement: tag => new Element(tag), getSelection() {}};
     document.body = new Element("body");\n` + read("page/console-marks.js") +
-    read("page/console-runs.js").replace(/import\("(.*?)"\)/g, 'imports("$1")'), context);
+    read("page/console-runs.js").replace(/\bimport\(/g, "imports("), context);
   const view = p.view = context.createConsoleRuns({evGet: async () => ({ok: false})});
   context.document.body.append(view.element);
   p.show = async (task, lanes = [], manual = true) => {

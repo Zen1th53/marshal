@@ -22,6 +22,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectcontext"
 	"github.com/Zen1th53/marshal/internal/reportbuild"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
 // The showroom's scenes of the views that read more than the frame:
@@ -639,6 +640,11 @@ func showReports(t *testing.T) []*showPlaceScene {
 		crash, counts := showCap("team/crash-reports.choose", "team", "crash-reports"), showCap("team/telemetry.choose", "team", "telemetry")
 		crash.Values, counts.Values = []string{"always", "never", "ask"}, []string{"keep", "off"}
 		v.caps = append(v.caps, crash, counts)
+		choice := settingscatalog.Row{Key: settingscatalog.CrashReportsKey, Value: settingscatalog.CrashReportsAsk}
+		if len(past) > 0 {
+			choice.Value, choice.NotDelivered = settingscatalog.CrashReportsAlways, "MR-JKLMNPQR"
+		}
+		v.board.Settings.Rows = append(slices.Clone(v.board.Settings.Rows), choice)
 		s := v.place(view, id, title)
 		for i := range past {
 			past[i].At = v.began.Add(-time.Duration(3+i*50) * time.Hour).Format(time.RFC3339)

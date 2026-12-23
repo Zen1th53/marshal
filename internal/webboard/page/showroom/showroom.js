@@ -307,12 +307,18 @@
     return soon(out, 200, 800);
   }
   // What an action on an engine or an earlier session answers.
-  function teamDid(op, id) {
+  function teamDid(op, id, value) {
+    if (op.endsWith(".choose")) {
+      if (op === "team/telemetry.choose") frame.ready.telemetryOn = value === "keep";
+      else frame.settings.rows.find(r => r.key === "crash-reports").value = value;
+      setTimeout(send, 90);
+      return "Your choice is saved.";
+    }
     const c = frame.settingsActions.capabilities.findIndex(x => x.op === op && x.target.id === id), name = {claude: "Claude", codex: "Codex", agy: "Antigravity"}[id] || id;
-    if (op === "team/session.import.request" || op === "team/provider.route-around" || op.endsWith(".choose")) { frame.settingsActions.capabilities.splice(c, 1); setTimeout(send, 90); }
+    if (op === "team/session.import.request" || op === "team/provider.route-around") { frame.settingsActions.capabilities.splice(c, 1); setTimeout(send, 90); }
     return {"team/provider.verify": name + " answered: it is signed in and ready.", "team/provider.route-around": "Its waiting tasks went to Claude.",
       "team/provider.signin.start": "To sign in to " + id + ", type  marshal " + id + " login  in a terminal in this project's folder. Marshal checks " + id + " again when it ends.",
-      "team/session.import.request": "Asked for your permission to read it. Nothing was read yet."}[op] || "Your choice is saved.";
+      "team/session.import.request": "Asked for your permission to read it. Nothing was read yet."}[op] || "Done.";
   }
 
   // ---- the server's answers
@@ -404,11 +410,11 @@
     if (key === "console-display") {
       display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
       send();
-    } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) { // 
-      const receipt = {requestId: body.requestId, status: "applied", result: teamDid(body.op, body.target.id), effects: []};
+    } else if (body.op.startsWith("team/") && !body.op.includes("architecture")) {
+      const receipt = {requestId: body.requestId, status: "applied", result: teamDid(body.op, body.target.id, body.payload?.value), effects: []};
       receipts.set(body.requestId, receipt);
       return soon(receipt, 200, 260);
-    } else if (body.op.startsWith("memory/")) { // 
+    } else if (body.op.startsWith("memory/")) {
       const receipt = {requestId: body.requestId, status: "applied", result: memoryDid(body.op, body.payload), effects: []};
       receipts.set(body.requestId, receipt);
       return soon(receipt, 200, 160);
@@ -510,8 +516,8 @@
       const text = Object.values(scene.diffs || {})[0];
       return text ? soon({text}) : refused("Nothing was kept.");
     }
-    case "/api/report/preview": return reportPreview(body); // 
-    case "/api/report/send": return reportSend(body); // 
+    case "/api/report/preview": return reportPreview(body);
+    case "/api/report/send": return reportSend(body);
     case "/api/worker-output": return workerOutput(at.searchParams);
     case "/api/diff-sources": return soon({sources: []});
     }

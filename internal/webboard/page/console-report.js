@@ -219,7 +219,35 @@ export function mountConsoleView(slot, board) {
     "team/crash-reports.choose": {name: "When Marshal crashes", hint: "A crash report holds Marshal's own error, nothing of your project", say: {always: "Always send it", never: "Never", ask: "Ask me"}},
     "team/telemetry.choose": {name: "Counts of what is used", hint: "How often a function is used, never what is in your project", say: {keep: "Send counts", off: "Send nothing"}}
   };
+  // What is chosen now, or "" while nobody has answered.
+  function chosen(op) {
+    const f = board.frame() || {}, ready = f.ready || {};
+    if (op === "team/crash-reports.choose") return (f.settings?.rows || []).find(r => r.key === "crash-reports")?.value || "";
+    return ready.telemetryAsk || !ready.checks?.length && !ready.defaults?.length ? "" : ready.telemetryOn ? "keep" : "off";
+  }
+  // Crash reports that did not arrive. Marshal names them until they were seen
+  // here; they stay readable as long as this view is open.
+  const lost = new Set(), missed = make("p", "rp-missed", null, {role: "status"});
+  let watch = null;
+  function paintLost() {
+    const ids = ((board.frame()?.settings?.rows || []).find(r => r.key === "crash-reports")?.notDelivered || "").split(" ").filter(id => id && !lost.has(id));
+    if (!ids.length) return;
+    for (const id of ids) lost.add(id);
+    missed.textContent = plural(lost.size, "crash report") + " did not reach us: " + [...lost].join(", ") + ". Nothing is needed from you; to tell us more, name it in a report above.";
+    past.before(missed);
+    watch?.disconnect();
+    watch = new IntersectionObserver(seen => {
+      if (!seen.some(x => x.isIntersecting)) return;
+      watch.disconnect();
+      board.post("/api/act", {action: "ack-crash-drops", value: [...lost].join(" ")}).catch(() => { /* named again next time */ });
+    });
+    watch.observe(missed);
+  }
   function paintPrivacy() {
+    drawPrivacy();
+    for (const b of privacy.querySelectorAll("button")) b.setAttribute("aria-pressed", String(chosen(b.dataset.op) === b.dataset.value));
+  }
+  function drawPrivacy() {
     const caps = board.capabilities().filter(c => asks[c.op]), key = caps.map(c => c.op + c.attemptId).join();
     privacy.hidden = !caps.length;
     if (key === offered || !caps.length) { offered = key; return; }
@@ -230,9 +258,10 @@ export function mountConsoleView(slot, board) {
       const {name, hint, say} = asks[cap.op], li = make("div", "rp-ask"), words = make("div"), acts = make("div", "rp-acts");
       words.append(make("b", "", name), make("small", "", hint));
       for (const value of cap.values || []) if (say[value]) acts.append(press(say[value], b => {
+        if (chosen(cap.op) === value) return;
         const now = board.capabilities().find(c => c.op === cap.op);
         if (now) board.act(board.workRequest(now, board.teamPayload(now, value)), b);
-      }, "", {"aria-label": name + ": " + say[value]}));
+      }, "", {"aria-label": name + ": " + say[value], "data-op": cap.op, "data-value": value}));
       li.append(words, acts);
       privacy.append(li);
     }
@@ -258,8 +287,8 @@ export function mountConsoleView(slot, board) {
   past.hidden = privacy.hidden = true;
   results();
   return {
-    update() { paintPrivacy(); },
+    update() { paintPrivacy(); paintLost(); },
     open: about,
-    dispose() { gone = true; asked++; root.remove(); }
+    dispose() { gone = true; asked++; watch?.disconnect(); root.remove(); }
   };
 }
