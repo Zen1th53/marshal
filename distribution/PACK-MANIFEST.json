@@ -11126,8 +11126,8 @@
     },
     {
       "path": "internal/hostgit/registration.go",
-      "sha256": "a89188687425773b1190fc8790c99cd06cfdccea14bc941167e55d37353be2c5",
-      "bytes": 791
+      "sha256": "aa12b4a312550fce81ad6fe3208ff2a9b75276c3a357a58c2c4bf691bcf4a11b",
+      "bytes": 992
     },
     {
       "path": "internal/hostlog/boundary_test.go",
