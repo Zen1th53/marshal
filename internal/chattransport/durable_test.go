@@ -38,7 +38,7 @@ func nextDurable(t *testing.T, d *Durable) Event {
 	select {
 	case e := <-d.Events():
 		return e
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second): // the outbox is synced to the disk first
 		t.Fatal("missing event")
 		return Event{}
 	}
@@ -360,5 +360,19 @@ func TestDurableRefusedIsFreeAndUncertainIsKept(t *testing.T) {
 	tr.err = nil
 	if err := d.Send(t.Context(), turn); err == nil || len(tr.sent) != 2 {
 		t.Fatalf("an uncertain message was sent again: %v, %q", err, tr.sent)
+	}
+}
+
+// A message that found no process was never sent, so nobody has to settle it.
+func TestDurableForgetsAMessageThatFoundNoProcess(t *testing.T) {
+	d, err := Persisted(NewClaude(nil), filepath.Join(t.TempDir(), "outbox"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.Send(t.Context(), Turn{ID: "one", Text: "hello"}); !errors.Is(err, ErrRefused) || !errors.Is(err, ErrNotRunning) {
+		t.Fatalf("got %v", err)
+	}
+	if p := d.Pending(); p != nil {
+		t.Fatalf("still pending: %+v", p)
 	}
 }

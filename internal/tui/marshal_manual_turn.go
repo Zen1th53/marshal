@@ -518,11 +518,13 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 		request := strings.ReplaceAll(uuid.NewString(), "-", "")
 		bg, cancel := context.WithCancelCause(app.WithManualAttemptRequest(bg, request))
 		defer cancel(nil)
+		// bg is replaced below while this goroutine waits.
+		ended := bg.Done()
 		go func() {
 			select {
 			case <-abandon:
 				cancel(errSavedOrderNotStarted)
-			case <-bg.Done():
+			case <-ended:
 			}
 		}()
 		starting := w.registerStartingBuild(runID, task, request, cancel)
@@ -980,13 +982,20 @@ func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 	for _, task := range manualBrokenTasks(run) {
 		asks = append(asks, brokenAsk(task.DoesNotCompile()))
 	}
-	for _, task := range manualCheckFailedTasks(run) {
-		if turn != nil && turn.task == task.PlanTaskID && turn.checkFailed != "" {
-			continue // the turn's own ask already says it
-		}
+	for _, task := range manualCheckRows(run, turn) {
 		asks = append(asks, manualCheckAdvice(task))
 	}
 	return asks
+}
+
+// manualCheckRows is the hand-ins whose check has an inbox row of its own: all
+// of manualCheckFailedTasks but the one the turn's own ask already speaks of.
+func manualCheckRows(run marshal.Run, turn *manualTurn) []marshal.Task {
+	tasks := manualCheckFailedTasks(run)
+	if turn == nil || turn.checkFailed == "" {
+		return tasks
+	}
+	return slices.DeleteFunc(tasks, func(t marshal.Task) bool { return t.PlanTaskID == turn.task })
 }
 
 // manualCheckFailedTasks lists Manual hand-ins whose checks failed or did not run.

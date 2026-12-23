@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Run a full-screen program on a pseudo-terminal of its own, for the walks.
 
-board_walk.py and button_walk.py read a screen and press keys through a
+button_walk.py and host_walk.py read a screen and press keys through a
 PtyDriver: it starts the program itself, keeps the screen the program paints,
 and writes the keys a terminal would send.
 

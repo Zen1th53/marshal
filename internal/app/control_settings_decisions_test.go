@@ -196,7 +196,8 @@ func TestSettingsReasonOfAnEarlierValue(t *testing.T) {
 	}
 }
 
-// Notes that cannot be read give "unknown"; every setting stays visible.
+// Notes that cannot be read give "unknown"; a project of an earlier version has
+// none, and nothing is said. Every setting stays visible.
 func TestSettingsWithANewerOrBrokenLog(t *testing.T) {
 	for name, c := range map[string]struct {
 		statement string
@@ -204,7 +205,7 @@ func TestSettingsWithANewerOrBrokenLog(t *testing.T) {
 	}{
 		"newer version": {`UPDATE setting_decision_latest SET data_json = json_set(data_json, '$.format', 99)`, control.SettingChoiceNewer},
 		"damaged":       {`UPDATE setting_decision_latest SET data_json = 'x'`, control.SettingChoiceUnreadable},
-		"no log":        {`DROP TABLE setting_decision_latest`, control.SettingChoiceUnreadable},
+		"no log":        {`DROP TABLE setting_decision_latest`, control.SettingChoiceNone},
 	} {
 		t.Run(name, func(t *testing.T) {
 			p := newDecidedSettings(t)
@@ -219,6 +220,12 @@ func TestSettingsWithANewerOrBrokenLog(t *testing.T) {
 			for i, r := range after.Rows {
 				if r.Effective != before.Rows[i].Effective {
 					t.Errorf("%s: %q, want %q", r.Key, r.Effective, before.Rows[i].Effective)
+				}
+				if c.state == control.SettingChoiceNone {
+					if r.Source != before.Rows[i].Source {
+						t.Errorf("%s: %q, want %q", r.Key, r.Source, before.Rows[i].Source)
+					}
+					continue
 				}
 				if says := strings.Contains(r.Source, text); says != (automaticSetting(r.Key) || strings.HasSuffix(r.Key, "-model")) && r.Source != launchEnvironmentSource {
 					t.Errorf("%s: %q", r.Key, r.Source)

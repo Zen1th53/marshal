@@ -320,7 +320,7 @@ func homeFromYou(b vm.Board, p homePrimary, chatFocus ...bool) (string, bool) {
 func homeWeb(web vm.Web) string {
 	switch {
 	case web.LinkReused:
-		return "Board link reused. Press w for a new link, or run /marshal web copy."
+		return "This Board link was used before. Press w for a new one, type /marshal web, or run marshal board."
 	case web.NoDisplay:
 		return "no display here: /marshal web copy copies a link"
 	case web.Opened:
@@ -973,7 +973,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		content = append(content, v.firstRunLines(firstRunRowsOf(b.Workers), cols)...)
 	}
 	if b.Top.WorkMode == "manual" && !b.Top.ChooseWorkMode && !b.NowLine.ChatAsked {
-		say := "Say “Review order-12, then merge it, then build order-13.” The build step is optional. Follow each step in Activity."
+		say := "Say “Review order-12, then merge it, then build order-13.” on one line. The build is optional. See Activity."
 		if !marshal.ManualSafeguardsOptional {
 			// The governed chat only reads; it takes no orders.
 			say = "Ask the Marshal about the work. You give the orders yourself: type /marshal build <task>, then review and merge it the same way."
@@ -1145,13 +1145,21 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		// Re-check the exact card drawn before acting, including after
 		// the normal typing delay. A burst must not answer either card.
 		if !event.Burst && !w.cardTooNew(event) {
-			w.settleKey(event, func() {
+			answer := func(key KeyEvent) {
 				if w.boardUI.decisionRev == rev {
-					w.answerCardKey(event, rev)
+					w.answerCardKey(key, rev)
 				} else {
 					w.reofferOwnerCard()
 				}
-			})
+			}
+			switch {
+			case !w.typing.text || event.Type == KeyEnter:
+				w.settleKey(event, func() { answer(event) })
+			case event.Rune == 'y':
+				w.askKeyStep(event, "answer yes", func() { answer(KeyEvent{Type: KeyEnter}) })
+			default:
+				w.askKeyStep(event, "answer no", func() { answer(event) })
+			}
 		}
 		return true
 	}

@@ -182,7 +182,7 @@ test('revision, accepted fallback, durable links, live review, drafts and read-o
   }
   page.update(frame, snapshot);
   assert.equal(label(root, 'Owner note').value, 'unfinished note');
-  page.clearDraft('p');
+  page.clearDraft('p', "unfinished note");
   assert.equal(label(root, 'Owner note').value, '');
   assert.ok(root.contains(review));
   label(root, 'Close details').click();

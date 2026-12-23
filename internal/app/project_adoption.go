@@ -83,6 +83,8 @@ func adoptProjectState(ctx context.Context, layout project.Layout, database *sto
 		// The original still has the output its workers saved. After a move
 		// this is the only one, so it stays.
 		reset = append(reset, workerOutputDir)
+		// The pictures belong to messages that wait in the original.
+		reset = append(reset, pictureFolder)
 		// The copy keeps the project's id, so it would open the original's
 		// conversations as its own and could send their waiting messages again.
 		for _, suffix := range []string{"", "-wal", "-shm", "-journal", ".lock"} {

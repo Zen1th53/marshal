@@ -76,7 +76,7 @@ Marshal keeps one record of who may choose the value of each setting. The record
 
 Only you can change your safety limits, checks, work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why. Worker commands and the worker test command cannot be given a system package manager or a way of becoming root (`sudo`, `doas`, `su`, `pkexec`, `run0`). A command you saved earlier stays, but a build refuses a saved one that would become root.
 
-**What Marshal would choose.** Settings and `marshal doctor --verbose` can add one line to a setting: what Marshal would choose and why. Nothing is applied. They also say which values are pinned as yours, for example `pinned: you set this value`, and name a settings file that was changed outside Marshal. In the Web Console, with [Advanced](console.md#advanced) on, **Settings** has **Pin this value** for the settings that Marshal may choose, and marks a value that was changed outside Marshal; set it again to confirm it. There is no way yet to release a pinned value.
+**What Marshal would choose.** Settings and `marshal doctor --verbose` can add one line to a setting: what Marshal would choose and why. Nothing is applied. They also say which values are pinned as yours, for example `pinned: you set this value`, and name a settings file that was changed outside Marshal. In the Web Console, with [Advanced](console.md#advanced) on, **Settings** has **Pin this value** for the settings that Marshal may choose (in the terminal, `/marshal settings <key> pin`; a model and its effort are pinned together), and marks a value that was changed outside Marshal; set it again to confirm it. There is no way yet to release a pinned value.
 
 In the governed edition, a setting that its table below shows as locked is fixed too.
 
@@ -180,7 +180,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 Notes that apply to both tables:
 
-- The Marshal chat's rights are a fixed rule, not a setting: in Auto (and in the governed edition) the chat is read-only and changes no project files; in the default edition's Manual work mode it starts like the provider's own CLI.
+- The Marshal chat's rights are a fixed rule, not a setting: in Auto the chat is read-only and changes no project files; in the governed edition its questions before it uses a tool come to you as cards, and it does what you allow, a change to a project file too; in the default edition's Manual work mode it starts like the provider's own CLI.
 - The independent final model check is not a setting. The review policy always reads it as required.
 - Older projects may still hold stored `execution-rights`, `ultra-concurrency` and `final-model` values. They are ignored when settings load: they change nothing and never stop a project from opening or running.
 - `acceptance-mode` defaults to `marshal` in the default edition and to `marshal-then-user` in the governed edition.
@@ -355,7 +355,9 @@ conversation. More is under [Marshal chat](board-and-keys.md#marshal-chat).
 A background Marshal that a terminal started ends by itself about five minutes
 after its work is done, nothing waits for your answer, and every window and
 browser tab of the project is closed; one you start with `marshal serve` runs
-until you stop it. All terminals of a project use the same one. From 1.1.0 on, an
+until you stop it. A plan that you neither approved nor dropped and a message
+that still waits in a conversation count as work to do, so they keep it running
+too. All terminals of a project use the same one. From 1.1.0 on, an
 older Marshal does not join a newer one: it names both versions and leaves the
 running one alone. 1.0.8 and earlier do not notice a newer one. If the running one does not answer,
 Marshal says so, leaves it running and starts no second one.

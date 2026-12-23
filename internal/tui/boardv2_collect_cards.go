@@ -56,6 +56,9 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 			}
 		}
 	}
+	w.launch.mu.Lock()
+	b.Home.ChangedCoreCopy = w.launch.coreCopy
+	w.launch.mu.Unlock()
 }
 
 func applyFromYou(in flowIn, b *vm.Board) {
@@ -132,11 +135,9 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 		in.panel != nil && turn.runID == in.panel.RunID && in.run.Pause != nil && turn.task == in.run.Pause.TaskID {
 		h.TurnAside = false
 		h.MergeResolvesPause = turn.step == "merge"
-		// manualInboxAsks adds a separate advisory unless the turn
-		// already carries it. A skipped test reported by a successful
-		// command has no separate row in manualCheckFailedTasks.
-		if h.MergeResolvesPause && turn.checkFailed == "" {
-			h.MergeCheckAdvisory = slices.ContainsFunc(manualCheckFailedTasks(in.run), func(task marshal.Task) bool {
+		// The check of the merge's own task can have a second inbox row.
+		if h.MergeResolvesPause {
+			h.MergeCheckAdvisory = slices.ContainsFunc(manualCheckRows(in.run, turn), func(task marshal.Task) bool {
 				state, _ := task.CheckStatus()
 				return task.PlanTaskID == turn.task && state == marshal.OwnerCheckNotRun
 			})

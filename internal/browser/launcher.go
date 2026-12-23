@@ -20,9 +20,11 @@ import (
 // browser's history and saved window positions from growing with every open.
 var launcherPages = []string{"board.html", "board-2.html", "board-3.html", "board-4.html"}
 
-// launcherLifetime is how long a page waits for a browser that never loads it.
-// The Board removes the page earlier, when its link is redeemed. Tests shorten it.
-var launcherLifetime = time.Minute
+// launcherLifetime is how long a page waits for a browser that never loads it:
+// as long as its link works, since a browser that first asks which profile to
+// use, or shows its first-run questions, loads it only after the answer. The
+// Board removes the page earlier, when its link is redeemed. Tests shorten it.
+var launcherLifetime = 5 * time.Minute
 
 const maxLauncherBytes = 16 << 10
 

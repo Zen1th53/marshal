@@ -159,11 +159,28 @@ export function mountConsoleSettingsAdapter(root, host) {
     host.forget?.(body);
   }
 
+  function settingName(body) {
+    const key = body.payload?.key, row = rowOf(key);
+    return key === dotsKey ? "Backdrop" : row && host.settingMeta?.(row)?.label || key;
+  }
+
+  // check reads the settings again and returns the value a row has now.
+  async function check(key) {
+    await host.refresh();
+    return rowOf(key)?.value;
+  }
+
   // An earlier change with an unknown outcome is answered before a new one,
   // also when it was sent before this visit to Settings.
   async function checkUnresolved() {
     const body = unresolved || host.saved?.();
     if (!body) return;
+    if (host.interrupted && body.target?.kind === "setting" && body.projectId !== frame?.settingsActions?.projectId) {
+      // Only its own project can answer. The page keeps it for the next visit there.
+      host.interrupted(body, {status: "interrupted", result: "It is not known whether the change of " + settingName(body) + " was made."});
+      settle(body);
+      return;
+    }
     let receipt;
     try { receipt = await host.receipt(body); } catch { throw new Error(unknownOutcome); }
     if (waiting(receipt)) throw new Error(message(receipt));
@@ -171,6 +188,7 @@ export function mountConsoleSettingsAdapter(root, host) {
       // The classic page offers to repeat or check it; it is not ours to drop.
       throw new Error("An earlier action has no outcome yet. Open All settings to finish it.");
     }
+    if (receipt?.status === "interrupted") host.interrupted?.(body, receipt);
     settle(body);
     if (!receipt) return; // This project's server never took it.
     if (!disposed) await host.refresh();
@@ -251,6 +269,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     host.remember?.(body);
     unresolved = body;
     const receipt = await follow(body, await commit(body, fresh.token));
+    if (receipt.status === "interrupted") host.interrupted?.(body, receipt);
     settle(body);
     if (receipt.status === "refused" && unexplained.has(receipt.code)) {
       return {...receipt, result: await explain(key, value, base) || message(receipt)};
@@ -294,7 +313,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     editStatus: host.editStatus,
     evidence: host.evidence,
     claudeLimitsKey: host.claudeLimitsKey,
-    submit
+    submit, check
   });
 
   return {

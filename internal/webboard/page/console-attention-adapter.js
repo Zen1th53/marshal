@@ -7,6 +7,7 @@
 //     refresh,         // refresh: reads the next frame; the shell passes it to update
 //     evGet,           // the authenticated GET (resolves {ok, code, d})
 //     cardButtons,     // the paused card's buttons
+//     compose,         // optional: puts the owner in the message box, true when it is there
 //     newWorkRequest, previewSetting, settingReceipt,  // the command flow
 //     message, failure,  // optional: the Board's current progress and failure lines
 //     recovery         // optional: the text of the Board's question about an
@@ -208,7 +209,13 @@ export function mountConsoleAttention(slot, board) {
       if (!await ask(stop ? "Stop at the safety limit?" : button.label + "?")) return null;
       extra.confirmed = true;
     }
-    return request(shown, op, "", extra);
+    const result = await request(shown, op, "", extra);
+    // These pauses go on with the owner's words, so the message box is next.
+    const {kind, amendedPlanReady} = shown.paused;
+    if (op !== "pause/continue" || !["done", "started"].includes(result.status) || amendedPlanReady ||
+        (kind !== "new_plan" && kind !== "plan_check_fix") || !board.compose?.()) return result;
+    return {...result, text: kind === "plan_check_fix" ? "Describe the check correction in the message box and send it." :
+      "Write what to change in the message box and send it."};
   }
   function ask(question) {
     origin = doc.activeElement; // Not every browser focuses a clicked button.
@@ -291,6 +298,7 @@ export function mountConsoleAttention(slot, board) {
       return;
     }
     p.sent = p.refocus = true;
+    view.sent();
   }
   // follow reads what the controller did with the previewed command.
   function follow() {

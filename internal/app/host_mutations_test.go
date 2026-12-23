@@ -135,7 +135,7 @@ func TestExecutionHostChatDecisionAuthorityReplayAndRevocation(t *testing.T) {
 			t.Fatalf("answer: %+v %v", receipt, err)
 		}
 	}
-	if len(tr.asks) != 1 || tr.asks[0].ID != op.AskID || string(tr.asks[0].Input) != op.Input || tr.answers[0] != (chattransport.Decision{Allow: true, Message: "reviewed"}) {
+	if len(tr.asks) != 1 || tr.asks[0].ID != op.AskID || string(tr.asks[0].Input) != op.Input || !tr.answers[0].Allow || tr.answers[0].Message != "reviewed" {
 		t.Fatalf("answer binding lost: %+v %+v", tr.asks, tr.answers)
 	}
 	op.Allow = false

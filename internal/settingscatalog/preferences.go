@@ -168,7 +168,14 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 	if key == ReadClaudeLimitsKey && actor != "owner" {
 		return p, fmt.Errorf("%s is the owner's choice: /marshal settings %s on|off", key, key)
 	}
-	if key == ConsolePreferenceKey {
+	if key == ConsolePreferenceKey && value == ConsolePreferenceReset {
+		if _, err := ConsolePreferenceFor(current); err != nil {
+			if err := keepDamagedConsole(path, current); err != nil {
+				return p, err
+			}
+		}
+		value = def
+	} else if key == ConsolePreferenceKey {
 		if _, err := ConsolePreferenceFor(current); err != nil {
 			return p, err
 		}
@@ -191,7 +198,7 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 		}
 	} else if key == "display-theme" {
 		if value != "default" && value != "no-color" && value != "monochrome" && value != "high-contrast" && value != "light" {
-			return p, fmt.Errorf("invalid display theme")
+			return p, fmt.Errorf("display-theme needs default|light|monochrome|high-contrast|no-color")
 		}
 	} else if def == "on" || def == "off" {
 		if value != "on" && value != "off" {

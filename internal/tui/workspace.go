@@ -165,9 +165,11 @@ type Workspace struct {
 	paletteStop paletteStop
 	// quitAsk is the open quit question (quit_ask.go) and quitAskHold what
 	// it was opened for; guarded by mu.
-	quitAsk               quitAskKind
-	quitAskHold           quitHold
-	quitArm               keyArm
+	quitAsk     quitAskKind
+	quitAskHold quitHold
+	quitArm     keyArm
+	// otherTerminals asks the host how many more are open (client_presence.go).
+	otherTerminals        atomic.Pointer[func(context.Context) int]
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -277,6 +279,7 @@ type Workspace struct {
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes              boardNotes
+	chatFeed           chatFeedWriter
 	credentialActivity atomic.Pointer[credentialActivitySnapshot]
 	// gates is the owner gates the Board's inbox shows (board_gates.go);
 	// gateContractSource replaces the store's pending contract in tests.
@@ -683,6 +686,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		},
 	}
 	ws.live.byID = make(map[string]*runningWorker)
+	ws.workers.crashed = ws.terminal.handBack
 	ws.completer.ctx.InstallableSkills = ws.readInstallableSkills
 	ws.cmd = NewCommandHandler(ws)
 	// The palette ranks by the Board's focus and selection as it opens, and
@@ -1322,8 +1326,8 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			return false
 		}
 		// Only with nothing left to unwind does Ctrl+C stop the running
-		// command (a Manual build, review or merge among them), and it
-		// always says so.
+		// command, and it always says so. The Manual step of a task runs
+		// beside the commands; Stop (Ctrl+X) ends it.
 		if w.commandBusy.Load() {
 			dropped := w.clearCommandQueue()
 			w.cancelCommandFor(errOwnerCancelled)
@@ -1727,7 +1731,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 					w.recordCommandResult(strings.TrimSpace(cmd), reply, err)
 				}
 			} else {
-				w.sayToMarshal(ctx, cmd)
+				w.sayFromLine(ctx, cmd)
 			}
 			w.renderFullView()
 			return false

@@ -688,8 +688,8 @@ func TestHomePausedYesWaitsForEnter(t *testing.T) {
 	}
 }
 
-// A deliberate retry on a focused card runs once. Neither typed text
-// nor the Enter ending a paste can answer it.
+// The card's own key, then Enter, runs a focused card once. Neither typed text
+// nor an Enter after it can answer it.
 func TestPausedCardEnterAfterTyping(t *testing.T) {
 	ran := dvStopRecorder(t)
 	w, _ := dvPausedWorkspace(t)
@@ -704,9 +704,15 @@ func TestPausedCardEnterAfterTyping(t *testing.T) {
 	if len(*ran) != 0 {
 		t.Fatalf("text answered the card: %q", *ran)
 	}
+	// However late, an Enter alone may still be the end of that text.
+	typeOnBoard(w, clock, "\n", 2*time.Second)
+	if len(*ran) != 0 {
+		t.Fatalf("Enter after typed text ran %q", *ran)
+	}
+	typeOnBoard(w, clock, "y", 2*time.Second)
 	typeOnBoard(w, clock, "\n", 2*time.Second)
 	if !slices.Equal(*ran, []string{"/marshal reassign T06 claude", "/marshal reassign T09 claude", "continue"}) {
-		t.Fatalf("deliberate Enter ran %q", *ran)
+		t.Fatalf("the card's key and Enter ran %q", *ran)
 	}
 }
 

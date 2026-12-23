@@ -57,7 +57,9 @@ function goalLine(plan) {
 function recent(frame) {
   const lines = [];
   for (const event of frame.activity || []) {
-    const text = [event.text, event.detail].filter(Boolean).join(" · ").trim();
+    // A long detail is the rest of a long line; the logs show it.
+    const detail = /[\r\n]|^.{141}/.test(event.detail || "") ? "" : event.detail;
+    const text = [event.text, detail].filter(Boolean).join(" · ").trim();
     if (!text || text.length > 140 || /[\r\n]|Told the Marshal:|\.marshal\/|\/\/|token\s*=|localhost|127\.0\.0\.1/i.test(text)) continue;
     if (!lines.includes(text)) lines.push(text);
     if (lines.length === 3) break;

@@ -47,6 +47,10 @@ type providerHealthEntry struct {
 // not to one run or runtime.
 var providerHealth = &ProviderHealth{entries: map[string]providerHealthEntry{}}
 
+// providerReadEmpty is the reason of a cooldown that Marshal took from a reading
+// of the limits. A limit that the provider reported itself has another one.
+const providerReadEmpty = "no provider limit left"
+
 // providerFallbackOrder is the one default fallback order for every role.
 var providerFallbackOrder = marshal.DefaultProviderOrder()
 

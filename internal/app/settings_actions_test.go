@@ -167,7 +167,12 @@ func TestUndoRestoresTheExactEarlierValue(t *testing.T) {
 	type undo struct {
 		key, earlier, automatic string // no earlier value: never chosen
 	}
+	builtin, _ := marshal.DefaultSettings().WorkerDefault("codex")
 	cases := []undo{
+		{"codex-worker-model", "", "synthetic-model"},
+		{"codex-worker-model", builtin, "synthetic-model"},
+		{"opencode-worker-model", "", "synthetic/model"},
+		{"opencode-worker-model", "none", "synthetic/model"},
 		{"review-provider", "", "codex"},
 		{"review-provider", "any", "codex"},
 		{"review-provider", "claude", "codex"},
@@ -226,12 +231,7 @@ func TestUndoRestoresTheExactEarlierValue(t *testing.T) {
 
 // A saved form that the history does not show is not guessed.
 func TestUndoRefusesWhatItCannotRestore(t *testing.T) {
-	builtin, _ := marshal.DefaultSettings().WorkerDefault("codex")
 	for name, c := range map[string]struct{ key, earlier, automatic string }{
-		"built-in, never chosen":     {"codex-worker-model", "", "synthetic-model"},
-		"built-in, chosen by name":   {"codex-worker-model", builtin, "synthetic-model"},
-		"no built-in, never chosen":  {"opencode-worker-model", "", "synthetic/model"},
-		"no built-in, left to it":    {"opencode-worker-model", "none", "synthetic/model"},
 		"the Marshal's own provider": {settingscatalog.MarshalModelKey, "", "synthetic-model"},
 	} {
 		t.Run(name, func(t *testing.T) {
@@ -249,6 +249,21 @@ func TestUndoRefusesWhatItCannotRestore(t *testing.T) {
 				t.Errorf("%+v, before %+v", after, before)
 			}
 		})
+	}
+}
+
+// An earlier version did not record how a worker model was saved.
+func TestUndoDoesNotGuessFromAnEarlierHistory(t *testing.T) {
+	now, err := settingscatalog.Apply(marshal.DefaultSettings(), "codex-worker-model", "synthetic-model")
+	if err != nil {
+		t.Fatal(err)
+	}
+	builtin, _ := marshal.DefaultSettings().WorkerDefault("codex")
+	for _, saved := range []string{"", settingscatalog.OldSavedDefault} {
+		_, err := settingsBefore(now, store.SettingChange{Key: "codex-worker-model", Old: builtin, New: "synthetic-model", OldSaved: saved})
+		if (err == nil) != (saved != "") {
+			t.Errorf("old saved %q: %v", saved, err)
+		}
 	}
 }
 

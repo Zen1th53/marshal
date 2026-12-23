@@ -34,6 +34,9 @@ const (
 var (
 	workerOutputGroup   = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	workerOutputAttempt = regexp.MustCompile(`^[0-9]{6,}-[0-9]+-[A-Za-z0-9_-]+$`)
+	// asideFolder is a task folder whose checkout was cut off and that was
+	// moved aside before any worker had it: see internal/worktree.
+	asideFolder = regexp.MustCompile(`^TASK-.+\.interrupted-[0-9]+$`)
 )
 
 // ErrWorkerRecordsChanged means the records are no longer the ones the owner
@@ -45,6 +48,8 @@ var ErrWorkerRecordsChanged = errors.New("the old worker records changed meanwhi
 type OldWorkerRecords struct {
 	// RunID is empty for records that belong to no task of a known run.
 	RunID string
+	// Title is the first line of that run's goal, "" when it has none.
+	Title string
 	// Workers counts the launches, Bytes what removing the entry frees.
 	Workers int
 	Bytes   int64
@@ -80,13 +85,19 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 
 	keep := map[string]bool{}
 	taskRun := map[string]string{}
-	open := damaged != nil // an unreadable record may name a worker that runs
+	open := false
 	for id, run := range runs {
 		if run.Value.State != marshal.Closed || run.Value.Operation != nil {
 			keep[id], open = true, true
 		}
 		for _, task := range run.Value.Tasks {
 			taskRun[workerOutputName(id, task.PlanTaskID)] = id
+		}
+	}
+	recorded := map[string]time.Time{}
+	for _, f := range found {
+		if f.attempt != "" {
+			recorded[f.attempt] = f.at
 		}
 	}
 	readable := map[string]bool{}
@@ -106,7 +117,7 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 			taskRun[workerOutputName(w.RunID, w.TaskID)] = w.RunID
 			attemptRun[w.AttemptID] = w.RunID
 		}
-		if !workerEnded(w) {
+		if !workerEnded(w) && !computerStartedAfter(recorded[w.AttemptID]) {
 			if known {
 				keep[w.RunID] = true
 			} else {
@@ -114,14 +125,35 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 			}
 		}
 	}
+	// A damaged record may name a worker that runs, until the computer was
+	// started again. It is then a record of no known run.
+	unreadable := 0
+	for id, at := range recorded {
+		if !readable[id] {
+			unreadable++
+			open = open || !computerStartedAfter(at)
+		}
+	}
+	// What else cannot be read, such as a record of an earlier version, may name
+	// a worker that runs too.
+	if all, ok := damaged.(interface{ Unwrap() []error }); ok && len(all.Unwrap()) > unreadable {
+		open = true
+	}
 
 	entries := map[string]*OldWorkerRecords{}
 	for _, f := range found {
 		run := attemptRun[f.attempt]
-		if f.group != "" {
+		if f.aside {
+			run = ""
+			for id := range runs {
+				// The name does not say where the run's part ends, so a run
+				// that must keep its files decides.
+				if strings.HasPrefix(filepath.Base(f.path), worktreeTaskID(id, "")) && !keep[run] && (keep[id] || len(id) > len(run)) {
+					run = id
+				}
+			}
+		} else if f.group != "" {
 			run = taskRun[f.group]
-		} else if !readable[f.attempt] {
-			continue
 		}
 		if keep[run] || run == "" && open {
 			continue
@@ -129,11 +161,13 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 		e := entries[run]
 		if e == nil {
 			e = &OldWorkerRecords{RunID: run}
+			goal, _, _ := strings.Cut(strings.TrimSpace(runs[run].Value.GoalBinding), "\n")
+			e.Title = strings.TrimSpace(goal)
 			entries[run] = e
 		}
 		e.paths = append(e.paths, f.path)
 		e.Bytes += f.bytes
-		if f.group != "" {
+		if f.group != "" || f.aside {
 			e.Workers++
 		}
 		if f.at.After(e.Last) {
@@ -204,9 +238,9 @@ func removeWorkerRecord(root, rel string) error {
 	if err := os.RemoveAll(path); err != nil {
 		return err
 	}
-	if group := filepath.Dir(path); filepath.Base(group) != workerAttemptsDir {
+	if strings.HasPrefix(rel, workerOutputDir+string(filepath.Separator)) {
 		// Fails while the task has other attempts, which then stay.
-		_ = os.Remove(group)
+		_ = os.Remove(filepath.Dir(path))
 	}
 	return nil
 }
@@ -225,10 +259,17 @@ func workerEnded(w NativeAgentRecord) bool {
 	return err == nil && !alive
 }
 
+// computerStartedAfter reports that the first program of this computer, or of
+// this container, is younger than a record of that time: no worker it names runs.
+func computerStartedAfter(at time.Time) bool {
+	return !at.IsZero() && processgroup.StartedAfter(1, at)
+}
+
 type workerRecordFile struct {
 	path    string // inside the state folder
 	group   string // of saved output
 	attempt string // of an attempt record
+	aside   bool   // a checkout that was cut off and moved aside
 	bytes   int64
 	at      time.Time
 }
@@ -263,6 +304,37 @@ func findWorkerRecords(root string) ([]workerRecordFile, error) {
 		}
 		found = append(found, workerRecordFile{path: filepath.Join(workerAttemptsDir, entry.Name()), attempt: id, bytes: info.Size(), at: info.ModTime()})
 	}
+	measure := func(f *workerRecordFile) error {
+		return filepath.WalkDir(statepath.Path(root, f.path), func(_ string, entry fs.DirEntry, err error) error {
+			if err != nil || entry.IsDir() {
+				return err
+			}
+			info, err := entry.Info()
+			if err == nil {
+				f.bytes += info.Size()
+			}
+			return err
+		})
+	}
+	for _, dir := range []string{"worktrees", "branches"} {
+		folders, err := read(dir)
+		if err != nil {
+			return nil, err
+		}
+		for _, folder := range folders {
+			if !folder.IsDir() || !asideFolder.MatchString(folder.Name()) {
+				continue
+			}
+			f := workerRecordFile{path: filepath.Join(dir, folder.Name()), aside: true}
+			if info, err := folder.Info(); err == nil {
+				f.at = info.ModTime()
+			}
+			if err := measure(&f); err != nil {
+				return nil, err
+			}
+			found = append(found, f)
+		}
+	}
 	groups, err := read(workerOutputDir)
 	if err != nil {
 		return nil, err
@@ -283,16 +355,7 @@ func findWorkerRecords(root string) ([]workerRecordFile, error) {
 			if info, err := attempt.Info(); err == nil {
 				f.at = info.ModTime()
 			}
-			if err := filepath.WalkDir(statepath.Path(root, f.path), func(_ string, entry fs.DirEntry, err error) error {
-				if err != nil || entry.IsDir() {
-					return err
-				}
-				info, err := entry.Info()
-				if err == nil {
-					f.bytes += info.Size()
-				}
-				return err
-			}); err != nil {
+			if err := measure(&f); err != nil {
 				return nil, err
 			}
 			found = append(found, f)

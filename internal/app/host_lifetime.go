@@ -74,6 +74,8 @@ type hostLifetime struct {
 
 	mu    sync.Mutex
 	phase HostPhase
+	// ordered says that somebody asked this host to end. It does not serve again.
+	ordered bool
 	// awake counts the time in which this computer was not asleep, as far as
 	// the host saw it. Leases and the idle time are measured with it.
 	awake    time.Duration
@@ -136,6 +138,9 @@ func (h *ExecutionHost) Drain() error {
 	if l == nil {
 		return fmt.Errorf("%w: this host ends with its terminal", model.ErrUnavailable)
 	}
+	l.mu.Lock()
+	l.ordered = true
+	l.mu.Unlock()
 	l.enter(HostDraining)
 	return nil
 }
@@ -158,7 +163,7 @@ func (l *hostLifetime) count(n int) {
 	l.mu.Unlock()
 }
 
-// enter moves the phase forward and announces it. It never moves back.
+// enter moves the phase forward and announces it. Only leaveIdle moves it back.
 func (l *hostLifetime) enter(phase HostPhase) {
 	l.mu.Lock()
 	changed := l.phase != phase && l.phase != HostLeaving
@@ -239,11 +244,27 @@ func (l *hostLifetime) look(ctx context.Context) bool {
 	l.mu.Unlock()
 	// Announced first: whoever still listens knows that this is no crash.
 	l.host.hub.Publish(HostLifetimeActivity, 0)
-	if !l.finished(ctx) {
-		return false
+	return l.leaveIdle(l.finished(ctx))
+}
+
+// leaveIdle ends an idle host, unless somebody came or work began after it had
+// begun to end: then it serves again. Only an order to end stands.
+func (l *hostLifetime) leaveIdle(finished bool) bool {
+	l.mu.Lock()
+	leaves := finished && (l.ordered || l.activity == l.seen)
+	serves := !leaves && !l.ordered
+	switch {
+	case leaves:
+		l.phase = HostLeaving
+	case serves:
+		l.phase, l.idleFrom, l.seen = HostServing, l.awake, l.activity
 	}
-	l.enter(HostLeaving)
-	return true
+	l.mu.Unlock()
+	l.host.hub.Publish(HostLifetimeActivity, 0)
+	if serves {
+		l.sessions.wakeAll() // what was saved for the next host goes out here
+	}
+	return leaves
 }
 
 func (l *hostLifetime) staysFor(ctx context.Context) []string {
@@ -268,15 +289,15 @@ func (l *hostLifetime) finished(ctx context.Context) bool {
 	return !l.sessions.turnRunning()
 }
 
-func (l *hostLifetime) join(client control.Ref) (time.Time, error) {
+func (l *hostLifetime) join(client control.Ref) (control.ClientLease, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.phase == HostLeaving {
-		return time.Time{}, fmt.Errorf("%w: this Marshal host is ending; open the project again to start a new one", model.ErrUnavailable)
+		return control.ClientLease{}, fmt.Errorf("%w: this Marshal host is ending; open the project again to start a new one", model.ErrUnavailable)
 	}
 	l.clients[client] = l.awake + hostClientLease
 	l.activity++
-	return l.now().Add(hostClientLease / 2), nil
+	return control.ClientLease{RenewBefore: l.now().Add(hostClientLease / 2), Others: len(l.clients) - 1}, nil
 }
 
 func (l *hostLifetime) leave(client control.Ref) {
@@ -455,11 +476,11 @@ func init() {
 		if l == nil {
 			return control.SessionReply{}, fmt.Errorf("%w: this host ends with its terminal", model.ErrUnavailable)
 		}
-		renew, err := l.join(op.Client)
+		lease, err := l.join(op.Client)
 		if err != nil {
 			return control.SessionReply{}, err
 		}
-		return control.SessionReply{Lease: &control.ClientLease{RenewBefore: renew}}, nil
+		return control.SessionReply{Lease: &lease}, nil
 	})
 	registerSessionOperation(func(_ context.Context, h *ExecutionHost, _ control.SessionCommand, op control.ClientLeft) (control.SessionReply, error) {
 		if l := hostLifetimeOf(h); l != nil {

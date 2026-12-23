@@ -72,12 +72,14 @@ type claudeGeneration struct {
 	reading  bool // a reading of the context is under way
 	facts    claudeFacts
 	limits   claudeLimits
+	said     string // the last line of the conversation that Claude also saves
 }
 
 // claudeAsk is a request that waits for the owner.
 type claudeAsk struct {
 	native    PermissionAsk // as the transport knows it; its ID is the tool call
 	turn      TurnID
+	own       bool // the conversation itself asks, and not a helper
 	question  bool // it wants answers
 	questions []Question
 }
@@ -99,11 +101,12 @@ func NewClaudeSession(o DriverOptions) *ClaudeSession {
 // version does. Adding to a turn is possible from the moment Claude has named a
 // message it took up, which it does at the start of a turn.
 func (d *ClaudeSession) Capabilities() Capabilities {
-	c := Capabilities{Interrupt: true, Permissions: true, Resume: true, Limits: true, Questions: true, Pictures: true}
+	c := Capabilities{Interrupt: true, Permissions: true, Resume: true, Fork: true, Limits: true, Questions: true, Pictures: true}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.cur != nil {
 		c.Questions = d.cur.facts.questions
+		c.Fork = !d.cur.claude.version.before(claudeCopies)
 	}
 	if g := d.cur; g != nil && !g.ended {
 		c.Interrupt = !g.facts.off[claudeInterrupt]
@@ -281,10 +284,6 @@ func (d *ClaudeSession) Send(ctx context.Context, t Turn, how Delivery) error {
 	return Refuse(err)
 }
 
-func (d *ClaudeSession) Fork(context.Context, SessionRef) (SessionRef, error) {
-	return SessionRef{}, Unsupported("claude", "copying a session")
-}
-
 // Decide answers a permission request. A question can only be turned down here;
 // it is allowed with its answers, see Answer.
 func (d *ClaudeSession) Decide(ctx context.Context, ask PermissionAsk, answer Decision) error {
@@ -296,7 +295,7 @@ func (d *ClaudeSession) Decide(ctx context.Context, ask PermissionAsk, answer De
 			return Decision{}, Refuse(fmt.Errorf("%w: it was allowed without an answer", ErrBadAnswer))
 		}
 		if answer.Allow {
-			answer.Message = "" // it is for a refusal, and answers travel in it
+			answer.Message, answer.Answers = "", nil // words are for a refusal, answers for Answer
 		}
 		return answer, nil
 	})
@@ -448,8 +447,9 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 			}
 		}
 		d.mu.Unlock()
-		if e.Kind == EventResult && stopped {
-			d.withdraw(g, func(a claudeAsk) bool { return a.turn == TurnID(e.TurnID) })
+		if e.Kind == EventResult && e.TurnID != "" {
+			// A helper can work on after the turn, and then it still waits.
+			d.withdraw(g, func(a claudeAsk) bool { return a.turn == TurnID(e.TurnID) && (stopped || a.own) })
 		}
 		d.emit(o)
 		switch e.Kind {
@@ -471,8 +471,13 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 				return true
 			}
 		}
-		if out.native != nil {
-			d.heed(g, out.native)
+		if n := out.native; n != nil {
+			if (n.Type == "assistant" || n.Type == "user") && n.Parent == "" && n.UUID != "" {
+				d.mu.Lock()
+				g.said = n.UUID
+				d.mu.Unlock()
+			}
+			d.heed(g, n)
 		}
 		return false
 	}
@@ -514,7 +519,7 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 // surface gives a request its own ID and puts it on the stream, unless the
 // process it came from is already gone or its turn was stopped.
 func (d *ClaudeSession) surface(g *claudeGeneration, native PermissionAsk, callSeen bool, parent string) {
-	a := claudeAsk{native: native, question: native.ToolName == claudeQuestionTool}
+	a := claudeAsk{native: native, own: callSeen && parent == "", question: native.ToolName == claudeQuestionTool}
 	ask := native
 	if a.question {
 		a.questions = claudeQuestions(native.Input)

@@ -9,10 +9,10 @@ import (
 	"testing"
 )
 
-// TestAuthPreflightNonTmuxBlocksLaunch proves the direct TTY takeover path runs
+// TestAuthPreflightBlocksLaunch proves the direct TTY takeover path runs
 // the provider-auth preflight before surrendering the terminal and refuses an
 // unsigned-in provider before its binary is launched.
-func TestAuthPreflightNonTmuxBlocksLaunch(t *testing.T) {
+func TestAuthPreflightBlocksLaunch(t *testing.T) {
 	sweepWorkEnvironment(t)
 	installDialectDoubles(t)
 	_, ws, ctx := acceptanceWorkspace(t)

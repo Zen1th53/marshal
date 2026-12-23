@@ -934,6 +934,9 @@ type Event struct {
 	Tone   string `json:"tone"`
 	Count  int    `json:"count"`
 	Last   string `json:"last"`
+	ID     string `json:"id,omitempty"`
+	Task   string `json:"task,omitempty"`
+	Branch string `json:"branch,omitempty"`
 }
 
 type Step struct {
@@ -1279,7 +1282,8 @@ func FromBoard(b vm.Board) Frame {
 		f.Workers = append(f.Workers, row)
 	}
 	for _, e := range b.Activity {
-		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: redaction.Private(e.Text), Detail: redaction.Private(e.Detail), Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last)})
+		f.Activity = append(f.Activity, Event{At: stamp(e.At), Kind: e.Kind, Text: redaction.Private(e.Text), Detail: redaction.Private(e.Detail), Tone: string(e.Tone), Count: e.Count, Last: stamp(e.Last),
+			ID: e.ID, Task: redaction.Private(e.Task), Branch: redaction.Private(e.Branch)})
 	}
 	for _, s := range b.Steps.Items {
 		f.Steps.Items = append(f.Steps.Items, Step{At: stamp(s.At), Kind: s.Kind, Text: redaction.Private(s.Text)})
