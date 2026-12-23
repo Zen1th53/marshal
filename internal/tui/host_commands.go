@@ -247,6 +247,11 @@ var errCardGone = plainSentence("The card changed since this window showed it. N
 // Board, and with the same handlers.
 func (w *Workspace) pressForClient(ctx context.Context, p hostCardPress) (text string, err error) {
 	defer w.publishHostBoardSoon()
+	if p.Kind == hostLookAgain {
+		w.findEngines()
+		recheckSignIns(w.runtime)
+		return "", nil
+	}
 	if p.Kind == pressPause && p.Choice == "pause/continue" {
 		return w.continuePauseForClient(ctx, p)
 	}

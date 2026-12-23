@@ -30,7 +30,11 @@ func (in v2MarshalIn) readiness() marshal.Readiness {
 		providers[name] = fact
 	}
 	policy := in.Probe.Settings.ReviewPolicy
-	return marshal.ComputeReadiness(planner, providers, policy)
+	r := marshal.ComputeReadiness(planner, providers, policy)
+	if r.Blocker == marshal.NoPlannerBlocker && in.PlannerWait != "" {
+		r.Blocker = in.PlannerWait
+	}
+	return r
 }
 
 func (w *Workspace) runReadiness(run marshal.Run) marshal.Readiness {
@@ -49,7 +53,7 @@ func (w *Workspace) executionReadiness() (marshal.Readiness, bool) {
 		return marshal.Readiness{}, false
 	}
 	r := in.readiness()
-	if r.SetupPending && !r.ProgramMissing {
+	if r.SetupPending && !r.ProgramMissing && !r.SignInNeeded {
 		// Marshal is choosing the planner itself: nothing to ask yet.
 		w.v2m.mu.Lock()
 		choosing := w.v2m.quietChoice

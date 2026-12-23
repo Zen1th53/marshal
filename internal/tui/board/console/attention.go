@@ -33,7 +33,9 @@ type AttentionItem struct {
 	Expires    time.Time
 	Files      []AttentionFile
 	// Where says how to answer what this card has no key for.
-	Where   string
+	Where string
+	// Urgent is a question that ends by itself soon: it comes to the front once.
+	Urgent  bool
 	request *model.InboxItem
 }
 
@@ -116,7 +118,7 @@ type Attention struct {
 	choice                    vm.Choice
 	input                     inbox.View
 	feedback                  string
-	sent                      map[AttentionID]bool
+	sent, raised              map[AttentionID]bool
 	controller                AttentionController
 	warning                   AttentionWarning
 }
@@ -188,6 +190,33 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		a.cancel()
 	}
 	a.keys = keys
+	a.raise()
+}
+
+// raise brings a question that ends by itself to the front the first time it
+// can, never over an answer the owner has begun.
+func (a *Attention) raise() {
+	for id := range a.raised {
+		if a.find(id) < 0 {
+			delete(a.raised, id)
+		}
+	}
+	if a.choice.ID != "" || a.current().Urgent && a.raised[a.current().ID()] {
+		return
+	}
+	for i, it := range a.items {
+		if !it.Urgent || a.raised[it.ID()] {
+			continue
+		}
+		if a.raised == nil {
+			a.raised = map[AttentionID]bool{}
+		}
+		a.raised[it.ID()] = true
+		if i != a.index {
+			a.selectItem(i)
+		}
+		return
+	}
 }
 
 // Reopen withdraws the "sent" mark of a card whose answer was refused later, so

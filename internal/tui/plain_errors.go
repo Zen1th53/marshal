@@ -122,6 +122,9 @@ func plainCommandError(line string, err error) (answer string) {
 		text, _, _ := strings.Cut(err.Error()[loc[0]:], "\n")
 		return strings.TrimSpace(text)
 	}
+	if unanswered := app.CredentialUseSentence(err); unanswered != "" {
+		return unanswered
+	}
 	if taken := app.OwnerConversationSentence(err.Error()); taken != "" {
 		return taken
 	}

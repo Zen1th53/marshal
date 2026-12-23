@@ -53,12 +53,20 @@ type v2MarshalState struct {
 	running  bool
 	// leadRevision prevents a probe from restoring a previous planner choice.
 	leadRevision uint64
+	// enginesRevision does the same for a look at PATH that the owner asked for.
+	enginesRevision uint64
 	// choosing is set while Marshal picks the planner after an engine was
 	// installed; quietChoice while that is the first try, before the owner is
 	// asked. plannersTried is the engines it last tried, and when.
 	choosing, quietChoice bool
 	plannersTried         []string
 	plannersTriedAt       time.Time
+	// triedByAsking is set when that try had to ask the owner for the use of a
+	// sign-in: the same engines are not tried again by themselves then.
+	// plannerFailed says then what stopped it, of the engine plannerAsked.
+	triedByAsking bool
+	plannerFailed string
+	plannerAsked  string
 	// signedOut is each provider a verify found not signed in, with the
 	// plain reason; a verify that succeeds clears it.
 	signedOut map[string]string
@@ -291,16 +299,63 @@ func (w *Workspace) noteSavedPlanner(root string) {
 	s.mu.Unlock()
 }
 
+func installedPlanners(installed func(string) bool) []string {
+	var found []string
+	for _, name := range v2ProviderOrder {
+		if providerspec.CanBeMarshal(name) && installed(name) {
+			found = append(found, name)
+		}
+	}
+	return found
+}
+
+// tryPlanners is plannerCandidates for the choice of the planner. A try that
+// had to ask the owner for the use of a sign-in counts, whatever its answer
+// and result: the same question does not come again until the owner looks
+// again, an engine is added or one passes its check.
+func (w *Workspace) tryPlanners(ctx context.Context) ([]pickerCand, []string) {
+	w.permissions.mu.Lock()
+	w.permissions.signInAsked = nil
+	w.permissions.mu.Unlock()
+	cands, waits := w.plannerCandidates(ctx)
+	w.permissions.mu.Lock()
+	asked := slices.Clone(w.permissions.signInAsked)
+	w.permissions.mu.Unlock()
+	failed, engine := "", ""
+	for _, c := range cands {
+		if c.failed != "" && slices.Contains(asked, c.provider) {
+			failed, engine = c.failed, c.provider
+			break
+		}
+	}
+	found := installedPlanners(func(name string) bool { _, err := v2ProbeParts.lookPath(name); return err == nil })
+	s := &w.v2m
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.plannerFailed, s.plannerAsked = failed, engine
+	if len(asked) > 0 {
+		s.plannersTried, s.plannersTriedAt, s.triedByAsking = found, time.Now(), true
+	}
+	return cands, waits
+}
+
+// plannerWait is what stopped the last try that asked the owner, with how to
+// try again: "" when nothing did.
+func (w *Workspace) plannerWait(again func(engine string) string) string {
+	s := &w.v2m
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.plannerFailed == "" {
+		return ""
+	}
+	return s.plannerFailed + ". " + again(s.plannerAsked) + " to try again."
+}
+
 // beginPlannerChoice reports, with s.mu held, whether the last look at PATH
 // found an engine that can plan while none is chosen. The same engines are
 // tried again only now and then: signing in often comes after installing.
 func (s *v2MarshalState) beginPlannerChoice() bool {
-	var found []string
-	for _, name := range v2ProviderOrder {
-		if s.probe.Installed[name] && providerspec.CanBeMarshal(name) {
-			found = append(found, name)
-		}
-	}
+	found := installedPlanners(func(name string) bool { return s.probe.Installed[name] })
 	if len(found) == 0 {
 		// The same engine installed again is a new chance.
 		s.plannersTried = nil
@@ -309,10 +364,10 @@ func (s *v2MarshalState) beginPlannerChoice() bool {
 		return false
 	}
 	again := slices.Equal(found, s.plannersTried)
-	if again && time.Since(s.plannersTriedAt) < plannerRetryEvery {
+	if again && (s.triedByAsking || time.Since(s.plannersTriedAt) < plannerRetryEvery) {
 		return false
 	}
-	s.plannersTried, s.plannersTriedAt = found, time.Now()
+	s.plannersTried, s.plannersTriedAt, s.triedByAsking, s.plannerFailed = found, time.Now(), false, ""
 	s.choosing, s.quietChoice = true, !again
 	return true
 }
@@ -385,7 +440,7 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 	}
 	s := &w.v2m
 	s.mu.Lock()
-	leadRevision := s.leadRevision
+	leadRevision, enginesRevision := s.leadRevision, s.enginesRevision
 	s.mu.Unlock()
 	p.Lead = parts.lead(in.Root)
 	p.Installed = map[string]bool{}
@@ -456,6 +511,9 @@ func (w *Workspace) refreshV2Marshal(ctx context.Context, in v2ProbeInput) {
 		s.key = in.Chat.Provider + "\x00" + in.Chat.History
 	} else {
 		p.Lead = s.probe.Lead
+	}
+	if s.enginesRevision != enginesRevision {
+		p.Installed = s.probe.Installed
 	}
 	if checkRepo {
 		s.repoRoot, s.repoAt = root, time.Now()

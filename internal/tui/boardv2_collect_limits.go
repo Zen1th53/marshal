@@ -61,6 +61,7 @@ func buildV2Limits(in v2MarshalIn) []vm.ProviderLimits {
 			}
 		}
 	}
+	nameOnlySeveral(out)
 	return out
 }
 

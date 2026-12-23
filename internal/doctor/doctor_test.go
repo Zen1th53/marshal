@@ -662,7 +662,7 @@ func TestDoctorPlannerNotChosenIsDegraded(t *testing.T) {
 	}
 	report := Check(t.Context(), repo.Path(), Options{Lookup: availableTools, Run: successfulProbe, Readiness: &r})
 	row := report.Check("execution.readiness")
-	if row == nil || row.Verdict != Degraded || !strings.Contains(row.Detail, "/provider use <name>") || report.Verdict != want {
+	if row == nil || row.Verdict != Degraded || !strings.Contains(row.Detail, "/marshal model <name>") || report.Verdict != want {
 		t.Fatalf("%+v", report)
 	}
 }
