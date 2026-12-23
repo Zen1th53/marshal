@@ -1126,6 +1126,7 @@ func (w *Workspace) routeChatAsk(ask chattransport.PermissionAsk) {
 		w.permissions.inbox = append(w.permissions.inbox, req)
 	}
 	w.permissions.mu.Unlock()
+	w.guard.allowed.due.Store(true) // what changed before the answer is not the call's
 	w.RecordActivity("Marshal permission request: " + req.Object)
 	w.requestRepaint()
 }
@@ -1466,12 +1467,16 @@ func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, i
 		model, _ = live.runs()
 	}
 	secrets := w.consoleThreadSecrets()
+	limit := w.followedThread().limitHead(time.Now())
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
 	// The title row above names the Marshal and, once it is known, the model.
 	header := chat.Header{Titled: true}
 	if state := w.chat.status; state != "live" {
 		header.State = state
+		if limit != "" && strings.HasPrefix(state, chatProviderError) {
+			header.State = limit
+		}
 	}
 	if model == "" {
 		header.Provider = w.chat.provider

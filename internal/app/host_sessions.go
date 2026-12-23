@@ -1529,6 +1529,7 @@ func (c *HostSession) see(seen chattransport.Observation) {
 		c.followLimit(seen)
 	}
 
+	c.turns.callsOver(seen)
 	c.closeStopped(seen)
 	c.save(func(ctx context.Context) error { return c.outbox.Observe(ctx, seen) })
 	var shown []SessionTranscriptRecord
@@ -1676,6 +1677,7 @@ func (c *HostSession) dropPictures() {
 // processEnded settles what ended with a provider process. why is what the
 // provider said last, or empty.
 func (c *HostSession) processEnded(generation uint64, why string) {
+	c.turns.endCalls(func(allowedCall) bool { return true })
 	settled := c.save(func(ctx context.Context) error { return c.outbox.Ended(ctx, generation) })
 	settled = c.interruptTurn(generation, "") && settled
 	c.dropQuestion(func(q *providerQuestion) bool { return !q.turnOver })
@@ -1805,6 +1807,9 @@ func (c *HostSession) Decide(ctx context.Context, answer HostAnswer) error {
 	delete(c.asks, answer.ID)
 	c.mu.Unlock()
 	defer c.publish()
+	if answer.Allow && len(questions) == 0 {
+		c.turns.allow(ask.Seen)
+	}
 	var err error
 	if len(questions) > 0 && answer.Allow {
 		err = chattransport.AnswerQuestions(c.ctx, c.driver, *ask.Seen.Ask, answer.Answers)

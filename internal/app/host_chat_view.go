@@ -29,6 +29,10 @@ type HostChatObserver struct {
 	// AskClosed is a permission request that no longer waits: it was answered,
 	// here or on another surface, or the provider took it back.
 	AskClosed func(chattransport.PermissionAsk)
+	// Allowed is a request that the owner allowed on any surface, told before the
+	// provider gets the answer. over is called when the call has ended. Like
+	// TurnBegins it goes on after Close.
+	Allowed func(chattransport.PermissionAsk) (over func())
 	// Unsent is a message the provider refused, or one of which nobody knows
 	// whether it arrived. Each state is told once.
 	Unsent func(hostlog.QueuedMessage)
@@ -66,6 +70,8 @@ type hostChatTurns struct {
 	seq    uint64
 	recent []hostChatTurn
 	views  map[*HostChat]struct{}
+	// allowed are the tool calls under way that the owner allowed.
+	allowed []allowedCall
 }
 
 type hostChatTurn struct {
