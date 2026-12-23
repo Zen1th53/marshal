@@ -9876,8 +9876,8 @@
     },
     {
       "path": "internal/cli/host_open_test.go",
-      "sha256": "983b733fe1094354c062d50853d721c35fbc2afa8ea251995334318418a67a5c",
-      "bytes": 7798
+      "sha256": "49388d83ed6cc3936464f8669c287913c99d1ddf86fa5df86667792c1192955b",
+      "bytes": 8175
     },
     {
       "path": "internal/cli/host_terminal.go",
@@ -9906,13 +9906,13 @@
     },
     {
       "path": "internal/cli/legacy_choice.go",
-      "sha256": "de0aeec8ae02cb800714567b0c85455fadd184ab79b395663bd537ccadfa5474",
-      "bytes": 6169
+      "sha256": "62dfb29839b4a186426d879e59d1281266bc03ae050853f564c613a4fdd73bb7",
+      "bytes": 6244
     },
     {
       "path": "internal/cli/legacy_choice_test.go",
-      "sha256": "451a2ddbf16b4e15af63e5447bb21e00127068b99c4e55e639b0aa496774176d",
-      "bytes": 6973
+      "sha256": "85603dcd14c850e435122f692287e832440115a85868e0a3d9da2380add79deb",
+      "bytes": 6996
     },
     {
       "path": "internal/cli/loopback_addr_test.go",
@@ -18986,8 +18986,8 @@
     },
     {
       "path": "internal/tui/board_home.go",
-      "sha256": "72d2d1571b6c910d74a51690dc3a4fbeb855779ed031d9c4bb5af1b014248fcb",
-      "bytes": 55522
+      "sha256": "462c7443c5bf38cf7d88a1fc7bcb1be87e21deac45fc97ba0710b171b2ab4f9e",
+      "bytes": 55723
     },
     {
       "path": "internal/tui/board_home_test.go",
@@ -20426,8 +20426,8 @@
     },
     {
       "path": "internal/tui/console_functions.go",
-      "sha256": "190a9a7077a56d489567da07ffec0b78dbd7bb6dbf6b71e6af7ad03211bdc8ff",
-      "bytes": 10965
+      "sha256": "b77e8620997096a535d51a4d2c0e08da62757c646dcc43ccd3312187b4c71825",
+      "bytes": 11949
     },
     {
       "path": "internal/tui/console_functions_test.go",
@@ -20556,8 +20556,8 @@
     },
     {
       "path": "internal/tui/console_status.go",
-      "sha256": "d23f365ab3fda8ccdd82588db91c1103c0dd060741cf541f07a7b3a820b9c669",
-      "bytes": 24356
+      "sha256": "4230be003f74b37ee6f67825bfe814cf58ec0cfe24f1241462e6308a144bbc42",
+      "bytes": 24558
     },
     {
       "path": "internal/tui/console_status_test.go",
@@ -20568,6 +20568,11 @@
       "path": "internal/tui/console_status_wire_test.go",
       "sha256": "d1b9cae2a3f6f5487db23218ed444b89d7feb074e44b74b79e97aa8fa9ff1b3b",
       "bytes": 2787
+    },
+    {
+      "path": "internal/tui/console_stop_key_test.go",
+      "sha256": "1c8f20149677cb06219312d3f44a2bcdbaea973166b720854f6a14f33f41fd71",
+      "bytes": 5752
     },
     {
       "path": "internal/tui/console_thread.go",

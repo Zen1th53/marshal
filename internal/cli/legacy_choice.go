@@ -104,7 +104,8 @@ func (c *command) askLegacyLeftover(centre legacycentre.Centre, in *bufio.Reader
 	}
 	fmt.Fprintln(c.stderr, "The saved conversation is not continued while it may be open there: two programs in one conversation would damage it.")
 	if !legacyInteractive(c) {
-		return legacyOpenNewConversation
+		fmt.Fprintln(c.stderr, "\nNothing was changed. To choose, run marshal in a terminal.")
+		return legacyLeave
 	}
 	fmt.Fprintln(c.stderr, "\n  1  Start a new conversation here.")
 	fmt.Fprintln(c.stderr, "  2  Not now. Close the old one first, then run marshal again.")

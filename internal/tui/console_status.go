@@ -654,22 +654,25 @@ const panelWaits = "Answer what waits on you first. It stays in sight until then
 
 // consolePanelSession is the Console whose panel keys are free.
 func (w *Workspace) consolePanelSession() *consoleStatus {
-	c := w.consoleKeysSession()
-	if c == nil || !c.panelsBeside() {
-		return nil
+	if c := w.consoleKeysSession(); c != nil && c.panelsBeside() {
+		return c
 	}
-	return c
+	return nil
 }
 
 // consoleKeysSession is the Console in KEYS, whatever waits on the owner.
 func (w *Workspace) consoleKeysSession() *consoleStatus {
-	c := w.homeConsoleStatus()
-	if c == nil || c != w.consoleMount || c.focus == nil || !c.focus.keys || !c.keys ||
-		c.editor.Open || c.attention.arm.armed ||
-		w.composing() || !w.consoleKeysFree() || !w.consoleBehindMenu() {
-		return nil
+	if c := w.homeConsoleStatus(); c != nil && w.consoleKeysHere(c) {
+		return c
 	}
-	return c
+	return nil
+}
+
+// consoleKeysHere reports whether single keys go to c now, whatever card waits.
+func (w *Workspace) consoleKeysHere(c *consoleStatus) bool {
+	return c == w.homeConsoleStatus() && c == w.consoleMount && c.focus != nil && c.focus.keys && c.keys &&
+		!c.editor.Open && !c.attention.arm.armed &&
+		!w.composing() && w.consoleKeysFree() && w.consoleBehindMenu()
 }
 
 func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool {

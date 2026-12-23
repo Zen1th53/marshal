@@ -46,8 +46,9 @@ const homeYesQuiet = 2 * time.Second
 // homeKeyRow is the key line: the keys centred, the dim "^K more"
 // right-aligned. "^X stop" shows only while workers build or review (the
 // rest re-centres). answers is the number of choices of a From-you card
-// that waits (0 for none): then Enter and n answer it. It is 3 for a pause and
-// 4 for a card under a box, which takes no key. The spacing narrows and then
+// that waits (0 for none): then Enter and n answer it. It is 3 for a pause,
+// 4 for a card under a box, which takes no key, and 5 for a card that takes w
+// itself. The spacing narrows and then
 // "^K more" goes before the keys are cut.
 func (v boardVisual) homeKeyRow(cols int, stopping bool, answers int) string {
 	enter := "⏎"
@@ -65,6 +66,8 @@ func (v boardVisual) homeKeyRow(cols int, stopping bool, answers int) string {
 		items = []item{{enter, "continue"}, {"w", "web"}, {"s", "say"}}
 	case 4:
 		items = []item{{"Esc", "show the card that waits"}, {"s", "say"}}
+	case 5:
+		items = []item{{enter, "chat"}, {"s", "say"}}
 	}
 	if stopping {
 		items = append(items, item{"^X", "stop"})
@@ -943,6 +946,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		actionRows := v.homeLines("", line, cols, "accent", rows)
 		cardEnd = actionRows[len(actionRows)-1]
 		cardAnswers = -1 // Enter stays the chat's key
+		if slices.ContainsFunc(d.Actions, func(k vm.Key) bool { return k.Key == "w" }) {
+			cardAnswers = 5
+		}
 		content = append(content, actionRows...)
 		content = append(content, v.homeLines("", d.ChangedNote, cols, "dim", rows+1)...)
 		for _, l := range d.Lines {

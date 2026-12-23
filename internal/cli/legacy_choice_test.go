@@ -49,7 +49,7 @@ func TestLegacyChoice(t *testing.T) {
 		{name: "held by something unknown", found: []legacycentre.Centre{held}, input: "2\ny\n", terminal: true, want: legacyLeave, says: []string{"Another Marshal"}},
 		{name: "old chat, new conversation", found: []legacycentre.Centre{chat}, input: "1\n", terminal: true, want: legacyOpenNewConversation, says: []string{"The chat (claude) of an older Marshal may still be running: process 4242", syntheticAttach}},
 		{name: "old chat, not now", found: []legacycentre.Centre{chat}, input: "2\n", terminal: true, want: legacyLeave},
-		{name: "old chat, no terminal", found: []legacycentre.Centre{chat}, want: legacyOpenNewConversation, says: []string{"not continued"}},
+		{name: "old chat, no terminal", found: []legacycentre.Centre{chat}, input: "1\n", want: legacyLeave, says: []string{"not continued", "Nothing was changed"}},
 		{name: "old worker only", found: []legacycentre.Centre{worker}, terminal: true, want: legacyOpen, says: []string{"A worker of an older Marshal is still running: process 4343"}},
 	} {
 		t.Run(test.name, func(t *testing.T) {
