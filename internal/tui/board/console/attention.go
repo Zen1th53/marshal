@@ -7,13 +7,14 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rivo/uniseg"
+
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
-	"github.com/rivo/uniseg"
 )
 
 // AttentionID travels back to the controller intact. Never display or log it.
@@ -114,6 +115,9 @@ type Attention struct {
 	// Aside leaves an open diff out of the card: the caller draws it with Diff.
 	// Render clears it when the card needs the room itself.
 	Aside bool
+	// ReasonRow is the one-based row of the tool refusal editor button
+	// in the last rendered card, or zero when hidden.
+	ReasonRow int
 
 	items                     []AttentionItem
 	index                     int
@@ -121,6 +125,7 @@ type Attention struct {
 	file, offset, page, limit int
 	painted                   []attentionOption
 	optionRow                 int
+	reworkRows                []ReworkRow
 	diffRows                  []threadRow
 	diffWidth                 int
 	diffNamed                 bool
@@ -319,9 +324,39 @@ func (a *Attention) Click(revision, key string) {
 	}
 }
 
+// ReviewButtons reports only the visible footer of a review recovery card.
+// Body text (including tool output) can never create a clickable answer.
+func (a *Attention) ReviewButtons(visit func(row, width int, answer AttentionAnswer)) {
+	if !a.shown || a.optionRow < 0 || len(a.painted) == 0 {
+		return
+	}
+	first := a.painted[0].choice
+	if !(first.ID == "manual.turn" && first.Value == "review" || first.ID == "pause.continue" && strings.HasPrefix(first.Value, "pause/")) {
+		return
+	}
+	for i, o := range a.painted {
+		tab := ""
+		if !a.keys {
+			tab = "tab "
+		}
+		key, label := o.words(tab)
+		visit(a.optionRow+i, uniseg.StringWidth(key+" "+label), AttentionAnswer{ID: a.Target(), Choice: o.choice})
+	}
+}
+
 // Offers reports whether the painted card shows key.
 func (a *Attention) Offers(key string) bool {
 	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.key == key })
+}
+
+// FocusReason moves a painted tool refusal into its editor. It never
+// submits an answer, even if the user clicks twice.
+func (a *Attention) FocusReason(revision string) bool {
+	if a.Target().Revision != revision || a.choice.ID != "" || !a.Offers("r") || a.current().request == nil || a.current().request.Kind != model.InboxTool {
+		return false
+	}
+	a.keys = true
+	return a.Handle(AttentionKey{Target: a.Target(), Key: "r"})
 }
 
 // PlannerCard asks which engine is the Marshal's; PlannerChoice is one of them.
@@ -402,7 +437,11 @@ func (a *Attention) options() []attentionOption {
 			}
 			switch {
 			case c.ID == "inbox.return":
-				ret = &attentionOption{key: "n", choice: c, action: 'r'}
+				if it.request.Kind == model.InboxTool {
+					o.key, o.action = "r", 'r'
+				} else {
+					ret = &attentionOption{key: "n", choice: c, action: 'r'}
+				}
 			case c.Value == "allow":
 				o.key, o.action = "y", 'a'
 			case c.Value == "deny":
@@ -410,7 +449,7 @@ func (a *Attention) options() []attentionOption {
 			}
 		case "old-workers.remove", "old-workers.keep", "old-workers.list",
 			"pause.keep", "worker-limit.retry", "worker-limit.move", "worker-limit.wait", "worker-limit.stop",
-			"limit-low.continue", "limit-low.wait", "finished.seen", PlannerChoice:
+			"limit-low.continue", "limit-low.wait", "finished.seen", PlannerChoice, "manual.turn", "pause.continue":
 			o.key = c.Key
 		case "card.choose":
 			switch {
@@ -425,7 +464,10 @@ func (a *Attention) options() []attentionOption {
 			case len(c.Key) == 1:
 				o.key = c.Key
 			}
-		case "requirements.confirm", "change.apply", "change.release", "delivery.show", "manual.turn", "pause.continue":
+		case "pause.rework":
+			o.key = c.Key
+			o.now = c.Key == "t" || c.Key == "d"
+		case "requirements.confirm", "change.apply", "change.release", "delivery.show":
 			o.key = "y"
 		case "change.keep":
 			o.key = "n"

@@ -423,3 +423,17 @@ func TestRecoveryChoiceClickBoundToVisibleCard(t *testing.T) {
 
 	}
 }
+
+func TestUnreviewedChoiceKeys(t *testing.T) {
+	for _, c := range []vm.Choice{{ID: "manual.turn", Key: "r", Value: "review", Label: "Review again"}, {ID: "manual.turn", Key: "m", Label: "Merge without a review"}, {ID: "manual.turn", Key: "n", Value: "return", Label: "Return"}, {ID: "pause.continue", Key: "1", Value: "pause/check-1", Label: "Check with Claude"}} {
+		h := newAttentionHarness()
+		h.show(AttentionItem{Card: vm.Decision{Kind: "manual", Revision: "review", Title: "Not reviewed", Choices: []vm.Choice{c}}})
+		if !h.Offers(c.Key) {
+			t.Fatal(c)
+		}
+		h.press(c.Key, "enter")
+		if len(h.answers) != 1 || h.answers[0].Choice != c {
+			t.Fatal(h.answers)
+		}
+	}
+}

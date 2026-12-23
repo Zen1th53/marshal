@@ -569,3 +569,29 @@ func (l *Decisions) Check(ctx context.Context, id string, now DecisionFacts) (De
 	}
 	return d, nil
 }
+
+// ProviderMessages returns the newest answered provider requests with words
+// after a journal position, in the order the owner answered them.
+func (l *Decisions) ProviderMessages(ctx context.Context, session, owner, choice string, after uint64, limit int) ([]Decision, error) {
+	rows, err := l.s.db.QueryContext(ctx, selectDecision+`
+WHERE session = ? AND owner = ? AND kind = 'provider' AND state = 'answered'
+AND choice = ? AND length(message) > 0 AND closed_seq > ?
+ORDER BY closed_seq DESC LIMIT ?`, session, owner, choice, after, limit)
+	if err != nil {
+		return nil, describe(err)
+	}
+	defer rows.Close()
+	var found []Decision
+	for rows.Next() {
+		d, err := l.s.scanDecision(rows)
+		if err != nil {
+			return nil, describe(err)
+		}
+		found = append(found, d)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, describe(err)
+	}
+	slices.Reverse(found)
+	return found, nil
+}
