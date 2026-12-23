@@ -684,7 +684,7 @@ function createConsoleProvider(composer, board, sent) {
   function paintModels(activeElement, focused) {
     makers.replaceChildren(...providers());
     models.replaceChildren(...choices("model"));
-    const reason = facts?.model?.current && facts.level?.options && !facts.level.options.length ? "This model has no thinking levels." : why("level"), failed = /not changed|did not take/.test(said.textContent) && said.textContent;
+    const reason = facts?.model?.current && facts.level?.options && !facts.level.options.length ? "This model has no thinking levels." : why("level"), failed = /not changed|did not take|is your Marshal now/.test(said.textContent) && said.textContent;
     const level = facts?.level, options = level?.options || [];
     const wanted = waiting?.kind === "level" ? waiting.option.id : setting?.kind === "level" ? setting.option : level?.current;
     // A model that is on its way shows its own kind at once, and its levels
@@ -810,12 +810,16 @@ function createConsoleProvider(composer, board, sent) {
     }
     // What is shown comes from the provider, never from the pick.
     mine.now = answer.current || "";
-    said.textContent = mine.now && mine.now !== option.id ? who() + " did not take it and uses " + mine.now + "." : "";
+    // The change of the engine is told in Marshal's own words.
+    said.textContent = mine.now === option.id || !mine.now && !mine.other ? "" :
+      mine.other ? answer.text || "" : who() + " did not take it and uses " + mine.now + ".";
     settle();
     draw();
   }
   function settle() {
     if (!setting || setting.now === undefined) return;
+    // The answer can come before the first facts of the new engine's conversation.
+    if (setting.other && (!facts || setting.other !== provider)) return;
     const c = facts?.[setting.kind];
     if (!facts || setting.generation !== facts.generation || !setting.now || c.current === setting.now) {
       setting = null;
@@ -1020,10 +1024,14 @@ function createConsoleProvider(composer, board, sent) {
       // which it was chosen stays for its thinking level.
       const chosen = conversation && now?.id && setting?.other && setting.other === now.facts?.provider;
       conversation = now?.id || "";
-      setting = waiting = place = unsure = left = null;
+      waiting = place = unsure = left = null;
       hinted = "";
       asked = 0;
-      said.textContent = "";
+      if (chosen) setting.conversation = conversation;
+      else {
+        setting = null;
+        said.textContent = "";
+      }
       shut();
       if (!chosen) close();
     }

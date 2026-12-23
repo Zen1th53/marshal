@@ -284,6 +284,23 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.equal(s.button("Model").disabled, false);
   assert.equal(s.posts.find(b => b.action === "model").conversation, "chat-1");
 
+  // A model of another engine: Marshal answers while the new conversation has
+  // said nothing yet. The window stays open and shows what Marshal said.
+  let answerEngine;
+  const v = setup(body => body.action === "here" ? {status: "done", place} : new Promise(resolve => { answerEngine = resolve; }));
+  const lists = {settings: {engines: {codex: {model: {options: [{id: "sol", name: "Sol"}]}}}}};
+  v.show(full(), lists); await settle();
+  v.button("Model").fire("click");
+  v.dialog.querySelector(".cp-makers").children.find(b => /Codex/.test(b.textContent)).fire("click");
+  v.key("ArrowDown"); v.key("Enter"); await settle();
+  assert.deepEqual([v.posts.at(-1).value, v.posts.at(-1).provider], ["sol", "codex"]);
+  v.show(null, {...lists, marshal: {provider: "codex"}}); await settle();
+  answerEngine({status: "done", current: "luna", text: "Codex is your Marshal now, but it does not offer Sol here."}); await settle();
+  v.show(null, {...lists, ...other({...full(), provider: "codex", generation: 9})}); await settle();
+  assert.equal(v.dialog.open, true, "the window stays for the thinking level");
+  assert.match(v.dialog.textContent, /does not offer Sol here/);
+  assert.doesNotMatch(v.text(), /setting…/);
+
   // The same for a picture: the message goes to neither conversation.
   const g = setup(() => ({status: "done", place}));
   g.show(full()); await settle();
