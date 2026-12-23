@@ -73,7 +73,8 @@ func endTurn(w *Workspace, tr *fakeChatTransport) {
 
 // Every sender, stopped by a crash while its message waits, before it is
 // written and after it is written: the next start never sends it again, and
-// the owner can still read what was not confirmed.
+// the owner can still read what was not confirmed. Only an answer that was
+// still waiting goes to the next Marshal, once and with its question.
 func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 	const text = "keep the current goal"
 	senders := map[string]struct {
@@ -124,9 +125,17 @@ func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 				if card := next.recoverOpenAsk(); card != nil {
 					next.answerAskBound(t.Context(), askAnswerBinding{Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision, Actor: "owner:tui"})
 				}
-				time.Sleep(3 * sayPoll)
-				if got := again.sentTurns(); len(got) != 0 {
-					t.Fatalf("sent again after the crash: %q", got)
+				if name == "answer" && stage == "waiting" {
+					chatWaitFor(t, "the saved answer to be given", func() bool { return len(again.sentTurns()) > 0 })
+					time.Sleep(3 * sayPoll)
+					if got := again.sentTurns(); len(got) != 1 || !strings.Contains(got[0], "What now?") || !strings.Contains(got[0], text) {
+						t.Fatalf("given after the crash: %q", got)
+					}
+				} else {
+					time.Sleep(3 * sayPoll)
+					if got := again.sentTurns(); len(got) != 0 {
+						t.Fatalf("sent again after the crash: %q", got)
+					}
 				}
 				want := 0
 				if stage == "after the write" {
