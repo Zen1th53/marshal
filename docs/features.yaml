@@ -263,7 +263,7 @@ features:
     editions: [default, governed]
     sources:
       - internal/app/host_owner_answers.go
-      - internal/chattransport/durable.go
+      - internal/app/host_session_outbox.go
       - internal/tui/board_ask.go
       - internal/tui/board_next_goal.go
       - internal/tui/boardv2_cards_owner.go
@@ -1140,8 +1140,8 @@ features:
       - internal/tui/native_chat.go
       - internal/chattransport/transport.go
       - internal/chattransport/claude.go
-      - internal/chattransport/codex.go
-      - internal/chattransport/durable.go
+      - internal/chattransport/codexrpc/session.go
+      - internal/chattransport/outbox.go
       - internal/tui/chat_paste_outbox.go
       - internal/tui/chat_binding.go
       - internal/tui/chat_startup.go
@@ -1157,12 +1157,12 @@ features:
       - internal/tui/chat_sentence.go
     tests:
       - internal/webboard.TestFrameMarshalSays
-      - internal/chattransport.TestVersionedFixtures
-      - internal/chattransport.TestDurableRetryAndRestart
-      - internal/chattransport.TestDurableCompletionDeduplicatesAcrossRestart
-      - internal/chattransport.TestCodexRuntimeQualificationAndResume
+      - internal/chattransport.TestVersionedFixture
+      - internal/chattransport.TestOutboxOfAnEarlierVersion
+      - internal/app.TestOutboxSendsOnceAndCompletes
+      - internal/chattransport/codexrpc.TestSessionConversation
       - internal/tui.TestChatPendingSurvivesClosedChat
-      - internal/tui.TestStructuredChatFailureRestoresOwnerInput
+      - internal/tui.TestOwnerReadsWhatBecameOfAMessage
       - internal/tui.TestNativeChatTurnConsumesAskFile
       - internal/tui.TestDrawnChatStartsAtLaunch
       - internal/tui.TestMarshalChatCrashLoop
@@ -4370,7 +4370,7 @@ features:
 
   - id: marshal-model
     status: unknown
-    name: Marshal chat provider and model selection (/marshal model, m picker; chosen automatically at first start, claude opus then codex gpt-6.2-sol, and not shown on the first-run screen)
+    name: Marshal chat provider and model selection (/marshal model, m picker; asked in the Console at first start when several engines are ready, taken and named when only one is)
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go

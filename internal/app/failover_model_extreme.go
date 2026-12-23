@@ -155,7 +155,7 @@ func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time
 				return modelLimited(provider, model, now)
 			}
 			if !modelLimited(provider, model, now) {
-				markModelLimited(provider, model, "no limit left for "+model, s.emptyUntil(provider, model, now))
+				markModelLimited(provider, model, "no limit left for "+model, now.Add(defaultCooldown))
 			}
 			return true
 		}
@@ -165,17 +165,6 @@ func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time
 	}
 	s.markKnownEmpty(provider, now)
 	return false
-}
-
-// emptyUntil is how long a limit read as empty keeps a provider or model out
-// of use: until the reset the reading names, at most defaultCooldown, when the
-// limits are read again.
-func (s *MarshalService) emptyUntil(provider, model string, now time.Time) time.Time {
-	until := now.Add(defaultCooldown)
-	if reset := s.runtime.reviewRoomError(provider, model).wait.ResetAt; reset.After(now) && reset.Before(until) {
-		return reset
-	}
-	return until
 }
 
 func (r *Runtime) askCodexSwitchForDispatch(provider, model string, now time.Time) {

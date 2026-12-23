@@ -399,6 +399,64 @@ func TestLaunchCrashWindowsNeverDuplicateWorker(t *testing.T) {
 	})
 }
 
+// The owner's Stop comes in the moment a worker starts: its process ran, but the
+// paused run gave it no task. Continue starts the task again. While the exit of
+// that process is not proved, none starts beside it.
+func TestTaskStoppedAsItsWorkerStartedStartsAgain(t *testing.T) {
+	f := newLaunchFixture(t)
+	f.worker.inner.Args = func(driver.Request) []string { return []string{"-c", "true"} } // no task, so no work
+	dispatch, err := f.s.Dispatch(t.Context(), "run", "a", "write")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if handled, err := f.s.parkPausedTask(t.Context(), "run", dispatch, ErrProcess05Paused); !handled || err != nil {
+		t.Fatalf("the task was not put back: %v, %v", handled, err)
+	}
+	run, _, err := f.s.load(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	key := run.Tasks[0].LaunchKey
+	rec, ok, err := f.journal.Load(key)
+	if err != nil || !ok || run.Tasks[0].State != marshal.Queued {
+		t.Fatalf("task %s, receipt %v, %v", run.Tasks[0].State, ok, err)
+	}
+	if _, err := f.s.Resume(t.Context(), "run"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.s.Dispatch(t.Context(), "run", "a", "write"); err == nil {
+		t.Fatal("a second worker started beside the first")
+	}
+	f.expectWorks(t, 1)
+
+	if err := f.host.Stop(rec.Process); err != nil {
+		t.Fatal(err)
+	}
+	if run, _, err = f.s.load(t.Context(), "run"); err != nil {
+		t.Fatal(err)
+	}
+	if run.State == marshal.AwaitingUser {
+		if _, err := f.s.Resume(t.Context(), "run"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	run, rev, err := f.s.load(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, _, err := f.s.reconcileWorkerSlots(t.Context(), "run", run, rev, false); err != nil {
+		t.Fatal(err)
+	}
+	again, err := f.s.Dispatch(t.Context(), "run", "a", "write")
+	if err != nil {
+		t.Fatalf("the task does not start again: %v", err)
+	}
+	if receipt, ok := again.Handle.LaunchReceipt(); !ok || receipt.Key == key {
+		t.Fatalf("the new worker has the key of the old one: %+v", receipt)
+	}
+	f.expectWorks(t, 2)
+}
+
 func TestStaleLaunchRecoveryRequiresProvenProcessExit(t *testing.T) {
 	f := newLaunchFixture(t)
 	f.s.AfterLifecycleEffect = func(kind, _ string) error {

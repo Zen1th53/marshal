@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
-	"github.com/Zen1th53/marshal/internal/chattransport"
 )
 
 type syntheticThreadHost struct{ *journalHost }
@@ -61,7 +60,7 @@ func TestConsoleThreadFindFromBoardType(t *testing.T) {
 	w.boardSettings.chooseWorkMode = false
 	w.boardSettings.workMode = "manual"
 	w.mu.Unlock()
-	w.consoleThreadCurrent().ownerTurn(chattransport.Turn{ID: "m", Owner: true, Text: "inspect files"})
+	consoleThreadSay(t, w.consoleMount.thread, "inspect files")
 	w.focusNativeChat(false)
 	w.openSay()
 	if !strings.Contains(mountedThreadFrame(w), "inspect files") {

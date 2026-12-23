@@ -606,6 +606,10 @@ func TestCommandSweepCrosscutDecisions(t *testing.T) {
 		t.Fatal("approved absent amendment")
 	}
 	stubRoleModels(t, w, "claude", "codex")
+	// Two engines are installed: the owner has chosen one.
+	if err := saveDefaultProvider(w.providerRoot(), "claude"); err != nil {
+		t.Fatal(err)
+	}
 	// The spelling guard applies to a single word; additional words are a goal.
 	out, err := w.cmd.Handle(ctx, "/marshal setings please")
 	if editionExtreme {

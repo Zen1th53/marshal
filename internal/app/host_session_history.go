@@ -502,8 +502,12 @@ func (s *HostSessions) fork(ctx context.Context, id, made string, before control
 		}
 	}
 	if err != nil {
-		if errors.Is(err, chattransport.ErrTurnBusy) {
+		switch {
+		case errors.Is(err, chattransport.ErrTurnBusy):
 			err = fmt.Errorf("%w: %w", model.ErrConflict, err)
+		case errors.Is(err, chattransport.ErrRefused):
+			// Otherwise a client takes the refusal for a lost answer and asks again.
+			err = fmt.Errorf("%w: %s", model.ErrUnavailable, strings.TrimPrefix(err.Error(), chattransport.ErrRefused.Error()+": "))
 		}
 		return c.outbox.maskError(err)
 	}
@@ -574,6 +578,9 @@ func cutBefore(shown []hostlog.TranscriptRecord, turn control.Ref) (kept []hostl
 		}
 		if p.Own {
 			return nil, "", fmt.Errorf("%w: Marshal carried out this order itself; go back to a message that the agent got", model.ErrInvalid)
+		}
+		if p.Notice {
+			return nil, "", fmt.Errorf("%w: Marshal itself asked the agent for this answer; go back to a message of yours", model.ErrInvalid)
 		}
 		if p.Carried {
 			return nil, "", fmt.Errorf("%w: this message was sent before this agent took over; go back in the earlier conversation of /sessions", model.ErrInvalid)

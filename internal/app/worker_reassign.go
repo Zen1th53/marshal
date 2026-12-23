@@ -126,7 +126,7 @@ func (r *Runtime) clearProviderLimit(provider string) {
 
 // providerLimitPattern recognises a provider's own quota or rate-limit
 // message in its output.
-var providerLimitPattern = regexp.MustCompile(`(?i)free messages|quota|rate[ -]?limit|usage limit|hit your [^.]*limit|limit reached|limit exceeded|too many requests|\b429\b|out of credits|insufficient credits|resets? at`)
+var providerLimitPattern = regexp.MustCompile(`(?i)free messages|quota|rate[ -]?limit|usage limit|limit reached|limit exceeded|too many requests|\b429\b|out of credits|insufficient credits|resets? at`)
 
 // providerLimitReason returns the provider's own quota or rate-limit line
 // from its output, bounded, or "" when it reported none. It lets a failed
@@ -418,7 +418,6 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 	var tried []string
 	var lastErr error
 	var failedProvider, failureReason string
-	var spentReviewers []string // the tried providers whose review ended at their limit
 	worker := marshal.WorkerProviderID(firstNonEmpty(handin.Provider, firstNonEmpty(handin.Worker, task.Worker)))
 	for {
 		settings, err := s.reviewSettings(ctx)
@@ -432,8 +431,6 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 		spentModels := map[string]string{}
 		var blocked *reviewStartError
 		var reasons []string
-		var atLimit bool    // a provider's strong models are all at their limit
-		var until time.Time // the earliest reset of those
 		if selection != nil && lastErr != nil {
 			reasons = append(reasons, failedProvider+": "+reviewErrorText(lastErr))
 		}
@@ -460,9 +457,6 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 						var noModel *roleModelError
 						if errors.As(err, &noModel) {
 							reasons = append(reasons, noModel.detail)
-							if noModel.limited {
-								atLimit, until = true, earlierReset(until, noModel.until)
-							}
 						} else {
 							reasons = append(reasons, provider+": "+reviewErrorText(err))
 						}
@@ -494,13 +488,7 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 				return marshal.Review{}, refusal.wait.Provider, refusal
 			}
 			if selection != nil && len(reasons) > 0 {
-				cause := &roleModelError{role: role, detail: strings.Join(reasons, "; "), taskID: task.PlanTaskID, limited: atLimit || len(limited)+len(spentReviewers) > 0, until: until}
-				for _, refusal := range limited {
-					cause.until = earlierReset(cause.until, refusal.wait.ResetAt)
-				}
-				for _, provider := range spentReviewers {
-					cause.until = earlierReset(cause.until, s.limitReset(provider, "", time.Now()))
-				}
+				cause := &roleModelError{role: role, detail: strings.Join(reasons, "; "), taskID: task.PlanTaskID}
 				if requestedReview(ctx) {
 					return marshal.Review{}, pin, reviewUnavailable(pin, cause.Error(), time.Time{}, cause)
 				}
@@ -577,9 +565,6 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 			}
 			return review, provider, reviewUnavailable(provider, "could not run: "+reviewErrorText(err), time.Time{}, err)
 		}
-		if pin != "any" && selection != nil && ctx.Err() == nil && (reason == "quota or rate limit" || limitRefusal(err)) {
-			return review, provider, &roleModelError{role: role, detail: provider + ": " + reviewErrorText(err), taskID: task.PlanTaskID, limited: true, until: s.limitReset(provider, "", time.Now())}
-		}
 		if pin != "any" || ctx.Err() != nil || !providerLimitFallback && !unavailable {
 			return review, provider, err
 		}
@@ -588,9 +573,6 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 		}
 		if !fault {
 			return review, provider, err
-		}
-		if reason == "quota or rate limit" || limitRefusal(err) {
-			spentReviewers = append(spentReviewers, provider)
 		}
 		tried = append(tried, provider)
 		lastErr, failedProvider, failureReason = err, provider, reason

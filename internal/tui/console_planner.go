@@ -21,13 +21,17 @@ func (w *Workspace) plannerCard(now time.Time) (vm.Decision, bool) {
 	if !in.Probed {
 		return vm.Decision{}, false
 	}
-	if r := in.readiness(); !r.SetupPending || r.ProgramMissing || r.SignInNeeded {
+	question := w.plannerAsked()
+	if r := in.readiness(); question.over == "" && (!r.SetupPending || r.ProgramMissing || r.SignInNeeded) {
 		return vm.Decision{}, false
 	}
 	d := vm.Decision{Kind: console.PlannerCard, Title: "Which engine is your Marshal?",
 		Summary: "It talks with you, plans and gives out the work. You can change it later."}
 	if in.PlannerWait != "" {
 		d.Summary = in.PlannerWait + " Or choose one here."
+	}
+	if question.why != "" {
+		d.Summary = question.why + " " + d.Summary
 	}
 	var offered []string
 	for _, name := range v2ProviderOrder {
@@ -37,13 +41,24 @@ func (w *Workspace) plannerCard(now time.Time) (vm.Decision, bool) {
 		offered = append(offered, name)
 		d.Choices = append(d.Choices, vm.Choice{ID: console.PlannerChoice, Value: name, Key: strconv.Itoa(len(offered)), Label: marshalDisplayName(name)})
 	}
-	d.Revision = console.PlannerCard + ":" + waitingIdentity(offered...)
+	if question.over != "" {
+		d.Summary = question.why + " Choose who goes on."
+		if slices.Contains(offered, question.over) {
+			d.Summary += " " + marshalDisplayName(question.over) + " stays your Marshal if you choose it."
+		}
+	}
+	d.Revision = console.PlannerCard + ":" + waitingIdentity(append(offered, question.why)...)
 	return d, len(offered) > 0
 }
 
 // choosePlanner saves the owner's choice the way /provider use does.
 func (w *Workspace) choosePlanner(provider string) {
 	if !slices.Contains(v2ProviderOrder, provider) || !providerspec.CanBeMarshal(provider) {
+		return
+	}
+	if w.plannerAsked().over != "" {
+		// A Marshal is saved: this changes it, or keeps it.
+		w.runCommand(w.workers.context(), "/marshal model "+provider)
 		return
 	}
 	w.runCommandFunc(w.workers.context(), "/provider use "+provider, func(ctx context.Context) (string, error) {

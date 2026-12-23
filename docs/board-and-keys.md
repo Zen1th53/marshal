@@ -406,9 +406,7 @@ waiting and never continues on a reset time alone. It reads
 `fresh-session-retry-limit` afresh before each recovery and acts at most that
 many times per task; past that, or if you set it to `0`, the paused card comes
 back and the choice is yours. When a worker reaches its limit in the middle of a build, the build
-moves to another provider with limit left in the same way. A review does so too. When no
-provider that can review has limit left, the paused card offers **Wait until …**: after you
-choose it, the run goes on by itself at the reset and still waits for your **Deliver**. In the
+moves to another provider with limit left in the same way. In the
 governed edition nothing is automatic: the card stays, and `/marshal reassign`
 (or **Move to …**) is how you switch provider.
 

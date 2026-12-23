@@ -26,7 +26,13 @@ func (w *Workspace) selectTerminalView(ctx context.Context, view string) (string
 	actor := consoleActor(ctx)
 	if !w.postUI(ctx, func() {
 		if view != "console" {
+			// The Console's line is the chat's own input. The Board that takes
+			// the Console's place has the keys, as its title and keys say.
+			left := w.palette != nil && w.palette.consoleStatus != nil
 			w.detachConsole()
+			if left && view == "board" {
+				w.focusNativeChat(false)
+			}
 			return
 		}
 		w.attachConsole(actor)
@@ -261,6 +267,10 @@ func (w *Workspace) handleDockedChatKey(ctx context.Context, event KeyEvent) boo
 		w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc, Raw: event.Raw[:1], At: event.At})
 		w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: rune(event.Raw[1]), Raw: event.Raw[1:], At: event.At})
 		return true
+	}
+	// An open list of actions reads what is typed; none of it is a message.
+	if w.palette != nil && w.palette.IsOpen() {
+		return false
 	}
 	if w.palette == nil || w.palette.consoleStatus == nil || !w.nativeChatFocused() || w.consoleThreadCurrent() == nil {
 		return w.handleNativeChatKey(ctx, event)

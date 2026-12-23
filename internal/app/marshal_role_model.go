@@ -24,26 +24,6 @@ type roleModelError struct {
 	role, detail string
 	taskID       string
 	check        string // the command that checks the chosen model, when only that is missing
-	// limited: a provider that could take the role has no limit left, so the
-	// role can start once that limit resets; until is the earliest reset the
-	// providers named, zero when none did.
-	limited bool
-	until   time.Time
-}
-
-// limitRefusal reports whether err left a provider out only for its limit.
-func limitRefusal(err error) bool {
-	var role *roleModelError
-	var review *reviewStartError
-	return errors.As(err, &role) && role.limited || errors.As(err, &review) && review.limit
-}
-
-// earlierReset is the earlier of two reset times; zero is unknown.
-func earlierReset(a, b time.Time) time.Time {
-	if a.IsZero() || !b.IsZero() && b.Before(a) {
-		return b
-	}
-	return a
 }
 
 func (e *roleModelError) Error() string {
@@ -84,13 +64,14 @@ func NoStrongModelReason(cause error) string {
 
 // UncheckedModelReason is what the owner reads when only the check of the model
 // he chose is missing, "" for any other cause. The command comes first: a screen
-// may show only the beginning.
+// may show only the beginning. It has no colon: a window that gets it from the
+// host as text shows only what follows the last one.
 func UncheckedModelReason(cause error) string {
 	var refusal *roleModelError
 	if !errors.As(cause, &refusal) || refusal.check == "" {
 		return ""
 	}
-	return RedactApprovalText("Run " + refusal.check + ", then try again: " + refusal.detail + ".")
+	return RedactApprovalText("Run " + refusal.check + ", then try again. This model is not checked yet.")
 }
 
 func modelChoicePause(pause *marshal.Pause, cause error) bool {
@@ -101,8 +82,7 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	if refusal.taskID != "" {
 		pause.TaskID = refusal.taskID
 	}
-	pause.Reason = RedactApprovalText(refusal.Error())
-	pause.Detail = RedactApprovalText(refusal.Error())
+	refusal.raiseRoleModel(pause)
 	pause.Resolutions = []string{refusal.resolution()}
 	return true
 }
@@ -146,8 +126,8 @@ func (r *Runtime) roleAuth(ctx context.Context, provider string) ProviderAuthSta
 				return AuthStatusSignedIn
 			}
 		}
-		if polling := r.pollingService.Load(); polling != nil {
-			q, _ := usage.DispatchQuota(polling.Quotas(), provider)
+		if quotas := r.limitReadings(ctx); quotas != nil {
+			q, _ := usage.DispatchQuota(quotas, provider)
 			if q.Known && !q.Stale && q.Err == "" && (q.From == "Claude subscription" || q.From == "agy /usage") {
 				return AuthStatusSignedIn
 			}
@@ -224,8 +204,6 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	})
 	var reasons []string
 	var fallback string
-	var limited bool
-	var until time.Time
 	for _, entry := range candidates {
 		reason := providers.StrongModelRejection(entry)
 		switch {
@@ -236,14 +214,12 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 		case modelLimited(provider, entry.ID, time.Now()):
 			if reason == "" {
 				noteModelLimit(ctx, entry.ID)
-				limited, until = true, earlierReset(until, s.limitReset(provider, entry.ID, time.Now()))
 			}
 			reason = "at its limit"
 		case !s.runtime.reviewProviderHasRoom(provider, entry.ID):
 			refusal := s.runtime.reviewRoomError(provider, entry.ID)
 			if reason == "" && refusal.limit {
 				noteModelLimit(ctx, entry.ID)
-				limited, until = true, earlierReset(until, refusal.wait.ResetAt)
 			}
 			reason = refusal.wait.Detail()
 		case reason != "":
@@ -262,7 +238,7 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	if len(reasons) == 0 {
 		reasons = append(reasons, "no models listed")
 	}
-	return "", &roleModelError{role: role, detail: provider + " (" + strings.Join(reasons, ", ") + ")", limited: limited, until: until}
+	return "", &roleModelError{role: role, detail: provider + " (" + strings.Join(reasons, ", ") + ")"}
 }
 
 // accountModel replaces a stale setting only when the account lists models.

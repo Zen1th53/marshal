@@ -751,7 +751,12 @@ type JournalRecord struct {
 	Carried bool `json:",omitempty"`
 	// Own is on every record of a turn that Marshal answered itself; see
 	// NoteOrder. The agent of the conversation knows nothing of it.
-	Own        bool   `json:",omitempty"`
+	Own bool `json:",omitempty"`
+	// FromMarshal is on the State records of a turn that a notice of Marshal
+	// started. What the agent says in it is for the owner; the notice is not,
+	// so Text is empty.
+	FromMarshal bool `json:",omitempty"`
+
 	Kind       string `json:",omitempty"` // text, text_delta (a part of a text), tool_use, tool_result, result, error, exit, session (nothing to show), thinking, plan
 	Message    Ref    `json:",omitempty"`
 	Call       Ref    `json:",omitempty"` // the tool call

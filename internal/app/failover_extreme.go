@@ -131,7 +131,7 @@ func (s *MarshalService) markKnownEmpty(provider string, now time.Time) {
 	if _, cooling := providerHealth.Cooling(provider, now); cooling {
 		return
 	}
-	providerHealth.Mark(provider, providerReadEmpty, s.emptyUntil(provider, "", now))
+	providerHealth.Mark(provider, providerReadEmpty, now.Add(defaultCooldown))
 }
 
 // formatLocalUntil is a reset time in local time: the clock alone today,

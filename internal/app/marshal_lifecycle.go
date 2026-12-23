@@ -471,7 +471,12 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 		t.LaunchKey = ""
 		next.Tasks[i].LaunchKey = ""
 	} else if s.LaunchSupervisor != nil {
-		// Reuse the key of a launch recovery proved never started.
+		// Reuse the key of a launch recovery proved never started. A key whose
+		// worker ran and is gone belongs to that worker, as after a Stop in the
+		// moment it started: a new start under it is refused every time.
+		if j := run.SlotIndex(t.LaunchKey); (j < 0 || !run.Slots[j].Active()) && s.launchExited(t.LaunchKey) {
+			t.LaunchKey = ""
+		}
 		if t.LaunchKey == "" {
 			key, err := model.NewID("marshal-launch-")
 			if err != nil {

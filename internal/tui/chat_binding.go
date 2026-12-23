@@ -11,8 +11,7 @@ import (
 
 // chatBindingState is what the Board knows about its Marshal chat beyond the
 // pane: restarts and rebinds, the requests it sent and how they were
-// answered, and the delivery notes it already logged. Its mutex is a leaf:
-// nothing else is locked while it is held.
+// answered. Its mutex is a leaf: nothing else is locked while it is held.
 type chatBindingState struct {
 	launchMu  sync.Mutex
 	boardOpen atomic.Bool
@@ -25,9 +24,6 @@ type chatBindingState struct {
 	resent    int
 	answered  int
 	requests  []chatRequestRecord // oldest first, at most chatRequestLimit
-	// blocked is the delivery note logged for the current blockage ("" when
-	// delivery is not blocked); repeats only update that note.
-	blocked string
 
 	modePending chan struct{}
 	modeWriters int
@@ -94,13 +90,6 @@ type chatRequestRecord struct {
 }
 
 const chatRequestLimit = 20
-
-// Delivery notes. Each is logged once per blockage, however often the
-// delivery is retried.
-const (
-	chatQueuedOwnerInput = "Marshal decision queued: chat input is not empty or ready. Send or clear your unsent text in the chat pane to unblock delivery."
-	chatQueuedUnsent     = "Marshal decision queued: the chat has not taken the pasted request yet. MARSHAL presses Enter for it whenever it can read the chat's input; if it stays there, open the chat (F11) and press Enter."
-)
 
 func (w *Workspace) chatRestarted() {
 	c := &w.chatBinding
@@ -174,49 +163,6 @@ func (w *Workspace) chatRequestExpired(id string) {
 			c.requests[i].answer = "expired"
 		}
 	}
-}
-
-// noteChatOnce logs a delivery note once per blockage. While the same note
-// stands, a repeat only moves the logged note's time forward instead of
-// adding another Activity line every poll.
-func (w *Workspace) noteChatOnce(text string) {
-	c := &w.chatBinding
-	c.mu.Lock()
-	repeat := c.blocked == text
-	c.blocked = text
-	c.mu.Unlock()
-	if !repeat {
-		w.RecordActivity(text)
-		return
-	}
-	w.touchNote(text)
-}
-
-// chatDeliveryUnblocked ends the current blockage: the next one is logged.
-func (w *Workspace) chatDeliveryUnblocked() {
-	c := &w.chatBinding
-	c.mu.Lock()
-	c.blocked = ""
-	c.mu.Unlock()
-}
-
-// touchNote moves the newest note with text to the front with the current
-// time; it adds nothing when no such note is kept.
-func (w *Workspace) touchNote(text string) {
-	text = strings.TrimSpace(hideMarshalProtocol(RedactContent(text, nil)))
-	n := &w.notes
-	n.mu.Lock()
-	for i := range n.list {
-		if n.list[i].Text == text && !n.list[i].Err {
-			note := n.list[i]
-			note.At = time.Now()
-			copy(n.list[1:i+1], n.list[:i])
-			n.list[0] = note
-			break
-		}
-	}
-	n.mu.Unlock()
-	w.requestRepaint()
 }
 
 // requestPlainWords says what a request asks, for the owner.

@@ -34,3 +34,24 @@ func TestThreadOwnTurnsAndLateNotes(t *testing.T) {
 		t.Fatalf("%+v", b)
 	}
 }
+
+// The answer to a notice of Marshal is a turn without a prompt, and there is no
+// message to send again when it was cut off.
+func TestThreadAnswerToANotice(t *testing.T) {
+	turn := func(seq uint64, state ThreadState) ThreadRecord {
+		r := ownerRecord(seq, "n", state)
+		r.Turn.Owner, r.Turn.Text, r.FromMarshal = false, "", true
+		return r
+	}
+	end := turn(3, ThreadInterrupted)
+	end.CutBy = "manual"
+	got := ProjectThread([]ThreadRecord{turn(1, ThreadRunning), eventRecord(2, ct.Event{Kind: ct.EventText, TurnID: "n", MessageID: "m", Text: "Delivered."}), end})
+	if got.Resync || len(got.Turns) != 1 || !got.Turns[0].FromMarshal || got.Turns[0].Cut == "" || got.Turns[0].CutAdvice() != "" || got.Turns[0].Blocks[0].Text != "Delivered." {
+		t.Fatalf("%+v", got)
+	}
+	unmarked := turn(1, ThreadRunning)
+	unmarked.FromMarshal = false
+	if got := ProjectThread([]ThreadRecord{unmarked}); !got.Resync {
+		t.Fatalf("a turn of nobody is shown: %+v", got)
+	}
+}

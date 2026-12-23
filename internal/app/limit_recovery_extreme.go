@@ -50,32 +50,7 @@ func limitPauseUntil(err error, now time.Time) time.Time {
 	if errors.As(err, &quota) && !quota.until.IsZero() {
 		return quota.until
 	}
-	var role *roleModelError
-	if errors.As(err, &role) && role.until.After(now) {
-		return role.until
-	}
 	return now.Add(defaultCooldown)
-}
-
-// reviewLimitPause makes the pause of a hand-in that no reviewer could review
-// the limit card, when a limit is what keeps a reviewer out: the owner chooses
-// to wait for the reset or stops. It reports false, and leaves pause as it is,
-// for every other refusal and in Manual, which asks in its own way.
-func (s *MarshalService) reviewLimitPause(run marshal.Run, pause *marshal.Pause, cause error) bool {
-	var role *roleModelError
-	if !errors.As(cause, &role) || !role.limited || role.taskID == "" || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
-		return false
-	}
-	i := taskIndex(run, role.taskID)
-	if i < 0 || run.Tasks[i].State != marshal.HandedIn {
-		return false
-	}
-	pause.TaskID, pause.Code = run.Tasks[i].PlanTaskID, marshal.CodeProviderLimit
-	pause.Until = limitPauseUntil(cause, s.clock())
-	pause.Reason = "No AI tool that can review " + pause.TaskID + " has limit left. Its work is kept."
-	pause.Detail = boundedRedacted(NoStrongModel+role.role+". "+role.detail, runNoticeDetailLimit)
-	pause.Resolutions = []string{"Wait for the limit to reset, or make another AI tool available for reviews, then continue."}
-	return true
 }
 
 // limitPauseTask is the index of the task of run's pause when the pause is the

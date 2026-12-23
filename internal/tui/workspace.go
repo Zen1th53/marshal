@@ -375,6 +375,9 @@ type Workspace struct {
 	// outputSeq.
 	answer              string
 	answerIsError       bool
+	plannerToSay        string // sayPlanner's sentence, until the next paint
+	plannerSaid         string // the same once shown, until the next command answer
+	plannerSaidAt       time.Time
 	lastRefusal         *marshal.RefusalReceipt
 	commandFailure      commandFailure                       // guarded by mu
 	commandFailureAck   uint64                               // output sequence dismissed with the failure, guarded by mu
@@ -2164,7 +2167,7 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 	w.state.LastOutputIsError = err != nil
 	if err != nil {
 		reason := plainCommandError(cmd, err)
-		if from != commandSourceChat {
+		if from != commandSourceChat && !errors.Is(err, errOnlyHere) {
 			w.setCommandFailureLocked(textForSource(from, reason))
 		}
 		if !privateLink {
@@ -2181,6 +2184,9 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 	}
 	if cmd != "/help all" {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
+	}
+	if !privateLink {
+		w.state.LastOutput = w.keepPlannerSaidLocked(cmd, w.state.LastOutput)
 	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
 	w.bindAnswerLink(w.answer)
@@ -2203,7 +2209,7 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 		w.scrollOffset = strings.Count(w.state.LastOutput, "\n") + 2
 	}
 	transient := ""
-	if err == nil && (strings.HasPrefix(resp, "Work mode set to ") || strings.HasPrefix(resp, "Work mode is set to ")) {
+	if err == nil && leavesByItself(resp) {
 		// A confirmation, not a state: it leaves the bottom line by itself.
 		transient = w.answer
 	}
@@ -2544,6 +2550,16 @@ func (w *Workspace) setOutputWithRefusal(text string, isError bool, receipt mars
 }
 
 func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marshal.RefusalReceipt) {
+	w.publishAnswer(text, isError, refusal, true)
+}
+
+// publishAnswerHere is an answer for the person at this terminal alone: a
+// failure in it is not the project's, so the other windows do not show it.
+func (w *Workspace) publishAnswerHere(text string, isError bool) {
+	w.publishAnswer(text, isError, nil, false)
+}
+
+func (w *Workspace) publishAnswer(text string, isError bool, refusal *marshal.RefusalReceipt, shared bool) {
 	text = StripANSI(text)
 	w.mu.Lock()
 	w.outputSeq.Add(1)
@@ -2555,8 +2571,11 @@ func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marsh
 	failure := ""
 	// The opener already recorded its failure. Keep the selectable answer out of Activity.
 	if isError && !isWebLinkReply(text) || refusal != nil {
-		w.setCommandFailureLocked(text)
-		failure = w.commandFailure.text
+		failure = redaction.Private(RedactContent(text, w.state.KnownSecrets))
+		if shared {
+			w.setCommandFailureLocked(text)
+			failure = w.commandFailure.text
+		}
 	}
 	w.mu.Unlock()
 	if failure != "" {
@@ -2905,6 +2924,7 @@ func (w *Workspace) controlSource() *ControlSource {
 }
 
 func (w *Workspace) renderFullView() {
+	w.showPlannerSaid()
 	w.paint()
 }
 

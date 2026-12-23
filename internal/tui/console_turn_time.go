@@ -10,7 +10,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
-// journalTurn is the times of the newest turn that the owner's message started.
+// journalTurn is the times of the newest turn. One that a notice of Marshal
+// started begins with its first words, as in the journal.
 // Its start and end are those of the host's journal. The first words are not:
 // the journal has streamed text only in parts, which come later, so they are
 // known only from the host's facts.
@@ -74,9 +75,6 @@ func (w *Workspace) chatTurnTime() *vm.TurnTime {
 // hostedConversation is the host's ID of the conversation that tr shows, "" for
 // a chat that the host does not keep.
 func hostedConversation(tr chattransport.Transport) string {
-	if d, ok := tr.(*chattransport.Durable); ok {
-		tr = d.Transport
-	}
 	if hosted, ok := tr.(hostedChat); ok {
 		return hosted.ConversationID()
 	}

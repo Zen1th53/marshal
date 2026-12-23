@@ -334,7 +334,7 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 		c.Will = willText(z.enter)
 	}
 	if run.Pause != nil && strings.HasPrefix(run.Pause.Reason, app.NoStrongModel) {
-		c.Cause = firstNonEmpty(z.detail, run.Pause.Reason)
+		c.Cause = run.Pause.Reason // whole, not its first line; the raw text is behind d
 	}
 	for _, t := range z.tasks {
 		c.Tasks = append(c.Tasks, w.pausedTask(p, t))
@@ -373,13 +373,6 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 // new provider starts a fresh session on the kept branch. With none, y
 // waits for the reset and resumes, as the quota card's r does.
 func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now time.Time) {
-	if len(z.tasks) > 0 && z.tasks[0].State == marshal.HandedIn {
-		// A finished build waits for a reviewer. Moving the task would build it
-		// again, so the card offers the wait only.
-		c.Title = "Paused · no limit left for the review"
-		z.quotaWait(c, now)
-		return
-	}
 	limited := map[string]bool{}
 	for _, t := range z.tasks {
 		if p := providerOf(t.Worker); p != "" {
@@ -432,14 +425,6 @@ func (w *Workspace) quotaPause(z *v2Pause, c *vm.Paused, qs []usage.Quota, now t
 		z.enter = runStop{reason: z.enter.reason, commands: commands, verb: "move to " + z.target, action: marshal.PauseResume}
 		c.Will = "move " + taskList(z.tasks) + " to " + z.target + " in fresh sessions, keep commits, and resume the run."
 		return
-	}
-	z.quotaWait(c, now)
-}
-
-// quotaWait makes waiting for the reset the card's main action.
-func (z *v2Pause) quotaWait(c *vm.Paused, now time.Time) {
-	if !z.until.IsZero() {
-		c.Resets = resetClock(z.until, now)
 	}
 	z.wait = true
 	z.enter = runStop{reason: z.enter.reason, verb: "wait and resume"}
