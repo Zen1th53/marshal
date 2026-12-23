@@ -30,6 +30,10 @@ const (
 type ConversationControl struct {
 	// Resume checks the current binding before opening a listed conversation.
 	Resume func(ctx context.Context, shown, target, request string) (control.SessionReply, error)
+	// Messages are the owner's messages of a conversation, the newest first, and
+	// Back goes on from before one of them, in a new conversation.
+	Messages func(ctx context.Context, conversation string) ([]PastMessage, error)
+	Back     func(ctx context.Context, shown string, before control.Ref, request string) (control.SessionReply, error)
 	// Do carries out one operation. The same request ID has one effect.
 	Do func(ctx context.Context, conversation, request string, op control.SessionOperation) (control.SessionReply, error)
 	// Earlier reads the turns that end right before a record.
@@ -37,6 +41,13 @@ type ConversationControl struct {
 	// Output reads the end of what the call of one record printed, or with
 	// record 0 what the newest turn has changed in the files.
 	Output func(ctx context.Context, conversation string, record uint64) (control.CallOutput, error)
+}
+
+// PastMessage is a message that the owner can go back to before.
+type PastMessage struct {
+	Turn control.Ref
+	Text string
+	At   time.Time
 }
 
 // EarlierPart is an earlier part of a conversation. More says that there are
@@ -69,6 +80,7 @@ type conversationRequest struct {
 // (ask again with the same request) or refused.
 type ConversationReply struct {
 	Sessions []conversationEntry `json:"sessions,omitempty"`
+	Past     []pastEntry         `json:"past,omitempty"`
 	Notes    []string            `json:"notes,omitempty"`
 	Status   string              `json:"status"`
 	Text     string              `json:"text"`
@@ -172,7 +184,7 @@ func (s *Server) conversationAction(ctx context.Context, host *ConversationContr
 	var op control.SessionOperation
 	done := ConversationReply{Status: "done"}
 	switch req.Action {
-	case "sessions", "pin", "unpin", "rename", "resume":
+	case "sessions", "pin", "unpin", "rename", "resume", "messages", "back":
 		return sessionAction(ctx, host, src, req)
 	case "move":
 		op, done.Text = control.MoveQueued{First: req.Message, FirstRevision: req.Revision, Second: req.Next, SecondRevision: req.NextRevision}, "Moved."

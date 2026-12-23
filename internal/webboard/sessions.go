@@ -14,7 +14,14 @@ type conversationEntry struct {
 	Title     string      `json:"title"`
 	Pinned    bool        `json:"pinned"`
 	Own       bool        `json:"own"`
+	Back      bool        `json:"back,omitempty"` // it can go back to an earlier message
 	UpdatedAt *time.Time  `json:"updatedAt,omitempty"`
+}
+
+type pastEntry struct {
+	ID   control.Ref `json:"id"`
+	Text string      `json:"text"`
+	At   *time.Time  `json:"at,omitempty"`
 }
 
 // Use the conversation endpoint's owner, origin and current-thread checks.
@@ -42,7 +49,8 @@ func sessionAction(ctx context.Context, host *ConversationControl, src ThreadSou
 		if title == "" {
 			title = e.Title
 		}
-		row := conversationEntry{ID: e.Session, Provider: e.Provider, Title: conversationMask(src, string(title)), Pinned: e.Pinned, Own: e.Own}
+		row := conversationEntry{ID: e.Session, Provider: e.Provider, Title: conversationMask(src, string(title)), Pinned: e.Pinned, Own: e.Own,
+			Back: host.Back != nil && !e.Own && e.Rewind != nil && *e.Rewind}
 		if !e.UpdatedAt.IsZero() {
 			row.UpdatedAt = &e.UpdatedAt
 		}
@@ -64,6 +72,26 @@ func sessionAction(ctx context.Context, host *ConversationControl, src ThreadSou
 			return ConversationReply{}, &conversationRefusal{model.ErrUnavailable, "Open it in the terminal with /sessions."}
 		}
 		reply, err = host.Resume(ctx, src.Conversation, id, req.Request)
+	case "messages", "back":
+		if host.Messages == nil || host.Back == nil || target.Own || id != src.Conversation {
+			return ConversationReply{}, &conversationRefusal{model.ErrUnavailable, "Open this conversation first, then go back in it."}
+		}
+		if req.Action == "back" {
+			reply, err = host.Back(ctx, src.Conversation, req.Message, req.Request)
+			break
+		}
+		past, err := host.Messages(ctx, id)
+		if err != nil {
+			return ConversationReply{}, err
+		}
+		for _, m := range past {
+			row := pastEntry{ID: m.Turn, Text: conversationMask(src, m.Text)}
+			if !m.At.IsZero() {
+				row.At = &m.At
+			}
+			done.Past = append(done.Past, row)
+		}
+		return done, nil
 	case "pin", "unpin", "rename":
 		var op control.LabelSession
 		if req.Action == "rename" {
