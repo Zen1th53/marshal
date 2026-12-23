@@ -96,6 +96,7 @@ type claudeNative struct {
 	Task        string `json:"task_id"`
 	TaskCall    string `json:"tool_use_id"`
 	Description string `json:"description"`
+	Report      string `json:"summary"` // what a helper that ended has to say
 	Status      string `json:"status"`
 	TaskType    string `json:"task_type"`
 
@@ -912,6 +913,24 @@ func (f *claudeFacts) line(n *claudeNative) {
 	}
 }
 
+// reports is the event for a helper that worked in the background and has ended.
+// The answer of any other one is the result of its call. It names no turn: the
+// one that started the helper can be over.
+func (f *claudeFacts) reports(n *claudeNative) *Event {
+	if n.Type != "system" || n.Subtype != "task_notification" || strings.TrimSpace(n.Report) == "" {
+		return nil
+	}
+	h := f.helper(n.TaskCall, n.Task)
+	if h == nil || !h.background || h.Kind != HelperAgent || h.State != HelperRunning {
+		return nil
+	}
+	name := h.Name
+	if name == "" {
+		name = "a helper"
+	}
+	return &Event{Kind: EventError, Text: "Report of " + name + ": " + n.Report, EventRecord: EventRecord{Note: NoteHelper}}
+}
+
 func (f *claudeFacts) helper(call, task string) *claudeHelper {
 	i := slices.IndexFunc(f.helpers, func(h claudeHelper) bool {
 		return call != "" && h.Call == call || task != "" && h.task == task
@@ -961,6 +980,7 @@ func (f *claudeFacts) returned(b claudeBlock, detail json.RawMessage) {
 		h.State = HelperFailed
 	case h.background || result.Async || result.Status == "async_launched":
 		// Only the launch is over. Its end is reported apart.
+		h.background = true
 	default:
 		h.State = HelperDone
 	}

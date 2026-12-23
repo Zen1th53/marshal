@@ -183,23 +183,6 @@ func savedOutputs(group string, since time.Time) (number int, dir string, err er
 	return number, dir, nil
 }
 
-// savedOutputBetween is the folder of the newest attempt in group that was
-// started at from or later, and before to.
-func savedOutputBetween(group string, from, to time.Time) (dir string, err error) {
-	entries, err := os.ReadDir(group)
-	if err != nil && !errors.Is(err, fs.ErrNotExist) {
-		return "", err
-	}
-	newest := 0
-	for _, entry := range entries {
-		n, ms, ok := attemptStart(entry.Name())
-		if ok && entry.IsDir() && n > newest && ms >= from.UnixMilli() && ms < to.UnixMilli() {
-			newest, dir = n, filepath.Join(group, entry.Name())
-		}
-	}
-	return dir, nil
-}
-
 // WorkerOutputFile is the file that holds the end of what the newest worker of
 // a task printed since the given time, or "" when nothing was saved. It can be
 // read while the worker runs. Secrets and e-mail addresses in it are masked; the

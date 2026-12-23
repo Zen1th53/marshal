@@ -139,6 +139,8 @@ func TestLimitResetReadsTheRefusal(t *testing.T) {
 		{"another failure", "the model answered with an error", reported, want{}},
 
 		{"claude 5 hours", "5-hour limit reached ∙ resets 3pm", unreported, in(19 * time.Hour)},
+		{"a time that has just come", "You've hit your session limit · resets 8pm", unreported, in(time.Minute)},
+		{"a time that passed two minutes ago", "You've hit your session limit · resets 7:58pm", unreported, in(24*time.Hour - 2*time.Minute)},
 		{"claude 5 hours without a time", "5-hour limit reached", unreported, unknown},
 		{"claude week", "Opus weekly limit reached", unreported, unknown},
 		{"in words", "You've hit your limit. Try again in 2 hours", unreported, in(2 * time.Hour)},

@@ -187,6 +187,7 @@ func (j *consoleJournal) read(ctx context.Context, w *Workspace) error {
 	err := j.catchUp(ctx, w)
 	if err == nil {
 		w.settleHanded(handed, j.log)
+		w.recordHeldOrders(ctx, j.id)
 	}
 	if errors.Is(err, model.ErrNotFound) {
 		return nil // nothing was said yet
@@ -466,7 +467,7 @@ func (l *consoleThreadLog) waiting() string {
 // It does not compare the text, because the journal has it masked.
 func (l *consoleThreadLog) tookHosted(m consoleThreadMark) bool {
 	for _, r := range l.records {
-		if r.Seq > m.n && (r.State == vm.ThreadQueued || r.State == vm.ThreadRunning) {
+		if r.Seq > m.n && !r.Own && (r.State == vm.ThreadQueued || r.State == vm.ThreadRunning) {
 			return true
 		}
 	}
@@ -505,7 +506,7 @@ func journalRecordBytes(r vm.ThreadRecord) int {
 // journalThreadRecord is a record of the journal as the projection takes it. One
 // that the projection does not know keeps its place without being shown.
 func journalThreadRecord(session string, r control.JournalRecord) vm.ThreadRecord {
-	out := vm.ThreadRecord{SessionID: session}
+	out := vm.ThreadRecord{SessionID: session, Own: r.Own}
 	out.RecordDetail = vm.RecordDetail{At: r.At, Note: r.Note, Detail: string(r.Detail), Quiet: r.Quiet, HasOutput: r.HasOutput, OutputCut: r.HasOutput && r.Shortened,
 		Engine: r.Engine, Model: r.Model, FirstWordsMs: r.FirstWordsMs}
 	if u := r.Usage; u != nil {
@@ -534,6 +535,9 @@ func journalThreadRecord(session string, r control.JournalRecord) vm.ThreadRecor
 	case chattransport.EventToolResult, chattransport.EventResult, chattransport.EventExit, chattransport.EventError, chattransport.EventHandOver:
 	default:
 		e = chattransport.Event{Kind: chattransport.EventSession}
+		if r.Note != "" {
+			e.TurnID = string(r.Turn) // a note can belong to a turn that has ended
+		}
 	}
 	out.Event = e
 	return out
