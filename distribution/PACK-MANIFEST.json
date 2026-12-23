@@ -21051,8 +21051,8 @@
     },
     {
       "path": "internal/tui/host_run_authority_test.go",
-      "sha256": "6eb2604582ee288f5ffde77c66def541dc319dcec977688c403660ffb9d1c4bf",
-      "bytes": 5383
+      "sha256": "90a0885d8873e179e69b12817f71d1a4e1057380e5c370ebf512726e2425d535",
+      "bytes": 5451
     },
     {
       "path": "internal/tui/host_run_control.go",
@@ -22771,8 +22771,8 @@
     },
     {
       "path": "internal/tui/process05_resume_authority_extreme_test.go",
-      "sha256": "b7b9a30fb4b03874bdcbb3ca0d445d9fabeaafc9a621449ded7d029b3a3e898c",
-      "bytes": 11408
+      "sha256": "fc9b288790f502629869890eea3ca84d209fc5b514a7d21436f3127ba1534633",
+      "bytes": 14006
     },
     {
       "path": "internal/tui/process05_resume_snapshot_extreme.go",
