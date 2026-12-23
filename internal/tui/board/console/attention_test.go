@@ -438,3 +438,30 @@ func TestUnreviewedChoiceKeys(t *testing.T) {
 		}
 	}
 }
+
+// The work goes on without an adapter, so the owner sees the finished order
+// before the card about the adapter, and can still page back to that card.
+func TestFinishedOrderIsNotBehindTheAdapterCard(t *testing.T) {
+	h := newAttentionHarness()
+	adapter := AttentionItem{Card: vm.Decision{Kind: "adapter", Revision: "adapter:claude:1", Title: "The adapter needs Node.js"}}
+	low := AttentionItem{Card: vm.Decision{Kind: "limit-low", Revision: "low", Title: "A limit is low"}, Offer: true}
+	step := AttentionItem{Card: vm.Decision{Kind: "manual", Revision: "order-1", Title: "order-1 is built"}, Offer: true}
+	h.show(adapter)
+	h.show(adapter, low)
+	if got := h.current().Card.Kind; got != "adapter" {
+		t.Fatalf("a card that can wait as long took the place of the adapter's: %q", got)
+	}
+	h.show(adapter, low, step)
+	if got := h.current().Card.Kind; got != "manual" {
+		t.Fatalf("the finished order waits behind %q", got)
+	}
+	h.show(adapter, low, step)
+	if got := h.current().Card.Kind; got != "manual" {
+		t.Fatalf("the finished order did not stay in front: %q", got)
+	}
+	h.selectItem(0)
+	h.show(adapter, low, step)
+	if got := h.current().Card.Kind; got != "adapter" {
+		t.Fatalf("paging back to the adapter's card did not hold: %q", got)
+	}
+}

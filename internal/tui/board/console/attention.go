@@ -239,10 +239,16 @@ func (a *Attention) yield() {
 			delete(a.seen, id)
 		}
 	}
-	if a.Answering() || a.diff || !a.current().Offer {
+	cur := a.current()
+	// The work goes on without an adapter: its card, once it was in front, does
+	// not hide the next step of an order either.
+	adapter := cur.Card.Kind == "adapter" && a.seen[cur.ID()]
+	if a.Answering() || a.diff || !cur.Offer && !adapter {
 		return
 	}
-	if i := slices.IndexFunc(a.items, func(it AttentionItem) bool { return !it.Offer && !a.seen[it.ID()] }); i >= 0 {
+	if i := slices.IndexFunc(a.items, func(it AttentionItem) bool {
+		return !a.seen[it.ID()] && (cur.Offer && !it.Offer || adapter && it.Card.Kind == "manual")
+	}); i >= 0 {
 		a.selectItem(i)
 	}
 }
