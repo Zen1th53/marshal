@@ -395,6 +395,18 @@ func SweepAgyGuard(dir string) {
 	}
 }
 
+// SweepAgyGuards does the same for the project and for the folder of every
+// worker: a conversation of the owner's can have run there.
+func (r *Runtime) SweepAgyGuards() {
+	SweepAgyGuard(r.layout.Root)
+	workers, _ := os.ReadDir(r.layout.Worktrees)
+	for _, folder := range workers {
+		if folder.IsDir() {
+			SweepAgyGuard(filepath.Join(r.layout.Worktrees, folder.Name()))
+		}
+	}
+}
+
 // keepAgyGuardOutOfGit adds the hooks file to the repository's own list of
 // ignored files, which is not part of the project.
 func keepAgyGuardOutOfGit(ctx context.Context, dir string) {
