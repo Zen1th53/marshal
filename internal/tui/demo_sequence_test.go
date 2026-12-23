@@ -129,7 +129,7 @@ func TestWriteDemoSequence(t *testing.T) {
 	// The "Who plans?" picker: the check is ready and no Marshal model is
 	// saved, so it asks, each candidate with its limit. The owner moves
 	// from the preselected one to codex and keeps it.
-	w.finishLaunchCheck(nil, nil)
+	w.finishLaunchCheck(t.Context(), nil, nil)
 	if !w.pickerOpen() {
 		t.Fatal("the picker did not open")
 	}

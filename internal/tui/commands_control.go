@@ -9,8 +9,10 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/protocol"
+	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
 // defaultApprovalWindow bounds how long an operator approval granted from the TUI
@@ -80,7 +82,7 @@ func (w *Workspace) plainStatus() string {
 	}
 	_, word, _ := v.runWord()
 	fmt.Fprintf(&out, "Run: %q — %s\n", title, word)
-	fmt.Fprintf(&out, "Tasks: %d of %d done · %d running", b.Run.Done, b.Run.Total, b.Run.Running)
+	fmt.Fprintf(&out, "Tasks: %d of %d done · %s", b.Run.Done, b.Run.Total, plainTaskWork(b))
 	if count := v.inboxCount(); count > 0 {
 		fmt.Fprintf(&out, "\nWaiting for you: %d — look at the inbox on the Board.", count)
 	}
@@ -94,6 +96,28 @@ func (w *Workspace) plainStatus() string {
 	fmt.Fprintf(&out, "\nProviders: %s", strings.Join(labels, " · "))
 	out.WriteString("\n" + w.telemetryLine())
 	return out.String()
+}
+
+// plainTaskWork says how many tasks a worker builds, how many are in review and
+// how many are built and wait for the owner.
+func plainTaskWork(b boardmodel.Board) string {
+	working := 0
+	for _, t := range b.Tasks {
+		if t.State == boardmodel.TaskWorking {
+			working++
+		}
+	}
+	parts := []string{fmt.Sprintf("%d running", working)}
+	counts := boardWorkCounts(b)
+	for _, c := range []struct {
+		n    int
+		word string
+	}{{counts.Reviewing, "in review"}, {counts.Built, "built"}, {counts.Failed, "with a failed check"}} {
+		if c.n > 0 {
+			parts = append(parts, fmt.Sprintf("%d %s", c.n, c.word))
+		}
+	}
+	return strings.Join(parts, " · ")
 }
 
 // telemetryLineFor says whether anonymous telemetry is on; tests replace it.
@@ -190,6 +214,14 @@ func (h *CommandHandler) inspectOne(ctx context.Context, kind, id string) (strin
 
 	case "task":
 		task, err := h.ws.store.GetTask(ctx, id)
+		if errors.Is(err, model.ErrNotFound) {
+			// The owner knows a task by its name in the run on the Board.
+			if p := h.ws.marshalPanel(); p != nil {
+				if t, ok := runTask(p.run, id); ok {
+					return inspectRunTask(p.RunID, t), nil
+				}
+			}
+		}
 		if err != nil {
 			return "", err
 		}
@@ -433,4 +465,22 @@ func orNone(value string) string {
 		return "(none)"
 	}
 	return value
+}
+
+// inspectRunTask is what /inspect says about a task of the run on the Board.
+func inspectRunTask(runID string, t marshal.Task) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "TASK %s\n  Title:    %s\n  Status:   %s\n", t.PlanTaskID, RedactContent(t.Title, nil), t.State)
+	if t.Worker != "" {
+		fmt.Fprintf(&b, "  Worker:   %s\n", t.Worker)
+	}
+	if len(t.Files) > 0 {
+		fmt.Fprintf(&b, "  Files:    %s\n", RedactContent(strings.Join(t.Files, ", "), nil))
+	}
+	fmt.Fprintf(&b, "  Attempt:  %d\n", app.MarshalReviewAttempt(t))
+	if t.ResultCommit != "" {
+		fmt.Fprintf(&b, "  Result:   %s\n", t.ResultCommit)
+	}
+	fmt.Fprintf(&b, "  Run:      %s\n", runID)
+	return b.String()
 }

@@ -53,7 +53,7 @@ function board() {
     }
     contains(el) { return this === el || this.children.some(c => c.contains(el)); }
     closest(selector) {
-      for (let n = this; n; n = n.parentNode) if (selector === "[id]" ? n.id : n.hidden) return n;
+      for (let n = this; n; n = n.parentNode) if (selector === "[id]" ? n.id : selector === "button" ? n.tag === "button" : n.hidden) return n;
       return null;
     }
     querySelectorAll(selector) {

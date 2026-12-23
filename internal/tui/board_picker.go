@@ -555,6 +555,10 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	}
 	w.awaitPlannerReadings(ctx)
 	cands, modelWaits := w.tryPlanners(ctx)
+	if ctx.Err() != nil {
+		// The window closes: a check cut short says nothing about an engine.
+		return true
+	}
 	// An explicit provider choice can arrive while startup probes candidates.
 	w.picker.selectionMu.Lock()
 	defer w.picker.selectionMu.Unlock()

@@ -218,7 +218,7 @@ func TestPausedStopNeedsADeliberateEnter(t *testing.T) {
 	}{
 		{"bounce", confirmPause - time.Millisecond, false, "That Ctrl+X came too soon"},
 		{"burst", 2 * time.Second, true, "That Ctrl+X came too soon"},
-		{"deliberate", confirmPause, false, stopWorkAnswer},
+		{"deliberate", confirmPause, false, nothingRunsAnswer},
 		{"expired", stopAskWindow + time.Second, false, stopAskNote},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -390,7 +390,7 @@ func TestPaletteStopAsksFirst(t *testing.T) {
 		if w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter}) || !w.stopAsk.Load() || quitOutput(w) != stopAskNote {
 			t.Fatalf("palette Stop did not ask for Ctrl+X: %q", quitOutput(w))
 		}
-		if w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: w.stopAskArm.at.Add(confirmPause)}) || w.stopAsk.Load() || !strings.Contains(quitOutput(w), stopWorkAnswer) {
+		if w.handleTerminalKey(ctx, KeyEvent{Type: KeyCtrlX, At: w.stopAskArm.at.Add(confirmPause)}) || w.stopAsk.Load() || !strings.Contains(quitOutput(w), nothingRunsAnswer) {
 			t.Fatalf("confirming Stop: %q", quitOutput(w))
 		}
 	})

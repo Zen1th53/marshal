@@ -363,6 +363,10 @@ func (v boardVisual) runWord() (runPhase, string, string) {
 			return phaseReviewing, "reviewing", "accent"
 		}
 		if v.liveLanes() == 0 && !v.board.Run.Driving {
+			if !rework {
+				// Built, with no review running: the owner reviews or merges it.
+				return phaseWaiting, "waiting for you", "needs"
+			}
 			return phaseWaiting, "waiting for a rebuild", "needs"
 		}
 	case marshal.Approved, marshal.Dispatching:

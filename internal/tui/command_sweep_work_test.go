@@ -79,7 +79,7 @@ func TestCommandSweepWorkRoots(t *testing.T) {
 		{"/handoff", "Usage:", "/handoff qa review it", msgNothingChanged, "/handoff typo summary"},
 		{"/checkpoint", "unavailable", "/checkpoint create name", msgNothingChanged, "/checkpoint typo"},
 		{"/rollback", "Usage:", "/rollback cp", msgNothingChanged, "/rollback cp extra"},
-		{"/pause", stopWorkAnswer, "/pause all", stopWorkAnswer, "/pause extra"},
+		{"/pause", nothingRunsAnswer, "/pause all", nothingRunsAnswer, "/pause extra"},
 		{"/resume", "There is no work stopped here to continue.", "/resume --last", "authority unavailable", ""},
 		{"/cancel", "Type /cancel run:<id> to preview cancellation.", "/cancel run:missing", msgNothingChanged, ""},
 		{"/tasks", "", "/tasks list", "", "/tasks typo"},
@@ -268,7 +268,7 @@ func TestCommandSweepWorkPTY(t *testing.T) {
 		{"/reject apr", "didn't work: nothing by that name was found."}, {"/roster", "TEAM ROSTER"},
 		{"/why", whyExpected}, {"/msg all guidance", "nothing was sent"},
 		{"/handoff qa review", "nothing was sent"}, {"/checkpoint list", "No execution snapshots in this project"},
-		{"/rollback cp", "NOT performed"}, {"/pause", stopWorkAnswer},
+		{"/rollback cp", "NOT performed"}, {"/pause", nothingRunsAnswer},
 		{"/resume --last", "Install Codex"}, {"/cancel", "Type /cancel run:<id> to preview cancellation."}, {"/tasks", "No tasks in store"},
 		{"/task ownership", "WORK OWNERSHIP TABLE"},
 	}

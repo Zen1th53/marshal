@@ -1154,6 +1154,9 @@ func (s *MarshalService) collectHandIn(ctx context.Context, runID string, dispat
 				if retried, retryErr := s.retryInterruptedTask(ctx, runID, run, rev, i, exitAttempt, interruption); retried || retryErr != nil {
 					return handin, retryErr
 				}
+				if pauseErr := s.pauseInterruptedAtLimit(ctx, runID, run, rev, i, exitAttempt, interruption); pauseErr != nil {
+					return handin, pauseErr
+				}
 			}
 		}
 		return handin, err

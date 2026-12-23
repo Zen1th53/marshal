@@ -1256,7 +1256,7 @@
       // A tap focuses a button too. The hint is for a keyboard's focus.
       if (event.type === "focusin" && !event.target.matches?.(":focus-visible")) return;
       var button = event.target.closest?.("button");
-      if (!button || button === target || button.disabled) return;
+      if (!button || button === target || button.disabled || button.dataset.hint === "none") return;
       hide();
       target = button;
       // Status already has a disclosure with the full, live reading.
@@ -6468,8 +6468,11 @@
     }).catch(function () { if (byHand) setText("team-refresh-note", "The Board is not answering."); });
   }
 
-  function render(f) {
+  // byItself: the owner did nothing that this drawing answers, so it can wait
+  // for the end of a press.
+  function render(f, byItself) {
     if (!f) return;
+    if (byItself && pressing) { frameWaits = true; return; }
     var panel = route.name === "console" && commandPreview?.panel;
     var focused = panel && panel.contains(document.activeElement) && document.activeElement;
     renderCommandFailure(f);
@@ -6486,6 +6489,42 @@
         document.activeElement !== focused && !focused.disabled) focused.focus();
     if (queuedChatFeedback) showQueuedChatFeedback(f);
     if (buildReceiptWaiting && f.top.workers && $("feedback").textContent === receiptMessage({status: "applying"})) feedback("", "");
+  }
+
+  // A view draws its buttons anew with each frame. A button that is replaced
+  // between the press and the release gets no click, and the press is lost
+  // without a word. So a frame that comes in between is drawn after it.
+  var pressing = false, frameWaits = false, pressTimer;
+  function endPress() {
+    clearTimeout(pressTimer);
+    pressing = false;
+    if (!frameWaits) return;
+    frameWaits = false;
+    if (frame && token && !downAt) render(frame);
+  }
+  function watchPresses() {
+    document.addEventListener("pointerdown", function (event) {
+      if (!event.target.closest?.("button")) return;
+      clearTimeout(pressTimer);
+      pressing = true;
+      // A button that is held down does not stop the page.
+      pressTimer = setTimeout(endPress, 1000);
+    }, true);
+    // The click comes right after the release, a little later on a touch screen.
+    // What it does must find the page free to draw.
+    document.addEventListener("pointerup", function () {
+      if (!pressing) return;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(endPress, 50);
+    }, true);
+    document.addEventListener("click", function () {
+      if (!pressing) return;
+      pressing = false;
+      clearTimeout(pressTimer);
+      pressTimer = setTimeout(endPress, 0);
+    }, true);
+    document.addEventListener("pointercancel", endPress, true);
+    window.addEventListener("blur", endPress);
   }
 
   function showQueuedChatFeedback(f, justSent) {
@@ -6667,7 +6706,7 @@
     if (downAt && consoleHealth && !document.hidden) consoleHealth.tick(now.getTime());
     // An idle Board sends no frame while nothing changes: draw the last
     // one again, so what reads the time ("2m ago") moves as it did.
-    if (frame && token && !downAt) render(frame);
+    if (frame && token && !downAt) render(frame, true);
   }
 
   // fadeNotices softens the alert of a lost connection. Its hidden attribute is
@@ -6769,7 +6808,7 @@
     frame = f; frameAt = performance.now(); lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;
     live("live", "live");
-    render(f);
+    render(f, true);
 
     // Only accepted frames advance the visit, never clock or vitals redraws.
     if (returnModule) updateReturn();
@@ -6815,7 +6854,7 @@
     // The bytes in use; an event without them says that they are not known.
     s.memory = v.memory; s.disk = v.disk;
     frame.system = s;
-    render(frame);
+    render(frame, true);
   }
 
   // connect reads /api/events with fetch, since EventSource cannot send the
@@ -7145,6 +7184,7 @@
         event.preventDefault();
       }
     });
+    watchPresses();
     setupConsoleMenu();
     $("console-advanced").onclick = toggleConsoleAdvanced;
     applyRoute(false);
