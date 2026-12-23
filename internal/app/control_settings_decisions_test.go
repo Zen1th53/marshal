@@ -105,6 +105,9 @@ func TestSettingsSayWhatMarshalWouldChoose(t *testing.T) {
 		if strings.Contains(r.Source, "Marshal would") || strings.Contains(r.Source, "unknown, ") {
 			t.Fatalf("%s without a decision: %q", r.Key, r.Source)
 		}
+		if r.Pick != "" || r.PickReason != "" {
+			t.Fatalf("%s without a decision: choice %q, why %q", r.Key, r.Pick, r.PickReason)
+		}
 	}
 	plain := map[string]string{}
 	for _, r := range before.Rows {
@@ -128,12 +131,19 @@ func TestSettingsSayWhatMarshalWouldChoose(t *testing.T) {
 		"agy-worker-model":       " · effort: " + open,
 		"agy-worker-effort":      " · " + open,
 	}
+	// The value and its reason alone. Both are empty where Marshal names no value,
+	// as for an effort that the provider chooses.
+	type pick struct{ value, reason string }
+	picks := map[string]pick{
+		"opencode-worker-model": {"synthetic-large", "synthetic-large: it is strong."},
+	}
 	lines := []string{"opencode-worker-effort", "opencode-worker-model", "agy-worker-effort"}
 	// The governed edition fixes the limits, so nothing is said about them.
 	if automaticSetting("global-cap") {
 		// Nobody set it: what the log says about that is out of date.
 		p.decide("global-cap", "4", "4 workers: synthetic.", func(d *store.SettingDecision) { d.Pin = "owner-set" })
 		want["global-cap"] = " · Marshal would choose 4 · why: 4 workers: synthetic. · noted 2026-03-04 05:06 UTC"
+		picks["global-cap"] = pick{"4", "4 workers: synthetic."}
 		lines = append(lines, "global-cap")
 	} else {
 		p.decide("global-cap", "", "This edition fixes the value.", nil)
@@ -144,8 +154,11 @@ func TestSettingsSayWhatMarshalWouldChoose(t *testing.T) {
 		if r.Source != plain[r.Key]+want[r.Key] {
 			t.Errorf("%s: %q, want %q", r.Key, r.Source, plain[r.Key]+want[r.Key])
 		}
-		// Only the text differs: no value, no lock and no next value.
-		r.Source = before.Rows[i].Source
+		if got := (pick{r.Pick, r.PickReason}); got != picks[r.Key] {
+			t.Errorf("%s: Marshal's choice %+v, want %+v", r.Key, got, picks[r.Key])
+		}
+		// Only what is said differs: no value, no lock and no next value.
+		r.Source, r.Pick, r.PickReason = before.Rows[i].Source, before.Rows[i].Pick, before.Rows[i].PickReason
 		if !reflect.DeepEqual(r, before.Rows[i]) {
 			t.Errorf("%s changed: %+v, before %+v", r.Key, r, before.Rows[i])
 		}
