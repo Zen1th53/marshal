@@ -637,6 +637,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		taskID = ""
 	}
 	recordingRetry := manualBuildStageName(stage) && manualHandInRetryTask(run, taskID)
+	unread := "" // says that a recorded hand-in could not be read back
 	startAttempt := func() (func(), error) {
 		var finish func() error
 		var err error
@@ -667,6 +668,9 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return
 			}
 			retErr = r.finishManualAttempt(ctx, s, attempt, finish(), retErr, attemptOutcome)
+			if unread != "" && retErr != nil && !IsManualAttemptStopped(retErr) {
+				retErr = fmt.Errorf("%s\n%w", unread, retErr)
+			}
 		}, nil
 	}
 	if stage == "merge" && run.State == marshal.Verifying && standaloneManualRun(run) && !sequenced {
@@ -951,6 +955,16 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", failure
 			}
 			return "", errors.New(detail)
+		}
+		if i < 0 {
+			// The hand-in is recorded, but what it led to is not known: say
+			// that, and offer neither a merge nor another build.
+			why := "the task is missing from it"
+			if snapshotErr != nil {
+				why = manualBuildText(snapshotErr.Error(), 200)
+			}
+			unread = fmt.Sprintf("Build finished: the work on %s is kept as commit %s, but Marshal could not read the run (%s), so its result is not known. See /marshal status before you build it again.", taskID, shortCommit(h.ResultCommit), why)
+			return unread, nil
 		}
 		next := fmt.Sprintf("Next: review it (%s).", manualNext("review", taskID))
 		if marshal.ManualSafeguardsOptional {

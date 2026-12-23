@@ -85,3 +85,29 @@ func TestBoardAndItsListHaveTheKeysAfterTheConsole(t *testing.T) {
 		t.Fatal("the chat lost the keys although the Board was already shown")
 	}
 }
+
+// "Return order-1" chosen while the conversation has the keys: the note goes on
+// after the command and nothing of it reaches the Marshal.
+func TestReturnFromTheListTakesItsNoteFromTheChat(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-return-note", false)
+	chooseWorkModeForTest(t, w)
+	w.refreshBoardSettings(t.Context())
+	w.screen, w.homeBoard = NewScreen(nil), true
+	consoleViewCommand(t, w, t.Context(), "/view console")
+	w.frameLinesFull(140, 40)
+	w.endOpening()
+	consoleThreadAttach(t, w, newFakeChatTransport())
+	w.frameLinesFull(140, 40)
+	statusPress(t, w, "h", "i", "\x7f", "\x7f")
+	if !w.nativeChatFocused() || w.consoleThreadDraft() != "" {
+		t.Fatalf("the chat does not have the keys: %q", w.consoleThreadDraft())
+	}
+	w.runPaletteAction(t.Context(), PaletteAction{ID: "manual.return/order-1", Command: "/marshal return order-1 "})
+	statusPress(t, w, "q", "u", "i", "t", " ", "x")
+	if got := w.composer.Text(); got != "/marshal return order-1 quit x" {
+		t.Fatalf("the command is %q", got)
+	}
+	if got := w.consoleThreadDraft(); got != "" {
+		t.Fatalf("the note went to the chat: %q", got)
+	}
+}
