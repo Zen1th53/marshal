@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -302,6 +303,9 @@ func TestM05CancelStopsWorkerKeepsWorktree(t *testing.T) {
 // Checks run in isolated checkouts of the result: a check that changes files
 // cannot change what the next check sees, and the task worktree stays clean.
 func TestM05ChecksAreIsolatedFromEachOther(t *testing.T) {
+	if !marshal.ManualSafeguardsOptional && runtime.GOOS != "linux" {
+		t.Skip("governed checks run in bubblewrap, which exists only on Linux")
+	}
 	task, wt := newTask(t)
 	task.Checks = []marshal.Check{
 		{Command: "printf tampered > README", Criteria: []string{"a"}},

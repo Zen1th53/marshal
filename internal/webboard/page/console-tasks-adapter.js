@@ -16,7 +16,7 @@
 // whose evidence is shown comes from the displayed run or action bindings. The
 // server confirms it: GET /api/details?run= refuses a run that is no longer
 // the Board's run. Details are read again only when the run, the project or
-// a task's state or binding changes, never on a schedule.
+// a task's state or binding changes, or with a later frame after a failure.
 import { createConsoleTasks } from "./console-tasks.js";
 
 // The composer ops are bound to the current run (see app.js composerOps).
@@ -135,8 +135,9 @@ export function mountConsoleTasks(root, view, controller = {}) {
     renderDiff: typeof controller.renderDiff === "function" ? live(renderDiff) : undefined
   });
   // key: what the last read was for; reply: its answer once settled;
-  // pending: the read in flight; retried: a failed read was retried once.
-  let key = null, reply, pending = null, retried = false;
+  // pending: the read in flight; failures and failedAt: how often in a row a
+  // read for this key failed, and when it last did.
+  let key = null, reply, pending = null, failures = 0, failedAt = 0;
 
   function read(runId, tasks) {
     const get = controller.evGet;
@@ -156,6 +157,10 @@ export function mountConsoleTasks(root, view, controller = {}) {
         if (pending === request) {
           pending = null;
           reply = d;
+          if (!d) {
+            failures++;
+            failedAt = Date.now();
+          }
         }
         return d;
       });
@@ -178,12 +183,13 @@ export function mountConsoleTasks(root, view, controller = {}) {
     const next = detailsKey(frame, runId);
     if (next !== key) {
       key = next;
-      retried = false;
+      failures = 0;
       reply = undefined;
       read(runId, frame.tasks || []);
-    } else if (!pending && reply === null && !retried) {
-      // One fresh read after a failure, for instance after a reconnect.
-      retried = true;
+    } else if (!pending && reply === null &&
+        Date.now() - failedAt >= (failures < 2 ? 0 : Math.min(60000, 5000 * 2 ** (failures - 2)))) {
+      // One fresh read with the next frame, for instance after a reconnect.
+      // Later ones wait: 5 seconds, then twice as long up to a minute.
       read(runId, frame.tasks || []);
     }
     const active = doc.activeElement;

@@ -9,7 +9,7 @@
 // component: the module exports {mountConsoleLogs}.
 export function mountConsoleLogsView(slots, component) {
   const host = slots.logs, doc = host.ownerDocument;
-  let frame = null, run = "", leave = null, forward = null, disposed = false;
+  let frame = null, run = null, leave = null, forward = null, disposed = false;
 
   function close() {
     leave?.();
@@ -41,14 +41,17 @@ export function mountConsoleLogsView(slots, component) {
       if (focused) slots.nav?.querySelector('[aria-current="page"]')?.focus();
       return;
     }
-    // Lines, filters and the reading position belong to one run.
-    const key = JSON.stringify([next.top?.project, next.top?.run]);
-    if (leave && key === run) {
+    // Lines, filters and the reading position belong to one run. Two runs can
+    // share a title, so their identities decide when both are known.
+    const last = run;
+    run = {project: next.top?.project, id: next.currentRunId || "", title: next.top?.run};
+    if (leave && last.project === run.project &&
+        (last.id && run.id ? last.id === run.id : last.title === run.title)) {
+      run.id ||= last.id;
       if (changed) forward(next);
       return;
     }
     close();
-    run = key;
     open();
     if (focused) host.querySelector('[role="region"]')?.focus();
   }
