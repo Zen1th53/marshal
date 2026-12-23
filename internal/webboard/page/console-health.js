@@ -1,17 +1,18 @@
-// Mount in a dedicated slot under #console-shell with renderHealth(slot,
-// {view, frame, now, previewTeam, refreshLimits}). Pass update(frame, now)
-// on snapshot changes, vitals(eventData, receivedAt) on existing parsed
-// vitals events and tick(now) from the shared clock. Times are epoch ms.
-// Destroy on leaving the view. Only supply callbacks the controller supports.
-// previewTeam(capability, button, status) owns preview, confirmation and
-// receipts. refreshLimits(button, status) owns the explicit read. Both can
-// return promises and put owner-safe feedback in their local status node.
-import "./console-marks.js";
+// Limits and "This computer" of the Console. Mount in a dedicated slot under
+// #console-shell with renderHealth(slot, {view, frame, now, act, refreshLimits}).
+// Pass update(frame, now) on snapshot changes, vitals(eventData, receivedAt) on
+// existing parsed vitals events and tick(now) from the shared clock. Times are
+// epoch ms. Destroy on leaving the view. Only supply callbacks the controller
+// supports: act(capability, button) carries an action out with one press, and
+// refreshLimits(button, status) asks the engines for their limits. Both can
+// return promises.
+import { engineName, modelName, engineMark } from "./console-engines.js";
 
 const percent = value => Number.isFinite(value) && value >= 0 && value <= 100;
 const known = value => Number.isSafeInteger(value) && value >= 0;
 const join = (...parts) => parts.filter(Boolean).join(" · ");
 const windowMs = 120000;
+const low = 20;
 
 // "21.4 of 64 GB"; "" while a size is not known.
 function space(size) {
@@ -34,6 +35,10 @@ function svg(tag, attrs) {
   return el;
 }
 
+function setText(el, text) {
+  if (el.textContent !== text) el.textContent = text;
+}
+
 // Use display fields only. Account IDs can be filesystem paths, and errors
 // and reasons can contain arbitrary provider output. A slash alone is no
 // path: "Team/EU" is a name. The Board labels a second account by its folder
@@ -44,363 +49,424 @@ function label(value) {
   return /[@\\=?#]|\bbearer\b|:\/\/|(?:^|\s)~|(?:^|[\s"'(:])(?:\.{1,2})?\/(?!usage$)|\/.*\/|\/$/i.test(text) ? "" : text;
 }
 
-function stamp(ms) {
-  return new Date(ms).toISOString().slice(0, 19).replace("T", " ") + " UTC";
+const day = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric"});
+
+// "21:40" today, "Dec 24, 09:00" on another day.
+function clock(at, now) {
+  const date = new Date(at), time = date.toTimeString().slice(0, 5);
+  return date.toDateString() === new Date(now).toDateString() ? time : day.format(date) + ", " + time;
+}
+
+const two = n => String(n).padStart(2, "0");
+// What is left until a moment: "2d 4h", "2h 05m 09s", "9s".
+function until(at, now) {
+  const all = Math.max(0, Math.ceil((at - now) / 1000));
+  const d = Math.floor(all / 86400), h = Math.floor(all / 3600) % 24, m = Math.floor(all / 60) % 60, s = all % 60;
+  if (d) return d + "d" + (h ? " " + h + "h" : "");
+  return h ? h + "h " + two(m) + "m " + two(s) + "s" : m ? m + "m " + two(s) + "s" : s + "s";
 }
 
 function age(at, now) {
   if (!Number.isFinite(at) || at > now) return "";
-  const minutes = Math.floor((now - at) / 60000);
-  return minutes ? minutes + "m ago" : "just now";
+  const minutes = Math.floor((now - at) / 60000), hours = Math.floor(minutes / 60);
+  return !minutes ? "just now" : hours >= 48 ? Math.floor(hours / 24) + " days ago" : hours ? hours + "h ago" : minutes + "m ago";
 }
 
-const resetDay = new Intl.DateTimeFormat("en-US", {month: "short", day: "numeric"});
-
-function resetTime(reset, now) {
-  const date = new Date(reset);
-  const day = date.toDateString() === new Date(now).toDateString() ? "" :
-    resetDay.format(date) + " ";
-  const minutes = Math.floor((reset - now) / 60000);
-  const hours = Math.floor(minutes / 60);
-  const left = hours >= 24 ? Math.floor(hours / 24) + "d" + (hours % 24 ? " " + hours % 24 + "h" : "") :
-    hours ? hours + "h" + (minutes % 60 ? " " + String(minutes % 60).padStart(2, "0") + "m" : "") :
-    minutes ? minutes + "m" : "<1m";
-  return day + date.toTimeString().slice(0, 5) + " (in " + left + ")";
-}
-
-function resetText(reset, now, passed, notStarted) {
-  if (passed) return "Reset passed";
-  if (notStarted) return "Not started";
-  return Number.isFinite(reset) ? "Resets " + resetTime(reset, now) : "Reset unknown";
-}
+const windowNames = {"5h": "5 hours", weekly: "Week"};
+const windowName = text => windowNames[text] || text;
 
 function staleAccount(quota, now) {
   return !!(quota.stale || quota.err ||
     now - Date.parse(quota.asOf) >= (quota.freshForSec || 1800) * 1000);
 }
 
+// One window as it is drawn. left is null while nobody knows it: a window whose
+// reset has passed waits for a new reading and never counts as room.
 function reading(row, quota, now) {
   const reset = Date.parse(row.resetsAt);
   const left = row.exactLeft ?? row.percentLeft;
   const observed = Date.parse(row.observedAt || quota.asOf);
-  const passed = reset <= now || (row.notStarted && !Number.isFinite(reset) && percent(left));
+  const passed = reset <= now;
+  const family = label(row.family), title = windowName(label(row.label) || label(row.window)) || "Limit";
   const stale = staleAccount(quota, now) || passed;
-  const family = label(row.family);
-  const title = label(row.label) || label(row.window);
-  const name = (family && !title.includes(family) ? join(family, title) : title) || "Limits";
   return {
-    name, left: percent(left) && !passed ? left : null, stale, passed,
-    // Older frames and the provider-only fallback report remaining quota.
-    used: !!quota.room,
+    name: family && !title.includes(family) ? title + " · " + family : title,
+    left: percent(left) && !passed ? left : null, stale, passed, reset: Number.isFinite(reset) && !passed ? reset : 0,
+    notStarted: !!row.notStarted && !passed, drives: !!row.drives, otherModel: !!row.otherModel,
     comparable: !stale && !row.otherModel && !row.notStarted && percent(left),
-    drives: row.drives, otherModel: row.otherModel,
-    reset: resetText(reset, now, passed, row.notStarted),
-    source: join(label(row.source) || label(quota.from) || "Source unknown",
-      Number.isFinite(observed) && stamp(observed),
-      Number.isFinite(reset) && "Reset " + stamp(reset), row.otherModel && "Other model")
+    source: join(windowName(label(row.label) || label(row.window)), label(row.source) || label(quota.from) || "source unknown",
+      Number.isFinite(observed) && "read " + clock(observed, now), row.otherModel && "for another model than its workers use")
   };
 }
 
-function setText(el, text) {
-  if (el.textContent !== text) el.textContent = text;
-}
-
-function meter(group) {
-  const box = node("div", "ch-reading");
-  const line = node("div", "ch-row");
-  const reset = node("p");
-  const source = node("p");
-  group.append(box);
-  let previous;
-  return item => {
-    // A countdown can cross a minute independently of every other window.
-    setText(reset, item.reset);
-    setText(source, item.source);
-    const { name, left, stale } = item;
-    if (previous && previous.name === name && previous.left === left && previous.stale === stale &&
-        previous.used === item.used && previous.first === item.first) return;
-    previous = item;
-    const spent = left === 0 && !stale;
-    box.className = spent || stale || item.first ? "ch-reading ch-warning" : "ch-reading";
-    line.replaceChildren(node("span", "", name));
-    const amount = item.used && left !== null ? 100 - left : left;
-    if (left !== null && !stale) {
-      const track = svg("svg", { viewBox: "0 0 100 6", preserveAspectRatio: "none", "aria-hidden": true });
-      track.append(svg("rect", { width: amount, height: 6 }));
-      line.append(track);
-    }
-    const figure = amount === null ? "" : amount > 0 && amount < 0.05 ? "<0.1" :
-      amount > 99.95 && amount < 100 ? ">99.9" : Number(amount.toFixed(1));
-    const value = amount === null ? "unknown" : figure + (item.used ? "% used" : "% left");
-    line.append(node("b", "", join(stale && "Stale", value)));
-    box.replaceChildren(line);
-    if (item.first) box.append(node("strong", "", "Runs out first"));
-    if (spent) box.append(node("strong", "", name + " out of limit"));
-    box.append(reset, source);
-  };
+function figure(left) {
+  return left > 0 && left < 0.05 ? "<0.1%" : left > 99.95 && left < 100 ? ">99.9%" : Number(left.toFixed(1)) + "%";
 }
 
 function account(quota, many, now) {
   const masked = value => /^([^@\s/\\]{0,3})…@[\p{L}\p{N}.-]+$/u.test(value) ? value : "";
-  const email = masked(quota.email);
-  const room = quota.room;
+  const room = quota.room, email = masked(quota.email);
   const name = many && (masked(room?.name) || (/^Codex [1-9]\d*$/.test(room?.name) && room.name));
-  const place = label(quota.label);
-  const folder = many && /^\.codex(?:-\d+)?$/.test(place) && place;
+  const place = label(quota.label), folder = many && /^\.codex(?:-\d+)?$/.test(place) && place;
   const rows = (quota.rows || []).map(row => reading(row, quota, now));
-  const back = Date.parse(room?.returnsAt);
+  const back = Date.parse(room?.returnsAt), stale = staleAccount(quota, now);
   // A later exhausted window can still be limiting after an earlier reset.
   const returning = room?.state === "limited" && back > now;
-  const expired = back <= now || (!returning && rows.some(row =>
-    row.passed && !row.otherModel && (room || row.drives || quota.state === "out")));
-  const absent = quota.state === "not installed";
-  const stale = staleAccount(quota, now);
-  const read = age(Date.parse(quota.readAt), now);
-  const unknown = consoleMarks.unknown.glyph + " " + consoleMarks.unknown.word;
-  let state = label(quota.state);
-  if (absent) state = quota.state;
-  else if (stale) state = unknown + ": stale" + (read ? ", read " + read : "");
-  else if (expired) state = room ? unknown + ": awaiting new reading" : "Awaiting new reading";
-  else if (room?.state === "limited") state = join("Limit reached", back > now && "back " + resetTime(back, now));
-  else if (room?.state === "room") state = "Has room now";
-  else if (room) state = join(unknown, ["not signed in", "not checked"].includes(state) && state);
-  else if (quota.state === "out") state = "Limit reached";
+  const expired = back <= now || (!returning && rows.some(row => row.passed && !row.otherModel));
+  const state = label(quota.state);
+  let kind = "unknown", says = "No reading yet";
+  if (state === "not installed") [kind, says] = ["absent", "Not installed"];
+  else if (state === "not signed in") [kind, says] = ["signin", "Not signed in"];
+  else if (stale && rows.length) says = join("Old reading", age(Date.parse(quota.readAt), now), quota.err && "the last one failed");
+  else if (quota.err) says = "It could not be read";
+  else if (expired) says = "Reset, waits for a new reading";
+  else if (room?.state === "limited" || (!room && state === "out")) [kind, says] = ["out", "At its limit"];
+  else if (room?.state === "room" || (!room && state === "usable")) [kind, says] = ["room", "Has room"];
 
   // The Board marks the driving window. Never predict consumption from a reset date.
-  const comparable = rows.filter(row => row.comparable);
-  if (room?.state === "room" && !expired && comparable.length >= 2) {
-    const driving = comparable.filter(row => row.drives);
-    if (driving.length === 1 && driving[0].left < 100 &&
-        !comparable.some(row => row !== driving[0] && row.left === driving[0].left)) {
-      driving[0].first = true;
-    }
-  }
+  const comparable = rows.filter(row => row.comparable), driving = comparable.filter(row => row.drives);
+  const least = driving.length === 1 ? driving[0] : null;
+  if (kind === "room" && least && comparable.length > 1 && least.left < 100 &&
+      !comparable.some(row => row !== least && row.left === least.left)) least.first = true;
+  if (kind === "room" && comparable.some(row => row.left < low && (row === least || !least))) [kind, says] = ["low", "Runs low"];
   const count = quota.resetCredits;
-  const credits = quota.provider === "codex" && !absent && !stale && known(count) && count > 0 ?
-    (count === 1 ? "1 limit reset available. Use it" : count + " limit resets available. Use one") +
-      " in Codex with /usage." : "";
   return {
-    heading: join(label(quota.plan) || "Plan unknown", name, name !== email && email),
-    note: join(quota.dispatch && "Dispatch", !absent && label(quota.model), state, quota.err && "Read failed", folder),
-    next: many && returning && room.resetsNext && !stale && !absent,
-    credits, rows
+    kind, says, back: kind === "out" && returning ? back : 0, rows, least,
+    who: join(label(quota.plan) && label(quota.plan) + " plan", name || email, name && name !== email && email, folder),
+    does: join(quota.dispatch && many && "workers run here", quota.dispatch && label(quota.model) && modelName(label(quota.model))),
+    next: many && returning && !!room.resetsNext && !stale,
+    credits: quota.provider === "codex" && !stale && known(count) && count > 0 ?
+      (count === 1 ? "1 limit reset can still be used." : count + " limit resets can still be used.") : ""
   };
 }
 
 function providerData(frame, provider, now) {
   const quotas = (frame.limits || []).filter(q => q.provider === provider);
   quotas.sort((a, b) => Number(!!b.dispatch) - Number(!!a.dispatch));
-  const worker = frame.workers?.find(w => w.provider === provider);
-  const facts = worker?.facts || {};
-  const until = Date.parse(facts.verifiedTill);
-  const verified = Date.parse(facts.verifiedAt);
-  const accounts = quotas.map(q => account(q, quotas.length > 1, now));
-  const main = frame.marshal;
+  const worker = frame.workers?.find(w => w.provider === provider), facts = worker?.facts || {};
+  const accounts = quotas.map(q => account(q, quotas.length > 1, now)), main = frame.marshal;
   // The Marshal projection is provider-level. Never lend it to a missing
   // account window or use another home's readings for dispatch.
   if (!accounts.length && main?.provider === provider) {
-    const rows = [];
-    for (const [name, pct, resets] of [["5 hours", main.limit5hPct, main.limit5hResets],
-      ["Week", main.weeklyPct, main.weeklyResets]]) {
+    const quota = {provider, asOf: new Date(now).toISOString(), stale: frame.console?.status?.limitsStale, rows: []};
+    for (const [name, pct, resets] of [["5h", main.limit5hPct, main.limit5hResets], ["weekly", main.weeklyPct, main.weeklyResets]]) {
       if (!percent(pct)) continue;
-      const next = resets?.find(r => Date.parse(r.at) > now);
-      rows.push(reading({ label: name, percentLeft: pct, resetsAt: next?.at, source: "Marshal" },
-        { stale: frame.console?.status?.limitsStale || resets?.some(r => Date.parse(r.at) <= now) }, now));
+      const next = resets?.find(r => Date.parse(r.at) > now) || resets?.[0];
+      quota.rows.push({label: name, percentLeft: pct, resetsAt: next?.at, source: "Marshal"});
     }
-    if (rows.length) accounts.push({ heading: "Marshal", rows });
+    if (quota.rows.length) accounts.push(account(quota, false, now));
   }
+  const till = Date.parse(facts.verifiedTill), at = Date.parse(facts.verifiedAt);
+  const missing = worker?.installed === false || (accounts.length > 0 && accounts.every(a => a.kind === "absent"));
+  const signedOut = !missing && worker?.signedIn === false && !accounts.some(a => a.rows.length);
+  if (signedOut) for (const a of accounts) [a.kind, a.says] = ["signin", "Not signed in"];
   return {
-    active: main?.provider === provider && main.inUse,
-    accounts,
+    provider, missing, accounts, active: main?.provider === provider && !!main.inUse,
+    kind: signedOut ? "signin" : accounts.find(a => ["room", "low"].includes(a.kind))?.kind || accounts[0]?.kind || "unknown",
     facts: [
-      join("Installed", label(facts.installation) || (worker?.installed ? "Yes" : "unknown"), label(facts.version)),
-      join("Signed in", label(facts.signIn) || (worker?.signedIn ? "Yes" : "unknown"), label(facts.authSource)),
-      join("Harness verification", Number.isFinite(until) ? (until > now ? "current" : "expired") : "unknown",
-        Number.isFinite(verified) && stamp(verified), Number.isFinite(until) && "Expires " + stamp(until))
+      join("Program", label(facts.installation) || (worker?.installed ? "installed" : "unknown"), label(facts.version)),
+      join("Sign-in", label(facts.signIn) || (worker?.signedIn ? "signed in" : "unknown"), label(facts.authSource)),
+      join("Checked by Marshal", Number.isFinite(at) && clock(at, now), Number.isFinite(till) ? (till > now ? "holds until " + clock(till, now) : "too old, check it again") : !Number.isFinite(at) && "not yet"),
+      ...accounts.flatMap(a => a.rows.map(r => r.source))
     ]
   };
 }
 
-function buttonFor(text, run) {
-  const button = node("button", "", text);
+// ---- one window: its name, what is left, a quiet meter and the way to its reset
+function meter() {
+  const el = node("div", "ch-window"), name = node("h3"), first = node("small", "ch-first", "runs out first");
+  const line = node("p", "ch-left"), value = node("b"), word = node("span", "", "left");
+  const track = node("div", "ch-meter"), fill = node("i"), foot = node("p", "ch-reset"), time = node("span", "ch-time"), at = node("span");
+  line.append(value, word);
+  track.append(fill);
+  track.setAttribute("aria-hidden", "true");
+  foot.append(time, at);
+  el.append(name, line, track, foot);
+  let item, shape;
+  function tick(now) {
+    const waits = !item.passed && !item.notStarted && item.reset > now;
+    setText(time, item.passed ? "Reset, waits for a new reading" : item.notStarted ? "Starts with the next task" :
+      waits ? "Full again in " + until(item.reset, now) : "Reset not known");
+    setText(at, waits ? " · " + clock(item.reset, now) : "");
+  }
+  return {
+    el, tick,
+    update(next, now) {
+      item = next;
+      const unknown = item.left === null, state = unknown ? "unknown" : item.stale ? "old" : item.left === 0 ? "out" : item.left < low ? "low" : "ok";
+      const now_ = JSON.stringify([item.name, item.left, state, item.first]);
+      if (now_ !== shape) {
+        shape = now_;
+        el.setAttribute("data-state", state);
+        setText(name, item.name);
+        if (item.first) name.append(first);
+        setText(value, unknown ? "Unknown" : figure(item.left));
+        setText(word, unknown ? "" : item.stale ? "left, by the old reading" : "left");
+        fill.style.transform = "scaleX(" + (unknown ? 0 : item.left / 100) + ")";
+      }
+      tick(now);
+    }
+  };
+}
+
+function press(text, run, className = "cv-act") {
+  const button = node("button", className, text);
   button.type = "button";
-  const status = node("span", "ch-feedback");
-  status.setAttribute("role", "status");
   button.onclick = async () => {
     if (button.getAttribute("aria-busy") === "true") return;
     button.setAttribute("aria-busy", "true");
-    status.textContent = "";
-    try {
-      await run(button, status);
-    } catch {
-      status.textContent = "Request failed.";
-    } finally {
-      button.removeAttribute("aria-busy");
-    }
+    try { await run(button); } catch { /* The page says what went wrong. */ } finally { button.removeAttribute("aria-busy"); }
   };
-  return { button, status };
+  return button;
 }
 
-const teamLabels = new Map([
-  ["team/provider.verify", "Recheck"],
-  ["team/provider.route-around", "Route its tasks around it"],
-  ["team/provider.signin.start", "Show the sign-in command"]
+const actions = new Map([
+  ["team/provider.signin.start", "Show how to sign in"],
+  ["team/provider.verify", "Check it again"],
+  ["team/provider.route-around", "Give its tasks to others"]
 ]);
 
-function providerCard(provider, previewTeam) {
-  const el = node("section", "ch-card");
-  el.setAttribute("aria-label", label(provider) || "Provider");
-  const title = node("h2", "", label(provider) || "Provider");
-  const badge = node("span", "", "in use");
-  const body = node("div");
-  const details = node("details");
-  const facts = node("div");
-  const summary = node("summary", "", "Verification");
-  summary.setAttribute("aria-label", "Verification " + label(provider));
-  details.append(summary, facts);
-  const actions = node("div", "ch-actions");
-  el.append(title, body, details, actions);
+function engineRow(provider, act) {
+  const el = node("section", "ch-engine"), head = node("div", "ch-head"), mark = node("i"), name = node("h2", "ch-name", engineName(label(provider)) || "Engine");
+  const badge = node("span", "ch-badge"), says = node("span", "ch-says"), word = node("span"), back = node("span", "ch-time");
+  const body = node("div", "ch-accounts"), acts = node("div", "ch-acts"), more = node("div", "ch-more");
+  el.setAttribute("aria-label", name.textContent);
+  says.append(word, back);
+  head.append(mark, name, badge, says);
+  more.hidden = true;
+  el.append(head, body, acts, more);
   const controls = new Map();
-  let active = false;
-  let groups;
+  const open = press("Details", button => {
+    more.hidden = !more.hidden;
+    button.setAttribute("aria-expanded", String(!more.hidden));
+  }, "cv-act quiet");
+  open.setAttribute("aria-expanded", "false");
+  acts.append(open);
+  let groups = [], data, look;
+
+  function tick(now) {
+    const first = data.accounts.length === 1 && data.accounts[0];
+    setText(back, first && first.back ? ", back in " + until(first.back, now) : "");
+    data.accounts.forEach((a, i) => {
+      setText(groups[i].back, !first && a.back ? ", back in " + until(a.back, now) : "");
+      for (const m of groups[i].meters) m.tick(now);
+    });
+  }
   function update(frame, now) {
-    const data = providerData(frame, provider, now);
-    if (active !== !!data.active) {
-      active = !!data.active;
-      el.className = "ch-card" + (active ? " ch-active" : "");
-      if (active) title.append(badge);
-      else badge.remove();
+    data = providerData(frame, provider, now);
+    el.setAttribute("data-state", data.kind);
+    setText(badge, data.active ? "the Marshal runs on it" : "");
+    const model = data.active ? frame.marshal?.model : frame.limits?.find(q => q.provider === provider)?.model;
+    const next = JSON.stringify([model, !!globalThis.MarshalParticles]);
+    if (next !== look) {
+      look = next;
+      engineMark(mark, {provider, model});
     }
-    // Only a change in account or window count needs a new layout.
-    if (!groups || groups.length !== data.accounts.length ||
-        groups.some((g, i) => g.meters.length !== data.accounts[i].rows.length)) {
-      body.replaceChildren();
-      if (!data.accounts.length) body.append(node("p", "", "Limits unknown"));
+    const one = data.accounts.length === 1;
+    setText(word, one ? data.accounts[0].says : data.kind === "signin" ? "Not signed in" : data.accounts.length ? data.accounts.length + " accounts" : "No reading yet");
+    if (groups.length !== data.accounts.length || groups.some((g, i) => g.meters.length !== data.accounts[i].rows.length)) {
       groups = data.accounts.map(a => {
-        const group = node("div", "ch-account");
-        const heading = node("p");
-        const note = node("p");
-        const next = node("span", "ch-next");
-        const credits = node("p", "ch-credits");
-        group.append(heading, note, next);
-        if (!a.rows.length) group.append(node("p", "", "Limits unknown"));
-        body.append(group);
-        const meters = a.rows.map(() => meter(group));
-        group.append(credits);
-        return { heading, note, next, meters, credits };
+        const box = node("div", "ch-account"), who = node("p", "ch-who"), whose = node("span"), state = node("span", "ch-state");
+        const stateWord = node("span"), stateBack = node("span", "ch-time"), windows = node("div", "ch-windows"), note = node("p", "ch-note");
+        state.append(stateWord, stateBack);
+        who.append(whose, state);
+        const meters = a.rows.map(meter);
+        windows.append(...meters.map(m => m.el));
+        box.append(who, windows, note);
+        return {box, whose, state, word: stateWord, back: stateBack, meters, note};
       });
+      body.replaceChildren(...groups.map(g => g.box));
     }
     data.accounts.forEach((a, i) => {
-      const group = groups[i];
-      setText(group.heading, a.heading);
-      setText(group.next, a.next ? "Resets next" : "");
-      setText(group.credits, a.credits || "");
-      setText(group.note, a.note || "");
-      if (group.note.hidden !== !a.note) group.note.hidden = !a.note;
-      a.rows.forEach((row, j) => group.meters[j](row));
+      const g = groups[i];
+      setText(g.whose, join(a.who, a.does));
+      setText(g.word, one ? "" : a.says);
+      g.state.setAttribute("data-state", a.kind);
+      a.rows.forEach((row, j) => g.meters[j].update(row, now));
+      setText(g.note, a.kind === "signin" ? "It gets no task until you sign in to it once." :
+        join(a.next && "The next one to be full again.", a.credits, !a.rows.length && a.kind !== "absent" && "It has not said what is left."));
     });
-    data.facts.forEach((text, i) => {
-      if (facts.children[i]) setText(facts.children[i], text);
-      else facts.append(node("p", "", text));
-    });
-    if (!previewTeam) return;
-    const caps = frame.settingsActions?.capabilities || [];
-    for (const [op, text] of teamLabels) {
-      const cap = caps.find(c => c.op === op && c.target?.kind === "team" && c.target.id === provider);
-      const old = controls.get(op);
-      if (old && !cap) {
-        old.button.remove();
-        old.status.remove();
-        controls.delete(op);
-      } else if (old) {
-        old.cap = cap;
-      } else if (cap) {
-        const control = buttonFor(text, (button, status) => previewTeam(control.cap, button, status));
-        control.button.setAttribute("aria-label", join(text, label(provider)));
-        control.cap = cap;
-        controls.set(op, control);
-        actions.append(control.button, control.status);
+    const facts = data.facts;
+    if (more.children.length !== facts.length) more.replaceChildren(...facts.map(() => node("p")));
+    facts.forEach((text, i) => setText(more.children[i], text));
+    if (act) {
+      const caps = frame.settingsActions?.capabilities || [];
+      for (const [op, text] of actions) {
+        const cap = caps.find(c => c.op === op && c.target?.kind === "team" && c.target.id === provider), old = controls.get(op);
+        if (old && cap) old.cap = cap;
+        else if (old) {
+          old.button.remove();
+          controls.delete(op);
+        } else if (cap) {
+          const control = {cap};
+          control.button = press(text, button => act(control.cap, button), op.endsWith("signin.start") ? "cv-act first" : "cv-act");
+          control.button.setAttribute("aria-label", join(text, name.textContent));
+          controls.set(op, control);
+        }
       }
+      // Details stays last, whichever action came late.
+      const wanted = [...[...actions.keys()].map(op => controls.get(op)?.button).filter(Boolean), open];
+      if (wanted.length !== acts.children.length || wanted.some((b, i) => acts.children[i] !== b)) acts.replaceChildren(...wanted);
     }
+    tick(now);
+    return data;
   }
-  return { el, update };
+  return {el, update, tick, get data() { return data; }};
 }
 
+// The first sentence: what a person wants to know before any figure.
+function limitsSay(all) {
+  const here = all.filter(d => !d.missing), names = list => list.map(d => engineName(d.provider)).join(" and ");
+  const out = here.filter(d => d.kind === "out"), few = here.filter(d => d.kind === "low"), room = here.filter(d => d.kind === "room");
+  const least = few.length === 1 && few[0].accounts.map(a => a.least).find(r => r && r.left < low);
+  return [
+    out.length && names(out) + (out.length > 1 ? " are at their limit." : " is at its limit."),
+    few.length && (least ? names(few) + " runs low: " + figure(least.left) + " of its " + least.name.toLowerCase() + " left." : names(few) + (few.length > 1 ? " run low." : " runs low.")),
+    room.length && (room.length === here.length ? "Every engine has room." : names(room) + (room.length > 1 ? " have room." : " has room."))
+  ].filter(Boolean).join(" ") || (here.length ? "No engine has said what is left." : "");
+}
+
+// What Marshal does at a limit, from the mode and the order that are really set.
+function atLimit(frame) {
+  const mode = String(frame.top?.workMode || "").toLowerCase();
+  if (mode === "manual") return "Marshal starts nothing on an engine that is at its limit and moves no task by itself. The task waits, and you give it to another engine with one press in Tasks.";
+  const row = (frame.settings?.rows || []).find(r => r.key === "failover-order"), order = String(row?.effective || "");
+  if (mode !== "auto" || !/^(?:claude|codex|agy|opencode)(?:,(?:claude|codex|agy|opencode))*$/.test(order)) return "";
+  return "Marshal gives the task to the next engine with room, in this order: " + order.split(",").map(engineName).join(", ") + ".";
+}
+
+function limitsPanel(root, act, refreshLimits) {
+  const top = node("div", "ch-top"), title = node("h1", "", "Limits"), read = node("div", "ch-read"), status = node("span", "ch-feedback"), updated = node("span");
+  const says = node("p", "cv-says"), engines = node("div", "ch-engines"), absent = node("p", "ch-absent");
+  const none = node("div", "cv-none"), rule = node("section", "ch-rule"), ruleText = node("p");
+  status.setAttribute("role", "status");
+  read.append(updated);
+  if (refreshLimits) read.append(press("Refresh limits", button => refreshLimits(button, status)));
+  top.append(title, read);
+  none.append(node("b", "", "No engine reported yet."), node("p", "", "As soon as Marshal finds Claude, Codex, Antigravity or OpenCode on this computer, what is left of each stands here."));
+  rule.append(node("h2", "", "At a limit"), ruleText);
+  root.append(top, says, status, none, engines, rule, absent);
+  const rows = new Map();
+  let last;
+  function update(frame, now) {
+    last = frame;
+    let newest = -Infinity;
+    for (const quota of frame.limits || []) {
+      const at = Date.parse(quota.readAt);
+      if (at <= now && at > newest) newest = at;
+    }
+    setText(updated, Number.isFinite(newest) ? "read " + age(newest, now) : "");
+    const names = [...new Set([frame.marshal?.provider, ...(frame.workers || []).map(w => w.provider), ...(frame.limits || []).map(q => q.provider)].filter(Boolean))];
+    const all = names.map(provider => {
+      const data = providerData(frame, provider, now);
+      return data.missing ? data : (rows.get(provider) || rows.set(provider, engineRow(provider, act)).get(provider)).update(frame, now);
+    });
+    const shown = all.filter(d => !d.missing).map(d => d.provider);
+    for (const [name] of rows) if (!shown.includes(name)) rows.delete(name);
+    const wanted = shown.map(name => rows.get(name).el);
+    if (wanted.length !== engines.children.length || wanted.some((el, i) => engines.children[i] !== el)) engines.replaceChildren(...wanted);
+    setText(says, limitsSay(all));
+    const missing = all.filter(d => d.missing).map(d => engineName(d.provider));
+    setText(absent, missing.length ? "Not installed: " + missing.join(", ") + "." : "");
+    none.hidden = names.length > 0;
+    setText(ruleText, atLimit(frame));
+    rule.hidden = !shown.length || !ruleText.textContent;
+  }
+  // Every second only the countdowns move. A reset that passes changes what is
+  // known, and then everything is read again.
+  function tick(now) {
+    const passed = [...rows.values()].some(r => r.data.accounts.some(a => a.back && a.back <= now || a.rows.some(w => w.reset && w.reset <= now)));
+    if (passed) return update(last, now);
+    for (const row of rows.values()) row.tick(now);
+  }
+  return {update, tick, vitals() {}};
+}
+
+// ---- this computer
 const metrics = [
-  ["CPU", "cpuPct", "%"], ["Memory", "memPct", "%"], ["Temperature", "tempC", " °C"]
+  {name: "Processor", key: "cpuPct", unit: "%", valid: percent},
+  {name: "Memory", key: "memPct", unit: "%", valid: percent, size: "memory"},
+  {name: "Temperature", key: "tempC", unit: " °C", valid: known},
+  {name: "Disk", key: "diskPct", unit: "%", valid: percent, size: "disk", still: true}
 ];
 
-function hostCard(name, key, unit, current, samples, now) {
-  const card = node("section", "ch-card");
-  const title = node("h2", "ch-vital", name);
-  const valid = key === "tempC" ? known : percent;
-  const value = current[key];
-  const warning = key === "tempC" && current.thermalGuard;
-  title.append(node("b", warning ? "ch-warning" : "", valid(value) ? value + unit : "unknown"));
-  card.append(title);
-  const values = samples.map(s => s[key]).filter(valid);
-  if (values.length < 2) {
-    card.append(node("p", "ch-empty", "2-minute history unknown"));
-    return card;
-  }
-  const low = Math.min(...values), high = Math.max(...values);
-  const graph = svg("svg", { viewBox: "0 0 300 64", preserveAspectRatio: "none",
-    "aria-hidden": true, class: warning ? "ch-chart ch-warning" : "ch-chart" });
-  // Preserve actual spacing and break the trace at missing observations.
-  let points = [];
-  function flush() {
-    if (points.length === 1) {
-      graph.append(svg("circle", { cx: points[0][0], cy: points[0][1], r: 2 }));
-    } else if (points.length) {
-      graph.append(svg("polygon", { points: [[points[0][0], 64], ...points, [points.at(-1)[0], 64]].join(" ") }),
-        svg("polyline", { points: points.join(" ") }));
-    }
-    points = [];
-  }
-  for (const s of samples) {
-    if (!valid(s[key])) {
+function gauge(metric) {
+  const el = node("li", "ch-gauge"), name = node("h2", "", metric.name), value = node("b"), fact = node("p");
+  const picture = node("div", metric.still ? "ch-meter" : "ch-trace");
+  picture.setAttribute("aria-hidden", "true");
+  el.append(name, value, picture, fact);
+  let fill;
+  if (metric.still) picture.append(fill = node("i"));
+  return {
+    el,
+    draw(current, samples, now) {
+      const at = current[metric.key], is = metric.valid(at);
+      const hot = metric.key === "tempC" && !!current.thermalGuard || metric.key === "diskPct" && !!current.lowDisk;
+      el.setAttribute("data-state", !is ? "unknown" : hot ? "low" : "ok");
+      setText(value, is ? at + metric.unit : "Unknown");
+      const size = metric.size && space(current[metric.size]);
+      if (metric.still) {
+        fill.style.transform = "scaleX(" + (is ? at / 100 : 0) + ")";
+        return setText(fact, join(size, hot && "nearly full") || (is ? "in use" : "This computer does not say"));
+      }
+      const seen = samples.map(s => s[metric.key]).filter(metric.valid);
+      if (seen.length < 2) {
+        picture.replaceChildren();
+        return setText(fact, size || (is ? "watched from now on" : "This computer does not say"));
+      }
+      const least = Math.min(...seen), most = Math.max(...seen);
+      setText(fact, size || (least === most ? "steady for 2 minutes" : least + " to " + most + metric.unit + " in 2 minutes"));
+      // Real spacing in time, and a gap where nothing was measured. A small
+      // change stays small: the scale never covers fewer than ten steps.
+      const middle = (least + most) / 2, span = Math.max(10, most - least);
+      const graph = svg("svg", {viewBox: "0 0 300 40", preserveAspectRatio: "none"});
+      let points = [];
+      const flush = () => {
+        if (points.length > 1) graph.append(svg("polyline", {points: points.join(" ")}));
+        points = [];
+      };
+      for (const s of samples) {
+        if (!metric.valid(s[metric.key])) { flush(); continue; }
+        points.push([(300 * (1 - (now - s.at) / windowMs)).toFixed(1), (20 - 34 * (s[metric.key] - middle) / span).toFixed(1)]);
+      }
       flush();
-      continue;
+      picture.replaceChildren(graph);
     }
-    const x = 300 * (1 - (now - s.at) / windowMs);
-    const y = low === high ? 32 : 60 - 56 * (s[key] - low) / (high - low);
-    points.push([x, y]);
-  }
-  flush();
-  card.append(graph, node("p", "", "Low " + low + unit + ", high " + high + unit + " in the last 2 minutes"));
-  return card;
+  };
 }
 
-function hostPanel(panel) {
-  const grid = node("div", "ch-grid");
-  const facts = node("dl", "ch-facts");
-  const source = node("p", "ch-source");
-  panel.append(grid, facts, source);
-  let samples = [];
-  let current = {};
-  let top = {};
-  let lastAt = -Infinity;
+function hostSay(current, top, any) {
+  if (!any) return "Marshal has no reading of this computer yet.";
+  const cap = known(current.thermalCap) && current.thermalCap > 0 && current.thermalCap;
+  return [
+    current.thermalGuard && "It runs hot. " + (cap ? "Marshal keeps at most " + cap + (cap === 1 ? " worker" : " workers") + " until it cools." : "Marshal starts no new worker until it cools."),
+    current.lowDisk && "The disk is nearly full. Free some space before the next build.",
+    !current.thermalGuard && !current.lowDisk && "Nothing here holds the work back."
+  ].filter(Boolean).join(" ");
+}
+
+function hostPanel(root) {
+  const says = node("p", "cv-says"), work = node("p", "ch-work"), list = node("ul", "ch-gauges"), source = node("p", "ch-source");
+  const gauges = metrics.map(gauge);
+  list.append(...gauges.map(g => g.el));
+  root.append(node("h1", "", "This computer"), says, work, list, source);
+  let samples = [], current = {}, top = {}, lastAt = -Infinity;
   function draw(now) {
-    samples = samples.filter(s => now - s.at <= windowMs);
-    grid.replaceChildren(...metrics.map(m => hostCard(...m, current, samples, now)));
-    facts.replaceChildren();
-    const jobs = join(known(top.workers) && top.workers + " building", known(top.reviewing) && top.reviewing + " reviews");
-    for (const [key, text] of [
-      ["Memory", join(percent(current.memPct) ? current.memPct + "% used" : "unknown", space(current.memory))],
-      ["Disk", join(percent(current.diskPct) ? current.diskPct + "% used" : "unknown", space(current.disk), current.lowDisk && "Low disk")],
-      ["Jobs", jobs || "unknown"]
-    ]) {
-      const item = node("div");
-      item.append(node("dt", "", key), node("dd", "", text));
-      facts.append(item);
-    }
-    source.textContent = join("Marshal host watcher", Number.isFinite(lastAt) ? "Snapshot " + stamp(lastAt) : "Time unknown",
-      current.thermalGuard && "Thermal guard", known(current.thermalCap) && current.thermalCap > 0 && "Worker cap " + current.thermalCap);
+    // The point just before the two minutes stays, so the line enters from the edge.
+    while (samples.length > 1 && now - samples[1].at > windowMs) samples.shift();
+    const any = metrics.some(m => m.valid(current[m.key]));
+    setText(says, hostSay(current, top, any));
+    root.setAttribute("data-state", current.thermalGuard || current.lowDisk ? "low" : "ok");
+    const jobs = [known(top.workers) && top.workers + (top.workers === 1 ? " worker builds" : " workers build"),
+      known(top.reviewing) && top.reviewing > 0 && top.reviewing + (top.reviewing === 1 ? " reviews" : " review")].filter(Boolean).join(", ");
+    setText(work, jobs && jobs + " here now.");
+    for (const g of gauges) g.draw(current, samples, now);
+    setText(source, any && Number.isFinite(lastAt) ? "Measured " + new Date(lastAt).toTimeString().slice(0, 8) : "");
   }
   function record(data, at, now) {
     if (Number.isFinite(at) && at <= now && at > lastAt) {
       lastAt = at;
-      samples.push({ at, cpuPct: data.cpuPct, memPct: data.memPct, tempC: data.tempC });
+      samples.push({at, cpuPct: data.cpuPct, memPct: data.memPct, tempC: data.tempC});
       samples = samples.slice(-120);
     }
     draw(now);
@@ -412,8 +478,8 @@ function hostPanel(panel) {
       if (at < lastAt) {
         // Frame timestamps have second precision. Retain a newer event's
         // gauges but still accept guard and disk flags from the frame.
-        const { cpuPct, memPct, diskPct, tempC, memory, disk } = current;
-        current = { ...frame.system, cpuPct, memPct, diskPct, tempC, memory, disk };
+        const {cpuPct, memPct, diskPct, tempC, memory, disk} = current;
+        current = {...frame.system, cpuPct, memPct, diskPct, tempC, memory, disk};
         return draw(now);
       }
       current = frame.system || {};
@@ -421,83 +487,27 @@ function hostPanel(panel) {
     },
     vitals(data, at) {
       if (!Number.isFinite(at) || at <= lastAt) return;
-      const { cpuPct, memPct, tempC, diskPct, memory, disk } = data;
-      current = { ...current, cpuPct, memPct, tempC, diskPct, memory, disk };
+      const {cpuPct, memPct, tempC, diskPct, memory, disk} = data;
+      current = {...current, cpuPct, memPct, tempC, diskPct, memory, disk};
       record(current, at, at);
     },
-    tick(now) {
-      if (samples.length && now - samples[0].at > windowMs) draw(now);
-    }
+    tick(now) { if (samples.length > 1) draw(now); }
   };
 }
 
-export function renderHealth(slot, {view, frame, now = Date.now(), previewTeam, refreshLimits}) {
-  const host = view === "host";
-  const root = node("div", "ch-view");
-  const header = node("div", "ch-header");
-  header.append(node("h1", "", host ? "Host" : "Limits"));
-  const updated = node("span");
-  const panel = node("div", "ch-panel");
-  root.append(header, panel);
-  const gauges = host && hostPanel(panel);
-  const cards = new Map();
-  const empty = node("p", "ch-source", "No provider reported yet");
+export function renderHealth(slot, {view, frame, now = Date.now(), act, refreshLimits}) {
+  const root = node("div", "cv ch-view");
+  const panel = view === "host" ? hostPanel(root) : limitsPanel(root, act, refreshLimits);
   let closed = false;
-  if (!host) {
-    header.append(updated);
-    panel.className += " ch-grid";
-    if (refreshLimits) {
-      const refresh = buttonFor("Refresh limits", refreshLimits);
-      header.append(refresh.button, refresh.status);
-    }
-  }
-
-  function update(next, at = Date.now()) {
-    if (closed) return;
-    frame = next;
-    if (host) return gauges.update(frame, at);
-    let newest = -Infinity;
-    for (const quota of frame.limits || []) {
-      const read = Date.parse(quota.readAt);
-      if (read <= at && read > newest) newest = read;
-    }
-    setText(updated, Number.isFinite(newest) ? "Updated " + age(newest, at) : "");
-    const names = new Set([frame.marshal?.provider, ...(frame.workers || []).map(w => w.provider),
-      ...(frame.limits || []).map(q => q.provider)].filter(Boolean));
-    for (const [name, card] of cards) {
-      if (!names.has(name)) {
-        card.el.remove();
-        cards.delete(name);
-      }
-    }
-    if (names.size) empty.remove();
-    else panel.replaceChildren(empty);
-    for (const name of names) {
-      if (!cards.has(name)) {
-        const card = providerCard(name, previewTeam);
-        cards.set(name, card);
-        panel.append(card.el);
-      }
-      cards.get(name).update(frame, at);
-    }
-  }
-
   slot.replaceChildren(root);
-  update(frame, now);
+  panel.update(frame, now);
   return {
-    update,
-    vitals(data, at = Date.now()) {
-      if (!closed && host) gauges.vitals(data, at);
-    },
-    tick(at = Date.now()) {
-      if (closed) return;
-      if (host) gauges.tick(at);
-      else update(frame, at);
-    },
+    update(next, at = Date.now()) { if (!closed) panel.update(next, at); },
+    vitals(data, at = Date.now()) { if (!closed) panel.vitals(data, at); },
+    tick(at = Date.now()) { if (!closed) panel.tick(at); },
     destroy() {
       closed = true;
       root.remove();
-      cards.clear();
     }
   };
 }

@@ -146,6 +146,17 @@
     }), {headers: {"Content-Type": "text/event-stream"}});
   }
   setInterval(() => { for (const s of streams) s.enqueue(new TextEncoder().encode(":\n\n")); }, 15000);
+  // TEMP WEBUI-W4B: on This computer the gauges move, as the host's own events do.
+  setInterval(() => {
+    const v = scene.view === "host" && !down && frame.system;
+    if (!v) return;
+    const near = (key, by) => { if (v[key] >= 0) v[key] = Math.max(1, Math.min(99, v[key] + Math.round((Math.random() - .5) * by))); };
+    near("cpuPct", 14); near("memPct", 3); near("tempC", 3);
+    const {cpuPct, memPct, diskPct, tempC, memory, disk} = v;
+    if (memory) memory.used = Math.round(memory.total * memPct / 100);
+    const event = new TextEncoder().encode("event: vitals\ndata: " + JSON.stringify({cpuPct, memPct, diskPct, tempC, memory, disk}) + "\n\n");
+    for (const s of streams) s.enqueue(event);
+  }, 1500);
   function connect(on) {
     if (down === !on) return;
     down = !on;

@@ -1877,10 +1877,10 @@
       slot.hidden = false;
       slot.scrollTop = 0;
       var pane = architectureModules[4].mountConsoleHealth(slot, healthView, f.act ? {
-        newWorkRequest, teamPayload,
-        previewSetting(body, button) {
+        // TEMP WEBUI-W4B: every action of an engine is one press.
+        act(cap, button) {
           if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
-          return previewSetting(body, button, null, previewNotRefreshed);
+          return doNow(newWorkRequest(cap, teamPayload(cap)), button);
         },
         postBoardStatus(body) {
           if (pane !== consoleHealth || architectureOffline) return;

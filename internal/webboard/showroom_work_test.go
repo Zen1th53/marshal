@@ -112,7 +112,9 @@ func showWorkDetails() *DetailsReply {
 func showStopped(t *testing.T) *viewStage {
 	v := showWork(t)
 	v.board.Lanes, v.board.Top.Workers, v.board.Top.Reviewing = vm.Lanes{Max: 4}, 0, 0
-	you := func(label string) *vm.Waiting { return &vm.Waiting{Code: "owner", Label: "waits for you: " + label, Source: "run"} }
+	you := func(label string) *vm.Waiting {
+		return &vm.Waiting{Code: "owner", Label: "waits for you: " + label, Source: "run"}
+	}
 	for i := range v.board.Tasks {
 		task := &v.board.Tasks[i]
 		switch task.ID {

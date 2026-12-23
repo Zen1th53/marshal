@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -216,7 +217,7 @@ func showSettings(t *testing.T) []*showView {
 }
 
 func showViews(t *testing.T) []*showView {
-	return append(showSettings(t), showTasks(t)...)
+	return slices.Concat(showSettings(t), showTasks(t), showLimitViews(t), showHostViews(t), showLogViews(t))
 }
 
 // TestShowroomViews writes the scenes of these views beside the others.
