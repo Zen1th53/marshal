@@ -291,7 +291,9 @@ func handInClaimsRefusal(h marshal.HandIn) string {
 func worktreeOfBranch(root, branch string) string {
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
 	defer cancel()
-	out, err := exec.CommandContext(ctx, "git", "-C", root, "worktree", "list", "--porcelain").Output()
+	cmd := exec.CommandContext(ctx, "git", "-C", root, "worktree", "list", "--porcelain")
+	cmd.WaitDelay = time.Second
+	out, err := cmd.Output()
 	if err != nil {
 		return ""
 	}

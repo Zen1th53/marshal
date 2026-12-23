@@ -23,8 +23,7 @@ func TestChatProfilesDenyRoot(t *testing.T) {
 		ask, kept      []string
 	}{
 		"claude chat": {claude, "Bash(", ":*)", nil, []string{"Bash(sqlite3:*)", "Bash(tmux:*)", "Read(//proc/**)"}},
-		"agy chat":    {antigravitySessionSettings(root, "", true, true), "command(", ")", agyAsk, []string{"command(sqlite3)", "command(tmux)"}},
-		"agy session": {antigravitySessionSettings(root, "", true, false), "command(", ")", agyAsk, nil},
+		"agy session": {antigravitySessionSettings(root, "", true), "command(", ")", agyAsk, nil},
 	} {
 		var settings struct {
 			Permissions struct{ Ask, Deny []string }

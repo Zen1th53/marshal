@@ -238,6 +238,7 @@ func (n *attentionMissing) Notify(context.Context, string, string) error {
 }
 
 func TestAttentionMissingToolIsOneNote(t *testing.T) {
+	displaySeams(t, "linux", map[string]string{"DISPLAY": ":0"}) // without a display no such note comes
 	w, _ := boardWorkspace(t)
 	p := newMarshalPanel("R1", "codex", fakeRun(), "")
 	w.setMarshalPanel(p)

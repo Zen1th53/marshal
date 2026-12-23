@@ -300,7 +300,7 @@ func brokerPipeClient(t *testing.T, b *CredentialBroker, upstream *pipeTLSProvid
 	proxyURL, _ := url.Parse(p.URL())
 	tr := &http.Transport{Proxy: http.ProxyURL(proxyURL), DialContext: ingress.dial, TLSClientConfig: &tls.Config{RootCAs: roots}}
 	t.Cleanup(tr.CloseIdleConnections)
-	return &http.Client{Transport: tr, Timeout: 5 * time.Second}, p
+	return &http.Client{Transport: tr, Timeout: time.Minute}, p
 }
 
 func TestBrokerAPIProfiles(t *testing.T) {

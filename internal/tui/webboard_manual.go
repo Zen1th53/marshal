@@ -108,8 +108,11 @@ func (w *Workspace) manualSteps(ctx context.Context) []webboard.SettingCapabilit
 						}
 					}
 				case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
-					if run.Operation == nil && !w.manualBuildRunning(runID) {
+					if building, free := w.manualTasksBuilding(runID); run.Operation == nil && free {
 						for _, task := range run.Tasks {
+							if building[task.PlanTaskID] {
+								continue
+							}
 							legacyMerge := (task.State == marshal.Accepted || marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) &&
 								task.CheckMergeRefusedLine() == "" && task.DoesNotCompile() == ""
 							addMerge(task, legacyMerge)
@@ -339,27 +342,6 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 		}
 		return webboard.Result{Status: "started"}
 	}, webboard.Result{Status: "started"}
-}
-
-// webStopManualAttempt uses the attempt bound in the owner's Web capability.
-func (w *Workspace) webStopManualAttempt(i store.WebIntent) webboard.Result {
-	ctx := context.Background()
-	if err := w.store.StartWebRequest(ctx, i, i.AttemptID); err != nil {
-		return refusedErr(err)
-	}
-	err := w.stopManualAttempt(ctx, i.RunID, i.AttemptID)
-	status, text := "applied", "Stop requested for this attempt."
-	if err != nil {
-		status, text = "refused", providerDiagnostic(err.Error(), w.GetUIState().KnownSecrets)
-	}
-	if err := w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: status, Code: status, Result: text}); err != nil {
-		return refusedErr(err)
-	}
-	w.requestRepaint()
-	if err != nil {
-		return refused(text)
-	}
-	return webboard.Result{Status: "done", Text: text}
 }
 
 var manualTerminalHint = regexp.MustCompile(` \(ask the Marshal to [^()\n]+, or type /marshal [^()\n]+ on the Board\)`)

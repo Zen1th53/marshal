@@ -232,6 +232,9 @@ func (w *Workspace) boardWorkers(runID string) []boardmodel.Worker {
 		x := boardmodel.Worker{ID: fmt.Sprintf("%s-%d", a.provider, seen[a.provider]), Provider: a.provider, TaskID: a.task, Last: last}
 		if a.id != "" {
 			x.Wait = providerWait(a.provider, relayLatestPath(root, a.id))
+		} else if a.beat != nil && a.task != "" {
+			// A worker that outlived an earlier Marshal has only its signs of life.
+			x.Wait = providerWait(a.provider, app.WorkerOutputFile(root, runID, a.task, time.Time{}))
 		}
 		if a.beat != nil {
 			x.Model = a.beat.Model
@@ -821,6 +824,10 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		ui.outSeq, ui.outAt = seq, time.Now()
 	}
 	cursorRow, cursorCol := rows, 1
+	console := w.mountedConsole()
+	if console != nil {
+		console.drawn = false
+	}
 	text := w.composer.Text()
 	saying := w.say.open.Load()
 	quitKind, quitHeld := w.quitAsking()
@@ -1018,6 +1025,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		lines[row] = PadCell(v.fg("failed", " "+Truncate(cleanBoard(strings.Join(strings.Fields(failure), " ")), cols-1)), cols)
 	}
 	w.boardHits.set(hits)
+	if console != nil && console.drawn {
+		cursorRow, cursorCol = 0, 0 // the Console draws its own caret
+	}
 	return lines, cursorRow, cursorCol
 }
 
@@ -1090,10 +1100,10 @@ func (w *Workspace) handleBoardKey(event KeyEvent) bool {
 	}
 	// A key during the opening animation (P2-03) ends it and is consumed, so
 	// it never reaches the Board; q and Ctrl+C still quit (Ctrl+C is handled
-	// before this path). A mouse click ends it too (board_mouse.go).
+	// before this path), and Tab still moves on. A mouse click ends it too (board_mouse.go).
 	if w.openingAnimating() && !w.answerWaitsForOwner() {
 		w.endOpening()
-		return !(event.Type == KeyRune && event.Rune == 'q')
+		return event.Type != KeyTab && !(event.Type == KeyRune && event.Rune == 'q')
 	}
 	if w.stopManualAttemptKey(event) {
 		return true

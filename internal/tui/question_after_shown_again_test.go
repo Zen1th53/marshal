@@ -16,7 +16,7 @@ import (
 // An open conversation with a long history is shown again at the moment its
 // turn ends. Every message is there once, and the question that the turn ended
 // with waits for the owner.
-func TestLongConversationShownAgainWhileATurnEnds(t *testing.T) {
+func TestQuestionWaitsWhenItsConversationIsShownAgain(t *testing.T) {
 	w, _ := realControlWorkspace(t, "SESSION-shown-again", false)
 	w.screen = NewScreen(nil)
 	withChatHost(t, w)

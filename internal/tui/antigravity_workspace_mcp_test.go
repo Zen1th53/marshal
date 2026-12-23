@@ -81,7 +81,7 @@ func TestAntigravityWorkerGetsNoWorkspaceMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer dir.remove()
-	if _, _, err := configureAntigravityMCP(dir, root, []string{"--print", "x"}, nil, "worker", "T-1"); err != nil {
+	if _, _, err := configureAntigravityMCP(dir, root, []string{"--print", "x"}, nil, "worker", "T-1", false); err != nil {
 		t.Fatal(err)
 	}
 	if dir.workspaceMCP != "" {
