@@ -22881,8 +22881,8 @@
     },
     {
       "path": "internal/tui/small_state_fixes_test.go",
-      "sha256": "5b4ace759d32987a7bda13f91921b937e950a1a772e0f498cd38c21bc27e06e3",
-      "bytes": 5827
+      "sha256": "c7c188329b05c722cffbecd8b012fee4e7e47493d9c5fa70a372e28190e72b5c",
+      "bytes": 6804
     },
     {
       "path": "internal/tui/state_namespace_test.go",
@@ -23951,8 +23951,8 @@
     },
     {
       "path": "internal/tui/webboard_settings.go",
-      "sha256": "cbe90599ef2bbb27ca1c9aa6a64e8ccb118d98fe705b5f4aaa09548014d499f6",
-      "bytes": 12506
+      "sha256": "6ba88e41c124858e041d4e165f5f7fe59ea5f40f6c3e18634908deb25690f8fc",
+      "bytes": 13190
     },
     {
       "path": "internal/tui/webboard_settings_test.go",
