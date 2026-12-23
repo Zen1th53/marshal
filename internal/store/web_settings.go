@@ -75,6 +75,9 @@ func (s *Store) WebReceipt(ctx context.Context, project, owner, id, digest strin
 	if err = json.Unmarshal([]byte(raw), &r); err != nil {
 		return r, err
 	}
+	if r.Result == webSettingOldRefusal {
+		r.Result = webSettingUnexplained
+	}
 	if time.Now().Unix()-created > int64((7*24*time.Hour)/time.Second) {
 		r = WebReceipt{RequestID: id, Status: "refused", Code: "expired", Effects: []string{}}
 		raw, _ := json.Marshal(r)
@@ -280,11 +283,18 @@ func (s *Store) RefuseWebSettingError(ctx context.Context, i WebIntent, cause er
 	return saved, nil
 }
 
+// Earlier versions stored one sentence for every refusal, whatever its reason
+// was. Their records are read back with the sentence that is true for all.
+const (
+	webSettingOldRefusal  = "The setting changed or is locked; refresh and preview again."
+	webSettingUnexplained = "The change was not saved, and its record does not say why. Refresh and try again."
+)
+
 func webSettingRefusal(i WebIntent, code string) WebReceipt {
 	r := WebReceipt{RequestID: i.RequestID, Status: "refused", Code: code, Revision: i.Revision, Effects: []string{}}
 	switch code {
 	case "stale_or_locked":
-		r.Result = "The setting changed or is locked; refresh and preview again."
+		r.Result = webSettingUnexplained
 	case "authority_changed", "session_changed":
 		r.Result = "The project or authenticated session changed before this operation started."
 	case "writer_refused":

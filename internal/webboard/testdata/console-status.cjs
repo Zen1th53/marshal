@@ -142,6 +142,7 @@ class Element {
     node.parentElement = this.parentElement;
   }
   replaceChildren(...nodes) { this.children = nodes; }
+  addEventListener(type, handler) { (this.listeners ||= {})[type] = handler; }
   removeChild(node) { this.children.splice(this.children.indexOf(node), 1); }
   removeAttribute(key) { delete this.attrs[key]; }
   insertBefore(node, before) {
@@ -1396,7 +1397,7 @@ test('a hidden tab shows the new value without motion and starts none when it co
 test('a cancelled fade leaves the new value as an ended one does', async t => {
   const { set, item } = await moving(t, ['ctx'], { contextPct: 35 });
   set({ contextPct: 36 });
-  item('ctx').querySelector('.cs-val').onanimationcancel();
+  item('ctx').querySelector('.cs-val').listeners.animationcancel();
   assert.equal(layers(item('ctx')).length, 0);
   assert.equal(item('ctx').dataset.changed, undefined);
   assert.equal(value(item('ctx')), '36%');

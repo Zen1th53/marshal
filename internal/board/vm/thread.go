@@ -482,7 +482,7 @@ func (out *Thread) maskMessage(blocks []ThreadBlock, indices []int) {
 	originalLen := len(text)
 	_, labels = threadProse(text, partial, labels)
 	text, marks = threadProse(text, partial, marks)
-	if threadWithhold(text, partial) {
+	if threadWithhold(text) {
 		marks.hide(0, len(text), threadSecretMark)
 	}
 	// Recheck the visible prose, since removing a line can form a new match.
@@ -493,6 +493,7 @@ func (out *Thread) maskMessage(blocks []ThreadBlock, indices []int) {
 			}
 		}
 	}
+	marks.pending(text, partial)
 	// A block that ended inside a URI password was withheld on its own.
 	// Keep that decision unless the next block completes a host and port.
 	for i := 1; i < len(labels); i++ {
@@ -682,7 +683,15 @@ func threadEscapePath(uri string) string {
 	return strings.ReplaceAll(uri, "@", "\x00")
 }
 
+// The part after the @ of a package name with its version, such as 18.2.0, v4
+// or 1.0.0-rc.1. Four plain numbers are an address, and the part before them an
+// account.
+var threadVersion = regexp.MustCompile(`^(?:v[0-9]+(?:\.[0-9]+)*|[0-9]+(?:\.[0-9]+){0,2})(?:-[0-9A-Za-z.-]*)?$`)
+
 func threadMaskAddress(address string) string {
+	if _, version, _ := strings.Cut(address, "@"); threadVersion.MatchString(version) {
+		return address
+	}
 	if masked := usage.MaskEmail(address); masked != "" {
 		return masked
 	}
@@ -805,6 +814,9 @@ func threadDetect(s string, open, decode bool) threadMarks {
 	// streaming match can remove the evidence for the rest of a token.
 	for _, p := range threadToken.FindAllStringIndex(s, -1) {
 		token := s[p[0]:p[1]]
+		if strings.HasPrefix(token, "sk-") && threadPlainWord(s, p[0]+len("sk-"), p[1], open) {
+			continue
+		}
 		if threadAccessKey.MatchString(token) && redaction.DetectCredentialShape(token) == "" {
 			// Retain the streaming prefix rule without hiding ordinary
 			// geographic names such as Asia and Asian.
@@ -823,13 +835,31 @@ func threadDetect(s string, open, decode bool) threadMarks {
 		m.hide(p[0], p[1], threadSecretMark)
 	}
 	for _, p := range threadBearer.FindAllStringIndex(s, -1) {
-		if threadSensitiveBearer(s[p[0]:p[1]], open && p[1] == len(s)) {
+		word := p[1] - len(strings.Fields(s[p[0]:p[1]])[1])
+		if !threadPlainWord(s, word, p[1], open) && threadSensitiveBearer(s[p[0]:p[1]], open && p[1] == len(s)) {
 			m.hide(p[0], p[1], threadSecretMark)
 		}
 	}
-	m.arguments(s, decode)
+	m.arguments(s, open, decode)
 	return m
 }
+
+// threadPlainWord reports whether s[start:end] is a short word in small letters
+// with more text after it, as in "the primary key: id of the row". No credential
+// is that short. A word at an open end can still grow into one.
+func threadPlainWord(s string, start, end int, open bool) bool {
+	if end-start < 1 || end-start > 12 || end == len(s) && open {
+		return false
+	}
+	if strings.IndexFunc(s[start:end], func(r rune) bool { return r < 'a' || r > 'z' }) >= 0 {
+		return false
+	}
+	return end == len(s) || strings.IndexByte(" \t\n.,;:!?)", s[end]) >= 0
+}
+
+// The names of settings that prose also uses for other things. A password or a
+// secret is never among them.
+var threadProseName = regexp.MustCompile(`(?i)^(?:key|token|auth|cookie)\s*:[ \t]+$`)
 
 // A shell continuation can split a sensitive flag or assignment name.
 // Scan the joined command as well, mapping marks back over the removed
@@ -874,7 +904,7 @@ func (m threadMarks) continued(s string, open bool) {
 // Locate string delimiters before reading shell words. Decode one JSON
 // layer even for a cut command string, keeping byte offsets for the original
 // spelling. The raw and decoded scans contribute to the same mask.
-func (m threadMarks) arguments(s string, decode bool) {
+func (m threadMarks) arguments(s string, open, decode bool) {
 	if !strings.ContainsAny(s, "-=:\\") {
 		return
 	}
@@ -882,7 +912,7 @@ func (m threadMarks) arguments(s string, decode bool) {
 		m.hide(p[3], p[1], threadFlagMark)
 	}
 	literals := threadLiterals(s)
-	m.words(s, literals)
+	m.words(s, literals, open)
 	if !decode || !strings.Contains(s, `\`) {
 		return
 	}
@@ -959,7 +989,7 @@ func threadFlagContext(s string, pos int) int {
 
 // Each pass advances past the complete word, even on malformed input.
 // A closing outer quote is never the start of a new quoted suffix.
-func (m threadMarks) words(s string, literals [][]int) {
+func (m threadMarks) words(s string, literals [][]int, open bool) {
 	for _, head := range []*regexp.Regexp{threadAssignment, threadFlagHead} {
 		quotes := literals
 		end := 0
@@ -1007,6 +1037,8 @@ func (m threadMarks) words(s string, literals [][]int) {
 			}
 			if head == threadFlagHead {
 				m.hide(b, min(limit, end), threadFlagMark)
+			} else if threadProseName.MatchString(s[a:b]) && threadPlainWord(s, b, b+len(strings.TrimRight(s[b:end], ".,:!?)")), open) {
+				continue
 			} else if a == 0 || s[a-1] != '-' {
 				m.hide(a, min(limit, end), threadSecretMark)
 			}
@@ -1104,16 +1136,22 @@ func threadEmbeddedPrefix(text string, pos int) int {
 	return len(token)
 }
 
-func threadUnfinishedKey(s string, partial bool) bool {
-	// A private key block without a complete END line may still be arriving,
-	// and the shared detector leaves a short last body line visible.
-	lower := strings.ToLower(s)
-	begin := strings.LastIndex(lower, "-----begin")
-	if begin < 0 {
-		return false
+var threadBlockBegin = regexp.MustCompile(`(?i)-----BEGIN`)
+
+// threadUnfinishedKey is where a private key block without a complete END line
+// begins, or -1. It may still be arriving, and the shared detector leaves a
+// short last body line visible.
+func threadUnfinishedKey(s string, partial bool) int {
+	begins := threadBlockBegin.FindAllStringIndex(s, -1)
+	if len(begins) == 0 {
+		return -1
 	}
-	tail := lower[begin:]
-	return (partial || strings.Contains(tail, " private key-----")) && !threadBlockEnd.MatchString(tail)
+	begin := begins[len(begins)-1][0]
+	tail := s[begin:]
+	if (partial || strings.Contains(strings.ToLower(tail), " private key-----")) && !threadBlockEnd.MatchString(tail) {
+		return begin
+	}
+	return -1
 }
 
 var threadBlockEnd = regexp.MustCompile(`(?i)-----END[ A-Z0-9_-]* PRIVATE KEY-----`)
@@ -1299,10 +1337,11 @@ func threadScrub(safe string, proseState ThreadState, marks threadMarks) string 
 	if proseState != "" {
 		safe, marks = threadProse(safe, partial, marks)
 	}
-	if threadWithhold(safe, partial) {
+	if threadWithhold(safe) {
 		return redaction.Marker
 	}
 	local := threadScan(safe)
+	local.pending(safe, partial)
 	for i, kind := range marks {
 		if kind != 0 {
 			local[i] = kind
@@ -1311,12 +1350,30 @@ func threadScrub(safe string, proseState ThreadState, marks threadMarks) string 
 	return threadFinish(local.render(safe))
 }
 
-func threadWithhold(safe string, partial bool) bool {
-	tail := strings.TrimSpace(safe)
-	protocol := strings.LastIndex(tail, "MARSHAL P")
-	return threadPendingPassword(tail) || threadUnfinishedKey(safe, partial) ||
-		(protocol >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", tail[protocol:])) ||
-		threadProtocolExcerpt(safe) || constitution.ContainsMarshalProtocol(safe)
+func threadWithhold(safe string) bool {
+	return threadProtocolExcerpt(safe) || constitution.ContainsMarshalProtocol(safe)
+}
+
+// pending hides the end of a text from where something begins that must not be
+// shown and is not complete: a key block, a password in a link, or the title of
+// Marshal's own instructions. What was said before it stays.
+func (m threadMarks) pending(s string, partial bool) {
+	from := threadUnfinishedKey(s, partial)
+	at := func(i int) {
+		if i >= 0 && (from < 0 || i < from) {
+			from = i
+		}
+	}
+	tail := strings.TrimRightFunc(s, unicode.IsSpace)
+	if threadPendingPassword(tail) {
+		at(threadPartialURI.FindStringIndex(tail)[0])
+	}
+	if i := strings.LastIndex(tail, "MARSHAL P"); i >= 0 && strings.HasPrefix("MARSHAL PROTOCOL", tail[i:]) {
+		at(i)
+	}
+	if from >= 0 {
+		m.hide(from, len(s), threadSecretMark)
+	}
 }
 
 func threadFinish(safe string) string {

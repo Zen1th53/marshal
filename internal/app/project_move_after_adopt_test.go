@@ -120,3 +120,38 @@ func TestCopiedProjectLeavesWaitingPicturesBehind(t *testing.T) {
 		t.Fatalf("the moved project lost a picture: %v", err)
 	}
 }
+
+// A moved project goes on with the conversation that was open: only its name is
+// kept, because the provider's session belongs to the old path. A copy starts
+// without one.
+func TestMovedProjectKeepsItsOpenConversation(t *testing.T) {
+	ctx := t.Context()
+	original := runtimeRepo(t).Path()
+	if _, err := Bootstrap(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"conversation":"synthetic-talk","project":"synthetic-old-path","provider":"claude","args":["--old"],"session_id":"synthetic-session","state_namespace":"` + statepath.DirName + `"}`
+	if err := os.WriteFile(statepath.Path(original, chatBindingFile), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copied, moved := original+"-copy", original+"-moved"
+	if out, err := exec.Command("cp", "-R", original, copied).CombinedOutput(); err != nil {
+		t.Skipf("cannot copy the project here: %v %s", err, out)
+	}
+	if err := AdoptProject(ctx, copied); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(statepath.Path(copied, chatBindingFile)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the copy kept the original's conversation: %v", err)
+	}
+	if err := os.Rename(original, moved); err != nil {
+		t.Skipf("cannot move the project here: %v", err)
+	}
+	if err := AdoptProject(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	want := `{"conversation":"synthetic-talk","provider":"claude","state_namespace":"` + statepath.DirName + `"}`
+	if got, err := os.ReadFile(statepath.Path(moved, chatBindingFile)); err != nil || string(got) != want {
+		t.Fatalf("the moved project kept %s (%v), want %s", got, err, want)
+	}
+}

@@ -80,10 +80,14 @@ func (r *Runtime) prepareProcess05ProviderFailover(ctx context.Context, s *Marsh
 		if task.AssignedHarness == req.Task.Worker && task.AssignedModel == modelName {
 			return p05, nil
 		}
-		return r.Execution().Engine().RebindTaskLaneProviderSwitch(ctx, p05.RunID, p05.Version, task.TaskID, task.AssignedHarness, req.Task.Worker, modelName, receipt.ID, authorize)
+		return r.rebindTaskLane(ctx, p05, task.TaskID, func(version int64) (*execution.ExecutionRun, error) {
+			return r.Execution().Engine().RebindTaskLaneProviderSwitch(ctx, p05.RunID, version, task.TaskID, task.AssignedHarness, req.Task.Worker, modelName, receipt.ID, authorize)
+		})
 	}
 	if p05.ParentRunID == "" && run.Process05Parallel {
-		return r.Execution().Engine().RebindTaskLaneApprovedProviderFailover(ctx, p05.RunID, p05.Version, task.TaskID, from, req.Task.Worker, req.Task.BaseCommit, receipt.ID, authorize)
+		return r.rebindTaskLane(ctx, p05, task.TaskID, func(version int64) (*execution.ExecutionRun, error) {
+			return r.Execution().Engine().RebindTaskLaneApprovedProviderFailover(ctx, p05.RunID, version, task.TaskID, from, req.Task.Worker, req.Task.BaseCommit, receipt.ID, authorize)
+		})
 	}
 	// The parent was rebound before this fresh lane opened. Revalidate the
 	// same receipt and scope without treating the child as a conventional run.

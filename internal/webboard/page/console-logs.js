@@ -37,7 +37,7 @@ const signalLevels = {stale: "error", quiet: "warn", unverifiable: "warn"};
 export function logRows(frame) {
   const rows = [];
   for (const e of (frame.activity || []).slice(0, limit).reverse()) {
-    const level = e.tone === "bad" ? "error" : e.tone === "warn" || e.tone === "info" ? e.tone : "";
+    const level = e.tone === "bad" ? "error" : e.tone === "warn" ? "warn" : "info";
     rows.push({ source: "event", id: e.id, task: e.task, branch: e.branch, at: e.last || e.at, first: e.at, kind: e.kind,
       text: e.text, detail: e.detail, count: e.count, level });
   }

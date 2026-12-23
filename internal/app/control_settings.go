@@ -194,7 +194,7 @@ func readSettingRows(ctx context.Context, st *store.Store, projectID, root strin
 		return settingscatalog.Snapshot{}, err
 	}
 	changes, err := st.MarshalSettingsChanges(ctx, projectID)
-	if err != nil {
+	if err != nil && !errors.Is(err, store.ErrSettingsHistory) {
 		return settingscatalog.Snapshot{}, err
 	}
 	rows := settingscatalog.Rows(rec.Value, rec.Revision)

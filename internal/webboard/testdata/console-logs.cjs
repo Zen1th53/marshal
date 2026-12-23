@@ -153,6 +153,8 @@ test('every source has a level, and an event keeps its own identity, task and br
   assert.deepEqual(got('run'), ['info', 'error', 'warn', 'warn']);
   assert.deepEqual(got('worker'), ['info', 'warn', 'error', 'warn', 'info']);
   assert.deepEqual(got('tool'), ['info']);
+  const tones = ['bad', 'warn', 'info', 'ok', 'muted', ''].map(tone => ({ at: at(1), text: 'a', tone })).reverse();
+  assert.deepEqual(logRows({ activity: tones }).map(r => r.level), ['error', 'warn', 'info', 'info', 'info', 'info']);
   const v = await mount(f);
   assert.match(v.all('cl-branch').at(-1).textContent, /topic/);
   v.all('cl-toggle').at(-1).press();

@@ -458,15 +458,8 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.view = chat.View{}
 	for _, e := range history {
 		w.chat.view.Append(e)
-		switch e.Role {
-		case chat.Marshal:
-			if !e.CutOff {
-				w.noteMarshalText(e.Text, e.At)
-			}
-		case chat.You:
-			w.markMarshalAnswered()
-		}
 	}
+	w.noteMarshalHistory(history)
 	if note != "" {
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: note})
 	}
@@ -1230,9 +1223,14 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 	}
 	msg := ""
 	if !allow {
-		msg = "Denied by the operator in the MARSHAL inbox."
-		if i := strings.Index(source, "; reason="); i >= 0 {
-			msg += " Reason: " + chattransport.OneLine(source[i+len("; reason="):], 300)
+		msg = chattransport.DeniedInInbox
+		if by, reason, ok := strings.Cut(source, "; reason="); ok {
+			reason = chattransport.OneLine(reason, 300)
+			if strings.Contains(by, "; refused=") {
+				msg = chattransport.RefusedByMarshal + reason
+			} else {
+				msg += chattransport.DeniedReason + reason
+			}
 		}
 		if rootRefused {
 			msg = marshal.RootCommandRefusal

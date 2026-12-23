@@ -180,7 +180,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 Notes that apply to both tables:
 
-- The Marshal chat's rights are a fixed rule, not a setting: in Auto (and in the governed edition) the chat is read-only and changes no project files; in the default edition's Manual work mode it starts like the provider's own CLI.
+- The Marshal chat's rights are a fixed rule, not a setting: in Auto the chat is read-only and changes no project files; in the governed edition its questions before it uses a tool come to you as cards, and it does what you allow, a change to a project file too; in the default edition's Manual work mode it starts like the provider's own CLI.
 - The independent final model check is not a setting. The review policy always reads it as required.
 - Older projects may still hold stored `execution-rights`, `ultra-concurrency` and `final-model` values. They are ignored when settings load: they change nothing and never stop a project from opening or running.
 - `acceptance-mode` defaults to `marshal` in the default edition and to `marshal-then-user` in the governed edition.

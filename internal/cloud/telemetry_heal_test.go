@@ -408,8 +408,13 @@ func TestTelemetryHealAtMostOneReregisterPerHour(t *testing.T) {
 
 			batch := []Event{{Kind: KindHeartbeat, InstallationID: st.InstallationID}}
 
+			// A call without a limit of its own gets a short one, which a
+			// busy machine can pass.
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+
 			// First unknown response triggers one re-register and one retry.
-			if err := c1.SendTelemetry(context.Background(), batch); !errors.Is(err, ErrUnknownInstallation) {
+			if err := c1.SendTelemetry(ctx, batch); !errors.Is(err, ErrUnknownInstallation) {
 				t.Fatalf("first SendTelemetry err = %v, want ErrUnknownInstallation", err)
 			}
 			if got := registrations.Load(); got != 1 {
@@ -430,7 +435,7 @@ func TestTelemetryHealAtMostOneReregisterPerHour(t *testing.T) {
 			for _, step := range []time.Duration{10 * time.Minute, 20 * time.Minute, 29 * time.Minute} {
 				advance(step)
 				beforeEvents := eventCalls.Load()
-				if err := c2.SendTelemetry(context.Background(), batch); !errors.Is(err, ErrUnknownInstallation) {
+				if err := c2.SendTelemetry(ctx, batch); !errors.Is(err, ErrUnknownInstallation) {
 					t.Fatalf("throttled SendTelemetry err = %v, want ErrUnknownInstallation", err)
 				}
 				if got := registrations.Load(); got != 1 {
@@ -444,7 +449,7 @@ func TestTelemetryHealAtMostOneReregisterPerHour(t *testing.T) {
 			// Once one full hour has elapsed, a single re-registration is allowed again.
 			advance(time.Minute)
 			beforeEvents := eventCalls.Load()
-			if err := c2.SendTelemetry(context.Background(), batch); !errors.Is(err, ErrUnknownInstallation) {
+			if err := c2.SendTelemetry(ctx, batch); !errors.Is(err, ErrUnknownInstallation) {
 				t.Fatalf("post-hour SendTelemetry err = %v, want ErrUnknownInstallation", err)
 			}
 			if got := registrations.Load(); got != 2 {
@@ -456,7 +461,7 @@ func TestTelemetryHealAtMostOneReregisterPerHour(t *testing.T) {
 
 			// Another call shortly after stays capped at 2.
 			advance(5 * time.Minute)
-			if err := c1.SendTelemetry(context.Background(), batch); !errors.Is(err, ErrUnknownInstallation) {
+			if err := c1.SendTelemetry(ctx, batch); !errors.Is(err, ErrUnknownInstallation) {
 				t.Fatalf("second-hour throttled err = %v, want ErrUnknownInstallation", err)
 			}
 			if got := registrations.Load(); got != 2 {
@@ -470,8 +475,30 @@ func TestTelemetryHealAtMostOneReregisterPerHour(t *testing.T) {
 		telemetryRetry = []time.Duration{5 * time.Millisecond, 5 * time.Millisecond}
 		t.Cleanup(func() { telemetryRetry = savedRetry })
 
-		var registrations atomic.Int32
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// The loop runs until it has looked at the cap several times after the
+		// refusal, not for a time: every look asks for the time.
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		const enough = 5
+		var registrations, looks atomic.Int32
+		savedNow := telemetryNow
+		telemetryNow = func() time.Time {
+			if registrations.Load() > 0 && looks.Add(1) == enough {
+				cancel()
+			}
+			return time.Now()
+		}
+		t.Cleanup(func() { telemetryNow = savedNow })
+		const endpoint = "http://127.0.0.1:1"
+		store, _ := seedRegisteredState(t, t.TempDir(), endpoint)
+		c, err := NewClient(endpoint, "1.2.3")
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Answers without a connection: a slow one would use up the short
+		// limit of the only registration.
+		c.http.Transport = contractTransport(func(r *http.Request) (*http.Response, error) {
+			w := httptest.NewRecorder()
 			switch r.URL.Path {
 			case "/v1/installations/register":
 				registrations.Add(1)
@@ -479,19 +506,14 @@ func TestTelemetryHealAtMostOneReregisterPerHour(t *testing.T) {
 			case "/v1/telemetry/events":
 				w.WriteHeader(http.StatusNotFound)
 			}
-		}))
-		defer srv.Close()
-
-		store, _ := seedRegisteredState(t, t.TempDir(), srv.URL)
-		c, err := NewClient(srv.URL, "1.2.3")
-		if err != nil {
-			t.Fatal(err)
-		}
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Millisecond)
-		defer cancel()
+			return w.Result(), nil
+		})
 		runInstallationTelemetryClientStarted(ctx, c, store, "1.2.3", 5*time.Millisecond, false)
 		if got := registrations.Load(); got != 1 {
 			t.Fatalf("registrations during failing loop = %d, want 1", got)
+		}
+		if got := looks.Load(); got < enough {
+			t.Fatalf("the loop looked at the cap %d times, want at least %d", got, enough)
 		}
 	})
 }
