@@ -254,7 +254,7 @@ async function interactions() {
   await reply(details, newer);
   await reply(page + "newer", {text: fileB});
   await reply(sources, {sources: []});
-  assert.match(root.visible, /replacement/);
+  assert.match(root.visible, /Newer changes took the place[^]*replacement/);
   // Other news of the run leaves the open diff alone.
   view.update({...frame, tasks: [task, {id: "T2", title: "Docs", state: "building"}]});
   assert.match(root.visible, /replacement/);

@@ -362,10 +362,10 @@ function createConsoleRuns(dependencies) {
     row.look = button("cr-look", "Open diff", () => { if (row.view) fold(row); else show(row, id); });
     row.look.setAttribute("aria-expanded", "false");
     row.acts.append(row.look);
-    if (again) show(row, id);
+    if (again) show(row, id, "Newer changes took the place of the ones you had open.");
   }
-  function show(row, id) {
-    const view = row.view = looks.diffView({get: evGet, sources: [{id: row.diffId, label: "This task"}], more: true,
+  function show(row, id, note = "") {
+    const view = row.view = looks.diffView({get: evGet, sources: [{id: row.diffId, label: "This task"}], more: true, note,
       alive: () => row.view === view && !element.hidden,
       onStale: () => { signature = undefined; refresh(); }});
     row.changes.append(view.element);

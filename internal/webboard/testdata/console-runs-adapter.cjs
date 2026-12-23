@@ -217,11 +217,12 @@ const scenarios = {
     p.button('Next files').click();
     await until(() => p.text().includes('second page'), 'second page');
     assert.equal(p.button('Next files'), undefined);
-    // A new result makes the pages stale: refused by the Board, not kept.
+    // A new result makes the pages stale: refused by the Board, not kept. The
+    // newer changes are read at once, and the row says so.
     await move('commit=c2');
     p.button('Previous files').click();
-    await until(() => !/first page|second page/.test(p.text()), 'stale page');
-    assert.doesNotMatch(p.text(), /first page|second page/);
+    await until(() => /Newer changes took the place/.test(p.text()) && p.text().includes('first page'), 'the newer changes');
+    assert.doesNotMatch(p.text(), /second page/);
 
     // An earlier run's task has its own address and only its own facts.
     p.button('First parser').click();
