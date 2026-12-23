@@ -596,6 +596,35 @@ test("the delivery card opens what it delivers, task by task and file by file", 
   assert.deepEqual([p.posts[0].choice, p.posts[0].value, p.posts[0].cardRevision], ["from-you.decide", "allow", "d1"]);
 });
 
+test("a press on an answer counts only where its button stood still, and once", async () => {
+  const p = delivery([merged("T1")]);
+  p.env.post = () => reply({status: "started", text: "Delivering."});
+  p.show();
+  await p.ready();
+  const press = (label, detail) => {
+    const b = p.button(label);
+    b.dispatchEvent({type: "pointerdown", timeStamp: p.env.now});
+    b.onclick({detail});
+  };
+  press("Open diff", 1);
+  await settle();
+  assert.equal(p.labels(), "Close diff,Deliver,Not now,Ask for changes");
+  press("Deliver", 2);
+  press("Deliver", 1);
+  p.env.now += 499;
+  press("Deliver", 1);
+  p.env.now += 2;
+  press("Deliver", 2);
+  press("Close diff", 1);
+  press("Deliver", 1);
+  p.env.now += 501;
+  assert.deepEqual(p.posts, []);
+  press("Deliver", 1);
+  await settle();
+  assert.equal(p.posts.length, 1);
+  assert.equal(p.posts[0].value, "allow");
+});
+
 test("a set-aside delivery shows the same, and evidence of another run is not used", async () => {
   const p = delivery([merged("T1")], [["delivery.show", "", "Show delivery actions"]]);
   p.show();
