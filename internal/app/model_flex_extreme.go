@@ -50,6 +50,9 @@ func flexibleWorkerModel(ctx context.Context, store harnessProfileReader, provid
 	}
 	candidates = append(candidates, profile.SupportedModels...)
 	for _, candidate := range candidates {
+		if ownerOnlyModel(candidate) && candidate != preferred {
+			continue
+		}
 		if providers.StrongModelRejection(providers.Model{ID: candidate}) != "" || modelLimited(provider, candidate, now) {
 			continue
 		}

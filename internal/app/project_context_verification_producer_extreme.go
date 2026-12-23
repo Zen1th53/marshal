@@ -147,6 +147,7 @@ func (r *Runtime) verifyRequiredMarshalIntegration(ctx context.Context, s *Marsh
 	cli := s.knowledgeRoleCLI(provider, "")
 	cli.roleModel = idModel
 	s.warnRoleModel("final checker", provider, cli.ownerTurnModel(ctx))
+	s.noteRoleStarted("The final checker", provider, idModel)
 	return r.verifyRequiredMarshalIntegrationWithCLI(ctx, s, id, run, head, cli)
 }
 

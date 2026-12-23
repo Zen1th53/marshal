@@ -57,6 +57,7 @@ func (r *Runtime) PrepareNativeMarshalDraft(ctx context.Context, sessionID strin
 		settings := r.Marshal().projectSettingsSnapshot(ctx, marshal.DefaultSettings())
 		r.EnsurePlannerWorkers(ctx, draft.Tasks[0].Worker, settings)
 	}
+	keepOwnerOnlyModels(&draft, goal.DesiredOutcome, goal.OriginalRequest)
 	ownerLines, err := applyOwnerBuilders(&draft, packet)
 	if err != nil {
 		return MarshalDraft{}, err

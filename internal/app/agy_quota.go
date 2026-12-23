@@ -93,7 +93,7 @@ func (r *Runtime) agyQuotaModel(preferred string, candidates []string, now time.
 	}
 	best, bestRank := "", -1
 	for _, id := range candidates {
-		if len(offered) > 0 && !slices.Contains(offered, id) || !available(id) {
+		if len(offered) > 0 && !slices.Contains(offered, id) || !available(id) || ownerOnlyModel(id) {
 			continue
 		}
 		win, known := q.ModelBindingAt(id, now)

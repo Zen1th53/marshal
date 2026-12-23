@@ -35,6 +35,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In the terminal, `Ctrl+K` opens a short list of functions and `?` a short list of keys. Typing in `Ctrl+K` still finds every command, and `/help all` lists every key.
 - A card that waits for you stands right after the last message, in the terminal and on the Web, and shows its answers while you type.
 - The terminal uses the same colours as the Web Console when it supports 24-bit colour.
+- Marshal uses Claude's Fable only when you name it. Before, the Marshal chat, reviews, the final check and workers could start on it by themselves. They now use Opus, and workers the model in Settings. Activity names the engine and model of each review and final check.
 
 ### Added
 
