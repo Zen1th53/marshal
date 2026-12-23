@@ -48,15 +48,14 @@ func TestConsoleEmptyLineOpensTheChatsLists(t *testing.T) {
 // typed into the open list of actions never reaches the Marshal, also when the
 // chat beside the Board had the keys.
 func TestBoardAndItsListHaveTheKeysAfterTheConsole(t *testing.T) {
-	w, runtime := realControlWorkspace(t, "SESSION-board-keys", false)
+	w, _ := realControlWorkspace(t, "SESSION-board-keys", false)
 	chooseWorkModeForTest(t, w)
 	w.refreshBoardSettings(t.Context())
 	w.screen, w.homeBoard = NewScreen(nil), true
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	w.frameLinesFull(140, 40)
 	w.endOpening()
-	fake := newFakeChatTransport()
-	consoleThreadAttach(t, w, runtime.ProjectRoot(), fake)
+	consoleThreadAttach(t, w, newFakeChatTransport())
 	w.frameLinesFull(140, 40)
 	statusPress(t, w, "h", "i")
 	if !w.nativeChatFocused() || w.consoleThreadDraft() != "hi" {

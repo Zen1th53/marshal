@@ -19916,8 +19916,8 @@
     },
     {
       "path": "internal/tui/console_empty_line_test.go",
-      "sha256": "aac7bf0792ab5ad31927de02d4e8b38d05ca316100c026055f98c3ef64a23374",
-      "bytes": 3142
+      "sha256": "755525d2dfd81451958320befc22a9225bcbbacecb8611c92ffb2fb5dafbe7f2",
+      "bytes": 3099
     },
     {
       "path": "internal/tui/console_firstuse.go",
