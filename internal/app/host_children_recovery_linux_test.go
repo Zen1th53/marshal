@@ -117,6 +117,7 @@ func TestNextHostStopsWhatACrashLeft(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	t.Cleanup(release)
 	if err := processgroup.Start(cmd); err != nil {
 		t.Fatal(err)
 	}
@@ -131,16 +132,17 @@ func TestNextHostStopsWhatACrashLeft(t *testing.T) {
 	}
 	_ = cmd.Process.Kill()
 	_ = cmd.Wait()
-	release()
+	// The host is gone too in this story, so nobody releases the child: a living
+	// host would stop its tools itself. Its last list stays on disk.
 	first.Close()
-	if _, err := os.Stat(first.path); !errors.Is(err, os.ErrNotExist) {
-		t.Errorf("a list without processes stayed: %v", err)
+	if file, err = first.read(first.path); err != nil || len(file.Children) != 1 {
+		t.Fatalf("the list the crash left: %+v, %v", file, err)
 	}
 	if running, err := processgroup.RunningOf(child); err != nil || len(running) == 0 {
 		t.Fatalf("nothing survived, so there is nothing to find: %v", err)
 	}
 	file.Host = processgroup.Reference{PID: file.Host.PID, Start: file.Host.Start + "1"} // a host that is gone
-	old := writeChildren(t, r, "crashed", file)
+	old := writeChildren(t, r, strings.TrimSuffix(filepath.Base(first.path), ".json"), file)
 
 	next := openChildren(t, r)
 	if next.Stopped != 1 || len(next.Left) != 0 {
