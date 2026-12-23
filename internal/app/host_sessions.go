@@ -1293,7 +1293,17 @@ func (s hostSender) Send(ctx context.Context, turn chattransport.Turn, how chatt
 	}
 	how.Attachments = append(how.Attachments, pictures...)
 	if how.Steer != "" {
-		return s.SessionDriver.Send(ctx, turn, how)
+		c.mu.Lock()
+		into := c.shownAs
+		if string(how.Steer) != c.turn.ID {
+			into = "" // it runs no more, and the driver refuses
+		}
+		c.mu.Unlock()
+		if err := s.SessionDriver.Send(ctx, turn, how); err != nil {
+			return err
+		}
+		c.noteAdded(ctx, into, turn)
+		return nil
 	}
 	if c.running() != s.generation {
 		return chattransport.Refuse(chattransport.ErrNotRunning)

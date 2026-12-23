@@ -93,7 +93,10 @@ type SessionTranscriptRecord struct {
 	CutBy string
 	// Carried is a record of an earlier conversation, repeated here so that the
 	// owner sees it. The provider of this one was not there; see goOnFrom.
-	Carried    bool
+	Carried bool
+	// Own is of a turn that Marshal answered itself: an order of the owner that
+	// it carried out. No provider knows of it.
+	Own        bool
 	OtherModel bool                 // of a session: another model answers from here on
 	Usage      *chattransport.Usage // of a result; nil when it is not known
 	Shortened  bool                 // the end of the text was left out; of a tool result, the beginning of the output
@@ -116,7 +119,8 @@ type transcriptPayload struct {
 	State     TranscriptTurnState `json:"state,omitempty"`
 	CutBy     string              `json:"cut_by,omitempty"`
 	Carried   bool                `json:"carried,omitempty"`
-	At        *time.Time          `json:"at,omitempty"`       // of a carried record: when it was said
+	Own       bool                `json:"own,omitempty"`      // Marshal's own turn; see RecordOrder
+	At        *time.Time          `json:"at,omitempty"`       // of a carried record or an own turn: when it was said
 	Pictures  int                 `json:"pictures,omitempty"` // of a carried turn
 	Left      int                 `json:"left,omitempty"`     // of a hand-over: turns the provider was not told
 	Event     string              `json:"event,omitempty"`
@@ -178,6 +182,7 @@ type transcriptTurn struct {
 	toolsLeft  bool            // the owner was told that later calls are left out
 	drafts     []*transcriptDraft
 	carried    bool
+	own        bool
 
 	began, spoke time.Time // zero when this host did not see it
 }
@@ -258,12 +263,12 @@ func (s *SessionTranscript) CutTurn(ctx context.Context, generation uint64, turn
 	return s.recordTurn(ctx, generation, turn, TranscriptInterrupted, mode)
 }
 
-// said reports whether anything was said in this conversation itself.
+// said reports whether anything was said to the provider of this conversation.
 func (s *SessionTranscript) said() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, t := range s.turns {
-		if !t.carried {
+		if !t.carried && !t.own {
 			return true
 		}
 	}
@@ -375,7 +380,11 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		}
 	case chattransport.EventError:
 		if e.Note != "" {
-			p.Note, p.Detail = e.Note, transcriptLine(s.mask, e.Text, transcriptNoteBytes)
+			limit := transcriptNoteBytes
+			if e.Note == control.NoteHelper {
+				limit = transcriptAddedBytes
+			}
+			p.Note, p.Detail = e.Note, transcriptLine(s.mask, e.Text, limit)
 			if !running && current {
 				// It is about the conversation. An error without a running turn
 				// would stop a display, and a session record does not.
@@ -489,7 +498,7 @@ func (s *SessionTranscript) apply(p transcriptPayload, generation uint64) {
 	if p.State != "" {
 		s.enter(p.Turn, p.State, generation)
 		t := s.turns[p.Turn]
-		t.carried = p.Carried
+		t.carried, t.own = p.Carried, p.Own
 		if t.state == TranscriptQueued || t.state == TranscriptRunning {
 			t.stored = transcriptPayload{Text: p.Text, Shortened: p.Shortened}
 		}
@@ -789,7 +798,7 @@ func transcriptRecords(stored []hostlog.TranscriptRecord) ([]SessionTranscriptRe
 		if err != nil {
 			return nil, err
 		}
-		record := SessionTranscriptRecord{Session: r.Session, Seq: r.TranscriptSeq, Generation: r.Generation, At: r.At, State: p.State, CutBy: p.CutBy, Carried: p.Carried, OtherModel: p.NewModel, Shortened: p.Shortened}
+		record := SessionTranscriptRecord{Session: r.Session, Seq: r.TranscriptSeq, Generation: r.Generation, At: r.At, State: p.State, CutBy: p.CutBy, Carried: p.Carried, Own: p.Own, OtherModel: p.NewModel, Shortened: p.Shortened}
 		if p.At != nil {
 			record.At = *p.At
 		}

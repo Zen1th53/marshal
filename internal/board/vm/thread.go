@@ -33,6 +33,8 @@ type ThreadRecord struct {
 	// Skipped is how many observations right before this one the source has left
 	// out on purpose. Nothing that is still there belongs to them.
 	Skipped uint64
+	// Own is of a turn that Marshal answered itself, while another one can run.
+	Own bool
 	// CutBy is of an interrupted Turn: the work mode, "manual" or "auto", whose
 	// choice ended it, or CutByOwner.
 	CutBy string
@@ -171,6 +173,7 @@ type turnReplay struct {
 	forgotten  map[string]bool          // messages let go by forgetOmitted
 	incomplete bool                     // omitted source could not be scanned
 	evicted    bool
+	own        bool // see ThreadRecord.Own
 }
 
 // ProjectThread consumes a single session's ordered replay starting at 1.
@@ -208,7 +211,9 @@ replay:
 		out.Truncated = out.Truncated || r.Skipped > 0
 		if r.Turn == (chattransport.Turn{}) && r.State == "" {
 			if r.Event.Kind == chattransport.EventSession {
-				if r.Note != "" {
+				if t := noteTurn(r, turns, order); t != nil {
+					t.note(r, &out)
+				} else if r.Note != "" {
 					waiting = append(waiting[max(0, len(waiting)-3):], r)
 					for _, t := range order {
 						waiting = t.take(waiting, &out)
@@ -252,6 +257,7 @@ replay:
 				messages:   make(map[string]int),
 				tools:      make(map[string]int),
 				streams:    make(map[int]*strings.Builder),
+				own:        r.Own,
 			}
 		}
 		if !t.apply(r, &out) {

@@ -358,10 +358,11 @@ func normalizeChatSentence(text string) string {
 // terminalSentence handles local guidance and Manual steps typed at the terminal.
 // Other text goes to the Marshal as a message.
 func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply string, err error, handled bool) {
+	ctx, order := w.saidOrder(w.stampCommandSource(ctx), text)
+	defer func() { order.settle(reply, err, handled) }()
 	if reply, handled := w.ownerDecisionReply(text); handled {
 		return reply, nil, true
 	}
-	ctx = w.stampCommandSource(ctx)
 	if reply, err, handled := w.workModeSaid(ctx, text); handled {
 		return reply, err, true
 	}
@@ -430,10 +431,11 @@ func typedRunStep(fields []string) (manualSentence, bool) {
 // manual-architecture-ready one that opens the review). handled is false when
 // text is neither a Manual sentence nor a build command.
 func (w *Workspace) webSentence(text string) (res webboard.Result, request string, handled bool) {
+	ctx, order := w.saidOrder(context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb), text)
+	defer func() { order.settleWeb(res, request, handled) }()
 	if reply, handled := w.ownerDecisionReply(text); handled {
 		return webboard.Result{Status: "done", Text: reply, Code: ownerDecisionGuidanceCode}, "", true
 	}
-	ctx := context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb)
 	if reply, err, handled := w.workModeSaid(ctx, text); handled {
 		if err != nil {
 			return refusedErr(err), "", true
@@ -474,7 +476,7 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 		}
 	}
 	if line := w.namedTaskSentenceCommand(ctx, s); line != "" {
-		return w.webChatCommand(line), "", true
+		return w.webChatCommandIn(ctx, line), "", true
 	}
 	if line, refusal := w.runSentenceCommand(ctx, s); refusal != "" {
 		return refused(refusal), "", true
@@ -485,7 +487,7 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 		}) {
 			return refused("The Board is closing."), "", true
 		}
-		return webboard.Result{Status: "done", Text: "Command submitted. Its answer appears on the Board and in Activity."}, "", true
+		return webboard.Result{Status: "done", Text: webCommandSubmitted}, "", true
 	}
 	if s.op == "manual/retry" {
 		return res, "", false
@@ -526,6 +528,7 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 		_, _ = w.store.RefuseWebSetting(context.WithoutCancel(ctx), i, "writer_refused")
 		return result, "", true
 	}
+	order.answersFor(i.RequestID)
 	if started := execute(); started.Status == "refused" {
 		return started, "", true
 	}
@@ -655,7 +658,10 @@ func webSlashChat(text string) bool {
 
 // webChatCommand runs such a line as the typed command, under the local owner.
 func (w *Workspace) webChatCommand(text string) webboard.Result {
-	ctx := context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb)
+	return w.webChatCommandIn(context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb), text)
+}
+
+func (w *Workspace) webChatCommandIn(ctx context.Context, text string) webboard.Result {
 	manual, ordered := false, boardManualCommand(text)
 	if ordered {
 		var err error
@@ -680,7 +686,7 @@ func (w *Workspace) webChatCommand(text string) webboard.Result {
 		}) {
 			return refused("The Board is closing.")
 		}
-		return webboard.Result{Status: "done", Text: "Command submitted. Its answer appears on the Board and in Activity."}
+		return webboard.Result{Status: "done", Text: webCommandSubmitted}
 	}
 	out, err := w.cmd.Handle(ctx, text)
 	if err != nil {

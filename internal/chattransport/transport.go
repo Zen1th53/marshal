@@ -107,6 +107,10 @@ const (
 	// NoteCompacted can be on a tool call too: the provider makes it to shorten
 	// the conversation.
 	NoteCompacted = "compacted"
+	// NoteHelper is the report of a helper that worked in the background.
+	NoteHelper = "helper"
+	// NoteQuestion goes with a question that the agent does not wait for.
+	NoteQuestion = "question"
 )
 
 const (

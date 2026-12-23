@@ -212,6 +212,9 @@ func (c *clientChat) events(r control.JournalRecord) []chattransport.Event {
 }
 
 func (c *clientChat) drawn(r control.JournalRecord) []chattransport.Event {
+	if r.Own {
+		return nil // no turn of the agent; the answer was a note here
+	}
 	id, text := string(r.Turn), string(r.Text)
 	switch r.State {
 	case "running":
