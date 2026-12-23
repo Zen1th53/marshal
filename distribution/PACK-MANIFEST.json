@@ -7066,8 +7066,8 @@
     },
     {
       "path": "internal/app/worker_attempts_cleanup.go",
-      "sha256": "c30ea9e4c2b90c133b70034d2038d73f53cc257deb69dc9998c1138d0791437a",
-      "bytes": 9879
+      "sha256": "399e45f9b1a530fa6d6ff07d11cdfd7bc73de0de60fa9e6cecda57d168977ab6",
+      "bytes": 9764
     },
     {
       "path": "internal/app/worker_attempts_cleanup_test.go",
@@ -21376,8 +21376,8 @@
     },
     {
       "path": "internal/tui/old_worker_records.go",
-      "sha256": "02b6090ce047c57757af16d41c3e33bd3fc6e136b2df3b85d90832727f222243",
-      "bytes": 10649
+      "sha256": "fb3bc018b26fbceba7035b40227566991cd7cbf22fe8388e037c55201bfcd342",
+      "bytes": 10792
     },
     {
       "path": "internal/tui/old_worker_records_test.go",
