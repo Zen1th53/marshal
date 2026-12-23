@@ -5526,8 +5526,8 @@
     },
     {
       "path": "internal/app/marshal_verifier_proof_extreme_test.go",
-      "sha256": "e540c76c271866d875217f93d0d93ea25eeff310dc05f67a0bbc641a96668a77",
-      "bytes": 28482
+      "sha256": "4e54ebe90d9c1b3aa9d6bb227306ecf007a5e3c6a1f34e78070b29d723ca243b",
+      "bytes": 32486
     },
     {
       "path": "internal/app/marshal_wiring.go",
@@ -7486,8 +7486,8 @@
     },
     {
       "path": "internal/app/verification_shortfall.go",
-      "sha256": "6f3ddbd654bdac55c8a0418d1bd5cdc2258fbeee3b4da5defa262ca9c2e04531",
-      "bytes": 5182
+      "sha256": "9691987711c81c404ca54e62ff5ae27d8f5726d113ee64a682f602c56d7adefb",
+      "bytes": 5406
     },
     {
       "path": "internal/app/verification_shortfall_test.go",
@@ -25476,8 +25476,8 @@
     },
     {
       "path": "internal/verification/engine.go",
-      "sha256": "221d59e5b769fcb0176c71af5ad8783bcd9d009d5b659be1aee7de3644edc85a",
-      "bytes": 7778
+      "sha256": "49348a911a79efed576a294637e990e4c9e5b119f9d2a73d45af67f52d6367a7",
+      "bytes": 8196
     },
     {
       "path": "internal/verification/engine_test.go",
