@@ -188,7 +188,14 @@ function acceptFix(reason){
  }
  return null;
 }
+// The line under the drawing takes its height from the drawing. A drawing that
+// was fitted is fitted again when the line changes; one the owner moved stays.
 function renderAccept(){
+ const line=$('accept-line'),was=line.offsetHeight,kept=holdView();
+ paintAccept();
+ if(kept?.fitted&&line.offsetHeight!==was){camKey='';drawDiagram();}
+}
+function paintAccept(){
  const historical=selectedHistory!==null,b=$('approve');
  const reason=historical?t('history_readonly'):acceptBlocker();
  const revision=contractRevisions(state).revision;
