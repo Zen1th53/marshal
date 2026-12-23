@@ -379,9 +379,9 @@ func TestWebSaysAWaitingMessageIsQueued(t *testing.T) {
 // saved answer still waits, so a host that dies before it sent it can pass it on.
 func TestAttachedWindowLeavesAWaitingAnswerToItsHost(t *testing.T) {
 	tr := &stuckTransport{fakeChatTransport: newFakeChatTransport(), entered: make(chan string, 4), release: make(chan struct{})}
-	host, runtime := durableChat(t, tr)
+	host, runtime := sayingChat(t, tr)
 	t.Cleanup(func() { close(tr.release) })
-	go func() { _ = host.deliverNativeChatTurn(context.Background(), "earlier") }()
+	go func() { _ = tellMarshal(context.Background(), host, "earlier") }()
 	<-tr.entered
 	host.openAsk(portableAskProposal(t, "What now?", `[{"key":"enter","label":"go on"},{"key":"s","label":"stop"}]`))
 	host.answerAsk(0)
@@ -406,8 +406,8 @@ func TestAttachedWindowLeavesAWaitingAnswerToItsHost(t *testing.T) {
 // saved, is not tried again there, and goes to the chat after it, once.
 func TestAWaitingAnswerThatIsRefusedGoesToTheNextChat(t *testing.T) {
 	old := newFakeChatTransport()
-	w, _ := durableChat(t, old)
-	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
+	w, _ := sayingChat(t, old)
+	if err := tellMarshal(t.Context(), w, "earlier"); err != nil {
 		t.Fatal(err)
 	}
 	w.openAsk(portableAskProposal(t, "What now?", `[{"key":"enter","label":"go on"},{"key":"s","label":"stop"}]`))

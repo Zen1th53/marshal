@@ -18836,8 +18836,8 @@
     },
     {
       "path": "internal/tui/board_say_send_test.go",
-      "sha256": "9dbb1ad78ce7457b9fc4e4c0dc928361f40b6b0f9d274407d046d1345603b4ee",
-      "bytes": 16481
+      "sha256": "27a30ed443f449d68e2d0dd7a6da62aaf59b2b775d2c37395f9611d4631f3168",
+      "bytes": 16461
     },
     {
       "path": "internal/tui/board_say_switch_test.go",
