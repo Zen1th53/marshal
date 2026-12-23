@@ -127,6 +127,7 @@ type Attention struct {
 	file, offset, page, limit int
 	painted                   []attentionOption
 	optionRow                 int // the first answer's row in the painted card, -1 for none
+	plannerRow                int
 	reworkRows                []ReworkRow
 	diffRows                  []threadRow
 	diffWidth                 int

@@ -14,8 +14,10 @@ import (
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
-// Marshal never chooses its engine in silence. When exactly one engine is ready
-// it is taken and one sentence says so; when several are, the owner is asked.
+// A single installed planner can skip the question only with positive evidence.
+func needsPlannerChoice(cands []pickerCand) bool {
+	return len(cands) > 1 || len(cands) == 1 && !cands[0].out && !cands[0].disabled && (!cands[0].confirmed || !cands[0].canPlan())
+}
 
 // readyPlanners is every engine that can be the Marshal now, in plannerRank.
 func readyPlanners(cands []pickerCand) []string {

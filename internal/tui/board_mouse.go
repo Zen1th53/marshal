@@ -29,6 +29,7 @@ const (
 	hitConsoleStatus boardHitKind = "console-status"
 	hitComposerRow   boardHitKind = "composer-row"
 	hitCompletionRow boardHitKind = "completion-row"
+	hitPlanner       boardHitKind = "planner"
 	hitRework        boardHitKind = "rework"
 	hitReviewChoice  boardHitKind = "review-choice"
 	hitTask          boardHitKind = "task"  // a task row: select, then inspect
@@ -87,6 +88,7 @@ const (
 // boardHit is one clickable region of the last Board paint: frame row and
 // the cells [x0, x1), both from zero.
 type boardHit struct {
+	planner     string
 	review      *console.AttentionAnswer
 	row, x0, x1 int
 	index       int
@@ -214,6 +216,15 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 	// where every other click is held back below.
 	if ok && h.kind == hitAction && hintHoldsKeyboard(h.id) {
 		w.runBoardAction(ctx, h.id)
+		return true
+	}
+	if ok && h.kind == hitPlanner && !w.inboxView.Confirming() {
+		if c := w.mountedConsole(); c != nil {
+			dock := &c.attention.dock
+			if target := dock.Target(); target.Revision == h.planner {
+				dock.Choose(target, h.id)
+			}
+		}
 		return true
 	}
 	// The card stands above the message box, so a draft in it stays as it is.

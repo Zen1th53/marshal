@@ -938,6 +938,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	var overlayHits []boardHit
 	consoleList := w.consoleListOpen()
+	if console != nil && console.drawn && !consoleList && quitKind == quitAskNone {
+		hits = append(hits, console.plannerHits...)
+	}
 	if consoleList {
 		overlayHits = w.palette.consoleStatus.listHits
 	}

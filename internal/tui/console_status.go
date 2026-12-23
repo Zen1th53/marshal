@@ -36,6 +36,7 @@ type consoleStatus struct {
 	drawn     bool   // in the frame that is being made
 
 	firstTargets []console.FirstUseTarget
+	plannerHits  []boardHit
 
 	actor, path string
 	revision    int64
@@ -494,6 +495,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	}
 	panel := status.Panel(b, cols, home.Rows-3)
 	c.listHits = nil
+	c.plannerHits = nil
 	if listing {
 		panel = c.listPanel(status, b, cols, home.Rows-3)
 	} else if p := c.panels; p != nil && p.Open() {
@@ -599,6 +601,12 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			if row := a.dock.ReasonRow; row > 0 && !home.Asking && a.dock.Target().Kind == decisionInbox {
 				v.hit(boardHit{kind: hitToolReason, id: a.dock.Target().Revision,
 					row: conversationEnd(lines) + len(a.warning) + row - 1, x0: 4, x1: home.Cols - 2})
+			}
+			if len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				for row, key := range a.dock.PlannerRows() {
+					c.plannerHits = append(c.plannerHits, boardHit{kind: hitPlanner, row: start + row, x0: 2, x1: cols - 2, id: key, planner: a.dock.Target().Revision})
+				}
 			}
 			if !status.Open && !asking && len(lines) >= 3 {
 				start := conversationEnd(lines) + len(a.warning)

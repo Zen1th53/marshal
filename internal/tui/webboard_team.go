@@ -219,6 +219,21 @@ func (w *Workspace) webTeamCapabilities(ctx context.Context) []webboard.SettingC
 		caps = append(caps, webboard.SettingCapability{Op: op, Target: webboard.Target{Kind: "team", ID: id}, Revision: rev, AttemptID: binding, Values: values})
 	}
 	now := time.Now()
+	w.v2m.mu.Lock()
+	offerPlanner := w.v2m.probe.Installed != nil && (w.v2m.probe.Lead == "" || w.marshalStartWhy.Load() != nil)
+	w.v2m.mu.Unlock()
+	if offerPlanner {
+		if card, ok := w.plannerCard(now); ok && w.plannerAsked().over == "" {
+			for _, choice := range card.Choices {
+				provider, check := strings.CutPrefix(choice.Value, "check:")
+				op := "team/provider.choose"
+				if check {
+					op = "team/provider.check"
+				}
+				add(op, provider, teamDigest(card.Revision, choice.Value), 0, choice.Label)
+			}
+		}
+	}
 	rows := webTeamParts.providers(ctx, w)
 	tasks := w.webRunTasks()
 	w.v2m.mu.Lock()
@@ -336,6 +351,18 @@ func (w *Workspace) webTeamCommand(a webboard.Action) webboard.Result {
 func (w *Workspace) webTeamEffect(ctx context.Context, i store.WebIntent, p webboard.SettingPayload) (webboard.Result, string) {
 	now := time.Now()
 	switch i.Op {
+	case "team/provider.choose", "team/provider.check":
+		var msg string
+		var err error
+		if i.Op == "team/provider.check" {
+			msg, err = w.checkPlanner(context.WithValue(ctx, commandSourceKey{}, commandSourceWeb), i.Key)
+		} else {
+			msg, err = w.selectFirstPlanner(i.Key)
+		}
+		if err != nil {
+			return refusedErr(err), ""
+		}
+		return webboard.Result{Status: "done", Text: msg}, i.Op
 	case "team/provider.verify", "team/provider.route-around":
 		src := w.providerSrc()
 		if src == nil {
