@@ -661,29 +661,13 @@
     },
     {
       "path": "docs/troubleshooting.md",
-<<<<<<< HEAD
-      "sha256": "25e1d68aa2ef8fffd0f0a721f6de3828882bfdabd8d787c925110456feefc82b",
-      "bytes": 34770
-||||||| e4d7c4dc8
-      "sha256": "f1f9e45ad30669abf23497110504ff296bf55a02f774c1f2af4e2481ed681d0d",
-      "bytes": 34513
-=======
-      "sha256": "fd726b255586289a488990d07317e002296437125cd16179f28dd1b5efb5a856",
-      "bytes": 34660
->>>>>>> origin/release/next
+      "sha256": "e0960a88dd97fcc844893ad240df5b72aa50e371d2a04667e5e77cb26548cd5d",
+      "bytes": 34917
     },
     {
       "path": "docs/upgrading.md",
-<<<<<<< HEAD
-      "sha256": "3c00ec248597053429897a53ba57e2b5c24cf2e33fbf0a932d04674f50c81447",
-      "bytes": 19047
-||||||| e4d7c4dc8
-      "sha256": "08f981c39d0e66247f495730c475d7edbb3298f036ffafd6afa34477b03ab915",
-      "bytes": 19054
-=======
-      "sha256": "23908ed07539527274add336478ed81f3081277bc7d337963de2f14c5c09e51f",
-      "bytes": 19116
->>>>>>> origin/release/next
+      "sha256": "4d4d46f8943557d2cd19320579c4e9a2b67c9439db1973f29aed074fc8943601",
+      "bytes": 19109
     },
     {
       "path": "examples/01-codex-task.json",
@@ -21202,8 +21186,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_attempts_test.go",
-      "sha256": "b0365bec92d90ceec77053dfb5afb0d39951fd7a752516f49e76405ea597fb9f",
-      "bytes": 11755
+      "sha256": "c74ae3db0b0becf6deb76da477d9aa6e32683416e8ae14f3ca6510961df86a14",
+      "bytes": 11882
     },
     {
       "path": "internal/tui/marshal_manual_build_limits_test.go",
