@@ -182,7 +182,7 @@ func TestOperatorVersionReply(t *testing.T) {
 		return reply.Data, response.Body.String()
 	}
 	server := NewConfinedOperatorServer(runtime, host, nil)
-	want := OperatorVersionReply{Version: "v1", ProjectID: runtime.ProjectIdentity(), Build: buildversion.Version, StateFormat: store.LatestSchemaVersion}
+	want := OperatorVersionReply{Version: "v1", ProjectID: runtime.ProjectIdentity(), Build: buildversion.Version, StateFormat: store.LatestSchemaVersion, Edition: Edition()}
 	if got, body := read(server); got != want || strings.Contains(body, "Draining") {
 		t.Errorf("%s", body)
 	}

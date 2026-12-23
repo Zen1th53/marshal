@@ -123,6 +123,10 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		return adapter.Result{}, err
 	}
 	defer cleanup()
+	// No command runs as root, whatever the owner's own configuration allows.
+	if env, err = opencodecli.DenyRootCommandsEnv(env); err != nil {
+		return adapter.Result{}, fmt.Errorf("prepare OpenCode worker rules: %w", err)
+	}
 	if !sandboxed {
 		var removeState func()
 		env, removeState, err = opencodecli.WorkerEnvironment(env)

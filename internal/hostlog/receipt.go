@@ -283,6 +283,7 @@ func (s *Store) moveMessage(ctx context.Context, tx *sql.Tx, r Receipt, change M
 	r.State, r.Failed = change.To, change.To == MessageCompleted && change.Failed
 	if !r.State.Open() {
 		r.Text = nil
+		s.cleared.Store(true)
 	}
 	seq, err := s.recordMessage(ctx, tx, r.Session, r.ID, r.Generation, r.State, change.Record)
 	if err != nil {
@@ -410,12 +411,20 @@ func (s *Store) OpenReceipts(ctx context.Context, session string) ([]Receipt, er
 }
 
 func (s *Store) writeReceipts(ctx context.Context, change func(*sql.Tx) error) error {
-	return s.write(ctx, func(tx *sql.Tx) error {
+	err := s.write(ctx, func(tx *sql.Tx) error {
 		if _, err := tx.ExecContext(ctx, createReceipts); err != nil {
 			return err
 		}
 		return change(tx)
 	})
+	if err == nil && s.cleared.Swap(false) {
+		// The owner's exact words are kept only until the message is over. The
+		// change is already durable, so a failure here only leaves them in the
+		// write-ahead log until the next checkpoint. The one connection is free
+		// again only after the change that set the mark.
+		_, _ = s.db.ExecContext(context.WithoutCancel(ctx), "PRAGMA wal_checkpoint(TRUNCATE)")
+	}
+	return err
 }
 
 // readReceipts returns ErrNoMessage when no message was ever saved.

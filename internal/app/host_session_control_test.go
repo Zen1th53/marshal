@@ -616,6 +616,8 @@ func TestRefusalByRuleIsShown(t *testing.T) {
 	h := serveTestHost(t, diffTestRepo(t))
 	chat, fake := openHosted(t, h, "chat", sessiontest.NewProvider(allAbilities), someOffers(), hostRules{})
 	d := chat.HostSession.driver.(*hostedDriver)
+	told := make(chan string, 8)
+	d.tell = func(text string) { told <- text }
 	chat.say("one")
 	chat.received("one")
 	ask := chattransport.PermissionAsk{ID: "none", ToolName: "Bash", Input: json.RawMessage(`{"command":"sudo id"}`), Summary: "sudo id"}
@@ -628,6 +630,9 @@ func TestRefusalByRuleIsShown(t *testing.T) {
 	}
 	if says := note(chat.facts(), "rule-refused"); says != marshal.RootCommandRefusal {
 		t.Errorf("the note says %q", says)
+	}
+	if len(told) != 1 || <-told != marshal.RootCommandRefusal {
+		t.Error("Activity has no line, or more than one, of the refused root command")
 	}
 	if text := chat.transcriptText(); strings.Contains(text, agyEndedByNo) || !strings.Contains(text, "Marshal refused this") {
 		t.Errorf("%s", text)
