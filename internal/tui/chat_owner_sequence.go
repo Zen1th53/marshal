@@ -411,11 +411,14 @@ func ownerSequenceReply(id int64, seq ownerSequence, cancelled bool) string {
 	return strings.Join(lines, "\n")
 }
 
-func (w *Workspace) reportOwnerSequence(source, reply string) {
+func (w *Workspace) reportOwnerSequence(source string, id int64, reply string) {
 	if source == commandSourceChat {
 		w.chatNote(chat.Note, textForSource(source, reply))
 	}
 	w.recordCommandResultFrom(source, "chat order", reply, nil)
+	// The first answer to the order only said that it was saved.
+	_, order := w.saidOrder(context.WithValue(context.Background(), commandSourceKey{}, source), fmt.Sprintf("Chat order #%d", id))
+	order.answer(reply, false)
 }
 
 func (w *Workspace) applyOwnerSequence(ctx context.Context, order store.DeferredOwnerOrder) error {
@@ -468,7 +471,7 @@ func (w *Workspace) applyOwnerSequence(ctx context.Context, order store.Deferred
 		if errors.Is(err, errOwnerSequenceStopped) {
 			reply, err := w.cancelOwnerSequence(ctx, strconv.FormatInt(order.Seq, 10))
 			if err == nil {
-				w.reportOwnerSequence(seq.Source, reply)
+				w.reportOwnerSequence(seq.Source, order.Seq, reply)
 			}
 			return err
 		}
@@ -491,7 +494,7 @@ func (w *Workspace) applyOwnerSequence(ctx context.Context, order store.Deferred
 			return err
 		}
 		if state == "applied" {
-			w.reportOwnerSequence(seq.Source, ownerSequenceReply(order.Seq, seq, false))
+			w.reportOwnerSequence(seq.Source, order.Seq, ownerSequenceReply(order.Seq, seq, false))
 		}
 	}
 	return nil

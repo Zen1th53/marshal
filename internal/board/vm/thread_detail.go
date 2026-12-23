@@ -48,10 +48,28 @@ func (b *ThreadBlock) ends(r ThreadRecord) {
 	b.TookMs, b.HasOutput, b.OutputCut = between(b.At, recordTime(r)), r.HasOutput, r.HasOutput && r.OutputCut
 }
 
+// noteTurn is the turn that a note belongs to although it may have ended: the one
+// it names, or for the report of a helper the newest that an agent answered. It
+// is nil for a note about the conversation.
+func noteTurn(r ThreadRecord, turns map[string]*turnReplay, order []*turnReplay) *turnReplay {
+	if r.Note == "" {
+		return nil
+	}
+	if t := turns[r.Event.TurnID]; t != nil {
+		return t
+	}
+	for _, t := range slices.Backward(order) {
+		if r.Note == NoteHelper && !t.own {
+			return t
+		}
+	}
+	return nil
+}
+
 // take puts notes about the conversation into the turn that runs. The others
 // wait for the next one.
 func (t *turnReplay) take(notes []ThreadRecord, out *Thread) []ThreadRecord {
-	if len(notes) == 0 || t.State != ThreadRunning {
+	if len(notes) == 0 || t.State != ThreadRunning || t.own {
 		return notes
 	}
 	for _, r := range notes {

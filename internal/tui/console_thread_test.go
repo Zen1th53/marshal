@@ -282,6 +282,13 @@ func TestConsoleThreadRefusedWhileBusy(t *testing.T) {
 	if n := c.notice(); n.Unsent != "also this" || n.Text != "a later note" {
 		t.Fatalf("the unsent text was forgotten: %+v", n)
 	}
+	// What stands below its turn is not told a second time.
+	w.chat.mu.Lock()
+	w.chat.view.Append(chat.Entry{Role: chat.Note, Text: "You added: more", Kept: true})
+	w.chat.mu.Unlock()
+	if n := c.notice(); n.Text != "a later note" {
+		t.Fatalf("a kept note is told again: %+v", n)
+	}
 	// Running a command does not lose it either.
 	w.focusNativeChat(true)
 	c.key(t.Context(), KeyEvent{Type: KeyCtrlU})

@@ -186,7 +186,9 @@ func cutConversation(ctx context.Context, journal *hostlog.Store, c overConversa
 			if err := json.Unmarshal(r.Payload, &p); err != nil {
 				return fmt.Errorf("%w: a turn cannot be read", hostlog.ErrDamaged)
 			}
-			left.Title = titleOfMessage(p.Text)
+			if !p.Own {
+				left.Title = titleOfMessage(p.Text)
+			}
 		}
 		return nil
 	})
