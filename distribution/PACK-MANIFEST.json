@@ -19526,8 +19526,8 @@
     },
     {
       "path": "internal/tui/console_activation_test.go",
-      "sha256": "72c9de7ebdc8bb1f4907dff25882c4ea6855ce6e9be5624f6e9ea9da9f175b55",
-      "bytes": 7568
+      "sha256": "70876478176ad827d1c05f18e93010bdd89be20ef75ea006600a5ac19049372f",
+      "bytes": 7594
     },
     {
       "path": "internal/tui/console_attention.go",
