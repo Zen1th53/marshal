@@ -155,3 +155,43 @@ func TestMovedProjectKeepsItsOpenConversation(t *testing.T) {
 		t.Fatalf("the moved project kept %s (%v), want %s", got, err, want)
 	}
 }
+
+// Marshal ended after it had kept the moved project's conversation and before it
+// recorded the new path. The next adoption goes on, and the conversation is
+// still there.
+func TestInterruptedMoveKeepsTheConversation(t *testing.T) {
+	ctx := t.Context()
+	original := runtimeRepo(t).Path()
+	if _, err := Bootstrap(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	saved := `{"conversation":"synthetic-talk","provider":"claude","session_id":"synthetic-session","state_namespace":"` + statepath.DirName + `"}`
+	if err := os.WriteFile(statepath.Path(original, chatBindingFile), []byte(saved), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	moved := original + "-moved"
+	if err := os.Rename(original, moved); err != nil {
+		t.Skipf("cannot move the project here: %v", err)
+	}
+	if err := keepOpenConversation(moved); err != nil {
+		t.Fatal(err)
+	}
+	if rt, err := Open(ctx, moved); err == nil {
+		rt.Close()
+		t.Fatal("the project opens although its new path is not recorded")
+	}
+	for range 2 { // the second one finds nothing left to do
+		if err := AdoptProject(ctx, moved); err != nil {
+			t.Fatal(err)
+		}
+		want := `{"conversation":"synthetic-talk","provider":"claude","state_namespace":"` + statepath.DirName + `"}`
+		if got, err := os.ReadFile(statepath.Path(moved, chatBindingFile)); err != nil || string(got) != want {
+			t.Fatalf("the conversation is %s (%v), want %s", got, err, want)
+		}
+	}
+	rt, err := Open(ctx, moved)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rt.Close()
+}

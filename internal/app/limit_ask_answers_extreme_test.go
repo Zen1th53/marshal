@@ -114,3 +114,43 @@ func TestManualReviewAtTheLimitAsks(t *testing.T) {
 		t.Errorf("the answer moved the task: %s on %s", after.State, after.Worker)
 	}
 }
+
+// The question of a final check belongs to the run: a check that got past the
+// limit closes it, and an answer to it after that changes nothing.
+func TestFinalCheckClosesItsQuestion(t *testing.T) {
+	ctx, r, service, result, _ := ownerWorkerProject(t)
+	ask := func() marshal.LimitAsk {
+		t.Helper()
+		stopped := &LimitAskError{Ask: marshal.LimitAsk{Stage: "check", From: "codex", To: "claude"}}
+		if err := service.settleLimitAsk(ctx, result.RunID, "", "check", stopped); !errors.Is(err, stopped) {
+			t.Fatalf("the stop became %v", err)
+		}
+		run, err := service.Snapshot(ctx, result.RunID)
+		if err != nil || run.LimitAsk == nil || run.LimitAsk.ID == "" {
+			t.Fatalf("the question is %+v, %v", run.LimitAsk, err)
+		}
+		return *run.LimitAsk
+	}
+	closed := func(when string, id string) {
+		t.Helper()
+		if run, err := service.Snapshot(ctx, result.RunID); err != nil || run.LimitAsk != nil {
+			t.Fatalf("%s: the question is %+v, %v", when, run.LimitAsk, err)
+		}
+		if _, err := r.AnswerLimitAsk(ctx, service, result.RunID, "", id, marshal.LimitMove); !errors.Is(err, ErrLimitAskChanged) {
+			t.Fatalf("%s: a late answer: %v", when, err)
+		}
+	}
+	first := ask()
+	if _, err := r.AnswerLimitAsk(ctx, service, result.RunID, "", first.ID, marshal.LimitStop); err != nil {
+		t.Fatal(err)
+	}
+	closed("stopped", first.ID)
+	second := ask()
+	if second.ID == first.ID {
+		t.Fatal("two questions have one name")
+	}
+	if err := service.settleLimitAsk(ctx, result.RunID, "", "check", nil); err != nil {
+		t.Fatal(err)
+	}
+	closed("checked", second.ID)
+}

@@ -25,12 +25,12 @@ func keysConsole(t *testing.T) (*Workspace, *fakeChatTransport) {
 	return w, fake
 }
 
-// What is typed in KEYS as a word lands whole in the message box, whichever of
-// these letters it begins with. Nothing is sent by it and no key acts.
+// What is typed in KEYS as a word lands whole in the message box, whichever
+// letter it begins with. Nothing is sent by it and no key acts.
 func TestWordTypedInKeysGoesToTheBox(t *testing.T) {
 	w, fake := keysConsole(t)
 	c := newTypingClock(t)
-	for _, first := range "abcdefghijklmnopqrtuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" {
+	for _, first := range "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ" {
 		text := string(first) + "elp me"
 		typeOnBoard(w, c, text, 90*time.Millisecond)
 		if got := w.consoleThreadDraft(); got != text {
