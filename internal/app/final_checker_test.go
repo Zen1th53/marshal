@@ -22,7 +22,7 @@ func TestPlanningKeepsTasksOnClaudeCode(t *testing.T) {
 		{PlanTaskID: "b", Worker: "codex", Mode: marshal.Governed},
 	}}
 	verified := func(p string) bool { return p == "claude" || p == "codex" }
-	err := reassignDraftWorkers(&draft, verified, func(task, from, to string) error {
+	err := reassignDraftWorkers(&draft, nil, verified, func(task, from, to string) error {
 		t.Fatalf("task %s moved from %s to %s", task, from, to)
 		return nil
 	})

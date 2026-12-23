@@ -33,7 +33,7 @@ func nextVerifiedWorker(order []string, failed string, verified func(string) boo
 // reassignDraftWorkers moves every governed draft task whose worker verified
 // rejects to the next verified provider, reporting each move through record
 // before it is made. A task with no verified alternative keeps its worker.
-func reassignDraftWorkers(draft *MarshalDraft, verified func(string) bool, record func(task, from, to string) error) error {
+func reassignDraftWorkers(draft *MarshalDraft, stays, verified func(string) bool, record func(task, from, to string) error) error {
 	known := map[string]bool{}
 	check := func(provider string) bool {
 		ok, seen := known[provider]
@@ -45,7 +45,7 @@ func reassignDraftWorkers(draft *MarshalDraft, verified func(string) bool, recor
 	}
 	for i, task := range draft.Tasks {
 		provider := reassignProviderName(task.Worker)
-		if provider == "" || task.HasOwnerWorker() || task.Mode != "governed" || check(provider) {
+		if provider == "" || task.HasOwnerWorker() || task.Mode != "governed" || stays != nil && stays(provider) || check(provider) {
 			continue
 		}
 		replacement := nextVerifiedWorker(workerFallbackOrder, provider, check)
