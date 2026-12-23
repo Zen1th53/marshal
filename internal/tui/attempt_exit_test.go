@@ -11,7 +11,7 @@ import (
 // A worker's exit is a hand-in that waits for review, never a completed
 // task. Failures and approval waits keep their own wording, and the attempt
 // is named so a later attempt's exit is not taken for a repeat.
-func TestTmuxWorkerExitReportsPendingReview(t *testing.T) {
+func TestWorkerExitReportsPendingReview(t *testing.T) {
 	state, message := taskExitAnnouncement("T-1", 2, "", false, nil, false, "", nil)
 	if state != "handed_in" || !strings.Contains(message, "Task T-1 attempt 2 handed in") || !strings.Contains(message, "waits for review") {
 		t.Fatalf("clean exit: %q %q", state, message)

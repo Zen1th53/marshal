@@ -90,7 +90,7 @@ func ClaudeArgs(s Session, sessionID string) []string {
 		"--permission-prompt-tool", ClaudePermissionTool,
 	}
 	if sessionID != "" {
-		args = append(args, "--resume", sessionID)
+		args = append(args, claudeResumeArgs(s, sessionID)...)
 	}
 	return append(args, s.Args...)
 }

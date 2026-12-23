@@ -386,6 +386,7 @@ func (c command) daemon(ctx context.Context) error {
 			return nil
 		}
 	}
+	renewHostProgram(c.root)
 	homes := centreproc.NewHomeRestart(c.canonicalRoot(ctx))
 	run, cancel := watchControlCentreRestart(ctx, homes)
 	defer cancel()

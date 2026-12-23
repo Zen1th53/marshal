@@ -17,7 +17,7 @@ func TestProtocolsRefuseRootCommands(t *testing.T) {
 			t.Fatal(err)
 		}
 		text = strings.Join(strings.Fields(text), " ")
-		if !strings.Contains(text, "Never run a command as root (sudo, doas)") || !strings.Contains(text, marshal.RootCommandRefusal) {
+		if !strings.Contains(text, "Never run a command as root (sudo, sudoedit, doas, su, pkexec, run0)") || !strings.Contains(text, marshal.RootCommandRefusal) {
 			t.Errorf("%s protocol does not refuse commands run as root", name)
 		}
 	}

@@ -39,6 +39,7 @@ func (c *command) joinProjectHost(ctx context.Context, root string) (proceed boo
 		return false, bugreport.Reportable(bugreport.KindStartFailed, "start.host_start", err)
 	}
 	if !host.Older && (host.Version == "" || host.Version == request.Version) {
+		c.noticeHost(host, "")
 		return true, nil
 	}
 	version := host.Version
@@ -63,9 +64,31 @@ func (c *command) joinProjectHost(ctx context.Context, root string) (proceed boo
 	if host.OlderState {
 		return false, fmt.Errorf("%s It keeps the project in an earlier format, so this program cannot show it yet. Nothing was stopped or changed. Run marshal again when it has ended", wait)
 	}
-	c.workspaceNotice = wait + next
-	fmt.Fprintln(c.stderr, wrapForTerminal(c.stderr, c.workspaceNotice))
+	c.noticeHost(host, wait+next)
 	return true, nil
+}
+
+// noticeHost says what the owner should know about the background Marshal this
+// terminal joined, after what is already known about its version.
+func (c *command) noticeHost(host hostAttachment, version string) {
+	var says []string
+	if version != "" {
+		says = append(says, version)
+	}
+	if host.Edition != "" {
+		says = append(says, fmt.Sprintf("This project's background Marshal is the %s edition; this program is the %s edition. Work here runs by the rules of the background one.", host.Edition, api.Edition()))
+	}
+	if host.Ending {
+		says = append(says, "This Marshal is finishing its work and then ends. It takes no new work; run marshal again afterwards.")
+	}
+	if host.NotReached != "" {
+		says = append(says, fmt.Sprintf("%s set in this terminal does not reach the background Marshal, which already runs. It counts from the next start of the background Marshal.", host.NotReached))
+	}
+	if len(says) == 0 {
+		return
+	}
+	c.workspaceNotice = strings.Join(says, " ")
+	fmt.Fprintln(c.stderr, wrapForTerminal(c.stderr, c.workspaceNotice))
 }
 
 // legacyBeforeHost looks for a Marshal of an earlier version when no background

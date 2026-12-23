@@ -533,3 +533,45 @@ func TestHostEnvironmentDeniedTmuxSocket(t *testing.T) {
 		})
 	}
 }
+
+func TestHostRecordTellsWhatDidNotReachTheHost(t *testing.T) {
+	root, layout := hostTestProject(t)
+	t.Setenv("MARSHAL_OPENCODE_MODEL", "synthetic/one")
+	host := attachTestHost(t, root, "1.1.0")
+	if again := attachTestHost(t, root, "1.1.0"); again.NotReached != "" || again.Edition != "" {
+		t.Fatalf("the same terminal differs from its host: %+v", again)
+	}
+	t.Setenv("MARSHAL_OPENCODE_MODEL", "synthetic/two")
+	if again := attachTestHost(t, root, "1.1.0"); again.NotReached != "MARSHAL_OPENCODE_MODEL" {
+		t.Fatalf("not reached = %q", again.NotReached)
+	}
+	if data, err := os.ReadFile(hostProgramPath(layout, host.PID)); err != nil || strings.Contains(string(data), "synthetic/") {
+		t.Fatalf("the record holds the value itself: %v", err)
+	}
+}
+
+// A host that replaced its own program says which version it is now.
+func TestRestartedHostRenewsItsRecord(t *testing.T) {
+	_, layout := hostTestProject(t)
+	self, alive, err := processgroup.ReferenceOf(os.Getpid())
+	if err != nil || !alive {
+		t.Fatal(alive, err)
+	}
+	if err := recordHostProgram(layout, hostProgram{Version: "1.1.0", Schema: 1, Process: self}); err != nil {
+		t.Fatal(err)
+	}
+	read := func() string {
+		program, recorded := runningHostProgram(layout, os.Getpid())
+		if !recorded {
+			t.Fatal("the record is gone")
+		}
+		return program.Version
+	}
+	if renewHostProgram(layout.Root); read() != "1.1.0" {
+		t.Fatal("a host that did not restart changed its record")
+	}
+	t.Setenv(hostRestartedEnv, "1")
+	if renewHostProgram(layout.Root); read() != Version || os.Getenv(hostRestartedEnv) != "" {
+		t.Fatalf("version = %s", read())
+	}
+}

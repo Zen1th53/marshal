@@ -72,6 +72,7 @@ type claudeGeneration struct {
 	reading  bool // a reading of the context is under way
 	facts    claudeFacts
 	limits   claudeLimits
+	said     string // the last line of the conversation that Claude also saves
 }
 
 // claudeAsk is a request that waits for the owner.
@@ -100,11 +101,12 @@ func NewClaudeSession(o DriverOptions) *ClaudeSession {
 // version does. Adding to a turn is possible from the moment Claude has named a
 // message it took up, which it does at the start of a turn.
 func (d *ClaudeSession) Capabilities() Capabilities {
-	c := Capabilities{Interrupt: true, Permissions: true, Resume: true, Limits: true, Questions: true, Pictures: true}
+	c := Capabilities{Interrupt: true, Permissions: true, Resume: true, Fork: true, Limits: true, Questions: true, Pictures: true}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	if d.cur != nil {
 		c.Questions = d.cur.facts.questions
+		c.Fork = !d.cur.claude.version.before(claudeCopies)
 	}
 	if g := d.cur; g != nil && !g.ended {
 		c.Interrupt = !g.facts.off[claudeInterrupt]
@@ -280,10 +282,6 @@ func (d *ClaudeSession) Send(ctx context.Context, t Turn, how Delivery) error {
 	}
 	d.mu.Unlock()
 	return Refuse(err)
-}
-
-func (d *ClaudeSession) Fork(context.Context, SessionRef) (SessionRef, error) {
-	return SessionRef{}, Unsupported("claude", "copying a session")
 }
 
 // Decide answers a permission request. A question can only be turned down here;
@@ -473,8 +471,13 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 				return true
 			}
 		}
-		if out.native != nil {
-			d.heed(g, out.native)
+		if n := out.native; n != nil {
+			if (n.Type == "assistant" || n.Type == "user") && n.Parent == "" && n.UUID != "" {
+				d.mu.Lock()
+				g.said = n.UUID
+				d.mu.Unlock()
+			}
+			d.heed(g, n)
 		}
 		return false
 	}
