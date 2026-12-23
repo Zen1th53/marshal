@@ -358,6 +358,29 @@ const cases = {
     assert.equal(context.location.hash, '#architecture');
     assert.equal($('run-confirm').firstChild, undefined);
   },
+  // The server spends a token at the preview, so what is sent at once needs the next one.
+  async onePressReadsTheNextToken() {
+    for (const send of ['doNow(body, {})', 'sendCommandNow(body, {})', 'openAccepted(offered, {})']) {
+      const {context, posts, run, response} = board();
+      vm.runInContext(source.slice(source.indexOf('  function doNow('), source.indexOf('  function previewTask(')), context);
+      const offered = cap('team/architecture.open', 'team', 'architecture'), spent = new Set();
+      let at = 0;
+      context.refresh = async () => { context.frame.settingsActions.capabilities = [{...offered, token: 'token-' + ++at}]; };
+      await context.refresh();
+      context.offered = offered;
+      context.body = {requestId: 'one-press', projectId: 'project', op: offered.op, target: offered.target, revision: 3, payload: {}};
+      const answer = context.reply;
+      context.reply = body => {
+        if (spent.has(body.token)) return response(409, {text: 'This action token was already used.', code: 'not_started'});
+        spent.add(body.token);
+        return answer(body);
+      };
+      await run(send);
+      assert.deepEqual(posts.map(p => !!p.preview), [true, false], send);
+      assert.notEqual(posts[0].token, posts[1].token, send);
+      assert.equal(posts[1].confirmation.digest, 'preview-digest', send);
+    }
+  },
 };
 (async () => {
   for (const name of process.argv[2] ? [process.argv[2]] : Object.keys(cases)) await cases[name]();

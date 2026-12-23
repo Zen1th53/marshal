@@ -1965,7 +1965,8 @@
           try { saved = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { saved = null; }
           if (saved && saved.requestId === body.requestId) forgetSetting();
         },
-        interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL
+        interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL,
+        choose: (cap, value, button) => doNow(newWorkRequest(cap, teamPayload(cap, value)), button) // The two choices of what Marshal may send.
       });
     }
     consoleSettings.update(f);
@@ -2157,7 +2158,7 @@
     feedback("wait", "Sending the action…");
     return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
       body.confirmation = preview.confirmation;
-      return refresh(); // TEMP WEBFIX-W1: the preview has used its token
+      return refresh(); // The preview spent the token; the next frame brings another.
     }).then(function () {
       rememberSetting(body);
       sessionStorage.setItem(settingSubmitted, body.requestId);
@@ -6514,8 +6515,9 @@
     return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
       if (active && !active(view)) return;
       body.confirmation = preview.confirmation;
-      return refresh().then(() => settingPost(body)).then(function (receipt) { // TEMP WEBFIX-W1, as in doNow
-        return showSettingReceipt(body, receipt);
+      return refresh().then(function () {
+        if (active && !active(view)) return;
+        return settingPost(body).then(function (receipt) { return showSettingReceipt(body, receipt); });
       });
     }).catch(function (e) {
       feedback("bad", e.message);
@@ -6961,8 +6963,7 @@
       return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined}));
     }).then(function (preview) {
       body.confirmation = preview.confirmation;
-      // The preview has used its token. The next frame brings a new one.
-      return refresh(); // TEMP WEBFIX-W1
+      return refresh(); // The preview spent the token; the next frame brings another.
     }).then(function () {
       try {
         rememberSetting(body);

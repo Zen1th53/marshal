@@ -688,6 +688,22 @@ func showStates(t *testing.T) []*showScene {
 		g.board.NowLine.NotDeliveredBranch, g.board.NowLine.DeliveryBranch = "marshal/run-synthetic-0001", "due-dates"
 		g.board.NowLine.NotDelivered = "The final check failed. The work is kept on the branch marshal/run-synthetic-0001."
 	})
+	talk("asked", "The Marshal asks in words, without a card", func(g *showStage) {
+		g.prompt("Plan the reminders too.")
+		g.now += 2 * time.Second
+		g.said("Before I plan the reminders I need three things from you: at what hour they go out, to which addresses, and whether a task without a date gets one.")
+		g.done(40, 31_000)
+		g.board.NowLine.FromYou, g.board.NowLine.FromYouOK, g.board.NowLine.ChatAsked = vm.ChatAskedLine, false, true
+	})
+	talk("command-failed", "An action that failed is named until it is dismissed", func(g *showStage) {
+		g.board.CommandFailure, g.board.CommandFailureSequence = "The task was not stopped: its worker had ended already.", 1
+	})
+	talk("limits-old", "The reading of the limits is old", func(g *showStage) {
+		g.board.Marshal.LimitsStale = true
+		for i := range g.board.Limits {
+			g.board.Limits[i].Stale = true
+		}
+	})
 	talk("waiting-long", "A long message that waits", func(g *showStage) {
 		g.prompt("Run the whole test suite.")
 		g.now += 2 * time.Second

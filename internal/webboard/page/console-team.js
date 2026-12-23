@@ -72,7 +72,8 @@ export function mountConsoleView(slot, board) {
       }), "", {"aria-label": "Copy the command for " + engineName(provider)}));
       how.append(make("p", "", "Sign in once, in a terminal in this project's folder:"), line, make("p", "", "Marshal looks again by itself when it ends."));
     } else how.append(make("p", "", plain(text)));
-    box.querySelector(".tv-acts").before(how);
+    // Under the buttons: the one that was pressed must not move.
+    box.querySelector(".tv-acts").after(how);
   }
   const group = (id, name, about) => {
     const box = make("section", "pl-group", null, {"aria-label": name}), top = make("header");
