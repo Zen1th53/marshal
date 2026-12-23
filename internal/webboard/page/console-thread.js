@@ -639,9 +639,11 @@ function createConsoleThread() {
             add(turn, block.id, block.kind, block.text, block.state, past, block);
           }
         }
-        if (turn.cut && turn.advice) {
+        // The server keeps why an engine failed to itself; what helps is known.
+        const advice = turn.cut ? turn.advice : turn.state === "failed" && !turn.fromMarshal && "The engine stopped before it was done. Send your message again.";
+        if (advice) {
           const key = JSON.stringify([turn.id, null, "cut"]);
-          next.set(key, {view: rows.get(key) || clock(), kind: "time", text: turn.advice, state: ""});
+          next.set(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});
         }
         const local = timing(turn, snapshot.resync);
         const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;

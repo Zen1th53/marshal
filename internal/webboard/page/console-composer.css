@@ -34,7 +34,23 @@
 #console-shell .cc-submit[data-does="stop"]::before { opacity:0; transform:translateY(-5px); }
 #console-shell .cc-submit[data-does="stop"]::after { opacity:1; transform:none; }
 #console-shell .cc-queue { display:flex; gap:6px; flex-wrap:wrap; }
-#console-shell .cc-item { display:flex; align-items:center; max-width:100%; padding-inline-start:10px; border:1px dashed var(--line); border-radius:4px; margin-bottom:8px; }
+#console-shell .cc-item { display:flex; align-items:center; max-width:100%; padding-inline-start:10px; border:1px solid var(--line); border-radius:var(--radius-md); margin-bottom:8px; }
+/* What waits stands in plain lines above the box: the words, then what can be done. */
+#console-shell .console-delivery .cc-item { flex-wrap:wrap; justify-content:flex-end; margin:0; padding:2px 0; border:0; border-top:1px solid var(--line); border-radius:0; }
+#console-shell .console-delivery .cc-item > span { flex:1 1 220px; color:var(--text); }
+#console-shell .console-delivery .cc-item button { flex:none; white-space:nowrap; font:12.5px/1.4 var(--sans); }
+#console-shell .console-delivery .cc-reason { margin-bottom:4px; }
+/* The question about a lost message looks as every card does. */
+#console-shell .console-delivery .command-confirm {
+  display:flex; flex-wrap:wrap; gap:0 8px; margin:0 0 16px; padding:14px 18px 16px; background:var(--panel); color:var(--text);
+  border:1px solid var(--line); border-top:2px solid var(--accent); border-radius:var(--radius-lg); box-shadow:var(--shadow);
+}
+#console-shell .console-delivery .command-confirm > :is(strong,p) { flex:0 0 100%; margin:0 0 4px; }
+#console-shell .console-delivery .command-confirm > strong { font:600 19px/1.2 var(--sans); letter-spacing:-.02em; }
+#console-shell .console-delivery .command-confirm > button { min-height:40px; margin-top:8px; padding:4px 14px; border:1px solid var(--control-edge); color:var(--text); font:500 13px/1.35 var(--mono); }
+#console-shell .console-delivery .command-confirm > p + button { background:var(--text); border-color:var(--text); color:var(--bg); }
+@media (max-width:719px) { #console-shell .console-delivery .cc-item > span { flex-basis:100%; } }
+@media (min-width:701px) { #console-shell .console-delivery .command-confirm { margin-inline-start:76px; } }
 #console-shell .cc-drafts { flex-direction:column; align-items:flex-start; max-height:30dvh; overflow-y:auto; }
 #console-shell .cc-drafts .cc-item { flex:none; }
 /* What only sometimes has something to offer stands in the box's own row, so
