@@ -2,12 +2,14 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -86,5 +88,30 @@ func TestStepsMarshalStartsByItselfDoNotCarryTheOwner(t *testing.T) {
 				t.Fatalf("it did not reach the host: %+v", w.noteList())
 			}
 		})
+	}
+}
+
+// In Auto too the owner's words in chat order the fix of a refused final check,
+// under the owner. The same command from the Marshal is refused.
+func TestOwnerOrdersTheFinalCheckFixInAuto(t *testing.T) {
+	const runID = "RUN-final-fix"
+	w, _ := receiptTestWorkspace(t, "final-fix")
+	run := marshal.Run{State: marshal.AwaitingUser, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Merged}},
+		Pause: &marshal.Pause{Code: marshal.CodeVerificationFailed, ResumeState: marshal.Verifying, NoticeID: "notice", RefusedPoints: []string{"the file is missing"}}}
+	run.Settings.WorkMode = marshal.WorkModeAuto
+	seedMarshalRunForReceiptTest(t, w, runID, run)
+	order, err := w.prepareChatOrder(t.Context(), marshal.FinalFixOrder)
+	if err != nil || order == nil {
+		t.Fatalf("the owner's words did not order the fix: %v", err)
+	}
+	// This run has no stored plan, so the fix ends there: after the question
+	// whether the owner ordered it.
+	if _, err := order(); err == nil || errors.Is(err, authz.ErrDenied) || errors.Is(err, model.ErrUnauthorized) {
+		t.Fatalf("the owner's order was not taken as the owner's: %v", err)
+	} else {
+		t.Log(err)
+	}
+	if _, err := w.marshalAmend(withAutomaticProposalContext(t.Context()), marshal.FinalFixOrder); err == nil || err.Error() != "the owner can order the fix in chat" {
+		t.Fatalf("the Marshal ordered the owner's final check fix: %v", err)
 	}
 }
