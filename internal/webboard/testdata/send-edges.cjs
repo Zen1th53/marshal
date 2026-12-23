@@ -90,12 +90,13 @@ function edges() {
   });
 
   test("a message given back joins what is there", () => {
-    const b = open();
+    const kept = new Map(), b = open(undefined, kept);
     b.show(frame("manual"));
     b.edit("mine");
     b.dock.events["marshal-draft"]({detail: {text: "given back"}});
     assert.match(b.box(), /mine\s+given back|given back\s+mine/);
     const now = b.box();
+    assert.equal(kept.get("project"), now, "leaving the Console would lose it");
     for (const detail of [undefined, {}, {text: 5}, {text: "  "}]) b.dock.events["marshal-draft"]({detail});
     assert.equal(b.box(), now);
     assert.equal(b.dock.attrs["data-takes-draft"], "true");
