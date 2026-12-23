@@ -24,7 +24,40 @@ const manualAttemptSchema = `CREATE TABLE IF NOT EXISTS marshal_manual_attempts 
 		outcome TEXT NOT NULL DEFAULT '',
 		PRIMARY KEY (project_id, request_id)
 	);
-	CREATE INDEX IF NOT EXISTS marshal_manual_attempts_run ON marshal_manual_attempts(project_id, run_id, started_ns DESC);`
+	CREATE INDEX IF NOT EXISTS marshal_manual_attempts_run ON marshal_manual_attempts(project_id, run_id, started_ns DESC);
+	CREATE TABLE IF NOT EXISTS marshal_manual_build_ends (
+		project_id TEXT NOT NULL,
+		request_id TEXT NOT NULL,
+		run_id TEXT NOT NULL,
+		reason TEXT NOT NULL,
+		PRIMARY KEY (project_id, run_id, request_id)
+	);`
+
+// SaveManualBuildEnd saves why a build failed or was stopped at its limit.
+// The caller has taken secrets out of reason.
+func (s *Store) SaveManualBuildEnd(ctx context.Context, project, run, request, reason string) error {
+	_, err := s.db.ExecContext(ctx, `INSERT INTO marshal_manual_build_ends (project_id, request_id, run_id, reason)
+		VALUES (?, ?, ?, ?) ON CONFLICT(project_id, run_id, request_id) DO UPDATE SET reason=excluded.reason`, project, request, run, reason)
+	return err
+}
+
+// ManualBuildEnds are the saved reasons of run's builds, by request.
+func (s *Store) ManualBuildEnds(ctx context.Context, project, run string) (map[string]string, error) {
+	rows, err := s.db.QueryContext(ctx, `SELECT request_id, reason FROM marshal_manual_build_ends WHERE project_id=? AND run_id=?`, project, run)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	ends := map[string]string{}
+	for rows.Next() {
+		var request, reason string
+		if err := rows.Scan(&request, &reason); err != nil {
+			return nil, err
+		}
+		ends[request] = reason
+	}
+	return ends, rows.Err()
+}
 
 func (s *Store) StartManualAttempt(ctx context.Context, project string, a marshal.ManualAttempt) error {
 	var deadline int64

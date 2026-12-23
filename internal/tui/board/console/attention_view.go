@@ -77,7 +77,7 @@ func (a *Attention) Render(v ThreadView) []string {
 	if w := a.warning; w.Suggestion != "" && (w.Reading != "" || w.Reason != "") {
 		// One line of the conversation, not a card: there is nothing to press.
 		l := ThreadLayout{view: ThreadView{Cols: v.Cols - 4}} // the indent and the mark
-		l.wrap(ThreadScroll{}, attentionText(strings.TrimSpace(w.Reading+" "+w.Reason)+". "+w.Suggestion), "", threadWarn)
+		l.wrap(ThreadScroll{}, v.plainText(attentionText(strings.TrimSpace(w.Reading+" "+w.Reason)+". "+w.Suggestion)), "", threadWarn)
 		for i, r := range l.rows {
 			if len(out) < v.Rows {
 				mark := "  "

@@ -276,7 +276,8 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		// The governed runner supplies the sandbox and approval boundary.
 		args = append(args, "--dangerously-bypass-approvals-and-sandbox")
 	} else {
-		args = append(args, "--sandbox", "workspace-write")
+		// Newer versions of Codex leave the plan tool out; the Board shows its list.
+		args = append(args, "--sandbox", "workspace-write", "-c", "tools.update_plan.enabled=true")
 	}
 	args = append(args, "-")
 

@@ -2,9 +2,11 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net"
 	"sort"
+	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/events"
@@ -18,9 +20,13 @@ func egressScopeLive(socket string) bool {
 	if socket == "" {
 		return false
 	}
-	conn, err := net.DialTimeout("unix", socket, 100*time.Millisecond)
+	// A connection to a local socket succeeds or fails at once. The limit only
+	// guards against a stall, and must not take a slow machine for a run that
+	// is over: its request would be refused before the owner sees it.
+	conn, err := net.DialTimeout("unix", socket, 5*time.Second)
 	if err != nil {
-		return false
+		// The listener is there, but its queue is full for the moment.
+		return errors.Is(err, syscall.EAGAIN)
 	}
 	_ = conn.Close()
 	return true

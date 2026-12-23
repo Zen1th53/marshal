@@ -7,6 +7,17 @@
 const displayKey = "console-display";
 const claudeLimitsKey = "read-claude-limits";
 const pinKey = "setting-pin";
+// What an owner changes most stands on top: who builds, who reviews, how many
+// at once, the checks, what may run without a question, and the work mode.
+// Each place takes the first of its keys that this edition lets the owner set.
+const firstKeys = [
+  ["failover-order", "codex-worker-choice", "claude-worker-choice", "agy-worker-choice", "opencode-worker-choice"],
+  ["review-provider"],
+  ["global-cap"],
+  ["worker-test-command"],
+  ["worker-allow-commands"],
+  ["work-mode"]
+];
 
 function hasValue(value) {
   return value != null && String(value).trim() !== "";
@@ -20,11 +31,14 @@ function sourceText(row) {
 function settingsRows(frame, host) {
   const actions = frame.settingsActions || {};
   const source = frame.settings?.rows || [];
-  const rows = (host.mergeChoiceRows ? host.mergeChoiceRows(source) : source)
+  const listed = (host.mergeChoiceRows ? host.mergeChoiceRows(source) : source)
     .filter(row => row.key !== displayKey);
+  const first = firstKeys.map(keys => keys.map(key => listed.find(row => row.key === key && row.scope !== "build"))
+    .find(Boolean)).filter(Boolean);
+  const rows = first.concat(listed.filter(row => !first.includes(row)));
   const display = actions.console;
   if (display?.preference) {
-    rows.unshift({
+    rows.push({
       key: displayKey, value: display.preference.hideDots ? "off" : "on",
       scope: "user", source: "Console preferences", ownerOnly: true,
       help: "Show faint dots in empty space on the welcome screen."
@@ -230,18 +244,9 @@ export function mountConsoleSettings(root, host) {
     };
   }
 
-  function render(focus) {
-    clearTimeout(timer);
-    const active = doc.activeElement;
-    if (!focus && root.contains(active)) focus = active.dataset.focus;
-    const scroll = root.scrollTop;
-    const move = focus === "detail" && active?.dataset.focus !== "detail";
-    const top = root.querySelector(".cs-nav")?.scrollTop || 0;
-    const caret = active?.selectionStart;
-    root.replaceChildren();
-    const view = add(root, "section", null, "console-settings");
-    add(view, "h1", "Settings");
-    const links = add(view, "nav");
+  // The pages beside Settings: one quiet row under the list.
+  function related(parent) {
+    const links = add(parent, "nav", null, "cs-links");
     links.setAttribute("aria-label", "Related pages");
     for (const [name, hash] of [["Memory", "#memory"], ["Report a problem", "#settings/report"], ["All settings", "#settings"]]) {
       const link = add(links, "a", name);
@@ -255,8 +260,21 @@ export function mountConsoleSettings(root, host) {
       docs.rel = "noopener noreferrer";
       docs.dataset.focus = "docs";
     }
+  }
+
+  function render(focus) {
+    clearTimeout(timer);
+    const active = doc.activeElement;
+    if (!focus && root.contains(active)) focus = active.dataset.focus;
+    const scroll = root.scrollTop;
+    const move = focus === "detail" && active?.dataset.focus !== "detail";
+    const top = root.querySelector(".cs-nav")?.scrollTop || 0;
+    const caret = active?.selectionStart;
+    root.replaceChildren();
+    const view = add(root, "section", null, "console-settings");
+    add(view, "h1", "Settings");
     const item = items.find(x => x.row.key === selected) || items[0];
-    if (!item) { add(view, "p", "No settings available."); return; }
+    if (!item) { add(view, "p", "No settings available."); related(view); return; }
     selected = item.row.key;
     const wrap = add(view, "div", null, "cs-wrap");
     const nav = add(wrap, "div", null, "cs-nav");
@@ -306,6 +324,7 @@ export function mountConsoleSettings(root, host) {
     }
     const status = add(panel, "p", feedback?.key === selected ? feedback.message : "");
     status.setAttribute("role", "status");
+    related(wrap);
     const target = Array.from(view.querySelectorAll("[data-focus]")).find(el => el.dataset.focus === focus);
     target?.focus({preventScroll: !move});
     if (caret != null && target?.setSelectionRange) target.setSelectionRange(caret, caret);

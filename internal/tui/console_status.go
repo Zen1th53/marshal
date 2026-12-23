@@ -334,7 +334,11 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 	if n.Unsent != "" {
 		add("Not sent: "+n.Unsent, "failed")
 	}
-	if v.status != "" && !v.statusInput && v.status != consoleViewNote && !consoleOpening(StripANSI(v.status)) && !c.cardSays(StripANSI(v.status)) {
+	// A failure stands above the prompt, never over the text it speaks of.
+	if v.failure != "" && !c.cardSays(v.failure) {
+		add(redactChatText(v.failure, secrets), "failed")
+	}
+	if v.status != "" && !v.statusInput && !v.failureSaid() && v.status != consoleViewNote && !consoleOpening(StripANSI(v.status)) && !c.cardSays(StripANSI(v.status)) {
 		add(redactChatText(StripANSI(v.status), secrets), v.statusTone)
 	}
 	lines = append(lines, c.quitRows(v, *home)...)

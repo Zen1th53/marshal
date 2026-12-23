@@ -122,18 +122,22 @@ func (v boardVisual) boxVert() string {
 
 // dockMarkerW is the width of the focus marker in front of each title. Both
 // states are the same width, so the title and [m] do not move when focus does.
-const dockMarkerW = 12
+const dockMarkerW = 14
 
 // dockFocusMarker is the words in front of a side's title: KEYS HERE on the
 // side that has the keyboard, how to get it on the other.
 func dockFocusMarker(active, unicode bool) string {
+	end := " ·"
+	if !unicode {
+		end = " ."
+	}
 	if active {
 		if unicode {
-			return " ▶ KEYS HERE"
+			return " ▶ KEYS HERE" + end
 		}
-		return " > KEYS HERE"
+		return " > KEYS HERE" + end
 	}
-	return " F11 to type"
+	return " F11 to type" + end
 }
 
 // boardDockTitle is the Board's title beside the chat: how to reach the chat,

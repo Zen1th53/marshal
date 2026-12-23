@@ -346,7 +346,7 @@ func (w *Workspace) watchMarshalDraft(m *marshalSession, runID, root, provider, 
 				if w.draftMustWait(ctx, m, runID, provider, root) {
 					continue
 				}
-				data, exists, err := consumeMarshalDraft(root)
+				data, exists, err := w.takeMarshalDraft(root)
 				if err != nil || !exists {
 					if _, alive := w.nativeChatDecisionTarget(); !alive {
 						return

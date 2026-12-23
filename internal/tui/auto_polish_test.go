@@ -71,9 +71,9 @@ func TestAutoPolishNativeChatFocusAndCommand(t *testing.T) {
 			w.focusNativeChat(chatFocused)
 			lines, _, _ := w.frameLines(160, 35)
 			plain := StripANSI(strings.Join(lines, "\n"))
-			want := "KEYS HERE BOARD"
+			want := "KEYS HERE · BOARD"
 			if chatFocused {
-				want = "KEYS HERE MARSHAL CHAT"
+				want = "KEYS HERE · MARSHAL CHAT"
 			}
 			if !strings.Contains(plain, want) || strings.Count(plain, "KEYS HERE") != 1 {
 				t.Errorf("%s, chat focused=%t: missing unique %q", mode, chatFocused, want)
