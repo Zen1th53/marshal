@@ -33,6 +33,7 @@ type permissionState struct {
 	runProposals           map[string]marshalProposal
 	queue                  permission.Queue
 	inbox                  []permission.Request
+	signInAsked            []string // the engines whose sign-in the work of this window asked for
 	inactiveApprovals      map[string]bool
 	mu                     sync.Mutex
 	ready                  bool
@@ -187,6 +188,11 @@ func (w *Workspace) claimChatAsk(key string) (release func(), err error) {
 
 func (w *Workspace) queuePermission(req permission.Request) {
 	req = app.PrepareReadPermission(req)
+	if req.Kind == "credential" || req.Kind == "credential-bound" {
+		w.permissions.mu.Lock()
+		w.permissions.signInAsked = append(w.permissions.signInAsked, req.Object)
+		w.permissions.mu.Unlock()
+	}
 	if w.executionHost != nil {
 		if err := w.executionHost.QueuePermission(req); err != nil {
 			w.RecordActivity("Proposal admission failed: " + err.Error())
@@ -525,7 +531,7 @@ func (w *Workspace) decideInbox(ctx context.Context, d inbox.Decision) error {
 }
 
 func (w *Workspace) decideBoundInbox(ctx context.Context, d inbox.Decision, expected *permission.Request) error {
-	if w.attachedWindow() {
+	if w.attachedWindow() && !w.asksItself(d.RequestKey) {
 		return w.decideInboxInHost(ctx, d, expected)
 	}
 	var req permission.Request

@@ -142,3 +142,6 @@ func (s *MarshalService) freeStrandedManualBuilds(ctx context.Context) {
 // DropNeedsAmendedPlan refuses to drop a task where the approved plan decides
 // which tasks exist, and names the order that changes it.
 const DropNeedsAmendedPlan = "dropping a task needs an amended plan in this edition: /marshal amend <which task to remove and why>"
+
+// EditNeedsAmendedPlan is the same refusal for a change of a task's contract.
+const EditNeedsAmendedPlan = "changing a task needs an amended plan in this edition: /marshal amend <reason>"

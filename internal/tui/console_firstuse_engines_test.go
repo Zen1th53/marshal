@@ -183,7 +183,7 @@ func TestConsoleFirstUseInstalledLater(t *testing.T) {
 		if got := project.SavedPlanner(w.providerRoot()); got != "codex" {
 			t.Fatalf("press %v: planner %q:\n%s", press, got, text)
 		}
-		if b := w.boardV2(); b.Top.Inbox != 0 || strings.Contains(text, "Choose your planner") || strings.Contains(consoleFirstUseRow(text, "Codex"), "missing") {
+		if b := w.boardV2(); b.Top.Inbox != 0 || strings.Contains(text, "No engine is your Marshal yet") || strings.Contains(consoleFirstUseRow(text, "Codex"), "missing") {
 			t.Fatalf("press %v: inbox %+v:\n%s", press, b.Inbox, text)
 		}
 	}
@@ -209,7 +209,7 @@ func TestConsoleFirstUseSignedInLater(t *testing.T) {
 	signedOut(true)
 	consoleFirstUseInstall(t, dir, "codex")
 	look()
-	if b := w.boardV2(); project.SavedPlanner(w.providerRoot()) != "" || len(b.Inbox.Lines) != 1 || !strings.Contains(b.Inbox.Lines[0], "Choose your planner") {
+	if b := w.boardV2(); project.SavedPlanner(w.providerRoot()) != "" || len(b.Inbox.Lines) != 1 || !strings.Contains(b.Inbox.Lines[0], "codex is not signed in: run `codex login` in a terminal.") {
 		t.Fatalf("signed out: planner %q inbox %+v", project.SavedPlanner(w.providerRoot()), b.Inbox)
 	}
 	signedOut(false)
@@ -248,7 +248,7 @@ func TestConsoleFirstUsePlannerRemoved(t *testing.T) {
 func TestProviderUseClearsPlannerQuestion(t *testing.T) {
 	w, _ := firstUseShellWithoutPlanner(t)
 	v2ProbeParts.lead = project.SavedPlanner
-	if b := w.boardV2(); len(b.Inbox.Lines) != 1 || !strings.Contains(b.Inbox.Lines[0], "Choose your planner") {
+	if b := w.boardV2(); len(b.Inbox.Lines) != 1 || !strings.Contains(b.Inbox.Lines[0], "No engine is your Marshal yet") {
 		t.Fatalf("inbox %+v", b.Inbox)
 	}
 	if _, err := w.cmd.Handle(t.Context(), "/provider use claude"); err != nil {

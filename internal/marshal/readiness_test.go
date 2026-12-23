@@ -110,9 +110,21 @@ func TestReadinessWithNoProviderInstalledSaysInstallFirst(t *testing.T) {
 			t.Fatalf("blocker names a planner nobody chose: %q", r.Blocker)
 		}
 	}
-	// One installed CLI keeps the old guidance.
+	// One installed CLI: Marshal chooses by itself.
 	some := map[string]ProviderReadiness{"claude": {Installed: true, SignedIn: true}}
-	if r := ComputeReadiness("", some, ReviewPolicy{}); !strings.Contains(r.Blocker, "/provider use") {
+	if r := ComputeReadiness("", some, ReviewPolicy{}); r.Blocker != NoPlannerBlocker || r.SignInNeeded {
 		t.Fatalf("blocker = %q", r.Blocker)
+	}
+}
+
+// Only a known sign-out asks for a sign-in; an unknown one stays unknown.
+func TestReadinessNamesTheSignInOnlyWhenKnown(t *testing.T) {
+	providers := map[string]ProviderReadiness{"codex": {Installed: true}, "opencode": {Installed: true, SignedIn: true}}
+	if r := ComputeReadiness("", providers, ReviewPolicy{}); !r.SignInNeeded || !r.SetupPending || r.Blocker != "codex is not signed in: run `codex login` in a terminal." {
+		t.Fatalf("signed out: %+v", r)
+	}
+	providers["claude"] = ProviderReadiness{Installed: true, AuthUnknown: true}
+	if r := ComputeReadiness("", providers, ReviewPolicy{}); r.SignInNeeded || r.Blocker != NoPlannerBlocker {
+		t.Fatalf("unknown: %+v", r)
 	}
 }

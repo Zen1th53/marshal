@@ -95,12 +95,16 @@ func (s *MarshalService) captureIndependentVerification(ctx context.Context, run
 	}
 	expectedInput := verifierInputDigest(run, head, session)
 	record, err := s.IndependentVerify(ctx, run, head, session)
+	var refused *finalCheckRefusedError
+	settled := errors.As(err, &refused)
 	if session.RuntimeProof == nil {
 		expectedInput = verifierInputDigest(run, head, session)
 	} else if verifierInputDigest(run, head, session) != expectedInput {
 		err = errors.Join(err, errors.New("runtime verifier proof changed during review"))
+		settled = false
 	}
-	err = errors.Join(err, s.validateVerifierRuntimeProof(ctx, run, head, session))
+	proofErr := s.validateVerifierRuntimeProof(ctx, run, head, session)
+	err = errors.Join(err, proofErr)
 	if record.Commit != head || record.Reviewer == "" || record.Provider == "" || record.InputDigest == "" || record.InputDigest != expectedInput || record.Verdict != "pass" {
 		err = errors.Join(err, errors.New("independent verifier evidence is incomplete or refused"))
 	}
@@ -110,7 +114,12 @@ func (s *MarshalService) captureIndependentVerification(ctx context.Context, run
 		workers = append(workers, task.Worker)
 	}
 	data["worker_providers"] = workers
-	err = errors.Join(err, s.checkVerifierFreshSession(record, workers, workerSessions(session.RuntimeProof), data))
+	freshErr := s.checkVerifierFreshSession(record, workers, workerSessions(session.RuntimeProof), data)
+	err = errors.Join(err, freshErr)
+	if settled {
+		refused.settled = proofErr == nil && freshErr == nil && record.Commit == head &&
+			record.Reviewer != "" && record.Provider != "" && record.InputDigest != "" && record.InputDigest == expectedInput
+	}
 	if session.RuntimeProof != nil {
 		data["runtime_proof"] = session.RuntimeProof
 	}

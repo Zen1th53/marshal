@@ -99,6 +99,8 @@ type chatResultState struct {
 	shownRun   string
 	shownTasks []chatShownTask
 	shownBuilt bool
+	// facts is what the lines shown in the conversation are about.
+	facts []chatResultFacts
 }
 
 // chatShownTask is one task the strip's line is true of, and what state of it.
@@ -406,7 +408,7 @@ func chatResultText(old chatSeen, t marshal.Task, othersOpen bool) string {
 	case marshal.Merged:
 		if old.state != marshal.Merged {
 			if othersOpen {
-				return fmt.Sprintf("Task %s is merged into the run; it reaches your branch when the run's last task is merged.", id)
+				return fmt.Sprintf("Task %s is merged into the run; "+reachesBranchLater, id)
 			}
 			return fmt.Sprintf("Task %s is merged.", id)
 		}
@@ -710,6 +712,7 @@ func (w *Workspace) postChatResult(line chatResultLine) bool {
 			w.chat.mu.Unlock()
 			return false
 		}
+		w.rememberChatResult(line.facts())
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: line.text})
 		w.chat.mu.Unlock()
 		w.requestRepaint()
@@ -722,7 +725,7 @@ func (w *Workspace) postChatResult(line chatResultLine) bool {
 		// the chat pane (its title), never into the CLI.
 		w.setChatResultFor(line)
 	}
-	w.noteHostResult(line.text)
+	w.noteHostResult(line)
 	if line.failed && !line.refused {
 		// Built and merged changes are already in the event feed
 		// (taskChangeFeed); the planner reads a failure there too.

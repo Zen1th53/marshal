@@ -69,7 +69,7 @@ func (w *Workspace) quotaAfterAuth(q usage.Quota) usage.Quota {
 	w.mu.RLock()
 	rt := w.runtime
 	w.mu.RUnlock()
-	return quotaAfterCodexAuth(q, rt.ProviderCheckSnapshot("codex"), time.Now())
+	return quotaAfterCodexAuth(q, w.providerCheck(rt, "codex"), time.Now())
 }
 
 // quotaProviderKey is a worker or provider name as the limits reader names it.

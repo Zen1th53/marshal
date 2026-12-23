@@ -33,7 +33,9 @@ type AttentionItem struct {
 	Expires    time.Time
 	Files      []AttentionFile
 	// Where says how to answer what this card has no key for.
-	Where   string
+	Where string
+	// Urgent is a question that ends by itself soon: it comes to the front once.
+	Urgent  bool
 	request *model.InboxItem
 }
 
@@ -116,7 +118,7 @@ type Attention struct {
 	choice                    vm.Choice
 	input                     inbox.View
 	feedback                  string
-	sent                      map[AttentionID]bool
+	sent, raised              map[AttentionID]bool
 	controller                AttentionController
 	warning                   AttentionWarning
 }
@@ -156,6 +158,7 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 	old := a.current()
 	had := len(a.items) > 0
 	wasSent := a.sent[old.ID()]
+	answering := a.choice.ID != "" || a.input.WantsText()
 	a.warning, a.controller = warning, c
 	a.items = slices.DeleteFunc(slices.Clone(items), func(it AttentionItem) bool {
 		return !it.Expires.IsZero() && !now.Before(it.Expires)
@@ -168,7 +171,9 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 	i := a.find(old.ID())
 	if i < 0 || !had {
 		a.selectItem(min(a.index, max(0, len(a.items)-1)))
-		if had && !wasSent && old.Card.Revision != "" && !old.Card.AnswerPending {
+		// Only an owner in the middle of an answer has to know that its card is
+		// gone. To anyone else the line would speak of the card shown now.
+		if had && answering && !wasSent && old.Card.Revision != "" && !old.Card.AnswerPending {
 			a.feedback = "Request changed or closed."
 		}
 	} else {
@@ -188,6 +193,33 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		a.cancel()
 	}
 	a.keys = keys
+	a.raise()
+}
+
+// raise brings a question that ends by itself to the front the first time it
+// can, never over an answer the owner has begun.
+func (a *Attention) raise() {
+	for id := range a.raised {
+		if a.find(id) < 0 {
+			delete(a.raised, id)
+		}
+	}
+	if a.choice.ID != "" || a.current().Urgent && a.raised[a.current().ID()] {
+		return
+	}
+	for i, it := range a.items {
+		if !it.Urgent || a.raised[it.ID()] {
+			continue
+		}
+		if a.raised == nil {
+			a.raised = map[AttentionID]bool{}
+		}
+		a.raised[it.ID()] = true
+		if i != a.index {
+			a.selectItem(i)
+		}
+		return
+	}
 }
 
 // Reopen withdraws the "sent" mark of a card whose answer was refused later, so

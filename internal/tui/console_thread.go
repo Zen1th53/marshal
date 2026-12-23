@@ -764,14 +764,17 @@ func (c *consoleThread) notice() consoleThreadNotice {
 	mask := func(s string) string { return redactChatText(redaction.StripDiagnosticControls(s), secrets) }
 	var n consoleThreadNotice
 	failed := false // anything failed since the owner's last message
+	newest := true
 	for i := len(entries) - 1; i >= 0 && entries[i].Role != chat.You; i-- {
 		e := entries[i]
 		if e.Role != chat.Note && e.Role != chat.Error {
 			continue
 		}
-		if n.Text == "" {
+		if newest && !(e.Role == chat.Note && w.chatResultOver(e.Text)) {
 			n.Text, n.Failed = mask(e.Text), e.Role == chat.Error
 		}
+		// News that is over leaves the line empty: older news is no truer.
+		newest = false
 		failed = failed || e.Role == chat.Error
 	}
 	if log := w.consoleThreadCurrent(); log != nil {

@@ -355,3 +355,28 @@ func TestAttentionNextCardNeedsItsOwnEnter(t *testing.T) {
 		t.Fatalf("%+v", h.answers)
 	}
 }
+
+// A question that ends by itself comes to the front once, and never over an
+// answer the owner has begun.
+func TestAttentionUrgentCardComesToTheFrontOnce(t *testing.T) {
+	other, urgent := attentionReview(t, "review"), attentionReview(t, "credential")
+	urgent.Card.Revision, urgent.Urgent = "sign-in", true
+	h := newAttentionHarness()
+	h.show(other)
+	h.show(other, urgent)
+	if h.current().Card.Revision != "sign-in" {
+		t.Fatalf("front: %+v", h.current().ID())
+	}
+	h.selectItem(0)
+	h.show(other, urgent)
+	if h.current().Card.Revision != other.Card.Revision {
+		t.Fatal("the owner's own choice of a card was undone")
+	}
+	begun := newAttentionHarness()
+	begun.show(other)
+	begun.choice = other.Card.Choices[0]
+	begun.show(other, urgent)
+	if begun.current().Card.Revision != other.Card.Revision {
+		t.Fatal("the card changed under an answer")
+	}
+}
