@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -35,20 +36,27 @@ const boardNoteLimit = 16
 
 // addNote records a background message for the Board's Activity and
 // repaints. An empty message, or one repeating the newest, adds nothing.
-func (w *Workspace) addNote(text string, isError bool) {
+func (w *Workspace) addNote(text string, isError bool) { w.addNoteAt(text, isError, time.Now()) }
+
+// addNoteAt is addNote for a message that was recorded at an earlier time.
+func (w *Workspace) addNoteAt(text string, isError bool, at time.Time) {
 	text = strings.TrimSpace(stripMarkdownEmphasis(text))
 	if text == "" {
 		return
 	}
 	n := &w.notes
 	n.mu.Lock()
-	n.fold(text, isError, time.Now())
+	n.fold(text, isError, at)
 	if len(n.list) > 0 && n.list[0].Text == text && n.list[0].Err == isError {
 		n.mu.Unlock()
 		return
 	}
 	n.next++
-	n.list = append([]boardNote{{id: n.next, At: time.Now(), Text: text, Err: isError}}, n.list...)
+	i := 0
+	for i < len(n.list) && n.list[i].At.After(at) {
+		i++
+	}
+	n.list = slices.Insert(n.list, i, boardNote{id: n.next, At: at, Text: text, Err: isError})
 	n.list = n.list[:min(len(n.list), boardNoteLimit)]
 	n.mu.Unlock()
 	w.requestRepaint()
