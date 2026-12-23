@@ -19556,8 +19556,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "f3250adaa10d0dc8c158949f99c192448417d5bd3746eed5e07c39c8e553805e",
-      "bytes": 146019
+      "sha256": "d5943954b6972c0f648e83b02acd01152723255687aacd531e4d26fd871d5892",
+      "bytes": 146744
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
@@ -20405,6 +20405,11 @@
       "bytes": 1073
     },
     {
+      "path": "internal/tui/host_run_authority_extreme_test.go",
+      "sha256": "1bb54c84b60aa2a2a4c3c87ac1b2bb0aaa508d8a196ab37720910c6b879e74b4",
+      "bytes": 1864
+    },
+    {
       "path": "internal/tui/host_run_control.go",
       "sha256": "090821936ff756b7351ee6110912eab00512a5af96f66104d61a477c31805f9d",
       "bytes": 1182
@@ -21131,8 +21136,8 @@
     },
     {
       "path": "internal/tui/marshal_plan_stall.go",
-      "sha256": "1b946d99374d693a096e05890cfc06096667db22ada4bd3a391a05bc1ba0ff83",
-      "bytes": 11718
+      "sha256": "90c1e2740777ed8f8bceff56124252ac024eff1b7bacbfecf502febc92235ee0",
+      "bytes": 11808
     },
     {
       "path": "internal/tui/marshal_plan_stall_test.go",
