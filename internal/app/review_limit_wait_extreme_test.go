@@ -43,3 +43,14 @@ func TestReviewAtItsLimitWaitsForTheReset(t *testing.T) {
 		}
 	}
 }
+
+// Claude ends a review at its limit with these words.
+func TestReviewerLimitInClaudesWordsIsALimit(t *testing.T) {
+	text := `Marshal model turn: exit status 1: {"type":"result","is_error":true,"result":"You've hit your limit \u00b7 resets in 2 minutes"}`
+	if reason := providerLimitReason([]byte(text)); !strings.Contains(reason, "hit your limit") {
+		t.Fatalf("read as %q", reason)
+	}
+	if wait, known := parseCooldownFound(providerLimitText(text), time.Now()); !known || wait != 2*time.Minute {
+		t.Fatalf("wait %v %v", wait, known)
+	}
+}

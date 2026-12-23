@@ -126,7 +126,7 @@ func (r *Runtime) clearProviderLimit(provider string) {
 
 // providerLimitPattern recognises a provider's own quota or rate-limit
 // message in its output.
-var providerLimitPattern = regexp.MustCompile(`(?i)free messages|quota|rate[ -]?limit|usage limit|limit reached|limit exceeded|too many requests|\b429\b|out of credits|insufficient credits|resets? at`)
+var providerLimitPattern = regexp.MustCompile(`(?i)free messages|quota|rate[ -]?limit|usage limit|hit your [^.]*limit|limit reached|limit exceeded|too many requests|\b429\b|out of credits|insufficient credits|resets? at`)
 
 // providerLimitReason returns the provider's own quota or rate-limit line
 // from its output, bounded, or "" when it reported none. It lets a failed
