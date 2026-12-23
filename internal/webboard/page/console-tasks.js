@@ -288,7 +288,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
   node(none, "p", "", reviews ? "When a worker hands in its work, another engine can read it. What it says stands here." :
     "Say in the conversation what you want built. Every piece of work then stands here, with who builds it and what came out.");
   // Before there are tasks the planning steps that Marshal offers stand here.
-  const begin = node(none, "div", "ct-acts");
+  const begin = node(none, "div", "ct-acts ct-begin");
   let beginKey;
   function beginnings() {
     const steps = !reviews && hooks.steps?.() || [], key = JSON.stringify(steps.map(s => [s.key, s.label]));
