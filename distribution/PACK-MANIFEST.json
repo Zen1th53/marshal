@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "1eeb62b9e64fdca47956cd77cf469d4544b773845843e2e312129dd6300f93fb",
-      "bytes": 248888
+      "sha256": "89de61f856ebb095f615a32542e4d33776c1234de2a0a1016098e6f41da0e53f",
+      "bytes": 249485
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -576,8 +576,8 @@
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "5e1c7b680d2ceda5ac1bbcdcae6c95f2d432bbab8143577121c4c3c3c4c59168",
-      "bytes": 56073
+      "sha256": "f494d6b624f14e0e03cfc89da7be8568890c54e81ae8b4b4bb85b1fa2dbd35d6",
+      "bytes": 56155
     },
     {
       "path": "docs/index.md",
