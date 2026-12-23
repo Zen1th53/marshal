@@ -132,9 +132,6 @@ func TestCtrlZInTheSignInProgram(t *testing.T) {
 		}
 		return
 	}
-	if !editionExtreme {
-		t.Skip("the governed edition does not resume the program yet")
-	}
 	dir := patientSignInDir(t)
 	term := startSignInChild(t, dir)
 	term.WaitFor("the Board", boardOnScreen)

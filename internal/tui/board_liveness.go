@@ -104,6 +104,10 @@ func laneLiveness(row *vm.Lane, l model.Lane, now time.Time) {
 	}
 	live := l.Liveness
 	row.Process, row.Turn, row.Note = live.Process, live.Turn, live.Note
+	if live.Starting && l.State != model.LaneLost {
+		// Every worker is silent at first. That is no news to the owner.
+		row.Process, row.Turn, row.Note = "starting", "", ""
+	}
 	if l.State == model.LaneLost && row.Note == "" {
 		row.Process, row.Turn = app.ProcessUnverifiable, app.TurnUnknown
 		row.Note = "no heartbeat for " + quietFor(now.Sub(l.Beat)) + "; the worker may still be running, Marshal cannot verify it"

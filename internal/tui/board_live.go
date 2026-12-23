@@ -147,7 +147,8 @@ func (w *Workspace) workerLiveness(runID string) map[string]boardmodel.WorkerLiv
 		if l.Process == app.ProcessExited {
 			continue
 		}
-		x := boardmodel.WorkerLiveness{Process: l.Process, Turn: l.Turn, LastAction: l.LastAction, Note: l.Note, LaneActivity: l.LaneActivity}
+		x := boardmodel.WorkerLiveness{Process: l.Process, Turn: l.Turn, LastAction: l.LastAction, Note: l.Note, LaneActivity: l.LaneActivity,
+			Starting: l.Process == app.ProcessUnverifiable && !l.Stale}
 		if l.ModelWaitSince != nil {
 			x.ModelWaitSince = *l.ModelWaitSince
 		}
@@ -273,7 +274,7 @@ func workersFingerprint(ws []boardmodel.Worker, now time.Time) string {
 			fmt.Fprintf(&b, "beat %d %t;", x.Beat.UnixNano(), now.Sub(x.Beat) > boardmodel.WorkerBeatGrace)
 			if l := x.Liveness; l.Process != "" {
 				waitLong := !l.ModelWaitSince.IsZero() && now.Sub(l.ModelWaitSince) >= app.ModelWaitNoticeAfter
-				fmt.Fprintf(&b, "%s %s %d %t;", l.Process, l.Turn, l.ModelWaitSince.UnixNano(), waitLong)
+				fmt.Fprintf(&b, "%s %s %t %d %t;", l.Process, l.Turn, l.Starting, l.ModelWaitSince.UnixNano(), waitLong)
 				// The zero time gives the words without a running clock.
 				fmt.Fprintf(&b, "%q;", l.LaneActivity.Words(time.Time{}))
 			}

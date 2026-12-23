@@ -36,14 +36,14 @@ func TestManualMergeIsDecidedByItsOwnTask(t *testing.T) {
 		t.Fatal("an unbuilt task was merged")
 	}
 	writer := service.runWriter(order.RunID)
-	finish := writer.beginReview("another-task", func() {})
+	finish := writer.beginReview("another-task", func(error) {})
 	beside := merge()
 	finish()
 	if beside == nil || beside.Error() != alone.Error() || errors.Is(beside, ErrManualRunBusy) {
 		t.Fatalf("merge beside another review = %v; want its own answer %v", beside, alone)
 	}
 	// Its own review does hold it.
-	finish = writer.beginReview(order.TaskID, func() {})
+	finish = writer.beginReview(order.TaskID, func(error) {})
 	defer finish()
 	var wait *ManualReviewWait
 	if err := merge(); !errors.As(err, &wait) || wait.Task != order.TaskID {

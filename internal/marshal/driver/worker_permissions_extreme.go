@@ -145,9 +145,10 @@ const claudeWorkerNote = "Claude Code runs headlessly in acceptEdits mode. You m
 // codexWorkerArgs keeps Codex's workspace-write sandbox and makes the
 // build tools' own cache folders writable too, so a Go, npm, pip, uv or
 // cargo build can write its cache. Never the whole user cache folder or the
-// home folder. Network policy is unchanged.
+// home folder. Network policy is unchanged. It also gives the worker its plan
+// tool, which newer versions of Codex leave out: the Board shows that list.
 func codexWorkerArgs() []string {
-	var args []string
+	args := []string{"-c", "tools.update_plan.enabled=true"}
 	for _, dir := range workerCacheDirs() {
 		args = append(args, "--add-dir", dir)
 	}

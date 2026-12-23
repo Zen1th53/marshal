@@ -2855,7 +2855,8 @@
       kv(facts, "Manual " + a.stage, detail);
     });
     var n = rework(t);
-    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
+    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.starts > 1 ? "a worker was started " + plural(t.starts, "time") :
+      t.state === "building" || t.state === "review" ? "first attempt" : "");
     kv(facts, "Files", t.files);
     // What the worker side says now, as its own block under the review.
     var wnote = clear($("dr-worker-body")), said = [];
@@ -6718,6 +6719,10 @@
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;
     live("down", label || "disconnected");
+    // Nothing is being sent any more, and whether it arrived is not known yet.
+    if ($("feedback")?.textContent === "Sending the action…") {
+      feedback("wait", "The connection was lost while the action was sent. Marshal's answer is asked for as soon as it is back.");
+    }
   }
 
   function onFrame(data, fromRefresh) {

@@ -276,6 +276,7 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 		failures = errors.Join(failures, readErr)
 	}
 
+	var reviews []string // of these tasks, ended here
 	hostRunning := false
 	if w.executionClient != nil && runID != "" {
 		snapshot, err := w.executionClient.Snapshot(ctx, control.MarshalExecution{ID: runID})
@@ -290,14 +291,17 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	}
 	if runID != "" && service != nil && (hostRunning || service.ActiveExecution(runID) != "") {
 		run, err := service.Snapshot(ctx, runID)
-		if err != nil {
-			failures = errors.Join(failures, err)
-		} else if run.State != marshal.AwaitingUser && run.State != marshal.Closed && run.CommandFence != "stop" {
-			if _, err := w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "stop"}); err != nil {
-				failures = errors.Join(failures, err)
-			} else {
+		if err == nil && run.State != marshal.AwaitingUser && run.State != marshal.Closed && run.CommandFence != "stop" {
+			if _, err = w.marshalRunCommand(ctx, service, runID, app.RunCommandInput{Operation: "stop"}); err == nil {
 				h.stoppedMarshal, stopped = runID, true
 			}
+		}
+		if err != nil {
+			failures = errors.Join(failures, err)
+		} else if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+			// The run is held now, so no other review starts in it.
+			reviews = service.StopReviews(runID)
+			stopped = stopped || len(reviews) != 0
 		}
 	} else if p := w.marshalPanel(); p != nil && p.RunID == runID && w.marshalStepRunning() && runCarriedOut(p.State) &&
 		p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
@@ -364,6 +368,9 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	answer := "Stop requested. Worktrees, branches and hand-ins are kept."
 	if len(checks) != 0 {
 		answer += " Your check of " + strings.Join(checks, ", ") + " is stopped; it gave no result."
+	}
+	if len(reviews) != 0 {
+		answer += " The review of " + strings.Join(reviews, ", ") + " is stopped; it gave no result, and Continue has the work reviewed again."
 	}
 	return answer, nil
 }
@@ -734,14 +741,19 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	// when no work was stopped here and the open run needs recovery.
 	if runID != "" && run.State != marshal.Closed && run.State != marshal.Drafting {
 		p := w.marshalPanel()
-		if run.State == marshal.AwaitingUser || run.Operation != nil || run.CommandFence != "" || p != nil && p.RunID == runID && p.Stopped ||
-			// Marshal ended while the run was carried out, and nothing took it
-			// on since.
-			recoveredRunContinues(run) && !w.marshalDriving(runID) && !w.marshalStepRunning() && (service == nil || service.ActiveExecution(runID) == "") {
+		if run.State == marshal.AwaitingUser || run.Operation != nil || run.CommandFence != "" || p != nil && p.RunID == runID && p.Stopped {
 			return w.marshalResume(ctx)
 		}
+		// Finished work that the owner closes has nothing left to resume. It
+		// is asked before the crash below: such a run has no driver either.
 		if run.State == marshal.Verifying && !w.marshalStepRunning() && !app.OwnerDeliveryRequired(run) {
 			return "Nothing to continue: the work is finished and merged into the run. Type /marshal close to move it to your branch.", nil
+		}
+		// Marshal ended while the run was carried out, and nothing took it
+		// on since. A run that waited for its Deliver card is one of these:
+		// only the resumed run can ask for the delivery again.
+		if recoveredRunContinues(run) && !w.marshalDriving(runID) && !w.marshalStepRunning() && (service == nil || service.ActiveExecution(runID) == "") {
+			return w.marshalResume(ctx)
 		}
 	}
 	return "There is no work stopped here to continue.", nil

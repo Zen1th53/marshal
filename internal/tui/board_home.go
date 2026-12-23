@@ -46,8 +46,9 @@ const homeYesQuiet = 2 * time.Second
 // homeKeyRow is the key line: the keys centred, the dim "^K more"
 // right-aligned. "^X stop" shows only while workers build or review (the
 // rest re-centres). answers is the number of choices of a From-you card
-// that waits (0 for none): then Enter and n answer it. The spacing narrows
-// and then "^K more" goes before the keys are cut.
+// that waits (0 for none): then Enter and n answer it. It is 3 for a pause and
+// 4 for a card under a box, which takes no key. The spacing narrows and then
+// "^K more" goes before the keys are cut.
 func (v boardVisual) homeKeyRow(cols int, stopping bool, answers int) string {
 	enter := "⏎"
 	if !v.unicode() {
@@ -62,6 +63,8 @@ func (v boardVisual) homeKeyRow(cols int, stopping bool, answers int) string {
 		items = []item{{enter, "yes"}, {"n", "no"}, {"s", "say"}}
 	case 3:
 		items = []item{{enter, "continue"}, {"w", "web"}, {"s", "say"}}
+	case 4:
+		items = []item{{"Esc", "show the card that waits"}, {"s", "say"}}
 	}
 	if stopping {
 		items = append(items, item{"^X", "stop"})
@@ -772,6 +775,7 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		return renderHomePage(v, b, ui.homePage, &ui.homePageState, cols, rows)
 	}
 	v.pauseConfirm = w.typing.ask != nil && w.typing.ask.pauseBound
+	v.covered = w.boxOverBoard()
 	// With no decision pane focused, bind Home's keys to the rendered card.
 	p := homePrimaryOf(b, w.homeIn())
 	w.typing.manualShown = manualTurn{}
@@ -1083,6 +1087,9 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 				answers = cardAnswers
 			} else if cardVisible {
 				answers = 3
+			}
+			if cardVisible && v.covered {
+				answers = 4
 			}
 			stopping := b.Top.Workers > 0 || b.Top.Reviewing > 0
 			keyLine = v.homeKeyRow(cols, stopping, answers)

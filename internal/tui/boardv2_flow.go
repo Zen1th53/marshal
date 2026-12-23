@@ -1620,6 +1620,8 @@ func flowLanes(in flowIn) vm.Lanes {
 			row.Step = l.Status
 		case !l.Liveness.ModelWaitSince.IsZero():
 			row.Step = "waiting on model"
+		case l.Liveness.Starting:
+			row.Step = "starting"
 		case l.Liveness.Process == app.ProcessUnverifiable:
 			row.Step = "unverified"
 		default:
@@ -1774,11 +1776,17 @@ func flowTasks(in flowIn) []vm.Task {
 	}
 	approvals := pendingApprovals(in)
 	dropped := ownerDroppedTasks(b.Events)
+	starts := map[string]int{}
+	for _, e := range b.Events {
+		if e.Type == events.EventTypeMarshalTaskDispatched {
+			starts[e.TaskID]++
+		}
+	}
 	rows := slices.Clone(b.Tasks)
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
 	out := make([]vm.Task, 0, len(rows))
 	for _, t := range rows {
-		row := vm.Task{Returns: t.Returns, ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
+		row := vm.Task{Returns: t.Returns, Starts: starts[t.ID], ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
 		if t.Worker == "" {
 			row.Writer = ""
 		}
@@ -2484,6 +2492,8 @@ func laneSignal(row *vm.Lane, l boardmodel.Lane, now time.Time) {
 		row.Signal.State, row.Signal.Label = vm.SignalExited, "the worker exited"
 	case l.State == boardmodel.LaneLost:
 		row.Signal.State, row.Signal.Label = vm.SignalStale, "no heartbeat for "+quietFor(quiet)+": cannot verify the worker, it may still run"
+	case l.Liveness.Starting:
+		row.Signal = vm.Signal{State: vm.SignalNone, Label: "starting, no signal yet"}
 	case l.Liveness.Process == app.ProcessUnverifiable:
 		row.Signal.State, row.Signal.Label = vm.SignalUnverifiable, "cannot verify: "+firstSet(l.Liveness.Note, "Marshal cannot see the worker process")
 	case quiet > staleSignal:
