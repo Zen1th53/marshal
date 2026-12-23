@@ -7,12 +7,12 @@ import "strings"
 // Advanced is the effective shared preference, including after a failed save.
 // A nil callback or absent feed removes that capability.
 type PanelControls struct {
-	Keys, Advanced                  bool
-	Logs, Tasks, Host               bool
-	SetAdvanced                     func(bool)
-	OpenArchitectureWeb             func()
-	Chat, Reviews, Limits, Settings func()
-	OpenTask                        func(id string)
+	Keys, Advanced          bool
+	Logs, Tasks, Host       bool
+	SetAdvanced             func(bool)
+	OpenArchitectureWeb     func()
+	Chat, Reviews, Settings func()
+	OpenTask                func(id string)
 	// Capture returns a one-shot restoration of the underlying focus and selection.
 	Capture func() func()
 }
@@ -28,7 +28,8 @@ const (
 	openWeb
 	showChat
 	showReviews
-	showLimits
+	showLimits // limits and host
+	showRuns
 	showSettings
 )
 
@@ -65,6 +66,9 @@ func (c PanelControls) Items(palette bool, query string) []PanelItem {
 		}
 	}
 	add(c.SetAdvanced != nil, "A", "Advanced on or off", toggleAdvanced)
+	add(c.Tasks, "l", "Limits and host", showLimits)
+	add(c.Tasks, "r", "Runs", showRuns)
+	add(c.Tasks && !c.Advanced, "t", "Tasks", showTasks)
 	if !c.Advanced {
 		return rows
 	}
@@ -73,7 +77,6 @@ func (c PanelControls) Items(palette bool, query string) []PanelItem {
 	add(c.Logs, "L", "Logs", showLogs)
 	add(c.Tasks, "t", "Tasks and lanes", showTasks)
 	add(palette && c.Reviews != nil, "", "Reviews", showReviews)
-	add(palette && c.Limits != nil, "", "Limits", showLimits)
 	add(c.Host, "h", "Host", showHost)
 	add(palette && c.Settings != nil, "", "Settings", showSettings)
 	add(true, "", "Security  soon (unavailable)", noAction)
@@ -109,23 +112,27 @@ type Panels struct {
 	logs    panelLogs
 	tasks   []panelTask
 	task    int
+	expand  bool // the selected run is open
 	host    []panelSample
+	limits  []panelLimit
+	scroll  int // the first line of Limits and host
+	most    int
+	auto    bool
+	goal    string
+	stages  []panelStage
 	notice  string
 }
 
 func (p *Panels) Open() bool { return p.active != noAction }
 
 func (p *Panels) available(c PanelControls) bool {
-	if !c.Advanced {
-		return false
-	}
 	switch p.active {
 	case showLogs:
-		return c.Logs
-	case showTasks:
+		return c.Advanced && c.Logs
+	case showTasks, showRuns, showLimits:
 		return c.Tasks
 	case showHost:
-		return c.Host
+		return c.Advanced && c.Host
 	}
 	return false
 }
@@ -157,7 +164,7 @@ func (p *Panels) activate(c PanelControls, a panelAction) bool {
 	case toggleAdvanced:
 		p.Close()
 		c.SetAdvanced(!c.Advanced)
-	case showLogs, showTasks, showHost:
+	case showLogs, showTasks, showHost, showRuns, showLimits:
 		if p.active == a {
 			p.Close()
 			break
@@ -165,19 +172,17 @@ func (p *Panels) activate(c PanelControls, a panelAction) bool {
 		if !p.Open() && c.Capture != nil {
 			p.restore = c.Capture()
 		}
-		p.active = a
+		p.active, p.task, p.expand, p.scroll = a, 0, false, 0
 	case openWeb:
 		p.Close()
 		c.OpenArchitectureWeb()
-	case showChat, showReviews, showLimits, showSettings:
+	case showChat, showReviews, showSettings:
 		p.Close()
 		switch a {
 		case showChat:
 			c.Chat()
 		case showReviews:
 			c.Reviews()
-		case showLimits:
-			c.Limits()
 		case showSettings:
 			c.Settings()
 		}
@@ -216,14 +221,22 @@ func (p *Panels) Key(c PanelControls, key string) (handled bool, hint string) {
 	}
 	switch key {
 	case "j", "down", "k", "up":
-		if p.active == showTasks && len(p.tasks) > 0 {
-			delta := 1
-			if key == "k" || key == "up" {
-				delta = -1
-			}
-			p.task = max(0, min(len(p.tasks)-1, p.task+delta))
+		delta := 1
+		if key == "k" || key == "up" {
+			delta = -1
+		}
+		switch {
+		case p.active == showLimits:
+			p.scroll = max(0, min(p.most, p.scroll+delta))
+		case (p.active == showTasks || p.active == showRuns) && len(p.tasks) > 0:
+			next := max(0, min(len(p.tasks)-1, p.task+delta))
+			p.expand = p.expand && next == p.task
+			p.task = next
 		}
 	case "enter":
+		if p.active == showRuns {
+			p.expand = !p.expand && len(p.tasks) > 0
+		}
 		if p.active == showTasks && len(p.tasks) > 0 && c.OpenTask != nil {
 			id := p.tasks[p.task].id
 			if id != "" {

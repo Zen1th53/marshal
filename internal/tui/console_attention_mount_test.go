@@ -134,7 +134,7 @@ func TestConsoleAttentionMountGuards(t *testing.T) {
 	c := mountTestAttention(w)
 	c.keys = false
 	frame := w.paintHome(boardVisual{theme: w.theme}, 80, 24)
-	if !strings.Contains(strings.Join(frame, "\n"), "tab keys") || c.focused {
+	if !strings.Contains(strings.Join(frame, "\n"), "tab y enter") || c.focused {
 		t.Fatal("TYPE did not leave the pending card passive")
 	}
 	w.composer.SetText("draft")
@@ -194,16 +194,16 @@ func TestConsoleAttentionMountEvidence(t *testing.T) {
 	if w.refreshConsoleEvidence(t.Context()) || c.loaded.Tree != "result" {
 		t.Fatal("unexpected evidence without retained hand-in")
 	}
-	c.attention.evidence = w.attentionFiles(req, marshal.HandIn{BaseCommit: "base", ResultCommit: "result", Diff: "diff --git a/example b/example\n+reviewed line\n"})
+	c.attention.evidence = w.attentionFiles(permissionCardKey(req), marshal.HandIn{BaseCommit: "base", ResultCommit: "result", Diff: "diff --git a/example b/example\n+reviewed line\n"})
 	v := boardVisual{theme: NewTheme(ThemeLight, true, false)}
 	w.paintHome(v, 120, 40)
 	statusPress(t, w, "d")
 	draw := func() string { return StripANSI(strings.Join(w.paintHome(v, 120, 40), "\n")) }
-	if text := draw(); !strings.Contains(text, "+reviewed line") || strings.Count(text, "waits on you") != 1 {
+	if text := draw(); !strings.Contains(text, "+ reviewed line") || strings.Count(text, "waits on you") != 1 {
 		t.Fatal(text)
 	}
 	task.ResultCommit = "changed"
-	if strings.Contains(draw(), "+reviewed line") {
+	if strings.Contains(draw(), "+ reviewed line") {
 		t.Fatal("evidence survived a changed tree")
 	}
 }

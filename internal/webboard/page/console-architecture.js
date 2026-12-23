@@ -164,7 +164,7 @@ let diagramNumber = 0;
 // in reviewHost across graph updates. Pass a durable ID to select for #arch-.
 export function architecture(root, actions = {}) {
   const panel = element("section", null, { class: "ca-panel", "aria-label": "Architecture" });
-  const reviewHost = element("div");
+  const reviewHost = element("div", null, { class: "ca-review" });
   const controls = element("div", null, { class: "ca-controls" });
   const graph = element("div");
   panel.append(controls, graph);

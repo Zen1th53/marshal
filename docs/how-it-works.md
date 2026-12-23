@@ -441,7 +441,8 @@ typed text never runs them. Neither refuses a plain order you give. Switching th
 (also one that is starting, restarting or lost its MCP connection);
 Manual inherits the provider's permissions. If the provider's saved conversation
 used Marshal's read-only settings or its launch settings are unknown, Manual
-opens a fresh conversation and carries recent messages into it as context.
+opens a new conversation and gives it the earlier turns as information; the chat
+says how many.
 Auto starts the chat confined again. A chat that cannot be stopped on the way to Auto gets no more
 messages until it starts again. The governed edition keeps the read-only Marshal chat and
 has no chat functions; the Marshal tells you which command to type.
