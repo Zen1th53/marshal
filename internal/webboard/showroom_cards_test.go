@@ -188,6 +188,11 @@ func showCards(t *testing.T) []*showScene {
 			g.board.NowLine.FromYou, g.board.NowLine.FromYouOK = p.Title, false
 			g.board.Inbox = vm.Inbox{Fallback: true, Count: 1, Lines: []string{p.Title}, Next: p.Title}
 			g.caps = append(g.caps, showOwn("run/stop", "run", ""))
+			if id == "final" {
+				chat := showOwn("run/chat.send", "run", "")
+				chat.RunID, chat.Target.ID = "RUN-7", "RUN-7"
+				g.board.CurrentRunID, g.caps = "RUN-7", append(g.caps, chat)
+			}
 		})
 	}
 	kept := []vm.PausedTask{{Title: "T02 Show late tasks first", Progress: "2 of 4 to-dos", Kept: "1 commit kept"}}
@@ -203,7 +208,7 @@ func showCards(t *testing.T) []*showScene {
 	pause("stalled", "The run stands still", vm.Paused{Kind: "stalled", Title: "Paused · run stalled", Cause: "Nothing moved for 20 minutes, and no worker is running.", Tasks: kept,
 		Will: "look at the tasks again and start what is ready.", Actions: fromKeys("y", "continue", "d", "raw error", "x", "Stop")})
 	pause("final", "The final check failed", vm.Paused{Kind: "final_check", Title: "Paused · final check needs attention", Cause: "go test ./... failed: tasks/due_test.go:31, a task due today is shown as late.",
-		Will: "In chat, say “fix the final check” to add a Final check fix task. Press y to check the same result again.", Actions: fromKeys("y", "rerun the final check", "x", "Stop")})
+		Will: "In chat, say “Fix the final check points” to add a Final check fix task. Press y to check the same result again.", Actions: fromKeys("y", "rerun the final check", "x", "Stop")})
 	pause("final-na", "The final check could not judge everything", vm.Paused{Kind: "final_check", Title: "Paused · final check needs attention", Cause: "Two criteria were judged not applicable: printing, old browsers.",
 		Will: "check the same result again.", Actions: fromKeys("y", "rerun the final check", "n", "accept the N/A assessments (delivery stays paused)", "x", "Stop")})
 
