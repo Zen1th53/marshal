@@ -1282,6 +1282,11 @@ test('the turn time counts by the page, stands still at the end and gives up the
   assert.equal(value(item('turn')), '5s');
   api.tick(start + 60e3);
   assert.equal(value(item('turn')), '1m 05s');
+  // The milliseconds of the Board's time count, as in the terminal.
+  api.update({ ...options, preference: only('mode', 'turn'), now: start, snapshot: { ...frame(running), now: '2026-03-02T13:00:00.900Z' } });
+  api.tick(start + 200);
+  assert.equal(value(item('turn')), '6s');
+  api.update({ ...options, preference: only('mode', 'turn'), now: start, snapshot: frame(running) });
   api.update({ ...options, preference: only('mode', 'turn'), lost: start + 70e3, now: start + 90e3, snapshot: options.snapshot });
   api.tick(start + 300e3);
   assert.equal(value(item('turn')), '1m 15s', 'the connection was lost');

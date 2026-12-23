@@ -20,6 +20,7 @@ func (w *Workspace) collectV2System(b *vm.Board) {
 		}
 		if last, ok := snap.memorySample(); ok {
 			s.MemPct = int(math.Round(float64(last.MemTotalBytes-last.MemAvailableBytes) / float64(last.MemTotalBytes) * 100))
+			s.Memory = vm.Space{Used: last.MemTotalBytes - last.MemAvailableBytes, Total: last.MemTotalBytes}
 		}
 		c := snap.chip()
 		if c.TempKnown {
@@ -27,6 +28,7 @@ func (w *Workspace) collectV2System(b *vm.Board) {
 		}
 		if c.DiskKnown {
 			s.DiskPct, s.LowDisk = c.DiskPct, c.LowDisk
+			s.Disk = c.Disk
 		}
 		s.ThermalGuard = c.Guard || snap.Guard.Active
 		// The cap Marshal applied to itself while the machine is hot;

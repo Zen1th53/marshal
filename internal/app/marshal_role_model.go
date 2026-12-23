@@ -23,6 +23,7 @@ const NoStrongModel = "No strong model for "
 type roleModelError struct {
 	role, detail string
 	taskID       string
+	check        string // the command that checks the chosen model, when only that is missing
 }
 
 func (e *roleModelError) Error() string {
@@ -39,6 +40,13 @@ func RoleCheckDetail(err error) string {
 	return ""
 }
 
+func (e *roleModelError) resolution() string {
+	if e.check != "" {
+		return "Run " + e.check + ", then continue."
+	}
+	return modelChoiceResolution
+}
+
 const modelChoiceResolution = "Choose a specific model or make a strong model available, then continue."
 
 // NoStrongModelReason returns the owner-facing explanation and next step
@@ -48,7 +56,7 @@ func NoStrongModelReason(cause error) string {
 	if !errors.As(cause, &refusal) {
 		return ""
 	}
-	return RedactApprovalText(NoStrongModel + refusal.role + ". " + refusal.detail + ". " + modelChoiceResolution)
+	return RedactApprovalText(NoStrongModel + refusal.role + ". " + refusal.detail + ". " + refusal.resolution())
 }
 
 func modelChoicePause(pause *marshal.Pause, cause error) bool {
@@ -61,11 +69,27 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	}
 	pause.Reason = RedactApprovalText(refusal.Error())
 	pause.Detail = RedactApprovalText(refusal.Error())
-	pause.Resolutions = []string{modelChoiceResolution}
+	pause.Resolutions = []string{refusal.resolution()}
 	return true
 }
 
 func (e *roleModelError) Unwrap() error { return model.ErrUnavailable }
+
+func modelCheckCommand(provider, id string) string { return "/harness verify " + provider + " " + id }
+
+// RoleModelCheck is the command the owner has to run before role can start with
+// the model he chose, "" when that model has passed the provider check.
+func (r *Runtime) RoleModelCheck(ctx context.Context, role, provider, id string) string {
+	s := r.Marshal()
+	if s == nil || s.Store == nil || id == "" {
+		return ""
+	}
+	p, err := s.Store.GetHarnessProfile(ctx, marshalHarnessName(provider))
+	if err == nil && s.passedRoleCheck(ctx, role, provider, p) && providers.ContainsModel(provider, p.SupportedModels, id) {
+		return ""
+	}
+	return modelCheckCommand(provider, id)
+}
 
 func (r *Runtime) roleAuth(ctx context.Context, provider string) ProviderAuthStatus {
 	auth := r.ProviderCheckSnapshot(provider).Auth.Status
@@ -128,7 +152,11 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 			return "", s.runtime.reviewRoomError(provider, explicit)
 		}
 		if allowed != nil && !providers.ContainsModel(provider, allowed, explicit) {
-			return "", &roleModelError{role: role, detail: provider + " " + explicit + " was not confirmed by the provider"}
+			refusal := &roleModelError{role: role, detail: provider + " " + explicit + " was not confirmed by the provider"}
+			if role != "builder" { // a builder's models are those of its approved route
+				refusal.detail, refusal.check = provider+" "+explicit+" is not checked yet", modelCheckCommand(provider, explicit)
+			}
+			return "", refusal
 		}
 		if !s.runtime.reviewProviderHasRoom(provider, explicit) {
 			refusal := s.runtime.reviewRoomError(provider, explicit)

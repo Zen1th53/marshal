@@ -184,7 +184,7 @@ func TestWriteDemoSequence(t *testing.T) {
 	s.shot("gate-open", storyGate+5*time.Second, 1300*time.Millisecond)
 	w.gateContractSource = func(context.Context) (*gateContract, error) { return nil, nil }
 	w.refreshGates(ctx)
-	w.wakeMarshalAfterAccept()
+	w.wakeMarshalAfterAccept(true)
 	w.RecordActivity("Architecture accepted in the browser (rev 1).")
 	s.stamp(storyAccepted)
 

@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -38,7 +39,9 @@ func TestGovernedRequestsWaitForTheOwner(t *testing.T) {
 		}
 		w.runPermissionQueue(t.Context())
 	}
+	var made []string
 	decisions := func() (n int) {
+		made = nil
 		events, err := rt.Store().ListEvents(t.Context())
 		if err != nil {
 			t.Fatal(err)
@@ -46,12 +49,13 @@ func TestGovernedRequestsWaitForTheOwner(t *testing.T) {
 		for _, e := range events {
 			if e.Type == "PERMISSION_DECIDED" {
 				n++
+				made = append(made, fmt.Sprintf("%v %v: allow=%v by %v", e.Data["kind"], e.Data["object"], e.Data["allow"], e.Data["source"]))
 			}
 		}
 		return n
 	}
-	if cards := w.boardInbox(); len(cards) != len(requests) || decisions() != 0 {
-		t.Fatalf("want one card per request and no decision, got %d cards, %d decisions", len(cards), decisions())
+	if cards, n := len(w.boardInbox()), decisions(); cards != len(requests) || n != 0 {
+		t.Fatalf("want one card per request and no decision, got %d cards, %d decisions: %q", cards, n, made)
 	}
 	for _, card := range w.boardInbox() {
 		if card.Request != read {
