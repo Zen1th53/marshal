@@ -584,6 +584,11 @@ func chatOrderRefusedDependency(run marshal.Run, target app.MarshalChatMergeTarg
 }
 
 func (w *Workspace) prepareFinalFix(ctx context.Context) (func() (string, error), error) {
+	// A refused final check waits for its owner. Auto has already added the
+	// fixes it may add by itself (MarshalService.addFinalFix).
+	if isAutomaticProposalContext(ctx) {
+		return nil, errors.New("the owner can order the fix in chat")
+	}
 	m, service, id, provider, err := w.marshalActive(ctx)
 	if err != nil {
 		return nil, err
@@ -591,9 +596,6 @@ func (w *Workspace) prepareFinalFix(ctx context.Context) (func() (string, error)
 	r, err := service.Snapshot(ctx, id)
 	if err != nil {
 		return nil, err
-	}
-	if isAutomaticProposalContext(ctx) && r.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
-		return nil, errors.New("the owner can order the fix in chat")
 	}
 	if !r.CanFixFinalCheck() {
 		return nil, errors.New("this run has no final check points available for another fix")

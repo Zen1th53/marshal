@@ -63,4 +63,8 @@ func TestRunContinuedInThisProcessKeepsTheOwner(t *testing.T) {
 	if <-client.owner || !<-client.byItself {
 		t.Fatal("the retry of a stalled task carried the owner")
 	}
+	// An agent's proposal does not answer the owner's refused final check.
+	if _, err := w.marshalAmend(withAutomaticProposalContext(t.Context()), marshal.FinalFixOrder); err == nil || err.Error() != "the owner can order the fix in chat" {
+		t.Fatalf("an agent ordered the owner's final check fix: %v", err)
+	}
 }
