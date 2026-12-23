@@ -155,7 +155,7 @@ func (r *Runtime) verifyRequiredMarshalIntegration(ctx context.Context, s *Marsh
 // supply its runtime observations or successful fresh-turn capture.
 func (r *Runtime) verifyRequiredMarshalIntegrationWithCLI(ctx context.Context, s *MarshalService, id string, run marshal.Run, head string, cli *MarshalCLI) (verification.Session, verification.Binding, error) {
 	var zero verification.Session
-	if _, err := requiredArchitectureOwner(ctx, r); err != nil {
+	if _, err := requiredRunPrincipal(ctx, r, id); err != nil {
 		return zero, verification.Binding{}, err
 	}
 	if s == nil || s.Store != r.store || s.requiredCanonicalVerification == nil || !run.Process05Bound || id == "" || cli == nil || cli.runtime != r || cli.ConversationID != "" {
