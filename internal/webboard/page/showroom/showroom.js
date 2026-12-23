@@ -16,6 +16,7 @@
     ["", "decide:card.choose/", "worker"],
     ["", "decide:pause/", "auto"],
     ["", "work:manual/merge", "merged"],
+    ["", "work:manual/architecture", "arch-drawing"],
     ["", "work:task/return", "worker"],
     ["", "set:work-mode/auto", "auto"],
     ["", "set:work-mode/manual", "open"]
@@ -80,10 +81,17 @@
     stopped = "";
     // Which step begins the talk again from an empty conversation.
     if (!(frame.thread?.turns || []).length) prompts.clear();
+    openView();
+  }
+  // TEMP WEBUI-W4B: a scene that names a view opens the page on it.
+  let viewOpen = false;
+  function openView() {
+    if (!scene.view && !viewOpen) return;
+    viewOpen = !!scene.view;
+    location.hash = "#console/" + (scene.view || "chat");
   }
   // show puts the last step of a scene on the screen, at once.
   function show(id, at = Infinity) {
-    open(scenes.get(id));
     jump++;
     began = {};
     gone.clear();
@@ -120,11 +128,7 @@
     if (recorded) prompts.set(recorded, text);
   }
 
-  // ---- TEMP W4A: scenes of a view: its address, what it reads, its review
-  function open(next) {
-    const to = next.view ? "#console/" + next.view : "#console";
-    if (location.hash !== to && (next.view || location.hash.startsWith("#console/"))) location.hash = to;
-  }
+  // ---- TEMP W4A: what a view reads, and its review
   let review = null;            // the review page's own state, after an answer
   function read(at) {
     const kept = scene.reads?.[at.pathname + at.search] || scene.reads?.[at.pathname];
@@ -177,7 +181,7 @@
       .replace(/history\.replaceState\(null,'','\/'\+\(globalThis\.location\?\.hash\|\|''\)\);/, "")
       .replaceAll("globalThis.location", "showLocation")
       .replaceAll("globalThis.parent.postMessage", "showParent.postMessage")
-      .replace("event.source!==globalThis.parent", "event.source!==showParent")
+      .replaceAll("event.source!==globalThis.parent", "event.source!==showParent")
       .replace("<script>", () => start + "<script>");
   };
 
@@ -377,7 +381,6 @@
   // index.html?state=permission opens a state, ?play=answer a sequence.
   const wish = new URLSearchParams(location.search);
   const first = [wish.get("state"), wish.get("play"), "open"].find(id => scenes.has(id));
-  if (scenes.get(first).view) location.hash = "#console/" + scenes.get(first).view;  // TEMP W4A
   start(first);
   if (first === wish.get("state")) advance(scene.steps.length - 1);
   globalThis.showroom = {show, play, connect, scenes: [...scenes.keys()], get scene() { return scene.id; }, get ended() { return ended; }};

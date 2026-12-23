@@ -161,10 +161,13 @@ function camera(canvas, layout, moved) {
       const z = Math.min(16, least / whole), first = layout.nodes.reduce((a, b) => b.x < a.x ? b : a);
       move(first.x - pad / 2 + box.width / least / 2, first.y + first.height / 2, z);
     },
-    reveal(node, soft) {
+    // side is how much of the right edge is covered, in pixels.
+    reveal(node, soft, side = 0) {
+      const box = canvas.getBoundingClientRect(), covered = side && box.width > 900 ? side * units(box) : 0;
       const cx = node.x + node.width / 2, cy = node.y + node.height / 2;
-      if (Math.abs(cx - x) + node.width / 2 > width / zoom / 2 ||
-          Math.abs(cy - y) + node.height / 2 > height / zoom / 2) move(cx, cy, zoom, soft);
+      const half = covered ? box.width * units(box) / 2 : width / zoom / 2;
+      if (cx - node.width / 2 < x - half || cx + node.width / 2 > x + half - covered ||
+          Math.abs(cy - y) + node.height / 2 > height / zoom / 2) move(cx + covered / 2, cy, zoom, soft);
     }
   };
 }
@@ -231,7 +234,7 @@ export function architecture(root, actions = {}) {
   const drafts = new Map();
   let snapshot, caps, readOnly, view, selected, inspector, lens, canvas, lastFrame, live = {};
   let nodes = new Map(), elements = new Map(), diagrams = new Map(), lines = [];
-  let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", drawn, full = false, finder;
+  let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", drawn, full = false, finder, slides = false;
 
   const layouts = () => Object.keys(snapshot?.layouts || {}).filter(id => snapshot.layouts[id].nodes?.length).sort();
   const areaView = id => snapshot.layouts?.["sub:" + id]?.nodes?.length ? "sub:" + id : "";
@@ -310,7 +313,7 @@ export function architecture(root, actions = {}) {
     const revision = lastFrame.architecture?.revision || snapshot.records?.revision;
     return (lastFrame.architecture?.accepted === false ? "Revision " + revision : "Revision " + revision + " is accepted").replace("Revision undefined is accepted", "Accepted").replace("Revision undefined", "") +
       " · " + count(parts, "part") + (changes.length ? " · " + changes.length + " changed since revision " + (snapshot.records.revision - 1) : "") +
-      (snapshot.drift?.state === "drifted" ? " · the code has moved on" : snapshot.drift ? " · the code matches" : "");
+      ({ DRIFTED: " · the code has moved on", PARTIAL: " · no difference from the code found", PENDING: " · comparing it with the code" }[snapshot.drift?.state] || "");
   }
 
   function drawHead() {
@@ -348,7 +351,7 @@ export function architecture(root, actions = {}) {
       button("Back to now", () => actions.revision(""), { "aria-label": "Back to now" }));
     else if (snapshot.notice) band("note", snapshot.notice);
     const offer = !readOnly && snapshot.drift?.revision, sync = cap("team/architecture.sync");
-    if (snapshot.drift?.state === "drifted") {
+    if (snapshot.drift?.state === "DRIFTED") {
       const act = [];
       if (offer && sync && actions.sync) {
         act.push(button(offer.new_uses ? "List the new uses" : "Draw the new revision", event => actions.sync(sync, "review", event.currentTarget), { "aria-label": "Draw the new revision" }));
@@ -362,7 +365,7 @@ export function architecture(root, actions = {}) {
   function drawEmpty() {
     const drawing = live.phase === "drawing" || live.phase === "loading";
     const scene = element("div", null, { class: "ca-empty" + (drawing ? " ca-busy" : "") });
-    const ghost = shape("svg", { viewBox: "0 0 640 220", "aria-hidden": "true", class: "ca-ghost" });
+    const ghost = shape("svg", { viewBox: "0 0 640 220", "aria-hidden": "true", class: "ca-outline" });
     const boxes = [[20, 88], [180, 28], [180, 148], [340, 88], [500, 28], [500, 148]];
     [[0, 1], [0, 2], [1, 3], [2, 3], [3, 4], [3, 5]].forEach(([a, b], i) => {
       const [x, y] = boxes[a], [u, v] = boxes[b];
@@ -486,7 +489,7 @@ export function architecture(root, actions = {}) {
     const at = id => (id.toLowerCase().indexOf(q) + 1 || 90) + id.length / 100;
     const hits = [...diagrams.keys()].filter(id => (id + " " + (snapshot.parts?.[id]?.purpose || "")).toLowerCase().includes(q)).sort((a, b) => at(a) - at(b));
     for (const id of hits.slice(0, 8)) {
-      const item = button(null, () => { query = ""; reveal(id); }, { "aria-label": "Show " + id });
+      const item = button(null, () => { query = finder.value = ""; find(); reveal(id); }, { "aria-label": "Show " + id });
       item.append(element("b", id), element("span", snapshot.parts?.[id]?.parent ? "in " + snapshot.parts[id].parent : snapshot.parts?.[id]?.purpose || ""));
       results.append(item);
     }
@@ -531,7 +534,9 @@ export function architecture(root, actions = {}) {
     if (position) lens.restore(position);
     const grid = element("div", null, { class: "ca-grid" });
     const field = element("div", null, { class: "ca-field" });
-    field.append(svg, small);
+    const hint = element("p", "Select a component to see what it does and what it talks to.", { class: "ca-hint" });
+    if (snapshot.baseline?.commit) hint.append(element("span", " Read from the code at " + snapshot.baseline.commit.slice(0, 7) + "."));
+    field.append(svg, small, hint);
     inspector = element("aside", null, { "aria-label": "Component details", "aria-live": "polite" });
     const list = element("div", null, { class: "ca-list", role: "group", "aria-label": "Components" });
     grid.append(field, inspector);
@@ -566,9 +571,13 @@ export function architecture(root, actions = {}) {
       if (change) body.append(shape("text", { class: "ca-tag", x: 10, y: -7 }, change));
       if (bad) body.append(shape("circle", { class: "ca-dot", cx: width - 1, cy: 1, r: 12 }), shape("text", { class: "ca-dot-n", x: width - 1, y: 6, "text-anchor": "middle" }, String(bad)));
       group.append(body);
-      const toggle = () => area && selected !== id ? go(area, true) : choose(selected === id ? null : id);
+      const toggle = () => {
+        if (area && selected !== id) return go(area, true);
+        choose(selected === id ? null : id);
+        if (selected && slides) lens.reveal(node, true, 330);
+      };
       group.onclick = toggle;
-      group.onfocus = () => lens.reveal(node);
+      group.onfocus = () => lens.reveal(node, false, slides && selected ? 330 : 0);
       group.onpointerenter = () => light(id);
       group.onpointerleave = () => light(selected);
       group.onkeydown = event => {
@@ -585,8 +594,11 @@ export function architecture(root, actions = {}) {
       svg.append(group);
       list.append(chip);
     }
-    if (!position) lens.open?.(0.44);
-    choose(nodes.has(selected) ? selected : null);
+    const chosen = nodes.has(selected) ? selected : null;
+    choose(null);
+    if (chosen) choose(chosen);
+    // No name on the map is smaller than eleven pixels when it opens.
+    if (!position) lens.open?.(0.58);
     find();
   }
 
@@ -624,9 +636,15 @@ export function architecture(root, actions = {}) {
     inspector.replaceChildren();
     const inside = element("div", null, { class: "ca-inside" });
     inspector.append(inside);
+    if (id || returning) inspector.parentNode?.setAttribute("data-side", slides ? "over" : "open");
     if (returning && snapshot.proposal) drawReturn(inside);
     else if (id) drawPart(inside, id);
     else drawSummary(inside);
+    if (id || returning) return;
+    // With nothing to say beside it the map has the whole width, and a part
+    // that is chosen later slides its details over it.
+    slides = !inside.children.length;
+    inspector.parentNode?.setAttribute("data-side", slides ? "none" : "open");
   }
   function row(host, name, about, click, tone = "") {
     const item = button(null, click, { "aria-label": name, class: "ca-row " + tone });
@@ -662,8 +680,6 @@ export function architecture(root, actions = {}) {
       heading(host, "After your Accept");
       host.append(element("p", live.review.state.accept_next.replace(/^Accept lets/, "It lets")));
     }
-    host.append(element("p", "Select a component to see what it does and what it talks to.", { class: "ca-hint" }));
-    if (snapshot.baseline?.commit) host.append(element("p", "Read from the code at " + snapshot.baseline.commit.slice(0, 7), { class: "ca-foot" }));
   }
 
   function drawReturn(host) {
@@ -761,7 +777,7 @@ export function architecture(root, actions = {}) {
       redraw();
     }
     choose(id);
-    lens.reveal(nodes.get(id).node, true);
+    lens.reveal(nodes.get(id).node, true, slides ? 330 : 0);
     nodes.get(id).group.focus();
     return true;
   }

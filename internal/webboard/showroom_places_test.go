@@ -24,8 +24,8 @@ import (
 // Architecture, Memory, Activity, Team and the problem report. What a view
 // reads is recorded from the real server too, by its address.
 //
-//	MARSHAL_SHOWROOM_OUT=page/showroom/states go test -run TestShowroomViews ./internal/webboard
-type showViewScene struct {
+//	MARSHAL_SHOWROOM_OUT=page/showroom/states go test -run TestShowroomPlaces ./internal/webboard
+type showPlaceScene struct {
 	*showScene
 	// View is the part of the page the scene opens.
 	View string `json:"view"`
@@ -40,7 +40,7 @@ type showRead struct {
 	Body json.RawMessage `json:"body,omitempty"`
 }
 
-func (v *showViewScene) read(g *showStage, path string) {
+func (v *showPlaceScene) read(g *showStage, path string) {
 	g.t.Helper()
 	r := get(g.t, g.server, "GET", path, "", g.server.token)
 	defer r.Body.Close()
@@ -60,19 +60,19 @@ func (v *showViewScene) read(g *showStage, path string) {
 	v.Reads[path] = entry
 }
 
-func showView(g *showStage, view, id, title string, paths ...string) *showViewScene {
+func showPlace(g *showStage, view, id, title string, paths ...string) *showPlaceScene {
 	g.begin("Views", id, title)
-	out := &showViewScene{showScene: g.scene, View: view}
+	out := &showPlaceScene{showScene: g.scene, View: view}
 	for _, path := range paths {
 		out.read(g, path)
 	}
 	return out
 }
 
-// showArchitectureBoard is an Auto run whose work goes on.
+// showArchitectureBoard is a Manual run whose work goes on.
 func showArchitectureBoard(t *testing.T, name string, caps ...SettingCapability) *showStage {
 	b := demoBoard(name, time.Now())
-	g := newShowStage(t, b, "auto")
+	g := newShowStage(t, b, "manual")
 	g.board.NowLine.ChatAsked = false
 	g.caps = append(g.caps, caps...)
 	return g
@@ -97,9 +97,10 @@ func showSeeded(t *testing.T, first, second projectcontext.Contract, findings []
 			t.Fatalf("no part %q", f.Part)
 		}
 		f.Part, f.Anchors = "", []string{e.ID}
-		if _, err := records.Observe(f); err != nil {
+		if f, err = records.Observe(f); err != nil {
 			t.Fatal(err)
 		}
+		records.Findings[f.ID] = f
 	}
 	view = records.Overlay(view)
 	return view
@@ -140,7 +141,7 @@ func showProposal(contract projectcontext.Contract, added string) map[string]any
 
 // showReview opens a real review of the proposal and records what its page
 // and the Board read of it.
-func showReview(g *showStage, v *showViewScene, proposal map[string]any, revision int64, blocked string) {
+func showReview(g *showStage, v *showPlaceScene, proposal map[string]any, revision int64, blocked string) {
 	t := g.t
 	raw, err := json.Marshal(proposal)
 	if err != nil {
@@ -149,7 +150,7 @@ func showReview(g *showStage, v *showViewScene, proposal map[string]any, revisio
 	review, err := architecturereview.New(architecturereview.Config{
 		Context: t.Context(), Project: demoProject, ArchitectureID: "architecture-tasklist",
 		StateDir: filepath.Join(t.TempDir(), "review"), Proposal: raw, InitialRevision: revision,
-		AutoDeliveryBranch: "main", AcceptBlocked: func() string { return blocked },
+		Manual: func() bool { return true }, AcceptBlocked: func() string { return blocked },
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -185,7 +186,7 @@ func showReview(g *showStage, v *showViewScene, proposal map[string]any, revisio
 
 const showArchPath = "/api/architecture"
 
-func showArchitectures(t *testing.T) []*showViewScene {
+func showArchitectures(t *testing.T) []*showPlaceScene {
 	accepted, next, drifted, err := fixtureArchitecture()
 	if err != nil {
 		t.Fatal(err)
@@ -202,13 +203,13 @@ func showArchitectures(t *testing.T) []*showViewScene {
 			part.PlannedDependencies = []string{"tasks"}
 		}
 	}
-	var all []*showViewScene
+	var all []*showPlaceScene
 	const now = "synthetic"
 
 	// Nothing accepted, nothing drafted.
-	g := showArchitectureBoard(t, "ready")
+	g := showArchitectureBoard(t, "ready", SettingCapability{Op: "manual/architecture", Target: Target{Kind: "run", ID: showRun}, RunID: showRun, Revision: 1, AttemptID: "attempt-1"})
 	g.architecture(pending, nil)
-	all = append(all, showView(g, "architecture", "arch-none", "Architecture: none yet", showArchPath))
+	all = append(all, showPlace(g, "architecture", "arch-none", "Architecture: none yet", showArchPath))
 
 	// The Marshal drafts the first one.
 	g = showArchitectureBoard(t, "planning")
@@ -217,7 +218,7 @@ func showArchitectures(t *testing.T) []*showViewScene {
 	g.board.NowLine.Marshal, g.board.NowLine.FromYou = "claude Opus · architecture · 40s", "nothing"
 	g.board.Steps.Items = []vm.Step{{At: g.at(), Kind: "draft", Text: "architecture revision 1"}, {At: g.at().Add(-20 * time.Second), Kind: "read", Text: "requirements.md · design.md"}}
 	g.architecture(pending, nil)
-	all = append(all, showView(g, "architecture", "arch-drawing", "Architecture: being drawn", showArchPath))
+	all = append(all, showPlace(g, "architecture", "arch-drawing", "Architecture: being drawn", showArchPath))
 
 	// Revision 1 is accepted.
 	acceptedMap := SettingCapability{Op: "team/architecture.open", Target: Target{Kind: "team", ID: "architecture"}, Revision: 1, AttemptID: accepted.Compiled.Snapshot}
@@ -226,7 +227,7 @@ func showArchitectures(t *testing.T) []*showViewScene {
 	g = showArchitectureBoard(t, "running", append(showNotes(first, 1), acceptedMap)...)
 	g.board.Architecture = &vm.ArchitectureStatus{Revision: 1, Accepted: true}
 	g.architecture(fixed(first), nil)
-	all = append(all, showView(g, "architecture", "arch-accepted", "Architecture: accepted", showArchPath))
+	all = append(all, showPlace(g, "architecture", "arch-accepted", "Architecture: accepted", showArchPath))
 
 	// The code moved on: a second revision was accepted, one file is outside.
 	second := next
@@ -250,7 +251,7 @@ func showArchitectures(t *testing.T) []*showViewScene {
 	}
 	g.board.Architecture = &vm.ArchitectureStatus{Revision: 2, Accepted: true}
 	g.architecture(fixed(changed), map[string]architectureworkspace.Snapshot{"THEN:1": first})
-	all = append(all, showView(g, "architecture", "arch-changed", "Architecture: changed since accepted", showArchPath, showArchPath+"?kind=THEN&revision=1"))
+	all = append(all, showPlace(g, "architecture", "arch-changed", "Architecture: changed since accepted", showArchPath, showArchPath+"?kind=THEN&revision=1"))
 
 	// Revision 2 is drafted and waits, once free to accept and once not.
 	draft := next
@@ -266,7 +267,7 @@ func showArchitectures(t *testing.T) []*showViewScene {
 		g.board.NowLine.FromYou = "review architecture revision 2"
 		g.board.Architecture = &vm.ArchitectureStatus{Revision: 2}
 		g.architecture(fixed(first), nil)
-		v := showView(g, "architecture", w.id, w.title, showArchPath)
+		v := showPlace(g, "architecture", w.id, w.title, showArchPath)
 		showReview(g, v, showProposal(draft, "reminders"), 2, w.blocked)
 		all = append(all, v)
 	}
@@ -277,14 +278,14 @@ func showArchitectures(t *testing.T) []*showViewScene {
 	g = showArchitectureBoard(t, "running", acceptedMap)
 	g.board.Architecture = &vm.ArchitectureStatus{Revision: 1, Accepted: true}
 	g.architecture(fixed(view), nil)
-	all = append(all, showView(g, "architecture", "arch-large", "Architecture: more than 200 parts", showArchPath))
+	all = append(all, showPlace(g, "architecture", "arch-large", "Architecture: more than 200 parts", showArchPath))
 
 	g = showArchitectureBoard(t, "running", acceptedMap)
 	g.board.Architecture = &vm.ArchitectureStatus{Revision: 1, Accepted: true}
 	g.architecture(func(context.Context) (architectureworkspace.Snapshot, error) {
 		return architectureworkspace.Snapshot{}, errors.New("unreadable")
 	}, nil)
-	return append(all, showView(g, "architecture", "arch-failed", "Architecture: it could not be read", showArchPath))
+	return append(all, showPlace(g, "architecture", "arch-failed", "Architecture: it could not be read", showArchPath))
 }
 
 func showNotes(view architectureworkspace.Snapshot, revision int64) []SettingCapability {
@@ -351,7 +352,7 @@ func showLargeContract() projectcontext.Contract {
 	return c
 }
 
-func TestShowroomViews(t *testing.T) {
+func TestShowroomPlaces(t *testing.T) {
 	out := os.Getenv("MARSHAL_SHOWROOM_OUT")
 	if out == "" {
 		t.Skip("MARSHAL_SHOWROOM_OUT names the folder to write to")
