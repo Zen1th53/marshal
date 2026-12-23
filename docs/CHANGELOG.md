@@ -40,6 +40,9 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - An installed engine without an account reads "not signed in".
 - The architecture review has one row of controls. `?` shows how to move around the drawing and what the signs mean, and **More** holds the switches that are used rarely, the overview map among them.
 - Settings in the Web Console starts with what is changed most: who builds, who reviews, how many at once, the checks, the commands allowed without a question and the work mode.
+- Settings names at most three models that Marshal would not choose, and counts the rest. Where Marshal would choose another model or thinking level, the row says which and why.
+- The thinking level is shown with the provider's own name, such as Antigravity's Extra.
+- `marshal doctor` stays short when a setting was changed outside Marshal: it counts the choices Marshal has noted, and `--verbose` lists them.
 
 ### Added
 
@@ -104,6 +107,9 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - On the Web, Settings chooses the Codex account for new Codex work.
 - The Web has buttons for the final check and the delivery after the last merge, and in Manual **Stop running work** while a worker works.
 - In the terminal Console, `@` lists project files and `?` lists the keys as soon as you type them on the empty line.
+- What the Marshal tells you by itself during a run, such as that the run is paused or its closing report, is shown in the conversation, in the terminal and on the Web, and stays after a reload and a restart.
+- Orders that Marshal carries out itself stand in the conversation with their answers, also after a restart. A message added to a running answer, and the report of a helper that worked in the background, are shown under that answer.
+- In Manual, the card of a stopped build has a **Build** button.
 
 ### Fixed
 
@@ -207,6 +213,13 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - Package names with versions and ordinary words such as "key: value" are no longer hidden in a conversation.
 - Marshal finds browsers in your own Applications folder and passes over one that may not open local pages.
 - A machine without Git is told so, with the command that installs it.
+- Messages that wait for a limit go out when the reset has just passed, not a day later.
+- One limit asks once, and the chat no longer calls it a provider error.
+- When no strong model is available, Marshal says why in plain words.
+- After a Stop in the moment a worker starts, **Continue** starts the task again.
+- An answer that waits for the Marshal is kept when you open a second window and the background Marshal then stops. An answer that the next Marshal does not take stays saved and goes to the one after it.
+- Files and commands you allowed no longer appear as outside changes, and undo never offers to remove them.
+- A note you started for Marshal in Auto is still there when you come back.
 
 ### Governed edition
 
