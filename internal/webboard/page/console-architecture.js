@@ -107,6 +107,12 @@ function camera(canvas, layout, moved) {
     })(start);
   }
   const fit = soft => move(layout.width / 2, layout.height / 2, 1, soft);
+  function actual(soft = false) {
+    const box = canvas.getBoundingClientRect();
+    if (!box.width || !box.height) return fit(soft);
+    const next = Math.max(0.5, Math.min(16, Math.max(width / box.width, height / box.height)));
+    move(x, y, next, soft);
+  }
   function scale(factor, dx = 0, dy = 0, soft = false) {
     const next = Math.max(0.5, Math.min(16, zoom * factor));
     move(x + dx * (1 - zoom / next), y + dy * (1 - zoom / next), next, soft);
@@ -144,14 +150,15 @@ function camera(canvas, layout, moved) {
       case "ArrowDown": move(x, y + height / zoom / 8); break;
       case "+": case "=": scale(1.25); break;
       case "-": scale(0.8); break;
-      case "Home": fit(); break;
+      case "Home": case "0": fit(); break;
+      case "1": actual(); break;
       default: return;
     }
     event.preventDefault();
     event.stopPropagation();
   };
   fit();
-  return { fit, scale, layout, move, position: () => ({ x, y, zoom }),
+  return { fit, actual, scale, layout, move, position: () => ({ x, y, zoom }),
     restore(position) { move(position.x, position.y, position.zoom); },
     // Opens a drawing no smaller than can be read: from its first part when
     // the whole of it would not fit.
@@ -187,33 +194,147 @@ function softPath(points) {
   return out.join("");
 }
 
+function edgeMidpoint(points) {
+  if (!points || points.length < 2) return null;
+  let best = null, length = -1;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], size = Math.hypot(b[0] - a[0], b[1] - a[1]);
+    if (size > length) { length = size; best = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; }
+  }
+  return best;
+}
+
 const count = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
+const severities = ["error", "warning", "info"];
 const statuses = ["open", "planned", "fixing", "fixed", "verified"];
+const functionStatuses = ["works", "partial", "stub", "dead", "unknown"];
+const accessWords = { R: "read", W: "write", X: "execute" };
 const revisionName = ref => (ref.kind === "THEN" ? "Before · revision " : "Now · revision ") + ref.revision;
+const isTestFile = path => /(?:^|\/)(?:tests?|__tests__|testdata)\/|[_.-](?:test|spec)\.[a-z0-9]+$/i.test(path);
+const refLabel = key => {
+  const [kind, rev] = String(key || "").split(":");
+  return rev ? revisionName({ kind, revision: Number(rev) }) : String(key || "");
+};
+const accessLong = letters => String(letters || "").split("").map(x => accessWords[x] || x).join(", ");
+
+function revisionOfferText(offer) {
+  const does = [
+    offer.unused ? "drops " + count(offer.unused, "dependency", "dependencies") + " no import uses any more" : "",
+    offer.emptied ? "removes " + count(offer.emptied, "part") + " with no source file left" : "",
+    offer.unowned ? "adds parts for " + count(offer.unowned, "source file") + " no part owns" : "",
+    offer.anchors ? "marks " + count(offer.anchors, "cited place that is gone", "cited places that are gone") + " for review" : ""
+  ].filter(Boolean);
+  let text = offer.adoption
+    ? "Marshal can write the revision that holds this architecture to exact ownership, from the code and with no model."
+    : "Marshal can write the next revision from the code" + (does.length ? ": " + does.join(", ") : "") + ".";
+  if (offer.new_uses) text += " " + count(offer.new_uses, "new use is", "new uses are") + " not allowed yet; allow " + (offer.new_uses === 1 ? "it" : "them") + " only if the code needs them.";
+  return text + " Nothing changes until you accept it.";
+}
+
+function diffSnapshots(before, now) {
+  const partChanges = {}, edgeChanges = {};
+  const addedParts = [], removedParts = [], changedParts = [];
+  const addedEdges = [], removedEdges = [], changedEdges = [];
+  const beforeParts = before?.parts || {}, nowParts = now?.parts || {};
+  for (const id of Object.keys(nowParts).sort()) {
+    if (!beforeParts[id]) {
+      partChanges[id] = "new";
+      addedParts.push({ id, after: nowParts[id] });
+    } else {
+      const a = beforeParts[id], b = nowParts[id];
+      const diffs = [];
+      if ((a.purpose || "") !== (b.purpose || "")) diffs.push({ field: "Purpose", before: a.purpose || "—", after: b.purpose || "—" });
+      if ((a.parent || "") !== (b.parent || "")) diffs.push({ field: "Area", before: a.parent || "top level", after: b.parent || "top level" });
+      if ((a.kind || "") !== (b.kind || "")) diffs.push({ field: "Kind", before: a.kind || "—", after: b.kind || "—" });
+      const fa = (a.files || []).join("\n"), fb = (b.files || []).join("\n");
+      if (fa !== fb) diffs.push({ field: "Files", before: count((a.files || []).length, "file"), after: count((b.files || []).length, "file") });
+      if (diffs.length) {
+        partChanges[id] = "changed";
+        changedParts.push({ id, before: a, after: b, diffs });
+      }
+    }
+  }
+  for (const id of Object.keys(beforeParts).sort()) {
+    if (!nowParts[id]) {
+      partChanges[id] = "removed";
+      removedParts.push({ id, before: beforeParts[id] });
+    }
+  }
+  const beforeEdges = before?.connections || {}, nowEdges = now?.connections || {};
+  for (const id of Object.keys(nowEdges).sort()) {
+    if (!beforeEdges[id]) {
+      edgeChanges[id] = "new";
+      addedEdges.push({ id, after: nowEdges[id] });
+    } else {
+      const a = beforeEdges[id], b = nowEdges[id];
+      if ((a.from || "") !== (b.from || "") || (a.to || "") !== (b.to || "") ||
+          (a.carries || "") !== (b.carries || "") || (a.protocol || "") !== (b.protocol || "") ||
+          (a.access || "") !== (b.access || "") || (a.origin || "") !== (b.origin || "")) {
+        edgeChanges[id] = "changed";
+        changedEdges.push({ id, before: a, after: b });
+      }
+    }
+  }
+  for (const id of Object.keys(beforeEdges).sort()) {
+    if (!nowEdges[id]) {
+      edgeChanges[id] = "removed";
+      removedEdges.push({ id, before: beforeEdges[id] });
+    }
+  }
+  const collectFindings = snap => {
+    const out = new Map();
+    for (const list of [...Object.values(snap?.findings || {}), ...Object.values(snap?.areas || {})]) {
+      for (const f of list) out.set(f.id || f.title, f);
+    }
+    return out;
+  };
+  const bf = collectFindings(before), nf = collectFindings(now);
+  const newFindings = [...nf.entries()].filter(([k]) => !bf.has(k)).map(([, f]) => f);
+  const goneFindings = [...bf.entries()].filter(([k]) => !nf.has(k)).map(([, f]) => f);
+  return { partChanges, edgeChanges, addedParts, removedParts, changedParts, addedEdges, removedEdges, changedEdges, newFindings, goneFindings };
+}
 
 // The review's own proposal in the shape the map draws. Its layouts, parts
 // and changes are what the review page shows.
 export function proposalSnapshot(state) {
   const parts = {}, connections = {}, changes = {};
   const inside = new Set(state.architecture.components.map(c => c.parent).filter(Boolean));
+  const compiled = !!state.architecture.compiled;
   for (const c of state.architecture.components) {
-    parts[c.id] = { kind: inside.has(c.id) ? "area" : c.technology || "component", purpose: c.responsibility, files: c.files, parent: c.parent };
+    parts[c.id] = {
+      kind: inside.has(c.id) ? "area" : c.technology || "component",
+      purpose: c.responsibility, files: c.files, parent: c.parent,
+      compiled: c.compiled ?? compiled, source_files: c.source_files || 0,
+      tests: c.tests
+    };
     if (["new", "changed", "removed"].includes(c.change)) changes[c.id] = c.change;
   }
   for (const c of state.architecture.connections) {
-    connections[c.id] = { from: c.source, to: c.target, carries: c.label, protocol: c.protocol };
+    connections[c.id] = {
+      from: c.source, to: c.target, carries: c.label, protocol: c.protocol,
+      access: c.access, origin: c.origin, imports: c.imports, stated: c.stated
+    };
     if (["new", "changed", "removed"].includes(c.change)) changes[c.id] = c.change;
   }
-  return { title: state.architecture.title, purpose: state.architecture.purpose, notice: "", layouts: state.layouts, parts, connections, changes,
-    proposal: { revision: state.architecture.source_contract?.revision || state.revision } };
+  for (const id of state.changes?.components || []) if (!changes[id]) changes[id] = "changed";
+  for (const id of state.changes?.connections || []) if (!changes[id]) changes[id] = "changed";
+  return {
+    title: state.architecture.title, purpose: state.architecture.purpose, notice: "",
+    layouts: state.layouts, parts, connections, changes,
+    proposal: {
+      revision: state.architecture.source_contract?.revision || state.revision,
+      base_revision: state.base_revision ?? state.architecture.base_revision,
+      since: state.changes?.since
+    }
+  };
 }
 
 let diagramNumber = 0;
 
 // One instance per project. Call update(frame, snapshot, live) after each
 // read; snapshot is null for a missing workspace. live is what the page knows
-// beside it: {phase, review: {state, rules}, accept}. The page's embedded
-// review stays mounted in reviewHost and opens on demand.
+// beside it: {phase, review: {state, rules}, accept, refreshing, compare}. The
+// page's embedded review stays mounted in reviewHost and opens on demand.
 export function architecture(root, actions = {}) {
   const panel = element("section", null, { class: "ca-panel", "aria-label": "Architecture" });
   const reviewHost = element("div", null, { class: "ca-review" });
@@ -233,11 +354,16 @@ export function architecture(root, actions = {}) {
   root.setAttribute("data-review", "none");
   const arrow = "ca-arrow-" + ++diagramNumber;
   const drafts = new Map();
+  const expandedFiles = new Set();
+  const showClosedFindings = new Set();
   let snapshot, caps, readOnly, view, selected, inspector, lens, canvas, lastFrame, live = {};
   let past = []; // a past revision comes without the list of the others
   let nodes = new Map(), elements = new Map(), diagrams = new Map(), lines = [];
-  let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", drawn, full = false, finder, slides = false;
-  let picked = "", logic = ""; // the connection that is open, and the logic drawing that stands for the map
+  let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", returnAbout = "", drawn, full = false, finder, slides = false;
+  let picked = "", logic = "", mode = "parts"; // mode: "parts" | "logic" | "hybrid"
+  let severity = "", kindFilter = "", statusFilter = "", allConnections = true;
+  let sideTab = ""; // "" | "info" | "compare" | "area:<id>"
+  let lastCompareRef = "", compareDiff = null;
 
   const layouts = () => Object.keys(snapshot?.layouts || {}).filter(id => snapshot.layouts[id].nodes?.length).sort();
   const logicViews = () => Object.keys(snapshot?.logic?.layouts || {}).filter(id => snapshot.logic.layouts[id].nodes?.length).sort();
@@ -245,33 +371,75 @@ export function architecture(root, actions = {}) {
   const nameOf = id => logic && snapshot.logic.labels?.[id] || id;
   const ends = id => logic ? snapshot.logic.ends?.[id] && { from: snapshot.logic.ends[id][0], to: snapshot.logic.ends[id][1] } : snapshot.connections?.[id];
   const areaView = id => snapshot.layouts?.["sub:" + id]?.nodes?.length ? "sub:" + id : "";
-  const changedParts = () => [...diagrams.keys()].filter(changeOf);
   const cap = (op, id) => caps.find(c => c.op === op && (id === undefined || c.target.id === id));
+  const logicLinksOf = id => (snapshot?.logic?.links?.[id] || []).filter(name => logicViews().includes(name));
+  const reviewComments = () => Array.isArray(live.review?.state?.comments) ? live.review.state.comments : [];
+  const commentsFor = id => reviewComments().filter(c => c && (c.target?.id === id || c.target?.component_ids?.includes(id) || c.target?.connection_ids?.includes(id)));
 
   function changeOf(id) {
-    if (snapshot.changes) return snapshot.changes[id] || "";
+    if (compareDiff) return compareDiff.partChanges[id] || compareDiff.edgeChanges[id] || "";
+    if (snapshot?.changes) return snapshot.changes[id] || "";
     const since = elements.get(id)?.changed_revision || 0;
     // The first map of a project has nothing to compare with: none of it changed.
-    if (since > 1 && since === snapshot.records?.revision) return "changed";
+    if (since > 1 && since === snapshot?.records?.revision) return "changed";
     return "";
   }
-  // Problems of a part, and for an area those of everything inside it.
-  function problemsOf(id) {
+  const changedParts = () => [...diagrams.keys()].filter(changeOf);
+
+  // Raw deduped findings of a part (and for an area those of everything inside it).
+  function rawFindingsOf(id) {
     const seen = new Map();
-    for (const f of [...(snapshot.findings?.[id] || []), ...(areaView(id) ? snapshot.areas?.[id] || [] : [])]) seen.set(f.id || f.title, f);
-    return [...seen.values()].filter(f => !["fixed", "verified"].includes(f.status));
+    for (const f of [...(snapshot?.findings?.[id] || []), ...(areaView(id) ? snapshot?.areas?.[id] || [] : [])]) {
+      seen.set(f.id || f.title, f);
+    }
+    return [...seen.values()];
   }
-  function allProblems() {
+  function matchesFinding(f) {
+    if (kindFilter === "functions") return false;
+    if (severity && f.severity !== severity) return false;
+    if (statusFilter) return statuses.includes(statusFilter) && f.status === statusFilter;
+    return !["fixed", "verified"].includes(f.status);
+  }
+  function problemsOf(id) {
+    return rawFindingsOf(id).filter(matchesFinding);
+  }
+  function allRawFindings() {
     const seen = new Map();
-    for (const [place, list] of [...Object.entries(snapshot.findings || {}), ...Object.entries(snapshot.areas || {})]) {
+    for (const [place, list] of [...Object.entries(snapshot?.findings || {}), ...Object.entries(snapshot?.areas || {})]) {
       for (const f of list) {
-        if (["fixed", "verified"].includes(f.status)) continue;
         const key = f.id || f.title;
         if (!seen.has(key) || !diagrams.has(seen.get(key).place)) seen.set(key, { f, place });
       }
     }
     return [...seen.values()];
   }
+  function allProblems() {
+    return allRawFindings().filter(({ f }) => matchesFinding(f));
+  }
+  function functionsOf(id) {
+    if (kindFilter === "problems" || focusOn === "problems" || severity) return [];
+    return (snapshot?.functions?.[id] || []).filter(f => !statusFilter || (functionStatuses.includes(statusFilter) && f.status === statusFilter));
+  }
+  function allFunctions() {
+    const out = [];
+    for (const [place, list] of Object.entries(snapshot?.functions || {})) {
+      for (const f of list) {
+        if (!statusFilter || (functionStatuses.includes(statusFilter) && f.status === statusFilter)) out.push({ f, place });
+      }
+    }
+    return out;
+  }
+  const hasFindings = () => allRawFindings().length > 0;
+  const hasFunctions = () => Object.values(snapshot?.functions || {}).some(list => list?.length > 0);
+  const hasConnections = () => Object.keys(snapshot?.connections || {}).length > 0;
+  const hasAccessLetters = () => Object.values(snapshot?.connections || {}).some(c => c?.access);
+  const hasFilterable = () => hasFindings() || hasFunctions() || hasConnections();
+  const activeFilterCount = () => (severity ? 1 : 0) + (kindFilter ? 1 : 0) + (statusFilter ? 1 : 0) + (focusOn === "problems" ? 1 : 0) + (!allConnections ? 1 : 0);
+  const hasRevisionInfo = () => !!(snapshot && (snapshot.baseline || snapshot.coverage?.length || snapshot.evidence_refs?.length ||
+    snapshot.drift || Object.keys(snapshot.members || {}).length || hasFunctions() || live.review?.rules?.length || reviewComments().length || snapshot.notice));
+  const worstSeverity = list => list.some(f => f.severity === "error") ? "bad" : list.some(f => f.severity === "warning") ? "warn" : "info";
+  const worstFuncStatus = list => list.some(f => f.status === "dead") ? "bad" : list.some(f => f.status === "partial" || f.status === "stub") ? "warn" : list.some(f => f.status === "works") ? "ok" : "muted";
+  const filtersDimming = () => !!(focusOn || severity || kindFilter || statusFilter);
 
   function update(frame, next, beside = live) {
     const previous = document.activeElement;
@@ -286,6 +454,17 @@ export function architecture(root, actions = {}) {
     nodes = new Map();
     diagrams = new Map();
     for (const name of layouts()) for (const node of snapshot.layouts[name].nodes) diagrams.set(node.id, name);
+    const cmpRef = live.compare?.ref || "";
+    compareDiff = live.compare?.snapshot && snapshot ? diffSnapshots(live.compare.snapshot, snapshot) : null;
+    if (cmpRef && cmpRef !== lastCompareRef) {
+      sideTab = "compare";
+      selected = null;
+      picked = "";
+      returning = false;
+    } else if (!cmpRef && sideTab === "compare") {
+      sideTab = "";
+    }
+    lastCompareRef = cmpRef;
     drawHead();
     drawBands();
     controls.replaceChildren();
@@ -296,7 +475,8 @@ export function architecture(root, actions = {}) {
       drawEmpty();
     } else {
       if (!layouts().includes(view)) view = layouts().includes("architecture") ? "architecture" : layouts()[0];
-      if (!logicViews().includes(logic)) logic = "";
+      if (!logicViews().length) { logic = ""; mode = "parts"; }
+      else if (mode === "logic" && !logicViews().includes(logic)) { logic = ""; mode = "parts"; }
       drawControls();
       draw(logic ? snapshot.logic.layouts[logic] : snapshot.layouts[view], old);
     }
@@ -327,8 +507,12 @@ export function architecture(root, actions = {}) {
         " · " + count(parts, "part") + (what ? " · " + what : "");
     }
     const revision = lastFrame.architecture?.revision || snapshot.records?.revision;
-    return (lastFrame.architecture?.accepted === false ? "Revision " + revision : "Revision " + revision + " is accepted").replace("Revision undefined is accepted", "Accepted").replace("Revision undefined", "") +
-      " · " + count(parts, "part") + (changes.length ? " · " + changes.length + " changed since revision " + (snapshot.records.revision - 1) : "") +
+    const baseLine = (lastFrame.architecture?.accepted === false ? "Revision " + revision : "Revision " + revision + " is accepted")
+      .replace("Revision undefined is accepted", "Accepted").replace("Revision undefined", "");
+    const changedText = compareDiff
+      ? " · comparing with " + refLabel(live.compare.ref)
+      : changes.length ? " · " + changes.length + " changed since revision " + (snapshot.records.revision - 1) : "";
+    return baseLine + " · " + count(parts, "part") + changedText +
       ({ DRIFTED: " · the code has moved on", PARTIAL: " · no difference from the code found", PENDING: " · comparing it with the code" }[snapshot.drift?.state] || "");
   }
 
@@ -340,7 +524,7 @@ export function architecture(root, actions = {}) {
     if (waits) {
       const back = cap("run/architecture.comment");
       if (back && actions.comment) {
-        verdict.append(button("Return", () => { returning = !returning; full = false; redraw(); (returning ? graph.querySelectorAll("textarea")[0] : null)?.focus(); },
+        verdict.append(button("Return", () => { returning = !returning; returnAbout = ""; full = false; sideTab = ""; redraw(); (returning ? graph.querySelectorAll("textarea")[0] : null)?.focus(); },
           { "aria-label": "Return with a note", "aria-expanded": String(returning), class: "ca-quiet" }));
       }
       const yes = button(accept.pending ? "Accepting…" : "Accept", event => actions.accept?.(event), { "aria-label": "Accept revision " + accept.revision, class: "ca-accept" });
@@ -365,7 +549,21 @@ export function architecture(root, actions = {}) {
     if (lastFrame.architecture?.withdrawn && snapshot.proposal && !accept?.blocked) band("stop", lastFrame.architecture.withdrawn);
     if (snapshot.selected && actions.revision) band("back", "This is " + revisionName(snapshot.selected).replace("Before · ", "").replace("Now · ", "") + ".",
       button("Back to now", () => actions.revision(""), { "aria-label": "Back to now" }));
-    else if (snapshot.notice) band("note", snapshot.notice);
+    else if (live.compare?.ref) {
+      const label = refLabel(live.compare.ref);
+      const stopBtn = actions.compare ? [button("Stop comparing", () => { sideTab = ""; actions.compare(""); }, { "aria-label": "Stop comparing" })] : [];
+      if (live.compare.phase === "loading") band("back", "Reading " + label + " to compare…", ...stopBtn);
+      else if (live.compare.phase === "failed") band("stop", "Could not read " + label + " to compare.", ...stopBtn);
+      else if (compareDiff) {
+        const partsSummary = [
+          compareDiff.addedParts.length && count(compareDiff.addedParts.length, "added part"),
+          compareDiff.changedParts.length && count(compareDiff.changedParts.length, "changed part"),
+          compareDiff.removedParts.length && count(compareDiff.removedParts.length, "removed part")
+        ].filter(Boolean).join(", ") || "no part differences";
+        band("back", "Comparing now with " + label + " · " + partsSummary + ".", ...stopBtn);
+      }
+    } else if (snapshot.notice) band("note", snapshot.notice);
+    if (snapshot.stale_baseline) band("drift", "The recorded baseline is older than the current working tree.");
     const offer = !readOnly && snapshot.drift?.revision, sync = cap("team/architecture.sync");
     if (snapshot.drift?.state === "DRIFTED") {
       const act = [];
@@ -373,7 +571,7 @@ export function architecture(root, actions = {}) {
         act.push(button(offer.new_uses ? "List the new uses" : "Draw the new revision", event => actions.sync(sync, "review", event.currentTarget), { "aria-label": "Draw the new revision" }));
         if (offer.new_uses) act.push(button("Allow " + count(offer.new_uses, "new use") + " and draw it", event => actions.sync(sync, "allow", event.currentTarget), { "aria-label": "Allow the new uses" }));
       }
-      band("drift", snapshot.drift.reason + (offer ? " Marshal can write the next revision from the code; nothing changes until you accept it." : ""), ...act);
+      band("drift", snapshot.drift.reason + (offer ? " " + revisionOfferText(offer) : ""), ...act);
     }
   }
 
@@ -451,10 +649,13 @@ export function architecture(root, actions = {}) {
     const kinds = logicViews();
     if (kinds.length && !full) {
       const which = element("div", null, { class: "ca-filters", role: "group", "aria-label": "What is drawn" });
-      which.append(button("Parts", () => go(view), { "aria-label": "Parts", "aria-pressed": String(!logic), class: "ca-choice" }),
-        button("Logic", () => showLogic(logic || kinds[0]), { "aria-label": "Logic", "aria-pressed": String(!!logic), class: "ca-choice" }));
+      which.append(
+        button("Parts", () => showParts(), { "aria-label": "Parts", "aria-pressed": String(mode === "parts"), class: "ca-choice" }),
+        button("Logic", () => showLogic(logic || kinds[0]), { "aria-label": "Logic", "aria-pressed": String(mode === "logic"), class: "ca-choice" }),
+        button("Hybrid", () => showHybrid(), { "aria-label": "Hybrid", "aria-pressed": String(mode === "hybrid"), class: "ca-choice" })
+      );
       controls.append(which);
-      if (logic && kinds.length > 1) menu(controls, "logic", logic, box => {
+      if (mode === "logic" && kinds.length > 1) menu(controls, "logic", logic, box => {
         for (const id of kinds) {
           const item = button(id, () => { opened = ""; showLogic(id); }, { "aria-label": id });
           if (id === logic) item.setAttribute("aria-current", "true");
@@ -462,35 +663,91 @@ export function architecture(root, actions = {}) {
         }
       }, "Which logic");
     }
+
     const filters = element("div", null, { class: "ca-filters" });
     const problems = allProblems(), changes = changedParts();
     const filter = (id, text, tone) => filters.append(button(text, () => { focusOn = focusOn === id ? "" : id; selected = null; returning = false; redraw(); },
       { "aria-label": text, "aria-pressed": String(focusOn === id), class: "ca-filter ca-" + tone }));
-    if (focusOn === "problems" && !problems.length || focusOn === "changes" && !changes.length) focusOn = "";
+    if (focusOn === "problems" && !allRawFindings().length || focusOn === "changes" && !changes.length) focusOn = "";
     if (problems.length) filter("problems", count(problems.length, "problem"), "bad");
     if (changes.length) filter("changes", count(changes.length, "change"), "new");
-    if (filters.children.length && !full && !logic) controls.append(filters);
+    if (!full && mode !== "logic" && hasFilterable()) {
+      const n = activeFilterCount();
+      menu(filters, "filters", n ? "Filters · " + n : "Filters", box => drawFilterMenu(box), "Filters", n > 0 ? "ca-choice ca-active" : "ca-choice");
+    }
+    if (filters.children.length && !full && mode !== "logic") controls.append(filters);
 
     const right = element("div", null, { class: "ca-right" });
     if (full) for (const [text, what, label] of [["History", "history", "History"], ["More", "more", "More about the drawing"], ["?", "help", "How to use the map"]]) {
       right.append(button(text, () => tell(what), { "aria-label": label }));
     }
+    if (!full && hasRevisionInfo()) {
+      const infoBtn = button("Revision", () => {
+        if (sideTab === "info") { sideTab = ""; } else { sideTab = "info"; selected = null; picked = ""; returning = false; }
+        redraw();
+      }, { "aria-label": "Revision details", "aria-pressed": String(sideTab === "info"), class: "ca-choice" + (snapshot.drift?.state === "DRIFTED" ? " ca-has-drift" : "") });
+      right.append(infoBtn);
+    }
     const history = full ? [] : snapshot.history?.length ? snapshot.history : snapshot.selected ? past : [];
-    if ((history.length || snapshot.selected && !full) && actions.revision) menu(right, "history", "History", box => {
+    if ((history.length || snapshot.selected && !full || live.compare?.ref && !full) && actions.revision) menu(right, "history", "History", box => {
       const at = snapshot.selected ? snapshot.selected.kind + ":" + snapshot.selected.revision : "";
-      for (const [value, name] of [["", "Now"], ...history.map(r => [r.kind + ":" + r.revision, revisionName(r)])]) {
-        const item = button(name, () => { opened = ""; actions.revision(value); }, { "aria-label": name });
-        if (value === at) item.setAttribute("aria-current", "true");
-        box.append(item);
+      if (live.compare?.ref && actions.compare) {
+        box.append(button("Stop comparing", () => { opened = ""; sideTab = ""; actions.compare(""); }, { "aria-label": "Stop comparing", class: "ca-cmp-stop" }));
+      }
+      const nowItem = button("Now", () => { opened = ""; actions.revision(""); }, { "aria-label": "Now" });
+      if (!at) nowItem.setAttribute("aria-current", "true");
+      box.append(nowItem);
+      for (const r of history) {
+        const value = r.kind + ":" + r.revision, name = revisionName(r);
+        const lineRow = element("div", null, { class: "ca-hist-row" });
+        const openBtn = button(name, () => { opened = ""; actions.revision(value); }, { "aria-label": name });
+        if (value === at) openBtn.setAttribute("aria-current", "true");
+        lineRow.append(openBtn);
+        if (actions.compare && !snapshot.selected) {
+          const cmpBtn = button("Compare", () => { opened = ""; actions.compare(live.compare?.ref === value ? "" : value); }, {
+            "aria-label": "Compare with " + name,
+            "aria-pressed": String(live.compare?.ref === value),
+            class: "ca-hist-cmp"
+          });
+          lineRow.append(cmpBtn);
+        }
+        box.append(lineRow);
       }
     });
+    if (!full && actions.reload) {
+      const refreshBtn = button(null, () => actions.reload(), {
+        "aria-label": "Refresh diagram",
+        title: "Refresh diagram",
+        class: "ca-icon-btn" + (live.refreshing ? " ca-spinning" : ""),
+        "aria-busy": String(!!live.refreshing)
+      });
+      const icon = shape("svg", { viewBox: "0 0 18 18", width: 16, height: 16, "aria-hidden": "true", class: "ca-refresh-icon" });
+      icon.append(
+        shape("path", { d: "M14.5 9a5.5 5.5 0 1 1-1.4-3.7" }),
+        shape("path", { d: "M14.5 3.5v2.8h-2.8" })
+      );
+      refreshBtn.append(icon);
+      right.append(refreshBtn);
+    }
     if (!full) menu(right, "help", "?", box => {
-      for (const [a, b] of [["Press a part", "what it does and who it talks to"], ["Press an area", "go inside it"], ["Press a line", "what goes over it"], ["Drag, or arrow keys", "move the map"], ["Ctrl or ⌘ with the wheel, + and −", "zoom"], ["Home", "the whole map"]]) {
+      for (const [a, b] of [
+        ["Press a part", "what it does, files, tests, functions and problems"],
+        ["Press an area", "go inside it"],
+        ["Press a line", "what goes over it and its access"],
+        ["Drag, or arrow keys", "move the map"],
+        ["Ctrl or ⌘ with the wheel, + and −", "zoom"],
+        ["Home or 0 · 1", "fit the whole map · 100% size"]
+      ]) {
         const row = element("p");
         row.append(element("b", a), element("span", b));
         box.append(row);
       }
-      for (const [tone, text] of [["new", "new or changed"], ["bad", "has a problem"], ["area", "has parts inside"]]) box.append(element("p", text, { class: "ca-key ca-key-" + tone }));
+      for (const [tone, text] of [["new", "new or changed"], ["bad", "has a problem"], ["area", "has parts inside"], ["logic", "has a logic diagram"]]) {
+        box.append(element("p", text, { class: "ca-key ca-key-" + tone }));
+      }
+      const accessHead = element("p", null, { class: "ca-help-access" });
+      accessHead.append(element("b", "Access letters"), element("span", "R = read · W = write · X = execute · RX = read & execute · RWX = read, write & execute"));
+      box.append(accessHead);
     }, "How to use the map");
     const zoom = element("div", null, { class: "ca-zoom", role: "group", "aria-label": "Zoom" });
     zoom.append(button("−", () => full ? tell("zoom-out") : lens.scale(0.8, 0, 0, true), { "aria-label": "Zoom out" }),
@@ -499,9 +756,76 @@ export function architecture(root, actions = {}) {
     right.append(zoom);
     controls.append(right);
   }
-  function menu(host, id, text, fill, label = text) {
+
+  function drawFilterMenu(box) {
+    box.setAttribute("class", "ca-pop ca-filter-pop");
+    const section = (label, build) => {
+      const grp = element("div", null, { class: "ca-fgroup", role: "group", "aria-label": label });
+      grp.append(element("span", label, { class: "ca-flbl" }));
+      const row = element("div", null, { class: "ca-fpills" });
+      build(row);
+      grp.append(row);
+      box.append(grp);
+    };
+    const pill = (text, pressed, click, aria = text) => button(text, () => { click(); redraw(); }, { "aria-label": aria, "aria-pressed": String(pressed), class: "ca-fpill" });
+    if (hasFindings() || hasFunctions()) {
+      section("Kind", row => {
+        for (const [val, lbl] of [["", "All"], ["problems", "Problems"], ["functions", "Functions"]]) {
+          row.append(pill(lbl, kindFilter === val, () => {
+            kindFilter = val;
+            if (val === "functions" && statuses.includes(statusFilter)) statusFilter = "";
+            if (val === "problems" && functionStatuses.includes(statusFilter)) statusFilter = "";
+          }, "Kind: " + lbl));
+        }
+      });
+    }
+    if (hasFindings() && kindFilter !== "functions") {
+      section("Severity", row => {
+        for (const [val, lbl] of [["", "All"], ...severities.map(s => [s, cap1(s)])]) {
+          row.append(pill(lbl, severity === val, () => { severity = val; }, "Severity: " + lbl));
+        }
+      });
+    }
+    const statusChoices = [
+      ...(hasFindings() && kindFilter !== "functions" ? statuses : []),
+      ...(hasFunctions() && kindFilter !== "problems" ? functionStatuses : [])
+    ];
+    if (statusChoices.length) {
+      section("Status", row => {
+        row.append(pill("All", statusFilter === "", () => { statusFilter = ""; }, "Status: All"));
+        for (const val of statusChoices) {
+          row.append(pill(cap1(val), statusFilter === val, () => { statusFilter = statusFilter === val ? "" : val; }, "Status: " + val));
+        }
+      });
+    }
+    const switches = element("div", null, { class: "ca-fswitches" });
+    const makeSwitch = (text, checked, click) => {
+      const sw = button(null, () => { click(); redraw(); }, { role: "switch", "aria-checked": String(checked), "aria-label": text, class: "cv-switch ca-fswitch" });
+      sw.append(element("i"), element("span", text));
+      switches.append(sw);
+    };
+    if (hasFindings()) {
+      makeSwitch("Only problem places", focusOn === "problems", () => { focusOn = focusOn === "problems" ? "" : "problems"; });
+    }
+    if (hasConnections()) {
+      makeSwitch("Show all connections", allConnections, () => { allConnections = !allConnections; });
+    }
+    if (switches.children.length) box.append(switches);
+    if (activeFilterCount() > 0) {
+      box.append(button("Reset filters", () => {
+        severity = kindFilter = statusFilter = "";
+        if (focusOn === "problems") focusOn = "";
+        allConnections = true;
+        redraw();
+      }, { "aria-label": "Reset filters", class: "ca-freset" }));
+    }
+  }
+
+  function menu(host, id, text, fill, label = text, btnClass = "") {
     const wrap = element("div", null, { class: "ca-menu" });
-    wrap.append(button(text, () => { opened = opened === id ? "" : id; redraw(); }, { "aria-label": label, "aria-expanded": String(opened === id) }));
+    const attrs = { "aria-label": label, "aria-expanded": String(opened === id) };
+    if (btnClass) attrs.class = btnClass;
+    wrap.append(button(text, () => { opened = opened === id ? "" : id; redraw(); }, attrs));
     wrap.onkeydown = event => {
       if (event.key !== "Escape" || opened !== id) return;
       event.stopPropagation();
@@ -516,33 +840,118 @@ export function architecture(root, actions = {}) {
     host.append(wrap);
   }
 
-  // Finds in every drawing, also in the areas that are closed.
+  // Finds in every drawing, also in closed areas, connections, findings and functions.
   function find() {
     results.replaceChildren();
     const q = query.trim().toLowerCase();
-    for (const [id, { group }] of nodes) group.setAttribute("data-found", String(!!q && id.toLowerCase().includes(q)));
+    for (const [id, { group }] of nodes) {
+      const hit = !!q && (
+        id.toLowerCase().includes(q) ||
+        (snapshot.parts?.[id]?.purpose || "").toLowerCase().includes(q) ||
+        rawFindingsOf(id).some(f => [f.title, f.evidence, f.source].join(" ").toLowerCase().includes(q)) ||
+        (snapshot.functions?.[id] || []).some(f => [f.title, f.id].join(" ").toLowerCase().includes(q))
+      );
+      group.setAttribute("data-found", String(hit));
+    }
     if (!q) return;
-    const at = id => (id.toLowerCase().indexOf(q) + 1 || 90) + id.length / 100;
-    const hits = [...diagrams.keys()].filter(id => (id + " " + (snapshot.parts?.[id]?.purpose || "")).toLowerCase().includes(q)).sort((a, b) => at(a) - at(b));
-    for (const id of hits.slice(0, 8)) {
-      const item = button(null, () => { query = finder.value = ""; find(); if (full) actions.review?.("show", id); else reveal(id); }, { "aria-label": "Show " + id });
-      item.append(element("b", id), element("span", snapshot.parts?.[id]?.parent ? "in " + snapshot.parts[id].parent : snapshot.parts?.[id]?.purpose || ""));
+    const hits = [];
+    const at = text => (text.toLowerCase().indexOf(q) + 1 || 90) + text.length / 100;
+    for (const id of diagrams.keys()) {
+      const part = snapshot.parts?.[id];
+      const hay = [id, part?.purpose || "", ...(part?.files || [])].join(" ").toLowerCase();
+      if (hay.includes(q)) {
+        hits.push({ score: at(id), label: id, sub: part?.parent ? "in " + part.parent : part?.purpose || "", aria: "Show " + id, run: () => full ? actions.review?.("show", id) : reveal(id) });
+      }
+    }
+    if (!full) {
+      for (const [id, c] of Object.entries(snapshot.connections || {})) {
+        const hay = [id, c.from, c.to, c.carries || "", c.imports || "", c.protocol || "", c.access || ""].join(" ").toLowerCase();
+        if (hay.includes(q)) {
+          const title = c.from + " → " + c.to;
+          hits.push({ score: 120 + at(title), label: title, sub: [c.carries || c.imports, c.access].filter(Boolean).join(" · ") || "connection", aria: "Show " + title, run: () => revealLine(id) });
+        }
+      }
+      for (const { f, place } of allRawFindings()) {
+        const hay = [f.title, f.evidence || "", f.source || "", f.kind || ""].join(" ").toLowerCase();
+        if (hay.includes(q)) {
+          hits.push({
+            score: 140 + at(f.title),
+            label: f.title,
+            sub: [f.severity, place || "project"].filter(Boolean).join(" · "),
+            aria: "Show finding " + f.title,
+            run: () => diagrams.has(place) ? reveal(place) : drawnIn(place) ? revealLine(place) : openArea(place)
+          });
+        }
+      }
+      for (const [place, list] of Object.entries(snapshot.functions || {})) {
+        for (const fn of list) {
+          const hay = [fn.title, fn.id, fn.status].join(" ").toLowerCase();
+          if (hay.includes(q)) {
+            hits.push({
+              score: 160 + at(fn.title),
+              label: fn.title,
+              sub: [fn.status, place || "project"].join(" · "),
+              aria: "Show function " + fn.title,
+              run: () => diagrams.has(place) ? reveal(place) : openInfo()
+            });
+          }
+        }
+      }
+    }
+    hits.sort((a, b) => a.score - b.score);
+    for (const h of hits.slice(0, 10)) {
+      const item = button(null, () => { query = finder.value = ""; find(); h.run(); }, { "aria-label": h.aria });
+      item.append(element("b", h.label), element("span", h.sub));
       results.append(item);
     }
-    results.append(element("p", hits.length ? hits.length > 8 ? hits.length - 8 + " more; type more of the name" : "" : "No part has this name."));
+    results.append(element("p", hits.length ? hits.length > 10 ? hits.length - 10 + " more; type more of the name" : "" : "No part has this name."));
   }
 
+  function showParts() {
+    mode = "parts";
+    logic = "";
+    selected = null;
+    picked = "";
+    returning = false;
+    redraw();
+  }
+  function showHybrid() {
+    mode = "hybrid";
+    logic = "";
+    selected = null;
+    picked = "";
+    returning = false;
+    redraw();
+  }
   function go(name, from) {
     if (!name) return;
     view = name;
     selected = null;
     picked = logic = "";
+    if (mode === "logic") mode = "parts";
+    sideTab = "";
     redraw();
     if (from) canvas.focus();
   }
   function showLogic(name) {
+    mode = "logic";
     logic = name;
     focusOn = ""; // a filter speaks of parts; its button is not here to undo it
+    selected = null;
+    picked = "";
+    returning = false;
+    sideTab = "";
+    redraw();
+  }
+  function openInfo() {
+    sideTab = "info";
+    selected = null;
+    picked = "";
+    returning = false;
+    redraw();
+  }
+  function openArea(areaId) {
+    sideTab = "area:" + (areaId || "");
     selected = null;
     picked = "";
     returning = false;
@@ -561,8 +970,12 @@ export function architecture(root, actions = {}) {
   function draw(layout) {
     const fresh = drawn !== layout;
     drawn = layout;
-    const svg = canvas = shape("svg", { class: "ca-canvas" + (fresh ? " ca-fresh" : ""), role: "group", tabindex: 0,
-      "aria-label": "Architecture diagram. Arrow keys pan, plus and minus zoom, Home fits." });
+    const svg = canvas = shape("svg", {
+      class: "ca-canvas" + (fresh ? " ca-fresh" : ""),
+      role: "group", tabindex: 0,
+      "data-edges": !logic && !allConnections ? "linked" : "all",
+      "aria-label": "Architecture diagram. Arrow keys pan, plus and minus zoom, Home fits."
+    });
     const small = shape("svg", { class: "ca-small", "aria-hidden": "true", viewBox: "0 0 " + layout.width + " " + layout.height });
     for (const n of layout.nodes) small.append(shape("rect", { x: n.x, y: n.y, width: n.width, height: n.height, rx: 6 }));
     const seen = shape("rect", { class: "ca-window" });
@@ -579,7 +992,12 @@ export function architecture(root, actions = {}) {
     if (position) lens.restore(position);
     const grid = element("div", null, { class: "ca-grid" });
     const field = element("div", null, { class: "ca-field" });
-    const hint = element("p", logic ? "Select a step to see where it leads." : "Select a component to see what it does and what it talks to.", { class: "ca-hint" });
+    const hintText = logic
+      ? "Select a step to see where it leads."
+      : mode === "hybrid"
+        ? "Select a part for details, or press its logic tag to open how it works."
+        : "Select a component to see what it does and what it talks to.";
+    const hint = element("p", hintText, { class: "ca-hint" });
     if (snapshot.baseline?.commit && !logic) hint.append(element("span", " Read from the code at " + snapshot.baseline.commit.slice(0, 7) + "."));
     field.append(svg, small, hint);
     inspector = element("aside", null, { "aria-label": "Component details", "aria-live": "polite" });
@@ -594,13 +1012,34 @@ export function architecture(root, actions = {}) {
     for (const edge of layout.edges || []) {
       const d = softPath(edge.points), connection = ends(edge.id);
       const wire = shape("path", { d, "marker-end": "url(#" + arrow + ")", style: "--at:" + (edge.points[0][0] / later * 8 + 2).toFixed(1) });
-      wire.append(shape("title", {}, edge.caption || edge.id));
-      const g = shape("g", { class: "ca-edge", "data-change": connection && !logic && changeOf(edge.id) || "", "aria-label": connection ? nameOf(connection.from) + " to " + nameOf(connection.to) : edge.caption || edge.id });
+      wire.append(shape("title", {}, edge.caption || (connection?.access ? edge.id + " · " + connection.access : edge.id)));
+      const edgeProblems = !logic && connection ? problemsOf(edge.id) : [];
+      const g = shape("g", {
+        class: "ca-edge",
+        "data-change": connection && !logic && changeOf(edge.id) || "",
+        "data-problem": edgeProblems.length ? worstSeverity(edgeProblems) : "",
+        "aria-label": connection ? nameOf(connection.from) + " to " + nameOf(connection.to) : edge.caption || edge.id
+      });
       // A thin line is hard to hit: a wide one, unseen, takes the press.
       const hit = shape("path", { d, class: "ca-hit" });
       g.append(wire, hit);
       // A line without a condition is named after its ends, which stand there already.
-      if (logic && edge.label_at && edge.caption && !edge.caption.includes(" → ")) g.append(shape("text", { class: "ca-kind ca-guard", x: edge.label_at[0], y: edge.label_at[1] - 9, "text-anchor": "middle" }, edge.caption));
+      if (logic && edge.label_at && edge.caption && !edge.caption.includes(" → ")) {
+        g.append(shape("text", { class: "ca-kind ca-guard", x: edge.label_at[0], y: edge.label_at[1] - 9, "text-anchor": "middle" }, edge.caption));
+      }
+      if (!logic && connection?.access) {
+        const mid = edge.label_at || edgeMidpoint(edge.points);
+        if (mid) {
+          const letters = connection.access;
+          const bw = Math.max(22, letters.length * 9 + 10);
+          const pill = shape("g", { class: "ca-access-pill", transform: "translate(" + (mid[0] - bw / 2) + " " + (mid[1] - 10) + ")" });
+          pill.append(
+            shape("rect", { width: bw, height: 20, rx: 5, class: "ca-access-bg" }),
+            shape("text", { x: bw / 2, y: 14, "text-anchor": "middle", class: "ca-access-text" }, letters)
+          );
+          g.append(pill);
+        }
+      }
       svg.append(g);
       const own = g.children.length;
       lines.push({ id: edge.id, g, d, connection, own });
@@ -625,8 +1064,19 @@ export function architecture(root, actions = {}) {
     }
     for (const node of layout.nodes) {
       const { id, x, y, width, height } = node, part = logic ? null : snapshot.parts?.[id], area = logic ? "" : areaView(id), title = nameOf(id);
-      const change = logic ? "" : changeOf(id), bad = logic ? 0 : problemsOf(id).length;
-      const about = [change, area ? count(snapshot.layouts[area].nodes.length, "part") + " inside" : "", bad ? count(bad, "problem") : ""].filter(Boolean).join(", ");
+      const change = logic ? "" : changeOf(id);
+      const foundProblems = logic ? [] : problemsOf(id), bad = foundProblems.length;
+      const fns = logic ? [] : functionsOf(id);
+      const partLogic = logic ? [] : logicLinksOf(id);
+      const partComments = logic ? [] : commentsFor(id);
+      const about = [
+        change,
+        area ? count(snapshot.layouts[area].nodes.length, "part") + " inside" : "",
+        bad ? count(bad, "problem") : "",
+        fns.length && (kindFilter === "functions" || functionStatuses.includes(statusFilter)) ? count(fns.length, "function") : "",
+        mode === "hybrid" && partLogic.length ? count(partLogic.length, "logic diagram") : "",
+        partComments.length ? count(partComments.length, "comment") : ""
+      ].filter(Boolean).join(", ");
       const group = shape("g", { role: "button", tabindex: 0, "aria-label": title, "aria-description": about, class: "ca-node", "data-change": change, transform: "translate(" + x + " " + y + ")" });
       const body = shape("g", { class: "ca-body", style: "--at:" + (x / later * 8).toFixed(1) });
       const text = 19, limit = Math.max(3, Math.floor((width - 22) / 10.4));
@@ -637,7 +1087,37 @@ export function architecture(root, actions = {}) {
         shape("text", { x: width / 2, y: height / 2 + (under ? 1 : text / 3), "text-anchor": "middle" }, short(title, limit)));
       if (under) body.append(shape("text", { class: "ca-kind", x: width / 2, y: height / 2 + 21, "text-anchor": "middle" }, short(under, Math.floor(limit * 1.4))));
       if (change) body.append(shape("text", { class: "ca-tag", x: 10, y: -7 }, change));
-      if (bad) body.append(shape("circle", { class: "ca-dot", cx: width - 1, cy: 1, r: 12 }), shape("text", { class: "ca-dot-n", x: width - 1, y: 6, "text-anchor": "middle" }, String(bad)));
+      if (bad) {
+        const tone = worstSeverity(foundProblems);
+        body.append(
+          shape("circle", { class: "ca-dot ca-dot-" + tone, cx: width - 1, cy: 1, r: 12 }),
+          shape("text", { class: "ca-dot-n", x: width - 1, y: 6, "text-anchor": "middle" }, String(bad))
+        );
+      } else if (!logic && fns.length && (kindFilter === "functions" || functionStatuses.includes(statusFilter))) {
+        const tone = worstFuncStatus(fns);
+        body.append(
+          shape("circle", { class: "ca-dot ca-dot-fn-" + tone, cx: width - 1, cy: 1, r: 12 }),
+          shape("text", { class: "ca-dot-n", x: width - 1, y: 6, "text-anchor": "middle" }, String(fns.length))
+        );
+      }
+      if (!logic && partComments.length) {
+        body.append(shape("circle", { class: "ca-comment-dot", cx: 4, cy: 4, r: 6 }));
+      }
+      if (mode === "hybrid" && partLogic.length) {
+        const badge = shape("g", { class: "ca-logic-badge", role: "button", tabindex: 0, "aria-label": "Open logic for " + title, transform: "translate(" + (width - 52) + " " + (height - 11) + ")" });
+        badge.append(
+          shape("rect", { width: 48, height: 20, rx: 6, class: "ca-logic-badge-bg" }),
+          shape("text", { x: 24, y: 14, "text-anchor": "middle", class: "ca-logic-badge-text" }, "logic")
+        );
+        badge.onclick = event => { event?.stopPropagation?.(); showLogic(partLogic[0]); };
+        badge.onkeydown = event => {
+          if (event.key !== "Enter" && event.key !== " ") return;
+          event.preventDefault();
+          event.stopPropagation();
+          showLogic(partLogic[0]);
+        };
+        body.append(badge);
+      }
       group.append(body);
       const toggle = () => {
         if (area && selected !== id) return go(area, true);
@@ -679,17 +1159,28 @@ export function architecture(root, actions = {}) {
       if (c?.from === id) near.add(c.to);
       if (c?.to === id) near.add(c.from);
     }
-    const meant = key => focusOn === "problems" ? problemsOf(key).length > 0 : focusOn === "changes" ? !!changeOf(key) || holds(key) : true;
+    const dimming = filtersDimming();
+    const meant = key => {
+      if (focusOn === "problems") return problemsOf(key).length > 0;
+      if (focusOn === "changes") return !!changeOf(key) || holds(key);
+      if (kindFilter === "problems" || severity || (statusFilter && statuses.includes(statusFilter))) return problemsOf(key).length > 0;
+      if (kindFilter === "functions" || (statusFilter && functionStatuses.includes(statusFilter))) return functionsOf(key).length > 0;
+      return true;
+    };
     for (const [key, { group }] of nodes) group.setAttribute("class", "ca-node" + ((id || one ? near.has(key) : meant(key)) ? "" : " ca-dim"));
     for (const { id: name, g, d, connection: c, own } of lines) {
       const linked = one ? name === line : !!id && !!c && (c.from === id || c.to === id);
+      const edgeMatchesFilter = !id && !one && dimming && (
+        (focusOn === "changes" && !!changeOf(name)) ||
+        ((focusOn === "problems" || kindFilter === "problems" || severity || (statusFilter && statuses.includes(statusFilter))) && problemsOf(name).length > 0)
+      );
       // The lines of what is open can be reached with the keyboard as well.
       if (c) g.setAttribute("tabindex", linked ? "0" : "-1");
       if ((g.getAttribute("class") === "ca-edge ca-linked") !== linked) {
         g.replaceChildren(...[...g.children].slice(0, own));
         if (linked) stream(g, d, 3, 2.6);
       }
-      g.setAttribute("class", "ca-edge" + (linked ? " ca-linked" : (id || one) && c || !id && focusOn ? " ca-dim" : ""));
+      g.setAttribute("class", "ca-edge" + (linked ? " ca-linked" : (id || one) && c || !id && dimming && !edgeMatchesFilter ? " ca-dim" : ""));
     }
   }
   const holds = area => !!areaView(area) && changedParts().some(id => {
@@ -701,6 +1192,7 @@ export function architecture(root, actions = {}) {
   function choose(id, line = "") {
     selected = id;
     picked = line;
+    if (id || line) sideTab = "";
     for (const [key, { group, chip }] of nodes) {
       group.setAttribute("aria-pressed", String(key === id));
       chip.setAttribute("aria-pressed", String(key === id));
@@ -709,12 +1201,16 @@ export function architecture(root, actions = {}) {
     inspector.replaceChildren();
     const inside = element("div", null, { class: "ca-inside" });
     inspector.append(inside);
-    if (id || line || returning) inspector.parentNode?.setAttribute("data-side", slides ? "over" : "open");
+    const hasSide = !!(id || line || returning || sideTab);
+    if (hasSide) inspector.parentNode?.setAttribute("data-side", slides ? "over" : "open");
     if (returning && snapshot.proposal) drawReturn(inside);
+    else if (sideTab === "info") drawRevisionInfo(inside);
+    else if (sideTab === "compare") drawCompare(inside);
+    else if (sideTab.startsWith("area:")) drawArea(inside, sideTab.slice(5));
     else if (line) drawLine(inside, line);
     else if (id) (logic ? drawStep : drawPart)(inside, id);
     else drawSummary(inside);
-    if (id || line || returning) return;
+    if (hasSide) return;
     // With nothing to say beside it the map has the whole width, and a part
     // that is chosen later slides its details over it.
     slides = !inside.children.length;
@@ -733,17 +1229,44 @@ export function architecture(root, actions = {}) {
       return;
     }
     const inside = view.startsWith("sub:") ? view.slice(4) : "";
-    if (inside) host.append(element("h2", inside));
-    const purpose = inside ? snapshot.parts?.[inside]?.purpose : snapshot.purpose;
-    if (purpose) host.append(element("p", purpose));
+    if (inside) {
+      host.append(element("h2", inside));
+      const purpose = snapshot.parts?.[inside]?.purpose;
+      if (purpose) host.append(element("p", purpose));
+      if (snapshot.members?.[inside]?.length || snapshot.areas?.[inside]?.length) {
+        host.append(button("Area details", () => openArea(inside), { "aria-label": "Area details for " + inside, class: "ca-quiet" }));
+      }
+    } else if (snapshot.purpose) {
+      host.append(element("p", snapshot.purpose));
+    }
     const problems = allProblems(), changes = changedParts();
-    if (problems.length && focusOn !== "changes") {
+    if (problems.length && focusOn !== "changes" && kindFilter !== "functions") {
       heading(host, "Problems");
-      for (const { f, place } of problems.slice(0, 6)) row(host, f.title, [diagrams.has(place) ? place : "", f.evidence].filter(Boolean).join(" · "), () => diagrams.has(place) && reveal(place), "ca-row-" + (f.severity === "error" ? "bad" : "warn"));
+      for (const { f, place } of problems.slice(0, 6)) {
+        row(host, f.title, [diagrams.has(place) ? place : "", f.evidence].filter(Boolean).join(" · "),
+          () => diagrams.has(place) ? reveal(place) : drawnIn(place) ? revealLine(place) : openArea(place),
+          "ca-row-" + (f.severity === "error" ? "bad" : f.severity === "warning" ? "warn" : "info"));
+      }
+    }
+    if ((kindFilter === "functions" || functionStatuses.includes(statusFilter)) && allFunctions().length) {
+      heading(host, "Functions");
+      for (const { f, place } of allFunctions().slice(0, 10)) {
+        row(host, f.title, [f.status, place || "project"].join(" · "), () => diagrams.has(place) ? reveal(place) : openInfo(), "ca-row-" + fnTone(f.status));
+      }
     }
     if (changes.length && focusOn !== "problems") {
       heading(host, snapshot.proposal ? "What this draft changes" : "Changed since the last accepted map");
       for (const id of changes.slice(0, 8)) row(host, id, changeOf(id) + " · " + (snapshot.parts?.[id]?.purpose || ""), () => reveal(id), "ca-row-new");
+    }
+    const comments = snapshot.proposal ? reviewComments() : [];
+    if (comments.length) {
+      const openCount = comments.filter(c => !c.resolved).length;
+      heading(host, "Review comments" + (openCount ? " · " + openCount + " open" : ""));
+      for (const c of comments.slice(0, 6)) {
+        const targetId = c.target?.id || c.target?.component_ids?.[0] || "";
+        row(host, c.comment || "(comment)", [targetId, c.request_type === "change" ? "change request" : "comment", c.status].filter(Boolean).join(" · "),
+          () => targetId && diagrams.has(targetId) && reveal(targetId), c.resolved ? "" : "ca-row-warn");
+      }
     }
     const rules = live.review?.rules || [];
     if (snapshot.proposal && rules.length) {
@@ -760,10 +1283,193 @@ export function architecture(root, actions = {}) {
     }
   }
 
+  function drawRevisionInfo(host) {
+    const rev = snapshot.proposal?.revision || lastFrame.architecture?.revision || snapshot.records?.revision;
+    topic(host, rev ? "Revision " + rev : "Revision details", () => controls.querySelector?.('[aria-label="Revision details"]'));
+    if (snapshot.drift) {
+      heading(host, "Code conformance");
+      const d = snapshot.drift;
+      const box = element("div", null, { class: "ca-info-card" });
+      const badgeTone = d.state === "DRIFTED" ? "bad" : d.state === "PENDING" ? "warn" : "ok";
+      box.append(
+        element("span", d.state, { class: "ca-pill ca-pill-" + badgeTone }),
+        element("p", d.reason || "")
+      );
+      if (d.commit || d.head_findings || d.manual_findings) {
+        const meta = [d.commit && "commit " + d.commit.slice(0, 7), d.head_findings && count(d.head_findings, "head finding"), d.manual_findings && count(d.manual_findings, "manual finding")].filter(Boolean).join(" · ");
+        if (meta) box.append(element("p", meta, { class: "ca-muted" }));
+      }
+      host.append(box);
+      const g = d.grouping;
+      if (g || d.sync) {
+        heading(host, "Grouping quality");
+        const facts = element("dl");
+        if (g) {
+          facts.append(element("dt", "Parts owning source"), element("dd", String(g.parts)));
+          facts.append(element("dt", "Largest part"), element("dd", (g.largest_part ? g.largest_part + " · " : "") + g.largest_share + "% of source files" + (g.parts < 2 || g.largest_share >= 50 ? " (coarse)" : "")));
+          facts.append(element("dt", "Boundary crossings"), element("dd", g.directory_uses ? g.crossing_share + "% of " + g.directory_uses + " directory uses" : "No directory uses read"));
+          if (g.structure_only) facts.append(element("dt", "Descriptions"), element("dd", "Structure only: no part is described yet"));
+        }
+        if (d.sync) facts.append(element("dt", "Unused accepted links"), element("dd", count(d.sync, "accepted dependency", "accepted dependencies") + " no longer used by imports"));
+        host.append(facts);
+      }
+    }
+    if (snapshot.baseline) {
+      heading(host, "Baseline");
+      const b = snapshot.baseline;
+      const facts = element("dl");
+      if (b.commit) facts.append(element("dt", "Commit"), element("dd", b.commit));
+      if (b.dirty_digest) facts.append(element("dt", "Working tree digest"), element("dd", b.dirty_digest));
+      if (b.build_tags?.length) facts.append(element("dt", "Build tags"), element("dd", b.build_tags.join(", ")));
+      if (snapshot.stale_baseline) facts.append(element("dt", "Freshness"), element("dd", "Stale baseline"));
+      host.append(facts);
+    }
+    if (snapshot.coverage?.length) {
+      heading(host, "Coverage");
+      for (const c of snapshot.coverage) {
+        const item = element("div", null, { class: "ca-cov-row" });
+        const tone = c.status === "observed" ? "ok" : c.status === "partial" ? "warn" : "muted";
+        item.append(element("b", c.scope), element("span", c.status, { class: "ca-pill ca-pill-" + tone }));
+        if (c.evidence?.length) item.append(element("small", count(c.evidence.length, "evidence item")));
+        host.append(item);
+      }
+    }
+    if (snapshot.evidence_refs?.length) {
+      heading(host, "Evidence");
+      const facts = element("dl");
+      for (const e of snapshot.evidence_refs) {
+        facts.append(element("dt", e.source || e.id), element("dd", e.digest ? e.digest.slice(0, 16) : ""));
+      }
+      host.append(facts);
+    }
+    if (hasFunctions()) {
+      const fns = allFunctions();
+      const counts = {};
+      for (const { f } of fns) counts[f.status] = (counts[f.status] || 0) + 1;
+      heading(host, "Functions · " + fns.length);
+      const bar = element("div", null, { class: "ca-pill-row" });
+      for (const st of functionStatuses) {
+        if (!counts[st]) continue;
+        bar.append(button(st + " " + counts[st], () => { kindFilter = "functions"; statusFilter = statusFilter === st ? "" : st; sideTab = ""; redraw(); },
+          { "aria-label": "Filter functions: " + st, "aria-pressed": String(statusFilter === st), class: "ca-pill ca-pill-" + fnTone(st) }));
+      }
+      host.append(bar);
+      for (const fn of snapshot.functions?.[""] || []) {
+        const r = element("div", null, { class: "ca-fn-row" });
+        r.append(element("span", fn.title), element("span", fn.status, { class: "ca-pill ca-pill-" + fnTone(fn.status) }));
+        host.append(r);
+      }
+    }
+    const areas = Object.keys(snapshot.members || {}).sort();
+    if (areas.length) {
+      heading(host, "Areas");
+      for (const areaId of areas) {
+        const label = areaId || "Whole contract";
+        const memberCount = (snapshot.members[areaId] || []).length;
+        const fCount = (snapshot.areas?.[areaId] || []).filter(matchesFinding).length;
+        row(host, label, [count(memberCount, "member"), fCount ? count(fCount, "problem") : ""].filter(Boolean).join(" · "),
+          () => openArea(areaId), fCount ? "ca-row-warn" : "");
+      }
+    }
+    if (snapshot.notice) {
+      heading(host, "Notes");
+      host.append(element("p", snapshot.notice, { class: "ca-muted" }));
+    }
+  }
+
+  function drawCompare(host) {
+    const label = refLabel(live.compare?.ref || "");
+    topic(host, "Compare with " + label, () => controls.querySelector?.('[aria-label="History"]'));
+    if (actions.compare) {
+      host.append(button("Stop comparing", () => { sideTab = ""; actions.compare(""); }, { "aria-label": "Stop comparing", class: "ca-quiet" }));
+    }
+    if (live.compare?.phase === "loading") {
+      host.append(element("p", "Reading " + label + "…"));
+      return;
+    }
+    if (live.compare?.phase === "failed" || !compareDiff) {
+      host.append(element("p", "Could not load " + label + " for comparison."));
+      return;
+    }
+    const d = compareDiff;
+    const total = d.addedParts.length + d.changedParts.length + d.removedParts.length + d.addedEdges.length + d.changedEdges.length + d.removedEdges.length;
+    if (!total && !d.newFindings.length && !d.goneFindings.length) {
+      host.append(element("p", "No structural difference between now and " + label + "."));
+      return;
+    }
+    if (d.addedParts.length) {
+      heading(host, "Added parts · " + d.addedParts.length);
+      for (const item of d.addedParts) row(host, item.id, item.after.purpose || "added", () => reveal(item.id), "ca-row-new");
+    }
+    if (d.changedParts.length) {
+      heading(host, "Changed parts · " + d.changedParts.length);
+      for (const item of d.changedParts) {
+        const card = element("div", null, { class: "ca-cmp-card" });
+        const headBtn = button(item.id, () => reveal(item.id), { "aria-label": "Show " + item.id, class: "ca-cmp-title" });
+        card.append(headBtn);
+        for (const diff of item.diffs) {
+          const dl = element("dl", null, { class: "ca-cmp-dl" });
+          dl.append(element("dt", diff.field + " · before"), element("dd", diff.before), element("dt", diff.field + " · now"), element("dd", diff.after));
+          card.append(dl);
+        }
+        host.append(card);
+      }
+    }
+    if (d.removedParts.length) {
+      heading(host, "Removed parts · " + d.removedParts.length);
+      for (const item of d.removedParts) {
+        const card = element("div", null, { class: "ca-cmp-card ca-cmp-removed" });
+        card.append(element("b", item.id), element("p", item.before.purpose || "Removed in this revision."));
+        host.append(card);
+      }
+    }
+    if (d.addedEdges.length || d.changedEdges.length || d.removedEdges.length) {
+      heading(host, "Connections");
+      for (const e of d.addedEdges) row(host, e.after.from + " → " + e.after.to, "added · " + [e.after.carries || e.after.imports, e.after.access].filter(Boolean).join(" · "), () => revealLine(e.id), "ca-row-new");
+      for (const e of d.changedEdges) row(host, e.after.from + " → " + e.after.to, "changed · " + [e.after.carries || e.after.imports, e.after.access].filter(Boolean).join(" · "), () => revealLine(e.id), "ca-row-warn");
+      for (const e of d.removedEdges) {
+        const p = element("p", e.before.from + " → " + e.before.to + " · removed", { class: "ca-muted" });
+        host.append(p);
+      }
+    }
+    if (d.newFindings.length || d.goneFindings.length) {
+      heading(host, "Findings delta");
+      for (const f of d.newFindings) host.append(element("p", "+ " + f.title, { class: "ca-cmp-add" }));
+      for (const f of d.goneFindings) host.append(element("p", "− " + f.title, { class: "ca-cmp-gone" }));
+    }
+  }
+
+  function drawArea(host, areaId) {
+    const label = areaId || "Whole contract";
+    topic(host, label, () => controls.querySelector?.('[aria-label="Revision details"]') || canvas);
+    const detail = areaId ? snapshot.parts?.[areaId] : null;
+    if (detail?.purpose) host.append(element("p", detail.purpose));
+    if (areaId && areaView(areaId)) {
+      host.append(button("Open its " + count(snapshot.layouts[areaView(areaId)].nodes.length, "part"), () => go(areaView(areaId), true), { "aria-label": "Open " + areaId, class: "ca-accept" }));
+    }
+    const areaFindings = (snapshot.areas?.[areaId] || []).filter(matchesFinding);
+    if (areaFindings.length) {
+      heading(host, "Findings");
+      for (const f of areaFindings) problem(host, f);
+    }
+    const members = snapshot.members?.[areaId] || [];
+    if (members.length) {
+      heading(host, "Members · " + members.length);
+      for (const m of members) {
+        const key = m.replace(/^(?:block|edge|step|area):\s*/, "");
+        if (diagrams.has(key)) row(host, key, snapshot.parts?.[key]?.purpose || "", () => reveal(key));
+        else if (drawnIn(key)) row(host, key, "", () => revealLine(key));
+        else host.append(element("p", m, { class: "ca-member-path" }));
+      }
+    }
+    drawNotes(host, elements.get("area:" + areaId));
+  }
+
   function drawReturn(host) {
-    host.append(element("h2", "Return the draft"), element("p", "Say what should be different. The Marshal reads it and draws the next revision."));
+    host.append(element("h2", returnAbout ? "Comment on " + returnAbout : "Return the draft"),
+      element("p", "Say what should be different. The Marshal reads it and draws the next revision."));
     const back = cap("run/architecture.comment");
-    const text = element("textarea", null, { "aria-label": "What should be different", maxlength: 8000, rows: 5, placeholder: selected ? "About " + selected + "…" : "What should be different?" });
+    const text = element("textarea", null, { "aria-label": "What should be different", maxlength: 8000, rows: 5, placeholder: (returnAbout || selected) ? "About " + (returnAbout || selected) + "…" : "What should be different?" });
     const send = button("Return it", event => actions.comment(back, text.value.trim(), event.currentTarget), { "aria-label": "Return it", class: "ca-accept" });
     const ready = () => { returnText = text.value; send.disabled = !text.value.trim(); };
     text.value = returnText;
@@ -778,40 +1484,143 @@ export function architecture(root, actions = {}) {
 
   function drawPart(host, id) {
     const detail = snapshot.parts?.[id], record = elements.get(id);
-    topic(host, id, () => nodes.get(id).group);
+    topic(host, id, () => nodes.get(id)?.group);
     if (changeOf(id)) host.append(element("p", changeOf(id) === "new" ? "New in this map" : cap1(changeOf(id)) + " in this map", { class: "ca-badge" }));
-    if (detail?.purpose) host.append(element("p", detail.purpose));
-    if (areaView(id)) host.append(button("Open its " + count(snapshot.layouts[areaView(id)].nodes.length, "part"), () => go(areaView(id), true), { "aria-label": "Open " + id, class: "ca-accept" }));
-    for (const f of snapshot.findings?.[id] || []) problem(host, f);
-    const links = Object.values(snapshot.connections || {});
+    if (detail?.purpose) {
+      host.append(element("p", detail.purpose));
+      if (detail.compiled) host.append(element("p", "Purpose stated by a model", { class: "ca-origin-tag" }));
+    }
+    if (areaView(id)) {
+      const areaActs = element("div", null, { class: "ca-part-acts" });
+      areaActs.append(button("Open its " + count(snapshot.layouts[areaView(id)].nodes.length, "part"), () => go(areaView(id), true), { "aria-label": "Open " + id, class: "ca-accept" }));
+      if (snapshot.members?.[id]?.length || snapshot.areas?.[id]?.length) {
+        areaActs.append(button("Area members", () => openArea(id), { "aria-label": "Area members of " + id, class: "ca-quiet" }));
+      }
+      host.append(areaActs);
+    }
+    const steps = logicLinksOf(id);
+    if (mode === "hybrid" && steps.length) {
+      heading(host, "Logic diagrams");
+      for (const name of steps) row(host, name, "Open logic diagram", () => showLogic(name), "ca-row-new");
+    }
+    const allPartFindings = rawFindingsOf(id);
+    const shownFindings = showClosedFindings.has(id) ? allPartFindings : problemsOf(id);
+    for (const f of shownFindings) problem(host, f);
+    if (allPartFindings.length > shownFindings.length) {
+      const hiddenCount = allPartFindings.length - shownFindings.length;
+      host.append(button("Show " + count(hiddenCount, "more finding") + " (filtered or closed)", () => { showClosedFindings.add(id); choose(id); }, { "aria-label": "Show all findings for " + id, class: "ca-quiet ca-small-btn" }));
+    } else if (showClosedFindings.has(id) && allPartFindings.length > problemsOf(id).length) {
+      host.append(button("Hide closed or filtered findings", () => { showClosedFindings.delete(id); choose(id); }, { "aria-label": "Hide closed findings for " + id, class: "ca-quiet ca-small-btn" }));
+    }
+
+    const fns = functionsOf(id);
+    if (fns.length) {
+      heading(host, "Functions");
+      for (const fn of fns) {
+        const fnRow = element("div", null, { class: "ca-fn-row" });
+        fnRow.append(element("span", fn.title), element("span", fn.status, { class: "ca-pill ca-pill-" + fnTone(fn.status) }));
+        host.append(fnRow);
+      }
+    }
+
+    const links = Object.entries(snapshot.connections || {});
     for (const [name, source, destination] of [["Receives from", "to", "from"], ["Sends to", "from", "to"]]) {
-      const found = links.filter(c => c[source] === id);
+      const found = links.filter(([, c]) => c[source] === id);
       if (!found.length) continue;
       heading(host, name);
-      for (const c of found) {
-        const other = c[destination], label = [c.carries || c.imports, c.protocol || (c.origin === "planned" ? "planned" : ""), c.access].filter(Boolean).join(" · ");
+      for (const [edgeId, c] of found) {
+        const other = c[destination];
+        const originTag = c.origin === "planned" ? "planned" : c.origin === "stated" ? "stated" : "";
+        const label = [c.carries || c.imports, c.protocol, c.access, originTag].filter(Boolean).join(" · ");
         if (diagrams.has(other)) row(host, other, label, () => reveal(other));
+        else if (drawnIn(edgeId)) row(host, other, label, () => revealLine(edgeId));
         else host.append(element("p", other + (label ? " · " + label : "")));
       }
     }
+
+    const rawFiles = detail?.files || [];
+    const testFiles = rawFiles.filter(isTestFile);
+    const sourceFiles = rawFiles.filter(f => !isTestFile(f));
     const facts = element("dl");
     const fact = (name, value) => { if (value) facts.append(element("dt", name), element("dd", value)); };
-    if (detail?.files?.length) fact("Files", detail.files.slice(0, 12).join("\n") + (detail.files.length > 12 ? "\n+" + (detail.files.length - 12) + " more" : ""));
+    if (sourceFiles.length) {
+      const all = expandedFiles.has(id);
+      const shownFiles = all ? sourceFiles : sourceFiles.slice(0, 12);
+      const label = detail?.compiled && detail.source_files ? "Files · " + detail.source_files + " extracted" : "Files";
+      fact(label, shownFiles.join("\n") + (!all && sourceFiles.length > 12 ? "\n+" + (sourceFiles.length - 12) + " more" : ""));
+    }
+    if (testFiles.length || detail?.tests?.length) {
+      const entries = [
+        ...testFiles,
+        ...(detail?.tests || []).map(t => typeof t === "string" ? t : [t.name || t.path, t.status].filter(Boolean).join(" · "))
+      ];
+      fact("Tests", entries.join("\n"));
+    }
     fact("Kind", detail?.kind === "component" ? "" : detail?.kind);
-    fact("Functions", (snapshot.functions?.[id] || []).map(f => f.title + " · " + f.status).join("\n"));
-    fact("Changed in revision", record?.changed_revision > 1 ? record.changed_revision : "");
+    if (detail?.parent && diagrams.has(detail.parent)) {
+      facts.append(element("dt", "Area"), element("dd", detail.parent));
+    }
+    const builder = snapshot.proposal ? live.review?.state?.builders?.[id] : "";
+    if (builder) fact("Builder", builder === "auto" ? "Auto (Marshal picks)" : builder);
+    fact("Changed in revision", record?.changed_revision > 1 ? String(record.changed_revision) : "");
     const change = detail?.change;
     if (change) fact(change.revision > 1 ? "Changed by goal" : "First mapped for goal", (change.goal || "Not recorded") + " · revision " + change.revision);
     if (facts.children.length) host.append(facts);
-    const steps = (snapshot.logic?.links?.[id] || []).filter(name => logicViews().includes(name));
-    if (steps.length) heading(host, "How it works");
-    for (const name of steps) row(host, name, "", () => showLogic(name));
+    if (sourceFiles.length > 12) {
+      const all = expandedFiles.has(id);
+      host.append(button(all ? "Show fewer files" : "Show all " + sourceFiles.length + " files", () => {
+        if (all) expandedFiles.delete(id); else expandedFiles.add(id);
+        choose(id);
+      }, { "aria-label": all ? "Show fewer files" : "Show all files", class: "ca-quiet ca-small-btn" }));
+    }
+
+    if (mode !== "hybrid" && steps.length) {
+      heading(host, "How it works");
+      for (const name of steps) row(host, name, "", () => showLogic(name));
+    }
+
+    if (snapshot.proposal) {
+      drawReviewComments(host, id);
+    }
     drawNotes(host, record);
   }
+
+  function drawReviewComments(host, id) {
+    const list = commentsFor(id);
+    if (list.length) {
+      heading(host, "Comments on this part");
+      for (const c of list) {
+        const card = element("article", null, { class: "ca-comment-card" });
+        const meta = element("div", null, { class: "ca-comment-meta" });
+        meta.append(
+          element("span", c.request_type === "change" ? "Change request" : "Comment", { class: "ca-pill ca-pill-info" }),
+          element("span", c.withdrawn ? "withdrawn" : c.status || (c.resolved ? "resolved" : "open"), { class: "ca-pill ca-pill-" + (c.resolved ? "ok" : "warn") })
+        );
+        card.append(meta, element("p", c.comment || ""));
+        if (c.reply) card.append(element("p", "Marshal: " + c.reply, { class: "ca-comment-reply" }));
+        if (c.questions?.length) card.append(element("p", "Questions: " + c.questions.join(" · "), { class: "ca-comment-reply" }));
+        host.append(card);
+      }
+    }
+    const back = cap("run/architecture.comment");
+    if (back && actions.comment && !live.accept?.accepted) {
+      host.append(button("Comment on this part", () => {
+        returnAbout = id;
+        returning = true;
+        full = false;
+        sideTab = "";
+        if (!returnText.trim()) returnText = id + ": ";
+        redraw();
+        graph.querySelectorAll("textarea")[0]?.focus();
+      }, { "aria-label": "Comment on " + id, class: "ca-quiet ca-link" }));
+    }
+  }
+
   function topic(host, text, from) {
     const header = element("div", null, { class: "ca-part" });
     header.append(element("h2", text), button("×", () => {
-      const back = from();
+      const back = from?.();
+      sideTab = "";
       choose(null);
       back?.focus();
     }, { "aria-label": "Close details" }));
@@ -829,23 +1638,24 @@ export function architecture(root, actions = {}) {
     } else {
       const change = changeOf(id);
       if (change) host.append(element("p", change === "new" ? "New in this map" : cap1(change) + " in this map", { class: "ca-badge" }));
-      for (const f of snapshot.findings?.[id] || []) problem(host, f);
-      fact("Carries", c.carries);
+      for (const f of problemsOf(id)) problem(host, f);
+      fact(c.stated ? "Carries · stated by a model" : "Carries", c.carries);
       fact("How", c.protocol);
-      fact("May", c.access && c.access.split("").map(x => ({ R: "read", W: "write", X: "run" }[x] || x)).join(", "));
+      fact("Access", c.access ? c.access + " · " + accessLong(c.access) : "");
       fact("Uses", c.imports);
       fact("How it is known", { extracted: "Read from the code", planned: "Planned; the code does not have it yet", stated: "Stated, not read from the code" }[c.origin]);
       const since = elements.get(id)?.changed_revision;
-      fact("Changed in revision", since > 1 ? since : "");
+      fact("Changed in revision", since > 1 ? String(since) : "");
     }
     heading(host, "Between");
     for (const key of [c.from, c.to]) row(host, nameOf(key), logic ? snapshot.logic.actors?.[key] || "" : snapshot.parts?.[key]?.purpose || "", other(key));
     if (facts.children.length) host.append(facts);
+    if (!logic && snapshot.proposal) drawReviewComments(host, id);
     if (!logic) drawNotes(host, elements.get(id));
   }
   // One step of a logic drawing, and where it leads.
   function drawStep(host, id) {
-    topic(host, nameOf(id), () => nodes.get(id).group);
+    topic(host, nameOf(id), () => nodes.get(id)?.group);
     const facts = element("dl");
     for (const [name, value] of [["Kind", snapshot.logic.kinds?.[id]], ["Who", snapshot.logic.actors?.[id]]]) if (value) facts.append(element("dt", name), element("dd", value));
     host.append(facts);
@@ -864,11 +1674,15 @@ export function architecture(root, actions = {}) {
       return navigator.clipboard.writeText(new URL("/#console/architecture/" + encodeURIComponent(record.id), root.baseURI).href).then(() => say("Copied"), () => say("Not copied"));
     }, { "aria-label": "Copy link", class: "ca-quiet ca-link" });
     host.append(share);
-    for (const note of Object.values(snapshot.records.notes || {})) {
-      if (note.anchor === record.id) host.append(element("p", "Owner note: " + note.text, { class: "ca-note" }));
+    for (const note of Object.values(snapshot.records?.notes || {})) {
+      if (note.anchor === record.id) {
+        const p = element("p", "Owner note: " + note.text, { class: "ca-note" });
+        if (note.created) p.append(element("small", note.created.slice(0, 10)));
+        host.append(p);
+      }
     }
     const may = caps.find(c => c.op === "architecture/note.add" && c.target.id === record.id &&
-      c.revision === snapshot.records.revision);
+      c.revision === snapshot.records?.revision);
     if (readOnly || !may || !actions.previewNote) return;
     const input = element("textarea", null, { "aria-label": "Owner note", maxlength: 8000, rows: 2, placeholder: "A note for the Marshal and the workers" });
     input.value = drafts.get(record.id) || "";
@@ -878,34 +1692,71 @@ export function architecture(root, actions = {}) {
     host.append(input, save);
   }
   const cap1 = text => text.charAt(0).toUpperCase() + text.slice(1);
+  const fnTone = st => ({ works: "ok", partial: "warn", stub: "warn", dead: "bad", unknown: "muted" }[st] || "muted");
 
   function problem(host, f) {
-    const box = element("article", null, { class: "ca-problem ca-problem-" + (f.severity === "error" ? "bad" : "warn") });
-    box.append(element("b", f.title), element("span", [f.evidence || "No file named", f.source].filter(Boolean).join(" · ") + (f.stale ? " · may be out of date: " + f.stale_reason : "")));
+    const sevTone = f.severity === "error" ? "bad" : f.severity === "warning" ? "warn" : "info";
+    const box = element("article", null, { class: "ca-problem ca-problem-" + sevTone });
+    const meta = element("div", null, { class: "ca-problem-meta" });
+    meta.append(
+      element("span", f.severity || "error", { class: "ca-pill ca-pill-" + sevTone }),
+      element("span", f.stale ? "stale · " + f.status : f.status, { class: "ca-pill ca-pill-" + (f.stale ? "warn" : ["fixed", "verified"].includes(f.status) ? "ok" : "muted") })
+    );
+    if (f.kind) meta.append(element("span", f.kind, { class: "ca-pill ca-pill-muted" }));
+    box.append(
+      meta,
+      element("b", f.title),
+      element("span", [f.evidence || "No file named", f.source].filter(Boolean).join(" · ") + (f.stale ? " · may be out of date: " + f.stale_reason : ""))
+    );
+    if (f.provenance?.length) {
+      const p = f.provenance[f.provenance.length - 1];
+      const prov = [p.task && "task " + p.task, p.reviewer && "by " + p.reviewer, p.commit && p.commit.slice(0, 7), p.delivery].filter(Boolean).join(" · ");
+      if (prov) box.append(element("small", prov, { class: "ca-prov" }));
+    }
     const may = !readOnly && f.id && cap("architecture/finding.status", f.id);
     if (may && actions.finding) {
       const steps = element("div", null, { class: "ca-picks", role: "group", "aria-label": "Where this problem stands" });
+      let pendingClose = "";
+      const whyWrap = element("div", null, { class: "ca-why-wrap" });
+      whyWrap.hidden = true;
       const why = element("input", null, { "aria-label": "What closes it", placeholder: "What closes it: a commit or a check" });
+      const applyClose = button("Apply", event => {
+        if (!why.value.trim() || !pendingClose) return;
+        actions.finding(may, pendingClose, why.value.trim(), event.currentTarget);
+      }, { "aria-label": "Apply closure evidence", class: "ca-accept" });
+      why.onkeydown = event => {
+        if (event.key === "Enter" && why.value.trim() && pendingClose) {
+          event.preventDefault();
+          actions.finding(may, pendingClose, why.value.trim(), applyClose);
+        }
+      };
+      whyWrap.append(why, applyClose);
       for (const value of statuses) {
         const item = button(value, event => {
           if (value === f.status) return;
           // A closed problem needs its proof.
-          if (["fixed", "verified"].includes(value) && !why.value.trim()) { why.hidden = false; why.focus(); return; }
+          if (["fixed", "verified"].includes(value) && !why.value.trim()) {
+            pendingClose = value;
+            whyWrap.hidden = false;
+            why.focus();
+            return;
+          }
           actions.finding(may, value, why.value.trim(), event.currentTarget);
         }, { "aria-label": "Mark as " + value, "aria-pressed": String(value === f.status) });
         steps.append(item);
       }
-      why.hidden = true;
-      box.append(steps, why);
-    } else box.append(element("span", f.status));
+      box.append(steps, whyWrap);
+    }
     host.append(box);
   }
 
   function reveal(id) {
     if (!diagrams.has(id)) return false;
     returning = false;
+    sideTab = "";
     if (logic || !nodes.has(id)) {
       logic = "";
+      if (mode === "logic") mode = "parts";
       view = diagrams.get(id);
       selected = id;
       redraw();
@@ -921,20 +1772,25 @@ export function architecture(root, actions = {}) {
     const name = drawnIn(id);
     if (!name || !ends(id)) return false;
     returning = false;
+    sideTab = "";
     if (logic || view !== name) {
       logic = "";
+      if (mode === "logic") mode = "parts";
       view = name;
       selected = null;
       redraw();
     }
     choose(null, id);
-    lines.find(l => l.id === id).g.focus();
+    lines.find(l => l.id === id)?.g.focus();
     return true;
   }
 
   function select(anchor) {
     const entry = [...elements].find(([, record]) => record.id === anchor);
-    return !!entry && (reveal(entry[0]) || revealLine(entry[0]));
+    if (!entry) return false;
+    const key = entry[0];
+    if (key.startsWith("area:")) { openArea(key.slice(5)); return true; }
+    return reveal(key) || revealLine(key);
   }
 
   // ---- the full review, on demand
@@ -948,7 +1804,7 @@ export function architecture(root, actions = {}) {
     root.setAttribute("data-review", !there ? "none" : only ? "only" : full ? "full" : "aside");
     if (full || only) reviewHost.removeAttribute?.("inert"); else reviewHost.setAttribute("inert", "");
     if (!there || only) return;
-    const toggle = button(full ? "Back to the map" : "Full review", () => { full = !full; returning = false; opened = ""; redraw(); }, { "aria-label": full ? "Back to the map" : "Full review", class: "ca-quiet" });
+    const toggle = button(full ? "Back to the map" : "Full review", () => { full = !full; returning = false; opened = ""; sideTab = ""; redraw(); }, { "aria-label": full ? "Back to the map" : "Full review", class: "ca-quiet" });
     verdict.replaceChildren(toggle, ...verdict.children);
   }
 
@@ -958,7 +1814,7 @@ export function architecture(root, actions = {}) {
     drafts.delete(anchor);
     if (nodes.has(selected) && elements.get(selected)?.id === anchor || picked && elements.get(picked)?.id === anchor) choose(selected, picked);
   }
-  function returned() { returning = false; returnText = ""; if (lastFrame) redraw(); }
+  function returned() { returning = false; returnText = ""; returnAbout = ""; if (lastFrame) redraw(); }
 
   return { update, reviewHost, select, clearDraft, returned };
 }

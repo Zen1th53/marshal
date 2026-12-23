@@ -84,13 +84,33 @@
 #console-shell .ca-key::before { content:""; width:16px; height:11px; border:1.5px solid var(--accent); border-radius:var(--radius-sm); }
 #console-shell .ca-key-bad::before { width:9px; height:9px; margin:0 4px; border:0; background:var(--bad); }
 #console-shell .ca-key-area::before { border-color:var(--muted); box-shadow:3px 3px 0 -1px var(--muted); }
+#console-shell .ca-key-logic::before { border-color:var(--accent); background:color-mix(in oklab,var(--accent) 18%,transparent); }
+#console-shell .ca-help-access { margin-top:6px; padding-top:8px; border-top:1px solid var(--line); }
 #console-shell .ca-pop [aria-current] { color:var(--text); background:var(--panel-2); }
 #console-shell .ca-filters, #console-shell .ca-right { display:flex; align-items:center; gap:4px; }
 #console-shell .ca-right { margin-left:auto; }
 #console-shell .ca-filter::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:var(--radius-round); background:var(--accent); }
 #console-shell .ca-filter.ca-bad::before { background:var(--bad); }
 #console-shell .ca-root:where([data-review]) :is(.ca-filter,.ca-choice)[aria-pressed="true"], #console-shell .ca-root:where([data-review]) [aria-expanded="true"] { color:var(--text); background:var(--panel-2); border-color:var(--control-edge); }
+#console-shell .ca-root:where([data-review]) .ca-active { color:var(--accent); border-color:var(--accent); }
+#console-shell .ca-has-drift::after { content:""; display:inline-block; width:7px; height:7px; margin-left:7px; border-radius:var(--radius-round); background:var(--warn); vertical-align:middle; }
+#console-shell .ca-icon-btn { display:inline-flex; align-items:center; justify-content:center; padding:0 10px; }
+#console-shell .ca-refresh-icon { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
 #console-shell .ca-menu { position:relative; }
+#console-shell .ca-filter-pop { left:0; right:auto; min-width:300px; max-width:min(380px,calc(100vw - 32px)); padding:12px; display:grid; gap:12px; }
+#console-shell .ca-fgroup { display:grid; gap:6px; }
+#console-shell .ca-flbl { font:600 11px/1.3 var(--sans); letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
+#console-shell .ca-fpills { display:flex; flex-wrap:wrap; gap:5px; }
+#console-shell .ca-root:where([data-review]) .ca-fpill { width:auto; min-width:44px; min-height:36px; padding:4px 10px; border:1px solid var(--control-edge); border-radius:var(--radius-sm); font:500 12.5px/1.3 var(--mono); justify-content:center; text-align:center; }
+#console-shell .ca-root:where([data-review]) .ca-fpill[aria-pressed="true"] { color:var(--accent); background:var(--panel-2); border-color:var(--accent); }
+#console-shell .ca-fswitches { display:grid; gap:6px; padding-top:8px; border-top:1px solid var(--line); }
+#console-shell .ca-root:where([data-review]) .ca-fswitch { width:100%; min-height:36px; padding:4px 2px; justify-content:flex-start; align-items:center; gap:10px; font:13.5px/1.4 var(--sans); color:var(--text); }
+#console-shell .ca-root:where([data-review]) .ca-freset { width:auto; justify-self:start; min-height:36px; padding:4px 12px; border:1px solid var(--control-edge); color:var(--text); }
+#console-shell .ca-hist-row { display:flex; align-items:center; gap:4px; }
+#console-shell .ca-hist-row > button:first-child { flex:1; }
+#console-shell .ca-root:where([data-review]) .ca-hist-cmp { flex:none; width:auto; padding:6px 10px; color:var(--accent); }
+#console-shell .ca-root:where([data-review]) .ca-hist-cmp[aria-pressed="true"] { background:var(--panel-2); border-color:var(--accent); }
+#console-shell .ca-root:where([data-review]) .ca-cmp-stop { color:var(--accent); margin-bottom:4px; }
 #console-shell .ca-zoom { display:flex; }
 #console-shell .ca-zoom button { padding:0 10px; }
 
@@ -126,13 +146,32 @@
 #console-shell .ca-node[aria-pressed="true"] .ca-box { stroke:var(--accent); }
 #console-shell .ca-node:focus-visible .ca-box { stroke-width:4; stroke:var(--accent); }
 #console-shell .ca-dot { fill:var(--bad); stroke:var(--panel); stroke-width:3; }
+#console-shell .ca-dot-warn, #console-shell .ca-dot-fn-warn { fill:var(--warn); }
+#console-shell .ca-dot-info { fill:var(--accent); }
+#console-shell .ca-dot-fn-ok { fill:var(--ok); }
+#console-shell .ca-dot-fn-bad { fill:var(--bad); }
+#console-shell .ca-dot-fn-muted { fill:var(--muted); }
 #console-shell .ca-canvas .ca-dot-n { fill:var(--bg); font:700 14px var(--sans); }
+#console-shell .ca-comment-dot { fill:var(--warn); stroke:var(--panel); stroke-width:2; }
+#console-shell .ca-logic-badge { cursor:pointer; outline:none; }
+#console-shell .ca-logic-badge-bg { fill:var(--panel); stroke:var(--accent); stroke-width:1.3; }
+#console-shell .ca-canvas .ca-logic-badge-text { fill:var(--accent); font:600 11px var(--mono); }
+#console-shell .ca-logic-badge:is(:hover,:focus-visible) .ca-logic-badge-bg { fill:color-mix(in oklab,var(--accent) 18%,var(--panel)); }
 #console-shell .ca-edge path { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-opacity:.5; }
 #console-shell .ca-edge[data-change]:not([data-change=""]) path:first-child { stroke:var(--accent); stroke-opacity:.9; stroke-dasharray:7 5; }
+#console-shell .ca-edge[data-problem="bad"] path:first-child { stroke:var(--bad); stroke-opacity:.85; }
+#console-shell .ca-edge[data-problem="warn"] path:first-child { stroke:var(--warn); stroke-opacity:.85; }
+#console-shell .ca-edge[data-problem="info"] path:first-child { stroke:var(--accent); stroke-opacity:.85; }
 #console-shell .ca-edge.ca-linked path:first-child { stroke:var(--accent); stroke-opacity:1; stroke-width:2; }
 #console-shell .ca-edge[role="button"] { cursor:pointer; outline:none; }
 #console-shell .ca-edge .ca-hit { stroke:transparent; stroke-width:16; stroke-dasharray:none; pointer-events:stroke; animation:none; }
 #console-shell .ca-edge:focus-visible path:first-child { stroke:var(--accent); stroke-opacity:1; stroke-width:4; }
+#console-shell .ca-canvas[data-edges="linked"] .ca-edge:not(.ca-linked):not([data-problem]:not([data-problem=""])) { opacity:0; pointer-events:none; }
+#console-shell .ca-access-pill { pointer-events:none; }
+#console-shell .ca-access-bg { fill:var(--panel); stroke:var(--control-edge); stroke-width:1; }
+#console-shell .ca-canvas .ca-access-text { fill:var(--muted); font:600 11px var(--mono); }
+#console-shell .ca-edge.ca-linked .ca-access-bg { stroke:var(--accent); }
+#console-shell .ca-edge.ca-linked .ca-access-text { fill:var(--accent); }
 #console-shell .ca-canvas .ca-guard { paint-order:stroke; stroke:var(--panel); stroke-width:6px; }
 #console-shell .ca-tip { fill:none; stroke:var(--muted); stroke-width:1.3; }
 #console-shell .ca-spark { fill:var(--accent); }
@@ -164,18 +203,49 @@
 #console-shell .ca-row b { color:var(--text); font-weight:600; }
 #console-shell .ca-row span { font:14px/1.5 var(--sans); }
 #console-shell .ca-row span:empty { display:none; }
-#console-shell .ca-root:where([data-review]) :is(.ca-row-bad,.ca-row-warn,.ca-row-new) { padding-left:26px; }
-#console-shell :is(.ca-row-bad,.ca-row-warn,.ca-row-new)::before, #console-shell .ca-problem::before {
+#console-shell .ca-root:where([data-review]) :is(.ca-row-bad,.ca-row-warn,.ca-row-new,.ca-row-info,.ca-row-ok) { padding-left:26px; }
+#console-shell :is(.ca-row-bad,.ca-row-warn,.ca-row-new,.ca-row-info,.ca-row-ok)::before, #console-shell .ca-problem::before {
   content:""; position:absolute; left:10px; top:14px; width:7px; height:7px; border-radius:var(--radius-round); background:var(--accent);
 }
 #console-shell .ca-row-bad::before, #console-shell .ca-problem-bad::before { background:var(--bad); }
 #console-shell .ca-row-warn::before, #console-shell .ca-problem-warn::before { background:var(--warn); }
-#console-shell .ca-problem { position:relative; display:grid; gap:2px; margin:12px 0; padding:9px 12px 9px 26px; background:var(--panel); border-radius:var(--radius); font-size:14px; }
+#console-shell .ca-row-ok::before { background:var(--ok); }
+#console-shell .ca-problem { position:relative; display:grid; gap:3px; margin:12px 0; padding:10px 12px 10px 26px; background:var(--panel); border-radius:var(--radius); font-size:14px; }
 #console-shell .ca-problem span { color:var(--muted); font-size:13px; }
+#console-shell .ca-problem-meta, #console-shell .ca-comment-meta { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:2px; }
+#console-shell .ca-pill { display:inline-flex; align-items:center; padding:1px 8px; border-radius:var(--radius-round); font:600 11.5px/1.45 var(--mono); background:var(--panel-2); color:var(--muted); }
+#console-shell .ca-pill-ok { color:var(--ok); background:var(--ok-bg); }
+#console-shell .ca-pill-warn { color:var(--warn); background:color-mix(in oklab,var(--warn) 14%,var(--panel)); }
+#console-shell .ca-pill-bad { color:var(--bad); background:var(--del-bg); }
+#console-shell .ca-pill-info { color:var(--accent); background:color-mix(in oklab,var(--accent) 14%,var(--panel)); }
+#console-shell .ca-pill-muted { color:var(--muted); background:var(--panel-2); }
+#console-shell .ca-pill-row { display:flex; flex-wrap:wrap; gap:6px; margin:8px 0; }
+#console-shell .ca-root:where([data-review]) .ca-pill-row .ca-pill { min-width:0; min-height:34px; padding:3px 10px; border:1px solid var(--control-edge); }
+#console-shell .ca-root:where([data-review]) .ca-pill-row .ca-pill[aria-pressed="true"] { border-color:var(--accent); }
+#console-shell .ca-prov { color:var(--muted); font:12px/1.45 var(--mono); margin-top:2px; }
+#console-shell .ca-why-wrap { display:flex; gap:6px; align-items:center; margin-top:8px; }
+#console-shell .ca-why-wrap input { flex:1; min-width:0; min-height:36px; padding:4px 10px; background:var(--panel-2); color:var(--text); border:1px solid var(--control-edge); border-radius:var(--radius-sm); font:13px/1.4 var(--sans); }
+#console-shell .ca-root:where([data-review]) .ca-why-wrap button { min-height:36px; flex:none; }
 #console-shell .ca-picks { display:flex; flex-wrap:wrap; gap:4px; margin:6px 0 0; }
 #console-shell .ca-picks button { padding:4px 11px; text-align:left; color:var(--text); background:var(--panel); border-color:var(--control-edge); font-weight:400; }
 #console-shell .ca-picks [aria-pressed="true"] { border-color:var(--accent); color:var(--accent); font-weight:600; }
+#console-shell .ca-fn-row, #console-shell .ca-cov-row { display:flex; align-items:center; justify-content:space-between; gap:8px; padding:6px 0; border-bottom:1px solid var(--line); font-size:13.5px; }
+#console-shell .ca-cov-row { flex-wrap:wrap; }
+#console-shell .ca-cov-row small { flex-basis:100%; color:var(--muted); font-size:12px; }
+#console-shell .ca-info-card, #console-shell .ca-comment-card, #console-shell .ca-cmp-card { padding:10px 12px; margin:8px 0; background:var(--panel); border-radius:var(--radius); font-size:13.5px; }
+#console-shell .ca-comment-reply { color:var(--muted); font-size:13px; border-left:2px solid var(--accent); padding-left:8px; margin-top:6px; }
+#console-shell .ca-root:where([data-review]) .ca-cmp-title { min-height:32px; padding:0; color:var(--text); font:600 14px/1.3 var(--sans); text-align:left; }
+#console-shell .ca-cmp-dl { margin:6px 0 0; }
+#console-shell .ca-cmp-removed { opacity:.85; border:1px dashed var(--bad); }
+#console-shell .ca-cmp-add { color:var(--bad); font-size:13px; }
+#console-shell .ca-cmp-gone { color:var(--ok); font-size:13px; }
+#console-shell .ca-muted { color:var(--muted); font-size:13px; }
+#console-shell .ca-origin-tag { color:var(--muted); font:12px/1.4 var(--mono); margin-top:-4px; }
+#console-shell .ca-part-acts { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0; }
+#console-shell .ca-root:where([data-review]) .ca-small-btn { min-height:36px; margin-top:6px; font-size:12.5px; }
+#console-shell .ca-member-path { font:12.5px/1.5 var(--mono); color:var(--muted); margin:4px 0; }
 #console-shell .ca-note { padding:9px 12px; background:var(--panel); border-radius:var(--radius); }
+#console-shell .ca-note small { display:block; color:var(--muted); font:11.5px var(--mono); margin-top:4px; }
 #console-shell .ca-inside dl { margin:16px 0 0; }
 #console-shell .ca-inside dt { color:var(--muted); font-size:13px; }
 #console-shell .ca-inside dd { margin:0 0 10px; font:12.5px/1.6 var(--mono); white-space:pre-line; }
@@ -236,6 +306,7 @@
   #console-shell :is(.ca-inside,.ca-pop,.ca-band) { animation:ca-arrive var(--motion-base) var(--motion-ease) backwards; }
   #console-shell .ca-root:where([data-review]) .ca-accept { transition:transform var(--motion-fast) var(--motion-ease); }
   #console-shell .ca-root:where([data-review]) .ca-accept:enabled:active { transform:scale(.97); }
+  #console-shell .ca-spinning .ca-refresh-icon { animation:ca-spin 900ms linear infinite; }
 }
 @media (prefers-reduced-motion:reduce) {
   #console-shell .ca-spark { display:none; }
@@ -244,6 +315,7 @@
 @keyframes ca-slide { from { transform:translateX(105%); } }
 @keyframes ca-map-appear { from { opacity:0; } }
 @keyframes ca-breathe { 50% { opacity:.45; } }
+@keyframes ca-spin { to { transform:rotate(360deg); } }
 
 /* The page keeps the same live review across paints. Behind the map it stays
    laid out, unseen and out of reach, so that it opens at once. */

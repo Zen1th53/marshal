@@ -79,7 +79,8 @@ export function mountConsoleArchitecture(slots, component, controller) {
   // The open review: its own state, for the map, and the state of its Accept.
   let draft = null, draftKey = "", draftDigest = "", draftSequence = 0, draftOnly = false, accept = null, phase = "loading";
   let map, frame = null, snapshot = null, snapshotVersion = 0, selected = "", pending = null;
-  let sequence = 0, disposed = false, visible = false, stale = false;
+  let compareRef = "", compareSnapshot = null, compareVersion = 0, comparePhase = "", compareSequence = 0;
+  let sequence = 0, disposed = false, visible = false, stale = false, refreshing = false;
   // Whether the page's own row of controls stands over the open review.
   let bar = false;
   let navKey = null, renderKey = null, project, acceptedKey, acceptedSeen, noteRevision, returnFocus = null;
@@ -100,7 +101,50 @@ export function mountConsoleArchitecture(slots, component, controller) {
       revision(value) {
         if (!current()) return;
         selected = value || "";
+        compareSequence++;
+        compareRef = "";
+        compareSnapshot = null;
+        comparePhase = "";
         load();
+      },
+      compare(value) {
+        if (!current()) return;
+        const next = value || "";
+        const request = ++compareSequence;
+        if (!next) {
+          compareRef = "";
+          compareSnapshot = null;
+          comparePhase = "";
+          renderKey = null;
+          render();
+          return;
+        }
+        compareRef = next;
+        compareSnapshot = null;
+        comparePhase = "loading";
+        renderKey = null;
+        render();
+        const [kind, rev] = next.split(":");
+        const query = "?kind=" + encodeURIComponent(kind || "") + "&revision=" + encodeURIComponent(rev || "");
+        controller.get("/api/architecture" + query).then(r => {
+          if (request !== compareSequence || disposed) return;
+          if (!r.ok || typeof r.d?.notice !== "string") {
+            compareSnapshot = null;
+            comparePhase = "failed";
+          } else {
+            compareSnapshot = r.d;
+            comparePhase = "";
+            compareVersion++;
+          }
+          renderKey = null;
+          render();
+        }, () => {
+          if (request !== compareSequence || disposed) return;
+          compareSnapshot = null;
+          comparePhase = "failed";
+          renderKey = null;
+          render();
+        });
       },
       previewNote(capability, text, button) {
         if (!current()) return;
@@ -114,7 +158,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
         });
       }
     };
-    out.reload = () => current() && load();
+    out.reload = () => current() && load(true);
     const now = (body, button, applied) => controller.sendNow(body, button, () => { if (current() && !disposed) applied?.(); });
     if (controller.sendNow && controller.newWorkRequest) {
       out.comment = (capability, text, button) => current() && now(controller.newWorkRequest(capability, { text }), button, () => map.returned());
@@ -166,15 +210,16 @@ export function mountConsoleArchitecture(slots, component, controller) {
 
   function render() {
     if (!visible) return;
-    const key = [viewDigest(frame), snapshotVersion, draftKey, draftDigest, draftOnly, phase, JSON.stringify(accept)].join("|");
+    const key = [viewDigest(frame), snapshotVersion, draftKey, draftDigest, draftOnly, phase, refreshing, compareRef, comparePhase, compareVersion, JSON.stringify(accept)].join("|");
     if (key === renderKey) return;
     renderKey = key;
     // A draft that waits is what the owner came for. A revision picked in the
     // history is shown instead of it.
     const drawing = draftingNote(frame);
     const shown = draft && !snapshot?.selected ? draft.snapshot : drawing && !snapshot?.selected ? null : snapshot;
+    const compare = compareRef ? { ref: compareRef, phase: comparePhase, snapshot: compareSnapshot } : null;
     map.update(frame, shown, { phase: drawing ? "drawing" : phase, note: drawing, accept, reviewOnly: draftOnly,
-      review: draft && { state: draft.state, rules: draft.rules } });
+      refreshing, compare, review: draft && { state: draft.state, rules: draft.rules } });
   }
 
   // Reads what the review shows, again when its Accept speaks of another
@@ -208,6 +253,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
 
   // An equal reply is not drawn again: the camera and the focus stay.
   function show(next) {
+    refreshing = false;
     phase = next ? "" : phase === "loading" ? "none" : phase;
     if (JSON.stringify(next) !== JSON.stringify(snapshot)) {
       snapshot = next;
@@ -219,6 +265,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
 
   // Keeps what is drawn, and puts the revision choice back to it.
   function fail() {
+    refreshing = false;
     pending = null;
     phase = "failed";
     selected = shownRevision(snapshot);
@@ -228,13 +275,14 @@ export function mountConsoleArchitecture(slots, component, controller) {
     say(notices.failed);
   }
 
-  function load() {
+  function load(explicit = false) {
     stale = false;
     const request = ++sequence;
     const [kind, revision] = selected ? selected.split(":") : [];
     const query = selected ? "?kind=" + encodeURIComponent(kind) + "&revision=" + encodeURIComponent(revision) : "";
     if (!snapshot || selected !== shownRevision(snapshot)) say(notices.loading);
     if (!snapshot) { phase = "loading"; render(); }
+    else if (explicit) { refreshing = true; render(); }
     controller.get("/api/architecture" + query).then(r => {
       if (request !== sequence || disposed) return;
       if (r.code === 401) {
@@ -293,7 +341,12 @@ export function mountConsoleArchitecture(slots, component, controller) {
     if (note) noteRevision = note.revision;
     if (projectChanged) {
       sequence++;
+      compareSequence++;
       selected = "";
+      compareRef = "";
+      compareSnapshot = null;
+      comparePhase = "";
+      refreshing = false;
       pending = null;
       returnFocus = null;
       snapshot = null;
@@ -369,6 +422,11 @@ export function mountConsoleArchitecture(slots, component, controller) {
     if (disposed) return;
     disposed = true;
     sequence++;
+    compareSequence++;
+    compareRef = "";
+    compareSnapshot = null;
+    comparePhase = "";
+    refreshing = false;
     pending = null;
     returnFocus = null;
     slots.nav.replaceChildren();
