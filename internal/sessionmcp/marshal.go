@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -73,7 +74,7 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 			cleanup()
 			return nil, nil, noop, err
 		}
-		return append(args, "--mcp-config", path), env, cleanup, nil
+		return append(onlyNamedServers(args), "--mcp-config", path), env, cleanup, nil
 	case "opencode":
 		// The server joins the OpenCode configuration the turn launches with,
 		// as a worker's does (Configure).
@@ -94,6 +95,14 @@ func ConfigureMarshal(provider, root string, args, env []string) ([]string, []st
 	default:
 		return nil, nil, noop, fmt.Errorf("unsupported Marshal MCP provider")
 	}
+}
+
+// onlyNamedServers makes Claude use no tool server but those its launch names.
+func onlyNamedServers(args []string) []string {
+	if slices.Contains(args, "--strict-mcp-config") {
+		return args
+	}
+	return append(args, "--strict-mcp-config")
 }
 
 // CodexServerFlags configures only the Marshal server for this invocation.
