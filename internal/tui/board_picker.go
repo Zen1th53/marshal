@@ -527,7 +527,7 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 // answers. An engine that is missing, switched off, signed out or at its limit
 // opens the launch screen here in both.
 func (w *Workspace) hostChecksPlanner(ctx context.Context, root string) bool {
-	if !editionExtreme || !w.attachedWindow() {
+	if editionExtreme || !w.attachedWindow() {
 		return false
 	}
 	saved := project.SavedPlanner(root)

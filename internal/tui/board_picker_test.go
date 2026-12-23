@@ -165,7 +165,7 @@ func TestAttachedWindowLeavesThePlannerCheckToItsHost(t *testing.T) {
 		left          float64
 		checks, opens bool
 	}{
-		"attached, chosen":           {attached: true, saved: "claude", left: 60, checks: !editionExtreme},
+		"attached, chosen":           {attached: true, saved: "claude", left: 60, checks: editionExtreme},
 		"own host":                   {saved: "claude", left: 60, checks: true},
 		"attached, none chosen":      {attached: true, left: 60, checks: true},
 		"attached, another asked":    {attached: true, saved: "claude", asked: "codex", left: 60, checks: true},
