@@ -28,6 +28,7 @@ class Element {
   addEventListener(event, fn) { this.events[event] = fn; }
   fire(event) { this.events[event](); }
   focus() { this.ownerDocument.activeElement = this; }
+  named(text) { return all(this, 'button').find(b => b.children[0]?.textContent === text); }
   press(key = 'Enter') {
     assert.equal(this.tag, 'button');
     assert.equal(this.type, 'button');
@@ -36,9 +37,9 @@ class Element {
     this.fire('click');
   }
   get height() {
-    if (this.className === 'cl-header') return 20;
+    if (this.className === 'cl-day') return 20;
     if (this.className === 'cl-toggle') return 30;
-    if (this.tag === 'pre') return 60;
+    if (this.className === 'cl-more') return 60;
     return this.children.reduce((sum, child) => sum + child.height, 0);
   }
   get scrollHeight() { return this.height; }
@@ -93,50 +94,45 @@ test('wire frame uses each source, folded counts, and only observed metadata', a
   };
   const v = await mount(f);
   assert.deepEqual(messages(v), ['read plan', 'worker-1 · quiet', '● running · build · started', 'retry ×2']);
-  assert.deepEqual(v.all('cl-origin').map(n => n.textContent), ['tool', 'worker', 'run', 'event']);
-  assert.equal(v.all('cl-branch').length, 0);
   assert.equal(v.all('time').at(-1).textContent, '12:01:00');
-  assert.equal(v.all('cl-warn').length, 2);
+  assert.equal(v.all('cl-line').filter(n => n.attrs['data-level'] === 'warn').length, 2);
+  assert.equal(v.one('cv-says').textContent.replace(/ since.*/, ''), '2 warnings in 4 lines');
+  assert.deepEqual(v.all('cv-filter').map(n => n.textContent), ['All4', 'Builds1', 'Workers1', 'Marshal1', 'Events1', 'Every line', 'Warnings2', 'Errors0']);
   v.all('cl-toggle')[3].press();
-  assert.match(v.one('pre').textContent, /first +2026/);
+  assert.match(v.one('cl-more').textContent, /Events · from 12:00:00 to 12:01:00 · 2026-01-01$/);
   assert.doesNotMatch(v.host.textContent, /sample-value|person@|0001-/);
-  v.all('cl-source')[1].press();
-  assert.ok(!v.host.textContent.includes('worker-1'));
-  v.all('cl-source')[2].press();
-  assert.ok(!v.host.textContent.includes('read plan'));
+  v.host.named('Workers').press();
+  assert.deepEqual(messages(v), ['worker-1 · quiet']);
+  assert.equal(v.host.named('Workers').attrs['aria-pressed'], 'true');
+  v.host.named('Builds').press();
   v.update({ ...f, steps: { items: [{ at: at(62), kind: 'check', text: 'check plan' }] },
     lanes: { items: [{ name: 'worker-1', task: 'T2', signal: { at: at(61), state: 'live' } }] } });
-  assert.deepEqual(messages(v), ['● running · build · started', 'retry ×2']);
-  v.all('cl-source')[1].press();
-  v.all('cl-source')[2].press();
+  assert.deepEqual(messages(v), ['● running · build · started']);
+  v.host.named('All').press();
   assert.deepEqual(messages(v).slice(-2), ['worker-1 · live', 'check plan']);
 });
 
-test('group consecutive lines only, search fields and combine minimum level with source', async () => {
+test('source, level and search work together, each with one press', async () => {
   const rows = ['info', 'error', 'warn', 'debug', 'warn'].map((level, i) => ({
     source: i === 4 ? 'worker' : 'tool', task: i === 3 ? 'T2' : 'T1',
     branch: i < 2 ? 'topic' : 'fix', at: at(i), level, text: 'item ' + i, detail: 'Lint <b>'
   }));
   const v = await mount(rows.reverse(), { project });
-  assert.equal(v.all('cl-block').length, 4);
-  assert.equal(v.all('cl-branch').length, 4);
-  const level = v.one('select'), query = v.one('input');
-  level.value = 'warn';
-  level.fire('change');
+  const query = v.one('input');
+  v.host.named('Warnings').press();
   query.value = 'LINT';
   query.fire('input');
   assert.deepEqual(messages(v), ['item 1', 'item 2', 'item 4']);
-  v.all('cl-source')[1].press(' ');
+  v.host.named('Marshal').press(' ');
   assert.deepEqual(messages(v), ['item 1', 'item 2']);
-  level.value = 'error';
-  level.fire('change');
+  v.host.named('Errors').press();
   assert.deepEqual(messages(v), ['item 1']);
   v.one('cl-toggle').press();
-  assert.match(v.one('pre').textContent, /Lint <b>/);
+  assert.equal(v.one('cl-detail').textContent, 'Lint <b>');
   assert.equal(v.all('b').length, 0);
   query.value = 'missing';
   query.fire('input');
-  assert.equal(v.one('cl-empty').textContent, 'No lines match.');
+  assert.match(v.one('cv-none').textContent, /^No line fits\./);
 });
 
 test('every source has a level, and an event keeps its own identity, task and branch', async () => {
@@ -156,11 +152,11 @@ test('every source has a level, and an event keeps its own identity, task and br
   const tones = ['bad', 'warn', 'info', 'ok', 'muted', ''].map(tone => ({ at: at(1), text: 'a', tone })).reverse();
   assert.deepEqual(logRows({ activity: tones }).map(r => r.level), ['error', 'warn', 'info', 'info', 'info', 'info']);
   const v = await mount(f);
-  assert.match(v.all('cl-branch').at(-1).textContent, /topic/);
   v.all('cl-toggle').at(-1).press();
+  assert.match(v.one('cl-more').textContent, /T1 · topic/);
   v.update({ ...f, activity: [{ ...event, text: 'other words' }] });
   assert.equal(messages(v).at(-1), 'other words');
-  assert.equal(v.all('pre').length, 1, 'the open line stays open');
+  assert.equal(v.all('cl-more').length, 1, 'the open line stays open');
 });
 
 test('pause freezes rows, resume follows latest snapshot and destroy rejects late frames', async () => {
@@ -176,7 +172,7 @@ test('pause freezes rows, resume follows latest snapshot and destroy rejects lat
   v.update(frame(6));
   v.update(frame(7));
   assert.equal(messages(v).length, 5);
-  assert.equal(tail.textContent, '↓ 2 new');
+  assert.equal(tail.textContent, '2 new lines');
   tail.press();
   assert.equal(messages(v).length, 7);
   assert.equal(scroll.scrollTop, scroll.scrollHeight - 100);
@@ -194,7 +190,7 @@ test('anchor and keyboard focus survive expansion, updates and eviction, end re-
   scroll.scrollTop = 325;
   scroll.fire('scroll');
   assert.equal(tail.attrs['aria-pressed'], 'false');
-  const line = () => v.all('cl-toggle').find(n => n.textContent === 'infoline 11');
+  const line = () => v.all('cl-toggle').find(n => n.textContent.endsWith('line 11'));
   const y = line().getBoundingClientRect().top;
   v.one('cl-toggle').press();
   assert.equal(line().getBoundingClientRect().top, y);
@@ -205,17 +201,17 @@ test('anchor and keyboard focus survive expansion, updates and eviction, end re-
   assert.equal(line().getBoundingClientRect().top, y);
   assert.equal(v.doc.activeElement, line());
   assert.equal(line().attrs['aria-expanded'], 'true');
-  assert.equal(tail.textContent, '↓ 1 new');
+  assert.equal(tail.textContent, '1 new line');
   scroll.scrollTop = scroll.scrollHeight;
   scroll.fire('scroll');
   assert.equal(tail.attrs['aria-pressed'], 'true');
   v.update(frame(500));
   assert.equal(v.doc.activeElement, scroll);
-  assert.equal(v.all('pre').length, 0);
+  assert.equal(v.all('cl-more').length, 0);
   assert.equal(scroll.scrollTop, scroll.scrollHeight - 100);
 });
 
-test('mask before search, chips and expansion, omit private fields and unsupported controls', async () => {
+test('mask before search and expansion, omit private fields and unsupported controls', async () => {
   const { SocketAddress } = require('node:net');
   const loopback = new SocketAddress({ family: 'ipv4' }).address;
   assert.match(loopback, /^127\./);
@@ -227,12 +223,11 @@ test('mask before search, chips and expansion, omit private fields and unsupport
     source: 'event', kind: value, task: value, branch: value, text: value, detail: value,
     at: at(i), raw: 'hidden', link, requestId: 'hidden'
   })), { project, subscribe: undefined });
-  assert.ok(v.one('cl-tail').hidden && v.one('cl-level').hidden);
-  assert.equal(v.all('cl-source').filter(n => !n.hidden).length, 1);
+  assert.ok(v.one('cl-tail').hidden);
   assert.equal(v.all('a').length, 0);
   for (let i = 0; i < rows.length; i++) {
     v.all('cl-toggle')[i].press();
-    assert.match(v.one('pre').textContent, /redacted/);
+    assert.match(v.one('cl-more').textContent, /redacted/);
     assert.doesNotMatch(v.host.textContent, /127\.0|localhost|sample-value|example|hidden|token=|\?t=/);
   }
   const query = v.one('input');
@@ -247,14 +242,10 @@ test('Console dark and light tokens, narrow targets, visible focus and offline a
   assert.match(shell, /\[data-theme="light"\] #console-shell\s*\{[^}]*--bg:#f5f6f8/);
   assert.match(shell, /--sans:-apple-system/);
   assert.match(shell, /--mono:ui-monospace/);
-  assert.match(css, /--log-ground:#07090c/);
-  assert.match(css, /\[data-theme="light"\][^{]+\{ --log-ground:#fff/);
-  for (const token of ['radius', 'radius-sm', 'mono', 'sans', 'warn', 'bad', 'accent']) {
-    assert.ok(css.includes('var(--' + token + ')'));
-  }
-  assert.match(css, /max-width:640px[\s\S]*min-height:44px; min-width:44px/);
-  assert.match(css, /\.cl-header[^}]*flex-wrap:wrap/);
-  assert.match(css, /\.cl-line pre[^}]*overflow-wrap:anywhere/);
-  assert.match(css, /:focus-visible[^}]*outline:2px solid var\(--accent\)/);
+  for (const token of ['radius-sm', 'mono', 'sans', 'warn', 'bad', 'accent']) assert.ok(css.includes('var(--' + token + ')'), token);
+  assert.doesNotMatch(css, /#[0-9a-f]{3,8}[;} ]/, 'colours come from the tokens');
+  assert.match(css, /pointer:coarse\)[^@]*min-height:44px/);
+  assert.match(css, /prefers-reduced-motion:reduce/);
+  assert.match(read('console-tasks.css'), /\.cv :focus-visible[^}]*outline:2px solid var\(--accent\)/);
   assert.doesNotMatch(css + source, /@import|@font-face|url\(|innerHTML|outerHTML|insertAdjacentHTML|fetch\(|setInterval|setTimeout|localStorage|window\./);
 });

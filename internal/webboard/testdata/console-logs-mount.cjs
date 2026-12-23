@@ -73,7 +73,7 @@ async function opened() {
 
 test("Advanced alone offers Logs, with no new route or late mount", async () => {
   assert.equal(html.split('href="/console-logs.css"').length, 2);
-  assert.match(html, /id="console-shell"[^]*id="console-offline"[^]*id="console-logs" hidden><\/div>\s*<div id="console-chat"/);
+  assert.match(html, /id="console-shell"[^]*id="console-offline"[^]*id="console-logs" hidden><\/div>[^]*<div id="console-chat"/);
   assert.match(read("page/app.css"), /#console-logs:not\(\[hidden\]\).*display:flex.*min-height:0/);
   const p = board("#activity");
   p.preference.advanced = false;
@@ -83,10 +83,8 @@ test("Advanced alone offers Logs, with no new route or late mount", async () => 
   assert.equal(p.imports.length, 0);
   p.preference.advanced = true;
   p.show();
-  p.go("#console/logs");
   await settle();
-  assert.equal(p.get("s-home").hidden, false);
-  assert.deepEqual(p.lifecycle, []);
+  assert.equal(p.logs.children.length, 0);
   p.go("#console");
   assert.deepEqual(Array.from(p.nav.querySelectorAll("button"), b => b.textContent), ["Chat", "Architecture", "Logs"]);
   const editor = p.get("console-composer").querySelector("textarea");
@@ -94,8 +92,7 @@ test("Advanced alone offers Logs, with no new route or late mount", async () => 
   p.view("Logs");
   assert.equal(p.env.location.hash, "#console");
   assert.ok(!p.logs.hidden && p.map.hidden && p.get("console-chat").hidden && p.get("console-composer").hidden);
-  assert.deepEqual(p.all("cl-source").filter(b => !b.hidden).map(b => b.textContent), ["event"]);
-  assert.equal(p.all("cl-branch").length, 0);
+  assert.deepEqual(p.all("cv-filter").slice(0, 5).map(b => b.textContent), ["All5", "Builds0", "Workers0", "Marshal0", "Events5"]);
   p.one("cl-toggle").focus();
   p.view("Chat");
   assert.equal(p.doc.activeElement, p.env.button(p.nav, "Chat"));
@@ -162,9 +159,8 @@ test("same-run reconnect retains the paused search, expanded line, focus and rea
   const search = p.logs.querySelector("input");
   search.value = "line";
   search.oninput();
-  const level = p.logs.querySelector("select");
-  level.value = "info";
-  level.onchange();
+  const level = p.all("cv-filter")[5];
+  level.onclick();
   tail.click();
   scroll.scrollTop = 10;
   scroll.onscroll();
@@ -179,11 +175,11 @@ test("same-run reconnect retains the paused search, expanded line, focus and rea
   assert.ok(p.get("console-offline").hidden);
   assert.equal(p.logs.querySelector("input"), search);
   assert.equal(search.value, "line");
-  assert.equal(p.logs.querySelector("select").value, "info");
+  assert.equal(level.attrs["aria-pressed"], "true");
   assert.equal(p.doc.activeElement, selected);
   assert.equal(selected.attrs["aria-expanded"], "true");
   assert.equal(scroll.scrollTop, 10);
-  assert.equal(tail.textContent, "↓ 1 new");
+  assert.equal(tail.textContent, "1 new line");
   tail.click();
   assert.equal(scroll.scrollTop, 50);
   scroll.scrollTop = 10;
@@ -205,7 +201,7 @@ test("updates are bounded, equal frames keep nodes and a new run clears the list
   assert.equal(p.one("cl-message").textContent, "line 61");
   p.all("cl-toggle").at(-1).click();
   assert.doesNotMatch(p.logs.textContent, /synthetic/);
-  assert.match(p.logs.querySelector("pre").textContent, /redacted/);
+  assert.match(p.one("cl-more").textContent, /redacted/);
   const first = p.one("cl-toggle");
   p.show();
   assert.equal(p.one("cl-toggle"), first);

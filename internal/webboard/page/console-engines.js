@@ -29,5 +29,5 @@ const wanted = new WeakMap();
 function living(el, look, tries) {
   if (wanted.get(el) !== look) return;
   if (globalThis.MarshalParticles || !tries) return globalThis.consoleLiving?.model(el, look);
-  setTimeout(living, 400, el, look, tries - 1).unref?.();
+  setTimeout(living, 400, el, look, tries - 1)?.unref?.();
 }
