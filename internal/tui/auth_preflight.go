@@ -507,7 +507,8 @@ func providerAuthFailureEvidence(provider, raw string) (detected, providerSpecif
 		if !looksQuotedLiteral(line, "sign in with chatgpt") &&
 			!looksQuotedLiteral(line, "failed to refresh token") &&
 			!looksQuotedLiteral(line, "refresh token was revoked") &&
-			!looksQuotedLiteral(line, "refresh_token_reused") {
+			!looksQuotedLiteral(line, "refresh_token_reused") &&
+			!looksQuotedLiteral(line, "authentication required. please visit") {
 			unquotedLines = append(unquotedLines, lower)
 		}
 	}
