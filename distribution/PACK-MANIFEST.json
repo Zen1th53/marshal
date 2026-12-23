@@ -3445,6 +3445,11 @@
       "bytes": 21415
     },
     {
+      "path": "internal/app/host_session_warning_test.go",
+      "sha256": "2b413208a60cb81e816fcfe6e5f57c545bd06036a2f33a09ed9152f4604134b0",
+      "bytes": 1125
+    },
+    {
       "path": "internal/app/host_sessions.go",
       "sha256": "baf04d69aa072b2d3d32a74a1e43326a141e23e41c4a3b418f1740c81576ac04",
       "bytes": 57204
@@ -23440,6 +23445,11 @@
       "bytes": 6347
     },
     {
+      "path": "internal/tui/web_page_test.go",
+      "sha256": "dd516d39b1fb31a629c0525c63976cda79702c3ab830cf02cd5919ca2532dff5",
+      "bytes": 15145
+    },
+    {
       "path": "internal/tui/web_provider.go",
       "sha256": "5038509f15fa3d82e242d1c078a212008b8796a6965bb977c243398fc845f522",
       "bytes": 3961
@@ -24230,6 +24240,11 @@
       "bytes": 11842
     },
     {
+      "path": "internal/webboard/browser_test.go",
+      "sha256": "1bdf39a9b2d2a9a5b25fafc17728783396e9fa12961e9e96741a604232483966",
+      "bytes": 3511
+    },
+    {
       "path": "internal/webboard/close_join_test.go",
       "sha256": "7eefe90f279ddb7075a36c41dea40e5eb23e78f51fc054de74df81d6e4418346",
       "bytes": 1698
@@ -24978,6 +24993,11 @@
       "path": "internal/webboard/testdata/architecture.cjs",
       "sha256": "fff0d106c3d9d2e6cd12b035928f22cea9cb7ae8728d9d4472f16e98df0624b8",
       "bytes": 41457
+    },
+    {
+      "path": "internal/webboard/testdata/browser.cjs",
+      "sha256": "6f1249b0ef274bf2e9c391765924090c663c5cbf06b3a3e4ffc60a590161e60b",
+      "bytes": 24436
     },
     {
       "path": "internal/webboard/testdata/card.cjs",
