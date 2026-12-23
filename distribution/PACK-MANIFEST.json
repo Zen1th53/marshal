@@ -3411,18 +3411,23 @@
     },
     {
       "path": "internal/app/host_session_carry.go",
-      "sha256": "9d4f066930051c47d9ffb20e7ff1de55f6bf8e0fef2b44161243620b5562767e",
-      "bytes": 18927
+      "sha256": "bb43ea4c08622e7ebfa2a9cc5bfc29194e391dd66cc5f164314a5134769566a6",
+      "bytes": 20458
     },
     {
       "path": "internal/app/host_session_carry_cases_test.go",
-      "sha256": "bbff63e3b1e4a3dd037a72e5c86889dfd9a6a969946b3b67f2863ef7b234f82a",
-      "bytes": 8362
+      "sha256": "f0d86e75bb4016aca71ab72ce366fa1a44e344b52401848428df9e67ac9c98eb",
+      "bytes": 8365
+    },
+    {
+      "path": "internal/app/host_session_carry_cut_test.go",
+      "sha256": "b6b81cdefa0b7ad9d92dfff519d1f2df36c90cac58c4882d91447cd40ad4e7f1",
+      "bytes": 4251
     },
     {
       "path": "internal/app/host_session_carry_test.go",
-      "sha256": "5847b3660fc973fa6a0b18b4153e7b29c21d6bdfc59deed117fd300bfa44923a",
-      "bytes": 4941
+      "sha256": "55edc9ff65018a52baa3d9ff856e9d1a036b22d07464de278c155b27220e726f",
+      "bytes": 4955
     },
     {
       "path": "internal/app/host_session_cases_test.go",
@@ -3476,8 +3481,8 @@
     },
     {
       "path": "internal/app/host_session_history.go",
-      "sha256": "0b7f5573fbc3c0cba2e52bbfa39bb8a724c80a78c19c81bea25635c10f41120c",
-      "bytes": 22546
+      "sha256": "d39ec1a9658fd5c0bff6f160e11fcde6b81111995c80fbea936c87b66f3cad49",
+      "bytes": 22978
     },
     {
       "path": "internal/app/host_session_history_test.go",
@@ -3516,8 +3521,8 @@
     },
     {
       "path": "internal/app/host_session_orders_test.go",
-      "sha256": "0aafba339e25812d1d1a3504af50f3b081ac2b1d50f02d4cba3438bf1caa94ee",
-      "bytes": 3497
+      "sha256": "d7e17a592404ee096522ab183156c5b761cfa8673d96f0ad22af2fbcf8c95efe",
+      "bytes": 3510
     },
     {
       "path": "internal/app/host_session_outbox.go",
@@ -3591,8 +3596,8 @@
     },
     {
       "path": "internal/app/host_session_transcript.go",
-      "sha256": "c5853ed98c196a792a58501db86b1a0720be8439aea8bb390e1eceb9072fee1d",
-      "bytes": 32763
+      "sha256": "91fdae938a5c03f3306ec947f19a196e985a996c787918f5e35d7b080095fb4e",
+      "bytes": 32941
     },
     {
       "path": "internal/app/host_session_transcript_parts_test.go",
@@ -5861,8 +5866,8 @@
     },
     {
       "path": "internal/app/notice_turn_carried_test.go",
-      "sha256": "eb4444b59da7bf4a96616c4867994c8779ca84f5b209e1ec50f041c156d31e00",
-      "bytes": 2572
+      "sha256": "d6f264180c102fe850f2c401bb761a1aa0338d77bef44683d19f784cbc061f23",
+      "bytes": 2593
     },
     {
       "path": "internal/app/notifier.go",
