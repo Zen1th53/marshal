@@ -36,14 +36,12 @@ export function taskFromHash(hash) {
 //   evGet(path)        the page's authenticated read
 //   showTask(hash, id) optional: the owner opened a task or went back ("")
 //   closed()           optional: the sheet closed
-//   setAdvanced(on)    optional: the page's saved Advanced switch
 export function mountConsoleRunsAdapter(host, board) {
   let live = true, frame = null, project, run = "", opening = 0, waiting = null, moving = false;
   const sheet = board.createConsoleRuns({
     evGet: path => board.evGet(path),
     onTask: id => { if (live && board.showTask) board.showTask(hashForTask(id), id); },
-    onClose: () => { if (live && !moving && board.closed) board.closed(); },
-    setAdvanced: board.setAdvanced && (on => { if (live) board.setAdvanced(on); })
+    onClose: () => { if (live && !moving && board.closed) board.closed(); }
   });
   host.append(sheet.element);
 
@@ -77,8 +75,7 @@ export function mountConsoleRunsAdapter(host, board) {
     // the session's own, so an unknown run reads nothing.
     const shown = !settings ? frame : {...frame, settingsActions: {...settings,
       capabilities: (settings.capabilities || []).filter(c => !sessionOps.has(c.op))}};
-    const preference = ((settings || {}).console || {}).preference || {};
-    sheet.update(shown, {runId: run || undefined, advanced: preference.advanced});
+    sheet.update(shown, {runId: run || undefined});
   }
 
   return {

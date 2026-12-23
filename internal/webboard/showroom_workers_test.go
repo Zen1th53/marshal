@@ -90,6 +90,26 @@ func showWorkers(t *testing.T) []*showScene {
 	})
 	all = append(all, g.scenes...)
 
+	// Runs also keeps the runs before this one, and what was said last.
+	g = stage("earlier", "Earlier runs and the kept conversation", func(g *showStage) {
+		g.board.NowLine.EarlierRuns = "2 earlier runs · 3 tasks merged"
+	})
+	before := showWorkDetails().Tasks
+	for i, was := range [][2]string{{"RUN-6/T01", "Import tasks from a file"}, {"RUN-6/T02", "Say which lines were left out"}, {"RUN-5/T01", "Share a list by a link"}} {
+		task := before[i]
+		task.Task, task.Title, task.State = was[0], was[1], "merged"
+		g.scene.Details.Tasks = append(g.scene.Details.Tasks, task)
+	}
+	said := func(role, text string, ago time.Duration) Message {
+		return Message{Role: role, Text: text, At: g.at().Add(-ago).UTC().Format(time.RFC3339)}
+	}
+	g.scene.Details.Transcript = TranscriptPage{Session: "synthetic-session", Older: "synthetic-older",
+		Note: "Roles are what the saved record says; they are not verified.", Messages: []Message{
+			said("codex", "T01 reads the file line by line and names every line it leaves out.", 52*time.Minute),
+			said("claude", "The review found one thing: an empty line was counted as left out.", 47*time.Minute),
+			said("codex", "Empty lines are skipped now, and a test covers it.", 41*time.Minute)}}
+	all = append(all, g.scenes...)
+
 	// words are what the Board then says is the owner's to do, "" for nothing.
 	end := func(id, title, state, note, outcome, words string) {
 		g := stage(id, title, nil)

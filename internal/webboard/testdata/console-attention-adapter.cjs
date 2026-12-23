@@ -219,7 +219,7 @@ const cases = {
     assert.equal(line(), "");
     s.button("Review").click();
     await flush();
-    assert.equal(b.context.location.hash, "#console/memory");
+    assert.equal(b.context.location.hash, "#console/memory/proposed");
     assert.equal(b.posts.length, 0);
   },
   // One choice, one request with the shown card's binding and token; the

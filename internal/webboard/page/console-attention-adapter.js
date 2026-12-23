@@ -191,7 +191,7 @@ export function mountConsoleAttention(slot, board) {
   async function decide(choice, extra, label, shown) {
     // These open an existing page and decide nothing.
     if (shown.decision?.kind === "imported-memories" && choice.value === "allow") {
-      location.hash = "#console/memory";
+      location.hash = "#console/memory/proposed";
       return null;
     }
     if (choice.id === "architecture.open" && shown.review && !shown.review.readOnly) {

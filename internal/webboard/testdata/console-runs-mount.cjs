@@ -136,13 +136,13 @@ test("new attempt rejects stale details and preserves the focused row across fra
   await settle();
   finish(details("obsolete"));
   await settle();
-  assert.match(sheet.textContent, /retrying.*replacement.*not run/);
+  assert.match(sheet.textContent, /retrying.*not run.*Commits to replacemen/);
   assert.doesNotMatch(sheet.textContent, /obsolete|failed/);
   assert.equal(p.env.document.activeElement, row);
   assert.equal(sheet.scrollTop, 85);
   p.env.disconnected("Offline");
   assert.equal(p.get("console-offline").hidden, false);
-  assert.match(sheet.textContent, /replacement/);
+  assert.match(sheet.textContent, /replacemen/);
   p.show();
   assert.equal(p.reads.length, 2);
   p.env.disconnected("Offline");

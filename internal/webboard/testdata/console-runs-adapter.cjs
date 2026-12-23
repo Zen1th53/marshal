@@ -306,7 +306,7 @@ const scenarios = {
     await move('run=run-b');
     quiet.tasks[0].state = 'review';
     p.view.update(quiet);
-    await until(() => p.text().includes('Run changed'), 'refused details');
+    await until(() => p.text().includes('The run changed while its details were read'), 'refused details');
     assert.ok(!p.text().includes('go test — not run'));
 
     // Another project closes the sheet and leaves the focus where it is.
