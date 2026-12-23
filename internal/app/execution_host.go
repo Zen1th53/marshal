@@ -55,6 +55,7 @@ type ExecutionHost struct {
 	nativeCancels map[string][]context.CancelFunc
 	commands      map[string]control.Command
 	receipts      map[string]control.Receipt
+	answered      []answeredRequest // the oldest first; see rememberAnsweredLocked
 	wg            sync.WaitGroup
 	done          chan struct{}
 	noticeSink    func(string, string) error
