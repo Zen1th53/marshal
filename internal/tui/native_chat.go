@@ -476,7 +476,13 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	// From here on nothing is missed: a turn that ended before the pump runs
 	// would leave the question it asked unread.
 	events := tr.Events()
-	w.startBackground(pumps, func(ctx context.Context) { w.pumpChatEvents(ctx, tr, events) })
+	w.startBackground(pumps, func(ctx context.Context) {
+		if !thinking && root != "" {
+			// A turn that ended while nobody watched left its files unread.
+			w.observeMarshalProposalFiles(root)
+		}
+		w.pumpChatEvents(ctx, tr, events)
+	})
 	w.startBackground(pumps, func(ctx context.Context) { w.pumpChatPermissions(ctx, tr) })
 }
 

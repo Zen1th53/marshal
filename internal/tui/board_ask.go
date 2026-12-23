@@ -306,7 +306,7 @@ func (w *Workspace) recoverOpenAsk() *askCard {
 		w.startQueuedLocalAsk(askAnswerBinding{
 			Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision,
 			Actor: card.RequestReceipt.Actor, Choice: card.RequestReceipt.ChoiceIndex,
-		})
+		}, "Marshal was started again")
 	}
 	return card
 }
@@ -1048,7 +1048,7 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 		if state == app.OwnerAnswerQueued {
 			if !retry {
 				req.Choice, req.Key = choiceIdx, ""
-				w.startQueuedLocalAsk(req)
+				w.startQueuedLocalAsk(req, "")
 			}
 			// The receipt was accepted. The error describes the delivery
 			// attempt, so callers that require admission can distinguish it.
@@ -1067,15 +1067,15 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 
 // startQueuedLocalAsk sends a queued answer once the Marshal is free. The
 // receipt stays bound to the chat it was given in. Only when a change of the
-// work mode replaced that chat meanwhile does the answer go to the new one.
-func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding) {
+// work mode replaced that chat meanwhile, or replaced says that something else
+// did, does the answer go to the new one.
+func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, replaced string) {
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		tick := time.NewTicker(sayPoll)
 		defer tick.Stop()
-		changed := false
 		for {
 			if w.chatBinding.modeChanging() {
-				changed = true
+				replaced = "the work mode changed"
 			}
 			select {
 			case <-ctx.Done():
@@ -1086,9 +1086,9 @@ func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding) {
 			if w.chatBinding.modeChanging() || w.marshalAnswering(tr) {
 				continue
 			}
-			if changed && tr != nil {
+			if replaced != "" && tr != nil {
 				if _, same := w.assignedAskReceiver(req.Launch); !same {
-					w.answerNextChat(ctx, req)
+					w.answerNextChat(ctx, req, replaced)
 					return
 				}
 			}
@@ -1099,11 +1099,11 @@ func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding) {
 	})
 }
 
-// answerNextChat gives a queued answer to the chat that a change of the work mode
-// put in the place of the one that asked. The new chat does not know the
+// answerNextChat gives a queued answer to the chat that is now in the place of
+// the one that asked, because of what replaced says. The new chat does not know the
 // question, so it comes along. The message is a note of Marshal: the question is
 // not the owner's words and gives no authority.
-func (w *Workspace) answerNextChat(ctx context.Context, req askAnswerBinding) {
+func (w *Workspace) answerNextChat(ctx context.Context, req askAnswerBinding, replaced string) {
 	ledger := w.askLedger()
 	ledger.answerMu.Lock()
 	defer ledger.answerMu.Unlock()
@@ -1115,7 +1115,7 @@ func (w *Workspace) answerNextChat(ctx context.Context, req askAnswerBinding) {
 	}
 	question, label := rec.Question, rec.RequestReceipt.Label
 	ledger.mu.Unlock()
-	if w.sayAs(ctx, fmt.Sprintf("Before the work mode changed, the owner was asked %q and answered %q.", question, label), true) != 0 {
+	if w.sayAs(ctx, fmt.Sprintf("Before %s, the owner was asked %q and answered %q.", replaced, question, label), true) != 0 {
 		w.admitAskAnswered(ledger, rec, label)
 	}
 }
