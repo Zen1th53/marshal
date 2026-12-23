@@ -594,7 +594,8 @@ func (w *Workspace) addHostNote(n hostedNote) {
 			return
 		}
 	}
-	w.addNote(n.Text, n.Err)
+	// Its own time: what the host said earlier is not news for this window.
+	w.addNoteAt(n.Text, n.Err, n.At)
 }
 
 // readHostPermissions reads the tool calls that wait for the owner in the host.

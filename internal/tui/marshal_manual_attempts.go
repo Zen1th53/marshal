@@ -108,7 +108,7 @@ func (w *Workspace) readCutOffs(ctx context.Context, p *MarshalPanel) map[string
 	found := make(map[string]vm.CutOff)
 	for _, task := range p.run.Tasks {
 		if c := vm.CutOffBuild(task, attempts, rt.ProjectRoot()); c != nil {
-			c.Kept = cleanBoard(w.webSecret(c.Kept))
+			c.Kept, c.Reply = cleanBoard(w.webSecret(c.Kept)), cleanBoard(w.webSecret(c.Reply))
 			found[task.PlanTaskID] = *c
 		}
 	}
@@ -239,6 +239,13 @@ func (w *Workspace) collectManualAttempts(b *vm.Board, p *MarshalPanel) {
 		} else if !a.Finished.IsZero() {
 			// A finished attempt keeps its task, step and outcome only.
 			text = joinDot(label, outcome)
+			if a.Stage == "build" && (outcome == marshal.ManualInterrupted || outcome == marshal.ManualStopped) {
+				root := ""
+				if w.runtime != nil {
+					root = w.runtime.ProjectRoot()
+				}
+				text = joinDot(append([]string{text}, vm.CutOffAttempt(a, root).Lines()...)...)
+			}
 		} else if a.Deadline.IsZero() {
 			text = joinDot(label, a.Phase)
 		} else {
