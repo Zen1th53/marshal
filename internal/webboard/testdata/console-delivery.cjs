@@ -106,6 +106,14 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   show([], ["d", "e"], true);
   assert.deepEqual(Array.from(drawn.thread.turns, t => t.id), ["a", "b", "c", "d", "e"]);
 
+  // A reset that has passed is not announced as one to come.
+  const limited = until => ui.update({act: {}, conversation: {id: "chat-1", limit: {until}, queue: [{...waits, held: false}]},
+    thread: {available: true, turns: []}});
+  limited(new Date(Date.now() + 3600000).toISOString());
+  assert.match(thread.below.textContent, /goes out by itself after the reset at/);
+  limited(new Date(Date.now() - 60000).toISOString());
+  assert.match(thread.below.textContent, /was due to reset at .*goes out by itself shortly\./);
+
   // A read-only page shows the message and offers nothing.
   frame = {conversation: {id: "chat-1", queue: [lost, waits]}, thread: {available: true, turns: []}};
   ui.update(frame);

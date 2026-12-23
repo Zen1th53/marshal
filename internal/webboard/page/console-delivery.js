@@ -178,9 +178,15 @@ function createConsoleDelivery(thread, host) {
     return box;
   }
 
+  function when(at) {
+    const today = at.toDateString() === new Date().toDateString();
+    return at.toLocaleString([], {...(today ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit"});
+  }
+
   function draw(force) {
     const messages = queue || [];
-    const key = JSON.stringify([conversation, owner, messages, limit, !!draftBox()]);
+    const reset = new Date(limit?.until || NaN), passed = reset <= Date.now();
+    const key = JSON.stringify([conversation, owner, messages, limit, passed, !!draftBox()]);
     if (key === drawn && !force) return;
     const had = below.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     drawn = key;
@@ -214,11 +220,11 @@ function createConsoleDelivery(thread, host) {
     const rows = [], held = waits.filter(m => m.held);
     if (waits.length) rows.push(make("div", "cc-reason", waits.length === 1 ? "1 message waits" : waits.length + " messages wait"));
     if (limit && waits.some(m => m.state === "intent" && !m.held)) {
-      const reset = new Date(limit.until || NaN);
       rows.push(make("div", "cc-reason", isNaN(reset)
         ? "The provider's limit is reached, and it did not say when it resets. What waits stays here until you send it."
+        : passed ? "The provider's limit was due to reset at " + when(reset) + ". What waits goes out by itself shortly."
         : "The provider's limit is reached. What waits goes out by itself after the reset at " +
-          reset.toLocaleString([], {...(reset.toDateString() === new Date().toDateString() ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit"}) + "."));
+          when(reset) + "."));
     }
     if (held.length && owner) {
       const box = make("div", "cc-item");
