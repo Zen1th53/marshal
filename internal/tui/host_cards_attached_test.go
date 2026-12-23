@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -191,7 +192,7 @@ func TestOneAnswerClosesTheCrashCardEverywhere(t *testing.T) {
 type goneHost struct{ *ownerClient }
 
 func (goneHost) SessionOperation(context.Context, control.SessionCommand) (control.SessionReply, error) {
-	return control.SessionReply{}, fmt.Errorf("%w: connection refused", api.ErrNotSent)
+	return control.SessionReply{}, fmt.Errorf("%w: %w: connection refused", model.ErrUnavailable, api.ErrNotSent)
 }
 
 // The host is gone while its card is on the screen. The work it showed is not
