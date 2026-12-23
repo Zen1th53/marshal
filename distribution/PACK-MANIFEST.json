@@ -19826,8 +19826,8 @@
     },
     {
       "path": "internal/tui/commands_status_test.go",
-      "sha256": "0bbbe43594f19ea275c08e88c62b22f73f20b948f1c108df82f111f8b19ae7c7",
-      "bytes": 2429
+      "sha256": "e96f921c1658374c13706a9f7b0a6a4abc93042b54af056bd5ba89feb0336984",
+      "bytes": 2432
     },
     {
       "path": "internal/tui/commands_tasks.go",
