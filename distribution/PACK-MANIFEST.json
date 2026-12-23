@@ -20211,8 +20211,8 @@
     },
     {
       "path": "internal/tui/console_journal.go",
-      "sha256": "fcd299e9f2fe38c4d66426a0cce8c3a0106c7dd7c0f7c84307ca4acee7e9eca3",
-      "bytes": 20703
+      "sha256": "fe99ddbc540425aebb25c2a8a869fc117a94ebbb6ca40975f46b7a5e40a545a7",
+      "bytes": 20975
     },
     {
       "path": "internal/tui/console_journal_test.go",
@@ -23113,6 +23113,11 @@
       "path": "internal/tui/refused_message_stays_listed_test.go",
       "sha256": "03b1c1899f57a505131ede735281181f89d28b5d54a9fa8279183edf46f4c74f",
       "bytes": 1971
+    },
+    {
+      "path": "internal/tui/refused_message_stays_unsent_test.go",
+      "sha256": "99eb0eae0a1a97997a8709df9338ce104d7fd1e4d70400d79e82fe28fbd94628",
+      "bytes": 1833
     },
     {
       "path": "internal/tui/registry.go",
