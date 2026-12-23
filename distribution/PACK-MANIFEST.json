@@ -10781,8 +10781,8 @@
     },
     {
       "path": "internal/doctor/doctor_test.go",
-      "sha256": "83bc2eddfd4025b7f66ab480902a286e914f34e5ab34e7aafb3d43b21c94819c",
-      "bytes": 42856
+      "sha256": "05cead04acc89fb68b26062b94aa02f243d12437630d305d902b919d49d149b4",
+      "bytes": 42866
     },
     {
       "path": "internal/doctor/egm_test.go",
@@ -21636,8 +21636,8 @@
     },
     {
       "path": "internal/tui/m11_marshal_test.go",
-      "sha256": "a1abbf5dcac87ea64e2b0ad667118187f6b721b4a3e59230ca8f0356c7517b89",
-      "bytes": 14561
+      "sha256": "a3bd25dda76406df2cf5a914d794f8fbbbd7a9ece34dc69fc7ae4e784b4f396e",
+      "bytes": 14652
     },
     {
       "path": "internal/tui/main_test.go",
@@ -23946,8 +23946,8 @@
     },
     {
       "path": "internal/tui/sign_in_interrupted_test.go",
-      "sha256": "b4e4344e9be9c26c6bd7d07dd5671d63640e40b5be2b496e884eddbf7c271db9",
-      "bytes": 5490
+      "sha256": "fc55d071da891a6a3fb757f7cd4d1628ab8e70f1be41698b8853a37b89aa79fd",
+      "bytes": 5381
     },
     {
       "path": "internal/tui/sign_in_request_opening_test.go",
@@ -23956,8 +23956,8 @@
     },
     {
       "path": "internal/tui/sign_in_terminal_test.go",
-      "sha256": "a1f940a67c09fe19eb2072171f102648ebd2b998cd9ecb43733776795ba64629",
-      "bytes": 8908
+      "sha256": "ac384ec3c4c1604bb54e82b6476f440b07b8594925435ff60e20a697c061c945",
+      "bytes": 9030
     },
     {
       "path": "internal/tui/sign_in_words_test.go",
