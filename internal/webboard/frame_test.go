@@ -539,6 +539,7 @@ var retained = map[string]string{
 	"ThreadTurn.cut":                     "why an answer ends in the middle, in the conversation view",
 	"ThreadTurn.advice":                  "what the owner can do about a cut answer, in the conversation view",
 	"ThreadTurn.after":                   "where another provider went on and what it was told, in the conversation view",
+	"ThreadTurn.fromMarshal":             "no message of the owner started the turn, so the conversation view draws none",
 	"ThreadTurn.blocks":                  "ordered text and tool rows for the optional conversation view",
 	"Frame.firstUse":                     "optional readiness card pending browser integration",
 	"FirstUse.engines":                   "current dispatch readiness for the first-use card",

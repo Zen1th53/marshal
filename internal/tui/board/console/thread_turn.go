@@ -118,7 +118,9 @@ func toolSummary(b vm.ThreadBlock) string {
 func (l ThreadLayout) ConversationText() (string, int) {
 	var lines []string
 	for _, t := range l.turns {
-		lines = append(lines, "You: "+t.Prompt)
+		if !t.FromMarshal {
+			lines = append(lines, "You: "+t.Prompt)
+		}
 		for _, b := range t.Blocks {
 			switch b.Kind {
 			case chattransport.EventText:
@@ -130,7 +132,7 @@ func (l ThreadLayout) ConversationText() (string, int) {
 			}
 		}
 		if t.Cut != "" {
-			lines = append(lines, strings.TrimSpace(t.Cut+"\n\n"+vm.CutOffAdviceFor(t.Cut)))
+			lines = append(lines, strings.TrimSpace(t.Cut+"\n\n"+t.CutAdvice()))
 		}
 		lines = append(lines, l.view.Merges[t.ID]...)
 		if t.After != "" {

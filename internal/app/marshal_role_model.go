@@ -82,8 +82,7 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	if refusal.taskID != "" {
 		pause.TaskID = refusal.taskID
 	}
-	pause.Reason = RedactApprovalText(refusal.Error())
-	pause.Detail = RedactApprovalText(refusal.Error())
+	refusal.raiseRoleModel(pause)
 	pause.Resolutions = []string{refusal.resolution()}
 	return true
 }
@@ -127,8 +126,8 @@ func (r *Runtime) roleAuth(ctx context.Context, provider string) ProviderAuthSta
 				return AuthStatusSignedIn
 			}
 		}
-		if polling := r.pollingService.Load(); polling != nil {
-			q, _ := usage.DispatchQuota(polling.Quotas(), provider)
+		if quotas := r.limitReadings(ctx); quotas != nil {
+			q, _ := usage.DispatchQuota(quotas, provider)
 			if q.Known && !q.Stale && q.Err == "" && (q.From == "Claude subscription" || q.From == "agy /usage") {
 				return AuthStatusSignedIn
 			}

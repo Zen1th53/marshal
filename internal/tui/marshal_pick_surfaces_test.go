@@ -57,8 +57,6 @@ func TestAutomaticMarshalIsTheSameOnEverySurface(t *testing.T) {
 		installed     []string
 		want, blocker string
 	}{
-		{[]string{"claude", "codex", "agy", "opencode"}, "claude", ""},
-		{[]string{"codex", "agy"}, "codex", ""},
 		{[]string{"agy", "opencode"}, "agy", ""},
 		{[]string{"opencode"}, "", marshal.OpenCodeOnlyBlocker},
 		{nil, "", marshal.NoProviderBlocker},
@@ -127,15 +125,14 @@ func TestOpenChatWithoutAnyCLINamesTheSetupStep(t *testing.T) {
 }
 
 // The automatic pick outside the launch check skips a provider that is out of
-// limit, as the launch check does, and still names the first installed one
-// when none is ready.
+// limit, as the launch check does.
 func TestAutomaticMarshalSkipsAProviderOutOfLimit(t *testing.T) {
 	onlyPickerStubs(t, "claude", "codex")
 	reset := time.Now().Add(3 * time.Hour)
 	for _, tc := range []struct {
 		claude, codex float64
 		want          string
-	}{{50, 94, "claude"}, {0, 94, "codex"}, {0, 0, "claude"}} {
+	}{{0, 94, "codex"}, {94, 0, "claude"}} {
 		w := pickerWorkspace(t, quotaLeft("claude", tc.claude, reset), quotaLeft("codex", tc.codex, reset))
 		if got, note := w.chooseMarshalProvider(t.Context()); got != tc.want || project.SavedPlanner(w.providerRoot()) != tc.want {
 			t.Errorf("claude %v%%, codex %v%%: Marshal %q (%s), want %q", tc.claude, tc.codex, got, note, tc.want)

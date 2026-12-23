@@ -87,7 +87,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The status line shows the branch with its changed files, added and removed lines and, through your own `gh`, its open pull request. The tokens open to what the last answer took: input, cache and output.
 - In a conversation, in the terminal and on the Web, you can search, copy, and open the details of a turn.
 - The Web Console says what finished while you were away, and its More menu lets you choose which browser notices you get.
-- While no Marshal is chosen, the terminal Console asks which installed engine it should be.
+- Marshal no longer chooses its engine in silence. When several engines are ready at the first start, the terminal Console asks which one is your Marshal. When exactly one is ready, Marshal takes it and says so, with the engines it left out and why. A signed-in Claude Code is no longer passed over because its sign-in was not known yet.
 - In the terminal, `d` opens the changes of an order in a frame of their own, beside the conversation when the window has 100 columns or more.
 - When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine. Nothing changes until you choose.
 - When a Manual run is delivered in the default edition, a card says so until you mark it as seen.
@@ -95,6 +95,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Fixed
 
 - The Web says that a review is running while it runs and offers no merge until it ends. A run whose tasks were all reviewed no longer reads "accepted without a separate review", and its heading says "Done and reviewed, no final check."
+- When the engine you chose cannot work at a later start, for example because it is out of limit, Marshal no longer switches to another one by itself. The terminal Console says why and asks who goes on.
+- An engine that you install and choose at once is no longer called missing for half a minute.
+- When a second terminal is refused a sign-in that is already open, only that terminal says so.
 - Leaving a terminal no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.
 - Approving a plan no longer waits for a busy disk.
 - In Auto, **Restart this worker** on the Web works for workers that run without a window.

@@ -69,7 +69,7 @@ func (l ThreadLayout) Find(query string) []ThreadScroll {
 			}
 		}
 		if t.Cut != "" {
-			check(ThreadScroll{turn: t.ID, outcome: true}, t.Cut+" "+vm.CutOffAdviceFor(t.Cut))
+			check(ThreadScroll{turn: t.ID, outcome: true}, t.Cut+" "+t.CutAdvice())
 		}
 		for i, line := range l.view.Merges[t.ID] {
 			check(ThreadScroll{turn: t.ID, outcome: true, section: mergeRow, offset: i}, line)
@@ -99,9 +99,15 @@ func (l ThreadLayout) Prompt(s ThreadScroll, delta int) ThreadScroll {
 	if len(l.turns) == 0 {
 		return s
 	}
-	i := l.current(s)
+	i, step := l.current(s), -1
+	if delta > 0 {
+		step = 1
+	}
 	if delta > 0 || s.turn != "" && s.block == 0 && !s.outcome && s.offset <= 0 {
 		i += delta
+	}
+	for i >= 0 && i < len(l.turns) && l.turns[i].FromMarshal {
+		i += step
 	}
 	if i >= len(l.turns) {
 		return ThreadScroll{}

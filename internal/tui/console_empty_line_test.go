@@ -55,8 +55,7 @@ func TestBoardAndItsListHaveTheKeysAfterTheConsole(t *testing.T) {
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	w.frameLinesFull(140, 40)
 	w.endOpening()
-	fake := newFakeChatTransport()
-	consoleThreadAttach(t, w, fake)
+	consoleThreadAttach(t, w, newFakeChatTransport())
 	w.frameLinesFull(140, 40)
 	statusPress(t, w, "h", "i")
 	if !w.nativeChatFocused() || w.consoleThreadDraft() != "hi" {
