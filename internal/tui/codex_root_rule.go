@@ -363,11 +363,17 @@ func codexWorksElsewhere(args []string) bool {
 	return codexFlagSet(args, "-C", "--cd") || codexArgsHave(args, "--worktree", "--remote")
 }
 
+// codexSystemConfig is Codex's configuration for the whole computer. Tests
+// replace it.
+var codexSystemConfig = "/etc/codex/config.toml"
+
 // codexProjectTrust is the trust_level Codex has on record for root, "" for
-// none. The profile a launch names is read over config.toml, and the folder
-// itself comes before its repository, as in Codex.
+// none. The person's config.toml is read over the one of the whole computer and
+// the profile a launch names over both, and the folder itself comes before its
+// repository, as in Codex.
 func codexProjectTrust(root, home string, args []string) string {
 	levels := map[string]string{}
+	readCodexTrust(codexSystemConfig, levels)
 	readCodexTrust(filepath.Join(home, "config.toml"), levels)
 	// A profile is a plain name, as in Codex: never a path out of its home.
 	if profile := codexProfileArg(args); profile != "" && !strings.Contains(profile, "..") && !strings.ContainsAny(profile, `/\`) {

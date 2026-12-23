@@ -158,7 +158,7 @@ func (l *hostLifetime) count(n int) {
 	l.mu.Unlock()
 }
 
-// enter moves the phase forward and announces it. It never moves back.
+// enter moves the phase forward and announces it. Only leaveIdle moves it back.
 func (l *hostLifetime) enter(phase HostPhase) {
 	l.mu.Lock()
 	changed := l.phase != phase && l.phase != HostLeaving
@@ -242,8 +242,22 @@ func (l *hostLifetime) look(ctx context.Context) bool {
 	if !l.finished(ctx) {
 		return false
 	}
-	l.enter(HostLeaving)
-	return true
+	return l.leaveIdle()
+}
+
+// leaveIdle ends an idle host, unless somebody came after it had begun to end:
+// then it serves again. Nobody asked this host to end.
+func (l *hostLifetime) leaveIdle() bool {
+	l.mu.Lock()
+	leaves := l.activity == l.seen
+	if leaves {
+		l.phase = HostLeaving
+	} else {
+		l.phase, l.idleFrom, l.seen = HostServing, l.awake, l.activity
+	}
+	l.mu.Unlock()
+	l.host.hub.Publish(HostLifetimeActivity, 0)
+	return leaves
 }
 
 func (l *hostLifetime) staysFor(ctx context.Context) []string {
@@ -268,15 +282,15 @@ func (l *hostLifetime) finished(ctx context.Context) bool {
 	return !l.sessions.turnRunning()
 }
 
-func (l *hostLifetime) join(client control.Ref) (time.Time, error) {
+func (l *hostLifetime) join(client control.Ref) (control.ClientLease, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.phase == HostLeaving {
-		return time.Time{}, fmt.Errorf("%w: this Marshal host is ending; open the project again to start a new one", model.ErrUnavailable)
+		return control.ClientLease{}, fmt.Errorf("%w: this Marshal host is ending; open the project again to start a new one", model.ErrUnavailable)
 	}
 	l.clients[client] = l.awake + hostClientLease
 	l.activity++
-	return l.now().Add(hostClientLease / 2), nil
+	return control.ClientLease{RenewBefore: l.now().Add(hostClientLease / 2), Others: len(l.clients) - 1}, nil
 }
 
 func (l *hostLifetime) leave(client control.Ref) {
@@ -460,11 +474,11 @@ func init() {
 		if l == nil {
 			return control.SessionReply{}, fmt.Errorf("%w: this host ends with its terminal", model.ErrUnavailable)
 		}
-		renew, err := l.join(op.Client)
+		lease, err := l.join(op.Client)
 		if err != nil {
 			return control.SessionReply{}, err
 		}
-		return control.SessionReply{Lease: &control.ClientLease{RenewBefore: renew}}, nil
+		return control.SessionReply{Lease: &lease}, nil
 	})
 	registerSessionOperation(func(_ context.Context, h *ExecutionHost, _ control.SessionCommand, op control.ClientLeft) (control.SessionReply, error) {
 		if l := hostLifetimeOf(h); l != nil {

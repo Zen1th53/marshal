@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -24,16 +25,21 @@ const (
 	oldWorkersList   = "old-workers.list"
 )
 
+// oldWorkersEvery is how often a Marshal that stays open looks again.
+const oldWorkersEvery = 24 * time.Hour
+
 // maxOldWorkerLines bounds the list on the card.
 const maxOldWorkerLines = 40
 
 var errOldWorkersChanged = errors.New("the old worker records changed; look at the card again")
 
 // oldWorkersAsk is what the card shows. The list is read once per start, off
-// the paint path, so that a run that closes brings no question with it, and
-// once more when the disk gets nearly full.
+// the paint path, so that a run that closes brings no question with it, once
+// more when the disk gets nearly full, and once a day, because Marshal can stay
+// open for weeks.
 type oldWorkersAsk struct {
 	read    bool
+	at      time.Time  // of the last read
 	busy    bool       // a read or a removal is going on
 	disk    diskPeriod // as of the last read
 	listed  bool       // the owner opened the list
@@ -50,11 +56,11 @@ func (w *Workspace) oldWorkersNow() (v2Decision, bool) {
 	s.mu.Lock()
 	ask := &s.oldWorkers
 	entries, listed, low := ask.entries, ask.listed, ask.low
-	first, was := !ask.read, ask.disk
+	first, was := !ask.read || !ask.at.IsZero() && time.Since(ask.at) >= oldWorkersEvery, ask.disk
 	disk, total := w.diskPeriodNow(was)
 	start := (first || disk != was) && !ask.busy && runtime != nil && runtime.IsLifecycleOwner()
 	if start {
-		ask.read, ask.busy, ask.disk = true, true, disk
+		ask.read, ask.at, ask.busy, ask.disk = true, time.Now(), true, disk
 	}
 	s.mu.Unlock()
 	if start {
