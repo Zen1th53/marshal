@@ -15,7 +15,8 @@ import (
 
 type authorityClient struct {
 	control.Client
-	owner chan bool
+	owner    chan bool
+	byItself chan bool
 }
 
 func (*authorityClient) Snapshot(context.Context, control.Query) (control.Snapshot, error) {
@@ -25,6 +26,8 @@ func (*authorityClient) Snapshot(context.Context, control.Query) (control.Snapsh
 func (c *authorityClient) Submit(ctx context.Context, command control.Command) (control.Receipt, error) {
 	_, ok := auth.LocalFromContext(ctx)
 	c.owner <- ok
+	resume, _ := command.Operation.(control.MarshalResume)
+	c.byItself <- resume.ByItself
 	return control.Receipt{RequestID: command.RequestID, State: control.Accepted}, nil
 }
 
@@ -40,17 +43,24 @@ func TestRunContinuedInThisProcessKeepsTheOwner(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = host.Shutdown(context.Background()) })
-	client := &authorityClient{owner: make(chan bool, 1)}
+	client := &authorityClient{owner: make(chan bool, 1), byItself: make(chan bool, 1)}
 	w.executionHost, w.executionClient = host, client
 
 	if _, err := w.marshalResume(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	if !<-client.owner {
+	if !<-client.owner || <-client.byItself {
 		t.Fatal("Continue reached the host without the owner")
 	}
+	// Nobody presses a key for the two below.
+	if _, err := w.marshalResume(withAutomaticProposalContext(t.Context())); err != nil {
+		t.Fatal(err)
+	}
+	if <-client.owner || !<-client.byItself {
+		t.Fatal("a resume Marshal started by itself carried the owner")
+	}
 	w.retryStalledTask("RUN-web-continue", control.MarshalResume{StalledTask: "docs", StalledAttempt: 1})
-	if !<-client.owner {
-		t.Fatal("the retry of a stalled task reached the host without the owner")
+	if <-client.owner || !<-client.byItself {
+		t.Fatal("the retry of a stalled task carried the owner")
 	}
 }

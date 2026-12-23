@@ -2937,23 +2937,34 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 				return "", err
 			}
 		}
-		// The run goes on under this authority up to its review and delivery.
-		ownerCtx, err := w.hostRunContext(ctx)
-		if err != nil {
-			return "", err
+		// The owner's Continue goes on under the owner. A resume Marshal starts
+		// by itself does not: the host gives it the run's own authority.
+		byItself := isAutomaticProposalContext(ctx)
+		runCtx := ctx
+		if !byItself {
+			if runCtx, err = w.hostRunContext(ctx); err != nil {
+				return "", err
+			}
 		}
 		id := uuid.NewString()
-		_, err = w.executionClient.Submit(ownerCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: revision, Operation: control.MarshalResume{}})
+		_, err = w.executionClient.Submit(runCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: revision, Operation: control.MarshalResume{ByItself: byItself}})
 		if err != nil {
 			return "", err
 		}
 		return "Checking recovery for Marshal run " + runID + "; the panel will show whether it can resume.", nil
 	}
-	runCtx, holderID, cancel, err := w.reserveMarshalOperationAs(ctx, marshal.OperationHolder{
-		RunID: runID,
-		Kind:  "resume",
-		Title: "Resuming Marshal run",
-	})
+	holder := marshal.OperationHolder{RunID: runID, Kind: "resume", Title: "Resuming Marshal run"}
+	var runCtx context.Context
+	var holderID string
+	var cancel context.CancelFunc
+	if isAutomaticProposalContext(ctx) {
+		if runCtx, err = service.ContinueByItself(ctx, runID); err != nil {
+			return "", err
+		}
+		runCtx, holderID, cancel, err = m.reserveWithHolder(runCtx, holder)
+	} else {
+		runCtx, holderID, cancel, err = w.reserveMarshalOperationAs(ctx, holder)
+	}
 	if err != nil {
 		return "", m.resumeRefusal(runID, err)
 	}
