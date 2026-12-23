@@ -4553,8 +4553,8 @@ features:
         anchor: '"codex-adapter-version"'
         kind: control
     tui:
-      - routeOrCommand: /marshal settings, then the row of the adapter
-        anchor: 'func (w *Workspace) actOnAdapter('
+      - routeOrCommand: the card on the Console; /marshal settings, then the row of the adapter
+        anchor: 'func adapterDecision('
         kind: control
 
   - id: update-check
