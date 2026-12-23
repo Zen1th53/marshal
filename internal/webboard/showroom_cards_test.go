@@ -156,6 +156,7 @@ func showCards(t *testing.T) []*showScene {
 	deliver := func(id, title, revision string, answers []vm.Choice) {
 		stage("card-"+id, title, func(g *showStage) {
 			g.tasks("merged", "", 3)
+			g.board.Tasks[2].State, g.board.Tasks[2].Note = "merged", ""
 			g.card(&vm.Decision{Kind: "delivery", Title: "Deliver to due-dates", Summary: "3 tasks · 5 files changed · every check passed", Revision: revision,
 				ChangedNote: "The final check passed on this exact result.  •  Current branch tip 9d05a7f", Choices: answers, Actions: fromKeys(answers[0].Key, answers[0].Label)}, "Deliver to due-dates")
 			withResult(g)
@@ -171,6 +172,7 @@ func showCards(t *testing.T) []*showScene {
 		Choices: append(choices("card.choose", "next:n", "⏎", "new goal"), vm.Choice{ID: "next.details", Key: "d", Label: "view work", Local: true})})
 	stage("card-finished", "The run is finished", func(g *showStage) {
 		g.tasks("merged", "", 3)
+		g.board.Tasks[2].State, g.board.Tasks[2].Note = "merged", ""
 		g.card(&vm.Decision{Kind: "finished", Title: "Due dates are finished", Summary: "3 tasks merged into due-dates. The final check passed.", Revision: "synthetic-finished", Binding: showRun,
 			Actions: fromKeys("2", "mark as seen"), Choices: choices("finished.seen", "", "2", "mark as seen")}, "Due dates are finished")
 		withResult(g)
@@ -202,6 +204,8 @@ func showCards(t *testing.T) []*showScene {
 		Will: "look at the tasks again and start what is ready.", Actions: fromKeys("y", "continue", "d", "raw error", "x", "Stop")})
 	pause("final", "The final check failed", vm.Paused{Kind: "final_check", Title: "Paused · final check needs attention", Cause: "go test ./... failed: tasks/due_test.go:31, a task due today is shown as late.",
 		Will: "In chat, say “fix the final check” to add a Final check fix task. Press y to check the same result again.", Actions: fromKeys("y", "rerun the final check", "x", "Stop")})
+	pause("final-na", "The final check could not judge everything", vm.Paused{Kind: "final_check", Title: "Paused · final check needs attention", Cause: "Two criteria were judged not applicable: printing, old browsers.",
+		Will: "check the same result again.", Actions: fromKeys("y", "rerun the final check", "n", "accept the N/A assessments (delivery stays paused)", "x", "Stop")})
 
 	// ---- limits
 	ask("limit-low", "The Marshal's own limit is low", vm.Decision{Kind: "limit-low", Title: "Claude is at 92% of 5 hours",
