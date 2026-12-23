@@ -69,9 +69,9 @@
       }
     }
 
-    return function update(firstUse) {
+    return function update(firstUse, skip) {
       const data = snapshot(firstUse);
-      const key = JSON.stringify(data);
+      const key = JSON.stringify([data, !!skip]);
       if (key === previous) return;
       cancelFeedback();
       previous = key;
@@ -135,7 +135,7 @@
       const copies = [];
       let check;
       // One command or link, exactly as the server sent it.
-      function install(text, name) {
+      function install(parent, text, name) {
         const line = element("div");
         const code = element("code", text);
         const copy = button("Copy", async () => {
@@ -146,17 +146,28 @@
         copy.title = "Copy for " + name;
         copies.push(copy);
         line.append(code, copy);
-        card.append(line);
+        line.className = "first-command";
+        parent.append(line);
       }
       const never = "Marshal never installs anything itself. ";
-      if (!data.command && data.rows.some(row => row.install)) card.append(element("p", never.trim()));
-      for (const row of data.rows) {
-        if (row.reason) card.append(element("p", row.reason));
-        if (row.install) install(row.install, row.label);
-      }
-      if (data.command) {
-        card.append(element("p", never + data.reason));
-        install(data.command, firstUse.guidance.label);
+      const missing = data.rows.filter(row => row.state === "missing");
+      const multiple = missing.filter(row => row.install).length + (data.command ? 1 : 0) > 1;
+      if ((multiple || !data.command) && data.rows.some(row => row.install)) card.append(element("p", never.trim()));
+      const first = firstUse.guidance && data.command ? firstUse.guidance.label : missing.find(row => row.install)?.label;
+      for (const row of missing) {
+        const verified = data.command && row.label === firstUse.guidance.label;
+        const text = verified ? data.command : row.install;
+        const reason = verified ? (multiple ? "" : never) + data.reason : row.reason;
+        let parent = card;
+        if (multiple && text) {
+          parent = element("details");
+          parent.setAttribute("name", "engine-setup");
+          parent.open = row.label === first;
+          parent.append(element("summary", row.label + " setup"));
+          card.append(parent);
+        }
+        if (reason) parent.append(element("p", reason));
+        if (text) install(parent, text, row.label);
       }
 
       if (typeof checkAgain === "function") {
@@ -167,11 +178,20 @@
         }, () => "Check failed. Try again");
         card.append(check);
       }
+      if (skip) {
+        const proceed = element("button", missing.length === 1 ? "Continue without " + missing[0].label : "Continue without them");
+        proceed.type = "button";
+        proceed.className = "first-continue";
+        proceed.onclick = () => { if (version === generation) skip(); };
+        card.append(proceed);
+      }
       root.append(card);
       slot.append(root);
       if (hadFocus) {
         const same = active.className === "first-copy" &&
           (copies.find(node => node.title === active.title) || copies[0]);
+        const section = same && same.closest?.("details");
+        if (section) section.open = true;
         const target = same || check || title;
         target.focus({ preventScroll: true });
       }
