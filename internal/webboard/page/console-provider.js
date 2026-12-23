@@ -93,6 +93,7 @@ function createConsoleProvider(composer, board, sent) {
   let setting = null;          // the pick that waits for the provider
   let pictures = [];           // {file, id, request, conversation}
   let unsure = null;           // a message whose answer was lost: {key, id}
+  let searching = false, failedAt = 0;
   let rows = [], active = 0, from = 0, search = 0, timer = null, left = null, moved = false;
   let shown = "", shownFor = "", opener = null, about = "";
   const positions = {};
@@ -442,8 +443,18 @@ function createConsoleProvider(composer, board, sent) {
     const query = match[1] ?? match[2], start = before.lastIndexOf("@", before.length - query.length);
     if (shownFor !== "file") show("file", [], start);
     say(rows.length ? "" : "Searching…");
-    timer = setTimeout(async () => {
+    timer = setTimeout(async function find() {
+      // One search at a time, and a rest after one that failed: when the files
+      // cannot be listed, every try can take long. The newest text waits.
+      const rest = searching ? pause : failedAt + 2000 - Date.now();
+      if (rest > 0) {
+        timer = setTimeout(find, rest);
+        return;
+      }
+      searching = true;
       const answer = await board.post({conversation, action: "files", text: query}).catch(() => null);
+      searching = false;
+      failedAt = answer?.status === "done" ? 0 : Date.now();
       // Only the newest search counts, and none after the menu was closed.
       if (disposed || mine !== search) return;
       if (answer?.status !== "done") {

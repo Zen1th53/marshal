@@ -116,11 +116,13 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.match(p.text(), /Claude has no command \/nothing/);
   assert.equal(p.plain.length, 1);
 
-  // Only the newest search counts, and none after the menu is closed.
+  // Only the newest search counts, and none after the menu is closed. One
+  // runs at a time.
   p.type("read @a"); await settle(80);
   assert.match(p.text(), /Searching/);
   p.type("read @ab"); await settle(80);
-  release(); await settle();
+  assert.equal(p.posts.filter(b => b.action === "files").length, 1);
+  release(); await settle(80);
   assert.deepEqual(rows(), ["docs/a b.md"]);
   p.key("Tab");
   assert.equal(p.input.value, 'read @"docs/a b.md" ');
