@@ -239,6 +239,9 @@ func pruneCodexTrustProfiles(home, keep string) {
 // owner still confirms it.
 const chatTrustDefaultsToYes = true
 
+// claudeMarshalQuestions is empty: "dontAsk" refuses every question.
+const claudeMarshalQuestions = ""
+
 // claudeMarshalConfineFlags make the Marshal chat's Claude Code refuse,
 // without asking, every write it was not given: "dontAsk" denies whatever no
 // allow rule permits, and the only edit rules allowed are the Marshal's own

@@ -64,7 +64,9 @@ func NewDesktopNotifier() *DesktopNotifier {
 		// Without a Runner the facts are read from files and PATH alone.
 		host: detect.ThisHost(nil),
 		start: func(ctx context.Context, path string, args ...string) error {
-			return exec.CommandContext(ctx, path, args...).Run()
+			cmd := exec.CommandContext(ctx, path, args...)
+			cmd.WaitDelay = time.Second // a child of the tool may hold its output
+			return cmd.Run()
 		},
 	}
 }

@@ -1145,14 +1145,15 @@ func marshalConfigMatches(args []string, key, expected string) bool {
 
 // claudeMarshalChatTools are the built-in tools of a confined Claude Marshal
 // chat: reading, and editing that the chat's permission flags confine to the
-// Marshal's own directories. No shell.
-const claudeMarshalChatTools = "Read,Glob,Grep,Edit,Write"
+// Marshal's own directories. No shell. Where the owner is asked, Claude may also
+// ask questions with choices (claudeMarshalQuestions).
+const claudeMarshalChatTools = "Read,Glob,Grep,Edit,Write" + claudeMarshalQuestions
 
 // claudeMarshalChatToolList reports whether v is the confined chat's tool list.
-// The earlier read-only list is still accepted, so a chat saved by an earlier
-// release can be adopted; it only lacks the plan-writing tools.
+// The lists of earlier releases are still accepted, so a chat they saved can be
+// adopted; it only lacks the tools added since.
 func claudeMarshalChatToolList(v string) bool {
-	return v == claudeMarshalChatTools || v == "Read,Glob,Grep"
+	return v == claudeMarshalChatTools || v == "Read,Glob,Grep,Edit,Write" || v == "Read,Glob,Grep"
 }
 
 // providerOwnPermissionChat reports whether provider is one whose Marshal chat

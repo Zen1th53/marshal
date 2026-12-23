@@ -231,6 +231,15 @@ func (w *Workspace) marshalSession() *marshalSession {
 	return w.marshal
 }
 
+// draftNeedsContract reports a Manual draft whose plan names a project contract.
+func (w *Workspace) draftNeedsContract(ctx context.Context, run marshal.Run) bool {
+	if w.store == nil || run.State != marshal.Drafting || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return false
+	}
+	p, err := w.store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	return err == nil && p.RequiredProjectContract != nil
+}
+
 // setMarshalPanel publishes a snapshot and repaints. It is safe to call from
 // the goroutine that runs the plan.
 func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
@@ -241,6 +250,11 @@ func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 		if cut := w.readCutOffs(context.Background(), p); len(cut) > 0 || len(p.cutOffs) > 0 {
 			shown := *p
 			shown.cutOffs = cut
+			p = &shown
+		}
+		if needs := w.draftNeedsContract(context.Background(), p.run); needs != p.needsContract {
+			shown := *p
+			shown.needsContract = needs
 			p = &shown
 		}
 	}
