@@ -13,7 +13,12 @@ import (
 // A review that no provider can take because of a limit waits on the limit
 // card. Its owner chooses to wait: only then does the run go on by itself.
 func TestReviewAtItsLimitAsksToWaitForTheReset(t *testing.T) {
-	for _, limited := range []bool{true, false} {
+	// A review that follows a build in the same round fails in its stage.
+	for _, tc := range []struct {
+		stage   string
+		limited bool
+	}{{"review", true}, {"dispatch", true}, {"review", false}, {"dispatch", false}} {
+		stage, limited := tc.stage, tc.limited
 		s, _ := marshalFixture(t, 1)
 		startIntegrityRun(t, s, marshal.Budget{})
 		for _, state := range []marshal.TaskState{marshal.Dispatched, marshal.HandedIn} {
@@ -28,15 +33,15 @@ func TestReviewAtItsLimitAsksToWaitForTheReset(t *testing.T) {
 		}
 		reset := s.clock().Add(time.Hour)
 		cause := &roleModelError{role: "primary reviewer", detail: "claude is out", taskID: "a", limited: limited, until: reset}
-		if err := s.pauseStageFailure(t.Context(), "run", "review", cause); err == nil {
+		if err := s.pauseStageFailure(t.Context(), "run", stage, cause); err == nil {
 			t.Fatal("the review went on")
 		}
 		paused := mustSnapshot(t, s, "run")
 		if paused.Pause == nil || LimitPauseRecoverable(paused, 1) {
-			t.Fatalf("limited %v: the runtime took the pause from its owner: %+v", limited, paused.Pause)
+			t.Fatalf("%s, limited %v: the runtime took the pause from its owner: %+v", stage, limited, paused.Pause)
 		}
 		if card := paused.Pause.Code == marshal.CodeProviderLimit && paused.Pause.Until.Equal(reset); card != limited || continuesByItself(paused) != limited {
-			t.Fatalf("limited %v: %+v", limited, paused.Pause)
+			t.Fatalf("%s, limited %v: %+v", stage, limited, paused.Pause)
 		}
 	}
 }

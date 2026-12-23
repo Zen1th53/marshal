@@ -63,10 +63,10 @@ func limitPauseUntil(err error, now time.Time) time.Time {
 // for every other refusal and in Manual, which asks in its own way.
 func (s *MarshalService) reviewLimitPause(run marshal.Run, pause *marshal.Pause, cause error) bool {
 	var role *roleModelError
-	if !errors.As(cause, &role) || !role.limited || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
+	if !errors.As(cause, &role) || !role.limited || role.taskID == "" || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return false
 	}
-	i := taskIndex(run, firstNonEmpty(role.taskID, pause.TaskID))
+	i := taskIndex(run, role.taskID)
 	if i < 0 || run.Tasks[i].State != marshal.HandedIn {
 		return false
 	}
