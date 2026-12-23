@@ -245,3 +245,22 @@ test('An address of the earlier pages opens the Console at once, on the first lo
   p.context.window.dispatchEvent(new Event('hashchange'));
   assert.equal(p.get('board-shell').hidden, true);
 });
+
+test('A notice of the project is shown once and the server hears of it once', () => {
+  const p = page('#console'), sent = [];
+  p.context.fetch = async (path, options) => { if (options?.body) sent.push([path, JSON.parse(options.body)]); return { ok: true, json: async () => ({}) }; };
+  const parts = { span: {}, button: {} };
+  p.get('console-notice').querySelector = tag => parts[tag];
+  p.get('offline').hidden = true;
+  const f = { screen: 'ready', top: { state: 'Ready' }, nowLine: {}, act: {}, projectNotice: { id: 'moved-1', text: 'This project goes on in Manual.' } };
+  p.render({ ...f, act: undefined });
+  assert.equal(p.get('console-notice').hidden, true, 'a page that only reads confirms nothing');
+  p.render(f);
+  p.render(f);
+  p.render({ ...f, projectNotice: undefined });
+  assert.equal(parts.span.textContent, 'This project goes on in Manual.');
+  assert.equal(p.get('console-notice').hidden, false, 'it stays until it is dismissed');
+  assert.deepEqual(sent, [['/api/act', { action: 'ack-project-notice', value: 'moved-1' }]]);
+  parts.button.onclick();
+  assert.equal(p.get('console-notice').hidden, true);
+});

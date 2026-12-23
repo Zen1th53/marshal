@@ -300,6 +300,7 @@ test('the messages that wait are changed with the mouse and the keyboard', async
     await click('Keep', labelled, 'Keep: ' + second);
     assert.equal(sent('remove'), undefined);
     await click('Remove', labelled, 'Remove: ' + second);
+    await pause(600); // An answer that asks first takes no press at once.
     await click('Remove for good', labelled, 'Remove for good: ' + second);
     await until('the answer', () => document.querySelector('.console-delivery .cc-feedback').textContent === 'Done.');
     assert.equal(sent('remove').message, 'm2');
@@ -426,6 +427,8 @@ test('a bar is as long with the typed attr() as in a browser without it', async 
   const seen = {};
   for (typedBars of [true, false]) {
     await open('#team');
+    // The Console stands in front of the older page that holds these bars.
+    await run(() => { document.getElementById('board-shell').hidden = document.getElementById('s-team').hidden = false; });
     assert.equal(await run(() => getComputedStyle(document.querySelector('.bar')).getPropertyValue('--bar-fill') !== ''), typedBars);
     const read = async left => {
       await until('the bar', left => { const b = document.querySelector('#t-limits .bar'); return left < 0 ? b.getAttribute('aria-valuenow') !== '58' : b.getAttribute('aria-valuenow') === String(left); }, left);
@@ -490,7 +493,7 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
       const at = await middle('Open diff');
       assert.equal(await under(at), 'Open diff');
       await press(at, 1);
-      await until('the diff', () => document.querySelector('.ca-code'));
+      await until('the diff', () => document.querySelector('.ca-diff').innerText.includes('a line'));
       const now = await under(at);
       covered ||= /diff|Deliver/.test(now);
       await press(at, second);
@@ -500,7 +503,8 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
       await press(await middle('Deliver'), second);
       await pause(100);
       assert.deepEqual(posts, [], `${width}x${height}: Deliver had just moved`);
-      assert.ok(await run(() => !!document.querySelector('.ca-code')), 'the diff closed again');
+      // The button keeps its place, so a separate click there closes the diff.
+      if (second === 2) assert.ok(await run(() => document.querySelector('.ca-diff').innerText.includes('a line')), 'the diff closed again');
       await pause(600);
       await click('Deliver', withText, 'Deliver');
       await until('the answer', () => /Started|Waiting for the Board/.test(document.querySelector('.ca-status').textContent));
@@ -511,7 +515,8 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
   });
 }
 
-test('a double-click on an answer that asks first does not confirm it', async () => {
+// The button names its answer in full, so one press sends it.
+test('a double-click on an answer sends it once', async () => {
   for (const [width, height] of [[1440, 900], [900, 640], [390, 600]]) {
     await size(width, height);
     await open('#console', permission);
@@ -519,9 +524,10 @@ test('a double-click on an answer that asks first does not confirm it', async ()
     await pause(600);
     const at = await middle('Approve');
     await press(at, 1);
-    await until('the question', withText, 'Confirm');
     await press(at, 2);
+    await until('the answer', () => !document.querySelector('.ca-status').textContent.includes('Sending') && document.querySelector('.ca-status').textContent);
     await pause(200);
-    assert.deepEqual(posts.filter(p => !p.preview), []);
+    assert.equal(posts.filter(p => !p.preview).length, 1, `${width}x${height}`);
+    assert.equal(posts.find(p => !p.preview).op, 'task/approve-task');
   }
 });

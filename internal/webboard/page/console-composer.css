@@ -234,12 +234,11 @@
 @media (prefers-reduced-motion:no-preference) {
   #console-shell .cp-dialog[open] { animation:cp-open 180ms var(--motion-arrive); }
   #console-shell .cp-value.cp-new { animation:cp-new var(--motion-base) var(--motion-soft); }
-  #console-shell .cp-ring path + path { transition:stroke-dashoffset 260ms var(--motion-arrive); }
-  #console-shell .cp-dialog .cp-of.cp-drawn path { stroke-dasharray:15; animation:cp-tick 220ms var(--motion-arrive); }
+  #console-shell .cp-dialog .cp-of.cp-drawn path { transform-box:fill-box; transform-origin:0 60%; animation:cp-tick 220ms var(--motion-arrive); }
   #console-shell .cp-light { transition:transform var(--motion-base) var(--motion-arrive), opacity var(--motion-fast) ease-out; }
   #console-shell .cl-turn { animation:cl-turn 160ms var(--motion-arrive); }
 }
-@keyframes cp-tick { from { stroke-dashoffset:15; } }
+@keyframes cp-tick { from { opacity:0; transform:scale(.4); } }
 @keyframes cl-turn { from { opacity:0; transform:translateY(5px); } }
 @media (prefers-reduced-motion:reduce) {
   #console-shell .cp-dialog[open] { animation:console-fade var(--motion-fast) ease-out; }
