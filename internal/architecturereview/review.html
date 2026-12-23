@@ -82,6 +82,7 @@ fieldset{border:1px solid var(--line);border-radius:6px;margin:14px 0 0;padding:
 @media(max-width:700px){header{padding:8px 10px;gap:7px}h1{font-size:14px}button{padding:7px 9px}header .spacer{display:none}#search{width:125px}#editor,#design,#history-panel{left:8px;right:8px;top:auto;bottom:8px;width:auto;max-height:calc(100% - 16px)}#minimap-box{display:none}body.roomy #minimap-box:not([hidden]){display:block;width:116px}body.roomy #minimap{width:106px;height:64px}#hint{display:none}
 /* On a phone the zoom bar has a strip of its own under the map, so it never lies over a part. */
 #canvas:has(#zoom:not([hidden])) #diagram{height:calc(100% - var(--zoom-strip))}#canvas:has(#zoom:not([hidden])) #roomy-canvas{inset:0 0 var(--zoom-strip) 0}#zoom{left:50%;right:auto;bottom:6px;transform:translateX(-50%)}#zoom button{min-width:44px;height:44px}}
+body:not(.full).board-accept #approve{display:none}
 </style>
 <header><h1 data-i18n="architecture">Architecture</h1><span id="revision-bar" role="status"></span><nav aria-label="Diagram"><button id="traffic" aria-pressed="true">Traffic</button><button id="marshal" aria-pressed="false">Marshal</button></nav><div id="search-box"><input id="search" type="search" autocomplete="off" aria-label="Find a part" aria-controls="search-results" placeholder="Find a part"><ul id="search-results" class="overlay" hidden aria-label="Parts found"></ul></div><button id="design-open" hidden>Design</button><label id="change-filter"><input id="only-changes" type="checkbox"><span id="only-changes-label">Only this goal’s changes</span></label><label id="connection-filter"><input id="all-connections" type="checkbox"><span id="all-connections-label">Show all connections</span></label><button id="history-open" aria-expanded="false" aria-controls="history-panel">History</button><button id="advanced" aria-pressed="false" title="Every part opens its own architecture">Advanced view</button><button id="fullscreen" aria-pressed="false" title="Full screen (f)">Full screen</button><nav id="workspace-modes" hidden aria-label="Architecture mode"><button id="mode-technical" aria-pressed="true">Technical</button><button id="mode-logic" aria-pressed="false">Logic</button><button id="mode-hybrid" aria-pressed="false">Hybrid</button></nav><button id="layout-mode" hidden>Classic layout</button><span class="spacer"></span><span id="busy" role="status"></span><button id="area" aria-pressed="false">Select area</button><span id="accept-summary" role="status"></span><button id="approve" aria-describedby="accept-next" disabled>Accept architecture</button><span id="accept-next"></span></header>
 <main id="canvas"><svg id="diagram" role="application" aria-label="Project architecture" aria-roledescription="zoomable diagram" preserveAspectRatio="xMinYMin meet" hidden></svg><div id="roomy-canvas" tabindex="0" aria-label="Architecture drawing: drag to pan, arrow keys scroll, plus and minus zoom, 0 fits" hidden></div><div id="logic-controls" class="overlay" hidden><select id="logic-view" aria-label="Logic drawing"></select><span id="logic-source" role="status"></span></div><aside id="finding-popup" class="overlay" aria-labelledby="finding-title" hidden><div class="editor-head"><h2 id="finding-title"></h2><button id="finding-close" aria-label="Close">×</button></div><div id="finding-details"></div></aside><div id="message" role="status"></div><nav id="crumbs" class="overlay" aria-label="Level" hidden></nav><div id="hint">Click a part to open it · Use a pencil to comment</div><div id="tip" class="overlay" hidden></div>
@@ -151,7 +152,7 @@ function notice(text,error=false){message=text;messageError=error;replyNotice=fa
 function renderNotice(){$('message').textContent=[state?.translation_notice,roomyError,message].filter(Boolean).join(' ');$('message').className=roomyError||messageError?'error':'';}
 function acceptBlocker(){if(state.approved)return'';if(workspaceMode!=='technical'||view.startsWith('code:'))return t('accept_technical');if(useRoomy()&&!roomySVG)return t('accept_loading');if(!state.manual&&state.comments.some(c=>!c.derived&&activeRequest(c)))return t('accept_wait_reply');if(!state.manual&&state.comments.some(c=>!c.derived&&!c.resolved))return t('accept_open_request');if(unsentText())return t('accept_unsent');return state.accept_blocked||'';}
 function acceptSummary(){const parts=state.architecture.components.length,open=state.comments.filter(c=>!c.resolved).length,chosen=Object.keys(state.builders||{}).length;return(builders?.supported?t('accept_summary').replace('{builders}',chosen):t('accept_summary_plain')).replace('{parts}',parts).replace('{open}',open)+(design?.present?' · '+t('accept_with_design'):'');}
-let accepting=false,acceptError='';
+let accepting=false,acceptError='',boardAccept=null;
 function acceptFix(reason){
  if(!reason)return null;
  if(selectedHistory!==null)return {label:t('history_live'),run:()=>selectHistory(null)};
@@ -175,6 +176,7 @@ function renderAccept(){
  const historical=selectedHistory!==null,b=$('approve');
  const reason=historical?t('history_readonly'):acceptBlocker();
  const revision=contractRevisions(state).revision;
+ document.body.classList.toggle('board-accept',!!boardAccept&&boardAccept.version===Number(state.revision)&&boardAccept.digest===state.digest&&!reason&&!historical);
  b.hidden=!!state.withdrawn;
  b.disabled=!!state.approved||!!state.read_only||!!reason||accepting;
  b.textContent=state.approved?t('approved'):t('approve');
@@ -1382,6 +1384,10 @@ $('approve').onclick=()=>acceptRevision(Number(state?.revision),state?.digest);
 globalThis.addEventListener?.('message',event=>{
  if(event.source!==globalThis.parent||!embedded()||!boardOrigin||event.origin!==boardOrigin)return;
  const message=event.data;
+ if(message?.type==='marshal-board-review-accept-visible'&&state&&Number(state.revision)===message.version&&state.digest===message.digest){
+  boardAccept=message.visible===true&&!$('approve').disabled?{version:message.version,digest:message.digest}:null;
+  document.body.classList.toggle('board-accept',!!boardAccept);
+ }
  if(message?.type==='marshal-board-review-accept')acceptRevision(message.version,message.digest);
  if(message?.type==='marshal-board-review-unblock'&&state&&Number(state.revision)===message.version&&state.digest===message.digest){
   const reason=selectedHistory!==null?t('history_readonly'):acceptBlocker();

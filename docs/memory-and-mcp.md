@@ -336,7 +336,7 @@ Marshal opens in any folder and reads nothing from your earlier Claude or Codex 
 launch: no scan, no import, no count on the Board. The Home screen and the first run do not
 mention them either. When you want that history, you ask for it:
 
-- `/sessions` lists this project's conversations with title and time. Enter opens one, and the first row starts a new one. Where the provider offers it, the open conversation can be copied or taken back to an earlier message (`/sessions copy`, `/sessions back`); files are not changed back.
+- `/sessions` lists this project's conversations with title and time. Enter opens one, and the first row starts a new one. `/sessions pin <id>` keeps a conversation at the top and `/sessions rename <id> <name>` gives it a name; both are rows in the list too. With Codex, the open conversation can be copied (`/sessions copy`). Where the provider offers it, it can be taken back to an earlier message (`/sessions back`); files are not changed back.
 - `/continue <claude|codex> <exact provider folder>` loads that project's earlier work into the
   Marshal's inbox as labelled, read-only data. In the governed edition you decide the read first,
   unless a read grant for the folder is already stored. In the default edition the runtime applies
