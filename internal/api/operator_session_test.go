@@ -89,6 +89,7 @@ var sessionWireOperations = []control.SessionOperation{
 	control.ChooseModel{Model: "vendor/model[1m]"}, control.ChooseLevel{Level: "high"}, control.ChooseMode{Mode: "plan"},
 	control.RunProviderCommand{Command: "compact", Arguments: "keep the plan"}, control.StopTurn{Turn: "t"},
 	control.AddToTurn{Turn: "t", Message: "m", Text: "also this"}, control.FindFiles{Query: "main", Limit: 5},
+	control.NoteOrder{Said: time.Date(2026, 12, 23, 9, 0, 0, 0, time.UTC), Text: "merge order-1", Answer: "Merged."},
 	control.PutAttachment{FileName: "shot.png", MediaType: "image/png", Data: []byte{0, 1, 0xff}},
 	control.ListSessions{Limit: 20}, control.NewSession{Provider: "codex"}, control.ResumeSession{}, control.CopySession{}, control.EndSession{},
 	control.RewindSession{Turn: "t"}, control.ReadWorkerOutput{Worker: "w", Attempt: "2", After: 9, Limit: 100}, control.ReadOutput{Record: 7},

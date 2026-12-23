@@ -10,7 +10,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -18,14 +17,12 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/app"
-	"github.com/Zen1th53/marshal/internal/app/control"
-	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/proposalmcp"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
-	"github.com/google/uuid"
 )
 
 type proposalMCPState struct {
@@ -831,33 +828,12 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 		if err := w.executionHost.Brokers().BindBrokerTransport(l.id, l.owner, l.provider, tr); err != nil {
 			return
 		}
-		local, err := w.runtime.OpenLocalControl(context.Background())
-		if err != nil {
+		// This makes the owner's own rights, which the launch needs.
+		if _, err := w.runtime.OpenLocalControl(context.Background()); err != nil {
 			return
 		}
 		launch, owner, provider := l.id, l.owner, l.provider
 		adopt = func() { w.executionHost.AdoptOwnerQuestion(launch, owner, provider) }
-		session := tr.SessionID()
-		w.chat.mu.Lock()
-		w.chat.hostSend = func(ctx context.Context, turn chattransport.Turn) error {
-			if turn.ID == "" {
-				turn = chattransport.NewTurn(turn.Text)
-			}
-			receipt, err := w.executionClient.Submit(local.Context(ctx), control.Command{RequestID: turn.ID, IdempotencyKey: turn.ID, ProjectID: w.runtime.ProjectIdentity(), TargetID: launch, Operation: control.ChatSend{Launch: launch, Owner: owner, Provider: provider, Session: session, TurnID: turn.ID, Text: turn.Text}})
-			if err == nil && receipt.State == control.Failed {
-				return errors.New("chat send failed; inspect provider history before retrying")
-			}
-			return err
-		}
-		w.chat.hostDecide = func(ctx context.Context, ask chattransport.PermissionAsk, decision chattransport.Decision) error {
-			id := uuid.NewString()
-			receipt, err := w.executionClient.Submit(local.Context(ctx), control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), TargetID: launch, Operation: control.ChatDecide{Launch: launch, Owner: owner, Provider: provider, Session: session, AskID: ask.ID, AskProvider: ask.Provider, ToolName: ask.ToolName, Input: string(ask.Input), Summary: ask.Summary, Allow: decision.Allow, Message: decision.Message}})
-			if err == nil && receipt.State == control.Failed {
-				return errors.New("chat decision failed; inspect provider history before retrying")
-			}
-			return err
-		}
-		w.chat.mu.Unlock()
 	}
 
 	superseded, rebound = w.takeRebindSourceLocked(l)
@@ -900,17 +876,6 @@ func (w *Workspace) revokeNativeProposalMCP(dir *briefingDir) {
 // server attached through the workspace file it created.
 func antigravityWorkspaceMCPReady(dir *briefingDir) bool {
 	return dir != nil && dir.workspaceMCPAttached
-}
-
-// keepNativeChatForHost detaches observers only for a launch the host owns.
-func (w *Workspace) keepNativeChatForHost() bool {
-	if w.executionHost == nil {
-		return false
-	}
-	w.proposalMCP.mu.Lock()
-	defer w.proposalMCP.mu.Unlock()
-	l := w.proposalMCP.active
-	return l != nil && l.native && w.validateProposalLease(l) == nil
 }
 
 // prepareHostMCPProposal adapts existing typed actions and pending questions to

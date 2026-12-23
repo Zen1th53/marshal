@@ -333,6 +333,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 			} else if i.TargetKind != "run" && text != "" {
 				w.RecordActivity(firstLine(text))
 			}
+			answerWebOrder(i.RequestID, text, err != nil)
 			_ = st.FinishWebRequest(context.WithoutCancel(ctx), i, store.WebReceipt{RequestID: i.RequestID, Status: status,
 				Code: code, Revision: i.Revision, Result: text})
 			w.requestRepaint()

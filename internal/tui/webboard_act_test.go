@@ -19,7 +19,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
-	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -408,39 +407,6 @@ func namedTestAction(w *Workspace, a webboard.Action) webboard.Action {
 		}
 	}
 	return a
-}
-
-func TestStructuredChatFailureRestoresOwnerInput(t *testing.T) {
-	w, runtime := receiptTestWorkspace(t, "SESSION-structured-failure")
-	fake := &fakeChat{sent: make(chan string, 4), events: make(chan chattransport.Event, 4)}
-	durable, err := chattransport.Persisted(fake, statepath.Path(runtime.ProjectRoot(), "chat-outbox.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.chat.mu.Lock()
-	w.chat.tr = durable
-	w.chat.mu.Unlock()
-	turn := chattransport.NewTurn("Keep my full message.\nIncluding its second line.")
-	turn.Owner = true
-	if err := durable.Send(t.Context(), turn); err != nil {
-		t.Fatal(err)
-	}
-	fake.events <- chattransport.Event{Kind: chattransport.EventExit, IsError: true, TurnID: turn.ID, Text: "startup failed"}
-	select {
-	case e := <-durable.Events():
-		w.applyChatEvent(e)
-	case <-time.After(time.Second):
-		t.Fatal("no structured exit event")
-	}
-	if got := w.composer.Text(); got != turn.Text || !w.say.open.Load() {
-		t.Fatalf("restored input = %q", got)
-	}
-	if pending := durable.Pending(); pending == nil || *pending != turn {
-		t.Fatalf("pending intent = %+v", pending)
-	}
-	if len(fake.sent) != 1 {
-		t.Fatal("uncertain message was replayed")
-	}
 }
 
 func TestBoardEnterAndWebSendOpenMarshalChat(t *testing.T) {

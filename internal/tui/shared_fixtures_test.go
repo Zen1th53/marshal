@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
@@ -449,3 +450,46 @@ func boardWithNativeChat(t *testing.T) (*Workspace, *app.Runtime, *fakeChatTrans
 // ptyWait scales a wait by ptyPatience, so every deadline in this suite moves
 // together when the race detector slows the processes it is waiting on.
 func ptyWait(d time.Duration) time.Duration { return d * ptyPatience }
+
+// tellMarshal sends a message of Marshal's own into the open chat.
+func tellMarshal(ctx context.Context, w *Workspace, text string) error {
+	return w.sendMarshalChat(ctx, w.chatNow(), chattransport.NewTurn(text)).Err
+}
+
+// journalChat is a chat whose conversation a host keeps.
+type journalChat struct{ chattransport.Transport }
+
+func (journalChat) ConversationID() string { return "chat-1" }
+
+type silentHost struct {
+	control.Client
+	control.SessionClient
+}
+
+// showThread makes log the conversation of the open chat.
+func showThread(t *testing.T, w *Workspace, log *consoleThreadLog) {
+	t.Helper()
+	if w.journalClient() == nil {
+		w.executionClient = silentHost{}
+	}
+	consoleJournals.Lock()
+	if old := consoleJournals.by[w]; old != nil {
+		old.cancel()
+	}
+	j := &consoleJournal{id: "chat-1", client: w.journalClient(), log: log, cancel: func() {}}
+	consoleJournals.by[w] = j
+	consoleJournals.Unlock()
+	w.chat.mu.Lock()
+	w.chat.tr = journalChat{newFakeChatTransport()}
+	w.chat.mu.Unlock()
+	t.Cleanup(func() {
+		w.chat.mu.Lock()
+		w.chat.tr = nil
+		w.chat.mu.Unlock()
+		consoleJournals.Lock()
+		if consoleJournals.by[w] == j {
+			delete(consoleJournals.by, w)
+		}
+		consoleJournals.Unlock()
+	})
+}

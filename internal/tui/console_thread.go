@@ -6,7 +6,6 @@ import (
 	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -28,37 +27,23 @@ import (
 // with vm.ProjectThread, whose masking is used as is, before
 // console.ThreadLayout paints them.
 //
-// They come from the host's journal when the host keeps the conversation
-// (console_journal.go). For a chat that Marshal still starts itself this file
-// observes what crosses the transport.
-//
-// That recorder sits below chattransport.Durable, so it sees exactly the
-// owner turns handed to the provider and the provider's events for them.
-// Turns Marshal sends itself (notices, wakes) are not the owner's and stay
-// out of the transcript together with their events.
+// They come from the host's journal (console_journal.go).
 
-// consoleThreadRecords bounds one replay. Past it a new replay starts at the
-// next owner turn; the older turns are then reported as truncated.
+// consoleThreadRecords bounds what is held of one conversation. What is older is
+// then reported as truncated.
 const consoleThreadRecords = 4096
 
 // consoleThreadDelta is how much streamed text one record gathers, so a long
 // reply does not fill the replay with fragments.
 const consoleThreadDelta = 1024
 
-// consoleThreadLog is one tapped transport's ordered replay. It belongs to
-// the transport, so a workspace that reattaches to a running conversation
-// finds the whole replay again.
+// consoleThreadLog is what is held of one conversation, in order.
 type consoleThreadLog struct {
-	mu        sync.Mutex
-	id        uint64
-	epoch     uint64
-	opened    time.Time
-	session   string
-	records   []vm.ThreadRecord
-	version   uint64
-	owner     map[string]bool // owner turn IDs of this replay
-	running   string          // the owner turn not yet ended; Durable sends one at a time
-	truncated bool
+	mu      sync.Mutex
+	opened  time.Time
+	session string
+	records []vm.ThreadRecord
+	version uint64
 
 	// Of a conversation that the host keeps (console_journal.go):
 	hosted bool
@@ -80,103 +65,18 @@ type consoleThreadLog struct {
 	speed   journalSpeed // of the newest replies
 }
 
-// consoleThreadLogs numbers the logs, so that two chat launches never share
-// a session label: display keys are derived from it.
-var consoleThreadLogs atomic.Uint64
-
-func newConsoleThreadLog() *consoleThreadLog {
-	l := &consoleThreadLog{id: consoleThreadLogs.Add(1)}
-	l.restart()
-	return l
-}
-
-func (l *consoleThreadLog) restart() {
-	l.epoch++
-	l.opened = time.Now()
-	l.session = "console-" + strconv.FormatUint(l.id, 10) + "-" + strconv.FormatUint(l.epoch, 10)
-	l.records, l.owner, l.running = nil, map[string]bool{}, ""
-}
-
-func (l *consoleThreadLog) add(r vm.ThreadRecord) {
-	l.version++
-	seq := uint64(len(l.records)) + 1
-	switch {
-	case len(l.records) > 2*consoleThreadRecords:
-		return
-	case len(l.records) == 2*consoleThreadRecords:
-		// One skipped sequence makes the projection report a gap and keep
-		// the contiguous prefix; nothing past it is guessed.
-		r, seq = vm.ThreadRecord{}, seq+1
-	}
-	r.SessionID, r.Seq = l.session, seq
-	l.records = append(l.records, r)
-}
-
-// ownerTurn records a turn crossing to the provider. A turn the replay
-// already holds (a retried delivery) is not repeated.
-func (l *consoleThreadLog) ownerTurn(t chattransport.Turn) bool {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if !t.Owner || t.ID == "" || l.owner[t.ID] {
-		return false
-	}
-	// The projection keeps only the prefix before a record it cannot use.
-	// Start a new replay then, or this and every later turn would be hidden.
-	if l.running == "" && (len(l.records) >= consoleThreadRecords || vm.ProjectThread(l.records).Resync) {
-		l.restart()
-		l.truncated = true
-	}
-	l.owner[t.ID], l.running = true, t.ID
-	l.add(vm.ThreadRecord{Turn: t, State: vm.ThreadRunning})
-	return true
-}
-
-// undelivered ends a turn whose write the transport refused. The controller
-// keeps the text (outbox and composer).
-func (l *consoleThreadLog) undelivered(t chattransport.Turn) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if l.running == t.ID {
-		l.running = ""
-		l.add(vm.ThreadRecord{Turn: t, State: vm.ThreadInterrupted})
-	}
-}
-
-func (l *consoleThreadLog) event(e chattransport.Event) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	if e.TurnID == "" {
-		e.TurnID = l.running // as Durable attributes it
-	}
-	// Anything else is a runtime turn's, or late output after a turn's end.
-	if l.running == "" || e.TurnID != l.running || e.Kind == chattransport.EventSession {
-		return
-	}
-	if e.Kind == chattransport.EventResult || e.Kind == chattransport.EventExit {
-		l.running = ""
-	}
-	if n := len(l.records); n > 0 && e.Kind == chattransport.EventTextDelta {
-		last := &l.records[n-1].Event
-		if last.Kind == e.Kind && last.TurnID == e.TurnID && last.MessageID == e.MessageID && len(last.Text) < consoleThreadDelta {
-			last.Text += e.Text
-			l.version++
-			return
-		}
-	}
-	l.add(vm.ThreadRecord{Event: e})
-}
+func newConsoleThreadLog() *consoleThreadLog { return &consoleThreadLog{opened: time.Now()} }
 
 // consoleThreadMark is a position in a replay: n records are before it.
 type consoleThreadMark struct {
-	log   *consoleThreadLog
-	epoch uint64
-	n     uint64
+	log *consoleThreadLog
+	n   uint64
 	// waiting is the messages that the host had accepted then.
 	waiting string
 }
 
 func (l *consoleThreadLog) here() consoleThreadMark {
-	return consoleThreadMark{log: l, epoch: l.epoch, n: max(l.last, l.base+uint64(len(l.records)))}
+	return consoleThreadMark{log: l, n: max(l.last, l.base+uint64(len(l.records)))}
 }
 
 func (l *consoleThreadLog) mark() consoleThreadMark {
@@ -190,24 +90,11 @@ func (l *consoleThreadLog) mark() consoleThreadMark {
 	return m
 }
 
-// took reports whether an owner turn with this text crossed after m. For a
-// conversation that the host keeps it is any message the host accepted since.
-func (m consoleThreadMark) took(text string) bool {
+// took reports whether the host accepted a message of the owner after m.
+func (m consoleThreadMark) took() bool {
 	m.log.mu.Lock()
 	defer m.log.mu.Unlock()
-	if m.log.hosted {
-		return m.log.tookHosted(m)
-	}
-	from, text := uint64(0), strings.TrimSpace(text)
-	if m.log.epoch == m.epoch && m.n > m.log.base {
-		from = min(m.n-m.log.base, uint64(len(m.log.records)))
-	}
-	for _, r := range m.log.records[from:] {
-		if r.Turn.Owner && strings.TrimSpace(r.Turn.Text) == text {
-			return true
-		}
-	}
-	return false
+	return m.log.tookHosted(m)
 }
 
 type consoleThreadSnapshot struct {
@@ -233,87 +120,13 @@ func (l *consoleThreadLog) snapshot() consoleThreadSnapshot {
 		opened: l.opened, clock: l.turn, first: l.base, hosted: l.hosted, delivery: l.deliveries(), queue: l.queue, facts: l.facts}
 }
 
-// consoleThreadTap passes every call through unchanged and records what
-// the projection needs.
-type consoleThreadTap struct {
-	chattransport.Transport
-	log    *consoleThreadLog
-	events chan chattransport.Event
-	done   chan struct{}
-	start  sync.Once
-	stop   sync.Once
-}
-
-func (t *consoleThreadTap) Send(ctx context.Context, turn chattransport.Turn) error {
-	recorded := t.log.ownerTurn(turn)
-	err := t.Transport.Send(ctx, turn)
-	if err != nil && recorded {
-		t.log.undelivered(turn)
-	}
-	return err
-}
-
-func (t *consoleThreadTap) Events() <-chan chattransport.Event {
-	t.start.Do(func() {
-		src := t.Transport.Events()
-		go func() {
-			defer close(t.events)
-			for {
-				select {
-				case <-t.done:
-					return
-				case e, ok := <-src:
-					if !ok {
-						return
-					}
-					t.log.event(e)
-					select {
-					case t.events <- e:
-					case <-t.done:
-						return
-					}
-				}
-			}
-		}()
-	})
-	return t.events
-}
-
-func (t *consoleThreadTap) Close() error {
-	t.stop.Do(func() { close(t.done) })
-	return t.Transport.Close()
-}
-
-// tapConsoleThread wraps the provider transport of a structured chat launch
-// before chattransport.Persisted (or the host's LaunchNativeChat) wraps it.
-// The returned transport behaves exactly as tr and carries the replay the
-// Console transcript is painted from.
-func tapConsoleThread(tr chattransport.Transport) chattransport.Transport {
-	if tr == nil {
-		return nil
-	}
-	return &consoleThreadTap{Transport: tr, log: newConsoleThreadLog(), events: make(chan chattransport.Event, 64), done: make(chan struct{})}
-}
-
 // consoleThreadCurrent is the history of the chat that the controller has docked
-// now: from the host's journal when the host keeps the conversation. A chat
-// attached with neither the journal nor the tap has no transcript source.
+// now, from the host's journal. A chat that the host does not keep has none.
 func (w *Workspace) consoleThreadCurrent() *consoleThreadLog {
 	w.chat.mu.Lock()
 	tr := w.chat.tr
 	w.chat.mu.Unlock()
-	for range 2 {
-		if hosted, ok := tr.(hostedChat); ok && hosted.ConversationID() != "" {
-			return w.hostedThread(hosted.ConversationID())
-		}
-		if tap, ok := tr.(*consoleThreadTap); ok {
-			return tap.log
-		}
-		if d, ok := tr.(*chattransport.Durable); ok {
-			tr = d.Transport
-		}
-	}
-	return nil
+	return w.hostedThread(hostedConversation(tr))
 }
 
 // webThreadSource is the same history for the Web Board, which masks it again
@@ -497,7 +310,7 @@ func (c *consoleThread) refresh(w *Workspace, cols, rows int) console.ThreadLayo
 	w.mu.RUnlock()
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if was := c.shown.mark; was.log != snap.mark.log || was.epoch != snap.mark.epoch {
+	if was := c.shown.mark; was.log != snap.mark.log {
 		// Another replay: its turn keys mean other turns.
 		c.scroll, c.expand, c.past = console.ThreadScroll{}, false, consolePast{version: c.past.version + 1}
 		c.nav = threadNavigation{}
@@ -815,7 +628,7 @@ func (c *consoleThread) notice() consoleThreadNotice {
 	newest := true
 	for i := len(entries) - 1; i >= 0 && entries[i].Role != chat.You; i-- {
 		e := entries[i]
-		if e.Role != chat.Note && e.Role != chat.Error {
+		if e.Role != chat.Note && e.Role != chat.Error || e.Kept {
 			continue
 		}
 		if newest && !(e.Role == chat.Note && w.chatResultOver(e.Text)) {
@@ -834,7 +647,7 @@ func (c *consoleThread) notice() consoleThreadNotice {
 	c.mu.Lock()
 	sent, mark := c.sent, c.sentMark
 	c.mu.Unlock()
-	if sent != "" && mark.log != nil && mark.log == w.consoleThreadCurrent() && !mark.took(sent) {
+	if sent != "" && mark.log != nil && mark.log == w.consoleThreadCurrent() && !mark.took() {
 		// A step said in words is no answer to this message: it stays unsent
 		// until it is sent, or another one takes its place.
 		c.mu.Lock()

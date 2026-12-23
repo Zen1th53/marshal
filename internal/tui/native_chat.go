@@ -44,8 +44,6 @@ type nativeChatState struct {
 	mu               sync.Mutex
 	view             chat.View
 	tr               chattransport.Transport
-	hostSend         func(context.Context, chattransport.Turn) error
-	hostDecide       func(context.Context, chattransport.PermissionAsk, chattransport.Decision) error
 	provider         string
 	root             string
 	model            string
@@ -400,16 +398,9 @@ func (w *Workspace) openNativeChat(ctx context.Context, provider, root, binary s
 	return opened, nil
 }
 
-func (w *Workspace) notePendingNativeChat(durable *chattransport.Durable) {
-	durable.OnAbandon = func(turn chattransport.Turn) {
-		w.chat.mu.Lock()
-		provider := w.chat.provider
-		w.chat.mu.Unlock()
-		text := fmt.Sprintf("Your earlier message %q may not have reached %s; it was not resent.", chattransport.OneLine(nativeChatVisibleText(turn.Text), 120), provider)
-		w.RecordActivity("Abandoned pending chat message " + turn.ID + ": " + text)
-		w.chatNote(chat.Note, text)
-	}
-	if pending := durable.Pending(); pending != nil {
+// notePendingNativeChat names the message that an earlier version left unconfirmed.
+func (w *Workspace) notePendingNativeChat(outbox *chattransport.Outbox) {
+	if pending := outbox.Pending(); pending != nil {
 		w.chat.mu.Lock()
 		delivered := false
 		for _, entry := range w.chat.view.Entries() {
@@ -420,7 +411,7 @@ func (w *Workspace) notePendingNativeChat(durable *chattransport.Durable) {
 		}
 		w.chat.mu.Unlock()
 		if delivered {
-			if err := durable.Resolve(pending.ID); err != nil {
+			if err := outbox.Resolve(pending.ID); err != nil {
 				w.RecordActivity("Reconcile pending chat: " + err.Error())
 			}
 			return
@@ -444,8 +435,6 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.tr, w.chat.provider, w.chat.root, w.chat.dir = tr, provider, root, dir
 	w.chat.turnID, w.chat.turnOwner, w.chat.turnMergeTargets = "", false, nil
 	w.chat.turnRunning, w.chat.sent = false, nil
-	w.chat.hostSend = nil
-	w.chat.hostDecide = nil
 	w.chat.cleanup, w.chat.cancel, w.chat.watch = cleanup, cancel, watch
 	w.chat.asks = map[string]chattransport.PermissionAsk{}
 	w.chat.model, w.chat.status = "", "live"
@@ -685,7 +674,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		}
 		v.ToolResult(e.ToolID, toolFailure, e.IsError)
 	case chatNote:
-		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text})
+		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text, Kept: e.Note != ""})
 	case chattransport.EventResult:
 		v.EndTurn()
 		if e.IsError {
@@ -725,7 +714,7 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		w.chat.turnMergeTargets = nil
 	}
 	changed := v.Version() != before
-	root, watch, provider, tr := w.chat.root, w.chat.watch, w.chat.provider, w.chat.tr
+	root, watch, provider := w.chat.root, w.chat.watch, w.chat.provider
 	var bindingErr error
 	if (e.Kind == chattransport.EventSession || e.Kind == chattransport.EventResult) && e.SessionID != "" {
 		saved := loadChatBinding(root)
@@ -752,11 +741,6 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 	if e.IsError && (e.Kind == chattransport.EventExit || e.Kind == chattransport.EventResult) {
 		if hosted && known && sentHere && turn.Owner {
 			w.restoreStructuredTurn(turn, e.Text)
-		}
-		if durable, ok := tr.(*chattransport.Durable); ok {
-			if pending := durable.Pending(); pending != nil && pending.ID == e.TurnID && pending.Owner {
-				w.restoreStructuredTurn(*pending, e.Text)
-			}
 		}
 	}
 	if e.Kind == chattransport.EventExit && e.IsError {
@@ -958,24 +942,6 @@ func (w *Workspace) ownerTurnMergeTarget(name string) (app.MarshalChatMergeTarge
 
 func (w *Workspace) nativeChatLiveLocked() bool {
 	return w.chat.tr != nil && !strings.HasPrefix(w.chat.status, "exited") && !strings.HasPrefix(w.chat.status, "failed")
-}
-
-// deliverNativeChatTurn sends a runtime message (a decision request) to the
-// chat as one user turn.
-func (w *Workspace) deliverNativeChatTurn(ctx context.Context, text string) error {
-	w.modeChangeOver(ctx)
-	w.chat.mu.Lock()
-	tr := w.chat.tr
-	if tr != nil {
-		w.chat.view.SetThinking(true)
-	}
-	w.chat.mu.Unlock()
-	if tr == nil {
-		return errors.New("the native Marshal chat is not running")
-	}
-	w.RecordActivity("Marshal is reviewing a request.")
-	w.requestRepaint()
-	return w.sendMarshalChat(ctx, tr, chattransport.NewTurn(text)).Err
 }
 
 func runGrantKey(runID, tool string) string { return runID + "\x00" + tool }
@@ -1248,9 +1214,6 @@ func (w *Workspace) endNativeChat(detach bool, mode string, replaced bool) {
 		// Keep the non-owning receiver projection for Board answers. The host
 		// retains transport ownership; only this terminal's observers stop.
 		w.chat.tr, w.chat.dir = tr, dir
-	} else {
-		w.chat.hostSend = nil
-		w.chat.hostDecide = nil
 	}
 	w.chat.view.SetFocused(false)
 	w.chat.mu.Unlock()
@@ -1311,23 +1274,15 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 	}
 	switch strings.ToLower(args[0]) {
 	case "pending", "resolve":
-		w.chat.mu.Lock()
-		tr := w.chat.tr
-		w.chat.mu.Unlock()
-		d, ok := tr.(*chattransport.Durable)
-		if !ok {
-			path := statepath.Path(root, "chat-outbox.json")
-			if err := statepath.CheckPath(root, path); err != nil {
-				return "", err
-			}
-			var err error
-			d, err = chattransport.Persisted(nil, path)
-			if err != nil {
-				return "", err
-			}
-			defer d.Close()
+		path := statepath.Path(root, "chat-outbox.json")
+		if err := statepath.CheckPath(root, path); err != nil {
+			return "", err
 		}
-		pending := d.Pending()
+		outbox, err := chattransport.OpenOutbox(path)
+		if err != nil {
+			return "", err
+		}
+		pending := outbox.Pending()
 		pastes, err := pendingPasteIntents(root)
 		if err != nil {
 			return "", err
@@ -1360,7 +1315,7 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 			return "Message acknowledged; it is not sent again.", nil
 		}
 		if pending != nil && pending.ID == args[1] {
-			if err := d.Resolve(args[1]); err != nil {
+			if err := outbox.Resolve(args[1]); err != nil {
 				return "", err
 			}
 		} else {

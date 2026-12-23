@@ -194,6 +194,9 @@ func (t *manualTurn) askBase() string {
 	case t.failed:
 		return t.task + " build failed: " + t.refused
 	case t.refused != "" && t.stopped:
+		if limit := buildLimitReached(t.refused); limit != "" {
+			return limit + ": build it again"
+		}
 		return t.task + " build ended without a result: " + t.refused
 	case t.refused != "":
 		return t.task + " build did not start: " + t.refused

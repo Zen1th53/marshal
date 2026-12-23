@@ -22,6 +22,7 @@ type journalTurn struct {
 func (t *journalTurn) follow(r control.JournalRecord) {
 	id, kind := string(r.Turn), chattransport.EventKind(r.Kind)
 	switch {
+	case r.Own: // no agent works on it
 	case vm.ThreadState(r.State) == vm.ThreadRunning:
 		*t = journalTurn{id: id, times: vm.TurnTime{StartedAt: r.At}}
 	case id == "" || id != t.id:
@@ -73,9 +74,6 @@ func (w *Workspace) chatTurnTime() *vm.TurnTime {
 // hostedConversation is the host's ID of the conversation that tr shows, "" for
 // a chat that the host does not keep.
 func hostedConversation(tr chattransport.Transport) string {
-	if d, ok := tr.(*chattransport.Durable); ok {
-		tr = d.Transport
-	}
 	if hosted, ok := tr.(hostedChat); ok {
 		return hosted.ConversationID()
 	}
