@@ -3356,8 +3356,8 @@
     },
     {
       "path": "internal/app/host_session_cases_test.go",
-      "sha256": "20ce4745870425ec141a56bee70bee63732a3ac95fa778e851fda2268235134b",
-      "bytes": 24008
+      "sha256": "c252cee830772761167f16fb6142f7128935e0aef339a9370c90269be9d6de44",
+      "bytes": 24265
     },
     {
       "path": "internal/app/host_session_control.go",
