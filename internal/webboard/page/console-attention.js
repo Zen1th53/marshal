@@ -860,6 +860,9 @@ function selection(f, kind, review, controller) {
         const name = "choice:pause/" + op + "/";
         if (op && tokens[name]) actions.push({name, label: b.label, run: shown => controller.pause(b, shown)});
       }
+      // The other way out of a refused final check: the Board's own Stop.
+      const stop = p.kind === "final_check" && p.actions?.some(a => a.key === "x") && caps.find(c => c.op === "run/stop");
+      if (stop) work(stop, "Stop", false);
     }
   } else if (kind === "approval") {
     const a = (f.approvals || []).find(a => a.awaiting === "owner" && a.status === "requested" &&
