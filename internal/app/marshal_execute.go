@@ -411,6 +411,10 @@ func (s *MarshalService) execute(ctx context.Context, runID string, brief Marsha
 		} else if cleared {
 			continue
 		}
+		var holds <-chan struct{}
+		if s.HoldChanged != nil {
+			holds = s.HoldChanged()
+		}
 		launched, err := s.dispatchReady(ctx, runID, run, brief)
 		s.markDispatchLive(runID, launched)
 		if err != nil {
@@ -442,7 +446,7 @@ func (s *MarshalService) execute(ctx context.Context, runID string, brief Marsha
 			// A task the owner's change holds can still run once the hold
 			// is released: wait for that instead of ending the run. The
 			// wait does not use up a round.
-			if waited, err := s.waitHeldTasks(ctx, runID, run); err != nil {
+			if waited, err := s.waitHeldTasks(ctx, runID, run, holds); err != nil {
 				after, _ := current()
 				return after, err
 			} else if waited {
@@ -1024,13 +1028,13 @@ func (s *MarshalService) settleFinishedExecution(ctx context.Context, run marsha
 // the held set changes or ctx ends: only the hold stops the run, so it waits
 // rather than ends. A run stuck for any other reason still reports it. It
 // reports whether it waited, so Execute takes another round with the new
-// hold. The change channel is taken before the held check, so a release in
-// between is not missed.
-func (s *MarshalService) waitHeldTasks(ctx context.Context, runID string, run marshal.Run) (bool, error) {
-	if s.HeldTask == nil || s.HoldChanged == nil {
+// hold. changed is the change channel from before the round chose its tasks:
+// a task released since then was passed by as held, so the round is taken
+// again.
+func (s *MarshalService) waitHeldTasks(ctx context.Context, runID string, run marshal.Run, changed <-chan struct{}) (bool, error) {
+	if s.HeldTask == nil || changed == nil {
 		return false, nil
 	}
-	changed := s.HoldChanged()
 	held := false
 	for _, t := range run.Tasks {
 		if (t.State == marshal.Queued || t.State == marshal.Returned || t.State == marshal.Reassigned) && marshalDepsMerged(run, t) && s.HeldTask(runID, t.PlanTaskID) {
@@ -1039,7 +1043,12 @@ func (s *MarshalService) waitHeldTasks(ctx context.Context, runID string, run ma
 		}
 	}
 	if !held {
-		return false, nil
+		select {
+		case <-changed:
+			return true, ctx.Err()
+		default:
+			return false, nil
+		}
 	}
 	return s.waitRunChange(ctx, runID, changed)
 }
