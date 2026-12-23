@@ -185,7 +185,8 @@ keeps it from doing so differs by provider:
 - The **governed edition** still starts a provider only when Marshal can
   confine it to read-only access, and otherwise offers its CLI tools instead
   of its chat. This holds in Manual too. Claude can be the Marshal there, and its
-  questions before it uses a tool come as cards. Antigravity can be chosen
+  questions before it uses a tool come as cards. When you allow a change to a
+  project file, Claude makes it. Antigravity can be chosen
   there too, but its chat does not start yet: Marshal cannot confirm
   Antigravity inside its boundary.
 

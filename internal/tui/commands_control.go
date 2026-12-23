@@ -54,6 +54,15 @@ func (w *Workspace) plainStatus() string {
 	fmt.Fprintf(&out, "Marshal %s · %s\n", BuildVersion, folder)
 	if p == nil {
 		out.WriteString(noRunLine)
+		var waits []string
+		for _, ask := range ownerAsks(w.flowInputs()) {
+			if ask.inbox {
+				waits = append(waits, "\n  "+w.redactedLabel(ask.line))
+			}
+		}
+		if len(waits) > 0 {
+			fmt.Fprintf(&out, "\nWaiting for you: %d — look at the inbox on the Board.%s", len(waits), strings.Join(waits, ""))
+		}
 		out.WriteString("\n" + w.telemetryLine())
 		return out.String()
 	}
