@@ -134,8 +134,14 @@ func (s *MarshalService) escalateTaskLaneAdmission(ctx context.Context, runID st
 		// A restart interrupted the task's attempt. Marshal closes that
 		// attempt (it keeps its work and evidence) and starts the task
 		// again in a fresh lane; nothing is counted against the task.
+		how := s.stoppedAttemptOf(ctx, run, t)
 		closeErr := s.process05CloseOrphanLane(ctx, run, t)
 		if closeErr == nil {
+			// As after a stop (restartStoppedTask), an attempt the owner
+			// stopped, or whose worker never started, uses up no automatic
+			// retry. One that was cut off at work does: that is what ends
+			// the restarts of a task that takes Marshal down each time.
+			run.Tasks[i].OwnerRetryCredit = run.Tasks[i].OwnerRetryCredit || how == attemptWorkerEnded || how == attemptCutOff
 			return s.restartInterruptedLaneTask(ctx, runID, run, rev, i, machine)
 		}
 		detail += ". Closing the interrupted attempt failed: " + redactLaneAdmissionDetail(closeErr.Error())
@@ -192,7 +198,6 @@ func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID s
 	if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
 		return err
 	}
-	t.OwnerRetryCredit = true // the next start uses up no automatic retry
 	run.State = marshal.Reviewing
 	summary := firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID) + ": its earlier attempt was interrupted; Marshal closed it and will start the task again."
 	if err := s.save(ctx, runID, run, rev); err != nil {

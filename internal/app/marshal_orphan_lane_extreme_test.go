@@ -31,14 +31,19 @@ import (
 // task again in its next lane. The run completes with no pause and no rework
 // counted.
 func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) {
-	runInterruptedLane(t, false)
+	runInterruptedLane(t, false, true)
+}
+
+// The stop came after the lane was opened and before its worker started.
+func TestLaneCutOffBeforeItsWorkerUsesUpNoRetry(t *testing.T) {
+	runInterruptedLane(t, false, false)
 }
 
 func TestInterruptedRunFinalFixBindsFirstModelAndDelivers(t *testing.T) {
-	runInterruptedLane(t, true)
+	runInterruptedLane(t, true, true)
 }
 
-func runInterruptedLane(t *testing.T, finalFix bool) {
+func runInterruptedLane(t *testing.T, finalFix, working bool) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
@@ -190,7 +195,9 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 	}
 	task := interrupted.Tasks["convert"]
 	started := time.Now().UTC()
-	task.State, task.Attempts, task.StartedAt = execution.TaskRunning, 1, &started
+	if working {
+		task.State, task.Attempts, task.StartedAt = execution.TaskRunning, 1, &started
+	}
 	interrupted.Tasks["convert"] = task
 	interrupted.State, interrupted.CurrentPhase = execution.RunRunning, execution.PhaseExecuting
 	if err = disk.UpdateRun(ctx, interrupted); err != nil {
@@ -246,8 +253,9 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 		if task.State != marshal.Merged || len(task.ReturnsByAgent) != 0 {
 			t.Fatalf("task %s ended %s (returns %v)", task.PlanTaskID, task.State, task.ReturnsByAgent)
 		}
-		if task.PlanTaskID == "convert" && task.AutomaticFreshRetries != 0 {
-			t.Fatalf("the restart used up %d automatic retries", task.AutomaticFreshRetries)
+		// Only an attempt that was at work uses up an automatic retry.
+		if want := map[bool]int{true: 1}[working]; task.PlanTaskID == "convert" && task.AutomaticFreshRetries != want {
+			t.Fatalf("the restart used up %d automatic retries, want %d", task.AutomaticFreshRetries, want)
 		}
 	}
 	if finalFix {
