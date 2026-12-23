@@ -535,6 +535,18 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-status-controller.js": {"page/console-status-controller.js", "text/javascript; charset=utf-8"},
 }
 
+// The Console's own files need no line above: each one in the folder is served.
+func init() {
+	files, _ := fs.Glob(pageFS, "page/console-*.*")
+	for _, name := range files {
+		kind := "text/javascript; charset=utf-8"
+		if strings.HasSuffix(name, ".css") {
+			kind = "text/css; charset=utf-8"
+		}
+		static[strings.TrimPrefix(name, "page")] = struct{ name, contentType string }{name, kind}
+	}
+}
+
 func deny(w http.ResponseWriter, status int, text string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(status)
