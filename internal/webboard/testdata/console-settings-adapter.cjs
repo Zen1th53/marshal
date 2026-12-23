@@ -398,6 +398,7 @@ async function run() {
   assert.ok(record());
   project = slowReceipts = null;
   await context.refresh();
+  find('row-console-display').onclick();
   find('option-1').onclick();
   await until(() => /^Previous change/.test(status()), 'the change of the first project');
   assert.equal(record(), undefined);
@@ -433,6 +434,7 @@ async function run() {
   // stays.
   ui = mountConsoleSettingsAdapter(root, host);
   await context.refresh();
+  find('row-console-display').onclick();
   slowReceipts = Array(50).fill('applying');
   find('option-1').onclick();
   await until(() => slowReceipts.length < 50, 'the waiting receipt');
@@ -446,6 +448,7 @@ async function run() {
   slowReceipts = null;
   ui = mountConsoleSettingsAdapter(root, host);
   await context.refresh();
+  find('row-console-display').onclick();
   mark = requests.length;
   find('option-0').onclick();
   await until(settled, 'the change of the earlier visit');
