@@ -138,7 +138,7 @@ export function mountConsoleView(slot, board) {
   }
 
   // ---- rules, checks, earlier sessions
-  const words = {workers: "Workers at once", fallback: "Steps in when the others are out", review: "Who reviews", approval: "Who accepts"};
+  const words = {workers: "Of each engine", fallback: "Steps in when the others are out", review: "Who reviews", approval: "Who accepts"};
   const names = text => String(text).replace(/\b(claude|codex|agy|opencode)\b/g, engineName).replace(/^other provider$/, "another engine than the one that built it");
   function paintPairs(host, pairs) {
     rows(host, pairs, p => p[0], () => { const li = make("div", "tv-pair"); li.append(make("span"), make("b")); return li; }, (li, [a, b]) => { say(li.firstChild, a); say(li.lastChild, b); });
@@ -170,7 +170,7 @@ export function mountConsoleView(slot, board) {
       signin.length ? signin.join(" and ") + (signin.length > 1 ? " need" : " needs") + " you to sign in." : ""].filter(Boolean).join(" "));
 
     const imports = caps().filter(c => c.op === "team/session.import.request");
-    const pairs = [...(frame.lanes?.max ? [["Most workers at once", String(frame.lanes.max)]] : []), ...(ready.defaults || []).map(d => [words[d.name] || capital(d.name), names(d.value)])];
+    const pairs = [...(frame.lanes?.max ? [["Most workers at once", String(frame.lanes.max)]] : []), ...(ready.defaults || []).map(d => [words[d.name] || capital(d.name), capital(names(d.value))])];
     const list = [m.provider && {id: "marshal", name: "The Marshal", about: "It plans, gives the tasks away and answers you"},
       here.length && {id: "engines", name: "Its workers", about: "They build the tasks and review each other"},
       pairs.length && {id: "rules", name: "Who does what", about: ""},

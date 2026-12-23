@@ -48,10 +48,10 @@ export function ago(iso, now) {
   const s = (now - at) / 1000;
   return s < 45 ? "just now" : span(s) + " ago";
 }
-export const clock = iso => new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+export const clock = iso => new Date(iso).toLocaleTimeString([], {hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
 export function moment(iso) {
   const at = Date.parse(iso);
-  return at > 0 ? new Date(at).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit"}) : "";
+  return at > 0 ? new Date(at).toLocaleString([], {day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}) : "";
 }
 
 // Which model or engine somebody is, drawn as every working view draws it.

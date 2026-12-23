@@ -42,18 +42,19 @@ export function whoOf(event, frame) {
 }
 
 export function stream(frame) {
-  const out = [];
+  const out = [], titles = new Map((frame.tasks || []).map(t => [t.id, t.title]));
+  const named = text => plain(text).replace(/\bT\d{2,}\b/g, id => titles.has(id) ? "“" + titles.get(id) + "”" : id);
   (frame.activity || []).forEach((e, i) => {
     const group = Object.keys(kinds).find(k => kinds[k].of.includes(e.kind)) || "other";
     const exact = ["refused", "review_returned", "review_note", "chat-order"].includes(e.kind);
     out.push({key: e.id || "a" + e.at + e.kind + e.text.slice(0, 40), at: Date.parse(e.last || e.at), first: Date.parse(e.at), group, tone: e.tone, count: e.count > 1 ? e.count : 0,
-      text: exact ? e.text : plain(e.text), detail: e.detail || "", who: whoOf(e, frame), i});
+      text: exact ? e.text : named(e.text), detail: e.detail || "", who: whoOf(e, frame), i});
   });
   for (const s of frame.steps?.items || []) out.push({key: "s" + s.at + s.text, at: Date.parse(s.at), group: "marshal", tone: "", count: 0,
-    text: s.kind === "assign" ? "Gave " + plain(s.text).replace(/^gave /i, "") : (steps[s.kind] || capital(s.kind)) + " " + plain(s.text).replace(/^(read|checked|wrote) /i, ""), detail: "", who: {marshal: true, name: "Marshal", model: frame.steps.model || ""}});
+    text: s.kind === "assign" ? "Gave " + named(s.text).replace(/^gave /i, "") : (steps[s.kind] || capital(s.kind)) + " " + named(s.text).replace(/^(read|checked|wrote) /i, ""), detail: "", who: {marshal: true, name: "Marshal", model: frame.steps.model || ""}});
   for (const r of frame.requests || []) out.push({key: "r" + r.sent + r.what, at: Date.parse(r.sent), group: "request", count: 0, open: r.answer === "pending",
     tone: r.answer === "allow" ? "ok" : r.answer === "decline" || r.answer === "expired" || r.answer === "pending" ? "warn" : "",
-    text: "Asked: " + plain(r.what), detail: "", said: (answers[r.answer] || capital(r.answer)) + (r.latencySec ? " after " + span(r.latencySec) : ""), who: {marshal: true, name: "Marshal"}});
+    text: "Asked: " + named(r.what), detail: "", said: (answers[r.answer] || capital(r.answer)) + (r.latencySec ? " after " + span(r.latencySec) : ""), who: {marshal: true, name: "Marshal"}});
   return out.filter(e => e.at > 0).sort((a, b) => b.at - a.at);
 }
 
@@ -82,7 +83,7 @@ export function mountConsoleView(slot, board) {
     pulse.hidden = ends.hidden = all.length < 2;
     if (pulse.hidden) return;
     // The last hours that hold what is known, in 48 equal parts.
-    const reach = Math.max(30 * 60000, Math.min(24 * 3600000, now - all.at(-1).at)), part = reach / 48;
+    const reach = Math.max(30 * 60000, now - (all.findLast(e => now - e.at < 4 * 3600000) || all[0]).at), part = reach / 48;
     const bars = Array.from({length: 48}, () => ({n: 0, tone: ""}));
     for (const e of all) {
       const i = 47 - Math.floor((now - e.at) / part);
@@ -123,7 +124,7 @@ export function mountConsoleView(slot, board) {
       by.dataset.key = key;
       by.replaceChildren(make("span", "", [e.who.name, modelName(e.who.model), e.said, e.count ? e.count + " times since " + clock(e.first) : ""].filter(Boolean).join(" · ")));
       const task = e.who.task;
-      if (task) by.append(press(task.title, () => board.show("tasks", task.id), "pl-word", {"aria-label": "Open the task " + task.title}));
+      if (task) by.append(press(e.text.includes(task.title) ? "Open the task" : task.title, () => board.show("tasks", task.id), "pl-word", {"aria-label": "Open the task " + task.title}));
     }
     const pre = text.querySelector("pre");
     if (pre && pre.textContent !== e.detail) pre.textContent = e.detail;

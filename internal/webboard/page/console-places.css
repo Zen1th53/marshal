@@ -7,7 +7,7 @@
 #console-shell .pl-root { position:relative; }
 #console-shell .pl-root h1:focus { outline:none; }
 #console-shell .pl-root button:where(:not(.cv-filter,.pl-plain)), #console-shell .pl-root a.pl-button {
-  display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:36px; padding:0 13px; border:1px solid var(--line); border-radius:var(--radius-sm);
+  display:inline-flex; align-items:center; justify-content:center; gap:8px; min-height:36px; margin:0; padding:0 13px; border:1px solid var(--line); border-radius:var(--radius-sm);
   color:var(--muted); font:500 13px/1.3 var(--mono); text-align:center; text-decoration:none; cursor:pointer;
 }
 #console-shell .pl-root :is(button,a).pl-edge { color:var(--text); border-color:var(--control-edge); }
