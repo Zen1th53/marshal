@@ -20,6 +20,11 @@ import (
 // package without tests.
 func refusedFinalCheckFixture(t *testing.T) (*Runtime, context.Context, *MarshalService, string, string) {
 	t.Helper()
+	return finalCheckFixture(t, "FAIL")
+}
+
+func finalCheckFixture(t *testing.T, verdict string) (*Runtime, context.Context, *MarshalService, string, string) {
+	t.Helper()
 	r, ctx, cli, _, verificationID, _ := completionRuntimeFixture(t, "complete")
 	session, err := r.store.GetVerificationSession(ctx, verificationID)
 	if err != nil {
@@ -32,16 +37,18 @@ func refusedFinalCheckFixture(t *testing.T) (*Runtime, context.Context, *Marshal
 	if err != nil {
 		t.Fatal(err)
 	}
-	refusing := strings.Replace(string(script), "{'id':x['id'],'status':'PASS'", "{'id':x['id'],'status':'FAIL'", 1)
-	if refusing == string(script) {
-		t.Fatal("the fixture checker has no verdict to refuse with")
+	const pass = "{'id':x['id'],'status':'PASS'"
+	if !strings.Contains(string(script), pass) {
+		t.Fatal("the fixture checker has no verdict to set")
 	}
-	checker := filepath.Join(t.TempDir(), "refusing-checker")
-	if err := os.WriteFile(checker, []byte(refusing), 0700); err != nil {
+	checker := filepath.Join(t.TempDir(), "checker")
+	if err := os.WriteFile(checker, []byte(strings.Replace(string(script), pass, strings.Replace(pass, "PASS", verdict, 1), 1)), 0700); err != nil {
 		t.Fatal(err)
 	}
 	installFixtureCLI(t, "claude", checker)
-	service, err := r.MarshalWired(MarshalWiring{Provider: "claude"})
+	service, err := r.MarshalWired(MarshalWiring{Provider: "claude", Approver: func(context.Context, string, string) (string, error) {
+		return "", errors.New("only the owner's card approves this delivery")
+	}})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -132,6 +139,25 @@ func TestDeliverAnywayAfterRefusedFinalCheckDelivers(t *testing.T) {
 	}
 	if run.DeliveryKind != verification.DeliveredChecksOnly || run.ChecksOnly == nil || !run.FinalCheckSkipped || run.FinalCheckCommit != "" {
 		t.Fatalf("the delivery reads as fully checked: %q, skipped %v, checked %q", run.DeliveryKind, run.FinalCheckSkipped, run.FinalCheckCommit)
+	}
+}
+
+// An accepted final check in which a check reported tests it did not run is
+// delivered by the ordinary card.
+func TestDeliverAcceptedResultWithASkippedCheck(t *testing.T) {
+	r, ctx, s, id, head := finalCheckFixture(t, "PASS")
+	run, err := s.finish(ctx, id, func() (marshal.Run, error) { return s.Snapshot(ctx, id) }, func(marshal.Run) {
+		if card, confirmed := r.OwnerDeliveryStatus(id); !confirmed && card.RunID == id {
+			if err := r.ConfirmOwnerDelivery(ctx, card, "test owner delivers"); err != nil {
+				t.Error(err)
+			}
+		}
+	})
+	if err != nil || run.State != marshal.Closed || !run.FinalCheckSkipped {
+		t.Fatalf("not delivered: %s, skipped %v, pause %+v, %v", run.State, run.FinalCheckSkipped, run.Pause, err)
+	}
+	if got := marshalGit(t, r.ProjectRoot(), "rev-parse", run.TargetRef); got != head {
+		t.Fatalf("target = %s, want %s", got, head)
 	}
 }
 
