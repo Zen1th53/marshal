@@ -225,10 +225,10 @@
 /* A short conversation leaves room below it. The card stands on the message box
    there too, so that its answers keep their place when it grows. */
 #console-shell .console-scroll:has(#console-attention .ca-card) #console-attention { margin-top: auto; }
-/* A phone keeps room to read next to the card, more in Auto, where the goal
-   above it fills the first screen anyway. */
+/* A phone gives the card its room from the conversation, so that the heading
+   stays whole; more in Auto, where the goal fills the first screen anyway. */
 @media (max-width: 640px) {
-  #console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(10rem, 24dvh); }
+  #console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(5.5rem, 24dvh); }
   #console-shell .console-scroll:has(#console-attention .ca-card):has(.console-auto:not([hidden])) { --ca-read: 36dvh; }
 }
 /* While a card waits, a phone or a short window keeps only the newest activity. */
