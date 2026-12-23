@@ -64,6 +64,9 @@ func (w *Workspace) chatTurnTime() *vm.TurnTime {
 		return nil
 	}
 	times := log.turn.times
+	if times.EndedAt.IsZero() && w.attachedWindow() && w.attached.gone() {
+		return nil // whether the turn still runs is not known without the host
+	}
 	return &times
 }
 
