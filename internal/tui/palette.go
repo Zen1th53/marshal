@@ -84,12 +84,14 @@ type CommandPalette struct {
 	panelNotice   *console.PanelItem
 	panelCount    int
 
-	theme    *Theme
-	active   bool
-	query    []rune
-	actions  []PaletteAction
-	filtered []PaletteAction
-	selected int
+	theme        *Theme
+	active       bool
+	query        []rune
+	actions      []PaletteAction
+	filtered     []PaletteAction
+	selected     int
+	hovering     bool
+	firstVisible int
 	// context reads the PaletteContext as the palette opens; ctx is the
 	// one read.
 	context func() PaletteContext
@@ -110,6 +112,7 @@ type paletteList struct {
 	// columns draws each row in columns over the whole width, and what belongs
 	// to the chosen row under the list (settings_list.go).
 	columns bool
+	custom  func(string) PaletteAction // a free-form setting value
 }
 
 // OpenList shows rows to choose from in place of the actions.
@@ -228,6 +231,11 @@ func (cp *CommandPalette) Layout(width, height int) (boxWidth, start, end int) {
 	if cp.selected >= maxItems {
 		start = cp.selected - maxItems + 1
 	}
+	// Repainting a hover must not move a different row under the mouse.
+	if cp.hovering && cp.selected >= cp.firstVisible && cp.selected < cp.firstVisible+maxItems {
+		start = cp.firstVisible
+	}
+	cp.firstVisible = start
 	end = start + maxItems
 	if end > len(cp.filtered) {
 		end = len(cp.filtered)
@@ -292,6 +300,7 @@ func (cp *CommandPalette) Open() {
 // Close dismisses the command palette.
 func (cp *CommandPalette) Close() {
 	cp.active = false
+	cp.hovering = false
 	if cp.list != nil {
 		// The actions are read again when the palette opens.
 		cp.list, cp.actions = nil, nil
@@ -318,6 +327,7 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 		return nil, false
 	}
 
+	cp.hovering = false
 	switch consoleStatusKey(k) {
 	case "shift+up":
 		k.Type = KeyUp
@@ -414,6 +424,11 @@ func (cp *CommandPalette) filter() {
 	}
 
 	raw := strings.TrimSpace(string(cp.query))
+	if cp.list != nil && cp.list.custom != nil && raw != "" {
+		cp.filtered = []PaletteAction{cp.list.custom(raw)}
+		cp.selected = 0
+		return
+	}
 	query := strings.ToLower(raw)
 	if query == "" && cp.coreCount() > 0 {
 		cp.filtered = cp.filtered[:0]
@@ -772,6 +787,9 @@ func (cp *CommandPalette) Render(width, height int) []string {
 			rowWidth := contentWidth - 2
 
 			leftPart := cp.padCell(catBadge, 10) + " " + title
+			if act.Category == "" && cp.list != nil {
+				leftPart = title
+			}
 			cmdWidth := VisibleLen(cmd)
 			if VisibleLen(leftPart)+cmdWidth+2 > rowWidth {
 				leftPart = cp.padCell(leftPart, rowWidth-cmdWidth-2)
@@ -817,6 +835,9 @@ func (cp *CommandPalette) Render(width, height int) []string {
 	}
 	if cp.list != nil {
 		footerText = cp.cleanText(" " + cp.list.hint + " · ↑↓ choose · type to search · Esc close ")
+		if cp.list.custom != nil {
+			footerText = cp.cleanText(" " + cp.list.hint + " · Esc close ")
+		}
 	}
 	if cp.panelNotice != nil && cp.selected < 0 {
 		footerText = " Esc close "

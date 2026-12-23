@@ -1223,6 +1223,13 @@ func (w *Workspace) confirmStopKey(ctx context.Context, event KeyEvent, key stri
 // asked the workspace to exit. Tests drive the Board through it so they
 // take exactly the branches the loop takes.
 func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit bool) {
+	// Motion never dismisses a question or sends input to a conversation.
+	if event.Type == KeyMouse && event.MouseButton&32 != 0 {
+		if event.MouseButton == 35 && !event.MouseRelease && w.consolePointer(ctx, event, true) {
+			w.renderFullView()
+		}
+		return false
+	}
 	// Every key counts, the ones the chat or Ctrl+C take too: a key that
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).

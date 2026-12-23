@@ -18,7 +18,9 @@ type boardHitKind string
 
 const (
 	hitConsoleAnswer boardHitKind = "console-answer"
-	hitConsoleMode   boardHitKind = "console-mode"
+	hitConsoleStatus boardHitKind = "console-status"
+	hitComposerRow   boardHitKind = "composer-row"
+	hitCompletionRow boardHitKind = "completion-row"
 	hitTask          boardHitKind = "task"  // a task row: select, then inspect
 	hitLane          boardHitKind = "lane"  // a lane row or chip: focus, then show
 	hitChip          boardHitKind = "chip"  // a header chip: its view
@@ -76,6 +78,7 @@ const (
 // the cells [x0, x1), both from zero.
 type boardHit struct {
 	row, x0, x1 int
+	index       int
 	kind        boardHitKind
 	id          string // task id, lane worker, chip name, inbox request key
 	action      rune   // inbox: the key the button stands for, 0 for the row
@@ -129,13 +132,19 @@ func (w *Workspace) boardMouseWanted() bool {
 // that is not the Board's: a mouse report with the Board hidden, or with
 // the diff viewer over it.
 func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
-	if event.Type != KeyMouse || !w.boardVisible() || w.diffViewer.IsOpen() || w.completionOpen {
+	if event.Type != KeyMouse || !w.boardVisible() || w.diffViewer.IsOpen() {
 		return false
 	}
 	// The palette is drawn over the Board: it takes the wheel and the click
 	// itself, so it is handled before the Board's own "left press only" rule.
 	if w.palette.IsOpen() {
 		return w.handlePaletteMouse(ctx, event)
+	}
+	if event.MouseButton == 0 && !event.MouseRelease && w.consolePointer(ctx, event, false) {
+		return true
+	}
+	if w.completionOpen {
+		return false
 	}
 	// Only a left press acts; releases, other buttons and the wheel are
 	// the Board's to ignore, so they never reach the composer.
@@ -175,7 +184,11 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 	// never acts mid-step, so a click may decide here).
 	if w.marshalPickerOpen() {
 		if ok && h.kind == hitPicker {
-			w.clickMarshalPicker(ctx, h.id)
+			if h.action != 0 {
+				w.clickPickerSetting(ctx, h)
+			} else {
+				w.clickMarshalPicker(ctx, h.id)
+			}
 		} else {
 			w.closeMarshalPicker()
 		}
@@ -204,10 +217,6 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 		if c := w.homeConsoleStatus(); c != nil && c.actor == "owner" {
 			c.attention.dock.Click(h.id, string(h.action))
 			w.requestRepaint()
-		}
-	case hitConsoleMode:
-		if c := w.homeConsoleStatus(); c != nil && c.actor == "owner" && w.boardV2().Top.WorkMode == h.id && w.boardWorkModeChosen() {
-			w.consoleSwitchMode(ctx)
 		}
 	case hitTask:
 		if !slices.ContainsFunc(p.Board.Tasks, func(t boardmodel.TaskRow) bool { return t.ID == h.id }) {
@@ -285,9 +294,8 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 }
 
 // handlePaletteMouse is a mouse report while the command palette is open over
-// the Board. The wheel moves the selection as ↑/↓ do; a first left click on a
-// row selects it, a click on the already-selected row runs it exactly as
-// Enter, and a left click outside the box closes the palette.
+// the Board. Console lists run a row on the first press. The classic Board
+// keeps its select-then-run behavior.
 func (w *Workspace) handlePaletteMouse(ctx context.Context, event KeyEvent) bool {
 	// The wheel moves the selection by one, like ↑/↓.
 	switch event.MouseButton {
@@ -313,9 +321,15 @@ func (w *Workspace) handlePaletteMouse(ctx context.Context, event KeyEvent) bool
 	if err != nil {
 		return true
 	}
+	if i < 0 || i >= len(w.palette.filtered) {
+		return true
+	}
+	if w.mountedConsole() != nil || w.palette.list != nil {
+		w.palette.Select(i)
+	}
 	if w.palette.Selected() == i {
 		// A click on the selected row runs it the one way Enter does.
-		if action, run := w.palette.HandleKey(KeyEvent{Type: KeyEnter}); run && action != nil {
+		if action, run := w.palette.HandleKey(KeyEvent{Type: KeyEnter}); run && action != nil && !w.askPaletteStop(event, *action) {
 			w.runPaletteAction(ctx, *action)
 		}
 		return true

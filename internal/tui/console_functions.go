@@ -46,6 +46,10 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		}
 		return all[i], true
 	}
+	if c.actor == "owner" {
+		add(PaletteAction{ID: "console.settings", Command: "/marshal settings"}, "Settings", "")
+		add(PaletteAction{ID: "console.sessions", Command: "/sessions"}, "Conversations", "")
+	}
 	if task := consoleStepTask(all); task != "" {
 		for _, step := range []struct{ id, title string }{
 			{"build", "Build task "}, {"review", "Review task "}, {"merge", "Merge task "}, {"return", "Return task "},

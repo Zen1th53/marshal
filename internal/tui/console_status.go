@@ -468,15 +468,23 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	var typing []string
 	listing := w != nil && w.consoleListOpen()
 	if thread != nil && !home.Asking && !listing {
-		typing = thread.workspace().composerRows(v, cols, min(12, home.Rows-6))
+		var menuHits []boardHit
+		menuView := v
+		menuView.hits = &menuHits
+		typing = thread.workspace().composerRows(menuView, cols, min(12, home.Rows-6))
+		for _, h := range menuHits {
+			h.row += rows - 3 - len(typing)
+			v.hit(h)
+		}
 		home.Rows -= len(typing)
 	}
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
 	status.Open = status.Open && home.Keys
-	if !home.Asking && !status.Open && !listing && !b.Top.ChooseWorkMode && c.actor == "owner" {
-		status.ModeCells = func(start, end int) {
-			v.hit(boardHit{kind: hitConsoleMode, row: rows - 1, x0: 6 + start, x1: 6 + end, id: b.Top.WorkMode})
+	if !home.Asking && !status.Open && !listing && c.actor == "owner" {
+		v.hit(boardHit{kind: hitConsoleStatus, row: rows - 1, x0: 0, x1: 6, id: "focus"})
+		status.Cells = func(id string, start, end int) {
+			v.hit(boardHit{kind: hitConsoleStatus, row: rows - 1, x0: 6 + start, x1: 6 + end, id: id})
 		}
 	}
 	// The colored line owns the entire last row, including the focus
@@ -623,6 +631,17 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	}
 	// The question keeps its place above the prompt when an answer comes.
 	if feedback = append(feedback, question...); len(feedback) > 0 {
+		if c.actor == "owner" && !listing {
+			for i, line := range question {
+				plain := StripANSI(line)
+				for _, label := range []string{"[a/A] Auto", "[m/M] Manual"} {
+					if at := strings.Index(plain, label); at >= 0 {
+						x := VisibleLen(plain[:at])
+						v.hit(boardHit{kind: hitConsoleStatus, row: rows - 3 - len(question) + i, x0: x, x1: x + len(label), id: "first", action: rune(label[1])})
+					}
+				}
+			}
+		}
 		lines = slices.Insert(lines, len(lines)-3, feedback...)
 	}
 	if len(typing) > 0 {

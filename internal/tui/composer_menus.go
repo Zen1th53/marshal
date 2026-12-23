@@ -68,9 +68,10 @@ const (
 type composerState struct {
 	mu sync.Mutex
 
-	menu     composerMenu
-	rows     []composerRow
-	selected int
+	menu         composerMenu
+	rows         []composerRow
+	selected     int
+	firstVisible int
 	// The rows answer word, which stands in the draft from from to to.
 	word     string
 	from, to int
@@ -109,6 +110,7 @@ type composerPicture struct {
 }
 
 func (s *composerState) closeLocked() {
+	s.firstVisible = 0
 	s.menu, s.rows, s.selected, s.note, s.pending, s.moved = menuNone, nil, 0, "", false, false
 	s.search++
 }
@@ -1339,7 +1341,12 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 		if show < 0 {
 			return above[:min(len(above), room)]
 		}
-		first := min(max(0, s.selected-show/2), len(s.rows)-show)
+		// Keep visible rows fixed while the pointer moves across them.
+		first := min(max(0, s.firstVisible), len(s.rows)-show)
+		if s.selected < first || s.selected >= first+show {
+			first = min(max(0, s.selected-show/2), len(s.rows)-show)
+		}
+		s.firstVisible = first
 		if show < len(s.rows) {
 			title += fmt.Sprintf("%s%d of %d", sep, s.selected+1, len(s.rows))
 		}
@@ -1350,6 +1357,9 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 		}
 		width = min(width, max(12, cols*2/5))
 		for i, r := range s.rows[first : first+show] {
+			if s.menu != menuHelp {
+				v.hit(boardHit{kind: hitComposerRow, row: len(above) + len(menu), x0: 0, x1: cols, id: r.text, index: first + i, action: rune(s.menu)})
+			}
 			mark, tone := "  ", "fg"
 			if r.forbidden != "" {
 				tone, r.detail = "dim", "not available: "+r.forbidden
