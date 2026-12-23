@@ -184,8 +184,8 @@ func firstRunOpen(b vm.Board) bool {
 	return b.Top.ChooseWorkMode || b.Ready.TelemetryAsk && b.Top.Run == ""
 }
 
-// firstRunUsageLine is the usage-counts question as the sign-in screen asks
-// it; Home asks it on its own From-you line.
+// firstRunUsageLine is the usage-counts question as the sign-in screen and the
+// Console ask it; Home asks it on its own From-you line.
 const firstRunUsageLine = "Anonymous usage counts are on (docs/telemetry.md). Nothing is sent until you answer: [y] keep them on · [t] turn them off"
 
 // firstRunLines is one row per provider: its name, then its sign-in state and
