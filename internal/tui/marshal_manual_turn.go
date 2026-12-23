@@ -92,15 +92,6 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 	w.requestRepaint()
 }
 
-// buildEndReason is the short reason in the message of a build that had started.
-func buildEndReason(message string) string {
-	reason := strings.Join(strings.Fields(message), " ")
-	if _, detail, ok := strings.Cut(reason, ". The worker said: "); ok {
-		return detail
-	}
-	return reason
-}
-
 // clearManualRefusal forgets task's refusal once its build starts.
 func (w *Workspace) clearManualRefusal(runID, task string) {
 	if cur := w.manualRefused.Load(); cur != nil && cur.runID == runID && cur.task == task {
