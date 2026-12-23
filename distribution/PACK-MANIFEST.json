@@ -19731,8 +19731,8 @@
     },
     {
       "path": "internal/tui/commands_runcontrol.go",
-      "sha256": "cbe8f60c316364c41ff002611287edd1dd1b43a0f2218f5aa0e65b1ede3435a8",
-      "bytes": 34428
+      "sha256": "8004cc59b1a379952221e50a3beb27755dbf74bee2d6b346695543e92ad72fc0",
+      "bytes": 34719
     },
     {
       "path": "internal/tui/commands_status_run_test.go",
@@ -21086,8 +21086,8 @@
     },
     {
       "path": "internal/tui/marshal_continue_finished_test.go",
-      "sha256": "57a95778162318b5b3ed312b245f631c915d5e9478a4a0089000a475a917fd3c",
-      "bytes": 1573
+      "sha256": "69b83654a7413fcb2606691fd013536d5a92439b3819d36b13278a4d2bcc7e62",
+      "bytes": 2208
     },
     {
       "path": "internal/tui/marshal_dock_focuscue_test.go",
