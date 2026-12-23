@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/mcp"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
@@ -234,6 +235,36 @@ func decodeMemoryReceipt(t *testing.T, raw string) memoryMCPReceipt {
 	}
 	return r
 }
+
+// The status that the Marshal's own tool gives has the present states of the
+// run's tasks between its summary and the data.
+func TestLiveMCPStatusNamesTheTasks(t *testing.T) {
+	w, _, cfg := liveMCPFixture(t)
+	bare := w.runtime.Marshal()
+	run := marshal.Run{PlanID: "PLAN-status", PlanVersion: 1, State: marshal.Dispatching, Settings: marshal.DefaultSettings(),
+		Repository: w.workDir, BaseCommit: "initial", TargetRef: "refs/heads/main",
+		Tasks: []marshal.Task{{PlanTaskID: "docs", Worker: "codex", Mode: marshal.Native, State: marshal.Queued}}}
+	if _, err := bare.Store.SetMarshalRun(t.Context(), bare.ProjectID, "RUN-status", run, 0); err != nil {
+		t.Fatal(err)
+	}
+	child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
+	raw := child.call(t, "marshal_status", map[string]any{}, true)
+	if !json.Valid([]byte(raw)) || !strings.Contains(raw, w.projectID) {
+		t.Fatalf("status: %s", raw)
+	}
+	var reply struct {
+		Result struct {
+			Content []struct{ Text string }
+		}
+	}
+	if err := json.Unmarshal(child.scanner.Bytes(), &reply); err != nil {
+		t.Fatal(err)
+	}
+	if parts := reply.Result.Content; len(parts) != 3 || !strings.Contains(parts[1].Text, "docs") {
+		t.Fatalf("the reply has other parts: %+v", parts)
+	}
+}
+
 func TestLiveMCPMemorySeparateChildApprovalDurableReopenAndIdempotency(t *testing.T) {
 	w, _, cfg := liveMCPFixture(t)
 	c := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
