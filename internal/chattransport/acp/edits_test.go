@@ -35,10 +35,12 @@ func TestFileChangeWithoutInput(t *testing.T) {
 	}
 
 	show("f1", "/project/a.go")
-	if o := until("the diff", diff); o.Turn != "m1" || !strings.Contains(o.Event.Output, "-two\n+2\n") {
-		t.Errorf("the diff while the card waits: %+v", o.Event)
-	}
-	asked := until("the card", func(o chattransport.Observation) bool { return o.Ask != nil })
+	asked := until("the card", func(o chattransport.Observation) bool {
+		if diff(o) {
+			t.Errorf("a change that waits counts as made: %s", o.Event.Output)
+		}
+		return o.Ask != nil
+	})
 	var input struct {
 		File    string `json:"file_path"`
 		Changes []struct{ Path, Diff string }
@@ -50,21 +52,25 @@ func TestFileChangeWithoutInput(t *testing.T) {
 		t.Errorf("its line: %q", asked.Ask.Summary)
 	}
 	p.update(object{"sessionUpdate": "tool_call_update", "toolCallId": "f1", "kind": "edit", "status": "completed"})
+	if o := until("the diff of the turn", diff); o.Turn != "m1" || !strings.Contains(o.Event.Output, "+++ b/") || !strings.Contains(o.Event.Output, "-two\n+2\n") {
+		t.Errorf("the diff of the turn: %+v", o.Event)
+	}
 	if o := until("the end", func(o chattransport.Observation) bool {
 		return o.Event != nil && o.Event.Kind == chattransport.EventToolResult
 	}); !strings.Contains(o.Event.Output, "-two\n+2\n") || o.Event.IsError {
 		t.Errorf("under the call: %+v", o.Event)
 	}
 
-	// A refused change leaves the diff of the turn.
+	// The process ends while the owner has not answered: nothing was made.
 	show("f2", "/project/b.go")
-	until("both files", func(o chattransport.Observation) bool {
-		return diff(o) && strings.Contains(o.Event.Output, "a.go") && strings.Contains(o.Event.Output, "b.go")
+	until("the second card", func(o chattransport.Observation) bool { return o.Ask != nil })
+	p.end()
+	until("the exit", func(o chattransport.Observation) bool {
+		if diff(o) {
+			t.Errorf("after the process ended: %s", o.Event.Output)
+		}
+		return o.Event != nil && o.Event.Kind == chattransport.EventExit
 	})
-	p.update(object{"sessionUpdate": "tool_call_update", "toolCallId": "f2", "status": "failed"})
-	if o := until("one file", diff); !strings.Contains(o.Event.Output, "a.go") || strings.Contains(o.Event.Output, "b.go") {
-		t.Errorf("after the refusal: %s", o.Event.Output)
-	}
 }
 
 func TestOutputInMeta(t *testing.T) {

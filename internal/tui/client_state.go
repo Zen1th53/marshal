@@ -620,7 +620,8 @@ func (w *Workspace) readHostPermissions(ctx context.Context) {
 	}
 	var tools []permission.Request
 	for _, r := range reply.Permissions.Requests {
-		object := strings.TrimSpace(r.Tool + " " + string(r.Summary))
+		what, _, _ := strings.Cut(string(r.Summary), "\n") // the changes below it need a card with lines
+		object := strings.TrimSpace(r.Tool + " " + what)
 		reason := "An agent asked to run " + r.Tool + "."
 		if r.NeedsAnswers {
 			reason = "The agent asks you something. Answer in the conversation; here you can only refuse."

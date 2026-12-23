@@ -358,12 +358,18 @@ func (a *agent) result(id, status, text string, call object) object {
 		done["kind"], done["locations"] = "edit", call["locations"]
 		return done
 	case about["terminal_info"] != nil:
-		code := 0
-		if status == "failed" {
+		var code any = 0
+		switch {
+		case status == "failed" && text == "":
+			code = nil // it never ran
+		case status == "failed":
 			code = 1
 		}
-		done["_meta"] = object{"terminal_output_delta": object{"data": text, "terminal_id": id},
-			"terminal_exit": object{"exit_code": code, "signal": nil, "terminal_id": id}}
+		meta := object{"terminal_exit": object{"exit_code": code, "signal": nil, "terminal_id": id}}
+		if text != "" {
+			meta["terminal_output_delta"] = object{"data": text, "terminal_id": id}
+		}
+		done["_meta"] = meta
 		return done
 	case about != nil:
 		done["_meta"] = about

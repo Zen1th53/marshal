@@ -1059,11 +1059,23 @@ func (s *handSession) cardLocked(cols int, st chat.Style) []string {
 			what = " asks something that cannot be answered here"
 		}
 		add(st.Accent, s.name+what+more, 2)
-		add(nil, string(card.Summary), 5)
+		what, changes, _ := strings.Cut(string(card.Summary), "\n")
+		add(nil, what, 5)
 		if card.NeedsAnswers {
 			add(st.Dim, "n refuse", 1)
 		} else {
 			add(st.Dim, "y allow once   n refuse", 1)
+		}
+		// Below the keys: a low window cuts the end off.
+		if changes != "" {
+			lines := strings.Split(changes, "\n")
+			for i, line := range lines {
+				if len(out) >= handCardLines && i < len(lines)-1 {
+					out = append(out, "  …")
+					break
+				}
+				out = append(out, " "+Truncate(cleanBoard(line), cols-2))
+			}
 		}
 		return out
 	}

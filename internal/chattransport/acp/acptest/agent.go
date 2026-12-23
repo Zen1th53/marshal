@@ -987,11 +987,14 @@ func (p *play) tool(ctx context.Context, parent string, hidden bool, t Tool) (st
 	case ctx.Err() != nil:
 		result("failed", "The turn was stopped.")
 		return "cancelled", nil
+	case !runs && a.Face == Codex:
+		// This no ends the turn. A refused change of files has no end of its own.
+		if call["kind"] != "edit" {
+			result("failed", "")
+		}
+		return "cancelled", nil
 	case !runs:
 		result("failed", "The user does not want this.")
-		if a.Face == Codex {
-			return "cancelled", nil // this no ends the turn
-		}
 		return "", nil
 	case t.Fails:
 		result("failed", t.Output)

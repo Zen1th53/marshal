@@ -282,7 +282,7 @@ type generation struct {
 	own     voice // the conversation itself
 	helpers []*helper
 	texts   int
-	edits   []turnEdit // of the running turn
+	edits   []edit // that the running turn has made
 
 	early      []json.RawMessage // notices from before ready
 	retry      string            // the last retry of the running turn
@@ -981,11 +981,8 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	g.s.mu.Lock()
 	leaving := g.leaving
 	g.s.mu.Unlock()
-	if leaving {
-		return // Marshal ends the process; its exit names the turn
-	}
 	g.closeTexts()
-	g.editsOver()
+	g.edits = nil
 	for _, id := range slices.Clone(g.compacting) {
 		g.compactionOver(turn, id, "interrupted", "")
 	}
@@ -994,6 +991,9 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	g.helpersOver()
 	var reply struct {
 		Reason string `json:"stopReason"`
+	}
+	if leaving && (err != nil || json.Unmarshal(raw, &reply) != nil || reply.Reason == "cancelled") {
+		return // Marshal ends the process inside the turn; its exit names it
 	}
 	if err == nil && json.Unmarshal(raw, &reply) != nil {
 		err = errors.New("the agent ended the turn with an unreadable reply")
@@ -1662,8 +1662,8 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 		g.closeText(v)
 		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: u.ID, ToolName: t.name(), ToolInput: t.summary(), EventRecord: t.record()})
 	}
-	if len(t.edits) > 0 && (final || len(u.Content) > 0) {
-		g.edited(t, u.Status == "failed")
+	if len(t.edits) > 0 && u.Status == "completed" {
+		g.edited(t.edits)
 	}
 	if final {
 		t.done = true

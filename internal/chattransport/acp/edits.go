@@ -152,38 +152,11 @@ func patch(edits []edit, dir string) string {
 	return b.String()
 }
 
-// turnEdit is a call of the running turn that changes files.
-type turnEdit struct {
-	call  *toolCall
-	edits []edit
-}
-
-// edited takes what a call changes, or wants to change, into the diff of the
-// running turn. A call that failed or was refused changed nothing.
-func (g *generation) edited(t *toolCall, failed bool) {
-	i := slices.IndexFunc(g.edits, func(e turnEdit) bool { return e.call == t })
-	switch {
-	case failed && i >= 0:
-		g.edits = slices.Delete(g.edits, i, i+1)
-	case failed || len(t.edits) == 0:
-		return
-	case i >= 0:
-		g.edits[i].edits = t.edits
-	default:
-		g.edits = append(g.edits, turnEdit{t, t.edits})
-	}
+// edited adds what a finished call changed to the diff of the running turn. A
+// change that waits for the owner is only in its request.
+func (g *generation) edited(edits []edit) {
+	g.edits = append(g.edits, edits...)
 	g.tellDiff()
-}
-
-// editsOver ends the diff of a turn: a call without an end changed nothing that
-// the agent confirmed.
-func (g *generation) editsOver() {
-	before := len(g.edits)
-	g.edits = slices.DeleteFunc(g.edits, func(e turnEdit) bool { return !e.call.done })
-	if len(g.edits) != before {
-		g.tellDiff()
-	}
-	g.edits = nil
 }
 
 func (g *generation) dir() string {
@@ -203,7 +176,7 @@ func (g *generation) tellDiff() {
 		if all.Len() > chattransport.DiffBytes {
 			break
 		}
-		all.WriteString(patch(e.edits, dir))
+		all.WriteString(patch([]edit{e}, dir))
 	}
 	g.event(turn, chattransport.Event{Kind: chattransport.EventDiff, EventRecord: chattransport.DiffRecord(all.String())})
 }
