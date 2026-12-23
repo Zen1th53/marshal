@@ -492,6 +492,7 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
       await pause(600);
       const at = await middle('Open diff');
       assert.equal(await under(at), 'Open diff');
+      const stood = await middle('Deliver');
       await press(at, 1);
       await until('the diff', () => document.querySelector('.ca-diff').innerText.includes('a line'));
       const now = await under(at);
@@ -499,7 +500,12 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
       await press(at, second);
       await pause(100);
       assert.deepEqual(posts, [], `${width}x${height}: ${now || 'nothing'} was under the mouse`);
-      // Nor is Deliver itself, straight after it moved.
+      // Opening and closing the diff leaves Deliver where it stood. When
+      // something else on the page moves it, a press straight after is no answer.
+      const still = await middle('Deliver');
+      assert.deepEqual(still, stood, `${width}x${height}: the diff moved Deliver`);
+      await run(() => { document.getElementById('console-attention').style.marginBottom = '40px'; });
+      assert.notDeepEqual(await middle('Deliver'), still);
       await press(await middle('Deliver'), second);
       await pause(100);
       assert.deepEqual(posts, [], `${width}x${height}: Deliver had just moved`);
