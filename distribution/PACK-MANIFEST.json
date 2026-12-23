@@ -12395,6 +12395,11 @@
       "bytes": 1625
     },
     {
+      "path": "internal/marshal/auto_lock_testbuild.go",
+      "sha256": "a914742542f46c510e80d17cedc80e614777a5a6d6393d4687cd8d1fc77f9e6f",
+      "bytes": 294
+    },
+    {
       "path": "internal/marshal/auto_open_test.go",
       "sha256": "966c7a3b61d1074c8c8b75506b6e8e4e4023212098cd682bf345d2d59e84d8e2",
       "bytes": 136
@@ -18506,8 +18511,8 @@
     },
     {
       "path": "internal/tui/auto_lock_test.go",
-      "sha256": "e7bc9db334b7d1001b2665de4faf9a7f2777d55dddb0ee33ec13b80320f23184",
-      "bytes": 6241
+      "sha256": "46c1c1c9dc8d67c7693d4b412d13a15ac955e35a42bd54e84e623eb01cbef969",
+      "bytes": 6533
     },
     {
       "path": "internal/tui/auto_open_test.go",
@@ -20331,8 +20336,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "ffd95d1c95061fc5536a59354fde576d9925df530d0c6499dd8e6ba245697e4a",
-      "bytes": 149630
+      "sha256": "c0f172385ac144c31e1d3a488dba3a0c4625c4b60706affb659a0d887e40be1f",
+      "bytes": 149752
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
