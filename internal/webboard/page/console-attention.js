@@ -6,6 +6,7 @@
 // controller knows which task this selection reviews. Never infer it from prose.
 // For a delivery card it is {card, delivery: true, details} of the card's run.
 // warning = {reason, reading, suggestion} from the host guard, when available.
+// Without one its line names a core file that was changed outside Marshal.
 // Inject evGet(path), decide(choice, extra, label, shown) and optionally
 // work(capability, payload, trigger, shown). The latter must use newWorkRequest
 // and the existing preview/confirmation + receipt controller. Return the actual
@@ -82,7 +83,7 @@ export function createAttention(root, controller) {
     const projection = frame?.console;
     if (projection) front = show;
     notice.textContent = projection?.mode === "manual" && warning?.reason && warning.reading && warning.suggestion
-      ? [warning.reason, warning.reading, warning.suggestion].join(" · ") : "";
+      ? [warning.reason, warning.reading, warning.suggestion].join(" · ") : projection?.status?.coreCopyNotice || "";
     const attention = projection?.attention;
     if (!attention) {
       clearWait();
