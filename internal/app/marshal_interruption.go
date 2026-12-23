@@ -34,6 +34,7 @@ func (s *MarshalService) retryInterruptedTask(ctx context.Context, runID string,
 		t.EvidenceAttemptBase++
 	}
 	t.InterruptedRetry = cause
+	t.CutOffStarts = 0 // its worker ran
 	t.LaunchKey = ""
 	reviewUnlessPaused(&run)
 	event, err := s.decisionEvent(runID, t.PlanTaskID, events.EventTypeMarshalTaskReturned, map[string]any{

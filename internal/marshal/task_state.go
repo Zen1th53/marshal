@@ -114,6 +114,9 @@ func setTaskState(task *Task, next TaskState, previous *Task, kind taskMoveKind)
 	if next != Cancelled {
 		task.OwnerDropped = false
 	}
+	if next == HandedIn {
+		task.CutOffStarts = 0
+	}
 	if next != HandedIn {
 		task.ReviewWait = nil
 	}
