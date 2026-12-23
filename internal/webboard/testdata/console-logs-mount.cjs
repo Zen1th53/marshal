@@ -228,8 +228,8 @@ test("changing project, authority or Advanced retires stale controls and returns
   assert.equal(p.posts.length, 0);
 });
 
-test("leaving Logs restores classic review and disposes on exit, session loss or page teardown", async () => {
-  for (const exit of [p => p.go("#architecture"), p => p.env.loseSession(),
+test("Logs disposes on session loss or page teardown, and the review is parked", async () => {
+  for (const exit of [p => p.env.loseSession(),
     p => p.env.window.dispatchEvent(new Event("pagehide"))]) {
     const p = await opened();
     p.frame.review = {key: "review", readOnly: true};
@@ -244,17 +244,9 @@ test("leaving Logs restores classic review and disposes on exit, session loss or
     assert.ok(!p.logs.contains(review));
     exit(p);
     assert.deepEqual(p.lifecycle.slice(-2), ["", "dispose"]);
-    assert.equal(p.get("ar-open").nextSibling, p.get("ar-review"));
+    assert.equal(p.get("ar-review").parentNode, p.get("console-parked"));
     assert.ok(p.logs.hidden && !p.logs.children.length);
     p.show();
     assert.equal(p.nav.children.length, 0);
-    if (p.env.location.hash === "#architecture") {
-      assert.equal(p.get("ar-review-frame"), review);
-      assert.equal(p.reads.filter(path => path.endsWith("/review")).length, 1);
-      p.go("#console");
-      p.view("Logs");
-      assert.equal(p.all("cl-line").length, 5);
-      assert.equal(p.imports.filter(x => x === "/console-logs.js").length, 1);
-    }
   }
 });

@@ -14,7 +14,7 @@ const {page, reply, html} = vm.runInNewContext(fixture.slice(0, fixture.indexOf(
 const run = op => ({op, target: {kind: "run", id: "run"}, runId: "run", revision: 2, token: op});
 const preview = () => reply({status: "preview", confirmation: {digest: "reviewed"}});
 
-function board() {
+function board(mode = "auto") {
   const p = page();
   const {env, frame} = p;
   const load = env.load;
@@ -33,7 +33,7 @@ function board() {
   get("console-chat").append(get("console-lead"), auto, get("console-thread"), p.slot);
   const dock = get("console-auto-dock");
   shell.append(get("console-chat"), dock, feedback, get("console-composer"));
-  frame.console = {mode: "auto", run: "working"};
+  frame.console = {mode, run: "working"};
   frame.top.run = "run";
   frame.act = {card: "card", sayMax: 100, tokens: {say: "note"}};
   delete frame.decision;
@@ -47,13 +47,10 @@ function board() {
     async enter() { p.go("#console"); await p.ready(); }});
 }
 
-test("only an active Auto goal mounts, from the latest frame, and exit restores the Board", async () => {
+test("only an active Auto goal mounts, from the latest frame, and nothing stays when the page goes", async () => {
   assert.match(html, /href="\/console-auto.css"/);
   assert.match(html, /id="console-chat"[^]*id="console-auto"><\/div>[^]*id="console-thread"[^]*id="console-attention"[^]*id="console-auto-dock"[^]*id="console-composer"/);
-  const p = board();
-  p.go("#work");
-  p.frame.console.mode = "manual";
-  p.show();
+  const p = board("manual");
   await p.enter();
   assert.equal(p.autoImports(), 0);
   p.frame.console.mode = "auto";
@@ -61,10 +58,6 @@ test("only an active Auto goal mounts, from the latest frame, and exit restores 
   p.show();
   assert.equal(p.autoImports(), 0);
   p.frame.console.run = "working";
-  p.show();
-  p.go("#home");
-  await p.ready();
-  assert.ok(!p.auto.firstChild);
   p.frame.plan.title = "New title";
   p.show();
   await p.enter();
@@ -73,15 +66,10 @@ test("only an active Auto goal mounts, from the latest frame, and exit restores 
   const stop = p.button("Stop");
   stop.focus();
   for (const id of p.ids) assert.ok(p.feedback.contains(p.get(id)));
-  p.go("#settings");
-  assert.ok(!p.auto.firstChild);
-  assert.equal(p.env.document.activeElement, p.get("main"));
-  for (const id of p.ids) assert.ok(p.get("main").contains(p.get(id)));
-  await p.enter();
-  stop.click();
-  assert.equal(p.posts.length, 0);
   p.env.window.dispatchEvent(new Event("pagehide"));
   assert.ok(!p.auto.firstChild);
+  stop.click();
+  assert.equal(p.posts.length, 0);
 });
 
 test("an empty wait is not the owner's turn", async () => {
@@ -256,8 +244,7 @@ test("a sent note is not kept as unsent, and a refused one is", async () => {
   assert.equal(p.posts.at(-1).text, "Keep it short");
   assert.equal(box().value, "");
   assert.equal(kept(), null);
-  p.go("#home");
-  await p.enter();
+  p.show();
   assert.equal(box().value, "", "the sent note came back");
 });
 
@@ -325,7 +312,7 @@ test("the requirements card of a run paused for a new plan is shown and answered
   }
 });
 
-test("return stays bound to its attempt and uncertain recovery survives route changes", async () => {
+test("return stays bound to its attempt and uncertain recovery survives a redraw", async () => {
   const p = board();
   p.frame.settingsActions.capabilities = [{...run("task/return"), target: {kind: "task", id: "T1"}, attemptId: "a"}];
   p.show();
@@ -339,9 +326,7 @@ test("return stays bound to its attempt and uncertain recovery survives route ch
   await p.button("Confirm").click();
   const recover = p.button("Preview previous action");
   assert.ok(p.feedback.contains(recover));
-  p.go("#home");
-  assert.ok(p.get("main").contains(recover));
-  await p.enter();
+  p.show();
   assert.equal(p.button("Preview previous action"), recover);
   assert.equal(p.posts.length, 2);
   p.env.read = () => reply({requestId: p.posts[0].requestId, status: "interrupted", result: "Return interrupted"});

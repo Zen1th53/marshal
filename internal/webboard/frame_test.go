@@ -3,7 +3,6 @@ package webboard
 import (
 	"encoding/json"
 	"os"
-	"os/exec"
 	"reflect"
 	"strings"
 	"testing"

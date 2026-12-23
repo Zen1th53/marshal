@@ -7,27 +7,28 @@ const test = require("node:test");
 // Use the attention mount's page, including startup, hash changes, frame
 // delivery and the production controller. Expose the same calls as a view.
 const fixture = fs.readFileSync("testdata/console-attention-mount.cjs", "utf8");
+const observer = {};
 const {page, reply, html} = vm.runInNewContext(fixture.slice(0, fixture.indexOf('test("'))
   .replace("renderReview = function () {};", "renderReview = function () { globalThis.redraw?.(); };")
+  .replace("setInterval() {},", "setInterval() {}, MutationObserver: globalThis.Observer,")
   .replace("onFrame, disconnected, loseSession", "onFrame, disconnected, loseSession, act, previewSetting, newWorkRequest") +
-  "\n({page, reply, html})", {require, EventTarget, Event, setImmediate});
+  "\n({page, reply, html})", {require, EventTarget, Event, setImmediate, Observer: class {
+  constructor(callback) { observer.flush = callback; observer.nodes = new Set(); }
+  observe(node) { observer.nodes.add(node); }
+}});
 
 const ids = ["command-failure", "run-confirm", "feedback", "command-recovery", "command-receipts"];
 const cap = {op: "run/stop", target: {kind: "run", id: "run"}, runId: "run", revision: 2, token: "stop"};
 const preview = () => reply({status: "preview", confirmation: {digest: "reviewed"}});
 
 function board() {
-  const p = page("#home");
+  const p = page();
   const {env, frame} = p;
   const get = id => env.elements.get(id);
-  const shell = get("console-shell"), host = get("console-feedback"), main = get("main");
-  // Give the flat fixture the real moving nodes' parents and neighbours.
-  const header = new env.Element("header");
-  header.append(get("provider-home-notice"), get("command-failure"));
-  main.append(get("feedback"), get("command-recovery"), get("command-receipts"), get("s-home"));
-  get("board-shell").append(header, get("manual-planning-controls"), get("run-confirm"), get("team-confirm"), main);
+  const shell = get("console-shell"), host = get("console-feedback");
+  // Give the flat fixture the real nodes' parents.
+  host.append(...ids.map(get));
   shell.append(get("console-attention"), host, get("console-composer"));
-  const homes = ids.map(get).map(node => [node, node.parentNode, node.nextSibling]);
   const trigger = new env.Element("button");
   get("console-composer").append(trigger);
   delete frame.console;
@@ -35,31 +36,22 @@ function board() {
   frame.settingsActions.capabilities.push(cap);
   p.show();
   const button = label => host.all("button").find(b => b.textContent === label);
-  return Object.assign(p, {host, get, homes, trigger, button,
+  return Object.assign(p, {host, get, trigger, button,
     enter() { p.go("#console"); },
     start(source) { return env.previewSetting(env.newWorkRequest(cap, {}), source); },
     send() { return env.act({action: "say", text: "Hello"}); }});
 }
 
-test("one accessible set moves on entry and returns to the exact classic positions", () => {
-  assert.match(html, /id="console-feedback" aria-label="[^"]+"><\/section>\s*<div id="console-composer"/);
+test("one accessible set stands above the message box and stays there", () => {
+  assert.match(html, /id="console-feedback" aria-label="[^"]+">[^]*?<\/section>\s*<div id="console-composer"/);
   const p = board();
   for (const id of ids) assert.equal(html.split('id="' + id + '"').length, 2);
-  for (const hash of ["#home", "#settings", "#work"]) {
-    p.enter();
-    assert.equal(p.env.document.activeElement, p.get("console-lead"));
-    assert.equal(p.get("board-shell").hidden, true);
-    assert.equal(p.host.closest("[hidden]"), null);
-    assert.equal(p.host.children.length, ids.length);
-    for (const [node] of p.homes) assert.equal(node.parentNode, p.host);
-    p.show();
+  // They stand there from the start, and no section and no older address moves them.
+  for (const hash of ["#console", "#home", "#settings", "#work"]) {
     p.go(hash);
-    assert.equal(p.env.document.activeElement, p.get("main"));
-    assert.equal(p.host.children.length, 0);
-    for (const [node, parent, next] of p.homes) {
-      assert.equal(node.parentNode, parent);
-      assert.equal(node.nextSibling, next);
-    }
+    assert.equal(p.get("console-shell").hidden, false);
+    assert.equal(p.host.closest("[hidden]"), null);
+    assert.deepEqual(Array.from(p.host.children, n => n.id), ids);
   }
   assert.equal(p.posts.length, 0);
 });
@@ -72,15 +64,9 @@ test("only an exact adapter echo is suppressed, including after dismissal", asyn
   source.append(line);
   const query = source.querySelectorAll.bind(source);
   source.querySelectorAll = selector => selector.split(", ").flatMap(query);
-  let flush;
-  const observed = new Set();
-  p.env.MutationObserver = class {
-    constructor(callback) { flush = callback; }
-    observe(node) { observed.add(node); }
-    disconnect() { observed.clear(); }
-  };
+  const flush = () => observer.flush();
   p.enter();
-  assert.ok(observed.has(source) && observed.has(p.host));
+  assert.ok(observer.nodes.has(source) && observer.nodes.has(p.host));
   p.env.post = () => reply({status: "refused", text: "No longer available"}, 403);
   await p.send();
   line.textContent = "No longer available";
@@ -93,8 +79,6 @@ test("only an exact adapter echo is suppressed, including after dismissal", asyn
   line.textContent = "Review the replacement.";
   flush();
   assert.equal(line.hidden, false);
-  p.go("#home");
-  assert.equal(observed.size, 0);
 });
 
 test("pending and completed actions survive redraw and the same refusal dismisses by keyboard", async () => {
@@ -188,7 +172,6 @@ test("lost response recovers in place with the original request and no automatic
   p.show();
   assert.match(p.host.textContent, /Reply lost/);
   assert.equal(p.get("feedback").hidden, true);
-  assert.equal(p.env.consoleRecovery(), "");
   const recover = p.button("Preview previous action");
   recover.click();
   await p.ready();
@@ -199,11 +182,9 @@ test("lost response recovers in place with the original request and no automatic
   assert.ok(p.get("command-recovery").contains(p.button("Confirm")));
   p.button("Cancel").click();
   assert.equal(p.env.document.activeElement, recover);
-  p.go("#home");
-  assert.ok(p.get("main").contains(recover));
 });
 
-test("unknown outcome can be checked after returning to the Board without a second send", async () => {
+test("unknown outcome can be checked without a second send", async () => {
   const p = board();
   p.enter();
   p.env.post = body => body.preview ? preview() : Promise.reject(new Error("Lost reply"));
@@ -212,8 +193,6 @@ test("unknown outcome can be checked after returning to the Board without a seco
   await p.button("Confirm").click();
   const check = p.button("Check previous outcome");
   assert.match(p.host.textContent, /outcome is unknown/);
-  p.go("#work");
-  assert.ok(p.get("main").contains(check));
   p.env.read = () => reply({requestId: p.posts[0].requestId, status: "applied", result: "Stopped"});
   check.click();
   await p.ready();
@@ -223,18 +202,15 @@ test("unknown outcome can be checked after returning to the Board without a seco
   assert.equal(p.reads.length, 2);
 });
 
-test("session loss and route exit retire an open fallback without spending it", async () => {
-  for (const loss of ["session", "route"]) {
-    const p = board();
-    p.enter();
-    p.env.post = preview;
-    await p.start();
-    const confirm = p.button("Confirm");
-    if (loss === "session") p.env.loseSession();
-    else p.go("#home");
-    assert.equal(confirm.isConnected, false);
-    confirm.click();
-    await p.ready();
-    assert.equal(p.posts.length, 1);
-  }
+test("session loss retires an open fallback without spending it", async () => {
+  const p = board();
+  p.enter();
+  p.env.post = preview;
+  await p.start();
+  const confirm = p.button("Confirm");
+  p.env.loseSession();
+  assert.equal(confirm.isConnected, false);
+  confirm.click();
+  await p.ready();
+  assert.equal(p.posts.length, 1);
 });

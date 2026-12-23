@@ -2238,22 +2238,17 @@
     on = !!on && !!frameEl;
     if (on === arvFullOn) return;
     arvFullOn = on;
-    // The frame is told first, so it can note its zoom and centre at the old size;
-    // the window then widens a moment later and the map follows.
+    // The frame is told first, so it can note its zoom and centre at the old size.
     arvFullTell(frameEl);
-    function applyFull() {
-      var now = arvFullOn;
-      var launcher = $("ar-review-full"), exit = $("ar-review-exit-full");
-      var active = document.activeElement;
-      viewport.classList.toggle("full", now);
-      document.body.classList.toggle("ar-full", now);
-      if (now && viewport.requestFullscreen && !document.fullscreenElement) viewport.requestFullscreen().catch(function () { /* The fixed layout already fills the window. */ });
-      if (!now && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { /* Already out. */ });
-      if (now && active === launcher) exit.focus({ preventScroll: true });
-      else if (!now && active === exit) (launcher.getClientRects().length ? launcher : frameEl || launcher).focus({ preventScroll: true });
-      else if (now && frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
-    }
-    applyFull();
+    var launcher = $("ar-review-full"), exit = $("ar-review-exit-full");
+    var active = document.activeElement;
+    viewport.classList.toggle("full", on);
+    document.body.classList.toggle("ar-full", on);
+    if (on && viewport.requestFullscreen && !document.fullscreenElement) viewport.requestFullscreen().catch(function () { /* The fixed layout already fills the window. */ });
+    if (!on && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { /* Already out. */ });
+    if (on && active === launcher) exit.focus({ preventScroll: true });
+    else if (!on && active === exit) (launcher.getClientRects().length ? launcher : frameEl || launcher).focus({ preventScroll: true });
+    else if (on && frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
   }
   document.addEventListener("fullscreenchange", function () {
     // A native request can complete after the user has already left the review.

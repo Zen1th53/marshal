@@ -97,7 +97,8 @@ function page(hash = "#console") {
   get("ar-review").append(get("ar-review-note"), get("ar-review-viewport"));
   get("ar-review-template").content = {firstElementChild: {cloneNode: () => make("iframe")}};
   const nav = get("console-views"), map = get("console-map");
-  get("console-shell").append(nav, map, get("console-chat"), get("console-composer"));
+  get("console-feedback").append(...["command-failure", "run-confirm", "feedback", "command-recovery", "command-receipts"].map(get));
+  get("console-shell").append(nav, map, get("console-chat"), get("console-feedback"), get("console-composer"));
   get("console-chat").append(get("console-lead"), get("console-thread"));
 
   // Load each module in the page's own realm. Keep the actual hash, frame,
@@ -174,7 +175,7 @@ test("Advanced only, no Security action or route, no late mount, reversible Chat
   assert.equal(p.nav.children.length + p.map.children.length, 0);
   for (const hash of ["#security", "#console/security"]) {
     p.go(hash);
-    assert.equal(p.get("s-home").hidden, false);
+    assert.equal(p.get("console-chat").hidden, false, hash);
   }
 });
 
@@ -266,13 +267,6 @@ test("accepted fallback, live review and revision survive frame and view changes
   assert.equal(p.reads.at(-1), history);
   assert.equal(p.get("ar-review-frame"), iframe);
   assert.equal(p.reads.filter(r => r.endsWith("/review")).length, 1);
-  for (const hash of ["#arch-part", "#architecture/r=review", "#architecture"]) {
-    p.go(hash);
-    assert.equal(p.get("s-architecture").hidden, false);
-    assert.equal(p.get("ar-review").parentNode, p.get("console-parked"));
-    assert.equal(p.get("ar-review-frame"), iframe);
-    assert.equal(p.map.children.length, 0);
-  }
 });
 
 test("reconnect reads once, project and session changes retire pending work", async () => {
@@ -324,31 +318,6 @@ test("leaving during an accepted preview prevents dispatch and teardown restores
   assert.equal(p.map.children.length + p.nav.children.length, 0);
 });
 
-test("going from the Console to a review while a question is open sends nothing and shows the review", async () => {
-  const p = await opened();
-  p.find("Service").click();
-  const input = p.find("Owner note");
-  input.value = "Check this";
-  input.oninput();
-  p.find("Save note").click();
-  await settle();
-  const confirm = p.env.button(p.map, "Confirm");
-  assert.ok(confirm);
-  p.frame.review = {key: "review", readOnly: false};
-  p.show();
-  await settle();
-  p.go("#architecture");
-  await settle();
-  assert.equal(p.get("console-shell").hidden, true);
-  assert.equal(p.get("s-architecture").hidden, false);
-  assert.equal(p.get("ar-review").hidden, false);
-  assert.ok(p.get("s-architecture").contains(p.get("ar-review-frame")));
-  confirm.click();
-  await settle();
-  assert.deepEqual(p.posts.map(b => !!b.preview), [true], "only the question was asked");
-  assert.equal(p.env.button(p.get("board-shell"), "Confirm"), undefined);
-});
-
 for (const advanced of [false, true]) {
   test("Marshal's link opens the review in the Console, Advanced " + (advanced ? "on" : "off"), async () => {
     const p = page("#console/architecture");
@@ -360,7 +329,6 @@ for (const advanced of [false, true]) {
     await settle();
     const looks = () => {
       assert.equal(p.get("console-shell").hidden, false);
-      assert.equal(p.get("s-architecture").hidden, true);
       assert.ok(!p.map.hidden && p.get("console-chat").hidden);
       assert.ok(p.map.contains(p.get("ar-review-frame")));
     };

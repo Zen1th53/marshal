@@ -106,7 +106,7 @@ async function keyboard() {
   // Exercise the existing decision request builder against the displayed frame.
   const app = read("app.js");
   const bridge = {act(body) { sent.push(body); return {status: "done"}; }};
-  vm.runInNewContext(app.slice(app.indexOf("  function decide("), app.indexOf("  document.addEventListener", app.indexOf("  function decide("))) +
+  vm.runInNewContext(app.slice(app.indexOf("  function decide("), app.indexOf("  var pending = false")) +
     app.slice(app.indexOf("  function cardBinding("), app.indexOf("  function sameCardBinding(")), bridge);
   const v = mount(bridge);
   v.update(first);

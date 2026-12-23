@@ -144,7 +144,7 @@ test("a review that would load again moves only when its own view is opened", ()
   const source = app.slice(from, app.indexOf("\n  }\n", take) + 5);
   const run = (safe, open) => {
     const moved = [], place = name => ({name, insertBefore(p) { p.parentNode = this; moved.push("reload"); }, ...(safe && {moveBefore(p) { p.parentNode = this; moved.push("kept"); }})});
-    const board = place("board"), host = place("console"), panel = {parentNode: board}, ids = {"ar-review": panel, "s-architecture": board};
+    const board = place("board"), host = place("console"), panel = {parentNode: board}, ids = {"ar-review": panel, "console-parked": board};
     new Function("$", "consoleArchitecture", "architectureOpen", "arvTheme", "arvRenderAccept", "arvTellMirror",
       "let arvConsole, arvAccept;" + source + "\ntakeReview(); takeReview();")(id => ids[id], {reviewHost: host}, open, () => {}, () => {}, () => {});
     return [panel.parentNode.name, moved];

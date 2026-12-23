@@ -827,14 +827,6 @@ function arrived(doc, frame, model) {
   } catch { /* Some mobile browsers have no page notices. */ }
 }
 
-// announce follows the frames while no card is on the page, as on the classic
-// Board. The card has the same key there, so it is announced once.
-export function announce(frame) {
-  if (!frame.console) return;
-  const attention = frame.console.attention;
-  arrived(document, frame, attention && !frame.console.quietResult ? selection(frame, attention.kind, null, {}) : null);
-}
-
 // A short name for the card. The key itself can hold the card's words.
 function digest(text) {
   let h = 5381;

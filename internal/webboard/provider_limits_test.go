@@ -3,7 +3,6 @@ package webboard
 import (
 	"encoding/json"
 	"math"
-	"os/exec"
 	"strings"
 	"testing"
 	"time"
@@ -55,4 +54,3 @@ func TestProviderLimitWireCompatibility(t *testing.T) {
 		}
 	}
 }
-

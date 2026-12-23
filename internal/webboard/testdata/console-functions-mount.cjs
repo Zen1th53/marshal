@@ -101,16 +101,11 @@ function page(hash = "#console", legacy = false, storage = new Map([["marshal-bo
     }};
 }
 
-test("opt-in loading, no late mount, one composer per launch, disposal on exit", async () => {
+test("one composer per launch, disposal with the session", async () => {
   assert.equal(html.split('href="/console-functions.css"').length, 2);
-  const p = page("#home");
+  const p = page();
   p.show();
-  assert.equal(p.scripts.length, 0);
-  p.go("#console");
-  p.go("#work");
   await p.load();
-  assert.equal(p.input(), undefined);
-  p.go("#console");
   const editor = p.input();
   editor.type("keep");
   p.chat.token = "fresh";
@@ -136,11 +131,6 @@ test("opt-in loading, no late mount, one composer per launch, disposal on exit",
   p.frame.settingsActions.projectId = "next";
   p.show();
   assert.ok(!host.isConnected);
-  p.go("#home");
-  assert.equal(p.dock.querySelectorAll("textarea").length, 0);
-  assert.equal(p.get("console-functions").children.length, 0);
-  assert.equal(p.get("board-shell").hidden, false);
-  p.go("#console");
   assert.equal(p.scripts.length, 10);
   p.env.loseSession();
   assert.equal(p.get("console-functions").children.length, 0);

@@ -115,8 +115,8 @@ function board() {
     clearTimeout: () => {}, setTimeout: (fn, ms) => { if (ms === 4000) context.fade = fn; else context.poll = fn; },
   });
   for (const [start, end] of [
-    ["  function el(", "  function toneClass("],
-    ["  var terminalOnly", "  // renderEdit"],
+    ["  function el(", "  function pad("],
+    ["  var terminalOnly", "  // ---- header and nav"],
     ["  var settingStorage", "  // ---- render"],
     ["  function postBoardStatus(", "  function refreshLimits("],
     ["  var boardFailureSequence", "  // refresh reads"],
