@@ -73,6 +73,18 @@ ORDER BY g.updated_at DESC,g.revision DESC LIMIT 1),'')`, project.StorageID, ent
 				return nil, err
 			}
 		}
+		if entry.Goal == "" {
+			// An acceptance from the chat names the chat's conversation, which
+			// is not the session that holds the goal. While the project has had
+			// its goals in one session, the newest goal of that time is the one.
+			err = s.db.QueryRowContext(ctx, `SELECT coalesce((SELECT goal_id FROM goal_contracts
+WHERE project_id=? AND created_at<=? AND updated_at<=?
+AND (SELECT count(DISTINCT session_id) FROM goal_contracts WHERE project_id=?)=1
+ORDER BY updated_at DESC,revision DESC LIMIT 1),'')`, project.CanonicalID, entry.Date, entry.Date, project.CanonicalID).Scan(&entry.Goal)
+			if err != nil {
+				return nil, err
+			}
+		}
 		// A later execution packet records the actual run using this revision.
 		// Do not guess a run from whichever one is active when the page opens.
 		err = s.db.QueryRowContext(ctx, `SELECT coalesce((SELECT json_extract(binding_json,'$.run_id') FROM extreme_project_context_receipts

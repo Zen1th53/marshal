@@ -66,6 +66,10 @@ func TestUndoNeverTouchesWhatTheOwnerAllowed(t *testing.T) {
 	if got := listed(); len(got) != 2 || got[0] != "notes.txt" || got[1] != "stray.txt" {
 		t.Fatalf("the card lists %q", got)
 	}
+	alert, prefix, _, _ := w.guardPaint()
+	if card := guardDecision(alert, prefix, false, guardUndo{}).card; card.Lines[0].Text != "notes.txt (you allowed it; undo leaves it)" || card.Lines[1].Text != "stray.txt" {
+		t.Fatalf("the card says %+v", card.Lines)
+	}
 	w.guardArm()
 	_, _, armed, undo := w.guardPaint()
 	if !armed || len(undo.remove) != 1 || undo.remove[0] != "stray.txt" || len(undo.restore) != 0 {
@@ -83,6 +87,16 @@ func TestUndoNeverTouchesWhatTheOwnerAllowed(t *testing.T) {
 	w.guard.mu.Unlock()
 	if !keep["stray.txt"] {
 		t.Fatal("undo would remove a file that the owner has just allowed")
+	}
+
+	// Only an allowed file left: no undo to offer.
+	if err := os.Remove(filepath.Join(root, "stray.txt")); err != nil {
+		t.Fatal(err)
+	}
+	look()
+	alert, prefix, _, _ = w.guardPaint()
+	if card := guardDecision(alert, prefix, false, guardUndo{}).card; len(card.Lines) != 1 || len(card.Refs) != 1 || card.Refs[0] != "guard:K" {
+		t.Fatalf("a file the owner allowed is offered for undo: %+v", card)
 	}
 }
 
