@@ -37,6 +37,9 @@ type ThreadTurn struct {
 	State  string        `json:"state"`
 	Prompt string        `json:"prompt"`
 	Blocks []ThreadBlock `json:"blocks"`
+	// FromMarshal says that no message of the owner started the turn, so there
+	// is no prompt: the agent tells the owner something after a notice.
+	FromMarshal bool `json:"fromMarshal,omitempty"`
 	vm.TurnFigures
 	// Delivery is how far the message got while that is not settled, in the
 	// words of QueuedMessage.State. "uncertain" means that nobody knows whether
@@ -389,8 +392,12 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 		row := ThreadTurn{
 			ID:     s.threadKey(source, name, ""),
 			State:  threadState(t.State, "", out.Resync),
-			Prompt: out.maskField(t.Prompt, sources[seq], known, secrets, snapshot.Truncated),
 			Blocks: []ThreadBlock{},
+
+			FromMarshal: t.FromMarshal,
+		}
+		if !t.FromMarshal {
+			row.Prompt = out.maskField(t.Prompt, sources[seq], known, secrets, snapshot.Truncated)
 		}
 		row.TurnFigures = t.TurnFigures
 		row.Model = out.maskField(t.Model, nil, known, secrets, false)
@@ -401,7 +408,7 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 			row.After = out.maskField(t.After, nil, known, secrets, false)
 		}
 		if t.Cut != "" {
-			row.Cut, row.Advice = t.Cut, vm.CutOffAdviceFor(t.Cut)
+			row.Cut, row.Advice = t.Cut, t.CutAdvice()
 		}
 		blocks := make(map[uint64]bool)
 		partial := snapshot.Truncated || out.Resync || t.State != vm.ThreadComplete
