@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // chatBoundTo waits until the chat that runs is recorded with its session.
@@ -120,10 +121,17 @@ func TestModelRestartFromPicker(t *testing.T) {
 	w.openPickerFor(w.marshalPickerConfig(ctx, []pickerCand{{provider: "claude"}}))
 	w.cycleMarshalOwn(ctx, false)
 	w.cycleMarshalOwn(ctx, false)
-	w.clickMarshalPicker(ctx, restartPickerRow)
+	w.screen, w.homeBoard = NewScreen(nil), true
+	pressCell(t, w, "Save and restart chat now", 0)
 	chats := started()
 	if len(chats) != 2 || !chatEnded(chats[0]) || chats[1].session.SessionID != "manual-session" || !argPair(chats[1].session.Args, "--model", "opus") {
 		t.Fatalf("%d launches, output %q, picker %+v", len(chats), w.GetUIState().LastOutput, w.marshalPickerPaint().own)
+	}
+	chatBoundTo(t, root, chats[1], "manual-session")
+	r := webSetOwn(t, w, "00112233445566778899aabbccddee22", webboard.MarshalRestartKey, "sonnet low", nil)
+	chats = started()
+	if r.Status != "done" || len(chats) != 3 || !chatEnded(chats[1]) || !argPair(chats[2].session.Args, "--model", "sonnet") {
+		t.Fatalf("web restart: %d launches, %+v", len(chats), r)
 	}
 }
 

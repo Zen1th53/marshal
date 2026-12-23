@@ -121,3 +121,18 @@ func TestModelRestartNeedsSameIdleChat(t *testing.T) {
 		t.Fatal("offered a restart during a turn")
 	}
 }
+
+func TestModelRestartKeepsChatForUncheckedChoice(t *testing.T) {
+	_, w := marshalOwnWorkspace(t, "claude")
+	tr := newFakeChatTransport()
+	w.chat.mu.Lock()
+	w.chat.tr, w.chat.launch, w.chat.provider = tr, "first", "claude"
+	w.chat.mu.Unlock()
+	ctx := t.Context()
+	w.openPickerFor(w.marshalPickerConfig(ctx, []pickerCand{{provider: "claude"}}))
+	w.cycleMarshalOwn(ctx, false)
+	w.clickMarshalPicker(ctx, restartPickerRow)
+	if w.chatNow() != tr || !strings.Contains(w.GetUIState().LastOutput, "checked model") {
+		t.Fatalf("unchecked choice closed the chat or gave no guidance: %s", w.GetUIState().LastOutput)
+	}
+}

@@ -57,15 +57,28 @@ func (w *Workspace) modelRestartTarget(provider string) string {
 }
 
 func (w *Workspace) restartForModel(ctx context.Context, provider, target string) string {
+	const changed = "Choice saved for the next start. The chat changed or has unfinished work. Try again when it is idle."
+	if target == "" || w.modelRestartTarget(provider) != target {
+		return changed
+	}
 	if w.attachedWindow() {
-		if target == "" || w.modelRestartTarget(provider) != target {
-			return "Choice saved for the next start. The chat changed or has unfinished work."
-		}
 		text, err := w.askHost(ctx, hostRestartModel, hostCommand{Restart: &modelRestartRequest{Provider: provider, Target: target}})
 		if err != nil {
 			return "Choice saved. Could not confirm the restart. Check the chat before trying again."
 		}
 		return text
+	}
+	// A provider can offer a model that has not passed its planner check.
+	// Check the saved choice before giving up the working conversation.
+	model, _, err := w.marshalOwnChoice(ctx, provider)
+	if err != nil || w.runtime == nil {
+		return "Could not read the saved choice. The chat is still open."
+	}
+	if w.runtime.RoleModelCheck(ctx, "planner", provider, model) != "" {
+		return "Choice saved. The chat is still open. Check the new model or choose a checked model before restarting."
+	}
+	if _, err := w.marshalChatEffortArgs(ctx, provider, w.providerRoot(), nil); err != nil {
+		return "Choice saved. The chat is still open. Check the engine and model before restarting."
 	}
 	w.chatBinding.launchMu.Lock()
 	if view := w.hostedView(); view != nil {
@@ -76,9 +89,9 @@ func (w *Workspace) restartForModel(ctx context.Context, provider, target string
 			return "Choice saved for the next start. The chat must be idle to restart."
 		}
 	}
-	if target == "" || w.modelRestartTarget(provider) != target {
+	if ctx.Err() != nil || w.modelRestartTarget(provider) != target {
 		w.chatBinding.launchMu.Unlock()
-		return "Choice saved for the next start. The chat changed or has unfinished work. Try again when it is idle."
+		return changed
 	}
 	stopped := w.stopChatForRestart("")
 	w.chatBinding.launchMu.Unlock()
