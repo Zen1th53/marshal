@@ -341,7 +341,8 @@ export function createAttention(root, controller) {
           actions.firstChild?.focus();
           return;
         }
-        if (action.choice?.id === "inbox.inspect") {
+        // These only show something. The card still waits for its answer.
+        if (action.choice?.id === "inbox.inspect" || action.name === "choice:pause/details/") {
           trigger.textContent = label;
           trigger.className = "";
           return;
@@ -895,7 +896,8 @@ function selection(f, kind, review, controller) {
       if (!owner && !inTitle && !seen && !offer && !wait && c.id !== "delivery.show" && !lines.some(Boolean)) continue;
       // Only the Board names a continuation target. The click spends the
       // exact choice token and waits for its receipt like any other decision.
-      const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value : c.label;
+      const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value :
+        c.id === "architecture.open" ? "Open Architecture" : c.label;
       let key;
       if (owner && auto) key = c.value === "allow" ? "y" : ["deny", "defer", "keep"].includes(c.value) ? "n" : undefined;
       if (d.kind === "ask" && /^[1-9]$/.test(c.key)) key = c.key;

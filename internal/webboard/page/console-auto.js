@@ -6,6 +6,8 @@
 // send(text, button, shown) uses the shared composer command path. Return true
 // only on acceptance, false on refusal, void for an open preview. decide and
 // runPausedCard use the Board signatures. mode opens the settings preview.
+// draft(key, text) keeps an unsent note of the goal named by key; without text it
+// returns the kept one, or "".
 // Omit callbacks owned by the surrounding attention card to avoid duplicates.
 import "./console-marks.js";
 
@@ -139,6 +141,8 @@ export function mountConsoleAuto(root, controller = {}) {
     parent.append(button);
     return button;
   }
+  const keep = () => controller.draft?.(identity, input.value);
+  input.oninput = keep;
   input.onkeydown = event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.defaultPrevented) return;
     event.preventDefault();
@@ -174,7 +178,7 @@ export function mountConsoleAuto(root, controller = {}) {
     const focused = contains(focus);
     const focusedSend = focus === send;
     if (key !== identity) {
-      input.value = "";
+      input.value = controller.draft?.(key) || "";
       reasons.clear();
       identity = key;
       editor = {};
@@ -308,7 +312,10 @@ export function mountConsoleAuto(root, controller = {}) {
       send = action(note, "Send", async button => {
         const draft = input.value;
         const ok = await controller.send(draft, button, f);
-        if (ok === true && draftOwner === editor && input.value === draft) input.value = "";
+        if (ok === true && draftOwner === editor && input.value === draft) {
+          input.value = "";
+          keep();
+        }
         return ok;
       });
       send.setAttribute("aria-label", "Send");

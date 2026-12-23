@@ -288,6 +288,20 @@
     } catch (e) { /* Without storage the text is only in the box. */ }
     return text || "";
   }
+  // An unsent note in Auto stays the same way, for the goal it was written for.
+  function autoNote(project, key, text) {
+    var name = project + "-auto";
+    if (text !== undefined) return consoleDraft(name, text && JSON.stringify([key, text]));
+    try {
+      var kept = JSON.parse(consoleDraft(name) || "[]");
+      return kept[0] === key ? kept[1] : "";
+    } catch (e) { return ""; }
+  }
+  function autoNoteSent(project, text) {
+    try {
+      if (JSON.parse(consoleDraft(project + "-auto") || "[]")[1] === text) consoleDraft(project + "-auto", "");
+    } catch (e) { /* Nothing of ours is kept there. */ }
+  }
   // sayFromConsole is Home's own message box for a Console without a chat
   // launch to bind to. The Board's answer is the composer's.
   function sayFromConsole(text) {
@@ -1945,6 +1959,7 @@
       autoOwner = !!f.act;
       consoleAuto = autoModule.mountConsoleAutoAdapter(slot, {
         newWorkRequest, newSettingRequest, decide, runPausedCard, feedback,
+        draft: (key, text) => autoNote(project, key, text),
         previewSetting: function (body, trigger, clearDraft) {
           var runs = consoleRuns;
           return previewSetting(body, trigger, clearDraft && function () {
@@ -6075,6 +6090,7 @@
     }
     if (r.status === "applied" && body.op === "run/chat.send" && body.payload) {
       // After a reload the confirmed message can still be the saved draft.
+      autoNoteSent(body.projectId, body.payload.text);
       if (conversation) conversation.delivered(body.projectId, body.payload.text);
       else if (consoleDraft(body.projectId).trim() === body.payload.text) consoleDraft(body.projectId, "");
     }
@@ -6238,7 +6254,11 @@
           cancel.onclick = function () {
             if (commandPreview !== preview) return;
             closeCommandPreview();
-            if (trigger && trigger.isConnected) trigger.focus();
+            // The page may have drawn the button anew while the question was open.
+            var back = !trigger || trigger.isConnected ? trigger : preview.anchor && preview.anchor.isConnected &&
+              Array.from(preview.anchor.querySelectorAll("button")).find(function (b) { return b.textContent === trigger.textContent && !b.disabled; });
+            if (back) back.focus();
+            else if (trigger && route.name === "console") focusConsoleHeading();
           };
           confirm.onclick = function () {
             if (commandPreview !== preview) return;
