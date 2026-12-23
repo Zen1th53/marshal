@@ -1068,15 +1068,22 @@ func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 // provider switch does, so everything the chat's start decides by the work
 // mode (its protocol, and the Auto draft watcher) is decided again. The
 // chat learns the mode from its setup, never from a message in the owner's
-// chat. A chat that was started for this mode already goes on.
+// chat. A chat that was started for this mode, or for the one that is saved
+// now, goes on.
 func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string) {
 	// The old chat is closed first, whatever happens next: a chat started
 	// free must not go on once the mode confines it. No launch comes between
 	// the look at its mode and its end.
 	w.chatBinding.launchMu.Lock()
-	if w.executionHost != nil && w.nativeChatActive() && w.executionHost.NativeTransport().ChatWorkMode() == mode {
-		w.chatBinding.launchMu.Unlock()
-		return
+	if w.executionHost != nil && w.nativeChatActive() {
+		// A change that waited for a launch can be older than the saved mode
+		// that the launch has read already.
+		open := w.executionHost.NativeTransport().ChatWorkMode()
+		saved, known := w.savedWorkMode(ctx)
+		if open == mode || known && open == saved.mode {
+			w.chatBinding.launchMu.Unlock()
+			return
+		}
 	}
 	stopped := w.stopChatForRestart(mode)
 	w.chatBinding.launchMu.Unlock()

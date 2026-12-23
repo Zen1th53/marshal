@@ -688,10 +688,12 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 		// ("not verified"; since 0.9.1 an Auto run's close answers that
 		// delivery needs the owner's Deliver card) or, for a run nothing
 		// drives any more, ends it without delivering and keeps its work on
-		// the integration branch.
+		// the integration branch. That answer is short-lived; the Board's
+		// first line keeps saying how the run ended.
 		if strings.Contains(out, "not verified") || strings.Contains(screen, "not verified") ||
 			strings.Contains(screen, "Auto delivery requires the owner's Deliver card") ||
-			strings.Contains(screen, "Run closed without delivering") {
+			strings.Contains(screen, "Run closed without delivering") ||
+			strings.Contains(screen, "CLOSED · NOT DELIVERED") {
 			found = true
 			break
 		}

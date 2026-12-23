@@ -2460,9 +2460,14 @@
       "bytes": 5073
     },
     {
+      "path": "internal/app/egress_scope_live_linux_test.go",
+      "sha256": "ffe0a46c371897563d2032fa528063f4e5501ba58f7cf2f235443d50bd2fc25d",
+      "bytes": 1369
+    },
+    {
       "path": "internal/app/egress_shared.go",
-      "sha256": "e7d99298e5658c531d202000112d4e65c9bc944d87fcba1c7c5ba3fbae15e98d",
-      "bytes": 7218
+      "sha256": "75283143db34f742ac14c2270cb232b034cfecccabaef6fe6bc963db685415b2",
+      "bytes": 7544
     },
     {
       "path": "internal/app/egress_shared_test.go",
@@ -3346,8 +3351,8 @@
     },
     {
       "path": "internal/app/host_session_cases_test.go",
-      "sha256": "0a2ebd76d3fc8e3b46de6359e42b147f84f1317277df6c4e0e656052617ba193",
-      "bytes": 23659
+      "sha256": "20ce4745870425ec141a56bee70bee63732a3ac95fa778e851fda2268235134b",
+      "bytes": 24008
     },
     {
       "path": "internal/app/host_session_control.go",
@@ -17986,8 +17991,8 @@
     },
     {
       "path": "internal/tui/authority_owner_card_default_test.go",
-      "sha256": "bca42ac51fa04e6f98a193b8d3e3329e7d8d68524a0353abb42039503ca24e8a",
-      "bytes": 5205
+      "sha256": "cee835afa78caa847c3cd97d22d51c87ebc79518eae4a2e722a532b3a2f52722",
+      "bytes": 5376
     },
     {
       "path": "internal/tui/authority_owner_card_extreme_test.go",
@@ -19621,8 +19626,8 @@
     },
     {
       "path": "internal/tui/command_sweep_crosscut_test.go",
-      "sha256": "ae2e929ad2362ff2d5363a2e66241b738ba2c7e7e0fbe499b33355f36a5a2bbb",
-      "bytes": 32726
+      "sha256": "e6273c16c9713411fad40910339ee12cb9d8798ba8b17ad446a362e33484d3b5",
+      "bytes": 32872
     },
     {
       "path": "internal/tui/command_sweep_work_test.go",
@@ -21246,8 +21251,8 @@
     },
     {
       "path": "internal/tui/marshal_manual.go",
-      "sha256": "16f96d2c9aed956c69be0441afdb5517062d153f6375e41cafbdf98d8416adb8",
-      "bytes": 44042
+      "sha256": "b08aeba0f48bc5ec48a7e1ba17324bde86807fb6edc5dc2a7debd2f8dc025038",
+      "bytes": 44278
     },
     {
       "path": "internal/tui/marshal_manual_attempts.go",
@@ -24171,8 +24176,8 @@
     },
     {
       "path": "internal/tui/work_mode_chat_test.go",
-      "sha256": "1d865516ad43c36a627641b2cc1f389003baf9862b986e387412ded492376011",
-      "bytes": 5373
+      "sha256": "a8f81929efa5c0996735eee9efb899f0a6d0182d1195cd2ee6184b2b5d625246",
+      "bytes": 5905
     },
     {
       "path": "internal/tui/worker_alerts_test.go",
