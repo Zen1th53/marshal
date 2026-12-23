@@ -228,6 +228,9 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - A worker that fails when its automatic retries are used up brings one card that offers a fresh attempt, not two.
 - `/status`, `/inspect task`, `/rollback history` and `/stop` answer correctly when an order is built and nothing runs.
 - The status line presets on the Web no longer show a hint that covers the preset above, and on a phone the status line keeps the engine's name while a task runs.
+- Steps Marshal takes by itself, such as going on after a limit resets or after a restart, or trying a stuck task again, no longer act in your name. The delivery to main and every card stay yours.
+- A change of the goal you make on the Web goes on as yours.
+- On the Web, the details of a task open also when one of its attempts took a minute or more.
 
 ### Governed edition
 
