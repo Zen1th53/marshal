@@ -578,8 +578,8 @@ export function architecture(root, actions = {}) {
     if (position) lens.restore(position);
     const grid = element("div", null, { class: "ca-grid" });
     const field = element("div", null, { class: "ca-field" });
-    const hint = element("p", "Select a component to see what it does and what it talks to.", { class: "ca-hint" });
-    if (snapshot.baseline?.commit) hint.append(element("span", " Read from the code at " + snapshot.baseline.commit.slice(0, 7) + "."));
+    const hint = element("p", logic ? "Select a step to see where it leads." : "Select a component to see what it does and what it talks to.", { class: "ca-hint" });
+    if (snapshot.baseline?.commit && !logic) hint.append(element("span", " Read from the code at " + snapshot.baseline.commit.slice(0, 7) + "."));
     field.append(svg, small, hint);
     inspector = element("aside", null, { "aria-label": "Component details", "aria-live": "polite" });
     const list = element("div", null, { class: "ca-list", role: "group", "aria-label": "Components" });
@@ -598,7 +598,8 @@ export function architecture(root, actions = {}) {
       // A thin line is hard to hit: a wide one, unseen, takes the press.
       const hit = shape("path", { d, class: "ca-hit" });
       g.append(wire, hit);
-      if (logic && edge.caption && edge.label_at) g.append(shape("text", { class: "ca-kind ca-guard", x: edge.label_at[0], y: edge.label_at[1] - 9, "text-anchor": "middle" }, edge.caption));
+      // A line without a condition is named after its ends, which stand there already.
+      if (logic && edge.label_at && edge.caption && !edge.caption.includes(" → ")) g.append(shape("text", { class: "ca-kind ca-guard", x: edge.label_at[0], y: edge.label_at[1] - 9, "text-anchor": "middle" }, edge.caption));
       svg.append(g);
       const own = g.children.length;
       lines.push({ id: edge.id, g, d, connection, own });
