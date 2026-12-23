@@ -92,6 +92,12 @@ func TestLaterStartAsksInsteadOfSwitching(t *testing.T) {
 	if q := w.plannerAsked(); !q.asked || !strings.Contains(q.why, "Claude Code is at its limit") {
 		t.Fatalf("the owner was not asked: %+v", q)
 	}
+	// An engine that cannot run does not block the start while another is installed.
+	report := doctor.Report{Results: []doctor.Result{{Name: "execution.readiness", Verdict: doctor.Fail, Detail: "Your planner claude can't run: install `claude` on PATH."}}}
+	leavePlannerToOwner(report, root)
+	if blockers, _ := launchLines(report, project.Layout{}); len(blockers) != 0 {
+		t.Fatalf("the start is blocked before the question: %q", blockers)
+	}
 	if err := w.savePlannerProvider(root, "claude"); err != nil || w.plannerAsked().asked {
 		t.Fatal("the question stayed after the owner kept the engine")
 	}

@@ -8,6 +8,8 @@ import (
 	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -39,6 +41,23 @@ func (w *Workspace) askPlanner(q plannerQuestion) {
 	w.v2m.mu.Lock()
 	w.v2m.question = q
 	w.v2m.mu.Unlock()
+}
+
+// leavePlannerToOwner keeps a saved engine that cannot run from blocking the
+// start while another one is installed: the launch then asks who goes on.
+func leavePlannerToOwner(report doctor.Report, root string) {
+	saved := project.SavedPlanner(root)
+	if saved == "" || !slices.ContainsFunc(app.MarshalPickOrder(), func(p string) bool {
+		_, err := project.FindBinary(p)
+		return p != saved && err == nil
+	}) {
+		return
+	}
+	for i, r := range report.Results {
+		if r.Name == "execution.readiness" && r.Verdict == doctor.Fail && strings.HasPrefix(r.Detail, "Your planner ") {
+			report.Results[i].Verdict = doctor.Degraded
+		}
+	}
 }
 
 // plannerAsked is the open question who the Marshal is. Another saved engine
