@@ -25976,8 +25976,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "310541308baf0f8a922af8b116ff91625ef53bd60e8cbdc36d6b2c1c1acf883e",
-      "bytes": 395425
+      "sha256": "df4f79404821cf365e642131e6bc245a1653862fd7f0db9057fdeb5602f9fa61",
+      "bytes": 396918
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -26036,8 +26036,8 @@
     },
     {
       "path": "internal/webboard/page/console-conversation.js",
-      "sha256": "9805604afca096e6392f82489a944134d6e939f85d605d8b4b734c2a5b9b5170",
-      "bytes": 11991
+      "sha256": "9089003ae819bfe249a7462245399367689cefbb31f0d4e241a0d075841297e7",
+      "bytes": 12383
     },
     {
       "path": "internal/webboard/page/console-delivery.js",
@@ -26316,8 +26316,8 @@
     },
     {
       "path": "internal/webboard/settings.go",
-      "sha256": "d6cd20d74f43119585a806e2c95076279301b9faf334aafefbd2ea737e3f7559",
-      "bytes": 26958
+      "sha256": "c83035372bca533f200c448b6bd0c482a309fd824ce1dcbbdaa9dd6545e9ef9a",
+      "bytes": 27260
     },
     {
       "path": "internal/webboard/settings_slow_test.go",
@@ -26326,8 +26326,8 @@
     },
     {
       "path": "internal/webboard/settings_test.go",
-      "sha256": "22e0eae422805960bbbf9c88d2a2a3f368528e9fb7c54e89ca5c55b06cd97fad",
-      "bytes": 17052
+      "sha256": "079bf552edf6455c4899755ab660d2e0be5b6bd2c7b2514f663b8414df45d2c9",
+      "bytes": 18173
     },
     {
       "path": "internal/webboard/settings_wait.go",
@@ -26461,8 +26461,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-conversation.cjs",
-      "sha256": "3a55376043959dfedf05f0ad194779d4bd102c38a9dea825bbdf30dd3d389475",
-      "bytes": 15146
+      "sha256": "39015bf8be9db4feb7d20b085b9853fe78bbb12eb2f3b307ea6c182eea5fb47a",
+      "bytes": 16240
     },
     {
       "path": "internal/webboard/testdata/console-delivery.cjs",
@@ -26491,8 +26491,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-functions-adapter.cjs",
-      "sha256": "5fccaa4c294ba49d1817e4decea6a1e8e3c9ca5454e1cdfc7639ee8b48092a73",
-      "bytes": 28438
+      "sha256": "bf4753568725d30d0537d2a9813f790a7ee291c5ca977d1f67df869008046dfd",
+      "bytes": 30452
     },
     {
       "path": "internal/webboard/testdata/console-functions-mount.cjs",
