@@ -645,11 +645,11 @@ async function live({addr, token}) {
   s.button("Approve").click();
   await until(() => /out of date/.test(s.status()), "a spent token is refused and the card stays");
   s.button("Approve").click();
-  await until(() => /T1 · Approval/.test(s.text()), "the approval follows the plan");
+  await until(() => /The worker of T1 asks for your approval/.test(s.text()), "the approval follows the plan");
   await until(() => s.buttons().includes("Open diff"), "evidence of the approval's task");
   b.context.now += 500;
   s.button("Open diff").click();
-  await until(() => s.slot.all("PRE").length, "diff page");
+  await until(() => s.slot.all("PRE")[0]?.textContent, "diff page");
   assert.match(s.slot.all("PRE")[0].textContent, /one/);
   s.button("Approve").click();
   await until(() => !s.card(), "the approved item leaves with the next frame");

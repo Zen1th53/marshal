@@ -92,7 +92,9 @@ func showCards(t *testing.T) []*showScene {
 		g.board.Top.State, g.board.Top.StateTone = "YOUR TURN", vm.ToneWarn
 		c := showOwn("task/approve-task", "task", "T02")
 		c.ApprovalID = "synthetic-approval"
-		g.caps = append(g.caps, c)
+		no := showOwn("task/deny-task", "task", "T02")
+		no.ApprovalID = "synthetic-approval"
+		g.caps = append(g.caps, c, no)
 	})
 
 	// ---- questions

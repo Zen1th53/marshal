@@ -1080,6 +1080,8 @@ function selection(f, kind, review, controller) {
       command = a.command || "";
       const cap = caps.find(c => c.op === "task/approve-task" && c.approvalId === a.id && c.target.id === a.taskId);
       if (cap) work(cap, "Approve", false);
+      const no = caps.find(c => c.op === "task/deny-task" && c.approvalId === a.id && c.target.id === a.taskId);
+      if (no) work(no, "Deny", false);
     }
   } else if (kind === "inbox") {
     subject = f.inbox?.open?.[0];
