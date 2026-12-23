@@ -23946,8 +23946,8 @@
     },
     {
       "path": "internal/tui/sign_in_interrupted_test.go",
-      "sha256": "fc55d071da891a6a3fb757f7cd4d1628ab8e70f1be41698b8853a37b89aa79fd",
-      "bytes": 5381
+      "sha256": "0d84b951a235a6b7a8adaef4b782857e9d877f0893ea265cb0c9ee597ed68ebc",
+      "bytes": 5495
     },
     {
       "path": "internal/tui/sign_in_request_opening_test.go",

@@ -151,7 +151,9 @@ func TestSignInIsInterrupted(t *testing.T) {
 				!strings.Contains(answer, "Marshal's host could not check codex's sign-in now; it is checked when codex is used next.") {
 				t.Fatalf("after the sign-in: %s", answer)
 			}
-			term.WaitFor("the Board", boardOnScreen)
+			term.WaitFor("the Board", func(screen string) bool {
+				return strings.Contains(screen, "waits on you") && !strings.Contains(screen, "own program")
+			})
 			if err := syscall.Kill(term.Identity().PID, syscall.SIGHUP); err != nil {
 				t.Fatal(err)
 			}
