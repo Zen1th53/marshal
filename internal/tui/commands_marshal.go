@@ -247,9 +247,9 @@ func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 	if p != nil {
 		// Every window, and the background Marshal that serves the Web, gets
 		// its run here. p may be on a screen already: change a copy.
-		if cut := w.readCutOffs(context.Background(), p); len(cut) > 0 || len(p.cutOffs) > 0 {
+		if cut, failed := w.readBuildEnds(context.Background(), p); len(cut) > 0 || len(p.cutOffs) > 0 || len(failed) > 0 || len(p.failedBuilds) > 0 {
 			shown := *p
-			shown.cutOffs = cut
+			shown.cutOffs, shown.failedBuilds = cut, failed
 			p = &shown
 		}
 		if needs := w.draftNeedsContract(context.Background(), p.run); needs != p.needsContract {

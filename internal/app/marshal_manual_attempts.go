@@ -85,7 +85,7 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	}
 	now := time.Now().UTC()
 	phase := map[string]string{
-		"build": "starting worker", "review": "reviewing hand-in", "merge": "integrating hand-in",
+		"build": marshal.ManualStarting, "review": "reviewing hand-in", "merge": "integrating hand-in",
 		"check": "checking integration", "close": "delivering run",
 	}[stage]
 	a := marshal.ManualAttempt{RequestID: id, RunID: runID, TaskID: task, Stage: stage, Phase: phase, Started: now, Deadline: deadline.UTC()}
@@ -213,16 +213,16 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	case errors.Is(cause, errManualAttemptStopped):
 		outcome = cause.Error()
 	case errors.Is(cause, context.DeadlineExceeded) || errors.Is(stageErr, ErrMarshalTurnTimeout) || errors.Is(stageErr, context.DeadlineExceeded):
-		outcome = "timed out"
+		outcome = marshal.ManualTimedOut
 	case cause != nil:
 		outcome = marshal.ManualInterrupted
 	case stageErr != nil && (a.Stage != "review" || outcome == ""):
-		outcome = "failed"
+		outcome = marshal.ManualFailed
 	case outcome == "":
 		outcome = "completed"
 	}
 	ctx = context.WithoutCancel(ctx)
-	interrupted := outcome == marshal.ManualStopped || outcome == "timed out" || outcome == marshal.ManualInterrupted
+	interrupted := outcome == marshal.ManualStopped || outcome == marshal.ManualTimedOut || outcome == marshal.ManualInterrupted
 	var chargeErr, recoveryErr error
 	if wall := manualBuildWallOf(ctx); wall != nil && !wall.started.IsZero() && !wall.recorded {
 		phase, charge := "dispatch_wall", zeroMarshalCharge()
@@ -234,13 +234,28 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	}
 	keptWork := ""
 	if interrupted && (a.Stage != "review" || !a.Deadline.IsZero()) {
-		if a.Stage == "build" && outcome == "timed out" {
+		if a.Stage == "build" && outcome == marshal.ManualTimedOut {
 			keptWork, recoveryErr = s.settleTimedOutManualBuild(ctx, a)
 		} else {
 			recoveryErr = s.recoverManualAttempt(ctx, a)
 		}
-	} else if a.Stage == "build" && outcome == "failed" {
+	} else if a.Stage == "build" && outcome == marshal.ManualFailed {
 		recoveryErr = s.settleFailedManualBuild(ctx, a)
+	}
+	if a.Stage == "build" && outcome == marshal.ManualTimedOut {
+		// One plain sentence: the limit, where the work is and how to go
+		// on. The deadline's own error says nothing more.
+		if marshal.ManualSafeguardsOptional && keptWork != "" {
+			keptWork = s.manualWorktreeLocation(keptWork, a.TaskID)
+		}
+		stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: a.Deadline.Sub(a.Started).Round(time.Minute), KeptWork: keptWork, Continues: marshal.ManualSafeguardsOptional}
+	}
+	if a.Stage == "build" && (outcome == marshal.ManualTimedOut || outcome == marshal.ManualFailed) {
+		// A Marshal that starts later says it too. Without this note only
+		// that is lost.
+		if reason := savedBuildEnd(stageErr); reason != "" {
+			_ = r.store.SaveManualBuildEnd(ctx, r.ProjectID(), a.RunID, a.RequestID, reason)
+		}
 	}
 	saveErr := r.store.FinishManualAttempt(ctx, r.ProjectID(), a.RequestID, outcome, time.Now())
 	if saveErr != nil {
@@ -249,21 +264,32 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 	if IsManualAttemptStopped(cause) && chargeErr == nil && recoveryErr == nil && saveErr == nil && onlyManualCancellation(stageErr) {
 		return errManualAttemptStopped
 	}
-	switch {
-	case a.Stage == "build" && outcome == "timed out":
-		// One plain sentence: the limit, where the work is and how to go
-		// on. The deadline's own error says nothing more.
-		if marshal.ManualSafeguardsOptional && keptWork != "" {
-			keptWork = s.manualWorktreeLocation(keptWork, a.TaskID)
-		}
-		stageErr = &ManualBuildTimeoutError{TaskID: a.TaskID, Limit: a.Deadline.Sub(a.Started).Round(time.Minute), KeptWork: keptWork, Continues: marshal.ManualSafeguardsOptional}
-	case cause != nil:
+	if cause != nil && !(a.Stage == "build" && outcome == marshal.ManualTimedOut) {
 		stageErr = fmt.Errorf("Manual %s %s: %w", a.Stage, outcome, errors.Join(cause, stageErr))
 	}
 	if chargeErr != nil || recoveryErr != nil || saveErr != nil {
 		return errors.Join(stageErr, chargeErr, recoveryErr, saveErr)
 	}
 	return stageErr
+}
+
+// savedBuildEnd is what is kept of a build's error: its reason on one line,
+// without secrets. A limit and a review that must come first have their own
+// saved cards.
+func savedBuildEnd(err error) string {
+	var limit *LimitAskError
+	var review *ManualReviewWait
+	if err == nil || errors.As(err, &limit) || errors.As(err, &review) {
+		return ""
+	}
+	text := err.Error()
+	var failure *ManualBuildFailure
+	if errors.As(err, &failure) && !strings.Contains(failure.Reason, " was not allowed to ") {
+		// What follows the first line is the advice of the moment.
+		first, _, _ := strings.Cut(strings.TrimSpace(failure.Reason), "\n")
+		text = (&ManualBuildFailure{TaskID: failure.TaskID, Reason: first}).Error()
+	}
+	return boundedRedacted(text, 1000)
 }
 
 // manualWorktreeLocation describes a checkout relative to the project when it

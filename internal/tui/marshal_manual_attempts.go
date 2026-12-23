@@ -92,17 +92,18 @@ func readManualMergeOptions(ctx context.Context, st *store.Store, p *MarshalPane
 	return options
 }
 
-// readCutOffs finds the builds of p that ended with their Marshal.
-func (w *Workspace) readCutOffs(ctx context.Context, p *MarshalPanel) map[string]vm.CutOff {
+// readBuildEnds finds, by task, the builds of p that ended with their Marshal
+// and those that failed or reached their limit.
+func (w *Workspace) readBuildEnds(ctx context.Context, p *MarshalPanel) (map[string]vm.CutOff, map[string]manualRefusal) {
 	w.mu.RLock()
 	st, rt := w.store, w.runtime
 	w.mu.RUnlock()
 	if st == nil || rt == nil || p.run.State == marshal.Closed || p.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
-		return nil
+		return nil, nil
 	}
 	attempts, err := st.ManualAttempts(ctx, rt.ProjectID(), p.RunID)
 	if err != nil {
-		return nil
+		return nil, nil
 	}
 	w.recallManualStop(p, attempts)
 	found := make(map[string]vm.CutOff)
@@ -112,7 +113,41 @@ func (w *Workspace) readCutOffs(ctx context.Context, p *MarshalPanel) map[string
 			found[task.PlanTaskID] = *c
 		}
 	}
-	return found
+	// Reasons that cannot be read leave the task ready to build.
+	reasons, _ := st.ManualBuildEnds(ctx, rt.ProjectID(), p.RunID)
+	for request, reason := range reasons {
+		reasons[request] = cleanBoard(w.webSecret(reason))
+	}
+	return found, failedBuilds(p.run, attempts, reasons)
+}
+
+// failedBuilds are the tasks of run whose newest build failed or reached its
+// limit and which wait to be built again. attempts are newest first, reasons go
+// by request.
+func failedBuilds(run marshal.Run, attempts []marshal.ManualAttempt, reasons map[string]string) map[string]manualRefusal {
+	failed := map[string]manualRefusal{}
+	for _, task := range run.Tasks {
+		if task.State != marshal.Queued && task.State != marshal.Returned && task.State != marshal.Reassigned {
+			continue
+		}
+		i := slices.IndexFunc(attempts, func(a marshal.ManualAttempt) bool { return a.Stage == "build" && a.TaskID == task.PlanTaskID })
+		if i < 0 {
+			continue
+		}
+		a := attempts[i]
+		// A build that never started is only as true as its moment: the
+		// next one looks again.
+		if a.Finished.IsZero() || a.Outcome != marshal.ManualFailed && a.Outcome != marshal.ManualTimedOut ||
+			strings.HasPrefix(a.Phase, marshal.ManualStarting) || reasons[a.RequestID] == "" {
+			continue
+		}
+		reason, isFailure := strings.CutPrefix(reasons[a.RequestID], task.PlanTaskID+" build failed: ")
+		if !isFailure {
+			reason = buildEndReason(reason)
+		}
+		failed[task.PlanTaskID] = manualRefusal{runID: a.RunID, task: task.PlanTaskID, reason: reason, started: true, failed: isFailure, at: a.Finished}
+	}
+	return failed
 }
 
 // recallManualStop gives a new Marshal back what the one before it knew: that the
