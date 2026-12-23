@@ -27031,8 +27031,8 @@
     },
     {
       "path": "internal/webboard/page/console-settings.js",
-      "sha256": "d6bc8b9910fc1348f941569ff5fbae1432d9f48fd630376fa4da145ec089d262",
-      "bytes": 51573
+      "sha256": "1c67bd747e3395caf85dbf66a0b937c115b142b21bb8b49a4426858b3ca2488f",
+      "bytes": 51605
     },
     {
       "path": "internal/webboard/page/console-status-controller.js",
