@@ -65,7 +65,8 @@ const (
 	// hitAction is a button a painter draws for a registry action
 	// (board_keymap.go): its id is the action's ID, and a click runs that
 	// action the way its key would.
-	hitAction boardHitKind = "action"
+	hitAction     boardHitKind = "action"
+	hitToolReason boardHitKind = "tool-reason"
 	// hitPaletteRow is a visible row of the command palette (palette.go):
 	// its id is the row's index in cp.filtered. A first click selects it, a
 	// click on the selected row runs it exactly as Enter does.
@@ -158,6 +159,18 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 		return true
 	}
 	h, ok := w.boardHits.at(event.MouseRow-1, event.MouseColumn-1)
+	if ok && h.kind == hitToolReason {
+		if c := w.mountedConsole(); c != nil && c.focus != nil && w.consoleShownFree() && !w.consoleAsking() && !w.inboxView.Confirming() {
+			a := &c.attention
+			a.sync(c.focused, event)
+			if a.dock.FocusReason(h.id) {
+				w.consoleTakeKeys(ctx, c)
+				c.focused = true
+				w.requestRepaint()
+			}
+		}
+		return true
+	}
 	// The hint bar's lead for the confirmation, picker or composer that has
 	// the keyboard is that owner's own key (board_hints.go); it acts even
 	// where every other click is held back below.

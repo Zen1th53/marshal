@@ -586,6 +586,10 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 					}
 				})
 			}
+			if row := a.dock.ReasonRow; row > 0 && !home.Asking && a.dock.Target().Kind == decisionInbox {
+				v.hit(boardHit{kind: hitToolReason, id: a.dock.Target().Revision,
+					row: conversationEnd(lines) + len(a.warning) + row - 1, x0: 4, x1: home.Cols - 2})
+			}
 			lines = afterConversation(lines, card)
 		}
 		if len(card) == 0 {

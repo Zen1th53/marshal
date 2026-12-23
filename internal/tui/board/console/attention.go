@@ -114,6 +114,9 @@ type Attention struct {
 	// Aside leaves an open diff out of the card: the caller draws it with Diff.
 	// Render clears it when the card needs the room itself.
 	Aside bool
+	// ReasonRow is the one-based row of the tool refusal editor button
+	// in the last rendered card, or zero when hidden.
+	ReasonRow int
 
 	items                     []AttentionItem
 	index                     int
@@ -324,6 +327,16 @@ func (a *Attention) Offers(key string) bool {
 	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.key == key })
 }
 
+// FocusReason moves a painted tool refusal into its editor. It never
+// submits an answer, even if the user clicks twice.
+func (a *Attention) FocusReason(revision string) bool {
+	if a.Target().Revision != revision || a.choice.ID != "" || !a.Offers("r") || a.current().request == nil || a.current().request.Kind != model.InboxTool {
+		return false
+	}
+	a.keys = true
+	return a.Handle(AttentionKey{Target: a.Target(), Key: "r"})
+}
+
 // PlannerCard asks which engine is the Marshal's; PlannerChoice is one of them.
 const (
 	PlannerCard   = "planner"
@@ -402,7 +415,11 @@ func (a *Attention) options() []attentionOption {
 			}
 			switch {
 			case c.ID == "inbox.return":
-				ret = &attentionOption{key: "n", choice: c, action: 'r'}
+				if it.request.Kind == model.InboxTool {
+					o.key, o.action = "r", 'r'
+				} else {
+					ret = &attentionOption{key: "n", choice: c, action: 'r'}
+				}
 			case c.Value == "allow":
 				o.key, o.action = "y", 'a'
 			case c.Value == "deny":

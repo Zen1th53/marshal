@@ -8,6 +8,7 @@ func TestConditionalCheckReceipt(t *testing.T) {
 	for output, want := range map[string]string{
 		"[no tests to run]":                     "not run",
 		"? example/pkg [no test files]":         "not run",
+		"no tests collected":                    "not run",
 		"running 0 tests":                       "not run",
 		"running 10 tests":                      "verified",
 		"# tests 0":                             "not run",
@@ -63,5 +64,19 @@ func TestSkippedExitRetainsAcceptance(t *testing.T) {
 	h := HandIn{CheckResults: []CheckResult{{Command: c.Command, Criteria: c.Criteria, Passed: true}}, RuntimeObserved: []CommandRecord{{Command: c.Command, Output: "1 passed, 1 skipped"}}}
 	if met, _, _ := CriteriaMet(task, h); met != 1 || CriterionEvidence(task, h, "works").Status != "not run" {
 		t.Fatal("acceptance and evidence must remain independent")
+	}
+}
+
+func TestMixedGoPackages(t *testing.T) {
+	const empty = "?   \texample/pkg\t[no test files]\n"
+	for _, pass := range []string{"ok  \texample/a\t0.003s\n", "ok  \texample/a\t(cached)\n"} {
+		r := CommandRecord{Command: "go test ./...", Output: empty + pass}
+		if r.CheckSkipped() {
+			t.Error("passing package was ignored", pass)
+		}
+		r.Stderr = "1 skipped"
+		if !r.CheckSkipped() {
+			t.Error("a real skip was hidden")
+		}
 	}
 }
