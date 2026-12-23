@@ -27,9 +27,21 @@ type ThreadRecord struct {
 	State     ThreadState
 	Event     chattransport.Event
 	RecordDetail
+	// Through is the last observation that this record gathers, 0 for a record
+	// of one.
+	Through uint64
+	// Skipped is how many observations right before this one the source has left
+	// out on purpose. Nothing that is still there belongs to them.
+	Skipped uint64
 	// CutBy is of an interrupted Turn: the work mode, "manual" or "auto", whose
 	// choice ended it, or CutByOwner.
 	CutBy string
+}
+
+// Follows reports whether r can be read after the observation last, and up to
+// which one it goes. A gap that r does not name ends the replay.
+func (r ThreadRecord) Follows(last uint64) (through uint64, ok bool) {
+	return max(r.Seq, r.Through), r.Seq != 0 && (r.Seq <= last+1 || r.Seq-last-1 == r.Skipped)
 }
 
 // CutByOwner is ThreadRecord.CutBy of an answer that the owner stopped.
@@ -183,14 +195,16 @@ func projectThread(records []ThreadRecord, known *threadKnown) Thread {
 	var waiting []ThreadRecord // notes about the conversation that no turn has yet
 replay:
 	for _, r := range records {
-		if r.SessionID != records[0].SessionID || r.Seq == 0 || r.Seq > last+1 {
+		through, ok := r.Follows(last)
+		if r.SessionID != records[0].SessionID || !ok {
 			out.Resync = true
 			break
 		}
 		if r.Seq <= last {
 			continue
 		}
-		last = r.Seq
+		last = through
+		out.Truncated = out.Truncated || r.Skipped > 0
 		if r.Turn == (chattransport.Turn{}) && r.State == "" {
 			if r.Event.Kind == chattransport.EventSession {
 				if r.Note != "" {

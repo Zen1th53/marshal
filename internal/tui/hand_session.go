@@ -831,7 +831,7 @@ func (s *handSession) cardKey(event KeyEvent) bool {
 	card := s.asks[0]
 	// The next card is there at once after an answer, and a key that is
 	// pressed twice or held down is not for it.
-	settled := s.drawn == s.cardNowLocked() && keyTime(event).Sub(s.drawnAt) >= handCardSettles
+	settled := s.drawn == s.cardNowLocked() && s.w.keyDownAt(event).Sub(s.drawnAt) >= handCardSettles
 	question := s.questionLocked()
 	if question == nil {
 		if s.view.Text() != "" || event.Type != KeyRune || event.Rune != 'y' && event.Rune != 'n' {

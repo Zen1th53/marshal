@@ -319,7 +319,7 @@ func (l *consoleThreadLog) replace(next *consoleThreadLog) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.records, l.base, l.lead, l.next, l.queue = next.records, next.base, next.lead, next.next, next.queue
-	l.open, l.starts, l.bytes, l.over = next.open, next.starts, next.bytes, next.over
+	l.open, l.starts, l.bytes, l.last, l.lost = next.open, next.starts, next.bytes, next.last, next.lost
 	if next.turn.id == l.turn.id {
 		next.turn.times.FirstWords = l.turn.times.FirstWords // not in the journal
 	}
@@ -377,6 +377,7 @@ func (l *consoleThreadLog) follow(page control.JournalPage) bool {
 func (l *consoleThreadLog) journalRecord(r control.JournalRecord) (start bool) {
 	l.turn.follow(r)
 	l.speed.follow(r)
+	l.last = r.Seq
 	turn, state := string(r.Turn), vm.ThreadState(r.State)
 	begins := state == vm.ThreadQueued || state == vm.ThreadRunning || state == vm.ThreadRefused ||
 		// Without its beginning this is only the end of a turn.
@@ -395,18 +396,15 @@ func (l *consoleThreadLog) journalRecord(r control.JournalRecord) (start bool) {
 		l.base = r.Seq // the display cannot begin inside a turn
 		return false
 	}
+	next := journalThreadRecord(l.session, r)
+	next.Seq = r.Seq
 	if start {
-		if l.over {
-			l.trim(len(l.records))
-			l.base, l.over = r.Seq-1, false
-		}
-		l.starts = append(l.starts, len(l.records))
-	} else if l.over || len(l.records) >= 2*consoleThreadRecords || l.bytes >= 2*consoleJournalBytes {
-		l.over = true // one endless turn; its beginning stays
+		l.starts, l.lost = append(l.starts, len(l.records)), nil
+	} else if l.leftOut(next) || l.gather(next) {
 		return false
 	}
-	l.records = append(l.records, journalThreadRecord(l.session, r))
-	l.bytes += len(r.Text) + len(r.Detail)
+	l.records = append(l.records, next)
+	l.bytes += journalRecordBytes(next)
 	if len(l.records) > consoleThreadRecords || l.bytes > consoleJournalBytes {
 		size := l.bytes
 		cut, from := 0, 0
@@ -420,6 +418,7 @@ func (l *consoleThreadLog) journalRecord(r control.JournalRecord) (start bool) {
 			}
 		}
 		l.trim(cut)
+		l.shorten()
 	}
 	return start
 }
@@ -433,7 +432,10 @@ func (l *consoleThreadLog) trim(at int) {
 	for _, r := range l.records[:at] {
 		l.bytes -= journalRecordBytes(r)
 	}
-	l.records, l.base = slices.Clone(l.records[at:]), l.base+uint64(at)
+	if l.base = l.last; at < len(l.records) {
+		l.base = l.records[at].Seq - 1
+	}
+	l.records = slices.Clone(l.records[at:])
 	l.starts = slices.DeleteFunc(l.starts, func(start int) bool { return start < at })
 	for i := range l.starts {
 		l.starts[i] -= at
@@ -463,8 +465,8 @@ func (l *consoleThreadLog) waiting() string {
 // tookHosted reports whether the host accepted a message of the owner after m.
 // It does not compare the text, because the journal has it masked.
 func (l *consoleThreadLog) tookHosted(m consoleThreadMark) bool {
-	for i, r := range l.records {
-		if l.base+uint64(i) >= m.n && (r.State == vm.ThreadQueued || r.State == vm.ThreadRunning) {
+	for _, r := range l.records {
+		if r.Seq > m.n && (r.State == vm.ThreadQueued || r.State == vm.ThreadRunning) {
 			return true
 		}
 	}
@@ -476,18 +478,22 @@ func (l *consoleThreadLog) tookHosted(m consoleThreadMark) bool {
 	return false
 }
 
-// numbered is a copy of the records as the projection takes them: from 1. The
-// caller holds mu.
+// numbered is a copy of the records as the projection takes them: from 1, with
+// what is left out between them. The caller holds mu.
 func (l *consoleThreadLog) numbered() []vm.ThreadRecord {
 	records := slices.Clone(l.records)
 	if !l.hosted {
 		return records
 	}
+	last := uint64(0)
 	for i := range records {
-		records[i].Seq = uint64(i) + 1
-	}
-	if l.over {
-		records = append(records, vm.ThreadRecord{SessionID: l.session, Seq: uint64(len(records)) + 2})
+		r := &records[i]
+		r.Seq -= l.base
+		if r.Through != 0 {
+			r.Through -= l.base
+		}
+		r.Skipped = r.Seq - last - 1
+		last = max(r.Seq, r.Through)
 	}
 	return records
 }
@@ -556,7 +562,7 @@ func (l *consoleThreadLog) deliveries() map[uint64]string {
 			continue
 		}
 		first := slices.IndexFunc(l.records, func(r vm.ThreadRecord) bool { return r.Turn.ID == turn })
-		out[l.base+uint64(first)+1] = m.State
+		out[l.records[first].Seq] = m.State
 	}
 	return out
 }
@@ -630,7 +636,7 @@ func (b *HostBoard) OpenBrowsers() (int, error) {
 
 // webConversation adds to the source what only the host knows.
 func (s consoleThreadSnapshot) webConversation(src *webboard.ThreadSource) {
-	src.First, src.Delivery = s.mark.n-uint64(s.held), s.delivery
+	src.First, src.Delivery = s.first, s.delivery
 	if s.hosted {
 		src.Conversation, src.Queue, src.Facts = s.session, s.queue, s.facts
 	}

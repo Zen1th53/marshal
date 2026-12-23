@@ -30,7 +30,7 @@ type Entry struct {
 	Role      Role
 	At        time.Time
 	Text      string
-	MessageID string // assistant message a text segment belongs to
+	MessageID string // assistant message a text segment belongs to; of You, the turn
 	ToolID    string
 	ToolName  string
 	Result    string // tool result summary, once it arrived
@@ -135,6 +135,16 @@ func (v *View) Entries() []Entry { return append([]Entry(nil), v.entries...) }
 func (v *View) Append(e Entry) {
 	v.entries = append(v.entries, e)
 	v.touch()
+}
+
+// NameLast gives the newest entry that fits its message ID.
+func (v *View) NameLast(messageID string, fits func(Entry) bool) {
+	for i := len(v.entries) - 1; i >= 0; i-- {
+		if fits(v.entries[i]) {
+			v.entries[i].MessageID = messageID
+			return
+		}
+	}
 }
 
 // Delta appends streamed assistant text to the open segment of messageID,

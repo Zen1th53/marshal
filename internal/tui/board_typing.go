@@ -87,7 +87,7 @@ func (w *Workspace) cardPainted(card boardCard) {
 // screen for handCardSettles. One card can take the place of another at any
 // moment, and the key was meant for what was there before.
 func (w *Workspace) cardTooNew(event KeyEvent) bool {
-	return !event.At.IsZero() && event.At.Sub(w.boardUI.cardAt) < handCardSettles
+	return !event.At.IsZero() && w.keyDownAt(event).Sub(w.boardUI.cardAt) < handCardSettles
 }
 
 // boardTypedNote is the footer while typed text is dropped.
@@ -98,6 +98,8 @@ const boardTypedNote = "Typing does nothing on the Board: press s, then type to 
 type boardTyping struct {
 	// keys counts every key the loop handled (not mouse reports).
 	keys uint64
+	// down is the key that is held, or was pressed last (keyDownAt).
+	down heldKey
 	// fromChat is set while the line to the Marshal stands in for the input of
 	// a chat that is being replaced.
 	fromChat bool
@@ -213,6 +215,41 @@ func keyTime(event KeyEvent) time.Time {
 	return time.Now()
 }
 
+// A held key looks to a program like the same key pressed again and again: the
+// first repeat comes after a longer pause, the others close behind one another.
+const (
+	// keyRepeatDelay is the longest usual pause before the first repeat.
+	keyRepeatDelay = time.Second
+	// keyRepeatGap is the longest usual pause between two repeats.
+	keyRepeatGap = 300 * time.Millisecond
+)
+
+// heldKey is the last key read from the terminal and when it went down.
+type heldKey struct {
+	key      KeyType
+	letter   rune
+	at, down time.Time
+}
+
+// keyDownAt is when the key of event went down: event's own time, or for a
+// repeat of a held key the time of the first press. A repeat never answers what
+// was drawn after that. The same key pressed again within keyRepeatDelay counts
+// as its repeat once; the next press after a pause is a new one. Asking twice
+// about one event gives the same answer.
+func (w *Workspace) keyDownAt(event KeyEvent) time.Time {
+	last := &w.typing.down
+	switch gap := event.At.Sub(last.at); {
+	case event.At.IsZero():
+		return time.Now()
+	case event.Type == last.key && event.Rune == last.letter && gap >= 0 &&
+		(gap < keyRepeatGap || gap < keyRepeatDelay && last.at.Equal(last.down)):
+		last.at = event.At
+	default:
+		*last = heldKey{key: event.Type, letter: event.Rune, at: event.At, down: event.At}
+	}
+	return last.down
+}
+
 // countKey counts event as handled; a mouse press cancels a settling key.
 // A key handed back by holdBoardKey was counted when it came.
 func (w *Workspace) countKey(event KeyEvent) {
@@ -226,6 +263,7 @@ func (w *Workspace) countKey(event KeyEvent) {
 		return
 	}
 	w.typing.keys++
+	w.keyDownAt(event)
 }
 
 // armKey records a question event asked.
