@@ -367,6 +367,11 @@ func (l *hostLifetime) deciding(ctx context.Context) (bool, error) {
 	if len(l.host.PendingPermissions()) > 0 {
 		return true, nil
 	}
+	if _, err := l.host.CurrentOwnerQuestion(ctx); err == nil {
+		return true, nil
+	} else if !errors.Is(err, model.ErrNotFound) {
+		return false, err
+	}
 	if waits, err := l.sessions.decisionWaits(ctx); err != nil || waits {
 		return waits, err
 	}
