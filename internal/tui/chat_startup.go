@@ -62,10 +62,12 @@ var launchChatAtStartForTest func(w *Workspace, projectRoot string)
 
 // launchMarshalChatAtStart is the chat's start at launch.
 func (w *Workspace) launchMarshalChatAtStart(ctx context.Context, projectRoot string) {
-	if w.runtime == nil {
+	// While the owner is asked who the Marshal is, there is no chat to start.
+	asked := w.plannerAsked()
+	if w.runtime == nil && !asked {
 		w.ensureMarshalChatAuto(projectRoot)
 	}
-	if w.runtime != nil && w.chatCanBeShown() && !w.attachedWindow() {
+	if w.runtime != nil && !asked && w.chatCanBeShown() && !w.attachedWindow() {
 		if _, err := w.marshalChat(ctx); err != nil && ctx.Err() == nil && !isProviderAuthError(err) {
 			if busyResuming(err) {
 				// The run is already being continued (the chat's own resume
