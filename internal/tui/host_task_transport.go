@@ -263,6 +263,6 @@ func (w *Workspace) followSurvivor(ctx context.Context, record agentRecord) {
 	l.mu.Lock()
 	delete(l.survivors, record.ID)
 	l.mu.Unlock()
-	w.RecordActivity("The worker for task " + strings.TrimSpace(record.TaskID) + " that an earlier Marshal started has ended.")
+	w.RecordActivity("The worker for task " + strings.TrimSpace(record.TaskID) + " that an earlier Marshal started has ended. How it ended is not known here: only the Marshal that started it could see its result.")
 	w.syncHostTasks()
 }
