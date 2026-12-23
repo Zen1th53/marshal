@@ -1099,6 +1099,7 @@ features:
     sources:
       - internal/tui/commands.go
       - internal/tui/board_attention.go
+      - internal/app/notifier.go
     tests: []
     docs:
       - docs/board-and-keys.md
@@ -3298,7 +3299,7 @@ features:
       - internal/app.TestManualPlanningStagesStopAtTheirBoundaries
       - internal/tui.TestManualWebTaskActionsFollowActivePlan
     docs:
-      - docs/troubleshooting.md#a-worker-was-not-allowed-to-
+      - docs/troubleshooting.md#a-worker-was-not-allowed-to-do-something
       - docs/how-it-works.md#manual-planning
       - docs/how-it-works.md#merging-a-checked-hand-in
       - docs/board-and-keys.md#manual-planning-controls

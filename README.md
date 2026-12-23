@@ -95,10 +95,10 @@ The installer verifies the release checksum. If it prints a PATH command, run it
 
 1. Run `marshal` in your repository. The setup preview shows which configuration files Marshal
    would commit and how many uncommitted paths workers will miss. Confirm to set up the project.
-2. Pick the planning agent and check readiness on the terminal Board. A new project asks
-   for a work mode. Press `a` or `A` for Auto, `m` or `M` for Manual.
-3. Press `Enter` on the Board's home screen to open the Marshal chat and describe what you
-   want done. Press `w` to open the Web Board or **Ctrl+K**, then `architecture`, to go to **Architecture**.
+2. Marshal chooses the planning agent itself from the ones that are installed and signed in. A new
+   project asks for a work mode: press `Tab`, then `a` for Auto or `m` for Manual.
+3. Marshal opens in the Console. Type what you want done and press `Enter`. For single keys such as
+   `w` (open the Web Board), press `Tab` first. `/view board` shows the Board.
 
 Opening Marshal does not read or index your project. The project index and file digests are
 built only when a function needs them (the architecture, the planner's context read for a goal,
@@ -123,7 +123,7 @@ Press `q` to ask to leave the terminal Board. Work keeps running.
 | --- | --- |
 | `s`, then type and press `Enter` | Send a goal or message to the Marshal. The Board drops typed sentences and pasted text outside input fields. |
 | `F11` | Switch between chat and the Board. |
-| `y`, then `Enter` after a short pause | Confirm requirements when prompted. |
+| `y` | On the requirements card, confirm them all. Otherwise take the step named under **From you**, then `Enter` a moment later. |
 | `Ctrl+K` | Open the palette: the Run, Inbox and Readiness pages, the views, `architecture` (the Web Board's **Architecture** page, to review, comment and accept) and `decide` (the waiting card; on the architecture card, Enter opens **Architecture** in the Web Board). |
 | `m` / `?` | Choose the Marshal's provider / show all keys. |
 
@@ -338,7 +338,7 @@ isolation test passes. Work continues while the host runs, even with both Boards
 | Requirement | Details |
 | --- | --- |
 | Platform | Linux or macOS on amd64 or arm64. On Windows, install and run inside WSL2. |
-| Tools | Git. Workers of the governed edition on Linux also need `bubblewrap` and `socat`. |
+| Tools | Git. The governed edition runs on Linux only and also needs `bubblewrap` and `socat` for its workers. |
 | Coding agent | At least one installed CLI with a usable model. Antigravity workers require Linux and the default edition. |
 
 Marshal is free and uses your own provider accounts where required. It keeps project state
@@ -349,7 +349,7 @@ one model call by itself the first time a plan uses it; to check one now, type `
 
 From the source checkout, run `go build -o marshal ./cmd/marshal` for the default edition
 or `go build -tags governed -o marshal ./cmd/marshal` for the governed edition. The governed
-edition adds OS confinement and runs workers on Linux. [Installation and source builds](docs/installation.md)
+edition adds OS confinement and runs on Linux only; on a Mac, use the default edition. [Installation and source builds](docs/installation.md)
 
 ### Installer options and what it changes
 
