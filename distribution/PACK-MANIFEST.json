@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "9758540d0bb8463342ffbdbd584ded5ff7a4a3012422d4aa94b924604fbd4e1f",
-      "bytes": 254742
+      "sha256": "a359544104588e8f2b173e2b9a676db076af06db9f870c4f0fd2c593a882c7c8",
+      "bytes": 255151
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "c9640a44c36e54636e9a27117842612abf0f3dea2850d1c63f3c571ce31a2143",
-      "bytes": 55990
+      "sha256": "6530d9ec9beeeae0cf9ef8b40cdde408d1c7afb7dbd190c4c7d834115d707f0b",
+      "bytes": 56031
     },
     {
       "path": "docs/console.md",
@@ -566,8 +566,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "a26b85acfaf429bdbb33dad23f3eaa8367696f7265eb1c907c7a04c52df87896",
-      "bytes": 202069
+      "sha256": "f91dfd5f3e7d85c517086029832e03b04bb080aac8edfccbca572a9d5d11f355",
+      "bytes": 202081
     },
     {
       "path": "docs/getting-started.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "648ec1dc80781dba96d4230051a79abaf43bac110a06d4353297fbdb7dc81da0",
-      "bytes": 43420
+      "sha256": "59daf0a01c5af6fb25140705476e777bfc326f7d9d4753431d24421492aa9def",
+      "bytes": 44913
     },
     {
       "path": "docs/requirements.txt",
@@ -661,8 +661,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "e888424f21778bd3bcf3126518adb7b51b644f8bd061e3e525c35d83b3cf0334",
-      "bytes": 36022
+      "sha256": "699dd921531437dbe96ed7d153ab1838f6493e36af89610e483334daf1d34108",
+      "bytes": 36221
     },
     {
       "path": "docs/upgrading.md",
@@ -706,8 +706,13 @@
     },
     {
       "path": "internal/acpadapter/acpadapter_test.go",
-      "sha256": "ea40f3110229a470b466b577010ff9163ad065cc4b20ca4ecbe8504784b33deb",
-      "bytes": 22846
+      "sha256": "d196765a57be38187619b55b2115729c706ac10c46da6792dc83539261fcf8a8",
+      "bytes": 38208
+    },
+    {
+      "path": "internal/acpadapter/backoff.go",
+      "sha256": "e905c3d8b24aed8eff6b022e9765c81b110fa527d2d104994917bc6da3b6b236",
+      "bytes": 1882
     },
     {
       "path": "internal/acpadapter/clicheck.go",
@@ -715,14 +720,19 @@
       "bytes": 796
     },
     {
+      "path": "internal/acpadapter/fault.go",
+      "sha256": "546e547c7159bd617870342907669c1e13e885a2705651b00deb1382186d84c6",
+      "bytes": 2805
+    },
+    {
       "path": "internal/acpadapter/install.go",
-      "sha256": "91ce291a7216c7fbd3266f0417839d76751aeea129ae80e74a5930e19ac203a7",
-      "bytes": 6385
+      "sha256": "4e6f4a9502ddff209201d3dd75020de807e4c9cfa112a2c5eb44980d467b04e8",
+      "bytes": 7860
     },
     {
       "path": "internal/acpadapter/launch.go",
-      "sha256": "0fab59e042fe1b4ce5dc2f3639958f09471780c723cffa7efcf7cbefca8fdb78",
-      "bytes": 16405
+      "sha256": "72b293e861a10b6bb91848eef349993b964333b29f057f0d0d23461db5adb7f1",
+      "bytes": 19685
     },
     {
       "path": "internal/acpadapter/lock_other.go",
@@ -736,18 +746,18 @@
     },
     {
       "path": "internal/acpadapter/probe.go",
-      "sha256": "a1b9c97a33e132813391b36b90dedd7b923ae64462cf7aab82cb9f8ff7623ecd",
-      "bytes": 2529
+      "sha256": "6b838e893bcad27b722fea51429871f828f1a1323dbfa25b080cfa2519acfb8e",
+      "bytes": 2360
     },
     {
       "path": "internal/acpadapter/problem.go",
-      "sha256": "66f9485d8d85cb931de5276cfb0047a9c4f4f9ff26d669cb0477b7426a64f5c1",
-      "bytes": 2366
+      "sha256": "8e20fc35980e52076a54ec036f8e9cf33b20f03732f370eb3ed573ed3a9b68c0",
+      "bytes": 2671
     },
     {
       "path": "internal/acpadapter/registry.go",
-      "sha256": "d44d10f11069c02b7995798e02dbee56f8c2c50bbf8f7fcd91ceed550a6cf4a4",
-      "bytes": 4023
+      "sha256": "0813511ea0a32bd85abd07cac86f82abb68d3829eb8686ebde816288ed76e22e",
+      "bytes": 5689
     },
     {
       "path": "internal/acpadapter/runner.go",
@@ -756,8 +766,8 @@
     },
     {
       "path": "internal/acpadapter/state.go",
-      "sha256": "21b7d2b1626f27b3fab60c6b188ead6ce975ab8919e3ccd0f170f0547fe9ac98",
-      "bytes": 3169
+      "sha256": "7891ff17687e24749bbd8506a06e715969882828387675add1d7a1b73d3d5128",
+      "bytes": 4359
     },
     {
       "path": "internal/acpadapter/table.go",
@@ -3066,13 +3076,13 @@
     },
     {
       "path": "internal/app/host_acp_adapters.go",
-      "sha256": "e88d4e0245f9b676b461633f9ea6775b2b1e20a13c7d48c31aa98dff14901860",
-      "bytes": 14264
+      "sha256": "0bdc612e3abf8ec9850af7f65faa25e51afe71ee6adbe1e97f47c4e426047e82",
+      "bytes": 14621
     },
     {
       "path": "internal/app/host_acp_adapters_test.go",
-      "sha256": "4242d61e2dc66ed5ee7dfb21ddca690831841d1751c00b7076f8ed93509cbe02",
-      "bytes": 15079
+      "sha256": "dfad12de01ee1114071226e9f87ef331a4a838963a09f28335e2ba1c1f48c02f",
+      "bytes": 16994
     },
     {
       "path": "internal/app/host_acp_claude.go",
@@ -3081,8 +3091,8 @@
     },
     {
       "path": "internal/app/host_acp_claude_test.go",
-      "sha256": "a58441ad4739b3f77f33579a0447dd43da60e420113bda10511c4b72fd8fcd4e",
-      "bytes": 22788
+      "sha256": "af282ebe935a263273cd64211a31faebc7a7ac8d3b638016fe7573709e715422",
+      "bytes": 22793
     },
     {
       "path": "internal/app/host_acp_codex.go",
@@ -3091,8 +3101,8 @@
     },
     {
       "path": "internal/app/host_acp_codex_test.go",
-      "sha256": "fe9f80138f730d014c908d6e0004387b58f82836c75358d2ab73bf70752d291c",
-      "bytes": 27186
+      "sha256": "56b92e793452567cc88211fbcb7e6266ac3e5d053dc1e1b3a14fe54d4ead05bc",
+      "bytes": 27191
     },
     {
       "path": "internal/app/host_agy_guard.go",
@@ -3146,13 +3156,13 @@
     },
     {
       "path": "internal/app/host_bridge.go",
-      "sha256": "ad98fc0fe9b3aaad02f7583e052ea54e92a8c143d16e45c993fff21f25d53ac4",
-      "bytes": 20921
+      "sha256": "81ebd66125d71a8ad14af334318132df9cc9e785e610741942e6f9e7b5537af1",
+      "bytes": 21348
     },
     {
       "path": "internal/app/host_bridge_test.go",
-      "sha256": "2c7f24497aee91b6f554b128860e141370c488a7c7be672d47c4dbbda013fb59",
-      "bytes": 21998
+      "sha256": "c8ce7828bf343768d29d741f726538be8f49b7cf12dada28ff3d4ec46702a212",
+      "bytes": 22003
     },
     {
       "path": "internal/app/host_brokers.go",
@@ -9431,18 +9441,18 @@
     },
     {
       "path": "internal/chattransport/acp/acptest/README.md",
-      "sha256": "3195423050dca836f931c91b68aa677a12d5c5d0622928b7e2a1d8f97f1c354e",
-      "bytes": 5689
+      "sha256": "6884a8e50b501d28317d96dc18c210d1799337bd4060c280be8a5cdfd0866b2e",
+      "bytes": 5870
     },
     {
       "path": "internal/chattransport/acp/acptest/acptest_test.go",
-      "sha256": "361f4f621fe3a3a57fdd56b84a729dd7d83536f0992e38b8d85716781d8feb9c",
-      "bytes": 20378
+      "sha256": "15d274805d092fddf53aa2ffdaa00714804a7e520381e2c074153c9637e188d9",
+      "bytes": 22812
     },
     {
       "path": "internal/chattransport/acp/acptest/agent.go",
-      "sha256": "ee282d3e06fb19f17e901eec61c1fcefee0b8ae879dc334a397eed741f2d054f",
-      "bytes": 26876
+      "sha256": "1361dc35326de03573d81540b42b21b618d884ef6c4be132f74f312df742aa15",
+      "bytes": 28138
     },
     {
       "path": "internal/chattransport/acp/acptest/face.go",
@@ -16056,13 +16066,13 @@
     },
     {
       "path": "internal/settingscatalog/adapters.go",
-      "sha256": "15c9cba85e6d6a9bf43658fd85269ef1827819fae4db427aea88e575756b8d94",
-      "bytes": 3715
+      "sha256": "f5f3dc4d4ca4e07091fcaabafd7469fc984fce12e2430eb9009ab04cce3f20dc",
+      "bytes": 3186
     },
     {
       "path": "internal/settingscatalog/adapters_test.go",
-      "sha256": "9f230bf48264056f3aa02f86d6ace063444012fda928553f5fc09826694ccdd3",
-      "bytes": 2097
+      "sha256": "8b55f767f62906f673c601872a188a66893940f8225d47f809e193e972297eeb",
+      "bytes": 1674
     },
     {
       "path": "internal/settingscatalog/catalog.go",
@@ -18476,8 +18486,8 @@
     },
     {
       "path": "internal/tui/adapter_card_test.go",
-      "sha256": "a43376e67ffb2e7063b9dd99799607c84c5d8a52895d517ac0b13331c8780795",
-      "bytes": 7569
+      "sha256": "8c3009e5c6f719e9cb56c82bca09752cac09ded1087e5e1c3aea4c52e536a11f",
+      "bytes": 7611
     },
     {
       "path": "internal/tui/adapter_settings.go",
@@ -18486,8 +18496,8 @@
     },
     {
       "path": "internal/tui/adapter_settings_test.go",
-      "sha256": "45d8e06937f05e78c5f337daa82a5bda98ebdd267338a015ac6d91a0ff60d31f",
-      "bytes": 7197
+      "sha256": "3c6d0b912afd11e4f2c04849b62bd79bde2a5125d6366e0794b87eb0729ec6d3",
+      "bytes": 7198
     },
     {
       "path": "internal/tui/adoption_findings_extreme_test.go",
@@ -24156,8 +24166,8 @@
     },
     {
       "path": "internal/tui/settings_view.go",
-      "sha256": "effa68f916c2b936c161809b093a273c8730360737bb564949c15edf75923da3",
-      "bytes": 19573
+      "sha256": "56077de55501b368e0e29ada5b4b022307a19cc34a226305db45ebdf3181c103",
+      "bytes": 19648
     },
     {
       "path": "internal/tui/settings_view_test.go",
@@ -28770,6 +28780,11 @@
       "bytes": 1147
     },
     {
+      "path": "tools/acp-probe/main.go",
+      "sha256": "9d6dcb9ffcd0c9679f2ac5590c3f09c6124380001dae76178e9e57f5c5f38394",
+      "bytes": 8554
+    },
+    {
       "path": "tools/acp-standin/adapter.go",
       "sha256": "64709ef52e14ace71f59a9cc4cc130a94b1e51743fb5f317cc44f98a5055be6f",
       "bytes": 2291
@@ -28801,8 +28816,8 @@
     },
     {
       "path": "tools/acp-standin/npm.go",
-      "sha256": "8f1be7820802678515a0d96c9e85b5fc1505cdfd09451786001a86b238300ec4",
-      "bytes": 5374
+      "sha256": "eeb6f524b9683e784e23ce58ec2ed75d7f17132f5e0230afbbc0efddc87a596a",
+      "bytes": 5488
     },
     {
       "path": "tools/acp-standin/registry.go",
@@ -29021,8 +29036,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "a743406797a68359c6555f3af984cc37603377e2c47fded4d04244ded2436693",
-      "bytes": 675833
+      "sha256": "bffae11b22033b1f09cc6246511742868a110b8f70aef4001a9f42e8f463397f",
+      "bytes": 676287
     },
     {
       "path": "tools/extreme/prq/main_default.go",
