@@ -537,12 +537,11 @@ export function renderStatus(root, options) {
         return;
       }
       for (const name of ["Auto", "Manual"]) {
-        const part = node("span", name === val ? "cs-active" : "cs-other", name);
+        const part = node("span", name === val ? "cs-active" : "cs-other");
         if (name === "Auto" && values.autoLocked) {
           part.className += " cs-locked";
-          part.prepend(lockIcon());
-          part.append(node("small", "", "Soon"));
-        }
+          part.append(lockIcon(), node("b", "", name), node("small", "", "Soon"));
+        } else part.textContent = name;
         el.append(part);
       }
       if (values.autoLocked) return;

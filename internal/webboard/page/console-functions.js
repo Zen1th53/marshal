@@ -231,16 +231,16 @@ function createConsoleFunctions(composer) {
       if (hint) el.append(node("code", hint));
       el.setAttribute("aria-label", [label, hint].filter(Boolean).join(" · "));
       list.append(el);
+      return el;
     }
     // Auto stays in sight while it is locked, and choosing it only says why.
     function lockedAuto() {
       const said = node("p", autoSaid ? autoLocked : "");
       said.setAttribute("role", "status");
-      item("Auto", "Soon", () => {
+      const el = item("Auto", "Soon", () => {
         autoSaid = true;
         said.textContent = autoLocked;
       });
-      const el = list.lastElementChild;
       el.className = "cf-locked";
       el.setAttribute("aria-disabled", "true");
       el.setAttribute("aria-label", "Auto · locked · Soon");

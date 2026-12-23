@@ -270,6 +270,29 @@ async function check() {
   assert.ok(find("Auto") && find("Manual"));
   ui.dismiss();
 
+  // While Auto is locked it stays in the list, and choosing it only says why.
+  const sentence = "Auto is locked for now.";
+  update([], {top:{workMode:"manual", autoLocked:sentence}});
+  ui.modeButton.click();
+  assert.match(dialog.textContent, /Manual · current/);
+  assert.doesNotMatch(dialog.textContent, /next goal|locked for now/);
+  assert.match(find("Auto").textContent, /Auto.*Soon/);
+  assert.equal(find("Auto").getAttribute("aria-disabled"), "true");
+  find("Auto").click();
+  await tick();
+  assert.match(dialog.textContent, /locked for now/);
+  update([], {top:{workMode:"manual", autoLocked:sentence}});
+  assert.match(dialog.textContent, /locked for now/, "a new frame keeps the answer");
+  assert.equal(changes.length, 1);
+  ui.dismiss();
+  ui.modeButton.click();
+  assert.doesNotMatch(dialog.textContent, /locked for now/);
+  ui.dismiss();
+  update([{...modes, values:["manual"]}], {top:{chooseWorkMode:true, autoLocked:sentence}});
+  ui.modeButton.click();
+  assert.ok(find("Auto") && find("Manual"));
+  ui.dismiss();
+
   const choice = setting("marshal-choice");
   for (const provider of ["OpenCode", "agy"]) {
     update([choice], {marshal:{provider, model:"old"}});
