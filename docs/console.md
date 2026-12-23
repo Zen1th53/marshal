@@ -32,6 +32,7 @@ A card with numbered answers takes its number and then `Enter`, also from the me
 
 - `/` lists Marshal's commands while you type. `↑` and `↓` choose, `Tab` takes the command into the line, and `Esc` closes the list.
 - `@` followed by a part of a name lists project files. Files that Git ignores are not listed.
+- A message that names a picture by its full path attaches the picture, where the provider takes pictures. `Enter` once more sends both; `Backspace` at the start of the message removes the picture.
 - `/` also lists the provider's own commands, once the provider has named them.
 - `Alt+P` chooses the model, `Shift+Tab` the thinking level and `Alt+M` the mode of this conversation, where the provider offers them. `?` in an empty line shows what it offers.
 - `Esc` stops the running answer where the provider allows it, and the conversation says "Stopped by you". Workers go on.
