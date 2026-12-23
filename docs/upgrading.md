@@ -43,7 +43,7 @@ Nothing to do. Your projects, settings and memory are kept. The installer now fi
 
 ## Upgrading to 1.0.6
 
-OpenCode stays available for worker tasks. An old OpenCode Marshal chat cannot resume. Choose Claude Code, Codex or Antigravity with **Ctrl+K → Change the Marshal**. In the governed edition Antigravity's chat does not start yet, so choose one of the other two there. You can still use `/provider use opencode` for ordinary sessions.
+OpenCode stays available for worker tasks. An old OpenCode Marshal chat cannot resume. Choose Claude Code, Codex or Antigravity with **Ctrl+K → Change the Marshal**. In the governed edition Antigravity's chat does not start yet, so choose another one there. You can still use `/provider use opencode` for ordinary sessions.
 
 ## Upgrading to 1.0.5
 
