@@ -244,8 +244,57 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 				{ID: "done", Label: "Done", Kind: "state", Lane: "Task", Order: 2}},
 			Transitions: []projectcontext.LifecycleEdge{{ID: "due", From: "open", To: "late", Guard: "due date passed"}, {ID: "finish", From: "late", To: "done", Guard: "ticked"}}},
 	}
+	// Helper to attach realistic access letters, test files, coverage, evidence and functions.
+	enrich := func(view *architectureworkspace.Snapshot, withAllFuncStates bool) {
+		access := map[string]string{
+			"server--api": "X", "server--web": "R", "api--tasks": "RW", "api--lists": "RW",
+			"api--session": "R", "tasks--store": "RW", "tasks--history": "W",
+			"lists--store": "RW", "lists--sharing": "R", "history--store": "W",
+			"transfer--tasks": "R", "transfer--lists": "RW", "reminders--tasks": "R",
+		}
+		for id, c := range view.Connections {
+			if a := access[id]; a != "" {
+				c.Access = a
+				view.Connections[id] = c
+			}
+		}
+		testFiles := map[string][]string{
+			"api":      {"internal/api/api.go", "internal/api/api_test.go"},
+			"tasks":    {"internal/tasks/tasks.go", "internal/tasks/tasks_test.go"},
+			"store":    {"internal/store/store.go", "internal/store/store_test.go"},
+			"sharing":  {"internal/sharing/sharing.go", "internal/sharing/sharing_test.go"},
+			"transfer": {"internal/transfer/transfer.go", "internal/transfer/transfer_test.go"},
+		}
+		for id, files := range testFiles {
+			if p, ok := view.Parts[id]; ok {
+				p.Files = files
+				view.Parts[id] = p
+			}
+		}
+		view.Evidence = []architectureworkspace.EvidenceRef{
+			{ID: "ev-imports", Source: "archconform", Digest: "8c3a9f2b41e07d6c91a4"},
+			{ID: "ev-tests", Source: "go test ./...", Digest: "5d12e8a409fb3c1147e2"},
+		}
+		view.Coverage = []architectureworkspace.Coverage{
+			{Scope: "imports", Status: "observed", Evidence: []string{"ev-imports"}},
+			{Scope: "tests", Status: "partial", Evidence: []string{"ev-tests"}},
+			{Scope: "runtime", Status: "unknown"},
+		}
+		view.Functions = map[string][]architectureworkspace.Capability{
+			"api":      {{ID: "fn-list", Name: "List and filter tasks", Status: "works", Component: "api"}, {ID: "fn-edit", Name: "Update task status", Status: "works", Component: "api"}},
+			"tasks":    {{ID: "fn-due", Name: "Flag overdue tasks", Status: "works", Component: "tasks"}},
+			"sharing":  {{ID: "fn-link", Name: "Share a list by link", Status: "partial", Component: "sharing"}},
+			"transfer": {{ID: "fn-csv", Name: "Import CSV task list", Status: "stub", Component: "transfer"}},
+		}
+		if withAllFuncStates {
+			view.Functions["history"] = []architectureworkspace.Capability{{ID: "fn-purge", Name: "Purge old history entries", Status: "dead", Component: "history"}}
+			view.Functions[""] = []architectureworkspace.Capability{{ID: "fn-offline", Name: "Offline sync queue", Status: "unknown", Component: ""}}
+		}
+	}
+
 	first := showSeeded(t, described, described, nil)
 	first.Baseline = drifted.Baseline
+	enrich(&first, false)
 	g = showArchitectureBoard(t, "running", append(showNotes(first, 1), acceptedMap)...)
 	g.board.Architecture = &vm.ArchitectureStatus{Revision: 1, Accepted: true}
 	g.architecture(fixed(first), nil)
@@ -254,11 +303,23 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 	// The code moved on: a second revision was accepted, one file is outside.
 	second := next
 	second.Revision = 2
+	second.Logic = described.Logic
 	changed := showSeeded(t, accepted, second, []architectureworkspace.Finding{
-		{ID: now + "-finding-1", Title: "api reads the store without tasks", Severity: "error", Status: "open", Evidence: "internal/api/api.go:14", Source: "architecture check", Part: "api"},
-		{ID: now + "-finding-2", Title: "transfer has no test for an empty list", Severity: "warning", Status: "open", Evidence: "internal/transfer/transfer.go:8", Source: "review of T04", Part: "transfer"}})
-	changed.Baseline, changed.Drift = drifted.Baseline, drifted.Drift
+		{ID: now + "-finding-1", Kind: "conformance", Title: "api reads the store without tasks", Severity: "error", Status: "open", Evidence: "internal/api/api.go:14", Source: "architecture check", Part: "api",
+			Provenance: []architectureworkspace.Provenance{{Task: "T04", Reviewer: "codex", Commit: "b4cd06a", Delivery: "head"}}},
+		{ID: now + "-finding-2", Kind: "mismatch", Title: "transfer has no test for an empty list", Severity: "warning", Status: "open", Evidence: "internal/transfer/transfer.go:8", Source: "review of T04", Part: "transfer",
+			Provenance: []architectureworkspace.Provenance{{Task: "T04", Reviewer: "agy", Commit: "b4cd06a", Delivery: "review"}}},
+		{ID: now + "-finding-3", Kind: "note", Title: "session token TTL is undocumented", Severity: "info", Status: "planned", Evidence: "internal/session/session.go:5", Source: "review of T02", Part: "session"},
+		{ID: now + "-finding-4", Kind: "conformance", Title: "history wrote directly to lists", Severity: "error", Status: "fixed", Evidence: "fixed in commit 4a91f02", Source: "architecture check", Part: "history"},
+	})
+	changed.Baseline = drifted.Baseline
+	if drifted.Drift != nil {
+		d := *drifted.Drift
+		d.Sync = 1
+		changed.Drift = &d
+	}
 	changed.History = []architectureworkspace.SetRef{{Kind: "THEN", Revision: 1}}
+	enrich(&changed, true)
 	for id, part := range changed.Parts {
 		if e, ok := changed.Records.Resolve(id); ok && e.ChangedRevision == 2 {
 			part.Change = &architectureworkspace.PartChange{Revision: 2, Goal: "Remind people of late tasks"}
@@ -275,12 +336,49 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 	g.architecture(fixed(changed), map[string]architectureworkspace.Snapshot{"THEN:1": first})
 	all = append(all, showPlace(g, "architecture", "arch-changed", "Architecture: changed since accepted", showArchPath, showArchPath+"?kind=THEN&revision=1"))
 
-	// Revision 2 is drafted and waits, once free to accept and once not.
+	// Dedicated rich workspace for functions, coverage, access letters and multi-severity filters.
+	fnView := showSeeded(t, described, described, []architectureworkspace.Finding{
+		{ID: now + "-fn-1", Kind: "conformance", Title: "api calls store directly in export route", Severity: "error", Status: "open", Evidence: "internal/api/api.go:42", Source: "architecture check", Part: "api"},
+		{ID: now + "-fn-2", Kind: "mismatch", Title: "sharing link expiry lacks boundary test", Severity: "warning", Status: "fixing", Evidence: "internal/sharing/sharing.go:19", Source: "review of T03", Part: "sharing"},
+		{ID: now + "-fn-3", Kind: "note", Title: "transfer CSV delimiter defaults to comma", Severity: "info", Status: "open", Evidence: "internal/transfer/transfer.go:12", Source: "review of T04", Part: "transfer"},
+		{ID: now + "-fn-4", Kind: "conformance", Title: "store schema migration verified", Severity: "warning", Status: "verified", Evidence: "verified by TestStoreMigrate", Source: "architecture check", Part: "store"},
+	})
+	fnView.Baseline = drifted.Baseline
+	fnView.Drift = &architectureworkspace.Drift{
+		State: architectureworkspace.DriftPartial, Commit: "5fbd542", Reason: "No import violation found in the checked commit.",
+		Grouping: &architectureworkspace.Grouping{Parts: 10, LargestPart: "api", LargestShare: 18, CrossingShare: 72, DirectoryUses: 14},
+	}
+	enrich(&fnView, true)
+	g = showArchitectureBoard(t, "running", append(showNotes(fnView, 1), acceptedMap)...)
+	for id := range fnView.Records.Findings {
+		g.caps = append(g.caps, SettingCapability{Op: "architecture/finding.status", Target: Target{Kind: "architecture-element", ID: id}, Revision: 1})
+	}
+	g.board.Architecture = &vm.ArchitectureStatus{Revision: 1, Accepted: true}
+	g.architecture(fixed(fnView), nil)
+	all = append(all, showPlace(g, "architecture", "arch-functions", "Architecture: functions, coverage & filters", showArchPath))
+
+	// Dedicated revision comparison scene: revision 2 vs THEN:1 (with purpose & part changes).
+	cmpNow := changed
+	if tp, ok := cmpNow.Parts["tasks"]; ok {
+		tp.Purpose = "Validate task titles, completion and overdue reminders."
+		cmpNow.Parts["tasks"] = tp
+	}
+	cmpNow.Drift = nil
+	g = showArchitectureBoard(t, "running", append(showNotes(cmpNow, 2), acceptedMap)...)
+	g.board.Architecture = &vm.ArchitectureStatus{Revision: 2, Accepted: true}
+	g.architecture(fixed(cmpNow), map[string]architectureworkspace.Snapshot{"THEN:1": first})
+	all = append(all, showPlace(g, "architecture", "arch-compare", "Architecture: history & revision comparison", showArchPath, showArchPath+"?kind=THEN&revision=1"))
+
+	// Revision 2 is drafted and waits, once free to accept, once with review comments & builders, and once blocked.
 	draft := next
 	draft.Revision = 2
-	for _, w := range []struct{ id, title, blocked string }{
-		{"arch-waits", "Architecture: the draft waits for you", ""},
-		{"arch-blocked", "Architecture: Accept is blocked", "The Marshal is still preparing the project summary."},
+	for _, w := range []struct {
+		id, title, blocked string
+		withComments       bool
+	}{
+		{"arch-waits", "Architecture: the draft waits for you", "", false},
+		{"arch-review-comments", "Architecture: draft review with comments", "", true},
+		{"arch-blocked", "Architecture: Accept is blocked", "The Marshal is still preparing the project summary.", false},
 	} {
 		comment := SettingCapability{Op: "run/architecture.comment", Target: Target{Kind: "run", ID: showRun}, RunID: showRun, Revision: 2, AttemptID: "attempt-1"}
 		g = showArchitectureBoard(t, "decision", comment)
@@ -291,6 +389,31 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 		g.architecture(fixed(first), nil)
 		v := showPlace(g, "architecture", w.id, w.title, showArchPath)
 		showReview(g, v, showProposal(draft, "reminders"), 2, w.blocked)
+		if w.withComments && len(v.Review["/api/review"]) > 0 {
+			var revState map[string]any
+			if err := json.Unmarshal(v.Review["/api/review"], &revState); err == nil {
+				revState["builders"] = map[string]any{"api": "claude", "tasks": "codex", "reminders": "agy"}
+				revState["comments"] = []map[string]any{
+					{
+						"id": "c-reminders-1", "revision": 2, "request_type": "comment",
+						"target":  map[string]any{"kind": "component", "id": "reminders"},
+						"comment": "Keep reminder schedule configurable per user timezone.",
+						"status":  "answered", "resolved": true,
+						"reply": "Each reminder run reads the list owner's timezone before sending.",
+					},
+					{
+						"id": "c-tasks-2", "revision": 2, "request_type": "change",
+						"target":  map[string]any{"kind": "component", "id": "tasks"},
+						"comment": "Expose an overdue query method instead of scanning every task.",
+						"status":  "needs_clarification", "resolved": false,
+						"questions": []string{"Should completed tasks with past due dates be skipped?"},
+					},
+				}
+				if updated, err := json.Marshal(revState); err == nil {
+					v.Review["/api/review"] = updated
+				}
+			}
+		}
 		all = append(all, v)
 	}
 

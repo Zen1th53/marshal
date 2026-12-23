@@ -95,7 +95,7 @@
 #console-shell .ca-root:where([data-review]) .ca-active { color:var(--accent); border-color:var(--accent); }
 #console-shell .ca-has-drift::after { content:""; display:inline-block; width:7px; height:7px; margin-left:7px; border-radius:var(--radius-round); background:var(--warn); vertical-align:middle; }
 #console-shell .ca-icon-btn { display:inline-flex; align-items:center; justify-content:center; padding:0 10px; }
-#console-shell .ca-refresh-icon { fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+#console-shell .ca-refresh-icon { display:inline-block; font-size:16px; line-height:1; }
 #console-shell .ca-menu { position:relative; }
 #console-shell .ca-filter-pop { left:0; right:auto; min-width:300px; max-width:min(380px,calc(100vw - 32px)); padding:12px; display:grid; gap:12px; }
 #console-shell .ca-fgroup { display:grid; gap:6px; }

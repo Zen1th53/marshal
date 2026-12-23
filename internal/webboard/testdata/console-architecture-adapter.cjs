@@ -306,6 +306,28 @@ test('revision choice, read-only history and stale replies', async () => {
   assert.match(t.map.textContent, /Could not load the architecture/);
 });
 
+test('revision comparison and manual refresh use the architecture endpoint safely', async () => {
+  const [component, adapter] = await ready;
+  const t = mount(component, adapter, {});
+  t.update('advanced', {current: 'architecture'});
+  await answer(t.queue, 'live');
+  // Explicit refresh reads /api/architecture and clears aria-busy on reply.
+  label(t.map, 'Refresh diagram').click();
+  assert.equal(label(t.map, 'Refresh diagram').attrs['aria-busy'], 'true');
+  assert.equal(t.calls.get.at(-1), '/api/architecture');
+  await answer(t.queue, 'live');
+  assert.equal(label(t.map, 'Refresh diagram').attrs['aria-busy'], 'false');
+  // Compare with a historical revision reads ?kind=THEN&revision=1 alongside Now.
+  label(t.map, 'History').click();
+  label(t.map, 'Compare with Before · revision 1').click();
+  assert.equal(t.calls.get.at(-1), '/api/architecture?kind=THEN&revision=1');
+  assert.match(t.map.textContent, /Reading Before · revision 1 to compare/);
+  await answer(t.queue, 'history');
+  assert.match(t.map.textContent, /Comparing now with Before · revision 1/);
+  label(t.map, 'Stop comparing').click();
+  assert.doesNotMatch(t.map.textContent, /Comparing now with/);
+});
+
 test('a read that fails after leaving does not leave the wrong revision chosen', async () => {
   const [component, adapter] = await ready;
   const t = mount(component, adapter, {});

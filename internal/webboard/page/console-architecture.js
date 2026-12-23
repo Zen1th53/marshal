@@ -721,12 +721,7 @@ export function architecture(root, actions = {}) {
         class: "ca-icon-btn" + (live.refreshing ? " ca-spinning" : ""),
         "aria-busy": String(!!live.refreshing)
       });
-      const icon = shape("svg", { viewBox: "0 0 18 18", width: 16, height: 16, "aria-hidden": "true", class: "ca-refresh-icon" });
-      icon.append(
-        shape("path", { d: "M14.5 9a5.5 5.5 0 1 1-1.4-3.7" }),
-        shape("path", { d: "M14.5 3.5v2.8h-2.8" })
-      );
-      refreshBtn.append(icon);
+      refreshBtn.append(element("span", "↻", { "aria-hidden": "true", class: "ca-refresh-icon" }));
       right.append(refreshBtn);
     }
     if (!full) menu(right, "help", "?", box => {

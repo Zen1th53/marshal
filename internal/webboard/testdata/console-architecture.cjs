@@ -329,6 +329,135 @@ test('the logic of the project is one press away, and only where there is one', 
   assert.ok(label(root, 'Take the card'));
   assert.equal(page.select('p'), true);
   assert.equal(label(root, 'payments').attrs['aria-pressed'], 'true');
+  // Hybrid mode exposes per-part logic badges directly on the map.
+  label(root, 'Hybrid').click();
+  assert.equal(label(root, 'Hybrid').attrs['aria-pressed'], 'true');
+  const badge = label(root, 'Open logic for payments');
+  assert.ok(badge, 'hybrid mode renders logic badge on linked part');
+  badge.click();
+  assert.equal(label(root, 'Logic').attrs['aria-pressed'], 'true');
+  assert.ok(label(root, 'Take the card'));
+});
+
+test('filters, access letters, revision info, comparison, refresh, tests and review comments', async () => {
+  const {architecture, proposalSnapshot} = await ready;
+  const root = new Node('div');
+  const calls = {reload: 0, compare: [], finding: [], comment: []};
+  const page = architecture(root, {
+    reload: () => calls.reload++,
+    revision: () => {},
+    compare: v => calls.compare.push(v),
+    finding: (cap, value, text) => calls.finding.push([cap.target.id, value, text]),
+    comment: (cap, text) => calls.comment.push(text)
+  });
+  const rich = {
+    ...snapshot,
+    baseline: {commit: 'abcdef1234567', dirty_digest: 'dirty99', build_tags: ['default']},
+    coverage: [{scope: 'imports', status: 'observed', evidence: ['e1']}, {scope: 'runtime', status: 'unknown'}],
+    evidence_refs: [{id: 'e1', source: 'archconform', digest: '1234567890abcdef'}],
+    drift: {state: 'PARTIAL', commit: 'abcdef1', reason: 'No import violation found.', grouping: {parts: 4, largest_part: 'payments', largest_share: 30, crossing_share: 80, directory_uses: 5}, sync: 1},
+    members: {'': ['block: payments', 'path: services/payments/pay.go'], services: ['block: payments', 'block: ledger']},
+    parts: {
+      ...snapshot.parts,
+      payments: {kind: 'component', purpose: 'Charges and refunds', compiled: true, source_files: 2, files: ['services/payments/pay.go', 'services/payments/pay_test.go'], parent: 'services'}
+    },
+    connections: {
+      ...snapshot.connections,
+      'experience--services': {from: 'experience', to: 'services', carries: 'HTTPS', access: 'RX'},
+      'api--payments': {from: 'api', to: 'payments', carries: 'charge', protocol: 'http', access: 'RW', origin: 'extracted', imports: 'Charge'},
+      'payments--ledger': {from: 'payments', to: 'ledger', carries: 'receipt', protocol: 'sql', access: 'W', origin: 'planned'}
+    },
+    findings: {
+      payments: [
+        {id: 'f-err', kind: 'conformance', title: 'Direct DB write', severity: 'error', status: 'open', evidence: 'pay.go:10', source: 'check', provenance: [{task: 'T01', reviewer: 'codex', commit: 'abcdef1'}]},
+        {id: 'f-info', kind: 'note', title: 'Retry note', severity: 'info', status: 'open', evidence: 'pay.go:20', source: 'review'},
+        {id: 'f-fixed', kind: 'conformance', title: 'Old leak', severity: 'warning', status: 'fixed', evidence: 'fixed in commit 111', source: 'check'}
+      ],
+      'api--payments': [{id: 'f-edge', kind: 'mismatch', title: 'Missing timeout', severity: 'warning', status: 'open', evidence: 'api.go:5', source: 'review'}]
+    },
+    functions: {
+      payments: [{id: 'fn1', title: 'Refund payment', status: 'partial'}],
+      ledger: [{id: 'fn2', title: 'Post entry', status: 'works'}],
+      '': [{id: 'fn3', title: 'Nightly reconciliation', status: 'unknown'}]
+    }
+  };
+  const findingCap = {op: 'architecture/finding.status', target: {kind: 'architecture-element', id: 'f-err'}, revision: 3};
+  const richFrame = {settingsActions: {capabilities: [note, accepted, findingCap]}};
+  page.update(richFrame, rich);
+  // Access letters appear on connection lines and in ? help legend.
+  assert.ok(root.querySelectorAll('text').some(n => n.textContent === 'RX'), 'access letters drawn on top edge');
+  label(root, 'How to use the map').click();
+  assert.match(root.textContent, /R = read.*W = write.*X = execute/);
+  // Refresh button calls actions.reload().
+  label(root, 'Refresh diagram').click();
+  assert.equal(calls.reload, 1);
+  // Enter services area to inspect part-level badges and filters.
+  label(root, 'services').click();
+  assert.ok(root.querySelectorAll('text').some(n => n.textContent === 'RW'), 'access letters drawn on sub edge');
+  // Filters: severity, status, kind, all connections, reset.
+  label(root, 'Filters').click();
+  label(root, 'Severity: Info').click();
+  assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 problem'), true);
+  label(root, 'Status: fixed').click();
+  label(root, 'Severity: All').click();
+  assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 problem'), true);
+  label(root, 'Kind: Functions').click();
+  assert.equal(label(root, 'payments').attrs['aria-description'].includes('1 function'), true);
+  label(root, 'Show all connections').click();
+  assert.equal(root.querySelectorAll('svg')[0].attrs['data-edges'], 'linked');
+  label(root, 'Reset filters').click();
+  assert.equal(root.querySelectorAll('svg')[0].attrs['data-edges'], 'all');
+  // Part details separate files vs tests, show functions, provenance, access and closure.
+  page.select('p');
+  const details = () => label(root, 'Component details').textContent;
+  assert.match(details(), /pay\.go/);
+  assert.match(details(), /Tests.*pay_test\.go/);
+  assert.match(details(), /Refund payment/);
+  assert.match(details(), /Direct DB write/);
+  assert.match(details(), /task T01/);
+  assert.match(details(), /RW/);
+  // Revision details panel: baseline, coverage, evidence, grouping, areas.
+  label(root, 'Revision details').click();
+  for (const text of ['abcdef1234567', 'imports', 'observed', 'archconform', 'Grouping quality', 'Nightly reconciliation', 'Whole contract']) {
+    assert.ok(details().includes(text), text);
+  }
+  label(label(root, 'Component details'), 'services').click();
+  assert.match(details(), /Members · 2/);
+  // History comparison triggers actions.compare and renders Before vs After diff.
+  label(root, 'History').click();
+  label(root, 'Compare with Before · revision 2').click();
+  assert.deepEqual(calls.compare, ['THEN:2']);
+  const older = {...rich, parts: {ledger: snapshot.parts.ledger, oldpart: {kind: 'component', purpose: 'Legacy service'}}, connections: {}};
+  page.update(richFrame, rich, {compare: {ref: 'THEN:2', phase: '', snapshot: older}});
+  assert.match(root.textContent, /Comparing now with Before · revision 2/);
+  assert.match(details(), /Added parts/);
+  assert.match(details(), /Removed parts.*oldpart/);
+  // Search hits findings and functions too.
+  const find = label(root, 'Find a part');
+  find.value = 'Refund payment';
+  find.oninput();
+  assert.ok(label(root, 'Show function Refund payment'));
+  // Proposal snapshot carries builders, access, and review comments.
+  const draftState = {
+    revision: 4,
+    architecture: {
+      title: 'tasklist', purpose: 'Tasks',
+      components: [{id: 'payments', responsibility: 'Pay', files: ['pay.go'], change: 'changed'}],
+      connections: [{id: 'c1', source: 'payments', target: 'payments', label: 'self', access: 'R'}]
+    },
+    layouts: snapshot.layouts,
+    builders: {payments: 'claude'},
+    comments: [{id: 'c1', request_type: 'comment', target: {kind: 'component', id: 'payments'}, comment: 'Keep idempotent', status: 'answered', resolved: true, reply: 'Done'}]
+  };
+  const draftSnap = proposalSnapshot(draftState);
+  const commentCap = {op: 'run/architecture.comment', target: {kind: 'run', id: 'r1'}, revision: 4};
+  page.update({review: {key: 'k'}, settingsActions: {capabilities: [commentCap]}}, draftSnap, {accept: {revision: 4, accepted: false}, review: {state: draftState, rules: []}});
+  label(root, 'payments').click();
+  assert.match(details(), /Builder.*claude/);
+  assert.match(details(), /Keep idempotent/);
+  assert.match(details(), /Marshal: Done/);
+  label(root, 'Comment on payments').click();
+  assert.match(details(), /Comment on payments/);
 });
 
 test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden viewport', async () => {
