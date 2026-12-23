@@ -3771,13 +3771,13 @@
     },
     {
       "path": "internal/app/limit_ask.go",
-      "sha256": "6da97f851677de03cd7a924359b1932e810f78895c3cb907473356531069bffe",
-      "bytes": 15340
+      "sha256": "55fd92aa901bc6a97f53182a50568a806b4530aff9001aaff871ff88adaaaa75",
+      "bytes": 15702
     },
     {
       "path": "internal/app/limit_ask_answers_extreme_test.go",
-      "sha256": "f3a7a9a946f6e9d419c2f78654be90e4471c753f4d4fdde0f3a30ac32cd40139",
-      "bytes": 7880
+      "sha256": "39b3e1982b7c9a259556dd4b10577b4a6de9896886e9e3880f98e308ef94ae61",
+      "bytes": 10171
     },
     {
       "path": "internal/app/limit_ask_extreme_test.go",
@@ -4886,8 +4886,8 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "f8625c0363cb7bc79bf7eb27815c7be519e81ac595d598f975e9bb6008e4e445",
-      "bytes": 102159
+      "sha256": "4e4b252336fa1d647b3194411a35fe5160f9c72be7cd3fce2546a93876b6d673",
+      "bytes": 102254
     },
     {
       "path": "internal/app/marshal_manual_task_wall_test.go",
@@ -6851,8 +6851,8 @@
     },
     {
       "path": "internal/app/run_continuation.go",
-      "sha256": "bc7f8e5d8a8306bb6aa9c701494bfdbe0200a1c7ac9c4833fcdfcfbf86228e12",
-      "bytes": 4114
+      "sha256": "2323da9556906a59764e92090e77975aaf7c3bb71e76747c4fa4eef55f19907d",
+      "bytes": 5487
     },
     {
       "path": "internal/app/run_continuation_extreme_test.go",
@@ -12866,8 +12866,8 @@
     },
     {
       "path": "internal/marshal/limit_ask.go",
-      "sha256": "83be6821f571b0aa939932ede858cc1444d9ad3a7665c0ad1146221615858530",
-      "bytes": 2438
+      "sha256": "00d279ebb94666e38190e0c83e518e1916c202509652e0dcfeab214f87c6730e",
+      "bytes": 2761
     },
     {
       "path": "internal/marshal/manual_attempt.go",
@@ -21831,8 +21831,8 @@
     },
     {
       "path": "internal/tui/marshal_manual.go",
-      "sha256": "1dc83e2e252709efa1a75d063fd9c3b0e45868b088a451203109597c0e6014b2",
-      "bytes": 44485
+      "sha256": "1c6865370f834a312c7bb565ba1006452888671b6ae070517d4a424e0d09f0b4",
+      "bytes": 44818
     },
     {
       "path": "internal/tui/marshal_manual_attempts.go",
@@ -21861,8 +21861,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_order.go",
-      "sha256": "e37dc7fd68146e100d53d5ca6d2fdeb52f993c95a57a7be5eab8665616d1d3ec",
-      "bytes": 11082
+      "sha256": "cdebded0f95d7efe5c1fa4fec4b1d0e80eb657e941d4aab9abc7bbb704cde697",
+      "bytes": 11110
     },
     {
       "path": "internal/tui/marshal_manual_plain_error_test.go",
@@ -24996,13 +24996,13 @@
     },
     {
       "path": "internal/tui/worker_limit_card.go",
-      "sha256": "2e38444bf539270880be7f9a425d85b29f9e3b9d3f2a391babc7f0c37d10a003",
-      "bytes": 11835
+      "sha256": "01d88c84f075615e184ad2b96a7a4dacc86ee253bfec0ca965806ebef6100b12",
+      "bytes": 11970
     },
     {
       "path": "internal/tui/worker_limit_words_test.go",
-      "sha256": "a44b9612c3afa9c77cbdc60d8e0eaa200a40d0738540d7f679320d65aebe8b5f",
-      "bytes": 9596
+      "sha256": "973a54f33e4f84976c6b6ee641f4eba613cfdad402e3a05f6eb841f45fcb3b39",
+      "bytes": 9795
     },
     {
       "path": "internal/tui/worker_mcp_extreme_test.go",
