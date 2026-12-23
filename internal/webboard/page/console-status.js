@@ -112,11 +112,15 @@ function liveLimits(limits, sent, now, aged) {
   });
   const tighter = windows.reduce((a, b) => b.used > a.used ? b : a);
   const passed = windows.some(w => w.passed);
+  // One figure says enough: the week, or the five hours when they run out first.
+  const [short, long] = ["5h", "wk"].map(name => windows.find(w => w.used >= 0 && w.brief.startsWith(name)));
+  const one = short && (!long || short.used >= 80 && short.used > long.used) ? short : long;
   return {
     full: mark(windows.map(w => w.full).join(" · ")),
     medium: mark(passed ? windows.map(w => w.brief).join(" · ") : limits.medium),
     short: mark(passed ? tighter.brief : limits.short),
     timed: windows.some(w => w.timed),
+    left: one && !stale ? { word: one === long ? "week" : "5 hours", pct: Math.max(0, 100 - one.used) } : null,
     peak: tighter.used < 0 ? null : tighter.used,
     stale
   };
@@ -597,6 +601,11 @@ export function renderStatus(root, options) {
       el.append(node("span", "cs-sk", "limits"));
       if (val.peak !== null) el.append(barGauge("cs-meter", val.peak, tone));
       el.append(node("span", "cs-val", val.full));
+      if (val.left) {
+        const one = node("span", "cs-left");
+        one.append(node("span", "", val.left.word), barGauge("cs-meter", val.left.pct, tone), node("b", "", val.left.pct + "% left"));
+        el.append(one);
+      }
       return;
     }
     if (id === "resets") {

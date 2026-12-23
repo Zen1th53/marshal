@@ -199,7 +199,10 @@
 
 /* The quiet line: only what the message box does not say. */
 #console-shell .cs-line[data-quiet="true"] .cs-item::before, #console-shell .cs-line[data-quiet="true"] .cs-item[data-id="limits"] .cs-sk { display:none; }
-#console-shell .cs-line[data-quiet="true"] .cs-item[data-id="limits"] .cs-val { color:var(--muted); }
+#console-shell .cs-line:not([data-quiet="true"]) .cs-left { display:none; }
+#console-shell .cs-line[data-quiet="true"] .cs-item:has(> .cs-left) > :not(.cs-left) { display:none; }
+#console-shell .cs-left { display:inline-flex; align-items:center; gap:7px; }
+#console-shell .cs-left b { font-weight:500; color:var(--text); }
 /* Auto is not open yet. */
 #console-shell .cs-item[data-locked] .cs-other { display:inline-flex; align-items:center; gap:6px; opacity:.75; }
 #console-shell .cs-line[data-quiet="true"] .cs-alternate { display:none; }

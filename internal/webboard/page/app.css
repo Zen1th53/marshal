@@ -995,7 +995,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-feedback .feedback, #console-feedback #run-confirm { margin:0; }
 /* A short word floats over the message box and moves nothing. Questions and
    failures keep a place of their own. */
-#console-feedback:not(:has(.command-confirm,#run-confirm:not([hidden]),#command-failure:not([hidden]))) { position:relative; z-index:5; overflow:visible; }
+#console-feedback:not(:has(.command-confirm,#run-confirm:not([hidden],:empty),#command-failure:not([hidden]))) { position:relative; z-index:6; overflow:visible; }
 #console-feedback .feedback:is(.ok,.wait) {
   position:absolute; left:50%; bottom:10px; translate:-50% 0; width:max-content; max-width:calc(100% - 40px); padding:6px 16px;
   border:1px solid var(--line); border-radius:var(--radius-round); background:var(--panel-2); box-shadow:var(--float); font:500 13px/1.5 var(--sans);

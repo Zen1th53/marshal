@@ -1763,7 +1763,7 @@
       if (logs) consoleLogs = logs[1].mountConsoleLogsView({logs: $("console-logs"), nav}, logs[0]);
       var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
         get: evGet, newSettingRequest,
-        // TEMP W4A: one press, and the open review's Accept.
+        // One press, and the open review's Accept.
         newWorkRequest, sendNow: sendCommandNow, review: {accept: arvPressAccept, unblock: arvPressUnblock},
         previewSetting: function (body, button, applied) {
           if (active(button)) return previewSetting(body, button, applied);
@@ -1850,7 +1850,7 @@
   function updateConsoleViews(f, current) {
     // The navigation must mark the destination before Logs returns focus.
     var advanced = viewHere || (hasNoSettings(f) ? advancedHere : undefined);
-    consoleArchitecture.update(f, {current, advanced, accept: arvAccept && Object.assign({}, arvAccept, {pending: arvAcceptPending})});  // TEMP W4A: accept
+    consoleArchitecture.update(f, {current, advanced, accept: arvAccept && Object.assign({}, arvAccept, {pending: arvAcceptPending})});
     consoleLogs?.update(f, {current, advanced});
     if (healthView && !architectureOffline) updateConsoleHealth(f);
     if (settingsOpen) updateConsoleSettings(f);
@@ -1862,7 +1862,7 @@
       slot.scrollTop = 0;
       consoleTasks = architectureModules[3].mountConsoleTasks(slot, taskView, {
         evGet,
-        // TEMP WEBUI-W4B: every action of a task is one press.
+        // Every action of a task is one press.
         press(cap, payload, button) {
           if (!slot.contains(button) || architectureOffline) return;
           return doNow(cap.op === "settings/set" ? newSettingRequest(cap, payload.value) : newWorkRequest(cap, payload), button);
@@ -1889,7 +1889,7 @@
       slot.hidden = false;
       slot.scrollTop = 0;
       var pane = architectureModules[4].mountConsoleHealth(slot, healthView, f.act ? {
-        // TEMP WEBUI-W4B: every action of an engine is one press.
+        // Every action of an engine is one press.
         act(cap, button) {
           if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
           return doNow(newWorkRequest(cap, teamPayload(cap)), button);
@@ -4005,7 +4005,7 @@
     unblock.textContent = unblock.hidden ? "" : arvAccept.fixLabel;
     unblock.onclick = function (event) { if (!unblock.hidden) arvPressUnblock(event); };
     button.onclick = function (event) { if (!button.disabled && !button.hidden) arvPressAccept(event); };
-    // TEMP W4A: the Console's own map shows the same Accept.
+    // The Console's own map shows the same Accept.
     if (arvConsole && architectureOpen && consoleArchitecture && frame) updateConsoleViews(frame, consoleViewNow());
   }
   function arvPressUnblock(event) {
@@ -6711,7 +6711,7 @@
       feedback("bad", e.message, e.commandFailureSequence);
     });
   }
-  // TEMP W4A: a choice that needs no second question: one press previews the
+  // A choice that needs no second question: one press previews the
   // request and sends it. A lost answer is followed as after Confirm.
   function sendCommandNow(body, trigger, applied) {
     var unresolved = sessionStorage.getItem(settingSubmitted);

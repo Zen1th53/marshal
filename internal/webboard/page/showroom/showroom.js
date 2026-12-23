@@ -101,7 +101,7 @@
     if (!(frame.thread?.turns || []).length) prompts.clear();
     openView();
   }
-  // TEMP WEBUI-W4B: a scene that names a view opens the page on it.
+  // A scene that names a view opens the page on it.
   let viewOpen = false;
   function openView() {
     if (!scene.view && !viewOpen) return;
@@ -146,7 +146,7 @@
     if (recorded) prompts.set(recorded, text);
   }
 
-  // ---- TEMP W4A: what a view reads, and its review
+  // ---- What a view reads, and its review
   let review = null;            // the review page's own state, after an answer
   function read(at) {
     const kept = scene.reads?.[at.pathname + at.search] || scene.reads?.[at.pathname];
@@ -222,7 +222,7 @@
     }), {headers: {"Content-Type": "text/event-stream"}});
   }
   setInterval(() => { for (const s of streams) s.enqueue(new TextEncoder().encode(":\n\n")); }, 15000);
-  // TEMP WEBUI-W4B: on This computer the gauges move, as the host's own events do.
+  // On This computer the gauges move, as the host's own events do.
   setInterval(() => {
     const v = scene.view === "host" && !down && frame.system;
     if (!v) return;
@@ -242,7 +242,7 @@
     } else document.getElementById("console-retry-now")?.click();
   }
 
-  // TEMP WEBUI-W4B: a scene of the Settings view keeps what is chosen in it.
+  // A scene of the Settings view keeps what is chosen in it.
   // A model and its effort are one choice there and two rows of the frame.
   function settingSet(key, value) {
     if (scene.view !== "settings") return false;
@@ -275,7 +275,7 @@
     if (key === "console-display") {
       display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
       send();
-    } else if (body.op === "settings/set" && settingSet(key, value)) { // TEMP WEBUI-W4B
+    } else if (body.op === "settings/set" && settingSet(key, value)) {
       const receipt = {requestId: body.requestId, status: "applied", result: key === "setting-pin" ? "Pinned. Marshal will not change this setting." : "Saved.", revision: frame.settings.revision, effects: [key]};
       receipts.set(body.requestId, receipt);
       return soon(receipt, 200, 320);
@@ -342,7 +342,7 @@
     if (at.pathname === "/api/events") return Promise.resolve().then(() => events(options.signal));
     if (down) return Promise.reject(new TypeError("offline"));
     const body = typeof options.body === "string" ? JSON.parse(options.body) : null;
-    const kept = !body && read(at);  // TEMP W4A
+    const kept = !body && read(at); 
     if (kept) return kept;
     switch (at.pathname) {
     case "/api/session": return soon({session: "synthetic-session"});

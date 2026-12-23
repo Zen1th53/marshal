@@ -39,7 +39,6 @@
 #console-shell .cc-drafts .cc-item { flex:none; }
 /* What only sometimes has something to offer stands in the box's own row, so
    that nothing moves when it comes. */
-#console-shell .cc-row:has(> .cc-tools > button:not([hidden])) .cc-functions kbd { display:none; }
 /* The line under the box keeps its place while it is empty. */
 #console-shell .cc-row ~ .cc-feedback:not(.cp-said) { min-height:20px; padding-inline:4px; }
 /* Its words can already stand in the notice above. The place stays. */
