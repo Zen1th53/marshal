@@ -20605,6 +20605,11 @@
       "bytes": 3604
     },
     {
+      "path": "internal/tui/live_provider_error_test.go",
+      "sha256": "39c8960d05259f1d8df793ec065ddd93c92155714c90d2eae8827dcd8e5d43d4",
+      "bytes": 1239
+    },
+    {
       "path": "internal/tui/live_workers.go",
       "sha256": "5ad9dca8be23e8dc3e241572450d0c91b3ced20fed87e98fe4b270768d0b0eaa",
       "bytes": 2793
@@ -21740,6 +21745,11 @@
       "bytes": 6981
     },
     {
+      "path": "internal/tui/open_worker_keys_test.go",
+      "sha256": "f0325505a5e35db33a72a4fac595cb4156608096e9dc98be7ebf5d89f1cb83b0",
+      "bytes": 7826
+    },
+    {
       "path": "internal/tui/opencode_dispatch.go",
       "sha256": "042082f8fc3150415067c3d4771b12389b4beeedd2504ccdbccfafbfa8b5feda",
       "bytes": 2643
@@ -22673,6 +22683,11 @@
       "path": "internal/tui/short_run_id.go",
       "sha256": "6e2f573395e150af93b479eb56d5964459729e3aee51d7cd6bb8b784d42b212e",
       "bytes": 1618
+    },
+    {
+      "path": "internal/tui/sign_in_terminal_test.go",
+      "sha256": "c2b6205e62f9b898f1661965c0f10ea8ae89c81607879d8f675506054bcf6b4d",
+      "bytes": 8998
     },
     {
       "path": "internal/tui/skill_sources_test.go",
@@ -23763,6 +23778,11 @@
       "path": "internal/tui/webboard_words_test.go",
       "sha256": "0bf1d5a7ef5e46a9598663035c0d62f97dfc4cf4b38617ea0a3140150e430b34",
       "bytes": 4601
+    },
+    {
+      "path": "internal/tui/window_leaves_test.go",
+      "sha256": "d019e3ef3c63c802fa40dbb6b2fec2fa36de6a7b2bdf4c3879f7c03323b3580d",
+      "bytes": 11950
     },
     {
       "path": "internal/tui/worker_alerts_test.go",
