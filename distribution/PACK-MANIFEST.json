@@ -1141,13 +1141,13 @@
     },
     {
       "path": "internal/api/server.go",
-      "sha256": "9c059a2296ccfc7ac3f9b2bfb38f8f4a380f4e5f9a3f9b8e1777b37e90e96135",
-      "bytes": 13599
+      "sha256": "4a17e94760bd77c51e0a7bb367a09f156c77ddc8c1ae2bbc3cede5bb393a082f",
+      "bytes": 13691
     },
     {
       "path": "internal/api/server_test.go",
-      "sha256": "76d8d7d11ef15fc66bbd8b15ba7aa85eeb4cf6d2fbf1cc7db20d7279340ed84d",
-      "bytes": 7653
+      "sha256": "44944045b20451b2787c816c1e090eb7a788ea262777761b2ffe78306c7b2651",
+      "bytes": 8300
     },
     {
       "path": "internal/app/acceptance_broker_test.go",
@@ -19696,8 +19696,8 @@
     },
     {
       "path": "internal/tui/commands_runcontrol.go",
-      "sha256": "9c8c02cb4acb0ddbe333b32a2ec008cf1a749d4f71f4011c9911046fdfb985dc",
-      "bytes": 33549
+      "sha256": "80ab5e56d1cd88739c24e99bd99bb843581bf628f38c33552fd2f03c04e51a14",
+      "bytes": 33958
     },
     {
       "path": "internal/tui/commands_status_run_test.go",
@@ -20116,13 +20116,13 @@
     },
     {
       "path": "internal/tui/crash_reports.go",
-      "sha256": "21e88927195d927ddb74adc82e30f4a8677e39977ddb061215ae768e7c396456",
-      "bytes": 3868
+      "sha256": "102ff7754c1daf269dfc7eca8d728d71fa9daa254c9753adffbd838cfc378fc5",
+      "bytes": 4343
     },
     {
       "path": "internal/tui/crash_reports_test.go",
-      "sha256": "4ce67eb8068bcdb7877b98de2080284996f34827804aea6eb34a61b0caf74bca",
-      "bytes": 7740
+      "sha256": "b1ec10af4fa476f755e7d2aa6e32d6645e1ffd4e2dfdb6f223d0c901045b05f8",
+      "bytes": 8355
     },
     {
       "path": "internal/tui/credential_activity.go",
@@ -22691,8 +22691,8 @@
     },
     {
       "path": "internal/tui/run_control_all_test.go",
-      "sha256": "99994d13458c5c5d5eeb2820ed40f8a925864de27f9e9b423ac561aba33a1bc4",
-      "bytes": 6088
+      "sha256": "e365caa7408164e9b00dfe1dca2009b87eb296d5baf72ee56c194845ba318c70",
+      "bytes": 6913
     },
     {
       "path": "internal/tui/run_control_pty_test.go",
@@ -24021,8 +24021,8 @@
     },
     {
       "path": "internal/tui/window_leaves_test.go",
-      "sha256": "d019e3ef3c63c802fa40dbb6b2fec2fa36de6a7b2bdf4c3879f7c03323b3580d",
-      "bytes": 11950
+      "sha256": "c6107542a6ffb0bed6038349ad8549d3bde5d43bdfe2c38d328826637e612c77",
+      "bytes": 12010
     },
     {
       "path": "internal/tui/work_mode_chat_test.go",
