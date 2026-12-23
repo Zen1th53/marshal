@@ -135,6 +135,11 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 					// This is the toolbar action issued without a card.
 					// Refuse if an owner card appeared after its preview.
 					ctx = context.WithValue(ctx, boardContinueKey{}, boardContinueTarget{})
+					// The run goes on under the owner who pressed Continue,
+					// as after the terminal's: its reviews ask who that is.
+					if owner, err := w.manualOwner(ctx); err == nil {
+						ctx = owner
+					}
 				}
 				w.cmd.commandSequence.Add(1)
 				line, err := w.cmd.controlWork(ctx, resume, &i.Revision)
