@@ -79,13 +79,14 @@ type Provider struct {
 	faults   map[Step][]Fault
 	launches []string
 	received []chattransport.Turn
+	attached map[string][]chattransport.Attachment // by the ID of the message
 	forks    int
 	quota    usage.Quota
 }
 
 // NewProvider returns a provider with the given optional actions.
 func NewProvider(caps chattransport.Capabilities) *Provider {
-	return &Provider{caps: caps, faults: map[Step][]Fault{}}
+	return &Provider{caps: caps, faults: map[Step][]Fault{}, attached: map[string][]chattransport.Attachment{}}
 }
 
 // Fail adds a fault to a step. Each fault is used once, in order.
@@ -117,6 +118,13 @@ func (p *Provider) Received() []chattransport.Turn {
 	return append([]chattransport.Turn(nil), p.received...)
 }
 
+// Attached lists what came with the messages of this ID.
+func (p *Provider) Attached(id string) []chattransport.Attachment {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]chattransport.Attachment(nil), p.attached[id]...)
+}
+
 func (p *Provider) take(step Step) Fault {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -128,8 +136,15 @@ func (p *Provider) take(step Step) Fault {
 	return queue[0]
 }
 
-// Driver is the session driver of the fake provider. Say, Think, Ask, TakeBack,
-// Report, Finish, FinishUsing, Late and LateFacts play the provider's side;
+// request is a permission or a question that waits.
+type request struct {
+	decision  chan chattransport.Decision
+	questions []chattransport.Question // none for a permission
+	answers   chan []chattransport.Answer
+}
+
+// Driver is the session driver of the fake provider. Say, Think, Ask, Question,
+// HelperSays, HelperAsks, TakeBack, Report, Finish, FinishUsing, Late and LateFacts play the provider's side;
 // nothing happens on its own.
 type Driver struct {
 	provider *Provider
@@ -152,7 +167,7 @@ type Driver struct {
 	facts     chattransport.Facts // of the present process
 	message   int
 	asked     int
-	asks      map[string]chan chattransport.Decision // waiting requests by ID
+	asks      map[string]request // waiting requests by ID
 }
 
 // Driver returns a new, unstarted driver of this provider.
@@ -163,7 +178,7 @@ func (p *Provider) Driver(o chattransport.DriverOptions) *Driver {
 	return &Driver{
 		provider: p, next: o.Generation,
 		out: make(chan chattransport.Observation, 4096), done: make(chan struct{}),
-		asks: map[string]chan chattransport.Decision{},
+		asks: map[string]request{},
 	}
 }
 
@@ -225,16 +240,21 @@ func (d *Driver) emit(o chattransport.Observation) {
 }
 
 func (d *Driver) event(gen uint64, turn chattransport.TurnID, e chattransport.Event) {
+	d.helperEvent(gen, turn, "", e)
+}
+
+// helperEvent is an event of the helper that the tool call parent started.
+func (d *Driver) helperEvent(gen uint64, turn chattransport.TurnID, parent string, e chattransport.Event) {
 	e.TurnID = string(turn)
-	d.emit(chattransport.Observation{Generation: gen, Turn: turn, Call: e.ToolID, Event: &e})
+	d.emit(chattransport.Observation{Generation: gen, Turn: turn, Call: e.ToolID, Parent: parent, Event: &e})
 }
 
 // endLocked ends the process and answers every waiting request with no.
 func (d *Driver) endLocked() (uint64, chattransport.TurnID) {
 	turn := d.running
 	d.live, d.running = false, ""
-	for id, answer := range d.asks {
-		answer <- chattransport.Decision{Message: "The provider ended before the owner decided."}
+	for id, waiting := range d.asks {
+		waiting.decision <- chattransport.Decision{Message: "The provider ended before the owner decided."}
 		delete(d.asks, id)
 	}
 	return d.gen, turn
@@ -365,6 +385,14 @@ func (d *Driver) Send(ctx context.Context, t chattransport.Turn, how chattranspo
 	if err := ctx.Err(); err != nil {
 		return chattransport.Refuse(err)
 	}
+	for _, a := range how.Attachments {
+		if a.Picture() && !d.provider.caps.Pictures {
+			return chattransport.Unsupported("fake", "a picture")
+		}
+		if !a.Picture() && !d.provider.caps.EmbeddedFiles {
+			return chattransport.Unsupported("fake", "a file")
+		}
+	}
 	d.mu.Lock()
 	err := d.usableLocked()
 	switch {
@@ -398,6 +426,7 @@ func (d *Driver) Send(ctx context.Context, t chattransport.Turn, how chattranspo
 	}
 	d.provider.mu.Lock()
 	d.provider.received = append(d.provider.received, t)
+	d.provider.attached[t.ID] = append(d.provider.attached[t.ID], how.Attachments...)
 	d.provider.mu.Unlock()
 	d.mu.Unlock()
 
@@ -453,14 +482,39 @@ func (d *Driver) Decide(ctx context.Context, ask chattransport.PermissionAsk, an
 	if !d.provider.caps.Permissions {
 		return chattransport.Unsupported("fake", "answering permission requests")
 	}
+	return d.settle(ctx, ask.ID, func(waiting request) error {
+		if answer.Allow && len(waiting.questions) > 0 {
+			return refusef(chattransport.ErrBadAnswer, "a question wants an answer")
+		}
+		return nil
+	}, func(waiting request) { waiting.decision <- answer })
+}
+
+// Answer answers the questions of a request made with Question.
+func (d *Driver) Answer(ctx context.Context, ask chattransport.PermissionAsk, answers []chattransport.Answer) error {
+	if !d.provider.caps.Questions {
+		return chattransport.Unsupported("fake", "answering a question")
+	}
+	return d.settle(ctx, ask.ID, func(waiting request) error {
+		return chattransport.CheckAnswers(waiting.questions, answers)
+	}, func(waiting request) { waiting.answers <- answers })
+}
+
+// settle gives the provider the reply to a waiting request, once, unless check
+// refuses it. The request then still waits.
+func (d *Driver) settle(ctx context.Context, id string, check func(request) error, reply func(request)) error {
 	if err := ctx.Err(); err != nil {
 		return chattransport.Refuse(err)
 	}
 	d.mu.Lock()
 	err := d.usableLocked()
-	_, waiting := d.asks[ask.ID]
-	if err == nil && !waiting {
-		err = refusef(chattransport.ErrNotPending, "%s", ask.ID)
+	waiting, ok := d.asks[id]
+	switch {
+	case err != nil:
+	case !ok:
+		err = refusef(chattransport.ErrNotPending, "%s", id)
+	default:
+		err = check(waiting)
 	}
 	d.mu.Unlock()
 	if err != nil {
@@ -471,12 +525,11 @@ func (d *Driver) Decide(ctx context.Context, ask chattransport.PermissionAsk, an
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	reply, waiting := d.asks[ask.ID]
-	if !waiting {
-		return refusef(chattransport.ErrNotPending, "%s", ask.ID)
+	if waiting, ok = d.asks[id]; !ok {
+		return refusef(chattransport.ErrNotPending, "%s", id)
 	}
-	delete(d.asks, ask.ID)
-	reply <- answer
+	delete(d.asks, id)
+	reply(waiting)
 	return nil
 }
 
@@ -635,34 +688,50 @@ func (d *Driver) speak(step Step) (gen uint64, turn chattransport.TurnID, refuse
 }
 
 // Say writes one piece of assistant text.
-func (d *Driver) Say(text string) {
+func (d *Driver) Say(text string) { d.HelperSays("", text) }
+
+// HelperSays writes text of the helper that the tool call parent started.
+func (d *Driver) HelperSays(parent, text string) {
 	gen, turn, refused, ok := d.speak(StepOutput)
 	if !ok {
 		return
 	}
 	if refused {
-		d.event(gen, turn, chattransport.Event{Kind: chattransport.EventError, Text: ErrInjected.Error(), IsError: true})
+		d.helperEvent(gen, turn, parent, chattransport.Event{Kind: chattransport.EventError, Text: ErrInjected.Error(), IsError: true})
 		return
 	}
 	d.mu.Lock()
 	d.message++
 	id := fmt.Sprintf("message-%d", d.message)
 	d.mu.Unlock()
-	d.event(gen, turn, chattransport.Event{Kind: chattransport.EventText, MessageID: id, Text: text})
+	d.helperEvent(gen, turn, parent, chattransport.Event{Kind: chattransport.EventText, MessageID: id, Text: text})
 }
 
 // Ask makes a tool call that needs the owner's permission. The channel gives
 // the answer the provider gets.
-func (d *Driver) Ask(call string) <-chan chattransport.Decision {
-	answer := make(chan chattransport.Decision, 1)
+func (d *Driver) Ask(call string) <-chan chattransport.Decision { return d.HelperAsks("", call) }
+
+// HelperAsks is Ask by the helper that the tool call parent started.
+func (d *Driver) HelperAsks(parent, call string) <-chan chattransport.Decision {
+	return d.ask(parent, call, "Bash", "make check", json.RawMessage(`{"command":"make check"}`), nil).decision
+}
+
+// Question asks the owner. The first channel gives the answers the provider
+// gets, the second one the refusal when the owner turns the questions down.
+func (d *Driver) Question(call string, questions ...chattransport.Question) (<-chan []chattransport.Answer, <-chan chattransport.Decision) {
+	r := d.ask("", call, "Question", "a question", json.RawMessage(`{}`), questions)
+	return r.answers, r.decision
+}
+
+func (d *Driver) ask(parent, call, tool, summary string, input json.RawMessage, questions []chattransport.Question) request {
+	answer := request{decision: make(chan chattransport.Decision, 1), questions: questions, answers: make(chan []chattransport.Answer, 1)}
 	gen, turn, refused, ok := d.speak(StepAsk)
 	if !ok {
 		return answer
 	}
-	input := json.RawMessage(`{"command":"make check"}`)
-	d.event(gen, turn, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: call, ToolName: "Bash", ToolInput: "make check"})
+	d.helperEvent(gen, turn, parent, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: call, ToolName: tool, ToolInput: summary})
 	if refused {
-		d.event(gen, turn, chattransport.Event{Kind: chattransport.EventToolResult, ToolID: call, Text: ErrInjected.Error(), IsError: true})
+		d.helperEvent(gen, turn, parent, chattransport.Event{Kind: chattransport.EventToolResult, ToolID: call, Text: ErrInjected.Error(), IsError: true})
 		return answer
 	}
 	d.mu.Lock()
@@ -674,8 +743,8 @@ func (d *Driver) Ask(call string) <-chan chattransport.Decision {
 	id := fmt.Sprintf("ask-%d-%d", gen, d.asked)
 	d.asks[id] = answer
 	d.mu.Unlock()
-	d.emit(chattransport.Observation{Generation: gen, Turn: turn, Call: call, Ask: &chattransport.PermissionAsk{
-		ID: id, Provider: "fake", ToolName: "Bash", Input: input, Summary: "make check",
+	d.emit(chattransport.Observation{Generation: gen, Turn: turn, Call: call, Parent: parent, Questions: questions, Ask: &chattransport.PermissionAsk{
+		ID: id, Provider: "fake", ToolName: tool, Input: input, Summary: summary,
 	}})
 	return answer
 }
@@ -718,4 +787,5 @@ func (d *Driver) Late(text string) {
 var (
 	_ chattransport.SessionDriver = (*Driver)(nil)
 	_ chattransport.Configurer    = (*Driver)(nil)
+	_ chattransport.Answerer      = (*Driver)(nil)
 )

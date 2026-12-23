@@ -444,6 +444,12 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 				return "", fmt.Errorf("usage: /marshal %s", strings.ToLower(args[0]))
 			}
 			return h.controlWork(ctx, strings.EqualFold(args[0], "resume"), nil)
+		case "continue":
+			// Alone it is Continue, never a goal of one word. With more words
+			// it stays the owner's sentence.
+			if len(args) == 1 {
+				return h.controlWork(ctx, true, nil)
+			}
 		}
 	}
 	// A displayed owner gate already identifies the pending revision.
@@ -1614,6 +1620,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 	if service != nil {
 		p.manualReviews = readManualReviewOutcomes(context.Background(), service.Store, p)
 		p.manualMerges = readManualMergeOptions(context.Background(), service.Store, p)
+		p.deliveryStop = w.readDeliveryStop(context.Background(), p)
 		w.noteRunWaits(service, runID, p)
 		// The feed reads only decisions it has not seen; the rest come
 		// from its cache, so a publish per run step stays one indexed query.

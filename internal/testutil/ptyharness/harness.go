@@ -20,6 +20,8 @@ import (
 	"time"
 
 	"golang.org/x/sys/unix"
+
+	"github.com/Zen1th53/marshal/internal/processgroup"
 )
 
 // What a terminal sends for the keys that have no character. Every other key
@@ -261,11 +263,40 @@ func (term *Terminal) Exit() int {
 	return term.state.ExitCode()
 }
 
-// Stop ends the program if it still runs: it asks first, then forces it. It
-// signals only the process it started, by PID and start value, and that
-// process's group. Calling it again does nothing.
+// Stop ends the program if it still runs, and everything it started: it asks
+// first, then forces what is left, also a tool with a session of its own or one
+// that ignores the request. It signals only processes whose PID and start value
+// it has read. What a program left behind that ended by itself is not looked
+// for, and neither is a tool whose parent had already ended; a test of clean-up
+// checks those itself. Calling it again does nothing.
 func (term *Terminal) Stop() error {
 	defer term.closeTerminal()
+	select {
+	case <-term.done:
+		return nil
+	default:
+	}
+	program := processgroup.Reference{PID: term.id.PID, Start: term.id.Start}
+	var started []processgroup.Reference
+	if program.Start != "" {
+		var err error
+		// Read now: without its parent a tool cannot be told from a stranger.
+		if started, err = processgroup.Descendants(program); err != nil {
+			return errors.Join(err, term.stopProgram())
+		}
+	}
+	if err := term.stopProgram(); err != nil || len(started) == 0 {
+		return err
+	}
+	left, err := processgroup.StopOwned(program, processgroup.StopOptions{Known: started, Grace: term.opts.Grace})
+	if err != nil {
+		return fmt.Errorf("%d processes of %s still run: %w", len(left), term.name, err)
+	}
+	return nil
+}
+
+// stopProgram ends the program itself; the request also goes to its group.
+func (term *Terminal) stopProgram() error {
 	for _, sig := range []syscall.Signal{syscall.SIGTERM, syscall.SIGKILL} {
 		select {
 		case <-term.done:

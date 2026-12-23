@@ -52,7 +52,7 @@ func checkTaskSnapshotWriteForPlan[T any](previous []byte, value T, rebind bool)
 				if err := marshal.ResetTaskForAmendment(&reset, prior); err != nil {
 					return err
 				}
-			} else if ownerDrop || marshal.ManualDropAllowed(next, prior.State, task.State) || recordingRetryCompleted(old, prior, task) || ownerCheckedMergeCompleted(old, prior, task) {
+			} else if ownerDrop || marshal.ManualDropAllowed(next, prior.State, task.State) || recordingRetryCompleted(old, prior, task) || ownerCheckedMergeCompleted(old, prior, task) || mergeAcceptanceUndone(old, next, prior, task) {
 				continue
 			} else if err := marshal.SetTaskState(&prior, task.State); err != nil {
 				return err
@@ -84,4 +84,12 @@ func ownerCheckedMergeCompleted(old marshal.Run, prior, next marshal.Task) bool 
 	op := old.Operation
 	return op != nil && op.Kind == "merge" && op.TaskID == prior.PlanTaskID && op.Next != nil &&
 		op.Merge.MatchesOwnerCheckedResult(old, prior) && next.State == marshal.Merged && next.ResultCommit == prior.ResultCommit
+}
+
+// A merge that ended before it moved anything gives back the hand-in that only
+// its own order had accepted, in the save that closes its journal.
+func mergeAcceptanceUndone(old, next marshal.Run, prior, task marshal.Task) bool {
+	op := old.Operation
+	return op != nil && op.Kind == "merge" && op.TaskID == prior.PlanTaskID && next.Operation == nil &&
+		task.State == marshal.HandedIn && task.ResultCommit == prior.ResultCommit && op.Merge.UndoMergeAcceptance(&prior)
 }

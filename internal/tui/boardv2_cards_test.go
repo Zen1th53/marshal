@@ -507,12 +507,13 @@ func TestHomeYesRetriesTheStuckTask(t *testing.T) {
 	}
 }
 
-// sketchContract counts what a first draft covers: every part is new.
+// sketchContract counts what a first draft covers. There is no map to compare
+// it with, so it marks no part as changed.
 func TestSketchOfAFirstDraft(t *testing.T) {
 	s := sketchContract(projectcontext.Contract{ID: "p", Revision: 1, Components: []projectcontext.Component{
 		{ID: "a", Covers: []string{"R10", "R2"}}, {ID: "b", Dependencies: []string{"a"}, Covers: []string{"R1"}},
 	}}, projectcontext.Contract{})
-	if s.Parts != 2 || s.Links != 1 || s.Changed != 2 || coversText(s.Covers) != "R1, R2, R10" {
+	if s.Parts != 2 || s.Links != 1 || s.Changed != 0 || !s.First || coversText(s.Covers) != "R1, R2, R10" {
 		t.Fatalf("sketch %+v covers %q", s, coversText(s.Covers))
 	}
 }

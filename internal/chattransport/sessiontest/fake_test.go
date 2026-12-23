@@ -296,3 +296,95 @@ func TestFakeThinksAndFinishesWithUsage(t *testing.T) {
 		t.Fatalf("rate %v %v", rate, ok)
 	}
 }
+
+// A question is answered once, with answers that fit it. A plain yes is no
+// answer, and turning it down is one.
+func TestFakeAsksQuestions(t *testing.T) {
+	ctx := context.Background()
+	p := NewProvider(chattransport.Capabilities{Permissions: true, Questions: true})
+	d := p.Driver(chattransport.DriverOptions{})
+	defer d.Close()
+	if err := errors.Join(d.Start(ctx, chattransport.Session{}), d.Send(ctx, hello, chattransport.Delivery{})); err != nil {
+		t.Fatal(err)
+	}
+	colour := chattransport.Question{ID: "1", Text: "Which colour?", Options: []chattransport.QuestionOption{{Label: "red"}, {Label: "blue"}}}
+	asked := func() chattransport.PermissionAsk {
+		t.Helper()
+		for {
+			o := <-d.Events()
+			if o.Ask == nil {
+				continue
+			}
+			if len(o.Questions) != 1 || o.Questions[0].Text != colour.Text || o.Call != "call" {
+				t.Fatalf("the question arrives as %+v", o)
+			}
+			return *o.Ask
+		}
+	}
+	answers, _ := d.Question("call", colour)
+	ask := asked()
+	blue := []chattransport.Answer{{Question: "1", Values: []string{"blue"}}}
+	wantRefused(t, "a plain yes", d.Decide(ctx, ask, chattransport.Decision{Allow: true}), chattransport.ErrBadAnswer)
+	wantRefused(t, "a colour not offered", chattransport.AnswerQuestions(ctx, d, ask, []chattransport.Answer{{Question: "1", Values: []string{"green"}}}), chattransport.ErrBadAnswer)
+	if err := chattransport.AnswerQuestions(ctx, d, ask, blue); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-answers; len(got) != 1 || got[0].Values[0] != "blue" {
+		t.Errorf("the provider got %+v", got)
+	}
+	wantRefused(t, "a second answer", chattransport.AnswerQuestions(ctx, d, ask, blue), chattransport.ErrNotPending)
+
+	_, no := d.Question("call", colour)
+	if err := d.Decide(ctx, asked(), chattransport.Decision{Message: "later"}); err != nil {
+		t.Fatal(err)
+	}
+	if got := <-no; got.Allow || got.Message != "later" {
+		t.Errorf("the provider got %+v", got)
+	}
+}
+
+// What cannot be carried refuses the whole message.
+func TestFakeTakesAttachments(t *testing.T) {
+	picture := chattransport.Attachment{Name: "a.png", MediaType: "image/png", Data: []byte("synthetic")}
+	file := chattransport.Attachment{Name: "a.txt", MediaType: "text/plain", Data: []byte("synthetic")}
+	for _, c := range []struct {
+		caps chattransport.Capabilities
+		with chattransport.Attachment
+		ok   bool
+	}{
+		{chattransport.Capabilities{Pictures: true}, picture, true},
+		{chattransport.Capabilities{Pictures: true}, file, false},
+		{chattransport.Capabilities{EmbeddedFiles: true}, file, true},
+		{chattransport.Capabilities{EmbeddedFiles: true}, picture, false},
+	} {
+		p := NewProvider(c.caps)
+		d := p.Driver(chattransport.DriverOptions{})
+		if err := d.Start(t.Context(), chattransport.Session{}); err != nil {
+			t.Fatal(err)
+		}
+		err := d.Send(t.Context(), hello, chattransport.Delivery{Attachments: []chattransport.Attachment{c.with}})
+		_ = d.Close()
+		if !c.ok {
+			wantRefused(t, c.with.Name, err, chattransport.ErrUnsupported)
+		}
+		if got := p.Attached(hello.ID); (err == nil) != c.ok || (len(got) == 1) != c.ok || (len(p.Received()) == 1) != c.ok {
+			t.Errorf("%s with %+v: %v, the provider got %+v", c.with.Name, c.caps, err, got)
+		}
+	}
+}
+
+// What a helper does names the tool call that started it.
+func TestFakeHelperNamesItsParent(t *testing.T) {
+	_, d := startFake(t)
+	if err := d.Send(t.Context(), hello, chattransport.Delivery{}); err != nil {
+		t.Fatal(err)
+	}
+	d.HelperSays("helper", "I look around.")
+	d.HelperAsks("helper", "call")
+	d.Say("Done.")
+	for _, want := range []string{"helper", "helper", "helper", ""} { // text, tool call, request, text
+		if o := <-d.Events(); o.Parent != want || o.Turn != "turn-1" {
+			t.Errorf("parent %q, want %q: %+v", o.Parent, want, o)
+		}
+	}
+}

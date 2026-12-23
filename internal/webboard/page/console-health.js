@@ -13,6 +13,14 @@ const known = value => Number.isSafeInteger(value) && value >= 0;
 const join = (...parts) => parts.filter(Boolean).join(" · ");
 const windowMs = 120000;
 
+// "21.4 of 64 GB"; "" while a size is not known.
+function space(size) {
+  if (!known(size?.used) || !known(size?.total) || !size.total || size.used > size.total) return "";
+  const [unit, name] = size.total >= 1e12 ? [1e12, "TB"] : [1e9, "GB"];
+  const figure = bytes => Number((bytes / unit).toFixed(1));
+  return figure(size.used) + " of " + figure(size.total) + " " + name;
+}
+
 function node(tag, className, text) {
   const el = document.createElement(tag);
   if (className) el.className = className;
@@ -378,8 +386,8 @@ function hostPanel(panel) {
     facts.replaceChildren();
     const jobs = join(known(top.workers) && top.workers + " building", known(top.reviewing) && top.reviewing + " reviews");
     for (const [key, text] of [
-      ["Memory", percent(current.memPct) ? current.memPct + "% used" : "unknown"],
-      ["Disk", join(percent(current.diskPct) ? current.diskPct + "% used" : "unknown", current.lowDisk && "Low disk")],
+      ["Memory", join(percent(current.memPct) ? current.memPct + "% used" : "unknown", space(current.memory))],
+      ["Disk", join(percent(current.diskPct) ? current.diskPct + "% used" : "unknown", space(current.disk), current.lowDisk && "Low disk")],
       ["Jobs", jobs || "unknown"]
     ]) {
       const item = node("div");
@@ -404,8 +412,8 @@ function hostPanel(panel) {
       if (at < lastAt) {
         // Frame timestamps have second precision. Retain a newer event's
         // gauges but still accept guard and disk flags from the frame.
-        const { cpuPct, memPct, diskPct, tempC } = current;
-        current = { ...frame.system, cpuPct, memPct, diskPct, tempC };
+        const { cpuPct, memPct, diskPct, tempC, memory, disk } = current;
+        current = { ...frame.system, cpuPct, memPct, diskPct, tempC, memory, disk };
         return draw(now);
       }
       current = frame.system || {};
@@ -413,8 +421,8 @@ function hostPanel(panel) {
     },
     vitals(data, at) {
       if (!Number.isFinite(at) || at <= lastAt) return;
-      const { cpuPct, memPct, tempC, diskPct } = data;
-      current = { ...current, cpuPct, memPct, tempC, diskPct };
+      const { cpuPct, memPct, tempC, diskPct, memory, disk } = data;
+      current = { ...current, cpuPct, memPct, tempC, diskPct, memory, disk };
       record(current, at, at);
     },
     tick(now) {

@@ -2903,18 +2903,14 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		return s.returnUnmergeable(ctx, runID, run, rev, i, before, refusal, data)
 	}
 	if accepting {
+		// Saved together with the merge's journal below, so no stop in between
+		// leaves a task accepted that nobody merges.
 		if err := marshal.SetTaskState(&run.Tasks[i], marshal.Accepted); err != nil {
 			return err
 		}
-		if err := s.saveMarshalState(ctx, runID, run, rev, acceptance, nil, 0); err != nil {
-			return err
-		}
-		if run, rev, err = s.load(ctx, runID); err != nil {
-			return err
-		}
-		if i = taskIndex(run, taskID); i < 0 || run.Tasks[i].State != marshal.Accepted || run.Tasks[i].ResultCommit != accepted {
-			return errors.New("the task changed while it was being merged; merge it again")
-		}
+		intent.OwnerAccepted = true
+	} else {
+		acceptance = nil
 	}
 	next := run
 	next.Tasks = append([]marshal.Task(nil), run.Tasks...)
@@ -2969,7 +2965,7 @@ func (s *MarshalService) merge(ctx context.Context, runID, taskID string, checke
 		op.Event.Data["architecture_contract"] = intent.ArchitectureContract
 		op.Event.Data["architecture_receipt"] = intent.ArchitectureReceipt
 	}
-	rev, err = s.beginOperation(ctx, runID, run, rev, op)
+	rev, err = s.beginOperationWith(ctx, runID, run, rev, op, acceptance)
 	if err != nil {
 		return err
 	}
