@@ -134,10 +134,11 @@ type modeMark struct {
 }
 
 func (b *chatBindingState) markMode() modeMark {
-	changing := b.modeChanging()
+	// The count comes first: a change that begins in between is seen as under way.
 	b.mu.Lock()
-	defer b.mu.Unlock()
-	return modeMark{changing: changing, writes: b.modeWrites}
+	writes := b.modeWrites
+	b.mu.Unlock()
+	return modeMark{changing: b.modeChanging(), writes: writes}
 }
 
 func (b *chatBindingState) modeChangedSince(mark modeMark) bool {

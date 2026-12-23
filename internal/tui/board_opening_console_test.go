@@ -90,11 +90,12 @@ func TestOpeningConsoleKeepsSavedPreferences(t *testing.T) {
 				if text := plainFrame(w, tc.cols, tc.rows); strings.Contains(text, "TYPE") {
 					t.Fatalf("Console painted under the opening:\n%s", text)
 				}
-				// The key that ends the opening is not typed.
-				statusPress(t, w, "x")
-				if w.openingAnimating() || w.composing() {
-					t.Fatalf("a key left animating=%t, draft %q", w.openingAnimating(), w.composer.Text())
+				// The text that ends the opening is typed into the line.
+				statusPress(t, w, "q", "x")
+				if w.openingAnimating() || w.composer.Text() != "qx" {
+					t.Fatalf("typing left animating=%t, draft %q", w.openingAnimating(), w.composer.Text())
 				}
+				statusPress(t, w, "\x7f", "\x7f")
 				ticker.c <- time.Time{} // the opening's loop sees its end
 				w.launch.mu.Lock()
 				w.launch.phase = launchReady // the check of the project is over too
