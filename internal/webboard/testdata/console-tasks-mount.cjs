@@ -178,6 +178,20 @@ for (const refuse of [false, true]) {
   });
 }
 
+test("the address of a task opens it in the Console, from a link and as the first page", async () => {
+  for (const cold of [false, true]) {
+    const p = board(cold ? "#console/tasks/T1" : "#console");
+    p.show();
+    await settle();
+    if (!cold) p.go("#console/tasks/T1");
+    await settle();
+    p.show();
+    await settle();
+    assert.equal(p.slot.hidden, false);
+    assert.equal(p.all("ct-toggle").filter(n => n.attrs["aria-expanded"] === "true").map(n => n.title).join(), "T1");
+  }
+});
+
 test("a review that waits offers an engine and the merge, and both go with the wait", async () => {
   const p = board();
   p.frame.tasks[0].reviewWait = {description: "Waiting for review", providers: ["codex"], merge: true, runId: "RUN-1"};
