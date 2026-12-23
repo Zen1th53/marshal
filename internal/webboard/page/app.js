@@ -2118,9 +2118,11 @@
     return state ? sentence(state.toLowerCase()) : "Marshal Console";
   }
 
-  // An order that Marshal carried out can stand below the answer still written.
+  // An order that Marshal carried out itself can stand below the answer that is
+  // still written.
   function replying(f) {
-    return (f && f.thread && f.thread.turns || []).slice(-3).some(function (t) { return t.state === "running" || t.state === "streaming"; });
+    var turn = (f && f.thread && f.thread.turns || []).filter(function (t) { return t.engine !== "Marshal"; }).slice(-1)[0];
+    return !!turn && (turn.state === "running" || turn.state === "streaming");
   }
 
   // consoleTitle is the browser tab's: what waits, else whether Marshal works.
