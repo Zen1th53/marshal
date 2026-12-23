@@ -2253,7 +2253,7 @@
   function renderPlanner(f) {
     var slot = $("console-planner");
     if (!slot) return false;
-    var choices = f && !downAt ? teamCapabilities(f).filter(plannerAction) : [];
+    var choices = f && !downAt ? teamCapabilities(f).filter(function (c) { return plannerAction(c); }) : [];
     // Nothing to choose and nothing drawn: there is nothing to do.
     if (!choices.length && !slot.firstChild) return false;
     slot.hidden = !choices.length;
@@ -6049,11 +6049,11 @@
     goal.style.height = goal.scrollHeight + goal.offsetHeight - goal.clientHeight + "px";
   }
   if (!window.CSS || !CSS.supports("field-sizing", "content")) window.addEventListener("resize", resizeGoal);
-  function plannerAction(c) {
-    return c.op === "team/provider.choose" || c.op === "team/provider.check";
-  }
   function teamCapabilities(f) {
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "team"; });
+  }
+  function plannerAction(c) {
+    return c.op === "team/provider.choose" || c.op === "team/provider.check";
   }
   // Team actions: each button previews and confirms its bound request. A
   // provider's sign-in only shows the command to type in a terminal; no
