@@ -666,8 +666,8 @@
     },
     {
       "path": "docs/upgrading.md",
-      "sha256": "8f0afdc4b5ee34f865fa4dc57f1aa3dc0a8a3cf929878db11a87c4943df7ddf9",
-      "bytes": 19063
+      "sha256": "08f981c39d0e66247f495730c475d7edbb3298f036ffafd6afa34477b03ab915",
+      "bytes": 19054
     },
     {
       "path": "examples/01-codex-task.json",
