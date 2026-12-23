@@ -160,6 +160,10 @@
   #console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(10rem, 24dvh); }
   #console-shell .console-scroll:has(#console-attention .ca-card):has(.console-auto:not([hidden])) { --ca-read: 36dvh; }
 }
+/* While a card waits, a phone or a short window keeps only the newest activity. */
+@media (max-width: 640px), (max-height: 960px) {
+  #console-shell:has(#console-attention .ca-card) .console-auto ul li + li { display: none; }
+}
 
 /* A new card rises into place. A gone one is a picture over the slot, so the
    next card is there and answers at once. */

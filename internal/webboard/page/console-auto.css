@@ -83,10 +83,6 @@
   .console-auto ul { margin-top: 12px; }
   .console-auto ul li + li { margin-top: 6px; }
 }
-/* While a card waits, a phone or a short window keeps only the newest activity. */
-@media (max-width: 640px), (max-height: 960px) {
-  #console-shell:has(#console-attention .ca-card) .console-auto ul li + li { display: none; }
-}
 .console-auto .auto-card {
   background: var(--surface);
   border: 1px solid var(--line);
