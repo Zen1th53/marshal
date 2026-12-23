@@ -1,8 +1,8 @@
 # Changelog
 
-## Unreleased
+## 1.1.0
 
-The next version is 1.1.0: a new Console, one chat for every Marshal, and nothing granted without your answer.
+A new Console, one chat for every Marshal, and nothing granted without your answer.
 
 ### Changed
 
@@ -188,10 +188,10 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 
 ### Known limits
 
-- On macOS the default edition was tried with stand-in engines only, and the automatic macOS check on GitHub did not run for this version.
+- On macOS the default edition was tried with stand-in engines only. The automatic check on a Mac covers the installer's syntax, the terminal and a few internal parts, not a whole run.
 - These were tried with stand-in engines only, not with a real provider: another provider taking over the conversation or a build, waiting for a reset, and `/takeover`.
 - Marshal recognises secrets by their form. A password with no recognisable form or name beside it stays readable in a worker's saved output.
-- Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
+- Governed edition: on macOS Marshal can open for planning and review only, because its workers need Linux; this was not tried on a Mac. On Linux, Codex and OpenCode cannot complete work inside Marshal's boundary.
 - Governed edition: Antigravity can be chosen as the Marshal, but its chat does not start there yet, because Marshal cannot confirm Antigravity inside its boundary.
 
 ## 1.0.8

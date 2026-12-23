@@ -335,7 +335,7 @@ worker selection unchanged. To recheck OpenCode, use
 
 ### Symptom
 
-A governed build (`-tags governed`) does not open on a Mac. It says: **"This edition cannot run work on a Mac, because the sandbox it needs for its workers (bubblewrap) exists only on Linux; the default edition of Marshal works on this Mac."** `marshal doctor` says the same in its `isolation` row.
+A governed build (`-tags governed`) runs no workers on a Mac. Where macOS's own sandbox works, it can open for planning and review; otherwise it does not open. The reason it gives is: **"This edition cannot run work on a Mac, because the sandbox it needs for its workers (bubblewrap) exists only on Linux; the default edition of Marshal works on this Mac."** `marshal doctor` says the same in its `isolation` row.
 
 ### Why
 
