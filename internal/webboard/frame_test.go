@@ -599,6 +599,8 @@ var retained = map[string]string{
 	"ConversationAbilities.pictures":      "whether the provider offers it here",
 	"ConversationAbilities.embeddedFiles": "whether the provider offers it here",
 
+	"SettingCapability.about":    "read by console-team.js: whose earlier sessions these are",
+	"SessionsAbout.sessions":     "read by console-team.js: how many earlier sessions there are",
 	"Frame.projectNotice":        "a sentence that a page confirms with ack-project-notice once it showed it",
 	"EngineReadiness.required":   "drawn by console-first.js, which names required programs apart from engines",
 	"TopBar.clock":               "the page keeps its own clock",

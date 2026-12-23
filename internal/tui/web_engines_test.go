@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -157,6 +158,10 @@ func TestWebChoosesTheMarshalsEngine(t *testing.T) {
 	if c, ok := engineCapability(w); ok {
 		t.Fatalf("offered with nothing to change to: %+v", c)
 	}
+	b := vm.Board{Settings: settingscatalog.Snapshot{Rows: []settingscatalog.Row{{Key: "global-cap"}}}}
+	if w.webEngineRows(&b); !strings.HasPrefix(b.Settings.Rows[1].LockedReason, "no other engine") {
+		t.Fatalf("the row does not say why: %+v", b.Settings.Rows[1])
+	}
 }
 
 // While the Marshal works on a step the choice waits for its end.
@@ -169,8 +174,7 @@ func TestWebEngineWaitsForTheStep(t *testing.T) {
 	if r := setEngine(t, w, "00112233445566778899aabbccddee04", "codex"); r.Status != "done" || !strings.Contains(r.Text, "Codex takes over when it ends") {
 		t.Fatalf("during a step: %+v", r)
 	}
-	b := w.webBoardFrame()
-	b.Settings.Rows = []settingscatalog.Row{{Key: "global-cap"}}
+	b := vm.Board{Settings: settingscatalog.Snapshot{Rows: []settingscatalog.Row{{Key: "global-cap"}}}}
 	w.webEngineRows(&b)
 	row := b.Settings.Rows[len(b.Settings.Rows)-1]
 	if row.Key != settingscatalog.MarshalEngineKey || row.Effective != "claude" || row.Next != "codex" || !strings.Contains(row.Applies, "step ends") {

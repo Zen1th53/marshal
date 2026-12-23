@@ -156,6 +156,10 @@ func (w *Workspace) webEngineRows(b *vm.Board) {
 		row.Next, row.Applies = queued, "when the Marshal's running step ends"
 	} else if why := w.marshalEngineHeld(); why != "" {
 		row.LockedReason = why
+	} else if installed := w.installedProviders(); installed != nil && !slices.ContainsFunc(app.PlannerProviders(), func(p string) bool {
+		return p != current && installed[p] && !app.AgyCannotPlan(p)
+	}) {
+		row.LockedReason = "no other engine that can be the Marshal is installed"
 	}
 	b.Settings.Rows = append(slices.Clone(b.Settings.Rows), row)
 }
