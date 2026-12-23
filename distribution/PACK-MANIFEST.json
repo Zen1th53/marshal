@@ -19466,8 +19466,8 @@
     },
     {
       "path": "internal/tui/console_functions.go",
-      "sha256": "2dcbdcd3974f63ad67b7bcc2cc058b96524a849ae67b19f0a8a827c27edebfc4",
-      "bytes": 10624
+      "sha256": "c79efb9821f1aa9f25cf8968d3f6bdaa950c61479fb66de8583e9ca0095d8062",
+      "bytes": 10662
     },
     {
       "path": "internal/tui/console_functions_test.go",
