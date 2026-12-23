@@ -341,6 +341,12 @@
     if (parent.moveBefore) parent.moveBefore(panel, before);
     else parent.insertBefore(panel, before);
   }
+  // Elsewhere a move loads an open review again, so there the Console takes the
+  // panel only when its own Architecture view is opened.
+  function takeReview() {
+    var host = consoleArchitecture && consoleArchitecture.reviewHost;
+    if (host && $("ar-review").parentNode !== host && (host.moveBefore || architectureOpen)) moveReview(host, null);
+  }
 
   // The optional views by their place in architectureModules. One that did not
   // load is asked for again after a pause, under a new address: a browser may
@@ -416,6 +422,7 @@
     if (open || logs || tasks || health || settings) closeAutoPreview();
     taskView = tasks;
     architectureOpen = open;
+    if (open) takeReview();
     logsOpen = logs;
     $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health || settings;
   }
@@ -428,7 +435,7 @@
       consoleLogs.dispose();
       consoleLogs = null;
     }
-    moveReview($("s-architecture"), $("ar-open").nextSibling);
+    if ($("ar-review").parentNode === consoleArchitecture.reviewHost) moveReview($("s-architecture"), $("ar-open").nextSibling);
     consoleArchitecture.dispose();
     consoleArchitecture = null;
     architectureOffline = false;
@@ -1702,7 +1709,7 @@
         goConsoleView(current);
       }
       consoleArchitecture = instance;
-      moveReview(instance.reviewHost, null);
+      takeReview();
     }
     nav.hidden = false;
     if (architectureOffline) {
