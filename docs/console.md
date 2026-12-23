@@ -187,7 +187,7 @@ Advanced adds the detailed pages to the Console. It is off by default, and the t
 | **Logs** | Log lines by source and level, with search and **Live tail**. `Enter` opens a line and shows all of its text. | `L` |
 | **Tasks** | Tasks as Waiting, Building, Review and Done, with their details, diff and the actions available now | `t` |
 | **Reviews** | Review verdicts, findings and checks. They stay readable after a task is merged, until the next goal. | **Ctrl+K**, then `Reviews` |
-| **Limits** | Each provider account: plan, what is used, when it resets and where the figure comes from, with **Refresh limits** | **Ctrl+K**, then `Limits` |
+| **Limits** | Each provider account: plan, what is used, when it resets and where the figure comes from, with **Refresh limits** | `l` |
 | **Host** | CPU, memory and temperature over the last two minutes, disk and jobs | `h` |
 | **Settings** | See [below](#settings-in-the-console) | **Ctrl+K**, then `Settings` |
 | **Security** | Marked **soon** and cannot be opened | The same |
@@ -198,7 +198,7 @@ Log times are local times, and secrets are masked. You cannot switch provider ac
 
 On the Web, with Advanced on, **Settings** shows the same settings as the Web Board's Settings page, with the current value, where it came from and when a change applies. Choosing a value applies it at once, with no separate confirmation. Text values have an **Apply** button. A locked setting says why. **Pin this value** keeps a value as yours, so that Marshal does not change it. A value that was changed outside Marshal is marked; set it again to confirm it.
 
-**Backdrop** turns the dotted background on or off, in the terminal too. **All settings** opens the Web Board's full page. Every setting is described in [Configuration](configuration.md#settings-reference).
+**Backdrop** turns the dotted background of the Web Console on or off. **All settings** opens the Web Board's full page. Every setting is described in [Configuration](configuration.md#settings-reference).
 
 ## First use: a missing program
 
