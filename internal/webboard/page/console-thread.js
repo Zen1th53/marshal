@@ -679,9 +679,9 @@ function createConsoleThread() {
     }
 
     const warnings = [];
-    if (snapshot.resync) warnings.push("A part of this conversation is missing, and nothing after it can be shown.");
-    else if (!snapshot.available && !awaitingMode) warnings.push("Conversation unavailable.");
-    if (snapshot.truncated && !snapshot.more) warnings.push("Some content was omitted.");
+    if (snapshot.resync) warnings.push("A part of this conversation is missing, so the rest is not shown. Open it again under Conversations.");
+    else if (!snapshot.available && !awaitingMode) warnings.push("This conversation cannot be shown now. Open it again under Conversations.");
+    if (snapshot.truncated && !snapshot.more) warnings.push("Very long parts are shortened here.");
     if (snapshot.note) warnings.push(snapshot.note);
     label(notice, warnings.join(" "));
 

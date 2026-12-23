@@ -287,6 +287,21 @@ export function createConsoleTasks(root, view, hooks = {}) {
   node(none, "b", "", reviews ? "No reviews yet." : "No tasks yet.");
   node(none, "p", "", reviews ? "When a worker hands in its work, another engine can read it. What it says stands here." :
     "Say in the conversation what you want built. Every piece of work then stands here, with who builds it and what came out.");
+  // Before there are tasks the planning steps that Marshal offers stand here.
+  const begin = node(none, "div", "ct-acts");
+  let beginKey;
+  function beginnings() {
+    const steps = !reviews && hooks.steps?.() || [], key = JSON.stringify(steps.map(s => [s.key, s.label]));
+    if (key === beginKey) return;
+    beginKey = key;
+    begin.replaceChildren();
+    begin.hidden = !steps.length;
+    steps.forEach((s, i) => {
+      const b = node(begin, "button", "cv-act" + (i ? "" : " first"), s.label);
+      b.type = "button";
+      b.onclick = event => { if (!(event?.detail > 1)) s.run(b); };
+    });
+  }
   const rows = new Map();
   let cached, last = false, wish = "";
   let open, generation = 0, destroyed = false;
@@ -615,6 +630,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
     body.hidden = !present.size;
     const quietly = message && present.size;
     none.hidden = !!present.size || !!message;
+    if (!none.hidden) beginnings();
     setText(status, message || "");
     status.className = "ct-status" + (quietly ? " ct-quiet" : "") + (/^Loading/.test(message) ? " ct-loading" : "");
     if (focused && doc.activeElement !== active) {

@@ -560,6 +560,7 @@
   <div id="console-chat" class="console-scroll">
     <div class="console-column">
       <h1 id="console-lead" tabindex="-1">Marshal Console</h1>
+      <p id="console-why" hidden></p>
       <div id="console-planner" class="acts" hidden></div>
       <div id="console-first" hidden></div>
       <div id="console-return" class="return-note" role="status" hidden>
@@ -577,6 +578,7 @@
   <section id="console-feedback" aria-label="Action results and confirmations"></section>
   <div id="console-composer">
     <div id="console-functions"></div>
+    <div id="console-steps" role="group" aria-label="Next steps" hidden></div>
     <div id="console-starts" role="group" aria-label="Ways to begin" hidden></div>
   </div>
   <div id="console-runs"></div>
@@ -586,7 +588,7 @@
     <button type="button" id="console-advanced" role="switch" aria-checked="false" hidden>Advanced</button>
     <button type="button" id="console-look" aria-label="Theme" hidden><span aria-hidden="true"><svg viewBox="0 0 16 16"><path d="M13.500 9.800A5.700 5.700 0 0 1 6.200 2.500a5.700 5.700 0 1 0 7.300 7.300Z"/></svg><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="2.800"/><path d="M8 1.500v1.200M8 13.300v1.200M1.500 8h1.200M13.300 8h1.200M3.400 3.400l.85.85M11.750 11.750l.85.85M12.600 3.400l-.85.85M4.250 11.750l-.85.85"/></svg></span><b>Theme</b></button>
     <button type="button" id="console-open-runs" aria-controls="console-runs" aria-expanded="false" hidden></button>
-    <button type="button" id="console-more" aria-controls="console-menu" aria-expanded="false" aria-label="More">⋯</button>
+    <button type="button" id="console-more" aria-controls="console-menu" aria-expanded="false" aria-label="More"><span aria-hidden="true">⋯</span><b>More</b></button>
     <div id="console-menu" role="group" aria-label="More" hidden>
       <span id="console-project"></span>
       <button type="button" id="console-edit-status" aria-haspopup="dialog" hidden>Status line</button>

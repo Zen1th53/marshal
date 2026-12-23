@@ -311,7 +311,7 @@ test("a filter of the models outlives a new list, and a read-only Board chooses 
   const posts = p.posts.length;
   p.show(model([{id: "big", name: "Big"}, {id: "small", name: "Small"}]), {act: null});
   p.button("Model").fire("click");
-  assert.match(p.dialog.textContent, /This Board is read-only/);
+  assert.match(p.dialog.textContent, /This page can only be read/);
   assert.ok(p.dialog.querySelector(".cp-list-model").children.every(o => o.attrs["aria-disabled"] === "true"));
   p.key("ArrowDown");
   p.key("Enter");
