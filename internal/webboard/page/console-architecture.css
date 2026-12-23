@@ -81,24 +81,30 @@
 }
 
 /* The page keeps the same live review and fullscreen viewport across paints. */
-#console-map #ar-review:not([hidden]):has(iframe) {
-  display:flex; flex-wrap:wrap; align-items:center; gap:8px 12px;
-  background:transparent; padding:0; margin:0 0 16px; border:0; box-shadow:none;
+#console-map > div:has(#ar-review:not([hidden]) iframe) {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center; gap:0 16px;
 }
+#console-map :is(.ca-review,.ca-review > div):has(#ar-review:not([hidden]) iframe),
+#console-map #ar-review:not([hidden]):has(iframe) { display:contents; }
+#console-map > div:has(#ar-review:not([hidden]) iframe) .ca-panel { grid-column:1 / -1; margin-top:16px; }
+/* The frame's own row holds Accept, More and full screen. */
+#console-map #ar-review-full { display:none; }
+#console-map #ar-review .acts:not(:has(> :not([hidden],:empty,#ar-review-full))) { display:none; }
 #console-map #h-review { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
-#console-map #ar-review-note { flex-basis:100%; font:14px/1.45 var(--sans); color:var(--muted); margin:0; }
-#console-map #ar-review-note:empty, #console-map #ar-review-accept-status:empty { display:none; }
-#console-map #ar-review .acts { margin:0; gap:8px; min-width:0; }
-#console-map .ar-review-rules { margin:0 auto 0 0; padding:0 10px; min-width:0; }
-#console-map .ar-review-rules[open] { flex-basis:100%; padding-bottom:10px; }
-#console-map .ar-review-rules summary { min-height:44px; padding:12px 0; font:13px/20px var(--mono); }
+#console-map #ar-review-note { grid-column:1 / -1; font:14px/1.45 var(--sans); color:var(--muted); margin:0; }
+#console-map #ar-review-note:is(:empty,.plain), #console-map #ar-review-accept-status:empty { display:none; }
+#console-map #ar-review .acts { grid-column:2; justify-self:end; margin:-12px 0 0; gap:8px; min-width:0; }
+#console-map .ar-review-rules { grid-column:3; justify-self:end; margin:-12px 0 0; padding:0; min-width:0; border:0; background:none; }
+#console-map .ar-review-rules[open] { grid-column:1 / -1; justify-self:stretch; margin:0 0 8px; }
+#console-map .ar-review-rules summary { min-height:44px; padding:12px 0; color:var(--muted); font:12.5px/20px var(--mono); }
 #console-map #ar-review button {
   background:var(--panel); color:var(--text); border:0;
   min-width:44px; min-height:44px; border-radius:var(--radius-sm); font:13px var(--mono);
 }
+#console-map #ar-review #ar-review-skip { background:none; color:var(--muted); padding:0; font:12.5px/20px var(--mono); }
 #console-map #ar-review button:enabled:hover { color:var(--accent); }
 #console-map #ar-review button.primary:enabled { background:var(--text); color:var(--bg); }
-#console-map .ar-review-viewport:not(.full) { width:100%; min-width:0; margin:0; }
+#console-map .ar-review-viewport:not(.full) { grid-column:1 / -1; width:100%; min-width:0; margin:0; }
 #console-map:not(:has(.ca-grid)) #ar-review-skip { display:none; }
 
 /* Shared Advanced view headings and touch targets. */
