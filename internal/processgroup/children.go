@@ -12,6 +12,7 @@ import (
 	"slices"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 )
 
@@ -183,11 +184,22 @@ func noteStarted(cmd *exec.Cmd) {
 }
 
 // noteEnded forgets a child that was waited for. Tools it left on purpose are
-// not the host's any more, as for every worker that finishes by itself.
+// not the host's any more, as for every worker that finishes by itself. A
+// supervisor that was killed left them without a choice, so they are stopped.
 func noteEnded(cmd *exec.Cmd) {
 	c := followed.Load()
 	if c == nil {
 		return
+	}
+	c.mu.Lock()
+	var orphaned ChildRecord
+	if child := c.list[cmd]; child != nil && child.set != nil && killed(cmd) {
+		orphaned = child.record
+		orphaned.Below = slices.Clone(orphaned.Below)
+	}
+	c.mu.Unlock()
+	if len(orphaned.Below) > 0 {
+		StopLeftovers(context.Background(), []ChildRecord{orphaned})
 	}
 	c.mu.Lock()
 	if child := c.list[cmd]; child != nil {
@@ -196,6 +208,15 @@ func noteEnded(cmd *exec.Cmd) {
 	}
 	c.mu.Unlock()
 	c.flush()
+}
+
+// killed reports whether a signal ended the command's own process.
+func killed(cmd *exec.Cmd) bool {
+	if cmd.ProcessState == nil {
+		return false
+	}
+	status, ok := cmd.ProcessState.Sys().(syscall.WaitStatus)
+	return ok && status.Signaled()
 }
 
 // Leftover is a child of an earlier host that still runs.
