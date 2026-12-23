@@ -507,6 +507,10 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	}
 	switch op {
 	case "pause/continue":
+		// The Web's press has no owner in its context yet, the terminal's has.
+		if owner, err := w.manualOwner(ctx); err == nil {
+			ctx = owner
+		}
 		w.actOnPause(ctx, z)
 	case "pause/wait":
 		if z.until.IsZero() {

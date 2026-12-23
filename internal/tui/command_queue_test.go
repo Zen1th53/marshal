@@ -39,7 +39,7 @@ func queueTestWorkspace(t *testing.T) *Workspace {
 // pumpUntil applies UI events until done reports true.
 func pumpUntil(t *testing.T, w *Workspace, what string, done func() bool) {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(ptyWait(5 * time.Second))
 	// A cancelled command can free the lane off the loop, posting nothing,
 	// so done is polled as well as rechecked after each event.
 	tick := time.NewTicker(10 * time.Millisecond)
@@ -177,8 +177,8 @@ func TestCtrlCClearsCommandQueue(t *testing.T) {
 }
 
 // Ctrl+C unwinds the innermost context first: with text in the composer
-// or the palette open, it clears or closes that and the running command (a
-// Manual build among them) keeps running. Only the next Ctrl+C, with nothing
+// or the palette open, it clears or closes that and the running command
+// keeps running. Only the next Ctrl+C, with nothing
 // left to unwind, stops it, and Activity says so.
 func TestCtrlCClearsInputBeforeStoppingTheCommand(t *testing.T) {
 	w := queueTestWorkspace(t)

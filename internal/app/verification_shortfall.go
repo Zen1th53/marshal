@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -56,7 +57,15 @@ func verificationShortfalls(session verification.Session) []string {
 	for _, ev := range session.Evidence {
 		byID[ev.ID] = ev
 	}
-	var lines []string
+	scopes := make([]string, 0, len(session.Claims))
+	for _, claim := range session.Claims {
+		scopes = append(scopes, strings.TrimSpace(strings.Join(claim.SemanticScope, "; ")))
+	}
+	type point struct {
+		what string
+		why  []string
+	}
+	var points []point
 	for _, claim := range session.Claims {
 		var why []string
 		for _, id := range claim.EvidenceIDs {
@@ -73,9 +82,52 @@ func verificationShortfalls(session verification.Session) []string {
 		if what == "" {
 			what = claim.CriterionID
 		}
-		lines = append(lines, "Not accepted: "+what+" — "+strings.Join(why, "; ")+".")
+		what = refusedCriterion(what, scopes)
+		i := slices.IndexFunc(points, func(p point) bool { return p.what == what })
+		if i < 0 {
+			i = len(points)
+			points = append(points, point{what: what})
+		}
+		for _, reason := range why {
+			if !slices.Contains(points[i].why, reason) {
+				points[i].why = append(points[i].why, reason)
+			}
+		}
+	}
+	var lines []string
+	for _, p := range points {
+		lines = append(lines, "Not accepted: "+p.what+" — "+strings.Join(p.why, "; ")+".")
 	}
 	return lines
+}
+
+// refusedCriterion is the criterion behind what. A fix task's criterion is an
+// earlier refused point with its reason; repeating that whole point would nest
+// one refusal in the next each round.
+func refusedCriterion(what string, scopes []string) string {
+	const refused = "Not accepted: "
+	text := what
+	for strings.HasPrefix(text, refused) {
+		text = strings.TrimPrefix(text, refused)
+	}
+	if text == what {
+		return what
+	}
+	// The run's own criteria say where the criterion ends and the old reason
+	// begins; the longest one wins.
+	best := ""
+	for _, scope := range scopes {
+		if len(scope) > len(best) && strings.HasPrefix(text, scope+" — ") {
+			best = scope
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if rule, _, ok := strings.Cut(text, `" — `); ok && strings.HasPrefix(rule, `the architecture rule "`) {
+		return rule + `"`
+	}
+	return text
 }
 
 func shortfallWhy(ev verification.Evidence) string {

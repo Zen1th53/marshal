@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/testutil/racedetector"
 )
 
 func assertPythonSites(t *testing.T, files map[string]string, file, want string) {
@@ -161,7 +163,7 @@ func TestPythonDeepPackageIndex(t *testing.T) {
 		}
 		runtime.ReadMemStats(&after)
 		used, elapsed := after.TotalAlloc-before.TotalAlloc, time.Since(start)
-		if used > uint64(depth*depth*12) || elapsed > time.Second {
+		if used > uint64(depth*depth*12) || elapsed > time.Second*racedetector.Slowdown {
 			t.Fatalf("depth %d: allocated %d bytes in %s", depth, used, elapsed)
 		}
 		t.Logf("depth %d: allocated %d bytes in %s", depth, used, elapsed)

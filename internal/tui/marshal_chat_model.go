@@ -78,30 +78,6 @@ func argsNameModel(args []string) bool {
 	return false
 }
 
-// withAgyMarshalModel adds --model <Neon> to an agy Marshal chat launch that
-// names no model itself. defaulted is set when no Neon model resolved, so
-// the chat runs agy's own default model.
-func withAgyMarshalModel(ctx context.Context, root string, args []string) (out []string, defaulted bool) {
-	if argsNameModel(args) {
-		return args, false
-	}
-	id := agyMarshalModel(ctx)
-	if id == "" {
-		return args, true
-	}
-	return insertBeforeKickoff("antigravity", root, args, []string{"--model", id}), false
-}
-
-// agyDefaultModelNote is the Activity line for an agy Marshal chat that runs
-// agy's own default model: the pickers and readiness judged agy on the
-// Gemini family, which may not be the family it runs.
-const agyDefaultModelNote = "The agy Marshal runs agy's own default model: agy listed no Gemini 4 Neon model (or could not list its models). The limits Marshal showed for agy are the Gemini family's and may not apply to that model."
-
-// agyDefaultModelSpent is why an agy Marshal chat that would run agy's own
-// default model does not start: the current reading has every family spent,
-// so that model's family is spent too.
-const agyDefaultModelSpent = "agy listed no Gemini 4 Neon model, so the chat would run agy's own default model, and every agy model family is at its limit now. Wait for agy's limit to reset or choose another Marshal (m)"
-
 // agyEveryFamilySpentRefusal is why an agy Marshal chat does not start
 // while the current reading has every agy model family spent.
 const agyEveryFamilySpentRefusal = "The agy Marshal chat did not start because every agy model family is at its limit now. Wait for agy's limit to reset or choose another Marshal."

@@ -312,9 +312,9 @@ func TestProviderVerifyUsesHarnessCommand(t *testing.T) {
 }
 
 func TestProviderRefreshOnlyWhileOpen(t *testing.T) {
-	old := providerRefreshEvery
-	providerRefreshEvery = 20 * time.Millisecond
-	defer func() { providerRefreshEvery = old }()
+	old := providerRefreshEvery.get()
+	providerRefreshEvery.set(20 * time.Millisecond)
+	defer func() { providerRefreshEvery.set(old) }()
 	w, f := providerWorkspace(t)
 	defer w.Close()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -340,7 +340,7 @@ func TestProviderRefreshOnlyWhileOpen(t *testing.T) {
 	}
 
 	// Painting does not read: frames come from the last snapshot.
-	providerRefreshEvery = time.Hour
+	providerRefreshEvery.set(time.Hour)
 	w.runBoardAction(t.Context(), "view.providers")
 	memWaitFor(t, "a read on reopen", func() bool { m, _ := f.calls(); return m == n+1 })
 	th := NewTheme(ThemeNoColor, true, true)

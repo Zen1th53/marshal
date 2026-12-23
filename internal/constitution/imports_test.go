@@ -194,6 +194,7 @@ var ringTable = []ringRow{
 	{path: "integration", ring: ringTestOnly},
 	{path: "testutil/processcheck", ring: ringTestOnly},
 	{path: "testutil/ptyharness", ring: ringTestOnly},
+	{path: "testutil/racedetector", ring: ringTestOnly},
 	{path: "testutil/testgit", ring: ringTestOnly},
 	{path: "testutil/tmuxshim", ring: ringTestOnly},
 

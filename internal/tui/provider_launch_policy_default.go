@@ -16,6 +16,9 @@ func claudeMarshalToolAllowFlags() []string { return nil }
 // as the provider draws it.
 const chatTrustDefaultsToYes = false
 
+// claudeMarshalQuestions adds Claude's question tool to the confined chat.
+const claudeMarshalQuestions = ",AskUserQuestion"
+
 // claudeMarshalConfineFlags keep every Claude Code edit behind the person's
 // own approval: "manual" overrides an acceptEdits, auto or bypass default.
 // Community pre-allows no tool, so a rule that let the Marshal write even its

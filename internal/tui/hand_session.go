@@ -321,6 +321,10 @@ func (s *handSession) refresh(ctx context.Context) {
 	}
 	facts, factsErr := s.ask(ctx, control.ReadFacts{})
 	list, listErr := s.client.SessionOperation(ctx, control.SessionCommand{ProjectID: s.w.runtime.ProjectIdentity(), Operation: control.ListPermissions{}})
+	if err == nil && errors.Is(factsErr, model.ErrUnavailable) && s.closedElsewhere(ctx) {
+		s.w.leaveHandSession(s)
+		return
+	}
 	var tell []control.PermissionRequest
 	shown := s.w.handShown() == s
 	s.mu.Lock()
@@ -352,6 +356,25 @@ func (s *handSession) refresh(ctx context.Context) {
 		s.remember(*learned)
 	}
 	s.w.requestRepaint()
+}
+
+// closedElsewhere reports that the host lists the conversation as closed: the
+// owner ended it in another window. A draft here keeps it on the screen, so that
+// no text is lost.
+func (s *handSession) closedElsewhere(ctx context.Context) bool {
+	s.mu.Lock()
+	had, draft := s.facts != nil, s.view.Text()
+	s.mu.Unlock()
+	if !had || strings.TrimSpace(draft) != "" {
+		return false
+	}
+	reply, err := s.client.SessionOperation(ctx, control.SessionCommand{ProjectID: s.w.runtime.ProjectIdentity(), Operation: control.ListSessions{}})
+	if err != nil || reply.Sessions == nil {
+		return false
+	}
+	return slices.ContainsFunc(reply.Sessions.Sessions, func(e control.SessionEntry) bool {
+		return string(e.Session) == s.id && e.Open != nil && !*e.Open
+	})
 }
 
 // firstAskLocked follows a change of the request that waits first.

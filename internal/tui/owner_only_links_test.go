@@ -2,7 +2,6 @@ package tui
 
 import (
 	"context"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -32,15 +31,6 @@ func TestMarshalChatIsDeniedTheOwnersLinksAndPane(t *testing.T) {
 	codex := codexMarshalConfineFlags()
 	if fs := codex[len(codex)-1]; !strings.Contains(fs, `".marshal/architecture"="none"`) {
 		t.Errorf("Codex profile leaves the architecture readable: %s", fs)
-	}
-
-	root := t.TempDir()
-	agy := antigravityMarshalStateDeny(antigravityRootPaths(root))
-	state := filepath.ToSlash(filepath.Join(antigravityRootPaths(root)[0], ".marshal"))
-	for _, want := range []string{"read_file(" + state + "/architecture/)", "write_file(" + state + "/architecture/)", "command(tmux)"} {
-		if !slices.Contains(agy, want) {
-			t.Errorf("agy deny rules lack %q: %q", want, agy)
-		}
 	}
 }
 

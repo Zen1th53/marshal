@@ -12,7 +12,7 @@ func TestFirstUseManagers(t *testing.T) {
 		uid       int
 		path, git string
 	}{
-		{"darwin", 501, "brew apt-get xcode-select", "brew install git"},
+		{"darwin", 501, "brew apt-get xcode-select", "xcode-select --install"},
 		{"darwin", 501, "xcode-select", "xcode-select --install"},
 		{"darwin", 501, "apt sudo", ""},
 		{"linux", 0, "brew pacman apt-get apt dnf zypper", "pacman -S --needed --noconfirm git"},

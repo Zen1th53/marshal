@@ -63,6 +63,10 @@ type hostView struct {
 	Faults   hostedFaults
 	Checks   map[string]app.ProviderCheck `json:",omitempty"`
 
+	// NextAfter is the closed run that the owner's next goal took over from.
+	NextAfter string `json:",omitempty"`
+	NextAt    time.Time
+
 	Notes []hostedNote `json:",omitempty"`
 }
 
@@ -137,7 +141,7 @@ func (w *Workspace) startHostView(ctx context.Context) {
 // because this read may wait for the planner.
 func (w *Workspace) followHostArchitecture(ctx context.Context) {
 	var changes boardChanges
-	tick := time.NewTicker(archRefreshEvery)
+	tick := time.NewTicker(archRefreshEvery.get())
 	defer tick.Stop()
 	for {
 		w.gates.mu.Lock()
@@ -241,6 +245,9 @@ func (w *Workspace) hostViewNow() hostView {
 	}
 	v.Cards = w.sharedOwnerCards()
 	v.Faults = w.faultsToCarry()
+	if mark := w.nextGoalMark(); mark != nil {
+		v.NextAfter, v.NextAt = mark.afterRun, mark.at
+	}
 	v.Checks = w.checksToCarry()
 	if card := w.currentReq(); card != nil {
 		v.ReqEdits = card.edits
@@ -373,12 +380,15 @@ func (w *Workspace) followHostView(client control.Client) {
 		for n := 0; ; n++ {
 			was := gone
 			gone = w.attached.gone()
-			if changes.changed(ctx, w.store) || gone != was {
+			changed := changes.changed(ctx, w.store) || gone != was
+			if changed {
 				_ = w.refreshState(ctx, false)
 				w.readHostView(ctx, client)
 			}
-			if n%5 == 0 {
+			// What changed may be a new request, whose card must not wait.
+			if changed || n%5 == 0 {
 				w.readHostPermissions(ctx)
+				w.followPlannerChoice()
 			}
 			select {
 			case <-ctx.Done():
@@ -407,6 +417,11 @@ func (w *Workspace) readHostView(ctx context.Context, client control.Client) {
 	w.readHostQuestion()
 	w.readHostRequirements(v.ReqEdits)
 	w.readHostStage(v)
+	if v.NextAfter != "" {
+		if mark := w.nextGoalMark(); mark == nil || mark.afterRun != v.NextAfter {
+			w.nextGoal.Store(&nextGoalMark{at: v.NextAt, afterRun: v.NextAfter})
+		}
+	}
 	w.readHostRun(ctx, client, v)
 	w.refreshArch(ctx) // also reads what waits for the owner
 	w.showHostNotes(v)

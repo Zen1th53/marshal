@@ -15,8 +15,10 @@ import (
 
 func TestNativeNormalCompletionTerminatesDescendants(t *testing.T) {
 	task, tree := newTask(t)
-	processcheck.Completion(t, func(script string) error {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	// A worker's environment leaves GORACE out, so with the race detector its
+	// supervisor sleeps a second when it ends.
+	processcheck.CompletionWithin(t, 5*time.Second, func(script string) error {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
 		n := Native{Provider: "test", Binary: "/bin/sh", Args: func(Request) []string { return []string{"-c", script} }, Parse: parseNone}
 		req, err := n.prepare(ctx, Request{Task: task, Worktree: tree, Brief: "test"})

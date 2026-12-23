@@ -37,6 +37,9 @@ const (
 
 type commandSourceKey struct{}
 
+// commandTurnKey is the place of a command among those given to the Board.
+type commandTurnKey struct{}
+
 // stampCommandSource marks ctx with where the command comes from, unless it
 // already says: a line typed in the Marshal chat, a Web Board action, or the
 // Board itself.

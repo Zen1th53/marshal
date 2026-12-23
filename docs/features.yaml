@@ -3314,7 +3314,7 @@ features:
         anchor: '"manual/build": "Build " + task + buildWorker'
         kind: control
       - routeOrCommand: "#work"
-        anchor: 'if (c.op === "manual/merge" && c.warning)'
+        anchor: 'return c.warning ? label + " · " + c.warning : label;'
         kind: control
     tui:
       - routeOrCommand: Home with a task ready to merge
@@ -3355,7 +3355,7 @@ features:
         anchor: 'The worker brief lists any conflicted files, and hand-in stages resolved files.'
         kind: control
       - routeOrCommand: "#work"
-        anchor: '"Build " + c.taskId + " from scratch"'
+        anchor: 'if (c.op === "manual/build.from-scratch") return "Build" + name + " from scratch";'
         kind: control
     tui:
       - routeOrCommand: /marshal build <task>
@@ -4370,7 +4370,7 @@ features:
 
   - id: marshal-model
     status: unknown
-    name: Marshal chat provider and model selection (/marshal model, m picker; chosen automatically at first start, claude opus then codex gpt-6.2-sol, and not shown on the first-run screen)
+    name: Marshal chat provider and model selection (/marshal model, m picker; asked in the Console at first start when several engines are ready, taken and named when only one is)
     editions: [default, governed]
     sources:
       - internal/tui/commands_marshal.go

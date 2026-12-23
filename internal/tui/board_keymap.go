@@ -106,6 +106,7 @@ var boardKeymap = []boardKey{
 
 	{Group: "VIEWS", What: "Verification results", View: "Verify", Class: KeyOpen, ID: "view.verify", When: func(w *Workspace) bool { return w.boardVisible() && w.hasRun() && w.verifySrc() != nil }, Why: runViewOff("Verify", "Verification results are unavailable.")},
 	{Group: "VIEWS", What: "Security and permission details", View: "Security", Class: KeyOpen, ID: "view.security", When: func(w *Workspace) bool { return w.boardVisible() && w.hasRun() && w.securitySrc() != nil }, Why: runViewOff("Security", "Security details are unavailable.")},
+	{Group: "VIEWS", What: "Return to the Console", Command: "/view console", Class: KeyOpen, ID: "view.console", When: func(w *Workspace) bool { return w.palette != nil && w.palette.consoleStatus == nil }, Why: reason("The Console is already open.")},
 	{Group: "VIEWS", What: "Open the classic transcript", Command: "/view classic", Class: KeyOpen, ID: "view.classic"},
 	{Group: "VIEWS", What: "Return from the classic transcript to the Board", Command: "/view board", Class: KeyOpen, ID: "view.from-classic", When: func(w *Workspace) bool { return !w.boardVisible() }, Why: reason("The Board is already open.")},
 
@@ -340,7 +341,7 @@ func (w *Workspace) manualStepRows(p *MarshalPanel, prefix string) []PaletteActi
 		checked = checked && p.manualMerges[task.PlanTaskID].Attempt != 0
 		switch run.State {
 		case marshal.Drafting:
-			if marshal.ManualSafeguardsOptional && !run.Process05Bound && task.State == marshal.Queued && len(task.DependsOn) == 0 {
+			if marshal.ManualSafeguardsOptional && !p.needsContract && !run.Process05Bound && task.State == marshal.Queued && len(task.DependsOn) == 0 {
 				add("build", task)
 			}
 		case marshal.Approved, marshal.Dispatching, marshal.Reviewing, marshal.Merging:
