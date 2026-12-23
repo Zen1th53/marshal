@@ -20166,8 +20166,8 @@
     },
     {
       "path": "internal/tui/decision_chat_test.go",
-      "sha256": "8b5cf31d01f05c2674b49054f78bc80b913912d68e26dc8dd7d507eb3df31d79",
-      "bytes": 3449
+      "sha256": "8136e080a218084bf20f1321a42604ab8f8d55b7325dfd1b56053baa9a119c81",
+      "bytes": 3848
     },
     {
       "path": "internal/tui/decision_link_wrap_test.go",
