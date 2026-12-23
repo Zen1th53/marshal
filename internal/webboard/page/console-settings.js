@@ -773,9 +773,12 @@ export function mountConsoleSettings(root, host) {
     const lines = add(past, "ul", null, "cs-past");
     const today = new Date().toDateString();
     for (const c of list) {
+      // A model and its thinking level are one row here and two in the record.
+      const part = /^(marshal|.+-worker)-(model|effort)$/.exec(c.key), pair = part && itemOf(part[1] + "-choice");
       const item = itemOf(c.key), at = new Date(c.at), line = add(lines, "li");
-      const say = value => !hasValue(value) ? "nothing" : item && steps[c.key] ? numberWord(c.key, value, item.row) : item ? shown(item, value) : nameOf(value) || value;
-      add(line, "b", item?.label || host.settingMeta?.({key: c.key})?.label || c.key);
+      const say = value => part ? (!hasValue(value) || ["default", "none"].includes(value) ? half(value) : part[2] === "model" ? modelName(value) : levelWord(value)) :
+        !hasValue(value) ? "nothing" : item && steps[c.key] ? numberWord(c.key, value, item.row) : item ? shown(item, value) : nameOf(value) || value;
+      add(line, "b", pair && pair.label + (part[2] === "effort" ? ", thinking" : "") || item?.label || host.settingMeta?.({key: c.key})?.label || c.key);
       add(line, "span", say(c.old) + " → " + say(c.new));
       add(line, "small", [c.actor === "owner" ? "you" : c.actor === "marshal" ? "Marshal" : c.actor, isNaN(at) ? "" :
         (at.toDateString() === today ? "" : at.toLocaleDateString("en", {month: "short", day: "numeric"}) + ", ") + at.toTimeString().slice(0, 5)].filter(Boolean).join(" · "));
