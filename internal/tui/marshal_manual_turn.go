@@ -140,6 +140,11 @@ type manualTurn struct {
 	// edition): the merge accepts and delivers it.
 	built        bool
 	mergeWarning string
+	// returned says, on a build step, that the owner sent the hand-in back
+	// and what he asked for.
+	returned string
+	// notDelivered says, on the close step, why the last delivery stopped.
+	notDelivered string
 	// otherOpen marks a run with another task still unmerged: merging this
 	// one lands on the run's integration branch, not yet the owner's.
 	otherOpen bool
@@ -167,7 +172,11 @@ func (t *manualTurn) ask() string {
 		line += t.checkSuffix()
 	}
 	if ready && t.step == "merge" && t.task != "" {
-		line += " · say “merge " + t.task + "” in chat"
+		if marshal.ManualSafeguardsOptional {
+			line += " · say “merge " + t.task + "” in chat"
+		} else {
+			line += " · type /marshal merge " + t.task
+		}
 	}
 	return line
 }
@@ -193,6 +202,8 @@ func (t *manualTurn) askBase() string {
 		return t.task + " build did not start: " + t.refused
 	case t.step == "build" && t.cut:
 		return t.cutOff.Ask(t.task)
+	case t.step == "build" && t.returned != "":
+		return t.returned + " Build it again"
 	case t.step == "build":
 		return t.task + " is ready to build"
 	case t.step == "review":
@@ -212,6 +223,9 @@ func (t *manualTurn) askBase() string {
 		return t.task + " is accepted: merge it"
 	case t.step == "check":
 		return "every task is merged: run the final check"
+	}
+	if t.notDelivered != "" {
+		return "every task is merged, but not on your branch yet: " + t.notDelivered
 	}
 	return "every task is merged: close the run to deliver it"
 }
@@ -260,7 +274,7 @@ func (t *manualTurn) waiting() string {
 	if t.step == "build" && t.cut {
 		return t.cutOff.Label()
 	}
-	if t.step == "merge" && t.mergeWarning != "" {
+	if t.step == "merge" && t.mergeWarning != "" || t.step == "build" && t.returned != "" {
 		return t.ask()
 	}
 	if t.step == "merge" && marshal.ManualSafeguardsOptional {
@@ -373,7 +387,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 			}
 			option := v.manualMerges[t.PlanTaskID]
 			if want.states == nil {
-				if option.Attempt == 0 || pausedMerge && t.PlanTaskID != run.Pause.TaskID {
+				if option.Attempt == 0 || option.OwnerReturned && !pausedMerge || pausedMerge && t.PlanTaskID != run.Pause.TaskID {
 					continue
 				}
 			} else if pausedMerge || !slices.Contains(want.states, t.State) || want.step == "build" && !ready(i, t) {
@@ -384,7 +398,12 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 				open = open || o.PlanTaskID != t.PlanTaskID && o.State != marshal.Merged && o.State != marshal.Cancelled
 			}
 			turn = &manualTurn{runID: runID, task: t.PlanTaskID, step: want.step, afterPause: pausedMerge,
-				built: t.State == marshal.HandedIn && want.step == "merge", otherOpen: open, mergeWarning: option.Warning}
+				built: t.State == marshal.HandedIn && want.step == "merge", otherOpen: open}
+			if option.OwnerReturned && want.step == "build" {
+				turn.returned = option.Warning
+			} else {
+				turn.mergeWarning = option.Warning
+			}
 			break
 		}
 		if turn != nil {
@@ -397,7 +416,7 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 				return nil
 			}
 		}
-		turn = &manualTurn{runID: runID, step: "close"}
+		turn = &manualTurn{runID: runID, step: "close", notDelivered: v.deliveryStop}
 		if !marshal.ManualSafeguardsOptional && run.ManualVerificationCommit == "" {
 			turn.step = "check"
 		}
@@ -788,7 +807,7 @@ func manualTaskWaitReason(in flowIn, t boardmodel.TaskRow, deps []string, state 
 	if in.v.board.ManualReviewing[t.ID] {
 		return nil
 	}
-	if option := in.v.manualMerges[t.ID]; option.Attempt != 0 {
+	if option := in.v.manualMerges[t.ID]; option.Offered() {
 		turn := manualTurn{task: t.ID, step: "merge", mergeWarning: option.Warning}
 		for _, rt := range in.run.Tasks {
 			if rt.PlanTaskID == t.ID {

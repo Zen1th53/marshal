@@ -77,8 +77,14 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		}
 		if cut := marshal.InterruptedBuild(t, attempts); cut != nil {
 			rep.Interrupted = "The build was interrupted: build it again."
+			if cut.Outcome == marshal.ManualStopped {
+				rep.Interrupted = "The owner stopped the build. It is built again when the owner says so."
+			}
 			if t.State == marshal.Dispatched {
 				rep.Interrupted = "The build was interrupted; Marshal cannot tell whether its worker ended."
+			}
+			if reply, finished := cut.KeptReply(); finished {
+				rep.Interrupted += " Its worker had finished before Marshal ended; its last reply, not checked: " + manualBuildText(firstNonEmpty(reply, "none"), 500)
 			}
 			if kept := cut.KeptCheckout(); kept != "" {
 				rep.Interrupted += " Its files are kept in " + r.fromProjectRoot(kept) + "."

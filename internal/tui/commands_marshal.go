@@ -444,6 +444,12 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 				return "", fmt.Errorf("usage: /marshal %s", strings.ToLower(args[0]))
 			}
 			return h.controlWork(ctx, strings.EqualFold(args[0], "resume"), nil)
+		case "continue":
+			// Alone it is Continue, never a goal of one word. With more words
+			// it stays the owner's sentence.
+			if len(args) == 1 {
+				return h.controlWork(ctx, true, nil)
+			}
 		}
 	}
 	// A displayed owner gate already identifies the pending revision.
@@ -1173,6 +1179,9 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	runID := m.runID
 	m.mu.Unlock()
 	answer := "The Marshal is now " + name + "."
+	if !replace && app.AgyCannotPlan(provider) {
+		answer += " " + providerspec.AgyNotGovernedMarshal
+	}
 
 	// An open run keeps the service wired with the old Marshal until it is
 	// rebuilt: re-wire it from the new provider, the way a TUI restart does.
@@ -1611,6 +1620,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 	if service != nil {
 		p.manualReviews = readManualReviewOutcomes(context.Background(), service.Store, p)
 		p.manualMerges = readManualMergeOptions(context.Background(), service.Store, p)
+		p.deliveryStop = w.readDeliveryStop(context.Background(), p)
 		w.noteRunWaits(service, runID, p)
 		// The feed reads only decisions it has not seen; the rest come
 		// from its cache, so a publish per run step stays one indexed query.
@@ -2444,6 +2454,12 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 			}
 			if entry.Category == app.TaskNoticeCategory && entry.Transition == app.TaskNoticeReviewReturned {
 				// Both Boards read this notice from the durable return decision.
+				return nil
+			}
+			if app.SavedResultNotice(entry) {
+				// The owner reads the worker's last words here, so the line is
+				// neither cut nor folded into the count of waiting notices.
+				w.RecordActivity(chattransport.OneLine(strings.TrimSpace(rendered), 700))
 				return nil
 			}
 			activity(entry, rendered)

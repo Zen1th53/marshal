@@ -175,12 +175,15 @@ func (w *Workspace) consoleFocusKey(ctx context.Context, event KeyEvent) bool {
 	return false
 }
 
-// Give the first character to the existing editor before the bare Board
-// typing guard. Leave an empty prompt free for global chords and overlays.
-func (w *Workspace) beginConsoleInput(event KeyEvent) {
+// beginConsoleInput gives the first character of an empty line to its editor
+// before the bare Board typing guard. An empty prompt stays free for global
+// chords and overlays. With a conversation open the text belongs to the chat's
+// own input, which has the lists for @ and ?; without one, ? shows the keys.
+// It reports whether the key was used here.
+func (w *Workspace) beginConsoleInput(ctx context.Context, event KeyEvent) bool {
 	c := w.homeConsoleStatus()
 	if c == nil || c.focus == nil || c.focus.keys || event.settled {
-		return
+		return false
 	}
 	// The first letter of a message closes an open answer and is still typed.
 	// The answer keeps its own keys.
@@ -191,12 +194,24 @@ func (w *Workspace) beginConsoleInput(event KeyEvent) {
 	if (event.Type == KeyPaste || event.Type == KeyRune) && w.openingAnimating() && !w.answerWaitsForOwner() {
 		w.endOpening()
 	}
-	if !w.consoleAttentionFree() {
-		return
+	text := event.Type == KeyPaste || event.Type == KeyRune && event.Rune != '/'
+	if text && w.composer.Text() == "" && !w.composer.IsSearchMode() && w.consoleInputFree() &&
+		w.nativeChatShown() && w.homeThread() != nil {
+		w.say.open.Store(false)
+		w.focusNativeChat(true)
+		return w.handleDockedChatKey(ctx, event)
 	}
-	if event.Type == KeyPaste || event.Type == KeyEnter || event.Type == KeyRune && event.Rune != '/' {
+	if !w.consoleAttentionFree() {
+		return false
+	}
+	if isRune(event, '?') && !event.Burst {
+		w.openBoardHelp()
+		return true
+	}
+	if text || event.Type == KeyEnter {
 		w.openSay()
 	}
+	return false
 }
 
 // Only replace the split on Console Home when the conversation has a history to
