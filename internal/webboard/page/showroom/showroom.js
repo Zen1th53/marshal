@@ -547,6 +547,12 @@
     }
     case "/api/details": return scene.details ? soon({...scene.details, scope: at.searchParams.get("run") || scene.details.scope}) : refused("No run is open.");
     case "/api/details/page": {
+      // The switch in this panel also holds for a diff that is opened.
+      if (answers) {
+        const how = answers;
+        answers = answering.value = "";
+        return how === "changed" ? soon({status: "stale", text: ""}, 409, 200) : how === "expired" ? (lose("expired"), soon({}, 401, 200)) : refused("Nothing was kept.");
+      }
       const page = at.searchParams.get("id") || "", other = page.startsWith("synthetic-source-") && changes[page.slice(17)];
       if (other) return soon(other, 200, 120);
       const kept = scene.diffs || [...scenes.values()].find(s => s.diffs)?.diffs || {}, text = Object.values(kept)[0];
