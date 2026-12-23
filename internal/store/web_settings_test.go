@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
@@ -170,10 +171,14 @@ func TestWebConsoleQueuedRefusalFence(t *testing.T) {
 func TestWebSettingSafeRefusalReplay(t *testing.T) {
 	for _, tc := range []struct{ name, key, value, code, want string }{
 		{"private value", "review-provider", "/private/example/token", "invalid_value", "The setting value is invalid. Check the value and try again."},
+		{"outside program", "worker-allow-commands", "brew", "not_allowed", "worker-allow-commands cannot use brew. Marshal never installs programs; run that command yourself."},
 		{"audit failure", "rework-limit", "5", "writer_refused", "The Board could not apply this change; refresh and preview again."},
 		{"legacy", "rework-limit", "5", "stale_or_locked", "The change was not saved, and its record does not say why. Refresh and try again."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "outside program" && !marshal.ManualSafeguardsOptional {
+				t.Skip("the governed edition does not have this setting")
+			}
 			ctx := t.Context()
 			st := openTestStore(t)
 			marshalTestProject(t, st)

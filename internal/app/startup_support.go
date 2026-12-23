@@ -1,5 +1,14 @@
 package app
 
+import (
+	"context"
+	"os/exec"
+	"runtime"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
+)
+
 // This file exposes, for Process 01 startup assessment, the same enforcement
 // facts the runtime uses when it decides whether work may execute.
 //
@@ -30,4 +39,15 @@ func SandboxEnforcementAvailable() bool {
 func EgressEnforcementAvailable() bool {
 	var runtime *Runtime
 	return runtime.egressEnforcementAvailable()
+}
+
+// SeatbeltAvailable exercises the same credential boundary used by the
+// planner. Each real launch still applies its own profile and checks.
+func SeatbeltAvailable() bool {
+	if !workerlaunch.OSConfinement || runtime.GOOS != "darwin" {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	return workerlaunch.Run(exec.CommandContext(ctx, "/usr/bin/true")) == nil
 }
