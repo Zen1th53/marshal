@@ -73,7 +73,9 @@ func endTurn(w *Workspace, tr *fakeChatTransport) {
 
 // Every sender, stopped by a crash while its message waits, before it is
 // written and after it is written: the next start never sends it again, and
-// the owner can still read what was not confirmed.
+// the owner can still read what was not confirmed. Only an answer that still
+// waited was certainly not sent: the next Marshal gets it once, with its
+// question.
 func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 	const text = "keep the current goal"
 	senders := map[string]struct {
@@ -124,9 +126,27 @@ func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 				if card := next.recoverOpenAsk(); card != nil {
 					next.answerAskBound(t.Context(), askAnswerBinding{Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision, Actor: "owner:tui"})
 				}
+				var passedOn []string
+				if name == "answer" && stage == "waiting" {
+					passedOn = []string{`Before Marshal was started again, the owner was asked "What now?" and answered "` + text + `".`}
+					chatWaitFor(t, "the waiting answer to reach the next Marshal", func() bool {
+						return len(again.sentTurns()) > 0 && next.currentAsk() == nil
+					})
+					// A further start has nothing left to send.
+					third := NewWorkspace(runtime.Store(), w.projectID, "SESSION-third-start")
+					third.workDir = root
+					defer third.Close()
+					later := newFakeChatTransport()
+					attachDurable(t, third, root, later)
+					defer func() {
+						if got := later.sentTurns(); len(got) != 0 {
+							t.Errorf("a further start sent %q", got)
+						}
+					}()
+				}
 				time.Sleep(3 * sayPoll)
-				if got := again.sentTurns(); len(got) != 0 {
-					t.Fatalf("sent again after the crash: %q", got)
+				if got := again.sentTurns(); !slices.Equal(got, passedOn) {
+					t.Fatalf("sent after the crash: %q, want %q", got, passedOn)
 				}
 				want := 0
 				if stage == "after the write" {

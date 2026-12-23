@@ -1085,6 +1085,9 @@ func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, mode modeMark, rep
 			case <-tick.C:
 			}
 			tr := w.chatNow()
+			if _, attached := tr.(*clientChat); attached {
+				return // the host has the same answer and sends it
+			}
 			if w.chatBinding.modeChanging() || w.marshalAnswering(tr) {
 				continue
 			}
