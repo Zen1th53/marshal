@@ -182,7 +182,8 @@ const contrast = (selector, property) => {
 };
 
 const box = selector => { const b = document.querySelector(selector)?.getBoundingClientRect(); return b && {left: b.left, right: b.right, top: b.top, bottom: b.bottom}; };
-const ready = () => until('the composer', () => document.querySelector('#console-composer .cc-input')?.checkVisibility() && document.querySelector('#console-status .cs-item'));
+const ready = () => until('the composer', () => document.querySelector('#console-composer .cc-input')?.checkVisibility() && document.querySelector('#console-status .cs-item')
+  && document.querySelector('#console-composer .console-delivery')?.checkVisibility());
 
 async function openEditor() {
   await ready();
