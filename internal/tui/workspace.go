@@ -277,6 +277,7 @@ type Workspace struct {
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes              boardNotes
+	chatFeed           chatFeedWriter
 	credentialActivity atomic.Pointer[credentialActivitySnapshot]
 	// gates is the owner gates the Board's inbox shows (board_gates.go);
 	// gateContractSource replaces the store's pending contract in tests.
