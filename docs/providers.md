@@ -220,7 +220,7 @@ order to the Marshal.
 - Codex sends a summary of its thinking only when your own Codex settings ask for one.
 - `/claude new --add-dir <folder>` lets the provider work in one more folder. Repeat it for others. The provider's own settings still decide what it may do there.
 - `/search on` or `off`, `/codex sandbox read-only` or `workspace-write` and `/codex approval on-request` or `never` open a new Codex conversation with that setting.
-- `/claude resume <id>` and `/claude continue` go on with an earlier one.
+- `/claude resume <id>` and `/claude continue` go on with an earlier one; `/claude fork <id>` opens a copy of it.
 - `/claude mcp`, `/codex features` and the provider's other programs run in this terminal, and the Board comes back when they end. So does `/claude login`. From a shell, `marshal claude login` (or `codex`, `agy`, `opencode`) signs in without the Board.
 
 A project's own `.codex/config.toml` cannot change the sandbox of a Codex

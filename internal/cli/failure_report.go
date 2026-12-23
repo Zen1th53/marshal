@@ -124,6 +124,14 @@ func (c *command) crashNotices(ctx context.Context) {
 	}
 }
 
+// importCrashes records what the runtime wrote when a Marshal crashed, so that
+// the question about crash reports finds it.
+func importCrashes() {
+	if ring, err := bugRing(); err == nil {
+		_, _ = ring.ImportCrashes()
+	}
+}
+
 func (c *command) crashReportOptOut() bool {
 	sender := c.crashSender()
 	return sender == nil || !sender.Enabled() || sender.Consent() == settingscatalog.CrashReportsNever

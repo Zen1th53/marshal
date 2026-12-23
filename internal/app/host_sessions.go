@@ -723,6 +723,7 @@ type HostMessage struct {
 type HostAsk struct {
 	Decision hostlog.Decision
 	Seen     chattransport.Observation
+	onCard   bool // the owner answers it on a question card
 }
 
 // HostAnswer is the owner's answer to a HostAsk. ID is Decision.ID, which stands
@@ -800,6 +801,7 @@ type HostSession struct {
 	diff         *sessionDiff
 	facts        chattransport.FactsView
 	asks         map[string]HostAsk
+	question     *providerQuestion
 	pictures     map[string][]string // by the ID of the message in the queue
 	followers    map[*hostFollower]struct{}
 	ended        bool
@@ -994,6 +996,13 @@ func (c *HostSession) Send(ctx context.Context, m HostMessage) (hostlog.QueuedMe
 	saved, err := c.queue.Add(ctx, OutboxMessage{ID: m.ID, Text: m.Text, Notice: m.Notice})
 	if err != nil {
 		return saved, fullHelp(err)
+	}
+	if !m.Notice && c.dropQuestion(func(q *providerQuestion) bool { return q.decision == "" }) != nil && c.State().Turn != "" {
+		// The turn waits for this answer. One that it does not take waits its
+		// turn like any other message.
+		if now, err := c.SendNow(ctx, saved.ID, saved.Revision); err == nil {
+			saved = now
+		}
 	}
 	c.want(!m.Notice)
 	c.publish()
@@ -1491,6 +1500,9 @@ func (c *HostSession) see(seen chattransport.Observation) {
 	if seen.Event == nil {
 		return
 	}
+	if len(seen.Questions) > 0 {
+		c.asked(seen, "")
+	}
 	switch seen.Event.Kind {
 	case chattransport.EventFacts:
 		c.learnTitle()
@@ -1617,6 +1629,7 @@ func (c *HostSession) finishTurn(seen chattransport.Observation) {
 	if !mine {
 		return
 	}
+	c.questionTurnEnded(turn, seen.Event.IsError)
 	c.withdraw(func(o chattransport.Observation) bool { return string(o.Turn) == turn })
 	c.dropPictures()
 }
@@ -1665,6 +1678,7 @@ func (c *HostSession) dropPictures() {
 func (c *HostSession) processEnded(generation uint64, why string) {
 	settled := c.save(func(ctx context.Context) error { return c.outbox.Ended(ctx, generation) })
 	settled = c.interruptTurn(generation, "") && settled
+	c.dropQuestion(func(q *providerQuestion) bool { return !q.turnOver })
 	c.mu.Lock()
 	refused := c.unproven == generation && generation != 0 && !c.closing.Load() && c.ctx.Err() == nil
 	for id, ask := range c.asks {
@@ -1714,6 +1728,14 @@ func (c *HostSession) ask(seen chattransport.Observation) {
 	c.mu.Lock()
 	c.asks[decision.ID] = HostAsk{Decision: decision, Seen: seen}
 	c.mu.Unlock()
+	if len(seen.Questions) > 0 && c.asked(seen, decision.ID) {
+		c.mu.Lock()
+		if ask, waits := c.asks[decision.ID]; waits && c.question != nil && c.question.decision == decision.ID {
+			ask.onCard = true
+			c.asks[decision.ID] = ask
+		}
+		c.mu.Unlock()
+	}
 	c.publish()
 }
 
@@ -1728,6 +1750,7 @@ func (c *HostSession) withdraw(over func(chattransport.Observation) bool) {
 		}
 	}
 	c.mu.Unlock()
+	c.dropQuestion(func(q *providerQuestion) bool { return slices.Contains(ids, q.decision) })
 	for _, id := range ids {
 		c.save(func(ctx context.Context) error {
 			_, err := c.sessions.Decisions().Withdraw(ctx, id)

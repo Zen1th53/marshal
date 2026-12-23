@@ -59,6 +59,8 @@ type boardVisual struct {
 	// typing, an armed retry, or the last command's answer until the next
 	// key.
 	status string
+	// covered says that a box lies over the card, so that its keys do not act.
+	covered bool
 	// pauseConfirm gives the paused card the footer’s Enter hint.
 	pauseConfirm bool
 	// statusInput marks the status as the line being typed (its cursor is

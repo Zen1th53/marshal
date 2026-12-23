@@ -355,7 +355,7 @@ the latest return for each task in the current or last run.
 
 ### When a check did not run
 
-Marshal reads from what a check prints whether it ran. A skip line, a count of skipped tests or "no tests" makes it a check that was not run, not a pass. It cannot see a skip that says nothing: a script that skips its work, prints nothing and ends with 0 counts as passed. Let your check scripts fail, or say that they skipped.
+Marshal reads from what a check prints whether it ran. A skip line, a count of skipped tests or "no tests" makes it a check that was not run, not a pass. It cannot see a skip that says nothing: a check script file that skips its work, prints nothing and ends with 0 counts as passed. Let your check scripts fail, or say that they skipped.
 
 ### When a merge is refused
 

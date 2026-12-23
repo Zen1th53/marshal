@@ -3,6 +3,7 @@ package bugreport
 import (
 	"errors"
 	"runtime"
+	"slices"
 	"strings"
 )
 
@@ -147,7 +148,39 @@ func ParseCrashes(text string) []Crash {
 		}
 		crashes = append(crashes, Crash{ErrorClass: class, Stack: StackFromTrace(strings.Join(block, "\n"))})
 	}
+	if len(crashes) == 0 {
+		if crash, ok := crashWithoutHeader(lines); ok {
+			return []Crash{crash}
+		}
+	}
 	return crashes
+}
+
+// crashWithoutHeader is a fatal error of the Go runtime in a crash file. Go
+// writes "fatal error: ..." before it begins to copy its output to that file,
+// so the file starts with the stacks and the reason is not in it. A dump that
+// somebody asked for with a signal starts with the name of the signal.
+func crashWithoutHeader(lines []string) (Crash, bool) {
+	first := slices.IndexFunc(lines, func(line string) bool { return strings.TrimSpace(line) != "" })
+	if first < 0 || lines[first] != "runtime stack:" && !strings.HasPrefix(lines[first], "goroutine ") {
+		return Crash{}, false
+	}
+	at := slices.IndexFunc(lines, func(line string) bool { return strings.HasPrefix(line, "goroutine ") })
+	if at < 0 {
+		return Crash{ErrorClass: "fatal.other", Stack: []string{}}, true
+	}
+	block := lines[at+1:]
+	if end := slices.IndexFunc(block, func(line string) bool { return strings.TrimSpace(line) == "" }); end >= 0 {
+		block = block[:end]
+	}
+	crash := Crash{ErrorClass: "fatal.other", Stack: []string{}}
+	if strings.Contains(lines[at], "[running") { // else it is not the one that failed
+		crash.Stack = StackFromTrace(strings.Join(block, "\n"))
+	}
+	if slices.ContainsFunc(block, func(line string) bool { return strings.HasPrefix(line, "internal/runtime/maps.fatal(") }) {
+		crash.ErrorClass = "fatal.concurrent_map"
+	}
+	return crash, true
 }
 
 // StackFromTrace returns the Marshal function names of one goroutine's
