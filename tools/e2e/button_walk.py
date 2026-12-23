@@ -146,7 +146,7 @@ class ButtonWalk(host_walk.Walk):
     def walk_home(self):
         key = self.window.key
         for name, press, pattern in (
-                ("s", "s", SAY), ("slash", "/", r"/\w+"), ("ctrl-k", "C-k", PALETTE), ("space", "Space", PALETTE),
+                ("s", "s", SAY), ("slash", "/", "Tab complete"), ("ctrl-k", "C-k", PALETTE), ("space", "Space", PALETTE),
                 ("q", "q", LEAVE), ("w", "w", r"[Ll]ink|http|browser"), ("y", "y", "Nothing waits for you"),
                 ("ctrl-x", "C-x", "Nothing is running|Nothing to stop|Stop"), ("letter", "z", "z does nothing here")):
             self.step("home-" + name, self.answer(lambda press=press: key(press), pattern))
