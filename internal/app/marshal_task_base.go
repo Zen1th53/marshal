@@ -1116,7 +1116,9 @@ func advanceCleanUnusedTaskWorktree(ctx context.Context, wt *worktree.Manager, r
 	if _, err := gitMarshal(ctx, repository, "merge-base", "--is-ancestor", state.HEAD, targetBase); err != nil {
 		return nil
 	}
-	if _, err := gitMarshal(ctx, dir, "merge", "--ff-only", targetBase); err != nil {
+	// A stop must not end Git halfway: the checkout would be left changed, and
+	// the next build would refuse it.
+	if _, err := gitMarshal(context.WithoutCancel(ctx), dir, "merge", "--ff-only", targetBase); err != nil {
 		return fmt.Errorf("advance clean task worktree to admitted base: %w", err)
 	}
 	return nil

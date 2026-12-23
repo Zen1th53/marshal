@@ -135,6 +135,8 @@ type Usage struct {
 	CostUSD          *float64 `json:"cost_usd,omitempty"`
 	ModelCalls       int      `json:"model_calls,omitempty"`
 	DurationMs       int64    `json:"duration_ms,omitempty"`
+	// ModelMs is how long the models worked for CompletionTokens, without tools.
+	ModelMs *int64 `json:"model_ms,omitempty"`
 }
 
 // LaunchEffort returns the configured effort for the model actually selected.
