@@ -2,6 +2,8 @@ package app
 
 import (
 	"context"
+	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -126,5 +128,28 @@ func TestEarlierConversations(t *testing.T) {
 	}
 	if _, err := h.operation("deleted", control.ResumeSession{}); err == nil || !strings.Contains(err.Error(), "no such conversation") {
 		t.Fatalf("a deleted conversation: %v", err)
+	}
+}
+
+// A provider's history that may not be read yet comes with the command that
+// allows it.
+func TestUnreadHistorySaysHowToAllowIt(t *testing.T) {
+	hostTestHome(t)
+	h := serveTestHost(t, diffTestRepo(t))
+	folder := nativeInventoryFolder("claude", h.runtime.ProjectRoot())
+	if err := os.MkdirAll(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	// Without a decision one edition reads the folder, so the owner refuses it.
+	if err := h.runtime.store.SetOperatorReadGrant(t.Context(), h.runtime.ProjectIdentity(), folder, false); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := h.operation("", control.ListSessions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "may not be read yet. To allow it for this project: /permission read allow " + folder
+	if !slices.ContainsFunc(reply.Sessions.Notes, func(n control.Text) bool { return strings.HasSuffix(string(n), want) }) {
+		t.Errorf("the notes are %q, want one with %q", reply.Sessions.Notes, want)
 	}
 }
