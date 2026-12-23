@@ -4,10 +4,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
+	"github.com/Zen1th53/marshal/internal/sandbox"
 )
 
 const openCodeFailureSummary = "OpenCode execution did not complete successfully"
@@ -27,6 +29,36 @@ func openCodeFailure(events []map[string]any) *opencodecli.StreamError {
 		}
 	}
 	return selected
+}
+
+const openCodeTransportAdvice = "Transport: EACCES. OpenCode reported a permission denial on governed Linux. Verify another worker with /harness verify codex or /harness verify claude <model>."
+
+// Only match the selected stream error. The text after the code can contain
+// provider details and does not establish which permission was denied.
+func openCodeTransportDenied(result adapter.Result, failure *opencodecli.StreamError) bool {
+	if runtime.GOOS != "linux" || sandbox.HostExecutionPreferred() || failure == nil || failure.RateLimit {
+		return false
+	}
+	if result.Status != adapter.StatusFailure || result.TimedOut || result.Cancelled || result.OutputTruncated {
+		return false
+	}
+	const code = "Transport: EACCES"
+	if failure.Message != code && !strings.HasPrefix(failure.Message, code+":") {
+		return false
+	}
+	return !isProviderAuthFailure(failure.Message) && !isProviderAuthFailure(string(result.Stderr)) &&
+		providerLimitReason(result.Stdout, result.Stderr) == ""
+}
+
+func openCodeWorkerFailure(result adapter.Result) string {
+	failure := openCodeFailure(result.Events)
+	if failure == nil {
+		return openCodeFailureSummary
+	}
+	if openCodeTransportDenied(result, failure) {
+		failure.Message = openCodeTransportAdvice
+	}
+	return failure.Error()
 }
 
 func (r *Runtime) workerProviderError(ctx context.Context, err error) error {

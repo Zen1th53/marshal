@@ -72,7 +72,7 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 	if err != nil {
 		return nil, fmt.Errorf("list old worker records: %w", err)
 	}
-	workers, _ := WorkerAttempts(root)
+	workers, damaged := WorkerAttempts(root)
 	runs, err := r.store.MarshalRuns(ctx, r.ProjectID())
 	if err != nil {
 		return nil, fmt.Errorf("list old worker records: %w", err)
@@ -122,10 +122,17 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 	}
 	// A damaged record may name a worker that runs, until the computer was
 	// started again. It is then a record of no known run.
+	unreadable := 0
 	for id, at := range recorded {
-		if !readable[id] && !computerStartedAfter(at) {
-			open = true
+		if !readable[id] {
+			unreadable++
+			open = open || !computerStartedAfter(at)
 		}
+	}
+	// What else cannot be read, such as a record of an earlier version, may name
+	// a worker that runs too.
+	if all, ok := damaged.(interface{ Unwrap() []error }); ok && len(all.Unwrap()) > unreadable {
+		open = true
 	}
 
 	entries := map[string]*OldWorkerRecords{}
