@@ -153,6 +153,7 @@ func (w *Workspace) crashReportsChosen(value string) {
 	s.mu.Lock()
 	records := s.records
 	s.records = nil
+	s.answers += 2 // begun and ended: a reading from before it is out of date
 	s.mu.Unlock()
 	if len(records) == 0 {
 		return
