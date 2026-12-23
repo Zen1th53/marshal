@@ -239,7 +239,7 @@ async function run() {
   const other = new Element('main'), still = mountConsoleSettings(other, {});
   still.update({settings: {rows: [{key: 'failover-order', value: '', effective: 'codex,agy', lockedReason: 'Fixed'},
     {key: 'codex-worker-choice', value: 'gpt-6.2-sol medium', lockedReason: 'Fixed'}], engines: {codex: {model: {options: [{id: 'gpt-6.2-sol'}]}}}}});
-  assert.match(other.textContent, /Read only on this Board\..*Codex, then Antigravity.*GPT 6\.2 Sol · thinking medium/);
+  assert.match(other.textContent, /Read only here\..*Codex, then Antigravity.*GPT 6\.2 Sol · thinking medium/);
   still.destroy();
 
   // Whatever is pressed, the buttons stand where they stood.

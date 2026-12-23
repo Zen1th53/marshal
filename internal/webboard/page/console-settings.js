@@ -70,7 +70,7 @@ function settingsRows(frame, host) {
       (row.pick ? {pick: row.pick, why: row.pickReason, observed: true} : {});
     const values = cap?.values || [];
     const writable = cap?.token && host.submit && (!claude || values.length);
-    const lock = row.lockedReason || (writable ? "" : "Read only on this Board.");
+    const lock = row.lockedReason || (writable ? "" : "Read only here.");
     const value = hasValue(row.value) ? row.value : row.effective;
     const current = hasValue(value) ? value : "Unknown";
     // The Board's read-only fallback explains editing, not a missing value.
@@ -455,7 +455,7 @@ export function mountConsoleSettings(root, host) {
   // server says so, else what the setting is for.
   function lead(item, offer) {
     const {row, facts, current} = item;
-    if (item.lock) return item.lock === "Read only on this Board." ? "" : "Locked · " + item.lock;
+    if (item.lock) return item.lock === "Read only here." ? "" : "Locked · " + item.lock;
     if (facts.pick) {
       const names = offer.groups.map(g => g.choices.find(o => o.pick)?.name).filter(Boolean).join(" · ") || facts.pick;
       const same = offer.groups.length ? offer.groups.every(g => { const p = g.choices.find(o => o.pick); return !p || p.checked; }) : facts.pick === current;
@@ -680,7 +680,7 @@ export function mountConsoleSettings(root, host) {
     setText(none, !items.length ? "No settings reported yet." : query && !found ? "No setting is called that." : "");
     none.hidden = !none.textContent;
     find.hidden = !items.length;
-    setText(says, items.length && items.every(i => i.lock) ? "Read only on this Board. The values can be seen, not changed." :
+    setText(says, items.length && items.every(i => i.lock) ? "Read only here. The values can be seen, not changed." :
       "One press changes a value, and it works at once.");
     replace();
   }

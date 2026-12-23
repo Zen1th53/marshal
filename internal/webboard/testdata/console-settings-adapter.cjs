@@ -249,7 +249,7 @@ async function run() {
   // A lost preview leaves the draft editable and no change to reconcile.
   const beforePreview = requests.length;
   dropNextPreview = true;
-  assert.equal(await apply(rework, '7'), 'The Board is not answering.');
+  assert.equal(await apply(rework, '7'), 'Marshal is not answering. Try again in a moment.');
   assert.equal(find(rework + ':value').value, '7');
   assert.deepEqual(requests.slice(beforePreview).map(r => [r.path, r.body?.preview]), [['/api/act', true]]);
   assert.equal(record(), undefined);

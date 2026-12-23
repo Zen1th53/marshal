@@ -209,7 +209,7 @@ const button = (box, text) => box.tags("button").find(b => b.textContent === tex
     const post = p.context.boardFetch;
     p.context.boardFetch = () => Promise.reject(new Error("offline"));
     await refresh.onclick();
-    assert.equal(note.textContent, "The Board is not answering.");
+    assert.equal(note.textContent, "Marshal is not answering. Try again in a moment.");
     p.context.boardFetch = post;
 
     // An action the server no longer offers goes away.

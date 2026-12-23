@@ -31,7 +31,7 @@ export function mountConsoleHealth(slot, view, controller = {}) {
       const result = await reply.json();
       text = result.text || (reply.ok ? "Limits refresh requested." : "The refresh was refused.");
     } catch {
-      text = "The Board is not answering.";
+      text = "Marshal is not answering. Try again in a moment.";
     }
     if (!disposed) status.textContent = text;
   });
