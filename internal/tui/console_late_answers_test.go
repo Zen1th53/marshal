@@ -30,6 +30,9 @@ func TestConsoleDiffThatComesLate(t *testing.T) {
 	if _, err := rt.Store().SetMarshalRun(t.Context(), rt.ProjectID(), p.RunID, p.run, 0); err != nil {
 		t.Fatal(err)
 	}
+	if _, err := rt.Store().SetMarshalTask(t.Context(), p.RunID, *task, 0); err != nil {
+		t.Fatal(err)
+	}
 	m := w.marshalSession()
 	m.mu.Lock()
 	m.runID = p.RunID
@@ -70,19 +73,19 @@ func TestConsoleDiffThatComesLate(t *testing.T) {
 // While y and t answer the usage counts question, the Console shows it.
 func TestConsoleShowsUsageCountsQuestion(t *testing.T) {
 	w := consoleStatusWorkspace(t)
-	c := mountTestAttention(w)
-	c.focus = &consoleFocus{keys: true}
-	panels := w.newConsolePanels("owner", nil)
-	frame := func() string {
-		return strings.Join(strings.Fields(StripANSI(strings.Join(w.paintHome(boardVisual{theme: w.theme}, 120, 40), "\n"))), " ")
-	}
 	ask := func(open bool) {
 		w.v2m.mu.Lock()
 		w.v2m.running, w.v2m.at = true, time.Now() // no probe replaces the reading
 		w.v2m.probe = v2Probe{TelemetryOn: true, Told: !open}
 		w.v2m.mu.Unlock()
 	}
-	ask(true)
+	ask(true) // before the first paint, which would start a probe
+	c := mountTestAttention(w)
+	c.focus = &consoleFocus{keys: true}
+	panels := w.newConsolePanels("owner", nil)
+	frame := func() string {
+		return strings.Join(strings.Fields(StripANSI(strings.Join(w.paintHome(boardVisual{theme: w.theme}, 120, 40), "\n"))), " ")
+	}
 	if !w.usageAsked(w.boardV2()) {
 		t.Fatal("the question is not open")
 	}
