@@ -27116,8 +27116,8 @@
     },
     {
       "path": "tools/e2e/button_walk.py",
-      "sha256": "21c27ccca6979625757178d61b620a2634cd3c261b7371b922c4a3d2ea8e2400",
-      "bytes": 11278
+      "sha256": "a0afe0d8e299b9d7a9c2314e5c88bceb20dc73097eca5b61e5b022e8970e9d86",
+      "bytes": 11285
     },
     {
       "path": "tools/e2e/extreme-e2e.sh",
