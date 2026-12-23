@@ -1481,8 +1481,8 @@
     },
     {
       "path": "internal/app/architecture_contract_review_extreme.go",
-      "sha256": "4ed70f2a8e7dac71c36e82f96e1ffb5d7626bbb1f9fe659d7f6c732e96513879",
-      "bytes": 13513
+      "sha256": "d07d0e1a51bdb9ceb471f3fbedf355bb7439f8cb3f167d0221eca11e14a52f7f",
+      "bytes": 14366
     },
     {
       "path": "internal/app/architecture_contract_review_extreme_test.go",
@@ -1596,8 +1596,8 @@
     },
     {
       "path": "internal/app/architecture_gate_extreme.go",
-      "sha256": "73e986bd3c33eb6cde990414d99261bc86187f27b08abeb7262de4474bfb5783",
-      "bytes": 30458
+      "sha256": "9ca45df132296f80a90e5b4efa28657535f2e8b49f8091208652b29d0e8371f3",
+      "bytes": 30650
     },
     {
       "path": "internal/app/architecture_gate_extreme_test.go",
@@ -4061,8 +4061,8 @@
     },
     {
       "path": "internal/app/marshal_auto_extreme_test.go",
-      "sha256": "3db15db28e5db1c03dce5a97d01dfff9ad4dd528d9e1653c8feddd148f732ed9",
-      "bytes": 23358
+      "sha256": "d19747860c23af5811739db37fd8ccf4591e0f9e416f7ceea7c76ef85e319210",
+      "bytes": 23911
     },
     {
       "path": "internal/app/marshal_batch_scheduler_default_test.go",
