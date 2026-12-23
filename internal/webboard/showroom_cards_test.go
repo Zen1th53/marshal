@@ -36,6 +36,15 @@ func cardLines(pairs ...string) []vm.CardLine {
 	return out
 }
 
+func showOwnTeam(op, engine, label string) SettingCapability {
+	c := showOwn(op, "team", "")
+	c.Target.ID, c.RunID = engine, ""
+	if label != "" {
+		c.Values = []string{label}
+	}
+	return c
+}
+
 func showCards(t *testing.T) []*showScene {
 	var all []*showScene
 	stage := func(id, title string, do func(g *showStage)) {
@@ -139,6 +148,13 @@ func showCards(t *testing.T) []*showScene {
 		g.scene.Details.Tasks[1].Verdict = "accept"
 		g.scene.Details.Tasks[1].Reasons = []string{"Late tasks come first, and tasks of one day keep the order they had."}
 	})
+	for _, diff := range [][2]string{{"changed", "The changes were replaced meanwhile"}, {"unread", "The changes cannot be read"}} {
+		stage("card-diff-"+diff[0], diff[1], func(g *showStage) {
+			g.tasks("review", "", 1)
+			g.handIn()
+			g.board.Inbox.Fallback = true
+		})
+	}
 	own := func(id, title, words, op string) {
 		stage("card-"+id, title, func(g *showStage) {
 			g.tasks("waiting", "", 2)
@@ -196,6 +212,9 @@ func showCards(t *testing.T) []*showScene {
 			g.board.NowLine.FromYou, g.board.NowLine.FromYouOK = p.Title, false
 			g.board.Inbox = vm.Inbox{Fallback: true, Count: 1, Lines: []string{p.Title}, Next: p.Title}
 			g.caps = append(g.caps, showOwn("run/stop", "run", ""))
+			if id == "signin" {
+				g.caps = append(g.caps, showOwnTeam("team/provider.verify", "codex", ""))
+			}
 			if id == "final" {
 				chat := showOwn("run/chat.send", "run", "")
 				chat.RunID, chat.Target.ID = "RUN-7", "RUN-7"
@@ -207,7 +226,7 @@ func showCards(t *testing.T) []*showScene {
 	pause("quota", "A limit is used up", vm.Paused{Kind: "quota", Title: "Paused · claude 5h limit", Resets: "resets 21:40 (in 3h05m)", Cause: "claude-1 hit the claude 5h limit. Its work is kept.", Tasks: kept,
 		Will: "move T02 to codex in a fresh session, keeping its branch and commits.", Room: "codex has 71% of its 5 hours left",
 		Actions: fromKeys("y", "move to codex", "w", "wait until 21:40", "d", "raw error", "x", "Stop")})
-	pause("signin", "Not signed in", vm.Paused{Kind: "auth", Title: "Paused · codex not signed in", Cause: "codex is not signed in for workers. To sign in, run codex login in a terminal.", Tasks: kept,
+	pause("signin", "Not signed in", vm.Paused{Kind: "auth", Title: "Paused · codex not signed in", Cause: "codex is not signed in for workers. To sign in, run codex login (or set CODEX_HOME).", Tasks: kept,
 		Will: "retry T02 in a fresh session, keeping its branch and commits, and resume the run.", Actions: fromKeys("y", "continue after signing in", "d", "raw error", "x", "Stop")})
 	pause("safety", "A safety limit", vm.Paused{Kind: "safety", Title: "Paused · safety limit", Cause: "T02 used its three attempts.", Will: "allow one fresh attempt for T02.", Tasks: kept,
 		Actions: fromKeys("y", "continue", "x", "Stop")})
@@ -250,8 +269,29 @@ func showCards(t *testing.T) []*showScene {
 		ChangedNote: "Nothing is sent until you answer. Your answer is kept; change it in /marshal settings.", Choices: yesNo("Always send", "Never send")})
 	ask("homes", "Provider folders changed", vm.Decision{Kind: "provider-homes", Title: "Restart the control centre for the new provider homes?", Summary: "Restarting stops work this control centre is running.",
 		Lines: cardLines("CODEX_HOME", "Current ~/.codex → New ~/.codex-2"), Choices: yesNo("Restart control centre", "Keep current homes")})
-	ask("memories", "Imported memories", vm.Decision{Kind: "imported-memories", Title: "12 imported memories to review",
-		Summary: "They come from earlier chats. None becomes project memory until it is reviewed.", ChangedNote: "Nothing is kept or removed by opening the list.", Choices: yesNo("Review", "Not now")})
+	ask("memories", "Imported memories", vm.Decision{Kind: "imported-memories", Title: "1 imported memory to review",
+		Summary: "It comes from an earlier chat. It becomes project memory only when it is reviewed.", ChangedNote: "Nothing is kept or removed by opening the list.", Choices: yesNo("Review", "Not now")})
+
+	// ---- who the Marshal is, asked by the same card as the terminal's
+	engine := func(id, title, words string, offers ...string) {
+		stage("card-"+id, title, func(g *showStage) {
+			g.board.NowLine.ChatPrompt, g.board.NowLine.ChatAsked = words, true
+			g.board.Top.State, g.board.Top.StateTone = "YOUR TURN", vm.ToneWarn
+			g.board.Home.Source = vm.AttentionChat
+			for i := 0; i+1 < len(offers); i += 2 {
+				g.caps = append(g.caps, showOwnTeam("team/provider.choose", offers[i], offers[i+1]))
+			}
+		})
+	}
+	engine("engine", "Which engine is the Marshal?", "Choose which engine is your Marshal: `/marshal model claude|codex`.",
+		"claude", "Claude Code · ready", "codex", "Codex · ready", "agy", "Antigravity · not signed in")
+	engine("engine-none", "No engine can be the Marshal yet", "No engine is your Marshal yet. Marshal takes one when it is the only one ready; `/marshal model <name>` chooses one yourself.")
+
+	// ---- an answer that is on its way holds no card
+	stage("card-saved", "Your answer is saved", func(g *showStage) {
+		g.answered()
+		g.board.Decision = &vm.Decision{Kind: "ask", Title: "Marshal asks · Where should the due date be shown?", AnswerPending: true, Revision: "synthetic-saved"}
+	})
 
 	// ---- several at once
 	stage("card-many", "Three things wait", func(g *showStage) {
@@ -273,8 +313,18 @@ func TestShowroomCards(t *testing.T) {
 	if out == "" {
 		t.Skip("MARSHAL_SHOWROOM_OUT names the folder to write to")
 	}
+	// What the server answers when the page of a diff is out of date or its
+	// source cannot be read.
+	reads := map[string]showRead{
+		"card-diff-changed": {Code: 409, Body: json.RawMessage(`{"status":"refused","text":"The reviewed result changed since this page was shown; look again."}`)},
+		"card-diff-unread":  {Code: 503, Body: json.RawMessage(`{"status":"refused","text":"The diff could not be read."}`)},
+	}
 	for _, scene := range showCards(t) {
-		data, err := json.Marshal(scene)
+		var kept any = scene
+		if read, ok := reads[scene.ID]; ok {
+			kept = &showPlaceScene{showScene: scene, Reads: map[string]showRead{"/api/details/page": read}}
+		}
+		data, err := json.Marshal(kept)
 		if err != nil {
 			t.Fatal(err)
 		}

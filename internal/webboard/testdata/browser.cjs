@@ -492,6 +492,7 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
       await pause(600);
       const at = await middle('Open diff');
       assert.equal(await under(at), 'Open diff');
+      const stood = await middle('Deliver');
       await press(at, 1);
       await until('the diff', () => document.querySelector('.ca-diff').innerText.includes('a line'));
       const now = await under(at);
@@ -499,15 +500,19 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
       await press(at, second);
       await pause(100);
       assert.deepEqual(posts, [], `${width}x${height}: ${now || 'nothing'} was under the mouse`);
-      // Nor is Deliver itself, straight after it moved.
+      assert.deepEqual(await middle('Deliver'), stood, 'the diff opens and closes above the answers');
+      // Nor is Deliver itself, straight after something moved it.
+      const lift = by => run(by => { document.querySelector('.ca-card').style.translate = by; }, by);
+      await lift('0 -24px');
       await press(await middle('Deliver'), second);
       await pause(100);
       assert.deepEqual(posts, [], `${width}x${height}: Deliver had just moved`);
+      await lift('');
       // The button keeps its place, so a separate click there closes the diff.
       if (second === 2) assert.ok(await run(() => document.querySelector('.ca-diff').innerText.includes('a line')), 'the diff closed again');
       await pause(600);
       await click('Deliver', withText, 'Deliver');
-      await until('the answer', () => /Started|Waiting for the Board/.test(document.querySelector('.ca-status').textContent));
+      await until('the answer', () => /Started|Marshal is on it/.test(document.querySelector('.ca-status').textContent));
       await pause(100);
       assert.deepEqual(posts.map(p => [p.choice, p.value, p.token]), [['from-you.decide', 'allow', 'one']]);
     }

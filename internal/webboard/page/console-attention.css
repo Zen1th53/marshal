@@ -17,29 +17,20 @@
   overflow-wrap: anywhere;
 }
 .ca-slot { position: relative; }
-@media (min-width: 701px) {
-  .ca-slot { margin-inline-start: 76px; }
-}
 .ca-slot:has(.ca-card) { margin-top: 26px; }
 /* A built task may wait: its line on top is quiet. */
 .ca-face[data-result] { border-top-color: var(--control-edge); }
+/* An answer that was given and not read yet: a line, no card. */
+.ca-saved { margin: 8px 0 0; color: var(--muted); font: 13px/1.5 var(--sans); }
+.ca-saved:empty { display: none; }
+/* The card asks who the Marshal is with the same answers as this row. */
+#console-shell:has(.ca-card[data-planner] .ca-answers button) #console-planner { display: none; }
 /* The controller previews every answer. The press was the confirmation. */
 .console-attention-host > .command-confirm { display: none; }
-/* In the More menu, beside Advanced and drawn like it. */
-#console-shell .ca-notify { min-height: 44px; color: var(--accent); }
-#console-shell .ca-notify:is([aria-checked="false"], [aria-disabled="true"]) { color: var(--muted); }
-#console-shell .ca-notify[aria-disabled="true"] { cursor: default; }
-.ca-notify::before {
-  content: "";
-  flex: none;
-  width: 20px;
-  height: 10px;
-  margin-right: 8px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  box-shadow: inset 9px 0 currentColor;
-}
-.ca-notify[aria-checked="true"]::before { box-shadow: inset -9px 0 currentColor; }
+/* In the More menu: the shared switch, its words in the middle. */
+#console-shell .ca-notify.cv-switch { min-height: 44px; align-items: center; gap: 12px; }
+#console-shell .ca-notify.cv-switch > i { margin-top: 0; }
+#console-shell .ca-notify[aria-disabled="true"] { cursor: default; color: var(--muted); }
 .ca-warning { color: var(--ca-warn); margin: 8px 0; }
 .ca-outcome:empty { margin: 0; }
 .ca-warning:empty, .ca-face :empty:is(div, p) { display: none; }
@@ -73,7 +64,12 @@
   font: 13px/1.5 var(--ca-mono);
   white-space: pre-wrap;
 }
+/* A command to take along: it is copied here and run elsewhere. */
+.ca-copy { display: flex; align-items: center; gap: 8px; margin-top: 8px; padding: 4px 4px 4px 12px; border: 1px solid var(--ca-line); border-radius: var(--radius-md); }
+.ca-copy code { flex: 1; color: var(--ca-text); font: 13px/1.5 var(--ca-mono); user-select: all; }
+.ca-face .ca-copy button { flex: none; min-width: 76px; min-height: 32px; padding: 2px 12px; }
 .ca-facts { overflow: auto; max-height: min(27vh, 300px); }
+.ca-facts:has(.ca-copy) { max-height: min(44vh, 380px); }
 .ca-face[data-compact] .ca-facts { max-height: 6.8em; }
 .ca-face .ca-facts.ca-open { max-height: none; }
 .ca-face .ca-facts .ca-item { margin-top: 10px; color: var(--ca-text); }
@@ -197,7 +193,7 @@
 @media (pointer: coarse), (max-width: 640px) {
   .ca-face textarea { font-size: 16px; }
   .ca-face :is(.ca-answers, .ca-tools, .ca-send, .ca-picks) button { min-height: 44px; }
-  .ca-face .ca-pager button, .cd :is(.cd-from, .cd-files, .cd-pages, .cd-more) button { min-height: 44px; }
+  .ca-face :is(.ca-pager, .ca-copy) button, .cd :is(.cd-from, .cd-files, .cd-pages, .cd-more) button { min-height: 44px; }
   .cd .cd-code { max-height: 30vh; }
 }
 @media (max-width: 640px) {
@@ -211,6 +207,10 @@
    The conversation starts from the room it needs at least and takes what is left. */
 #console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
 #console-shell .console-scroll:has(#console-attention .ca-card) .console-column { flex: 1 0 auto; }
+/* It has the message box's own edges and stands close on it. The box brings 18px of its own. */
+#console-shell #console-attention:has(.ca-card) { margin-bottom: -8px; }
+#console-shell .console-scroll:has(.ca-saved:not(:empty)) .console-column { flex: 1 0 auto; }
+#console-shell .console-scroll:has(.ca-saved:not(:empty)) #console-attention { margin-top: auto; }
 /* While a card waits the headline scrolls too. It goes under the strip of the corner's tools softly. */
 @media (max-width: 1360px) {
   #console-shell:has(#console-attention .ca-card):not([data-start]) .console-earlier:has(> .ce-open:not([hidden]))::before {
@@ -259,13 +259,5 @@
   .ca-ghost { animation: ca-vanish 150ms var(--motion-ease) forwards; }
 }
 
-#notice-options button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  padding-inline: 26px 10px;
-  background: none;
-  border: 0;
-  font: inherit;
-}
-#notice-options button:hover { background: var(--panel); }
+#console-shell #notice-options button { width: 100%; padding-inline: 26px 10px; font: inherit; }
+#console-shell #notice-options button:hover { background: color-mix(in oklab, var(--text) 7%, transparent); }

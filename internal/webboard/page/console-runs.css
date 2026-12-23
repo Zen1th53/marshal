@@ -108,11 +108,17 @@
 .console-runs .cr-result, .console-runs .cr-foot { border-top: 1px solid var(--cr-line); margin-top: 6px; }
 .console-runs .cr-result:empty { display: none; }
 .console-runs .cr-foot { padding: 10px 12px 12px; }
-.console-runs .cr-advanced::before { content: ""; display: inline-block; width: 20px; height: 10px; margin-right: 8px; border: 1px solid currentColor; border-radius: 4px; box-shadow: inset 9px 0 currentColor; }
-.console-runs .cr-advanced[aria-checked="false"] { color: var(--cr-muted); }
-.console-runs .cr-advanced[aria-checked="true"]::before { box-shadow: inset -9px 0 currentColor; }
+.console-runs .cr-foot button, .console-runs .cr-again { min-height: 36px; font-size: 13.5px; }
+.console-runs .cr-said { color: var(--cr-muted); }
+.console-runs .cr-said::before { content: "›"; display: inline-block; width: 14px; }
+.console-runs .cr-said[aria-expanded="true"]::before { transform: rotate(90deg); }
+.console-runs .cr-again { margin: 0 8px 8px; }
+.console-runs .cr-talk { display: grid; gap: 10px; padding: 4px 10px 6px; font-size: 13.5px; justify-items: start; }
+.console-runs .cr-talk p { margin: 0; white-space: pre-wrap; }
+.console-runs .cr-talk b { font: 12px/1.6 var(--cr-mono); color: var(--cr-muted); }
+.console-runs .cr-turn { margin-inline: -10px; }
 @media (max-width: 640px) {
-  .console-runs .cr-acts button { min-height: 44px; }
+  .console-runs :is(.cr-acts, .cr-foot) button, .console-runs .cr-again { min-height: 44px; }
   .console-runs .cr-fact { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .console-runs .cr-row { column-gap: 6px; }
 }
@@ -140,6 +146,7 @@
 @keyframes cr-rise { from { opacity: 0; transform: translateY(16px); } }
 @keyframes cr-slide { from { transform: translateX(calc(100% + 12px)); } }
 @media (prefers-reduced-motion: no-preference) {
+  .console-runs .cr-said::before { transition: transform var(--motion-fast) var(--motion-soft); }
   .console-runs:not(.cr-ghost) { animation: cr-rise var(--motion-panel) var(--motion-arrive); }
   @media (min-width: 641px) {
     .console-runs:not(.cr-ghost) { animation: cr-slide 240ms var(--motion-arrive); }

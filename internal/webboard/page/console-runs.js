@@ -1,6 +1,6 @@
 // Mount element in the positioned Console shell above the status line.
-// createConsoleRuns({evGet, onTask, onClose, setAdvanced}).update(frame,
-//   {runId, revision, advanced}) takes Board display data. Supply the full
+// createConsoleRuns({evGet, onTask, onClose}).update(frame,
+//   {runId, revision}) takes Board display data. Supply the full
 // current run ID when no run capability carries it, never top.run (a label).
 // Call open(trigger, decodedTaskID, keyboard) from the status line or router.
 // onTask(id) reports user navigation ("" for Back). The controller owns hash
@@ -8,7 +8,7 @@
 // sent() and escape() from the shell. Dispose on project/session change.
 function createConsoleRuns(dependencies) {
   "use strict";
-  const {evGet, onTask, onClose, setAdvanced, load = path => import(path)} = dependencies === undefined ? {} : dependencies;
+  const {evGet, onTask, onClose, load = path => import(path)} = dependencies === undefined ? {} : dependencies;
 
   function node(tag, cls, text) {
     const el = document.createElement(tag);
@@ -67,17 +67,25 @@ function createConsoleRuns(dependencies) {
   const status = node("div", "cr-status");
   status.setAttribute("role", "status");
   const list = node("ul", "cr-list");
+  const again = button("cr-again", "Read it again", () => { signature = undefined; refresh(); });
+  // What Marshal keeps of the talk in this project, under the runs.
   const footer = node("div", "cr-foot");
-  const advanced = button("cr-advanced", "Advanced", () => setAdvanced(!options.advanced));
-  advanced.setAttribute("role", "switch");
-  footer.append(advanced);
+  footer.hidden = true;
+  const said = button("cr-said", "Kept conversation", () => {
+    talk.open = !talk.open;
+    drawTalk();
+    if (talk.open) { appear(pages); said.scrollIntoView({block: "nearest"}); }
+  });
+  const pages = node("div", "cr-talk");
+  footer.append(said, pages);
   // The rows stay readable while the connection is lost, but they are old.
   const old = node("div", "cr-status cr-old");
   old.setAttribute("role", "status");
-  element.append(header, old, list, status, footer);
+  element.append(header, old, list, status, again, footer);
 
   let frame, options, manual, run, trigger, selected = "";
   let generation = 0, signature, evidence = [], about = new Map(), message = "";
+  let talk = {open: false}, broken = false;
   let timer, keyboardFocus, disposed = false;
   const rows = new Map();
   // What the open sheet has shown: each task's state, and the order of the
@@ -149,8 +157,6 @@ function createConsoleRuns(dependencies) {
     heading.textContent = manual ? "Runs" : "Tasks";
     element.setAttribute("aria-label", heading.textContent);
     dismiss.setAttribute("aria-label", manual ? "Close runs" : "Close tasks");
-    footer.hidden = !setAdvanced || typeof config.advanced !== "boolean";
-    advanced.setAttribute("aria-checked", String(!!config.advanced));
     if (!element.hidden) refresh();
   }
 
@@ -172,6 +178,7 @@ function createConsoleRuns(dependencies) {
   // that waits for its merge is not queued.
   function marked(state) {
     if (state === "waiting") return state;
+    if (state === "handed_in") return "built";
     const mark = globalThis.consoleMarks?.of(state);
     return mark && (mark.word !== "unknown" || state === "unknown") ? mark.glyph + " " + mark.word : state;
   }
@@ -224,6 +231,9 @@ function createConsoleRuns(dependencies) {
     use("/console-engines.js", module => { engines = module; });
   }
   function modelOf(name) { return name && engines?.modelName(name) || name; }
+  function engineOf(name) { return name && engines?.engineName(name) || name; }
+  function levelOf(name) { return name && engines?.levelName(name) || name; }
+  function reviewer(name) { return engineOf((name || "").replace(/^marshal:/, "").replace(/-\d+$/, "").split(" ")[0]); }
   // The output of the task's worker opens in the row. It stays after the worker
   // has ended, until it is closed.
   function outputButton(row, id, lanes) {
@@ -293,61 +303,104 @@ function createConsoleRuns(dependencies) {
     const lanes = historical ? [] : (frame.lanes?.items || []).filter(l =>
       l.task === task.id || l.task.startsWith(task.id + " "));
     const lane = lanes.find(l => !l.reviewing);
-    const worker = join(task.writer || lane?.provider, task.model || lane?.model, task.effort || lane?.effort);
+    const worker = join(engineOf(task.writer || lane?.provider), modelOf(task.model || lane?.model), levelOf(task.effort || lane?.effort));
     const box = node("div", "cr-body");
     fact(box, "Worker", worker);
-    fact(box, "Reviewer", task.reviewer);
+    fact(box, "Reviewer", reviewer(task.reviewer));
     for (const l of lanes) {
-      const said = fact(box, l.reviewing ? "Review" : "Lane", join(l.name, l.step, l.process, l.note, laneRate(l)));
+      const said = fact(box, l.reviewing ? "Reviewer now" : "Worker now", join(l.name, l.step, l.process, l.note, laneRate(l)));
       // The page counts on in this node by the lane's place in the frame.
       if (said && l.signal?.at && ["live", "quiet"].includes(l.signal.state) && l.lastSignalSec >= 0) {
         const beat = node("span", "sig", seconds(l.lastSignalSec) + " ago");
         beat.setAttribute("data-lane", String(frame.lanes.items.indexOf(l)));
-        said.append(node("span", "", " · last signal "), beat);
+        said.append(node("span", "", " · last sign of life "), beat);
       }
     }
     fact(box, "Files", task.files);
     fact(box, "Note", task.note);
     fact(box, "Waiting", join(task.wait, task.waiting?.label, task.waiting?.source));
     fact(box, "Review request", task.reviewWait?.description);
-    if (task.returns) fact(box, "Returns", String(task.returns));
+    if (task.returns) fact(box, "Sent back", task.returns === 1 ? "once" : task.returns + " times");
     if (manual) {
       const attempts = attemptsFor(task, historical);
       group(box, "Attempts", attempts.map(a => join(a.stage, a.phase, a.outcome,
         attemptTime(a),
-        time(a.deadline) && "Deadline " + time(a.deadline))));
+        time(a.deadline) && "had time until " + time(a.deadline))));
     }
     if (!historical) {
       const plan = frame.plan;
-      fact(box, "Run plan", join(plan?.title, plan?.accepted));
-      group(box, "Stages", plan?.stages?.filter(s => !manual || s.state !== "skipped" || s.note).map(s => join(s.name, stageWords(s.state), s.note)));
-      group(box, "Board activity", frame.activity?.map(a => join(time(a.at), a.text, a.detail)));
+      fact(box, "Plan", join(plan?.title, plan?.accepted));
+      group(box, "Steps of the run", plan?.stages?.filter(s => !manual || s.state !== "skipped" || s.note).map(s => join(s.name, stageWords(s.state), s.note)));
+      group(box, "What happened", frame.activity?.map(a => join(time(a.at), a.text, a.detail)));
     }
     return box;
   }
 
+  const verdicts = {accept: "Accepted", return: "Sent back", reassign: "Reassigned", escalate: "Needs your attention"};
+  // A review names its findings once more in one long line. That line says
+  // nothing new when each of its parts already stands by itself.
+  function findings(reasons = []) {
+    return reasons.filter(r => {
+      const all = /^Independent review \(\w+\): (.*)$/s.exec(r);
+      return !all || !all[1].split("; ").every(p => reasons.includes(p));
+    });
+  }
+  // The same facts in the same words as in Tasks.
   function showEvidence(box, e) {
-    // This number belongs only to the retained evidence, never a manual row or action.
-    const attempt = Number.isSafeInteger(e.handInAttempt) && e.handInAttempt > 0 ? "attempt " + e.handInAttempt : "";
-    if (attempt || e.base || e.result || e.changed?.length || e.diffId || e.claimsRefusal || e.startEffort || e.limits?.length) {
-      box.append(node("h4", "", join("Latest retained hand-in", attempt)));
-      fact(box, "Start effort", e.startEffort);
-      fact(box, "Base", e.base);
-      fact(box, "Result", e.result);
-      fact(box, "Claims", e.claimsRefusal);
-      group(box, "Changed files", e.changed);
-      group(box, "Limits", e.limits);
-    }
-    group(box, "Scope", e.scope);
-    fact(box, "Review", join(e.verdict, e.reviewer));
-    group(box, "Reasons", e.reasons);
-    fact(box, "Sent back", e.returned);
+    fact(box, "Review", join(verdicts[e.verdict] || e.verdict, reviewer(e.reviewer)));
+    group(box, "What the review found", findings(e.reasons));
+    group(box, "Why it was sent back", e.returned && [e.returned]);
     for (const old of e.earlier || []) {
-      fact(box, "Earlier review", join("attempt " + old.attempt, old.verdict, old.reviewer));
-      group(box, "Its reasons", old.reasons);
+      group(box, join("Earlier review", "attempt " + old.attempt, verdicts[old.verdict] || old.verdict, reviewer(old.reviewer)), findings(old.reasons));
     }
     // Includes commands without outcomes and explicit skipped/not-run lines.
     group(box, "Checks", e.checks);
+    group(box, "Changed files", e.changed);
+    group(box, "What the hand-in claimed", e.claimsRefusal && [e.claimsRefusal]);
+    group(box, "Files it may change", e.scope);
+    group(box, "Limits", e.limits);
+    // This number belongs only to the kept hand-in, never a manual row or action.
+    const attempt = Number.isSafeInteger(e.handInAttempt) && e.handInAttempt > 0 ? "Handed in by attempt " + e.handInAttempt : "";
+    const commits = [e.base && "from " + e.base.slice(0, 10), e.result && "to " + e.result.slice(0, 10)].filter(Boolean).join(" ");
+    group(box, "Kept for you", [commits && "Commits " + commits, e.startEffort && "Started with thinking " + levelOf(e.startEffort), attempt].filter(Boolean));
+  }
+
+  // The talk is read a page at a time: the newest one comes with the details,
+  // and one page takes the place of the other.
+  function drawTalk() {
+    const page = talk.page;
+    footer.hidden = !page;
+    said.setAttribute("aria-expanded", String(talk.open));
+    pages.hidden = !talk.open;
+    if (!page || !talk.open || pages.shown === page && pages.news === talk.news) return;
+    pages.shown = page;
+    pages.news = talk.news;
+    const focused = pages.contains(document.activeElement);
+    pages.replaceChildren();
+    if (page.unavailable) pages.append(node("p", "cr-label", page.unavailable));
+    if (page.older) pages.append(button("cr-turn", "Earlier messages", () => turn(page.older)));
+    for (const m of page.messages || []) {
+      const row = node("div", "cr-msg");
+      row.append(node("b", "", join(/^(owner|operator|you)$/i.test(m.role) ? "You" : engineOf(m.role), time(m.at))), node("p", "", m.text));
+      pages.append(row);
+    }
+    if (page.newer) pages.append(button("cr-turn", "Later messages", () => turn(page.newer)));
+    if (talk.news) {
+      const line = node("p", "cr-label", talk.news);
+      line.setAttribute("role", "status");
+      pages.append(line, button("cr-turn", "Show the newest messages", () => { talk.kept = false; talk.news = ""; signature = undefined; refresh(); }));
+    }
+    if (focused) said.focus();
+  }
+  async function turn(id) {
+    const asked = talk.asked = {}, here = talk;
+    let reply;
+    try { reply = await evGet("/api/details/page?id=" + encodeURIComponent(id)); }
+    catch (_) { /* The line below says so. */ }
+    if (talk !== here || talk.asked !== asked) return;
+    if (reply?.ok && Array.isArray(reply.d?.messages)) Object.assign(talk, {page: reply.d, kept: true, news: ""});
+    else talk.news = reply?.code === 409 ? "The conversation went on since this page was read." : "This page cannot be read now.";
+    drawTalk();
   }
 
   // The diff opens under the buttons of its row. Newer changes take the place
@@ -440,6 +493,8 @@ function createConsoleRuns(dependencies) {
   const tones = ["failed", "blocked", "building", "working", "paused", "returned",
     "waiting", "running", "merged", "done", "completed", "reviewing"];
 
+  function earlierRuns() { return frame.nowLine?.earlierRuns || "Earlier runs"; }
+
   function render() {
     const tasks = new Map((frame.tasks || []).map(t => [t.id, t]));
     for (const p of frame.paused?.tasks || []) {
@@ -479,7 +534,7 @@ function createConsoleRuns(dependencies) {
       const e = byID.get(id);
       const state = task.state || "unknown";
       row.title.textContent = task.title || id;
-      const name = !manual ? "" : historical ? "Earlier runs" : frame.top.run || "This run";
+      const name = !manual ? "" : historical ? earlierRuns() : frame.top.run || "This run";
       row.item.setAttribute("data-group", name === group ? "" : name);
       group = name;
       row.state.textContent = marked(state);
@@ -500,7 +555,7 @@ function createConsoleRuns(dependencies) {
         if (row.tail) { row.output.replaceChildren(); row.tail = null; }
       }
       if (expanded) {
-        const key = JSON.stringify([task, historical ? null : [frame.plan, frame.activity,
+        const key = JSON.stringify([!!engines, task, historical ? null : [frame.plan, frame.activity,
           frame.lanes?.items?.map(l => [l.task, l.name, l.reviewing, l.provider, l.model, l.effort,
             l.step, l.process, l.note, laneRate(l), l.signal?.state])]]);
         if (key !== row.key) {
@@ -512,7 +567,7 @@ function createConsoleRuns(dependencies) {
       }
       // A folded task must drop even a pending page, including when
       // reopened before the old request resolves.
-      const result = expanded ? e : undefined, evident = JSON.stringify(result);
+      const result = expanded ? e : undefined, evident = result && JSON.stringify([!!engines, result]);
       if (row.evident !== evident) {
         row.evident = evident;
         row.result.replaceChildren();
@@ -521,14 +576,16 @@ function createConsoleRuns(dependencies) {
       changes(row, id, result?.diffId || "");
       // The model at work now can be another one than the task was given.
       const lane = !historical && lanesOf(id).find(l => !l.reviewing), model = lane?.model || task.model;
-      workerMeta(row, join(historical ? id.slice(id.indexOf("/") + 1) : id, [modelOf(model) || task.writer, lane?.effort || task.effort].filter(Boolean).join(" ")), historical ? null : frame.lanes?.items, id);
+      workerMeta(row, join(historical ? id.replace("/", " · ") : id, [modelOf(model) || task.writer, lane?.effort || task.effort].filter(Boolean).join(" ")), historical ? null : frame.lanes?.items, id);
       const lanes = historical ? [] : lanesOf(id);
       liveLines(row, lanes, state !== "building" && e && looks?.figures(e));
       outputButton(row, id, lanes);
     }
     slide(from);
-    status.textContent = message || (selected && !tasks.has(selected) ? "This task is unavailable." :
-      !tasks.size ? (manual ? "No runs." : "No tasks.") : "");
+    status.textContent = message || (selected && !tasks.has(selected) ? "This task is not in this run any more. Press another one." :
+      !tasks.size ? (manual ? "Nothing was built here yet. Say in the conversation what you want." : "No tasks.") : "");
+    again.hidden = !broken;
+    drawTalk();
     if (inside && !element.contains(document.activeElement)) {
       (element.contains(active) ? active : rows.get(selected)?.toggle || dismiss).focus();
     }
@@ -546,6 +603,7 @@ function createConsoleRuns(dependencies) {
     evidence = evidence.filter(e => about.get(e.task) === now.get(e.task));
     about = now;
     message = "";
+    broken = false;
     if (!evGet || !run) { evidence = []; return render(); }
     message = "Loading details…";
     render();
@@ -560,9 +618,12 @@ function createConsoleRuns(dependencies) {
     if (reply?.ok && reply.d?.scope === run) {
       evidence = reply.d.tasks || [];
       message = "";
+      const page = reply.d.transcript;
+      if (!talk.kept) talk.page = page?.messages?.length ? page : null;
     } else {
       evidence = [];
-      message = reply?.code === 409 || reply?.ok ? "Run changed. Reopen the sheet." : "Details unavailable.";
+      broken = true;
+      message = reply?.code === 409 || reply?.ok ? "The run changed while its details were read." : "The details of these tasks could not be read.";
     }
     render();
     if (selected && document.activeElement === dismiss && keyboardFocus) {
@@ -613,6 +674,7 @@ function createConsoleRuns(dependencies) {
     signature = undefined;
     selected = "";
     evidence = [];
+    talk = {open: false};
     for (const row of rows.values()) { row.view?.close(); row.out?.close(); }
     seen = null;
     order = [];
