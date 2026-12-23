@@ -106,8 +106,8 @@
     },
     {
       "path": ".github/workflows/ci.yml",
-      "sha256": "6357dbe330eea643a9034d27f51a16da4b12f1dd87359caba5c4754243842320",
-      "bytes": 16819
+      "sha256": "8858ae85ca83659254b5230c022fb52953aace1908a2906daf6a876525f9eaf9",
+      "bytes": 17106
     },
     {
       "path": ".github/workflows/codeql.yml",
@@ -19513,6 +19513,11 @@
       "path": "internal/tui/console_metrics_pty_test.go",
       "sha256": "712b3aaf9b42e642072f12e3258b981fb818a0fb20c90ef2b98cd6ceb9081044",
       "bytes": 5436
+    },
+    {
+      "path": "internal/tui/console_mount_test.go",
+      "sha256": "e6b6e2ee57bde2c674996938cf3e67710b91691efdf657e95c0817b8ae82991f",
+      "bytes": 565
     },
     {
       "path": "internal/tui/console_notice.go",
