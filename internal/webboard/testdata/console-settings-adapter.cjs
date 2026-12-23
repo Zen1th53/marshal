@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const readline = require('node:readline');
 
-const component = fs.readFileSync('page/console-settings.js', 'utf8');
+const component = fs.readFileSync('page/console-settings.js', 'utf8').replace(/^import .*$/m, () => fs.readFileSync('page/console-engines.js', 'utf8').replace(/^export /gm, ''));
 const adapter = fs.readFileSync('page/console-settings-adapter.js', 'utf8');
 const app = fs.readFileSync('page/app.js', 'utf8');
 const dataURL = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64');
@@ -249,7 +249,7 @@ async function run() {
   // A lost preview leaves the draft editable and no change to reconcile.
   const beforePreview = requests.length;
   dropNextPreview = true;
-  assert.equal(await apply(rework, '7'), 'The Board is not answering.');
+  assert.equal(await apply(rework, '7'), 'Marshal is not answering. Try again in a moment.');
   assert.equal(find(rework + ':value').value, '7');
   assert.deepEqual(requests.slice(beforePreview).map(r => [r.path, r.body?.preview]), [['/api/act', true]]);
   assert.equal(record(), undefined);

@@ -222,6 +222,32 @@ test("an engine that is not signed in, not installed or silent says so plainly",
   assert.match(slot.textContent, /No engine reported yet/);
 });
 
+test("how to sign in is answered in the engine's own row, with a command to copy, until it is signed in", async () => {
+  const cap = {op: "team/provider.signin.start", target: {kind: "team", id: "agy"}};
+  const frame = signedIn => ({workers: [{provider: "agy", installed: true, signedIn}, {provider: "codex", installed: true, signedIn: true}], settingsActions: {capabilities: signedIn ? [] : [cap]}});
+  let receipt = {status: "refused", result: "No."}, asked = 0, once = 0;
+  const {slot, update} = await mount("limits", frame(false), {answered: () => { once++; }, act: async () => { asked++; return receipt; }});
+  const how = slot.named("ch-how")[0], show = pressed(slot, "Show how to sign in");
+  await show.onclick({detail: 1});
+  assert.deepEqual([how.hidden, once], [true, 0], "a refusal is the page's to tell");
+  receipt = {status: "applied", result: "To sign in to agy, type  marshal agy login  in a terminal in this project's folder. Marshal checks agy again when it ends."};
+  await show.onclick({detail: 1});
+  await show.onclick({detail: 2});
+  assert.equal(how.hidden, false, "the second click of a double-click does not close it");
+  assert.equal(how.all("code")[0].textContent, "marshal agy login");
+  assert.equal(once, 1, "the page does not say it a second time");
+  assert.equal(show.attrs["aria-expanded"], "true");
+  update(frame(false), now);
+  assert.equal(how.hidden, false, "a new frame leaves it");
+  const copied = [];
+  Object.defineProperty(globalThis, "navigator", {configurable: true, value: {clipboard: {writeText: async text => { copied.push(text); }}}});
+  await how.all("button")[0].onclick({detail: 1});
+  assert.deepEqual([copied, how.all("button")[0].textContent], [["marshal agy login"], "Copied"]);
+  update(frame(true), now);
+  assert.equal(how.hidden, true);
+  assert.equal(asked, 2);
+});
+
 test("what happens at a limit is said from the mode and the order that are set", async () => {
   const limits = [{provider: "claude", room: {state: "room"}, rows: []}];
   const settings = effective => ({rows: [{key: "failover-order", effective}]});
@@ -306,7 +332,7 @@ test("host history uses only observations, preserves gaps, ages out and never co
   assert.equal(slot.all("svg").length, 2);
   vitals({...system, tempC: null}, now + 10000);
   vitals({...system, tempC: 47}, now + 15000);
-  assert.match(slot.textContent, /45 to 47 °C in 2 minutes/);
+  assert.match(slot.textContent, /45 to 47 °C in 10 s/);
   assert.equal(slot.named("ch-gauge")[2].all("polyline").length, 0, "no line across a gap");
   tick(now + 136000);
   assert.doesNotMatch(slot.textContent, /45 to/);
@@ -317,12 +343,54 @@ test("host history uses only observations, preserves gaps, ages out and never co
   assert.equal(slot.children.length, 0);
 });
 
+test("the trace fills its cell with what was really watched, and starts from the server's own two minutes", async () => {
+  const system = {cpuPct: 20, memPct: 40, tempC: -1, diskPct: 55};
+  const cells = async frame => {
+    const page = await mount("host", frame);
+    return {...page, cpu: () => page.slot.named("ch-gauge")[0]};
+  };
+  const line = cell => cell.all("polyline")[0].attrs.points.split(" ").map(p => +p.split(",")[0]);
+  const short = await cells({now: iso(0), system});
+  short.vitals({...system, cpuPct: 30}, now + 12000);
+  assert.match(short.cpu().textContent, /20 to 30% in 12 s/);
+  assert.deepEqual(line(short.cpu()), [0, 300]);
+  short.vitals({...system, cpuPct: 25}, now + 80000);
+  assert.match(short.cpu().textContent, /20 to 30% in 1 min 20 s/);
+
+  const history = [-119, -60, -10].map((s, i) => ({at: iso(s), cpuPct: [11, -1, 15][i], memPct: 40, tempC: -1}));
+  const long = await cells({now: iso(0), system: {...system, history}});
+  assert.match(long.cpu().textContent, /11 to 20% in 1 min 59 s/);
+  long.update({now: iso(1), system: {...system, history}}, now + 1000);
+  assert.match(long.cpu().textContent, /11 to 20% in 2 minutes/);
+  assert.equal(long.cpu().all("polyline").length, 1, "an unknown reading leaves a gap");
+});
+
+test("a newer Marshal is installed by one press on the release that is named", async () => {
+  const offer = {op: "team/update.install", target: {kind: "team", id: "marshal"}, values: ["v1.1.1"], token: "t"};
+  const at = (seconds, caps) => ({now: iso(seconds), top: {version: "1.1.0"}, system: {cpuPct: 10, updateAvailable: "v1.1.1"}, settingsActions: {capabilities: caps}});
+  const pressed = [];
+  const {slot, update} = await mount("host", at(0, []), {act: cap => { pressed.push(cap); }});
+  assert.match(slot.textContent, /Marshal 1\.1\.1 is available\. You have 1\.1\.0\./);
+  assert.doesNotMatch(slot.textContent, /terminal/);
+  assert.equal(slot.all("button").length, 0, "no button without the server's offer");
+  update(at(1, [offer]), now + 1000);
+  const [button] = slot.all("button");
+  assert.equal(button.textContent, "Install 1.1.1");
+  const later = {...offer, token: "t2"};
+  update(at(2, [later]), now + 2000);
+  assert.equal(slot.all("button")[0], button, "a new frame leaves the button where it is");
+  await button.onclick();
+  assert.deepEqual(pressed, [later]);
+  update(at(3, []), now + 3000);
+  assert.equal(slot.all("button").length, 0);
+});
+
 test("the computer's first sentence follows its guard, its cap and its disk", async () => {
   const system = {cpuPct: 10, memPct: 40, tempC: 50, diskPct: 55, disk: {used: 960e9, total: 1e12}};
   const {slot, update} = await mount("host", {now: iso(0), system});
   assert.match(slot.textContent, /Nothing here holds the work back\..*0\.96 of 1 TB/);
   update({now: iso(1), system: {...system, thermalGuard: true, thermalCap: 1, lowDisk: true}}, now + 1000);
-  assert.match(slot.textContent, /at most 1 worker until it cools\. The disk is nearly full/);
+  assert.match(slot.textContent, /starts no more than 1 worker until it cools\. The disk is nearly full/);
   update({now: iso(2), system: {cpuPct: -1, memPct: -1, tempC: -1, diskPct: -1}}, now + 2000);
   assert.match(slot.textContent, /no reading of this computer yet/);
 });

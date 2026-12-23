@@ -29,6 +29,10 @@
 #console-shell .tv-what { flex:1; font-size:14px; }
 #console-shell .cv .tv-what .pl-word { display:inline; color:var(--text); font:inherit; }
 #console-shell .tv-time { color:var(--muted); font:12px/1.6 var(--mono); text-align:right; }
+#console-shell .tv-how { display:grid; gap:8px; margin:12px 0 0 44px; color:var(--muted); font-size:14px; }
+#console-shell .tv-command { display:flex; align-items:center; gap:8px; max-width:460px; padding:3px 4px 3px 12px; border:1px solid var(--line); border-radius:var(--radius-sm); background:var(--panel); }
+#console-shell .tv-command code { flex:1; color:var(--text); font:13px/1.5 var(--mono); user-select:all; }
+#console-shell .cv.pl-root .tv-command button { min-height:36px; border-color:transparent; }
 #console-shell .tv-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
 #console-shell .cv .tv-facts, #console-shell .tv-pair { display:grid; grid-template-columns:200px minmax(0,1fr); gap:4px 18px; }
 #console-shell .cv .tv-facts { margin-top:14px; padding-left:14px; border-left:2px solid var(--line); color:var(--muted); font:12px/1.8 var(--mono); }

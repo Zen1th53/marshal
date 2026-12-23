@@ -61,3 +61,22 @@ test("a press outside closes the panel, one inside does not", () => {
   p.press({});
   assert.deepEqual(p.shown(), []);
 });
+
+test("the page around the frame drives the drawing and never Accept", () => {
+  const source = from("const hostPress=", "\nglobalThis.addEventListener?.('message'");
+  const pressed = [], jumps = [], body = new Set();
+  const $ = id => id === "all-connections" ? box : {click() { pressed.push(id); }};
+  const box = {checked: false};
+  const asks = new Function("$", "document", "holdView", "showAllConnections", "drawDiagram", "viewOf", "jumpTo",
+    "let state={},camKey='';" + source + "\nreturn hostAsks;")($, {body: {classList: {toggle: (name, on) => body[on ? "add" : "delete"](name)}}},
+    () => null, () => {}, () => {}, id => id === "tasks", id => jumps.push(id));
+  asks({do: "bar", value: true});
+  assert.ok(body.has("hosted") && box.checked);
+  for (const what of ["zoom-in", "zoom-out", "fit", "history", "help", "more", "approve", "constructor", "accept"]) asks({do: what});
+  assert.deepEqual(pressed, ["zoom-in", "zoom-out", "fit", "history-open", "help-open", "more-open"]);
+  asks({do: "show", value: "tasks"});
+  asks({do: "show", value: "nothing"});
+  assert.deepEqual(jumps, ["tasks"]);
+  asks({do: "bar", value: false});
+  assert.ok(!body.has("hosted"));
+});

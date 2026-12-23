@@ -80,6 +80,8 @@ export function mountConsoleArchitecture(slots, component, controller) {
   let draft = null, draftKey = "", draftDigest = "", draftSequence = 0, draftOnly = false, accept = null, phase = "loading";
   let map, frame = null, snapshot = null, snapshotVersion = 0, selected = "", pending = null;
   let sequence = 0, disposed = false, visible = false, stale = false;
+  // Whether the page's own row of controls stands over the open review.
+  let bar = false;
   let navKey = null, renderKey = null, project, acceptedKey, acceptedSeen, noteRevision, returnFocus = null;
 
   // One component instance per project: drafts are keyed by durable element
@@ -129,10 +131,21 @@ export function mountConsoleArchitecture(slots, component, controller) {
       out.accept = event => current() && controller.review.accept(event);
       out.unblock = event => current() && controller.review.unblock(event);
     }
+    out.review = (what, value) => {
+      if (!current()) return;
+      if (what === "bar") bar = value;
+      tellReview(what, value);
+    };
     if (typeof controller.openAccepted === "function") {
       out.openAccepted = (capability, button) => current() && controller.openAccepted(capability, button);
     }
     return out;
+  }
+
+  // The review's drawing listens to the page that shows it, never to Accept.
+  function tellReview(what, value) {
+    const view = reviewHost.querySelector?.("iframe");
+    if (view?.reviewOrigin) view.contentWindow?.postMessage({ type: "marshal-board-review-do", do: what, value }, view.reviewOrigin);
   }
 
   function labelled(name) {
@@ -321,6 +334,8 @@ export function mountConsoleArchitecture(slots, component, controller) {
     if (!wasVisible || stale) load();
     readDraft();
     render();
+    // A review that has just loaded says so with a new state of its Accept.
+    if (bar) tellReview("bar", true);
     if (returnFocus && pending === null) labelled(returnFocus)?.focus();
     returnFocus = null;
   }

@@ -242,7 +242,9 @@ test('Console dark and light tokens, narrow targets, visible focus and offline a
   assert.match(shell, /\[data-theme="light"\] #console-shell\s*\{[^}]*--bg:#f5f6f8/);
   assert.match(shell, /--sans:-apple-system/);
   assert.match(shell, /--mono:ui-monospace/);
-  for (const token of ['radius-sm', 'mono', 'sans', 'warn', 'bad', 'accent']) assert.ok(css.includes('var(--' + token + ')'), token);
+  for (const token of ['mono', 'sans', 'warn', 'bad']) assert.ok(css.includes('var(--' + token + ')'), token);
+  // The search field is the page’s own, the same in every section.
+  assert.match(read('console-logs.js'), /"input", "cv-find"/);
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}[;} ]/, 'colours come from the tokens');
   assert.match(css, /pointer:coarse\)[^@]*min-height:44px/);
   assert.match(css, /prefers-reduced-motion:no-preference/);

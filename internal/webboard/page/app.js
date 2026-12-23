@@ -1921,6 +1921,7 @@
           if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
           return doNow(newWorkRequest(cap, teamPayload(cap)), button);
         },
+        answered: () => feedback("", ""), // The view shows this answer in its own row.
         postBoardStatus(body) {
           if (pane !== consoleHealth || architectureOffline) return;
           return postBoardStatus(body);
@@ -2669,6 +2670,23 @@
     return true;
   }
 
+  // A sentence about the project that is told once. It stays on this page until
+  // it is dismissed; the server hears that it was shown and does not send it
+  // again.
+  var noticeTold = "";
+  function projectNotice(f) {
+    var n = f && f.act && f.projectNotice, box = $("console-notice");
+    if (!box || !n || !n.id || n.id === noticeTold || document.hidden || $("console-chat").hidden || !$("offline").hidden) return;
+    noticeTold = n.id;
+    box.querySelector("span").textContent = n.text;
+    box.querySelector("button").onclick = function () { box.hidden = true; };
+    box.hidden = false;
+    var headers = auth();
+    headers["Content-Type"] = "application/json";
+    boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
+      body: JSON.stringify({action: "ack-project-notice", value: n.id})}).catch(function () { /* It is told once more after a reload. */ });
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var calm = withoutEmptyAttention(f), lead = consoleLead(calm);
@@ -2684,6 +2702,7 @@
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
     updateConsoleNav(f);
+    projectNotice(f);
     var choosing = renderPlanner(f);
     var first = updateConsoleFirst(choosing ? null : f) || choosing;
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();

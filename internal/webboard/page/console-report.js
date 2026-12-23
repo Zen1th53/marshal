@@ -38,7 +38,7 @@ export function mountConsoleView(slot, board) {
     return box;
   }
   function tick(key, name, hint) {
-    const button = press(null, () => { draft[key] = !draft[key]; button.setAttribute("aria-checked", String(draft[key])); }, "pl-plain rp-tick", {role: "switch", "aria-checked": String(draft[key])});
+    const button = press(null, () => { draft[key] = !draft[key]; button.setAttribute("aria-checked", String(draft[key])); }, "pl-plain cv-switch", {role: "switch", "aria-checked": String(draft[key])});
     const words = make("span");
     words.append(make("b", "", name), make("small", "", hint));
     button.append(make("i"), words);

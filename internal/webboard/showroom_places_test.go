@@ -228,7 +228,23 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 
 	// Revision 1 is accepted.
 	acceptedMap := SettingCapability{Op: "team/architecture.open", Target: Target{Kind: "team", ID: "architecture"}, Revision: 1, AttemptID: accepted.Compiled.Snapshot}
-	first := showSeeded(t, accepted, accepted, nil)
+	described := accepted
+	described.Logic = []projectcontext.Lifecycle{
+		{ID: "share-a-list", Component: "sharing", Source: "internal/sharing/sharing.go",
+			Steps: []projectcontext.LifecycleStep{
+				{ID: "invite", Label: "Invite a member", Kind: "step", Lane: "Owner", Order: 0},
+				{ID: "ask", Label: "Open the link", Kind: "step", Lane: "Member", Order: 1},
+				{ID: "check", Label: "Check the link", Kind: "step", Lane: "Server", Order: 2},
+				{ID: "member", Label: "List is shared", Kind: "state", Lane: "Server", Order: 3}},
+			Transitions: []projectcontext.LifecycleEdge{{ID: "sent", From: "invite", To: "ask"}, {ID: "opened", From: "ask", To: "check"}, {ID: "valid", From: "check", To: "member", Guard: "link is valid"}}},
+		{ID: "task-states", Component: "tasks", Source: "internal/tasks/tasks.go",
+			Steps: []projectcontext.LifecycleStep{
+				{ID: "open", Label: "Open", Kind: "state", Lane: "Task", Order: 0},
+				{ID: "late", Label: "Late", Kind: "state", Lane: "Task", Order: 1},
+				{ID: "done", Label: "Done", Kind: "state", Lane: "Task", Order: 2}},
+			Transitions: []projectcontext.LifecycleEdge{{ID: "due", From: "open", To: "late", Guard: "due date passed"}, {ID: "finish", From: "late", To: "done", Guard: "ticked"}}},
+	}
+	first := showSeeded(t, described, described, nil)
 	first.Baseline = drifted.Baseline
 	g = showArchitectureBoard(t, "running", append(showNotes(first, 1), acceptedMap)...)
 	g.board.Architecture = &vm.ArchitectureStatus{Revision: 1, Accepted: true}
@@ -610,11 +626,12 @@ func showTeams(t *testing.T) []*showPlaceScene {
 	v.board.Lanes.Items[1].Stale, v.board.Lanes.Items[1].LastSignal = true, 3*time.Minute
 	v.board.Marshal.ChatBound, v.board.Marshal.InUse, v.board.Marshal.ContextPct = false, false, 88
 	v.board.Marshal.Doing = "waiting for your next order"
+	v.board.Marshal.Limit5hPct, v.board.Marshal.WeeklyPct = 14, 52
 	v.board.Chat = vm.Chat{InputKnown: true}
 	v.board.Ready.Ready = 3
 	v.board.Ready.Checks[1] = vm.Check{Mark: "warn", Label: "Workers", Text: "agy is installed but not signed in", Tag: "action"}
 	v.board.Ready.Checks[3] = vm.Check{Mark: "bad", Label: "Repo", Text: "the disk is full, nothing can be saved", Tag: "action"}
-	v.caps = slices.DeleteFunc(v.caps, func(c SettingCapability) bool { return c.Op == "team/provider.verify" && c.Target.ID != "claude" })
+	v.caps = slices.DeleteFunc(v.caps, func(c SettingCapability) bool { return c.Op == "team/provider.verify" && c.Target.ID == "codex" })
 	v.caps = append(v.caps, showProvider("team/provider.signin.start", "agy"), showProvider("team/provider.route-around", "codex"))
 	trouble := v.place("team", "team-trouble", "Team: one is out, one needs you, one is quiet")
 

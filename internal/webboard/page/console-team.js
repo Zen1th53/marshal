@@ -32,7 +32,7 @@ export function mountConsoleView(slot, board) {
   slot.append(root);
   const head = heading(root, "Team"), bands = make("div"), body = make("div", "tv-body");
   root.append(bands, body);
-  const open = new Set();
+  const open = new Set(), answers = new Map();
   let frame, now = board.now();
 
   const caps = () => board.capabilities().filter(c => c.target.kind === "team");
@@ -40,6 +40,40 @@ export function mountConsoleView(slot, board) {
     button.disabled = true;
     return Promise.resolve(board.act(board.workRequest(cap, board.teamPayload(cap)), button)).finally(() => { button.disabled = false; });
   };
+  // How to sign in is answered in the engine's own row and stays there until
+  // it is signed in. The words are the server's; only a command is copied.
+  function signIn(provider, button) {
+    if (answers.has(provider)) { answers.delete(provider); paint(); return; }
+    const cap = caps().find(c => c.op === "team/provider.signin.start" && c.target.id === provider);
+    if (!cap) return;
+    button.disabled = true;
+    const request = board.workRequest(cap, board.teamPayload(cap));
+    return Promise.resolve(board.act(request, button)).then(() => board.get("/api/act/receipts/" + request.requestId)).then(r => {
+      if (!r.ok || r.d.status !== "applied" || !r.d.result) return;
+      answers.set(provider, r.d.result);
+      board.feedback("", "");
+      paint();
+    }).catch(() => { /* the line under the page says what went wrong */ }).finally(() => { button.disabled = false; });
+  }
+  function paintAnswer(box, provider) {
+    const text = answers.get(provider) || "";
+    let how = box.querySelector(".tv-how");
+    if (!text) return how?.remove();
+    if (how?.dataset.key === text) return;
+    how?.remove();
+    how = make("div", "tv-how pl-new", null, {role: "status"});
+    how.dataset.key = text;
+    const command = (/\btype {2}(\S.*?) {2}in a terminal/.exec(text) || [])[1];
+    if (command) {
+      const line = make("div", "tv-command"), code = make("code", "", command);
+      line.append(code, press("Copy", b => navigator.clipboard.writeText(command).then(() => { b.textContent = "Copied"; }, () => {
+        getSelection()?.selectAllChildren(code);
+        b.textContent = "Selected";
+      }), "", {"aria-label": "Copy the command for " + engineName(provider)}));
+      how.append(make("p", "", "Sign in once, in a terminal in this project's folder:"), line, make("p", "", "Marshal looks again by itself when it ends."));
+    } else how.append(make("p", "", plain(text)));
+    box.querySelector(".tv-acts").before(how);
+  }
   const group = (id, name, about) => {
     const box = make("section", "pl-group", null, {"aria-label": name}), top = make("header");
     top.append(make("h2", "", name), make("p", "", about || ""));
@@ -128,8 +162,13 @@ export function mountConsoleView(slot, board) {
     rows(acts, list, d => d.op, d => d.op === "facts" ? press(d.name, b => {
       open[open.has(w.provider) ? "delete" : "add"](w.provider);
       paint();
-    }, d.cls) : press(d.name, b => { const cap = caps().find(c => c.op === d.op && c.target.id === w.provider); if (cap) send(cap, b); }, d.cls, {"aria-label": d.name + ": " + engineName(w.provider)}),
-    (b, d) => { if (d.op === "facts") b.setAttribute("aria-expanded", String(open.has(w.provider))); });
+    }, d.cls) : press(d.name, b => { if (d.op === "team/provider.signin.start") return signIn(w.provider, b); const cap = caps().find(c => c.op === d.op && c.target.id === w.provider); if (cap) send(cap, b); }, d.cls, {"aria-label": d.name + ": " + engineName(w.provider)}),
+    (b, d) => {
+      if (d.op === "facts") b.setAttribute("aria-expanded", String(open.has(w.provider)));
+      if (d.op === "team/provider.signin.start") b.setAttribute("aria-expanded", String(answers.has(w.provider)));
+    });
+    if (st.id !== "signin") answers.delete(w.provider);
+    paintAnswer(box, w.provider);
     let more = box.querySelector(".tv-facts");
     if (!open.has(w.provider)) return more?.remove();
     if (!more) box.append(more = make("dl", "tv-facts pl-new"));

@@ -84,7 +84,7 @@ func showLimitViews(t *testing.T) []*showView {
 	v.board.Limits[3] = vm.ProviderLimits{Provider: "agy", State: vm.LimitNotSignedIn, Account: "synthetic-agy", OnlyAccount: true, Dispatch: true}
 	v.board.Limits = append(v.board.Limits[:2], v.board.Limits[3:]...)
 	v.board.Workers[2].SignedIn, v.board.Workers[2].Facts = false, nil
-	v.caps = append(v.caps[:2], showProvider("team/provider.signin.start", "agy"))
+	v.caps = append(v.caps, showProvider("team/provider.signin.start", "agy"))
 	add(v, "limits-unknown", "Limits: an old reading, none yet, not signed in")
 
 	v = showLimits(t)
@@ -118,10 +118,14 @@ func showHostViews(t *testing.T) []*showView {
 	newer, cut := calm, calm
 	newer.UpdateAvailable = "1.1.1"
 	cut.MCPFailed, cut.MCPFailure = true, "The Marshal chat lost its MCP connection."
+	update := stage(newer)
+	install := showCap("team/update.install", "team", "marshal")
+	install.Values = []string{"1.1.1"}
+	update.caps = []SettingCapability{install}
 	return []*showView{
 		stage(calm).view("host", "host", "This computer: two workers build"),
 		stage(hot).view("host", "host-hot", "This computer: hot, and the disk nearly full"),
-		stage(newer).view("host", "host-newer", "This computer: a newer Marshal"),
+		update.view("host", "host-newer", "This computer: a newer Marshal"),
 		stage(cut).view("host", "host-cut", "This computer: a connection failed"),
 		stage(vm.System{CPUPct: -1, MemPct: -1, DiskPct: -1, TempC: -1}).view("host", "host-unknown", "This computer: no reading"),
 	}
