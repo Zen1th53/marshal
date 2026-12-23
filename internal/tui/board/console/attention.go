@@ -108,6 +108,10 @@ type AttentionKey struct {
 
 // Attention lives on the terminal event loop, one instance per session.
 type Attention struct {
+	// Aside leaves an open diff out of the card: the caller draws it with Diff.
+	// Render clears it when the card needs the room itself.
+	Aside bool
+
 	items                     []AttentionItem
 	index                     int
 	keys, shown, diff         bool
@@ -115,6 +119,7 @@ type Attention struct {
 	painted                   []attentionOption
 	diffRows                  []threadRow
 	diffWidth                 int
+	diffNamed                 bool
 	choice                    vm.Choice
 	input                     inbox.View
 	feedback                  string
@@ -160,6 +165,10 @@ func (a *Attention) selectItem(i int) {
 func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warning AttentionWarning, c AttentionController) {
 	old := a.current()
 	had := len(a.items) > 0
+	known := make(map[AttentionID]bool, len(a.items))
+	for _, it := range a.items {
+		known[it.ID()] = true
+	}
 	wasSent := a.sent[old.ID()]
 	answering := a.Answering()
 	a.warning, a.controller = warning, c
@@ -172,7 +181,10 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		}
 	}
 	i := a.find(old.ID())
-	if i < 0 || !had {
+	if i > 0 && old.chatKey() && !answering && !a.diff && !a.items[0].chatKey() && !known[a.items[0].ID()] {
+		// A new question does not arrive behind a card that asks nothing.
+		a.selectItem(0)
+	} else if i < 0 || !had {
 		a.selectItem(min(a.index, max(0, len(a.items)-1)))
 		// Only an owner in the middle of an answer has to know that its card is
 		// gone. To anyone else the line would speak of the card shown now.
@@ -260,6 +272,16 @@ func (a *Attention) Passive() bool {
 	return len(a.items) == 1 && a.current().Card.Kind == "notice" && a.current().Where == "" && a.feedback == ""
 }
 
+// Count is the number of waiting items of a kind that match accepts.
+func (a *Attention) Count(match func(kind string) bool) (n int) {
+	for _, it := range a.items {
+		if match(it.Card.Kind) {
+			n++
+		}
+	}
+	return n
+}
+
 // Holds reports whether an item of a kind that match accepts waits, shown or not.
 func (a *Attention) Holds(match func(kind string) bool) bool {
 	return slices.ContainsFunc(a.items, func(it AttentionItem) bool { return match(it.Card.Kind) })
@@ -286,6 +308,9 @@ func (a *Attention) Numbered(key string) bool {
 	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.numbered() && o.key == key })
 }
 
+// DiffOpen reports whether the owner is looking at a diff of the card.
+func (a *Attention) DiffOpen() bool { return a.diff }
+
 // Asks reports whether the painted card waits for the Enter of an answer.
 func (a *Attention) Asks() bool { return a.shown && a.choice.ID != "" }
 
@@ -307,7 +332,7 @@ func (a *Attention) Choose(target AttentionID, key string) bool {
 
 // chatKey reports a card that leaves a plain Enter to the Marshal chat.
 func (it AttentionItem) chatKey() bool {
-	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice" || it.Card.Kind == PlannerCard
+	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice" || it.Card.Kind == "limit-low" || it.Card.Kind == "finished" || it.Card.Kind == PlannerCard
 }
 
 // Only offer actions present on the card. A return is distinct from
@@ -342,7 +367,8 @@ func (a *Attention) options() []attentionOption {
 				o.key, o.action = "n", 'd'
 			}
 		case "old-workers.remove", "old-workers.keep", "old-workers.list",
-			"worker-limit.move", "worker-limit.wait", "worker-limit.stop", PlannerChoice:
+			"worker-limit.move", "worker-limit.wait", "worker-limit.stop",
+			"limit-low.continue", "limit-low.wait", "finished.seen", PlannerChoice:
 			o.key = c.Key
 		case "card.choose":
 			switch {

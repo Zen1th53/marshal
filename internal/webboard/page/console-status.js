@@ -174,6 +174,9 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   const { provider, model, modelDefault, effort, contextUsed, contextWindow } = frame?.marshal || {};
   const accounts = frame?.limits?.filter(entry => provider && entry.provider === provider) || [];
   const account = accounts.find(entry => entry.dispatch) || accounts[0];
+  const facts = frame?.conversation?.facts;
+  const sessionPlan = provider && facts?.provider?.toLowerCase() === provider.toLowerCase() &&
+    facts.signedIn !== false && accounts.length <= 1 ? facts.plan : "";
   const modelName = modelDefault ? (model ? model + " (default)" : "default (model unknown)") : (model || "");
   const modelLabel = [modelName, modelName && effort].filter(Boolean).join(" · ");
   const engineText = [provider, modelLabel].filter(Boolean).join(" ");
@@ -200,13 +203,17 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   const hostParts = [];
   if (showCpu) hostParts.push("cpu " + cpuPct + "%");
   if (thermalGuard) hostParts.push(count(tempC) ? tempC + "°C" : "Thermal guard");
+  const cap = frame?.system?.thermalCap;
+  if (thermalGuard && count(cap) && cap > 0) {
+    hostParts.push("Starting at most " + cap + (cap === 1 ? " worker" : " workers") + " until the host cools.");
+  }
 
   return {
     mode: mode === "auto" ? "Auto" : mode === "manual" ? "Manual" : "Mode",
     engine: engineText ? { provider: provider || "", model: modelLabel, text: engineText } : null,
     path: repository?.path || "",
     branch: branchText ? { name: repository.branch, dirty, added, removed, pull, text: branchText } : null,
-    plan: account?.plan || "",
+    plan: account?.plan || sessionPlan || "",
     modeChange: workModeChange(frame),
     task: taskValid ? {
       done: tasks.done,
@@ -866,7 +873,7 @@ export function renderStatus(root, options) {
     picture.setAttribute("aria-hidden", "true");
     editor.after(picture);
     picture.scrollTop = scrolled;
-    picture.animate({ transform: ["none", "translateX(100%)"] }, { duration: 180, easing: "ease-out", fill: "forwards" })
+    picture.animate({ transform: ["none", "translateX(100%)"] }, { duration: 180, easing: "cubic-bezier(.25,1,.5,1)", fill: "forwards" })
       .onfinish = () => picture.remove();
   }
   // A closed dialog no longer knows how far it was scrolled.

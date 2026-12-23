@@ -52,7 +52,7 @@ func consolePanelsPref(t *testing.T, path string) (settingscatalog.ConsolePrefer
 	return c, p.Revision
 }
 
-// Simple keeps every old key; A saves only Advanced in the shared record,
+// Simple keeps the old keys but t; A saves only Advanced in the shared record,
 // keeping the saved layout and backdrop; Advanced then owns L, t and h.
 func TestConsolePanelsAdvancedPreference(t *testing.T) {
 	w, cp, path := consolePanelsWorkspace(t)
@@ -65,7 +65,7 @@ func TestConsolePanelsAdvancedPreference(t *testing.T) {
 	if _, err := settingscatalog.ApplyConsolePreference(path, custom, "owner", 0); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range "otsS8?" {
+	for _, r := range "osS8?" {
 		if ok, _ := cp.Key(ctx, true, consolePanelsRune(r)); ok {
 			t.Fatalf("Simple took legacy %q", r)
 		}
@@ -475,12 +475,8 @@ func TestConsolePanelsFunctionsOpeners(t *testing.T) {
 		}
 	}
 	choose("limits")
-	if w.boardUI.homePage != homePageReady {
-		t.Fatalf("Limits page %q", w.boardUI.homePage)
-	}
-	choose("limits")
-	if w.boardUI.homePage != homePageReady {
-		t.Fatal("Limits closed its own page")
+	if !cp.Open() {
+		t.Fatal("Limits did not open")
 	}
 	choose("reviews")
 	if !w.verView.Load() {

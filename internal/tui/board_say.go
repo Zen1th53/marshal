@@ -226,24 +226,22 @@ func (w *Workspace) sayTurn(_ context.Context, turn chattransport.Turn, delivery
 		w.markMarshalAnswered()
 	}
 	if tr == nil {
-		w.sayNote(item.echo(sayFailed, "no Marshal chat is open"))
+		reason, why := "no Marshal chat is open", "no Marshal chat is open; /marshal chat starts one"
 		if runtime {
 			// Nothing the owner typed is lost: the notice is not theirs.
+			w.sayNote(item.echo(sayFailed, reason))
 			return id
 		}
-		if w.noCodingCLI() {
-			// An open line hides the footer's answer, so the line stays
-			// closed and the footer says why nothing was sent.
-			w.memoryAnswer(noProviderHead+" Nothing was sent.", true)
-			return id
-		}
-		// The text goes back in the composer: nothing typed is lost.
-		w.composer.SetText(text)
-		w.say.open.Store(true)
-		why := "no Marshal chat is open; /marshal chat starts one"
 		if p := w.marshalStartWhy.Load(); p != nil && *p != "" {
 			why = *p
 		}
+		if w.noCodingCLI() {
+			reason, why = "no coding CLI is installed", "no coding CLI is installed"
+		}
+		w.sayNote(item.echo(sayFailed, reason))
+		// The text goes back in the composer: nothing typed is lost.
+		w.composer.SetText(text)
+		w.say.open.Store(true)
 		notSent := "Not sent: the Marshal chat is not running (" + why + ")"
 		w.setOutput(notSent+". Your text is back in the line below for a retry.", true)
 		return id

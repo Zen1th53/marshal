@@ -251,7 +251,13 @@
       method: "POST", cache: "no-store", credentials: "omit", body: body, headers: Object.assign({ "Content-Type": type }, auth())
     }).then(function (r) { return r.json(); });
   }
+  var conversationPlace;
   var providerFunctions = {
+    place: function (id, place) {
+      if (frame?.conversation?.id !== id || route.name !== "console") return;
+      conversationPlace = {id, project: frame.settingsActions?.projectId, place};
+      updateConsoleStatus(frame);
+    },
     post: function (body) { return providerFetch("/api/conversation/provider", "application/json", JSON.stringify(body)); },
     picture: function (id, request, file) {
       return providerFetch("/api/conversation/picture?" + new URLSearchParams({ conversation: id, request: request }), file.type, file);
@@ -283,6 +289,7 @@
     });
   }
   function disposeConsoleConversation() {
+    conversationPlace = null;
     if (consoleDelivery) consoleDelivery.dispose();
     consoleDelivery = null;
     if (conversation) conversation.dispose();
@@ -400,7 +407,7 @@
     // Adapters can echo the same outcome asynchronously after a receipt.
     // Keep their distinct inline guidance, but announce matching text once.
     if (typeof MutationObserver !== "undefined") {
-      var sources = [$("console-attention"), $("console-auto"), $("console-composer")].filter(Boolean);
+      var sources = [$("console-attention"), $("console-auto"), $("console-auto-dock"), $("console-composer")].filter(Boolean);
       var echoes = new WeakMap();
       function reconcile() {
         var failure = $("command-failure").textContent;
@@ -1116,7 +1123,11 @@
   var statusLoading;
   function updateConsoleStatus(f) {
     if (typeof consoleStatus !== "undefined" && consoleStatus) {
-      consoleStatus.update(f, $("offline").hidden, downAt && Date.now() - (performance.now() - downAt));
+      var here = conversationPlace;
+      if (here && (here.id !== f?.conversation?.id || here.project !== f?.settingsActions?.projectId)) {
+        here = conversationPlace = null;
+      }
+      consoleStatus.update(f, $("offline").hidden, downAt && Date.now() - (performance.now() - downAt), here?.place);
       return;
     }
     if (statusLoading || !f || !f.settingsActions || !f.settingsActions.console) return;
@@ -1158,10 +1169,6 @@
   function closeConsoleMenu(focus) {
     var menu = $("console-menu"), more = $("console-more");
     if (!menu || menu.hidden) return;
-    if (commandPreview && commandPreview.trigger === $("console-advanced")) {
-      closeCommandPreview();
-      feedback("", "");
-    }
     menu.hidden = true;
     more.setAttribute("aria-expanded", "false");
     if (focus) more.focus();
@@ -1362,13 +1369,19 @@
       }
       return;
     }
-    var scope = JSON.stringify([f.settingsActions?.projectId, f.top.project, !!f.act, mode]);
+    var canEdit = !!consolePreferenceAction(f);
+    var scope = JSON.stringify([f.settingsActions?.projectId, f.top.project, !!f.act, mode, canEdit]);
     if (consoleRuns && scope !== runsScope) disposeConsoleRuns();
     if (!consoleRuns) {
       runsScope = scope;
       // Task navigation stays in the sheet. A Work hash would exit Console.
       consoleRuns = runsModule.mountConsoleRunsAdapter(host, {
         createConsoleRuns, evGet,
+        setAdvanced: canEdit ? function (on) {
+          if (downAt || !consolePreferenceAction(frame) || frame.settingsActions.console.preference.advanced === on) return;
+          consoleRuns.close();
+          toggleConsoleAdvanced();
+        } : undefined,
         closed: function () {
           if (downAt) button.setAttribute("aria-disabled", "true");
         }
@@ -1393,6 +1406,11 @@
     }]);
     var runs = $("console-open-runs");
     if (runs && !runs.hidden && !runs.disabled) items.push([runs.textContent, "Open panel", () => runs.click()]);
+    var diff = Array.from($("console-attention")?.querySelectorAll("button") || []).find(button =>
+      button.textContent === "Open diff" && !button.disabled && button.getClientRects().length);
+    if (diff) items.push(["Open diff", "Review changes", function () {
+      if (!downAt && diff.isConnected && !diff.disabled && diff.getClientRects().length) diff.click();
+    }]);
     var find = $("console-thread").querySelector(".ct-query");
     if (find && !find.closest("[hidden]")) items.push(["Find in conversation", "Enter / Shift Enter for matches", () => find.focus()]);
     var advanced = consoleArchitecture && !architectureOffline && f.settingsActions?.console?.preference?.advanced;
@@ -1412,7 +1430,7 @@
     var advancedButton = $("console-advanced");
     if (advancedButton && !advancedButton.hidden && !advancedButton.disabled) {
       items.push(["Advanced", "Show more views", function () {
-        if ($("console-menu").hidden) $("console-more").click();
+        closeConsoleMenu();
         advancedButton.focus();
       }]);
     }
@@ -1455,6 +1473,11 @@
         };
         // The adapter ignores null. Withdraw actions while keeping the draft offline.
         state.tools = () => f ? consoleTools(f) : [];
+        var build = f?.settingsActions?.capabilities?.find(c => c.op === "manual/build" &&
+          c.token && c.taskId && c.attemptId && c.runId && c.target.kind === "run" && c.target.id === c.runId);
+        state.buildTask = build?.taskId;
+        state.empty = !!f && !f.thread?.turns?.length && !f.console?.attention && !f.top?.run;
+        state.contextWindow ??= f?.marshal?.contextWindow;
         adapter.update(f || {}, state);
       },
       dispose: function () {
@@ -1798,6 +1821,11 @@
       firstWritable = writable;
       consoleFirst = firstModule.mountConsoleFirstAdapter(slot, {
         recheck: writable ? recheckConsoleFirst : undefined,
+        refresh: function () {
+          if (route.name !== "console" || !frame || conversationClosed) return;
+          renderConsole(frame);
+          updateConsoleAttention(frame);
+        },
         leaveFocus: function () {
           if (route.name === "console" && !architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen && !conversationClosed) {
             show("console-lead", true);
@@ -1811,8 +1839,12 @@
   }
 
   var consoleAuto, autoModule, autoLoading, autoProject, autoOwner;
+  function autoPreview() {
+    var anchor = commandPreview?.anchor;
+    return anchor && (anchor === $("console-auto") || anchor === $("console-auto-dock"));
+  }
   function closeAutoPreview() {
-    if (commandPreview && commandPreview.anchor === $("console-auto")) {
+    if (autoPreview()) {
       closeCommandPreview();
       feedback("", "");
     }
@@ -1871,24 +1903,25 @@
     if (downAt) closeAutoPreview();
     // A frame may withdraw the action while its preview reply is in flight,
     // before checkCommandPreview has a panel to reconcile.
-    if (commandPreview?.anchor === slot && !commandCapability(commandPreview.body)?.token) {
+    if (autoPreview() && !commandCapability(commandPreview.body)?.token) {
       closeCommandPreview();
       feedback("bad", "This action changed. Look it over and preview it again.");
     }
-    consoleAuto.update(withoutEmptyAttention(f), {downAt, pending});
+    var current = withoutEmptyAttention(f);
+    consoleAuto.update(current, {downAt, pending});
 
     // Attention owns the live question, its keys and its confirmation.
     // Offline it withdraws, leaving Auto's read-only details in place.
-    var kind = f.console.attention?.kind;
+    var kind = current.console.attention?.kind;
     if (!downAt && $("console-attention") && (kind === "decision" || kind === "pause")) {
       var card = slot.querySelector(".auto-card");
-      if (!card.hidden) {
+      if (card && !card.hidden) {
         card.hidden = true;
         card.replaceChildren();
       }
       if (kind === "pause") {
         var controls = slot.querySelector(".auto-actions");
-        if (controls.firstChild) controls.replaceChildren();
+        if (controls?.firstChild) controls.replaceChildren();
       }
     }
   }
@@ -1896,6 +1929,7 @@
   // Right after a step the frame can still name the owner while its own words
   // say that nothing waits. That is no card, heading or sign of waiting.
   function withoutEmptyAttention(f) {
+    if (f) f = attentionModule?.attentionFrame?.(f) || f;
     var c = f && f.console, kind = c && c.attention && c.attention.kind, n = f && f.nowLine || {}, words;
     if (kind === "owner" || kind === "chat") words = kind === "chat" && n.chatPrompt || n.fromYou || (f.waiting && f.waiting.label);
     else if (kind === "inbox" && !(f.inbox && f.inbox.open && f.inbox.open.length)) words = f.inbox && ((f.inbox.lines || [])[0] || f.inbox.next);
@@ -1932,6 +1966,10 @@
       if (!attentionLoading) {
         attentionLoading = import("/console-attention-adapter.js").then(function (module) {
           attentionModule = module;
+          if (route.name === "console" && frame && !conversationClosed) {
+            renderConsole(frame);
+            updateConsoleAuto(frame);
+          }
           updateConsoleAttention(frame);
         }, function () {
           attentionFailed = true;
@@ -1988,8 +2026,12 @@
     if (!f) return "Marshal Console";
     if (!$("offline").hidden) return "Showing the last known state.";
     var c = f.console || {}, state = String(f.top.state || "");
+    var current = attentionModule?.attentionLead?.(f);
+    if (current) return current;
     if (c.attention) return c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
       attentionLeads[c.attention.kind] || "Something waits on you.";
+    if (c.mode === "manual" && (c.status?.thermalGuard || f.system?.thermalGuard) &&
+        (c.run === "ready" || c.run === "working")) return "The host is warm.";
     // The run's own state still says MERGING while the next task builds.
     var rows = f.tasks || [];
     var merged = state === "MERGING" && rows.some(function (t) { return t.state === "building"; }) &&
@@ -2012,7 +2054,7 @@
   function consoleTitle(f) {
     if (!$("offline").hidden) return "Disconnected · Marshal";
     var c = f && f.console || {}, left = c.attention && c.attention.remaining;
-    if (c.attention) return (left > 0 ? left + 1 + " need you" : left === 0 ? "1 needs you" : "Needs you") + " · Marshal";
+    if (c.attention && !c.quietResult) return (left > 0 ? left + 1 + " need you" : left === 0 ? "1 needs you" : "Needs you") + " · Marshal";
     var turn = (f && f.thread && f.thread.turns || []).slice(-1)[0];
     return (c.run === "planning" || c.run === "working" || turn && (turn.state === "running" || turn.state === "streaming") ?
       "Working · " : "") + "Marshal";
@@ -3617,6 +3659,12 @@
       arvAccept = data.available ? data : null;
       arvAcceptPending = data.pending === true;
       arvRenderAccept();
+      var mirror = $("ar-review-accept");
+      review.contentWindow.postMessage({
+        type: "marshal-board-review-accept-visible",
+        version: data.version, digest: data.digest,
+        visible: !!mirror && !mirror.hidden && !mirror.disabled
+      }, review.reviewOrigin);
       return;
     }
     if (data.type === "marshal-board-review-fullscreen") {
@@ -6028,7 +6076,10 @@
     commandPreview = null;
   }
   function placeCommandPreview(preview) {
-    if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
+    if ((preview.trigger && preview.trigger === $("console-advanced")) ||
+        (preview.anchor && preview.anchor === $("console-auto-dock"))) {
+      $("console-feedback").appendChild(preview.panel);
+    } else if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
     else if (preview.anchor && preview.anchor.isConnected) preview.anchor.after(preview.panel);
     else commandPanel(preview.body).appendChild(preview.panel);
   }

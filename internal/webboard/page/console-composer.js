@@ -176,7 +176,15 @@ function createConsoleComposer() {
   function stopping() {
     return state.streaming && typeof state.stop === "function";
   }
+  function prompt() {
+    const label = state.mode === "auto" ? "Add a note for Marshal" : "Message Marshal";
+    input.setAttribute("aria-label", label);
+    const wide = typeof window !== "undefined" && window.innerWidth >= 640;
+    input.placeholder = wide && state.mode === "manual" && state.functions ?
+      label + (state.buildTask ? ", or /marshal build " + state.buildTask : ", or / for commands") : label;
+  }
   function fit() {
+    prompt();
     input.style.height = "auto";
     input.style.height = Math.min(160, Math.max(44, input.scrollHeight)) + "px";
   }
@@ -258,12 +266,15 @@ function createConsoleComposer() {
     const pct = state.contextPct;
     context.hidden = !Number.isFinite(pct) || pct < 0 || pct > 100;
     if (!context.hidden) {
-      context.style.width = pct + "%";
+      const size = state.contextWindow;
+      const gauge = state.empty && Number.isSafeInteger(size) && size > 0;
+      context.setAttribute("data-window", gauge ? (size % 1000 ? String(size) : size / 1000 + "K") : "");
+      context.setAttribute("data-used", pct + "%");
+      context.style.width = gauge ? "" : pct + "%";
       context.setAttribute("aria-valuenow", String(pct));
-      context.setAttribute("aria-valuetext", pct + "% used");
+      context.setAttribute("aria-valuetext", pct + "% used" + (gauge ? " of " + size + " tokens" : ""));
     }
-    input.placeholder = state.mode === "auto" ? "Add a note for Marshal" : "Message Marshal";
-    input.setAttribute("aria-label", input.placeholder);
+    prompt();
     const items = state.queue || [];
     const key = JSON.stringify([!!state.edit, !!state.remove, items.map(x => [x.id, x.text])]);
     if (key !== queueKey) {

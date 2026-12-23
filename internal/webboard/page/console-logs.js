@@ -127,6 +127,7 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
   const chips = add(bar, "div", "cl-sources");
   chips.setAttribute("role", "group");
   chips.setAttribute("aria-label", "Source");
+  const feeds = {run: "tasks", worker: "lanes", tool: "steps", event: "activity"};
   const excluded = new Set();
   const filters = sources.map(source => button(chips, "cl-source", source, () => {
     if (!excluded.delete(source)) excluded.add(source);
@@ -222,7 +223,10 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
     }
     count.textContent = shown.length + " of " + rows.length + " lines";
     filters.forEach((node, i) => {
-      node.hidden = !excluded.has(sources[i]) && !rows.some(row => row.source === sources[i]);
+      // In a live view any source may arrive next. Allow filtering it
+      // before the first line without shifting controls under the pointer.
+      const live = subscribe && project === logRows && Object.hasOwn(frame, feeds[sources[i]]);
+      node.hidden = !live && !excluded.has(sources[i]) && !rows.some(row => row.source === sources[i]);
       node.setAttribute("aria-pressed", String(!excluded.has(sources[i])));
     });
     label.hidden = !rows.some(row => row.level) && select.value === "debug";
