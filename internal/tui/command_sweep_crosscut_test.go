@@ -739,7 +739,7 @@ func TestCommandSweepCrosscutMarshalApprovedPlanPTY(t *testing.T) {
 	// /marshal stop is the one Stop since v0.9.2 ("One Stop, one Continue").
 	settleLaunchScreen()
 	s.sendLine("/marshal stop")
-	s.mustSee(stopWorkAnswer)
+	s.mustSee(nothingRunsAnswer)
 }
 
 func TestCommandSweepCrosscutMarshalFailuresKeepPanel(t *testing.T) {

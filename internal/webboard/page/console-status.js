@@ -867,7 +867,9 @@ export function renderStatus(root, options) {
       if (selected) heading.append(node("span", "cs-check", "✓"));
       const sample = node("span", "cs-preview");
       preview(sample, active);
-      // The preview is not part of the name, nor of the hint made from it.
+      // The preview is not part of the name. A hint would only repeat the name,
+      // over the preset above.
+      card.dataset.hint = "none";
       card.setAttribute("aria-label", preset.Name + (preset.Suggested ? ", Marshal’s pick" : ""));
       card.setAttribute("aria-pressed", String(selected));
       card.replaceChildren(heading, sample);

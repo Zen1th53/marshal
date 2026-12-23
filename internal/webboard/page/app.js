@@ -1256,7 +1256,7 @@
       // A tap focuses a button too. The hint is for a keyboard's focus.
       if (event.type === "focusin" && !event.target.matches?.(":focus-visible")) return;
       var button = event.target.closest?.("button");
-      if (!button || button === target || button.disabled) return;
+      if (!button || button === target || button.disabled || button.dataset.hint === "none") return;
       hide();
       target = button;
       // Status already has a disclosure with the full, live reading.
