@@ -1169,7 +1169,7 @@
         transition = document.startViewTransition(apply);
       } else apply();
     }
-    consoleTheme = function () {
+    var openTheme = function () {
       var dialog = el("dialog", "console-theme");
       dialog.setAttribute("aria-label", "Theme");
       dialog.append(el("h2", "", "Theme"), el("p", "", "Point at one to try it. A click keeps it in this browser."));
@@ -1221,6 +1221,8 @@
       current.autofocus = true;
       dialog.showModal();
     };
+    openTheme.set = function (value) { tryTheme(value); setting.value = value; preview = null; choose(); };
+    consoleTheme = openTheme;
   }
 
   function runLabel(run) {
@@ -1309,6 +1311,9 @@
       if (event.type === "focusin" && !event.target.matches?.(":focus-visible")) return;
       var button = event.target.closest?.("button");
       if (!button || button === target || button.disabled || button.dataset.hint === "none") return;
+      // What a button already says in words is not said twice.
+      if (!button.matches(".cs-item") && !button.dataset.hint && !button.getAttribute("aria-keyshortcuts") &&
+        /\w{2}/.test(button.innerText)) return;
       hide();
       target = button;
       // Status already has a disclosure with the full, live reading.
@@ -1366,6 +1371,11 @@
     setupConsoleHints();
     var menu = $("console-menu"), more = $("console-more"), theme;
     if (!menu || !more) return;
+    var look = $("console-look");
+    if (look && consoleTheme) {
+      look.hidden = false;
+      look.onclick = function () { consoleTheme.set(document.documentElement.dataset.theme === "light" ? "dark" : "light"); };
+    }
     more.addEventListener("click", function () {
       if (!menu.hidden) { closeConsoleMenu(); return; }
       if (consoleTheme && !theme && menu.appendChild) {
@@ -1544,7 +1554,7 @@
       if (!downAt && diff.isConnected && !diff.disabled && diff.getClientRects().length) diff.click();
     }]);
     var find = $("console-thread").querySelector(".ct-query");
-    if (find && !find.closest("[hidden]")) items.push(["Find in conversation", "Enter / Shift Enter for matches", () => find.focus()]);
+    if (find && !find.closest("[hidden]")) items.push(["Find in conversation", "In the messages on this page", () => find.focus()]);
     var advanced = consoleArchitecture && !architectureOffline && consoleDisplay(f)?.preference?.advanced;
     function openSetting(key) {
       openConsoleView("settings", function () {
@@ -1560,10 +1570,13 @@
         filterSettings();
       });
     }
-    items.push(["Settings", "All settings", () => openSetting("")]);
-    if (advanced) items.push(["Backdrop", "Show dots", () => openSetting("console-display")]);
+    if (consoleNav) for (const section of navModule.sections) {
+      if (section.id !== consoleViewNow()) items.push([section.name, section.says, () => goSection(section.id)]);
+    }
+    else items.push(["Settings", "All settings", () => openSetting("")]);
+    if (advanced && !consoleNav) items.push(["Backdrop", "Show dots", () => openSetting("console-display")]);
     var advancedButton = $("console-advanced");
-    if (advancedButton && !advancedButton.hidden && !advancedButton.disabled) {
+    if (advancedButton && !consoleNav && !advancedButton.hidden && !advancedButton.disabled) {
       items.push(["Advanced", "Show more views", function () {
         closeConsoleMenu();
         advancedButton.focus();
@@ -1643,7 +1656,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-marks.js", "/console-living.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-marks.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
             if (loadFunctions) return loadConversationScript("/console-functions.js")
@@ -1750,7 +1763,7 @@
       if (logs) consoleLogs = logs[1].mountConsoleLogsView({logs: $("console-logs"), nav}, logs[0]);
       var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
         get: evGet, newSettingRequest,
-        // TEMP W4A: one press, and the open review's Accept.
+        // One press, and the open review's Accept.
         newWorkRequest, sendNow: sendCommandNow, review: {accept: arvPressAccept, unblock: arvPressUnblock},
         previewSetting: function (body, button, applied) {
           if (active(button)) return previewSetting(body, button, applied);
@@ -1837,7 +1850,7 @@
   function updateConsoleViews(f, current) {
     // The navigation must mark the destination before Logs returns focus.
     var advanced = viewHere || (hasNoSettings(f) ? advancedHere : undefined);
-    consoleArchitecture.update(f, {current, advanced, accept: arvAccept && Object.assign({}, arvAccept, {pending: arvAcceptPending})});  // TEMP W4A: accept
+    consoleArchitecture.update(f, {current, advanced, accept: arvAccept && Object.assign({}, arvAccept, {pending: arvAcceptPending})});
     consoleLogs?.update(f, {current, advanced});
     if (healthView && !architectureOffline) updateConsoleHealth(f);
     if (settingsOpen) updateConsoleSettings(f);
@@ -1849,9 +1862,11 @@
       slot.scrollTop = 0;
       consoleTasks = architectureModules[3].mountConsoleTasks(slot, taskView, {
         evGet,
-        renderWorkControls: (f, id, box) => renderWorkControls(f, id, box, previewTask),
-        renderReviewWaitActions: (f, t, box) => renderReviewWaitActions(f, t, box, previewTask),
-        renderManualTask,
+        // Every action of a task is one press.
+        press(cap, payload, button) {
+          if (!slot.contains(button) || architectureOffline) return;
+          return doNow(cap.op === "settings/set" ? newSettingRequest(cap, payload.value) : newWorkRequest(cap, payload), button);
+        },
         renderDiff(id, box) {
           var status = box.appendChild(el("p", "muted"));
           status.setAttribute("role", "status");
@@ -1874,10 +1889,10 @@
       slot.hidden = false;
       slot.scrollTop = 0;
       var pane = architectureModules[4].mountConsoleHealth(slot, healthView, f.act ? {
-        newWorkRequest, teamPayload,
-        previewSetting(body, button) {
+        // Every action of an engine is one press.
+        act(cap, button) {
           if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
-          return previewSetting(body, button, null, previewNotRefreshed);
+          return doNow(newWorkRequest(cap, teamPayload(cap)), button);
         },
         postBoardStatus(body) {
           if (pane !== consoleHealth || architectureOffline) return;
@@ -2089,9 +2104,9 @@
     }
     if (!consoleNav) {
       var phone = window.matchMedia("(max-width:719px)"), slim = window.matchMedia("(max-width:1179px)");
-      // The other way to the sections, for the owner to compare: ?sections=more
-      var more = new URLSearchParams(location.search).get("sections") === "more";
-      consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => more || phone.matches, narrow: () => slim.matches});
+      // The other way to the sections, to compare: ?sections=icons keeps them in sight
+      var icons = new URLSearchParams(location.search).get("sections") === "icons";
+      consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => !icons || phone.matches, narrow: () => true});
     }
     var current = viewAsked?.step ? viewAsked.name : consoleViewNow();
     consoleNav.update(f, {current: current, offline: !!downAt});
@@ -2445,6 +2460,33 @@
     return state ? sentence(state.toLowerCase()) : "Marshal Console";
   }
 
+  // An empty conversation begins in the middle of the page. With the first
+  // message the box travels to its place at the foot.
+  var beginnings = ["Read this project and explain it", "Find the weakest part and fix it", "Plan the next feature with me"];
+  function consoleStart(on) {
+    var shell = $("console-shell"), box = $("console-composer"), starts = $("console-starts");
+    if (!starts || !shell.toggleAttribute || on === shell.hasAttribute("data-start")) return;
+    if (on && !starts.children.length) beginnings.forEach(function (words) {
+      var b = el("button", "", words);
+      b.type = "button";
+      b.onclick = function () {
+        var input = box.querySelector(".cc-input");
+        if (!input || input.readOnly) return;
+        input.value = words;
+        input.dispatchEvent(new Event("input", {bubbles: true}));
+        box.querySelector(".cc-submit").click();
+        input.focus({preventScroll: true});
+      };
+      starts.append(b);
+    });
+    var from = box.getBoundingClientRect().top;
+    shell.toggleAttribute("data-start", on);
+    show("console-starts", on);
+    var way = from - box.getBoundingClientRect().top;
+    if (!on && way && !document.hidden && box.animate && window.matchMedia("(prefers-reduced-motion: no-preference)").matches)
+      box.animate([{transform: "translateY(" + way + "px)"}, {transform: "none"}], {duration: 460, easing: "cubic-bezier(.25,1,.5,1)"});
+  }
+
   // An order that Marshal carried out itself can stand below the answer that is
   // still written.
   function replying(f) {
@@ -2479,8 +2521,11 @@
     var first = updateConsoleFirst(f);
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
     show("console-lead", !first);
-    var dots = !first && empty && !calm.console?.attention && !(f.thread && f.thread.turns && f.thread.turns.length) &&
-      !(display && display.preference && display.preference.hideDots === true);
+    consoleStart(!first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
+      consoleViewNow() === "chat");
+    var starting = $("console-shell").hasAttribute?.("data-start");
+    if (starting) lead = "What should Marshal build?";
+    var dots = false;
     if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
     setText("console-project", project);
@@ -3960,7 +4005,7 @@
     unblock.textContent = unblock.hidden ? "" : arvAccept.fixLabel;
     unblock.onclick = function (event) { if (!unblock.hidden) arvPressUnblock(event); };
     button.onclick = function (event) { if (!button.disabled && !button.hidden) arvPressAccept(event); };
-    // TEMP W4A: the Console's own map shows the same Accept.
+    // The Console's own map shows the same Accept.
     if (arvConsole && architectureOpen && consoleArchitecture && frame) updateConsoleViews(frame, consoleViewNow());
   }
   function arvPressUnblock(event) {
@@ -6666,7 +6711,7 @@
       feedback("bad", e.message, e.commandFailureSequence);
     });
   }
-  // TEMP W4A: a choice that needs no second question: one press previews the
+  // A choice that needs no second question: one press previews the
   // request and sends it. A lost answer is followed as after Confirm.
   function sendCommandNow(body, trigger, applied) {
     var unresolved = sessionStorage.getItem(settingSubmitted);

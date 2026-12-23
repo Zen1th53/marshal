@@ -49,7 +49,7 @@ names = [n for n in order if n in found] + sorted(set(found) - set(order))
 states = ",\n".join(found[n].read_text().strip().replace("<", "\\u003c") for n in names)
 (out / "showroom-states.js").write_text("globalThis.showroomScenes = [\n" + states + "\n];\n")
 (out / "showroom.js").write_text((page / "showroom/showroom.js").read_text())
-# TEMP W4A: the separate review page, for its frame.
+# The separate review page, for its frame.
 review = json.dumps((page / "../../architecturereview/review.html").read_text()).replace("<", "\\u003c")
 (out / "showroom-review.js").write_text("globalThis.showroomReviewPage = " + review + ";\n")
 html = (page / "index.html").read_text().replace('href="/', 'href="')

@@ -273,6 +273,3 @@
   background:var(--panel-2); border:0;
 }
 #console-shell .ch-view button { border:0; }
-
-/* TEMP W4A: the short word after an action stands above every view. */
-#console-shell #console-feedback .feedback:is(.ok,.wait) { z-index:6; }

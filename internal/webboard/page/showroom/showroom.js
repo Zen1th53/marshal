@@ -14,13 +14,23 @@
     ["", "decide:from-you.decide/allow", "allowed"],
     ["", "decide:from-you.decide/deny", "denied"],
     ["", "decide:card.choose/", "worker"],
-    ["", "decide:pause/", "auto"],
     ["", "work:manual/merge", "merged"],
     ["", "work:manual/architecture", "arch-drawing"],
     ["", "work:task/return", "worker"],
-    ["", "set:work-mode/auto", "auto"],
     ["", "set:work-mode/manual", "open"]
   ];
+
+  // The models of every engine, shaped as settings.engines of the frame.
+  const list = (...rows) => ({options: rows.map(([id, name, meaning]) => ({id, name, meaning: meaning || ""}))});
+  const engines = {
+    claude: {model: list(["opus", "Opus 5.6", "Deepest, for hard work"], ["fable", "Fable 5.2", "Finds bold ideas"], ["sonnet", "Sonnet 5.6", "Fast and balanced"], ["haiku", "Haiku 5.5", "Quick small jobs"]),
+      level: list(["low", "low"], ["medium", "medium"], ["high", "high"], ["max", "max"])},
+    codex: {model: list(["gpt-6.3-astra", "GPT-6.3 Astra", "Builds large changes"], ["gpt-6-sol", "GPT-6 Sol", "Everyday building"]),
+      level: list(["low", "low"], ["medium", "medium"], ["high", "high"], ["xhigh", "xhigh"])},
+    agy: {model: list(["gemini-4-neon", "Gemini 4 Neon", "Reads very long files"], ["gemini-3.8-pro", "Gemini 3.8 Pro", "Broad knowledge"]),
+      level: list(["low", "low"], ["medium", "medium"], ["high", "high"])},
+    opencode: {model: list(["glm-5.2", "GLM 5.2", "Open model, steady"], ["kimi-k3", "Kimi K3", "Open model, long tasks"]), level: list()}
+  };
 
   // ---- the frame on screen
   let scene, frame, step = 0, timers = [], speed = 1, ended = true, down = false;
@@ -38,9 +48,17 @@
   function shown() {
     const f = JSON.parse(JSON.stringify(frame));
     const talk = f.conversation, turns = f.thread?.turns || [];
+    if (f.top && !f.top.autoLocked) f.top.autoLocked = "Auto is coming soon. Until then you work in Manual.";
+    for (const c of f.settingsActions?.capabilities || []) if (c.target?.id === "work-mode" && c.values) c.values = c.values.filter(v => v !== "auto");
+    if (f.settings) f.settings.engines ||= engines;
     if (talk) {
       talk.id += "-" + jump;
       if (talk.queue) talk.queue = talk.queue.filter(m => !gone.has(m.id));
+      if (picked.provider && talk.facts) {
+        const theirs = engines[picked.provider];
+        f.marshal.provider = talk.facts.provider = picked.provider;
+        for (const kind of ["model", "level"]) talk.facts[kind] = {...talk.facts[kind], options: theirs[kind].options};
+      }
       for (const kind of ["model", "level", "mode"]) {
         if (picked[kind] && talk.facts?.[kind]) Object.assign(talk.facts[kind], {current: picked[kind], chosenBy: "owner"});
       }
@@ -83,7 +101,7 @@
     if (!(frame.thread?.turns || []).length) prompts.clear();
     openView();
   }
-  // TEMP WEBUI-W4B: a scene that names a view opens the page on it.
+  // A scene that names a view opens the page on it.
   let viewOpen = false;
   function openView() {
     if (!scene.view && !viewOpen) return;
@@ -128,7 +146,7 @@
     if (recorded) prompts.set(recorded, text);
   }
 
-  // ---- TEMP W4A: what a view reads, and its review
+  // ---- What a view reads, and its review
   let review = null;            // the review page's own state, after an answer
   function read(at) {
     if (at.pathname.startsWith("/api/memory")) return memory(at);
@@ -245,6 +263,17 @@
     }), {headers: {"Content-Type": "text/event-stream"}});
   }
   setInterval(() => { for (const s of streams) s.enqueue(new TextEncoder().encode(":\n\n")); }, 15000);
+  // On This computer the gauges move, as the host's own events do.
+  setInterval(() => {
+    const v = scene.view === "host" && !down && frame.system;
+    if (!v) return;
+    const near = (key, by) => { if (v[key] >= 0) v[key] = Math.max(1, Math.min(99, v[key] + Math.round((Math.random() - .5) * by))); };
+    near("cpuPct", 14); near("memPct", 3); near("tempC", 3);
+    const {cpuPct, memPct, diskPct, tempC, memory, disk} = v;
+    if (memory) memory.used = Math.round(memory.total * memPct / 100);
+    const event = new TextEncoder().encode("event: vitals\ndata: " + JSON.stringify({cpuPct, memPct, diskPct, tempC, memory, disk}) + "\n\n");
+    for (const s of streams) s.enqueue(event);
+  }, 1500);
   function connect(on) {
     if (down === !on) return;
     down = !on;
@@ -252,6 +281,27 @@
       for (const s of streams) s.close();
       streams.clear();
     } else document.getElementById("console-retry-now")?.click();
+  }
+
+  // A scene of the Settings view keeps what is chosen in it.
+  // A model and its effort are one choice there and two rows of the frame.
+  function settingSet(key, value) {
+    if (scene.view !== "settings") return false;
+    const rows = frame.settings.rows, pair = /^(.*)-choice$/.exec(key);
+    const put = (name, v) => {
+      const row = rows.find(r => r.key === name);
+      if (row) Object.assign(row, {value: v, effective: v || row.effective, next: v || row.next, source: "project"});
+    };
+    if (key === "setting-pin") {
+      const row = rows.find(r => r.key === value.replace(/-choice$/, "-model"));
+      if (row) row.source += value.endsWith("-choice") ? " · model: pinned: you set this value · effort: pinned: you set this value" : " · pinned: you set this value";
+    } else if (pair) value.split(" ").forEach((v, i) => put(pair[1] + (i ? "-effort" : "-model"), v));
+    else put(key, value);
+    if (key === "marshal-engine") { put("marshal-model", ""); put("marshal-effort", ""); }
+    frame.settings.revision++;
+    for (const c of frame.settingsActions.capabilities) if (c.op === "settings/set") c.revision = frame.settings.revision;
+    setTimeout(send, 90);
+    return true;
   }
 
   function act(body) {
@@ -270,6 +320,10 @@
       const receipt = {requestId: body.requestId, status: "applied", result: memoryDid(body.op, body.payload), effects: []};
       receipts.set(body.requestId, receipt);
       return soon(receipt, 200, 160);
+    } else if (body.op === "settings/set" && settingSet(key, value)) {
+      const receipt = {requestId: body.requestId, status: "applied", result: key === "setting-pin" ? "Pinned. Marshal will not change this setting." : "Saved.", revision: frame.settings.revision, effects: [key]};
+      receipts.set(body.requestId, receipt);
+      return soon(receipt, 200, 320);
     } else follow(body.op === "settings/set" ? "set:" + key + "/" + value : "work:" + body.op);
     const receipt = {requestId: body.requestId, status: "applied", result: "Done.", effects: []};
     receipts.set(body.requestId, receipt);
@@ -286,7 +340,15 @@
     if (body.action === "files") return soon({status: "done", text: "", files: files.filter(f => f.includes(body.text))});
     if (["model", "level", "mode"].includes(body.action)) {
       // The answer first, then the frame that shows it, as the Board does.
-      setTimeout(() => { picked[body.action] = body.value; send(); }, 220);
+      setTimeout(() => {
+        if (body.action === "model") {
+          picked.provider = body.provider || picked.provider;
+          const levels = picked.provider && engines[picked.provider].level.options;
+          if (levels && !levels.some(o => o.id === picked.level)) picked.level = levels[Math.floor(levels.length / 2)]?.id;
+        }
+        picked[body.action] = body.value;
+        send();
+      }, 220);
       return soon({status: "done", text: "Done.", current: body.value}, 200, 200);
     }
     if (body.action === "stop") {
@@ -325,7 +387,7 @@
     if (at.pathname === "/api/events") return Promise.resolve().then(() => events(options.signal));
     if (down) return Promise.reject(new TypeError("offline"));
     const body = typeof options.body === "string" ? JSON.parse(options.body) : null;
-    const kept = !body && read(at);  // TEMP W4A
+    const kept = !body && read(at); 
     if (kept) return kept;
     switch (at.pathname) {
     case "/api/session": return soon({session: "synthetic-session"});
@@ -379,7 +441,7 @@
     const host = document.createElement("div");
     const root = host.attachShadow({mode: "open"});
     root.innerHTML = `<style>
-      :host { position:fixed; top:8px; right:8px; z-index:2147483647; font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
+      :host { position:fixed; top:8px; left:8px; z-index:2147483647; font:12px/1.4 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif; }
       details { color:#dfe5ec; background:#24272e; border:1px solid #646973; border-radius:8px; box-shadow:0 8px 24px rgb(0 0 0 / .35); }
       summary { padding:6px 10px; cursor:pointer; list-style:none; max-width:min(260px,60vw); white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
       summary::before { content:"Showroom · "; color:#9ba0aa; }
@@ -394,6 +456,8 @@
       <select id="play" aria-label="Play a sequence"></select>
       <div class="row"><button type="button" id="again">Play again</button><select id="tempo" aria-label="Speed">
         <option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select></div>
+      <button type="button" id="rail"></button>
+      <button type="button" id="living"></button>
       <p>Or use the page: send a message, answer the card, change the model.</p></div></details>`;
     box = root.querySelector("details");
     label = root.querySelector("summary");
@@ -410,6 +474,18 @@
     option(picker, "offline", "States · The connection is lost");
     picker.onchange = () => { if (picker.value === "offline") { clear(); connect(false); paint(); } else if (picker.value) show(picker.value); };
     replay.onchange = () => { if (replay.value) play(replay.value, true); replay.value = ""; };
+    // Two choices for the owner to compare, kept in the address.
+    const variant = (id, key, value, on, off) => {
+      const button = root.getElementById(id), now = wish.get(key) === value;
+      button.textContent = now ? off : on;
+      button.onclick = () => {
+        const to = new URLSearchParams(location.search);
+        if (now) to.delete(key); else to.set(key, value);
+        location.search = to;
+      };
+    };
+    variant("rail", "sections", "icons", "Sections: show the icons always", "Sections: only behind the M");
+    variant("living", "living", "everywhere", "Particles: also while working", "Particles: only in the thinking bar");
     root.getElementById("again").onclick = () => play(scene.id, true);
     tempo.onchange = () => { speed = +tempo.value; if (speed !== 1) slow(); };
     // The page closes its panels on a press outside them. This is no part of it.
@@ -425,12 +501,37 @@
 
   // index.html?state=permission opens a state, ?play=answer a sequence.
   const wish = new URLSearchParams(location.search);
+  if (wish.has("theme")) try { localStorage.setItem("marshal-board-theme", wish.get("theme")); } catch { /* follows the system */ }
+  if (wish.has("living")) document.documentElement.dataset.living = wish.get("living");
   const first = [wish.get("state"), wish.get("play"), "open"].find(id => scenes.has(id));
   start(first);
-  if (first === wish.get("state")) advance(scene.steps.length - 1);
+  if (first === wish.get("state")) advance(Math.min(wish.get("step") ?? Infinity, scene.steps.length - 1));
+  // Pictures of what a click opens: &do=click .cp-pick-model;wait 300;key Escape
+  async function walk(orders) {
+    const pause = ms => new Promise(done => setTimeout(done, ms));
+    for (const order of orders.split(";")) {
+      const [, what, rest] = /^\s*(\w+)\s*(.*)$/.exec(order) || [];
+      if (what === "wait") { await pause(+rest); continue; }
+      if (what === "key") { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: rest, bubbles: true, cancelable: true})); await pause(60); continue; }
+      const [, to, words] = /^(.*?)(?:\s*=\s*(.*))?$/.exec(rest);
+      let el;
+      for (let tries = 0; tries < 60 && !(el = [...document.querySelectorAll(what === "press" ? "button,[role=button],[role=option],a" : to)]
+        .find(e => e.offsetParent !== null && (what !== "press" || e.textContent.trim() === rest || e.getAttribute("aria-label") === rest))); tries++) await pause(50);
+      if (!el) { console.error("The showroom found nothing for: " + order); document.title = "missing: " + order; return; }
+      if (what === "type") {
+        el.focus();
+        el.value = words;
+        el.dispatchEvent(new Event("input", {bubbles: true}));
+      } else el.click();
+      await pause(60);
+    }
+  }
   globalThis.showroom = {show, play, connect, scenes: [...scenes.keys()], get scene() { return scene.id; }, get ended() { return ended; }};
   document.addEventListener("DOMContentLoaded", () => {
     if (!wish.has("bare")) build();
     if (first === wish.get("play")) play(first, true);
+    // A browser that only takes a picture draws no frame unless somebody asks.
+    if (wish.has("bare")) (function frame() { requestAnimationFrame(frame); })();
+    if (wish.has("do")) walk(wish.get("do"));
   });
 })();

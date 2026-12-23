@@ -1,12 +1,14 @@
-// Mount once per Settings visit. Pass mergeChoiceRows and settingMeta from the
+// The Settings view: a chosen few in the order an owner changes them, the rest
+// behind "More settings". Every value is one press, works at once and can be
+// taken back. Mount once per Settings visit. Pass mergeChoiceRows and settingMeta from the
 // Board, then call update(frame) on repaint and destroy() on route exit.
 // submit(capability, value, projectId) runs the existing preview, confirmation
 // and receipt flow for that exact snapshot. Return the receipt, never a link.
 // Optional evidence(row) supplies only published facts, never inferred picks.
-// The retained router owns Memory, report preview, explicit Send and Back.
 const displayKey = "console-display";
 const claudeLimitsKey = "read-claude-limits";
 const pinKey = "setting-pin";
+const engineKey = "marshal-engine";
 // What an owner changes most stands on top: who builds, who reviews, how many
 // at once, the checks, what may run without a question, and the work mode.
 // Each place takes the first of its keys that this edition lets the owner set.
@@ -26,6 +28,21 @@ function hasValue(value) {
 // What Marshal would choose has lines of its own beside the source.
 function sourceText(row) {
   return row.pick ? String(row.source || "").replace(/ · Marshal would .*$/, "") : row.source;
+}
+
+// Which engine a model row belongs to, and the models and thinking levels to
+// choose from. The Settings list them for each engine; without that list only
+// the engine of the Marshal's conversation has reported its own. Absent lists
+// are not "none".
+function modelsFor(frame, key) {
+  const pair = /^(.*?)(?:-worker)?-choice$/.exec(key);
+  if (!pair) return undefined;
+  const facts = frame.conversation?.facts, chosen = frame.settings?.rows?.find(r => r.key === engineKey);
+  const engine = pair[1] === "marshal" ? chosen?.next || chosen?.value || facts?.provider || frame.marshal?.provider || "" : pair[1];
+  const known = frame.settings?.engines?.[engine] || (facts?.provider === engine ? facts : null);
+  const list = choices => (choices?.options || []).map(o => ({value: o.id, name: o.name || o.id, meaning: o.meaning, forbidden: o.forbidden}));
+  const worker = frame.workers?.find(w => w.provider === engine);
+  return {engine, models: list(known?.model), levels: list(known?.level), installed: worker?.installed ?? !!known};
 }
 
 function settingsRows(frame, host) {
@@ -62,8 +79,7 @@ function settingsRows(frame, host) {
       (row.pick ? {pick: row.pick, why: row.pickReason, observed: true} : {});
     const values = dots ? ["on", "off"] : cap?.values || [];
     const writable = cap?.token && host.submit && (!claude || values.length);
-    const lock = row.lockedReason || (writable ? "" : "Read only on this Board." +
-      (outside ? " Confirm it in the terminal: /marshal settings " + row.key + " <value>" : ""));
+    const lock = row.lockedReason || (writable ? "" : "Read only on this Board.");
     const value = hasValue(row.value) ? row.value : row.effective;
     const current = hasValue(value) ? value : "Unknown";
     // The Board's read-only fallback explains editing, not a missing value.
@@ -72,7 +88,7 @@ function settingsRows(frame, host) {
       reason = row.lockedReason?.trim() || facts.reason?.trim() ||
         (hasValue(value) ? "No reason provided." : "No value reported.");
     }
-    return {row, cap, pin, outside, lock, facts, values, dots, claude, current, reason, label: meta?.label || row.key,
+    return {row, cap, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, dots, claude, current, reason, label: meta?.label || row.key,
       help: facts.reason || row.help || meta?.help, project: actions.projectId,
       display: dots ? display : null};
   });
@@ -84,9 +100,131 @@ function visible(value) {
   return String(value ?? "").replace(/\S*token(?:=|%3d)\S*/gi, "[hidden]");
 }
 
+const engineNames = {any: "Any", claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode"};
+
+// The short name and the one sentence of the settings that stand first. The
+// others keep the words of the Board and of the catalogue.
+const words = {
+  "failover-order": ["Build engine", "Gets new work first. The others follow when it has no room."],
+  "review-provider": ["Review engine", "Reads every finished task before it counts."],
+  "global-cap": ["Workers at once", "How many tasks are built side by side."],
+  "worker-test-command": ["Checks before hand-in", "The command a worker runs before it hands in a Manual task."],
+  "worker-allow-commands": ["Allowed without asking", "Commands a Claude or Antigravity worker may run by itself."],
+  "work-mode": ["Mode for a new goal", "In Manual the Marshal waits for you at each step."],
+  [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine starts with the next conversation."],
+  "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
+  "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
+  "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],
+  [displayKey]: ["Backdrop", "Faint dots in the empty space of the first screen."]
+};
+
+// What can be pressed for a setting that is a number. Any other number is
+// written under "Details". "default" takes the value back to the usual one.
+const steps = {
+  "global-cap": ["0", "1", "2", "3", "4", "6", "8"], "rework-limit": ["0", "1", "2", "3", "5"],
+  "worker-stall-minutes": ["0", "15", "30", "60"], "manual-build-minutes": ["default", "15", "30", "120"],
+  "infra-retry-limit": ["default", "3", "10", "0"], "infra-failover-streak": ["default", "1", "3", "0"],
+  "infra-cooldown-seconds": ["default", "60", "1800", "0"], "verification-timeout-seconds": ["default", "900", "3600", "0"],
+  "fresh-session-retry-limit": ["default", "0", "1", "3"]
+};
+const zeros = {"global-cap": "Automatic", "rework-limit": "None", "worker-stall-minutes": "Off", "infra-retry-limit": "No limit",
+  "infra-failover-streak": "Off", "infra-cooldown-seconds": "Off", "verification-timeout-seconds": "No limit", "fresh-session-retry-limit": "Ask me"};
+
+function amount(value, units) {
+  const n = Number(value);
+  const seconds = units === "seconds" ? n : units === "minutes" ? n * 60 : 0;
+  if (seconds && seconds % 3600 === 0) return seconds / 3600 + " h";
+  if (seconds && seconds % 60 === 0) return seconds / 60 + " min";
+  return value + (units === "seconds" ? " s" : units === "°C" ? " °C" : "");
+}
+
+function numberWord(key, value, row) {
+  const limit = /-limit$/.test(key) && !zeros[key];
+  if (value === "0" && (zeros[key] || limit)) {
+    const automatic = limit || key === "global-cap";
+    return (zeros[key] || "Automatic") + (automatic && row.value === "0" && row.effective > 0 ? " · " + row.effective : "");
+  }
+  if (value === "default") return "Usual" + (!hasValue(row.value) && hasValue(row.effective) ? " · " + amount(row.effective, row.units) : "");
+  return amount(value, row.units);
+}
+
+// A model's id in the form people say it: "gpt-6.2-sol" is "GPT 6.2 Sol".
+const modelWord = id => id.replace(/^opencode\//, "").replace(/^gpt\b/, "GPT").split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+const levelWord = id => ({xhigh: "Extra high"})[id] || id.charAt(0).toUpperCase() + id.slice(1);
+const half = value => !value || value === "default" ? "Default" : value === "none" ? "Engine’s own" : value;
+
+// drawModelMark is the one place that draws the mark of an engine or a model.
+// The page's living marks take the place of its points once they are there.
+export function drawModelMark(el, facts) {
+  el.dataset.engine = facts.engine || "";
+  if (facts.level) el.dataset.level = facts.level;
+  el.setAttribute("aria-hidden", "true");
+  globalThis.consoleLiving?.model(el, {provider: facts.engine, model: facts.model || "", level: facts.level || ""});
+}
+
+// What a row offers to press: groups of choices, each with the value that a
+// press sends. Nothing here decides what is allowed; the server does.
+function offers(item) {
+  const {row, facts, values, models} = item, key = row.key, value = String(row.value ?? "");
+  if (item.dots || values.length) {
+    const flip = values.length === 2 && values.includes("on") && values.includes("off");
+    return {kind: flip ? "switch" : "row", groups: [{current: value, choices: values.map(v => ({value: v,
+      name: engineNames[v] || item.options?.[v]?.[0] || v.charAt(0).toUpperCase() + v.slice(1),
+      meaning: item.options?.[v]?.[1], engine: engineNames[v] && v !== "any" ? v : "", pick: v === facts.pick, soon: soon[key]?.[v]}))}]};
+  }
+  if (models) {
+    const [model = "default", level = "default"] = value.split(/\s+/);
+    const [pickModel, pickLevel] = String(facts.pick || "").split(/\s+/);
+    // A list the engine did not report holds what is known: the value in use,
+    // Marshal's pick and the two words that every engine takes.
+    const list = (known, current, pick, word) => {
+      const out = known.map(o => o.name === o.value ? {...o, name: word(o.value)} : o);
+      for (const v of [current, pick]) if (v && !["default", "none"].includes(v) && !out.some(o => o.value === v)) out.unshift({value: v, name: word(v)});
+      out.push({value: "default", name: "Default", meaning: "Marshal’s usual choice for this engine."});
+      if (current === "none") out.push({value: "none", name: "Engine’s own", meaning: "Whatever the engine itself starts with."});
+      return out;
+    };
+    return {kind: "row", groups: [
+      {label: "Model", current: model, choices: list(models.models, model, pickModel, modelWord).map(o => ({...o, send: o.value + " " + level, engine: models.engine, model: o.value, level, pick: o.value === pickModel}))},
+      {label: "Thinking", current: level, choices: list(models.levels, level, pickLevel, levelWord).map(o => ({...o, meaning: "", send: model + " " + o.value, pick: o.value === pickLevel}))}
+    ]};
+  }
+  if (key === "failover-order") {
+    const order = String(row.effective || value).split(",").map(v => v.trim()).filter(v => engineNames[v]);
+    if (order.length < 2) return {kind: "text", groups: []};
+    const first = String(facts.pick || "").split(",")[0];
+    return {kind: "row", numbered: true, groups: [{current: order[0], choices: order.map(v => ({value: v, name: engineNames[v], engine: v,
+      send: [v, ...order.filter(o => o !== v)].join(","), pick: v === first}))}]};
+  }
+  const list = steps[key] || (/^(codex|claude|agy|opencode)-limit$/.test(key) ? ["0", "1", "2", "3", "4"] : null);
+  if (list) {
+    const current = value === "" ? "default" : value, all = list.slice();
+    for (const v of [current, facts.pick]) if (v && !all.includes(v)) all.push(v);
+    return {kind: "row", groups: [{current, choices: all.map(v => ({value: v, name: numberWord(key, v, row), pick: v === facts.pick}))}]};
+  }
+  return {kind: "text", groups: []};
+}
+
+// The value that takes a change back.
+function before(row) {
+  if (hasValue(row.value)) return String(row.value);
+  if (row.key === "failover-order" || row.key === "worker-allow-commands" || row.key === "worker-read-dirs") return "";
+  return row.key === "worker-test-command" ? "\"\"" : "default";
+}
+
+// What is drawn and not open yet, with the sentence a press on it gets.
+const soon = {"work-mode": {auto: "Auto is coming soon. Until then you work in Manual."}};
+
+const groupTitles = {mode: "Control", providers: "Engines and workers", review: "Review and checks", architecture: "Architecture",
+  limits: "Rework", advanced: "Timing and recovery", computer: "This computer", build: "Fixed in this build"};
+
 export function mountConsoleSettings(root, host) {
   const doc = root.ownerDocument;
-  let items = [], selected, pending, draft, feedback, asking, timer, signature, disposed = false;
+  let items = [], signature, disposed = false, running = Promise.resolve(), pending = 0;
+  let openKey, moreOpen = false, query = "", project, layout;
+  const cells = new Map(), sections = [];
+  // key → the value on its way; key → {text, tone, undo}; key → draft of a text.
+  const wanted = new Map(), notes = new Map(), drafts = new Map();
 
   function add(parent, tag, text, cls) {
     const node = doc.createElement(tag);
@@ -95,267 +233,489 @@ export function mountConsoleSettings(root, host) {
     parent.appendChild(node);
     return node;
   }
-
-  function button(parent, label, id, click) {
-    const b = add(parent, "button", label);
+  function button(parent, label, id, click, cls) {
+    const b = add(parent, "button", label, cls);
     b.type = "button";
     b.dataset.focus = id;
     b.onclick = click;
     return b;
   }
+  const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+  // Movements take their time and curve from the page's tokens.
+  function move(el, frames, token = "--motion-base") {
+    if (typeof el.animate !== "function" || doc.hidden) return;
+    const style = getComputedStyle(el);
+    el.animate(calm() ? {opacity: [0.4, 1]} : frames, {duration: parseFloat(style.getPropertyValue(token)) || 180,
+      easing: style.getPropertyValue("--motion-ease").trim() || "ease-out"});
+  }
+  const arrive = el => move(el, {opacity: [0, 1], transform: ["translateY(6px)", "none"]});
 
-  function notify(message) {
-    feedback = {key: selected, message};
-    root.querySelector('[role="status"]').textContent = visible(message);
+  root.replaceChildren();
+  const view = add(root, "section", null, "console-settings");
+  const top = add(view, "div", null, "cs-top");
+  const words_ = add(top, "div", null, "cs-title");
+  add(words_, "h1", "Settings");
+  add(words_, "p", "One press changes a value, and it works at once.");
+  const find = add(top, "input", null, "cs-find");
+  find.type = "search";
+  find.placeholder = "Find a setting";
+  find.autocomplete = "off";
+  find.dataset.focus = "find";
+  find.setAttribute("aria-label", "Find a setting");
+  find.oninput = () => { query = find.value.trim().toLowerCase(); filter(); };
+  const live = add(view, "p", "", "cs-live");
+  live.setAttribute("role", "status");
+  const few = add(view, "div", null, "cs-few");
+  const more = button(view, null, "more", () => { moreOpen = !moreOpen; filter(); if (moreOpen) arrive(rest); }, "cs-more");
+  const moreName = add(more, "span", "More settings"), moreCount = add(more, "small", "");
+  const rest = add(view, "div", null, "cs-rest");
+  const none = add(view, "p", "", "cs-none");
+  const links = add(view, "nav", null, "cs-links");
+  links.setAttribute("aria-label", "Related pages");
+  if (host.docsURL) {
+    const docs = add(links, "a", "Documentation");
+    docs.href = host.docsURL;
+    docs.target = "_blank";
+    docs.rel = "noopener noreferrer";
+    docs.dataset.focus = "docs";
   }
 
-  async function submit(item, value, pin) {
-    if (disposed || !items.includes(item) || !pin && item.lock || item.row.key !== selected) return;
-    if (pending) {
-      notify("Wait for the previous change to finish.");
-      return;
-    }
-    if (item.dots) {
-      const {revision, preference} = item.display;
-      value = JSON.stringify({revision, preference: {...preference, hideDots: value === "off"}});
-    }
-    const request = pending = {key: selected, draft};
-    notify("Checking change…");
-    try {
-      const receipt = await host.submit(pin ? item.pin : item.cap, value, item.project);
-      if (disposed || pending !== request) return;
-      if (receipt?.status === "applied" && selected === request.key && draft === request.draft) draft = null;
-      feedback = {key: request.key, message: receipt?.result || receipt?.text ||
-        (receipt?.status === "applied" ? "Applied." : "Check the receipt before trying again.")};
-    } catch (error) {
-      if (!disposed && pending === request) {
-        feedback = {key: request.key, message: error?.message || "Could not check the change."};
+  const itemOf = key => items.find(x => x.row.key === key);
+
+  function say(key, text, tone, undo) {
+    live.textContent = visible(text);
+    const note = {text, tone, undo};
+    notes.set(key, note);
+    if (undo) setTimeout(() => { if (notes.get(key) === note) { notes.delete(key); paint(key); } }, 9000)?.unref?.();
+    paint(key);
+  }
+
+  // Changes go one after another. A second press on the same setting waits
+  // its turn and is the one that counts.
+  function send(key, value, shown, pin) {
+    if (disposed || !itemOf(key) || (!pin && itemOf(key).lock)) return;
+    if (!pin && wanted.get(key)?.value === value) return;
+    const request = {value, shown}, from = before(itemOf(key).row);
+    if (!pin) wanted.set(key, request);
+    pending++;
+    say(key, "Checking change…", "wait");
+    running = running.then(async () => {
+      const item = itemOf(key);
+      if (disposed || !item || (!pin && wanted.get(key) !== request)) return;
+      let note;
+      try {
+        let body = value;
+        if (item.dots) {
+          const {revision, preference} = item.display;
+          body = JSON.stringify({revision, preference: {...preference, hideDots: value === "off"}});
+        }
+        const receipt = await host.submit(pin ? item.pin : item.cap, body, item.project);
+        const applied = receipt?.status === "applied";
+        if (applied && drafts.get(key)?.value === value) drafts.delete(key);
+        note = [receipt?.result || receipt?.text || (applied ? "Saved." : "Check the receipt before trying again."),
+          applied ? "ok" : "bad", applied && !pin && from !== value ? from : undefined];
+      } catch (error) {
+        note = [error?.message || "Could not check the change.", "bad"];
       }
-    } finally {
-      if (!disposed && pending === request) {
-        pending = null;
-        render();
+      if (disposed) return;
+      if (pin || wanted.get(key) === request) {
+        wanted.delete(key);
+        say(key, ...note);
       }
-    }
+    }).finally(() => { pending--; });
   }
 
   // A press on the value that is set changes nothing. It reads the settings
   // again and says so, for instance after a change with an unknown outcome.
-  async function recheck(item, value) {
+  async function recheck(item, value, name) {
     const key = item.row.key;
-    if (disposed || pending || key !== selected) return;
-    notify("Checking…");
+    if (disposed || pending) return;
+    say(key, "Checking…", "wait");
     let now;
     try { now = await host.check?.(key); } catch { now = null; }
-    if (disposed || pending || key !== selected) return;
-    notify(now === null ? "Could not check the current value." :
-      now === undefined || now === value ? "Already set to " + value + "." : "It is now " + now + ".");
+    if (disposed || pending) return;
+    say(key, now === null ? "Could not check the current value." :
+      now === undefined || now === value || now === item.row.value ? "Already set to " + name + "." : "It is now " + now + ".", now === null ? "bad" : "");
   }
 
-  function cards(panel, item) {
-    const {row, values, facts, dots, claude} = item;
-    const group = add(panel, "div", null, "cs-options");
-    group.setAttribute("role", "radiogroup");
-    group.setAttribute("aria-label", item.label);
-    const preview = add(panel, "p", "", "cs-preview");
-    const reset = () => { clearTimeout(timer); preview.textContent = ""; };
-    const choices = values.map((value, index) => {
-      const checked = value === row.value;
-      const pick = value === facts.pick;
-      const sample = dots ? (value === "on" ? "Dotted background" : "Plain background") :
-        claude ? (value === "off" ? "Stop reading the token for limits" : "Read limits only") :
-        facts.previews?.[value] || [value, row.units, row.applies].filter(Boolean).join(" · ");
-      const b = button(group, null, "option-" + index, () => {
-        reset();
-        // A value changed outside Marshal is confirmed by setting it again.
-        if (!checked && item.cap?.warning) {
-          asking = {key: row.key, value};
-          render("confirm");
-        } else if (!checked || item.outside || (pick && facts.overridden && facts.restoreValue !== undefined)) {
-          submit(item, pick && facts.restoreValue !== undefined ? facts.restoreValue : value);
-        } else recheck(item, value);
-      });
+  function press(key, choice) {
+    const item = itemOf(key);
+    if (!item || item.lock) return;
+    if (choice.soon) return say(key, choice.soon);
+    const value = choice.send ?? choice.value, on = wanted.has(key) ? wanted.get(key).value === value : choice.checked;
+    if (on && !item.outside && !(choice.pick && item.facts.overridden && item.facts.restoreValue !== undefined)) return recheck(item, value, choice.name);
+    send(key, choice.pick && item.facts.restoreValue !== undefined ? item.facts.restoreValue : value, value);
+  }
+
+  // ---- one setting
+  function cell(parent, item) {
+    const key = item.row.key;
+    const el = add(parent, "section", null, "cs-cell");
+    el.dataset.key = key;
+    const head = button(el, null, "row-" + key, () => {
+      const same = openKey === key, was = openKey;
+      if (!same) reveal(key);
+      openKey = same ? undefined : key;
+      if (was) paint(was);
+      paint(key);
+      if (!same) arrive(cells.get(key).details);
+    }, "cs-head");
+    const name = add(head, "span", "", "cs-name");
+    const tail = add(head, "span", "Details", "cs-tail");
+    const c = {el, head, name, tail, control: add(el, "div", null, "cs-control"), lead: add(el, "p", "", "cs-lead"),
+      note: add(el, "div", null, "cs-note"), details: add(el, "div", null, "cs-detail")};
+    cells.set(key, c);
+    return c;
+  }
+
+  // reveal shows a setting that is behind "More settings".
+  function reveal(key) {
+    if (!sections.some(s => s.rest && s.keys.includes(key)) || moreOpen) return;
+    moreOpen = true;
+    filter();
+    cells.get(key).el.scrollIntoView?.({block: "center"});
+  }
+
+  function setText(node, text) {
+    const shown = visible(text);
+    if (node.textContent !== shown) node.textContent = shown;
+  }
+
+  function group(c, item, offer, g, index, offset) {
+    const key = item.row.key;
+    const box = add(c.control, "div", null, "cs-group");
+    if (g.label) add(box, "span", g.label, "cs-glabel");
+    const set = add(box, "div", null, "cs-options" + (offer.numbered ? " cs-numbered" : ""));
+    set.setAttribute("role", "radiogroup");
+    set.setAttribute("aria-label", item.label + (g.label ? ", " + g.label : ""));
+    const thumb = add(set, "i", null, "cs-thumb");
+    const made = g.choices.map((choice, i) => {
+      const b = button(set, null, key + ":option-" + (offset + i), () => press(key, c.offer.groups[index].choices[i]));
       b.setAttribute("role", "radio");
-      b.setAttribute("aria-checked", String(checked));
-      b.tabIndex = checked || (index === 0 && !values.includes(row.value)) ? 0 : -1;
-      const title = add(b, "span", value);
-      if (pick) add(title, "small", "Marshal’s pick");
-      if (checked) add(title, "b", "✓").setAttribute("aria-hidden", "true");
-      add(b, "code", sample, dots && value === "on" ? "cs-dots" : "");
-      const peek = () => {
-        reset();
-        timer = setTimeout(() => { preview.textContent = visible("Preview · " + sample); }, 60);
-      };
-      b.onpointerenter = event => { if (event.pointerType === "mouse") peek(); };
-      b.onfocus = () => {
-        for (const choice of choices) choice.tabIndex = choice === b ? 0 : -1;
-        peek();
-      };
+      if (choice.engine) drawModelMark(add(b, "i", null, "cs-mark"), {engine: choice.engine, model: choice.model, level: choice.level});
+      const label = add(b, "span", choice.name);
+      if (choice.pick) {
+        b.dataset.pick = "";
+        add(b, "small", "Marshal’s pick");
+      }
+      if (choice.soon) {
+        b.setAttribute("aria-disabled", "true");
+        b.className = "cs-soon";
+        add(b, "small", "Soon");
+      }
+      if (choice.forbidden) b.disabled = true;
+      if (choice.forbidden || choice.meaning) b.title = visible(choice.forbidden || choice.meaning);
       b.onkeydown = event => {
-        const last = values.length - 1;
-        const next = {ArrowLeft: index - 1, ArrowUp: index - 1, ArrowDown: index + 1,
-          ArrowRight: index + 1, Home: 0, End: last}[event.key];
-        if (event.key === "Escape") reset();
-        else if (typeof next === "number") {
-          const target = choices[(next + values.length) % values.length];
-          target.focus();
-        } else return; // Native button Enter and Space activate the choice.
+        const last = made.length - 1;
+        const next = {ArrowLeft: i - 1, ArrowUp: i - 1, ArrowDown: i + 1, ArrowRight: i + 1, Home: 0, End: last}[event.key];
+        if (typeof next !== "number") return; // Enter and Space press the choice.
+        const target = made[(next + made.length) % made.length].b;
+        made.forEach(m => { m.b.tabIndex = m.b === target ? 0 : -1; });
+        target.focus();
         event.preventDefault();
         event.stopPropagation();
       };
-      return b;
+      return {b, label};
     });
-    if (asking?.key === row.key && values.includes(asking.value) && asking.value !== row.value) {
-      const {value} = asking, actions = add(panel, "div");
-      const done = go => { asking = null; render("option-" + values.indexOf(value)); if (go) submit(item, value); };
-      button(actions, "Change to " + value, "confirm", () => done(true));
-      button(actions, "Keep " + item.current, "keep", () => done(false));
-    }
-    group.onpointerleave = reset;
-    group.onfocusout = event => {
-      reset();
-      if (!group.contains(event.relatedTarget)) {
-        const index = Math.max(0, values.indexOf(row.value));
-        choices.forEach((choice, i) => { choice.tabIndex = i === index ? 0 : -1; });
-      }
-    };
+    return {set, thumb, made, at: null};
   }
 
-  function editor(panel, item) {
-    const form = add(panel, "form");
+  function flip(c, item, g) {
+    const key = item.row.key;
+    const on = g.choices.find(o => o.value === "on"), off = g.choices.find(o => o.value === "off");
+    const b = button(c.control, null, key + ":switch", () => {
+      const now = c.offer.groups[0].choices.find(o => o.checked)?.value;
+      press(key, c.offer.groups[0].choices.find(o => o.value === (now === "on" ? "off" : "on")));
+    }, "cs-switch");
+    b.setAttribute("role", "switch");
+    b.setAttribute("aria-label", item.label);
+    add(b, "i", null, "cs-knob");
+    const word = add(b, "span", "");
+    return {b, word, on, off};
+  }
+
+  function writer(parent, item) {
+    const key = item.row.key;
+    const form = add(parent, "form"), draft = drafts.get(key);
     const field = add(form, "input");
     field.type = "text";
-    field.dataset.focus = "value";
+    field.dataset.focus = key + ":value";
     field.setAttribute("aria-label", item.label);
     field.value = draft?.value ?? visible(item.row.value);
-    field.oninput = () => {
-      draft = {value: field.value, revision: draft?.revision ?? item.cap.revision};
-    };
+    field.oninput = () => { drafts.set(key, {value: field.value, revision: drafts.get(key)?.revision ?? itemOf(key).cap.revision}); };
     const stale = draft && draft.revision !== item.cap.revision;
     if (stale) {
-      add(panel, "p", "Settings changed. Reload the current value before editing again.");
-      button(form, "Reload", "reload", () => { draft = null; render("value"); });
-    } else {
-      button(form, "Apply", "apply").type = "submit";
-    }
+      add(parent, "p", "Settings changed. Reload the current value before editing again.");
+      button(form, "Reload", key + ":reload", () => { drafts.delete(key); cells.get(key).drawn = ""; paint(key); });
+    } else button(form, "Save", key + ":apply").type = "submit";
     form.onsubmit = event => {
       event.preventDefault();
-      if (!stale && draft) submit(item, field.value);
+      const now = drafts.get(key);
+      if (now && now.revision === itemOf(key).cap.revision) send(key, now.value);
     };
   }
 
-  // The pages beside Settings: one quiet row under the list.
-  function related(parent) {
-    const links = add(parent, "nav", null, "cs-links");
-    links.setAttribute("aria-label", "Related pages");
-    for (const [name, hash] of [["Memory", "#memory"], ["Report a problem", "#settings/report"], ["All settings", "#settings"]]) {
-      const link = add(links, "a", name);
-      link.href = hash;
-      link.dataset.focus = hash;
+  // The words under the control: what Marshal would choose and why when the
+  // server says so, else what the setting is for.
+  function lead(item, offer) {
+    const {row, facts, current} = item;
+    if (item.lock) return item.lock === "Read only on this Board." ? "" : "Locked · " + item.lock;
+    if (facts.pick) {
+      const names = offer.groups.map(g => g.choices.find(o => o.pick)?.name).filter(Boolean).join(" · ") || facts.pick;
+      const same = offer.groups.length ? offer.groups.every(g => { const p = g.choices.find(o => o.pick); return !p || p.checked; }) : facts.pick === current;
+      const why = facts.why || facts.reason;
+      return (same ? "Marshal would choose the same. " : "Marshal would choose " + names + ". ") + (why || "");
     }
-    if (host.docsURL) {
-      const docs = add(links, "a", "Documentation");
-      docs.href = host.docsURL;
-      docs.target = "_blank";
-      docs.rel = "noopener noreferrer";
-      docs.dataset.focus = "docs";
+    if (item.claude) return "Marshal reads your Claude sign-in token only to show limits. Access is read-only.";
+    const chosen = item.models && offer.groups[0]?.choices.find(o => o.checked)?.meaning;
+    return item.sentence || chosen || item.help || "";
+  }
+
+  function paint(key) {
+    const item = itemOf(key), c = cells.get(key);
+    if (disposed || !item || !c) return;
+    const {row, facts} = item, open = openKey === key;
+    const offer = c.offer = offers(item), sent = wanted.get(key);
+    for (const g of offer.groups) for (const o of g.choices) {
+      const value = o.send ?? o.value;
+      o.checked = sent && offer.groups.length === 1 ? sent.shown === value || sent.value === value :
+        sent ? sent.value.split(" ")[offer.groups.indexOf(g)] === o.value : o.value === g.current;
+    }
+    const known = offer.groups.length ? "" : row.value || row.effective;
+    setText(c.name, item.label);
+    c.el.dataset.value = String(item.current);
+    c.el.dataset.busy = sent ? "true" : "false";
+    c.head.setAttribute("aria-expanded", String(open));
+    c.tail.textContent = open ? "Close" : "Details";
+
+    // The control is built again only when what it offers changes, so that a
+    // press is seen as one movement.
+    const shape = JSON.stringify([item.lock ? "locked" : offer.kind, item.lock ? [item.current, item.reason] : "", !offer.groups.length && known,
+      offer.groups.map(g => [g.label, g.choices.map(o => [o.value, o.name, o.pick, o.forbidden, o.level])])]);
+    if (shape !== c.shape) {
+      const focus = c.control.contains(doc.activeElement) ? doc.activeElement.dataset.focus : "";
+      const old = c.sets?.map(s => s.at);
+      c.shape = shape;
+      c.control.replaceChildren();
+      c.sets = c.flip = undefined;
+      if (item.lock) {
+        const still = add(c.control, "p", null, "cs-still");
+        add(still, "b", stillWord(item, offer));
+        if (item.reason && item.reason !== item.lock) add(still, "span", item.reason, "cs-reason");
+      } else if (offer.kind === "switch") c.flip = flip(c, item, offer.groups[0]);
+      else if (offer.groups.length) {
+        let offset = 0;
+        c.sets = offer.groups.map((g, i) => { const made = group(c, item, offer, g, i, offset); offset += g.choices.length; if (old?.[i]) made.at = old[i]; return made; });
+      } else {
+        const still = add(c.control, "p", null, "cs-still");
+        add(still, hasValue(known) ? "code" : "b", hasValue(known) ? known : "Nothing set");
+        button(still, hasValue(known) ? "Change" : "Write one", key + ":write", () => {
+          if (openKey !== key) c.head.onclick();
+          root.querySelectorAll("[data-focus]").forEach?.(n => { if (n.dataset.focus === key + ":value") n.focus(); });
+        }, "cs-quiet");
+        if (hasValue(known)) button(still, "Clear", key + ":clear", () => send(key, key === "worker-test-command" ? "\"\"" : ""), "cs-quiet");
+      }
+      if (focus) Array.from(c.control.querySelectorAll("[data-focus]")).find(n => n.dataset.focus === focus)?.focus({preventScroll: true});
+    }
+    if (c.flip) {
+      const on = offer.groups[0].choices.find(o => o.checked)?.value === "on";
+      c.flip.b.setAttribute("aria-checked", String(on));
+      setText(c.flip.word, on ? "On" : "Off");
+    }
+    c.sets?.forEach((s, i) => {
+      const at = offer.groups[i].choices.findIndex(o => o.checked);
+      s.made.forEach(({b}, n) => {
+        b.setAttribute("aria-checked", String(n === at));
+        if (!s.set.contains(doc.activeElement)) b.tabIndex = n === Math.max(0, at) ? 0 : -1;
+      });
+      place(s, s.made[at]?.b);
+    });
+    setText(c.lead, lead(item, offer));
+    c.lead.hidden = !c.lead.textContent;
+
+    const note = notes.get(key), noteKey = JSON.stringify([note, item.outside, item.cap?.warning]);
+    if (noteKey !== c.noteKey) {
+      c.noteKey = noteKey;
+      c.note.replaceChildren();
+      if (note) {
+        const line = add(c.note, "p", null, "cs-said cs-" + (note.tone || "plain"));
+        add(line, "span", note.text);
+        if (note.undo !== undefined) button(line, "Undo", key + ":undo", () => { notes.delete(key); send(key, note.undo); }, "cs-quiet");
+        if (note.tone !== "wait") arrive(line);
+      }
+      if (item.outside && !item.lock) add(c.note, "p", item.outside.replace(/^c/, "C").replace(/;.*$/, "") + ". Press the value to keep it.", "cs-said cs-warn");
+      else if (item.outside) add(c.note, "p", "Changed outside Marshal.", "cs-said cs-warn");
+      if (item.cap?.warning) add(c.note, "p", item.cap.warning, "cs-said");
+    }
+
+    const {cap, pin, ...rest_} = item;
+    const drawn = open ? JSON.stringify([rest_, cap?.revision, !!pin, drafts.get(key)?.revision]) : "";
+    if (drawn !== c.drawn) {
+      const inside = c.details.contains(doc.activeElement) && doc.activeElement, focus = inside?.dataset?.focus, caret = inside?.selectionStart;
+      c.drawn = drawn;
+      c.details.replaceChildren();
+      if (open) {
+        const free = !item.lock && !item.values.length && !item.dots;
+        if (free && (offer.kind === "text" || !item.models)) writer(c.details, item);
+        else if (free) {
+          if (key !== "marshal-choice" && row.value !== "none none") button(c.details, "Let the engine use its own", key + ":own", () => send(key, "none none"), "cs-quiet");
+          add(c.details, "p", item.models.models.length ? "Another model of this engine:" : "Marshal has no list of this engine’s models here. One can be written, with a thinking level:");
+          writer(c.details, item);
+        }
+        if (item.help && item.help !== c.lead.textContent) add(c.details, "p", item.help);
+        const table = add(c.details, "dl", null, "cs-facts");
+        const fact = (name, value) => { if (hasValue(value)) { add(table, "dt", name); add(table, "dd", value); } };
+        fact("Now", hasValue(row.effective) ? row.effective : "");
+        fact("Next", row.next !== row.effective ? row.next : "");
+        fact("Applies", row.applies);
+        fact("Set by", sourceText(row) || "Unknown");
+        fact("Holds for", row.scope === "user" ? "you, in every project" : row.scope === "build" ? "this build" : row.scope);
+        fact("Seen", facts.age);
+        fact("Name", key === displayKey ? "" : key);
+        if (row.ownerOnly) add(c.details, "p", "Only you can change this, never the Marshal or a worker.");
+        if (item.pin) {
+          button(c.details, "Keep this value", key + ":pin", () => send(key, key, "", true), "cs-quiet");
+          add(c.details, "p", "Then Marshal does not change it by itself.");
+        } else if (item.pinned) add(c.details, "p", "You keep this value. Marshal does not change it by itself.");
+      }
+      if (focus) {
+        const target = Array.from(c.details.querySelectorAll("[data-focus]")).find(n => n.dataset.focus === focus);
+        target?.focus({preventScroll: true});
+        if (caret != null) target?.setSelectionRange?.(caret, caret);
+      }
+    }
+    c.details.hidden = !open;
+  }
+
+  // A value that cannot be pressed, in the words of its choices.
+  function stillWord(item, offer) {
+    if (item.reason) return item.current;
+    if (item.models) {
+      const [model, level] = String(item.row.value).split(/\s+/);
+      const name = item.models.models.find(o => o.value === model)?.name || (/^(default|none|)$/.test(model) ? half(model) : modelWord(model));
+      return name + " · thinking " + (/^(default|none|)$/.test(level || "") ? half(level) : levelWord(level)).toLowerCase();
+    }
+    const shown = item.row.value === "" ? "default" : String(item.row.value ?? "");
+    const word = offer.groups[0]?.choices.find(o => o.value === shown)?.name || item.options?.[shown]?.[0] || engineNames[shown];
+    return word || amount(item.current, /^\d+$/.test(item.current) ? item.row.units : "");
+  }
+
+  // The lit field glides to the choice. It is placed at once and moved from
+  // where it was, so nothing but a transform is animated.
+  function place(s, b) {
+    if (!b || typeof b.getBoundingClientRect !== "function" || !b.offsetWidth) { if (!b) s.thumb.hidden = true; return; }
+    s.thumb.hidden = false;
+    const at = {x: b.offsetLeft, y: b.offsetTop, w: b.offsetWidth, h: b.offsetHeight}, was = s.at;
+    if (was && was.x === at.x && was.y === at.y && was.w === at.w && was.h === at.h) return;
+    Object.assign(s.thumb.style, {left: at.x + "px", top: at.y + "px", width: at.w + "px", height: at.h + "px"});
+    s.at = at;
+    if (was) move(s.thumb, {transform: [`translate(${was.x - at.x}px, ${was.y - at.y}px) scaleX(${was.w / at.w})`, "none"]});
+  }
+  function replace() {
+    for (const c of cells.values()) c.sets?.forEach(s => { s.at = null; place(s, s.made.find(({b}) => b.getAttribute?.("aria-checked") === "true")?.b); });
+  }
+  const watcher = typeof ResizeObserver === "function" ? new ResizeObserver(replace) : null;
+  watcher?.observe(view);
+
+  // ---- the page
+  function plan() {
+    const left = items.map(i => i.row.key), take = keys => keys.filter(k => left.includes(k)).map(k => left.splice(left.indexOf(k), 1)[0]);
+    const first = firstKeys.map(keys => keys.find(k => itemOf(k) && itemOf(k).row.scope !== "build")).filter(Boolean);
+    const models = [engineKey, "marshal-choice", ...["claude", "codex", "agy", "opencode"].filter(e => itemOf(e + "-worker-choice")?.models.installed).map(e => e + "-worker-choice")];
+    const out = [
+      {title: "Work", keys: take(first)},
+      {title: "Models", keys: take(models)},
+      {title: "Look", keys: take([displayKey]), status: !!host.editStatus}
+    ];
+    const groups = new Map(Object.keys(groupTitles).map(g => [g, []]));
+    for (const key of left) groups.get(groupTitles[itemOf(key).group] ? itemOf(key).group : "advanced").push(key);
+    for (const [g, keys] of groups) out.push({title: groupTitles[g], keys, rest: true});
+    return out.filter(s => s.keys.length || s.status);
+  }
+
+  function build() {
+    const next = plan(), key = JSON.stringify(next);
+    if (key === layout) return;
+    layout = key;
+    cells.clear();
+    few.replaceChildren();
+    rest.replaceChildren();
+    sections.length = 0;
+    const columns = [add(few, "div", null, "cs-column"), add(few, "div", null, "cs-column")];
+    for (const s of next) {
+      const box = add(s.rest ? rest : columns[s.title === "Models" ? 1 : 0], "section", null, "cs-section");
+      add(box, "h2", s.title);
+      const body = add(box, "div", null, "cs-cells");
+      for (const k of s.keys) cell(body, itemOf(k));
+      if (s.status) {
+        const row = add(body, "section", null, "cs-cell");
+        const line = add(row, "div", null, "cs-head");
+        add(line, "span", "Status line", "cs-name");
+        button(line, "Choose what it shows", "status-line", host.editStatus, "cs-quiet");
+      }
+      sections.push({...s, box});
     }
   }
 
-  function render(focus) {
-    clearTimeout(timer);
-    const active = doc.activeElement;
-    if (!focus && root.contains(active)) focus = active.dataset.focus;
-    const scroll = root.scrollTop;
-    const move = focus === "detail" && active?.dataset.focus !== "detail";
-    const top = root.querySelector(".cs-nav")?.scrollTop || 0;
-    const caret = active?.selectionStart;
-    root.replaceChildren();
-    const view = add(root, "section", null, "console-settings");
-    add(view, "h1", "Settings");
-    const item = items.find(x => x.row.key === selected) || items[0];
-    if (!item) { add(view, "p", "No settings available."); related(view); return; }
-    selected = item.row.key;
-    const wrap = add(view, "div", null, "cs-wrap");
-    const nav = add(wrap, "div", null, "cs-nav");
-    nav.setAttribute("role", "group");
-    nav.setAttribute("aria-label", "Settings");
-    for (const entry of items) {
-      const id = entry.row.key;
-      const b = button(nav, entry.label, "row-" + id, () => {
-        if (entry !== item) {
-          selected = id;
-          draft = asking = null;
-          render("detail");
-        }
-      });
-      b.setAttribute("aria-pressed", String(entry === item));
-      add(b, "code", entry.current);
-      if (entry.reason) add(b, "span", entry.reason, "cs-reason");
-      if (entry.outside) add(b, "span", "Changed outside Marshal", "cs-reason");
+  function filter() {
+    let found = 0, behind = 0;
+    for (const s of sections) {
+      let any = false;
+      for (const key of s.keys) {
+        const item = itemOf(key), hit = !query || (item.label + " " + key + " " + (item.sentence || "") + " " + (item.help || "")).toLowerCase().includes(query);
+        cells.get(key).el.hidden = !hit;
+        if (hit) { any = true; found++; }
+        if (s.rest) behind++;
+      }
+      if (s.status && query) any = any || "status line".includes(query);
+      s.box.hidden = !any && !(s.status && !query);
     }
-    if (host.editStatus) button(nav, "Status line", "status-line", host.editStatus);
-    nav.scrollTop = top;
-    const panel = add(wrap, "section", null, "cs-detail");
-    const {row, label, facts, lock, current} = item;
-    const heading = add(panel, "h2", label);
-    heading.tabIndex = -1;
-    heading.dataset.focus = "detail";
-    const lead = facts.overridden ? "You chose " + current + "." :
-      facts.observed ? "Current choice · " + current + "." + (facts.pick === current ? " Marshal would choose the same." : "") :
-      facts.pick === current ? "Marshal chose " + current + "." : "Current choice · " + current;
-    add(panel, "p", [lead, facts.pick && facts.pick !== current ? "Marshal’s pick · " + facts.pick : "",
-      item.help].filter(Boolean).join(" "));
-    if (facts.why) add(panel, "p", "Why · " + facts.why);
-    if (item.claude) add(panel, "p", "Marshal reads your Claude sign-in token only to show limits. Access is read-only.");
-    add(panel, "p", ["Source · " + (sourceText(row) || "Unknown"), "Scope · " + (row.scope || "Unknown"),
-      facts.age, row.applies, row.ownerOnly && "Owner only"].filter(Boolean).join(" / "), "cs-meta");
-    if (hasValue(row.effective) || hasValue(row.next)) add(panel, "p", [
-      hasValue(row.effective) && "Effective · " + row.effective,
-      hasValue(row.next) && "Next · " + row.next].filter(Boolean).join(" / "));
-    if (item.outside) add(panel, "p", item.outside.replace(/^c/, "C").replace(/[.]?$/, "."), "cs-reason");
-    if (item.cap?.warning) add(panel, "p", item.cap.warning);
-    if (lock) add(panel, "p", "Locked · " + lock);
-    else if (item.values.length) cards(panel, item);
-    else editor(panel, item);
-    if (item.pin) {
-      button(panel, "Pin this value", "pin", () => submit(item, item.row.key, true));
-      add(panel, "p", "Marshal will not change a pinned setting by itself.");
-    }
-    const status = add(panel, "p", feedback?.key === selected ? feedback.message : "");
-    status.setAttribute("role", "status");
-    related(wrap);
-    const target = Array.from(view.querySelectorAll("[data-focus]")).find(el => el.dataset.focus === focus);
-    target?.focus({preventScroll: !move});
-    if (caret != null && target?.setSelectionRange) target.setSelectionRange(caret, caret);
-    if (!move) root.scrollTop = scroll;
+    rest.hidden = !moreOpen && !query;
+    more.hidden = !behind || !!query;
+    more.setAttribute("aria-expanded", String(moreOpen));
+    moreName.textContent = moreOpen ? "Fewer settings" : "More settings";
+    moreCount.textContent = moreOpen ? "" : String(behind);
+    setText(none, !items.length ? "No settings reported yet." : query && !found ? "No setting is called that." : "");
+    none.hidden = !none.textContent;
+    find.hidden = !items.length;
+    replace();
   }
 
   return {
     update(frame) {
       if (disposed) return;
-      const previous = items.find(x => x.row.key === selected);
       const updated = settingsRows(frame, host);
+      for (const item of updated) {
+        const [name, sentence] = words[item.row.key] || [], meta = host.settingMeta?.(item.row);
+        item.label = name || item.label;
+        item.sentence = sentence;
+        item.options = meta?.opts;
+        item.group = ["user", "machine", "project file"].includes(item.row.scope) && !["claude-chat-services", "codex-home"].includes(item.row.key) ? "computer" : meta?.g;
+      }
       // Passive frames can rotate the command token during typing. Refresh
-      // authority without replacing the input, caret or keyboard preview.
-      const layout = JSON.stringify(updated.map(({cap, pin, ...rest}) => [rest, cap?.revision, cap?.warning, pin?.revision]));
-      if (layout === signature) {
+      // authority without replacing the input, caret or keyboard position.
+      const now = JSON.stringify(updated.map(({cap, pin, ...others}) => [others, cap?.revision, cap?.warning, pin?.revision]));
+      if (now === signature) {
         updated.forEach((entry, i) => { items[i].cap = entry.cap; items[i].pin = entry.pin; });
         return;
       }
-      signature = layout;
+      signature = now;
       items = updated;
-      const next = items.find(x => x.row.key === selected);
-      if (previous?.project !== items[0]?.project) {
-        selected = undefined;
-        draft = feedback = pending = asking = null;
+      if (project !== items[0]?.project) {
+        project = items[0]?.project;
+        openKey = undefined;
+        wanted.clear();
+        notes.clear();
+        drafts.clear();
       }
-      if (!next || next.lock || next.values.length) draft = null;
-      render();
+      for (const key of drafts.keys()) if (!itemOf(key) || itemOf(key).lock) drafts.delete(key);
+      build();
+      for (const {row} of items) paint(row.key);
+      filter();
     },
     destroy() {
       disposed = true;
-      clearTimeout(timer);
+      watcher?.disconnect();
       root.replaceChildren();
     }
   };

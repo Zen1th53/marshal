@@ -264,7 +264,8 @@ function createConsoleFunctions(composer) {
         if (entry) tool(entry);
       }
       for (const [label, control] of catalog.pickers?.() || []) {
-        item(label, control.textContent === label ? "" : control.textContent, () => {
+        const now = (control.getAttribute?.("aria-label") || "").match(/^[^:]+: (.*)$/)?.[1] ?? control.textContent;
+        item(label, now === label ? "" : now, () => {
           dismiss();
           if (!control.hidden && !control.disabled) control.click();
         });

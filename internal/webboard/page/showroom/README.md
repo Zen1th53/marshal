@@ -12,7 +12,10 @@ it down. The page itself works as well: send a message, answer the card, change
 the model, merge.
 
 `index.html?state=permission` opens a state, `?play=answer` plays a sequence,
-and `&bare` hides the label, for pictures.
+and `&bare` hides the label, for pictures. `&step=2` stops at one step of a
+state, `&theme=light` picks the colours, and `&do=` walks there: `click
+<selector>`, `press <name of a button>`, `type <selector> = <words>`, `key
+<name>` and `wait <ms>`, with `;` between them.
 
 The product never contains this folder: the Board embeds only the files beside
 it. `showroom.js` answers the page's requests in place of the Board's server.

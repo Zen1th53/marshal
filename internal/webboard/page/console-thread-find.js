@@ -4,7 +4,7 @@ export function mountThreadFind({element, viewport, node, label, turn, jump}) {
   const bar = node("div", "ct-find");
   const input = node("input", "ct-query");
   input.type = "search";
-  input.placeholder = "Find in conversation";
+  input.placeholder = "Find";
   input.setAttribute("aria-label", "Find in loaded messages");
   const count = node("span", "ct-count");
   count.setAttribute("role", "status");

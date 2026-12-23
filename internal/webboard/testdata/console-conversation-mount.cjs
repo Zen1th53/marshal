@@ -99,7 +99,7 @@ function page(hash) {
     show() { env.onFrame(JSON.stringify(frame)); },
     input() { return dock.querySelector("textarea"); },
     async load() {
-      assert.deepEqual(scripts.map(s => s.src).sort(), ["/console-composer.js", "/console-conversation.js", "/console-living.js", "/console-marks.js", "/console-thread-turn.js", "/console-thread.js"]);
+      assert.deepEqual(scripts.map(s => s.src).sort(), ["/console-composer.js", "/console-conversation.js", "/console-living.js", "/console-marks.js", "/console-particles.js", "/console-thread-turn.js", "/console-thread.js"]);
       for (const script of scripts) {
         vm.runInContext(read(script.src.slice(1)), env);
         script.onload();

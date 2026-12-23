@@ -63,17 +63,19 @@
 
 /* The sheet: one button that says where you are, and all sections above it. */
 #console-nav:not([data-mode="sheet"]) :is(.cn-opener,.cn-shade) { display:none; }
-#console-shell[data-sections="sheet"] .console-status-row { padding-left:var(--opener-w,132px); }
+#console-shell[data-sections="sheet"] .console-status-row { padding-left:42px; }
 #console-shell #console-nav[data-mode="sheet"] .cn-opener {
-  position:absolute; z-index:24; left:0; bottom:0; box-sizing:border-box; width:var(--opener-w,132px); height:46px; padding:0 8px 0 14px;
-  display:flex; align-items:center; gap:9px; color:var(--text); font-size:13.5px;
+  position:absolute; z-index:24; left:0; bottom:0; box-sizing:border-box; width:42px; height:45px; padding:0;
+  display:grid; place-items:center; color:var(--text); font-size:13.5px;
 }
-#console-nav .cn-opener .cn-icon { color:var(--accent); }
-#console-nav .cn-opener .cn-name { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+#console-nav .cn-opener .cn-name { display:none; }
+#console-nav .cn-opener .cn-logo { width:13px; height:11px; }
+#console-nav .cn-opener:is(:hover,[aria-expanded="true"]) .cn-logo { background:var(--accent); }
+#console-nav .cn-opener .cn-dot { position:absolute; top:10px; right:7px; width:6px; height:6px; }
 #console-nav[data-mode="sheet"] .cn-body {
   position:absolute; z-index:23; left:8px; bottom:54px; width:min(420px,calc(100% - 16px)); box-sizing:border-box; max-height:calc(100dvh - 76px); overflow:auto;
-  padding:10px; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel); box-shadow:var(--shadow);
-  visibility:hidden; opacity:0; transform:translateY(18px) scale(.985); transform-origin:left bottom;
+  padding:10px; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel-2); box-shadow:var(--float);
+  visibility:hidden; opacity:0; transform:translateY(4px) scale(.975); transform-origin:left bottom;
 }
 #console-nav[data-mode="sheet"][data-open="true"] .cn-body { visibility:visible; opacity:1; transform:none; }
 #console-nav[data-mode="sheet"] .cn-head { display:none; }
@@ -83,12 +85,12 @@
 #console-shell #console-nav[data-mode="sheet"] .cn-item { height:46px; }
 #console-nav[data-mode="sheet"] .cn-group { margin-top:10px; }
 #console-nav[data-mode="sheet"] .cn-shade {
-  position:absolute; z-index:22; inset:0; background:rgb(0 0 0 / .38); opacity:0; visibility:hidden;
+  position:absolute; z-index:22; inset:0; opacity:0; visibility:hidden;
 }
 #console-nav[data-mode="sheet"][data-open="true"] .cn-shade { opacity:1; visibility:visible; }
 @media (max-width:719px) {
   #console-nav[data-mode="sheet"] .cn-body {
-    left:0; right:0; bottom:46px; width:auto; padding:14px 12px; border-width:1px 0 0; border-radius:14px 14px 0 0; transform:translateY(28px);
+    left:0; right:0; bottom:46px; width:auto; padding:14px 12px; border-width:1px 0 0; border-radius:var(--radius-lg) var(--radius-lg) 0 0; transform:translateY(28px);
   }
 }
 
@@ -117,8 +119,8 @@
   #console-nav .cn-item { transition:color 160ms ease-out,background-color 160ms ease-out; }
   #console-nav .cn-item .cn-icon svg { transition:transform 260ms var(--motion-ease); }
   #console-nav .cn-item:active .cn-icon svg { transform:scale(.86); }
-  #console-nav[data-mode="sheet"] .cn-body { transition:opacity 160ms ease-out,transform 200ms var(--motion-ease),visibility 0s 200ms; }
-  #console-nav[data-mode="sheet"][data-open="true"] .cn-body { transition:opacity 160ms ease-out,transform 320ms var(--motion-ease); }
+  #console-nav[data-mode="sheet"] .cn-body { transition:opacity 80ms ease-out,visibility 0s 80ms; }
+  #console-nav[data-mode="sheet"][data-open="true"] .cn-body { transition:opacity 120ms ease-out,transform 180ms var(--motion-ease); }
   #console-nav[data-mode="sheet"] .cn-shade { transition:opacity 200ms ease-out,visibility 0s 200ms; }
   #console-nav[data-mode="sheet"][data-open="true"] .cn-shade { transition:opacity 200ms ease-out; }
   :root:not([data-away]) .cn-arriving:not([data-missing]) .cn-arriving-mark::before { animation:cn-breathe 1.8s ease-in-out infinite alternate; }

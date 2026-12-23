@@ -91,6 +91,7 @@ export function mountConsoleNav(root, {open, sheet, narrow}) {
   opener.dataset.hint = "none";
   const openerIcon = make("span", "cn-icon"), openerName = make("span", "cn-name"), openerDot = make("span", "cn-dot");
   openerDot.hidden = true;
+  openerIcon.append(make("i", "cn-logo"));
   opener.append(openerIcon, openerName, openerDot);
 
   const shade = make("div", "cn-shade");
@@ -240,7 +241,6 @@ export function mountConsoleNav(root, {open, sheet, narrow}) {
       entry?.item.setAttribute("aria-current", "page");
       shell.dataset.section = current;
       if (entry) {
-        openerIcon.replaceChildren(sectionIcon(current));
         openerName.textContent = entry.section.name;
         if (!root.contains(document.activeElement)) rove(entry.item);
       }

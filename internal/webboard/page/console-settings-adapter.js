@@ -192,7 +192,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     if (waiting(receipt)) throw new Error(message(receipt));
     if (!receipt && body.target?.kind !== "setting") {
       // The classic page offers to repeat or check it; it is not ours to drop.
-      throw new Error("An earlier action has no outcome yet. Open All settings to finish it.");
+      throw new Error("An earlier change has no answer yet. Wait a moment and press again.");
     }
     if (receipt?.status === "interrupted") host.interrupted?.(body, receipt);
     settle(body);
