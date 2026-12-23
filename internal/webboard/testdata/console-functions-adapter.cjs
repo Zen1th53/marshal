@@ -437,7 +437,7 @@ const cases = {
   },
 
   // Work mode goes through settings/set with the advertised capability; the
-  // engine menu opens the existing Settings editor and never mutates.
+  // engine menu offers its model and effort in place.
   async modeAndEngine() {
     const b = board(), s = shell(b);
     s.functions.modeButton.click();
@@ -456,7 +456,8 @@ const cases = {
     assert.match(s.dialog.textContent, /OpenCode · worker only/);
     s.find("Change model").click();
     await flush();
-    assert.equal(b.context.location.hash, "#settings");
+    assert.notEqual(b.context.location.hash, "#settings");
+    assert.match(s.dialog.textContent, /Model and effort/);
     assert.equal(b.posts.length, 2);
     assert.doesNotMatch(s.functions.element.textContent, /Confirmed/);
   },
