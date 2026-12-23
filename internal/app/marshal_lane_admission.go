@@ -192,7 +192,7 @@ func (s *MarshalService) escalateTaskLaneAdmission(ctx context.Context, runID st
 // a task whose very start takes Marshal down would otherwise be started again
 // after every restart, without end.
 func countCutOffStart(t *marshal.Task, how stoppedAttempt) bool {
-	if how != attemptCrashed {
+	if how != attemptCrashed && how != attemptCrashedGoesOn {
 		t.CutOffStarts = 0
 		return false
 	}
@@ -242,12 +242,13 @@ func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID s
 type stoppedAttempt int
 
 const (
-	attemptNotStopped  stoppedAttempt = iota
-	attemptWorkerEnded                // the owner stopped its worker
-	attemptCutOff                     // the owner's stop cut it off before its worker started
-	attemptCrashed                    // Marshal ended before its worker started
-	attemptResultLost                 // its worker finished, but nobody took the result over
-	attemptGoesOn                     // nothing ended: the same attempt goes on
+	attemptNotStopped    stoppedAttempt = iota
+	attemptWorkerEnded                  // the owner stopped its worker
+	attemptCutOff                       // the owner's stop cut it off before its worker started
+	attemptCrashed                      // Marshal ended before its worker started
+	attemptResultLost                   // its worker finished, but nobody took the result over
+	attemptGoesOn                       // nothing ended: the same attempt goes on
+	attemptCrashedGoesOn                // Marshal ended before its worker started; the same attempt goes on
 )
 
 // stoppedAttemptOf reports whether the task's current attempt ended because
@@ -283,6 +284,8 @@ func (s *MarshalService) stoppedAttemptOf(ctx context.Context, run marshal.Run, 
 	switch idle {
 	case execution.IdleAttemptReady:
 		return attemptGoesOn
+	case execution.IdleAttemptReadyCrashed:
+		return attemptCrashedGoesOn
 	case execution.IdleAttemptCutOff:
 		return attemptCutOff
 	case execution.IdleAttemptCrashed:
@@ -315,11 +318,21 @@ func (s *MarshalService) ownerStopped(ctx context.Context, run marshal.Run, task
 // by a pause is (parkPausedTask).
 func (s *MarshalService) restartStoppedTask(ctx context.Context, runID string, run marshal.Run, rev int64, i int, how stoppedAttempt) error {
 	t := &run.Tasks[i]
-	if how == attemptGoesOn {
+	if how == attemptGoesOn || how == attemptCrashedGoesOn {
 		if err := marshal.SetTaskState(t, marshal.Queued); err != nil {
 			return err
 		}
-		return s.save(ctx, runID, run, rev)
+		waits := ""
+		if how == attemptCrashedGoesOn && countCutOffStart(t, how) {
+			waits = waitAfterCutOffStarts(&run, i)
+		}
+		if err := s.save(ctx, runID, run, rev); err != nil {
+			return err
+		}
+		if waits != "" && s.RecordActivity != nil {
+			s.RecordActivity(waits)
+		}
+		return nil
 	}
 	run.Operation = nil
 	if reworkFailedLaneWorker(run, *t) {
