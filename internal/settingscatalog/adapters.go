@@ -17,8 +17,8 @@ const (
 	// AdapterApplies says when a change of these settings takes effect.
 	AdapterApplies = "when a conversation next starts"
 
-	// An adapter is used until the owner turns it off.
-	claudeAdapterDefault = "on"
+	// Used while the owner has not chosen.
+	claudeAdapterDefault = "off"
 	codexAdapterDefault  = "on"
 )
 
@@ -73,6 +73,25 @@ func AdapterWanted(provider string) bool {
 // saved choice that cannot be read counts as no.
 func AdapterFollowsRegistry(provider string) bool {
 	return adapterPreference(provider, true) == AdapterUpdatesRegistry
+}
+
+// AdapterChosen is the owner's saved choice for a provider's adapter; set is
+// false while there is none.
+func AdapterChosen(provider string) (on, set bool) {
+	path, err := PreferencesPath()
+	if err != nil {
+		return false, true
+	}
+	p, err := ReadPreferences(path)
+	if err != nil {
+		return false, true // counts as off, see AdapterWanted
+	}
+	for key, s := range adapterSettings {
+		if value, saved := p.Values[key]; saved && s.provider == provider && !s.updates {
+			return value == "on", true
+		}
+	}
+	return false, false
 }
 
 func adapterPreference(provider string, updates bool) string {

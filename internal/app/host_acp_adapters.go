@@ -104,7 +104,10 @@ func openAdapterDesk(ctx context.Context, tell func(string)) (stop func()) {
 }
 
 func (d *AdapterDesk) open() (stop func()) {
-	restore := SetACPAdapters(d)
+	chosen := func(provider string) func() (on, set bool) {
+		return func() (on, set bool) { return settingscatalog.AdapterChosen(provider) }
+	}
+	restore := SetACPAdapters(SwitchCodexOverACP(SwitchClaudeOverACP(d, chosen("claude")), chosen("codex")))
 	openDesk.Store(d)
 	for _, provider := range adapterProviders {
 		if _, bridged := hostBridges[provider]; bridged && d.Wanted(provider) {
