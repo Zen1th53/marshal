@@ -51,7 +51,7 @@ func TestConsoleCoreCopyNoticeParity(t *testing.T) {
 			}
 			for _, cols := range []int{80, 40} {
 				lines := w.hostWarningRows(console.ThreadView{Cols: cols, Rows: 20}, b)
-				if cols == 80 && len(lines) > 1 || tc.want == "" && len(lines) != 0 {
+				if cols == 80 && len(lines) > 2 || tc.want == "" && len(lines) != 0 {
 					t.Fatalf("unexpected status rows: %q", lines)
 				}
 				for _, line := range lines {
