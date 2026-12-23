@@ -505,6 +505,7 @@ var retained = map[string]string{
 	"Attention.taskId":             "task named by the primary item",
 	"Attention.attemptId":          "discard late evidence for a previous attempt",
 	"Attention.resultId":           "match the reviewed hand-in in run details",
+	"Inbox.beside":                 "drawn by console-attention.js: the waiting cards that have no inbox line",
 	"Attention.remaining":          "other pending items when the count is known",
 	"ConsoleStatus.coreCopyNotice": "nonblocking changed project copy notice for Console",
 	"ConsoleStatus.limitsStale":    "freshness of the Marshal's limits for Console",
