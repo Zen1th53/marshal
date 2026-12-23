@@ -4,6 +4,7 @@
 //
 //   const pane = mountConsoleHealth(slot, "limits" | "host", {
 //     act(capability, button),  // carries an action out with this one press
+//     answered(),               // the view shows the last answer itself
 //     postBoardStatus           // the page's explicit limits read
 //   });
 //   pane.update(frame);  // on every render: a new frame, a vitals event, the clock
@@ -20,7 +21,7 @@ export function mountConsoleHealth(slot, view, controller = {}) {
   const doc = slot.ownerDocument;
   // Leaving the view gives focus back to whatever opened it.
   const opener = doc.activeElement;
-  const { act, postBoardStatus } = controller;
+  const { act, answered, postBoardStatus } = controller;
   let pane, source, system, disposed = false, ahead = 0;
 
   const refreshLimits = postBoardStatus && (async (button, status) => {
@@ -31,7 +32,7 @@ export function mountConsoleHealth(slot, view, controller = {}) {
       const result = await reply.json();
       text = result.text || (reply.ok ? "Limits refresh requested." : "The refresh was refused.");
     } catch {
-      text = "The Board is not answering.";
+      text = "Marshal is not answering. Try again in a moment.";
     }
     if (!disposed) status.textContent = text;
   });
@@ -45,7 +46,7 @@ export function mountConsoleHealth(slot, view, controller = {}) {
     if (disposed || !frame) return;
     ahead = now - Date.now();
     if (!pane) {
-      pane = renderHealth(slot, {view, frame, now, act, refreshLimits});
+      pane = renderHealth(slot, {view, frame, now, act, answered, refreshLimits});
     } else if (frame !== source) {
       pane.update(frame, now);
     } else if (frame.system !== system) {

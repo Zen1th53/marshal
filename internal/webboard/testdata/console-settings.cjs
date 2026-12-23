@@ -1,7 +1,7 @@
 const assert = require('node:assert/strict');
 const vm = require('node:vm');
 const fs = require('node:fs');
-const source = fs.readFileSync('page/console-settings.js', 'utf8');
+const source = fs.readFileSync('page/console-settings.js', 'utf8').replace(/^import .*$/m, () => fs.readFileSync('page/console-engines.js', 'utf8').replace(/^export /gm, ''));
 const css = fs.readFileSync('page/console-settings.css', 'utf8');
 const catalogue = process.argv.includes('--catalogue');
 const fixture = catalogue ? JSON.parse(fs.readFileSync(0, 'utf8')) : {
@@ -239,8 +239,26 @@ async function run() {
   const other = new Element('main'), still = mountConsoleSettings(other, {});
   still.update({settings: {rows: [{key: 'failover-order', value: '', effective: 'codex,agy', lockedReason: 'Fixed'},
     {key: 'codex-worker-choice', value: 'gpt-6.2-sol medium', lockedReason: 'Fixed'}], engines: {codex: {model: {options: [{id: 'gpt-6.2-sol'}]}}}}});
-  assert.match(other.textContent, /Read only on this Board\..*Codex, then Antigravity.*GPT 6\.2 Sol · thinking medium/);
+  assert.match(other.textContent, /Read only here\..*Codex, then Antigravity.*GPT 6\.2 Sol · thinking medium/);
   still.destroy();
+
+  // The facts of a row and the catalogue's words name engines and models as people do.
+  const facts = mountConsoleSettings(other, {submit: async () => ({}), settingMeta: row => row.key === 'agy-limit' ? {label: 'Antigravity (agy) workers at once', help: 'For Claude and agy workers.'} : null});
+  facts.update({top: {autoLocked: 'Auto comes back soon.'}, settings: {rows: [{key: 'failover-order', value: '', effective: 'codex,agy', next: 'agy,codex'},
+    {key: 'claude-worker-choice', value: 'opus-5.6 medium', effective: 'opus-5.6 · effort medium'}, {key: 'agy-limit', value: '0'}, {key: 'work-mode', value: 'manual'}]},
+    settingsActions: {projectId: 'project', capabilities: [cap('failover-order'), cap('claude-worker-choice'), cap('agy-limit'), cap('work-mode', ['manual'])]}});
+  const row = id => other.all().find(x => x.dataset.key === id);
+  const press = id => other.all().find(x => x.dataset.focus === id).onclick();
+  press('row-failover-order');
+  assert.match(row('failover-order').textContent, /NowCodex, then Antigravity.*NextAntigravity, then Codex/);
+  press('row-claude-worker-choice');
+  assert.match(row('claude-worker-choice').textContent, /NowOpus 5\.6 · thinking medium/);
+  assert.doesNotMatch(other.textContent, /\bagy\b|codex,|failover-order|opus-5/);
+  // The server offers only Manual while Auto is locked; Auto stays drawn with its lock.
+  assert.match(row('work-mode').textContent, /AutoSoonManual/);
+  press('work-mode:option-0');
+  assert.match(row('work-mode').textContent, /Auto comes back soon\./);
+  facts.destroy();
 
   // Whatever is pressed, the buttons stand where they stood.
   const steady = mountConsoleSettings(other, {submit: async () => ({status: 'applied'})});
@@ -274,11 +292,27 @@ async function run() {
   assert.ok(find('missing:value'));
   assert.equal(calls.length, before);
 
+  // The changes of the settings stand behind "More settings", the newest first,
+  // and the page says whose link it is.
+  const changed = {...frame, v: 7, settings: {rows: [{key: 'review-provider', value: 'codex', scope: 'project'}], changes: [
+    {key: 'review-provider', old: 'claude', new: 'codex', actor: 'owner', at: '2026-12-01T10:00:00Z', revision: 1},
+    {key: 'console-display', old: 'a', new: 'b', actor: 'owner', at: '2026-12-02T10:00:00Z', revision: 2},
+    {key: 'jobs', old: '', new: '2', actor: 'marshal', at: '2026-12-03T10:00:00Z', revision: 3}]}};
+  ui.update(changed);
+  const lines = root.all().filter(x => x.tag === 'li').map(x => x.textContent);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^jobsnothing → 2Marshal · Dec 3, /);
+  assert.match(lines[1], /^Review engineClaude → Codexyou · Dec 1, /);
+  assert.match(root.querySelector('.cs-foot').textContent, /this computer only.*keep it private.*Page format 7/);
+  ui.update({settings: {rows: [{key: 'allowed', value: '', empty: true, scope: 'project'}]}});
+  assert.match(cell('allowed').textContent, /Nothing set/);
+  assert.doesNotMatch(cell('allowed').textContent, /Unknown|No value reported/);
+
   assert.doesNotMatch(source, /fetch\(|localStorage|sessionStorage|innerHTML|\/api\/report|validSettingText/);
   // Colours come from the page's tokens, in both themes.
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|url\(|@import|@font-face/i);
   assert.match(css, /@media \(max-width: \d+px\)[\s\S]*grid-template-columns: minmax\(0, 1fr\)/);
-  assert.ok(css.includes(':focus-visible'));
+  assert.match(fs.readFileSync('page/console-tasks.css', 'utf8'), /#console-shell \.cv :focus-visible/); // the frame that Settings stands in
   ui.destroy();
   assert.equal(root.children.length, 0);
   await ownerActions(mountConsoleSettings);

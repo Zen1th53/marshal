@@ -3,8 +3,7 @@
 .cl-bar { padding-bottom:10px; }
 #console-shell .cl-bar .cv-filters + .cv-filters { margin-top:0; }
 .cl-find { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
-.cl-find input { flex:1 1 200px; height:36px; padding:0 12px; border:1px solid var(--control-edge); border-radius:var(--radius-sm); background:var(--panel); color:var(--text); font:13px/1.5 var(--mono); caret-color:var(--accent); }
-.cl-find input::placeholder { color:var(--muted); }
+.cl-find .cv-find { flex:1 1 200px; }
 #console-shell .cv .cl-tail { min-width:192px; color:var(--muted); }
 #console-shell .cv .cl-tail[aria-pressed="true"] { color:var(--text); }
 .cl-tail i { width:7px; height:7px; border-radius:50%; background:var(--muted); }
@@ -30,7 +29,6 @@
 @media (hover:hover) { #console-shell .cv .cl-toggle:hover { background:var(--hover); } }
 @media (max-width:640px), (pointer:coarse) {
   #console-shell .cv .cl-toggle { min-height:44px; padding-block:9px; }
-  .cl-find input { height:44px; }
 }
 @media (max-width:640px) {
   #console-shell .cv .cl-toggle { grid-template-columns:62px minmax(0,1fr); }

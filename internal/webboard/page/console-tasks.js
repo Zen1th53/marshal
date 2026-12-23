@@ -169,12 +169,13 @@ function controls(row, frame, t, runId, press) {
   row.actions.replaceChildren();
   const line = node(row.actions, "div", "ct-acts"), more = node(row.actions, "div", "ct-ask");
   more.hidden = true;
-  const buttons = new Map();
+  const buttons = row.buttons = new Map();
   function button(parent, name, text, run, cls = "") {
     const b = node(parent, "button", "cv-act" + cls, text);
     b.type = "button";
     b.dataName = name;
-    b.onclick = () => run(b);
+    // The second click of a double-click is no second answer.
+    b.onclick = event => { if (!(event?.detail > 1)) return run(b); };
     buttons.set(name, b);
     return b;
   }
@@ -375,8 +376,26 @@ export function createConsoleTasks(root, view, hooks = {}) {
     const fold = node(item, "div", "ct-fold");
     const facts = node(fold, "div", "ct-facts");
     const record = node(fold, "div", "ct-record");
-    const row = {item, toggle, mark, name, result, why, who, engine, meta, live, fold, facts, record, actions};
+    // The address of this task alone. It opens on this computer.
+    const link = node(node(fold, "div", "ct-link"), "button", "ct-copylink", "Copy link");
+    link.type = "button";
+    link.setAttribute("aria-live", "polite");
+    link.onclick = async () => {
+      const url = location.origin + location.pathname + "#console/" + view + "/" + encodeURIComponent(row.id);
+      try {
+        await navigator.clipboard.writeText(url);
+        setText(link, "Copied");
+      } catch {
+        setText(link, url); // It can be selected and copied by hand.
+      }
+      clearTimeout(linkTimer);
+      linkTimer = setTimeout(() => setText(link, "Copy link"), 4000);
+      linkTimer?.unref?.();
+    };
+    let linkTimer;
+    const row = {key, item, toggle, mark, name, result, why, who, engine, meta, live, fold, facts, record, actions};
     toggle.setAttribute("aria-expanded", "false");
+    item.onpointerleave = () => { if (held?.row === row) release(); };
     fold.hidden = true;
     toggle.onclick = () => {
       if (rows.get(key) !== row) return;
@@ -476,19 +495,45 @@ export function createConsoleTasks(root, view, hooks = {}) {
     act(row);
   }
 
-  // One action at a time: a double press counts once, also when a new frame has
-  // drawn the button anew in between.
-  let sending = false;
-  async function once(...args) {
-    if (sending) return;
+  // One action at a time: a double press counts once. A task that was answered
+  // keeps its place, with its buttons off, until the pointer has left it or a
+  // moment has passed: the next task's button must not slide under a second
+  // click. The list stands still for as long, and is then drawn from the newest
+  // frame, which also gives the buttons back when the task still waits.
+  let held = null, sending = false;
+  async function once(row, ...args) {
+    if (sending || held?.row === row) return;
+    release();
+    const mine = held = {row, later: null};
     sending = true;
-    try { return await hooks.press(...args); } finally { sending = false; }
+    dim(row);
+    try { return await hooks.press(...args); } finally {
+      sending = false;
+      if (held === mine && !destroyed) {
+        dim(row); // The page has switched its button on again.
+        mine.timer = setTimeout(release, 2600);
+        mine.timer?.unref?.();
+      }
+    }
+  }
+  function dim(row) {
+    for (const b of row.buttons.values()) b.disabled = true;
+  }
+  function release() {
+    if (!held || sending || destroyed) return;
+    const {row, later, timer} = held;
+    clearTimeout(timer);
+    held = null;
+    row.controlsKey = null;
+    if (later) later();
+    if (rows.get(row.key) === row) act(row);
   }
 
   // A task that waits for the owner has its buttons in the list. Any other
   // task has them when it is open. Opening moves none of them.
   function act(row) {
-    if (row === open || row.index === 0) return controls(row, row.frame, row.task, row.runId, hooks.press && once);
+    if (held?.row === row) return;
+    if (row === open || row.index === 0) return controls(row, row.frame, row.task, row.runId, hooks.press && ((...args) => once(row, ...args)));
     row.actions.replaceChildren();
     row.controlsKey = null;
     row.asking = "";
@@ -557,6 +602,12 @@ export function createConsoleTasks(root, view, hooks = {}) {
     const tasks = new Map((frame.tasks || []).map(t => [t.id, t]));
     const details = new Map((reply?.tasks || []).map(e => [e.task, e]));
     const scope = [frame.settingsActions?.projectId, frame.top.project, runId || frame.top.run];
+    if (held && seenScope === JSON.stringify(scope)) {
+      held.later = () => paint(frame, runId, reply, message, unread);
+      return;
+    }
+    clearTimeout(held?.timer);
+    held = null; // Another run or project: nothing of the old list stays.
     const shown = [];
     for (const id of (reviews ? new Set([...tasks.keys(), ...details.keys()]) : tasks.keys())) {
       const t = tasks.get(id), e = details.get(id);
@@ -689,6 +740,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
 
   function destroy() {
     destroyed = true;
+    clearTimeout(held?.timer);
     if (ticking) clearInterval(ticking);
     generation++;
     cached = null;
