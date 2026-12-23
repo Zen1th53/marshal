@@ -9326,13 +9326,13 @@
     },
     {
       "path": "internal/chattransport/acp/acptest/README.md",
-      "sha256": "ffaa354fc65c1212691d4f00a9e3902d6649be247a62422ed47cbf3fa29db971",
-      "bytes": 5700
+      "sha256": "3195423050dca836f931c91b68aa677a12d5c5d0622928b7e2a1d8f97f1c354e",
+      "bytes": 5689
     },
     {
       "path": "internal/chattransport/acp/acptest/acptest_test.go",
-      "sha256": "2190ee8663ec9afca8b487eb0b8e24983ce6b8505a603526cfc87714dd8e8e0b",
-      "bytes": 19882
+      "sha256": "361f4f621fe3a3a57fdd56b84a729dd7d83536f0992e38b8d85716781d8feb9c",
+      "bytes": 20378
     },
     {
       "path": "internal/chattransport/acp/acptest/agent.go",
@@ -28621,8 +28621,8 @@
     },
     {
       "path": "tools/acp-standin/main_test.go",
-      "sha256": "8a7939eb0d863d00051f985a57eb7e3a81d4ab6b4e62a388d3a89e3d99ecba23",
-      "bytes": 12595
+      "sha256": "301666fd4c38c9de922057d0c5bf932785c667a741310efe844ecf6a7246bec7",
+      "bytes": 12663
     },
     {
       "path": "tools/acp-standin/npm.go",
