@@ -2,6 +2,7 @@
 
 Nothing here calls tmux: a fake one stands first on PATH where a walk runs,
 and the walk must leave it untouched."""
+import argparse
 import importlib.util
 import io
 import json
@@ -105,17 +106,28 @@ DEAF = textwrap.dedent('''\
 
 # A chat beside a Board, as the title row shows them. Alt+Right is dead.
 TWO_SIDES = textwrap.dedent('''\
-    import os, tty
+    import os, re, tty
     tty.setraw(0)
-    chat = False
+    chat, choice = False, False
+    os.write(1, b"\\x1b[?1000h\\x1b[?1006h")
     while True:
-        rows = ("KEYS HERE MARSHAL CHAT", "F11 to type BOARD") if chat else ("F11 to type MARSHAL CHAT", "KEYS HERE BOARD")
-        os.write(1, ("\\x1b[H\\x1b[2J" + " | ".join(rows)).encode())
-        key = os.read(0, 16)
+        titles = (" > KEYS HERE MARSHAL CHAT claude [m]", " F11 to type BOARD") if chat else (" F11 to type MARSHAL CHAT claude [m]", " > KEYS HERE BOARD")
+        rows = [titles[0].ljust(40) + "|" + titles[1]] + ["WHO PLANS?" if choice else ""] * 8 + ["  s say   q quit"]
+        os.write(1, ("\\x1b[H\\x1b[2J" + "\\r\\n".join(rows)).encode())
+        key = os.read(0, 64)
+        press = re.search(rb"<0;(\\d+);(\\d+)M", key)
         if key == b"\\x1b[23~":
             chat = not chat
-        elif key in (b"m", b"\\x1b[1;3D"):
+        elif key == b"\\x1b[1;3D":
             chat = True
+        elif key == b"\\x1b":
+            choice = False
+        elif key == b"\\r":
+            chat = True
+        elif press:
+            col, row = int(press[1]) - 1, int(press[2]) - 1
+            choice = row == 0 and titles[0].find("[m]") <= col < titles[0].find("[m]") + 3
+            chat = col < 40 and not choice
 ''')
 
 
@@ -320,38 +332,34 @@ class PtyWalkTests(unittest.TestCase):
         recs = self.records(program=["/bin/sh", "-c", "echo plain shell"])
         self.assertEqual([(r["id"], r["status"]) for r in recs], [("BW00-board-on-screen", "SKIP")])
 
-    def test_button_walk_runs_without_tmux(self):
-        walk = load("button_walk")
-        program = [sys.executable, "-I", str(self.dir / "board.py"), str(GOLDENS), str(self.dir / "size")]
-        out = io.StringIO()
-        with redirect_stdout(out):
-            walk.main(["--out", str(self.dir / "cap"), "--groups", "", "--", *program])
-            driver = load("pty_driver").PtyDriver(program)
-            self.addCleanup(driver.close)
-            until(driver.capture, self.walk.board_shown)
-            board = walk.Board(driver, str(self.dir / "cap"))
-            walk.step(board, "inbox", "g", ["i"], walk.focus("INBOX"), "i focuses the inbox")
-            walk.step(board, "help", "g", ["?"], walk.has("Esc or . closes"), "? opens the help")
-        recs = [json.loads(l) for l in out.getvalue().splitlines()]
-        self.assertEqual([(r["id"], r["status"]) for r in recs], [("inbox", "PASS"), ("help", "PASS")], recs)
-        self.assertGreater((self.dir / "cap" / "inbox-after.ans").read_text(encoding="utf-8").count("\x1b["), 10)
-        self.assertEqual(board.side(), "")
-        self.assertFalse(self.calls.exists(), "the walk called tmux")
-
-    def test_keyboard_moves_between_chat_and_board(self):
+    def test_button_walk_on_the_two_sides(self):
         walk = load("button_walk")
         (self.dir / "sides.py").write_text(TWO_SIDES, encoding="utf-8")
-        driver = load("pty_driver").PtyDriver([sys.executable, "-I", str(self.dir / "sides.py")])
-        self.addCleanup(driver.close)
-        board = walk.Board(driver, str(self.dir))
-        until(board.side, bool)
+        program = [sys.executable, "-I", str(self.dir / "sides.py")]
+        options = argparse.Namespace(out=self.dir / "out", project=self.dir, program=program, engine="claude", patience=1)
+        buttons = walk.ButtonWalk(options)
+        self.addCleanup(lambda: [w.driver.close() for w in buttons.windows])
+        window = walk.host_walk.Terminal(buttons)
+        window.key = window.driver.keys  # the stand-in needs no pause
+        walk.ANSWER = 2
+        until(lambda: walk.side(buttons.screen()), bool)
         out = io.StringIO()
         with redirect_stdout(out):
-            walk.walk_sides(board, "g")
-        recs = [json.loads(l) for l in out.getvalue().splitlines()]
-        self.assertEqual({r["id"]: r["status"] for r in recs},
-                         {"BK-m": "PASS", "BK-F11-back": "PASS", "BK-F11-to-chat": "PASS",
-                          "BK-Alt-Right": "DEAD", "BK-Alt-Left": "PASS", "BK-F11-toggle": "PASS"}, recs)
+            buttons.walk_sides()
+        results = {l.split()[1]: l.split()[0] for l in out.getvalue().splitlines()}
+        # The stand-in does not know Alt with the arrow to the Board, and the
+        # walk has to notice that. The next step then finds the keyboard where
+        # it wants it to go.
+        failed = {name for name, status in results.items() if status != "PASS"}
+        self.assertEqual(failed, {"sides-alt-right", "sides-alt-left"}, out.getvalue())
+        self.assertEqual(len(results), 10, out.getvalue())
+        self.assertIn("> KEYS HERE BOARD", (self.dir / "out" / "sides-click-board.ans").read_text(encoding="utf-8"))
+        self.assertFalse(self.calls.exists(), "the walk called tmux")
+
+    def test_button_walk_finds_the_commands(self):
+        walk = load("button_walk")
+        names = walk.commands(walk.WORKSPACE.read_text(encoding="utf-8"))
+        self.assertLessEqual({"/status", "/help", *walk.ONLY_TYPED}, set(names))
 
     def test_driver_arguments(self):
         for argv in (["--out", "x"], ["--", "true"], ["--driver", "tmux", "--out", "x", "--", "true"],

@@ -285,14 +285,18 @@ class Walk:
         return 1 if self.failed else 0
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+def arguments(doc):
+    parser = argparse.ArgumentParser(description=doc, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--out", required=True, help="folder for the screens")
     parser.add_argument("--project", help="folder to create for the project (default: OUT/project)")
-    parser.add_argument("--engine", help="provider that carries out one small order, for example claude")
+    parser.add_argument("--engine", help="installed and signed-in provider to use, for example claude")
     parser.add_argument("--patience", type=int, default=600, help="seconds the provider may take for the order")
     parser.add_argument("program", nargs="+", help="Marshal and its arguments, after --")
-    return Walk(parser.parse_args()).run()
+    return parser
+
+
+def main():
+    return Walk(arguments(__doc__).parse_args()).run()
 
 
 if __name__ == "__main__":
