@@ -121,8 +121,10 @@ function createConsoleRuns(dependencies) {
     picture.setAttribute("aria-hidden", "true");
     element.after(picture);
     picture.scrollTop = element.scrollTop;
-    const leave = picture.animate({opacity: [1, 0], transform: ["none", "translateY(100%)"]},
-      {duration: 180, easing: "cubic-bezier(.25,1,.5,1)", fill: "forwards"});
+    // Beside the conversation it goes out at the side it came from.
+    const aside = globalThis.innerWidth >= 1160;
+    const leave = picture.animate({opacity: [1, aside ? 1 : 0], transform: ["none", aside ? "translateX(calc(100% + 12px))" : "translateY(100%)"]},
+      {duration: aside ? 300 : 180, easing: "cubic-bezier(.25,1,.5,1)", fill: "forwards"});
     leave.onfinish = () => picture.remove();
   }
 
@@ -438,7 +440,9 @@ function createConsoleRuns(dependencies) {
     const meta = node("span", "cr-meta");
     const live = node("span", "cr-live");
     live.hidden = true;
-    toggle.append(title, state, meta, live);
+    const mark = node("i", "cr-mark");
+    mark.setAttribute("aria-hidden", "true");
+    toggle.append(title, state, meta, live, mark);
     const detail = node("div", "cr-detail");
     const body = node("div", "");
     const result = node("div", "cr-result");
@@ -449,7 +453,7 @@ function createConsoleRuns(dependencies) {
     more.append(node("summary", "", "Details and evidence"), body, result);
     detail.append(brief, output, changes, more, button("cr-back", "Back", () => toggle.click()));
     item.append(toggle, detail);
-    return {item, toggle, title, state, meta, live, output, detail, body, result, brief, changes, more};
+    return {item, toggle, mark, title, state, meta, live, output, detail, body, result, brief, changes, more};
   }
 
   // tickLanes updates el and sig in place by frame index. Keep those
@@ -558,6 +562,12 @@ function createConsoleRuns(dependencies) {
       }
       workerMeta(row, join(id, task.writer, task.model, task.effort), historical ? null : frame.lanes?.items, id);
       const lanes = historical ? [] : lanesOf(id);
+      const lane = lanes.find(l => !l.reviewing) || lanes[0];
+      if (lane?.model) {
+        const step = lane.process === "exited" ? "idle" : lane.waiting || lane.stale ? "waiting" : "working";
+        globalThis.consoleLiving?.worker(row.mark, {provider: lane.provider, model: lane.model, level: lane.effort, activity: step});
+      }
+      row.mark.hidden = !lane?.model;
       liveLines(row, lanes, state !== "building" && e && looks?.figures(e));
       outputButtons(row, id, lanes);
     }

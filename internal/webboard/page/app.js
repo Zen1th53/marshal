@@ -1158,7 +1158,7 @@
     consoleTheme = function () {
       var dialog = el("dialog", "console-theme");
       dialog.setAttribute("aria-label", "Theme");
-      dialog.append(el("h2", "", "Theme"), el("p", "", "Move to preview. Enter saves for this browser. Esc restores."));
+      dialog.append(el("h2", "", "Theme"), el("p", "", "Point at one to try it. A click keeps it in this browser."));
       var buttons = [];
       function finish(value) {
         if (!dialog.open) return;
@@ -1629,7 +1629,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-marks.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-marks.js", "/console-living.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
             if (loadFunctions) return loadConversationScript("/console-functions.js")

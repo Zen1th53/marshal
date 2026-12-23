@@ -307,7 +307,7 @@ function createConsoleFunctions(composer) {
       if (!modes) list.append(node("p", "You can change mode at the next goal."));
       else for (const value of modes.values) {
         if (value !== mode && (value === "manual" || value === "auto")) {
-          item(labels[value], "", () => change(() => controller.setting(modes, value)));
+          item(labels[value], value === "auto" ? "plans, builds and checks by itself" : "you lead, step by step", () => change(() => controller.setting(modes, value)));
         }
       }
     } else {

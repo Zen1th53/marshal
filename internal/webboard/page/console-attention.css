@@ -1,21 +1,20 @@
 .ca-slot, .ca-warning {
-  --ca-bg: #0b0d11;
-  --ca-panel: #111318;
-  --ca-raised: #181a1e;
-  --ca-line: #24272e;
-  --ca-text: #dfe5ec;
-  --ca-muted: #9ba0aa;
-  --ca-accent: #41b8ee;
-  --ca-warn: #edaf34;
-  --ca-add: #4cc38a;
-  --ca-add-bg: #12291d;
-  --ca-del: #ff6b70;
-  --ca-del-bg: #331517;
-  --ca-mono: ui-monospace,"SF Mono",SFMono-Regular,Menlo,Consolas,"Liberation Mono",monospace;
-  font: 15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,Roboto,"Helvetica Neue",Arial,sans-serif;
+  --ca-bg: var(--bg);
+  --ca-panel: var(--panel);
+  --ca-raised: var(--panel-2);
+  --ca-line: var(--line);
+  --ca-text: var(--text);
+  --ca-muted: var(--muted);
+  --ca-accent: var(--accent);
+  --ca-warn: var(--warn);
+  --ca-add: var(--ok);
+  --ca-add-bg: var(--add-bg);
+  --ca-del: var(--bad);
+  --ca-del-bg: var(--del-bg);
+  --ca-mono: var(--mono);
+  font: 15px/1.5 var(--sans);
   min-width: 0;
   overflow-wrap: anywhere;
-  color-scheme: dark;
 }
 .ca-slot { position: relative; }
 @media (min-width: 701px) {
@@ -30,21 +29,6 @@
 }
 .ca-face[data-result] .ca-head h2 { font: 500 13px var(--ca-mono); }
 .ca-face[data-result] .ca-actions { margin-top: 6px; }
-[data-theme="light"] :is(.ca-slot, .ca-warning) {
-  --ca-bg: #f5f6f8;
-  --ca-panel: #ffffff;
-  --ca-raised: #ffffff;
-  --ca-line: #dcdfe5;
-  --ca-text: #14171c;
-  --ca-muted: #586070;
-  --ca-accent: #09608f;
-  --ca-warn: #8a5a00;
-  --ca-add: #17734a;
-  --ca-add-bg: #e4f5ea;
-  --ca-del: #c0262c;
-  --ca-del-bg: #fbe6e6;
-  color-scheme: light;
-}
 /* In the More menu, beside Advanced and drawn like it. */
 #console-shell .ca-notify { min-height: 44px; color: var(--accent); }
 #console-shell .ca-notify:is([aria-checked="false"], [aria-disabled="true"]) { color: var(--muted); }
@@ -67,26 +51,27 @@
 .ca-face {
   background: var(--ca-panel);
   color: var(--ca-text);
-  border: 1px solid var(--ca-line);
-  border-top: 2px solid var(--ca-accent);
-  border-radius: 6px;
-  padding: 16px 18px 18px;
-  box-shadow: 0 1px 0 rgb(0 0 0 / 5%), 0 18px 40px -18px rgb(0 0 0 / 45%);
+  border: 1px solid color-mix(in oklab, var(--ca-accent) 45%, var(--ca-line));
+  border-radius: var(--radius-lg);
+  padding: 18px 20px 20px;
+  box-shadow: var(--float);
 }
 .ca-head, .ca-actions, .ca-files { display: flex; gap: 8px; align-items: center; }
 .ca-head { align-items: baseline; gap: 10px; }
-.ca-head h2 { margin: 0; color: inherit; font-family: inherit; font-size: 19px; font-weight: 600; line-height: 1.15; letter-spacing: -.02em; }
+.ca-head h2 { margin: 0; color: inherit; font-family: inherit; font-size: 18px; font-weight: 600; line-height: 1.25; letter-spacing: -.02em; }
 .ca-face .ca-pager:empty { display: none; }
 .ca-face .ca-pager { margin-left: auto; display: flex; flex: none; align-items: center; gap: 4px; }
 .ca-face .ca-pager button { padding: 4px 12px; }
 .ca-count { white-space: nowrap; font: 12px var(--ca-mono); color: var(--ca-muted); }
+/* What the pressed button already says is for a screen reader only: the card keeps its height. */
+.ca-face .ca-status.ca-same { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .ca-face p { margin: 4px 0 0; color: var(--ca-muted); white-space: pre-wrap; }
 .ca-facts, .ca-files, .ca-code { overflow: auto; }
 .ca-facts { max-height: min(27vh, 300px); }
-.ca-face[data-compact] .ca-facts { max-height: 3.6em; }
+.ca-face[data-compact] .ca-facts { max-height: 6.8em; }
 .ca-face .ca-facts.ca-open { max-height: none; }
 .ca-more { margin-top: 6px; border-top: 1px solid var(--ca-line); }
-.ca-face .ca-more button { width: 100%; border-color: transparent; color: var(--ca-accent); }
+.ca-face .ca-more button { width: 100%; min-height: 36px; border-color: transparent; color: var(--ca-muted); font-size: 13px; }
 .ca-actions, .ca-files { flex-wrap: wrap; }
 .ca-actions, .ca-diff { margin-top: 14px; }
 .ca-files { gap: 4px; max-height: 16vh; }
@@ -95,7 +80,7 @@
   color: var(--ca-text);
   background: var(--ca-bg);
   border: 1px solid var(--control-edge);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   min-width: 44px;
   min-height: 44px;
   padding: 6px 12px;
@@ -105,13 +90,15 @@
 .ca-face textarea { flex: 1 1 180px; resize: vertical; }
 .ca-face button {
   background: transparent;
-  font: 500 13px var(--ca-mono);
-  padding: 6px 14px;
+  font: 500 14px/1.35 var(--sans);
+  padding: 6px 16px;
   cursor: pointer;
+  transition: background-color var(--motion-fast) var(--motion-soft), border-color var(--motion-fast) var(--motion-soft), transform var(--motion-fast) var(--motion-soft);
   white-space: normal;
   overflow-wrap: anywhere;
 }
-.ca-face .ca-primary { color: var(--ca-bg); background: var(--ca-text); border-color: var(--ca-text); }
+.ca-face .ca-primary { color: var(--ca-bg); background: var(--ca-text); border-color: var(--ca-text); font-weight: 600; }
+.ca-face button:not(.ca-primary, .ca-done):hover { background: var(--hover); }
 .ca-face .ca-done, .ca-code .ca-add { color: var(--ca-add); background: var(--ca-add-bg); }
 .ca-code .ca-meta { color: var(--ca-muted); }
 .ca-code .ca-del { color: var(--ca-del); background: var(--ca-del-bg); }
@@ -126,7 +113,7 @@
   background: var(--ca-panel);
   color: var(--ca-text);
   border: 1px solid var(--ca-line);
-  border-radius: 4px;
+  border-radius: var(--radius-md);
   font: 12.5px/1.6 var(--ca-mono);
   white-space: pre-wrap;
   overflow-wrap: anywhere;
@@ -167,14 +154,15 @@
 
 /* A new card rises into place. A gone one is a picture over the slot, so the
    next card is there and answers at once. */
-.ca-ghost { position: absolute; z-index: 1; top: 0; left: 0; right: 0; pointer-events: none; }
-@keyframes ca-rise { from { opacity: 0; transform: translateY(8px); } }
+.ca-ghost { position: absolute; z-index: 1; bottom: 0; left: 0; right: 0; pointer-events: none; }
+@keyframes ca-rise { from { opacity: 0; transform: translateY(10px) scale(.97); } }
 @keyframes ca-appear { from { opacity: 0; } }
-@keyframes ca-leave { to { opacity: 0; transform: translateY(-8px); } }
+@keyframes ca-leave { to { opacity: 0; transform: translateY(-6px) scale(.985); } }
 @keyframes ca-vanish { to { opacity: 0; } }
 @media (prefers-reduced-motion: no-preference) {
-  .ca-place[data-enter] { animation: ca-rise var(--motion-base) var(--motion-ease); }
-  .ca-ghost { animation: ca-leave 150ms var(--motion-ease) forwards; }
+  .ca-place[data-enter] { animation: ca-rise var(--motion-slow) var(--motion-arrive); transform-origin: 50% 100%; }
+  .ca-ghost { animation: ca-leave 110ms var(--motion-soft) forwards; }
+  .ca-face button:active { transform: scale(.97); }
 }
 @media (prefers-reduced-motion: reduce) {
   .ca-place[data-enter] { animation: ca-appear var(--motion-fast) var(--motion-ease); }

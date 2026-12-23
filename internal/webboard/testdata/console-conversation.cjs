@@ -331,7 +331,7 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
     f.thread.turns.push({id: "sent", prompt, state, blocks: []});
     return f;
   };
-  const time = () => /(Elapsed|Took) [\d:]+/.exec(b.history.textContent)?.[0];
+  const time = () => /(Working|Took) [\d:]+/.exec(b.history.textContent)?.[0];
   let finish;
   b.apply = body => new Promise(resolve => { finish = status => resolve({requestId: body.requestId, status}); });
   await b.preview("build it");
@@ -340,10 +340,10 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
   await settle();
   b.now += 2000;
   b.show(withTurn("running", "build it")); // before the receipt
-  assert.equal(time(), "Elapsed 00:02");
+  assert.equal(time(), "Working 00:02");
   finish("applied");
   await settle();
-  assert.equal(time(), "Elapsed 00:02");
+  assert.equal(time(), "Working 00:02");
   b.env.api.update(null);
   assert.equal(time(), undefined);
   assert.deepEqual(b.timers, []);
@@ -365,7 +365,7 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
     m.now += 5000;
   }
   m.show(withTurn("running", "go on"));
-  assert.match(m.history.textContent, /Elapsed 00:05/);
+  assert.match(m.history.textContent, /Working 00:05/);
 
   const r = board();
   r.show(manual);
@@ -376,6 +376,6 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
   const f = structuredClone(manual);
   f.thread.turns.push({id: "later", prompt: "no", state: "running", blocks: []});
   r.show(f);
-  assert.doesNotMatch(r.history.textContent, /Elapsed/);
+  assert.doesNotMatch(r.history.textContent, /Working/);
   assert.deepEqual(r.timers, []);
 });

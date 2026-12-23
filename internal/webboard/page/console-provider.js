@@ -32,6 +32,21 @@ function createConsoleProvider(composer, board, sent) {
     return el;
   }
   function label(el, text) { if (el.textContent !== text) el.textContent = text; }
+  // A small line drawing beside a word, which says the same.
+  function icon(...paths) {
+    const el = make("span", "cp-icon");
+    el.setAttribute("aria-hidden", "true");
+    if (!document.createElementNS) return el;
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("viewBox", "0 0 16 16");
+    for (const d of paths) {
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      path.setAttribute("d", d);
+      svg.append(path);
+    }
+    el.append(svg);
+    return el;
+  }
 
   const input = composer.element.querySelector("textarea"), row = input.parentElement;
   const above = make("div", "cp-above");
@@ -50,23 +65,29 @@ function createConsoleProvider(composer, board, sent) {
   const chips = make("div", "cc-queue cp-pictures");
   above.append(doing, menu, menuSaid, chips);
   const bar = make("div", "cp-bar");
-  const pick = {};
+  const pick = {}, value = {}, steps = make("span", "cp-steps");
+  steps.setAttribute("aria-hidden", "true");
   for (const kind of Object.keys(kinds)) {
-    pick[kind] = button("cp-pick", "", () => open(kind, pick[kind]));
+    pick[kind] = button("cp-pick cp-pick-" + kind, "", () => open(kind, pick[kind]));
     pick[kind].setAttribute("aria-haspopup", "dialog");
+    pick[kind].append(make("span", "cp-name", kinds[kind] + ":"), value[kind] = make("span", "cp-value"));
   }
+  pick.level.append(steps);
+  // The model and its thinking are one choice in one window.
+  const pair = make("span", "cp-pair");
+  pair.append(pick.model, pick.level);
   const file = make("input", "");
   file.type = "file";
   file.accept = pictureTypes.join(",");
   file.multiple = true;
   file.hidden = true;
-  const picture = button("cp-pick", "Add a picture", () => canPicture() && file.click());
+  const picture = button("cp-pick cp-picture", "", () => canPicture() && file.click());
+  picture.append(make("span", "cp-word", "Add a picture"), icon("M8 3.2v9.6M3.2 8h9.6"));
   const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
-  bar.append(pick.model, pick.level, pick.mode, picture, file, line);
-  // Functions already opens these controls in Manual. Keep an entry point
-  // in conversations without Functions, with steering always in reach.
+  bar.append(pair, pick.mode, picture, file, line);
+  // A phone shows the model and its thinking, and the rest on demand.
   const more = button("cp-more", "⋯", () => {
     const expanded = more.getAttribute("aria-expanded") !== "true";
     more.setAttribute("aria-expanded", String(expanded));
@@ -82,7 +103,8 @@ function createConsoleProvider(composer, board, sent) {
   const notes = make("div", "cp-notes");
   const dialog = make("dialog", "cp-dialog");
   composer.element.insertBefore(above, row);
-  row.after(bar, said, notes, dialog);
+  row.insertBefore(bar, input.nextSibling || row.querySelector(".cc-functions"));
+  row.after(said, notes, dialog);
   input.setAttribute("aria-haspopup", "listbox");
   input.setAttribute("aria-autocomplete", "list");
 
@@ -92,6 +114,7 @@ function createConsoleProvider(composer, board, sent) {
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]", listed = "";
   let catalog;
   let setting = null;          // the pick that waits for the provider
+  let waiting = null;          // the pick that follows it
   let pictures = [];           // {file, id, request, conversation}
   let unsure = null;           // a message whose answer was lost: {key, id}
   let searching = false, failedAt = 0;
@@ -100,12 +123,22 @@ function createConsoleProvider(composer, board, sent) {
   const positions = {};
   const modelFilter = make("input", "cp-filter");
   modelFilter.type = "search";
-  modelFilter.placeholder = "Find a model";
-  modelFilter.setAttribute("aria-label", modelFilter.placeholder);
+  modelFilter.placeholder = "Search models…";
+  modelFilter.setAttribute("aria-label", "Search models");
   modelFilter.addEventListener("input", () => {
     positions.model = 0;
     paint();
   });
+  // The window of the model and its thinking. Its parts stay while it is open,
+  // so that what moves in it is never cut short by a frame.
+  const seek = make("label", "cp-seek");
+  seek.append(icon("M7 12A5 5 0 1 0 7 2a5 5 0 0 0 0 10ZM10.7 10.7 14 14"), modelFilter);
+  const makers = make("div", "cp-makers"), models = make("div", "cp-models"), foot = make("div", "cp-foot");
+  makers.setAttribute("role", "group");
+  makers.setAttribute("aria-label", "Providers");
+  const thinking = thinkingBar(() => optionsFor("level"), o => choose("level", o, true),
+    () => ({provider, model: facts?.model?.current, activity: running() ? "working" : "idle"}));
+  const marks = new Map();   // the drawing of each model stays while the list is built again
   function optionsFor(kind) {
     const options = facts?.[kind]?.options || [];
     const query = modelFilter.value.trim().toLowerCase();
@@ -539,12 +572,24 @@ function createConsoleProvider(composer, board, sent) {
     about = "";
     if (what === "about") here();
     paint();
+    stand(source);
     if (!dialog.open) dialog.showModal();
-    (dialog.querySelector(".cp-list-" + what) || dialog.querySelector("[role=listbox]") || dialog.querySelector("button")).focus();
+    (what === "level" && !why("level") ? thinking.element :
+      dialog.querySelector(".cp-list-" + what) || dialog.querySelector("[role=listbox]") || dialog.querySelector("button") || modelFilter).focus();
     document.activeElement?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
+  }
+  // Right above the message box, where its button is. A window without room for
+  // it there is centred by its style.
+  function stand(source) {
+    const box = row.getBoundingClientRect?.();
+    if (!box || !source) return;
+    const from = pair.contains(source) ? pair : source;
+    const at = from.offsetWidth ? from.getBoundingClientRect().left : box.left;
+    dialog.style.cssText = `--cp-left:${Math.round(at)}px; --cp-edge:${Math.round(box.right)}px; --cp-start:${Math.round(box.left)}px; --cp-bottom:${Math.round(innerHeight - box.top + 8)}px`;
   }
   function close() {
     if (!shown) return;
+    thinking.settle();
     shown = "";
     dialog.close();
     (opener?.disabled || bar.contains(opener) ? input : opener)?.focus();
@@ -582,36 +627,69 @@ function createConsoleProvider(composer, board, sent) {
   function paint() {
     if (!shown) return;
     const combined = shown === "model" || shown === "level";
-    const key = JSON.stringify([shown, facts, place, positions, modelFilter.value, owner, online, setting?.kind, shown === "about" && accountLimits()]);
+    const key = JSON.stringify([shown, facts, place, positions, modelFilter.value, owner, online, setting?.kind, waiting?.option.id, said.textContent, quotas, shown === "about" && accountLimits()]);
     if (key === about) return;
     about = key;
     const activeElement = dialog.contains(document.activeElement) && document.activeElement;
     const focused = activeElement && activeElement.getAttribute("data-choice");
-    const head = make("div", "cp-head");
     const title = shown === "about" ? "This conversation" :
       combined ? "Model and thinking" : kinds[shown] + " of this conversation";
-    const x = button("", "×", close);
+    dialog.setAttribute("aria-label", title);
+    if (combined) return paintModels(activeElement, focused);
+    const head = make("div", "cp-head");
+    const x = button("cp-close", "×", close);
     x.setAttribute("aria-label", "Close");
     head.append(make("h2", "", title), x);
-    dialog.setAttribute("aria-label", title);
-    const body = [];
-    if (shown === "about") body.push(...everything());
-    else {
-      for (const kind of combined ? ["model", "level"] : [shown]) {
-        if (combined) body.push(make("h3", "", kinds[kind]));
-        if (kind === "model" && facts?.model?.options?.length > 1) body.push(modelFilter);
-        body.push(...choices(kind));
-      }
-      body.push(make("p", "cp-meaning", !online ? "Disconnected." : owner ?
-        "Enter chooses. It counts for this conversation only." : "This Board is read-only."));
-    }
+    const body = shown === "about" ? everything() : [...choices(shown), hint()];
     dialog.replaceChildren(head, ...body);
+    dialog.setAttribute("data-kind", shown);
     if (activeElement) {
-      const target = activeElement === modelFilter && body.includes(modelFilter) ? modelFilter :
-        focused && dialog.querySelector(".cp-list-" + focused);
+      const target = focused && dialog.querySelector(".cp-list-" + focused);
       (target || x).focus();
       target?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
     }
+  }
+  const hint = () => make("p", "cp-hint", !online ? "Disconnected." : owner ? "It counts for this conversation only." : "This Board is read-only.");
+
+  // The conversation draws "Working" with the model that answers here.
+  function tell() {
+    globalThis.consoleLiving?.marshal({provider, model: facts?.model?.current, level: facts?.level?.current});
+  }
+
+  function paintModels(activeElement, focused) {
+    makers.replaceChildren(...providers());
+    models.replaceChildren(...choices("model"));
+    const reason = why("level"), failed = /not changed|did not take/.test(said.textContent) && said.textContent;
+    const level = facts?.level, options = level?.options || [];
+    const wanted = waiting?.kind === "level" ? waiting.option.id : setting?.kind === "level" ? setting.option : level?.current;
+    if (!reason) thinking.update(options, options.findIndex(o => o.id === wanted), online && owner);
+    foot.replaceChildren(reason ? make("p", "cp-hint", reason) : thinking.element);
+    if (reason || !online || !owner || failed) foot.append(!online || !owner ? hint() : make("p", "cp-hint", failed || ""));
+    if (dialog.getAttribute("data-kind") !== "models") {
+      dialog.setAttribute("data-kind", "models");
+      dialog.replaceChildren(seek, makers, models, foot);
+    }
+    seek.hidden = !(facts?.model?.options?.length > 1);
+    if (!activeElement || activeElement === modelFilter) return;
+    const target = focused === "level" ? thinking.element : focused && dialog.querySelector(".cp-list-" + focused);
+    if (target) target.focus({preventScroll: true});
+    else if (focused) modelFilter.focus();
+    target?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
+  }
+
+  // Who answers here, and what the account has left. The others are named for
+  // comparison: a conversation has no request that hands it to another one.
+  function providers() {
+    const all = [provider, ...quotas.map(q => q.provider)].filter((p, i, list) => p && list.indexOf(p) === i);
+    return all.map(p => {
+      const el = make("div", "cp-maker"), mine = quotas.filter(q => q.provider === p);
+      const left = mine.length === 1 && !mine[0].stale && !mine[0].err ?
+        Math.min(...(mine[0].rows || []).filter(r => !r.otherModel && r.percentLeft >= 0 && !(Date.parse(r.resetsAt) <= Date.now())).map(r => r.percentLeft)) : Infinity;
+      el.append(make("strong", "", names[p] || p[0].toUpperCase() + p.slice(1)));
+      if (p === provider) el.setAttribute("aria-current", "true");
+      if (Number.isFinite(left)) el.append(make("span", "", Math.floor(left) + "% left"));
+      return el;
+    });
   }
 
   function choices(kind) {
@@ -633,26 +711,44 @@ function createConsoleProvider(composer, board, sent) {
       el.setAttribute("aria-selected", String(o.id === c.current));
       if (!online || !owner || o.forbidden) el.setAttribute("aria-disabled", "true");
       el.append(make("strong", "", o.name || o.id));
-      if (o.id === c.current) el.append(make("span", "cp-of", c.chosenBy === "owner" ? "in use, chosen by you" : "in use"));
+      if (kind === "model") {
+        const mark = marks.get(o.id) || make("i", "cp-mark");
+        marks.set(o.id, mark);
+        mark.setAttribute("aria-hidden", "true");
+        globalThis.consoleLiving?.model(mark, {provider, model: o.id, level: facts?.level?.current});
+        el.append(mark);
+      }
+      const next = setting?.kind === kind && setting.option === o.id;
+      if (next) el.setAttribute("data-next", "");
       if (o.forbidden) el.append(make("span", "cp-meaning", "Not available: " + o.forbidden));
       else if (o.meaning) el.append(make("span", "cp-meaning", o.meaning));
+      if (o.id === c.current) {
+        const tick = make("span", "cp-of");
+        tick.append(icon("m3 8.4 3.2 3.2L13 4.8"), make("span", "cp-word", c.chosenBy === "owner" ? "in use, chosen by you" : "in use"));
+        el.append(tick);
+      }
       el.addEventListener("click", () => { if (dialog.open && dialog.contains(el)) choose(kind, o); });
       list.append(el);
     });
     return [list];
   }
 
-  async function choose(kind, option) {
+  // stay keeps the window open: the thinking is tried out in it.
+  async function choose(kind, option, stay) {
     if (!owner || !online || option.forbidden) return paint();
     const c = facts[kind];
-    close();
-    input.focus();
-    if (option.id === c.current && c.chosenBy === "owner") return;
-    if (setting) {
-      said.textContent = "Wait until the " + kinds[setting.kind].toLowerCase() + " is set.";
-      return;
+    if (!stay) {
+      close();
+      input.focus();
     }
-    const mine = setting = {kind, conversation, generation: facts.generation};
+    // One request at a time. A pick in the meantime goes out next, so that a
+    // level and then a model take two clicks and no waiting.
+    if (setting) {
+      waiting = {kind, option, conversation};
+      return draw();
+    }
+    if (option.id === c.current && c.chosenBy === "owner") return;
+    const mine = setting = {kind, conversation, generation: facts.generation, option: option.id};
     said.textContent = "";
     draw();
     const answer = await request({action: kind, value: option.id});
@@ -660,19 +756,27 @@ function createConsoleProvider(composer, board, sent) {
     if (answer.status !== "done") {
       setting = null;
       said.textContent = kinds[kind] + " not changed. " + answer.text;
-      return draw();
+      draw();
+      return following();
     }
     // What is shown comes from the provider, never from the pick.
     mine.now = answer.current || "";
-    said.textContent = mine.now === option.id ? kinds[kind] + ": " + (option.name || option.id) + ", chosen by you." :
-      mine.now ? who() + " did not take it and uses " + mine.now + "." : "";
+    said.textContent = mine.now && mine.now !== option.id ? who() + " did not take it and uses " + mine.now + "." : "";
     settle();
     draw();
   }
   function settle() {
     if (!setting || setting.now === undefined) return;
     const c = facts?.[setting.kind];
-    if (!facts || setting.generation !== facts.generation || !setting.now || c.current === setting.now) setting = null;
+    if (!facts || setting.generation !== facts.generation || !setting.now || c.current === setting.now) {
+      setting = null;
+      following();
+    }
+  }
+  function following() {
+    const next = waiting;
+    waiting = null;
+    if (next?.conversation === conversation && facts?.[next.kind]) choose(next.kind, next.option, true);
   }
 
   // What is left of the limits of the account this conversation uses, as the
@@ -749,6 +853,9 @@ function createConsoleProvider(composer, board, sent) {
       return;
     }
     const kind = e.target.getAttribute("data-choice");
+    if (kind === "level") return;
+    // Typing on the list searches it.
+    if (kind === "model" && e.key.length === 1 && e.key !== " " && !seek.hidden) return modelFilter.focus();
     const options = optionsFor(kind), at = positions[kind];
     if (!options?.length || e.target.getAttribute("role") !== "listbox") return;
     const to = {ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: options.length - 1}[e.key];
@@ -763,6 +870,17 @@ function createConsoleProvider(composer, board, sent) {
   });
 
   // Conversation options and the summary shown in Functions.
+
+  // A new value takes the place of the old one with a short fade.
+  function change(el, text) {
+    if (el.textContent === text) return;
+    const known = el.textContent && text !== "setting…";
+    el.textContent = text;
+    el.className = "cp-value";
+    if (!known || document.hidden) return;
+    void el.offsetWidth;
+    el.className = "cp-value cp-new";
+  }
 
   let mode = "", statusPct = null;
   function contextPercent() {
@@ -786,15 +904,27 @@ function createConsoleProvider(composer, board, sent) {
       const unknown = count ? "? (" + count + " to choose from)" : count === 0 ? "not offered" : "?";
       return [kind, setting?.kind === kind ? "setting…" : chosen(kind) || unknown];
     });
-    const key = JSON.stringify([parts, setting?.kind, owner, online, labels, running(), facts?.can?.steer, writes]);
+    const key = JSON.stringify([parts, setting?.kind, setting?.option, owner, online, labels, running(), facts?.can?.steer, writes]);
     if (key !== drawnBar) {
+      tell();
       drawnBar = key;
-      line.replaceChildren(...parts.map((text, i) => make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "", text)));
+      line.replaceChildren(...parts.map((text, i) => {
+        const el = make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "", text);
+        el.setAttribute("data-part", ["provider", "context", "folder", "branch", "plan", "account"][i]);
+        return el;
+      }), icon("M8 14.2A6.2 6.2 0 1 0 8 1.8a6.2 6.2 0 0 0 0 12.4ZM8 7.4v3.4M8 5.1v.1"));
       line.setAttribute("aria-label", "About this conversation: " + parts.join(", "));
-      for (const [kind, value] of labels) {
-        label(pick[kind], kinds[kind] + ": " + value);
-        pick[kind].disabled = !online || !!setting;
+      for (const [kind, now] of labels) {
+        change(value[kind], now);
+        const next = setting?.kind === kind && facts?.[kind]?.options?.find(o => o.id === setting.option);
+        // The words on the way, for the eye. A screen reader hears "setting…".
+        if (next) pick[kind].setAttribute("data-next", next.name || next.id);
+        else pick[kind].removeAttribute("data-next");
+        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + now);
+        pick[kind].disabled = !online;
       }
+      const levels = facts?.level?.options || [], level = levels.findIndex(o => o.id === facts.level.current);
+      steps.replaceChildren(...levels.map((_, i) => make("i", i <= level ? "cp-on" : "")));
       picture.hidden = !owner;
       picture.disabled = !online;
       add.hidden = !(running() && facts.can?.steer === true && writes);
@@ -824,7 +954,7 @@ function createConsoleProvider(composer, board, sent) {
     }
     if ((now?.id || "") !== conversation) {
       conversation = now?.id || "";
-      setting = place = unsure = left = null;
+      setting = waiting = place = unsure = left = null;
       hinted = "";
       asked = 0;
       said.textContent = "";
@@ -909,6 +1039,105 @@ function createConsoleProvider(composer, board, sent) {
     shut();
     close();
   }};
+}
+
+// thinkingBar is the slider of the thinking levels: the nearest step while the
+// hand moves, one choice when it lets go, and the step before after a cancelled
+// press. What fills it is drawn by consoleLiving.level.
+function thinkingBar(options, choose, model) {
+  "use strict";
+  const make = (tag, cls) => { const el = document.createElement(tag); el.className = cls; return el; };
+  const element = make("div", "cp-level");
+  const fill = make("div", "cp-fill"), dots = make("div", "cp-dots"), pill = make("div", "cp-pill");
+  let count = 0, at = -1, held = null, usable = false, timer = null, word;
+  element.setAttribute("role", "slider");
+  element.setAttribute("aria-label", "Thinking level");
+  element.setAttribute("aria-valuemin", "1");
+  element.setAttribute("data-choice", "level");
+  element.tabIndex = 0;
+  const track = make("div", "cp-track");
+  track.append(fill, dots);
+  element.append(track, pill);
+
+  function draw() {
+    const list = options(), now = held ?? at, o = list[now];
+    const share = count ? (now + 1) / count : 0;
+    element.style.cssText = `--at:${share}; --heat:${count > 1 ? Math.max(0, now) / (count - 1) : 1}`;
+    [...dots.children].forEach((dot, i) => { dot.className = i <= now ? "cp-on" : ""; });
+    if (o) globalThis.consoleLiving?.level(fill, {...model(), level: {index: now, count}});
+    const text = o ? o.name || o.id : "not known";
+    if (word?.textContent !== text) {
+      const next = make("span", word && !document.hidden ? "cp-turn" : "");
+      next.textContent = text;
+      pill.replaceChildren(next);
+      word = next;
+    }
+    element.setAttribute("aria-valuenow", String(now + 1));
+    element.setAttribute("aria-valuetext", text);
+  }
+  function update(list, current, can) {
+    usable = can;
+    if (list.length !== count) {
+      count = list.length;
+      element.setAttribute("aria-valuemax", String(count));
+      dots.replaceChildren(...list.map((_, i) => {
+        const dot = make("i", "");
+        dot.style.cssText = `left:${100 * (i + 1) / count}%`;
+        return dot;
+      }));
+    }
+    element.setAttribute("aria-disabled", String(!can));
+    at = current;
+    draw();
+  }
+
+  function pick() {
+    clearTimeout(timer);
+    timer = null;
+    const o = options()[held];
+    const same = held === at;
+    if (o && !same) at = held;
+    held = null;
+    if (o && !same) choose(o);
+    draw();
+  }
+  function near(e) {
+    const box = track.getBoundingClientRect();
+    return Math.max(0, Math.min(count - 1, Math.round(count * (e.clientX - box.left) / box.width) - 1));
+  }
+  element.addEventListener("pointerdown", e => {
+    if (!usable || e.button) return;
+    clearTimeout(timer);
+    timer = null;
+    element.setPointerCapture?.(e.pointerId);
+    element.setAttribute("data-held", "");
+    held = near(e);
+    draw();
+  });
+  element.addEventListener("pointermove", e => {
+    if (held === null || timer || !element.hasPointerCapture?.(e.pointerId)) return;
+    held = near(e);
+    draw();
+  });
+  element.addEventListener("pointerup", () => { element.removeAttribute("data-held"); if (held !== null) pick(); });
+  element.addEventListener("pointercancel", () => { element.removeAttribute("data-held"); held = null; draw(); });
+  // The keys move the bar at once. The choice goes out when they rest.
+  element.addEventListener("keydown", e => {
+    if (!usable || e.altKey || e.ctrlKey || e.metaKey) return;
+    const now = held ?? at;
+    const to = {ArrowRight: now + 1, ArrowUp: now + 1, ArrowLeft: now - 1, ArrowDown: now - 1, Home: 0, End: count - 1}[e.key];
+    if (e.key === "Enter" && held !== null) pick();
+    if (to === undefined) return;
+    e.preventDefault();
+    held = Math.max(0, Math.min(count - 1, to));
+    draw();
+    clearTimeout(timer);
+    timer = setTimeout(pick, 500);
+  });
+  element.addEventListener("blur", settle);
+  // What the keys chose last still goes out when the window closes.
+  function settle() { if (timer) pick(); }
+  return {element, update, settle};
 }
 
 // The pictures of the message box in this browser, for this tab. Without the
