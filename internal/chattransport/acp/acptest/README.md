@@ -106,6 +106,8 @@ scenarios NAME` prints one to start from. The fields are explained in
 | Option for the thinking level | `effort` | `reasoning_effort` |
 | Mode of a new session | `auto`, or `_meta.claudeCode.options.permissionMode` | `agent`, or `INITIAL_AGENT_MODE` |
 | Name of a tool | `name` and `_meta.claudeCode.toolName` | only `exec_command` has a `name` |
+| What a command printed | text in `content` | pieces in `_meta.terminal_output_delta`, its end in `_meta.terminal_exit` |
+| A change of a file | `rawInput` | a `diff` in the `content` of the start, no `rawInput`; the request for a permission names only the files |
 | A tool of an MCP server | `mcp__server__tool` | title `server: tool`, `_meta.is_mcp_tool_call` |
 | A no to a request | the turn goes on | the turn ends as cancelled |
 | A sub-agent | its steps carry `_meta.claudeCode.parentToolUseId` | one call; its steps are not shown, its requests are |

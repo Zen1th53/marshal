@@ -148,6 +148,56 @@ func describeToolInput(input json.RawMessage) string {
 	return chattransport.OneLine(maskDecisionText("fields: "+names), maxDecisionSummary)
 }
 
+// How much of the changes stands on a card.
+const (
+	maxCardChanges = 40  // lines
+	maxCardLine    = 200 // characters of one of them
+)
+
+// describeToolChanges is the beginning of the changes that a request to change
+// files would make, masked, each line after a line break. It is empty for every
+// other request.
+func describeToolChanges(input json.RawMessage) string {
+	var fields struct {
+		Changes []struct {
+			Path string `json:"path"`
+			Diff string `json:"diff"`
+		} `json:"changes"`
+	}
+	if json.Unmarshal(input, &fields) != nil {
+		return ""
+	}
+	var lines []string
+	for _, c := range fields.Changes {
+		diff := strings.TrimRight(maskDecisionText(c.Diff), "\n")
+		if diff == "" {
+			continue
+		}
+		if len(fields.Changes) > 1 {
+			lines = append(lines, chattransport.OneLine(maskDecisionText(c.Path), maxCardLine))
+		}
+		for _, line := range strings.Split(diff, "\n") {
+			if strings.HasPrefix(line, "@@") {
+				continue // the numbers say nothing here
+			}
+			if r := []rune(line); len(r) > maxCardLine {
+				line = string(r[:maxCardLine]) + "…"
+			}
+			lines = append(lines, line)
+		}
+		if len(lines) > maxCardChanges {
+			break
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	if len(lines) > maxCardChanges {
+		lines = append(lines[:maxCardChanges], "…")
+	}
+	return "\n" + strings.Join(lines, "\n")
+}
+
 // otherToolFields names what a described call has besides the field shown, so
 // that the owner does not take that one for the whole call.
 func otherToolFields(fields map[string]any, shown string) string {

@@ -32,6 +32,7 @@ const (
 	maxAsks      = 64       // permission requests waiting at one time
 	maxTools     = 256      // tool calls remembered at one time
 	maxToolBytes = 64 << 20 // bytes of their input; past either, all are forgotten
+	maxFailure   = 2000     // characters of what a failed command printed
 	maxText      = 1 << 20  // bytes collected before a text block is cut
 )
 
@@ -266,8 +267,9 @@ type generation struct {
 	own     voice // the conversation itself
 	helpers []*helper
 	texts   int
-	cost    *float64 // of the whole session, said during the running turn
-	ignored []string // options that Marshal does not know
+	edits   []turnEdit // of the running turn
+	cost    *float64   // of the whole session, said during the running turn
+	ignored []string   // options that Marshal does not know
 }
 
 // voice is one speaker of a session: the conversation or one of its helpers.
@@ -940,6 +942,7 @@ func (s *Session) promptLocked(text string, attachments []chattransport.Attachme
 // turnEnded handles the reply to a prompt, which is the end of its turn.
 func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, err error) {
 	g.closeTexts()
+	g.editsOver()
 	g.own.forgetTools()
 	g.helpersOver()
 	var reply struct {
@@ -1297,8 +1300,10 @@ func (g *generation) request(id json.RawMessage, method string, params json.RawM
 	input := tool.input
 	if len(input) == 0 {
 		input = append(json.RawMessage{}, in.ToolCall...) // what the agent did say
+		if edits := tool.changes(); len(edits) > 0 {
+			input = editInput(input, edits)
+		}
 	}
-
 	return g.wait(pending, chattransport.Observation{Call: update.ID, Parent: v.parent()}, chattransport.PermissionAsk{
 		ToolName: tool.name(), Input: input, Summary: tool.summary(),
 	})
@@ -1495,11 +1500,10 @@ type toolUpdate struct {
 	Kind    string          `json:"kind"`
 	Status  string          `json:"status"`
 	Input   json.RawMessage `json:"rawInput"`
-	Content []struct {
-		Content struct {
-			Text string `json:"text"`
-		} `json:"content"`
-	} `json:"content"`
+	Content []toolContent   `json:"content"`
+	Places  []struct {
+		Path string `json:"path"`
+	} `json:"locations"`
 	Output json.RawMessage `json:"rawOutput"`
 	Meta   json.RawMessage `json:"_meta"`
 }
@@ -1509,6 +1513,11 @@ type toolCall struct {
 	tool, title, kind string
 	input             json.RawMessage
 	done              bool
+
+	edits   []edit
+	places  []string // the files it names
+	printed string   // the output of a command so far
+	exit    *int
 }
 
 func (t *toolCall) name() string {
@@ -1525,6 +1534,9 @@ func (t *toolCall) summary() string {
 	if len(t.input) > 0 {
 		return chattransport.Summarize(t.input, 160)
 	}
+	if edits := t.changes(); len(edits) > 0 {
+		return chattransport.OneLine(describeEdits(edits), 160)
+	}
 	return chattransport.OneLine(t.title, 160)
 }
 
@@ -1532,6 +1544,8 @@ func (t *toolCall) record() chattransport.EventRecord {
 	record := chattransport.LineRecord(t.title)
 	if len(t.input) > 0 {
 		record = chattransport.CallRecord(t.input)
+	} else if edits := t.changes(); len(edits) > 0 {
+		record = chattransport.LineRecord(describeEdits(edits))
 	}
 	switch t.kind {
 	case "read":
@@ -1578,12 +1592,33 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 		v.toolBytes += len(u.Input) - len(t.input)
 		t.input = append(json.RawMessage{}, u.Input...)
 	}
+	if t.done {
+		return t // all it had to say was taken
+	}
+	if edits := readEdits(u.Content); len(edits) > 0 {
+		for _, e := range edits {
+			v.toolBytes += len(e.diff)
+		}
+		t.edits = edits
+	}
+	if len(u.Places) > 0 {
+		t.places = nil
+		for _, place := range u.Places {
+			if place.Path != "" && !slices.Contains(t.places, place.Path) {
+				t.places = append(t.places, place.Path)
+			}
+		}
+	}
+	t.terminal(u)
 	turn := g.turn()
 	if fresh && (announce || !final) {
 		g.closeText(v)
 		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolUse, ToolID: u.ID, ToolName: t.name(), ToolInput: t.summary(), EventRecord: t.record()})
 	}
-	if final && !t.done {
+	if len(t.edits) > 0 && (final || len(u.Content) > 0) {
+		g.edited(t, u.Status == "failed")
+	}
+	if final {
 		t.done = true
 		var parts []string
 		for _, c := range u.Content {
@@ -1593,9 +1628,20 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 		}
 		text := strings.Join(parts, " ")
 		record := chattransport.OutputRecord(strings.Join(parts, "\n"))
-		if u.Status == "completed" {
-			text = chattransport.OneLine(text, 160)
+		if t.printed != "" {
+			text, record = t.printed, chattransport.OutputRecord(t.printed)
+		} else if text == "" && u.Status == "completed" && len(t.edits) > 0 {
+			record = chattransport.DiffRecord(patch(t.edits, g.dir()))
 		}
+		switch {
+		case u.Status == "completed":
+			text = chattransport.OneLine(text, 160)
+		case t.exit != nil:
+			text = chattransport.OneLine(strings.TrimSuffix(fmt.Sprintf("exit code %d: %s", *t.exit, text), ": "), maxFailure)
+		case text == "":
+			text = "failed"
+		}
+		t.edits, t.printed = nil, ""
 		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolResult, ToolID: u.ID, Text: text, IsError: u.Status == "failed", EventRecord: record})
 		g.helperEnded(u.ID, u.Status == "failed")
 	}

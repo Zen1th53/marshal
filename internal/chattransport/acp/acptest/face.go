@@ -305,10 +305,71 @@ func (a *agent) toolCall(id string, t Tool) object {
 		call["kind"], call["title"] = "execute", t.Server+": "+t.Name
 		call["rawInput"] = object{"server": t.Server, "tool": t.Name, "arguments": input}
 		call["_meta"] = object{"is_mcp_tool_call": true}
-	case t.Name == "exec_command":
-		call["name"] = t.Name // the only name of its own that this adapter gives
+	case kind == "edit":
+		// A change of files has no input at all, only its diff.
+		delete(call, "rawInput")
+		path, change := t.change()
+		call["title"], call["status"], call["locations"], call["content"] = "Editing files", "in_progress", []object{{"path": path}}, []object{change}
+	case kind == "execute":
+		if t.Name == "exec_command" {
+			call["name"] = t.Name // the only name of its own that this adapter gives
+		}
+		call["status"], call["content"] = "in_progress", []object{{"type": "terminal", "terminalId": id}}
+		call["_meta"] = object{"terminal_info": object{"cwd": a.home, "terminal_id": id}}
 	}
 	return call
+}
+
+// change is the diff of a tool that changes a file, from the input that the
+// scenario gives it.
+func (t Tool) change() (path string, diff object) {
+	text := func(names ...string) (string, bool) {
+		for _, name := range names {
+			if s, ok := t.Input[name].(string); ok {
+				return s, true
+			}
+		}
+		return "", false
+	}
+	path, _ = text("file_path", "path")
+	now, _ := text("new_string", "content")
+	old, had := text("old_string")
+	diff = object{"type": "diff", "path": path, "oldText": nil, "newText": now, "_meta": object{"kind": "add"}}
+	if had {
+		diff["oldText"], diff["_meta"] = old, object{"kind": "update"}
+	}
+	return path, diff
+}
+
+// request is the call as the request for a permission names it.
+func (a *agent) request(id string, call object) object {
+	if a.Face == Codex && call["kind"] == "edit" {
+		return object{"toolCallId": id, "title": "Edit files", "kind": "edit", "status": "pending", "locations": call["locations"]}
+	}
+	return call
+}
+
+// result is the end of a call.
+func (a *agent) result(id, status, text string, call object) object {
+	done := object{"toolCallId": id, "status": status}
+	about, _ := call["_meta"].(object)
+	switch {
+	case a.Face == Codex && call["kind"] == "edit":
+		done["kind"], done["locations"] = "edit", call["locations"]
+		return done
+	case about["terminal_info"] != nil:
+		code := 0
+		if status == "failed" {
+			code = 1
+		}
+		done["_meta"] = object{"terminal_output_delta": object{"data": text, "terminal_id": id},
+			"terminal_exit": object{"exit_code": code, "signal": nil, "terminal_id": id}}
+		return done
+	case about != nil:
+		done["_meta"] = about
+	}
+	done["content"] = []object{{"type": "content", "content": object{"type": "text", "text": text}}}
+	return done
 }
 
 // permissions are the answers a request offers.

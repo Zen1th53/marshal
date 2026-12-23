@@ -956,17 +956,13 @@ func (p *play) tool(ctx context.Context, parent string, hidden bool, t Tool) (st
 		p.update(parent, "tool_call", call)
 	}
 	result := func(status, text string) {
-		done := object{"toolCallId": id, "status": status, "content": []object{{"type": "content", "content": object{"type": "text", "text": text}}}}
-		if meta, ok := call["_meta"]; ok {
-			done["_meta"] = meta
-		}
 		if !hidden {
-			p.update(parent, "tool_call_update", done)
+			p.update(parent, "tool_call_update", a.result(id, status, text, call))
 		}
 	}
 	allowed := "not asked"
 	if t.Ask {
-		request := object{"sessionId": p.s.ID, "toolCall": ofHelper(parent, call), "options": a.permissions(t)}
+		request := object{"sessionId": p.s.ID, "toolCall": ofHelper(parent, a.request(id, call)), "options": a.permissions(t)}
 		if t.Crash != "" {
 			a.write(object{"id": "ask-last", "method": "session/request_permission", "params": request})
 			a.crash(t.Crash)

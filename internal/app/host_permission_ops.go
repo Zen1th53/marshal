@@ -131,8 +131,10 @@ func (a hostOpenAsk) onWire() control.PermissionRequest {
 	ask := a.Seen.Ask
 	out := control.PermissionRequest{
 		ID: control.Ref(a.Decision.ID), Session: control.Ref(a.session.id), Provider: journalRef(a.session.provider),
-		Tool: chattransport.OneLine(maskDecisionText(ask.ToolName), 200), Summary: control.Text(describeToolInput(maskToolInput(ask.Input, a.session.outbox.mask))),
+		Tool: chattransport.OneLine(maskDecisionText(ask.ToolName), 200),
 	}
+	input := maskToolInput(ask.Input, a.session.outbox.mask)
+	out.Summary = control.Text(describeToolInput(input) + describeToolChanges(input))
 	out.NeedsAnswers = len(a.Seen.Questions) > 0
 	for _, q := range a.Seen.Questions {
 		if !control.Ref(q.ID).Valid() {

@@ -298,6 +298,10 @@ func TestCodexCards(t *testing.T) {
 	if !strings.Contains(string(ask.Seen.Ask.Input), "notes.md") {
 		t.Errorf("the card of a file change: %s", ask.Seen.Ask.Input)
 	}
+	words := string(hostOpenAsk{session: c.HostSession, HostAsk: ask}.onWire().Summary)
+	if first, changes, _ := strings.Cut(words, "\n"); !strings.Contains(first, "notes.md") || !strings.HasPrefix(changes, "+") {
+		t.Errorf("the words on the card: %q", words)
+	}
 	c.ends("two")
 	if ran := b.wrote("tool"); len(ran) != 2 || !strings.Contains(ran[0], `"ran":true`) || !strings.Contains(ran[1], `"ran":false`) {
 		t.Errorf("ran: %q", ran)
