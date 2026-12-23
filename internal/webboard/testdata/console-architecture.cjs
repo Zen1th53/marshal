@@ -16,8 +16,9 @@ class Node {
   }
   get textContent() { return this.text + this.children.map(n => n.textContent).join(''); }
   set textContent(value) { this.text = String(value); this.children = []; }
-  append(...children) { this.children.push(...children); }
-  replaceChildren(...children) { this.children = children; }
+  append(...children) { this.children.push(...children); for (const n of children) n.parent = this; }
+  replaceChildren(...children) { this.children = []; this.append(...children); }
+  remove() { this.parent.children = this.parent.children.filter(n => n !== this); }
   setAttribute(name, value) { this.attrs[name] = String(value); }
   getAttribute(name) { return this.attrs[name] ?? null; }
   contains(node) { return node === this || this.children.some(n => n.contains(node)); }
@@ -255,7 +256,11 @@ test('a line on the map opens what goes over it', async () => {
   const line = name => root.querySelectorAll('g').find(n => n.attrs['aria-label'] === name);
   const details = () => label(root, 'Component details');
   assert.equal(line('api to payments').attrs.tabindex, '0', 'the lines of an open part are reached with Tab');
+  const dots = () => root.querySelectorAll('circle').length, before = dots();
+  assert.ok(before > 0);
+  for (const g of root.querySelectorAll('g')) g.replaceChildren = () => assert.fail('a drawn line put in again plays its arrival again');
   line('api to payments').click();
+  assert.ok(dots() > 0 && dots() <= before, 'the old dots go');
   assert.match(details().textContent, /api → payments/);
   assert.match(details().textContent, /charge/);
   assert.match(details().textContent, /Charge calls bypass the declared retry policy/);

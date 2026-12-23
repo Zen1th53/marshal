@@ -1177,7 +1177,8 @@ export function architecture(root, actions = {}) {
       // The lines of what is open can be reached with the keyboard as well.
       if (c) g.setAttribute("tabindex", linked ? "0" : "-1");
       if ((g.getAttribute("class") === "ca-edge ca-linked") !== linked) {
-        g.replaceChildren(...[...g.children].slice(0, own));
+        // Only the moving dots go: a line taken out and put back would arrive once more.
+        for (const dot of [...g.children].slice(own)) dot.remove();
         if (linked) stream(g, d, 3, 2.6);
       }
       g.setAttribute("class", "ca-edge" + (linked ? " ca-linked" : (id || one) && c || !id && dimming && !edgeMatchesFilter ? " ca-dim" : ""));
