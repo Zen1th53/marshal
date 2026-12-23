@@ -25996,8 +25996,8 @@
     },
     {
       "path": "internal/webboard/frame_test.go",
-      "sha256": "bdfdbeaebb229eaaeefd167b5f0b27fed2c9f165a5853be8c602b87d8e4548e2",
-      "bytes": 44329
+      "sha256": "498fd4f7557776eae9bef635a1d52bda606bbd376881eb7d7a28789659643907",
+      "bytes": 44431
     },
     {
       "path": "internal/webboard/frame_turn_test.go",
