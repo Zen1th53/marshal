@@ -203,7 +203,7 @@ test('a locked Auto stays in sight on Home and only answers why', () => {
   assert.match(options.children[0].textContent, /Manual/);
   const auto = options.children[1];
   assert.match(auto.textContent, /Auto.*Soon/);
-  assert.equal(auto.getAttribute('aria-disabled'), 'true');
+  assert.equal(auto.attrs.get('aria-disabled'), 'true');
   assert.doesNotMatch(options.textContent, /locked for now/);
   auto.onclick();
   assert.match(options.textContent, /locked for now/, 'the answer is beside the choice');

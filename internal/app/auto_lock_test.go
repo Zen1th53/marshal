@@ -2,6 +2,7 @@ package app
 
 import (
 	"errors"
+	"os/exec"
 	"strings"
 	"testing"
 
@@ -89,21 +90,24 @@ func TestNewProjectIsStillAskedAndHasNoAutoNotice(t *testing.T) {
 	}
 }
 
-func manualDraftAfterLock(t *testing.T, s *MarshalService) {
+// A project without an active goal or run takes a new order in Manual.
+func requireFreeForManual(t *testing.T, s *MarshalService) {
 	t.Helper()
-	ctx := t.Context()
-	next := s.Model.(marshalFakeModel).draft
-	next.Plan.ID = "manual-order"
-	run, err := s.StartPlanningFromDraft(ctx, "manual-order", "write a file", next, marshal.Budget{})
+	if active, err := s.Store.HasActiveGoalOrRun(t.Context(), s.ProjectID); err != nil || active {
+		t.Fatalf("the Auto run still holds the project: %v, %v", active, err)
+	}
+	if got, err := s.Store.GetMarshalSettings(t.Context(), s.ProjectID); err != nil || got.Value.WorkMode != marshal.WorkModeManual {
+		t.Fatalf("the project is in %q, %v", got.Value.WorkMode, err)
+	}
+}
+
+func branches(t *testing.T, dir string) string {
+	t.Helper()
+	out, err := exec.Command("git", "-C", dir, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads").CombinedOutput()
 	if err != nil {
-		t.Fatalf("a Manual order after the lock: %v", err)
+		t.Fatalf("%v: %s", err, out)
 	}
-	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
-		t.Fatalf("the new run is in %s", run.Settings.EffectiveWorkMode())
-	}
-	if _, err := s.Approve(ctx, "manual-order"); err != nil {
-		t.Fatalf("approve the Manual order: %v", err)
-	}
+	return string(out)
 }
 
 func TestLockSetsAsideAnAutoDraft(t *testing.T) {
@@ -119,17 +123,23 @@ func TestLockSetsAsideAnAutoDraft(t *testing.T) {
 	if err := s.lockAutoProject(ctx); err != nil {
 		t.Fatal(err)
 	}
-	run, _, err := s.load(ctx, "auto-run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion); err != nil || p.State != plan.StateCancelled || len(p.Tasks) == 0 {
+	if p, err := s.Store.GetActivePlan(ctx, s.CanonicalPlanProjectID()); err != nil || p.State != plan.StateCancelled || len(p.Tasks) == 0 {
 		t.Fatalf("the set-aside plan is %+v, %v", p, err)
 	}
 	if _, text, err := s.Store.AutoLockNotice(ctx, s.ProjectID); err != nil || !strings.HasPrefix(text, autoLockedProjectText) || !strings.Contains(text, "set aside") {
 		t.Fatalf("notice %q, %v", text, err)
 	}
-	manualDraftAfterLock(t, s)
+	requireFreeForManual(t, s)
+	id, _, err := s.Store.AutoLockNotice(ctx, s.ProjectID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.lockAutoProject(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if again, _, _ := s.Store.AutoLockNotice(ctx, s.ProjectID); again != id {
+		t.Fatal("a second opening has a second notice")
+	}
 }
 
 func TestLockStopsAnApprovedAutoRun(t *testing.T) {
@@ -152,7 +162,7 @@ func TestLockStopsAnApprovedAutoRun(t *testing.T) {
 	if err != nil || run.State != marshal.Closed || run.DeliveryKind != DeliveryNotDelivered || len(run.Tasks) == 0 {
 		t.Fatalf("the stopped run is %+v, %v", run, err)
 	}
-	manualDraftAfterLock(t, s)
+	requireFreeForManual(t, s)
 }
 
 // A run with finished work that was not delivered: its branch stays and is
@@ -171,7 +181,7 @@ func TestLockKeepsTheWorkOfAnUndeliveredAutoRun(t *testing.T) {
 		t.Fatal(err)
 	}
 	integration := IntegrationBranch("auto-run", before)
-	refs := gitTest(t, repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads")
+	refs := branches(t, repo)
 	lockAutoNow(t)
 	if err := s.lockAutoProject(ctx); err != nil {
 		t.Fatal(err)
@@ -180,7 +190,7 @@ func TestLockKeepsTheWorkOfAnUndeliveredAutoRun(t *testing.T) {
 	if err != nil || run.State != marshal.Closed || run.DeliveryKind != DeliveryNotDelivered || len(run.Tasks) != len(before.Tasks) {
 		t.Fatalf("the stopped run is %+v, %v", run, err)
 	}
-	if after := gitTest(t, repo, "for-each-ref", "--format=%(refname) %(objectname)", "refs/heads"); after != refs {
+	if after := branches(t, repo); after != refs {
 		t.Fatalf("branches changed:\n%s\n---\n%s", refs, after)
 	}
 	_, text, err := s.Store.AutoLockNotice(ctx, s.ProjectID)

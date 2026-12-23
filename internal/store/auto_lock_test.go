@@ -8,9 +8,19 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
+func seedAutoProjects(t *testing.T, st *Store, projects ...string) {
+	t.Helper()
+	for _, id := range projects {
+		if _, err := st.db.ExecContext(t.Context(), `INSERT INTO projects(project_id,repository,default_branch,pack_version,created_at) VALUES(?,?,'main','1','2026-01-01T00:00:00Z')`, id, "/"+id); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestAutoIsLockedInTheStore(t *testing.T) {
 	st, ctx := openTestStore(t), t.Context()
 	const project = "auto-lock"
+	seedAutoProjects(t, st, project)
 	open := marshal.SetAutoOpenForTests(true)
 	defer open()
 	saved := marshal.DefaultSettings()
@@ -46,6 +56,7 @@ func TestAutoIsLockedInTheStore(t *testing.T) {
 
 func TestMoveAutoProjectToManualOnce(t *testing.T) {
 	st, ctx := openTestStore(t), t.Context()
+	seedAutoProjects(t, st, "auto", "unset", "no-row", "new")
 	open := marshal.SetAutoOpenForTests(true)
 	defer open()
 	saved := marshal.DefaultSettings()

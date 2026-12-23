@@ -10,7 +10,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
-	"github.com/Zen1th53/marshal/internal/plan"
 )
 
 // autoLockedProjectText is the one notice of a project that was in Auto.
@@ -72,8 +71,8 @@ func (s *MarshalService) lockAutoProject(ctx context.Context) error {
 // is "" when there is nothing new to say.
 func (s *MarshalService) endLockedAutoRun(ctx context.Context, id string, run marshal.Run) string {
 	if run.State == marshal.Drafting && !run.AmendmentPendingResume {
-		p, err := s.Store.GetPlan(ctx, run.PlanID, run.PlanVersion)
-		if err != nil || p.State == plan.StateCancelled || s.DiscardDraft(ctx, id) != nil {
+		// A draft that was set aside before is refused here.
+		if s.DiscardDraft(ctx, id) != nil {
 			return ""
 		}
 		return "Its plan was not approved yet and is set aside."

@@ -105,8 +105,7 @@ func TestAutoLockedOnTheClassicBoard(t *testing.T) {
 	if ask := chooseModeFirst("Choose a work mode first"); strings.Contains(ask, "a/A") {
 		t.Fatalf("a key that needs the mode says %q", ask)
 	}
-	ascii := NewTheme(ThemeNoColor, false, false)
-	if got := (boardVisual{theme: ascii}).glyph("⊘", "x"); got != "x" {
+	if got := asciiReplacer.Replace(lockSign); got != "x" {
 		t.Fatalf("the ASCII theme draws %q", got)
 	}
 }
