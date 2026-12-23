@@ -84,7 +84,7 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 			if w.mountedConsole() != c || c.panels == nil || c.actor != "owner" {
 				return
 			}
-			w.consoleTakeKeys(c)
+			w.consoleTakeKeys(ctx, c)
 			_, hint := c.panels.Key(ctx, true, KeyEvent{Type: KeyRune, Rune: []rune(key)[0]})
 			c.panelHint = hint
 		}}, title, key)
@@ -101,8 +101,8 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		add(PaletteAction{ID: "console.engine", Run: func(w *Workspace, ctx context.Context) { w.openMarshalPicker(ctx) }},
 			"Switch engine", cmp.Or(b.Marshal.Provider, "p"))
 	}
-	add(PaletteAction{ID: "console.status", Run: func(w *Workspace, _ context.Context) {
-		w.consoleTakeKeys(c)
+	add(PaletteAction{ID: "console.status", Run: func(w *Workspace, ctx context.Context) {
+		w.consoleTakeKeys(ctx, c)
 		c.handleKey(KeyEvent{Type: KeyRune, Rune: 'S'})
 	}}, "Edit the status line", "S")
 	if c.panels != nil {
@@ -150,7 +150,7 @@ func (w *Workspace) consoleSwitchMode(ctx context.Context) {
 }
 
 // consoleTakeKeys leaves TYPE, as Tab does, for a function that works in KEYS.
-func (w *Workspace) consoleTakeKeys(c *consoleStatus) {
+func (w *Workspace) consoleTakeKeys(ctx context.Context, c *consoleStatus) {
 	if c.focus.keys {
 		c.keys = true
 		return
@@ -160,7 +160,7 @@ func (w *Workspace) consoleTakeKeys(c *consoleStatus) {
 		c.focus.chat = w.consoleThreadCurrent()
 	}
 	chat := c.focus.chat
-	w.consoleFocusKey(KeyEvent{Type: KeyTab})
+	w.consoleFocusKey(ctx, KeyEvent{Type: KeyTab})
 	c.focus.chat = chat
 	c.focus.keys, c.keys = true, true
 }
