@@ -126,9 +126,9 @@
 }
 @media (prefers-reduced-motion:no-preference) {
   #console-shell .cv .cv-act { transition:transform var(--motion-fast) var(--motion-ease); }
-  .cv .ct-line :is(.ct-run,.ct-look) { animation:ct-breathe 1.6s ease-in-out infinite alternate; }
-  .ct-panel .ct-loading { animation:ct-breathe .9s ease-in-out infinite alternate; }
-  .cv .ct-mark:is(.ct-run,.ct-look)::before { animation:ct-turn 1s linear infinite; }
+  :root:not([data-away]) .cv .ct-line :is(.ct-run,.ct-look) { animation:ct-breathe 1.6s ease-in-out infinite alternate; }
+  :root:not([data-away]) .ct-panel .ct-loading { animation:ct-breathe .9s ease-in-out infinite alternate; }
+  :root:not([data-away]) .cv .ct-mark:is(.ct-run,.ct-look)::before { animation:ct-turn 1s linear infinite; }
   .ct-panel .ct-row::before { transition:transform var(--motion-panel) var(--motion-arrive), opacity var(--motion-base) var(--motion-ease); }
   .cv .ct-mark::before, .cv .ct-mark::after { transition:opacity var(--motion-base) ease-out, transform var(--motion-panel) var(--motion-arrive); }
 }

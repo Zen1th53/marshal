@@ -130,5 +130,5 @@
   .console-settings .cs-options button { transition: transform var(--motion-fast) var(--motion-ease); }
   .console-settings .cs-knob::before { transition: opacity var(--motion-base) var(--motion-ease); }
   .console-settings .cs-knob::after { transition: transform var(--motion-base) var(--motion-ease); }
-  .console-settings [data-busy="true"] .cs-thumb { animation: cs-wait 900ms ease-in-out infinite alternate; }
+  :root:not([data-away]) .console-settings [data-busy="true"] .cs-thumb { animation: cs-wait 900ms ease-in-out infinite alternate; }
 }

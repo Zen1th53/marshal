@@ -304,7 +304,8 @@ export function createConsoleTasks(root, view, hooks = {}) {
   };
   const timing = (name, fallback) => ({duration: parseFloat(token(name, fallback)), easing: token("--motion-arrive", "ease-out")});
   function appear(el) {
-    if (moves(el)) el.animate(calm() ? {opacity: [0, 1]} : {opacity: [0, 1], transform: ["translateY(8px)", "none"]}, timing("--motion-panel", 240));
+    if (moves(el)) el.animate(...(calm() ? [{opacity: [0, 1]}, {duration: 150, easing: "ease-out"}] :
+      [{opacity: [0, 1], transform: ["translateY(8px)", "none"]}, timing("--motion-panel", 240)]));
   }
   function blink(el) {
     if (moves(el)) el.animate({opacity: [1, 0]}, {duration: calm() ? 150 : 600, easing: "ease-out", pseudoElement: "::after"});

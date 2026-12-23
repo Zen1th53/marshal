@@ -39,5 +39,5 @@
   .cl-more { margin-left:86px; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .cl-tail[aria-pressed="true"] i { animation:cl-live 1.6s ease-in-out infinite alternate; }
+  :root:not([data-away]) .cl-tail[aria-pressed="true"] i { animation:cl-live 1.6s ease-in-out infinite alternate; }
 }
