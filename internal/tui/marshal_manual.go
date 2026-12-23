@@ -969,7 +969,7 @@ func (w *Workspace) runManualRunStage(ctx context.Context, id string, revision i
 	}
 	if run, readErr := service.Snapshot(context.WithoutCancel(ctx), id); readErr == nil {
 		keepNativeTurn = w.marshalNativeApprovalWaiting(service, run)
-		note := "waiting for a Manual command"
+		note := manualWaitsNote
 		if stage == "drop" && run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
 			note = reply
 		}
@@ -1013,6 +1013,9 @@ func (w *Workspace) workModeChanged(mode string) {
 	w.mu.Unlock()
 	w.rebriefWorkMode(mode, ready)
 }
+
+// manualWaitsNote is the note of a Manual run once a step has ended.
+const manualWaitsNote = "waiting for a Manual command"
 
 func (w *Workspace) setWorkModeLocked(mode string) chan struct{} {
 	ready := make(chan struct{})

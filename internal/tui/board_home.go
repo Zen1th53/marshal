@@ -890,7 +890,11 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 				content = append(content, v.homeLines(change.Label, change.Text, cols, "", 0)...)
 			}
 		} else {
-			content = append(content, v.homeLines("From you", line, cols, "accent", 1)...)
+			most := 1
+			if d.Kind == decisionDelivery {
+				most = 3 // what is delivered can be read beside the chat too
+			}
+			content = append(content, v.homeLines("From you", line, cols, "accent", most)...)
 		}
 		enter := "⏎"
 		if !v.unicode() {

@@ -46,6 +46,8 @@ type quitHold struct {
 	others int
 	// command is a command of this window that has not finished.
 	command bool
+	// early is set once Enter came too soon after the question.
+	early bool
 }
 
 const stillHereAfterStop = "Still here."
@@ -105,6 +107,9 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 	if h.draft {
 		// First: the line can be cut at its end.
 		note = "The message you did not send is lost. " + note
+	}
+	if h.early {
+		return "That Enter came too soon. Press it once more to leave · Esc stays. " + note
 	}
 	return "Leave this terminal? ⏎ leaves (ready in a moment) · Esc stays. " + note
 }
@@ -247,17 +252,25 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		// an answer; the question stays.
 		return true, false
 	}
+	w.mu.RLock()
+	arm := w.quitArm
+	w.mu.RUnlock()
+	if kind != quitAskStop && w.tooSoonEnter(arm, event) {
+		// The question stays, and counts from this key: a held Enter does
+		// not answer it.
+		w.mu.Lock()
+		w.quitAskHold.early = true
+		w.quitArm = keyArm{armed: true, at: event.At, keys: w.typing.keys}
+		w.mu.Unlock()
+		w.setOutput(tooSoonNote("Marshal stayed open", "Press Enter once more to leave, or Esc to stay."), true)
+		return true, false
+	}
 	w.closeQuitAsk()
 	if event.Type == KeyCtrlC {
 		w.setOutput(stillHereAfterStop, false)
 		return true, false
 	}
-	w.mu.RLock()
-	arm := w.quitArm
-	w.mu.RUnlock()
-	confirmed := w.deliberateConfirm(arm, event)
-	switch {
-	case confirmed:
+	if w.deliberateConfirm(arm, event) {
 		// Work can have started while the question was open.
 		if why := w.leaveRefused(); why != "" {
 			w.setOutput(why, false)
@@ -265,9 +278,6 @@ func (w *Workspace) handleQuitAskKey(ctx context.Context, event KeyEvent) (took,
 		}
 		w.requestExit()
 		return true, true
-	case w.tooSoonEnter(arm, event):
-		w.setOutput(tooSoonNote("Marshal stayed open", "Press q, then Enter a moment later."), true)
-		return true, false
 	}
 	w.setOutput("Still here. Nothing was stopped.", false)
 	return true, false

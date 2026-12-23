@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"math"
+	"slices"
 	"strings"
 	"time"
 
@@ -112,7 +113,7 @@ func (p vitalsLeft) text() string {
 	return ""
 }
 
-var compactLimitReason = strings.NewReplacer(" to Claude", "", "OpenCode ", "", "limit read", "read", "limits reported", "report")
+var compactLimitReason = strings.NewReplacer("limits not reported", "no limits", " to Claude", "", "OpenCode ", "", "limit read", "read", "limits reported", "report")
 
 // vitalsQuota is the display reading shared by the vitals row and launch picker.
 func (v boardVisual) vitalsQuota(provider string) (usage.Quota, bool) {
@@ -392,6 +393,43 @@ func (v boardVisual) vitalsLine(w int) (string, []headerSpan) {
 	}
 	for !fits() && reduce() {
 	}
+	// A wide part that gave way last can leave more room than was missing:
+	// what still fits comes back, the most telling first.
+	giveBack := func(set, undo func()) {
+		if set(); !fits() {
+			undo()
+		}
+	}
+	grow := func(unavail bool, from, to int) {
+		for i := range left {
+			if p := &left[i]; p.unavail == unavail && p.state == from {
+				giveBack(func() { p.state = to }, func() { p.state = from })
+			}
+		}
+	}
+	growAll := func(from, to int) {
+		before := slices.Clone(left)
+		giveBack(func() {
+			for i := range left {
+				if left[i].unavail && left[i].state == from {
+					left[i].state = to
+				}
+			}
+		}, func() { copy(left, before) })
+	}
+	grow(false, 3, 2)
+	for _, dropped := range []*bool{&dropRam, &dropDisk} {
+		if *dropped {
+			giveBack(func() { *dropped = false }, func() { *dropped = true })
+		}
+	}
+	growAll(3, 2)
+	grow(false, 2, 1)
+	if dropTemp {
+		giveBack(func() { dropTemp = false }, func() { dropTemp = true })
+	}
+	grow(false, 1, 0)
+	growAll(2, 0)
 
 	leftStr := joinLeft()
 	segs := rightSegs()

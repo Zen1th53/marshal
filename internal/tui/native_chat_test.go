@@ -191,7 +191,7 @@ func TestNativeChatDocksLeftOfBoard(t *testing.T) {
 	}
 	// Each half has a title row saying where the keys go; the chat header
 	// follows it.
-	if title := plain(lines[1]); !strings.Contains(title, "F11 to type MARSHAL CHAT") || !strings.Contains(title, "KEYS HERE BOARD") {
+	if title := plain(lines[1]); !strings.Contains(title, "F11 to type · MARSHAL CHAT") || !strings.Contains(title, "KEYS HERE · BOARD") {
 		t.Fatalf("dock title row: %q", title)
 	}
 	if !strings.HasPrefix(plain(lines[2]), "MARSHAL  claude") {

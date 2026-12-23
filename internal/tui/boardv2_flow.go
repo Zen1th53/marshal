@@ -1201,6 +1201,12 @@ func nextAsk(in flowIn) string {
 	if marshal.ManualSafeguardsOptional && in.manual {
 		return ""
 	}
+	plan := "plan approval"
+	if editionExtreme {
+		// Auto approves its own plan here. The exceptions, reduced review
+		// and a plan left unapproved, are asked when they happen.
+		plan = ""
+	}
 	if !in.hasRun {
 		switch m := in.milestone; {
 		case m != nil && m.Step < stageArch:
@@ -1208,7 +1214,7 @@ func nextAsk(in flowIn) string {
 		case m != nil && m.Step == stageArch && !m.OwnerTurn && !m.Applying:
 			return "architecture review"
 		case m != nil, in.planning:
-			return "plan approval"
+			return plan
 		case in.goalGiven:
 			return "architecture review"
 		}
@@ -1222,8 +1228,8 @@ func nextAsk(in flowIn) string {
 	switch runState(in.run, in.v.board) {
 	case marshal.Drafting, "":
 		// No stored plan yet (a panel before the first import, for example
-		// after a refused draft): the plan is what the owner approves next.
-		return "plan approval"
+		// after a refused draft): the plan comes next.
+		return plan
 	case marshal.Closed:
 		return ""
 	}

@@ -62,6 +62,8 @@ type hostView struct {
 	Contract *gateContract `json:",omitempty"`
 	Faults   hostedFaults
 	Checks   map[string]app.ProviderCheck `json:",omitempty"`
+	// Programs is when the owner last asked to look for the programs again.
+	Programs time.Time
 
 	// NextAfter is the closed run that the owner's next goal took over from.
 	NextAfter string `json:",omitempty"`
@@ -249,6 +251,7 @@ func (w *Workspace) hostViewNow() hostView {
 		v.NextAfter, v.NextAt = mark.afterRun, mark.at
 	}
 	v.Checks = w.checksToCarry()
+	v.Programs = w.programsRechecked()
 	if card := w.currentReq(); card != nil {
 		v.ReqEdits = card.edits
 	}
@@ -417,6 +420,7 @@ func (w *Workspace) readHostView(ctx context.Context, client control.Client) {
 	w.readHostQuestion()
 	w.readHostRequirements(v.ReqEdits)
 	w.readHostStage(v)
+	w.followHostRecheck(v.Programs)
 	if v.NextAfter != "" {
 		if mark := w.nextGoalMark(); mark == nil || mark.afterRun != v.NextAfter {
 			w.nextGoal.Store(&nextGoalMark{at: v.NextAt, afterRun: v.NextAfter})
