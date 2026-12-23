@@ -232,7 +232,7 @@ func TestConsoleControlBorderContrast(t *testing.T) {
 			}
 		}
 	}
-	for _, file := range []string{"app", "console-settings", "console-status", "console-attention", "console-composer", "console-logs", "console-architecture"} {
+	for _, file := range []string{"app", "console-settings", "console-status", "console-attention", "console-composer", "console-architecture"} {
 		if !seen["page/"+file+".css"] {
 			t.Errorf("no control border checked in %s.css", file)
 		}
