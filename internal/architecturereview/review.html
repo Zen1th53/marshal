@@ -68,7 +68,8 @@ h3{font-size:12px;color:var(--muted);font-weight:600;margin:14px 0 6px;text-tran
 fieldset{border:1px solid var(--line);border-radius:6px;margin:14px 0 0;padding:8px 10px}legend{font-size:12px;color:var(--muted);padding:0 4px}label.builder-option{display:flex;gap:8px;align-items:baseline;margin:6px 0;font-size:13px;color:inherit}.builder-option input{margin:0}.builder-note{color:var(--dim);font-size:12px;margin-left:auto;text-align:right}#builder-locked{font-size:12px;color:var(--ok);margin-top:6px}
 /* What Accept does stands under the drawing. What stops it stands under the controls. */
 #canvas{order:1}#accept-line{order:2;flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:4px 16px;padding:8px 14px;border-top:1px solid var(--line);font-size:12px;line-height:1.5;color:var(--muted);overflow-wrap:anywhere}
-body.accept-blocked #accept-line{order:0;border-top:0;border-bottom:1px solid var(--line)}#accept-line:not(:has(>:not(:empty,[hidden]))){display:none}#accept-line :empty{display:none}#accept-summary.blocked{color:var(--amber)}
+/* With a request form open the line stays below, so that typing never moves the form. */
+body.accept-blocked:not(:has(#editor:not([hidden]))) #accept-line{order:0;border-top:0;border-bottom:1px solid var(--line)}#accept-line:not(:has(>:not(:empty,[hidden]))){display:none}#accept-line :empty{display:none}#accept-summary.blocked{color:var(--amber)}
 /* Help and the rare switches open over the drawing, below their buttons. */
 .sheet{top:8px;right:8px;z-index:6;width:340px;max-width:calc(100% - 16px);max-height:calc(100% - 16px);overflow:auto;padding:12px 14px;font-size:13px;line-height:1.5;color:var(--muted);background:var(--panel)}.sheet p{margin:0}
 #more-panel>label{display:flex;align-items:center;gap:8px;min-height:var(--ctl);margin:0;font-size:13px;color:var(--text)}#more-panel input{flex:none;margin:0;accent-color:var(--accent)}
