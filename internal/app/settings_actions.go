@@ -89,7 +89,7 @@ func UndoAutomaticSetting(ctx context.Context, st *store.Store, projectID, actor
 // settingsBefore returns the settings with the changed one as it was saved
 // before. The history holds the value as it reads, and that can stand for two
 // saved forms: a worker model that was never chosen reads like the same model
-// chosen by name. Then it is not known which one to restore.
+// chosen by name. Which one it was is known only from a change that says so.
 func settingsBefore(now marshal.Settings, change store.SettingChange) (marshal.Settings, error) {
 	unknown := fmt.Errorf("%w: the history does not show how %s was saved before, so it was not undone; set the value you want", model.ErrInvalid, change.Key)
 	if change.Key == settingscatalog.MarshalModelKey || change.Key == settingscatalog.MarshalEffortKey {
@@ -101,13 +101,26 @@ func settingsBefore(now marshal.Settings, change store.SettingChange) (marshal.S
 		now.ReviewProvider = ""
 		return now, nil
 	}
+	forms := []string{change.Old, "default", marshal.WorkerDefaultNone}
+	var never *marshal.Settings // as it is without an entry of its own
+	switch change.OldSaved {
+	case settingscatalog.OldSavedDefault:
+		forms = []string{"default"}
+	case settingscatalog.OldSavedOwn:
+		if s, err := settingscatalog.Apply(now, change.Key, "default"); err == nil {
+			never = &s
+		}
+	}
 	var found []marshal.Settings
-	for _, form := range []string{change.Old, "default", marshal.WorkerDefaultNone} {
+	for _, form := range forms {
 		next, err := settingscatalog.Apply(now, change.Key, form)
 		if err != nil {
 			continue
 		}
 		if value, err := settingscatalog.Get(next, change.Key); err != nil || value != change.Old {
+			continue
+		}
+		if never != nil && reflect.DeepEqual(*never, next) {
 			continue
 		}
 		if len(found) == 0 || !reflect.DeepEqual(found[0], next) {

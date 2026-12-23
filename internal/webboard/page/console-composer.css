@@ -101,4 +101,4 @@
   #console-shell #console-advanced[aria-checked="false"] { padding-inline:4px; }
   #console-shell #console-advanced[aria-checked="false"]::before { margin-right:5px; }
 }
-.console-compose .cp-preview { flex: none; max-width: 48px; max-height: 36px; border-radius: 3px; }
+.console-compose .cp-preview { flex: none; max-width: 48px; max-height: 36px; margin-right: 8px; border-radius: 3px; }

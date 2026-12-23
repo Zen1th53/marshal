@@ -165,9 +165,11 @@ type Workspace struct {
 	paletteStop paletteStop
 	// quitAsk is the open quit question (quit_ask.go) and quitAskHold what
 	// it was opened for; guarded by mu.
-	quitAsk               quitAskKind
-	quitAskHold           quitHold
-	quitArm               keyArm
+	quitAsk     quitAskKind
+	quitAskHold quitHold
+	quitArm     keyArm
+	// otherTerminals asks the host how many more are open (client_presence.go).
+	otherTerminals        atomic.Pointer[func(context.Context) int]
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an

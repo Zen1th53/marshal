@@ -373,11 +373,63 @@ const Marker = "[REDACTED secret]"
 // key/value assignment keeps its key and loses its value. Text a detector
 // still recognizes afterwards is redacted further by the caller, line by line;
 // see security.Firewall.Redact.
-func RedactAll(input string) string {
-	input = redactCurlUsers(input)
+func RedactAll(input string) string { return redactAll(input, &wordScan{}) }
+
+// wordScan answers whether a text can hold a match of a pattern at all, from
+// words without which the pattern cannot match. That is much faster than the
+// pattern and changes no result.
+type wordScan struct {
+	always bool // take every pattern as possible
+	text   string
+	lower  string
+}
+
+func (w *wordScan) any(text string, words ...string) bool {
+	// These two letters match s and k in a pattern that ignores case.
+	if w.always || strings.ContainsAny(text, "\u017f\u212a") {
+		return true
+	}
+	if text != w.text || w.lower == "" {
+		w.text, w.lower = text, strings.ToLower(text)
+	}
+	for _, word := range words {
+		if strings.Contains(w.lower, word) {
+			return true
+		}
+	}
+	return false
+}
+
+// secretPatterns are the patterns that are replaced as a whole, with words of
+// which each match contains at least one, in small letters.
+var secretPatterns = []struct {
+	pattern *regexp.Regexp
+	words   []string
+}{
+	{netrcPattern, []string{"password"}},
+	{credentialFilePattern, []string{"aws_access_key_id", "aws_secret_access_key", "auth_token:", "://"}},
+	{skPattern, []string{"sk-"}},
+	{githubTokenPattern, []string{"ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_"}},
+	{awsKeyPattern, []string{"akia", "abia", "acca", "asia"}},
+	{slackTokenPattern, []string{"xox"}},
+	{googleApiKeyPattern, []string{"aiza"}},
+	{dbConnStringPattern, []string{"://"}},
+	{jwtPattern, []string{"eyj"}},
+	{sessionCookiePattern, []string{"cookie"}},
+	{oauthTokenPattern, []string{"ya29."}},
+}
+
+func redactAll(input string, scan *wordScan) string {
+	if scan.any(input, "curl") {
+		input = redactCurlUsers(input)
+	}
 	input = RedactBoardLinks(input)
 	input = redactPrivateKeyBlocks(input, Marker)
-	for _, p := range []*regexp.Regexp{netrcPattern, credentialFilePattern, skPattern, githubTokenPattern, awsKeyPattern, slackTokenPattern, googleApiKeyPattern, dbConnStringPattern, jwtPattern, sessionCookiePattern, oauthTokenPattern} {
+	for _, secret := range secretPatterns {
+		p := secret.pattern
+		if !scan.any(input, secret.words...) {
+			continue
+		}
 		input = p.ReplaceAllStringFunc(input, func(m string) string {
 			// netrc's "password <value>" must not take a marker as its value.
 			if p == netrcPattern && strings.HasPrefix(m[strings.LastIndexAny(m, " \t\r\n")+1:], "[REDACTED") {
@@ -386,19 +438,26 @@ func RedactAll(input string) string {
 			return Marker
 		})
 	}
-	input = authorizationPattern.ReplaceAllStringFunc(input, func(m string) string {
-		if detectSecret(m, false) == "" {
-			return m
-		}
-		return Marker
-	})
-	input = bearerPattern.ReplaceAllStringFunc(input, func(m string) string {
-		if isBearerToken(m) {
+	if scan.any(input, "authorization") {
+		input = authorizationPattern.ReplaceAllStringFunc(input, func(m string) string {
+			if detectSecret(m, false) == "" {
+				return m
+			}
 			return Marker
+		})
+	}
+	if scan.any(input, "bearer") {
+		input = bearerPattern.ReplaceAllStringFunc(input, func(m string) string {
+			if isBearerToken(m) {
+				return Marker
+			}
+			return m
+		})
+	}
+	assignment := func(p *regexp.Regexp, value int, keep func([]string) bool, words ...string) {
+		if !scan.any(input, words...) {
+			return
 		}
-		return m
-	})
-	assignment := func(p *regexp.Regexp, value int, keep func([]string) bool) {
 		input = p.ReplaceAllStringFunc(input, func(m string) string {
 			idx := p.FindStringSubmatchIndex(m)
 			// A value that starts like Marker is a marker already placed: matching
@@ -412,10 +471,11 @@ func RedactAll(input string) string {
 			return head + " " + Marker
 		})
 	}
-	assignment(passwordPattern, 1, nil)
-	assignment(keyPattern, 2, nil)
-	assignment(dbPasswordPattern, 2, nil)
-	assignment(genericKeyPattern, 2, func(m []string) bool { return len(m) < 3 || isIdentifierName(m[1]) || !isHighEntropyToken(m[2]) })
+	assignment(passwordPattern, 1, nil, "password", "passwd")
+	assignment(keyPattern, 2, nil, "key", "secret", "token", "password", "passwd", "authorization", "credential")
+	assignment(dbPasswordPattern, 2, nil, "db_password")
+	assignment(genericKeyPattern, 2, func(m []string) bool { return len(m) < 3 || isIdentifierName(m[1]) || !isHighEntropyToken(m[2]) },
+		"secret", "token", "key", "credential", "passwd", "password", "auth")
 	return input
 }
 

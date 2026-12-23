@@ -7,6 +7,7 @@ import (
 	"io"
 	"io/fs"
 	"os"
+	"os/exec"
 	"path"
 	"path/filepath"
 	"slices"
@@ -323,7 +324,44 @@ func (f *MessageFiles) ignored(ctx context.Context, target string, look *message
 		}
 		look.listed = true
 	}
-	return !listed.git[target], nil
+	return !listed.git[target] && f.leftOut(ctx, target), nil
+}
+
+// leftOut asks Git about a file that its listing does not have: one of a
+// submodule, or a name typed in another letter case. What Git cannot tell counts
+// as left out.
+func (f *MessageFiles) leftOut(ctx context.Context, target string) bool {
+	ctx, cancel := context.WithTimeout(ctx, messageFilesGitTime)
+	defer cancel()
+	path := filepath.Join(f.root, filepath.FromSlash(target))
+	for {
+		top := filepath.Dir(path)
+		for {
+			if _, err := os.Lstat(filepath.Join(top, ".git")); err == nil {
+				break
+			}
+			if top == filepath.Dir(top) {
+				return true
+			}
+			top = filepath.Dir(top)
+		}
+		name, err := filepath.Rel(top, path)
+		if err != nil {
+			return true
+		}
+		cmd, err := hostgit.IgnoredCommand(ctx, top, filepath.ToSlash(name))
+		if err != nil {
+			return true
+		}
+		var exit *exec.ExitError
+		if err := cmd.Run(); !errors.As(err, &exit) || exit.ExitCode() != 1 {
+			return true
+		}
+		if rel, err := filepath.Rel(top, f.root); err != nil || filepath.IsLocal(rel) {
+			return err != nil
+		}
+		path = top // the repository inside can itself be left out
+	}
 }
 
 func (f *MessageFiles) list(ctx context.Context, again bool) (messageListing, error) {

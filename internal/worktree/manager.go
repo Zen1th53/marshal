@@ -410,23 +410,38 @@ func (m *Manager) RetireInterrupted(ctx context.Context, request model.WorktreeR
 		return "", err
 	}
 	target := filepath.Join(m.root, request.TaskID)
-	entries, err := m.git(ctx, m.repository, "worktree", "list", "--porcelain", "-z")
+	path, err := listed(target)
+	if err != nil {
+		return "", err
+	}
+	if workerGone {
+		// A checkout that was cut off before any worker had it does not count.
+		release, err := lockTarget(ctx, target)
+		if err != nil {
+			return "", err
+		}
+		defer release()
+		repository, err := canonicalPath(m.repository)
+		if err != nil {
+			return "", err
+		}
+		if err := m.clearUnfinished(ctx, repository, target, request); err != nil {
+			return "", err
+		}
+	}
+	list, err := m.registrations(ctx, m.repository)
 	if err != nil {
 		return "", err
 	}
 	checkedOut := false
-	for _, entry := range strings.Split(entries, "\x00\x00") {
-		fields := strings.Split(entry, "\x00")
-		for _, field := range fields {
-			if field == "branch "+ref {
-				path := strings.TrimPrefix(fields[0], "worktree ")
-				absolute, err := filepath.Abs(target)
-				if err != nil || path != absolute {
-					return "", fmt.Errorf("%w: interrupted branch has another checkout", model.ErrConflict)
-				}
-				checkedOut = true
-			}
+	for _, r := range list {
+		if r.branch != ref {
+			continue
 		}
+		if r.path != path {
+			return "", fmt.Errorf("%w: interrupted branch has another checkout", model.ErrConflict)
+		}
+		checkedOut = true
 	}
 	var kept string
 	if info, err := os.Lstat(target); err == nil {

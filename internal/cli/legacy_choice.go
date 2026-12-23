@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"fmt"
+	"os"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/legacycentre"
@@ -72,6 +73,10 @@ func (c *command) askLegacyStop(centre legacycentre.Centre, in *bufio.Reader) bo
 	fmt.Fprintln(c.stderr, "\n  1  Finish there. Nothing is stopped.")
 	c.printLegacyCommands(centre, "     ", "Go to the terminal where it is open.")
 	fmt.Fprintln(c.stderr, "  2  Stop it and continue here.")
+	if os.Getenv(centreInstanceEnv) != "" {
+		// This terminal is a window the older Marshal opened.
+		fmt.Fprintln(c.stderr, "     This window belongs to it and closes too. Then run marshal in another terminal.")
+	}
 	if !legacyInteractive(c) {
 		fmt.Fprintln(c.stderr, "\nNothing was changed. To choose, run marshal in a terminal.")
 		return false
