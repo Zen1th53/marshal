@@ -17,6 +17,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/centreproc"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
@@ -347,7 +348,7 @@ func errorStatus(err error) (int, string) {
 		return http.StatusBadRequest, "invalid_input"
 	case errors.Is(err, model.ErrNotFound):
 		return http.StatusNotFound, "not_found"
-	case errors.Is(err, model.ErrConflict):
+	case errors.Is(err, model.ErrConflict), errors.Is(err, execution.ErrRunConflict):
 		return http.StatusConflict, "conflict"
 	case errors.Is(err, model.ErrPolicyDenied):
 		return http.StatusForbidden, "policy_denied"
