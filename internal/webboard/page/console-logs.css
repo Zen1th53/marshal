@@ -13,7 +13,7 @@
 
 .cl-scroll { flex:1; min-height:240px; margin:0 -10px; padding:6px 0 24px; overflow-y:auto; overflow-anchor:none; overscroll-behavior:contain; scrollbar-width:thin; border-top:1px solid var(--line); }
 .cl-scroll ol { margin:0; padding:0; list-style:none; }
-#console-shell .console-logs .cl-scroll:focus-visible { outline-offset:-2px; }
+#console-shell .console-logs :is(.cl-scroll,.cl-toggle):focus-visible { outline-offset:-2px; }
 .cl-day { padding:16px 10px 6px; font:600 11px/1.4 var(--sans); letter-spacing:.07em; text-transform:uppercase; color:var(--muted); }
 #console-shell .cv .cl-toggle { display:grid; grid-template-columns:68px minmax(0,1fr) auto; gap:0 14px; align-items:baseline; width:100%; min-height:30px; padding:4px 10px; font:12.5px/1.7 var(--mono); }
 .cl-toggle time, .cl-task { color:var(--muted); font-variant-numeric:tabular-nums; }

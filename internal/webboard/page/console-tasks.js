@@ -566,7 +566,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
         workerMeta(row, s.who, s.lanes || lanesOf(frame, id).filter(({lane}) => reviews && lane.reviewing));
         row.who.hidden = !row.meta.textContent;
         row.engine.hidden = !s.provider;
-        const look = JSON.stringify([s.provider, s.model, s.level, s.working, !!globalThis.MarshalParticles]);
+        const look = JSON.stringify([s.provider, s.model, s.level, s.working]);
         if (s.provider && look !== row.look) {
           row.look = look;
           row.engine.replaceChildren();

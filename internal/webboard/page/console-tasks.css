@@ -19,6 +19,7 @@
 #console-shell .cv .cv-engine[data-living] { border:0; font-size:0; }
 #console-shell .cv-filters { display:flex; flex-wrap:wrap; gap:2px; margin:18px 0 0 -9px; }
 #console-shell .cv .cv-filter { display:inline-flex; align-items:center; gap:7px; min-height:32px; padding:0 9px; font:12.5px var(--mono); color:var(--muted); }
+#console-shell .cv .cv-filter small:empty { display:none; }
 #console-shell .cv .cv-filter small { font:inherit; opacity:.7; font-variant-numeric:tabular-nums; }
 #console-shell .cv .cv-filter[aria-pressed="true"] { color:var(--text); background:var(--chosen); }
 #console-shell .cv-none { padding:9vh 0 0; max-width:460px; color:var(--muted); }

@@ -30,6 +30,8 @@
 .ch-meter { height:4px; margin:7px 0 8px; overflow:hidden; border-radius:2px; background:var(--line); }
 .ch-meter i { display:block; height:100%; border-radius:inherit; background:var(--text); transform-origin:left; transition:transform var(--motion-panel) var(--motion-arrive), background-color var(--motion-base) var(--motion-ease); }
 .ch-reset { font:12px/1.6 var(--mono); color:var(--muted); }
+.ch-at { margin-left:12px; opacity:.8; }
+.ch-at:empty { display:none; }
 .ch-window[data-state="low"] .ch-left b { color:var(--warn); }
 .ch-window[data-state="low"] .ch-meter i { background:var(--warn); }
 .ch-window[data-state="out"] .ch-left b { color:var(--bad); }
@@ -64,6 +66,8 @@
   .ch-engine::before { left:-9px; }
   .ch-account { padding-left:0; }
   .ch-windows { gap:16px 20px; }
+  .ch-reset { letter-spacing:-.03em; }
+  .ch-at { display:block; margin-left:0; }
   .ch-says { flex-basis:100%; margin-left:30px; }
   .ch-account { margin-top:8px; }
   .ch-acts, #console-shell .cv .ch-more { margin-left:0; }

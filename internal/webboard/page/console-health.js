@@ -18,7 +18,7 @@ const low = 20;
 function space(size) {
   if (!known(size?.used) || !known(size?.total) || !size.total || size.used > size.total) return "";
   const [unit, name] = size.total >= 1e12 ? [1e12, "TB"] : [1e9, "GB"];
-  const figure = bytes => Number((bytes / unit).toFixed(1));
+  const figure = bytes => Number((bytes / unit).toFixed(name === "TB" ? 2 : 1));
   return figure(size.used) + " of " + figure(size.total) + " " + name;
 }
 
@@ -176,7 +176,7 @@ function providerData(frame, provider, now) {
 function meter() {
   const el = node("div", "ch-window"), name = node("h3"), first = node("small", "ch-first", "runs out first");
   const line = node("p", "ch-left"), value = node("b"), word = node("span", "", "left");
-  const track = node("div", "ch-meter"), fill = node("i"), foot = node("p", "ch-reset"), time = node("span", "ch-time"), at = node("span");
+  const track = node("div", "ch-meter"), fill = node("i"), foot = node("p", "ch-reset"), time = node("span", "ch-time"), at = node("span", "ch-at");
   line.append(value, word);
   track.append(fill);
   track.setAttribute("aria-hidden", "true");
@@ -187,7 +187,7 @@ function meter() {
     const waits = !item.passed && !item.notStarted && item.reset > now;
     setText(time, item.passed ? "Reset, waits for a new reading" : item.notStarted ? "Starts with the next task" :
       waits ? "Full again in " + until(item.reset, now) : "Reset not known");
-    setText(at, waits ? " · " + clock(item.reset, now) : "");
+    setText(at, waits ? clock(item.reset, now) : "");
   }
   return {
     el, tick,
@@ -242,7 +242,7 @@ function engineRow(provider, act) {
   }, "cv-act quiet");
   open.setAttribute("aria-expanded", "false");
   acts.append(open);
-  let groups = [], data, look;
+  let groups = [], data, look = null;
 
   function tick(now) {
     const first = data.accounts.length === 1 && data.accounts[0];
@@ -257,9 +257,8 @@ function engineRow(provider, act) {
     el.setAttribute("data-state", data.kind);
     setText(badge, data.active ? "the Marshal runs on it" : "");
     const model = data.active ? frame.marshal?.model : frame.limits?.find(q => q.provider === provider)?.model;
-    const next = JSON.stringify([model, !!globalThis.MarshalParticles]);
-    if (next !== look) {
-      look = next;
+    if (model !== look) {
+      look = model;
       engineMark(mark, {provider, model});
     }
     const one = data.accounts.length === 1;
@@ -323,7 +322,7 @@ function limitsSay(all) {
     out.length && names(out) + (out.length > 1 ? " are at their limit." : " is at its limit."),
     few.length && (least ? names(few) + " runs low: " + figure(least.left) + " of its " + least.name.toLowerCase() + " left." : names(few) + (few.length > 1 ? " run low." : " runs low.")),
     room.length && (room.length === here.length ? "Every engine has room." : names(room) + (room.length > 1 ? " have room." : " has room."))
-  ].filter(Boolean).join(" ") || (here.length ? "No engine has said what is left." : "");
+  ].filter(Boolean).join(" ") || (!here.length ? "" : here.some(d => d.accounts.some(a => a.rows.length)) ? "No engine has a fresh reading." : "No engine has said what is left.");
 }
 
 // What Marshal does at a limit, from the mode and the order that are really set.
@@ -457,9 +456,9 @@ function hostPanel(root) {
     const any = metrics.some(m => m.valid(current[m.key]));
     setText(says, hostSay(current, top, any));
     root.setAttribute("data-state", current.thermalGuard || current.lowDisk ? "low" : "ok");
-    const jobs = [known(top.workers) && top.workers + (top.workers === 1 ? " worker builds" : " workers build"),
-      known(top.reviewing) && top.reviewing > 0 && top.reviewing + (top.reviewing === 1 ? " reviews" : " review")].filter(Boolean).join(", ");
-    setText(work, jobs && jobs + " here now.");
+    const jobs = [known(top.workers) && top.workers + (top.workers === 1 ? " worker" : " workers") + " building",
+      known(top.reviewing) && top.reviewing > 0 && top.reviewing + " reviewing"].filter(Boolean).join(", ");
+    setText(work, jobs && jobs + ".");
     for (const g of gauges) g.draw(current, samples, now);
     setText(source, any && Number.isFinite(lastAt) ? "Measured " + new Date(lastAt).toTimeString().slice(0, 8) : "");
   }

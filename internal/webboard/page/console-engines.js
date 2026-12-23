@@ -20,5 +20,14 @@ export function engineMark(el, {provider, model, level, activity = "idle"} = {})
   el.className = "cv-engine";
   el.setAttribute("aria-hidden", "true");
   if (!el.firstChild) el.textContent = letters[provider] || "?";
-  globalThis.consoleLiving?.model(el, {provider, model: model || "", level: level || "", activity});
+  const look = {provider, model: model || "", level: level || "", activity};
+  wanted.set(el, look);
+  living(el, look, 12);
+}
+// The living marks may arrive after the view. The letter stands until then.
+const wanted = new WeakMap();
+function living(el, look, tries) {
+  if (wanted.get(el) !== look) return;
+  if (globalThis.MarshalParticles || !tries) return globalThis.consoleLiving?.model(el, look);
+  setTimeout(living, 400, el, look, tries - 1).unref?.();
 }

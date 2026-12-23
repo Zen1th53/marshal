@@ -262,7 +262,8 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
     if (!rows.some(row => row.key === opened)) opened = "";
     buttons.clear();
     const list = doc.createElement("ol"), fresh = [];
-    let day = local(new Date().toISOString()).slice(0, 10);
+    const today = local(new Date().toISOString()).slice(0, 10);
+    let day = today;
     for (const row of shown) {
       if (row.day && row.day !== day && row.clock) {
         day = row.day;
@@ -279,12 +280,12 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
       toggle.setAttribute("aria-expanded", String(opened === row.key));
       add(toggle, "time", "", row.clock);
       add(toggle, "span", "cl-message", row.message);
-      add(toggle, "span", "cl-task", row.task.split(" ")[0]);
+      add(toggle, "span", "cl-task", row.task.replace(/^review /, "").split(" ")[0]);
       if (["warn", "error"].includes(row.level)) toggle.setAttribute("aria-label", (row.level === "warn" ? "Warning. " : "Error. ") + row.clock + " " + row.message);
       if (opened === row.key) {
         const more = add(line, "div", "cl-more");
         if (row.detail) add(more, "p", "cl-detail", row.detail);
-        add(more, "p", "", [sourceNames[row.source], row.task, row.branch, row.began ? "from " + row.began + " to " + row.at : row.at].filter(Boolean).join(" · "));
+        add(more, "p", "", [sourceNames[row.source], row.task, row.branch, (row.began ? "from " + row.began.replace(row.day + " ", "") + " to " : "at ") + row.clock, row.day !== today && row.day].filter(Boolean).join(" · "));
       }
       if (drawn && !drawn.has(row.key)) fresh.push(line);
     }
