@@ -95,7 +95,7 @@ func TestOpeningConsoleKeepsSavedPreferences(t *testing.T) {
 				if w.openingAnimating() || w.composer.Text() != "qx" {
 					t.Fatalf("typing left animating=%t, draft %q", w.openingAnimating(), w.composer.Text())
 				}
-				statusPress(t, w, "\x7f", "\x7f", "\x1b")
+				statusPress(t, w, "\x7f", "\x7f")
 				ticker.c <- time.Time{} // the opening's loop sees its end
 				w.launch.mu.Lock()
 				w.launch.phase = launchReady // the check of the project is over too
