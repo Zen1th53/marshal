@@ -3496,8 +3496,8 @@
     },
     {
       "path": "internal/app/host_session_transcript.go",
-      "sha256": "06c37362fb1a04b6cac9cbec79bf9a0ec405e367dd11975c2b0a7cdc47c47735",
-      "bytes": 32741
+      "sha256": "c5853ed98c196a792a58501db86b1a0720be8439aea8bb390e1eceb9072fee1d",
+      "bytes": 32763
     },
     {
       "path": "internal/app/host_session_transcript_test.go",
