@@ -283,12 +283,12 @@ export function mountConsoleAuto(root, controller = {}) {
 
     // A return belongs to the exact hand-in. Deferring delivery is a
     // different choice and never creates a task action.
-    const keep = new Set();
+    const offered = new Set();
     if (writable && controller.work && !attention && !d && !p) {
       for (const cap of caps) {
         if (cap.op !== "task/return" || cap.target.kind !== "task" || !cap.token) continue;
         const id = JSON.stringify([cap.runId, cap.target.id, cap.attemptId, cap.revision]);
-        keep.add(id);
+        offered.add(id);
         let reason = reasons.get(id);
         if (!reason) {
           reason = element("input");
@@ -302,7 +302,7 @@ export function mountConsoleAuto(root, controller = {}) {
         rework.append(group);
       }
     }
-    for (const id of reasons.keys()) if (!keep.has(id)) reasons.delete(id);
+    for (const id of reasons.keys()) if (!offered.has(id)) reasons.delete(id);
 
     const canSend = !stale && (result || writable) && controller.send && (tokens.say || runCap("run/chat.send"));
     note.hidden = !canSend;
