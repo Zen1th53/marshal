@@ -44,7 +44,6 @@
 #console-shell .console-settings .cs-options:not(.cs-list) button[role="radio"] { background: none; }
 #console-shell .console-settings .cs-options button:is([aria-checked="true"], [aria-pressed="true"]) { color: var(--text); }
 #console-shell .console-settings .cs-options button:active { transform: scale(.97); }
-#console-shell .console-settings .cs-navigation button:disabled[aria-pressed="true"] { opacity: 1; }
 #console-shell .console-settings .cs-options button:disabled { opacity: .45; cursor: not-allowed; }
 #console-shell .console-settings .cs-options small { font-size: var(--space-3); color: var(--accent); }
 #console-shell .console-settings .cs-options :is(.cs-rank, .cs-soon small) { color: var(--muted); }

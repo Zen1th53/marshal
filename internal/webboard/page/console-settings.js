@@ -732,7 +732,7 @@ export function mountConsoleSettings(root, host) {
       {title: "Work", keys: take(first.filter(k => !workers.includes(k)))},
       {title: "Models", keys: take([engineKey, "marshal-choice"])},
       {title: "Worker models", keys: take(workers), workers: true},
-      {title: "Look", keys: [], status: !!host.editStatus, nav: !!items.length}
+      {title: "Look", keys: [], status: !!host.editStatus, nav: !!items.length && !!host.sections}
     ];
     const groups = new Map(Object.keys(groupTitles).map(g => [g, []]));
     for (const key of left) groups.get(groupTitles[itemOf(key).group] ? itemOf(key).group : "advanced").push(key);
@@ -742,9 +742,11 @@ export function mountConsoleSettings(root, host) {
 
   // The shell owns navigation and remembers the choice across visits.
   let navigation;
+  const phone = typeof matchMedia === "function" && matchMedia("(max-width:719px)");
+  phone?.addEventListener?.("change", filter);
   function drawSections() {
     if (!navigation) return;
-    const selected = host.sections?.current() || "menu";
+    const selected = host.sections.current();
     for (const [value, b] of navigation) b.setAttribute("aria-pressed", String(value === selected));
   }
 
@@ -782,7 +784,7 @@ export function mountConsoleSettings(root, host) {
       const look = [];
       if (s.nav) {
         const row = add(body, "section", null, "cs-cell cs-navigation");
-        look.push({row, terms: "sections menu from the m rail of icons"});
+        look.push({row, desktop: true, terms: "sections menu from the m rail of icons"});
         add(row, "span", "Sections", "cs-name");
         const options = add(row, "div", null, "cs-options");
         options.setAttribute("role", "group");
@@ -793,7 +795,6 @@ export function mountConsoleSettings(root, host) {
             host.sections.choose(value);
             drawSections();
           });
-          b.disabled = !host.sections?.choose;
           navigation.set(value, b);
         }
       }
@@ -821,8 +822,8 @@ export function mountConsoleSettings(root, host) {
         if (hit) { any = true; found++; }
         if (s.rest) behind++;
       }
-      for (const {row, terms} of s.look) {
-        row.hidden = !terms.includes(query);
+      for (const {row, terms, desktop} of s.look) {
+        row.hidden = !!(desktop && phone.matches) || !terms.includes(query);
         if (!row.hidden) { any = true; found++; }
       }
       s.box.hidden = !any;
@@ -945,6 +946,7 @@ export function mountConsoleSettings(root, host) {
     },
     destroy() {
       disposed = true;
+      phone?.removeEventListener?.("change", filter);
       watcher?.disconnect();
       root.replaceChildren();
     }
