@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -217,21 +218,28 @@ func (r *Runtime) AnswerLimitAsk(ctx context.Context, s *MarshalService, runID, 
 }
 
 // EndLimitWait closes a question the owner answered with "wait" once its
-// reset has passed, so that the caller can start the step again.
-func (r *Runtime) EndLimitWait(ctx context.Context, s *MarshalService, runID, taskID, id string) (marshal.LimitAsk, error) {
-	actor, err := r.requireManualPlanningOwner(ctx)
-	if err != nil {
-		return marshal.LimitAsk{}, err
+// reset has passed. No owner is asked for: the saved answer is the order. The
+// returned context is the authority to start that one step again, and no other.
+func (r *Runtime) EndLimitWait(ctx context.Context, s *MarshalService, runID, taskID, id string) (context.Context, error) {
+	if err := r.requireLifecycleOwner(); err != nil {
+		return nil, err
 	}
 	if s.runtime != r {
-		return marshal.LimitAsk{}, model.ErrUnauthorized
+		return nil, model.ErrUnauthorized
 	}
-	return s.changeLimitAsk(ctx, runID, taskID, id, marshal.LimitWait, func(ask *marshal.LimitAsk) (*marshal.LimitAsk, string, error) {
+	if manual, err := r.ManualWorkMode(ctx); err != nil || !manual {
+		return nil, cmp.Or(err, marshal.ErrManualWorkModeUnavailable)
+	}
+	ask, err := s.changeLimitAsk(ctx, runID, taskID, id, marshal.LimitWait, func(ask *marshal.LimitAsk) (*marshal.LimitAsk, string, error) {
 		if ask.ResetAt.IsZero() || s.clock().Before(ask.ResetAt) {
 			return nil, "", ErrLimitAskChanged
 		}
 		return nil, "The limit of " + ProviderDisplayName(ask.From) + " was due back: the " + ask.Step(taskID) + " starts again.", nil
-	}, actor)
+	}, waitedStepActor)
+	if err != nil {
+		return nil, err
+	}
+	return r.waitedStepContext(runID, taskID, ask)
 }
 
 // startsAfterReset is a question whose owner chose to wait for a known reset:
@@ -393,9 +401,13 @@ func (s *MarshalService) changeLimitAsk(ctx context.Context, runID, taskID, id, 
 	if s.RecordActivity != nil {
 		s.RecordActivity(line)
 	}
+	source := "owner"
+	if actor == waitedStepActor {
+		source = "marshal"
+	}
 	if eventID, idErr := model.NewID("EVENT-"); idErr == nil && s.Store != nil {
 		_, _ = s.Store.Append(context.WithoutCancel(ctx), events.Event{ID: eventID, Type: events.EventTypePolicyAllowed, Subject: "marshal-runtime", RunID: runID, TaskID: taskID, At: time.Now().UTC(), Data: map[string]any{
-			"decision": line, "from": ask.From, "to": ask.To, "decided_by": actor, "source": "owner",
+			"decision": line, "from": ask.From, "to": ask.To, "decided_by": actor, "source": source,
 		}})
 	}
 	return ask, nil

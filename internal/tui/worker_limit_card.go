@@ -206,9 +206,13 @@ func (w *Workspace) refreshLimitRun(ctx context.Context, id string) {
 	w.marshalPublish(m, id, newMarshalPanel(id, provider, record.Value, manualWaitsNote))
 }
 
-// startLimitStep starts the stopped step again in the background, as the
-// owner's own order. reviewer names the provider of a review that moved.
+// startLimitStep starts the stopped step again in the background, with
+// the authority of ctx or, for the owner's own order, the owner's. reviewer names the provider of a review that moved.
 func (w *Workspace) startLimitStep(ctx context.Context, q limitQuestion, reviewer string) {
+	stage := q.ask.Stage
+	if app.IsWaitedStep(ctx) {
+		stage = q.ask.WaitedStage()
+	}
 	if !w.startBackground(ctx, func(ctx context.Context) {
 		record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), q.run)
 		digest := ""
@@ -222,7 +226,7 @@ func (w *Workspace) startLimitStep(ctx context.Context, q limitQuestion, reviewe
 		}
 		reply := ""
 		if err == nil {
-			reply, err = w.runTargetedManualCommand(ctx, q.run, q.ask.Stage, q.task, record.Revision, digest)
+			reply, err = w.runTargetedManualCommand(ctx, q.run, stage, q.task, record.Revision, digest)
 		}
 		var again *app.LimitAskError
 		switch {
@@ -272,10 +276,10 @@ func (w *Workspace) startLimitWaits(p *MarshalPanel, now time.Time) {
 			continue
 		}
 		w.startBackground(w.workers.context(), func(ctx context.Context) {
-			service, stopped, err := w.endLimitWait(ctx, q)
+			service, step, stopped, err := w.endLimitWait(ctx, q)
 			if err == nil {
 				var again sync.Once
-				w.startLimitStep(app.WithStopCheck(w.workers.context(), func() bool {
+				w.startLimitStep(app.WithStopCheck(step, func() bool {
 					if !stopped() {
 						return false
 					}
@@ -291,21 +295,19 @@ func (w *Workspace) startLimitWaits(p *MarshalPanel, now time.Time) {
 	}
 }
 
-// endLimitWait releases a step after its reset. A Stop that is being carried out
+// endLimitWait releases a step after its reset and gives the authority to start
+// it, which is not the owner's. A Stop that is being carried out
 // comes first and takes the wait back; stopped reports one that came later.
-func (w *Workspace) endLimitWait(ctx context.Context, q limitQuestion) (*app.MarshalService, func() bool, error) {
+func (w *Workspace) endLimitWait(ctx context.Context, q limitQuestion) (*app.MarshalService, context.Context, func() bool, error) {
 	service, _, _, err := w.marshalService(ctx, q.run)
 	if err != nil {
-		return nil, nil, err
-	}
-	if ctx, err = w.manualOwner(ctx); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	w.cmd.workControlMu.Lock()
 	defer w.cmd.workControlMu.Unlock()
 	stops := w.cmd.stops.Load()
-	_, err = w.runtime.EndLimitWait(ctx, service, q.run, q.task, q.ask.ID)
-	return service, func() bool { return w.cmd.stops.Load() != stops }, err
+	step, err := w.runtime.EndLimitWait(ctx, service, q.run, q.task, q.ask.ID)
+	return service, step, func() bool { return w.cmd.stops.Load() != stops }, err
 }
 
 // limitStepBusy reports that another step held the run, so nothing started.

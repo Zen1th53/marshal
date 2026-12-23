@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 // The card of a Manual step at its provider's limit offers what is possible:
@@ -114,6 +115,9 @@ func TestWaitingStepStartsOnceAfterTheReset(t *testing.T) {
 	s.mu.Unlock()
 	w.startLimitWaits(panel, time.Now())
 	w.commandWG.Wait()
+	if shown := lastShown(w); strings.Contains(shown, model.ErrUnauthorized.Error()) {
+		t.Errorf("the step's own authority was refused:\n%s", shown)
+	}
 	if got := strings.Count(lastShown(w), released); got != 1 {
 		t.Errorf("it started %d times:\n%s", got, lastShown(w))
 	}
@@ -208,7 +212,7 @@ func TestStopWinsOverAWaitThatJustEnded(t *testing.T) {
 		t.Fatal(err)
 	}
 	q := limitQuestion{run: id, ask: *run.LimitAsk}
-	service, stopped, err := w.endLimitWait(t.Context(), q)
+	service, _, stopped, err := w.endLimitWait(t.Context(), q)
 	if err != nil || stopped() {
 		t.Fatalf("the wait ended with %v, stopped %v", err, stopped())
 	}
