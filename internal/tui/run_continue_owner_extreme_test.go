@@ -25,7 +25,7 @@ func TestAutomaticResumeStopsAtASafetyDecision(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = host.Shutdown(context.Background()) })
-	client := &authorityClient{owner: make(chan bool, 1)}
+	client := &authorityClient{owner: make(chan bool, 1), byItself: make(chan bool, 1)}
 	w.executionHost, w.executionClient = host, client
 
 	if _, err := w.marshalResume(withAutomaticProposalContext(t.Context())); err == nil || !strings.Contains(err.Error(), "waiting for the owner's safety decision") {
