@@ -1,0 +1,4 @@
+{
+  "about": "The agent ends while a permission request is open.",
+  "turns": [{"steps": [{"tool": {"name": "Bash", "input": {"command": "make check"}, "ask": true, "crash": "Error: read ECONNRESET"}}]}]
+}

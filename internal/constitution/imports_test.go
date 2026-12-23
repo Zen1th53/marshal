@@ -191,6 +191,7 @@ var ringTable = []ringRow{
 	{path: "webboard", ring: ringSurface},
 	{path: "whatsnew", ring: ringSurface, only: []string{}},
 
+	{path: "chattransport/acp/acptest", ring: ringTestOnly},
 	{path: "chattransport/sessiontest", ring: ringTestOnly},
 	{path: "integration", ring: ringTestOnly},
 	{path: "testutil/processcheck", ring: ringTestOnly},

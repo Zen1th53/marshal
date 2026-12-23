@@ -1,0 +1,4 @@
+{
+  "about": "The agent runs and never greets.",
+  "on": {"initialize": {"silent": true}}
+}

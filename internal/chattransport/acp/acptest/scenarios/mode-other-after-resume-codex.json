@@ -1,0 +1,4 @@
+{
+  "about": "Codex only: a continued session has a model as its reviewer again.",
+  "mode": {"on_resume": "agent"}
+}
