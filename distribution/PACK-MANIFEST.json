@@ -20596,8 +20596,8 @@
     },
     {
       "path": "internal/tui/console_late_window_speed_test.go",
-      "sha256": "80d9b23edb5f7834415aadb85b8ef319dd5f5b3a49a23f778a4687160aeff904",
-      "bytes": 2877
+      "sha256": "db165c2f1b7fe953faeb91a8bb4c5c5a54753b3be8fcd3c7e8eeb9bd71df781b",
+      "bytes": 2969
     },
     {
       "path": "internal/tui/console_long_turn.go",
