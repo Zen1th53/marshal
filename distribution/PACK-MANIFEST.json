@@ -8851,8 +8851,8 @@
     },
     {
       "path": "internal/chattransport/claude.go",
-      "sha256": "00b4265dc9a2c64ac3bfc126c308714a1dc0d1999c9ec5ae022964b586d382ac",
-      "bytes": 19146
+      "sha256": "fcd8b021b534ae59214f36d89f752c90c5e4e8d2e7f9005d364622be493a4737",
+      "bytes": 19158
     },
     {
       "path": "internal/chattransport/claude_context_test.go",
@@ -8861,13 +8861,23 @@
     },
     {
       "path": "internal/chattransport/claude_control.go",
-      "sha256": "4eda02440b1f8eec1319597e6e6036b44683fafad52d8464abf9f01f06bec372",
-      "bytes": 41015
+      "sha256": "4f818467f56308361dbd1e4233ebdfa4851a41b347028d1760c40f5b0ecce736",
+      "bytes": 41045
     },
     {
       "path": "internal/chattransport/claude_control_test.go",
       "sha256": "19193d9d4306c1ce92aeaaebff450fe30cb2b605356831bde81a9fcba32cfcc1",
       "bytes": 38664
+    },
+    {
+      "path": "internal/chattransport/claude_fork.go",
+      "sha256": "1807b35848806ec1dda5c674779ed7873287d5a62af92750bbfc857dff29a0f7",
+      "bytes": 9543
+    },
+    {
+      "path": "internal/chattransport/claude_fork_test.go",
+      "sha256": "f8a153ef9ecc8b03262dda9fe8d65a5dedd3812f121652b72d631aed09a00ef4",
+      "bytes": 6576
     },
     {
       "path": "internal/chattransport/claude_rate_test.go",
@@ -8886,8 +8896,8 @@
     },
     {
       "path": "internal/chattransport/claude_thinking.go",
-      "sha256": "baebb48ed9a48c87caebe941c24f2a8c2048e02e4917b5b3b99f8a74c558f802",
-      "bytes": 2119
+      "sha256": "38eb913a21f1ea75cec4aadcbfdf035a0cc59691d3894e15a55fd864bb40218d",
+      "bytes": 2263
     },
     {
       "path": "internal/chattransport/claude_thinking_test.go",
@@ -8996,8 +9006,8 @@
     },
     {
       "path": "internal/chattransport/session_claude.go",
-      "sha256": "cf6c26c6539cccc507f97bd22e39d671a3d7ed2d762d726bf6a68183d7b89b0d",
-      "bytes": 23163
+      "sha256": "791fa6dad06e942d8e9f0ba580f66df1e96e1d6d1b212c35c5a5034f3edd05ea",
+      "bytes": 23302
     },
     {
       "path": "internal/chattransport/session_claude_test.go",
@@ -22086,8 +22096,8 @@
     },
     {
       "path": "internal/tui/provider_open.go",
-      "sha256": "a2623edb5d5c1648d12466fac26cf69cc4304d039740bc4d3b80d114f807ba5b",
-      "bytes": 9049
+      "sha256": "b98253753e090421e8fc021a98a0629febfa708e442a90cb129c7defff224b6a",
+      "bytes": 8844
     },
     {
       "path": "internal/tui/provider_signin_source.go",
