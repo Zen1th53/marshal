@@ -3840,6 +3840,11 @@
       "bytes": 879
     },
     {
+      "path": "internal/app/manual_hand_in_unread_extreme_test.go",
+      "sha256": "b3eda0a9b9fc45d5781baa1dc7b20070d8eb881147434cbd2280abc3169ea9b8",
+      "bytes": 2559
+    },
+    {
       "path": "internal/app/marshal_accepted_checks_test.go",
       "sha256": "b12c61823272d69c01ea9cfcff3b496dd06a5a02d33f82b89725a0141f7a90a8",
       "bytes": 3803
@@ -4811,8 +4816,8 @@
     },
     {
       "path": "internal/app/marshal_manual_run.go",
-      "sha256": "a382d67518c2efe25b9259bfe0eef29e29cf799cd32b0454ea2658528faff0e3",
-      "bytes": 101436
+      "sha256": "f8625c0363cb7bc79bf7eb27815c7be519e81ac595d598f975e9bb6008e4e445",
+      "bytes": 102159
     },
     {
       "path": "internal/app/marshal_manual_task_wall_test.go",
@@ -19801,8 +19806,8 @@
     },
     {
       "path": "internal/tui/claude_copy_open_test.go",
-      "sha256": "40c5337bf89a4b78bda54001b67380d86b5514cc79487d0b46a27382c53b1e53",
-      "bytes": 4210
+      "sha256": "6ad2debae7385d18c1d47b11e7c0c08b726d76cb3cf4753a5f383bbd7a020fc9",
+      "bytes": 4395
     },
     {
       "path": "internal/tui/claude_servers.go",
@@ -23351,8 +23356,8 @@
     },
     {
       "path": "internal/tui/session_inventory.go",
-      "sha256": "71d53b8615fc6f7b02f780d30c5e7ec687babea32fa5873f5347ebfb472a84b6",
-      "bytes": 6020
+      "sha256": "03f1749d756083bc34dfa7588bcf208070d6a0413b9fa0bf0a6e703e0c9b7ed1",
+      "bytes": 6033
     },
     {
       "path": "internal/tui/session_inventory_pty_test.go",
