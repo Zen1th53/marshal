@@ -461,6 +461,8 @@ func checkFinalCheckPause(run marshal.Run) error {
 	return nil
 }
 
+const chooseSafetyAnswer = "Choose an answer on the safety decision card."
+
 type boardContinueKey struct{}
 
 type boardContinueTarget struct {
@@ -499,6 +501,9 @@ func (h *CommandHandler) continueBoardPause(ctx context.Context) (string, error,
 		}
 	}
 	z, ok := w.v2PauseNow(now)
+	if ok && z.cause == pauseSafety && bound == (boardContinueTarget{}) {
+		return "", errors.New(chooseSafetyAnswer), true // Continue without a card
+	}
 	if bound.decision != "" || ok && bound.pause != z.enter.binding || !ok && bound.pause != "" {
 		return changed()
 	}
@@ -566,7 +571,7 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	if run.Pause.SafetyDecision() {
 		binding, _ := ctx.Value(safetyContinueKey{}).(string)
 		if binding == "" || binding != run.Pause.NoticeID {
-			return "Choose an answer on the safety decision card.", nil
+			return chooseSafetyAnswer, nil
 		}
 	}
 	if run.Pause != nil && (run.Pause.Action == marshal.PauseUsePlan || run.State == marshal.Drafting && run.AmendmentPendingResume) {

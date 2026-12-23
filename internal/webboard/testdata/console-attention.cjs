@@ -316,6 +316,13 @@ async function owner() {
   assert.equal(v.root.all("SECTION").length, 0);
   v.update({console: {mode: "manual", status: {thermalGuard: true}}});
   assert.equal(v.root.textContent, "");
+  // A core file changed outside Marshal is named in both modes, after a machine warning.
+  for (const mode of ["manual", "auto"]) {
+    v.update({console: {mode, status: {coreCopyNotice: "A file was changed"}}});
+    assert.equal(v.root.textContent, "A file was changed");
+  }
+  v.update({console: {mode: "manual", status: {coreCopyNotice: "A file was changed"}}}, {warning});
+  assert.doesNotMatch(v.root.textContent, /A file was changed/);
   v.update({...plan, settingsActions: {capabilities: [{op: "run/plan.comment", token: "available", target: {kind: "run"}}]}});
   now += 500;
   v.button("Request plan edits").click();
