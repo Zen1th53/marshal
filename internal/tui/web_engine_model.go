@@ -167,7 +167,7 @@ func (w *Workspace) awaitEngineConversation(ctx context.Context, run *webEngineS
 	defer cancel()
 	for {
 		src, ok := webEngineThread(w)
-		if ok && src.Conversation != "" && src.Conversation != run.conversation && src.Facts != nil &&
+		if ok && src.Conversation != "" && src.Facts != nil &&
 			canonicalNeutralProvider(string(src.Facts.Provider)) == run.provider && len(src.Facts.Model.Options) > 0 {
 			return src.Conversation, src.Facts
 		}

@@ -36,6 +36,9 @@ func TestWebReconnectsMarshalsTools(t *testing.T) {
 	if b.System.MCPFailure == "" || strings.ContainsAny(b.System.MCPFailure, "/`") {
 		t.Fatalf("the page reads %q", b.System.MCPFailure)
 	}
+	if d := w.webRunDetails(t.Context()); d.MCP != b.System.MCPFailure {
+		t.Fatalf("the run details read %q", d.MCP)
+	}
 	m := w.marshalSession()
 	m.mu.Lock()
 	m.busy = true

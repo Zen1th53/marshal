@@ -127,7 +127,7 @@ func limitLines(limits []model.Limit) []string {
 // webRunDetails is the run's details; with no run it still carries the MCP
 // failure.
 func (w *Workspace) webRunDetails(ctx context.Context) webboard.RunDetails {
-	d := webboard.RunDetails{MCP: w.webSecret(w.mcpFailure())}
+	d := webboard.RunDetails{MCP: webToolsWords(w.webSecret(w.mcpFailure()))}
 	service, runID, run := w.webDetailRun(ctx)
 	if service == nil {
 		return d
