@@ -8951,8 +8951,8 @@
     },
     {
       "path": "internal/chattransport/acp/session_test.go",
-      "sha256": "8861da7899b2014450a7623a88aa122cefa0cf6b5ec3f3117f0831453ae5adc3",
-      "bytes": 39403
+      "sha256": "15d8f07dc0eb434da3b7b9d2064a1668e6c23daee0eec5a334195b813b29dd5d",
+      "bytes": 39425
     },
     {
       "path": "internal/chattransport/acp/testdata/recorded_agy_resumed.jsonl",
