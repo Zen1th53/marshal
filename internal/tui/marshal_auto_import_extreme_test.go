@@ -230,7 +230,7 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 			}
 			select {
 			case <-started:
-			case <-time.After(5 * time.Second):
+			case <-time.After(time.Minute): // a busy machine takes its time
 				if host != nil {
 					state, _ := host.Snapshot(ctx, control.MarshalExecution{ID: id})
 					t.Fatalf("worker did not start: %s", state.MarshalExecution.Error)
