@@ -397,10 +397,12 @@ func (s *MarshalService) announceSavedResults(ctx context.Context, runID string,
 		switch {
 		case saved.State == workerlog.Finished && saved.ExitCode != nil:
 			summary = fmt.Sprintf("The worker for task %s had ended with exit code %d before Marshal recorded its result.", t.PlanTaskID, *saved.ExitCode)
-		case saved.Ended && s.launchExited(t.LaunchKey):
+		case saved.Ended:
+			// The provider wrote its closing record. That its process has ended
+			// too is not known, and the words claim no more.
 			summary = fmt.Sprintf("The worker for task %s had finished its turn before Marshal recorded its result; its exit code is unknown.", t.PlanTaskID)
 		default:
-			continue // not proved to have ended
+			continue // not proved to have finished
 		}
 		if reply := strings.Join(strings.Fields(saved.Reply), " "); reply != "" {
 			summary += " Its last reply, not checked by Marshal: " + reply
