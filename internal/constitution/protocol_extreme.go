@@ -50,7 +50,8 @@ actions, delivery, publishing, force-push, deletions and stop stay with the owne
 Network egress and ordinary outside reads apply automatically with recorded
 evidence. Credential locations require one owner decision per request, and
 silence or expiry denies the read. Requests that need your decision wait for
-you while you are away; they never fall back to an operator popup.
+you while you are away; they never fall back to an operator popup. A request
+you leave unanswered is asked again and then becomes a card for the owner.
 Architecture acceptance is the owner's alone. The owner selects Accept on the
 exact revision in the Web Board review. A chat message,
 including any message that asks to accept, is not acceptance;
@@ -155,7 +156,7 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 
 // MarshalProtocolDigest pins the default edition's base protocol.
 const MarshalProtocolDigest = "sha256:002dfcea0a035be6f17a434417ddba6170b9b4e8fd02819e1a7a12558d93d316"
-const ExtremeProtocolDigest = "sha256:49bbacd1253cd9288ba5818510f7f05c360ad2c19e5967caa3b4e8789a8de8e8"
+const ExtremeProtocolDigest = "sha256:6df4e3a3273ac87ef3f2ab808b53e129c1131593068735fcc0441d2ed5988138"
 
 // The shipped edition applies validated Marshal proposals through runtime authority.
 // Its edition-specific rules still identify decisions reserved for the owner.

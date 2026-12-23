@@ -42,7 +42,7 @@ A card with numbered answers takes its number and then `Enter`, also from the me
 
 - **The conversation** fills the Console once it has messages, and you can scroll back through it. It also says when the provider changed the model, warned, tried again or shortened the conversation. Several reads and searches in a row are one line. For a command, Marshal keeps one line of what it did and the last 4 KB of what it printed, with secrets hidden. These notes and times are still there after a reload or a restart. If you change the work mode while the Marshal is answering, that answer is cut off and the conversation says so; your message stays there, so send it again if you still want an answer.
 - **In Auto, before that**: the goal, its progress through plan, architecture, build, review and deliver, what is happening now and the last three Activity lines.
-- **When nothing is going on**: "Nothing waits on you." on a dotted backdrop.
+- **When nothing is going on**: "Nothing waits on you."
 
 A one-line answer to a `/` command appears above the prompt and the Console stays on screen. Press `Esc` to take it off. If you were in TYPE, `Esc` may also switch you to KEYS; `Tab` takes you back.
 
@@ -50,15 +50,17 @@ A new project asks for its work mode above the prompt: `[a/A] Auto · [m/M] Manu
 
 ### What waits on you
 
-Everything that waits on you is a card above the prompt. One card shows at a time, with "1 of N" when there are more. In KEYS:
+Everything that waits on you is a card, right after the last message. One card shows at a time, with "1 of N" when there are more. In TYPE a key on the card that needs `Tab` first says so. In KEYS:
 
 - Press the key shown beside a choice (`y`, `n` or a number), then `Enter` a moment later to confirm. `Esc` cancels.
 - `←` and `→` move to the other cards.
-- When the card is about a hand-in with changed files, `d` opens the diff. `[` and `]` move between files, `j` and `k` scroll, and `d` or `Esc` closes it.
+- When the card is about changed files, it says how many files and lines, and `d` opens the diff in its own frame, beside the conversation when the window has 100 columns or more. `[` and `]` move between files, `j` and `k` scroll, and `d` or `Esc` closes it.
+
+Two cards keep nothing waiting. When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine that is ready, or to wait for the reset; Marshal never changes the engine by itself. When a Manual run is delivered in the default edition, a card says so until you mark it as seen. The Web shows both cards too.
 
 In Manual, `y`, then `Enter` runs the step the card names. **Ctrl+K** also lists Build, Review, Merge and Return for each task that allows them, and Build, Review and Merge ask for a second `Enter`. Some answers ask for a note first, such as what to change when you return work.
 
-When the architecture waits for your review, the card opens it on the Web Board: the map is shown only there. When a card has no key for what you want, it says where to find it, for example under **Ctrl+K**. In Manual, a line above the prompt warns when the computer is hot, short of memory or busy. It holds nothing back.
+When the architecture waits for your review, the card opens it on the Web Board: the map is shown only there. When a card has no key for what you want, it says where to find it, for example under **Ctrl+K**. In Manual, a line above the prompt warns when the computer is hot, short of memory or busy. The Console on the Web shows the same warning. It holds nothing back.
 
 Stop and leave are asked inside the Console too, and `Esc` returns to the same card and draft.
 
@@ -66,7 +68,7 @@ Stop and leave are asked inside the Console too, and `Esc` returns to the same c
 
 ### The conversation
 
-The page shows your messages and the Marshal's replies, with bold text, lists, tables and inline code. A reply to a message you send from the Console shows its running time (**Elapsed**) and keeps the total when it ends (**Took**). "Conversation unavailable." means that no Marshal chat is open.
+The page shows your messages and the Marshal's replies, with bold text, lists, tables and inline code. A reply to a message you send from the Console shows its running time (**Elapsed**) and keeps the total when it ends (**Took**). While the page has lost the Board, this time stands still. "Conversation unavailable." means that no Marshal chat is open.
 
 ### The message box
 
@@ -147,7 +149,7 @@ The status line is the last line in the terminal and on the Web. Anything Marsha
 | Mode | Auto, Manual or "choose mode" |
 | Engine and model | The Marshal's provider, model and effort |
 | Folder | The project name, in the terminal. Not shown on the Web yet. |
-| Branch and dirty count | Not shown yet, in either place |
+| Branch and dirty count | The branch, how many files changed, and the lines added and removed since the last commit. New files count as changed files, not as lines. If you use GitHub's `gh` and are signed in there, also the open pull request of the branch. |
 | Account plan | The plan of the Marshal's account |
 | Task progress | Tasks done of the total, and the running workers. In the terminal only in Manual. |
 | Context gauge | How full the Marshal's context is |
@@ -187,7 +189,7 @@ Advanced adds the detailed pages to the Console. It is off by default, and the t
 | **Logs** | Log lines by source and level, with search and **Live tail**. `Enter` opens a line and shows all of its text. | `L` |
 | **Tasks** | Tasks as Waiting, Building, Review and Done, with their details, diff and the actions available now | `t` |
 | **Reviews** | Review verdicts, findings and checks. They stay readable after a task is merged, until the next goal. | **Ctrl+K**, then `Reviews` |
-| **Limits** | Each provider account: plan, what is used, when it resets and where the figure comes from, with **Refresh limits** | `l` |
+| **Limits** | Each provider account: plan, what is used, when it resets and where the figure comes from, with **Refresh limits** | `l`, also with Advanced off |
 | **Host** | CPU, memory and temperature over the last two minutes, disk and jobs | `h` |
 | **Settings** | See [below](#settings-in-the-console) | **Ctrl+K**, then `Settings` |
 | **Security** | Marked **soon** and cannot be opened | The same |
