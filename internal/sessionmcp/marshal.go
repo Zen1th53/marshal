@@ -129,7 +129,9 @@ func AllowCodexKnowledgeTools(args []string) []string {
 	}
 	out := append([]string(nil), args[:at]...)
 	for _, name := range knowledgeTools {
-		out = append(out, "-c", "mcp_servers.marshal.tools."+name+`.approval_mode="approve"`)
+		if allow := "mcp_servers.marshal.tools." + name + `.approval_mode="approve"`; !slices.Contains(args, allow) {
+			out = append(out, "-c", allow)
+		}
 	}
 	return append(out, args[at:]...)
 }
