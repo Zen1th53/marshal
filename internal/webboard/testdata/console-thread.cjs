@@ -192,7 +192,7 @@ snapshot.turns.shift();
 snapshot.truncated = true;
 snapshot.resync = true;
 update(snapshot);
-assert.match(notice.textContent, /missing.*omitted/);
+assert.match(notice.textContent, /missing.*shortened/);
 assert.equal(notice.attrs.role, "status");
 assert.equal(list.attrs["aria-busy"], "false");
 // The tool's earlier Running statement is obsolete after the gap.
@@ -444,7 +444,7 @@ update({available: false});
 assert.equal(document.activeElement, viewport);
 assert.equal(list.children.length, 0);
 assert.equal(list.attrs["aria-busy"], "false");
-assert.match(notice.textContent, /unavailable/);
+assert.match(notice.textContent, /cannot be shown now/);
 // The last statement described rows that are gone.
 assert.equal(live.writes.length, writesBeforeDisconnect + 1);
 assert.equal(live.textContent, "");

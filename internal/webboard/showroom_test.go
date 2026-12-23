@@ -67,6 +67,8 @@ const showRun = "run-synthetic-0001"
 const showResult = "5fbd5420c1a94e7b8d36f2a1907c4be8d1530a77"
 
 func newShowStage(t *testing.T, b vm.Board, mode string) *showStage {
+	// The pages are recorded as the product is: with Auto locked.
+	t.Cleanup(marshal.SetAutoOpenForTests(false))
 	b.Top.WorkMode = mode
 	// Every scene agrees with the Limits view: each engine has room.
 	for i := range b.Workers {
@@ -279,7 +281,8 @@ func showManual(t *testing.T) *showStage {
 	b.Repo = vm.RepoStatus{Branch: "due-dates", Dirty: new(0), Added: new(0), Removed: new(0)}
 	g := newShowStage(t, b, string(marshal.WorkModeManual))
 	mode := showCap("settings/set", "setting", "work-mode")
-	mode.Values = []string{"auto", "manual"}
+	// What the server offers while Auto is locked.
+	mode.Values = []string{"manual"}
 	g.caps = []SettingCapability{mode}
 	g.board.Settings = settingscatalog.Snapshot{Revision: 1, Rows: settingscatalog.Rows(marshal.Settings{WorkMode: marshal.WorkModeManual}, 1)}
 	g.thread = ThreadSource{Session: "synthetic-chat", Conversation: "synthetic-chat", Records: []vm.ThreadRecord{}, Queue: &control.MessageQueue{}, Facts: showFacts()}
@@ -653,6 +656,47 @@ func showStates(t *testing.T) []*showScene {
 	choosing.begin("States", "choose-mode", "Auto or Manual is not chosen yet")
 	all = append(all, choosing.scenes...)
 
+	// The steps of planning in Manual, as the server offers them.
+	step := func(op, kind, id string) SettingCapability {
+		return SettingCapability{Op: op, Target: Target{Kind: kind, ID: id}, Revision: 1, AttemptID: "synthetic-goal"}
+	}
+	begin := showManual(t)
+	begin.caps = append(begin.caps, step("manual/goal", "project", "project"))
+	begin.begin("States", "plan-begin", "Planning: no goal is saved yet")
+	all = append(all, begin.scenes...)
+	talk("plan-goal", "Planning: the conversation can become the goal", func(g *showStage) {
+		g.caps = append(g.caps, step("manual/goal", "project", "project"))
+	})
+	talk("plan-steps", "Planning: the goal is saved", func(g *showStage) {
+		g.caps = append(g.caps, step("manual/plan", "goal", "synthetic-goal"), step("manual/tasks", "goal", "synthetic-goal"))
+	})
+	talk("plan-ready", "Planning: the tasks are written", func(g *showStage) {
+		g.caps = append(g.caps, step("manual/tasks", "goal", "synthetic-goal"), step("manual/tasks.import", "goal", "synthetic-goal"))
+	})
+	talk("plan-approved", "Planning: the plan is approved", func(g *showStage) {
+		g.caps = append(g.caps, step("manual/use-plan", "goal", "synthetic-goal"))
+	})
+	talk("why-stalled", "The work stands still, and why", func(g *showStage) {
+		g.board.Screen, g.board.Top.Run, g.board.Top.State, g.board.Top.StateTone = vm.ScreenRunning, showRun, "BLOCKED", vm.ToneWarn
+		g.board.NowLine.StallWaiting = "T02 waits for a free Codex worker. The limit of Codex resets at 18:40."
+	})
+	talk("why-planning", "Planning cannot go on, and why", func(g *showStage) {
+		g.board.Chat = vm.Chat{Stage: "provider error", Error: "Codex did not answer when the plan was written."}
+	})
+	talk("why-not-delivered", "Closed without delivery, and why", func(g *showStage) {
+		g.board.LastRun, g.board.Top.State = true, "CLOSED · NOT DELIVERED"
+		g.board.NowLine.NotDeliveredBranch, g.board.NowLine.DeliveryBranch = "marshal/run-synthetic-0001", "due-dates"
+		g.board.NowLine.NotDelivered = "The final check failed. The work is kept on the branch marshal/run-synthetic-0001."
+	})
+	talk("waiting-long", "A long message that waits", func(g *showStage) {
+		g.prompt("Run the whole test suite.")
+		g.now += 2 * time.Second
+		g.tool("Bash", "go test ./...")
+		g.now += 4 * time.Second
+		g.thread.Queue = &control.MessageQueue{Messages: []control.QueuedMessage{
+			{ID: "m1", Text: "Then change the list page so that late tasks stand first, tasks that are due today come second, and everything without a date stays below them in the order it was added. Keep the order stable when two tasks have the same date, show the day in the reader's own form, and do not touch the import: old files must load exactly as they do now.", State: "intent", Revision: 1}}}
+	})
+
 	talk("earlier", "Earlier messages", func(g *showStage) {
 		g.prompt("Which files would you change?")
 		g.now += 2 * time.Second
@@ -670,24 +714,41 @@ func showStates(t *testing.T) []*showScene {
 	thread["truncated"] = json.RawMessage("true")
 	earlier.Steps[0].Frame["thread"], _ = json.Marshal(thread)
 
-	first := showManual(t)
-	first.board.Limits = []vm.ProviderLimits{
-		{Provider: "claude", Dispatch: true, State: vm.LimitUsable},
-		{Provider: "codex", Dispatch: true, State: vm.LimitUsable},
-		{Provider: "agy", Dispatch: true, State: vm.LimitNotInstalled, Stale: true}}
-	first.begin("States", "first", "The first start")
-	all = append(all, first.scenes...)
+	// Every part of these pages agrees on what is installed and signed in.
 	for _, s := range []struct {
 		id, title            string
 		claude, codex, other vm.LimitState
 	}{
+		{"first", "The first start", vm.LimitUsable, vm.LimitUsable, vm.LimitNotInstalled},
 		{"first-one", "The first start: one engine is ready", vm.LimitUsable, vm.LimitNotInstalled, vm.LimitNotInstalled},
 		{"first-signed-out", "The first start: nobody is signed in", vm.LimitNotSignedIn, vm.LimitNotSignedIn, vm.LimitNotSignedIn},
 		{"first-none", "The first start: no engine at all", vm.LimitNotInstalled, vm.LimitNotInstalled, vm.LimitNotInstalled},
 		{"first-unknown", "The first start: not checked yet", vm.LimitNotChecked, vm.LimitNotChecked, vm.LimitNotInstalled},
 	} {
 		g := showManual(t)
-		g.board.Limits = []vm.ProviderLimits{{Provider: "claude", Dispatch: true, State: s.claude}, {Provider: "codex", Dispatch: true, State: s.codex}, {Provider: "agy", Dispatch: true, State: s.other}}
+		states := map[string]vm.LimitState{"claude": s.claude, "codex": s.codex, "agy": s.other}
+		g.board.Limits = nil
+		for _, provider := range []string{"claude", "codex", "agy"} {
+			state := states[provider]
+			g.board.Limits = append(g.board.Limits, vm.ProviderLimits{Provider: provider, Dispatch: true, State: state, Stale: state == vm.LimitNotInstalled})
+		}
+		for i := range g.board.Workers {
+			w := &g.board.Workers[i]
+			state, known := states[w.Provider]
+			w.Installed = known && state != vm.LimitNotInstalled
+			w.SignedIn = state == vm.LimitUsable
+			if !w.SignedIn {
+				w.LeftPct, w.Tag, w.Detail = -1, string(state), ""
+			}
+			if !known {
+				w.Tag = string(vm.LimitNotInstalled)
+			}
+		}
+		if s.claude != vm.LimitUsable {
+			// Without an engine there is no Marshal, no conversation and no figure.
+			g.board.Marshal, g.thread = vm.Marshal{Limit5hPct: -1, WeeklyPct: -1}, ThreadSource{}
+			g.board.NowLine.Marshal = ""
+		}
 		g.begin("States", s.id, s.title)
 		all = append(all, g.scenes...)
 	}

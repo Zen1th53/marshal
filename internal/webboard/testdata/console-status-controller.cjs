@@ -107,9 +107,11 @@ async function page([address, session], hash = '#console') {
   };
 }
 
-async function until(what, check) {
+// The page's stream is not here: a new frame is asked for while waiting.
+async function until(what, check, board) {
   for (let i = 0; i < 400; i++) {
     if (check()) return;
+    await board?.refresh();
     await new Promise(resolve => setTimeout(resolve, 10));
   }
   assert.fail('waited for ' + what);
@@ -117,7 +119,7 @@ async function until(what, check) {
 const sends = p => p.posts.filter(post => !post.preview);
 const layoutOf = post => JSON.parse(post.payload.value).preference.layout;
 const kept = p => p.board.frame.settingsActions.console.preference.layout;
-const saved = view => until('the save, not "' + view.message.textContent + '"', () => view.message.textContent === 'Saved.');
+const saved = (view, p) => until('the save', () => view.message.textContent === 'Saved.', p.board);
 const pressed = view => view.cards.findIndex(card => card.attrs['aria-pressed'] === 'true');
 
 async function run() {
@@ -150,7 +152,7 @@ async function run() {
   first.line.clientWidth = 1440;
   first.line.resize();
   assert.equal(time.hidden, false);
-  await saved(first);
+  await saved(first, a);
   assert.equal(a.posts.length, 2);
   assert.equal(a.posts[0].requestId, a.posts[1].requestId);
   assert.equal(a.posts[0].payload.value, a.posts[1].payload.value);
@@ -162,7 +164,7 @@ async function run() {
   assert.equal(first.undo.hidden, false);
   first.undo.click();
   assert.equal(pressed(first), before);
-  await saved(first);
+  await saved(first, a);
   assert.equal(sends(a).length, 2);
   assert.ok(first.undo.hidden);
 
@@ -171,8 +173,8 @@ async function run() {
   first.cards[2].click();
   first.cards[3].click();
   first.list.children[0].firstChild.click();
-  await until('two saves', () => sends(a).length === 4);
-  await saved(first);
+  await until('two saves', () => sends(a).length === 4, a.board);
+  await saved(first, a);
   assert.equal(sends(a).length, 4);
   assert.equal(layoutOf(sends(a)[3])[0].enabled, false);
   assert.deepEqual(JSON.parse(JSON.stringify(kept(a))), layoutOf(sends(a)[3]));
@@ -184,7 +186,7 @@ async function run() {
   assert.equal(second.again.hidden, false);
   assert.equal(second.list.children[0].firstChild.attrs['aria-checked'], 'false', 'the saved line came back');
   second.again.click();
-  await saved(second);
+  await saved(second, b);
   assert.equal(pressed(second), 1);
   assert.ok(second.again.hidden);
 
@@ -197,7 +199,7 @@ async function run() {
   disabled.ondragstart({ dataTransfer: { setData() {} } });
   rows[5].ondrop({ preventDefault() {} });
   assert.equal(rows[5], disabled);
-  await saved(second);
+  await saved(second, b);
 
   // Refused before it was sent: nothing is left on its way.
   b.context.deny = true;
@@ -212,7 +214,7 @@ async function run() {
   b.context.loseReply = true;
   const already = sends(b).length, asked = b.receipts.length;
   second.again.click();
-  await saved(second);
+  await saved(second, b);
   assert.equal(b.receipts.length, asked + 1);
   assert.equal(sends(b).length, already + 1);
   b.context.loseReply = false;
@@ -224,7 +226,7 @@ async function run() {
   assert.equal(sends(b).length, already + 1);
   assert.equal(pressed(second), 0);
   await b.board.refresh();
-  await saved(second);
+  await saved(second, b);
   assert.equal(sends(b).length, already + 2);
   second.dialog.close();
   assert.equal(b.document.activeElement, b.trigger);

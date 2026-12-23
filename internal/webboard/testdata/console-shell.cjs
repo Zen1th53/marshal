@@ -7,7 +7,7 @@ const html = fs.readFileSync('page/index.html', 'utf8');
 const css = fs.readFileSync('page/app.css', 'utf8');
 const script = fs.readFileSync('page/app.js', 'utf8');
 
-function page(hash = '', theme) {
+function page(hash = '', theme, kept) {
   const document = new EventTarget();
   const system = new EventTarget();
   const window = Object.assign(new EventTarget(), { matchMedia: () => system, scrollTo() {} });
@@ -25,7 +25,9 @@ function page(hash = '', theme) {
     getElementById: get, documentElement: { dataset: {} }, querySelectorAll: () => [],
     querySelector: () => new EventTarget(), body: { classList: { toggle() {} } }
   });
-  const context = { fetch: async () => ({ ok: false }), document, window, location, performance, setTimeout() {}, clearTimeout() {}, setInterval() {},
+  // A browser changes the address when the page asks it to.
+  const history = kept && { state: null, replaceState(state, _, address) { this.state = state; location.hash = address.slice(address.indexOf('#')); } };
+  const context = { ...(kept ? { history } : {}), fetch: async () => ({ ok: false }), document, window, location, performance, setTimeout() {}, clearTimeout() {}, setInterval() {},
     localStorage: { getItem: key => key === 'marshal-board-theme' ? theme : null } };
   vm.runInNewContext(script.replace(/\}\)\(\);\s*$/, 'Object.assign(globalThis, {renderConsole, renderTop}); })();'), context);
   document.dispatchEvent(new Event('DOMContentLoaded'));
@@ -230,4 +232,16 @@ test('Back and Forward over the plain address, and a refresh of it, come to the 
     assert.equal(again.context.location.hash, hash, 'the page rewrote its address');
     assert.equal(again.document.activeElement, undefined);
   }
+});
+
+test('An address of the earlier pages opens the Console at once, on the first load and later', () => {
+  for (const hash of ['#home', '#work', '#work/T%201', '#architecture', '#memory', '#team', '#activity', '#settings', '#settings/report', '#settings/report/T1', '#work/%ZZ']) {
+    const p = page(hash, undefined, true);
+    assert.equal(p.get('board-shell').hidden, true, hash);
+    assert.equal(p.get('console-shell').hidden, false, hash);
+  }
+  const p = page('', undefined, true);
+  p.context.location.hash = '#work';
+  p.context.window.dispatchEvent(new Event('hashchange'));
+  assert.equal(p.get('board-shell').hidden, true);
 });

@@ -35,7 +35,8 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
     if (valid(tokens) && valid(ms) && ms && !/^codex$/i.test(turn.engine)) {
       parts.push(Math.round(tokens * 1000 / ms) + " tok/s");
     }
-    const model = [turn.engine, turn.model].filter(Boolean).join(" / ");
+    const names = globalThis.consoleNames;
+    const model = [names ? names.engineName(turn.engine) : turn.engine, names ? names.modelName(turn.model) : turn.model].filter(Boolean).join(" / ");
     if (model) parts.push(model);
     const text = parts.join(" · ");
     // The host's clock is known to the second.

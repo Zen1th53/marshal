@@ -237,21 +237,21 @@ test("the status line is the one place for mode and engine, and opens both from 
   await settle();
   assert.deepEqual(p.posts.map(b => [b.payload.value, !!b.preview]), [["auto", true], ["auto", false]], "one press");
 
-  // The engine opens the model window by the same button as in the message box.
-  const pick = Object.assign(p.env.document.createElement("button"), {className: "cp-pick cp-pick-model"});
-  let opened = 0;
-  pick.onclick = () => { opened++; };
-  p.dock.append(pick);
+  // The engine opens the model window, also from another section.
+  const pick = p.env.document.createElement("button");
+  let picked = 0;
+  pick.className = "cp-pick-model";
+  pick.getClientRects = () => [{}];
+  pick.addEventListener("click", () => picked++);
+  p.get("console-composer").append(pick);
   item("engine").click();
-  assert.equal(opened, 1);
-  assert.equal(dialog(), undefined);
-
-  // The choices live beside the composer. Elsewhere it comes back first.
   p.env.showConsoleView("settings");
   assert.equal(p.get("console-composer").hidden, true);
   item("engine").click();
   assert.equal(p.get("console-composer").hidden, false);
-  assert.equal(opened, 2);
+  assert.equal(picked, 2);
+  assert.equal(dialog(), undefined);
+  assert.equal(p.posts.length, 2, "nothing more was sent");
 
   // During a goal the press explains when, and opens nothing.
   p.frame.settings.rows[0].lockedReason = "work mode is locked";
@@ -366,16 +366,16 @@ test("a box that cannot send says why in one line", async () => {
     assert.equal(p.input().readOnly, !line.hidden);
     return line.hidden ? "" : line.textContent;
   };
-  assert.equal(why(), "This Board is read-only.");
+  assert.equal(why(), "This page can only be read.");
   p.frame.act = {card: "screen", tokens: {say: "one"}, sayMax: 60};
   p.show();
   assert.equal(why(), "");
   p.env.disconnected("Offline");
-  assert.equal(why(), "Not connected to the Board.");
+  assert.equal(why(), "Not connected to Marshal. The page tries again by itself.");
   p.frame.console.mode = "auto";
   delete p.frame.act.tokens.say;
   p.show();
-  assert.match(why(), /^No Marshal chat is open here\. Write your first message in the terminal\.$/);
+  assert.match(why(), /^The conversation is closed\. Open Chat in Marshal’s window on the computer, then write here\.$/);
   delete p.frame.console.mode;
   p.show();
   assert.equal(why(), "Choose Auto or Manual first.");

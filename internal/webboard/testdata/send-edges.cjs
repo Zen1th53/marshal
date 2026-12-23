@@ -27,8 +27,8 @@ function edges() {
     b.show(frame("manual"));
     b.edit("half a sentence");
     for (const [f, why] of [
-      [frame("manual", {act: {tokens: {}}}), /No Marshal chat is open here/],
-      [frame("manual", {act: undefined}), /This Board is read-only\./],
+      [frame("manual", {act: {tokens: {}}}), /The conversation is closed/],
+      [frame("manual", {act: undefined}), /This page can only be read\./],
       [frame(undefined), /Choose Auto or Manual first\./],
       [frame("manual", {act: {tokens: {}}, marshal: {provider: "claude", inUse: true}}), /Sending is unavailable for this conversation\./]
     ]) {
@@ -40,7 +40,7 @@ function edges() {
       assert.deepEqual([b.box(), b.sent], ["half a sentence", []]);
     }
     b.env.api.update(null);
-    assert.match(words(b), /Not connected to the Board\./);
+    assert.match(words(b), /Not connected to Marshal\./);
     b.show(frame("auto"));
     assert.deepEqual([b.box(), b.input().readOnly, b.input().placeholder], ["half a sentence", false, "Add a note for Marshal"]);
     b.key("Enter");

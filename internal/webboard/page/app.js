@@ -28,7 +28,7 @@
   }
   function auth() { return { "Authorization": "Bearer " + token }; }
 
-  var newLinkMessage = "To get a new link, type /marshal web in the chat, or run marshal board.";
+  var newLinkMessage = "To open the page again, choose “open the Web Board” under Functions in Marshal’s own window.";
 
   function loseSession() {
     token = null;
@@ -324,7 +324,7 @@
     if (pending) return Promise.resolve({message: "Wait for the previous action to finish."});
     return act({action: "say", text: text}, "Send").then(function (ok) {
       if (ok) return {accepted: true, replies: followedRequest === step, message: $("feedback").textContent || "Sent."};
-      return {message: $("command-failure").textContent || "Not sent. Look at the Board and try again."};
+      return {message: $("command-failure").textContent || "Not sent. Try again."};
     });
   }
   function disposeConsoleConversation() {
@@ -556,7 +556,8 @@
       if (route.view !== "chat" || consoleArchitecture) viewAsked = {name: route.view, focus: focus, fromLink: !focus, detail: route.detail};
       consoleViewBack = undefined;
       // The address is the Console's again, so that the same button works twice.
-      try { history.replaceState({consoleView: route.view, asked: true}, "", "#console"); } catch (e) { /* the address stays */ }
+      // That of one task or one part stays: it can be kept and shared.
+      try { history.replaceState({consoleView: route.view, asked: true}, "", route.detail ? location.hash : "#console"); } catch (e) { /* the address stays */ }
     }
     if (!inConsole) {
       // Retire a pending preview before its source disposes the trigger.
@@ -616,8 +617,8 @@
 
   function webHint(text) {
     return String(text || "")
-      .replace(/No engine is your Marshal yet\. Marshal takes[^;]*; `?\/marshal model <name>`? chooses one yourself\./g, "Marshal chooses the planner once a provider is signed in.")
-      .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "Marshal chooses the planner once a provider is signed in.")
+      .replace(/No engine is your Marshal yet\. Marshal takes[^;]*; `?\/marshal model <name>`? chooses one yourself\./g, "No engine is your Marshal yet. Choose one in Settings, under The Marshal.")
+      .replace(/(?:Choose your planner: )?run `?\/provider use <name>`?\.?/gi, "No engine is your Marshal yet. Choose one in Settings, under The Marshal.")
       .replace(/`?(\/provider use) <name>`?/gi, "$1 and a provider name")
       .replace(/\bMARSHAL cannot check it from here: type \/provider check (\S+?)[,.]? then retry the task\./gi, "MARSHAL could not check it. Retry the task and it is checked again.");
   }
@@ -978,7 +979,7 @@
           return act({ action: "decide", choice: step.choice, value: "", cardRevision: step.binding.card, confirmed: true }, "Drop task");
         }
         var text = step.text ? typed.value.trim() : "";
-        if (step.text && !step.textOptional && !text) { feedback("bad", "Type what the Board asks for first."); typed.focus(); return; }
+        if (step.text && !step.textOptional && !text) { feedback("bad", "Type what is asked for first."); typed.focus(); return; }
         return act(Object.assign({action: "decide", choice: step.choice, value: step.value, confirmed: true, text: text}, step.binding), "Confirm");
       });
       sec.appendChild(button("linkbtn", "Cancel", function () {
@@ -1252,18 +1253,31 @@
     if (statusLoading || !f || !f.settingsActions || !f.settingsActions.console) return;
     statusLoading = import("/console-status-controller.js").then(function (module) {
       consoleStatus = module.mountStatus($("console-status"), $("console-edit-status"), {
-        // TEMP WEBFIX-W1: a choice in the editor is saved by its one press.
+        // One press saves. The answer resolves with the receipt.
         save: function (cap, value) {
           var body = newSettingRequest(cap, value);
           return {id: body.requestId, done: sendCommandNow(body, {})};
         },
         now: boardNow,
-        engine: function (anchor) { return openConsoleModel(anchor); }, // TEMP WEBFIX-W1
+        engine: function () {
+          if (!$("offline").hidden) return false;
+          if ($("console-composer").hidden) {
+            showConsoleView("chat");
+            renderConsole(frame);
+          }
+          var pick = $("console-composer").querySelector(".cp-pick-model");
+          if (!pick || pick.disabled || !pick.getClientRects().length) {
+            goSection("settings");
+            return true;
+          }
+          pick.click();
+          return true;
+        },
         mode: function (anchor) { return openConsoleChoice("modeButton", anchor); }
       });
       if (route.name === "console") updateConsoleStatus(frame);
     }).catch(function () {
-      setText("console-offline", "Could not load the status line. Reload the Board to try again.");
+      setText("console-offline", "Could not load the status line. Reload this page.");
       show("console-offline", true);
     });
   }
@@ -1281,19 +1295,6 @@
     // The dialog returns focus here when it closes.
     anchor.focus();
     button.click();
-    return true;
-  }
-
-  // TEMP WEBFIX-W1: the engine of the status line opens the model window.
-  function openConsoleModel(anchor) {
-    var pick = $("console-composer").querySelector(".cp-pick-model");
-    if (!pick || pick.hidden || pick.disabled || !$("offline").hidden) return false;
-    if ($("console-composer").hidden) {
-      showConsoleView("chat");
-      renderConsole(frame);
-    }
-    anchor.focus();
-    pick.click();
     return true;
   }
 
@@ -1518,25 +1519,19 @@
           updateConsoleRuns(frame);
         }).catch(function () {
           if (token && !conversationClosed && route.name === "console") {
-            feedback("bad", "Could not load task details. Open Work on the Board.");
+            feedback("bad", "Could not load the task details. Reload this page.");
           }
         });
       }
       return;
     }
-    var canEdit = !!consolePreferenceAction(f);
-    var scope = JSON.stringify([f.settingsActions?.projectId, f.top.project, !!f.act, mode, canEdit]);
+    var scope = JSON.stringify([f.settingsActions?.projectId, f.top.project, !!f.act, mode]);
     if (consoleRuns && scope !== runsScope) disposeConsoleRuns();
     if (!consoleRuns) {
       runsScope = scope;
       // Task navigation stays in the sheet. A Work hash would exit Console.
       consoleRuns = runsModule.mountConsoleRunsAdapter(host, {
         createConsoleRuns, evGet,
-        setAdvanced: canEdit ? function (on) {
-          if (downAt || !consolePreferenceAction(frame) || frame.settingsActions.console.preference.advanced === on) return;
-          consoleRuns.close();
-          toggleConsoleAdvanced();
-        } : undefined,
         closed: function () {
           if (downAt) button.setAttribute("aria-disabled", "true");
         }
@@ -1548,6 +1543,13 @@
     var inside = host.contains(document.activeElement);
     consoleRuns.update(f, {downAt});
     if (inside && button.getAttribute("aria-expanded") === "false") button.focus();
+  }
+
+  // What a setting is now, in the words of its choices.
+  function settingNow(row, meta) {
+    var value = String(row.effectiveWords || row.effective || row.value || "").trim();
+    if (/,/.test(value) || !value) return "";
+    return meta.opts && meta.opts[value] ? meta.opts[value][0] : value.length > 28 ? "" : cap(value);
   }
 
   function consoleTools(f) {
@@ -1601,7 +1603,7 @@
       if (row.key === "console-display") continue;
       const meta = settingMeta(row);
       var aliases = row.effectiveWords ? row.key.replace(/choice$/, "model") + " " + row.key.replace(/choice$/, "effort") : "";
-      items.push([meta.label, settingWords(row, meta, row.effective ?? row.value), () => openSetting(row.key, meta.label), [aliases, row.key, meta.help, row.help].join(" ")]);
+      items.push([meta.label, settingNow(row, meta), () => openSetting(row.key, meta.label), [row.key, aliases, meta.help, row.help].join(" ")]);
     }
     return items;
   }
@@ -1614,8 +1616,7 @@
     return {
       mount: function (composer) {
         adapter = createConsoleFunctionsAdapter({
-          newWorkRequest, newSettingRequest, previewSetting,
-          sendNow: sendCommandNow, // TEMP WEBFIX-W1
+          newWorkRequest, newSettingRequest, previewSetting, sendNow: sendCommandNow,
           message: () => $("feedback").textContent,
           failure: () => $("command-failure").textContent
         });
@@ -1672,6 +1673,11 @@
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
         var scripts = loadChat ? ["/console-marks.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        // The names of engines and models, for the scripts that import nothing.
+        if (loadChat) import("/console-engines.js").then(function (module) {
+          window.consoleNames = module;
+          if ($("offline").hidden && frame) updateConsoleConversation(frame);
+        }, function () { /* The names stay as they came. */ });
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
             if (loadFunctions) return loadConversationScript("/console-functions.js")
@@ -1680,7 +1686,7 @@
             if ($("offline").hidden) updateConsoleConversation(frame);
           }).catch(function () {
             if (!conversationClosed && route.name === "console" && token && $("offline").hidden) {
-              setText("console-thread", "Could not load the conversation. Reload the Board to try again.");
+              setText("console-thread", "Could not load the conversation. Reload this page.");
             }
           });
       }
@@ -1757,7 +1763,7 @@
             if (frame) updateConsoleArchitecture(frame, consoleDisplay(frame));
           }, function () {
             if (!conversationClosed && token && route.name === "console") {
-              setText("console-offline", "Could not load Architecture. Reload the Board to try again.");
+              setText("console-offline", "Could not load Architecture. Reload this page.");
               show("console-offline", true);
             }
           });
@@ -1844,7 +1850,7 @@
   // returns to the view before it. The address stays the Console's.
   function rememberConsoleView(current) {
     if (current === consoleViewNow()) return;
-    try { history.pushState(viewHere ? {consoleView: current, asked: true} : {consoleView: current}, ""); } catch (e) { /* Back then leaves the Console. */ }
+    try { history.pushState(viewHere ? {consoleView: current, asked: true} : {consoleView: current}, "", "#console"); } catch (e) { /* Back then leaves the Console. */ }
   }
   var consoleViewBack, consoleAskedBack;
   function returnConsoleView() {
@@ -1881,6 +1887,12 @@
           if (!slot.contains(button) || architectureOffline) return;
           return doNow(cap.op === "settings/set" ? newSettingRequest(cap, payload.value) : newWorkRequest(cap, payload), button);
         },
+        // What can be begun while there are no tasks.
+        steps: () => planningOffered(frame).map(function (step) {
+          var goal = step.cap.op === "manual/goal";
+          return {key: JSON.stringify(stepBinding(step)), label: goal ? "Write the goal" : step.label,
+            run: button => goal ? (goSection("chat"), $("console-composer").querySelector(".cc-input")?.focus()) : takeStep(step, button)};
+        }),
         renderDiff(id, box) {
           var status = box.appendChild(el("p", "muted"));
           status.setAttribute("role", "status");
@@ -2101,7 +2113,7 @@
   // Nothing in the Console leads to a page of the earlier look: an address of
   // one is turned to its section before the page reads it.
   function rehome() {
-    var to = navModule && sectionOf(location.hash);
+    var to = sectionOf(location.hash);
     if (!to) return;
     try { history.replaceState(null, "", "#console/" + to); } catch (e) { /* The address opens as it is. */ }
   }
@@ -2146,7 +2158,7 @@
       body.confirmation = preview.confirmation;
       rememberSetting(body);
       sessionStorage.setItem(settingSubmitted, body.requestId);
-      return settingPost(body).then(receipt => showSettingReceipt(body, receipt), function (e) {
+      return settingPost(body).then(receipt => Promise.resolve(showSettingReceipt(body, receipt)).then(() => receipt), function (e) {
         return e.code === "not_started" ? settingNotStarted(body, e.message) : recoverSetting(e.message);
       });
     }).catch(function (e) {
@@ -2223,7 +2235,7 @@
           }
         }, function () {
           if (route.name === "console" && token && !downAt && !conversationClosed) {
-            setText("console-offline", "Could not load engine readiness. Reload the Board to try again.");
+            setText("console-offline", "Could not load what is installed. Reload this page.");
             show("console-offline", true);
           }
         });
@@ -2484,6 +2496,16 @@
     return state ? sentence(state.toLowerCase()) : "Marshal Console";
   }
 
+  // consoleWhy says under the heading why work stands still, when the server
+  // knows it.
+  function consoleWhy(f) {
+    var n = f.nowLine || {}, run = f.console && f.console.run;
+    if (f.chat && f.chat.stage === "provider error" && f.chat.error) return "Planning cannot go on: " + sentence(webHint(f.chat.error));
+    if (run === "not-delivered" && n.notDelivered) return sentence(n.notDelivered) + (n.deliveryBranch ? " " + n.deliveryBranch + " was not changed." : "");
+    if (n.stallWaiting) return sentence(n.stallWaiting);
+    return "";
+  }
+
   // An empty conversation begins in the middle of the page. With the first
   // message the box travels to its place at the foot.
   var beginnings = ["Read this project and explain it", "Find the weakest part and fix it", "Plan the next feature with me"];
@@ -2506,10 +2528,14 @@
     var shell = $("console-shell"), box = $("console-composer"), starts = $("console-starts");
     if (!starts || !shell.toggleAttribute) return;
     var choice = on && f.top.chooseWorkMode && settingCapability(f, "work-mode");
-    if (on && changed("console-starts", choice ? [choice.revision, choice.values, f.top.autoLocked] : "begin")) {
+    var steps = choice ? [] : planningOffered(f);
+    if (on && changed("console-starts", choice ? [choice.revision, choice.values, f.top.autoLocked] : ["begin"].concat(steps.map(stepBinding)))) {
       clear(starts).setAttribute("aria-label", choice ? "Work mode" : "Ways to begin");
       if (choice) consoleModes(starts, choice, f.top.autoLocked);
-      else consoleBeginnings(starts, box);
+      else {
+        consoleBeginnings(starts, box);
+        steps.forEach(function (step) { starts.append(stepButton(step)); });
+      }
     }
     if (on === shell.hasAttribute("data-start")) return;
     var from = box.getBoundingClientRect().top;
@@ -2519,6 +2545,55 @@
     if (!on && way && !document.hidden && box.animate && window.matchMedia("(prefers-reduced-motion: no-preference)").matches)
       box.animate([{transform: "translateY(" + way + "px)"}, {transform: "none"}], {duration: 460, easing: "cubic-bezier(.25,1,.5,1)"});
   }
+  // The steps of planning in Manual that can be taken now. Each is one press.
+  var planningSteps = [["manual/use-plan", "Use the approved plan"], ["manual/approve", "Approve plan"],
+    ["manual/tasks.import", "Import the prepared tasks"], ["manual/tasks", "Prepare tasks"],
+    ["manual/plan", "Draft requirements and design"], ["manual/goal", "Save as the goal"]];
+  function planningOffered(f) {
+    var caps = f && !downAt && f.act && f.console?.mode === "manual" && f.settingsActions?.capabilities || [];
+    return planningSteps.flatMap(function (step) {
+      var c = caps.find(function (c) { return c.op === step[0] && c.token; });
+      return c ? [{cap: c, label: step[1]}] : [];
+    });
+  }
+  function stepBinding(step) { return [step.cap.op, step.cap.target.id, step.cap.runId, step.cap.revision, step.cap.attemptId]; }
+  function stepButton(step) {
+    var b = el("button", "console-step", step.label);
+    b.type = "button";
+    b.onclick = function (event) { if (!(event?.detail > 1)) takeStep(step, b); };
+    return b;
+  }
+  // The words in the message box become the goal. Without words the box waits
+  // for them.
+  function takeStep(step, button) {
+    var binding = JSON.stringify(stepBinding(step));
+    var now = planningOffered(frame).find(function (s) { return JSON.stringify(stepBinding(s)) === binding; });
+    if (!now) return feedback("bad", "This step is not offered any more.");
+    if (step.cap.op !== "manual/goal") return sendCommandNow(newWorkRequest(now.cap, {}), button);
+    if ($("console-composer").hidden) goSection("chat");
+    var input = $("console-composer").querySelector(".cc-input"), text = input ? input.value.trim() : "";
+    if (!text) {
+      feedback("wait", "Write the goal in the message box first.");
+      if (input) input.focus();
+      return;
+    }
+    return sendCommandNow(newWorkRequest(now.cap, {text: text}), button, function () {
+      if (input.value.trim() !== text) return;
+      input.value = "";
+      input.dispatchEvent(new Event("input", {bubbles: true}));
+    });
+  }
+  // Under the message box, while no card waits and the page does not begin.
+  function consoleSteps(f, starting) {
+    var row = $("console-steps");
+    if (!row) return;
+    var steps = starting || !f || f.console?.attention || setupShown(f) || replying(f) ? [] : planningOffered(f);
+    show("console-steps", !!steps.length);
+    if (!changed("console-steps", steps.map(stepBinding))) return;
+    clear(row);
+    steps.forEach(function (step) { row.appendChild(stepButton(step)); });
+  }
+
   function consoleBeginnings(starts, box) {
     beginnings.forEach(function (words) {
       var b = el("button", "", words);
@@ -2616,6 +2691,10 @@
     var starting = !first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       consoleViewNow() === "chat";
     consoleStart(starting, f);
+    consoleSteps(calm, starting || !!first);
+    var why = first || !f || !offline.hidden ? "" : consoleWhy(f);
+    setText("console-why", why);
+    show("console-why", !!why);
     if (starting) lead = f.top.chooseWorkMode ? "How do you want to work?" : "What should Marshal build?";
     if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
@@ -6479,7 +6558,7 @@
   }
   function settingPost(body, token) {
     var cap = token ? {token: token} : commandCapability(body);
-    if (!cap) return Promise.reject(new Error("This action is currently unavailable. Try again from the Board."));
+    if (!cap) return Promise.reject(new Error("This action is not offered any more. Look at the page and choose again."));
     var headers = auth(); headers["Content-Type"] = "application/json";
     return boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
       body: JSON.stringify(Object.assign({}, body, {token: cap.token}))}).then(function (r) {
@@ -6869,7 +6948,7 @@
       return settingPost(body);
     }).then(function (receipt) {
       if (receipt.status === "applied" && applied) applied(receipt);
-      return showSettingReceipt(body, receipt);
+      return Promise.resolve(showSettingReceipt(body, receipt)).then(() => receipt);
     }).catch(function (e) {
       if (submitted && e.code !== "not_started") return recoverSetting(e.message);
       if (submitted) forgetSetting();
@@ -7135,7 +7214,7 @@
   // act sends one action for the card the page shows, with its token.
   function act(body, label) {
     if (pending) return Promise.resolve();
-    if (!frame || !frame.act) { feedback("bad", "Not connected to the Board yet."); return Promise.resolve(); }
+    if (!frame || !frame.act) { feedback("bad", "Not connected to Marshal yet."); return Promise.resolve(); }
     var binding = cardBinding(frame);
     if (body.card && (body.choice === "pause/continue" ? binding.card !== body.card : !sameCardBinding(frame, body))) {
       confirmStep = null;
@@ -7144,7 +7223,7 @@
     }
     var name = body.action === "say" ? "say" : body.action === "decide" ? "choice:" + body.choice + "/" + body.value : body.key;
     var tok = frame.act.tokens[name];
-    if (!tok) { reportCardRefusal("missing-button", "Refused: that button is not on the Board now."); return Promise.resolve(); }
+    if (!tok) { reportCardRefusal("missing-button", "Refused: that button is not on the page now."); return Promise.resolve(); }
     body.card = binding.card;
     body.token = tok;
     pending = true;
@@ -7160,10 +7239,10 @@
       })
       .then(function (x) {
         var res = x.res, text = res.text || "";
-        if (x.code === 401) { feedback("bad", "Refused: this link has expired. Run /marshal web in the Board for a new one."); return false; }
+        if (x.code === 401) { feedback("bad", "Refused: this link has expired. " + newLinkMessage); return false; }
         if (x.code === 409) {
           confirmStep = null;
-          feedback("bad", text || "Refused: the Board changed.", res.commandFailureSequence);
+          feedback("bad", text || "Refused: the page changed meanwhile. Look at it and choose again.", res.commandFailureSequence);
           return false;
         }
         if (x.code !== 200 || res.status === "refused") {
@@ -7187,7 +7266,7 @@
         if (body.action === "decide" && body.choice === "architecture.open") location.hash = architectureAddress();
         return true;
       })
-      .catch(function () { feedback("bad", "Not sent: the Board is not answering."); return false; })
+      .catch(function () { feedback("bad", "Not sent: Marshal is not answering."); return false; })
       .then(function (ok) {
         return refresh().then(function () {
           pending = false;
@@ -7390,7 +7469,7 @@
   function connect() {
     cancelRetry();
     if (retrying && token) paintRetry();
-    if (!token) { disconnected("Open the link the Board printed."); return; }
+    if (!token) { disconnected("Open the link that Marshal gave you."); return; }
     live("wait", retry ? "reconnecting…" : "connecting…");
     var ctrl = typeof AbortController === "function" ? new AbortController() : null;
     var watchdog = null, ended = false;
@@ -7712,9 +7791,30 @@
         event.preventDefault();
       }
     });
+    // A link to what the address names already opens it once more.
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest?.("a[href^='#console/']");
+      if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || link.getAttribute("href") !== location.hash) return;
+      event.preventDefault();
+      applyRoute(true);
+    });
+    // Ctrl K opens Functions from every section. The message box has it itself.
+    document.addEventListener("keydown", function (event) {
+      if (!(event.ctrlKey || event.metaKey) || event.shiftKey || event.altKey || event.key.toLowerCase() !== "k" || event.repeat ||
+          event.defaultPrevented || event.isComposing || route.name !== "console" || document.querySelector("dialog[open]")) return;
+      var open = $("console-composer").querySelector(".cc-functions");
+      if (!open || open.hidden || !$("offline").hidden) return;
+      event.preventDefault();
+      if ($("console-composer").hidden) {
+        showConsoleView("chat");
+        renderConsole(frame);
+      }
+      open.click();
+    });
     watchPresses();
     setupConsoleMenu();
     $("console-advanced").onclick = toggleConsoleAdvanced;
+    rehome();
     applyRoute(false);
     // A reload keeps the view that an address opened.
     try {
