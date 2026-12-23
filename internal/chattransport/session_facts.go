@@ -132,6 +132,9 @@ const (
 type LevelFacts struct {
 	Current string
 	List    []string
+	// Names are the provider's own names of levels in List, where they differ
+	// from the value.
+	Names map[string]string
 }
 
 // ModeFacts is the present mode and the ones the provider has.
