@@ -1,6 +1,7 @@
 package app
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -217,21 +218,146 @@ func (r *Runtime) AnswerLimitAsk(ctx context.Context, s *MarshalService, runID, 
 }
 
 // EndLimitWait closes a question the owner answered with "wait" once its
-// reset has passed, so that the caller can start the step again.
-func (r *Runtime) EndLimitWait(ctx context.Context, s *MarshalService, runID, taskID, id string) (marshal.LimitAsk, error) {
-	actor, err := r.requireManualPlanningOwner(ctx)
-	if err != nil {
-		return marshal.LimitAsk{}, err
+// reset has passed. No owner is asked for: the saved answer is the order. The
+// returned context is the authority to start that one step again, and no other.
+func (r *Runtime) EndLimitWait(ctx context.Context, s *MarshalService, runID, taskID, id string) (context.Context, error) {
+	if err := r.requireLifecycleOwner(); err != nil {
+		return nil, err
 	}
 	if s.runtime != r {
-		return marshal.LimitAsk{}, model.ErrUnauthorized
+		return nil, model.ErrUnauthorized
 	}
-	return s.changeLimitAsk(ctx, runID, taskID, id, marshal.LimitWait, func(ask *marshal.LimitAsk) (*marshal.LimitAsk, string, error) {
+	if manual, err := r.ManualWorkMode(ctx); err != nil || !manual {
+		return nil, cmp.Or(err, marshal.ErrManualWorkModeUnavailable)
+	}
+	ask, err := s.changeLimitAsk(ctx, runID, taskID, id, marshal.LimitWait, func(ask *marshal.LimitAsk) (*marshal.LimitAsk, string, error) {
 		if ask.ResetAt.IsZero() || s.clock().Before(ask.ResetAt) {
 			return nil, "", ErrLimitAskChanged
 		}
 		return nil, "The limit of " + ProviderDisplayName(ask.From) + " was due back: the " + ask.Step(taskID) + " starts again.", nil
-	}, actor)
+	}, waitedStepActor)
+	if err != nil {
+		return nil, err
+	}
+	return r.waitedStepContext(runID, taskID, ask)
+}
+
+// startsAfterReset is a question whose owner chose to wait for a known reset:
+// its step starts by itself then.
+func startsAfterReset(ask *marshal.LimitAsk) bool {
+	return ask != nil && ask.Answer == marshal.LimitWait && !ask.ResetAt.IsZero()
+}
+
+// limitWaits are the tasks of run whose step starts by itself after a reset, ""
+// for its final check.
+func limitWaits(run marshal.Run) []string {
+	var tasks []string
+	for _, t := range run.Tasks {
+		if startsAfterReset(run.OpenLimitAsk(t.PlanTaskID)) {
+			tasks = append(tasks, t.PlanTaskID)
+		}
+	}
+	if startsAfterReset(run.OpenLimitAsk("")) {
+		tasks = append(tasks, "")
+	}
+	return tasks
+}
+
+// limitWaitBackTime bounds how long a Stop waits for a step of the run that is
+// just ending.
+const limitWaitBackTime = 15 * time.Second
+
+// TakeBackLimitWaits is the owner's Stop for the steps that wait for a reset:
+// their questions are open again, so nothing starts before a new answer. It
+// names the steps.
+func (r *Runtime) TakeBackLimitWaits(ctx context.Context, s *MarshalService, runID string) ([]string, error) {
+	if err := r.requireLifecycleOwner(); err != nil {
+		return nil, err
+	}
+	if s.runtime != r {
+		return nil, model.ErrUnauthorized
+	}
+	run, _, err := s.load(ctx, runID)
+	if errors.Is(err, model.ErrNotFound) || err == nil && len(limitWaits(run)) == 0 {
+		return nil, nil
+	}
+	var steps []string
+	if err == nil {
+		err = s.reopenLimitAsks(ctx, runID, func(run *marshal.Run) error {
+			steps = nil
+			for _, task := range limitWaits(*run) {
+				ask := *run.OpenLimitAsk(task)
+				ask.Answer = ""
+				if err := putLimitAsk(run, task, ask); err != nil {
+					return err
+				}
+				steps = append(steps, ask.Step(task))
+			}
+			return nil
+		})
+	}
+	return steps, err
+}
+
+// AskLimitAgain puts the question back of a step that was released after its
+// reset and did not start: unanswered when the owner's Stop came first, with the
+// answer it had when another step held the run.
+func (r *Runtime) AskLimitAgain(ctx context.Context, s *MarshalService, runID, taskID string, ask marshal.LimitAsk) error {
+	if err := r.requireLifecycleOwner(); err != nil {
+		return err
+	}
+	if s.runtime != r {
+		return model.ErrUnauthorized
+	}
+	return s.reopenLimitAsks(ctx, runID, func(run *marshal.Run) error {
+		if run.OpenLimitAsk(taskID) != nil {
+			return nil
+		}
+		return putLimitAsk(run, taskID, ask)
+	})
+}
+
+// putLimitAsk puts ask on its step with an ID of its own: an answer to the card
+// that was there before does not count for it.
+func putLimitAsk(run *marshal.Run, taskID string, ask marshal.LimitAsk) error {
+	id, err := model.NewID("limit-ask-")
+	if err != nil {
+		return err
+	}
+	ask.ID = id
+	if taskID == "" {
+		run.LimitAsk = &ask
+		return nil
+	}
+	i := taskIndex(*run, taskID)
+	if i < 0 {
+		return model.ErrNotFound
+	}
+	run.Tasks[i].LimitAsk = &ask
+	return nil
+}
+
+func (s *MarshalService) reopenLimitAsks(ctx context.Context, runID string, change func(*marshal.Run) error) error {
+	ctx, cancel := context.WithTimeout(ctx, limitWaitBackTime)
+	defer cancel()
+	writer := s.runWriter(runID)
+	if err := waitManualPlanWriter(ctx, &writer.mu); err != nil {
+		return err
+	}
+	defer writer.mu.Unlock()
+	for try := 0; ; try++ {
+		run, rev, err := s.load(ctx, runID)
+		if err != nil {
+			return err
+		}
+		if err := change(&run); err != nil {
+			return err
+		}
+		// A step that is ending can save its end without the writer.
+		if err = s.save(ctx, runID, run, rev); !errors.Is(err, model.ErrConflict) || try == 20 {
+			return err
+		}
+	}
 }
 
 // LimitResetTime is t in the owner's own time, with the day unless it is today.
@@ -275,9 +401,13 @@ func (s *MarshalService) changeLimitAsk(ctx context.Context, runID, taskID, id, 
 	if s.RecordActivity != nil {
 		s.RecordActivity(line)
 	}
+	source := "owner"
+	if actor == waitedStepActor {
+		source = "marshal"
+	}
 	if eventID, idErr := model.NewID("EVENT-"); idErr == nil && s.Store != nil {
 		_, _ = s.Store.Append(context.WithoutCancel(ctx), events.Event{ID: eventID, Type: events.EventTypePolicyAllowed, Subject: "marshal-runtime", RunID: runID, TaskID: taskID, At: time.Now().UTC(), Data: map[string]any{
-			"decision": line, "from": ask.From, "to": ask.To, "decided_by": actor, "source": "owner",
+			"decision": line, "from": ask.From, "to": ask.To, "decided_by": actor, "source": source,
 		}})
 	}
 	return ask, nil

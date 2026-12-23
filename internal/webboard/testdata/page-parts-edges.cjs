@@ -155,7 +155,8 @@ test("every end of an attempt has its mark and level in the Logs", () => {
     ["review reassigned the task", "done info"], ["review needs your decision", "needs you warn"],
     ["already reviewed", "done info"], ["already in the integration history", "done info"], ["plan check fix requested", "done info"],
     ["review waits (Codex): limit reached", "queued info"], ["review stopped: replaced by a newer hand-in", "interrupted warn"],
-    ["not merged: its check failed", "failed error"], ["words of a later version", "unknown info"], ["", "unknown info"]
+    ["not merged: its check failed", "failed error"], ["order-1 not merged: its check failed", "failed error"],
+    ["not delivered: main has moved", "failed error"], ["did not accept the result", "failed error"], ["words of a later version", "unknown info"], ["", "unknown info"]
   ]) assert.equal(row(outcome), want, outcome);
   assert.equal(row("", "queued behind order-1", ""), "queued info");
   assert.equal(row("", "starting worker", "0001-01-01T00:00:00Z"), "running info");

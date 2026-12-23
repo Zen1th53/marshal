@@ -70,7 +70,7 @@ func verificationShortfalls(session verification.Session) []string {
 		var why []string
 		for _, id := range claim.EvidenceIDs {
 			ev, ok := byID[id]
-			if !ok || ev.Status == verification.StatusPass || ev.Status == verification.StatusCouldNotRun && !ev.Status.Holds() {
+			if !ok || ev.Status == verification.StatusPass || ev.Status == verification.StatusCouldNotRun && !ev.Status.Holds() || session.SkipAccepted(ev) {
 				continue
 			}
 			why = append(why, shortfallWhy(ev))
@@ -136,6 +136,9 @@ func shortfallWhy(ev verification.Evidence) string {
 	}
 	if len(ev.Command) > 0 && ev.Status == verification.StatusCouldNotRun {
 		return "the check `" + strings.Join(ev.Command, " ") + "` was not run"
+	}
+	if len(ev.Command) > 0 && ev.Status == verification.StatusSkipped {
+		return "the check `" + strings.Join(ev.Command, " ") + "` was skipped, and its record does not match the checked version"
 	}
 	if len(ev.Command) > 0 {
 		return "the check `" + strings.Join(ev.Command, " ") + "` did not pass"

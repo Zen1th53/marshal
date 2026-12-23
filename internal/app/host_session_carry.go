@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
@@ -314,6 +315,37 @@ func (s *SessionTranscript) missing(records []hostlog.TranscriptRecord, known ti
 	return out, nil
 }
 
+// carriedRecordBytes is about what the journal needs for a record beside its payload.
+const carriedRecordBytes = 512
+
+// newestThatFit leaves out the oldest turns when there is no room for all. Turns
+// that overlap stay together.
+func newestThatFit(records []transcriptPayload, room int64) []transcriptPayload {
+	begins := map[string]int{}
+	for i, p := range records {
+		if _, seen := begins[p.Turn]; !seen && p.Turn != "" {
+			begins[p.Turn] = i
+		}
+	}
+	from, first := len(records), len(records)
+	for i := len(records) - 1; i >= 0; i-- {
+		payload, err := json.Marshal(records[i])
+		if err != nil {
+			break
+		}
+		if room -= int64(len(payload))*5/4 + carriedRecordBytes; room < 0 {
+			break
+		}
+		if at, turn := begins[records[i].Turn]; turn {
+			first = min(first, at)
+		}
+		if first >= i {
+			from = i
+		}
+	}
+	return records[from:]
+}
+
 // Carry repeats records of another conversation here, with their own times.
 func (s *SessionTranscript) Carry(ctx context.Context, generation uint64, records []transcriptPayload) error {
 	s.mu.Lock()
@@ -446,7 +478,8 @@ func handOverLine(name string, given, left int, own, gone bool) string {
 }
 
 // repeat brings the turns of another conversation that this one does not have.
-// gone reports that older ones are not saved there any more.
+// gone reports that older ones are missing: they are not saved there any more, or
+// the journal has no room to repeat them.
 func (c *HostSession) repeat(ctx context.Context, from string, generation uint64) (gone bool, err error) {
 	kept, gone, err := c.sessions.kept(ctx, from)
 	if err != nil {
@@ -456,10 +489,27 @@ func (c *HostSession) repeat(ctx context.Context, from string, generation uint64
 	if err != nil {
 		return false, err
 	}
-	records, err := c.transcript.missing(kept, here.Last)
+	known := here.Last
+	own, _, err := c.sessions.kept(ctx, c.id)
 	if err != nil {
 		return false, err
 	}
+	for _, r := range own {
+		// What was left out before is not brought later, in the wrong place.
+		if p, err := decodeTranscript(r); err == nil && p.Gone && !p.Carried && r.At.After(known) {
+			known = r.At
+		}
+	}
+	records, err := c.transcript.missing(kept, known)
+	if err != nil {
+		return false, err
+	}
+	used, limit, err := c.journal.Room(ctx)
+	if err != nil {
+		return false, err
+	}
+	fit := newestThatFit(records, int64(hostRoomCarried*float64(limit))-used)
+	gone, records = gone || len(fit) < len(records), fit
 	pictures, err := picturesSent(ctx, c.journal, from)
 	if err != nil {
 		return false, err
