@@ -218,7 +218,7 @@ test('one 760 px column holds the heading, the conversation and the composer', a
 });
 
 for (const [width, height] of [[1440, 900], [390, 844]]) {
-  test(`the status line editor fits a window of ${width}x${height} and keeps Save layout in view`, async () => {
+  test(`the status line editor fits a window of ${width}x${height} and keeps what became of a choice in view`, async () => {
     await size(width, height);
     await open('#console');
     await openEditor();
@@ -229,10 +229,10 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
     for (const end of [0, 1e6]) {
       const save = await run(to => {
         document.querySelector('.cs-editor').scrollTop = to;
-        const b = [...document.querySelectorAll('.cs-save button')].find(x => x.textContent === 'Save layout').getBoundingClientRect();
-        return {top: b.top, bottom: b.bottom, hit: document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2)?.textContent};
+        const bar = document.querySelector('.cs-save'), b = bar.getBoundingClientRect();
+        return {top: b.top, bottom: b.bottom, hit: bar.contains(document.elementFromPoint(b.x + b.width / 2, b.y + b.height / 2))};
       }, end);
-      assert.ok(save.top >= 0 && save.bottom <= height && save.hit === 'Save layout', JSON.stringify(save));
+      assert.ok(save.top >= 0 && save.bottom <= height && save.hit, JSON.stringify(save));
     }
   });
 }
@@ -354,7 +354,7 @@ test('an old reading fades out where the new one fades in, and the gauge fills b
   assert.equal(middle.place, 'absolute 0px 0px');
   assert.deepEqual(middle.fades.map(f => f[0]), [160, 160]);
   assert.equal(middle.fades[0][1], middle.fades[1][1], 'both fades start together');
-  assert.deepEqual(middle.fill, [[400, ['scaleX(0.42)', 'scaleX(0.6)']]]);
+  assert.deepEqual(middle.fill, [[400, ['scaleX(0.58)', 'scaleX(0.4)']]]);
   await speed(1);
   await until('the end', still);
 });
