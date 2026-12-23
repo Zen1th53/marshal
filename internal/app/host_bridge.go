@@ -159,6 +159,28 @@ type bridgeRun struct {
 	done      chan struct{} // its stream has ended
 	over      atomic.Bool   // Marshal ends it
 	turnDone  bool
+
+	mu         sync.Mutex
+	generation uint64
+	turn       chattransport.TurnID // the running one
+	exited     bool
+}
+
+// sees keeps what is known about the process.
+func (r *bridgeRun) sees(o chattransport.Observation) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if o.Event == nil {
+		return
+	}
+	switch o.Event.Kind {
+	case chattransport.EventResult:
+		if o.Turn == r.turn {
+			r.turn = ""
+		}
+	case chattransport.EventExit:
+		r.turn, r.exited = "", true
+	}
 }
 
 func newBridgedDriver(l HostLaunch, b hostBridge, adapters ACPAdapters, direct chattransport.DriverFactory, o chattransport.DriverOptions) *bridgedDriver {
@@ -166,7 +188,13 @@ func newBridgedDriver(l HostLaunch, b hostBridge, adapters ACPAdapters, direct c
 		noDownload: hostEdition() == hostEditionGoverned, next: max(o.Generation, 1), out: make(chan chattransport.Observation, 64)}
 }
 
-func (d *bridgedDriver) name() string { return providerspec.Must(d.launch.Provider).Name }
+// name is that of the product, as the adapters' own lines have it.
+func (d *bridgedDriver) name() string {
+	if d.launch.Provider == "claude" {
+		return "Claude Code"
+	}
+	return providerspec.Must(d.launch.Provider).Name
+}
 
 func (d *bridgedDriver) Events() <-chan chattransport.Observation { return d.out }
 
@@ -194,6 +222,15 @@ func (d *bridgedDriver) Resume(ctx context.Context, ref chattransport.SessionRef
 			return err
 		}
 		d.end(run)
+		run.mu.Lock()
+		silent, turn := !run.exited, run.turn
+		run.exited = true
+		run.mu.Unlock()
+		if silent {
+			// A driver that is closed does not say that its process has ended.
+			d.out <- chattransport.Observation{Generation: run.generation, At: time.Now(), Turn: turn,
+				Event: &chattransport.Event{Kind: chattransport.EventExit, TurnID: string(turn)}}
+		}
 		return d.open(ctx, ref.ID)
 	})
 }
@@ -326,6 +363,7 @@ func (d *bridgedDriver) startAdapter(ctx context.Context, a *ACPAdapter, convert
 // start starts a new driver. What it says is held back until it has started: a
 // connection that was only tried leaves nothing in the conversation.
 func (d *bridgedDriver) start(ctx context.Context, run *bridgeRun, s chattransport.Session, afresh bool, lines []string) error {
+	run.generation = d.next
 	run.verdict, run.sync, run.done = make(chan bool), make(chan chan struct{}), make(chan struct{})
 	d.mu.Lock()
 	d.trying = run
@@ -447,6 +485,7 @@ func (r *bridgeRun) catchUp() {
 }
 
 func (d *bridgedDriver) pass(run *bridgeRun, o chattransport.Observation) {
+	run.sees(o)
 	d.out <- o
 	if a := run.adapter; a != nil && o.Event != nil {
 		switch {
@@ -516,8 +555,9 @@ func (d *bridgedDriver) record() (connection string, afresh bool) {
 	if d.host == nil {
 		return "", false
 	}
-	c := d.host.State().Conversation
-	return c.Connection, c.Afresh
+	d.host.mu.Lock()
+	defer d.host.mu.Unlock()
+	return d.host.conversation.Connection, d.host.conversation.Afresh
 }
 
 // choices are those of the launch, when the adapter has to be told them.
@@ -547,7 +587,23 @@ func (d *bridgedDriver) Send(ctx context.Context, turn chattransport.Turn, how c
 	if err != nil {
 		return err
 	}
-	return run.Send(ctx, turn, how)
+	if how.Steer != "" {
+		return run.Send(ctx, turn, how)
+	}
+	// Before the message goes out: its result can come before Send returns.
+	run.mu.Lock()
+	before := run.turn
+	if before == "" {
+		run.turn = chattransport.TurnID(turn.ID)
+	}
+	run.mu.Unlock()
+	err = run.Send(ctx, turn, how)
+	if before == "" && errors.Is(err, chattransport.ErrRefused) {
+		run.mu.Lock()
+		run.turn = ""
+		run.mu.Unlock()
+	}
+	return err
 }
 
 func (d *bridgedDriver) Interrupt(ctx context.Context, turn chattransport.TurnID) error {
