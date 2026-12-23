@@ -32,7 +32,7 @@ func TestClickSettingValues(t *testing.T) {
 
 func TestClickWorkerSettingsKeys(t *testing.T) {
 	st, w := marshalOwnWorkspace(t, "claude")
-	w.runtime.Marshal().WorkerModels = boardWorkerModels
+	fakeClaudeCLI(t)
 	w.screen, w.homeBoard = NewScreen(nil), true
 	w.refreshBoardSettings(t.Context())
 	mountPanelConsole(t, w, "owner")
@@ -125,6 +125,8 @@ func TestClickConversationRow(t *testing.T) {
 func TestClickComposerMenus(t *testing.T) {
 	options := control.Choices{Current: "first", Options: []control.Choice{{ID: "first"}, {ID: "second"}}}
 	w, h, _ := offeredComposer(t, control.SessionFacts{Provider: "claude", Model: options, Mode: options, Level: options})
+tchooseWorkModeForTest(t, w)
+tw.refreshBoardSettings(t.Context())
 	w.screen, w.homeBoard = NewScreen(nil), true
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	w.endOpening()
