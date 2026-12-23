@@ -102,10 +102,12 @@ provider's own earlier conversation.
 
 Marshal never runs commands as root. The rules it gives Claude Code,
 Antigravity and OpenCode deny `sudo`, `doas`, `sudoedit`, `su`, `pkexec` and
-`run0`, for the Marshal chat and for workers, and an approval on the Board cannot
-allow them. Codex workers run in
-Codex's own sandbox, which does not let a program switch to root. If you need
-such a command, run it yourself in your own terminal.
+`run0`, for the Marshal chat, for workers and for reviews, and an approval on the
+Board cannot allow them. Where Claude Code plans or reviews, it has no shell at all.
+Codex workers of the governed edition get the same rule. When Codex reports such a
+refused command, Activity says so. Codex workers of the default edition, and Codex
+reviews, run in Codex's own sandbox, which does not let a program switch to root.
+If you need such a command, run it yourself in your own terminal.
 
 When an agent asks before it runs a command, Marshal also finds these programs inside
 `if …; then …`, after a redirection, through `env`, `sh -c` or `xargs`, and in
@@ -209,6 +211,8 @@ that provider, beside the Marshal's. Marshal draws it, and no window of the
 provider opens. What you write there goes to that provider only; it is never an
 order to the Marshal.
 
+- In it, `/` lists the commands, `@` the project files, and `↑` brings back what you sent.
+- A conversation that you close in one window closes in the others too. A window with an unsent draft in it keeps it on the screen.
 - `Enter` sends, `Esc` stops the answer, `Ctrl+Y` sends a copy of the last answer to your terminal, `F11` returns to Marshal. The conversation goes on until you close it with `/end` or Marshal closes; the same command comes back to it.
 - `/end` closes the conversation. Its history stays in `/sessions`.
 - `/model`, `/effort` and `/mode` show and change what the conversation uses. `/help` lists the provider's own commands.
