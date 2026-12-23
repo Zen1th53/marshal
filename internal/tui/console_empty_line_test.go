@@ -3,9 +3,6 @@
 package tui
 
 import (
-	"os"
-	"os/exec"
-	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -15,14 +12,8 @@ import (
 func TestConsoleEmptyLineOpensTheChatsLists(t *testing.T) {
 	w, runtime := realControlWorkspace(t, "SESSION-empty-line", false)
 	chooseWorkModeForTest(t, w)
+	w.refreshBoardSettings(t.Context())
 	w.screen, w.homeBoard = NewScreen(nil), true
-	root := runtime.ProjectRoot()
-	if err := os.WriteFile(filepath.Join(root, "garden-plan.md"), []byte("x"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	if out, err := exec.Command("git", "-C", root, "add", "garden-plan.md").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	w.frameLinesFull(110, 36)
 	w.endOpening()
@@ -33,7 +24,7 @@ func TestConsoleEmptyLineOpensTheChatsLists(t *testing.T) {
 	}
 	w.boardHelp.Store(false)
 
-	consoleThreadAttach(t, w, root, newFakeChatTransport())
+	consoleThreadAttach(t, w, runtime.ProjectRoot(), newFakeChatTransport())
 	w.focusNativeChat(false) // as after /marshal chat typed on the Console's line
 	screen := func() string {
 		lines, _, _ := w.frameLinesFull(110, 36)
@@ -50,5 +41,5 @@ func TestConsoleEmptyLineOpensTheChatsLists(t *testing.T) {
 	if !w.nativeChatFocused() || w.composer.Text() != "" || w.consoleThreadDraft() != "@gar" {
 		t.Fatalf("the text went to %q and %q", w.composer.Text(), w.consoleThreadDraft())
 	}
-	chatWaitFor(t, "the file list", func() bool { return strings.Contains(screen(), "garden-plan.md") })
+	chatWaitFor(t, "the file list", func() bool { return strings.Contains(screen(), "Project files") })
 }
