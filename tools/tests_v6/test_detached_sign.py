@@ -1,8 +1,14 @@
 
+import importlib.util
+import os
 import tempfile
 import unittest
 from pathlib import Path
 import sys
+
+# CI installs the module, so there its absence stays an error.
+if importlib.util.find_spec("cryptography") is None and not os.environ.get("CI"):
+    raise unittest.SkipTest("the Python module cryptography is not installed")
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools"))

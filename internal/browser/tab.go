@@ -57,7 +57,7 @@ func tabBrowser(ctx context.Context, link string) string {
 	switch platform {
 	case "darwin":
 		id, app, _ := strings.Cut(ask(ctx, osaScript, "-l", "JavaScript", "-e", macDefaultBrowser), "\n")
-		if slices.Contains(macTabBrowsers, id) && filepath.IsAbs(app) {
+		if slices.Contains(macTabBrowsers, id) && filepath.IsAbs(app) && !pagesBlocked(app) {
 			return app
 		}
 	case "linux":
@@ -68,7 +68,10 @@ func tabBrowser(ctx context.Context, link string) string {
 		}
 		for _, path := range xdgSettings {
 			if _, err := os.Stat(path); err == nil {
-				return desktopBrowser(ask(ctx, path, "get", "default-web-browser"))
+				if browser := desktopBrowser(ask(ctx, path, "get", "default-web-browser")); !pagesBlocked(browser) {
+					return browser
+				}
+				return ""
 			}
 		}
 	}

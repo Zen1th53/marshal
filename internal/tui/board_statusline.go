@@ -80,9 +80,7 @@ func (w *Workspace) frameLines(cols, rows int) ([]string, int, int) {
 	if split.titles >= 0 {
 		strip := w.monitorDockStrip()
 		chat, at := w.chatTitle(strip, chatW)
-		if at >= 0 && at+len("[m]") <= chatW {
-			split.pick = at
-		}
+		split.pick = at
 		top[split.titles] = v.sideTitle(focused, chat, chatW) + rule + v.sideTitle(!focused, boardDockTitle, boardW)
 	}
 	w.dock.split.Store(split)
@@ -170,6 +168,16 @@ func (w *Workspace) chatTitle(strip dockStrip, width int) (string, int) {
 	title, at := dockStripTitle(strip, unicode, width, true)
 	if at >= 0 {
 		at += dockMarkerW
+	}
+	if dockMarkerW+VisibleLen(title) > width {
+		// The row is cut with an ellipsis. That must not fall on the button: it
+		// is painted whole or not at all.
+		title = strings.TrimRight(title, " ")
+		if button := strings.LastIndex(title, "[m]"); at >= 0 && button >= 0 && at+len("[m]") > width {
+			title, at = strings.TrimRight(title[:button], " "), -1
+		} else if at >= 0 && button >= 0 && dockMarkerW+VisibleLen(title) > width {
+			title = title[:button+len("[m]")]
+		}
 	}
 	return title, at
 }

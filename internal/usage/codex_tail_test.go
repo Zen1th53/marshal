@@ -294,3 +294,37 @@ func TestCodexLimitWatchReusesBuffer(t *testing.T) {
 		t.Fatalf("%d bytes allocated per unchanged read", per)
 	}
 }
+
+// A log rewritten in place to a larger size is not an append.
+func TestRolloutTailRewrittenLarger(t *testing.T) {
+	dir := t.TempDir()
+	path := place(t, dir, "2026/11/08", "rollout-a.jsonl", []byte(tailReport(18, now.Add(-time.Minute), "")), now.Add(-time.Minute))
+	var tails rolloutTails
+	sameRead(t, "first", &tails, dir)
+	text := tailModel("gpt-6.1-sol") + tailReport(40, now.Add(-2*time.Minute), "") + tailModel("gpt-6.2-sol")
+	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Chtimes(path, now, now); err != nil {
+		t.Fatal(err)
+	}
+	sameRead(t, "rewritten", &tails, dir)
+}
+
+func TestOldClaudeTurnRatesAreRemoved(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "cache")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	old, path := filepath.Join(dir, "claude-turn-rates.json"), filepath.Join(dir, "claude-rate-limits.json")
+	if err := os.WriteFile(old, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	recordClaudeRateLimitAt([]byte(`{"type":"rate_limit_event","rate_limit_info":{"unifiedWindows":{"five_hour":{"utilization":0.5,"resetsAt":1}}}}`), now, path)
+	if _, err := os.Stat(old); !os.IsNotExist(err) {
+		t.Fatalf("the old file is still there: %v", err)
+	}
+	if _, err := os.Stat(path); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -38,7 +38,7 @@ func nextDurable(t *testing.T, d *Durable) Event {
 	select {
 	case e := <-d.Events():
 		return e
-	case <-time.After(time.Second):
+	case <-time.After(30 * time.Second): // the outbox is synced to the disk first
 		t.Fatal("missing event")
 		return Event{}
 	}

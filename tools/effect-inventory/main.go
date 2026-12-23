@@ -40,6 +40,7 @@ func (s site) key() string {
 // record writes. Tests, test support and development tools are not shipped code.
 func discover(root string) ([]site, error) {
 	var sites []site
+	packages := map[string]rootNames{}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil {
 			return err
@@ -61,7 +62,15 @@ func discover(root string) ([]site, error) {
 		if !strings.HasSuffix(rel, ".go") || strings.HasSuffix(rel, "_test.go") {
 			return nil
 		}
-		found, err := scanFile(rel, path)
+		dir := filepath.Dir(path)
+		names, ok := packages[dir]
+		if !ok {
+			if names, err = packageRootNames(dir); err != nil {
+				return err
+			}
+			packages[dir] = names
+		}
+		found, err := scanFile(rel, path, names)
 		if err != nil {
 			return err
 		}
@@ -72,7 +81,80 @@ func discover(root string) ([]site, error) {
 	return sites, err
 }
 
-func scanFile(rel, path string) ([]site, error) {
+// rootNames are the struct fields of a package that hold an *os.Root, and its
+// functions and methods that return one. A write through any of them is a
+// filesystem effect like the os function of the same name. Names are enough:
+// the methods looked for exist on no other type of that name, and a wrong hit
+// is only one more row to review.
+type rootNames struct{ fields, functions map[string]bool }
+
+func packageRootNames(dir string) (rootNames, error) {
+	names := rootNames{map[string]bool{}, map[string]bool{}}
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return names, err
+	}
+	for _, entry := range entries {
+		if entry.IsDir() || !strings.HasSuffix(entry.Name(), ".go") || strings.HasSuffix(entry.Name(), "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, entry.Name()), nil, 0)
+		if err != nil {
+			return names, err
+		}
+		osName := importName(file, "os")
+		ast.Inspect(file, func(node ast.Node) bool {
+			switch node := node.(type) {
+			case *ast.StructType:
+				for _, field := range node.Fields.List {
+					if isRoot(field.Type, osName) {
+						for _, name := range field.Names {
+							names.fields[name.Name] = true
+						}
+					}
+				}
+			case *ast.FuncDecl:
+				if node.Type.Results != nil {
+					for _, result := range node.Type.Results.List {
+						if isRoot(result.Type, osName) {
+							names.functions[node.Name.Name] = true
+						}
+					}
+				}
+			}
+			return true
+		})
+	}
+	return names, nil
+}
+
+// importName is the name a file uses for an imported package, "" without it.
+func importName(file *ast.File, path string) string {
+	for _, imp := range file.Imports {
+		if value, err := strconv.Unquote(imp.Path.Value); err == nil && value == path {
+			if imp.Name != nil {
+				return imp.Name.Name
+			}
+			return filepath.Base(path)
+		}
+	}
+	return ""
+}
+
+func isRoot(expr ast.Expr, osName string) bool {
+	star, ok := expr.(*ast.StarExpr)
+	if !ok || osName == "" {
+		return false
+	}
+	selector, ok := star.X.(*ast.SelectorExpr)
+	if !ok || selector.Sel.Name != "Root" {
+		return false
+	}
+	pkg, ok := selector.X.(*ast.Ident)
+	return ok && pkg.Name == osName
+}
+
+func scanFile(rel, path string, roots rootNames) ([]site, error) {
 	fset := token.NewFileSet()
 	file, err := parser.ParseFile(fset, path, nil, 0)
 	if err != nil {
@@ -94,33 +176,63 @@ func scanFile(rel, path string) ([]site, error) {
 		imports[name] = value
 	}
 	var sites []site
-	scanBody := func(name string, body ast.Node) {
+	osName := importName(file, "os")
+	scanBody := func(name string, body ast.Node, signature *ast.FuncType) {
 		var formatted bytes.Buffer
 		_ = format.Node(&formatted, fset, body)
 		sourceHash := fmt.Sprintf("%x", sha256.Sum256(formatted.Bytes()))
-		// Track locally opened os.Root handles so rooted mutations are inventoried
-		// like their os package equivalents rather than disappearing at a method call.
+		// Track the os.Root handles a body opens, is given or gets from its
+		// package, so rooted mutations are inventoried like their os package
+		// equivalents rather than disappearing at a method call.
 		localImports := map[string]string{}
 		for name, path := range imports {
 			localImports[name] = path
 		}
+		given := func(signature *ast.FuncType) {
+			if signature == nil {
+				return
+			}
+			for _, field := range signature.Params.List {
+				if isRoot(field.Type, osName) {
+					for _, name := range field.Names {
+						localImports[name.Name] = "os"
+					}
+				}
+			}
+		}
+		given(signature)
 		ast.Inspect(body, func(node ast.Node) bool {
+			if literal, ok := node.(*ast.FuncLit); ok {
+				given(literal.Type)
+				return true
+			}
 			assignment, ok := node.(*ast.AssignStmt)
 			if !ok || len(assignment.Rhs) != 1 || len(assignment.Lhs) == 0 {
+				return true
+			}
+			handle, ok := assignment.Lhs[0].(*ast.Ident)
+			if !ok {
+				return true
+			}
+			if isRootField(assignment.Rhs[0], roots) {
+				localImports[handle.Name] = "os"
 				return true
 			}
 			call, ok := assignment.Rhs[0].(*ast.CallExpr)
 			if !ok {
 				return true
 			}
-			selector, ok := call.Fun.(*ast.SelectorExpr)
-			if !ok || selector.Sel.Name != "OpenRoot" {
-				return true
-			}
-			pkg, ok := selector.X.(*ast.Ident)
-			handle, handleOK := assignment.Lhs[0].(*ast.Ident)
-			if ok && handleOK && localImports[pkg.Name] == "os" {
-				localImports[handle.Name] = "os"
+			switch called := call.Fun.(type) {
+			case *ast.Ident:
+				if roots.functions[called.Name] {
+					localImports[handle.Name] = "os"
+				}
+			case *ast.SelectorExpr:
+				pkg, _ := called.X.(*ast.Ident)
+				opened := called.Sel.Name == "OpenRoot" && (isRootField(called.X, roots) || pkg != nil && localImports[pkg.Name] == "os")
+				if opened || roots.functions[called.Sel.Name] && (pkg == nil || imports[pkg.Name] == "") {
+					localImports[handle.Name] = "os"
+				}
 			}
 			return true
 		})
@@ -131,6 +243,12 @@ func scanFile(rel, path string) ([]site, error) {
 				return true
 			}
 			effect := classify(call, localImports, rel)
+			if selector, ok := call.Fun.(*ast.SelectorExpr); ok && effect == "" && isRootField(selector.X, roots) {
+				// Judge s.root.Rename(…) as os.Rename(…).
+				plain := *call
+				plain.Fun = &ast.SelectorExpr{X: ast.NewIdent("os"), Sel: selector.Sel}
+				effect = classify(&plain, map[string]string{"os": "os"}, rel)
+			}
 			if effect != "" {
 				ordinals[effect]++
 				sites = append(sites, site{rel, name, effect, sourceHash, ordinals[effect], supportReason(call, localImports, rel, name, body)})
@@ -150,7 +268,7 @@ func scanFile(rel, path string) ([]site, error) {
 				_ = format.Node(&b, fset, decl.Recv.List[0].Type)
 				name = b.String() + "." + name
 			}
-			scanBody(name, decl.Body)
+			scanBody(name, decl.Body, decl.Type)
 		case *ast.GenDecl:
 			for _, spec := range decl.Specs {
 				value, ok := spec.(*ast.ValueSpec)
@@ -161,12 +279,18 @@ func scanFile(rel, path string) ([]site, error) {
 				for _, name := range value.Names {
 					names = append(names, name.Name)
 				}
-				scanBody("var:"+strings.Join(names, "+"), value)
+				scanBody("var:"+strings.Join(names, "+"), value, nil)
 			}
 		}
 	}
 
 	return sites, nil
+}
+
+// isRootField reports an expression such as s.root whose field holds an *os.Root.
+func isRootField(expr ast.Expr, roots rootNames) bool {
+	selector, ok := expr.(*ast.SelectorExpr)
+	return ok && roots.fields[selector.Sel.Name]
 }
 
 // Unknown flags can include O_CREAT or write access.
@@ -285,7 +409,7 @@ func classify(call *ast.CallExpr, imports map[string]string, file string) string
 	switch name {
 	case "ApplyLegacyMemoryMigration", "InitializeAndApplyLegacyMemoryMigration", "RollbackLegacyMemoryMigration", "recordProviderTransportConsumed", "SaveManualPlanNotes":
 		return "record-write-wrapper"
-	case "Launch":
+	case "Launch", "LaunchHeld":
 		return "agent-launch"
 	case "DraftManualPlan", "DraftManualTasks", "ManualArchitecture":
 		return "program-wrapper"

@@ -84,3 +84,35 @@ func TestHealthyProjectWithoutEgressEnforcementStillOpensWorkspace(t *testing.T)
 		}
 	}
 }
+
+func TestDarwinSeatbeltNeverGrantsWorkerIsolation(t *testing.T) {
+	const root = "/work/project"
+	for _, available := range []bool{false, true} {
+		env := healthyEnv(root) // Even stale Linux successes must not grant capabilities.
+		env.Darwin, env.SeatbeltAvailable = true, available
+		a := startup.Assess(context.Background(), healthyProject(root), env)
+		if !a.ControlCenterOpens() || a.ExecutionPermitted() || a.Has(startup.CapProjectExecution) ||
+			a.Has(startup.CapProviderExecution) || a.Has(startup.CapNetworkEgress) {
+			t.Fatalf("Seatbelt=%t: phase=%s capabilities=%v", available, a.Phase, a.Capabilities)
+		}
+		probe, ok := a.Check("env.seatbelt")
+		if !ok || !probe.Required || (probe.Status == startup.StatusReady) != available || probe.Blocking() == available {
+			t.Fatalf("Seatbelt=%t: %+v", available, probe)
+		}
+		worker, _ := a.Check("env.sandbox")
+		network, _ := a.Check("env.network")
+		if !worker.Blocking() || worker.Status != startup.StatusMissing || network.Status != startup.StatusMissing {
+			t.Fatalf("worker=%+v network=%+v", worker, network)
+		}
+	}
+}
+
+func TestLinuxMissingBubblewrapCannotUseSeatbelt(t *testing.T) {
+	const root = "/work/project"
+	env := startup.Environment{WorkingDir: root, SeatbeltAvailable: true}
+	a := startup.Assess(context.Background(), healthyProject(root), env)
+	if _, ok := a.Check("env.seatbelt"); ok || a.ExecutionPermitted() || a.Has(startup.CapProjectExecution) ||
+		a.Has(startup.CapProviderExecution) || a.Has(startup.CapNetworkEgress) {
+		t.Fatalf("missing Linux isolation: %+v", a)
+	}
+}

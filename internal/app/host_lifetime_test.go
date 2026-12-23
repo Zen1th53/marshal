@@ -323,6 +323,16 @@ func TestHostKnowsWhatKeepsIt(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	free := func(when string) {
+		t.Helper()
+		why := h.StaysFor(t.Context())
+		for deadline := time.Now().Add(30 * time.Second); len(why) != 0; why = h.StaysFor(t.Context()) {
+			if time.Now().After(deadline) {
+				t.Fatalf("%s the host stays for %q", when, why)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
 	for _, test := range []struct {
 		name  string
 		start func() (over func())
@@ -408,9 +418,9 @@ func TestHostKnowsWhatKeepsIt(t *testing.T) {
 			return func() { b.err = nil }
 		}, []int{board}},
 	} {
-		if why := h.StaysFor(t.Context()); len(why) != 0 {
-			t.Fatalf("before %s the host stays for %q", test.name, why)
-		}
+		// The start of the chat, and what the case before left, can still be on
+		// their way.
+		free("before " + test.name)
 		over := test.start()
 		why := h.StaysFor(t.Context())
 		if len(why) != len(test.want) {
@@ -423,9 +433,7 @@ func TestHostKnowsWhatKeepsIt(t *testing.T) {
 		}
 		over()
 	}
-	if why := h.StaysFor(t.Context()); len(why) != 0 {
-		t.Fatalf("at the end the host stays for %q", why)
-	}
+	free("at the end")
 	if !h.pass(hostIdleExit + 2*hostLifetimeEvery) {
 		t.Fatal("the host does not end")
 	}

@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/events"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
@@ -111,6 +112,60 @@ func TestFlowActivityFromRunEvents(t *testing.T) {
 	got := flowActivity(flowWith(run, evs, nil))
 	if len(got) != 2 || got[0].Kind != "merge" || got[0].Text != "T01 merged" || got[1].Kind != "plan" || !strings.HasPrefix(got[1].Text, "plan approved") {
 		t.Fatalf("activity = %+v", got)
+	}
+}
+
+// A line of the run says which event it is, and which task and branch it is
+// about; a note of the Board says none of it.
+func TestFlowActivityNamesItsTask(t *testing.T) {
+	run := flowRun(marshal.Dispatching, 2, 1, 1)
+	run.Tasks[0].Branch = "marshal/r1/t01"
+	in := flowWith(run, []events.Event{
+		{Sequence: 1, RunID: "R-1", Type: events.EventTypeMarshalPlanApproved, At: flowNow.Add(-time.Hour)},
+		{Sequence: 2, RunID: "R-1", TaskID: run.Tasks[0].PlanTaskID, Type: events.EventTypeMarshalTaskMerged, At: flowNow.Add(-time.Minute)},
+	}, nil)
+	in.notes = []foldedNote{{Text: "a note", First: flowNow, Last: flowNow, Count: 1}}
+	got := flowActivity(in)
+	if len(got) != 3 {
+		t.Fatalf("activity = %+v", got)
+	}
+	for i, want := range []console.PanelFields{{}, {ID: "e2", Task: run.Tasks[0].PlanTaskID, Branch: "marshal/r1/t01"}, {ID: "e1"}} {
+		if f := consoleEventFields(got[i]); f != want {
+			t.Errorf("%q: %+v, want %+v", got[i].Text, f, want)
+		}
+	}
+}
+
+// The status line says that no place is free when the most workers that can
+// run now do run, so a provider's own limit counts.
+func TestWorkerPlacesFollowTheProvidersOfTheOpenTasks(t *testing.T) {
+	tasks := func(workers ...string) (rows []boardmodel.TaskRow) {
+		for _, w := range workers {
+			rows = append(rows, boardmodel.TaskRow{ID: "T", Worker: w, State: boardmodel.TaskWorking})
+		}
+		return rows
+	}
+	in := flowIn{limits: map[string]int{"claude": 4, "codex": 2, "agy": 0}, globalCap: 5}
+	for _, tc := range []struct {
+		tasks []boardmodel.TaskRow
+		want  int
+	}{
+		{tasks("claude", "claude"), 4},
+		{tasks("claude", "codex"), 5},
+		{tasks("codex"), 2},
+		{append(tasks("codex"), boardmodel.TaskRow{ID: "D", Worker: "claude", State: boardmodel.TaskMerged}), 2},
+		{tasks("codex", ""), 5},
+		{tasks("codex", "agy"), 5},
+		{nil, 5},
+	} {
+		in.v.board.Tasks = tc.tasks
+		if got := workerPlaces(in); got != tc.want {
+			t.Errorf("%+v: %d, want %d", tc.tasks, got, tc.want)
+		}
+	}
+	in.v.board.Tasks, in.v.board.Lanes = tasks("codex"), []boardmodel.Lane{{Provider: "claude"}}
+	if got := workerPlaces(in); got != 5 {
+		t.Errorf("a worker of another provider still runs: %d", got)
 	}
 }
 
@@ -358,7 +413,7 @@ func TestFlowLanesStaleness(t *testing.T) {
 	if got.Limits != "limit claude 4 · total 12" {
 		t.Fatalf("limits = %q", got.Limits)
 	}
-	if got.Max != 12 {
+	if got.Max != 4 { // both lanes are Claude's, and Claude takes four
 		t.Fatalf("most workers at once = %d", got.Max)
 	}
 	if s := limitsText(map[string]int{"claude": 2, "agy": 4}, 12, nil); s != "limit agy 4 · claude 2 · total 12" {

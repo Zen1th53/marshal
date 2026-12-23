@@ -202,7 +202,7 @@ func TestClickOnMOpensTheMarshalPicker(t *testing.T) {
 // only what is really painted.
 func TestSplitFrameFitsSmallWindows(t *testing.T) {
 	for _, size := range [][2]int{
-		{101, 24}, {100, 24}, {80, 24}, {60, 20}, {44, 12}, {20, 10}, {5, 10}, {3, 5}, {2, 5}, {1, 5}, // narrow
+		{101, 24}, {100, 24}, {80, 24}, {60, 20}, {44, 12}, {40, 12}, {38, 12}, {36, 12}, {20, 10}, {5, 10}, {3, 5}, {2, 5}, {1, 5}, // narrow
 		{140, 6}, {140, 5}, {140, 4}, {140, 3}, {140, 2}, {140, 1}, {40, 3}, {3, 1}, {1, 1}, // low
 	} {
 		for _, focused := range []bool{false, true} {

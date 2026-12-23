@@ -70,8 +70,8 @@ func (m *Manager) registrations(ctx context.Context, repository string) ([]regis
 }
 
 // create makes the task's worktree at an absent target. A branch that is
-// already there is attached only while it points exactly at the base commit
-// and no other worktree has it.
+// already there is used only while no other worktree has it and it holds no
+// commit of its own: one left behind an older base is moved to the base.
 //
 // Git makes the branch, the registration and the files one after the other,
 // and cut off in between it leaves a part that blocks the task for good. A
@@ -104,10 +104,13 @@ func (m *Manager) create(ctx context.Context, repository, target string, request
 		if err != nil {
 			return err
 		}
-		if head != request.BaseCommit {
-			return fmt.Errorf("%w: branch %s already exists without its task worktree and is not at the task's base commit", model.ErrConflict, request.Branch)
+		if head == request.BaseCommit {
+			args = append(args, target, request.Branch)
+		} else if _, err := m.git(ctx, repository, "merge-base", "--is-ancestor", head, request.BaseCommit); err == nil {
+			args = append(args, "-B", request.Branch, target, request.BaseCommit)
+		} else {
+			return fmt.Errorf("%w: branch %s already exists without its task worktree and holds commits that are not in the task's base commit; rename or merge that branch, then try again", model.ErrConflict, request.Branch)
 		}
-		args = append(args, target, request.Branch)
 	} else {
 		args = append(args, "-b", request.Branch, target, request.BaseCommit)
 	}

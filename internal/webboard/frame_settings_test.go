@@ -68,3 +68,40 @@ func TestFrameSettingsCachedByRevision(t *testing.T) {
 		})
 	}
 }
+
+// A frame that did not wait for a slow settings read is built again as soon as
+// the read ends, once, and the pages are told.
+func TestLateSettingsRenewTheFrame(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(context.Background())
+		defer cancel()
+		revision, slow := int64(1), make(chan struct{})
+		config := &SettingsConfig{Source: func() SettingsState {
+			if revision > 1 {
+				<-slow
+			}
+			return SettingsState{ProjectID: "project", Fence: "fence", Capabilities: []SettingCapability{{Op: "settings/set", Target: Target{"setting", "rework-limit"}, Revision: revision}}}
+		}}
+		page := make(chan struct{}, 1)
+		s := &Server{ctx: ctx, cancel: cancel, token: "bearer", subs: map[chan struct{}]struct{}{page: {}}}
+		s.settingsRead = &frameSettingsRead{config: config}
+		saved := uint64(1)
+		shown := func() int64 { return s.frameSettings(&saved).Capabilities[0].Revision }
+		if shown() != 1 || s.renewed != 0 {
+			t.Fatal("the first frame")
+		}
+		revision, saved = 2, 2
+		if shown() != 1 {
+			t.Fatal("the frame waited for a slow store")
+		}
+		s.lastBuilt = time.Now()
+		close(slow)
+		synctest.Wait()
+		if s.renewed != 1 || !s.lastBuilt.IsZero() || len(page) != 1 {
+			t.Fatalf("renewed %d times, page told %d times", s.renewed, len(page))
+		}
+		if shown() != 2 || s.renewed != 1 {
+			t.Fatalf("the next frame is not the new one, renewed %d times", s.renewed)
+		}
+	})
+}

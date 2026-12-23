@@ -15,6 +15,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/buildversion"
@@ -397,6 +398,26 @@ func (s *HostSessions) StartAgain(c HostConversation) (HostSessionStart, error) 
 	return s.Prepare(ctx, l)
 }
 
+// signInKnownWithin is how long a recovery waits for the first sign-in check.
+const signInKnownWithin = 20 * time.Second
+
+// StartAfterCrash is StartAgain for a conversation that nobody asked for. It
+// refuses while the provider is signed out, so that this counts as no attempt.
+func (s *HostSessions) StartAfterCrash(ctx context.Context, c HostConversation) (HostSessionStart, error) {
+	check := s.runtime.ProviderCheckSnapshot(c.Provider)
+	for until := time.Now().Add(signInKnownWithin); s.runtime.ProviderChecksRun() && check.CheckedAt.IsZero() && time.Now().Before(until); check = s.runtime.ProviderCheckSnapshot(c.Provider) {
+		select {
+		case <-ctx.Done():
+			return HostSessionStart{}, ctx.Err()
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
+	if check.Auth.Status == AuthStatusNotSignedIn {
+		return HostSessionStart{}, fmt.Errorf("%w: %s is signed out; sign in and open the conversation again", model.ErrUnavailable, providerspec.Must(c.Provider).Name)
+	}
+	return s.StartAgain(c)
+}
+
 // again is the same launch, unless something in it was not recorded.
 func (as hostLaunchedAs) again(c HostConversation) (HostLaunch, bool) {
 	return HostLaunch{ID: c.ID, Role: as.Role, Provider: c.Provider, ProviderSession: c.ProviderSession, Binary: as.Binary, Model: as.Model, Folders: as.Folders, Folder: as.Folder, RunID: as.RunID, TaskID: as.TaskID, Settings: as.Settings},
@@ -478,9 +499,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 		// Rules that go into the environment must not replace all of it.
 		l.Env = NativeChatProcessEnv(nil)
 	}
-	if service := s.runtime.Marshal(); service != nil {
-		l.note = service.RecordActivity
-	}
+	l.note = s.tell
 	if l.Folder != "" {
 		if info, err := os.Stat(l.Folder); err != nil || !info.IsDir() || l.Role != HostRoleSession {
 			return HostSessionStart{}, &HostRefusal{Reason: "The folder this conversation worked in is gone, so it cannot go on."}
@@ -562,7 +581,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			if err != nil {
 				return nil, err
 			}
-			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, files: files, saved: choices, launch: launchChoices(l), started: launchNames(l),
+			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, tell: s.tell, files: files, saved: choices, launch: launchChoices(l), started: launchNames(l),
 				restartLevel: l.restartLevel,
 				session:      func() *HostSession { c, _ := s.Session(id); return c }}), nil
 		}}, nil

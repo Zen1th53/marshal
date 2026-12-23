@@ -5,10 +5,12 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestWorkerSocketRegistration(t *testing.T) {
-	t.Setenv("HOME", t.TempDir())
+	t.Setenv("HOME", tmuxshim.SocketDir(t))
 	credential, err := CredentialPath()
 	if err != nil {
 		t.Fatal(err)
@@ -26,7 +28,7 @@ func TestWorkerSocketRegistration(t *testing.T) {
 		revoke()
 		t.Fatal("operator endpoint registered")
 	}
-	path := filepath.Join(t.TempDir(), "worker.sock")
+	path := filepath.Join(tmuxshim.SocketDir(t), "worker.sock")
 	listener2, err := net.Listen("unix", path)
 	if err != nil {
 		t.Fatal(err)

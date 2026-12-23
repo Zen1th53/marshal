@@ -96,7 +96,7 @@ test('wire frame uses each source, folded counts, and only observed metadata', a
   assert.deepEqual(v.all('cl-origin').map(n => n.textContent), ['tool', 'worker', 'run', 'event']);
   assert.equal(v.all('cl-branch').length, 0);
   assert.equal(v.all('time').at(-1).textContent, '12:01:00');
-  assert.equal(v.all('cl-warn').length, 1);
+  assert.equal(v.all('cl-warn').length, 2);
   v.all('cl-toggle')[3].press();
   assert.match(v.one('pre').textContent, /first +2026/);
   assert.doesNotMatch(v.host.textContent, /sample-value|person@|0001-/);
@@ -137,6 +137,30 @@ test('group consecutive lines only, search fields and combine minimum level with
   query.value = 'missing';
   query.fire('input');
   assert.equal(v.one('cl-empty').textContent, 'No lines match.');
+});
+
+test('every source has a level, and an event keeps its own identity, task and branch', async () => {
+  const event = { id: 'e1', at: at(9), kind: 'note', text: 'first words', tone: 'info', task: 'T1', branch: 'topic' };
+  const attempt = outcome => ({ started: at(0), finished: at(1), stage: 'build', outcome });
+  const f = {
+    activity: [event],
+    lanes: { items: ['live', 'quiet', 'stale', 'unverifiable', 'exited'].map((state, i) => ({ name: 'w' + i, signal: { at: at(2), state } })) },
+    steps: { items: [{ at: at(3), kind: 'read', text: 'read plan' }] },
+    tasks: [{ id: 'T1', manualAttempts: ['done', 'failed', 'interrupted', 'review returned'].map(attempt) }]
+  };
+  const { logRows } = await moduleReady;
+  const got = source => logRows(f).filter(r => r.source === source).map(r => r.level);
+  assert.deepEqual(got('run'), ['info', 'error', 'warn', 'warn']);
+  assert.deepEqual(got('worker'), ['info', 'warn', 'error', 'warn', 'info']);
+  assert.deepEqual(got('tool'), ['info']);
+  const tones = ['bad', 'warn', 'info', 'ok', 'muted', ''].map(tone => ({ at: at(1), text: 'a', tone })).reverse();
+  assert.deepEqual(logRows({ activity: tones }).map(r => r.level), ['error', 'warn', 'info', 'info', 'info', 'info']);
+  const v = await mount(f);
+  assert.match(v.all('cl-branch').at(-1).textContent, /topic/);
+  v.all('cl-toggle').at(-1).press();
+  v.update({ ...f, activity: [{ ...event, text: 'other words' }] });
+  assert.equal(messages(v).at(-1), 'other words');
+  assert.equal(v.all('pre').length, 1, 'the open line stays open');
 });
 
 test('pause freezes rows, resume follows latest snapshot and destroy rejects late frames', async () => {

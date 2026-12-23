@@ -182,7 +182,10 @@ func TestAntigravityConfigurationSealRefusesForeignAndChangedSources(t *testing.
 // output. Governed workers run commands inside MARSHAL's own confinement.
 func TestAntigravityGovernedSettingsAllowCommandsAndMCP(t *testing.T) {
 	t.Setenv("MARSHAL_MCP_BINARY", "/bin/true")
-	root := t.TempDir()
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	if err := os.Mkdir(filepath.Join(root, ".agents"), 0700); err != nil {
 		t.Fatal(err)
 	}
@@ -190,7 +193,7 @@ func TestAntigravityGovernedSettingsAllowCommandsAndMCP(t *testing.T) {
 	if e != nil {
 		t.Fatal(e)
 	}
-	_, _, cleanup, e := sessionmcp.Configure(ctx, "agy", []string{"--print", "work"}, nil)
+	_, _, cleanup, e := sessionmcp.ConfigureBoundAntigravity(ctx, []string{"--print", "work"}, "TASK-commands", root, []string{"command(sudo)"})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -213,6 +216,7 @@ func TestAntigravityGovernedSettingsAllowCommandsAndMCP(t *testing.T) {
 		ToolPermission string `json:"toolPermission"`
 		Permissions    struct {
 			Allow []string `json:"allow"`
+			Deny  []string `json:"deny"`
 		} `json:"permissions"`
 	}
 	if json.Unmarshal(raw, &settings) != nil || settings.ToolPermission != "proceed-in-sandbox" {
@@ -221,6 +225,9 @@ func TestAntigravityGovernedSettingsAllowCommandsAndMCP(t *testing.T) {
 	allowed := strings.Join(settings.Permissions.Allow, " ")
 	if !strings.Contains(allowed, "mcp(marshal/*)") || !strings.Contains(allowed, "command(*)") {
 		t.Fatalf("governed settings do not allow the bound MCP and commands: %s", raw)
+	}
+	if len(settings.Permissions.Deny) != 1 || settings.Permissions.Deny[0] != "command(sudo)" {
+		t.Fatalf("governed settings lost the rules against root commands: %s", raw)
 	}
 	if !request.WorkerMCPMask.ValidEnvelope(request) {
 		t.Fatal("the sealed mount envelope refuses the generated settings")

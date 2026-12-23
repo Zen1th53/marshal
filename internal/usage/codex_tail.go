@@ -23,6 +23,8 @@ type rolloutTail struct {
 	// tail, which the next read skips through its newline.
 	off     int64
 	midLine bool
+	// mark is what stood right before off. An append leaves it as it is.
+	mark    []byte
 	entries []rolloutEntry // oldest first
 	// model is the newest turn_context line's model ("" when that line
 	// names none), at modelStart; hasModel is false when the tail has none.
@@ -69,6 +71,13 @@ func (t *rolloutTail) update(path string, buf *[]byte) error {
 		size == t.size && !info.ModTime().Equal(t.mod) || t.off < floor {
 		*t = rolloutTail{off: floor, midLine: floor > 0}
 	}
+	if n := int64(len(t.mark)); n > 0 {
+		now := make([]byte, n)
+		if _, err := f.ReadAt(now, t.off-n); err != nil || !bytes.Equal(now, t.mark) {
+			// Rewritten in place, not appended to.
+			*t = rolloutTail{off: floor, midLine: floor > 0}
+		}
+	}
 	from := t.off
 	n := int(size - from)
 	if cap(*buf) < n {
@@ -108,6 +117,9 @@ func (t *rolloutTail) update(path string, buf *[]byte) error {
 		pos += i + 1
 	}
 	t.off = from + int64(pos)
+	if seen := data[:pos]; len(seen) > 0 {
+		t.mark = slices.Clone(seen[max(0, len(seen)-64):])
+	}
 	t.info, t.size, t.mod = info, size, info.ModTime()
 	// Lines that slid out of the tail no longer count.
 	if floor = max(0, size-tailBytes); floor > 0 {

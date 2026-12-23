@@ -160,9 +160,6 @@ func (w *Workspace) openWanted(ctx context.Context, provider string, want handOp
 		}
 		want.folders[i] = full
 	}
-	if want.copy && (resume != "" || last) && provider == "claude" {
-		return "", errors.New("Nothing was opened: Claude Code does not offer a copy of a conversation here. /claude resume goes on with it")
-	}
 	switch {
 	case resume != "":
 		auth := (&CommandHandler{ws: w}).sessionAuthority()

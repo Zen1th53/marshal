@@ -190,7 +190,7 @@ func TestCodexHomeSwitchRequiresPaidPlanForWorkerModel(t *testing.T) {
 	spent := codexHomeQuota(jobs[0].Label, 0, now)
 	spent.Plan = "Plus"
 	service.publishQuota(0, jobs[0], spent, now)
-	if service.SwitchCodexHomeForModel(model, now) || len(set) != 0 || service.CodexHomeLabel() != jobs[0].Label {
+	if service.AskCodexSwitchForModel(model, now) || len(set) != 0 || service.CodexHomeLabel() != jobs[0].Label {
 		t.Fatal("switched to the Free account for a configured model")
 	}
 	if card, ok := service.CodexSwitchCard(); ok {

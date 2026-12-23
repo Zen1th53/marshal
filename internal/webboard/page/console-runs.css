@@ -85,6 +85,7 @@
 .console-runs .cr-detail { padding: 0 10px 14px; font-size: 14px; }
 .console-runs .cr-fact { display: grid; grid-template-columns: 25% minmax(0, 1fr); gap: 8px; padding: 3px 0; }
 .console-runs .cr-label, .console-runs .cr-status { color: var(--cr-muted); }
+.console-runs .cr-old { color: var(--cr-text); }
 .console-runs .cr-status:not(:empty) { padding: 8px 18px; font-size: 13px; }
 .console-runs .cr-lines { margin: 4px 0 8px; padding-left: 18px; white-space: pre-wrap; }
 .console-runs .cr-result, .console-runs .cr-foot { border-top: 1px solid var(--cr-line); margin-top: 6px; }
