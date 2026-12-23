@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/console.md",
-      "sha256": "b79aa930259ce4189dff167627350a2f8708b6f66078f47cca48d2753d52dcb2",
-      "bytes": 20215
+      "sha256": "e51c5306349008b50408d3fff7baae7ad8bd3e436eaad12868afb860b846787d",
+      "bytes": 20292
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -3336,13 +3336,13 @@
     },
     {
       "path": "internal/app/host_session_cases_test.go",
-      "sha256": "83bdce39d8e09d1793349a79b0ca1ef34c34da74767320b0aca47de846cc87e3",
-      "bytes": 23500
+      "sha256": "0a2ebd76d3fc8e3b46de6359e42b147f84f1317277df6c4e0e656052617ba193",
+      "bytes": 23659
     },
     {
       "path": "internal/app/host_session_control.go",
-      "sha256": "95d6ce4018e630efcf85a87236d6694023cd5c5527cc6c913c462ffc8e6cb7fc",
-      "bytes": 37522
+      "sha256": "8bcc13993afed34768a794ac24ba10b7246493c9ca1c97a19ef5a322d0275565",
+      "bytes": 37571
     },
     {
       "path": "internal/app/host_session_control_test.go",
@@ -3361,13 +3361,13 @@
     },
     {
       "path": "internal/app/host_session_facts.go",
-      "sha256": "bd3546e904459b7677593600b7a0baf9ba85a425697145a2cea0df78110be5f4",
-      "bytes": 8659
+      "sha256": "a6113d9e271dfe9fb1168130184034faf0b4c4f3275d51a0e138452c92966ccd",
+      "bytes": 9930
     },
     {
       "path": "internal/app/host_session_facts_test.go",
-      "sha256": "98844f0eec1efde2e7326c1f80a314742237235cd52ed05c51ea6161581ccaa3",
-      "bytes": 3009
+      "sha256": "3ed9d7f44c0cb146b8a1f2cc3200e024fcf369962bd5236e4522029934726913",
+      "bytes": 3954
     },
     {
       "path": "internal/app/host_session_feed.go",
@@ -3381,8 +3381,8 @@
     },
     {
       "path": "internal/app/host_session_history.go",
-      "sha256": "41e9f77f10e22cb17d73cb50a2d735783fa896e7cd908e26f545afd3eeae1388",
-      "bytes": 21691
+      "sha256": "5eaa452ab2d457722ae07a1967b43e2b0d2627c3bd2664ab1abce26563e4f2da",
+      "bytes": 21770
     },
     {
       "path": "internal/app/host_session_history_test.go",
@@ -3461,8 +3461,8 @@
     },
     {
       "path": "internal/app/host_session_transcript.go",
-      "sha256": "f19e97595ceb4193d4f12695ef4df0affc3b57cdc6c8d05e40c4c94e185dfb6b",
-      "bytes": 29568
+      "sha256": "9922d3cb41a87c30c600c44a6fe8f269085c223cbef950e6c29e16ac942885e2",
+      "bytes": 30136
     },
     {
       "path": "internal/app/host_session_transcript_test.go",
@@ -5091,8 +5091,8 @@
     },
     {
       "path": "internal/app/marshal_role_model.go",
-      "sha256": "3d23d31dccb6dc231caac936308ba2778537fc0e04ffe3210d1710c0aa122d93",
-      "bytes": 15317
+      "sha256": "d5a2e94afd553974fd1563af7d1d736aa2f652b57d93b1e27cc06c62732b7824",
+      "bytes": 16461
     },
     {
       "path": "internal/app/marshal_role_recheck.go",
@@ -9186,8 +9186,8 @@
     },
     {
       "path": "internal/chattransport/session_driver.go",
-      "sha256": "bbe4c474436a55aaf55c6cef0d3b8b18d97c8cbedae7c0e769d30cfdabf02ce6",
-      "bytes": 10164
+      "sha256": "64986396006f5a29f2fe8972140f4d68909ec3105a4210a884d4d186c7a0bf48",
+      "bytes": 10316
     },
     {
       "path": "internal/chattransport/session_driver_test.go",
@@ -19831,8 +19831,8 @@
     },
     {
       "path": "internal/tui/console_chat_speed.go",
-      "sha256": "c2372918cc3ae77c7ae63b05dcd77176c529badf93258f9c284c605e0ca996db",
-      "bytes": 2541
+      "sha256": "b4fd7680103e43156a68de777291ae0ac8403d1fbbc34e73201e95156da9ddf8",
+      "bytes": 2647
     },
     {
       "path": "internal/tui/console_chat_speed_edges_test.go",
@@ -20001,13 +20001,13 @@
     },
     {
       "path": "internal/tui/console_state_cards.go",
-      "sha256": "ea296f7fc4e868e15cbfd070db854f1df2e8fdbcd213b9ed8bc4bcd5f68600cd",
-      "bytes": 11330
+      "sha256": "757153b9bb6fbe6cae85c074c438a1735cd1d4552149c3ee365cc9d8b939cae4",
+      "bytes": 11567
     },
     {
       "path": "internal/tui/console_state_cards_test.go",
-      "sha256": "2cc3fdfc1c81f74feb6e2cc9d9b44dfbca6c6754cb465c2cef5a6f818415fed5",
-      "bytes": 2912
+      "sha256": "9421a613aaef9a92bebc09a3b6fd2d9494a1ed18bd3dbbc23adb74a8534670ad",
+      "bytes": 2917
     },
     {
       "path": "internal/tui/console_status.go",
@@ -21326,8 +21326,8 @@
     },
     {
       "path": "internal/tui/marshal_own_model.go",
-      "sha256": "681e5f79b7ed674206361edf71a4bd566b73f850cbede1727189c65777038e58",
-      "bytes": 29690
+      "sha256": "f207329216a9845d43c6d60110da692918db6765e6fa8f75ee0b083321a32358",
+      "bytes": 29920
     },
     {
       "path": "internal/tui/marshal_own_model_rework_test.go",
