@@ -31,7 +31,7 @@ func TestStatusIsPlainAndMatchesBoard(t *testing.T) {
 
 	board := boardmodel.Board{Run: boardmodel.RunHead{
 		Title: "Add login", State: marshal.Dispatching, Done: 1, Total: 3, Running: 2,
-	}, Tasks: []boardmodel.Task{{State: boardmodel.TaskWorking}, {State: boardmodel.TaskWorking}}}
+	}, Tasks: []boardmodel.TaskRow{{State: boardmodel.TaskWorking}, {State: boardmodel.TaskWorking}}}
 	ws.setMarshalPanel(&MarshalPanel{RunID: "run-status", Board: board})
 	out, err = ws.ExecuteCommand(ctx, "/status")
 	if err != nil {
