@@ -3386,8 +3386,8 @@
     },
     {
       "path": "internal/app/host_session_history_test.go",
-      "sha256": "b337d49308bc972b2b24ccefc339011feca1c5b3e99d9a75c612f9ba1ba5dd34",
-      "bytes": 5292
+      "sha256": "77ed730a538995fc6370168d47af386b422fcfe50cc7428786fab9e1145fcc63",
+      "bytes": 5373
     },
     {
       "path": "internal/app/host_session_list_test.go",
@@ -18321,8 +18321,8 @@
     },
     {
       "path": "internal/tui/board_attention_test.go",
-      "sha256": "afc05ffc65ed80be69640151e4d0c4d233aceed57e6ce2eaa6887b82fff37b0a",
-      "bytes": 10341
+      "sha256": "5c19b8aa97334f88b1a545fa8bba6da70a6a1920ce81ed29c55e02236748ca8b",
+      "bytes": 10326
     },
     {
       "path": "internal/tui/board_bench_test.go",
