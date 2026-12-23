@@ -10,19 +10,23 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
-// The Board's mouse is navigation and the way into a confirmation, never a
-// decision: a click selects, focuses, inspects or opens a view, and a click
-// on an inbox action opens the same confirmation its key opens. Only the
-// confirmation's own keys decide.
+// The Board's mouse is navigation and the way into a confirmation: a click
+// selects, focuses, inspects or opens a view, and a click on an inbox action
+// opens the same confirmation its key opens. A card of the Console takes its
+// answer by one click, as the card on the Web does.
 
 // boardHitKind is what a click on a region reaches.
 type boardHitKind string
 
 const (
-	hitTask  boardHitKind = "task"  // a task row: select, then inspect
-	hitLane  boardHitKind = "lane"  // a lane row or chip: focus, then show
-	hitChip  boardHitKind = "chip"  // a header chip: its view
-	hitInbox boardHitKind = "inbox" // an inbox row, or one of its action buttons
+	// hitConsoleNext is the sign "N wait for you" of the Console's card: a
+	// click shows the next one. hitConsoleAnswer is an answer of that card.
+	hitConsoleNext   boardHitKind = "console-next"
+	hitConsoleAnswer boardHitKind = "console-answer"
+	hitTask          boardHitKind = "task"  // a task row: select, then inspect
+	hitLane          boardHitKind = "lane"  // a lane row or chip: focus, then show
+	hitChip          boardHitKind = "chip"  // a header chip: its view
+	hitInbox         boardHitKind = "inbox" // an inbox row, or one of its action buttons
 	// hitInspect is a button of the inspector's action row: the key it
 	// names, pressed in the inspector on that task.
 	hitInspect boardHitKind = "inspect"
@@ -163,6 +167,11 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 	// where every other click is held back below.
 	if ok && h.kind == hitAction && hintHoldsKeyboard(h.id) {
 		w.runBoardAction(ctx, h.id)
+		return true
+	}
+	// The card stands above the message box, so a draft in it stays as it is.
+	if ok && (h.kind == hitConsoleNext || h.kind == hitConsoleAnswer) {
+		w.clickConsoleCard(h, event)
 		return true
 	}
 	// A confirmation in progress, or a command being typed, keeps the

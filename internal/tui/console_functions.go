@@ -200,6 +200,7 @@ func (w *Workspace) consoleKeyRows(c *consoleStatus, b vm.Board) []console.ListR
 	}
 	add(owner, "m", mode)
 	add(true, "ctrl k", "functions")
+	add(true, "left/right", "previous or next waiting card")
 	add(true, "1-9", "answer what waits on you")
 	add(true, "y enter", "approve what waits")
 	add(owner && b.Top.WorkMode == "auto" && c.attention.dock.Target().Kind != decisionRequirements, "s", "stop or continue")

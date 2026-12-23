@@ -41,7 +41,7 @@ func TestConsoleAttentionMountHome(t *testing.T) {
 			}
 		}
 		text := StripANSI(strings.Join(frame, "\n"))
-		if strings.Count(text, "waits on you") != 1 || !strings.Contains(text, "1 of 2") ||
+		if strings.Count(text, "2 wait for you") != 1 || !strings.Contains(text, "1 of 2") ||
 			!strings.Contains(frame[size.rows-2], c.draft) || !strings.Contains(frame[size.rows-1], "KEYS") {
 			t.Fatal(text)
 		}
@@ -199,7 +199,7 @@ func TestConsoleAttentionMountEvidence(t *testing.T) {
 	w.paintHome(v, 120, 40)
 	statusPress(t, w, "d")
 	draw := func() string { return StripANSI(strings.Join(w.paintHome(v, 120, 40), "\n")) }
-	if text := draw(); !strings.Contains(text, "+ reviewed line") || strings.Count(text, "waits on you") != 1 {
+	if text := draw(); !strings.Contains(text, "+ reviewed line") || strings.Count(text, "wait for you") != 1 {
 		t.Fatal(text)
 	}
 	task.ResultCommit = "changed"

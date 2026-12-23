@@ -381,6 +381,10 @@ func afterConversation(lines, card []string) []string {
 	if len(card) == 0 || len(lines) < 3 {
 		return lines
 	}
+	return slices.Insert(lines, conversationEnd(lines), card...)
+}
+
+func conversationEnd(lines []string) int {
 	end := len(lines) - 3
 	at := end
 	for at > 0 && strings.TrimSpace(StripANSI(lines[at-1])) == "" {
@@ -389,7 +393,7 @@ func afterConversation(lines, card []string) []string {
 	if at < end && at > 0 {
 		at++
 	}
-	return slices.Insert(lines, at, card...)
+	return at
 }
 
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
@@ -508,7 +512,6 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			card = a.render(view, c.focused, b)
 		}
 		home.Cols -= side
-		b.Top.Inbox += a.dock.Count(quietCard)
 		if thread != nil {
 			thread.mu.Lock()
 			thread.carded = len(card) > 0
@@ -568,6 +571,18 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
 			lines = renderConsoleBody(home, body, thread)
+			target := a.dock.Target()
+			if !asking && c.actor == "owner" && len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				if pager := a.dock.Pager(); pager != "" {
+					v.hit(boardHit{kind: hitConsoleNext, row: start, x0: 5, x1: min(view.Cols-2, 5+len(pager)), id: target.Revision})
+				}
+				a.dock.OptionRows(func(row, width int, key string) {
+					if width <= view.Cols-6 && len(key) == 1 {
+						v.hit(boardHit{kind: hitConsoleAnswer, row: start + row, x0: 4, x1: 4 + width, id: target.Revision, action: rune(key[0])})
+					}
+				})
+			}
 			lines = afterConversation(lines, card)
 		}
 		if len(card) == 0 {
@@ -611,9 +626,6 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		lines = slices.Insert(lines, len(lines)-3, typing...)
 	}
 	if len(lines) > 0 && !home.Plain {
-		if len(panel) > 0 {
-			b.Top.Inbox += c.attention.dock.Count(quietCard)
-		}
 		lines[rows-1] = status.RenderLine(b, cols)
 	}
 	if rows >= 3 && status.Open && c.notice != "" {

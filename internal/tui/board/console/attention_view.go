@@ -58,6 +58,14 @@ func (a *Attention) waitLabel() string {
 	return ""
 }
 
+// Pager is the clickable part of the card heading.
+func (a *Attention) Pager() string {
+	if len(a.items) < 2 {
+		return ""
+	}
+	return fmt.Sprintf("%d wait for you  %d of %d", len(a.items), a.index+1, len(a.items))
+}
+
 // Render returns the dock's natural height, bounded by v.Rows. Reserve
 // these rows above the composer and give the remainder to ThreadView.
 // The caller applies its known-secret policy before supplying snapshots.
@@ -65,6 +73,7 @@ func (a *Attention) Render(v ThreadView) []string {
 	wait := a.waitLabel()
 	a.shown = false
 	a.painted = nil
+	a.optionRow = -1
 	defer func() {
 		if !a.shown && !a.input.WantsText() {
 			a.cancel()
@@ -101,7 +110,7 @@ func (a *Attention) Render(v ThreadView) []string {
 	}
 	head := "waits on you"
 	if len(a.items) > 1 {
-		head += fmt.Sprintf("  %d of %d", a.index+1, len(a.items))
+		head = a.Pager()
 	}
 	if uniseg.StringWidth(head+wait) <= width-1 {
 		head += wait
@@ -135,6 +144,9 @@ func (a *Attention) Render(v ThreadView) []string {
 		a.shown = len(body) > 0 && a.current().Card.Title != ""
 		if len(rows)+len(foot) < room {
 			rows = append(rows, threadRow{})
+		}
+		if a.optionRow >= 0 {
+			a.optionRow += len(out) + 1 + len(rows)
 		}
 		rows = append(rows, foot...)
 	}
@@ -388,6 +400,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 		if done {
 			diff()
 		}
+		a.optionRow = len(rows)
 		for _, o := range options {
 			tab := "tab "
 			if o.numbered() {
@@ -403,6 +416,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 		}
 		return rows
 	}
+	a.optionRow = len(rows)
 	for _, o := range options {
 		key(o.words(""))
 	}

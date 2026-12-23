@@ -93,10 +93,7 @@ func (a *Attention) Handle(k AttentionKey) bool {
 		}
 		a.feedback = "Nothing was done: " + k.Key + " is not a key of this card."
 	case "left", "right":
-		if len(a.items) < 2 {
-			return false
-		}
-		a.selectItem(attentionStep(a.index, len(a.items), k.Key == "right"))
+		return a.Page(k.Target.Revision, k.Key == "right")
 	case "d", "esc":
 		if it := a.current(); k.Key == "d" && len(it.Files) == 0 && it.Tree != "" {
 			a.feedback = "The changes are still being read. Press d again in a moment."

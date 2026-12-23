@@ -409,7 +409,7 @@ const cases = {
       b.context.details = () => reply(b);
       const s = shell(b, approvalFrame());
       await flush();
-      assert.deepEqual(s.buttons(), ["Approve"]);
+      assert.deepEqual(s.buttons(), ["2 wait for you", "Approve"]);
       b.context.deliver();
       await flush();
       assert.equal(b.reads.length, 1);
@@ -420,7 +420,7 @@ const cases = {
     const s = shell(b, f);
     await flush();
     assert.equal(b.reads.length, 0);
-    assert.deepEqual(s.buttons(), []);
+    assert.deepEqual(s.buttons(), ["2 wait for you"]);
     assert.match(s.text(), /Review T1/);
     // A late read for a replaced approval is dropped.
     const c = board();
@@ -623,7 +623,7 @@ const cases = {
     assert.equal(s.text(), "");
     const c = board(), t = shell(c, approvalFrame(), ["newWorkRequest"]);
     await flush();
-    assert.deepEqual(t.buttons(), [], "no command flow, no command");
+    assert.deepEqual(t.buttons(), ["2 wait for you"], "no command flow, no command");
     assert.match(t.text(), /Needs the network/);
   },
 

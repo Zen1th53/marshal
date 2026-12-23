@@ -2211,8 +2211,12 @@
     if (current) return current;
     // "What next?" after a run asks nothing about it: the heading keeps the result.
     var next = c.attention?.kind === "decision" && f.decision?.kind === "next" && runLeads[c.run];
-    if (c.attention && !next) return c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
-      attentionLeads[c.attention.kind] || "Something waits on you.";
+    if (c.attention && !next) {
+      var lead = c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
+        attentionLeads[c.attention.kind] || "Something waits on you.";
+      // "One" would contradict the count on the card.
+      return c.attention.remaining > 0 && /^One /.test(lead) ? "More than one thing waits on you." : lead;
+    }
     if (c.mode === "manual" && (c.status?.thermalGuard || f.system?.thermalGuard) &&
         (c.run === "ready" || c.run === "working")) return "The host is warm.";
     // The run's own state still says MERGING while the next task builds.

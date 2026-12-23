@@ -308,7 +308,7 @@ features:
         kind: view
     tui:
       - routeOrCommand: Home
-        anchor: 'rank := decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)'
+        anchor: 'rank := d.urgency(architectureBlocks)'
         kind: view
 
   - id: authenticated-settings-actions
