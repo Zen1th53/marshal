@@ -208,6 +208,11 @@
    The conversation starts from the room it needs at least and takes what is left. */
 #console-shell .console-scroll:has(#console-attention .ca-card) { --ca-read: min(6rem, 24dvh); flex-direction: column-reverse; }
 #console-shell .console-scroll:has(#console-attention .ca-card) .console-column { flex: 1 0 auto; }
+/* The conversation scrolls here while a card waits: its soft edge stands here too. */
+#console-shell .console-scroll:has(#console-attention .ca-card)::before {
+  content: ""; position: sticky; z-index: 1; top: 0; order: 1; flex: none; height: 14px; margin-bottom: -14px;
+  background: linear-gradient(var(--bg), transparent); pointer-events: none;
+}
 #console-shell .console-scroll:has(#console-attention .ca-card) .ct-viewport:has(.ct-list > li) {
   flex: 1 0 var(--ca-read);
   min-height: 0;
