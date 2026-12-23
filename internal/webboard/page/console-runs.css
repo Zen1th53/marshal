@@ -72,10 +72,9 @@
   opacity: 0;
   pointer-events: none;
 }
-/* The mark of the worker's model takes no room until something draws it. */
-.console-runs .cr-mark { position: absolute; left: 10px; top: 12px; width: 46px; height: 32px; overflow: hidden; border-radius: var(--radius); }
+/* The strip of the worker's model takes no room until something draws it. */
+.console-runs .cr-mark { position: relative; grid-column: 1 / -1; order: 1; height: 30px; margin: 4px 0 2px; overflow: hidden; border-radius: var(--radius); pointer-events: none; }
 .console-runs .cr-mark:is(:empty, [hidden]) { display: none; }
-.console-runs .cr-row:has(> .cr-mark[data-living]:not([hidden])) { padding-left: 68px; }
 .console-runs .cr-title { font-weight: 500; }
 .console-runs .cr-row[aria-expanded="false"] .cr-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .console-runs .cr-state { text-align: right; font-size: 13px; color: var(--cr-muted); }

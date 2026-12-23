@@ -136,8 +136,7 @@ function createConsoleProvider(composer, board, sent) {
   const makers = make("div", "cp-makers"), models = make("div", "cp-models"), foot = make("div", "cp-foot");
   makers.setAttribute("role", "group");
   makers.setAttribute("aria-label", "Providers");
-  const thinking = thinkingBar(() => optionsFor("level"), o => choose("level", o, true),
-    () => ({provider, model: facts?.model?.current, activity: running() ? "working" : "idle"}));
+  const thinking = MarshalLevelControl(() => optionsFor("level"), o => choose("level", o, true));
   const marks = new Map();   // the drawing of each model stays while the list is built again
   function optionsFor(kind) {
     const options = facts?.[kind]?.options || [];
@@ -662,6 +661,7 @@ function createConsoleProvider(composer, board, sent) {
     const reason = why("level"), failed = /not changed|did not take/.test(said.textContent) && said.textContent;
     const level = facts?.level, options = level?.options || [];
     const wanted = waiting?.kind === "level" ? waiting.option.id : setting?.kind === "level" ? setting.option : level?.current;
+    globalThis.consoleLiving?.control(thinking, {provider, model: facts?.model?.current, activity: running() ? "working" : "idle"});
     if (!reason) thinking.update(options, options.findIndex(o => o.id === wanted), online && owner);
     foot.replaceChildren(reason ? make("p", "cp-hint", reason) : thinking.element);
     if (reason || !online || !owner || failed) foot.append(!online || !owner ? hint() : make("p", "cp-hint", failed || ""));
@@ -1039,105 +1039,6 @@ function createConsoleProvider(composer, board, sent) {
     shut();
     close();
   }};
-}
-
-// thinkingBar is the slider of the thinking levels: the nearest step while the
-// hand moves, one choice when it lets go, and the step before after a cancelled
-// press. What fills it is drawn by consoleLiving.level.
-function thinkingBar(options, choose, model) {
-  "use strict";
-  const make = (tag, cls) => { const el = document.createElement(tag); el.className = cls; return el; };
-  const element = make("div", "cp-level");
-  const fill = make("div", "cp-fill"), dots = make("div", "cp-dots"), pill = make("div", "cp-pill");
-  let count = 0, at = -1, held = null, usable = false, timer = null, word;
-  element.setAttribute("role", "slider");
-  element.setAttribute("aria-label", "Thinking level");
-  element.setAttribute("aria-valuemin", "1");
-  element.setAttribute("data-choice", "level");
-  element.tabIndex = 0;
-  const track = make("div", "cp-track");
-  track.append(fill, dots);
-  element.append(track, pill);
-
-  function draw() {
-    const list = options(), now = held ?? at, o = list[now];
-    const share = count ? (now + 1) / count : 0;
-    element.style.cssText = `--at:${share}; --heat:${count > 1 ? Math.max(0, now) / (count - 1) : 1}`;
-    [...dots.children].forEach((dot, i) => { dot.className = i <= now ? "cp-on" : ""; });
-    if (o) globalThis.consoleLiving?.level(fill, {...model(), level: {index: now, count}});
-    const text = o ? o.name || o.id : "not known";
-    if (word?.textContent !== text) {
-      const next = make("span", word && !document.hidden ? "cp-turn" : "");
-      next.textContent = text;
-      pill.replaceChildren(next);
-      word = next;
-    }
-    element.setAttribute("aria-valuenow", String(now + 1));
-    element.setAttribute("aria-valuetext", text);
-  }
-  function update(list, current, can) {
-    usable = can;
-    if (list.length !== count) {
-      count = list.length;
-      element.setAttribute("aria-valuemax", String(count));
-      dots.replaceChildren(...list.map((_, i) => {
-        const dot = make("i", "");
-        dot.style.cssText = `left:${100 * (i + 1) / count}%`;
-        return dot;
-      }));
-    }
-    element.setAttribute("aria-disabled", String(!can));
-    at = current;
-    draw();
-  }
-
-  function pick() {
-    clearTimeout(timer);
-    timer = null;
-    const o = options()[held];
-    const same = held === at;
-    if (o && !same) at = held;
-    held = null;
-    if (o && !same) choose(o);
-    draw();
-  }
-  function near(e) {
-    const box = track.getBoundingClientRect();
-    return Math.max(0, Math.min(count - 1, Math.round(count * (e.clientX - box.left) / box.width) - 1));
-  }
-  element.addEventListener("pointerdown", e => {
-    if (!usable || e.button) return;
-    clearTimeout(timer);
-    timer = null;
-    element.setPointerCapture?.(e.pointerId);
-    element.setAttribute("data-held", "");
-    held = near(e);
-    draw();
-  });
-  element.addEventListener("pointermove", e => {
-    if (held === null || timer || !element.hasPointerCapture?.(e.pointerId)) return;
-    held = near(e);
-    draw();
-  });
-  element.addEventListener("pointerup", () => { element.removeAttribute("data-held"); if (held !== null) pick(); });
-  element.addEventListener("pointercancel", () => { element.removeAttribute("data-held"); held = null; draw(); });
-  // The keys move the bar at once. The choice goes out when they rest.
-  element.addEventListener("keydown", e => {
-    if (!usable || e.altKey || e.ctrlKey || e.metaKey) return;
-    const now = held ?? at;
-    const to = {ArrowRight: now + 1, ArrowUp: now + 1, ArrowLeft: now - 1, ArrowDown: now - 1, Home: 0, End: count - 1}[e.key];
-    if (e.key === "Enter" && held !== null) pick();
-    if (to === undefined) return;
-    e.preventDefault();
-    held = Math.max(0, Math.min(count - 1, to));
-    draw();
-    clearTimeout(timer);
-    timer = setTimeout(pick, 500);
-  });
-  element.addEventListener("blur", settle);
-  // What the keys chose last still goes out when the window closes.
-  function settle() { if (timer) pick(); }
-  return {element, update, settle};
 }
 
 // The pictures of the message box in this browser, for this tab. Without the

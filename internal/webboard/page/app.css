@@ -917,8 +917,6 @@ main { max-width: none; padding-inline: var(--space-6); }
   --hover:color-mix(in oklab,var(--text) 6%,transparent); --chosen:color-mix(in oklab,var(--text) 11%,transparent);
   --edge-soft:color-mix(in oklab,var(--text) 10%,transparent);
   --float:0 0 0 1px rgb(0 0 0 / .18), 0 24px 60px -20px rgb(0 0 0 / .7), 0 8px 20px -10px rgb(0 0 0 / .45);
-  /* The deep end of a light in the accent. */
-  --deep:#04324a;
   --shadow:0 1px 0 rgba(0,0,0,.05), 0 18px 40px -18px rgba(0,0,0,.45);
   position:relative; display:flex; flex-direction:column; height:100vh; height:100dvh; padding:0;
   background:var(--bg); color:var(--text); font:15px/1.55 var(--sans);
@@ -930,7 +928,6 @@ main { max-width: none; padding-inline: var(--space-6); }
   --text:#14171c; --muted:#586070; --accent:#09608f; --warn:#8a5a00;
   --ok:#17734a; --bad:#c0262c; --add-bg:#e4f5ea; --del-bg:#fbe6e6; --ok-bg:#e1f3e8;
   --float:0 0 0 1px rgb(20 28 45 / .04), 0 24px 60px -22px rgb(20 28 45 / .32), 0 6px 16px -8px rgb(20 28 45 / .16);
-  --deep:#5cc0ea;
 }
 #console-tasks { flex:1; min-height:0; overflow:auto; }
 #console-health { flex:1; min-height:0; overflow:auto; }

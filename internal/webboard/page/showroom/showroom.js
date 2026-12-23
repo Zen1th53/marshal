@@ -345,12 +345,36 @@
 
   // index.html?state=permission opens a state, ?play=answer a sequence.
   const wish = new URLSearchParams(location.search);
+  if (wish.has("theme")) try { localStorage.setItem("marshal-board-theme", wish.get("theme")); } catch { /* follows the system */ }
   const first = [wish.get("state"), wish.get("play"), "open"].find(id => scenes.has(id));
   start(first);
-  if (first === wish.get("state")) advance(scene.steps.length - 1);
+  if (first === wish.get("state")) advance(Math.min(wish.get("step") ?? Infinity, scene.steps.length - 1));
+  // Pictures of what a click opens: &do=click .cp-pick-model;wait 300;key Escape
+  async function walk(orders) {
+    const pause = ms => new Promise(done => setTimeout(done, ms));
+    for (const order of orders.split(";")) {
+      const [, what, rest] = /^\s*(\w+)\s*(.*)$/.exec(order) || [];
+      if (what === "wait") { await pause(+rest); continue; }
+      if (what === "key") { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: rest, bubbles: true, cancelable: true})); await pause(60); continue; }
+      const [, to, words] = /^(.*?)(?:\s*=\s*(.*))?$/.exec(rest);
+      let el;
+      for (let tries = 0; tries < 60 && !(el = [...document.querySelectorAll(what === "press" ? "button,[role=button],[role=option],a" : to)]
+        .find(e => e.offsetParent !== null && (what !== "press" || e.textContent.trim() === rest || e.getAttribute("aria-label") === rest))); tries++) await pause(50);
+      if (!el) { console.error("The showroom found nothing for: " + order); document.title = "missing: " + order; return; }
+      if (what === "type") {
+        el.focus();
+        el.value = words;
+        el.dispatchEvent(new Event("input", {bubbles: true}));
+      } else el.click();
+      await pause(60);
+    }
+  }
   globalThis.showroom = {show, play, connect, scenes: [...scenes.keys()], get scene() { return scene.id; }, get ended() { return ended; }};
   document.addEventListener("DOMContentLoaded", () => {
     if (!wish.has("bare")) build();
     if (first === wish.get("play")) play(first, true);
+    // A browser that only takes a picture draws no frame unless somebody asks.
+    if (wish.has("bare")) (function frame() { requestAnimationFrame(frame); })();
+    if (wish.has("do")) walk(wish.get("do"));
   });
 })();

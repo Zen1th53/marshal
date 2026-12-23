@@ -1309,6 +1309,9 @@
       if (event.type === "focusin" && !event.target.matches?.(":focus-visible")) return;
       var button = event.target.closest?.("button");
       if (!button || button === target || button.disabled || button.dataset.hint === "none") return;
+      // What a button already says in words is not said twice.
+      if (!button.matches(".cs-item") && !button.dataset.hint && !button.getAttribute("aria-keyshortcuts") &&
+        /\w{2}/.test(button.innerText)) return;
       hide();
       target = button;
       // Status already has a disclosure with the full, live reading.
@@ -1643,7 +1646,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-marks.js", "/console-living.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-marks.js", "/console-particles.js", "/console-living.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
             if (loadFunctions) return loadConversationScript("/console-functions.js")
