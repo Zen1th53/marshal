@@ -12,10 +12,7 @@ const {page, html, settle} = vm.runInNewContext(fixture.slice(0, fixture.indexOf
   .replace('read("page/app.js")', 'read("page/app.js").replaceAll(\'import("/console-health\', \'loadHealth("/console-health\')')
   // Keep render() so a regression in the classic Team refresh guard is observable.
   .replace(/render = function \(f\) \{[^]*?\n      \};/, `
-      renderTop = function (f) { if (route.name === "console") renderConsole(f); };
-      renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork = renderArchitecture =
-        renderMemory = renderTeam = renderTeamActions = renderActivity = renderSettings = renderRunControls =
-        renderManualPlanning = function () {};`)
+      `)
   .replace("{onFrame, ", "{onFrame, onBlock, tick, ")
   + "\n({page, html, settle})", {require, EventTarget, Event, performance, setImmediate});
 
@@ -90,14 +87,9 @@ async function open(p, view = "Limits") {
 test("Advanced only, P29 groups, masked account, reset and explicit refresh", async () => {
   assert.equal(html.split('href="/console-health.css"').length, 2);
   assert.match(html, /id="console-shell"[^]*id="console-health" hidden><\/div>[^]*id="console-chat"/);
-  const p = board("#team");
+  const p = board();
   p.preference.advanced = false;
   p.show();
-  assert.equal(p.get("s-team").hidden, false);
-  await settle();
-  assert.equal(JSON.stringify(p.posts), '[{"action":"refresh-limits"}]');
-  p.posts.length = 0;
-  p.go("#console");
   await settle();
   assert.equal(p.imports.length, 0);
   p.preference.advanced = true;
@@ -124,7 +116,7 @@ test("Advanced only, P29 groups, masked account, reset and explicit refresh", as
   Object.assign(quota.rows[0], {percentLeft: 64, resetsAt: quota.rows[1].resetsAt});
   p.show();
   assert.match(p.slot.textContent, /Week · Claude and GPT64%left/);
-  p.go("#home");
+  p.view("Chat");
   assert.ok(p.slot.hidden && !p.slot.children.length);
 });
 
@@ -189,7 +181,6 @@ test("a button of a view that was left, or without authority, sends nothing", as
     p => { p.frame.settingsActions.capabilities = []; p.show(); },
     p => { p.preference.advanced = false; p.show(); },
     p => p.view("Host"),
-    p => p.go("#home"),
     p => p.env.disconnected("Offline"),
     p => p.env.loseSession(),
     p => p.env.window.dispatchEvent(new Event("pagehide"))

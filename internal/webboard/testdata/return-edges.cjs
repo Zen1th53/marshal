@@ -8,7 +8,7 @@ const test = require("node:test");
 const read = name => fs.readFileSync(name, "utf8");
 
 function visit(storage = new Map(), hidden = false) {
-  const p = {told: [], announced: 0, events: {}};
+  const p = {told: [], events: {}};
   const elements = new Map();
   const make = () => ({hidden: true, textContent: "", attrs: {}, parts: {}, focus() { p.focused = this; },
     replaceChildren(...parts) { this.said = parts.map(x => x.textContent).join(""); },
@@ -20,7 +20,7 @@ function visit(storage = new Map(), hidden = false) {
     {getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); }};
   const location = {hash: "#console"};
   const context = vm.createContext({document, localStorage, location,
-    announce: () => p.announced++, notifyActivity: (kind, key) => p.told.push([kind, key])});
+    notifyActivity: (kind, key) => p.told.push([kind, key])});
   vm.runInContext(read("page/console-return.js").replace(/^import .*$/m, "").replace("export ", "") + "\nglobalThis.update = update;", context);
   return Object.assign(p, {get, hash: () => location.hash, show: context.update,
     hide(value) { document.hidden = value; p.events.visibilitychange(); },
@@ -98,7 +98,6 @@ test("what is not counted is not said", () => {
   assert.equal(p.get("console-inbox").hidden, true);
   p.show(frame({inbox: {count: 3}}));
   assert.equal(p.get("console-inbox").querySelector("span").textContent, 3);
-  assert.equal(p.get("activity-waiting").attrs["aria-label"], "3 waiting");
 });
 
 test("news of a version is closed for that version only, for every project", () => {

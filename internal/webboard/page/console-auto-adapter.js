@@ -61,7 +61,7 @@ export function mountConsoleAutoAdapter(host, board) {
       // is reported as accepted here.
       return Promise.resolve(sent).then(ok => {
         if (ok !== true) return ok;
-        if (live) board.navigate("#home");
+        if (live) board.navigate("#console/chat");
         return undefined;
       });
     }),

@@ -85,7 +85,7 @@ async function page([address, session], hash = '#console') {
   vm.runInContext(read('console-status-controller.js').replace(/^import .*$/m, '').replace('export function', 'function'), context);
   vm.runInContext(read('app.js').replace('import("/console-status-controller.js")', 'Promise.resolve({mountStatus})')
     .replace(/\}\)\(\);\s*$/, `
-      render = f => { if (route.name === "console") renderConsole(f); checkCommandPreview(); };
+      render = f => { renderConsole(f); checkCommandPreview(); };
       globalThis.board = { refresh, applyRoute, get frame() { return frame; },
         get loading() { return statusLoading; }, tick: now => consoleStatus.tick(now), disconnected,
         receive: f => onFrame(JSON.stringify(f)) };
@@ -123,10 +123,7 @@ const saved = (view, p) => until('the save', () => view.message.textContent === 
 const pressed = view => view.cards.findIndex(card => card.attrs['aria-pressed'] === 'true');
 
 async function run() {
-  const a = await page(owner, '#home');
-  assert.equal(a.board.loading, undefined);
-  a.go('#console');
-  await a.board.loading;
+  const a = await page(owner);
   const first = a.open();
   assert.equal(first.cards.length, 4);
   assert.equal(a.document.activeElement, first.dialog.querySelector('.cs-close'));
@@ -237,9 +234,7 @@ async function run() {
   assert.ok(preference.hideDots && preference.advanced);
   const opened = reloaded.open();
   assert.equal(pressed(opened), 0);
-  reloaded.go('#work');
-  assert.equal(opened.dialog.open, false);
-  assert.equal(reloaded.get('console-shell').hidden, true);
+  opened.dialog.close();
 
   // A page that only shows says so and sends nothing.
   const ro = await page(visitor), local = ro.open();

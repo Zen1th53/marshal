@@ -411,7 +411,7 @@ test("status line editor: it closes at once and a picture of it slides away", ()
 
 const page = read("app.js");
 function notices() {
-  const b = browser(), start = page.indexOf("  // fadeNotices softens"), end = page.indexOf("  function live(state, text)");
+  const b = browser(), start = page.indexOf("  // fadeNotices softens"), end = page.indexOf("  function live(state)");
   assert.ok(start > 0 && end > start);
   const board = new b.Element("div"), console = new b.Element("main"), alert = new b.Element("div"), copy = new b.Element("p");
   board.append(alert);
@@ -460,21 +460,6 @@ test("connection alert: it fades in and out, and its flag never waits", () => {
   assert.deepEqual(kinds(b.turn([b.alert, true], [b.copy, true])), ["fade 150"]);
   b.document.hidden = true;
   assert.deepEqual(b.turn([b.alert, false], [b.copy, false]), []);
-});
-
-test("connection pill: it pulses only while the page tries again", () => {
-  const pill = {}, at = page.indexOf("    var l = $(\"t-live\");");
-  const code = page.slice(at, page.indexOf("    document.body.classList", at));
-  const cls = (state, downAt, token, retrying) => {
-    vm.runInNewContext(code, {$: () => pill, text: "", toneClass: t => "tone-" + t, state, downAt, token, retrying});
-    return pill.className;
-  };
-  assert.equal(cls("live", 0, "t", false), "live tone-ok");
-  assert.equal(cls("wait", 0, "t", false), "live tone-warn", "the first connection is not a lost one");
-  assert.equal(cls("down", 5, "t", true), "live tone-bad live-retry");
-  assert.equal(cls("wait", 5, "t", true), "live tone-warn live-retry");
-  assert.equal(cls("down", 5, null, true), "live tone-bad", "an expired session does not try again");
-  assert.equal(cls("down", 5, "t", false), "live tone-bad", "a Board this page cannot read is not a retry");
 });
 
 test("sections: a place arrives from its side of the rail, and the mark travels only to another place", () => {
@@ -551,7 +536,6 @@ test("endless motion needs a page in view and the system's consent", () => {
       assert.match(css.slice(guard, m.index), /^@media \(prefers-reduced-motion:\s*no-preference\)/, name);
     }
   }
-  assert.match(page, /behavior: calmMotion\(\) \? "auto" : "smooth"/);
 });
 
 test("every page file asks before it starts motion, and moves only what is cheap", () => {

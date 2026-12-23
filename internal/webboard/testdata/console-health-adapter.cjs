@@ -82,8 +82,8 @@ function page(base = cfg.board, token = cfg.token) {
   });
   load(context, [
     ["  function el(", "  function clear("],
-    ["  function newWorkRequest(", "  function renderWorkControls("],
-    ["  function teamPayload(", "  function teamButton("],
+    ["  function newWorkRequest(", "  var composerOps"],
+    ["  function teamPayload(", "  function openAccepted("],
     ["  function newSettingRequest(", "  function settingPost("],
     ["  function settingPost(", "  function settingReceipt("],
     ["  function commandQuestion(", "  function scheduleSettingReceipt("],

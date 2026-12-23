@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"os/exec"
 	"strings"
 	"sync"
 	"testing"
@@ -419,53 +418,6 @@ func TestMemoryCommandsAdmittedAndReceipted(t *testing.T) {
 	breq.Preview = true
 	if w := h.send(breq, "http://"+h.s.addr); w.Code != 409 {
 		t.Fatalf("token crossed ops: %d", w.Code)
-	}
-}
-
-func TestPageHasMemoryRouteAndNoTerminalOnlyMemoryLine(t *testing.T) {
-	html, err := pageFS.ReadFile("page/index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	script, err := pageFS.ReadFile("page/app.js")
-	if err != nil {
-		t.Fatal(err)
-	}
-	page, js := string(html), string(script)
-	for _, want := range []string{`href="#memory"`, `id="n-memory"`, `id="s-memory"`, `id="memory-confirm"`, `<li>The Security and Verify views (open from <kbd>Ctrl+K</kbd>)</li>`} {
-		if !strings.Contains(page, want) {
-			t.Errorf("index.html lacks %s", want)
-		}
-	}
-	if strings.Contains(page, "The security, verify and memory views") {
-		t.Error("the page still says memory is terminal-only")
-	}
-	if strings.Index(page, `id="n-memory"`) < strings.Index(page, `id="n-architecture"`) {
-		t.Error("Memory is not listed after Architecture")
-	}
-	for _, want := range []string{`"memory"`, `memory: "Memory"`, "function renderMemory(", "function memoryConfirm(", `"/api/memory`, `"memory-confirm"`} {
-		if !strings.Contains(js, want) {
-			t.Errorf("app.js lacks %s", want)
-		}
-	}
-	// Record text is never parsed as HTML.
-	start := strings.Index(js, "// ---- Memory")
-	end := strings.Index(js, "// ---- end Memory")
-	if start < 0 || end < start {
-		t.Fatal("app.js has no delimited Memory section")
-	}
-	if section := js[start:end]; strings.Contains(section, "innerHTML") || strings.Contains(section, "insertAdjacentHTML") || strings.Contains(section, "outerHTML") {
-		t.Error("the Memory section writes HTML")
-	}
-}
-
-func TestMemoryPageBindsRecordRevisionAndDigest(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed for page interaction checks")
-	}
-	if out, err := exec.Command(node, "testdata/memory.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("memory page: %v\n%s", err, out)
 	}
 }
 

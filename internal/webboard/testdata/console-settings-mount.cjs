@@ -87,14 +87,12 @@ async function open(p) {
   assert.ok(p.get("console-chat").hidden && p.get("console-composer").hidden);
 }
 
-test("Advanced only, classic Settings kept, locked work mode, no unsourced switch", async () => {
+test("Advanced only, locked work mode, no unsourced switch", async () => {
   assert.equal(html.split('href="/console-settings.css"').length, 2);
   assert.match(html, /id="console-shell"[^]*id="console-settings" hidden><\/div>[^]*id="console-chat"/);
-  const p = board("#settings");
+  const p = board();
   p.preference.advanced = false;
   p.show();
-  assert.equal(p.get("s-settings").hidden, false);
-  p.go("#console");
   await settle();
   assert.equal(p.imports.length, 0);
   p.preference.advanced = true;
@@ -111,13 +109,11 @@ test("Advanced only, classic Settings kept, locked work mode, no unsourced switc
   assert.equal(p.doc.activeElement, p.env.button(p.nav, "Chat"));
   assert.ok(p.slot.hidden && !p.slot.children.length && !p.get("console-chat").hidden);
   p.view("Settings");
-  p.go("#settings");
-  assert.equal(p.get("s-settings").hidden, false);
-  assert.ok(p.slot.hidden && !p.slot.children.length);
+  p.view("Chat");
   assert.equal(p.imports.filter(x => x === "/console-settings-adapter.js").length, 1);
   p.go("#console/settings");
   await settle();
-  assert.ok(!p.slot.hidden && p.get("s-home").hidden, "the address of a section opens it in the Console");
+  assert.ok(!p.slot.hidden, "the address of a section opens it in the Console");
 });
 
 test("a choice saves with renewed authority, in a hidden tab too, and shows its receipt", async () => {

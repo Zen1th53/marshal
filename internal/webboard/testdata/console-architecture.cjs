@@ -46,7 +46,7 @@ const label = (root, name) => root.querySelectorAll('[aria-label]').find(n => n.
 const buttons = root => root.querySelectorAll('button');
 const button = (root, text) => buttons(root).find(n => n.textContent === text);
 
-test('Advanced navigation, terminal counterparts, and legacy access', async () => {
+test('Advanced navigation, terminal counterparts', async () => {
   const {advancedNavigation} = await ready;
   const root = new Node('div');
   const terminal = read('../tui/board_keymap.go');
@@ -60,7 +60,6 @@ test('Advanced navigation, terminal counterparts, and legacy access', async () =
   assert.match(terminal, /Keys: "o".*open in the browser.*ID: "arch.open"/);
   assert.match(read('../tui/architecture_board_link.go'), /return link \+ "#architecture"/);
   assert.match(terminal, /ID: "view.security"/);
-  assert.match(read('page/index.html'), /id="problem-security"/);
   const names = ['Chat', 'Architecture', ...Object.keys(parity).slice(1)];
   const calls = [];
   const open = Object.fromEntries(names.map(name => [name.toLowerCase(), () => calls.push(name)]));

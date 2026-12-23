@@ -75,7 +75,7 @@ function page(hash = "#console", legacy = false) {
     .replace('import("/console-attention-adapter.js")', 'load("/console-attention-adapter.js")')
     .replace(/\}\)\(\);\s*$/, `
       updateConsoleStatus = function () {};
-      render = function (f) { if (route.name === "console") renderConsole(f); };
+      render = function (f) { renderConsole(f); };
       Object.assign(globalThis, {onFrame, disconnected, loseSession, updateConsoleAttention});
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
@@ -86,24 +86,13 @@ function page(hash = "#console", legacy = false) {
     go(hash) { env.location.hash = hash; window.dispatchEvent(new Event("hashchange")); }};
 }
 
-test("opt-in slot, late import, route exit and legacy page", async () => {
+test("opt-in slot, late import and a page without it", async () => {
   assert.match(html, /href="\/app.css"[\s\S]*href="\/console-first.css"/);
   assert.match(html, /class="console-column">[^]*?<div id="console-first" hidden><\/div>/);
-  const p = page("#home");
-  p.show();
+  const p = page();
   assert.deepEqual(p.imports, []);
-  p.go("#console");
-  p.go("#work");
+  p.show();
   await settle();
-  assert.ok(p.slot.hidden);
-  p.go("#console");
-  assert.equal(p.document.activeElement, p.slot.querySelector("h2"));
-  const old = p.check();
-  p.go("#home");
-  assert.ok(p.slot.hidden && !p.slot.firstChild);
-  await old.click();
-  assert.deepEqual(p.posts, []);
-  p.go("#console");
   assert.deepEqual(p.imports, ["/console-first-adapter.js"]);
   assert.equal(p.slot.children.length, 1);
   p.env.window.dispatchEvent(new Event("pagehide"));

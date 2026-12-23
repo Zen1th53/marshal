@@ -86,11 +86,9 @@ async function open(p, name = "Tasks") {
 test("opt-in only, existing Work route, lane updates, diff errors and disposal", async () => {
   assert.equal(html.split('href="/console-tasks.css"').length, 2);
   assert.match(html, /id="console-shell"[^]*id="console-tasks" hidden><\/div>[^]*id="console-chat"/);
-  const p = board("#work/T1");
+  const p = board();
   p.preference.advanced = false;
   p.show();
-  assert.equal(p.get("s-work").hidden, false);
-  p.go("#console");
   await settle();
   assert.equal(p.imports.length, 0);
   p.preference.advanced = true;
@@ -139,12 +137,9 @@ test("opt-in only, existing Work route, lane updates, diff errors and disposal",
   assert.equal(p.doc.activeElement, p.env.button(p.nav, "Chat"));
   assert.ok(p.slot.hidden && !p.slot.children.length && !p.get("console-chat").hidden);
   p.view("Tasks");
-  p.go("#work/T1");
-  await settle();
-  assert.equal(p.get("s-work").hidden, false);
-  assert.equal(p.slot.children.length, 0);
   assert.equal(p.imports.filter(x => x === "/console-tasks-adapter.js").length, 1);
-  // "view work" on a card of the Console.
+  p.view("Chat");
+  // "view work" on a card.
   p.go("#console/tasks");
   assert.equal(p.get("console-shell").hidden, false);
   assert.ok(!p.slot.hidden && p.get("console-chat").hidden);
@@ -321,7 +316,6 @@ test("a button of a view that was left, or without authority, sends nothing", as
     p => { delete p.frame.act; p.show(); },
     p => { p.preference.advanced = false; p.show(); },
     p => p.view("Reviews"),
-    p => p.go("#home"),
     p => p.env.disconnected("Offline"),
     p => p.env.loseSession(),
     p => p.env.window.dispatchEvent(new Event("pagehide"))

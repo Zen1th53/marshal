@@ -139,9 +139,9 @@ function pageController(state) {
   });
   Object.defineProperty(context, 'frame', {get: () => state.frame});
   for (const [start, end] of [
-    ['  function el(', '  function toneClass('],
+    ['  function el(', '  function pad('],
     ['  var settingStorage', '  // ---- render'],
-    ['  function evGet(', '  function evStatus(']
+    ['  function evGet(', '  function drawDiffLines(']
   ]) {
     const from = page.indexOf(start), to = page.indexOf(end, from);
     assert.ok(from >= 0 && to > from, start);

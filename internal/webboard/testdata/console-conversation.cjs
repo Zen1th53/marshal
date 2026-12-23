@@ -296,9 +296,9 @@ test("replacement invalidates old controls and a late apply cannot clear another
   b.show(manual);
   assert.equal(b.dock.firstChild, null);
   assert.equal(b.history.firstChild, null);
-  for (const [hash, route] of [["#console", "console"], ["#console/extra", "home"], ["#work/task", "work"], ["#%63onsole", "home"]]) {
+  for (const [hash, view] of [["#console", undefined], ["#console/extra", undefined], ["#console/tasks/T1", "tasks"], ["#work/task", undefined]]) {
     b.env.location.hash = hash;
-    assert.equal(b.env.readRoute().name, route);
+    assert.equal(b.env.readRoute().view, view);
   }
 });
 

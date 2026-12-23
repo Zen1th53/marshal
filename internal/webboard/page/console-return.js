@@ -1,10 +1,10 @@
 // One visit ends when this tab is hidden. Activity may keep arriving until
 // the next visit, so the last frame received and the last one seen differ.
-import {announce, notifyActivity} from "./console-attention.js";
+import {notifyActivity} from "./console-attention.js";
 
 const byID = id => document.getElementById(id);
 const summary = byID("console-return"), news = byID("console-news");
-const inbox = byID("console-inbox"), activity = byID("activity-waiting");
+const inbox = byID("console-inbox");
 let latest, visit, storageKey, version;
 const failures = new Set();
 
@@ -120,10 +120,8 @@ export function update(frame) {
     if (!Array.isArray(visit?.rows)) visit = null;
   }
   release(frame.top.version, typeof frame.top.releaseNote === "string" ? frame.top.releaseNote.trim() : "");
-  if (byID("console-shell").hidden) announce(frame);
-  inbox.hidden = activity.hidden = !next.waiting;
-  inbox.querySelector("span").textContent = activity.textContent = next.waiting || "";
-  if (next.waiting) activity.setAttribute("aria-label", next.waiting + " waiting");
+  inbox.hidden = !next.waiting;
+  inbox.querySelector("span").textContent = next.waiting || "";
 
   const notices = new Map();
   for (const task of next.failed) {

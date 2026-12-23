@@ -103,6 +103,9 @@ func (w *Workspace) recordVerifyNote(provider, text string, err error) (string, 
 	msg, isErr := verifyActivityNote(provider, text, err)
 	if w != nil {
 		w.noteV2Verify(provider, err)
+		if err == nil {
+			w.engineChecked()
+		}
 		w.addNote(msg, isErr)
 	}
 	return msg, isErr

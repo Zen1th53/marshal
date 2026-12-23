@@ -90,7 +90,7 @@ function page(hash) {
   });
   // Paint the real header and Console, omitting unrelated Board sections.
   vm.runInContext(read("app.js").replace(/\}\)\(\);\s*$/, `
-    render = renderTop;
+    render = renderConsole;
     Object.assign(globalThis, {onFrame, disconnected, loseSession, sending(value) { pending = value; }});
   })();`), env);
   eventsDoc.dispatchEvent(new Event("DOMContentLoaded"));
@@ -110,17 +110,11 @@ function page(hash) {
   };
 }
 
-test("only Console mounts the current conversation, with no late mount or global input handlers", async () => {
-  const p = page("#home");
+test("the page mounts the current conversation, without global input handlers", async () => {
+  const p = page("#console");
   const initial = p.listeners.slice();
   p.show();
-  assert.equal(p.scripts.length, 0);
-  p.go("#console");
-  p.go("#work");
   await p.load();
-  assert.equal(p.input(), undefined);
-  p.go("#console");
-  assert.equal(p.get("board-shell").hidden, true);
   assert.match(p.history.textContent, /start/);
   const editor = p.input();
   editor.value = "draft";
@@ -151,15 +145,11 @@ test("only Console mounts the current conversation, with no late mount or global
   assert.ok(p.env.observers[2].disconnected);
   assert.ok(p.input().readOnly);
   assert.equal(p.dock.querySelectorAll("button").filter(b => !b.hidden).length, 0);
-  p.go("#home");
-  assert.equal(p.get("board-shell").hidden, false);
-  assert.equal(p.get("s-home").hidden, false);
+  p.env.window.dispatchEvent(new Event("pagehide"));
   assert.equal(p.history.children.length + p.dock.children.length, 0);
   assert.ok(p.env.observers.every(o => o.disconnected));
   assert.deepEqual(p.listeners, initial);
   assert.equal(p.scripts.length, 8);
-  p.go("#console");
-  p.env.window.dispatchEvent(new Event("pagehide"));
   p.show();
   assert.equal(p.input(), undefined);
 });
@@ -188,7 +178,6 @@ test("direct entry uses Board preview and receipt recovery, then retires on sess
   p.env.loseSession();
   assert.ok(p.env.observers[0].disconnected);
   assert.equal(p.input(), undefined);
-  p.go("#home");
   p.go("#console");
   assert.equal(p.input(), undefined);
   for (const name of ["thread", "composer"]) {

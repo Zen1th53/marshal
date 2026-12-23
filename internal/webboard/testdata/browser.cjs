@@ -11,21 +11,14 @@ const {after, before, test} = require('node:test');
 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const base = JSON.stringify(input.frame);
-let frame, streams = new Set(), posts = [], typedBars = true;
+let frame, streams = new Set(), posts = [];
 
 const board = http.createServer((q, r) => {
   const at = new URL(q.url, 'http://board').pathname;
   const reply = (type, body) => { r.writeHead(200, {'Content-Type': type, 'Content-Security-Policy': input.policy, 'Cache-Control': 'no-store'}); r.end(body); };
   if (input.files[at]) {
     const [name, type] = input.files[at];
-    let body = fs.readFileSync(name);
-    // An older browser knows no typed attr() and takes the other rule.
-    if (at === '/app.css' && !typedBars) {
-      const rule = '@supports (transform: scaleX(attr(';
-      assert.ok(body.includes(rule));
-      body = body.toString().replace(rule, '@supports (display: synthetic-unknown) and (transform: scaleX(attr(');
-    }
-    return reply(type, body);
+    return reply(type, fs.readFileSync(name));
   }
   if (at === '/api/events') {
     r.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store'});
@@ -89,7 +82,7 @@ async function open(hash, change = () => {}) {
   posts = [];
   await command('Page.navigate', {url: 'about:blank'});
   await command('Page.navigate', {url: origin + '/?t=synthetic-link' + hash});
-  await until('the first frame', () => document.getElementById('t-limits')?.children.length && document.fonts.status === 'loaded');
+  await until('the first frame', () => document.getElementById('console-project')?.textContent && document.fonts.status === 'loaded');
 }
 // push sends the next frame of the open page.
 function push(change) {
@@ -239,7 +232,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
 
 test('no view is wider than a phone', async () => {
   await size(390, 844);
-  for (const hash of ['#console', '#home', '#work', '#architecture', '#memory', '#team', '#activity', '#settings', '#settings/report']) {
+  for (const hash of ['#console', '#home', '#work', '#architecture', '#memory', '#team', '#activity', '#settings', '#settings/report', '#console/reviews', '#console/limits', '#console/logs']) {
     await open(hash);
     await run(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.deepEqual(await run(outside, 'body'), [], hash);
@@ -415,48 +408,6 @@ test('Reduce motion is followed while the page is open', async () => {
   push(limits(70));
   await until('the reading with motion', shows, '30% left');
   await until('its motion', before => started.length > before, before);
-});
-
-test('a bar is as long with the typed attr() as in a browser without it', async () => {
-  await size(1440, 900);
-  const window5h = f => f.limits.find(l => l.provider === 'claude').rows.find(r => r.window === '5h' && !r.family);
-  const bars = () => [...document.querySelectorAll('.bar')].filter(b => b.checkVisibility()).map(b => {
-    const whole = b.getBoundingClientRect(), fill = b.firstElementChild.getBoundingClientRect();
-    return [b.getAttribute('aria-label'), b.getAttribute('aria-valuenow'), Math.round(100 * fill.width / whole.width)];
-  });
-  const seen = {};
-  for (typedBars of [true, false]) {
-    await open('#team');
-    // The Console stands in front of the older page that holds these bars.
-    await run(() => { document.getElementById('board-shell').hidden = document.getElementById('s-team').hidden = false; });
-    assert.equal(await run(() => getComputedStyle(document.querySelector('.bar')).getPropertyValue('--bar-fill') !== ''), typedBars);
-    const read = async left => {
-      await until('the bar', left => { const b = document.querySelector('#t-limits .bar'); return left < 0 ? b.getAttribute('aria-valuenow') !== '58' : b.getAttribute('aria-valuenow') === String(left); }, left);
-      await until('the bars to stand', () => !document.getAnimations().some(a => a.effect.target.closest('.bar')));
-      return run(bars);
-    };
-    const known = await read(58);
-    push(f => { window5h(f).percentLeft = -1; });
-    const absent = await read(-1);
-    push(f => { window5h(f).percentLeft = 23; });
-    const restored = await read(23);
-    // The page takes a bar without a reading away, so one is emptied by hand.
-    const width = value => run(value => {
-      const bar = document.querySelector('#t-limits .bar'), fill = bar.firstElementChild;
-      if (value === null) bar.removeAttribute('aria-valuenow'); else bar.setAttribute('aria-valuenow', value);
-      fill.style.width = (value || 0) + '%';
-      fill.getAnimations().forEach(a => a.finish());
-      return Math.round(100 * fill.getBoundingClientRect().width / bar.getBoundingClientRect().width);
-    }, value);
-    const byHand = [await width('23'), await width(null), await width('23')];
-    assert.deepEqual(byHand, [23, 0, 23]);
-    seen[typedBars] = {known, absent, restored};
-  }
-  typedBars = true;
-  assert.deepEqual(seen[true], seen[false]);
-  const all = Object.values(seen[true]).flat();
-  assert.ok(all.length > 20);
-  for (const [name, value, drawn] of all) assert.ok(Math.abs(drawn - Number(value || 0)) <= 1, `${name}: ${value} is drawn as ${drawn}`);
 });
 
 // ---- an answer counts only when that button was meant.

@@ -67,10 +67,7 @@ function page(hash = "#console", legacy = false) {
     .replace('import("/console-return.js")', 'loadReturn()')
     .replace('import("/console-attention-adapter.js")', 'load("/console-attention-adapter.js")')
     .replace(/\}\)\(\);\s*$/, `
-      renderTop = f => { if (route.name === "console") renderConsole(f); };
-      renderReview = renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork =
-        renderArchitecture = renderMemory = renderTeam = renderTeamActions = renderActivity =
-        renderSettings = renderRunControls = renderManualPlanning = function () {};
+      renderReview = function () {};
       Object.assign(globalThis, {onFrame, disconnected, loseSession});
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
@@ -83,27 +80,16 @@ function page(hash = "#console", legacy = false) {
     async ready() { await settle(); env.now += 500; }};
 }
 
-test("only the opt-in route mounts, using the current frame after import", async () => {
+test("it mounts once, using the current frame after import", async () => {
   assert.match(html, /href="\/app.css"[^]*href="\/console-attention.css"/);
   assert.match(html, /class="console-column">[^]*id="console-thread"[^]*id="console-attention"/);
-  const p = page("#home");
-  p.show();
-  p.go("#work");
+  const p = page();
   assert.deepEqual(p.imports, []);
-  p.go("#console");
-  p.go("#home");
-  await p.ready();
-  assert.ok(!p.slot.firstChild);
+  p.show();
   p.frame.decision.title = p.frame.inbox.lines[0] = "Updated";
   p.show();
-  p.go("#console");
+  await p.ready();
   assert.match(p.slot.textContent, /Updated.*1 of 2/);
-  const old = p.button("Approve");
-  p.go("#work");
-  assert.ok(!p.slot.firstChild);
-  old.click();
-  assert.deepEqual(p.posts, []);
-  p.go("#console");
   assert.deepEqual(p.imports, ["/console-attention-adapter.js"]);
   assert.equal(p.slot.children.length, 1);
   p.env.window.dispatchEvent(new Event("pagehide"));
@@ -506,7 +492,7 @@ test("task confirmation uses the existing preview and receipt with refreshed aut
 });
 
 test("a stale confirmation cannot submit after authority loss or disconnect", async () => {
-  for (const loss of ["capability", "offline", "session", "route"]) {
+  for (const loss of ["capability", "offline", "session"]) {
     const p = linked();
     let preview;
     p.env.post = () => new Promise(resolve => { preview = resolve; });
@@ -515,7 +501,6 @@ test("a stale confirmation cannot submit after authority loss or disconnect", as
     p.button("Accept task").click();
     await p.ready();
     if (loss === "session") p.env.loseSession();
-    if (loss === "route") p.go("#home");
     if (loss === "offline") p.env.disconnected("Offline");
     if (loss === "capability") {
       p.frame.settingsActions.capabilities = [];
@@ -816,7 +801,6 @@ test("the switch is there before any card, asks only on a click and never again 
   p.hide(true);
   p.ask("Plan", "1");
   p.show();
-  p.go("#home");
   p.go("#console");
   assert.equal(p.menu.all("button").filter(b => /ca-notify/.test(b.className)).length, 1);
   assert.deepEqual([p.asked.length, p.notes.length], [0, 0]);
@@ -980,7 +964,7 @@ test("a module that failed to load before any card still says so when a card com
   assert.equal(loads, 1);
 });
 
-test("returning to the Board shows progress and lets the owner retry the stream", async () => {
+test("returning to the page shows progress and lets the owner retry the stream", async () => {
   const p = notifying(), {env, frame} = p, get = id => env.elements.get(id);
   get("console-inbox").append(new env.Element("span"));
   get("console-return").append(new env.Element("span"), new env.Element("button"));
@@ -1000,7 +984,6 @@ test("returning to the Board shows progress and lets the owner retry the stream"
   await p.ready();
   assert.equal(get("console-news").hidden, false);
   get("console-news").querySelector("button").click();
-  p.go("#home");
   p.hide(true);
   p.events.dispatchEvent(new Event("visibilitychange"));
   frame.plan.done++;
@@ -1009,7 +992,7 @@ test("returning to the Board shows progress and lets the owner retry the stream"
   frame.activity = [{kind: "merge", text: "first merged", at: frame.now}];
   p.show();
   await p.ready();
-  // The question is announced on the classic Board as well, once.
+  // The question is announced once.
   assert.equal(p.notes.length, 3);
   const question = p.notes.find(n => /waits for your answer/.test(n.title));
   p.show();
@@ -1019,7 +1002,6 @@ test("returning to the Board shows progress and lets the owner retry the stream"
   p.hide(false);
   p.events.dispatchEvent(new Event("visibilitychange"));
   assert.match(get("console-return").textContent, /1 task finished.*1 task failed.*2 decisions wait/);
-  assert.equal(get("activity-waiting").textContent, "2");
 
   let streams = 0;
   env.fetch = path => {
@@ -1030,8 +1012,8 @@ test("returning to the Board shows progress and lets the owner retry the stream"
   env.setTimeout = () => 1;
   env.dropStream(new Error("offline"));
   await p.ready();
-  assert.equal(get("retry-now").hidden, false);
-  get("retry-now").click();
+  assert.equal(get("console-retry-now").hidden, false);
+  get("console-retry-now").click();
   assert.equal(streams, 1);
   assert.equal(get("console-retry-now").hidden, true);
 });

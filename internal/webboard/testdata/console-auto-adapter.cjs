@@ -287,7 +287,7 @@ const scenarios = {
     await p.button('Open review').click();
     assert.equal(p.requests.length, 1);
     assert.equal(p.requests[0].body.choice, 'architecture.open');
-    assert.equal(p.context.location.hash, '#architecture', 'the page follows the accepted request');
+    assert.equal(p.context.location.hash, '#console/architecture', 'the page follows the accepted request');
     p.view.dispose();
   },
 
@@ -329,7 +329,7 @@ const scenarios = {
     assert.equal(p.button('Allow once'), undefined, 'other answers stay on the Home card');
     await p.button('Return with a reason').click();
     assert.equal(p.requests.at(-1).body.choice, 'inbox.return');
-    assert.deepEqual(p.hashes, ['#home'], 'the reason is asked on the Home card');
+    assert.deepEqual(p.hashes, ['#console/chat'], 'the reason is asked in the conversation');
     assert.ok(!p.text().includes('Request accepted.'), 'a question is not an acceptance');
     p.view.dispose();
   },
@@ -444,12 +444,6 @@ const scenarios = {
     assert.equal(listeners, p.unmounted, 'no listener outlives the view');
   }
 };
-
-// The page composer and this adapter must read the same words as commands.
-test('Auto adapter · typed commands', () => {
-  const rule = source => source.match(/typedCommand = (\/.*\/i)/)[1];
-  assert.equal(rule(adapter), rule(script));
-});
 
 // The adapter has no width logic: one tree serves every width, and the
 // component's own rules adapt it.
