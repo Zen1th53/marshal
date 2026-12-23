@@ -135,6 +135,7 @@ type ConversationFacts struct {
 	Generation     uint64                 `json:"generation"`
 	Provider       string                 `json:"provider"`
 	CLIVersion     string                 `json:"cliVersion"`
+	Connection     string                 `json:"connection,omitempty"` // "ACP 2.17.0" or "direct"
 	Account        string                 `json:"account"`
 	Plan           string                 `json:"plan"`
 	SignedIn       *bool                  `json:"signedIn"`
@@ -317,7 +318,7 @@ func conversationForFrame(src ThreadSource) *Conversation {
 		})}
 	}
 	out.Facts = &ConversationFacts{
-		Generation: f.Generation, Provider: string(f.Provider), CLIVersion: mask(f.CLIVersion), Account: mask(f.Account), Plan: mask(f.Plan), SignedIn: f.SignedIn,
+		Generation: f.Generation, Provider: string(f.Provider), CLIVersion: mask(f.CLIVersion), Connection: mask(f.Connection), Account: mask(f.Account), Plan: mask(f.Plan), SignedIn: f.SignedIn,
 		Title: mask(string(f.Title)), ConversationID: string(f.ConversationID),
 		Todo: eachWire(f.Todo, func(s control.PlanStep) ConversationStep {
 			return ConversationStep{Step: mask(string(s.Step)), State: s.State}
@@ -640,6 +641,7 @@ type Marshal struct {
 	Model         string `json:"model"`
 	ModelDefault  bool   `json:"modelDefault,omitempty"`
 	Effort        string `json:"effort"`
+	Connection    string `json:"connection,omitempty"` // "ACP 2.17.0" or "direct"
 	InUse         bool   `json:"inUse"`
 	Doing         string `json:"doing"`
 	ContextPct    int    `json:"contextPct"`
@@ -1236,7 +1238,7 @@ func FromBoard(b vm.Board) Frame {
 		Top: TopBar{WorkMode: b.Top.WorkMode, ChooseWorkMode: b.Top.ChooseWorkMode, Version: b.Top.Version, Project: b.Top.Project, Run: b.Top.Run, State: b.Top.State, StateTone: string(b.Top.StateTone),
 			Finalization: string(b.Top.Finalization), Workers: b.Top.Workers, Reviewing: b.Top.Reviewing, Built: b.Top.Built, Failed: b.Top.Failed, Inbox: b.Top.Inbox, Clock: stamp(b.Top.Clock), ProviderHomeNotice: b.Top.ProviderHomeNotice},
 		NowLine: NowLine{ManualDelivered: b.NowLine.ManualDelivered, VerificationNext: b.NowLine.VerificationNext, DeliveryBranch: b.NowLine.DeliveryBranch, Marshal: b.NowLine.Marshal, Work: b.NowLine.Work, StallWaiting: b.NowLine.StallWaiting, EarlierRuns: b.NowLine.EarlierRuns, FromYou: b.NowLine.FromYou, FromYouArchitecture: b.NowLine.FromYouArchitecture, FromYouOK: b.NowLine.FromYouOK, ChatAsked: b.NowLine.ChatAsked, ChatPrompt: b.NowLine.ChatPrompt, ChatStartup: b.NowLine.ChatStartup, ChatQueued: b.NowLine.ChatQueued, ArchitecturePending: b.NowLine.ArchitecturePending, NotDeliveredBranch: b.NowLine.NotDeliveredBranch, NotDelivered: b.NowLine.NotDelivered},
-		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, ModelDefault: b.Marshal.ModelDefault, Effort: b.Marshal.Effort, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
+		Marshal: Marshal{Provider: b.Marshal.Provider, Model: b.Marshal.Model, ModelDefault: b.Marshal.ModelDefault, Effort: b.Marshal.Effort, Connection: b.Marshal.Connection, InUse: b.Marshal.InUse, Doing: b.Marshal.Doing,
 			ContextPct: b.Marshal.ContextPct, ContextUsed: b.Marshal.ContextUsed, ContextWindow: b.Marshal.ContextWindow,
 			Limit5hResets: plannerResets(b.Marshal.Limit5hResets), WeeklyResets: plannerResets(b.Marshal.WeeklyResets),
 			Limit5hPct: b.Marshal.Limit5hPct, WeeklyPct: b.Marshal.WeeklyPct, ChatBound: b.Marshal.ChatBound,

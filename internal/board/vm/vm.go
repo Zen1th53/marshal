@@ -272,6 +272,7 @@ type Marshal struct {
 	Model         string // as the provider names it
 	ModelDefault  bool   // the live chat uses the provider's default model
 	Effort        string // low, medium, high ... empty when the provider has none
+	Connection    string // "ACP 2.17.0" or "direct"; empty where there is no choice
 	InUse         bool
 	Doing         string
 	ContextPct    int // -1 unknown

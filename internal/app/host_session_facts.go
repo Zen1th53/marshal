@@ -196,7 +196,7 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 	driver.mu.Unlock()
 
 	out := &control.SessionFacts{
-		Generation: generation, Provider: shownRef(conversation.Provider), CLIVersion: facts.CLIVersion, Account: facts.Account, Plan: facts.Plan,
+		Generation: generation, Provider: shownRef(conversation.Provider), CLIVersion: facts.CLIVersion, Connection: conversation.Connection, Account: facts.Account, Plan: facts.Plan,
 		Title: control.Text(facts.Title), ConversationID: shownRef(conversation.ProviderSession), Usage: usage,
 		Can: control.Abilities{Steer: &can.Steer, Stop: &can.Interrupt, Permission: &can.Permissions, Question: &can.Questions, Resume: &can.Resume,
 			Copy: &can.Fork, Compact: &can.Compact, Pictures: &can.Pictures, EmbeddedFiles: &can.EmbeddedFiles},

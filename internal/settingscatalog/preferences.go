@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -120,6 +121,12 @@ func preferenceDefault(key string) (string, bool) {
 		return string(data), true
 	case CrashReportsKey:
 		return CrashReportsAsk, true
+	case ClaudeAdapterKey:
+		return claudeAdapterDefault, true
+	case CodexAdapterKey:
+		return codexAdapterDefault, true
+	case ClaudeAdapterUpdatesKey, CodexAdapterUpdatesKey:
+		return AdapterUpdatesRegistry, true
 	}
 	if strings.HasPrefix(key, codexHomeChoicePrefix) {
 		// One on/off record per Codex home; the one that is on is the choice
@@ -185,6 +192,10 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 	if (key == ReadClaudeLimitsKey || key == ClaudeChatServicesKey) && actor != "owner" {
 		return p, fmt.Errorf("%s is the owner's choice: /marshal settings %s on|off", key, key)
 	}
+	adapterValues := AdapterValues(key)
+	if adapterValues != nil && actor != "owner" {
+		return p, fmt.Errorf("%s is the owner's choice: /marshal settings %s %s", key, key, strings.Join(adapterValues, "|"))
+	}
 	if key == ConsolePreferenceKey && value == ConsolePreferenceReset {
 		if _, err := ConsolePreferenceFor(current); err != nil {
 			if err := keepDamagedConsole(path, current); err != nil {
@@ -212,6 +223,10 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 	} else if key == CrashReportsKey {
 		if value != CrashReportsAsk && value != CrashReportsAlways && value != CrashReportsNever {
 			return p, fmt.Errorf("%s needs %s|%s|%s", key, CrashReportsAlways, CrashReportsNever, CrashReportsAsk)
+		}
+	} else if adapterValues != nil {
+		if !slices.Contains(adapterValues, value) {
+			return p, fmt.Errorf("%s needs %s", key, strings.Join(adapterValues, "|"))
 		}
 	} else if key == "display-theme" {
 		if value != "default" && value != "no-color" && value != "monochrome" && value != "high-contrast" && value != "light" {
@@ -302,7 +317,8 @@ func UserPreference(key string) string {
 
 func UserRows(p Preferences, getenv func(string) string) []Row {
 	out := []Row{}
-	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey, ReadClaudeLimitsKey, ClaudeChatServicesKey, CodexHomeKey} {
+	keys := []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey, ReadClaudeLimitsKey, ClaudeChatServicesKey, CodexHomeKey}
+	for _, key := range append(keys, AdapterKeys()...) {
 		raw := Preference(p, key)
 		eff, source := raw, "user default"
 		if _, ok := p.Values[key]; ok {
@@ -340,6 +356,9 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 		if key == ClaudeChatServicesKey {
 			help, applies = claudeChatServicesHelp, ClaudeChatServicesApplies
 		}
+		if AdapterValues(key) != nil {
+			help, applies = adapterHelp(key), AdapterApplies
+		}
 		if key == CodexHomeKey {
 			help, applies = CodexHomeHelp, "next Codex launch"
 			raw, eff, source = CodexHomePreference(p), CodexHomePreference(p), "user default"
@@ -355,9 +374,15 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 		if key == "thermal-window" {
 			units = "seconds"
 		}
-		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: applies, Help: help, OwnerOnly: key == ReadClaudeLimitsKey || key == ClaudeChatServicesKey})
+		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: applies, Help: help, OwnerOnly: key == ReadClaudeLimitsKey || key == ClaudeChatServicesKey || AdapterValues(key) != nil})
 	}
 	return out
+}
+
+// UpdateChecksOff reports whether the environment of this launch forbids looking
+// for new versions.
+func UpdateChecksOff(getenv func(string) string) bool {
+	return updateOptOut(getenv("MARSHAL_NO_UPDATE_CHECK"))
 }
 
 func updateOptOut(v string) bool {

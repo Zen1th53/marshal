@@ -1223,7 +1223,7 @@ func (w *Workspace) composerFacts(c composerChat, view console.ThreadView) strin
 	if c.facts != nil {
 		f = *c.facts
 	}
-	parts := []console.FactsPart{{Text: c.name(), Drop: 0}, {Text: f.CLIVersion, Drop: 7}}
+	parts := []console.FactsPart{{Text: c.name(), Drop: 0}, {Text: f.CLIVersion, Drop: 7}, {Text: f.Connection, Drop: 5}}
 	if c.id != "" {
 		parts = append(parts, console.FactsPart{Text: choiceLabel(f.Model), Drop: 2}, console.FactsPart{Text: choiceLabel(f.Level), Drop: 4}, console.FactsPart{Text: choiceLabel(f.Mode), Drop: 3})
 	}
