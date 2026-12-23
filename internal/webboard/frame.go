@@ -935,6 +935,7 @@ type LimitRow struct {
 }
 
 type Inbox struct {
+	Selected   string   `json:"selected,omitempty"`
 	Open       []string `json:"open,omitempty"`
 	Inspecting bool     `json:"inspecting,omitempty"`
 	Setup      bool     `json:"setup,omitempty"`
@@ -1251,7 +1252,7 @@ func FromBoard(b vm.Board) Frame {
 		Workers:   []Worker{},
 		Limits:    limits(b.Limits, b.StatusNow()),
 		FirstUse:  firstUseFrame(b.Limits, setup.Current()),
-		Inbox:     Inbox{Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Setup: b.Inbox.Setup, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
+		Inbox:     Inbox{Selected: b.Inbox.Selected, Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Setup: b.Inbox.Setup, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
 		Activity:  []Event{},
 		Steps:     Steps{Items: []Step{}, Quiet: secs(b.Steps.Quiet), Model: b.Steps.Model},
 		Requests:  []Request{},

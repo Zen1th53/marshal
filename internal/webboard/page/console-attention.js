@@ -119,8 +119,11 @@ export function createAttention(root, controller) {
     first = primary.key;
     const row = at ? Math.max(0, rows.indexOf(at, 1)) : 0;
     if (!row) at = "";
-    const model = row ? waitingRow(frame, at, controller) : primary;
-    const count = rows.length > 1 ? row + 1 + " of " + rows.length : "";
+    const model = rows[row] === unmatched ? restRow(frame) : row ? waitingRow(frame, at, controller) : primary;
+    const matched = rows[1] !== unmatched;
+    const count = rows.length < 2 ? null : matched ?
+      {text: rows.length + " wait for you · " + (row + 1) + " of " + rows.length, steps: true} :
+      {text: row ? "Back to the first card" : attention.remaining + 1 + " wait for you"};
     move = step => {
       const to = (row + step + rows.length) % rows.length;
       at = to ? rows[to] : "";
@@ -156,7 +159,9 @@ export function createAttention(root, controller) {
     card.tabIndex = 0;
     card.setAttribute("aria-label", model.title);
     const head = element("div", "ca-head");
-    const count = element("span", "ca-count");
+    const count = element("button", "ca-count");
+    count.type = "button";
+    count.onclick = () => { if (live() && go(1)) current.sign.focus(); };
     const nav = element("div", "ca-pager");
     nav.setAttribute("role", "group");
     nav.setAttribute("aria-label", "What waits on you");
@@ -277,9 +282,9 @@ export function createAttention(root, controller) {
         measure();
       }
       tick();
-      count.textContent = remaining;
-      if (!remaining) nav.replaceChildren();
-      else if (!nav.firstChild) nav.append(back, count, onward);
+      count.textContent = remaining?.text || "";
+      const shown = !remaining ? [] : remaining.steps ? [back, count, onward] : [count];
+      if (nav.children.length !== shown.length) nav.replaceChildren(...shown);
     }
     function button(parent, label, run, primary = false) {
       const b = element("button", primary ? "ca-primary" : "", label);
@@ -641,7 +646,7 @@ export function createAttention(root, controller) {
     drawActions();
     steadyAt = readyAt;
     return {card, moved, tick, identity: model.identity, refresh, measure,
-      idle: () => !pending && !editor && !armed && !page, nav: step => step < 0 ? back : onward};
+      idle: () => !pending && !editor && !armed && !page, sign: count, nav: step => step < 0 ? back : onward};
   }
 
   return {update, sent() { current?.sent?.(); }, destroy() {
@@ -809,12 +814,21 @@ export function mountNotify(menu) {
 }
 
 // others lists the waiting rows behind the card, in the Board's order. The
-// Board counts what waits but does not say which row is the card's own. When
-// the rows do not add up to its count, there is nothing safe to step through.
+// Board names the card's own row when it has one. When the rows do not add up
+// to the Board's count, none of them is stepped to on its own: one row stands
+// for the rest, so that the count is still seen and leads somewhere.
+const unmatched = "\0rest";
 function others(f, attention, model) {
+  const rows = waitingRows(f, attention, model);
+  return rows.length || !(attention.remaining > 0) ? rows : [unmatched];
+}
+
+function waitingRows(f, attention, model) {
   const rows = (f.inbox?.lines || []).slice(), left = attention.remaining;
   if (!(left > 0) || new Set(rows).size !== rows.length || rows.some(row => !row)) return [];
-  if (attention.kind === "inbox") rows.shift();
+  const selected = attention.kind === "decision" && f.inbox.selected;
+  if (selected && f.inbox.open?.includes(selected)) rows.splice(f.inbox.open.indexOf(selected), 1);
+  else if (attention.kind === "inbox") rows.shift();
   else {
     const said = [f.nowLine?.fromYou, model.noticeTitle, model.title, ...model.lines].filter(Boolean);
     const own = rows.filter(row => said.some(text => row === text || row.endsWith(" " + text)));
@@ -876,6 +890,14 @@ function waitingRow(f, line, controller) {
   const identity = JSON.stringify(["row", f.act?.card, line,
     actions.map(a => [a.name, a.label, a.cap && {...a.cap, token: undefined}])]);
   return {identity, title, lines: [offer.line], editable: [], actions, diffs: []};
+}
+
+// restRow is all that waits when it cannot be told apart from the card.
+function restRow(f) {
+  const lines = [...new Set((f.inbox?.lines || []).filter(Boolean))];
+  lines.push("Answer the first card. The next one then takes its place.");
+  return {identity: JSON.stringify(["rest", f.act?.card, lines]), title: "Everything that waits on you",
+    lines, editable: [], actions: [], diffs: []};
 }
 
 // The words before a reason sent from a delivery card.

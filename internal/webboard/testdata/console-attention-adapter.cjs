@@ -409,7 +409,7 @@ const cases = {
       b.context.details = () => reply(b);
       const s = shell(b, approvalFrame());
       await flush();
-      assert.deepEqual(s.buttons(), ["Approve"]);
+      assert.deepEqual(s.buttons(), ["2 wait for you", "Approve"]);
       b.context.deliver();
       await flush();
       assert.equal(b.reads.length, 1);

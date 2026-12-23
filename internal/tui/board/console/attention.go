@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
+	"github.com/rivo/uniseg"
 )
 
 // AttentionID travels back to the controller intact. Never display or log it.
@@ -32,6 +33,10 @@ type AttentionItem struct {
 	Call, Tree string
 	Expires    time.Time
 	Files      []AttentionFile
+	// Offer marks a card that holds up no work: it gives its place to one that does.
+	Offer bool
+	// Clickable permits a single click on a visible answer.
+	Clickable bool
 	// Where says how to answer what this card has no key for.
 	Where string
 	// Urgent is a question that ends by itself soon: it comes to the front once.
@@ -117,13 +122,14 @@ type Attention struct {
 	keys, shown, diff         bool
 	file, offset, page, limit int
 	painted                   []attentionOption
+	optionRow                 int // the first answer's row in the painted card, -1 for none
 	diffRows                  []threadRow
 	diffWidth                 int
 	diffNamed                 bool
 	choice                    vm.Choice
 	input                     inbox.View
 	feedback                  string
-	sent, raised              map[AttentionID]bool
+	sent, raised, seen        map[AttentionID]bool
 	controller                AttentionController
 	warning                   AttentionWarning
 }
@@ -181,7 +187,7 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		}
 	}
 	i := a.find(old.ID())
-	if i > 0 && old.chatKey() && !answering && !a.diff && !a.items[0].chatKey() && !known[a.items[0].ID()] {
+	if i > 0 && !answering && !a.diff && old.chatKey() && !a.items[0].chatKey() && !known[a.items[0].ID()] {
 		// A new question does not arrive behind a card that asks nothing.
 		a.selectItem(0)
 	} else if i < 0 || !had {
@@ -208,7 +214,31 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		a.cancel()
 	}
 	a.keys = keys
+	a.yield()
 	a.raise()
+	if len(a.items) > 0 {
+		if a.seen == nil {
+			a.seen = map[AttentionID]bool{}
+		}
+		a.seen[a.current().ID()] = true
+	}
+}
+
+// yield puts a card that holds up work in the place of one that does not, as
+// soon as no answer and no diff is open. The owner can page back to the other:
+// a card that was in front once does not push itself forward again.
+func (a *Attention) yield() {
+	for id := range a.seen {
+		if a.find(id) < 0 {
+			delete(a.seen, id)
+		}
+	}
+	if a.Answering() || a.diff || !a.current().Offer {
+		return
+	}
+	if i := slices.IndexFunc(a.items, func(it AttentionItem) bool { return !it.Offer && !a.seen[it.ID()] }); i >= 0 {
+		a.selectItem(i)
+	}
 }
 
 // raise brings a question that ends by itself to the front the first time it
@@ -285,6 +315,45 @@ func (a *Attention) Count(match func(kind string) bool) (n int) {
 // Holds reports whether an item of a kind that match accepts waits, shown or not.
 func (a *Attention) Holds(match func(kind string) bool) bool {
 	return slices.ContainsFunc(a.items, func(it AttentionItem) bool { return match(it.Card.Kind) })
+}
+
+// Page changes only the painted card, leaving any text editor in place.
+func (a *Attention) Page(revision string, forward bool) bool {
+	if !a.shown || len(a.items) < 2 || a.current().Card.Revision != revision || a.input.WantsText() {
+		return false
+	}
+	a.seen[a.current().ID()] = true
+	a.selectItem(attentionStep(a.index, len(a.items), forward))
+	return true
+}
+
+// OptionRows reports the complete, visible answer rows of the painted card.
+func (a *Attention) OptionRows(visit func(row, width int, key string)) {
+	if !a.shown || !a.current().Clickable || a.diff || a.optionRow < 0 {
+		return
+	}
+	for i, o := range a.painted {
+		k, label := o.words("")
+		if !a.keys && !o.numbered() {
+			k = "tab " + k
+		}
+		visit(a.optionRow+i, uniseg.StringWidth(k+" "+label), o.key)
+	}
+}
+
+// Click submits only an answer still offered by the same card.
+func (a *Attention) Click(revision, key string) {
+	if !a.shown || !a.current().Clickable || a.current().Card.Revision != revision || a.choice.ID != "" || a.input.WantsText() {
+		return
+	}
+	for _, o := range a.painted {
+		// An answer with an action of its own goes through the inbox's questions.
+		if o.key == key && o.action == 0 && a.available(o.choice) {
+			a.choice = o.choice
+			a.submit()
+			return
+		}
+	}
 }
 
 // Offers reports whether the painted card shows key.

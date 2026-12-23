@@ -317,7 +317,7 @@ test("a row's action names its own task and request", async () => {
   assert.deepEqual([choice, value, token], ["card/open", "ask-1", "open-token"]);
 });
 
-test("a count that cannot be stepped through is not shown", async () => {
+test("a count that cannot be stepped through still shows and opens the rest", async () => {
   for (const [lines, remaining] of [[["Review plan"], 3], [[], 1], [["a", "b"], 1], [["Review plan", "b", "b"], 2], [["Review plan", "b"], undefined]]) {
     const p = page();
     p.frame.inbox = {lines};
@@ -326,6 +326,14 @@ test("a count that cannot be stepped through is not shown", async () => {
     await p.ready();
     assert.doesNotMatch(p.slot.textContent, /\d of \d/);
     assert.ok(!p.slot.all("button").some(b => b.getAttribute("aria-label") === "Next"));
+    assert.ok(p.button("Approve"));
+    const sign = p.slot.all("button").find(b => /wait for you$/.test(b.textContent));
+    assert.equal(sign?.textContent, remaining && remaining + 1 + " wait for you");
+    if (!sign) continue;
+    sign.click();
+    for (const line of lines) assert.ok(p.slot.textContent.includes(line));
+    assert.ok(!p.button("Approve"));
+    p.button("Back to the first card").click();
     assert.ok(p.button("Approve"));
   }
   // The card's own row is not counted twice.

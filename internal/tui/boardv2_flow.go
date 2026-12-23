@@ -1001,11 +1001,23 @@ func decisionUrgency(kind string, answerPending, architectureBlocks bool) fromYo
 		return fromYouArchitectureBlock
 	case kind == decisionArchitecture:
 		return fromYouArchitecture
-	case quietCard(kind):
+	case quietCard(kind), kind == decisionNext, kind == decisionOldWorkers, kind == decisionImportedMemories, kind == decisionCrash:
 		return fromYouQuiet
 	default:
 		return fromYouDecision
 	}
+}
+
+// urgency is the one order of the waiting cards. The terminal's queue and the
+// card the Web shows both follow it.
+func (d v2Decision) urgency(architectureBlocks bool) fromYouUrgency {
+	switch {
+	case d.card.Resume:
+		return fromYouPause
+	case d.card.MemoryRequest && !d.card.AnswerPending:
+		return fromYouQuiet // a memory to keep holds up no turn
+	}
+	return decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)
 }
 
 func (in flowIn) architectureBlocks() bool {

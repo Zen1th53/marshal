@@ -41,7 +41,7 @@ func TestConsoleAttentionMountHome(t *testing.T) {
 			}
 		}
 		text := StripANSI(strings.Join(frame, "\n"))
-		if strings.Count(text, "waits on you") != 1 || !strings.Contains(text, "1 of 2") ||
+		if strings.Count(text, "2 wait for you") != 1 || !strings.Contains(text, "1 of 2") ||
 			!strings.Contains(frame[size.rows-2], c.draft) || !strings.Contains(frame[size.rows-1], "KEYS") {
 			t.Fatal(text)
 		}
