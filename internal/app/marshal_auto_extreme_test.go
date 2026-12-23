@@ -91,6 +91,14 @@ func TestPlanWrittenBeforeTheFirstAcceptIsStillTaken(t *testing.T) {
 // Marshal ended without a goodbye while Auto built before the first Accept. The
 // architecture is offered again, unchanged, or delivery could never be allowed.
 func TestAutoOffersTheLostArchitectureAgainDuringTheBuild(t *testing.T) {
+	// The Board offers it, or delivery does when it comes first: then delivery
+	// waits for the Accept and goes on after it.
+	t.Run("the Board", func(t *testing.T) { offersTheLostArchitectureAgain(t, false) })
+	t.Run("delivery", func(t *testing.T) { offersTheLostArchitectureAgain(t, true) })
+}
+
+func offersTheLostArchitectureAgain(t *testing.T, byDelivery bool) {
+	t.Helper()
 	r, draft, profile := canonicalNativeBridgeFixture(t, true)
 	ctx := t.Context()
 	writeRepoFile(t, r.ProjectRoot(), "app.js", "export const app = 1;\n")
@@ -120,28 +128,30 @@ func TestAutoOffersTheLostArchitectureAgainDuringTheBuild(t *testing.T) {
 		t.Fatal(err)
 	}
 	binding := r.ProjectContractBinding()
-	lose := func() store.PendingProjectContract {
-		t.Helper()
-		before, found, err := r.store.ReadPendingProjectContract(ctx, binding, "")
-		if err != nil || !found {
-			t.Fatalf("no architecture waits: %v", err)
-		}
-		if err := r.store.ExpireMCPLaunch(ctx, binding.StorageID, before.Launch); err != nil {
-			t.Fatal(err)
-		}
-		if err := r.RecoverInterruptedReview(ctx, "SESSION-required"); err != nil {
-			t.Fatal(err)
-		}
-		return before
-	}
 	snapshot, err := s.PlanApprovalSnapshot(ctx, "lost-review")
 	if err != nil {
 		t.Fatal(err)
 	}
-	if run, err := s.ApproveImportedPlan(owner.Context(ctx), "lost-review", snapshot); err != nil || !s.defersArchitecture(ctx, run) {
+	run, err := s.ApproveImportedPlan(owner.Context(ctx), "lost-review", snapshot)
+	if err != nil || !s.defersArchitecture(ctx, run) {
 		t.Fatalf("the run does not build before the Accept: %v", err)
 	}
-	before := lose()
+	before, found, err := r.store.ReadPendingProjectContract(ctx, binding, "")
+	if err != nil || !found {
+		t.Fatalf("no architecture waits: %v", err)
+	}
+	if err := r.store.ExpireMCPLaunch(ctx, binding.StorageID, before.Launch); err != nil {
+		t.Fatal(err)
+	}
+	if byDelivery {
+		_, err := s.architectureDeliveryGateEdition(ctx, run, r.ArchitectureRevisionCommit(ctx))
+		var wait *architectureDeliveryWait
+		if !errors.As(err, &wait) || wait.revision != before.Revision {
+			t.Fatalf("delivery does not wait for the Accept: %v", err)
+		}
+	} else if err := r.RecoverInterruptedReview(ctx, "SESSION-required"); err != nil {
+		t.Fatal(err)
+	}
 	after, found, err := r.store.ReadPendingProjectContract(ctx, binding, "")
 	if err != nil || !found || after.Digest != before.Digest || after.Revision != before.Revision {
 		t.Fatalf("offered again: %+v found=%v, was %+v: %v", after, found, before, err)

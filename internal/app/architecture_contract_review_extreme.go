@@ -299,6 +299,28 @@ func (r *Runtime) RecoverInterruptedReview(ctx context.Context, session string) 
 			return err
 		}
 	}
+	return r.offerInterruptedReview(ctx, sub)
+}
+
+// recoverDeliveryReview offers the lost first draft again when delivery needs
+// it, so that delivery waits for the owner's Accept instead of stopping over
+// something that nobody can accept.
+func (r *Runtime) recoverDeliveryReview(ctx context.Context) error {
+	binding := r.ProjectContractBinding()
+	if _, err := r.store.ReadAcceptedProjectContract(ctx, binding); !errors.Is(err, projectcontext.ErrReviewPending) {
+		return err
+	}
+	if _, applying, err := r.store.ReadOwnerAcceptedProjectContract(ctx, binding); err != nil || applying {
+		return err
+	}
+	sub, ok, err := r.store.InterruptedContract(ctx, binding)
+	if err != nil || !ok {
+		return err
+	}
+	return r.offerInterruptedReview(ctx, sub)
+}
+
+func (r *Runtime) offerInterruptedReview(ctx context.Context, sub store.ProjectContractSubmission) error {
 	digest, err := sub.Contract.CanonicalDigest()
 	if err != nil || len(digest) < 39 {
 		return err
