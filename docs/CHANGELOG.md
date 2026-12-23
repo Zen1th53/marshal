@@ -220,6 +220,14 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - An answer that waits for the Marshal is kept when you open a second window and the background Marshal then stops. An answer that the next Marshal does not take stays saved and goes to the one after it.
 - Files and commands you allowed no longer appear as outside changes, and undo never offers to remove them.
 - A note you started for Marshal in Auto is still there when you come back.
+- In the terminal, `d` on the delivery card opens each task's changes.
+- A run you closed no longer says that it waits for you, and a refused final check waits as one card, not two.
+- The view of a waiting card names its choices without internal names.
+- On the Web, a press on a button is no longer lost when the page redraws it at that moment. In the terminal, `Ctrl+K`, **Continue** works while the chat has the keys.
+- **Restart this worker** works as often as you press it. The third time for one task used to end the worker and start none.
+- A worker that fails when its automatic retries are used up brings one card that offers a fresh attempt, not two.
+- `/status`, `/inspect task`, `/rollback history` and `/stop` answer correctly when an order is built and nothing runs.
+- The status line presets on the Web no longer show a hint that covers the preset above, and on a phone the status line keeps the engine's name while a task runs.
 
 ### Governed edition
 
@@ -241,6 +249,8 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - Governed edition: a written plan asks for your approval in the terminal.
 - Governed edition: `/marshal continue` is no longer read as a new goal, so a finished run can still be delivered.
 - Governed edition: Marshal says why Antigravity cannot be the Marshal and why OpenCode's own sign-in cannot be used, and what to choose.
+- Governed edition: leaving Marshal while it asks about a sign-in no longer leaves an empty terminal. The question stays unanswered.
+- Governed edition: at the limit of attempts, **Restart this worker** leads to a card that asks you for one more.
 
 ### Known limits
 
