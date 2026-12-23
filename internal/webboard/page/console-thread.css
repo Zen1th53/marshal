@@ -27,8 +27,9 @@
   overscroll-behavior: contain;
   scrollbar-width: thin;
 }
-/* The mark of the model at work takes no room until something draws it. */
-.console-thread .ct-mark { position: absolute; left: 0; top: 50%; width: 46px; height: 26px; margin-top: -13px; overflow: hidden; border-radius: var(--radius); }
+.console-thread .ct-working { position: relative; min-height: 24px; }
+/* The model at work: a calm band after the words. It takes no room until something draws it. */
+.console-thread .ct-mark { position: absolute; left: 208px; right: 0; top: 50%; height: 44px; margin-top: -22px; overflow: hidden; pointer-events: none; }
 .console-thread .ct-time:not(.ct-working) .ct-mark, .console-thread .ct-mark:empty { display: none; }
 .console-thread .ct-frame { overflow: clip; }
 .console-thread .ct-list {
@@ -238,6 +239,7 @@
   .console-thread .ct-list { padding: 18px 14px 20px; }
   .console-thread .ct-message { grid-template-columns: minmax(0, 1fr); }
   .console-thread :is(.ct-tool, .ct-time) { padding-left: 0; }
+  .console-thread .ct-mark { left: 124px; }
   .console-thread .ct-state { display: inline; margin-left: 8px; }
   .console-thread .ct-prompt p { margin-left: 0; }
   .console-thread .ct-who .ct-copy { margin-left: 4px; }
@@ -251,13 +253,11 @@
   :root:not([data-away]) .console-thread .ct-lead.ct-streaming .ct-body::after { animation: ct-caret .5s ease-in-out infinite alternate; }
   /* A light passes over the words while a turn runs. */
   .console-thread .ct-working {
-    width: fit-content;
-    background: linear-gradient(100deg, var(--ct-muted) 40%, var(--ct-text) 47%, var(--ct-accent) 52%, var(--ct-muted) 60%) 100% 0 / 260% 100%;
+    background: linear-gradient(100deg, var(--ct-muted) 40%, var(--ct-text) 47%, var(--ct-accent) 52%, var(--ct-muted) 60%) 390px 0 / 390px 100%;
     background-clip: text;
     -webkit-background-clip: text;
     color: transparent;
   }
-  .console-thread .ct-working:has(> .ct-mark[data-living]) { padding-left: 54px; }
   :root:not([data-away]) .console-thread .ct-working { animation: ct-light 2s linear infinite; }
   .console-thread .ct-active::before { transition: opacity var(--motion-base) var(--motion-soft); animation: ct-grow 170ms var(--motion-arrive); transform-origin: top; }
   .console-thread .ct-done::before { animation: ct-end 850ms var(--motion-soft); }

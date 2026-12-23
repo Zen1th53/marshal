@@ -42,7 +42,8 @@ const document = {createElement: tag => new Element(tag), activeElement: null};
 function setup(answer, saved) {
   const posts = [], uploads = [], sent = [], made = {}; // made.hold delays a picture
   const env = vm.createContext({document, setTimeout, clearTimeout, Event: class { constructor(type) { this.type = type; } }});
-  vm.runInContext(read("console-composer.js") + read("console-provider.js"), env);
+  vm.runInContext("document.addEventListener = () => {};" + read("console-particles.js") + `
+    MarshalParticles.create = (el, look) => ({set() {}, destroy() {}});` + read("console-composer.js") + read("console-provider.js"), env);
   const composer = env.createConsoleComposer(), kept = [];
   if (saved) {
     env.createConsoleProvider.pictureStore = () => ({load: async () => saved, save: files => { kept.push(files); }});
