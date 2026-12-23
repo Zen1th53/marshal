@@ -597,6 +597,12 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 	short := func(text control.Text) string {
 		return redactChatText(chattransport.OneLine(string(text), max(20, home.Cols-24)), secrets)
 	}
+	thread.mu.Lock()
+	cols, rows := thread.shown.cols, thread.shown.rows
+	thread.mu.Unlock()
+	if rows > 0 {
+		thread.refresh(w, cols, rows) // earlier messages may have joined since the last frame
+	}
 	if note := thread.pastNote(); note != "" {
 		add(note, "dim")
 	}
