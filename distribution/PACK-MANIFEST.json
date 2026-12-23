@@ -1146,8 +1146,8 @@
     },
     {
       "path": "internal/api/server_test.go",
-      "sha256": "e00fd0c5ec1a2fa476f753b01e5fae1d5c88b0290e254cc0f4cd6aef5c246876",
-      "bytes": 7585
+      "sha256": "76d8d7d11ef15fc66bbd8b15ba7aa85eeb4cf6d2fbf1cc7db20d7279340ed84d",
+      "bytes": 7653
     },
     {
       "path": "internal/app/acceptance_broker_test.go",
@@ -4941,8 +4941,8 @@
     },
     {
       "path": "internal/app/marshal_provider_switch_extreme.go",
-      "sha256": "c6852d0eb9eff694ea40ea661539f04f702e0a1710a8633963a8af8413c81d6f",
-      "bytes": 9867
+      "sha256": "3e56a0d28e7baab1c2ad782fcaac99744155c0a19f71e4b868246d596f0d2fbb",
+      "bytes": 9931
     },
     {
       "path": "internal/app/marshal_provider_switch_test.go",
@@ -13701,13 +13701,13 @@
     },
     {
       "path": "internal/netpolicy/broker_subscription_test.go",
-      "sha256": "9362cd0e14778e77aeae1cc92cfe76db8bc157a713d5646221831d9323a19657",
-      "bytes": 18311
+      "sha256": "45a3ea9285b903f4325c7766355a2f516e0eefedd6c8a38caf6f9e92a745edd6",
+      "bytes": 18505
     },
     {
       "path": "internal/netpolicy/broker_test.go",
-      "sha256": "a5086149bf266d068c36c1228fe65c8e23dd484e71d23a4ebc9e90e25f440af9",
-      "bytes": 14126
+      "sha256": "535f24d50f57cb8724087803050ba920a998ef4d5eca506b45b8b1b7303d194a",
+      "bytes": 14122
     },
     {
       "path": "internal/netpolicy/private_resolution_default.go",
