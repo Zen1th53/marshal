@@ -5116,8 +5116,8 @@
     },
     {
       "path": "internal/app/marshal_role_model.go",
-      "sha256": "d5a2e94afd553974fd1563af7d1d736aa2f652b57d93b1e27cc06c62732b7824",
-      "bytes": 16461
+      "sha256": "c9da4030856338acf61099020820af02981928f4c374a56e9f7cad5fb5616bf3",
+      "bytes": 16982
     },
     {
       "path": "internal/app/marshal_role_recheck.go",
@@ -21816,8 +21816,8 @@
     },
     {
       "path": "internal/tui/native_briefing.go",
-      "sha256": "057257dcfee0060f56b486849ba3c95758610cfe895d4432fdbdbe52df1a282d",
-      "bytes": 33228
+      "sha256": "9e585e6ea199b41f240d5c08d1848348b9c8647892ab04010776147ed0930ac3",
+      "bytes": 33311
     },
     {
       "path": "internal/tui/native_briefing_memory.go",
