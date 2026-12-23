@@ -19,7 +19,8 @@ function createConsoleRuns(dependencies) {
   function button(cls, text, action) {
     const el = node("button", cls, text);
     el.type = "button";
-    el.addEventListener("click", action);
+    // The second press of a double-click would undo the first.
+    el.addEventListener("click", event => { if (!(event?.detail > 1)) action(event); });
     return el;
   }
   function join(...parts) { return parts.filter(Boolean).join(" · "); }

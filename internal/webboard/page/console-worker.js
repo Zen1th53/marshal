@@ -28,7 +28,8 @@ function node(tag, cls, text) {
 function button(cls, text, click) {
   const el = node("button", cls, text);
   el.type = "button";
-  el.addEventListener("click", click);
+  // The second press of a double-click would undo the first.
+  el.addEventListener("click", event => { if (!(event?.detail > 1)) click(event); });
   return el;
 }
 function count(n, one, many) { return n + " " + (n === 1 ? one : many); }
@@ -262,8 +263,11 @@ export function createLanes(root, {evGet} = {}) {
     const {id, task, title} = subject(l, tasks), state = laneState(l);
     lane.data = l;
     lane.task = id;
-    lane.base = l.elapsedSec || 0;
-    lane.seen = performance.now();
+    // A frame that brings no newer time does not set the clock back.
+    if (lane.base !== (l.elapsedSec || 0)) {
+      lane.base = l.elapsedSec || 0;
+      lane.seen = performance.now();
+    }
     lane.provider = l.provider || l.name?.replace(/-\d+$/, "") || "";
     const model = l.model || (l.reviewing ? "" : task?.model) || "";
     // A lane goes on with another model when its provider or Marshal changes it.
