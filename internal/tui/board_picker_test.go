@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -149,5 +150,45 @@ func TestPickerQQuits(t *testing.T) {
 	}
 	if !answerQuitAfterSettle(t, w) || !w.commandExitRequested() {
 		t.Fatal("q then Enter did not exit")
+	}
+}
+
+// At its start an attached window leaves the check of the chosen engine to its
+// host: with a check in both, one sign-in is asked for twice. An engine that is
+// known to be out, or none chosen, is still this window's matter.
+func TestAttachedWindowLeavesThePlannerCheckToItsHost(t *testing.T) {
+	reset := time.Now().Add(3 * time.Hour)
+	for name, c := range map[string]struct {
+		attached      bool
+		saved, asked  string
+		left          float64
+		checks, opens bool
+	}{
+		"attached, chosen":           {attached: true, saved: "claude", left: 60},
+		"own host":                   {saved: "claude", left: 60, checks: true},
+		"attached, none chosen":      {attached: true, left: 60, checks: true},
+		"attached, another asked":    {attached: true, saved: "claude", asked: "codex", left: 60, checks: true},
+		"attached, chosen and spent": {attached: true, saved: "claude", checks: true, opens: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			installPickerStubs(t, "claude")
+			w := pickerWorkspace(t, quotaLeft("claude", c.left, reset))
+			w.nativeStartupProvider = c.asked
+			if c.attached {
+				w.executionClient = struct{ control.Client }{}
+			}
+			if c.saved != "" {
+				if err := saveDefaultProvider(w.providerRoot(), c.saved); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.permissions.signInAsked = []string{"synthetic"} // a check here begins by clearing it
+			if opens := w.decideMarshalPicker(t.Context()); opens != c.opens {
+				t.Errorf("the launch screen opens: %v", opens)
+			}
+			if checked := len(w.permissions.signInAsked) == 0; checked != c.checks {
+				t.Errorf("this window checks the engines: %v", checked)
+			}
+		})
 	}
 }

@@ -520,6 +520,25 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 	return true
 }
 
+// hostChecksPlanner reports that this window leaves the check of the chosen
+// engine to its host, which makes it to open the chat. With a check in both the
+// owner would be asked twice about the same sign-in. An engine that is missing,
+// switched off, signed out or at its limit still opens the launch screen here.
+func (w *Workspace) hostChecksPlanner(ctx context.Context, root string) bool {
+	if !w.attachedWindow() {
+		return false
+	}
+	saved := project.SavedPlanner(root)
+	if asked := providerWorker(w.nativeStartupProvider); saved == "" || providerspec.CanBeMarshal(asked) && asked != saved {
+		return false
+	}
+	settings := w.plannerSettings(ctx)
+	return slices.ContainsFunc(w.marshalCandidates(ctx), func(c pickerCand) bool {
+		c.disabled = !settings.ProviderEnabled(c.provider)
+		return c.provider == saved && c.canPlan()
+	})
+}
+
 // decideMarshalPicker decides who plans and whether the launch screen opens.
 // It returns true when the screen opens (no provider can plan); the caller
 // then holds the chat-start callbacks until the owner leaves it. When it
@@ -528,6 +547,10 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 // first Auto or Manual question.
 func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	root := w.providerRoot()
+	if w.hostChecksPlanner(ctx, root) {
+		w.closePicker()
+		return false
+	}
 	cands, modelWaits := w.tryPlanners(ctx)
 	// An explicit provider choice can arrive while startup probes candidates.
 	w.picker.selectionMu.Lock()
