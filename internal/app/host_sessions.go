@@ -1293,7 +1293,17 @@ func (s hostSender) Send(ctx context.Context, turn chattransport.Turn, how chatt
 	}
 	how.Attachments = append(how.Attachments, pictures...)
 	if how.Steer != "" {
-		return s.SessionDriver.Send(ctx, turn, how)
+		c.mu.Lock()
+		into := c.shownAs
+		if string(how.Steer) != c.turn.ID {
+			into = "" // it runs no more, and the driver refuses
+		}
+		c.mu.Unlock()
+		if err := s.SessionDriver.Send(ctx, turn, how); err != nil {
+			return err
+		}
+		c.noteAdded(ctx, into, turn)
+		return nil
 	}
 	if c.running() != s.generation {
 		return chattransport.Refuse(chattransport.ErrNotRunning)
@@ -1810,7 +1820,7 @@ func (c *HostSession) whyNotWaiting(ctx context.Context, id string) error {
 	return hostlog.ErrDecisionEnded
 }
 
-// cutOff closes the turn of the owner that runs now, because the work mode
+// cutOff closes the turn that runs now, because the work mode
 // changed to mode and the provider is ended for it. It returns the ID of the
 // turn in the transcript, or empty when no answer to the owner was cut. The
 // caller ends the conversation next.
@@ -1823,7 +1833,7 @@ func (c *HostSession) cutOff(mode string) (shownAs string) {
 	turn, shown, generation := c.turn, c.turn, c.conversation.Generation
 	shown.ID = c.shownAs
 	c.mu.Unlock()
-	if turn.ID == "" || !turn.Owner {
+	if turn.ID == "" {
 		return ""
 	}
 	cut := false
@@ -1835,7 +1845,7 @@ func (c *HostSession) cutOff(mode string) (shownAs string) {
 		}
 		return err
 	})
-	if !cut {
+	if !cut || !turn.Owner {
 		return ""
 	}
 	c.save(func(ctx context.Context) error {

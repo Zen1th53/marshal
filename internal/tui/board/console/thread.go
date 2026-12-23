@@ -84,8 +84,10 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 	for _, turn := range t.Turns {
 		key := ThreadScroll{turn: turn.ID}
 		l.space(key)
-		l.message(key, turn.Prompt, true, false)
-		if at := turn.StartedAt; at != nil && !at.IsZero() {
+		if !turn.FromMarshal {
+			l.message(key, turn.Prompt, true, false)
+		}
+		if at := turn.StartedAt; at != nil && !at.IsZero() && !turn.FromMarshal {
 			r := &l.rows[len(l.rows)-1]
 			stamp := "  " + at.Local().Format("15:04")
 			if uniseg.StringWidth(r.text+r.suffix+stamp) <= v.width() {
@@ -96,11 +98,13 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 			}
 		}
 		tool := false
-		for _, b := range turn.Blocks {
+		for i, b := range turn.Blocks {
 			key = ThreadScroll{turn: turn.ID, block: b.ID}
 			switch b.Kind {
 			case chattransport.EventText:
-				l.space(key)
+				if i > 0 || !turn.FromMarshal {
+					l.space(key)
+				}
 				l.message(key, b.Text, false, b.State == vm.ThreadStreaming)
 				if b.State != vm.ThreadStreaming && b.State != vm.ThreadComplete && turn.Cut == "" {
 					l.state(key, b.State)
@@ -127,7 +131,7 @@ func (v ThreadView) Layout(t vm.Thread) ThreadLayout {
 		if turn.Cut != "" {
 			key = ThreadScroll{turn: turn.ID, outcome: true}
 			l.rows = append(l.rows, threadRow{ThreadScroll: key, text: "  " + turn.Cut, tone: threadWarn})
-			if advice := vm.CutOffAdviceFor(turn.Cut); advice != "" {
+			if advice := turn.CutAdvice(); advice != "" {
 				l.rows = append(l.rows, threadRow{ThreadScroll: ThreadScroll{turn: turn.ID, outcome: true, section: adviceRow}, text: "  " + advice, tone: threadDim})
 			}
 		} else if turn.State != vm.ThreadComplete || len(turn.Blocks) == 0 {
@@ -197,7 +201,7 @@ func (l ThreadLayout) pin(i int) bool {
 		return false
 	}
 	r := l.rows[i]
-	return r.block != 0 || r.outcome || r.offset > 0
+	return (r.block != 0 || r.outcome || r.offset > 0) && !l.turns[l.current(r.ThreadScroll)].FromMarshal
 }
 
 func (l ThreadLayout) tail() int {

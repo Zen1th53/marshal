@@ -36,16 +36,23 @@ func journalChatEntries(records []control.JournalRecord) (entries, more []chat.E
 				role = chat.Note
 			}
 			start = len(v.Entries())
+			if r.FromMarshal {
+				continue // the notice is not for the owner
+			}
 			v.Append(chat.Entry{Role: role, At: at, Text: visible, MessageID: string(r.Turn)})
 		case r.State == "interrupted" && vm.CutOffWords(r.CutBy) != "":
 			v.EndTurn()
-			v.Append(chat.Entry{Role: chat.Note, At: at, Text: vm.CutOffLine(r.CutBy)})
+			cut := vm.CutOffLine(r.CutBy)
+			if r.FromMarshal {
+				cut = vm.CutOffWords(r.CutBy) // there is no message to send again
+			}
+			v.Append(chat.Entry{Role: chat.Note, At: at, Text: cut})
 			n := len(v.Entries())
 			from := n - 1
 			if r.Carried {
 				from = start
 			}
-			parts = append(parts, part{from, n, true})
+			parts = append(parts, part{from, n, !r.FromMarshal})
 		case r.State == "interrupted" || r.Kind == string(chattransport.EventResult) || r.Kind == string(chattransport.EventExit):
 			v.EndTurn()
 			if n := len(v.Entries()); r.Carried && r.Turn != "" && n > start {

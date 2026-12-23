@@ -10,7 +10,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
-// journalTurn is the times of the newest turn that the owner's message started.
+// journalTurn is the times of the newest turn. One that a notice of Marshal
+// started begins with its first words, as in the journal.
 // Its start and end are those of the host's journal. The first words are not:
 // the journal has streamed text only in parts, which come later, so they are
 // known only from the host's facts.
@@ -22,6 +23,7 @@ type journalTurn struct {
 func (t *journalTurn) follow(r control.JournalRecord) {
 	id, kind := string(r.Turn), chattransport.EventKind(r.Kind)
 	switch {
+	case r.Own: // no agent works on it
 	case vm.ThreadState(r.State) == vm.ThreadRunning:
 		*t = journalTurn{id: id, times: vm.TurnTime{StartedAt: r.At}}
 	case id == "" || id != t.id:

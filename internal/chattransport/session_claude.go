@@ -477,6 +477,12 @@ func (d *ClaudeSession) forward(g *claudeGeneration) {
 				g.said = n.UUID
 				d.mu.Unlock()
 			}
+			d.mu.Lock()
+			report := g.facts.reports(n)
+			d.mu.Unlock()
+			if report != nil {
+				d.emit(Observation{Generation: g.number, Event: report})
+			}
 			d.heed(g, n)
 		}
 		return false

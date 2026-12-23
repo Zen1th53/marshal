@@ -501,7 +501,7 @@ func (h *ExecutionHost) ownerAnswerText(rec OwnerQuestion) string {
 	if session, live := h.Brokers().BrokerTransportSession(rec.Source.Launch, rec.Source.Owner, rec.Source.Provider); live && session != "" && session == rec.AskedSession {
 		return label
 	}
-	return "You asked before the restart: " + rec.Question + "\nMy answer: " + label
+	return "You asked earlier: " + rec.Question + "\nMy answer: " + label
 }
 
 // background runs work that ends with the host.

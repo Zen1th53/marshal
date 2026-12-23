@@ -5,6 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
+	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -294,23 +298,32 @@ func savedWorkerOutput(root string, record NativeAgentRecord, after uint64, limi
 		return control.WorkerOutput{}, errWorkerOutputPlace
 	}
 	after &^= savedWorkerPage
-	dir, err := attemptOutput(root, record)
-	if err != nil {
-		return control.WorkerOutput{}, fmt.Errorf("%w: the saved output of this worker cannot be read", model.ErrUnavailable)
-	}
-	if dir == "" {
-		return control.WorkerOutput{}, none
-	}
-	saved, err := workerlog.Load(dir)
-	if errors.Is(err, fs.ErrNotExist) {
-		return control.WorkerOutput{}, none
-	}
+	dirs, err := attemptOutput(root, record)
 	if err != nil {
 		return control.WorkerOutput{}, fmt.Errorf("%w: the saved output of this worker cannot be read", model.ErrUnavailable)
 	}
 	var lines []string
-	if text := savedOutputText(saved, 1<<20); text != "" {
-		lines = strings.Split(strings.TrimSuffix(text, "\n"), "\n")
+	var saved workerlog.Record // of the newest process
+	found := false
+	for i, dir := range dirs {
+		process, err := workerlog.Load(dir)
+		if errors.Is(err, fs.ErrNotExist) {
+			continue
+		}
+		if err != nil {
+			if i < len(dirs)-1 {
+				lines = append(lines, "[An earlier part of the output cannot be read.]")
+				continue
+			}
+			return control.WorkerOutput{}, fmt.Errorf("%w: the saved output of this worker cannot be read", model.ErrUnavailable)
+		}
+		saved, found = process, true
+		if text := savedOutputText(process, 1<<20); text != "" {
+			lines = append(lines, strings.Split(strings.TrimSuffix(text, "\n"), "\n")...)
+		}
+	}
+	if !found {
+		return control.WorkerOutput{}, none
 	}
 	if after > uint64(len(lines)) {
 		return control.WorkerOutput{}, errWorkerOutputPlace
@@ -328,21 +341,43 @@ func savedWorkerOutput(root string, record NativeAgentRecord, after uint64, limi
 	return page, nil
 }
 
-// attemptOutput is the folder with the saved output of exactly this attempt: the
-// newest one from its start until the task's next attempt.
-func attemptOutput(root string, record NativeAgentRecord) (string, error) {
+// attemptOutputs is how many processes of one attempt are read. A worker that
+// stops for an approval goes on in a new process.
+const attemptOutputs = 16
+
+// attemptOutput lists the folders with the saved output of exactly this attempt,
+// one for each of its processes in their order: those from its start until the
+// task's next attempt.
+func attemptOutput(root string, record NativeAgentRecord) ([]string, error) {
 	group, err := savedOutputGroup(root, record.RunID, record.TaskID)
 	if err != nil || group == "" {
-		return "", err
+		return nil, err
 	}
+	until := int64(math.MaxInt64)
 	records, _ := WorkerAttempts(root)
 	for _, next := range records {
 		if next.RunID == record.RunID && next.TaskID == record.TaskID && next.StartedAt.After(record.StartedAt) {
-			return savedOutputBetween(group, record.StartedAt, next.StartedAt)
+			until = next.StartedAt.UnixMilli()
+			break
 		}
 	}
-	_, dir, err := savedOutputs(group, record.StartedAt)
-	return dir, err
+	entries, err := os.ReadDir(group)
+	if err != nil && !errors.Is(err, fs.ErrNotExist) {
+		return nil, err
+	}
+	found := map[int]string{}
+	for _, entry := range entries {
+		// Saved times are in whole milliseconds.
+		n, ms, ok := attemptStart(entry.Name())
+		if ok && entry.IsDir() && ms >= record.StartedAt.UnixMilli() && ms < until {
+			found[n] = filepath.Join(group, entry.Name())
+		}
+	}
+	var dirs []string
+	for _, n := range slices.Sorted(maps.Keys(found)) {
+		dirs = append(dirs, found[n])
+	}
+	return dirs[max(0, len(dirs)-attemptOutputs):], nil
 }
 
 func workerExit(code int, failed bool) *int {

@@ -2161,11 +2161,17 @@
     if (c.run === "done-unchecked" && (f.plan?.stages || []).some(function (s) { return s.name === "review" && s.state === "done"; }))
       return "Done and reviewed, no final check.";
     if (runLeads[c.run]) return runLeads[c.run];
-    var turns = f.thread && f.thread.turns || [], turn = turns[turns.length - 1];
-    if (turn && (turn.state === "running" || turn.state === "streaming")) return "Marshal is replying.";
+    if (replying(f)) return "Marshal is replying.";
     // "needs-you" without a card: what waited was just answered.
     if (c.run === "ready" || c.run === "needs-you" || /^ready$/i.test(state)) return "Nothing waits on you.";
     return state ? sentence(state.toLowerCase()) : "Marshal Console";
+  }
+
+  // An order that Marshal carried out itself can stand below the answer that is
+  // still written.
+  function replying(f) {
+    var turn = (f && f.thread && f.thread.turns || []).filter(function (t) { return t.engine !== "Marshal"; }).slice(-1)[0];
+    return !!turn && (turn.state === "running" || turn.state === "streaming");
   }
 
   // consoleTitle is the browser tab's: what waits, else whether Marshal works.
@@ -2173,8 +2179,7 @@
     if (!$("offline").hidden) return "Disconnected · Marshal";
     var c = f && f.console || {}, left = c.attention && c.attention.remaining;
     if (c.attention && !c.quietResult) return (left > 0 ? left + 1 + " need you" : left === 0 ? "1 needs you" : "Needs you") + " · Marshal";
-    var turn = (f && f.thread && f.thread.turns || []).slice(-1)[0];
-    return (c.run === "planning" || c.run === "working" || turn && (turn.state === "running" || turn.state === "streaming") ?
+    return (c.run === "planning" || c.run === "working" || replying(f) ?
       "Working · " : "") + "Marshal";
   }
 
