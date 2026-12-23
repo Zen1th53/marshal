@@ -1252,12 +1252,10 @@
     if (statusLoading || !f || !f.settingsActions || !f.settingsActions.console) return;
     statusLoading = import("/console-status-controller.js").then(function (module) {
       consoleStatus = module.mountStatus($("console-status"), $("console-edit-status"), {
-        preview: function (cap, value, trigger, notify) {
+        // TEMP WEBFIX-W1: a choice in the editor is saved by its one press.
+        save: function (cap, value) {
           var body = newSettingRequest(cap, value);
-          return previewSetting(body, trigger, null, notify);
-        },
-        cancel: function () {
-          if (commandPreview && commandPreview.notify) closeCommandPreview();
+          return {id: body.requestId, done: sendCommandNow(body, {})};
         },
         now: boardNow,
         engine: function (anchor) { return openConsoleModel(anchor); }, // TEMP WEBFIX-W1

@@ -74,7 +74,8 @@ function page(hash = "#console", legacy = false, storage = new Map([["marshal-bo
   }
   // Omit unrelated Board paints. Keep render(), including preview checks.
   // The status line's own modules, in this DOM.
-  env.load = async () => vm.runInContext("(() => {" + read("page/console-status.js").replace(/^export /gm, "") +
+  env.load = async () => vm.runInContext("(() => {" + read("page/console-engines.js").replace(/^export /gm, "") +
+    read("page/console-status.js").replace(/^import .*$/m, "").replace(/^export /gm, "") +
     read("page/console-status-controller.js").replace(/^import .*$/m, "").replace(/^export /gm, "") +
     "\nreturn {mountStatus};})()", env);
   vm.runInContext(read("page/app.js").replace('import("/console-status-controller.js")', "load()").replace(/\}\)\(\);\s*$/, `
