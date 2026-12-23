@@ -62,13 +62,18 @@ func browserInput(t *testing.T) []byte {
 	return input
 }
 
-// findBrowser gives the Chromium that is installed here, or "".
+// findBrowser gives a Chromium that is installed here and starts, or "".
 func findBrowser() string {
 	if named := os.Getenv("MARSHAL_TEST_BROWSER"); named != "" {
 		return named
 	}
 	for _, name := range []string{"chrome-headless-shell", "headless_shell", "chromium", "chromium-browser", "google-chrome", "google-chrome-stable"} {
-		if found, err := exec.LookPath(name); err == nil {
+		found, err := exec.LookPath(name)
+		if err != nil {
+			continue
+		}
+		// A package can leave its command behind when the browser itself is gone.
+		if exec.Command(found, "--version").Run() == nil {
 			return found
 		}
 	}
