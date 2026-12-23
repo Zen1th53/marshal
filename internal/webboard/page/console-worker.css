@@ -68,9 +68,7 @@
   .cw-out { padding-left:0; }
 }
 @media (prefers-reduced-motion:no-preference) {
-  .cw-rail { transition:background-color 260ms var(--motion-arrive); }
   .cw-head::after { transition:transform var(--motion-base) var(--motion-arrive); }
-  .cw-bar i { transition:background-color var(--motion-panel) var(--motion-arrive); }
   :root:not([data-away]) .cw-lane:is([data-state="live"],[data-state="review"],[data-state="quiet"],[data-state="asks"],[data-state="retry"]) .cw-step-row:not([data-past]) .cw-mark::before { animation:cw-turn 1s linear infinite; }
 }
 @keyframes cw-turn { to { transform:rotate(1turn); } }

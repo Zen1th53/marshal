@@ -131,7 +131,7 @@
 .ca-face [data-state="done"]::after { background: var(--ca-add); }
 /* A question: its answers stand under each other, each with its key. */
 .ca-face[data-list] .ca-actions, .ca-face[data-list] .ca-answers { display: grid; width: 100%; gap: 6px; }
-.ca-face[data-list] .ca-answers button { display: flex; align-items: center; gap: 12px; padding: 8px 12px; text-align: left; font: 15px/1.4 var(--sans); border-color: var(--ca-line); }
+.ca-face[data-list] .ca-answers button { display: flex; align-items: center; gap: 12px; padding: 8px 12px; text-align: left; font: 15px/1.4 var(--sans); }
 .ca-face[data-list] .ca-answers button:hover { border-color: var(--ca-accent); }
 .ca-face [data-key]::before { content: attr(data-key); flex: none; font: 12px var(--ca-mono); color: var(--ca-muted); }
 .ca-face:not([data-list]) [data-key]::before { margin-right: 8px; }
@@ -157,7 +157,7 @@
   cursor: pointer;
   overflow-wrap: anywhere;
 }
-.cd :is(.cd-pages, .cd-more) button { border-color: var(--line); color: var(--text); }
+.cd :is(.cd-pages, .cd-more) button { border-color: var(--control-edge); color: var(--text); }
 .cd .cd-more button { width: 100%; text-align: center; }
 .cd :is(.cd-from, .cd-files) button:hover { color: var(--text); background: var(--hover); }
 .cd :is(.cd-from, .cd-files) [aria-pressed="true"] { color: var(--text); background: var(--panel-2); border-color: var(--line); }
@@ -239,7 +239,6 @@
 @media (prefers-reduced-motion: no-preference) {
   .ca-place[data-enter] { animation: ca-rise var(--motion-slow) var(--motion-arrive); transform-origin: 50% 100%; }
   .ca-ghost { animation: ca-leave 110ms var(--motion-soft) forwards; }
-  .ca-face button { transition: transform var(--motion-fast) var(--motion-soft); }
   .ca-face button { transition: transform var(--motion-fast) var(--motion-soft); }
   .ca-face button:active { transform: scale(.97); }
   .ca-face[data-list] .ca-answers button:active, .ca-face .ca-line:active { transform: scale(.995); }

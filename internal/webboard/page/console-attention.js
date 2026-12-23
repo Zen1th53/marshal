@@ -1164,5 +1164,6 @@ function selection(f, kind, review, controller) {
   const awaits = !diffs.length && !!controller.evGet && !f.console.quietResult && (!!link?.resultId || d?.kind === "delivery");
   return {identity, key, title, command, lineKeys, heads, awaits, result: task?.result, list: d?.kind === "ask" && actions.length > 1, noticeTitle, moving, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
-    lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
+    // The page has a place for what the terminal reaches with a command.
+    lines: lines.filter(Boolean).map(line => line.replace("change it in /marshal settings", "change it in Settings")), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }
