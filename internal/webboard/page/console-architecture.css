@@ -287,10 +287,13 @@
   #console-shell .ca-verdict:empty { display:none; }
   #console-shell .ca-search { flex:1 1 100%; }
   #console-shell .ca-right { flex:1; }
+  #console-shell .ca-controls { position:relative; }
   #console-shell .ca-controls button { padding-inline:10px; white-space:nowrap; }
+  #console-shell .ca-menu { position:static; }
   #console-shell .ca-small { display:none; }
   #console-shell .ca-zoom { margin-left:auto; }
-  #console-shell .ca-pop { right:auto; left:0; }
+  #console-shell .ca-pop, #console-shell .ca-filter-pop { right:0; left:0; min-width:0; max-width:none; width:100%; box-sizing:border-box; }
+  #console-shell .ca-root:where([data-review]) .ca-fpill, #console-shell .ca-root:where([data-review]) .ca-fswitch, #console-shell .ca-root:where([data-review]) .ca-freset { min-height:44px; }
   #console-shell .ca-list { display:flex; flex-wrap:wrap; }
 }
 @media (prefers-reduced-motion:no-preference) {

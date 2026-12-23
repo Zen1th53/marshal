@@ -669,12 +669,13 @@ export function architecture(root, actions = {}) {
     const filter = (id, text, tone) => filters.append(button(text, () => { focusOn = focusOn === id ? "" : id; selected = null; returning = false; redraw(); },
       { "aria-label": text, "aria-pressed": String(focusOn === id), class: "ca-filter ca-" + tone }));
     if (focusOn === "problems" && !allRawFindings().length || focusOn === "changes" && !changes.length) focusOn = "";
-    if (problems.length) filter("problems", count(problems.length, "problem"), "bad");
-    if (changes.length) filter("changes", count(changes.length, "change"), "new");
+    // Keep Filters first so toggling options inside it never shifts the popover under the pointer.
     if (!full && mode !== "logic" && hasFilterable()) {
       const n = activeFilterCount();
       menu(filters, "filters", n ? "Filters · " + n : "Filters", box => drawFilterMenu(box), "Filters", n > 0 ? "ca-choice ca-active" : "ca-choice");
     }
+    if (problems.length) filter("problems", count(problems.length, "problem"), "bad");
+    if (changes.length) filter("changes", count(changes.length, "change"), "new");
     if (filters.children.length && !full && mode !== "logic") controls.append(filters);
 
     const right = element("div", null, { class: "ca-right" });
