@@ -18345,6 +18345,11 @@
       "bytes": 9377
     },
     {
+      "path": "internal/tui/board_opening_console_test.go",
+      "sha256": "d61d0da08522e7b901336082b96f6c32161af2392f13da2075b00228744e7172",
+      "bytes": 4499
+    },
+    {
       "path": "internal/tui/board_opening_test.go",
       "sha256": "134c96b3b878571dec2c314bafb860df65c9b74f450a7f24d318cd9c1a5d4725",
       "bytes": 10186
@@ -18473,6 +18478,11 @@
       "path": "internal/tui/board_statusline.go",
       "sha256": "f99779581e90ef76bfa351572a009d82532ec96a9c648ed71e815bd2032f61e5",
       "bytes": 10353
+    },
+    {
+      "path": "internal/tui/board_statusline_input_test.go",
+      "sha256": "396df81d5e04b1a678353fc5c51e15377aaa2a3f8ae45454264b6a52e8355d7a",
+      "bytes": 10135
     },
     {
       "path": "internal/tui/board_statusline_test.go",
