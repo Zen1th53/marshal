@@ -21,6 +21,7 @@ EXPECT_VERSION=${EXPECT_VERSION:-v0.2.0}
 TEMPLATE=""
 SKIP_TUI=0
 SKIP_CLI=0
+EDITION=""
 
 usage() {
 	cat <<'EOF'
@@ -28,6 +29,8 @@ Usage: tools/e2e/extreme-e2e.sh [options]
 
   --bin PATH            marshal binary to test (default $E2E_HOME/bin/marshal)
   --build               build the Marshal binary from this checkout into --bin first
+  --edition NAME        the edition under test, default or governed (default: what the
+                        binary was built with, read with the go command)
   --expect-version V    version string --version must contain (default v0.2.0)
   --e2e-home DIR        private work area (default ~/.cache/marshal-e2e); keep it short:
                         <project>/.marshal/runtime.sock must stay under 108 bytes
@@ -43,6 +46,7 @@ while [ $# -gt 0 ]; do
 	case "$1" in
 	--bin) BIN=$2; shift ;;
 	--build) DO_BUILD=1 ;;
+	--edition) EDITION=$2; shift ;;
 	--expect-version) EXPECT_VERSION=$2; shift ;;
 	--e2e-home) E2E_HOME=$2; shift ;;
 	--template) TEMPLATE=$2; shift ;;
@@ -114,6 +118,23 @@ check() {
 	fi
 }
 
+# check_no_cli ID RC PATTERN PROBLEM ARGS... : on a machine without a coding CLI,
+# PASS when the command ends with RC, the output matches PATTERN, and the one line
+# that matches PROBLEM says that no coding CLI is installed.
+check_no_cli() {
+	local id=$1 rc=$2 pattern=$3 problem=$4 t problems
+	shift 4
+	t=$(now)
+	mx "$CLI_PROJ" "$@"
+	problems=$(printf '%s\n' "$MX_OUT" | grep -E -- "$problem")
+	if [ "$MX_RC" -eq "$rc" ] && printf '%s' "$MX_OUT" | grep -Eq -- "$pattern" &&
+		[ "$(printf '%s\n' "$problems" | wc -l)" -eq 1 ] && [[ $problems == *"No coding CLI is installed"* ]]; then
+		record "$id" PASS "$(elapsed "$t")" "no coding CLI here, and nothing else is missing: $problems"
+	else
+		record "$id" FAIL "$(elapsed "$t")" "rc=$MX_RC: ${problems:-$(printf '%s' "$MX_OUT" | head -4)}"
+	fi
+}
+
 # ----------------------------------------------------------- local runtime
 # start_daemon DIR LOG : the runtime of the project in DIR, in the background;
 # its process ID is in $DAEMON until stop_daemon ends it.
@@ -152,11 +173,12 @@ make_project() { # DIR : fresh repo with the calc fixture (failing test)
 }
 
 build_binary() {
-	local sha bd pkg=github.com/Zen1th53/marshal/internal/cli
+	local sha bd tags="" pkg=github.com/Zen1th53/marshal/internal/cli
+	[ "$EDITION" = governed ] && tags=-tags=governed
 	sha=$(git -C "$REPO" rev-parse --short HEAD)
 	bd=$(date -u +%Y-%m-%dT%H:%M:%SZ)
 	mkdir -p "$(dirname "$BIN")"
-	(cd "$REPO" && GOTOOLCHAIN=${GOTOOLCHAIN:-go1.26.12} go build -buildvcs=false \
+	(cd "$REPO" && GOTOOLCHAIN=${GOTOOLCHAIN:-go1.26.12} go build -buildvcs=false $tags \
 		-ldflags "-X $pkg.Version=$EXPECT_VERSION -X $pkg.Commit=$sha -X $pkg.BuildDate=$bd" \
 		-o "$BIN" ./cmd/marshal)
 }
@@ -176,6 +198,12 @@ case "$(readlink -f "$BIN")" in "$(readlink -f "$HOME/.local/bin/marshal" 2>/dev
 	exit 2
 	;;
 esac
+
+if [ -z "$EDITION" ]; then
+	EDITION=default
+	go version -m "$BIN" 2>/dev/null | grep -Eq -- '-tags=(.*,)?governed(,|$)' && EDITION=governed
+fi
+echo "edition=$EDITION"
 
 # From here on HOME is the run's own. The Go caches and the installed provider
 # CLIs stay where they are.
@@ -239,9 +267,17 @@ section_a() {
 	stop_daemon
 	rm -rf "$E2E_HOME/long-$RUN_ID"
 
-	check A05-doctor "$CLI_PROJ" "Verdict: PASS" doctor
-	MX_TIMEOUT=180 check A06-doctor-deep "$CLI_PROJ" "Verdict: PASS" doctor --deep
-	check A07-setup-status "$CLI_PROJ" "Readiness: READY" setup status
+	# Without a coding CLI Marshal cannot be ready. Then these three must name
+	# that, and only that, as what is missing.
+	if command -v claude >/dev/null 2>&1 || command -v codex >/dev/null 2>&1 || command -v agy >/dev/null 2>&1; then
+		check A05-doctor "$CLI_PROJ" "Verdict: PASS" doctor
+		MX_TIMEOUT=180 check A06-doctor-deep "$CLI_PROJ" "Verdict: PASS" doctor --deep
+		check A07-setup-status "$CLI_PROJ" "Readiness: READY" setup status
+	else
+		check_no_cli A05-doctor 2 "Verdict: DEGRADED" '^\[(DEGRADED|FAIL)' doctor
+		MX_TIMEOUT=180 check_no_cli A06-doctor-deep 2 "Verdict: DEGRADED" '^\[(DEGRADED|FAIL)' doctor --deep
+		check_no_cli A07-setup-status 0 "Readiness: EXECUTION_BLOCKED" '^  - ' setup status
+	fi
 	for p in codex claude opencode agy; do
 		check "A09-adapter-probe-$p" "$CLI_PROJ" "adapter $p" adapter probe "$p"
 	done
@@ -255,14 +291,10 @@ section_a() {
 	(cd "$CLI_PROJ" && timeout 120 "$BIN" legal audit >"$OUT/legal-scratch.txt" 2>&1)
 	MX_TIMEOUT=180 check A21-legal-audit-source "$REPO" "Overall Status" legal audit
 
-	# Wording that contradicts the Marshal contract.
-	t=$(now)
-	mx "$CLI_PROJ" setup status
-	if printf '%s' "$MX_OUT" | grep -q 'limited to approved destinations'; then
-		record A22-setup-network-wording-extreme FAIL "$(elapsed "$t")" "$(printf '%s' "$MX_OUT" | grep env.network)"
-	else
-		record A22-setup-network-wording-extreme PASS "$(elapsed "$t")" "$(printf '%s' "$MX_OUT" | grep env.network)"
-	fi
+	# Each edition says what it really does with the network.
+	local network='Marshal does not limit where they connect'
+	[ "$EDITION" = governed ] && network='limited to approved destinations'
+	check A22-setup-network-wording "$CLI_PROJ" "env.network .*$network" setup status
 
 	# Runtime-backed commands need the local runtime (daemon).
 	start_daemon "$CLI_PROJ" "$OUT/daemon.log"
@@ -304,16 +336,20 @@ section_a() {
 	check A62-memory-candidates "$CLI_PROJ" "memory candidates" memory candidates
 
 
-	# MCP over stdio: initialize, tools/list, recall, project_context, stop.
+	# MCP over stdio: initialize, tools/list, recall, project_context, stop. The
+	# governed server offers the project's knowledge only: there a recall is not
+	# listed and must be refused.
 	t=$(now)
 	stop_daemon
 	python3 "$SCRIPT_DIR/mcp_probe.py" "$BIN" "$CLI_PROJ" \
 		memory_recall '{"query":"unittest"}' project_context '{}' >"$OUT/mcp.jsonl" 2>&1
-	local mcp_rc=$?
-	if [ $mcp_rc -eq 0 ] && grep -q '"step": "tools/list", "ok": true' "$OUT/mcp.jsonl" &&
-		grep -q 'call memory_recall", "ok": true.*E2E deploy rule' "$OUT/mcp.jsonl" &&
-		grep -q 'call project_context", "ok": true' "$OUT/mcp.jsonl"; then
-		record A80-mcp-stdio "PASS" "$(elapsed "$t")" "$(grep -c '"ok": true' "$OUT/mcp.jsonl") ok steps; tools/list, memory_recall, project_context"
+	local recall='call memory_recall", "ok": true.*E2E deploy rule'
+	[ "$EDITION" = governed ] && recall='call memory_recall", "ok": false.*policy denied'
+	if grep -q '"step": "tools/list", "ok": true' "$OUT/mcp.jsonl" &&
+		grep -q "$recall" "$OUT/mcp.jsonl" &&
+		grep -q 'call project_context", "ok": true' "$OUT/mcp.jsonl" &&
+		{ [ "$EDITION" != governed ] || ! grep '"step": "tools/list"' "$OUT/mcp.jsonl" | grep -q '"memory_'; }; then
+		record A80-mcp-stdio "PASS" "$(elapsed "$t")" "tools/list, memory_recall ($([ "$EDITION" = governed ] && echo refused || echo answered)), project_context"
 	else
 		record A80-mcp-stdio FAIL "$(elapsed "$t")" "$(grep '"ok": false' "$OUT/mcp.jsonl" | head -2)"
 	fi
