@@ -35,14 +35,40 @@ func TestCheckAgainWhileTheLaterLookRuns(t *testing.T) {
 			t.Setenv("PATH", only)
 			t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
 			installPickerStubs(t, "codex")
-			doctorNow, parts := launchDoctor, v2ProbeParts
+			doctorNow := launchDoctor
 			launchDoctor = func(context.Context, string, doctor.Options) doctor.Report { return passReport() }
-			t.Cleanup(func() { launchDoctor, v2ProbeParts = doctorNow, parts })
+			t.Cleanup(func() { launchDoctor = doctorNow })
 
-			var left atomic.Int64
+			// Each of the two waits when it has read the limits, before it
+			// chooses.
+			var left, calls atomic.Int64
+			var gate atomic.Bool
+			reached := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+			goOn := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
+			over := make(chan struct{})
+			t.Cleanup(func() { close(over) })
+			wait := func(what string, done <-chan struct{}) {
+				t.Helper()
+				select {
+				case <-done:
+				case <-time.After(30 * time.Second):
+					t.Fatalf("%s did not come", what)
+				}
+			}
 			w := &Workspace{workDir: root, provSource: fakePickerProviders{}}
 			w.usage.readFn = func(time.Time) []usage.Quota {
-				return []usage.Quota{quotaLeft("codex", float64(left.Load()), time.Now().Add(3*time.Hour))}
+				read := []usage.Quota{quotaLeft("codex", float64(left.Load()), time.Now().Add(3*time.Hour))}
+				if !gate.Load() {
+					return read
+				}
+				if n := calls.Add(1) - 1; n < 2 {
+					close(reached[n])
+					select {
+					case <-goOn[n]:
+					case <-over:
+					}
+				}
+				return read
 			}
 			var starts atomic.Int64
 			w.afterLaunchCheck(func() { starts.Add(1) })
@@ -51,36 +77,36 @@ func TestCheckAgainWhileTheLaterLookRuns(t *testing.T) {
 				t.Fatalf("screen %v, chat starts %d with no engine that can plan", w.pickerOpen(), starts.Load())
 			}
 
-			// Each of the two waits at its first look at PATH.
-			var calls atomic.Int64
-			reached := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
-			goOn := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
-			v2ProbeParts.lookPath = func(name string) (string, error) {
-				if n := calls.Add(1) - 1; n < 2 {
-					close(reached[n])
-					<-goOn[n]
-				}
-				return exec.LookPath(name)
+			// The first check also looks at the engines in the background, and
+			// that look may choose by itself. It is over before the two begin.
+			settled := func(what string) {
+				t.Helper()
+				ended := make(chan struct{})
+				go func() { defer close(ended); w.workers.wg.Wait() }()
+				wait(what, ended)
 			}
+			settled("the end of the first check")
+
 			left.Store(94)
+			gate.Store(true)
 			looked := make(chan struct{})
 			go func() { defer close(looked); w.choosePlannerNow(t.Context()) }()
-			<-reached[0]
+			wait("the look", reached[0])
 			if !w.handlePickerKey(KeyEvent{Type: KeyRune, Rune: 'r'}) || w.pickerOpen() {
 				t.Fatal("r did not start the check again")
 			}
-			<-reached[1]
+			wait("the check", reached[1])
 			if lookFirst {
 				close(goOn[0])
-				<-looked
+				wait("the end of the look", looked)
 				close(goOn[1])
 			} else {
 				close(goOn[1])
 				chatWaitFor(t, "the check", w.launchSettled)
 				close(goOn[0])
-				<-looked
+				wait("the end of the look", looked)
 			}
-			w.workers.wg.Wait()
+			settled("the end of both")
 			if got := project.SavedPlanner(root); got != "codex" {
 				t.Fatalf("the engine is %q", got)
 			}
