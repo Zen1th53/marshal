@@ -250,13 +250,19 @@ func TestCodexElsewhereHasNoAdapter(t *testing.T) {
 	b := newCodexBench(t, "plain")
 	h := serveTestHost(t, diffTestRepo(t))
 	root := h.runtime.ProjectRoot()
-	for _, role := range []HostRole{HostRoleMarshal, HostRoleWorker} {
-		if _, err := codexOverACP(HostLaunch{Role: role, Provider: "codex", root: root, dir: root}); err == nil {
-			t.Errorf("a %s is carried over", role)
+	for name, l := range map[string]HostLaunch{
+		"a worker":                      {Role: HostRoleWorker},
+		"a Marshal without its sandbox": {Role: HostRoleMarshal},
+		"a Marshal in Manual mode":      {Role: HostRoleMarshal, Free: true, Args: marshalsCodexArgs(root)},
+	} {
+		l.Provider, l.root, l.dir = "codex", root, root
+		if _, err := codexOverACP(l); err == nil {
+			t.Errorf("%s is carried over", name)
 		}
 	}
 	for key, cell := range hostCells {
-		if key.provider == "codex" && cell.bridge != (key.role == HostRoleSession) {
+		want := key.role == HostRoleSession || key.role == HostRoleMarshal && codexMarshalOverACP && key.edition == hostEditionDefault
+		if key.provider == "codex" && cell.bridge != want {
 			t.Errorf("%+v: %v", key, cell.bridge)
 		}
 	}
@@ -711,5 +717,70 @@ func TestCodexRequestsMeetTheHostsRules(t *testing.T) {
 				t.Errorf("%s, confined %v: %+v", name, confined, got)
 			}
 		}
+	}
+}
+
+// marshalsCodexArgs is what the terminal adds to the Marshal's launch.
+func marshalsCodexArgs(root string) []string {
+	return []string{"--sandbox", "workspace-write", "--cd", filepath.Join(root, ".marshal", "marshal"),
+		"-c", fmt.Sprintf("sandbox_workspace_write={writable_roots=[%q],exclude_tmpdir_env_var=true,exclude_slash_tmp=true,network_access=false}", filepath.Join(root, ".marshal", "proposals")),
+		"-c", "tui.show_tooltips=false"}
+}
+
+// The Marshal's own conversation takes its sandbox along: its folder, the one
+// folder more, and the owner as the one who approves. The switch is off, so the
+// test turns the table's on.
+func TestCodexMarshalOverTheAdapter(t *testing.T) {
+	key := hostCellKey{hostEdition(), HostRoleMarshal, "codex"}
+	before := hostCells[key]
+	t.Cleanup(func() { hostCells[key] = before })
+	cell := before
+	cell.bridge = true
+	hostCells[key] = cell
+
+	b := newCodexBench(t, "settings")
+	h := serveTestHost(t, diffTestRepo(t))
+	root := h.runtime.ProjectRoot()
+	for _, folder := range MarshalPlanningFolders {
+		if err := os.MkdirAll(filepath.Join(root, ".marshal", folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if hostEdition() == hostEditionGoverned {
+		if _, err := codexOverACP(HostLaunch{Role: HostRoleMarshal, Provider: "codex", root: root, dir: root, Args: marshalsCodexArgs(root)}); err == nil {
+			t.Error("the governed Marshal is carried over")
+		}
+		return
+	}
+	// What the owner's own configuration allows is not for the Marshal.
+	b.own("sandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n")
+	c := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Args: marshalsCodexArgs(root)})
+	c.over("ACP 2.17.0")
+	start := strings.Join(b.wrote("start"), "\n")
+	for _, part := range []string{`INITIAL_AGENT_MODE`, `workspace-write`, `on-request`, `approvals_reviewer`, `exclude_slash_tmp`, filepath.Join(root, ".marshal", "proposals")} {
+		if !strings.Contains(start, part) {
+			t.Errorf("%s is not in the start: %s", part, start)
+		}
+	}
+	if strings.Contains(start, "danger-full-access") {
+		t.Errorf("started with %s", start)
+	}
+	if got := c.Driver().(*hostedDriver).rules; !got.confined || !got.marshal || got.dir != filepath.Join(root, ".marshal", "marshal") {
+		t.Errorf("the rules: %+v", got)
+	}
+	c.send("one", "which")
+	c.ends("one")
+	if text := c.transcriptText(); !strings.Contains(text, "mode=workspace-write") {
+		t.Errorf("the answer: %s", text)
+	}
+	facts, _ := c.State().Facts, 0
+	for _, mode := range facts.Mode.List {
+		if safe := mode.ID == acp.CodexReadOnly || mode.ID == acp.CodexWorkspaceWrite; safe == (mode.Forbidden != "") {
+			t.Errorf("the mode %s: %q", mode.ID, mode.Forbidden)
+		}
+	}
+	// It is refused also when the owner would choose it.
+	if err := chattransport.Configure(t.Context(), c.Driver(), chattransport.Choice{Option: chattransport.OptionMode, Value: "agent-full-access"}); err == nil {
+		t.Error("the Marshal can have full access")
 	}
 }

@@ -144,13 +144,13 @@ var hostCells = func() map[hostCellKey]hostCell {
 		put(HostRoleSession, "opencode", openCode)
 
 		claude.folders, codex.folders, agy.folders, codex.settings = nil, nil, nil, nil
-		claude.bridge, codex.bridge = false, false
+		claude.bridge, codex.bridge = false, codexMarshalOverACP && !governed
 		// The Marshal's launch brings these rules along.
 		claude.prepare, codex.open = noExtraPreparation, openCodex
 		claude.confined, claude.safeModes = claudeArgsConfined, []string{"default", "plan", "dontAsk"}
 		claude.sandbox = "no shell; only Marshal's planning folders can be written"
 		claude.free = "Claude Code's own permission modes, as when the owner runs it"
-		codex.confined, codex.safeModes = codexSandboxConfined, []string{"default", "plan"}
+		codex.confined, codex.safeModes = codexSandboxConfined, []string{"default", "plan", acp.CodexReadOnly, acp.CodexWorkspaceWrite}
 		codex.sandbox = "only Marshal's planning folders can be written"
 		codex.free = "the owner's own Codex configuration decides"
 		agy.safeModes, agy.startMode = []string{"default", "plan"}, "default"

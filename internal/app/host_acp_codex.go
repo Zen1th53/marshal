@@ -26,6 +26,13 @@ import (
 // codexOverACPByDefault decides while the owner has chosen nothing.
 const codexOverACPByDefault = true
 
+// codexMarshalOverACP is for the Marshal's own conversation, in the default
+// edition. Marshal's own connection reads in Codex's reply that the project
+// cannot be written; the adapter does not pass that on. It says only the name of
+// the mode. This stays off until the whole of Marshal has been seen to be refused
+// each write to the project.
+const codexMarshalOverACP = false
+
 func init() {
 	registerHostBridge("codex", hostBridge{convert: codexOverACP, anyVersion: func(err error) bool { return errors.Is(err, acp.ErrNotOwnersMode) }})
 }
@@ -64,8 +71,15 @@ var codexAdapterVars = []string{"CODEX_CONFIG", "INITIAL_AGENT_MODE", "MODEL_PRO
 // codexOverACP is the converter of the bridge.
 func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 	cell, ok := hostCells[hostCellKey{hostEdition(), l.Role, "codex"}]
-	if !ok || l.Role != HostRoleSession {
+	switch {
+	case ok && l.Role == HostRoleSession:
+	case !ok || l.Role != HostRoleMarshal:
 		return bridgedLaunch{}, notCarried("a conversation other than the owner's own")
+	case l.Free:
+		return bridgedLaunch{}, notCarried("the Marshal in Manual mode")
+	case hostEdition() == hostEditionGoverned:
+		// The adapter does not know a permission profile that only the launch names.
+		return bridgedLaunch{}, notCarried("the Marshal's permission profile")
 	}
 	if l.Model != "" {
 		l.Args = append([]string{"--model", l.Model}, l.Args...)
@@ -81,6 +95,9 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 		return bridgedLaunch{}, err
 	}
 	l.Folders, l.note = folders, note
+	if l.confined() && (cell.confined == nil || !cell.confined(l)) {
+		return bridgedLaunch{}, notCarried("a launch without the settings that keep the Marshal from changing the project")
+	}
 	own, err := readCodexOwn(&l)
 	if err != nil {
 		return bridgedLaunch{}, notCarried("a Codex configuration that Marshal cannot read")
@@ -120,6 +137,9 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 	if mode != acp.CodexReadOnly && mode != acp.CodexWorkspaceWrite {
 		return bridgedLaunch{}, notCarried("the Codex setting sandbox_mode=" + codexSettingText(config["sandbox_mode"]))
 	}
+	if l.confined() && mode != acp.CodexWorkspaceWrite {
+		return bridgedLaunch{}, notCarried("a Marshal without its own sandbox")
+	}
 	if err := codexNamesTrust(l, config); err != nil {
 		return bridgedLaunch{}, err
 	}
@@ -157,7 +177,9 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 		}
 	}
 	made.Open = func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
-		o.Runner = codexHeldRunner(l, o.Runner)
+		if l.Role == HostRoleSession { // the Marshal's launch has the rule already
+			o.Runner = codexHeldRunner(l, o.Runner)
+		}
 		return acp.NewCodex(acp.CodexOptions{Version: buildversion.Version, Mode: mode, Instructions: l.Instructions, MCPServers: l.servers(), Folders: l.Folders}, o)
 	}
 	return made, nil
