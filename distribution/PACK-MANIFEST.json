@@ -23951,8 +23951,8 @@
     },
     {
       "path": "internal/tui/webboard_team_test.go",
-      "sha256": "327a8a533ec7cc130644db72adafc85d3ef11189bfc482fe2e752d309a85b7d3",
-      "bytes": 18352
+      "sha256": "675652463152945a3c5007770ff03734769886bb38b86a5d01076dd62262d2f5",
+      "bytes": 18361
     },
     {
       "path": "internal/tui/webboard_test.go",

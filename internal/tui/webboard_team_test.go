@@ -405,7 +405,7 @@ func TestBoardLinkRecoveryRequiresOwner(t *testing.T) {
 		}
 	}
 	try("POST", "/api/act", session.Session, http.StatusUnauthorized)
-	if text := homeWeb(w.webState()); !strings.Contains(text, "link reused") || !strings.Contains(text, "Press w") {
+	if text := homeWeb(w.webState()); !strings.Contains(text, "link was used before") || !strings.Contains(text, "Press w") {
 		t.Errorf("terminal Board did not explain the replay: %s", text)
 	}
 	// The owner's own w (or /marshal web) is what mints a fresh link.
