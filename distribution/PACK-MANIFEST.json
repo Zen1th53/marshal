@@ -705,66 +705,6 @@
       "bytes": 11200
     },
     {
-      "path": "internal/acpadapter/acpadapter_test.go",
-      "sha256": "ea40f3110229a470b466b577010ff9163ad065cc4b20ca4ecbe8504784b33deb",
-      "bytes": 22846
-    },
-    {
-      "path": "internal/acpadapter/clicheck.go",
-      "sha256": "48af55cc55341b879d07c60c9a362b4c5efcfb22837d0a358199e0c4cb877b17",
-      "bytes": 796
-    },
-    {
-      "path": "internal/acpadapter/install.go",
-      "sha256": "91ce291a7216c7fbd3266f0417839d76751aeea129ae80e74a5930e19ac203a7",
-      "bytes": 6385
-    },
-    {
-      "path": "internal/acpadapter/launch.go",
-      "sha256": "0fab59e042fe1b4ce5dc2f3639958f09471780c723cffa7efcf7cbefca8fdb78",
-      "bytes": 16405
-    },
-    {
-      "path": "internal/acpadapter/lock_other.go",
-      "sha256": "620bd93e5a10da19ae8c6059b9625156b3f65d662ad3a6a5233c05d72dbcb24f",
-      "bytes": 721
-    },
-    {
-      "path": "internal/acpadapter/lock_unix.go",
-      "sha256": "8e776187108744d57df06fb62273271deb2c56b8c647b36f063948823aaafc38",
-      "bytes": 1753
-    },
-    {
-      "path": "internal/acpadapter/probe.go",
-      "sha256": "a1b9c97a33e132813391b36b90dedd7b923ae64462cf7aab82cb9f8ff7623ecd",
-      "bytes": 2529
-    },
-    {
-      "path": "internal/acpadapter/problem.go",
-      "sha256": "66f9485d8d85cb931de5276cfb0047a9c4f4f9ff26d669cb0477b7426a64f5c1",
-      "bytes": 2366
-    },
-    {
-      "path": "internal/acpadapter/registry.go",
-      "sha256": "d44d10f11069c02b7995798e02dbee56f8c2c50bbf8f7fcd91ceed550a6cf4a4",
-      "bytes": 4023
-    },
-    {
-      "path": "internal/acpadapter/runner.go",
-      "sha256": "993d998004b947976c88f5de11bda79ddf4e80a07d0a29e84da57e3cf64b5303",
-      "bytes": 3744
-    },
-    {
-      "path": "internal/acpadapter/state.go",
-      "sha256": "21b7d2b1626f27b3fab60c6b188ead6ce975ab8919e3ccd0f170f0547fe9ac98",
-      "bytes": 3169
-    },
-    {
-      "path": "internal/acpadapter/table.go",
-      "sha256": "0cf6136dd46b237e89ab1f6a3418969737bb1b2477d9969e5d9b78c8fb01b27d",
-      "bytes": 2860
-    },
-    {
       "path": "internal/adapter/adapter.go",
       "sha256": "06f9b15eae458b5c899237294c93f09af3c3e2387bd717e6c934397d8498b317",
       "bytes": 6202
@@ -9385,6 +9325,256 @@
       "bytes": 401
     },
     {
+      "path": "internal/chattransport/acp/acptest/README.md",
+      "sha256": "3195423050dca836f931c91b68aa677a12d5c5d0622928b7e2a1d8f97f1c354e",
+      "bytes": 5689
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/acptest_test.go",
+      "sha256": "361f4f621fe3a3a57fdd56b84a729dd7d83536f0992e38b8d85716781d8feb9c",
+      "bytes": 20378
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/agent.go",
+      "sha256": "ee282d3e06fb19f17e901eec61c1fcefee0b8ae879dc334a397eed741f2d054f",
+      "bytes": 26876
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/face.go",
+      "sha256": "7b5f62e7d127a896b3c6d5b717a7fadff58b3323070d9ea24f93cde017fcd8f1",
+      "bytes": 13735
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/runner.go",
+      "sha256": "eb246d07985bf86439f6ad45ad7c44d2b7723edd2ec7b5559365349491d98dc7",
+      "bytes": 2750
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenario.go",
+      "sha256": "5e6fe8abb2a9b3ce69aeb9c41b66cd5d9ad3692ecb9a95f5a0b4071de5759eab",
+      "bytes": 10233
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/confined.json",
+      "sha256": "d745513f949ee8d77760e294176b429a7bb0ebb375fe73ca2c08e178ac9bedef",
+      "bytes": 562
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/crash-before-end.json",
+      "sha256": "90cc3c74ab85b47a0f45785e3bcfee6bfd5d627b45ecc4914afda9513000beb9",
+      "bytes": 179
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/crash-before-text.json",
+      "sha256": "c79a7ce9578c01f0a6471a8dcc4e48d211759a109022d273a2373a82bf70ebaf",
+      "bytes": 134
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/crash-in-text.json",
+      "sha256": "91ad1bc0d712676d102f581638aaa8e49135fd6ae584c598b9021693abe595eb",
+      "bytes": 159
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/crash-while-asking.json",
+      "sha256": "8b8a416aabf0da439609a386e7f32d781d2059af3a69e425dc301d635bc46d4f",
+      "bytes": 206
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/deaf-to-stop.json",
+      "sha256": "bd26d6e3b7a041bd537376be7897b7d7643003dcfc53af5f66f2141442a7a6b3",
+      "bytes": 147
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/dies-at-opening.json",
+      "sha256": "94077887a44207f155492de0953400ecab5dbcc73bd67531aa8c35874a259856",
+      "bytes": 215
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/dies-at-start.json",
+      "sha256": "073a75f0a25839fd02296a731824175327b9bcfdbf92fe8bd13601c179d7fc21",
+      "bytes": 128
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/good-then-crash.json",
+      "sha256": "c485179d2eb94074b1c9c55bcf085798428ad2710939078141a815730517640e",
+      "bytes": 236
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/good-then-other-shapes.json",
+      "sha256": "73147aeb6617a1fe6d98b0ca64f41b07cb0f64e234cea009e36c102e90f21d3e",
+      "bytes": 597
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/helper.json",
+      "sha256": "2524d13f27b27faa8c6ec8a20446b0676b10bf078c4f74c2daefb7d2fff17c6f",
+      "bytes": 489
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/limit-of-the-week.json",
+      "sha256": "46d550d71603dea4a8c99bc6461d81c0253b6f796186d6c94204fc24e79ca2ec",
+      "bytes": 159
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/limit-reached.json",
+      "sha256": "51db2e4b045d074d4f9f83264bbc87260a6dcc6d60a0c202abf902bb939f0e2b",
+      "bytes": 203
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/limit-without-time.json",
+      "sha256": "74864ea4edeb214c24b60a4b4ce70a3c919fa4489120afe83cac13e9333375b1",
+      "bytes": 141
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/long-turn.json",
+      "sha256": "0cdc604337be6658b2fa9039bdd5b9f05c8cb9d38ab946f2b4ac9e06c123cb54",
+      "bytes": 183
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/mode-other-after-resume-codex.json",
+      "sha256": "279671342b91ab33cae7aa4dc0f69b866ba13b2f6d87d4df7affe77e991842b4",
+      "bytes": 118
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/mode-other-after-resume.json",
+      "sha256": "8a83aa2454a57ddfe75c16974a65962d3916da15de0a7aba7958f327de7beb74",
+      "bytes": 118
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/mode-stuck.json",
+      "sha256": "141fa83600ed3ade5cc046f9f464653103806f6fbc7625bbc7b171ddc2941b9d",
+      "bytes": 100
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/model-not-named.json",
+      "sha256": "0e6e58a95a86e88e726b5aa16e1b163282883d96e37db60bdd9e5958d71eff55",
+      "bytes": 158
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/no-continuing.json",
+      "sha256": "f21021e5a3320ef48772e81117e99912099b7b450d5daa31287c296014d9bf66",
+      "bytes": 105
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/no-quota.json",
+      "sha256": "1de87e895ee174479aa0159efeaacf0a48c720655dbb88e5cf25693e2a9e91ab",
+      "bytes": 86
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/no-session.json",
+      "sha256": "b205034f11807b8e546f7496189dbceee6d7a473cc780987a6a41d1d7a5032dd",
+      "bytes": 367
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/noise.json",
+      "sha256": "1be98f661c37aa8e0b82129a75167e2340f40c84fc2ba540867209d3ff7d109d",
+      "bytes": 158
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/only-load.json",
+      "sha256": "9667e47795904340b4881c17ae125c3c7f38bc3b0da23402470073123db6afda",
+      "bytes": 118
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/other-protocol.json",
+      "sha256": "634298a6a80f7d672802192b4f7876885567b719442667768344f39baee8d4d9",
+      "bytes": 84
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/own-tool.json",
+      "sha256": "eecab644b27a191249bdf955330b726def8fbfd1ce4795c6ac17622f7a9a18e7",
+      "bytes": 336
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/permission.json",
+      "sha256": "2cc6c1a8b950eb66014645ef82b26747759bfa60ef52fa4294307ccfb166d9b8",
+      "bytes": 523
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/plain.json",
+      "sha256": "d3ddec92b2d04d22c642bee1fe174edcee8d21f6a7b483bbc96b3e715a5e6aef",
+      "bytes": 68
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/question.json",
+      "sha256": "18bac7c6989b997d930e544238b71225a004ba09d822d76f4a952cc161bee4d4",
+      "bytes": 341
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/quota-rises.json",
+      "sha256": "a1f5d04dd21d8071c8a4548a53de779d4ad59b06b66003d82f5801235c516dcc",
+      "bytes": 334
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/second-home.json",
+      "sha256": "80d7995911f62cb2a900430117d399484d3f22498d8bd126cad603323a5c51ba",
+      "bytes": 408
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/session-gone.json",
+      "sha256": "a8b1048968f6a60f6db894371cd89bd279d4c86a9216eeb27574c556a1763f29",
+      "bytes": 247
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/settings.json",
+      "sha256": "8471aa788dea5772bf12d1a71da11fc3c104e1a7c79a3bb3ca43ecc2b9599cc4",
+      "bytes": 443
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/sign-in-lost.json",
+      "sha256": "61648ae8c9cb410e24f8fd6be84c967c000e5cf59fe4eb096351cf148b364eb2",
+      "bytes": 239
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/signed-in-after.json",
+      "sha256": "13ec1f2e44289c3ae8e7003108f2f0755d8eb7288f7c590cea8457886e9f564b",
+      "bytes": 193
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/signed-out.json",
+      "sha256": "e381206e94e76f6f2442e95e9d5df01250db49f634ed5aa71a7581f776ee008f",
+      "bytes": 91
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/silent-start.json",
+      "sha256": "32cf6a8c56b02cddac7fdbbf040eaa6e380c17668ffef3dd6cc30ec0ea881b90",
+      "bytes": 92
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/slow-start.json",
+      "sha256": "10da88009d16af679351b12d8671b732340861dc131321b16967194e19db1fc0",
+      "bytes": 105
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/steer-too-late.json",
+      "sha256": "6c790317d12235126f99f932c043b9301162714de38283e16e5f505bcaf894c6",
+      "bytes": 186
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/stubborn-child.json",
+      "sha256": "e25b6cb8c93936057043fcf555da938131fbe6eb3bc5caf7493d2054c40f8c23",
+      "bytes": 183
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/stubborn.json",
+      "sha256": "69ee50aba59fc9a983c837a0bcdc1c375047ddd877ad8231f7e732ab5360f972",
+      "bytes": 222
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/tidy-child.json",
+      "sha256": "d42001049c2c1144b85818267b99d95712f4af0359ef99beb69f8c595f852bd4",
+      "bytes": 183
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/unasked-tool.json",
+      "sha256": "24955155b027595bfcc037b1c8c4cbc064cbd1ccab3f4dd501746b7c9d14d91c",
+      "bytes": 184
+    },
+    {
+      "path": "internal/chattransport/acp/acptest/scenarios/walk.json",
+      "sha256": "ace87ba558ba0102bfd9881a17ae2225f236b55396f9860050b740e8a2658a65",
+      "bytes": 890
+    },
+    {
       "path": "internal/chattransport/acp/agy.go",
       "sha256": "4211e8488559aede6e9396757daf9c71d2481a442a76cd567559f445c34b928a",
       "bytes": 5495
@@ -10526,8 +10716,8 @@
     },
     {
       "path": "internal/constitution/imports_test.go",
-      "sha256": "b0b9a4b63f10de50f919224d6b3d2cb6019936e73b5e7b15c1e14661ec55edc2",
-      "bytes": 28269
+      "sha256": "5626ecb11ac6ed3860caa95ddf53b91a67a2d1079665e4b435839170c4932d99",
+      "bytes": 28240
     },
     {
       "path": "internal/constitution/intelligence.go",
@@ -28415,6 +28605,36 @@
       "bytes": 1147
     },
     {
+      "path": "tools/acp-standin/adapter.go",
+      "sha256": "64709ef52e14ace71f59a9cc4cc130a94b1e51743fb5f317cc44f98a5055be6f",
+      "bytes": 2291
+    },
+    {
+      "path": "tools/acp-standin/kit.go",
+      "sha256": "536a4fccf065c5580c35b2178342f8c514f721f1880514f505f90936f6c9f86e",
+      "bytes": 5940
+    },
+    {
+      "path": "tools/acp-standin/main.go",
+      "sha256": "dd6520c91b3fb663efa8963fe5d557cf06d8c1acb3ad7f8cb96854194628714a",
+      "bytes": 4360
+    },
+    {
+      "path": "tools/acp-standin/main_test.go",
+      "sha256": "301666fd4c38c9de922057d0c5bf932785c667a741310efe844ecf6a7246bec7",
+      "bytes": 12663
+    },
+    {
+      "path": "tools/acp-standin/npm.go",
+      "sha256": "8f1be7820802678515a0d96c9e85b5fc1505cdfd09451786001a86b238300ec4",
+      "bytes": 5374
+    },
+    {
+      "path": "tools/acp-standin/registry.go",
+      "sha256": "82a48616e99c41443cb630b3b99a9fc491d1285fce5256a42e52b6474b4ca0d8",
+      "bytes": 2731
+    },
+    {
       "path": "tools/archbench/accuracy.go",
       "sha256": "9e09235a225a0eed98b276c3bf47df7f4fba0caf8da3759088a42e9f97066941",
       "bytes": 3288
@@ -28626,8 +28846,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "6cedffe570b966ab6c38437de28d18e59f4c615abcf96bae99e557c2fa6bbb2a",
-      "bytes": 674585
+      "sha256": "5f69b2e0e06ab0260bb7736504969337db4ff532fe7115d612f04a25aa3088e7",
+      "bytes": 670249
     },
     {
       "path": "tools/extreme/prq/main_default.go",

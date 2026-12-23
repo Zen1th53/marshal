@@ -1,0 +1,17 @@
+{
+  "about": "One turn with everything a conversation shows: thinking, a plan, a title, tools that need no permission, text and tokens.",
+  "turns": [
+    {
+      "steps": [
+        {"think": "First I look at the project."},
+        {"plan": [{"text": "Read the code", "state": "in_progress"}, {"text": "Run the tests", "state": "pending"}]},
+        {"title": "A look at the project"},
+        {"tool": {"name": "Read", "input": {"file_path": "README.md"}, "output": "# Demo"}},
+        {"tool": {"name": "Grep", "input": {"pattern": "TODO"}, "output": "no match"}},
+        {"plan": [{"text": "Read the code", "state": "completed"}, {"text": "Run the tests", "state": "completed"}]},
+        {"say": "The project is a small demo. Its tests pass."}
+      ],
+      "usage": {"input": 120, "output": 48, "cache_read": 3000, "cache_write": 200, "context": 3368, "window": 200000}
+    }
+  ]
+}
