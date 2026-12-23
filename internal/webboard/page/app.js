@@ -109,17 +109,6 @@
     if (text !== undefined && text !== null) e.textContent = String(text);
     return e;
   }
-  // withLinks writes text into node; a web address in it can be opened.
-  function withLinks(node, text) {
-    String(text || "").split(/(https:\/\/[^\s<>"]+)/).forEach(function (part, i) {
-      if (!part) return;
-      if (i % 2 === 0) { node.appendChild(document.createTextNode(part)); return; }
-      var a = el("a", "", part);
-      a.href = part; a.target = "_blank"; a.rel = "noopener noreferrer";
-      node.appendChild(a);
-    });
-    return node;
-  }
   function clear(node) { while (node.firstChild) node.removeChild(node.firstChild); return node; }
   function show(id, on) { $(id).hidden = !on; }
   function calmMotion() { return window.matchMedia("(prefers-reduced-motion: reduce)").matches; }
@@ -4364,6 +4353,17 @@
   function marshalModelWords(model, defaulted) {
     if (!defaulted) return model;
     return model ? model + " (default)" : "Codex default (model unknown)";
+  }
+  // withLinks writes text into node; a web address in it can be opened.
+  function withLinks(node, text) {
+    String(text || "").split(/(https:\/\/[^\s<>"]+)/).forEach(function (part, i) {
+      if (!part) return;
+      if (i % 2 === 0) { node.appendChild(document.createTextNode(part)); return; }
+      var a = el("a", "", part);
+      a.href = part; a.target = "_blank"; a.rel = "noopener noreferrer";
+      node.appendChild(a);
+    });
+    return node;
   }
   function teamCard(o) {
     var li = el("li", "tcard"), head = el("div", "tc-head");
