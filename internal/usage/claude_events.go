@@ -72,7 +72,20 @@ func recordClaudeRateLimitAt(line []byte, now time.Time, path string) {
 	}
 	if err := writeProviderCache(path, data); err != nil {
 		logClaudeEventWrite.Do(func() { slog.Warn("could not write Claude rate-limit cache", "cause", err) })
+		return
 	}
+	// An earlier version kept turn rates here; nothing reads them any more.
+	_ = os.Remove(filepath.Join(filepath.Dir(path), "claude-turn-rates.json"))
+}
+
+// ClaudeWindow converts a window as Claude Code reports it: the used part of 1
+// and the reset in Unix seconds. ok is false when either cannot be true.
+func ClaudeWindow(label string, utilization *float64, resetsAt int64) (w Window, ok bool) {
+	if resetsAt <= 0 || utilization == nil || math.IsNaN(*utilization) || *utilization < 0 || *utilization > 1.5 {
+		return Window{}, false
+	}
+	used := float64(100 * min(1, *utilization)) // Round before subtracting, including on architectures with fused multiply-add.
+	return Window{Label: label, LeftPercent: 100 - used, ResetsAt: time.Unix(resetsAt, 0)}, true
 }
 
 // readClaudeEvents is the quota from the recorded rate_limit_event, with
@@ -100,14 +113,12 @@ func readClaudeEvents(now time.Time, path string) (Quota, bool) {
 		if !ok {
 			continue
 		}
-		if e.ResetsAt <= 0 || e.Utilization == nil || math.IsNaN(*e.Utilization) || *e.Utilization < 0 || *e.Utilization > 1.5 {
+		window, ok := ClaudeWindow(kl.label, e.Utilization, e.ResetsAt)
+		if !ok {
 			q.Reason, q.Err = ReasonMalformed, "Invalid Claude rate-limit event window."
 			continue
 		}
-		resets := time.Unix(e.ResetsAt, 0)
-		used := float64(100 * min(1, *e.Utilization)) // Round before subtracting, including on architectures with fused multiply-add.
-		left := 100 - used
-		q.Windows = append(q.Windows, (Window{Label: kl.label, LeftPercent: left, ResetsAt: resets}).At(now))
+		q.Windows = append(q.Windows, window.At(now))
 		q.Known = true
 	}
 	if !q.Known {

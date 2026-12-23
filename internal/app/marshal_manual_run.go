@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -818,12 +819,15 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
 		ctx = onceManualBuildNotes(ctx)
 		// A hot or busy machine never holds this build: the owner is told once,
-		// when its worker has started.
+		// when its worker has started. A governed build can end with asking for
+		// an approval, so there only the execution knows that a worker starts.
 		note := manualBuildHooksOf(ctx).note
-		var warnHost sync.Once
-		ctx = WithManualBuildHooks(ctx, func() {
-			warnHost.Do(func() { s.warnManualHost(run, "build of "+taskID, note) })
-		}, nil)
+		warnHost := sync.OnceFunc(func() { s.warnManualHost(run, "build of "+taskID, note) })
+		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].Mode == marshal.Governed {
+			ctx = execution.WithWorkerStart(ctx, warnHost)
+		} else {
+			ctx = WithManualBuildHooks(ctx, warnHost, nil)
+		}
 		var h marshal.HandIn
 		if recordingRetry {
 			if order, _ := ctx.Value(manualRebuildKey{}).(manualRebuildOrder); order.fromScratch {
@@ -996,23 +1000,34 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", err
 			}
 		}
-		deadline := time.Now().Add(marshalRoleTurnTimeout())
-		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-			deadline = d
+		var advice marshal.Review
+		cancel := context.CancelFunc(func() {})
+		defer func() { cancel() }()
+		reviewCtx := ctx
+		var reviewTurn func() (context.Context, error)
+		reviewTurn = func() (context.Context, error) {
+			deadline := time.Now().Add(marshalRoleTurnTimeout())
+			if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+				deadline = d
+			}
+			if err := s.Store.StartManualReviewTurn(ctx, s.ProjectID, attempt.RequestID, deadline); err != nil {
+				return nil, err
+			}
+			attempt.Deadline = deadline
+			cancel()
+			reviewCtx, cancel = context.WithDeadline(ctx, deadline)
+			reviewCtx = context.WithValue(reviewCtx, reviewWriterContextKey{}, writer)
+			reviewCtx = context.WithValue(reviewCtx, requestedReviewKey{}, true)
+			reviewCtx = context.WithValue(reviewCtx, reviewAgainKey{}, reviewTurn)
+			if advisory {
+				reviewCtx = withAdvisoryReview(reviewCtx, &advice)
+			}
+			return reviewCtx, nil
 		}
-		if err := s.Store.StartManualReviewTurn(ctx, s.ProjectID, attempt.RequestID, deadline); err != nil {
+		if _, err := reviewTurn(); err != nil {
 			return "", err
 		}
-		attempt.Deadline = deadline
 		s.warnManualHost(run, "review of "+taskID, manualBuildHooksOf(ctx).note)
-		reviewCtx, cancel := context.WithDeadline(ctx, deadline)
-		defer cancel()
-		var advice marshal.Review
-		reviewCtx = context.WithValue(reviewCtx, reviewWriterContextKey{}, writer)
-		reviewCtx = context.WithValue(reviewCtx, requestedReviewKey{}, true)
-		if advisory {
-			reviewCtx = withAdvisoryReview(reviewCtx, &advice)
-		}
 		verdict, err := s.Review(reviewCtx, runID, taskID, unknownMarshalCharge())
 		if err != nil {
 			return "", errors.Join(err, reviewCtx.Err())
@@ -2030,16 +2045,39 @@ func workerBlocker(h marshal.HandIn, topic *regexp.Regexp) string {
 		if strings.TrimSpace(claim) == "" {
 			continue
 		}
+		var found []string
 		start := 0
-		for _, end := range workerSentenceEnd.FindAllStringIndex(claim, -1) {
-			if reason := blockerSentence(claim[start:end[1]], topic); reason != "" {
-				return reason
+		for _, end := range append(workerSentenceEnd.FindAllStringIndex(claim, -1), []int{len(claim), len(claim)}) {
+			if reason := blockerSentence(claim[start:end[1]], topic); reason != "" && !slices.Contains(found, reason) {
+				found = append(found, reason)
 			}
 			start = end[1]
 		}
-		return blockerSentence(claim[start:], topic)
+		return joinBlockers(found)
 	}
 	return ""
+}
+
+// workerSaid is how a quoted worker's sentence begins.
+const workerSaid = ". The worker said: "
+
+// blockersMax leaves room for the failed check in front of what is quoted.
+const blockersMax = 240
+
+// joinBlockers quotes every sentence that says as clearly as the first why the
+// worker stopped, as long as they stay short: which of them is the reason is
+// for the reader to see.
+func joinBlockers(found []string) string {
+	if len(found) == 0 {
+		return ""
+	}
+	out := found[0]
+	for _, next := range found[1:] {
+		if next = ". " + strings.TrimPrefix(next, workerSaid); len(out)+len(next) <= blockersMax {
+			out += next
+		}
+	}
+	return out
 }
 
 func blockerSentence(sentence string, topic *regexp.Regexp) string {
@@ -2058,7 +2096,7 @@ func blockerSentence(sentence string, topic *regexp.Regexp) string {
 		return ""
 	}
 	sentence = strings.Join(strings.Fields(manualBuildText(sentence, 4000)), " ")
-	return ". The worker said: " + strings.TrimSuffix(sentence, ".")
+	return workerSaid + strings.TrimSuffix(sentence, ".")
 }
 
 // assemble appends one observed command for each check result, in the same

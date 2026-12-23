@@ -6,6 +6,7 @@ import (
 	"database/sql"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -25,6 +26,9 @@ func TestNewProjectsUseMarshal(t *testing.T) {
 }
 
 func TestFormerNamespaceMigration(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the former folder is renamed only on Linux; elsewhere Marshal asks the owner to move it")
+	}
 	root := t.TempDir()
 	old := filepath.Join(root, ".marshal-extreme")
 	if err := os.MkdirAll(old, 0700); err != nil {
@@ -113,6 +117,9 @@ func TestNamespaceMigrationRefusesLiveOwner(t *testing.T) {
 }
 
 func TestMigrationFailureResumesWithoutDataLoss(t *testing.T) {
+	if runtime.GOOS != "linux" {
+		t.Skip("the former folder is renamed only on Linux; elsewhere Marshal asks the owner to move it")
+	}
 	root := t.TempDir()
 	old := filepath.Join(root, ".marshal-extreme")
 	os.Mkdir(old, 0700)

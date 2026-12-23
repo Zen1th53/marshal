@@ -3,6 +3,7 @@ package tui
 import (
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/events"
@@ -21,7 +22,7 @@ func (w *Workspace) settleRunState(in *flowIn) {
 	if !in.hasRun {
 		return
 	}
-	if in.run.State == marshal.Merging && !w.mergeRunning(in) {
+	if in.run.State == marshal.Merging && !w.mergeRunning(in.panel, in.run, in.now) {
 		in.run.State, in.v.board.Run.State = marshal.Dispatching, marshal.Dispatching
 	}
 	if p := in.run.Pause; p != nil && p.ResumeState == marshal.Merging && in.run.Operation == nil && !allReviewed(in.run.Tasks) {
@@ -41,29 +42,30 @@ func allReviewed(tasks []marshal.Task) bool {
 	return true
 }
 
-func (w *Workspace) mergeRunning(in *flowIn) bool {
-	if op := in.run.Operation; op != nil && op.Kind == "merge" {
+// mergeRunning reports whether a merge of the run on p runs now.
+func (w *Workspace) mergeRunning(p *MarshalPanel, run marshal.Run, now time.Time) bool {
+	if op := run.Operation; op != nil && op.Kind == "merge" {
 		return true
 	}
-	if in.run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
 		// Auto merges an accepted task without waiting for anyone.
-		for _, t := range in.run.Tasks {
+		for _, t := range run.Tasks {
 			if t.State == marshal.Accepted {
 				return true
 			}
 		}
 		return false
 	}
-	if in.panel == nil {
+	if p == nil {
 		return false
 	}
-	if w.manualMergeRunning(in.panel.RunID) {
+	if w.manualMergeRunning(p.RunID) {
 		return true
 	}
 	// A detached host's merge is known by its open attempt only.
-	attempts, _ := w.displayAttempts(in.panel.RunID)
+	attempts, _ := w.displayAttempts(p.RunID)
 	for _, a := range attempts {
-		if a.Stage == "merge" && w.manualAttemptRunning(a, in.now) {
+		if a.Stage == "merge" && w.manualAttemptRunning(a, now) {
 			return true
 		}
 	}

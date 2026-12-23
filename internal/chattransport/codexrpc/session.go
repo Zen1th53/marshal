@@ -108,6 +108,7 @@ type generation struct {
 	// Session.mu guards these.
 	over   bool // it takes no more work
 	turn   *turn
+	late   *turn // one that Codex never answered; it can still begin
 	asks   map[string]*pendingAsk
 	askSeq int
 	limits accountLimits
@@ -134,12 +135,13 @@ type turn struct {
 	dropped  []string // requests that nobody will answer; Session.mu guards it
 	unnamed  bool     // Codex names it only when it begins
 	pictures []map[string]any
+	model    string // the one that answers; Session.mu guards it
+	rerouted bool   // Codex went over to model by itself; Session.mu guards it
 
 	// Only the reader of events uses these.
 	failure     *TurnError // the last error
 	base, total *counts    // tokens of the thread before it and now
 	helped      bool       // helpers worked for it, and they count apart
-	model       string     // the one Codex went over to, when it said so
 }
 
 // NewSession returns an unstarted Codex driver.
@@ -156,7 +158,7 @@ func NewSession(o Options, d chattransport.DriverOptions) *Session {
 }
 
 func (s *Session) Capabilities() chattransport.Capabilities {
-	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true, Fork: true, Limits: true, Questions: true, Compact: true, Pictures: true}
+	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true, Fork: true, Limits: true, Questions: true, Compact: true, Pictures: true, NoWithoutWords: true}
 }
 
 func (s *Session) Events() <-chan chattransport.Observation { return s.out }
@@ -750,9 +752,9 @@ func (g *generation) input(m chattransport.Turn, pictures []map[string]any) []ma
 }
 
 // picturesLocked turns the attachments of a message into input for Codex, or
-// refuses the message. Codex itself would leave out silently what its model
-// cannot read.
-func (g *generation) picturesLocked(m chattransport.Turn, attachments []chattransport.Attachment) ([]map[string]any, error) {
+// refuses the message. Codex itself would leave out silently what the model that
+// reads it cannot take.
+func (g *generation) picturesLocked(m chattransport.Turn, attachments []chattransport.Attachment, reader string) ([]map[string]any, error) {
 	if len(attachments) == 0 {
 		return nil, nil
 	}
@@ -775,7 +777,7 @@ func (g *generation) picturesLocked(m chattransport.Turn, attachments []chattran
 		}
 		pictures = append(pictures, map[string]any{"type": "image", "url": "data:" + a.MediaType + ";base64," + base64.StdEncoding.EncodeToString(a.Data)})
 	}
-	if model := g.known.find(g.known.now.Model.Current); model != nil && model.blind {
+	if model := g.known.find(reader); model != nil && model.blind {
 		return nil, chattransport.Unsupported("codex", "a picture for the model "+model.name)
 	}
 	return pictures, nil
@@ -820,14 +822,14 @@ func (s *Session) Send(ctx context.Context, m chattransport.Turn, how chattransp
 	}
 	var pictures []map[string]any
 	if err == nil {
-		pictures, err = g.picturesLocked(m, how.Attachments)
+		pictures, err = g.picturesLocked(m, how.Attachments, g.known.now.Model.Current)
 	}
 	if err != nil {
 		s.mu.Unlock()
 		return err
 	}
-	t := &turn{owner: chattransport.TurnID(m.ID), bound: make(chan struct{}), pictures: pictures}
-	g.turn = t
+	t := &turn{owner: chattransport.TurnID(m.ID), bound: make(chan struct{}), pictures: pictures, model: g.known.now.Model.Current}
+	g.turn, g.late = t, nil
 	s.wg.Add(1)
 	s.mu.Unlock()
 
@@ -868,8 +870,15 @@ func (g *generation) begin(t *turn, m chattransport.Turn) error {
 	}
 	g.s.mu.Lock()
 	t.id = reply.Turn.ID
-	if err != nil && refused(err) {
+	switch {
+	case err == nil:
+	case refused(err):
 		g.turn = nil
+	case errors.Is(err, context.DeadlineExceeded) && g.turn == t:
+		// Codex is silent. The outcome is open, but the conversation must not
+		// stay busy with a turn that may never begin.
+		g.turn, g.late = nil, t
+		err = fmt.Errorf("Codex did not say within %s whether it began: %w", replyWait, err)
 	}
 	if err == nil && g.known.held == held {
 		g.known.held = pick{} // Codex keeps them for the messages after this one
@@ -879,8 +888,9 @@ func (g *generation) begin(t *turn, m chattransport.Turn) error {
 	return verdict("delivery of message "+m.ID, err)
 }
 
-// steady returns the named running turn once Codex's ID for it is known.
-func (s *Session) steady(ctx context.Context, owner chattransport.TurnID) (*generation, *turn, error) {
+// settled returns the named running turn once Codex has answered the request that
+// starts it. Its ID can still be missing.
+func (s *Session) settled(ctx context.Context, owner chattransport.TurnID) (*generation, *turn, error) {
 	gone := chattransport.Refuse(fmt.Errorf("%w: turn %s", chattransport.ErrNotRunning, owner))
 	s.mu.Lock()
 	g, err := s.usableLocked()
@@ -898,11 +908,6 @@ func (s *Session) steady(ctx context.Context, owner chattransport.TurnID) (*gene
 	case <-ctx.Done():
 		return nil, nil, chattransport.Refuse(ctx.Err())
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if g.over || g.turn != t || t.id == "" {
-		return nil, nil, gone
-	}
 	return g, t, nil
 }
 
@@ -910,7 +915,7 @@ func (s *Session) steady(ctx context.Context, owner chattransport.TurnID) (*gene
 // runs by then.
 func (s *Session) steer(ctx context.Context, m chattransport.Turn, how chattransport.Delivery) error {
 	owner := how.Steer
-	g, t, err := s.steady(ctx, owner)
+	g, t, err := s.settled(ctx, owner)
 	if err != nil {
 		return err
 	}
@@ -919,8 +924,12 @@ func (s *Session) steer(ctx context.Context, m chattransport.Turn, how chattrans
 	}
 	s.mu.Lock()
 	id, stopping := t.id, t.stopping
-	pictures, err := g.picturesLocked(m, how.Attachments)
+	gone := g.over || g.turn != t || id == ""
+	pictures, err := g.picturesLocked(m, how.Attachments, t.model)
 	s.mu.Unlock()
+	if gone {
+		return chattransport.Refuse(fmt.Errorf("%w: turn %s", chattransport.ErrNotRunning, owner))
+	}
 	if stopping {
 		return chattransport.Refuse(fmt.Errorf("%w: turn %s was interrupted", chattransport.ErrNotRunning, owner))
 	}
@@ -943,15 +952,29 @@ func (s *Session) Interrupt(ctx context.Context, owner chattransport.TurnID) err
 	if err := ctx.Err(); err != nil {
 		return chattransport.Refuse(err)
 	}
-	g, t, err := s.steady(ctx, owner)
+	g, t, err := s.settled(ctx, owner)
 	if err != nil {
 		return err
 	}
 	s.mu.Lock()
+	id := t.id
+	if g.over || g.turn != t || id == "" && !t.unnamed {
+		s.mu.Unlock()
+		return chattransport.Refuse(fmt.Errorf("%w: turn %s", chattransport.ErrNotRunning, owner))
+	}
 	first := !t.stopping
 	t.stopping = true // from here on nothing of this turn can be allowed
 	s.mu.Unlock()
-	_, err = g.request(ctx, "turn/interrupt", map[string]string{"threadId": g.thread, "turnId": t.id})
+	if id == "" {
+		return nil // it is stopped as soon as it begins, see running
+	}
+	return g.interrupt(ctx, t, id, first)
+}
+
+// interrupt asks Codex to stop a turn that is marked as stopping.
+func (g *generation) interrupt(ctx context.Context, t *turn, id string, first bool) error {
+	s := g.s
+	_, err := g.request(ctx, "turn/interrupt", map[string]string{"threadId": g.thread, "turnId": id})
 	s.mu.Lock()
 	var open []*pendingAsk
 	if err != nil && refused(err) {
@@ -968,7 +991,7 @@ func (s *Session) Interrupt(ctx context.Context, owner chattransport.TurnID) err
 	for _, a := range open {
 		a.dismiss()
 	}
-	return verdict("the interrupt of turn "+string(owner), err)
+	return verdict("the interrupt of turn "+string(t.owner), err)
 }
 
 // Fork copies a conversation. The copy stays with no process: whoever wants to
@@ -1089,6 +1112,9 @@ func (g *generation) running(m Message) *turn {
 	s := g.s
 	s.mu.Lock()
 	t := g.turn
+	if t == nil && m.Method == "turn/started" {
+		t = g.late
+	}
 	s.mu.Unlock()
 	if t == nil || m.TurnID == "" {
 		return nil
@@ -1098,6 +1124,18 @@ func (g *generation) running(m Message) *turn {
 	defer s.mu.Unlock()
 	if t.id == "" && m.Method == "turn/started" {
 		t.id = m.TurnID // that reply never came
+		if g.turn == nil && g.late == t {
+			g.turn, g.late = t, nil
+		}
+		if g.turn == t && t.stopping && !g.over {
+			s.wg.Add(1) // this reader is still counted, so it is in time
+			go func() {
+				defer s.wg.Done()
+				if err := g.interrupt(s.life, t, m.TurnID, true); err != nil && !errors.Is(err, ErrLost) {
+					g.event(t, chattransport.Event{Kind: chattransport.EventError, IsError: true, Text: err.Error()})
+				}
+			}()
+		}
 	}
 	if g.turn != t || t.id != m.TurnID {
 		return nil
@@ -1215,7 +1253,9 @@ func (g *generation) progress(m Message) {
 		_ = json.Unmarshal(m.Params, &in)
 		t := g.running(m)
 		if t != nil {
-			t.model = in.To
+			g.s.mu.Lock()
+			t.model, t.rerouted = in.To, true
+			g.s.mu.Unlock()
 		}
 		g.modelChanged(t, in.From, in.To)
 	case "turn/completed":
@@ -1294,11 +1334,12 @@ func (l *accountLimits) merge(in limitUpdate, now time.Time) {
 		l.plan, l.planAt = in.Plan, now
 	}
 	id := in.ID
-	switch {
-	case id == "codex":
+	switch id {
+	case "":
+	case "codex":
 		id = "" // the main limit, as in the other readers
-	case id != "" && !plainName(id):
-		return
+	default:
+		id = usage.CodexLimitID(id)
 	}
 	if !plainName(in.Model) {
 		in.Model = ""
@@ -1475,8 +1516,8 @@ func (g *generation) completed(m Message) {
 		e.Text = "the turn ended with an unknown status: " + chattransport.OneLine(in.Turn.Status, 80)
 	}
 	g.s.mu.Lock()
-	if e.Answered = t.model; e.Answered == "" {
-		e.Answered = g.known.now.Model.Current
+	if e.Answered = g.known.now.Model.Current; t.rerouted {
+		e.Answered = t.model
 	}
 	g.turn = nil
 	dropped := t.dropped
@@ -1653,6 +1694,8 @@ func (g *generation) item(m Message, own bool) {
 		}
 	case h == nil:
 		return
+	default:
+		defer g.helped(i) // it can have helpers of its own
 	}
 	show := func(e chattransport.Event) {
 		if own {

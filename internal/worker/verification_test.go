@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -16,7 +17,25 @@ import (
 	"github.com/Zen1th53/marshal/internal/sandbox"
 )
 
+// needsConfinedChecks skips a test whose checks run confined in this edition,
+// where only Linux can confine them.
+func needsConfinedChecks(t *testing.T) {
+	t.Helper()
+	if !sandbox.HostExecutionPreferred() && runtime.GOOS != "linux" {
+		t.Skip("confined checks need Linux bubblewrap")
+	}
+}
+
+// quickRaceExit lets a program built with the race detector end at once. It
+// waits a second otherwise, and in these tests the supervisor is the test
+// program itself.
+func quickRaceExit(t *testing.T) {
+	t.Helper()
+	t.Setenv("GORACE", os.Getenv("GORACE")+" atexit_sleep_ms=0")
+}
+
 func TestVerificationFailsClosedWithoutIsolation(t *testing.T) {
+	quickRaceExit(t)
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "marker")
 	result, err := runVerification(t.Context(), sandbox.NewBwrap(filepath.Join(dir, "missing")), dir, []string{"/bin/sh", "-c", "printf ran > '" + marker + "'"}, time.Second, 1024)
@@ -67,6 +86,7 @@ func TestVerificationExecutesInsideDetachedWorktreeEnvelope(t *testing.T) {
 	if sandbox.HostExecutionPreferred() {
 		t.Skip("confinement of checks applies to the default build; the Marshal build checks on the host (TestExtremeVerificationRunsOnHost)")
 	}
+	needsConfinedChecks(t)
 	repo := testgit.New(t)
 	wt := filepath.Join(t.TempDir(), "detached")
 	if out, err := exec.Command("git", "-C", repo.Path(), "worktree", "add", "--detach", wt, "HEAD").CombinedOutput(); err != nil {
@@ -100,6 +120,7 @@ func TestVerificationExecutesInsideDetachedWorktreeEnvelope(t *testing.T) {
 }
 
 func TestVerificationRefusesIncompleteEvidence(t *testing.T) {
+	needsConfinedChecks(t)
 	for _, kind := range []string{"timeout", "cancellation", "truncation"} {
 		t.Run(kind, func(t *testing.T) {
 			dir := t.TempDir()

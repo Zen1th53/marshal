@@ -19,14 +19,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
-// The decision log says what Marshal would choose for a setting, never what the
-// project knows, so its tables stay out of the memory store.
-func init() {
-	for _, table := range []string{"setting_decisions", "setting_decision_latest", "setting_decision_heads"} {
-		derivedDecisionTables[table] = true
-	}
-}
-
 func setValue(text string) SettingDecisionValue {
 	return SettingDecisionValue{State: SettingValueSet, Text: text}
 }
@@ -613,5 +605,17 @@ func TestSettingDecisionCanceled(t *testing.T) {
 	var seq int64
 	if err := s.db.QueryRow("SELECT latest_seq FROM setting_decision_heads").Scan(&seq); !errors.Is(err, sql.ErrNoRows) {
 		t.Fatalf("a canceled write left number %d, %v", seq, err)
+	}
+}
+
+// A project that an earlier version made has no log until this one opens it.
+func TestLatestSettingDecisionsWithoutALog(t *testing.T) {
+	s := openTestStore(t)
+	marshalTestProject(t, s)
+	if _, err := s.db.Exec(`DROP TABLE setting_decision_latest`); err != nil {
+		t.Fatal(err)
+	}
+	if latest, err := s.LatestSettingDecisions(t.Context(), "p"); err != nil || len(latest) != 0 {
+		t.Fatalf("latest = %+v, %v", latest, err)
 	}
 }

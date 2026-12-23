@@ -1309,3 +1309,136 @@ test('the branch, the last answer and the full workers come from the frame', asy
   line.resize();
   assert.equal(item('branch').hidden, false);
 });
+
+// A mounted line whose limits and context readings the test moves.
+async function moving(t, on, status) {
+  document.hidden = false;
+  t.after(() => { delete document.hidden; document.activeElement = null; });
+  const preference = only('mode', ...on);
+  const wrap = next => ({ ...statusFrame(next), limits: [] });
+  const mounted = await mount({}, { preference, snapshot: wrap(status), now: Date.parse(sentAt) });
+  return { ...mounted, set(next, extra = {}) {
+    mounted.api.update({ ...mounted.options, preference, snapshot: wrap(next), ...extra });
+  } };
+}
+const layers = el => findAll(el, n => hasClass(n, 'cs-change'));
+
+test('a refresh with new callbacks paints nothing again and the click uses the newest one', async () => {
+  const calls = [];
+  const callbacks = name => ({ engine: () => calls.push(name), details: { ctx: () => calls.push(name + ' ctx') } });
+  const { api, options, line, item } = await mount(callbacks('first'), { preference: { ...preference, layout: presets[3].Layout } });
+  const before = line.children.map(el => [el, ...el.children]);
+  for (const name of ['second', 'third']) api.update({ ...options, callbacks: callbacks(name) });
+  assert.equal(line.children.length, before.length);
+  line.children.forEach((el, i) => [el, ...el.children].forEach((n, k) => assert.equal(n, before[i][k], el.dataset.id)));
+  assert.ok(!line.children.some(el => el.dataset.changed));
+  item('engine').click();
+  item('ctx').click();
+  assert.deepEqual(calls, ['third', 'third ctx']);
+});
+
+test('a label can change alone: the text stays, nothing moves and an open hint follows', async t => {
+  const { set, item, info } = await moving(t, ['tokens'], { tokens: 812, answer: 'out 1k' });
+  const text = item('tokens').querySelector('.cs-val');
+  item('tokens').onmouseenter();
+  set({ tokens: 812, answer: 'out 2k' });
+  assert.equal(item('tokens').querySelector('.cs-val'), text);
+  assert.equal(item('tokens').dataset.changed, undefined);
+  assert.equal(item('tokens').attrs['aria-label'], 'Tokens in context · 812 tok\nLast answer · out 2k');
+  assert.equal(info.textContent, item('tokens').attrs['aria-label']);
+});
+
+test('the focused segment keeps the focus through a new value and a new order on a narrow line', async t => {
+  const { api, options, set, item, line, shown } = await moving(t, ['ctx', 'tokens'], { contextPct: 35, tokens: 812 });
+  const ctx = item('ctx');
+  ctx.focus();
+  set({ contextPct: 36, tokens: 812 });
+  assert.equal(item('ctx'), ctx);
+  assert.equal(document.activeElement, ctx);
+  line.clientWidth = line.scrollWidth - 1;
+  api.update({ ...options, preference: only('mode', 'tokens', 'ctx'), snapshot: statusFrame({ contextPct: 36, tokens: 812 }) });
+  assert.deepEqual(line.children.filter(el => el.dataset.id).map(el => el.dataset.id), ['mode', 'tokens', 'ctx']);
+  assert.equal(item('ctx'), ctx, 'a move keeps the element');
+  assert.ok(line.scrollWidth <= line.clientWidth, 'it fits');
+  assert.ok(shown().includes(document.activeElement.dataset.id), 'the focus is on something that is shown');
+  assert.equal(document.activeElement, ctx.hidden ? item('mode') : ctx);
+});
+
+test('fast changes leave one layer with the last two values, and an old fade ends nothing', async t => {
+  const { set, item } = await moving(t, ['ctx'], { contextPct: 35 });
+  set({ contextPct: 36 });
+  const first = item('ctx').querySelector('.cs-val');
+  set({ contextPct: 37 });
+  set({ contextPct: 38 });
+  assert.equal(layers(item('ctx')).length, 1);
+  assert.equal(layers(item('ctx'))[0].dataset.before, '37%');
+  assert.equal(value(item('ctx')), '38%');
+  first.onanimationend();
+  assert.equal(item('ctx').dataset.changed, 'true', 'the fade of a replaced value is not this one');
+  assert.equal(layers(item('ctx')).length, 1);
+  item('ctx').querySelector('.cs-val').onanimationend();
+  assert.equal(layers(item('ctx')).length, 0);
+  assert.equal(item('ctx').dataset.changed, undefined);
+  assert.equal(value(item('ctx')), '38%');
+});
+
+test('a hidden tab shows the new value without motion and starts none when it comes back', async t => {
+  const { set, item } = await moving(t, ['ctx'], { contextPct: 35 });
+  document.hidden = true;
+  set({ contextPct: 60 });
+  assert.equal(value(item('ctx')), '60%');
+  assert.equal(layers(item('ctx')).length, 0);
+  document.hidden = false;
+  set({ contextPct: 60 });
+  assert.equal(layers(item('ctx')).length, 0);
+});
+
+test('a cancelled fade leaves the new value as an ended one does', async t => {
+  const { set, item } = await moving(t, ['ctx'], { contextPct: 35 });
+  set({ contextPct: 36 });
+  item('ctx').querySelector('.cs-val').onanimationcancel();
+  assert.equal(layers(item('ctx')).length, 0);
+  assert.equal(item('ctx').dataset.changed, undefined);
+  assert.equal(value(item('ctx')), '36%');
+});
+
+test('limits fade over each warning level in both directions, and an unknown one is not a movement', async t => {
+  const limits = (used, stale) => ({ limits: limitsWire(null, used, stale) });
+  const { set, item } = await moving(t, ['limits'], limits(50));
+  const tone = () => ['warn', 'bad'].find(name => hasClass(item('limits'), 'cs-' + name)) || '';
+  const levels = [];
+  for (let used = 0; used <= 100; used++) {
+    set(limits(used));
+    if (levels.at(-1)?.tone !== tone()) levels.push({ used, tone: tone() });
+  }
+  assert.deepEqual(levels.map(l => l.tone), ['', 'warn', 'bad']);
+  const [, warn, bad] = levels.map(l => l.used);
+  for (const [from, to, crossed] of [
+    [warn - 1, warn, true], [warn, warn - 1, true], [bad - 1, bad, true], [bad, bad - 1, true],
+    [warn - 2, warn - 1, false], [warn + 1, warn, false], [bad, bad + 1, false]
+  ]) {
+    set(limits(from));
+    set(limits(to));
+    assert.equal(item('limits').dataset.changed, 'true', from + ' to ' + to);
+    assert.equal(item('limits').dataset.crossed, crossed ? 'true' : undefined, from + ' to ' + to);
+    item('limits').querySelector('.cs-val').onanimationend();
+    assert.equal(item('limits').dataset.crossed, undefined);
+  }
+
+  // Stale: the same figure with the word, and no crossing.
+  set(limits(warn));
+  set(limits(warn, true));
+  assert.equal(value(item('limits')), 'wk ' + warn + '% used stale');
+  assert.equal(item('limits').dataset.stale, 'true');
+  assert.equal(item('limits').dataset.crossed, undefined);
+
+  // Unknown: the figure is gone, without a bar and without a fade to nothing.
+  set({ limits: { ...limitsWire(null, bad), resetWk: sentAt } });
+  assert.equal(value(item('limits')), 'wk reset · awaiting reading');
+  assert.equal(item('limits').querySelector('.cs-meter'), null);
+  assert.equal(layers(item('limits')).length, 0);
+  set(limits(5));
+  assert.equal(layers(item('limits')).length, 0, 'the first figure after an unknown one');
+  set({});
+  assert.equal(item('limits'), undefined);
+});

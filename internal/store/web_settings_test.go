@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
@@ -170,10 +171,14 @@ func TestWebConsoleQueuedRefusalFence(t *testing.T) {
 func TestWebSettingSafeRefusalReplay(t *testing.T) {
 	for _, tc := range []struct{ name, key, value, code, want string }{
 		{"private value", "review-provider", "/private/example/token", "invalid_value", "The setting value is invalid. Check the value and try again."},
+		{"outside program", "worker-allow-commands", "brew", "not_allowed", "worker-allow-commands cannot use brew. Marshal never installs programs; run that command yourself."},
 		{"audit failure", "rework-limit", "5", "writer_refused", "The Board could not apply this change; refresh and preview again."},
-		{"legacy", "rework-limit", "5", "stale_or_locked", "The setting changed or is locked; refresh and preview again."},
+		{"legacy", "rework-limit", "5", "stale_or_locked", "The change was not saved, and its record does not say why. Refresh and try again."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "outside program" && !marshal.ManualSafeguardsOptional {
+				t.Skip("the governed edition does not have this setting")
+			}
 			ctx := t.Context()
 			st := openTestStore(t)
 			marshalTestProject(t, st)
@@ -200,6 +205,12 @@ func TestWebSettingSafeRefusalReplay(t *testing.T) {
 			}
 			if err != nil || r.Status != "refused" || r.Code != tc.code || r.Result != tc.want || len(r.Effects) != 0 {
 				t.Fatalf("refusal = %+v, %v", r, err)
+			}
+			if tc.name == "legacy" {
+				// The record as an earlier version wrote it.
+				if _, err := st.db.Exec(`UPDATE web_settings_actions SET receipt=json_set(receipt,'$.result',?)`, webSettingOldRefusal); err != nil {
+					t.Fatal(err)
+				}
 			}
 			replay, err := st.WebReceipt(ctx, i.ProjectID, i.Owner, i.RequestID, i.Digest)
 			if err != nil || replay.Status != r.Status || replay.Code != r.Code || replay.Result != r.Result {

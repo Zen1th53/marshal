@@ -16,6 +16,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/tui"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
 // `marshal <provider> login` signs in without the Board: the provider's own
@@ -101,6 +102,14 @@ func (c *command) beginSignIn(ctx context.Context, provider string) (host *hostS
 	}
 	if err != nil {
 		return nil, false, err
+	}
+	// The same rule as on the Board. Of Codex the host names its account.
+	if state, err := client.OfferProviderHomes(ask, workerenv.ReadProviderHomes(os.Getenv)); err == nil {
+		for _, change := range state.Changes {
+			if change.Name != "CODEX_HOME" {
+				return nil, false, fmt.Errorf("this terminal uses another %s than the running Marshal, so the sign-in would be for another account; sign in from the terminal that started it", change.Name)
+			}
+		}
 	}
 	if provider == "codex" {
 		account, err := client.OperatorCodexAccount(ask, "")

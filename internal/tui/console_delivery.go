@@ -155,7 +155,7 @@ func (c *consoleThread) loadEarlier(w *Workspace) {
 		secrets := w.consoleThreadSecrets()
 		var older vm.Thread
 		if err == nil && len(snap.records) > 0 {
-			older = consoleThreadPlaces(consoleThreadMask(vm.ProjectThreadWithSecrets(snap.records, secrets), secrets), snap.mark.n-uint64(snap.held))
+			older = consoleThreadPlaces(consoleThreadMask(vm.ProjectThreadWithSecrets(snap.records, secrets), secrets), snap.first)
 		}
 		c.mu.Lock()
 		defer c.mu.Unlock()
@@ -174,7 +174,7 @@ func (c *consoleThread) loadEarlier(w *Workspace) {
 		}
 		p.turns = slices.Concat(older.Turns, p.turns)
 		// The projection can leave out turns of this part.
-		whole := len(older.Turns) == 0 || older.Turns[0].ID == "t"+strconv.FormatUint(snap.mark.n-uint64(snap.held)+1, 10)
+		whole := len(older.Turns) == 0 || older.Turns[0].ID == "t"+strconv.FormatUint(snap.first+1, 10)
 		if part.begins && whole {
 			p.begins = "The conversation begins here."
 			if part.cut {
@@ -346,7 +346,7 @@ func (w *Workspace) consoleDeliveryKey(event KeyEvent) bool {
 		d.open = false
 		return true
 	}
-	if d.drawn != d.card(m) || !event.At.IsZero() && event.At.Sub(d.drawnAt) < handCardSettles {
+	if d.drawn != d.card(m) || !event.At.IsZero() && w.keyDownAt(event).Sub(d.drawnAt) < handCardSettles {
 		// Another message took the place of the one that was answered.
 		return true
 	}

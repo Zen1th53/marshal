@@ -39,8 +39,8 @@ type Control interface {
 	Received() []string
 }
 
-// FactsControl is a Control whose provider can report facts. A driver that
-// reports facts or takes choices needs it.
+// FactsControl is a Control whose provider can report facts. Run needs it, and
+// the two below.
 type FactsControl interface {
 	// Report makes the present process say these facts and no others.
 	Report(chattransport.Facts)
@@ -95,8 +95,8 @@ func Run(t *testing.T, factory Factory) {
 	} {
 		t.Run(c.name, func(t *testing.T) { c.test(t, factory) })
 	}
-	// These rules are about things a provider may not do at all. They run when
-	// its Control can play them.
+	// These rules need a Control that can play them. One that cannot would leave
+	// the rule unchecked without a word, so it fails.
 	control := subject(t, factory, 1).Control
 	_, facts := control.(FactsControl)
 	_, figures := control.(UsageControl)
@@ -112,7 +112,7 @@ func Run(t *testing.T, factory Factory) {
 		{"a request can be taken back", withdraws, takenBack},
 	} {
 		if !c.plays {
-			t.Logf("not checked, the control does not play it: %s", c.name)
+			t.Errorf("not checked, the control does not play it: %s", c.name)
 			continue
 		}
 		t.Run(c.name, func(t *testing.T) { c.test(t, factory) })

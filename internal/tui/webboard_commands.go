@@ -71,7 +71,8 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 		if record.Value.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 			// Manual runs move forward only through the owner's Manual stage
 			// commands; keep the task controls that never start new work.
-			ops = slices.DeleteFunc(ops, func(op string) bool { return op != "reassign" && op != "model.set" && op != "skip" })
+			// A returned task waits until the owner builds it again.
+			ops = slices.DeleteFunc(ops, func(op string) bool { return op != "reassign" && op != "model.set" && op != "skip" && op != "return" })
 		}
 		if !app.CanReassignTask(task) {
 			ops = slices.DeleteFunc(ops, func(op string) bool { return op == "reassign" || op == "model.set" })

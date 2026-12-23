@@ -19,7 +19,6 @@ import (
 )
 
 type Capture struct {
-	live       *LiveScan
 	binary     string
 	runTimeout time.Duration
 	authorized func(string) bool
@@ -107,7 +106,6 @@ func (w *Capture) sync(ctx context.Context) error {
 		if err != nil {
 			return err
 		}
-		w.live.remember(path, info)
 		stamp := fmt.Sprintf("%d:%d", info.Size(), info.ModTime().UnixNano())
 		if w.seen[path] == stamp {
 			return nil

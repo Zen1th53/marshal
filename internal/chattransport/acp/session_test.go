@@ -642,7 +642,7 @@ func TestWhatIsNotAdvertisedIsRefused(t *testing.T) {
 	if err := s.Start(ctx, launch()); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Capabilities(); got != (chattransport.Capabilities{Interrupt: true, Permissions: true}) {
+	if got := s.Capabilities(); got != (chattransport.Capabilities{Interrupt: true, Permissions: true, NoWithoutWords: true}) {
 		t.Fatalf("%+v", got)
 	}
 	send(t, s, "t1")
@@ -1189,4 +1189,18 @@ func TestRealPipes(t *testing.T) {
 	defer s.Close()
 	send(t, s, "hang")
 	expect(t, s, " session", "hang exit synthetic exited before completing message hang: signal: killed (error)")
+}
+
+func TestRequestsEndWithTheirTurn(t *testing.T) {
+	a := newAgent(canNone)
+	s := start(t, a)
+	send(t, s, "t1")
+	a.Ask("c1")
+	ask := askOf(t, s, " session", "t1 tool_use c1 Bash make check", "t1 ask c1 Bash make check")
+	a.Finish()
+	if o := expect(t, s, "t1 ask_withdrawn"); o.Withdrawn != ask.ID {
+		t.Fatalf("withdrew %q, not %q", o.Withdrawn, ask.ID)
+	}
+	expect(t, s, "t1 result")
+	refused(t, s.Decide(timeout(t, patience), ask, chattransport.Decision{Allow: true}), chattransport.ErrNotPending)
 }

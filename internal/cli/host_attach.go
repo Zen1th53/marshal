@@ -2,6 +2,8 @@ package cli
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -66,6 +68,11 @@ type hostAttachment struct {
 	// OlderState: that host keeps the project in an earlier format.
 	OlderState bool
 	Ending     bool // the host finishes its work and ends
+	// Edition is set when the host is of the other edition than this program.
+	Edition string
+	// NotReached names settings of this terminal's environment that the host
+	// was not started with.
+	NotReached string
 }
 
 // hostProgram records which Marshal started a host. The process identity ties
@@ -74,6 +81,58 @@ type hostProgram struct {
 	Version string                 `json:"version"`
 	Schema  int                    `json:"schema"`
 	Process processgroup.Reference `json:"process"`
+	// Settings holds a digest of each hostSettingsEnv variable the host was
+	// started with; nil in a record that does not tell.
+	Settings map[string]string `json:"settings,omitempty"`
+}
+
+// hostSettingsEnv names the environment settings that work in the host, not in
+// the terminal. A host keeps those it was started with.
+var hostSettingsEnv = []string{
+	"MARSHAL_CLOUD_ENDPOINT", "MARSHAL_CODEX_TRUST_PROFILE", "MARSHAL_NO_USAGE_PROBES",
+	"MARSHAL_OPENCODE_DB", "MARSHAL_OPENCODE_MODEL", "MARSHAL_PROVIDER_PATH_ONLY",
+	"MARSHAL_ROLE_TURN_TIMEOUT",
+}
+
+func readHostSettings() map[string]string {
+	settings := map[string]string{}
+	for _, name := range hostSettingsEnv {
+		sum := sha256.Sum256([]byte(os.Getenv(name)))
+		settings[name] = hex.EncodeToString(sum[:])
+	}
+	return settings
+}
+
+// notReached names what is set here and differs from what the host has.
+func notReached(host map[string]string) string {
+	var names []string
+	for name, digest := range readHostSettings() {
+		if had, told := host[name]; told && had != digest && os.Getenv(name) != "" {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return strings.Join(names, ", ")
+}
+
+// hostRestartedEnv tells a host that it replaced its own program.
+const hostRestartedEnv = "MARSHAL_HOST_RESTARTED"
+
+// renewHostProgram corrects the record of a host that replaced its own
+// program: the program file can be a newer one by then.
+func renewHostProgram(root string) {
+	if os.Getenv(hostRestartedEnv) == "" {
+		return
+	}
+	_ = os.Unsetenv(hostRestartedEnv)
+	layout, err := project.Discover(root)
+	if err != nil {
+		return
+	}
+	if program, recorded := runningHostProgram(layout, os.Getpid()); recorded {
+		program.Version, program.Schema = Version, store.LatestSchemaVersion
+		_ = writeHostProgram(hostProgramPath(layout, os.Getpid()), program)
+	}
 }
 
 func hostProgramPath(layout project.Layout, pid int) string {
@@ -96,6 +155,10 @@ func recordHostProgram(layout project.Layout, program hostProgram) error {
 		}
 		_ = os.Remove(name)
 	}
+	return writeHostProgram(path, program)
+}
+
+func writeHostProgram(path string, program hostProgram) error {
 	data, err := json.Marshal(program)
 	if err != nil {
 		return err
@@ -157,12 +220,16 @@ func findHost(ctx context.Context, client *api.Client, layout project.Layout, re
 		return hostAttachment{}, newerHost("", request.Version)
 	}
 	found := hostAttachment{PID: runningHostPID(layout), Ending: reply.Draining}
+	if reply.Edition != api.Edition() {
+		found.Edition = reply.Edition
+	}
 	program, recorded := runningHostProgram(layout, found.PID)
 	if !recorded {
 		// Nobody recorded a host that was started by hand; it says it itself.
 		found.ByHand = true
 		program = hostProgram{Version: reply.Build, Schema: reply.StateFormat}
 	}
+	found.NotReached = notReached(program.Settings)
 	if program.Version == "" && program.Schema == 0 {
 		found.Older = true // only a version before 1.1.0 does not say it
 	} else {
@@ -203,16 +270,11 @@ const centreInstanceEnv = "MARSHAL_TUI_INSTANCE"
 // the host could reach the owner's panes, with the markers of a Claude
 // Code session a provider would act as that session's child, and with those of
 // a service manager it would answer for that service.
-var hostLaunchOnlyEnv = []string{
+var hostLaunchOnlyEnv = append(workerenv.LaunchingSessionVars(),
 	centreInstanceEnv,
-	"TMUX", "TMUX_PANE",
-	"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID",
-	"CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_CHILD_NOTES_DIR",
-	"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-	"CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_PID",
 	"INVOCATION_ID", "JOURNAL_STREAM", "NOTIFY_SOCKET", "XPC_SERVICE_NAME",
 	"PWD", "OLDPWD",
-}
+)
 
 // hostEnvironment is the environment of a host started for root. The folder
 // the terminal was opened in may be deleted while the host runs, so the host

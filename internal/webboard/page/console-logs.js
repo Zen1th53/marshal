@@ -20,31 +20,45 @@ function attemptMark(a, finished) {
   return consoleMarks.of(outcome);
 }
 
+// A failed attempt is an error; one that was returned, stopped or waits for the
+// owner is a warning.
+function attemptLevel(a, mark) {
+  if (mark === consoleMarks.failed) return "error";
+  return mark === consoleMarks.needsYou || mark === consoleMarks.interrupted || mark === consoleMarks.stopped ||
+    /\breturned\b/.test(a.outcome || "") ? "warn" : "info";
+}
+
+// A heartbeat that stopped is an error. A quiet worker, or one Marshal cannot
+// see, is a warning.
+const signalLevels = {stale: "error", quiet: "warn", unverifiable: "warn"};
+
 // Activity and steps arrive newest first. A folded event's last occurrence
 // determines its position, while the first occurrence identifies the row.
 export function logRows(frame) {
   const rows = [];
   for (const e of (frame.activity || []).slice(0, limit).reverse()) {
-    const level = e.tone === "bad" ? "error" : e.tone === "warn" || e.tone === "info" ? e.tone : "";
-    rows.push({ source: "event", at: e.last || e.at, first: e.at, kind: e.kind,
+    const level = e.tone === "bad" ? "error" : e.tone === "warn" ? "warn" : "info";
+    rows.push({ source: "event", id: e.id, task: e.task, branch: e.branch, at: e.last || e.at, first: e.at, kind: e.kind,
       text: e.text, detail: e.detail, count: e.count, level });
   }
   for (const step of (frame.steps?.items || []).slice(0, limit).reverse()) {
-    rows.push({ source: "tool", at: step.at, kind: step.kind, text: step.text });
+    rows.push({ source: "tool", at: step.at, kind: step.kind, text: step.text, level: "info" });
   }
   for (const lane of frame.lanes?.items || []) {
     const signal = lane.signal;
     if (!signal?.at || !signal.state || signal.state === "none") continue;
     rows.push({ source: "worker", task: lane.task, at: signal.at, kind: signal.state,
+      level: signalLevels[signal.state] || "info",
       text: [lane.name, signal.label || signal.state].filter(Boolean).join(" · ") });
   }
   for (const task of frame.tasks || []) {
     for (const a of task.manualAttempts || []) {
       const started = a.started?.startsWith("0001-") ? "" : a.started;
       const finished = a.finished?.startsWith("0001-") ? "" : a.finished;
+      const mark = attemptMark(a, finished);
       rows.push({ source: "run", task: a.taskId || task.id, first: started,
         at: finished || started, kind: a.stage, text: [a.stage, a.phase].filter(Boolean).join(" · "),
-        mark: attemptMark(a, finished), detail: a.outcome });
+        mark, level: attemptLevel(a, mark), detail: a.outcome });
     }
   }
   return rows;
@@ -89,7 +103,7 @@ function snapshot(input) {
     const count = Number.isSafeInteger(item.count) && item.count > 1 ? item.count : "";
     const shown = local(at), began = local(first);
     const group = JSON.stringify([source, task, branch, shown.slice(0, 10)]);
-    const base = JSON.stringify([source, task, branch, first || at, kind, text, detail]);
+    const base = JSON.stringify(item.id ? [source, item.id] : [source, task, branch, first || at, kind, text, detail]);
     const nth = occurrences.get(base) || 0;
     occurrences.set(base, nth + 1);
     const fields = { source, task, branch, level, kind, first: began !== shown ? began : "", at: shown, count, detail };
@@ -123,6 +137,9 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
   const head = add(root, "div", "cl-head");
   add(head, "h1", "", "Logs");
   const count = add(head, "span", "cl-count");
+  // The terminal can run in another zone than this browser.
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  if (zone) add(head, "span", "cl-count", "Times in " + zone);
   const bar = add(root, "div", "cl-bar");
   const chips = add(bar, "div", "cl-sources");
   chips.setAttribute("role", "group");
@@ -272,7 +289,7 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
     if (closed) return;
     const incoming = snapshot(project(next));
     if (incoming.length === latest.length && incoming.every((row, i) =>
-      row.key === latest[i].key && row.info === latest[i].info)) return;
+      row.key === latest[i].key && row.message === latest[i].message && row.info === latest[i].info)) return;
     const old = new Set(latest.map(row => row.key));
     latest = incoming;
     if (!following) {

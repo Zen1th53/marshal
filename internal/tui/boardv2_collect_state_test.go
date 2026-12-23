@@ -31,6 +31,14 @@ func settledBoard(t *testing.T, run marshal.Run, evs []events.Event, prepare fun
 	return w.boardV2()
 }
 
+// settledHeaderWord is the run's word in the classic header.
+func settledHeaderWord(t *testing.T, run marshal.Run) (word string) {
+	settledBoard(t, run, nil, func(w *Workspace) {
+		_, word, _ = boardVisual{board: w.boardWithLiveReviews(w.marshalPanel())}.runWord()
+	})
+	return word
+}
+
 func stageNamed(t *testing.T, b vm.Board, name string) vm.Stage {
 	t.Helper()
 	for _, s := range b.Plan.Stages {
@@ -91,6 +99,9 @@ func TestSettledMergingState(t *testing.T) {
 			if b.Top.State == "MERGING" {
 				t.Error("a finished merge is still shown")
 			}
+			if word := settledHeaderWord(t, run); word == "merging" {
+				t.Error("the classic header still says merging")
+			}
 			wantStages(t, b, map[string]string{"build": "current", "merge": "todo"})
 			if s := stageNamed(t, b, "review"); s.State == "done" {
 				t.Errorf("review ticked: %+v", s)
@@ -98,6 +109,9 @@ func TestSettledMergingState(t *testing.T) {
 			run.Operation = &marshal.LifecycleOperation{Kind: "merge", TaskID: "T02"}
 			if b = settledBoard(t, run, nil, nil); b.Top.State != "MERGING" {
 				t.Errorf("a merge in progress reads %q", b.Top.State)
+			}
+			if word := settledHeaderWord(t, run); word != "merging" {
+				t.Errorf("a merge in progress reads %q in the classic header", word)
 			}
 		})
 	}

@@ -117,7 +117,7 @@ function page(hash = "#console") {
         if (route.name === "console") renderConsole(f);
         checkCommandPreview();
       };
-      Object.assign(globalThis, {onFrame, disconnected, recoverSetting, loseSession,
+      Object.assign(globalThis, {onFrame, boardFetch, boardNow, disconnected, recoverSetting, loseSession,
         activate: id => consoleArchitecture.activate(id)});
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
@@ -321,4 +321,29 @@ test("leaving during an accepted preview prevents dispatch and teardown restores
   p.show();
   assert.equal(p.get("ar-open").nextSibling, p.get("ar-review"));
   assert.equal(p.map.children.length + p.nav.children.length, 0);
+});
+
+test("going from the Console to a review while a question is open sends nothing and shows the review", async () => {
+  const p = await opened();
+  p.find("Service").click();
+  const input = p.find("Owner note");
+  input.value = "Check this";
+  input.oninput();
+  p.find("Preview owner note").click();
+  await settle();
+  const confirm = p.env.button(p.map, "Confirm");
+  assert.ok(confirm);
+  p.frame.review = {key: "review", readOnly: false};
+  p.show();
+  await settle();
+  p.go("#architecture");
+  await settle();
+  assert.equal(p.get("console-shell").hidden, true);
+  assert.equal(p.get("s-architecture").hidden, false);
+  assert.equal(p.get("ar-review").hidden, false);
+  assert.ok(p.get("s-architecture").contains(p.get("ar-review-frame")));
+  confirm.click();
+  await settle();
+  assert.deepEqual(p.posts.map(b => !!b.preview), [true], "only the question was asked");
+  assert.equal(p.env.button(p.get("board-shell"), "Confirm"), undefined);
 });

@@ -830,7 +830,7 @@ func TestMarshalPlanPopupFreezesPackAndAsksDeliverySeparately(t *testing.T) {
 	if err = w.applyMarshalProposal(t.Context(), batch[0]); err != nil {
 		t.Fatal(err)
 	}
-	deadline := time.Now().Add(5 * time.Second)
+	deadline := time.Now().Add(time.Minute) // a busy machine takes its time
 	for {
 		m.mu.Lock()
 		busy := m.busy

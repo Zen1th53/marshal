@@ -3,6 +3,7 @@ package app
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -205,13 +206,29 @@ func (w savedWork) Wait(ctx context.Context, h *driver.Handle) (marshal.HandIn, 
 	if err != nil {
 		return out, err
 	}
-	// The approved checks stay at the end of the observed records.
-	out.RuntimeObserved = append([]marshal.CommandRecord{{
+	observed := []marshal.CommandRecord{{
 		Command: w.saved.Provider + " (headless worker)", ExitCode: *w.saved.ExitCode,
 		Output: "ended before Marshal stopped; its saved result is used",
-	}}, out.RuntimeObserved...)
+	}}
+	observed = append(observed, savedUsage(w.saved, h.Request())...)
+	// The approved checks stay at the end of the observed records.
+	out.RuntimeObserved = append(observed, out.RuntimeObserved...)
 	addSavedWords(&out, w.saved)
 	return out, nil
+}
+
+// savedUsage is the record of what the provider reported about saved work, as a
+// worker that Marshal saw end leaves it.
+func savedUsage(saved driver.RecoveredAttempt, req driver.Request) []marshal.CommandRecord {
+	o := execution.ProviderObservation{Provider: saved.Provider, RunID: req.RunID, TaskID: req.Task.PlanTaskID, TimingBasis: "unknown", Usage: saved.Usage}
+	if !saved.Usage.Reported || execution.ValidateProviderObservation(&o) != nil {
+		return nil
+	}
+	raw, err := json.Marshal(o)
+	if err != nil {
+		return nil
+	}
+	return []marshal.CommandRecord{{Command: execution.NativeWorkerObservationCommand, Output: string(raw) + execution.ProviderObservationRecordSuffix}}
 }
 
 // interruptedResultSaved reports whether op stopped while it collected a
@@ -247,6 +264,9 @@ func (s *MarshalService) collectSavedResults(ctx context.Context, runID string, 
 		saved, ok, err := s.savedResult(runID, task, s.lastLaunch(ctx, runID, task.PlanTaskID))
 		if err != nil || !ok || !resultUsable(saved) {
 			continue
+		}
+		if len(task.Checks) > 0 && s.RecordActivity != nil {
+			s.RecordActivity("The checks of task " + task.PlanTaskID + " run now on the result its worker had saved. The run goes on after them.")
 		}
 		collected, err := s.collectSavedResult(ctx, runID, run, rev, task.PlanTaskID, saved)
 		if ctx.Err() != nil {

@@ -254,6 +254,9 @@ test('real workspace: one read, deep link, no redraw on equal frames', async () 
   button(t.map, 'Show the accepted architecture map (read only)').click();
   assert.equal(t.calls.accepted[0][0].op, 'team/architecture.open');
   assert.equal(t.console.deepLink('#arch-missing'), false);
+  assert.match(t.map.textContent, /This component is not in the diagram shown here\./);
+  assert.equal(t.console.deepLink('#arch-' + encodeURIComponent(id)), true);
+  assert.doesNotMatch(t.map.textContent, /not in the diagram/);
   for (const hash of ['#architecture/r=cHJpdmF0ZQ', '#architecture', '#arch-%E0', '#arch-', null]) {
     assert.equal(t.console.deepLink(hash), false, String(hash));
   }
@@ -322,12 +325,17 @@ test('a read that fails after leaving does not leave the wrong revision chosen',
 
 test('owner note through the page\'s confirmation, sender and receipt', async () => {
   const [component, adapter] = await ready;
-  for (const outcome of ['applied', 'queued', 'refused', 'typed']) {
+  for (const outcome of ['applied', 'queued', 'refused', 'typed', 'elsewhere']) {
     const state = {outcome: body => {
       if (outcome === 'refused') return [409, {text: 'The architecture changed.'}];
       if (outcome === 'typed') {
         note().value = 'a second note';
         note().oninput();
+      }
+      if (outcome === 'elsewhere') {
+        note().value = 'a later edit';
+        note().oninput();
+        [...t.map.querySelectorAll('button')].find(b => /^Select (?!api$)/.test(b.attrs['aria-label'])).click();
       }
       return [200, {requestId: body.requestId, status: outcome === 'queued' ? 'queued' : 'applied'}];
     }};
@@ -354,8 +362,9 @@ test('owner note through the page\'s confirmation, sender and receipt', async ()
     assert.equal(t.calls.posts.length, 2);
     assert.deepEqual(t.calls.posts[1].confirmation, {digest: 'preview'});
     assert.equal(button(t.map, 'Confirm'), undefined);
-    assert.equal(note().value, {applied: '', typed: 'a second note'}[outcome] ?? 'Keep the API stateless', outcome);
-    assert.equal(t.calls.get.length, outcome === 'applied' || outcome === 'typed' ? 2 : 1, outcome);
+    if (outcome === 'elsewhere') label(t.map, 'Select api').click();
+    assert.equal(note().value, {applied: '', typed: 'a second note', elsewhere: 'a later edit'}[outcome] ?? 'Keep the API stateless', outcome);
+    assert.equal(t.calls.get.length, outcome === 'queued' || outcome === 'refused' ? 1 : 2, outcome);
   }
 });
 

@@ -434,19 +434,73 @@ func (c *HostSession) takeWaiting(ctx context.Context, from string) {
 	c.fail(err)
 	pictures, err := openPictures(ctx, c.journal, from)
 	c.fail(err)
-	for _, m := range waiting {
-		if err != nil || m.Notice || m.Held || m.State != hostlog.MessageIntent || len(pictures[m.ID]) > 0 {
-			continue // it stays in the conversation it was written in
-		}
-		// Saved here first, so that it cannot get lost.
-		if _, err := c.Send(ctx, HostMessage{ID: chattransport.NewTurn("").ID, Text: string(m.Text)}); err != nil {
-			c.fail(err)
-			break
-		}
-		_, err := c.journal.RemoveQueued(ctx, from, m.ID, m.Revision)
-		c.fail(err)
+	if err != nil {
+		return
 	}
+	bring := func(held bool) (brought bool) {
+		for _, m := range waiting {
+			if m.Held != held || m.Notice || m.State != hostlog.MessageIntent || len(pictures[m.ID]) > 0 && !c.driver.Capabilities().Pictures {
+				continue // it stays in the conversation it was written in
+			}
+			names, err := c.copyPictures(from, pictures[m.ID])
+			if err != nil {
+				c.fail(err)
+				continue
+			}
+			// Saved here first, so that it cannot get lost.
+			message := HostMessage{ID: chattransport.NewTurn("").ID, Text: string(m.Text), Pictures: names}
+			if held {
+				err = c.addHeld(ctx, message)
+			} else {
+				_, err = c.Send(ctx, message)
+			}
+			if err != nil {
+				c.fail(err)
+				break
+			}
+			brought = true
+			_, err = c.journal.RemoveQueued(ctx, from, m.ID, m.Revision)
+			c.fail(err)
+		}
+		return brought
+	}
+	// The held ones first and without a wake, so that none goes out before the
+	// queue is held again.
+	if bring(true) {
+		c.fail(c.queue.Hold(ctx))
+	}
+	bring(false)
 	c.publish()
+}
+
+func (c *HostSession) addHeld(ctx context.Context, m HostMessage) error {
+	c.adding.Lock()
+	defer c.adding.Unlock()
+	if err := c.addPictures(ctx, m.ID, m.Pictures); err != nil {
+		return err
+	}
+	_, err := c.queue.Add(ctx, OutboxMessage{ID: m.ID, Text: m.Text})
+	return err
+}
+
+// copyPictures puts pictures of another conversation into this one.
+func (c *HostSession) copyPictures(from string, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	pictures, err := c.sessions.pictures.Read(from, names)
+	if err != nil {
+		return nil, err
+	}
+	copied := make([]string, len(pictures))
+	for i, p := range pictures {
+		put, err := c.sessions.pictures.Put(c.id, p.Data)
+		if err != nil {
+			return nil, err
+		}
+		copied[i] = put.ID
+	}
+	return copied, nil
 }
 
 // tellFirst keeps what the provider has to know before the next message.
@@ -456,24 +510,79 @@ func (d *hostedDriver) tellFirst(earlier string) {
 	d.earlier, d.toldIn = earlier, ""
 }
 
-// withEarlier puts the earlier conversation in front of a message. It does so
-// until an answer shows that the provider has it. The journal keeps the message
-// as it was written.
+// withEarlier puts the earlier conversation, and what the owner wrote with a No,
+// in front of a message. It does so until an answer shows that the provider has
+// it. The journal keeps the message as it was written.
 func (d *hostedDriver) withEarlier(turn chattransport.Turn, how chattransport.Delivery) chattransport.Turn {
 	d.mu.Lock()
 	defer d.mu.Unlock()
-	if d.earlier != "" && how.Steer == "" && !providerCommandText(turn.Text) {
-		turn.Text, d.toldIn = importer.WithEarlier(d.earlier, turn.Text), turn.ID
+	if how.Steer != "" || providerCommandText(turn.Text) {
+		return turn
+	}
+	before := d.earlier
+	if before != "" {
+		d.toldIn = turn.ID
+	}
+	if len(d.said) > 0 {
+		before = strings.TrimSpace(before + "\n\nMarshal kept what the owner wrote when they refused these requests of yours:\n\n" + strings.Join(d.said, "\n\n"))
+		d.saidIn, d.saidN = turn.ID, len(d.said)
+	}
+	if before != "" {
+		turn.Text = importer.WithEarlier(before, turn.Text)
 	}
 	return turn
 }
 
+// saidMost bounds the words that wait for the next message.
+const saidMost = 10
+
+// keepSaid keeps the owner's words with a No for the next message, when the
+// provider's protocol has no place for them. They start no turn of their own.
+// forget takes them back.
+func (d *hostedDriver) keepSaid(ask chattransport.PermissionAsk, words string) (forget func()) {
+	words = strings.TrimSpace(words)
+	if words == "" {
+		return func() {}
+	}
+	what := chattransport.OneLine(ask.Summary, 200)
+	if what == "" {
+		what = chattransport.OneLine(ask.ToolName, 200)
+	}
+	line := "You asked for: " + what + "\nThe owner refused it and wrote: " + words
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.said = append(d.said, line)
+	if more := len(d.said) - saidMost; more > 0 {
+		d.said, d.saidN = slices.Clone(d.said[more:]), max(d.saidN-more, 0)
+	}
+	d.noteLocked("words-with-a-no", "This agent cannot take your words together with a No. It reads them with your next message.", "", "")
+	return func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+		if at := slices.Index(d.said, line); at >= d.saidN {
+			d.said = slices.Delete(d.said, at, at+1)
+		}
+		if len(d.said) == 0 {
+			d.dropNoteLocked("words-with-a-no")
+		}
+	}
+}
+
 func (d *hostedDriver) followEarlierLocked(o chattransport.Observation) {
-	if d.toldIn == "" || o.Event == nil || !answers(string(o.Event.Kind), o.Event.IsError) {
+	if o.Event == nil || !answers(string(o.Event.Kind), o.Event.IsError) {
 		return
 	}
-	if string(o.Turn) == d.toldIn || o.Event.TurnID == d.toldIn {
+	has := func(message string) bool {
+		return message != "" && (string(o.Turn) == message || o.Event.TurnID == message)
+	}
+	if has(d.toldIn) {
 		d.earlier, d.toldIn = "", ""
+	}
+	if has(d.saidIn) {
+		d.said, d.saidIn, d.saidN = slices.Clone(d.said[d.saidN:]), "", 0
+		if len(d.said) == 0 {
+			d.dropNoteLocked("words-with-a-no")
+		}
 	}
 }
 

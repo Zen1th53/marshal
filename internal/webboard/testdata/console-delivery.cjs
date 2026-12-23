@@ -106,6 +106,57 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   show([], ["d", "e"], true);
   assert.deepEqual(Array.from(drawn.thread.turns, t => t.id), ["a", "b", "c", "d", "e"]);
 
+  // With the beginning loaded nothing is omitted, unless a turn is at its limit.
+  frame = {act: {}, conversation: {id: "chat-3", oldest: 1, queue: []}, thread: {available: true, truncated: true, turns: [{id: "z", blocks: []}]}};
+  drawn = ui.update(frame);
+  assert.equal(drawn.thread.truncated, true);
+  answer = () => ({status: "done", turns: [{id: "y"}], more: false});
+  thread.above.querySelectorAll("button")[0].events.click();
+  await settle();
+  assert.deepEqual([drawn.thread.truncated, thread.above.textContent.includes("The conversation begins here.")], [false, true]);
+  frame.thread.turns[0].blocks = Array(16).fill({});
+  assert.equal(ui.update(frame).thread.truncated, true);
+
+  // A change of the work mode begins a new conversation; the page says where the other is.
+  const inMode = (mode, id) => ui.update({act: {}, console: {mode}, conversation: {id, queue: []}, thread: {available: true, turns: []}});
+  inMode("manual", "chat-4");
+  inMode("manual", "chat-5");
+  assert.doesNotMatch(thread.above.textContent, /kept under Conversations/);
+  inMode("auto", "chat-6");
+  assert.match(thread.above.textContent, /The earlier one is kept under Conversations\./);
+
+  // A reset that has passed is not announced as one to come.
+  const limitedUntil = until => ui.update({act: {}, conversation: {id: "chat-1", limit: {until}, queue: [{...waits, held: false}]},
+    thread: {available: true, turns: []}});
+  limitedUntil(new Date(Date.now() + 3600000).toISOString());
+  assert.match(thread.below.textContent, /goes out by itself after the reset at/);
+  limitedUntil(new Date(Date.now() - 60000).toISOString());
+  assert.match(thread.below.textContent, /was due to reset at .*goes out by itself shortly\./);
+
+  // What waits for a limit says when it goes on, next to what is held and with
+  // the list of messages open for an edit.
+  const limited = (queue, limit) => { frame = {act: {}, conversation: {id: "chat-1", oldest: 1, queue, limit}, thread: {available: true, turns: []}}; ui.update(frame); };
+  const held = {id: "h1", state: "intent", text: "held one", revision: 1, held: true};
+  const free = {id: "f1", state: "intent", text: "free one", revision: 1};
+  const byItself = /The provider's limit is reached\. What waits goes out by itself after the reset at [^.]*\d\d[:.]\d\d/;
+  const until = new Date(Date.now() + 36e5).toISOString();
+  limited([held, free], {until});
+  assert.match(thread.below.textContent, /2 messages wait/);
+  assert.match(thread.below.textContent, byItself);
+  assert.match(thread.below.textContent, /What is held goes out when you let it go on\./);
+  limited([held], {until});
+  assert.doesNotMatch(thread.below.textContent, /limit is reached/, "a held message does not wait for the limit");
+  limited([free], {});
+  assert.match(thread.below.textContent, /it did not say when it resets\. What waits stays here until you send it\./);
+  answer = () => ({status: "done", message: "free one", revision: 1});
+  await press("Edit");
+  limited([free], {until});
+  assert.match(thread.below.textContent, byItself);
+  assert.equal(thread.below.querySelectorAll("textarea")[0].value, "free one", "the open edit stays");
+  await press("Cancel");
+  limited([free], null);
+  assert.doesNotMatch(thread.below.textContent, /limit is reached/);
+
   // A read-only page shows the message and offers nothing.
   frame = {conversation: {id: "chat-1", queue: [lost, waits]}, thread: {available: true, turns: []}};
   ui.update(frame);

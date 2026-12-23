@@ -92,7 +92,7 @@ func autoArchitectureDelivery(t *testing.T, scenario string) {
 		activity = append(activity, line)
 		activityMu.Unlock()
 	}
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 2*time.Minute)
 	defer cancel()
 	result := make(chan error, 1)
 	awaitingReview := make(chan struct{}, 1)

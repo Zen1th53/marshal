@@ -64,7 +64,8 @@ export function mountConsoleRunsAdapter(host, board) {
     // update shows frame. While the stream is lost (downAt) the sheet keeps
     // what it last showed; a missing frame closes it.
     update(next, {downAt = 0} = {}) {
-      if (!live || downAt) return;
+      if (!live) return;
+      if (downAt) return sheet.lost?.();
       if (!next) {
         cancel();
         sheet.sent();

@@ -20,6 +20,9 @@ import (
 // with the Console tap below the durable outbox, and focuses it.
 func consoleThreadChat(t *testing.T, tr chattransport.Transport) (*consoleThread, *chattransport.Durable) {
 	t.Helper()
+	// The chat saves into this test's folder until the workspace has closed:
+	// made before the workspace, the folder is deleted after it.
+	t.TempDir()
 	w, runtime := realControlWorkspace(t, "SESSION-console-thread", false)
 	w.screen = NewScreen(nil)
 	w.mu.Lock()
@@ -424,8 +427,7 @@ func TestConsoleThreadRecoversAfterGap(t *testing.T) {
 	turn := consoleThreadSay(t, c, "many tools")
 	for i := range 70 {
 		id := fmt.Sprintf("tool-%d", i)
-		fake.events <- chattransport.Event{Kind: chattransport.EventToolUse, TurnID: turn, ToolID: id, ToolName: "Read"}
-		fake.events <- chattransport.Event{Kind: chattransport.EventToolResult, TurnID: turn, ToolID: id}
+		fake.events <- chattransport.Event{Kind: chattransport.EventToolUse, TurnID: turn, ToolID: id, ToolName: "Read"} // still open
 	}
 	fake.events <- chattransport.Event{Kind: chattransport.EventResult, TurnID: turn}
 	consoleThreadWait(t, c, "the gap", 80, 21, func(s string) bool { return strings.Contains(s, "Transcript gap") })

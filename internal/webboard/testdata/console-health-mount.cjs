@@ -16,7 +16,7 @@ const {page, html, settle} = vm.runInNewContext(fixture.slice(0, fixture.indexOf
       renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork = renderArchitecture =
         renderMemory = renderTeam = renderTeamActions = renderActivity = renderSettings = renderRunControls =
         renderManualPlanning = function () {};`)
-  .replace("{onFrame, disconnected", "{onFrame, onBlock, tick, disconnected")
+  .replace("{onFrame, ", "{onFrame, onBlock, tick, ")
   + "\n({page, html, settle})", {require, EventTarget, Event, performance, setImmediate});
 
 function board(hash) {
@@ -273,3 +273,22 @@ test("read-only reports and a missing optional module expose no unsupported cont
   assert.deepEqual(Array.from(q.nav.querySelectorAll("button"), n => n.textContent), ["Chat", "Architecture"]);
   assert.ok(q.slot.hidden && !q.get("console-chat").hidden);
 });
+
+for (const [op, name] of [["team/provider.route-around", "Route its tasks around it"], ["team/provider.signin.start", "Show the sign-in command"]]) {
+  test(name + ": Confirm posts it once and the page shows its receipt", async () => {
+    const p = board();
+    p.action.op = op;
+    await open(p);
+    await p.button(name).click();
+    assert.equal(p.posts.length, 1);
+    assert.deepEqual([p.posts[0].op, p.posts[0].preview, p.posts[0].target.id], [op, true, "agy"]);
+    await p.button("Confirm").click();
+    await settle();
+    assert.equal(p.posts.length, 2);
+    assert.equal(p.posts[1].requestId, p.posts[0].requestId);
+    assert.deepEqual(JSON.parse(JSON.stringify(p.posts[1].confirmation)), {nonce: "confirmed"});
+    assert.equal(p.posts[1].preview, undefined);
+    assert.match(p.visible("feedback"), /Done\./);
+    assert.equal(p.button("Confirm"), undefined);
+  });
+}

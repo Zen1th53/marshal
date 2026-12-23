@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
-	"math"
 	"reflect"
 	"slices"
 	"strings"
@@ -26,6 +25,9 @@ import (
 const (
 	// claudeControlWait bounds the wait for the answer to a control request.
 	claudeControlWait = 15 * time.Second
+	// claudeChoiceWait is the shorter one of a choice, for which the owner
+	// waits. An answer that comes later still counts.
+	claudeChoiceWait = 5 * time.Second
 
 	claudeQuestionTool = "AskUserQuestion"
 
@@ -74,6 +76,7 @@ func claudeEnvironment(s Session, name string) bool {
 type claudeNative struct {
 	Type    string `json:"type"`
 	Subtype string `json:"subtype"`
+	UUID    string `json:"uuid"`
 	Parent  string `json:"parent_tool_use_id"`
 
 	// system/init, sent at the start of every turn
@@ -106,7 +109,10 @@ type claudeNative struct {
 	Ended      string          `json:"terminal_reason"`
 
 	Limits struct {
-		Windows map[string]claudeWindow `json:"unifiedWindows"`
+		Windows  map[string]claudeWindow `json:"unifiedWindows"`
+		Status   string                  `json:"status"`
+		Kind     string                  `json:"rateLimitType"` // the limit that Status is about
+		ResetsAt int64                   `json:"resetsAt"`
 	} `json:"rate_limit_info"`
 
 	RequestID string `json:"request_id"` // control_request, control_cancel_request
@@ -212,14 +218,17 @@ func (c *Claude) follow(n *claudeNative, events []Event, gen int) claudeOutput {
 				events = append(events, Event{Kind: EventError, TurnID: n.Command, IsError: true, Text: "Claude Code did not take the added message"})
 			}
 		case current && n.State == "started":
-			c.begun = true
+			c.begun, c.begins = true, true
 		case current && n.State == "cancelled" && !c.begun:
 			// Claude dropped the message before it began, so no result comes.
 			events = append(events, Event{Kind: EventResult, IsError: true, Text: "interrupted"})
 		}
 	}
+	// Claude also begins turns by itself, when work in the background ends. What
+	// it says before it takes up the message belongs to such a turn.
+	itself := c.begins && !c.begun && c.turnID != "" && n.Type != "command_lifecycle"
 	for _, e := range events {
-		if e.TurnID == "" {
+		if e.TurnID == "" && !itself {
 			e.TurnID = c.turnID
 		}
 		switch e.Kind {
@@ -235,7 +244,10 @@ func (c *Claude) follow(n *claudeNative, events []Event, gen int) claudeOutput {
 			if !e.IsError && !c.said && strings.TrimSpace(n.Result) != "" {
 				o.events = append(o.events, Event{Kind: EventText, TurnID: e.TurnID, Text: n.Result})
 			}
-			c.turnID, c.begun, c.said = "", false, false
+			if c.said = false; itself {
+				break // the message still waits for its own turn
+			}
+			c.turnID, c.begun = "", false
 			if len(c.added) > 0 {
 				c.turnID, c.added = c.added[0], c.added[1:]
 				o.next = c.turnID
@@ -357,6 +369,8 @@ func (d *ClaudeSession) answered(g *claudeGeneration, id string, reply json.RawM
 	delete(g.calls, id)
 	if no, ok := errors.AsType[claudeRefusal](err); call != nil && ok && no.unknown() {
 		g.facts.off[call.kind] = true
+	} else if call != nil && err == nil {
+		delete(g.facts.off, call.kind) // it was only slow
 	}
 	d.mu.Unlock()
 	if call == nil {
@@ -368,10 +382,15 @@ func (d *ClaudeSession) answered(g *claudeGeneration, id string, reply json.RawM
 	close(call.done)
 }
 
-// wait returns when the call is answered. A request that this version never
-// answers is not offered again.
+// wait returns when the call is answered. A request without an answer is not
+// offered again, unless the answer still comes.
 func (d *ClaudeSession) wait(ctx context.Context, g *claudeGeneration, call *claudeCall) error {
-	timer := time.NewTimer(claudeControlWait)
+	limit := claudeControlWait
+	switch call.kind {
+	case claudeSetModel, claudeSetFlags, claudeSetMode:
+		limit = claudeChoiceWait
+	}
+	timer := time.NewTimer(limit)
 	defer timer.Stop()
 	select {
 	case <-call.done:
@@ -631,6 +650,7 @@ func (d *ClaudeSession) heed(g *claudeGeneration, n *claudeNative) {
 	case "rate_limit_event":
 		d.mu.Lock()
 		g.limits.merge(n.Limits.Windows, time.Now())
+		g.limits.verdict(n.Limits.Kind, n.Limits.Status, n.Limits.ResetsAt, g.facts.report().Model, time.Now())
 		d.mu.Unlock()
 	case "stream_event", "result":
 		return // these say nothing about the session, and there are many
@@ -1158,13 +1178,15 @@ func (l *claudeLimits) merge(in map[string]claudeWindow, now time.Time) {
 		length     time.Duration
 	}{{"five_hour", "5h", 5 * time.Hour}, {"seven_day", "wk", 7 * 24 * time.Hour}} {
 		w, ok := in[known.key]
-		if !ok || w.Used == nil || math.IsNaN(*w.Used) || *w.Used < 0 || w.ResetsAt <= 0 {
+		if !ok {
 			continue
 		}
-		used := float64(100 * min(1, *w.Used))
-		next := usage.Window{Label: known.label, LeftPercent: 100 - used, ResetsAt: time.Unix(w.ResetsAt, 0),
-			Duration: known.length, ObservedAt: now, From: "claude session"}
-		if i := slices.IndexFunc(l.windows, func(o usage.Window) bool { return o.Label == known.label }); i >= 0 {
+		next, ok := usage.ClaudeWindow(known.label, w.Used, w.ResetsAt)
+		if !ok {
+			continue
+		}
+		next.Duration, next.ObservedAt, next.From = known.length, now, "claude session"
+		if i := slices.IndexFunc(l.windows, func(o usage.Window) bool { return o.Label == known.label && o.LimitID == "" }); i >= 0 {
 			l.windows[i] = next
 		} else {
 			l.windows = append(l.windows, next)
@@ -1172,9 +1194,38 @@ func (l *claudeLimits) merge(in map[string]claudeWindow, now time.Time) {
 	}
 }
 
+// verdict takes in what Claude says of the one limit that it applied last. A
+// refusal is proof that the limit is used up, also when no window shows it: the
+// weekly limit of a single model has none.
+func (l *claudeLimits) verdict(kind, status string, resetsAt int64, model ModelFacts, now time.Time) {
+	next := usage.Window{Label: "wk", Duration: 7 * 24 * time.Hour, ResetsAt: time.Unix(resetsAt, 0), ObservedAt: now, From: "claude session"}
+	if kind == "five_hour" {
+		next.Label, next.Duration = "5h", 5*time.Hour
+	} else if name, ok := strings.CutPrefix(kind, "seven_day_"); ok {
+		if !strings.Contains(strings.ToLower(model.Exact), name) {
+			return // not a limit of the model that runs
+		}
+		next.LimitID, next.LimitModel = kind, model.Current
+	} else if kind != "seven_day" {
+		return
+	}
+	at := slices.IndexFunc(l.windows, func(o usage.Window) bool { return o.Label == next.Label && o.LimitID == next.LimitID })
+	switch {
+	case status == "rejected" && resetsAt > 0 && at >= 0:
+		l.windows[at] = next
+	case status == "rejected" && resetsAt > 0:
+		l.windows = append(l.windows, next)
+	case status != "rejected" && status != "" && at >= 0 && next.LimitID != "":
+		l.windows = slices.Delete(l.windows, at, at+1) // it allows messages again
+	}
+}
+
 func (l *claudeLimits) quota(now time.Time) usage.Quota {
 	q := usage.Quota{Provider: "claude", ReadAt: now, Reason: usage.ReasonNotReported}
 	for _, w := range l.windows {
+		if w.LimitID != "" && w.ResetPassed(now) {
+			continue // only a refusal showed it, so nothing is known now
+		}
 		q.Windows = append(q.Windows, w.At(now))
 		if w.ObservedAt.After(q.AsOf) {
 			q.AsOf = w.ObservedAt
@@ -1249,29 +1300,18 @@ func (d *ClaudeSession) Answer(ctx context.Context, ask PermissionAsk, answers [
 			i := slices.IndexFunc(answers, func(x Answer) bool { return x.Question == q.ID })
 			byText[q.Text] = strings.Join(answers[i].Values, ", ")
 		}
-		message, err := json.Marshal(claudeAnswers{byText})
-		if err != nil {
-			return Decision{}, Refuse(err)
-		}
-		return Decision{Allow: true, Message: string(message)}, nil
+		return Decision{Allow: true, Answers: byText}, nil
 	})
-}
-
-// claudeAnswers travels in the message of the decision, which an allowed request
-// does not use otherwise. ClaudePermissionResult puts it into the input.
-type claudeAnswers struct {
-	Answers map[string]string `json:"answers"`
 }
 
 // claudeAnswered adds the owner's answers to the input of the question tool. ok
 // is false unless every answer belongs to a question of this very input.
-func claudeAnswered(input json.RawMessage, message string) (answered json.RawMessage, ok bool) {
-	var a claudeAnswers
-	if message == "" || json.Unmarshal([]byte(message), &a) != nil || len(a.Answers) == 0 {
+func claudeAnswered(input json.RawMessage, answers map[string]string) (answered json.RawMessage, ok bool) {
+	if len(answers) == 0 {
 		return nil, false
 	}
 	questions := claudeQuestions(input)
-	for text := range a.Answers {
+	for text := range answers {
 		if !slices.ContainsFunc(questions, func(q Question) bool { return q.Text == text }) {
 			return nil, false
 		}
@@ -1280,7 +1320,7 @@ func claudeAnswered(input json.RawMessage, message string) (answered json.RawMes
 	if json.Unmarshal(input, &fields) != nil {
 		return nil, false
 	}
-	fields["answers"], _ = json.Marshal(a.Answers)
+	fields["answers"], _ = json.Marshal(answers)
 	answered, err := json.Marshal(fields)
 	return answered, err == nil
 }

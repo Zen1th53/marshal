@@ -310,6 +310,8 @@ func Execute(ctx context.Context, root string, args []string, stdin io.Reader, s
 				fmt.Fprintln(stderr, err)
 			}
 			_ = c.print(map[string]any{"error": err.Error(), "exit_code": exitCode(err)}, "")
+		} else if errors.Is(err, api.ErrNoAnswer) {
+			fmt.Fprintln(stderr, "Marshal's background service was reached but did not answer, so the command may have been carried out. Check with `marshal status` before you repeat it.")
 		} else if errors.Is(err, api.ErrRuntimeNotRunning) && heldByWindow(root) {
 			fmt.Fprintln(stderr, heldElsewhereLine)
 		} else if errors.Is(err, api.ErrRuntimeNotRunning) {
@@ -386,6 +388,7 @@ func (c command) daemon(ctx context.Context) error {
 			return nil
 		}
 	}
+	renewHostProgram(c.root)
 	homes := centreproc.NewHomeRestart(c.canonicalRoot(ctx))
 	run, cancel := watchControlCentreRestart(ctx, homes)
 	defer cancel()

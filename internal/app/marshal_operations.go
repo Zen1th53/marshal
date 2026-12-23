@@ -482,6 +482,9 @@ func (s *MarshalService) RecoverPendingOperations(ctx context.Context) error {
 		if err == nil {
 			run, rev, err = s.reconcileWorkerSlots(ctx, id, run, rev, false)
 		}
+		if err == nil {
+			run, rev, err = s.endCutOwnerChecks(ctx, id, run, rev)
+		}
 		if errors.Is(err, errMarshalEventArtifact) {
 			failures = append(failures, fmt.Errorf("recover Marshal run %s: %w", id, err))
 			w.mu.Unlock()

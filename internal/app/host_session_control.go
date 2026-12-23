@@ -340,6 +340,8 @@ func (r *Runtime) marshalRunActive(ctx context.Context) bool {
 // hostedOptions is what a conversation adds to its provider's driver.
 type hostedOptions struct {
 	rules hostRules
+	// tell writes a line to the owner's Activity; may be nil.
+	tell  func(string)
 	files *MessageFiles
 	// saved are the owner's choices in this conversation, launch those that came
 	// with its start.
@@ -380,6 +382,11 @@ type hostedDriver struct {
 	// earlier is what the provider has to be told before anything else, and
 	// toldIn the message that took it along; see withEarlier.
 	earlier, toldIn string
+	// said are the owner's words with a No that the provider could not take, and
+	// saidIn the message that took the first saidN of them along.
+	said   []string
+	saidIn string
+	saidN  int
 }
 
 func newHostedDriver(inner chattransport.SessionDriver, generation uint64, o hostedOptions) *hostedDriver {
@@ -492,6 +499,9 @@ func (d *hostedDriver) answer(o chattransport.Observation, r ruling) {
 		d.refused, d.why = o.Turn, r.reason
 		d.noteLocked("rule-refused", r.reason, chattransport.OneLine(o.Ask.Summary, 160), "")
 		d.mu.Unlock()
+		if d.tell != nil && r.reason == marshal.RootCommandRefusal {
+			d.tell(r.reason)
+		}
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), hostFactsWait)
@@ -509,7 +519,16 @@ func (d *hostedDriver) Decide(ctx context.Context, ask chattransport.PermissionA
 		d.refused, d.why = "", "" // now it was the owner
 		d.mu.Unlock()
 	}
-	return d.SessionDriver.Decide(ctx, ask, answer)
+	if answer.Allow || !d.Capabilities().NoWithoutWords {
+		return d.SessionDriver.Decide(ctx, ask, answer)
+	}
+	// Kept first: the No can end the turn, and the next message goes out at once.
+	forget := d.keepSaid(ask, answer.Words)
+	err := d.SessionDriver.Decide(ctx, ask, answer)
+	if err != nil {
+		forget()
+	}
+	return err
 }
 
 func (d *hostedDriver) Answer(ctx context.Context, ask chattransport.PermissionAsk, answers []chattransport.Answer) error {
