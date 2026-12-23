@@ -23851,8 +23851,8 @@
     },
     {
       "path": "internal/tui/workspace.go",
-      "sha256": "5676402f94fecd6971fae7cabcf81daa98e3fcb8c9d632633b86ca2713c6213d",
-      "bytes": 112724
+      "sha256": "6c8fc58fee453bf8fa78e0025dde7a7b46fdff8ae40876a51c113b86bbadd3b1",
+      "bytes": 112909
     },
     {
       "path": "internal/tui/workspace_activity.go",
