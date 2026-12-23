@@ -6,12 +6,14 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
+	"github.com/Zen1th53/marshal/internal/setuphint"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 )
@@ -38,6 +40,10 @@ func validateProject(ctx context.Context, root string, statePermissionNotice io.
 		}
 		if errors.Is(err, project.ErrStatePreparation) {
 			return project.Layout{}, fmt.Errorf("cannot open Marshal project in %q: %w", root, err)
+		}
+		if _, missing := exec.LookPath("git"); missing != nil {
+			// Without Git nothing is known about the folder.
+			return project.Layout{}, errors.New("Git is missing on this machine, and Marshal works in Git projects. Install it with `" + setuphint.InstallCommandFor("git") + "`, then open Marshal again.")
 		}
 		return project.Layout{}, errors.New("This folder isn't a Git project with a first commit yet. Run `git init`, make a first commit, then run `marshal init`. Or cd into your project.")
 	}
