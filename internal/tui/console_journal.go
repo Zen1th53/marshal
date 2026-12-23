@@ -654,8 +654,8 @@ func (s consoleThreadSnapshot) firstWords(t *vm.Thread) {
 		if turn.FirstWordsMs != nil {
 			continue
 		}
-		seq, err := strconv.Atoi(strings.TrimPrefix(turn.ID, "t"))
-		if err == nil && seq > 0 && seq <= len(s.records) && s.records[seq-1].Turn.ID == s.clock.id {
+		seq, err := strconv.ParseUint(strings.TrimPrefix(turn.ID, "t"), 10, 64)
+		if err == nil && slices.ContainsFunc(s.records, func(r vm.ThreadRecord) bool { return r.Seq == seq && r.Turn.ID == s.clock.id }) {
 			ms := first.Milliseconds()
 			turn.FirstWordsMs = &ms
 			return

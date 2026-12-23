@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -124,5 +125,24 @@ func TestMiddleOfALongTurn(t *testing.T) {
 	}
 	if !mark.took("") {
 		t.Error("the next message is not seen")
+	}
+}
+
+// The time to the first words belongs to its turn also when the records before
+// it were put together.
+func TestFirstWordsAfterGatheredText(t *testing.T) {
+	l, add := followedLog("chat-1")
+	add(control.JournalRecord{Turn: "m1", State: "running", Text: "one"})
+	for range 20 {
+		add(control.JournalRecord{Turn: "m1", Kind: "text_delta", Message: "a", Text: "word "})
+	}
+	add(control.JournalRecord{Turn: "m1", Kind: "result"},
+		control.JournalRecord{Turn: "m2", State: "running", Text: "two"})
+	snap, wait := l.snapshot(), 3*time.Second
+	snap.clock.id, snap.clock.times.FirstWords = "m2", &wait
+	got := vm.ProjectThread(snap.records)
+	snap.firstWords(&got)
+	if len(got.Turns) != 2 || got.Turns[0].FirstWordsMs != nil || got.Turns[1].FirstWordsMs == nil || *got.Turns[1].FirstWordsMs != 3000 {
+		t.Fatalf("the first words are not at the second turn: %+v", got.Turns)
 	}
 }

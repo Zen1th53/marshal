@@ -19,6 +19,7 @@ const (
 type threadPart struct {
 	turn, id string
 	call     bool
+	whole    bool // the turn itself, without an id
 }
 
 // gather adds streamed text to the record of the same message before it, so a
@@ -42,6 +43,9 @@ func (l *consoleThreadLog) gather(r vm.ThreadRecord) bool {
 // leftOut reports a record whose beginning is not held any more. The whole text
 // of a message stands for itself. The caller holds mu.
 func (l *consoleThreadLog) leftOut(r vm.ThreadRecord) bool {
+	if r.State == "" && l.lost[threadPart{turn: r.Event.TurnID, whole: true}] {
+		return true
+	}
 	switch message, call := partsOf(r); r.Event.Kind {
 	case chattransport.EventTextDelta:
 		return l.lost[message]
@@ -57,7 +61,7 @@ func (l *consoleThreadLog) leftOut(r vm.ThreadRecord) bool {
 }
 
 func partsOf(r vm.ThreadRecord) (message, call threadPart) {
-	return threadPart{r.Event.TurnID, r.Event.MessageID, false}, threadPart{r.Event.TurnID, r.Event.ToolID, true}
+	return threadPart{turn: r.Event.TurnID, id: r.Event.MessageID}, threadPart{turn: r.Event.TurnID, id: r.Event.ToolID, call: true}
 }
 
 // openParts is what has begun and not ended up to a place in the log: a message
@@ -116,6 +120,10 @@ func (l *consoleThreadLog) shorten() {
 		kept = append(kept, all[i])
 	}
 	slices.Reverse(kept)
+	queued := map[string]bool{} // turns that are known to wait
+	for _, r := range kept {
+		queued[r.Turn.ID] = queued[r.Turn.ID] || r.State == vm.ThreadQueued
+	}
 	calls := map[threadPart]bool{} // of the beginning, without a result yet
 	for part := range open {
 		if part.call {
@@ -123,6 +131,12 @@ func (l *consoleThreadLog) shorten() {
 		}
 	}
 	for _, r := range all[head:tail] {
+		if r.State == vm.ThreadQueued {
+			if queued[r.Turn.ID] {
+				continue
+			}
+			queued[r.Turn.ID] = true
+		}
 		_, call := partsOf(r)
 		ends := r.State != "" || r.Event.Kind == chattransport.EventResult || r.Event.Kind == chattransport.EventExit
 		if result := r.Event.Kind == chattransport.EventToolResult && calls[call]; ends || result {
@@ -134,6 +148,10 @@ func (l *consoleThreadLog) shorten() {
 	for part := range calls {
 		delete(open, part) // their results can still come
 	}
+	// What was left out before is still without its beginning.
+	for part, lost := range l.lost {
+		open[part] = open[part] || lost
+	}
 	l.lost = open
 	for _, r := range all[tail:] {
 		if !l.leftOut(r) {
@@ -142,12 +160,30 @@ func (l *consoleThreadLog) shorten() {
 	}
 	if len(kept) > consoleThreadRecords*3/4 {
 		// Many messages that waited in line, with no pause between them.
-		kept = newestWhole(kept)
+		whole := newestWhole(kept)
+		if len(whole) < len(kept) {
+			l.withoutTurnsOf(kept, whole)
+		}
+		kept = whole
 		l.trimmed, l.starts, l.base = true, []int{0}, kept[0].Seq-1
 	}
 	l.records, l.bytes = kept, 0
 	for _, r := range kept {
 		l.bytes += journalRecordBytes(r)
+	}
+}
+
+// withoutTurnsOf notes the turns that are not held any more, so that what still
+// comes of them is left out as well. The caller holds mu.
+func (l *consoleThreadLog) withoutTurnsOf(all, whole []vm.ThreadRecord) {
+	held := map[string]bool{}
+	for _, r := range whole {
+		held[r.Turn.ID] = true
+	}
+	for _, r := range all {
+		if id := r.Event.TurnID; id != "" && !held[id] {
+			l.lost[threadPart{turn: id, whole: true}] = true
+		}
 	}
 }
 
