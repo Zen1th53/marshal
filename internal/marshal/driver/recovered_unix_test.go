@@ -480,3 +480,19 @@ func TestRecordedStreamWithoutItsEnd(t *testing.T) {
 		t.Fatalf("torn output recovered as %+v", last)
 	}
 }
+
+// The saved output of a finished worker gives the same figures as the live one.
+func TestRecoveredAttemptKeepsItsUsage(t *testing.T) {
+	for provider, name := range map[string]string{"claude": "synthetic_claude_multicall.jsonl", "agy": "synthetic_agy_multistep.jsonl"} {
+		stream := string(fixture(t, name))
+		file := streamFile(t, stream)
+		worker := attemptWorker(provider, "")
+		worker.Args = func(Request) []string { return []string{"-c", `cat "$0"`, file} }
+		req := attemptRequest(attemptRepository(t))
+		runAttempt(t, t.Context(), worker, req)
+		want := readUsage(provider, stream, maxStream)
+		if got := lastAttempt(t, req).Usage; want.ModelMs == nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s: usage = %+v, want %+v", provider, got, want)
+		}
+	}
+}

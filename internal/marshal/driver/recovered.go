@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/processgroup"
@@ -208,6 +209,8 @@ type RecoveredAttempt struct {
 	Reported []marshal.CommandRecord
 	Denials  []string
 	Limits   []model.Limit
+	// Usage is what the provider itself reported about the finished work.
+	Usage execution.ProviderUsage
 }
 
 // LastAttempt reads the newest saved output of a worker of req's task. It uses
@@ -274,6 +277,11 @@ func recoverAttempt(req Request, provider string, record workerlog.Record) Recov
 		r.Command, r.Output = redaction.RedactAll(maskReportedCommand(req, r.Command)), mask(r.Output)
 	}
 	kept := stream.kept()
+	var agy agyUsage
+	if provider == "agy" {
+		eachJSON(kept, agy.event)
+	}
+	out.Usage = nativeUsage(provider, stream, &agy)
 	switch provider {
 	case "claude":
 		out.Denials = claudePermissionDenials(kept, true, req.WorkerTestCommand)

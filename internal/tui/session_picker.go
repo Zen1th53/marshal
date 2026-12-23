@@ -289,7 +289,7 @@ func (w *Workspace) conversationRows(list *control.SessionList) []PaletteAction 
 		rows = append(rows, PaletteAction{ID: "sessions.more", Category: "more", Title: "Older conversations are not shown", Disabled: true, Reason: "The list has the newest ones."})
 	}
 	for i, note := range list.Notes {
-		text := chattransport.OneLine(string(note), 200)
+		text := chattransport.OneLine(string(note), 500)
 		rows = append(rows, PaletteAction{ID: fmt.Sprintf("sessions.note/%d", i), Category: "note", Title: text, Disabled: true, Reason: text})
 	}
 	if refused != "" {
@@ -346,7 +346,7 @@ func conversationText(list *control.SessionList) string {
 		b.WriteString("  Older conversations are not shown.\n")
 	}
 	for _, note := range list.Notes {
-		fmt.Fprintf(&b, "  %s\n", chattransport.OneLine(string(note), 200))
+		fmt.Fprintf(&b, "  %s\n", chattransport.OneLine(string(note), 500))
 	}
 	return b.String()
 }

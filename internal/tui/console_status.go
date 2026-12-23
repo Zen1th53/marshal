@@ -135,7 +135,12 @@ func (c *consoleStatus) signInNote(b vm.Board) string {
 
 func (c *consoleStatus) renderFirstUse(home console.View, b vm.Board) []string {
 	f := c.firstUse
-	if f == nil || c.editor.Open || f.w.palette.IsOpen() || f.w.boardHelp.Load() || !f.w.consoleShownFree() {
+	if f != nil && f.w.boardHelp.Load() && c.firstView.Cols != 0 {
+		// Help covers the card for a moment; its check goes on.
+		c.firstView.Focused = false
+		return nil
+	}
+	if f == nil || c.editor.Open || f.w.palette.IsOpen() || !f.w.consoleShownFree() {
 		c.closeFirstUse()
 		return nil
 	}

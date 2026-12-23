@@ -184,7 +184,8 @@ func (w *Workspace) copyChatReply(text string) {
 // notePasteCut says that only the first part of a paste is in the input.
 func (w *Workspace) notePasteCut(text string) {
 	note := fmt.Sprintf("The paste arrived incomplete: only its first %d characters are here.", len([]rune(text)))
-	if w.nativeChatShown() && w.nativeChatFocused() {
+	// The Console's conversation shows no notes of the chat view.
+	if w.nativeChatShown() && w.nativeChatFocused() && w.homeThread() == nil {
 		w.chatNote(chat.Note, note)
 		return
 	}
