@@ -1,18 +1,23 @@
 package tui
 
 import (
+	"context"
+	"os"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/permission"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 func TestConsoleCoreCopyNoticeParity(t *testing.T) {
-	v := boardVisual{theme: NewTheme(ThemeDefault, true, true)}
+	w := &Workspace{}
 	for _, tc := range []struct {
 		name string
 		file *vm.CoreCopy
@@ -45,7 +50,7 @@ func TestConsoleCoreCopyNoticeParity(t *testing.T) {
 				t.Fatalf("unexpected Web status: %+v", f.Console)
 			}
 			for _, cols := range []int{80, 40} {
-				lines := v.coreCopyNotice(c.Status, cols)
+				lines := w.hostWarningRows(console.ThreadView{Cols: cols, Rows: 20}, b)
 				if cols == 80 && len(lines) > 1 || tc.want == "" && len(lines) != 0 {
 					t.Fatalf("unexpected status rows: %q", lines)
 				}
@@ -54,7 +59,8 @@ func TestConsoleCoreCopyNoticeParity(t *testing.T) {
 						t.Fatalf("status overflows %d columns: %q", cols, line)
 					}
 				}
-				if got := StripANSI(strings.Join(lines, " ")); got != tc.want {
+				got := strings.TrimPrefix(strings.Join(strings.Fields(StripANSI(strings.Join(lines, " "))), " "), "· ")
+				if got != strings.Replace(tc.want, "; ", ". ", 1) {
 					t.Fatalf("terminal %q, Web %q", got, f.Console.Status.CoreCopyNotice)
 				}
 			}
@@ -63,5 +69,36 @@ func TestConsoleCoreCopyNoticeParity(t *testing.T) {
 				t.Fatal("notice changed other frame data")
 			}
 		})
+	}
+}
+
+// The check at opening and every later one say what the project's files are now.
+func TestLaunchCheckNamesAChangedCoreCopy(t *testing.T) {
+	root := newLaunchRepo(t)
+	orig := launchDoctor
+	launchDoctor = func(context.Context, string, doctor.Options) doctor.Report { return passReport() }
+	defer func() { launchDoctor = orig }()
+	w := &Workspace{workDir: root}
+	check := func() string {
+		w.runLaunchCheck(t.Context())
+		var b vm.Board
+		w.collectV2Cards(&b)
+		return b.Home.ChangedCoreCopy.Notice()
+	}
+	if got := check(); got != "" {
+		t.Fatalf("no file, but %q", got)
+	}
+	file := filepath.Join(root, "CAPABILITIES.yaml")
+	if err := os.WriteFile(file, []byte("changed: true\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); !strings.HasPrefix(got, "CAPABILITIES.yaml was changed outside Marshal") {
+		t.Fatalf("the changed file is not named: %q", got)
+	}
+	if err := os.Remove(file); err != nil {
+		t.Fatal(err)
+	}
+	if got := check(); got != "" {
+		t.Fatalf("the note stays: %q", got)
 	}
 }
