@@ -1207,6 +1207,23 @@ func (w *Workspace) chosenWorkMode(ctx context.Context) string {
 
 func (w *Workspace) closeNativeChat(detach bool, mode string) { w.endNativeChat(detach, mode, false) }
 
+// saveLastSessionLocked keeps the session that the provider named just before the
+// chat ends. The event that says it may still be on its way to this window, and
+// without the name the next start would begin another conversation. The caller
+// holds chat.mu.
+func (w *Workspace) saveLastSessionLocked() error {
+	view, ok := w.chat.tr.(*hostChatView)
+	if !ok || w.chat.root == "" {
+		return nil
+	}
+	id, saved := view.SessionID(), loadChatBinding(w.chat.root)
+	if id == "" || saved.SessionID != "" || saved.Conversation == "" || saved.Conversation != view.ConversationID() || saved.Provider != w.chat.provider {
+		return nil
+	}
+	saved.SessionID, saved.HistoryPath = id, ""
+	return saveChatBinding(w.chat.root, saved)
+}
+
 // endNativeChat is closeNativeChat. With replaced, another chat follows and the
 // owner types on (chat_keep_typing.go).
 func (w *Workspace) endNativeChat(detach bool, mode string, replaced bool) {
@@ -1215,6 +1232,7 @@ func (w *Workspace) endNativeChat(detach bool, mode string, replaced bool) {
 	if typing {
 		w.chat.left = &leftTyping{text: w.chat.view.Text(), caret: w.chat.view.Cursor()}
 	}
+	unsaved := w.saveLastSessionLocked()
 	tr, cancel, cleanup, dir, watch := w.chat.tr, w.chat.cancel, w.chat.cleanup, w.chat.dir, w.chat.watch
 	keys := make(map[string]bool, len(w.chat.asks))
 	for k := range w.chat.asks {
@@ -1231,6 +1249,9 @@ func (w *Workspace) endNativeChat(detach bool, mode string, replaced bool) {
 	}
 	w.chat.view.SetFocused(false)
 	w.chat.mu.Unlock()
+	if unsaved != nil {
+		w.RecordActivity("Marshal chat binding: " + unsaved.Error())
+	}
 	if typing {
 		w.followTypingSoon()
 	}

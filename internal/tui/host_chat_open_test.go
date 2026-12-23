@@ -149,6 +149,11 @@ func TestHostStartSaysWhyTheConversationDoesNotGoOn(t *testing.T) {
 			return again, nil
 		})
 		tried := func() int { mu.Lock(); defer mu.Unlock(); return tries }
+		t.Cleanup(func() {
+			if t.Failed() {
+				t.Logf("tried %d times, a chat runs: %v, Activity:\n%s", tried(), f.w.nativeChatActive(), ruleActivity(f.w))
+			}
+		})
 		f.w.continueHostedChat(t.Context())
 		chatWaitFor(t, "the reason", func() bool {
 			return strings.Contains(ruleActivity(f.w), "the earlier conversation was not continued")
@@ -165,4 +170,33 @@ func TestHostStartSaysWhyTheConversationDoesNotGoOn(t *testing.T) {
 			t.Fatalf("it goes on with session %q", again.session.SessionID)
 		}
 	})
+}
+
+// The provider names its session and the chat ends before this window has read
+// it: the name is kept, so that the next start goes on with the conversation. A
+// record that points at no conversation any more, as for a new chat, stays empty.
+func TestSessionNamedAsTheChatEndsIsKept(t *testing.T) {
+	for _, moved := range []bool{false, true} {
+		w, started := openableChat(t)
+		if _, err := w.openChatForClient(t.Context(), "", true); err != nil {
+			t.Fatal(err)
+		}
+		started()[0].events <- chattransport.Event{Kind: chattransport.EventSession, SessionID: "sess-1"}
+		root := w.providerRoot()
+		chatWaitFor(t, "the saved session", func() bool { return loadChatBinding(root).SessionID == "sess-1" })
+		// As if the window had not read it yet.
+		saved := loadChatBinding(root)
+		saved.SessionID = ""
+		want := "sess-1"
+		if moved {
+			saved.Conversation, want = "", ""
+		}
+		if err := saveChatBinding(root, saved); err != nil {
+			t.Fatal(err)
+		}
+		w.stopNativeChat()
+		if got := loadChatBinding(root).SessionID; got != want {
+			t.Fatalf("a new chat was chosen %v: session %q, want %q", moved, got, want)
+		}
+	}
 }
