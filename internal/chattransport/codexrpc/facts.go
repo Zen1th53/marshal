@@ -819,7 +819,8 @@ func (g *generation) madeBy(h *helper, call string) {
 
 func (i item) helperName() string { return i.AgentPath[strings.LastIndex(i.AgentPath, "/")+1:] }
 
-// helped reads a step of this conversation that is about helpers.
+// helped reads a step of this conversation, or of a helper, that is about
+// helpers.
 func (g *generation) helped(i item) {
 	switch {
 	case i.Type == "collabAgentToolCall":
@@ -867,7 +868,7 @@ func (g *generation) elsewhere(m Message) {
 	switch m.Method {
 	case "thread/started":
 		_ = json.Unmarshal(m.Params, &in)
-		if in.Thread.Parent != g.thread {
+		if in.Thread.Parent != g.thread && g.knownHelper(in.Thread.Parent) == nil {
 			return // for example a copy of this conversation
 		}
 		h := g.helper(m.ThreadID)

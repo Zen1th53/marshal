@@ -91,7 +91,11 @@ func (w *Workspace) workerOptions(service *app.MarshalService, d driver.Driver) 
 			return err
 		},
 		AuthFailure: detectProviderAuthFailure,
-		Changed:     w.workerChanged,
+		SignInWaits: func(record app.NativeAgentRecord) {
+			_ = w.deliverEgressAlert(app.EgressAlert{RunID: record.RunID, ParentRunID: record.RunID, TaskID: record.TaskID, Worker: record.Provider, Kind: "task sign-in", State: "waiting",
+				Message: "Task " + record.TaskID + " stands still: " + providerNotSignedInMessage(record.Provider) + ", then stop the task and build it again."})
+		},
+		Changed: w.workerChanged,
 		Finished: func(ctx context.Context, h *driver.Handle, record app.NativeAgentRecord, handin marshal.HandIn, err error, waiting bool) error {
 			return w.workerFinished(ctx, binary, h, record, handin, err, waiting)
 		},

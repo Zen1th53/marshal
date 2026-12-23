@@ -33,26 +33,28 @@ def quotes_in_expansions(script):
     the script. Double quotes there also differ between shells. Put such text
     in a plain variable first.
     """
+    lines = script.splitlines()
+    text = "\n".join(lines)
     found = []
-    for number, line in enumerate(script.splitlines(), 1):
-        if line.lstrip().startswith("#"):
+    for match in EXPANSION.finditer(text):
+        if lines[text.count("\n", 0, match.start())].lstrip().startswith("#"):
             continue
-        for match in EXPANSION.finditer(line):
-            depth, position = 1, match.end()
-            while position < len(line) and depth:
-                character = line[position]
-                if character == "\\":
-                    position += 2
-                    continue
-                if character in "'\"":
-                    found.append((number, line.strip()))
-                    break
-                if line.startswith("${", position):
-                    depth += 1
-                    position += 1
-                elif character == "}":
-                    depth -= 1
+        depth, position = 1, match.end()
+        while position < len(text) and depth:
+            character = text[position]
+            if character == "\\":
+                position += 2
+                continue
+            if character in "'\"":
+                number = text.count("\n", 0, position)
+                found.append((number + 1, lines[number].strip()))
+                break
+            if text.startswith("${", position):
+                depth += 1
                 position += 1
+            elif character == "}":
+                depth -= 1
+            position += 1
     return found
 
 
@@ -79,6 +81,10 @@ class InstallSyntaxTests(unittest.TestCase):
         for line in ("""x="${a:+it's}\"""", """x="${a:=it's}\"""", """x="${1:-"b"}\"""", """x="${a:-${b:-c}'s}\""""):
             with self.subTest(line=line):
                 self.assertTrue(quotes_in_expansions(line))
+        # The expansion opens on one line and the quote stands on a later one.
+        spanning = """x=1\ny="${a:-first\n# it's}"\nz='2'"""
+        self.assertEqual(quotes_in_expansions(spanning), [(3, "# it's}\"")])
+        self.assertEqual(quotes_in_expansions("""y="${a:-first\nsecond}"\nz='2'"""), [])
         for line in ("""x="${a:-b}'s\"""", """x="${a:-it\\'s}\"""", """x="${1#"$HOME"/}\"""", """[ -n "${3:-}" ] || x='y'"""):
             with self.subTest(line=line):
                 self.assertEqual(quotes_in_expansions(line), [])

@@ -181,7 +181,7 @@ func TestApprovalOfASubAgent(t *testing.T) {
 // A question that needs more than a yes is not put as one.
 func TestApprovalThatNeedsAForm(t *testing.T) {
 	for name, params := range map[string]object{
-		"form": {"mode": "form", "requestedSchema": object{"type": "object", "properties": object{"token": object{"type": "string"}}}},
+		"form": {"mode": "form", "requestedSchema": object{"type": "object", "properties": object{"token": object{"type": "object"}}}},
 		"link": {"mode": "url", "url": "https://example.org"},
 		"new":  {"mode": "openai/form", "requestedSchema": object{}},
 	} {
@@ -195,6 +195,36 @@ func TestApprovalThatNeedsAForm(t *testing.T) {
 				t.Fatalf("got %s", got)
 			}
 		})
+	}
+}
+
+// A form of a tool server is asked like any other question.
+func TestFormOfAToolServer(t *testing.T) {
+	c := newCodex()
+	d := startTurn(t, c)
+	answer := c.current().ask(askServer, object{"serverName": "files", "message": "Where to?", "mode": "form", "requestedSchema": object{
+		"type": "object", "required": []string{"mail"}, "properties": object{
+			"mail":  object{"type": "string", "format": "email", "title": "Address"},
+			"place": object{"type": "string", "enum": []string{"a", "b"}, "enumNames": []string{"Here", "There"}},
+		}}})
+	expect(t, d) // nothing but facts before it
+	o := observe(t, d)
+	for o.Ask == nil {
+		o = observe(t, d)
+	}
+	if o.Ask.ToolName != "tool server files" || o.Ask.Summary != "Where to?" || len(o.Questions) != 2 || o.Questions[1].Options[0].Label != "Here" {
+		t.Fatalf("%+v %+v", o.Ask, o.Questions)
+	}
+	give := func(mail string) error {
+		return d.Answer(testContext(t), *o.Ask, []chattransport.Answer{{Question: "mail", Values: []string{mail}}, {Question: "place", Values: []string{"There"}}})
+	}
+	wantRefused(t, d.Decide(testContext(t), *o.Ask, chattransport.Decision{Allow: true}), chattransport.ErrBadAnswer)
+	wantRefused(t, give("nobody"), chattransport.ErrBadAnswer) // and it still waits
+	if err := give("a@example.com"); err != nil {
+		t.Fatal(err)
+	}
+	if got := reply(t, answer); got != `{"action":"accept","content":{"mail":"a@example.com","place":"b"}}` {
+		t.Fatalf("got %s", got)
 	}
 }
 

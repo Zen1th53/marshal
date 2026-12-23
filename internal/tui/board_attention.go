@@ -114,7 +114,7 @@ func (w *Workspace) attentionPoll(ctx context.Context) {
 	a.previous = next
 	n := a.notifier
 	if n == nil {
-		n = &desktopNotifier{terminal: w.terminal, DesktopNotifier: app.NewDesktopNotifier()}
+		n = &desktopNotifier{root: w.providerRoot(), terminal: w.terminal, DesktopNotifier: app.NewDesktopNotifier()}
 		a.notifier = n
 	}
 	a.mu.Unlock()
@@ -192,6 +192,7 @@ func (w *Workspace) startAttention(ctx context.Context) {
 // desktopNotifier rings this terminal's bell and raises its notices; where the
 // terminal has none, the notifier the application chose for this machine does.
 type desktopNotifier struct {
+	root     string
 	terminal *Terminal
 	*app.DesktopNotifier
 }
@@ -204,8 +205,11 @@ func (n *desktopNotifier) Bell() error {
 }
 
 // Notify raises one notice: the terminal's own where it is known to have them,
-// else the desktop's.
+// else the desktop's. Of several open windows of a project, one raises it.
 func (n *desktopNotifier) Notify(ctx context.Context, title, body string) error {
+	if !n.HasTurn(n.root) {
+		return nil
+	}
 	text := body
 	if title == "Run stopped" {
 		text = "The run stopped. " + body

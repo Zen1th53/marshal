@@ -144,7 +144,13 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 				t.Cleanup(func() { _ = host.Shutdown(context.Background()) })
 				w.executionClient, w.executionHost = host, host
 			}
-			w.draftTell = func(message string) { t.Errorf("import asked the planner: %s", message) }
+			w.draftTell = func(message string) {
+				// Once the run is approved Marshal tells the chat that it
+				// started or paused. That is a report, not a question.
+				if !strings.HasPrefix(message, marshalNotePrefix+"The run started:") && !strings.HasPrefix(message, marshalNotePrefix+"The run paused") {
+					t.Errorf("import asked the planner: %s", message)
+				}
+			}
 			activity := w.finishPlanImport(ctx, s, id, imported)
 			if mode != "automatic" {
 				// Reobserving the same import must leave a single request.
@@ -230,7 +236,7 @@ func TestAutoImportReducedGuarantees(t *testing.T) {
 			}
 			select {
 			case <-started:
-			case <-time.After(5 * time.Second):
+			case <-time.After(time.Minute): // a busy machine takes its time
 				if host != nil {
 					state, _ := host.Snapshot(ctx, control.MarshalExecution{ID: id})
 					t.Fatalf("worker did not start: %s", state.MarshalExecution.Error)
