@@ -18526,13 +18526,13 @@
     },
     {
       "path": "internal/tui/board_say_open.go",
-      "sha256": "aeb784a29fa480c26b4c3e94609c7e54cf1574b796ac72305d2578acaaa7d275",
-      "bytes": 2856
+      "sha256": "166de8893d9d589e698dd88af341db71eb43b1d5abf99ad8a71194740ad670f8",
+      "bytes": 2986
     },
     {
       "path": "internal/tui/board_say_open_test.go",
-      "sha256": "2713da95541bdc9fb2f39d3b58bb9e7d6458f41c3c2be689e4e44de8a1253fe6",
-      "bytes": 2205
+      "sha256": "dc7c37400cfb46f16be6da8fc5d8c1b494043343d6e368cc0b5e1ef7101d3c2f",
+      "bytes": 2399
     },
     {
       "path": "internal/tui/board_say_send_test.go",

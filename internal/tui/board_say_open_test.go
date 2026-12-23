@@ -13,7 +13,8 @@ import (
 // opens go in their order, each once; when it does not open, all of them are
 // back in the line with the reason.
 func TestSentenceWithoutChatOpensIt(t *testing.T) {
-	for _, fails := range []bool{false, true} {
+	for _, end := range []string{"open", "refused", "closed again"} {
+		fails := end != "open"
 		w, _, tr := boardWithNativeChat(t)
 		w.stopNativeChat()
 		probedProvidersReady(w, "claude", "claude")
@@ -22,8 +23,11 @@ func TestSentenceWithoutChatOpensIt(t *testing.T) {
 		openChatToSay = func(w *Workspace, _ context.Context) error {
 			opens++
 			<-opened
-			if fails {
+			switch end {
+			case "refused":
 				return errors.New("the provider needs a sign-in.")
+			case "closed again":
+				return nil
 			}
 			tr = newFakeChatTransport()
 			w.attachNativeChat(tr, w.runtime.ProjectRoot(), nil, nil, nil, nil, "", false)
@@ -46,8 +50,8 @@ func TestSentenceWithoutChatOpensIt(t *testing.T) {
 			if got := w.composer.Text(); got != "Make a file. Say hello in it." {
 				t.Fatalf("composer %q", got)
 			}
-			if got, want := lastOutput(w), "Not sent: the Marshal chat is not running (the provider needs a sign-in). Your text is back in the line below for a retry."; got != want {
-				t.Fatalf("answer %q", got)
+			if got, why := lastOutput(w), map[string]string{"refused": "the provider needs a sign-in", "closed again": errChatClosed.Error()}[end]; got != "Not sent: the Marshal chat is not running ("+why+"). Your text is back in the line below for a retry." {
+				t.Fatalf("%s: answer %q", end, got)
 			}
 			if saved, err := pendingPasteIntents(w.providerRoot()); err != nil || len(saved) != 0 {
 				t.Fatalf("saved although it is back in the line: %+v, %v", saved, err)
