@@ -2025,6 +2025,16 @@
       "bytes": 7230
     },
     {
+      "path": "internal/app/claude_setting_model_extreme_test.go",
+      "sha256": "f8d00b574899e65444a1c6999d63e1640ca138c96723800e5d580c070c1b839f",
+      "bytes": 927
+    },
+    {
+      "path": "internal/app/claude_setting_model_test.go",
+      "sha256": "328639c683d3a1bb493c92f530edf72635e3f0435711b538b3f7de1afeaf72bb",
+      "bytes": 2070
+    },
+    {
       "path": "internal/app/cli_version_stop_test.go",
       "sha256": "52ede19ba0c7270eb1c9a8d3642a70fefc65a90c2c95cf46c36b3c3da89444bf",
       "bytes": 1133
@@ -2731,8 +2741,8 @@
     },
     {
       "path": "internal/app/failover_model_extreme.go",
-      "sha256": "facb25c3613a7ac0b2e646cb1f6d1446844a1fb862b05234c4d23840f41b0459",
-      "bytes": 8166
+      "sha256": "d1b3ac3295dc945d532287d00dedeb629203f17bb56239895e1e18110a7b6287",
+      "bytes": 8664
     },
     {
       "path": "internal/app/failover_model_extreme_test.go",
@@ -4886,8 +4896,8 @@
     },
     {
       "path": "internal/app/marshal_manual_task_workers.go",
-      "sha256": "e7a7a57d9d36c928bf1a7a3518701e94b2b95e669253ecd75181ea214ec4543a",
-      "bytes": 5144
+      "sha256": "1878bf4510729ba758d371307ae83ded25efe1dbeb41aa5aa67d5502c1b873df",
+      "bytes": 5123
     },
     {
       "path": "internal/app/marshal_manual_test.go",
@@ -5331,8 +5341,8 @@
     },
     {
       "path": "internal/app/marshal_role_model.go",
-      "sha256": "02e6ea3abab098ba0ef4a543e8ffc216ba6ab1f7c4b73c985cb34dea3f33c1ce",
-      "bytes": 17003
+      "sha256": "3df61764f0ebd5435eaea8a14e826d8079028d95a6f7150ea28df2855fbb975d",
+      "bytes": 17116
     },
     {
       "path": "internal/app/marshal_role_recheck.go",
@@ -5531,8 +5541,8 @@
     },
     {
       "path": "internal/app/marshal_worker_choice.go",
-      "sha256": "187101bc0072d3d44c3df525e412f8ad3f38302256f4160a81067a8f7592c97f",
-      "bytes": 21481
+      "sha256": "e060562c490a2031abc83e0702bbf51e82de73f8e1cf13208cb0b554a4eba048",
+      "bytes": 21122
     },
     {
       "path": "internal/app/marshal_worker_choice_extreme_test.go",
@@ -5541,8 +5551,8 @@
     },
     {
       "path": "internal/app/marshal_worker_choice_test.go",
-      "sha256": "f5cc276a969b6ee349384beb6bab4a07d8a85a73d1dfd81238c055870bffd5fa",
-      "bytes": 20674
+      "sha256": "2a1dcec4f71081844db34bf6d9611397ff896de82e0703e2cb129cdb20a33d78",
+      "bytes": 20614
     },
     {
       "path": "internal/app/marshal_worker_fallback_review_extreme_test.go",
