@@ -313,15 +313,8 @@ func (w *Workspace) signInClient() control.Ref {
 // must not be called on the screen's own loop.
 func (w *Workspace) signInHere(ctx context.Context, provider string) (string, error) {
 	answer, err := w.signInProgramHere(ctx, providerspec.Canonical(provider))
-	if err = inItsOwnWords(ctx, err); err != nil && ctx.Err() == nil {
-		err = plainSentence(err.Error(), errors.Join(err, errOnlyHere))
-	}
-	return answer, err
+	return answer, inItsOwnWords(ctx, err)
 }
-
-// errOnlyHere marks a failure that concerns only the terminal it happened in,
-// such as a sign-in refused because another terminal has it open.
-var errOnlyHere = errors.New("it concerns this terminal only")
 
 // inItsOwnWords marks an error whose text was written for the owner, so that it
 // is shown and not only logged.
