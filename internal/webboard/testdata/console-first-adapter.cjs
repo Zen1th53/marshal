@@ -232,7 +232,7 @@ async function run() {
   ui = mountConsoleFirstAdapter(slot, {recheck: () => { checks++; return new Promise((_, reject) => { answer = reject; }); }});
   ui.update(live);
   assert.equal(checks, 0);
-  const check = slot.all('button').at(-1);
+  const check = slot.all('button').find(b => b.textContent === 'Check again');
   assert.equal(check.textContent, 'Check again');
   const pressed = check.onclick();
   await check.onclick();
@@ -245,6 +245,15 @@ async function run() {
   assert.equal(checks, 1);
   ui.dispose();
   assert.equal(slot.textContent, '');
+
+  // Continuing dismisses only the optional guidance for this project.
+  ui = mountConsoleFirstAdapter(slot);
+  assert.equal(ui.update(live), true);
+  slot.all('button').find(b => b.className === 'first-continue').onclick();
+  assert.equal(ui.update(live), false);
+  assert.equal(ui.update(notice), true);
+  assert.ok(!slot.all('button').some(b => b.className === 'first-continue'));
+  ui.dispose();
 
   // Phones: the panel uses the full width and the buttons stay easy to hit.
   const css = read('console-first.css');

@@ -950,6 +950,10 @@ func manualCheckAdvice(t marshal.Task) string {
 	return firstSet(t.CheckFailedLine(), t.CheckMergeRefusedLine())
 }
 
+// mergeWaits follows the ID of a task whose hand-in can be merged after the
+// one that is asked about.
+const mergeWaits = " waits for your merge"
+
 // manualInboxAsks lists the hand-ins that need the owner to act.
 func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 	var asks []string
@@ -965,7 +969,7 @@ func manualInboxAsks(run marshal.Run, turn *manualTurn) []string {
 				continue
 			}
 			if task.State == marshal.Accepted || (marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) {
-				ask := task.PlanTaskID + " waits for your merge"
+				ask := task.PlanTaskID + mergeWaits
 				if line := ownerCheckProblem(task); line != "" {
 					ask += " · " + line
 				}

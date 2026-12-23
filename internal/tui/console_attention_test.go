@@ -22,7 +22,7 @@ func TestConsoleAttentionQueue(t *testing.T) {
 	defer w.Close()
 	a := consoleAttention{w: w}
 	reqs := dvInbox(w, "one.example", "two.example", "one.example")
-	if s := attentionPaint(&a, false); !strings.Contains(s, "1 of 2") || !strings.Contains(s, "tab keys") {
+	if s := attentionPaint(&a, false); !strings.Contains(s, "1 of 2") || !strings.Contains(s, "tab y enter") {
 		t.Fatal(s)
 	}
 	enter := KeyEvent{Type: KeyEnter}
@@ -231,22 +231,22 @@ func TestConsoleAttentionEvidence(t *testing.T) {
 	w.permissions.inbox = []permission.Request{req}
 	w.state.KnownSecrets = []string{"private-diff-value"}
 	h := marshal.HandIn{BaseCommit: "base", ResultCommit: "result", Diff: "diff --git a/one b/one\n+private-diff-value\ndiff --git a/two b/two\n+second\n"}
-	a := consoleAttention{w: w, evidence: w.attentionFiles(req, h)}
+	a := consoleAttention{w: w, evidence: w.attentionFiles(permissionCardKey(req), h)}
 	v := console.ThreadView{Cols: 120, Rows: 32, Plain: true, Light: true}
 	draw := func() string { return strings.Join(a.render(v, true), "\n") }
-	if s := draw(); !strings.Contains(s, "d diff") {
+	if s := draw(); !strings.Contains(s, "d open diff") {
 		t.Fatal(s)
 	}
 	attentionPress(&a, runeKey('d'))
-	if s := draw(); !strings.Contains(s, "File 1 of 2") || strings.Contains(s, "private-diff-value") {
+	if s := draw(); !strings.Contains(s, "1 of 2") || strings.Contains(s, "private-diff-value") {
 		t.Fatal(s)
 	}
 	attentionPress(&a, runeKey(']'))
-	if s := draw(); !strings.Contains(s, "+second") {
+	if s := draw(); !strings.Contains(s, "+ second") {
 		t.Fatal(s)
 	}
 	task.ResultCommit = "replacement"
-	if s := draw(); strings.Contains(s, "d diff") || strings.Contains(s, "+second") {
+	if s := draw(); strings.Contains(s, "d open diff") || strings.Contains(s, "+ second") {
 		t.Fatal("old evidence followed a new tree")
 	}
 }

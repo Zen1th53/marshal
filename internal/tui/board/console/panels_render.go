@@ -125,6 +125,130 @@ func (b *panelBody) logRows(l panelLogs) {
 	}
 }
 
+func (b *panelBody) runRows(p *Panels) {
+	b.title = "Runs"
+	if p.auto {
+		b.title = "Tasks"
+	}
+	if len(p.tasks) == 0 {
+		b.row("nothing has run yet", statusMuted)
+		return
+	}
+	b.foot = "j/k move  enter open  esc close"
+	for i, t := range p.tasks {
+		state := min(15, b.width/3)
+		worker := min(9, b.width/5)
+		tone := statusMuted
+		switch t.lane {
+		case "building", "review":
+			tone = statusAccent
+		case "merged":
+			tone = statusOK
+		}
+		mark, name := "  ", statusNormal
+		if i == p.task {
+			mark, name = b.glyph("› ", "> "), statusBold
+			b.focus = len(b.lines)
+		}
+		b.lines = append(b.lines, b.paint(mark, statusAccent)+b.paint(b.field(t.name, b.width-3-state-worker), name)+
+			b.paint(" "+b.field(t.worker, worker), statusMuted)+b.paint(b.field(t.lane, state), tone))
+		if i != p.task || !p.expand {
+			continue
+		}
+		detail := t.detail
+		if len(detail) == 0 {
+			detail = []string{"no further details"}
+		}
+		for _, d := range detail {
+			for _, row := range wrap(d, b.width-4) {
+				b.row("    "+row, statusMuted)
+			}
+		}
+		b.opened = len(b.lines) - b.focus
+	}
+}
+
+// stageRows is Tasks in Auto without Advanced: the goal and its stages.
+func (b *panelBody) stageRows(p *Panels) {
+	b.title = "Tasks"
+	if p.goal != "" {
+		for _, row := range wrap(p.goal, b.width) {
+			b.row(row, statusBold)
+		}
+		b.row("", statusNormal)
+	}
+	for _, st := range p.stages {
+		mark, tone, text := b.glyph("○ ", "- "), statusMuted, statusMuted
+		if st.done {
+			mark, tone, text = b.glyph("✓ ", "+ "), statusOK, statusNormal
+		} else if st.doing {
+			mark, tone, text = b.glyph("● ", "* "), statusAccent, statusNormal
+		}
+		b.lines = append(b.lines, b.paint(mark, tone)+b.paint(b.field(st.name, b.width-2), text))
+	}
+}
+
+func (b *panelBody) limitRows(p *Panels) {
+	if len(p.limits) == 0 {
+		b.row("no limits are known yet", statusMuted)
+	}
+	name := 7
+	for _, l := range p.limits {
+		name = max(name, min(b.width/3, uniseg.StringWidth(l.name)+1))
+	}
+	for _, l := range p.limits {
+		tone := statusMuted
+		if l.current {
+			tone = statusBold
+		}
+		label := l.name
+		if l.why != "" || len(l.rows) == 0 {
+			why := l.why
+			if why == "" {
+				why = "limits unknown"
+			}
+			for _, row := range wrap(why, b.width-name) {
+				b.lines = append(b.lines, b.paint(b.field(label, name), tone)+b.paint(b.field(row, b.width-name), statusMuted))
+				label = ""
+			}
+		}
+		for _, w := range l.rows {
+			b.lines = append(b.lines, b.paint(b.field(label, name), tone)+b.window(w, b.width-name))
+			label = ""
+		}
+	}
+	b.row("", statusNormal)
+	b.hostRows(p)
+	b.title = "Limits and host"
+}
+
+// window is one limit window: its name, how much is used, as the status line
+// says it, and when it resets.
+func (b *panelBody) window(w panelWindow, width int) string {
+	if w.left < 0 || w.left > 100 {
+		return b.paint(b.field(w.name+" unknown", width), statusMuted)
+	}
+	const cells = 10
+	full := ((100-w.left)*cells + 50) / 100
+	tone, bar := statusNormal, statusNormal
+	if w.left <= 25 {
+		tone, bar = statusWarn, statusWarn
+	}
+	label := b.field(w.name, max(3, uniseg.StringWidth(w.name)+1))
+	used := fmt.Sprintf(" %d%% used", 100-w.left)
+	rest := ""
+	if w.resets != "" {
+		rest = "  resets " + w.resets
+	}
+	taken := uniseg.StringWidth(label) + cells
+	if room := width - taken; room < 10 {
+		return b.paint(b.field(label+strings.TrimSpace(used), width), tone)
+	}
+	return b.paint(label, statusMuted) + b.paint(strings.Repeat(b.glyph("█", "#"), full), bar) +
+		b.paint(strings.Repeat(b.glyph("░", "-"), cells-full), statusMuted) +
+		b.paint(b.field(used, 10), tone) + b.paint(b.field(rest, width-taken-10), statusMuted)
+}
+
 func (b *panelBody) taskRows(p *Panels, canOpen bool) {
 	b.title = "Tasks and lanes"
 	if len(p.tasks) == 0 {
@@ -228,14 +352,25 @@ func (p *Panels) Panel(c PanelControls, v StatusView, cols, height int) []string
 		b.width++
 	}
 	if b.width < 6 || height < 5 {
-		title := map[panelAction]string{showLogs: "Logs", showTasks: "Tasks and lanes", showHost: "Host"}[p.active]
+		title := map[panelAction]string{showLogs: "Logs", showTasks: "Tasks and lanes", showHost: "Host", showRuns: "Runs", showLimits: "Limits and host"}[p.active]
 		return []string{v.paintStatus(v.field(title, w), statusBold, false)}
 	}
 	switch p.active {
 	case showLogs:
 		b.logRows(p.logs)
+	case showRuns:
+		b.runRows(p)
+	case showLimits:
+		b.limitRows(p)
 	case showTasks:
+		if p.auto && len(p.stages) > 0 {
+			b.stageRows(p)
+			break
+		}
 		b.taskRows(p, c.OpenTask != nil)
+		if !c.Advanced {
+			b.title = "Tasks"
+		}
 	case showHost:
 		b.hostRows(p)
 	}
@@ -252,6 +387,11 @@ func (p *Panels) Panel(c PanelControls, v StatusView, cols, height int) []string
 	}
 	room := h - extra
 	start := min(max(0, len(b.lines)-room), max(0, b.focus-room+min(room, 4)))
+	if p.active == showLimits {
+		p.most = max(0, len(b.lines)-room)
+		p.scroll = min(p.scroll, p.most)
+		start = p.scroll
+	}
 	p.logs.hidden = max(0, b.opened-room)
 	p.logs.scroll = min(p.logs.scroll, p.logs.hidden)
 	if b.opened > room {
