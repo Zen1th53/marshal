@@ -737,7 +737,7 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 		if run.State == marshal.AwaitingUser || run.Operation != nil || run.CommandFence != "" || p != nil && p.RunID == runID && p.Stopped ||
 			// Marshal ended while the run was carried out, and nothing took it
 			// on since.
-			recoveredRunContinues(run) && !w.marshalDriving(runID) && !w.marshalStepRunning() && (service == nil || service.ActiveExecution(runID) == "") {
+			(recoveredRunContinues(run) || w.firstStartCutOff(ctx, run)) && !w.marshalDriving(runID) && !w.marshalStepRunning() && (service == nil || service.ActiveExecution(runID) == "") {
 			return w.marshalResume(ctx)
 		}
 		if run.State == marshal.Verifying && !w.marshalStepRunning() && !app.OwnerDeliveryRequired(run) {
@@ -750,6 +750,18 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 // executesRun reports whether part is an execution of the Marshal run's plan.
 func executesRun(part execution.ExecutionRun, run marshal.Run) bool {
 	return run.Process05Bound && part.PlanID == run.PlanID && part.PlanVersion == run.PlanVersion
+}
+
+// firstStartCutOff reports whether Marshal ended while an Auto run started its
+// first task. The run is then still recorded as approved, but its execution
+// exists. A plan that was only approved has none.
+func (w *Workspace) firstStartCutOff(ctx context.Context, run marshal.Run) bool {
+	if run.State != marshal.Approved || run.Pause != nil || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual ||
+		w.runtime == nil || w.runtime.Execution() == nil {
+		return false
+	}
+	parts, err := w.runtime.Execution().ListRuns(ctx)
+	return err == nil && slices.ContainsFunc(parts, func(part execution.ExecutionRun) bool { return executesRun(part, run) })
 }
 
 // resumeStoppedParts takes back the owner's Stop for runID before a retry, a
