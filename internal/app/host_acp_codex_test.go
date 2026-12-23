@@ -501,7 +501,9 @@ func TestCodexStopAndCopy(t *testing.T) {
 func (b *codexBench) carried(l HostLaunch) (made bridgedLaunch, config map[string]any, mode string, err error) {
 	b.t.Helper()
 	l.Role, l.Provider = HostRoleSession, "codex"
-	l.Env = append([]string{"CODEX_HOME=" + b.home}, l.Env...)
+	if !slices.ContainsFunc(l.Env, func(v string) bool { return strings.HasPrefix(v, "CODEX_HOME=") }) {
+		l.Env = append([]string{"CODEX_HOME=" + b.home}, l.Env...)
+	}
 	if made, err = codexOverACP(l); err != nil {
 		return made, nil, "", err
 	}
@@ -592,6 +594,9 @@ func TestCodexSettingsThatAreNotCarried(t *testing.T) {
 		})
 	}
 	b := newCodexBench(t, "plain")
+	if _, _, _, err := b.carried(HostLaunch{root: root, dir: root, Env: []string{"CODEX_HOME=" + filepath.Join(root, "gone")}}); err == nil || !strings.Contains(err.Error(), "CODEX_HOME") {
+		t.Errorf("a missing home: %v", err)
+	}
 	c := b.chat(serveTestHost(t, diffTestRepo(t)), HostLaunch{ID: "own", Args: []string{"-c", "since=2026-01-01"}})
 	c.over("direct")
 	c.notes("Codex is running on Marshal's own connection: the Codex setting since cannot be used over the ACP adapter.")

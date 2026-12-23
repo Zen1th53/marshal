@@ -85,6 +85,13 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 	if err != nil {
 		return bridgedLaunch{}, notCarried("a Codex configuration that Marshal cannot read")
 	}
+	// Codex makes its usual folder itself, but does not start without one that
+	// CODEX_HOME names. That would look like a fault of the adapter.
+	if home := providerspec.EnvSlice(l.Env)("CODEX_HOME"); home != "" {
+		if info, err := os.Stat(home); err != nil || !info.IsDir() {
+			return bridgedLaunch{}, notCarried("a CODEX_HOME that does not exist")
+		}
+	}
 	config, err := codexSettings(l.Args)
 	if err != nil {
 		return bridgedLaunch{}, err
