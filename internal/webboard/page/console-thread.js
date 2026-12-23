@@ -639,8 +639,10 @@ function createConsoleThread() {
             add(turn, block.id, block.kind, block.text, block.state, past, block);
           }
         }
-        // The server keeps why an engine failed to itself; what helps is known.
-        const advice = turn.cut ? turn.advice : turn.state === "failed" && !turn.fromMarshal && "The engine stopped before it was done. Send your message again.";
+        // Why an engine failed, when the server knows it, and what helps.
+        const reason = String(turn.advice || "The engine stopped before it was done").trim();
+        const advice = turn.cut ? turn.advice : turn.state === "failed" && !turn.fromMarshal &&
+          reason + (/[.!?…]$/.test(reason) ? "" : ".") + " Send your message again.";
         if (advice) {
           const key = JSON.stringify([turn.id, null, "cut"]);
           next.set(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});

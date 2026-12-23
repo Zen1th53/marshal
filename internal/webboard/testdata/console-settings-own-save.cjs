@@ -11,7 +11,7 @@ const from = harness.indexOf("const doc = {"), to = harness.indexOf("function pa
 assert.ok(from >= 0 && to > from, "the page elements of the live test moved");
 const Element = vm.runInThisContext("(() => {" + harness.slice(from, to) + "return Element;})()");
 const dataURL = text => "data:text/javascript;base64," + Buffer.from(text).toString("base64");
-const component = fs.readFileSync("page/console-settings.js", "utf8");
+const component = fs.readFileSync("page/console-settings.js", "utf8").replace(/^import .*$/m, () => fs.readFileSync("page/console-engines.js", "utf8").replace(/^export /gm, ""));
 const adapter = import(dataURL(fs.readFileSync("page/console-settings-adapter.js", "utf8")
   .replace('"./console-settings.js"', JSON.stringify(dataURL(component)))));
 

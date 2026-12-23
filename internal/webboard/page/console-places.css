@@ -12,9 +12,10 @@
 }
 #console-shell .pl-root :is(button,a).pl-edge { color:var(--text); border-color:var(--control-edge); }
 #console-shell .pl-root :is(button,a).pl-main { color:var(--bg); background:var(--text); border-color:var(--text); }
+#console-shell .pl-root button.pl-link { min-width:102px; }
 #console-shell .pl-root button:disabled { opacity:.55; cursor:default; }
 #console-shell .pl-root button.pl-word { min-height:28px; padding:0; border:0; color:var(--muted); font:12px/1.5 var(--mono); text-decoration:underline; text-decoration-color:var(--control-edge); text-underline-offset:4px; }
-#console-shell .pl-root :is(input,textarea) {
+#console-shell .pl-root :is(input:where(:not(.cv-find)),textarea) {
   width:100%; min-height:40px; margin:0; padding:9px 12px; color:var(--text); background:var(--panel); border:1px solid var(--control-edge); border-radius:var(--radius-sm); font:14px/1.5 var(--sans);
 }
 #console-shell .pl-root textarea { display:block; resize:vertical; }
@@ -30,6 +31,7 @@
 #console-shell .pl-side { display:flex; align-items:center; gap:8px; padding-top:4px; }
 #console-shell .pl-tools { display:grid; gap:4px; margin-top:18px; }
 #console-shell .pl-search { max-width:340px; margin-bottom:6px; }
+#console-shell .pl-search input.cv-find { width:100%; }
 #console-shell .pl-choices { display:flex; flex-wrap:wrap; gap:2px; margin-left:-9px; }
 #console-shell .pl-root .cv-filter[data-tone="warn"] small { color:var(--warn); opacity:1; }
 #console-shell .pl-root .cv-filter[data-tone="bad"] small { color:var(--bad); opacity:1; }

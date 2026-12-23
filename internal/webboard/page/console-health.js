@@ -3,7 +3,8 @@
 // Pass update(frame, now) on snapshot changes, vitals(eventData, receivedAt) on
 // existing parsed vitals events and tick(now) from the shared clock. Times are
 // epoch ms. Destroy on leaving the view. Only supply callbacks the controller
-// supports: act(capability, button) carries an action out with one press, and
+// supports: act(capability, button) carries an action out with one press and
+// resolves with its receipt, and
 // refreshLimits(button, status) asks the engines for their limits. Both can
 // return promises.
 import { engineName, modelName, engineMark } from "./console-engines.js";
@@ -214,8 +215,8 @@ function meter() {
 function press(text, run, className = "cv-act") {
   const button = node("button", className, text);
   button.type = "button";
-  button.onclick = async () => {
-    if (button.getAttribute("aria-busy") === "true") return;
+  button.onclick = async event => {
+    if (event?.detail > 1 || button.getAttribute("aria-busy") === "true") return;
     button.setAttribute("aria-busy", "true");
     try { await run(button); } catch { /* The page says what went wrong. */ } finally { button.removeAttribute("aria-busy"); }
   };
@@ -228,15 +229,16 @@ const actions = new Map([
   ["team/provider.route-around", "Give its tasks to others"]
 ]);
 
-function engineRow(provider, act) {
+function engineRow(provider, act, answered) {
   const el = node("section", "ch-engine"), head = node("div", "ch-head"), mark = node("i"), name = node("h2", "ch-name", engineName(label(provider)) || "Engine");
   const badge = node("span", "ch-badge"), says = node("span", "ch-says"), word = node("span"), back = node("span", "ch-time");
-  const body = node("div", "ch-accounts"), acts = node("div", "ch-acts"), more = node("div", "ch-more");
+  const body = node("div", "ch-accounts"), acts = node("div", "ch-acts"), how = node("div", "ch-how"), more = node("div", "ch-more");
   el.setAttribute("aria-label", name.textContent);
   says.append(word, back);
   head.append(mark, name, badge, says);
-  more.hidden = true;
-  el.append(head, body, acts, more);
+  more.hidden = how.hidden = true;
+  how.setAttribute("role", "status");
+  el.append(head, body, acts, how, more);
   const controls = new Map();
   const open = press("Details", button => {
     more.hidden = !more.hidden;
@@ -245,6 +247,37 @@ function engineRow(provider, act) {
   open.setAttribute("aria-expanded", "false");
   acts.append(open);
   let groups = [], data, look = null;
+
+  // How to sign in is answered here, under the button, and stays until the
+  // engine is signed in or the button is pressed again. The words are the
+  // server's; only a command is there to be copied.
+  async function signIn(cap, button) {
+    if (!how.hidden) return answer("");
+    const receipt = await act(cap, button);
+    if (receipt?.status === "applied" && typeof receipt.result === "string") {
+      answer(receipt.result);
+      answered?.(); // Not said a second time under the page.
+    }
+  }
+  function answer(text) {
+    const command = (/\btype {2}(\S.*?) {2}in a terminal/.exec(text) || [])[1];
+    how.hidden = !text;
+    controls.get("team/provider.signin.start")?.button.setAttribute("aria-expanded", String(!!text));
+    if (!command) return how.replaceChildren(...text ? [node("p", "", text)] : []);
+    const line = node("div", "ch-command"), code = node("code", "", command);
+    const copy = press("Copy", async () => {
+      try {
+        await navigator.clipboard.writeText(command);
+        setText(copy, "Copied");
+      } catch {
+        getSelection()?.selectAllChildren(code);
+        setText(copy, "Selected");
+      }
+    });
+    copy.setAttribute("aria-label", "Copy the command for " + name.textContent);
+    line.append(code, copy);
+    how.replaceChildren(node("p", "", "Sign in once, in a terminal in this project’s folder:"), line, node("p", "", "Marshal looks again by itself when it ends."));
+  }
 
   function tick(now) {
     const first = data.accounts.length === 1 && data.accounts[0];
@@ -287,6 +320,7 @@ function engineRow(provider, act) {
       setText(g.note, a.kind === "signin" ? "It gets no task until you sign in to it once." :
         join(a.next && "The next one to be full again.", a.credits, !a.rows.length && a.kind !== "absent" && "It has not said what is left."));
     });
+    if (data.kind !== "signin" && !how.hidden) answer("");
     const facts = data.facts;
     if (more.children.length !== facts.length) more.replaceChildren(...facts.map(() => node("p")));
     facts.forEach((text, i) => setText(more.children[i], text));
@@ -300,7 +334,8 @@ function engineRow(provider, act) {
           controls.delete(op);
         } else if (cap) {
           const control = {cap};
-          control.button = press(text, button => act(control.cap, button), op.endsWith("signin.start") ? "cv-act first" : "cv-act");
+          control.button = press(text, button => op.endsWith("signin.start") ? signIn(control.cap, button) : act(control.cap, button), op.endsWith("signin.start") ? "cv-act first" : "cv-act");
+          if (op.endsWith("signin.start")) control.button.setAttribute("aria-expanded", String(!how.hidden));
           control.button.setAttribute("aria-label", join(text, name.textContent));
           controls.set(op, control);
         }
@@ -336,7 +371,7 @@ function atLimit(frame) {
   return "Marshal gives the task to the next engine with room, in this order: " + order.split(",").map(engineName).join(", ") + ".";
 }
 
-function limitsPanel(root, act, refreshLimits) {
+function limitsPanel(root, act, refreshLimits, answered) {
   const top = node("div", "ch-top"), title = node("h1", "", "Limits"), read = node("div", "ch-read"), status = node("span", "ch-feedback"), updated = node("span");
   const says = node("p", "cv-says"), engines = node("div", "ch-engines"), absent = node("p", "ch-absent");
   const none = node("div", "cv-none"), rule = node("section", "ch-rule"), ruleText = node("p");
@@ -361,7 +396,7 @@ function limitsPanel(root, act, refreshLimits) {
     const names = [...new Set([frame.marshal?.provider, ...(frame.workers || []).map(w => w.provider), ...(frame.limits || []).map(q => q.provider)].filter(Boolean))];
     const all = names.map(provider => {
       const data = providerData(frame, provider, now);
-      return data.missing ? data : (rows.get(provider) || rows.set(provider, engineRow(provider, act)).get(provider)).update(frame, now);
+      return data.missing ? data : (rows.get(provider) || rows.set(provider, engineRow(provider, act, answered)).get(provider)).update(frame, now);
     });
     const shown = all.filter(d => !d.missing).map(d => d.provider);
     for (const [name] of rows) if (!shown.includes(name)) rows.delete(name);
@@ -392,6 +427,11 @@ const metrics = [
   {name: "Disk", key: "diskPct", unit: "%", valid: percent, size: "disk", still: true}
 ];
 
+function lasted(ms) {
+  const s = Math.max(1, Math.floor(ms / 1000));
+  return s >= 120 ? "2 minutes" : s >= 60 ? "1 min" + (s > 60 ? " " + (s - 60) + " s" : "") : s + " s";
+}
+
 function gauge(metric) {
   const el = node("li", "ch-gauge"), name = node("h2", "", metric.name), value = node("b"), fact = node("p");
   const picture = node("div", metric.still ? "ch-meter" : "ch-trace");
@@ -411,13 +451,16 @@ function gauge(metric) {
         fill.style.transform = "scaleX(" + (is ? at / 100 : 0) + ")";
         return setText(fact, join(size, hot && "nearly full") || (is ? "in use" : "This computer does not say"));
       }
-      const seen = samples.map(s => s[metric.key]).filter(metric.valid);
+      const read = samples.filter(s => metric.valid(s[metric.key])), seen = read.map(s => s[metric.key]);
       if (seen.length < 2) {
         picture.replaceChildren();
         return setText(fact, size || (is ? "watched from now on" : "This computer does not say"));
       }
       const least = Math.min(...seen), most = Math.max(...seen);
-      setText(fact, size || (least === most ? "steady for 2 minutes" : least + " to " + most + metric.unit + " in 2 minutes"));
+      // Until two minutes were watched, what there is fills the cell and the
+      // words give its true length.
+      const watched = Math.min(windowMs, now - read[0].at);
+      setText(fact, size || (least === most ? "steady for " : least + " to " + most + metric.unit + " in ") + lasted(watched));
       // Real spacing in time, and a gap where nothing was measured. A small
       // change stays small: the scale never covers fewer than ten steps.
       const middle = (least + most) / 2, span = Math.max(10, most - least);
@@ -429,7 +472,7 @@ function gauge(metric) {
       };
       for (const s of samples) {
         if (!metric.valid(s[metric.key])) { flush(); continue; }
-        points.push([(300 * (1 - (now - s.at) / windowMs)).toFixed(1), (20 - 34 * (s[metric.key] - middle) / span).toFixed(1)]);
+        points.push([(300 * (1 - (now - s.at) / watched)).toFixed(1), (20 - 34 * (s[metric.key] - middle) / span).toFixed(1)]);
       }
       flush();
       picture.replaceChildren(graph);
@@ -441,20 +484,23 @@ function hostSay(current, top, any) {
   if (!any && !current.mcpFailed) return "Marshal has no reading of this computer yet.";
   const cap = known(current.thermalCap) && current.thermalCap > 0 && current.thermalCap;
   return [
-    current.thermalGuard && "It runs hot. " + (cap ? "Marshal keeps at most " + cap + (cap === 1 ? " worker" : " workers") + " until it cools." : "Marshal starts no new worker until it cools."),
+    current.thermalGuard && "It runs hot. " + (cap ? "Marshal starts no more than " + cap + (cap === 1 ? " worker" : " workers") + " until it cools." : "Marshal starts no new worker until it cools."),
     current.lowDisk && "The disk is nearly full. Free some space before the next build.",
     current.mcpFailed && "Marshal lost the connection to its own tools.",
     !current.thermalGuard && !current.lowDisk && !current.mcpFailed && "Nothing here holds the work back."
   ].filter(Boolean).join(" ");
 }
 
-function hostPanel(root) {
+function hostPanel(root, act) {
   const says = node("p", "cv-says"), work = node("p", "ch-work"), list = node("ul", "ch-gauges"), source = node("p", "ch-source");
   const about = node("p", "ch-source"), fault = node("p", "ch-work");
+  const news = node("div", "ch-news");
+  let install, offer;
   const gauges = metrics.map(gauge);
   list.append(...gauges.map(g => g.el));
-  root.append(node("h1", "", "This computer"), says, fault, work, list, source, about);
-  let samples = [], current = {}, top = {}, lastAt = -Infinity;
+  root.append(node("h1", "", "This computer"), says, fault, work, list, source, news);
+  news.append(about);
+  let samples = [], current = {}, top = {}, offers = [], lastAt = -Infinity;
   function draw(now) {
     // The point just before the two minutes stays, so the line enters from the edge.
     while (samples.length > 1 && now - samples[1].at > windowMs) samples.shift();
@@ -464,7 +510,16 @@ function hostPanel(root) {
     setText(fault, current.mcpFailed && current.mcpFailure || "");
     fault.hidden = !fault.textContent;
     const own = top.version && "Marshal " + top.version;
-    setText(about, current.updateAvailable ? "Marshal " + current.updateAvailable.replace(/^v/, "") + " is available." + (own ? " You have " + top.version + "." : "") + " A new version is installed from the terminal." : own ? own + "." : "");
+    setText(about, current.updateAvailable ? "Marshal " + current.updateAvailable.replace(/^v/, "") + " is available." + (own ? " You have " + top.version + "." : "") : own ? own + "." : "");
+    // The offer holds the release it was made for; its button goes with it.
+    offer = act && current.updateAvailable && offers.find(c => c.op === "team/update.install" && c.token);
+    if (!offer) {
+      install?.remove();
+      install = null;
+    } else {
+      if (!install) news.append(install = press("", button => act(offer, button), "cv-act first"));
+      setText(install, "Install " + (offer.values?.[0] || current.updateAvailable).replace(/^v/, ""));
+    }
     const jobs = [known(top.workers) && top.workers + (top.workers === 1 ? " worker" : " workers") + " building",
       known(top.reviewing) && top.reviewing > 0 && top.reviewing + " reviewing"].filter(Boolean).join(", ");
     setText(work, jobs && jobs + ".");
@@ -483,6 +538,10 @@ function hostPanel(root) {
     update(frame, now) {
       const at = Date.parse(frame.now);
       top = frame.top || {};
+      offers = frame.settingsActions?.capabilities || [];
+      // What the server watched before this view was open comes first.
+      const first = samples.length ? samples[0].at : at;
+      samples = (frame.system?.history || []).map(s => ({...s, at: Date.parse(s.at)})).filter(s => s.at < first).concat(samples);
       if (at < lastAt) {
         // Frame timestamps have second precision. Retain a newer event's
         // gauges but still accept guard and disk flags from the frame.
@@ -503,9 +562,9 @@ function hostPanel(root) {
   };
 }
 
-export function renderHealth(slot, {view, frame, now = Date.now(), act, refreshLimits}) {
+export function renderHealth(slot, {view, frame, now = Date.now(), act, answered, refreshLimits}) {
   const root = node("div", "cv ch-view");
-  const panel = view === "host" ? hostPanel(root) : limitsPanel(root, act, refreshLimits);
+  const panel = view === "host" ? hostPanel(root, act) : limitsPanel(root, act, refreshLimits, answered);
   let closed = false;
   slot.replaceChildren(root);
   panel.update(frame, now);

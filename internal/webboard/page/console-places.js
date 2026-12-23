@@ -32,6 +32,14 @@ export function drawing(viewBox, paths, cls) {
   return svg;
 }
 
+// The address of one thing, to keep or to send: never the secret of a link.
+export function copyLink(section, id, name) {
+  return press("Copy link", b => {
+    const say = text => { b.textContent = text; setTimeout(() => { b.textContent = "Copy link"; }, 1600); };
+    return navigator.clipboard.writeText(location.origin + "/#console/" + section + "/" + encodeURIComponent(id)).then(() => say("Copied"), () => say("Not copied"));
+  }, "pl-link", {"aria-label": "Copy link to " + name});
+}
+
 export const plural = (n, one, many = one + "s") => n + " " + (n === 1 ? one : many);
 export const capital = text => text ? text[0].toUpperCase() + text.slice(1) : "";
 
