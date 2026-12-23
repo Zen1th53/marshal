@@ -38,7 +38,7 @@ func (s *Store) saveMarshalState(ctx context.Context, projectID, runID string, r
 		if event == nil || event.TaskID == "" || attempt < 1 {
 			return fmt.Errorf("%w: invalid review identity", model.ErrInvalid)
 		}
-		if _, err = marshalInsert(ctx, tx, "marshal_reviews", []string{"run_id", "task_id", "attempt"}, []any{runID, event.TaskID, attempt}, *review); err != nil {
+		if _, err = marshalInsert(ctx, tx, "marshal_reviews", []string{"run_id", "task_id", "attempt"}, []any{runID, event.TaskID, attempt}, storedReview{*review, review.Model}); err != nil {
 			return err
 		}
 	}

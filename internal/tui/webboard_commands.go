@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -89,7 +90,12 @@ func (w *Workspace) webWorkCapabilities(ctx context.Context) []webboard.SettingC
 		}
 		for _, task := range record.Value.Tasks {
 			if task.PlanTaskID == v.TaskID {
-				caps = append(caps, webboard.SettingCapability{Op: "task/approve-task", Target: webboard.Target{Kind: "task", ID: task.PlanTaskID}, Revision: record.Revision, RunID: runID, AttemptID: app.TaskCommandDigest(task), ApprovalID: v.ApprovalID})
+				for _, op := range []string{"task/approve-task", "task/deny-task"} {
+					if op == "task/deny-task" && v.DecisionDigest == "" {
+						continue // nothing to bind a refusal to
+					}
+					caps = append(caps, webboard.SettingCapability{Op: op, Target: webboard.Target{Kind: "task", ID: task.PlanTaskID}, Revision: record.Revision, RunID: runID, AttemptID: app.TaskCommandDigest(task), ApprovalID: v.ApprovalID})
+				}
 			}
 		}
 	}
@@ -188,8 +194,8 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 		if strings.HasPrefix(i.Op, "lane/") {
 			return w.webLaneCommand(i, payload, service, a)
 		}
-		if i.Op == "task/approve-task" {
-			return w.webApproveTask(i, payload, service)
+		if i.Op == "task/approve-task" || i.Op == "task/deny-task" {
+			return w.webDecideTask(i, payload, service)
 		}
 		if webComposerOp(i.Op) {
 			var refusal webboard.Result
@@ -284,11 +290,20 @@ func (w *Workspace) reconcileWebWork(ctx context.Context) {
 		if !webWorkOp(i.Op) {
 			continue
 		}
-		if i.Op == "task/approve-task" {
+		if i.Op == "task/approve-task" || i.Op == "task/deny-task" {
 			approval, readErr := w.runtime.Execution().Engine().ApprovalManager().GetApproval(i.RequestBinding)
 			key := fmt.Sprintf("%x", sha256.Sum256([]byte(i.RequestID)))
-			if readErr == nil && approval.TaskID == i.Key && approval.DecisionCommandKey == key && (approval.Status == "APPROVED" || approval.Status == "CONSUMED") {
-				_ = w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: i.Revision, Effects: []string{"task-approval"}, Result: "The bound task approval was committed."})
+			if readErr == nil && approval.TaskID == i.Key && approval.DecisionCommandKey == key {
+				text := ""
+				switch {
+				case i.Op == "task/deny-task" && approval.Status == execution.ApprovalDenied:
+					text = "The bound task approval was declined."
+				case i.Op == "task/approve-task" && (approval.Status == execution.ApprovalApproved || approval.Status == execution.ApprovalConsumed):
+					text = "The bound task approval was committed."
+				default:
+					continue
+				}
+				_ = w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: i.Revision, Effects: []string{"task-approval"}, Result: text})
 			}
 			continue
 		}
@@ -320,8 +335,9 @@ func (w *Workspace) reconcileWebWork(ctx context.Context) {
 	}
 }
 
-// webApproveTask uses the same approval writer as the explicit terminal action.
-func (w *Workspace) webApproveTask(i store.WebIntent, p webboard.SettingPayload, service *app.MarshalService) webboard.Result {
+// webDecideTask approves or declines with the approval writer of the terminal. A
+// refusal is bound to the exact request, as on the terminal's own card.
+func (w *Workspace) webDecideTask(i store.WebIntent, p webboard.SettingPayload, service *app.MarshalService) webboard.Result {
 	run, err := service.Snapshot(context.Background(), i.RunID)
 	if err != nil {
 		return refusedErr(err)
@@ -337,10 +353,14 @@ func (w *Workspace) webApproveTask(i store.WebIntent, p webboard.SettingPayload,
 	}
 	views, _, err := w.runtime.ApprovalProjection(context.Background(), i.RunID, run, false)
 	bound := false
+	var card *taskApprovalCard
 	if err == nil {
 		for _, v := range views {
 			if v.TaskID == i.Key && v.ApprovalID == p.ApprovalID && v.Status == "REQUESTED" {
 				bound = true
+				if i.Op == "task/deny-task" {
+					card = &taskApprovalCard{id: v.ApprovalID, run: i.RunID, task: v.TaskID, attempt: i.AttemptID, digest: v.DecisionDigest}
+				}
 			}
 		}
 	}
@@ -350,7 +370,7 @@ func (w *Workspace) webApproveTask(i store.WebIntent, p webboard.SettingPayload,
 	if err = w.store.StartWebRequest(context.Background(), i, p.ApprovalID); err != nil {
 		return refused("The approval journal could not be recorded.")
 	}
-	text, err := w.approveProcess05Task(context.Background(), p.ApprovalID, i.RequestID, true)
+	text, err := w.decideProcess05Task(context.Background(), p.ApprovalID, i.RequestID, true, card == nil, card)
 	status := "applied"
 	result := webboard.Result{Status: "done", Text: text}
 	if err != nil {

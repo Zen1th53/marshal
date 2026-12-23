@@ -382,6 +382,10 @@ func (s *Server) serveAct(w http.ResponseWriter, q *http.Request) {
 		s.refuseAction(w, q, http.StatusBadRequest, "Invalid Console request.")
 		return
 	}
+	if req.Action == ackProjectNotice {
+		s.serveProjectNotice(w, q, req)
+		return
+	}
 	if req.Action == refreshLimitsAction {
 		s.serveLimitsRefresh(w, q, req)
 		return

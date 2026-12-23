@@ -89,6 +89,7 @@ type Server struct {
 	conversation   atomic.Pointer[ConversationControl]
 	provider       atomic.Pointer[ProviderControl]
 	limitsRefresh  limitsRefreshPointer
+	projectNotice  atomic.Pointer[func(context.Context, string) error]
 	// report builds the Settings view's problem report; reportBusy lets
 	// one build run at a time.
 	report     reportPointer

@@ -110,7 +110,7 @@ type threadTurnMask struct {
 func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[string][]int, overflow, uncertain bool) *threadTurnMask {
 	m := &threadTurnMask{threadKnown: k, failed: overflow}
 	// Grown in place below: the groups point into it.
-	m.fields = make([]threadFieldMask, len(blocks)+1, 2*len(blocks)+1)
+	m.fields = make([]threadFieldMask, len(blocks)+1, 2*len(blocks)+2)
 	fields := m.fields[:len(blocks)]
 	prompt := &m.fields[len(blocks)]
 	prompt.dst = &t.Prompt
@@ -131,6 +131,10 @@ func (k *threadKnown) prepare(t *turnReplay, blocks []ThreadBlock, messages map[
 			m.fields = append(m.fields, threadFieldMask{dst: &blocks[i].Detail})
 			m.groups = append(m.groups, []*threadFieldMask{&m.fields[len(m.fields)-1]})
 		}
+	}
+	if t.Failure != "" {
+		m.fields = append(m.fields, threadFieldMask{dst: &t.Failure})
+		m.groups = append(m.groups, []*threadFieldMask{&m.fields[len(m.fields)-1]})
 	}
 	if len(reply) > 0 {
 		m.addReply(reply)

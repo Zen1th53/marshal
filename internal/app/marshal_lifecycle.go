@@ -1789,7 +1789,7 @@ func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID 
 		if err = checkCrossReviewFreshSession(crossReview, crossReviewerProvider, h, crossReviewData); err != nil {
 			return "", err
 		}
-		proposal.Independent = &marshal.IndependentReview{ArchitectureVerdict: crossReview.ArchitectureVerdict, ArchitectureMismatches: crossReview.ArchitectureMismatches, Verdict: crossReview.Verdict, Blockers: crossReview.Blockers, Notes: crossReview.Notes, BrokenCheck: crossReview.BrokenCheck, Reviewer: crossReview.Reviewer, Provider: crossReviewerProvider, Reasons: crossReview.Reasons, EvidenceRefs: crossReview.EvidenceRefs, SessionID: crossReview.SessionID, FreshSession: crossReview.FreshSession}
+		proposal.Independent = &marshal.IndependentReview{ArchitectureVerdict: crossReview.ArchitectureVerdict, ArchitectureMismatches: crossReview.ArchitectureMismatches, Verdict: crossReview.Verdict, Blockers: crossReview.Blockers, Notes: crossReview.Notes, BrokenCheck: crossReview.BrokenCheck, Reviewer: crossReview.Reviewer, Provider: crossReviewerProvider, Model: crossReview.Model, Reasons: crossReview.Reasons, EvidenceRefs: crossReview.EvidenceRefs, SessionID: crossReview.SessionID, FreshSession: crossReview.FreshSession}
 	}
 	ctx = context.WithValue(ctx, reviewChargeProviderKey{}, reviewer)
 	result := proposal.Verdict

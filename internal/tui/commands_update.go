@@ -2,6 +2,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"time"
 
@@ -81,8 +82,28 @@ func (h *CommandHandler) handleUpdate(ctx context.Context, args []string) (strin
 }
 
 func (h *CommandHandler) installUpdate(ctx context.Context, checker *update.Checker, current string, release update.Release) string {
-	if err := update.ValidateInstall(current, release, store.LatestSchemaVersion); err != nil {
+	path, err := h.ws.replaceBinary(ctx, checker, current, release)
+	switch {
+	case errors.Is(err, errUpdateRefused):
 		return err.Error()
+	case err != nil:
+		return fmt.Sprintf("Update failed: %v\nThe binary in place was not changed; you are still running %s.", err, current)
+	}
+	return fmt.Sprintf("MARSHAL %s installed to %s.\nThis session keeps running %s: exit and start MARSHAL again to use it.",
+		release.Tag, path, current)
+}
+
+// errUpdateRefused marks a release that must not replace this build.
+var errUpdateRefused = errors.New("update refused")
+
+type updateRefusal struct{ error }
+
+func (updateRefusal) Is(target error) bool { return target == errUpdateRefused }
+
+// replaceBinary puts a release in place of this binary and returns its path.
+func (w *Workspace) replaceBinary(ctx context.Context, checker *update.Checker, current string, release update.Release) (string, error) {
+	if err := update.ValidateInstall(current, release, store.LatestSchemaVersion); err != nil {
+		return "", updateRefusal{err}
 	}
 
 	// The download is given its own, longer window: a release archive is not a
@@ -91,11 +112,49 @@ func (h *CommandHandler) installUpdate(ctx context.Context, checker *update.Chec
 	defer cancelInstall()
 	path, err := checker.Install(installCtx, release)
 	if err != nil {
-		return fmt.Sprintf("Update failed: %v\nThe binary in place was not changed; you are still running %s.", err, current)
+		return "", err
 	}
-	h.ws.setUpdateAvailable("")
-	return fmt.Sprintf("MARSHAL %s installed to %s.\nThis session keeps running %s: exit and start MARSHAL again to use it.",
-		release.Tag, path, current)
+	w.setUpdateAvailable("")
+	return path, nil
+}
+
+// webUpdateOffered is the release that the Web Board offers to install, "" when
+// there is none or this build does not replace itself.
+func (w *Workspace) webUpdateOffered() string {
+	if update.PrivateEdition() || !update.IsRelease(w.buildVersion()) {
+		return ""
+	}
+	w.mu.RLock()
+	defer w.mu.RUnlock()
+	return w.state.UpdateAvailable
+}
+
+// webInstallUpdate installs the release that the owner saw on the button, and no
+// other one: binding names it.
+func (w *Workspace) webInstallUpdate(ctx context.Context, binding string) (string, error) {
+	current, tag := w.buildVersion(), w.webUpdateOffered()
+	if tag == "" || binding != teamDigest("update", current, tag) {
+		return "", errors.New("the release on offer changed. Look at it and press again")
+	}
+	checker := newUpdateChecker()
+	look, cancel := context.WithTimeout(ctx, updateCheckTimeout)
+	defer cancel()
+	release, newer, err := checker.Available(look, current)
+	if err != nil {
+		return "", fmt.Errorf("the release could not be looked up, so nothing was installed: %w", err)
+	}
+	if !newer || release.Tag != tag {
+		offer := ""
+		if newer {
+			offer = release.Tag
+		}
+		w.setUpdateAvailable(offer)
+		return "", errors.New("the release on offer changed, so nothing was installed. Look at it and press again")
+	}
+	if _, err := w.replaceBinary(ctx, checker, current, release); err != nil {
+		return "", fmt.Errorf("%s was not installed, and Marshal %s is unchanged: %w", tag, current, err)
+	}
+	return "Marshal " + tag + " is installed. This session goes on with " + current + "; the new version runs after you close Marshal and start it again.", nil
 }
 
 // checkForUpdateInBackground looks the release feed up once, off the input

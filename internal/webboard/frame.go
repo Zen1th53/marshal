@@ -50,18 +50,22 @@ type Frame struct {
 	CommandWaits           []string `json:"commandWaits,omitempty"`
 	CommandFailure         string   `json:"commandFailure,omitempty"`
 	CommandFailureSequence uint64   `json:"commandFailureSequence,omitempty"`
-	CurrentRunID           string   `json:"currentRunId,omitempty"`
-	LastRun                bool     `json:"lastRun"`
-	V                      int      `json:"v"`
-	Screen                 string   `json:"screen"`
-	Now                    string   `json:"now"`
-	Top                    TopBar   `json:"top"`
-	NowLine                NowLine  `json:"nowLine"`
-	Marshal                Marshal  `json:"marshal"`
-	Plan                   Plan     `json:"plan"`
-	Lanes                  Lanes    `json:"lanes"`
-	Tasks                  []Task   `json:"tasks"`
-	Workers                []Worker `json:"workers"`
+	// ProjectNotice is a sentence about the project that the owner has not
+	// seen on a page yet, such as the move out of Auto. The page confirms it
+	// with ackProjectNotice, and it is not sent again.
+	ProjectNotice *Notice  `json:"projectNotice,omitempty"`
+	CurrentRunID  string   `json:"currentRunId,omitempty"`
+	LastRun       bool     `json:"lastRun"`
+	V             int      `json:"v"`
+	Screen        string   `json:"screen"`
+	Now           string   `json:"now"`
+	Top           TopBar   `json:"top"`
+	NowLine       NowLine  `json:"nowLine"`
+	Marshal       Marshal  `json:"marshal"`
+	Plan          Plan     `json:"plan"`
+	Lanes         Lanes    `json:"lanes"`
+	Tasks         []Task   `json:"tasks"`
+	Workers       []Worker `json:"workers"`
 	// Waiting is why the run does not move, null while it moves; Approvals
 	// is every approval awaiting an answer or just expired. Both added in
 	// version 1 without a version change.
@@ -590,6 +594,32 @@ type System struct {
 	UpdateAvailable string `json:"updateAvailable"`
 	MCPFailed       bool   `json:"mcpFailed"`
 	MCPFailure      string `json:"mcpFailure,omitempty"`
+	// History is the gauges of the last two minutes, the oldest first, so
+	// that a page has a line as soon as it opens. The page goes on from it
+	// with the vitals events.
+	History []Gauge `json:"history,omitempty"`
+}
+
+// Gauge is one earlier reading of the host gauges; -1 is unknown.
+type Gauge struct {
+	At     time.Time `json:"at"`
+	CPUPct int       `json:"cpuPct"`
+	MemPct int       `json:"memPct"`
+	TempC  int       `json:"tempC"`
+}
+
+func gauges(in []vm.Gauge) []Gauge {
+	out := make([]Gauge, 0, len(in))
+	for _, g := range in {
+		out = append(out, Gauge{At: g.At, CPUPct: g.CPUPct, MemPct: g.MemPct, TempC: g.TempC})
+	}
+	return out
+}
+
+// Notice is a sentence that the owner is told once.
+type Notice struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
 }
 
 type TopBar struct {
@@ -1277,11 +1307,15 @@ func FromBoard(b vm.Board) Frame {
 		System: System{CPUPct: b.System.CPUPct, MemPct: b.System.MemPct, DiskPct: b.System.DiskPct, TempC: b.System.TempC,
 			Memory: spaceOf(b.System.Memory), Disk: spaceOf(b.System.Disk),
 			LowDisk: b.System.LowDisk, ThermalGuard: b.System.ThermalGuard, ThermalCap: b.System.ThermalCap, Notice: b.System.Notice,
-			UpdateAvailable: b.System.UpdateAvailable, MCPFailed: b.System.MCPFailed, MCPFailure: plain(b.System.MCPFailure, DetailChars)},
+			UpdateAvailable: b.System.UpdateAvailable, MCPFailed: b.System.MCPFailed, MCPFailure: plain(b.System.MCPFailure, DetailChars),
+			History: gauges(b.System.History)},
 		MarshalSays: marshalSays(b.MarshalSays),
 	}
 	f.CommandFailure = plain(b.CommandFailure, DetailChars)
 	f.CommandFailureSequence = b.CommandFailureSequence
+	if n := b.ProjectNotice; n.ID != "" {
+		f.ProjectNotice = &Notice{ID: n.ID, Text: plain(n.Text, DetailChars)}
+	}
 	if settingscatalog.EditionLabel == "default" && f.Top.WorkMode == string(marshal.WorkModeManual) {
 		rule := settingscatalog.MarshalModelInputRule()
 		f.MarshalModelRule = &rule
@@ -1427,7 +1461,7 @@ func changeKey(body []byte, f Frame) (key []byte, ok bool) {
 	}
 	blankSystem := f.System
 	blankSystem.CPUPct, blankSystem.MemPct, blankSystem.DiskPct, blankSystem.TempC = 0, 0, 0, 0
-	blankSystem.Memory, blankSystem.Disk = nil, nil
+	blankSystem.Memory, blankSystem.Disk, blankSystem.History = nil, nil, nil
 	parts = append(parts, [2][]byte{jsonFields("system", f.System), jsonFields("system", blankSystem)})
 
 	h := sha256.New()

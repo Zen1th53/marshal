@@ -230,6 +230,7 @@ func readSettingRows(ctx context.Context, st *store.Store, projectID, root strin
 		autoLocked = !asks
 	}
 	for i := range rows {
+		rows[i].Empty = rows[i].Value == "" && rows[i].Effective == ""
 		if rows[i].Key != "work-mode" {
 			continue
 		}

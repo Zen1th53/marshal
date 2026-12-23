@@ -450,7 +450,10 @@ type Row struct {
 	OwnerOnly    bool   `json:"ownerOnly,omitempty"`
 	// Pick is the value Marshal would choose and PickReason why. An empty Pick
 	// means that Marshal names no value; Source then says what is known.
-	Pick       string `json:"pick,omitempty"`
+	Pick string `json:"pick,omitempty"`
+	// Empty says that the setting was read and nothing is entered. An empty
+	// Value without it was not reported.
+	Empty      bool   `json:"empty,omitempty"`
 	PickReason string `json:"pickReason,omitempty"`
 }
 

@@ -239,6 +239,7 @@ func consoleThreadMask(t vm.Thread, secrets []string) vm.Thread {
 		turn.Model = RedactContent(turn.Model, secrets)
 		turn.After = RedactContent(turn.After, secrets)
 		turn.Cut = RedactContent(turn.Cut, secrets)
+		turn.Failure = RedactContent(turn.Failure, secrets)
 		for j := range turn.Blocks {
 			turn.Blocks[j].Text = RedactContent(turn.Blocks[j].Text, secrets)
 			turn.Blocks[j].Detail = RedactContent(turn.Blocks[j].Detail, secrets)

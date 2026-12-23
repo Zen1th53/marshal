@@ -90,6 +90,9 @@ type Board struct {
 	CommandFailure       string
 	// The sequence distinguishes repeated commands with the same failure.
 	CommandFailureSequence uint64
+	// ProjectNotice waits until a page has shown it; its ID is empty when
+	// there is none. The terminal has its own.
+	ProjectNotice Notice
 
 	// MarshalSays is the Marshal chat's last turn to the owner.
 	MarshalSays MarshalSays
@@ -153,7 +156,20 @@ type System struct {
 	UpdateAvailable         string // tag of a newer release; "" none or not checked
 	MCPFailed               bool
 	MCPFailure              string
+	// History is the gauges of the last minutes, the oldest first. Only the
+	// Web Board has it.
+	History []Gauge
 }
+
+// Gauge is what the host gauges showed at one time; -1 is unknown.
+type Gauge struct {
+	At                    time.Time
+	CPUPct, MemPct, TempC int
+}
+
+// Notice is a sentence the owner is told once. ID names it when the page says
+// that it was shown.
+type Notice struct{ ID, Text string }
 
 // Finalization is the phase of a run between integration and closing.
 type Finalization string

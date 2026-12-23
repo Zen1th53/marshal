@@ -50,14 +50,17 @@ type PausedDetail struct {
 // TaskEvidence is one task's review and evidence summary. DiffSubject names
 // the diff the source can page; it never reaches the page, which gets DiffID.
 type TaskEvidence struct {
-	Task          string   `json:"task"`
-	Title         string   `json:"title"`
-	State         string   `json:"state"`
-	HandInAttempt int      `json:"handInAttempt,omitempty"` // Retained evidence number, independent of manual attempts.
-	StartEffort   string   `json:"startEffort,omitempty"`
-	RetainedPath  string   `json:"retainedPath,omitempty"`
-	Verdict       string   `json:"verdict,omitempty"`
-	Reviewer      string   `json:"reviewer,omitempty"`
+	Task          string `json:"task"`
+	Title         string `json:"title"`
+	State         string `json:"state"`
+	HandInAttempt int    `json:"handInAttempt,omitempty"` // Retained evidence number, independent of manual attempts.
+	StartEffort   string `json:"startEffort,omitempty"`
+	RetainedPath  string `json:"retainedPath,omitempty"`
+	Verdict       string `json:"verdict,omitempty"`
+	Reviewer      string `json:"reviewer,omitempty"`
+	// ReviewerModel is the model Marshal started the review on; absent when the
+	// provider chose it. Marshal starts a review without a thinking level.
+	ReviewerModel string   `json:"reviewerModel,omitempty"`
 	Reasons       []string `json:"reasons,omitempty"`
 	// Returned is why the task was last sent back. Earlier are the reviews of
 	// the hand-ins before this one, the newest first.
@@ -84,10 +87,11 @@ type TaskEvidence struct {
 
 // EarlierReview is the review of an attempt whose hand-in was replaced.
 type EarlierReview struct {
-	Attempt  int      `json:"attempt"`
-	Verdict  string   `json:"verdict"`
-	Reviewer string   `json:"reviewer,omitempty"`
-	Reasons  []string `json:"reasons,omitempty"`
+	Attempt       int      `json:"attempt"`
+	Verdict       string   `json:"verdict"`
+	Reviewer      string   `json:"reviewer,omitempty"`
+	ReviewerModel string   `json:"reviewerModel,omitempty"`
+	Reasons       []string `json:"reasons,omitempty"`
 }
 
 // RunDetails is what the source knows of the run now. Scope names the run
@@ -344,14 +348,14 @@ func (s *Server) serveDetails(w http.ResponseWriter, q *http.Request) {
 		}
 		t.StartEffort = plain(t.StartEffort, 80)
 		t.RetainedPath = plain(t.RetainedPath, DetailChars)
-		t.Verdict, t.Reviewer = plain(t.Verdict, 80), plain(t.Reviewer, 120)
+		t.Verdict, t.Reviewer, t.ReviewerModel = plain(t.Verdict, 80), plain(t.Reviewer, 120), plain(t.ReviewerModel, 120)
 		t.Reasons, t.Checks, t.Scope = plainAll(t.Reasons), plainAll(t.Checks), plainAll(t.Scope)
 		t.Changed, t.Limits = plainAll(t.Changed), plainAll(t.Limits)
 		t.ClaimsRefusal = plain(t.ClaimsRefusal, DetailChars)
 		t.Returned = plain(t.Returned, DetailChars)
 		t.Earlier = slices.Clone(t.Earlier)
 		for i, e := range t.Earlier {
-			t.Earlier[i] = EarlierReview{Attempt: e.Attempt, Verdict: plain(e.Verdict, 80), Reviewer: plain(e.Reviewer, 120), Reasons: plainAll(e.Reasons)}
+			t.Earlier[i] = EarlierReview{Attempt: e.Attempt, Verdict: plain(e.Verdict, 80), Reviewer: plain(e.Reviewer, 120), ReviewerModel: plain(e.ReviewerModel, 120), Reasons: plainAll(e.Reasons)}
 		}
 		t.Base, t.Result = plain(t.Base, 80), plain(t.Result, 80)
 		t.DurationMs, t.OutputTokens, t.ModelMs = exact(t.DurationMs, 1), exact(t.OutputTokens, 1), exact(t.ModelMs, 1)

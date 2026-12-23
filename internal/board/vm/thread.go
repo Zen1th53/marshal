@@ -125,6 +125,9 @@ type ThreadTurn struct {
 	TurnFigures
 	// Cut is CutOffWords for an interrupted turn, or empty.
 	Cut string `json:",omitempty"`
+	// Failure is why a failed turn failed, in the provider's words and one
+	// line, or empty when the journal has none.
+	Failure string `json:",omitempty"`
 	// After is the line between this turn and the next one, where another
 	// provider went on with the conversation, or empty.
 	After string `json:",omitempty"`
@@ -366,6 +369,9 @@ replay:
 		t.Model = out.display(t.Model, "")
 		if t.After != "" {
 			t.After = out.display(t.After, "")
+		}
+		if t.Failure != "" {
+			t.Failure = out.display(t.Failure, "")
 		}
 		for i := range blocks {
 			if blocks[i].Detail != "" {
@@ -1464,6 +1470,7 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		t.figures(r)
 		if e.IsError {
 			t.finish(ThreadFailed)
+			t.Failure = r.Detail
 		} else {
 			t.finish(ThreadComplete)
 		}

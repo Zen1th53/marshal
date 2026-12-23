@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -56,4 +57,28 @@ func (w *Workspace) sayAutoLocked(ctx context.Context) {
 	w.RecordActivity(note)
 	w.setOutput(note, false)
 	w.requestRepaint()
+}
+
+// keepAutoLockNotice has the Web Board show the same notice until a page says
+// that it did.
+func (w *Workspace) keepAutoLockNotice(ctx context.Context) {
+	id, text := w.runtime.WaitingAutoLockNotice(ctx)
+	w.launch.mu.Lock()
+	w.launch.notice = vm.Notice{ID: id, Text: text}
+	w.launch.mu.Unlock()
+}
+
+// webNoticeShown ends the notice id for the Web Board. One that is not waiting
+// is ended already.
+func (w *Workspace) webNoticeShown(ctx context.Context, id string) error {
+	w.launch.mu.Lock()
+	defer w.launch.mu.Unlock()
+	if w.launch.notice.ID != id {
+		return nil
+	}
+	if err := w.runtime.AutoLockNoticeShown(ctx, id); err != nil {
+		return err
+	}
+	w.launch.notice = vm.Notice{}
+	return nil
 }

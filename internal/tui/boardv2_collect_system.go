@@ -2,6 +2,8 @@ package tui
 
 import (
 	"math"
+	"slices"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
@@ -42,6 +44,46 @@ func (w *Workspace) collectV2System(b *vm.Board) {
 	s.MCPFailure = w.webSecret(w.mcpFailure())
 	s.MCPFailed = s.MCPFailure != ""
 	b.System = s
+}
+
+const (
+	webGaugeWindow = 2 * time.Minute
+	webGaugeEvery  = 5 * time.Second
+)
+
+// webGauges fills b.System.History from the watcher's ring, and says a failure
+// of Marshal's tools in the page's words.
+func (w *Workspace) webGauges(b *vm.Board) {
+	b.System.MCPFailure = webToolsWords(b.System.MCPFailure)
+	b.System.History = nil
+	if h := w.hostWatch.Load(); h != nil {
+		b.System.History = gaugeHistory(h.snapshot())
+	}
+}
+
+// gaugeHistory reads samples of the last webGaugeWindow, webGaugeEvery apart
+// and ending with the newest, as the Board reads the newest one.
+func gaugeHistory(snap hostSnapshot) []vm.Gauge {
+	var out []vm.Gauge
+	var newest, next time.Time
+	for end := len(snap.Samples); end > 0; end-- {
+		at := snap.Samples[end-1].At
+		if newest.IsZero() {
+			newest = at
+		} else if at.After(next) {
+			continue
+		}
+		if newest.Sub(at) > webGaugeWindow {
+			break
+		}
+		next = at.Add(-webGaugeEvery)
+		one := snap
+		one.Samples = snap.Samples[:end]
+		s := consoleHostReading(one)
+		out = append(out, vm.Gauge{At: at.UTC(), CPUPct: s.CPUPct, MemPct: s.MemPct, TempC: s.TempC})
+	}
+	slices.Reverse(out)
+	return out
 }
 
 // diskPeriod says whether the disk is nearly full, for the question about old

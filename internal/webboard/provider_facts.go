@@ -34,6 +34,12 @@ type ProviderControl struct {
 	// Send gives a message to the host, with pictures or longer than SayMax,
 	// once for each request.
 	Send func(ctx context.Context, conversation, request, text string, pictures []control.Ref) error
+	// Switch makes another engine the Marshal and chooses one of its models. The
+	// same request ID has one effect and can be asked about again, also when the
+	// Board shows the new engine's conversation by then; shown says whether it
+	// still shows the one that was asked from. handled is false for a new request
+	// that is not a change of the engine.
+	Switch func(ctx context.Context, conversation, request, provider, model string, shown bool) (reply ProviderReply, handled bool, err error)
 	// Here is what Marshal itself knows and the provider does not say.
 	Here func(ctx context.Context) ProviderPlace
 }
@@ -69,6 +75,8 @@ type providerRequest struct {
 	Text         string        `json:"text"`
 	Turn         control.Ref   `json:"turn"`
 	Pictures     []control.Ref `json:"pictures"`
+	// Provider is the engine of a chosen model, empty for the one that answers.
+	Provider string `json:"provider"`
 }
 
 // ProviderReply answers both paths. Status is done, pending (ask again with the
@@ -127,8 +135,17 @@ func (s *Server) serveProvider(w http.ResponseWriter, q *http.Request) {
 		return
 	}
 	src, ok := s.conversationShown()
-	if !ok || req.Conversation == "" || src.Conversation != req.Conversation {
-		refuse(w, http.StatusConflict, "The Board shows another conversation now.")
+	shown := ok && req.Conversation != "" && src.Conversation == req.Conversation
+	// A change of the engine ends this conversation, so the page may still ask
+	// about it when the Board shows the next one.
+	engine := req.Provider != "" && req.Action == "model" && host.Switch != nil
+	if req.Provider != "" && (!engine || !control.Ref(req.Provider).Valid() || !req.Value.Valid() || !control.Ref(req.Request).Valid()) {
+		refuse(w, http.StatusBadRequest, "Only a model can be chosen for another engine.")
+		return
+	}
+	const other = "The Board shows another conversation now."
+	if !shown && (!engine || req.Conversation == "") {
+		refuse(w, http.StatusConflict, other)
 		return
 	}
 	if s.sink == nil && req.Action != "here" {
@@ -149,7 +166,15 @@ func (s *Server) serveProvider(w http.ResponseWriter, q *http.Request) {
 		if picture {
 			out.reply, out.err = putPicture(ctx, host, src, req.Request, put)
 		} else {
-			out.reply, out.err = providerAction(ctx, host, src, req)
+			handled := false
+			if engine {
+				out.reply, handled, out.err = host.Switch(ctx, req.Conversation, req.Request, req.Provider, string(req.Value), shown)
+			}
+			if !handled && !shown {
+				out.err = fmt.Errorf("%w: %s", model.ErrConflict, other)
+			} else if !handled {
+				out.reply, out.err = providerAction(ctx, host, src, req)
+			}
 		}
 		done <- out
 	}()

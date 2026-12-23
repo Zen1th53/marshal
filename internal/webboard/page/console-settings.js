@@ -125,7 +125,7 @@ const words = {
   "worker-test-command": ["Checks before hand-in", "The command a worker runs before it hands in a Manual task."],
   "worker-allow-commands": ["Allowed without asking", "Commands a Claude or Antigravity worker may run by itself."],
   "work-mode": ["Mode for a new goal", "In Manual the Marshal waits for you at each step."],
-  [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine starts with the next conversation."],
+  [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine takes over at once, or when the running step ends."],
   "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
   "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
   "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],

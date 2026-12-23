@@ -328,6 +328,11 @@ func (w *Workspace) webBoardFrame() vm.Board {
 			b.Inbox.Inspecting, b.Inbox.Selected = true, ""
 		}
 	}
+	w.launch.mu.Lock()
+	b.ProjectNotice = w.launch.notice
+	w.launch.mu.Unlock()
+	w.webGauges(&b)
+	w.webEngineRows(&b)
 	failure := w.boardCommandFailure()
 	b.CommandFailure, b.CommandFailureSequence = failure.text, failure.sequence
 	if snap := w.archSnapshotNow(); snap.Loaded && snap.Status.Exists {
@@ -436,6 +441,7 @@ func (w *Workspace) webBoardServer() (*webboard.Server, error) {
 	// The Team page asks for an explicit limits read when it opens and on
 	// Refresh limits; the polling service runs it off this request.
 	srv.ConfigureLimitsRefresh(w.polling.RefreshLimits)
+	srv.ConfigureProjectNotice(w.webNoticeShown)
 	srv.ConfigureArchitecture(func(ctx context.Context) (architectureworkspace.Snapshot, error) {
 		var observations []architectureworkspace.Finding
 		service, runID, run := w.webDetailRun(ctx)
@@ -668,6 +674,7 @@ func (w *Workspace) webDisplaySource(settingsRev *atomic.Uint64) func(uint64) vm
 	var collected time.Time
 	return func(frameRev uint64) vm.Board {
 		now := boardNow()
+		w.refreshWebEngines(now)
 		rev := w.boardRevision.Load()
 		w.mu.RLock()
 		st := w.store
@@ -687,6 +694,7 @@ func (w *Workspace) webDisplaySource(settingsRev *atomic.Uint64) func(uint64) vm
 		}
 		b.Now, b.Top.Clock = now, now
 		w.collectV2System(&b)
+		w.webGauges(&b)
 		b.Web = w.webState()
 		return b
 	}

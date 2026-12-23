@@ -78,7 +78,10 @@ func TestWebOpMatrixUsesExistingAuthorityAndPayload(t *testing.T) {
 			}
 		})
 	}
-	t.Run("approval writer", testWebTaskApprovalWriter)
+	for op, want := range map[string]execution.ApprovalStatus{"task/approve-task": execution.ApprovalApproved, "task/deny-task": execution.ApprovalDenied} {
+		t.Run(op, func(t *testing.T) { testWebTaskApprovalWriter(t, op, want, false) })
+		t.Run(op+" without its receipt", func(t *testing.T) { testWebTaskApprovalWriter(t, op, want, true) })
+	}
 	t.Run("retry receipt and replay", func(t *testing.T) {
 		w, _ := receiptTestWorkspace(t, "browser-retry")
 		service, _ := seedMarshalRunForReceiptTest(t, w, "work", marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{{PlanTaskID: "one", Worker: "codex", State: marshal.Returned}, {PlanTaskID: "sibling", Worker: "claude", State: marshal.Dispatched}}})
@@ -97,7 +100,8 @@ func TestWebOpMatrixUsesExistingAuthorityAndPayload(t *testing.T) {
 	})
 }
 
-func testWebTaskApprovalWriter(t *testing.T) {
+// Both answers reach the one approval writer, are journaled and are spent.
+func testWebTaskApprovalWriter(t *testing.T, op string, want execution.ApprovalStatus, lost bool) {
 	w, rt := receiptTestWorkspace(t, "browser-approval")
 	service, _ := seedMarshalRunForReceiptTest(t, w, "work", marshal.Run{State: marshal.Dispatching, BaseCommit: "base", Tasks: []marshal.Task{{PlanTaskID: "one", Worker: "codex", Mode: marshal.Governed, State: marshal.Dispatched}}})
 	run, _ := service.Snapshot(t.Context(), "work")
@@ -114,16 +118,33 @@ func testWebTaskApprovalWriter(t *testing.T) {
 	if err = rt.RecordApprovalOpened(t.Context(), "work", *approval); err != nil {
 		t.Fatal(err)
 	}
-	cap := workTestCapability(t, w, "task/approve-task")
+	cap := workTestCapability(t, w, op)
 	if cap.ApprovalID != approval.ApprovalID {
 		t.Fatal("unbound approval")
 	}
 	a := workTestAction(t, w, cap, webboard.SettingPayload{ApprovalID: approval.ApprovalID})
-	if result := w.webWorkCommand(a); result.Status != "done" {
+	if lost {
+		// Marshal ended between the decision and its receipt.
+		if err := w.store.StartWebRequest(t.Context(), *a.Command, approval.ApprovalID); err != nil {
+			t.Fatal(err)
+		}
+		views, _, err := w.runtime.ApprovalProjection(t.Context(), "work", run, false)
+		if err != nil || len(views) != 1 {
+			t.Fatalf("approvals: %+v %v", views, err)
+		}
+		var card *taskApprovalCard
+		if op == "task/deny-task" {
+			card = &taskApprovalCard{id: approval.ApprovalID, run: "work", task: "one", attempt: cap.AttemptID, digest: views[0].DecisionDigest}
+		}
+		if _, err := w.decideProcess05Task(t.Context(), approval.ApprovalID, a.Command.RequestID, true, card == nil, card); err != nil {
+			t.Fatal(err)
+		}
+		w.reconcileWebWork(t.Context())
+	} else if result := w.webWorkCommand(a); result.Status != "done" {
 		t.Fatalf("approval: %+v", result)
 	}
 	after, err := manager.GetApproval(approval.ApprovalID)
-	if err != nil || after.Status != execution.ApprovalApproved || after.DecisionCommandKey == "" {
+	if err != nil || after.Status != want || after.DecisionCommandKey == "" {
 		t.Fatalf("approval writer: %+v %v", after, err)
 	}
 	receipt, err := w.store.WebReceipt(t.Context(), a.Command.ProjectID, a.Command.Owner, a.Command.RequestID, a.Command.Digest)
@@ -132,6 +153,11 @@ func testWebTaskApprovalWriter(t *testing.T) {
 	}
 	if result := w.webWorkCommand(a); result.Status != "refused" {
 		t.Fatalf("stale approval: %+v", result)
+	}
+	for _, c := range w.webWorkCapabilities(t.Context()) {
+		if c.ApprovalID != "" {
+			t.Fatalf("an answered request is still offered: %+v", c)
+		}
 	}
 }
 

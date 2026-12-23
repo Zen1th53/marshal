@@ -1005,7 +1005,8 @@ type Review struct {
 	IntegrationHead        string `json:",omitempty"`
 	ReviewedCommit         string `json:",omitempty"`
 	// Model is the model the runtime started this review on, "" when it is
-	// not known. A model's answer cannot set it, and it is not stored.
+	// not known. A model's answer cannot set it; the store keeps it beside
+	// the record.
 	Model       string `json:"-"`
 	Independent *IndependentReview
 	// SessionID and FreshSession are set by the runtime, never by a
@@ -1026,6 +1027,7 @@ type IndependentReview struct {
 	Verdict                Verdict
 	Reviewer               string
 	Provider               string
+	Model                  string `json:",omitempty"` // as Review.Model
 	Reasons                []string
 	EvidenceRefs           []string
 	// SessionID is the reviewer's own session; FreshSession records that

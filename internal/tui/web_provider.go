@@ -21,7 +21,7 @@ import (
 func (w *Workspace) webProviderControl() webboard.ProviderControl {
 	branch := w.webBranch()
 	return webboard.ProviderControl{
-		Do: w.conversationOperation, Send: w.sendWithPictures,
+		Do: w.conversationOperation, Send: w.sendWithPictures, Switch: w.webSwitchEngine,
 		Here: func(ctx context.Context) webboard.ProviderPlace {
 			w.mu.Lock()
 			names := slices.Clone(w.commandNames)

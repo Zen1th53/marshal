@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // MCP is machinery: while it works the owner never sees it. mcpFault is the
@@ -71,4 +72,53 @@ func (w *Workspace) showMCPFailure(context.Context) {
 		return
 	}
 	w.setOutput(mcpNoFailure, false)
+}
+
+// webReconnectBinding names the failure that a new connection can end now, ""
+// when there is none or the Marshal is in a step.
+func (w *Workspace) webReconnectBinding() string {
+	if w.attachedWindow() {
+		return ""
+	}
+	fault := w.mcpFault.Load()
+	if fault == nil || w.marshalEngineHeld() != "" {
+		return ""
+	}
+	m := w.marshalSession()
+	m.mu.Lock()
+	busy := m.marshalStepLocked()
+	m.mu.Unlock()
+	if busy {
+		return ""
+	}
+	return teamDigest("tools", fmt.Sprint(fault.launch), fault.text)
+}
+
+// webReconnectTools starts the Marshal's chat with a new connection to Marshal's
+// own tools. The conversation goes on. The failure stays until that worked.
+func (w *Workspace) webReconnectTools(ctx context.Context, binding string) (string, error) {
+	fault := w.mcpFault.Load()
+	if fault == nil || w.webReconnectBinding() != binding {
+		return "", errors.New("the connection changed meanwhile, or the Marshal is working. Look again")
+	}
+	if !fault.launch {
+		// This chat is open, but its connection is lost.
+		if err := w.closeChatForRestart(ctx); err != nil {
+			return "", err
+		}
+	}
+	if err := webStartChat(w, byOwner(ctx)); err != nil {
+		return "", fmt.Errorf("Marshal's tools could not be connected again: %w", err)
+	}
+	w.mcpFault.CompareAndSwap(fault, nil)
+	return "Marshal's tools are connected again, and the conversation goes on.", nil
+}
+
+// webToolsWords says a failure of Marshal's own tools without a command to type:
+// the page has buttons for what the terminal's text names.
+func webToolsWords(why string) string {
+	return strings.NewReplacer(
+		" "+chatMCPRepairInstructions, " The conversation is kept.",
+		"run `marshal report` and update Marshal", "report it, and update Marshal",
+	).Replace(why)
 }

@@ -85,7 +85,7 @@ function evidence(box, e, hooks) {
   if (e.diffId && hooks.renderDiff) hooks.renderDiff(e.diffId, node(box, "div", "ct-diff"));
   if (e.verdict || e.reasons?.length) {
     const part = node(box, "div", "ct-part ct-wide");
-    node(part, "h3", "ct-verdict", words("Review", verdicts.get(e.verdict) || e.verdict, engineName(reviewerEngine(e.reviewer))));
+    node(part, "h3", "ct-verdict", words("Review", verdicts.get(e.verdict) || e.verdict, engineName(reviewerEngine(e.reviewer)), modelName(e.reviewerModel)));
     const reasons = findings(e.reasons);
     if (reasons.length) {
       const list = node(part, "ul", "ct-findings");
@@ -96,7 +96,7 @@ function evidence(box, e, hooks) {
   for (const old of e.earlier || []) {
     const part = node(box, "div", "ct-part ct-wide");
     node(part, "h3", "ct-verdict", words("Earlier review", "attempt " + old.attempt,
-      verdicts.get(old.verdict) || old.verdict, engineName(reviewerEngine(old.reviewer))));
+      verdicts.get(old.verdict) || old.verdict, engineName(reviewerEngine(old.reviewer)), modelName(old.reviewerModel)));
     const list = node(part, "ul", "ct-findings");
     for (const line of findings(old.reasons)) node(list, "li", "", line);
   }
@@ -556,7 +556,8 @@ export function createConsoleTasks(root, view, hooks = {}) {
       const old = e.earlier?.[0], verdict = e.verdict || "", provider = reviewerEngine(e.reviewer || old?.reviewer);
       return {index: 1, mark: verdictMarks[verdict] || "wait", result: verdicts.get(verdict) || verdict || "Earlier review",
         why: findings(e.reasons)[0] || old?.reasons?.[0] || "", provider,
-        who: words(engineName(provider), !verdict && old && "attempt " + old.attempt, e.earlier?.length && verdict && plural(e.earlier.length, "earlier review"))};
+        model: verdict ? e.reviewerModel : old?.reviewerModel,
+        who: words(engineName(provider), modelName(verdict ? e.reviewerModel : old?.reviewerModel), !verdict && old && "attempt " + old.attempt, e.earlier?.length && verdict && plural(e.earlier.length, "earlier review"))};
     }
     const built = t && (["merged", "review", "accepted"].includes(t.state) || ["built", "accepted"].includes(t.note));
     if (!read || !built) return null;

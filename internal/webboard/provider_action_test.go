@@ -165,3 +165,42 @@ func TestConversationNamesItsConnection(t *testing.T) {
 		t.Errorf("%+v", c)
 	}
 }
+
+// A model of another engine goes to the engine change, also when the Board shows
+// the next conversation by then. A new request from an old page is refused, and
+// nothing else can name an engine.
+func TestProviderActionOfAnotherEngine(t *testing.T) {
+	shown := "chat-1"
+	var done []string
+	s, _, _ := startActing(t, vm.Board{})
+	s.ConfigureThread(func() (ThreadSource, bool) { return ThreadSource{Session: shown, Conversation: shown}, true })
+	s.ConfigureProvider(ProviderControl{
+		Do: func(_ context.Context, _, _ string, op control.SessionOperation) (control.SessionReply, error) {
+			done = append(done, string(op.(control.ChooseModel).Model))
+			return control.SessionReply{State: control.Completed, Facts: &control.SessionFacts{}}, nil
+		},
+		Switch: func(_ context.Context, conversation, request, provider, model string, here bool) (ProviderReply, bool, error) {
+			if conversation != "chat-1" || provider == "claude" || request != "request-1" && !here {
+				return ProviderReply{}, false, nil
+			}
+			shown = "chat-2"
+			return ProviderReply{Status: "done", Current: provider + " " + model}, true, nil
+		},
+	})
+	pick := map[string]any{"action": "model", "value": "large", "provider": "codex"}
+	for range 2 {
+		if code, reply := providerPost(t.Context(), s, pick); code != http.StatusOK || reply.Current != "codex large" {
+			t.Fatalf("another engine: %d %+v", code, reply)
+		}
+	}
+	if code, reply := providerPost(t.Context(), s, map[string]any{"action": "model", "value": "large", "provider": "codex", "request": "request-2"}); code != http.StatusConflict || !strings.Contains(reply.Text, "another conversation") {
+		t.Fatalf("from an old page: %d %+v", code, reply)
+	}
+	shown = "chat-1"
+	if code, _ := providerPost(t.Context(), s, map[string]any{"action": "model", "value": "opus", "provider": "claude"}); code != http.StatusOK || len(done) != 1 || done[0] != "opus" {
+		t.Fatalf("the engine that answers: %d %v", code, done)
+	}
+	if code, _ := providerPost(t.Context(), s, map[string]any{"action": "level", "value": "high", "provider": "codex"}); code != http.StatusBadRequest {
+		t.Fatalf("a level of another engine: %d", code)
+	}
+}

@@ -92,6 +92,7 @@ type MemoryOwnerEntry struct {
 	BodyBytes      int                  `json:"bodyBytes"`
 	Snippet        string               `json:"snippet"` // first 240 bytes of body, UTF-8 safe, one line
 	SourceKind     string               `json:"sourceKind"`
+	Provider       string               `json:"provider,omitempty"` // whose session noticed it, when known
 	UpdatedAt      time.Time            `json:"updatedAt"`
 	Mandatory      bool                 `json:"mandatory"` // listed in the accepted contract's required
 	MandatoryClass string               `json:"mandatoryClass,omitempty"`
@@ -373,6 +374,7 @@ func ownerMemoryEntry(rec model.MemoryRecordV2, mandatory map[string]string, act
 		Lifecycle: string(rec.Lifecycle), Authority: string(rec.Authority), Scope: rec.Scope,
 		Revision: rec.Revision, ContentDigest: rec.ContentDigest, BodyBytes: len(rec.Body),
 		Snippet: memorySnippet(rec.Body, memorySnippetBytes), SourceKind: rec.Source.Kind, UpdatedAt: rec.UpdatedAt,
+		Provider:  metaString(rec.ExtMeta, "provider"),
 		Mandatory: required, MandatoryClass: class, Actions: ownerMemoryActions(rec, actor),
 		Corrects: waitingCorrection(rec),
 	}

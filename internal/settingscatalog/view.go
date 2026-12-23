@@ -47,6 +47,33 @@ type Snapshot struct {
 	Preset   string   `json:"preset"`
 	Rows     []Row    `json:"rows"`
 	Changes  []Change `json:"changes"`
+	// Engines are the models and thinking levels that each installed engine
+	// offers. An engine that was not read yet is not in it, which is not the
+	// same as an engine with no models.
+	Engines map[string]EngineChoices `json:"engines,omitempty"`
+}
+
+// MarshalEngineKey is the row of the Web Board that chooses which engine is the
+// Marshal. It is kept as the project's planner, not among the project settings.
+const MarshalEngineKey = "marshal-engine"
+
+// EngineChoices is what one engine offers for new work.
+type EngineChoices struct {
+	Model EngineOptions `json:"model"`
+	// Level has no options when the engine names no thinking levels.
+	Level EngineOptions `json:"level"`
+}
+
+type EngineOptions struct {
+	Options []EngineOption `json:"options"`
+}
+
+type EngineOption struct {
+	ID      string `json:"id"`
+	Name    string `json:"name"`
+	Meaning string `json:"meaning,omitempty"`
+	// Levels are the thinking levels of this model, when it has its own.
+	Levels []string `json:"levels,omitempty"`
 }
 
 // PolicyRows displays mandatory runtime policy without presenting an edit control.

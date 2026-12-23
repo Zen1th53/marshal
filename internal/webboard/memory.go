@@ -101,6 +101,7 @@ type MemoryEntry struct {
 	BodyBytes      int       `json:"bodyBytes"`
 	Snippet        string    `json:"snippet"`
 	SourceKind     string    `json:"sourceKind"`
+	Provider       string    `json:"provider,omitempty"`
 	UpdatedAt      time.Time `json:"updatedAt"`
 	Mandatory      bool      `json:"mandatory"`
 	MandatoryClass string    `json:"mandatoryClass,omitempty"`
@@ -186,6 +187,7 @@ func memoryText(text string) string {
 func memoryEntryForPage(e MemoryEntry) MemoryEntry {
 	e.Title = memoryText(e.Title)
 	e.Snippet = memoryText(e.Snippet)
+	e.Provider = memoryText(e.Provider)
 	if e.Actions == nil {
 		e.Actions = []string{}
 	}
