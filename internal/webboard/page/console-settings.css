@@ -57,6 +57,9 @@
 .console-settings .cs-options button[aria-checked="true"] { color: var(--text); }
 .console-settings .cs-options button:active { transform: scale(.97); }
 .console-settings .cs-options button:disabled { opacity: .45; cursor: not-allowed; }
+.console-settings .cs-soon::before { content: ""; width: 9px; height: 7px; margin-top: 4px; border-radius: 2px; background: var(--muted); }
+.console-settings .cs-soon::after { content: ""; position: absolute; left: 13px; top: calc(50% - 6px); width: 5px; height: 6px; border: 1.5px solid var(--muted); border-bottom: 0; border-radius: 3px 3px 0 0; }
+.console-settings .cs-options .cs-soon small { color: var(--muted); }
 .console-settings .cs-options small { font: 11px/1.4 var(--sans); color: var(--accent); }
 .console-settings .cs-numbered { counter-reset: place; }
 .console-settings .cs-numbered button { counter-increment: place; }
@@ -80,8 +83,6 @@
 .console-settings [aria-checked="true"] > .cs-knob::before { opacity: 1; }
 .console-settings [aria-checked="true"] > .cs-knob::after { transform: translateX(16px); background: var(--bg); }
 
-.console-settings .cs-engine { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 38px; font-size: 13px; }
-.console-settings .cs-engine b { font-weight: 500; font-size: 14px; color: var(--text); }
 .console-settings .cs-still { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 32px; }
 .console-settings .cs-still b { font-weight: 500; color: var(--text); }
 .console-settings .cs-still code { padding: 5px 9px; border-radius: var(--radius); background: var(--bg); color: var(--text); font: 12.5px/1.5 var(--mono); }

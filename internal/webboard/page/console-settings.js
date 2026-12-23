@@ -5,10 +5,10 @@
 // submit(capability, value, projectId) runs the existing preview, confirmation
 // and receipt flow for that exact snapshot. Return the receipt, never a link.
 // Optional evidence(row) supplies only published facts, never inferred picks.
-// The retained router owns Memory, report preview, explicit Send and Back.
 const displayKey = "console-display";
 const claudeLimitsKey = "read-claude-limits";
 const pinKey = "setting-pin";
+const engineKey = "marshal-engine";
 // What an owner changes most stands on top: who builds, who reviews, how many
 // at once, the checks, what may run without a question, and the work mode.
 // Each place takes the first of its keys that this edition lets the owner set.
@@ -30,18 +30,19 @@ function sourceText(row) {
   return row.pick ? String(row.source || "").replace(/ · Marshal would .*$/, "") : row.source;
 }
 
-// Which engine a model row belongs to, and the models and thinking levels that
-// engine has reported. Only the engine of the Marshal's conversation reports
-// them; for another one the lists are absent, which is not "none".
+// Which engine a model row belongs to, and the models and thinking levels to
+// choose from. The Settings list them for each engine; without that list only
+// the engine of the Marshal's conversation has reported its own. Absent lists
+// are not "none".
 function modelsFor(frame, key) {
   const pair = /^(.*?)(?:-worker)?-choice$/.exec(key);
   if (!pair) return undefined;
-  const facts = frame.conversation?.facts, own = facts?.provider || frame.marshal?.provider || "";
-  const engine = pair[1] === "marshal" ? own : pair[1];
-  const known = !!facts && facts.provider === engine;
-  const list = choices => known ? (choices?.options || []).map(o => ({value: o.id, name: o.name || o.id, meaning: o.meaning, forbidden: o.forbidden})) : [];
+  const facts = frame.conversation?.facts, chosen = frame.settings?.rows?.find(r => r.key === engineKey);
+  const engine = pair[1] === "marshal" ? chosen?.next || chosen?.value || facts?.provider || frame.marshal?.provider || "" : pair[1];
+  const known = frame.settings?.engines?.[engine] || (facts?.provider === engine ? facts : null);
+  const list = choices => (choices?.options || []).map(o => ({value: o.id, name: o.name || o.id, meaning: o.meaning, forbidden: o.forbidden}));
   const worker = frame.workers?.find(w => w.provider === engine);
-  return {engine, models: list(facts?.model), levels: list(facts?.level), installed: worker?.installed ?? known};
+  return {engine, models: list(known?.model), levels: list(known?.level), installed: worker?.installed ?? !!known};
 }
 
 function settingsRows(frame, host) {
@@ -109,8 +110,9 @@ const words = {
   "global-cap": ["Workers at once", "How many tasks are built side by side."],
   "worker-test-command": ["Checks before hand-in", "The command a worker runs before it hands in a Manual task."],
   "worker-allow-commands": ["Allowed without asking", "Commands a Claude or agy worker may run by itself."],
-  "work-mode": ["Mode for a new goal", "Auto goes from stage to stage by itself. Manual waits for you at each. A change starts a new conversation."],
-  "marshal-choice": ["The Marshal", "The model that talks with you, plans and decides. It applies from the next conversation."],
+  "work-mode": ["Mode for a new goal", "In Manual the Marshal waits for you at each step."],
+  [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine starts with the next conversation."],
+  "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
   "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
   "agy-worker-choice": ["agy workers", "New agy tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],
   [displayKey]: ["Backdrop", "Faint dots in the empty space of the first screen."]
@@ -168,7 +170,7 @@ function offers(item) {
     const flip = values.length === 2 && values.includes("on") && values.includes("off");
     return {kind: flip ? "switch" : "row", groups: [{current: value, choices: values.map(v => ({value: v,
       name: engineNames[v] || item.options?.[v]?.[0] || v.charAt(0).toUpperCase() + v.slice(1),
-      meaning: item.options?.[v]?.[1], engine: engineNames[v] && v !== "any" ? v : "", pick: v === facts.pick}))}]};
+      meaning: item.options?.[v]?.[1], engine: engineNames[v] && v !== "any" ? v : "", pick: v === facts.pick, soon: soon[key]?.[v]}))}]};
   }
   if (models) {
     const [model = "default", level = "default"] = value.split(/\s+/);
@@ -209,6 +211,9 @@ function before(row) {
   if (row.key === "failover-order" || row.key === "worker-allow-commands" || row.key === "worker-read-dirs") return "";
   return row.key === "worker-test-command" ? "\"\"" : "default";
 }
+
+// What is drawn and not open yet, with the sentence a press on it gets.
+const soon = {"work-mode": {auto: "Auto is coming soon. Until then you work in Manual."}};
 
 const groupTitles = {mode: "Control", providers: "Engines and workers", review: "Review and checks", architecture: "Architecture",
   limits: "Rework", advanced: "Timing and recovery", computer: "This computer", build: "Fixed in this build"};
@@ -267,12 +272,6 @@ export function mountConsoleSettings(root, host) {
   const none = add(view, "p", "", "cs-none");
   const links = add(view, "nav", null, "cs-links");
   links.setAttribute("aria-label", "Related pages");
-  for (const [name, hash] of [["Memory", "#console/memory"], ["Report a problem", "#console/report"]]) {
-    if (!host.hasView?.(name)) continue;
-    const link = add(links, "a", name);
-    link.href = hash;
-    link.dataset.focus = hash;
-  }
   if (host.docsURL) {
     const docs = add(links, "a", "Documentation");
     docs.href = host.docsURL;
@@ -342,6 +341,7 @@ export function mountConsoleSettings(root, host) {
   function press(key, choice) {
     const item = itemOf(key);
     if (!item || item.lock) return;
+    if (choice.soon) return say(key, choice.soon);
     const value = choice.send ?? choice.value, on = wanted.has(key) ? wanted.get(key).value === value : choice.checked;
     if (on && !item.outside && !(choice.pick && item.facts.overridden && item.facts.restoreValue !== undefined)) return recheck(item, value, choice.name);
     send(key, choice.pick && item.facts.restoreValue !== undefined ? item.facts.restoreValue : value, value);
@@ -397,6 +397,11 @@ export function mountConsoleSettings(root, host) {
       if (choice.pick) {
         b.dataset.pick = "";
         add(b, "small", "Marshal’s pick");
+      }
+      if (choice.soon) {
+        b.setAttribute("aria-disabled", "true");
+        b.className = "cs-soon";
+        add(b, "small", "Soon");
       }
       if (choice.forbidden) b.disabled = true;
       if (choice.forbidden || choice.meaning) b.title = visible(choice.forbidden || choice.meaning);
@@ -500,14 +505,6 @@ export function mountConsoleSettings(root, host) {
       } else if (offer.kind === "switch") c.flip = flip(c, item, offer.groups[0]);
       else if (offer.groups.length) {
         let offset = 0;
-        if (key === "marshal-choice" && item.models.engine) {
-          const line = add(c.control, "div", null, "cs-group");
-          add(line, "span", "Engine", "cs-glabel");
-          const now = add(line, "p", null, "cs-engine");
-          drawModelMark(add(now, "i", null, "cs-mark"), {engine: item.models.engine});
-          add(now, "b", engineNames[item.models.engine] || item.models.engine);
-          add(now, "span", "It cannot be changed on this page yet.");
-        }
         c.sets = offer.groups.map((g, i) => { const made = group(c, item, offer, g, i, offset); offset += g.choices.length; if (old?.[i]) made.at = old[i]; return made; });
       } else {
         const still = add(c.control, "p", null, "cs-still");
@@ -624,7 +621,7 @@ export function mountConsoleSettings(root, host) {
   function plan() {
     const left = items.map(i => i.row.key), take = keys => keys.filter(k => left.includes(k)).map(k => left.splice(left.indexOf(k), 1)[0]);
     const first = firstKeys.map(keys => keys.find(k => itemOf(k) && itemOf(k).row.scope !== "build")).filter(Boolean);
-    const models = ["marshal-choice", ...["claude", "codex", "agy", "opencode"].filter(e => itemOf(e + "-worker-choice")?.models.installed).map(e => e + "-worker-choice")];
+    const models = [engineKey, "marshal-choice", ...["claude", "codex", "agy", "opencode"].filter(e => itemOf(e + "-worker-choice")?.models.installed).map(e => e + "-worker-choice")];
     const out = [
       {title: "Work", keys: take(first)},
       {title: "Models", keys: take(models)},

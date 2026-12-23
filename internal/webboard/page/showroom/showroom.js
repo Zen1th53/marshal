@@ -163,6 +163,7 @@
       if (row) row.source += value.endsWith("-choice") ? " · model: pinned: you set this value · effort: pinned: you set this value" : " · pinned: you set this value";
     } else if (pair) value.split(" ").forEach((v, i) => put(pair[1] + (i ? "-effort" : "-model"), v));
     else put(key, value);
+    if (key === "marshal-engine") { put("marshal-model", ""); put("marshal-effort", ""); }
     frame.settings.revision++;
     for (const c of frame.settingsActions.capabilities) if (c.op === "settings/set") c.revision = frame.settings.revision;
     setTimeout(send, 90);

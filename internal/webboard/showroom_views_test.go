@@ -75,6 +75,7 @@ func showSettingCaps() []SettingCapability {
 			set(d.Key, d.Values...)
 		}
 	}
+	set("marshal-engine", "claude", "codex", "agy")
 	set("setting-pin", "review-provider", "final-provider", "global-cap", "failover-order", "rework-limit",
 		settingscatalog.MarshalChoiceKey, settingscatalog.WorkerChoiceKey("claude"))
 	set(settingscatalog.ClaudeChatServicesKey, "on", "off")
@@ -95,6 +96,54 @@ func editRow(rows []settingscatalog.Row, key string, do func(*settingscatalog.Ro
 	}
 }
 
+// showEngines are the models and thinking levels to choose from, engine by
+// engine, each shaped as the lists of the conversation's facts. The server
+// sends them only for the engine of the conversation so far.
+func showEngines() map[string]map[string]ConversationChoices {
+	list := func(ids ...string) ConversationChoices {
+		out := ConversationChoices{Options: []ConversationChoice{}}
+		for _, id := range ids {
+			out.Options = append(out.Options, ConversationChoice{ID: id, Name: id})
+		}
+		return out
+	}
+	claude := ConversationChoices{Options: []ConversationChoice{
+		{ID: "opus", Name: "Opus 5.6", Meaning: "The most capable for everyday work."},
+		{ID: "sonnet", Name: "Sonnet 5.6", Meaning: "Fast, for smaller tasks."},
+		{ID: "haiku", Name: "Haiku 5.5", Meaning: "The fastest, for simple tasks."},
+		{ID: "fable", Name: "Fable 5.2", Meaning: "For the hardest questions. Used only when you choose it."},
+	}}
+	return map[string]map[string]ConversationChoices{
+		"claude":   {"model": claude, "level": list("low", "medium", "high", "xhigh", "max")},
+		"codex":    {"model": list("gpt-6.3-astra", "gpt-6.2-sol", "gpt-6.2-mini"), "level": list("low", "medium", "high", "xhigh")},
+		"agy":      {"model": list("gemini-4-neon", "gemini-4-argon", "gemini-3.8-flash"), "level": list("low", "medium", "high")},
+		"opencode": {"model": list("opencode/kimi-k2", "opencode/deepseek-v4.1"), "level": list("low", "medium", "high")},
+	}
+}
+
+// withEngines puts what the server does not send yet into a scene.
+func withEngines(t *testing.T, v *showView) *showView {
+	t.Helper()
+	for _, step := range v.Steps {
+		if step.Frame["settings"] == nil {
+			continue
+		}
+		settings := map[string]json.RawMessage{}
+		if err := json.Unmarshal(step.Frame["settings"], &settings); err != nil {
+			t.Fatal(err)
+		}
+		engines, err := json.Marshal(showEngines())
+		if err != nil {
+			t.Fatal(err)
+		}
+		settings["engines"] = engines
+		if step.Frame["settings"], err = json.Marshal(settings); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return v
+}
+
 func showSettings(t *testing.T) []*showView {
 	stage := func() (*viewStage, []settingscatalog.Row) {
 		talk := showManual(t)
@@ -107,12 +156,16 @@ func showSettings(t *testing.T) []*showView {
 		}
 		s := marshal.DefaultSettings()
 		s.WorkMode, s.MarshalModel, s.MarshalEffort = marshal.WorkModeManual, "opus", "medium"
-		rows := showSettingRows(s)
+		rows := append(showSettingRows(s), settingscatalog.Row{Key: "marshal-engine", Value: "claude", Effective: "claude", Next: "claude",
+			Scope: "project", Source: "project", Applies: "with the next conversation"})
 		pick := func(key, value, why string) {
 			editRow(rows, key, func(r *settingscatalog.Row) { r.Pick, r.PickReason = value, why })
 		}
 		pick("review-provider", "codex", "Claude writes most tasks here, and another engine finds other mistakes.")
 		pick("global-cap", "4", "This computer has stayed cool with four workers.")
+		pick("failover-order", "codex,claude,agy,opencode", "It has the most room this week.")
+		pick("marshal-model", "opus", "It plans well and has room.")
+		pick("marshal-effort", "medium", "")
 		pick("rework-limit", "2", "No task here needed a third attempt.")
 		return v, rows
 	}
@@ -123,12 +176,12 @@ func showSettings(t *testing.T) []*showView {
 
 	v, rows := stage()
 	show(v, rows)
-	out = append(out, v.view("settings", "settings", "Settings"))
+	out = append(out, withEngines(t, v.view("settings", "settings", "Settings")))
 
 	v, rows = stage()
 	kept := v.caps[:0]
 	for _, c := range v.caps {
-		if c.Target.ID != "work-mode" && c.Target.ID != settingscatalog.MarshalChoiceKey {
+		if c.Target.ID != "work-mode" && c.Target.ID != settingscatalog.MarshalChoiceKey && c.Target.ID != "marshal-engine" {
 			kept = append(kept, c)
 		}
 	}
@@ -136,6 +189,9 @@ func showSettings(t *testing.T) []*showView {
 	editRow(rows, "work-mode", func(r *settingscatalog.Row) { r.LockedReason = marshal.ErrWorkModeLocked.Error() })
 	editRow(rows, "marshal-model", func(r *settingscatalog.Row) {
 		r.LockedReason = "the Marshal is answering; its model can be changed after the answer"
+	})
+	editRow(rows, "marshal-engine", func(r *settingscatalog.Row) {
+		r.LockedReason = "the Marshal is answering; its engine can be changed after the answer"
 	})
 	editRow(rows, "review-provider", func(r *settingscatalog.Row) {
 		r.Value, r.Effective, r.Next = "claude", "claude", "claude"
@@ -146,12 +202,12 @@ func showSettings(t *testing.T) []*showView {
 		r.Source = "project · pinned: you set this value"
 	})
 	show(v, rows)
-	out = append(out, v.view("settings", "settings-locked", "Settings: locked, pinned and changed outside"))
+	out = append(out, withEngines(t, v.view("settings", "settings-locked", "Settings: locked, pinned and changed outside")))
 
 	v, rows = stage()
 	v.caps = nil
 	show(v, rows)
-	out = append(out, v.view("settings", "settings-read", "Settings: only to read"))
+	out = append(out, withEngines(t, v.view("settings", "settings-read", "Settings: only to read")))
 
 	v, _ = stage()
 	v.caps = nil
