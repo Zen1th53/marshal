@@ -109,7 +109,7 @@ body.console .node.removed{opacity:1}body.console .node.removed rect.box{stroke:
 body.console .node:is(:hover,.match) rect.box{stroke:var(--text);stroke-width:2.4}
 body.console .node:is(:focus-visible,.chosen) rect.box{stroke:var(--accent);stroke-width:2.4}body.console .node:focus-visible rect.box{stroke-width:4}
 body.console .edge-line{stroke-opacity:.5;stroke-width:1.5}body.console .arrow-head{opacity:.6}
-body.console .edge:is(.new,.changed,.removed) .edge-line{stroke:var(--accent);stroke-opacity:.9;stroke-dasharray:7 5}body.console .edge.removed .edge-line{stroke:var(--red)}
+body.console .edge:is(.new,.changed,.removed) .edge-line{stroke:var(--accent);stroke-opacity:.9}body.console .edge.removed .edge-line{stroke:var(--red)}
 body.console .edge:is(:hover,:focus,.chosen,.lit) .edge-line{stroke:var(--accent);stroke-opacity:1;stroke-width:2}
 body.console #diagram.focusing :is(.node,.edge):not(.lit){opacity:.24}
 /* The page around the frame holds the one row of controls and what stops Accept. */

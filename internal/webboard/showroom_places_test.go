@@ -228,7 +228,23 @@ func showArchitectures(t *testing.T) []*showPlaceScene {
 
 	// Revision 1 is accepted.
 	acceptedMap := SettingCapability{Op: "team/architecture.open", Target: Target{Kind: "team", ID: "architecture"}, Revision: 1, AttemptID: accepted.Compiled.Snapshot}
-	first := showSeeded(t, accepted, accepted, nil)
+	described := accepted
+	described.Logic = []projectcontext.Lifecycle{
+		{ID: "share-a-list", Component: "sharing", Source: "internal/sharing/sharing.go",
+			Steps: []projectcontext.LifecycleStep{
+				{ID: "invite", Label: "Invite a member", Kind: "step", Lane: "Owner", Order: 0},
+				{ID: "ask", Label: "Open the link", Kind: "step", Lane: "Member", Order: 1},
+				{ID: "check", Label: "Check the link", Kind: "step", Lane: "Server", Order: 2},
+				{ID: "member", Label: "List is shared", Kind: "state", Lane: "Server", Order: 3}},
+			Transitions: []projectcontext.LifecycleEdge{{ID: "sent", From: "invite", To: "ask"}, {ID: "opened", From: "ask", To: "check"}, {ID: "valid", From: "check", To: "member", Guard: "link is valid"}}},
+		{ID: "task-states", Component: "tasks", Source: "internal/tasks/tasks.go",
+			Steps: []projectcontext.LifecycleStep{
+				{ID: "open", Label: "Open", Kind: "state", Lane: "Task", Order: 0},
+				{ID: "late", Label: "Late", Kind: "state", Lane: "Task", Order: 1},
+				{ID: "done", Label: "Done", Kind: "state", Lane: "Task", Order: 2}},
+			Transitions: []projectcontext.LifecycleEdge{{ID: "due", From: "open", To: "late", Guard: "due date passed"}, {ID: "finish", From: "late", To: "done", Guard: "ticked"}}},
+	}
+	first := showSeeded(t, described, described, nil)
 	first.Baseline = drifted.Baseline
 	g = showArchitectureBoard(t, "running", append(showNotes(first, 1), acceptedMap)...)
 	g.board.Architecture = &vm.ArchitectureStatus{Revision: 1, Accepted: true}

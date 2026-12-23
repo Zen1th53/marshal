@@ -472,7 +472,7 @@ test('read-only review, live review host, project replacement and focus return',
 test('the page\'s row of controls reaches only the open review, by its own origin', async () => {
   const [component, adapter] = await ready;
   let ask;
-  const t = mount({...component, architecture: (root, actions) => { ask = actions.review; return component.architecture(root, actions); }}, adapter, {});
+  const t = mount({...component, architecture: (root, actions) => { ask = actions.review; return component.architecture(root, {...actions, review: undefined}); }}, adapter, {});
   const review = new Node('iframe'), said = [];
   review.reviewOrigin = 'http://127.0.0.1:43117';
   review.contentWindow = {postMessage: (data, origin) => said.push([data, origin])};

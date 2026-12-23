@@ -247,6 +247,70 @@ test('follow a connection into a different diagram', async () => {
   assert.equal(document.activeElement.attrs['aria-pressed'], 'true');
 });
 
+test('a line on the map opens what goes over it', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div');
+  const page = architecture(root);
+  page.update(frame, snapshot);
+  page.select('p');
+  const line = name => root.querySelectorAll('g').find(n => n.attrs['aria-label'] === name);
+  const details = () => label(root, 'Component details');
+  assert.equal(line('api to payments').attrs.tabindex, '0', 'the lines of an open part are reached with Tab');
+  line('api to payments').click();
+  assert.match(details().textContent, /api → payments/);
+  assert.match(details().textContent, /charge/);
+  assert.match(details().textContent, /Charge calls bypass the declared retry policy/);
+  assert.equal(line('api to payments').attrs.class, 'ca-edge ca-linked');
+  assert.equal(line('payments to ledger').attrs.class, 'ca-edge ca-dim');
+  // Passing over the map changes nothing that is open, nor the target of a press.
+  const target = line('api to payments').children[1];
+  label(root, 'ledger').onpointerenter();
+  label(root, 'ledger').onpointerleave();
+  assert.equal(line('api to payments').children[1], target);
+  assert.equal(line('api to payments').attrs.class, 'ca-edge ca-linked');
+  page.update(frame, {...snapshot});
+  assert.match(details().textContent, /api → payments/, 'a new reply keeps the connection open');
+  label(details(), 'api').click();
+  assert.equal(label(root, 'api').attrs['aria-pressed'], 'true');
+  line('api to payments').key('Enter');
+  label(root, 'Close details').click();
+  assert.equal(document.activeElement, line('api to payments'));
+  assert.doesNotMatch(details().textContent, /api → payments/);
+});
+
+test('the logic of the project is one press away, and only where there is one', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div');
+  const page = architecture(root);
+  page.update(frame, snapshot);
+  assert.equal(label(root, 'Logic'), undefined);
+  const step = (id, x) => ({id, x, y: 40, width: 200, height: 90});
+  const drawing = {width: 700, height: 200, nodes: [step('s1', 30), step('s2', 330)],
+    edges: [{id: 't1', points: [[230, 85], [330, 85]], label_at: [280, 85], caption: 'card is valid'}]};
+  const logic = {layouts: {charge: drawing, refund: {...drawing, edges: []}}, labels: {s1: 'Take the card', s2: 'Charge it'},
+    ends: {t1: ['s1', 's2']}, kinds: {s1: 'step', s2: 'state'}, actors: {s1: 'Shopper', s2: 'Bank'}, sources: {charge: 'docs/charge.md'}, links: {payments: ['charge']}};
+  page.update(frame, {...snapshot, logic});
+  const before = buttons(root).filter(n => ['Parts', 'Logic'].includes(n.textContent)).length;
+  assert.equal(before, 2);
+  label(root, 'Logic').click();
+  assert.equal(label(root, 'Logic').attrs['aria-pressed'], 'true');
+  for (const name of ['Take the card', 'Charge it', 'Which logic']) assert.ok(label(root, name), name);
+  assert.match(root.textContent, /card is valid/);
+  label(root, 'Take the card').click();
+  assert.match(label(root, 'Component details').textContent, /Leads to.*Charge it/);
+  label(root, 'Which logic').click();
+  label(root, 'refund').click();
+  assert.doesNotMatch(root.textContent, /card is valid/);
+  label(root, 'Parts').click();
+  assert.equal(label(root, 'Take the card'), undefined);
+  // From a part to how it works, and back by its link.
+  page.select('p');
+  label(label(root, 'Component details'), 'charge').click();
+  assert.ok(label(root, 'Take the card'));
+  assert.equal(page.select('p'), true);
+  assert.equal(label(root, 'payments').attrs['aria-pressed'], 'true');
+});
+
 test('bounded camera, pointer capture, keyboard, wheel anchor, Fit and hidden viewport', async () => {
   const {architecture} = await ready;
   const root = new Node('div');

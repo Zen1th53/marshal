@@ -86,7 +86,7 @@
 #console-shell .ca-right { margin-left:auto; }
 #console-shell .ca-filter::before { content:""; display:inline-block; width:8px; height:8px; margin-right:8px; border-radius:var(--radius-round); background:var(--accent); }
 #console-shell .ca-filter.ca-bad::before { background:var(--bad); }
-#console-shell .ca-root:where([data-review]) .ca-filter[aria-pressed="true"], #console-shell .ca-root:where([data-review]) [aria-expanded="true"] { color:var(--text); background:var(--panel-2); border-color:var(--control-edge); }
+#console-shell .ca-root:where([data-review]) :is(.ca-filter,.ca-choice)[aria-pressed="true"], #console-shell .ca-root:where([data-review]) [aria-expanded="true"] { color:var(--text); background:var(--panel-2); border-color:var(--control-edge); }
 #console-shell .ca-menu { position:relative; }
 #console-shell .ca-zoom { display:flex; }
 #console-shell .ca-zoom button { padding:0 10px; }
@@ -125,8 +125,12 @@
 #console-shell .ca-dot { fill:var(--bad); stroke:var(--panel); stroke-width:3; }
 #console-shell .ca-canvas .ca-dot-n { fill:var(--bg); font:700 14px var(--sans); }
 #console-shell .ca-edge path { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-opacity:.5; }
-#console-shell .ca-edge[data-change]:not([data-change=""]) path { stroke:var(--accent); stroke-opacity:.9; stroke-dasharray:7 5; }
-#console-shell .ca-edge.ca-linked path { stroke:var(--accent); stroke-opacity:1; stroke-width:2; }
+#console-shell .ca-edge[data-change]:not([data-change=""]) path:first-child { stroke:var(--accent); stroke-opacity:.9; stroke-dasharray:7 5; }
+#console-shell .ca-edge.ca-linked path:first-child { stroke:var(--accent); stroke-opacity:1; stroke-width:2; }
+#console-shell .ca-edge[role="button"] { cursor:pointer; outline:none; }
+#console-shell .ca-edge .ca-hit { stroke:transparent; stroke-width:16; stroke-dasharray:none; pointer-events:stroke; animation:none; }
+#console-shell .ca-edge:focus-visible path:first-child { stroke:var(--accent); stroke-opacity:1; stroke-width:4; }
+#console-shell .ca-canvas .ca-guard { paint-order:stroke; stroke:var(--panel); stroke-width:6px; }
 #console-shell .ca-tip { fill:none; stroke:var(--muted); stroke-width:1.3; }
 #console-shell .ca-spark { fill:var(--accent); }
 #console-shell :is(.ca-node,.ca-edge).ca-dim { opacity:.24; }
@@ -222,7 +226,7 @@
   #console-shell .ca-body { transition:transform var(--motion-base) var(--motion-ease); }
   #console-shell .ca-node:hover .ca-body { transform:translateY(-3px); }
   #console-shell .ca-fresh .ca-body { animation:ca-arrive var(--motion-panel) var(--motion-ease) calc(var(--at) * 70ms) backwards; }
-  #console-shell .ca-fresh .ca-edge path { animation:ca-map-appear var(--motion-panel) var(--motion-ease) calc(var(--at) * 70ms) backwards; }
+  #console-shell .ca-fresh .ca-edge path:first-child { animation:ca-map-appear var(--motion-panel) var(--motion-ease) calc(var(--at) * 70ms) backwards; }
   #console-shell .ca-outline :is(rect,path) { animation:ca-map-appear var(--motion-panel) var(--motion-ease) calc(var(--at) * 70ms) backwards; }
   #console-shell .ca-busy .ca-outline rect { animation:ca-breathe 3.6s ease-in-out calc(var(--at) * 400ms) infinite; }
   #console-shell :is(.ca-inside,.ca-pop,.ca-band) { animation:ca-arrive var(--motion-base) var(--motion-ease) backwards; }
