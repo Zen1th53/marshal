@@ -356,9 +356,11 @@ var adoptSlowAfter = 2 * time.Second
 // Marshal that still runs for the old location as the reason it cannot proceed
 // (it holds the project's lifecycle lock, which moves with the folder).
 func (c *command) adoptMovedProject(ctx context.Context, root string, adopt func(context.Context, string) error) error {
-	done := make(chan struct{})
-	defer close(done)
+	done, said := make(chan struct{}), make(chan struct{})
+	// Whoever writes next does not write into the middle of this line.
+	defer func() { close(done); <-said }()
 	go func() {
+		defer close(said)
 		select {
 		case <-done:
 		case <-ctx.Done():

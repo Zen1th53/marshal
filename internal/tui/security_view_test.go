@@ -342,9 +342,9 @@ func TestSecurityDecideUsesInboxPath(t *testing.T) {
 }
 
 func TestSecurityRefreshOnlyWhileOpen(t *testing.T) {
-	old := securityRefreshEvery
-	securityRefreshEvery = 20 * time.Millisecond
-	defer func() { securityRefreshEvery = old }()
+	old := securityRefreshEvery.get()
+	securityRefreshEvery.set(20 * time.Millisecond)
+	defer func() { securityRefreshEvery.set(old) }()
 	w, f := securityWorkspace(t)
 	defer w.Close()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -374,7 +374,7 @@ func TestSecurityRefreshOnlyWhileOpen(t *testing.T) {
 	}
 
 	// Painting does not read: frames come from the last snapshot.
-	securityRefreshEvery = time.Hour
+	securityRefreshEvery.set(time.Hour)
 	w.openSecurityView()
 	memWaitFor(t, "a read on reopen", func() bool { m, _ := f.calls(); return m == n+1 })
 	th := NewTheme(ThemeNoColor, true, true)

@@ -290,16 +290,17 @@ func followerStacks() []string {
 // and returns what puts them back. Call it before any follower starts and
 // restore only after they stop.
 func setPollIntervals(board, views time.Duration) (restore func()) {
-	vars := []*time.Duration{&archRefreshEvery, &memoryRefreshEvery, &planRefreshEvery, &providerRefreshEvery, &securityRefreshEvery, &verifyRefreshEvery}
+	vars := []*interval{archRefreshEvery, memoryRefreshEvery, planRefreshEvery, providerRefreshEvery, securityRefreshEvery, verifyRefreshEvery}
 	old := make([]time.Duration, len(vars))
 	for i, v := range vars {
-		old[i], *v = *v, views
+		old[i] = v.get()
+		v.set(views)
 	}
 	oldBoard := boardFollowEvery
 	boardFollowEvery = board
 	return func() {
 		for i, v := range vars {
-			*v = old[i]
+			v.set(old[i])
 		}
 		boardFollowEvery = oldBoard
 	}
