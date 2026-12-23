@@ -20,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -57,6 +58,7 @@ const (
 	composerShown   = 8 // rows of a menu on the screen
 	composerFiles   = 50
 	composerDelay   = 60 * time.Millisecond // after the last key, before files are searched
+	composerRest    = 2 * time.Second       // after a search that failed
 	composerHistory = 500
 	branchAge       = 5 * time.Second
 )
@@ -76,7 +78,11 @@ type composerState struct {
 	closed   int  // where the word begins whose menu Esc closed, plus one
 	note     string
 	search   uint64 // the newest file search; an older answer is dropped
-	pending  bool
+	// One search runs at a time, and one that failed is followed by a rest:
+	// each can take long when Git does not answer.
+	searching   bool
+	searchAfter time.Time
+	pending     bool
 
 	setting string // the choice that waits for the provider
 	stopped control.Ref
@@ -271,28 +277,41 @@ func (s *composerState) keepLocked(rows []composerRow) {
 // findComposerFiles asks the host for project files. The list is the host's: it
 // leaves out what agents may not read, and nothing is searched here instead.
 func (w *Workspace) findComposerFiles(ctx context.Context, search uint64, word string) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(composerDelay):
-	}
-	s := &w.chatLine
-	current := func() bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.search == search
-	}
-	if !current() {
-		return
+	w.searchFiles(ctx, &w.chatLine.mu, &w.chatLine, search, word)
+}
+
+// searchFiles answers search in s, which mu guards. A newer search ends the
+// wait of an older one.
+func (w *Workspace) searchFiles(ctx context.Context, mu *sync.Mutex, s *composerState, search uint64, word string) {
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(composerDelay):
+		}
+		mu.Lock()
+		current, wait := s.search == search, s.searching || time.Now().Before(s.searchAfter)
+		if current && !wait {
+			s.searching = true
+		}
+		mu.Unlock()
+		if !current {
+			return
+		}
+		if !wait {
+			break
+		}
 	}
 	reply, err := w.composerDo(ctx, "", control.FindFiles{Query: word, Limit: composerFiles})
-	s.mu.Lock()
-	if s.search != search {
-		s.mu.Unlock()
-		return
+	mu.Lock()
+	s.searching = false
+	if err != nil {
+		s.searchAfter = time.Now().Add(composerRest)
 	}
-	s.filesLocked(reply, err)
-	s.mu.Unlock()
+	if s.search == search {
+		s.filesLocked(reply, err)
+	}
+	mu.Unlock()
 	w.requestRepaint()
 }
 
@@ -1106,7 +1125,42 @@ func (w *Workspace) composerHelp(c composerChat) []composerRow {
 		servers = fmt.Sprintf("%d, %d connected", len(f.ToolServers), connected)
 	}
 	add("tool servers", servers)
+	for i, line := range wrapWords(neverReported(c), composerHelpDetail) {
+		if line == "" {
+			break
+		}
+		key := ""
+		if i == 0 {
+			key = "what it leaves out"
+		}
+		add(key, line)
+	}
 	return rows
+}
+
+// composerHelpDetail is the width a long explanation in the list is broken to.
+const composerHelpDetail = 56
+
+// neverReported says what the provider of this conversation does not tell
+// Marshal, once its facts have arrived.
+func neverReported(c composerChat) string {
+	if c.facts == nil {
+		return ""
+	}
+	known := chattransport.Facts{Account: c.facts.Account, Plan: c.facts.Plan}
+	if c.facts.ToolServers != nil {
+		known.Servers = []chattransport.ToolServer{}
+	}
+	if c.facts.Todo != nil {
+		known.Steps = []chattransport.Step{}
+	}
+	switch c.provider {
+	case "agy":
+		return acp.AgyNotReported(known)
+	case "opencode":
+		return acp.OpenCodeNotReported(known)
+	}
+	return ""
 }
 
 // conversationActivity is what goes on beside the answer: the to-do list, the

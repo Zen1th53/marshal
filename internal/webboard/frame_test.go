@@ -26,7 +26,7 @@ func TestEncodeRunningFrame(t *testing.T) {
 	if f["v"] != float64(1) || f["screen"] != "running" {
 		t.Fatalf("v/screen: %v %v", f["v"], f["screen"])
 	}
-	if f["now"] != "2026-11-20T19:31:05+01:00" {
+	if f["now"] != "2026-11-20T19:31:05.000+01:00" {
 		t.Fatalf("now is not RFC 3339 with its zone: %v", f["now"])
 	}
 	top := f["top"].(map[string]any)

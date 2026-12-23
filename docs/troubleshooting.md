@@ -126,6 +126,10 @@ interrupted task is queued to build again, and nothing starts by itself: in
 Manual, confirm the build when Marshal offers it; in Auto, type `/continue` or
 press `y` on the Board and confirm with `Enter`.
 
+If the end came while Git was still making the task's copy of the project, the
+half-made folder is moved aside, never deleted, when the task is built again. You
+can remove it from the clean-up card.
+
 A question of the Marshal that was open stays open. Answer it as usual: Marshal
 opens the conversation again if it has to and delivers your answer once.
 

@@ -236,11 +236,16 @@ function createConsoleRuns(dependencies) {
     return (task.manualAttempts || []).filter(a => a.taskId === id && (!owner || a.runId === owner));
   }
 
+  // A stage of the run in words. "current" alone reads like the task's own state.
+  function stageWords(state) {
+    return {current: "under way", todo: "not started"}[state] || state;
+  }
+
   function progress(task, historical) {
     const steps = node("ol", "cr-steps");
     function step(name, state) {
       if (!name) return;
-      const line = node("li", "", join(name, state));
+      const line = node("li", "", join(name, stageWords(state)));
       line.setAttribute("data-state", state || "");
       steps.append(line);
     }
@@ -284,7 +289,7 @@ function createConsoleRuns(dependencies) {
     if (!historical) {
       const plan = frame.plan;
       fact(box, "Run plan", join(plan?.title, plan?.accepted));
-      group(box, "Stages", plan?.stages?.filter(s => !manual || s.state !== "skipped" || s.note).map(s => join(s.name, s.state, s.note)));
+      group(box, "Stages", plan?.stages?.filter(s => !manual || s.state !== "skipped" || s.note).map(s => join(s.name, stageWords(s.state), s.note)));
       group(box, "Board activity", frame.activity?.map(a => join(time(a.at), a.text, a.detail)));
     }
     return box;

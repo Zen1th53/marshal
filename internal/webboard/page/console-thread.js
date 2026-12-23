@@ -521,7 +521,7 @@ function createConsoleThread() {
       }
       c.took = Date.now() - c.at;
     }
-    return {state: "", text: "Took " + duration(c.took)};
+    return {state: "", text: "Took " + (c.took < 1000 ? "less than a second" : duration(c.took))};
   }
 
   // One caret and one ring move at a time: those of the last text and the last

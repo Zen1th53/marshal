@@ -91,7 +91,7 @@ var boardRetry = func(w *Workspace, ctx context.Context, id string) (string, err
 	if err != nil {
 		return "", err
 	}
-	if strings.Contains(answer, "queued (") || strings.Contains(answer, " waits for the review of ") {
+	if strings.Contains(answer, "queued (") || strings.Contains(answer, boardCommandSaved) {
 		return answer, nil
 	}
 	return retryContinuation(w, id, func() error { return w.resumeAfterDecision(ctx) })

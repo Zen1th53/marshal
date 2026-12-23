@@ -340,6 +340,11 @@
     var panel = $("ar-review");
     if (parent.moveBefore) parent.moveBefore(panel, before);
     else parent.insertBefore(panel, before);
+    // The frame may keep running through the move: tell it where it is now.
+    arvConsole = parent !== $("s-architecture");
+    arvTheme($("ar-review-frame"));
+    arvRenderAccept();
+    arvTellMirror(arvAccept);
   }
   // Elsewhere a move loads an open review again, so there the Console takes the
   // panel only when its own Architecture view is opened.
@@ -2860,7 +2865,8 @@
       kv(facts, "Manual " + a.stage, detail);
     });
     var n = rework(t);
-    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
+    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.starts > 1 ? "a worker was started " + plural(t.starts, "time") :
+      t.state === "building" || t.state === "review" ? "first attempt" : "");
     kv(facts, "Files", t.files);
     // What the worker side says now, as its own block under the review.
     var wnote = clear($("dr-worker-body")), said = [];
@@ -3669,7 +3675,9 @@
     var status = $("ar-review-accept-status");
     if (!button || !status) return;
     var unblock = $("ar-review-unblock");
-    button.hidden = !arvAccept || arvAccept.accepted;
+    // In the Console the review's own row holds Accept and what stops it.
+    button.hidden = !arvAccept || arvAccept.accepted || arvConsole;
+    status.hidden = arvConsole && !!arvAccept;
     button.disabled = !arvAccept || arvAccept.blocked || arvAcceptPending;
     button.textContent = arvAccept ? "Accept revision " + arvAccept.revision : "";
     status.textContent = !arvAccept ? "" : arvAccept.accepted ? "Architecture accepted." :
@@ -3700,6 +3708,21 @@
     };
   }
 
+  // Set by moveReview: the review stands in the Console's Architecture view.
+  var arvConsole = false;
+
+  // The frame hides its own Accept only while the Board shows one it can press.
+  function arvTellMirror(shown) {
+    var review = $("ar-review-frame"), mirror = $("ar-review-accept");
+    if (!review || !review.contentWindow || !shown) return;
+    review.contentWindow.postMessage({
+      type: "marshal-board-review-accept-visible",
+      version: shown.version, digest: shown.digest,
+      visible: !!mirror && !mirror.hidden && !mirror.disabled,
+      mirror: !arvConsole
+    }, review.reviewOrigin);
+  }
+
   function validReviewAddress(url) {
     var match = typeof url === "string" && reviewAddress.exec(url);
     return match && match[0] === url && Number(match[1]) >= 1 && Number(match[1]) <= 65535;
@@ -3716,8 +3739,8 @@
   }
 
   function arvTheme(frameEl) {
-    if (!frameEl) return;
-    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme }, frameEl.reviewOrigin);
+    if (!frameEl || !frameEl.contentWindow) return;
+    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme, look: arvConsole ? "console" : "board" }, frameEl.reviewOrigin);
   }
 
   // Full screen: the review frame is never moved or reloaded; a class widens its
@@ -3747,7 +3770,7 @@
       if (now && viewport.requestFullscreen && !document.fullscreenElement) viewport.requestFullscreen().catch(function () { /* The fixed layout already fills the window. */ });
       if (!now && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { /* Already out. */ });
       if (now && active === launcher) exit.focus({ preventScroll: true });
-      else if (!now && active === exit) launcher.focus({ preventScroll: true });
+      else if (!now && active === exit) (launcher.getClientRects().length ? launcher : frameEl || launcher).focus({ preventScroll: true });
       else if (now && frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
     }
     if (route.name === "console") applyFull();
@@ -3785,12 +3808,7 @@
       arvAccept = data.available ? data : null;
       arvAcceptPending = data.pending === true;
       arvRenderAccept();
-      var mirror = $("ar-review-accept");
-      review.contentWindow.postMessage({
-        type: "marshal-board-review-accept-visible",
-        version: data.version, digest: data.digest,
-        visible: !!mirror && !mirror.hidden && !mirror.disabled
-      }, review.reviewOrigin);
+      arvTellMirror(data);
       return;
     }
     if (data.type === "marshal-board-review-fullscreen") {
@@ -3886,6 +3904,7 @@
     show("ar-review", !!url);
     awHelpSync();
     setText("ar-review-note", note || "");
+    $("ar-review-note").className = note === "Review, comment and accept here." ? "muted plain" : "muted";
     // Keep the Accept control and its status in view above the diagram.
     var panel = $("ar-review");
     if (url && panel.scrollIntoView) panel.scrollIntoView({ block: "start" });
@@ -4408,6 +4427,17 @@
     if (!defaulted) return model;
     return model ? model + " (default)" : "Codex default (model unknown)";
   }
+  // withLinks writes text into node; a web address in it can be opened.
+  function withLinks(node, text) {
+    String(text || "").split(/(https:\/\/[^\s<>"]+)/).forEach(function (part, i) {
+      if (!part) return;
+      if (i % 2 === 0) { node.appendChild(document.createTextNode(part)); return; }
+      var a = el("a", "", part);
+      a.href = part; a.target = "_blank"; a.rel = "noopener noreferrer";
+      node.appendChild(a);
+    });
+    return node;
+  }
   function teamCard(o) {
     var li = el("li", "tcard"), head = el("div", "tc-head");
     head.appendChild(el("b", "", (o.glyph ? o.glyph + " " : "") + o.name));
@@ -4436,7 +4466,7 @@
       ci.appendChild(newBar("Marshal context used", o.contextPct, o.contextPct >= 85 ? "bad" : o.contextPct >= 65 ? "warn" : ""));
       cl.appendChild(ci); li.appendChild(cl);
     }
-    (o.problems || []).forEach(function (p) { li.appendChild(el("p", "reason", p)); });
+    (o.problems || []).forEach(function (p) { li.appendChild(withLinks(el("p", "reason"), p)); });
     var det = el("details", "tc-details");
     det.appendChild(el("summary", "", "Details"));
     if (o.facts) det.appendChild(o.facts);
@@ -6723,6 +6753,10 @@
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;
     live("down", label || "disconnected");
+    // Nothing is being sent any more, and whether it arrived is not known yet.
+    if ($("feedback")?.textContent === "Sending the action…") {
+      feedback("wait", "The connection was lost while the action was sent. Marshal's answer is asked for as soon as it is back.");
+    }
   }
 
   function onFrame(data, fromRefresh) {

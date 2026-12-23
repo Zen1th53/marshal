@@ -2,7 +2,7 @@
  1 Home   r Run   [i Inbox]   c Readiness                                       |
                                                                                 |
  FROM YOU ───────────────────────────────────────────────────────────────────── |
- queued below                                                                   |
+ T05 allow network access to api.example.test                                   |
  decision · inbox · Decide · network api.example.test                           |
                                                                                 |
  QUEUED  2 ──────────────────────────────────────────────────────────────────── |

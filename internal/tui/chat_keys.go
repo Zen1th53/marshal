@@ -145,6 +145,10 @@ func (w *Workspace) handleNativeChatKey(ctx context.Context, event KeyEvent) boo
 			return true
 		}
 	}
+	if send != "" && w.sayWhenChosen(send) {
+		w.nativeChatSendFailed(tr) // nothing thinks about it yet
+		return true
+	}
 	if send != "" && tr != nil {
 		w.confirmRequirementsFromChat(send, time.Now())
 		w.startBackground(ctx, func(ctx context.Context) {

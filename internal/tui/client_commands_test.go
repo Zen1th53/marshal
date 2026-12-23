@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -15,8 +16,10 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/Zen1th53/marshal/internal/api"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/projectid"
 )
 
@@ -252,5 +255,29 @@ func TestAttachedWindowWithoutAHostRunsItsOwnCommands(t *testing.T) {
 	client.lose.Store(1)
 	if _, err, handled := window.cmd.inHost(t.Context(), "/status"); !handled || err != errHostCommandUnknown {
 		t.Fatalf("a command that may have run = %v, handled %v", err, handled)
+	}
+}
+
+// brokenHost loses the connection once in the middle of a command. Then the host
+// that took its place answers.
+type brokenHost struct {
+	*ownerClient
+	broken atomic.Bool
+}
+
+func (c *brokenHost) SessionOperation(ctx context.Context, op control.SessionCommand) (control.SessionReply, error) {
+	if c.broken.CompareAndSwap(false, true) {
+		return control.SessionReply{}, fmt.Errorf("%w: %w: EOF", model.ErrUnavailable, api.ErrNoAnswer)
+	}
+	return control.SessionReply{State: control.Completed, Command: &control.OwnerCommandResult{Status: app.OwnerCommandLost}}, nil
+}
+
+// The host ends in the middle of a command: that is no refusal, and the window
+// says that the outcome is not known.
+func TestACommandCutOffByTheEndOfTheHostIsNotKnown(t *testing.T) {
+	window, client := attachedWindows(t).open(true)
+	window.executionClient = &brokenHost{ownerClient: client}
+	if _, err, handled := window.cmd.inHost(t.Context(), "/status"); !handled || err != errHostCommandUnknown {
+		t.Fatalf("%v, handled %v", err, handled)
 	}
 }

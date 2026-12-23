@@ -63,10 +63,7 @@ func (w *Workspace) noteManualRefusal(runID, task string, started bool, err erro
 		strings.HasPrefix(lower, "dependency is not merged")
 	reason := manualRefusalShort(err, check)
 	if started {
-		reason = strings.Join(strings.Fields(message), " ")
-		if _, detail, ok := strings.Cut(reason, ". The worker said: "); ok {
-			reason = detail
-		}
+		reason = buildEndReason(message)
 	}
 	if failed {
 		reason = w.redactedLabel(redaction.Private(buildFailureText(failureReason)))
@@ -480,6 +477,10 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 			}
 		}
 	}
+	if end, ok := v.failedBuilds[turn.task]; ok && turn.step == "build" && turn.refused == "" && !turn.cut {
+		// Another window, or a Marshal before this one, saw the build end.
+		turn.refused, turn.stopped, turn.failed = end.reason, end.started, end.failed
+	}
 	return turn
 }
 
@@ -836,7 +837,11 @@ func manualTaskWaitReason(in flowIn, t boardmodel.TaskRow, deps []string, state 
 		}
 		return &vm.Waiting{Code: code, Label: c.Label(), Source: "run"}
 	}
-	if stop := in.manualStop; stop != nil && stop.task == t.ID && (t.State == boardmodel.TaskQueued || t.State == boardmodel.TaskRework) {
+	stop := in.manualStop
+	if end, ok := in.v.failedBuilds[t.ID]; ok && (stop == nil || stop.task != t.ID) {
+		stop = &end
+	}
+	if stop != nil && stop.task == t.ID && (t.State == boardmodel.TaskQueued || t.State == boardmodel.TaskRework) {
 		if stop.failed {
 			return &vm.Waiting{Code: vm.WaitOwner, Label: t.ID + " build failed: " + stop.reason, Source: "run"}
 		}

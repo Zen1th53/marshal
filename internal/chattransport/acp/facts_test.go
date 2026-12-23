@@ -70,7 +70,7 @@ func synthOptions(model, level, mode string) []object {
 		{"id": "fast", "category": "model_config", "type": "boolean", "currentValue": true},
 		{"id": "model", "category": "model", "type": "select", "currentValue": model, "options": []object{
 			{"group": "g", "name": "Group", "options": []object{{"value": "m1", "name": "One"}, {"value": "m2", "name": "Two"}}}, {"value": "m3", "name": "Three"}}},
-		{"id": "effort", "category": "thought_level", "type": "select", "currentValue": level, "options": []object{{"value": "low"}, {"value": "high"}}},
+		{"id": "effort", "category": "thought_level", "type": "select", "currentValue": level, "options": []object{{"value": "low", "name": "Low"}, {"value": "high", "name": "Extra"}}},
 		{"id": "mode", "category": "mode", "type": "select", "currentValue": mode, "options": []object{{"value": "ask", "name": "Ask", "description": "Asks\nfirst"}, {"value": "auto", "name": "Auto"}}},
 	}
 }
@@ -104,7 +104,7 @@ func TestFactsOfASession(t *testing.T) {
 	want := chattransport.Facts{
 		CLIVersion: "9.8.7", Plan: "Gold",
 		Model: chattransport.ModelFacts{Current: "m1", List: []chattransport.ModelOption{{ID: "m1", Name: "One"}, {ID: "m2", Name: "Two"}, {ID: "m3", Name: "Three"}}},
-		Level: chattransport.LevelFacts{Current: "low", List: []string{"low", "high"}},
+		Level: chattransport.LevelFacts{Current: "low", List: []string{"low", "high"}, Names: map[string]string{"high": "Extra"}},
 		Mode:  chattransport.ModeFacts{Current: "ask", List: []chattransport.ModeOption{{ID: "ask", Name: "Ask", Meaning: "Asks first"}, {ID: "auto", Name: "Auto"}}},
 	}
 	check := func(got chattransport.Facts) {
