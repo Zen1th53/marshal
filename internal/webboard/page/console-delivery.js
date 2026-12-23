@@ -23,7 +23,8 @@ function createConsoleDelivery(thread, host) {
   function button(label, click) {
     const el = make("button", "", label);
     el.type = "button";
-    el.addEventListener("click", click);
+    // The second click of a double-click is no second answer.
+    el.addEventListener("click", event => { if (!(event?.detail > 1)) click(event); });
     return el;
   }
 
@@ -45,7 +46,7 @@ function createConsoleDelivery(thread, host) {
   let conversation = "", owner = false, online = false, busy = false, disposed = false;
   let was = {id: "", mode: ""}; // the last conversation and its work mode
   let past = [], live = [], shown = [], loading = false, begins = "";
-  let queue = null, limit = null, drawn = "", editing = null, removing = "";
+  let queue = null, limit = null, drawn = "", editing = null, removing = "", asked = 0, whole = "";
 
   // One press is one request. A lost answer is asked for again under the same
   // ID, so that it never becomes a second action.
@@ -160,8 +161,14 @@ function createConsoleDelivery(thread, host) {
     const box = make("div", "cc-item cc-tools");
     const text = message.text.replace(/\s+/g, " ").trim();
     const label = message.fromMarshal ? "Marshal's note: " : message.state === "refused" ? "Refused by the provider: " : message.held ? "Held: " : "";
-    const name = make("span", "", label + text);
-    name.title = text;
+    // A long message is cut after a few lines. A press shows the rest of it.
+    const long = (label + text).length > 160;
+    const name = make(long ? "button" : "span", "cc-words", label + text);
+    if (long) {
+      name.type = "button";
+      name.setAttribute("aria-expanded", String(whole === message.id));
+      name.addEventListener("click", () => { whole = whole === message.id ? "" : message.id; draw(true); });
+    }
     box.append(name);
     if (!owner) return box;
     const named = (what, click) => {
@@ -170,7 +177,13 @@ function createConsoleDelivery(thread, host) {
       box.append(el);
     };
     if (removing === message.id) {
-      named("Remove for good", () => { removing = ""; act({action: "remove", message: message.id, revision: message.revision}); });
+      // It takes a press only when it has stood there for a moment, and Keep
+      // stands where Remove was.
+      named("Remove for good", () => {
+        if (Date.now() - asked < 500) return;
+        removing = "";
+        act({action: "remove", message: message.id, revision: message.revision});
+      });
       named("Keep", () => { removing = ""; draw(true); });
       return box;
     }
@@ -178,10 +191,15 @@ function createConsoleDelivery(thread, host) {
     if (next) named("Move down", () => move(message, next));
     if (!message.fromMarshal && draftBox()) named("Pull back", () => pull(message));
     if (!message.fromMarshal) named("Edit", () => edit(message));
-    named("Remove", () => { removing = message.id; draw(true); });
     if (!message.fromMarshal && message.state === "intent") {
       named("Send now", () => act({action: "send-now", message: message.id, revision: message.revision}));
     }
+    named("Remove", () => {
+      removing = message.id;
+      asked = Date.now();
+      draw(true);
+      [...list.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === "Keep: " + text.slice(0, 80))?.focus();
+    });
     return box;
   }
 

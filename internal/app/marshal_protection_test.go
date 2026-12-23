@@ -145,7 +145,7 @@ func TestMarshalReservedMergeRequiresSeparateCommitBoundApproval(t *testing.T) {
 			t.Fatalf("request: %v %s", files, result)
 		}
 	}
-	if err := s.Merge(t.Context(), "run", "a"); err == nil || !strings.Contains(err.Error(), "popup") {
+	if err := s.Merge(t.Context(), "run", "a"); err == nil || !strings.Contains(err.Error(), "owner approval") {
 		t.Fatalf("merge: %v", err)
 	}
 	if requests != 1 || mustMarshalRun(t, s).Tasks[0].State != marshal.Accepted {

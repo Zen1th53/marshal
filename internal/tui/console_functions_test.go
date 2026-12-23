@@ -41,8 +41,8 @@ func TestConsoleListsInFrame(t *testing.T) {
 			row, col := cellOf(t, w, cols, rows, "Keys and commands", 0)
 			if row > 0 {
 				click(w, row, col)
-				if got := w.palette.filtered[w.palette.Selected()].Title; got != "Keys and commands" {
-					t.Fatal("click selected", got)
+				if w.palette.IsOpen() || !w.boardHelp.Load() {
+					t.Fatal("click did not open Keys")
 				}
 			}
 			statusPress(t, w, "\x1b", "?")

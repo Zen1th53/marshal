@@ -189,7 +189,7 @@ func (w *Workspace) listConversations(ctx context.Context) (string, error) {
 	if !w.drawsLists(ctx) {
 		return conversationText(reply.Sessions), nil
 	}
-	return w.offerList(ctx, paletteList{title: "CONVERSATIONS", hint: "Enter choose", empty: "no such conversation"}, rows)
+	return w.offerList(ctx, paletteList{title: "CONVERSATIONS", hint: "Click or Enter to choose", empty: "no such conversation"}, rows)
 }
 
 // offerList draws rows to choose from, unless the owner has begun something else.
@@ -211,9 +211,9 @@ func (w *Workspace) offerList(ctx context.Context, list paletteList, rows []Pale
 	select {
 	case ok := <-shown:
 		if !ok {
-			return "The list was not opened, because something else is open. Type the command again.", nil
+			return "Finish the open action, then choose the list again.", nil
 		}
-		return "Choose with ↑↓ and Enter, or type to search. Esc closes the list.", nil
+		return "Click a row or use ↑↓ and Enter. Esc closes the list.", nil
 	case <-ctx.Done():
 		return "", ctx.Err()
 	}

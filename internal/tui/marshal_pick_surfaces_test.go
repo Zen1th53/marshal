@@ -71,6 +71,12 @@ func TestAutomaticMarshalIsTheSameOnEverySurface(t *testing.T) {
 					t.Fatalf("%s: rule says %+v", name, pick)
 				}
 				got, note := w.chooseMarshalProvider(t.Context())
+				if tc.want == "agy" {
+					if got != "" || project.SavedPlanner(root) != "" {
+						t.Errorf("%s: took an unchecked planner %q", name, got)
+					}
+					continue
+				}
 				if got != tc.want || tc.blocker != "" && note != tc.blocker {
 					t.Errorf("%s: Marshal %q, %q", name, got, note)
 				}
@@ -124,15 +130,14 @@ func TestOpenChatWithoutAnyCLINamesTheSetupStep(t *testing.T) {
 	}
 }
 
-// The automatic pick outside the launch check skips a provider that is out of
-// limit, as the launch check does.
+// The chat cannot silently choose between two installed planners.
 func TestAutomaticMarshalSkipsAProviderOutOfLimit(t *testing.T) {
 	onlyPickerStubs(t, "claude", "codex")
 	reset := time.Now().Add(3 * time.Hour)
 	for _, tc := range []struct {
 		claude, codex float64
 		want          string
-	}{{0, 94, "codex"}, {94, 0, "claude"}} {
+	}{{0, 94, ""}, {94, 0, ""}} {
 		w := pickerWorkspace(t, quotaLeft("claude", tc.claude, reset), quotaLeft("codex", tc.codex, reset))
 		if got, note := w.chooseMarshalProvider(t.Context()); got != tc.want || project.SavedPlanner(w.providerRoot()) != tc.want {
 			t.Errorf("claude %v%%, codex %v%%: Marshal %q (%s), want %q", tc.claude, tc.codex, got, note, tc.want)

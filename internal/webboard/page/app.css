@@ -225,6 +225,12 @@ input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: va
 .mode-options .ghost { flex: 1 1 148px; display: grid; align-content: start; gap: var(--space-1); padding: var(--space-3); text-align: left; }
 .mode-options .ghost span { font-size: 13px; font-weight: 400; }
 .mode-options .command-confirm { order: 1; margin: 0; }
+.mode-options .mode-locked { cursor: default; border-style: dashed; color: var(--muted); }
+.mode-options .mode-locked b { display: flex; align-items: center; gap: var(--space-1); }
+.mode-options .mode-locked .mode-soon { margin-left: auto; font-size: 12px; }
+.mode-options .mode-locked-said { order: 2; flex: 1 1 100%; margin: 0; }
+.mode-options .mode-locked-said:empty { display: none; }
+.lock-icon { width: 14px; height: 14px; flex: none; margin-right: 4px; vertical-align: -2px; fill: none; stroke: currentColor; stroke-width: 1.4; stroke-linejoin: round; }
 
 /* Views that come in a later release: listed, dimmed, not links. */
 .later { margin-top: var(--space-4); display: flex; flex-direction: column; gap: 0; }
@@ -977,7 +983,8 @@ main { max-width: none; padding-inline: var(--space-6); }
 /* The Auto view opens with its own sentence. */
 #console-shell:has(#console-auto > .console-auto:not([hidden])) #console-lead { display:none; }
 #console-first, #console-attention, #console-auto { flex:none; min-width:0; }
-#console-attention:has(.ca-card) { margin-bottom:20px; }
+#console-attention:has(.ca-card) { margin-bottom:10px; }
+#console-shell #console-why { max-width:60ch; margin:0; padding:0 20px 10px; color:var(--muted); font:15px/1.55 var(--sans); overflow-wrap:anywhere; }
 /* One centred column: the composer and its results line up with the text above. */
 #console-composer {
   position:relative; flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 0;
@@ -998,7 +1005,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-feedback:not(:has(.command-confirm,#run-confirm:not([hidden],:empty),#command-failure:not([hidden]))) { position:relative; z-index:6; overflow:visible; }
 #console-feedback .feedback:is(.ok,.wait) {
   position:absolute; left:50%; bottom:10px; translate:-50% 0; width:max-content; max-width:calc(100% - 40px); padding:6px 16px;
-  border:1px solid var(--line); border-radius:var(--radius-round); background:var(--panel-2); box-shadow:var(--float); font:500 13px/1.5 var(--sans);
+  border:1px solid var(--line); border-radius:var(--radius-md); background:var(--panel-2); box-shadow:var(--float); font:500 13px/1.5 var(--sans);
 }
 #console-feedback #command-failure { color:var(--bad); border-color:var(--bad); }
 #console-feedback [data-console-repeat] { display:none; }
@@ -1017,11 +1024,15 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell[data-start] #console-lead { padding-bottom:0; }
 #console-shell[data-start] .console-column { display:block; padding-top:0; padding-bottom:10px; }
 #console-shell[data-start] #console-composer { margin-bottom:7vh; }
+#console-shell[data-start] #console-thread .ct-list { padding-block:0; }
+#console-shell[data-start] #console-composer .cc-row ~ .cc-feedback:empty { min-height:14px; }
+/* The steps that Marshal offers next stand under the box, quiet as the ways to begin. */
+#console-steps:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:8px; }
 #console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
 #console-starts[aria-label="Work mode"] { padding-top:6px; }
 @media (max-width:640px) { #console-shell #console-starts { inset-inline:14px; } }
-#console-shell #console-starts button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
-#console-shell #console-starts button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }
+#console-shell :is(#console-starts,#console-steps) button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
+#console-shell :is(#console-starts,#console-steps) button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }
 #console-shell[data-start]:has(.cp-dialog[open]) #console-lead { opacity:0; }
 #console-functions { max-height:35dvh; overflow:auto; }
 #console-functions .cf-status:empty { display:none; }
@@ -1036,7 +1047,8 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 :is(#console-open-runs,#console-more,#console-look):is(:hover,[aria-expanded="true"]) { color:var(--text); }
 #console-look:not([hidden]) { display:flex; align-items:center; gap:8px; padding-inline:12px; }
 #console-look b { font-weight:400; }
-@media (max-width:640px) { #console-look b { display:none; } }
+#console-more b { display:none; font-weight:400; }
+@media (max-width:640px) { #console-look b, #console-more span { display:none; } #console-more b { display:inline; } }
 #console-look span { position:relative; width:15px; height:15px; }
 #console-look svg { position:absolute; inset:0; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
 [data-theme="dark"] #console-look svg + svg, [data-theme="light"] #console-look svg:first-child { opacity:0; transform:rotate(-60deg) scale(.6); }
@@ -1162,6 +1174,18 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 @keyframes console-lift { from { opacity:0; transform:translateY(8px); } }
 @media (prefers-reduced-motion:no-preference) {
   #console-look svg { transition:opacity var(--motion-base) ease-out, transform 260ms var(--motion-arrive); }
-  #console-starts button { transition:transform var(--motion-fast) var(--motion-arrive); }
+  :is(#console-starts,#console-steps) button { transition:transform var(--motion-fast) var(--motion-arrive); }
   #console-lead { transition:opacity 80ms ease-out; }
 }
+
+/* ---- shared by the sections: one switch and one search field */
+#console-shell button.cv-switch { display:flex; align-items:flex-start; gap:14px; padding:4px 0; border:0; background:none; color:var(--text); text-align:start; }
+#console-shell .cv-switch > i { position:relative; flex:none; width:34px; height:20px; margin-top:2px; box-sizing:border-box; border:1px solid var(--control-edge); border-radius:var(--radius-round); background:var(--panel); }
+#console-shell .cv-switch > i::before { content:""; position:absolute; left:3px; top:3px; width:12px; height:12px; border-radius:var(--radius-round); background:var(--muted); }
+#console-shell .cv-switch[aria-checked="true"] > i { border-color:var(--accent); }
+#console-shell .cv-switch[aria-checked="true"] > i::before { background:var(--accent); transform:translateX(14px); }
+#console-shell input.cv-find { box-sizing:border-box; min-width:0; height:40px; min-height:40px; margin:0; padding:0 12px; color:var(--text); background:var(--panel); border:1px solid var(--control-edge); border-radius:var(--radius-sm); font:14px/1.5 var(--sans); }
+#console-shell input.cv-find::placeholder { color:var(--muted); opacity:1; }
+#console-shell input.cv-find:focus { border-color:var(--accent); outline:0; }
+@media (max-width:719px) { #console-shell input.cv-find { height:44px; font-size:16px; } }
+@media (prefers-reduced-motion:no-preference) { #console-shell .cv-switch > i::before { transition:transform var(--motion-fast) var(--motion-arrive); } }

@@ -45,7 +45,7 @@ globalThis.consoleLevel = function (options, choose) {
     for (const layer of dust.canvas?.marshalParticles?.layers || []) { layer.now[16] = part; layer.rate[16] = 0; }
   }
   function tick(time) {
-    const gap = Math.min(.05, (time - last) / 1000 || .016);
+    const gap = Math.max(0, Math.min(.05, (time - last) / 1000 || .016));
     last = time;
     pos += (goal - pos) * (1 - Math.exp(-gap / (grip ? .022 : .055)));
     if (Math.abs(goal - pos) < .0004) pos = goal;

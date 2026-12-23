@@ -201,7 +201,7 @@ test("a review that waits offers an engine and the merge, and both go with the w
     {op: "settings/set", target: {kind: "setting", id: "review-provider"}, revision: 1, token: "setting"},
     {op: "manual/merge", target: {kind: "run", id: "RUN-1"}, taskId: "T1", runId: "RUN-1", revision: 4, token: "merge"});
   await open(p);
-  assert.ok(p.button("Merge on your own checks"), "no row has to be opened first");
+  assert.ok(p.button("Merge without a review"), "no row has to be opened first");
   const change = p.button("Let Codex review");
   change.click();
   await settle();

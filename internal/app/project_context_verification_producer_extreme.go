@@ -360,7 +360,10 @@ func (r *Runtime) verifyRequiredMarshalIntegrationWithCLI(ctx context.Context, s
 		if err != nil {
 			return session, binding, err
 		}
-		if !requiredVerifierKnownIdentity(current.observedModel) || !requiredVerifierKnownIdentity(current.session) || current.binaryDigest == "" || current.provider != cli.Provider || current.preparation.head != head || current.preparation.tree != binding.TreeDigest || current.preparation.receipt.Stage != "review" || current.preparation.receipt.Binding.RunID != binding.RunID || current.preparation.receipt.ID != group.receipt.ID {
+		if err := missingCheckerIdentity("final check", cli, current); err != nil {
+			return session, binding, err
+		}
+		if current.binaryDigest == "" || current.provider != cli.Provider || current.preparation.head != head || current.preparation.tree != binding.TreeDigest || current.preparation.receipt.Stage != "review" || current.preparation.receipt.Binding.RunID != binding.RunID || current.preparation.receipt.ID != group.receipt.ID {
 			return session, binding, projectcontext.ErrReviewPending
 		}
 		// The verifier may be a worker's provider, never a worker's session: it
@@ -446,6 +449,9 @@ func (r *Runtime) verifyRequiredMarshalIntegrationWithCLI(ctx context.Context, s
 	envelope := verification.BundleEnvelope{Bundle: bundle, Payloads: payloads}
 	if err = r.retainRequiredCanonicalVerifierProof(ctx, source, session, capture, target, envelope); err != nil {
 		return session, binding, err
+	}
+	if run.RetryChecker != "" {
+		ctx = context.WithValue(ctx, architectureCheckerKey{}, run.RetryChecker)
 	}
 	_, err = r.Verification().Attest(ctx, session.ID, envelope, "runtime-integrated-checks-and-fresh-independent-verifier")
 	return session, binding, err

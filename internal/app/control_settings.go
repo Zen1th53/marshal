@@ -219,8 +219,23 @@ func readSettingRows(ctx context.Context, st *store.Store, projectID, root strin
 	if err != nil {
 		return settingscatalog.Snapshot{}, err
 	}
+	autoLocked := false
+	if marshal.AutoLocked() {
+		// Manual is the only choice, so there is nothing to change once a new
+		// project has taken it.
+		asks, err := st.ProjectNeedsWorkModeChoice(ctx, projectID)
+		if err != nil {
+			return settingscatalog.Snapshot{}, err
+		}
+		autoLocked = !asks
+	}
 	for i := range rows {
-		if active && rows[i].Key == "work-mode" {
+		if rows[i].Key != "work-mode" {
+			continue
+		}
+		if autoLocked {
+			rows[i].LockedReason = marshal.AutoLockedText
+		} else if active {
 			rows[i].LockedReason = marshal.ErrWorkModeLocked.Error()
 		}
 	}

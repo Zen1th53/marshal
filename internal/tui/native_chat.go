@@ -910,6 +910,10 @@ func (w *Workspace) setChatTurn(id string, owner, native bool, dropTarget string
 		w.chat.turnRunning = true
 	}
 	w.chat.mu.Unlock()
+	// A message answers the invitation to start again, even without a new goal.
+	if owner && w.currentNext() != nil {
+		w.clearNext()
+	}
 	return func() {
 		w.chat.mu.Lock()
 		if w.chat.turnID == id {

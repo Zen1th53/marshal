@@ -312,6 +312,15 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	if err := h.runtime.requireLifecycleOwner(); err != nil {
 		return control.Receipt{}, err
 	}
+	switch c.Operation.(type) {
+	case control.MarshalStop, control.MarshalClose, control.MarshalPlan:
+		// Stopping, closing and delivering finish a run; planning asks for
+		// the project's own work mode.
+	default:
+		if err := h.runtime.Marshal().autoRunLocked(ctx, c.TargetID); err != nil {
+			return control.Receipt{}, err
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
@@ -690,7 +699,7 @@ func (h *ExecutionHost) Snapshot(ctx context.Context, q control.Query) (control.
 	}
 	if s := h.services[query.ID]; s != nil {
 		if pause := state.Run.Pause; !state.Running && (state.Run.PlanID != "" && takesPlanChange(state.Run) || state.Run.AmendmentPendingResume ||
-			pause != nil && pause.Code == marshal.CodePlanCheckFix) {
+			state.Run.ReworkDropTask() != "" || pause != nil && pause.Code == marshal.CodePlanCheckFix) {
 			// A live planner can stage a changed plan after this execution ended.
 			// Project its durable revision instead of the final pause snapshot.
 			run, err := s.Snapshot(ctx, query.ID)

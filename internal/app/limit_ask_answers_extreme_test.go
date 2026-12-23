@@ -223,3 +223,68 @@ func TestWaitedStepIsNotTheOwner(t *testing.T) {
 		t.Fatalf("the review = %q, %v", reply, err)
 	}
 }
+
+func TestUnreadableResetAsksAgain(t *testing.T) {
+	ctx, r, s, result, ask := limitedBuild(t)
+	run, task := result.RunID, result.TaskID
+	if _, err := r.AnswerLimitAsk(ctx, s, run, task, ask.ID, marshal.LimitWait); err != nil {
+		t.Fatal(err)
+	}
+	s.now = func() time.Time { return ask.ResetAt.Add(time.Minute) }
+	step, err := r.EndLimitWait(ctx, s, run, task, ask.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	hold := &DispatchAdmissionError{Admission: DispatchAdmission{Code: AdmissionQuotaUnknown, Provider: "codex"}}
+	err = s.settleLimitAsk(step, run, task, "build", hold)
+	next := ownerWorkerTask(t, ctx, s, run, task).OpenLimitAsk()
+	if next == nil || next.ID == ask.ID || next.Answer != "" {
+		t.Fatalf("question = %+v, error = %v", next, err)
+	}
+	waited, err := r.AnswerLimitAsk(ctx, s, run, task, next.ID, marshal.LimitWait)
+	if err != nil || !waited.ResetAt.After(s.clock()) {
+		t.Fatalf("wait = %+v, %v", waited, err)
+	}
+}
+
+func TestUnreadableResetOneOwnerRetry(t *testing.T) {
+	ctx, r, s, result, ask := limitedBuild(t)
+	run, task := result.RunID, result.TaskID
+	if _, err := r.RetryUnreadableLimit(ctx, s, run, task, ask.ID); err == nil {
+		t.Fatal("ordinary limit allowed retry")
+	}
+	if _, err := r.AnswerLimitAsk(ctx, s, run, task, ask.ID, marshal.LimitStop); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.recordLimitAsk(ctx, run, task, "build", marshal.LimitAsk{From: "codex", Unreadable: true}); err != nil {
+		t.Fatal(err)
+	}
+	next := ownerWorkerTask(t, ctx, s, run, task).OpenLimitAsk()
+	retry, err := r.RetryUnreadableLimit(ctx, s, run, task, next.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.RetryUnreadableLimit(ctx, s, run, task, next.ID); !errors.Is(err, ErrLimitAskChanged) {
+		t.Fatalf("repeated answer: %v", err)
+	}
+	snapshot, err := s.Snapshot(ctx, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	worker := snapshot.Tasks[taskIndex(snapshot, task)]
+	ResetProviderCooldowns()
+	t.Cleanup(ResetProviderCooldowns)
+	s.QuotaLeft = func(string) (int, bool) { return 0, false }
+	providerHealth.Mark("codex", "usage limit", s.clock().Add(-time.Second))
+	if _, err := s.reserveRecoveryStart(retry, "another-run", snapshot, worker, ""); err == nil {
+		t.Fatal("another run took the retry")
+	}
+	undo, err := s.reserveRecoveryStart(retry, run, snapshot, worker, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	undo()
+	if _, err := s.reserveRecoveryStart(retry, run, snapshot, worker, ""); err == nil {
+		t.Fatal("another launch reused the answer")
+	}
+}

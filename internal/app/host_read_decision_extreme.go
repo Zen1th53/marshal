@@ -139,7 +139,7 @@ func (h *ExecutionHost) DecideProposalPermission(ctx context.Context, req permis
 	if decision.applicationErr != nil {
 		outcome = "failed"
 	}
-	turn := chattransport.Turn{ID: "decision:" + req.ProposalID, Text: fmt.Sprintf("## MARSHAL operator popup decision\n\n%s: %s\n", outcome, req.Object)}
+	turn := chattransport.Turn{ID: "decision:" + req.ProposalID, Text: fmt.Sprintf("## MARSHAL operator decision\n\n%s: %s\n", outcome, req.Object)}
 	if decision.applicationErr != nil {
 		turn.Text += redaction.RedactContent(hideBriefProtocol(decision.applicationErr.Error()), nil) + "\n"
 	}

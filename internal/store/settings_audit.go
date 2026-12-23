@@ -97,13 +97,22 @@ func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, project
 		// to undo what the owner changed meanwhile.
 		return 0, nil, fmt.Errorf("%w: marshal_settings revision %d, expected %d", model.ErrConflict, current, expected)
 	}
-	if err := checkSettingsAuthority(actor, old, settings); err != nil {
+	before := old
+	if marshal.AutoLocked() {
+		if settings.WorkMode == marshal.WorkModeAuto && old.WorkMode != marshal.WorkModeAuto {
+			return 0, nil, marshal.ErrAutoLocked
+		}
+		// While Auto is locked the project is in Manual already. Any saved
+		// setting saves that mode, and it is nobody's change to refuse.
+		settings.WorkMode, before.WorkMode = marshal.WorkModeManual, marshal.WorkModeManual
+	}
+	if err := checkSettingsAuthority(actor, before, settings); err != nil {
 		return 0, nil, err
 	}
-	if err := checkOutsidePrograms(actor, old, settings); err != nil {
+	if err := checkOutsidePrograms(actor, before, settings); err != nil {
 		return 0, nil, err
 	}
-	if settings.WorkMode != old.WorkMode {
+	if settings.WorkMode != before.WorkMode {
 		if err := checkWorkModeUnlocked(ctx, tx, projectID); err != nil {
 			return 0, nil, err
 		}

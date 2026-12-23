@@ -30,10 +30,10 @@ func TestPickerStaleZeroReadingDoesNotBlock(t *testing.T) {
 		t.Errorf("stale quota label = %q", got)
 	}
 	if w.decideMarshalPicker(t.Context()) {
-		t.Fatal("an old 0% reading opened the picker instead of using the only provider")
+		t.Fatal("an old 0% reading blocked the choice")
 	}
-	if got := loadDefaultProvider(w.providerRoot()); got != "claude" {
-		t.Fatalf("saved provider = %q, want claude", got)
+	if got := loadDefaultProvider(w.providerRoot()); got != "" || !w.plannerAsked().asked {
+		t.Fatalf("saved provider = %q, want an explicit choice", got)
 	}
 
 	fresh := pickerWorkspace(t, quota(5*time.Minute))

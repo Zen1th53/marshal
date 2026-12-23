@@ -304,6 +304,11 @@ func (w *Workspace) ownerDecisionReply(text string) (string, bool) {
 	}
 	words := strings.TrimPrefix(strings.ToLower(normalizeChatSentence(text)), "you ")
 	switch words {
+	case "yes", "no", "y", "n", "allow", "deny":
+		if len(w.pendingInboxRequests()) != 0 {
+			return "Nothing sent. To answer a permission card, click a button or press the key shown on it.", true
+		}
+		return "", false
 	case "decide", "decide it", "decide this", "decide for me", "decide yourself", "make the decision", "make the call", "your call",
 		"approve", "approve it", "approve this", "approve the restart", "confirm", "confirm it", "confirm this", "confirm the restart",
 		"restart", "restart the run", "resume", "resume the run", "continue the run", "decide whether to restart":
