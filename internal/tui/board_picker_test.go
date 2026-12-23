@@ -53,6 +53,15 @@ func TestFirstRunNeverChoosesInSilence(t *testing.T) {
 	if !strings.Contains(one.answer, "Codex is your Marshal") || !strings.Contains(one.answer, "Claude Code is at its limit") {
 		t.Fatalf("the choice was not said: %q", one.answer)
 	}
+	// A check that makes an engine ready answers before or after its engine is taken.
+	one.recordCommandResultAt("", "/harness verify codex", "codex is ready", nil, nil)
+	after := one.answer
+	one.sayPlanner("codex", "", nil)
+	for _, got := range []string{after, one.answer} {
+		if !strings.Contains(got, "codex is ready") || !strings.Contains(got, "Codex is your Marshal") {
+			t.Fatalf("one answer replaced the other: %q", got)
+		}
+	}
 }
 
 func TestFirstRunEnterContinuesWithoutPlanner(t *testing.T) {

@@ -47,7 +47,49 @@ func (w *Workspace) plannerAsked() bool {
 func (w *Workspace) sayPlanner(chosen, before string, cands []pickerCand) {
 	text := plannerSentence(chosen, before, cands)
 	w.RecordActivity(text)
-	w.memoryAnswer(text, false)
+	w.mu.Lock()
+	if isWebLinkReply(w.answer) {
+		// The link is copied from this very answer; Activity has the sentence.
+		w.mu.Unlock()
+		return
+	}
+	w.outputSeq.Add(1)
+	w.plannerSaid, w.plannerSaidAt = text, time.Now()
+	// The check that made the engine ready may just have answered: the sentence
+	// goes below that answer, not in its place.
+	if w.answer != "" && !leavesByItself(w.answer) {
+		text = w.answer + "\n" + text
+	} else {
+		w.answerIsError = false
+	}
+	w.answer = text
+	w.state.LastOutput, w.state.LastOutputIsError = text, w.answerIsError
+	w.bindAnswerLink(text)
+	w.mu.Unlock()
+	w.requestRepaint()
+}
+
+// plannerSaidFor is how long an arriving command answer keeps the sentence of
+// sayPlanner: the same check can answer a moment after its engine was taken.
+const plannerSaidFor = 5 * time.Second
+
+// keepPlannerSaidLocked adds the sentence said a moment ago to the answer of a
+// command. A command that names the Marshal itself has the last word.
+func (w *Workspace) keepPlannerSaidLocked(cmd, answer string) string {
+	said := w.plannerSaid
+	w.plannerSaid = ""
+	if said == "" || time.Since(w.plannerSaidAt) > plannerSaidFor || strings.HasPrefix(cmd, "/marshal") || leavesByItself(answer) {
+		return answer
+	}
+	if answer == "" {
+		return said
+	}
+	return answer + "\n" + said
+}
+
+// leavesByItself reports a short confirmation that the bottom line drops again.
+func leavesByItself(answer string) bool {
+	return strings.HasPrefix(answer, "Work mode set to ") || strings.HasPrefix(answer, "Work mode is set to ")
 }
 
 // plannerSentence says who the Marshal is, why, and how to choose another one.

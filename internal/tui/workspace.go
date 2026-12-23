@@ -372,6 +372,8 @@ type Workspace struct {
 	// outputSeq.
 	answer              string
 	answerIsError       bool
+	plannerSaid         string // sayPlanner's sentence, until the next command answer
+	plannerSaidAt       time.Time
 	lastRefusal         *marshal.RefusalReceipt
 	commandFailure      commandFailure                       // guarded by mu
 	commandFailureAck   uint64                               // output sequence dismissed with the failure, guarded by mu
@@ -2137,6 +2139,9 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 	if cmd != "/help all" {
 		w.state.LastOutput = activityTail(w.state.LastOutput)
 	}
+	if !privateLink {
+		w.state.LastOutput = w.keepPlannerSaidLocked(cmd, w.state.LastOutput)
+	}
 	w.answer, w.answerIsError = w.state.LastOutput, w.state.LastOutputIsError
 	w.bindAnswerLink(w.answer)
 	if receipt, ok := marshal.RefusalOf(err); ok {
@@ -2158,7 +2163,7 @@ func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, exp
 		w.scrollOffset = strings.Count(w.state.LastOutput, "\n") + 2
 	}
 	transient := ""
-	if err == nil && (strings.HasPrefix(resp, "Work mode set to ") || strings.HasPrefix(resp, "Work mode is set to ")) {
+	if err == nil && leavesByItself(resp) {
 		// A confirmation, not a state: it leaves the bottom line by itself.
 		transient = w.answer
 	}
