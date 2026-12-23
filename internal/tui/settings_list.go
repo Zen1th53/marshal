@@ -11,10 +11,9 @@ import (
 
 // /marshal settings in the terminal: a list with one row for each setting, its
 // name, value and one sentence. Where a value comes from, what Marshal would
-// choose and why stand under the list, for the chosen row only. Enter puts the
-// command into the message box; the list itself changes nothing.
+// choose and why stand under the list, for the chosen row only. Enter opens its values.
 
-var settingsList = paletteList{title: "SETTINGS", hint: "Enter writes the command", empty: "no such setting", columns: true}
+var settingsList = paletteList{title: "SETTINGS", hint: "Click or Enter for values", empty: "no such setting", columns: true}
 
 // listCells is a row in columns, and what is said about it once it is chosen.
 type listCells struct {
@@ -85,8 +84,7 @@ func settingSentence(r settingscatalog.Row) string {
 	return r.Help
 }
 
-// settingCommand is what Enter writes for a row, or "" when the value cannot be
-// changed with a command here.
+// settingCommand identifies editable settings and their command equivalents.
 func settingCommand(r settingscatalog.Row) string {
 	if r.LockedReason != "" {
 		return ""
@@ -169,12 +167,12 @@ func settingRow(r settingscatalog.Row, note string) PaletteAction {
 		c.detail = append(c.detail, reasons)
 	}
 	if len(pinnedKeys(pinRow(rowPinKey(r.Key)))) > 0 && r.LockedReason == "" && !strings.Contains(reasons, "pinned:") {
-		c.detail = append(c.detail, "Marshal may choose it. To keep this value: /marshal settings "+rowPinKey(r.Key)+" pin")
+		c.detail = append(c.detail, "Marshal may choose it. Choose Keep current value to pin it.")
 	}
 	command := settingCommand(r)
 	return PaletteAction{ID: "settings/" + r.Key, Title: c.name, Description: r.Key + " " + c.value + " " + c.text, Command: command,
 		Disabled: command == "", cells: &c,
-		Run: func(w *Workspace, _ context.Context) { w.writeCommand(command) }}
+		Run: func(w *Workspace, ctx context.Context) { w.openSettingValues(ctx, r, c.name) }}
 }
 
 // rowPinKey is a setting that stands for the row: one of the two for a model and
@@ -187,25 +185,6 @@ func rowPinKey(row string) string {
 		return p + "-worker-model"
 	}
 	return row
-}
-
-// writeCommand puts the start of a command where the owner types, for them to
-// finish. A message they have begun is never replaced.
-func (w *Workspace) writeCommand(command string) {
-	if w.nativeChatShown() && w.nativeChatFocused() {
-		if text, _, _ := w.composerDraft(); text != "" {
-			w.setOutput("Your message box has text in it. To change the setting: "+command+"<value>", false)
-			return
-		}
-		w.chat.mu.Lock()
-		w.chat.view.SetDraft(command, len([]rune(command)))
-		w.chat.mu.Unlock()
-		w.requestRepaint()
-		return
-	}
-	w.composer.SetText(command)
-	w.composer.SetCursor(len([]rune(command)))
-	w.requestRepaint()
 }
 
 // detailRows is the room under the list. It does not depend on the chosen row,

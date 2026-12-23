@@ -98,7 +98,7 @@ func TestModelRestartNeedsSameIdleChat(t *testing.T) {
 	w.chat.tr, w.chat.launch, w.chat.provider = tr, "first", "claude"
 	w.chat.mu.Unlock()
 	w.openPickerFor(w.marshalPickerConfig(ctx, []pickerCand{{provider: "claude"}}))
-	w.clickMarshalPicker(ctx, "cycle-model")
+	w.cycleMarshalOwn(ctx, false)
 	view := w.marshalPickerPaint()
 	if view.own == nil || view.own.restartTarget == "" || view.own.model != "fable" {
 		t.Fatalf("missing choice: %+v", view.own)

@@ -159,7 +159,7 @@ const (
 const (
 	altScreenOn, altScreenOff = "\x1b[?1049h", "\x1b[?1049l"
 	pasteOn, pasteOff         = "\x1b[?2004h", "\x1b[?2004l"
-	mouseOn, mouseOff         = "\x1b[?1000h\x1b[?1006h", "\x1b[?1006l\x1b[?1000l"
+	mouseOn, mouseOff         = "\x1b[?1000h\x1b[?1003h\x1b[?1006h", "\x1b[?1006l\x1b[?1003l\x1b[?1000l"
 	cursorOn, cursorOff       = "\x1b[?25h", "\x1b[?25l"
 	pasteStart, pasteEnd      = "\x1b[200~", "\x1b[201~"
 )

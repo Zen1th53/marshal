@@ -360,8 +360,15 @@ const restartPickerRow = "save-and-restart"
 func (w *Workspace) saveAndRestartPicker(ctx context.Context) {
 	w.marshalPicker.mu.Lock()
 	cfg, i := w.marshalPicker.cfg, w.marshalPicker.cursor
-	if !w.marshalPicker.open || cfg.own == nil || cfg.own.restartTarget == "" || !cfg.own.changed() || i < 0 || i >= len(cfg.cands) || cfg.cands[i].provider != cfg.current {
+	if !w.marshalPicker.open || cfg.own == nil || cfg.own.restartTarget == "" || i < 0 || i >= len(cfg.cands) || cfg.cands[i].provider != cfg.current {
 		w.marshalPicker.mu.Unlock()
+		return
+	}
+	if !cfg.own.changed() {
+		provider, target := cfg.current, cfg.own.restartTarget
+		w.marshalPicker.mu.Unlock()
+		w.closeMarshalPicker()
+		w.setOutput(w.restartForModel(ctx, provider, target), false)
 		return
 	}
 	cfg.own.restart = true
@@ -371,10 +378,6 @@ func (w *Workspace) saveAndRestartPicker(ctx context.Context) {
 
 // clickMarshalPicker applies the row a click reached, named by its provider.
 func (w *Workspace) clickMarshalPicker(ctx context.Context, provider string) {
-	if provider == "cycle-model" || provider == "cycle-effort" {
-		w.cycleMarshalOwn(ctx, provider == "cycle-effort")
-		return
-	}
 	if provider == restartPickerRow {
 		w.saveAndRestartPicker(ctx)
 		return
@@ -538,18 +541,23 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		body = append(body, "", v.fg("failed", view.note))
 	}
 	if view.own != nil {
+		lines := view.own.lines(view.onCurrent())
 		if view.own.own.blocked() == "" {
-			for i, id := range []string{"cycle-model", "cycle-effort"} {
-				row := len(body) + 2 + i
-				if row < h-2 {
-					v.hit(boardHit{row: r.Y + 1 + row, x0: r.X + 1 + in, x1: r.X + 1 + in + inner, kind: hitPicker, id: id})
+			for i, key := range "oe" {
+				y := 3 + len(body) + i
+				if y < r.H {
+					v.hit(boardHit{row: r.Y + y, x0: r.X + 1 + in, x1: r.X + w - 1, kind: hitPicker, id: view.current, action: key})
 				}
 			}
 		}
-		body = append(body, view.own.lines(view.onCurrent())...)
-		if view.onCurrent() && view.own.changed() && view.own.restartTarget != "" && len(body) < h-2 {
+		body = append(body, lines...)
+		if view.onCurrent() && view.own.own.blocked() == "" && view.own.restartTarget != "" && len(body) < h-2 {
 			v.hit(boardHit{row: r.Y + 1 + len(body), x0: r.X + 1 + in, x1: r.X + 1 + in + inner, kind: hitPicker, id: restartPickerRow})
-			body = append(body, "  [r] Save and restart chat now")
+			label := "  [r] Restart chat now with saved settings"
+			if view.own.changed() {
+				label = "  [r] Save and restart chat now"
+			}
+			body = append(body, label)
 		}
 	}
 	return v.box(title, body, nil, view.hint(arrows), w, h)
@@ -583,4 +591,25 @@ func (view marshalPickerView) hint(arrows string) string {
 		return rest
 	}
 	return "Enter keep · " + rest
+}
+
+// A click advances and saves the displayed setting in one step. Keyboard
+// changes still stage both fields until Enter.
+func (w *Workspace) clickPickerSetting(ctx context.Context, h boardHit) {
+	if h.id == "" || w.currentMarshalProvider() != h.id {
+		return
+	}
+	w.cycleMarshalOwn(ctx, h.action == 'e')
+	view := w.marshalPickerPaint()
+	if view.own == nil || view.own.note != "" {
+		return
+	}
+	if !view.own.changed() {
+		w.setOutput("No different value is available. The model and effort are unchanged.", false)
+		w.marshalPicker.mu.Lock()
+		w.marshalPicker.note = "No different value is available."
+		w.marshalPicker.mu.Unlock()
+		return
+	}
+	w.clickMarshalPicker(ctx, h.id)
 }

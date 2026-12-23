@@ -118,8 +118,8 @@ func TestModelRestartFromPicker(t *testing.T) {
 	}
 	chatBoundTo(t, root, started()[0], "manual-session")
 	w.openPickerFor(w.marshalPickerConfig(ctx, []pickerCand{{provider: "claude"}}))
-	w.clickMarshalPicker(ctx, "cycle-model")
-	w.clickMarshalPicker(ctx, "cycle-model")
+	w.cycleMarshalOwn(ctx, false)
+	w.cycleMarshalOwn(ctx, false)
 	w.clickMarshalPicker(ctx, restartPickerRow)
 	chats := started()
 	if len(chats) != 2 || !chatEnded(chats[0]) || chats[1].session.SessionID != "manual-session" || !argPair(chats[1].session.Args, "--model", "opus") {
@@ -149,8 +149,8 @@ func TestModelRestartFromAttachedWindow(t *testing.T) {
 	window.followHostedChat(client)
 	chatWaitFor(t, "the idle chat", func() bool { return window.modelRestartTarget("claude") != "" })
 	window.openPickerFor(window.marshalPickerConfig(ctx, []pickerCand{{provider: "claude"}}))
-	window.clickMarshalPicker(ctx, "cycle-model")
-	window.clickMarshalPicker(ctx, "cycle-model")
+	window.cycleMarshalOwn(ctx, false)
+	window.cycleMarshalOwn(ctx, false)
 	window.handleMarshalPickerKey(ctx, KeyEvent{Type: KeyRune, Rune: 'r'})
 	chats := started()
 	if len(chats) != 2 || !chatEnded(chats[0]) || !argPair(chats[1].session.Args, "--model", "opus") {
