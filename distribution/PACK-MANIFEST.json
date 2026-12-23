@@ -5031,8 +5031,8 @@
     },
     {
       "path": "internal/app/marshal_orphan_lane_extreme_test.go",
-      "sha256": "ab8d93194b30656d592fd883927b2dbad9ceac5208dcf47edfd7e4ea430d8aa3",
-      "bytes": 13095
+      "sha256": "55708b92080a8c62beabc3714f3be2fc9eb7b2cf2c019e609bd3e905246cb67d",
+      "bytes": 13530
     },
     {
       "path": "internal/app/marshal_owner_builders_extreme.go",
@@ -5241,8 +5241,8 @@
     },
     {
       "path": "internal/app/marshal_provider_switch_extreme.go",
-      "sha256": "75b9734c8e5ad51ba2c2593cf6e92a759e401466d9bed388a81ba4356ae2e172",
-      "bytes": 10121
+      "sha256": "57cc42359321889943c7a2309bd2a6639ebf77988e084b1b5ef2fab7737dcb5e",
+      "bytes": 10027
     },
     {
       "path": "internal/app/marshal_provider_switch_test.go",
@@ -21126,8 +21126,8 @@
     },
     {
       "path": "internal/tui/host_chat_open_test.go",
-      "sha256": "4b5a501f804499ee69a891d797bd9148dc722b0576c8856e7f2704a8bbe23cfd",
-      "bytes": 5369
+      "sha256": "35fdf778a7934e09e5c3d2dedfeef515d1a08f6f29eb9efdce3a0c1c42e3cfe2",
+      "bytes": 6651
     },
     {
       "path": "internal/tui/host_chat_relaunch_test.go",
@@ -22486,8 +22486,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "ea8dae63a45866a389f5e5f769dab28836cdd632ae30e2ed8ce9daf114a963f4",
-      "bytes": 52793
+      "sha256": "8239407a5d99ba32d36ca47f850b8bcf68c6056f3ce1b8909db6d1b655e16c77",
+      "bytes": 53639
     },
     {
       "path": "internal/tui/native_chat_default_test.go",

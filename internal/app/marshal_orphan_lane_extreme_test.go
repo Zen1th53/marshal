@@ -31,19 +31,25 @@ import (
 // task again in its next lane. The run completes with no pause and no rework
 // counted.
 func TestExtremeInterruptedLaneClosedAfterRestartAndTaskRunsAgain(t *testing.T) {
-	runInterruptedLane(t, false, true)
+	runInterruptedLane(t, false, true, "")
 }
 
 // The stop came after the lane was opened and before its worker started.
 func TestLaneCutOffBeforeItsWorkerUsesUpNoRetry(t *testing.T) {
-	runInterruptedLane(t, false, false)
+	runInterruptedLane(t, false, false, "")
 }
 
 func TestInterruptedRunFinalFixBindsFirstModelAndDelivers(t *testing.T) {
-	runInterruptedLane(t, true, true)
+	runInterruptedLane(t, true, true, "")
 }
 
-func runInterruptedLane(t *testing.T, finalFix, working bool) {
+// The owner set a worker model in Settings and the approved plan names another
+// one: the task is moved to the owner's model and is not stopped by it.
+func TestOwnersModelInSettingsReplacesThePlansModel(t *testing.T) {
+	runInterruptedLane(t, true, true, "gpt-6.2-sol")
+}
+
+func runInterruptedLane(t *testing.T, finalFix, working bool, ownerModel string) {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 45*time.Second)
 	defer cancel()
@@ -122,6 +128,11 @@ func runInterruptedLane(t *testing.T, finalFix, working bool) {
 		t.Fatal(err)
 	}
 	settings.Value.ReviewPolicy.FinalProvider = "claude"
+	if ownerModel != "" {
+		if err := settings.Value.SetWorkerDefaultModel("codex", ownerModel); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if _, err = s.Store.SetMarshalSettings(ctx, s.ProjectID, settings.Value, settings.Revision); err != nil {
 		t.Fatal(err)
 	}
