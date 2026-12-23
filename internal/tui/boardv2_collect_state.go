@@ -146,12 +146,16 @@ func runUndelivered(in flowIn) bool {
 }
 
 // autoDeliveryChecked needs the close's own record that the final check
-// passed. A delivery without that record is not known to be checked.
+// passed. The run carries the commit; a run closed by an older version has
+// only the event. A delivery without either is not known to be checked.
 func autoDeliveryChecked(in flowIn) bool {
 	run := in.run
 	if !in.hasRun || run.State != marshal.Closed || run.Settings.EffectiveWorkMode() != marshal.WorkModeAuto ||
-		run.DeliveryKind != "" || run.FinalCheckSkipped || run.OwnerDeliveryException != "" {
+		run.DeliveryKind != "" || run.FinalCheckSkipped || run.OwnerDeliveryException != "" || run.DeliveredOverCheck != nil {
 		return false
+	}
+	if run.FinalCheckCommit != "" {
+		return true
 	}
 	evs := in.v.board.Events
 	for i := len(evs) - 1; i >= 0; i-- {

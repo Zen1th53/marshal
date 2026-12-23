@@ -378,6 +378,11 @@ func (w *Workspace) pendingInboxRequests() []permission.Request {
 		}
 	} else if w.attachedWindow() {
 		requests = w.attached.requests()
+		// The host shows its delivery beside the other requests: here it is
+		// looked up, counted and set aside like them.
+		if v := w.attached.now(); v.Delivery != nil && !v.Confirmed {
+			requests = append(requests, *v.Delivery)
+		}
 	} else if w.runtime != nil {
 		requests = w.runtime.PendingOwnerDeliveries()
 	}
