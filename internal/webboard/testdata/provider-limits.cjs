@@ -185,7 +185,7 @@ const dispatchFailed = context.teamProviderFacts({provider: 'codex'}, [homeA, {.
 context.tickLimits(start);
 assert.match(text(dispatchFailed), /Limits readable Read failed/);
 
-vm.runInContext(js.slice(js.indexOf('  var teamLimitsAsked'), js.indexOf('  function render(f)')), context);
+vm.runInContext(js.slice(js.indexOf('  var teamLimitsAsked'), js.indexOf('  function render(f, ')), context);
 context.refreshLimits(true).then(() => {
   assert.equal(actions, 1);
   assert.match(refreshNote.textContent, /~\/.codex: throttled\. Next read allowed Dec 1, 12:05/);
