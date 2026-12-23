@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"fmt"
 	"time"
 
@@ -42,6 +43,20 @@ func (e *credentialUseError) Error() string {
 		return fmt.Sprintf("you did not allow the use of your %s sign-in for this step, so it did not start", e.provider)
 	}
 	return fmt.Sprintf("the request to use your %s sign-in was not answered in time and expired, so this step did not start; run it again and answer the new request before the time it names", e.provider)
+}
+
+// CredentialUseSentence says for people that a step did not start because the
+// owner did not allow the use of a sign-in, or did not answer; "" for any other
+// error.
+func CredentialUseSentence(err error) string {
+	var use *credentialUseError
+	if !errors.As(err, &use) {
+		return ""
+	}
+	if use.denied {
+		return fmt.Sprintf("You did not allow the use of your %s sign-in, so this step did not start.", use.provider)
+	}
+	return fmt.Sprintf("The question about using your %s sign-in was not answered in time, so this step did not start. Run it again and answer before the time the question names.", use.provider)
 }
 
 // checkReason completes "<provider> …" where a check could not run for it.

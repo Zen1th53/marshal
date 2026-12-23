@@ -118,6 +118,7 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 				}
 			}
 		}
+		it.Urgent = d.kind == decisionInbox && (d.request.Kind == "credential" || d.request.Kind == "credential-bound")
 		if d.kind == decisionDelivery {
 			it.Call = d.request.SourceOccurrence
 		}

@@ -11,6 +11,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -20,8 +21,9 @@ import (
 // (webManualCapabilities) can be asked for in a short plain sentence in the
 // Web chat box and in the terminal chat. A sentence names no new power: it is
 // matched to the capability the button would be offered with now, or, for a
-// named task whose button is not offered, to the typed command, whose own
-// admission then accepts or refuses it (namedTaskSentenceCommand).
+// named task or the run's last steps whose button is not offered, to the typed
+// command, whose own admission then accepts or refuses it
+// (namedTaskSentenceCommand, runSentenceCommand).
 //
 //	Web       the capability becomes the button's own request (webManualCommand):
 //	          full binding, goal key and revision, the request journal, the
@@ -198,7 +200,7 @@ func (w *Workspace) resolveManualSentence(ctx context.Context, s manualSentence)
 		}
 	}
 	var candidates []webboard.SettingCapability
-	for _, have := range w.webManualCapabilities(ctx) {
+	for _, have := range w.manualSteps(ctx) {
 		if have.Op == s.op {
 			candidates = append(candidates, have)
 		}
@@ -352,6 +354,9 @@ func (w *Workspace) terminalSentenceCommand(ctx context.Context, s manualSentenc
 	if line := w.namedTaskSentenceCommand(ctx, s); line != "" {
 		return line, "", true
 	}
+	if line, refusal := w.runSentenceCommand(ctx, s); line != "" || refusal != "" {
+		return line, refusal, true
+	}
 	if s.op == "manual/retry" {
 		return "", "", false
 	}
@@ -407,6 +412,17 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 	}
 	if line := w.namedTaskSentenceCommand(ctx, s); line != "" {
 		return w.webChatCommand(line), "", true
+	}
+	if line, refusal := w.runSentenceCommand(ctx, s); refusal != "" {
+		return refused(refusal), "", true
+	} else if line != "" {
+		// The final check can take minutes: its answer comes to the Board.
+		if !w.startBoardManualCommand(ctx, line, func(ctx context.Context) (string, error) {
+			return w.handleCommand(ctx, line)
+		}) {
+			return refused("The Board is closing."), "", true
+		}
+		return webboard.Result{Status: "done", Text: "Command submitted. Its answer appears on the Board and in Activity."}, "", true
 	}
 	if s.op == "manual/retry" {
 		return res, "", false
@@ -489,6 +505,61 @@ func (w *Workspace) namedTaskSentenceCommand(ctx context.Context, s manualSenten
 		}
 	}
 	return sentenceCommandLine(webboard.SettingCapability{Op: s.op, TaskID: run + "/" + task}, s)
+}
+
+// runSentenceCommand is the typed command for the final check and the delivery
+// when no button offers them: a run made of chat orders has no saved goal, so
+// it has none of the buttons, but the card asks for these very sentences. The
+// run decides, as it does for the command. A sentence never does what its words
+// do not say: /marshal close also ends a run without delivering it, so then the
+// sentence is refused and names that command. Both are "" when the buttons
+// decide.
+func (w *Workspace) runSentenceCommand(ctx context.Context, s manualSentence) (line, refusal string) {
+	if s.op != "manual/check" && s.op != "manual/close" || w.runtime == nil || w.store == nil {
+		return "", ""
+	}
+	if manual, err := w.manualMode(ctx); err != nil || !manual {
+		return "", ""
+	}
+	for _, c := range w.manualSteps(ctx) {
+		if c.Op == s.op {
+			return "", ""
+		}
+	}
+	record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), w.selectedChatOrderRun(ctx))
+	if err != nil || record.Value.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return "", ""
+	}
+	run := record.Value
+	command := sentenceCommandLine(webboard.SettingCapability{Op: s.op}, s)
+	override := run.FinalCheckOverride()
+	switch {
+	case run.Operation != nil:
+		return "", "Not now: the run is in the middle of another step. Say it again when that step has ended."
+	case run.State == marshal.Verifying,
+		override != nil && (s.op == "manual/close" || !run.Pause.SafetyDecision()):
+		return command, ""
+	case run.State == marshal.Closed:
+		if s.op == "manual/check" {
+			return "", "" // answered with how the run ended
+		}
+		return command, ""
+	case run.State == marshal.AwaitingUser:
+		if s.op == "manual/check" {
+			return "", "Not now: the run is paused. Answer its card first."
+		}
+		return "", "Not now: the run is paused, so there is nothing to deliver yet. Answer its card first, or type /marshal close to end the run without delivering it."
+	}
+	var open []string
+	for _, t := range run.Tasks {
+		if t.State != marshal.Merged && t.State != marshal.Cancelled {
+			open = append(open, t.PlanTaskID)
+		}
+	}
+	if len(open) == 0 {
+		return "", ""
+	}
+	return "", "Not now: merge or drop the open tasks first: " + strings.Join(open, ", ") + "."
 }
 
 // sentenceWhat is the step in the owner's words, with its task.

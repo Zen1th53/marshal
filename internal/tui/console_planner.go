@@ -13,19 +13,22 @@ import (
 )
 
 // plannerCard asks which installed engine is the Marshal's, while none is
-// chosen. It has no card when nothing installed can be the Marshal: then the
-// notice says what to install. It reads what Marshal already knows and starts
+// chosen. It has no card when nothing installed can be the Marshal, or all that
+// can are signed out: then the notice says what to install or how to sign in. It reads what Marshal already knows and starts
 // no check.
 func (w *Workspace) plannerCard(now time.Time) (vm.Decision, bool) {
 	in := w.v2MarshalInput(now)
 	if !in.Probed {
 		return vm.Decision{}, false
 	}
-	if r := in.readiness(); !r.SetupPending || r.ProgramMissing {
+	if r := in.readiness(); !r.SetupPending || r.ProgramMissing || r.SignInNeeded {
 		return vm.Decision{}, false
 	}
 	d := vm.Decision{Kind: console.PlannerCard, Title: "Which engine is your Marshal?",
-		Summary: "It talks with you, plans and gives out the work. You can change it later with /provider use <name>."}
+		Summary: "It talks with you, plans and gives out the work. You can change it later."}
+	if in.PlannerWait != "" {
+		d.Summary = in.PlannerWait + " Or choose one here."
+	}
 	var offered []string
 	for _, name := range v2ProviderOrder {
 		if !providerspec.CanBeMarshal(name) || !in.provider(name).Installed {

@@ -243,6 +243,9 @@ func (v boardVisual) providerLines(m providerPaint, w int) ([]string, int) {
 	}
 	var homes []string
 	account := dispatchAccountText(q)
+	if len(otherAccounts(m.Accounts, q)) == 0 {
+		account = cleanBoard(accountLine(provider, "", q.Plan, q.Email))
+	}
 	if provider == "codex" {
 		homes = v.codexHomeLines(m.Accounts, q, w)
 		if len(homes) > 0 {
@@ -347,7 +350,8 @@ func dispatchAccountText(q usage.Quota) string {
 	return ""
 }
 
-// codexHomeLines gives each home a single row, with the dispatch home first.
+// codexHomeLines gives each home a single row, with the dispatch home first;
+// one home alone needs no list.
 func (v boardVisual) codexHomeLines(accounts []usage.Quota, dispatch usage.Quota, w int) []string {
 	var homes []usage.Quota
 	if dispatch.Label != "" || dispatch.Account != "" || dispatch.Plan != "" {
@@ -358,7 +362,7 @@ func (v boardVisual) codexHomeLines(accounts []usage.Quota, dispatch usage.Quota
 			homes = append(homes, a)
 		}
 	}
-	if len(homes) == 0 {
+	if len(homes) < 2 {
 		return nil
 	}
 	available := max(0, w-6) // three two-cell gaps

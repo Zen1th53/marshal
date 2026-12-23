@@ -1518,7 +1518,7 @@ func readyPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 			rows = append(rows, strings.TrimSpace(label+" "+text))
 		}
 		who := l.Provider
-		if account := cleanBoard(accountLine(l.Provider, firstSet(l.Label, l.Account), l.Plan, l.Email)); account != "" {
+		if account := cleanBoard(accountLine(l.Provider, limitsAccount(l), l.Plan, l.Email)); account != "" {
 			who += " " + account
 		}
 		model := l.Model

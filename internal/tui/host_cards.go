@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/permission"
 )
 
 // The Board that has the work raises the cards; an attached window shows them.
@@ -66,6 +67,19 @@ func (w *Workspace) withHostCards(found []v2Decision) []v2Decision {
 	return found
 }
 
+// asksItself reports whether the request with key waits in this window and not in
+// the host: the start of a window can ask before any work begins, and only this
+// window can go on with the answer.
+func (w *Workspace) asksItself(key string) bool {
+	same := func(r permission.Request) bool { return r.Key() == key }
+	if slices.ContainsFunc(w.attached.requests(), same) {
+		return false
+	}
+	w.permissions.mu.Lock()
+	defer w.permissions.mu.Unlock()
+	return slices.ContainsFunc(w.permissions.inbox, same)
+}
+
 // answeredInHost reports whether to send d as a generic card press.
 func (w *Workspace) answeredInHost(d v2Decision, allow bool) bool {
 	switch {
@@ -73,6 +87,8 @@ func (w *Workspace) answeredInHost(d v2Decision, allow bool) bool {
 		return false
 	case d.kind == decisionInbox && d.request.Kind == app.MarshalToolPermissionKind:
 		return false // the bound inbox sends the host's permission ID
+	case d.kind == decisionInbox && w.asksItself(d.request.Key()):
+		return false
 	case carriedCard(d.kind) && !w.followsHost():
 		return false // this window raised it itself
 	case d.deliveryDeferred, !allow && (d.kind == decisionDelivery || d.kind == decisionPlan):

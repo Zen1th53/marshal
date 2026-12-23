@@ -43,6 +43,12 @@ func (s *MarshalService) pauseVerificationFailure(ctx context.Context, runID str
 		// the split that lets the check run, never a plain retry.
 		pause = limitPause(limit, machine)
 		data["summary"], data["code"], data["limit"] = pause.Reason, pause.Code, limit
+	} else if refused := finalCheckRefusal(cause); refused != nil && standaloneManualRun(run) {
+		// The check ended with an answer. In such a run it is advice, and
+		// the owner can deliver over it.
+		pause.Reason, pause.Resolutions, pause.Detail = refused.reason(), []string{marshal.VerificationNotAcceptedNext}, machine
+		pause.Code, pause.RefusedHead = marshal.CodeVerificationFailed, refused.head
+		data["summary"], data["code"] = pause.Reason, pause.Code
 	} else if internalVerificationStop(cause) && projectcontext.ChangeReason(cause) == "" {
 		// The runtime's own run bookkeeping stopped the check; nothing in
 		// it is the person's to fix. They read a plain sentence; the raw

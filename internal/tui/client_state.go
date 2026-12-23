@@ -61,6 +61,7 @@ type hostView struct {
 	Review   hostedReview
 	Contract *gateContract `json:",omitempty"`
 	Faults   hostedFaults
+	Checks   map[string]app.ProviderCheck `json:",omitempty"`
 
 	Notes []hostedNote `json:",omitempty"`
 }
@@ -93,6 +94,8 @@ type hostedNote struct {
 	Text string
 	Err  bool `json:",omitempty"`
 	Chat bool `json:",omitempty"`
+	// About is what a result line is about.
+	About *chatResultFacts `json:",omitempty"`
 }
 
 const (
@@ -166,12 +169,12 @@ func (w *Workspace) publishHostBoardSoon() {
 
 // noteHostResult keeps a result line that the host showed in the conversation:
 // the conversation's own record does not have it.
-func (w *Workspace) noteHostResult(text string) {
+func (w *Workspace) noteHostResult(line chatResultLine) {
 	if w.hostWriter == nil {
 		return
 	}
 	w.hostWriter.mu.Lock()
-	w.hostWriter.lines = append(w.hostWriter.lines, hostedNote{At: time.Now(), Text: text, Chat: true})
+	w.hostWriter.lines = append(w.hostWriter.lines, hostedNote{At: time.Now(), Text: line.text, Chat: true, About: line.facts()})
 	if extra := len(w.hostWriter.lines) - hostViewNotes; extra > 0 {
 		w.hostWriter.lines = w.hostWriter.lines[extra:]
 	}
@@ -238,6 +241,7 @@ func (w *Workspace) hostViewNow() hostView {
 	}
 	v.Cards = w.sharedOwnerCards()
 	v.Faults = w.faultsToCarry()
+	v.Checks = w.checksToCarry()
 	if card := w.currentReq(); card != nil {
 		v.ReqEdits = card.edits
 	}
@@ -555,6 +559,7 @@ func (w *Workspace) showHostNotes(v hostView) {
 			w.addHostNote(n)
 			continue
 		}
+		w.rememberChatResult(n.About)
 		w.chat.mu.Lock()
 		open := w.chat.tr != nil
 		if open {

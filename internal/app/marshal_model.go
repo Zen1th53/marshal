@@ -1255,6 +1255,8 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 	}
 	defer parts.close()
 	var refusal error
+	refused := &finalCheckRefusedError{head: head}
+	clear := m.boundary == ""
 	for i := range parts.prompts {
 		var verdict finalVerdict
 		if err := parts.turn(ctx, m, i, &verdict); err != nil {
@@ -1265,6 +1267,8 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 		}
 		record.Findings = append(record.Findings, verdict.Findings...)
 		if verdict.Head != head || verdict.Verdict != "pass" {
+			clear = clear && verdict.Head == head && verdict.Verdict == "fail"
+			refused.findings = append(refused.findings, verdict.Findings...)
 			if refusal == nil {
 				record.Commit, record.Verdict = verdict.Head, verdict.Verdict
 				refusal = fmt.Errorf("independent verification refused commit %s: verdict=%q findings=%v", head, verdict.Verdict, verdict.Findings)
@@ -1278,6 +1282,9 @@ func (m *MarshalCLI) VerifyEvidence(ctx context.Context, run marshal.Run, head s
 	}
 	if refusal == nil {
 		record.Verdict = "pass"
+	} else if clear {
+		refused.text = refusal.Error()
+		refusal = refused
 	}
 	return record, refusal
 }

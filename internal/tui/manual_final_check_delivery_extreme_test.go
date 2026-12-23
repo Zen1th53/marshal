@@ -85,3 +85,26 @@ func TestManualOtherPauseIsNotOfferedForDelivery(t *testing.T) {
 		}
 	}
 }
+
+// A run made of chat orders has no saved goal and so no buttons. The sentences
+// its card asks for still work, and one that would end the run without
+// delivering it does nothing.
+func TestOrderRunIsCheckedAndDeliveredBySentence(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "manual-order-run")
+	enableManualPlanningForTest(t, w)
+	run := marshal.Run{State: marshal.Verifying, Settings: marshal.DefaultSettings(), Tasks: []marshal.Task{{PlanTaskID: "order-1", State: marshal.Merged}}}
+	run.Settings.WorkMode = marshal.WorkModeManual
+	seedMarshalRunForReceiptTest(t, w, "RUN-order", run)
+	for words, command := range map[string]string{"deliver the run": "/marshal close", "run the final check": "/marshal check"} {
+		s, _ := parseManualSentence(words)
+		if line, refusal, _ := w.terminalSentenceCommand(t.Context(), s); refusal != "" || line != command {
+			t.Errorf("%q = line %q, refusal %q", words, line, refusal)
+		}
+	}
+	run.State, run.Tasks[0].State = marshal.Dispatching, marshal.HandedIn
+	seedMarshalRunForReceiptTest(t, w, "RUN-order-open", run)
+	s, _ := parseManualSentence("deliver the run")
+	if line, refusal, _ := w.terminalSentenceCommand(t.Context(), s); line != "" || !strings.Contains(refusal, "order-1") {
+		t.Errorf("an open run: line %q, refusal %q", line, refusal)
+	}
+}

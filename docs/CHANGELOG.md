@@ -147,6 +147,12 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - A change of the work mode no longer takes away what you are typing in the terminal.
 - `Ctrl+K`, **Continue** works in the terminal Console after a Stop, and the stopped worker starts again instead of "Marshal could not start a worker".
 - In Auto, a Stop is no longer reported as a crash of the worker and uses up no automatic retry.
+- Marshal shows in every window and on the Web when Codex or Claude is signed out, with the command that signs in. **Check again** (`r`) looks at once.
+- With one account per engine, Marshal no longer names its folder.
+- In Manual, `plan it`, `build it`, `run the final check` and `deliver the run` work in every terminal window, also for a run made of chat orders. `deliver the run` never ends a run without delivering it; it says why it cannot deliver.
+- A final check that refuses the result is reported as refused, with its reasons, before and after you deliver over it.
+- The Console no longer repeats a build or merge line that is no longer true.
+- The answer to a command stays on the screen when the run changes because of it, and the first letter you type closes an open answer and is part of your message.
 
 ### Governed edition
 
@@ -159,6 +165,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Governed edition on Linux: when Codex cannot start its own sandbox or look up its server inside Marshal's boundary, Marshal says so in one sentence and names what works instead.
 - Governed edition on Linux: an engine command that is a Node.js script whose files the boundary does not show, such as a Codex installed with npm in your home folder, is refused with the reason before Marshal asks for your sign-in, instead of "exit code 127".
 - Governed edition: Home and the guide no longer mention chat orders or merging before a review, which that edition does not have.
+- Governed edition: the question about using a sign-in comes to the front and can be answered in the Console. Marshal does not ask the same question again by itself.
 
 ### Known limits
 

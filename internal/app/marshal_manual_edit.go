@@ -95,7 +95,7 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 		// Where Manual safeguards are required (the governed edition, a run
 		// bound to an approval process) the owner's order is not an
 		// approval: a contract change goes through the amend gate.
-		return "", errors.New("changing a task needs an amended plan in this edition: /marshal amend <reason>")
+		return "", errors.New(EditNeedsAmendedPlan)
 	}
 	if err := unfinishedMarshalOperation(run); err != nil {
 		return "", err
@@ -290,6 +290,10 @@ func (s *MarshalService) applyOwnerTaskEdit(ctx context.Context, runID, taskID s
 	}
 	ctx = context.WithValue(ctx, ownerTaskEditKey{}, &event)
 	if _, err := s.applyAmendDraftBound(ctx, runID, "owner changed task "+taskID, combined, run.PlanVersion, true, rev); err != nil {
+		if word := checkFirstWord(ownerCheck); checkChanged && checkWordNotOnPath(word) && strings.Contains(err.Error(), planCheckNoCommand) {
+			// The first word is what the shell did not find: name it.
+			return "", fmt.Errorf("'%s' is not a command, so the check of %s was not changed. Give the check as a shell command", word, taskID)
+		}
 		return "", err
 	}
 	if approved {
