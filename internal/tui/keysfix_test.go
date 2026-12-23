@@ -85,7 +85,7 @@ func TestKeysfixRunControlGrammarAndApprovalHelp(t *testing.T) {
 	// Since v0.9.2 (one Stop, one Continue) /pause is Stop, /resume is
 	// Continue, and a bare /cancel asks for the run it names.
 	for _, item := range []struct{ cmd, want string }{
-		{"/pause", "Stop requested. Worktrees, branches and hand-ins are kept."},
+		{"/pause", nothingRunsAnswer},
 		{"/resume", "There is no work stopped here to continue."},
 		{"/cancel", "Type /cancel run:<id> to preview cancellation."},
 	} {

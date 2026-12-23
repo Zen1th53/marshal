@@ -501,7 +501,11 @@ export function renderStatus(root, options) {
         const el = items.get(id);
         if (!el) continue;
         el.hidden = true;
-        if (id === "engine" && callbacks.engine) alternate.hidden = false;
+        if (id === "engine" && callbacks.engine) {
+          // The switch takes the place of the element and keeps its name.
+          alternate.textContent = values.engine.provider || "Engine";
+          alternate.hidden = false;
+        }
       }
       if (line.scrollWidth > width) {
         mode.dataset.compact = "true";
@@ -863,6 +867,8 @@ export function renderStatus(root, options) {
       if (selected) heading.append(node("span", "cs-check", "✓"));
       const sample = node("span", "cs-preview");
       preview(sample, active);
+      // The preview is not part of the name, nor of the hint made from it.
+      card.setAttribute("aria-label", preset.Name + (preset.Suggested ? ", Marshal’s pick" : ""));
       card.setAttribute("aria-pressed", String(selected));
       card.replaceChildren(heading, sample);
     });

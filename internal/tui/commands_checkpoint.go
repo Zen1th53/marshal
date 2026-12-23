@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -121,6 +122,15 @@ func (h *CommandHandler) handleCheckpointCreate(ctx context.Context, reason stri
 // preview says exactly what would change and nothing happens without the
 // confirmation.
 func (h *CommandHandler) handleRollback(ctx context.Context, args []string) (string, error) {
+	if len(args) == 1 {
+		switch strings.ToLower(args[0]) {
+		case "history":
+			return h.rollbackHistory()
+		case "cancel":
+			// A preview changes nothing and leaves nothing open.
+			return "No rollback is waiting, and nothing was changed.", nil
+		}
+	}
 	id := strings.TrimPrefix(args[0], "#")
 	a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
 	if !ok || a == nil || a.runtime == nil || a.localControl == nil {
@@ -169,4 +179,32 @@ func (h *CommandHandler) handleRollback(ctx context.Context, args []string) (str
 	}
 	return fmt.Sprintf("Rolled back to %s; every restored file was re-read and matches the snapshot. To undo: /rollback %s (recovery point).",
 		id, result.Recovery.CheckpointID), nil
+}
+
+// rollbackHistory lists the snapshots that were restored, the latest restore
+// of each.
+func (h *CommandHandler) rollbackHistory() (string, error) {
+	a, ok := h.ws.controlSource().Authority.(*runtimeControlAuthority)
+	if !ok || a == nil || a.runtime == nil {
+		return "Checkpoints are unavailable in TUI: no runtime is attached.", nil
+	}
+	service, err := a.execution()
+	if err != nil {
+		return "Checkpoints are unavailable: " + err.Error(), nil
+	}
+	records, err := service.Engine().ListCheckpoints()
+	if err != nil {
+		return "", fmt.Errorf("list checkpoints: %w", err)
+	}
+	records = slices.DeleteFunc(records, func(r execution.CheckpointRecord) bool { return r.RestoredAt == nil })
+	if len(records) == 0 {
+		return "Nothing was rolled back in this project. /checkpoint list shows the snapshots.", nil
+	}
+	slices.SortFunc(records, func(x, y execution.CheckpointRecord) int { return y.RestoredAt.Compare(*x.RestoredAt) })
+	var b strings.Builder
+	fmt.Fprintf(&b, "ROLLBACKS (%d, newest first):", len(records))
+	for _, r := range records {
+		fmt.Fprintf(&b, "\n  %s  restored %s  captured %s  %s", r.CheckpointID, r.RestoredAt.Format("2006-01-02 15:04"), r.CreatedAt.Format("2006-01-02 15:04"), RedactContent(r.Reason, nil))
+	}
+	return b.String(), nil
 }
