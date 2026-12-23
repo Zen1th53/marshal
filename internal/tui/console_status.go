@@ -173,6 +173,9 @@ const consoleEvidenceRetry = 2 * time.Second
 // evidenceDue reports that the diff of a card that was looked for in vain is to
 // be looked for again. It waits while the owner is answering the card.
 func (c *consoleStatus) evidenceDue(id console.AttentionID) bool {
+	if id.Kind == decisionFinished {
+		return false // a finished run gets no more hand-ins
+	}
 	ev := c.attention.evidence
 	if ev.tree == id.Tree && ev.revision == id.Revision || c.attention.dock.Answering() || time.Since(c.looked) < consoleEvidenceRetry {
 		return false
