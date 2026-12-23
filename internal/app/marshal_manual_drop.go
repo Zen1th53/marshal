@@ -36,6 +36,11 @@ func (s *MarshalService) dropOwnerTask(ctx context.Context, runID string, run ma
 			break
 		}
 		if !auto {
+			release, err := s.claimTask(runID, *t)
+			if err != nil {
+				return "", err
+			}
+			defer release()
 			if err := s.removeDroppedTaskWorktree(context.WithoutCancel(ctx), runID, *t); err != nil {
 				return "", err
 			}
@@ -48,6 +53,15 @@ func (s *MarshalService) dropOwnerTask(ctx context.Context, runID string, run ma
 			return "", manualTaskBuilding(taskID, "drop it")
 		}
 		live = dispatch.(MarshalDispatch)
+	}
+	if !auto {
+		// The folder goes with the task, so nobody may work in it. In Auto it
+		// stays.
+		release, err := s.claimTask(runID, *t)
+		if err != nil {
+			return "", err
+		}
+		defer release()
 	}
 	was := t.State
 	if err := marshal.DropTask(run, t); err != nil {
@@ -241,6 +255,9 @@ type closingRunKey struct{}
 // was built: the owner's close drops every queued task, the last drop closes
 // the run without a delivery, and the branch is unchanged.
 func (s *MarshalService) closeUnbuiltManualRun(ctx context.Context, runID string, run marshal.Run, rev int64, actor string) (string, error) {
+	if err := s.OwnerConversationIn(runID, run); err != nil {
+		return "", err // before the first task is dropped
+	}
 	var dropped []string
 	ctx = context.WithValue(ctx, closingRunKey{}, true)
 	for {

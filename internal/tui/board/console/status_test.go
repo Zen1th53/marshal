@@ -540,6 +540,7 @@ func TestStatusSegmentTones(t *testing.T) {
 				v.Preference.Layout = vm.StatusPresets()[3].Layout
 				v.Preference.Advanced = true
 				b.Top.Inbox = 3
+				b.Inbox.Lines = []string{"allow a", "allow b", "allow c"}
 				line := v.RenderLine(b, 160)
 				assertTone := func(text string, fg int) {
 					t.Helper()

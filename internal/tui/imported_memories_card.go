@@ -27,6 +27,7 @@ const (
 type importedMemoriesAsk struct {
 	following bool
 	waiting   int
+	more      bool // the list was longer than what is counted
 	// putOff is the number the owner saw when they chose "Not now". The
 	// question returns in this session only when there are more.
 	putOff int
@@ -44,7 +45,7 @@ func (w *Workspace) importedMemoriesNow() (v2Decision, bool) {
 	if start {
 		ask.following = true
 	}
-	waiting, putOff := ask.waiting, ask.putOff
+	waiting, putOff, more := ask.waiting, ask.putOff, ask.more
 	s.mu.Unlock()
 	if start && !w.startBackground(context.Background(), w.followImportedMemories) {
 		s.mu.Lock()
@@ -54,7 +55,7 @@ func (w *Workspace) importedMemoriesNow() (v2Decision, bool) {
 	if waiting <= putOff {
 		return v2Decision{}, false
 	}
-	return importedMemoriesDecision(waiting), true
+	return importedMemoriesDecision(waiting, more), true
 }
 
 func (w *Workspace) followImportedMemories(ctx context.Context) {
@@ -89,7 +90,7 @@ func (w *Workspace) readImportedMemories(ctx context.Context) {
 	before := ask.waiting
 	if err == nil {
 		seen := map[string]time.Time{}
-		ask.waiting = 0
+		ask.waiting, ask.more = 0, len(overview.ReviewQueue) >= importedMemoriesMost
 		for _, item := range overview.ReviewQueue {
 			if !strings.HasPrefix(item.ID, importedMemoryPrefix) {
 				continue
@@ -113,10 +114,14 @@ func (w *Workspace) readImportedMemories(ctx context.Context) {
 	}
 }
 
-func importedMemoriesDecision(waiting int) v2Decision {
+func importedMemoriesDecision(waiting int, more bool) v2Decision {
+	title := count(waiting, "imported memory", "imported memories") + " to review"
+	if more {
+		title = "At least " + title
+	}
 	c := vm.Decision{
 		Kind:        decisionImportedMemories,
-		Title:       count(waiting, "imported memory", "imported memories") + " to review",
+		Title:       title,
 		Summary:     "They come from earlier chats. None becomes project memory until it is reviewed.",
 		ChangedNote: "Nothing is kept or removed by opening the list.",
 		Actions:     fromYouActions("Review", "Not now"),

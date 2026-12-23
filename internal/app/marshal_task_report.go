@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
@@ -22,10 +23,12 @@ type MarshalTaskReport struct {
 	Checks         []string                     `json:"checks,omitempty"` // "cmd (exit N)"
 	Review         *MarshalTaskReviewReport     `json:"review,omitempty"`
 	ReviewRequests []MarshalReviewRequestReport `json:"review_requests,omitempty"`
-	ModelWait      string                       `json:"model_wait,omitempty"`
-	ReviewWait     *marshal.ReviewWait          `json:"review_wait,omitempty"`
-	ReviewReturn   *MarshalReviewReturn         `json:"review_return,omitempty"`
-	Report         string                       `json:"report"` // the same, as plain sentences
+	// Interrupted says that Marshal ended before the newest build did.
+	Interrupted  string               `json:"build_interrupted,omitempty"`
+	ModelWait    string               `json:"model_wait,omitempty"`
+	ReviewWait   *marshal.ReviewWait  `json:"review_wait,omitempty"`
+	ReviewReturn *MarshalReviewReturn `json:"review_return,omitempty"`
+	Report       string               `json:"report"` // the same, as plain sentences
 }
 
 // MarshalReviewRequestReport records what happened to an owner-requested review.
@@ -71,6 +74,15 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		attempts, err := st.ManualAttempts(ctx, r.ProjectID(), runID)
 		if err != nil {
 			problems = append(problems, "The review requests could not be read: "+reviewErrorText(err)+".")
+		}
+		if cut := marshal.InterruptedBuild(t, attempts); cut != nil {
+			rep.Interrupted = "The build was interrupted: build it again."
+			if t.State == marshal.Dispatched {
+				rep.Interrupted = "The build was interrupted; Marshal cannot tell whether its worker ended."
+			}
+			if kept := cut.KeptCheckout(); kept != "" {
+				rep.Interrupted += " Its files are kept in " + r.fromProjectRoot(kept) + "."
+			}
 		}
 		for _, a := range attempts {
 			if a.Stage != "review" || a.TaskID != t.PlanTaskID {
@@ -189,6 +201,9 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 			b.WriteString(" The task is merged into the run branch and delivery is still pending.")
 		}
 	}
+	if rep.Interrupted != "" {
+		b.WriteString(" " + rep.Interrupted)
+	}
 	if rep.HandInAttempt == 0 {
 		b.WriteString(" No hand-in is recorded yet.")
 	} else {
@@ -237,4 +252,12 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 	}
 	rep.Report = b.String()
 	return rep
+}
+
+// fromProjectRoot shortens a path inside the project.
+func (r *Runtime) fromProjectRoot(path string) string {
+	if rel, err := filepath.Rel(r.ProjectRoot(), path); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+	return path
 }

@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/claude"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -456,6 +457,19 @@ func (w *Workspace) commitMarshalOwn(ctx context.Context, provider string, c mar
 		// The Board's rows for these two settings are described when it
 		// probes (describeOwnRowsForWeb): probe again on the next frame,
 		// so the Web Board does not show the old choice meanwhile.
+		w.v2m.mu.Lock()
+		w.v2m.key = ""
+		w.v2m.mu.Unlock()
+	}
+	if wantsValue && revision == record.Revision {
+		// The same choice again: the owner keeps it, so Marshal leaves it alone.
+		keys := []string{settingscatalog.MarshalModelKey, settingscatalog.MarshalEffortKey}
+		if err := app.PinSettings(ctx, service.Store, service.ProjectID, "owner", keys, revision); err != nil {
+			if errors.Is(err, model.ErrConflict) {
+				return "", revision, errors.New("the settings changed meanwhile, or their history cannot be read, so your choice was not recorded; look again and repeat")
+			}
+			return "", revision, errors.New("your choice could not be recorded, so nothing was changed")
+		}
 		w.v2m.mu.Lock()
 		w.v2m.key = ""
 		w.v2m.mu.Unlock()

@@ -24,7 +24,7 @@ func consolePanelsWorkspace(t *testing.T) (*Workspace, *consolePanels, string) {
 	w, _ := boardWorkspace(t)
 	t.Cleanup(w.Close)
 	path := filepath.Join(t.TempDir(), "preferences.json")
-	cp := w.newConsolePanels(nil)
+	cp := w.newConsolePanels("owner", nil)
 	cp.prefsPath = func() (string, error) { return path, nil }
 	return w, cp, path
 }
@@ -226,7 +226,7 @@ func TestConsolePanelsNoRun(t *testing.T) {
 	w.screen = NewScreen(nil)
 	t.Cleanup(w.Close)
 	path := filepath.Join(t.TempDir(), "preferences.json")
-	cp := w.newConsolePanels(nil)
+	cp := w.newConsolePanels("owner", nil)
 	cp.prefsPath = func() (string, error) { return path, nil }
 	consolePanelsAdvancedOn(t, path)
 	ctx := t.Context()
@@ -275,7 +275,7 @@ func TestConsolePanelsLogsClockSourceAndWholeLine(t *testing.T) {
 	w, src := boardWorkspace(t)
 	t.Cleanup(w.Close)
 	path := filepath.Join(t.TempDir(), "preferences.json")
-	cp := w.newConsolePanels(nil)
+	cp := w.newConsolePanels("owner", nil)
 	cp.prefsPath = func() (string, error) { return path, nil }
 	consolePanelsAdvancedOn(t, path)
 	ctx := t.Context()
@@ -510,20 +510,14 @@ func TestConsolePanelsYieldKeys(t *testing.T) {
 			t.Fatalf("took pasted %q", r)
 		}
 	}
-	// The usage counts question owns t; running keeps a probe from
-	// replacing the reading.
+	// Something else waits here, so the usage counts question is not on screen
+	// and t stays the panel's; running keeps a probe from replacing the reading.
 	w.v2m.mu.Lock()
 	w.v2m.running, w.v2m.at = true, time.Now()
 	w.v2m.probe = v2Probe{TelemetryOn: true}
 	w.v2m.mu.Unlock()
-	if ok, _ := cp.Key(ctx, true, consolePanelsRune('t')); ok {
-		t.Fatal("t taken from the usage counts question")
-	}
-	w.v2m.mu.Lock()
-	w.v2m.probe.Told = true
-	w.v2m.mu.Unlock()
 	if ok, _ := cp.Key(ctx, true, consolePanelsRune('t')); !ok || !cp.Open() {
-		t.Fatal("t not free after the answer")
+		t.Fatal("a question that is not shown took t")
 	}
 	cp.Close()
 	w.mu.Lock()

@@ -167,10 +167,25 @@ func settingRow(r settingscatalog.Row, note string) PaletteAction {
 	if reasons != "" {
 		c.detail = append(c.detail, reasons)
 	}
+	if len(pinnedKeys(pinRow(rowPinKey(r.Key)))) > 0 && r.LockedReason == "" && !strings.Contains(reasons, "pinned:") {
+		c.detail = append(c.detail, "Marshal may choose it. To keep this value: /marshal settings "+rowPinKey(r.Key)+" pin")
+	}
 	command := settingCommand(r)
 	return PaletteAction{ID: "settings/" + r.Key, Title: c.name, Description: r.Key + " " + c.value + " " + c.text, Command: command,
 		Disabled: command == "", cells: &c,
 		Run: func(w *Workspace, _ context.Context) { w.writeCommand(command) }}
+}
+
+// rowPinKey is a setting that stands for the row: one of the two for a model and
+// its effort.
+func rowPinKey(row string) string {
+	if row == marshalChoiceRow {
+		return settingscatalog.MarshalModelKey
+	}
+	if p, ok := strings.CutSuffix(row, workerChoiceRow); ok {
+		return p + "-worker-model"
+	}
+	return row
 }
 
 // writeCommand puts the start of a command where the owner types, for them to
