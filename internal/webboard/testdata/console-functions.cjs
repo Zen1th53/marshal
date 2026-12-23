@@ -179,6 +179,26 @@ async function check() {
   assert.doesNotMatch(feedback.textContent, /untrusted/);
   assert.equal(input.value, "/marshal review run-a/T2");
 
+  // The steps of the whole run have no task. Without a button Marshal answers the typed command.
+  receipt = () => ({accepted:true});
+  const last = calls.length, said = chat.length;
+  const checkRun = {op:"manual/check", revision:7, runId:"run-a", attemptId:"whole", target:{kind:"run", id:"run-a"}};
+  update([checkRun]);
+  input.type("/marshal check");
+  input.key("Enter");
+  await tick();
+  assert.deepEqual([calls.length, calls[last].cap, calls[last].line], [last + 1, checkRun, "/marshal check"]);
+  trigger.click();
+  find("Run the final check").click();
+  await tick();
+  assert.equal(calls.length, last + 2);
+  input.type("/marshal close");
+  input.key("Enter");
+  await tick();
+  assert.deepEqual([calls.length, chat.slice(said)], [last + 2, ["/marshal close"]]);
+  chat.length = said;
+  calls.length = last;
+
   const option = {...work[0], op:"manual/build.from-scratch", attemptId:"another"};
   receipt = () => ({accepted:true});
   update([option]);
