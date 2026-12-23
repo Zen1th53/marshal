@@ -158,7 +158,7 @@ func (l *hostLifetime) count(n int) {
 	l.mu.Unlock()
 }
 
-// enter moves the phase forward and announces it. It never moves back.
+// enter moves the phase forward and announces it. Only leaveIdle moves it back.
 func (l *hostLifetime) enter(phase HostPhase) {
 	l.mu.Lock()
 	changed := l.phase != phase && l.phase != HostLeaving
@@ -242,8 +242,22 @@ func (l *hostLifetime) look(ctx context.Context) bool {
 	if !l.finished(ctx) {
 		return false
 	}
-	l.enter(HostLeaving)
-	return true
+	return l.leaveIdle()
+}
+
+// leaveIdle ends an idle host, unless somebody came after it had begun to end:
+// then it serves again. Nobody asked this host to end.
+func (l *hostLifetime) leaveIdle() bool {
+	l.mu.Lock()
+	leaves := l.activity == l.seen
+	if leaves {
+		l.phase = HostLeaving
+	} else {
+		l.phase, l.idleFrom, l.seen = HostServing, l.awake, l.activity
+	}
+	l.mu.Unlock()
+	l.host.hub.Publish(HostLifetimeActivity, 0)
+	return leaves
 }
 
 func (l *hostLifetime) staysFor(ctx context.Context) []string {
