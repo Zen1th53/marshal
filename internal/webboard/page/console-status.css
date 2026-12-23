@@ -112,7 +112,7 @@
 #console-shell .cs-cards { display:grid; grid-template-columns:minmax(0,1fr); gap:8px; margin-top:16px; }
 #console-shell .cs-editor .cs-card {
   display:grid; grid-template-columns:minmax(0,1fr); gap:9px; padding:11px 12px 12px;
-  text-align:left; border-radius:var(--radius); border:1px solid var(--muted); color:var(--text);
+  text-align:left; border-radius:var(--radius); border:1px solid var(--control-edge); color:var(--text);
 }
 #console-shell .cs-card[aria-pressed="true"] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
 #console-shell .cs-card:focus-visible { outline-offset:2px; }

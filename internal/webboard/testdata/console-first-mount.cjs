@@ -81,7 +81,7 @@ function page(hash = "#console", legacy = false) {
   events.dispatchEvent(new Event("DOMContentLoaded"));
   const slot = get("console-first");
   return {env, frame, slot, get, imports, posts, reads, copies, document,
-    check: () => slot.querySelectorAll("button").find(b => b.className !== "first-copy"),
+    check: () => slot.querySelectorAll("button").find(b => b.className !== "first-copy" && b.className !== "first-continue"),
     show() { env.onFrame(JSON.stringify(frame)); },
     go(hash) { env.location.hash = hash; window.dispatchEvent(new Event("hashchange")); }};
 }
