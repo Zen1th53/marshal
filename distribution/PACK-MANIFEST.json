@@ -19481,8 +19481,8 @@
     },
     {
       "path": "internal/tui/console_functions_test.go",
-      "sha256": "097155973b9720cb44c9dc6c66a3fdd696dacaac6af05cc5ec626e5388410c9c",
-      "bytes": 1847
+      "sha256": "869288a1ba38e4b455ff738a4955a38f636bc5a2bd3d45a8b863eab44f351357",
+      "bytes": 1865
     },
     {
       "path": "internal/tui/console_journal.go",
@@ -19513,11 +19513,6 @@
       "path": "internal/tui/console_metrics_pty_test.go",
       "sha256": "712b3aaf9b42e642072f12e3258b981fb818a0fb20c90ef2b98cd6ceb9081044",
       "bytes": 5436
-    },
-    {
-      "path": "internal/tui/console_mount_test.go",
-      "sha256": "e6b6e2ee57bde2c674996938cf3e67710b91691efdf657e95c0817b8ae82991f",
-      "bytes": 565
     },
     {
       "path": "internal/tui/console_notice.go",
@@ -19571,8 +19566,8 @@
     },
     {
       "path": "internal/tui/console_state_cards_test.go",
-      "sha256": "ed2caa1688f43ddbd0f3dcb21af708c7927c1346da0d745a4f43609ca8a0677a",
-      "bytes": 2894
+      "sha256": "2cc3fdfc1c81f74feb6e2cc9d9b44dfbca6c6754cb465c2cef5a6f818415fed5",
+      "bytes": 2912
     },
     {
       "path": "internal/tui/console_status.go",
