@@ -9501,8 +9501,8 @@
     },
     {
       "path": "internal/chattransport/acp/acptest/agent.go",
-      "sha256": "3618240f744187c25a4e686323e843628ddd27823cad84af70490415145cc3cf",
-      "bytes": 28086
+      "sha256": "973758d916fec45246f956587837f80dffc3ddd059ab58dd5d1c0a4315064da9",
+      "bytes": 28147
     },
     {
       "path": "internal/chattransport/acp/acptest/face.go",
@@ -9516,8 +9516,8 @@
     },
     {
       "path": "internal/chattransport/acp/acptest/scenario.go",
-      "sha256": "5e6fe8abb2a9b3ce69aeb9c41b66cd5d9ad3692ecb9a95f5a0b4071de5759eab",
-      "bytes": 10233
+      "sha256": "e54c810c9c47f88c2527ee8f3a22a57d48224e2971a50ad077ccf471ad028262",
+      "bytes": 10333
     },
     {
       "path": "internal/chattransport/acp/acptest/scenarios/confined.json",
@@ -12926,8 +12926,8 @@
     },
     {
       "path": "internal/marshal/driver/acpworker/claude.go",
-      "sha256": "41dd7422ee5377f7571cd32b4193a419699613067186d3a7d47580c745650bcc",
-      "bytes": 5617
+      "sha256": "5f68cc326cf43028f2fab330375fcd31c34ac6a69d2a37411d2c579188d4b5e0",
+      "bytes": 8865
     },
     {
       "path": "internal/marshal/driver/acpworker/codex.go",
@@ -12941,8 +12941,8 @@
     },
     {
       "path": "internal/marshal/driver/acpworker/worker_test.go",
-      "sha256": "74c372f404b93ad556c57cf60a3317231d89f6a213fbc97bbf7e44f664256f25",
-      "bytes": 12082
+      "sha256": "638f990f66668ebc28947b02ab6ec95d9ca9aceaac248d4ac26156dc9ede1585",
+      "bytes": 13769
     },
     {
       "path": "internal/marshal/driver/activity.go",
