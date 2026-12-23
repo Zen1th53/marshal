@@ -371,7 +371,7 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 // the owner in it. The caller holds mu.
 func (s *SessionTranscript) firstWords(ctx context.Context, id string, o chattransport.Observation) ([]SessionTranscriptRecord, error) {
 	u, e := s.unsaid, o.Event
-	if u == nil || id != u.id || o.Generation != u.generation {
+	if u == nil || id != u.id || o.Generation != u.generation || s.turns[id] != nil {
 		return nil, nil
 	}
 	switch e.Kind {
