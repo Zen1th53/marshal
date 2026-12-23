@@ -2,6 +2,7 @@ package tui
 
 import (
 	"encoding/json"
+	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -58,7 +59,7 @@ func TestWebContinueRequiresSafetyDecision(t *testing.T) {
 	})
 	action := runTestAction(t, w, mustRunCapability(t, w, "run/resume"), "10112233445566778899aabbccddeeff", webboard.SettingPayload{})
 	reply := w.webWorkCommand(action)
-	if reply.Status != "refused" || reply.Text != "the Board changed; review the current From you action" {
+	if reply.Status != "refused" || !strings.HasPrefix(reply.Text, "the Board changed; answer this card first: ") {
 		t.Fatalf("Continue at a safety limit: %+v", reply)
 	}
 	run, err := service.Snapshot(t.Context(), "work")

@@ -121,19 +121,19 @@ func TestArchitectureFromYouSaysTheRealNextStep(t *testing.T) {
 	// The explicit approval in the Inbox outranks the architecture.
 	auto := in
 	auto.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve"})}
-	if line, _ := fromYou(auto); line != "confirm /marshal approve" {
+	if line, _ := fromYou(auto); line != "approve the plan?" {
 		t.Fatalf("Auto before its plan: %q", line)
 	}
 	// Manual: the plan approval is the owner's and comes first.
 	plan := auto
 	plan.manual = true
-	if line, _ := fromYou(plan); line != "confirm /marshal approve" {
+	if line, _ := fromYou(plan); line != "approve the plan?" {
 		t.Fatalf("plan waits first: %q", line)
 	}
 	// Auto with an approval at reduced review: the owner chooses it first.
 	reduced := in
 	reduced.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "marshal-command", Object: "/marshal approve", OwnerConfirmation: true})}
-	want := "confirm /marshal approve"
+	want := "approve the plan?"
 	if reduced.v.board.Inbox[0].PlanReviewChoice() {
 		want = "approve the plan with reduced review?"
 	}
