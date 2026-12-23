@@ -125,14 +125,14 @@ const words = {
   "worker-test-command": ["Checks before hand-in", "The command a worker runs before it hands in a Manual task."],
   "worker-allow-commands": ["Allowed without asking", "Commands a Claude or Antigravity worker may run by itself."],
   "work-mode": ["Mode for a new goal", "In Manual the Marshal waits for you at each step."],
-  [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine takes over at once, or when the running step ends."],
+  [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine takes over after the running step."],
   "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
   "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
   "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],
-  "claude-adapter": ["Claude Code adapter", "Your conversations with Claude Code run over it. When it cannot start, Marshal uses its own connection and says why."],
+  "claude-adapter": ["Claude Code adapter", "Conversations run over it. Without it, over Marshal’s own connection."],
   "claude-adapter-updates": ["New versions of the Claude Code adapter", "They count from the next conversation."],
   "claude-adapter-version": ["Installed Claude Code adapter", "It stands in Marshal’s own folder."],
-  "codex-adapter": ["Codex adapter", "Your conversations with Codex run over it. When it cannot start, Marshal uses its own connection and says why."],
+  "codex-adapter": ["Codex adapter", "Conversations run over it. Without it, over Marshal’s own connection."],
   "codex-adapter-updates": ["New versions of the Codex adapter", "They count from the next conversation."],
   "codex-adapter-version": ["Installed Codex adapter", "It stands in Marshal’s own folder."]
 };

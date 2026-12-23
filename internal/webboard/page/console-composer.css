@@ -261,13 +261,15 @@
 #console-shell .cp-about { display:grid; grid-template-columns:minmax(110px,max-content) 1fr; gap:6px 16px; margin:8px 0; }
 #console-shell .cp-about dt { color:var(--muted); }
 #console-shell .cp-about dd { margin:0; white-space:pre-line; overflow-wrap:anywhere; }
+/* An open window says the answer itself. */
+#console-shell:has(.cp-dialog[open]) .cp-said { visibility:hidden; }
 /* The messages that wait, next to the box. */
 #console-composer > .console-delivery { max-height:35dvh; overflow:auto; }
 #console-shell:has(#console-auto > .console-auto:not([hidden])) #console-composer :is(.cp-above,.cp-bar,.cc-tools) { display:none; }
 
 /* How full the conversation is: a small ring beside the button. */
 #console-shell .cc-context {
-  flex:none; width:16px; height:16px; margin:0 8px; border-radius:50%;
+  flex:none; width:16px; height:16px; margin:0 8px 5px; border-radius:50%;
   background:conic-gradient(var(--tone,var(--accent)) var(--used,0%),color-mix(in oklab,var(--text) 16%,transparent) 0);
   mask:radial-gradient(circle,transparent 5.2px,#000 5.8px);
 }

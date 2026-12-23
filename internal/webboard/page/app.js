@@ -448,9 +448,9 @@
       // The conversation is on screen already when no other section is open.
       if (route.view !== "chat" || consoleArchitecture) viewAsked = {name: route.view, focus: focus, fromLink: !focus, detail: route.detail};
       consoleViewBack = undefined;
-      // The address is the Console's again, so that the same button works twice.
-      // That of one task or one part stays: it can be kept and shared.
-      try { history.replaceState({consoleView: route.view, asked: true}, "", route.detail ? location.hash : "#console"); } catch (e) { /* the address stays */ }
+      // The address stays, so that a reload opens the same section. It can be
+      // kept and shared.
+      try { history.replaceState({consoleView: route.view, asked: true}, "", route.view === "chat" ? "#console" : location.hash); } catch (e) { /* the address stays */ }
     }
     $("console-shell").hidden = false;
     if (arvFullOn) arvFull(false);
@@ -733,7 +733,9 @@
         host.insertBefore(tip, host.lastElementChild);
         var box = button.getBoundingClientRect(), size = tip.getBoundingClientRect();
         tip.style.left = Math.max(6, Math.min(innerWidth - size.width - 6, box.left + (box.width - size.width) / 2)) + "px";
-        tip.style.top = (box.top > size.height + 10 ? box.top - size.height - 6 : box.bottom + 6) + "px";
+        // Over the message box it would hide what is being written.
+        var under = button.closest(".cp-bar") && box.bottom + size.height + 6 <= innerHeight;
+        tip.style.top = (!under && box.top > size.height + 10 ? box.top - size.height - 6 : box.bottom + 6) + "px";
       }, performance.now() - last < 350 ? 0 : 500);
     }
     shell.addEventListener("pointerover", showHint);
@@ -1227,8 +1229,14 @@
     renderReview(frame);
     if (returnFocus) $("console-views").querySelector('[aria-current="page"]')?.focus();
   }
+  // The address names the section on screen, also when a button opened it.
+  function keepAddress(now) {
+    var to = now === "chat" ? "#console" : "#console/" + now;
+    if (viewAsked || location.hash === to || now !== "chat" && location.hash.indexOf(to + "/") === 0) return;
+    try { history.replaceState(history.state, "", to); } catch (e) { /* the address stays */ }
+  }
   // A view the owner opens is a step in the browser's history, so that Back
-  // returns to the view before it. The address stays the Console's.
+  // returns to the view before it.
   function rememberConsoleView(current) {
     if (current === consoleViewNow()) return;
     try { history.pushState(viewHere ? {consoleView: current, asked: true} : {consoleView: current}, "", "#console"); } catch (e) { /* Back then leaves the Console. */ }
@@ -1537,6 +1545,7 @@
     var current = viewAsked?.step ? viewAsked.name : consoleViewNow();
     consoleNav.update(f, {current: current, offline: !!downAt});
     var now = consoleViewNow();
+    keepAddress(now);
     if (now === navView) return;
     navModule.arrive(["console-chat", "console-composer", "console-map", "console-tasks", "console-health", "console-settings",
       "console-logs", "console-section"].map($), navView, now);
@@ -1921,12 +1930,14 @@
       starts.append(b);
     });
   }
-  function consoleStart(on, f) {
+  // The work mode is asked for beside a card as well: only the box moves when
+  // the page begins.
+  function consoleStart(on, f, asks) {
     var shell = $("console-shell"), box = $("console-composer"), starts = $("console-starts");
     if (!starts || !shell.toggleAttribute) return;
-    var choice = on && f.top.chooseWorkMode && settingCapability(f, "work-mode");
-    var steps = choice ? [] : planningOffered(f);
-    if (on && changed("console-starts", choice ? [choice.revision, choice.values, f.top.autoLocked] : ["begin"].concat(steps.map(stepBinding)))) {
+    var choice = (on || asks) && f.top.chooseWorkMode && settingCapability(f, "work-mode");
+    var steps = choice ? [] : planningOffered(f), offers = on || !!choice;
+    if (offers && changed("console-starts", choice ? [choice.revision, choice.values, f.top.autoLocked] : ["begin"].concat(steps.map(stepBinding)))) {
       clear(starts).setAttribute("aria-label", choice ? "Work mode" : "Ways to begin");
       if (choice) consoleModes(starts, choice, f.top.autoLocked);
       else {
@@ -1934,10 +1945,10 @@
         steps.forEach(function (step) { starts.append(stepButton(step)); });
       }
     }
+    show("console-starts", offers);
     if (on === shell.hasAttribute("data-start")) return;
     var from = box.getBoundingClientRect().top;
     shell.toggleAttribute("data-start", on);
-    show("console-starts", on);
     var way = from - box.getBoundingClientRect().top;
     if (!on && way && !document.hidden && box.animate && window.matchMedia("(prefers-reduced-motion: no-preference)").matches)
       box.animate([{transform: "translateY(" + way + "px)"}, {transform: "none"}], {duration: 460, easing: "cubic-bezier(.25,1,.5,1)"});
@@ -2116,7 +2127,7 @@
     show("console-lead", !first || choosing && !!f.console?.attention);
     var starting = !first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       consoleViewNow() === "chat";
-    consoleStart(starting, f);
+    consoleStart(starting, f, !!f && offline.hidden && !!f.top.chooseWorkMode && !choosing && consoleViewNow() === "chat");
     consoleSteps(calm, starting || !!first);
     var why = first || !f || !offline.hidden ? "" : consoleWhy(f);
     setText("console-why", why);
@@ -2465,7 +2476,7 @@
     "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
     // The model and its effort are one choice: one row, two fields, saved together or not at all.
     "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
-    "codex-home": { g: "providers", label: "Codex account", help: "Which Codex account new Codex work uses." },
+    "codex-home": { g: "providers", label: "Codex account", help: "Which Codex account new Codex work uses.", opts: { start: ["The one Marshal started with"] } },
     "claude-chat-services": { g: "providers", label: "Your Claude services in the Marshal chat" },
     "claude-adapter": { g: "providers", label: "Claude Code over its ACP adapter" },
     "claude-adapter-updates": { g: "providers", label: "Claude Code adapter updates", opts: ADAPTER_UPDATES },
@@ -3195,7 +3206,7 @@
 
   // Both streamed command outcomes and direct request failures use this
   // status. Progress messages and frame refreshes leave it in place.
-  var boardFailureSequence = 0, boardFailureText = "", requestFailureText = "";
+  var boardFailureSequence = 0, boardFailureText = "", requestFailureText = "", failedOver = null;
   function renderCommandFailure(f) {
     if (f && f.commandFailureSequence > boardFailureSequence) {
       boardFailureSequence = f.commandFailureSequence;
@@ -3205,6 +3216,13 @@
       boardFailureText = "";
     }
     var text = requestFailureText || boardFailureText;
+    // A chat that could not open is no news once another one is open.
+    if (!/chat could not open/i.test(text)) failedOver = null;
+    else if (failedOver === null) failedOver = f?.conversation?.id || "";
+    else if (f?.conversation?.id && f.conversation.id !== failedOver) {
+      text = requestFailureText = boardFailureText = "";
+      failedOver = null;
+    }
     var line = $("command-failure");
     if (line.textContent !== text) line.textContent = text;
     line.hidden = !text;
@@ -3633,7 +3651,9 @@
       if (runsButton.getAttribute("aria-expanded") === "true") consoleRuns.close();
       else if (!downAt) consoleRuns.open(runsButton, {keyboard: event.detail === 0});
     });
-    document.addEventListener("pointerdown", function (event) { consoleRuns?.outside(event.target); });
+    // The panel gives its room back when the press is over: closing on the way
+    // down would move the pressed button from under the pointer.
+    document.addEventListener("click", function (event) { if (event.detail) consoleRuns?.outside(event.target); }, true);
     document.addEventListener("keydown", function (event) {
       if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && consoleRuns?.escape()) {
         event.preventDefault();
@@ -3681,7 +3701,9 @@
     // Back and Forward name the view first; another page of the Board is drawn
     // by the change of the address that follows.
     window.addEventListener("popstate", function (event) {
-      consoleViewBack = event.state?.consoleView || "chat";
+      // A typed address has no state: it names the section itself.
+      if (!event.state) rehome();
+      consoleViewBack = event.state?.consoleView || readRoute().view || "chat";
       consoleAskedBack = !!event.state?.asked;
       returnConsoleView();
     });

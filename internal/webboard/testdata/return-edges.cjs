@@ -71,6 +71,9 @@ test("a reload finds the last visit, and another run or project does not", () =>
   const back = visit(storage);
   back.show(later);
   assert.equal(back.summary(), "While you were away: 2 tasks finished, 2 tasks failed, 1 decision waits.");
+  // What no longer waits is not said any more.
+  back.show({...later, console: {attention: undefined}});
+  assert.equal(back.summary(), "While you were away: 2 tasks finished, 2 tasks failed.");
   back.get("console-return").querySelector("button").onclick();
   back.show(later);
   assert.equal(back.summary(), "", "said once");

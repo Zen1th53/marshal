@@ -229,6 +229,14 @@ test('the full review is driven from the page, with one Accept on the screen', a
   assert.ok(label(root, 'Open it'));
   label(root, 'Back to the map').click();
   assert.deepEqual(last(), ['bar', false]);
+  // Once it is accepted nothing in the map is marked as new any more.
+  const marked = () => label(root, 'payments').attrs['data-change'];
+  const news = {...snapshot, proposal: {revision: 4}, changes: {p: 'new', payments: 'new'}};
+  page.update({review: {key: 'k'}}, news, live);
+  assert.equal(page.select('p'), true);
+  assert.equal(marked(), 'new');
+  page.update({review: {key: 'k'}}, news, {...live, accept: {revision: 4, accepted: true}});
+  assert.equal(marked(), '');
   // A review the page cannot draw keeps its own row of controls.
   page.update({review: {key: 'k'}}, null, {...live, reviewOnly: true});
   assert.equal(root.attrs['data-review'], 'only');

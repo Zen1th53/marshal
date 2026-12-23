@@ -17,6 +17,9 @@ export function standing(frame, provider, now) {
   const w = (frame.workers || []).find(x => x.provider === provider) || {}, mine = (frame.limits || []).filter(q => q.provider === provider);
   const q = mine.find(x => x.dispatch) || mine[0], tag = w.tag || "";
   if (w.installed === false && !w.signedIn && !/not signed in/.test(tag) || /not installed/.test(tag)) return {id: "absent", text: "Not installed"};
+  // Nobody has looked yet: that is no missing sign-in.
+  const unseen = /^unknown$/i.test(w.facts?.signIn || "") && !/not signed in/.test(tag) && q?.state !== "not signed in";
+  if (unseen && w.installed && w.signedIn === false) return {id: "ready", text: "Not checked yet"};
   if (/not signed in/.test(tag) || w.installed && w.signedIn === false || q?.state === "not signed in") return {id: "signin", text: "Needs you to sign in"};
   if (!q) return {id: "ready", text: "Ready"};
   const row = (q.rows || []).filter(r => !r.otherModel && known(r.percentLeft)).sort((a, b) => Number(!!b.drives) - Number(!!a.drives) || a.percentLeft - b.percentLeft)[0];
@@ -141,7 +144,7 @@ export function mountConsoleView(slot, board) {
     const f = w.facts || {}, till = Date.parse(f.verifiedTill);
     return [
       ["Program", [f.installation || (w.installed ? "installed" : "not known"), f.version].filter(Boolean).join(" · ")],
-      ["Sign-in", [f.signIn || (w.signedIn ? "signed in" : "not signed in"), f.authSource].filter(Boolean).join(" · ")],
+      ["Sign-in", [/^unknown$/i.test(f.signIn || "") ? "not checked yet" : f.signIn || (w.signedIn ? "signed in" : "not signed in"), f.authSource].filter(Boolean).join(" · ")],
       ["Limits", q?.err ? "the last reading failed" : q?.stale ? "the reading is old" : q?.rows?.some(r => known(r.percentLeft)) ? "can be read" : w.provider === "opencode" ? "it does not say" : "not read yet"],
       ["Checked by Marshal", till ? (till > now ? "yes, holds until " : "too long ago, it held until ") + moment(f.verifiedTill) : "not yet"]
     ];

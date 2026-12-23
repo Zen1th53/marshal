@@ -34,7 +34,9 @@
   border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-1);
 }
 #console-shell .console-settings .cs-list-toggle { margin-left: auto; align-items: center; gap: var(--space-2); min-height: var(--ctl); padding-inline: var(--space-3); }
-#console-shell .console-settings .cs-options.cs-list { flex-direction: column; margin-top: var(--space-1); min-width: 100%; background: var(--panel); }
+/* An open list lies over the page, so that nothing below it moves. */
+#console-shell .console-settings .cs-group:has(> .cs-list) { position: relative; }
+#console-shell .console-settings .cs-options.cs-list { position: absolute; z-index: 5; right: 0; top: 100%; flex-direction: column; margin-top: var(--space-1); width: max-content; min-width: 100%; max-width: 80vw; background: var(--panel); box-shadow: var(--float); }
 #console-shell .console-settings .cs-options.cs-list button { justify-content: start; }
 #console-shell .console-settings .cs-list [aria-checked="true"], #console-shell .console-settings .cs-navigation [aria-pressed="true"] { background: var(--chosen); }
 #console-shell .console-settings [data-pick]::before { content: "✦"; color: var(--accent); font-size: var(--space-3); }

@@ -378,6 +378,8 @@ export function architecture(root, actions = {}) {
 
   function changeOf(id) {
     if (compareDiff) return compareDiff.partChanges[id] || compareDiff.edgeChanges[id] || "";
+    // What was new in a draft is the map itself once it is accepted.
+    if (live.accept?.accepted && snapshot?.proposal) return "";
     if (snapshot?.changes) return snapshot.changes[id] || "";
     const since = elements.get(id)?.changed_revision || 0;
     // The first map of a project has nothing to compare with: none of it changed.

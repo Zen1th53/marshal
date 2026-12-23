@@ -239,6 +239,33 @@ test('no view is wider than a phone', async () => {
   }
 });
 
+test('the address names the section a button opened, a reload keeps it and #console leaves it', async () => {
+  await size(1440, 900);
+  await open('#console');
+  await ready();
+  await run(() => { location.hash = '#console/settings'; });
+  const at = section => until(section, s => location.hash === s && document.querySelector('#console-settings').checkVisibility() === (s !== '#console'), section);
+  await at('#console/settings');
+  await command('Page.reload');
+  await at('#console/settings');
+  await run(() => { location.hash = '#console'; });
+  await at('#console');
+  await run(() => history.back());
+  await at('#console/settings');
+});
+
+test('the words about the mode stand beside the message box', async () => {
+  await size(1440, 900);
+  await open('#console');
+  await ready();
+  const mode = await run(box, '#console-status .cs-item[data-id="mode"]');
+  await command('Input.dispatchMouseEvent', {type: 'mouseMoved', x: mode.left + 20, y: (mode.top + mode.bottom) / 2});
+  await until('the words', () => document.querySelector('.cs-info')?.checkVisibility());
+  const words = await run(box, '.cs-info'), row = await run(box, '#console-composer .cc-row');
+  assert.ok(words.right <= row.left, JSON.stringify([words, row]));
+  await command('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 700, y: 300});
+});
+
 test('the message box and its edge stand out in both themes', async () => {
   await size(1440, 900);
   for (theme of ['light', 'dark']) {

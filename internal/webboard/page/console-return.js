@@ -137,6 +137,13 @@ export function update(frame) {
     notifyActivity(done ? "done" : "error", key + id, done ? "Work finished." : "An error was reported. See Activity.");
   }
   latest = next;
+  // What waited is told once; when it no longer does, the line goes.
+  if (!summary.hidden && /decisions? waits?/.test(summary.querySelector("span").textContent)) {
+    const text = summary.querySelector("span"), rest = text.textContent.replace(/(, )?\d+ decisions? waits?/,
+      (_, comma) => next.waiting ? (comma || "") + next.waiting + (next.waiting === 1 ? " decision waits" : " decisions wait") : "");
+    if (/: \.$/.test(rest)) summary.hidden = true;
+    else if (rest !== text.textContent) text.textContent = rest;
+  }
   if (!document.hidden) revisit();
   else if (!visit) visit = latest;
 }

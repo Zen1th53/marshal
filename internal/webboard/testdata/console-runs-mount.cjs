@@ -157,7 +157,7 @@ test("Auto opens Tasks, outside cancels a scope lookup and session loss retires 
   let finish;
   p.read = () => new Promise(resolve => { finish = resolve; });
   p.trigger.click();
-  p.events.dispatchEvent(new Event("pointerdown"));
+  p.events.dispatchEvent(Object.assign(new Event("click"), {detail: 1}));
   finish(details("late"));
   await settle();
   assert.ok(p.host.firstChild.hidden);
@@ -166,7 +166,7 @@ test("Auto opens Tasks, outside cancels a scope lookup and session loss retires 
   const sheet = await p.open(1);
   assert.match(sheet.textContent, /Tasks.*reviewed/);
   assert.doesNotMatch(sheet.textContent, /Attempts/);
-  p.events.dispatchEvent(new Event("pointerdown"));
+  p.events.dispatchEvent(Object.assign(new Event("click"), {detail: 1}));
   assert.ok(sheet.hidden);
   await p.open();
   p.frame.settingsActions.projectId = "another";

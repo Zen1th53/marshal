@@ -276,12 +276,12 @@ test("a mode the provider confirms is shown without a new turn", async () => {
   const mode = (current, options) => ({...full(), mode: {current, chosenBy: "default", options}});
   p.show(mode("", null));
   await settle();
-  assert.match(p.text(), /Mode: \?/);
+  assert.doesNotMatch(p.text(), /Mode: \?/);
   p.show(mode("", []));
-  assert.match(p.text(), /Mode: not offered/);
+  assert.doesNotMatch(p.text(), /Mode: not offered/);
   const two = [{id: "ask", name: "Ask"}, {id: "free", name: "Free"}];
   p.show(mode("", two));
-  assert.match(p.text(), /Mode: \? \(2 to choose from\)/);
+  assert.doesNotMatch(p.text(), /to choose from/);
   p.button("Mode:").fire("click");
   p.key("ArrowDown");
   p.key("Enter");

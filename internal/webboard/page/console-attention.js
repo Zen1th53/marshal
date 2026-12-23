@@ -665,7 +665,7 @@ export function createAttention(root, controller) {
       if (JSON.stringify([model.lines, model.command, model.copy]) !== told) tell();
       model.actions.forEach((action, i) => {
         if (action.button) return;
-        action.button = button(answers, action.label, () => choose(action), !i && !model.list);
+        action.button = button(answers, action.label, () => choose(action), i === model.main && !model.list);
         if (action.edit) action.button.setAttribute("aria-expanded", "false");
         if (/^[1-9]$/.test(action.key || "")) action.button.setAttribute("data-key", action.key);
         if (action.key && model.actions.filter(a => a.key === action.key).length === 1) {
@@ -1251,7 +1251,7 @@ function selection(f, kind, review, controller) {
   // A hand-in and a delivery are reviewed: their changes are on the way.
   const awaits = !diffs.length && !!controller.evGet && !f.console.quietResult && (!!link?.resultId || d?.kind === "delivery");
   const said = kind === "chat" && !!f.nowLine?.chatAsked && !f.nowLine.chatPrompt && !actions.length;
-  return {identity, key, said, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, progress, quiet: f.console.quietResult,
+  return {identity, key, said, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, progress: progress || d?.kind === "finished", main: Math.max(0, d?.kind === "old-workers" ? actions.findIndex(a => a.choice?.id === "old-workers.keep") : 0), quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     // The page has a place for what the terminal reaches with a command.
     lines: lines.filter(Boolean).map(line => line.replace("change it in /marshal settings", "change it in Settings")), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};

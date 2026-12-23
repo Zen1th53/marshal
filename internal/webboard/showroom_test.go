@@ -737,11 +737,13 @@ func showStates(t *testing.T) []*showScene {
 	}{
 		{"first", "The first start", vm.LimitUsable, vm.LimitUsable, vm.LimitNotInstalled},
 		{"first-one", "The first start: one engine is ready", vm.LimitUsable, vm.LimitNotInstalled, vm.LimitNotInstalled},
+		{"first-mode", "The first start: an engine is missing and no mode is chosen", vm.LimitUsable, vm.LimitUsable, vm.LimitNotInstalled},
 		{"first-signed-out", "The first start: nobody is signed in", vm.LimitNotSignedIn, vm.LimitNotSignedIn, vm.LimitNotSignedIn},
 		{"first-none", "The first start: no engine at all", vm.LimitNotInstalled, vm.LimitNotInstalled, vm.LimitNotInstalled},
 		{"first-unknown", "The first start: not checked yet", vm.LimitNotChecked, vm.LimitNotChecked, vm.LimitNotInstalled},
 	} {
 		g := showManual(t)
+		g.board.Top.ChooseWorkMode = s.id == "first-mode"
 		states := map[string]vm.LimitState{"claude": s.claude, "codex": s.codex, "agy": s.other}
 		g.board.Limits = nil
 		for _, provider := range []string{"claude", "codex", "agy"} {

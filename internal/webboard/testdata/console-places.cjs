@@ -103,6 +103,9 @@ test('Team answers how to sign in inside the engine\'s own row', async () => {
   assert.equal(slot.querySelectorAll('.tv-how').length, 1, 'a new frame keeps the answer');
   await named('Copy the command for Codex').click();
   assert.equal(copied.pop(), 'codex login');
+  t.update({...frame, workers: frame.workers.map(w => ({...w, signedIn: false, facts: {signIn: 'Unknown'}}))});
+  assert.match(slot.textContent, /Not checked yet/);
+  assert.doesNotMatch(slot.textContent, /Needs you to sign in/);
   t.update({...frame, workers: frame.workers.map(w => ({...w, signedIn: true}))});
   assert.equal(slot.querySelector('.tv-how'), null, 'signed in, the answer is over');
 });

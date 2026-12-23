@@ -42,14 +42,14 @@ let dismissed;
 function optionalSetup(frame, engines) {
   if (frame.top?.inbox || frame.inbox?.setup || frame.console?.attention || frame.approvals?.length ||
       engines.some(e => !e?.label || (e.required && e.state !== "ready")) ||
-      !engines.some(e => e.state === "ready" && !e.required && ["Claude", "Codex", "Antigravity"].includes(e.label))) return "";
+      !engines.some(e => ["ready", "unknown"].includes(e.state) && !e.required && ["Claude", "Codex", "Antigravity"].includes(e.label))) return "";
   return JSON.stringify([frame.settingsActions?.projectId, frame.top?.project,
     engines.map(e => [e.label, e.state, !!e.required])]);
 }
 
 export function mountConsoleFirstAdapter(slot, host = {}) {
   const render = window.MarshalConsoleFirst(slot, host.recheck, host.signIn);
-  let project, disposed = false;
+  let project, engine, disposed = false;
 
   function show(data, skip) {
     const focused = slot.contains(slot.ownerDocument.activeElement);
@@ -67,6 +67,7 @@ export function mountConsoleFirstAdapter(slot, host = {}) {
       const identity = frame && JSON.stringify([frame.settingsActions?.projectId, frame.top?.project]);
       if (frame && identity !== project) {
         project = identity;
+        engine = frame.marshal?.provider || "";
         show(null);
       }
       // While the Board does not answer, its last rows may be out of date.
@@ -74,6 +75,10 @@ export function mountConsoleFirstAdapter(slot, host = {}) {
       const engines = frame?.firstUse?.engines;
       if (!current || !Array.isArray(engines) || !asks(engines)) return show(null);
       const key = optionalSetup(frame, engines);
+      // Choosing an engine answers the card, when the others are optional.
+      const chosen = frame.marshal?.provider || "";
+      if (key && chosen && chosen !== engine) dismissed = key;
+      engine = chosen || engine;
       if (key && dismissed === key) return show(null);
       return show(frame.firstUse, key ? () => {
         dismissed = key;

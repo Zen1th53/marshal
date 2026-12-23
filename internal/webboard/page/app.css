@@ -292,6 +292,10 @@ main { max-width: none; padding-inline: var(--space-6); }
   position:absolute; left:50%; bottom:10px; translate:-50% 0; width:max-content; max-width:calc(100% - 40px); padding:6px 16px;
   border:1px solid var(--line); border-radius:var(--radius-md); background:var(--panel-2); box-shadow:var(--float); font:500 13px/1.5 var(--sans);
 }
+/* A card's buttons stand right above the box: the word goes to the top then. */
+#console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { position:fixed; top:14px; bottom:auto; }
+#console-shell:has(#console-attention .ca-card) #console-feedback:not(:has(.command-confirm,#run-confirm:not([hidden],:empty),#command-failure:not([hidden]))) { translate:none; transition:none; }
+@media (min-width:720px) { #console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
 /* While the page begins the word stands beside the question, not on it. */
 @media (min-width:720px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
 @media (max-width:719px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { bottom:56px; } }
@@ -325,6 +329,8 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-steps:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:8px; }
 #console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
 #console-starts[aria-label="Work mode"] { padding-top:6px; }
+/* Beside a card the box stands at the foot of the page: its room is above it. */
+#console-shell:not([data-start]) #console-starts:not([hidden]) { position:static; padding:0 0 8px; }
 @media (max-width:640px) { #console-shell #console-starts { inset-inline:14px; } }
 #console-shell :is(#console-starts,#console-steps) button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
 #console-shell :is(#console-starts,#console-steps) button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }

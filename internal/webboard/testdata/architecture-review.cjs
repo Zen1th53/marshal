@@ -326,7 +326,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   assert.equal(demo.panel.hidden, true);
 
   const p = page({ hash, search: '?t=fresh' });
-  assert.deepEqual(p.replacements, ['/#console/architecture', '#console']);
+  assert.deepEqual(p.replacements, ['/#console/architecture', '#console/architecture']);
   p.openView();
   p.render();
   assert.equal(p.panel.hidden, true, 'the handoff did not wait for the spend');

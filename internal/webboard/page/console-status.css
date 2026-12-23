@@ -87,6 +87,8 @@
   background:var(--panel-2); border:1px solid var(--line); border-radius:var(--radius);
   box-shadow:var(--shadow); font-size:14px; white-space:pre-line; pointer-events:none;
 }
+/* The words stand beside the message box, not on it. */
+@media (min-width:720px) { #console-shell .cs-info { max-width:max(240px,calc(50vw - 430px)); } }
 
 #console-shell .cs-editor {
   --preview:#07090c;

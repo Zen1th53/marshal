@@ -492,7 +492,8 @@ async function oldWorkers() {
     v.update(card("Hide the list", {revision: "old-workers:1:list", lines: [{label: "2026-12-01 10:00", text: "1 worker · run one"}]}));
     now += 1000;
     assert.match(v.root.textContent, /run one/);
-    v.button("Keep");
+    assert.match(v.button("Keep").className, /ca-primary/, "what cannot be undone is not the main answer");
+    assert.doesNotMatch(v.button("Remove them").className, /ca-primary/);
     v.button("Remove them").click();
     await settle();
     assert.deepEqual(sent, ["old-workers.list", "old-workers.remove"]);

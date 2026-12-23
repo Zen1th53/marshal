@@ -303,6 +303,20 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.match(v.dialog.textContent, /does not offer Sol here/);
   assert.doesNotMatch(v.text(), /setting…/);
 
+  // Before the first conversation has facts the Settings know the models, and
+  // another engine's thinking levels only show.
+  const early = setup(body => ({status: "done", current: body.value}));
+  const known = {settings: {engines: {claude: {model: {options: [{id: "opus", name: "Opus"}]}},
+    codex: {model: {options: [{id: "sol", name: "Sol"}]}, level: {options: [{id: "deep", name: "Deep"}]}}}}, marshal: {provider: "claude"}};
+  early.show(null, known); await settle();
+  early.button("Model").fire("click");
+  assert.match(early.dialog.textContent, /Opus/);
+  early.dialog.querySelector(".cp-makers").children.find(b => /Codex/.test(b.textContent)).fire("click");
+  assert.match(early.dialog.textContent, /Sol/);
+  assert.doesNotMatch(early.dialog.textContent, /of Claude Code are not known/);
+  early.key("ArrowDown"); early.key("Enter"); await settle();
+  assert.deepEqual([early.posts.at(-1).value, early.posts.at(-1).provider], ["sol", "codex"]);
+
   // The same for a picture: the message goes to neither conversation.
   const g = setup(() => ({status: "done", place}));
   g.show(full()); await settle();
@@ -326,7 +340,8 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   // Nothing is known: never a zero, never "not offered".
   const u = setup(() => { throw new Error("offline"); });
   u.show(null, {marshal: {provider: "Codex"}}); await settle();
-  assert.match(u.text(), /Codex version \?\s+context \?\s+folder \?\s+branch \?\s+plan \?/);
+  assert.match(u.text(), /Codex version \?\s+context \?\s+folder \?\s+branch \?/);
+  assert.doesNotMatch(u.text(), /plan \?|to choose from|not offered/);
   u.button("Model").fire("click");
   assert.match(u.dialog.textContent, /models of Codex are not known yet/);
   u.key("Escape");

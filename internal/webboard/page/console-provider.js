@@ -155,7 +155,7 @@ function createConsoleProvider(composer, board, sent) {
   // The models of one provider: the one that answers here, or another one the
   // Board has a list of.
   function modelsOf(p) {
-    const list = p === provider ? facts?.model?.options : engines[p]?.model?.options;
+    const list = p === provider && facts?.model?.options || engines[p]?.model?.options;
     return (list || []).map(o => p === provider ? o : {...o, provider: p});
   }
   // An engine that only builds and reviews keeps its place in the window, and
@@ -171,6 +171,11 @@ function createConsoleProvider(composer, board, sent) {
       [names[o.provider || provider], o.name, o.id, o.meaning].join(" ").toLowerCase().includes(query));
   }
 
+  // The engine whose models the window shows. Without facts of a conversation,
+  // and for every other engine, the Settings know what it offers.
+  const looked = () => maker || provider;
+  const offered = kind => looked() === provider && facts?.[kind]?.options || kind !== "mode" && engines[looked()]?.[kind]?.options || null;
+  const nameOf = p => names[p] || (p ? p[0].toUpperCase() + p.slice(1) : "The provider");
   const who = () => names[provider] || (provider ? provider[0].toUpperCase() + provider.slice(1) : "The provider");
   const running = () => facts?.turn?.state === "running" && facts.turn.id ? facts.turn.id : "";
   const word = line => line.slice(1).split(" ", 1)[0].toLowerCase();
@@ -592,7 +597,7 @@ function createConsoleProvider(composer, board, sent) {
     opener = source;
     modelFilter.value = maker = "";
     for (const kind of Object.keys(kinds)) {
-      positions[kind] = Math.max(0, optionsFor(kind).findIndex(o => o.id === facts[kind].current));
+      positions[kind] = Math.max(0, optionsFor(kind).findIndex(o => o.id === facts?.[kind]?.current));
     }
     about = "";
     if (what === "about") here();
@@ -621,10 +626,10 @@ function createConsoleProvider(composer, board, sent) {
   }
 
   function why(kind) {
-    const options = facts?.[kind]?.options;
+    const options = offered(kind);
     const many = {model: "models", level: "thinking levels", mode: "modes"}[kind];
-    if (!options) return "The " + many + " of " + who() + " are not known yet.";
-    if (!options.length) return who() + " does not offer a choice of " + many + " here.";
+    if (!options) return "The " + many + " of " + nameOf(looked()) + " are not known yet.";
+    if (!options.length) return nameOf(looked()) + " does not offer a choice of " + many + " here.";
     return "";
   }
 
@@ -684,21 +689,23 @@ function createConsoleProvider(composer, board, sent) {
   function paintModels(activeElement, focused) {
     makers.replaceChildren(...providers());
     models.replaceChildren(...choices("model"));
-    const reason = facts?.model?.current && facts.level?.options && !facts.level.options.length ? "This model has no thinking levels." : why("level"), failed = /not changed|did not take|is your Marshal now/.test(said.textContent) && said.textContent;
-    const level = facts?.level, options = level?.options || [];
+    // Another engine's thinking is chosen after its model: its levels only show here.
+    const other = looked() !== provider;
+    const reason = !other && facts?.model?.current && facts.level?.options && !facts.level.options.length ? "This model has no thinking levels." : why("level"), failed = /not changed|did not take|is your Marshal now/.test(said.textContent) && said.textContent;
+    const level = other ? engines[looked()]?.level : facts?.level, options = offered("level") || [];
     const wanted = waiting?.kind === "level" ? waiting.option.id : setting?.kind === "level" ? setting.option : level?.current;
     // A model that is on its way shows its own kind at once, and its levels
     // when the provider names them.
     const coming = setting?.kind === "model" && setting;
-    globalThis.consoleLiving?.control(thinking, {provider: coming?.other || provider, model: coming?.option || facts?.model?.current, activity: running() ? "working" : "idle"});
-    if (!reason) thinking.update(options, options.findIndex(o => o.id === wanted), online && owner && !coming?.other);
+    globalThis.consoleLiving?.control(thinking, {provider: coming?.other || looked(), model: coming?.option || (other ? "" : facts?.model?.current), activity: running() ? "working" : "idle"});
+    if (!reason) thinking.update(options, options.findIndex(o => o.id === wanted), online && owner && !other && !!facts && !coming?.other);
     foot.replaceChildren(...(reason ? [make("p", "cp-hint", reason)] : [thinks, thinking.element]));
     if (reason || !online || !owner || failed) foot.append(!online || !owner ? hint() : make("p", "cp-hint", failed || ""));
     if (dialog.getAttribute("data-kind") !== "models") {
       dialog.setAttribute("data-kind", "models");
       dialog.replaceChildren(seek, makers, models, foot);
     }
-    seek.hidden = !(facts?.model?.options?.length > 1 || makersKnown().length > 1);
+    seek.hidden = !(offered("model")?.length > 1 || makersKnown().length > 1);
     if (!activeElement || activeElement === modelFilter) return;
     if (activeElement.classList?.contains("cp-maker")) return makers.querySelector("[aria-selected=true]")?.focus();
     const target = focused === "level" ? thinking.element : focused && dialog.querySelector(".cp-list-" + focused);
@@ -745,7 +752,7 @@ function createConsoleProvider(composer, board, sent) {
     const options = optionsFor(kind);
     if (kind === "model" && aside(maker) && !modelFilter.value.trim()) return [make("p", "", names[maker] + ": workers and reviews only. Another engine leads this conversation.")];
     if (!options.length) return [make("p", "", "No matching models.")];
-    const c = facts[kind], list = make("div", "cp-list cp-list-" + kind);
+    const c = facts?.[kind] || {}, list = make("div", "cp-list cp-list-" + kind);
     list.setAttribute("data-choice", kind);
     list.setAttribute("role", "listbox");
     list.setAttribute("aria-label", kinds[kind]);
@@ -785,7 +792,7 @@ function createConsoleProvider(composer, board, sent) {
   // The window of the model stays: its thinking level is the next choice there.
   async function choose(kind, option, stay = kind === "model") {
     if (!owner || !online || option.forbidden) return paint();
-    const c = facts[kind];
+    const c = facts?.[kind] || {};
     if (!stay) {
       close();
       input.focus();
@@ -797,7 +804,7 @@ function createConsoleProvider(composer, board, sent) {
       return draw();
     }
     if (!option.provider && option.id === c.current && c.chosenBy === "owner") return;
-    const mine = setting = {kind, conversation, generation: facts.generation, option: option.id, other: option.provider};
+    const mine = setting = {kind, conversation, generation: facts?.generation, option: option.id, other: option.provider};
     said.textContent = "";
     draw();
     const answer = await request({action: kind, value: option.id, ...(option.provider && {provider: option.provider})});
@@ -957,14 +964,13 @@ function createConsoleProvider(composer, board, sent) {
       provider ? who() + " " + (facts?.cliVersion || "version ?") : "Provider ?",
       "context " + (full === null ? "?" : full + "%"),
       place?.folder || "folder ?", place?.branch || "branch ?",
-      facts?.signedIn === false ? "not signed in" : facts?.plan || "plan ?"
+      facts?.signedIn === false ? "not signed in" : facts?.plan || "",
+      facts?.account || "", facts?.connection || ""
     ];
-    if (facts?.connection) parts.push(facts.connection);
-    if (facts?.account) parts.push(facts.account);
     const writes = owner && !!input.value.trim() && !/^\s*\//.test(composer.text()) && !pictures.length;
     const labels = Object.keys(kinds).map(kind => {
-      const count = facts?.[kind]?.options?.length;
-      const unknown = count ? "? (" + count + " to choose from)" : count === 0 ? "not offered" : "?";
+      // What is not known takes no room beside the box.
+      const unknown = kind === "model" ? "Model" : !facts?.[kind]?.options?.length ? "" : kind === "mode" ? "Mode" : "Thinking";
       return [kind, setting?.kind === kind ? "setting…" : chosen(kind) || unknown];
     });
     const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, owner, online, labels, running(), facts?.can?.steer, writes]);
@@ -972,22 +978,24 @@ function createConsoleProvider(composer, board, sent) {
       tell();
       drawnBar = key;
       line.replaceChildren(...parts.map((text, i) => {
+        if (!text) return null;
         const el = make("span", i === 1 && full >= 85 ? "cp-full" : i === 1 && full >= 60 ? "cp-filling" : "");
-        const part = ["provider", "context", "folder", "branch", "plan", "account"][i];
+        const part = ["provider", "context", "folder", "branch", "plan", "account", "connection"][i];
         if (partIcons[part]) el.append(icon(...partIcons[part]));
         el.append(document.createTextNode?.(text) || make("span", "", text));
         el.setAttribute("data-part", part);
         if (part === "branch" && dirty) el.append(make("span", "cp-dirty", "?" + dirty));
         return el;
-      }), icon("M8 14.2A6.2 6.2 0 1 0 8 1.8a6.2 6.2 0 0 0 0 12.4ZM8 7.4v3.4M8 5.1v.1"));
-      line.setAttribute("aria-label", "About this conversation: " + parts.join(", "));
+      }).filter(Boolean), icon("M8 14.2A6.2 6.2 0 1 0 8 1.8a6.2 6.2 0 0 0 0 12.4ZM8 7.4v3.4M8 5.1v.1"));
+      line.setAttribute("aria-label", "About this conversation: " + parts.filter(Boolean).join(", "));
       for (const [kind, now] of labels) {
         change(value[kind], now);
         const next = setting?.kind === kind && facts?.[kind]?.options?.find(o => o.id === setting.option);
         // The words on the way, for the eye. A screen reader hears "setting…".
         if (next) pick[kind].setAttribute("data-next", next.name || next.id);
         else pick[kind].removeAttribute("data-next");
-        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + now);
+        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + (setting?.kind === kind || chosen(kind) ? now : "not known yet"));
+        if (kind !== "model") pick[kind].hidden = !now;
         pick[kind].disabled = !online;
       }
       const levels = facts?.level?.options || [], level = levels.findIndex(o => o.id === facts.level.current);
