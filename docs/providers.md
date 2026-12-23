@@ -102,10 +102,12 @@ provider's own earlier conversation.
 
 Marshal never runs commands as root. The rules it gives Claude Code,
 Antigravity and OpenCode deny `sudo`, `doas`, `sudoedit`, `su`, `pkexec` and
-`run0`, for the Marshal chat and for workers, and an approval on the Board cannot
-allow them. Codex workers run in
-Codex's own sandbox, which does not let a program switch to root. If you need
-such a command, run it yourself in your own terminal.
+`run0`, for the Marshal chat, for workers and for reviews, and an approval on the
+Board cannot allow them. Where Claude Code plans or reviews, it has no shell at all.
+Codex workers of the governed edition get the same rule. When Codex reports such a
+refused command, Activity says so. Codex workers of the default edition, and Codex
+reviews, run in Codex's own sandbox, which does not let a program switch to root.
+If you need such a command, run it yourself in your own terminal.
 
 When an agent asks before it runs a command, Marshal also finds these programs inside
 `if …; then …`, after a redirection, through `env`, `sh -c` or `xargs`, and in

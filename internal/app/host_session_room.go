@@ -232,8 +232,10 @@ func cutLine(cut []HostConversation) string {
 }
 
 // tell says something to the owner on every surface.
-func (s *HostSessions) tell(text string) {
-	if sink := s.runtime.activity.Load(); sink != nil {
+func (s *HostSessions) tell(text string) { s.runtime.tellOwner(text) }
+
+func (r *Runtime) tellOwner(text string) {
+	if sink := r.activity.Load(); sink != nil {
 		(*sink)(text)
 	}
 }
