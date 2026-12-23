@@ -55,9 +55,15 @@ async function run() {
 
   const context = vm.createContext({
     token: config.token, loseSession() { throw new Error('session lost'); },
-    fetch(path, options) {
+    async fetch(path, options) {
       requests.push(path);
-      return fetch(config.base + path, options);
+      let r = await fetch(config.base + path, options);
+      // A busy server has no frame yet; the page's stream would bring it.
+      while (r.status === 503) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        r = await fetch(config.base + path, options);
+      }
+      return r;
     },
     onFrame(text) { context.frame = JSON.parse(text); shown = ui.update(context.frame, view); }
   });
