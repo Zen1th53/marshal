@@ -622,6 +622,28 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
     assert.deepEqual(t.times(), []);
   }
 }
+{
+  // A notice of Marshal starts a turn between two messages of the owner: it has
+  // no clock, and both messages keep theirs.
+  const t = timed(say("old", "x", "complete"));
+  t.show();
+  t.sent("one");
+  t.sent("two");
+  t.pass(2);
+  t.turns.push(say("1", "one"));
+  t.show();
+  t.turns.at(-1).state = "complete";
+  t.turns.push({id: "n", state: "running", fromMarshal: true});
+  t.show();
+  assert.deepEqual(t.times(), ["Took 00:02"]);
+  assert.equal(t.env.ticks.size, 0, "a notice is not counted");
+  t.pass(3);
+  t.turns.at(-1).state = "complete";
+  t.turns.push(say("2", "two"));
+  t.show();
+  assert.deepEqual(t.times(), ["Took 00:02", "Elapsed 00:05"]);
+  t.dispose();
+}
 for (const gap of ["lost", "resync", "unavailable"]) {
   const t = timed(say("old", "x", "complete"));
   t.show();

@@ -244,3 +244,20 @@ test("worker clocks follow the current lane index without resetting on idle pain
   update(f, "r1");
   assert.doesNotMatch(button.textContent, /last signal|0s|Reviewer/);
 });
+
+test("what a worker does now appears when the sheet's script arrives after the view", async () => {
+  const {root, update, destroy} = await mount();
+  const working = {...frame(task), lanes: {items: [{task: "T1 Parser", name: "Builder", doing: "Editing files",
+    doingSince: new Date(Date.now() - 70500).toISOString()}]}};
+  try {
+    update(working);
+    assert.doesNotMatch(root.textContent, /Editing files/);
+    globalThis.createConsoleRuns = require("node:vm").runInThisContext(
+      fs.readFileSync("page/console-runs.js", "utf8") + ";createConsoleRuns");
+    update(working);
+    assert.match(root.textContent, /Editing files · 1m 10s/);
+  } finally {
+    destroy();
+    delete globalThis.createConsoleRuns;
+  }
+});

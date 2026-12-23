@@ -290,6 +290,12 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 		return control.Receipt{}, model.ErrInvalid
 	}
 	var stallRetry control.MarshalResume
+	byItself := false
+	if op, ok := c.Operation.(control.MarshalResume); ok {
+		byItself = op.ByItself || op.StalledTask != ""
+		op.ByItself = false
+		c.Operation = op
+	}
 	if op, ok := c.Operation.(control.MarshalResume); ok && op != (control.MarshalResume{}) {
 		if op.StalledTask == "" || op.StalledAttempt < 1 {
 			return control.Receipt{}, model.ErrInvalid
@@ -456,6 +462,13 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 				return control.Receipt{}, ErrOwnerDeliveryRequired
 			}
 		}
+		execCtx := ctx
+		if byItself {
+			var err error
+			if execCtx, err = service.ContinueByItself(ctx, c.TargetID); err != nil {
+				return control.Receipt{}, err
+			}
+		}
 		record.State = int(control.Accepted)
 		var releasePlanning func()
 		if planPayload != nil {
@@ -471,7 +484,7 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 			}
 			return control.Receipt{}, err
 		}
-		runCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
+		runCtx, cancel := context.WithCancel(context.WithoutCancel(execCtx))
 		e := &hostExecution{state: control.MarshalExecutionState{RunID: c.TargetID, Provider: service.ModelProvider, Running: true, RequestID: c.RequestID}, cancel: cancel}
 		_, e.resume = c.Operation.(control.MarshalResume)
 		e.stallRetry = stallRetry
