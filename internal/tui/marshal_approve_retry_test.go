@@ -150,29 +150,6 @@ func TestMarshalApproveRetryDispatchesGovernedTaskOnce(t *testing.T) {
 				if err != nil || !strings.Contains(strings.ToLower(out), "already approved") {
 					t.Fatalf("approved retry: %q %v", out, err)
 				}
-				w.Close()
-				select {
-				case <-entered:
-					t.Fatal("unreviewed custom driver dispatched")
-				default:
-				}
-				events, err := rt.Store().MarshalDecisions(t.Context(), "RUN-retry")
-				if err != nil {
-					t.Fatal(err)
-				}
-				count := 0
-				for _, event := range events {
-					if event.Type == "marshal.plan.approved" {
-						count++
-					}
-				}
-				if count != 1 {
-					t.Fatalf("approval events=%d", count)
-				}
-				if _, err := m.approver(t.Context(), "RUN-retry", "plan"); err == nil {
-					t.Fatal("retry left an unused grant")
-				}
-				return
 			}
 			select {
 			case <-entered:

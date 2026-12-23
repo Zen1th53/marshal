@@ -444,6 +444,12 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 				return "", fmt.Errorf("usage: /marshal %s", strings.ToLower(args[0]))
 			}
 			return h.controlWork(ctx, strings.EqualFold(args[0], "resume"), nil)
+		case "continue":
+			// Alone it is Continue, never a goal of one word. With more words
+			// it stays the owner's sentence.
+			if len(args) == 1 {
+				return h.controlWork(ctx, true, nil)
+			}
 		}
 	}
 	// A displayed owner gate already identifies the pending revision.

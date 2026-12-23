@@ -73,6 +73,9 @@ func (w *Workspace) noteAlert(alert app.EgressAlert) {
 }
 
 func alertMatchesWorker(alert app.EgressAlert, a *runningWorker) bool {
+	if a.CanonicalTaskID != "" && a.ExecutionRunID == "" && a.CanonicalTaskID == alert.TaskID {
+		return true // this task was made for this one start, which reports no run
+	}
 	scope := alertScope(alert)
 	return (a.TaskID == alert.TaskID && a.RunID == scope) || (a.CanonicalTaskID == alert.TaskID && a.ExecutionRunID == scope)
 }
