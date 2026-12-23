@@ -37,7 +37,10 @@ export function autoNoteRoute(text, frame) {
 export function mountConsoleAutoAdapter(host, board) {
   let live = true, latest = null;
   const bound = run => (...args) => live ? run(...args) : undefined;
+  const doc = host.ownerDocument;
+  const dock = host === doc.getElementById("console-auto") ? doc.getElementById("console-auto-dock") : null;
   const view = mountConsoleAuto(host, {
+    dock,
     work: bound((cap, payload, button) => board.previewSetting(board.newWorkRequest(cap, payload), button)),
     mode: bound((cap, value, button) => board.previewSetting(board.newSettingRequest(cap, value), button)),
     decide: bound((choice, extra, label, shown) => {
@@ -72,7 +75,7 @@ export function mountConsoleAutoAdapter(host, board) {
       if (route.kind === "command") {
         // The button is redrawn while the confirmation is open; the editor
         // stays, so take it now.
-        const box = host.querySelector("textarea");
+        const box = (dock || host).querySelector("textarea");
         const clearDraft = () => { if (live && box && box.value === text) box.value = ""; };
         return board.previewSetting(board.newWorkRequest(route.cap, {text: route.text}), button, clearDraft);
       }
@@ -92,8 +95,7 @@ export function mountConsoleAutoAdapter(host, board) {
     // true when focus was inside, so the shell can move focus back.
     dispose() {
       if (!live) return false;
-      const doc = host.ownerDocument;
-      const focused = !!doc.activeElement && host.contains(doc.activeElement);
+      const focused = !!doc.activeElement && (host.contains(doc.activeElement) || !!dock?.contains(doc.activeElement));
       live = false;
       view.destroy();
       return focused;

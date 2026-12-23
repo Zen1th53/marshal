@@ -1,6 +1,6 @@
 // The provider's own functions beside the message box: its commands and the
 // project's files as one menu, the model, level and mode of this conversation,
-// the stop button, pictures, and a line of facts. Every text is written with
+// the stop button, pictures, and conversation facts. Every text is written with
 // textContent.
 //
 // board.post(body) and board.picture(conversation, request, file) resolve with
@@ -64,7 +64,19 @@ function createConsoleProvider(composer, board, sent) {
   const add = button("cp-pick", "Add to this turn", () => composer.act(addToTurn, composer.text()));
   const line = button("cp-facts", "", () => open("about", line));
   line.setAttribute("aria-haspopup", "dialog");
-  bar.append(pick.model, pick.level, pick.mode, picture, add, file, line);
+  bar.append(pick.model, pick.level, pick.mode, picture, file, line);
+  // Functions already opens these controls in Manual. Keep an entry point
+  // in conversations without Functions, with steering always in reach.
+  const more = button("cp-more", "⋯", () => {
+    const expanded = more.getAttribute("aria-expanded") !== "true";
+    more.setAttribute("aria-expanded", String(expanded));
+    bar.setAttribute("data-open", String(expanded));
+  });
+  more.setAttribute("aria-expanded", "false");
+  more.setAttribute("aria-label", "Conversation options");
+  row.insertBefore(more, row.querySelector(".cc-submit"));
+  composer.tools.append(add);
+  add.hidden = true;
   const said = make("div", "cc-feedback cp-said");
   said.setAttribute("role", "status");
   const notes = make("div", "cp-notes");
@@ -123,10 +135,12 @@ function createConsoleProvider(composer, board, sent) {
   function here() {
     if (!place && Date.now() - asked < 5000) return placing;
     if (!placing) asked = Date.now();
+    const id = conversation;
     if (!placing) placing = board.post({conversation, action: "here"}).then(answer => {
       placing = null;
-      if (disposed || !answer?.place) return;
+      if (disposed || id !== conversation || !answer?.place) return;
       place = answer.place;
+      board.place?.(id, place);
       catalog?.refreshCommands?.();
       draw();
       if (menuKind() === "command") look();
@@ -493,7 +507,7 @@ function createConsoleProvider(composer, board, sent) {
     if (!shown) return;
     shown = "";
     dialog.close();
-    (opener?.disabled ? input : opener)?.focus();
+    (opener?.disabled || bar.contains(opener) ? input : opener)?.focus();
   }
 
   function why(kind) {
@@ -684,7 +698,7 @@ function createConsoleProvider(composer, board, sent) {
     }
   });
 
-  // The line under the message box.
+  // Conversation options and the summary shown in Functions.
 
   let mode = "", statusPct = null;
   function contextPercent() {
@@ -760,11 +774,11 @@ function createConsoleProvider(composer, board, sent) {
     const pct = frame.console?.status?.contextPct;
     statusPct = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;
     most = frame.act?.sayMax || 0;
-    // The composer's own buttons stand in this bar while there is one.
-    if (conversation && composer.tools.parentElement !== bar) bar.insertBefore(composer.tools, line);
-    else if (!conversation && composer.tools.parentElement === bar) composer.element.append(composer.tools);
-    above.hidden = bar.hidden = said.hidden = notes.hidden = !conversation;
-    if (!conversation) return state;
+    above.hidden = bar.hidden = more.hidden = said.hidden = notes.hidden = !conversation;
+    if (!conversation) {
+      add.hidden = true;
+      return state;
+    }
     // The agent can have changed the branch.
     if (!place && !placing || wasRunning && !running()) here();
     wasRunning = !!running();
@@ -778,6 +792,7 @@ function createConsoleProvider(composer, board, sent) {
       if (document.activeElement === input && input.value.startsWith("/")) look();
     }
     state.contextPct = contextPercent() ?? statusPct;
+    if (contextPercent() !== null) state.contextWindow = facts.context.size;
     catalog = state;
     if (owner) {
       state.commands = lines;
