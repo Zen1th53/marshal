@@ -1110,7 +1110,11 @@ function createConsoleProvider(composer, board, sent) {
   composer.element.addEventListener("drop", onDrop);
   file.addEventListener("change", () => { keep([...file.files]); file.value = ""; });
 
-  return {update, take, dispose() {
+  // Whether the next conversation comes from a model of another engine that was
+  // chosen here.
+  const follows = frame => !!setting?.other && setting.other === (frame?.conversation?.facts?.provider || frame?.marshal?.provider || "").trim().toLowerCase();
+
+  return {update, take, follows, dispose() {
     disposed = true;
     shut();
     close();

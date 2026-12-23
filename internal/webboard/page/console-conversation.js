@@ -216,9 +216,14 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     // A work-mode restart can replace the conversation while neither
     // launch offers chat.send. Its receipts belong to the previous box.
     const conversation = frame?.conversation?.id;
-    if (view && project && (view.project !== project ||
-        (conversation && view.conversation && view.conversation !== conversation) ||
-        (launch && view.launch && view.launch !== launch))) detach();
+    // Another engine chosen in this box goes on in the same box: its window
+    // stays open for the thinking level, and Marshal's answer is shown there.
+    const moved = view && (conversation && view.conversation && view.conversation !== conversation ||
+      launch && view.launch && view.launch !== launch);
+    if (view && project && view.project === project && moved && view.provider?.follows?.(frame)) {
+      view.cancelPreview?.();
+      view.cancelCheck?.();
+    } else if (view && project && (view.project !== project || moved)) detach();
     if (!view && project) view = create(project);
     if (!view) return;
     if (launch) view.launch = launch;
