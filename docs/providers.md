@@ -271,9 +271,15 @@ Both need Node.js 22 or newer with npm
 ([how to get it](installation.md#nodejs-for-the-acp-adapters)). The conversation
 uses the Claude Code or Codex that you installed, with its own sign-in.
 
-**What runs on Marshal's own connection in this version:** the Marshal chat, workers,
-planning, reviews and the final check, and every other provider. A conversation
-that began on Marshal's own connection stays on it.
+In the default edition the Marshal chat in Manual mode and the workers of Claude Code
+and Codex use the adapter too. When it cannot be used, a worker starts on Marshal's
+own connection and Activity says why; work that has begun is never started a second time.
+
+**What runs on Marshal's own connection in this version:** planning, reviews and the
+final check, the Marshal chat and workers of the governed edition, and every other
+provider. So does a Marshal chat on Codex when your Codex configuration has
+`approval_policy = "never"`, no sandbox or a permission profile. A conversation that
+began on Marshal's own connection stays on it.
 
 **The download.** The first conversation that uses an adapter downloads it with your
 npm, and a card shows the progress. In the governed edition the card first asks

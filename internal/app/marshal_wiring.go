@@ -121,6 +121,11 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 		return path
 	}
 	s.Drivers = hostWorkerDrivers(hostEditionDefault, binary)
+	routeWorkers(s.Drivers, func(line string) {
+		if s.RecordActivity != nil {
+			s.RecordActivity(line)
+		}
+	})
 	for provider, d := range s.Drivers {
 		s.Drivers[provider] = configureWorkerLaunch(d, func(ctx context.Context, req driver.Request, args, env []string) ([]string, []string, func(), error) {
 			binding, revoke, err := r.openKnowledgeReadLease(ctx, taskArtifactID(req.RunID, req.Task), req.Worktree)

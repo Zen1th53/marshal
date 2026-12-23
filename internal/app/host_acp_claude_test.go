@@ -458,15 +458,212 @@ func TestClaudeSettingsForACP(t *testing.T) {
 	}
 }
 
-// The Marshal's own chat may run no command. What takes the tools away over the
-// adapter is not proved, so that chat does not go there.
-func TestMarshalsOwnChatStaysOffACP(t *testing.T) {
-	if _, err := claudeOverACP(HostLaunch{Role: HostRoleMarshal, Provider: "claude"}); err == nil {
-		t.Error("the Marshal's own chat would use the adapter")
+// marshalsClaudeArgs are the launch options of the Marshal's own chat, as the
+// client prepares them. confined adds those that keep it from the project.
+func marshalsClaudeArgs(t *testing.T, root string, confined bool) []string {
+	t.Helper()
+	servers := filepath.Join(t.TempDir(), "claude_mcp.json")
+	if err := os.WriteFile(servers, []byte(`{"mcpServers":{"marshal":{"command":"/bin/marshal","args":["mcp","serve","--stdio","--project","`+root+`"]}}}`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	args := []string{"--allowedTools", "mcp__marshal", "--strict-mcp-config", "--mcp-config", servers, "--append-system-prompt", "MARSHAL PROTOCOL\nmandatory",
+		"--model", "claude-opus-5-6", "--effort", "high"}
+	allow := ""
+	if confined {
+		args = append(args, "--permission-mode", "dontAsk")
+		allow = `"allow":["Edit(./.marshal/marshal/**)"],`
+	}
+	args = append(args, "--settings", `{"hooks":{"UserPromptSubmit":[{"hooks":[{"type":"command","command":"marshal mcp states-hook"}]}]},"permissions":{`+allow+`"deny":["Read(./.marshal/state.db*)"]}}`)
+	if confined {
+		args = append(args, "--restricted", "--tools", "Read,Glob,Grep,Edit,Write")
+	}
+	return args
+}
+
+// marshalChat opens the Marshal's own chat with the table's switches on, whatever
+// they are.
+func (b *claudeBench) marshalChat(free bool, args []string) *hostChat {
+	b.t.Helper()
+	key := hostCellKey{hostEdition(), HostRoleMarshal, "claude"}
+	before := hostCells[key]
+	b.t.Cleanup(func() { hostCells[key] = before })
+	cell := before
+	cell.bridge, cell.bridgeFree = true, true
+	hostCells[key] = cell
+	session, err := b.host.Sessions().Launch(b.t.Context(), HostLaunch{ID: "marshal", Role: HostRoleMarshal, Provider: "claude", Binary: "/bin/claude", Free: free, Args: args})
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	return &hostChat{HostSession: session, t: b.t, host: b.host}
+}
+
+type claudeSessionOptions struct {
+	Meta struct {
+		Claude struct {
+			Options struct {
+				Strict   bool                       `json:"strictMcpConfig"`
+				Tools    *[]string                  `json:"tools"`
+				Allowed  []string                   `json:"allowedTools"`
+				Extra    map[string]any             `json:"extraArgs"`
+				Sources  *[]string                  `json:"settingSources"`
+				Servers  map[string]json.RawMessage `json:"mcpServers"`
+				Settings struct {
+					Hooks       map[string]any `json:"hooks"`
+					Permissions struct {
+						Deny []string `json:"deny"`
+					} `json:"permissions"`
+				} `json:"settings"`
+			} `json:"options"`
+		} `json:"claudeCode"`
+	} `json:"_meta"`
+}
+
+// keepsTheLaunch looks at what each session was opened with.
+func (b *claudeBench) keepsTheLaunch(confined bool, method string) {
+	b.t.Helper()
+	sent := b.agent.Params(method)
+	if len(sent) != 1 {
+		b.t.Fatalf("%s came %d times", method, len(sent))
+	}
+	var in claudeSessionOptions
+	if err := json.Unmarshal(sent[0], &in); err != nil {
+		b.t.Fatal(err)
+	}
+	o := in.Meta.Claude.Options
+	want := append([]string{"Read(./.marshal/state.db*)"}, append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...)...)
+	if !slices.Equal(o.Settings.Permissions.Deny, want) || o.Settings.Hooks["UserPromptSubmit"] == nil {
+		b.t.Errorf("%s: the settings are %+v", method, o.Settings)
+	}
+	if !o.Strict || !slices.Equal(o.Allowed, []string{"mcp__marshal"}) || !strings.Contains(string(o.Servers["marshal"]), "/bin/marshal") {
+		b.t.Errorf("%s: Marshal's own tools are not there: %s", method, sent[0])
+	}
+	_, restricted := o.Extra["restricted"]
+	tools := o.Tools != nil && slices.Equal(*o.Tools, []string{"Read", "Glob", "Grep", "Edit", "Write"})
+	if restricted != confined || tools != confined || (o.Tools != nil) != confined || (o.Sources != nil) != confined {
+		b.t.Errorf("%s: restricted %v, tools %v, sources %v", method, restricted, o.Tools, o.Sources)
+	}
+}
+
+// A confined Marshal on the adapter has no shell and no helper, in a continued
+// session either. An edit of the project is refused without a card, and its own
+// plans are written.
+func TestClaudeMarshalCannotChangeTheProjectOverTheAdapter(t *testing.T) {
+	if hostEdition() == hostEditionGoverned {
+		t.Skip("the governed Marshal is not carried over")
+	}
+	b := newClaudeBench(t, "plain", switchedOn)
+	root := b.host.runtime.ProjectRoot()
+	turn := func(tool string, input map[string]string, more string) string {
+		text, _ := json.Marshal(map[string]any{"steps": []any{map[string]any{"tool": map[string]any{"name": tool, "input": input, "output": "ok", "ask": true}}, map[string]any{"say": "Tried."}}})
+		return strings.TrimSuffix(string(text), "}") + more + "}"
+	}
+	edit := map[string]string{"file_path": filepath.Join(root, "main.go"), "old_string": "a", "new_string": "b"}
+	bash := map[string]string{"command": "git commit -am x"}
+	read := func(turns ...string) acptest.Scenario {
+		s, err := acptest.Read([]byte(`{"turns":[` + strings.Join(turns, ",") + `]}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s
+	}
+	write := turn("Write", map[string]string{"file_path": filepath.Join(root, ".marshal", "marshal", "plan.md"), "content": "x"}, "")
+	b.agent.Scenarios = []acptest.Scenario{read(turn("Edit", edit, ""), turn("Bash", bash, ""), turn("Agent", bash, ""), write)}
+	c := b.marshalChat(false, marshalsClaudeArgs(t, root, true))
+	if got := c.State().Conversation.Connection; got != "ACP 0.119.2" {
+		t.Fatalf("the connection is %q: %s", got, c.transcriptText())
+	}
+	if got := c.State().Facts.Mode.Current; got != "default" {
+		t.Errorf("the mode is %q", got)
+	}
+	b.keepsTheLaunch(true, "session/new")
+	check := func(i int, answer string, ran bool) {
+		t.Helper()
+		id := fmt.Sprint("turn-", i)
+		c.say(id)
+		c.until("the tool is settled", func() bool { return len(b.wrote("tool")) == i+1 })
+		c.idle() // nobody answers a card here
+		if tool := b.wrote("tool")[i]; strings.Contains(tool, `"ran":true`) != ran || !strings.Contains(tool, answer) {
+			t.Fatalf("%s: %s", id, tool)
+		}
+	}
+	check(0, `"reject"`, false)
+	check(1, "no such tool", false)
+	check(2, "no such tool", false)
+	check(3, `"allow-once"`, true)
+	for _, mode := range []string{"acceptEdits", "auto", "bypassPermissions"} {
+		if err := chattransport.Configure(t.Context(), c.Driver(), chattransport.Choice{Option: chattransport.OptionMode, Value: mode}); err == nil {
+			t.Errorf("the Marshal can have the mode %s", mode)
+		}
+	}
+
+	b.agent.Scenarios = append(b.agent.Scenarios, read(turn("Bash", bash, "")))
+	if err := c.Driver().Resume(t.Context(), chattransport.SessionRef{ID: c.State().Conversation.ProviderSession}); err != nil {
+		t.Fatal(err)
+	}
+	b.keepsTheLaunch(true, "session/resume")
+	check(4, "no such tool", false)
+}
+
+// The Marshal in Manual mode has over the adapter Claude Code's own tools and
+// modes, with Marshal's rules, hook and tools. A command is asked for.
+func TestClaudeManualMarshalOverTheAdapter(t *testing.T) {
+	if hostEdition() == hostEditionGoverned {
+		t.Skip("this edition has no free Marshal")
+	}
+	b := newClaudeBench(t, "permission", switchedOn)
+	c := b.marshalChat(true, marshalsClaudeArgs(t, b.host.runtime.ProjectRoot(), false))
+	if got := c.State().Conversation.Connection; got != "ACP 0.119.2" {
+		t.Fatalf("the connection is %q: %s", got, c.transcriptText())
+	}
+	b.keepsTheLaunch(false, "session/new")
+	if sent := string(b.agent.Params("session/new")[0]); !strings.Contains(sent, "MARSHAL PROTOCOL") {
+		t.Errorf("the instructions are lost: %s", sent)
+	}
+	c.say("one")
+	c.answers(c.ask(), false, "")
+	c.until("the tool is settled", func() bool { return len(b.wrote("tool")) == 1 })
+	if tool := b.wrote("tool")[0]; !strings.Contains(tool, `"ran":false`) {
+		t.Errorf("after the No: %s", tool)
+	}
+	if turn := b.turns(1)[0]; !strings.Contains(turn, `"mode":"default"`) || !strings.Contains(turn, `"model":"claude-opus-5-6"`) {
+		t.Errorf("the turn has %s", turn)
+	}
+}
+
+// What the adapter cannot hold keeps the Marshal's chat on Marshal's own
+// connection.
+func TestClaudeMarshalStaysOffTheAdapter(t *testing.T) {
+	root := t.TempDir()
+	confined, free := marshalsClaudeArgs(t, root, true), marshalsClaudeArgs(t, root, false)
+	without := func(option string) []string {
+		at := slices.Index(confined, option)
+		return slices.Concat(confined[:at], confined[at+1:])
+	}
+	for name, l := range map[string]HostLaunch{
+		"not restricted":    {Args: without("--restricted")},
+		"a shell":           {Args: append(slices.Clone(confined), "--tools", "Read,Bash")},
+		"every tool":        {Args: append(slices.Clone(free), "--tools", "default"), Free: true},
+		"a settings file":   {Args: append(slices.Clone(free), "--settings", "/x/settings.json"), Free: true},
+		"no server":         {Args: append(slices.Clone(free), "--mcp-config", "/none"), Free: true},
+		"asks nobody":       {Args: append(slices.Clone(free), "--permission-mode", "bypassPermissions"), Free: true},
+		"an unknown option": {Args: append(slices.Clone(free), "--chrome"), Free: true},
+		"a first message":   {Args: append(slices.Clone(free), "--", "hello"), Free: true},
+	} {
+		l.Role, l.Provider, l.Binary = HostRoleMarshal, "claude", "/bin/claude"
+		if _, err := claudeOverACP(l); err == nil {
+			t.Errorf("%s: the adapter would be used", name)
+		}
+	}
+	if _, err := claudeOverACP(HostLaunch{Role: HostRoleWorker, Binary: "/bin/claude"}); err == nil {
+		t.Error("a worker is no conversation")
 	}
 	for key, cell := range hostCells {
-		if key.provider == "claude" && key.role != HostRoleSession && cell.bridge {
-			t.Errorf("%+v has a bridge", key)
+		if key.provider != "claude" {
+			continue
+		}
+		marshals := key.role == HostRoleMarshal && key.edition == hostEditionDefault
+		if cell.bridge != (key.role == HostRoleSession || claudeMarshalOverACP && marshals) || cell.bridgeFree != (claudeManualOverACP && marshals) {
+			t.Errorf("%+v: a bridge %v, in Manual %v", key, cell.bridge, cell.bridgeFree)
 		}
 	}
 }

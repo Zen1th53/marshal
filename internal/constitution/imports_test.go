@@ -130,6 +130,7 @@ var ringTable = []ringRow{
 	{path: "legal", ring: ringHarness},
 	{path: "marshal", ring: ringHarness},
 	{path: "marshal/driver", ring: ringHarness},
+	{path: "marshal/driver/acpworker", ring: ringHarness, only: []string{"chattransport", "chattransport/acp"}},
 	{path: "marshal/driver/openacp", ring: ringHarness, only: []string{
 		"@core", "chattransport/*", "execution", "marshal", "marshal/driver", "opencodecli", "worker", "workerenv", "workerlaunch"}},
 	{path: "marshalsteps", ring: ringHarness},

@@ -37,6 +37,10 @@ type Native struct {
 	// before argv or provider configuration is constructed.
 	ResolveModel    func(context.Context, Request) (string, error)
 	ConfigureLaunch func(context.Context, Request, []string, []string) ([]string, []string, func(), error)
+	// Route, when set, may start another program that does the work of the
+	// prepared command line. nil means the command line itself. What the program
+	// prints is read as the CLI's own output.
+	Route func(ctx context.Context, req Request, binary string, args, env []string) (*Route, error)
 	// Provider names the worker family recorded on the hand-in.
 	Provider string
 	// Binary is the CLI to run.
@@ -48,6 +52,17 @@ type Native struct {
 	Parse func(stream []byte) []marshal.CommandRecord
 	// CheckTimeout bounds each re-run acceptance check.
 	CheckTimeout time.Duration
+}
+
+// Route is the program that runs a worker in place of its CLI.
+type Route struct {
+	Binary string
+	Args   []string
+	// Line gets each line that the program prints.
+	Line func(line []byte)
+	// Done is called once, when the program has ended or was not started. code
+	// is -1 without an exit code of its own, also when Marshal stopped it.
+	Done func(code int)
 }
 
 func (Native) Mode() marshal.WorkerMode { return marshal.Native }
@@ -271,8 +286,25 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			cleanup()
 		}
 	}()
+	binary, args := n.Binary, argv
+	routed := func(int) {}
+	var routedLine func([]byte)
+	if n.Route != nil {
+		route, err := n.Route(ctx, req, binary, argv, env)
+		if err != nil {
+			return nil, nil, err
+		}
+		if route != nil {
+			binary, args, routed, routedLine = route.Binary, route.Args, route.Done, route.Line
+		}
+	}
+	defer func() {
+		if !started {
+			routed(-1)
+		}
+	}()
 	runCtx, cancel := context.WithCancel(ctx)
-	cmd := exec.CommandContext(runCtx, n.Binary, argv...)
+	cmd := exec.CommandContext(runCtx, binary, args...)
 	cmd.Dir = req.Worktree
 	cmd.Env = env
 	closeScratch, err := workerlaunch.Prepare(cmd)
@@ -288,6 +320,7 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 	// A nil Stdin reads from the null device: never a terminal.
 	cmd.Stdin = nil
 	stdout := newStreamBuffer(maxStream)
+	stdout.observeLine = routedLine
 	manual := req.Manual && marshal.ManualSafeguardsOptional
 	manualAgy := n.Provider == "agy" && manual
 	var denials denialList
@@ -386,6 +419,11 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 			if cmd.ProcessState != nil {
 				code = cmd.ProcessState.ExitCode()
 			}
+		}
+		if runCtx.Err() != nil {
+			routed(-1)
+		} else {
+			routed(code)
 		}
 		// Stored first: whatever Marshal does next with the result can be cut
 		// off by a crash, and the worker's work must not be lost with it.
