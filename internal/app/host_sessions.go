@@ -748,15 +748,16 @@ type HostSessionState struct {
 
 // HostLive is one step of the live output. It is not masked and stays inside the
 // host's process. Skipped counts the steps before it that a slow follower lost;
-// the transcript has everything that counts.
+// the transcript has everything that counts. SkippedSteps are those of them that a
+// view shows for themselves, not as a part of a text that comes again whole.
 type HostLive struct {
 	chattransport.Observation
-	Skipped int
+	Skipped, SkippedSteps int
 }
 
 type hostFollower struct {
-	out     chan HostLive
-	skipped int
+	out            chan HostLive
+	skipped, steps int
 }
 
 // HostSession is one conversation with its provider process.
@@ -933,12 +934,16 @@ func (c *HostSession) tellLocked(seen chattransport.Observation) {
 	for f := range c.followers {
 		for {
 			select {
-			case f.out <- HostLive{Observation: seen, Skipped: f.skipped}:
-				f.skipped = 0
+			case f.out <- HostLive{Observation: seen, Skipped: f.skipped, SkippedSteps: f.steps}:
+				f.skipped, f.steps = 0, 0
 			default:
 				select {
 				case lost := <-f.out:
 					f.skipped += lost.Skipped + 1
+					f.steps += lost.SkippedSteps
+					if e, ok := chatEvent(lost.Observation); ok && e.Kind != chattransport.EventTextDelta {
+						f.steps++
+					}
 				default:
 				}
 				continue

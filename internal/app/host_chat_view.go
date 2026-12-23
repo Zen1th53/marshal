@@ -323,7 +323,7 @@ func (v *HostChat) follow(live <-chan HostLive, changed <-chan struct{}) {
 	if !begin(v.session.turns.newest()) {
 		return
 	}
-	told, trouble := map[string]hostlog.MessageState{}, ""
+	told, trouble, shortened := map[string]hostlog.MessageState{}, "", ""
 	for {
 		select {
 		case <-v.ctx.Done():
@@ -343,8 +343,18 @@ func (v *HostChat) follow(live <-chan HostLive, changed <-chan struct{}) {
 					return
 				}
 			}
-			if seen.Skipped > 0 && !settle() {
-				return
+			if seen.Skipped > 0 {
+				// Once for a turn: a slow view loses steps again and again.
+				if turn, lost := string(v.session.State().Turn), seen.SkippedSteps > 0; lost && (turn == "" || turn != shortened) {
+					shortened = turn
+					if !v.emit(chattransport.Event{Kind: chattransport.EventError, TurnID: turn, EventRecord: chattransport.EventRecord{Note: "skipped"},
+						Text: "Some steps of this answer are not shown here, because this window could not keep up. The Console shows them."}) {
+						return
+					}
+				}
+				if !settle() {
+					return
+				}
 			}
 		case <-v.poke:
 			if !settle() {
