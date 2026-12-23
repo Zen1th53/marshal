@@ -1728,7 +1728,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 					w.recordCommandResult(strings.TrimSpace(cmd), reply, err)
 				}
 			} else {
-				w.sayToMarshal(ctx, cmd)
+				w.sayFromLine(ctx, cmd)
 			}
 			w.renderFullView()
 			return false

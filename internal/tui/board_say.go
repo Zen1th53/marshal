@@ -60,6 +60,7 @@ type sayState struct {
 	mu      sync.Mutex
 	echo    []sayEcho // newest first, bounded by sayEchoes
 	pending []sayItem // oldest first
+	opening []sayItem // wait for the chat to open (board_say_open.go)
 	running bool      // a deliverSaid goroutine owns pending
 	next    int       // last message id
 
