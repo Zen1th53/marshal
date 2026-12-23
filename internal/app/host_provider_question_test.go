@@ -22,7 +22,7 @@ func providerAsks(t *testing.T) *hostChat {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := h.Brokers().BindBrokerTransport("launch", "chat", "codex", view); err != nil {
+	if err := h.Brokers().BindBrokerTransport("launch", "chat", "codex", struct{ *HostChat }{view}); err != nil {
 		t.Fatal(err)
 	}
 	chat := &hostChat{HostSession: view.Conversation(), t: t, host: h, driver: driver}

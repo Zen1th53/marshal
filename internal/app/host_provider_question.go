@@ -41,13 +41,16 @@ func fitsCard(questions []chattransport.Question) bool {
 	})
 }
 
+// hostedConversation is a view of a conversation, as each surface wraps it.
+type hostedConversation interface{ Conversation() *HostSession }
+
 // conversationSource is the launch whose transport is this conversation.
 func (b *HostBrokers) conversationSource(c *HostSession) (OwnerQuestionSource, bool) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	for launch, t := range b.transports {
-		if chat, ok := t.transport.(*HostChat); ok && chat.session == c && !b.closed {
-			return OwnerQuestionSource{Launch: launch, Owner: t.owner, Provider: t.provider, Session: chat.SessionID()}, true
+		if chat, ok := t.transport.(hostedConversation); ok && chat.Conversation() == c && !b.closed {
+			return OwnerQuestionSource{Launch: launch, Owner: t.owner, Provider: t.provider, Session: t.transport.SessionID()}, true
 		}
 	}
 	return OwnerQuestionSource{}, false
@@ -56,8 +59,8 @@ func (b *HostBrokers) conversationSource(c *HostSession) (OwnerQuestionSource, b
 func (b *HostBrokers) conversation(launch string) *HostSession {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if chat, ok := b.transports[launch].transport.(*HostChat); ok {
-		return chat.session
+	if chat, ok := b.transports[launch].transport.(hostedConversation); ok {
+		return chat.Conversation()
 	}
 	return nil
 }

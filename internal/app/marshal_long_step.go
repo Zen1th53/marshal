@@ -89,7 +89,7 @@ func (w *runWriter) cancelTaskReview(task string) {
 // errReviewStoppedByOwner is why a review ended when the owner pressed Stop.
 var errReviewStoppedByOwner = errors.New("you stopped the review")
 
-// StopReviews is the owner's Stop for the reviews of a run that he has just
+// StopReviews is the owner's Stop for the reviews of a run that was just
 // stopped: each reviewer ends with its whole process group, its hand-in stays
 // as it is, and Continue has it reviewed again. It returns their tasks.
 func (s *MarshalService) StopReviews(runID string) (tasks []string) {
