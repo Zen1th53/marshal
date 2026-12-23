@@ -1,4 +1,4 @@
-//go:build unix
+//go:build unix && !governed
 
 package acpworker_test
 
