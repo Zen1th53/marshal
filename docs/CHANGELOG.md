@@ -165,6 +165,11 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - A plan that Marshal refused is shown in every terminal window, not only on the Web, and the window says when it is your turn.
 - A card whose answer Marshal refuses after a delay can be answered again.
 - Undoing changed files is asked on the card, with a key to undo and a key to cancel. Without an answer the question ends after 30 seconds and nothing is undone.
+- With several windows of a project open, a desktop notice appears once.
+- Marshal no longer removes a task's folder while your own conversation is open in it: it asks you to finish or close it first.
+- A worker that waits because its provider refused the sign-in is announced while it still runs.
+- Waiting for a provider's limit stays on when you stop it and start it again at once.
+- A line you type while no engine is installed stays in the message line, and Marshal says why it was not sent.
 
 ### Governed edition
 
@@ -178,6 +183,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Governed edition on Linux: an engine command that is a Node.js script whose files the boundary does not show, such as a Codex installed with npm in your home folder, is refused with the reason before Marshal asks for your sign-in, instead of "exit code 127".
 - Governed edition: Home and the guide no longer mention chat orders or merging before a review, which that edition does not have.
 - Governed edition: the question about using a sign-in comes to the front and can be answered in the Console. Marshal does not ask the same question again by itself.
+- Governed edition: Claude workers show the model's speed, also in results saved before Marshal was closed.
 
 ### Known limits
 

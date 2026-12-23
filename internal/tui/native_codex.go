@@ -612,7 +612,6 @@ func (w *Workspace) marshalChatLaunchArgs(ctx context.Context, provider, root st
 }
 
 type nativeHistoryWatch struct {
-	live       nativehistory.LiveScan
 	authorized func(string) bool
 	chatFile   func(string) bool
 	claude     bool

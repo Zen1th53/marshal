@@ -687,7 +687,12 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		if e.IsError {
 			w.chat.status = "failed · " + e.Text
 		}
-		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text + "; the next message resumes the session."})
+		next := "; the next message resumes the session."
+		if e.TurnID != "" {
+			// It may not be known whether the message of that turn arrived.
+			next = "; the next message resumes the session, unless an earlier one still waits for your answer."
+		}
+		v.Append(chat.Entry{Role: chat.Note, At: now, Text: e.Text + next})
 		turnEnded = true
 	}
 	if turnEnded {
@@ -747,6 +752,10 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 	if e.Kind == chattransport.EventExit && e.IsError {
 		w.setChatFailure("The Marshal chat stopped: " + e.Text + ".")
 	}
+	if e.Kind == chattransport.EventResult && !e.IsError {
+		// The provider answers again: the conversation went on after the stop.
+		w.chatWentOn()
+	}
 	if e.Kind == chattransport.EventText {
 		w.noteMarshalText(e.Text, now) // the Web Board's "The Marshal says"
 	}
@@ -771,6 +780,9 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 func (w *Workspace) restoreStructuredTurn(turn chattransport.Turn, reason string) {
 	w.postUI(w.workers.context(), func() {
 		notice := "Delivery is unconfirmed. Check chat history before resending. /view chat pending shows the saved text."
+		if app.NamesProviderLimit(reason) {
+			notice = "It was not answered: the provider's limit is reached (" + chattransport.OneLine(reason, 160) + "). Send it again after the reset, or choose another Marshal."
+		}
 		if w.composer != nil && w.composer.Text() == "" {
 			w.composer.SetText(turn.Text)
 			w.say.open.Store(true)

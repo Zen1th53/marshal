@@ -67,7 +67,13 @@ async function page([address, session], hash = '#console') {
       if (body) posts.push(body);
       if (path.startsWith('/api/act/receipts/')) receipts.push(path);
       if (context.deny && body?.preview) return { ok: false, status: 403, json: async () => ({text: 'Refused'}) };
-      const response = await fetch(origin + path, { ...options, headers: { ...options.headers, Origin: origin } });
+      const send = () => fetch(origin + path, { ...options, headers: { ...options.headers, Origin: origin } });
+      let response = await send();
+      // A busy server has no frame yet; the page's stream would bring it.
+      while (path === '/api/board' && response.status === 503) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        response = await send();
+      }
       if (context.loseReply && body && !body.preview) throw new Error('Disconnected after dispatch');
       return response;
     }

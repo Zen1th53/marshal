@@ -166,3 +166,18 @@ func TestMarshalPickPrefersAReadyProvider(t *testing.T) {
 		t.Errorf("only one installed: pick %+v, asked %v", got, asked)
 	}
 }
+
+// The first architecture is drafted by the provider that would be the Marshal.
+func TestArchitectureDrafterFollowsTheSharedOrder(t *testing.T) {
+	hostTestHome(t)
+	h := serveTestHost(t, diffTestRepo(t))
+	t.Setenv("PATH", t.TempDir())
+	_, err := h.runtime.ArchitectureDrafter(t.Context())
+	if err == nil {
+		t.Fatal("a drafter without any CLI")
+	}
+	text := strings.ToLower(err.Error())
+	if claude, codex := strings.Index(text, "claude"), strings.Index(text, "codex"); claude < 0 || codex < claude {
+		t.Fatalf("order of the tries: %v", err)
+	}
+}

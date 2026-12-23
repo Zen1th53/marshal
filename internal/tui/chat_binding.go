@@ -64,10 +64,21 @@ func (w *Workspace) setChatFailure(reason string) {
 // command that starts it again.
 const marshalChatEndedLine = "The Marshal chat ended: type /marshal chat on the Board to start it again."
 
+// chatWentOn takes back the failure of a chat that answered again. A Marshal
+// connection that kept a chat from starting is another matter and stays.
+func (w *Workspace) chatWentOn() {
+	c := &w.chatBinding
+	c.mu.Lock()
+	stood := c.failure != ""
+	c.failure = ""
+	c.mu.Unlock()
+	if stood {
+		w.requestRepaint()
+	}
+}
+
 func (w *Workspace) clearChatFailure() {
-	w.chatBinding.mu.Lock()
-	w.chatBinding.failure = ""
-	w.chatBinding.mu.Unlock()
+	w.chatWentOn()
 	if fault := w.mcpFault.Load(); fault != nil && fault.launch {
 		w.mcpFault.CompareAndSwap(fault, nil)
 	}

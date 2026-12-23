@@ -389,7 +389,7 @@ func (r *Runtime) ArchitectureDrafter(ctx context.Context) (*MarshalCLI, error) 
 	if err != nil {
 		return nil, err
 	}
-	cli, err := s.strongRoleCLI(ctx, settings, "architecture drafter", PlannerProviders())
+	cli, err := s.strongRoleCLI(ctx, settings, "architecture drafter", MarshalPickOrder())
 	if err == nil {
 		cli.Dir = s.Repository
 		cli.ProjectContext = r.MarshalArchitectureDiscoveryContext
