@@ -53,16 +53,7 @@ function settingsRows(frame, host) {
   const first = firstKeys.map(keys => keys.map(key => listed.find(row => row.key === key && row.scope !== "build"))
     .find(Boolean)).filter(Boolean);
   const rows = first.concat(listed.filter(row => !first.includes(row)));
-  const display = actions.console;
-  if (display?.preference) {
-    rows.push({
-      key: displayKey, value: display.preference.hideDots ? "off" : "on",
-      scope: "user", source: "Console preferences", ownerOnly: true,
-      help: "Show faint dots in empty space on the welcome screen."
-    });
-  }
   return rows.map(row => {
-    const dots = row.key === displayKey;
     const claude = row.key === (host.claudeLimitsKey || claudeLimitsKey);
     const cap = actions.capabilities?.find(c => c.op === "settings/set" &&
       c.target.kind === "setting" && c.target.id === row.key);
@@ -74,10 +65,10 @@ function settingsRows(frame, host) {
       c.op === "settings/set" && c.target.kind === "setting" && c.target.id === pinKey &&
       c.token && host.submit && c.values?.includes(row.key));
     const outside = /changed outside Marshal[^·]*/.exec(source)?.[0].trim() || "";
-    const meta = dots ? {label: "Backdrop"} : host.settingMeta?.(row);
-    const facts = dots ? {pick: "on", overridden: row.value === "off"} : host.evidence?.(row) ||
+    const meta = host.settingMeta?.(row);
+    const facts = host.evidence?.(row) ||
       (row.pick ? {pick: row.pick, why: row.pickReason, observed: true} : {});
-    const values = dots ? ["on", "off"] : cap?.values || [];
+    const values = cap?.values || [];
     const writable = cap?.token && host.submit && (!claude || values.length);
     const lock = row.lockedReason || (writable ? "" : "Read only on this Board.");
     const value = hasValue(row.value) ? row.value : row.effective;
@@ -88,9 +79,8 @@ function settingsRows(frame, host) {
       reason = row.lockedReason?.trim() || facts.reason?.trim() ||
         (hasValue(value) ? "No reason provided." : "No value reported.");
     }
-    return {row, cap, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, dots, claude, current, reason, label: meta?.label || row.key,
-      help: facts.reason || row.help || meta?.help, project: actions.projectId,
-      display: dots ? display : null};
+    return {row, cap, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, claude, current, reason, label: meta?.label || row.key,
+      help: facts.reason || row.help || meta?.help, project: actions.projectId};
   });
 }
 
@@ -114,8 +104,7 @@ const words = {
   [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine starts with the next conversation."],
   "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
   "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
-  "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],
-  [displayKey]: ["Backdrop", "Faint dots in the empty space of the first screen."]
+  "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."]
 };
 
 // What can be pressed for a setting that is a number. Any other number is
@@ -160,7 +149,7 @@ const engineLetter = id => ({codex: "X", agy: "A", opencode: "O"})[id] || id.cha
 // press sends. Nothing here decides what is allowed; the server does.
 function offers(item) {
   const {row, facts, values, models} = item, key = row.key, value = String(row.value ?? "");
-  if (item.dots || values.length) {
+  if (values.length) {
     const flip = values.length === 2 && values.includes("on") && values.includes("off");
     return {kind: flip ? "switch" : "row", groups: [{current: value, choices: values.map(v => ({value: v,
       name: engineNames[v] || item.options?.[v]?.[0] || v.charAt(0).toUpperCase() + v.slice(1),
@@ -249,7 +238,7 @@ export function mountConsoleSettings(root, host) {
   const top = add(view, "div", null, "cs-top");
   const words_ = add(top, "div", null, "cs-title");
   add(words_, "h1", "Settings");
-  add(words_, "p", "One press changes a value, and it works at once.");
+  const says = add(words_, "p", "");
   const find = add(top, "input", null, "cs-find");
   find.type = "search";
   find.placeholder = "Find a setting";
@@ -298,12 +287,7 @@ export function mountConsoleSettings(root, host) {
       if (disposed || !item || (!pin && wanted.get(key) !== request)) return;
       let note;
       try {
-        let body = value;
-        if (item.dots) {
-          const {revision, preference} = item.display;
-          body = JSON.stringify({revision, preference: {...preference, hideDots: value === "off"}});
-        }
-        const receipt = await host.submit(pin ? item.pin : item.cap, body, item.project);
+        const receipt = await host.submit(pin ? item.pin : item.cap, value, item.project);
         const applied = receipt?.status === "applied";
         if (applied && drafts.get(key)?.value === value) drafts.delete(key);
         note = [receipt?.result || receipt?.text || (applied ? "Saved." : "Check the receipt before trying again."),
@@ -549,7 +533,7 @@ export function mountConsoleSettings(root, host) {
       c.drawn = drawn;
       c.details.replaceChildren();
       if (open) {
-        const free = !item.lock && !item.values.length && !item.dots;
+        const free = !item.lock && !item.values.length;
         if (free && (offer.kind === "text" || !item.models)) writer(c.details, item);
         else if (free) {
           if (key !== "marshal-choice" && row.value !== "none none") button(c.details, "Let the engine use its own", key + ":own", () => send(key, "none none"), "cs-quiet");
@@ -565,7 +549,7 @@ export function mountConsoleSettings(root, host) {
         fact("Set by", sourceText(row) || "Unknown");
         fact("Holds for", row.scope === "user" ? "you, in every project" : row.scope === "build" ? "this build" : row.scope);
         fact("Seen", facts.age);
-        fact("Name", key === displayKey ? "" : key);
+        fact("Name", key);
         if (row.ownerOnly) add(c.details, "p", "Only you can change this, never the Marshal or a worker.");
         if (item.pin) {
           button(c.details, "Keep this value", key + ":pin", () => send(key, key, "", true), "cs-quiet");
@@ -619,7 +603,7 @@ export function mountConsoleSettings(root, host) {
     const out = [
       {title: "Work", keys: take(first)},
       {title: "Models", keys: take(models)},
-      {title: "Look", keys: take([displayKey]), status: !!host.editStatus}
+      {title: "Look", keys: [], status: !!host.editStatus}
     ];
     const groups = new Map(Object.keys(groupTitles).map(g => [g, []]));
     for (const key of left) groups.get(groupTitles[itemOf(key).group] ? itemOf(key).group : "advanced").push(key);
@@ -672,6 +656,8 @@ export function mountConsoleSettings(root, host) {
     setText(none, !items.length ? "No settings reported yet." : query && !found ? "No setting is called that." : "");
     none.hidden = !none.textContent;
     find.hidden = !items.length;
+    setText(says, items.length && items.every(i => i.lock) ? "Read only on this Board. The values can be seen, not changed." :
+      "One press changes a value, and it works at once.");
     replace();
   }
 

@@ -38,15 +38,13 @@ function board(hash) {
     const adapter = read("page" + path).replace(/^import .*$/m, "").replace(/^export /gm, "");
     return vm.runInContext("(() => {" + component + "\n" + adapter + "\nreturn {mountConsoleSettingsAdapter};})()", env);
   };
-  const display = frame.settingsActions.console;
-  Object.assign(display, {revision: 5});
-  Object.assign(display.preference, {version: 1, layout: [{id: "mode", enabled: true}]});
   const target = id => ({kind: "setting", id});
-  const action = {op: "settings/set", target: target("console-display"), revision: 2, token: "initial"};
+  const review = {op: "settings/set", target: target("review-provider"), revision: 2, token: "initial", values: ["any", "claude", "codex"]};
   const limit = {op: "settings/set", target: target("rework-limit"), revision: 2, token: "limit"};
-  frame.settingsActions.capabilities = [action, limit];
+  frame.settingsActions.capabilities = [review, limit];
   frame.settings = {revision: 2, rows: [
     {key: "work-mode", value: "auto", applies: "between goals", lockedReason: "work mode is locked"},
+    {key: "review-provider", value: "codex"},
     {key: "rework-limit", value: "2"}
   ]};
   const fetch = env.fetch;
@@ -61,16 +59,16 @@ function board(hash) {
     if (path === "/api/act") {
       assert.equal(options.method, "POST");
       const {preview} = p.posts.at(-1);
-      if (preview) action.token = limit.token = "renewed";
+      if (preview) review.token = limit.token = "renewed";
       else if (p.offline) throw new TypeError("Failed to fetch");
       else if (p.answer) return p.answer;
       else if (p.refuse) return reply({text: "Settings changed elsewhere."}, 409);
-      else return reply({requestId: p.posts.at(-1).requestId, status: "applied", result: "Console preferences saved."});
+      else return reply({requestId: p.posts.at(-1).requestId, status: "applied", result: "Saved."});
     }
     return result;
   };
   const find = key => slot.querySelectorAll("[data-focus]").find(n => n.dataset.focus === key);
-  return Object.assign(p, {slot, display, action, find,
+  return Object.assign(p, {slot, find,
     status: () => slot.querySelector('[role="status"]').textContent,
     async press(key) {
       const node = find(key);
@@ -86,8 +84,6 @@ async function open(p) {
   p.view("Settings");
   assert.equal(p.slot.hidden, false);
   assert.equal(p.slot.querySelector("h1").textContent, "Settings");
-  // What an owner changes most is chosen first; these checks use the Backdrop.
-  if (p.find("row-console-display")) await p.press("row-console-display");
   assert.ok(p.get("console-chat").hidden && p.get("console-composer").hidden);
 }
 
@@ -104,8 +100,8 @@ test("Advanced only, classic Settings kept, locked work mode, no unsourced switc
   p.preference.advanced = true;
   await open(p);
   assert.equal(p.env.location.hash, "#console");
-  assert.deepEqual(plain(p.slot.querySelectorAll("a").map(a => a.href)).slice(0, 3), ["#memory", "#settings/report", "#settings"]);
-  assert.match(p.slot.querySelectorAll("a")[3].href, /^https:.*\/docs\/$/);
+  assert.equal(p.slot.querySelectorAll("a").length, 1, "no way leads to a page with the old look");
+  assert.match(p.slot.querySelectorAll("a")[0].href, /^https:.*\/docs\/$/);
   await p.press("row-work-mode");
   assert.match(p.slot.textContent, /Locked · Work mode changes between goals\. Finish or close the current goal first\./);
   assert.doesNotMatch(p.slot.textContent, /Claude sign-in|initial|token/);
@@ -120,22 +116,22 @@ test("Advanced only, classic Settings kept, locked work mode, no unsourced switc
   assert.ok(p.slot.hidden && !p.slot.children.length);
   assert.equal(p.imports.filter(x => x === "/console-settings-adapter.js").length, 1);
   p.go("#console/settings");
-  assert.equal(p.get("s-home").hidden, false);
+  await settle();
+  assert.ok(!p.slot.hidden && p.get("s-home").hidden, "the address of a section opens it in the Console");
 });
 
 test("a choice saves with renewed authority, in a hidden tab too, and shows its receipt", async () => {
   const p = board();
   await open(p);
   p.doc.hidden = true;
-  await p.press("option-1");
+  await p.press("review-provider:option-1");
   assert.equal(p.posts.length, 2);
   const [preview, edit] = plain(p.posts);
   assert.ok(preview.preview && preview.token === "initial");
   assert.ok(!edit.preview && edit.token === "renewed" && edit.requestId === preview.requestId);
   assert.deepEqual(edit.confirmation, {nonce: "confirmed"});
-  assert.deepEqual(JSON.parse(edit.payload.value),
-    {revision: 5, preference: {advanced: true, version: 1, layout: [{id: "mode", enabled: true}], hideDots: true}});
-  assert.equal(p.status(), "Console preferences saved.");
+  assert.deepEqual(edit.payload, {key: "review-provider", value: "claude"});
+  assert.equal(p.status(), "Saved.");
   assert.equal(p.storage.has(pending), false);
 });
 
@@ -143,9 +139,9 @@ test("a refusal is shown in the pane and leaves nothing to recover", async () =>
   const p = board();
   p.refuse = true;
   await open(p);
-  await p.press("option-1");
+  await p.press("review-provider:option-1");
   assert.equal(p.status(), "Settings changed elsewhere.");
-  assert.equal(p.find("option-0").attrs["aria-checked"], "true");
+  assert.equal(p.find("review-provider:option-2").attrs["aria-checked"], "true");
   assert.equal(p.storage.has(pending), false);
 });
 
@@ -153,27 +149,26 @@ test("a change left unanswered by an earlier visit is settled before another", a
   const p = board();
   await open(p);
   p.offline = true;
-  await p.press("option-1");
+  await p.press("review-provider:option-1");
   assert.match(p.status(), /outcome of this change is unknown/);
   const first = p.posts.at(-1).requestId;
   assert.equal(JSON.parse(p.storage.get(pending)).requestId, first);
   p.view("Chat");
   p.view("Settings");
-  await p.press("row-console-display");
-  await p.press("option-1");
+  await p.press("review-provider:option-1");
   assert.match(p.status(), /outcome of this change is unknown/);
   assert.equal(p.posts.length, 2, "nothing new is sent while the outcome is unknown");
   p.offline = false;
-  p.receipt = {requestId: first, status: "applied", result: "Console preferences saved."};
+  p.receipt = {requestId: first, status: "applied", result: "Saved."};
   p.receipts.length = 0;
-  await p.press("option-1");
+  await p.press("review-provider:option-1");
   assert.deepEqual(plain(p.receipts), [first]);
-  assert.match(p.status(), /^Previous change: Console preferences saved\./);
+  assert.match(p.status(), /^Previous change: Saved\./);
   assert.equal(p.posts.length, 2);
   assert.equal(p.storage.has(pending), false);
-  await p.press("option-1");
+  await p.press("review-provider:option-1");
   assert.equal(p.posts.length, 4);
-  assert.equal(p.status(), "Console preferences saved.");
+  assert.equal(p.status(), "Saved.");
 });
 
 test("an unresolved action of another view blocks a change instead of being replaced", async () => {
@@ -182,8 +177,8 @@ test("an unresolved action of another view blocks a change instead of being repl
   const other = JSON.stringify({requestId: "other", op: "task/return", target: {kind: "task", id: "T1"}});
   p.storage.set(pending, other);
   p.storage.set(pending + "-submitted", "other");
-  await p.press("option-1");
-  assert.match(p.status(), /Open All settings to finish it/);
+  await p.press("review-provider:option-1");
+  assert.match(p.status(), /An earlier change has no answer yet/);
   assert.equal(p.posts.length, 0);
   assert.equal(p.storage.get(pending), other);
 });
@@ -193,7 +188,7 @@ test("leaving during a change draws nothing later and keeps the change to look u
   await open(p);
   let release;
   p.answer = new Promise(resolve => { release = resolve; });
-  await p.press("option-1");
+  await p.press("review-provider:option-1");
   assert.match(p.status(), /Checking change/);
   p.view("Chat");
   release(p.reply({requestId: p.posts.at(-1).requestId, status: "queued"}));
@@ -206,13 +201,13 @@ test("a lost connection keeps the pane and its draft", async () => {
   const p = board();
   await open(p);
   await p.press("row-rework-limit");
-  const field = p.find("value");
+  const field = p.find("rework-limit:value");
   field.value = "4";
   field.oninput();
   p.env.disconnected("Offline");
   assert.ok(!p.slot.hidden && p.get("console-chat").hidden && p.nav.hidden);
   p.show();
-  assert.equal(p.find("value"), field);
+  assert.equal(p.find("rework-limit:value"), field);
   assert.equal(field.value, "4");
   assert.ok(p.get("console-chat").hidden && !p.nav.hidden);
   assert.equal(p.env.button(p.nav, "Settings").attrs["aria-current"], "page");
@@ -229,7 +224,7 @@ test("lost authority, another project, Advanced off and teardown close the pane"
   ]) {
     const p = board();
     await open(p);
-    const option = p.find("option-1");
+    const option = p.find("review-provider:option-1");
     change(p);
     assert.ok(p.slot.hidden && !p.slot.children.length);
     option.click();
@@ -243,8 +238,8 @@ test("read-only Boards show values only, and a missing module leaves the other v
   delete p.frame.act;
   p.frame.settingsActions.capabilities = [];
   await open(p);
-  assert.match(p.slot.textContent, /Locked · Read only on this Board\./);
-  assert.equal(p.find("option-0"), undefined);
+  assert.match(p.slot.textContent, /Read only on this Board\. The values can be seen, not changed\./);
+  assert.equal(p.find("review-provider:option-0"), undefined);
   const q = board();
   q.env.loadSettings = async () => { throw new Error("missing module"); };
   q.show();

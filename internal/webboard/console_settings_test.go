@@ -706,7 +706,7 @@ func TestConsoleSettingsCards(t *testing.T) {
 		}
 	}
 	input, err := json.Marshal(map[string]any{
-		"console": state.Console, "timeout": timeout, "reason": refusal.Error(),
+		"timeout": timeout, "reason": refusal.Error(),
 		"availability": availability,
 	})
 	if err != nil {
@@ -715,7 +715,13 @@ func TestConsoleSettingsCards(t *testing.T) {
 	cmd := exec.Command(node, "testdata/console-settings.cjs", "--catalogue")
 	cmd.Stdin = bytes.NewReader(input)
 	cmd.Stderr = os.Stderr
-	edit, err := cmd.Output()
+	if _, err := cmd.Output(); err != nil {
+		t.Fatal(err)
+	}
+	// The display record is not on the Settings page. Its route keeps its rules.
+	display := state.Console.Preference
+	display.HideDots = true
+	edit, err := json.Marshal(map[string]any{"revision": state.Console.Revision, "preference": display})
 	if err != nil {
 		t.Fatal(err)
 	}
