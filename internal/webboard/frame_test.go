@@ -603,7 +603,7 @@ var retained = map[string]string{
 	"Decision.noDisplay":         "the review opens from the Architecture page",
 	"Link.both":                  "drawn as a two-way arrow only where links are listed",
 	"ReviewInfo.readOnly":        "the Architecture section reads it from GET /api/architecture/review until the page draws the frame field",
-	"Plan.goal":                  "drawn by the Console's Auto view, console-auto.js",
+	"Plan.goal":                  "the Console's automation line draws it (console-auto.js)",
 	"Plan.reworked":              "counts return events; Home and Work count sent-back tasks from the task rows, as the Work filter does, and earlier pages read this",
 	"NowLine.notDeliveredBranch": "notDelivered says it in full; earlier pages read this",
 	// Earlier pages read these fields. Home now summarizes worker capacity.

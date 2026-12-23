@@ -32,10 +32,3 @@ func TestOnlyRowOfATranscriptIsTheConversation(t *testing.T) {
 		t.Fatalf("one row: %q, two rows: %q", one, two)
 	}
 }
-
-func TestAutoHeaderNamesTheGoalOfTheRun(t *testing.T) {
-	b := vm.Board{Top: vm.TopBar{WorkMode: "auto", Run: "run 144061", State: "BUILDING"}, Plan: vm.Plan{Title: "3 tasks", Goal: "Export the report as text"}}
-	if s := strings.Join(View{Cols: 80, Rows: 20, Plain: true}.Render(b), "\n"); !strings.Contains(s, "Goal  Export the report as text") {
-		t.Fatalf("header:\n%s", s)
-	}
-}

@@ -4,7 +4,7 @@ import { renderStatus } from "./console-status.js";
 // confirmation and recovery. Keep the draft separate from both revisions.
 export function mountStatus(root, trigger, board) {
   let api, editor, save, reload, keep, message;
-  let snapshot, system, source, project, capability, online;
+  let snapshot, system, place, source, project, capability, online;
   let lost = 0; // when the connection went
   let base, draft, pending, applied, previewing = false;
   let note = "";
@@ -39,7 +39,14 @@ export function mountStatus(root, trigger, board) {
     const presets = source.presets.map(p => ({
       ID: p.id, Name: p.name, Suggested: p.suggested, Layout: p.layout
     }));
-    const options = { snapshot, preference, presets, lost, now: Date.now, callbacks: { change, engine: board.engine, mode: board.mode } };
+    // Keep the measured branch and its counts together. The conversation
+    // supplies a folder and, when there is no git reading, a branch name.
+    const repo = snapshot.console?.status?.repository;
+    const repository = {
+      ...(repo || { branch: place?.branch }),
+      path: repo?.path || place?.folder || snapshot.top?.project
+    };
+    const options = { snapshot, repository, preference, presets, lost, now: Date.now, callbacks: { change, engine: board.engine, mode: board.mode } };
     if (api) api.update(options);
     else {
       api = renderStatus(root, options);
@@ -111,7 +118,7 @@ export function mountStatus(root, trigger, board) {
     if (editor?.open) editor.close();
   }
 
-  function update(frame, connected, downAt) {
+  function update(frame, connected, downAt, nextPlace) {
     lost = connected ? 0 : lost || downAt || Date.now();
     const settings = frame?.settingsActions;
     const next = settings?.console;
@@ -130,13 +137,14 @@ export function mountStatus(root, trigger, board) {
       }
       if (!next) return;
     }
-    if (snapshot === frame && system === frame.system && online === connected && api) return;
+    if (snapshot === frame && system === frame.system && place === nextPlace && online === connected && api) return;
     if (!draft && !pending && applied == null && source?.revision !== next.revision) note = "";
     if (!connected || !cap || cap.revision !== capability?.revision || next.revision !== source?.revision) {
       board.cancel();
     }
     snapshot = frame;
     system = frame.system;
+    place = nextPlace;
     source = next;
     online = connected;
     capability = cap;

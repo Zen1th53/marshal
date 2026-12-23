@@ -4,5 +4,6 @@
   │                                                                            │
   │ y enter Allow                                                              │
   │ n enter Return with a reason                                               │
-  │ left/right pending  d diff                                                 │
+  │ d open diff                                                                │
+  │ left/right pending                                                         │
   └────────────────────────────────────────────────────────────────────────────┘

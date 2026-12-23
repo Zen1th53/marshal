@@ -1,7 +1,6 @@
 package tui
 
 import (
-	"cmp"
 	"context"
 	"os"
 	"slices"
@@ -27,6 +26,7 @@ type consoleStatus struct {
 	delivery  consoleDelivery
 	focused   bool
 	loaded    console.AttentionID
+	listHits  []boardHit // rows of the open Functions list
 	editor    console.StatusEditor
 	keys      bool
 	draft     string
@@ -174,7 +174,7 @@ func (c *consoleStatus) blurAttention() {
 // paint. Attaching new files would invalidate an in-progress answer.
 func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 	c := w.consoleMount
-	if c == nil || c != w.palette.consoleStatus || !c.focused || c.attention.arm.armed {
+	if c == nil || c != w.palette.consoleStatus || c.attention.arm.armed {
 		return false
 	}
 	id := c.attention.dock.Target()
@@ -182,6 +182,18 @@ func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 		return false
 	}
 	c.loaded = id
+	if id.Kind == waitsManual || id.Kind == waitsNotice || id.Kind == decisionFinished {
+		load := w.loadManualEvidence
+		if id.Kind == decisionFinished {
+			load = w.loadFinishedEvidence
+		}
+		ev := load(ctx, id)
+		if len(ev.files) == 0 {
+			return false
+		}
+		c.attention.evidence = ev
+		return true
+	}
 	item, ok := w.inboxItemFor(id.Revision)
 	if !ok || permissionCardKey(item.Request) != id.Revision {
 		return false
@@ -293,13 +305,13 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 	if n.Failed {
 		tone = "failed"
 	}
-	if n.Text != "" {
+	if n.Text != "" && !consoleOpening(n.Text) && !c.cardSays(n.Text) {
 		add(n.Text, tone)
 	}
 	if n.Unsent != "" {
 		add("Not sent: "+n.Unsent, "failed")
 	}
-	if v.status != "" && !v.statusInput && v.status != consoleViewNote {
+	if v.status != "" && !v.statusInput && v.status != consoleViewNote && !consoleOpening(StripANSI(v.status)) && !c.cardSays(StripANSI(v.status)) {
 		add(redactChatText(StripANSI(v.status), secrets), v.statusTone)
 	}
 	lines = append(lines, c.quitRows(v, *home)...)
@@ -310,9 +322,41 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 	return lines[:min(len(lines), max(0, home.Rows-4))]
 }
 
+// cardSays reports the line about a built order while its card asks for the merge.
+func (c *consoleStatus) cardSays(text string) bool {
+	return strings.HasPrefix(text, "Task ") && strings.Contains(text, " is built") && strings.Contains(text, "Merge it with /marshal merge") &&
+		c.attention.dock.Holds(func(kind string) bool { return kind == waitsManual })
+}
+
+// consoleOpening is what the Marshal's conversation says as it opens. The
+// Console is that conversation, and it needs no word for it.
+func consoleOpening(text string) bool {
+	text = strings.TrimSpace(text)
+	return text == "Session opened." || strings.HasPrefix(text, "The Marshal's conversation is open.") ||
+		strings.HasPrefix(text, "Marshal chat: native, docked")
+}
+
+// afterConversation puts card right after the last line of the conversation,
+// one empty line between them, and the free rows under it. The last three lines
+// stay the rule, the prompt and the status.
+func afterConversation(lines, card []string) []string {
+	if len(card) == 0 || len(lines) < 3 {
+		return lines
+	}
+	end := len(lines) - 3
+	at := end
+	for at > 0 && strings.TrimSpace(StripANSI(lines[at-1])) == "" {
+		at--
+	}
+	if at < end && at > 0 {
+		at++
+	}
+	return slices.Insert(lines, at, card...)
+}
+
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
 	if thread != nil && thread.quiet() {
-		home.Note, thread = cmp.Or(home.Note, "No messages in this chat yet."), nil
+		thread = nil
 	}
 	if thread == nil || home.Rows <= 3 {
 		return home.Render(body)
@@ -324,7 +368,7 @@ func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) 
 		// Retain Home's pinned goal and stages without painting a
 		// second copy of the latest reply from the Board snapshot.
 		top := home
-		top.Rows, top.HideDots = min(6, home.Rows-1), true
+		top.Rows = min(6, home.Rows-1)
 		head := vm.Board{Top: body.Top, Plan: body.Plan, LastRun: body.LastRun, Screen: body.Screen}
 		head.NowLine.Work, head.NowLine.Marshal = body.NowLine.Work, body.NowLine.Marshal
 		for _, line := range top.Render(head)[:top.Rows-3] {
@@ -342,7 +386,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	c.refresh()
 	w := c.attention.w
 	home := console.View{Cols: cols, Rows: rows, Keys: c.keys, Draft: c.draft,
-		ASCII: !v.unicode(), HideDots: c.editor.Preference.HideDots}
+		ASCII: !v.unicode()}
 	if v.theme != nil {
 		home.Light = v.theme.Mode == ThemeLight
 		home.Plain = v.theme.Mode == ThemeNoColor || v.theme.Mode == ThemeMonochrome
@@ -376,7 +420,8 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	}
 	home.Rows -= len(feedback)
 	var typing []string
-	if thread != nil && !home.Asking {
+	listing := w != nil && w.consoleListOpen()
+	if thread != nil && !home.Asking && !listing {
 		typing = thread.workspace().composerRows(v, cols, min(12, home.Rows-6))
 		home.Rows -= len(typing)
 	}
@@ -389,7 +434,10 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		home.Status = status.Line
 	}
 	panel := status.Panel(b, cols, home.Rows-3)
-	if p := c.panels; p != nil && p.Open() {
+	c.listHits = nil
+	if listing {
+		panel = c.listPanel(status, b, cols, home.Rows-3)
+	} else if p := c.panels; p != nil && p.Open() {
 		if !c.keys || status.Open || b.Decision != nil || b.Paused != nil || b.Top.ChooseWorkMode {
 			c.closePanels()
 		} else {
@@ -404,7 +452,26 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		a := &c.attention
 		c.focused = c.keys && !asking && !status.Open && a.w != nil && a.w.consoleAttentionFree()
 		before := a.dock.Target()
-		card := a.render(console.ThreadView{Cols: cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain, Asking: asking}, c.focused, b)
+		view := console.ThreadView{Cols: cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain, Asking: asking}
+		full, side := home, 0
+		if a.dock.DiffOpen() && cols >= 100 && view.Rows >= 12 {
+			// A wide window shows the diff beside the conversation.
+			side = min(62, cols*48/100)
+			view.Cols -= side
+		}
+		a.dock.Aside = side > 0
+		card := a.render(view, c.focused, b)
+		if side > 0 && (!a.dock.Aside || !a.dock.DiffOpen()) {
+			view.Cols, side, a.dock.Aside = cols, 0, false
+			card = a.render(view, c.focused, b)
+		}
+		home.Cols -= side
+		b.Top.Inbox += a.dock.Count(quietCard)
+		if thread != nil {
+			thread.mu.Lock()
+			thread.carded = len(card) > 0
+			thread.mu.Unlock()
+		}
 		c.focused = c.focused && len(card) > 0
 		home.Rows -= len(a.warning)
 		if !c.focused || before != a.dock.Target() {
@@ -421,7 +488,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				}
 				home.Rows -= len(passive)
 				lines = renderConsoleBody(home, b, thread)
-				lines = slices.Insert(lines, len(lines)-3, passive...)
+				lines = afterConversation(lines, passive)
 			} else if first := c.renderFirstUse(home, b); len(first) == 0 {
 				home.Note = c.signInNote(b)
 				lines = renderConsoleBody(home, b, thread)
@@ -442,7 +509,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				}
 				home.Rows -= len(first)
 				lines = renderConsoleBody(home, body, thread)
-				lines = slices.Insert(lines, len(lines)-3, first...)
+				lines = afterConversation(lines, first)
 			}
 		} else {
 			c.closeFirstUse()
@@ -452,15 +519,27 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			body.Decision, body.Paused, body.Waiting = nil, nil, nil
 			body.NowLine.FromYou, body.NowLine.FromYouOK = "", false
 			body.Inbox.Lines, body.Inbox.Count, body.Top.Inbox = nil, 0, 0
-			home.HideDots = true
-			home.Rows -= len(card)
+			// The machine's warning is the last line of the conversation.
+			card = append(slices.Clone(a.warning), card...)
+			home.Rows -= len(card) - len(a.warning)
 			if home.Plain {
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
 			lines = renderConsoleBody(home, body, thread)
-			lines = slices.Insert(lines, len(lines)-3, card...)
+			lines = afterConversation(lines, card)
 		}
-		lines = slices.Insert(lines, len(lines)-3-len(card), a.warning...)
+		if len(card) == 0 {
+			lines = afterConversation(lines, a.warning)
+		}
+		if side > 0 {
+			view.Cols, view.Rows = side, len(lines)-3
+			for i, line := range a.dock.Diff(view) {
+				lines[i] += a.w.redactedLabel(line)
+			}
+			full.Rows = 3
+			copy(lines[len(lines)-3:], full.Render(b))
+			home.Cols = full.Cols
+		}
 	} else {
 		c.blurAttention()
 		c.closeFirstUse()
@@ -490,6 +569,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		lines = slices.Insert(lines, len(lines)-3, typing...)
 	}
 	if len(lines) > 0 && !home.Plain {
+		if len(panel) > 0 {
+			b.Top.Inbox += c.attention.dock.Count(quietCard)
+		}
 		lines[rows-1] = status.RenderLine(b, cols)
 	}
 	if rows >= 3 && status.Open && c.notice != "" {
@@ -521,7 +603,7 @@ func (c *consoleStatus) closePanels() {
 // decision does not, shown or not; a Manual step or a notice does.
 func (c *consoleStatus) panelsBeside() bool {
 	return !c.attention.dock.Holds(func(kind string) bool {
-		return kind != waitsManual && kind != waitsNotice && kind != console.PlannerCard
+		return kind != waitsManual && kind != waitsNotice && kind != console.PlannerCard && !quietCard(kind)
 	})
 }
 
@@ -541,13 +623,10 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 	}
 	switch event.Type {
 	case KeyRune:
-		switch event.Rune {
-		case 'a':
+		if event.Rune == 'a' {
 			event.Rune = 'A'
-		case 'l':
-			event.Rune = 'L'
-		case 't', 'h', 'o', 'f', 'v', 'j', 'k':
-		default:
+		}
+		if !strings.ContainsRune("AlLrthofvjkmpd", event.Rune) {
 			return false
 		}
 	case KeyEsc, KeyUp, KeyDown, KeyEnter:
@@ -558,17 +637,19 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 	if c == nil || c.actor != "owner" || c.panels == nil {
 		return false
 	}
-	if !c.panels.Open() && (event.Type != KeyRune || !strings.ContainsRune("ALtho", event.Rune)) {
+	if !c.panels.Open() && w.consoleKey(ctx, c, event) {
+		return true
+	}
+	if !c.panels.Open() && (event.Type != KeyRune || !strings.ContainsRune("AlLrtho", event.Rune)) {
 		return false
 	}
 	handled, hint := c.panels.Key(ctx, true, event)
-	c.panelHint = strings.ReplaceAll(hint, " A ", " a ")
+	c.panelHint = hint
 	return handled
 }
 
 // Keep the original item for Choose, including its internal key.
 func consolePanelLine(item console.PanelItem, th *Theme, width int, selected bool) string {
-	item.Key = strings.ToLower(item.Key)
 	v := console.StatusView{ASCII: !th.Unicode, Light: th.Mode == ThemeLight,
 		Plain: th.Mode == ThemeNoColor || th.Mode == ThemeMonochrome}
 	return item.Line(v, width, selected)

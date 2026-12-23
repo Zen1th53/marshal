@@ -1,6 +1,6 @@
 // Mount once in the Auto slot. Call update(frame, {stale: !!downAt, pending})
 // on every frame and connectivity change. goal may supply a known goal for
-// this run instead of plan.goal (plan.title becomes a task summary after acceptance).
+// this run (plan.title becomes a task summary after acceptance).
 // Controllers own confirmation, receipts and binding checks. work(cap, payload,
 // button, shown) opens previewSetting(newWorkRequest(cap, payload), button).
 // send(text, button, shown) uses the shared composer command path. Return true
@@ -28,36 +28,41 @@ const headlines = new Map([
 
 function progress(stages) {
   const result = [];
+  let active = false;
   for (const [label, names] of phases) {
     const rows = stages.filter(s => names.includes(s.name));
     if (!rows.length) continue;
-    const current = rows.find(s => s.state === "current");
+    // Work can already be queued while architecture still needs review.
+    // Highlight only the first open stage, without ticking the later one.
+    const current = !active && rows.find(s => s.state === "current");
+    if (current) active = true;
     const skipped = rows.some(s => s.state === "skipped");
     const state = current ? "current" : skipped ? "skipped" :
       rows.every(s => s.state === "done") ? "done" :
-      rows.some(s => s.state === "todo") ? "todo" : "unknown";
+      rows.some(s => s.state === "todo" || s.state === "current") ? "todo" : "unknown";
     result.push({label, state, note: current?.note, skipped});
   }
   return result;
 }
 
-// Before a run the plan's title is the goal in its own words. During one it
-// is mostly a task count, which is progress and never the goal.
-function goalLine(plan, result, tasks) {
-  const title = plan.title || "";
-  if (!(plan.total > 0) || !/^\d+ tasks?( across \d+ runs)?$/.test(title)) return title;
-  // The line below a finished run already says what was merged and where.
-  if (result) return "";
-  // As on Home: a finished task with a note was not all merged by this run.
-  const word = tasks.some(t => t.state === "merged" && t.note) ? "complete" : "merged";
-  return (plan.done || 0) + " of " + plan.total + (plan.total === 1 ? " task " : " tasks ") + word;
+// Older frames can carry a goal as the title. Ignore placeholders and counts.
+function goalLine(plan) {
+  if (plan.goal) return plan.goal;
+  if (plan.title === "your goal" || /^(?:this run: )?\d+ tasks?(?: across \d+ runs| · .* this session)?$/.test(plan.title)) return "";
+  return plan.title || "";
 }
 
-// Only short, already scrubbed event text belongs here. Drop a whole line
-// containing a link instead of retaining its query or fragment.
+// Keep the newest short updates. Internal instructions and links belong
+// neither in the summary nor in an abbreviated version of it.
 function recent(frame) {
-  return (frame.activity || []).map(e => [e.text, e.detail].filter(Boolean).join(" · "))
-    .filter(t => t && !/\/\/|token\s*=|localhost|127\.0\.0\.1/i.test(t)).slice(0, 3);
+  const lines = [];
+  for (const event of frame.activity || []) {
+    const text = [event.text, event.detail].filter(Boolean).join(" · ").trim();
+    if (!text || text.length > 140 || /[\r\n]|Told the Marshal:|\.marshal\/|\/\/|token\s*=|localhost|127\.0\.0\.1/i.test(text)) continue;
+    if (!lines.includes(text)) lines.push(text);
+    if (lines.length === 3) break;
+  }
+  return lines;
 }
 
 export function mountConsoleAuto(root, controller = {}) {
@@ -83,7 +88,7 @@ export function mountConsoleAuto(root, controller = {}) {
   const log = element("ul");
   log.setAttribute("aria-label", "Recent activity");
   const card = element("section", "auto-card");
-  const rework = element("div");
+  const rework = element("div", "auto-rework");
   // This field stands in for the page's message box as long as the view
   // shows: for notes during a goal, then for the next goal.
   const note = element("div", "auto-note");
@@ -92,7 +97,11 @@ export function mountConsoleAuto(root, controller = {}) {
   const mode = element("div", "auto-mode");
   const feedback = element("p", "auto-feedback");
   feedback.setAttribute("role", "status");
-  view.append(lead, title, stages, row, log, card, rework, note, mode, feedback);
+  view.append(lead, title, stages, row, log, card, rework, mode, feedback);
+  const dock = controller.dock || view;
+  dock.append(note);
+  note.hidden = true;
+  const contains = node => root.contains(node) || (dock.contains(note) && note.contains(node));
   root.replaceChildren(view);
   view.hidden = true;
 
@@ -100,13 +109,14 @@ export function mountConsoleAuto(root, controller = {}) {
   const reasons = new Map();
   function lock(value) {
     for (const button of view.querySelectorAll("button")) button.disabled = value;
+    if (send) send.disabled = value;
   }
   function action(parent, label, invoke) {
     const button = element("button", "", label);
     const version = generation;
     button.type = "button";
     button.onclick = async () => {
-      if (busy || button.disabled || generation !== version || !root.contains(button)) return;
+      if (busy || button.disabled || generation !== version || !contains(button)) return;
       const request = {};
       busy = request;
       lock(true);
@@ -140,7 +150,7 @@ export function mountConsoleAuto(root, controller = {}) {
       send?.remove();
       signature = identity = busy = send = null;
       input.value = "";
-      view.hidden = true;
+      note.hidden = view.hidden = true;
       reasons.clear();
       lock(true);
       return;
@@ -153,12 +163,14 @@ export function mountConsoleAuto(root, controller = {}) {
     const events = recent(f);
     const key = JSON.stringify([f.settingsActions?.projectId, f.top?.run, goal || (!f.top?.run && plan.title)]);
     unavailable = pending || stale;
-    const about = goal || plan.goal || goalLine(plan, result, f.tasks || []);
-    const next = JSON.stringify([key, result, stale, pending, f.console, about, steps, events, n,
+    const about = goal || goalLine(plan);
+    const building = run === "working" && !f.console.attention && f.tasks?.some(t => t.state === "building");
+    const next = JSON.stringify([key, result, stale, pending, f.console, about, building, steps, events, n,
       f.waiting?.label, f.inbox?.inspecting, d, p, f.act, caps, f.top?.finalization]);
     if (signature === next) return;
     const focus = doc.activeElement;
-    const focused = view.contains(focus);
+    const focused = contains(focus);
+    const focusedSend = focus === send;
     if (key !== identity) {
       input.value = "";
       reasons.clear();
@@ -171,7 +183,8 @@ export function mountConsoleAuto(root, controller = {}) {
     view.hidden = false;
     feedback.textContent = "";
     const attention = f.console.attention?.kind;
-    const decision = attention === "decision" && d && !d.answerPending;
+    const answering = attention === "decision" && d?.answerPending;
+    const decision = attention === "decision" && d && !answering;
     const paused = attention === "pause" && p;
     // The page drops an attention whose own words say that nothing waits.
     const idle = run === "needs-you" && !attention;
@@ -179,7 +192,9 @@ export function mountConsoleAuto(root, controller = {}) {
     const heading = decision && d.kind === "next" && result ? headlines.get(run) :
       decision && d.kind === "architecture" ? "The architecture waits on you." :
       decision && d.kind === "delivery" ? "The result waits on you." :
-      decision ? "Marshal needs you." : idle ? "Nothing waits on you." : headlines.get(run);
+      answering && !result ? "Your saved answer is waiting for delivery." :
+      decision ? "Marshal needs you." : building ? "Marshal is building." :
+      idle ? "Nothing waits on you." : headlines.get(run);
     lead.textContent = stale ? "Showing the last known state." : heading || "Run status unknown.";
     stages.replaceChildren();
     stages.hidden = !steps.length;
@@ -188,14 +203,21 @@ export function mountConsoleAuto(root, controller = {}) {
       if (step.state === "current") li.setAttribute("aria-current", "step");
       // Skipped is not a state of work, so it has no mark.
       const mark = consoleMarks.of(step.state);
-      li.append(element("small", "", step.skipped ? "skipped" :
-        [mark.glyph + " " + mark.word, step.state === "current" && step.note].filter(Boolean).join(" · ")));
+      const status = step.skipped ? "skipped" :
+        [mark.glyph + " " + mark.word, step.state === "current" && step.note].filter(Boolean).join(" · ");
+      li.setAttribute("title", status);
+      li.append(element("small", "", status));
       stages.append(li);
     }
     const settled = result || run === "failed";
     title.textContent = about;
     title.hidden = !title.textContent;
-    const line = (settled ? n.work : paused ? p.cause : attention ? n.fromYou : idle ? "" : f.waiting?.label) ||
+    // When a finished decision gives way to the inbox, fromYou still
+    // describes the old decision. The card already shows the next request.
+    const replaced = attention === "inbox" && plan.stages?.some(s => s.state === "done" &&
+      ((s.name === "reqs" && d?.kind === "requirements") || (s.name === "arch" && d?.kind === "architecture")));
+    const line = replaced ? "" : decision && d.kind === "architecture" ? "Waiting for you to approve the architecture." :
+      (settled || answering ? n.work : paused ? p.cause : attention ? n.fromYou : idle ? "" : f.waiting?.label) ||
       n.work || n.marshal || "";
     if (now.textContent !== line) now.textContent = line;
     log.replaceChildren(...events.map(text => element("li", "", text)));
@@ -220,7 +242,7 @@ export function mountConsoleAuto(root, controller = {}) {
       } else if (!attention && !p && !d && run === "paused") work(controls, runCap("run/resume"), "Continue");
     }
 
-    if (decision || paused || (settled && (n.verificationNext || stale))) {
+    if (decision || paused || (!attention && settled && (n.verificationNext || stale))) {
       const subject = decision ? d : paused ? p : null;
       card.append(element("h3", "", subject?.title || (result ? "Last result" : "Run details")));
       const details = decision ? [d.summary, d.changedNote, d.selfApproval,
@@ -287,6 +309,7 @@ export function mountConsoleAuto(root, controller = {}) {
         if (ok === true && draftOwner === editor && input.value === draft) input.value = "";
         return ok;
       });
+      send.setAttribute("aria-label", "Send");
     }
     const setting = caps.find(c => c.target.kind === "setting" && c.target.id === "work-mode" &&
       c.op === "settings/set" && c.token);
@@ -301,13 +324,14 @@ export function mountConsoleAuto(root, controller = {}) {
     lock(unavailable || !!busy);
     if (focused && focus === input && input.disabled) {
       lead.focus({preventScroll: true});
-    } else if (focused && view.contains(focus) && doc.activeElement !== focus && !focus.disabled) {
+    } else if (focused && contains(focus) && doc.activeElement !== focus && !focus.disabled) {
       focus.focus({preventScroll: true});
-    } else if (focused && !view.contains(focus)) {
-      const replacement = Array.from(view.querySelectorAll("button")).find(b => b.textContent === focus.textContent);
+    } else if (focused && !contains(focus)) {
+      const replacement = focusedSend ? send :
+        Array.from(view.querySelectorAll("button")).find(b => b.textContent === focus.textContent);
       (replacement && !replacement.disabled ? replacement : lead).focus({preventScroll: true});
     }
   }
 
-  return {update, destroy() { update(null); view.remove(); }};
+  return {update, destroy() { update(null); note.remove(); view.remove(); }};
 }

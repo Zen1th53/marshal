@@ -363,6 +363,7 @@ type consoleThread struct {
 	sentMark consoleThreadMark
 	unsent   string      // sent, once it is known to have failed
 	past     consolePast // earlier turns that were asked for
+	carded   bool        // a card stands below the conversation
 }
 
 type consoleThreadKey struct {
@@ -584,6 +585,10 @@ func (c *consoleThread) view(cols, rows int) []string {
 	layout := c.refresh(w, cols, rows)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.carded && !c.nav.finding && c.nav.message == "" {
+		// A card stands right after the last message. The keys come back with it gone.
+		layout = layout.WithHelp(nil)
+	}
 	return layout.Render(c.scroll)
 }
 

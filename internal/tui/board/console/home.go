@@ -16,7 +16,6 @@ import (
 type View struct {
 	Cols, Rows                int
 	Keys, ASCII, Light, Plain bool
-	HideDots                  bool
 	// Asking leaves out the idle line: the caller shows a question itself.
 	Asking bool
 	Draft  string
@@ -128,7 +127,6 @@ func (v View) Render(b vm.Board) []string {
 		room--
 	}
 	if len(chat) == 0 && len(cardRows) == 0 && len(body) > 0 && !b.LastRun && (b.Screen == vm.ScreenReady || b.Top.State == "READY") {
-		v.idleBackdrop(body)
 		row := min(1, len(body)-1)
 		if b.NowLine.FromYouOK && !v.Asking {
 			body[row] = v.line("Nothing waits on you.", bold)
@@ -153,36 +151,23 @@ func (v View) Render(b vm.Board) []string {
 	return lines
 }
 
-func (v View) idleBackdrop(body []string) {
-	if v.HideDots || v.ASCII || v.Plain {
-		return
-	}
-	// Taper toward the top, reserving the first two rows for idle text.
-	for y := max(2, (len(body)+1)/2); y < len(body); y += 2 {
-		n := min(v.Cols/8, 1+(y-len(body)/2)/2)
-		if n > 0 {
-			body[y] = v.paint(backdrop, spaces(v.Cols-4*n)+strings.Repeat("  · ", n))
-		}
-	}
-}
-
 func (v View) header(b vm.Board, width int) []string {
 	var rows []string
-	if b.Top.Run != "" {
-		// Top.Run can be a shortened identifier or a title. Only the
-		// pre-run Plan.Title is supplied as goal text.
+	goal := displayLine(b.Plan.Goal)
+	if goal == "" && b.Top.Run == "" {
+		goal = displayLine(b.Plan.Title)
+	}
+	if goal != "" {
+		rows = append(rows, v.line("Goal  "+goal, bold))
+	} else if b.Top.Run != "" {
+		// Top.Run can be a shortened identifier or a title.
 		run := displayLine(b.Top.Run)
 		if !strings.HasPrefix(run, "run ") {
 			run = "Run  " + run
 		}
 		rows = append(rows, v.line(run, bold))
-		if goal := displayLine(b.Plan.Goal); goal != "" && goal != displayLine(b.Top.Run) {
-			rows = append(rows, v.line("Goal  "+goal, normal))
-		}
-	} else if b.Plan.Title != "" {
-		rows = append(rows, v.line("Goal  "+displayLine(b.Plan.Title), bold))
 	}
-	if stages := v.stages(b.Plan.Stages, b.Top.Finalization, width); stages != "" {
+	if stages := v.stages(b.Plan.Stages, delivered(b), width); stages != "" {
 		rows = append(rows, stages)
 	}
 	if !b.LastRun && b.Top.State != "READY" {
@@ -203,9 +188,16 @@ func (v View) header(b vm.Board, width int) []string {
 	return rows
 }
 
-// The board splits planning into several steps. Only mark a group done
-// when all its reported steps are done. Merge alone cannot prove delivery.
-func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string {
+// delivered reports that the run's work reached its branch: the collector says
+// so only after the delivery is recorded.
+func delivered(b vm.Board) bool {
+	return b.NowLine.ManualDelivered || strings.Contains(b.NowLine.Work, "· delivered")
+}
+
+// The board splits planning into several steps. Only mark a group done when all
+// its reported steps are done. The last stage is always deliver: merged tasks
+// wait there until the delivery is done.
+func (v View) stages(stages []vm.Stage, delivered bool, width int) string {
 	groups := []string{"plan", "architecture", "build", "review", "deliver"}
 	states := make(map[string]string)
 	note := ""
@@ -226,10 +218,9 @@ func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string
 		case "arch":
 			name = "architecture"
 		case "merge":
-			if s.State == "done" || s.State == "current" && phase != vm.Delivering && phase != vm.DeliveryReady {
-				groups[4] = "merge"
-			} else {
-				name = "deliver"
+			name = "deliver"
+			if s.State == "done" && !delivered {
+				s.State = "current"
 			}
 		case "build":
 			if s.State == "current" && s.Note != "" {
@@ -238,6 +229,13 @@ func (v View) stages(stages []vm.Stage, phase vm.Finalization, width int) string
 		}
 		if states[name] == "" || states[name] == "done" || s.State == "current" {
 			states[name] = s.State
+		}
+	}
+	// The build can run, and end, while the architecture still waits for the
+	// owner. The delivery cannot begin before every other stage is done.
+	for _, name := range groups[:4] {
+		if states[name] == "current" && states["deliver"] == "current" {
+			states["deliver"] = "todo"
 		}
 	}
 	var parts []string
