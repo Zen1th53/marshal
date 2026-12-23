@@ -527,3 +527,21 @@ async function testWorkspaceFreshness() {
  assert.equal(notice.textContent, 'Could not load the architecture.');
 }
 testWorkspaceFreshness().catch(error => { console.error(error); process.exitCode = 1; });
+
+// An accepted revision whose diagram is missing is not called "none accepted".
+// It runs after the timed checks above.
+process.once('beforeExit',()=>(async()=>{
+ const settle=()=>new Promise(resolve=>setImmediate(resolve));
+ context.evGet=()=>Promise.resolve({ok:true,code:204,d:{}});
+ for (const [accepted,map,words] of [
+  [true,false,'The accepted revision is named below. Its diagram cannot be shown right now.'],
+  [true,true,'Use Show the accepted architecture map above to view the accepted revision.'],
+  [false,false,'No project-wide architecture contract has been accepted yet.']]) {
+  $('aw-revision').value='';context.accepted=accepted;context.map=map;
+  vm.runInContext('awHasAccepted=accepted;awAcceptedMap=map;awLoad()',context);
+  assert.equal($('aw-notice').textContent,'Reading architecture…');
+  await settle();
+  assert.equal($('aw-notice').textContent,words);
+  assert.equal($('aw-toolbar').hidden,true,'a toolbar without a diagram');
+ }
+})().catch(err=>{console.error(err);process.exit(1);}));

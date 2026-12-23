@@ -4,6 +4,8 @@ package tui
 
 import (
 	"context"
+	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -178,9 +180,48 @@ func echoState(w *Workspace, text string) string {
 	return ""
 }
 
+// onlyEngines makes the Board's look at PATH find exactly names, whatever the
+// machine running the test has installed.
+func onlyEngines(t *testing.T, names ...string) {
+	t.Helper()
+	saved, savedFirst := v2ProbeParts, lookPath
+	t.Cleanup(func() { v2ProbeParts, lookPath = saved, savedFirst })
+	find := func(name string) (string, error) {
+		if slices.Contains(names, name) {
+			return "/bin/" + name, nil
+		}
+		return "", exec.ErrNotFound
+	}
+	v2ProbeParts.lookPath, lookPath = find, find
+}
+
+// With no coding CLI installed the typed text stays in the composer too.
+func TestBoardComposerWithoutCodingCLIKeepsTheText(t *testing.T) {
+	onlyEngines(t)
+	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
+	w.refreshV2Marshal(t.Context(), v2ProbeInput{})
+	if !w.noCodingCLI() {
+		t.Fatalf("installed = %v", w.installedProviders())
+	}
+	w.openSay()
+	for _, r := range "build it" {
+		w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: r})
+	}
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter})
+	if w.composer.Text() != "build it" || echoState(w, "build it") != sayFailed {
+		t.Fatalf("composer %q, echo %+v", w.composer.Text(), w.sayEchoList())
+	}
+	if !strings.Contains(w.state.LastOutput, "no coding CLI is installed") {
+		t.Fatalf("answer %q", w.state.LastOutput)
+	}
+}
+
 // With no chat open nothing is sent and the text stays in the composer.
 func TestBoardComposerWithoutChatKeepsTheText(t *testing.T) {
+	onlyEngines(t, "codex")
 	w := emptyBoardWorkspace(t)
+	t.Cleanup(w.Close)
 	ctx := context.Background()
 	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 's'})
 	lines, _, _ := w.frameLinesFull(100, 30)

@@ -74,7 +74,7 @@ Marshal keeps one record of who may choose the value of each setting. The record
 - **Marshal may, you override**: Marshal may choose the value when you have not set one. A value you set always wins.
 - **Nobody**: fixed by the build and shown for information.
 
-Only you can change your safety limits, checks, work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why. Worker commands and the worker test command cannot be given `sudo`, `doas` or a system package manager. A command you saved earlier stays, but a build refuses a saved `sudo` or `doas`.
+Only you can change your safety limits, checks, work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why. Worker commands and the worker test command cannot be given a system package manager or a way of becoming root (`sudo`, `doas`, `su`, `pkexec`, `run0`). A command you saved earlier stays, but a build refuses a saved one that would become root.
 
 **What Marshal would choose.** Settings and `marshal doctor --verbose` can add one line to a setting: what Marshal would choose and why. Nothing is applied. They also say which values are pinned as yours, for example `pinned: you set this value`, and name a settings file that was changed outside Marshal. In the Web Console, with [Advanced](console.md#advanced) on, **Settings** has **Pin this value** for the settings that Marshal may choose, and marks a value that was changed outside Marshal; set it again to confirm it. There is no way yet to release a pinned value.
 
@@ -357,9 +357,9 @@ after its work is done, nothing waits for your answer, and every window and
 browser tab of the project is closed; one you start with `marshal serve` runs
 until you stop it. A plan that you neither approved nor dropped and a message
 that still waits in a conversation count as work to do, so they keep it running
-too. All terminals of a project use the same one. An older
-Marshal does not join a newer one: it names both versions and leaves the
-running one alone. If the running one does not answer,
+too. All terminals of a project use the same one. From 1.1.0 on, an
+older Marshal does not join a newer one: it names both versions and leaves the
+running one alone. 1.0.8 and earlier do not notice a newer one. If the running one does not answer,
 Marshal says so, leaves it running and starts no second one.
 
 Every Board only shows and steers the background Marshal, which runs the
@@ -391,14 +391,15 @@ you start `codex` yourself. MARSHAL's private state under `.marshal` is then
 protected for Codex only by the Marshal's protocol, not by a sandbox rule: a
 Codex permission profile that could deny those paths would replace your own
 sandbox settings. Claude keeps deny rules for reading and editing those files
-and for `sqlite3`, `tmux`, `sudo` and `doas` commands, but with its shell back they are the
+and for `sqlite3`, `tmux`, `sudo`, `doas`, `sudoedit`, `su`, `pkexec` and `run0` commands, but with its shell back they are the
 only layer: a command that reaches them another way (another program opening
 the database, a full path to `tmux`, `curl` to the local review page) is held
 back only by the protocol and by your own Claude permission settings.
 Antigravity and OpenCode use their provider-specific permission settings.
 Marshal Doctor does not require bubblewrap or Seatbelt in the default edition.
 
-The governed edition adds Marshal's OS confinement. On Linux amd64 and arm64,
+The governed edition adds Marshal's OS confinement. It runs on Linux only: on a
+Mac, Marshal does not open in this edition. On Linux amd64 and arm64,
 its launch boundary uses a private PID namespace and the host network, with
 private tmpfs mounts over the operator directory and known tmux socket
 directories. A seccomp supervisor excludes every other host Unix socket pathname;
