@@ -54,6 +54,7 @@ type earlierTurn struct {
 	steps       []earlierStep
 	cut, failed bool // the answer was not finished, or ended with an error
 	refused     bool // the provider never took the message
+	notice      bool // no message of the owner started it
 }
 
 type earlierStep struct {
@@ -107,7 +108,9 @@ func (t *earlierTurn) follow(p transcriptPayload) {
 
 func (t *earlierTurn) String() string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "## Owner\n%s\n", strings.TrimSpace(t.message))
+	if !t.notice {
+		fmt.Fprintf(&b, "## Owner\n%s\n", strings.TrimSpace(t.message))
+	}
 	if t.pictures > 0 {
 		fmt.Fprintf(&b, "[%s attached here, not included]\n", counted(t.pictures, "picture was", "pictures were"))
 	}
@@ -225,7 +228,7 @@ func readUntold(records []hostlog.TranscriptRecord) (untold, error) {
 		case p.Turn == "":
 		case p.State != "":
 			if at < 0 {
-				u.turns = append(u.turns, earlierTurn{id: p.Turn, message: p.Text})
+				u.turns = append(u.turns, earlierTurn{id: p.Turn, message: p.Text, notice: p.Notice})
 				at, u.mark = len(u.turns)-1, nil
 			}
 			t := &u.turns[at]

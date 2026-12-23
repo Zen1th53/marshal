@@ -112,7 +112,7 @@ func (s *HostSessions) waiting(ctx context.Context, id string) (*control.Message
 func journalRecord(r SessionTranscriptRecord) control.JournalRecord {
 	out := control.JournalRecord{Seq: r.Seq, Generation: r.Generation, At: r.At, State: string(r.State), CutBy: r.CutBy, Carried: r.Carried, Own: r.Own, Shortened: r.Shortened}
 	if r.State != "" {
-		out.Turn, out.Text = journalRef(r.Turn.ID), control.Text(r.Turn.Text)
+		out.Turn, out.Text, out.FromMarshal = journalRef(r.Turn.ID), control.Text(r.Turn.Text), !r.Turn.Owner
 		return out
 	}
 	e := r.Event

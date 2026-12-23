@@ -491,6 +491,7 @@ function createConsoleThread() {
       turns.slice(-1).filter(t => !clocks.has(t.id) && (t.state === "queued" || replying(t)));
     for (const turn of fresh) {
       if (!outgoing.length) break;
+      if (turn.fromMarshal) continue; // no message started it
       const words = plain(turn.prompt || "");
       const i = outgoing.findIndex(m => m.text === words);
       if (i >= 0) clocks.set(turn.id, outgoing[i]);
@@ -587,7 +588,7 @@ function createConsoleThread() {
     if (snapshot.available) {
       for (const [at, turn] of (snapshot.turns || []).entries()) {
         const past = at < (snapshot.earlier || 0);
-        add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
+        if (!turn.fromMarshal) add(turn, null, "prompt", turn.prompt, turn.state, past, turn);
         for (const block of turn.blocks || []) {
           if (turnsUI && ["note", "tool_group", "tool_use"].includes(block.kind)) {
             const data = past && block.hasOutput ? {...block, earlierTurn: turn.id} : block;
