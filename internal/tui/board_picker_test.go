@@ -103,6 +103,32 @@ func TestLaterStartAsksInsteadOfSwitching(t *testing.T) {
 	}
 }
 
+// Nothing has shown yet whether an engine is signed in: that alone does not take
+// it from the owner. Any other cause, and an engine that is not there, does.
+func TestOnlyAnUnknownSignInKeepsTheOwnersEngine(t *testing.T) {
+	const unknown = "claude sign-in could not be confirmed"
+	for name, tc := range map[string]struct {
+		engine pickerCand
+		want   bool
+	}{
+		"unknown sign-in":            {pickerCand{provider: "claude", failed: unknown}, true},
+		"unknown, said by its check": {pickerCand{provider: "claude", readiness: unknown}, true},
+		"unknown and at its limit":   {pickerCand{provider: "claude", failed: unknown, out: true}, false},
+		"unknown and switched off":   {pickerCand{provider: "claude", failed: unknown, disabled: true}, false},
+		"not signed in":              {pickerCand{provider: "claude", failed: "claude is not signed in"}, false},
+		"ready":                      {pickerCand{provider: "claude"}, false},
+		"not installed":              {pickerCand{provider: "agy", failed: unknown}, false},
+	} {
+		cands := []pickerCand{{provider: "codex", known: true, left: 94}, tc.engine}
+		if got := onlyUnknown(cands, "claude"); got != tc.want {
+			t.Errorf("%s: %v", name, got)
+		}
+	}
+	if why := plannerWhyNot("claude", []pickerCand{{provider: "claude", failed: unknown}}); why != "Claude Code has not shown yet that it is signed in." {
+		t.Errorf("the owner reads %q", why)
+	}
+}
+
 func TestFirstRunEnterContinuesWithoutPlanner(t *testing.T) {
 	t.Setenv("PATH", t.TempDir())
 	t.Setenv("MARSHAL_PROVIDER_PATH_ONLY", "1")
