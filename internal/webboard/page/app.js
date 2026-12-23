@@ -2248,13 +2248,12 @@
       "Working · " : "") + "Marshal";
   }
 
-  function plannerAction(c) {
-    return c.op === "team/provider.choose" || c.op === "team/provider.check";
-  }
   function renderPlanner(f) {
     var slot = $("console-planner");
     if (!slot) return false;
     var choices = f && !downAt ? teamCapabilities(f).filter(plannerAction) : [];
+    // Nothing to choose and nothing drawn: there is nothing to do.
+    if (!choices.length && !slot.firstChild) return false;
     slot.hidden = !choices.length;
     if (!changed("console-planner", [pending, f?.settingsActions?.projectId, choices.map(c => [c.op, c.target.id, c.attemptId])])) return !!choices.length;
     slot.replaceChildren();
@@ -6048,6 +6047,9 @@
     goal.style.height = goal.scrollHeight + goal.offsetHeight - goal.clientHeight + "px";
   }
   if (!window.CSS || !CSS.supports("field-sizing", "content")) window.addEventListener("resize", resizeGoal);
+  function plannerAction(c) {
+    return c.op === "team/provider.choose" || c.op === "team/provider.check";
+  }
   function teamCapabilities(f) {
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "team"; });
   }
