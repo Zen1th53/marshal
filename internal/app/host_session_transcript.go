@@ -64,6 +64,9 @@ const (
 	transcriptOutputBytes = 4096
 )
 
+// transcriptToolsLeft stands where a turn has made more tool calls than are listed.
+var transcriptToolsLeft = fmt.Sprintf("Only the first %d tool calls of this answer are listed here. The agent goes on.", transcriptTurnTools)
+
 var (
 	// ErrTranscriptTurn refuses a turn, or a change of its state, that the
 	// transcript cannot show.
@@ -172,6 +175,7 @@ type transcriptTurn struct {
 	stored     transcriptPayload // the owner's text as first stored, while open
 	digest     *[sha256.Size]byte
 	tools      map[string]bool // true while the call has no result
+	toolsLeft  bool            // the owner was told that later calls are left out
 	drafts     []*transcriptDraft
 	carried    bool
 
@@ -342,6 +346,7 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		p.Turn = id
 	}
 	shown := running
+	leftOut := false
 	var before []hostlog.TranscriptEntry
 	model := transcriptLine(s.mask, e.Model+e.Answered, transcriptIDBytes) // an event has one of them
 	switch e.Kind {
@@ -399,6 +404,7 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		if shown {
 			_, known := t.tools[p.Tool]
 			shown = !known && len(t.tools) < transcriptTurnTools
+			leftOut = !shown && !known && !t.toolsLeft
 		}
 		p.Note, p.Quiet, p.Detail = e.Note, e.Quiet, transcriptLine(s.mask, e.Detail, transcriptDetailBytes)
 	case chattransport.EventToolResult:
@@ -411,7 +417,14 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 	if running && (e.Kind == chattransport.EventExit || e.Kind == chattransport.EventResult) {
 		before = s.flush(id, t, o.Generation)
 	}
-	return s.append(ctx, append(before, transcriptEntry(p, o.Generation, shown)))
+	if leftOut {
+		before = append(before, transcriptEntry(transcriptPayload{Turn: id, Event: string(chattransport.EventError), Note: control.NoteWarning, Detail: transcriptToolsLeft}, o.Generation, true))
+	}
+	records, err := s.append(ctx, append(before, transcriptEntry(p, o.Generation, shown)))
+	if err == nil && leftOut {
+		t.toolsLeft = true
+	}
+	return records, err
 }
 
 // speaks notes when the first words of an answer came.

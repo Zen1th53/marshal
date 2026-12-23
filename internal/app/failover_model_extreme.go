@@ -127,7 +127,7 @@ func (s *MarshalService) routingQuota(provider, model string) (int, bool) {
 // models stay usable) and out is true; a model with limit left marks
 // nothing. Otherwise the provider-level rule applies and out is false.
 func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time) (out bool) {
-	s.runtime.switchCodexHomeForDispatch(provider, model, now)
+	s.runtime.askCodexSwitchForDispatch(provider, model, now)
 	if providerHealthKey(provider) == "agy" {
 		q := s.runtime.agyQuota(now)
 		if !agyModelAvailable(q, model, now) {
@@ -167,9 +167,9 @@ func (s *MarshalService) markKnownEmptyFor(provider, model string, now time.Time
 	return false
 }
 
-func (r *Runtime) switchCodexHomeForDispatch(provider, model string, now time.Time) {
+func (r *Runtime) askCodexSwitchForDispatch(provider, model string, now time.Time) {
 	if r != nil && providerHealthKey(provider) == "codex" {
-		r.pollingService.Load().SwitchCodexHomeForModel(model, now)
+		r.pollingService.Load().AskCodexSwitchForModel(model, now)
 	}
 }
 

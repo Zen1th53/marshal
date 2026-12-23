@@ -4,6 +4,7 @@ package app
 
 import (
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -49,6 +50,8 @@ func TestExtremeWorkerStallFailsOverWithoutRework(t *testing.T) {
 		"agy":   &extremeMockDriver{mode: marshal.Governed},
 	}
 	s.Drivers = s.GovernedDrivers
+	var said []string
+	s.RecordActivity = func(text string) { said = append(said, text) }
 	dispatch, err := s.Dispatch(t.Context(), "run", "a", "implement feature")
 	if err != nil {
 		t.Fatal(err)
@@ -63,5 +66,12 @@ func TestExtremeWorkerStallFailsOverWithoutRework(t *testing.T) {
 	task := after.Tasks[0]
 	if task.Worker != "agy" || task.State != marshal.Reassigned || task.ProviderFailovers != 1 || task.ReturnsByAgent["codex"] != 0 {
 		t.Fatalf("task after stall = %+v", task)
+	}
+	// It hung. Nothing may read as if its limit were used up.
+	if _, reason, _ := providerHealth.CooldownUntil("codex"); !strings.HasPrefix(reason, "infrastructure failure") {
+		t.Errorf("codex is paused for %q", reason)
+	}
+	if all := strings.Join(said, "\n"); !strings.Contains(all, "Codex stopped answering: the build of ") || strings.Contains(all, "no limit left") {
+		t.Errorf("activity says %q", all)
 	}
 }

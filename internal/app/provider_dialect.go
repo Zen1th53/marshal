@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"os"
@@ -329,7 +330,11 @@ func ObserveProviderDialect(ctx context.Context, provider string) ProviderDialec
 	cmd.WaitDelay = 100 * time.Millisecond
 	output := &providerProbeOutput{}
 	cmd.Stdout, cmd.Stderr = output, output
-	if err := workerlaunch.Run(cmd); err != nil || output.truncated {
+	err = workerlaunch.Run(cmd)
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+		err = nil // it answered; a helper of it only keeps the output open
+	}
+	if err != nil || output.truncated {
 		d.Binary = path
 		return d // a CLI that does not answer --version would not answer --help
 	}
