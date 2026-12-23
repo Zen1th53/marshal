@@ -474,6 +474,11 @@ func (w *Workspace) commitMarshalOwn(ctx context.Context, provider string, c mar
 		w.v2m.key = ""
 		w.v2m.mu.Unlock()
 	}
+	if modelName != nil {
+		if check := w.runtime.RoleModelCheck(ctx, "planner", own.provider, *modelName); check != "" {
+			note += " This model is not checked yet: run " + check + " first, or the chat cannot start with it."
+		}
+	}
 	// What was saved is what is shown: no second read.
 	own = w.marshalOwnFor(ctx, provider, next, nil)
 	return fmt.Sprintf("The Marshal on %s: model %s · effort %s.%s %s", own.name, own.modelText(), own.effortText(), note, marshalOwnApplies), revision, nil

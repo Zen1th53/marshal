@@ -543,24 +543,6 @@ func TestStepsOfAHelper(t *testing.T) {
 	}
 }
 
-// The form of the message is that of request_user_input_async in the source of
-// Codex; there is no recording of one.
-func TestQuestionThatDoesNotWait(t *testing.T) {
-	c := newCodex()
-	d := startTurn(t, c)
-	c.current().event("item/completed", object{"item": object{"type": "agentMessage", "id": "q", "text": "Which colour?\n- red\n- green", "delivery": "async",
-		"questions": []object{{"title": "Which colour?", "options": []string{"red", "green"}}}}})
-	var got []chattransport.Event
-	for len(got) < 2 {
-		if o := observe(t, d); o.Event != nil {
-			got = append(got, *o.Event)
-		}
-	}
-	if got[0].Kind != chattransport.EventText || got[1].Kind != chattransport.EventError || got[1].Note != chattransport.NoteQuestion || got[1].Text != "Codex asks this and goes on working meanwhile. Answer it with a message." || got[1].TurnID != got[0].TurnID {
-		t.Fatalf("%+v", got)
-	}
-}
-
 func TestPictures(t *testing.T) {
 	c := newCodex()
 	d, p, _ := told(t, c)

@@ -231,7 +231,12 @@ func (c *clientChat) drawn(r control.JournalRecord) []chattransport.Event {
 	}
 	e := chattransport.Event{Kind: chattransport.EventKind(r.Kind), TurnID: id, MessageID: string(r.Message), ToolID: string(r.Call), ToolName: r.Tool, Text: text, IsError: r.Failed}
 	if r.Note != "" && e.Kind != chattransport.EventToolUse {
-		return []chattransport.Event{{Kind: chatNote, TurnID: id, Text: string(r.Detail)}}
+		note := chattransport.Event{Kind: chatNote, TurnID: id, Text: string(r.Detail)}
+		switch r.Note {
+		case control.NoteAdded, control.NoteHelper:
+			note.Note = r.Note // stands below its turn; see chat.Entry.Kept
+		}
+		return []chattransport.Event{note}
 	}
 	switch e.Kind {
 	case chattransport.EventText, chattransport.EventTextDelta:

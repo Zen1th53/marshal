@@ -53,6 +53,9 @@ func readControlSettings(ctx context.Context, st *store.Store, projectID, root s
 	}
 	for i := range snapshot.Rows {
 		row := &snapshot.Rows[i]
+		if choice := choices[row.Key]; choice.State == control.SettingChoiceMade && choice.Value != "" {
+			row.Pick, row.PickReason = choice.Value, choice.Why
+		}
 		text := describe(row.Key)
 		// Settings shows a model and its effort as one row, the model's.
 		if provider, ok := strings.CutSuffix(row.Key, "-model"); ok {

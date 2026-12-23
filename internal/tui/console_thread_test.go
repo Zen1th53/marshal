@@ -282,6 +282,13 @@ func TestConsoleThreadRefusedWhileBusy(t *testing.T) {
 	if n := c.notice(); n.Unsent != "also this" || n.Text != "a later note" {
 		t.Fatalf("the unsent text was forgotten: %+v", n)
 	}
+	// What stands below its turn is not told a second time.
+	w.chat.mu.Lock()
+	w.chat.view.Append(chat.Entry{Role: chat.Note, Text: "You added: more", Kept: true})
+	w.chat.mu.Unlock()
+	if n := c.notice(); n.Text != "a later note" {
+		t.Fatalf("a kept note is told again: %+v", n)
+	}
 	// Running a command does not lose it either.
 	w.focusNativeChat(true)
 	c.key(t.Context(), KeyEvent{Type: KeyCtrlU})
@@ -289,6 +296,14 @@ func TestConsoleThreadRefusedWhileBusy(t *testing.T) {
 	c.key(t.Context(), KeyEvent{Type: KeyEnter})
 	if n := c.notice(); n.Unsent != "also this" {
 		t.Fatalf("a command dropped the unsent text: %+v", n)
+	}
+	// Nor does a Manual step said in words, which gets its answer in the chat.
+	w.chat.mu.Lock()
+	w.chat.view.Append(chat.Entry{Role: chat.You, Text: "build T1"})
+	w.chat.view.Append(chat.Entry{Role: chat.Note, Text: "T1 is being built."})
+	w.chat.mu.Unlock()
+	if n := c.notice(); n.Unsent != "also this" || n.Failed {
+		t.Fatalf("a step said in words dropped the unsent text: %+v", n)
 	}
 	w.focusNativeChat(true)
 	consoleThreadSay(t, c, "also this")

@@ -120,7 +120,7 @@ type transcriptPayload struct {
 	CutBy     string              `json:"cut_by,omitempty"`
 	Carried   bool                `json:"carried,omitempty"`
 	Own       bool                `json:"own,omitempty"`      // Marshal's own turn; see RecordOrder
-	At        *time.Time          `json:"at,omitempty"`       // of a carried record or an own turn: when it was said
+	At        *time.Time          `json:"at,omitempty"`       // of a carried or copied record or an own turn: when it was said
 	Pictures  int                 `json:"pictures,omitempty"` // of a carried turn
 	Left      int                 `json:"left,omitempty"`     // of a hand-over: turns the provider was not told
 	Event     string              `json:"event,omitempty"`
@@ -395,7 +395,7 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		if !running {
 			return nil, nil
 		}
-		t.speaks(o.At, e.Text)
+		t.speaks(o.At, e.Text, o.OwnerTook)
 		return s.stream(ctx, id, t, *e, o.Generation)
 	case chattransport.EventText:
 		if e.IsError {
@@ -406,7 +406,7 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 		p.Message = transcriptID(e.MessageID)
 		p.Text, p.Shortened = s.mask(e.Text)
 		if shown = shown && p.Text != ""; shown {
-			t.speaks(o.At, p.Text)
+			t.speaks(o.At, p.Text, o.OwnerTook)
 		}
 	case chattransport.EventToolUse:
 		p.Tool, p.ToolName, p.Message = transcriptID(e.ToolID), transcriptName(e.ToolName), transcriptID(e.MessageID)
@@ -436,13 +436,14 @@ func (s *SessionTranscript) Observe(ctx context.Context, o chattransport.Observa
 	return records, err
 }
 
-// speaks notes when the first words of an answer came.
-func (t *transcriptTurn) speaks(at time.Time, text string) {
+// speaks notes when the first words of an answer came, without the time in which
+// the provider waited for the owner's answers.
+func (t *transcriptTurn) speaks(at time.Time, text string, ownerTook time.Duration) {
 	if at.IsZero() {
 		at = time.Now()
 	}
 	if t.spoke.IsZero() && text != "" {
-		t.spoke = at
+		t.spoke = at.Add(-ownerTook)
 	}
 }
 
@@ -789,6 +790,17 @@ func decodeTranscript(r hostlog.TranscriptRecord) (transcriptPayload, error) {
 		return p, fmt.Errorf("displayed record %d cannot be read", r.TranscriptSeq)
 	}
 	return p, nil
+}
+
+// transcriptPayloadAt is the payload of a record for another journal, which
+// stamps what it stores with its own time: this one says when it was said.
+func transcriptPayloadAt(r hostlog.TranscriptRecord) (hostlog.Payload, error) {
+	p, err := decodeTranscript(r)
+	if err != nil || p.At != nil || r.At.IsZero() {
+		return r.Payload, err
+	}
+	p.At = &r.At
+	return transcriptEntry(p, r.Generation, true).Payload, nil
 }
 
 func transcriptRecords(stored []hostlog.TranscriptRecord) ([]SessionTranscriptRecord, error) {

@@ -26,6 +26,46 @@ type hostedTurn struct {
 	id, shown      string // shown is its ID in the transcript
 	state          string
 	started, first time.Time
+
+	// The requests that wait for the owner, since when at least one does, and
+	// how long earlier ones took.
+	asks  map[string]bool
+	since time.Time
+	took  time.Duration
+}
+
+func (t *hostedTurn) asked(id string, at time.Time) {
+	if len(t.asks) == 0 {
+		t.asks, t.since = map[string]bool{}, at
+	}
+	t.asks[id] = true
+}
+
+func (t *hostedTurn) answered(id string, at time.Time) {
+	if !t.asks[id] {
+		return
+	}
+	if delete(t.asks, id); len(t.asks) == 0 {
+		t.took += max(at.Sub(t.since), 0)
+	}
+}
+
+// ownerTook is how long the turn has waited for the owner so far.
+func (t *hostedTurn) ownerTook(at time.Time) time.Duration {
+	if len(t.asks) == 0 {
+		return t.took
+	}
+	return t.took + max(at.Sub(t.since), 0)
+}
+
+// ownerAnswers ends the wait for one request. It comes before the provider gets
+// the answer, because the provider can go on at once.
+func (d *hostedDriver) ownerAnswers(id string) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.turn != nil {
+		d.turn.answered(id, time.Now())
+	}
 }
 
 const (
@@ -60,14 +100,20 @@ func (d *hostedDriver) dropTurn(id string) {
 }
 
 // followTurnLocked keeps the times of the newest turn and what the last answer
-// took.
-func (d *hostedDriver) followTurnLocked(o chattransport.Observation) {
-	if o.Event == nil {
-		return
-	}
+// took. It notes on o how long the turn has waited for the owner.
+func (d *hostedDriver) followTurnLocked(o *chattransport.Observation) {
 	at := o.At
 	if at.IsZero() {
 		at = time.Now()
+	}
+	if d.turn != nil {
+		if o.Ask != nil && (o.Turn == "" || string(o.Turn) == d.turn.id) {
+			d.turn.asked(o.Ask.ID, at)
+		}
+		d.turn.answered(o.Withdrawn, at)
+	}
+	if o.Event == nil {
+		return
 	}
 	id := string(o.Turn)
 	if id == "" {
@@ -76,8 +122,11 @@ func (d *hostedDriver) followTurnLocked(o chattransport.Observation) {
 	mine := d.turn != nil && d.turn.id == id && d.turn.state == hostedTurnRunning
 	switch o.Event.Kind {
 	case chattransport.EventText, chattransport.EventTextDelta:
+		if mine {
+			o.OwnerTook = d.turn.ownerTook(at)
+		}
 		if mine && o.Parent == "" && d.turn.first.IsZero() {
-			d.turn.first = at
+			d.turn.first = at.Add(-o.OwnerTook)
 		}
 	case chattransport.EventResult:
 		if mine {
@@ -226,9 +275,7 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 	out.Signals = control.HostSignals{Warnings: notes}
 	if polling := h.runtime.pollingService.Load(); polling != nil {
 		out.Signals.CodexCard = polling.CodexCard()
-		for _, w := range polling.HostGuard().Warnings {
-			out.Signals.Warnings = append(out.Signals.Warnings, control.HostWarning{Rule: shownRef(w.Rule), Reason: control.Text(w.Reason), Reading: w.Reading, Suggestion: control.Text(w.Suggestion)})
-		}
+		out.Signals.Warnings = append(out.Signals.Warnings, guardWarnings(polling.HostGuard())...)
 	}
 	out.Signals.OutsideEdits = ChangedCoreCopies(h.runtime.ProjectRoot())
 	if conversation.Provider == "claude" {

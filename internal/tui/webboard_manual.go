@@ -83,7 +83,7 @@ func (w *Workspace) manualSteps(ctx context.Context) []webboard.SettingCapabilit
 				}
 				addMerge := func(task marshal.Task, legacy bool) {
 					option, err := app.ReadManualCheckedMerge(ctx, w.store, runID, task)
-					if err != nil || option.Attempt == 0 && !legacy {
+					if err != nil || (option.Attempt == 0 || option.OwnerReturned && run.Pause == nil) && !legacy {
 						return
 					}
 					addRun("merge", task.PlanTaskID)
@@ -303,7 +303,7 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 				}
 				text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, i.RequestID), i.RunID, i.Revision, stage, taskID)
 				var review *app.ManualReviewWait
-				if errors.As(err, &review) {
+				if _, step := app.ManualRunBusyStep(err); errors.As(err, &review) || stage == "merge" && step != "" {
 					text, err = w.saveBoardCommand(ctx, i.RunID, taskID, stage, false, err)
 				}
 				if _, step := app.ManualRunBusyStep(err); step != "" && manualBuildStage(stage) {

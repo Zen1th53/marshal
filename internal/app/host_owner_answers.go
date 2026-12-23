@@ -86,6 +86,9 @@ type OwnerQuestion struct {
 	// Source changes when a later start of the conversation takes the question
 	// over; Launch stays the one that asked.
 	AskedSession string `json:"askedSession,omitempty"`
+	// InTurn is a question of the provider itself. Its turn may wait for the
+	// answer, so the answer never waits for the end of the turn.
+	InTurn bool `json:"inTurn,omitempty"`
 }
 
 type ownerQuestionPointer struct {
@@ -184,6 +187,10 @@ func (h *ExecutionHost) unlockOwnerQuestion() { <-h.ownerQuestionSlot }
 
 // openOwnerQuestion runs only after the authenticated proposal is admitted.
 func (h *ExecutionHost) openOwnerQuestion(ctx context.Context, source OwnerQuestionSource, id, question string, choices []OwnerQuestionChoice) error {
+	return h.openQuestion(ctx, source, id, question, choices, false)
+}
+
+func (h *ExecutionHost) openQuestion(ctx context.Context, source OwnerQuestionSource, id, question string, choices []OwnerQuestionChoice, inTurn bool) error {
 	if source.Launch == "" || source.Owner == "" || source.Provider == "" || id == "" {
 		return model.ErrInvalid
 	}
@@ -240,7 +247,7 @@ func (h *ExecutionHost) openOwnerQuestion(ctx context.Context, source OwnerQuest
 		digest.WriteString(c.Key + "=" + strings.TrimSpace(c.Label))
 	}
 	sum := sha256.Sum256([]byte(digest.String()))
-	rec := OwnerQuestion{Source: source, Project: h.runtime.ProjectID(), ID: id, Launch: source.Launch, Revision: ptr.Revision + 1, Status: OwnerQuestionStatusOpen, Question: strings.TrimSpace(question), Choices: choices, Digest: hex.EncodeToString(sum[:]), OpenedAt: time.Now().UTC()}
+	rec := OwnerQuestion{Source: source, Project: h.runtime.ProjectID(), ID: id, Launch: source.Launch, Revision: ptr.Revision + 1, Status: OwnerQuestionStatusOpen, Question: strings.TrimSpace(question), Choices: choices, Digest: hex.EncodeToString(sum[:]), OpenedAt: time.Now().UTC(), InTurn: inTurn}
 	// The launch may not have known its session yet: the first turn makes it.
 	if rec.AskedSession = source.Session; rec.AskedSession == "" {
 		rec.AskedSession, _ = h.Brokers().BrokerTransportSession(source.Launch, source.Owner, source.Provider)
@@ -449,14 +456,19 @@ func (h *ExecutionHost) deliverOwnerAnswer(ctx context.Context, rec OwnerQuestio
 		return fail(model.ErrNotFound)
 	}
 	queued := OwnerAnswerResult{Status: OwnerAnswerQueued, Record: rec, Receipt: receipt}
-	if h.Brokers().brokerTurnInFlight(source.Launch) {
+	if !rec.InTurn && h.Brokers().brokerTurnInFlight(source.Launch) {
 		return queued
 	}
 	receipt.DeliveryState = "journaled"
 	if err := h.saveOwnerQuestion(ctx, rec); err != nil {
 		return fail(err)
 	}
-	err := h.Brokers().DeliverBrokerTurn(ctx, source.Launch, source.Owner, source.Provider, source.Session, chattransport.Turn{ID: receipt.ReceiptID, Text: h.ownerAnswerText(rec), Owner: true})
+	var err error
+	if rec.InTurn {
+		err = h.answerProvider(ctx, rec)
+	} else {
+		err = h.Brokers().DeliverBrokerTurn(ctx, source.Launch, source.Owner, source.Provider, source.Session, chattransport.Turn{ID: receipt.ReceiptID, Text: h.ownerAnswerText(rec), Owner: true})
+	}
 	if errors.Is(err, chattransport.ErrTurnBusy) {
 		receipt.DeliveryState = OwnerAnswerQueued
 		if err := h.saveOwnerQuestion(context.WithoutCancel(ctx), rec); err != nil {

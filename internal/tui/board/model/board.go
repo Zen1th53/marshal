@@ -78,7 +78,9 @@ type Worker struct {
 // WorkerLiveness is a heartbeat worker's verified liveness.
 type WorkerLiveness struct {
 	Process, Turn, LastAction, Note string
-	ModelWaitSince                  time.Time
+	// Starting is a worker that gave no signal yet and still has time to.
+	Starting       bool
+	ModelWaitSince time.Time
 	// What a live worker does now, from its own output.
 	marshal.LaneActivity
 }

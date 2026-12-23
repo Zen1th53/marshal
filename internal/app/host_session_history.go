@@ -610,7 +610,11 @@ func (s *HostSessions) show(ctx context.Context, id string, records []hostlog.Tr
 	for batch := range slices.Chunk(records[len(written):], 10) {
 		entries := make([]hostlog.TranscriptEntry, len(batch))
 		for i, r := range batch {
-			entries[i] = hostlog.TranscriptEntry{Shown: true, Entry: hostlog.Entry{Generation: r.Generation, Turn: r.Turn, Call: r.Call, Kind: r.Kind, Payload: r.Payload}}
+			payload, err := transcriptPayloadAt(r)
+			if err != nil {
+				return err
+			}
+			entries[i] = hostlog.TranscriptEntry{Shown: true, Entry: hostlog.Entry{Generation: r.Generation, Turn: r.Turn, Call: r.Call, Kind: r.Kind, Payload: payload}}
 		}
 		if _, err := journal.AppendTranscript(ctx, id, entries...); err != nil {
 			return err

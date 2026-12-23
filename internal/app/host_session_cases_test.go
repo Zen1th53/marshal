@@ -396,8 +396,10 @@ func TestInterruptedCopyIsFinishedByTheSameRequest(t *testing.T) {
 		t.Errorf("a turn was copied twice: %+v", more)
 	}
 	for i := range shown {
-		if string(copied[i].Payload) != string(shown[i].Payload) {
-			t.Errorf("record %d is %s, want %s", i, copied[i].Payload, shown[i].Payload)
+		// The copy says when each record was said, not when it was copied.
+		want, err := transcriptPayloadAt(shown[i])
+		if err != nil || !strings.Contains(string(want), `"at":`) || string(copied[i].Payload) != string(want) {
+			t.Errorf("record %d is %s, want %s (%v)", i, copied[i].Payload, want, err)
 		}
 	}
 }

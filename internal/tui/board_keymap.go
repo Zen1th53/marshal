@@ -337,8 +337,7 @@ func (w *Workspace) manualStepRows(p *MarshalPanel, prefix string) []PaletteActi
 			Title: strings.ToUpper(step[:1]) + step[1:] + " " + target, Description: task.Title, Command: "/marshal " + step + " " + target})
 	}
 	for _, task := range run.Tasks {
-		_, checked := p.manualMerges[task.PlanTaskID]
-		checked = checked && p.manualMerges[task.PlanTaskID].Attempt != 0
+		checked := p.manualMerges[task.PlanTaskID].Attempt != 0
 		switch run.State {
 		case marshal.Drafting:
 			if marshal.ManualSafeguardsOptional && !p.needsContract && !run.Process05Bound && task.State == marshal.Queued && len(task.DependsOn) == 0 {
@@ -356,7 +355,7 @@ func (w *Workspace) manualStepRows(p *MarshalPanel, prefix string) []PaletteActi
 			}
 			legacy := (task.State == marshal.Accepted || marshal.ManualSafeguardsOptional && task.State == marshal.HandedIn) &&
 				manualCheckAdvice(task) == "" && task.DoesNotCompile() == ""
-			if checked || legacy {
+			if p.manualMerges[task.PlanTaskID].Offered() || legacy {
 				add("merge", task)
 			}
 		case marshal.AwaitingUser:

@@ -54,6 +54,15 @@ func TestTurnTimeOfAHostedConversation(t *testing.T) {
 	}
 	h.add(control.JournalRecord{Turn: "m1", State: "running", Text: "one", At: start})
 	want("a running turn", "12s")
+	hostSeen := func(lost time.Time) {
+		w.attached.mu.Lock()
+		w.attached.lost = lost
+		w.attached.mu.Unlock()
+	}
+	hostSeen(time.Now().Add(-hostGoneAfter - time.Second))
+	want("no running time without the host", "")
+	hostSeen(time.Time{})
+	want("the running turn again", "12s")
 
 	first := start.Add(3250 * time.Millisecond)
 	h.mu.Lock()

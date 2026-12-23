@@ -34,7 +34,8 @@ func waitManualAttempt(t *testing.T, w *Workspace, run, request, outcome string)
 	defer tick.Stop()
 	for {
 		for _, a := range w.manualAttempts(t.Context(), run) {
-			if a.RequestID == request && a.Outcome == outcome {
+			// A stop is noted before it has settled. No outcome asks for a running attempt.
+			if a.RequestID == request && a.Outcome == outcome && (outcome == "" || !a.Finished.IsZero()) {
 				return a
 			}
 		}

@@ -1539,6 +1539,7 @@ type item struct {
 	Type      string          `json:"type"`
 	Status    string          `json:"status"`
 	Text      string          `json:"text"`
+	Questions []asyncQuestion `json:"questions"` // that the text asks the owner
 	Command   string          `json:"command"`
 	Output    string          `json:"aggregatedOutput"`
 	ExitCode  *int            `json:"exitCode"`
@@ -1560,11 +1561,6 @@ type item struct {
 	AgentThread string `json:"agentThreadId"`
 	AgentPath   string `json:"agentPath"`
 
-	// Questions are of a message with which Codex asks and goes on working.
-	Questions []struct {
-		Title string `json:"title"`
-	} `json:"questions"`
-
 	Error struct {
 		Message string `json:"message"`
 	} `json:"error"`
@@ -1577,9 +1573,6 @@ type item struct {
 		} `json:"content"`
 	} `json:"result"`
 }
-
-// questionGoesOn stands below a question whose answer Codex takes at any time.
-const questionGoesOn = "Codex asks this and goes on working meanwhile. Answer it with a message."
 
 // call names a tool call. Other steps give "".
 func (i item) call() (name, input string) { return i.callWithin(summaryLimit) }
@@ -1672,6 +1665,24 @@ func (g *generation) remember(thread, id string, i item) {
 	g.items[thread+"\x00"+id] = i
 }
 
+// asyncQuestion is a question that Codex puts into a message. It asks nothing
+// over the protocol: the answer is a message of the owner in the same turn.
+type asyncQuestion struct {
+	Title   string   `json:"title"`
+	Options []string `json:"options"`
+}
+
+func ownerQuestions(i item) []chattransport.Question {
+	out := make([]chattransport.Question, len(i.Questions))
+	for n, q := range i.Questions {
+		out[n] = chattransport.Question{ID: fmt.Sprintf("%s-%d", i.ID, n+1), Text: q.Title, FreeText: true}
+		for _, option := range q.Options {
+			out[n].Options = append(out[n].Options, chattransport.QuestionOption{Label: option})
+		}
+	}
+	return out
+}
+
 func (g *generation) item(m Message, own bool) {
 	var in struct {
 		Item item `json:"item"`
@@ -1722,11 +1733,10 @@ func (g *generation) item(m Message, own bool) {
 				show(chattransport.Event{Kind: chattransport.EventThinking, MessageID: m.TurnID + ":" + i.ID, Text: text})
 			}
 		}
-		if done && (i.Type == "agentMessage" || i.Type == "plan") && strings.TrimSpace(i.Text) != "" {
+		if text := (chattransport.Event{Kind: chattransport.EventText, MessageID: m.TurnID + ":" + i.ID, Text: i.Text}); done && own && t != nil && i.Type == "agentMessage" && len(i.Questions) > 0 {
+			g.say(t, chattransport.Observation{Event: &text, Questions: ownerQuestions(i)})
+		} else if done && (i.Type == "agentMessage" || i.Type == "plan") && strings.TrimSpace(i.Text) != "" {
 			show(chattransport.Event{Kind: chattransport.EventText, MessageID: m.TurnID + ":" + i.ID, Text: i.Text})
-			if len(i.Questions) > 0 && own {
-				show(chattransport.Event{Kind: chattransport.EventError, Text: questionGoesOn, EventRecord: chattransport.EventRecord{Note: chattransport.NoteQuestion}})
-			}
 		}
 		return
 	}
