@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -22,10 +23,12 @@ type MarshalTaskReport struct {
 	Checks         []string                     `json:"checks,omitempty"` // "cmd (exit N)"
 	Review         *MarshalTaskReviewReport     `json:"review,omitempty"`
 	ReviewRequests []MarshalReviewRequestReport `json:"review_requests,omitempty"`
-	ModelWait      string                       `json:"model_wait,omitempty"`
-	ReviewWait     *marshal.ReviewWait          `json:"review_wait,omitempty"`
-	ReviewReturn   *MarshalReviewReturn         `json:"review_return,omitempty"`
-	Report         string                       `json:"report"` // the same, as plain sentences
+	// Interrupted says that Marshal ended before the newest build did.
+	Interrupted  string               `json:"build_interrupted,omitempty"`
+	ModelWait    string               `json:"model_wait,omitempty"`
+	ReviewWait   *marshal.ReviewWait  `json:"review_wait,omitempty"`
+	ReviewReturn *MarshalReviewReturn `json:"review_return,omitempty"`
+	Report       string               `json:"report"` // the same, as plain sentences
 }
 
 // MarshalReviewRequestReport records what happened to an owner-requested review.
@@ -71,6 +74,9 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		attempts, err := st.ManualAttempts(ctx, r.ProjectID(), runID)
 		if err != nil {
 			problems = append(problems, "The review requests could not be read: "+reviewErrorText(err)+".")
+		}
+		if cut := vm.CutOffBuild(t, attempts, r.ProjectRoot()); cut != nil {
+			rep.Interrupted = cut.Label()
 		}
 		for _, a := range attempts {
 			if a.Stage != "review" || a.TaskID != t.PlanTaskID {
@@ -188,6 +194,9 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		} else {
 			b.WriteString(" The task is merged into the run branch and delivery is still pending.")
 		}
+	}
+	if rep.Interrupted != "" {
+		b.WriteString(" The" + strings.TrimPrefix(rep.Interrupted, "the") + ".")
 	}
 	if rep.HandInAttempt == 0 {
 		b.WriteString(" No hand-in is recorded yet.")
