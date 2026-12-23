@@ -21451,8 +21451,8 @@
     },
     {
       "path": "internal/tui/memory_mcp_extreme_test.go",
-      "sha256": "d4a03250cd9294a397a573c058f686e2d72538edea493a8fd0945ba10f3c8e7f",
-      "bytes": 24960
+      "sha256": "28456618faae0ecc08e72b346eb683509c6a532d89f592ba55b5821342df65be",
+      "bytes": 26229
     },
     {
       "path": "internal/tui/memory_mcp_test.go",
@@ -22876,8 +22876,8 @@
     },
     {
       "path": "internal/tui/terminal_web_answer_test.go",
-      "sha256": "02ba8ea588b24889fb264ea769479d5c29b7e41dd0e9817878f4ac09e839fd08",
-      "bytes": 3086
+      "sha256": "1b517a39bf41673bacdb1e82da0f6d9fd778e42a850ea017e64cc417779c4d12",
+      "bytes": 2946
     },
     {
       "path": "internal/tui/testdata/board/arch-governed-split-120x40.golden",
