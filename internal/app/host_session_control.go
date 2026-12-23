@@ -465,7 +465,11 @@ func (d *hostedDriver) pass(o chattransport.Observation) {
 		o.Facts = &facts
 	}
 	if o.Ask != nil {
-		if r := d.rules.rule(o); r.decided {
+		rules := d.rules
+		if b := d.bridged(); b != nil {
+			rules.ownTools = b.ownTools()
+		}
+		if r := rules.rule(o); r.decided {
 			d.answer(o, r)
 			return
 		}
@@ -585,7 +589,11 @@ func (d *hostedDriver) settle(ctx context.Context) error {
 	restart := d.restartLevel
 	d.restartLevel = startedWith{}
 	choices := map[chattransport.Option]string{}
-	for _, c := range d.launch {
+	launch := d.launch
+	if b := d.bridged(); b != nil {
+		launch = b.choices()
+	}
+	for _, c := range launch {
 		choices[c.Option] = c.Value
 	}
 	if d.wanted[chattransport.OptionModel] != "" {

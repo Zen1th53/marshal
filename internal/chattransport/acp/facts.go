@@ -28,6 +28,10 @@ type known struct {
 	facts chattransport.Facts
 	ids   map[chattransport.Option]string // the agent's names of the options it takes
 	owner string                          // the model the owner chose in this process
+
+	// What the agent said about its account; see Options.ReadsAccount.
+	signIn     chattransport.SignInState
+	stateKnown bool // signIn came in the protocol's own words
 }
 
 // note changes what is known. A changed report goes on the stream once the
