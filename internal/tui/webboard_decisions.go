@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
@@ -350,6 +351,25 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 		done.Text = cleanBoard(strings.Join(parts, " · "))
 		return done
 	case "inbox.decide", "inbox.return":
+		if c.ID == "inbox.return" && cur.fromYou() && cur.request.Kind == app.MarshalToolPermissionKind {
+			// The Web host has no terminal inbox. Bind the reason to the
+			// same request as Allow and Deny, independently of terminal focus.
+			var editor inbox.View
+			editor.Update([]boardmodel.InboxItem{boardmodel.NewInboxItem(cur.request)})
+			editor.Begin('r')
+			if !a.Confirmed {
+				return webboard.Result{Status: "done", Confirm: &webboard.Confirm{Label: "Confirm " + c.Label, Prompt: editor.Prompt(), Text: true}}
+			}
+			editor.Input(w.redactedLabel(a.Text))
+			decision, ok := editor.Confirm()
+			if !ok {
+				return refused("Write a reason before you deny this request.")
+			}
+			if err := w.decideBoundInbox(w.workers.context(), decision, &cur.request); err != nil {
+				return refused(err.Error())
+			}
+			return webboard.Result{Status: "done", Text: "Request denied."}
+		}
 		return w.webInboxChoice(d, c, a)
 	case "card.choose":
 		if cur.kind == decisionAsk {

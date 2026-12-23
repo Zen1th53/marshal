@@ -230,7 +230,10 @@ func TestConsoleAttentionToolReason(t *testing.T) {
 		}
 		if click {
 			w.boardHits.set(hits)
-			w.handleBoardMouse(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: button.row + 1, MouseColumn: button.x0 + 1})
+			event := KeyEvent{Type: KeyMouse, MouseRow: button.row + 1, MouseColumn: button.x0 + 1}
+			w.handleTerminalKey(t.Context(), event)
+			event.MouseRelease = true
+			w.handleTerminalKey(t.Context(), event)
 		} else {
 			statusPress(t, w, "r")
 		}
