@@ -3126,13 +3126,13 @@
     },
     {
       "path": "internal/app/host_bridge.go",
-      "sha256": "e8029870f40bae1c31a218331730e4c42007f8bd1dde8f0b07a79d7a72f50b53",
-      "bytes": 20422
+      "sha256": "ad98fc0fe9b3aaad02f7583e052ea54e92a8c143d16e45c993fff21f25d53ac4",
+      "bytes": 20921
     },
     {
       "path": "internal/app/host_bridge_test.go",
-      "sha256": "09d6b7350057c0626e4683e5223377b3e9495338c1a59108b2986f57fdc3be9a",
-      "bytes": 21322
+      "sha256": "2c7f24497aee91b6f554b128860e141370c488a7c7be672d47c4dbbda013fb59",
+      "bytes": 21998
     },
     {
       "path": "internal/app/host_brokers.go",
@@ -9706,8 +9706,8 @@
     },
     {
       "path": "internal/chattransport/acp/hooks_test.go",
-      "sha256": "ac76df0d029196b8b70f54d2440d5280ec5afbf409f60e85ff2b415ad42af48f",
-      "bytes": 17012
+      "sha256": "5f648ff845e51c10f39939607d5250d91a00da9d46546140a800dcfa6635a878",
+      "bytes": 17023
     },
     {
       "path": "internal/chattransport/acp/opencode.go",

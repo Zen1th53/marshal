@@ -33,6 +33,10 @@ type hostBridge struct {
 	// Set it only where that is proved. Without it, a conversation that changes
 	// its connection is told again from Marshal's own record.
 	sharesSessions bool
+	// anyVersion, when set, picks the errors of a start that every version of the
+	// adapter would give, such as a rule of the owner's company. The version is
+	// then not marked as one that fails, and no other one is tried.
+	anyVersion func(error) bool
 }
 
 // bridgedLaunch is a launch for the adapter.
@@ -116,6 +120,9 @@ const (
 )
 
 func overACP(connection string) bool { return strings.HasPrefix(connection, connectionACP) }
+
+// errNotBuilt: the adapter was not started at all.
+var errNotBuilt = errors.New("this launch does not fit the adapter")
 
 // bridgeOpenTime bounds the start of an adapter. Installing it has its own bound.
 const bridgeOpenTime = 60 * time.Second
@@ -325,7 +332,7 @@ func (d *bridgedDriver) openAdapter(ctx context.Context, session string) (line s
 			return "", err
 		}
 		stepped := ""
-		if a.Failed != nil {
+		if own := d.bridge.anyVersion; a.Failed != nil && !errors.Is(err, errNotBuilt) && (own == nil || !own(err)) {
 			stepped = a.Failed()
 		}
 		a.close()
@@ -347,7 +354,7 @@ func (d *bridgedDriver) startAdapter(ctx context.Context, a *ACPAdapter, convert
 	defer cancel()
 	inner, err := converted.Open(d.driverOptions())
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", errNotBuilt, err)
 	}
 	s := chattransport.Session{Binary: a.Binary, Args: slices.Clone(a.Command), Dir: d.session.Dir,
 		Env: append(slices.Clone(converted.Env), a.Env...), SessionID: session}
