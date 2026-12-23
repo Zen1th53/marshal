@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
 )
@@ -32,6 +33,8 @@ func TestSessionOperationsAreRefusedWhenMalformed(t *testing.T) {
 		StopTurn{},
 		AddToTurn{Turn: "t", Message: "m"},
 		AddToTurn{Message: "m", Text: "which turn"},
+		NoteOrder{Text: "said when"},
+		NoteOrder{Said: time.Now(), Text: " "},
 		FindFiles{Limit: -1},
 		PutAttachment{FileName: "a.png", MediaType: "image/png"},
 		PutAttachment{FileName: "../a.png", MediaType: "image/png", Data: []byte("x")},

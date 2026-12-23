@@ -64,13 +64,14 @@ func NoStrongModelReason(cause error) string {
 
 // UncheckedModelReason is what the owner reads when only the check of the model
 // he chose is missing, "" for any other cause. The command comes first: a screen
-// may show only the beginning.
+// may show only the beginning. It has no colon: a window that gets it from the
+// host as text shows only what follows the last one.
 func UncheckedModelReason(cause error) string {
 	var refusal *roleModelError
 	if !errors.As(cause, &refusal) || refusal.check == "" {
 		return ""
 	}
-	return RedactApprovalText("Run " + refusal.check + ", then try again: " + refusal.detail + ".")
+	return RedactApprovalText("Run " + refusal.check + ", then try again. This model is not checked yet.")
 }
 
 func modelChoicePause(pause *marshal.Pause, cause error) bool {

@@ -815,7 +815,7 @@ func (c *consoleThread) notice() consoleThreadNotice {
 	newest := true
 	for i := len(entries) - 1; i >= 0 && entries[i].Role != chat.You; i-- {
 		e := entries[i]
-		if e.Role != chat.Note && e.Role != chat.Error {
+		if e.Role != chat.Note && e.Role != chat.Error || e.Kept {
 			continue
 		}
 		if newest && !(e.Role == chat.Note && w.chatResultOver(e.Text)) {
