@@ -42,7 +42,7 @@ jobs:
     name: Build, vet & pack
     # Ubuntu 24.04 hosted runners restrict the user namespaces required by bwrap.
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -109,6 +109,16 @@ jobs:
           go build ./...
           go vet ./...
           go build -tags governed ./...
+          go vet -tags governed ./...
+
+      # A macOS machine is not always there; this at least proves that the
+      # program and its tests compile for one.
+      - name: Vet for macOS
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+        run: |
+          go vet ./...
           go vet -tags governed ./...
 
       # The release gate runs the same scanner; running it here finds a
