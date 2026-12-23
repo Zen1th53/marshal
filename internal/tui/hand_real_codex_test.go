@@ -60,9 +60,8 @@ func clickWindow(t *testing.T, w *Workspace, text string) {
 }
 
 // The records have the shape that Codex gives them over its adapter: the command
-// only as the detail of the call, no words for a failure, and no words for a turn
-// that the owner stopped.
-func TestCommandItsOutputAndTheStopAreShown(t *testing.T) {
+// only as the detail of the call, and no words for a failure.
+func TestCommandItsOutputIsShown(t *testing.T) {
 	w, opened := ownChatWindow(t)
 	if _, err := w.openProviderCommand(t.Context(), "claude", []string{"--", "run it"}); err != nil {
 		t.Fatal(err)
@@ -94,13 +93,38 @@ func TestCommandItsOutputAndTheStopAreShown(t *testing.T) {
 	if shown := windowText(w); strings.Contains(shown, "synthetic line 1.") {
 		t.Errorf("the second click does not close it:\n%s", shown)
 	}
+}
 
-	w.handleHandKey(t.Context(), KeyEvent{Type: KeyEsc})
-	chatWaitFor(t, "the stop", func() bool { return strings.Contains(windowText(w), "Stopped by you.") })
-	fake.events <- chattransport.Event{Kind: chattransport.EventResult, IsError: true, Text: "interrupted"}
-	chatWaitFor(t, "the end of the turn", func() bool { return !strings.Contains(windowText(w), "Esc stops the answer") })
-	if shown := windowText(w); strings.Count(shown, "Stopped") != 1 || strings.Contains(shown, "error:") {
-		t.Errorf("after the stop:\n%s", shown)
+// A turn that ended in the middle has two records: its end, and a result without
+// words. One line says why, and none calls it an error.
+func TestStoppedAnswerSaysSo(t *testing.T) {
+	warning := control.JournalRecord{Kind: "error", JournalNote: control.JournalNote{Note: "warning", Detail: "You refused this."}}
+	for name, c := range map[string]struct {
+		by     string
+		before []control.JournalRecord
+		want   string
+	}{
+		"the owner":      {"owner", nil, "Stopped by you."},
+		"the provider":   {"", nil, "This answer ended before it was complete."},
+		"a refused step": {"", []control.JournalRecord{warning}, "You refused this."},
+	} {
+		s, _ := clickSession(t)
+		records := append([]control.JournalRecord{{Turn: "t", State: "queued", Text: "run it"}, {Turn: "t", State: "running"}, {Turn: "t", Kind: "text", Text: "I run it."}}, c.before...)
+		for _, r := range append(records, control.JournalRecord{Turn: "t", State: "interrupted", CutBy: c.by, Text: "run it"}, control.JournalRecord{Turn: "t", Kind: "result", Failed: true}) {
+			s.recordLocked(r)
+		}
+		var told []string
+		for _, e := range s.view.Entries()[2:] {
+			told = append(told, string(e.Role)+" "+e.Text)
+		}
+		if !slices.Equal(told, []string{"note " + c.want}) || s.view.Thinking() {
+			t.Errorf("%s: the owner reads %q", name, told)
+		}
+	}
+	s, _ := clickSession(t)
+	s.recordLocked(control.JournalRecord{Turn: "t", Kind: "result", Failed: true})
+	if e := s.view.Entries(); len(e) != 1 || strings.TrimSpace(e[0].Text) == "" {
+		t.Errorf("a failure without words: %+v", e)
 	}
 }
 

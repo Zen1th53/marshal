@@ -28,9 +28,7 @@ func TestReopenedConversationTellsNoModelChange(t *testing.T) {
 			h = serveTestHost(t, root)
 			c = b.chat(h, HostLaunch{ID: "own"})
 			c.over("ACP 2.17.0")
-			if model := c.State().Facts.Model.Current; model != "gpt-5.5" {
-				t.Fatalf("the reopened conversation has the model %q", model)
-			}
+			c.until("the chosen model", func() bool { return c.State().Facts.Model.Current == "gpt-5.5" })
 			h.end()
 
 			own := newOwnCodex(t, b)
