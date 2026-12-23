@@ -116,3 +116,24 @@ func TestConsoleBindsContinueToWhatItShows(t *testing.T) {
 		t.Fatalf("bound to %q, the card is %q (%v)", w.boardUI.shownContinue.pause, z.enter.binding, ok)
 	}
 }
+
+// Beside a chat that has the keys, Ctrl+K, Continue acts on the card in view too,
+// and the keys on that card do nothing until the Board has them.
+func TestBoardBindsContinueWhileTheChatHasTheKeys(t *testing.T) {
+	w := pausedWorkspace(t, "codex", marshal.Pause{Reason: "codex stopped answering.", Code: marshal.CodeInfraRetry, Action: marshal.PauseRetryTask, TaskID: "T03"})
+	w.homeBoard = true
+	w.endOpening()
+	w.attachNativeChat(newFakeChatTransport(), t.TempDir(), nil, nil, nil, nil, "", false)
+	t.Cleanup(w.stopNativeChat)
+	for _, chat := range []bool{false, true} {
+		w.focusNativeChat(chat)
+		w.frameLinesFull(140, 40)
+		z, ok := w.v2PauseNow(time.Now())
+		if !ok || w.mountedConsole() != nil || w.boardUI.shownContinue.pause != z.enter.binding {
+			t.Fatalf("chat has the keys %v: bound to %q, the card is %q (%v)", chat, w.boardUI.shownContinue.pause, z.enter.binding, ok)
+		}
+		if keys := w.boardUI.homePauseRev != ""; keys == chat {
+			t.Fatalf("chat has the keys %v: the card's keys are bound: %v", chat, keys)
+		}
+	}
+}

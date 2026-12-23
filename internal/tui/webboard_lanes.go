@@ -119,12 +119,20 @@ func (w *Workspace) webLaneCommand(i store.WebIntent, _ webboard.SettingPayload,
 		return refusedErr(checkErr)
 	}
 	original := run
+	bound := slices.IndexFunc(latest.Tasks, func(task marshal.Task) bool { return task.PlanTaskID == a.TaskID })
 	if err = w.store.StartWebRequest(ctx, i, i.AttemptID); err != nil {
 		return refused("The worker action journal could not be recorded.")
 	}
-	// The start time of the process is checked right before the signal, and this
-	// waits until the worker and all it started are gone.
-	err = w.workerTransport().EndTaskProcess(a.ID, a.Supervisor)
+	// The fresh attempt is allowed before the worker ends: the run decides at
+	// once what follows its end.
+	undo, err := service.AllowOwnerRestart(authority.localControl.Context(ctx), i.RunID, a.TaskID, app.TaskCommandDigest(latest.Tasks[bound]))
+	if err == nil {
+		// The start time of the process is checked right before the signal, and
+		// this waits until the worker and all it started are gone.
+		if err = w.workerTransport().EndTaskProcess(a.ID, a.Supervisor); err != nil {
+			err = errors.Join(err, undo())
+		}
+	}
 	if err == nil {
 		alive, err = processgroup.RunningReference(a.Supervisor)
 		if alive {
@@ -149,6 +157,10 @@ func (w *Workspace) webLaneCommand(i store.WebIntent, _ webboard.SettingPayload,
 						settling = true
 					}
 				}
+			}
+			if err == nil && settling && run.Pause != nil && original.Pause == nil {
+				// The run asks the owner first; its card says what for.
+				err = errors.New(run.Pause.DisplayReason())
 			}
 			if err != nil || !settling {
 				break

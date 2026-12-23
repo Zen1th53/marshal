@@ -121,6 +121,7 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		it.Urgent = d.kind == decisionInbox && (d.request.Kind == "credential" || d.request.Kind == "credential-bound")
 		if d.kind == decisionDelivery {
 			it.Call = d.request.SourceOccurrence
+			it.Tree = d.request.RunID // the run: its merged tasks have the changes
 		}
 		if task, ok := attentionTask(d.request, in.panel.RunID, in.run); ok {
 			it.Tree = task.ResultCommit

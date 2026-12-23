@@ -160,7 +160,7 @@ func stopPausedWork(t *testing.T, w *Workspace) {
 		t.Fatalf("first Ctrl+X: %q", dvOutput(w))
 	}
 	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyCtrlX, At: at.Add(confirmPause)})
-	if w.stopAsk.Load() || !strings.Contains(dvOutput(w), stopWorkAnswer) {
+	if w.stopAsk.Load() || !strings.Contains(dvOutput(w), nothingRunsAnswer) {
 		t.Fatalf("second Ctrl+X: %q", dvOutput(w))
 	}
 }

@@ -19,7 +19,7 @@ const stopWorkAnswer = "Stop requested. Worktrees, branches and hand-ins are kep
 func TestMarshalStopTakesATaskOrAChatOrder(t *testing.T) {
 	w, _ := receiptTestWorkspace(t, "stop-both-forms")
 	enableManualPlanningForTest(t, w)
-	if out, err := w.ExecuteCommand(t.Context(), "/marshal stop order-5"); err != nil || !strings.Contains(out, stopWorkAnswer) {
+	if out, err := w.ExecuteCommand(t.Context(), "/marshal stop order-5"); err != nil || !strings.Contains(out, nothingRunsAnswer) {
 		t.Fatalf("/marshal stop order-5 = %q, %v", out, err)
 	}
 	if out, err := w.ExecuteCommand(t.Context(), "/marshal stop #7"); out != "" || err == nil || !strings.Contains(err.Error(), "chat order #7 is no longer active") {
@@ -31,7 +31,7 @@ func TestMarshalStopTakesATaskOrAChatOrder(t *testing.T) {
 		"/marshal stop 99999999999999999999999",
 	} {
 		out, err := w.ExecuteCommand(t.Context(), line)
-		if err == nil || !strings.Contains(err.Error(), stopUsage) || strings.Contains(out, stopWorkAnswer) {
+		if err == nil || !strings.Contains(err.Error(), stopUsage) || strings.Contains(out, nothingRunsAnswer) {
 			t.Fatalf("%s = %q, %v; want the one-line usage", line, out, err)
 		}
 	}

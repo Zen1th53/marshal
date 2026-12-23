@@ -374,12 +374,8 @@ func scrollablePause(kind string) bool {
 	return kind == pauseFinalCheck || kind == pauseLaneAdmission || kind == pausePlanCheckFix
 }
 
-func keyLine(k vm.Key, note string) string {
-	s := k.Key + "  " + k.Label
-	if note != "" {
-		s += "  (" + note + ")"
-	}
-	return s
+func keyLine(k vm.Key) string {
+	return k.Key + "  " + k.Label
 }
 
 // decisionPaneLinesFor formats the decision card, including its review state
@@ -416,7 +412,7 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	}
 	if len(d.Choices) > 0 && d.Choices[0].ID == settingRaiseChoice {
 		for _, k := range d.Actions {
-			out = append(out, keyLine(k, ""))
+			out = append(out, keyLine(k))
 		}
 		return out
 	}
@@ -427,19 +423,13 @@ func decisionPaneLinesFor(d vm.Decision, confirming bool, review archReviewState
 	}
 	approveAndResume := d.Kind == decisionPlan && d.Resume
 	for _, k := range d.Actions {
-		note := typed[k.Key].ID
-		if d.Kind == decisionAsk || d.Kind == decisionOldWorkers || d.Kind == decisionWorkerLimit || approveAndResume {
-			note = ""
-		} else if c := typed[k.Key]; c.Value != "" {
-			note += " " + c.Value
-		}
-		out = append(out, keyLine(k, note))
+		out = append(out, keyLine(k))
 		if k.Key == "⏎" || k.Key == "⏎/y" {
 			enter = k.Label
 		}
 	}
 	if c, ok := typed["r"]; ok && !slices.ContainsFunc(d.Actions, func(k vm.Key) bool { return k.Key == "r" }) {
-		out = append(out, keyLine(vm.Key{Key: "r", Label: c.Label}, c.ID))
+		out = append(out, keyLine(vm.Key{Key: "r", Label: c.Label}))
 	}
 	if d.Kind == decisionArchitecture {
 		switch {
@@ -507,7 +497,7 @@ func pausedPaneLines(p vm.Paused, rev string, stopArmed bool) []string {
 		if k.Key == "x" {
 			label += " (asks again; work and branches are kept)"
 		}
-		out = append(out, keyLine(vm.Key{Key: k.Key, Label: label}, ""))
+		out = append(out, keyLine(vm.Key{Key: k.Key, Label: label}))
 	}
 	if stopArmed {
 		out = append(out, "", "Press Enter in a moment to confirm Stop. Any other key cancels.")

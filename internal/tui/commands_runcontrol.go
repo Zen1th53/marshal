@@ -255,6 +255,7 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 
 	paused := w.runPausedNow(ctx, m, runID)
 	stopped := false // something was running and this call stopped it
+	step := w.marshalStepRunning()
 	a, runs, readErr := h.sessionRuns(ctx)
 	var failures error
 	// Fence new work before interrupting workers. Record only the runs that
@@ -352,9 +353,9 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	// Listed before anything below ends one, so the answer counts them.
 	workers := w.liveWorkers()
 	if w.executionClient == nil {
-		w.marshalStopFor(marshalStopByOwner)
+		stopped = w.marshalStopFor(marshalStopByOwner) != marshalNothingToStop || stopped
 	}
-	w.cancelGovernedDispatches()
+	stopped = w.cancelGovernedDispatches() || stopped
 	failures = errors.Join(failures, w.stopWorkers(ctx, workers))
 	if failures != nil {
 		return "", failures
@@ -364,6 +365,9 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	}
 	if paused && !stopped && !w.stopsWorkers() {
 		return "The run is already paused, but a worker still runs in the Marshal that hosts this project. Stop it there.", nil
+	}
+	if !stopped && !step && !hostRunning && len(workers) == 0 && w.stopsWorkers() {
+		return nothingRunsAnswer, nil
 	}
 	answer := "Stop requested. Worktrees, branches and hand-ins are kept."
 	if len(checks) != 0 {
@@ -444,6 +448,9 @@ func (w *Workspace) stopWorkers(ctx context.Context, workers []liveWorker) error
 // alreadyPausedAnswer is Stop and Pause on a run that is paused with nothing
 // left to stop: it must not read as if this command had stopped something.
 const alreadyPausedAnswer = "The run is already paused. Nothing was running; worktrees, branches and hand-ins are kept."
+
+// nothingRunsAnswer is Stop and Pause when there was nothing to stop.
+const nothingRunsAnswer = "Nothing is running. Worktrees, branches and hand-ins are kept."
 
 // runPausedNow reports whether the run waits paused with no step of it
 // running, as Stop finds it before it does anything.

@@ -314,3 +314,17 @@ func TestQueuedTaskNamesGlobalCapAndEarlierReview(t *testing.T) {
 		t.Fatalf("serial task's review blocker = %+v", row.Waiting)
 	}
 }
+
+// A run that the owner stopped and then closed asks for nothing any more.
+func TestClosedRunWaitsForNothing(t *testing.T) {
+	stopped := waitInput(marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{waitTask("T01", marshal.Dispatched)}}, nil, nil, nil)
+	stopped.v.board.Run.UserPaused = true
+	if w := runWaiting(stopped); w == nil || !strings.Contains(w.Label, "You stopped the run") {
+		t.Fatalf("a stopped run waits for its owner: %+v", w)
+	}
+	closed := waitInput(marshal.Run{State: marshal.Closed, Tasks: []marshal.Task{waitTask("T01", marshal.Cancelled)}}, nil, nil, nil)
+	closed.v.board.Run.UserPaused = true
+	if w := runWaiting(closed); w != nil {
+		t.Fatalf("a closed run waits: %+v", w)
+	}
+}
