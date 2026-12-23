@@ -8,6 +8,9 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
+	"github.com/Zen1th53/marshal/internal/bugreport"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -174,5 +177,28 @@ func TestConsoleCardCountsAgree(t *testing.T) {
 	f := webboard.FromBoard(w.webBoardFrame())
 	if a := f.Console.Attention; a == nil || a.Remaining == nil || *a.Remaining != 1 || !slices.Equal(f.Inbox.Beside, []string{"The note is done"}) {
 		t.Fatalf("page %+v, %+v", a, f.Inbox)
+	}
+}
+
+// The line that it is the owner's turn in Manual hides no waiting card.
+func TestConsoleCardStaysBesideYourTurn(t *testing.T) {
+	w := consoleSnapshotWorkspace(t)
+	defer w.Close()
+	defer v2Cards.Delete(w)
+	w.manualModeSeen.Store(true)
+	w.crashAsk.records = []bugreport.FailureRecord{{ID: "failure"}}
+	step := flowIn{now: flowNow, goalGiven: true, goalText: "build a report"}
+	w.applyManualFlow(&step)
+	turn := flowWith(flowRun(marshal.Dispatching, 1, 0, 0), nil, nil)
+	turn.manual, turn.manualTurn = true, &manualTurn{step: "build", task: "T01"}
+	for name, in := range map[string]flowIn{"no run": step, "run": turn} {
+		if len(ownerAsks(in)) == 0 {
+			t.Fatalf("%s: no turn of the owner", name)
+		}
+		b := vm.Board{Now: in.now, Top: flowTop(in), Inbox: flowInbox(in)}
+		w.collectV2CardsFrom(&b, in)
+		if b.Decision == nil || b.Decision.Kind != decisionCrash {
+			t.Errorf("%s: the card is hidden: %+v, line %q", name, b.Decision, b.NowLine.FromYou)
+		}
 	}
 }
