@@ -734,8 +734,14 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 	// when no work was stopped here and the open run needs recovery.
 	if runID != "" && run.State != marshal.Closed && run.State != marshal.Drafting {
 		p := w.marshalPanel()
-		if run.State == marshal.AwaitingUser || run.Operation != nil || run.CommandFence != "" || p != nil && p.RunID == runID && p.Stopped {
+		if run.State == marshal.AwaitingUser || run.Operation != nil || run.CommandFence != "" || p != nil && p.RunID == runID && p.Stopped ||
+			// Marshal ended while the run was carried out, and nothing took it
+			// on since.
+			recoveredRunContinues(run) && !w.marshalDriving(runID) && !w.marshalStepRunning() && (service == nil || service.ActiveExecution(runID) == "") {
 			return w.marshalResume(ctx)
+		}
+		if run.State == marshal.Verifying && !w.marshalStepRunning() && !app.OwnerDeliveryRequired(run) {
+			return "Nothing to continue: the work is finished and merged into the run. Type /marshal close to move it to your branch.", nil
 		}
 	}
 	return "There is no work stopped here to continue.", nil

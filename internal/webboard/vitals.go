@@ -19,10 +19,21 @@ type Vitals struct {
 	MemPct  int `json:"memPct"`
 	DiskPct int `json:"diskPct"`
 	TempC   int `json:"tempC"`
+	// Bytes that change without a change of the percentages make no event of
+	// their own: see publishVitals.
+	Memory *Space `json:"memory,omitempty"`
+	Disk   *Space `json:"disk,omitempty"`
 }
 
 func vitalsOf(s System) Vitals {
-	return Vitals{CPUPct: s.CPUPct, MemPct: s.MemPct, DiskPct: s.DiskPct, TempC: s.TempC}
+	return Vitals{CPUPct: s.CPUPct, MemPct: s.MemPct, DiskPct: s.DiskPct, TempC: s.TempC, Memory: s.Memory, Disk: s.Disk}
+}
+
+// shows reports that the figures a person reads differ: the percentages, the
+// temperature, or whether a size is known at all.
+func (v Vitals) shows(other Vitals) bool {
+	return v.CPUPct != other.CPUPct || v.MemPct != other.MemPct || v.DiskPct != other.DiskPct || v.TempC != other.TempC ||
+		(v.Memory == nil) != (other.Memory == nil) || (v.Disk == nil) != (other.Disk == nil)
 }
 
 // noteVitals keeps the gauges of the last frame built. Requires frameMu.
@@ -40,7 +51,7 @@ func (s *Server) publishVitals(at *time.Time) bool {
 	}
 	s.frameMu.Lock()
 	defer s.frameMu.Unlock()
-	if !s.vitalsKnown || (s.vitalsBody != nil && s.vitals == s.vitalsSent) {
+	if !s.vitalsKnown || (s.vitalsBody != nil && !s.vitals.shows(s.vitalsSent)) {
 		return false
 	}
 	body, err := json.Marshal(s.vitals)

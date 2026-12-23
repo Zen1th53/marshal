@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 type permissionRules struct {
@@ -62,4 +64,18 @@ func (p permissionRules) args() []string {
 	p.Deny = uniqueRules(p.Deny)
 	raw, _ := json.Marshal(sessionSettings{Permissions: p})
 	return []string{"--settings", string(raw)}
+}
+
+// AgyRootDenyArgs are the launch options that deny Antigravity commands as root.
+// They carry the owner's own rules over, so that a --settings value cannot drop
+// them. An unreadable file has no rules to carry.
+func AgyRootDenyArgs() []string {
+	rules := permissionRules{Deny: marshal.AgyRootDenyRules()}
+	if path, err := marshal.AgySettingsPath(); err == nil {
+		if own, err := readPermissionRules(path); err == nil {
+			rules.Allow, rules.Ask = own.Allow, own.Ask
+			rules.Deny = append(rules.Deny, own.Deny...)
+		}
+	}
+	return rules.args()
 }

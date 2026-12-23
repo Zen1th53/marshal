@@ -6,6 +6,8 @@
 // send(text, button, shown) uses the shared composer command path. Return true
 // only on acceptance, false on refusal, void for an open preview. decide and
 // runPausedCard use the Board signatures. mode opens the settings preview.
+// draft(key, text) keeps an unsent note of the goal named by key; without text it
+// returns the kept one, or "".
 // Omit callbacks owned by the surrounding attention card to avoid duplicates.
 import "./console-marks.js";
 
@@ -139,6 +141,8 @@ export function mountConsoleAuto(root, controller = {}) {
     parent.append(button);
     return button;
   }
+  const keep = () => controller.draft?.(identity, input.value);
+  input.oninput = keep;
   input.onkeydown = event => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing || event.defaultPrevented) return;
     event.preventDefault();
@@ -174,7 +178,7 @@ export function mountConsoleAuto(root, controller = {}) {
     const focused = contains(focus);
     const focusedSend = focus === send;
     if (key !== identity) {
-      input.value = "";
+      input.value = controller.draft?.(key) || "";
       reasons.clear();
       identity = key;
       editor = {};
@@ -218,9 +222,14 @@ export function mountConsoleAuto(root, controller = {}) {
     // describes the old decision. The card already shows the next request.
     const replaced = attention === "inbox" && plan.stages?.some(s => s.state === "done" &&
       ((s.name === "reqs" && d?.kind === "requirements") || (s.name === "arch" && d?.kind === "architecture")));
+    // While Marshal plans no worker runs, so what it does itself is the news, such as
+    // a refused plan. Its time is left out: this line is read out when it changes.
+    const planning = run === "planning" && !f.tasks?.length;
+    const marshal = (n.marshal || "").replace(/ · (?:\d+[dhms] ?)+(?= · |$)/, "");
+    const doing = marshal && marshal[0].toUpperCase() + marshal.slice(1);
     const line = replaced ? "" : decision && d.kind === "architecture" ? "Waiting for you to approve the architecture." :
       (settled || answering ? n.work : paused ? p.cause : attention ? n.fromYou : idle ? "" : f.waiting?.label) ||
-      n.work || n.marshal || "";
+      (planning ? doing || n.work : n.work || doing);
     if (now.textContent !== line) now.textContent = line;
     log.replaceChildren(...events.map(text => element("li", "", text)));
     log.hidden = !events.length;
@@ -308,7 +317,10 @@ export function mountConsoleAuto(root, controller = {}) {
       send = action(note, "Send", async button => {
         const draft = input.value;
         const ok = await controller.send(draft, button, f);
-        if (ok === true && draftOwner === editor && input.value === draft) input.value = "";
+        if (ok === true && draftOwner === editor && input.value === draft) {
+          input.value = "";
+          keep();
+        }
         return ok;
       });
       send.setAttribute("aria-label", "Send");

@@ -151,6 +151,15 @@ func (w *Workspace) webRunDetails(ctx context.Context) webboard.RunDetails {
 	return d
 }
 
+// webReviewReasons is what a review found, with the independent one's words.
+func (w *Workspace) webReviewReasons(r marshal.Review) []string {
+	reasons := w.webSecrets(r.Reasons)
+	if ind := r.Independent; ind != nil {
+		reasons = append(reasons, "Independent review ("+string(ind.Verdict)+"): "+w.webSecret(strings.Join(ind.Reasons, "; ")))
+	}
+	return reasons
+}
+
 func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalService, runID string, run marshal.Run, prefix string) []webboard.TaskEvidence {
 	tasks := make([]webboard.TaskEvidence, 0, len(run.Tasks))
 	// Counting the lines of many results must not hold the page; the next read
@@ -193,11 +202,16 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 				e.DiffSubject = prefix + t.PlanTaskID + "@" + h.ResultCommit
 			}
 			if r, err := service.Store.GetMarshalReview(ctx, runID, t.PlanTaskID, attempt); err == nil {
-				e.Verdict, e.Reviewer, e.Reasons = string(r.Value.Verdict), r.Value.Reviewer, w.webSecrets(r.Value.Reasons)
-				if ind := r.Value.Independent; ind != nil {
-					e.Reasons = append(e.Reasons, "Independent review ("+string(ind.Verdict)+"): "+w.webSecret(strings.Join(ind.Reasons, "; ")))
+				e.Verdict, e.Reviewer, e.Reasons = string(r.Value.Verdict), r.Value.Reviewer, w.webReviewReasons(r.Value)
+			}
+			for n := attempt - 1; n > t.EvidenceAttemptBase; n-- {
+				if r, err := service.Store.GetMarshalReview(ctx, runID, t.PlanTaskID, n); err == nil {
+					e.Earlier = append(e.Earlier, webboard.EarlierReview{Attempt: n, Verdict: string(r.Value.Verdict), Reviewer: r.Value.Reviewer, Reasons: w.webReviewReasons(r.Value)})
 				}
 			}
+		}
+		if t.State != marshal.Merged {
+			e.Returned = w.webSecret(service.TaskReturnReason(ctx, runID, t))
 		}
 		if t.MergeCheckSkipped {
 			text := "Merge check not run"
