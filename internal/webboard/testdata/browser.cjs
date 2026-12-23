@@ -592,3 +592,38 @@ test('the round handle of the thinking bar follows the hand and rests on a level
   assert.equal(now.level, 'high');
   assert.ok(now.clear, 'the name lies under the handle');
 });
+
+// The owner chooses in Settings how the sections stand. The rail holds them in
+// sight, its M opens the rest, and the choice is there after a reload.
+test('the sections stand as a menu or as a rail of icons, and the page remembers which', async () => {
+  const opened = () => [...document.querySelectorAll('#console-nav button')].filter(b => b.checkVisibility({visibilityProperty: true})).map(b => b.dataset.section || b.dataset.tool || b.textContent);
+  await size(1280, 800);
+  await open('#console');
+  await ready();
+  await until('the menu', () => document.getElementById('console-nav').dataset.mode === 'sheet');
+  try {
+    await run(() => localStorage.setItem('marshal-board-sections', 'icons'));
+    await open('#console');
+    await ready();
+    await until('the rail', () => document.getElementById('console-nav').dataset.mode === 'rail');
+    const rail = await run(opened);
+    assert.ok(['chat', 'tasks', 'architecture', 'team', 'settings', 'report'].every(id => rail.includes(id)), rail.join());
+    const before = await run(() => document.querySelector('[data-section="tasks"]').getBoundingClientRect().toJSON());
+    assert.ok(before.x >= 0 && before.right <= 60 && before.width >= 32);
+    await run(() => document.querySelector('.cn-opener').click());
+    await pause(250);
+    assert.equal(await run(() => document.querySelector('.cn-opener').getAttribute('aria-expanded')), 'true');
+    assert.deepEqual(await run(() => document.querySelector('[data-section="tasks"]').getBoundingClientRect().toJSON()), before, 'the rail stands still');
+    const menu = await run(() => { const b = document.getElementById('console-menu').getBoundingClientRect(); return [b.x, b.y, b.right, b.bottom]; });
+    assert.ok(menu[0] >= 60 && menu[1] >= 0 && menu[2] <= 1280 && menu[3] <= 800, menu.join());
+    for (const type of ['keyDown', 'keyUp']) await command('Input.dispatchKeyEvent', {type, key: 'Escape', code: 'Escape', windowsVirtualKeyCode: 27});
+    assert.equal(await run(() => document.querySelector('.cn-opener').getAttribute('aria-expanded')), 'false');
+    // A phone has no room for it.
+    await size(390, 800);
+    await until('the menu on a phone', () => document.getElementById('console-nav').dataset.mode === 'sheet');
+    await size(1280, 800);
+    await until('the rail again', () => document.getElementById('console-nav').dataset.mode === 'rail');
+  } finally {
+    await run(() => localStorage.removeItem('marshal-board-sections'));
+  }
+});

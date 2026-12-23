@@ -1,7 +1,6 @@
 /* The sections of the Console. Colours, radius and curves are the shell's. */
 #console-shell { --sections-w:0px; }
-#console-shell[data-sections="open"] { --sections-w:212px; }
-#console-shell[data-sections="folded"] { --sections-w:60px; }
+#console-shell[data-sections="rail"] { --sections-w:60px; }
 #console-shell[data-sections] { padding-left:var(--sections-w); }
 /* The rail holds what this row held, and the mark of the row. */
 #console-shell[data-sections] #console-views, #console-shell[data-sections] #console-advanced:not([hidden]),
@@ -19,14 +18,10 @@
   display:flex; flex-direction:column; border-right:1px solid var(--line);
   background:linear-gradient(color-mix(in oklab,var(--panel) 72%,var(--bg)),var(--bg) 60%);
 }
-#console-nav .cn-head { flex:none; display:flex; align-items:center; gap:10px; height:56px; padding:0 8px 0 20px; }
 #console-nav .cn-logo {
   flex:none; width:16px; height:13px; background:var(--text);
   clip-path:polygon(0 100%,0 0,12% 0,50% 49%,88% 0,100% 0,100% 100%,86% 100%,86% 27%,50% 74%,14% 27%,14% 100%);
 }
-#console-nav .cn-project { flex:1; min-width:0; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; color:var(--text); font-weight:600; letter-spacing:-.01em; }
-#console-shell #console-nav .cn-fold { flex:none; display:grid; place-items:center; width:32px; height:32px; min-height:0; border-radius:var(--radius); opacity:.55; }
-#console-shell #console-nav .cn-fold:is(:hover,:focus-visible) { opacity:1; background:color-mix(in oklab,var(--text) 7%,transparent); }
 
 #console-nav .cn-list { position:relative; flex:1; min-height:0; display:flex; flex-direction:column; padding:4px 10px 10px; overflow:hidden auto; scrollbar-width:none; }
 #console-nav .cn-list > .cn-item { flex:none; }
@@ -50,19 +45,28 @@
 #console-nav .cn-glow { border-radius:var(--radius); background:color-mix(in oklab,var(--accent) 11%,transparent); }
 #console-nav .cn-bar { width:2px; border-radius:2px; background:var(--accent); transform-origin:top; }
 
-/* Folded: the icons alone. A name shows as the button's hint. */
-#console-nav[data-mode="folded"] :is(.cn-project,.cn-name,.cn-label) { display:none; }
-#console-nav[data-mode="folded"] .cn-head { flex-direction:column; justify-content:center; gap:0; height:auto; padding:22px 0 8px; }
-#console-nav[data-mode="folded"] .cn-fold { transform:rotate(180deg); margin-top:12px; }
-#console-nav[data-mode="folded"] .cn-group { padding-top:10px; margin-top:10px; border-top:1px solid var(--line); }
-#console-nav[data-mode="folded"] .cn-end { margin-top:auto; border:0; }
-#console-nav[data-mode="folded"] .cn-note { position:absolute; top:3px; right:0; padding:0 3px; border-radius:4px; background:var(--bg); font-size:10px; }
-#console-nav[data-mode="folded"] .cn-note.cn-point { top:7px; right:7px; padding:0; }
+/* The rail: the icons alone. A name shows as the button's hint. The M above
+   them opens what the page itself offers. */
+#console-nav[data-mode="rail"] .cn-list :is(.cn-name,.cn-label), #console-nav[data-mode="rail"] :is(.cn-shade,.cn-opener .cn-dot) { display:none; }
+#console-nav[data-mode="rail"] .cn-list { padding-top:52px; }
+#console-shell #console-nav[data-mode="rail"] .cn-opener {
+  position:absolute; z-index:24; left:0; top:0; width:59px; height:48px; display:grid; place-items:center;
+}
+#console-nav[data-mode="rail"] #console-menu:not([hidden]) {
+  position:absolute; z-index:23; left:calc(100% + 8px); top:8px; width:min(420px,calc(100vw - 84px)); max-height:calc(100dvh - 76px); box-sizing:border-box; overflow:auto;
+  margin:0; padding:10px; border:1px solid var(--line); border-radius:var(--radius); background:var(--panel-2); box-shadow:var(--float);
+  visibility:hidden; opacity:0; transform:translateY(-4px) scale(.975); transform-origin:left top;
+}
+#console-nav[data-mode="rail"][data-open="true"] #console-menu:not([hidden]) { visibility:visible; opacity:1; transform:none; }
+#console-shell #console-nav[data-mode="rail"] #console-menu > .cn-act { order:-2; }
+#console-nav[data-mode="rail"] .cn-group { padding-top:10px; margin-top:10px; border-top:1px solid var(--line); }
+#console-nav[data-mode="rail"] .cn-end { margin-top:auto; border:0; }
+#console-nav[data-mode="rail"] .cn-note { position:absolute; top:3px; right:0; padding:0 3px; border-radius:4px; background:var(--bg); font-size:10px; }
+#console-nav[data-mode="rail"] .cn-note.cn-point { top:7px; right:7px; padding:0; }
 /* A count that is only information would crowd the icon. */
-#console-nav[data-mode="folded"] .cn-note:not(.cn-needs,.cn-warn) { display:none; }
+#console-nav[data-mode="rail"] .cn-note:not(.cn-needs,.cn-warn) { display:none; }
 
 /* The sheet: one button that says where you are, and all sections above it. */
-#console-nav:not([data-mode="sheet"]) :is(.cn-opener,.cn-shade) { display:none; }
 #console-shell[data-sections="sheet"] .console-status-row { padding-left:42px; }
 #console-shell #console-nav[data-mode="sheet"] .cn-opener {
   position:absolute; z-index:24; left:0; bottom:0; box-sizing:border-box; width:42px; height:45px; padding:0;
@@ -78,7 +82,6 @@
   visibility:hidden; opacity:0; transform:translateY(4px) scale(.975); transform-origin:left bottom;
 }
 #console-nav[data-mode="sheet"][data-open="true"] .cn-body { visibility:visible; opacity:1; transform:none; }
-#console-nav[data-mode="sheet"] .cn-head { display:none; }
 #console-nav[data-mode="sheet"] .cn-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 6px; padding:0; overflow:visible; }
 #console-nav[data-mode="sheet"] .cn-list > .cn-item, #console-nav[data-mode="sheet"] .cn-end { grid-column:1 / -1; }
 #console-nav[data-mode="sheet"] .cn-end { flex-direction:row; margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
@@ -95,7 +98,7 @@
 }
 
 /* What the page itself offers, last in the sheet. */
-#console-menu[hidden], #console-nav:not([data-mode="sheet"]) #console-menu { display:none; }
+#console-menu[hidden] { display:none; }
 #console-nav #console-menu { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 6px; margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
 #console-nav #notice-options:not([hidden]) { display:grid; grid-template-columns:subgrid; grid-column:1 / -1; }
 #console-nav :is(#console-project,#console-menu .command-confirm) { grid-column:1 / -1; }
@@ -134,6 +137,8 @@
   #console-nav .cn-item:active .cn-icon svg { transform:scale(.86); }
   #console-nav[data-mode="sheet"] .cn-body { transition:opacity 80ms ease-out,visibility 0s 80ms; }
   #console-nav[data-mode="sheet"][data-open="true"] .cn-body { transition:opacity 120ms ease-out,transform 180ms var(--motion-ease); }
+  #console-nav[data-mode="rail"] #console-menu:not([hidden]) { transition:opacity 80ms ease-out,visibility 0s 80ms; }
+  #console-nav[data-mode="rail"][data-open="true"] #console-menu:not([hidden]) { transition:opacity 120ms ease-out,transform 180ms var(--motion-ease); }
   #console-nav[data-mode="sheet"] .cn-shade { transition:opacity 200ms ease-out,visibility 0s 200ms; }
   #console-nav[data-mode="sheet"][data-open="true"] .cn-shade { transition:opacity 200ms ease-out; }
   :root:not([data-away]) .cn-arriving:not([data-missing]) .cn-arriving-mark::before { animation:cn-breathe 1.8s ease-in-out infinite alternate; }

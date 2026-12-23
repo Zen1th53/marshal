@@ -1,12 +1,14 @@
-// The Console's sections: one rail from which every part of the page is one
-// click away. On a narrow page the rail folds to its icons, on a phone it is a
-// sheet at the lower edge. The shell owns the routes; this file only draws
-// where the owner is and asks for another place:
+// The Console's sections, in the form the owner chose: a sheet that opens from
+// the M, or a rail of icons that is always in sight. On a phone it is the
+// sheet. The shell owns the routes; this file only draws where the owner is
+// and asks for another place:
 //
-//   mountConsoleNav(root, {open, sheet, narrow, tools, menu}) -> {update, close, dispose}
+//   mountConsoleNav(root, {open, sheet, tools, menu}) -> {update, layout, close, focus, dispose}
 //   open(id)                    asks the shell for a section
+//   sheet()                     the sheet, else the rail; layout() after a change
 //   tools                       [{id, name, ready(), run()}], what belongs to the conversation
-//   menu                        an element with the page's own switches, last in the sheet
+//   menu                        an element with the page's own switches: last in the sheet,
+//                               and what the M of the rail opens, together with the tools
 //   update(frame, {current, offline})
 const paths = {
   chat: "M4 5.5h16v10.5H11l-4.5 4v-4H4z",
@@ -22,8 +24,7 @@ const paths = {
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z",
   report: "M5.5 21V4M5.5 5h11l-2 3.8 2 3.7h-11",
   conversations: "M3.5 5h12v8.5H8L4.800 16.300v-2.800H3.500zM18.500 9h2v8.500h-1.300V20l-2.700-2.500H10",
-  find: "M10.500 4.500a6 6 0 100 12 6 6 0 000-12zM15 15l4.500 4.500",
-  fold: "M14.5 7l-5 5 5 5"
+  find: "M10.500 4.500a6 6 0 100 12 6 6 0 000-12zM15 15l4.500 4.500"
 };
 
 // The order on the page is the order in which a new section arrives: from
@@ -84,11 +85,11 @@ export function marks(frame) {
   return out;
 }
 
-export function mountConsoleNav(root, {open, sheet, narrow, tools = [], menu}) {
+export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const shell = root.parentElement;
   const items = new Map(), acts = [], all = [];
-  let current = "", offline = false, shown = "", folded = kept();
+  let current = "", offline = false, shown = "";
 
   const opener = make("button", "cn-opener");
   opener.type = "button";
@@ -103,20 +104,12 @@ export function mountConsoleNav(root, {open, sheet, narrow, tools = [], menu}) {
   const shade = make("div", "cn-shade");
   const body = make("div", "cn-body");
   body.id = "console-sections";
-  const head = make("div", "cn-head");
-  const logo = make("span", "cn-logo");
-  logo.setAttribute("aria-hidden", "true");
-  const project = make("span", "cn-project");
-  const fold = make("button", "cn-fold");
-  fold.type = "button";
-  fold.append(sectionIcon("fold"));
-  head.append(logo, project, fold);
   const list = make("div", "cn-list");
   const glow = make("span", "cn-glow"), bar = make("span", "cn-bar");
   glow.setAttribute("aria-hidden", "true");
   bar.setAttribute("aria-hidden", "true");
   list.append(glow, bar);
-  body.append(head, list);
+  body.append(list);
   root.replaceChildren(opener, shade, body);
 
   if (menu) {
@@ -176,26 +169,21 @@ export function mountConsoleNav(root, {open, sheet, narrow, tools = [], menu}) {
     }
   }
 
-  function kept() {
-    try { return localStorage.getItem("marshal-board-sections") === "folded"; } catch { return false; }
-  }
-  fold.onclick = () => {
-    folded = !folded;
-    try { localStorage.setItem("marshal-board-sections", folded ? "folded" : "open"); } catch { /* for this page only */ }
-    layout();
-  };
-
   function layout() {
-    const mode = sheet() ? "sheet" : folded || narrow() ? "folded" : "open";
+    const mode = sheet() ? "sheet" : "rail";
     if (root.dataset.mode === mode) return;
     root.dataset.mode = shell.dataset.sections = mode;
-    if (mode !== "sheet") close(false);
-    fold.hidden = mode === "sheet" || narrow();
-    fold.setAttribute("aria-label", folded ? "Show the names" : "Show only the icons");
-    fold.dataset.hint = "";
+    close(false);
+    // The rail holds the sections alone, so that nothing moves in it. What
+    // comes and goes with the conversation stands behind its M.
+    if (mode === "rail") menu?.prepend(...acts.map(x => x.act));
+    else items.get("chat").item.after(...acts.map(x => x.act));
     for (const {item} of items.values()) {
-      if (mode === "folded") delete item.dataset.hint; else item.dataset.hint = "none";
+      if (mode === "rail") delete item.dataset.hint; else item.dataset.hint = "none";
     }
+    opener.setAttribute("aria-controls", mode === "rail" && menu ? menu.id : body.id);
+    rove(items.get(current)?.item || items.get("chat").item);
+    name();
     place(true);
   }
 
@@ -237,6 +225,7 @@ export function mountConsoleNav(root, {open, sheet, narrow, tools = [], menu}) {
     for (const {act, tool} of acts) act.hidden = !tool.ready();
     root.dataset.open = "true";
     opener.setAttribute("aria-expanded", "true");
+    if (rail()) return void [...menu.querySelectorAll("button")].find(x => x.checkVisibility?.() ?? !x.hidden)?.focus({preventScroll: true});
     place(true);
     (items.get(current) || items.get("chat")).item.focus({preventScroll: true});
   };
@@ -251,7 +240,7 @@ export function mountConsoleNav(root, {open, sheet, narrow, tools = [], menu}) {
       close(true);
       return;
     }
-    const stops = all.filter(x => !x.hidden), index = stops.indexOf(event.target);
+    const stops = all.filter(x => !x.hidden && !(rail() && x.dataset.tool)), index = stops.indexOf(event.target);
     if (index < 0) return;
     const step = {ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1}[event.key];
     const next = event.key === "Home" ? 0 : event.key === "End" ? stops.length - 1 : step && index + step;
@@ -261,9 +250,16 @@ export function mountConsoleNav(root, {open, sheet, narrow, tools = [], menu}) {
   });
   // Tab enters the rail once, at the place the owner is in or was last.
   root.addEventListener("focusin", event => {
-    if (event.target.classList.contains("cn-item")) rove(event.target);
+    if (event.target.classList.contains("cn-item") && !(rail() && event.target.dataset.tool)) rove(event.target);
   });
-  function rove(stop) { for (const item of all) item.tabIndex = item === stop ? 0 : -1; }
+  function rove(stop) {
+    for (const item of all) item.tabIndex = item === stop || rail() && item.dataset.tool ? 0 : -1;
+  }
+  const rail = () => root.dataset.mode === "rail";
+  function name() {
+    opener.setAttribute("aria-label", rail() ? "More of this page" :
+      "Sections, now " + (items.get(current)?.section.name || "none") + (openerDot.hidden ? "" : ", something waits for you"));
+  }
 
   function update(frame, view) {
     const moved = view.current !== current;
@@ -281,11 +277,9 @@ export function mountConsoleNav(root, {open, sheet, narrow, tools = [], menu}) {
       place(false);
     }
     for (const {act, tool} of acts) act.hidden = !tool.ready();
-    const say = marks(frame), key = JSON.stringify([say, offline, current, frame?.top?.project]);
+    const say = marks(frame), key = JSON.stringify([say, offline, current]);
     if (key === shown) return;
     shown = key;
-    project.textContent = frame?.top?.project || "Marshal";
-    project.title = project.textContent;
     for (const [id, {item, note, section}] of items) {
       const mark = say[id];
       note.textContent = mark?.text || "";
@@ -295,7 +289,7 @@ export function mountConsoleNav(root, {open, sheet, narrow, tools = [], menu}) {
       if (shut) item.setAttribute("aria-disabled", "true"); else item.removeAttribute("aria-disabled");
     }
     openerDot.hidden = !Object.entries(say).some(([id, mark]) => mark.needs && id !== current);
-    opener.setAttribute("aria-label", "Sections, now " + (items.get(current)?.section.name || "none") + (openerDot.hidden ? "" : ", something waits for you"));
+    name();
   }
 
   const watch = new ResizeObserver(() => { layout(); place(true); });

@@ -1957,6 +1957,7 @@
           if (saved && saved.requestId === body.requestId) forgetSetting();
         },
         interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL,
+        sections: sectionsForm,
         choose: (cap, value, button) => doNow(newWorkRequest(cap, teamPayload(cap, value)), button) // The two choices of what Marshal may send.
       });
     }
@@ -2111,6 +2112,25 @@
     try { history.replaceState(null, "", "#console/" + to); } catch (e) { /* The address opens as it is. */ }
   }
 
+  // The owner's choice in Settings of how the sections stand: "menu" opens
+  // them from the M, "icons" keeps a rail of them in sight. This browser keeps
+  // it, as it keeps the theme. A phone always has the menu.
+  var sectionsForm = {
+    now: "",
+    current: function () {
+      if (!this.now) {
+        try { this.now = localStorage.getItem("marshal-board-sections"); } catch (e) { /* The menu. */ }
+        if (this.now !== "icons") this.now = "menu";
+      }
+      return this.now;
+    },
+    choose: function (form) {
+      this.now = form === "icons" ? "icons" : "menu";
+      try { localStorage.setItem("marshal-board-sections", this.now); } catch (e) { /* Keep the choice for this page. */ }
+      if (consoleNav) consoleNav.layout();
+    }
+  };
+
   function updateConsoleNav(f) {
     var root = $("console-nav");
     if (!root || route.name !== "console") return;
@@ -2123,10 +2143,8 @@
       return;
     }
     if (!consoleNav) {
-      var phone = window.matchMedia("(max-width:719px)"), slim = window.matchMedia("(max-width:1179px)");
-      // The other way to the sections, to compare: ?sections=icons keeps them in sight
-      var icons = new URLSearchParams(location.search).get("sections") === "icons";
-      consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => !icons || phone.matches, narrow: () => true,
+      var phone = window.matchMedia("(max-width:719px)");
+      consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => phone.matches || sectionsForm.current() === "menu",
         tools: conversationTools, menu: $("console-menu")});
     }
     var current = viewAsked?.step ? viewAsked.name : consoleViewNow();

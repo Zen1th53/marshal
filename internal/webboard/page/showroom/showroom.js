@@ -636,7 +636,6 @@
       <select id="answers" aria-label="The next answer is">
         <option value="">The next answer: taken</option><option value="refused">The next answer: refused</option>
         <option value="changed">The next answer: it changed meanwhile</option><option value="expired">The next answer: the link expired</option></select>
-      <button type="button" id="rail"></button>
       <button type="button" id="living"></button>
       <p>Or use the page: send a message, answer the card, change the model.</p></div></details>`;
     box = root.querySelector("details");
@@ -668,7 +667,7 @@
     option(group("States"), "away", "You come back to the page");
     picker.onchange = () => { if (["offline", "expired"].includes(picker.value)) lose(picker.value); else if (picker.value === "away") away(); else if (picker.value) show(picker.value); };
     replay.onchange = () => { if (replay.value) play(replay.value, true); replay.value = ""; };
-    // Two choices for the owner to compare, kept in the address.
+    // A choice for the owner to compare, kept in the address.
     const variant = (id, key, value, on, off) => {
       const button = root.getElementById(id), now = wish.get(key) === value;
       button.textContent = now ? off : on;
@@ -678,13 +677,17 @@
         location.search = to;
       };
     };
-    variant("rail", "sections", "icons", "Sections: show the icons always", "Sections: only behind the M");
     variant("living", "living", "everywhere", "Particles: also while working", "Particles: only in the thinking bar");
     root.getElementById("again").onclick = () => play(scene.id, true);
     tempo.onchange = () => { speed = +tempo.value; if (speed !== 1) slow(); };
     // The page closes its panels on a press outside them. This is no part of it.
     for (const type of ["pointerdown", "keydown", "click"]) host.addEventListener(type, e => e.stopPropagation());
     document.body.append(host);
+    // The rail's own M stays free.
+    const shell = document.getElementById("console-shell");
+    const aside = () => { host.style.left = shell.dataset.sections === "rail" ? "68px" : ""; };
+    new MutationObserver(aside).observe(shell, {attributes: true, attributeFilter: ["data-sections"]});
+    aside();
     paint();
   }
   // The page's own movements at the chosen speed.

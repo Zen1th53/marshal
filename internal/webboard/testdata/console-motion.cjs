@@ -499,7 +499,7 @@ test("sections: a place arrives from its side of the rail, and the mark travels 
   b.context.arrive([pane, away], "chat", "tasks");
   b.context.arrive([pane], "tasks", "chat");
   assert.deepEqual(b.take().map(run => [run.el === pane, run.frames[0].transform]), [[true, "translateY(14px)"], [true, "translateY(-14px)"]]);
-  const nav = b.context.mountConsoleNav(root, {open() {}, sheet: () => false, narrow: () => false});
+  const nav = b.context.mountConsoleNav(root, {open() {}, sheet: () => false});
   nav.update(null, {current: "chat"});
   assert.deepEqual(b.take(), [], "the first place is only shown");
   nav.update(null, {current: "tasks"});

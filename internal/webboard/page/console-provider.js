@@ -652,7 +652,7 @@ function createConsoleProvider(composer, board, sent) {
   function paint() {
     if (!shown) return;
     const combined = shown === "model" || shown === "level";
-    const key = JSON.stringify([shown, facts, place, positions, maker, engines, modelFilter.value, owner, online, setting?.kind, waiting?.option.id, said.textContent, quotas, shown === "about" && accountLimits()]);
+    const key = JSON.stringify([shown, facts, place, positions, maker, engines, modelFilter.value, owner, online, setting?.kind, setting?.option, waiting?.option.id, said.textContent, quotas, shown === "about" && accountLimits()]);
     if (key === about) return;
     about = key;
     const activeElement = dialog.contains(document.activeElement) && document.activeElement;
@@ -687,8 +687,11 @@ function createConsoleProvider(composer, board, sent) {
     const reason = facts?.model?.current && facts.level?.options && !facts.level.options.length ? "This model has no thinking levels." : why("level"), failed = /not changed|did not take/.test(said.textContent) && said.textContent;
     const level = facts?.level, options = level?.options || [];
     const wanted = waiting?.kind === "level" ? waiting.option.id : setting?.kind === "level" ? setting.option : level?.current;
-    globalThis.consoleLiving?.control(thinking, {provider, model: facts?.model?.current, activity: running() ? "working" : "idle"});
-    if (!reason) thinking.update(options, options.findIndex(o => o.id === wanted), online && owner);
+    // A model that is on its way shows its own kind at once, and its levels
+    // when the provider names them.
+    const coming = setting?.kind === "model" && setting;
+    globalThis.consoleLiving?.control(thinking, {provider: coming?.other || provider, model: coming?.option || facts?.model?.current, activity: running() ? "working" : "idle"});
+    if (!reason) thinking.update(options, options.findIndex(o => o.id === wanted), online && owner && !coming?.other);
     foot.replaceChildren(...(reason ? [make("p", "cp-hint", reason)] : [thinks, thinking.element]));
     if (reason || !online || !owner || failed) foot.append(!online || !owner ? hint() : make("p", "cp-hint", failed || ""));
     if (dialog.getAttribute("data-kind") !== "models") {
@@ -768,14 +771,19 @@ function createConsoleProvider(composer, board, sent) {
         tick.append(icon("m3 8.4 3.2 3.2L13 4.8"), make("span", "cp-word", c.chosenBy === "owner" ? "in use, chosen by you" : "in use"));
         el.append(tick);
       }
-      el.addEventListener("click", () => { if (dialog.open && dialog.contains(el)) choose(kind, o); });
+      el.addEventListener("click", () => {
+        if (!dialog.open || !dialog.contains(el)) return;
+        positions[kind] = i;
+        choose(kind, o);
+      });
       list.append(el);
     });
     return [list];
   }
 
   // stay keeps the window open: the thinking is tried out in it.
-  async function choose(kind, option, stay) {
+  // The window of the model stays: its thinking level is the next choice there.
+  async function choose(kind, option, stay = kind === "model") {
     if (!owner || !online || option.forbidden) return paint();
     const c = facts[kind];
     if (!stay) {
@@ -789,7 +797,7 @@ function createConsoleProvider(composer, board, sent) {
       return draw();
     }
     if (!option.provider && option.id === c.current && c.chosenBy === "owner") return;
-    const mine = setting = {kind, conversation, generation: facts.generation, option: option.id};
+    const mine = setting = {kind, conversation, generation: facts.generation, option: option.id, other: option.provider};
     said.textContent = "";
     draw();
     const answer = await request({action: kind, value: option.id, ...(option.provider && {provider: option.provider})});
@@ -814,10 +822,12 @@ function createConsoleProvider(composer, board, sent) {
       following();
     }
   }
+  // The levels of the model before are not always those of the new one.
+  const optionsOf = next => next.option.provider || facts?.[next.kind]?.options?.some(o => o.id === next.option.id);
   function following() {
     const next = waiting;
     waiting = null;
-    if (next?.conversation === conversation && facts?.[next.kind]) choose(next.kind, next.option, true);
+    if (next?.conversation === conversation && optionsOf(next)) choose(next.kind, next.option, true);
   }
 
   // What is left of the limits of the account this conversation uses, as the
@@ -1004,13 +1014,16 @@ function createConsoleProvider(composer, board, sent) {
       return state;
     }
     if ((now?.id || "") !== conversation) {
+      // Another engine can answer in a conversation of its own. The window in
+      // which it was chosen stays for its thinking level.
+      const chosen = conversation && now?.id && setting?.other && setting.other === now.facts?.provider;
       conversation = now?.id || "";
       setting = waiting = place = unsure = left = null;
       hinted = "";
       asked = 0;
       said.textContent = "";
       shut();
-      close();
+      if (!chosen) close();
     }
     facts = now?.facts || null;
     provider = (facts?.provider || frame.marshal?.provider || "").trim().toLowerCase();

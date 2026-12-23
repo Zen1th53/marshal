@@ -145,10 +145,15 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.equal(p.dialog.open, false);
   p.button("Model").fire("click"); p.key("ArrowDown"); p.key("Enter");
   assert.match(p.text(), /Model:\s+setting…/);
+  assert.equal(p.dialog.open, true, "the window stays for the thinking level");
   await settle();
   assert.match(p.text(), /Model:\s+setting…/);
   p.show({...full(), model: {...full().model, current: "small", chosenBy: "owner"}});
   assert.match(p.text(), /Model:\s+Small/);
+  assert.equal(p.dialog.open, true);
+  assert.equal(p.dialog.querySelector(".cp-list-model").children[1].attrs["aria-selected"], "true", "the tick moves to it");
+  p.key("Escape");
+  assert.equal(p.dialog.open, false);
   p.button("Model").fire("click"); p.key("ArrowUp"); p.key("Enter"); await settle();
   assert.match(p.text(), /Model:\s+Small.*Model not changed\. Not now\./s);
   const asked = p.posts.length;

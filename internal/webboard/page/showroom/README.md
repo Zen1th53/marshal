@@ -21,9 +21,8 @@ state, `&theme=light` picks the colours, and `&do=` walks there: `click
 <selector>`, `press <name of a button>`, `type <selector> = <words>`, `key
 <name>` and `wait <ms>`, with `;` between them.
 
-Two variants are for comparing: `&sections=icons` keeps the sections' icons in
-sight, `&living=everywhere` shows the particles while Marshal works, too. The
-label switches both.
+One variant is for comparing: `&living=everywhere` shows the particles while
+Marshal works, too. The label switches it.
 
 A section opened from the M shows its own recorded scene (`homes` in
 `showroom.js`); going back brings the conversation as it was left.
