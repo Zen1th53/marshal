@@ -32,6 +32,7 @@ class Node {
   replaceChildren(...list) { for (const n of this.children) n.parentNode = null; this.nodes = []; this.append(...list); }
   insertBefore(node, before) { node.remove(); this.put(before ? this.nodes.indexOf(before) : -1, [node]); }
   before(...list) { this.parentNode.put(this.parentNode.nodes.indexOf(this), list); }
+  after(...list) { this.parentNode.put(this.parentNode.nodes.indexOf(this) + 1, list); }
   remove() { const p = this.parentNode; if (p) { p.nodes.splice(p.nodes.indexOf(this), 1); this.parentNode = null; } }
   setAttribute(k, v) { this.attrs[k] = String(v); if (k.startsWith('data-')) this.dataset[k.slice(5)] = String(v); }
   getAttribute(k) { return this.attrs[k] ?? null; }
@@ -97,6 +98,7 @@ test('Team answers how to sign in inside the engine\'s own row', async () => {
   assert.equal(slot.querySelectorAll('.tv-how').length, 1);
   assert.deepEqual(button.parentNode.children.map(n => n.textContent), row, 'the buttons keep their places');
   assert.equal(button.getAttribute('aria-expanded'), 'true');
+  assert.equal(button.parentNode.nextElementSibling, box.querySelector('.tv-how'), 'the answer opens under the button, which stays where it was pressed');
   t.update({...frame});
   assert.equal(slot.querySelectorAll('.tv-how').length, 1, 'a new frame keeps the answer');
   await named('Copy the command for Codex').click();

@@ -310,6 +310,19 @@ test('the logic of the project is one press away, and only where there is one', 
   assert.doesNotMatch(root.textContent, /card is valid/);
   label(root, 'Parts').click();
   assert.equal(label(root, 'Take the card'), undefined);
+  // A filter of the parts does not dim the steps, and pressing Logic moves nothing before it.
+  page.update(frame, {...snapshot, logic});
+  page.select('p');
+  const first = () => buttons(root).map(n => n.attrs['aria-label']).slice(0, buttons(root).findIndex(n => n.textContent === 'Logic'));
+  const standing = first();
+  assert.ok(standing.includes('All parts'));
+  buttons(root).find(n => /changes?$/.test(n.textContent)).click();
+  assert.ok(root.querySelectorAll('g').some(n => /ca-dim/.test(n.attrs.class)));
+  label(root, 'Logic').click();
+  assert.ok(label(root, 'Take the card'));
+  assert.equal(root.querySelectorAll('g').some(n => /ca-dim/.test(n.attrs.class)), false);
+  assert.deepEqual(first(), standing);
+  label(root, 'Parts').click();
   // From a part to how it works, and back by its link.
   page.select('p');
   label(label(root, 'Component details'), 'charge').click();
