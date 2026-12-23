@@ -82,6 +82,14 @@ func openChat(t *testing.T, w *Workspace, provider, session string, dir *briefin
 	w.attachNativeChat(c, root, dir, nil, nil, nil, "", false, provider)
 	w.activateNativeProposalMCP(dir)
 	t.Cleanup(w.stopNativeChat)
+	// A chat that opens first reads the proposal files in the background, then
+	// its events. A test that writes a file must not meet that first read.
+	c.events <- chattransport.Event{Kind: "synthetic_opened"}
+	for deadline := time.Now().Add(10 * time.Second); len(c.events) > 0; time.Sleep(time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the chat does not read its events")
+		}
+	}
 	return c
 }
 
