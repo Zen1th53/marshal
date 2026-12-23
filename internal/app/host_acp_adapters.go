@@ -46,7 +46,7 @@ type AdapterCardKind string
 const (
 	AdapterWorking  AdapterCardKind = "working"  // being installed; nothing to answer
 	AdapterDownload AdapterCardKind = "download" // may Marshal download it?
-	AdapterRetry    AdapterCardKind = "retry"    // the download failed
+	AdapterRetry    AdapterCardKind = "retry"    // it could not be downloaded, or not started with the owner's setup
 	AdapterNeedNode AdapterCardKind = "node"     // no Node.js that the adapter can use
 )
 
@@ -57,7 +57,7 @@ type AdapterCard struct {
 	Kind     AdapterCardKind
 	Title    string
 	Line     string
-	Detail   string // what npm said last, or what a yes does
+	Detail   string // how far the download is, or what a yes does
 
 	why string // names the card once the owner has closed it
 }
@@ -170,7 +170,11 @@ func (d *AdapterDesk) Adapter(ctx context.Context, provider string, wish ACPAdap
 	d.mu.Lock()
 	d.programs[provider] = wish.CLI
 	d.mu.Unlock()
-	l, err := d.launch(ctx, provider, acpadapter.Options{CLI: wish.CLI, NoDownload: wish.NoDownload}, wish.Progress)
+	o := acpadapter.Options{CLI: wish.CLI, NoDownload: wish.NoDownload}
+	if wish.After != nil {
+		o.After, _ = wish.After.Launch.(*acpadapter.Launch)
+	}
+	l, err := d.launch(ctx, provider, o, wish.Progress)
 	if err != nil {
 		var problem *acpadapter.Problem
 		if errors.As(err, &problem) {
@@ -178,7 +182,7 @@ func (d *AdapterDesk) Adapter(ctx context.Context, provider string, wish ACPAdap
 		}
 		return nil, err
 	}
-	a := &ACPAdapter{Version: l.Version, Binary: l.Binary, Command: l.Command, Env: l.Env, Close: l.Close,
+	a := &ACPAdapter{Version: l.Version, Binary: l.Binary, Command: l.Command, Env: l.Env, Close: l.Close, Launch: l, Explain: l.Explain,
 		TurnDone: func() { _ = l.TurnDone() }, // the version was already taken into use
 	}
 	for _, notice := range l.Notices {
@@ -190,7 +194,7 @@ func (d *AdapterDesk) Adapter(ctx context.Context, provider string, wish ACPAdap
 		}
 	}
 	// Without a line the conversation goes to Marshal's own connection.
-	a.Failed = func() string { line, _ := l.Reject(); return line }
+	a.Failed = func(cause error) string { line, _ := l.Reject(cause); return line }
 	a.TurnCrashed = func() string { line, _ := l.TurnCrashed(); return line }
 	return a, nil
 }
@@ -263,6 +267,8 @@ func adapterProblemCard(provider string, p *acpadapter.Problem) *AdapterCard {
 	case acpadapter.NeedsDownload:
 		c.Kind, c.Title = AdapterDownload, "Download the "+name+" adapter?"
 		c.Detail = fmt.Sprintf("Marshal installs %s %s into its own folder with your npm, without sudo. New %s conversations then use it.", p.Adapter.Package, p.Version, name)
+	case acpadapter.UserSetup:
+		c.Kind, c.Title = AdapterRetry, "The "+name+" adapter could not start"
 	case acpadapter.Offline, acpadapter.InstallFailed:
 		c.Kind, c.Title = AdapterRetry, "The "+name+" adapter was not downloaded"
 	case acpadapter.NoNode, acpadapter.NodeTooOld, acpadapter.NodeUnreadable, acpadapter.NoNPM:
@@ -270,7 +276,7 @@ func adapterProblemCard(provider string, p *acpadapter.Problem) *AdapterCard {
 	default:
 		return nil
 	}
-	c.why = provider + ":" + string(p.Reason) + ":" + p.Found + ":" + p.Version
+	c.why = provider + ":" + string(p.Reason) + ":" + p.Found + ":" + p.Version + ":" + p.Detail
 	return c
 }
 

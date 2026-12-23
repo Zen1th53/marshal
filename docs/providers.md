@@ -151,7 +151,7 @@ Marshal draws the Marshal chat itself, on the left of the Board, for every
 provider ([Marshal chat](board-and-keys.md#marshal-chat)). What it may do
 depends on the work mode.
 
-When Claude Code is the Marshal, it has only Marshal's own tools and the tool servers in the project's `.mcp.json`, not the services connected to your claude.ai account, your personal tool servers or those of plugins; `/marshal settings claude-chat-services on` loads them too, and they can use very many tokens. Claude workers, reviewers and checkers get only Marshal's own tools, and your own `/claude` conversations load no tool servers over the [ACP adapter](#acp-adapters); with `claude-adapter` off they keep everything you have set up.
+When Claude Code is the Marshal, it has only Marshal's own tools and the tool servers in the project's `.mcp.json`, not the services connected to your claude.ai account, your personal tool servers or those of plugins; `/marshal settings claude-chat-services on` loads them too, and they can use very many tokens. Claude workers, reviewers and checkers get only Marshal's own tools, and your own `/claude` conversations load the tool servers that you have set up. Over the [ACP adapter](#acp-adapters) they leave out the services connected to your claude.ai account; with `claude-adapter` off they load those too.
 
 **In Manual (default edition)** Marshal adds no read-only settings: Claude Code
 keeps its shell, and Codex uses the sandbox settings of your own
@@ -285,7 +285,7 @@ into a project, and never uses `sudo`:
 
 **When there is no adapter,** the conversation runs on Marshal's own connection and
 says why. The card then has the one step that helps: **Try again** after a failed
-download, or **How to get Node.js**. An adapter you set up that way is used from your
+download or a mistake in the provider's own settings, or **How to get Node.js**. An adapter you set up that way is used from your
 next new conversation.
 
 **New versions.** Marshal reads the ACP registry in the background. When a conversation next starts, it
@@ -302,19 +302,25 @@ the Web:
 - `claude-adapter-version` and `codex-adapter-version` show the version in use, with
   **Update now** and **Remove**. A version that an open conversation uses is deleted later.
 
+**A mistake in your own Claude Code or Codex settings** does not turn the adapter off.
+Marshal names the file or folder when the provider's message does, and the next conversation
+after the repair uses the adapter. **Without a network** Marshal starts with the installed adapter, or
+with its own connection, and looks for the network again later. Marshal does not run the
+install scripts of the adapters' packages.
+
 The line at the message box of your own conversation names its connection: `ACP` with the
 adapter's version, or `direct`.
 
 > [!NOTE]
-> With its adapter, Claude Code applies the settings files and hooks of the
-> project folder without its question whether you trust the folder, as
+> With its adapter, Claude Code applies the settings files, hooks and tool servers
+> of the project folder without its question whether you trust the folder, as
 > `claude -p` does. For a project you do not trust, turn `claude-adapter` off first.
 
 **What a conversation over an adapter does not have:**
 
 - Both: going back to before an earlier message, and the provider's skills listed apart from
   its commands. Copying the whole conversation works.
-- Claude Code: the tool servers of the project and of your own Claude Code configuration, and
+- Claude Code: the services connected to your claude.ai account, and
   the speed of an answer. The conversation always starts in the mode that asks first, and
   with Opus when you have not chosen a model.
 - Codex: the changes of an answer while it still runs, the note that another model answered, and Codex's own plan mode as a choice.

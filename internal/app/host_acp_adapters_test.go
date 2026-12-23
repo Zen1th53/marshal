@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -295,6 +296,41 @@ func TestDownloadThatFailedCanBeTriedAgain(t *testing.T) {
 	}
 }
 
+// The provider cannot start with the owner's own setup: the card and the
+// conversation name what is wrong, and the click after the repair is enough.
+func TestAdapterCardForTheOwnersOwnFault(t *testing.T) {
+	b := newDeskBench(t)
+	raw, err := os.ReadFile(filepath.Join(b.kit, "kit.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	broken := `{"about":"the folder of Codex is missing","on":{"initialize":{"error":{"code":-32603,"message":"Codex process has exited with code 1: Error: CODEX_HOME points to \"/home/me/work\", but that path does not exist"}}}}`
+	if err := os.WriteFile(filepath.Join(b.kit, "broken.json"), []byte(broken), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.world(func(k map[string]any) {
+		versions := k["adapters"].(map[string]any)["codex"].(map[string]any)["versions"].(map[string]any)
+		for version := range versions {
+			versions[version] = "broken.json"
+		}
+	})
+	a, line := b.start(ACPAdapterWish{})
+	if a != nil || !strings.Contains(line, "the folder /home/me/work, which CODEX_HOME names, does not exist") {
+		t.Fatalf("adapter %v, %q", a, line)
+	}
+	if card := b.card(); card.Kind != AdapterRetry || card.Title != "The Codex adapter could not start" || card.Line != line {
+		t.Errorf("the card is %+v", card)
+	}
+	if err := os.WriteFile(filepath.Join(b.kit, "kit.json"), raw, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	b.clicks()
+	b.noCard()
+	if a, line := b.start(ACPAdapterWish{}); a == nil {
+		t.Error(line)
+	}
+}
+
 func TestMachineWithoutNode(t *testing.T) {
 	for name, c := range map[string]struct {
 		node string
@@ -469,4 +505,24 @@ func TestConversationTakesTheAdapterIntoUse(t *testing.T) {
 		}
 	}
 	b.noCard()
+}
+
+// A settings file of the owner that is broken costs them no adapter: the line
+// names the file, and the next conversation tries the same version again.
+func TestOwnersOwnFaultKeepsTheAdapter(t *testing.T) {
+	b := newDeskBench(t)
+	refused := errors.New("refused: Codex: session/new: Error loading /home/x/.codex/config.toml:3:1: unknown key (-32603)")
+	for range 2 {
+		a, line := b.start(ACPAdapterWish{})
+		if a == nil {
+			t.Fatal(line)
+		}
+		if again := a.Failed(refused); again != "" {
+			t.Errorf("another version was offered: %q", again)
+		}
+		if got := a.Explain(refused); !strings.Contains(got, "/home/x/.codex/config.toml") || !strings.Contains(got, "own connection") {
+			t.Errorf("the owner reads %q", got)
+		}
+		a.Close()
+	}
 }

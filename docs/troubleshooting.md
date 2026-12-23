@@ -440,6 +440,7 @@ If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the
 A conversation with Claude Code or Codex was to run over its [ACP adapter](providers.md#acp-adapters), and could not. It works all the same. The line in the conversation gives the reason:
 
 - **The adapter could not be downloaded.** Press **Try again** on the card once the network or npm works. Your next new conversation uses the adapter.
+- **Your own Claude Code or Codex settings have a mistake.** The line names the file or folder when the provider's message does. Correct it and open a new conversation, or press **Try again** first.
 - **The adapter needs Node.js 22 or newer.** See [Node.js for the ACP adapters](installation.md#nodejs-for-the-acp-adapters).
 - **The adapter needs a newer Claude Code or Codex.** Update that program.
 - **Something cannot be used over the ACP adapter.** The line names the launch option or the setting. In the governed edition, Codex needs `approval_policy = "on-request"` and a `sandbox_mode` in your own Codex configuration.
