@@ -230,6 +230,7 @@ export function architecture(root, actions = {}) {
   panel.append(controls, graph);
   root.replaceChildren(head, bands, panel, reviewHost);
   root.setAttribute("class", "ca-root");
+  root.setAttribute("data-review", "none");
   const arrow = "ca-arrow-" + ++diagramNumber;
   const drafts = new Map();
   let snapshot, caps, readOnly, view, selected, inspector, lens, canvas, lastFrame, live = {};
