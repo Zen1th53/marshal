@@ -39,7 +39,6 @@
 
 .ct-panel .ct-status { color:var(--muted); font-size:13.5px; }
 .ct-panel .ct-status:not(:empty) { padding-top:20px; }
-.ct-panel .ct-loading { }
 .ct-panel .ct-lane { padding-top:24px; }
 .ct-panel .ct-lane > ul { margin-top:4px; }
 .ct-panel .ct-row { position:relative; border-top:1px solid var(--line); }

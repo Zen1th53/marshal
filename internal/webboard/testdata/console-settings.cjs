@@ -235,6 +235,12 @@ async function run() {
     assert.equal(value(row.key), row.value || row.effective || 'Unknown', row.key);
     assert.ok(said(row.key).includes('Locked · ' + row.lockedReason), row.key);
   }
+  // A Board that only shows says so once, and speaks of engines by name.
+  const other = new Element('main'), still = mountConsoleSettings(other, {});
+  still.update({settings: {rows: [{key: 'failover-order', value: '', effective: 'codex,agy', lockedReason: 'Fixed'},
+    {key: 'codex-worker-choice', value: 'gpt-6.2-sol medium', lockedReason: 'Fixed'}], engines: {codex: {model: {options: [{id: 'gpt-6.2-sol'}]}}}}});
+  assert.match(other.textContent, /Read only on this Board\..*Codex, then Antigravity.*GPT 6\.2 Sol · thinking medium/);
+  still.destroy();
   assert.match(said('reading'), /Waiting for a reading\./);
   assert.match(value('missing'), /Nothing set/);
   assert.match(said('unexplained'), /not available.*No reason provided\./);

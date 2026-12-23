@@ -7,15 +7,15 @@
   max-width: 1180px;
   min-width: 0;
   margin: 0 auto;
-  padding: 22px 24px 28px;
+  padding: 26px 24px 28px;
 }
 .console-settings, .console-settings * { box-sizing: border-box; }
 .console-settings * { min-width: 0; }
 .console-settings [hidden] { display: none; }
 .console-settings p { margin: 0; color: var(--muted); }
-.console-settings h1 { font: 600 24px/1.2 var(--sans); letter-spacing: -.02em; }
+.console-settings h1 { font: 600 clamp(26px, 3.8vw, 38px)/1.12 var(--sans); letter-spacing: -.03em; }
 .console-settings .cs-top { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 18px; }
-.console-settings .cs-title p { margin-top: 4px; }
+.console-settings .cs-title p { margin-top: 6px; font-size: 15px; }
 .console-settings .cs-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .console-settings input {
   min-height: 40px;

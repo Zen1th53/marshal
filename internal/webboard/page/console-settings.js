@@ -570,9 +570,11 @@ export function mountConsoleSettings(root, host) {
     if (item.reason) return item.current;
     if (item.models) {
       const [model, level] = String(item.row.value).split(/\s+/);
-      const name = item.models.models.find(o => o.value === model)?.name || (/^(default|none|)$/.test(model) ? half(model) : modelWord(model));
+      const known = item.models.models.find(o => o.value === model && o.name !== model)?.name;
+      const name = known || (/^(default|none|)$/.test(model) ? half(model) : modelWord(model));
       return name + " · thinking " + (/^(default|none|)$/.test(level || "") ? half(level) : levelWord(level)).toLowerCase();
     }
+    if (offer.numbered) return offer.groups[0].choices.map(o => o.name).join(", then ");
     const shown = item.row.value === "" ? "default" : String(item.row.value ?? "");
     const word = offer.groups[0]?.choices.find(o => o.value === shown)?.name || item.options?.[shown]?.[0] || engineNames[shown];
     return word || amount(item.current, /^\d+$/.test(item.current) ? item.row.units : "");
