@@ -167,7 +167,7 @@ func startHost(layout project.Layout, request hostRequest, logPath string) (int,
 	// Without the record the host's version is unknown to later terminals,
 	// which is no reason to give up the host.
 	if process, err := processgroup.Identify(child); err == nil && process.PID != 0 {
-		if err := recordHostProgram(layout, hostProgram{Version: request.Version, Schema: request.Schema, Process: process}); err != nil {
+		if err := recordHostProgram(layout, hostProgram{Version: request.Version, Schema: request.Schema, Process: process, Settings: readHostSettings()}); err != nil {
 			fmt.Fprintf(log, "The host's version was not recorded: %v\n", err)
 		}
 	}

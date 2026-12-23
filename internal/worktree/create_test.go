@@ -302,3 +302,40 @@ func TestPrepareWaitsForACreationInProgress(t *testing.T) {
 	}
 	c.ready(c.manager.Prepare(t.Context(), c.request))
 }
+
+// A leftover branch without commits of its own does not block the task when
+// the base has moved on since.
+func TestLeftoverBranchFollowsANewerBase(t *testing.T) {
+	c := newCutStart(t)
+	c.git("branch", c.request.Branch, c.request.BaseCommit)
+	c.git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "--allow-empty", "-m", "newer base")
+	c.request.BaseCommit = c.git("rev-parse", "HEAD")
+	c.ready(c.manager.Prepare(t.Context(), c.request))
+}
+
+// A partial folder that no worker ever had does not keep an interrupted
+// attempt from being retired. Work in it does.
+func TestRetireInterruptedSetsPartialFolderAside(t *testing.T) {
+	for _, own := range []bool{false, true} {
+		c := newCutStart(t)
+		c.git("branch", c.request.Branch, c.request.BaseCommit)
+		c.write("sub/b.txt", "")
+		if own {
+			c.write("mine.txt", "work")
+		}
+		_, err := c.manager.RetireInterrupted(t.Context(), c.request, true)
+		aside, _ := filepath.Glob(c.target + asideMark + "*")
+		if own {
+			if !errors.Is(err, model.ErrConflict) || len(aside) != 0 {
+				t.Fatalf("a folder with work: error = %v, set aside = %v", err, aside)
+			}
+			continue
+		}
+		if err != nil || len(aside) != 1 {
+			t.Fatalf("a partial folder: error = %v, set aside = %v", err, aside)
+		}
+		if left := c.git("branch", "--list", c.request.Branch); left != "" {
+			t.Fatalf("the unused branch is still there: %q", left)
+		}
+	}
+}

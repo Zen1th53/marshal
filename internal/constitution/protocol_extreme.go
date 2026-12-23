@@ -155,8 +155,8 @@ completion; FAIL, UNKNOWN, N/A, self-reported success and old source reviews can
 `
 
 // MarshalProtocolDigest pins the default edition's base protocol.
-const MarshalProtocolDigest = "sha256:c8528eb92a0790680a93443e27c2ce0d6379ffe8e8deec85f02730c83e96db14"
-const ExtremeProtocolDigest = "sha256:2b8f24fafe296a9ec796ea8c3ab570ec339c35a03deda1d35e3ab86ffbb8b502"
+const MarshalProtocolDigest = "sha256:002dfcea0a035be6f17a434417ddba6170b9b4e8fd02819e1a7a12558d93d316"
+const ExtremeProtocolDigest = "sha256:6df4e3a3273ac87ef3f2ab808b53e129c1131593068735fcc0441d2ed5988138"
 
 // The shipped edition applies validated Marshal proposals through runtime authority.
 // Its edition-specific rules still identify decisions reserved for the owner.
@@ -291,4 +291,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:aa604920cf16e8335a6f1c028c0f025cdb6035bb4000647c198963d2f9c5939f"
+const manualPlanningProtocolDigest = "sha256:1d88fa5c4478e6089686f062bf80380b6a0a9cf1fd41374fe38a289eb1b26e09"

@@ -168,7 +168,14 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 	if key == ReadClaudeLimitsKey && actor != "owner" {
 		return p, fmt.Errorf("%s is the owner's choice: /marshal settings %s on|off", key, key)
 	}
-	if key == ConsolePreferenceKey {
+	if key == ConsolePreferenceKey && value == ConsolePreferenceReset {
+		if _, err := ConsolePreferenceFor(current); err != nil {
+			if err := keepDamagedConsole(path, current); err != nil {
+				return p, err
+			}
+		}
+		value = def
+	} else if key == ConsolePreferenceKey {
 		if _, err := ConsolePreferenceFor(current); err != nil {
 			return p, err
 		}
