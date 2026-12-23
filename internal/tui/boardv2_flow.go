@@ -922,6 +922,8 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 		line = "allow credential " + object
 	case it.Kind == boardmodel.InboxMemory:
 		line = "keep memory " + object
+	case strings.TrimSpace(object) == "/marshal approve":
+		line = "approve the plan?"
 	default:
 		line = "confirm " + object
 	}
@@ -1571,7 +1573,7 @@ func throughput(evs []events.Event, runID string, now time.Time) ([]int, int) {
 // flowLanes is the Lanes pane, one row per live worker invocation.
 func flowLanes(in flowIn) vm.Lanes {
 	var out vm.Lanes
-	out.Limits, out.Max = limitsText(in.limits, in.globalCap, in.v.board.Lanes), in.globalCap
+	out.Limits, out.Max = limitsText(in.limits, in.globalCap, in.v.board.Lanes), workerPlaces(in)
 	if !in.hasRun {
 		return out
 	}
@@ -1675,6 +1677,36 @@ func taskModel(run marshal.Run, taskID string) string {
 		}
 	}
 	return ""
+}
+
+// workerPlaces is how many workers the open tasks can have at once: the total,
+// or less when the limits of the providers that build them come to less. The
+// status line's "no place free" is true only for that number.
+func workerPlaces(in flowIn) int {
+	places := map[string]int{}
+	for _, l := range in.v.board.Lanes {
+		places[providerName(l.Provider)] = in.limits[providerName(l.Provider)]
+	}
+	for _, t := range in.v.board.Tasks {
+		if t.State == boardmodel.TaskMerged || t.State == boardmodel.TaskCancelled {
+			continue
+		}
+		if t.Worker == "" {
+			return in.globalCap // its provider is not chosen yet
+		}
+		places[providerName(t.Worker)] = in.limits[providerName(t.Worker)]
+	}
+	sum := 0
+	for _, n := range places {
+		if n <= 0 {
+			return in.globalCap // no limit of its own
+		}
+		sum += n
+	}
+	if sum == 0 || in.globalCap > 0 && in.globalCap < sum {
+		return in.globalCap
+	}
+	return sum
 }
 
 // limitsText is "limit claude 4 · agy 4 · total 12": the providers with a
@@ -1968,24 +2000,31 @@ func flowActivity(in flowIn) []vm.Event {
 			workers[e.Sequence] = cleanBoard(marshal.WorkerWords(providerName(worker), chosen, effort))
 		}
 	}
+	add := func(l boardmodel.ActivityLine, e vm.Event) {
+		e.ID, e.Task = fmt.Sprintf("e%d", l.Seq), l.TaskID
+		if i := manualTaskIndex(in.run, l.TaskID); l.TaskID != "" && i >= 0 {
+			e.Branch = in.run.Tasks[i].Branch
+		}
+		evs = append(evs, e)
+	}
 	for _, l := range in.v.board.Activity {
 		if detail := laneAdmissionDetails[l.Seq]; detail != "" {
-			evs = append(evs, vm.Event{At: l.At, Kind: marshal.CodeLaneAdmission, Tone: vm.ToneWarn, Text: l.Detail, Detail: detail})
+			add(l, vm.Event{At: l.At, Kind: marshal.CodeLaneAdmission, Tone: vm.ToneWarn, Text: l.Detail, Detail: detail})
 			continue
 		}
 		if line := mergeRefusals[l.Seq]; line != "" {
-			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "refused", Tone: vm.ToneWarn, Text: line})
+			add(l, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "refused", Tone: vm.ToneWarn, Text: line})
 			continue
 		}
 		if line := reviewReturns[l.Seq]; line != "" && !strings.Contains(buildFailures[l.Seq], " was not allowed to ") {
-			evs = append(evs, vm.Event{At: l.At, Kind: app.TaskNoticeReviewReturned, Tone: vm.ToneWarn, Text: line})
+			add(l, vm.Event{At: l.At, Kind: app.TaskNoticeReviewReturned, Tone: vm.ToneWarn, Text: line})
 			continue
 		}
 		if rejectedHandIns[l.Seq] {
 			continue
 		}
 		if reason := buildFailures[l.Seq]; reason != "" {
-			evs = append(evs, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "error", Tone: vm.ToneBad, Text: l.TaskID + " build failed: " + buildFailureText(reason)})
+			add(l, vm.Event{At: l.At, Last: l.At, Count: 1, Kind: "error", Tone: vm.ToneBad, Text: l.TaskID + " build failed: " + buildFailureText(reason)})
 			continue
 		}
 		if l.Type == events.EventTypeMarshalTaskMerged && unchanged[l.Seq] {
@@ -2007,7 +2046,7 @@ func flowActivity(in flowIn) []vm.Event {
 			}
 		}
 		if e, ok := activityEvent(l); ok {
-			evs = append(evs, e)
+			add(l, e)
 		}
 	}
 	for _, n := range in.notes {

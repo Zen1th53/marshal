@@ -592,7 +592,7 @@ func sentenceWhat(c webboard.SettingCapability) string {
 }
 
 // webSlashChat reports whether the Web chat box runs the line as a typed
-// command. It recognizes /goal, /say, /msg, /handoff, and /marshal retry.
+// command: /goal, /say, /msg, /handoff, /sessions and steps of /marshal.
 func webSlashChat(text string) bool {
 	if boardManualCommand(text) {
 		return true
@@ -602,7 +602,7 @@ func webSlashChat(text string) bool {
 		return false
 	}
 	switch strings.ToLower(fields[0]) {
-	case "/goal", "/msg", "/say", "/handoff":
+	case "/goal", "/msg", "/say", "/handoff", "/sessions":
 		return true
 	case "/marshal":
 		return len(fields) > 1 && (oneOf(strings.ToLower(fields[1]), "retry", "drop", "cancel") ||
@@ -614,12 +614,18 @@ func webSlashChat(text string) bool {
 // webChatCommand runs such a line as the typed command, under the local owner.
 func (w *Workspace) webChatCommand(text string) webboard.Result {
 	ctx := context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb)
-	if boardManualCommand(text) {
-		if manual, err := w.manualMode(ctx); err != nil {
+	manual, ordered := false, boardManualCommand(text)
+	if ordered {
+		var err error
+		if manual, err = w.manualMode(ctx); err != nil {
 			return refusedErr(err)
-		} else if !manual {
+		}
+		// A retry works in both modes, as in the terminal.
+		if !manual && !strings.EqualFold(strings.Fields(text)[1], "retry") {
 			return refused("This Board command needs Manual work mode.")
 		}
+	}
+	if manual {
 		if saved, err := w.saveWaitingWebCommand(ctx, text); err != nil {
 			return refusedErr(err)
 		} else if saved != "" {

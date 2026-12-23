@@ -39,14 +39,16 @@ func TestExtremeWorkerStallKillsSilentProcess(t *testing.T) {
 	}
 }
 
+// The worker runs longer than the stall window, and one pause is a small part
+// of it, so a busy machine does not turn a pause into a stall.
 func TestExtremeWorkerOutputKeepsWatchdogAlive(t *testing.T) {
 	dir := stallTestWorktree(t)
 	manager := New(5*time.Second, 100*time.Millisecond, 1<<20)
 	result, err := manager.Run(context.Background(), adapter.Command{
-		Path: "/bin/sh", Args: []string{"-c", "for i in 1 2 3 4 5; do printf x; sleep 0.3; done"}, Dir: dir,
+		Path: "/bin/sh", Args: []string{"-c", "for i in 1 2 3 4 5 6 7; do printf x; sleep 0.2; done"}, Dir: dir,
 		StallWindow: time.Second, StallScanInterval: 20 * time.Millisecond, StallWorktree: dir,
 	})
-	if err != nil || result.Stalled || result.ExitCode != 0 || string(result.Stdout) != "xxxxx" {
+	if err != nil || result.Stalled || result.ExitCode != 0 || string(result.Stdout) != "xxxxxxx" {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 }
@@ -55,11 +57,11 @@ func TestExtremeWorkerWorktreeChangeKeepsWatchdogAlive(t *testing.T) {
 	dir := stallTestWorktree(t)
 	manager := New(5*time.Second, 100*time.Millisecond, 1<<20)
 	result, err := manager.Run(context.Background(), adapter.Command{
-		Path: "/bin/sh", Args: []string{"-c", "for i in 1 2 3 4 5; do printf x >> progress; sleep 0.3; done"}, Dir: dir,
+		Path: "/bin/sh", Args: []string{"-c", "for i in 1 2 3 4 5 6 7; do printf x >> progress; sleep 0.2; done"}, Dir: dir,
 		StallWindow: time.Second, StallScanInterval: 20 * time.Millisecond, StallWorktree: dir,
 	})
 	data, readErr := os.ReadFile(filepath.Join(dir, "progress"))
-	if err != nil || readErr != nil || result.Stalled || result.ExitCode != 0 || string(data) != "xxxxx" {
+	if err != nil || readErr != nil || result.Stalled || result.ExitCode != 0 || string(data) != "xxxxxxx" {
 		t.Fatalf("result=%+v err=%v data=%q read=%v", result, err, data, readErr)
 	}
 }

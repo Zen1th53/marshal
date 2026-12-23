@@ -114,6 +114,7 @@ func (w *Workspace) sendHostedTurn(ctx context.Context, h *hostChatView, turn ch
 			w.chat.sent = map[string]hostedTurn{}
 		}
 		w.chat.sent[turn.ID] = bound
+		w.nameSentLocked(turn.ID, turn.Text)
 	}
 	w.chat.mu.Unlock()
 	err := h.Send(ctx, turn)
@@ -195,6 +196,16 @@ func (w *Workspace) hostedTrouble(h *hostChatView, text string) {
 	w.chatNote(chat.Error, providerDiagnostic(text, w.GetUIState().KnownSecrets))
 }
 
+// nameSentLocked gives the line of a message that this window has drawn and sends
+// now the ID of its turn. Without it the same words from another terminal would
+// be taken for this line. The caller holds the chat's lock.
+func (w *Workspace) nameSentLocked(id, text string) {
+	visible := strings.TrimSpace(nativeChatVisibleText(text))
+	w.chat.view.NameLast(id, func(e chat.Entry) bool {
+		return e.Role == chat.You && e.MessageID == "" && strings.TrimSpace(e.Text) == visible
+	})
+}
+
 // showBegunTurn draws a message that starts a turn. What this window sent is on
 // the screen already.
 func (w *Workspace) showBegunTurnLocked(e chattransport.Event, turn chattransport.Turn, known bool, now time.Time) {
@@ -209,7 +220,7 @@ func (w *Workspace) showBegunTurnLocked(e chattransport.Event, turn chattranspor
 	visible := nativeChatVisibleText(e.Text)
 	entries := v.Entries()
 	for i := len(entries) - 1; i >= 0; i-- {
-		if entries[i].MessageID == e.TurnID {
+		if entries[i].MessageID == e.TurnID && (!changed || entries[i].Text == visible) {
 			return // from the provider's own history
 		}
 		if entries[i].Role == chat.You {

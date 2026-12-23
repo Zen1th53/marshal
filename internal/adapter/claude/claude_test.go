@@ -231,9 +231,9 @@ func TestClaudeRunPropagatesModelAndUsesEditionPermissions(t *testing.T) {
 func TestGovernedClaudeRunSuccess(t *testing.T) {
 	runner := &mockRunner{
 		runFunc: func(ctx context.Context, cmd adapter.Command) (adapter.ProcessResult, error) {
-			if len(cmd.Args) != 8 || cmd.Args[0] != "-p" ||
+			if len(cmd.Args) != 10 || cmd.Args[0] != "-p" ||
 				!slices.Equal(cmd.Args[2:4], []string{"--output-format", "json"}) ||
-				!slices.Equal(cmd.Args[6:], []string{"--permission-prompts", "none"}) {
+				!slices.Equal(cmd.Args[6:9], []string{"--permission-prompts", "none", "--settings"}) {
 				t.Fatalf("governed argv = %q", cmd.Args)
 			}
 			output := `{"session_id":"claude-sess-1","result":"Task completed successfully"}`

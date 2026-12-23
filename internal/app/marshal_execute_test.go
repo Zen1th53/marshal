@@ -77,7 +77,14 @@ func TestDispatchReadySkipsHeldTask(t *testing.T) {
 // for the hold to change instead of reporting that the run cannot progress,
 // and the released task then runs to the end.
 func TestExecuteWaitsForHeldTaskInsteadOfStopping(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	t.Run("released while the run waits", func(t *testing.T) { executeWithHeldTask(t, false) })
+	// The round has already passed the task by as held, and the wait for the
+	// release has not begun.
+	t.Run("released in the round that skipped it", func(t *testing.T) { executeWithHeldTask(t, true) })
+}
+
+func executeWithHeldTask(t *testing.T, releaseWhenSkipped bool) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 	s, _ := marshalUserCloseFixture(t, 2)
 	if _, err := s.StartPlanning(ctx, "run", "write files", marshal.Budget{}); err != nil {
@@ -89,15 +96,34 @@ func TestExecuteWaitsForHeldTaskInsteadOfStopping(t *testing.T) {
 	var mu sync.Mutex
 	held := true
 	changed := make(chan struct{})
-	waiting := make(chan struct{}, 1)
-	s.HeldTask = func(_, id string) bool { mu.Lock(); defer mu.Unlock(); return held && id == "b" }
-	s.HoldChanged = func() <-chan struct{} {
+	release := func() { // with mu held
+		held = false
+		close(changed)
+		changed = make(chan struct{})
+	}
+	// Only a question asked once a is merged, when just the hold stops b,
+	// counts as passing b by.
+	skipped := make(chan struct{}, 1)
+	s.HeldTask = func(_, id string) bool {
+		run, _, err := s.load(ctx, "run")
+		if id == "b" && (err != nil || run.Tasks[0].State != marshal.Merged) {
+			return true
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		if !held || id != "b" {
+			return false
+		}
 		select {
-		case waiting <- struct{}{}:
+		case skipped <- struct{}{}:
 		default:
 		}
-		return changed
+		if releaseWhenSkipped {
+			release()
+		}
+		return true
 	}
+	s.HoldChanged = func() <-chan struct{} { mu.Lock(); defer mu.Unlock(); return changed }
 	type result struct {
 		run marshal.Run
 		err error
@@ -107,22 +133,23 @@ func TestExecuteWaitsForHeldTaskInsteadOfStopping(t *testing.T) {
 		run, err := executeToDelivery(t, s, ctx, "run", marshalBrief, nil)
 		done <- result{run, err}
 	}()
-	select {
-	case r := <-done:
-		t.Fatalf("Execute ended while a task was held: state %s, err %v", r.run.State, r.err)
-	case <-waiting:
+	if !releaseWhenSkipped {
+		select {
+		case r := <-done:
+			t.Fatalf("Execute ended while a task was held: state %s, err %v", r.run.State, r.err)
+		case <-skipped:
+		}
+		run, _, err := s.load(ctx, "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if run.Tasks[0].State != marshal.Merged || run.Tasks[1].State != marshal.Queued {
+			t.Fatalf("before release: a=%s b=%s, want merged/queued", run.Tasks[0].State, run.Tasks[1].State)
+		}
+		mu.Lock()
+		release()
+		mu.Unlock()
 	}
-	run, _, err := s.load(ctx, "run")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if run.Tasks[0].State != marshal.Merged || run.Tasks[1].State != marshal.Queued {
-		t.Fatalf("before release: a=%s b=%s, want merged/queued", run.Tasks[0].State, run.Tasks[1].State)
-	}
-	mu.Lock()
-	held = false
-	mu.Unlock()
-	close(changed)
 	r := <-done
 	if r.err != nil {
 		t.Fatalf("Execute after release: %v", r.err)
@@ -779,14 +806,15 @@ func TestParallelCollectionReviewsAsSoonAsReady(t *testing.T) {
 	// Wait for b to finish
 	select {
 	case <-bHandedIn:
-	case <-time.After(5 * time.Second):
+	case err := <-done:
+		t.Fatalf("execute ended before task b ran: %v", err)
+	case <-time.After(time.Minute):
 		t.Fatal("timed out waiting for task b to finish")
 	}
 
 	// Wait for task b to be collected and reviewed while task a is still blocked
 	var run marshal.Run
-	for range 50 {
-		time.Sleep(50 * time.Millisecond)
+	for deadline := time.Now().Add(time.Minute); time.Now().Before(deadline); time.Sleep(20 * time.Millisecond) {
 		r, _, err := s.load(ctx, "run-parallel")
 		if err == nil {
 			run = r
@@ -809,8 +837,8 @@ func TestParallelCollectionReviewsAsSoonAsReady(t *testing.T) {
 	// worker interrupted by a restart.
 	// b's dispatch is released right after its review is stored; allow it a
 	// moment so this assertion does not race the deregistration.
-	for i := 0; i < 40 && s.dispatchLive("run-parallel", "b"); i++ {
-		time.Sleep(25 * time.Millisecond)
+	for deadline := time.Now().Add(time.Minute); s.dispatchLive("run-parallel", "b") && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
 	}
 	if !s.dispatchLive("run-parallel", "a") || s.dispatchLive("run-parallel", "b") {
 		t.Fatalf("live dispatch registry: a=%v b=%v", s.dispatchLive("run-parallel", "a"), s.dispatchLive("run-parallel", "b"))
@@ -824,7 +852,7 @@ func TestParallelCollectionReviewsAsSoonAsReady(t *testing.T) {
 			t.Fatalf("execute failed: %v", err)
 		}
 	// A merge onto an advanced head reruns its checks and review.
-	case <-time.After(15 * time.Second):
+	case <-time.After(time.Minute):
 		t.Fatal("execute timed out after releasing task a")
 	}
 

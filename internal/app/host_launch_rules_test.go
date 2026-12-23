@@ -209,8 +209,9 @@ func TestCodexConfigurationInTwoLayers(t *testing.T) {
 	}
 }
 
-// The journal fails at the moment the provider is started again. The message
-// stays, and goes out once when the owner writes the next one.
+// The journal fails at the moment the provider is started again. Nothing starts
+// unrecorded, and once the journal works, the start goes through without
+// another word of the owner.
 func TestJournalFailsWhileAProviderIsStartedAgain(t *testing.T) {
 	hostTestHome(t)
 	h := serveTestHost(t, diffTestRepo(t))
@@ -235,12 +236,14 @@ func TestJournalFailsWhileAProviderIsStartedAgain(t *testing.T) {
 	if len(chat.driver.script.Launches()) != 1 {
 		t.Fatalf("a provider was started that nobody recorded: %q", chat.driver.script.Launches())
 	}
-	chat.say("two")
-	chat.received("two")
-	chat.driver.Finish()
-	chat.idle()
-	chat.receivedAre("one", "two")
+	// Nothing was started, so what the owner asked for still counts.
+	chat.until("the provider starts again", func() bool {
+		_, err := chat.ensureRunning()
+		return err == nil
+	})
 	if n := len(chat.driver.script.Launches()); n != 2 {
 		t.Errorf("%d starts, want 2", n)
 	}
+	chat.turn("two", "answer two")
+	chat.receivedAre("one", "two")
 }

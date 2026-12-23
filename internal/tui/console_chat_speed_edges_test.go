@@ -26,7 +26,8 @@ func TestJournalSpeedLeavesOutWhatWasNotMeasured(t *testing.T) {
 	}{
 		{"late output of an earlier process", []control.JournalRecord{reply(2, 400, 10*time.Second), reply(1, 9000, time.Second)}, 40, 1},
 		{"a late change of model of an earlier process", []control.JournalRecord{reply(2, 400, 10*time.Second), {Generation: 1, Kind: "session", OtherModel: true}}, 40, 1},
-		{"a reply that took next to no time", []control.JournalRecord{reply(2, 400, time.Microsecond)}, 0, 1},
+		{"a reply that took next to no time", []control.JournalRecord{reply(2, 400, time.Microsecond)}, 0, 0},
+		{"a normal reply after an absurd one", []control.JournalRecord{reply(2, 400, time.Microsecond), reply(2, 400, 10*time.Second)}, 40, 1},
 		{"a reply that took no time", []control.JournalRecord{reply(2, 400, 0)}, 0, 0},
 		{"a reply with a time below zero", []control.JournalRecord{reply(2, 400, 10*time.Second), reply(2, 400, -time.Second)}, 40, 1},
 		{"a reply without tokens", []control.JournalRecord{reply(2, 400, 10*time.Second), reply(2, 0, time.Second)}, 40, 1},

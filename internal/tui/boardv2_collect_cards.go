@@ -56,6 +56,9 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 			}
 		}
 	}
+	w.launch.mu.Lock()
+	b.Home.ChangedCoreCopy = w.launch.coreCopy
+	w.launch.mu.Unlock()
 }
 
 func applyFromYou(in flowIn, b *vm.Board) {

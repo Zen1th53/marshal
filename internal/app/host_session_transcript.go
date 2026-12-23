@@ -676,9 +676,16 @@ func (s *SessionTranscript) mask(text string) (string, bool) {
 	return s.maskWithin(text, transcriptTextBytes)
 }
 
-func (s *SessionTranscript) maskWithin(text string, limit int) (string, bool) {
-	firewall := security.NewFirewall(security.FirewallConfig{CanarySecrets: s.known()})
+// MaskConversation is the one rule for what a conversation shows and keeps: the
+// record, the Web Board and the terminal mask alike.
+func MaskConversation(text string, secrets []string) string {
+	firewall := security.NewFirewall(security.FirewallConfig{CanarySecrets: secrets})
 	text, _ = firewall.Redact(redaction.RedactBoardLinks(cleanTranscript(text)))
+	return text
+}
+
+func (s *SessionTranscript) maskWithin(text string, limit int) (string, bool) {
+	text = MaskConversation(text, s.known())
 	if len(text) <= limit {
 		return text, false
 	}

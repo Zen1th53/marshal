@@ -916,6 +916,19 @@ func (s *MarshalService) approve(ctx context.Context, runID string, resumeAmendm
 // external diff drivers and pagers are disabled; otherwise merging a hand-in
 // could run commands the worker chose, outside any worker sandbox.
 func gitMarshal(ctx context.Context, dir string, args ...string) (string, error) {
+	// Every worktree added here is detached, so adding it again is safe.
+	if len(args) > 1 && args[0] == "worktree" && (args[1] == "add" || args[1] == "list") {
+		var out string
+		err := hostgit.AwaitRegistrations(ctx, func() (err error) {
+			out, err = gitMarshalOnce(ctx, dir, args...)
+			return err
+		})
+		return out, err
+	}
+	return gitMarshalOnce(ctx, dir, args...)
+}
+
+func gitMarshalOnce(ctx context.Context, dir string, args ...string) (string, error) {
 	cmd, err := hostgit.Command(ctx, dir, args...)
 	if err != nil {
 		return "", err
