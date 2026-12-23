@@ -270,16 +270,11 @@ const centreInstanceEnv = "MARSHAL_TUI_INSTANCE"
 // the host could reach the owner's panes, with the markers of a Claude
 // Code session a provider would act as that session's child, and with those of
 // a service manager it would answer for that service.
-var hostLaunchOnlyEnv = []string{
+var hostLaunchOnlyEnv = append(workerenv.LaunchingSessionVars(),
 	centreInstanceEnv,
-	"TMUX", "TMUX_PANE",
-	"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID",
-	"CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_CHILD_NOTES_DIR",
-	"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-	"CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_PID",
 	"INVOCATION_ID", "JOURNAL_STREAM", "NOTIFY_SOCKET", "XPC_SERVICE_NAME",
 	"PWD", "OLDPWD",
-}
+)
 
 // hostEnvironment is the environment of a host started for root. The folder
 // the terminal was opened in may be deleted while the host runs, so the host
