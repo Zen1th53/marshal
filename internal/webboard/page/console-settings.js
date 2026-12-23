@@ -129,10 +129,10 @@ const words = {
   "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
   "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
   "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],
-  "claude-adapter": ["Claude Code adapter", "Conversations run over it. Without it, over Marshal’s own connection."],
+  "claude-adapter": ["Claude Code adapter", "Conversations and workers use it where they can. Otherwise: Marshal’s own connection."],
   "claude-adapter-updates": ["New versions of the Claude Code adapter", "They count from the next conversation."],
   "claude-adapter-version": ["Installed Claude Code adapter", "It stands in Marshal’s own folder."],
-  "codex-adapter": ["Codex adapter", "Conversations run over it. Without it, over Marshal’s own connection."],
+  "codex-adapter": ["Codex adapter", "Conversations and workers use it where they can. Otherwise: Marshal’s own connection."],
   "codex-adapter-updates": ["New versions of the Codex adapter", "They count from the next conversation."],
   "codex-adapter-version": ["Installed Codex adapter", "It stands in Marshal’s own folder."]
 };
