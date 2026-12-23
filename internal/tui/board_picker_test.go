@@ -34,20 +34,24 @@ func TestPickerSkippedForReturningUser(t *testing.T) {
 	}
 }
 
-func TestFirstRunSavesPreferredPlanner(t *testing.T) {
+// With several engines ready Marshal chooses none and starts no chat; with one
+// it takes it and says so, and who was left out.
+func TestFirstRunNeverChoosesInSilence(t *testing.T) {
 	installPickerStubs(t, "codex", "claude")
 	reset := time.Now().Add(3 * time.Hour)
-	w := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 50, reset))
-	if w.decideMarshalPicker(t.Context()) || w.pickerOpen() {
-		t.Fatal("first run prompted for a planner")
+	several := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 50, reset))
+	if several.decideMarshalPicker(t.Context()) || !several.plannerAsked() || loadDefaultProvider(several.providerRoot()) != "" {
+		t.Fatal("Marshal chose between two ready engines")
 	}
-	path := filepath.Join(w.providerRoot(), ".marshal", "default-provider")
-	data, err := os.ReadFile(path)
-	if err != nil {
-		t.Fatal(err)
+	if got, note := several.chooseMarshalProvider(t.Context()); got != "" || !strings.Contains(note, "/marshal model") || loadDefaultProvider(several.providerRoot()) != "" {
+		t.Fatalf("a chat start chose %q: %q", got, note)
 	}
-	if got := strings.TrimSpace(string(data)); got != "claude" {
-		t.Fatalf("file holds %q, want claude", got)
+	one := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 0, reset))
+	if one.decideMarshalPicker(t.Context()) || one.plannerAsked() || loadDefaultProvider(one.providerRoot()) != "codex" {
+		t.Fatal("the only ready engine was not taken")
+	}
+	if !strings.Contains(one.answer, "Codex is your Marshal") || !strings.Contains(one.answer, "Claude Code is at its limit") {
+		t.Fatalf("the choice was not said: %q", one.answer)
 	}
 }
 
