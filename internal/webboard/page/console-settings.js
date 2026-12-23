@@ -100,7 +100,7 @@ function visible(value) {
   return String(value ?? "").replace(/\S*token(?:=|%3d)\S*/gi, "[hidden]");
 }
 
-const engineNames = {any: "Any", claude: "Claude", codex: "Codex", agy: "agy", opencode: "OpenCode"};
+const engineNames = {any: "Any", claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode"};
 
 // The short name and the one sentence of the settings that stand first. The
 // others keep the words of the Board and of the catalogue.
@@ -114,7 +114,7 @@ const words = {
   [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine starts with the next conversation."],
   "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
   "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
-  "agy-worker-choice": ["agy workers", "New agy tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],
+  "agy-worker-choice": ["Antigravity workers", "New agy tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],
   [displayKey]: ["Backdrop", "Faint dots in the empty space of the first screen."]
 };
 

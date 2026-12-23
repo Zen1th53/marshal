@@ -1850,9 +1850,11 @@
       slot.scrollTop = 0;
       consoleTasks = architectureModules[3].mountConsoleTasks(slot, taskView, {
         evGet,
-        renderWorkControls: (f, id, box) => renderWorkControls(f, id, box, previewTask),
-        renderReviewWaitActions: (f, t, box) => renderReviewWaitActions(f, t, box, previewTask),
-        renderManualTask,
+        // TEMP WEBUI-W4B: every action of a task is one press.
+        press(cap, payload, button) {
+          if (!slot.contains(button) || architectureOffline) return;
+          return doNow(cap.op === "settings/set" ? newSettingRequest(cap, payload.value) : newWorkRequest(cap, payload), button);
+        },
         renderDiff(id, box) {
           var status = box.appendChild(el("p", "muted"));
           status.setAttribute("role", "status");

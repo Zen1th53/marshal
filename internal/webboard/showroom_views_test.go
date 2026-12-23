@@ -216,7 +216,7 @@ func showSettings(t *testing.T) []*showView {
 }
 
 func showViews(t *testing.T) []*showView {
-	return showSettings(t)
+	return append(showSettings(t), showTasks(t)...)
 }
 
 // TestShowroomViews writes the scenes of these views beside the others.
