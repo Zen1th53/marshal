@@ -63,33 +63,53 @@ func (s *MarshalService) checkDispatchBaseline(ctx context.Context, runID string
 // that holds the run's writer.
 const ownerCheckWriterWait = 10 * time.Minute
 
+// stoppedCheckWriterWait is the same for a check the owner stopped. It ends
+// before closing the runtime gives up on its background checks.
+const stoppedCheckWriterWait = backgroundCheckStopLimit - 5*time.Second
+
 // beginOwnerCheck records, for the task's exact result commit, that the check
 // the owner just set is running, and runs it in the background outside the
 // run's writer lock. It reports whether a check was started. The caller holds
 // the run's writer lock.
 func (s *MarshalService) beginOwnerCheck(ctx context.Context, runID, taskID, command string) bool {
-	run, rev, err := s.load(ctx, runID)
-	if err != nil {
+	task, ok := s.setOwnerCheck(ctx, runID, taskID, command, marshal.OwnerCheckRunning, "")
+	if !ok {
 		return false
 	}
-	i := taskIndex(run, taskID)
-	if i < 0 || run.Tasks[i].ResultCommit == "" || (run.Tasks[i].State != marshal.HandedIn && run.Tasks[i].State != marshal.Accepted) {
-		return false
-	}
-	commit := run.Tasks[i].ResultCommit
-	t := &run.Tasks[i]
-	t.OwnerCheckCommand, t.OwnerCheckCommit, t.OwnerCheckState, t.OwnerCheckLine = command, commit, marshal.OwnerCheckRunning, ""
-	if err := s.save(ctx, runID, run, rev); err != nil {
-		return false
-	}
-	task := *t
-	return s.ownedChecks().start(ctx, func(ctx context.Context) {
+	commit := task.ResultCommit
+	return s.ownedChecks().startFor(ctx, taskID, func(ctx context.Context) {
 		state, line := s.runOwnerCheck(ctx, runID, task, command, commit)
+		if errors.Is(context.Cause(ctx), errCheckStoppedByOwner) {
+			// Whatever the ended process left behind is no result.
+			ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), stoppedCheckWriterWait)
+			defer cancel()
+			s.finishOwnerCheck(ctx, runID, taskID, command, commit, marshal.OwnerCheckNotRun, marshal.CheckStoppedByOwner)
+			return
+		}
 		if ctx.Err() != nil {
 			return // cut by closing the runtime: that is no outcome of the check
 		}
 		s.finishOwnerCheck(ctx, runID, taskID, command, commit, state, line)
 	})
+}
+
+// setOwnerCheck records state for the check the owner just set on the task's
+// exact result commit. The caller holds the run's writer lock.
+func (s *MarshalService) setOwnerCheck(ctx context.Context, runID, taskID, command, state, line string) (marshal.Task, bool) {
+	run, rev, err := s.load(ctx, runID)
+	if err != nil {
+		return marshal.Task{}, false
+	}
+	i := taskIndex(run, taskID)
+	if i < 0 || run.Tasks[i].ResultCommit == "" || (run.Tasks[i].State != marshal.HandedIn && run.Tasks[i].State != marshal.Accepted) {
+		return marshal.Task{}, false
+	}
+	t := &run.Tasks[i]
+	t.OwnerCheckCommand, t.OwnerCheckCommit, t.OwnerCheckState, t.OwnerCheckLine = command, t.ResultCommit, state, line
+	if err := s.save(ctx, runID, run, rev); err != nil {
+		return marshal.Task{}, false
+	}
+	return *t, true
 }
 
 // runOwnerCheck runs the command in a clean checkout of the task's recorded

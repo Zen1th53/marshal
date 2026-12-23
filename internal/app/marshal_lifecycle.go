@@ -3620,7 +3620,7 @@ func (s *MarshalService) ProposeAmend(ctx context.Context, runID, reason string)
 		if err = s.preflightDraft(ctx, runID, run.BaseCommit, d); err == nil {
 			break
 		}
-		if turn != 0 || ctx.Err() != nil {
+		if turn != 0 || ctx.Err() != nil || errors.Is(err, errCheckStoppedByOwner) {
 			return MarshalDraft{}, false, err
 		}
 		prompt += "\nCorrect the proposed checks using these base-run diagnostics: " + err.Error()
@@ -4373,6 +4373,9 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 				run, rev, err = s.load(ctx, runID)
 				if err != nil {
 					return run, err
+				}
+				if run.State == marshal.AwaitingUser {
+					return run, marshalPauseError(run)
 				}
 				continue
 			}

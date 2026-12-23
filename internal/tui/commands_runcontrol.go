@@ -328,6 +328,12 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 			})
 		}
 	}
+	// The owner's check of a built task belongs to no step that ended above.
+	var checks []string
+	if w.stopsWorkers() {
+		checks = w.runtime.StopChecks()
+		stopped = stopped || len(checks) != 0
+	}
 	// Listed before anything below ends one, so the answer counts them.
 	workers := w.liveWorkers()
 	if w.executionClient == nil {
@@ -344,7 +350,11 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	if paused && !stopped && !w.stopsWorkers() {
 		return "The run is already paused, but a worker still runs in the Marshal that hosts this project. Stop it there.", nil
 	}
-	return "Stop requested. Worktrees, branches and hand-ins are kept.", nil
+	answer := "Stop requested. Worktrees, branches and hand-ins are kept."
+	if len(checks) != 0 {
+		answer += " Your check of " + strings.Join(checks, ", ") + " is stopped; it gave no result."
+	}
+	return answer, nil
 }
 
 // liveWorker is one task worker whose process is proven to run now.
