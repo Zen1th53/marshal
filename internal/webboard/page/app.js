@@ -2165,6 +2165,8 @@
     feedback("wait", "Sending the action…");
     return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
       body.confirmation = preview.confirmation;
+      return refresh(); // The preview spent the token; the next frame brings another.
+    }).then(function () {
       rememberSetting(body);
       sessionStorage.setItem(settingSubmitted, body.requestId);
       return settingPost(body).then(receipt => Promise.resolve(showSettingReceipt(body, receipt)).then(() => receipt), function (e) {
@@ -6520,8 +6522,9 @@
     return settingPost(Object.assign({}, body, {preview: true})).then(function (preview) {
       if (active && !active(view)) return;
       body.confirmation = preview.confirmation;
-      return settingPost(body).then(function (receipt) {
-        return showSettingReceipt(body, receipt);
+      return refresh().then(function () {
+        if (active && !active(view)) return;
+        return settingPost(body).then(function (receipt) { return showSettingReceipt(body, receipt); });
       });
     }).catch(function (e) {
       feedback("bad", e.message);
@@ -6967,6 +6970,8 @@
       return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined}));
     }).then(function (preview) {
       body.confirmation = preview.confirmation;
+      return refresh(); // The preview spent the token; the next frame brings another.
+    }).then(function () {
       try {
         rememberSetting(body);
         sessionStorage.setItem(settingSubmitted, body.requestId);
