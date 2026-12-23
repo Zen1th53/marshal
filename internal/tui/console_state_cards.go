@@ -353,23 +353,35 @@ func (w *Workspace) handleStateCardKey(event KeyEvent, d v2Decision) bool {
 	return true
 }
 
-// loadFinishedEvidence reads the changes of every delivered task of the run.
-func (w *Workspace) loadFinishedEvidence(ctx context.Context, id console.AttentionID) attentionEvidence {
+// loadRunEvidence reads the changes of every merged task of the run that a card
+// about its delivery names in Tree, each as its task handed them in.
+func (w *Workspace) loadRunEvidence(ctx context.Context, id console.AttentionID) attentionEvidence {
 	service, _, _ := w.webDetailRun(ctx)
 	if service == nil {
 		return attentionEvidence{}
 	}
-	record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, id.Binding)
+	record, err := service.Store.GetMarshalRun(ctx, service.ProjectID, id.Tree)
 	if err != nil {
 		return attentionEvidence{}
 	}
 	ev := attentionEvidence{revision: id.Revision, tree: id.Tree}
+	var tasks []string // of each file
+	seen := map[string]int{}
 	for _, task := range record.Value.Tasks {
 		if task.State != marshal.Merged {
 			continue
 		}
-		if h, _, ok := latestAttempt(ctx, service, id.Binding, task); ok {
-			ev.files = append(ev.files, w.attentionFiles("", h).files...)
+		if h, _, ok := latestAttempt(ctx, service, id.Tree, task); ok {
+			for _, file := range w.attentionFiles("", h).files {
+				ev.files, tasks = append(ev.files, file), append(tasks, task.PlanTaskID)
+				seen[file.Name]++
+			}
+		}
+	}
+	for i := range ev.files {
+		// A file that several tasks changed is named with its task.
+		if file := &ev.files[i]; seen[file.Name] > 1 {
+			file.Name += " · " + tasks[i]
 		}
 	}
 	return ev

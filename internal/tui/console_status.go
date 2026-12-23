@@ -203,10 +203,10 @@ func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 		return false
 	}
 	c.loaded = id
-	if id.Kind == waitsManual || id.Kind == waitsNotice || id.Kind == decisionFinished {
+	if id.Kind == waitsManual || id.Kind == waitsNotice || id.Kind == decisionFinished || id.Kind == decisionDelivery {
 		load := w.loadManualEvidence
-		if id.Kind == decisionFinished {
-			load = w.loadFinishedEvidence
+		if id.Kind == decisionFinished || id.Kind == decisionDelivery {
+			load = w.loadRunEvidence
 		}
 		ev := load(ctx, id)
 		if len(ev.files) == 0 {
