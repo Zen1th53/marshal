@@ -467,7 +467,7 @@ func (l *consoleThreadLog) waiting() string {
 // It does not compare the text, because the journal has it masked.
 func (l *consoleThreadLog) tookHosted(m consoleThreadMark) bool {
 	for _, r := range l.records {
-		if r.Seq > m.n && !r.Own && (r.State == vm.ThreadQueued || r.State == vm.ThreadRunning) {
+		if r.Seq > m.n && !r.Own && !r.FromMarshal && (r.State == vm.ThreadQueued || r.State == vm.ThreadRunning) {
 			return true
 		}
 	}
@@ -517,8 +517,8 @@ func journalThreadRecord(session string, r control.JournalRecord) vm.ThreadRecor
 		}
 	}
 	if r.State != "" {
-		out.Turn, out.State = chattransport.Turn{ID: string(r.Turn), Text: string(r.Text), Owner: true}, vm.ThreadState(r.State)
-		out.CutBy = r.CutBy
+		out.Turn, out.State = chattransport.Turn{ID: string(r.Turn), Text: string(r.Text), Owner: !r.FromMarshal}, vm.ThreadState(r.State)
+		out.CutBy, out.FromMarshal = r.CutBy, r.FromMarshal
 		return out
 	}
 	e := chattransport.Event{Kind: chattransport.EventKind(r.Kind), TurnID: string(r.Turn), MessageID: string(r.Message), ToolID: string(r.Call), Text: string(r.Text), IsError: r.Failed}

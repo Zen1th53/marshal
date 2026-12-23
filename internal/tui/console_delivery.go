@@ -259,6 +259,27 @@ func (l *consoleThreadLog) limitNote(now time.Time) string {
 	return "The provider's limit is reached. What waits goes out after the reset at " + resetClock(*l.queue.Limit.Until, now) + "."
 }
 
+// limitHead is limitNote for the one line above the chat beside the Board: it
+// must not ask for a message again that goes out by itself.
+func (l *consoleThreadLog) limitHead(now time.Time) string {
+	if l == nil {
+		return ""
+	}
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.queue == nil || l.queue.Limit == nil {
+		return ""
+	}
+	head := "at its limit; reset not known"
+	if l.queue.Limit.Until != nil {
+		head = "at its limit until " + resetClock(*l.queue.Limit.Until, now)
+	}
+	if n := strings.Count(l.waiting(), "\x00") - 1; n > 0 {
+		head += " · " + strconv.Itoa(n) + " waiting"
+	}
+	return head
+}
+
 // unsettled lists the messages that the owner can do something about: first the
 // one whose arrival is not known, then those that wait.
 func (l *consoleThreadLog) unsettled() (conversation string, messages []control.QueuedMessage) {
