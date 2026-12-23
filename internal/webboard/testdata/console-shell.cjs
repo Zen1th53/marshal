@@ -114,6 +114,10 @@ test('The heading is one sentence on what waits, else on what Marshal does', () 
   };
   assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' } }), 'Nothing waits on you.');
   assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' }, thread: { turns: [{ state: 'running' }] } }), 'Marshal is replying.');
+  // An order that Marshal carried out stands below the answer that is still written, and is no answer itself.
+  const ordered = { state: 'complete', engine: 'Marshal' };
+  assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' }, thread: { turns: [{ state: 'streaming', engine: 'claude' }, ordered] } }), 'Marshal is replying.');
+  assert.notEqual(lead({ run: 'ready' }, { top: { state: 'READY' }, thread: { turns: [{ state: 'complete', engine: 'claude' }, { ...ordered, state: 'running' }] } }), 'Marshal is replying.');
   assert.equal(lead({ run: 'working' }), 'Marshal is working.');
   assert.equal(lead({ run: 'working' }, { top: { state: 'REVIEWING' } }), 'Marshal is reviewing.');
   // The run still says MERGING after a merge, while the next task builds.
