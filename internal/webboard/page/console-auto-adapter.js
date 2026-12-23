@@ -51,7 +51,7 @@ export function mountConsoleAutoAdapter(host, board) {
       const review = latest && latest.review;
       if (choice.id === "architecture.open" &&
           ((review && !review.readOnly) || (board.reviewHanded && board.reviewHanded()))) {
-        board.navigate("#architecture");
+        board.navigate("#console/architecture");
         return undefined;
       }
       const sent = board.decide(choice, extra, label, shown);
