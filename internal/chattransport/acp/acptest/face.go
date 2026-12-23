@@ -103,6 +103,7 @@ func (a *agent) greeting() object {
 	}
 	if a.Face == Claude {
 		session["status"] = object{}
+		session["systemPrompt"] = object{"mode": object{"override": object{}}}
 		can["_meta"].(object)["claudeCode"] = object{"promptQueueing": true}
 	} else {
 		session["_meta"] = object{"ephemeral": object{}}
