@@ -177,8 +177,8 @@ func TestCtrlCClearsCommandQueue(t *testing.T) {
 }
 
 // Ctrl+C unwinds the innermost context first: with text in the composer
-// or the palette open, it clears or closes that and the running command (a
-// Manual build among them) keeps running. Only the next Ctrl+C, with nothing
+// or the palette open, it clears or closes that and the running command
+// keeps running. Only the next Ctrl+C, with nothing
 // left to unwind, stops it, and Activity says so.
 func TestCtrlCClearsInputBeforeStoppingTheCommand(t *testing.T) {
 	w := queueTestWorkspace(t)
