@@ -11,7 +11,9 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/auth"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/setuphint"
@@ -66,6 +68,9 @@ type launchState struct {
 	// permissionNoted is set once opening's state-folder repair note is in
 	// Activity, so a retried check does not repeat it.
 	permissionNoted bool
+	// coreCopy is the project's first core file that differs from Marshal's
+	// own, as the last check found it.
+	coreCopy *vm.CoreCopy
 }
 
 // OpenBoardAfterSetup lets a newly set-up project reach the Board when
@@ -218,7 +223,12 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 
 	// Opening already restored the state folder's permissions; what it
 	// found is said here, since its notice went to a log nobody reads.
+	var changed *vm.CoreCopy
+	if names := app.ChangedCoreCopies(layout.Root); len(names) > 0 {
+		changed = new(vm.CoreCopy(names[0]))
+	}
 	w.launch.mu.Lock()
+	w.launch.coreCopy = changed
 	noted := w.launch.permissionNoted
 	w.launch.permissionNoted = true
 	w.launch.mu.Unlock()

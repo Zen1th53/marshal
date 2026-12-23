@@ -13,8 +13,8 @@ import (
 
 // PanelSnapshot borrows the current Board. History contains earlier measured
 // System readings, oldest first, excluding the current one. Do not record
-// repaints as samples. EventFields is optional: Board activity has no branch,
-// task or producer ID. Never attribute the current checkout to an old event.
+// repaints as samples. EventFields is optional: a note of the Board has no
+// branch, task or ID. Never attribute the current checkout to an old event.
 type PanelSnapshot struct {
 	Board        vm.Board
 	History      []vm.System

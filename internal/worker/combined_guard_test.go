@@ -6,6 +6,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/sandbox"
+	"runtime"
 	"testing"
 )
 
@@ -38,6 +39,9 @@ func (p combinedGuardProcess) Run(ctx context.Context, command adapter.Command) 
 func TestHoneypotAndSocketObserverBothRetained(t *testing.T) {
 	for _, supervised := range []bool{false, true} {
 		t.Run(map[bool]string{false: "injected", true: "supervised"}[supervised], func(t *testing.T) {
+			if supervised && runtime.GOOS != "linux" {
+				t.Skip("the socket observer exists only on Linux")
+			}
 			observed, checked, refused, callerObserved := false, false, false, false
 			var refusal func(context.Context, sandbox.Refusal) error
 			if supervised {

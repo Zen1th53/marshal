@@ -113,8 +113,10 @@ class CleanInstallSmokeTests(unittest.TestCase):
         return process
 
     def test_clean_user_lifecycle_isolated(self):
-        with tempfile.TemporaryDirectory(prefix="clean-user-repo-") as repo_dir:
-            repo_path = pathlib.Path(repo_dir)
+        # A short folder keeps the daemon socket inside the repository: a longer
+        # socket path is placed elsewhere, and a Mac's own temporary folder is long.
+        with tempfile.TemporaryDirectory(prefix="mr-", dir="/tmp") as repo_dir:
+            repo_path = pathlib.Path(repo_dir).resolve()
             subprocess.run(["git", "init", "-b", "main"], cwd=repo_path, check=True)
             subprocess.run(
                 ["git", "config", "user.name", "Test User"], cwd=repo_path, check=True

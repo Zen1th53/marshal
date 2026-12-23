@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"time"
 )
@@ -103,13 +104,29 @@ func appBrowser(link string) string {
 	if !boardLink(link) || noDisplay() {
 		return ""
 	}
-	for _, path := range appBrowsers[platform] {
-		if !executable(path) || filepath.Base(path) == "chromium-browser" && startsSnap(path) {
+	for _, path := range installedAt(appBrowsers[platform]) {
+		if !executable(path) || filepath.Base(path) == "chromium-browser" && startsSnap(path) || pagesBlocked(path) {
 			continue
 		}
 		return path
 	}
 	return ""
+}
+
+// installedAt is paths and, on macOS, the same applications in the owner's own
+// Applications folder, where a browser installed without an administrator is.
+func installedAt(paths []string) []string {
+	home, err := os.UserHomeDir()
+	if platform != "darwin" || err != nil {
+		return paths
+	}
+	all := slices.Clone(paths)
+	for _, path := range paths {
+		if _, app, ok := strings.Cut(path, "/Applications/"); ok {
+			all = append(all, filepath.Join(home, "Applications", app))
+		}
+	}
+	return all
 }
 
 // appCommand opens the launcher page at page in an app window of browser. It

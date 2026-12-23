@@ -351,7 +351,6 @@ func TestOwnerWorkerKeptThroughKeptWorkContinuation(t *testing.T) {
 	ctx, r, service, result, launches := ownerWorkerProject(t)
 	ownerAgyReaders(service, ownerAgyQuota(36))
 	ownerReassign(t, ctx, r, service, result.RunID, result.TaskID, "agy")
-	t.Setenv(marshalRoleTurnTimeoutEnv, "2s")
 	base := service.Drivers["agy"].(manualTestWorker).Governed
 	held := base
 	attempt := 0
@@ -373,11 +372,10 @@ func TestOwnerWorkerKeptThroughKeptWorkContinuation(t *testing.T) {
 	drivers["agy"] = manualTestWorker{held}
 	service.Drivers = drivers
 
-	_, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID)
-	var timeout *ManualBuildTimeoutError
-	if !errors.As(err, &timeout) {
-		t.Fatalf("build past its limit = %v, want a ManualBuildTimeoutError", err)
-	}
+	buildPastItsLimit(t, func() bool { return attempt > 0 }, func() error {
+		_, err := manualStageAt(t, ctx, r, service, result.RunID, "build", result.TaskID)
+		return err
+	})
 	task := ownerWorkerTask(t, ctx, service, result.RunID, result.TaskID)
 	if task.State != marshal.Queued || task.KeptWork == "" || task.Worker != "agy" || task.OwnerWorker != "agy" {
 		t.Fatalf("after the timeout: state %s kept %q worker %q owner's choice %q", task.State, task.KeptWork, task.Worker, task.OwnerWorker)
