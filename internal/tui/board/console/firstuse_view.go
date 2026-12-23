@@ -71,10 +71,7 @@ func (c *FirstUseCard) lines(v FirstUseView, actions FirstUseActions, compact bo
 	if slices.ContainsFunc(c.data.Engines, vm.EngineReadiness.Required) {
 		title = "Programs on this machine"
 	}
-	head := title
-	if c.data.Guidance != nil {
-		head = "waits on you"
-	}
+	const head = "waits on you"
 	paint := v.paint
 	top := paint(fuDim, "   "+tl+rule+" ") + paint(fuAccent, head) + paint(fuDim, " "+strings.Repeat(rule, width-1-len(head))+tr+" ")
 	lines := []string{top}
@@ -132,8 +129,10 @@ func (c *FirstUseCard) lines(v FirstUseView, actions FirstUseActions, compact bo
 			line(strings.TrimSpace(hint), fuAccent)
 		}
 	}
-	if head != title {
-		line(title, fuBold)
+	line(title, fuBold)
+	names := 16
+	for _, e := range c.data.Engines {
+		names = max(names, uniseg.StringWidth(e.Label())+1)
 	}
 	for _, e := range c.data.Engines {
 		mark, ink := "?", fuUnknown
@@ -144,7 +143,7 @@ func (c *FirstUseCard) lines(v FirstUseView, actions FirstUseActions, compact bo
 			mark, ink = bad, fuMissing
 		}
 		label := e.Label()
-		row(mark+" ", ink, label+strings.Repeat(" ", max(1, 16-uniseg.StringWidth(label)))+string(e.State), fuNormal)
+		row(mark+" ", ink, label+strings.Repeat(" ", max(1, names-uniseg.StringWidth(label)))+string(e.State), fuNormal)
 	}
 	targets := FirstUseTargets(c.data)
 	command := slices.ContainsFunc(targets, func(t FirstUseTarget) bool { return t.Command })

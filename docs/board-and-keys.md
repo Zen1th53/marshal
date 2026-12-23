@@ -112,7 +112,7 @@ Marshal opens in the [Console](console.md). `/view board` shows the Board in thi
 | `Esc` in TYPE | Go to KEYS. While an answer runs, the first `Esc` stops it. In the conversation the first `Esc` only leaves the chat; use `Tab` to go to KEYS at once. |
 | `i` or `s` in KEYS | Go back to TYPE. |
 | `Enter` in TYPE | Send the message to the Marshal. |
-| `?` in KEYS, or in the empty line in TYPE | List the keys. |
+| `?` in KEYS, or in the empty line in TYPE | List the keys in short. `/help all` lists every key. |
 | `/` or `@` in TYPE | List Marshal's commands, or find a project file. `↑` and `↓` choose, `Tab` takes the choice into the line, `Esc` closes the list. |
 | `↑` / `↓` in the empty line in TYPE | Bring back what you wrote earlier. |
 | `Alt+P`, `Shift+Tab`, `Alt+M` in the conversation | Choose the model, the thinking level or the mode, where the provider offers them. |

@@ -54,13 +54,13 @@ class Element {
 }
 
 function page() {
-  const doc = {createElement: tag => new Element(tag, doc)};
+  const doc = {getElementById: () => null, createElement: tag => new Element(tag, doc)};
   doc.body = new Element("body", doc);
   doc.activeElement = doc.body;
   const previews = [], reads = [], said = [];
   // The page's own functions, as app.js defines them.
   const context = vm.createContext({
-    document: doc, crypto: require("node:crypto").webcrypto, Uint8Array, frame: null,
+    document: doc, $: id => doc.getElementById(id), crypto: require("node:crypto").webcrypto, Uint8Array, frame: null,
     auth: () => ({Authorization: "Bearer " + cfg.token}),
     // A browser names the page's own origin on every POST.
     boardFetch: (path, options) => fetch(cfg.board + path, {...options, headers: {...options.headers, Origin: cfg.board}}),

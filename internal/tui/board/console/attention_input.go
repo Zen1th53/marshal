@@ -98,6 +98,10 @@ func (a *Attention) Handle(k AttentionKey) bool {
 		}
 		a.selectItem(attentionStep(a.index, len(a.items), k.Key == "right"))
 	case "d", "esc":
+		if it := a.current(); k.Key == "d" && len(it.Files) == 0 && it.Tree != "" {
+			a.feedback = "The changes are still being read. Press d again in a moment."
+			return true
+		}
 		if len(a.current().Files) == 0 || k.Key == "esc" && !a.diff {
 			return false
 		}
