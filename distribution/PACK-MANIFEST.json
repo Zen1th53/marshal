@@ -21721,8 +21721,8 @@
     },
     {
       "path": "internal/tui/marshal_draft_failure_test.go",
-      "sha256": "fabafe9b6579b2769aecd5c1fbf38fbbde9ab76c6c0e3ae3b4b47c548c6d8e8a",
-      "bytes": 4084
+      "sha256": "e12773f91b9c3617ed885445b516eb30538030d587a530fb8839062284baab55",
+      "bytes": 4086
     },
     {
       "path": "internal/tui/marshal_draft_ready_test.go",
@@ -23366,8 +23366,8 @@
     },
     {
       "path": "internal/tui/refused_message_stays_listed_test.go",
-      "sha256": "03b1c1899f57a505131ede735281181f89d28b5d54a9fa8279183edf46f4c74f",
-      "bytes": 1971
+      "sha256": "5530a0ac3b7746161a4791755815aa16ff6fa8d1cc75d9a40922a61a2c4aa2d4",
+      "bytes": 2550
     },
     {
       "path": "internal/tui/refused_message_stays_unsent_test.go",

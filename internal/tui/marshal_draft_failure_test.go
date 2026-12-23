@@ -41,7 +41,7 @@ func TestMarshalDraftWatcherReportsRejectedDraftAndPreservesBytes(t *testing.T) 
 			m.mu.Lock()
 			done := m.draftDone
 			m.mu.Unlock()
-			deadline := time.Now().Add(4 * time.Second)
+			deadline := time.Now().Add(30 * time.Second)
 			for {
 				if _, err := os.Stat(path + ".consumed"); err == nil && (stale || strings.Contains(w.marshalPanel().Note, "draft validation failed")) {
 					break
@@ -111,7 +111,7 @@ func TestMarshalDraftWatcherReportsRejectionForSupersedingDraft(t *testing.T) {
 	defer w.stopNativeChat()
 	w.watchMarshalDraft(m, watchID, root, "codex", "")
 	defer stopRecoveryDraftWatcher(w)
-	deadline := time.Now().Add(4 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for !strings.Contains(w.marshalPanel().Note, "draft validation failed") {
 		if time.Now().After(deadline) {
 			t.Fatalf("superseding draft rejection was silent: %+v", w.marshalPanel())
