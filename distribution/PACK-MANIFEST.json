@@ -25061,8 +25061,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "aff5fb59e2251f46ffbc209779c356ad584fc4dfdc12bd51c407634ac823f6fe",
-      "bytes": 387815
+      "sha256": "ec74bd108a8e9ee0c9c69e94830ef593b65ae33cfe2b479ec82e07f3c9c2836e",
+      "bytes": 387897
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -25641,8 +25641,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-shell.cjs",
-      "sha256": "a4d2d5b98a8b9ea476b8e025470240e55ba509df39b625c9464462836d009d6d",
-      "bytes": 14093
+      "sha256": "9951216520c1e2f800ef68155861b07e29bed8203fb91ca6e7b473a1c4cec347",
+      "bytes": 14279
     },
     {
       "path": "internal/webboard/testdata/console-status-controller.cjs",
