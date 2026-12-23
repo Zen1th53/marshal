@@ -1482,7 +1482,7 @@ func chatShown(text string, secrets []string) string {
 	key := memo.Of(append([]string{text}, secrets...)...)
 	shown, ok := chatShownTexts.Get(key)
 	if !ok {
-		shown = redactChatText(text, secrets)
+		shown = RedactContent(app.MaskConversation(text, secrets), secrets)
 		chatShownTexts.Put(key, shown, len(shown))
 	}
 	return shown

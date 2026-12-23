@@ -8,39 +8,35 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
 // Text typed on the Board and an Enter long after it answer no card. The
 // card's own key, then Enter, still does.
 func TestEnterAfterTypedTextAnswersNoCard(t *testing.T) {
-	ctx := t.Context()
 	w, _ := dvPausedWorkspace(t)
 	dvWaitPaused(t, w)
 	w.paintHome(boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: time.Now()}, 120, 40)
 	if w.boardUI.homePauseRev == "" {
 		t.Fatal("no paused card on the Board")
 	}
-	at := time.Now().Add(time.Minute)
-	w.typedOnBoard(at)
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(time.Minute)})
-	if got := dvOutput(w); got != boardTypedEnterNote || w.typing.settle != nil {
-		t.Fatalf("Enter after typed text: %q", got)
+	c := newTypingClock(t)
+	typeOnBoard(w, c, "please wait with this one", 90*time.Millisecond)
+	// Ten seconds later an Enter, and one more: neither is the card's key.
+	for range 2 {
+		typeOnBoard(w, c, "\n", 90*time.Millisecond)
+		if got := dvOutput(w); got != boardTypedEnterNote || !w.boardUI.homeYesAt.IsZero() {
+			t.Fatalf("Enter after typed text: %q", got)
+		}
 	}
-	// A second Enter is no more the card's key than the first.
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEnter, At: at.Add(2 * time.Minute)})
-	if w.typing.settle != nil {
-		t.Fatal("the second Enter answers the card")
+	typeOnBoard(w, c, "y", 90*time.Millisecond)
+	if w.typing.ask == nil || !w.boardUI.homeYesAt.IsZero() {
+		t.Fatalf("y did not ask first: %q", dvOutput(w))
 	}
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyRune, Rune: 'y', At: at.Add(3 * time.Minute)})
-	if w.typing.ask == nil {
-		t.Fatalf("y asked nothing: %q", dvOutput(w))
-	}
-	w.typing.ask = nil
-	// Esc ends what was typed: an Enter is a key press again.
-	w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc, At: at.Add(4 * time.Minute)})
-	if w.typing.text {
-		t.Fatal("Esc did not end the typed text")
+	typeOnBoard(w, c, "\n", 90*time.Millisecond)
+	if w.boardUI.homeYesAt.IsZero() || w.typing.text {
+		t.Fatalf("y, then Enter, did not answer: %q", dvOutput(w))
 	}
 }
 
@@ -52,7 +48,7 @@ func TestChatMasksATypedKey(t *testing.T) {
 	v.Append(chat.Entry{Role: chat.You, Text: "My key is " + key + " keep it."})
 	lines, _, _ := v.Render(200, 20, chatStyle(NewTheme(ThemeNoColor, true, true), nil))
 	shown := strings.Join(lines, "\n")
-	if strings.Contains(shown, key) || !strings.Contains(shown, "My key is [REDACTED") || !strings.Contains(shown, "keep it.") {
+	if strings.Contains(shown, key) || !strings.Contains(shown, "My key is "+redaction.Marker) || !strings.Contains(shown, "keep it.") {
 		t.Fatalf("shown:\n%s", shown)
 	}
 	if v.Entries()[0].Text != "My key is "+key+" keep it." {
