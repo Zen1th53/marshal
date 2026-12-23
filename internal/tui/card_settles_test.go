@@ -22,6 +22,7 @@ func TestOwnConversationCardSettles(t *testing.T) {
 	s.firstAskLocked()
 	late := handCardSettles
 	press := func(event KeyEvent, after time.Duration) {
+		w.typing.down = heldKey{} // each is a press of its own
 		event.At = s.drawnAt.Add(after)
 		s.cardKey(event)
 	}
@@ -81,7 +82,7 @@ func TestBoardCardSettles(t *testing.T) {
 			w.paintHome(boardVisual{theme: NewTheme(ThemeNoColor, true, true), now: time.Now()}, 120, 40)
 		}
 		taken := func(after time.Duration) bool {
-			w.typing.settle = nil
+			w.typing.settle, w.typing.down = nil, heldKey{}
 			w.handleBoardKey(KeyEvent{Type: KeyRune, Rune: 'y', At: w.boardUI.cardAt.Add(after)})
 			return w.typing.settle != nil
 		}
@@ -124,7 +125,7 @@ func TestDidThisArriveSettles(t *testing.T) {
 		c.deliveryRows(c.thread, boardVisual{theme: w.theme}, console.View{Cols: 100, Rows: 30, Keys: true}, 0)
 	}
 	taken := func(after time.Duration) bool {
-		w.typing.settle = nil
+		w.typing.settle, w.typing.down = nil, heldKey{}
 		if !w.consoleDeliveryKey(KeyEvent{Type: KeyRune, Rune: 'y', At: c.delivery.drawnAt.Add(after)}) {
 			t.Fatal("the list did not take the key")
 		}

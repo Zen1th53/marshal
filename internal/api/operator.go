@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/buildversion"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -50,9 +51,19 @@ type OperatorVersionReply struct {
 	// StateFormat is the newest format of the project's state that the program
 	// reads and writes.
 	StateFormat int
+	// Edition is "default" or "governed". An earlier program does not say it.
+	Edition string `json:",omitempty"`
 	// Draining is true when this host finishes its work and ends. A client waits
 	// for its end and then starts a new host.
 	Draining bool `json:",omitempty"`
+}
+
+// Edition is the edition of this program as OperatorVersionReply names it.
+func Edition() string {
+	if statepath.PublicEngine {
+		return "default"
+	}
+	return "governed"
 }
 
 func (s *Server) operatorBoardRoutes(mux *http.ServeMux, credential *workerlaunch.Credential, host control.Client, version string) {
@@ -101,7 +112,7 @@ func (s *Server) operatorBoardRoutes(mux *http.ServeMux, credential *workerlaunc
 	mux.HandleFunc("GET "+operatorBoardFailurePath, failure)
 	mux.HandleFunc("POST "+operatorBoardFailurePath, failure)
 	mux.HandleFunc("GET /v1/operator/version", s.handle(func(context.Context, *http.Request) (any, error) {
-		reply := OperatorVersionReply{Version: version, ProjectID: s.runtime.ProjectIdentity(), Build: buildversion.Version, StateFormat: store.LatestSchemaVersion}
+		reply := OperatorVersionReply{Version: version, ProjectID: s.runtime.ProjectIdentity(), Build: buildversion.Version, StateFormat: store.LatestSchemaVersion, Edition: Edition()}
 		if host, ok := host.(interface{ Phase() app.HostPhase }); ok {
 			reply.Draining = host.Phase() != app.HostServing
 		}
@@ -125,7 +136,7 @@ func (s *Server) sessionOperation(host control.Client, credential *workerlaunch.
 			return nil, fmt.Errorf("%w: the request was cut off", model.ErrInvalid)
 		}
 		if len(body) > maxSessionBody {
-			return nil, fmt.Errorf("%w: the request is too large: an attachment has at most %d MiB", model.ErrInvalid, control.MaxAttachmentBytes>>20)
+			return nil, tooLarge(maxSessionBody)
 		}
 		command, err := decodeSessionCommand(body)
 		if err != nil {

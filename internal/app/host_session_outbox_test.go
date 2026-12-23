@@ -346,9 +346,8 @@ func TestOutboxKeepsMessagesThatCameAtABadTime(t *testing.T) {
 		h := newOutboxHost(t)
 		h.prepare("m", false)
 		h.provider.Fail(sessiontest.StepSend, sessiontest.Silent)
-		short, cancel := context.WithTimeout(ctx, 30*time.Millisecond)
-		defer cancel()
-		if r, err := h.Deliver(short, h.driver, 1, "m"); err == nil || r.State != hostlog.MessageUncertain {
+		short := newSendDeadline(ctx)
+		if r, err := h.Deliver(short, short.driver(h.driver), 1, "m"); err == nil || r.State != hostlog.MessageUncertain {
 			t.Fatalf("%s %v", r.State, err)
 		}
 		if _, err := h.SendAgain(ctx, "m", "again"); err != nil {
@@ -365,6 +364,43 @@ func TestOutboxKeepsMessagesThatCameAtABadTime(t *testing.T) {
 			t.Errorf("sent %v", got)
 		}
 	})
+}
+
+// sendDeadline is a context whose time runs out 30 ms after the message is on its
+// way to the provider. A deadline for the whole delivery can pass on a slow disk
+// while the message is still being saved, and then nothing is sent.
+type sendDeadline struct {
+	context.Context
+	over chan struct{}
+}
+
+func newSendDeadline(ctx context.Context) *sendDeadline {
+	return &sendDeadline{ctx, make(chan struct{})}
+}
+
+func (c *sendDeadline) Done() <-chan struct{} { return c.over }
+
+func (c *sendDeadline) Err() error {
+	select {
+	case <-c.over:
+		return context.DeadlineExceeded
+	default:
+		return nil
+	}
+}
+
+func (c *sendDeadline) driver(d chattransport.SessionDriver) chattransport.SessionDriver {
+	return sendDeadlineDriver{d, c}
+}
+
+type sendDeadlineDriver struct {
+	chattransport.SessionDriver
+	deadline *sendDeadline
+}
+
+func (d sendDeadlineDriver) Send(ctx context.Context, turn chattransport.Turn, o chattransport.Delivery) error {
+	time.AfterFunc(30*time.Millisecond, func() { close(d.deadline.over) })
+	return d.SessionDriver.Send(ctx, turn, o)
 }
 
 // callDriver runs a function in the place of Send.
@@ -441,9 +477,8 @@ func TestOutboxSavesTheOutcomeForALostClient(t *testing.T) {
 	h.open("silent")
 	h.prepare("silent", false)
 	h.provider.Fail(sessiontest.StepSend, sessiontest.Silent)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Millisecond)
-	defer cancel()
-	if r, err := h.Deliver(ctx, h.driver, 1, "silent"); r.State != hostlog.MessageUncertain || !errors.Is(err, context.DeadlineExceeded) {
+	ctx := newSendDeadline(context.Background())
+	if r, err := h.Deliver(ctx, ctx.driver(h.driver), 1, "silent"); r.State != hostlog.MessageUncertain || !errors.Is(err, context.DeadlineExceeded) {
 		t.Errorf("silent: %s %v", r.State, err)
 	}
 }

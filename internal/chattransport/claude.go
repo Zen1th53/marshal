@@ -90,7 +90,7 @@ func ClaudeArgs(s Session, sessionID string) []string {
 		"--permission-prompt-tool", ClaudePermissionTool,
 	}
 	if sessionID != "" {
-		args = append(args, "--resume", sessionID)
+		args = append(args, claudeResumeArgs(s, sessionID)...)
 	}
 	return append(args, s.Args...)
 }
@@ -292,7 +292,7 @@ func ClaudePermissionResult(input json.RawMessage, d Decision) json.RawMessage {
 	} else {
 		msg := strings.TrimSpace(d.Message)
 		if msg == "" {
-			msg = "Denied by the operator in the MARSHAL inbox."
+			msg = DeniedInInbox
 		}
 		out, _ = json.Marshal(struct {
 			Behavior string `json:"behavior"`

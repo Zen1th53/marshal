@@ -289,8 +289,16 @@ func (s *Store) SettingDecisions(ctx context.Context, projectID string, after in
 // LatestSettingDecisions returns the latest decision of every setting, by scope
 // and key, however old it is.
 func (s *Store) LatestSettingDecisions(ctx context.Context, projectID string) ([]SettingDecision, error) {
-	return readSettingDecisions(s.db.QueryContext(ctx, `SELECT data_json FROM setting_decision_latest
+	latest, err := readSettingDecisions(s.db.QueryContext(ctx, `SELECT data_json FROM setting_decision_latest
 		WHERE project_id=? ORDER BY scope, setting_key`, projectID))
+	if err != nil {
+		// A project that this version has not opened yet has no log.
+		var exists bool
+		if s.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM sqlite_master WHERE type='table' AND name='setting_decision_latest')`).Scan(&exists) == nil && !exists {
+			return []SettingDecision{}, nil
+		}
+	}
+	return latest, err
 }
 
 func readSettingDecisions(rows *sql.Rows, err error) ([]SettingDecision, error) {

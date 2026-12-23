@@ -221,11 +221,16 @@ func (cp *consolePanels) Sync() {
 // host readings and the session's known secrets for redaction.
 func (cp *consolePanels) snapshot() console.PanelSnapshot {
 	w := cp.w
-	s := console.PanelSnapshot{Board: w.boardV2(), KnownSecrets: append([]string(nil), w.GetUIState().KnownSecrets...)}
+	s := console.PanelSnapshot{Board: w.boardV2(), EventFields: consoleEventFields, KnownSecrets: append([]string(nil), w.GetUIState().KnownSecrets...)}
 	if h := w.hostWatch.Load(); h != nil {
 		s.History = consoleHostHistory(h.snapshot(), consolePanelHistory)
 	}
 	return s
+}
+
+// consoleEventFields is what a line of the Board says about its own origin.
+func consoleEventFields(e vm.Event) console.PanelFields {
+	return console.PanelFields{ID: e.ID, Task: e.Task, Branch: e.Branch}
 }
 
 // consoleHostHistory replays the watcher's ring: each earlier sample is
