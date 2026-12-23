@@ -19636,8 +19636,8 @@
     },
     {
       "path": "internal/tui/boardv2_flow.go",
-      "sha256": "2c264980ad94fff9698daa07cde8344b54613cf944f1145287c7cb8bf6e5373f",
-      "bytes": 89568
+      "sha256": "fcf1079824cae11dd46860dbf28e1e2ab85683db7f508cbfba7022ad74bd4807",
+      "bytes": 89846
     },
     {
       "path": "internal/tui/boardv2_flow_default.go",
@@ -20371,8 +20371,8 @@
     },
     {
       "path": "internal/tui/console_card_order_test.go",
-      "sha256": "d29137c0d47088d4c1836c0fa2e128d362693069ae21231f680bf08a42da5114",
-      "bytes": 6323
+      "sha256": "caad4a56c89e0e4b1cf89576182238d4f61b34afa53c138282aedc9f7f5088bd",
+      "bytes": 7429
     },
     {
       "path": "internal/tui/console_chat_speed.go",
