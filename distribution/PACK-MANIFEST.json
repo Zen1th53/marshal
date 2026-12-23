@@ -9611,13 +9611,13 @@
     },
     {
       "path": "internal/chattransport/acp/claudeacp.go",
-      "sha256": "10660233f3292457c205ee3955045efb8d0294774713c31b393378a459b445dd",
-      "bytes": 11978
+      "sha256": "d8a17d97a26731d7d49c817949ed5f4bf6e81379793e976a4e59d84f4af49ff3",
+      "bytes": 12508
     },
     {
       "path": "internal/chattransport/acp/claudeacp_test.go",
-      "sha256": "34420a5efc18f4796a9a962b74494370b54d34ed594b737432ff4560e301a4aa",
-      "bytes": 17135
+      "sha256": "7eff1c66544cd9b10358862b5d53b86fabf332577c988dfccb4ec5f3155a5534",
+      "bytes": 18623
     },
     {
       "path": "internal/chattransport/acp/client.go",
