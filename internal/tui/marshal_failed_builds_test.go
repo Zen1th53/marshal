@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -14,8 +15,8 @@ func TestFailedBuildIsKnownAfterARestart(t *testing.T) {
 	for name, c := range map[string]struct{ outcome, phase, saved, from, row string }{
 		"failed": {marshal.ManualFailed, "collecting worker result", "order-1 build failed: the worker stopped without changes",
 			"order-1 build failed: the worker stopped without changes", "order-1 build failed: the worker stopped"},
-		"timed out": {marshal.ManualTimedOut, "collecting worker result", "Task order-1 reached its build limit of 1m and was stopped.",
-			"order-1 build ended without a result: Task order-1 reached its build limit", "build ended without a result: Task order-1 reached"},
+		"timed out": {marshal.ManualTimedOut, "collecting worker result", (&app.ManualBuildTimeoutError{TaskID: "order-1", Limit: time.Minute}).Error(),
+			"order-1 reached its build limit of 1m and was stopped: build it again", "build ended without a result: Task order-1 reached"},
 		"never started": {marshal.ManualFailed, marshal.ManualStarting, "synthetic refusal", "order-1 is ready to build", ""},
 	} {
 		w := &Workspace{}

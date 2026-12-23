@@ -21186,13 +21186,13 @@
     },
     {
       "path": "internal/tui/marshal_failed_builds.go",
-      "sha256": "566be561c040b1e66817b218834679c8af09bb54c303ee327fec6fbe9c063d08",
-      "bytes": 1675
+      "sha256": "e104c912e5315006215ac1d4adc3dc61dbf5f25b66c6bbaf39ff31ce024a1b1b",
+      "bytes": 2142
     },
     {
       "path": "internal/tui/marshal_failed_builds_test.go",
-      "sha256": "29cb89a38c113df1b0160732e10185db58b89adce5d81935198c4190004e088b",
-      "bytes": 1914
+      "sha256": "d9faea3ee1d43c70ecbf11e2bdf570dc367b917a25b872a4754d9dbdf37d88d5",
+      "bytes": 1969
     },
     {
       "path": "internal/tui/marshal_goal_proposal_default.go",
@@ -21311,8 +21311,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_turn.go",
-      "sha256": "6fff1d7434b27bd2d7aec2f56289497ed47fedef779bc128ba83bf452b2ba0a2",
-      "bytes": 37769
+      "sha256": "049ba4f39f746c516d3af4bb312988c2c20ea5231c3390a0ac146cb75556238e",
+      "bytes": 37868
     },
     {
       "path": "internal/tui/marshal_manual_turn_test.go",
