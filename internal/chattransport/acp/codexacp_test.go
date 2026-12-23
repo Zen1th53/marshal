@@ -229,6 +229,17 @@ func TestCodexPermissions(t *testing.T) {
 			t.Errorf("answer %v: the turn ended with %+v", yes, end)
 		}
 	}
+	// The adapter has no No with which Codex goes on, so the owner reads why the
+	// turn is over, once and only after the No.
+	var why []string
+	for _, o := range c.seen {
+		if o.Event != nil && o.Event.Note == chattransport.NoteWarning {
+			why = append(why, string(o.Turn)+": "+o.Event.Text)
+		}
+	}
+	if len(why) != 1 || !strings.HasPrefix(why[0], "2: You refused this. Codex stopped there") {
+		t.Errorf("the owner reads %q", why)
+	}
 	ran := strings.Split(c.wrote("tool"), "\n")
 	if len(ran) != 2 || !strings.Contains(ran[0], `"ran":true`) || !strings.Contains(ran[1], `"ran":false`) {
 		t.Errorf("ran: %q", ran)
@@ -566,5 +577,49 @@ func TestCodexRequestsOfTheRealAdapter(t *testing.T) {
 	}
 	if again != 1 {
 		t.Errorf("it says %d times that Codex tries again", again)
+	}
+}
+
+// The start and the end of a command as codex-acp 2.17.0 writes them when Codex
+// takes it for listing files: a description, no command, and the exit code apart
+// from the output. A part of what ran is missing in the description.
+func TestCodexCommandWithoutItsWords(t *testing.T) {
+	const update = `{"send":{"jsonrpc":"2.0","method":"session/update","params":{"sessionId":"{session}","update":%s}}}`
+	steps := strings.Join([]string{
+		fmt.Sprintf(update, `{"sessionUpdate":"tool_call","toolCallId":"exec-1","name":"exec_command","kind":"read","title":"List files in 'nonexistent-dir-xyz'","status":"in_progress"}`),
+		fmt.Sprintf(update, `{"sessionUpdate":"tool_call_update","toolCallId":"exec-1","status":"failed","content":[{"type":"content","content":{"type":"text","text":"ALPHA-LINE\nls: cannot access\n"}}],"rawOutput":{"exit_code":2}}`),
+		`{"say":"ok"}`}, ",")
+	var s acptest.Scenario
+	if err := json.Unmarshal([]byte(`{"turns":[{"steps":[`+steps+`]}]}`), &s); err != nil {
+		t.Fatal(err)
+	}
+	c := codexTalks(t, CodexOptions{}, s).start()
+	c.say("1")
+	used := c.until("the call", codexKind(chattransport.EventToolUse)).Event
+	const want = "Codex's description: List files in 'nonexistent-dir-xyz'"
+	if used.ToolInput != want || used.Detail != want || used.Quiet != chattransport.QuietRead {
+		t.Errorf("the call is shown as %q, %q, %q", used.ToolInput, used.Detail, used.Quiet)
+	}
+	ended := c.until("its end", codexKind(chattransport.EventToolResult)).Event
+	if !ended.IsError || !strings.Contains(ended.Output, "ALPHA-LINE") || !strings.HasSuffix(ended.Output, "(exit code 2)") {
+		t.Errorf("its end: %+v", ended)
+	}
+}
+
+// A stop of the owner is no refusal.
+func TestCodexStopIsNoRefusal(t *testing.T) {
+	c := codexIn(t, "long-turn").start()
+	c.say("1")
+	c.until("a text", codexKind(chattransport.EventTextDelta))
+	if err := c.Interrupt(timeout(t, patience), "1"); err != nil {
+		t.Fatal(err)
+	}
+	if end := c.result(); end.Text != "interrupted" {
+		t.Errorf("the turn ended with %+v", end)
+	}
+	for _, o := range c.seen {
+		if o.Event != nil && o.Event.Note == chattransport.NoteWarning {
+			t.Errorf("the owner reads %q", o.Event.Text)
+		}
 	}
 }

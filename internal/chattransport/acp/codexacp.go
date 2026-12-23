@@ -29,6 +29,24 @@ const codexInputMessage = "Codex needs your input to continue."
 // is read; see CodexToolName.
 const codexServerTool = "MCP tool"
 
+// CodexRefused is said when a No has ended the turn. For a change of files, and
+// for most commands, the adapter offers no other No than the one that stops
+// Codex, and it takes every other answer for that one too. Over Marshal's own
+// connection Codex goes on without the change.
+const (
+	CodexRefused   = "You refused this. " + CodexNoEndsAll
+	CodexNoEndsAll = "Codex stopped there: its ACP adapter cannot tell it to go on without this step. Write what Codex should do instead."
+)
+
+// codexCommand is Codex's tool for commands. The adapter passes the command on
+// only when it runs as a terminal. One that Codex takes for reading, listing or
+// searching has a description instead, which can leave out a part of what ran,
+// so codexDescribes stands before it.
+const (
+	codexCommand   = "exec_command"
+	codexDescribes = "Codex's description: "
+)
+
 // ErrNotOwnersMode means that the adapter does not keep to the mode Marshal
 // chose, so somebody else than the owner could approve. The version of the
 // adapter need not be the reason: a company's rules for Codex can be.
@@ -72,6 +90,7 @@ func NewCodex(o CodexOptions, d chattransport.DriverOptions) (chattransport.Sess
 		Copies:       true,
 		SignIn:       "codex login",
 		Questions:    true,
+		RefusedNote:  CodexRefused,
 		OwnAnswer:    "_note",
 		Steer:        SessionSteering("Codex"),
 		ToolName:     codexToolKind,

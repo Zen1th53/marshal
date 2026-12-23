@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -493,6 +494,11 @@ func (d *hostedDriver) pass(o chattransport.Observation) {
 		if e.Kind == chattransport.EventText && e.Text == agyEndedByNo && d.why != "" && d.refused == o.Turn {
 			event := *e
 			event.Text = "Marshal refused this: " + d.why + " The turn ended."
+			o.Event = &event
+		}
+		if e.Kind == chattransport.EventError && e.Text == acp.CodexRefused && d.why != "" && d.refused == o.Turn {
+			event := *e
+			event.Text = "Marshal refused this: " + d.why + " " + acp.CodexNoEndsAll
 			o.Event = &event
 		}
 	}

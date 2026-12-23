@@ -116,6 +116,9 @@ type Options struct {
 	// is Marshal's own line: the text of a turn that ended without a word, and
 	// the reason of one that the agent reports as cancelled. "" adds nothing.
 	Refused string
+	// RefusedNote is for an agent whose cancelled turn stays an interrupted one:
+	// a line of its own that says why the turn ended with the refusal.
+	RefusedNote string
 	// SignIn is the command with which the owner signs in. It is only named
 	// in the error.
 	SignIn string
@@ -1037,6 +1040,11 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	if line != "" && refusal && err == nil && reply.Reason == "cancelled" {
 		e.Text = line // nobody interrupted it
 	}
+	if said := g.s.options.RefusedNote; said != "" && refusal && err == nil && reply.Reason == "cancelled" {
+		note := chattransport.Event{Kind: chattransport.EventError, SessionID: g.id, Text: said}
+		note.Note = chattransport.NoteWarning
+		g.event(turn, note)
+	}
 	if line != "" && silent {
 		g.event(turn, chattransport.Event{Kind: chattransport.EventText, MessageID: g.nextText(), Text: line})
 	}
@@ -1602,6 +1610,9 @@ func (t *toolCall) asked(call json.RawMessage) json.RawMessage {
 // words are the title of a call without an input, with the files that it leaves
 // out: nobody can say yes to "Edit files".
 func (t *toolCall) words() string {
+	if t.tool == codexCommand && len(t.input) == 0 && t.title != "" {
+		return codexDescribes + t.title
+	}
 	var missing []string
 	for _, place := range t.places {
 		if !strings.Contains(t.title, filepath.Base(place)) {
@@ -1618,6 +1629,9 @@ func (t *toolCall) words() string {
 func (t *toolCall) summary() string {
 	if len(t.input) > 0 {
 		return chattransport.Summarize(t.input, 160)
+	}
+	if t.tool == codexCommand && t.title != "" {
+		return chattransport.OneLine(t.words(), 160)
 	}
 	if len(t.places) > 0 && t.title != "" && (len(t.diffs) == 0 || t.diffs[0].Meta.Kind == "") {
 		return chattransport.OneLine(t.words(), 160)

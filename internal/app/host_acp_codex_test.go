@@ -313,6 +313,9 @@ func TestCodexCards(t *testing.T) {
 	if ran := b.wrote("tool"); len(ran) != 2 || !strings.Contains(ran[0], `"ran":true`) || !strings.Contains(ran[1], `"ran":false`) {
 		t.Errorf("ran: %q", ran)
 	}
+	if text := c.transcriptText(); strings.Count(text, "You refused this. Codex stopped there") != 1 {
+		t.Errorf("the owner does not read why the turn is over: %s", text)
+	}
 	// The no ended the turn, so the words go with the next message, once.
 	c.send("three", "go on")
 	c.ends("three")
