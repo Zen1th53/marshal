@@ -3630,6 +3630,11 @@
       "bytes": 3283
     },
     {
+      "path": "internal/app/join_at_idle_exit_test.go",
+      "sha256": "0bb33023fe1bfa56a3cbbeca31fb67a2d8e14995b33a23ba12c5ca360ffaa077",
+      "bytes": 894
+    },
+    {
       "path": "internal/app/knowledge_binding.go",
       "sha256": "95500f78418e6e5ad1dafb33ca1879a08307e7608a0f94048d15c6b60465894e",
       "bytes": 9094
@@ -6913,6 +6918,11 @@
       "path": "internal/app/status_words.go",
       "sha256": "2c46aa04d1e8d8aea77ac2bb61a6be470b69acd72babf5915a8c1c1fed3b3756",
       "bytes": 1173
+    },
+    {
+      "path": "internal/app/stop_two_reviews_extreme_test.go",
+      "sha256": "6ad6215481a5247d4a15ce10f351784ab7a33f1c66034980b5a259a02e43d494",
+      "bytes": 1583
     },
     {
       "path": "internal/app/strong_fixture_test.go",
@@ -20300,6 +20310,11 @@
       "bytes": 2019
     },
     {
+      "path": "internal/tui/covered_card_boxes_test.go",
+      "sha256": "656da1b4d242d6c7fefea13fb4837aa2491098f4d04fecde3fbc4da370000ef3",
+      "bytes": 4117
+    },
+    {
       "path": "internal/tui/crash_question_time_test.go",
       "sha256": "472bd8e0c1181d6d61fda01b9582fd79718ca6c111cb1f3930c27d9e2dcfb025",
       "bytes": 1270
@@ -20915,6 +20930,11 @@
       "bytes": 18863
     },
     {
+      "path": "internal/tui/leaving_during_the_start_check_test.go",
+      "sha256": "f951774d811c5c9cd4845e17d71a9005163d9ce92d651c651a856c719b3c9157",
+      "bytes": 885
+    },
+    {
       "path": "internal/tui/legacy_cue_helper_test.go",
       "sha256": "0dad89199d3f5b04d16cd5348815bcf20cb8d125aa86a00f723ddbbd031e8857",
       "bytes": 490
@@ -20953,6 +20973,11 @@
       "path": "internal/tui/limits_format_test.go",
       "sha256": "cc7661c6693267f298a56ccf04b8cf33eea12be2391d8c5619de00ea3bef6356",
       "bytes": 3604
+    },
+    {
+      "path": "internal/tui/line_keys_beside_other_things_test.go",
+      "sha256": "2b136da67d8dc6a9cdd6b8e7b29d2c5acadd8201b1b1652ec9fa6699ed900112",
+      "bytes": 1394
     },
     {
       "path": "internal/tui/live_provider_error_test.go",
@@ -22130,6 +22155,11 @@
       "bytes": 4025
     },
     {
+      "path": "internal/tui/notice_turn_other_window_test.go",
+      "sha256": "7241834ea478d5216c083192dbbafeae51903e011a9c17fafb25912e5b4cde8e",
+      "bytes": 2955
+    },
+    {
       "path": "internal/tui/old_worker_records.go",
       "sha256": "0c99189f1f497b83d888d3c5d1de536fd0866e10f1facdb5ada2ee066747d7cb",
       "bytes": 11088
@@ -22870,6 +22900,11 @@
       "bytes": 2947
     },
     {
+      "path": "internal/tui/refused_message_stays_listed_test.go",
+      "sha256": "03b1c1899f57a505131ede735281181f89d28b5d54a9fa8279183edf46f4c74f",
+      "bytes": 1971
+    },
+    {
       "path": "internal/tui/registry.go",
       "sha256": "a54c709d65f9b9646dd9c2c9eeeb17645a8a27da1b6d5a557c536e0ccb81f71d",
       "bytes": 22098
@@ -23343,6 +23378,11 @@
       "path": "internal/tui/terminal_resume_linux.go",
       "sha256": "8a05e0d822c74d8aa8e162c410ac3ea3b2e3617dc45a158eeee9553db1361793",
       "bytes": 1368
+    },
+    {
+      "path": "internal/tui/terminal_resume_linux_test.go",
+      "sha256": "e42579dca9841a21f6ddeb17b23a5bb7ac740fccd5a90d82f3c9178f6760fa4e",
+      "bytes": 1989
     },
     {
       "path": "internal/tui/terminal_resume_other.go",
@@ -24168,6 +24208,11 @@
       "path": "internal/tui/web_tool_output.go",
       "sha256": "6a5dbe939f5d2a25e7009902e22b1828143ecf70c1b99f4dfbac7e0f6da30fd1",
       "bytes": 798
+    },
+    {
+      "path": "internal/tui/web_typed_close_test.go",
+      "sha256": "80239bf1f9b98ba37b4c169b504278b6c1c27c3dd69725bc55568d8e10f5b805",
+      "bytes": 1060
     },
     {
       "path": "internal/tui/web_worker_output.go",
@@ -25710,6 +25755,11 @@
       "bytes": 650
     },
     {
+      "path": "internal/webboard/team_reason_links_test.go",
+      "sha256": "3d2893d24dcd97de0431dc1ee47bb3184f22c4ee878c4534e4c692bf3ed8249e",
+      "bytes": 393
+    },
+    {
       "path": "internal/webboard/testdata/actions.cjs",
       "sha256": "c2e02a7799bce4000f5fafc8a42cb3e2d605fc38ce88fd0512f0ba75fac1838e",
       "bytes": 19897
@@ -26003,6 +26053,11 @@
       "path": "internal/webboard/testdata/synthetic_thread.cjs",
       "sha256": "f1984bad7e723431c1613edcd2bc312dcc5cea76e6502700db8dcbf481f03ea7",
       "bytes": 2734
+    },
+    {
+      "path": "internal/webboard/testdata/team-reason-links.cjs",
+      "sha256": "f4e5979dbb0794dc6d8aa99fa9e5399ae80fe56442095a93cdf71afa3c62b1ad",
+      "bytes": 1735
     },
     {
       "path": "internal/webboard/testdata/vitals.cjs",
