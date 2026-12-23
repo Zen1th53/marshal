@@ -142,6 +142,10 @@ type Observation struct {
 	Facts     *Facts // with EventFacts
 	Withdrawn string // with EventAskWithdrawn: the ID of the request
 	Usage     *Usage // with EventResult: what the turn used; nil when unknown
+
+	// OwnerTook is how long the turn had waited for the owner's answers when
+	// this was seen. The host sets it, not a driver.
+	OwnerTook time.Duration
 }
 
 // Question is one question of the provider to the owner. Its texts are written

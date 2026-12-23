@@ -37,6 +37,8 @@ func (s *journalSpeed) follow(r control.JournalRecord) {
 		if r.OtherModel {
 			s.replies = nil
 		}
+	case chattransport.EventHandOver:
+		s.replies = nil // the replies before this line are of another agent
 	case chattransport.EventResult:
 		u := r.Usage
 		if r.Failed || u == nil || u.OutputTokens == nil || u.ModelTime == nil || *u.OutputTokens <= 0 || *u.ModelTime <= 0 {
