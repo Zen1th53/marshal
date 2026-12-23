@@ -104,10 +104,35 @@
   // A scene that names a view opens the page on it.
   let viewOpen = false;
   function openView() {
+    if (viewOpen === null) { viewOpen = true; return; } // The page is there already.
     if (!scene.view && !viewOpen) return;
     viewOpen = !!scene.view;
     location.hash = "#console/" + (scene.view || "chat");
   }
+  // The scenes stand apart, but the page is one: a section opened from the M
+  // shows its own recorded work, and the conversation comes back as it was left.
+  const homes = {tasks: "tasks", reviews: "reviews", architecture: "arch-accepted", limits: "limits", logs: "logs", host: "host", settings: "settings"};
+  let talk = null;
+  function visit(view) {
+    if (!view || view === (scene.view || "chat")) return;
+    if (view === "chat") {
+      clear();
+      viewOpen = false;
+      ({scene, step, frame, stopped, began} = talk || {scene: scenes.get("open"), step: 0, frame: {...scenes.get("open").steps[0].frame}, stopped: "", began: {}});
+      talk = null;
+      advance(scene.steps.length - 1);
+      send();
+    } else if (scenes.has(homes[view])) {
+      if (!scene.view) talk = {scene, step, frame, stopped, began};
+      viewOpen = null;
+      play(homes[view]);
+      send();
+    }
+  }
+  // The page keeps the section in the browser's history, not in its address.
+  const push = history.pushState;
+  history.pushState = function (state, ...rest) { push.call(this, state, ...rest); visit(state?.consoleView); };
+  window.addEventListener("popstate", event => visit(event.state?.consoleView));
   // show puts the last step of a scene on the screen, at once.
   function show(id, at = Infinity) {
     jump++;
