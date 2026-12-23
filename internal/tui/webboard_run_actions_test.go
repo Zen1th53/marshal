@@ -87,7 +87,7 @@ func TestWebRunOpReceiptMatrix(t *testing.T) {
 				t.Fatal(err)
 			}
 			stale := runTestAction(t, w, cap, "60112233445566778899aabbccddeeff", webboard.SettingPayload{})
-			if out, err := w.ExecuteCommand(t.Context(), "/stop all"); err != nil || out != stopWorkAnswer {
+			if out, err := w.ExecuteCommand(t.Context(), "/stop all"); err != nil || out != nothingRunsAnswer {
 				t.Fatalf("terminal Stop: %q %v", out, err)
 			}
 			if r := w.webWorkCommand(stale); r.Status != "refused" {
