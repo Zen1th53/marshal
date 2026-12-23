@@ -498,8 +498,12 @@ func (s *HostSessions) fork(ctx context.Context, id, made string, before control
 		}
 	}
 	if err != nil {
-		if errors.Is(err, chattransport.ErrTurnBusy) {
+		switch {
+		case errors.Is(err, chattransport.ErrTurnBusy):
 			err = fmt.Errorf("%w: %w", model.ErrConflict, err)
+		case errors.Is(err, chattransport.ErrRefused):
+			// Otherwise a client takes the refusal for a lost answer and asks again.
+			err = fmt.Errorf("%w: %s", model.ErrUnavailable, strings.TrimPrefix(err.Error(), chattransport.ErrRefused.Error()+": "))
 		}
 		return c.outbox.maskError(err)
 	}

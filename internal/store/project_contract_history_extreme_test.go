@@ -71,6 +71,42 @@ func TestContractHistoryUsesGoalAtAcceptance(t *testing.T) {
 	}
 }
 
+// An acceptance from the chat carries the chat's conversation. The goal is then
+// known only while the project has its goals in one session.
+func TestContractHistoryNamesTheGoalOfAChatAcceptance(t *testing.T) {
+	for _, sessions := range [][]string{{"board"}, {"board", "another-board"}} {
+		s := projectStore(t)
+		if err := s.InitMCPProposals(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		c, audience, _ := contextStoreDraft(t, s, nil)
+		want := ""
+		for i, session := range sessions {
+			goal := intakeGoal()
+			goal.ID += session
+			goal.SessionID, goal.ProjectID = session, c.Project.CanonicalID
+			if err := s.SaveGoalContract(t.Context(), goal, 0); err != nil {
+				t.Fatal(err)
+			}
+			if want = goal.ID; i > 0 {
+				want = ""
+			}
+		}
+		req := admitContextDecision(t, s, c, true, "history-goal")
+		at := time.Now().UTC().Add(time.Second)
+		if _, _, err := s.RecordProjectContractInstruction(t.Context(), c.Project, "chat-conversation", "launch", "browser:history", BrowserAcceptanceInstruction, at); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := s.CommitMCPProjectContractDecisionOnInstruction(t.Context(), req, true, audience, at, contextAudit(req, at)); err != nil {
+			t.Fatal(err)
+		}
+		list, err := s.ProjectContractRevisions(t.Context(), c.Project)
+		if err != nil || len(list) != 1 || list[0].Goal != want {
+			t.Fatalf("%v: goal %q wanted, got %+v %v", sessions, want, list, err)
+		}
+	}
+}
+
 func TestContractAdmissionRefusesDroppedComponent(t *testing.T) {
 	s, c, _, _ := acceptedContextStore(t)
 	baseDigest, _ := c.CanonicalDigest()
