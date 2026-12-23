@@ -5136,8 +5136,8 @@
     },
     {
       "path": "internal/app/marshal_role_model.go",
-      "sha256": "c9da4030856338acf61099020820af02981928f4c374a56e9f7cad5fb5616bf3",
-      "bytes": 16982
+      "sha256": "b5d5a8b82242063d9c43ffbf1b4861d30e9394d5b3e9cf4f9544a12447c2f2b9",
+      "bytes": 17091
     },
     {
       "path": "internal/app/marshal_role_recheck.go",
