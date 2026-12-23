@@ -339,7 +339,7 @@ worker selection unchanged. To recheck OpenCode, use
 
 ### Symptom
 
-A governed build (`-tags governed`) does not open on a Mac. It says: **"This edition cannot run work on a Mac, because the sandbox it needs for its workers (bubblewrap) exists only on Linux; the default edition of Marshal works on this Mac."** `marshal doctor` says the same in its `isolation` row.
+A governed build (`-tags governed`) runs no workers on a Mac. Where macOS's own sandbox works, it can open for planning and review; otherwise it does not open. The reason it gives is: **"This edition cannot run work on a Mac, because the sandbox it needs for its workers (bubblewrap) exists only on Linux; the default edition of Marshal works on this Mac."** `marshal doctor` says the same in its `isolation` row.
 
 ### Why
 
@@ -347,7 +347,7 @@ Governed workers run inside Marshal's Linux confinement: bubblewrap and a progra
 
 ### How to Fix It
 
-On the Mac, use the default edition. To use the governed edition, open the project on a Linux machine, amd64 or arm64 (a server, a cloud VM or a local VM).
+On the Mac, use the default edition. To run governed workers, open the project on a Linux machine, amd64 or arm64 (a server, a cloud VM or a local VM).
 
 If a run stops with **"This computer (…) cannot run … workers"** in any other case, the parentheses name the actual cause. Update Marshal, then continue the run.
 
@@ -429,7 +429,7 @@ From 1.1.0 Marshal always draws the Marshal chat itself, on the left of the Boar
 
 ## Antigravity Does Not Start as the Marshal
 
-If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the Marshal there: Marshal needs that file for its own rules and never changes yours. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working. In the governed edition Antigravity can be chosen as the Marshal, but its chat does not start yet (the chat says `No strong model for planner`), even after `/harness verify-native agy` says it is ready. Choose Claude Code there. For any other reason, the message in the chat says what is missing, such as the sign-in or a check.
+If the project has an `.agents/hooks.json` of its own, Antigravity cannot be the Marshal there: Marshal needs that file for its own rules and never changes yours. Choose Claude Code or Codex with **Ctrl+K → Change the Marshal**, or type `/marshal model claude` or `/marshal model codex`. Antigravity workers and reviews keep working. In the governed edition Antigravity can be chosen as the Marshal, but its chat does not start yet (Marshal says that Antigravity cannot be the Marshal in the governed edition yet), even after `/harness verify-native agy` says it is ready. Choose Claude Code there. For any other reason, the message in the chat says what is missing, such as the sign-in or a check.
 
 ## "Did This Message Arrive?"
 

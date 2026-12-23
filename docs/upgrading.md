@@ -29,7 +29,7 @@ Without a terminal to ask in, nothing is changed.
 
 **If you started `marshal serve` by hand**, stop it before you upgrade, or when the new window tells you that it has another version. It does not end by itself.
 
-**If you go back to 1.0.8**, first let the new Marshal end: close every window and browser tab of the project and wait until it has ended by itself, about five minutes after its work is done and nothing waits for your answer. 1.0.8 does not notice that a newer one is still running, and both would then write in the same conversation.
+**If you go back to 1.0.8**, first let the new Marshal end: close every window and browser tab of the project and wait until it has ended by itself, about five minutes after its work is done and nothing waits for your answer. 1.0.8 does not notice that a newer one is still running, and both would then write in the same conversation. 1.0.8 also needs tmux, so install it again if you removed it.
 
 Your status line arrangement, the Advanced switch and the backdrop choice are saved across projects. They change nothing on the Board.
 
