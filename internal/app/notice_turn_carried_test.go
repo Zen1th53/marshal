@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	ct "github.com/Zen1th53/marshal/internal/chattransport"
@@ -53,7 +54,7 @@ func TestAnswerToANoticeGoesAlongAndIsNoPlaceToGoBackTo(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	carried, err := next.missing(records)
+	carried, err := next.missing(records, time.Time{})
 	if err != nil {
 		t.Fatal(err)
 	}
