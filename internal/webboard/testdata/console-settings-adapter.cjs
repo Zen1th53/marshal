@@ -367,7 +367,7 @@ async function run() {
   find('value').oninput();
   project = 'other';
   await context.refresh();
-  assert.equal(find('row-console-display').attrs['aria-pressed'], 'true');
+  assert.equal(find('row-rework-limit').attrs['aria-pressed'], 'false');
   find('row-rework-limit').onclick();
   assert.equal(find('value').value, '3');
   project = null;
@@ -382,6 +382,7 @@ async function run() {
   assert.equal(record(), undefined);
   project = null;
   await context.refresh();
+  find('row-console-display').onclick();
 
   // The project moves while a receipt is followed: the reads stop, and the
   // change is settled once its project is back.
