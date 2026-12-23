@@ -17,6 +17,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/chattransport/askform"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
 
@@ -237,7 +238,7 @@ type pendingAsk struct {
 	helper bool   // a helper asks, whose end is not the end of the turn
 	allow  string // the option for this one time; "" when there is none
 	reject string
-	form   *form
+	form   *askform.Form
 }
 
 // cancelled is the answer when the request is no longer wanted.
@@ -1043,7 +1044,11 @@ func (s *Session) Answer(ctx context.Context, ask chattransport.PermissionAsk, a
 		if p.form == nil {
 			return nil, fmt.Errorf("%w: the request is not a question", chattransport.ErrBadAnswer)
 		}
-		return p.form.answer(answers)
+		content, err := p.form.Answer(answers)
+		if err != nil {
+			return nil, err
+		}
+		return formReply{Action: "accept", Content: content}, nil
 	})
 }
 

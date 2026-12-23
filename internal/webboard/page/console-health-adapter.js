@@ -16,18 +16,6 @@
 // reset waits for a new reading and never counts as room.
 import { renderHealth } from "./console-health.js";
 
-// The Board labels a second account by its folder in the home directory
-// ("~/.codex-2"). The pane refuses anything that looks like a path, so it
-// gets the folder name alone; every other label is left for it to judge.
-function accountLabel(label) {
-  const folder = /^~\/(\.?[\w…-]+)$/u.exec(label || "");
-  return folder ? folder[1] : label;
-}
-
-function paneFrame(frame) {
-  return {...frame, limits: (frame.limits || []).map(q => ({...q, label: accountLabel(q.label)}))};
-}
-
 export function mountConsoleHealth(slot, view, controller = {}) {
   const doc = slot.ownerDocument;
   // Leaving the view gives focus back to whatever opened it.
@@ -55,9 +43,9 @@ export function mountConsoleHealth(slot, view, controller = {}) {
   function update(frame, now = Date.now()) {
     if (disposed || !frame) return;
     if (!pane) {
-      pane = renderHealth(slot, {view, frame: paneFrame(frame), now, previewTeam, refreshLimits});
+      pane = renderHealth(slot, {view, frame, now, previewTeam, refreshLimits});
     } else if (frame !== source) {
-      pane.update(paneFrame(frame), now);
+      pane.update(frame, now);
     } else if (frame.system !== system) {
       // A vitals event replaces the gauges of the frame on screen and draws
       // it at once, so now is when the reading arrived.

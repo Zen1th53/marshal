@@ -179,7 +179,7 @@ func TestWorkerOutputIsTheMaskedEndOfTheNewestWorker(t *testing.T) {
 	save(now.Add(-time.Hour), "synthetic older worker\n")
 	save(now, strings.Repeat("synthetic line\n", 1000)+"write to "+syntheticMail+"\nthe end\n")
 	text, err := WorkerOutput(root, "run", "a", now, 200)
-	if err != nil || !strings.HasPrefix(text, "[The earlier output is left out here.]\nsynthetic line\n") || !strings.HasSuffix(text, "\nthe end\n") || strings.Contains(text, syntheticMail) || len(text) > 300 {
+	if err != nil || !strings.HasPrefix(text, "[The earlier output is left out here, about ") || !strings.HasSuffix(text, "\nthe end\n") || strings.Contains(text, syntheticMail) || len(text) > 300 {
 		t.Errorf("end = %q, %v", text, err)
 	}
 	if text, err := WorkerOutput(root, "run", "a", now.Add(time.Minute), 200); text != "" || err != nil {

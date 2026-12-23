@@ -295,6 +295,9 @@ func defaultAuthPreflight(ctx context.Context, provider, binary string, env []st
 	cmd.Env = mergeAuthProbeEnv(os.Environ(), env)
 
 	out, err := workerlaunch.CombinedOutput(cmd)
+	if errors.Is(err, exec.ErrWaitDelay) && cmd.ProcessState.Success() {
+		err = nil // it answered; a helper of it only keeps the output open
+	}
 	if err == nil {
 		RecordAuthPreflightObservation(AuthObservation{
 			Provider:   "codex",

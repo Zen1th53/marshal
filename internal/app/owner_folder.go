@@ -47,9 +47,9 @@ func (f taskFolder) meets(worker taskFolder) bool {
 
 // openOnTaskLocked is the owner's conversation that is open on this work, or being
 // opened: its provider, or empty. The caller holds mu.
-func (s *HostSessions) openOnTaskLocked(work taskFolder) string {
+func (s *HostSessions) openOnTaskLocked(work taskFolder) (provider string, takenOver bool) {
 	if s.opening != nil && s.opening.Work.meets(work) {
-		return s.opening.Provider
+		return s.opening.Provider, s.opening.Work.TaskID != ""
 	}
 	for _, c := range s.open {
 		if c.work.empty() || !c.work.meets(work) {
@@ -59,10 +59,10 @@ func (s *HostSessions) openOnTaskLocked(work taskFolder) string {
 		over := c.ended
 		c.mu.Unlock()
 		if !over {
-			return c.provider
+			return c.provider, c.work.TaskID != ""
 		}
 	}
-	return ""
+	return "", false
 }
 
 // beginOpening keeps workers away from the work of a conversation while it is
@@ -134,8 +134,8 @@ func (s *MarshalService) claimTask(runID string, t marshal.Task) (release func()
 	work := s.taskFolderOf(runID, t)
 	sessions.mu.Lock()
 	defer sessions.mu.Unlock()
-	if provider := sessions.openOnTaskLocked(work); provider != "" {
-		return nil, ownerConversationRefusal(t.PlanTaskID, provider)
+	if provider, takenOver := sessions.openOnTaskLocked(work); provider != "" {
+		return nil, ownerConversationRefusal(t.PlanTaskID, provider, takenOver)
 	}
 	sessions.starting = append(sessions.starting, &work)
 	return func() {
@@ -153,7 +153,7 @@ func (s *HostSessions) claimFolder(path string) (release func(), err error) {
 	work := taskFolder{Folders: []string{path}}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if provider := s.openOnTaskLocked(work); provider != "" {
+	if provider, _ := s.openOnTaskLocked(work); provider != "" {
 		return nil, fmt.Errorf("%w: a conversation with %s is open in this folder", model.ErrConflict, provider)
 	}
 	s.starting = append(s.starting, &work)
@@ -174,8 +174,8 @@ func (s *MarshalService) OwnerConversationOn(runID string, tasks ...marshal.Task
 	sessions.mu.Lock()
 	defer sessions.mu.Unlock()
 	for _, t := range tasks {
-		if provider := sessions.openOnTaskLocked(s.taskFolderOf(runID, t)); provider != "" {
-			return ownerConversationRefusal(t.PlanTaskID, provider)
+		if provider, takenOver := sessions.openOnTaskLocked(s.taskFolderOf(runID, t)); provider != "" {
+			return ownerConversationRefusal(t.PlanTaskID, provider, takenOver)
 		}
 	}
 	return nil
@@ -192,12 +192,16 @@ func (s *MarshalService) OwnerConversationIn(runID string, run marshal.Run) erro
 	})...)
 }
 
-const ownerConversationWords = "You have taken over "
+const (
+	ownerConversationWords = "You have taken over "
+	// The conversation was opened with the folder among its own (--add-dir).
+	ownerFolderWords = "Your conversation may write in the folder of "
+)
 
 // OwnerConversationSentence is the refusal of claimTask in the text of an error,
 // which can have come from another process, or empty.
 func OwnerConversationSentence(text string) string {
-	at := strings.Index(text, ownerConversationWords)
+	at := max(strings.Index(text, ownerConversationWords), strings.Index(text, ownerFolderWords))
 	if at < 0 || !strings.Contains(text[at:], "finish or close your conversation") {
 		return ""
 	}
@@ -205,13 +209,17 @@ func OwnerConversationSentence(text string) string {
 	return strings.TrimSuffix(text, ".") + "."
 }
 
-func ownerConversationRefusal(task, provider string) error {
+func ownerConversationRefusal(task, provider string, takenOver bool) error {
+	words := ownerFolderWords
+	if takenOver {
+		words = ownerConversationWords
+	}
 	name := provider
 	if spec, ok := providerspec.Lookup(provider); ok {
 		name = cmp.Or(spec.Name, name)
 	}
 	return &DispatchAdmissionError{Admission: DispatchAdmission{Code: AdmissionOwnerConversation, TaskID: safeAdmissionTaskID(task), Reason: fmt.Sprintf(
-		ownerConversationWords+"%s: finish or close your conversation with %s first. /%s shows it, and /end in it closes it", task, name, provider)}}
+		words+"%s: finish or close your conversation with %s first. /%s shows it, and /end in it closes it", task, name, provider)}}
 }
 
 func init() {

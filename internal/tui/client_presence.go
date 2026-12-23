@@ -34,17 +34,30 @@ func (w *Workspace) joinHost(client control.Client) {
 	}
 	id := control.Ref("terminal-" + uuid.NewString())
 	project := w.runtime.ProjectIdentity()
+	join := func(ctx context.Context, wait time.Duration) *control.ClientLease {
+		call, cancel := context.WithTimeout(ctx, wait)
+		defer cancel()
+		reply, err := sessions.SessionOperation(call, control.SessionCommand{ProjectID: project, Operation: control.ClientJoined{Client: id, Kind: control.ClientTerminal}})
+		if err != nil {
+			return nil
+		}
+		return reply.Lease
+	}
+	others := func(ctx context.Context) int {
+		if lease := join(ctx, quitHostWait); lease != nil {
+			return lease.Others
+		}
+		return 0
+	}
+	w.otherTerminals.Store(&others)
 	// One goroutine for both, so that a late renewal cannot follow the leave.
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		asked := false
 		for ctx.Err() == nil {
 			asked = true
-			call, cancel := context.WithTimeout(ctx, clientJoinWait)
-			reply, err := sessions.SessionOperation(call, control.SessionCommand{ProjectID: project, Operation: control.ClientJoined{Client: id, Kind: control.ClientTerminal}})
-			cancel()
 			wait := clientJoinRetry
-			if err == nil && reply.Lease != nil {
-				wait = max(clientJoinRetry, min(time.Until(reply.Lease.RenewBefore), time.Minute))
+			if lease := join(ctx, clientJoinWait); lease != nil {
+				wait = max(clientJoinRetry, min(time.Until(lease.RenewBefore), time.Minute))
 			}
 			select {
 			case <-ctx.Done():

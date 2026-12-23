@@ -1694,6 +1694,8 @@ func (g *generation) item(m Message, own bool) {
 		}
 	case h == nil:
 		return
+	default:
+		defer g.helped(i) // it can have helpers of its own
 	}
 	show := func(e chattransport.Event) {
 		if own {

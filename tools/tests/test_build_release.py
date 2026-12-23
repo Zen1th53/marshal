@@ -4,6 +4,7 @@ import os
 import pathlib
 import shutil
 import subprocess
+import sys
 import tarfile
 import tempfile
 import unittest
@@ -16,6 +17,10 @@ COMMIT = "0123456789abcdef"
 BUILD_DATE = "2026-08-18T12:00:00Z"
 
 
+@unittest.skipUnless(
+    sys.platform.startswith("linux"),
+    "a release is built on Linux: it needs GNU tar, and the test runs the Linux program it built",
+)
 class BuildReleaseTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls):

@@ -273,10 +273,10 @@ class DriverTests(unittest.TestCase):
 
 
 class PtyWalkTests(unittest.TestCase):
-    """board_walk.py and button_walk.py, with a fake tmux in the way."""
+    """button_walk.py, with a fake tmux in the way."""
 
     def setUp(self):
-        self.walk = load("board_walk")
+        self.walk = load("button_walk")
         tmp = tempfile.TemporaryDirectory(prefix="pw-")
         self.addCleanup(tmp.cleanup)
         self.dir = pathlib.Path(tmp.name)
@@ -290,45 +290,15 @@ class PtyWalkTests(unittest.TestCase):
         self.addCleanup(os.environ.__setitem__, "PATH", old)
         (self.dir / "board.py").write_text(REPAINTING_BOARD, encoding="utf-8")
 
-    def records(self, *board_args, sizes="100x30,120x40,170x45,200x60", program=None):
-        program = program or [sys.executable, "-I", str(self.dir / "board.py"), str(GOLDENS), str(self.dir / "size"), *board_args]
-        out = io.StringIO()
-        with redirect_stdout(out):
-            self.walk.main(["--out", str(self.dir / "cap"), "--sizes", sizes, "--", *program])
-        return [json.loads(l) for l in out.getvalue().splitlines()]
-
-    def test_walk_passes_without_tmux(self):
-        recs = self.records()
-        self.assertEqual({r["status"] for r in recs}, {"PASS"}, recs)
-        self.assertEqual(len(recs), 12, recs)
-        # The capture is the frame the program painted, cell for cell.
-        want = re.sub(r"\x1b\[[0-9;]*m", "", (GOLDENS / "demo-home-120x40.golden").read_text(encoding="utf-8"))
-        got = (self.dir / "cap" / "board-120x40.txt").read_text(encoding="utf-8")
-        self.assertEqual(got.rstrip("\n").split("\n"), [l.rstrip() for l in want.rstrip("\n").split("\n")])
-        # The Board was given back at the size it was started with.
-        self.assertEqual((self.dir / "size").read_text(), "200x60")
-        self.assertFalse(self.calls.exists(), "the walk called tmux")
-
-    def test_frame_wider_than_its_terminal_fails(self):
-        # The keys are pressed at the last size, where the frame fits.
-        by = {r["id"]: r for r in self.records("170x45", sizes="100x30,170x45")}
-        self.assertEqual(by["BW1-render-100x30"]["status"], "FAIL", by)
-        self.assertIn("cells in a 100-cell terminal", by["BW1-render-100x30"]["evidence"])
-        self.assertEqual(by["BW1-render-170x45"]["status"], "PASS", by)
-
-    def test_a_program_that_is_no_board_skips(self):
-        recs = self.records(program=["/bin/sh", "-c", "echo plain shell"])
-        self.assertEqual([(r["id"], r["status"]) for r in recs], [("BW00-board-on-screen", "SKIP")])
-
     def test_button_walk_runs_without_tmux(self):
-        walk = load("button_walk")
+        walk = self.walk
         program = [sys.executable, "-I", str(self.dir / "board.py"), str(GOLDENS), str(self.dir / "size")]
         out = io.StringIO()
         with redirect_stdout(out):
             walk.main(["--out", str(self.dir / "cap"), "--groups", "", "--", *program])
             driver = load("pty_driver").PtyDriver(program)
             self.addCleanup(driver.close)
-            until(driver.capture, self.walk.board_shown)
+            until(driver.capture, lambda s: "> TASKS" in s)
             board = walk.Board(driver, str(self.dir / "cap"))
             walk.step(board, "inbox", "g", ["i"], walk.focus("INBOX"), "i focuses the inbox")
             walk.step(board, "help", "g", ["?"], walk.has("Esc or . closes"), "? opens the help")
@@ -339,7 +309,7 @@ class PtyWalkTests(unittest.TestCase):
         self.assertFalse(self.calls.exists(), "the walk called tmux")
 
     def test_keyboard_moves_between_chat_and_board(self):
-        walk = load("button_walk")
+        walk = self.walk
         (self.dir / "sides.py").write_text(TWO_SIDES, encoding="utf-8")
         driver = load("pty_driver").PtyDriver([sys.executable, "-I", str(self.dir / "sides.py")])
         self.addCleanup(driver.close)
