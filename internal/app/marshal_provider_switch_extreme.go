@@ -108,9 +108,11 @@ func (r *Runtime) prepareProcess05ProviderSwitch(ctx context.Context, s *Marshal
 	}
 	now := time.Now().UTC()
 	if task.AssignedHarness == req.Task.Worker {
-		if choice := req.Task.WorkerChoiceFor(req.Task.Worker); choice != nil && choice.ModelArg != "" {
+		if choice := req.Task.WorkerChoiceFor(req.Task.Worker); choice != nil && choice.ModelArg != "" &&
+			(!choice.ByDefault || s.projectSettingsSnapshot(ctx, run.Settings).HasWorkerModelDefault(req.Task.Worker)) {
 			return p05, nil
 		}
+		// The built-in default is nobody's choice: it is moved to like any other.
 		// Flexible worker models: the plan's model is a preference. When it
 		// is not verified or is limited, the task moves to another verified
 		// model of the same provider before its lane opens.

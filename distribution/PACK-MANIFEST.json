@@ -5221,8 +5221,8 @@
     },
     {
       "path": "internal/app/marshal_provider_switch_extreme.go",
-      "sha256": "3e56a0d28e7baab1c2ad782fcaac99744155c0a19f71e4b868246d596f0d2fbb",
-      "bytes": 9931
+      "sha256": "75b9734c8e5ad51ba2c2593cf6e92a759e401466d9bed388a81ba4356ae2e172",
+      "bytes": 10121
     },
     {
       "path": "internal/app/marshal_provider_switch_test.go",
