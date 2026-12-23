@@ -53,10 +53,10 @@ function evidence(box, e, hooks) {
     else node(box, "p", "ct-muted", "No findings recorded.");
   }
   if (e.returned) group(box, "Sent back", [e.returned], "ct-findings");
-  if (e.earlier) {
-    node(box, "h3", "ct-verdict", words("Earlier review", "attempt " + e.earlier.attempt,
-      verdicts.get(e.earlier.verdict) || e.earlier.verdict, e.earlier.reviewer));
-    group(box, "Its findings", e.earlier.reasons, "ct-findings");
+  for (const old of e.earlier || []) {
+    node(box, "h3", "ct-verdict", words("Earlier review", "attempt " + old.attempt,
+      verdicts.get(old.verdict) || old.verdict, old.reviewer));
+    group(box, "Its findings", old.reasons, "ct-findings");
   }
   group(box, "Checks", e.checks, "ct-checks");
   if (e.claimsRefusal) group(box, "Hand-in claims", [e.claimsRefusal]);
@@ -312,7 +312,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
     const shown = [];
     for (const id of (reviews ? details : tasks).keys()) {
       const t = tasks.get(id), e = details.get(id);
-      if (reviews && !e.verdict && !e.reasons?.length && !e.earlier) continue;
+      if (reviews && !e.verdict && !e.reasons?.length && !e.earlier?.length) continue;
       shown.push({key: JSON.stringify([...scope, id, reviews && [e.base, e.result, e.diffId]]),
         index: reviews ? 0 : laneIndex(t.state), id, t, e});
     }
@@ -334,10 +334,10 @@ export function createConsoleTasks(root, view, hooks = {}) {
       if (before !== row.item) list.insertBefore(row.item, before || null);
       Object.assign(row, {frame, task: t, detail: e, runId});
       setText(row.name, [id, reviews ? e.title : t.title].filter(Boolean).join(" "));
-      workerMeta(row, reviews ? e.reviewer || e.earlier?.reviewer || "" : words(t.writer, t.model, t.effort,
+      workerMeta(row, reviews ? e.reviewer || e.earlier?.[0]?.reviewer || "" : words(t.writer, t.model, t.effort,
         t.returns && "Sent back " + t.returns + "×", !["building", "review", "waiting"].includes(t.state) && t.state),
         reviews ? null : frame.lanes?.items, id);
-      setText(row.result, reviews ? verdicts.get(e.verdict) || e.verdict || (e.earlier ? "Earlier review" : "") :
+      setText(row.result, reviews ? verdicts.get(e.verdict) || e.verdict || (e.earlier?.length ? "Earlier review" : "") :
         t.state !== "building" && e && hooks.figures?.(e) || "");
       if (!reviews) liveLines(row, frame.lanes?.items, id);
       row.result.className = "ct-result" + (reviews && e.verdict === "accept" ? " ct-ok" :

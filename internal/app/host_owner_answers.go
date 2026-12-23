@@ -12,6 +12,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/google/uuid"
+
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -80,6 +82,10 @@ type OwnerQuestion struct {
 	OpenedAt       time.Time             `json:"openedAt"`
 	AnsweredAt     *time.Time            `json:"answeredAt,omitempty"`
 	RequestReceipt *OwnerAnswerReceipt   `json:"requestReceipt,omitempty"`
+	// AskedSession is the provider session that asked, "" when it was not known.
+	// Source changes when a later start of the conversation takes the question
+	// over; Launch stays the one that asked.
+	AskedSession string `json:"askedSession,omitempty"`
 }
 
 type ownerQuestionPointer struct {
@@ -235,6 +241,10 @@ func (h *ExecutionHost) openOwnerQuestion(ctx context.Context, source OwnerQuest
 	}
 	sum := sha256.Sum256([]byte(digest.String()))
 	rec := OwnerQuestion{Source: source, Project: h.runtime.ProjectID(), ID: id, Launch: source.Launch, Revision: ptr.Revision + 1, Status: OwnerQuestionStatusOpen, Question: strings.TrimSpace(question), Choices: choices, Digest: hex.EncodeToString(sum[:]), OpenedAt: time.Now().UTC()}
+	// The launch may not have known its session yet: the first turn makes it.
+	if rec.AskedSession = source.Session; rec.AskedSession == "" {
+		rec.AskedSession, _ = h.Brokers().BrokerTransportSession(source.Launch, source.Owner, source.Provider)
+	}
 	if loadErr == nil {
 		rec = existing
 	}
@@ -344,7 +354,12 @@ func (h *ExecutionHost) AnswerOwnerQuestion(ctx context.Context, req OwnerAnswer
 		return fail("stale", rec, errors.Join(model.ErrConflict, err))
 	}
 	source := rec.Source
-	if session, live := h.Brokers().BrokerTransportSession(source.Launch, source.Owner, source.Provider); !live || (source.Session != "" && session != source.Session) {
+	session, live := h.Brokers().BrokerTransportSession(source.Launch, source.Owner, source.Provider)
+	live = live && (source.Session == "" || session == source.Session)
+	h.mu.Lock()
+	canOpen := h.chatOpener != nil
+	h.mu.Unlock()
+	if !live && !canOpen {
 		return fail("stale", rec, model.ErrNotFound)
 	}
 	c := rec.Choices[choice]
@@ -353,6 +368,13 @@ func (h *ExecutionHost) AnswerOwnerQuestion(ctx context.Context, req OwnerAnswer
 	rec.RequestReceipt = receipt
 	if err := h.saveOwnerQuestion(ctx, rec); err != nil {
 		return fail("refused", rec, err)
+	}
+	if !live {
+		// The conversation that asked is not open, for example after a
+		// restart. The saved answer goes to it as soon as it is.
+		h.hub.Publish("owner-question", rec.Revision)
+		h.openChatForOwnerAnswer(rec)
+		return OwnerAnswerResult{Status: OwnerAnswerQueued, Record: rec, Receipt: receipt}
 	}
 	result := h.deliverOwnerAnswer(ctx, rec)
 	if result.Status == OwnerAnswerQueued {
@@ -403,13 +425,14 @@ func (h *ExecutionHost) startQueuedOwnerAnswer(saved OwnerQuestion) {
 				continue
 			}
 			if err != nil || rec.Status != OwnerQuestionStatusOpen || rec.Revision != saved.Revision ||
-				rec.Source != saved.Source || !rec.RequestReceipt.IsQueued() || rec.RequestReceipt.ReceiptID != id {
+				!rec.RequestReceipt.IsQueued() || rec.RequestReceipt.ReceiptID != id {
 				h.unlockOwnerQuestion()
 				return
 			}
 			result := h.deliverOwnerAnswer(ctx, rec)
 			h.unlockOwnerQuestion()
-			if result.Status != OwnerAnswerQueued {
+			// Without an open conversation the answer waits for the next one.
+			if result.Status != OwnerAnswerQueued && !result.Receipt.IsQueued() {
 				return
 			}
 		}
@@ -433,7 +456,7 @@ func (h *ExecutionHost) deliverOwnerAnswer(ctx context.Context, rec OwnerQuestio
 	if err := h.saveOwnerQuestion(ctx, rec); err != nil {
 		return fail(err)
 	}
-	err := h.Brokers().DeliverBrokerTurn(ctx, source.Launch, source.Owner, source.Provider, source.Session, chattransport.Turn{ID: receipt.ReceiptID, Text: receipt.Label, Owner: true})
+	err := h.Brokers().DeliverBrokerTurn(ctx, source.Launch, source.Owner, source.Provider, source.Session, chattransport.Turn{ID: receipt.ReceiptID, Text: h.ownerAnswerText(rec), Owner: true})
 	if errors.Is(err, chattransport.ErrTurnBusy) {
 		receipt.DeliveryState = OwnerAnswerQueued
 		if err := h.saveOwnerQuestion(context.WithoutCancel(ctx), rec); err != nil {
@@ -466,6 +489,118 @@ func (h *ExecutionHost) deliverOwnerAnswer(ctx context.Context, rec OwnerQuestio
 	}
 	h.hub.Publish("owner-question", rec.Revision)
 	return OwnerAnswerResult{Status: "answered", Record: rec, Receipt: receipt}
+}
+
+// ownerAnswerText is the chosen label. A conversation that may not remember the
+// question gets it too.
+func (h *ExecutionHost) ownerAnswerText(rec OwnerQuestion) string {
+	label := rec.RequestReceipt.Label
+	if rec.Source.Launch == rec.Launch {
+		return label
+	}
+	if session, live := h.Brokers().BrokerTransportSession(rec.Source.Launch, rec.Source.Owner, rec.Source.Provider); live && session != "" && session == rec.AskedSession {
+		return label
+	}
+	return "You asked before the restart: " + rec.Question + "\nMy answer: " + label
+}
+
+// background runs work that ends with the host.
+func (h *ExecutionHost) background(work func(context.Context)) {
+	h.mu.Lock()
+	if h.closed {
+		h.mu.Unlock()
+		return
+	}
+	id := "background-" + uuid.NewString()
+	ctx, cancel := context.WithCancel(context.Background())
+	if h.queuedOwnerAnswerCancels == nil {
+		h.queuedOwnerAnswerCancels = make(map[string]context.CancelFunc)
+	}
+	h.queuedOwnerAnswerCancels[id] = cancel
+	h.wg.Add(1)
+	h.mu.Unlock()
+	go func() {
+		defer h.wg.Done()
+		defer func() {
+			cancel()
+			h.mu.Lock()
+			delete(h.queuedOwnerAnswerCancels, id)
+			h.mu.Unlock()
+		}()
+		work(ctx)
+	}()
+}
+
+// openChatForOwnerAnswer opens the conversation that was open last. When that
+// fails the answer was not sent, so the question can be answered again.
+func (h *ExecutionHost) openChatForOwnerAnswer(saved OwnerQuestion) {
+	h.mu.Lock()
+	open := h.chatOpener
+	h.mu.Unlock()
+	h.background(func(ctx context.Context) {
+		if _, err := open(ctx, "", true); err == nil || ctx.Err() != nil {
+			return
+		}
+		if h.lockOwnerQuestion(ctx) != nil {
+			return
+		}
+		defer h.unlockOwnerQuestion()
+		rec, err := h.OwnerQuestion(ctx, saved.ID)
+		if err != nil || rec.Source != saved.Source || !rec.RequestReceipt.IsQueued() {
+			return
+		}
+		rec.RequestReceipt = nil
+		if h.saveOwnerQuestion(ctx, rec) == nil {
+			h.hub.Publish("owner-question", rec.Revision)
+		}
+	})
+}
+
+// AdoptOwnerQuestion makes the conversation that was just started the receiver
+// of the question that is still open. The question keeps its identity, so every
+// card that shows it stays valid. An answer that never left the host is sent
+// now; one that may have arrived is not sent again, and the owner is asked anew.
+func (h *ExecutionHost) AdoptOwnerQuestion(launch, owner, provider string) {
+	h.background(func(ctx context.Context) {
+		if h.lockOwnerQuestion(ctx) != nil {
+			return
+		}
+		defer h.unlockOwnerQuestion()
+		rec, err := h.CurrentOwnerQuestion(ctx)
+		if err != nil || rec.Source.Launch == launch {
+			return
+		}
+		if _, live := h.Brokers().BrokerTransportSession(launch, owner, provider); !live {
+			return
+		}
+		if rec.AskedSession == "" {
+			rec.AskedSession = rec.Source.Session
+		}
+		rec.Source = OwnerQuestionSource{Launch: launch, Owner: owner, Provider: provider}
+		answered := false
+		if receipt := rec.RequestReceipt; receipt != nil && !receipt.IsQueued() {
+			raw, found, err := h.runtime.store.MarshalProposalMarker(ctx, rec.Project, markerOwnerQuestionAdmissionPrefix+receipt.ReceiptID)
+			if err != nil {
+				return
+			}
+			var admitted OwnerAnswerReceipt
+			if answered = found && json.Unmarshal([]byte(raw), &admitted) == nil && admitted.ReceiptID == receipt.ReceiptID && admitted.DeliveryState == "admitted"; answered {
+				rec.RequestReceipt, rec.AnsweredAt, rec.Status = &admitted, admitted.AdmittedAt, OwnerQuestionStatusAnswered
+			} else {
+				rec.RequestReceipt = nil
+			}
+		}
+		if h.saveOwnerQuestion(ctx, rec) != nil {
+			return
+		}
+		if answered {
+			_ = h.recordOwnerAnswerDigest(ctx, rec)
+		}
+		h.hub.Publish("owner-question", rec.Revision)
+		if rec.RequestReceipt.IsQueued() {
+			h.startQueuedOwnerAnswer(rec)
+		}
+	})
 }
 
 func authorizedOwnerAnswerActor(actor string) bool {

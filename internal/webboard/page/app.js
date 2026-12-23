@@ -346,6 +346,12 @@
     arvRenderAccept();
     arvTellMirror(arvAccept);
   }
+  // Elsewhere a move loads an open review again, so there the Console takes the
+  // panel only when its own Architecture view is opened.
+  function takeReview() {
+    var host = consoleArchitecture && consoleArchitecture.reviewHost;
+    if (host && $("ar-review").parentNode !== host && (host.moveBefore || architectureOpen)) moveReview(host, null);
+  }
 
   // The optional views by their place in architectureModules. One that did not
   // load is asked for again after a pause, under a new address: a browser may
@@ -421,6 +427,7 @@
     if (open || logs || tasks || health || settings) closeAutoPreview();
     taskView = tasks;
     architectureOpen = open;
+    if (open) takeReview();
     logsOpen = logs;
     $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health || settings;
   }
@@ -433,7 +440,7 @@
       consoleLogs.dispose();
       consoleLogs = null;
     }
-    moveReview($("s-architecture"), $("ar-open").nextSibling);
+    if ($("ar-review").parentNode === consoleArchitecture.reviewHost) moveReview($("s-architecture"), $("ar-open").nextSibling);
     consoleArchitecture.dispose();
     consoleArchitecture = null;
     architectureOffline = false;
@@ -1707,7 +1714,7 @@
         goConsoleView(current);
       }
       consoleArchitecture = instance;
-      moveReview(instance.reviewHost, null);
+      takeReview();
     }
     nav.hidden = false;
     if (architectureOffline) {
@@ -1742,9 +1749,11 @@
   }
   var consoleViewBack;
   function returnConsoleView() {
+    // The address changes after this when Back comes from another page.
+    if (readRoute().name !== route.name) return;
     var current = consoleViewBack;
     consoleViewBack = undefined;
-    if (current === undefined || route.name !== "console" || readRoute().name !== "console" || !frame ||
+    if (current === undefined || route.name !== "console" || !frame ||
         current === consoleViewNow() || !consoleArchitecture || architectureOffline) return;
     goConsoleView(current);
   }
@@ -4897,6 +4906,7 @@
     "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
     // The model and its effort are one choice: one row, two fields, saved together or not at all.
     "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "The model and reasoning effort the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
+    "codex-home": { g: "providers", label: "Codex account", help: "Which Codex account new Codex work uses." },
     "claude-chat-services": { g: "providers", label: "Your Claude services in the Marshal chat" },
     "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
     "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
@@ -4947,7 +4957,7 @@
       var shown = function (a, b) { return pairWord(half(a)) + " · effort " + pairWord(half(b)); };
       var pick = function (row, key) { return row[key] !== undefined && row[key] !== "" ? row[key] : row.effective !== undefined ? row.effective : row.value; };
       acc.push({ key: p.id, value: half(m.value) + " " + half(e.value), effective: shown(pick(m, "effective"), pick(e, "effective")), next: shown(pick(m, "next"), pick(e, "next")),
-        effectiveWords: true, applies: m.applies, lockedReason: m.lockedReason || e.lockedReason || "", source: m.source, help: "", units: "", scope: m.scope,
+        effectiveWords: true, applies: m.applies, pick: m.pick && e.pick ? m.pick + " " + e.pick : "", pickReason: [m.pickReason, e.pickReason].filter(Boolean).join(" "), lockedReason: m.lockedReason || e.lockedReason || "", source: m.source, help: "", units: "", scope: m.scope,
         advanced: !!(m.advanced || e.advanced), ownerOnly: false });
       return acc;
     }, []);
@@ -6236,6 +6246,10 @@
     if ((preview.trigger && preview.trigger === $("console-advanced")) ||
         (preview.anchor && preview.anchor === $("console-auto-dock"))) {
       $("console-feedback").appendChild(preview.panel);
+    } else if (preview.anchor && preview.anchor === $("console-auto") && preview.anchor.isConnected) {
+      // Auto draws its buttons anew with each frame. Beside one of them the
+      // question would jump away under the owner's pointer.
+      preview.anchor.after(preview.panel);
     } else if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
     else if (preview.anchor && preview.anchor.isConnected) preview.anchor.after(preview.panel);
     else commandPanel(preview.body).appendChild(preview.panel);
@@ -6777,6 +6791,8 @@
     var s = {}, old = frame.system || {};
     Object.keys(old).forEach(function (k) { s[k] = old[k]; });
     ["cpuPct", "memPct", "diskPct", "tempC"].forEach(function (k) { if (typeof v[k] === "number") s[k] = v[k]; });
+    // The bytes in use; an event without them says that they are not known.
+    s.memory = v.memory; s.disk = v.disk;
     frame.system = s;
     render(frame);
   }

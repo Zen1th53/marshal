@@ -22,6 +22,11 @@ type ManualAttempt struct {
 // ManualInterrupted is the outcome of an attempt whose Marshal ended first.
 const ManualInterrupted = "interrupted"
 
+// ManualStopped is the outcome of an attempt that the owner stopped.
+const ManualStopped = "stopped by owner"
+
+const finishedWorkerNote = " · its worker had finished: "
+
 const keptCheckoutNote = "interrupted work kept at "
 
 // KeepCheckout adds the checkout kept for the owner to the attempt's phase.
@@ -43,8 +48,28 @@ func (a ManualAttempt) KeptCheckout() string {
 	return a.Phase[i+len(keptCheckoutNote):]
 }
 
-// InterruptedBuild is task's newest build when Marshal ended before it did, read
-// from the saved attempts, newest first. It is nil once a newer build was
+// KeepReply adds to the attempt's phase that its worker had finished, with its
+// last reply. It goes before the kept checkout.
+func (a *ManualAttempt) KeepReply(reply string) bool {
+	if _, finished := a.KeptReply(); finished {
+		return false
+	}
+	reply = strings.ReplaceAll(strings.Join(strings.Fields(reply), " "), keptCheckoutNote, "")
+	a.Phase += finishedWorkerNote + reply
+	return true
+}
+
+// KeptReply is the reply KeepReply added; finished says whether it did.
+func (a ManualAttempt) KeptReply() (reply string, finished bool) {
+	_, reply, finished = strings.Cut(a.Phase, finishedWorkerNote)
+	if i := strings.LastIndex(reply, " · "+keptCheckoutNote); i >= 0 {
+		reply = reply[:i]
+	}
+	return reply, finished
+}
+
+// InterruptedBuild is task's newest build when Marshal ended before it did, or
+// when the owner stopped it, read from the saved attempts, newest first. It is nil once a newer build was
 // ordered or the task moved on.
 func InterruptedBuild(task Task, attempts []ManualAttempt) *ManualAttempt {
 	if task.ResultCommit != "" || task.State != Queued && task.State != Dispatched {
@@ -54,7 +79,7 @@ func InterruptedBuild(task Task, attempts []ManualAttempt) *ManualAttempt {
 		if a.Stage != "build" || a.TaskID != task.PlanTaskID {
 			continue
 		}
-		if a.Finished.IsZero() || a.Outcome != ManualInterrupted {
+		if a.Finished.IsZero() || a.Outcome != ManualInterrupted && a.Outcome != ManualStopped {
 			return nil
 		}
 		return &attempts[i]
