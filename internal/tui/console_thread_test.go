@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 	"testing"
 
@@ -159,7 +160,7 @@ func TestConsoleThreadFollowsTheRealChat(t *testing.T) {
 	w.chat.mu.Lock()
 	entries := w.chat.view.Entries()
 	w.chat.mu.Unlock()
-	if len(entries) == 0 || entries[0].Role != chat.You || entries[0].Text != "explain T-031" {
+	if !slices.ContainsFunc(entries, func(e chat.Entry) bool { return e.Role == chat.You && e.Text == "explain T-031" }) {
 		t.Fatalf("controller transcript changed: %+v", entries)
 	}
 

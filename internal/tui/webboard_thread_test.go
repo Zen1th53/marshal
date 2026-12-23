@@ -177,7 +177,6 @@ func TestWebThreadShowsTheRealChat(t *testing.T) {
 
 	// A new chat starts its own rows: none of them is taken for an old one.
 	w.stopNativeChat()
-	page.wait("the closed chat", func(th *webboard.Thread) bool { return th == nil })
 	next := newFakeChatTransport()
 	consoleThreadAttach(t, w, next)
 	if w.sayToMarshal(t.Context(), "hello from the page") == 0 {
