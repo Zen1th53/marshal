@@ -6075,11 +6075,16 @@
     }
     return question;
   }
-  function closeCommandPreview() {
+  // keepProgress leaves "Preparing confirmation…" for a caller that still has
+  // to say why the preview ended.
+  function closeCommandPreview(keepProgress) {
     if (commandPreview && commandPreview.notify) commandPreview.notify("closed");
     if (commandPreview && commandPreview.panel) commandPreview.panel.remove();
-    else if (commandPreview && $("feedback").textContent === "Preparing confirmation…") feedback("", "");
+    else if (commandPreview && !keepProgress) clearPreviewProgress();
     commandPreview = null;
+  }
+  function clearPreviewProgress() {
+    if ($("feedback")?.textContent === "Preparing confirmation…") feedback("", "");
   }
   function placeCommandPreview(preview) {
     if ((preview.trigger && preview.trigger === $("console-advanced")) ||
@@ -6124,8 +6129,9 @@
       return refresh().then(function () {
         if (commandPreview !== preview) return;
         if (notify && frame === beforePreview) {
-          closeCommandPreview();
+          closeCommandPreview(true);
           notify("refused");
+          clearPreviewProgress();
           return;
         }
         return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})).then(function (r) {
