@@ -154,9 +154,21 @@ func (c *HostSession) limitReset(reason string, now time.Time) (until time.Time,
 		return now.Add(wait).Round(0), true
 	}
 	if wait, found := parseCooldownFound(reason, now); found {
-		return now.Add(wait).Round(0), true
+		return now.Add(wait - clockJustPassed(reason, wait, now)).Round(0), true
 	}
 	return time.Time{}, rxLimitReached.MatchString(reason)
+}
+
+// clockJustPassed is what to take off a wait until a time of day which the clock
+// has only just reached. A provider tells its reset to the minute: "resets 1:48",
+// read at 1:48:40, is this minute and not tomorrow.
+func clockJustPassed(reason string, wait time.Duration, now time.Time) time.Duration {
+	const day, minute = 24 * time.Hour, time.Minute
+	clock, found := parseClockReset(reason, now)
+	if !found || clock != wait || wait <= day-2*minute {
+		return 0
+	}
+	return day - minute // the reset is at the end of that minute at the latest
 }
 
 // spentUntil is when every spent window that counts for the model has reset, or

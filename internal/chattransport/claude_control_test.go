@@ -549,6 +549,32 @@ func TestClaudeSessionHelpers(t *testing.T) {
 	helpers(done, chattransport.Helper{Name: "Long work", State: chattransport.HelperFailed, Call: "h2", Kind: chattransport.HelperAgent})
 }
 
+// A helper that works in the background reports after its call is over, and that
+// report is in no result. One that Claude waited for says it in its result.
+func TestClaudeBackgroundHelperReports(t *testing.T) {
+	r, _ := greeted(t)
+	send(t, r, "turn-1")
+	ended := func(call, says string) string {
+		return `{"type":"system","subtype":"task_notification","tool_use_id":"` + call + `","status":"completed","summary":"` + says + `"}`
+	}
+	say(r, call("null", "h1", "Agent", `{"description":"Look around"}`), ended("h1", "in the result"), result("h1", `{"status":"completed"}`, false),
+		call("null", "h2", "Agent", `{"description":"Long work"}`), result("h2", `{"isAsync":true,"status":"async_launched"}`, false),
+		`{"type":"result","subtype":"success","is_error":false,"session_id":"s"}`, ended("h2", "All good."), ended("h2", "again"))
+	o := next(t, r, func(o chattransport.Observation) bool {
+		return o.Event != nil && o.Event.Note == chattransport.NoteHelper
+	})
+	if o.Event.Text != "Report of Long work: All good." || o.Event.TurnID != "" || o.Turn != "" {
+		t.Fatalf("%+v", o.Event)
+	}
+	select {
+	case o := <-r.driver.Events():
+		if o.Event != nil && o.Event.Note == chattransport.NoteHelper {
+			t.Fatalf("reported twice: %+v", o.Event)
+		}
+	case <-time.After(100 * time.Millisecond):
+	}
+}
+
 func TestClaudeSessionThinkingAndCommandOutput(t *testing.T) {
 	r := startScripted(t)
 	send(t, r, "turn-1")
