@@ -1556,7 +1556,7 @@
     var find = $("console-thread").querySelector(".ct-query");
     if (find && !find.closest("[hidden]")) items.push(["Find in conversation", "In the messages on this page", () => find.focus()]);
     var advanced = consoleArchitecture && !architectureOffline && consoleDisplay(f)?.preference?.advanced;
-    function openSetting(key) {
+    function openSetting(key, name) {
       openConsoleView("settings", function () {
         var button = key && Array.from($("console-settings").querySelectorAll("button")).find(b => b.dataset.focus === "row-" + key);
         if (button) { button.focus(); button.click(); return; }
@@ -1564,10 +1564,12 @@
           $("console-views").querySelector('[aria-current="page"]')?.focus();
           return;
         }
-        // The Console does not list this one. The Board's page does.
-        $("set-filter").value = settingUi.filter = key;
-        location.hash = "#settings";
-        filterSettings();
+        // A row under another name is looked for as the owner would.
+        var find = $("console-settings").querySelector("input");
+        if (!find) return;
+        find.value = name || key;
+        find.oninput();
+        find.focus();
       });
     }
     if (consoleNav) for (const section of navModule.sections) {
@@ -1586,7 +1588,7 @@
       if (row.key === "console-display") continue;
       const meta = settingMeta(row);
       var aliases = row.effectiveWords ? row.key.replace(/choice$/, "model") + " " + row.key.replace(/choice$/, "effort") : "";
-      items.push([meta.label, "Setting · " + row.key, () => openSetting(row.key), [aliases, meta.help, row.help].join(" ")]);
+      items.push([meta.label, "Setting · " + row.key, () => openSetting(row.key, meta.label), [aliases, meta.help, row.help].join(" ")]);
     }
     return items;
   }
