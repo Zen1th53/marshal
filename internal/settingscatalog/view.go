@@ -15,7 +15,16 @@ type Change struct {
 	New      string    `json:"new"`
 	Actor    string    `json:"actor"`
 	At       time.Time `json:"at"`
+	// OldSaved says how a worker model or effort was saved before, because Old
+	// reads the same for both: OldSavedDefault when it had no entry of its own.
+	OldSaved string `json:"old_saved,omitempty"`
 }
+
+// The values of Change.OldSaved. Earlier versions did not record it.
+const (
+	OldSavedDefault = "default"
+	OldSavedOwn     = "own"
+)
 
 // ForAudit keeps the presence of a test command without exposing its path or arguments.
 func (c Change) ForAudit() Change {

@@ -137,6 +137,38 @@ func TestOwnerRemovesOldWorkerRecords(t *testing.T) {
 	}
 }
 
+// A checkout that was cut off and moved aside is offered with its run. A
+// task's own folder never is.
+func TestOwnerRemovesCutOffCheckouts(t *testing.T) {
+	r, owner := cleanupRuntime(t)
+	putTestRun(t, r, "old", marshal.Closed, "a")
+	putTestRun(t, r, "open", marshal.Dispatching, "a")
+	folder := func(name string) string {
+		path := filepath.Join(r.layout.Worktrees, name)
+		if err := os.MkdirAll(path, 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(path, "a.txt"), []byte("half"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	aside := folder(worktreeTaskID("old", "a") + ".interrupted-1")
+	kept := []string{folder(worktreeTaskID("old", "a")), folder(worktreeTaskID("open", "a") + ".interrupted-1")}
+	list := listOldRecords(t, r)
+	if len(list) != 1 || list["old"].Bytes != 4 || list["old"].Workers != 1 {
+		t.Fatalf("list = %+v", list)
+	}
+	if _, err := r.RemoveOldWorkerRecords(owner, []string{list["old"].Revision}); err != nil || !isGone(aside) {
+		t.Fatalf("the cut-off checkout is still there: %v", err)
+	}
+	for _, path := range kept {
+		if isGone(path) {
+			t.Errorf("%s is gone", path)
+		}
+	}
+}
+
 func TestRecordsThatMayBeNeededAreNotOffered(t *testing.T) {
 	live, ok, err := processgroup.ReferenceOf(os.Getpid())
 	if err != nil || !ok {

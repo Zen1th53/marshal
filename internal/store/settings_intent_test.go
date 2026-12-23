@@ -204,15 +204,18 @@ func TestSettingIntentCountsWebChoices(t *testing.T) {
 	}
 	wantIntent(t, s, intentKey, SettingUndecided, SettingIntentNone)
 
-	// Saving the value it already has leaves only a receipt.
-	events := auditRecords(t, s)
+	// Saving the value it already has is no change, but it is a choice, also
+	// after the receipt was cleared away.
 	if _, err := s.ApplyWebSetting(t.Context(), webSetting(t, s, "request-2", intentKey, "2")); err != nil {
 		t.Fatal(err)
 	}
-	if auditRecords(t, s) != events {
-		t.Fatal("an unchanged value was recorded as a change; the test proves nothing")
+	if changes, err := s.MarshalSettingsChanges(t.Context(), "p"); err != nil || len(changes) != 0 {
+		t.Fatalf("an unchanged value was recorded as a change: %+v, %v", changes, err)
 	}
-	wantIntent(t, s, intentKey, SettingHeldByOwner, SettingIntentSet)
+	if _, err := s.db.Exec(`DELETE FROM web_settings_actions`); err != nil {
+		t.Fatal(err)
+	}
+	wantIntent(t, s, intentKey, SettingHeldByOwner, SettingIntentKept)
 
 	// An answer after it wins, also at the same revision, and a later edit wins again.
 	setIntent(t, s, SettingAnswerMarshalDecides, intentKey)
@@ -220,7 +223,7 @@ func TestSettingIntentCountsWebChoices(t *testing.T) {
 	if _, err := s.ApplyWebSetting(t.Context(), webSetting(t, s, "request-3", intentKey, "2")); err != nil {
 		t.Fatal(err)
 	}
-	wantIntent(t, s, intentKey, SettingHeldByOwner, SettingIntentSet)
+	wantIntent(t, s, intentKey, SettingHeldByOwner, SettingIntentKept)
 
 	// One choice in the Web Board saves a model and an effort together. The same
 	// choice again does not raise the revision.
@@ -450,4 +453,21 @@ func TestSettingIntentOfWorkerLimits(t *testing.T) {
 			t.Errorf("%s is fixed in this edition: %+v", key, got)
 		}
 	}
+}
+
+// The same value saved again in the terminal is the owner's choice of that one
+// setting. Nobody else can make it.
+func TestSettingSavedAgainIsTheOwners(t *testing.T) {
+	s := intentStore(t)
+	if err := s.KeepSameValue(t.Context(), "p", "marshal", intentKey); err != nil {
+		t.Fatal(err)
+	}
+	wantIntent(t, s, intentKey, SettingUndecided, SettingIntentNone)
+	for _, key := range []string{intentKey, "work-mode"} {
+		if err := s.KeepSameValue(t.Context(), "p", "owner", key); err != nil {
+			t.Fatal(err)
+		}
+	}
+	wantIntent(t, s, intentKey, SettingHeldByOwner, SettingIntentKept)
+	wantIntent(t, s, "claude-worker-model", SettingUndecided, SettingIntentNone)
 }

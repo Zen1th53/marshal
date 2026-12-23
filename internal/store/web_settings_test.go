@@ -170,6 +170,7 @@ func TestWebConsoleQueuedRefusalFence(t *testing.T) {
 func TestWebSettingSafeRefusalReplay(t *testing.T) {
 	for _, tc := range []struct{ name, key, value, code, want string }{
 		{"private value", "review-provider", "/private/example/token", "invalid_value", "The setting value is invalid. Check the value and try again."},
+		{"outside program", "worker-allow-commands", "brew", "not_allowed", "worker-allow-commands cannot use brew. Marshal never installs programs; run that command yourself."},
 		{"audit failure", "rework-limit", "5", "writer_refused", "The Board could not apply this change; refresh and preview again."},
 		{"legacy", "rework-limit", "5", "stale_or_locked", "The setting changed or is locked; refresh and preview again."},
 	} {
