@@ -379,7 +379,7 @@ func pastMessages(ask func(control.SessionOperation) (control.SessionReply, erro
 	seen := map[control.Ref]bool{}
 	for _, r := range records {
 		text := nativeChatVisibleText(string(r.Text))
-		if r.State == "" || seen[r.Turn] || strings.TrimSpace(text) == "" {
+		if r.State == "" || r.Own || seen[r.Turn] || strings.TrimSpace(text) == "" {
 			continue
 		}
 		seen[r.Turn] = true

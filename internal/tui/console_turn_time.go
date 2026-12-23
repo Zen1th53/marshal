@@ -22,6 +22,7 @@ type journalTurn struct {
 func (t *journalTurn) follow(r control.JournalRecord) {
 	id, kind := string(r.Turn), chattransport.EventKind(r.Kind)
 	switch {
+	case r.Own: // no agent works on it
 	case vm.ThreadState(r.State) == vm.ThreadRunning:
 		*t = journalTurn{id: id, times: vm.TurnTime{StartedAt: r.At}}
 	case id == "" || id != t.id:

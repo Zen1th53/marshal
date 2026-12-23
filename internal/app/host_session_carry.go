@@ -9,6 +9,7 @@ import (
 	"unicode/utf8"
 
 	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
@@ -92,6 +93,10 @@ func (t *earlierTurn) follow(p transcriptPayload) {
 			if p.Failed {
 				s.outcome = "failed"
 			}
+		}
+	case chattransport.EventSession:
+		if p.Note == control.NoteAdded {
+			t.steps = append(t.steps, earlierStep{text: "[the owner added meanwhile: " + strings.TrimPrefix(p.Detail, addedLead) + "]"})
 		}
 	case chattransport.EventExit:
 		t.cut = true
@@ -198,6 +203,9 @@ func readUntold(records []hostlog.TranscriptRecord) (untold, error) {
 		p, err := decodeTranscript(r)
 		if err != nil {
 			return u, err
+		}
+		if p.Own {
+			continue // an order to Marshal is nothing for a provider
 		}
 		if !p.Carried {
 			switch chattransport.EventKind(p.Event) {
