@@ -137,6 +137,8 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     },
     async fail() { requests.shift().reject(new Error('disconnected')); await tick(); },
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
+    async refuse(options) { return (await context.boardFetch('/api/board', options)).status; },
+    get session() { return context.token; },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
     theme(choice) { node('theme-set-' + choice).click(); },
     document: context.document, board: node('board-shell'), viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
@@ -545,4 +547,25 @@ test('the Board page offers the Full screen control and covers its own chrome', 
   const css = fs.readFileSync('page/app.css', 'utf8');
   assert.match(css, /\.ar-review-viewport\.full \{[^}]*position: fixed; inset: 0;[^}]*height: 100dvh !important/);
   assert.match(css, /body\.ar-full \.side \{ display: none; \}/);
+});
+
+test('only a refusal of the session that is open now ends it', async () => {
+  const p = page({ search: '?t=fresh' });
+  assert.equal(await p.spend(), true);
+  assert.equal(p.session, 'board-session');
+  for (const [what, options] of [
+    ['a late refusal of an earlier session', { headers: { Authorization: 'Bearer reloaded-session' } }],
+    ['a request without a session', undefined],
+    ['a request with other headers only', { headers: { Accept: 'application/json' } }]
+  ]) {
+    assert.equal(await p.refuse(options), 401, what);
+    assert.equal(p.session, 'board-session', what);
+    assert.deepEqual(p.removed, [], what);
+    assert.notEqual(p.offline.hidden, false, what);
+  }
+  assert.equal(await p.refuse({ headers: { Authorization: 'Bearer board-session' } }), 401);
+  assert.equal(p.session, null);
+  assert.deepEqual(p.removed, ['marshal-board-session']);
+  assert.equal(p.offline.hidden, false);
+  assert.match(p.offline.textContent, /session has expired/);
 });

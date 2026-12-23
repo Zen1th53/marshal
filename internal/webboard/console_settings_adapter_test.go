@@ -31,6 +31,7 @@ func TestConsoleSettingsAdapter(t *testing.T) {
 	if err != nil {
 		t.Skip("node is needed for page interaction checks")
 	}
+	wholeFrames(t)
 	path := filepath.Join(t.TempDir(), "preferences.json")
 	if err := os.WriteFile(path, []byte(settingsAdapterRecord106), 0o600); err != nil {
 		t.Fatal(err)
@@ -180,6 +181,16 @@ func TestConsoleSettingsAdapter(t *testing.T) {
 	if err := checkAdapterPreferences(path, false, 15); err != nil {
 		t.Fatal(err)
 	}
+}
+
+// wholeFrames makes every frame wait for its settings read. A real page gets
+// a late read with its stream's next frame; these pages have no stream and
+// read one frame after each change. Call it before the server starts.
+func wholeFrames(t *testing.T) {
+	t.Helper()
+	saved := frameSettingsWait
+	frameSettingsWait = time.Minute
+	t.Cleanup(func() { frameSettingsWait = saved })
 }
 
 // The upgraded record keeps every 1.0.6 value and its history; only the

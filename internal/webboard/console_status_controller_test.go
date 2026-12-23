@@ -18,6 +18,7 @@ func TestConsoleStatusController(t *testing.T) {
 	if err != nil {
 		t.Skip("node is needed for page interaction checks")
 	}
+	wholeFrames(t)
 	owner, path, _ := consoleHarness(t, true)
 	visitor, _, _ := consoleHarness(t, false)
 	pref := settingscatalog.DefaultConsolePreference()

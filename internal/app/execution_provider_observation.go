@@ -51,7 +51,7 @@ func process05ProviderObservation(task execution.TaskExecution, result adapter.R
 	}
 	o.Model, o.SessionID, o.TimingBasis = result.Model, result.SessionID, basis
 	o.CLIEvents = process05CLIEventCounts(result)
-	o.Usage = execution.ProviderUsage{Reported: result.Usage.Reported, PromptTokens: copyProviderValue(result.Usage.PromptTokens), CompletionTokens: copyProviderValue(result.Usage.CompletionTokens), TotalTokens: copyProviderValue(result.Usage.TotalTokens), CostUSD: copyProviderValue(result.Usage.CostUSD), ModelCalls: result.Usage.ModelCalls, DurationMs: result.Usage.DurationMs}
+	o.Usage = execution.ProviderUsage{Reported: result.Usage.Reported, PromptTokens: copyProviderValue(result.Usage.PromptTokens), CompletionTokens: copyProviderValue(result.Usage.CompletionTokens), TotalTokens: copyProviderValue(result.Usage.TotalTokens), CostUSD: copyProviderValue(result.Usage.CostUSD), ModelCalls: result.Usage.ModelCalls, DurationMs: result.Usage.DurationMs, ModelMs: copyProviderValue(result.Usage.ModelMs)}
 	if result.Adapter == "agy" && native == nil && result.NativeEnvelope != "" {
 		o.ProcessOutcome = &execution.ProviderProcessOutcome{Status: string(result.Status), ExitCode: result.ExitCode, TimedOut: result.TimedOut, Cancelled: result.Cancelled, OutputTruncated: result.OutputTruncated, NativeEnvelope: result.NativeEnvelope}
 	}

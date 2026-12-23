@@ -303,3 +303,19 @@ func TestWorkerReasonRedactsPrivateKeyBlock(t *testing.T) {
 		t.Fatalf("worker reason = %q", reason)
 	}
 }
+
+// Which of several equally clear sentences is the reason cannot be known, so a
+// long reply is quoted with all of them, as long as they are short.
+func TestEveryEquallyClearBlockerIsQuoted(t *testing.T) {
+	const one, two = "The build is blocked by a missing fixture.", "The task was blocked by a full disk."
+	intro := strings.Repeat("I inspected the files. ", 250)
+	h := marshal.HandIn{Claims: []string{intro + one + " " + two + " " + one}}
+	if got, want := noChangeCheckReason(h), ". The worker said: "+one+" "+strings.TrimSuffix(two, "."); got != want {
+		t.Fatalf("reason = %q, want %q", got, want)
+	}
+	long := "The task was blocked by " + strings.Repeat("x", blockersMax) + "."
+	h.Claims[0] = intro + one + " " + long
+	if got, want := noChangeCheckReason(h), ". The worker said: "+strings.TrimSuffix(one, "."); got != want {
+		t.Fatalf("reason = %q, want %q", got, want)
+	}
+}

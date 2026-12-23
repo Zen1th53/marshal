@@ -35,6 +35,12 @@ func openWebThreadPage(t *testing.T, w *Workspace) webThreadPage {
 	if err != nil {
 		t.Fatal(err)
 	}
+	return openWebLink(t, link)
+}
+
+// openWebLink opens the page of a Board that may run in another process.
+func openWebLink(t *testing.T, link string) webThreadPage {
+	t.Helper()
 	u, err := url.Parse(link)
 	if err != nil {
 		t.Fatal(err)

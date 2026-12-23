@@ -17,6 +17,9 @@ const (
 	openCodeChildren = "opencode/child-session-updates"
 	openCodeChild    = "opencode/child-session"
 
+	// openCodeCompaction marks an update that says how a compaction goes.
+	openCodeCompaction = "opencode/compaction"
+
 	// openCodeRefused replaces the bare "cancelled" with which OpenCode ends
 	// the turn when a request is refused.
 	openCodeRefused = "You refused; the turn ended."
@@ -59,6 +62,7 @@ func NewOpenCode(o OpenCodeOptions, d chattransport.DriverOptions) chattransport
 		OwnAnswer:   "_custom",
 		Steer:       &Steering{Method: "_session/steering", Offered: openCodeSteers, Taken: openCodeTook},
 		Helpers:     OpenCodeHelpers(),
+		Compaction:  openCodeCompaction,
 	}, d)
 }
 

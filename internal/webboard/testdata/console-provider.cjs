@@ -39,14 +39,14 @@ class Element {
 const document = {createElement: tag => new Element(tag), activeElement: null};
 
 function setup(answer) {
-  const posts = [], uploads = [], sent = [];
+  const posts = [], uploads = [], sent = [], made = {}; // made.hold delays a picture
   const env = vm.createContext({document, setTimeout, clearTimeout, Event: class { constructor(type) { this.type = type; } }});
   vm.runInContext(read("console-composer.js") + read("console-provider.js"), env);
   const composer = env.createConsoleComposer();
   let ids = 0;
   const ui = env.createConsoleProvider(composer, {
     post: async body => { posts.push(body); return answer(body); },
-    picture: async (conversation, request, file) => { uploads.push({conversation, request, file}); return {status: "done", picture: "pic-" + uploads.length}; },
+    picture: async (conversation, request, file) => { uploads.push({conversation, request, file}); await made.hold; return {status: "done", picture: "pic-" + uploads.length}; },
     id: () => "id-" + ++ids, again: async () => {}
   }, text => { sent.push(text); return () => sent.pop(); });
   const input = composer.element.querySelector("textarea"), plain = [];
@@ -54,12 +54,12 @@ function setup(answer) {
     const frame = {act: {}, console: {mode: "manual"}, conversation: {id: "chat-1", queue: [], facts}, ...more};
     composer.update(ui.update(frame, {mode: "manual", send: async draft => await ui.take(draft) || (plain.push(draft), {accepted: true})}));
   };
-  return {composer, ui, input, posts, uploads, sent, plain, show,
+  return Object.assign(made, {composer, ui, input, posts, uploads, sent, plain, show,
     menu: composer.element.querySelector(".cp-menu"), dialog: composer.element.querySelector("dialog"),
     text: () => composer.element.textContent,
     type(v) { input.focus(); input.value = v; input.setSelectionRange(v.length, v.length); input.fire("input"); },
     key(name, extra) { return (document.activeElement || input).fire("keydown", {key: name, ...extra}); },
-    button: name => composer.element.querySelectorAll("button").find(b => b.textContent.startsWith(name))};
+    button: name => composer.element.querySelectorAll("button").find(b => b.textContent.startsWith(name))});
 }
 
 const place = {folder: "shop", branch: "main", names: ["status", "goal", "marshal"], commands: [
@@ -228,6 +228,54 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   h.type("/claude:goal ship it"); h.key("Enter"); await settle();
   assert.equal(h.posts.at(-1).value, "goal");
 
+
+  // One action at a time: Esc in the moment a send is confirmed stops nothing.
+  const other = facts => ({conversation: {id: "chat-2", queue: [], facts}});
+  let confirmSend;
+  const e = setup(body => body.action === "here" ? {status: "done", place} :
+    body.action === "command" ? new Promise(resolve => { confirmSend = () => resolve({status: "done", text: "Sent as a command."}); }) : {status: "done"});
+  e.show({...full(), turn: {id: "turn-1", state: "running"}}); await settle();
+  e.type("/compact "); e.key("Enter"); await settle();
+  assert.equal(e.posts.at(-1).action, "command");
+  e.key("Escape"); await settle();
+  assert.equal(e.posts.filter(b => b.action === "stop").length, 0);
+  confirmSend(); await settle();
+  e.key("Escape"); await settle();
+  assert.equal(e.posts.filter(b => b.action === "stop").length, 1);
+
+  // The page moves to another conversation while a pick is on its way.
+  let answerPick;
+  const s = setup(body => body.action === "here" ? {status: "done", place} : new Promise(resolve => { answerPick = resolve; }));
+  s.show(full()); await settle();
+  s.button("Model").fire("click"); s.key("ArrowDown"); s.key("Enter"); await settle();
+  assert.match(s.text(), /Model: setting…/);
+  s.show(full(), other(full())); await settle();
+  assert.doesNotMatch(s.text(), /setting…/, "the other conversation has no pick on its way");
+  answerPick({status: "refused", text: "Not now."}); await settle();
+  assert.doesNotMatch(s.text(), /setting…|not changed|Not now/, "the late answer is not this conversation's");
+  assert.equal(s.button("Model").disabled, false);
+  assert.equal(s.posts.find(b => b.action === "model").conversation, "chat-1");
+
+  // The same for a picture: the message goes to neither conversation.
+  const g = setup(() => ({status: "done", place}));
+  g.show(full()); await settle();
+  const drop = (types, files) => g.input.fire("drop", {dataTransfer: {types, files}});
+  assert.equal(drop(["text/plain"], []).defaultPrevented, false, "dropped text stays the browser's");
+  assert.equal(g.input.fire("dragover", {dataTransfer: {types: ["Files"]}}).defaultPrevented, true);
+  assert.equal(drop(["Files"], [picture("dropped.png"), picture("notes.txt", 10, "text/plain")]).defaultPrevented, true);
+  const chips = () => g.composer.element.querySelector(".cp-pictures").children;
+  assert.match(chips()[0].textContent, /^dropped\.png · 2 KB/);
+  assert.equal(chips().length, 1);
+  assert.match(g.text(), /Left out: notes\.txt is not a PNG/);
+  let arrived;
+  g.hold = new Promise(resolve => { arrived = resolve; });
+  g.type("look"); g.key("Enter"); await settle();
+  assert.equal(g.uploads[0].conversation, "chat-1");
+  g.show(full(), other(full()));
+  arrived(); await settle(20);
+  assert.equal(g.posts.filter(b => b.action === "send").length, 0);
+  assert.match(g.text(), /shows another conversation now\. The message was not sent\./);
+  assert.equal(chips().length, 1, "the picture is still there");
   // Nothing is known: never a zero, never "not offered".
   const u = setup(() => { throw new Error("offline"); });
   u.show(null, {marshal: {provider: "Codex"}}); await settle();

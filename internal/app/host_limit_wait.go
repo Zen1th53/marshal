@@ -123,6 +123,12 @@ func (c *HostSession) limitRefused(reason string) {
 // that is merely asked too often says something else, and that passes by itself.
 var rxLimitReached = regexp.MustCompile(`(?i)usage limit|hit your [^.]*limit|free messages|out of (?:extra )?(?:usage|credits)|insufficient credits`)
 
+// NamesProviderLimit reports whether a provider's refusal can only mean that a
+// limit of the account is reached.
+func NamesProviderLimit(reason string) bool {
+	return !isProviderAuthFailure(reason) && (providerLimitReason([]byte(reason)) != "" || rxLimitReached.MatchString(reason))
+}
+
 // limitReset reports whether a refusal is about a limit, and its reset, which
 // is zero when it is not known.
 func (c *HostSession) limitReset(reason string, now time.Time) (until time.Time, limited bool) {
