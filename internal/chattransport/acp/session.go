@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"maps"
 	"net/url"
 	"path/filepath"
 	"reflect"
@@ -76,7 +77,11 @@ type Options struct {
 	// TakesMeta, when set, can refuse an agent that would not read Meta. It
 	// gets the _meta of the agent's capabilities, before a new session opens.
 	TakesMeta func(meta json.RawMessage) error
-	// Check, when set, can refuse the binary before each start of it.
+	// Compaction is the _meta key under which the agent says that it shortens
+	// the conversation. "" means that this provider has no such mark.
+	Compaction string
+	// Check, when set, can refuse the binary before its first start. The
+	// starts after it rely on Accept.
 	Check func(ctx context.Context, runner chattransport.Runner, binary string) error
 	// Accept, when set, can refuse the version the agent names. "" means that
 	// it names none.
@@ -163,6 +168,7 @@ type Session struct {
 
 	mu        sync.Mutex
 	session   chattransport.Session
+	checked   string                 // the binary that passed Options.Check
 	choices   []chattransport.Choice // the present Options.Choices
 	caps      chattransport.Capabilities
 	started   bool
@@ -382,13 +388,19 @@ func (s *Session) tryLaunch(ctx context.Context, session chattransport.Session) 
 		return err
 	}
 
-	if check := s.options.Check; check != nil {
+	s.mu.Lock()
+	checked := s.checked == session.Binary
+	s.mu.Unlock()
+	if check := s.options.Check; check != nil && !checked {
 		if err := check(ctx, s.runner, session.Binary); err != nil {
 			return fmt.Errorf("%w: %s: %w", chattransport.ErrUnqualified, s.options.Name, err)
 		}
 		if err := ctx.Err(); err != nil {
 			return err
 		}
+		s.mu.Lock()
+		s.checked = session.Binary
+		s.mu.Unlock()
 	}
 
 	// The process outlives this call, so it does not get the caller's ctx.
@@ -891,6 +903,8 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 		g.event(turn, chattransport.Event{Kind: chattransport.EventText, MessageID: g.nextText(), Text: line})
 	}
 	g.note(false, func(k *known) { k.facts.SignIn = signIn })
+	// Nobody waits for these any more. A helper can work on after the turn.
+	g.withdraw(func(p pendingAsk) bool { return p.turn == turn && !p.helper })
 	g.s.mu.Lock()
 	if g.running == turn {
 		g.running, g.stopping = "", ""
@@ -1223,7 +1237,7 @@ func (g *generation) notification(method string, params json.RawMessage) {
 			ID json.RawMessage `json:"requestId"`
 		}
 		if json.Unmarshal(params, &in) == nil {
-			g.withdraw(in.ID)
+			g.withdraw(func(p pendingAsk) bool { return string(p.id) == string(in.ID) })
 		}
 	case "session/update":
 		var in struct {
@@ -1241,18 +1255,20 @@ func (g *generation) notification(method string, params json.RawMessage) {
 	}
 }
 
-// withdraw closes a request that the agent took back.
-func (g *generation) withdraw(id json.RawMessage) {
+// withdraw closes the requests that match: the agent took them back, or its turn
+// is over.
+func (g *generation) withdraw(match func(pendingAsk) bool) {
 	g.s.mu.Lock()
 	withdrawn := map[string]pendingAsk{}
 	for key, ask := range g.asks {
-		if string(ask.id) == string(id) {
+		if match(ask) {
 			delete(g.asks, key)
 			withdrawn[key] = ask
 		}
 	}
 	g.s.mu.Unlock()
-	for key, ask := range withdrawn {
+	for _, key := range slices.Sorted(maps.Keys(withdrawn)) {
+		ask := withdrawn[key]
 		g.client.answerLater(ask.id, ask.cancelled(), nil)
 		g.observe(chattransport.Observation{Turn: ask.turn, Withdrawn: key}, chattransport.Event{Kind: chattransport.EventAskWithdrawn})
 	}
