@@ -150,7 +150,7 @@
   history.pushState = function (state, ...rest) { push.call(this, state, ...rest); visit(state?.consoleView); };
   // The entry the page began with names no view: it is the conversation.
   window.addEventListener("popstate", event => visit(event.state?.consoleView || (!/#console\/./.test(location.hash) && "chat")));
-  // TEMP W3: a card's link opens a section by its address.
+  // A card's link opens a section by its address.
   window.addEventListener("hashchange", event => visit(/#console\/([a-z]+)$/.exec(event.newURL)?.[1]));
   // show puts the last step of a scene on the screen, at once.
   function show(id, at = Infinity) {
