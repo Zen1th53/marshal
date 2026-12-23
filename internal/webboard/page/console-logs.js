@@ -15,7 +15,8 @@ function attemptMark(a, finished) {
   if (outcome === "review needs your decision") return consoleMarks.needsYou;
   if (/^(review waits|waiting) /.test(outcome)) return consoleMarks.queued;
   if (/^review stopped\b/.test(outcome)) return consoleMarks.interrupted;
-  if (/^not merged\b/.test(outcome)) return consoleMarks.failed;
+  // A refused merge begins with the name of its task.
+  if (/^(\S+ )?not merged\b|^not delivered: |^did not accept the result$/.test(outcome)) return consoleMarks.failed;
   if (/^(review|already) |^plan check fix /.test(outcome)) return consoleMarks.done;
   return consoleMarks.of(outcome);
 }

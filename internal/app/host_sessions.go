@@ -364,7 +364,7 @@ func (s *HostSessions) Open(ctx context.Context, start HostSessionStart) (*HostS
 	if err != nil {
 		return nil, err
 	}
-	s.makeRoom(ctx, start.ID)
+	s.makeRoom(ctx, start.ID, start.Follows)
 
 	s.mu.Lock()
 	conversation, old := s.known[start.ID]

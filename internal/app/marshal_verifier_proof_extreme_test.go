@@ -12,6 +12,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -669,5 +670,82 @@ func TestSkippedRuntimeProofRequiresIndependentVerdict(t *testing.T) {
 	session.RuntimeProof.Checks[0].ExitCode = 1
 	if verification.Evaluate(session, binding, now) == verification.VerifiedComplete {
 		t.Fatal("nonzero exit accepted")
+	}
+}
+
+// The final check of a run binds Marshal's own digest of the files, not Git's
+// tree. A check that was skipped or could not run holds nothing back there
+// either, but only the exact record of this version counts.
+func TestSkippedCheckIsAcceptedUnderTheRunsOwnTreeDigest(t *testing.T) {
+	for _, tc := range []struct {
+		status verification.Status
+		record marshal.CommandRecord
+	}{
+		{verification.StatusSkipped, marshal.CommandRecord{Output: "?   \texample.invalid/notes\t[no test files]\nok  \texample.invalid/notes/health\t0.001s"}},
+		{verification.StatusCouldNotRun, marshal.CommandRecord{ExitCode: 127, Output: "go: command not found"}},
+	} {
+		t.Run(string(tc.status), func(t *testing.T) {
+			s, run, head, _ := verifierProofFixture(t)
+			run.Tasks[0].Criteria = run.Tasks[0].Checks[0].Criteria
+			s.GovernedCheck = func(_ context.Context, _, _, _, _, command string) marshal.CommandRecord {
+				record := tc.record
+				record.Command = command
+				return record
+			}
+			observed, binding, err := s.verifyByChecks(t.Context(), run, head)
+			if err != nil {
+				t.Fatal(err)
+			}
+			binding.ProjectID, binding.GoalID, binding.PlanID, binding.RunID = "project", "goal", "plan", "run"
+			binding.PlanVersion, binding.TreeDigest = 1, strings.Repeat("d", 64)
+			now := s.clock()
+			accepted := func() verification.Session {
+				session, _, err := requiredVerifierSkeleton(model.GoalContract{}, run, observed, binding, "verification", now)
+				if err != nil {
+					t.Fatal(err)
+				}
+				if session.Evidence[0].Status != tc.status {
+					t.Fatalf("the check is %s", session.Evidence[0].Status)
+				}
+				proof := *session.RuntimeProof
+				proof.Checks = slices.Clone(proof.Checks)
+				session.RuntimeProof = &proof
+				claim := &session.Claims[0]
+				claim.EvidenceIDs = append(claim.EvidenceIDs, "independent")
+				session.Evidence = append(session.Evidence, verification.Evidence{ID: "independent", ClaimID: claim.ID, Status: verification.StatusPass, Producer: "reviewer", Provider: "fixture", Oracle: "independent", ClusterID: "review", ContentDigest: "digest", TreeDigest: binding.TreeDigest, EnvironmentDigest: binding.EnvironmentDigest, Attempts: 1, Passes: 1})
+				return session
+			}
+			session := accepted()
+			if got := verification.Evaluate(session, binding, now); got != verification.VerifiedComplete {
+				t.Fatalf("good work is refused: %s", got)
+			}
+			if got := verificationShortfalls(session); len(got) != 0 {
+				t.Fatalf("an accepted check is told as a shortfall: %q", got)
+			}
+			// The digest is the changed record's own, so only the named field refuses it.
+			reseal := func(session *verification.Session) {
+				raw, err := json.Marshal(session.RuntimeProof.Checks[0])
+				if err != nil {
+					t.Fatal(err)
+				}
+				sum := sha256.Sum256(raw)
+				session.Evidence[0].ContentDigest = hex.EncodeToString(sum[:])
+			}
+			for name, change := range map[string]func(*verification.Session){
+				"another tree":            func(s *verification.Session) { s.RuntimeProof.Checks[0].Tree = strings.Repeat("e", 40); reseal(s) },
+				"another commit":          func(s *verification.Session) { s.RuntimeProof.Checks[0].Head = strings.Repeat("e", 40); reseal(s) },
+				"another command":         func(s *verification.Session) { s.RuntimeProof.Checks[0].Command = "true"; reseal(s) },
+				"a changed output":        func(s *verification.Session) { s.RuntimeProof.Checks[0].Output += "changed" },
+				"no tree in the proof":    func(s *verification.Session) { s.RuntimeProof.Tree, s.RuntimeProof.Checks[0].Tree = "", ""; reseal(s) },
+				"evidence of other files": func(s *verification.Session) { s.Evidence[0].TreeDigest = strings.Repeat("e", 64) },
+				"no independent verdict":  func(s *verification.Session) { s.Claims[0].EvidenceIDs = s.Claims[0].EvidenceIDs[:1] },
+			} {
+				session := accepted()
+				change(&session)
+				if got := verification.Evaluate(session, binding, now); got == verification.VerifiedComplete {
+					t.Errorf("%s is accepted", name)
+				}
+			}
+		})
 	}
 }

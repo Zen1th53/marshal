@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -173,9 +174,15 @@ func (h *ExecutionHost) closeQuestionCard(ctx context.Context, id string) {
 	}
 }
 
+// errQuestionOver says that a question can no longer be answered.
+var errQuestionOver = errors.New("this question can no longer be answered")
+
 // answerProvider gives the owner's choice to the provider that asked. After a
 // restart the question is only a part of the conversation, and the answer an
 // ordinary message.
+//
+// The question changes only when the answer was taken. After an error that matches
+// chattransport.ErrRefused it is as it was, and can be answered again.
 func (h *ExecutionHost) answerProvider(ctx context.Context, rec OwnerQuestion) error {
 	receipt, source := rec.RequestReceipt, rec.Source
 	message := chattransport.Turn{ID: receipt.ReceiptID, Text: h.ownerAnswerText(rec), Owner: true}
@@ -189,38 +196,52 @@ func (h *ExecutionHost) answerProvider(ctx context.Context, rec OwnerQuestion) e
 		c.mu.Unlock()
 		return h.Brokers().DeliverBrokerTurn(ctx, source.Launch, source.Owner, source.Provider, source.Session, message)
 	}
-	q.answers = append(q.answers, q.questions[len(q.answers)].Options[receipt.ChoiceIndex].Label)
-	more := len(q.answers) < len(q.questions)
+	given := append(slices.Clone(q.answers), q.questions[len(q.answers)].Options[receipt.ChoiceIndex].Label)
+	more := len(given) < len(q.questions)
+	if more {
+		q.answers = given
+	}
 	c.mu.Unlock()
 	if more {
 		h.background(func(ctx context.Context) { c.openQuestionCard(ctx, q) })
 		return nil
 	}
 	if q.decision == "" {
-		message.Text = q.reply()
-		_, err := c.Send(ctx, HostMessage{ID: message.ID, Text: message.Text})
-		return err
+		if _, err := c.Send(ctx, HostMessage{ID: message.ID, Text: q.reply(given)}); err != nil {
+			return chattransport.Refuse(hostSessionError(err)) // it was not even saved
+		}
+		return nil
 	}
 	answers := make([]chattransport.Answer, len(q.questions))
 	for i, asked := range q.questions {
-		answers[i] = chattransport.Answer{Question: asked.ID, Values: []string{q.answers[i]}}
+		answers[i] = chattransport.Answer{Question: asked.ID, Values: []string{given[i]}}
 	}
+	err := c.Decide(ctx, HostAnswer{ID: q.decision, Allow: true, Answers: answers})
 	c.mu.Lock()
-	if c.question == q {
+	_, waits := c.asks[q.decision]
+	if !waits && c.question == q {
 		c.question = nil
 	}
 	c.mu.Unlock()
-	return c.Decide(ctx, HostAnswer{ID: q.decision, Allow: true, Answers: answers})
+	switch {
+	case err == nil:
+		return nil
+	case waits:
+		return chattransport.Refuse(hostSessionError(err)) // the answer was not recorded, so it was not sent
+	}
+	// A request takes one answer: this one was recorded, or another one was, or the
+	// provider no longer waits.
+	return fmt.Errorf("%w: %w", errQuestionOver, err)
 }
 
 // reply is the owner's message that answers every question.
-func (q *providerQuestion) reply() string {
+func (q *providerQuestion) reply(answers []string) string {
 	if len(q.questions) == 1 {
-		return q.answers[0]
+		return answers[0]
 	}
 	lines := make([]string, len(q.questions))
 	for i, asked := range q.questions {
-		lines[i] = strings.TrimSpace(asked.Text) + " " + q.answers[i]
+		lines[i] = strings.TrimSpace(asked.Text) + " " + answers[i]
 	}
 	return strings.Join(lines, "\n")
 }

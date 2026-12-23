@@ -180,6 +180,10 @@ func (MarshalExecute) Name() string { return "marshal/execute" }
 type MarshalResume struct {
 	StalledTask    string `json:",omitempty"`
 	StalledAttempt int    `json:",omitempty"`
+	// ByItself marks a resume no key or click of the owner started. The host
+	// runs it without the owner's authority, whoever sends it. The retry of a
+	// stalled task is always one.
+	ByItself bool `json:",omitempty"`
 }
 
 func (MarshalResume) operation()   {}

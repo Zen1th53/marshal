@@ -37,7 +37,7 @@ func requiredVerifierKnownIdentity(value string) bool {
 }
 
 func (r *Runtime) retainRequiredCanonicalVerifierProof(ctx context.Context, source *requiredIntegrationSource, session verification.Session, capture *requiredMarshalTurnCapture, target *requiredArchitectureTurnTarget, envelope verification.BundleEnvelope) error {
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, "")
 	if err != nil {
 		return err
 	}
@@ -67,7 +67,7 @@ func (r *Runtime) retainRequiredCanonicalVerifierProof(ctx context.Context, sour
 }
 
 func (r *Runtime) takeRequiredCanonicalVerifierProof(ctx context.Context, session verification.Session, envelope verification.BundleEnvelope) (*requiredCanonicalVerifierProof, error) {
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, "")
 	if err != nil {
 		return nil, err
 	}

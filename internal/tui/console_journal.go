@@ -466,8 +466,16 @@ func (l *consoleThreadLog) waiting() string {
 // tookHosted reports whether the host accepted a message of the owner after m.
 // It does not compare the text, because the journal has it masked.
 func (l *consoleThreadLog) tookHosted(m consoleThreadMark) bool {
+	// The turn is recorded before the provider answers. A message that it then
+	// refused was not taken.
+	refused := map[string]bool{}
+	if l.queue != nil {
+		for _, q := range l.queue.Messages {
+			refused[string(q.ID)] = q.State == "refused"
+		}
+	}
 	for _, r := range l.records {
-		if r.Seq > m.n && !r.Own && !r.FromMarshal && (r.State == vm.ThreadQueued || r.State == vm.ThreadRunning) {
+		if r.Seq > m.n && !r.Own && !r.FromMarshal && !refused[r.Turn.ID] && (r.State == vm.ThreadQueued || r.State == vm.ThreadRunning) {
 			return true
 		}
 	}

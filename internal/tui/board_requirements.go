@@ -454,6 +454,7 @@ func (w *Workspace) beginRequirementsEdit(letter byte) {
 		return
 	}
 	text := card.Lines[letter-'a'].Text
+	w.focusNativeChat(false)
 	w.composer.SetText(fmt.Sprintf("edit %c: %s", letter, text))
 	w.openSay()
 }

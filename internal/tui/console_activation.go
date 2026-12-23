@@ -203,6 +203,12 @@ func (w *Workspace) beginConsoleInput(ctx context.Context, event KeyEvent) bool 
 	text := event.Type == KeyPaste || event.Type == KeyRune && event.Rune != '/'
 	if text && w.composer.Text() == "" && !w.composer.IsSearchMode() && w.consoleInputFree() &&
 		w.nativeChatShown() && w.homeThread() != nil {
+		if event.Type == KeyRune && w.say.open.Load() && w.typing.wordAfterS(event) {
+			// The s that opened the box was the first letter of this word.
+			w.chat.mu.Lock()
+			w.chat.view.Insert("s")
+			w.chat.mu.Unlock()
+		}
 		w.say.open.Store(false)
 		w.focusNativeChat(true)
 		return w.handleDockedChatKey(ctx, event)

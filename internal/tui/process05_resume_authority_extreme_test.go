@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
@@ -297,5 +298,64 @@ func TestAutoRunContinuesAfterTheMarshalsApproval(t *testing.T) {
 	w.resumeAfterMarshalApproval(t.Context(), service, runID)
 	if resumed != 1 {
 		t.Fatal("a run paused for another reason was resumed")
+	}
+}
+
+// The Marshal's answer to a task's approval resumes the run as its own step,
+// the owner's answer to the same card as the owner's.
+func TestResumeAfterAnApprovalKnowsWhoApproved(t *testing.T) {
+	for source, automatic := range map[string]bool{"marshal": true, "operator inbox": false} {
+		t.Run(source, func(t *testing.T) {
+			w, _ := process05QuestionFrontierFixture(t, false, false)
+			m := w.marshalSession()
+			m.mu.Lock()
+			service, runID := m.service, m.runID
+			m.mu.Unlock()
+			// Without parallel lanes the question belongs to the main execution.
+			engine := w.runtime.Execution().Engine()
+			parent, err := engine.GetRun(t.Context(), "parent-four-questions")
+			if err != nil {
+				t.Fatal(err)
+			}
+			approval, err := engine.ApprovalManager().RequestApproval(execution.ApprovalRequest{RunID: parent.RunID, TaskID: "task-0", PlanID: parent.PlanID, PlanVersion: parent.PlanVersion, OperationType: "PROVIDER_TRANSPORT", TargetResource: "chatgpt.com:443", Scope: "fixture", TTL: time.Minute})
+			if err != nil {
+				t.Fatal(err)
+			}
+			task := parent.Tasks["task-0"]
+			task.State, task.ApprovalID = execution.TaskNeedsApproval, approval.ApprovalID
+			parent.Tasks["task-0"], parent.State = task, execution.RunNeedsApproval
+			if err := engine.RunStore().UpdateRun(t.Context(), parent); err != nil {
+				t.Fatal(err)
+			}
+			record, err := service.Store.GetMarshalRun(t.Context(), service.ProjectID, runID)
+			if err != nil {
+				t.Fatal(err)
+			}
+			record.Value.Pause = &marshal.Pause{Code: marshal.CodeApprovalWait, Reason: "fixture"}
+			record.Value.Process05Parallel = false
+			if _, err := service.Store.SetMarshalRun(t.Context(), service.ProjectID, runID, record.Value, record.Revision); err != nil {
+				t.Fatal(err)
+			}
+			if err := w.queueMarshalRunProposal(marshalProposal{action: "approve-task", id: approval.ApprovalID, who: "MARSHAL runtime"}); err != nil {
+				t.Fatal(err)
+			}
+			questions := w.permissions.queue.Take(false)
+			if len(questions) != 1 {
+				t.Fatalf("questions = %d", len(questions))
+			}
+			var resumed []bool
+			old := approvalResume
+			approvalResume = func(_ *Workspace, ctx context.Context) (string, error) {
+				resumed = append(resumed, isAutomaticProposalContext(ctx))
+				return "", nil
+			}
+			defer func() { approvalResume = old }()
+			if err := w.decidePermission(t.Context(), questions[0], true, source); err != nil {
+				t.Fatal(err)
+			}
+			if len(resumed) != 1 || resumed[0] != automatic {
+				t.Fatalf("resumed as an automatic step: %v, want [%v]", resumed, automatic)
+			}
+		})
 	}
 }
