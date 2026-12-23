@@ -26,6 +26,9 @@ type consoleAttention struct {
 	event    KeyEvent  // the key being handled
 	early    time.Time // the last Enter that came too soon
 	number   *typedNumber
+	// drawn is the card of the last paint and drawnAt when it first came there.
+	drawn   console.AttentionID
+	drawnAt time.Time
 	// warning is the machine warning of the last paint. It is not a card: it
 	// has nothing to press and hides nothing.
 	warning []string
@@ -418,9 +421,13 @@ func (a *consoleAttention) render(v console.ThreadView, keys bool, boards ...vm.
 	if a.dock.Passive() {
 		// One line with nothing to press is the Board's own summary card.
 		a.dock.Render(console.ThreadView{})
+		a.drawn = console.AttentionID{}
 		return nil
 	}
 	rows := a.dock.Render(v)
+	if card := a.dock.Target(); card != a.drawn {
+		a.drawn, a.drawnAt = card, time.Now()
+	}
 	for i, row := range rows {
 		rows[i] = a.w.redactedLabel(row)
 	}
