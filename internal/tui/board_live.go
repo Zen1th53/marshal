@@ -610,6 +610,8 @@ type boardUI struct {
 	// run note and a command answer arriving together keep the answer.
 	outSeq uint64
 	outAt  time.Time // when that answer was first painted
+	// heldSeq is the answer a newer run note waits behind (see boardFrameVitals).
+	heldSeq uint64
 }
 
 func (u *boardUI) pane(inbox bool) layout.PaneID {
@@ -797,15 +799,21 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// A note never takes a question that waits for a key off the footer, and
 	// an answer that came meanwhile is still new once the question is gone.
 	question := w.waitingQuestion()
-	if question == "" && p.Note != ui.note {
+	// A window of the background Marshal gets the run a moment after its own
+	// command's answer, which that must not take away unread: the note waits
+	// until the answer has stood long enough, and is shown then.
+	left := transientAnswerFor - time.Since(ui.outAt)
+	held := w.attachedWindow() && seq == ui.outSeq && left > 0 && p.Note != ui.note
+	if held && ui.heldSeq != seq {
+		ui.heldSeq = seq
+		time.AfterFunc(left+50*time.Millisecond, w.requestRepaint)
+	}
+	if question == "" && p.Note != ui.note && !held {
 		ui.note = p.Note
 		// A command that also republished the run (/view chat native
 		// starting the chat) leaves both at once: the answer wins then.
 		// The output of an open worker stays: such a note tells of its end.
-		// A window of the background Marshal gets the run a moment after its
-		// own command's answer, which that must not take away unread.
-		late := w.attachedWindow() && time.Since(ui.outAt) < transientAnswerFor
-		if seq == ui.outSeq && !late && !answerIsError && !openWorker {
+		if seq == ui.outSeq && !answerIsError && !openWorker {
 			ui.ack, ui.ackSeq = state.LastOutput, seq
 		}
 	}
