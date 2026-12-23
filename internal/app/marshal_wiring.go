@@ -113,6 +113,7 @@ func (r *Runtime) MarshalWired(w MarshalWiring) (*MarshalService, error) {
 		cli := s.knowledgeRoleCLI(provider, filepath.Join(s.Worktrees, integrationTaskID(marshalRunID(run), run)))
 		cli.roleModel = id
 		s.warnRoleModel("final checker", provider, cli.ownerTurnModel(ctx))
+		s.noteRoleStarted("The final checker", provider, id)
 		return cli.VerifyEvidence(ctx, run, head, session)
 	}
 	binary := func(name string) string {

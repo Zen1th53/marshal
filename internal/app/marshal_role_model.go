@@ -189,6 +189,11 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	if auth == AuthStatusNotSignedIn {
 		return "", &roleModelError{role: role, detail: provider + " is not signed in"}
 	}
+	// In the governed edition a build runs on the model of its approved plan.
+	approved := role == "builder" && !flexibleWorkerModels && len(allowed) == 1 && allowed[0] == preferred
+	if preferred == "" || ownerOnlyModel(preferred) && !approved {
+		preferred = roleDefaultModel(role, provider, catalog)
+	}
 	candidates := slices.Clone(catalog.Models)
 	slices.SortStableFunc(candidates, func(a, b providers.Model) int {
 		rank := func(id string) int {
@@ -214,6 +219,8 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 		switch {
 		case auth != AuthStatusSignedIn:
 			reason = "sign-in could not be confirmed"
+		case ownerOnlyModel(entry.ID) && !approved:
+			reason = "used only when you name it"
 		case allowed != nil && !providers.ContainsModel(provider, allowed, entry.ID):
 			reason = "not confirmed by the provider"
 		case modelLimited(provider, entry.ID, time.Now()):
@@ -344,7 +351,7 @@ func (s *MarshalService) workerRoleModel(ctx context.Context, run marshal.Run, t
 		if err != nil || !s.currentRoleProfile(ctx, provider, profile) {
 			return "", &roleModelError{role: "builder", detail: provider + " has not passed its check"}
 		}
-		if preferred == "" && t.HasOwnerWorker() {
+		if preferred == "" && t.HasOwnerWorker() && !ownerOnlyModel(profile.DefaultModel) {
 			preferred = profile.DefaultModel
 		}
 		allowed = slices.Clone(profile.SupportedModels)
@@ -380,7 +387,7 @@ func (s *MarshalService) ownerBuilderModel(ctx context.Context, settings marshal
 	}
 	if id == "" {
 		if catalog, err := s.workerCatalog(ctx, provider); err == nil {
-			id = catalog.Default
+			id = firstNonEmpty(catalog.Default, roleDefaultModel("builder", provider, catalog))
 		}
 	}
 	if id == "" && allowed == nil {

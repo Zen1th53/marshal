@@ -22,3 +22,12 @@ func TestPlanGivesClaudeTheModelOfTheSettings(t *testing.T) {
 		t.Fatalf("the plan has %s %q, spent %q, %v", provider, id, spent, err)
 	}
 }
+
+// Without a model in the settings and in the plan, the checked models of the
+// provider are taken in their order, but never Fable.
+func TestUnnamedClaudeModelIsNotFable(t *testing.T) {
+	ctx, _, s, _ := claudeWithFableFirst(t, "fable", "sonnet")
+	if id := s.candidateModel(ctx, "claude", s.clock()); id != "sonnet" {
+		t.Errorf("the worker's model is %q", id)
+	}
+}
