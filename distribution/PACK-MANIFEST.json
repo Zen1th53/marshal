@@ -24616,8 +24616,8 @@
     },
     {
       "path": "internal/webboard/browser_test.go",
-      "sha256": "1bdf39a9b2d2a9a5b25fafc17728783396e9fa12961e9e96741a604232483966",
-      "bytes": 3511
+      "sha256": "61c0a11262e9b296fac5c320614d474ddefd89a8666e100e06dbddcfc04713f7",
+      "bytes": 3667
     },
     {
       "path": "internal/webboard/close_join_test.go",
