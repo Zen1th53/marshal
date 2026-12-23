@@ -673,7 +673,7 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 	if w.consoleMount == nil || event.Burst || event.Paste != "" || w.palette.IsOpen() || w.boardHelp.Load() {
 		return false
 	}
-	advanced := isRune(event, 'A')
+	capital := isRune(event, 'A') || isRune(event, 'L')
 	switch event.Type {
 	case KeyRune:
 		if event.Rune == 'a' {
@@ -687,9 +687,13 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 		return false
 	}
 	c := w.consolePanelSession()
-	if k := w.consoleKeysSession(); c == nil && advanced && k != nil && !k.attention.dock.Offers("A") {
-		// Advanced covers nothing, so a waiting card does not hold it back.
-		c = k
+	if c == nil {
+		// No card has a capital letter as its answer, so A and L work beside a
+		// decision, as S does. An open panel keeps its own keys.
+		k := w.consoleKeysSession()
+		if k != nil && k.panels != nil && (k.panels.Open() || capital && !k.attention.dock.Offers(string(event.Rune))) {
+			c = k
+		}
 	}
 	if c == nil || c.actor != "owner" || c.panels == nil {
 		return false

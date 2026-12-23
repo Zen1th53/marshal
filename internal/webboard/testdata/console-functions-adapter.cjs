@@ -170,6 +170,10 @@ function shell(b, controller) {
   const input = composer.element.querySelector(".cc-input");
   const trigger = composer.element.querySelector(".cc-functions");
   const feedback = composer.element.querySelector(".cc-feedback");
+  // The provider's part of the box has a line of the same kind above it.
+  const other = context.document.createElement("div");
+  other.className = "cc-feedback cp-said";
+  composer.element.insertBefore(other, feedback);
   const dialog = functions.element.querySelector("dialog");
   const host = slot.querySelector(".console-functions-host");
   const anchor = host.querySelector(".cf-anchor");
