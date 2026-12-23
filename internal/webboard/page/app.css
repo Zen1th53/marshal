@@ -896,7 +896,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 /* Arrivals start fast and land softly; small changes are a little gentler. */
 :root { --motion-arrive:cubic-bezier(.16,1,.3,1); --motion-soft:cubic-bezier(.2,.7,.2,1); --motion-slow:320ms; }
 @media (prefers-reduced-motion:reduce) {
-  :root { --motion-base:150ms; --motion-panel:150ms; }
+  :root { --motion-base:150ms; --motion-panel:150ms; --motion-slow:150ms; }
   .switch .knob { transition:none; }
 }
 /* == End of motion == */
@@ -1018,12 +1018,6 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell #console-starts button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
 #console-shell #console-starts button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }
 #console-shell[data-start]:has(.cp-dialog[open]) #console-lead { opacity:0; }
-#console-dots {
-  margin:auto 0 0 auto; width:min(62%,760px); height:58%; pointer-events:none;
-  background-image:radial-gradient(var(--accent) 1px,transparent 1.3px), radial-gradient(var(--muted) 1px,transparent 1.3px);
-  background-size:6px 6px,9px 9px; background-position:0 0,3px 4px; opacity:.3;
-  mask-image:linear-gradient(to top left,#000,transparent 62%);
-}
 #console-functions { max-height:35dvh; overflow:auto; }
 #console-functions .cf-status:empty { display:none; }
 /* Leave the status line below the sheet. */

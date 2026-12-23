@@ -365,7 +365,7 @@ async function interactions() {
 }
 
 const css = asset("css");
-for (const item of ["var(--panel-2)", "var(--accent)", "var(--radius-lg)", "var(--radius-md)", "max-width: 640px", "calc(100% - 24px)", "min-height: 44px", "min-width: 44px",
+for (const item of ["var(--panel)", "var(--accent)", "var(--radius-lg)", "var(--radius-md)", "max-width: 640px", "calc(100% - 24px)", "min-height: 44px", "min-width: 44px",
   "overflow-wrap: anywhere", "white-space: pre-wrap", ":focus-visible", "prefers-reduced-motion",
   "var(--sans)", "var(--mono)"]) assert.ok(css.includes(item), item);
 assert.doesNotMatch(css, /@import|@font-face|url\(/i);
