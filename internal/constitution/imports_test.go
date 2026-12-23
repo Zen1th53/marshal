@@ -80,6 +80,7 @@ var ringTable = []ringRow{
 
 	{path: "autolayer/*", ring: ringAI, only: []string{"@core", "autolayer/*"}},
 
+	{path: "acpadapter", ring: ringHarness, only: []string{"processgroup", "workerenv"}},
 	{path: "adapter", ring: ringHarness},
 	{path: "adapter/antigravity", ring: ringHarness},
 	{path: "adapter/claude", ring: ringHarness},

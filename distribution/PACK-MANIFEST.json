@@ -705,6 +705,66 @@
       "bytes": 11200
     },
     {
+      "path": "internal/acpadapter/acpadapter_test.go",
+      "sha256": "ea40f3110229a470b466b577010ff9163ad065cc4b20ca4ecbe8504784b33deb",
+      "bytes": 22846
+    },
+    {
+      "path": "internal/acpadapter/clicheck.go",
+      "sha256": "48af55cc55341b879d07c60c9a362b4c5efcfb22837d0a358199e0c4cb877b17",
+      "bytes": 796
+    },
+    {
+      "path": "internal/acpadapter/install.go",
+      "sha256": "91ce291a7216c7fbd3266f0417839d76751aeea129ae80e74a5930e19ac203a7",
+      "bytes": 6385
+    },
+    {
+      "path": "internal/acpadapter/launch.go",
+      "sha256": "0fab59e042fe1b4ce5dc2f3639958f09471780c723cffa7efcf7cbefca8fdb78",
+      "bytes": 16405
+    },
+    {
+      "path": "internal/acpadapter/lock_other.go",
+      "sha256": "620bd93e5a10da19ae8c6059b9625156b3f65d662ad3a6a5233c05d72dbcb24f",
+      "bytes": 721
+    },
+    {
+      "path": "internal/acpadapter/lock_unix.go",
+      "sha256": "8e776187108744d57df06fb62273271deb2c56b8c647b36f063948823aaafc38",
+      "bytes": 1753
+    },
+    {
+      "path": "internal/acpadapter/probe.go",
+      "sha256": "a1b9c97a33e132813391b36b90dedd7b923ae64462cf7aab82cb9f8ff7623ecd",
+      "bytes": 2529
+    },
+    {
+      "path": "internal/acpadapter/problem.go",
+      "sha256": "66f9485d8d85cb931de5276cfb0047a9c4f4f9ff26d669cb0477b7426a64f5c1",
+      "bytes": 2366
+    },
+    {
+      "path": "internal/acpadapter/registry.go",
+      "sha256": "d44d10f11069c02b7995798e02dbee56f8c2c50bbf8f7fcd91ceed550a6cf4a4",
+      "bytes": 4023
+    },
+    {
+      "path": "internal/acpadapter/runner.go",
+      "sha256": "993d998004b947976c88f5de11bda79ddf4e80a07d0a29e84da57e3cf64b5303",
+      "bytes": 3744
+    },
+    {
+      "path": "internal/acpadapter/state.go",
+      "sha256": "21b7d2b1626f27b3fab60c6b188ead6ce975ab8919e3ccd0f170f0547fe9ac98",
+      "bytes": 3169
+    },
+    {
+      "path": "internal/acpadapter/table.go",
+      "sha256": "0cf6136dd46b237e89ab1f6a3418969737bb1b2477d9969e5d9b78c8fb01b27d",
+      "bytes": 2860
+    },
+    {
       "path": "internal/adapter/adapter.go",
       "sha256": "06f9b15eae458b5c899237294c93f09af3c3e2387bd717e6c934397d8498b317",
       "bytes": 6202
@@ -10466,8 +10526,8 @@
     },
     {
       "path": "internal/constitution/imports_test.go",
-      "sha256": "6fd66ff80bd867b1356c540a2544877dc83cd9c21a09cea5dd72fd10629a815e",
-      "bytes": 28182
+      "sha256": "b0b9a4b63f10de50f919224d6b3d2cb6019936e73b5e7b15c1e14661ec55edc2",
+      "bytes": 28269
     },
     {
       "path": "internal/constitution/intelligence.go",
@@ -28566,8 +28626,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "5f69b2e0e06ab0260bb7736504969337db4ff532fe7115d612f04a25aa3088e7",
-      "bytes": 670249
+      "sha256": "6cedffe570b966ab6c38437de28d18e59f4c615abcf96bae99e557c2fa6bbb2a",
+      "bytes": 674585
     },
     {
       "path": "tools/extreme/prq/main_default.go",
