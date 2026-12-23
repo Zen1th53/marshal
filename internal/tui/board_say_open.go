@@ -63,6 +63,11 @@ func (w *Workspace) sayOpened(ctx context.Context, err error) {
 	w.say.opening = nil
 	w.say.mu.Unlock()
 	w.clearAnswerIf(sayOpeningNote)
+	w.chat.mu.Lock()
+	if err == nil && w.chat.tr == nil {
+		err = errChatClosed // it opened and closed again
+	}
+	w.chat.mu.Unlock()
 	var texts []string
 	for _, item := range items {
 		// From here the message is saved again as it is sent, or it is back
