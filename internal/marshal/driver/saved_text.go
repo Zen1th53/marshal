@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"io"
+	"strings"
 	"sync"
 	"time"
 
@@ -124,6 +125,7 @@ func (s *savedText) run() {
 	defer close(s.done)
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	inKey := false // the last part ended inside a private key
 	for {
 		part := s.take()
 		if part == "" {
@@ -135,11 +137,33 @@ func (s *savedText) run() {
 		}
 		s.busy = len(part)
 		s.mu.Unlock()
-		_, _ = io.WriteString(s.to, redaction.SecretsAndEmails(part))
+		var masked string
+		masked, inKey = maskSavedPart(part, inKey)
+		_, _ = io.WriteString(s.to, masked)
 		s.mu.Lock()
 		s.busy = 0
 		s.change.Broadcast()
 	}
+}
+
+// maskSavedPart masks one part. A private key that goes on in the next part is
+// masked in both: each half gets the line that it lacks for the masking.
+func maskSavedPart(part string, inKey bool) (masked string, goesOn bool) {
+	const begin, end = "-----BEGIN PRIVATE KEY-----\n", "-----END PRIVATE KEY-----\n"
+	text := part
+	if inKey {
+		text = begin + part
+	}
+	goesOn, body := redaction.OpenPrivateKey(text)
+	if body {
+		text += end
+	}
+	masked = redaction.SecretsAndEmails(text)
+	if inKey {
+		// The mark of this key was written with the part before.
+		masked = strings.TrimPrefix(masked, redaction.SecretsAndEmails(begin))
+	}
+	return masked, goesOn
 }
 
 // wait returns when there can be more to write.
