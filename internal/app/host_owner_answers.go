@@ -477,6 +477,15 @@ func (h *ExecutionHost) deliverOwnerAnswer(ctx context.Context, rec OwnerQuestio
 		return queued
 	}
 	if err != nil {
+		switch {
+		case errors.Is(err, errQuestionOver):
+			rec.Status = OwnerQuestionStatusSuperseded
+			err = errors.Join(err, h.saveOwnerQuestion(context.WithoutCancel(ctx), rec))
+		case errors.Is(err, chattransport.ErrRefused):
+			// Nothing was sent, so the question can be answered again.
+			rec.RequestReceipt, receipt = nil, nil
+			err = errors.Join(err, h.saveOwnerQuestion(context.WithoutCancel(ctx), rec))
+		}
 		h.hub.Publish("owner-question", rec.Revision)
 		return fail(err)
 	}

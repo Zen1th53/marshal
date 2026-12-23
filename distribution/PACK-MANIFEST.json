@@ -3266,8 +3266,8 @@
     },
     {
       "path": "internal/app/host_owner_answers.go",
-      "sha256": "d61cd065fb60912ee8bb60274a13942c5fcd32d3137eba9b27b63fd76f4c7e76",
-      "bytes": 25934
+      "sha256": "54244399f2ea36ac94c3b736f50cf56f7948757397422163fe36d01964e90211",
+      "bytes": 26349
     },
     {
       "path": "internal/app/host_owner_answers_test.go",
@@ -3376,8 +3376,13 @@
     },
     {
       "path": "internal/app/host_provider_question.go",
-      "sha256": "1ea96c8479b1132f1088e4f4aa3100eab3235c7ef33b8b7bef26dfdbf6810ec1",
-      "bytes": 7858
+      "sha256": "6862d93edb53718015faeaaa8d9b8dcde613aecd9b9f49197f50faee030823d7",
+      "bytes": 8661
+    },
+    {
+      "path": "internal/app/host_provider_question_again_test.go",
+      "sha256": "879605f5f9446a65f5f6d5dc2aaa5d465268689a4596c17fc9839b26b240e89e",
+      "bytes": 3524
     },
     {
       "path": "internal/app/host_provider_question_test.go",
@@ -3421,8 +3426,8 @@
     },
     {
       "path": "internal/app/host_session_carry.go",
-      "sha256": "bb43ea4c08622e7ebfa2a9cc5bfc29194e391dd66cc5f164314a5134769566a6",
-      "bytes": 20458
+      "sha256": "7a7aec4c34a984cc6baf9982a77970a306e34f61ff8dbb6a87d4795dc5b9dea4",
+      "bytes": 21902
     },
     {
       "path": "internal/app/host_session_carry_cases_test.go",
@@ -3431,8 +3436,8 @@
     },
     {
       "path": "internal/app/host_session_carry_cut_test.go",
-      "sha256": "b6b81cdefa0b7ad9d92dfff519d1f2df36c90cac58c4882d91447cd40ad4e7f1",
-      "bytes": 4251
+      "sha256": "5d87f9cc691304611b7a931473e3864929a120dc93266b0aa1835404725c5df1",
+      "bytes": 6197
     },
     {
       "path": "internal/app/host_session_carry_test.go",
@@ -3586,8 +3591,8 @@
     },
     {
       "path": "internal/app/host_session_room.go",
-      "sha256": "2ff81135bee41bdbe350557ee8e25c9f502d8306268bff083281ebfb5a943393",
-      "bytes": 8329
+      "sha256": "5df593d19ec731c388aa4d2de1b1f4714b3a7e62c85564d7b529da3b76fddea8",
+      "bytes": 8618
     },
     {
       "path": "internal/app/host_session_room_cuts_test.go",
@@ -3626,8 +3631,8 @@
     },
     {
       "path": "internal/app/host_sessions.go",
-      "sha256": "8b7318a78b79e4e50bc0fdb51190f3a222f2dce9bd5f3d180643fbce55058741",
-      "bytes": 59201
+      "sha256": "f934a095f9c8816aa34956060a232b8512a31cb9732508876db130b9d79cd393",
+      "bytes": 59216
     },
     {
       "path": "internal/app/host_sessions_test.go",
