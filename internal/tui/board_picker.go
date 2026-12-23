@@ -20,8 +20,9 @@ import (
 
 // The launch check chooses the Marshal's provider by itself (protocol v2 step
 // 1): once it is ready and before the Marshal chat starts, the saved or
-// startup choice stays while it can plan, and otherwise the first provider
-// that can plan, in plannerRank, takes it. Nobody is asked. A provider can
+// startup choice stays while it can plan. With no choice yet, the only provider
+// that can plan is taken and named; between several, and before another one
+// replaces the owner's, the Console asks (planner_choice.go). A provider can
 // plan when it is installed, switched on in the project's settings, signed in
 // and not out of limit. Only when none can does the launch screen open; it is
 // then the first-run sign-in screen (firstRunLines) with nothing to choose.
@@ -408,21 +409,15 @@ func plannerRank(providers []string) []string {
 	return out
 }
 
-// autoPlanner is the provider that plans: the saved or startup choice while it
-// can plan, otherwise the first candidate that can in plannerRank. "" when none
-// can.
+// autoPlanner is the provider that plans when Marshal has to take one: the
+// saved or startup choice while it can plan, otherwise the first candidate that
+// can in plannerRank. "" when none can.
 func autoPlanner(cands []pickerCand, preferred string) string {
 	if i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == preferred }); i >= 0 && cands[i].canPlan() {
 		return preferred
 	}
-	names := make([]string, 0, len(cands))
-	for _, c := range cands {
-		names = append(names, c.provider)
-	}
-	for _, p := range plannerRank(names) {
-		if i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == p }); cands[i].canPlan() {
-			return p
-		}
+	if ready := readyPlanners(cands); len(ready) > 0 {
+		return ready[0]
 	}
 	return ""
 }
@@ -448,6 +443,9 @@ func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, 
 	}
 	if w.runtime != nil {
 		selectModel := w.runtime.RoleModelSweep("planner")
+		if quotas, ok := w.usageQuotas(); ok {
+			ctx = app.WithLimitReadings(ctx, quotas)
+		}
 		for i := range cands {
 			candidate := &cands[i]
 			if candidate.disabled || candidate.out || candidate.readiness != "" {
@@ -467,17 +465,13 @@ func (w *Workspace) plannerCandidates(ctx context.Context) (cands []pickerCand, 
 	return cands, modelWaits
 }
 
-// canPlanNow reports, for the automatic pick, whether a provider can plan by
-// the launch check's own rule (canPlan). The candidates are read at most once,
-// on the first question.
-func (w *Workspace) canPlanNow(ctx context.Context) func(provider string) bool {
-	read := sync.OnceValue(func() []pickerCand {
+// plannersOnce reads the candidates of the automatic pick at most once, on the
+// first question.
+func (w *Workspace) plannersOnce(ctx context.Context) func() []pickerCand {
+	return sync.OnceValue(func() []pickerCand {
 		cands, _ := w.plannerCandidates(ctx)
 		return cands
 	})
-	return func(provider string) bool {
-		return slices.ContainsFunc(read(), func(c pickerCand) bool { return c.provider == provider && c.canPlan() })
-	}
 }
 
 // choosePlannerNow makes the launch check's own choice for an engine that was
@@ -499,8 +493,9 @@ func (w *Workspace) choosePlannerNow(ctx context.Context) {
 	}
 }
 
-// saveFoundPlanner saves the first engine that can plan, unless the owner
-// chose one meanwhile; it reports whether it saved one.
+// saveFoundPlanner saves the one engine that can plan, unless the owner chose
+// one meanwhile, and leaves the choice between several to the owner. It reports
+// whether the start can go on: an engine is saved or the owner is asked.
 func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []pickerCand) bool {
 	w.picker.selectionMu.Lock()
 	defer w.picker.selectionMu.Unlock()
@@ -513,10 +508,15 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 	if p == "" {
 		return false
 	}
+	if len(readyPlanners(cands)) > 1 {
+		w.askPlanner(plannerQuestion{asked: true})
+		return true
+	}
 	if err := w.savePlannerProvider(root, p); err != nil {
 		w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
 		return false
 	}
+	w.sayPlanner(p, cands)
 	return true
 }
 
@@ -553,6 +553,7 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 		w.closePicker()
 		return false
 	}
+	w.awaitPlannerReadings(ctx)
 	cands, modelWaits := w.tryPlanners(ctx)
 	// An explicit provider choice can arrive while startup probes candidates.
 	w.picker.selectionMu.Lock()
@@ -567,9 +568,27 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 		w.dropLaunchPending()
 		return false
 	}
+	w.askPlanner(plannerQuestion{})
 	if p := autoPlanner(cands, preferred); p != "" {
-		if p != saved {
-			_ = w.savePlannerProvider(root, p)
+		switch {
+		case p == saved:
+		case p != preferred && preferred == saved && onlyUnknown(cands, saved):
+			// Not known to be signed out: the owner's choice stays, and its
+			// first use shows whether it works.
+		case preferred != "" && p != preferred:
+			// Marshal does not replace the owner's engine by itself.
+			why := plannerWhyNot(preferred, cands)
+			w.RecordActivity(why + " Choose who is your Marshal now.")
+			w.askPlanner(plannerQuestion{asked: true, over: saved, why: why})
+		case preferred == "" && len(readyPlanners(cands)) > 1:
+			// The Console's card asks; nothing is chosen until then.
+			w.askPlanner(plannerQuestion{asked: true})
+		default:
+			if err := w.savePlannerProvider(root, p); err != nil {
+				w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
+			} else if p != preferred {
+				w.sayPlanner(p, cands)
+			}
 		}
 		w.closePicker()
 		return false

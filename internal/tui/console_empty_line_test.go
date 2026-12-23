@@ -43,3 +43,45 @@ func TestConsoleEmptyLineOpensTheChatsLists(t *testing.T) {
 	}
 	chatWaitFor(t, "the file list", func() bool { return strings.Contains(screen(), "Project files") })
 }
+
+// After /view board typed in the conversation the Board has the keys, and what is
+// typed into the open list of actions never reaches the Marshal, also when the
+// chat beside the Board had the keys.
+func TestBoardAndItsListHaveTheKeysAfterTheConsole(t *testing.T) {
+	w, _ := realControlWorkspace(t, "SESSION-board-keys", false)
+	chooseWorkModeForTest(t, w)
+	w.refreshBoardSettings(t.Context())
+	w.screen, w.homeBoard = NewScreen(nil), true
+	consoleViewCommand(t, w, t.Context(), "/view console")
+	w.frameLinesFull(140, 40)
+	w.endOpening()
+	consoleThreadAttach(t, w, newFakeChatTransport())
+	w.frameLinesFull(140, 40)
+	statusPress(t, w, "h", "i")
+	if !w.nativeChatFocused() || w.consoleThreadDraft() != "hi" {
+		t.Fatalf("the Console's line is not the chat's: %q", w.consoleThreadDraft())
+	}
+
+	consoleViewCommand(t, w, t.Context(), "/view board")
+	w.frameLinesFull(140, 40)
+	if w.nativeChatFocused() {
+		t.Fatal("the chat still has the keys on the Board")
+	}
+	for _, chat := range []bool{false, true} {
+		w.focusNativeChat(chat)
+		statusPress(t, w, "\x0b", "C", "o", "n", "t")
+		if !w.palette.IsOpen() || string(w.palette.query) != "Cont" {
+			t.Fatalf("chat had the keys %v: list open %v, search %q", chat, w.palette.IsOpen(), string(w.palette.query))
+		}
+		if got := w.consoleThreadDraft(); got != "hi" {
+			t.Fatalf("chat had the keys %v: its text is %q", chat, got)
+		}
+		statusPress(t, w, "\x0b")
+	}
+	// Typing /view board on the Board itself moves nothing.
+	w.focusNativeChat(true)
+	consoleViewCommand(t, w, t.Context(), "/view board")
+	if !w.nativeChatFocused() {
+		t.Fatal("the chat lost the keys although the Board was already shown")
+	}
+}

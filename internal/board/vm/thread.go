@@ -35,6 +35,9 @@ type ThreadRecord struct {
 	Skipped uint64
 	// Own is of a turn that Marshal answered itself, while another one can run.
 	Own bool
+	// FromMarshal is of a Turn that a notice of Marshal started. It is not the
+	// owner's and has no text.
+	FromMarshal bool
 	// CutBy is of an interrupted Turn: the work mode, "manual" or "auto", whose
 	// choice ended it, or CutByOwner.
 	CutBy string
@@ -114,13 +117,24 @@ type ThreadTurn struct {
 	ID     string
 	State  ThreadState
 	Prompt string
-	Blocks []ThreadBlock
+	// FromMarshal says that no message of the owner started the turn: the agent
+	// tells the owner something after a notice of Marshal. Prompt is empty.
+	FromMarshal bool `json:",omitempty"`
+	Blocks      []ThreadBlock
 	TurnFigures
 	// Cut is CutOffWords for an interrupted turn, or empty.
 	Cut string `json:",omitempty"`
 	// After is the line between this turn and the next one, where another
 	// provider went on with the conversation, or empty.
 	After string `json:",omitempty"`
+}
+
+// CutAdvice is what the owner can do about Cut, or empty.
+func (t ThreadTurn) CutAdvice() string {
+	if t.FromMarshal {
+		return "" // there is no message to send again
+	}
+	return CutOffAdviceFor(t.Cut)
 }
 
 // ThreadBlock.ID is the first observation's sequence within this session.
@@ -1414,12 +1428,12 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 			return false
 		}
 		// Both transports refuse a blank prompt; the exact text stays for comparison.
-		if !r.Turn.Owner || strings.TrimSpace(r.Turn.Text) == "" || (t.State != "" && r.Turn.Text != t.Prompt) {
+		if r.Turn.Owner == r.FromMarshal || (strings.TrimSpace(r.Turn.Text) == "") != r.FromMarshal || (t.State != "" && r.Turn.Text != t.Prompt) {
 			return false
 		}
 		if t.State == "" {
 			// Borrow the original record for exact comparison until projection.
-			t.Prompt = r.Turn.Text
+			t.Prompt, t.FromMarshal = r.Turn.Text, r.FromMarshal
 		} else if t.State != ThreadQueued && !(t.State == ThreadRunning && r.State == ThreadInterrupted) {
 			return false
 		}

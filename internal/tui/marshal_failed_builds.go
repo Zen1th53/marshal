@@ -44,3 +44,14 @@ func buildEndReason(message string) string {
 	}
 	return reason
 }
+
+// buildLimitReached is the first part of the sentence about a build stopped at
+// its time limit, "" for any other reason. Home cuts a long line from its
+// beginning, where this one says what happened; the task row has all of it.
+func buildLimitReached(reason string) string {
+	what, _, _ := strings.Cut(reason, "; ")
+	if !strings.Contains(what, " reached its build limit of ") {
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimPrefix(what, "Task "), ".")
+}
