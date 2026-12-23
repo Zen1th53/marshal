@@ -164,7 +164,11 @@ func (t *manualTurn) ask() string {
 		line += t.checkSuffix()
 	}
 	if ready && t.step == "merge" && t.task != "" {
-		line += " · say “merge " + t.task + "” in chat"
+		if marshal.ManualSafeguardsOptional {
+			line += " · say “merge " + t.task + "” in chat"
+		} else {
+			line += " · type /marshal merge " + t.task
+		}
 	}
 	return line
 }

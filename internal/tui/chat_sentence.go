@@ -238,9 +238,33 @@ func (w *Workspace) resolveManualSentence(ctx context.Context, s manualSentence)
 		}
 	}
 	if !w.manualSentenceKnownTask(ctx, s.task) {
+		if !marshal.ManualSafeguardsOptional && chatOrderName.MatchString(s.task) {
+			// The chat of this edition has no orders of its own to name, and the
+			// Marshal behind it cannot carry out the step.
+			return c, w.noSuchOrder(ctx, s), true
+		}
 		return c, "", false
 	}
 	return c, "Not now: " + s.task + " cannot " + label + " at this point of the run. The Work page shows what each task allows.", true
+}
+
+var chatOrderName = regexp.MustCompile(`(?i)^order-\d+$`)
+
+// noSuchOrder names the tasks that the step could be meant for, and its command.
+func (w *Workspace) noSuchOrder(ctx context.Context, s manualSentence) string {
+	var tasks []string
+	if record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), w.selectedChatOrderRun(ctx)); err == nil {
+		for _, t := range record.Value.Tasks {
+			if t.State != marshal.Merged && t.State != marshal.Cancelled {
+				tasks = append(tasks, t.PlanTaskID)
+			}
+		}
+	}
+	if len(tasks) == 0 {
+		return "There is no " + s.task + ": the governed edition takes no work orders in the chat. Type /goal and a sentence for new work, then /marshal plan."
+	}
+	line := sentenceCommandLine(webboard.SettingCapability{Op: s.op, TaskID: tasks[0]}, s)
+	return "There is no " + s.task + ". Open tasks: " + strings.Join(tasks, ", ") + ". Type " + line + "."
 }
 
 // sentenceCommandLine is the typed command the capability's button stands for.
@@ -385,6 +409,18 @@ func (w *Workspace) terminalSentenceCommand(ctx context.Context, s manualSentenc
 	return line, "", true
 }
 
+// typedRunStep is the final check or the delivery typed as its command. The page's
+// box runs it as the button, which has its own confirmation and receipt.
+func typedRunStep(fields []string) (manualSentence, bool) {
+	if len(fields) == 2 && strings.EqualFold(fields[0], "/marshal") {
+		switch stage := strings.ToLower(fields[1]); stage {
+		case "check", "close":
+			return manualSentence{op: "manual/" + stage}, true
+		}
+	}
+	return manualSentence{}, false
+}
+
 // webSentence runs a Manual sentence or build command from the Web chat box
 // through the same request wrapper the buttons use (webManualCommand): the capability's
 // full binding and goal key and revision, the request journal and its
@@ -423,6 +459,13 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 			return refused("Usage: /marshal build <task>"), "", true
 		}
 		s = manualSentence{op: "manual/build", task: fields[2]}
+	} else if step, ok := typedRunStep(fields); ok {
+		if manual, err := w.manualMode(ctx); err != nil {
+			return refusedErr(err), "", true
+		} else if !manual {
+			return refused("This Board command needs Manual work mode."), "", true
+		}
+		s = step
 	} else {
 		var ok bool
 		s, ok = parseManualSentence(text)

@@ -39,6 +39,10 @@ func NewScopedServerContext(ctx context.Context, runtime *app.Runtime, role, wor
 	return server
 }
 
+// sessionTakesNoOrders answers a call for a tool that such a conversation does not
+// have. The model repeats it, so it says what the owner can do.
+const sessionTakesNoOrders = "this conversation has Marshal's memory tools only and cannot give orders. Tell the owner to type the command on the Board: /goal <sentence> for new work, or /marshal build, review or merge with the task's name, then /marshal check and /marshal close"
+
 // NewSessionServer exposes only memory reads and unverified candidate writes
 // to an interactive provider session. Every call authenticates the per-session
 // token carried in MARSHAL_MCP_TOKEN.
