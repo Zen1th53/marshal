@@ -115,8 +115,6 @@
 #console-shell .cn-arriving button:hover { border-color:var(--accent); }
 
 @media (prefers-reduced-motion:no-preference) {
-  #console-shell[data-sections] { transition:padding-left 280ms var(--motion-ease); }
-  #console-nav .cn-item { transition:color 160ms ease-out,background-color 160ms ease-out; }
   #console-nav .cn-item .cn-icon svg { transition:transform 260ms var(--motion-ease); }
   #console-nav .cn-item:active .cn-icon svg { transform:scale(.86); }
   #console-nav[data-mode="sheet"] .cn-body { transition:opacity 80ms ease-out,visibility 0s 80ms; }

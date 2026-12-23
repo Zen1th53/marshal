@@ -32,16 +32,18 @@ class Element {
     this.ownerDocument = doc;
     this.dataset = {};
     this.attrs = {};
+    this.style = {};
     this.children = [];
     this.text = '';
   }
   appendChild(node) { this.children.push(node); }
   replaceChildren() { this.children = []; }
   setAttribute(key, value) { this.attrs[key] = value; }
+  getAttribute(key) { return this.attrs[key] ?? null; }
   get textContent() { return this.text + this.children.map(x => x.textContent).join(''); }
   set textContent(value) { this.text = value; this.replaceChildren(); }
   all() { return this.children.flatMap(x => [x, ...x.all()]); }
-  contains(node) { return this.all().includes(node); }
+  contains(node) { return node === this || this.all().includes(node); }
   querySelectorAll(sel) {
     return this.all().filter(x => sel === '[data-focus]' ? x.dataset.focus :
       sel === '[role="status"]' ? x.attrs.role === 'status' : x.className === sel.slice(1));
@@ -60,6 +62,12 @@ async function run() {
   const config = JSON.parse(await next());
   const root = new Element('main');
   const find = id => root.all().find(x => x.dataset.focus === id);
+  const cell = key => root.all().find(x => x.dataset.key === key);
+  // A setting's choices, by the word on the button.
+  const choices = key => cell(key).all().filter(x => x.attrs.role === 'radio');
+  const press = (key, name) => choices(key).find(x => x.textContent.startsWith(name)).onclick();
+  const chosen = key => choices(key).filter(x => x.attrs['aria-checked'] === 'true').map(x => x.textContent).join();
+  const rework = 'rework-limit', minutes = 'manual-build-minutes';
   const status = () => root.querySelector('[role="status"]')?.textContent || '';
   const secrets = new Set([config.token]);
   const requests = [];
@@ -173,152 +181,144 @@ async function run() {
     assert.fail('timed out waiting for ' + what + '; status: ' + status() + '; last requests: ' +
       requests.slice(-8).map(r => r.path + ' ' + r.status).join(', '));
   }
+  const record = () => storage.get('marshal-board-setting-request');
+  const commits = from => requests.slice(from).filter(r => r.path === '/api/act' && !r.body.preview).length;
   const settled = () => status() && !/Checking change/.test(status());
-  async function apply(value) {
-    const field = find('value');
+  // Writes a value under "Details", for a number that is not on a button.
+  async function apply(key, value) {
+    if (!find(key + ':value')) find('row-' + key).onclick();
+    const field = find(key + ':value');
     field.value = value;
     field.oninput();
-    root.all().find(x => x.tag === 'form').onsubmit({preventDefault() {}});
+    cell(key).all().find(x => x.tag === 'form').onsubmit({preventDefault() {}});
     await until(settled, 'a result for ' + value);
     return status();
   }
+  async function change(name) {
+    press(rework, name);
+    await until(settled, 'a result for ' + name);
+    return status();
+  }
 
-  // Empty mount, then the first live frame. A 1.0.6 record has no Console
-  // entry, so the backdrop reads on; the retained pages stay linked.
-  assert.equal(root.children.length, 0);
+  // No setting before the first live frame. No way leads to a page with the
+  // old look.
+  assert.ok(!root.all().some(x => x.dataset.key));
   await context.refresh();
-  assert.deepEqual(root.all().filter(x => x.tag === 'a').map(x => x.href),
-    ['#memory', '#settings/report', '#settings', 'https://docs.invalid/']);
-  assert.equal(find('row-console-display').textContent, 'Backdropon');
+  assert.deepEqual(root.all().filter(x => x.tag === 'a').map(x => x.href), ['https://docs.invalid/']);
   assert.doesNotMatch(root.textContent, /Claude sign-in/);
   noSecrets();
 
   // A goal is running: the work mode shows its value and when it can change.
-  find('row-work-mode').onclick();
-  assert.match(root.textContent, /Work mode.*Locked · Work mode changes between goals\. Finish or close the current goal first\./);
-  assert.ok(!find('option-0') && !find('value'));
+  assert.match(cell('work-mode').textContent, /Locked · Work mode changes between goals\. Finish or close the current goal first\./);
+  assert.equal(choices('work-mode').length, 0);
 
-  // Backdrop off through preview, confirmation, commit and receipt.
-  find('row-console-display').onclick();
-  assert.equal(find('option-0').attrs['aria-checked'], 'true');
+  // One press: preview, confirmation, commit and receipt.
+  assert.equal(chosen(rework), '2');
   const before = requests.length;
-  find('option-1').onclick();
-  await until(settled, 'the backdrop receipt');
-  assert.equal(status(), 'Console preferences saved.');
+  assert.match(await change('3'), /^Saved/);
   const sent = requests.slice(before).filter(r => r.path === '/api/act').map(r => r.body);
   assert.equal(sent.length, 2);
   assert.equal(sent[0].preview, true);
   assert.ok(sent[1].confirmation && !sent[1].preview && sent[1].requestId === sent[0].requestId);
-  assert.equal(JSON.parse(sent[1].payload.value).preference.hideDots, true);
-  assert.equal(find('row-console-display').textContent, 'Backdropoff');
-  assert.equal(storage.get('marshal-board-setting-request'), undefined, 'recovery record left behind');
-  await step('backdrop-off');
+  assert.equal(sent[1].payload.value, '3');
+  assert.equal(chosen(rework), '3');
+  assert.equal(record(), undefined, 'recovery record left behind');
+  await step('rework-3');
 
-  // The goal ends: the same row now offers both modes and saves through the store.
+  // Undo takes it back the same way.
+  find(rework + ':undo').onclick();
+  await until(settled, 'the undone change');
+  assert.equal(chosen(rework), '2');
+
+  // The goal ends and the row offers both modes. Then a goal starts while the
+  // page still offers them.
   await step('end-goal');
   await context.refresh();
-  find('row-work-mode').onclick();
-  assert.ok(find('option-1') && find('option-1').textContent.startsWith('manual'));
-  find('option-1').onclick();
+  assert.deepEqual(choices('work-mode').map(x => x.textContent), ['AutoSoon', 'Manual']);
+  await step('lock-mode');
+  press('work-mode', 'Manual');
+  await until(settled, 'the locked answer');
+  assert.equal(status(), 'Not saved: Work mode is locked. Work mode changes between goals. Finish or close the current goal first.');
+  await step('unlock-mode');
+  await context.refresh();
+  press('work-mode', 'Manual');
   await until(settled, 'the work mode receipt');
   assert.match(status(), /^Saved/);
-  assert.equal(find('option-1').attrs['aria-checked'], 'true');
+  assert.equal(chosen('work-mode'), 'Manual');
 
   // A lost preview leaves the draft editable and no change to reconcile.
-  find('row-rework-limit').onclick();
   const beforePreview = requests.length;
   dropNextPreview = true;
-  assert.equal(await apply('3'), 'The Board is not answering.');
-  assert.equal(find('value').value, '3');
+  assert.equal(await apply(rework, '7'), 'The Board is not answering.');
+  assert.equal(find(rework + ':value').value, '7');
   assert.deepEqual(requests.slice(beforePreview).map(r => [r.path, r.body?.preview]), [['/api/act', true]]);
-  assert.equal(storage.get('marshal-board-setting-request'), undefined);
+  assert.equal(record(), undefined);
 
   // A refused value: the page names the value and what the setting takes,
   // from the server's own help text. The value stays in the field.
   const vague = /changed or is locked|could not apply this change/;
-  const refused = await apply('many');
+  const refused = await apply(rework, 'many');
   assert.match(refused, /^Marshal did not accept “many” for Rework attempts per task\. It is still 2\./, refused);
   assert.doesNotMatch(refused, vague);
-  assert.equal(find('value').value, 'many');
-  find('row-manual-build-minutes').onclick();
+  assert.equal(find(rework + ':value').value, 'many');
   for (const value of ['abc', '9999', '0']) {
-    assert.equal(await apply(value),
+    assert.equal(await apply(minutes, value),
       'Marshal did not accept “' + value + '” for Manual build timeout. The allowed range is 1 to 1440 minutes.');
   }
   noSecrets();
 
   // A second client changes the project settings. The stale request is
   // refused by the server, the page says so, and the editor asks for a reload.
-  find('row-rework-limit').onclick();
+  find('row-' + rework).onclick();
   await step('second-client');
-  const stale = await apply('4');
+  const stale = await apply(rework, '4');
   assert.equal(stale, 'Not saved: settings changed elsewhere first. Rework attempts per task is now 5. Check it and apply again.');
-  await until(() => find('reload'), 'the reload prompt');
-  find('reload').onclick();
+  await until(() => find(rework + ':reload'), 'the reload prompt');
+  find(rework + ':reload').onclick();
 
   // The saved value is on the page together with the answer, also while the
   // Board's frames still carry the old one; a later change stays possible.
   frozen = true;
-  assert.match(await apply('3'), /^Saved/);
-  assert.equal(find('row-rework-limit').textContent, 'Rework attempts per task3');
-  assert.equal(find('value').value, '3');
-  assert.match(root.textContent, /Current choice · 3/);
-  assert.match(root.textContent, /Effective · 5/, 'the running value was invented');
+  assert.match(await apply(rework, '3'), /^Saved/);
+  assert.equal(chosen(rework), '3');
+  assert.equal(find(rework + ':value').value, '3');
+  assert.match(cell(rework).textContent, /Now5/, 'the running value was invented');
   await context.refresh();
-  assert.equal(find('row-rework-limit').textContent, 'Rework attempts per task3', 'an old frame brought the old value back');
+  assert.equal(chosen(rework), '3', 'an old frame brought the old value back');
   setTimeout(() => { frozen = false; }, 300);
-  assert.match(await apply('4'), /^Saved/);
-  assert.equal(find('row-rework-limit').textContent, 'Rework attempts per task4');
-  assert.match(await apply('3'), /^Saved/);
+  assert.match(await apply(rework, '4'), /^Saved/);
+  assert.equal(chosen(rework), '4');
+  assert.match(await change('3'), /^Saved/);
   await step('rework-3');
 
-  // The setting is locked while the page still offers it.
-  find('row-work-mode').onclick();
-  await step('lock-mode');
-  find('option-0').onclick();
-  await until(settled, 'the locked answer');
-  assert.equal(status(), 'Not saved: Work mode is locked. Work mode changes between goals. Finish or close the current goal first.');
-  await step('unlock-mode');
-  await context.refresh();
-
   // The answer to the commit is lost: the adapter asks for the receipt once.
-  find('row-console-display').onclick();
   dropNextCommit = true;
-  find('option-0').onclick();
-  await until(settled, 'the recovered receipt');
-  assert.equal(status(), 'Console preferences saved.');
+  assert.match(await change('1'), /^Saved/);
   assert.ok(requests.some(r => r.path.startsWith('/api/act/receipts/')));
-  assert.equal(find('row-console-display').textContent, 'Backdropon');
+  assert.equal(chosen(rework), '1');
 
   // No answer and no receipt: the outcome is unknown, so the record stays.
   // The next try looks the first change up and sends nothing of its own.
-  const record = () => storage.get('marshal-board-setting-request');
-  const commits = from => requests.slice(from).filter(r => r.path === '/api/act' && !r.body.preview).length;
   dropNextCommit = failReceipts = true;
-  find('option-1').onclick();
-  await until(settled, 'the unknown outcome');
-  assert.match(status(), /outcome of this change is unknown/);
+  assert.match(await change('2'), /outcome of this change is unknown/);
   assert.ok(record(), 'an unknown outcome was forgotten');
   failReceipts = false;
   await context.refresh(); // The Board's stream brings the next frame.
   let mark = requests.length;
-  find('option-0').onclick();
+  press(rework, '3');
   await until(() => /^Previous change/.test(status()), 'the earlier outcome');
-  assert.match(status(), /^Previous change: Console preferences saved\./);
+  assert.match(status(), /^Previous change: Saved/);
   assert.equal(commits(mark), 0);
   assert.equal(record(), undefined);
-  assert.equal(find('row-console-display').textContent, 'Backdropoff');
+  assert.equal(chosen(rework), '2');
 
   // A change that never reached the server is unknown until the server says
   // it has no receipt; then the next one goes through.
   neverSent = true;
-  find('option-0').onclick();
-  await until(settled, 'the undelivered change');
-  assert.match(status(), /outcome of this change is unknown/);
+  assert.match(await change('3'), /outcome of this change is unknown/);
   assert.ok(record());
-  find('option-0').onclick();
-  await until(() => status() === 'Console preferences saved.', 'the repeated change');
-  assert.equal(find('row-console-display').textContent, 'Backdropon');
+  assert.match(await change('3'), /^Saved/);
+  assert.equal(chosen(rework), '3');
   assert.equal(record(), undefined);
 
   // Another action's unresolved record is never overwritten or dropped.
@@ -326,9 +326,7 @@ async function run() {
   storage.set('marshal-board-setting-request', JSON.stringify(foreign));
   storage.set('marshal-board-setting-request-submitted', foreign.requestId);
   mark = requests.length;
-  find('option-1').onclick();
-  await until(settled, 'the blocked change');
-  assert.match(status(), /earlier action has no outcome yet\. Open All settings/);
+  assert.equal(await change('1'), 'An earlier change has no answer yet. Wait a moment and press again.');
   assert.equal(commits(mark), 0);
   assert.equal(JSON.parse(record()).requestId, foreign.requestId);
   storage.delete('marshal-board-setting-request');
@@ -338,43 +336,36 @@ async function run() {
   const elsewhere = {requestId: 'e'.repeat(32), projectId: 'another', op: 'settings/set', target: {kind: 'setting', id: 'reviews'}, payload: {key: 'reviews', value: 'on'}};
   storage.set('marshal-board-setting-request', JSON.stringify(elsewhere));
   storage.set('marshal-board-setting-request-submitted', elsewhere.requestId);
-  find('option-1').onclick();
-  await until(settled, 'the change beside another project');
-  assert.equal(status(), 'Console preferences saved.');
+  assert.match(await change('1'), /^Saved/);
   assert.deepEqual(interrupted.map(([body, receipt]) => [body.requestId, receipt.status]), [[elsewhere.requestId, 'interrupted']]);
   assert.equal(record(), undefined);
 
   // The value that is set answers a press with what the server says.
   mark = requests.length;
-  find('option-1').onclick();
-  await until(() => status() === 'Already set to off.', 'the checked value');
+  press(rework, '1');
+  await until(() => status() === 'Already set to 1.', 'the checked value');
   assert.equal(commits(mark), 0);
-  find('option-0').onclick();
-  await until(settled, 'the change back');
 
   // The host takes its time: the receipt is followed to its end.
   slowReceipts = ['queued', 'applying'];
-  find('option-1').onclick();
-  await until(settled, 'the followed receipt');
-  assert.equal(status(), 'Console preferences saved.');
+  assert.match(await change('3'), /^Saved/);
   assert.equal(slowReceipts.length, 0);
   assert.equal(record(), undefined);
 
   // The Board moves to another project: the draft is dropped, and a change
   // whose project moved during the preview is not sent.
-  find('row-rework-limit').onclick();
-  find('value').value = '9';
-  find('value').oninput();
+  if (!find(rework + ':value')) find('row-' + rework).onclick();
+  find(rework + ':value').value = '9';
+  find(rework + ':value').oninput();
   project = 'other';
   await context.refresh();
-  assert.equal(find('row-rework-limit').attrs['aria-pressed'], 'false');
-  find('row-rework-limit').onclick();
-  assert.equal(find('value').value, '3');
+  assert.equal(find('row-' + rework).attrs['aria-expanded'], 'false');
+  find('row-' + rework).onclick();
+  assert.equal(find(rework + ':value').value, '3');
   project = null;
   await context.refresh();
-  find('row-console-display').onclick();
   mark = requests.length;
-  find('option-0').onclick();
+  press(rework, '1');
   project = 'other';
   await until(() => requests.slice(mark).some(r => r.path === '/api/board'), 'the refresh');
   await new Promise(resolve => setTimeout(resolve, 200));
@@ -382,12 +373,11 @@ async function run() {
   assert.equal(record(), undefined);
   project = null;
   await context.refresh();
-  find('row-console-display').onclick();
 
   // The project moves while a receipt is followed: the reads stop, and the
   // change is settled once its project is back.
   slowReceipts = Array(50).fill('applying');
-  find('option-0').onclick();
+  press(rework, '1');
   await until(() => slowReceipts.length < 50, 'the followed change');
   project = 'other';
   await context.refresh();
@@ -398,30 +388,29 @@ async function run() {
   assert.ok(record());
   project = slowReceipts = null;
   await context.refresh();
-  find('row-console-display').onclick();
-  find('option-1').onclick();
+  press(rework, '5');
   await until(() => /^Previous change/.test(status()), 'the change of the first project');
   assert.equal(record(), undefined);
+  assert.equal(chosen(rework), '1');
 
   // Read-only and disconnected frames: no edit control, nothing thrown.
   const live = context.frame;
   ui.update({...live, settingsActions: undefined});
-  assert.ok(!find('row-console-display') && !find('value'));
-  find('row-rework-limit').onclick();
-  assert.match(root.textContent, /Locked · Read only on this Board\./);
+  assert.equal(choices(rework).length, 0);
+  if (!cell(rework).textContent.includes('Applies')) find('row-' + rework).onclick();
+  assert.ok(!find(rework + ':value'));
   const shown = root.textContent;
   ui.update(null);
   ui.update({});
   assert.equal(root.textContent, shown);
   ui.update({...live, settings: {...live.settings, rows: []}, settingsActions: undefined});
-  assert.match(root.textContent, /No settings available\./);
+  assert.match(root.textContent, /No settings reported yet\./);
   ui.update(live);
   noSecrets();
 
   // Disposal during a change: the preview may finish, nothing is committed.
-  find('row-console-display').onclick();
   const count = requests.length;
-  find('option-1').onclick();
+  press(rework, '2');
   ui.dispose();
   assert.equal(root.children.length, 0);
   await new Promise(resolve => setTimeout(resolve, 300));
@@ -434,9 +423,8 @@ async function run() {
   // stays.
   ui = mountConsoleSettingsAdapter(root, host);
   await context.refresh();
-  find('row-console-display').onclick();
   slowReceipts = Array(50).fill('applying');
-  find('option-1').onclick();
+  press(rework, '2');
   await until(() => slowReceipts.length < 50, 'the waiting receipt');
   ui.dispose();
   mark = requests.length;
@@ -448,15 +436,11 @@ async function run() {
   slowReceipts = null;
   ui = mountConsoleSettingsAdapter(root, host);
   await context.refresh();
-  find('row-console-display').onclick();
   mark = requests.length;
-  find('option-0').onclick();
-  await until(settled, 'the change of the earlier visit');
-  assert.match(status(), /^Previous change: Console preferences saved\./);
+  assert.match(await change('3'), /^Previous change: Saved/);
   assert.equal(commits(mark), 0);
   assert.equal(record(), undefined);
-  find('option-0').onclick();
-  await until(() => status() === 'Console preferences saved.', 'the new change');
+  assert.match(await change('3'), /^Saved/);
   assert.equal(commits(mark), 1);
   ui.dispose();
   assert.deepEqual(feedback, []);

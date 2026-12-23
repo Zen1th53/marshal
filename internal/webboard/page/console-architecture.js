@@ -234,6 +234,7 @@ export function architecture(root, actions = {}) {
   const arrow = "ca-arrow-" + ++diagramNumber;
   const drafts = new Map();
   let snapshot, caps, readOnly, view, selected, inspector, lens, canvas, lastFrame, live = {};
+  let past = []; // a past revision comes without the list of the others
   let nodes = new Map(), elements = new Map(), diagrams = new Map(), lines = [];
   let focusOn = "", query = "", results, opened = "", returning = false, returnText = "", drawn, full = false, finder, slides = false;
 
@@ -273,6 +274,7 @@ export function architecture(root, actions = {}) {
     lastFrame = frame;
     live = beside || {};
     snapshot = next;
+    if (next && !next.selected && !next.proposal) past = next.history || [];
     caps = frame.settingsActions?.capabilities || [];
     readOnly = !!(frame.review?.readOnly || snapshot?.read_only || snapshot?.selected || snapshot?.proposal);
     elements = new Map(Object.values(snapshot?.records?.elements || {}).filter(e => !e.tombstone).map(e => [e.key, e]));
@@ -298,6 +300,13 @@ export function architecture(root, actions = {}) {
     )?.focus();
   }
   const redraw = () => update(lastFrame, snapshot, live);
+  // An open list closes with the next click anywhere else.
+  root.onclick = event => {
+    if (!opened || event.target.closest?.(".ca-menu")) return;
+    opened = "";
+    for (const box of root.querySelectorAll(".ca-pop")) box.remove();
+    for (const item of controls.querySelectorAll('.ca-menu [aria-expanded="true"]')) item.setAttribute("aria-expanded", "false");
+  };
 
   // ---- what stands above the map
   function sentence() {
@@ -441,9 +450,10 @@ export function architecture(root, actions = {}) {
     if (filters.children.length) controls.append(filters);
 
     const right = element("div", null, { class: "ca-right" });
-    if (((snapshot.history || []).length || snapshot.selected) && actions.revision) menu(right, "history", "History", box => {
+    const history = snapshot.history?.length ? snapshot.history : snapshot.selected ? past : [];
+    if ((history.length || snapshot.selected) && actions.revision) menu(right, "history", "History", box => {
       const at = snapshot.selected ? snapshot.selected.kind + ":" + snapshot.selected.revision : "";
-      for (const [value, name] of [["", "Now"], ...(snapshot.history || []).map(r => [r.kind + ":" + r.revision, revisionName(r)])]) {
+      for (const [value, name] of [["", "Now"], ...history.map(r => [r.kind + ":" + r.revision, revisionName(r)])]) {
         const item = button(name, () => { opened = ""; actions.revision(value); }, { "aria-label": name });
         if (value === at) item.setAttribute("aria-current", "true");
         box.append(item);

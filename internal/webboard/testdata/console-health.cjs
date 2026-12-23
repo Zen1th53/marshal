@@ -333,7 +333,7 @@ test("the views load nothing, keep no timer of their own and follow the Console'
   for (const name of ["line", "text", "muted", "accent", "warn", "bad", "sans", "mono"]) assert.ok(css.includes("var(--" + name + ")"), name);
   // Only transforms, opacity and colour move, and none of it under Reduce motion.
   assert.doesNotMatch(css, /transition:[^;}]*(?:width|height|margin|left)/);
-  assert.match(css, /prefers-reduced-motion:reduce/);
+  assert.match(css, /prefers-reduced-motion:no-preference/);
   assert.match(frameCss, /\.cv :focus-visible \{ outline:2px solid var\(--accent\)/);
   assert.match(frameCss, /max-width:640px\), \(pointer:coarse\)[^}]*min-height:44px; min-width:44px/);
   assert.match(css, /@media \(max-width:640px\)[\s\S]*\.ch-gauge \{ grid-template-columns:minmax\(0,1fr\)/);

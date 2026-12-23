@@ -44,8 +44,7 @@ async function board(revision) {
   const status = () => root.querySelector('[role="status"]')?.textContent || "";
   return {posts, status, async choose(key, option) {
     const count = posts.length;
-    find("row-" + key).onclick();
-    find("option-" + option).onclick();
+    find(key + ":option-" + option).onclick();
     for (let i = 0; i < 200 && !(posts.length >= count + 2 && status() === "Saved."); i++) await new Promise(resolve => setImmediate(resolve));
     return posts.slice(count);
   }};

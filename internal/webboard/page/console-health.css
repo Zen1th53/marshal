@@ -9,7 +9,7 @@
 .ch-engines { margin-top:26px; }
 .ch-engine { position:relative; padding:20px 0 22px; border-top:1px solid var(--line); }
 .ch-engine:last-child { border-bottom:1px solid var(--line); }
-.ch-engine::before { content:""; position:absolute; left:-12px; top:0; bottom:0; width:2px; border-radius:2px; background:var(--warn); opacity:0; transform:scaleY(0); transform-origin:top; transition:transform var(--motion-panel) var(--motion-arrive), opacity var(--motion-base) var(--motion-ease); }
+.ch-engine::before { content:""; position:absolute; left:-12px; top:0; bottom:0; width:2px; border-radius:2px; background:var(--warn); opacity:0; transform:scaleY(0); transform-origin:top; }
 .ch-engine:is([data-state="low"],[data-state="out"])::before { opacity:1; transform:none; }
 .ch-engine[data-state="out"]::before { background:var(--bad); }
 .ch-head { display:flex; flex-wrap:wrap; align-items:center; gap:4px 10px; }
@@ -28,7 +28,7 @@
 .ch-left { display:flex; align-items:baseline; gap:7px; color:var(--muted); font-size:14px; }
 .ch-left b { font:600 30px/1.25 var(--sans); letter-spacing:-.03em; font-variant-numeric:tabular-nums; color:var(--text); }
 .ch-meter { height:4px; margin:7px 0 8px; overflow:hidden; border-radius:2px; background:var(--line); }
-.ch-meter i { display:block; height:100%; border-radius:inherit; background:var(--text); transform-origin:left; transition:transform var(--motion-panel) var(--motion-arrive), background-color var(--motion-base) var(--motion-ease); }
+.ch-meter i { display:block; height:100%; border-radius:inherit; background:var(--text); transform-origin:left; }
 .ch-reset { font:12px/1.6 var(--mono); color:var(--muted); }
 .ch-at { margin-left:12px; opacity:.8; }
 .ch-at:empty { display:none; }
@@ -75,4 +75,7 @@
   .ch-gauge p { grid-column:1 / -1; text-align:left; }
   .ch-gauge > div { grid-column:1 / -1; }
 }
-@media (prefers-reduced-motion:reduce) { .ch-engine::before, .ch-meter i { transition:none; } }
+@media (prefers-reduced-motion:no-preference) {
+  .ch-engine::before { transition:transform var(--motion-panel) var(--motion-arrive), opacity var(--motion-base) var(--motion-ease); }
+  .ch-meter i { transition:transform var(--motion-panel) var(--motion-arrive); }
+}

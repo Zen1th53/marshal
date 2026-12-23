@@ -994,7 +994,7 @@ function selection(f, kind, review, controller) {
     for (const l of d.lines || []) {
       if (inTitle && l === question) continue;
       // This text names the Accept itself, and a note can bring its own dot.
-      const line = [l.label === "After Accept" ? "" : l.label || l.key, l.text, l.note?.replace(/^·\s*/, "")].filter(Boolean).join(" · ");
+      const line = [l.label === "After Accept" ? "" : l.label || l.key, l.text?.replace(/^undo: /, "Undo: "), l.note?.replace(/^·\s*/, "")].filter(Boolean).join(" · ");
       lines.push(line);
       if (l.key) lineKeys.set(line, l.key);
     }

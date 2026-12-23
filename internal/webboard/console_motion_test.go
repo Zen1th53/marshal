@@ -87,6 +87,7 @@ func TestMotionCheckCatches(t *testing.T) {
 		{"overridden in a list", `.a, .b { transition:transform .12s; } @media (prefers-reduced-motion:reduce) { .b, .a { transition:none; } }`, ""},
 		{"reduced to a short fade", `.a { animation:rise var(--motion-panel) var(--motion-ease); } @media (prefers-reduced-motion:reduce) { .a { animation:fade 120ms; } }`, ""},
 		{"reduced to a fade with a capped token", `.a { transition:transform .2s; } @media (prefers-reduced-motion:reduce) { .a { transition:opacity var(--motion-panel); } }`, ""},
+		{"a fade that hides at its end", `@media (prefers-reduced-motion:no-preference) { .a { transition:opacity .2s, visibility 0s .2s; } }`, ""},
 
 		{"unguarded transition", `.a { transition:transform .12s; }`, unguarded},
 		{"unguarded fade", `.a { transition:opacity .12s; }`, unguarded},
@@ -163,8 +164,34 @@ func pageStylesheets(t *testing.T) []stylesheet {
 		sheets = append(sheets, stylesheet{name, string(raw)})
 		names = slices.DeleteFunc(names, func(n string) bool { return n == name })
 	}
+	// A section brings its own sheet, and what that sheet imports, when it is
+	// opened first: they come after the linked ones.
+	for _, name := range slices.Clone(names) {
+		module, err := pageFS.ReadFile(strings.TrimSuffix(name, ".css") + ".js")
+		if err != nil || !strings.Contains(string(module), "export function mountConsoleView(") {
+			continue
+		}
+		raw, err := pageFS.ReadFile(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, link := range regexp.MustCompile(`(?m)^@import url\("([^"]+)"\);`).FindAllSubmatch(raw, -1) {
+			imported := "page/" + string(link[1])
+			if !slices.Contains(names, imported) {
+				continue
+			}
+			shared, err := pageFS.ReadFile(imported)
+			if err != nil {
+				t.Fatal(err)
+			}
+			sheets = append(sheets, stylesheet{imported, string(shared)})
+			names = slices.DeleteFunc(names, func(n string) bool { return n == imported })
+		}
+		sheets = append(sheets, stylesheet{name, string(raw)})
+		names = slices.DeleteFunc(names, func(n string) bool { return n == name })
+	}
 	if len(names) != 0 {
-		t.Fatalf("index.html does not link %v", names)
+		t.Fatalf("neither index.html nor a section loads %v", names)
 	}
 	return sheets
 }
@@ -534,7 +561,9 @@ func (m *motionSheet) problems() []motionProblem {
 				continue
 			}
 			for _, property := range properties {
-				if property != "transform" && property != "opacity" {
+				// translate is transform by another name. visibility moves nothing:
+				// it only keeps what fades out in place until the fade is over.
+				if !slices.Contains([]string{"transform", "translate", "opacity", "visibility"}, property) {
 					report(property, "the %s moves %s; only transform and opacity may move", kind, property)
 				}
 			}

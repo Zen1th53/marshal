@@ -6,6 +6,10 @@ looking at a change to the page in every state, and for showing it to somebody.
     tools/showroom-export.sh /tmp/showroom
     open /tmp/showroom/index.html
 
+For a phone, or to send it in a message, the same as one file:
+
+    tools/showroom-export.sh --single /tmp/showroom.html
+
 The folder needs nothing else: open it as a file or put it on any static
 server. The small label in the corner shows a state, plays a sequence and slows
 it down. The page itself works as well: send a message, answer the card, change
@@ -16,6 +20,13 @@ and `&bare` hides the label, for pictures. `&step=2` stops at one step of a
 state, `&theme=light` picks the colours, and `&do=` walks there: `click
 <selector>`, `press <name of a button>`, `type <selector> = <words>`, `key
 <name>` and `wait <ms>`, with `;` between them.
+
+Two variants are for comparing: `&sections=icons` keeps the sections' icons in
+sight, `&living=everywhere` shows the particles while Marshal works, too. The
+label switches both.
+
+A section opened from the M shows its own recorded scene (`homes` in
+`showroom.js`); going back brings the conversation as it was left.
 
 The product never contains this folder: the Board embeds only the files beside
 it. `showroom.js` answers the page's requests in place of the Board's server.

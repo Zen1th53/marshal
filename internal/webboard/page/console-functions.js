@@ -270,7 +270,8 @@ function createConsoleFunctions(composer) {
           if (!control.hidden && !control.disabled) control.click();
         });
       }
-      if (!engineButton.hidden) item("Engine and model", marshal.provider, () => open("engine"));
+      // The model's window holds every engine; this older one is for a page without it.
+      if (!engineButton.hidden && !(catalog.pickers?.() || []).some(([label]) => label === "Model")) item("Engine and model", marshal.provider, () => open("engine"));
       for (const entry of tools) if (!primary.includes(entry[0])) tool(entry);
       const drafts = composer.tools?.querySelector("button[aria-controls=cc-drafts]");
       if (drafts && !drafts.hidden) item("Drafts", drafts.textContent, () => { dismiss(); drafts.click(); });
