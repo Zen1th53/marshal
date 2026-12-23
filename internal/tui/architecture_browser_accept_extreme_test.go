@@ -723,3 +723,47 @@ func testArchitectureCardRequestActions(t *testing.T, w *Workspace, digest strin
 		t.Fatalf("withdrawn request's card controls: %+v", req)
 	}
 }
+
+// The Accept wakes the Marshal only when something is left for it: not in a run
+// that goes on, but in the same run when the architecture could not be applied,
+// and while planning waits for it.
+func TestAcceptWakesTheMarshalOnlyWhenItIsNeeded(t *testing.T) {
+	for name, tc := range map[string]struct {
+		state   marshal.RunState
+		applied bool
+		want    int
+	}{
+		"the run goes on":                  {marshal.Dispatching, true, 0},
+		"the run goes on, but not applied": {marshal.Dispatching, false, 1},
+		"planning waits":                   {marshal.Drafting, true, 1},
+	} {
+		t.Run(name, func(t *testing.T) {
+			w, _, cfg := liveMCPFixture(t)
+			child := memoryChild(t, w.runtime.ProjectRoot(), &cfg)
+			if tc.applied {
+				submitBrowserContract(t, w, child, "needed", "needed-contract")
+			}
+			run := marshal.Run{PlanID: "plan", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: tc.state, Tasks: []marshal.Task{{PlanTaskID: "one", Worker: "codex", State: marshal.Queued}}}
+			run.Settings.WorkMode = marshal.WorkModeAuto
+			w.setMarshalPanel(newMarshalPanel("RUN-accept", "codex", run, "running"))
+			if goesOn := tc.state == marshal.Dispatching; w.runGoesOn() != goesOn {
+				t.Fatalf("the run goes on by itself: %v", !goesOn)
+			}
+			if tc.applied {
+				if err := ownerPressesAccept(t, w); err != nil {
+					t.Fatal(err)
+				}
+			} else {
+				w.finishArchitectureAcceptance(false, 1, nil, &app.OperatorInstructionBinding{Ref: "browser:test", ID: "needed", Revision: 1, Digest: "sha256:other"}, "in the browser")
+			}
+			n, _ := nudgesSent(t, w, tc.want)
+			if tc.want == 0 {
+				time.Sleep(3 * sayPoll) // nothing may come, so there is no state to wait for
+				n, _ = nudgesSent(t, w, 0)
+			}
+			if n != tc.want {
+				t.Fatalf("the Marshal was woken %d times, want %d", n, tc.want)
+			}
+		})
+	}
+}

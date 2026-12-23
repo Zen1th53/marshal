@@ -142,3 +142,39 @@ func TestProviderQuestionAfterItsTurn(t *testing.T) {
 		}
 	}
 }
+
+// The provider asked, its turn ended well and the background Marshal ends. The
+// next one takes the card over, and the answer reaches the conversation once. It
+// is the label alone: the same conversation remembers its question.
+func TestProviderQuestionIsTakenOverByTheNextHost(t *testing.T) {
+	old := providerAsks(t)
+	root := old.host.runtime.ProjectRoot()
+	old.writesQuestions(drinks("drink", "tea", "coffee"))
+	asked := old.card("Which drink?")
+	old.see(chattransport.Observation{Generation: 1, Turn: "one", Event: &chattransport.Event{Kind: chattransport.EventResult, TurnID: "one"}})
+	old.idle()
+	old.host.end()
+
+	h := serveTestHost(t, root)
+	driver := newHostChatDriver(chattransport.Capabilities{Permissions: true, Steer: true, Questions: true})
+	view, _, err := h.LaunchNativeChat(t.Context(), marshalTestLaunch(t, driver.factory()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := h.Brokers().BindBrokerTransport("next", "chat", "codex", struct{ *HostChat }{view}); err != nil {
+		t.Fatal(err)
+	}
+	h.AdoptOwnerQuestion("next", "chat", "codex")
+	chat := &hostChat{HostSession: view.Conversation(), t: t, host: h, driver: driver}
+	var rec OwnerQuestion
+	chat.until("the new conversation has the card", func() bool { rec = chat.card("Which drink?"); return rec.Source.Launch == "next" })
+	if rec.ID != asked.ID || rec.Status != OwnerQuestionStatusOpen || len(rec.Choices) != 2 {
+		t.Fatalf("taken over as %+v, asked as %+v", rec, asked)
+	}
+	chat.press(rec, 1)
+	chat.noCard()
+	chat.until("the answer", func() bool { return len(chat.texts()) == 1 })
+	if got := chat.texts(); !slices.Equal(got, []string{"coffee"}) {
+		t.Errorf("the provider got %q", got)
+	}
+}

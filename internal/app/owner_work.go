@@ -51,8 +51,30 @@ func (r *Runtime) workerLane(ctx context.Context, worker NativeAgentRecord) (mar
 	return lane, nil
 }
 
-// keepOwnerFolder records that the owner works in this folder of the task.
-func (s *MarshalService) keepOwnerFolder(ctx context.Context, runID, taskID string, lane marshal.OwnerFolder) error {
+// keepOwnerFolder records that the owner works in this folder of the task. It
+// tells whether that is new: an earlier take-over can have recorded it.
+func (s *MarshalService) keepOwnerFolder(ctx context.Context, runID, taskID string, lane marshal.OwnerFolder) (added bool, err error) {
+	err = s.changeOwnerWork(ctx, runID, taskID, func(work *marshal.OwnerWork) bool {
+		added = !slices.ContainsFunc(work.Folders, func(f marshal.OwnerFolder) bool { return f.Path == lane.Path })
+		if added {
+			work.Folders = append(work.Folders, lane)
+		}
+		return added
+	})
+	return added && err == nil, err
+}
+
+// forgetOwnerFolder takes back a folder in which the owner never worked, because
+// the conversation did not open. One that was saved since then stays.
+func (s *MarshalService) forgetOwnerFolder(ctx context.Context, runID, taskID, path string) error {
+	return s.changeOwnerWork(ctx, runID, taskID, func(work *marshal.OwnerWork) bool {
+		known := len(work.Folders)
+		work.Folders = slices.DeleteFunc(work.Folders, func(f marshal.OwnerFolder) bool { return f.Path == path && f.Commit == "" })
+		return len(work.Folders) != known
+	})
+}
+
+func (s *MarshalService) changeOwnerWork(ctx context.Context, runID, taskID string, change func(*marshal.OwnerWork) bool) error {
 	for try := 0; ; try++ {
 		run, rev, err := s.load(ctx, runID)
 		if err != nil {
@@ -66,12 +88,15 @@ func (s *MarshalService) keepOwnerFolder(ctx context.Context, runID, taskID stri
 		if known := run.Tasks[i].OwnerWork; known != nil {
 			work = *known
 		}
-		if slices.ContainsFunc(work.Folders, func(f marshal.OwnerFolder) bool { return f.Path == lane.Path }) {
+		work.Folders = slices.Clone(work.Folders)
+		if !change(&work) {
 			return nil
 		}
-		work.Folders = append(slices.Clone(work.Folders), lane)
 		run.Tasks = slices.Clone(run.Tasks)
 		run.Tasks[i].OwnerWork = &work
+		if len(work.Folders) == 0 && work.Commit == "" {
+			run.Tasks[i].OwnerWork = nil
+		}
 		// The stop of the worker can still be saving its end.
 		if err = s.save(ctx, runID, run, rev); !errors.Is(err, model.ErrConflict) || try == 20 {
 			return err

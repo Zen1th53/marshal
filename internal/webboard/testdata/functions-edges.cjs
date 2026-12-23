@@ -179,15 +179,16 @@ test("a message is pulled back whole, once, also when an answer is lost", async 
 });
 
 test("a message that cannot be read or taken out stays where it is", async () => {
-  for (const [answers, words] of [
-    [[() => ({status: "refused", text: "Part of it is hidden."})], /Part of it is hidden\./],
-    [[() => ({status: "done", message: "other words", revision: 4})], /The box or message changed\. Try again\./],
-    [[() => ({status: "done", message: " ", revision: 3})], /The box or message changed/],
-    [[whole, () => ({status: "refused", text: "It was sent meanwhile."})], /It was sent meanwhile\./]
+  for (const [answers, words, given] of [
+    [[() => ({status: "refused", text: "Part of it is hidden."})], /Part of it is hidden\./, []],
+    [[() => ({status: "done", message: "other words", revision: 4})], /The box or message changed\. Try again\./, []],
+    [[() => ({status: "done", message: " ", revision: 3})], /The box or message changed/, []],
+    [[whole, () => ({status: "refused", text: "It was sent meanwhile."})],
+      /It was sent meanwhile\. The message box has a copy of it\./, ["first words and all the rest"]]
   ]) {
     const p = delivery(answers);
     await p.press("Pull back");
-    assert.deepEqual(p.given, []);
+    assert.deepEqual(p.given, given);
     assert.match(p.said(), words);
   }
 });
@@ -196,11 +197,29 @@ test("a box that is gone after the removal still leaves the owner the words", as
   let p;
   p = delivery([whole, () => { p.box.setAttribute("data-takes-draft", "false"); return done(); }]);
   await p.press("Pull back");
-  assert.deepEqual(p.given, []);
+  assert.deepEqual(p.given, ["first words and all the rest"]);
   assert.match(p.said(), /Removed\. The box is unavailable\. Copy your message here\./);
   assert.deepEqual(p.kept(), ["first words and all the rest"]);
   p = delivery([]);
   p.box.setAttribute("data-takes-draft", "false");
   p.ui.update(p.frame);
   assert.equal(p.offers("Pull back"), false);
+});
+
+test("the words are in the box before the message leaves the list, whatever happens to the answer", async () => {
+  const lost = () => { throw new Error("offline"); };
+  for (const [during, words] of [
+    [p => { p.ui.update({...p.frame, conversation: {id: "next", queue: []}}); return done(); }, /^$/],
+    [p => { p.ui.dispose(); return done(); }, null],
+    [lost, /Not known whether this was done.*The message box has a copy of it\./]
+  ]) {
+    let p, before;
+    const remove = () => { before ??= [...p.given]; return during(p); };
+    p = delivery([whole, ...Array(21).fill(remove)]);
+    await p.press("Pull back");
+    for (let i = 0; i < 60; i++) await tick();
+    assert.deepEqual(before, ["first words and all the rest"], "the removal went out first");
+    assert.deepEqual(p.given, ["first words and all the rest"]);
+    if (words) assert.match(p.said(), words);
+  }
 });

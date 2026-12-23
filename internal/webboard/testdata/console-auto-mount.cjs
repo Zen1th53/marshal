@@ -240,6 +240,28 @@ test("typed commands use say, notes require preview and a receipt before clearin
   assert.match(p.feedback.textContent, /Note received/);
 });
 
+test("a sent note is not kept as unsent, and a refused one is", async () => {
+  const p = board();
+  await p.enter();
+  const box = () => p.dock.querySelector("textarea");
+  const kept = () => p.env.sessionStorage.getItem("marshal-board-draft-sample-auto");
+  p.env.post = () => reply({status: "refused", text: "Not now"}, 409);
+  box().type("Keep it short");
+  assert.match(kept(), /Keep it short/);
+  box().key("Enter");
+  await p.ready();
+  assert.match(kept(), /Keep it short/);
+  p.env.post = () => reply({status: "sent"});
+  box().key("Enter");
+  await p.ready();
+  assert.equal(p.posts.at(-1).text, "Keep it short");
+  assert.equal(box().value, "");
+  assert.equal(kept(), null);
+  p.go("#home");
+  await p.enter();
+  assert.equal(box().value, "", "the sent note came back");
+});
+
 test("Attention alone offers the pending decision and pause with the current token", async () => {
   const p = board(), f = p.frame;
   f.console = {mode: "auto", run: "needs-you", attention: {kind: "decision"}};
@@ -274,6 +296,34 @@ test("Attention alone offers the pending decision and pause with the current tok
   f.console.run = "working";
   p.show();
   assert.ok(!p.card() && p.button("Stop"));
+});
+
+test("the requirements card of a run paused for a new plan is shown and answered", async () => {
+  for (const lines of [[], ["check the requirements", "Write down the module map?"]]) {
+    const p = board(), f = p.frame;
+    f.console = {mode: "auto", run: "paused", attention: {kind: "decision", remaining: Math.max(0, lines.length - 1)}};
+    f.plan.stages = [{name: "reqs", state: "done"}, {name: "arch", state: "done"}, {name: "build", state: "current"}];
+    f.inbox = {lines, open: lines.map(() => "")};
+    f.decision = {kind: "requirements", resume: true, title: "Confirm requirements · 7 of 7", revision: "r2", lines: [{key: "a", label: "In scope", text: "The parser"}],
+      choices: [{id: "requirements.confirm", key: "y", label: "confirm all"}]};
+    f.act.tokens["choice:requirements.confirm/"] = "requirements";
+    p.show();
+    await p.enter();
+    await p.ready();
+    assert.match(p.card().textContent, /Confirm requirements/);
+    assert.equal(p.buttons("confirm all").length, 1);
+    p.env.post = () => reply({status: "done"});
+    p.button("confirm all").click();
+    await p.ready();
+    assert.deepEqual([p.posts[0].choice, p.posts[0].token], ["requirements.confirm", "requirements"]);
+
+    // Without a paused run behind it, the same card is an old one.
+    delete f.decision.resume;
+    f.console = {...f.console, run: "working"};
+    p.show();
+    await p.ready();
+    assert.equal(p.buttons("confirm all").length, 0);
+  }
 });
 
 test("return stays bound to its attempt and uncertain recovery survives route changes", async () => {

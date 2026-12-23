@@ -521,6 +521,33 @@ const cases = {
     assert.equal(b.posts[0].cardRevision, "final-binding");
     assert.equal(b.posts[0].confirmed, undefined);
 
+    // A refused final check has two ways out: its own choice and the run's Stop,
+    // which asks first and carries the revision that was shown.
+    const stopRun = {op: "run/stop", target: {kind: "run", id: "session"}, revision: 4, runId: "session", attemptId: "board-work-control", token: "stop-token"};
+    const refusedCheck = () => {
+      const f = pauseFrame("final_check", [{key: "y", label: "deliver anyway"}, {key: "x", label: "stop"}], "pause/continue/");
+      f.settingsActions.capabilities = [copy(stopRun)];
+      return f;
+    };
+    b = board();
+    s = shell(b, refusedCheck());
+    assert.equal(s.buttons().filter(x => x === "Stop").length, 1);
+    b.context.reply = body => b.response(200, body.preview ? {status: "preview"} : {requestId: body.requestId, status: "applied", result: "Stopped."});
+    s.button("Stop").click();
+    await flush();
+    assert.deepEqual(b.posts.map(p => [p.op, p.preview, p.revision]), [["run/stop", true, 4]], "nothing stops before the answer");
+    await s.button("Confirm").click();
+    await flush();
+    assert.deepEqual([b.posts.length, b.posts[1].op, b.posts[1].revision, b.posts[1].runId], [2, "run/stop", 4, "session"]);
+
+    // Without the Board's Stop, or at another pause, there is no such button.
+    const without = refusedCheck();
+    without.settingsActions.capabilities = [];
+    assert.ok(!shell(board(), without).buttons().includes("Stop"));
+    const lane = refusedCheck();
+    lane.paused.kind = "lane_admission";
+    assert.ok(!shell(board(), lane).buttons().includes("Stop"));
+
     // A pause that needs the owner's words leads to the message box.
     b = board();
     s = shell(b, pauseFrame("new_plan", [{key: "y", label: "continue"}], "pause/continue/"));
@@ -583,7 +610,7 @@ const cases = {
     s = shell(b, f);
     s.button("Open the review").click();
     await flush();
-    assert.equal(b.context.location.hash, "#architecture");
+    assert.equal(b.context.location.hash, "#console/architecture");
     assert.equal(b.posts.length, 0, "an open review needs no second handoff");
   },
 

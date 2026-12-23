@@ -614,6 +614,9 @@ func (s *MarshalService) architectureDeliveryGateEdition(ctx context.Context, ru
 	deferred := s.defersArchitecture(ctx, run)
 	if deferred && s.runtime != nil {
 		pending, found, err := s.runtime.store.ReadPendingProjectContract(ctx, s.runtime.ProjectContractBinding(), "")
+		if err == nil && !found && s.runtime.recoverDeliveryReview(ctx) == nil {
+			pending, found, err = s.runtime.store.ReadPendingProjectContract(ctx, s.runtime.ProjectContractBinding(), "")
+		}
 		if err != nil {
 			return ctx, err
 		}

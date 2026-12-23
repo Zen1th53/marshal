@@ -47,7 +47,7 @@ async function architectureChoice() {
   const choice = { id: 'architecture.open', key: 'a', label: 'Show the review here' };
   Object.assign(context, {
     frame: { decision: { kind: 'architecture', revision: 'arch:1', choices: [choice] }, act: { card: 'proposal', tokens: { 'choice:architecture.open/': 'token' } } },
-    location: { hash: '#home' },
+    location: { hash: '#home' }, route: { name: 'home' },
     auth: () => ({}), feedback() {}, render() {}, refresh: async () => {},
     $: id => assert.fail('the action touched a page element: ' + id),
   });

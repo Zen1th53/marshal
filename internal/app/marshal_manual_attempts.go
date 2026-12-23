@@ -59,6 +59,21 @@ func WithManualAttemptRequest(ctx context.Context, id string) context.Context {
 	return context.WithValue(ctx, manualAttemptRequestKey{}, id)
 }
 
+type manualStoppedKey struct{}
+
+// WithStopCheck gives a Manual step that nobody ordered just now a last look at
+// the owner's Stop. A Stop finds a step by its attempt, so the step asks once
+// its attempt is recorded: one of the two always sees the other.
+func WithStopCheck(ctx context.Context, stopped func() bool) context.Context {
+	return context.WithValue(ctx, manualStoppedKey{}, stopped)
+}
+
+// StartsByItself reports a step with such a look. It is never saved as an order
+// of the owner, which would outlive the Stop.
+func StartsByItself(ctx context.Context) bool {
+	return ctx.Value(manualStoppedKey{}) != nil
+}
+
 func WithManualAttemptObserver(ctx context.Context, notify func()) context.Context {
 	return context.WithValue(ctx, manualAttemptObserverKey{}, notify)
 }
@@ -140,6 +155,9 @@ func (r *Runtime) startManualAttempt(ctx context.Context, runID, task, stage str
 	}
 	if notify, _ := ctx.Value(manualAttemptObserverKey{}).(func()); notify != nil {
 		notify()
+	}
+	if stopped, _ := ctx.Value(manualStoppedKey{}).(func() bool); stopped != nil && stopped() {
+		cancel(errManualAttemptStopped)
 	}
 	kept := new(atomic.Bool)
 	attemptCtx = context.WithValue(attemptCtx, manualHandInKeptKey{}, kept)

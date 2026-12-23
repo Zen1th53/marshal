@@ -115,7 +115,7 @@ func (h *CommandHandler) handleNativeSelection(ctx context.Context, provider str
 	}
 	if interactive && target == "--last" {
 		want, _, _, other := providerOpening(canonicalNeutralProvider(provider), tail)
-		want.copy = op == "fork"
+		want.copy = want.copy || op == "fork"
 		return h.ws.openWanted(ctx, provider, want, "", true, other)
 	}
 	if provider == "codex" && !interactive {

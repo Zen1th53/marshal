@@ -74,6 +74,7 @@ type Workspace struct {
 	chat               nativeChatState
 	hand               handState
 	chatLine           composerState
+	lineFiles          composerState // the files named after "@" in the Board's own line
 	workers            workerLifecycle
 	permissions        permissionState
 	inboxView          inbox.View
@@ -260,6 +261,9 @@ type Workspace struct {
 	// reviewRecoveryAt paces the interrupted architecture review recovery
 	// (board_gates_extreme.go), in Unix nanoseconds.
 	reviewRecoveryAt atomic.Int64
+	// reviewRecoveryOwed is set when a look for an interrupted review came too
+	// soon after the last one, so that it is made up for.
+	reviewRecoveryOwed atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
 	// crashAsk is the one-time automatic crash report question
@@ -2338,6 +2342,7 @@ func (w *Workspace) refreshCompletion() {
 	if word == w.composer.Text() {
 		matches = append(matches, slices.Sorted(maps.Keys(w.boardProviderCommands(word)))...)
 	}
+	matches = append(matches, w.lineFileMatches(word)...)
 	if len(matches) == 0 || !completionTrigger(w.composer.Text(), word) {
 		w.closeCompletion()
 		return

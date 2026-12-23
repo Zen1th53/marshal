@@ -103,8 +103,9 @@ func TestTwoFirstStartsSetTheProjectUpOnce(t *testing.T) {
 func TestJoinOlderOrOtherwiseHeldProject(t *testing.T) {
 	root := initProject(t)
 	t.Setenv("HOME", t.TempDir())
-	previous, detect := connectHost, legacyDetect
-	t.Cleanup(func() { connectHost, legacyDetect = previous, detect })
+	previous, detect, interactive := connectHost, legacyDetect, legacyInteractive
+	t.Cleanup(func() { connectHost, legacyDetect, legacyInteractive = previous, detect, interactive })
+	answers := ""
 	var asked hostRequest
 	join := func(state legacycentre.Centre, host hostAttachment, answer error) (*command, bool, error) {
 		legacyDetect = func(string) (legacycentre.Centre, error) { return state, nil }
@@ -112,7 +113,7 @@ func TestJoinOlderOrOtherwiseHeldProject(t *testing.T) {
 			asked = r
 			return host, answer
 		}
-		c := &command{root: root, stdin: strings.NewReader(""), stdout: io.Discard, stderr: io.Discard}
+		c := &command{root: root, stdin: strings.NewReader(answers), stdout: io.Discard, stderr: io.Discard}
 		ok, err := c.joinProjectHost(t.Context(), root)
 		return c, ok, err
 	}
@@ -141,9 +142,15 @@ func TestJoinOlderOrOtherwiseHeldProject(t *testing.T) {
 	}
 	// A conversation of an earlier Marshal may still be open.
 	left := legacycentre.Centre{State: legacycentre.Leftover, Processes: []legacycentre.Process{{PID: 4242, Kind: legacycentre.Chat}}}
+	if _, ok, err = join(left, hostAttachment{}, errors.New("must not be asked")); err != nil || ok {
+		t.Fatalf("left conversation, no terminal to ask in: %v %v", ok, err)
+	}
+	legacyInteractive = func(*command) bool { return true }
+	answers = "1\n"
 	if _, ok, err = join(left, hostAttachment{}, nil); err != nil || !ok || !asked.NewConversation {
 		t.Fatalf("left conversation: %v %v new=%v", ok, err, asked.NewConversation)
 	}
+	legacyInteractive, answers = interactive, ""
 	if _, ok, err = join(legacycentre.Centre{State: legacycentre.Running}, hostAttachment{}, errors.New("must not be asked")); err != nil || ok {
 		t.Fatalf("an earlier Marshal runs: %v %v", ok, err)
 	}

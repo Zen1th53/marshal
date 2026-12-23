@@ -11,7 +11,7 @@ func TestPageEdges(t *testing.T) {
 	if err != nil {
 		t.Skip("node is needed for page interaction checks")
 	}
-	for _, name := range []string{"app-edges", "settings-order", "message-box-edges", "conversation-edges", "functions-edges", "page-parts-edges", "return-edges", "send-edges", "synthetic_thread"} {
+	for _, name := range []string{"app-edges", "attention-frame-edges", "settings-order", "message-box-edges", "conversation-edges", "functions-edges", "page-parts-edges", "return-edges", "send-edges", "sessions-edges", "synthetic_thread"} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			if out, err := nodeCommand(t, node, "testdata/"+name+".cjs").CombinedOutput(); err != nil {

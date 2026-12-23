@@ -347,3 +347,61 @@ test("going from the Console to a review while a question is open sends nothing 
   assert.deepEqual(p.posts.map(b => !!b.preview), [true], "only the question was asked");
   assert.equal(p.env.button(p.get("board-shell"), "Confirm"), undefined);
 });
+
+for (const advanced of [false, true]) {
+  test("Marshal's link opens the review in the Console, Advanced " + (advanced ? "on" : "off"), async () => {
+    const p = page("#console/architecture");
+    p.preference.advanced = advanced;
+    p.frame.review = {key: "review", readOnly: false};
+    p.frame.decision = {kind: "architecture", lines: [], nodes: [], actions: [], choices: []};
+    p.show();
+    await settle();
+    await settle();
+    const looks = () => {
+      assert.equal(p.get("console-shell").hidden, false);
+      assert.equal(p.get("s-architecture").hidden, true);
+      assert.ok(!p.map.hidden && p.get("console-chat").hidden);
+      assert.ok(p.map.contains(p.get("ar-review-frame")));
+    };
+    looks();
+    p.show();
+    looks();
+    p.view("Chat");
+    assert.equal(p.get("console-chat").hidden, false);
+    assert.equal(p.nav.children.length > 0, advanced, "the saved switch decides again");
+    p.show();
+    assert.equal(p.get("console-chat").hidden, false, "a frame does not open the view again");
+    // The card's own button, as often as it is pressed.
+    p.go("#console/architecture");
+    await settle();
+    looks();
+    assert.equal(p.preference.advanced, advanced);
+    assert.equal(p.posts.length, 0);
+  });
+}
+
+test("a linked view stays when the settings come after the first frame", async () => {
+  const p = page("#console/architecture"), settings = p.frame.settingsActions;
+  settings.projectId = "another-name";
+  p.preference.advanced = false;
+  p.frame.review = {key: "review", readOnly: false};
+  delete p.frame.settingsActions;
+  p.show();
+  await settle();
+  assert.equal(p.map.hidden, false);
+  p.frame.settingsActions = settings;
+  p.show();
+  await settle();
+  assert.equal(p.map.hidden, false);
+  assert.ok(p.get("console-chat").hidden && p.map.contains(p.get("ar-review-frame")));
+});
+
+test("a link that comes before its review shows the waiting card", async () => {
+  const p = page("#console/architecture");
+  p.preference.advanced = false;
+  p.frame.decision = {kind: "architecture", lines: [], nodes: [], actions: [], choices: []};
+  p.show();
+  await settle();
+  assert.equal(p.get("console-shell").hidden, false);
+  assert.ok(!p.get("console-chat").hidden && p.nav.children.length === 0);
+});

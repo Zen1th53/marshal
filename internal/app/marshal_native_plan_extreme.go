@@ -173,7 +173,11 @@ func (r *Runtime) prepareWorkerReassignments(ctx context.Context, draft *Marshal
 	var decisions []WorkerReassignment
 	// Own the task slice: a failed preparation must not mutate the caller's draft.
 	draft.Tasks = append([]marshal.Task(nil), draft.Tasks...)
-	err := reassignDraftWorkers(draft, func(provider string) bool { return r.currentVerifiedWorker(ctx, provider) }, func(task, from, to string) error {
+	// A usage limit is no reason here: below, only Auto moves the task for it,
+	// and says so.
+	now := time.Now()
+	limited := func(provider string) bool { return providerHealth.usageLimited(provider, now) }
+	err := reassignDraftWorkers(draft, limited, func(provider string) bool { return r.currentVerifiedWorker(ctx, provider) }, func(task, from, to string) error {
 		profile, err := r.store.GetHarnessProfile(ctx, marshalHarnessName(to))
 		if err != nil {
 			return err
@@ -199,12 +203,15 @@ func (r *Runtime) prepareWorkerReassignments(ctx context.Context, draft *Marshal
 	if err != nil || settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return decisions, err
 	}
-	now := time.Now()
 	installed := installedMarshalProviders()
 	err = reassignLimitedDraftWorkers(draft, func(provider string) bool { return r.workerOutOfLimit(provider, now) }, func(provider string) bool {
 		return slices.Contains(installed, provider) && (provider != "agy" || privateAGYEnabled())
 	}, func(task, from, to string) error {
-		decisions = append(decisions, WorkerReassignment{Task: task, RequestedProvider: from, RequestedModel: draft.Plan.Routes[task].Model, SelectedProvider: to, Reason: from + " has no limit left"})
+		reason := from + " has no limit left"
+		if limited(from) {
+			reason = r.workerIneligibilityReason(ctx, from)
+		}
+		decisions = append(decisions, WorkerReassignment{Task: task, RequestedProvider: from, RequestedModel: draft.Plan.Routes[task].Model, SelectedProvider: to, Reason: reason})
 		draft.workerNotes = append(draft.workerNotes, buildMovedActivity(from, to, task))
 		return nil
 	})

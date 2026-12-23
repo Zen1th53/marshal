@@ -24,6 +24,9 @@ import (
 const (
 	// Room is made from 7/8 of the limit on, down to 3/4 of it.
 	hostRoomStart, hostRoomStop = 0.875, 0.75
+	// Turns of an earlier conversation are repeated up to 15/16 of the limit, so that
+	// there is room for the message that comes after them.
+	hostRoomCarried = 0.9375
 	// hostRoomTime bounds one search for room. A cut that was begun is whole or
 	// absent.
 	hostRoomTime = 2 * time.Minute
@@ -81,14 +84,15 @@ func (s *HostSessions) tryMakeRoom(ctx context.Context) {
 		return
 	}
 	defer s.launch.Unlock()
-	s.makeRoom(ctx, "")
+	s.makeRoom(ctx, "", "")
 }
 
 // makeRoom removes saved text if the journal is nearly full. opening is the
-// conversation that is being opened, or empty. The caller holds launch, so no
-// other one is opened meanwhile. A failure is told and holds nothing up: the
+// conversation that is being opened, or empty, and follows the one that it goes on
+// with, whose text it still needs. The caller holds launch, so no other one is
+// opened meanwhile. A failure is told and holds nothing up: the
 // journal refuses by itself what does not fit.
-func (s *HostSessions) makeRoom(ctx context.Context, opening string) {
+func (s *HostSessions) makeRoom(ctx context.Context, opening, follows string) {
 	s.mu.Lock()
 	journal, closed := s.journal, s.closed
 	s.mu.Unlock()
@@ -101,7 +105,7 @@ func (s *HostSessions) makeRoom(ctx context.Context, opening string) {
 	if err != nil || float64(used) < hostRoomStart*float64(limit) {
 		return
 	}
-	over, err := s.over(ctx, journal, opening)
+	over, err := s.over(ctx, journal, opening, follows)
 	var cut []HostConversation
 	for _, c := range over {
 		if err != nil || float64(used) < hostRoomStop*float64(limit) {
@@ -138,7 +142,7 @@ type overConversation struct {
 
 // over lists the conversations that may lose their saved text, oldest first.
 // One that the provider never named stays: nobody else has its text.
-func (s *HostSessions) over(ctx context.Context, journal *hostlog.Store, opening string) ([]overConversation, error) {
+func (s *HostSessions) over(ctx context.Context, journal *hostlog.Store, opening, follows string) ([]overConversation, error) {
 	extents, err := journal.Extents(ctx)
 	if err != nil {
 		return nil, err
@@ -159,7 +163,7 @@ func (s *HostSessions) over(ctx context.Context, journal *hostlog.Store, opening
 		all = all[:len(all)-1]
 	}
 	return slices.DeleteFunc(all, func(c overConversation) bool {
-		return c.ID == opening || s.open[c.ID] != nil || c.ProviderSession == ""
+		return c.ID == opening || c.ID == follows || s.open[c.ID] != nil || c.ProviderSession == ""
 	}), nil
 }
 

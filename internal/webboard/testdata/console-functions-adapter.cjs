@@ -170,6 +170,10 @@ function shell(b, controller) {
   const input = composer.element.querySelector(".cc-input");
   const trigger = composer.element.querySelector(".cc-functions");
   const feedback = composer.element.querySelector(".cc-feedback");
+  // The provider's part of the box has a line of the same kind above it.
+  const other = context.document.createElement("div");
+  other.className = "cc-feedback cp-said";
+  composer.element.insertBefore(other, feedback);
   const dialog = functions.element.querySelector("dialog");
   const host = slot.querySelector(".console-functions-host");
   const anchor = host.querySelector(".cf-anchor");
@@ -395,6 +399,46 @@ const cases = {
     assert.ok(s.status.querySelector("a"));
     assert.equal(b.posts.length, 2);
     assert.equal(s.input.value, "/marshal merge T2");
+  },
+
+  // Refused before anything started: other actions go on, and this one can be
+  // previewed again. A second try of a request whose first got no answer
+  // stays protected.
+  async expiredConfirmationReleasesThePage() {
+    const submitted = "marshal-board-setting-request-submitted";
+    const expired = b => b.response(409, {status: "refused", code: "not_started", text: "The confirmation expired."});
+    const send = async (b, s) => {
+      s.input.type("/marshal merge T2");
+      s.input.key("Enter");
+      await flush();
+      await s.button("Confirm").click();
+      await flush();
+    };
+    const recovery = b => b.context.$("command-recovery");
+    const named = (b, label) => Array.from(recovery(b).querySelectorAll("button")).find(x => x.textContent === label);
+    let b = board(), s = shell(b);
+    b.context.reply = body => body.preview ? b.response(200, {status: "preview"}) : expired(b);
+    await send(b, s);
+    assert.match(recovery(b).textContent, /Not done\. The confirmation expired\./);
+    assert.equal(b.context.sessionStorage.getItem(submitted), null);
+    assert.ok(named(b, "Preview again"));
+    named(b, "Dismiss").click();
+    assert.equal(recovery(b).textContent, "");
+    await send(b, s);
+    assert.equal(b.posts.length, 4, "the next action was held back");
+
+    b = board(); s = shell(b);
+    b.context.reply = body => { if (body.preview) return b.response(200, {status: "preview"}); throw new Error("offline"); };
+    await send(b, s);
+    const id = b.context.sessionStorage.getItem(submitted);
+    assert.ok(id);
+    b.context.reply = body => body.preview ? b.response(200, {status: "preview"}) : expired(b);
+    await named(b, "Preview previous action").click();
+    await flush();
+    const confirm = Array.from(recovery(b).querySelectorAll("button")).find(x => x.textContent === "Confirm") || s.button("Confirm");
+    await confirm.click();
+    await flush();
+    assert.equal(b.context.sessionStorage.getItem(submitted), id, "the first try can still arrive");
   },
 
   // A frame without settings while an action is open is not a new project.

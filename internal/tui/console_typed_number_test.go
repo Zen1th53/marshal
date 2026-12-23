@@ -18,7 +18,9 @@ func askedInTheBox(t *testing.T) (*Workspace, *fakeChatTransport, *typingClock) 
 	if c := w.mountedConsole(); c == nil || c.keys || !w.nativeChatFocused() || !c.attention.dock.Numbered("2") {
 		t.Fatalf("the question is not above the message box:\n%s", mountedThreadFrame(w))
 	}
-	return w, fake, newTypingClock(t)
+	clock := newTypingClock(t)
+	clock.advance(clock.now.Add(handCardSettles)) // the owner has read it
+	return w, fake, clock
 }
 
 func askNow(t *testing.T, w *Workspace, question, choices string) {
@@ -86,6 +88,13 @@ func TestNumberForAnotherQuestionAnswersNothing(t *testing.T) {
 	if got := dvOutput(w); !strings.Contains(got, "The question on screen has changed. Nothing was sent") {
 		t.Fatalf("the owner reads %q", got)
 	}
+	// Typed again, as the notice says, it is the answer.
+	typeOnBoard(w, clock, "2", 90*time.Millisecond)
+	typeOnBoard(w, clock, "\n", 90*time.Millisecond)
+	chatWaitFor(t, "the answer", func() bool { return len(fake.sentTurns()) == 1 })
+	if got := fake.sentTurns()[0]; got != "green" || w.currentAsk() != nil {
+		t.Fatalf("sent %q, open %v", got, w.currentAsk() != nil)
+	}
 }
 
 // An Enter that came in one piece with the number is not yet an answer; the
@@ -103,5 +112,48 @@ func TestNumberAndEnterInOnePiece(t *testing.T) {
 	chatWaitFor(t, "the answer", func() bool { return len(fake.sentTurns()) == 1 })
 	if got := fake.sentTurns()[0]; got != "leave it" || w.currentAsk() != nil {
 		t.Fatalf("sent %q, open %v", got, w.currentAsk() != nil)
+	}
+}
+
+// A number typed as the question appears was typed without reading it: it does
+// not answer the question and does not reach the Marshal as a message, which
+// would answer it too. Typed again it is the answer.
+func TestNumberTypedAsTheQuestionAppears(t *testing.T) {
+	for name, before := range map[string]bool{"just after": false, "just before": true} {
+		t.Run(name, func(t *testing.T) {
+			fake := newFakeChatTransport()
+			w := mountThreadChat(t, fake)
+			mountedThreadFrame(w)
+			key := func(typ KeyType, r rune, at time.Time) {
+				w.handleTerminalKey(t.Context(), KeyEvent{Type: typ, Rune: r, At: at})
+			}
+			if before {
+				key(KeyRune, '2', time.Now())
+			}
+			askNow(t, w, exampleAskQuestion, exampleAskChoices)
+			c := w.mountedConsole()
+			if c == nil || !c.attention.dock.Numbered("2") {
+				t.Fatalf("the question is not on screen:\n%s", mountedThreadFrame(w))
+			}
+			at := c.attention.drawnAt
+			if !before {
+				at = at.Add(50 * time.Millisecond)
+				key(KeyRune, '2', at)
+			}
+			key(KeyEnter, 0, at.Add(80*time.Millisecond))
+			if w.currentAsk() == nil || len(fake.sentTurns()) != 0 || w.consoleThreadDraft() != "" {
+				t.Fatalf("open %v, sent %q, box %q", w.currentAsk() != nil, fake.sentTurns(), w.consoleThreadDraft())
+			}
+			if got := dvOutput(w); !strings.Contains(got, "Nothing was sent; read it") {
+				t.Fatalf("the owner reads %q", got)
+			}
+			at = at.Add(2 * time.Second)
+			key(KeyRune, '2', at)
+			key(KeyEnter, 0, at.Add(80*time.Millisecond))
+			chatWaitFor(t, "the answer", func() bool { return len(fake.sentTurns()) == 1 })
+			if got := fake.sentTurns()[0]; got != "leave it" || w.currentAsk() != nil {
+				t.Fatalf("sent %q, open %v", got, w.currentAsk() != nil)
+			}
+		})
 	}
 }

@@ -278,7 +278,7 @@ const scenarios = {
     held.review = {key: 'review-1', readOnly: false};
     p.context.onFrame(JSON.stringify(held));
     await p.button('Open review').click();
-    assert.deepEqual(p.hashes, ['#architecture']);
+    assert.deepEqual(p.hashes, ['#console/architecture']);
     assert.equal(p.requests.length, 0);
     // A read-only one does not count: the Board is asked for the review.
     held.review.readOnly = true;

@@ -35,7 +35,8 @@ export function attentionFrame(f) {
     const advanced = done("build") || done("merge") ||
       (stage === "reqs" && f.plan?.stages?.some(s => s.name === "arch" && (s.state === "current" || s.state === "done")));
     const reviewing = f.nowLine?.architecturePending || f.review && !f.review.readOnly;
-    if (stage && done(stage) && advanced && !(kind === "architecture" && reviewing)) {
+    // A card that a paused run waits on is live, whatever stage the run was in.
+    if (stage && !f.decision.resume && done(stage) && advanced && !(kind === "architecture" && reviewing)) {
       // A requirements row has its own Open id even when it repeats the
       // selected decision. Keep other rows paired with their original ids.
       const lines = f.inbox?.lines || [];
@@ -185,15 +186,15 @@ export function mountConsoleAttention(slot, board) {
       return null;
     }
     if (choice.id === "architecture.open" && shown.review && !shown.review.readOnly) {
-      location.hash = "#architecture";
+      location.hash = "#console/architecture";
       return null;
     }
     if (choice.id === "next.details") {
-      location.hash = "#work";
+      location.hash = "#console/tasks";
       return null;
     }
     const result = await request(shown, choice.id, choice.value || "", extra);
-    if (choice.id === "architecture.open" && ["done", "started"].includes(result.status)) location.hash = "#architecture";
+    if (choice.id === "architecture.open" && ["done", "started"].includes(result.status)) location.hash = "#console/architecture";
     return result;
   }
 

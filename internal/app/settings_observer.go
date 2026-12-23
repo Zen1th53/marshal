@@ -828,8 +828,7 @@ func modelRoom(q usage.Quota, id, model string, now time.Time) decide.Reading[bo
 // usageLimitPauses reports whether a usage limit pauses the whole provider. A
 // pause after failures, or after a worker that hung, is not one.
 func usageLimitPauses(q usage.Quota, id string, now time.Time) bool {
-	if e := providerHealth.recorded(id); now.Before(e.until) && !strings.HasPrefix(e.reason, "infrastructure failure") &&
-		!strings.Contains(strings.ToLower(e.reason), "worker stalled:") {
+	if providerHealth.usageLimited(id, now) {
 		return true
 	}
 	if id != "agy" {
@@ -848,6 +847,14 @@ func usageLimitPauses(q usage.Quota, id string, now time.Time) bool {
 		}
 	}
 	return len(groups) > 0
+}
+
+// usageLimited reports whether the pause noted for provider itself is for a
+// usage limit, not after failures or after a worker that hung.
+func (h *ProviderHealth) usageLimited(provider string, now time.Time) bool {
+	e := h.recorded(provider)
+	return now.Before(e.until) && !strings.HasPrefix(e.reason, "infrastructure failure") &&
+		!strings.Contains(strings.ToLower(e.reason), "worker stalled:")
 }
 
 // recorded is the pause noted for provider itself. Unlike Cooling it does not

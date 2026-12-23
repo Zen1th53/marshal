@@ -34,6 +34,16 @@ type LimitAsk struct {
 
 func (a LimitAsk) build() bool { return a.Stage == "build" || strings.HasPrefix(a.Stage, "build.") }
 
+// WaitedStage is the step that starts by itself after the reset. A merge or a
+// close stopped at its final check: only that check starts again, and what it
+// lets through stays the owner's to deliver.
+func (a LimitAsk) WaitedStage() string {
+	if a.build() || a.Stage == "review" {
+		return a.Stage
+	}
+	return "check"
+}
+
 // Step names the work the question is about: "build of T-1", "final check".
 func (a LimitAsk) Step(task string) string {
 	switch {

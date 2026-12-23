@@ -225,7 +225,7 @@ func manualOwnerWords(text string) string {
 // as a failure of its own.
 func (w *Workspace) manualOrderContext(ctx context.Context) (context.Context, context.CancelFunc, error) {
 	base := context.WithoutCancel(ctx)
-	if w.executionClient == nil || w.executionHost != nil {
+	if !app.IsWaitedStep(ctx) && (w.executionClient == nil || w.executionHost != nil) {
 		owner, err := w.marshalOperationOwnerContext(base)
 		if err != nil {
 			return nil, nil, err
