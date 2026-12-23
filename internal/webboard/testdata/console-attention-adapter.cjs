@@ -156,7 +156,7 @@ function shell(b, frame, without = []) {
   const {context, $} = b;
   context.frame = frame;
   const hooks = {
-    send: context.postBoardStatus, refresh: () => context.refresh(), evGet: context.evGet, cardButtons: context.cardButtons,
+    send: context.postBoardStatus, refresh: () => context.refresh(), compose: () => { context.composed = 1; return true; }, evGet: context.evGet, cardButtons: context.cardButtons,
     newWorkRequest: context.newWorkRequest, previewSetting: context.previewSetting, settingReceipt: context.settingReceipt,
     message: () => $("feedback").textContent, failure: () => $("command-failure").textContent,
     recovery: () => $("command-recovery").querySelector("p")?.textContent || "",
@@ -520,6 +520,15 @@ const cases = {
     assert.equal(b.posts[0].choice, "pause/continue");
     assert.equal(b.posts[0].cardRevision, "final-binding");
     assert.equal(b.posts[0].confirmed, undefined);
+
+    // A pause that needs the owner's words leads to the message box.
+    b = board();
+    s = shell(b, pauseFrame("new_plan", [{key: "y", label: "continue"}], "pause/continue/"));
+    b.context.reply = () => b.response(200, {status: "done", text: "Continuing."});
+    s.button("Continue").click();
+    await flush();
+    assert.equal(b.context.composed, 1);
+    assert.match(s.card().textContent, /Write what to change in the message box/);
 
     b = board();
     s = shell(b, pauseFrame("safety", [{key: "x", label: "stop"}], "pause/stop/"));

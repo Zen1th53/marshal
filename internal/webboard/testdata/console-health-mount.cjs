@@ -16,7 +16,7 @@ const {page, html, settle} = vm.runInNewContext(fixture.slice(0, fixture.indexOf
       renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork = renderArchitecture =
         renderMemory = renderTeam = renderTeamActions = renderActivity = renderSettings = renderRunControls =
         renderManualPlanning = function () {};`)
-  .replace("{onFrame, disconnected", "{onFrame, onBlock, tick, disconnected")
+  .replace("{onFrame, ", "{onFrame, onBlock, tick, ")
   + "\n({page, html, settle})", {require, EventTarget, Event, performance, setImmediate});
 
 function board(hash) {
