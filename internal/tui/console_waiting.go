@@ -114,8 +114,10 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			if first < 0 && b.Decision == nil && said[b.NowLine.FromYou] {
 				first = len(q.items)
 			}
-			if turn.cut && turn.refused == "" && turn.cutOff.Kept != "" {
-				card.Lines = append(card.Lines, vm.CardLine{Text: turn.cutOff.KeptLine(), Tone: vm.ToneMuted})
+			if turn.cut && turn.refused == "" {
+				for _, line := range turn.cutOff.Lines() {
+					card.Lines = append(card.Lines, vm.CardLine{Text: line, Tone: vm.ToneMuted})
+				}
 			}
 			q.addTree(w, card, where, in.manualTree(turn))
 		}

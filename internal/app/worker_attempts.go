@@ -20,6 +20,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/workerlog"
 )
 
@@ -331,6 +332,13 @@ func (t *nativeTask) dropAttempt() error {
 	return nil
 }
 
+const savedResultEvent = "saved-"
+
+// SavedResultNotice reports a notice of announceSavedResults.
+func SavedResultNotice(entry store.NoticeOutboxEntry) bool {
+	return entry.Category == TaskNoticeCategory && strings.Contains(entry.EventID, ":"+TaskNoticeWorkerExited+":"+savedResultEvent)
+}
+
 // announceSavedResults tells the owner about workers that had finished when
 // Marshal stopped, before it recorded their result. The saved text is the
 // worker's own claim: it is shown, and it changes neither the task nor what
@@ -389,7 +397,7 @@ func (s *MarshalService) announceSavedResults(ctx context.Context, runID string,
 		if reply := strings.Join(strings.Fields(saved.Reply), " "); reply != "" {
 			summary += " Its last reply, not checked by Marshal: " + reply
 		}
-		s.announceTask(ctx, runID, t.PlanTaskID, slotAttempt(t), TaskNoticeWorkerExited, fmt.Sprintf("saved-%d", saved.Started.UnixMilli()), summary, "")
+		s.announceTask(ctx, runID, t.PlanTaskID, slotAttempt(t), TaskNoticeWorkerExited, fmt.Sprintf("%s%d", savedResultEvent, saved.Started.UnixMilli()), summary, "")
 	}
 }
 
