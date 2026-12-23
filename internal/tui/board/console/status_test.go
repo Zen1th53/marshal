@@ -317,6 +317,55 @@ func TestStatusCells(t *testing.T) {
 	}
 }
 
+// In a narrowing window the Conversations button yields first, then Functions,
+// and only then the model's name.
+func TestStatusButtonsYieldBeforeModel(t *testing.T) {
+	for _, tc := range []struct {
+		cols    int
+		layout  []string
+		model   string
+		buttons []string
+	}{
+		{80, []string{"mode", "engine"}, "codex gpt-fifteen-chr", []string{"Conversations", "Functions"}},
+		{60, []string{"mode", "engine"}, "codex gpt-fifteen-chr", []string{"Functions"}},
+		{48, []string{"mode", "engine"}, "codex gpt-fifteen-chr", nil},
+		{40, []string{"mode", "engine"}, "codex gpt-fifteen-chr", nil},
+		{36, []string{"mode", "engine"}, "codex", nil},
+		{80, nil, "codex gpt-fifteen-chr", []string{"Conversations", "Functions"}},
+		{60, nil, "codex gpt-fifteen-chr", []string{"Functions"}},
+		{48, nil, "codex", nil},
+	} {
+		v, b := statusFixture()
+		v.Preference.Layout = vm.StatusPresets()[3].Layout
+		if tc.layout != nil {
+			v.Preference.Layout = settingscatalog.StatusLayout(tc.layout...)
+		}
+		b.Marshal.Model = "gpt-fifteen-chr"
+		cells := map[string][2]int{}
+		v.Cells = func(id string, from, to int) { cells[id] = [2]int{from, to} }
+		line := statusRow(t, v.RenderLine(b, tc.cols), tc.cols)
+		if !strings.Contains(line, " "+tc.model+" ") || tc.model == "codex" && strings.Contains(line, "gpt") {
+			t.Errorf("%d columns, %v: want %q in %q", tc.cols, tc.layout, tc.model, line)
+		}
+		var shown []string
+		for _, label := range []string{"Conversations", "Functions"} {
+			at, ok := cells[label]
+			if !ok {
+				continue
+			}
+			shown = append(shown, label)
+			// The cells start after the focus badge.
+			got := string([]rune(line)[6+at[0] : 6+at[1]])
+			if got != " "+label+" " && !(label == "Conversations" && got == " Chats ") {
+				t.Errorf("%d columns: %s is clickable on %q", tc.cols, label, got)
+			}
+		}
+		if !slices.Equal(shown, tc.buttons) {
+			t.Errorf("%d columns, %v: buttons %v, want %v: %q", tc.cols, tc.layout, shown, tc.buttons, line)
+		}
+	}
+}
+
 func TestStatusLean(t *testing.T) {
 	v, b := statusFixture()
 	v.StatusEditor, _, _ = v.Update(true, "2")

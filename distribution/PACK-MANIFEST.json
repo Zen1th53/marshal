@@ -18711,13 +18711,13 @@
     },
     {
       "path": "internal/tui/board/console/status_render.go",
-      "sha256": "b412fb60bb9d97d353bb9089669f7015bcfcbf29c137d17e3a2b87091e2f299b",
-      "bytes": 9136
+      "sha256": "a54170abd21e59f8faf08e8fae705436c79fb53f626aed9fad4f5c834d365b64",
+      "bytes": 9737
     },
     {
       "path": "internal/tui/board/console/status_test.go",
-      "sha256": "f82a2d096660a2bfd41f22190bab7a49b8f939be8ceb7df09c4419397eed9484",
-      "bytes": 30764
+      "sha256": "4d157199a7fac4e28adb51e87ea736895a5b23fc834f2b79c93c1f9cbc570d01",
+      "bytes": 32722
     },
     {
       "path": "internal/tui/board/console/status_turn_fit_test.go",
