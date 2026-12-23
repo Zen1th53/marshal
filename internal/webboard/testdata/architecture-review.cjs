@@ -94,7 +94,7 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     ['  // ---- header and nav', '  // ---- Home'],
     ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
     ['  function renderArchitecture(', '  // ---- Team'],
-    ['  function render(f)', '  function feedback('],
+    ['  function render(f, ', '  function feedback('],
     ['  function live(', '  // ---- run details'],
   ]) {
     const from = script.indexOf(start), to = script.indexOf(end, from + start.length);
