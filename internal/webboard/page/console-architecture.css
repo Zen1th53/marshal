@@ -12,7 +12,7 @@
 /* The empty view says it larger; the line stays for a screen reader. */
 #console-map > .ca-root:where([data-review]):has(.ca-empty) + p { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
 #console-shell .ca-root:where([data-review]) { position:relative; }
-#console-shell .ca-root[data-review="full"] .ca-panel, #console-shell .ca-root[data-review="full"] .ca-bands,
+#console-shell .ca-root[data-review="full"] .ca-graph,
 #console-shell .ca-root[data-review="only"] .ca-panel { display:none; }
 
 #console-shell :is(.ca-nav,.ca-root:where([data-review])) :is(button,input,textarea) {
@@ -259,7 +259,9 @@
 #console-map #ar-review #ar-review-skip { background:none; color:var(--muted); padding:0; font:12.5px/20px var(--mono); }
 #console-map #ar-review button:enabled:hover { color:var(--accent); }
 #console-map #ar-review button.primary:enabled { background:var(--text); color:var(--bg); }
-#console-map .ar-review-viewport:not(.full) { grid-column:1 / -1; width:100%; min-width:0; margin:0; }
+#console-map .ar-review-viewport:not(.full) { grid-column:1 / -1; width:100%; min-width:0; margin:0; border:0; }
+/* As high as the map it stands for. */
+#console-shell .ca-root[data-review="full"] .ar-review-viewport:not(.full) { height:clamp(420px,calc(100dvh - 226px),820px); border-radius:var(--radius-md); }
 #console-map #ar-review-skip { display:none; }
 
 /* Shared Advanced view headings and touch targets. */

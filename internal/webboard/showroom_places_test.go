@@ -610,11 +610,12 @@ func showTeams(t *testing.T) []*showPlaceScene {
 	v.board.Lanes.Items[1].Stale, v.board.Lanes.Items[1].LastSignal = true, 3*time.Minute
 	v.board.Marshal.ChatBound, v.board.Marshal.InUse, v.board.Marshal.ContextPct = false, false, 88
 	v.board.Marshal.Doing = "waiting for your next order"
+	v.board.Marshal.Limit5hPct, v.board.Marshal.WeeklyPct = 14, 52
 	v.board.Chat = vm.Chat{InputKnown: true}
 	v.board.Ready.Ready = 3
 	v.board.Ready.Checks[1] = vm.Check{Mark: "warn", Label: "Workers", Text: "agy is installed but not signed in", Tag: "action"}
 	v.board.Ready.Checks[3] = vm.Check{Mark: "bad", Label: "Repo", Text: "the disk is full, nothing can be saved", Tag: "action"}
-	v.caps = slices.DeleteFunc(v.caps, func(c SettingCapability) bool { return c.Op == "team/provider.verify" && c.Target.ID != "claude" })
+	v.caps = slices.DeleteFunc(v.caps, func(c SettingCapability) bool { return c.Op == "team/provider.verify" && c.Target.ID == "codex" })
 	v.caps = append(v.caps, showProvider("team/provider.signin.start", "agy"), showProvider("team/provider.route-around", "codex"))
 	trouble := v.place("team", "team-trouble", "Team: one is out, one needs you, one is quiet")
 

@@ -469,6 +469,27 @@ test('read-only review, live review host, project replacement and focus return',
   assert.equal(t.calls.get.length, 4, 'the first project reads again');
 });
 
+test('the page\'s row of controls reaches only the open review, by its own origin', async () => {
+  const [component, adapter] = await ready;
+  let ask;
+  const t = mount({...component, architecture: (root, actions) => { ask = actions.review; return component.architecture(root, actions); }}, adapter, {});
+  const review = new Node('iframe'), said = [];
+  review.reviewOrigin = 'http://127.0.0.1:43117';
+  review.contentWindow = {postMessage: (data, origin) => said.push([data, origin])};
+  t.console.reviewHost.append(review);
+  t.console.reviewHost.querySelector = tag => t.console.reviewHost.children.find(n => n.tag === tag);
+  t.update('advanced', {current: 'architecture'});
+  await answer(t.queue, 'live');
+  said.length = 0;
+  ask('bar', true);
+  assert.deepEqual(said.pop(), [{type: 'marshal-board-review-do', do: 'bar', value: true}, 'http://127.0.0.1:43117']);
+  t.update('advanced', {current: 'architecture', accept: {version: 1, digest: 'd', revision: 1}});
+  assert.equal(said.at(-1)[0].value, true, 'a review that loads later is told again');
+  ask('zoom-in');
+  assert.equal(said.at(-1)[0].do, 'zoom-in');
+  assert.ok(said.every(([data]) => !/accept/.test(data.type)));
+});
+
 test('hidden views defer reads; dispose detaches and ignores late replies', async () => {
   const [component, adapter] = await ready;
   const state = {};

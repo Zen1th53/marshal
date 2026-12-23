@@ -197,6 +197,44 @@ test('revision, accepted fallback, durable links, live review, drafts and read-o
   for (const name of ['History', 'Save note', 'Show the accepted architecture map (read only)']) assert.equal(label(root, name), undefined);
 });
 
+test('the full review is driven from the page, with one Accept on the screen', async () => {
+  const {architecture} = await ready;
+  const root = new Node('div'), asked = [], accepts = [];
+  const page = architecture(root, {review: (what, value) => asked.push([what, value]), accept: () => accepts.push(1)});
+  const {history, records, ...rest} = snapshot;
+  const draft = {...rest, proposal: {revision: 4}};
+  const live = {accept: {revision: 4, accepted: false}, review: {state: {}, rules: []}};
+  const names = () => buttons(root).map(n => n.attrs['aria-label']);
+  const last = () => asked.at(-1);
+  page.update({review: {key: 'k'}}, draft, live);
+  assert.deepEqual(last(), ['bar', false]);
+  label(root, 'Full review').click();
+  assert.equal(root.attrs['data-review'], 'full');
+  assert.deepEqual(last(), ['bar', true]);
+  assert.equal(names().filter(n => n === 'Accept revision 4').length, 1);
+  label(root, 'Accept revision 4').click();
+  assert.equal(accepts.length, 1);
+  for (const [name, what] of [['Zoom in', 'zoom-in'], ['Zoom out', 'zoom-out'], ['Fit', 'fit'], ['History', 'history'], ['More about the drawing', 'more'], ['How to use the map', 'help']]) {
+    label(root, name).click();
+    assert.equal(last()[0], what);
+  }
+  const find = label(root, 'Find a part');
+  find.value = 'ledger';
+  find.oninput();
+  label(root, 'Show ledger').click();
+  assert.deepEqual(last(), ['show', 'ledger']);
+  // What stops Accept stands above the review too, with its way out.
+  page.update({review: {key: 'k'}}, draft, {...live, accept: {revision: 4, blocked: true, reason: 'an open question', fixLabel: 'Open it'}});
+  assert.match(root.textContent, /Accept waits: an open question/);
+  assert.ok(label(root, 'Open it'));
+  label(root, 'Back to the map').click();
+  assert.deepEqual(last(), ['bar', false]);
+  // A review the page cannot draw keeps its own row of controls.
+  page.update({review: {key: 'k'}}, null, {...live, reviewOnly: true});
+  assert.equal(root.attrs['data-review'], 'only');
+  assert.deepEqual(last(), ['bar', false]);
+});
+
 test('follow a connection into a different diagram', async () => {
   const {architecture} = await ready;
   const root = new Node('div');

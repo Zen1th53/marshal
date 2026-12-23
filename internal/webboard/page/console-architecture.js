@@ -411,11 +411,13 @@ export function architecture(root, actions = {}) {
 
   // ---- the one row of controls
   function drawControls() {
+    // Over the full review the same row drives its drawing.
+    const tell = (what, value) => actions.review?.(what, value);
     const crumbs = element("nav", null, { class: "ca-crumbs", "aria-label": "Where you are in the map" });
     const top = layouts().includes("architecture") ? "architecture" : layouts()[0];
     const chain = [];
     for (let id = view.replace(/^sub:/, ""), n = 0; view.startsWith("sub:") && id && n < 12; id = snapshot.parts?.[id]?.parent, n++) chain.unshift(id);
-    if (chain.length) {
+    if (chain.length && !full) {
       crumbs.append(button("All parts", () => go(top), { "aria-label": "All parts" }));
       for (const id of chain) {
         const here = "sub:" + id === view, item = button(id, () => go(areaView(id)), { "aria-label": "Inside " + id });
@@ -447,11 +449,14 @@ export function architecture(root, actions = {}) {
     if (focusOn === "problems" && !problems.length || focusOn === "changes" && !changes.length) focusOn = "";
     if (problems.length) filter("problems", count(problems.length, "problem"), "bad");
     if (changes.length) filter("changes", count(changes.length, "change"), "new");
-    if (filters.children.length) controls.append(filters);
+    if (filters.children.length && !full) controls.append(filters);
 
     const right = element("div", null, { class: "ca-right" });
-    const history = snapshot.history?.length ? snapshot.history : snapshot.selected ? past : [];
-    if ((history.length || snapshot.selected) && actions.revision) menu(right, "history", "History", box => {
+    if (full) for (const [text, what, label] of [["History", "history", "History"], ["More", "more", "More about the drawing"], ["?", "help", "How to use the map"]]) {
+      right.append(button(text, () => tell(what), { "aria-label": label }));
+    }
+    const history = full ? [] : snapshot.history?.length ? snapshot.history : snapshot.selected ? past : [];
+    if ((history.length || snapshot.selected && !full) && actions.revision) menu(right, "history", "History", box => {
       const at = snapshot.selected ? snapshot.selected.kind + ":" + snapshot.selected.revision : "";
       for (const [value, name] of [["", "Now"], ...history.map(r => [r.kind + ":" + r.revision, revisionName(r)])]) {
         const item = button(name, () => { opened = ""; actions.revision(value); }, { "aria-label": name });
@@ -459,7 +464,7 @@ export function architecture(root, actions = {}) {
         box.append(item);
       }
     });
-    menu(right, "help", "?", box => {
+    if (!full) menu(right, "help", "?", box => {
       for (const [a, b] of [["Press a part", "what it does and who it talks to"], ["Press an area", "go inside it"], ["Drag, or arrow keys", "move the map"], ["Ctrl or ⌘ with the wheel, + and −", "zoom"], ["Home", "the whole map"]]) {
         const row = element("p");
         row.append(element("b", a), element("span", b));
@@ -468,9 +473,9 @@ export function architecture(root, actions = {}) {
       for (const [tone, text] of [["new", "new or changed"], ["bad", "has a problem"], ["area", "has parts inside"]]) box.append(element("p", text, { class: "ca-key ca-key-" + tone }));
     }, "How to use the map");
     const zoom = element("div", null, { class: "ca-zoom", role: "group", "aria-label": "Zoom" });
-    zoom.append(button("−", () => lens.scale(0.8, 0, 0, true), { "aria-label": "Zoom out" }),
-      button("Fit", () => lens.fit(true), { "aria-label": "Fit" }),
-      button("+", () => lens.scale(1.25, 0, 0, true), { "aria-label": "Zoom in" }));
+    zoom.append(button("−", () => full ? tell("zoom-out") : lens.scale(0.8, 0, 0, true), { "aria-label": "Zoom out" }),
+      button("Fit", () => full ? tell("fit") : lens.fit(true), { "aria-label": "Fit" }),
+      button("+", () => full ? tell("zoom-in") : lens.scale(1.25, 0, 0, true), { "aria-label": "Zoom in" }));
     right.append(zoom);
     controls.append(right);
   }
@@ -500,7 +505,7 @@ export function architecture(root, actions = {}) {
     const at = id => (id.toLowerCase().indexOf(q) + 1 || 90) + id.length / 100;
     const hits = [...diagrams.keys()].filter(id => (id + " " + (snapshot.parts?.[id]?.purpose || "")).toLowerCase().includes(q)).sort((a, b) => at(a) - at(b));
     for (const id of hits.slice(0, 8)) {
-      const item = button(null, () => { query = finder.value = ""; find(); reveal(id); }, { "aria-label": "Show " + id });
+      const item = button(null, () => { query = finder.value = ""; find(); if (full) actions.review?.("show", id); else reveal(id); }, { "aria-label": "Show " + id });
       item.append(element("b", id), element("span", snapshot.parts?.[id]?.parent ? "in " + snapshot.parts[id].parent : snapshot.parts?.[id]?.purpose || ""));
       results.append(item);
     }
@@ -804,12 +809,13 @@ export function architecture(root, actions = {}) {
     // Without the draft's own data the review page is the only map of it.
     const only = there && !snapshot?.proposal && !!live.reviewOnly;
     if (!there) full = false;
+    // The review brings its own row only where this page has none for it.
+    actions.review?.("bar", full && !only && !!layouts().length);
     root.setAttribute("data-review", !there ? "none" : only ? "only" : full ? "full" : "aside");
     if (full || only) reviewHost.removeAttribute?.("inert"); else reviewHost.setAttribute("inert", "");
     if (!there || only) return;
-    const toggle = button(full ? "Back to the map" : "Full review", () => { full = !full; redraw(); }, { "aria-label": full ? "Back to the map" : "Full review", class: "ca-quiet" });
-    // The review page has an Accept of its own: there is one on the screen.
-    verdict.replaceChildren(toggle, ...(full ? [] : [...verdict.children]));
+    const toggle = button(full ? "Back to the map" : "Full review", () => { full = !full; returning = false; opened = ""; redraw(); }, { "aria-label": full ? "Back to the map" : "Full review", class: "ca-quiet" });
+    verdict.replaceChildren(toggle, ...verdict.children);
   }
 
   // clearDraft drops a saved note, not what was typed in its place since then.
