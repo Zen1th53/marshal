@@ -720,11 +720,14 @@ func TestCodexRequestsMeetTheHostsRules(t *testing.T) {
 	}
 }
 
-// marshalsCodexArgs is what the terminal adds to the Marshal's launch.
+// marshalsCodexArgs is the Marshal's launch as the terminal makes it.
 func marshalsCodexArgs(root string) []string {
-	return []string{"--sandbox", "workspace-write", "--cd", filepath.Join(root, ".marshal", "marshal"),
-		"-c", fmt.Sprintf("sandbox_workspace_write={writable_roots=[%q],exclude_tmpdir_env_var=true,exclude_slash_tmp=true,network_access=false}", filepath.Join(root, ".marshal", "proposals")),
-		"-c", "tui.show_tooltips=false"}
+	return []string{"-c", `mcp_servers.marshal.default_tools_approval_mode="approve"`, "-c", `mcp_servers.marshal.env_vars=["CODEX_HOME"]`,
+		"-c", `mcp_servers.marshal.command="/bin/marshal"`, "-c", fmt.Sprintf(`mcp_servers.marshal.args=["mcp","serve","--stdio","--project",%q,"--role","marshal"]`, root),
+		"-c", "mcp_servers.marshal.startup_timeout_sec=8", "--disable", "hooks", "-c", "developer_instructions=MARSHAL PROTOCOL\nmandatory\n\nThe project root is \"" + root + "\". Resolve paths against it.",
+		"-c", "check_for_update_on_startup=false", "-c", "tui.show_tooltips=false", "-c", `model_reasoning_effort="high"`,
+		"--sandbox", "workspace-write", "--cd", filepath.Join(root, ".marshal", "marshal"),
+		"-c", fmt.Sprintf("sandbox_workspace_write={writable_roots=[%q],exclude_tmpdir_env_var=true,exclude_slash_tmp=true,network_access=false}", filepath.Join(root, ".marshal", "proposals"))}
 }
 
 // The Marshal's own conversation takes its sandbox along: its folder, the one
@@ -754,10 +757,13 @@ func TestCodexMarshalOverTheAdapter(t *testing.T) {
 	}
 	// What the owner's own configuration allows is not for the Marshal.
 	b.own("sandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n")
+	if _, err := codexOverACP(HostLaunch{Role: HostRoleMarshal, Provider: "codex", root: root, dir: root, Args: marshalsCodexArgs(root)}); err != nil {
+		t.Fatal(err)
+	}
 	c := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Args: marshalsCodexArgs(root)})
 	c.over("ACP 2.17.0")
 	start := strings.Join(b.wrote("start"), "\n")
-	for _, part := range []string{`INITIAL_AGENT_MODE`, `workspace-write`, `on-request`, `approvals_reviewer`, `exclude_slash_tmp`, filepath.Join(root, ".marshal", "proposals")} {
+	for _, part := range []string{`INITIAL_AGENT_MODE`, `workspace-write`, `on-request`, `approvals_reviewer`, `exclude_slash_tmp`, filepath.Join(root, ".marshal", "proposals"), "MARSHAL PROTOCOL", "/bin/marshal"} {
 		if !strings.Contains(start, part) {
 			t.Errorf("%s is not in the start: %s", part, start)
 		}

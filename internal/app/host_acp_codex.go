@@ -238,8 +238,8 @@ func codexSettings(args []string) (map[string]any, error) {
 			switch {
 			case err == nil && len(parsed) == 1:
 				setting = parsed["value"]
-			case codexBareWord.MatchString(value):
-				setting = value // Codex takes such a word as text
+			case codexBareWord.MatchString(value) || at == "developer_instructions":
+				setting = value // Codex takes what is no value as text
 			default:
 				return nil, notCarried("the Codex setting " + chattransport.OneLine(at, 80))
 			}
