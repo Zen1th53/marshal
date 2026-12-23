@@ -210,7 +210,8 @@
     if (!location.hash || location.hash === "#console") return { name: "console", task: "" };
     // Two of the Console's own views have an address.
     var view = location.hash.indexOf("#console/") === 0 ? location.hash.slice(9) : "";
-    if (view === "architecture" || view === "tasks") return { name: "console", task: "", view: view };
+    // TEMP WEBUI-W4B: every view has an address, not only these two.
+    if (["architecture", "tasks", "reviews", "limits", "logs", "host", "settings", "chat"].indexOf(view) >= 0) return { name: "console", task: "", view: view };
     // A task of an earlier run is run/task. Its own slash is escaped in the
     // address, so split first and decode the rest once.
     var h = location.hash.replace(/^#/, ""), cut = h.indexOf("/"), first, rest;

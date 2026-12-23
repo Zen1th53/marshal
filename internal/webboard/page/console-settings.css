@@ -1,144 +1,139 @@
+/* Settings. Colours, type, radius and motion are the page's tokens. */
 .console-settings {
-  --cs-bg: #0b0d11;
-  --cs-panel: #111318;
-  --cs-raised: #181a1e;
-  --cs-line: #24272e;
-  --cs-text: #dfe5ec;
-  --cs-muted: #9ba0aa;
-  --cs-accent: #41b8ee;
-  --cs-mono: ui-monospace, "SF Mono", SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-  font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
-  background: var(--cs-bg);
-  color: var(--cs-text);
+  font: 14px/1.5 var(--sans);
+  color: var(--text);
   overflow-wrap: anywhere;
-  box-sizing: border-box;
   width: 100%;
   max-width: 1180px;
   min-width: 0;
   margin: 0 auto;
   padding: 22px 24px 28px;
 }
-[data-theme="light"] .console-settings {
-  --cs-bg: #f5f6f8;
-  --cs-panel: white;
-  --cs-raised: #f5f6f8;
-  --cs-line: #dcdfe5;
-  --cs-text: #14171c;
-  --cs-muted: #586070;
-  --cs-accent: #09608f;
-}
-.console-settings * { box-sizing: border-box; min-width: 0; }
-.console-settings :is(h1,h2) { margin: 0; font-size: 19px; font-weight: 600; letter-spacing: -.015em; }
-.console-settings h1 { font-size: 24px; margin-bottom: 16px; }
-.console-settings p { margin: 6px 0 0; color: var(--cs-muted); max-width: 62ch; }
-.console-settings :is(nav,form) { display: flex; flex-wrap: wrap; gap: 4px 14px; align-items: center; }
-.console-settings form { margin-top: 16px; }
-.console-settings a { display: inline-flex; align-items: center; color: var(--cs-accent); min-height: 44px; }
-.console-settings :is(button,input) {
-  border: 1px solid var(--cs-muted);
-  border-radius: 4px;
-  background: var(--cs-bg);
-  font: inherit;
-  color: inherit;
-  min-height: 44px;
-  min-width: 44px;
-  padding: 8px 12px;
-}
-.console-settings input { flex: 1 1 160px; }
-.console-settings button { cursor: pointer; text-align: left; }
-.console-settings .cs-wrap {
-  display: grid;
-  grid-template-columns: 280px minmax(0, 1fr);
-  border: 1px solid var(--cs-line);
-  border-radius: 6px;
-  background: var(--cs-panel);
-}
-.console-settings .cs-links {
-  grid-column: 1 / -1;
-  gap: 0 18px;
-  padding: 0 14px;
-  border-top: 1px solid var(--cs-line);
-}
-#console-settings .cs-links a {
+.console-settings, .console-settings * { box-sizing: border-box; }
+.console-settings * { min-width: 0; }
+.console-settings [hidden] { display: none; }
+.console-settings p { margin: 0; color: var(--muted); }
+.console-settings h1 { font: 600 24px/1.2 var(--sans); letter-spacing: -.02em; }
+.console-settings .cs-top { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 18px; }
+.console-settings .cs-title p { margin-top: 4px; }
+.console-settings .cs-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.console-settings input {
   min-height: 40px;
-  padding: 0;
-  font-size: 12.5px;
-  color: var(--cs-muted);
-  text-decoration: none;
+  padding: 8px 12px;
+  border: 1px solid var(--control-edge);
+  border-radius: var(--radius);
+  background: var(--panel);
+  color: var(--text);
+  font: inherit;
 }
-.console-settings .cs-nav { max-height: 65vh; overflow-y: auto; border-right: 1px solid var(--cs-line); }
-.console-settings .cs-nav button {
-  display: grid;
-  gap: 2px;
-  width: 100%;
-  min-height: 56px;
-  padding: 9px 14px;
-  background: transparent;
-  border: 0;
-  border-bottom: 1px solid var(--cs-line);
-  color: var(--cs-muted);
-  font-weight: 500;
+.console-settings .cs-find { width: 260px; }
+.console-settings input::placeholder { color: var(--muted); }
+
+.console-settings .cs-few, .console-settings .cs-rest { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+.console-settings .cs-column { display: grid; gap: 16px; }
+.console-settings .cs-rest { display: block; columns: 2; column-gap: 16px; margin-top: 16px; }
+.console-settings .cs-rest .cs-section { break-inside: avoid; margin-bottom: 16px; }
+.console-settings h2 { font: 500 12px/1.5 var(--sans); color: var(--muted); padding: 0 2px 6px; }
+.console-settings .cs-cells { border: 1px solid var(--line); border-radius: calc(var(--radius) * 1.5); background: var(--panel); }
+.console-settings .cs-cell { padding: 11px 14px 12px; }
+.console-settings .cs-cell + .cs-cell { border-top: 1px solid var(--line); }
+
+.console-settings button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; text-align: left; }
+.console-settings .cs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 26px; padding: 0; border-radius: var(--radius-sm); }
+.console-settings .cs-name { font-weight: 550; }
+.console-settings .cs-tail { font-size: 12px; color: var(--muted); opacity: 0; transition: opacity var(--motion-fast) var(--motion-ease); }
+.console-settings .cs-cell:is(:hover, :focus-within) .cs-tail, .console-settings [aria-expanded="true"] .cs-tail { opacity: 1; }
+.console-settings .cs-lead { margin-top: 7px; font-size: 13px; text-wrap: pretty; }
+.console-settings .cs-control { margin-top: 5px; }
+
+/* A row of choices: the lit field behind the chosen one glides. */
+.console-settings .cs-group + .cs-group { margin-top: 8px; }
+.console-settings .cs-group:has(.cs-glabel) { display: grid; grid-template-columns: 62px minmax(0, 1fr); align-items: start; gap: 4px; }
+.console-settings .cs-glabel { font-size: 12px; line-height: 38px; color: var(--muted); }
+.console-settings .cs-options { position: relative; display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: 100%; padding: 3px; border-radius: calc(var(--radius) + 3px); background: var(--bg); box-shadow: inset 0 0 0 1px var(--line); }
+.console-settings .cs-thumb { position: absolute; border-radius: var(--radius); background: color-mix(in oklab, var(--accent) 20%, var(--panel)); box-shadow: inset 0 0 0 1px var(--accent); transform-origin: 0 0; }
+.console-settings .cs-options button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 38px; min-height: 32px; padding: 4px 11px; border-radius: var(--radius); color: var(--muted); transition: color var(--motion-fast) var(--motion-ease), transform var(--motion-fast) var(--motion-ease); }
+#console-shell .console-settings .cs-options button[role="radio"] { background: none; }
+.console-settings .cs-options button[aria-checked="true"] { color: var(--text); }
+.console-settings .cs-options button:active { transform: scale(.97); }
+.console-settings .cs-options button:disabled { opacity: .45; cursor: not-allowed; }
+.console-settings .cs-options small { font: 11px/1.4 var(--sans); color: var(--accent); }
+.console-settings .cs-numbered { counter-reset: place; }
+.console-settings .cs-numbered button { counter-increment: place; }
+.console-settings .cs-numbered button::before { content: counter(place); font: 11px var(--mono); color: var(--muted); }
+
+/* The mark of an engine: a small field of points, denser when it thinks harder. */
+.console-settings .cs-mark {
+  --tone: var(--muted); --gap: 4px;
+  flex: none; width: 14px; height: 14px; border-radius: 50%;
+  background: radial-gradient(circle, var(--tone) 34%, transparent 42%) 0 0 / var(--gap) var(--gap);
 }
-.console-settings code, .console-settings small, .console-settings .cs-meta {
-  font: 12px/1.6 var(--cs-mono);
-  color: var(--cs-muted);
-}
-.console-settings .cs-nav code { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.console-settings .cs-nav .cs-reason {
-  font-size: 13px;
-  font-weight: 400;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-.console-settings .cs-nav [aria-pressed="true"] {
-  color: var(--cs-text);
-  background: var(--cs-raised);
-  box-shadow: inset 2px 0 var(--cs-accent);
-}
-.console-settings .cs-detail { padding: 20px 22px; }
-.console-settings .cs-options {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(min(230px, 100%), 1fr));
-  margin-top: 16px;
-  gap: 10px;
-}
-.console-settings .cs-options button { display: grid; align-content: start; gap: 9px; padding: 12px; border-radius: 6px; }
-.console-settings [aria-checked="true"] { border-color: var(--cs-accent); box-shadow: 0 0 0 1px var(--cs-accent); }
-.console-settings .cs-options span { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; font-weight: 500; }
-.console-settings .cs-options b { color: var(--cs-accent); margin-left: auto; }
-.console-settings .cs-options code { background: var(--cs-raised); padding: 9px 11px; border-radius: 4px; white-space: pre-wrap; }
-.console-settings .cs-options .cs-dots {
-  position: relative;
-  padding-right: 42px;
-}
-.console-settings .cs-dots::after {
-  content: "";
-  position: absolute;
-  inset: 6px 6px 6px auto;
-  width: 28px;
-  background-image: radial-gradient(var(--cs-muted) 1px, transparent 1px);
-  background-size: 7px 7px;
-}
-.console-settings .cs-preview { min-height: 1.5em; }
-.console-settings [role="status"] { color: var(--cs-text); }
-.console-settings :focus-visible { outline: 2px solid var(--cs-accent); outline-offset: 2px; }
-.console-settings .cs-nav button:focus-visible { outline-offset: -3px; }
+.console-settings .cs-mark[data-engine="claude"] { --tone: var(--warn); }
+.console-settings .cs-mark[data-engine="codex"] { --tone: var(--ok); }
+.console-settings .cs-mark[data-engine="agy"] { --tone: var(--accent); }
+.console-settings .cs-mark:is([data-level="high"], [data-level="xhigh"], [data-level="max"], [data-level="ultra"]) { --gap: 3px; }
+
+.console-settings .cs-switch { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 4px 0 0; border-radius: var(--radius); }
+.console-settings .cs-knob { position: relative; width: 38px; height: 22px; border-radius: 11px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--control-edge); }
+.console-settings .cs-knob::before { content: ""; position: absolute; inset: 0; border-radius: inherit; background: var(--accent); opacity: 0; transition: opacity var(--motion-base) var(--motion-ease); }
+.console-settings .cs-knob::after { content: ""; position: absolute; left: 4px; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--muted); transition: transform var(--motion-base) var(--motion-ease), background-color var(--motion-base) var(--motion-ease); }
+.console-settings [aria-checked="true"] > .cs-knob::before { opacity: 1; }
+.console-settings [aria-checked="true"] > .cs-knob::after { transform: translateX(16px); background: var(--bg); }
+
+.console-settings .cs-engine { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-height: 38px; font-size: 13px; }
+.console-settings .cs-engine b { font-weight: 500; font-size: 14px; color: var(--text); }
+.console-settings .cs-still { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-height: 32px; }
+.console-settings .cs-still b { font-weight: 500; color: var(--text); }
+.console-settings .cs-still code { padding: 5px 9px; border-radius: var(--radius); background: var(--bg); color: var(--text); font: 12.5px/1.5 var(--mono); }
+.console-settings .cs-reason { font-size: 13px; }
+.console-settings .cs-quiet { min-height: 32px; padding: 4px 8px; border-radius: var(--radius); color: var(--accent); }
+
+.console-settings .cs-said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 6px; margin-top: 6px; font-size: 13px; }
+.console-settings .cs-ok > span::before { content: "✓ "; color: var(--ok); }
+.console-settings .cs-bad { color: var(--bad); }
+.console-settings .cs-warn { color: var(--warn); }
+.console-settings [data-busy="true"] .cs-thumb { animation: cs-wait 900ms ease-in-out infinite alternate; }
+@keyframes cs-wait { to { opacity: .45; } }
+
+.console-settings .cs-detail { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 13px; }
+.console-settings .cs-detail > p { margin-bottom: 8px; max-width: 62ch; }
+.console-settings .cs-detail form { display: flex; gap: 8px; margin-bottom: 10px; }
+.console-settings .cs-detail form input { flex: 1; font: 13px var(--mono); background: var(--bg); }
+.console-settings .cs-detail form button { min-height: 40px; padding: 8px 16px; border-radius: var(--radius); background: var(--accent); color: var(--bg); font-weight: 600; }
+.console-settings .cs-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 3px 16px; margin: 0 0 6px; }
+.console-settings .cs-facts dt { color: var(--muted); }
+.console-settings .cs-facts dd { margin: 0; }
+.console-settings .cs-detail .cs-quiet { margin-left: -8px; }
+
+.console-settings .cs-more { display: flex; align-items: center; gap: 8px; margin: 16px auto 0; min-height: 40px; padding: 8px 18px; border-radius: var(--radius); background: var(--panel); box-shadow: inset 0 0 0 1px var(--control-edge); }
+.console-settings .cs-more small { font: 12px var(--mono); color: var(--muted); }
+.console-settings .cs-none { padding: 28px 0; text-align: center; }
+.console-settings .cs-links { display: flex; flex-wrap: wrap; justify-content: center; gap: 0 18px; margin-top: 12px; }
+#console-shell #console-settings .cs-links a { min-height: 40px; padding: 0 4px; font-size: 13px; color: var(--muted); text-decoration: none; }
+.console-settings :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 @media (hover: hover) {
-  .console-settings button:hover { color: var(--cs-text); border-color: var(--cs-text); }
-  #console-settings .cs-links a:hover { color: var(--cs-text); text-decoration: underline; }
+  .console-settings .cs-options button:not(:disabled):hover { color: var(--text); }
+  .console-settings .cs-quiet:hover { background: color-mix(in oklab, var(--accent) 12%, transparent); }
+  .console-settings .cs-more:hover { background: color-mix(in oklab, var(--text) 6%, var(--panel)); }
+  #console-shell #console-settings .cs-links a:hover { color: var(--text); }
 }
-@media (max-width: 760px) {
+@media (hover: none) { .console-settings .cs-tail { opacity: 1; } }
+@media (max-width: 900px) {
+  .console-settings .cs-few { grid-template-columns: minmax(0, 1fr); }
+  .console-settings .cs-rest { columns: 1; }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .console-settings .cs-options button { min-height: 44px; min-width: 44px; }
+  .console-settings :is(.cs-head, .cs-switch, .cs-quiet, .cs-more, input) { min-height: 44px; }
+  .console-settings .cs-detail form button { min-height: 44px; }
+}
+@media (max-width: 640px) {
   .console-settings { padding: 16px 12px; }
-  .console-settings .cs-wrap, .console-settings .cs-options { grid-template-columns: minmax(0, 1fr); }
-  .console-settings .cs-nav {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    grid-auto-rows: max-content;
-    max-height: 30vh;
-    border-right: 0;
-    border-bottom: 1px solid var(--cs-line);
-  }
-  .console-settings .cs-detail { padding: 16px 14px; }
-  .console-settings .cs-links { gap: 0 8px; justify-content: space-between; }
-  #console-settings .cs-links a { min-height: 44px; }
+  .console-settings .cs-find { width: 100%; }
+  .console-settings .cs-group:has(.cs-glabel) { grid-template-columns: minmax(0, 1fr); }
+  .console-settings .cs-glabel { line-height: 1.6; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .console-settings [data-busy="true"] .cs-thumb { animation: none; }
+  .console-settings .cs-options button:active { transform: none; }
 }

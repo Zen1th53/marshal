@@ -75,6 +75,14 @@
     stopped = "";
     // Which step begins the talk again from an empty conversation.
     if (!(frame.thread?.turns || []).length) prompts.clear();
+    openView();
+  }
+  // TEMP WEBUI-W4B: a scene that names a view opens the page on it.
+  let viewOpen = false;
+  function openView() {
+    if (!scene.view && !viewOpen) return;
+    viewOpen = !!scene.view;
+    location.hash = "#console/" + (scene.view || "chat");
   }
   // show puts the last step of a scene on the screen, at once.
   function show(id, at = Infinity) {
@@ -141,6 +149,26 @@
     } else document.getElementById("console-retry-now")?.click();
   }
 
+  // TEMP WEBUI-W4B: a scene of the Settings view keeps what is chosen in it.
+  // A model and its effort are one choice there and two rows of the frame.
+  function settingSet(key, value) {
+    if (scene.view !== "settings") return false;
+    const rows = frame.settings.rows, pair = /^(.*)-choice$/.exec(key);
+    const put = (name, v) => {
+      const row = rows.find(r => r.key === name);
+      if (row) Object.assign(row, {value: v, effective: v || row.effective, next: v || row.next, source: "project"});
+    };
+    if (key === "setting-pin") {
+      const row = rows.find(r => r.key === value.replace(/-choice$/, "-model"));
+      if (row) row.source += value.endsWith("-choice") ? " · model: pinned: you set this value · effort: pinned: you set this value" : " · pinned: you set this value";
+    } else if (pair) value.split(" ").forEach((v, i) => put(pair[1] + (i ? "-effort" : "-model"), v));
+    else put(key, value);
+    frame.settings.revision++;
+    for (const c of frame.settingsActions.capabilities) if (c.op === "settings/set") c.revision = frame.settings.revision;
+    setTimeout(send, 90);
+    return true;
+  }
+
   function act(body) {
     if (body.preview) return soon({status: "preview", confirmation: "synthetic-confirmation"}, 200, 20);
     if (body.action === "say") { said(body.text); return soon({status: "sent", text: "Sent to the Marshal."}); }
@@ -153,6 +181,10 @@
     if (key === "console-display") {
       display = {preference: JSON.parse(value).preference, revision: (display?.revision || 0) + 1};
       send();
+    } else if (body.op === "settings/set" && settingSet(key, value)) { // TEMP WEBUI-W4B
+      const receipt = {requestId: body.requestId, status: "applied", result: key === "setting-pin" ? "Pinned. Marshal will not change this setting." : "Saved.", revision: frame.settings.revision, effects: [key]};
+      receipts.set(body.requestId, receipt);
+      return soon(receipt, 200, 320);
     } else follow(body.op === "settings/set" ? "set:" + key + "/" + value : "work:" + body.op);
     const receipt = {requestId: body.requestId, status: "applied", result: "Done.", effects: []};
     receipts.set(body.requestId, receipt);
