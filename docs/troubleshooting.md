@@ -119,11 +119,14 @@ already finished, Marshal names its task and shows its last reply, marked as not
 checked. When you resume an Auto run, Marshal uses that saved result instead of
 building the task again. Recovery keeps the
 uncommitted work of interrupted builds in their checkouts and pins committed
-work. In Manual, the Board's Activity line for an interrupted build names the
-checkout (`interrupted work kept at …`); in Auto the Board does not list the
-path. The interrupted task is queued to
-build again. An Auto run then continues by itself; in Manual, confirm the next
-build when the Board offers it.
+work. In Manual, the waiting card and the Board's Activity name the folder
+(`its files are kept in …`); in Auto the Board does not list the path. The
+interrupted task is queued to build again, and nothing starts by itself: in
+Manual, confirm the build when Marshal offers it; in Auto, type `/continue` or
+press `y` on the Board and confirm with `Enter`.
+
+A question of the Marshal that was open stays open. Answer it as usual: Marshal
+opens the conversation again if it has to and delivers your answer once.
 
 A major plan amendment redoes a merged or cancelled task only when it changes
 that task's definition and assigns a newer artifact revision. The task then
