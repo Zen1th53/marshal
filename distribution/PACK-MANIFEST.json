@@ -19721,8 +19721,8 @@
     },
     {
       "path": "internal/tui/console_core_notice_test.go",
-      "sha256": "3de09a3488c1c30ce8f3a9fcdef7d2f53ce67336220668863e39cd86b090a0fe",
-      "bytes": 3724
+      "sha256": "d4bd92cac22618ec3714120e4be9c55013fa8c38021d3215b30e949000e849d2",
+      "bytes": 3742
     },
     {
       "path": "internal/tui/console_decision_identity_test.go",
@@ -21306,13 +21306,13 @@
     },
     {
       "path": "internal/tui/marshal_says.go",
-      "sha256": "7d4b2fb200afea9db5cddc0e1a2ea929eb252d350a5497120b696c0f758cfcfd",
-      "bytes": 4214
+      "sha256": "805ac5b1ffe0aacf8986874442ab8ef3d0d88e2cb183653c125e930f8fa30c9c",
+      "bytes": 5238
     },
     {
       "path": "internal/tui/marshal_says_test.go",
-      "sha256": "16e07102a2dbecf5728a0ad6afd7aedf9a29c46e63e2dd2aa025466618af90ba",
-      "bytes": 3577
+      "sha256": "ef7c2261e307f76150ea2dbcfa6c7b250a18cc55bf438ac1f7e3e31f7aa99394",
+      "bytes": 5049
     },
     {
       "path": "internal/tui/marshal_splash.go",
@@ -21531,8 +21531,8 @@
     },
     {
       "path": "internal/tui/native_chat.go",
-      "sha256": "ad0cd1d93226803c5920042109015dc4f1687d797c2aa227d6530b9b1f5ca6f2",
-      "bytes": 54537
+      "sha256": "2ff2913d359d4c53c05ea9a18838edb40d630332e88bac41f5b78f3c11b16e69",
+      "bytes": 54422
     },
     {
       "path": "internal/tui/native_chat_default_test.go",
@@ -22343,6 +22343,11 @@
       "path": "internal/tui/query_reads.go",
       "sha256": "eecb57a92f0a0705c92d8ab7eb0db5840d2fc687dadc0eabe3f6f473e9245d7e",
       "bytes": 5923
+    },
+    {
+      "path": "internal/tui/question_after_shown_again_test.go",
+      "sha256": "42bacd9f38db82c3eaeccdc77b87a1ebcb92fbb01994d0250df0c746d11f974b",
+      "bytes": 3350
     },
     {
       "path": "internal/tui/quit_ask.go",
