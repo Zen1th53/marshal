@@ -3236,7 +3236,7 @@ features:
         anchor: 'if (f.top.finalization) return "run";'
         kind: view
     tui:
-      - routeOrCommand: Enter or y to deliver, n for Not now
+      - routeOrCommand: Enter, or y then Enter after a moment, to deliver, n for Not now
         anchor: 'c.Title = "Deliver to "'
         kind: control
       - routeOrCommand: Home decision card

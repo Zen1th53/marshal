@@ -53,7 +53,7 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 				w.reofferOwnerCard()
 				return true
 			}
-			w.settleKey(event, func() { w.answerFromYouKey(event, painted) })
+			w.settleKey(event, func() { w.answerCardKey(event, painted) })
 		}
 		return true
 	}
@@ -94,6 +94,24 @@ func (w *Workspace) handleV2DecisionKey(event KeyEvent, d v2Decision) bool {
 		}
 	}
 	return false
+}
+
+// answerCardKey answers the painted card. y on the delivery card asks first, as
+// for a merge: what reaches the branch needs the Enter too.
+func (w *Workspace) answerCardKey(event KeyEvent, revision string) {
+	if isRune(event, 'y') {
+		d, ok := w.v2HomeDecisionNow(time.Now())
+		if w.boardUI.decisionFocus == focusDecision {
+			d, ok = w.focusedDecisionNow(time.Now())
+		}
+		if ok && d.kind == decisionDelivery && !d.deliveryDeferred && w.decisionRevision(d) == revision {
+			w.askKeyStep(event, lowerFirst(d.card.Title), func() {
+				w.answerFromYouKey(KeyEvent{Type: KeyEnter}, revision)
+			})
+			return
+		}
+	}
+	w.answerFromYouKey(event, revision)
 }
 
 func (w *Workspace) answerFromYouKey(event KeyEvent, revision string) {

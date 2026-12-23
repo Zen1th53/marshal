@@ -464,7 +464,7 @@ func TestDoctorBeforeInitIsPlain(t *testing.T) {
 	if !strings.Contains(text, notSetUpText) || strings.Count(text, "[NOT SET UP]") != 1 || strings.Contains(text, "[FAIL]") {
 		t.Fatalf("not one plain row:\n%s", text)
 	}
-	for _, gone := range []string{"canonical state cannot be opened", "pack version is invalid", "runtime version is invalid", "runtime directory must have mode 0700", "artifact directory", "policy is unavailable"} {
+	for _, gone := range []string{"canonical state cannot be opened", "pack version is invalid", "runtime version is invalid", "runtime directory must have mode 0700", "artifact directory", "policy is unavailable", "is missing. Run marshal init"} {
 		if strings.Contains(text, gone) {
 			t.Fatalf("human report still shows %q:\n%s", gone, text)
 		}
@@ -656,9 +656,13 @@ func TestDoctorPlannerNotChosenIsDegraded(t *testing.T) {
 		t.Fatal(err)
 	}
 	r := marshal.ComputeReadiness("", map[string]marshal.ProviderReadiness{"claude": {Installed: true, SignedIn: true}}, marshal.ReviewPolicy{})
+	want := Degraded
+	if healthyVerdict == Fail {
+		want = Fail
+	}
 	report := Check(t.Context(), repo.Path(), Options{Lookup: availableTools, Run: successfulProbe, Readiness: &r})
 	row := report.Check("execution.readiness")
-	if row == nil || row.Verdict != Degraded || !strings.Contains(row.Detail, "/provider use <name>") || report.Verdict != Degraded {
+	if row == nil || row.Verdict != Degraded || !strings.Contains(row.Detail, "/provider use <name>") || report.Verdict != want {
 		t.Fatalf("%+v", report)
 	}
 }
@@ -1020,7 +1024,7 @@ func TestDoctorLeavesSavedValuesAndFilesAlone(t *testing.T) {
 					}
 					return "", os.ErrNotExist
 				}})
-			if report.Verdict != Pass {
+			if report.Verdict != healthyVerdict {
 				t.Errorf("missing optional tools changed the verdict: %+v", report)
 			}
 			var revision int

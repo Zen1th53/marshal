@@ -306,9 +306,10 @@ func TestSkippedExitKeepsManualAction(t *testing.T) {
 			c.advance(at)
 			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyRune, Rune: 'y', At: at})
 			c.advance(at.Add(2 * time.Second))
-			if step == "review" {
-				w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter, At: c.now})
+			if got := log.String(); got != "" {
+				t.Errorf("y alone dispatched %q", got)
 			}
+			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyEnter, At: c.now})
 			if got := log.String(); !strings.Contains(got, "command /marshal "+step+" order-1") {
 				t.Errorf("y dispatched %q", got)
 			}
