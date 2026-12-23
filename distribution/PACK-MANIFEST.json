@@ -3491,8 +3491,8 @@
     },
     {
       "path": "internal/app/host_session_history.go",
-      "sha256": "d39ec1a9658fd5c0bff6f160e11fcde6b81111995c80fbea936c87b66f3cad49",
-      "bytes": 22978
+      "sha256": "3b90d9b968f5a64a46451e1b65cfabe7662f8a02babb51e9bf2eb7f8b3213081",
+      "bytes": 23095
     },
     {
       "path": "internal/app/host_session_history_test.go",
@@ -3666,13 +3666,13 @@
     },
     {
       "path": "internal/app/host_take_over.go",
-      "sha256": "d9f0bf847355c4471eab9f480f353393b8b372da04a52bff552fe77f2c075b48",
-      "bytes": 4917
+      "sha256": "a4683d55f9e0dbd10ff24134c605c7df48ad20592c7588e531490de605af70ee",
+      "bytes": 5474
     },
     {
       "path": "internal/app/host_take_over_extreme_test.go",
-      "sha256": "e4f456eca553812c2c6f29b977d6ea918d38ae546c4107480052ddbc4cf45ce2",
-      "bytes": 3169
+      "sha256": "dd65fef98cf02e1e9054122b88427b820d086c4069a81409e397e0f075a8b452",
+      "bytes": 4442
     },
     {
       "path": "internal/app/host_take_over_test.go",
@@ -5971,8 +5971,8 @@
     },
     {
       "path": "internal/app/owner_folder.go",
-      "sha256": "4692365d3aa39165ea2edca72ad5af90e571ee602bffdafc2c100bd944a51670",
-      "bytes": 9223
+      "sha256": "a6c9d2b0889f6365da49a0b8ca523725291a564c17ba787c677c0928b3a42ff2",
+      "bytes": 9527
     },
     {
       "path": "internal/app/owner_folder_test.go",
@@ -5981,8 +5981,8 @@
     },
     {
       "path": "internal/app/owner_work.go",
-      "sha256": "c57505fd825920402c023125c7770c965d7d32ba259d0994e82d59f4c028e39b",
-      "bytes": 8810
+      "sha256": "2c9aa8009e0bb738a8b890949357c9d2017187ea4e0146becca15bb3d7fac2a9",
+      "bytes": 9867
     },
     {
       "path": "internal/app/owner_work_build_extreme_test.go",
