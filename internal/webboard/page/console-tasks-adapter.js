@@ -97,6 +97,7 @@ export function mountConsoleTasks(root, view, controller = {}) {
   const pane = createConsoleTasks(root, view, {
     figures: e => looks?.figures(e),
     press: live(controller.press),
+    steps: live(controller.steps),
     renderDiff: typeof controller.renderDiff === "function" ? live(renderDiff) : undefined
   });
   // key: what the last read was for; reply: its answer once settled;

@@ -556,7 +556,8 @@
       if (route.view !== "chat" || consoleArchitecture) viewAsked = {name: route.view, focus: focus, fromLink: !focus, detail: route.detail};
       consoleViewBack = undefined;
       // The address is the Console's again, so that the same button works twice.
-      try { history.replaceState({consoleView: route.view, asked: true}, "", "#console"); } catch (e) { /* the address stays */ }
+      // That of one task or one part stays: it can be kept and shared.
+      try { history.replaceState({consoleView: route.view, asked: true}, "", route.detail ? location.hash : "#console"); } catch (e) { /* the address stays */ }
     }
     if (!inConsole) {
       // Retire a pending preview before its source disposes the trigger.
@@ -1256,6 +1257,11 @@
           var body = newSettingRequest(cap, value);
           return previewSetting(body, trigger, null, notify);
         },
+        // One press saves. The answer resolves with the receipt.
+        save: function (cap, value) {
+          var body = newSettingRequest(cap, value);
+          return {id: body.requestId, done: sendCommandNow(body, {})};
+        },
         cancel: function () {
           if (commandPreview && commandPreview.notify) closeCommandPreview();
         },
@@ -1852,7 +1858,7 @@
   // returns to the view before it. The address stays the Console's.
   function rememberConsoleView(current) {
     if (current === consoleViewNow()) return;
-    try { history.pushState(viewHere ? {consoleView: current, asked: true} : {consoleView: current}, ""); } catch (e) { /* Back then leaves the Console. */ }
+    try { history.pushState(viewHere ? {consoleView: current, asked: true} : {consoleView: current}, "", "#console"); } catch (e) { /* Back then leaves the Console. */ }
   }
   var consoleViewBack, consoleAskedBack;
   function returnConsoleView() {
@@ -2160,7 +2166,6 @@
       body.confirmation = preview.confirmation;
       rememberSetting(body);
       sessionStorage.setItem(settingSubmitted, body.requestId);
-      // TEMP WEBFIX-W4B: the receipt goes back to the view, which may show the answer in its place.
       return settingPost(body).then(receipt => Promise.resolve(showSettingReceipt(body, receipt)).then(() => receipt), function (e) {
         return e.code === "not_started" ? settingNotStarted(body, e.message) : recoverSetting(e.message);
       });
@@ -6951,7 +6956,7 @@
       return settingPost(body);
     }).then(function (receipt) {
       if (receipt.status === "applied" && applied) applied(receipt);
-      return showSettingReceipt(body, receipt);
+      return Promise.resolve(showSettingReceipt(body, receipt)).then(() => receipt);
     }).catch(function (e) {
       if (submitted && e.code !== "not_started") return recoverSetting(e.message);
       if (submitted) forgetSetting();
@@ -7793,6 +7798,13 @@
       if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && consoleRuns?.escape()) {
         event.preventDefault();
       }
+    });
+    // A link to what the address names already opens it once more.
+    document.addEventListener("click", function (event) {
+      var link = event.target.closest?.("a[href^='#console/']");
+      if (!link || event.defaultPrevented || event.button || event.metaKey || event.ctrlKey || link.getAttribute("href") !== location.hash) return;
+      event.preventDefault();
+      applyRoute(true);
     });
     // Ctrl K opens Functions from every section. The message box has it itself.
     document.addEventListener("keydown", function (event) {
