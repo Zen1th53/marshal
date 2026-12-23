@@ -5961,8 +5961,8 @@
     },
     {
       "path": "internal/app/project_context_execution_extreme_test.go",
-      "sha256": "e12162dd372a13e0958d56b2189a6615d30dd0d776a8192f83cbd1534c1fbade",
-      "bytes": 9835
+      "sha256": "456b033692573503bb9ebd46cd7e731b111f451215c24d2a2a87bbb166561d0b",
+      "bytes": 9823
     },
     {
       "path": "internal/app/project_context_integration_source_default.go",
@@ -20411,8 +20411,8 @@
     },
     {
       "path": "internal/tui/held_key_test.go",
-      "sha256": "e649f43d87c00ba3d0b4ea2e00c105467c22dc44f4e7671ea992a1047e25d1e2",
-      "bytes": 3601
+      "sha256": "48da6b7c7bc3865d4e2d729730d7c322a4a112bcaab4ccf18278dd0be295f679",
+      "bytes": 3654
     },
     {
       "path": "internal/tui/host_approval_decisions.go",
