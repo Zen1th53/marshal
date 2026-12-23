@@ -310,10 +310,10 @@ async function check() {
   assert.equal(input.value, "draft");
 
   const css = read("functions.css");
-  for (const pair of ["#14171c,#dfe5ec", "#09608f,#41b8ee", "#586070,#9ba0aa", "#fff,#181a1e"]) {
-    assert.ok(css.includes("light-dark(" + pair + ")"));
+  for (const token of ["text", "accent", "muted", "panel-2"]) {
+    assert.ok(css.includes("var(--" + token + ")"), token);
   }
-  for (const rule of ["border-radius:6px", "border-radius:4px", ":focus-visible", "min-height:44px",
+  for (const rule of ["var(--radius-lg)", "var(--radius-md)", ":focus-visible", "min-height:44px",
     "calc(100vw - 24px)", "max-width:640px", "overflow-wrap:anywhere", "var(--mono)", "var(--sans)"]) {
     assert.ok(css.includes(rule), rule);
   }

@@ -584,9 +584,8 @@ async function longDiff() {
 
 function styles() {
   const css = read("console-attention.css");
-  for (const value of ["#111318", "#41b8ee", "#ffffff", "#09608f", '[data-theme="light"]',
-    "border-radius: 6px", "border-radius: 4px", "focus-visible", "max-width: 640px",
-    "min-width: 44px", "min-height: 44px", "overflow-wrap: anywhere", "ui-monospace", "-apple-system"]) {
+  for (const value of ["var(--panel)", "var(--accent)", "var(--radius-lg)", "var(--radius-md)", "focus-visible", "max-width: 640px",
+    "min-width: 44px", "min-height: 44px", "overflow-wrap: anywhere", "var(--mono)", "var(--sans)"]) {
     assert.ok(css.includes(value), value);
   }
   assert.doesNotMatch(css, /@import|@font-face|url\(/i);

@@ -29,6 +29,7 @@
   const prompts = new Map();    // the recorded words of a message: the typed ones
   const gone = new Set();       // waiting messages that were removed
   let stopped = "";             // the turn that was stopped here
+  let began = {};               // the turn that runs, and the start its clock shows
   const receipts = new Map();
   const streams = new Set();
   const moment = /"(\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z)"/g;
@@ -55,7 +56,11 @@
     if (display && f.settingsActions?.console) Object.assign(f.settingsActions.console, display);
     // The recorded clock is moved to this device's.
     const off = Date.now() - Date.parse(scene.base) - scene.steps[step].at;
-    return JSON.stringify(f).replace(moment, (_, at) => '"' + new Date(Date.parse(at) + off).toISOString() + '"');
+    const here = at => new Date(Date.parse(at) + off).toISOString();
+    // One turn goes through several scenes: its clock keeps the start it had.
+    const start = last?.state === "running" && last.startedAt;
+    if (start && began.turn !== last.id) began = {turn: last.id, at: here(start)};
+    return JSON.stringify(f).replace(moment, (_, at) => '"' + (at === start ? began.at : here(at)) + '"');
   }
   function send() {
     const event = new TextEncoder().encode("event: board\ndata: " + shown() + "\n\n");
@@ -80,6 +85,7 @@
   function show(id, at = Infinity) {
     open(scenes.get(id));
     jump++;
+    began = {};
     gone.clear();
     start(id);
     advance(Math.min(at, scene.steps.length - 1));
@@ -283,7 +289,7 @@
       const text = scene.outputs?.[at.searchParams.get("block")];
       return text === undefined ? refused("Nothing was kept.") : soon({text, cut: false}, 200, 120);
     }
-    case "/api/details": return scene.details ? soon(scene.details) : refused("No run is open.");
+    case "/api/details": return scene.details ? soon({...scene.details, scope: at.searchParams.get("run") || scene.details.scope}) : refused("No run is open.");
     case "/api/details/page": {
       const text = Object.values(scene.diffs || {})[0];
       return text ? soon({text}) : refused("Nothing was kept.");

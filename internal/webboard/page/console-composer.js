@@ -43,12 +43,12 @@ function createConsoleComposer() {
   context.setAttribute("aria-label", "Context used");
   context.setAttribute("aria-valuemin", "0");
   context.setAttribute("aria-valuemax", "100");
-  row.append(input, functions, submit, context);
   const unfold = button("Show pasted text", () => { fill(text()); input.focus(); });
   unfold.className = "cp-pick";
   unfold.hidden = true;
   tools.append(unfold);
-  element.append(queue, row, feedback, reason, tools);
+  row.append(input, functions, submit, context, tools);
+  element.append(queue, row, feedback, reason);
 
   // Folded pastes. The terminal folds at the same size.
   const foldLines = 4, foldLength = 800;
@@ -195,6 +195,7 @@ function createConsoleComposer() {
     submit.disabled = busy || (!stop && !input.value.trim());
     drafts?.update(!!state.send);
     submit.textContent = stop ? "■" : "↑";
+    submit.setAttribute("data-does", stop ? "stop" : "send");
     submit.setAttribute("aria-label", stop ? "Stop reply" : "Send");
     submit.setAttribute("aria-keyshortcuts", stop ? "Escape" : "Enter");
     functions.disabled = busy;
@@ -270,7 +271,9 @@ function createConsoleComposer() {
       const gauge = state.empty && Number.isSafeInteger(size) && size > 0;
       context.setAttribute("data-window", gauge ? (size % 1000 ? String(size) : size / 1000 + "K") : "");
       context.setAttribute("data-used", pct + "%");
-      context.style.width = gauge ? "" : pct + "%";
+      context.setAttribute("data-tone", pct >= 85 ? "full" : pct >= 60 ? "warn" : "");
+      context.style.cssText = "--used:" + pct + "%";
+      context.title = pct + "% of this conversation's room is used";
       context.setAttribute("aria-valuenow", String(pct));
       context.setAttribute("aria-valuetext", pct + "% used" + (gauge ? " of " + size + " tokens" : ""));
     }

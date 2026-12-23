@@ -304,11 +304,6 @@ test("a row's action names its own task and request", async () => {
   p.button("Merge order-2").click();
   await settle();
   assert.deepEqual([p.posts[0].op, p.posts[0].attemptId, p.posts[0].token, p.posts[0].preview], ["manual/merge", "attempt-order-2", "merge-order-2", true]);
-  // The question stays with its row until it is answered.
-  p.move("Next");
-  assert.match(p.card().textContent, /order-2/);
-  p.button("Cancel").click();
-  await settle();
   p.move("Next");
   await p.ready();
   p.button("Inspect request").click();
@@ -400,13 +395,11 @@ test("nothing to wait for is no card, and an accepted task offers its merge", as
   assert.equal(p.slot.all("button").filter(b => /^Merge/.test(b.textContent)).length, 1);
   p.button("Merge order-1").click();
   await settle();
-  assert.equal(p.posts.length, 1);
-  assert.equal(p.posts[0].preview, true, "merged without a confirmation");
-  assert.deepEqual([p.posts[0].op, p.posts[0].runId, p.posts[0].attemptId, p.posts[0].token], ["manual/merge", "R1", "own", "merge-token"]);
-  assert.match(p.slot.textContent, /Integrate task order-1\?/);
-  p.button("Confirm").click();
-  await settle();
+  // The button says it all: one press is previewed and carried out.
   assert.equal(p.posts.length, 2);
+  assert.equal(p.posts[0].preview, true, "merged without a preview");
+  assert.deepEqual([p.posts[0].op, p.posts[0].runId, p.posts[0].attemptId, p.posts[0].token], ["manual/merge", "R1", "own", "merge-token"]);
+  assert.ok(!p.button("Confirm"));
   assert.ok(!p.posts[1].preview && p.posts[1].confirmation);
 
   // For a moment after the merge the frame names the owner and says nothing.

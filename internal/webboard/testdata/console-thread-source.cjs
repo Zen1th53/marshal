@@ -15,7 +15,7 @@ vm.runInContext(dom.slice(dom.indexOf("let selected;"), dom.indexOf("const scrip
   "\nObject.assign(globalThis, {view: createConsoleThread()});", context);
 const {element, update} = context.view;
 const [notice, viewport] = element.children;
-const rows = () => viewport.firstChild.children;
+const rows = () => viewport.firstChild.firstChild.children;
 // The same fallback the conversation mount uses for a frame without a thread.
 const show = frame => update(frame.thread || {available: false});
 

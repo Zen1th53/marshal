@@ -29,7 +29,7 @@ function conversation({clipboard} = {}) {
     await settle();
     page.bar = view.element.children.find(el => el.className === "ct-find");
     page.viewport = view.element.children.find(el => el.className === "ct-viewport");
-    page.list = page.viewport.firstChild;
+    page.list = page.viewport.firstChild.firstChild;
     page.query = page.bar.firstChild;
     page.count = page.bar.children.find(el => el.className === "ct-count");
   };
@@ -70,16 +70,16 @@ test("the figures under a reply are only what is known", () => {
 test("a running reply counts from its recorded start, also after a reconnect", async () => {
   const p = conversation(), running = turn("1", "go", [text("a", "hel", "streaming")], {state: "running", startedAt: "2026-01-01T10:00:00Z"});
   await p.show([running]);
-  assert.match(p.list.textContent, /Elapsed 02:00/);
+  assert.match(p.list.textContent, /Working 02:00/);
   p.view.lost();
-  assert.doesNotMatch(p.list.textContent, /Elapsed/);
+  assert.doesNotMatch(p.list.textContent, /Working/);
   assert.equal(p.timers.size, 0, "a clock runs without a connection");
   p.now += 60000;
   await p.show([running]);
-  assert.match(p.list.textContent, /Elapsed 03:00/);
+  assert.match(p.list.textContent, /Working 03:00/);
   p.now += 1000;
   for (const fn of [...p.timers.values()]) fn();
-  assert.match(p.list.textContent, /Elapsed 03:01/);
+  assert.match(p.list.textContent, /Working 03:01/);
   p.view.dispose();
   assert.equal(p.timers.size, 0);
 });
@@ -93,17 +93,17 @@ test("a device with a clock of its own shows the host's running times", async ()
     const startedAt = new Date(host - 5000).toISOString();
     await p.show([turn("1", "go", [text("a", "hel", "streaming"),
       {id: "t", kind: "tool_use", text: "make check", state: "running", at: startedAt}], {state: "running", startedAt})]);
-    assert.match(p.list.textContent, /Elapsed 00:05/);
+    assert.match(p.list.textContent, /Working 00:05/);
     assert.match(p.list.textContent, /running · 5 s/);
     p.now += 60000;
     for (const fn of [...p.timers.values()]) fn();
-    assert.match(p.list.textContent, /Elapsed 01:05/);
+    assert.match(p.list.textContent, /Working 01:05/);
     assert.match(p.list.textContent, /running · 1m 05s/);
     // What this page sent is timed by the page alone.
     p.view.sent("next");
     p.now += 7000;
     await p.show([turn("1", "go", []), turn("2", "next", [], {state: "running"})]);
-    assert.match(p.list.textContent, /Elapsed 00:07/);
+    assert.match(p.list.textContent, /Working 00:07/);
     p.view.dispose();
   }
 });
