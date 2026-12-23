@@ -1714,16 +1714,15 @@
     if (!$("offline").hidden) {
       if (consoleArchitecture) {
         architectureOffline = true;
-        if (taskView) showConsoleView("chat");
         if (healthView) {
           closeHealthPreview();
           $("console-health").querySelectorAll("button").forEach(button => { button.hidden = true; });
         }
         if (architectureOpen) closeCommandPreview();
-        map.hidden = nav.hidden = true;
-        // Settings stays as well: it holds a draft and the outcome of a change.
-        $("console-chat").hidden = logsOpen || !!healthView || settingsOpen || !!sectionOpen;
-        updateConsoleViews(f, logsOpen ? "logs" : settingsOpen ? "settings" : healthView || sectionOpen || "chat");
+        nav.hidden = true;
+        // What is open stays to be read. It is asked for again afterwards.
+        $("console-chat").hidden = architectureOpen || logsOpen || !!taskView || !!healthView || settingsOpen || !!sectionOpen;
+        updateConsoleViews(f, consoleViewNow());
       }
       return;
     }
@@ -1796,7 +1795,7 @@
     nav.hidden = false;
     if (architectureOffline) {
       architectureOffline = false;
-      $("console-chat").hidden = architectureOpen || logsOpen || !!healthView || settingsOpen || !!sectionOpen;
+      $("console-chat").hidden = architectureOpen || logsOpen || !!taskView || !!healthView || settingsOpen || !!sectionOpen;
       if (healthView) $("console-health").querySelectorAll("button").forEach(button => { button.hidden = false; });
       // Mark the hidden map stale before reopening so reconnect reads once.
       consoleArchitecture.reload();
@@ -1874,7 +1873,8 @@
         }
       });
     }
-    consoleTasks.update(f);
+    // Without a connection the tasks stay to be read, and offer nothing.
+    consoleTasks.update(architectureOffline ? Object.assign({}, f, {act: null}) : f);
     // A review-provider setting can outlive the task that offered it.
     if (commandPreview?.anchor === slot &&
         (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
@@ -2433,7 +2433,7 @@
     "done-checked": "Done and checked.", "done-unchecked": "Done, not checked."};
   function consoleLead(f) {
     if (!f) return "Marshal Console";
-    if (!$("offline").hidden) return "Showing the last known state.";
+    if (!$("offline").hidden) return token || !lastOK ? "Showing the last known state." : "This link has expired.";
     var c = f.console || {}, state = String(f.top.state || "");
     var current = attentionModule?.attentionLead?.(f);
     if (current) return current;
@@ -2531,8 +2531,10 @@
     if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
     setText("console-project", project);
-    setText("console-offline", offline.textContent);
+    setText("console-offline", offline.hidden ? "" : lostWords());
     show("console-offline", !offline.hidden);
+    var shell = $("console-shell");
+    if (!token && !offline.hidden) shell.dataset.expired = ""; else delete shell.dataset.expired;
   }
 
   function renderTop(f) {
@@ -7145,15 +7147,21 @@
   }
 
   var retryAt = 0, offlineMessage = "";
+  function retrySeconds() { return Math.max(1, Math.ceil((retryAt - performance.now()) / 1000)); }
   function paintRetry() {
     var waiting = !!token && retryTimer !== null;
-    var seconds = Math.max(1, Math.ceil((retryAt - performance.now()) / 1000));
-    var text = offlineMessage + (waiting ? " Retrying in " + seconds + "s." : " Reconnecting…");
-    for (var prefix of ["", "console-"]) {
-      $(prefix + "retry-now").hidden = !waiting;
-      var banner = $(prefix + "offline");
-      if (banner.textContent !== text) banner.textContent = text;
-    }
+    var text = offlineMessage + (waiting ? " Retrying in " + retrySeconds() + "s." : " Reconnecting…");
+    $("retry-now").hidden = $("console-retry-now").hidden = !waiting;
+    if ($("offline").textContent !== text) $("offline").textContent = text;
+    var words = lostWords();
+    if ($("console-offline").textContent !== words) $("console-offline").textContent = words;
+  }
+  // The Console says a lost connection in one line and tries again by itself.
+  // Only when that cannot help does it say what to do.
+  function lostWords() {
+    if (!token) return lastOK ? newLinkMessage : offlineMessage;
+    if (!retrying) return offlineMessage;
+    return "Connection lost. " + (retryTimer !== null ? "Trying again in " + retrySeconds() + " s." : "Trying again…");
   }
 
   function cancelRetry() {

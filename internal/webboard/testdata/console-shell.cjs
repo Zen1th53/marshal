@@ -71,7 +71,7 @@ test('Console opens by default and hash navigation is reversible by keyboard', (
 test('Direct entry follows the Board theme and shows only frame data', () => {
   const p = page('#console');
   assert.equal(p.get('console-shell').hidden, false);
-  assert.match(p.get('console-offline').textContent, /Disconnected/);
+  assert.match(p.get('console-offline').textContent, /Disconnected|Connection lost/);
   assert.equal(p.document.documentElement.dataset.theme, 'dark');
   p.system.matches = true;
   p.system.dispatchEvent(new Event('change'));

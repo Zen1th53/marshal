@@ -310,6 +310,7 @@
   const refused = text => soon({status: "refused", text}, 404);
 
   function events(signal) {
+    if (down === "expired") return json({text: "The link has expired."}, 401);
     if (down) return Promise.reject(new TypeError("offline"));
     let stream;
     return new Response(new ReadableStream({
@@ -335,12 +336,20 @@
     for (const s of streams) s.enqueue(event);
   }, 1500);
   function connect(on) {
-    if (down === !on) return;
+    if (!!down === !on) return;
     down = !on;
     if (down) {
       for (const s of streams) s.close();
       streams.clear();
     } else document.getElementById("console-retry-now")?.click();
+  }
+
+  // The page loses Marshal, or its link is not taken any more.
+  function lose(how) {
+    clear();
+    connect(false);
+    if (how === "expired") down = how; // told by the page's next try, a second later
+    paint();
   }
 
   // A scene of the Settings view keeps what is chosen in it.
@@ -446,7 +455,7 @@
     if (body.action === "edit" && waiting) { waiting.text = body.text; send(); }
     if (body.action === "sessions") return soon({status: "done", text: "", sessions: talks()});
     if (body.action === "messages") return soon({status: "done", text: "", past: []});
-    if (body.action === "earlier") return soon({status: "done", text: "", turns: [], more: false});
+    if (body.action === "earlier") return soon({status: "done", text: "", turns: scene.earlier || [], more: false}, 200, 400);
     return soon({status: "done", text: "Done."});
   }
   function workerOutput(q) {
@@ -514,7 +523,7 @@
   function paint() {
     if (!label) return;
     label.textContent = scene.title + (ended ? "" : " …");
-    picker.value = down ? "offline" : "";
+    picker.value = down === "expired" ? "expired" : down ? "offline" : "";
   }
   function build() {
     const host = document.createElement("div");
@@ -560,7 +569,8 @@
       if (s.steps.length > 1) option(replay, s.id, s.title);
     }
     option(picker, "offline", "States · The connection is lost");
-    picker.onchange = () => { if (picker.value === "offline") { clear(); connect(false); paint(); } else if (picker.value) show(picker.value); };
+    option(picker, "expired", "States · The link has expired");
+    picker.onchange = () => { if (["offline", "expired"].includes(picker.value)) lose(picker.value); else if (picker.value) show(picker.value); };
     replay.onchange = () => { if (replay.value) play(replay.value, true); replay.value = ""; };
     // Two choices for the owner to compare, kept in the address.
     const variant = (id, key, value, on, off) => {
@@ -599,6 +609,7 @@
     const pause = ms => new Promise(done => setTimeout(done, ms));
     for (const order of orders.split(";")) {
       const [, what, rest] = /^\s*(\w+)\s*(.*)$/.exec(order) || [];
+      if (what === "lose") { lose(rest); continue; }
       if (what === "wait") { await pause(+rest); continue; }
       if (what === "key") { document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: rest, bubbles: true, cancelable: true})); await pause(60); continue; }
       const [, to, words] = /^(.*?)(?:\s*=\s*(.*))?$/.exec(rest);

@@ -333,11 +333,13 @@ function createConsoleDelivery(thread, host) {
       older.hidden = true;
       start.textContent = "No more earlier messages can be shown at once.";
     } else if (begins && !loading) start.textContent = begins;
-    if (!past.length) return frame;
+    // What the button brings is not left out.
+    const more = owner && !older.hidden;
+    if (!past.length) return more ? {...frame, thread: {...frame.thread, more}} : frame;
     // With every part loaded nothing is left out in front. A turn with as many
     // parts as the Board sends can still be shortened.
     const whole = begins === beginning && !live.some(t => t.blocks?.length >= 16);
-    return {...frame, thread: {...frame.thread, turns: shown, earlier: past.length, truncated: frame.thread.truncated && !whole}};
+    return {...frame, thread: {...frame.thread, turns: shown, more, earlier: past.length, truncated: frame.thread.truncated && !whole}};
   }
 
   function lost() {

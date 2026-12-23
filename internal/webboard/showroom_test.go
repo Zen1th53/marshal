@@ -34,6 +34,8 @@ type showScene struct {
 	Details *DetailsReply     `json:"details,omitempty"`
 	Diffs   map[string]string `json:"diffs,omitempty"`
 	Workers map[string]string `json:"workers,omitempty"`
+	// Earlier is what "Load earlier messages" brings.
+	Earlier []json.RawMessage `json:"earlier,omitempty"`
 }
 
 type showStep struct {
@@ -597,6 +599,23 @@ func showStates(t *testing.T) []*showScene {
 		g.thread.Facts.Turn.State = "failed"
 		g.board.Marshal.Turn = nil
 	})
+
+	talk("earlier", "Earlier messages", func(g *showStage) {
+		g.prompt("Which files would you change?")
+		g.now += 2 * time.Second
+		g.said("`tasks/task.go` for the field, `tasks/due.go` for the rule, and the list page.")
+		g.done(24, 32_000)
+	})
+	earlier := all[len(all)-1]
+	var thread map[string]json.RawMessage
+	var turns []json.RawMessage
+	if json.Unmarshal(earlier.Steps[0].Frame["thread"], &thread) != nil || json.Unmarshal(thread["turns"], &turns) != nil || len(turns) < 2 {
+		t.Fatal("the conversation has no earlier turn")
+	}
+	earlier.Earlier = turns[:len(turns)-1]
+	thread["turns"], _ = json.Marshal(turns[len(turns)-1:])
+	thread["truncated"] = json.RawMessage("true")
+	earlier.Steps[0].Frame["thread"], _ = json.Marshal(thread)
 
 	first := showManual(t)
 	first.board.Limits = []vm.ProviderLimits{

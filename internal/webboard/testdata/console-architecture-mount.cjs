@@ -282,7 +282,7 @@ test("accepted fallback, live review and revision survive frame and view changes
 test("reconnect reads once, project and session changes retire pending work", async () => {
   const p = await opened();
   p.env.disconnected("Offline");
-  assert.equal(p.map.hidden, true);
+  assert.equal(p.map.hidden, false, "the map stays to be read");
   p.show();
   await settle();
   assert.deepEqual(p.reads, ["/api/architecture", "/api/architecture"]);
