@@ -180,10 +180,16 @@ func (l *ThreadLayout) state(key ThreadScroll, state vm.ThreadState) {
 
 func (l ThreadLayout) room() int {
 	n := l.view.Rows - l.helpRows()
-	if l.notice != "" {
+	if l.noticed() {
 		n--
 	}
 	return max(0, n)
+}
+
+// noticed reports whether the notice has a row: the only row is the
+// conversation's.
+func (l ThreadLayout) noticed() bool {
+	return l.notice != "" && (len(l.rows) == 0 || l.view.Rows-l.helpRows() > 1)
 }
 
 func (l ThreadLayout) pin(i int) bool {
@@ -259,7 +265,7 @@ func (l ThreadLayout) Render(s ThreadScroll) []string {
 		return nil
 	}
 	out := make([]string, 0, v.Rows)
-	if l.notice != "" {
+	if l.noticed() {
 		out = append(out, v.line(threadRow{text: l.notice, tone: threadWarn}))
 	}
 	start, n := l.start(s), l.room()

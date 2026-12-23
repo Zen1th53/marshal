@@ -66,6 +66,40 @@ func (a *Attention) Waiting() (n int, exact bool) {
 	return *a.Remaining + 1, true
 }
 
+// OwnerAttention is what waits for the owner in this frame, nil for nothing.
+// Right after a step a frame can still name the owner while its own words say
+// that nothing waits; the Web Board leaves that out too.
+func OwnerAttention(b Board, c Console) *Attention {
+	a := c.Attention
+	if a == nil {
+		return nil
+	}
+	words := ""
+	switch a.Kind {
+	case AttentionChat:
+		if words = b.NowLine.ChatPrompt; words == "" {
+			words = b.NowLine.FromYou
+		}
+	case AttentionOwner:
+		words = b.NowLine.FromYou
+	case AttentionInbox:
+		words = b.Inbox.Next
+		if len(b.Inbox.Lines) > 0 {
+			words = b.Inbox.Lines[0]
+		}
+	default:
+		return a
+	}
+	if words == "" && a.Kind != AttentionInbox && b.Waiting != nil {
+		words = b.Waiting.Label
+	}
+	words = strings.TrimSuffix(strings.TrimSpace(words), ".")
+	if strings.EqualFold(words, "nothing") || words == "" && b.OwnerTurn == nil {
+		return nil
+	}
+	return a
+}
+
 type TaskProgress struct {
 	Done, Total   int
 	Built, Failed int

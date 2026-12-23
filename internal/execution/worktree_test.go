@@ -9,7 +9,12 @@ import (
 )
 
 func TestWorktreeManager_ValidateTargetPaths(t *testing.T) {
-	tmpDir := t.TempDir()
+	// The manager works with the resolved path; a Mac's temporary folder is
+	// behind a symbolic link.
+	tmpDir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
 	wm, err := NewWorktreeManager(tmpDir)
 	if err != nil {
 		t.Fatalf("failed to create WorktreeManager: %v", err)

@@ -16,7 +16,8 @@ import (
 )
 
 // stopGrace is how long a checkout that has begun may still run after a Stop.
-const stopGrace = 2 * time.Minute
+// Only a test changes it.
+var stopGrace = 2 * time.Minute
 
 // targets admits one Prepare or Resume per worktree path at a time. A stopped
 // one may still be finishing its checkout when Continue asks for the same path.

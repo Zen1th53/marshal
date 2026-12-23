@@ -212,3 +212,23 @@ test('Console palette, offline assets, focus and narrow layout stay scoped', () 
   assert.doesNotMatch(shell, /@import|url\(/);
   assert.doesNotMatch(html, /<(?:script|link|img)\b[^>]*(?:src|href)="(?:https?:)?\/\//);
 });
+
+test('Back and Forward over the plain address, and a refresh of it, come to the Console', () => {
+  const p = page();
+  const first = p.document.activeElement;
+  assert.equal(first, undefined, 'opening the page takes no focus');
+  // Home, Back to the plain address, Forward to Home, Back again.
+  for (const [hash, shell, focus] of [['#home', 'board-shell', 'main'], ['', 'console-shell', 'console-lead'],
+    ['#home', 'board-shell', 'main'], ['', 'console-shell', 'console-lead']]) {
+    p.go(hash);
+    for (const id of ['board-shell', 'console-shell']) assert.equal(p.get(id).hidden, id !== shell, hash + ' ' + id);
+    assert.equal(p.document.activeElement, p.get(focus), hash || 'the plain address');
+  }
+  // A refresh keeps the address it was made on.
+  for (const [hash, shell] of [['', 'console-shell'], ['#console', 'console-shell'], ['#work', 'board-shell']]) {
+    const again = page(hash);
+    assert.equal(again.get(shell).hidden, false, hash || 'the plain address');
+    assert.equal(again.context.location.hash, hash, 'the page rewrote its address');
+    assert.equal(again.document.activeElement, undefined);
+  }
+});

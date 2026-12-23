@@ -20,6 +20,9 @@ import (
 // with the Console tap below the durable outbox, and focuses it.
 func consoleThreadChat(t *testing.T, tr chattransport.Transport) (*consoleThread, *chattransport.Durable) {
 	t.Helper()
+	// The chat saves into this test's folder until the workspace has closed:
+	// made before the workspace, the folder is deleted after it.
+	t.TempDir()
 	w, runtime := realControlWorkspace(t, "SESSION-console-thread", false)
 	w.screen = NewScreen(nil)
 	w.mu.Lock()

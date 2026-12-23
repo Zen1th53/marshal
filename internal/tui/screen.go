@@ -159,6 +159,7 @@ func (s *Screen) Render(lines []string, cols, rows int, cursorRow, cursorCol int
 	paint.ShowCursor()
 	frame := output.String()
 	if s.sync && (!s.syncTmux || painted > 1) {
+		s.term.frameOpened()
 		frame = synchronizedBegin + frame + synchronizedEnd
 	}
 	if _, err := io.WriteString(s.term.out, frame); err != nil {

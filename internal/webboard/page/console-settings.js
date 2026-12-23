@@ -118,6 +118,19 @@ export function mountConsoleSettings(root, host) {
     }
   }
 
+  // A press on the value that is set changes nothing. It reads the settings
+  // again and says so, for instance after a change with an unknown outcome.
+  async function recheck(item, value) {
+    const key = item.row.key;
+    if (disposed || pending || key !== selected) return;
+    notify("Checking…");
+    let now;
+    try { now = await host.check?.(key); } catch { now = null; }
+    if (disposed || pending || key !== selected) return;
+    notify(now === null ? "Could not check the current value." :
+      now === undefined || now === value ? "Already set to " + value + "." : "It is now " + now + ".");
+  }
+
   function cards(panel, item) {
     const {row, values, facts, dots, claude} = item;
     const group = add(panel, "div", null, "cs-options");
@@ -136,7 +149,7 @@ export function mountConsoleSettings(root, host) {
         // A value changed outside Marshal is confirmed by setting it again.
         if (!checked || item.outside || (pick && facts.overridden && facts.restoreValue !== undefined)) {
           submit(item, pick && facts.restoreValue !== undefined ? facts.restoreValue : value);
-        }
+        } else recheck(item, value);
       });
       b.setAttribute("role", "radio");
       b.setAttribute("aria-checked", String(checked));

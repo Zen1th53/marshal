@@ -26,7 +26,7 @@
 }
 #console-shell .ch-card h2 span { font:11.5px var(--mono); color:var(--accent); }
 #console-shell .ch-card p { margin:6px 0 0; }
-#console-shell .ch-account + .ch-account, #console-shell .ch-card .ch-week {
+#console-shell .ch-account + .ch-account {
   margin-top:16px; padding-top:12px; border-top:1px solid var(--line);
 }
 #console-shell .ch-next { color:var(--accent); font-weight:600; }
