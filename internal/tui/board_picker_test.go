@@ -159,16 +159,16 @@ func TestAutomaticPlannerDoesNotHoldChatStart(t *testing.T) {
 	w.afterLaunchCheck(func() { ran = true })
 	w.runLaunchCheck(t.Context())
 
-	// The saved provider is out of limit: claude takes the Marshal by itself,
-	// nothing is asked, and the chat start is not held.
+	// The saved provider is out of limit: the Console asks who goes on, and the
+	// launch does not wait for the answer.
 	if w.pickerOpen() {
 		t.Fatal("the screen opened although claude can plan")
 	}
 	if !ran {
-		t.Fatal("chat start did not run after the automatic choice")
+		t.Fatal("the start waited for the answer")
 	}
-	if got := loadDefaultProvider(root); got != "claude" {
-		t.Fatalf("planner = %q, want claude", got)
+	if got := loadDefaultProvider(root); got != "codex" || !w.plannerAsked().asked {
+		t.Fatalf("planner = %q, want the owner's codex and a question", got)
 	}
 }
 
