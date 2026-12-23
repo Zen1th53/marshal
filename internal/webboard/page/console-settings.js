@@ -42,7 +42,8 @@ function settingsRows(frame, host) {
     const facts = dots ? {pick: "on", overridden: row.value === "off"} : host.evidence?.(row) || {};
     const values = dots ? ["on", "off"] : cap?.values || [];
     const writable = cap?.token && host.submit && (!claude || values.length);
-    const lock = row.lockedReason || (writable ? "" : "Read only on this Board.");
+    const lock = row.lockedReason || (writable ? "" : "Read only on this Board." +
+      (outside ? " Confirm it in the terminal: /marshal settings " + row.key + " <value>" : ""));
     const value = hasValue(row.value) ? row.value : row.effective;
     const current = hasValue(value) ? value : "Unknown";
     // The Board's read-only fallback explains editing, not a missing value.
