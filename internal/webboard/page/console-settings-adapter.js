@@ -248,7 +248,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     } catch (error) {
       // settingPost uses a plain Error for a refusal. A failed fetch or
       // unreadable response has no server message and no pending commit.
-      if (error?.name !== "Error") throw new Error("The Board is not answering.");
+      if (error?.name !== "Error") throw new Error("Marshal is not answering. Try again in a moment.");
       await host.refresh();
       open();
       throw new Error(refusal(key, value, base) || named(key, error.message));

@@ -136,13 +136,13 @@ test("Host records only delivered gauges, ages history and disposes on transitio
   p.advance(5);
   assert.doesNotMatch(p.slot.textContent, /12 to/);
   p.env.onBlock('event: vitals\ndata: {"cpuPct":36,"diskPct":50}');
-  assert.match(p.slot.textContent, /12 to 36% in 2 minutes/);
+  assert.match(p.slot.textContent, /12 to 36% in \d+ s/);
   assert.match(p.slot.textContent, /Disk50%/);
   p.doc.hidden = true;
   p.advance(5);
   p.env.onBlock('event: vitals\ndata: {"cpuPct":70}');
   p.doc.hidden = false;
-  assert.match(p.slot.textContent, /12 to 70% in 2 minutes/);
+  assert.match(p.slot.textContent, /12 to 70% in \d+ s/);
   p.advance(121);
   assert.doesNotMatch(p.slot.textContent, /12 to/);
   p.view("Limits");

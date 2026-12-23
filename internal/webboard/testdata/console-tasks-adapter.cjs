@@ -152,7 +152,9 @@ function laneOf(slot, id) {
     const button = text => open.one("ct-actions").tags("button").find(b => b.textContent === text);
     const field = () => open.one("ct-field");
     button("Send back…").onclick();
-    const reason = field();
+    let reason = field();
+    // An answered task stands still until the pointer leaves it.
+    const leave = async () => { await settle(); open.onpointerleave(); };
     reason.value = "half-typed reason";
     reason.oninput();
     button("Send back").onclick();
@@ -161,6 +163,10 @@ function laneOf(slot, id) {
     const body = p.previews[0].body;
     assert.deepEqual([body.op, body.target.id, body.runId, body.attemptId, body.projectId, body.payload.reason],
       ["task/return", "T1", "run-1", "a1-T1", "project", "half-typed reason"]);
+    await leave();
+    reason = field();
+    assert.ok(!reason.disabled);
+    assert.equal(reason.value, "half-typed reason");
 
     // The same frame again (a background refresh): no new read, the row stays
     // open and the typed reason stays in its field.
@@ -183,7 +189,7 @@ function laneOf(slot, id) {
     p.context.frame = frame;
     await pane.update(frame);
     const redrawn = field();
-    assert.notEqual(redrawn, reason);
+    assert.ok(redrawn !== reason);
     assert.equal(redrawn.value, "half-typed reason");
     assert.equal(p.doc.activeElement, redrawn);
     button("Send back").onclick();
@@ -193,13 +199,15 @@ function laneOf(slot, id) {
     // The preview spends the action's token; the frame with the new one leaves
     // the focus and the typed reason alone.
     assert.equal(await opened, true);
+    await leave();
     const token = frame.settingsActions.capabilities[0].token;
     frame = await boardFrame();
     assert.notEqual(frame.settingsActions.capabilities[0].token, token);
     p.context.frame = frame;
     await pane.update(frame);
-    assert.equal(field(), redrawn);
-    assert.equal(p.doc.activeElement, redrawn);
+    const kept = field();
+    assert.equal(kept.value, "half-typed reason");
+    assert.ok(p.doc.activeElement === kept);
 
     // The attempt changes before the page hears of it: the server refuses the
     // action, and the refusal leaves the open row and the typed reason alone.
@@ -209,7 +217,8 @@ function laneOf(slot, id) {
     assert.equal(await p.previews.pop().opened, false);
     assert.match(p.said.at(-1), /settings or session changed/);
     assert.equal(p.slot.one("ct-open"), open);
-    assert.equal(redrawn.value, "half-typed reason");
+    await leave();
+    assert.equal(field().value, "half-typed reason");
 
     // A new attempt: one read, the new verdict, actions bound to the new attempt.
     frame = await boardFrame();

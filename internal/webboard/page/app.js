@@ -1929,6 +1929,7 @@
           if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
           return doNow(newWorkRequest(cap, teamPayload(cap)), button);
         },
+        answered: () => feedback("", ""), // The view shows this answer in its own row.
         postBoardStatus(body) {
           if (pane !== consoleHealth || architectureOffline) return;
           return postBoardStatus(body);

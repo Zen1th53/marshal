@@ -34,7 +34,7 @@ function board(hash) {
   }`, env);
   env.loadSettings = async path => {
     p.imports.push(path);
-    const component = read("page/console-settings.js").replace(/^export /gm, "");
+    const component = (read("page/console-engines.js") + read("page/console-settings.js").replace(/^import .*$/m, "")).replace(/^export /gm, "");
     const adapter = read("page" + path).replace(/^import .*$/m, "").replace(/^export /gm, "");
     return vm.runInContext("(() => {" + component + "\n" + adapter + "\nreturn {mountConsoleSettingsAdapter};})()", env);
   };
@@ -238,7 +238,7 @@ test("read-only Boards show values only, and a missing module leaves the other v
   delete p.frame.act;
   p.frame.settingsActions.capabilities = [];
   await open(p);
-  assert.match(p.slot.textContent, /Read only on this Board\. The values can be seen, not changed\./);
+  assert.match(p.slot.textContent, /Read only here\. The values can be seen, not changed\./);
   assert.equal(p.find("review-provider:option-0"), undefined);
   const q = board();
   q.env.loadSettings = async () => { throw new Error("missing module"); };

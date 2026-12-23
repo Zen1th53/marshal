@@ -161,7 +161,7 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
   const bySource = choices("Source", [["All", ""], ...sources.map(name => [sourceNames[name], name])], value => { source = value; });
   const byLevel = choices("Level", thresholds, value => { level = value; });
   const find = add(bar, "div", "cl-find");
-  const query = add(find, "input");
+  const query = add(find, "input", "cv-find");
   query.type = "search";
   query.placeholder = "Search the lines";
   query.autocomplete = "off";
