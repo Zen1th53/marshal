@@ -193,6 +193,10 @@ export function mountConsoleAttention(slot, board) {
       location.hash = "#console/tasks";
       return null;
     }
+    if (choice.id === "adapter.node" && choice.value?.startsWith("https://")) {
+      doc.defaultView.open(choice.value, "_blank", "noopener");
+      return null;
+    }
     const result = await request(shown, choice.id, choice.value || "", extra);
     if (choice.id === "architecture.open" && ["done", "started"].includes(result.status)) location.hash = "#console/architecture";
     return result;

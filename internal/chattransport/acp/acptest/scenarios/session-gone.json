@@ -1,0 +1,7 @@
+{
+  "about": "The agent does not know the saved session any more.",
+  "on": {
+    "session/resume": {"error": {"code": -32002, "message": "Session not found"}},
+    "session/load": {"error": {"code": -32002, "message": "Session not found"}}
+  }
+}

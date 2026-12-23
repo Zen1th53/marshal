@@ -18,6 +18,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -272,6 +273,16 @@ func (p *execProcess) Wait() error {
 	return nil
 }
 
+// Diagnostics is the end of the error output. It is complete after Wait.
+func (p *execProcess) Diagnostics() string {
+	select {
+	case <-p.reaped:
+		return p.diagnostics.String()
+	default:
+		return "" // still being written
+	}
+}
+
 // Kill stops the process and everything it started. It does not wait for the
 // end: a caller may hold what the reader of the output needs.
 func (p *execProcess) Kill() error {
@@ -345,10 +356,21 @@ func (o *processOutput) Read(p []byte) (int, error) {
 
 func (o *processOutput) Close() error { return o.file.Close() }
 
+// nodeError is the line on which Node names an error.
+var nodeError = regexp.MustCompile(`^(Uncaught )?\w*Error\b.*:`)
+
 // LastDiagnosticLine returns the last substantive line of provider stderr
 // or a dead pane capture, with joined terminal wraps supplied by the caller.
 func LastDiagnosticLine(output string) string {
 	lines := strings.Split(strings.TrimSpace(output), "\n")
+	if strings.HasPrefix(strings.TrimSpace(lines[len(lines)-1]), "Node.js v") {
+		// Node ends with its version, below the stack of the error.
+		for i := len(lines) - 2; i >= 0; i-- {
+			if line := strings.TrimSpace(lines[i]); nodeError.MatchString(line) {
+				return line
+			}
+		}
+	}
 	for i := len(lines) - 1; i >= 0; i-- {
 		line := strings.TrimSpace(lines[i])
 		if line != "" && !strings.HasPrefix(line, "Pane is dead (") {

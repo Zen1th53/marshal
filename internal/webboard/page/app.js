@@ -5040,6 +5040,7 @@
     if (kind === "enabled") return { g: "providers", label: "Use " + name, help: "Whether Marshal gives new work to " + name + ". Running workers finish first.", opts: { on: ["On", "Marshal may give work to " + name + "."], off: ["Off", "No new work goes to " + name + "."] } };
     return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers. 0 uses the default limit." };
   }
+  var ADAPTER_UPDATES = { registry: ["Follow the ACP registry"], tested: ["Stay on the version tested with this Marshal"] };
   var SETTING_META = {
     "review-provider": { g: "review", label: "Review provider", help: "Which provider reviews task hand-ins. Changes apply to the next review.",
       opts: { any: ["Any provider", "Use a strong model on an enabled, signed-in provider with room."], codex: ["Codex"], claude: ["Claude"], opencode: ["OpenCode", "Use a strong model offered by the connected provider."], agy: ["Antigravity (agy)", "Use a strong Gemini or Claude model."] } },
@@ -5061,6 +5062,12 @@
     "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
     "codex-home": { g: "providers", label: "Codex account", help: "Which Codex account new Codex work uses." },
     "claude-chat-services": { g: "providers", label: "Your Claude services in the Marshal chat" },
+    "claude-adapter": { g: "providers", label: "Claude Code over its ACP adapter" },
+    "claude-adapter-updates": { g: "providers", label: "Claude Code adapter updates", opts: ADAPTER_UPDATES },
+    "claude-adapter-version": { g: "providers", label: "Claude Code adapter" },
+    "codex-adapter": { g: "providers", label: "Codex over its ACP adapter" },
+    "codex-adapter-updates": { g: "providers", label: "Codex adapter updates", opts: ADAPTER_UPDATES },
+    "codex-adapter-version": { g: "providers", label: "Codex adapter" },
     "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers. 0 uses the default limit." },
     "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
     "worker-stall-minutes": { g: "advanced", label: "Stalled-worker watchdog", help: "Minutes of silence before a worker counts as stalled. 0 or off turns it off; blank restores 15.", zero: "Off" },

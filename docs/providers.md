@@ -151,7 +151,7 @@ Marshal draws the Marshal chat itself, on the left of the Board, for every
 provider ([Marshal chat](board-and-keys.md#marshal-chat)). What it may do
 depends on the work mode.
 
-When Claude Code is the Marshal, it has only Marshal's own tools and the tool servers in the project's `.mcp.json`, not the services connected to your claude.ai account, your personal tool servers or those of plugins; `/marshal settings claude-chat-services on` loads them too, and they can use very many tokens. Claude workers, reviewers and checkers get only Marshal's own tools, and your own `/claude` conversations keep everything you have set up.
+When Claude Code is the Marshal, it has only Marshal's own tools and the tool servers in the project's `.mcp.json`, not the services connected to your claude.ai account, your personal tool servers or those of plugins; `/marshal settings claude-chat-services on` loads them too, and they can use very many tokens. Claude workers, reviewers and checkers get only Marshal's own tools, and your own `/claude` conversations load the tool servers that you have set up. Over the [ACP adapter](#acp-adapters) they leave out the services connected to your claude.ai account; with `claude-adapter` off they load those too.
 
 **In Manual (default edition)** Marshal adds no read-only settings: Claude Code
 keeps its shell, and Codex uses the sandbox settings of your own
@@ -239,6 +239,9 @@ When Codex starts with another sandbox than Marshal asked for, the conversation
 does not open and Marshal says what differs. Command rules and MCP servers in a
 project's `.codex` folder still count, so open only projects you trust with Codex.
 
+Conversations of your own with Claude Code and Codex run over an
+[ACP adapter](#acp-adapters).
+
 `/takeover <worker>` stops a worker and goes on with its conversation yourself,
 in the worker's own folder. The run stops with it. When you are done, close the
 conversation with `/end`; **Continue** then gives the task back to Marshal.
@@ -250,6 +253,87 @@ it is kept, so that you can order it separately. While your conversation is open
 Marshal starts no worker on that task. When the worker's
 conversation is not known, as in the governed edition, the worker keeps running;
 `/takeover <worker> new` stops it and opens a new conversation in its folder.
+
+## ACP adapters
+
+The Agent Client Protocol (ACP) is an open protocol between a program like
+Marshal and a coding agent. For Claude Code and for Codex, the Agent Client
+Protocol organisation publishes an adapter that speaks it. A
+[conversation of your own](#conversations-of-your-own) runs over that adapter,
+or over Marshal's own connection when you turn the adapter off or it cannot be used:
+
+| | Codex | Claude Code |
+|---|---|---|
+| Adapter | `@agentclientprotocol/codex-acp` | `@agentclientprotocol/claude-agent-acp` |
+| Needs | Codex 0.166.0 or newer | Claude Code 2.1.327 or newer |
+
+Both need Node.js 22 or newer with npm
+([how to get it](installation.md#nodejs-for-the-acp-adapters)). The conversation
+uses the Claude Code or Codex that you installed, with its own sign-in.
+
+**What runs on Marshal's own connection in this version:** the Marshal chat, workers,
+planning, reviews and the final check, and every other provider. A conversation
+that began on Marshal's own connection stays on it.
+
+**The download.** The first conversation that uses an adapter downloads it with your
+npm, and a card shows the progress. In the governed edition the card first asks
+you to press **Download the adapter**. Marshal puts it into its own folder, never
+into a project, and never uses `sudo`:
+
+- macOS: `~/Library/Application Support/Marshal/adapters`
+- Linux: `~/.local/share/marshal/adapters`, or `marshal/adapters` in `$XDG_DATA_HOME`
+
+**When there is no adapter,** the conversation runs on Marshal's own connection and
+says why. The card then has the one step that helps: **Try again** after a failed
+download or a mistake in the provider's own settings, or **How to get Node.js**. An adapter you set up that way is used from your
+next new conversation.
+
+**New versions.** Marshal reads the ACP registry in the background. When a conversation next starts, it
+installs a newer version of the same major version beside the one in use, and goes back to
+the one before if the new one does not work. `MARSHAL_NO_UPDATE_CHECK=1` stops
+that background look, for the adapters as for Marshal itself.
+
+**In Settings,** each choice is one click, in the terminal (`/marshal settings`) and on
+the Web:
+
+- `claude-adapter` and `codex-adapter` turn the adapter on or off.
+- `claude-adapter-updates` and `codex-adapter-updates` follow the ACP registry, or stay
+  on the version tested with this Marshal.
+- `claude-adapter-version` and `codex-adapter-version` show the version in use, with
+  **Update now** and **Remove**. A version that an open conversation uses is deleted later.
+
+**A mistake in your own Claude Code or Codex settings** does not turn the adapter off.
+Marshal names the file or folder when the provider's message does, and the next conversation
+after the repair uses the adapter. **Without a network** Marshal starts with the installed adapter, or
+with its own connection, and looks for the network again later. Marshal does not run the
+install scripts of the adapters' packages.
+
+The line at the message box of your own conversation names its connection: `ACP` with the
+adapter's version, or `direct`.
+
+> [!NOTE]
+> With its adapter, Claude Code applies the settings files, hooks and tool servers
+> of the project folder without its question whether you trust the folder, as
+> `claude -p` does. For a project you do not trust, turn `claude-adapter` off first.
+
+**What a conversation over an adapter does not have:**
+
+- Both: going back to before an earlier message, and the provider's skills listed apart from
+  its commands. Copying the whole conversation works.
+- Claude Code: the services connected to your claude.ai account, and
+  the speed of an answer. The conversation always starts in the mode that asks first, and
+  with Opus when you have not chosen a model.
+- Codex: the changes of an answer while it still runs, the note that another model answered, and Codex's own plan mode as a choice.
+  With `/codex approval never`, or with Codex settings that the adapter cannot take, the
+  conversation stays on Marshal's own connection. In the governed edition it uses the adapter
+  only when your own Codex configuration has `approval_policy = "on-request"` and a `sandbox_mode`.
+
+If you need one of these, turn the adapter off in Settings and open a new conversation.
+
+The adapters are not made by Anthropic or OpenAI, and Marshal is not affiliated
+with either company or with the adapters' publisher. What a conversation costs
+and which terms apply is between you and the provider. The licences are in the
+[third-party notices](legal/THIRD_PARTY_NOTICES.md#acp-adapters).
 
 ## Harness Verification
 

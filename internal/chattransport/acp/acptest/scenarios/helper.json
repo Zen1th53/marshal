@@ -1,0 +1,14 @@
+{
+  "about": "A sub-agent works, and one of its steps needs a permission.",
+  "turns": [
+    {"steps": [
+      {"say": "I send a helper."},
+      {"helper": {"title": "Look for old notes", "steps": [
+        {"tool": {"name": "Grep", "input": {"pattern": "old"}, "output": "notes.md"}},
+        {"tool": {"name": "Bash", "input": {"command": "rm notes.md"}, "output": "", "ask": true}},
+        {"say": "The helper is done."}
+      ]}},
+      {"say": "The helper came back."}
+    ]}
+  ]
+}

@@ -251,6 +251,32 @@ const cases = {
     assert.equal(s.card(), undefined);
   },
 
+  // The card about an ACP adapter: a click for the Board, a page that only the
+  // owner's browser can open, and progress that asks nothing.
+  async adapter() {
+    const card = (summary, ...choices) => mint(base("decision", {decision: {title: "Codex adapter", kind: "adapter", revision: "adapter:codex:7",
+      summary, nodes: [], lines: [], actions: [], choices}}), ...choices.map(c => c.id + "/" + c.value));
+    const page = "https://marshal.blackhat.uz/docs/installation/#nodejs-for-the-acp-adapters";
+    let b = board(), s = shell(b, card("Not downloaded.", {id: "adapter.fetch", value: "codex", label: "Try again"}, {id: "adapter.close", value: "codex", label: "close"}));
+    b.context.reply = () => b.response(200, {status: "done", text: ""});
+    s.button("Try again").click();
+    await flush();
+    assert.deepEqual(b.posts.map(p => [p.action, p.choice, p.value, p.cardRevision]), [["decide", "adapter.fetch", "codex", "adapter:codex:7"]]);
+
+    b = board();
+    s = shell(b, card("Node.js 22 or newer is needed.", {id: "adapter.node", value: page, label: "How to get Node.js"}));
+    const opened = [];
+    s.slot.ownerDocument.defaultView = {open: (...args) => { opened.push(args); }};
+    s.button("How to get Node.js").click();
+    assert.deepEqual(opened, [[page, "_blank", "noopener"]], "within the click, or the browser blocks it");
+    await flush();
+    assert.equal(b.posts.length, 0);
+
+    b = board();
+    s = shell(b, card("Installing @agentclientprotocol/codex-acp 2.17.0."));
+    assert.match(s.text(), /Installing @agentclientprotocol\/codex-acp 2\.17\.0/);
+  },
+
   // The server's second step opens in the card and carries the note.
   async confirmStep() {
     const f = mint(base("decision", {decision: {title: "Request", kind: "inbox", revision: "in:1", summary: "Read a file",

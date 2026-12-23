@@ -1,0 +1,4 @@
+{
+  "about": "A limit ends the turn, and neither the refusal nor the report says when it resets.",
+  "turns": [{"steps": [{"limit": {}}]}]
+}

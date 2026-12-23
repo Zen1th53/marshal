@@ -209,7 +209,7 @@ On the Web, with Advanced on, **Settings** shows the same settings as the Web Bo
 
 On a project with no work yet, the Console tells you when an engine is missing: Claude Code, Codex, Antigravity (`agy`) or OpenCode. The card also reports a missing Git. Marshal only looks for the programs on your `PATH`.
 
-The card gives each missing program one reason and the install command or link Marshal knows for your computer. Marshal never installs anything itself. Copy the command and run it in your own shell. On Linux it may start with `sudo`, so read it first. Then check again:
+The card gives each missing program one reason and the install command or link Marshal knows for your computer. Marshal does not install these programs itself. Copy the command and run it in your own shell. On Linux it may start with `sudo`, so read it first. Then check again:
 
 | Where | Copy | Check again |
 |---|---|---|

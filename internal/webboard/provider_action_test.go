@@ -158,3 +158,10 @@ func TestProviderActionSlowHost(t *testing.T) {
 		t.Errorf("%d calls with the requests %v, want two with one request", calls, effects)
 	}
 }
+
+func TestConversationNamesItsConnection(t *testing.T) {
+	c := conversationForFrame(ThreadSource{Conversation: "chat-1", Facts: &control.SessionFacts{Provider: "codex", Connection: "ACP 2.17.0"}})
+	if c == nil || c.Facts.Connection != "ACP 2.17.0" {
+		t.Errorf("%+v", c)
+	}
+}

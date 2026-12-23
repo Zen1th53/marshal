@@ -821,6 +821,10 @@ type SessionFacts struct {
 
 	Provider   Ref
 	CLIVersion string
+	// Connection is how Marshal talks to the provider in this conversation:
+	// "ACP 2.17.0" over the provider's ACP adapter, "direct" over Marshal's own
+	// connection. It is empty where there is no choice between the two.
+	Connection string `json:",omitempty"`
 	Account    string // masked
 	Plan       string
 	SignedIn   *bool

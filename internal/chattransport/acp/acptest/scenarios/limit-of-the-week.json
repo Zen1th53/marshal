@@ -1,0 +1,4 @@
+{
+  "about": "The weekly limit ends the turn, and the refusal says when it resets.",
+  "turns": [{"steps": [{"limit": {"week": true, "resets_in": "50h"}}]}]
+}
