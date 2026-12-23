@@ -74,3 +74,14 @@ func TestFailedProviderCheckSaysWhatToDo(t *testing.T) {
 		t.Errorf("no runtime: %q", got)
 	}
 }
+
+// The host sends Marshal's notices. One from an attached window would be refused
+// and open a window that says so.
+func TestAttachedWindowSendsNoNotice(t *testing.T) {
+	w, _ := attachedWindows(t).open(true)
+	w.attached.view = hostView{Host: "h"}
+	w.noticeToMarshal(t.Context(), "The run closed.")
+	if said := w.sayEchoList(); len(said) != 0 {
+		t.Fatalf("the window tried to send it: %+v", said)
+	}
+}
