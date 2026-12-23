@@ -18696,8 +18696,8 @@
     },
     {
       "path": "internal/tui/board_picker_test.go",
-      "sha256": "55af7fd11e939c4ba58f697f7d20d275e364d40ee835dde132883d8041d483a3",
-      "bytes": 9242
+      "sha256": "7c3affdc024c6f32ac39d2a1762b93ac07406e1badbf5481a6214a1e015c1ee5",
+      "bytes": 9313
     },
     {
       "path": "internal/tui/board_planning.go",
