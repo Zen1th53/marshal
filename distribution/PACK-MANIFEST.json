@@ -9746,8 +9746,8 @@
     },
     {
       "path": "internal/chattransport/acp/codexacp_test.go",
-      "sha256": "02d6fcfcdd3774613c0e86ff065c0793add302e3270ef5e9a8ced5b52b52c033",
-      "bytes": 18232
+      "sha256": "d4e257a55dda308b714ed6d7c95f88027198ceacc745ac8effc41be7e0c4805e",
+      "bytes": 18362
     },
     {
       "path": "internal/chattransport/acp/edits.go",
