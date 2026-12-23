@@ -46,6 +46,7 @@ type handSession struct {
 
 	mu     sync.Mutex
 	view   chat.View
+	box    composerState // the menus and the earlier messages of the message box
 	cursor control.JournalCursor
 	turn   control.Ref // the message the agent works on, or empty
 	facts  *control.SessionFacts
@@ -714,7 +715,7 @@ func handChoices(provider, command, what string, c control.Choices) string {
 
 func (s *handSession) help(facts *control.SessionFacts) string {
 	var b strings.Builder
-	b.WriteString("Enter sends, Esc stops the answer, Ctrl+G opens your message in your editor, Ctrl+Y copies the last answer, F11 returns to Marshal.\n/model, /effort and /mode show and change what this conversation uses.\n/end closes this conversation. It stays in /sessions.")
+	b.WriteString("Enter sends, Esc stops the answer, Ctrl+G opens your message in your editor, Ctrl+Y copies the last answer, the up arrow brings back an earlier message, @ names a project file, F11 returns to Marshal.\n/model, /effort and /mode show and change what this conversation uses.\n/end closes this conversation. It stays in /sessions.")
 	if len(facts.Commands) > 0 {
 		b.WriteString("\n" + s.name + "'s own commands:")
 		for _, c := range facts.Commands {
@@ -754,6 +755,11 @@ func (w *Workspace) handleHandKey(ctx context.Context, event KeyEvent) bool {
 	v := &s.view
 	var send, copied string
 	copying, stop, leave := false, false, false
+	if s.boxKeyLocked(event) {
+		s.mu.Unlock()
+		w.requestRepaint()
+		return true
+	}
 	switch event.Type {
 	case KeyCtrlC:
 		switch {
@@ -768,6 +774,7 @@ func (w *Workspace) handleHandKey(ctx context.Context, event KeyEvent) bool {
 		stop, leave = s.turn != "", s.turn == ""
 	case KeyEnter:
 		send = v.Take()
+		s.box.saidLocked(send)
 	case KeyRune:
 		v.Insert(string(event.Rune))
 	case KeyPaste:
@@ -965,7 +972,7 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	defer s.mu.Unlock()
 	st := chatStyle(th, secrets)
 	s.view.SetHeader(chat.Header{Name: s.name, Provider: "your own conversation", Role: s.choicesLocked(), State: s.placesLocked()})
-	hint := "message " + s.name + " (Enter send · / commands · F11 Marshal · Ctrl+Y copy)"
+	hint := "message " + s.name + " (Enter send · / commands · @ files · F11 Marshal · Ctrl+Y copy)"
 	if s.turn != "" {
 		hint = "message " + s.name + " (Esc stops the answer · F11 Marshal, it goes on)"
 	}
@@ -990,6 +997,9 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 	if doing := conversationActivity(s.facts, sep); doing != "" && rows-len(out)-len(card) > 5 {
 		doing = redactChatText(cleanBoard(doing), secrets)
 		above = append(above, st.Dim(" "+Truncate(doing, max(1, cols-1))))
+	}
+	if len(card) == 0 {
+		above = append(above, s.boxMenuLocked(cols, rows-len(out)-len(above)-4, st, func(text string) string { return redactChatText(cleanBoard(text), secrets) })...)
 	}
 	body, _, col := s.view.Render(cols, rows-len(out)-len(above), st)
 	if n := len(body); n > 0 {

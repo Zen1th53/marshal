@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/adapter/opencode"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -54,9 +55,9 @@ func (h *CommandHandler) handleDoctor(ctx context.Context, verbose bool) (string
 			continue
 		}
 		badge := th.RenderBadge(string(res.Verdict))
-		b.WriteString(fmt.Sprintf("%s %-12s %-20s %s\n",
+		b.WriteString(fmt.Sprintf("%s %s %-20s %s\n",
 			th.BoxVert,
-			badge,
+			PadRight(badge, 14),
 			res.Name,
 			th.Colorize(th.Muted, res.Detail),
 		))
@@ -164,7 +165,7 @@ func (h *CommandHandler) handleTasks(ctx context.Context, args []string, line st
 			}
 			badge := th.RenderBadge(status)
 			b.WriteString(fmt.Sprintf("  %-8s %s %-20s [Owner: %s | Risk: %s]\n",
-				t.ID, badge, t.Title, owner, t.Risk))
+				t.ID, PadRight(badge, 14), t.Title, owner, t.Risk))
 		}
 		return b.String(), nil
 	}
@@ -755,6 +756,9 @@ func failedCheckError(provider string, err error) error {
 	}
 	cause, _, _ := strings.Cut(err.Error(), "\n")
 	cause = strings.TrimSpace(strings.ReplaceAll(cause, model.ErrUnavailable.Error()+": ", ""))
+	if at := strings.LastIndex(cause, "OpenCode "); at >= 0 && strings.HasSuffix(cause, opencode.UpdateAdvice) {
+		return plainSentence(redaction.Private(cause[at:])+"."+again, err)
+	}
 	cause = strings.TrimRight(Truncate(redaction.Private(RedactContent(cause, nil)), 200), ".")
 	return plainSentence(name+" did not pass Marshal's check: "+cause+". See that it starts in your own terminal, and update or reinstall it if it does not."+again, err)
 }

@@ -9,8 +9,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
@@ -119,5 +121,60 @@ func TestTypedPicturePathsAreFiles(t *testing.T) {
 	got := typedPictures("look at " + picture + ", then at /no/such.png and plan.png; again " + picture)
 	if len(got) != 1 || got[0] != picture {
 		t.Fatalf("%q", got)
+	}
+}
+
+// The message box of an own conversation completes commands and brings back what
+// was sent. A command that is typed whole is sent, not replaced.
+func TestOwnConversationBoxCompletesAndRemembers(t *testing.T) {
+	w := emptyBoardWorkspace(t)
+	s := &handSession{w: w, name: "Claude", facts: &control.SessionFacts{Commands: []control.ProviderCommand{{Name: "compact"}}}}
+	press := func(kind KeyType) bool {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		return s.boxKeyLocked(KeyEvent{Type: kind})
+	}
+	s.view.SetDraft("/comp", 5)
+	if menu := strings.Join(s.boxMenuLocked(80, 10, chatStyle(nil, nil), func(text string) string { return text }), "\n"); !strings.Contains(menu, "/compact") {
+		t.Fatalf("menu:\n%s", menu)
+	}
+	if !press(KeyEnter) || strings.TrimSpace(s.view.Text()) != "/compact" {
+		t.Fatalf("Enter left %q", s.view.Text())
+	}
+	if press(KeyEnter) {
+		t.Fatal("a whole command was not sent")
+	}
+	s.box.saidLocked("first")
+	s.box.saidLocked("second")
+	s.view.SetDraft("", 0)
+	if !press(KeyUp) || !press(KeyUp) || s.view.Text() != "first" || !press(KeyDown) || s.view.Text() != "second" {
+		t.Fatalf("the arrows show %q", s.view.Text())
+	}
+	s.view.SetDraft("a draft", 7)
+	if press(KeyUp) || s.view.Text() != "a draft" {
+		t.Fatalf("a draft became %q", s.view.Text())
+	}
+}
+
+type unreadableHistory struct{ mode marshal.WorkMode }
+
+func (unreadableHistory) MarshalSettingsChanges(context.Context, string) ([]store.SettingChange, error) {
+	return nil, store.ErrSettingsHistory
+}
+
+func (h unreadableHistory) GetMarshalSettings(context.Context, string) (store.MarshalRecord[marshal.Settings], error) {
+	s := marshal.DefaultSettings()
+	s.WorkMode = h.mode
+	return store.MarshalRecord[marshal.Settings]{Value: s}, nil
+}
+
+// A newer choice of the work mode counts also when the history cannot be read.
+func TestNewerModeCountsWithoutTheHistory(t *testing.T) {
+	c := store.SettingChange{Key: "work-mode", New: string(marshal.WorkModeManual)}
+	if modeChangedAgain(t.Context(), unreadableHistory{marshal.WorkModeManual}, "p", c) {
+		t.Error("the mode is still the chosen one")
+	}
+	if !modeChangedAgain(t.Context(), unreadableHistory{marshal.WorkModeAuto}, "p", c) {
+		t.Error("the newer mode was not noticed")
 	}
 }

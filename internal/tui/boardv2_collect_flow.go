@@ -228,6 +228,7 @@ func (w *Workspace) flowInputs() flowIn {
 	w.applyManualFlow(&in)
 	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)
 	in.draftRejected = w.draftRejectedNow()
+	in.signInExpired = w.signInExpiredNow()
 	if in.fixingPlan() {
 		if line, _ := planningContextLine(in.draftRejected.reason); line != "" {
 			in.plannerError = firstNonEmpty(in.plannerError, in.draftRejected.reason)

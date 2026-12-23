@@ -564,7 +564,7 @@ func (s *Server) dispatchTool(ctx context.Context, caller auth.Principal, name s
 		switch name {
 		case "memory_status", "memory_recall", "memory_remember", "design_record":
 		default:
-			return "", fmt.Errorf("%w: session memory tool required", model.ErrPolicyDenied)
+			return "", fmt.Errorf("%w: %s", model.ErrPolicyDenied, sessionTakesNoOrders)
 		}
 	}
 	principalID := caller.ID

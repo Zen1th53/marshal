@@ -283,9 +283,9 @@ func TestHomeLinesAreNotCutMidSentenceAt80And90Columns(t *testing.T) {
 		Pause: &marshal.Pause{Reason: "governed task top-words-test reached its rework limit", Code: marshal.CodeGovernedRework, Action: marshal.PauseUsePlan, TaskID: "top-words-test"},
 		Tasks: []marshal.Task{{PlanTaskID: "top-words-test", Worker: "codex", State: marshal.Returned}}}
 	paused := trialFlow(run, nil, 0, false)
-	merge, task := "merge it", "governed task"
+	merge, task, say := "merge it", "governed task", "type /marshal merge order-1"
 	if editionExtreme {
-		merge, task = "merge it to put it on your branch", "task"
+		merge, task, say = "merge it to put it on your branch", "task", "say “merge order-1” in chat"
 	}
 	for _, cols := range []int{80, 90} {
 		var b vm.Board
@@ -294,7 +294,7 @@ func TestHomeLinesAreNotCutMidSentenceAt80And90Columns(t *testing.T) {
 		p := homePrimary{label: turn.label(), kind: "manual", task: turn.task, manual: turn}
 		got := visible(renderHome(paused.v, b, p, cols, 24))
 		for _, want := range []string{
-			"order-1 is built: " + merge + " (a review first is optional) · say “merge order-1” in chat — y merge order-1",
+			"order-1 is built: " + merge + " (a review first is optional) · " + say + " — y merge order-1",
 			"▮ waits for you · " + task + " top-words-test reached its rework limit",
 		} {
 			if !strings.Contains(got, want) {

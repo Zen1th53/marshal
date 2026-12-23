@@ -2,9 +2,12 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net"
 	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -12,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
@@ -94,6 +98,19 @@ func TestUnixServerTaskFlowAndTypedConflict(t *testing.T) {
 	}
 	if _, err := client.Release(context.Background(), app.ReleaseRequest{TaskID: "TASK-001"}); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// An attached window asks a run again after a conflict, so it has to see one.
+func TestRunConflictStaysAConflictForTheClient(t *testing.T) {
+	w := httptest.NewRecorder()
+	writeError(w, "", fmt.Errorf("%w: run moved from version 1 to 2", execution.ErrRunConflict))
+	var reply Envelope
+	if err := json.NewDecoder(w.Body).Decode(&reply); err != nil {
+		t.Fatal(err)
+	}
+	if err := remoteError(reply.Error); !errors.Is(err, model.ErrConflict) || !strings.Contains(err.Error(), "run moved from version 1 to 2") {
+		t.Fatalf("the client sees %v", err)
 	}
 }
 

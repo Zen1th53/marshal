@@ -1399,6 +1399,12 @@ func ManualRunBusyStep(err error) (runID, step string) {
 var manualRunLockWait = 2 * time.Minute
 
 func lockManualOwnerOrder(ctx context.Context, w *runWriter) error {
+	if IsOwnerSequenceTask(ctx) {
+		// A step of "review X, then merge it" is about X alone: like the typed
+		// command it does not wait for the reviews of other tasks. A slow step
+		// holds the writer, and the stage refuses while X itself is reviewed.
+		return waitManualPlanWriter(ctx, &w.mu)
+	}
 	if DeferredOwnerApply(ctx) {
 		for {
 			if err := waitManualPlanWriter(ctx, &w.mu); err != nil {

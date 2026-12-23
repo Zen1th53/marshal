@@ -88,8 +88,8 @@ func (r *Runtime) roleAuth(ctx context.Context, provider string) ProviderAuthSta
 				return AuthStatusSignedIn
 			}
 		}
-		if quotas := r.limitReadings(ctx); quotas != nil {
-			q, _ := usage.DispatchQuota(quotas, provider)
+		if polling := r.pollingService.Load(); polling != nil {
+			q, _ := usage.DispatchQuota(polling.Quotas(), provider)
 			if q.Known && !q.Stale && q.Err == "" && (q.From == "Claude subscription" || q.From == "agy /usage") {
 				return AuthStatusSignedIn
 			}
@@ -257,9 +257,18 @@ func (r *Runtime) RoleModelSweep(role string) func(ctx context.Context, provider
 	}
 }
 
+// AgyCannotPlan reports agy in an edition that has no check it accepts for the
+// Marshal. No model and no new check changes that.
+func AgyCannotPlan(provider string) bool {
+	return provider == "agy" && !privateAGYEnabled() && !plansWithNativeAgy("planner", provider)
+}
+
 func (r *Runtime) selectSweepModel(ctx context.Context, sweep *roleSelection, provider, explicit, preferred string) (string, error) {
 	if sweep.role == "planner" && provider == "opencode" {
 		return "", errors.New(providerspec.OpenCodeWorkerOnly)
+	}
+	if sweep.role == "planner" && AgyCannotPlan(provider) {
+		return "", errors.New(providerspec.AgyNotGovernedMarshal)
 	}
 	s := r.Marshal()
 	if s == nil {

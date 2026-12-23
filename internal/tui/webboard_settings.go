@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/webboard"
@@ -151,10 +152,7 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 			if c.Key == "work-mode" {
 				// Another writer can commit between effect and publication.
 				// Only a newer mode change supersedes this briefing.
-				history, _ := st.MarshalSettingsChanges(context.Background(), i.ProjectID)
-				if slices.ContainsFunc(history, func(newer store.SettingChange) bool {
-					return newer.Key == c.Key && newer.Revision > c.Revision
-				}) {
+				if modeChangedAgain(context.Background(), st, i.ProjectID, c) {
 					continue
 				}
 			}
@@ -162,6 +160,25 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 		}
 	}
 	return res
+}
+
+// modeChangedAgain reports a newer choice of the work mode than c. Where the
+// history cannot be read whole, the mode that is saved now decides.
+func modeChangedAgain(ctx context.Context, st interface {
+	MarshalSettingsChanges(context.Context, string) ([]store.SettingChange, error)
+	GetMarshalSettings(context.Context, string) (store.MarshalRecord[marshal.Settings], error)
+}, project string, c store.SettingChange) bool {
+	history, err := st.MarshalSettingsChanges(ctx, project)
+	if slices.ContainsFunc(history, func(newer store.SettingChange) bool {
+		return newer.Key == c.Key && newer.Revision > c.Revision
+	}) {
+		return true
+	}
+	if err == nil {
+		return false
+	}
+	now, err := st.GetMarshalSettings(ctx, project)
+	return err == nil && string(now.Value.EffectiveWorkMode()) != c.New
 }
 
 // webMarshalOwnEditable reports whether the Web Board may edit the Marshal's
