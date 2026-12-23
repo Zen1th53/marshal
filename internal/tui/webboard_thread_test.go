@@ -105,7 +105,7 @@ func (p webThreadPage) wait(what string, cond func(*webboard.Thread) bool) json.
 // conversation through the running server: no chat, an open chat, a
 // streaming reply, its end, and a reconnect that repeats the same rows.
 func TestWebThreadShowsTheRealChat(t *testing.T) {
-	w, runtime := receiptTestWorkspace(t, "web-thread")
+	w, _ := receiptTestWorkspace(t, "web-thread")
 	t.Cleanup(w.Close)
 	seedMarshalRunForReceiptTest(t, w, "work", marshal.Run{State: marshal.Dispatching, PlanID: "plan-1", PlanVersion: 1,
 		Tasks: []marshal.Task{{PlanTaskID: "one", Title: "One", Worker: "codex", State: marshal.Queued}}})
@@ -119,7 +119,7 @@ func TestWebThreadShowsTheRealChat(t *testing.T) {
 	}
 
 	fake := newFakeChatTransport()
-	d := consoleThreadAttach(t, w, runtime.ProjectRoot(), fake)
+	consoleThreadAttach(t, w, fake)
 	t.Cleanup(w.stopNativeChat)
 	empty := page.wait("the open chat", func(th *webboard.Thread) bool { return th != nil && th.Available && len(th.Turns) == 0 })
 
@@ -177,10 +177,9 @@ func TestWebThreadShowsTheRealChat(t *testing.T) {
 
 	// A new chat starts its own rows: none of them is taken for an old one.
 	w.stopNativeChat()
-	_ = d.Close()
 	page.wait("the closed chat", func(th *webboard.Thread) bool { return th == nil })
 	next := newFakeChatTransport()
-	consoleThreadAttach(t, w, runtime.ProjectRoot(), next)
+	consoleThreadAttach(t, w, next)
 	if w.sayToMarshal(t.Context(), "hello from the page") == 0 {
 		t.Fatal("the second chat took no message")
 	}
@@ -192,12 +191,12 @@ func TestWebThreadShowsTheRealChat(t *testing.T) {
 // A message sent while a reply runs waits, on the Home page's box and on the
 // chat's own action: both say so, and it goes in when the reply is done.
 func TestWebMessageDuringAReplyWaitsAndSaysSo(t *testing.T) {
-	w, runtime := receiptTestWorkspace(t, "web-busy")
+	w, _ := receiptTestWorkspace(t, "web-busy")
 	t.Cleanup(w.Close)
 	seedMarshalRunForReceiptTest(t, w, "work", marshal.Run{State: marshal.Dispatching, PlanID: "plan-1", PlanVersion: 1,
 		Tasks: []marshal.Task{{PlanTaskID: "one", Title: "One", Worker: "codex", State: marshal.Queued}}})
 	tr := newFakeChatTransport()
-	consoleThreadAttach(t, w, runtime.ProjectRoot(), tr)
+	consoleThreadAttach(t, w, tr)
 	t.Cleanup(w.stopNativeChat)
 	first := runTestAction(t, w, mustRunCapability(t, w, "run/chat.send"), "a0112233445566778899aabbccddeeff", webboard.SettingPayload{Text: "first"})
 	if r := w.webWorkCommand(first); r.Status != "done" {

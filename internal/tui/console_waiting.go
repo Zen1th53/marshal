@@ -184,9 +184,6 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 		}
 		notice(from, where)
 	}
-	if b.Home.BlockedChatAside {
-		notice("send or clear your unsent text in the Marshal chat", whereChat)
-	}
 	if first > 0 {
 		it := q.items[first]
 		q.items = slices.Insert(slices.Delete(q.items, first, first+1), 0, it)

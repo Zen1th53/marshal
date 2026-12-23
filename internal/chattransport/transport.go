@@ -421,22 +421,6 @@ func (ExecRunner) Output(ctx context.Context, binary string, args ...string) ([]
 	return workerlaunch.Output(cmd)
 }
 
-// New returns the structured transport for a Marshal provider, or
-// ErrUnqualified when that provider has none MARSHAL qualifies yet.
-func New(provider string, runner Runner) (Transport, error) {
-	if runner == nil {
-		runner = ExecRunner{}
-	}
-	switch provider {
-	case "claude":
-		return NewClaude(runner), nil
-	case "codex":
-		return NewCodex(runner), nil
-	default:
-		return nil, fmt.Errorf("%w: %s has no qualified structured chat mode", ErrUnqualified, provider)
-	}
-}
-
 // version is a dotted numeric version.
 type version [3]int
 
@@ -537,25 +521,4 @@ func OneLine(s string, limit int) string {
 		out = string(runes[:max(0, limit-1)]) + "…"
 	}
 	return out
-}
-
-// Probe qualifies a provider binary without starting a conversation, so a
-// caller can fall back before preparing anything for the structured mode.
-func Probe(ctx context.Context, provider, binary string, runner Runner) error {
-	if runner == nil {
-		runner = ExecRunner{}
-	}
-	if provider == "codex" {
-		_, err := probeCodex(ctx, binary, runner)
-		return err
-	}
-	if provider != "claude" {
-		_, err := New(provider, runner)
-		return err
-	}
-	out, err := runner.Output(ctx, binary, "--version")
-	if err != nil {
-		return fmt.Errorf("%w: claude --version: %v", ErrUnqualified, err)
-	}
-	return ClaudeRange.Qualify(string(out))
 }

@@ -102,11 +102,7 @@ func TestOwnerMessageAfterFailedSend(t *testing.T) {
 			w, runtime := realControlWorkspace(t, "SESSION-failed-send", false)
 			w.screen = NewScreen(nil)
 			fake := &failingChat{newFakeChatTransport(), c.err}
-			durable, err := chattransport.Persisted(fake, statepath.Path(runtime.ProjectRoot(), "chat-outbox.json"))
-			if err != nil {
-				t.Fatal(err)
-			}
-			w.attachNativeChat(durable, runtime.ProjectRoot(), nil, nil, nil, nil, "", false)
+			w.attachNativeChat(fake, runtime.ProjectRoot(), nil, nil, nil, nil, "", false)
 			t.Cleanup(w.stopNativeChat)
 			typeInChat(t, w, "ship it")
 			chatWaitFor(t, "the failure in the chat", func() bool {
@@ -119,13 +115,8 @@ func TestOwnerMessageAfterFailedSend(t *testing.T) {
 			w.chat.mu.Lock()
 			input := w.chat.view.Text()
 			w.chat.mu.Unlock()
-			if pending := durable.Pending(); (pending != nil) != c.uncertain || (input == "ship it") == c.uncertain {
-				t.Fatalf("pending %+v, chat input %q", pending, input)
-			}
-			if c.uncertain {
-				if err := durable.Send(t.Context(), *durable.Pending()); err == nil || len(fake.sentTurns()) != 1 {
-					t.Fatalf("the uncertain message was sent again (%v)", err)
-				}
+			if (input == "ship it") == c.uncertain {
+				t.Fatalf("chat input %q", input)
 			}
 		})
 	}

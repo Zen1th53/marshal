@@ -234,24 +234,16 @@ func TestFlowFromYouDerivation(t *testing.T) {
 			t.Fatalf("next ask = %q", got)
 		}
 	})
-	t.Run("inbox decision and blocked chat", func(t *testing.T) {
+	t.Run("inbox decision", func(t *testing.T) {
 		in := flowWith(flowRun(marshal.Dispatching, 3, 1, 1), nil, nil)
 		in.v.board.Inbox = []boardmodel.InboxItem{boardmodel.NewInboxItem(permission.Request{Kind: "network", Object: "api.github.com", TaskID: "T02"})}
-		in.chatBlocked = 1
 		got, ok := fromYou(in)
 		if got != "T02: allow network access to api.github.com" || ok {
 			t.Fatalf("from you = %q %v", got, ok)
 		}
 		ib := flowInbox(in)
 		if ib.Count != 1 || len(ib.Lines) != 1 || ib.Next != next {
-			t.Fatalf("inbox = %+v, want the one decision; the blocked chat is not an inbox item", ib)
-		}
-	})
-	t.Run("blocked chat alone", func(t *testing.T) {
-		in := flowWith(flowRun(marshal.Dispatching, 3, 1, 1), nil, nil)
-		in.chatBlocked = 2
-		if got, ok := fromYou(in); got != "send or clear your unsent text in the Marshal chat" || ok {
-			t.Fatalf("from you = %q %v", got, ok)
+			t.Fatalf("inbox = %+v, want the one decision", ib)
 		}
 	})
 	t.Run("paused run", func(t *testing.T) {

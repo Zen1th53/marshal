@@ -75,7 +75,6 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 	view := vm.Chat{Bound: bound, Restarts: c.restarts, ReboundAt: c.reboundAt, Resent: c.resent, InputClear: inputClear, InputKnown: inputKnown, Answered: c.answered}
 	restarting := c.restarts > 0 && c.restartAt.After(c.reboundAt) && bindingKnown && !bound
 	view.Error = c.failure
-	blocked := c.blocked
 	requests := make([]vm.Request, 0, len(c.requests))
 	for i := len(c.requests) - 1; i >= 0; i-- { // newest first
 		r := c.requests[i]
@@ -96,10 +95,6 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 		view.Stage = ""
 	case !bindingKnown:
 		view.Stage = chatCheckingBinding
-	case blocked == chatQueuedUnsent:
-		view.Stage = "sending"
-	case blocked == chatQueuedOwnerInput:
-		view.Stage = "waiting on your input"
 	case !bound:
 		view.Stage = "not bound"
 	case !session.live:

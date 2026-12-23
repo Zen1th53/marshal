@@ -396,7 +396,7 @@ func TestHostAskAnswerAfterTUIDetach(t *testing.T) {
 	// Drop the terminal receiver and ledger. The retained launch and the
 	// bound owner action must use host state exclusively.
 	w.chat.mu.Lock()
-	w.chat.tr, w.chat.hostSend = nil, nil
+	w.chat.tr = nil
 	w.chat.mu.Unlock()
 	w.permissions.mu.Lock()
 	w.permissions.askLedger = nil

@@ -73,9 +73,6 @@ func (w *Workspace) chatTurnTime() *vm.TurnTime {
 // hostedConversation is the host's ID of the conversation that tr shows, "" for
 // a chat that the host does not keep.
 func hostedConversation(tr chattransport.Transport) string {
-	if d, ok := tr.(*chattransport.Durable); ok {
-		tr = d.Transport
-	}
 	if hosted, ok := tr.(hostedChat); ok {
 		return hosted.ConversationID()
 	}

@@ -56,7 +56,7 @@ func TestManualStepsFromTheConsole(t *testing.T) {
 	}
 	if !w.nativeChatShown() {
 		fake = newFakeChatTransport()
-		consoleThreadAttach(t, w, w.providerRoot(), fake)
+		consoleThreadAttach(t, w, fake)
 	}
 	if w.uiEvents == nil {
 		w.uiEvents = make(chan func(), 64)

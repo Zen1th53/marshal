@@ -125,14 +125,7 @@ func TestDidThisArriveSettles(t *testing.T) {
 	log := newConsoleThreadLog()
 	log.session, log.hosted = "chat-1", true
 	log.queue = &control.MessageQueue{Messages: []control.QueuedMessage{{ID: "one", State: "uncertain", Text: "one"}, {ID: "two", State: "uncertain", Text: "two"}}}
-	w.chat.mu.Lock()
-	w.chat.tr = &consoleThreadTap{log: log}
-	w.chat.mu.Unlock()
-	defer func() {
-		w.chat.mu.Lock()
-		w.chat.tr = nil
-		w.chat.mu.Unlock()
-	}()
+	showThread(t, w, log)
 	c.delivery = consoleDelivery{conversation: "chat-1", open: true, at: "one"}
 	draw := func() {
 		c.deliveryRows(c.thread, boardVisual{theme: w.theme}, console.View{Cols: 100, Rows: 30, Keys: true}, 0)

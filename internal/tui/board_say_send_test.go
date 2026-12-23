@@ -12,7 +12,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
-	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // stuckTransport is a provider at the moment Marshal dies: Send never
@@ -43,23 +42,11 @@ func (f *failingTransport) Send(ctx context.Context, turn chattransport.Turn) er
 	return f.err
 }
 
-// attachDurable opens the chat of root over tr, with the saved outbox.
-func attachDurable(t *testing.T, w *Workspace, root string, tr chattransport.Transport) *chattransport.Durable {
-	t.Helper()
-	d, err := chattransport.Persisted(tr, statepath.Path(root, "chat-outbox.json"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	w.attachNativeChat(d, root, nil, nil, nil, nil, "", false, "codex")
-	w.notePendingNativeChat(d)
-	return d
-}
-
-func durableChat(t *testing.T, tr chattransport.Transport) (*Workspace, *app.Runtime) {
+func sayingChat(t *testing.T, tr chattransport.Transport) (*Workspace, *app.Runtime) {
 	t.Helper()
 	w, runtime := realControlWorkspace(t, "SESSION-say-send", false)
 	w.screen = NewScreen(nil)
-	attachDurable(t, w, runtime.ProjectRoot(), tr)
+	w.attachNativeChat(tr, runtime.ProjectRoot(), nil, nil, nil, nil, "", false, "codex")
 	t.Cleanup(w.stopNativeChat)
 	return w, runtime
 }
@@ -96,11 +83,11 @@ func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 		for _, stage := range []string{"waiting", "before the write", "after the write"} {
 			t.Run(name+"/"+stage, func(t *testing.T) {
 				tr := &stuckTransport{fakeChatTransport: newFakeChatTransport(), written: stage == "after the write", entered: make(chan string, 4), release: make(chan struct{})}
-				w, runtime := durableChat(t, tr)
+				w, runtime := sayingChat(t, tr)
 				t.Cleanup(func() { close(tr.release) })
 				root := runtime.ProjectRoot()
 				if stage == "waiting" {
-					go func() { _ = w.deliverNativeChatTurn(context.Background(), "earlier") }()
+					go func() { _ = tellMarshal(context.Background(), w, "earlier") }()
 					<-tr.entered
 				}
 				sender.send(t, w)
@@ -122,7 +109,7 @@ func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 				next.workDir = root
 				defer next.Close()
 				again := newFakeChatTransport()
-				attachDurable(t, next, root, again)
+				next.attachNativeChat(again, root, nil, nil, nil, nil, "", false, "codex")
 				if card := next.recoverOpenAsk(); card != nil {
 					next.answerAskBound(t.Context(), askAnswerBinding{Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision, Actor: "owner:tui"})
 				}
@@ -137,7 +124,7 @@ func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 					third.workDir = root
 					defer third.Close()
 					later := newFakeChatTransport()
-					attachDurable(t, third, root, later)
+					third.attachNativeChat(later, root, nil, nil, nil, nil, "", false, "codex")
 					defer func() {
 						if got := later.sentTurns(); len(got) != 0 {
 							t.Errorf("a further start sent %q", got)
@@ -159,7 +146,7 @@ func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				if saved := stage != "waiting" || sender.owner; saved && !strings.Contains(pending, text) {
+				if sender.owner && !strings.Contains(pending, text) {
 					t.Fatalf("the unconfirmed message is not shown: %q", pending)
 				}
 			})
@@ -172,8 +159,8 @@ func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 // turn is running.
 func TestBoardMessagesWaitForTheRunningTurn(t *testing.T) {
 	tr := newFakeChatTransport()
-	w, runtime := durableChat(t, tr)
-	if err := w.deliverNativeChatTurn(t.Context(), "a notice"); err != nil {
+	w, runtime := sayingChat(t, tr)
+	if err := tellMarshal(t.Context(), w, "a notice"); err != nil {
 		t.Fatal(err)
 	}
 	w.sayToMarshal(t.Context(), "first")
@@ -215,8 +202,8 @@ func TestBoardMessagesWaitForTheRunningTurn(t *testing.T) {
 // A notice about a request that is over is not sent.
 func TestRequestNoticeEndsWithItsRequest(t *testing.T) {
 	tr := newFakeChatTransport()
-	w, _ := durableChat(t, tr)
-	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
+	w, _ := sayingChat(t, tr)
+	if err := tellMarshal(t.Context(), w, "earlier"); err != nil {
 		t.Fatal(err)
 	}
 	request, over := context.WithCancel(t.Context())
@@ -245,7 +232,7 @@ func TestBoardMessageFailureIsTold(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			tr := &failingTransport{newFakeChatTransport(), tc.err}
-			w, _ := durableChat(t, tr)
+			w, _ := sayingChat(t, tr)
 			w.sayToMarshal(t.Context(), "hello there")
 			chatWaitFor(t, "the outcome", func() bool { return strings.Contains(quitOutput(w), tc.says) })
 			time.Sleep(3 * sayPoll)
@@ -304,8 +291,8 @@ func TestStoppedDelivererReleasesQueue(t *testing.T) {
 // leaves the card open.
 func TestAskAnswerWaitsForTheRunningTurn(t *testing.T) {
 	tr := newFakeChatTransport()
-	w, _ := durableChat(t, tr)
-	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
+	w, _ := sayingChat(t, tr)
+	if err := tellMarshal(t.Context(), w, "earlier"); err != nil {
 		t.Fatal(err)
 	}
 	w.openAsk(portableAskProposal(t, "What now?", `[{"key":"enter","label":"go on"},{"key":"s","label":"stop"}]`))
@@ -321,7 +308,7 @@ func TestAskAnswerWaitsForTheRunningTurn(t *testing.T) {
 	}
 
 	bad := &failingTransport{newFakeChatTransport(), chattransport.Refuse(errors.New("no such model"))}
-	w, _ = durableChat(t, bad)
+	w, _ = sayingChat(t, bad)
 	w.openAsk(portableAskProposal(t, "What now?", `[{"key":"enter","label":"go on"},{"key":"s","label":"stop"}]`))
 	w.answerAsk(0)
 	if card := w.currentAsk(); card == nil || card.answerPending() || card.RequestReceipt.DeliveryState != "failed" {
@@ -372,7 +359,7 @@ func TestOldAskAnswersReadTruthfully(t *testing.T) {
 // that goes out.
 func TestWebSaysAWaitingMessageIsQueued(t *testing.T) {
 	tr := newFakeChatTransport()
-	w, _ := durableChat(t, tr)
+	w, _ := sayingChat(t, tr)
 	if res := w.webDeliverChat("first"); res.Status != "sent" {
 		t.Fatalf("free chat: %+v", res)
 	}

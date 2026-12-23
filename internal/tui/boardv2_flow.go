@@ -74,7 +74,6 @@ type flowIn struct {
 	chatModel        string
 	marshalProvider  string
 	marshalModel     string // as the top bar names it ("Opus 5.5")
-	chatBlocked      int
 	chatWaiting      int
 	// chatAsked is set when the Marshal's last chat turn asked the owner
 	// something and the chat's input sits idle (chatAskedIn).
@@ -786,12 +785,11 @@ func flowRunWork(in flowIn) string {
 // ownerAsk is one thing that waits for the owner. inbox marks the ones the
 // inbox counts.
 type ownerAsk struct {
-	line        string
-	inbox       bool
-	kind        string
-	ref         string // the Inbox selection route and the target key
-	turn        bool   // the Manual command outside the inbox
-	blockedChat bool
+	line  string
+	inbox bool
+	kind  string
+	ref   string // the Inbox selection route and the target key
+	turn  bool   // the Manual command outside the inbox
 }
 
 // The refs of the inbox lines a click reaches (boardv2_mouse.go).
@@ -864,9 +862,6 @@ func ownerAsks(in flowIn) []ownerAsk {
 	pausedMerge := turn != nil && turn.step == "merge" && turn.afterPause
 	if pausedMerge {
 		add(true, turn.ask())
-	}
-	if in.chatBlocked > 0 {
-		out = append(out, ownerAsk{line: homeAskLine("send or clear your unsent text in the Marshal chat"), blockedChat: true})
 	}
 	if m := in.milestone; !in.hasRun && m != nil && m.OwnerTurn && len(out) == 0 {
 		if in.archPending && m.Step == stageArch {
@@ -993,13 +988,12 @@ func (in flowIn) architectureBlocks() bool {
 }
 
 type fromYouItem struct {
-	source      vm.AttentionKind
-	rank        fromYouUrgency
-	line        string
-	ok          bool
-	card        bool
-	turn        bool
-	blockedChat bool
+	source vm.AttentionKind
+	rank   fromYouUrgency
+	line   string
+	ok     bool
+	card   bool
+	turn   bool
 }
 
 func fromYou(in flowIn) (string, bool) {
@@ -1067,7 +1061,7 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		}
 		pick(decisionUrgency(d.Kind, d.AnswerPending, archBlocks), line, true)
 	}
-	if in.chatAsked && in.chatBlocked == 0 && pick(fromYouQuestion, vm.ChatAskedLine) {
+	if in.chatAsked && pick(fromYouQuestion, vm.ChatAskedLine) {
 		best.source = vm.AttentionChat
 	}
 	if in.plannerError == marshalChatEndedLine && !in.chatBlocksPlanning() {
@@ -1094,7 +1088,7 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 	}
 	for _, ask := range ownerAsks(in) {
 		if (b == nil || ask.kind == "") && pick(decisionUrgency(ask.kind, false, archBlocks), ask.line) {
-			best.source, best.turn, best.blockedChat = vm.AttentionOwner, ask.turn, ask.blockedChat
+			best.source, best.turn = vm.AttentionOwner, ask.turn
 			if ask.inbox {
 				best.source = vm.AttentionInbox
 			}

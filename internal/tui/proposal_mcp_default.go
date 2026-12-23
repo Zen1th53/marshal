@@ -37,8 +37,6 @@ func (w *Workspace) chatAuthorityBound() bool { return true }
 
 func (w *Workspace) boardChatAuthorityBound() (bound, known bool) { return true, true }
 
-func (w *Workspace) keepNativeChatForHost() bool { return false }
-
 func (w *Workspace) nativeProposalLaunchID() string { return "" }
 
 func (*Workspace) reconcileArchitectureMCP(context.Context, string) {}

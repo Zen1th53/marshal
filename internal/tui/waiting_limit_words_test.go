@@ -52,10 +52,7 @@ func TestWordsOfTheLimitWait(t *testing.T) {
 				c.keys, c.focus.keys = true, true
 				log := newConsoleThreadLog()
 				log.session, log.hosted, log.queue = "chat-1", true, &control.MessageQueue{Messages: tc.messages, Limit: tc.limit}
-				w.chat.mu.Lock()
-				w.chat.tr = &consoleThreadTap{log: log}
-				w.chat.mu.Unlock()
-				t.Cleanup(func() { w.chat.mu.Lock(); w.chat.tr = nil; w.chat.mu.Unlock() })
+				showThread(t, w, log)
 				c.delivery = consoleDelivery{conversation: "chat-1", open: open}
 				rows := c.deliveryRows(c.thread, boardVisual{theme: w.theme}, console.View{Cols: 140, Rows: 30, Keys: true}, 0)
 				text := StripANSI(strings.Join(rows, "\n"))

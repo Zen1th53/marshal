@@ -3,10 +3,6 @@
 package tui
 
 import (
-	"context"
-	"errors"
-	"fmt"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -16,35 +12,38 @@ import (
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
-// consoleThreadChat docks a structured chat the way launchNativeChat does,
-// with the Console tap below the durable outbox, and focuses it.
-func consoleThreadChat(t *testing.T, tr chattransport.Transport) (*consoleThread, *chattransport.Durable) {
+// consoleThreadChat opens a chat with tr as its provider and focuses it.
+func consoleThreadChat(t *testing.T, tr chattransport.Transport) *consoleThread {
 	t.Helper()
 	// The chat saves into this test's folder until the workspace has closed:
 	// made before the workspace, the folder is deleted after it.
 	t.TempDir()
-	w, runtime := realControlWorkspace(t, "SESSION-console-thread", false)
+	w, _ := realControlWorkspace(t, "SESSION-console-thread", false)
 	w.screen = NewScreen(nil)
 	w.mu.Lock()
 	w.state.Marshal = &MarshalPanel{RunID: "run"}
 	w.mu.Unlock()
-	d := consoleThreadAttach(t, w, runtime.ProjectRoot(), tr)
-	t.Cleanup(w.stopNativeChat)
+	consoleThreadAttach(t, w, tr)
 	c := w.newConsoleThread()
 	t.Cleanup(c.dispose)
-	return c, d
+	return c
 }
 
-func consoleThreadAttach(t *testing.T, w *Workspace, root string, tr chattransport.Transport) *chattransport.Durable {
+// consoleThreadAttach opens a new conversation of the host with tr as its
+// provider, in place of the one before.
+func consoleThreadAttach(t *testing.T, w *Workspace, tr chattransport.Transport) {
 	t.Helper()
-	d, err := chattransport.Persisted(tapConsoleThread(tr), filepath.Join(t.TempDir(), "chat-outbox.json"))
-	if err != nil {
+	withChatHost(t, w)
+	w.stopNativeChat()
+	if err := forgetChatConversation(w.providerRoot()); err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(func() { _ = d.Close() })
-	w.attachNativeChat(d, root, nil, nil, nil, nil, "", false)
+	standInProvider(t, func(string) (chattransport.Transport, error) { return tr, nil })
+	t.Cleanup(w.stopNativeChat)
+	if err := launchHostedFake(t, w); err != nil {
+		t.Fatal(err)
+	}
 	w.focusNativeChat(true)
-	return d
 }
 
 func consoleThreadText(c *consoleThread, cols, rows int) string {
@@ -79,7 +78,7 @@ func consoleThreadSay(t *testing.T, c *consoleThread, text string) string {
 	return last()
 }
 
-// consoleThreadTurns is the owner turn IDs the tap observed, oldest first.
+// consoleThreadTurns is the owner turn IDs in the record, oldest first.
 func consoleThreadTurns(w *Workspace) []string {
 	log := w.consoleThreadCurrent()
 	if log == nil {
@@ -122,7 +121,7 @@ func consoleThreadSize(t *testing.T, c *consoleThread, cols, rows int) {
 // streaming, a tool, the final reply and the turn's end.
 func TestConsoleThreadFollowsTheRealChat(t *testing.T) {
 	fake := newFakeChatTransport()
-	c, _ := consoleThreadChat(t, fake)
+	c := consoleThreadChat(t, fake)
 	w := c.w
 	w.mu.Lock()
 	w.state.KnownSecrets = []string{"hidden-value-4821"}
@@ -195,7 +194,7 @@ func TestConsoleThreadFollowsTheRealChat(t *testing.T) {
 func TestConsoleThreadInterruptedAndLateOutput(t *testing.T) {
 	for _, named := range []bool{true, false} {
 		fake := newFakeChatTransport()
-		c, _ := consoleThreadChat(t, fake)
+		c := consoleThreadChat(t, fake)
 		first := consoleThreadSay(t, c, "first")
 		fake.events <- chattransport.Event{Kind: chattransport.EventText, TurnID: first, MessageID: "a", Text: "done first"}
 		fake.events <- chattransport.Event{Kind: chattransport.EventResult, TurnID: first}
@@ -217,92 +216,12 @@ func TestConsoleThreadInterruptedAndLateOutput(t *testing.T) {
 	}
 }
 
-type consoleThreadRefusingTransport struct{ *fakeChatTransport }
-
-func (consoleThreadRefusingTransport) Send(context.Context, chattransport.Turn) error {
-	return errors.New("stdin closed")
-}
-
-// A write the provider never took shows the turn as interrupted; the
-// controller keeps the text in the outbox, so nothing typed is lost.
-func TestConsoleThreadUndeliveredKeepsText(t *testing.T) {
-	c, d := consoleThreadChat(t, consoleThreadRefusingTransport{newFakeChatTransport()})
-	consoleThreadSay(t, c, "keep me")
-	got := consoleThreadWait(t, c, "the undelivered turn", 80, 21, func(s string) bool { return strings.Contains(s, "Turn interrupted") })
-	if !strings.Contains(got, "keep me") {
-		t.Fatalf("prompt lost:\n%s", got)
-	}
-	if p := d.Pending(); p == nil || p.Text != "keep me" {
-		t.Fatalf("outbox lost the text: %+v", p)
-	}
-	chatWaitFor(t, "the failure note", func() bool { return c.notice().Failed })
-	// The transcript already shows this message as a turn.
-	if n := c.notice(); n.Unsent != "" || !strings.Contains(n.Text, "stdin closed") {
-		t.Fatalf("notice %+v", n)
-	}
-}
-
-// A message sent while a turn runs is refused by the outbox and never
-// becomes a turn. The controller puts it back in the chat's input; the
-// notice carries the reason and the text either way.
-func TestConsoleThreadRefusedWhileBusy(t *testing.T) {
-	fake := newFakeChatTransport()
-	c, _ := consoleThreadChat(t, fake)
-	w := c.w
-	turn := consoleThreadSay(t, c, "long job")
-	if n := c.notice(); n != (consoleThreadNotice{}) {
-		t.Fatalf("a delivered message has the notice %+v", n)
-	}
-	w.composer.SetText("another draft")
-	consoleThreadType(t, c, "also this")
-	c.key(t.Context(), KeyEvent{Type: KeyEnter})
-	chatWaitFor(t, "the refusal", func() bool { return c.notice().Failed })
-	if n := c.notice(); n.Unsent != "also this" || !strings.Contains(n.Text, "still running") {
-		t.Fatalf("notice %+v", n)
-	}
-	if got := w.consoleThreadDraft(); got != "also this" {
-		t.Fatalf("the refused text did not return to the prompt: %q", got)
-	}
-	if got := w.composer.Text(); got != "another draft" {
-		t.Fatalf("the Board draft became %q", got)
-	}
-	if n := len(fake.sentTurns()); n != 1 {
-		t.Fatalf("%d turns reached the provider", n)
-	}
-	// The running turn goes on, whole.
-	fake.events <- chattransport.Event{Kind: chattransport.EventText, TurnID: turn, MessageID: "m1", Text: "long answer"}
-	fake.events <- chattransport.Event{Kind: chattransport.EventResult, TurnID: turn}
-	got := consoleThreadWait(t, c, "the running turn's end", 80, 21, func(s string) bool {
-		return strings.Contains(s, "long answer") && !strings.Contains(s, "Turn running")
-	})
-	if strings.Contains(got, "also this") || strings.Contains(got, "Transcript gap") {
-		t.Fatalf("the refused message entered the transcript:\n%s", got)
-	}
-	w.chatNote(chat.Note, "a later note")
-	if n := c.notice(); n.Unsent != "also this" || n.Text != "a later note" {
-		t.Fatalf("the unsent text was forgotten: %+v", n)
-	}
-	// Running a command does not lose it either.
-	w.focusNativeChat(true)
-	c.key(t.Context(), KeyEvent{Type: KeyCtrlU})
-	consoleThreadType(t, c, "/marshal status")
-	c.key(t.Context(), KeyEvent{Type: KeyEnter})
-	if n := c.notice(); n.Unsent != "also this" {
-		t.Fatalf("a command dropped the unsent text: %+v", n)
-	}
-	w.focusNativeChat(true)
-	consoleThreadSay(t, c, "also this")
-	if n := c.notice(); n != (consoleThreadNotice{}) {
-		t.Fatalf("notice after the resend %+v", n)
-	}
-}
-
 // Scroll keys move the transcript and never touch the draft; every other
 // key stays the controller's. Keys the controller passes on still reach the
 // Board's Stop confirmation. Sending returns to the latest row.
 func TestConsoleThreadKeysKeepTheController(t *testing.T) {
 	fake := newFakeChatTransport()
-	c, _ := consoleThreadChat(t, fake)
+	c := consoleThreadChat(t, fake)
 	w := c.w
 	turn := consoleThreadSay(t, c, "fill")
 	var long []string
@@ -355,12 +274,12 @@ func TestConsoleThreadKeysKeepTheController(t *testing.T) {
 // In Manual the four functions are typed commands: the controller's command
 // path runs each and answers, and none reaches the provider as a turn.
 func TestConsoleThreadManualFunctions(t *testing.T) {
-	c, _ := consoleThreadChat(t, newFakeChatTransport())
+	c := consoleThreadChat(t, newFakeChatTransport())
 	w := c.w
 	enableManualPlanningForTest(t, w)
 	// A mode switch may close the chat; Manual starts its own.
 	fake := newFakeChatTransport()
-	consoleThreadAttach(t, w, w.providerRoot(), fake)
+	consoleThreadAttach(t, w, fake)
 	for _, cmd := range []string{"/marshal build T404", "/marshal review T404", "/marshal merge T404", "/marshal return T404 too slow"} {
 		w.focusNativeChat(true)
 		before := w.outputSeq.Load()
@@ -379,11 +298,11 @@ func TestConsoleThreadManualFunctions(t *testing.T) {
 	}
 }
 
-// The replay belongs to the conversation: leaving the Console and
-// reattaching the same transport shows it again. A new launch replaces it,
-// and a chat without the tap or a disposed Console has no transcript.
+// The replay belongs to the conversation: leaving the Console and coming back
+// shows it again. Another conversation replaces it, and a chat that the host does
+// not keep or a disposed Console has no transcript.
 func TestConsoleThreadReattachReplaceDispose(t *testing.T) {
-	c, d := consoleThreadChat(t, newFakeChatTransport())
+	c := consoleThreadChat(t, newFakeChatTransport())
 	w, root := c.w, c.w.providerRoot()
 	consoleThreadSay(t, c, "old launch")
 	c.dispose()
@@ -393,20 +312,13 @@ func TestConsoleThreadReattachReplaceDispose(t *testing.T) {
 	}
 	c.toggleTools()
 
-	other, _ := realControlWorkspace(t, "SESSION-console-reattach", false)
-	other.screen = NewScreen(nil)
-	other.attachNativeChat(d, root, nil, nil, nil, nil, "", false)
-	t.Cleanup(other.stopNativeChat)
-	again := other.newConsoleThread()
-	if got := consoleThreadText(again, 80, 21); !strings.Contains(got, "old launch") || !strings.Contains(got, "Turn running") {
-		t.Fatalf("reattached Console lost the replay:\n%s", got)
-	}
-
 	c = w.newConsoleThread()
-	consoleThreadText(c, 80, 21)
+	if got := consoleThreadText(c, 80, 21); !strings.Contains(got, "old launch") || !strings.Contains(got, "Turn running") {
+		t.Fatalf("the reopened Console lost the replay:\n%s", got)
+	}
 	c.key(t.Context(), KeyEvent{Type: KeyUp})
 	c.toggleTools()
-	consoleThreadAttach(t, w, root, newFakeChatTransport())
+	consoleThreadAttach(t, w, newFakeChatTransport())
 	if got := consoleThreadText(c, 80, 21); strings.Contains(got, "old launch") || !strings.Contains(got, "Transcript unavailable") {
 		t.Fatalf("replacement shows stale data:\n%s", got)
 	}
@@ -415,33 +327,7 @@ func TestConsoleThreadReattachReplaceDispose(t *testing.T) {
 	}
 	w.attachNativeChat(newFakeChatTransport(), root, nil, nil, nil, nil, "", false)
 	if got := consoleThreadText(c, 80, 21); !strings.Contains(got, "Transcript unavailable") {
-		t.Fatalf("untapped chat shows %q", got)
-	}
-}
-
-// One record the projection cannot use hides the rest of its turn, and the
-// next owner turn starts a clean replay.
-func TestConsoleThreadRecoversAfterGap(t *testing.T) {
-	fake := newFakeChatTransport()
-	c, _ := consoleThreadChat(t, fake)
-	turn := consoleThreadSay(t, c, "many tools")
-	for i := range 70 {
-		id := fmt.Sprintf("tool-%d", i)
-		fake.events <- chattransport.Event{Kind: chattransport.EventToolUse, TurnID: turn, ToolID: id, ToolName: "Read"} // still open
-	}
-	fake.events <- chattransport.Event{Kind: chattransport.EventResult, TurnID: turn}
-	consoleThreadWait(t, c, "the gap", 80, 21, func(s string) bool { return strings.Contains(s, "Transcript gap") })
-	log := c.w.consoleThreadCurrent()
-	chatWaitFor(t, "the turn's end", func() bool {
-		log.mu.Lock()
-		defer log.mu.Unlock()
-		return log.running == ""
-	})
-	next := consoleThreadSay(t, c, "after the gap")
-	fake.events <- chattransport.Event{Kind: chattransport.EventText, TurnID: next, MessageID: "m", Text: "visible again"}
-	got := consoleThreadWait(t, c, "the next turn", 80, 21, func(s string) bool { return strings.Contains(s, "visible again") })
-	if strings.Contains(got, "Transcript gap") || !strings.Contains(got, "Transcript truncated") {
-		t.Fatalf("no clean replay after the gap:\n%s", got)
+		t.Fatalf("a chat without the host shows %q", got)
 	}
 }
 
@@ -476,53 +362,5 @@ func TestConsoleThreadThroughTheRealLaunch(t *testing.T) {
 	defer fake.mu.Unlock()
 	if !fake.closed {
 		t.Fatal("the provider outlived the chat")
-	}
-}
-
-// The recorder alone: a replay past its bound restarts at the next owner
-// turn and reports the older turns as truncated; one endless turn stops
-// recording instead of growing.
-func TestConsoleThreadLogBound(t *testing.T) {
-	l := newConsoleThreadLog()
-	l.ownerTurn(chattransport.Turn{ID: "a", Text: "first", Owner: true})
-	delta := chattransport.Event{Kind: chattransport.EventTextDelta, TurnID: "a", MessageID: "m", Text: "x"}
-	early := l.snapshot()
-	for i := range 600 {
-		delta.Text = "word "
-		l.event(delta)
-		if i == 0 {
-			early = l.snapshot()
-		}
-	}
-	// Fragments are gathered without changing the text or an older snapshot.
-	got := vm.ProjectThread(l.snapshot().records)
-	if len(l.records) > 5 || got.Resync || len(got.Turns[0].Blocks) != 1 || strings.Count(got.Turns[0].Blocks[0].Text, "word") != 600 {
-		t.Fatalf("%d records, projected %+v", len(l.records), got)
-	}
-	if text := early.records[1].Event.Text; text != "word " {
-		t.Fatalf("an older snapshot changed to %q", text)
-	}
-	for i := range 3 * consoleThreadRecords {
-		delta.MessageID = fmt.Sprintf("m%d", i%2)
-		l.event(delta)
-	}
-	if n := len(l.records); n != 2*consoleThreadRecords+1 {
-		t.Fatalf("%d records kept", n)
-	}
-	if got = vm.ProjectThread(l.records); !got.Resync || len(got.Turns) != 1 {
-		t.Fatalf("an overfull replay is not reported: %+v", got)
-	}
-	l.event(chattransport.Event{Kind: chattransport.EventResult, TurnID: "a"})
-	first := l.session
-	l.ownerTurn(chattransport.Turn{ID: "b", Text: "second", Owner: true})
-	s := l.snapshot()
-	if l.session == first || !s.truncated || len(s.records) != 1 || s.records[0].Seq != 1 {
-		t.Fatalf("no clean restart: %s %v %d", l.session, s.truncated, len(s.records))
-	}
-	if l.ownerTurn(chattransport.Turn{ID: "b", Text: "second", Owner: true}) {
-		t.Fatal("a retried delivery was recorded twice")
-	}
-	if l.ownerTurn(chattransport.Turn{ID: "c", Text: "notice"}) {
-		t.Fatal("a runtime turn was recorded as the owner's")
 	}
 }

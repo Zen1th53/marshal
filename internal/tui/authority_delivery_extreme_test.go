@@ -294,49 +294,6 @@ func restartedHost(t *testing.T, w *Workspace) *Workspace {
 	return next
 }
 
-// The message with the request was on its way when Marshal was killed. The
-// next start keeps it as not confirmed and never sends that message again.
-func TestAMessageOfAKilledHostIsNotSentAgain(t *testing.T) {
-	marshalDecidesReads(t)
-	w, _ := realControlWorkspace(t, "SESSION-decision-outbox", false)
-	outbox := statepath.Path(w.runtime.ProjectRoot(), "chat-outbox.json")
-	open := func(w *Workspace) (*chatDouble, *chattransport.Durable) {
-		chat := &chatDouble{events: make(chan chattransport.Event, 16), perms: make(chan chattransport.PermissionAsk, 1)}
-		durable, err := chattransport.Persisted(chat, outbox)
-		if err != nil {
-			t.Fatal(err)
-		}
-		w.attachNativeChat(durable, w.runtime.ProjectRoot(), nil, nil, nil, nil, "", false, "codex")
-		t.Cleanup(w.stopNativeChat)
-		return chat, durable
-	}
-	chat, _ := open(w)
-	req := permission.Request{Kind: "read", Object: t.TempDir(), Reason: "compare a file"}
-	if !w.routeBuildPermission(t.Context(), req) || len(chat.texts()) != 1 {
-		t.Fatalf("not sent: %q", chat.texts())
-	}
-
-	next := restartedHost(t, w)
-	nextChat, durable := open(next)
-	pending := durable.Pending()
-	if pending == nil || pending.Text != chat.texts()[0] {
-		t.Fatalf("the unconfirmed message is lost: %+v", pending)
-	}
-	if len(nextChat.texts()) != 0 {
-		t.Fatalf("the start sent it again: %q", nextChat.texts())
-	}
-	if !next.routeBuildPermission(t.Context(), req) {
-		t.Fatal("not asked again")
-	}
-	sent := nextChat.texts()
-	if len(sent) != 1 || sent[0] == pending.Text {
-		t.Fatalf("want one new request, got %q", sent)
-	}
-	if explicitReadGrant(next.runtime, req.Object) {
-		t.Fatal("a delivery granted the request")
-	}
-}
-
 // The chat takes one message at a time. A request that comes while a turn
 // runs waits without touching that turn, and keeps its ID.
 func TestDecisionWaitsForTheRunningTurn(t *testing.T) {

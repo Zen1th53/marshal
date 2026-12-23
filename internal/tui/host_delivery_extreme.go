@@ -4,7 +4,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -33,17 +32,7 @@ func (w *Workspace) sendNativeDecision(ctx context.Context, tr chattransport.Tra
 	if hosted, ok := tr.(*hostChatView); ok {
 		return w.decideHostedAsk(ctx, hosted, ask, decision)
 	}
-	if w.executionClient == nil {
-		return tr.Decide(ctx, ask, decision)
-	}
-	w.chat.mu.Lock()
-	deliver := w.chat.hostDecide
-	current := w.chat.tr == tr
-	w.chat.mu.Unlock()
-	if deliver == nil || !current {
-		return errors.New("broker launch has no native decision receiver")
-	}
-	return deliver(ctx, ask, decision)
+	return tr.Decide(ctx, ask, decision)
 }
 
 // sendNativeTurn gives a message to the Marshal's conversation in the host.
@@ -66,15 +55,5 @@ func (w *Workspace) sendNativeTurn(ctx context.Context, tr chattransport.Transpo
 			revert()
 		}
 	}()
-	if w.executionClient == nil {
-		return tr.Send(ctx, turn)
-	}
-	w.chat.mu.Lock()
-	send := w.chat.hostSend
-	current := w.chat.tr == tr
-	w.chat.mu.Unlock()
-	if send == nil || !current {
-		return errors.New("broker launch has no native receiver")
-	}
-	return send(ctx, turn)
+	return tr.Send(ctx, turn)
 }

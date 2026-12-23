@@ -35,8 +35,8 @@ func turnsWith(tr *fakeChatTransport, text string) (count int) {
 // answer, once.
 func TestAnswerDuringAModeChangeReachesTheNewChatOnce(t *testing.T) {
 	old := newFakeChatTransport()
-	w, _ := durableChat(t, old)
-	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
+	w, _ := sayingChat(t, old)
+	if err := tellMarshal(t.Context(), w, "earlier"); err != nil {
 		t.Fatal(err)
 	}
 	w.openAsk(portableAskProposal(t, "Which way?", `[{"key":"enter","label":"the short way"},{"key":"s","label":"stop"}]`))
@@ -70,8 +70,8 @@ func TestAnswerDuringAModeChangeReachesTheNewChatOnce(t *testing.T) {
 // before the waiting answer looks for the first time. The new chat still gets it.
 func TestAnswerInTheLastMomentOfAModeChangeReachesTheNewChat(t *testing.T) {
 	old := newFakeChatTransport()
-	w, _ := durableChat(t, old)
-	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
+	w, _ := sayingChat(t, old)
+	if err := tellMarshal(t.Context(), w, "earlier"); err != nil {
 		t.Fatal(err)
 	}
 	w.openAsk(portableAskProposal(t, "Which way?", `[{"key":"enter","label":"the short way"},{"key":"s","label":"stop"}]`))

@@ -445,7 +445,7 @@ func (l *consoleThreadLog) trim(at int) {
 // incomplete reports that there is more than the log holds, or that the host was
 // not read yet. The caller holds mu.
 func (l *consoleThreadLog) incomplete() bool {
-	return l.truncated || l.hosted && (l.next.HostEpoch == "" || l.base > l.lead)
+	return l.hosted && (l.next.HostEpoch == "" || l.base > l.lead)
 }
 
 // waiting lists the owner's messages that the host has accepted and not settled.

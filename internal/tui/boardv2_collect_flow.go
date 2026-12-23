@@ -220,7 +220,7 @@ func (w *Workspace) flowInputs() flowIn {
 		in.marshalProvider, in.marshalModel = prov, mi.marshalModelLabel(prov)
 		in.stepsModel = marshalModelLabel(prov, in.marshalModel)
 	}
-	in.chatBlocked, in.chatWaiting = w.chatDecisions()
+	in.chatWaiting = w.chatDecisions()
 	in.chatAsked = w.boardChatAsked()
 	in.ownerGoalSent = w.ownerGoalSent(in)
 	in.chatPrompt, in.chatSetup = w.terminalChatPromptKind()

@@ -110,7 +110,7 @@ func TestMiddleOfALongTurn(t *testing.T) {
 			t.Errorf("a call that has ended is %s", b.State)
 		}
 	}
-	if mark.took("") {
+	if mark.took() {
 		t.Error("a message was taken although none was sent")
 	}
 	add(control.JournalRecord{Turn: "m1", Kind: "text", Message: "open", Text: "half a sentence, whole"},
@@ -123,7 +123,7 @@ func TestMiddleOfALongTurn(t *testing.T) {
 	if want := fmt.Sprintf("t%d", number+3); got.Turns[1].ID != want {
 		t.Errorf("the next turn is %s, want %s", got.Turns[1].ID, want)
 	}
-	if !mark.took("") {
+	if !mark.took() {
 		t.Error("the next message is not seen")
 	}
 }
