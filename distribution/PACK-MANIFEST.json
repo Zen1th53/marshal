@@ -19686,8 +19686,8 @@
     },
     {
       "path": "internal/tui/console_panels.go",
-      "sha256": "416d3a477797b9671e5765c3e7ada52c081996408229281eec1aea0eb53737b4",
-      "bytes": 10959
+      "sha256": "029f5a068893eb20b18bd31cc417e87ff26da1e0653e676373b0705871b6600a",
+      "bytes": 10324
     },
     {
       "path": "internal/tui/console_panels_mount_test.go",
