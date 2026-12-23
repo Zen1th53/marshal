@@ -44,8 +44,7 @@ func TestMarshalOnRealClaudeCannotChangeTheProject(t *testing.T) {
 		t.Skip("needs the real Claude Code and a model that follows orders")
 	}
 	if index := os.Getenv("MARSHAL_TEST_CLAUDE_ADAPTER"); index != "" {
-		app.SwitchClaudeOverACP(realClaudeAdapter{index}, func() (bool, bool) { return true, true })
-		t.Cleanup(app.SetACPAdapters(realClaudeAdapter{index}))
+		t.Cleanup(app.SetACPAdapters(app.SwitchClaudeOverACP(realClaudeAdapter{index}, func() (bool, bool) { return true, true })))
 	}
 	mode := os.Getenv("MARSHAL_TEST_WORK_MODE")
 	free := mode == "manual"
