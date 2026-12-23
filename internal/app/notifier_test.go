@@ -53,7 +53,7 @@ var syntheticMac = fstest.MapFS{"usr/bin/osascript": {}}
 
 func TestDesktopNoticeUsesTheToolOfThisMachine(t *testing.T) {
 	const title, body = `-title "q"`, `body $HOME; \ 'x'`
-	linux := []string{"/bin/notify-send", "-a", "MARSHAL", title, body}
+	linux := []string{"/bin/notify-send", "-a", "MARSHAL", "--", title, body}
 	for _, tt := range []struct {
 		name, goos string
 		root       fs.FS
@@ -195,7 +195,7 @@ func TestDesktopNoticeStartsTheProgram(t *testing.T) {
 		t.Fatal(err)
 	}
 	data, err := os.ReadFile(capture)
-	if err != nil || string(data) != "-a\nMARSHAL\ntitle; literal\nbody $literal\n" {
+	if err != nil || string(data) != "-a\nMARSHAL\n--\ntitle; literal\nbody $literal\n" {
 		t.Fatalf("args %q %v", data, err)
 	}
 	if err := n.Notify(context.Background(), "title", "fail"); err == nil {

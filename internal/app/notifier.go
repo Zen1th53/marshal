@@ -33,7 +33,8 @@ var notifierTools = []struct {
 		}
 	}},
 	{"notify-send", func(title, body string) []string {
-		return []string{"-a", "MARSHAL", title, body}
+		// A text that starts with "-" is no option.
+		return []string{"-a", "MARSHAL", "--", title, body}
 	}},
 }
 
