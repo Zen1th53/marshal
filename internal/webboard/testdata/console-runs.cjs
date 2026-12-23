@@ -73,7 +73,7 @@ vm.runInContext(asset("js"), ctx);
 // The page's own modules, as the browser would import them.
 const load = async file => {
   const source = fs.readFileSync(path.join(__dirname, "../page", file), "utf8"), names = [...source.matchAll(/^export function (\w+)/gm)].map(m => m[1]);
-  if (file === "/console-worker.js") return {open() {}};
+  if (file === "/console-worker.js") return {watch() {}};
   return vm.runInContext("(() => {" + source.replace(/^export /gm, "") + ";return {" + names + "};})()", ctx);
 };
 const requests = [];
@@ -254,7 +254,7 @@ async function interactions() {
   await reply(details, newer);
   await reply(page + "newer", {text: fileB});
   await reply(sources, {sources: []});
-  assert.match(root.visible, /replacement/);
+  assert.match(root.visible, /Newer changes took the place[^]*replacement/);
   // Other news of the run leaves the open diff alone.
   view.update({...frame, tasks: [task, {id: "T2", title: "Docs", state: "building"}]});
   assert.match(root.visible, /replacement/);

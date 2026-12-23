@@ -223,16 +223,33 @@ function createConsoleRuns(dependencies) {
     use("/console-engines.js", module => { engines = module; });
   }
   function modelOf(name) { return name && engines?.modelName(name) || name; }
-  function outputButtons(row, id, lanes) {
-    const names = output ? lanes.map(l => l.name).filter(Boolean) : [];
-    const key = JSON.stringify(names);
-    if (row.outputKey === key) return;
-    row.outputKey = key;
-    row.output.replaceChildren(...names.map(name => {
-      const open = button("", names.length > 1 ? "Live output · " + name : "Live output",
-        () => output.open(id, name, open, evGet));
-      return open;
-    }));
+  // The output of the task's worker opens in the row. It stays after the worker
+  // has ended, until it is closed.
+  function outputButton(row, id, lanes) {
+    if (!output || !row.out && !lanes.length) {
+      row.output.replaceChildren();
+      row.tail = null;
+      return;
+    }
+    if (row.tail) return;
+    row.tail = button("", "Live output", () => {
+      if (row.out) return hush(row);
+      row.out = output.watch(id, evGet);
+      row.printed.append(row.out.element);
+      row.tail.textContent = "Close output";
+      row.tail.setAttribute("aria-expanded", "true");
+      appear(row.out.element);
+    });
+    row.tail.setAttribute("aria-expanded", "false");
+    row.output.append(row.tail);
+  }
+  function hush(row) {
+    if (!row.out) return;
+    row.out.close();
+    row.out = null;
+    row.tail.textContent = "Live output";
+    row.tail.setAttribute("aria-expanded", "false");
+    if (!element.hidden) render();
   }
 
   function attemptsFor(task, historical) {
@@ -345,10 +362,10 @@ function createConsoleRuns(dependencies) {
     row.look = button("cr-look", "Open diff", () => { if (row.view) fold(row); else show(row, id); });
     row.look.setAttribute("aria-expanded", "false");
     row.acts.append(row.look);
-    if (again) show(row, id);
+    if (again) show(row, id, "Newer changes took the place of the ones you had open.");
   }
-  function show(row, id) {
-    const view = row.view = looks.diffView({get: evGet, sources: [{id: row.diffId, label: "This task"}], more: true,
+  function show(row, id, note = "") {
+    const view = row.view = looks.diffView({get: evGet, sources: [{id: row.diffId, label: "This task"}], more: true, note,
       alive: () => row.view === view && !element.hidden,
       onStale: () => { signature = undefined; refresh(); }});
     row.changes.append(view.element);
@@ -386,12 +403,12 @@ function createConsoleRuns(dependencies) {
     const acts = node("div", "cr-acts"), output = node("span", "cr-output");
     acts.append(output);
     const brief = node("div", "cr-brief");
-    const changes = node("div", "cr-changes");
+    const changes = node("div", "cr-changes"), printed = node("div", "");
     const more = node("details", "cr-more");
     more.append(node("summary", "", "Details and evidence"), body, result);
-    detail.append(brief, acts, changes, more);
+    detail.append(brief, acts, printed, changes, more);
     item.append(toggle, detail);
-    return {item, toggle, title, acts, state, meta, live, output, detail, body, result, brief, changes, more};
+    return {item, toggle, title, acts, state, meta, live, output, printed, detail, body, result, brief, changes, more};
   }
 
   function seconds(n) { return (n >= 60 ? Math.floor(n / 60) + "m " : "") + n % 60 + "s"; }
@@ -443,6 +460,8 @@ function createConsoleRuns(dependencies) {
     seen ||= new Map();
     for (const [id, row] of rows) {
       if (!tasks.has(id)) {
+        row.view?.close();
+        row.out?.close();
         row.item.remove();
         rows.delete(id);
       }
@@ -473,7 +492,12 @@ function createConsoleRuns(dependencies) {
       seen.set(id, state);
       row.toggle.setAttribute("aria-expanded", String(expanded));
       row.detail.hidden = !expanded;
-      if (!expanded) row.more.open = false;
+      if (!expanded) {
+        row.more.open = false;
+        row.out?.close();
+        row.out = null;
+        if (row.tail) { row.output.replaceChildren(); row.tail = null; }
+      }
       if (expanded) {
         const key = JSON.stringify([task, historical ? null : [frame.plan, frame.activity,
           frame.lanes?.items?.map(l => [l.task, l.name, l.reviewing, l.provider, l.model, l.effort,
@@ -494,11 +518,12 @@ function createConsoleRuns(dependencies) {
         if (result) showEvidence(row.result, result);
       }
       changes(row, id, result?.diffId || "");
-      const model = task.model || lanesOf(id).find(l => !l.reviewing && !historical)?.model;
-      workerMeta(row, join(historical ? id.slice(id.indexOf("/") + 1) : id, [modelOf(model) || task.writer, task.effort].filter(Boolean).join(" ")), historical ? null : frame.lanes?.items, id);
+      // The model at work now can be another one than the task was given.
+      const lane = !historical && lanesOf(id).find(l => !l.reviewing), model = lane?.model || task.model;
+      workerMeta(row, join(historical ? id.slice(id.indexOf("/") + 1) : id, [modelOf(model) || task.writer, lane?.effort || task.effort].filter(Boolean).join(" ")), historical ? null : frame.lanes?.items, id);
       const lanes = historical ? [] : lanesOf(id);
       liveLines(row, lanes, state !== "building" && e && looks?.figures(e));
-      outputButtons(row, id, lanes);
+      outputButton(row, id, lanes);
     }
     slide(from);
     status.textContent = message || (selected && !tasks.has(selected) ? "This task is unavailable." :
@@ -587,7 +612,7 @@ function createConsoleRuns(dependencies) {
     signature = undefined;
     selected = "";
     evidence = [];
-    for (const row of rows.values()) row.view?.close();
+    for (const row of rows.values()) { row.view?.close(); row.out?.close(); }
     seen = null;
     order = [];
     rows.clear();

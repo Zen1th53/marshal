@@ -109,11 +109,11 @@
 .cv :is(.ct-checks,.ct-paths,.ct-steps) li { font:12.5px/1.75 var(--mono); }
 .cv .ct-paths li { color:var(--muted); }
 .cv .ct-muted { color:var(--muted); }
-.cv #console-shell .ct-diff button { min-height:36px; padding:0 13px; border:1px solid var(--control-edge); font:500 13px/1.3 var(--mono); }
+#console-shell .cv .ct-diff button { min-height:36px; padding:0 13px; border:1px solid var(--control-edge); font:500 13px/1.3 var(--mono); }
 .cv .ct-diff select { max-width:100%; min-height:36px; margin:0 8px 8px 0; padding:0 10px; border:1px solid var(--control-edge); border-radius:var(--radius-sm); background:var(--panel); color:var(--text); font:13px var(--mono); }
 
 @media (max-width:640px), (pointer:coarse) {
-  #console-shell .cv :is(.cv-act,.cv-filter), .cv #console-shell .ct-diff button, .cv .ct-diff select, .cv .ct-ask .ct-field { min-height:44px; min-width:44px; }
+  #console-shell .cv :is(.cv-act,.cv-filter), #console-shell .cv .ct-diff button, .cv .ct-diff select, .cv .ct-ask .ct-field { min-height:44px; min-width:44px; }
 }
 @media (max-width:640px) {
   #console-shell .cv { padding:18px 14px 32px; }
