@@ -1425,11 +1425,14 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		if !threadID(e.ToolID) || !threadID(e.ToolName) || e.IsError {
 			return false
 		}
+		if _, ok := t.tools[e.ToolID]; ok {
+			return false
+		}
 		if len(t.tools) >= threadToolIDs {
 			t.forgetEnded()
-		}
-		if _, ok := t.tools[e.ToolID]; ok || len(t.tools) >= threadToolIDs {
-			return false
+			if len(t.tools) >= threadToolIDs {
+				return false
+			}
 		}
 		at := len(t.order)
 		if pending, ok := t.messages[e.MessageID]; ok {
