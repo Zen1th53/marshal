@@ -54,7 +54,7 @@ func (r *Runtime) contractMemoryStale(ctx context.Context) bool {
 	if err != nil || accepted.Contract.ReviewedInventoryDigest == "" {
 		return false
 	}
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, "")
 	if err != nil {
 		return false
 	}

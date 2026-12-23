@@ -59,7 +59,7 @@ type requiredChecksOnlyCloseProof struct {
 }
 
 func (r *Runtime) retainRequiredChecksOnlyCloseProof(ctx context.Context, id string, run marshal.Run, head string, receipt verification.ChecksOnlyReceipt) error {
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, id)
 	if err != nil {
 		return err
 	}
@@ -206,7 +206,7 @@ func (r *Runtime) retainRequiredChecksOnlyCloseProof(ctx context.Context, id str
 // journal's two exact writes are the sole accepted Marshal revision change.
 // No model invocation or SQL transaction spans that effect.
 func (r *Runtime) withRequiredContextCloseEffect(ctx context.Context, service *MarshalService, id string, baseline marshal.Run, op *marshal.LifecycleOperation, effect func() error) error {
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, id)
 	if err != nil {
 		return err
 	}

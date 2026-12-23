@@ -18,7 +18,7 @@ import (
 // calls turn outside fences, then spends the successful-turn capture before
 // creating canonical evidence. The returned cleanup must run after capture.
 func (r *Runtime) bindRequiredVerifierTurnTarget(ctx context.Context, cli *MarshalCLI, session verification.Session) (func(), error) {
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, "")
 	if err != nil {
 		return nil, err
 	}

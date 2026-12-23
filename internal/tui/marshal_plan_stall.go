@@ -151,13 +151,11 @@ func (w *Workspace) retryStalledTask(runID string, retry control.MarshalResume) 
 	if !w.startBackground(w.workers.context(), func(ctx context.Context) {
 		// Submit also returns the durable receipt if another Board or an
 		// earlier session already spent this retry.
-		var receipt control.Receipt
-		ctx, err := w.hostRunContext(ctx)
-		if err == nil {
-			receipt, err = w.executionClient.Submit(ctx, control.Command{
-				RequestID: key, IdempotencyKey: key, TargetID: runID, Operation: retry,
-			})
-		}
+		// No one pressed a key for it, so it does not carry the owner.
+		retry.ByItself = true
+		receipt, err := w.executionClient.Submit(ctx, control.Command{
+			RequestID: key, IdempotencyKey: key, TargetID: runID, Operation: retry,
+		})
 		spend()
 		if err != nil {
 			w.RecordActivity("Could not restart stalled task " + retry.StalledTask + ": " + err.Error())

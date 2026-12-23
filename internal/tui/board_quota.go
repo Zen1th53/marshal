@@ -70,7 +70,13 @@ func (w *Workspace) armQuotaResume(parent context.Context, until time.Time) {
 		wait = app.DefaultQuotaResumeWait
 	}
 	if resume == nil {
-		resume = func(c context.Context) { _, _ = w.marshalResume(c) }
+		// The owner chose to wait, but the resume itself comes later, without
+		// a key: it must not answer whatever the run waits for by then.
+		resume = func(c context.Context) {
+			if _, err := w.marshalResume(withAutomaticProposalContext(c)); err != nil && c.Err() == nil {
+				w.RecordActivity("The limit has reset, but the run did not go on by itself: " + err.Error())
+			}
+		}
 	}
 	if free == nil {
 		free = w.anyProviderFree

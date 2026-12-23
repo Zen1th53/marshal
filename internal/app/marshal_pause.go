@@ -136,7 +136,10 @@ func pauseMarshal(run *marshal.Run, p marshal.Pause) {
 		return
 	}
 	if len(p.RefusedPoints) > 0 && p.Code == marshal.CodeVerificationFailed {
-		next := "In chat, say “" + marshal.FinalFixOrder + "” to add a Final check fix task to this run. The planner can use /marshal amend " + marshal.FinalFixOrder
+		next := "In chat, say “" + marshal.FinalFixOrder + "” to add a Final check fix task to this run."
+		if !isExtremeBuild { // there the owner approves the planner's command first
+			next += " The planner can use /marshal amend " + marshal.FinalFixOrder
+		}
 		if run.FinalFixExhausted() {
 			next = "Deliver anyway / Stop"
 		}
