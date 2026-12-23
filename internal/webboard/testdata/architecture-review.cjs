@@ -289,7 +289,7 @@ test('a replay disconnect keeps the last Board frame and explains recovery', asy
   p.event('event: board\ndata: {"v":1}');
   assert.equal(p.frame, last);
   assert.equal(p.offline.hidden, false);
-  assert.match(p.offline.textContent, /session has expired.*open the page again.*Marshal’s own window/);
+  assert.match(p.offline.textContent, /session has expired.*get a new link.*Marshal’s own window/);
   assert.doesNotMatch(p.offline.textContent, /\/marshal|marshal board/, 'no command to type');
   assert.deepEqual(p.removed, ['marshal-board-session']);
 });
@@ -338,11 +338,13 @@ test('a read-only review has a status but no needs-you dot', async () => {
 test('a spent link explains how to get a new one without connecting', async () => {
   const p = page({ search: '?t=fresh', refusal: {
     code: 'link-already-used',
-    text: 'For safety the Board page opened with this link was signed out. Get a new link: type /marshal web in the chat, or run marshal board.',
+    text: 'For safety the page opened with this link was signed out. To get a new link, choose “open the Web Board” under Functions in Marshal’s own window.',
   } });
   assert.equal(await p.spend(), false);
   assert.equal(p.offline.hidden, false);
-  assert.match(p.offline.textContent, /signed out.*Get a new link/);
+  assert.match(p.offline.textContent, /signed out.*To get a new link/);
+  assert.equal(p.offline.textContent.split('To get a new link').length, 2, 'the way is said once');
+  assert.doesNotMatch(p.offline.textContent, /\/marshal|marshal board/, 'no command to type');
   assert.equal(p.live.textContent, 'link already used');
 });
 

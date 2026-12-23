@@ -1084,7 +1084,7 @@ test('Settings without a writer are read-only, and no rows yet shows a waiting s
   p.renderSettings(f);
   assert.equal(p.get('set-loading').hidden, true);
   assert.equal(p.get('set-readonly').hidden, false);
-  assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*Free Locked Read only on the Web Board/);
+  assert.match(p.get('settings-controls').textContent, /ControlHow Marshal controls[\s\S]*Free Locked Read only here/);
 });
 
 test('Settings show an outside edit until the server changes its source', () => {
@@ -1361,7 +1361,7 @@ test('A locked setting row says why, and where it can be changed', () => {
   assert.doesNotMatch(p.settingLockText({ key: 'x', source: 'edition policy' }, 'fixed runtime policy'), /terminal/);
   assert.match(p.settingLockText({ key: 'web-auto-open', source: 'launch environment' }, ''), /launch configuration/);
   assert.match(p.settingLockText({ key: 'work-mode' }, ''), /between goals/);
-  assert.match(p.settingLockText({ key: 'display-theme', scope: 'user' }, ''), /Read only on the Web Board/);
+  assert.match(p.settingLockText({ key: 'display-theme', scope: 'user' }, ''), /Read only here/);
   assert.doesNotMatch(p.settingLockText({ key: 'k' }, ''), /cannot change this right now/);
 });
 

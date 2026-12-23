@@ -21,7 +21,7 @@ function edges() {
       q.env.feedback(kind, words);
       q.env.disconnected("Marshal is not answering.");
       assert.equal(text(q, "feedback"), words);
-      assert.match(text(q, "offline"), /^Disconnected from the Marshal Board\. Marshal is not answering\./);
+      assert.match(text(q, "offline"), /^Disconnected from Marshal\. Marshal is not answering\./);
       assert.equal(q.env.elements.get("offline").hidden, false);
     }
   });

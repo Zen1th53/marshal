@@ -54,7 +54,7 @@ test('Console opens by default and hash navigation is reversible by keyboard', (
   }
   p.go('#home');
   assert.equal(p.document.activeElement, p.get('main'));
-  assert.equal(p.document.title, 'Marshal Board');
+  assert.equal(p.document.title, 'Marshal');
   for (const hash of ['#home', '#work', '#work/T%201', '#architecture', '#arch-node',
     '#architecture/r=review', '#team', '#activity', '#memory', '#settings', '#settings/report',
     '#console/extra', '#%63onsole', '#work/%ZZ']) {

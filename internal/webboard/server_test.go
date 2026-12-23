@@ -146,7 +146,7 @@ func TestBearerToken(t *testing.T) {
 		r := get(t, s, "GET", path, "", "")
 		body, _ := io.ReadAll(r.Body)
 		if strings.HasPrefix(path, "/?t=") {
-			if r.StatusCode != http.StatusGone || !strings.Contains(string(body), "Disconnected from the Marshal Board") || !strings.Contains(string(body), "get a new link") {
+			if r.StatusCode != http.StatusGone || !strings.Contains(string(body), "Disconnected from Marshal") || !strings.Contains(string(body), "get a new link") {
 				t.Errorf("%s: expected disconnected page, got %d: %s", path, r.StatusCode, body)
 			}
 		} else if r.StatusCode != http.StatusOK {

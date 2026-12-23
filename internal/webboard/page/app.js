@@ -28,7 +28,7 @@
   }
   function auth() { return { "Authorization": "Bearer " + token }; }
 
-  var newLinkMessage = "To open the page again, choose “open the Web Board” under Functions in Marshal’s own window.";
+  var newLinkMessage = "To get a new link, choose “open the Web Board” under Functions in Marshal’s own window.";
 
   function loseSession() {
     token = null;
@@ -89,7 +89,7 @@
           return;
         }
         var used = x.d.code === "link-already-used";
-        disconnected(x.d.text || "This Board link could not be opened.",
+        disconnected(x.d.text || "This link could not be opened.",
           used ? "link already used" : "");
       })
       .catch(function () { disconnected("Marshal is not answering."); });
@@ -574,7 +574,7 @@
     routeFeedback(inConsole);
     $("board-shell").hidden = inConsole;
     $("console-shell").hidden = !inConsole;
-    if (!frame) document.title = "Marshal Board";
+    if (!frame) document.title = "Marshal";
     if (inConsole && !frame) renderConsole(null);
     if (route.name !== "team") teamLimitsAsked = false;
     sections.forEach(function (s) { $("s-" + s).hidden = s !== route.name; });
@@ -5810,7 +5810,7 @@
     var reason = String(serverReason || "").trim();
     if (/choose the work mode first/i.test(reason)) return frame && frame.top && frame.top.autoLocked ? "Choose Manual on Home before changing this setting." : "Choose Auto or Manual on Home before changing this setting.";
     if (reason) return reason.charAt(0).toUpperCase() + reason.slice(1) + (/[.!?]$/.test(reason) ? "" : ".");
-    return "Read only on the Web Board.";
+    return "Read only here.";
   }
   function buildSettingRow(f, row) {
     var meta = settingMeta(row), capability = settingCapability(f, row.key);
@@ -7421,7 +7421,7 @@
     var o = $("offline");
     o.hidden = false;
     if (why.indexOf(newLinkMessage) === -1) why += " " + newLinkMessage;
-    offlineMessage = "Disconnected from the Marshal Board. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
+    offlineMessage = "Disconnected from Marshal. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;
     live("down", label || "disconnected");
@@ -7436,7 +7436,7 @@
     if (!token || (fromRefresh && retrying)) return;
     var f;
     try { f = JSON.parse(data); } catch (e) { return; }
-    if (!f || f.v !== 1) { disconnected("This page does not read this Board's format; reload it."); return; }
+    if (!f || f.v !== 1) { disconnected("This page is older than Marshal. Reload it."); return; }
     retrying = false;
     frame = f; frameAt = performance.now(); lastOK = new Date(); retry = 0; downAt = 0;
     $("offline").hidden = true;

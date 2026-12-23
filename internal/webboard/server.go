@@ -354,13 +354,13 @@ func (s *Server) LinkReused() bool {
 }
 
 const (
-	newLinkText   = "To get a new link, type /marshal web in the chat, or run marshal board."
-	spentLinkText = "For safety the Board page opened with this link was signed out. Get a new link: type /marshal web in the chat, or run marshal board."
-	goneLinkText  = "This Board link is no longer available. " + newLinkText
-	openLinkText  = "Open the link the Board printed. " + newLinkText
+	newLinkText   = "To get a new link, choose “open the Web Board” under Functions in Marshal’s own window."
+	spentLinkText = "For safety the page opened with this link was signed out. " + newLinkText
+	goneLinkText  = "This link is no longer available. " + newLinkText
+	openLinkText  = "Open the link Marshal gave you. " + newLinkText
 	spentLinkHTML = `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Disconnected from the Marshal Board</title></head>
-<body><main><h1>Disconnected from the Marshal Board</h1><p>%s</p></main></body></html>`
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Disconnected from Marshal</title></head>
+<body><main><h1>Disconnected from Marshal</h1><p>%s</p></main></body></html>`
 )
 
 func (s *Server) sessionRequired(w http.ResponseWriter, q *http.Request) string {
@@ -417,7 +417,7 @@ func (s *Server) finishLinkRevocation() {
 // serveSession trades each link for an API bearer once.
 func (s *Server) serveSession(w http.ResponseWriter, q *http.Request) {
 	if !s.originAllowed(q.Header.Get("Origin")) {
-		refuse(w, http.StatusForbidden, "Open the Web Board from its own link.")
+		refuse(w, http.StatusForbidden, "Open the page from its own link.")
 		return
 	}
 	presented := bearer(q)

@@ -413,7 +413,7 @@ test('nothing accepted, accepted map only, unavailable and expired reads', async
     ['acceptedFrame', 'pending', /Use Show the accepted architecture map above/],
     ['noCapability', 'pending', /No project-wide architecture contract has been accepted yet/],
     ['advanced', 'failed', /Could not load the architecture/],
-    ['advanced', 'expired', /This Board session expired/]
+    ['advanced', 'expired', /This session has expired/]
   ]) {
     const state = {};
     const t = mount(component, adapter, state, controllerChange);

@@ -24,7 +24,7 @@ export function advancedPreference(frame) {
 
 const notices = {
   loading: "Reading architecture…",
-  expired: "This Board session expired. Open a new Board link.",
+  expired: "This session has expired. Open the page from a new link.",
   failed: "Could not load the architecture.",
   none: "No project-wide architecture contract has been accepted yet.",
   unavailable: "The accepted diagram is unavailable.",

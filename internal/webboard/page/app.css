@@ -1035,7 +1035,7 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell[data-start] .console-column { display:block; padding-top:0; padding-bottom:10px; }
 #console-shell[data-start] #console-composer { margin-bottom:7vh; }
 #console-shell[data-start] #console-thread .ct-list { padding-block:0; }
-#console-shell[data-start] #console-composer .cc-row ~ .cc-feedback:empty { min-height:14px; }
+#console-shell[data-start] #console-composer .cc-row ~ .cc-feedback:empty { min-height:7px; }
 /* The steps that Marshal offers next stand under the box, quiet as the ways to begin. */
 #console-steps:not([hidden]) { display:flex; flex-wrap:wrap; gap:8px; padding-bottom:8px; }
 #console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
