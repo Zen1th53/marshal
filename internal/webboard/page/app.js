@@ -1763,6 +1763,8 @@
       if (logs) consoleLogs = logs[1].mountConsoleLogsView({logs: $("console-logs"), nav}, logs[0]);
       var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
         get: evGet, newSettingRequest,
+        // TEMP W4A: one press, and the open review's Accept.
+        newWorkRequest, sendNow: sendCommandNow, review: {accept: arvPressAccept, unblock: arvPressUnblock},
         previewSetting: function (body, button, applied) {
           if (active(button)) return previewSetting(body, button, applied);
         },
@@ -1848,7 +1850,7 @@
   function updateConsoleViews(f, current) {
     // The navigation must mark the destination before Logs returns focus.
     var advanced = viewHere || (hasNoSettings(f) ? advancedHere : undefined);
-    consoleArchitecture.update(f, {current, advanced});
+    consoleArchitecture.update(f, {current, advanced, accept: arvAccept && Object.assign({}, arvAccept, {pending: arvAcceptPending})});  // TEMP W4A: accept
     consoleLogs?.update(f, {current, advanced});
     if (healthView && !architectureOffline) updateConsoleHealth(f);
     if (settingsOpen) updateConsoleSettings(f);
@@ -4001,28 +4003,32 @@
       arvAcceptPending ? "Accepting revision " + arvAccept.revision + "…" : arvAccept.reason;
     unblock.hidden = button.hidden || !arvAccept.blocked || !arvAccept.fixLabel;
     unblock.textContent = unblock.hidden ? "" : arvAccept.fixLabel;
-    unblock.onclick = function (event) {
-      var review = $("ar-review-frame");
-      if (!event.isTrusted || !review || unblock.hidden) return;
-      review.contentWindow.postMessage({
-        type: "marshal-board-review-unblock",
-        version: arvAccept.version,
-        digest: arvAccept.digest,
-        reason: arvAccept.reason
-      }, review.reviewOrigin);
-      review.focus();
-    };
-    button.onclick = function (event) {
-      var review = $("ar-review-frame");
-      if (!event.isTrusted || !review || button.disabled || button.hidden) return;
-      arvAcceptPending = true;
-      arvRenderAccept();
-      review.contentWindow.postMessage({
-        type: "marshal-board-review-accept",
-        version: arvAccept.version,
-        digest: arvAccept.digest
-      }, review.reviewOrigin);
-    };
+    unblock.onclick = function (event) { if (!unblock.hidden) arvPressUnblock(event); };
+    button.onclick = function (event) { if (!button.disabled && !button.hidden) arvPressAccept(event); };
+    // TEMP W4A: the Console's own map shows the same Accept.
+    if (arvConsole && architectureOpen && consoleArchitecture && frame) updateConsoleViews(frame, consoleViewNow());
+  }
+  function arvPressUnblock(event) {
+    var review = $("ar-review-frame");
+    if (!event.isTrusted || !review || !arvAccept || !arvAccept.blocked || !arvAccept.fixLabel) return;
+    review.contentWindow.postMessage({
+      type: "marshal-board-review-unblock",
+      version: arvAccept.version,
+      digest: arvAccept.digest,
+      reason: arvAccept.reason
+    }, review.reviewOrigin);
+    review.focus();
+  }
+  function arvPressAccept(event) {
+    var review = $("ar-review-frame");
+    if (!event.isTrusted || !review || !arvAccept || arvAccept.blocked || arvAccept.accepted || arvAcceptPending) return;
+    arvAcceptPending = true;
+    arvRenderAccept();
+    review.contentWindow.postMessage({
+      type: "marshal-board-review-accept",
+      version: arvAccept.version,
+      digest: arvAccept.digest
+    }, review.reviewOrigin);
   }
 
   // Set by moveReview: the review stands in the Console's Architecture view.
@@ -6704,6 +6710,36 @@
       if (notify) notify("refused");
       feedback("bad", e.message, e.commandFailureSequence);
     });
+  }
+  // TEMP W4A: a choice that needs no second question: one press previews the
+  // request and sends it. A lost answer is followed as after Confirm.
+  function sendCommandNow(body, trigger, applied) {
+    var unresolved = sessionStorage.getItem(settingSubmitted);
+    if (unresolved && unresolved !== body.requestId) {
+      feedback("wait", "Checking the previous action…");
+      return recoverSetting();
+    }
+    closeCommandPreview();
+    trigger.disabled = true;
+    var submitted = false;
+    return refresh().then(function () {
+      return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined}));
+    }).then(function (preview) {
+      body.confirmation = preview.confirmation;
+      try {
+        rememberSetting(body);
+        sessionStorage.setItem(settingSubmitted, body.requestId);
+      } catch (e) { throw new Error("Browser storage is unavailable. Enable it before changing anything here."); }
+      submitted = true;
+      return settingPost(body);
+    }).then(function (receipt) {
+      if (receipt.status === "applied" && applied) applied(receipt);
+      return showSettingReceipt(body, receipt);
+    }).catch(function (e) {
+      if (submitted && e.code !== "not_started") return recoverSetting(e.message);
+      if (submitted) forgetSetting();
+      feedback("bad", e.message, e.commandFailureSequence);
+    }).finally(function () { trigger.disabled = false; });
   }
   function scheduleSettingReceipt(admitted) {
     clearTimeout(settingReceiptTimer);

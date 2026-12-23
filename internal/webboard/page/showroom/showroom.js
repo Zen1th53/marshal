@@ -15,6 +15,7 @@
     ["", "decide:from-you.decide/deny", "denied"],
     ["", "decide:card.choose/", "worker"],
     ["", "work:manual/merge", "merged"],
+    ["", "work:manual/architecture", "arch-drawing"],
     ["", "work:task/return", "worker"],
     ["", "set:work-mode/manual", "open"]
   ];
@@ -144,6 +145,63 @@
     play(next, fresh);
     if (recorded) prompts.set(recorded, text);
   }
+
+  // ---- TEMP W4A: what a view reads, and its review
+  let review = null;            // the review page's own state, after an answer
+  function read(at) {
+    const kept = scene.reads?.[at.pathname + at.search] || scene.reads?.[at.pathname];
+    if (!kept) return null;
+    let body = kept.body;
+    if (at.pathname === "/api/architecture/review") body = {...body, url: reviewURL(body.url), state: reviewState()};
+    return new Promise(done => setTimeout(() => done(json(body, kept.code)), 90));
+  }
+  const reviewURL = url => url.replace(/:\d+\//, ":" + (20000 + [...scenes.keys()].indexOf(scene.id)) + "/");
+  function reviewState() {
+    if (review?.scene !== scene.id) review = {scene: scene.id, state: JSON.parse(JSON.stringify(scene.review["/api/review"]))};
+    return review.state;
+  }
+  // The review page is Marshal's own, running in a frame without its server.
+  globalThis.showroomReview = {
+    read(path, options) {
+      if (path === "/api/review") {
+        const state = reviewState();
+        if (options?.body) {
+          if (JSON.parse(options.body).action !== "approve") return json({error: "The showroom has no Marshal to answer a request."}, 409);
+          state.approved = true;
+          setTimeout(() => {
+            frame.decision = null;
+            frame.architecture = {...frame.architecture, accepted: true};
+            Object.assign(frame.nowLine, {fromYou: "nothing", fromYouOk: true});
+            send();
+          }, 500);
+        }
+        return json(state);
+      }
+      const kept = scene.review?.[path];
+      return kept ? json(kept) : json({error: "Not recorded."}, 404);
+    },
+    said(frameWindow, origin, data) {
+      window.dispatchEvent(Object.assign(new Event("message"), {data, source: frameWindow, origin}));
+    }
+  };
+  const setAttribute = Element.prototype.setAttribute;
+  Element.prototype.setAttribute = function (name, value) {
+    if (this.tagName !== "IFRAME" || name !== "src" || !/^http:\/\/127\.0\.0\.1:/.test(value)) return setAttribute.call(this, name, value);
+    const at = new URL(value), origin = JSON.stringify(at.origin), board = JSON.stringify("http://127.0.0.1:8765");
+    const search = "?layout=classic&boardOrigin=" + encodeURIComponent("http://127.0.0.1:8765");
+    const start = `<script>
+      const showParent = {postMessage(data) { parent.showroomReview.said(window, ${origin}, data); }};
+      const showLocation = {search: ${JSON.stringify(search)}, hash: ""};
+      window.fetch = (path, options) => Promise.resolve(parent.showroomReview.read(path, options));
+      window.postMessage = data => setTimeout(() => window.dispatchEvent(Object.assign(new Event("message"), {data, source: showParent, origin: ${board}})), 0);
+    <\/script>`;
+    this.srcdoc = globalThis.showroomReviewPage.replace("__REVIEW_TOKEN__", '"showroom"')
+      .replace(/history\.replaceState\(null,'','\/'\+\(globalThis\.location\?\.hash\|\|''\)\);/, "")
+      .replaceAll("globalThis.location", "showLocation")
+      .replaceAll("globalThis.parent.postMessage", "showParent.postMessage")
+      .replaceAll("event.source!==globalThis.parent", "event.source!==showParent")
+      .replace("<script>", () => start + "<script>");
+  };
 
   // ---- the server's answers
   const json = (body, status = 200) => new Response(status === 204 ? null : JSON.stringify(body), {status, headers: {"Content-Type": "application/json"}});
@@ -284,6 +342,8 @@
     if (at.pathname === "/api/events") return Promise.resolve().then(() => events(options.signal));
     if (down) return Promise.reject(new TypeError("offline"));
     const body = typeof options.body === "string" ? JSON.parse(options.body) : null;
+    const kept = !body && read(at);  // TEMP W4A
+    if (kept) return kept;
     switch (at.pathname) {
     case "/api/session": return soon({session: "synthetic-session"});
     case "/api/board": return soon(JSON.parse(shown()), 200, 10);
