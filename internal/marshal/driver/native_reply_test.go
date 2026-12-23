@@ -9,6 +9,7 @@ import (
 )
 
 func TestClaudeDeniedShellStillRunsApprovedChecks(t *testing.T) {
+	needsConfinedChecks(t)
 	task, wt := newTask(t)
 	task.Checks = []marshal.Check{{Command: "test -f README"}, {Command: "exit 7"}}
 	const denial = "Bash permission was denied, so I could not generate real.txt."

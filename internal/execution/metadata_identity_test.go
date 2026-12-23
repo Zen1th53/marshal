@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
@@ -14,6 +15,9 @@ import (
 func TestHandInRejectsReplacedGitMetadata(t *testing.T) {
 	for _, replacement := range []string{"pointer", "symlink", "gitdir"} {
 		t.Run(replacement, func(t *testing.T) {
+			if replacement == "pointer" && runtime.GOOS != "linux" {
+				t.Skip("a confined worker needs Linux bubblewrap")
+			}
 			repo := testgit.New(t)
 			wm, err := NewWorktreeManager(repo.Path())
 			if err != nil {
