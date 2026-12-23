@@ -433,7 +433,7 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if finalContinue && (z.cause != pauseFinalCheck || f.Paused.Binding != z.card.Binding) {
 		return staleCard("The final-check pause changed. Refresh the page."), false, 0
 	}
-	if a.Choice == "pause/continue" && (f.Paused.Binding != z.card.Binding || f.Paused.Revision != z.enter.binding) {
+	if (a.Choice == "pause/continue" || a.Choice == "pause/keep") && (f.Paused.Binding != z.card.Binding || f.Paused.Revision != z.enter.binding) {
 		return staleCard("The paused card changed. Refresh the page."), false, 0
 	}
 	if a.Choice == "pause/continue" && z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady {

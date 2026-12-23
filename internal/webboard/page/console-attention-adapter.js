@@ -202,7 +202,7 @@ export function mountConsoleAttention(slot, board) {
   async function pause(button, shown) {
     const stop = shown.paused?.kind === "safety" && button.key === "x";
     const op = stop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait",
-      d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[button.key];
+      d: "pause/details", n: "pause/accept-na", k: "pause/drop-task", b: "pause/keep"}[button.key];
     if (!shown.paused || !op) return {status: "refused", text: "Choose this action on the Home page."};
     const extra = {cardRevision: shown.act.card};
     if (op === "pause/continue" && shown.paused.kind === "final_check") extra.cardRevision = shown.paused.binding;

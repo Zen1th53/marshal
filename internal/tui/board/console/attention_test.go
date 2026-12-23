@@ -395,3 +395,31 @@ func TestAttentionUrgentCardComesToTheFrontOnce(t *testing.T) {
 		t.Fatal("the card changed under an answer")
 	}
 }
+
+func TestRecoveryChoiceClickBoundToVisibleCard(t *testing.T) {
+	item := AttentionItem{Clickable: true, Card: vm.Decision{Kind: "pause", Revision: "current", Title: "Interrupted build", Choices: []vm.Choice{
+		{ID: "pause.continue", Key: "y", Label: "Continue"},
+		{ID: "pause.keep", Key: "b", Label: "Keep branch and close run"},
+	}}}
+	for _, keys := range []bool{false, true} {
+		dock := newAttentionHarness()
+		dock.Sync([]AttentionItem{item}, time.Now(), keys, AttentionWarning{}, dock.hooks)
+		lines := dock.Render(ThreadView{Rows: 12, Cols: 80, Plain: true})
+		count := 0
+		dock.OptionRows(func(row, width int, c vm.Choice) {
+			count++
+			if !strings.Contains(lines[row], c.Label) || width < len(c.Label) {
+				t.Fatalf("wrong button row %q", lines[row])
+			}
+		})
+		if count != 2 {
+			t.Fatalf("buttons: %d", count)
+		}
+		dock.Click("old", "b")
+		dock.Click("current", "b")
+		if len(dock.answers) != 1 || dock.answers[0].Choice.ID != "pause.keep" {
+			t.Fatalf("answers: %+v", dock.answers)
+		}
+
+	}
+}

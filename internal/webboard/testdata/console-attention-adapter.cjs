@@ -521,8 +521,16 @@ const cases = {
     assert.equal(b.posts[0].cardRevision, "final-binding");
     assert.equal(b.posts[0].confirmed, undefined);
 
-    // A refused final check has two ways out: its own choice and the run's Stop,
-    // which asks first and carries the revision that was shown.
+    const keep = pauseFrame("final_check", [{key: "b", label: "Keep branch and close run"}], "pause/keep/");
+    b = board();
+    s = shell(b, keep);
+    b.context.reply = () => b.response(200, {status: "done", text: "Closed without delivery."});
+    s.button("Keep branch and close run").click();
+    await flush();
+    assert.equal(b.posts[0].choice, "pause/keep");
+    assert.equal(b.posts[0].cardRevision, keep.act.card);
+
+    // The run's Stop asks first and carries the revision that was shown.
     const stopRun = {op: "run/stop", target: {kind: "run", id: "session"}, revision: 4, runId: "session", attemptId: "board-work-control", token: "stop-token"};
     const refusedCheck = () => {
       const f = pauseFrame("final_check", [{key: "y", label: "deliver anyway"}, {key: "x", label: "stop"}], "pause/continue/");

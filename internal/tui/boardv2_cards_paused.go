@@ -2,6 +2,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -328,7 +329,14 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 			c.Will += "\n" + strings.Join(wrapWords("The run asks: "+cleanBoard(next), 68), "\n")
 		}
 	}
-	if stop.retryDelivery {
+	if z.recoverable() {
+		z.enter.verb = "Continue"
+	}
+	if stop.cutOff {
+		c.Will = "Restart the interrupted build and continue the run from there."
+	} else if z.cause == pauseInterrupted && z.enter.action != marshal.PauseRetryTask {
+		c.Will = "Resume the interrupted run from the last saved step."
+	} else if stop.retryDelivery {
 		c.Will = stop.next
 	} else if c.Will == "" {
 		c.Will = willText(z.enter)
@@ -340,6 +348,17 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 		c.Tasks = append(c.Tasks, w.pausedTask(p, t))
 	}
 	c.Actions = []vm.Key{{Key: "y", Label: pauseLabel(z)}}
+	if run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto && ((z.cause == pauseStopped && p.Stopped && run.State == marshal.Verifying) || z.cause == pauseFinalCheck) {
+		if stop.retryDelivery || strings.HasPrefix(p.Note, knownCloseStopPrefix) {
+			c.Actions[0].Label = retryDeliveryLabel
+			c.Will = "Choose Retry delivery to put the checked work on your branch."
+			if stop.next != "" && !strings.HasPrefix(stop.next, "Press y") {
+				c.Will = stop.next + " " + c.Will
+			}
+		}
+		c.Will += " Keep branch closes the run without delivery so you can merge the integration branch by hand."
+		c.Actions = append(c.Actions, vm.Key{Key: "b", Label: "Keep branch and close run"})
+	}
 	if z.cause != pauseSafety && !z.until.IsZero() {
 		c.Actions = append(c.Actions, vm.Key{Key: "w", Label: "wait until " + resetClock(z.until, now)})
 	}
@@ -491,6 +510,14 @@ func willText(s runStop) string {
 		return s.verb + "."
 	}
 	return strings.Join(parts, ", then ") + "."
+}
+
+func (z v2Pause) recoverable() bool {
+	return z.enter.cutOff || z.cause == pauseInterrupted || z.cause == pauseOrphan
+}
+
+func (z v2Pause) canKeepBranch() bool {
+	return slices.ContainsFunc(z.card.Actions, func(k vm.Key) bool { return k.Key == "b" })
 }
 
 // pauseLabel is the paused card's main action label.

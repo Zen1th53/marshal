@@ -22,6 +22,7 @@ const (
 	waitsManual = "manual"
 	waitsNotice = "notice"
 
+	pauseKeepChoice     = "pause.keep"
 	pauseContinueChoice = "pause.continue"
 	manualTurnChoice    = "manual.turn"
 )
@@ -91,6 +92,11 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			} else if label := pausePrimaryLabel(b.Paused.Actions); label != "" {
 				card.Choices = []vm.Choice{{ID: pauseContinueChoice, Key: "y", Label: label}}
 			}
+			for _, action := range z.card.Actions {
+				if action.Key == "b" {
+					card.Choices = append(card.Choices, vm.Choice{ID: pauseKeepChoice, Key: "b", Label: action.Label})
+				}
+			}
 			if b.Decision == nil {
 				first = len(q.items)
 			}
@@ -115,6 +121,10 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			}
 			if first < 0 && b.Decision == nil && said[b.NowLine.FromYou] {
 				first = len(q.items)
+			}
+			if turn.cut && turn.refused == "" && len(card.Choices) == 1 {
+				card.Choices[0].Label = "Continue"
+				card.Summary = "Restart the interrupted build of " + turn.task + "."
 			}
 			if turn.cut && turn.refused == "" {
 				for _, line := range turn.cutOff.Lines() {
@@ -230,7 +240,7 @@ func deferredCard(d v2Decision) v2Decision {
 func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionID, d v2Decision, choice vm.Choice) (console.AttentionResult, bool) {
 	w := a.w
 	switch choice.ID {
-	case manualTurnChoice, pauseContinueChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm", console.PlannerChoice:
+	case manualTurnChoice, pauseContinueChoice, pauseKeepChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm", console.PlannerChoice:
 		if w.commandBusy.Load() {
 			return console.AttentionResult{Feedback: "A command is still running on the Board; try again when it finishes."}, true
 		}
@@ -239,6 +249,8 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionI
 	case manualTurnChoice:
 		turn := q.turn
 		w.runManualTurn(w.workers.context(), &turn)
+	case pauseKeepChoice:
+		w.runPauseAction("pause/keep", q.pause)
 	case pauseContinueChoice:
 		w.runPauseAction("pause/continue", q.pause)
 	case console.PlannerChoice:

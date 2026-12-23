@@ -10,19 +10,19 @@ import (
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
-// The Board's mouse is navigation and the way into a confirmation, never a
-// decision: a click selects, focuses, inspects or opens a view, and a click
-// on an inbox action opens the same confirmation its key opens. Only the
-// confirmation's own keys decide.
+// The Console takes a click on the mode or a recovery answer directly.
+// An inbox action still opens the same confirmation its key opens.
 
 // boardHitKind is what a click on a region reaches.
 type boardHitKind string
 
 const (
-	hitTask  boardHitKind = "task"  // a task row: select, then inspect
-	hitLane  boardHitKind = "lane"  // a lane row or chip: focus, then show
-	hitChip  boardHitKind = "chip"  // a header chip: its view
-	hitInbox boardHitKind = "inbox" // an inbox row, or one of its action buttons
+	hitConsoleAnswer boardHitKind = "console-answer"
+	hitConsoleMode   boardHitKind = "console-mode"
+	hitTask          boardHitKind = "task"  // a task row: select, then inspect
+	hitLane          boardHitKind = "lane"  // a lane row or chip: focus, then show
+	hitChip          boardHitKind = "chip"  // a header chip: its view
+	hitInbox         boardHitKind = "inbox" // an inbox row, or one of its action buttons
 	// hitInspect is a button of the inspector's action row: the key it
 	// names, pressed in the inspector on that task.
 	hitInspect boardHitKind = "inspect"
@@ -200,6 +200,15 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 	w.inboxView.Update(items)
 	focus := ui.pane(len(items) > 0)
 	switch h.kind {
+	case hitConsoleAnswer:
+		if c := w.homeConsoleStatus(); c != nil && c.actor == "owner" {
+			c.attention.dock.Click(h.id, string(h.action))
+			w.requestRepaint()
+		}
+	case hitConsoleMode:
+		if c := w.homeConsoleStatus(); c != nil && c.actor == "owner" && w.boardV2().Top.WorkMode == h.id && w.boardWorkModeChosen() {
+			w.consoleSwitchMode(ctx)
+		}
 	case hitTask:
 		if !slices.ContainsFunc(p.Board.Tasks, func(t boardmodel.TaskRow) bool { return t.ID == h.id }) {
 			return true
