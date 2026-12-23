@@ -3176,8 +3176,8 @@
     },
     {
       "path": "internal/app/host_planning_extreme.go",
-      "sha256": "6da6cdb3240de126e5d497e98d002f916feaea199ab76d5bd2c7f00f4c8f3735",
-      "bytes": 17972
+      "sha256": "12eb84301f1d13060bffb2eeaa2cc55039a0e1b48e45e998edbfe879ff418e54",
+      "bytes": 18010
     },
     {
       "path": "internal/app/host_planning_extreme_test.go",
@@ -3771,8 +3771,8 @@
     },
     {
       "path": "internal/app/marshal_auto_extreme_test.go",
-      "sha256": "dc6788d6d30d4bc4e08a6ed82507ac9b7c491de8e6771e978f0d67785066baa1",
-      "bytes": 18401
+      "sha256": "ca93c7fce81a6f4b8d9cb2f3377f7efaf435ab121dbf3a8b280541e76d88968c",
+      "bytes": 20694
     },
     {
       "path": "internal/app/marshal_batch_scheduler_default_test.go",
@@ -5921,8 +5921,8 @@
     },
     {
       "path": "internal/app/project_context_native_planning_extreme.go",
-      "sha256": "fcb8bae0c16c6bf100c9af38aedb98a95f026bc7f8f7bec396e963643195350b",
-      "bytes": 10952
+      "sha256": "7984492da41753e29d2e0d7bfc46f1a79696830d4954fdec4b54463129d236dd",
+      "bytes": 12371
     },
     {
       "path": "internal/app/project_context_native_planning_extreme_test.go",
@@ -6991,13 +6991,13 @@
     },
     {
       "path": "internal/app/verification_shortfall.go",
-      "sha256": "26089dbded21a26ac9cac36705e04e7d216b75a8afe4592f3e651492fe3a69a3",
-      "bytes": 3689
+      "sha256": "6f3ddbd654bdac55c8a0418d1bd5cdc2258fbeee3b4da5defa262ca9c2e04531",
+      "bytes": 5182
     },
     {
       "path": "internal/app/verification_shortfall_test.go",
-      "sha256": "86612da800062750d527f035ae4cd6e01a025008b8c911d253ed6e62b2cc4f69",
-      "bytes": 2971
+      "sha256": "8abba40b7ff422bba8d108464a43f4edadbd20ed778417a09cfd0489ae400fc2",
+      "bytes": 4116
     },
     {
       "path": "internal/app/verification_timeout_default.go",
@@ -17711,8 +17711,8 @@
     },
     {
       "path": "internal/tui/board/console/attention_view.go",
-      "sha256": "fc513d7f3b37b7957bf38e2bd4f9b0de4226d8820677898f17ddee820f88f8b0",
-      "bytes": 8211
+      "sha256": "93822e4528272793b7b23979d35c9d4f52ed4c412efc7c6f76af998d14a1c400",
+      "bytes": 8335
     },
     {
       "path": "internal/tui/board/console/attention_view_test.go",
@@ -18636,8 +18636,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_decision.go",
-      "sha256": "fb91535c42b768a1c924bd294b021f88d800e120489b85b1f4254a92840427c3",
-      "bytes": 22652
+      "sha256": "1ea1c419ee5780d8e81aebfc3f03540c6c8b15deab544e1daf49bb5b48232ac3",
+      "bytes": 23043
     },
     {
       "path": "internal/tui/boardv2_cards_governed_test.go",
@@ -18646,8 +18646,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_keys.go",
-      "sha256": "b31e77585227b6784576bca0a57b5a485c38b66d62308748b7276dcb46eb136d",
-      "bytes": 20072
+      "sha256": "430af6ec1cd0372987835e7458b2053412e17fa720470527e3054de6d560d9c5",
+      "bytes": 20217
     },
     {
       "path": "internal/tui/boardv2_cards_owner.go",
@@ -18706,8 +18706,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_flow.go",
-      "sha256": "7313b56933e5bff27956adce3aa5d0a6bffb1d62dc1d62cfeb8e111b8aca2366",
-      "bytes": 14510
+      "sha256": "f367770e2939efe50b3b8fe24d7c8a4f6766ad951457e951d298f095fb7d71a3",
+      "bytes": 14876
     },
     {
       "path": "internal/tui/boardv2_collect_flow_test.go",
@@ -18736,8 +18736,8 @@
     },
     {
       "path": "internal/tui/boardv2_collect_state.go",
-      "sha256": "37305bec6e0d23e31ec772161e261b2b33e73d5f112043f5da81d1af69555548",
-      "bytes": 5882
+      "sha256": "6bdcae74b1383aa6ed233512d8a84a97cfbc876f569cbb992dc62d2c629e906f",
+      "bytes": 6044
     },
     {
       "path": "internal/tui/boardv2_collect_state_test.go",
@@ -18756,8 +18756,8 @@
     },
     {
       "path": "internal/tui/boardv2_flow.go",
-      "sha256": "afa77a086e6d394fdb6c3c0f347b12ca75f4473cc8233d0c13db6d33916c070b",
-      "bytes": 85630
+      "sha256": "85c564de2bcd9b3511cd8a44bf9b9321787e48888739aeee8e02b5b437218b00",
+      "bytes": 85677
     },
     {
       "path": "internal/tui/boardv2_flow_default.go",
@@ -19096,8 +19096,8 @@
     },
     {
       "path": "internal/tui/client_state.go",
-      "sha256": "2904f477e94444e45efd8a0b47b3bdea860a9403eafe676d61e801313854aedb",
-      "bytes": 25544
+      "sha256": "7c8ceb410ac7fe7f028017fe8657d1adcdb330d26bcbdddbff3a9e3a61fc50d9",
+      "bytes": 25983
     },
     {
       "path": "internal/tui/closed_stages_test.go",
@@ -19281,8 +19281,8 @@
     },
     {
       "path": "internal/tui/commands_marshal.go",
-      "sha256": "6c39417679b022f6aee34aee7bd2bd78d2c5616bd28f041918460789575c68bb",
-      "bytes": 145588
+      "sha256": "ce1646cd266fbf918bd6e3f0b11bf48d1341154a2a05c950853eb26f75c912bb",
+      "bytes": 145789
     },
     {
       "path": "internal/tui/commands_marshal_test.go",
@@ -21461,8 +21461,8 @@
     },
     {
       "path": "internal/tui/permissions.go",
-      "sha256": "eb1b0132a1c499b3a4cddb69453e435f9709c59b48968c953a3bda0b5746c3e7",
-      "bytes": 36441
+      "sha256": "c8dfe4f232bb2208c36199d0e19ebd8f6ff5c077978402b4a950c16eee098c1d",
+      "bytes": 36673
     },
     {
       "path": "internal/tui/permissions_popup_test.go",
@@ -23206,8 +23206,8 @@
     },
     {
       "path": "internal/tui/webboard_commands.go",
-      "sha256": "7b860d394017f02b15e5c4f81759af3b72a95576c6147d2a987949ce7fbaa9da",
-      "bytes": 12762
+      "sha256": "c216fb765d773049a2af1f60329af3efe92238e209c74b3e2ce8ff2667a7bdc5",
+      "bytes": 12966
     },
     {
       "path": "internal/tui/webboard_commands_linux_test.go",
@@ -24356,8 +24356,8 @@
     },
     {
       "path": "internal/webboard/page/console-auto.js",
-      "sha256": "1369ce6259b2d3fa7c18aac85e2a109b825ec93cc51565fe303e1783c4e4a9ec",
-      "bytes": 14792
+      "sha256": "18fdc9f388ec61d610981163f1b686cb40271cbc26331d0e900fead5e72b1076",
+      "bytes": 15005
     },
     {
       "path": "internal/webboard/page/console-composer.css",
