@@ -145,6 +145,16 @@ type PartDetail struct {
 	// count.
 	Compiled    bool `json:"compiled,omitempty"`
 	SourceFiles int  `json:"source_files,omitempty"`
+	// Change is the last accepted revision that changed the part, or its
+	// connections to the parts it uses. Nil when that is not known.
+	Change *PartChange `json:"change,omitempty"`
+}
+
+// PartChange names an accepted architecture revision and the goal it was
+// accepted for. Goal is empty when that was not recorded.
+type PartChange struct {
+	Revision int64  `json:"revision"`
+	Goal     string `json:"goal,omitempty"`
 }
 
 // ConnectionDetail is one accepted connection as the diagram details panel shows it.
@@ -230,6 +240,9 @@ func (s *Snapshot) RedactDetails(redact func(string) string) {
 			files[i] = redact(f)
 		}
 		p.Purpose, p.Files, p.Parent = redact(p.Purpose), files, redact(p.Parent)
+		if p.Change != nil {
+			p.Change = &PartChange{Revision: p.Change.Revision, Goal: redact(p.Change.Goal)}
+		}
 		s.Parts[id] = p
 	}
 	for id, c := range s.Connections {
