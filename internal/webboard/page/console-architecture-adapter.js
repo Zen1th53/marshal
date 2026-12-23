@@ -32,6 +32,7 @@ const notices = {
   acceptedMap: "Use Show the accepted architecture map above to view the accepted revision."
 };
 
+const shownOps = ["architecture/note.add", "architecture/finding.status", "team/architecture.open", "team/architecture.sync", "run/architecture.comment", "manual/architecture"];
 const capabilities = frame => frame?.settingsActions?.capabilities || [];
 const acceptedCapability = frame => capabilities(frame).find(c => c.target?.kind === "team" && c.op === "team/architecture.open");
 
@@ -41,9 +42,16 @@ const shownRevision = snapshot => snapshot?.selected ? snapshot.selected.kind + 
 // page resolves them from its live frame when it sends.
 function viewDigest(frame) {
   const caps = capabilities(frame)
-    .filter(c => c.op === "architecture/note.add" || c.op === "team/architecture.open")
+    .filter(c => shownOps.includes(c.op))
     .map(c => [c.op, c.target?.kind, c.target?.id, c.revision, c.attemptId || ""]);
-  return JSON.stringify([caps, !!frame?.review?.readOnly, !!frame?.architecture?.accepted]);
+  return JSON.stringify([caps, !!frame?.review, !!frame?.review?.readOnly, frame?.architecture || null, draftingNote(frame),
+    draftingNote(frame) && (frame.steps?.items || []).slice(0, 4).map(s => s.text)]);
+}
+
+// What the Marshal says while it draws a revision, or "".
+function draftingNote(frame) {
+  const stage = (frame?.plan?.stages || []).find(s => s.name === "arch");
+  return stage?.state === "current" && !frame.decision && !frame.review && /^(Drafting|Applying the Accept for) revision \d+/.test(stage.note || "") ? stage.note : "";
 }
 
 // slots: {nav, map} elements reserved by the shell.
@@ -54,6 +62,9 @@ function viewDigest(frame) {
 //   newSettingRequest(capability, value)   a fresh request body for a capability
 //   previewSetting(body, trigger, onApplied) the confirmation flow; onApplied runs once after the applied receipt
 //   openAccepted(capability, button)       optional: the accepted read-only map flow
+//   newWorkRequest(capability, payload)    optional: a fresh request bound to a run
+//   sendNow(body, button, onApplied)       optional: one press, previewed and sent at once
+//   review: {accept(event), unblock(event)} optional: the open review's Accept and its way out
 export function mountConsoleArchitecture(slots, component, controller) {
   const open = Object.create(null);
   for (const id of ADVANCED_VIEWS) {
@@ -65,6 +76,8 @@ export function mountConsoleArchitecture(slots, component, controller) {
   notice.setAttribute("role", "status");
   notice.hidden = true;
 
+  // The open review: its own state, for the map, and the state of its Accept.
+  let draft = null, draftKey = "", draftDigest = "", draftSequence = 0, draftOnly = false, accept = null, phase = "loading";
   let map, frame = null, snapshot = null, snapshotVersion = 0, selected = "", pending = null;
   let sequence = 0, disposed = false, visible = false, stale = false;
   let navKey = null, renderKey = null, project, acceptedKey, acceptedSeen, noteRevision, returnFocus = null;
@@ -99,6 +112,23 @@ export function mountConsoleArchitecture(slots, component, controller) {
         });
       }
     };
+    out.reload = () => current() && load();
+    const now = (body, button, applied) => controller.sendNow(body, button, () => { if (current() && !disposed) applied?.(); });
+    if (controller.sendNow && controller.newWorkRequest) {
+      out.comment = (capability, text, button) => current() && now(controller.newWorkRequest(capability, { text }), button, () => map.returned());
+      out.sync = (capability, value, button) => current() && now(controller.newWorkRequest(capability, { value }), button, reload);
+      out.draft = (capability, button) => current() && now(controller.newWorkRequest(capability, {}), button, reload);
+      out.finding = (capability, value, text, button) => {
+        if (!current()) return;
+        const body = controller.newSettingRequest(capability, "");
+        body.payload = { value, text };
+        now(body, button, reload);
+      };
+    }
+    if (controller.review) {
+      out.accept = event => current() && controller.review.accept(event);
+      out.unblock = event => current() && controller.review.unblock(event);
+    }
     if (typeof controller.openAccepted === "function") {
       out.openAccepted = (capability, button) => current() && controller.openAccepted(capability, button);
     }
@@ -123,14 +153,49 @@ export function mountConsoleArchitecture(slots, component, controller) {
 
   function render() {
     if (!visible) return;
-    const key = viewDigest(frame) + "|" + snapshotVersion;
+    const key = [viewDigest(frame), snapshotVersion, draftKey, draftDigest, draftOnly, phase, JSON.stringify(accept)].join("|");
     if (key === renderKey) return;
     renderKey = key;
-    map.update(frame, snapshot);
+    // A draft that waits is what the owner came for. A revision picked in the
+    // history is shown instead of it.
+    const drawing = draftingNote(frame);
+    const shown = draft && !snapshot?.selected ? draft.snapshot : drawing && !snapshot?.selected ? null : snapshot;
+    map.update(frame, shown, { phase: drawing ? "drawing" : phase, note: drawing, accept, reviewOnly: draftOnly,
+      review: draft && { state: draft.state, rules: draft.rules } });
+  }
+
+  // Reads what the review shows, again when its Accept speaks of another
+  // draft. A Board that does not send it leaves the review page as the map.
+  function readDraft() {
+    const key = frame.review && !frame.review.readOnly ? frame.review.key : "";
+    const digest = key && accept ? accept.version + ":" + accept.digest : "";
+    if (!component.proposalSnapshot) return;
+    if (key === draftKey && (!digest || !draftDigest || digest === draftDigest)) return;
+    if (key !== draftKey) { draft = null; draftOnly = false; }
+    draftKey = key;
+    draftDigest = digest;
+    const request = ++draftSequence;
+    if (!key) return;
+    controller.get("/api/architecture/review").then(r => {
+      if (request !== draftSequence || disposed) return;
+      const state = r.ok && r.d?.key === key ? r.d.state : null;
+      draftOnly = !state?.architecture?.components || !state.layouts;
+      draft = draftOnly ? null : { state, rules: r.d.rules || [], snapshot: component.proposalSnapshot(state) };
+      if (draft) draftDigest = state.revision + ":" + state.digest;
+      if (draft) say("");
+      renderKey = null;
+      render();
+    }, () => {
+      if (request !== draftSequence || disposed) return;
+      draftOnly = true;
+      renderKey = null;
+      render();
+    });
   }
 
   // An equal reply is not drawn again: the camera and the focus stay.
   function show(next) {
+    phase = next ? "" : phase === "loading" ? "none" : phase;
     if (JSON.stringify(next) !== JSON.stringify(snapshot)) {
       snapshot = next;
       snapshotVersion++;
@@ -142,6 +207,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
   // Keeps what is drawn, and puts the revision choice back to it.
   function fail() {
     pending = null;
+    phase = "failed";
     selected = shownRevision(snapshot);
     // Also when the view is hidden now: the next opening draws it again.
     renderKey = null;
@@ -155,16 +221,19 @@ export function mountConsoleArchitecture(slots, component, controller) {
     const [kind, revision] = selected ? selected.split(":") : [];
     const query = selected ? "?kind=" + encodeURIComponent(kind) + "&revision=" + encodeURIComponent(revision) : "";
     if (!snapshot || selected !== shownRevision(snapshot)) say(notices.loading);
+    if (!snapshot) { phase = "loading"; render(); }
     controller.get("/api/architecture" + query).then(r => {
       if (request !== sequence || disposed) return;
       if (r.code === 401) {
         pending = null;
+        phase = "expired";
         show(null);
         say(notices.expired);
         return;
       }
       if (r.code === 204 && !selected) {
         pending = null;
+        phase = "none";
         show(null);
         const accepted = acceptedCapability(frame);
         // The component itself names an accepted revision it cannot open.
@@ -227,6 +296,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
   function update(next, view = {}) {
     if (disposed || !next) return;
     frame = next;
+    if (view.accept !== undefined) accept = view.accept;
     triggers(next);
     const advanced = typeof view.advanced === "boolean" ? view.advanced : advancedPreference(next);
     const current = advanced ? view.current : undefined;
@@ -249,6 +319,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     }
     // Like the page, read again each time the view opens.
     if (!wasVisible || stale) load();
+    readDraft();
     render();
     if (returnFocus && pending === null) labelled(returnFocus)?.focus();
     returnFocus = null;

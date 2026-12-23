@@ -2,7 +2,6 @@
 // whether it works now. One function for each place that shows it, so that a
 // drawing can be exchanged here and nowhere else:
 //   consoleLiving.control(control, look)  the thinking level in the model window
-//   consoleLiving.model(el, look)    the mark in front of a model's name
 //   consoleLiving.working(el)        beside "Working" while the Marshal's turn runs
 //   consoleLiving.worker(el, look)   the strip of a worker's row
 //   consoleLiving.marshal(look)      says which model the Marshal is now
@@ -13,6 +12,9 @@ globalThis.consoleLiving = (() => {
   "use strict";
   const drawn = new Map();
   let sweeping = null, marshal = {}, level = null;
+  // Only the thinking bar lives by default. data-living="everywhere" on the page
+  // also shows a model at work beside its turn and its tasks.
+  const everywhere = () => document.documentElement?.dataset?.living === "everywhere";
   const theme = () => document.documentElement?.dataset?.theme === "light" ? "light" : "dark";
   function draw(el, look) {
     const particles = globalThis.MarshalParticles;
@@ -38,18 +40,12 @@ globalThis.consoleLiving = (() => {
   // Light on a dark page, ink on a light one.
   if (typeof MutationObserver === "function") new MutationObserver(() => {
     for (const {drawing} of drawn.values()) drawing.set({theme: theme()});
-    if (level) level.control.look({...level.look, theme: theme()});
+    level?.theme();
   }).observe(document.documentElement, {attributes: true, attributeFilter: ["data-theme"]});
   return Object.freeze({
-    control(control, look) {
-      const said = JSON.stringify(look);
-      if (level?.control === control && level.said === said) return;
-      level = {control, look, said};
-      control.look({...look, theme: theme()});
-    },
-    model: (el, look) => draw(el, {activity: "idle", ...look}),
-    working: el => draw(el, {...marshal, activity: "working"}),
+    control(control, look) { (level = control).look(look); },
+    working: el => { if (everywhere()) draw(el, {...marshal, activity: "working"}); },
     marshal: look => { marshal = look; },
-    worker: draw
+    worker: (el, look) => { if (everywhere()) draw(el, look); }
   });
 })();

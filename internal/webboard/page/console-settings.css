@@ -65,17 +65,7 @@
 .console-settings .cs-numbered button { counter-increment: place; }
 .console-settings .cs-numbered button::before { content: counter(place); font: 11px var(--mono); color: var(--muted); }
 
-/* The mark of an engine: a small field of points, denser when it thinks harder. */
-.console-settings .cs-mark {
-  --tone: var(--muted); --gap: 4px;
-  flex: none; width: 14px; height: 14px; border-radius: 50%;
-  background: radial-gradient(circle, var(--tone) 34%, transparent 42%) 0 0 / var(--gap) var(--gap);
-}
-.console-settings .cs-mark[data-living] { background: none; }
-.console-settings .cs-mark[data-engine="claude"] { --tone: var(--warn); }
-.console-settings .cs-mark[data-engine="codex"] { --tone: var(--ok); }
-.console-settings .cs-mark[data-engine="agy"] { --tone: var(--accent); }
-.console-settings .cs-mark:is([data-level="high"], [data-level="xhigh"], [data-level="max"], [data-level="ultra"]) { --gap: 3px; }
+.console-settings .cs-mark { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border: 1px solid var(--control-edge); border-radius: var(--radius-md); font: 500 11px/1 var(--mono); }
 
 .console-settings .cs-switch { display: inline-flex; align-items: center; gap: 10px; min-height: 38px; padding: 0 4px 0 0; border-radius: var(--radius); }
 .console-settings .cs-knob { position: relative; width: 38px; height: 22px; border-radius: 11px; background: var(--bg); box-shadow: inset 0 0 0 1px var(--control-edge); }
