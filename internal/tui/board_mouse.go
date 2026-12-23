@@ -4,16 +4,19 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
 // The Board's mouse is navigation and the way into a confirmation: a click
 // selects, focuses, inspects or opens a view, and a click on an inbox action
-// opens the same confirmation its key opens. A card of the Console takes its
-// answer by one click, as the card on the Web does.
+// opens the same confirmation its key opens. The Console takes a click on the
+// mode, on an answer of its card and on an action of the rework card directly,
+// as the Web does.
 
 // boardHitKind is what a click on a region reaches.
 type boardHitKind string
@@ -23,6 +26,12 @@ const (
 	// click shows the next one. hitConsoleAnswer is an answer of that card.
 	hitConsoleNext   boardHitKind = "console-next"
 	hitConsoleAnswer boardHitKind = "console-answer"
+	hitConsoleStatus boardHitKind = "console-status"
+	hitComposerRow   boardHitKind = "composer-row"
+	hitCompletionRow boardHitKind = "completion-row"
+	hitPlanner       boardHitKind = "planner"
+	hitRework        boardHitKind = "rework"
+	hitReviewChoice  boardHitKind = "review-choice"
 	hitTask          boardHitKind = "task"  // a task row: select, then inspect
 	hitLane          boardHitKind = "lane"  // a lane row or chip: focus, then show
 	hitChip          boardHitKind = "chip"  // a header chip: its view
@@ -69,17 +78,20 @@ const (
 	// hitAction is a button a painter draws for a registry action
 	// (board_keymap.go): its id is the action's ID, and a click runs that
 	// action the way its key would.
-	hitAction boardHitKind = "action"
+	hitAction     boardHitKind = "action"
+	hitToolReason boardHitKind = "tool-reason"
 	// hitPaletteRow is a visible row of the command palette (palette.go):
-	// its id is the row's index in cp.filtered. A first click selects it, a
-	// click on the selected row runs it exactly as Enter does.
+	// its id is the row's index in cp.filtered.
 	hitPaletteRow boardHitKind = "palette"
 )
 
 // boardHit is one clickable region of the last Board paint: frame row and
 // the cells [x0, x1), both from zero.
 type boardHit struct {
+	planner     string
+	review      *console.AttentionAnswer
 	row, x0, x1 int
+	index       int
 	kind        boardHitKind
 	id          string // task id, lane worker, chip name, inbox request key
 	action      rune   // inbox: the key the button stands for, 0 for the row
@@ -133,13 +145,19 @@ func (w *Workspace) boardMouseWanted() bool {
 // that is not the Board's: a mouse report with the Board hidden, or with
 // the diff viewer over it.
 func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
-	if event.Type != KeyMouse || !w.boardVisible() || w.diffViewer.IsOpen() || w.completionOpen {
+	if event.Type != KeyMouse || !w.boardVisible() || w.diffViewer.IsOpen() {
 		return false
 	}
 	// The palette is drawn over the Board: it takes the wheel and the click
 	// itself, so it is handled before the Board's own "left press only" rule.
 	if w.palette.IsOpen() {
 		return w.handlePaletteMouse(ctx, event)
+	}
+	if event.MouseButton == 0 && !event.MouseRelease && w.consolePointer(ctx, event, false) {
+		return true
+	}
+	if w.completionOpen {
+		return false
 	}
 	// Only a left press acts; releases, other buttons and the wheel are
 	// the Board's to ignore, so they never reach the composer.
@@ -162,11 +180,51 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 		return true
 	}
 	h, ok := w.boardHits.at(event.MouseRow-1, event.MouseColumn-1)
+	if ok && h.kind == hitToolReason {
+		if c := w.mountedConsole(); c != nil && c.focus != nil && w.consoleShownFree() && !w.consoleAsking() && !w.inboxView.Confirming() {
+			a := &c.attention
+			a.sync(c.focused, event)
+			if a.dock.FocusReason(h.id) {
+				w.consoleTakeKeys(ctx, c)
+				c.focused = true
+				w.requestRepaint()
+			}
+		}
+		return true
+	}
+	if ok && h.kind == hitRework {
+		if c := w.homeConsoleStatus(); c != nil && c == w.consoleMount && w.consoleShownFree() {
+			a := &c.attention
+			if key, ok := strings.CutPrefix(h.id, a.drawn.Revision+":"); ok {
+				a.event = event
+				a.dock.ClickRework(a.drawn, key)
+			}
+		}
+		return true
+	}
+	if ok && h.kind == hitReviewChoice && h.review != nil {
+		c := w.homeConsoleStatus()
+		if c != nil && c.actor == "owner" && c == w.consoleMount && w.consoleShownFree() && !w.consoleAsking() && !w.inboxView.Confirming() && c.attention.dock.Target() == h.review.ID && c.attention.dock.Offers(h.review.Choice.Key) {
+			if result := c.attention.submit(*h.review); result.Feedback != "" {
+				w.memoryAnswer(result.Feedback, true)
+			}
+		}
+		return true
+	}
 	// The hint bar's lead for the confirmation, picker or composer that has
 	// the keyboard is that owner's own key (board_hints.go); it acts even
 	// where every other click is held back below.
 	if ok && h.kind == hitAction && hintHoldsKeyboard(h.id) {
 		w.runBoardAction(ctx, h.id)
+		return true
+	}
+	if ok && h.kind == hitPlanner && !w.inboxView.Confirming() {
+		if c := w.mountedConsole(); c != nil {
+			dock := &c.attention.dock
+			if target := dock.Target(); target.Revision == h.planner {
+				dock.Choose(target, h.id)
+			}
+		}
 		return true
 	}
 	// The card stands above the message box, so a draft in it stays as it is.
@@ -184,7 +242,11 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 	// never acts mid-step, so a click may decide here).
 	if w.marshalPickerOpen() {
 		if ok && h.kind == hitPicker {
-			w.clickMarshalPicker(ctx, h.id)
+			if h.action != 0 {
+				w.clickPickerSetting(ctx, h)
+			} else {
+				w.clickMarshalPicker(ctx, h.id)
+			}
 		} else {
 			w.closeMarshalPicker()
 		}
@@ -285,9 +347,8 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 }
 
 // handlePaletteMouse is a mouse report while the command palette is open over
-// the Board. The wheel moves the selection as ↑/↓ do; a first left click on a
-// row selects it, a click on the already-selected row runs it exactly as
-// Enter, and a left click outside the box closes the palette.
+// the Board. Console lists run a row on the first press. The classic Board
+// keeps its select-then-run behavior.
 func (w *Workspace) handlePaletteMouse(ctx context.Context, event KeyEvent) bool {
 	// The wheel moves the selection by one, like ↑/↓.
 	switch event.MouseButton {
@@ -313,9 +374,15 @@ func (w *Workspace) handlePaletteMouse(ctx context.Context, event KeyEvent) bool
 	if err != nil {
 		return true
 	}
+	if i < 0 || i >= len(w.palette.filtered) {
+		return true
+	}
+	if w.mountedConsole() != nil || w.palette.list != nil {
+		w.palette.Select(i)
+	}
 	if w.palette.Selected() == i {
 		// A click on the selected row runs it the one way Enter does.
-		if action, run := w.palette.HandleKey(KeyEvent{Type: KeyEnter}); run && action != nil {
+		if action, run := w.palette.HandleKey(KeyEvent{Type: KeyEnter}); run && action != nil && !w.askPaletteStop(event, *action) {
 			w.runPaletteAction(ctx, *action)
 		}
 		return true

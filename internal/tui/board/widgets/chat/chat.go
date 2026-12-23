@@ -174,7 +174,15 @@ func (v *View) Delta(at time.Time, messageID, text string) {
 func (v *View) Final(at time.Time, messageID, text string) {
 	for i := len(v.entries) - 1; i >= 0; i-- {
 		e := &v.entries[i]
-		if e.Role == Marshal && e.Streaming && e.MessageID == messageID {
+		if e.Role != Marshal || e.MessageID != messageID {
+			continue
+		}
+		// History can already include this final block when we reattach.
+		// A message can have several different blocks around a tool call.
+		if !e.Streaming && messageID != "" && e.Text == text {
+			return
+		}
+		if e.Streaming {
 			e.Text, e.Streaming = text, false
 			v.touch()
 			return

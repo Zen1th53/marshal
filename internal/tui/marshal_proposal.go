@@ -500,6 +500,9 @@ func (w *Workspace) queueMarshalRunProposal(p marshalProposal) error {
 			return proposalStaleBindingRefusal(err)
 		}
 	}
+	if p.action == "approve" && reworkDraft(run) {
+		return proposalAuthRefusal(errors.New(reworkReady))
+	}
 	if p.action == "approve" && run.State != marshal.Drafting {
 		return proposalStaleBindingRefusal(errors.New("plan is not awaiting approval"))
 	}
@@ -1092,17 +1095,17 @@ func (w *Workspace) marshalProposalDecisionNotice(req permission.Request, allow 
 	if allow && err == nil {
 		decision = "applied"
 	}
-	text := fmt.Sprintf("## MARSHAL operator popup decision\n\n%s: %s\n", decision, req.Object)
+	text := fmt.Sprintf("## MARSHAL operator decision\n\n%s: %s\n", decision, req.Object)
 	if source == "marshal" && !allow && err == nil {
 		// Not the owner's decision (the Marshal's own answer, or the
 		// runtime's): it is never recorded as the owner declining.
 		text = fmt.Sprintf("## MARSHAL decision\n\nnot applied: %s (not an owner decision)\n", req.Object)
 	}
 	if allow && err == nil && req.Kind == "marshal-command" && req.Object == "/marshal deliver" {
-		text = fmt.Sprintf("## MARSHAL operator popup decision\n\n%s: %s\n", req.Object, w.deliverOutcomeText(req.RunID))
+		text = fmt.Sprintf("## MARSHAL operator decision\n\n%s: %s\n", req.Object, w.deliverOutcomeText(req.RunID))
 	}
 	if err != nil {
-		text = "## MARSHAL operator popup decision\n\nApplication failed; do not continue as approved.\n" + formatInboxRefusalDetails(err)
+		text = "## MARSHAL operator decision\n\nApplication failed; do not continue as approved.\n" + formatInboxRefusalDetails(err)
 	}
 	if w.runtime == nil {
 		return
@@ -1112,7 +1115,7 @@ func (w *Workspace) marshalProposalDecisionNotice(req permission.Request, allow 
 		e = view.write(text)
 	}
 	if e != nil {
-		w.RecordActivity("Marshal popup decision delivery failed: " + e.Error())
+		w.RecordActivity("Could not send the decision to the Marshal: " + e.Error())
 	}
 }
 

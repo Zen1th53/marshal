@@ -282,7 +282,7 @@ func (s *MarshalService) dispatchWithBrief(ctx context.Context, runID, taskID, b
 	if err := checkDispatchAdmission(run, *t, i); err != nil {
 		return MarshalDispatch{}, err
 	}
-	undoRecovery, err := s.reserveRecoveryStart(ctx, run, *t, providerAdmission.model)
+	undoRecovery, err := s.reserveRecoveryStart(ctx, runID, run, *t, providerAdmission.model)
 	if err != nil {
 		return MarshalDispatch{}, err
 	}

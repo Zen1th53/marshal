@@ -271,6 +271,12 @@ func (w *Workspace) sayItem(turn chattransport.Turn, delivery context.Context, s
 		w.composer.SetText(text)
 		w.say.open.Store(true)
 		notSent := "Not sent: the Marshal chat is not running (" + why + ")"
+		if strings.Contains(why, app.NoStrongModel+"planner") {
+			// The check card handles this refusal. An error overlay would
+			// take Tab away from the card and stay after a successful retry.
+			w.setOutput("Not sent. Check your engine to find a working model. Your message is still here.", false)
+			return id
+		}
 		w.setOutput(notSent+". Your text is back in the line below for a retry.", true)
 		return id
 	}

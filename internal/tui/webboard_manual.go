@@ -88,6 +88,9 @@ func (w *Workspace) manualSteps(ctx context.Context) []webboard.SettingCapabilit
 					}
 					addRun("merge", task.PlanTaskID)
 					caps[len(caps)-1].Warning = option.Warning
+					if wait := task.PendingReviewWait(app.MarshalReviewAttempt(task)); wait != nil {
+						caps[len(caps)-1].Warning = joinDot(reviewFailureLine(wait.Description()), option.Warning)
+					}
 				}
 				addBuild := func(stage string, task marshal.Task) {
 					addRun(stage, task.PlanTaskID)

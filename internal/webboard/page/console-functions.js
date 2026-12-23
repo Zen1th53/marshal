@@ -54,7 +54,7 @@ function createConsoleFunctions(composer) {
   trigger.setAttribute("data-hint", "Ctrl K / Cmd K in the message box");
   trigger.append(node("kbd", "Ctrl K"));
 
-  let mode, marshal, controller, choice, modes, opener, panel, catalog;
+  let mode, marshal, controller, choice, restartChoice, restartButton, modes, opener, panel, catalog;
   let saved = "", form;
   let autoLocked = "", autoSaid = false;
   let stop, commands = [], installed = [], busy = false, composing = false;
@@ -194,7 +194,11 @@ function createConsoleFunctions(composer) {
     }
     const save = node("button", "Save model and effort");
     save.type = "submit";
-    form.append(node("p", "Type default for the usual one. An effort is minimal, low, medium, high, xhigh, max or ultra."), wrong, save);
+    form.append(node("p", "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Type default for the usual one. An effort is minimal, low, medium, high, xhigh, max or ultra."), wrong, save);
+    restartButton = node("button", "Save and restart chat now");
+    restartButton.type = "submit";
+    restartButton.hidden = !restartChoice;
+    form.append(restartButton);
     form.addEventListener("submit", e => {
       e.preventDefault();
       const values = [model.value.trim(), effort.value.trim().toLowerCase()];
@@ -202,7 +206,8 @@ function createConsoleFunctions(composer) {
         wrong.textContent = "Give one model and one effort, each a name without spaces.";
         return;
       }
-      change(() => controller.setting(choice, values.join(" ")));
+      const action = e.submitter === restartButton ? restartChoice : choice;
+      if (action) change(() => controller.setting(action, values.join(" ")));
     });
     list.replaceChildren();
     list.append(form);
@@ -213,6 +218,7 @@ function createConsoleFunctions(composer) {
       // What is being typed outlives a new snapshot.
       if (choice) {
         if (!form) choiceForm();
+        restartButton.hidden = !restartChoice;
         return;
       }
       feedback.textContent = "The model and effort cannot be changed now.";
@@ -424,6 +430,7 @@ function createConsoleFunctions(composer) {
       .filter(name => name !== provider && ["claude", "codex", "agy"].includes(name));
     choice = (provider === "codex" || provider === "claude") && actions.setting &&
       !locked("marshal-model") && !locked("marshal-effort") && setting("marshal-choice");
+    restartChoice = choice && setting("marshal-choice-restart");
     saved = frame.settings?.rows?.find(r => r.key === "marshal-choice")?.value || "";
     engineButton.hidden = !provider && !frame.workers?.length;
     engineButton.textContent = marshal.provider || "Engine";

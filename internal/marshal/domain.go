@@ -593,7 +593,8 @@ type Pause struct {
 	// NoticeID is the stable event ID of the run notice announcing this
 	// pause. It is saved with the pause, so a notice that failed to record
 	// is recorded again on restart and a re-saved pause never repeats it.
-	NoticeID string `json:",omitempty"`
+	NoticeID            string `json:",omitempty"`
+	UnidentifiedChecker string `json:",omitempty"`
 	// ArchitectureNAReview identifies the review containing N/A assessments
 	// the owner may accept. Acceptance does not qualify the review for delivery.
 	ArchitectureNAReview   string `json:",omitempty"`
@@ -829,6 +830,7 @@ type Run struct {
 	FinalFixTask           string  `json:",omitempty"`
 	FinalFixHead           string  `json:",omitempty"`
 	FinalFixWidened        bool    `json:",omitempty"`
+	RetryChecker           string  `json:",omitempty"`
 	OwnerDeliveryException string  `json:",omitempty"`
 	DeferredSafetyPauses   []Pause `json:",omitempty"`
 	// ArchitectureProgress is published by an active Auto execution while

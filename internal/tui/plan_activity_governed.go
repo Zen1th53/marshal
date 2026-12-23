@@ -6,7 +6,7 @@ package tui
 // popup shows once the Marshal proposes the approval.
 func planReadyActivity(tasks int, approved bool) string {
 	if !approved {
-		return "A plan with " + count(tasks, "task", "tasks") + " is ready; the Marshal was asked to propose its approval, then review it in the popup."
+		return "A plan with " + count(tasks, "task", "tasks") + " is ready; the Marshal was asked to propose its approval, then review it on the card."
 	}
-	return "A plan with " + count(tasks, "task", "tasks") + " is ready. Review it and approve it in the popup."
+	return "A plan with " + count(tasks, "task", "tasks") + " is ready. Review it and approve it on the card."
 }

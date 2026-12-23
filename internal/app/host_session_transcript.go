@@ -168,6 +168,8 @@ type SessionTranscript struct {
 	secrets func() []string
 	engine  string // the provider that answers here; set before the first record
 
+	answeredStart uint64 // journal position of the latest answered ordinary message on reopen
+
 	mu         sync.Mutex
 	generation uint64 // the newest one seen
 	model      string // the last one a provider process named, masked
@@ -224,6 +226,7 @@ func (d *transcriptDraft) due(now time.Time) bool {
 // history was removed, it goes on after that: every turn in it was over.
 func OpenSessionTranscript(ctx context.Context, journal *hostlog.Store, session string, secrets func() []string) (*SessionTranscript, error) {
 	s := &SessionTranscript{journal: journal, session: session, secrets: secrets, turns: map[string]*transcriptTurn{}}
+	starts := map[string]uint64{}
 	cursor := hostlog.TranscriptCursor{Session: session}
 	for {
 		page, err := journal.ReadTranscript(ctx, cursor, 1000)
@@ -239,6 +242,15 @@ func OpenSessionTranscript(ctx context.Context, journal *hostlog.Store, session 
 				return nil, err
 			}
 			s.apply(p, r.Generation)
+			// Use the start, not the answer. A No during this very turn
+			// still waits for the next ordinary message.
+			if p.State == TranscriptRunning && !p.Own && !p.Carried && !p.Notice && !providerCommandText(p.Text) {
+				starts[p.Turn] = r.Seq
+			}
+			if answers(p.Event, p.Failed) {
+				s.answeredStart = max(s.answeredStart, starts[p.Turn])
+				delete(starts, p.Turn)
+			}
 		}
 		if cursor = page.Next; cursor.Seq >= page.Head {
 			return s, nil

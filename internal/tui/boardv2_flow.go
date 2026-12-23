@@ -1946,6 +1946,7 @@ func projectReviewWait(in flowIn, task marshal.Task, row *vm.Task) {
 	if in.panel != nil {
 		review.RunID = in.panel.RunID
 	}
+	review.Description = reviewFailureLine(wait.Description())
 	review.Again = app.ReviewCutOff(*wait)
 	if !review.Again {
 		for _, provider := range in.reviewProviders {
@@ -2125,6 +2126,11 @@ func flowActivity(in flowIn) []vm.Event {
 	for _, n := range in.notes {
 		kind, tone := noteKind(n)
 		text, rest := noteActivityParts(n.Text)
+		if task, outcome, ok := strings.Cut(text, " "); ok {
+			if line := reviewFailureLine(outcome); line != "" {
+				text = joinDot(task, line)
+			}
+		}
 		evs = append(evs, vm.Event{At: n.First, Last: n.Last, Kind: kind, Text: text, Detail: ownerWords(rest), Tone: tone, Count: n.Count})
 	}
 	for i := range evs {

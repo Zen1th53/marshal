@@ -21,6 +21,7 @@ import (
 // or a transport Event (session metadata and idle exits may lack a turn ID).
 // A pending outbox alone proves no state.
 type ThreadRecord struct {
+	ReplyCut  bool
 	SessionID string
 	Seq       uint64
 	Turn      chattransport.Turn
@@ -140,16 +141,19 @@ func (t ThreadTurn) CutAdvice() string {
 	return CutOffAdviceFor(t.Cut)
 }
 
+const ReplyCutNotice = "Reply truncated here. Check the agent’s own conversation history for the full reply. If it wasn’t saved, ask for the rest in smaller parts."
+
 // ThreadBlock.ID is the first observation's sequence within this session.
 // Kind is EventText (including streaming text), EventToolUse, BlockNote or
 // BlockToolGroup. A tool block has the name, the outcome and one line of what the
 // call does. Its output is asked for apart, and provider diagnostics have no
 // display-safe source here.
 type ThreadBlock struct {
-	ID    uint64
-	Kind  chattransport.EventKind
-	State ThreadState
-	Text  string
+	ReplyCut bool `json:",omitempty"`
+	ID       uint64
+	Kind     chattransport.EventKind
+	State    ThreadState
+	Text     string
 	BlockDetail
 }
 
@@ -1493,6 +1497,7 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 			t.Blocks[i] = ThreadBlock{ID: r.Seq, Kind: chattransport.EventText, State: ThreadStreaming}
 		}
 		b := &t.Blocks[i]
+		b.ReplyCut = r.ReplyCut
 		if e.Kind == chattransport.EventText {
 			delete(t.streams, i)
 			b.Text = e.Text

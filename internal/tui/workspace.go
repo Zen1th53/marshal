@@ -148,6 +148,7 @@ type Workspace struct {
 	mouseOn         bool
 	completions     []string
 	completionIndex int
+	completionFirst int
 	// completionCycled records that Tab has already put a candidate on the
 	// line, so the first press takes the highlighted one instead of the next.
 	completionCycled bool
@@ -1223,6 +1224,13 @@ func (w *Workspace) confirmStopKey(ctx context.Context, event KeyEvent, key stri
 // asked the workspace to exit. Tests drive the Board through it so they
 // take exactly the branches the loop takes.
 func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit bool) {
+	// Motion never dismisses a question or sends input to a conversation.
+	if event.Type == KeyMouse && event.MouseButton&32 != 0 {
+		if event.MouseButton == 35 && !event.MouseRelease && w.consolePointer(ctx, event, true) {
+			w.renderFullView()
+		}
+		return false
+	}
 	// Every key counts, the ones the chat or Ctrl+C take too: a key that
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).
@@ -2362,7 +2370,7 @@ func (w *Workspace) refreshCompletion() {
 		selected = w.completions[w.completionIndex]
 	}
 	w.completions = matches
-	w.completionIndex = 0
+	w.completionIndex, w.completionFirst = 0, 0
 	for i, m := range matches {
 		if m == selected {
 			w.completionIndex = i
@@ -2528,7 +2536,7 @@ func (w *Workspace) closeCompletion() {
 	w.completionSelected = false
 	w.completionText = ""
 	w.completions = nil
-	w.completionIndex = 0
+	w.completionIndex, w.completionFirst = 0, 0
 	w.completionCycled = false
 	w.completer.Reset()
 }
@@ -3038,7 +3046,11 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	} else if w.palette.IsOpen() {
 		popup = w.palette.Render(cols, rows)
 	} else if w.completionOpen && len(w.completions) > 0 {
-		popup = renderCompletionPopup(w.completions, w.completionIndex, th, cols, w.completionDescriptions())
+		// Hovering within the current window must leave the rows in place.
+		if w.completionIndex < w.completionFirst || w.completionIndex >= w.completionFirst+maxPopupRows {
+			w.completionFirst = max(0, w.completionIndex-maxPopupRows+1)
+		}
+		popup = completionWindow(w.completions, w.completionIndex, w.completionFirst, th, cols, w.completionDescriptions())
 	}
 
 	// The Board is the screen, a run or not, unless /view classic chose

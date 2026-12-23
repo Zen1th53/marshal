@@ -263,6 +263,10 @@ func storedSameReviewModelNote(review marshal.Review) string {
 }
 
 func reviewNoteText(note string) string {
+	if before, rest, ok := strings.Cut(note, "HandIn.Model is empty"); ok {
+		_, after, _ := strings.Cut(rest, ". ")
+		note = before + "The worker did not report which model it used. The requested model alone cannot confirm that. " + after
+	}
 	return boundedRedacted(strings.Join(strings.Fields(note), " "), 1200)
 }
 
@@ -290,17 +294,21 @@ func acceptedReviewNotesBesideDrift(review marshal.Review) []string {
 
 // AcceptedReviewNotes projects the decision's notes for the shared Board feed.
 func AcceptedReviewNotes(event events.Event) []string {
-	if event.Type != events.EventTypeMarshalTaskAccepted && event.Type != events.EventTypeMarshalTaskMerged {
+	if event.Type != events.EventTypeMarshalTaskAccepted && event.Type != events.EventTypeMarshalTaskMerged && event.Type != events.EventTypeMarshalReviewAdvisedChanges {
 		return nil
 	}
 	switch notes := event.Data[acceptedReviewNotesKey].(type) {
 	case []string:
-		return notes
+		lines := slices.Clone(notes)
+		for i, n := range lines {
+			lines[i] = reviewNoteText(n)
+		}
+		return lines
 	case []any:
 		var lines []string
 		for _, note := range notes {
 			if line, ok := note.(string); ok {
-				lines = append(lines, line)
+				lines = append(lines, reviewNoteText(line))
 			}
 		}
 		return lines

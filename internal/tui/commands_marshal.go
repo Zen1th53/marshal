@@ -1257,7 +1257,9 @@ func (w *Workspace) stopChatForRestart(mode string) func(context.Context) error 
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
 	cands := w.plannersOnce(ctx)
-	pick := app.PickReadyMarshal(ctx, root, func(provider string) bool { return slices.Contains(readyPlanners(cands()), provider) })
+	pick := app.PickReadyMarshal(ctx, root, func(provider string) bool {
+		return !needsPlannerChoice(cands()) && slices.Contains(readyPlanners(cands()), provider)
+	})
 	if pick.SetupNeeded() {
 		return "", pick.Blocker
 	}
@@ -1899,6 +1901,9 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if reworkDraft(record.Value) {
+			return "", errors.New(reworkReady)
+		}
 		p, err := service.ApprovedAmendment(ctx, record.Value)
 		if err != nil {
 			return "", err
@@ -2162,6 +2167,9 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		if readErr != nil {
 			return "", readErr
 		}
+		if reworkDraft(run) {
+			return reworkReady, nil
+		}
 		if run.State == marshal.Drafting && (marshalRunHasGovernedTask(run) || w.runReadiness(run).NeedsConfirmation) {
 			m.mu.Lock()
 			approving := m.approving
@@ -2172,7 +2180,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 			if err := w.queueMarshalRunProposal(marshalProposal{action: "approve"}); err != nil {
 				return "", err
 			}
-			return "Review the plan and what it will change, then approve or deny it in the popup.", nil
+			return "Review the plan and what it will change, then approve or deny it on the card.", nil
 		}
 	}
 	if w.executionClient != nil {
@@ -3635,6 +3643,8 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return fmt.Sprintf("%s set to %s. It applies to the next Manual build.", key, marshal.DisplayWorkerTestCommand(next.WorkerTestCommand)), nil
 	}
 	switch key {
+	case "final-provider":
+		return fmt.Sprintf("Final verifier set to %s. It applies to the next final check, including a retry in this run.", settingscatalog.Effective(next, key)), nil
 	case "review-provider":
 		return fmt.Sprintf("review-provider set to %s. It applies to the next hand-in review.", next.EffectiveReviewProvider()), nil
 	case "fresh-session-retry-limit", "verification-timeout-seconds":
