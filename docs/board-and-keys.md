@@ -110,24 +110,29 @@ Marshal opens in the [Console](console.md). `/view board` shows the Board in thi
 |---|---|
 | `Tab` | Switch between TYPE (typing to the Marshal) and KEYS (single keys act). A draft is kept. |
 | `Esc` in TYPE | Go to KEYS. While an answer runs, the first `Esc` stops it. In the conversation the first `Esc` only leaves the chat; use `Tab` to go to KEYS at once. |
-| `i` or `s` in KEYS | Go back to TYPE. |
+| `i` in KEYS | Go back to TYPE. So does `s`, except in Auto while a run is working or paused. |
 | `Enter` in TYPE | Send the message to the Marshal. |
-| `?` in KEYS, or in the empty line in TYPE | List the keys. |
+| `?` in KEYS, or in the empty line in TYPE | List the keys in short. `/help all` lists every key. |
 | `/` or `@` in TYPE | List Marshal's commands, or find a project file. `↑` and `↓` choose, `Tab` takes the choice into the line, `Esc` closes the list. |
 | `↑` / `↓` in the empty line in TYPE | Bring back what you wrote earlier. |
 | `Alt+P`, `Shift+Tab`, `Alt+M` in the conversation | Choose the model, the thinking level or the mode, where the provider offers them. |
 | `Esc` while an answer runs | Stop that answer, where the provider allows it; the conversation then says "Stopped by you". This works wherever the line says TYPE. A second `Esc` leaves the input. |
-| `Ctrl+K` | Open the action palette. In TYPE the line must be empty. |
+| `Ctrl+K` | Open **Functions**, a short list of what you can do now. Type to search every action of [the action palette](#the-action-palette). In TYPE the line must be empty. |
 | `y`, `n` or `1`–`9` in KEYS | Choose the answer shown on the card that waits on you. Press `Enter` a moment later to confirm, or `Esc` to cancel. |
 | `←` / `→` in KEYS | Show the previous or next card. |
-| `d` in KEYS | Open or close the diff on a hand-in card. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |
+| `d` in KEYS | Open or close the changes the card is about. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |
 | `u` in KEYS | Open or close the list of [waiting messages](console.md#waiting-messages-and-earlier-messages). |
-| `a` / `m` in KEYS | Choose Auto or Manual while Marshal asks for the work mode. |
+| `a` / `m` in KEYS | Choose Auto or Manual while Marshal asks for the work mode. Later, `m` switches between the two. |
+| `p` in KEYS | Choose the Marshal's engine. |
+| `s` in KEYS, in Auto | Stop the run, after a question, or continue it. |
+| `j` / `k` in KEYS | Scroll the conversation. |
+| `o` in KEYS | Unfold or fold the output of the tools in the conversation. |
+| `l`, `r`, `t` in KEYS | Open the limits and the computer, the runs, or the tasks. |
 | `a` in KEYS | When the architecture waits for your review: open it on the Web Board. |
 | `Enter`, `w`, `q`, `/`, `Space` in KEYS | The same as on the Board: open the Marshal chat, open the Web Board, leave, type a command, open the action palette. |
 | `c`, `2`–`4`, `1` in KEYS | On the missing-program card: copy the command or link beside the key, check again. |
 | `S` in KEYS | Open or close the [status line editor](#status-line-elements). Each change is saved at once. |
-| `A` in KEYS | Turn [Advanced](console.md#advanced) on or off. With it on, `L` opens Logs, `t` Tasks, `h` Host and `o` the architecture on the Web Board. |
+| `A` in KEYS | Turn [Advanced](console.md#advanced) on or off. With it on, `L` opens Logs, `h` Host and `o` the architecture on the Web Board. |
 | `PgUp`, `PgDn`, `End` in TYPE | Scroll the conversation; with an empty line, `End` returns to the latest message. |
 | `Ctrl+X` twice | **Stop**, in TYPE and KEYS. `Shift+X` twice works in KEYS. |
 
@@ -274,6 +279,7 @@ The Web Board is the Board as a simple web page. It updates live (at most four t
 - At the top, one sentence of what is happening now and one **From you** line.
 - The Home and Work run toolbar offers **Stop** and **Continue**. Select a task in **Work** to open its **Details** and see the actions available for that attempt.
 - Owner requests appear one at a time under **From you** with two labeled buttons. A paused run shows the cause and one big button with the card's main action (for example **Retry T03 in a fresh session**, **Move to claude**, **Continue**) and at most two text buttons (for example **Wait until 21:10**).
+- In Manual, when a provider has no limit left, a card asks what to do: **Move to** the named provider or model (`y`), **Wait for the reset** (`w`) or **Stop** (`x`).
 - One box, **Tell the Marshal…**, with **Send**.
 - Everything else (the card in full, Plan, Lanes, Tasks, Workers, the Marshal, Inbox, Activity, Marshal steps, Requests, readiness) under **Details** sections: closed on a phone, open on a wide screen.
 - The page opens in the [Console](console.md); **More → Back to Board** shows this Home, and **Open Console** next to its title returns. Its keys are under [Console keys](#console-keys).
@@ -329,7 +335,7 @@ Not offered on the page: quitting, copying a link to the terminal's clipboard, o
 
 After each click the page says what happened: **Done** (with the Board's own answer; when the button runs commands, such as a retry and a resume, the page waits for them, up to 15 seconds, and says **Started** if they are still running), **Sent** or **Queued**, or **Refused** with the plain reason (a command that failed is refused with its error) (for example "The Board changed since this page showed it; look again", or "No Marshal chat is open"). Every action writes the Activity line the terminal key writes, plus "From the web: …".
 
-A button works once and only for the card the page shows: if the card changed, or the same click arrives twice, it is refused and the page shows the Board as it is now. Nothing is loaded from the internet, and the page never shows prompts, the chat transcript, file contents or secrets.
+A button works once and only for the card the page shows: if the card changed, or the same click arrives twice, it is refused and the page shows the Board as it is now. Nothing is loaded from the internet, and secrets that Marshal recognises are hidden.
 
 ### When a review returns a hand-in
 
@@ -391,8 +397,8 @@ such as a pay-per-token account: if no provider shows limit left, it keeps
 waiting and never continues on a reset time alone. It reads
 `fresh-session-retry-limit` afresh before each recovery and acts at most that
 many times per task; past that, or if you set it to `0`, the paused card comes
-back and the choice is yours. A mid-task limit (a worker that hits its limit
-while it builds) still stops with an escalated task and its card. In the
+back and the choice is yours. When a worker reaches its limit in the middle of a build, the build
+moves to another provider with limit left in the same way. In the
 governed edition nothing is automatic: the card stays, and `/marshal reassign`
 (or **Move to …**) is how you switch provider.
 

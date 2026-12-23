@@ -124,12 +124,6 @@ func (cp *consolePanels) Controls(ctx context.Context, keys bool) console.PanelC
 	if w.boardVisible() && w.hasRun() && w.verifySrc() != nil {
 		c.Reviews = w.openVerifyView
 	}
-	c.Limits = func() {
-		w.closeBodyViews()
-		if w.boardUI.homePage != homePageReady {
-			w.openHomePage(homePageReady)
-		}
-	}
 	c.Settings = func() { w.runCommand(ctx, "/marshal settings") }
 	if w.marshalPanel() != nil {
 		c.OpenTask = func(id string) {
