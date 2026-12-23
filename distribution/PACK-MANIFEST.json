@@ -27461,16 +27461,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-<<<<<<< HEAD
-      "sha256": "67b9c29c39e1a46c2a45ccca2cf931677aec00a329bd837fd971b6e9f3ff8da7",
-      "bytes": 666461
-||||||| 9f959e22a
-      "sha256": "ea3bcf42dce75e0e480f70d5d8bacf920a17516221ef47a7789432cf9b98adcf",
-      "bytes": 667178
-=======
-      "sha256": "6dbc339ec763da9c362997ef0c3e03d63f782c34ce67ade4b8eec4fe69ddcd6e",
-      "bytes": 667917
->>>>>>> origin/release/next
+      "sha256": "2be948c8feb52247a05263aec1178f0d308b6b9e875938c88c8ef2254fdc6edb",
+      "bytes": 667200
     },
     {
       "path": "tools/extreme/prq/main_default.go",
