@@ -221,38 +221,18 @@ func (cp *consolePanels) Sync() {
 // host readings and the session's known secrets for redaction.
 func (cp *consolePanels) snapshot() console.PanelSnapshot {
 	w := cp.w
-	s := console.PanelSnapshot{Board: w.boardV2(), KnownSecrets: append([]string(nil), w.GetUIState().KnownSecrets...)}
+	s := console.PanelSnapshot{Board: w.boardV2(), EventFields: consoleEventFields, KnownSecrets: append([]string(nil), w.GetUIState().KnownSecrets...)}
 	if h := w.hostWatch.Load(); h != nil {
 		s.History = consoleHostHistory(h.snapshot(), consolePanelHistory)
 	}
 	return s
 }
 
-<<<<<<< HEAD
-// consoleEventFields names the source of a line whose Board kind is only a
-// guess from its words: the result of a build that mentions the
-// architecture is still the build's, not the architecture's.
+// consoleEventFields is what a line of the Board says about its own origin.
 func consoleEventFields(e vm.Event) console.PanelFields {
-	f := console.PanelFields{ID: e.ID, Task: e.Task, Branch: e.Branch}
-	if strings.HasPrefix(e.Text, "Build finished") {
-		f.Source = "build"
-	}
-	return f
+	return console.PanelFields{ID: e.ID, Task: e.Task, Branch: e.Branch}
 }
 
-||||||| 70f56b5a0
-// consoleEventFields names the source of a line whose Board kind is only a
-// guess from its words: the result of a build that mentions the
-// architecture is still the build's, not the architecture's.
-func consoleEventFields(e vm.Event) console.PanelFields {
-	if strings.HasPrefix(e.Text, "Build finished") {
-		return console.PanelFields{Source: "build"}
-	}
-	return console.PanelFields{}
-}
-
-=======
->>>>>>> origin/release/next
 // consoleHostHistory replays the watcher's ring: each earlier sample is
 // read the way the Board reads the latest one (collectV2System), with -1
 // for what that sample did not measure. The current sample is excluded;
