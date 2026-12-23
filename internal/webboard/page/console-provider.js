@@ -87,7 +87,7 @@ function createConsoleProvider(composer, board, sent) {
   input.setAttribute("aria-autocomplete", "list");
 
   const store = createConsoleProvider.pictureStore?.();
-  let conversation = "", facts = null, owner = false, online = false, disposed = false;
+  let conversation = "", facts = null, quotas = [], owner = false, online = false, disposed = false;
   let most = 0, hinted = "";    // the Board's limit for a message; a draft that was questioned once
   let provider = "", place = null, placing = null, asked = 0, wasRunning = false, drawnBar = "", drawnNotes = "", drawnDoing = "[]", listed = "";
   let catalog;
@@ -582,7 +582,7 @@ function createConsoleProvider(composer, board, sent) {
   function paint() {
     if (!shown) return;
     const combined = shown === "model" || shown === "level";
-    const key = JSON.stringify([shown, facts, place, positions, modelFilter.value, owner, online, setting?.kind]);
+    const key = JSON.stringify([shown, facts, place, positions, modelFilter.value, owner, online, setting?.kind, shown === "about" && accountLimits()]);
     if (key === about) return;
     about = key;
     const activeElement = dialog.contains(document.activeElement) && document.activeElement;
@@ -675,6 +675,23 @@ function createConsoleProvider(composer, board, sent) {
     if (!facts || setting.generation !== facts.generation || !setting.now || c.current === setting.now) setting = null;
   }
 
+  // What is left of the limits of the account this conversation uses, as the
+  // Board's last frame has it; "" while that account's limits are not known.
+  function accountLimits() {
+    const mine = quotas.filter(q => q.provider === provider);
+    const quota = mine.length > 1 ? facts?.account && mine.find(q => q.email === facts.account) : mine[0];
+    if (!quota || facts?.account && quota.email && quota.email !== facts.account) return "";
+    const lines = (quota.rows || []).filter(r => !r.otherModel).flatMap(r => {
+      const left = r.exactLeft ?? r.percentLeft, reset = Date.parse(r.resetsAt);
+      // After the reset the old figure says nothing.
+      if (!(left >= 0) || reset <= Date.now()) return [];
+      return [(r.label || [r.family, r.window].filter(Boolean).join(" ")) + ": " + (left > 0 && left < 1 ? "less than 1" : Math.floor(left)) + "% left" +
+        (Number.isFinite(reset) ? ", resets " + new Date(reset).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "")];
+    });
+    if (lines.length && (quota.stale || quota.err)) lines.push("This is an older reading.");
+    return lines.join("\n");
+  }
+
   function everything() {
     const list = make("dl", "cp-about");
     // What nothing is known about is named once, in the last row.
@@ -692,6 +709,7 @@ function createConsoleProvider(composer, board, sent) {
     row("Signed in", f.signedIn === true ? "Yes." : f.signedIn === false ? "No. Sign in with " + who() + "'s own program in a terminal." : "Not known yet.");
     row("Account", known(f.account));
     row("Plan", known(f.plan));
+    row("Account limits", known(accountLimits()));
     row("Folder", known(place?.folder));
     row("Branch", known(place?.branch));
     for (const kind of Object.keys(kinds)) row(kinds[kind], pickable(kind));
@@ -816,6 +834,7 @@ function createConsoleProvider(composer, board, sent) {
     facts = now?.facts || null;
     provider = (facts?.provider || frame.marshal?.provider || "").trim().toLowerCase();
     owner = !!frame.act;
+    quotas = frame.limits || [];
     mode = frame.console?.mode || "";
     const pct = frame.console?.status?.contextPct;
     statusPct = Number.isFinite(pct) && pct >= 0 && pct <= 100 ? pct : null;

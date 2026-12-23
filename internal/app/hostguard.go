@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
@@ -80,6 +81,24 @@ func HostGuardStateOf(o control.HostObservation) HostGuardState {
 			reading = fmt.Sprintf("load %.1f on %d CPU threads", s.CPULoadAvg1, s.CPUThreads)
 		}
 		out.Warnings = append(out.Warnings, HostWarning{HostRuleBusy, "The machine is busy", reading, "Let running work finish before starting more"})
+	}
+	return out
+}
+
+// FreshHostWarnings gives a conversation's warnings with those of the guard as
+// o has them now. Notes of other kinds stay.
+func FreshHostWarnings(told []control.HostWarning, o control.HostObservation) []control.HostWarning {
+	out := slices.DeleteFunc(slices.Clone(told), func(w control.HostWarning) bool {
+		return w.Rule == hostRuleHot || w.Rule == hostRuleLowMemory || w.Rule == HostRuleBusy
+	})
+	return append(out, guardWarnings(HostGuardStateOf(o))...)
+}
+
+// guardWarnings are the guard's warnings in the form a client gets.
+func guardWarnings(g HostGuardState) []control.HostWarning {
+	var out []control.HostWarning
+	for _, w := range g.Warnings {
+		out = append(out, control.HostWarning{Rule: shownRef(w.Rule), Reason: control.Text(w.Reason), Reading: w.Reading, Suggestion: control.Text(w.Suggestion)})
 	}
 	return out
 }

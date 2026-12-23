@@ -12,12 +12,14 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter/antigravity"
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/statepath"
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
 
 // choiceStubs puts an executable stub for each name on PATH, so the pickers
@@ -179,13 +181,27 @@ func TestMarshalPickerUpdatesBoardDuringProbe(t *testing.T) {
 	checkMarshal("claude")
 }
 
+// agyChatNotGoverned reports the governed edition, after checking that w starts
+// no agy Marshal chat there and says why: no check of agy counts for the
+// Marshal inside the governed boundary, however good the reading is.
+func agyChatNotGoverned(t *testing.T, w *Workspace, args ...string) bool {
+	t.Helper()
+	if !workerlaunch.OSConfinement {
+		return false
+	}
+	if got, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, args); err == nil || err.Error() != providerspec.AgyNotGovernedMarshal || got != nil {
+		t.Fatalf("governed agy chat: args %q, err %v", got, err)
+	}
+	return true
+}
+
 // TestAgyMarshalChatRunsGeminiNeon: the agy Marshal chat prefers Gemini 4
 // Neon at high effort, medium when high is not offered, among the models
 // agy's check confirmed, and keeps a model the launch names itself. Since
 // v0.9.13 it no longer leaves the choice to agy: with no Neon model offered,
 // or no listing at all, the chat is pinned to a checked strong model instead
 // of agy's own default (Unreleased: "The planner also requires a strong model
-// unless you choose a specific one").
+// unless you choose a specific one"). The governed edition refuses the chat.
 func TestAgyMarshalChatRunsGeminiNeon(t *testing.T) {
 	offered := []antigravity.Model{{ID: "claude-opus-5-5-high"}, {ID: "gemini-4-neon-medium"}, {ID: "gemini-4-neon-high"}, {ID: "gemini-4-carbon-high"}}
 	var listErr error
@@ -212,6 +228,9 @@ func TestAgyMarshalChatRunsGeminiNeon(t *testing.T) {
 	}
 	InvalidateProbeCache()
 
+	if agyChatNotGoverned(t, w, "--conversation", "c1") {
+		return
+	}
 	got, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, []string{"--conversation", "c1"})
 	if err != nil || !slices.Equal(got, []string{"--model", "gemini-4-neon-high", "--conversation", "c1"}) {
 		t.Fatalf("agy chat args = %q, %v", got, err)
@@ -240,7 +259,8 @@ func TestAgyMarshalChatRunsGeminiNeon(t *testing.T) {
 // TestAgyDefaultModelChatRefusedWhenEveryFamilySpent: a current reading with
 // every agy model family spent covers whatever model the agy Marshal chat
 // would run, so the chat does not start and says why; a reading with room
-// in some family, or a stale one, lets it start on its pinned model.
+// in some family, or a stale one, lets it start on its pinned model. The
+// governed edition names the spent limits too, and otherwise refuses the chat.
 func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 	old := agyListModels
 	agyListModels = func(context.Context) ([]antigravity.Model, error) {
@@ -278,6 +298,9 @@ func TestAgyDefaultModelChatRefusedWhenEveryFamilySpent(t *testing.T) {
 		w = &Workspace{workDir: t.TempDir()}
 		stubRoleModels(t, w, "agy")
 		w.storeUsage([]usage.Quota{q})
+		if agyChatNotGoverned(t, w) {
+			continue
+		}
 		// Since v0.9.13 the chat runs the checked catalogue's strong agy
 		// model, never agy's own default.
 		args, err := w.marshalChatEffortArgs(t.Context(), "agy", w.workDir, nil)

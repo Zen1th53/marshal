@@ -252,7 +252,8 @@ export function architecture(root, actions = {}) {
       const changed = elements.get(id)?.changed_revision;
       const group = shape("g", { role: "button", tabindex: 0, "aria-label": id, transform: "translate(" + x + " " + y + ")" });
       const rect = shape("rect", { width, height, rx: 4 });
-      if (changed && changed === snapshot.records.revision) rect.setAttribute("class", "ca-changed");
+      // The first map of a project has nothing to compare with: none of it changed.
+      if ((part?.change?.revision || changed) > 1 && changed === snapshot.records.revision) rect.setAttribute("class", "ca-changed");
       const limit = Math.max(2, Math.floor((width - 20) / 9));
       const short = text => text.length > limit ? text.slice(0, limit - 1) + "…" : text;
       const kind = height >= 44 && part?.kind;
@@ -313,6 +314,11 @@ export function architecture(root, actions = {}) {
     }
     fact("Kind", detail?.kind);
     fact("Changed in revision", record?.changed_revision);
+    const change = detail?.change;
+    if (change) {
+      fact(change.revision > 1 ? "Changed by goal" : "First mapped for goal",
+        (change.goal || "Not recorded") + " · architecture revision " + change.revision);
+    }
     for (const [name, source, destination] of [["Receives from", "to", "from"], ["Sends to", "from", "to"]]) {
       for (const c of links.filter(c => c[source] === id)) {
         const other = c[destination];
