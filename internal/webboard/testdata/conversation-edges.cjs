@@ -84,6 +84,30 @@ test("a running reply counts from its recorded start, also after a reconnect", a
   assert.equal(p.timers.size, 0);
 });
 
+test("a device with a clock of its own shows the host's running times", async () => {
+  for (const off of [180000, -180000]) {
+    const p = conversation();
+    const host = p.now;
+    p.context.createConsoleThread.now = () => p.now - off;
+    p.now += off;
+    const startedAt = new Date(host - 5000).toISOString();
+    await p.show([turn("1", "go", [text("a", "hel", "streaming"),
+      {id: "t", kind: "tool_use", text: "make check", state: "running", at: startedAt}], {state: "running", startedAt})]);
+    assert.match(p.list.textContent, /Elapsed 00:05/);
+    assert.match(p.list.textContent, /running · 5 s/);
+    p.now += 60000;
+    for (const fn of [...p.timers.values()]) fn();
+    assert.match(p.list.textContent, /Elapsed 01:05/);
+    assert.match(p.list.textContent, /running · 1m 05s/);
+    // What this page sent is timed by the page alone.
+    p.view.sent("next");
+    p.now += 7000;
+    await p.show([turn("1", "go", []), turn("2", "next", [], {state: "running"})]);
+    assert.match(p.list.textContent, /Elapsed 00:07/);
+    p.view.dispose();
+  }
+});
+
 test("notes and groups say what happened, and how often", () => {
   const {context} = conversation(), ui = context.createConsoleThreadTurn(() => ({}), () => {}, () => {}, () => {});
   for (const [block, want] of [

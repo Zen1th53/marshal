@@ -1610,6 +1610,7 @@
       if (typeof readConsoleToolOutput !== "function") return;
       createConsoleThread.readOutput = (block, turn) =>
         readConsoleToolOutput(evGet, frame?.conversation?.id, block, turn);
+      createConsoleThread.now = boardNow;
       conversation = mountConsoleConversation($("console-thread"), dock, {
         composer: withFunctions ? consoleFunctionsHook(slot) : null,
         composerCapabilities, newWorkRequest, commandCapability, commandQuestion, refresh,

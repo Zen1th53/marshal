@@ -178,7 +178,8 @@ function createConsoleThread() {
   }
 
   const turnsUI = typeof createConsoleThreadTurn === "function" ?
-    createConsoleThreadTurn(node, label, onResize, (id, turn) => createConsoleThread.readOutput?.(id, turn)) : null;
+    createConsoleThreadTurn(node, label, onResize, (id, turn) => createConsoleThread.readOutput?.(id, turn),
+      () => createConsoleThread.now?.() ?? Date.now()) : null;
 
   function outcome(state, kind, gap) {
     if (state === "stopped") return "Stopped";

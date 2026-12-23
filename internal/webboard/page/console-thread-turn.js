@@ -1,7 +1,10 @@
 // The input is the Board's masked thread, including any earlier pages.
 // Keep disclosure and copy feedback with the keyed row across frame updates.
-function createConsoleThreadTurn(node, label, resize, readOutput) {
+// Every time in a turn is the host's. hostNow() is the host's clock, which this
+// device's own can differ from.
+function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
   "use strict";
+  hostNow ||= () => Date.now();
 
   const valid = n => Number.isSafeInteger(n) && n >= 0;
   const pad = n => String(n).padStart(2, "0");
@@ -22,7 +25,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput) {
     const start = Date.parse(turn.startedAt), end = Date.parse(turn.finishedAt);
     const parts = [];
     const live = !gap && !turn.finishedAt && ["running", "streaming"].includes(turn.state);
-    const at = live ? (Number.isFinite(start) ? start : local?.at) : undefined;
+    const at = live ? (Number.isFinite(start) ? start + Date.now() - hostNow() : local?.at) : undefined;
     if (valid(end - start)) parts.push("Took " + elapsed(end - start));
     else if (!local?.state && local?.text) parts.push(local.text);
     if (clock(turn.finishedAt)) parts.push("finished " + clock(turn.finishedAt));
@@ -35,7 +38,8 @@ function createConsoleThreadTurn(node, label, resize, readOutput) {
     const model = [turn.engine, turn.model].filter(Boolean).join(" / ");
     if (model) parts.push(model);
     const text = parts.join(" · ");
-    if (Number.isFinite(at) && at <= Date.now()) return {at, state: "Running", suffix: text ? " · " + text : ""};
+    // The host's clock is known to the second.
+    if (Number.isFinite(at) && at <= Date.now() + 1000) return {at, state: "Running", suffix: text ? " · " + text : ""};
     return text ? {text, state: ""} : null;
   }
 
@@ -140,7 +144,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput) {
       const start = Date.parse(block.at);
       const live = state === "Running" && !valid(block.tookMs) && Number.isFinite(start);
       function update() {
-        const ms = live ? Date.now() - start : block.tookMs;
+        const ms = live ? hostNow() - start : block.tookMs;
         label(status, [item.word, valid(ms) ? elapsed(ms) : ""].filter(Boolean).join(" · "));
       }
       update();
