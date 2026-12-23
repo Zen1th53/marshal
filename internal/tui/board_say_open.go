@@ -21,6 +21,9 @@ var openChatToSay = (*Workspace).ensureMarshalChat
 // sayFromLine sends what the owner typed in the Board's line to the Marshal.
 func (w *Workspace) sayFromLine(ctx context.Context, text string) int {
 	text = strings.TrimSpace(cleanBoard(text))
+	if w.sayWhenChosen(text) {
+		return 0
+	}
 	w.chat.mu.Lock()
 	open := w.chat.tr != nil
 	w.chat.mu.Unlock()

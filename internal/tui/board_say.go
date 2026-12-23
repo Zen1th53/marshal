@@ -67,7 +67,8 @@ type sayState struct {
 	// Protected by chat.mu so a delivery sees the boundary and transport
 	// together. Only an explicit conversation choice sets this boundary.
 	firstLaunch uint64
-	switching   int // attached windows waiting for the host's choice
+	switching   int       // attached windows waiting for the host's choice
+	choosing    []sayItem // typed since then, for the conversation that opens (say_choosing.go)
 }
 
 type sayItem struct {
@@ -341,7 +342,15 @@ func (w *Workspace) holdSaidForChoice() func() {
 			w.say.firstLaunch = max(w.say.firstLaunch, launch+1)
 		}
 		w.say.switching--
+		var typed []sayItem
+		if w.say.switching == 0 {
+			typed, w.say.choosing = w.say.choosing, nil
+		}
+		opened := w.chat.tr != nil && w.chat.launchGeneration != launch
 		w.chat.mu.Unlock()
+		if len(typed) > 0 {
+			w.postUI(w.workers.context(), func() { w.sayChosen(typed, opened) })
+		}
 	}
 }
 

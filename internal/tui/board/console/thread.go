@@ -320,6 +320,16 @@ func (v ThreadView) glyph(s, ascii string) string {
 	return s
 }
 
+// plainText is a sentence of Marshal's own in the signs the terminal can show.
+func (v ThreadView) plainText(s string) string {
+	if !v.ASCII {
+		return s
+	}
+	return threadASCII.Replace(s)
+}
+
+var threadASCII = strings.NewReplacer("°", "", "·", "-", "…", "...", "—", "-", "–", "-")
+
 func (v ThreadView) fit(s string, w int) string {
 	if uniseg.StringWidth(s) <= w {
 		return s

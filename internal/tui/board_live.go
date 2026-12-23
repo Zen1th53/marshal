@@ -860,6 +860,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 			v.status, v.statusTone = v.fg("failed", v.status), "failed"
 		}
 	}
+	v.failure = failure
 	// The hint bar follows the state this paint shows (board_hints.go).
 	v.indexing = w.knowledgeIndexLine(v.unicode())
 	if v.indexing == "" {
@@ -1014,7 +1015,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The palette rows and help's clickable key lines are the overlay's own
 	// regions: they survive the body sweep above so a click reaches them.
 	hits = append(hits, overlayHits...)
-	if failure != "" && len(lines) > 0 {
+	if failure != "" && len(lines) > 0 && (console == nil || !console.drawn) {
 		row := len(lines) - 1
 		if row > 0 && (quitKind != quitAskNone || v.statusInput || w.interruptArmed ||
 			w.stopAsk.Load() || w.typing.ask != nil || w.inboxView.Confirming()) {

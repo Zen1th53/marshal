@@ -37,7 +37,7 @@ func validateProject(ctx context.Context, root string, statePermissionNotice io.
 			return project.Layout{}, errors.New(refused.InsideReason())
 		}
 		if errors.Is(err, project.ErrStatePreparation) {
-			return project.Layout{}, fmt.Errorf("cannot open Marshal project in %q: %w", root, err)
+			return project.Layout{}, fmt.Errorf("cannot open Marshal project in %q: %w. Run marshal doctor in a terminal to see why", root, err)
 		}
 		return project.Layout{}, errors.New("This folder isn't a Git project with a first commit yet. Run `git init`, make a first commit, then run `marshal init`. Or cd into your project.")
 	}

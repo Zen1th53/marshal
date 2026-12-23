@@ -210,7 +210,37 @@ func (w *Workspace) homeThread() *consoleThread {
 	return c.thread
 }
 
+// enterConversationBox gives the open conversation's own editor the keyboard
+// and the draft when TYPE is in the Board's editor, as after a command. The
+// provider's functions belong to that editor. It does nothing while a command,
+// a paste, a search or anything over the Console has the keys.
+func (w *Workspace) enterConversationBox() {
+	c := w.homeConsoleStatus()
+	if c == nil || c != w.consoleMount || c.focus == nil || c.focus.keys || c.editor.Open ||
+		c.delivery.open || c.delivery.editor != nil || !w.consoleInputFree() || w.homeThread() == nil ||
+		w.composer.IsSearchMode() || len(w.composer.pastes) != 0 || strings.HasPrefix(w.composer.Text(), "/") {
+		return
+	}
+	text, caret := w.composer.Text(), w.composer.CursorPos()
+	w.composer.SetText("")
+	w.say.open.Store(false)
+	if text != "" {
+		w.chat.mu.Lock()
+		if parked := w.chat.view.Text(); parked != "" {
+			// Both editors held a draft: nothing of either is lost.
+			text, caret = parked+" "+text, len([]rune(parked))+1+caret
+		}
+		w.chat.view.SetDraft(text, caret)
+		w.chat.mu.Unlock()
+	}
+	w.focusNativeChat(true)
+}
+
 func (w *Workspace) handleDockedChatKey(ctx context.Context, event KeyEvent) bool {
+	switch event.Type {
+	case KeyAltM, KeyAltP, KeyShiftTab:
+		w.enterConversationBox()
+	}
 	if (event.Type == KeyAltM || event.Type == KeyAltP) && !(w.nativeChatShown() && w.nativeChatFocused()) {
 		// Outside the chat's input this is Esc and a letter typed at once.
 		w.handleTerminalKey(ctx, KeyEvent{Type: KeyEsc, Raw: event.Raw[:1], At: event.At})
