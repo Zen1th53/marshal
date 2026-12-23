@@ -728,6 +728,8 @@ func admissionRefusal(op string, err error) string {
 		return "Too many changes from the Web Board are still waiting. Nothing was changed; try again when they finish."
 	case errors.Is(err, store.ErrWebNudgeRepeated):
 		return "This worker was nudged a moment ago. Wait 30 seconds before nudging it again."
+	case errors.Is(err, marshal.ErrAutoLocked):
+		return marshal.AutoLockedText
 	case errors.Is(err, marshal.ErrWorkModeLocked):
 		return "The work mode cannot change while a goal or run is open. Nothing was changed."
 	case errors.Is(err, model.ErrConflict) && op == "settings/set":

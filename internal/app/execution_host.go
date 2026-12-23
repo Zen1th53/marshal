@@ -312,6 +312,15 @@ func (h *ExecutionHost) Submit(ctx context.Context, c control.Command) (control.
 	if err := h.runtime.requireLifecycleOwner(); err != nil {
 		return control.Receipt{}, err
 	}
+	switch c.Operation.(type) {
+	case control.MarshalStop, control.MarshalClose, control.MarshalPlan:
+		// Stopping, closing and delivering finish a run; planning asks for
+		// the project's own work mode.
+	default:
+		if err := h.runtime.Marshal().autoRunLocked(ctx, c.TargetID); err != nil {
+			return control.Receipt{}, err
+		}
+	}
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if h.closed {
