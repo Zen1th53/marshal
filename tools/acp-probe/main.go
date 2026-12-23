@@ -40,6 +40,7 @@ var (
 	wire     = flag.String("wire", "", "the file for every line on the wire")
 	hold     = flag.Duration("hold", 0, "how long the session stays open")
 	dir      = flag.String("dir", "", "the folder of the session")
+	greet    = flag.Bool("greet-only", false, "open no session: start the adapter, greet it, wait for -hold and end it")
 	extraEnv = flag.String("env", "", "more variables for the adapter, NAME=VALUE with commas")
 )
 
@@ -136,6 +137,9 @@ func run(ctx context.Context) error {
 	}
 	start, end := context.WithTimeout(ctx, 90*time.Second)
 	defer end()
+	if *greet {
+		return greetOnly(ctx, recorder, l.Binary, folder, l.Command, env)
+	}
 	err = session.Start(start, chattransport.Session{Binary: l.Binary, Dir: folder, Env: env})
 	say("session", map[string]any{"error": text(err), "needs a sign-in": errors.Is(err, acp.ErrSignIn), "capabilities": session.Capabilities()})
 	select {
@@ -160,6 +164,26 @@ func run(ctx context.Context) error {
 		}
 	}
 	say("closed", map[string]any{"error": text(session.Close())})
+	return nil
+}
+
+// greetOnly keeps an adapter running that refuses every session.
+func greetOnly(ctx context.Context, r *runner, binary, dir string, args, env []string) error {
+	p, err := r.Start(context.WithoutCancel(ctx), binary, dir, args, env)
+	if err != nil {
+		return err
+	}
+	go func() { _, _ = io.Copy(io.Discard, p.Stdout()) }()
+	_, err = io.WriteString(p.Stdin(), `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1,"clientCapabilities":{}}}`+"\n")
+	if err != nil {
+		return errors.Join(err, p.Kill())
+	}
+	select {
+	case <-time.After(*hold):
+	case <-ctx.Done():
+	}
+	err = p.Kill()
+	say("killed", map[string]any{"error": text(err), "end": text(p.Wait())})
 	return nil
 }
 
