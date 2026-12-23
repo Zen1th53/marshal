@@ -17,6 +17,7 @@
     ["card-guard", "decide:card.choose/guard:u", "card-guard-undo"],
     ["card-guard-undo", "decide:card.choose/guard:n", "card-guard"],
     ["card-many", "decide:card/open", "card-network"],
+    ["card-final", "work:run/chat.send", "card-done"],
     ["card-*", "decide:requirements.edit", ""], ["card-*", "decide:inbox.inspect", ""], ["card-*", "decide:pause/details", ""],
     ["card-*", "decide:card/dismiss", ""], ["card-*", "work:run/plan.comment", ""], ["card-*", "work:run/chat.send", ""],
     ["card-*", "decide:", "card-done"], ["card-*", "work:", "card-done"],
