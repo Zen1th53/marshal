@@ -182,9 +182,12 @@ func (w *Workspace) composerSync(c composerChat) {
 	pasted := w.chat.view.FoldEnd()
 	w.chat.mu.Unlock()
 	s := &w.chatLine
+	var dropped []composerPicture
+	defer func() { w.picturesLeft(dropped) }() // after the lock
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if c.id != s.conversation {
+		dropped = s.pictures
 		// What was open or attached belonged to the other conversation.
 		if s.menu.picker() {
 			s.closeLocked()
@@ -968,6 +971,19 @@ func (w *Workspace) attachPictures(ctx context.Context, c composerChat, paths []
 	})
 	w.requestRepaint()
 	return true
+}
+
+// picturesLeft names the pictures that do not come along into the conversation
+// that is open now.
+func (w *Workspace) picturesLeft(pictures []composerPicture) {
+	if len(pictures) == 0 {
+		return
+	}
+	names := make([]string, len(pictures))
+	for i, p := range pictures {
+		names[i] = p.name
+	}
+	w.chatNote(chat.Note, w.composerSafe("Another conversation is open now. Not attached here: "+strings.Join(names, ", ")+". Paste again what you want to send."))
 }
 
 func (w *Workspace) handOverPicture(ctx context.Context, conversation string, key uint64, path string) {

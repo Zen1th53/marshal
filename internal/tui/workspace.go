@@ -1330,8 +1330,8 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			return false
 		}
 		// Only with nothing left to unwind does Ctrl+C stop the running
-		// command (a Manual build, review or merge among them), and it
-		// always says so.
+		// command, and it always says so. The Manual step of a task runs
+		// beside the commands; Stop (Ctrl+X) ends it.
 		if w.commandBusy.Load() {
 			dropped := w.clearCommandQueue()
 			w.cancelCommandFor(errOwnerCancelled)

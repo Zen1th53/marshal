@@ -53,3 +53,26 @@ func TestFailedVerificationPauseSaysWhichCriteriaAndWhy(t *testing.T) {
 		t.Fatalf("empty session: %q", got)
 	}
 }
+
+// A fix task's criterion is the earlier refused point. When it is refused
+// again, the owner reads the criterion once with the reasons, not one refusal
+// wrapped into the next.
+func TestARefusedFixDoesNotNestTheEarlierRefusal(t *testing.T) {
+	const criterion = "greeting.txt — one line — contains exactly hello"
+	first := "Not accepted: " + criterion + " — the word is missing."
+	session := verification.Session{
+		Claims: []verification.Claim{
+			{ID: "own", SemanticScope: []string{criterion}, EvidenceIDs: []string{"a"}},
+			{ID: "fix", SemanticScope: []string{first}, EvidenceIDs: []string{"b"}},
+			{ID: "again", SemanticScope: []string{"Not accepted: " + first + " — still missing."}, EvidenceIDs: []string{"a"}},
+		},
+		Evidence: []verification.Evidence{
+			{ID: "a", Status: verification.StatusFail, Reason: "the file is empty"},
+			{ID: "b", Status: verification.StatusFail, Reason: "no new commit"},
+		},
+	}
+	want := "Not accepted: " + criterion + " — the file is empty; no new commit."
+	if got := verificationShortfalls(session); len(got) != 1 || got[0] != want {
+		t.Fatalf("got %q\nwant one point %q", got, want)
+	}
+}

@@ -1600,6 +1600,14 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 		return
 	}
 	p.workerRates = nil
+	bare := service == nil
+	if bare && w.runtime != nil && p.run.State != "" {
+		// The host has opened no service of its own while it follows a run. The
+		// Board it shares with the Web still names the workers.
+		if stored := w.runtime.Marshal(); stored != nil && stored.Store != nil {
+			service = stored
+		}
+	}
 	if service != nil {
 		p.manualReviews = readManualReviewOutcomes(context.Background(), service.Store, p)
 		p.manualMerges = readManualMergeOptions(context.Background(), service.Store, p)
@@ -1619,10 +1627,8 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 			p.Board.Stale = true
 		}
 	}
-	if service == nil && w.runtime != nil && app.CanUseAmendedPlan(p.run) {
-		if bare := w.runtime.Marshal(); bare != nil {
-			w.noteApprovedAmendment(bare, p)
-		}
+	if bare && service != nil && app.CanUseAmendedPlan(p.run) {
+		w.noteApprovedAmendment(service, p)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -2708,6 +2714,12 @@ func marshalOutcomeNote(run marshal.Run, err error) string {
 		return "waiting for you"
 	case marshal.Closed:
 		return "done"
+	case marshal.Drafting:
+		if len(run.Tasks) > 0 {
+			// The plan is written: nothing drafts any more.
+			return "plan drafted: " + count(len(run.Tasks), "task", "tasks")
+		}
+		return string(run.State)
 	default:
 		return string(run.State)
 	}

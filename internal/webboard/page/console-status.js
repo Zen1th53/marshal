@@ -657,13 +657,16 @@ export function renderStatus(root, options) {
       layer.dataset.before = before;
       current.replaceWith(layer);
       layer.append(current);
-      current.onanimationend = current.onanimationcancel = () => {
+      const settle = () => {
         if (el.contains(layer)) {
           layer.replaceWith(current);
           delete el.dataset.changed;
           delete el.dataset.crossed;
         }
       };
+      current.onanimationend = settle;
+      // Not every browser has a property for this event.
+      current.addEventListener("animationcancel", settle);
     }
 
     if (line.dataset.bars === "false") return;

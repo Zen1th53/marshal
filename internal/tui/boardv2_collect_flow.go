@@ -191,6 +191,12 @@ func (w *Workspace) flowInputs() flowIn {
 			}
 		}
 	}
+	if v.req != nil && !in.hasRun && (in.planning || in.goalGiven) {
+		// What this goal needs is still open: an architecture or a plan
+		// accepted for an earlier goal moves no stage of this one.
+		in.planning = false
+		in.milestone = &planningMark{PlanningMilestone: app.PlanningMilestone{Step: 1, Now: "the requirements card is ready for you", OwnerTurn: true}}
+	}
 	if in.archRev == 0 {
 		// The review is not read yet: the pending revision still names
 		// the Accept the owner is asked for.
