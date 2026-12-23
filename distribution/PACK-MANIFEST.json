@@ -706,8 +706,8 @@
     },
     {
       "path": "internal/acpadapter/acpadapter_test.go",
-      "sha256": "464b8fbac61a7cbfc4617f7a6cffb245d96abac6f3955a855efd9ba44e3c8c25",
-      "bytes": 21695
+      "sha256": "ea40f3110229a470b466b577010ff9163ad065cc4b20ca4ecbe8504784b33deb",
+      "bytes": 22846
     },
     {
       "path": "internal/acpadapter/clicheck.go",
@@ -716,8 +716,8 @@
     },
     {
       "path": "internal/acpadapter/install.go",
-      "sha256": "4b981189f192e496de61c21eec7052832ef1c81bf2c5fe27d15a28e5dd7c5142",
-      "bytes": 6277
+      "sha256": "91ce291a7216c7fbd3266f0417839d76751aeea129ae80e74a5930e19ac203a7",
+      "bytes": 6385
     },
     {
       "path": "internal/acpadapter/launch.go",
