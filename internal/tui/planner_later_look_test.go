@@ -40,8 +40,7 @@ func TestCheckAgainWhileTheLaterLookRuns(t *testing.T) {
 			t.Cleanup(func() { launchDoctor = doctorNow })
 
 			// Each of the two waits when it has read the limits, before it
-			// chooses. The reader is this workspace's own: a look that another
-			// test left running cannot take a place.
+			// chooses.
 			var left, calls atomic.Int64
 			var gate atomic.Bool
 			reached := [2]chan struct{}{make(chan struct{}), make(chan struct{})}
@@ -78,6 +77,16 @@ func TestCheckAgainWhileTheLaterLookRuns(t *testing.T) {
 				t.Fatalf("screen %v, chat starts %d with no engine that can plan", w.pickerOpen(), starts.Load())
 			}
 
+			// The first check also looks at the engines in the background, and
+			// that look may choose by itself. It is over before the two begin.
+			settled := func(what string) {
+				t.Helper()
+				ended := make(chan struct{})
+				go func() { defer close(ended); w.workers.wg.Wait() }()
+				wait(what, ended)
+			}
+			settled("the end of the first check")
+
 			left.Store(94)
 			gate.Store(true)
 			looked := make(chan struct{})
@@ -97,9 +106,7 @@ func TestCheckAgainWhileTheLaterLookRuns(t *testing.T) {
 				close(goOn[0])
 				wait("the end of the look", looked)
 			}
-			ended := make(chan struct{})
-			go func() { defer close(ended); w.workers.wg.Wait() }()
-			wait("the end of both", ended)
+			settled("the end of both")
 			if got := project.SavedPlanner(root); got != "codex" {
 				t.Fatalf("the engine is %q", got)
 			}
