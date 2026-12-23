@@ -116,8 +116,9 @@ Closing the terminal window does not stop a run: Marshal keeps running in the ba
 After a crash or kill, run `marshal` again in the project. The workers of the
 crashed Marshal, and the tools they started, have stopped too. If a worker had
 already finished, Marshal names its task and shows its last reply, marked as not
-checked. When you resume an Auto run, Marshal uses that saved result instead of
-building the task again. Recovery keeps the
+checked. When you resume an Auto run, Marshal uses that saved result if the
+worker is known to have ended without an error; otherwise it builds the task
+again. Recovery keeps the
 uncommitted work of interrupted builds in their checkouts and pins committed
 work. In Manual, the waiting card and the Board's Activity name the folder
 (`its files are kept in …`); in Auto the Board does not list the path. The
