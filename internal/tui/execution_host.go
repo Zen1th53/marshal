@@ -41,7 +41,7 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 	// own is refused here: the Board opens it with its permissions and tools.
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		sessions := host.Sessions()
-		if err := sessions.Recover(ctx, sessions.StartAgain); err != nil && ctx.Err() == nil {
+		if err := sessions.Recover(ctx, func(c app.HostConversation) (app.HostSessionStart, error) { return sessions.StartAfterCrash(ctx, c) }); err != nil && ctx.Err() == nil {
 			w.RecordActivity("After the last stop of Marshal not every conversation goes on by itself: " + strings.ReplaceAll(err.Error(), "\n", "; "))
 		}
 	})
