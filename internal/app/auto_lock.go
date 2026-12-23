@@ -103,3 +103,28 @@ func (r *Runtime) TakeAutoLockNotice(ctx context.Context, reader string) string 
 	}
 	return text
 }
+
+// autoLockPage is the reader that stands for the pages of the Web Board.
+const autoLockPage = "web"
+
+// WaitingAutoLockNotice is that notice while no page has shown it. Reading it
+// does not take it.
+func (r *Runtime) WaitingAutoLockNotice(ctx context.Context) (id, text string) {
+	if r == nil || r.store == nil {
+		return "", ""
+	}
+	id, text, err := r.store.AutoLockNotice(ctx, r.ProjectID())
+	if err != nil || id == "" {
+		return "", ""
+	}
+	if shown, err := r.store.NoticeAdmitted(ctx, autoLockPage, id); err != nil || shown {
+		return "", ""
+	}
+	return id, text
+}
+
+// AutoLockNoticeShown notes that a page showed the notice.
+func (r *Runtime) AutoLockNoticeShown(ctx context.Context, id string) error {
+	_, err := r.store.AdmitNotice(ctx, autoLockPage, id, "", time.Now())
+	return err
+}

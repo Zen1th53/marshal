@@ -423,6 +423,9 @@ func (s *SessionTranscript) observe(ctx context.Context, id string, o chattransp
 		}
 	case chattransport.EventResult:
 		p.Failed = e.IsError
+		if e.IsError && e.Text != hostedTurnInterrupted {
+			p.Detail = transcriptLine(s.mask, e.Text, transcriptNoteBytes)
+		}
 		if u := o.Usage; u != nil {
 			p.Output, p.ModelMs = u.OutputTokens, u.ModelMs
 			p.Input, p.CacheRead, p.CacheWrite = u.InputTokens, u.CacheReadTokens, u.CacheWriteTokens

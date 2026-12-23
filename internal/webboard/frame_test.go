@@ -138,6 +138,8 @@ var excluded = map[string]bool{
 	"Marshal.Answer":     true,
 	"Board.Repo":         true,
 	"ConsoleStatus.Repo": true,
+	// Sent as the failed turn's Advice.
+	"ThreadTurn.Failure": true,
 }
 
 // Every vm field is either sent (a wire field of the same name) or listed in
@@ -179,6 +181,8 @@ func TestFrameMapsEveryField(t *testing.T) {
 		reflect.TypeOf(vm.ProviderLimits{}): reflect.TypeOf(ProviderLimits{}), reflect.TypeOf(vm.LimitRow{}): reflect.TypeOf(LimitRow{}),
 		reflect.TypeOf(vm.ProviderFacts{}): reflect.TypeOf(ProviderFacts{}),
 		reflect.TypeOf(vm.Space{}):         reflect.TypeOf(Space{}),
+		reflect.TypeOf(vm.Gauge{}):         reflect.TypeOf(Gauge{}),
+		reflect.TypeOf(vm.Notice{}):        reflect.TypeOf(Notice{}),
 		reflect.TypeOf(vm.System{}):        reflect.TypeOf(System{}), reflect.TypeOf(vm.MarshalSays{}): reflect.TypeOf(MarshalSays{}),
 		reflect.TypeOf(vm.Signal{}): reflect.TypeOf(Signal{}), reflect.TypeOf(vm.Waiting{}): reflect.TypeOf(Waiting{}),
 		reflect.TypeOf(vm.Approval{}): reflect.TypeOf(Approval{}),
@@ -593,6 +597,7 @@ var retained = map[string]string{
 	"ConversationAbilities.pictures":      "whether the provider offers it here",
 	"ConversationAbilities.embeddedFiles": "whether the provider offers it here",
 
+	"Frame.projectNotice":        "a sentence that a page confirms with ack-project-notice once it showed it",
 	"EngineReadiness.required":   "drawn by console-first.js, which names required programs apart from engines",
 	"TopBar.clock":               "the page keeps its own clock",
 	"Lane.stale":                 "the page derives staleness from lastSignal",

@@ -253,12 +253,21 @@ func (s *Store) SetMarshalReview(ctx context.Context, runID, taskID string, atte
 	if runID == "" || taskID == "" || attempt < 1 {
 		return 0, fmt.Errorf("%w: invalid review identity", model.ErrInvalid)
 	}
-	return marshalInsert(ctx, s.db, "marshal_reviews", []string{"run_id", "task_id", "attempt"}, []any{runID, taskID, attempt}, review)
+	return marshalInsert(ctx, s.db, "marshal_reviews", []string{"run_id", "task_id", "attempt"}, []any{runID, taskID, attempt}, storedReview{review, review.Model})
 }
 
 // GetMarshalReview retrieves the decision recorded for an attempt.
 func (s *Store) GetMarshalReview(ctx context.Context, runID, taskID string, attempt int) (MarshalRecord[marshal.Review], error) {
-	return marshalRead[marshal.Review](ctx, s, "marshal_reviews", []string{"run_id", "task_id", "attempt"}, []any{runID, taskID, attempt})
+	stored, err := marshalRead[storedReview](ctx, s, "marshal_reviews", []string{"run_id", "task_id", "attempt"}, []any{runID, taskID, attempt})
+	stored.Value.Review.Model = stored.Value.ReviewerModel
+	return MarshalRecord[marshal.Review]{Value: stored.Value.Review, Revision: stored.Revision}, err
+}
+
+// storedReview is a review as it is kept. The model that Marshal started it on
+// is not part of the review's own JSON, because a model's answer is read as that.
+type storedReview struct {
+	marshal.Review
+	ReviewerModel string `json:",omitempty"`
 }
 
 // GetMarshalSettings returns project settings or defaults before the first write.

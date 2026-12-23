@@ -195,3 +195,29 @@ func TestUsePlanWithoutAPlanIsPlainInManual(t *testing.T) {
 		t.Fatalf("use-plan without a plan answered %v", err)
 	}
 }
+
+// The terminal showing the notice does not take it from the page, a frame does
+// not take it either, and the page's word ends it for good.
+func TestAutoLockNoticeWaitsForAPage(t *testing.T) {
+	w := lockedConsole(t)
+	const note = "this project is now in Manual"
+	if err := w.runtime.Store().RecordAutoLockNotice(t.Context(), w.runtime.ProjectID(), note, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	w.sayAutoLocked(t.Context())
+	w.keepAutoLockNotice(t.Context())
+	first := w.webBoardFrame().ProjectNotice
+	if first.Text != note || w.webBoardFrame().ProjectNotice != first {
+		t.Fatalf("the page is told %+v", first)
+	}
+	if err := w.webNoticeShown(t.Context(), "another"); err != nil || w.webBoardFrame().ProjectNotice != first {
+		t.Fatal("another notice's confirmation ended this one", err)
+	}
+	if err := w.webNoticeShown(t.Context(), first.ID); err != nil {
+		t.Fatal(err)
+	}
+	w.keepAutoLockNotice(t.Context()) // as at the next start
+	if again := w.webBoardFrame().ProjectNotice; again.ID != "" {
+		t.Fatalf("the page is told again: %+v", again)
+	}
+}

@@ -71,6 +71,8 @@ type launchState struct {
 	// coreCopy is the project's first core file that differs from Marshal's
 	// own, as the last check found it.
 	coreCopy *vm.CoreCopy
+	// notice waits for a page of the Web Board to show it.
+	notice vm.Notice
 }
 
 // OpenBoardAfterSetup lets a newly set-up project reach the Board when
@@ -236,6 +238,7 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 		w.RecordActivity(note)
 	}
 	w.sayAutoLocked(ctx)
+	w.keepAutoLockNotice(ctx)
 	opts := doctor.Options{OnProgress: w.noteDoctorProgress}
 	report := launchDoctor(checkCtx, root, opts)
 	if fixed := launchSafeFix(layout, report); len(fixed) > 0 {

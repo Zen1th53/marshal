@@ -6,7 +6,8 @@ type JournalNote struct {
 	// Note is on a record that tells something about the conversation: model,
 	// warning, retry, compacted, added or helper. Detail has its words then.
 	Note string `json:",omitempty"`
-	// Detail is on a tool call: what the call does, in one line.
+	// Detail is on a tool call: what the call does, in one line. On a result
+	// that failed it is why, in the provider's words.
 	Detail Text `json:",omitempty"`
 	// Quiet is on a call that only looks at something: read or search.
 	Quiet string `json:",omitempty"`

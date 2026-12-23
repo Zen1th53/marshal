@@ -44,6 +44,7 @@ func TestHandInRequiresIndependentCrossReview(t *testing.T) {
 					if scenario == "fresh-session-fallback" {
 						review.FreshSession, review.SessionID = true, "fresh-independent"
 					}
+					review.Model = "synthetic-reviewer-1" // as the runtime sets it
 					return review, provider, nil
 				}
 			}
@@ -53,6 +54,17 @@ func TestHandInRequiresIndependentCrossReview(t *testing.T) {
 				independent := saved.Value.Independent
 				if err != nil || v != marshal.VerdictAccept || readErr != nil || independent == nil || independent.Verdict != marshal.VerdictAccept || !strings.Contains(strings.Join(independent.Notes, " "), "optional style suggestion") {
 					t.Fatalf("blockerless return: %s %+v %v %v", v, independent, err, readErr)
+				}
+				own := saved.Value
+				own.Model, own.Reviewer = "synthetic-reviewer-2", "marshal:codex"
+				if _, err := s.Store.SetMarshalReview(ctx, "run", "a", 9, own); err != nil {
+					t.Fatal(err)
+				}
+				if again, err := s.Store.GetMarshalReview(ctx, "run", "a", 9); err != nil || again.Value.Model != "synthetic-reviewer-2" || again.Value.Reviewer != "marshal:codex" {
+					t.Fatalf("the stored review is %+v %v", again.Value, err)
+				}
+				if independent.Model != "synthetic-reviewer-1" {
+					t.Fatalf("the record names the reviewer's model as %q", independent.Model)
 				}
 				return
 			}
