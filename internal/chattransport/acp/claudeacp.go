@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -20,6 +21,8 @@ const (
 	// claudeAsks is the mode in which Claude Code asks for what its own rules do
 	// not decide. The adapter would start in one where a model decides.
 	claudeAsks = "default"
+	// claudeAsksNobody is never offered: every request would be granted.
+	claudeAsksNobody = "bypassPermissions"
 
 	claudeFiveHours = "5h"
 	claudeWeek      = "wk"
@@ -58,15 +61,27 @@ type ClaudeOptions struct {
 // The driver puts every request on Events and answers none. What the owner's
 // Claude Code settings allow is not asked, except where Deny forbids it.
 func NewClaude(o ClaudeOptions, d chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+	c, err := newClaude(o, d, usage.RecordClaudeRateLimit)
+	if err != nil {
+		return nil, err
+	}
+	return c, nil
+}
+
+func newClaude(o ClaudeOptions, d chattransport.DriverOptions, record func(line []byte)) (*claudeSession, error) {
 	if strings.TrimSpace(o.Model) == "" {
 		return nil, errors.New("a conversation with Claude Code needs the name of a model")
 	}
 	mode := o.Mode
-	if mode == "" {
+	switch mode {
+	case "":
 		mode = claudeAsks
+	case claudeAsksNobody:
+		return nil, fmt.Errorf("Marshal does not start Claude Code in the mode %s", mode)
 	}
-	limits := &claudeLimitCache{record: usage.RecordClaudeRateLimit}
-	return &claudeSession{model: o.Model, Session: New(Options{
+	limits := &claudeLimitCache{record: record}
+	c := &claudeSession{model: o.Model, out: make(chan chattransport.Observation, 512), drain: make(chan chan struct{}), ended: make(chan struct{})}
+	c.Session = New(Options{
 		Name: claudeName, Provider: "claude", Version: o.Version,
 		MCPServers:   o.MCPServers,
 		Folders:      o.Folders,
@@ -84,7 +99,9 @@ func NewClaude(o ClaudeOptions, d chattransport.DriverOptions) (chattransport.Se
 		ToolName:     claudeTool,
 		Limits:       &Limits{Main: "plan", From: "claude session", Window: claudeLimit, Changed: limits.changed},
 		ReadsAccount: true,
-	}, d)}, nil
+	}, d)
+	go c.pass()
+	return c, nil
 }
 
 // meta are the settings that the adapter hands to Claude Code. The permission
@@ -113,37 +130,150 @@ func (o ClaudeOptions) meta() map[string]any {
 	return map[string]any{"claudeCode": map[string]any{"options": options}}
 }
 
-// claudeSession also looks at the model that a new process reports.
+// claudeSession also looks at the model that a new process reports, and puts the
+// words of a question in their places.
 type claudeSession struct {
 	*Session
 	model string // the one Marshal named
+
+	out   chan chattransport.Observation
+	drain chan chan struct{}
+	ended chan struct{} // out is closed
 }
+
+func (c *claudeSession) Events() <-chan chattransport.Observation { return c.out }
 
 func (c *claudeSession) Start(ctx context.Context, s chattransport.Session) error {
 	if err := c.Session.Start(ctx, s); err != nil {
 		return err
 	}
-	return c.confirm()
+	return c.confirm(ctx)
 }
 
 func (c *claudeSession) Resume(ctx context.Context, ref chattransport.SessionRef) error {
 	if err := c.Session.Resume(ctx, ref); err != nil {
 		return err
 	}
-	return c.confirm()
+	return c.confirm(ctx)
 }
 
-// confirm ends a session that is with another model, before it gets a message.
-func (c *claudeSession) confirm() error {
-	c.mu.Lock()
-	reported := c.cur.known.facts.Model
-	c.mu.Unlock()
+// confirm brings a session that opened with another model to the named one. When
+// that fails it ends the session, before it gets a message.
+func (c *claudeSession) confirm(ctx context.Context) error {
+	reported := c.reported()
 	err := claudeModelFits(c.model, reported)
+	if err == nil {
+		c.catchUp()
+		return nil
+	}
+	for _, m := range reported.List {
+		if m.ID == c.model || claudeFamily(m.ID) != "" && claudeFamily(m.ID) == claudeFamily(c.model) {
+			if c.Configure(ctx, chattransport.Choice{Option: chattransport.OptionModel, Value: m.ID}) == nil {
+				err = claudeModelFits(c.model, c.reported())
+			}
+			break
+		}
+	}
 	if err != nil {
 		_ = c.Close()
 		return chattransport.Refuse(err)
 	}
 	return nil
+}
+
+// Configure returns when what changed with the choice is on Events.
+func (c *claudeSession) Configure(ctx context.Context, choice chattransport.Choice) error {
+	if choice.Option == chattransport.OptionMode && choice.Value == claudeAsksNobody {
+		return chattransport.Refuse(fmt.Errorf("%w: mode %q", chattransport.ErrNotOffered, choice.Value))
+	}
+	if err := c.Session.Configure(ctx, choice); err != nil {
+		return err
+	}
+	c.catchUp()
+	return nil
+}
+
+// pass hands the stream on.
+func (c *claudeSession) pass() {
+	defer close(c.ended)
+	defer close(c.out)
+	in := c.Session.Events()
+	for {
+		select {
+		case o, ok := <-in:
+			if !ok {
+				return
+			}
+			c.hand(o)
+		case done := <-c.drain:
+			for more := true; more; {
+				select {
+				case o, ok := <-in:
+					if !ok {
+						close(done)
+						return
+					}
+					c.hand(o)
+				default:
+					more = false
+				}
+			}
+			close(done)
+		}
+	}
+}
+
+// catchUp returns when everything the session has already said is on Events.
+func (c *claudeSession) catchUp() {
+	done := make(chan struct{})
+	select {
+	case c.drain <- done:
+		<-done
+	case <-c.ended:
+	}
+}
+
+func (c *claudeSession) hand(o chattransport.Observation) {
+	if o.Ask != nil && len(o.Questions) == 1 {
+		o.Questions = []chattransport.Question{claudeQuestion(o.Questions[0], o.Ask.Input)}
+	}
+	if o.Facts != nil {
+		facts := *o.Facts
+		facts.Mode.List = slices.DeleteFunc(slices.Clone(facts.Mode.List), func(m chattransport.ModeOption) bool { return m.ID == claudeAsksNobody })
+		o.Facts = &facts
+	}
+	select {
+	case c.out <- o:
+		return
+	default:
+	}
+	select {
+	case c.out <- o:
+	case <-c.life.Done():
+	}
+}
+
+// claudeQuestion gives a question that comes alone its text: the adapter then
+// writes it only as the message of the form, and the field has a short label.
+func claudeQuestion(q chattransport.Question, form json.RawMessage) chattransport.Question {
+	var in struct {
+		Message string `json:"message"`
+		Schema  struct {
+			Properties map[string]struct {
+				About string `json:"description"`
+			} `json:"properties"`
+		} `json:"requestedSchema"`
+	}
+	if json.Unmarshal(form, &in) == nil && strings.TrimSpace(in.Message) != "" && strings.TrimSpace(in.Schema.Properties[q.ID].About) == "" {
+		q.Text = in.Message
+	}
+	return q
+}
+
+func (c *claudeSession) reported() chattransport.ModelFacts {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.cur.known.facts.Model
 }
 
 // claudeModelFits compares families and not names: the adapter answers with its

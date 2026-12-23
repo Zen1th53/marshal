@@ -25,15 +25,15 @@ const claudeOverACPByDefault = false
 // with Claude Code uses the adapter.
 func SwitchClaudeOverACP(a ACPAdapters, chosen func() (on, set bool)) ACPAdapters {
 	registerHostBridge("claude", hostBridge{convert: claudeOverACP})
-	return claudeSwitch{a, chosen}
+	return claudeACPSwitch{a, chosen}
 }
 
-type claudeSwitch struct {
+type claudeACPSwitch struct {
 	ACPAdapters
 	chosen func() (on, set bool)
 }
 
-func (s claudeSwitch) Wanted(provider string) bool {
+func (s claudeACPSwitch) Wanted(provider string) bool {
 	if provider != "claude" {
 		return s.ACPAdapters.Wanted(provider)
 	}
