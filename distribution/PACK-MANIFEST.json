@@ -3006,13 +3006,13 @@
     },
     {
       "path": "internal/app/host_acp_claude.go",
-      "sha256": "69fd7bea5009330385331f648ce4463c100fe521f650c5a73b5c47a1e7f53449",
-      "bytes": 5350
+      "sha256": "204bf2e826cbcf8e3f6486744010ce74b48f092bcc97f83dee67067f86f7a71a",
+      "bytes": 5524
     },
     {
       "path": "internal/app/host_acp_claude_test.go",
-      "sha256": "b294f950d923197e9fab61592d36f27c27775b2ed21ac31a992ee6bc6e99579c",
-      "bytes": 18096
+      "sha256": "378ff5f9a7e8048b731c1c33cbe695ade1fb35686d0064671296b016c210ccb6",
+      "bytes": 20510
     },
     {
       "path": "internal/app/host_agy_guard.go",
