@@ -295,7 +295,7 @@ func (t *NativeTaskDriver) begin(ctx context.Context, req driver.Request) (*nati
 		return task.saveAttempt(n, "", false)
 	})
 	if launch.copied != nil {
-		launch.signIn = &signInWatch{refused: opts.AuthFailure}
+		launch.signIn = &signInWatch{refused: opts.AuthFailure, records: marshal.WorkerProviderID(req.Task.Worker) == "agy"}
 		launchCtx = workerterminal.WithOutputCopy(launchCtx, func(stream string, data []byte) {
 			launch.signIn.output(stream, data, time.Now())
 			launch.copied.write(stream, data)

@@ -3,7 +3,7 @@
 // Call update(frame, composerState, controller) on every Board snapshot.
 // controller.work(cap, payload, originalLine) owns the existing work request,
 // confirmation and receipt flow. controller.setting(cap, value) does the same
-// for settings. editChoice(cap) opens the existing model + effort editor.
+// for settings, the model and effort of the Marshal among them.
 // Supply only authorized callbacks. As for createConsoleComposer, resolve
 // with {accepted:true, message} only on confirmed delivery. Messages must be
 // display-safe. Never treat completing a preview as completing the action.
@@ -55,7 +55,8 @@ function createConsoleFunctions(composer) {
   trigger.append(node("kbd", "Ctrl K"));
 
   let mode, marshal, controller, choice, modes, opener, panel, catalog;
-  let commands = [], installed = [], busy = false, composing = false;
+  let saved = "", form;
+  let stop, commands = [], installed = [], busy = false, composing = false;
   const labels = {manual: "Manual", auto: "Auto"};
 
   // Match only the Board's advertised task operations. Never derive permission
@@ -69,6 +70,13 @@ function createConsoleFunctions(composer) {
       if (returning ? cap.target.kind !== "task" :
           cap.target.kind !== "run" || cap.target.id !== cap.runId) continue;
       const task = returning ? cap.target.id : cap.taskId;
+      const step = {"manual/check": "check", "manual/close": "close"}[cap.op];
+      if (step && !task) {
+        const line = "/marshal " + step;
+        hints.set(line, 1);
+        rows.push({cap, task: "", target: "", verb: step, option: "", line, short: line});
+        continue;
+      }
       if (!task) continue;
       let verb, option = "";
       switch (cap.op) {
@@ -93,7 +101,7 @@ function createConsoleFunctions(composer) {
 
   function send(text) {
     feedback.textContent = "";
-    const match = /^\s*\/marshal\s+(build|review|merge|return)(?=\s|$)/i.exec(text);
+    const match = /^\s*\/marshal\s+(build|review|merge|return|check|close)(?=\s|$)/i.exec(text);
     if (!match) return controller.send ? controller.send(text) : {message: "Chat is unavailable."};
     const verb = match[1].toLowerCase();
     const args = text.slice(match[0].length).trim();
@@ -102,6 +110,10 @@ function createConsoleFunctions(composer) {
     const offered = commands.filter(row => row.verb === verb &&
       (row.target === target || row.task === target) &&
       (verb === "return" || row.option === tail));
+    if (offered.length !== 1 && (verb === "check" || verb === "close") && controller.send) {
+      // The step may not have a button now. Marshal answers the typed command itself.
+      return controller.send(text);
+    }
     if (offered.length !== 1) {
       return {message: "This task command is unavailable. Check the task and its options."};
     }
@@ -161,7 +173,51 @@ function createConsoleFunctions(composer) {
     composer.fill(text + (text === "@" || text === "/" ? "" : " "), false);
   }
 
+  // The model and its effort are one choice and one request.
+  function choiceForm() {
+    const [model, effort] = ["Model", "Effort"].map((label, i) => {
+      const field = node("input");
+      field.value = saved.split(/\s+/)[i] || "default";
+      field.setAttribute("aria-label", label);
+      field.setAttribute("autocomplete", "off");
+      field.setAttribute("spellcheck", "false");
+      return field;
+    });
+    const wrong = node("p");
+    wrong.setAttribute("role", "alert");
+    form = node("form");
+    for (const [label, field] of [["Model", model], ["Effort", effort]]) {
+      const row = node("label", label);
+      row.append(field);
+      form.append(row);
+    }
+    const save = node("button", "Save model and effort");
+    save.type = "submit";
+    form.append(node("p", "Type default for the usual one. An effort is minimal, low, medium, high, xhigh, max or ultra."), wrong, save);
+    form.addEventListener("submit", e => {
+      e.preventDefault();
+      const values = [model.value.trim(), effort.value.trim().toLowerCase()];
+      if (values.some(v => !v || /\s/.test(v))) {
+        wrong.textContent = "Give one model and one effort, each a name without spaces.";
+        return;
+      }
+      change(() => controller.setting(choice, values.join(" ")));
+    });
+    list.replaceChildren();
+    list.append(form);
+  }
+
   function render() {
+    if (panel === "choice") {
+      // What is being typed outlives a new snapshot.
+      if (choice) {
+        if (!form) choiceForm();
+        return;
+      }
+      feedback.textContent = "The model and effort cannot be changed now.";
+      dismiss();
+      return;
+    }
     const active = document.activeElement;
     const query = filter.value.trim().toLowerCase().split(/\s+/);
     list.replaceChildren();
@@ -177,6 +233,11 @@ function createConsoleFunctions(composer) {
     }
     if (panel === "functions") {
       for (const row of commands) {
+        const step = {check: "Run the final check", close: "Deliver the run"}[row.verb];
+        if (step) {
+          item(step, row.hint, () => pick(row), row.line);
+          continue;
+        }
         const name = row.verb[0].toUpperCase() + row.verb.slice(1);
         const detail = row.verb === "return" ? " with a note" :
           {"--skip-tests": " without tests", "--from-scratch": " from scratch"}[row.option] || "";
@@ -188,6 +249,9 @@ function createConsoleFunctions(composer) {
           dismiss();
           if (!submit.disabled && submit.getAttribute("aria-label") === "Stop reply") submit.click();
         });
+      }
+      if (stop) {
+        item("Stop running work", "/marshal stop", () => change(() => controller.work(stop, {})));
       }
       if (!modeButton.hidden) item("Work mode", modeButton.textContent, () => open("mode"));
       const tools = catalog.tools?.() || [];
@@ -235,7 +299,7 @@ function createConsoleFunctions(composer) {
         list.append(node("h3", "Model"));
         if (marshal.model) list.append(node("p", marshal.model + (marshal.modelDefault ? " (default)" : "")));
         else if (marshal.modelDefault) list.append(node("p", "Default model (name unknown)"));
-        if (choice) item("Change model and effort", "", () => change(() => controller.editChoice(choice)));
+        if (choice) item("Change model and effort", "", () => open("choice"));
         else if (marshal.provider.toLowerCase() === "agy") list.append(node("p", "agy offers no model choice."));
       }
     } else if (panel === "mode") {
@@ -265,15 +329,16 @@ function createConsoleFunctions(composer) {
       (source === input ? trigger : source).setAttribute("aria-expanded", "true");
     }
     panel = next;
+    form = null;
     dialog.className = "cf-" + panel;
-    title.textContent = {functions: "Functions", engine: "Engine", mode: "Work mode", help: "Keys and commands"}[panel];
+    title.textContent = {functions: "Functions", engine: "Engine", choice: "Model and effort", mode: "Work mode", help: "Keys and commands"}[panel];
     dialog.setAttribute("aria-label", title.textContent);
     title.hidden = panel === "functions";
     filter.hidden = !title.hidden;
     filter.value = "";
     render();
     if (!dialog.open) dialog.showModal();
-    (filter.hidden ? list.querySelector("button") || close : filter).focus();
+    (filter.hidden ? list.querySelector("input") || list.querySelector("button") || close : filter).focus();
   }
 
   filter.addEventListener("input", render);
@@ -289,6 +354,8 @@ function createConsoleFunctions(composer) {
     if (e.key === "Escape") {
       e.preventDefault();
       dismiss();
+    } else if (panel === "choice") {
+      // Enter saves the form. The arrows stay in the text.
     } else if (e.key === "Enter" && (e.target === filter || e.repeat)) {
       e.preventDefault();
       if (!e.repeat) list.querySelector("button")?.click();
@@ -313,6 +380,9 @@ function createConsoleFunctions(composer) {
     const setting = key => caps.find(c => c.op === "settings/set" &&
       c.target.kind === "setting" && c.target.id === key);
     commands = mode === "manual" && actions.work ? taskCommands(caps) : [];
+    // Auto has its own Stop button. In Manual it is offered while a worker works.
+    stop = mode === "manual" && actions.work && frame.tasks?.some(t => t.state === "building" || t.state === "review") &&
+      caps.find(c => c.op === "run/stop" && c.target.kind === "run" && c.token);
     modes = actions.setting && setting("work-mode");
     // top.run is a display title, including the last completed run. The
     // writer withdraws work-mode while a goal or run is active.
@@ -326,8 +396,9 @@ function createConsoleFunctions(composer) {
     installed = (frame.workers || []).filter(w => w.installed)
       .map(w => w.provider.toLowerCase())
       .filter(name => name !== provider && ["claude", "codex", "agy"].includes(name));
-    choice = (provider === "codex" || provider === "claude") && actions.editChoice &&
+    choice = (provider === "codex" || provider === "claude") && actions.setting &&
       !locked("marshal-model") && !locked("marshal-effort") && setting("marshal-choice");
+    saved = frame.settings?.rows?.find(r => r.key === "marshal-choice")?.value || "";
     engineButton.hidden = !provider && !frame.workers?.length;
     engineButton.textContent = marshal.provider || "Engine";
     if (marshal.model) engineButton.append(node("span", " " + marshal.model));

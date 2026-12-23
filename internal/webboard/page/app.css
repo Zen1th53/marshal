@@ -929,9 +929,11 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
 #console-map #ar-review:not(:has(iframe)) { display:none; }
 #console-shell .console-scroll {
-  flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
+  /* Positioned, so that words only for a screen reader scroll along and never make the page longer. */
+  position:relative; flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
   display:flex; flex-direction:column;
 }
+#console-shell .console-scroll .command-confirm { flex:none; }
 #console-shell .console-column { width:100%; max-width:760px; margin:0 auto; padding:28px 20px 20px; }
 #console-shell .console-column:has(#console-thread > *) {
   display:flex; flex-direction:column; flex:1; min-height:0;
@@ -983,7 +985,10 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-feedback #command-failure { color:var(--bad); border-color:var(--bad); }
 #console-feedback [data-console-repeat] { display:none; }
 #console-feedback button { min-height:44px; max-width:100%; white-space:normal; }
-#console-offline, #console-shell > .notice-ghost { color:var(--warn); }
+#console-offline, #console-shell > .notice-ghost {
+  flex:none; box-sizing:border-box; width:100%; max-width:760px; margin-inline:auto; padding-inline:20px; color:var(--warn);
+}
+#console-retry-now { flex:none; margin-inline-start:max(20px,calc(50% - 360px)); }
 #console-dots {
   margin:auto 0 0 auto; width:min(62%,760px); height:58%; pointer-events:none;
   background-image:radial-gradient(var(--accent) 1px,transparent 1.3px), radial-gradient(var(--muted) 1px,transparent 1.3px);
@@ -1039,7 +1044,8 @@ main { max-width: none; padding-inline: var(--space-6); }
 @media (max-width:640px) {
   #console-shell .console-column { padding:18px 14px 20px; }
   #console-composer, #console-auto-dock { padding-inline:14px; }
-  #console-feedback { padding-inline:14px; }
+  #console-feedback, #console-offline, #console-shell > .notice-ghost { padding-inline:14px; }
+  #console-retry-now { margin-inline-start:14px; }
 }
 @media (prefers-reduced-motion:reduce) {
   #console-shell a { transition:none; }

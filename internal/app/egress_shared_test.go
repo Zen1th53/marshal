@@ -279,6 +279,17 @@ func TestEgressGrantAndRevokeAcrossRuntimes(t *testing.T) {
 	if count != 2 {
 		t.Fatalf("grant/revoke evidence: %d", count)
 	}
+	// An expired sign-in met there is told here, and is no request to allow.
+	owner.egressMu.Lock()
+	daemon := owner.egressRuns["RUN-daemon"]
+	owner.egressMu.Unlock()
+	if err := owner.recordEgressAttempt(t.Context(), daemon, "api.anthropic.com", 443, netpolicy.Decision{Reason: netpolicy.ReasonClaudeSignInExpired}); err != nil {
+		t.Fatal(err)
+	}
+	rows, err = operator.OperatorEgressStatus(t.Context())
+	if err != nil || len(rows) != 2 || !rows[0].SignInExpired || rows[1].SignInExpired || operator.EgressRequestPending("RUN-daemon", "api.anthropic.com:443") {
+		t.Fatalf("expired sign-in: %+v %v", rows, err)
+	}
 	cleanup()
 	if err := operator.CommandEgress(ctx, "RUN-daemon", "allow", endpoint); !errors.Is(err, model.ErrNotFound) {
 		t.Fatalf("ended run: %v", err)

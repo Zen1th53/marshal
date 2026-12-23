@@ -34,7 +34,7 @@ func (w *Workspace) webProviderControl() webboard.ProviderControl {
 	}
 }
 
-// webMarshalCommands are the lines that webSlashChat runs from the Web Board. A
+// webMarshalCommands are the lines that webSlashChat and webSentence run from the Web Board. A
 // step of a task is offered by the page itself, as the button of that task.
 var webMarshalCommands = []webboard.MarshalCommand{
 	{Line: "/goal", Hint: "<sentence>", Meaning: "Say what this project should reach"},
@@ -42,6 +42,8 @@ var webMarshalCommands = []webboard.MarshalCommand{
 	{Line: "/marshal build", Hint: "<task>", Meaning: "Build a task", Manual: true},
 	{Line: "/marshal review", Hint: "<task>", Meaning: "Review a task", Manual: true},
 	{Line: "/marshal merge", Hint: "<task>", Meaning: "Add a reviewed task to the project", Manual: true},
+	{Line: "/marshal check", Meaning: "Run the final check of the merged work", Manual: true},
+	{Line: "/marshal close", Meaning: "Deliver the merged work and close the run", Manual: true},
 	{Line: "/marshal retry", Hint: "<task> [fresh-session]", Meaning: "Try a task again"},
 	{Line: "/marshal cancel", Hint: "<task>", Meaning: "Cancel a task"},
 	{Line: "/marshal drop", Hint: "<task>", Meaning: "Take a task out of the plan"},

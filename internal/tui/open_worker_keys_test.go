@@ -197,11 +197,20 @@ func TestNetworkRequestIsAnsweredWhileAWorkerIsOpen(t *testing.T) {
 			if text := frameText(w, 170, 45); workerBox(w) == "" || !strings.Contains(text, "inbox ") {
 				t.Fatalf("the open worker hides that something waits:\n%s", text)
 			}
-			statusPress(t, w, "\x1b")
+			answer := map[bool]string{true: "y", false: "n"}[allow]
+			if text := frameText(w, 170, 45); !strings.Contains(text, "Esc show the card that waits") || strings.Contains(text, "n no") {
+				t.Fatalf("the keys of a covered card are offered:\n%s", text)
+			}
+			// The first press only uncovers the request: it was not on the screen.
+			statusPress(t, w, answer)
 			if text := frameText(w, 170, 45); workerBox(w) != "" || !strings.Contains(text, "example.com") {
 				t.Fatalf("the request is not on the screen:\n%s", text)
 			}
-			statusPress(t, w, map[bool]string{true: "y", false: "n"}[allow])
+			time.Sleep(2 * keySettle)
+			if len(w.boardInbox()) != 1 || len(decided()) != 0 {
+				t.Fatal("a request that was covered got an answer")
+			}
+			statusPress(t, w, answer)
 			chatWaitFor(t, "the answer", func() bool { return len(w.boardInbox()) == 0 })
 			history, err := st.EgressControlEvents(t.Context(), "RUN-net", 0)
 			if err != nil {

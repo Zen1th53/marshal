@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter"
 	"github.com/Zen1th53/marshal/internal/execution"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/store"
@@ -176,6 +177,9 @@ func (p *observedTaskProvider) Run(ctx context.Context, request adapter.Request)
 	if p.provider == "opencode" && (err != nil || result.ExitCode != 0 || result.Status == adapter.StatusFailure) {
 		p.noteOpenCodeLimit(result, err)
 	}
+	if p.provider == "codex" && refusedRootCommand(result.Events) {
+		p.runtime.tellOwner(marshal.RootCommandRefusal)
+	}
 	if observationErr := p.runtime.observeProviderResult(p.provider, result, time.Since(started)); observationErr != nil {
 		err = errors.Join(err, observationErr)
 	}
@@ -215,4 +219,14 @@ func (p *observedTaskProvider) noteOpenCodeLimit(result adapter.Result, err erro
 		}
 		providerHealth.Mark(p.provider, reason, now.Add(window))
 	}
+}
+
+// refusedRootCommand reports a command as root that Codex names in its stream as
+// declined.
+func refusedRootCommand(events []map[string]any) bool {
+	return slices.ContainsFunc(events, func(event map[string]any) bool {
+		item, _ := event["item"].(map[string]any)
+		command, _ := item["command"].(string)
+		return event["type"] == "item.completed" && item["type"] == "command_execution" && item["status"] == "declined" && marshal.RunsAsRoot(command, nil)
+	})
 }

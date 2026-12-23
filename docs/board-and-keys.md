@@ -149,6 +149,10 @@ Marshal opens in the [Console](console.md). `/view board` shows the Board in thi
 
 Use **Stop** from Board Home with `Ctrl+X` or `Shift+X` twice, type `/stop`, or click **Stop** on the Web Board. Stop pauses running execution, stops workers and keeps worktrees, branches and hand-ins. The owner can choose **Ctrl+K**, then **Continue**, or click **Continue** on the Web Board. Continue resumes work stopped here: a task whose worker was stopped starts again in a fresh session, and the stopped worker's files stay in their folder. When there is nothing to restart, Continue checks recovery for the open run. Safety limits and approvals still require an answer to the decision on the Board. Stop or `/pause` on a run that is already paused says so and changes nothing else.
 
+Stop also ends a check that runs. The task then says `check not run: stopped by you`; `/marshal edit <task> check <command>` runs the check again, and the merge runs it in any case. If you press Stop while Git is still checking out a task's copy of a very large project, Marshal lets Git finish, for up to two minutes, so Stop can take that long to settle.
+
+If Marshal itself ends unexpectedly three times in a row while it starts the same task, it no longer starts that task by itself and waits for you. **Continue** tries again.
+
 When a pause calls for a plan change, review and approve the amendment. Press
 `y` and then `Enter` on the terminal paused card, or click **Resume with amended
 plan** on the Web Board. Both continue the same run with its merged work. Until
@@ -189,7 +193,7 @@ When no provider can plan, the first-run **sign-in screen** (a project you have 
 
 ### The action palette
 
-Press **Ctrl+K** or **Space** and type to search. The five Home actions appear first. Type `/help` for the palette action list or `/help all` for the command reference. Search `keys help` to open the clickable keys overlay. Unavailable actions give a reason.
+Press **Ctrl+K** or **Space** and type to search. The five Home actions appear first. Type `/help` for the palette action list or `/help all` for the command reference. Search `keys help` to open the clickable keys overlay. Unavailable actions give a reason. `Shift+↑` and `Shift+↓` move in the list, as the arrows do.
 
 - **Decide the waiting card** opens the decision, paused card or selected Inbox row and shows its own keys. On the **Accept architecture** card, Enter opens the Web Board at **Architecture**, where you can accept it.
 - **Change the Marshal** opens the provider picker after you choose a work mode. Use the arrows, `j`/`k` or a digit to select a row, then press Enter a moment later. **Change task model for <id>** opens the task's model picker when its state and edition permit it. Use `/model` for the Marshal's model and effort.
@@ -210,7 +214,7 @@ From Home, choose views by name in **Ctrl+K**. The views keep their own keys. Pr
 | Verify | Verification results | Task review evidence under Work |
 | Security | Run permissions and security details | Inbox for waiting requests |
 
-`/view board` leaves the [Console](console.md) for the Board, for this session. `/view console` returns to it.
+`/view board` leaves the [Console](console.md) for the Board, for this session. `/view console`, or **Ctrl+K** and then **Return to the Console**, returns to it.
 
 **Open the classic transcript** switches terminal layouts, as does `/view classic`. Search **Return from the classic transcript to the Board** or use `/view board` to return. The palette also opens the Marshal chat or a provider session. Workers run without a window: **Open worker <name>** shows what one prints. A provider session is a [conversation of your own](providers.md#conversations-of-your-own) that Marshal draws; `F11` returns from it. The **Architecture** browser action is available after choosing a work mode.
 
@@ -255,7 +259,7 @@ Questions the Marshal's provider asks before it uses a tool show under **From yo
 
 Your decision reaches the Marshal once. If Marshal cannot tell whether it arrived, it says so, does not send it again and keeps the question for you. After a restart of Marshal or its chat, open decisions are asked again, and answers from the old chat no longer count.
 
-Notices Marshal writes to the Marshal itself are not chat messages. Each one is one Activity line (`Told the Marshal: …`); the Marshal still receives the full text. The same holds for run and approval notices: one Activity line each, and when several were waiting while the chat was closed (a replay) one line says how many arrived. The Marshal's inbox always keeps the full text, and a question for you (a **From you** card, an approval request) is never folded away.
+Notices Marshal writes to the Marshal itself are not chat messages. Each one is one Activity line (`Told the Marshal: …`); the Marshal still receives the full text. The same holds for run and approval notices: one Activity line each, and when several were waiting while the chat was closed (a replay) one line says how many arrived. A notice starts a turn of the Marshal only when the Marshal has something to do about it. That a run started is only an Activity line and an inbox note, a notice whose matter is settled before the Marshal can read it is not sent, and notices that wait together go as one message. The Marshal's inbox always keeps the full text, and a question for you (a **From you** card, an approval request) is never folded away.
 
 The terminal bell rings only when you are needed (a **From you** card) or a run is done. A stopped run that asks nothing is a desktop notification only, with no bell. Desktop notices work on Linux and on the Mac. When the tool for them is missing, the Board says so once and names the install command, or links the tool's page.
 
@@ -348,6 +352,10 @@ still decides whether to merge or rebuild.
 
 `task_get` includes the task's latest return, and `marshal_status` includes
 the latest return for each task in the current or last run.
+
+### When a check did not run
+
+Marshal reads from what a check prints whether it ran. A skip line, a count of skipped tests or "no tests" makes it a check that was not run, not a pass. It cannot see a skip that says nothing: a check script file that skips its work, prints nothing and ends with 0 counts as passed. Let your check scripts fail, or say that they skipped.
 
 ### When a merge is refused
 

@@ -289,7 +289,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		service, provider, err := w.withManualPlanner(runCtx, !importTasks, func(service *app.MarshalService) error {
 			var data []byte
 			if importTasks {
-				raw, found, err := consumeMarshalDraft(service.Repository)
+				raw, found, err := w.takeMarshalDraft(service.Repository)
 				if err != nil {
 					return err
 				}
@@ -518,7 +518,8 @@ func (w *Workspace) hostManualPlanning(ctx context.Context, c control.Command, o
 		if result.Text == "" && err == nil {
 			result.Text, err = w.runManualRunStage(app.WithManualAttemptRequest(ctx, c.RequestID), c.TargetID, c.ExpectedRevision, op.Stage, op.Text)
 			var review *app.ManualReviewWait
-			if errors.As(err, &review) {
+			_, step := app.ManualRunBusyStep(err)
+			if errors.As(err, &review) || op.Stage == "merge" && step != "" {
 				result.Text, err = w.saveBoardCommand(ctx, c.TargetID, op.Text, op.Stage, false, err)
 			}
 		}
@@ -774,6 +775,14 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 		if err != nil && manualBuildStage(stage) {
 			w.noteManualRefusal(id, task, false, err)
 		}
+		if err != nil && stage == "close" {
+			// The host's sentence crossed as text with a prefix of its own.
+			if record, readErr := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), id); readErr == nil {
+				if reason := w.readDeliveryStop(ctx, &MarshalPanel{RunID: id, run: record.Value}); reason != "" && strings.Contains(err.Error(), reason) {
+					err = plainSentence(reason, err)
+				}
+			}
+		}
 		return result.Text, manualPlainError(err)
 	}
 	ctx, err := w.manualOwner(ctx)
@@ -813,7 +822,8 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 	}
 	reply, err := w.runManualStageRetrying(ctx, id, revision, stage, task)
 	var review *app.ManualReviewWait
-	if errors.As(err, &review) {
+	_, step := app.ManualRunBusyStep(err)
+	if errors.As(err, &review) || stage == "merge" && step != "" {
 		return w.saveBoardCommand(ctx, id, task, stage, false, err)
 	}
 	return reply, err
@@ -1058,15 +1068,22 @@ func (w *Workspace) rebriefWorkMode(mode string, ready chan struct{}) {
 // provider switch does, so everything the chat's start decides by the work
 // mode (its protocol, and the Auto draft watcher) is decided again. The
 // chat learns the mode from its setup, never from a message in the owner's
-// chat. A chat that was started for this mode already goes on.
+// chat. A chat that was started for this mode, or for the one that is saved
+// now, goes on.
 func (w *Workspace) rebriefMarshalChatForMode(ctx context.Context, mode string) {
 	// The old chat is closed first, whatever happens next: a chat started
 	// free must not go on once the mode confines it. No launch comes between
 	// the look at its mode and its end.
 	w.chatBinding.launchMu.Lock()
-	if w.executionHost != nil && w.nativeChatActive() && w.executionHost.NativeTransport().ChatWorkMode() == mode {
-		w.chatBinding.launchMu.Unlock()
-		return
+	if w.executionHost != nil && w.nativeChatActive() {
+		// A change that waited for a launch can be older than the saved mode
+		// that the launch has read already.
+		open := w.executionHost.NativeTransport().ChatWorkMode()
+		saved, known := w.savedWorkMode(ctx)
+		if open == mode || known && open == saved.mode {
+			w.chatBinding.launchMu.Unlock()
+			return
+		}
 	}
 	stopped := w.stopChatForRestart(mode)
 	w.chatBinding.launchMu.Unlock()

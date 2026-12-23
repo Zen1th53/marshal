@@ -29,7 +29,7 @@ Without a terminal to ask in, nothing is changed.
 
 **If you started `marshal serve` by hand**, stop it before you upgrade, or when the new window tells you that it has another version. It does not end by itself.
 
-**If you go back to 1.0.8**, first let the new Marshal end: close every window and browser tab of the project and wait until it has ended by itself, about five minutes after its work is done and nothing waits for your answer. 1.0.8 does not notice that a newer one is still running, and both would then write in the same conversation.
+**If you go back to 1.0.8**, first let the new Marshal end: close every window and browser tab of the project and wait until it has ended by itself, about five minutes after its work is done and nothing waits for your answer. 1.0.8 does not notice that a newer one is still running, and both would then write in the same conversation. 1.0.8 also needs tmux, so install it again if you removed it.
 
 Your status line arrangement, the Advanced switch and the backdrop choice are saved across projects. They change nothing on the Board.
 
@@ -292,11 +292,11 @@ Nothing to do.
   return action or `/marshal return <task> <reason>` to send work back.
 - If Marshal is killed, run `marshal` again in the project to recover the
   session. Recovery keeps the uncommitted work of interrupted builds in their
-  checkouts and pins committed work. In Manual, the Board's Activity line for
-  an interrupted build names the checkout (`interrupted work kept at …`); in
-  Auto the Board does not list the path. The interrupted task is queued to
-  build again. An Auto run then continues by
-  itself; in Manual, confirm the next build when the Board offers it.
+  checkouts and pins committed work. In Manual, the waiting card and the
+  Board's Activity name the folder (`its files are kept in …`); in Auto the
+  Board does not list the path. The interrupted task is queued to build again.
+  Nothing starts by itself: in Manual, confirm the build when Marshal offers
+  it; in Auto, type `/continue`.
 - Tasks that edit the same file run one after another. When a reviewer or the
   final checker cannot run, Marshal moves the check to another provider; if
   none is left, the paused card lists what you can do (wait, enable a provider,

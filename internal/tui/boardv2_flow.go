@@ -90,6 +90,8 @@ type flowIn struct {
 	// draftRejected is the Marshal's plan draft the runtime refused and no
 	// imported draft has replaced yet; nil for none.
 	draftRejected *draftRejectMark
+	// signInExpired asks for a new sign-in while a worker needs it; "" for none.
+	signInExpired string
 	// stall is how the run on the Board does not move, and since when
 	// (marshal_plan_stall.go); nil while it moves.
 	stall *planStall
@@ -751,14 +753,20 @@ func flowRunWork(in flowIn) string {
 	if n := len(in.v.cutOffTasks()); n > 0 {
 		parts = append(parts, fmt.Sprintf("%d interrupted", n))
 	}
-	cut := 0
+	cut, stopped := 0, 0
 	for _, t := range in.v.board.Tasks {
-		if _, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
+		if c, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
 			cut++
+			if c.Stopped {
+				stopped++
+			}
 		}
 	}
-	if cut > 0 {
-		parts = append(parts, fmt.Sprintf("%d interrupted", cut))
+	if cut > stopped {
+		parts = append(parts, fmt.Sprintf("%d %s", cut-stopped, vm.CutOffNote))
+	}
+	if stopped > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", stopped, vm.StoppedNote))
 	}
 	if c.queued > cut {
 		parts = append(parts, fmt.Sprintf("%d queued", c.queued-cut))
@@ -857,6 +865,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 		}
 		kind, ref = "", ""
 	}
+	add(true, in.signInExpired)
 	turn := in.manualTurn
 	pausedMerge := turn != nil && turn.step == "merge" && turn.afterPause
 	if pausedMerge {
@@ -1254,7 +1263,11 @@ func (in flowIn) cliSetupPrompt() bool {
 }
 
 func (in flowIn) inboxCount() int {
-	return in.v.inboxCount() + len(manualInboxAsks(in.run, in.manualTurn))
+	n := in.v.inboxCount() + len(manualInboxAsks(in.run, in.manualTurn))
+	if in.signInExpired != "" {
+		n++
+	}
+	return n
 }
 
 // flowInbox is the Inbox pane.
@@ -1607,6 +1620,8 @@ func flowLanes(in flowIn) vm.Lanes {
 			row.Step = l.Status
 		case !l.Liveness.ModelWaitSince.IsZero():
 			row.Step = "waiting on model"
+		case l.Liveness.Starting:
+			row.Step = "starting"
 		case l.Liveness.Process == app.ProcessUnverifiable:
 			row.Step = "unverified"
 		default:
@@ -1761,11 +1776,17 @@ func flowTasks(in flowIn) []vm.Task {
 	}
 	approvals := pendingApprovals(in)
 	dropped := ownerDroppedTasks(b.Events)
+	starts := map[string]int{}
+	for _, e := range b.Events {
+		if e.Type == events.EventTypeMarshalTaskDispatched {
+			starts[e.TaskID]++
+		}
+	}
 	rows := slices.Clone(b.Tasks)
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
 	out := make([]vm.Task, 0, len(rows))
 	for _, t := range rows {
-		row := vm.Task{Returns: t.Returns, ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
+		row := vm.Task{Returns: t.Returns, Starts: starts[t.ID], ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
 		if t.Worker == "" {
 			row.Writer = ""
 		}
@@ -1810,8 +1831,8 @@ func flowTasks(in flowIn) []vm.Task {
 			}
 		default:
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
-			if _, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
-				row.Note = vm.CutOffNote
+			if c, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
+				row.Note = c.Note()
 			}
 		}
 		if i := manualTaskIndex(in.run, t.ID); i >= 0 {
@@ -2471,6 +2492,8 @@ func laneSignal(row *vm.Lane, l boardmodel.Lane, now time.Time) {
 		row.Signal.State, row.Signal.Label = vm.SignalExited, "the worker exited"
 	case l.State == boardmodel.LaneLost:
 		row.Signal.State, row.Signal.Label = vm.SignalStale, "no heartbeat for "+quietFor(quiet)+": cannot verify the worker, it may still run"
+	case l.Liveness.Starting:
+		row.Signal = vm.Signal{State: vm.SignalNone, Label: "starting, no signal yet"}
 	case l.Liveness.Process == app.ProcessUnverifiable:
 		row.Signal.State, row.Signal.Label = vm.SignalUnverifiable, "cannot verify: "+firstSet(l.Liveness.Note, "Marshal cannot see the worker process")
 	case quiet > staleSignal:

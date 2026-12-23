@@ -302,14 +302,20 @@ func (w *Workspace) afterPlanImported(runID string, tasks int) string {
 // ended the delivery before the chat got it, see tellMarshalRunClosed).
 // Without an open chat the inbox note waits for the Marshal's next turn.
 // draftTell replaces the delivery in tests.
-func (w *Workspace) tellMarshal(text string) {
+func (w *Workspace) tellMarshal(text string) { w.tellMarshalUnless(text, nil) }
+
+// tellMarshalUnless is tellMarshal for a note that is not sent once settled says
+// that its matter is over.
+func (w *Workspace) tellMarshalUnless(text string, settled func() bool) {
 	if w.manualChatFree(context.Background()) {
 		// Manual (default edition): nothing typed into the owner's chat
 		// on the runtime's own initiative (noticeToMarshal).
 		return
 	}
 	if w.draftTell != nil {
-		w.draftTell(text)
+		if settled == nil || !settled() {
+			w.draftTell(text)
+		}
 		return
 	}
 	if w.sayPane() == "" && !w.nativeChatActive() {
@@ -317,6 +323,6 @@ func (w *Workspace) tellMarshal(text string) {
 	}
 	ctx := w.workers.context()
 	w.startBackground(ctx, func(context.Context) {
-		w.noticeToMarshal(ctx, text)
+		w.noticeUnless(ctx, text, settled)
 	})
 }

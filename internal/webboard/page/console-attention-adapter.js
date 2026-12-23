@@ -64,7 +64,7 @@ export function attentionFrame(f) {
 
 export function attentionLead(f) {
   const c = f?.console;
-  if (c?.quietResult) return "Nothing waits on you.";
+  if (c?.quietResult) return c.attention.taskId + " is built.";
   if (c?.attention?.kind === "decision") {
     if (f.decision?.kind === "limit-low") return "A limit is running low.";
     if (f.decision?.kind === "finished") return "The run is finished.";

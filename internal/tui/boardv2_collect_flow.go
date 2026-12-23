@@ -75,7 +75,7 @@ func (w *Workspace) collectV2Flow(b *vm.Board, in flowIn) string {
 		other := flowIn{now: in.now, hasRun: true, run: p.run, panel: p, manual: marshal.ManualSafeguardsOptional, reviewProviders: in.reviewProviders}
 		other.v.board = p.Board
 		other.v.manualMerges = p.manualMerges
-		other.v.cutOffs = p.cutOffs
+		other.v.cutOffs, other.v.failedBuilds = p.cutOffs, p.failedBuilds
 		tasks := flowTasks(other)
 		if in.scopesManualRuns() {
 			b.EarlierRuns = append(b.EarlierRuns, vm.RunTasks{ID: p.RunID, Tasks: tasks})
@@ -228,6 +228,7 @@ func (w *Workspace) flowInputs() flowIn {
 	w.applyManualFlow(&in)
 	in.limits, in.globalCap = marshal.EffectiveWorkerLimits(in.run.Settings)
 	in.draftRejected = w.draftRejectedNow()
+	in.signInExpired = w.signInExpiredNow()
 	if in.fixingPlan() {
 		if line, _ := planningContextLine(in.draftRejected.reason); line != "" {
 			in.plannerError = firstNonEmpty(in.plannerError, in.draftRejected.reason)

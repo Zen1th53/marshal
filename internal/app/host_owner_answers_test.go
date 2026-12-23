@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -277,5 +278,61 @@ func TestHostShutdownCancelsOwnerAnswer(t *testing.T) {
 	}
 	if result := <-done; !errors.Is(result.Err, context.Canceled) {
 		t.Fatalf("answer not canceled: %+v", result)
+	}
+}
+
+// A question outlives the conversation that asked it: the host stays for it, and
+// an answer opens the conversation again and arrives there once.
+func TestHostOwnerQuestionSurvivesTheConversation(t *testing.T) {
+	r := architectureServerRuntime(t)
+	h, err := NewExecutionHost(r)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer h.Shutdown(context.Background())
+	local, err := r.OpenLocalControl(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := local.Context(t.Context())
+	old := OwnerQuestionSource{Launch: "old", Owner: "chat", Provider: "codex", Session: "session"}
+	if err := h.openOwnerQuestion(ctx, old, "question", "Which colour?", []OwnerQuestionChoice{{Key: "enter", Label: "Green"}, {Key: "b", Label: "Blue"}}); err != nil {
+		t.Fatal(err)
+	}
+	life := newHostLifetime(h, &HostSessions{}, true)
+	if waits, err := life.deciding(ctx); err != nil || !waits {
+		t.Fatalf("an open question does not keep the host: %v %v", waits, err)
+	}
+	next := &ownerAnswerTransport{session: "other session"}
+	if err := h.BindChatOpener(func(context.Context, string, bool) (HostConversation, error) {
+		if err := h.Brokers().BindBrokerTransport("next", "chat", "codex", next); err != nil {
+			return HostConversation{}, err
+		}
+		h.AdoptOwnerQuestion("next", "chat", "codex")
+		return HostConversation{}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	rec, err := h.CurrentOwnerQuestion(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req := OwnerAnswerBinding{Project: rec.Project, ID: rec.ID, Launch: rec.Launch, Revision: rec.Revision, Actor: "owner:web", Key: "enter"}
+	if got := h.AnswerOwnerQuestion(ctx, req); got.Err != nil || got.Status != OwnerAnswerQueued {
+		t.Fatalf("answer: %+v", got)
+	}
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(50 * time.Millisecond) {
+		if rec, err = h.OwnerQuestion(ctx, "question"); err == nil && rec.Status == OwnerQuestionStatusAnswered {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("answer not delivered: %+v %v", rec, err)
+		}
+	}
+	if len(next.turns) != 1 || !strings.Contains(next.turns[0].Text, "Which colour?") || !strings.Contains(next.turns[0].Text, "Green") {
+		t.Fatalf("delivered: %+v", next.turns)
+	}
+	if got := h.AnswerOwnerQuestion(ctx, req); got.Err != nil || got.Status != "replayed" {
+		t.Fatalf("replay: %+v", got)
 	}
 }

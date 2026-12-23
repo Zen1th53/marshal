@@ -31,7 +31,7 @@ User defaults use `/marshal settings <key> <value>` too:
 - `read-claude-limits`: `on|off`, `on` by default. `on` lets Marshal use your Claude sign-in to ask Anthropic how much of your 5-hour and weekly limits is left. This read does nothing else, and Marshal never shows or logs the token. `off` stops the read within a few seconds and drops the figures it gave: Marshal then shows the limits Claude Code itself reports on this computer, or shows them as unknown. Only you can change it, never the Marshal or a worker. If the saved preferences cannot be read, Marshal does not make this read. `MARSHAL_NO_USAGE_PROBES` stops it as well.
 - `claude-chat-services`: `on|off`, `off` by default. With `off`, a Marshal chat with Claude Code has only Marshal's own tools and the servers in the project's `.mcp.json`. With `on`, it also loads the services connected to your claude.ai account and your personal tool servers, whose tools can use hundreds of thousands of tokens in one turn. It applies when the Marshal chat next starts. Only you can change it, never the Marshal or a worker. It changes nothing for your own `/claude` conversations, which always load yours, or for workers, reviewers and checkers, which never do.
 
-Except for `crash-reports`, `read-claude-limits` and `claude-chat-services`, these defaults apply at the next launch. The change history of all of them is saved with them. A flag given at launch or an environment variable wins over a saved default. `MARSHAL_NO_UPDATE_CHECK`, `MARSHAL_WEB_OPEN=0`, and `MARSHAL_CLOUD_ENDPOINT=off` retain their opt-outs.
+Except for `crash-reports`, `read-claude-limits` and `claude-chat-services`, these defaults apply at the next launch. The change history of all of them is saved with them. A flag given at launch or an environment variable wins over a saved default. A Marshal that already runs in the background does not take an environment variable that you set later in a terminal: opening it from that terminal names the variable, and it counts from the next start of the background Marshal. `MARSHAL_NO_UPDATE_CHECK`, `MARSHAL_WEB_OPEN=0`, and `MARSHAL_CLOUD_ENDPOINT=off` retain their opt-outs.
 
 The [Console](console.md) saves its own choices for you, across projects: the status line arrangement (the Default arrangement at first), **Advanced** (off) and **Backdrop** (on). They have no `/marshal settings` command and apply as soon as they are saved.
 
@@ -77,7 +77,7 @@ Marshal keeps one record of who may choose the value of each setting. The record
 
 Only you can change your safety limits, checks, work mode, provider switches and worker commands, wherever the request comes from. A refused setting says why. Worker commands and the worker test command cannot be given a system package manager or a way of becoming root (`sudo`, `doas`, `su`, `pkexec`, `run0`). A command you saved earlier stays, but a build refuses a saved one that would become root.
 
-**What Marshal would choose.** Settings and `marshal doctor --verbose` can add one line to a setting: what Marshal would choose and why. Nothing is applied. They also say which values are pinned as yours, for example `pinned: you set this value`, and name a settings file that was changed outside Marshal. In the Web Console, with [Advanced](console.md#advanced) on, **Settings** has **Pin this value** for the settings that Marshal may choose (in the terminal, `/marshal settings <key> pin`; a model and its effort are pinned together), and marks a value that was changed outside Marshal; set it again to confirm it. There is no way yet to release a pinned value.
+**What Marshal would choose.** Settings and `marshal doctor --verbose` can add one line to a setting: what Marshal would choose and why. Nothing is applied. They also say which values are pinned as yours, for example `pinned: you set this value`, and name a settings file that was changed outside Marshal. In the Web Console, with [Advanced](console.md#advanced) on, **Settings** has **Pin this value** for the settings that Marshal may choose (in the terminal, `/marshal settings <key> pin`; a model and its effort are pinned together; saving a setting at the value it already has also makes it yours), and marks a value that was changed outside Marshal; set it again to confirm it. There is no way yet to release a pinned value. Your own preferences, such as the theme or the temperature limits, cannot be pinned and show no pin.
 
 In the governed edition, a setting that its table below shows as locked is fixed too.
 
@@ -399,8 +399,10 @@ back only by the protocol and by your own Claude permission settings.
 Antigravity and OpenCode use their provider-specific permission settings.
 Marshal Doctor does not require bubblewrap or Seatbelt in the default edition.
 
-The governed edition adds Marshal's OS confinement. It runs on Linux only: on a
-Mac, Marshal does not open in this edition. On Linux amd64 and arm64,
+The governed edition adds Marshal's OS confinement. Its workers run on Linux
+only: on a Mac this edition can at most plan and review (not tried on a Mac), and
+builds nothing. On Linux, Codex and OpenCode cannot complete work inside
+Marshal's boundary yet. On Linux amd64 and arm64,
 its launch boundary uses a private PID namespace and the host network, with
 private tmpfs mounts over the operator directory and known tmux socket
 directories. A seccomp supervisor excludes every other host Unix socket pathname;

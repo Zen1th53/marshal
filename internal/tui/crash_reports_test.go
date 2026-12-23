@@ -130,7 +130,9 @@ func TestCrashAskAnswers(t *testing.T) {
 			w.workDir = rec.ProjectRoot
 			defer w.Close()
 			waitForCrashReport(t, "the question", func() bool { return w.crashAskNow() == rec.ID })
-			w.chooseCrashReports(context.Background(), tc.choice)
+			ctx, cancel := context.WithCancel(t.Context())
+			w.chooseCrashReports(ctx, tc.choice)
+			cancel() // as at the end of a command from an attached window
 			if w.crashAskNow() != "" {
 				t.Fatal("the question stayed on the line")
 			}

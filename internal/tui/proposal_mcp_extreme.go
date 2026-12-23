@@ -804,8 +804,12 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 	w.proposalMCP.mu.Lock()
 	var superseded *proposalMCPLease
 	var rebound *proposalMCPRebind
+	var adopt func()
 	defer func() {
 		w.proposalMCP.mu.Unlock()
+		if adopt != nil {
+			adopt()
+		}
 		if superseded != nil {
 			superseded.cleanupOnce.Do(superseded.cleanup)
 		}
@@ -832,6 +836,7 @@ func (w *Workspace) activateNativeProposalMCP(dir *briefingDir) {
 			return
 		}
 		launch, owner, provider := l.id, l.owner, l.provider
+		adopt = func() { w.executionHost.AdoptOwnerQuestion(launch, owner, provider) }
 		session := tr.SessionID()
 		w.chat.mu.Lock()
 		w.chat.hostSend = func(ctx context.Context, turn chattransport.Turn) error {

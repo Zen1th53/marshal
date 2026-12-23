@@ -491,6 +491,7 @@ func (w *Workspace) refreshInboxApprovals(ctx context.Context) {
 		return // the host retires its own requests
 	}
 	w.shareChatAsks()
+	w.watchSignInExpired(ctx)
 	inactive := make(map[string]bool)
 	w.mu.RLock()
 	rt := w.runtime

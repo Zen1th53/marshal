@@ -19,6 +19,10 @@ func TestBrokerClaudeExpiryOperatorNotification(t *testing.T) {
 	if len(delivered) != 1 || delivered[0].Message != netpolicy.ClaudeSignInExpiredMessage {
 		t.Fatal("missing fixed operator alert")
 	}
+	// An endpoint makes the alert a question whether to allow the network.
+	if delivered[0].Endpoint != "" || delivered[0].State != "waiting" || len(scope.pending) != 0 {
+		t.Fatalf("an expired sign-in was asked as a network request: %+v, pending %v", delivered[0], scope.pending)
+	}
 	queued, err := r.EgressNotifications(ctx)
 	if err != nil || len(queued) != 1 || queued[0].Message != netpolicy.ClaudeSignInExpiredMessage {
 		t.Fatal("missing durable operator alert")
