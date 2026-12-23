@@ -162,7 +162,7 @@ function page(server) {
   shell.append(host, trigger, composer);
   // The page's own modules, as the browser would import them.
   const load = async file => {
-    if (file === '/console-worker.js') return {open() {}};
+    if (file === '/console-worker.js') return {watch() {}};
     const source = fs.readFileSync('page' + file, 'utf8'), names = [...source.matchAll(/^export function (\w+)/gm)].map(m => m[1]);
     return vm.runInContext('(() => {' + source.replace(/^export /gm, '') + ';return {' + names + '};})()', context);
   };

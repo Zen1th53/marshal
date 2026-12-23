@@ -156,6 +156,7 @@ func showCards(t *testing.T) []*showScene {
 	deliver := func(id, title, revision string, answers []vm.Choice) {
 		stage("card-"+id, title, func(g *showStage) {
 			g.tasks("merged", "", 3)
+			g.board.Tasks[2].State, g.board.Tasks[2].Note = "merged", ""
 			g.card(&vm.Decision{Kind: "delivery", Title: "Deliver to due-dates", Summary: "3 tasks · 5 files changed · every check passed", Revision: revision,
 				ChangedNote: "The final check passed on this exact result.  •  Current branch tip 9d05a7f", Choices: answers, Actions: fromKeys(answers[0].Key, answers[0].Label)}, "Deliver to due-dates")
 			withResult(g)
@@ -171,6 +172,7 @@ func showCards(t *testing.T) []*showScene {
 		Choices: append(choices("card.choose", "next:n", "⏎", "new goal"), vm.Choice{ID: "next.details", Key: "d", Label: "view work", Local: true})})
 	stage("card-finished", "The run is finished", func(g *showStage) {
 		g.tasks("merged", "", 3)
+		g.board.Tasks[2].State, g.board.Tasks[2].Note = "merged", ""
 		g.card(&vm.Decision{Kind: "finished", Title: "Due dates are finished", Summary: "3 tasks merged into due-dates. The final check passed.", Revision: "synthetic-finished", Binding: showRun,
 			Actions: fromKeys("2", "mark as seen"), Choices: choices("finished.seen", "", "2", "mark as seen")}, "Due dates are finished")
 		withResult(g)

@@ -6,20 +6,18 @@
 // lane itself. update(frame) follows the Board, lost() stops the clocks while
 // the connection is away, destroy() ends it.
 //
-// open(task, worker, trigger, evGet) shows what the newest worker of the task
-// prints. task is its ID as the frame gives it, worker the name to show,
-// trigger the button that gets the focus back, and evGet(path) the page's own
-// authenticated read. It returns close(). It is only a view: nothing here
-// reaches the worker.
+// watch(task, evGet) is what the newest worker of the task prints, to stand
+// where it was asked for. task is its ID as the frame gives it, and evGet(path)
+// the page's own authenticated read. It returns {element, close}. It is only a
+// view: nothing here reaches the worker.
 
 import {engineName, modelName} from "./console-engines.js";
 
-// The dialog holds this many lines. The host keeps more of them.
+// The output holds this many lines. The host keeps more of them.
 const kept = 1000;
 const pause = 150, retry = 1000;
 
 const doc = document;
-let view = null, showing = 0;
 
 function node(tag, cls, text) {
   const el = doc.createElement(tag);
@@ -34,20 +32,6 @@ function button(cls, text, click) {
   return el;
 }
 function count(n, one, many) { return n + " " + (n === 1 ? one : many); }
-
-function build() {
-  const dialog = node("dialog", "cp-dialog cw-dialog");
-  const title = node("h2");
-  title.id = "console-worker-title";
-  dialog.setAttribute("aria-labelledby", title.id);
-  const shut = button("cw-close", "×", () => dialog.close());
-  shut.setAttribute("aria-label", "Close worker output");
-  const head = node("div", "cp-head");
-  head.append(title, shut);
-  const out = pane();
-  dialog.append(head, ...out.parts);
-  return view = Object.assign(out, {dialog, title});
-}
 
 // pane is the output itself: it follows the end until the reader scrolls up.
 function pane() {
@@ -98,11 +82,7 @@ function pane() {
       if (!following) lines.scrollTop = Math.max(0, at - (height - lines.scrollHeight));
       return extra;
     },
-    reset() {
-      lines.replaceChildren();
-      earlier.textContent = skipped.textContent = "";
-      toEnd();
-    }};
+    };
 }
 
 function hint(el, text) {
@@ -156,36 +136,13 @@ async function follow(v, task, evGet, current) {
   }
 }
 
-export function open(task, worker, trigger, evGet) {
-  const v = view || build();
-  const host = trigger?.closest?.("#console-shell") || doc.getElementById("console-shell") || doc.body;
-  if (v.dialog.open) v.dialog.close();
-  if (v.dialog.parentNode !== host) host.append(v.dialog);
-  const mine = ++showing;
-  const current = () => mine === showing;
-
-  v.title.textContent = "Worker output: " + [worker, task].filter(Boolean).join(" · ");
-  v.reset();
-  hint(v.state, "Reading its output …");
-
-  function closed() {
-    // The event comes later than the closing: this one is of the worker before.
-    if (current() && v.dialog.open) return;
-    v.dialog.removeEventListener("close", closed);
-    if (!current()) return;
-    showing++;
-    // The sheet with the trigger can have closed meanwhile.
-    for (const el of [trigger, doc.getElementById("console-open-runs"), doc.getElementById("console-more")]) {
-      el?.focus();
-      if (el && doc.activeElement === el) return;
-    }
-  }
-  v.dialog.addEventListener("close", closed);
-  v.dialog.showModal();
-  v.lines.focus({preventScroll: true});
-
-  follow(v, task, evGet, current);
-  return () => { if (current()) v.dialog.close(); };
+export function watch(task, evGet) {
+  const out = pane(), element = node("div", "cw-out");
+  let looking = true;
+  element.append(...out.parts);
+  hint(out.state, "Reading its output …");
+  follow(out, task, evGet, () => looking);
+  return {element, close() { looking = false; element.remove(); }};
 }
 
 // subject splits what a lane works on: "T03 link to a list" or "review T02 (by agy-1)".
@@ -264,33 +221,27 @@ export function createLanes(root, {evGet} = {}) {
   function toggle(key) {
     const was = opened && lanes.get(opened);
     if (was) {
-      was.stop?.();
-      was.out?.remove();
-      was.stop = was.out = null;
+      was.out?.close();
+      was.out = null;
       was.head.setAttribute("aria-expanded", "false");
       was.item.removeAttribute("data-open");
     }
     const lane = opened === key ? null : lanes.get(key);
     opened = lane ? key : "";
     if (!lane || !evGet) return;
-    const out = pane();
-    let looking = true;
-    lane.stop = () => { looking = false; };
-    lane.out = node("div", "cw-out");
-    lane.out.append(...out.parts);
-    lane.item.append(lane.out);
+    lane.out = watch(lane.task, evGet);
+    lane.item.append(lane.out.element);
     lane.item.setAttribute("data-open", "");
     lane.head.setAttribute("aria-expanded", "true");
-    hint(out.state, "Reading its output …");
-    move(lane.out, {opacity: [0, 1], transform: ["translateY(-6px)", "none"]}, 260);
-    follow(out, lane.task, evGet, () => looking && lane.out?.isConnected);
+    move(lane.out.element, {opacity: [0, 1], transform: ["translateY(-6px)", "none"]}, 260);
   }
 
   // A step is what the worker says it does. When it says another one, the one
   // before is over: how long it took is known, how it ended is not.
   function step(lane, words, since) {
     const last = lane.rows.at(-1);
-    if (last?.words === words && last.since === since) return;
+    // The same step can come with a start that is a moment off.
+    if (last?.words === words && (last.since === since || Math.abs(Date.parse(since) - Date.parse(last.since)) < 2000)) return;
     if (last) {
       last.item.setAttribute("data-past", "");
       const took = (Date.parse(since) - Date.parse(last.since)) / 1000;
@@ -422,7 +373,7 @@ export function createLanes(root, {evGet} = {}) {
 
   return {update, lost() { connected = false; }, destroy() {
     clearInterval(ticker);
-    for (const lane of lanes.values()) { lane.stop?.(); clearTimeout(lane.timer); }
+    for (const lane of lanes.values()) { lane.out?.close(); clearTimeout(lane.timer); }
     lanes.clear();
     list.remove();
   }};

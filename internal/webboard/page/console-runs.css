@@ -98,6 +98,8 @@
 .console-runs .cr-acts button { min-height: 36px; padding: 4px 12px; border: 1px solid var(--control-edge); color: var(--cr-text); font: 500 13px/1.35 var(--cr-mono); }
 .console-runs .cr-acts button:hover { border-color: var(--cr-accent); }
 .console-runs .cr-changes:not(:empty) { margin-top: 10px; }
+#console-shell .console-runs .cw-out { padding: 10px 0 0; }
+#console-shell .console-runs .cw-lines { background: var(--cr-bg); }
 .console-runs .cr-fact { display: grid; grid-template-columns: 25% minmax(0, 1fr); gap: 8px; padding: 3px 0; }
 .console-runs .cr-label, .console-runs .cr-status { color: var(--cr-muted); }
 .console-runs .cr-old { color: var(--cr-text); }

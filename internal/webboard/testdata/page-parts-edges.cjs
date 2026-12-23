@@ -36,10 +36,14 @@ function output() {
   const body = new Element("body");
   doc = {body, activeElement: body, createElement: tag => new Element(tag), getElementById: () => null};
   const context = vm.createContext({document: doc, encodeURIComponent, setTimeout: (fn, ms) => p.waits.push({fn, ms})});
-  vm.runInContext(read("page/console-worker.js").replace(/^import .*$/m, "").replace(/^export /gm, "") + "\nglobalThis.open = open;", context);
+  vm.runInContext(read("page/console-worker.js").replace(/^import .*$/m, "").replace(/^export /gm, "") + "\nglobalThis.watch = watch;", context);
   p.trigger = new Element("button");
   p.doc = doc;
-  p.open = (task, name) => context.open(task, name, p.trigger, path => new Promise((resolve, reject) => p.asked.push({path, resolve, reject})));
+  p.open = task => {
+    const out = context.watch(task, path => new Promise((resolve, reject) => p.asked.push({path, resolve, reject})));
+    body.append(out.element);
+    return out;
+  };
   p.reply = async (page, code = 200) => {
     p.asked.shift().resolve({ok: code === 200, code, d: page});
     await settle();
@@ -55,7 +59,7 @@ const numbered = (from, n) => ({lines: Array.from({length: n}, (_, i) => "line "
 
 test("the oldest lines leave without moving what is read", async () => {
   const p = output();
-  p.open("order-1", "Builder");
+  p.open("order-1");
   assert.equal(p.asked[0].path, "/api/worker-output?task=order-1");
   await p.reply({entries: [numbered(0, 1000)], next: "a b"});
   assert.equal(p.lines.scrollTop, 20 * 1000 - 100, "it follows the end");
@@ -85,7 +89,7 @@ test("the oldest lines leave without moving what is read", async () => {
 
 test("an answer said twice is shown once, also over two pages", async () => {
   const p = output();
-  p.open("order-1", "Builder");
+  p.open("order-1");
   await p.reply({entries: [{lines: ["> go test"]}, {lines: ["All", "done."]}], next: "a"});
   await p.again();
   await p.reply({entries: [{lines: ["All", "done."], result: true}], next: "b"});
@@ -100,7 +104,7 @@ test("an answer said twice is shown once, also over two pages", async () => {
 
 test("a lost connection is said and tried again, a refusal is not", async () => {
   const p = output();
-  p.open("order-1", "Builder");
+  p.open("order-1");
   await p.reply({entries: [numbered(0, 1)], next: "a"});
   await p.again();
   p.asked.shift().reject(new Error("offline"));
@@ -119,24 +123,18 @@ test("a lost connection is said and tried again, a refusal is not", async () => 
   assert.deepEqual([p.state, p.waits.length], ["Its output is not kept.", 0]);
 });
 
-test("a second worker gets nothing of the first", async () => {
+test("a second worker gets nothing of the first, and a closed output asks for nothing", async () => {
   const p = output();
-  p.open("order-1", "Builder");
-  const shut = p.open("order-2", "Tester");
-  assert.equal(p.dialog.find("cw-lines").textContent, "");
-  // The closing of the first is told only now: the second stays open.
-  p.closes.shift()();
-  assert.equal(p.dialog.open, true);
+  p.open("order-1").close();
+  assert.equal(p.doc.body.children.length, 0);
+  const second = p.open("order-2");
   await p.reply({entries: [numbered(0, 3)], next: "a"});
   assert.deepEqual([p.texts(), p.waits.length], [[], 0]);
   await p.reply({entries: [{lines: ["mine"]}], next: "b"});
   assert.deepEqual(p.texts(), ["mine"]);
-  assert.match(p.dialog.textContent, /Worker output: Tester · order-2/);
-  shut();
-  p.closes.shift()();
-  assert.equal(p.doc.activeElement, p.trigger);
+  second.close();
   await p.again();
-  assert.equal(p.asked.length, 0, "a closed view asks for nothing");
+  assert.equal(p.asked.length, 0);
 });
 
 test("every end of an attempt has its mark and level in the Logs", () => {
@@ -185,8 +183,9 @@ function runs(now, imports = async () => { throw new Error("no module"); }) {
     };
     globalThis.document = {createElement: tag => new Element(tag), getSelection() {}};
     document.body = new Element("body");\n` + read("page/console-marks.js") +
-    read("page/console-runs.js").replace(/import\("(.*?)"\)/g, 'imports("$1")'), context);
-  const view = p.view = context.createConsoleRuns({evGet: async () => ({ok: false})});
+    read("page/console-runs.js"), context);
+  p.element = tag => context.document.createElement(tag);
+  const view = p.view = context.createConsoleRuns({evGet: async () => ({ok: false}), load: imports});
   context.document.body.append(view.element);
   p.show = async (task, lanes = [], manual = true) => {
     view.update({top: {workMode: manual ? "manual" : "auto"}, tasks: [{id: "T1", title: "Parser", state: "building", ...task}], lanes: {items: lanes}});
@@ -226,7 +225,12 @@ test("the time of an attempt says only what the record holds", async () => {
 test("a worker's live lines tick, and its output opens only where it can", async () => {
   const opened = [];
   const modules = async path => {
-    if (path === "/console-worker.js") return {open: (...args) => opened.push(args)};
+    if (path === "/console-worker.js") return {watch(task) {
+      const element = p.element("div");
+      element.className = "cw-out";
+      opened.push(task);
+      return {element, close() { opened.push("closed"); element.remove(); }};
+    }};
     throw new Error("no module");
   };
   const lane = {task: "T1 Parser", name: "Builder", doing: "Runs go test", doingSince: "2026-01-02T11:58:55", retryAt: "2026-01-02T12:00:10", notice: "Codex is busy",
@@ -243,10 +247,13 @@ test("a worker's live lines tick, and its output opens only where it can", async
   const buttons = () => texts(p.all("cr-output")[0]);
   assert.deepEqual(buttons(), ["Live output"]);
   p.all("cr-output")[0].children[0].click();
-  assert.deepEqual(opened[0].slice(0, 2), ["T1", "Builder"]);
+  assert.deepEqual([opened, p.all("cw-out").length, buttons()], [["T1"], 1, ["Close output"]]);
   await p.show({}, [lane, {...lane, name: "Reviewer", task: "review T1", reviewing: true}, {...lane, name: "Other", task: "T10"}]);
-  assert.deepEqual(buttons(), ["Live output · Builder", "Live output · Reviewer"]);
+  assert.deepEqual(buttons(), ["Close output"], "the Board keeps one output of a task, its newest worker's");
   await p.show({}, []);
+  assert.deepEqual([buttons(), p.all("cw-out").length], [["Close output"], 1], "what it printed stays to be read");
+  p.all("cr-output")[0].children[0].click();
+  assert.deepEqual([opened, p.all("cw-out").length], [["T1", "closed"], 0]);
   assert.equal(p.all("cr-output")[0].children.length, 0);
   assert.equal(p.all("cr-live")[0].hidden, true);
   // Without the module the lines stay and there is no button.

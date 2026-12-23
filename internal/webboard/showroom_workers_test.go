@@ -32,6 +32,8 @@ func showWorkers(t *testing.T) []*showScene {
 		}
 		g.begin("Workers", "work-"+id, title)
 		g.scene.Details = showDetails("building")
+		// Nothing is handed in yet, so there is nothing to compare.
+		g.scene.Details.Tasks[1] = TaskEvidence{Task: "T02", Title: "Show late tasks first", State: "building"}
 		g.scene.Workers = map[string]string{
 			"T02": "I read tasks/task.go and tasks/store.go.\n> go test ./tasks\nok  \ttasklist/tasks\t0.388s\nI write the rule in its own file, with a test for the last minute of the day.",
 			"T03": "I look for the form that adds a task.\n> rg -n \"add-task\" web\nweb/index.html:41:  <form id=\"add-task\">\nThe field goes under the title."}
@@ -88,12 +90,26 @@ func showWorkers(t *testing.T) []*showScene {
 	})
 	all = append(all, g.scenes...)
 
-	end := func(id, title, state, note, outcome string) {
+	// words are what the Board then says is the owner's to do, "" for nothing.
+	end := func(id, title, state, note, outcome, words string) {
 		g := stage(id, title, nil)
 		g.after(1800, func() {
 			g.board.Lanes.Items = nil
+			g.answered()
 			g.board.Top.Workers, g.board.NowLine.Work = 0, "none running"
 			g.tasks(state, note, 1)
+			if words != "" {
+				g.board.NowLine.FromYou, g.board.NowLine.FromYouOK = words, false
+				g.board.Top.State, g.board.Top.StateTone = "YOUR TURN", vm.ToneWarn
+				g.board.Home.Source = vm.AttentionOwner
+				g.board.Inbox = vm.Inbox{Fallback: true, Count: 1, Lines: []string{words}, Next: words}
+				g.caps = append(g.caps, showOwn("manual/build", "run", "T02"))
+			}
+			if state == "review" {
+				g.scene.Details = showDetails("review")
+				g.handIn()
+				g.board.Inbox.Fallback = true
+			}
 			if outcome != "" {
 				g.board.Tasks[1].ManualAttempts = []marshal.ManualAttempt{{RequestID: "synthetic-attempt", RunID: showRun, TaskID: "T02",
 					Stage: "build", Phase: "finished", Started: g.at().Add(-70 * time.Second), Finished: g.at(), Outcome: outcome}}
@@ -101,12 +117,12 @@ func showWorkers(t *testing.T) []*showScene {
 		})
 		all = append(all, g.scenes...)
 	}
-	end("built", "It built the task", "review", "", "")
-	end("failed", "The build failed", "waiting", "go test ./... failed: tasks/due_test.go:31", marshal.ManualFailed)
-	end("timeout", "The build ran out of time", "waiting", "", marshal.ManualTimedOut)
-	end("stopped", "You stopped it", "waiting", "", marshal.ManualStopped)
-	end("interrupted", "It was interrupted", "waiting", "", marshal.ManualInterrupted)
-	end("dropped", "The task was dropped", "cancelled", "", "")
+	end("built", "It built the task", "review", "", "", "")
+	end("failed", "The build failed", "waiting", "go test ./... failed: tasks/due_test.go:31", marshal.ManualFailed, "T02 failed: build it again when you want")
+	end("timeout", "The build ran out of time", "waiting", "", marshal.ManualTimedOut, "T02 ran out of time: build it again when you want")
+	end("stopped", "You stopped it", "waiting", "", marshal.ManualStopped, "T02 was stopped: build it again when you want")
+	end("interrupted", "It was interrupted", "waiting", "", marshal.ManualInterrupted, "T02 was interrupted: build it again when you want")
+	end("dropped", "The task was dropped", "cancelled", "", "", "")
 	return all
 }
 
