@@ -8,8 +8,8 @@ const test = require("node:test");
 // delivery and the production controller. Expose the same calls as a view.
 const fixture = fs.readFileSync("testdata/console-attention-mount.cjs", "utf8");
 const {page, reply, html} = vm.runInNewContext(fixture.slice(0, fixture.indexOf('test("'))
-  .replace("renderTop = f => {", "renderTop = f => { globalThis.redraw?.();")
-  .replace("onFrame, disconnected, loseSession", "onFrame, disconnected, loseSession, act, previewSetting, newWorkRequest, consoleRecovery") +
+  .replace("renderReview = function () {};", "renderReview = function () { globalThis.redraw?.(); };")
+  .replace("onFrame, disconnected, loseSession", "onFrame, disconnected, loseSession, act, previewSetting, newWorkRequest") +
   "\n({page, reply, html})", {require, EventTarget, Event, setImmediate});
 
 const ids = ["command-failure", "run-confirm", "feedback", "command-recovery", "command-receipts"];

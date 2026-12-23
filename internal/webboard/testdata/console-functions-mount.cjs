@@ -79,9 +79,7 @@ function page(hash = "#console", legacy = false, storage = new Map([["marshal-bo
     read("page/console-status-controller.js").replace(/^import .*$/m, "").replace(/^export /gm, "") +
     "\nreturn {mountStatus};})()", env);
   vm.runInContext(read("page/app.js").replace('import("/console-status-controller.js")', "load()").replace(/\}\)\(\);\s*$/, `
-    renderReview = renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork =
-      renderArchitecture = renderMemory = renderTeam = renderTeamActions = renderActivity =
-      renderSettings = renderRunControls = renderManualPlanning = function () {};
+    renderReview = function () {};
     Object.assign(globalThis, {onFrame, disconnected, loseSession, showConsoleView});
   })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));

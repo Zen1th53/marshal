@@ -107,7 +107,6 @@ test("cancel, a moved preference, lost authority and leaving retire the confirma
     p => { delete p.action.token; p.show(); assert.ok(p.toggle.hidden); },
     p => { p.settings.capabilities = []; p.show(); assert.ok(p.toggle.hidden); },
     p => { p.settings.projectId = "other"; p.show(); },
-    p => p.go("#home"),
     p => { p.env.disconnected("Offline"); assert.ok(p.toggle.disabled); },
     p => p.env.loseSession()
   ]) {

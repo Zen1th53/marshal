@@ -89,16 +89,6 @@ func TestArchitectureEndpointAuthorization(t *testing.T) {
 		t.Fatal("source never read")
 	}
 }
-func TestArchitecturePageInteractions(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node unavailable")
-	}
-	if out, err := exec.Command(node, "testdata/architecture.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("%v: %s", err, out)
-	}
-}
-
 func TestArchitectureWorkspaceAvailability(t *testing.T) {
 	for _, tc := range []struct {
 		name   string
@@ -129,27 +119,6 @@ func TestArchitectureWorkspaceAvailability(t *testing.T) {
 				t.Error("response exposes the internal error")
 			}
 		})
-	}
-}
-
-// A plain wheel over a diagram must chain to the page once the diagram hits its
-// scroll end, so the diagram box may not contain overscroll.
-func TestArchitectureScrollChainsToPage(t *testing.T) {
-	css, err := pageFS.ReadFile("page/app.css")
-	if err != nil {
-		t.Fatal(err)
-	}
-	rules := regexp.MustCompile(`(?m)^\.aw-scroll\s*\{[^}]*\}`).FindAllString(string(css), -1)
-	if len(rules) == 0 {
-		t.Fatal(".aw-scroll rule missing")
-	}
-	for _, rule := range rules {
-		if strings.Contains(rule, "overscroll-behavior") {
-			t.Fatalf("diagram box traps page scrolling: %s", rule)
-		}
-	}
-	if !strings.Contains(strings.Join(rules, ""), "touch-action:none") {
-		t.Fatal("pointer drag needs touch-action:none on .aw-scroll")
 	}
 }
 

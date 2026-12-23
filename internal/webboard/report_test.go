@@ -142,16 +142,6 @@ func TestReportBuildsOneAtATime(t *testing.T) {
 	}
 }
 
-func TestReportPanelInteractions(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed for page interaction checks")
-	}
-	if out, err := exec.Command(node, "testdata/report.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("report panel: %v\n%s", err, out)
-	}
-}
-
 func TestReportDropAcknowledgement(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
 	t.Setenv("XDG_STATE_HOME", "")

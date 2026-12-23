@@ -15,7 +15,7 @@ const run = op => ({op, target: {kind: "run", id: "run"}, runId: "run", revision
 const preview = () => reply({status: "preview", confirmation: {digest: "reviewed"}});
 
 function board() {
-  const p = page("#home");
+  const p = page();
   const {env, frame} = p;
   const load = env.load;
   env.load = async path => {
@@ -29,8 +29,7 @@ function board() {
   const get = id => env.elements.get(id);
   const auto = get("console-auto"), shell = get("console-shell"), feedback = get("console-feedback");
   const ids = ["command-failure", "run-confirm", "feedback", "command-recovery", "command-receipts"];
-  get("main").append(...ids.map(get));
-  get("board-shell").append(get("main"));
+  feedback.append(...ids.map(get));
   get("console-chat").append(get("console-lead"), auto, get("console-thread"), p.slot);
   const dock = get("console-auto-dock");
   shell.append(get("console-chat"), dock, feedback, get("console-composer"));

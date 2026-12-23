@@ -448,7 +448,7 @@ func TestApprovalFrameIncludesAgeAndRedactsReason(t *testing.T) {
 }
 
 // A worker Marshal cannot verify is said to be unverifiable, never exited
-// or dead: on the wire and as the page renders it.
+// or dead on the wire.
 func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 	now := time.Date(2026, 3, 2, 12, 0, 0, 0, time.UTC)
 	b := vm.Board{Now: now, Lanes: vm.Lanes{Items: []vm.Lane{
@@ -478,14 +478,6 @@ func TestUnverifiableWorkerNeverRendersDead(t *testing.T) {
 		if strings.Contains(strings.ToLower(string(body)), bad) {
 			t.Errorf("frame says %q: %s", bad, body)
 		}
-	}
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Log("node not found: the page rendering check is skipped")
-		return
-	}
-	if out, err := exec.Command(node, "testdata/liveness.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("liveness rendering: %v\n%s", err, out)
 	}
 }
 

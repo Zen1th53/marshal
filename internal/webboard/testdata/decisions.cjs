@@ -3,9 +3,9 @@ const fs = require('node:fs'), vm = require('node:vm'), assert = require('node:a
 const script = fs.readFileSync(process.argv[2] || 'page/app.js', 'utf8');
 const sent = [];
 const context = vm.createContext({ document: { addEventListener() {} }, terminalOnly: { c: 1, 7: 1, e: 1, q: 1, esc: 1 }, cap: s => s, act: (body, label) => { sent.push(body); return Promise.resolve(); } });
-vm.runInContext(script.slice(script.indexOf('  function cardButtons('), script.indexOf('  function screenKey(')), context);
+vm.runInContext(script.slice(script.indexOf('  function cardButtons('), script.indexOf('  var pending')), context);
 
-vm.runInContext(script.slice(script.indexOf('  var armedSafetyStop'), script.indexOf('  function button(')), context);
+vm.runInContext(script.slice(script.indexOf('  var pending'), script.indexOf('  function button(')), context);
 const ask = { kind: 'ask', revision: 'ask:1', actions: [], choices: ['a', 'b', 'c', 'd', 'e'].map((k, i) => ({ id: 'card.choose', value: 'ask:' + i, key: k, label: 'option ' + i, local: false })) };
 context.frame = { decision: ask };
 let buttons = vm.runInContext('cardButtons(frame)', context);
@@ -47,11 +47,11 @@ async function architectureChoice() {
   const choice = { id: 'architecture.open', key: 'a', label: 'Show the review here' };
   Object.assign(context, {
     frame: { decision: { kind: 'architecture', revision: 'arch:1', choices: [choice] }, act: { card: 'proposal', tokens: { 'choice:architecture.open/': 'token' } } },
-    location: { hash: '#home' }, route: { name: 'home' },
+    location: { hash: '#console' },
     auth: () => ({}), feedback() {}, render() {}, refresh: async () => {},
     $: id => assert.fail('the action touched a page element: ' + id),
   });
-  vm.runInContext(script.slice(script.indexOf('  function act(body'), script.indexOf('  function send()')), context);
+  vm.runInContext(script.slice(script.indexOf('  function act(body'), script.indexOf('  function tick(')), context);
   for (const status of [409, 200]) {
     context.boardFetch = async (path, options) => {
       assert.equal(path, '/api/act');
@@ -59,7 +59,7 @@ async function architectureChoice() {
       return { status, json: async () => ({ status: 'started', link: 'legacy-review-link' }) };
     };
     assert.equal(await vm.runInContext('decide(cardButtons(frame)[0].choice)', context), status === 200);
-    assert.equal(context.location.hash, status === 200 ? '#architecture' : '#home');
+    assert.equal(context.location.hash, status === 200 ? '#console/architecture' : '#console');
   }
 }
 architectureChoice().catch(error => { console.error(error); process.exitCode = 1; });

@@ -15,30 +15,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
-func TestRequirementLinesAreVisibleOutsideDisclosure(t *testing.T) {
-	data, err := pageFS.ReadFile("page/index.html")
-	if err != nil {
-		t.Fatal(err)
-	}
-	html := string(data)
-	start := strings.Index(html, `<details id="d-card"`)
-	end := start + strings.Index(html[start:], "</details>")
-	lines := strings.Index(html, `id="card-lines"`)
-	if lines < 0 || lines > start && lines < end {
-		t.Fatal("requirements hidden inside About this card")
-	}
-}
-
-func TestChatQuestionHidesStaleArchitectureCard(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed for page interaction checks")
-	}
-	if out, err := nodeCommand(t, node, "testdata/card.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("card rendering: %v\n%s", err, out)
-	}
-}
-
 func TestWorkControlsPreserveTypedBindings(t *testing.T) {
 	node, err := exec.LookPath("node")
 	if err != nil {
@@ -82,55 +58,6 @@ func nodeCommand(t *testing.T, node string, args ...string) *exec.Cmd {
 	cmd := exec.CommandContext(ctx, node, args...)
 	cmd.WaitDelay = time.Second // a child of the script may hold its output
 	return cmd
-}
-
-func TestHomeAndWorkPage(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed for page interaction checks")
-	}
-	if out, err := nodeCommand(t, node, "testdata/home-work.cjs", strconv.Itoa(SayMax), marshalModelPageFixture(t)).CombinedOutput(); err != nil {
-		t.Fatalf("Home and Work: %v\n%s", err, out)
-	}
-}
-
-func marshalModelPageFixture(t *testing.T) string {
-	t.Helper()
-	key := settingscatalog.MarshalModelKey
-	values := []string{"", "default", "DEFAULT", "provider default", "AZaz09._-/:1", ".model", "_model", "/model", ":model",
-		"-model", "opus[1m]", "two words", "mödél", "\u0085model\u0085", "\ufeffmodel", "model\nname", strings.Repeat("a", 80)}
-	for size := 81; size <= 128; size++ {
-		values = append(values, strings.Repeat("a", size))
-	}
-	// Since 0.9.3 ("The model and its effort are one choice") the Web edits
-	// the Marshal's model and effort as one marshal-choice value. Each typed
-	// model is checked by the catalogue's pair rule with the saved effort;
-	// the page sends the default alias as default.
-	rule := settingscatalog.MarshalModelInputRule()
-	messages := make(map[string]string, len(values))
-	for _, value := range values {
-		model := value
-		if strings.TrimSpace(model) == rule.DefaultAlias {
-			model = "default"
-		}
-		messages[value] = ""
-		if _, _, err := settingscatalog.ParseMarshalChoice(model + " high"); err != nil {
-			messages[value] = err.Error()
-		}
-	}
-	frames := make(map[marshal.WorkMode]Frame)
-	for _, mode := range []marshal.WorkMode{marshal.WorkModeAuto, marshal.WorkModeManual} {
-		board := vm.Board{Top: vm.TopBar{WorkMode: string(mode)}}
-		board.Settings.Rows = []settingscatalog.Row{{Key: key, Value: "saved-model"}, {Key: settingscatalog.MarshalEffortKey, Value: "high"}}
-		frame := FromBoard(board)
-		frame.SettingsActions = &SettingsState{Capabilities: []SettingCapability{{Op: "settings/set", Target: Target{Kind: "setting", ID: settingscatalog.MarshalChoiceKey}}}}
-		frames[mode] = frame
-	}
-	data, err := json.Marshal(map[string]any{"frames": frames, "edition": settingscatalog.EditionLabel, "messages": messages})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return string(data)
 }
 
 func TestArchitectureReviewPage(t *testing.T) {

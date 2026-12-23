@@ -75,17 +75,14 @@ test("Advanced alone offers Logs, with no new route or late mount", async () => 
   assert.equal(html.split('href="/console-logs.css"').length, 2);
   assert.match(html, /id="console-shell"[^]*id="console-offline"[^]*id="console-logs" hidden><\/div>[^]*<div id="console-chat"/);
   assert.match(read("page/app.css"), /#console-logs:not\(\[hidden\]\).*display:flex.*min-height:0/);
-  const p = board("#activity");
+  const p = board();
   p.preference.advanced = false;
   p.show();
-  assert.equal(p.get("s-activity").hidden, false);
-  p.go("#console");
   assert.equal(p.imports.length, 0);
   p.preference.advanced = true;
   p.show();
   await settle();
   assert.equal(p.logs.children.length, 0);
-  p.go("#console");
   assert.deepEqual(Array.from(p.nav.querySelectorAll("button"), b => b.textContent), ["Chat", "Architecture", "Logs"]);
   const editor = p.get("console-composer").querySelector("textarea");
   editor.value = "draft";

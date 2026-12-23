@@ -1,9 +1,7 @@
-// Marshal Web Board: the owner's interface to the Board, in sections (Home,
-// Work, Architecture, Memory, Team, Activity, Settings) behind hash routes, so Back
-// and deep links (#work/<task>) work. When the Board waits for the owner, the
-// card with its buttons is at the top of Home and the "From you" pill links
-// to it; a click presses that button on the Board (POST /api/act with the
-// frame's one-use token). Every value from the frame is written with
+// The page of Marshal: the conversation, and the sections that open beside it.
+// It reads the Board's stream, keeps the address (#console/<section>), sends
+// what the owner presses (POST /api/act with the frame's one-use token) and
+// loads the module of each part. Every value from the frame is written with
 // textContent, never as HTML.
 "use strict";
 (function () {
@@ -456,6 +454,7 @@
       // That of one task or one part stays: it can be kept and shared.
       try { history.replaceState({consoleView: route.view, asked: true}, "", route.detail ? location.hash : "#console"); } catch (e) { /* the address stays */ }
     }
+    $("console-shell").hidden = false;
     if (arvFullOn) arvFull(false);
     if (!frame) document.title = "Marshal";
     if (frame) render(frame);
@@ -514,9 +513,7 @@
     Object.keys(extra || {}).forEach(function (k) { body[k] = extra[k]; });
     return act(body, label || c.label);
   }
-  var editing = null;
-
-  var confirmStep = null, pending = false;
+  var pending = false;
   var cardChanged = "The card changed. Look it over and choose the action again.";
   function cardBinding(f) {
     var d = f.decision;
@@ -1835,8 +1832,7 @@
         },
         newWorkRequest, previewSetting, settingReceipt,
         message: () => $("feedback").textContent,
-        failure: () => $("command-failure").textContent,
-        recovery: consoleRecovery
+        failure: () => $("command-failure").textContent
       });
     }
     if (launch) attentionLaunch = launch;
@@ -3284,7 +3280,6 @@
     if (!frame || !frame.act) { feedback("bad", "Not connected to Marshal yet."); return Promise.resolve(); }
     var binding = cardBinding(frame);
     if (body.card && (body.choice === "pause/continue" ? binding.card !== body.card : !sameCardBinding(frame, body))) {
-      confirmStep = null;
       reportCardRefusal("stale-card", cardChanged);
       return refresh().then(function () { return false; });
     }
@@ -3308,24 +3303,14 @@
         var res = x.res, text = res.text || "";
         if (x.code === 401) { feedback("bad", "Refused: this link has expired. " + newLinkMessage); return false; }
         if (x.code === 409) {
-          confirmStep = null;
           feedback("bad", text || "Refused: the page changed meanwhile. Look at it and choose again.", res.commandFailureSequence);
           return false;
         }
         if (x.code !== 200 || res.status === "refused") {
-          if (text && body.confirmed && confirmStep && confirmStep.textOptional && sameCardBinding(frame, binding)) {
-            confirmStep.prompt = text;
-            setText("card-confirm-prompt", text);
-          }
           feedback("bad", text || "The Board answered " + x.code + ".", res.commandFailureSequence);
           return false;
         }
-        confirmStep = null;
-        if (res.confirm && body.action === "decide") {
-          if (!sameCardBinding(frame, binding)) { reportCardRefusal("stale-card", cardChanged); return false; }
-          confirmStep = {prompt: res.confirm.prompt || text, text: !!res.confirm.text, textOptional: !!res.confirm.textOptional, binding: binding, choice: body.choice, value: body.value};
-        }
-        if (body.action === "decide" && body.choice === "requirements.edit") editing = null;
+        if (res.confirm && body.action === "decide" && !sameCardBinding(frame, binding)) { reportCardRefusal("stale-card", cardChanged); return false; }
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
         if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame, true);
@@ -3344,18 +3329,6 @@
   }
 
   function architectureAddress() { return "#console/architecture"; }
-
-  function send() {
-    var box = $("say-text"), draft = box.value, text = draft.trim();
-    if (!text) { box.focus(); return; }
-    var max = frame && frame.act ? frame.act.sayMax : 2000;
-    if (text.length > max) { feedback("bad", "Too long: at most " + max + " characters."); return; }
-    var sel = $("say-scope"), cap = sel && !sel.hidden && composerCapabilities(frame).find(function (c) { return c.op === sel.value; });
-    var clearDraft = function () { if (box.value === draft) box.value = ""; };
-    var typedCommand = /^\/(goal|msg|say|handoff|marshal\s+(retry|build|stop\s+#?\d+))(\s|$)/i.test(text);
-    if (cap && (cap.op !== "run/chat.send" || !typedCommand)) return previewSetting(newWorkRequest(cap, {text: text}), $("say-send"), clearDraft);
-    return act({ action: "say", text: text }, "Send").then(function (ok) { if (ok) clearDraft(); });
-  }
 
   function tick() {
     if (retryTimer !== null) paintRetry();

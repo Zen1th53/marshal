@@ -93,7 +93,7 @@ function page(hash = "#console") {
   doc.body.classList = {toggle() {}};
   Object.assign(doc, {head: make("head"), documentElement: make("html"), getElementById: get,
     querySelectorAll: () => [], querySelector: () => make("a"), addEventListener: events.addEventListener.bind(events)});
-  get("s-architecture").append(get("ar-open"), get("ar-review"), get("h-now"));
+  get("console-parked").append(get("ar-review"));
   get("ar-review").append(get("ar-review-note"), get("ar-review-viewport"));
   get("ar-review-template").content = {firstElementChild: {cloneNode: () => make("iframe")}};
   const nav = get("console-views"), map = get("console-map");
@@ -114,7 +114,7 @@ function page(hash = "#console") {
       updateConsoleStatus = function () {};
       render = function (f) {
         renderReview(f);
-        if (route.name === "console") renderConsole(f);
+        renderConsole(f);
         checkCommandPreview();
       };
       Object.assign(globalThis, {onFrame, boardFetch, boardNow, disconnected, recoverSetting, loseSession,
@@ -129,17 +129,13 @@ function page(hash = "#console") {
 }
 
 test("Advanced only, no Security action or route, no late mount, reversible Chat", async () => {
-  const p = page("#home");
+  const p = page();
   p.preference.advanced = false;
   p.show();
-  p.go("#console");
   assert.deepEqual(p.imports, []);
   p.preference.advanced = true;
   p.show();
-  p.go("#work");
   await settle();
-  assert.equal(p.nav.children.length, 0);
-  p.go("#console");
   const editor = p.get("console-composer").querySelector("textarea");
   editor.value = "draft";
   assert.deepEqual(p.imports.sort(), ["/console-architecture-adapter.js", "/console-architecture.js"]);
@@ -273,7 +269,7 @@ test("accepted fallback, live review and revision survive frame and view changes
   for (const hash of ["#arch-part", "#architecture/r=review", "#architecture"]) {
     p.go(hash);
     assert.equal(p.get("s-architecture").hidden, false);
-    assert.equal(p.get("ar-open").nextSibling, p.get("ar-review"));
+    assert.equal(p.get("ar-review").parentNode, p.get("console-parked"));
     assert.equal(p.get("ar-review-frame"), iframe);
     assert.equal(p.map.children.length, 0);
   }
@@ -311,7 +307,7 @@ test("reconnect reads once, project and session changes retire pending work", as
   p.env.loseSession();
   p.show();
   assert.equal(p.nav.children.length + p.map.children.length, 0);
-  assert.equal(p.get("ar-open").nextSibling, p.get("ar-review"));
+  assert.equal(p.get("ar-review").parentNode, p.get("console-parked"));
 });
 
 test("leaving during an accepted preview prevents dispatch and teardown restores the panel", async () => {
@@ -324,7 +320,7 @@ test("leaving during an accepted preview prevents dispatch and teardown restores
   p.view("Architecture");
   p.env.window.dispatchEvent(new Event("pagehide"));
   p.show();
-  assert.equal(p.get("ar-open").nextSibling, p.get("ar-review"));
+  assert.equal(p.get("ar-review").parentNode, p.get("console-parked"));
   assert.equal(p.map.children.length + p.nav.children.length, 0);
 });
 

@@ -56,12 +56,3 @@ func TestProviderLimitWireCompatibility(t *testing.T) {
 	}
 }
 
-func TestProviderLimitsTickBetweenFrames(t *testing.T) {
-	node, err := exec.LookPath("node")
-	if err != nil {
-		t.Skip("node is needed for the provider limit clock")
-	}
-	if out, err := exec.Command(node, "testdata/provider-limits.cjs").CombinedOutput(); err != nil {
-		t.Fatalf("provider limit clock: %v\n%s", err, out)
-	}
-}

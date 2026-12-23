@@ -67,10 +67,7 @@ function page(hash = "#console", legacy = false) {
     .replace('import("/console-return.js")', 'loadReturn()')
     .replace('import("/console-attention-adapter.js")', 'load("/console-attention-adapter.js")')
     .replace(/\}\)\(\);\s*$/, `
-      renderTop = f => { if (route.name === "console") renderConsole(f); };
-      renderReview = renderHeaderLimits = renderCard = renderInbox = renderHome = renderWork =
-        renderArchitecture = renderMemory = renderTeam = renderTeamActions = renderActivity =
-        renderSettings = renderRunControls = renderManualPlanning = function () {};
+      renderReview = function () {};
       Object.assign(globalThis, {onFrame, disconnected, loseSession});
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));

@@ -90,7 +90,7 @@ function page(hash) {
   });
   // Paint the real header and Console, omitting unrelated Board sections.
   vm.runInContext(read("app.js").replace(/\}\)\(\);\s*$/, `
-    render = renderTop;
+    render = renderConsole;
     Object.assign(globalThis, {onFrame, disconnected, loseSession, sending(value) { pending = value; }});
   })();`), env);
   eventsDoc.dispatchEvent(new Event("DOMContentLoaded"));
