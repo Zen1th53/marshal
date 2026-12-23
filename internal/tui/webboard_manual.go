@@ -341,27 +341,6 @@ func (w *Workspace) webManualCommand(i store.WebIntent, payload webboard.Setting
 	}, webboard.Result{Status: "started"}
 }
 
-// webStopManualAttempt uses the attempt bound in the owner's Web capability.
-func (w *Workspace) webStopManualAttempt(i store.WebIntent) webboard.Result {
-	ctx := context.Background()
-	if err := w.store.StartWebRequest(ctx, i, i.AttemptID); err != nil {
-		return refusedErr(err)
-	}
-	err := w.stopManualAttempt(ctx, i.RunID, i.AttemptID)
-	status, text := "applied", "Stop requested for this attempt."
-	if err != nil {
-		status, text = "refused", providerDiagnostic(err.Error(), w.GetUIState().KnownSecrets)
-	}
-	if err := w.store.FinishWebRequest(ctx, i, store.WebReceipt{RequestID: i.RequestID, Status: status, Code: status, Result: text}); err != nil {
-		return refusedErr(err)
-	}
-	w.requestRepaint()
-	if err != nil {
-		return refused(text)
-	}
-	return webboard.Result{Status: "done", Text: text}
-}
-
 var manualTerminalHint = regexp.MustCompile(` \(ask the Marshal to [^()\n]+, or type /marshal [^()\n]+ on the Board\)`)
 
 func webManualResult(op, text string) string {
