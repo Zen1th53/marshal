@@ -178,6 +178,9 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - Governed edition: workers are kept away from the tmux server that Marshal was started from.
 - Governed edition: a request to use your sign-in now stays open for the 90 seconds it names, and you can answer it wherever it is shown, also while a command runs or the project is still opening.
 - Governed edition: a request nobody answered in time leaves the list with a line that says it expired, and the step that asked says the same instead of calling the engine signed out.
+- Governed edition: when a running worker meets an expired Claude sign-in, the Board asks you to renew it.
+- **Stop** also ends a check that runs. The task then says `check not run: stopped by you`.
+- After Marshal ended unexpectedly three times in a row while it started the same task, it no longer starts that task by itself. The Board says so, and **Continue** tries again.
 - `/marshal drop` in the governed edition's Manual mode says that a task is removed through an amended plan and names the command, instead of reading the words as a new goal.
 - Governed edition: a worker's network request leaves the list when the worker ends, and answering it late no longer says "decided".
 - Governed edition on Linux: when Codex cannot start its own sandbox or look up its server inside Marshal's boundary, Marshal says so in one sentence and names what works instead.
@@ -192,7 +195,7 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - These were tried with stand-in engines only, not with a real provider: another provider taking over the conversation or a build, waiting for a reset, and `/takeover`.
 - Marshal recognises secrets by their form. A password with no recognisable form or name beside it stays readable in a worker's saved output.
 - Governed edition: on macOS Marshal can open for planning and review only, because its workers need Linux; this was not tried on a Mac. On Linux, Codex and OpenCode cannot complete work inside Marshal's boundary.
-- Governed edition: Antigravity can be chosen as the Marshal, but its chat does not start there yet, because Marshal cannot confirm Antigravity inside its boundary.
+- Governed edition: Antigravity can be chosen as the Marshal, but its chat does not start there yet, because Marshal cannot confirm Antigravity inside its boundary. Marshal says so when you choose it.
 
 ## 1.0.8
 
