@@ -292,6 +292,22 @@ async function run() {
   assert.ok(find('missing:value'));
   assert.equal(calls.length, before);
 
+  // The changes of the settings stand behind "More settings", the newest first,
+  // and the page says whose link it is.
+  const changed = {...frame, v: 7, settings: {rows: [{key: 'review-provider', value: 'codex', scope: 'project'}], changes: [
+    {key: 'review-provider', old: 'claude', new: 'codex', actor: 'owner', at: '2026-12-01T10:00:00Z', revision: 1},
+    {key: 'console-display', old: 'a', new: 'b', actor: 'owner', at: '2026-12-02T10:00:00Z', revision: 2},
+    {key: 'jobs', old: '', new: '2', actor: 'marshal', at: '2026-12-03T10:00:00Z', revision: 3}]}};
+  ui.update(changed);
+  const lines = root.all().filter(x => x.tag === 'li').map(x => x.textContent);
+  assert.equal(lines.length, 2);
+  assert.match(lines[0], /^jobsnothing → 2Marshal · Dec 3, /);
+  assert.match(lines[1], /^Review engineClaude → Codexyou · Dec 1, /);
+  assert.match(root.querySelector('.cs-foot').textContent, /this computer only.*keep it private.*Page format 7/);
+  ui.update({settings: {rows: [{key: 'allowed', value: '', empty: true, scope: 'project'}]}});
+  assert.match(cell('allowed').textContent, /Nothing set/);
+  assert.doesNotMatch(cell('allowed').textContent, /Unknown|No value reported/);
+
   assert.doesNotMatch(source, /fetch\(|localStorage|sessionStorage|innerHTML|\/api\/report|validSettingText/);
   // Colours come from the page's tokens, in both themes.
   assert.doesNotMatch(css, /#[0-9a-f]{3,8}\b|rgba?\(|url\(|@import|@font-face/i);

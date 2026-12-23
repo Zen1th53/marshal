@@ -177,6 +177,11 @@ func showSettings(t *testing.T) []*showView {
 
 	v, rows := stage()
 	show(v, rows)
+	v.board.Settings.Changes = []settingscatalog.Change{
+		{ID: "c1", Revision: 1, Key: "failover-order", Old: "claude,codex,agy,opencode", New: "codex,claude,agy,opencode", Actor: "owner", At: v.began.Add(-26 * time.Hour)},
+		{ID: "c2", Revision: 2, Key: "global-cap", Old: "4", New: "0", Actor: "marshal", At: v.began.Add(-3 * time.Hour)},
+		{ID: "c3", Revision: 3, Key: "review-provider", Old: "codex", New: "any", Actor: "owner", At: v.began.Add(-40 * time.Minute)},
+	}
 	out = append(out, withEngines(t, v.view("settings", "settings", "Settings")))
 
 	v, rows = stage()

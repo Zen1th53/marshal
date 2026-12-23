@@ -76,7 +76,7 @@ function settingsRows(frame, host) {
     const writable = cap?.token && host.submit && (!claude || values.length);
     const lock = row.lockedReason || (writable ? "" : "Read only here.");
     const value = hasValue(row.value) ? row.value : row.effective;
-    const current = hasValue(value) ? value : "Unknown";
+    const current = hasValue(value) ? value : row.empty ? "Nothing set" : "Unknown";
     // The Board's read-only fallback explains editing, not a missing value.
     let reason = "";
     if (/^(unknown|not available)$/i.test(String(current).trim())) {
@@ -280,6 +280,8 @@ export function mountConsoleSettings(root, host) {
   const more = button(view, null, "more", () => { moreOpen = !moreOpen; filter(); if (moreOpen) arrive(rest); }, "cv-act cs-more");
   const moreName = add(more, "span", "More settings"), moreCount = add(more, "small", "");
   const rest = add(view, "div", null, "cs-rest");
+  const past = add(view, "section", null, "cs-section");
+  let told;
   const none = add(view, "p", "", "cs-none");
   const foot = add(view, "div", null, "cs-foot");
   if (host.docsURL) {
@@ -289,6 +291,8 @@ export function mountConsoleSettings(root, host) {
     docs.rel = "noopener noreferrer";
     docs.dataset.focus = "docs";
   }
+  add(foot, "span", "This page is on this computer only, and its link acts for you: keep it private.");
+  const format = add(foot, "span", "");
 
   const itemOf = key => items.find(x => x.row.key === key);
 
@@ -687,6 +691,7 @@ export function mountConsoleSettings(root, host) {
       s.box.hidden = !any && !(s.status && !query);
     }
     rest.hidden = !moreOpen && !query;
+    past.hidden = !moreOpen || !!query;
     more.hidden = !behind || !!query;
     more.setAttribute("aria-expanded", String(moreOpen));
     moreName.textContent = moreOpen ? "Fewer settings" : "More settings";
@@ -699,9 +704,31 @@ export function mountConsoleSettings(root, host) {
     replace();
   }
 
+  // What was changed, by whom and when, the newest first.
+  function record(changes) {
+    const list = (changes || []).filter(c => c.key !== displayKey).sort((a, b) => Date.parse(b.at) - Date.parse(a.at)).slice(0, 10);
+    const key = JSON.stringify([list, items.map(i => i.label)]);
+    if (key === told) return;
+    told = key;
+    past.replaceChildren();
+    if (!list.length) return;
+    add(past, "h2", "Recent changes");
+    const lines = add(past, "ul", null, "cs-past");
+    const today = new Date().toDateString();
+    for (const c of list) {
+      const item = itemOf(c.key), at = new Date(c.at), line = add(lines, "li");
+      const say = value => !hasValue(value) ? "nothing" : item && steps[c.key] ? numberWord(c.key, value, item.row) : item ? shown(item, value) : nameOf(value) || value;
+      add(line, "b", item?.label || host.settingMeta?.({key: c.key})?.label || c.key);
+      add(line, "span", say(c.old) + " → " + say(c.new));
+      add(line, "small", [c.actor === "owner" ? "you" : c.actor === "marshal" ? "Marshal" : c.actor, isNaN(at) ? "" :
+        (at.toDateString() === today ? "" : at.toLocaleDateString("en", {month: "short", day: "numeric"}) + ", ") + at.toTimeString().slice(0, 5)].filter(Boolean).join(" · "));
+    }
+  }
+
   return {
     update(frame) {
       if (disposed) return;
+      setText(format, frame.v ? "Page format " + frame.v : "");
       const updated = settingsRows(frame, host);
       for (const item of updated) {
         const [name, sentence] = words[item.row.key] || [], meta = host.settingMeta?.(item.row);
@@ -715,6 +742,7 @@ export function mountConsoleSettings(root, host) {
       // authority without replacing the input, caret or keyboard position.
       const now = JSON.stringify(updated.map(({cap, pin, restart, ...others}) => [others, restart?.attemptId, cap?.revision, cap?.warning, pin?.revision]));
       if (now === signature) {
+        record(frame.settings?.changes);
         updated.forEach((entry, i) => { items[i].cap = entry.cap; items[i].restart = entry.restart; items[i].pin = entry.pin; });
         return;
       }
@@ -731,6 +759,7 @@ export function mountConsoleSettings(root, host) {
       for (const key of drafts.keys()) if (!itemOf(key) || itemOf(key).lock) drafts.delete(key);
       build();
       for (const {row} of items) paint(row.key);
+      record(frame.settings?.changes);
       filter();
     },
     destroy() {

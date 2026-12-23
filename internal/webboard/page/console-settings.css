@@ -65,6 +65,11 @@
 #console-shell .console-settings .cs-more small { font: inherit; color: var(--muted); }
 #console-shell .console-settings .cs-more small:empty { display: none; }
 #console-shell .console-settings .cs-none { padding: 28px 0; color: var(--muted); }
+#console-shell .console-settings .cs-past { margin-top: 8px; border-bottom: 1px solid var(--line); }
+#console-shell .console-settings .cs-past li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; padding: 8px 0; border-top: 1px solid var(--line); }
+#console-shell .console-settings .cs-past b { font-weight: 500; }
+#console-shell .console-settings .cs-past span { flex: 1 1 auto; font: 12.5px/1.6 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
+#console-shell .console-settings .cs-past small { font: 12px/1.6 var(--mono); color: var(--muted); }
 #console-shell .console-settings .cs-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-top: 26px; font: 12px/1.6 var(--mono); color: var(--muted); }
 #console-shell .console-settings .cs-foot:empty { display: none; }
 #console-shell .console-settings .cs-foot a { min-height: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--control-edge); text-underline-offset: 4px; }
