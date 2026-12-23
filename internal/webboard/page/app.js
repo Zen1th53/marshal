@@ -5473,7 +5473,10 @@
         if (settingStaged[key] !== value) return null;
         try { rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId); }
         catch (e) { throw new Error("Browser storage is unavailable. Enable it before applying."); }
-        return settingPost(body);
+        return settingPost(body).catch(function (e) {
+          if (e.code === "not_started") forgetSetting();
+          throw e;
+        });
       }).then(function (receipt) {
         if (!receipt) return null;
         return showSettingReceipt(body, receipt).then(function () { return receipt; });
@@ -6036,6 +6039,7 @@
         if (!r.ok) {
           var error = new Error(result.text || "The change was refused.");
           error.commandFailureSequence = result.commandFailureSequence;
+          error.code = result.code;
           if (error.commandFailureSequence) feedback("bad", error.message, error.commandFailureSequence);
           throw error;
         }
@@ -6369,7 +6373,11 @@
               closeCommandPreview();
               return settingPost(body).then(function (receipt) {
                 return showSettingReceipt(body, receipt);
-              }).catch(function (e) { return recoverSetting(e.message); });
+              }).catch(function (e) {
+                // An earlier try of the same request can still be on its way.
+                if (e.code === "not_started" && unresolved !== body.requestId) return settingNotStarted(body, e.message);
+                return recoverSetting(e.message);
+              });
             });
           };
         });
@@ -6392,6 +6400,26 @@
     if (line.parentNode?.id === "console-feedback" && line.className === "feedback wait" &&
         !pending && !queuedChatFeedback && !commandPreview) feedback("", "");
     return clear($("command-recovery"));
+  }
+  // The Board refused a confirmation before it started anything. Its outcome is
+  // known, so other actions go on, and this one can be previewed again.
+  function settingNotStarted(body, reason) {
+    var saved = savedSetting();
+    if (!saved || saved.requestId !== body.requestId) return;
+    forgetSetting();
+    if (submittedComposer && submittedComposer.requestId === body.requestId) submittedComposer = null;
+    if (consoleStatus) consoleStatus.receipt(body, {requestId: body.requestId, status: "refused", result: reason});
+    if ($("feedback").textContent === "Sending the action…") feedback("", "");
+    var panel = recoveryPanel();
+    panel.appendChild(el("p", "", "Not done. " + reason));
+    var again = el("button", "", "Preview again"), drop = el("button", "", "Dismiss");
+    again.type = drop.type = "button";
+    again.onclick = function () { previewSetting(body, again); };
+    drop.onclick = function () {
+      if (commandPreview && commandPreview.trigger === again) closeCommandPreview();
+      clear($("command-recovery"));
+    };
+    panel.appendChild(again); panel.appendChild(drop);
   }
   function recoverSetting(error, admitted) {
     var body = savedSetting();

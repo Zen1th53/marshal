@@ -515,14 +515,23 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 			return
 		}
 	}
+	// This request has no receipt, and actMu keeps another copy of it out.
+	// A refusal from here to its admission is final: nothing was started.
+	refuseUnstarted := func(status int, reason string) {
+		result := s.publishActionFailure(q, reason)
+		if !c.Preview {
+			result.Code = "not_started"
+		}
+		writeJSON(w, status, result)
+	}
 	claims, ok := s.readClaims(req.Token)
 	if ok && state.Capabilities == nil && !s.commandEligible(state, c, claims) {
 		// The read was cut off, which says nothing about the change.
-		s.refuseAction(w, q, 503, "Marshal could not read the settings in time. Nothing was changed; try again.")
+		refuseUnstarted(503, "Marshal could not read the settings in time. Nothing was changed; try again.")
 		return
 	}
 	if !ok || !s.commandEligible(state, c, claims) {
-		s.refuseAction(w, q, 409, "The settings or session changed; refresh the page.")
+		refuseUnstarted(409, "The settings or session changed; refresh the page.")
 		return
 	}
 	now := time.Now().Unix()
@@ -543,7 +552,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		}
 	}
 	if _, spent := s.commandSpent[claims.Nonce]; spent {
-		s.refuseAction(w, q, 409, "This action token was already used.")
+		refuseUnstarted(409, "This action token was already used.")
 		return
 	}
 	if c.Preview {
@@ -573,16 +582,16 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 	var preview Confirmation
 	if c.Op != "task/stop" {
 		if c.Confirmation == nil {
-			s.refuseAction(w, q, 409, "Preview this exact change before confirming.")
+			refuseUnstarted(409, "Preview this exact change before confirming.")
 			return
 		}
 		preview, ok = s.previews[c.Confirmation.Nonce]
 		if ok && preview.Provider != claims.MarshalProvider {
-			s.refuseAction(w, q, 409, "The Marshal provider changed. Preview the setting again.")
+			refuseUnstarted(409, "The Marshal provider changed. Preview the setting again.")
 			return
 		}
 		if !ok || preview != *c.Confirmation || preview.Digest != digest || preview.Revision != c.Revision || preview.Expires <= now {
-			s.refuseAction(w, q, 409, "The confirmation expired or the change differs from its preview.")
+			refuseUnstarted(409, "The confirmation expired or the change differs from its preview.")
 			return
 		}
 	}
