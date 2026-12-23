@@ -3,10 +3,12 @@ package tui
 import (
 	"context"
 	"errors"
-	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
+	providerspec "github.com/Zen1th53/marshal/internal/adapter/provider"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/marshal"
@@ -41,8 +43,21 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 	// own is refused here: the Board opens it with its permissions and tools.
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		sessions := host.Sessions()
-		if err := sessions.Recover(ctx, func(c app.HostConversation) (app.HostSessionStart, error) { return sessions.StartAfterCrash(ctx, c) }); err != nil && ctx.Err() == nil {
-			w.RecordActivity("After the last stop of Marshal not every conversation goes on by itself: " + strings.ReplaceAll(err.Error(), "\n", "; "))
+		var began []app.HostConversation
+		err := sessions.Recover(ctx, func(c app.HostConversation) (app.HostSessionStart, error) {
+			how, err := sessions.StartAfterCrash(ctx, c)
+			if err != nil && (c.Role == "" || c.Role == app.HostRoleMarshal) {
+				return how, errMarshalOpensItself
+			}
+			if err == nil {
+				began = append(began, c)
+			}
+			return how, err
+		})
+		if ctx.Err() == nil {
+			for _, line := range recoveredConversationLines(began, err) {
+				w.RecordActivity(line)
+			}
 		}
 	})
 	if source := w.controlSource(); source != nil {
@@ -64,6 +79,47 @@ func (w *Workspace) AttachExecutionHost(host *app.ExecutionHost) {
 	w.runtime.SetPermissionSink(func(req permission.Request) { _ = host.QueuePermission(req) })
 	w.executionClient = host
 	w.watchExecutionClient(host)
+}
+
+// errMarshalOpensItself refuses the Marshal's own conversation: the Board opens
+// it a moment later, so it is no news.
+var errMarshalOpensItself = errors.New("the Board opens this conversation")
+
+// recoveredConversationLines says which of the owner's conversations went on
+// after a crash, and which did not and why. began are those whose provider was
+// to be started; err is what app.HostSessions.Recover returned.
+func recoveredConversationLines(began []app.HostConversation, err error) []string {
+	var failed []string
+	if err != nil {
+		all := []error{err}
+		if joined, ok := err.(interface{ Unwrap() []error }); ok {
+			all = joined.Unwrap()
+		}
+		for _, one := range all {
+			if !errors.Is(one, errMarshalOpensItself) {
+				failed = append(failed, strings.ReplaceAll(one.Error(), "\n", "; "))
+			}
+		}
+	}
+	var on []string
+	for _, c := range began {
+		if slices.ContainsFunc(failed, func(text string) bool { return strings.HasPrefix(text, "conversation "+c.ID+":") }) {
+			continue
+		}
+		name := providerDisplayName(c.Provider)
+		if c.Title != "" {
+			name = strconv.Quote(c.Title) + " (" + name + ")"
+		}
+		on = append(on, name)
+	}
+	var lines []string
+	if len(on) > 0 {
+		lines = append(lines, "After the last stop of Marshal these conversations went on: "+strings.Join(on, ", ")+".")
+	}
+	if len(failed) > 0 {
+		lines = append(lines, "After the last stop of Marshal not every conversation goes on by itself: "+strings.Join(failed, "; "))
+	}
+	return lines
 }
 
 // AttachExecutionClient selects a detached host without acquiring its lifecycle.

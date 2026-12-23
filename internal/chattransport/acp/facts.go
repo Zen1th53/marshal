@@ -103,12 +103,16 @@ func (g *generation) learn(kind string, raw json.RawMessage) bool {
 		}
 	case "session_info_update":
 		var in struct {
-			Title json.RawMessage `json:"title"`
+			Title json.RawMessage            `json:"title"`
+			Meta  map[string]json.RawMessage `json:"_meta"`
 		}
 		var title string
 		// A title left out stays; null takes it away.
 		if json.Unmarshal(raw, &in) == nil && len(in.Title) > 0 && json.Unmarshal(in.Title, &title) == nil {
 			g.note(false, func(k *known) { k.facts.Title = chattransport.OneLine(title, maxName) })
+		}
+		if key := g.s.options.Compaction; key != "" && g.ready {
+			g.compacted(in.Meta[key])
 		}
 	case "plan":
 		var in struct {
@@ -144,6 +148,35 @@ func (g *generation) learn(kind string, raw json.RawMessage) bool {
 		return false
 	}
 	return true
+}
+
+// compacted says in the conversation that the agent shortened it, or that it
+// could not.
+func (g *generation) compacted(raw json.RawMessage) {
+	var in struct {
+		Status string `json:"status"`
+		Error  struct {
+			Message string `json:"message"`
+		} `json:"error"`
+	}
+	if absent(raw) || json.Unmarshal(raw, &in) != nil {
+		return
+	}
+	e := chattransport.Event{Kind: chattransport.EventError, EventRecord: chattransport.EventRecord{Note: chattransport.NoteCompacted}}
+	switch in.Status {
+	case "completed":
+		e.Text = g.s.options.Name + " shortened the conversation"
+	case "failed":
+		e.Note = chattransport.NoteWarning
+		e.Text = g.s.options.Name + " could not shorten the conversation"
+		if why := chattransport.OneLine(in.Error.Message, 160); why != "" {
+			e.Text += ": " + why
+		}
+	default:
+		return
+	}
+	g.closeText(&g.own)
+	g.event(g.turn(), e)
 }
 
 func notInName(r rune) bool { return r <= ' ' || r == 0x7f || r >= 0x80 && r <= 0xa0 }

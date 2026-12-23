@@ -28,6 +28,9 @@ type NativeTaskOptions struct {
 	// Retain keeps what a worker printed as evidence of its attempt.
 	Retain      func(root, id, evidence string, record NativeAgentRecord) error
 	AuthFailure func(provider, text string) bool
+	// SignInWaits is told when a running worker waits because its provider
+	// refused the sign-in. It says nothing about the provider itself.
+	SignInWaits func(record NativeAgentRecord)
 	// Changed is told when the worker's process starts and when its state
 	// changes while it runs or as it ends. cause is how an ended worker failed.
 	Changed func(record NativeAgentRecord, h *driver.Handle, cause error)
@@ -169,6 +172,7 @@ type nativeTaskLaunch struct {
 	// output is what the viewers read; copied feeds it for a native worker.
 	output    *workerOutputLog
 	copied    *governedRecorder
+	signIn    *signInWatch
 	outputEnd sync.Once
 }
 
@@ -291,7 +295,11 @@ func (t *NativeTaskDriver) begin(ctx context.Context, req driver.Request) (*nati
 		return task.saveAttempt(n, "", false)
 	})
 	if launch.copied != nil {
-		launchCtx = workerterminal.WithOutputCopy(launchCtx, launch.copied.write)
+		launch.signIn = &signInWatch{refused: opts.AuthFailure}
+		launchCtx = workerterminal.WithOutputCopy(launchCtx, func(stream string, data []byte) {
+			launch.signIn.output(stream, data, time.Now())
+			launch.copied.write(stream, data)
+		})
 	}
 	launch.ctx = withWorkerAttemptID(launchCtx, attemptID)
 	if opts.Configure != nil {
@@ -380,6 +388,9 @@ func (l *nativeTaskLaunch) adopt(h *driver.Handle) {
 				n.mu.Lock()
 				record := task.view.Record
 				n.mu.Unlock()
+				if task.options.SignInWaits != nil && l.signIn.waits(record.Provider, time.Now()) {
+					task.options.SignInWaits(record)
+				}
 				before := record.Outcome
 				waiting := n.nativeTaskWaiting(task, record)
 				n.mu.Lock()

@@ -685,6 +685,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		},
 	}
 	ws.live.byID = make(map[string]*runningWorker)
+	ws.workers.crashed = ws.terminal.handBack
 	ws.completer.ctx.InstallableSkills = ws.readInstallableSkills
 	ws.cmd = NewCommandHandler(ws)
 	// The palette ranks by the Board's focus and selection as it opens, and

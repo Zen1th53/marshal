@@ -145,6 +145,25 @@ func (s *MarshalService) claimTask(runID string, t marshal.Task) (release func()
 	}, nil
 }
 
+// claimFolder is claimTask for a folder that is about to be removed.
+func (s *HostSessions) claimFolder(path string) (release func(), err error) {
+	if s == nil {
+		return func() {}, nil
+	}
+	work := taskFolder{Folders: []string{path}}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if provider := s.openOnTaskLocked(work); provider != "" {
+		return nil, fmt.Errorf("%w: a conversation with %s is open in this folder", model.ErrConflict, provider)
+	}
+	s.starting = append(s.starting, &work)
+	return func() {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.starting = slices.DeleteFunc(s.starting, func(w *taskFolder) bool { return w == &work })
+	}, nil
+}
+
 // OwnerConversationOn refuses when a conversation of the owner's own is open on
 // one of these tasks. It says early what claimTask decides.
 func (s *MarshalService) OwnerConversationOn(runID string, tasks ...marshal.Task) error {
