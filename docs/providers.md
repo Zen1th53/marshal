@@ -81,17 +81,21 @@ can be the Marshal. OpenCode remains available for worker tasks and hand-in revi
 > one short live probe of its structured mode, not in a full real session. In the
 > governed edition it can be chosen, but its chat does not start yet.
 
-- **At first start**, nobody is asked. Marshal chooses the Marshal by itself
-  from the providers that are installed, switched on in the project's settings,
-  signed in and not out of limit: Claude Code first, then Codex, then Antigravity. It keeps the one you chose earlier while that one can plan. The
-  first-run screen shows each provider's sign-in state and how to sign in, and
-  does not show this choice. Claude Code plans on `opus` and Codex on
-  `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
+- **At first start**, an engine is ready when it is installed, switched on in the
+  project's settings, signed in and not out of limit. When several are ready, the
+  terminal Console asks which one is your Marshal. When exactly one is ready,
+  Marshal takes it and says so, with the engines it left out and why. While none
+  is known to be ready, the Console asks too. On the Web, type
+  `/marshal model <provider>`.
+- **At a later start** the one you chose stays while it can work. When it cannot,
+  for example because it is out of limit, and another one is ready, Marshal
+  changes nothing by itself: the terminal Console says why and asks who goes on.
+  Claude Code plans on `opus` and Codex on `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
 - **Later**, choose **Change the Marshal** from **Ctrl+K**. Move to a row and press `Enter` a moment
   later; `Esc` keeps the current Marshal. `/marshal model <provider>` does the
   same. If a step is running, the switch waits until it ends.
 - **A provider that is out of limit** cannot be chosen: the picker stays open
-  and says why and until when. At first start such a provider is skipped.
+  and says why and until when. At first start such a provider is not taken.
 - **The model** is chosen with `/model select <provider> <model>`; see
   [Model selection](#model-selection-and-configuration).
 

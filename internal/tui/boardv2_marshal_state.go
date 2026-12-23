@@ -71,6 +71,8 @@ type v2MarshalState struct {
 	triedByAsking bool
 	plannerFailed string
 	plannerAsked  string
+	// question is open while the owner chooses the Marshal (planner_choice.go).
+	question plannerQuestion
 	// signedOut is each provider a verify found not signed in, with the
 	// plain reason; a verify that succeeds clears it.
 	signedOut map[string]string
@@ -258,6 +260,7 @@ func (w *Workspace) savePlannerProvider(root, provider string) error {
 	if err := w.savePlannerChoice(root, provider); err != nil {
 		return err
 	}
+	w.askPlanner(plannerQuestion{})
 	w.noteSavedPlanner(root)
 	return nil
 }
@@ -289,6 +292,7 @@ func (w *Workspace) followPlannerChoice() {
 	s.probe.Lead = lead
 	s.leadRevision++
 	s.mu.Unlock()
+	w.showEngine(lead)
 	w.requestRepaint()
 }
 
@@ -301,6 +305,7 @@ func (w *Workspace) noteSavedPlanner(root string) {
 	s.leadRevision++
 	s.key = "" // Refresh the remaining probe data on the next frame.
 	s.mu.Unlock()
+	w.showEngine(lead)
 }
 
 func installedPlanners(installed func(string) bool) []string {
@@ -364,7 +369,7 @@ func (s *v2MarshalState) beginPlannerChoice() bool {
 		// The same engine installed again is a new chance.
 		s.plannersTried = nil
 	}
-	if s.probe.Lead != "" || s.choosing || len(found) == 0 {
+	if s.probe.Lead != "" || s.choosing || s.question.asked || len(found) == 0 {
 		return false
 	}
 	again := slices.Equal(found, s.plannersTried)

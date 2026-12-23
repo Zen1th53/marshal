@@ -248,6 +248,7 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 		return
 	}
 
+	leavePlannerToOwner(report, root)
 	blockers, warnings := launchLines(report, layout)
 	for _, warning := range warnings {
 		w.RecordActivity(warning)
