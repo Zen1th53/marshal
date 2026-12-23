@@ -130,6 +130,10 @@ func guardDecision(a *guardAlert, prefix string, armed bool, u guardUndo) v2Deci
 		c.Title = "Guard · the Marshal changed project files"
 		c.Summary = "only workers may change them; undo is recommended"
 	}
+	onlyAllowed := len(a.paths) > 0 && len(a.allowed) == len(a.paths)
+	if onlyAllowed {
+		c.Summary = "you allowed these files, and they changed again since; undo leaves them"
+	}
 	if a.answered != "" {
 		c.ChangedNote = "you answered “" + cleanBoard(a.answered) + "”; nothing is undone yet"
 	}
@@ -139,10 +143,14 @@ func guardDecision(a *guardAlert, prefix string, armed bool, u guardUndo) v2Deci
 			c.Lines = append(c.Lines, vm.CardLine{Text: fmt.Sprintf("and %d more", len(a.paths)-shown), Tone: vm.ToneMuted})
 			break
 		}
+		note := ""
+		if a.allowed[p] && !onlyAllowed {
+			note = " (you allowed it; undo leaves it)"
+		}
 		if prefix != "" {
 			p = strings.TrimPrefix(p, prefix+"/")
 		}
-		c.Lines = append(c.Lines, vm.CardLine{Text: cleanBoard(p)})
+		c.Lines = append(c.Lines, vm.CardLine{Text: cleanBoard(p) + note})
 	}
 	d := v2Decision{kind: decisionGuard, key: ownerCardKey(decisionGuard, "", a.at), card: c}
 	if armed {
@@ -154,6 +162,10 @@ func guardDecision(a *guardAlert, prefix string, armed bool, u guardUndo) v2Deci
 			what = append(what, fmt.Sprintf("restore %d to HEAD", n))
 		}
 		d.askUndo("undo: " + strings.Join(what, ", ") + ", nothing else?")
+		return d
+	}
+	if onlyAllowed {
+		d.setActions(ownerAction{"K", "keep", "guard:K"})
 		return d
 	}
 	undo := "undo"
