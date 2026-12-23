@@ -97,11 +97,16 @@ func (s *MarshalService) checkerRun(ctx context.Context, run marshal.Run) marsha
 		return run
 	}
 	rec, err := s.Store.GetMarshalSettings(ctx, s.ProjectID)
-	if err != nil || rec.Revision == 0 {
+	if err != nil || (rec.Revision == 0 && run.RetryChecker == "") {
 		return run
 	}
-	run.Settings.DisabledProviders = rec.Value.DisabledProviders
-	final := rec.Value.ReviewPolicy.Effective().FinalProvider
+	if rec.Revision != 0 {
+		run.Settings.DisabledProviders = rec.Value.DisabledProviders
+	}
+	final := run.RetryChecker
+	if final == "" {
+		final = rec.Value.ReviewPolicy.Effective().FinalProvider
+	}
 	if run.ReviewPolicy != nil {
 		snap := *run.ReviewPolicy
 		snap.FinalProvider = final

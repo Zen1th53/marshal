@@ -207,3 +207,36 @@ func TestConsoleAttentionMountEvidence(t *testing.T) {
 		t.Fatal("evidence survived a changed tree")
 	}
 }
+
+func TestUnreviewedMouseTargets(t *testing.T) {
+	w := typingWorkspace(t)
+	defer w.Close()
+	task := &w.state.Marshal.run.Tasks[0]
+	task.ResultCommit = "result"
+	task.ReviewWait = &marshal.ReviewWait{Commit: "result", Attempt: app.MarshalReviewAttempt(*task), Provider: "codex", Reason: "could not run: exit status 1"}
+	c := mountTestAttention(w)
+	for _, keys := range []bool{true, false} {
+		c.keys = keys
+		var hits []boardHit
+		lines := w.paintHome(boardVisual{theme: w.theme, hits: &hits}, 120, 40)
+		count := 0
+		for _, h := range hits {
+			if h.review == nil {
+				continue
+			}
+			count++
+			if !strings.Contains(StripANSI(lines[h.row]), h.review.Choice.Label) {
+				t.Fatalf("wrong button %v on %s", h, lines[h.row])
+			}
+			saved := task.ReviewWait
+			task.ReviewWait = nil
+			if !c.attention.submit(*h.review).Stale {
+				t.Fatal("old click still works")
+			}
+			task.ReviewWait = saved
+		}
+		if count < 2 {
+			t.Fatalf("no review buttons %d: %s", count, strings.Join(lines, "\n"))
+		}
+	}
+}

@@ -65,6 +65,7 @@ func (a *Attention) Render(v ThreadView) []string {
 	wait := a.waitLabel()
 	a.shown = false
 	a.painted = nil
+	a.optionRow = 0
 	defer func() {
 		if !a.shown && !a.input.WantsText() {
 			a.cancel()
@@ -113,6 +114,7 @@ func (a *Attention) Render(v ThreadView) []string {
 		if a.Aside && left >= 0 || left >= attentionDiffLeast {
 			// The whole card stays in sight, and the diff has a frame of its own.
 			a.shown = a.current().Card.Title != ""
+			a.optionRow += len(out) + len(body) + 2
 			out = append(out, v.frame("  ", title, append(append(body, threadRow{}), foot...), width, false)...)
 			if !a.Aside {
 				out = append(out, a.diffFrame(v, left)...)
@@ -136,6 +138,7 @@ func (a *Attention) Render(v ThreadView) []string {
 		if len(rows)+len(foot) < room {
 			rows = append(rows, threadRow{})
 		}
+		a.optionRow += len(out) + len(rows) + 1
 		rows = append(rows, foot...)
 	}
 	return append(out, v.frame("  ", title, rows, width, a.limit > 0)...)
@@ -367,10 +370,12 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 		return rows
 	}
 	options := a.options()
-	a.painted = options
+	a.painted = nil
 	if !a.keys && v.Asking {
 		return rows
 	}
+	a.painted = options
+	a.optionRow = len(rows)
 	where := attentionText(a.current().Where)
 	if !a.keys {
 		if where != "" {
@@ -388,6 +393,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 		if done {
 			diff()
 		}
+		a.optionRow = len(rows)
 		for _, o := range options {
 			tab := "tab "
 			if o.numbered() {
@@ -430,7 +436,7 @@ func (a *Attention) footer(v ThreadView, width int, inside bool) []threadRow {
 // comes before a key that works only in KEYS.
 func (o attentionOption) words(tab string) (key, does string) {
 	does = attentionText(o.choice.Label)
-	if o.now || o.key >= "1" && o.key <= "9" {
+	if o.now || o.numbered() {
 		return tab + o.key, does
 	}
 	return tab + o.key + " enter", does

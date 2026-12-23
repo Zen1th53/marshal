@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rivo/uniseg"
+
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -117,6 +119,7 @@ type Attention struct {
 	keys, shown, diff         bool
 	file, offset, page, limit int
 	painted                   []attentionOption
+	optionRow                 int
 	diffRows                  []threadRow
 	diffWidth                 int
 	diffNamed                 bool
@@ -287,6 +290,26 @@ func (a *Attention) Holds(match func(kind string) bool) bool {
 	return slices.ContainsFunc(a.items, func(it AttentionItem) bool { return match(it.Card.Kind) })
 }
 
+// ReviewButtons reports only the visible footer of a review recovery card.
+// Body text (including tool output) can never create a clickable answer.
+func (a *Attention) ReviewButtons(visit func(row, width int, answer AttentionAnswer)) {
+	if !a.shown || a.optionRow <= 0 || len(a.painted) == 0 {
+		return
+	}
+	first := a.painted[0].choice
+	if !(first.ID == "manual.turn" && first.Value == "review" || first.ID == "pause.continue" && strings.HasPrefix(first.Value, "pause/")) {
+		return
+	}
+	for i, o := range a.painted {
+		tab := ""
+		if !a.keys {
+			tab = "tab "
+		}
+		key, label := o.words(tab)
+		visit(a.optionRow+i, uniseg.StringWidth(key+" "+label), AttentionAnswer{ID: a.Target(), Choice: o.choice})
+	}
+}
+
 // Offers reports whether the painted card shows key.
 func (a *Attention) Offers(key string) bool {
 	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.key == key })
@@ -378,7 +401,7 @@ func (a *Attention) options() []attentionOption {
 			}
 		case "old-workers.remove", "old-workers.keep", "old-workers.list",
 			"worker-limit.move", "worker-limit.wait", "worker-limit.stop",
-			"limit-low.continue", "limit-low.wait", "finished.seen", PlannerChoice:
+			"limit-low.continue", "limit-low.wait", "finished.seen", PlannerChoice, "manual.turn", "pause.continue":
 			o.key = c.Key
 		case "card.choose":
 			switch {
@@ -393,7 +416,7 @@ func (a *Attention) options() []attentionOption {
 			case len(c.Key) == 1:
 				o.key = c.Key
 			}
-		case "requirements.confirm", "change.apply", "change.release", "delivery.show", "manual.turn", "pause.continue":
+		case "requirements.confirm", "change.apply", "change.release", "delivery.show":
 			o.key = "y"
 		case "change.keep":
 			o.key = "n"

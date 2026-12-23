@@ -1014,7 +1014,7 @@
           return;
         }
         armedSafetyStop = null;
-        var op = safetyStop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[b.key];
+        var op = safetyStop ? "pause/stop" : /^[1-4]$/.test(b.key) ? "pause/check-" + b.key : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[b.key];
         if (!f.paused || !op) { feedback("bad", "Refresh the page and choose a named action."); return; }
         if (op === "pause/drop-task") {
           confirmStep = { choice: op, value: "", binding: cardBinding(f), prompt: label + "?" };
@@ -2466,7 +2466,7 @@
     if (wait.merge) {
       var merge = reviewMergeCapability(f, t);
       if (merge) {
-        var button = el("button", "ghost", "Merge on your own checks");
+        var button = el("button", "ghost", "Merge without a review");
         button.type = "button";
         button.onclick = function () { (preview || previewSetting)(newWorkRequest(merge, {}), button); };
         box.appendChild(button);

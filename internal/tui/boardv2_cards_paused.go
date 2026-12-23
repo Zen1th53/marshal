@@ -51,7 +51,8 @@ type v2Pause struct {
 	wait  bool
 	until time.Time
 	// detail is the raw error d shows.
-	detail string
+	detail   string
+	checkers map[string]string
 	// target is the provider paused tasks move to, "" for none.
 	target        string
 	deliverAnyway bool
@@ -253,6 +254,23 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 				z.enter.commands = []string{"/marshal check"}
 			}
 		}
+		if run.Pause.UnidentifiedChecker != "" && z.enter.action == marshal.PauseResume {
+			z.enter.verb = "Run again after fixing the checker"
+			c.Will = "Choose a different checker for this run, or fix the missing information before trying again."
+			z.checkers = map[string]string{}
+			if w.runtime != nil {
+				for _, provider := range w.runtime.Marshal().ReadyCheckers(w.workers.context(), run) {
+					key := map[string]string{"claude": "1", "codex": "2", "opencode": "3", "agy": "4"}[provider]
+					if key != "" {
+						z.checkers[key] = provider
+						c.Actions = append(c.Actions, vm.Key{Key: key, Label: "Check with " + app.ProviderDisplayName(provider)})
+					}
+				}
+			}
+			if len(z.checkers) == 0 {
+				c.Will = "No other checker is ready. Enable and check another engine in Settings, or fix the current checker first."
+			}
+		}
 		if run.CanFixFinalCheck() {
 			c.Will = "In chat, say “" + marshal.FinalFixOrder + "” to add a Final check fix task. Press y to check the same result again."
 		}
@@ -264,7 +282,7 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 		if run.FinalCheckOverride() != nil {
 			c.Will = strings.TrimSpace(c.Will + " " + marshal.FinalCheckDeliverNext)
 		}
-		if strings.HasPrefix(p.Note, resumeFailedPrefix) {
+		if strings.HasPrefix(p.Note, resumeFailedPrefix) && !strings.Contains(p.Note, c.Cause) {
 			c.Cause += " " + firstLine(p.Note)
 		}
 	case pauseLaneAdmission:
@@ -339,7 +357,7 @@ func (w *Workspace) v2PauseFrom(now time.Time, p *MarshalPanel, v boardVisual) (
 	for _, t := range z.tasks {
 		c.Tasks = append(c.Tasks, w.pausedTask(p, t))
 	}
-	c.Actions = []vm.Key{{Key: "y", Label: pauseLabel(z)}}
+	c.Actions = append(c.Actions, vm.Key{Key: "y", Label: pauseLabel(z)})
 	if z.cause != pauseSafety && !z.until.IsZero() {
 		c.Actions = append(c.Actions, vm.Key{Key: "w", Label: "wait until " + resetClock(z.until, now)})
 	}

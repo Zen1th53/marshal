@@ -3629,6 +3629,8 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return fmt.Sprintf("%s set to %s. It applies to the next Manual build.", key, marshal.DisplayWorkerTestCommand(next.WorkerTestCommand)), nil
 	}
 	switch key {
+	case "final-provider":
+		return fmt.Sprintf("Final verifier set to %s. It applies to the next final check, including a retry in this run.", settingscatalog.Effective(next, key)), nil
 	case "review-provider":
 		return fmt.Sprintf("review-provider set to %s. It applies to the next hand-in review.", next.EffectiveReviewProvider()), nil
 	case "fresh-session-retry-limit", "verification-timeout-seconds":
