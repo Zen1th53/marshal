@@ -536,8 +536,8 @@
     },
     {
       "path": "docs/board-and-keys.md",
-      "sha256": "11c0e8a6481a2d4bc924789a422abce2159af0ad698d29d0a08fd47c590215f8",
-      "bytes": 79173
+      "sha256": "b5fe36676a986b9543a532772b0b1e12584bfec48847b4b3e4ef1aeade09e8c1",
+      "bytes": 79184
     },
     {
       "path": "docs/bug-reports.md",
@@ -546,13 +546,13 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "9d7a9d41b19a3073e95ef091ef647c3442b482741a1e140bccab2d023d12f060",
-      "bytes": 54373
+      "sha256": "011eb8d6647fe493faa9b95d79b5ebe4e97bf0b3cb89c18010c4da360f49af43",
+      "bytes": 54668
     },
     {
       "path": "docs/console.md",
-      "sha256": "e51c5306349008b50408d3fff7baae7ad8bd3e436eaad12868afb860b846787d",
-      "bytes": 20292
+      "sha256": "9c003a3c2fa8d134ce736c1075ad366d82dacb22a448e9523b061c235910628b",
+      "bytes": 20457
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -571,13 +571,13 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "f33ca0bd3420f6f76098067e8e3424aec71a158435b59cc34d99888fa1dc8ec8",
-      "bytes": 34531
+      "sha256": "550ddf2e2dc1228795e946888d41b6ef256bc40d39dcb159068d4eb43c3d0a4a",
+      "bytes": 34629
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "b4156d80d94b2c223cf4ecbedd75acb644dc0b25ecb44f9d5a704f456c060885",
-      "bytes": 56176
+      "sha256": "a527c50ae77ff6f74f8a4af39c07c6ce29dcdfdc206376aad1eca817915d7cc4",
+      "bytes": 56279
     },
     {
       "path": "docs/index.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "40311084a6802d0e2a789c08cc46f16f84bcc5866b161d0f2f8f291dad9bd767",
-      "bytes": 39528
+      "sha256": "ad5a02e9d4c9e393dd0b3dde2890eb5ca45b27161ffd72e8e10c992aec2cb6eb",
+      "bytes": 39568
     },
     {
       "path": "docs/requirements.txt",
@@ -661,8 +661,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "e0960a88dd97fcc844893ad240df5b72aa50e371d2a04667e5e77cb26548cd5d",
-      "bytes": 34917
+      "sha256": "ee2baa4bc838e75a4b41db64041afd1852e63e9b1047e6d7bbddc2fb2082af3c",
+      "bytes": 35117
     },
     {
       "path": "docs/upgrading.md",
