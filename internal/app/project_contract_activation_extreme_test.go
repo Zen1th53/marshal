@@ -52,7 +52,7 @@ func TestMarshalAllowRechecksCoverageAtActivation(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeRepoFile(t, dir, "cmd/late/main.go", "package main\n")
-	audit := model.Event{ID: "activation-decided", ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: time.Now().UTC(), Data: map[string]any{"source_occurrence": req.SourceOccurrence}}
+	audit := model.Event{ID: "activation-decided", ProjectID: r.ProjectID(), Type: "PERMISSION_DECIDED", Timestamp: time.Now().UTC(), Data: map[string]any{"kind": req.Kind, "object": req.Object, "scope": req.Scope, "allow": true, "source": "marshal", "source_occurrence": req.SourceOccurrence}}
 	handled, err := r.commitBrokerProjectContractPermission(ctx, req, true, audit)
 	if !handled || err == nil || !strings.Contains(err.Error(), "changed since this architecture was submitted") || !strings.Contains(err.Error(), "cmd/late") {
 		t.Fatalf("an uncovering draft activated: %v %v", handled, err)

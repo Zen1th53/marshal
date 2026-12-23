@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
-	"os"
 	"github.com/Zen1th53/marshal/internal/buildversion"
+	"os"
 	"strings"
 	"time"
 
@@ -247,7 +247,7 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 		features["sandbox"], features["network"] = model.StatusUnsupported, model.StatusUnsupported
 		features["host-execution"] = model.StatusNative
 	}
-	profile = model.HarnessProfile{MarshalVersion:buildversion.Version,Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: features}
+	profile = model.HarnessProfile{MarshalVersion: buildversion.Version, Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: features}
 	if existing, getErr := r.store.GetHarnessProfile(ctx, profile.Harness); getErr == nil {
 		profile = mergeVerifiedModels(existing, profile, now)
 	}

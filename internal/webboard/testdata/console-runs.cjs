@@ -216,10 +216,18 @@ async function interactions() {
   control("Next page").click();
   control("Next page").click();
   assert.equal(requests.length, 1);
-  await reply(page + "second", {text: "-removed"});
+  const long = "-removed\n" + "+line\n".repeat(2500) + "+end";
+  await reply(page + "second", {text: long});
   assert.doesNotMatch(root.visible, /<script>|Next page/);
   assert.equal(pick.hidden, true);
-  assert.equal(reviewed.textContent, "-removed");
+  // The page starts inside a file of the page before it, and says which.
+  assert.match(root.visible, /Page 2 · two words, continued/);
+  assert.equal(reviewed.children[0].className, "cr-del");
+  assert.equal(reviewed.children.length, 2000);
+  control("Show more lines").click();
+  assert.equal(reviewed.textContent, long);
+  assert.equal(reviewed.children.at(-1).className, "cr-add");
+  assert.doesNotMatch(root.visible, /Show more lines/);
   control("Previous page").click();
   await reply(page + "old%2Bpage", {text: "private error"}, 409);
   assert.match(root.visible, /Diff changed/);

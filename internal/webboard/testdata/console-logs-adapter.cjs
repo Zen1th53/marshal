@@ -177,6 +177,12 @@ test('another run or project starts a new list and keeps the focus in it', async
   assert.ok(!t.messages().includes('event b'));
   t.send('otherProject');
   assert.equal(t.mounts, 3);
+  // Two runs can share a title.
+  const named = id => t.send({...input.frames.otherProject, currentRunId: id});
+  named('run-7');
+  assert.equal(t.mounts, 3, 'the same run once its identity is known');
+  named('run-8');
+  assert.equal(t.mounts, 4);
 });
 
 test('an empty run says so and fills when the first line arrives', async () => {

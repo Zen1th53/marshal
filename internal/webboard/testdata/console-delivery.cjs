@@ -106,6 +106,32 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   show([], ["d", "e"], true);
   assert.deepEqual(Array.from(drawn.thread.turns, t => t.id), ["a", "b", "c", "d", "e"]);
 
+  // With the beginning loaded nothing is omitted, unless a turn is at its limit.
+  frame = {act: {}, conversation: {id: "chat-3", oldest: 1, queue: []}, thread: {available: true, truncated: true, turns: [{id: "z", blocks: []}]}};
+  drawn = ui.update(frame);
+  assert.equal(drawn.thread.truncated, true);
+  answer = () => ({status: "done", turns: [{id: "y"}], more: false});
+  thread.above.querySelectorAll("button")[0].events.click();
+  await settle();
+  assert.deepEqual([drawn.thread.truncated, thread.above.textContent.includes("The conversation begins here.")], [false, true]);
+  frame.thread.turns[0].blocks = Array(16).fill({});
+  assert.equal(ui.update(frame).thread.truncated, true);
+
+  // A change of the work mode begins a new conversation; the page says where the other is.
+  const inMode = (mode, id) => ui.update({act: {}, console: {mode}, conversation: {id, queue: []}, thread: {available: true, turns: []}});
+  inMode("manual", "chat-4");
+  inMode("manual", "chat-5");
+  assert.doesNotMatch(thread.above.textContent, /kept under Conversations/);
+  inMode("auto", "chat-6");
+  assert.match(thread.above.textContent, /The earlier one is kept under Conversations\./);
+
+  // A reset that has passed is not announced as one to come.
+  const limitedUntil = until => ui.update({act: {}, conversation: {id: "chat-1", limit: {until}, queue: [{...waits, held: false}]},
+    thread: {available: true, turns: []}});
+  limitedUntil(new Date(Date.now() + 3600000).toISOString());
+  assert.match(thread.below.textContent, /goes out by itself after the reset at/);
+  limitedUntil(new Date(Date.now() - 60000).toISOString());
+  assert.match(thread.below.textContent, /was due to reset at .*goes out by itself shortly\./);
 
   // What waits for a limit says when it goes on, next to what is held and with
   // the list of messages open for an edit.
