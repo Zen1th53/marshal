@@ -8,6 +8,7 @@ import (
 	"io"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -39,13 +40,11 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 	err = claudeWork(d, task.brief, record)
 	closed := d.Close()
 	tap.end()
-	switch {
-	case record.over() && record.failed:
-		return 1, nil // as the command line ends when its result is an error
-	case record.over():
+	if err == nil || record.over() {
+		if record.failed {
+			return 1, nil // as the command line ends when its result is an error
+		}
 		return 0, nil
-	case err == nil:
-		err = errors.New("it ended the task without a result")
 	}
 	return a.failed(stderr, errors.Join(err, closed)), nil
 }
@@ -53,15 +52,18 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 // claudeWork sends the task and follows it to its end. Nobody sits at a worker:
 // what the launch does not allow is refused, as the command line does.
 //
-// The answer to the task is not the end while a helper works in the background:
-// Claude Code then goes on by itself when that is done, and ends with another
-// result. It is idle only after all of that.
+// The answer to the task is not the end while a helper or a command works in the
+// background: Claude Code then goes on by itself when that is done, and ends with
+// another result. It is idle after a helper, but also beside a command. As on the
+// command line, what never ends is stopped after backgroundWait.
 func claudeWork(d chattransport.SessionDriver, brief string, record *claudeRecord) error {
 	ctx := context.Background()
 	if err := d.Send(ctx, chattransport.Turn{ID: "task", Text: brief}, chattransport.Delivery{}); err != nil {
 		return err
 	}
 	answered := false
+	var waiting time.Time // for the background, since the last result
+	limit := backgroundWait()
 	silence := time.NewTimer(idleWait)
 	defer silence.Stop()
 	for {
@@ -69,6 +71,13 @@ func claudeWork(d chattransport.SessionDriver, brief string, record *claudeRecor
 			if !finished {
 				return errors.New("Claude Code went idle without a result")
 			}
+			return nil
+		}
+		if !answered || !record.waits() {
+			waiting = time.Time{}
+		} else if waiting.IsZero() {
+			waiting = time.Now()
+		} else if limit > 0 && time.Since(waiting) >= limit {
 			return nil
 		}
 		var o chattransport.Observation
@@ -101,6 +110,15 @@ func claudeWork(d chattransport.SessionDriver, brief string, record *claudeRecor
 			return errors.Join(errAdapterEnded, errors.New(o.Event.Text))
 		}
 	}
+}
+
+// backgroundWait is how long Claude Code's command line waits for its background
+// after a result, by the same setting. 0 is without an end.
+func backgroundWait() time.Duration {
+	if ms, err := strconv.Atoi(os.Getenv("CLAUDE_CODE_PRINT_BG_WAIT_CEILING_MS")); err == nil && ms >= 0 {
+		return time.Duration(ms) * time.Millisecond
+	}
+	return 10 * time.Minute
 }
 
 // idleWait bounds the silence after a result when Claude Code does not say that
@@ -187,19 +205,26 @@ type claudeRecord struct {
 	late             []json.RawMessage
 }
 
-// now reports whether the work has its result, and whether Claude Code said
-// that it is idle.
+// now reports whether the work has its result, and whether Claude Code is idle
+// with nothing in the background.
 func (r *claudeRecord) now() (finished, idle bool) {
 	r.state.Lock()
 	defer r.state.Unlock()
-	return r.finished, r.rests
+	return r.finished, r.rests && r.tasks == 0
+}
+
+// waits reports whether there is a result and only the background still works.
+func (r *claudeRecord) waits() bool {
+	r.state.Lock()
+	defer r.state.Unlock()
+	return r.finished && r.tasks > 0
 }
 
 // over reports whether a result is there and no work is known that follows it.
 func (r *claudeRecord) over() bool {
 	r.state.Lock()
 	defer r.state.Unlock()
-	return r.finished && (r.rests || r.tasks == 0)
+	return r.finished && r.tasks == 0
 }
 
 func (r *claudeRecord) line(line []byte) (taken bool) {
@@ -256,6 +281,9 @@ func (r *claudeRecord) print(message json.RawMessage) {
 		return
 	}
 	if about.Subtype == "background_tasks_changed" {
+		if r.tasks > 0 && len(about.Tasks) == 0 {
+			r.rests = false // Claude Code goes on with what it got
+		}
 		r.tasks = len(about.Tasks)
 	}
 	switch {

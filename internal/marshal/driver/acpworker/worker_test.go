@@ -251,24 +251,28 @@ func TestClaudeWorkerOverTheAdapter(t *testing.T) {
 	}
 }
 
-// A helper in the background is still at work when Claude Code has answered. The
-// worker stays until Claude Code has gone on by itself and is idle, and hands in
-// what came last.
-func TestClaudeWorkerWaitsForItsHelper(t *testing.T) {
+// A helper or a command in the background is still at work when Claude Code has
+// answered. The worker stays until Claude Code has gone on by itself, and hands in
+// what came last. Beside a command Claude Code says that it is idle.
+func TestClaudeWorkerWaitsForItsBackground(t *testing.T) {
 	tasks := func(list string) string {
 		return claudeSays(`{"type":"system","subtype":"background_tasks_changed","tasks":[` + list + `]}`)
 	}
-	b := newBench(t, acptest.Claude, `{"turns":[{"steps":[`+strings.Join([]string{
-		tasks(`{"task_id":"a"}`), claudeSays(`{"type":"result","result":"I wait for the helper."}`)}, ",")+`],"after":[`+strings.Join([]string{
-		`{"wait":"300ms"}`, tasks(""), claudeSays(`{"type":"assistant","message":{"content":[{"type":"text","text":"The helper is done."}]}}`),
-		`{"tool":{"name":"Bash","input":{"command":"go version"},"output":"x","ask":true}}`,
-		claudeSays(`{"type":"result","result":"FINAL REPLY"}`), claudeIdle}, ",")+`]}]}`)
-	in := b.work()
-	if last := b.lines[len(b.lines)-1]; !strings.Contains(last, "FINAL REPLY") || len(b.lines) != 6 || !slices.Contains(in.Claims, "FINAL REPLY") {
-		t.Errorf("the record: %q; handed in %q", b.lines, in.Claims)
-	}
-	if tools := b.journal("tool"); len(tools) != 1 || strings.Contains(tools[0], `"ran":true`) {
-		t.Errorf("nobody could allow it: %q", tools)
+	for name, first := range map[string][]string{"a helper": nil, "a command": {claudeIdle}} {
+		t.Run(name, func(t *testing.T) {
+			b := newBench(t, acptest.Claude, `{"turns":[{"steps":[`+strings.Join(append([]string{
+				tasks(`{"task_id":"a"}`), claudeSays(`{"type":"result","result":"I wait."}`)}, first...), ",")+`],"after":[`+strings.Join([]string{
+				`{"wait":"300ms"}`, tasks(""), `{"wait":"100ms"}`, claudeSays(`{"type":"assistant","message":{"content":[{"type":"text","text":"It is done."}]}}`),
+				`{"tool":{"name":"Bash","input":{"command":"go version"},"output":"x","ask":true}}`,
+				claudeSays(`{"type":"result","result":"FINAL REPLY"}`), claudeIdle}, ",")+`]}]}`)
+			in := b.work()
+			if last := b.lines[len(b.lines)-1]; !strings.Contains(last, "FINAL REPLY") || len(b.lines) != 6 || !slices.Contains(in.Claims, "FINAL REPLY") {
+				t.Errorf("the record: %q; handed in %q", b.lines, in.Claims)
+			}
+			if tools := b.journal("tool"); len(tools) != 1 || strings.Contains(tools[0], `"ran":true`) {
+				t.Errorf("nobody could allow it: %q", tools)
+			}
+		})
 	}
 }
 
