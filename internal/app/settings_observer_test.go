@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -898,6 +899,13 @@ func TestSettingsObserverMarshalChoice(t *testing.T) {
 	h.checked(AuthStatusSignedIn)
 	h.list("claude", providers.Catalog{Models: []providers.Model{{ID: "sonnet", Efforts: []string{"high"}}, {ID: "opus", Efforts: []string{"high"}}}})
 	settings := marshal.DefaultSettings()
+	// Several engines are installed: the owner has chosen one.
+	if err := os.MkdirAll(filepath.Join(h.polling.runtime.ProjectRoot(), ".marshal"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(h.polling.runtime.ProjectRoot(), ".marshal", "marshal-provider"), []byte("claude"), 0600); err != nil {
+		t.Fatal(err)
+	}
 	decided := func() (chosen, effort store.SettingDecision) {
 		t.Helper()
 		record := store.MarshalRecord[marshal.Settings]{Value: settings}
@@ -1000,16 +1008,16 @@ func TestSettingsObserverCountsRunningWorkers(t *testing.T) {
 }
 
 // Where the project names no Marshal, the record names the one a start would
-// take: an engine without a sign-in is passed over.
+// take: the only one that can be it, and none while the owner has to choose.
 func TestSettingsObserverNamesTheReadyMarshal(t *testing.T) {
 	s, _ := marshalFixture(t, 1)
 	h := observeHost(t, s.Store, s.ProjectID)
 	settings := marshal.DefaultSettings()
-	named := func(out string) string {
+	named := func(out ...string) string {
 		facts := map[string]providerFacts{}
 		for _, id := range providerspec.WorkerIDs() {
 			f := h.provider(t.Context(), settings, h.polling.Quotas(), id, h.trace.at)
-			if id == out {
+			if slices.Contains(out, id) {
 				f.provider.SignedIn = decide.Reading[bool]{Known: true}
 			}
 			facts[id] = f
@@ -1018,10 +1026,11 @@ func TestSettingsObserverNamesTheReadyMarshal(t *testing.T) {
 		return chat.Provider.Value
 	}
 	order := MarshalPickOrder()
-	if got := named(""); got != order[0] {
-		t.Fatalf("with nothing known: %q, want %q", got, order[0])
+	if got := named(); got != "" {
+		t.Fatalf("with nothing known: %q, want the owner's choice", got)
 	}
-	if got := named(order[0]); got != order[1] {
-		t.Fatalf("with %s signed out: %q, want %q", order[0], got, order[1])
+	last := len(order) - 1
+	if got := named(order[:last]...); got != order[last] {
+		t.Fatalf("with only %s left: %q", order[last], got)
 	}
 }

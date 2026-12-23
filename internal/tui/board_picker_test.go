@@ -41,27 +41,58 @@ func TestFirstRunNeverChoosesInSilence(t *testing.T) {
 	installPickerStubs(t, "codex", "claude")
 	reset := time.Now().Add(3 * time.Hour)
 	several := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 50, reset))
-	if several.decideMarshalPicker(t.Context()) || !several.plannerAsked() || loadDefaultProvider(several.providerRoot()) != "" {
+	if several.decideMarshalPicker(t.Context()) || !several.plannerAsked().asked || loadDefaultProvider(several.providerRoot()) != "" {
 		t.Fatal("Marshal chose between two ready engines")
 	}
 	if got, note := several.chooseMarshalProvider(t.Context()); got != "" || !strings.Contains(note, "/marshal model") || loadDefaultProvider(several.providerRoot()) != "" {
 		t.Fatalf("a chat start chose %q: %q", got, note)
 	}
 	one := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 0, reset))
-	if one.decideMarshalPicker(t.Context()) || one.plannerAsked() || loadDefaultProvider(one.providerRoot()) != "codex" {
+	if one.decideMarshalPicker(t.Context()) || one.plannerAsked().asked || loadDefaultProvider(one.providerRoot()) != "codex" {
 		t.Fatal("the only ready engine was not taken")
 	}
+	one.showPlannerSaid()
 	if !strings.Contains(one.answer, "Codex is your Marshal") || !strings.Contains(one.answer, "Claude Code is at its limit") {
 		t.Fatalf("the choice was not said: %q", one.answer)
 	}
 	// A check that makes an engine ready answers before or after its engine is taken.
 	one.recordCommandResultAt("", "/harness verify codex", "codex is ready", nil, nil)
 	after := one.answer
-	one.sayPlanner("codex", "", nil)
+	one.recordCommandResultAt("", "/harness verify codex", "codex is ready\nchecked", nil, nil)
+	one.sayPlanner("codex", nil)
+	one.showPlannerSaid()
 	for _, got := range []string{after, one.answer} {
 		if !strings.Contains(got, "codex is ready") || !strings.Contains(got, "Codex is your Marshal") {
 			t.Fatalf("one answer replaced the other: %q", got)
 		}
+	}
+	// An answer that the owner closed stays closed.
+	one.closeBoardAnswer()
+	one.sayPlanner("codex", nil)
+	one.showPlannerSaid()
+	if got := one.boardAnswerText(); got != "" {
+		t.Fatalf("a closed answer opened again: %q", got)
+	}
+}
+
+// The owner's engine cannot work at a later start: Marshal asks, and changes
+// nothing until the owner answers, also with the same engine.
+func TestLaterStartAsksInsteadOfSwitching(t *testing.T) {
+	installPickerStubs(t, "codex", "claude")
+	reset := time.Now().Add(3 * time.Hour)
+	w := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 0, reset))
+	root := w.providerRoot()
+	if err := w.savePlannerChoice(root, "claude"); err != nil {
+		t.Fatal(err)
+	}
+	if w.decideMarshalPicker(t.Context()) || project.SavedPlanner(root) != "claude" {
+		t.Fatal("Marshal switched the owner's engine by itself")
+	}
+	if q := w.plannerAsked(); !q.asked || !strings.Contains(q.why, "Claude Code is at its limit") {
+		t.Fatalf("the owner was not asked: %+v", q)
+	}
+	if err := w.savePlannerProvider(root, "claude"); err != nil || w.plannerAsked().asked {
+		t.Fatal("the question stayed after the owner kept the engine")
 	}
 }
 

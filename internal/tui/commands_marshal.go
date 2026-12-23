@@ -1263,9 +1263,9 @@ func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) 
 		if err := w.savePlannerChoice(root, pick.Provider); err != nil {
 			note += " The choice was not saved: " + err.Error()
 		} else if installed := installedPlanners(func(name string) bool { _, err := v2ProbeParts.lookPath(name); return err == nil }); len(installed) > 1 {
-			w.RecordActivity(plannerSentence(pick.Provider, "", cands()))
+			w.RecordActivity(plannerSentence(pick.Provider, cands()))
 		} else {
-			w.RecordActivity(plannerSentence(pick.Provider, "", nil))
+			w.RecordActivity(plannerSentence(pick.Provider, nil))
 		}
 	}
 	return pick.Provider, note

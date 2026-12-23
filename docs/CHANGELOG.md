@@ -95,6 +95,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 ### Fixed
 
 - The Web says that a review is running while it runs and offers no merge until it ends. A run whose tasks were all reviewed no longer reads "accepted without a separate review", and its heading says "Done and reviewed, no final check."
+- When the engine you chose cannot work at a later start, for example because it is out of limit, Marshal no longer switches to another one by itself. The terminal Console says why and asks who goes on.
 - An engine that you install and choose at once is no longer called missing for half a minute.
 - When a second terminal is refused a sign-in that is already open, only that terminal says so.
 - Leaving a terminal no longer cancels the Manual step you ordered in it, and a changed work mode shows on the terminal and the Web within seconds.

@@ -148,6 +148,7 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 		}
 		q.addTree(w, vm.Decision{Kind: waitsNotice, Revision: waitsNotice + ":" + waitingIdentity(line, tree), Title: line}, where, tree)
 	}
+	choosing := false
 	for i, line := range b.Inbox.Lines {
 		ref := ""
 		if i < len(b.Inbox.Refs) {
@@ -163,7 +164,7 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			if first < 0 && b.Decision == nil && line == b.NowLine.FromYou {
 				first = len(q.items)
 			}
-			said[line] = true
+			said[line], choosing = true, true
 			q.add(w, card, "")
 		case ref != "":
 			if key := w.inboxDecisionKey(ref); !covered[ref] && !keys[key] {
@@ -175,6 +176,12 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 				where = whereManual
 			}
 			notice(line, where)
+		}
+	}
+	if !choosing && w.plannerAsked().over != "" {
+		// The saved Marshal cannot work now; the inbox has no line for that.
+		if card, ok := w.plannerCard(in.now); ok {
+			q.add(w, card, "")
 		}
 	}
 	if from := strings.TrimSpace(b.NowLine.FromYou); from != "" && !b.NowLine.FromYouOK && b.Decision == nil && b.Paused == nil && !said[from] {

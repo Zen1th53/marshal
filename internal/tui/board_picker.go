@@ -20,8 +20,9 @@ import (
 
 // The launch check chooses the Marshal's provider by itself (protocol v2 step
 // 1): once it is ready and before the Marshal chat starts, the saved or
-// startup choice stays while it can plan, and otherwise the first provider
-// that can plan, in plannerRank, takes it. Nobody is asked. A provider can
+// startup choice stays while it can plan. With no choice yet, the only provider
+// that can plan is taken and named; between several, and before another one
+// replaces the owner's, the Console asks (planner_choice.go). A provider can
 // plan when it is installed, switched on in the project's settings, signed in
 // and not out of limit. Only when none can does the launch screen open; it is
 // then the first-run sign-in screen (firstRunLines) with nothing to choose.
@@ -508,14 +509,14 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 		return false
 	}
 	if len(readyPlanners(cands)) > 1 {
-		w.setPlannerAsked(true)
+		w.askPlanner(plannerQuestion{asked: true})
 		return true
 	}
 	if err := w.savePlannerProvider(root, p); err != nil {
 		w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
 		return false
 	}
-	w.sayPlanner(p, "", cands)
+	w.sayPlanner(p, cands)
 	return true
 }
 
@@ -565,21 +566,26 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 		w.dropLaunchPending()
 		return false
 	}
-	w.setPlannerAsked(false)
+	w.askPlanner(plannerQuestion{})
 	if p := autoPlanner(cands, preferred); p != "" {
 		switch {
 		case p == saved:
 		case p != preferred && preferred == saved && onlyUnknown(cands, saved):
 			// Not known to be signed out: the owner's choice stays, and its
 			// first use shows whether it works.
-		case p != preferred && saved == "" && len(readyPlanners(cands)) > 1:
+		case preferred != "" && p != preferred:
+			// Marshal does not replace the owner's engine by itself.
+			why := plannerWhyNot(preferred, cands)
+			w.RecordActivity(why + " Choose who is your Marshal now.")
+			w.askPlanner(plannerQuestion{asked: true, over: saved, why: why})
+		case preferred == "" && len(readyPlanners(cands)) > 1:
 			// The Console's card asks; nothing is chosen until then.
-			w.setPlannerAsked(true)
+			w.askPlanner(plannerQuestion{asked: true})
 		default:
 			if err := w.savePlannerProvider(root, p); err != nil {
 				w.RecordActivity("The Marshal's engine was not saved: " + err.Error())
 			} else if p != preferred {
-				w.sayPlanner(p, saved, cands)
+				w.sayPlanner(p, cands)
 			}
 		}
 		w.closePicker()

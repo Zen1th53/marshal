@@ -373,7 +373,8 @@ type Workspace struct {
 	// outputSeq.
 	answer              string
 	answerIsError       bool
-	plannerSaid         string // sayPlanner's sentence, until the next command answer
+	plannerToSay        string // sayPlanner's sentence, until the next paint
+	plannerSaid         string // the same once shown, until the next command answer
 	plannerSaidAt       time.Time
 	lastRefusal         *marshal.RefusalReceipt
 	commandFailure      commandFailure                       // guarded by mu
@@ -2902,6 +2903,7 @@ func (w *Workspace) controlSource() *ControlSource {
 }
 
 func (w *Workspace) renderFullView() {
+	w.showPlannerSaid()
 	w.paint()
 }
 

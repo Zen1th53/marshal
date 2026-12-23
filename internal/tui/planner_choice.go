@@ -26,47 +26,72 @@ func readyPlanners(cands []pickerCand) []string {
 	return plannerRank(ready)
 }
 
-// setPlannerAsked notes whether the choice between several ready engines is the
-// owner's now. While it is, nothing is chosen for them.
-func (w *Workspace) setPlannerAsked(asked bool) {
+// plannerQuestion is the choice of the Marshal while it is the owner's. over is
+// the saved engine that cannot work now, "" at the first choice, and why says so.
+type plannerQuestion struct {
+	asked     bool
+	over, why string
+}
+
+// askPlanner leaves the choice of the Marshal to the owner. Until it is made,
+// nothing is chosen for them and the saved engine stays saved.
+func (w *Workspace) askPlanner(q plannerQuestion) {
 	w.v2m.mu.Lock()
-	w.v2m.plannerAsksOwner = asked
+	w.v2m.question = q
 	w.v2m.mu.Unlock()
 }
 
-// plannerAsked reports whether the owner still has to choose the Marshal.
-func (w *Workspace) plannerAsked() bool {
+// plannerAsked is the open question who the Marshal is. Another saved engine
+// answers it.
+func (w *Workspace) plannerAsked() plannerQuestion {
 	w.v2m.mu.Lock()
-	asked := w.v2m.plannerAsksOwner
+	q := w.v2m.question
 	w.v2m.mu.Unlock()
-	return asked && project.SavedPlanner(w.providerRoot()) == ""
+	if q.asked && project.SavedPlanner(w.providerRoot()) != q.over {
+		return plannerQuestion{}
+	}
+	return q
 }
 
-// sayPlanner tells the owner which engine Marshal took by itself: in this
-// window at once, and in Activity.
-func (w *Workspace) sayPlanner(chosen, before string, cands []pickerCand) {
-	text := plannerSentence(chosen, before, cands)
+// sayPlanner tells the owner which engine Marshal took by itself: in Activity,
+// and in this window at its next paint.
+func (w *Workspace) sayPlanner(chosen string, cands []pickerCand) {
+	text := plannerSentence(chosen, cands)
 	w.RecordActivity(text)
 	w.mu.Lock()
-	if isWebLinkReply(w.answer) {
+	w.plannerToSay, w.plannerSaid = text, ""
+	w.mu.Unlock()
+	w.requestRepaint()
+}
+
+// showPlannerSaid puts sayPlanner's sentence on the screen. It runs where the
+// window paints, because only there it is known whether an answer is open: the
+// check that made the engine ready may just have answered, and the sentence goes
+// below that answer. An answer that was closed stays closed.
+func (w *Workspace) showPlannerSaid() {
+	w.mu.RLock()
+	text, link := w.plannerToSay, isWebLinkReply(w.answer)
+	w.mu.RUnlock()
+	if text == "" {
+		return
+	}
+	open := w.boardAnswerText() != ""
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.plannerToSay = ""
+	if link {
 		// The link is copied from this very answer; Activity has the sentence.
-		w.mu.Unlock()
 		return
 	}
 	w.outputSeq.Add(1)
 	w.plannerSaid, w.plannerSaidAt = text, time.Now()
-	// The check that made the engine ready may just have answered: the sentence
-	// goes below that answer, not in its place.
-	if w.answer != "" && !leavesByItself(w.answer) {
+	if open {
 		text = w.answer + "\n" + text
 	} else {
 		w.answerIsError = false
 	}
 	w.answer = text
 	w.state.LastOutput, w.state.LastOutputIsError = text, w.answerIsError
-	w.bindAnswerLink(text)
-	w.mu.Unlock()
-	w.requestRepaint()
 }
 
 // plannerSaidFor is how long an arriving command answer keeps the sentence of
@@ -93,16 +118,8 @@ func leavesByItself(answer string) bool {
 }
 
 // plannerSentence says who the Marshal is, why, and how to choose another one.
-// before is the engine that was the Marshal and cannot be it now, "" for none.
-func plannerSentence(chosen, before string, cands []pickerCand) string {
+func plannerSentence(chosen string, cands []pickerCand) string {
 	name := marshalDisplayName(chosen)
-	if before != "" && before != chosen {
-		why := "is not installed"
-		if i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == before }); i >= 0 {
-			why = cands[i].notReady()
-		}
-		return name + " is your Marshal now, because " + marshalDisplayName(before) + " " + why + ". /marshal model " + before + " changes it back."
-	}
 	var others, ids []string
 	for _, c := range cands {
 		if c.provider != chosen && providerspec.CanBeMarshal(c.provider) {
@@ -113,6 +130,15 @@ func plannerSentence(chosen, before string, cands []pickerCand) string {
 		return name + " is your Marshal: no other engine here can be. /marshal model <name> changes it later."
 	}
 	return name + " is your Marshal, the only engine ready now: " + strings.Join(others, ", ") + ". /marshal model " + strings.Join(ids, "|") + " changes it."
+}
+
+// plannerWhyNot says why engine cannot be the Marshal now.
+func plannerWhyNot(engine string, cands []pickerCand) string {
+	why := "is not installed"
+	if i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == engine }); i >= 0 {
+		why = cands[i].notReady()
+	}
+	return marshalDisplayName(engine) + " " + why + "."
 }
 
 // notReady is why the engine cannot be the Marshal now, after its name.

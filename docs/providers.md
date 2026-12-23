@@ -88,9 +88,9 @@ can be the Marshal. OpenCode remains available for worker tasks and hand-in revi
   is known to be ready, the Console asks too. On the Web, type
   `/marshal model <provider>`.
 - **At a later start** the one you chose stays while it can work. When it cannot,
-  for example because it is out of limit, Marshal takes another one that is ready
-  (Claude Code first, then Codex, then Antigravity) and says so. Claude Code plans on `opus` and Codex on
-  `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
+  for example because it is out of limit, and another one is ready, Marshal
+  changes nothing by itself: the terminal Console says why and asks who goes on.
+  Claude Code plans on `opus` and Codex on `gpt-6.2-sol` when the installed CLI offers them, unless you chose a model.
 - **Later**, choose **Change the Marshal** from **Ctrl+K**. Move to a row and press `Enter` a moment
   later; `Esc` keeps the current Marshal. `/marshal model <provider>` does the
   same. If a step is running, the switch waits until it ends.
