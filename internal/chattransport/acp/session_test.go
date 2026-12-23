@@ -642,7 +642,7 @@ func TestWhatIsNotAdvertisedIsRefused(t *testing.T) {
 	if err := s.Start(ctx, launch()); err != nil {
 		t.Fatal(err)
 	}
-	if got := s.Capabilities(); got != (chattransport.Capabilities{Interrupt: true, Permissions: true}) {
+	if got := s.Capabilities(); got != (chattransport.Capabilities{Interrupt: true, Permissions: true, NoWithoutWords: true}) {
 		t.Fatalf("%+v", got)
 	}
 	send(t, s, "t1")
