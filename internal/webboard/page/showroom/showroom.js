@@ -425,12 +425,25 @@
     if (body.action === "send" || body.action === "command") said(body.text || "/" + body.value);
     return soon({status: "done", text: "Sent."});
   }
+  // The conversations of the list. A name or a pin given here stays.
+  const others = [
+    {id: "synthetic-import", title: "Import tasks from a file", provider: "Claude", ago: 26},
+    {id: "synthetic-sharing", title: "Who may see a shared list?", provider: "Codex", ago: 51},
+    {id: "synthetic-first", title: "Read this project and explain it", provider: "Claude", ago: 74}
+  ], own = {title: "Due dates for tasks"};
+  const talks = () => [{...own, id: frame.conversation?.id + "-" + jump, provider: "Claude", ago: 0, back: false}, ...others]
+    .map(({ago, ...entry}) => ({...entry, updatedAt: new Date(Date.now() - ago * 3600e3).toISOString()}))
+    .sort((a, b) => !!b.pinned - !!a.pinned);
   function conversation(body) {
+    const entry = others.find(o => o.id === body.target) || own;
+    if (body.action === "rename") { entry.title = body.text; return soon({status: "done", text: "Renamed."}); }
+    if (body.action === "pin" || body.action === "unpin") { entry.pinned = body.action === "pin"; return soon({status: "done", text: "Done."}); }
+    if (body.action === "resume") { setTimeout(() => show("answer"), 120); return soon({status: "done", text: "Opened."}); }
     const waiting = (frame.conversation?.queue || []).find(m => m.id === body.message);
     if (body.action === "text") return soon({status: "done", text: "", message: waiting?.text, revision: waiting?.revision});
     if (body.action === "remove") { gone.add(body.message); send(); }
     if (body.action === "edit" && waiting) { waiting.text = body.text; send(); }
-    if (body.action === "sessions") return soon({status: "done", text: "", sessions: []});
+    if (body.action === "sessions") return soon({status: "done", text: "", sessions: talks()});
     if (body.action === "messages") return soon({status: "done", text: "", past: []});
     if (body.action === "earlier") return soon({status: "done", text: "", turns: [], more: false});
     return soon({status: "done", text: "Done."});
@@ -516,6 +529,15 @@
       button { cursor:pointer; } .row { display:flex; gap:6px; } .row > * { flex:1; }
       :focus-visible { outline:2px solid #41b8ee; outline-offset:1px; }
       p { margin:0; color:#9ba0aa; }
+      /* On a phone it waits as a tab at the edge, clear of the page's words. */
+      @media (max-width:719px) {
+        :host { top:38%; left:0; }
+        details { border-left:0; border-radius:0 8px 8px 0; }
+        details:not([open]) summary { width:13px; height:44px; padding:0; font-size:0; line-height:44px; text-align:center; opacity:.8; }
+        details:not([open]) summary::before { content:"›"; font-size:18px; }
+        summary { padding-block:12px; } select, button { min-height:44px; font-size:16px; }
+        .in { width:min(270px,78vw); }
+      }
     </style><details><summary></summary><div class="in">
       <select id="show" aria-label="Show a state"></select>
       <select id="play" aria-label="Play a sequence"></select>
@@ -581,7 +603,7 @@
       const [, to, words] = /^(.*?)(?:\s*=\s*(.*))?$/.exec(rest);
       let el;
       for (let tries = 0; tries < 60 && !(el = [...document.querySelectorAll(what === "press" ? "button,[role=button],[role=option],a" : to)]
-        .find(e => e.offsetParent !== null && (what !== "press" || e.textContent.trim() === rest || e.getAttribute("aria-label") === rest))); tries++) await pause(50);
+        .find(e => e.getClientRects().length && (what !== "press" || e.textContent.trim() === rest || e.getAttribute("aria-label") === rest))); tries++) await pause(50);
       if (!el) { console.error("The showroom found nothing for: " + order); document.title = "missing: " + order; return; }
       if (what === "type") {
         el.focus();
