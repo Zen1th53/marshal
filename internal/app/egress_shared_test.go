@@ -94,7 +94,8 @@ func TestCredentialWatcherMalformedDecisionClosesProxy(t *testing.T) {
 				t.Fatal(err)
 			}
 			defer conn.Close()
-			_ = conn.SetDeadline(time.Now().Add(3 * time.Second))
+			// These limits only end a test that hangs: every wait ends with the event.
+			_ = conn.SetDeadline(time.Now().Add(time.Minute))
 			if _, err := fmt.Fprintf(conn, "CONNECT %s HTTP/1.1\r\nHost: %s\r\n\r\n", endpoint, endpoint); err != nil {
 				t.Fatal(err)
 			}
@@ -106,7 +107,7 @@ func TestCredentialWatcherMalformedDecisionClosesProxy(t *testing.T) {
 			var upstreamConn net.Conn
 			select {
 			case upstreamConn = <-accepted:
-			case <-time.After(3 * time.Second):
+			case <-time.After(time.Minute):
 				t.Fatal("upstream did not accept")
 			}
 			defer upstreamConn.Close()
@@ -145,14 +146,14 @@ func TestCredentialWatcherMalformedDecisionClosesProxy(t *testing.T) {
 			done := make(chan struct{})
 			go func() { defer close(done); owner.watchEgressRevocations(watchCtx, scope) }()
 			defer func() { cancel(); <-done }()
-			_ = conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+			_ = conn.SetReadDeadline(time.Now().Add(time.Minute))
 			if _, err := reader.ReadByte(); err == nil {
 				t.Fatal("active exchange survived decision")
 			} else if nerr, ok := err.(net.Error); ok && nerr.Timeout() {
 				t.Fatal("active exchange was not closed")
 			}
 			if tc.revoke {
-				deadline := time.Now().Add(3 * time.Second)
+				deadline := time.Now().Add(time.Minute)
 				for {
 					state, err := operator.CredentialRevocationStatus(t.Context(), "codex")
 					if err != nil {

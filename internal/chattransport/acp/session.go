@@ -282,7 +282,7 @@ func New(o Options, d chattransport.DriverOptions) *Session {
 // requests belong to every agent, and questions to one that may ask them.
 // Continuing a session and adding to a turn have to be advertised.
 func (o Options) capabilities(resume, steer bool) chattransport.Capabilities {
-	return chattransport.Capabilities{Interrupt: true, Permissions: true, Questions: o.Questions, Resume: resume, Steer: steer}
+	return chattransport.Capabilities{Interrupt: true, Permissions: true, Questions: o.Questions, Resume: resume, Steer: steer, NoWithoutWords: true}
 }
 
 func (s *Session) Capabilities() chattransport.Capabilities {

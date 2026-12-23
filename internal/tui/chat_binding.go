@@ -31,6 +31,8 @@ type chatBindingState struct {
 
 	modePending chan struct{}
 	modeWriters int
+	// modeWrites counts every change of the work mode that began.
+	modeWrites uint64
 }
 
 // A long-lived chat earns a fresh restart budget. An immediate crash backs

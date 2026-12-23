@@ -34,6 +34,21 @@ func AcknowledgeWorkerLaunch(ctx context.Context) {
 	}
 }
 
+type workerStartKey struct{}
+
+// WithWorkerStart has started called when a task's worker is about to start:
+// its approval is given and the attempt is recorded. A turn that only goes on
+// after an approval of its own starts no worker.
+func WithWorkerStart(ctx context.Context, started func()) context.Context {
+	return context.WithValue(ctx, workerStartKey{}, started)
+}
+
+func noteWorkerStart(ctx context.Context, t TaskExecution) {
+	if started, ok := ctx.Value(workerStartKey{}).(func()); ok && t.NativeTurn == nil {
+		started()
+	}
+}
+
 // DeferredLaunchHarness prepares outside admission and delegates admission to
 // its actual backend. Other harnesses are conservatively protected through
 // Execute's return, or an explicit AcknowledgeWorkerLaunch from the backend.

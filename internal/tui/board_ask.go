@@ -306,7 +306,7 @@ func (w *Workspace) recoverOpenAsk() *askCard {
 		w.startQueuedLocalAsk(askAnswerBinding{
 			Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision,
 			Actor: card.RequestReceipt.Actor, Choice: card.RequestReceipt.ChoiceIndex,
-		}, "Marshal was started again")
+		}, w.chatBinding.markMode(), "Marshal was started again")
 	}
 	return card
 }
@@ -971,6 +971,7 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 	}
 	ledger.mu.Unlock()
 
+	mode := w.chatBinding.markMode()
 	receiver, ok := w.assignedAskReceiver(rec.Launch)
 	if retry && (!ok || receiver != rec.RequestReceipt.Receiver) {
 		cp := cloneAskRecord(rec)
@@ -1048,7 +1049,7 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 		if state == app.OwnerAnswerQueued {
 			if !retry {
 				req.Choice, req.Key = choiceIdx, ""
-				w.startQueuedLocalAsk(req, "")
+				w.startQueuedLocalAsk(req, mode, "")
 			}
 			// The receipt was accepted. The error describes the delivery
 			// attempt, so callers that require admission can distinguish it.
@@ -1068,13 +1069,14 @@ func (w *Workspace) answerLocalAsk(ctx context.Context, req askAnswerBinding, re
 // startQueuedLocalAsk sends a queued answer once the Marshal is free. The
 // receipt stays bound to the chat it was given in. Only when a change of the
 // work mode replaced that chat meanwhile, or replaced says that something else
-// did, does the answer go to the new one.
-func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, replaced string) {
+// did, does the answer go to the new one. mode is from before the first attempt:
+// the change may be over before the first look.
+func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, mode modeMark, replaced string) {
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		tick := time.NewTicker(sayPoll)
 		defer tick.Stop()
 		for {
-			if w.chatBinding.modeChanging() {
+			if w.chatBinding.modeChangedSince(mode) {
 				replaced = "the work mode changed"
 			}
 			select {

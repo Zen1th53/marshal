@@ -137,13 +137,17 @@ func TestLimitResetReadsTheRefusal(t *testing.T) {
 		{"signed out, no figures", "authentication failed: no usage limit could be read, resets in 2 hours", unreported, want{}},
 
 		{"another failure", "the model answered with an error", reported, want{}},
-	}
-	if providerLimitFallback {
-		cases = append(cases, struct {
-			name, text string
-			chat       *limitChat
-			want       want
-		}{"agy", "Individual quota reached. Resets in 100h11m27s.", unreported, in(100*time.Hour + 11*time.Minute + 27*time.Second)})
+
+		{"claude 5 hours", "5-hour limit reached ∙ resets 3pm", unreported, in(19 * time.Hour)},
+		{"claude 5 hours without a time", "5-hour limit reached", unreported, unknown},
+		{"claude week", "Opus weekly limit reached", unreported, unknown},
+		{"in words", "You've hit your limit. Try again in 2 hours", unreported, in(2 * time.Hour)},
+		{"asked too often, in like words", "Rate limit reached", unreported, want{}},
+		{"agy", "Individual quota reached. Resets in 100h11m27s.", unreported, in(100*time.Hour + 11*time.Minute + 27*time.Second)},
+		{"agy without a time", "Individual quota reached.", unreported, unknown},
+		{"opencode with the time", "You've used today's free messages. Try again after 2026-10-30 05:03.", unreported, in(9*time.Hour + 3*time.Minute)},
+		{"opencode with a zone", "You've used today's free messages. Try again after " + now.Add(3*time.Hour).UTC().Format("2006-01-02T15:04:05Z"), unreported, in(3 * time.Hour)},
+		{"opencode with a time that is over", "You've used today's free messages. Try again after 2026-10-29 05:03.", unreported, in(4 * time.Hour)},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
