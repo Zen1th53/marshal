@@ -340,8 +340,8 @@ func TestNothingSurvives(t *testing.T) {
 			}
 			say(t, s, "1", "work")
 			until(t, s, chattransport.EventTextDelta)
-			if found := k.journal(t, "child"); len(found) != 1 || len(running(k.dir)) == 0 {
-				t.Fatalf("no program below the adapter: %s", found)
+			if found := k.journal(t, "child"); len(found) != 1 || !strings.Contains(strings.Join(running(k.dir), "\n"), " child ") {
+				t.Fatalf("no program below the adapter: %s, running %q", found, running(k.dir))
 			}
 			if err := s.Close(); err != nil {
 				t.Error(err)

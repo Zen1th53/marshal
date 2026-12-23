@@ -27,9 +27,9 @@ import package `acp`; the tests inside `acp` can use it.
 
 ```sh
 CGO_ENABLED=0 go build -o acp-standin ./tools/acp-standin
-./acp-standin new /home/tester/kit           # make it where it is used: it cannot be moved
-/home/tester/kit/acp-standin serve /home/tester/kit 127.0.0.1:4873 &
-export PATH=/home/tester/kit/bin:$PATH       # npm, node, claude, codex
+./acp-standin new "$HOME/kit"                # make it where it is used: it cannot be moved
+"$HOME/kit/acp-standin" serve "$HOME/kit" 127.0.0.1:4873 &
+export PATH="$HOME/kit/bin:$PATH"           # npm, node, claude, codex
 export MARSHAL_ADAPTER_REGISTRY=http://127.0.0.1:4873/registry/v1/latest/registry.json
 ```
 

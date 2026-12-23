@@ -356,6 +356,18 @@ func TestSecondHome(t *testing.T) {
 	contains(t, "the other home", said, "second@example.com", "ChatGPT Pro", `"usedPercent":3`, "Session not found")
 }
 
+// The two adapters announce the system prompt in different forms.
+func TestGreeting(t *testing.T) {
+	for face, form := range map[string]string{acptest.Claude: `"systemPrompt":{"mode":{"override":{}}}`, acptest.Codex: `"systemPrompt":{}`} {
+		s, err := acptest.Named("plain")
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := &acptest.Runner{Face: face, Scenarios: []acptest.Scenario{s}}
+		contains(t, face, exchange(t, r, nil, `{"id":1,"method":"initialize","params":{}}`), form, `"quota":{}`)
+	}
+}
+
 // exchange writes lines to one process and returns all it wrote.
 func exchange(t *testing.T, r *acptest.Runner, env []string, lines ...string) string {
 	t.Helper()
