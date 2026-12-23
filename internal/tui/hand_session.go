@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -15,6 +16,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -59,6 +61,10 @@ type handSession struct {
 	drawnAt time.Time
 	spots   []handSpot // what a click reaches in the drawn frame
 	pick    handPick
+	calls   map[string]*handCall
+	printed []string    // calls that have ended since newOutputs
+	cut     control.Ref // the turn that ended before its answer was complete
+	earlier *control.SessionEntry
 	answers []chattransport.Answer
 	picked  []string // of the question that takes several answers
 	heard   int      // entries already offered to the memory
@@ -113,11 +119,13 @@ func (w *Workspace) openHandSession(ctx context.Context, provider string, want h
 		return "", fmt.Errorf("%w; Install %s and make %s available on PATH, then retry", err, name, provider)
 	}
 	session, op := "", control.SessionOperation(nil)
+	var earlier *control.SessionEntry
 	if want.from == "" && want.worker == "" && !want.fresh && len(want.folders)+len(want.settings) == 0 && want.model == "" {
-		id, err := w.openOwnConversation(ctx, provider)
+		id, last, err := w.openOwnConversation(ctx, provider)
 		if err != nil {
 			return "", err
 		}
+		earlier = last
 		if id != "" {
 			session, op = id, control.ResumeSession{}
 		}
@@ -146,6 +154,9 @@ func (w *Workspace) openHandSession(ctx context.Context, provider string, want h
 	if err != nil {
 		return "", err
 	}
+	s.mu.Lock()
+	s.earlier = earlier
+	s.mu.Unlock()
 	if want.model != "" {
 		s.choose(ctx, control.ChooseModel{Model: control.Ref(want.model)}, "model", want.model)
 	}
@@ -156,18 +167,24 @@ func (w *Workspace) openHandSession(ctx context.Context, provider string, want h
 }
 
 // openOwnConversation finds the owner's own conversation with this provider that
-// runs in the host.
-func (w *Workspace) openOwnConversation(ctx context.Context, provider string) (string, error) {
+// runs in the host. Without one, earlier is the newest that does not run.
+func (w *Workspace) openOwnConversation(ctx context.Context, provider string) (open string, earlier *control.SessionEntry, err error) {
 	reply, err := w.sessionOperation(ctx, "", control.ListSessions{})
 	if err != nil || reply.Sessions == nil {
-		return "", err
+		return "", nil, err
 	}
 	for _, s := range reply.Sessions.Sessions {
-		if s.Own && s.Open != nil && *s.Open && string(s.Provider) == provider {
-			return string(s.Session), nil
+		if !s.Own || string(s.Provider) != provider {
+			continue
+		}
+		if s.Open != nil && *s.Open {
+			return string(s.Session), nil, nil
+		}
+		if earlier == nil || s.UpdatedAt.After(earlier.UpdatedAt) {
+			earlier = &s
 		}
 	}
-	return "", nil
+	return "", earlier, nil
 }
 
 // lastOwnConversation is the newest conversation with this provider that is not
@@ -322,6 +339,7 @@ func (s *handSession) refresh(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	s.newOutputs()
 	facts, factsErr := s.ask(ctx, control.ReadFacts{})
 	list, listErr := s.client.SessionOperation(ctx, control.SessionCommand{ProjectID: s.w.runtime.ProjectIdentity(), Operation: control.ListPermissions{}})
 	if err == nil && errors.Is(factsErr, model.ErrUnavailable) && s.closedElsewhere(ctx) {
@@ -409,6 +427,7 @@ func (s *handSession) readJournal(ctx context.Context) error {
 			// Another run of the host, or a cut: what is shown is read again.
 			old := s.view
 			s.view, s.cursor, s.turn, s.heard = chat.View{}, control.JournalCursor{}, "", 0
+			s.calls, s.printed, s.cut = nil, nil, ""
 			s.view.SetFocused(true)
 			s.view.KeepDraft(&old)
 			s.mu.Unlock()
@@ -445,6 +464,8 @@ func (s *handSession) recordLocked(r control.JournalRecord) {
 		s.endLocked()
 		if r.State == "refused" {
 			s.noteAtLocked(chat.Error, at, s.name+" did not take this message.")
+		} else {
+			s.cutOffLocked(at, r)
 		}
 		return
 	}
@@ -459,20 +480,29 @@ func (s *handSession) recordLocked(r control.JournalRecord) {
 			v.Delta(at, string(r.Message), text)
 		}
 	case chattransport.EventToolUse:
+		if text == "" {
+			text = string(r.Detail)
+		}
 		v.ToolUse(at, string(r.Call), chattransport.OneLine(r.Tool, 100), chattransport.OneLine(text, 200))
+		s.callLocked(r.Call, r.Seq)
 	case chattransport.EventToolResult:
 		failure := ""
 		if r.Failed {
-			failure = chattransport.OneLine(text, 200)
+			failure = cmp.Or(chattransport.OneLine(text, 200), "failed")
 		}
 		v.ToolResult(string(r.Call), failure, r.Failed)
+		if r.HasOutput {
+			s.printedLocked(r.Call)
+		}
 	case chattransport.EventResult:
 		s.endLocked()
 		if r.Failed {
-			if text == "interrupted" {
+			switch {
+			case r.Turn != "" && r.Turn == s.cut: // the turn has said so already
+			case text == "interrupted":
 				s.noteAtLocked(chat.Note, at, "Stopped.")
-			} else {
-				s.noteAtLocked(chat.Error, at, text)
+			default:
+				s.noteAtLocked(chat.Error, at, cmp.Or(text, unsaidEnding(chattransport.Event{Kind: kind, IsError: true})))
 			}
 		}
 	case chattransport.EventError, chattransport.EventSession:
@@ -480,11 +510,24 @@ func (s *handSession) recordLocked(r control.JournalRecord) {
 		case r.Note != "":
 			s.noteAtLocked(chat.Note, at, string(r.Detail))
 		case kind == chattransport.EventError:
-			s.noteAtLocked(chat.Error, at, text)
+			s.noteAtLocked(chat.Error, at, cmp.Or(text, unsaidEnding(chattransport.Event{Kind: kind})))
 		}
 	case chattransport.EventExit:
 		s.endLocked()
 		s.noteAtLocked(chat.Note, at, s.name+" has ended here. Your next message starts it again with this conversation.")
+	}
+}
+
+// cutOffLocked says why an answer ends in the middle. A note that stands right
+// before it, such as one about a refused step, has said it.
+func (s *handSession) cutOffLocked(at time.Time, r control.JournalRecord) {
+	s.cut = r.Turn
+	line := vm.CutOffLine(r.CutBy)
+	if entries := s.view.Entries(); line == "" && len(entries) > 0 && entries[len(entries)-1].Role != chat.Note {
+		line = "This answer ended before it was complete."
+	}
+	if line != "" {
+		s.noteAtLocked(chat.Note, at, line)
 	}
 }
 
@@ -670,16 +713,13 @@ func (s *handSession) order(ctx context.Context, line string) {
 		s.do(control.RunProviderCommand{Command: control.Ref(name), Arguments: rest}, nil)
 		return
 	}
-	s.w.mu.RLock()
-	marshals := slices.Contains(s.w.commandNames, strings.ToLower(word))
-	s.w.mu.RUnlock()
-	if marshals {
+	if s.w.marshalOwns(word) {
 		s.w.hideHandSession()
 		s.w.runCommand(ctx, line)
 		return
 	}
 	s.w.mu.RLock()
-	names := slices.Concat([]string{"/model", "/effort", "/level", "/mode", "/help", "/end"}, s.w.commandNames)
+	names := slices.Concat([]string{"/model", "/effort", "/level", "/mode", "/help", "/end"}, s.w.commandNames, marshalAliases)
 	s.w.mu.RUnlock()
 	for _, c := range facts.Commands {
 		names = append(names, "/"+string(c.Name))
@@ -991,6 +1031,10 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 		above = append(above, st.Dim(" "+Truncate(doing, max(1, cols-1))))
 	}
 	spots = slices.DeleteFunc(spots, func(p handSpot) bool { return p.row >= len(card) })
+	if line := s.earlierLocked(); line != "" && rows-len(out)-len(above) > 5 {
+		spots = append(spots, handSpot{row: len(above), action: handGoOn, id: s.earlier.Session})
+		above = append(above, st.Accent(" "+Truncate(redactChatText(cleanBoard(line), secrets), max(1, cols-1))))
+	}
 	if len(card) == 0 {
 		shown := func(text string) string { return redactChatText(cleanBoard(text), secrets) }
 		menu, choices := s.pickLinesLocked(cols, rows-len(out)-len(above)-4, st, shown)
@@ -1012,6 +1056,11 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 		}
 		if n > 1 {
 			s.spots = append(s.spots, s.headerSpotsLocked(len(out), body[0])...)
+			for row, id := range s.view.Calls() {
+				if c := s.calls[id]; c != nil && c.some {
+					s.spots = append(s.spots, handSpot{row: len(out) + row, action: handOutput, id: control.Ref(id)})
+				}
+			}
 		}
 		out = append(append(append(out, body[:n-1]...), above...), body[n-1])
 	}

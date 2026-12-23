@@ -29,6 +29,7 @@ type ownCodex struct {
 	mu       sync.Mutex
 	launches [][]string
 	refuses  error
+	models   []chattransport.ModelOption // the first one is its own
 }
 
 type ownCodexDriver struct {
@@ -69,6 +70,9 @@ func newOwnCodex(t *testing.T, b *codexBench) *ownCodex {
 	offers := chattransport.Facts{Mode: chattransport.ModeFacts{Current: "default", List: []chattransport.ModeOption{{ID: "default"}, {ID: "plan"}}}}
 	t.Cleanup(SetHostDriverForTest(func(string) chattransport.DriverFactory {
 		return func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+			if offers.Model.List = own.models; len(own.models) > 0 {
+				offers.Model.Current = own.models[0].ID
+			}
 			return ownCodexDriver{&hostedFake{hostChatDriver: &hostChatDriver{Driver: b.direct.Driver(o), script: b.direct, sent: map[string][]chattransport.Attachment{}}, offers: offers}, own}, nil
 		}
 	}))

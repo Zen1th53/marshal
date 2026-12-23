@@ -25,6 +25,8 @@ const (
 	handSend   handAction = "send"   // the marked answers
 	handList   handAction = "list"   // opens the list of the choice what
 	handChoice handAction = "choice" // sets what to id
+	handOutput handAction = "output" // shows more or less of what the call id printed
+	handGoOn   handAction = "go on"  // with the earlier conversation id
 )
 
 // handSpot is a place of the drawn frame: a row and the columns from from up to
@@ -97,6 +99,10 @@ func (s *handSession) click(event KeyEvent) bool {
 		}
 	case handChoice:
 		s.chooseLocked(spot.what, spot.id)
+	case handOutput:
+		s.clickOutputLocked(string(spot.id))
+	case handGoOn:
+		s.goOnLocked(spot.id)
 	default:
 		s.clickCardLocked(event, spot)
 	}

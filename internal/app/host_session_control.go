@@ -360,14 +360,17 @@ type hostedDriver struct {
 	chattransport.SessionDriver
 	hostedOptions
 
-	out    chan chattransport.Observation
-	drain  chan chan struct{}
-	closed chan struct{} // no more events
+	out   chan chattransport.Observation
+	drain chan chan struct{}
+	// correct takes a model that is not the one the record names.
+	correct chan chattransport.Observation
+	closed  chan struct{} // no more events
 
 	choosing sync.Mutex // one choice at a time
 
 	mu     sync.Mutex
 	next   uint64 // the number of the process that starts next
+	named  uint64 // the process whose first model was recorded
 	view   chattransport.FactsView
 	exited uint64
 	news   chan struct{} // closed when something below it changed
@@ -394,7 +397,7 @@ type hostedDriver struct {
 
 func newHostedDriver(inner chattransport.SessionDriver, generation uint64, o hostedOptions) *hostedDriver {
 	d := &hostedDriver{SessionDriver: inner, hostedOptions: o, next: max(generation, 1),
-		out: make(chan chattransport.Observation, 64), drain: make(chan chan struct{}), closed: make(chan struct{}),
+		out: make(chan chattransport.Observation, 64), drain: make(chan chan struct{}), correct: make(chan chattransport.Observation), closed: make(chan struct{}),
 		news: make(chan struct{}), wanted: map[chattransport.Option]string{}, only: map[string]chattransport.TurnID{}}
 	for _, c := range o.saved {
 		d.wanted[c.Option] = c.Value
@@ -422,6 +425,8 @@ func (d *hostedDriver) pump() {
 				return
 			}
 			d.pass(o)
+		case o := <-d.correct:
+			d.out <- o
 		case done := <-d.drain:
 			for more := true; more; {
 				select {
@@ -480,6 +485,7 @@ func (d *hostedDriver) pass(o chattransport.Observation) {
 			return
 		}
 	}
+	o = d.nameChosenModel(o)
 	d.mu.Lock()
 	if d.view.Apply(o) {
 		d.changedLocked()
@@ -656,6 +662,9 @@ func (d *hostedDriver) settle(ctx context.Context) error {
 			d.mu.Unlock()
 		}
 		d.noteChoice(option, value, currentChoice(facts, option))
+		if option == chattransport.OptionModel {
+			d.correctModel(ctx, generation, value, facts.Model.Current)
+		}
 		if now := currentChoice(facts, option); option == chattransport.OptionMode && needsMode && (now == "" || d.rules.forbids(now) != "") {
 			d.mu.Lock()
 			d.unfit = true
