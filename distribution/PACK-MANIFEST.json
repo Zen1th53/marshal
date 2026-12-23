@@ -18651,8 +18651,8 @@
     },
     {
       "path": "internal/tui/board_manual_commands.go",
-      "sha256": "d9de892921c5853f1e42944c87b0ff476763ee3d7c10b5627ab3c2f647702441",
-      "bytes": 6318
+      "sha256": "af225e637fb56163f5e24c7b90a4e0374f60b98e72bfda0dfd514144bc64aa3d",
+      "bytes": 6450
     },
     {
       "path": "internal/tui/board_marshal_picker.go",
@@ -18791,8 +18791,13 @@
     },
     {
       "path": "internal/tui/board_retry.go",
-      "sha256": "17a6ca8366e7ccb796d8e08cd768346c657bcb3554c75d9cd3ae27c03409cbfc",
-      "bytes": 5221
+      "sha256": "eff165fc828c9ccb7357f0d0f7d6305800e5e09e81dfcbfeaf6411a8be44a963",
+      "bytes": 5211
+    },
+    {
+      "path": "internal/tui/board_retry_saved_test.go",
+      "sha256": "5cc836b10b4a8b9089e0d9fd5c3879a8068bed94a2e2513cdce81b3c456bde47",
+      "bytes": 1110
     },
     {
       "path": "internal/tui/board_retry_test.go",
