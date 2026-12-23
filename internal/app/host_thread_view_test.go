@@ -46,7 +46,7 @@ func viewRecords(t testing.TB, j *hostlog.Store) []vm.ThreadRecord {
 			t.Fatal(err)
 		}
 		for _, r := range p.Records {
-			out = append(out, vm.ThreadRecord{SessionID: r.Session, Seq: r.Seq, Turn: r.Turn, State: vm.ThreadState(r.State), Event: r.Event})
+			out = append(out, vm.ThreadRecord{SessionID: r.Session, Seq: r.Seq, Turn: r.Turn, State: vm.ThreadState(r.State), FromMarshal: r.State != "" && !r.Turn.Owner, Event: r.Event})
 		}
 		if c = p.Next; c.Seq >= p.Head {
 			return out
