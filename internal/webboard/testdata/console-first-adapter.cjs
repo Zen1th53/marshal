@@ -125,16 +125,17 @@ async function run() {
   // Each missing engine has its reason and Marshal's own install text. The
   // host offers no check, so there is no such button.
   const known = {Claude: 'https://code.claude.com/docs/en/setup', Codex: 'npm i -g @openai/codex'};
-  assert.deepEqual(slot.all('code').map(x => x.textContent), Object.values(known));
-  assert.deepEqual(slot.all('button').map(x => x.textContent), ['Copy', 'Copy']);
-  const [first, second] = slot.all('button');
+  // An address is opened by one press; only a command is there to copy.
+  assert.deepEqual(slot.all('code').map(x => x.textContent), [known.Codex]);
+  assert.deepEqual(slot.all('a').map(x => [x.textContent, x.href, x.target, x.rel]),
+    [['How to install Claude', known.Claude, '_blank', 'noopener noreferrer']]);
+  assert.doesNotMatch(slot.textContent, /never installs|PATH/);
+  assert.deepEqual(slot.all('button').map(x => x.textContent), ['Copy']);
+  const [second] = slot.all('button');
   await second.onclick();
   assert.deepEqual(writes.splice(0), [known.Codex]);
-  assert.deepEqual([first.textContent, second.textContent], ['Copy', 'Copied']);
-  await first.onclick();
-  assert.deepEqual(writes.splice(0), [known.Claude]);
-  assert.deepEqual([first.textContent, second.textContent], ['Copied', 'Copied']);
-  assert.equal(timers.size, 2);
+  assert.equal(second.textContent, 'Copied');
+  assert.equal(timers.size, 1);
   assert.equal(document.activeElement, composer, 'the card took the focus');
 
   // The owner installed Claude: the next frame replaces the rows in place.
@@ -180,7 +181,7 @@ async function run() {
   const command = config.verified.guidance.copyCommand;
   assert.deepEqual(slot.all('code').map(x => x.textContent), [command]);
   assert.equal(slot.all('p')[0].textContent,
-    'Marshal never installs anything itself. ' + config.verified.guidance.reason);
+    config.verified.guidance.reason.replace(/^.*\bPATH\b.*$/, 'Codex is not installed on this computer.'));
   assert.doesNotMatch(slot.textContent, /sudo/);
   let [copy] = slot.all('button');
   copy.focus();
