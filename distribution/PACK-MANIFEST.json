@@ -8516,8 +8516,8 @@
     },
     {
       "path": "internal/architecturereview/review.html",
-      "sha256": "3d8068285f4829b13cbd6b67278196a34551fa0618d83850a8941b8bda59e4e1",
-      "bytes": 166103
+      "sha256": "bb0e23540f84880d27e26c1e075aee8a72ea37f71a71e2e48f6aaf5a6e1a625a",
+      "bytes": 166274
     },
     {
       "path": "internal/architecturereview/review_browser_test.go",
@@ -8556,8 +8556,8 @@
     },
     {
       "path": "internal/architecturereview/testdata/panels.cjs",
-      "sha256": "75c08b30599d7fd390863873456834e95f0f95251fdedc192f3c3f1dc47acfd0",
-      "bytes": 4108
+      "sha256": "f9db2dc7b3687bc4bfebf95a2a3ccebb0af294a55a9e2afd02063154abf5ad8f",
+      "bytes": 4768
     },
     {
       "path": "internal/architecturereview/viewer_test.go",
@@ -26721,8 +26721,8 @@
     },
     {
       "path": "internal/webboard/page/app.css",
-      "sha256": "6ad5a69447006b03d83ac7d68141e7cd2ed54303ba96a571d17698098498b0c5",
-      "bytes": 31794
+      "sha256": "172312c7467314c201b4bcd9ef5a865f90694b42246f4dd0b6a47e76c4d97f57",
+      "bytes": 31822
     },
     {
       "path": "internal/webboard/page/app.js",
@@ -28041,8 +28041,8 @@
     },
     {
       "path": "internal/webboard/testdata/browser.cjs",
-      "sha256": "ce580b39804bcb4f2bb9f1869a83dd77742d19a07c2c47f02276ec769cf81af4",
-      "bytes": 34059
+      "sha256": "c20402da448a10aa10a02f9c90b3b24dd07934e4e08c795c3e5b577e4390ea49",
+      "bytes": 34534
     },
     {
       "path": "internal/webboard/testdata/commands.cjs",
