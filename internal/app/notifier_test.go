@@ -180,7 +180,7 @@ func TestDesktopNoticeStartsTheProgram(t *testing.T) {
 	dir := t.TempDir()
 	tool, capture := filepath.Join(dir, "notify-send"), filepath.Join(dir, "args")
 	t.Setenv("NOTICE_CAPTURE", capture)
-	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$NOTICE_CAPTURE\"\n[ \"$4\" != fail ]\n"
+	script := "#!/bin/sh\nprintf '%s\\n' \"$@\" > \"$NOTICE_CAPTURE\"\n[ \"$5\" != fail ]\n"
 	if err := os.WriteFile(tool, []byte(script), 0o700); err != nil {
 		t.Fatal(err)
 	}
