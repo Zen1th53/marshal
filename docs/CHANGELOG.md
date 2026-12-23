@@ -127,7 +127,7 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - `marshal architecture serve` respects `MARSHAL_WEB_OPEN=0`.
 - The Web status line redraws only what changed, and its gauges move to a new value.
 - The Web Board's movement is calmer and follows the system's Reduce motion setting.
-- If Marshal crashes, its workers and the tools they started stop too. A worker that had already finished is named after the next start with its last reply, marked as not checked, and a resumed Auto run uses its saved result.
+- If Marshal crashes, its workers and the tools they started stop too. A worker that had already finished is named after the next start, with its last reply if Marshal had read it before the crash, marked as not checked, and a resumed Auto run uses its saved result.
 - On a Mac, **Stop worker** on the Web works, and a tool that a worker left running stops with it. On Linux, programs that the chat's agent started in the background end with the agent.
 - A decision reaches the Marshal once. After a restart, open decisions are asked again and answers from the old chat no longer count.
 - An OpenCode worker starts only when it really uses the chosen model; otherwise the task stops and says so. Its hand-in lists refused permission requests, and Marshal waits for its sub-agents.
