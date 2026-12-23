@@ -153,3 +153,25 @@ func TestConsoleCardClickAnswers(t *testing.T) {
 		t.Fatalf("still waits: %+v, draft %q", w.boardInbox(), w.composer.Text())
 	}
 }
+
+// The status line, the sign on the card and the page name the same number.
+func TestConsoleCardCountsAgree(t *testing.T) {
+	w := consoleStatusWorkspace(t)
+	w.v2m.running = true
+	s := w.v2CardState()
+	s.mu.Lock()
+	s.state.finished = &finishedCard{runID: "done", title: "The note is done", summary: "1 task delivered to main."}
+	s.mu.Unlock()
+	c := mountTestAttention(w)
+	last := func() string { return StripANSI(w.paintHome(boardVisual{theme: w.theme}, 120, 24)[23]) }
+	if line := last(); c.attention.dock.Pager() != "" || !strings.Contains(line, " 1 waits ") {
+		t.Fatalf("one card, %q", line)
+	}
+	w.permissions.inbox = []permission.Request{{Kind: "marshal-tool", Object: "Write note", Who: "Marshal"}}
+	if line := last(); !strings.HasPrefix(c.attention.dock.Pager(), "2 wait for you") || !strings.Contains(line, " 2 waits ") {
+		t.Fatalf("%q, %q", c.attention.dock.Pager(), line)
+	}
+	if a := webboard.FromBoard(w.webBoardFrame()).Console.Attention; a == nil || a.Remaining == nil || *a.Remaining != 1 {
+		t.Fatalf("page %+v", a)
+	}
+}

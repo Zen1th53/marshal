@@ -302,16 +302,6 @@ func (a *Attention) Passive() bool {
 	return len(a.items) == 1 && a.current().Card.Kind == "notice" && a.current().Where == "" && a.feedback == ""
 }
 
-// Count is the number of waiting items of a kind that match accepts.
-func (a *Attention) Count(match func(kind string) bool) (n int) {
-	for _, it := range a.items {
-		if match(it.Card.Kind) {
-			n++
-		}
-	}
-	return n
-}
-
 // Holds reports whether an item of a kind that match accepts waits, shown or not.
 func (a *Attention) Holds(match func(kind string) bool) bool {
 	return slices.ContainsFunc(a.items, func(it AttentionItem) bool { return match(it.Card.Kind) })
