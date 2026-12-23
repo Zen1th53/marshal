@@ -32,7 +32,7 @@ type boardVisual struct {
 	runtimeOwns bool
 	// autoAsked: the owner chose Auto while it is locked, on the first-run screen.
 	autoAsked bool
-	board       model.Board
+	board     model.Board
 	// readinessWaits is the readiness blocker the Inbox queues first; the
 	// header counts it as the Inbox does.
 	readinessWaits bool
