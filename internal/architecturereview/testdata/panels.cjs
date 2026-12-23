@@ -80,3 +80,14 @@ test("the page around the frame drives the drawing and never Accept", () => {
   asks({do: "bar", value: false});
   assert.ok(!body.has("hosted"));
 });
+
+test("an accepted draft marks nothing as new or changed; a draft and an earlier revision do", () => {
+  const line = page.split("\n").find(l => l.startsWith("function changeOf("));
+  const at = (approved, history, change) => new Function("state", "selectedHistory", line + "\nreturn changeOf({change:'" + change + "'});")({approved}, history);
+  for (const change of ["new", "changed"]) {
+    assert.equal(at(false, null, change), change);
+    assert.equal(at(true, null, change), "existing");
+    assert.equal(at(true, 2, change), change);
+  }
+  assert.equal(at(true, null, "removed"), "removed", "a part that went away is not shown as one that stays");
+});

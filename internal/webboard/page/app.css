@@ -295,7 +295,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 /* A card's buttons stand right above the box: the word goes to the top then. */
 #console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { position:fixed; top:14px; bottom:auto; }
 #console-shell:has(#console-attention .ca-card) #console-feedback:not(:has(.command-confirm,#run-confirm:not([hidden],:empty),#command-failure:not([hidden]))) { translate:none; transition:none; }
-@media (min-width:720px) { #console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
+@media (min-width:720px) { #console-shell:has(#console-attention .ca-card) #console-feedback .feedback:is(.ok,.wait) { left:auto; right:calc(var(--tools-at,0px) + 20px); translate:none; } }
 /* While the page begins the word stands beside the question, not on it. */
 @media (min-width:720px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
 @media (max-width:719px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { bottom:56px; } }

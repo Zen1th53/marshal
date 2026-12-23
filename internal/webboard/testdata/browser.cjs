@@ -254,16 +254,20 @@ test('the address names the section a button opened, a reload keeps it and #cons
   await at('#console/settings');
 });
 
-test('the words about the mode stand beside the message box', async () => {
-  await size(1440, 900);
-  await open('#console');
-  await ready();
-  const mode = await run(box, '#console-status .cs-item[data-id="mode"]');
-  await command('Input.dispatchMouseEvent', {type: 'mouseMoved', x: mode.left + 20, y: (mode.top + mode.bottom) / 2});
-  await until('the words', () => document.querySelector('.cs-info')?.checkVisibility());
-  const words = await run(box, '.cs-info'), row = await run(box, '#console-composer .cc-row');
-  assert.ok(words.right <= row.left, JSON.stringify([words, row]));
-  await command('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 700, y: 300});
+test('the words about the mode stand beside the message box, and the ring in line with its row', async () => {
+  for (const width of [1440, 1280]) {
+    await size(width, 900);
+    await open('#console');
+    await ready();
+    const mode = await run(box, '#console-status .cs-item[data-id="mode"]');
+    await command('Input.dispatchMouseEvent', {type: 'mouseMoved', x: mode.left + 20, y: (mode.top + mode.bottom) / 2});
+    await until('the words', () => document.querySelector('.cs-info')?.checkVisibility());
+    const words = await run(box, '.cs-info'), row = await run(box, '#console-composer .cc-row');
+    assert.ok(words.right <= row.left, JSON.stringify([width, words, row]));
+    await command('Input.dispatchMouseEvent', {type: 'mouseMoved', x: 700, y: 300});
+    const middles = await run(() => ['.cc-context', '.cp-pick-model', '.cc-functions'].map(s => document.querySelector('#console-composer ' + s)).filter(e => e?.checkVisibility()).map(e => { const b = e.getBoundingClientRect(); return b.y + b.height / 2; }));
+    assert.ok(middles.length > 1 && Math.max(...middles) - Math.min(...middles) <= 1, JSON.stringify(middles));
+  }
 });
 
 test('the message box and its edge stand out in both themes', async () => {
