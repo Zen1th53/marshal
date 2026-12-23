@@ -87,7 +87,7 @@ function browser() {
     // take returns what started since the last call.
     take() { return log.splice(0); },
     context: vm.createContext({document, setTimeout() {}, clearTimeout() {}, setInterval() {}, clearInterval() {}, Date,
-      matchMedia(q) { assert.equal(q, "(prefers-reduced-motion: reduce)"); return {matches: calm}; },
+      matchMedia(q) { assert.equal(q, "(prefers-reduced-motion: reduce)"); return {get matches() { return calm; }}; },
       MutationObserver: class {
         constructor(cb) { this.cb = cb; this.targets = []; observers.push(this); }
         observe(el, options) { this.targets.push(el); this.options = options; }
@@ -477,6 +477,41 @@ test("connection pill: it pulses only while the page tries again", () => {
   assert.equal(cls("down", 5, "t", false), "live tone-bad", "a Board this page cannot read is not a retry");
 });
 
+test("sections: a place arrives from its side of the rail, and the mark travels only to another place", () => {
+  const b = browser();
+  b.context.localStorage = {getItem: () => null, setItem() {}};
+  b.context.ResizeObserver = class { observe() {} disconnect() {} };
+  b.document.addEventListener = b.document.removeEventListener = () => {};
+  // Rows stand one under the other, 40 high.
+  let row = 0;
+  const make = b.document.createElement;
+  b.document.createElement = tag => {
+    const el = make(tag);
+    if (tag === "button") Object.assign(el, {offsetHeight: 40, offsetWidth: 200, offsetLeft: 8, offsetTop: 40 * row++});
+    return el;
+  };
+  b.document.createElementNS = (_, tag) => make(tag);
+  b.load("console-nav.js", "mountConsoleNav", "arrive");
+  const shell = new b.Element("div"), root = new b.Element("nav"), pane = new b.Element("div"), away = new b.Element("div");
+  shell.append(root);
+  root.parentElement = shell;
+  away.hidden = true;
+  b.context.arrive([pane, away], "chat", "tasks");
+  b.context.arrive([pane], "tasks", "chat");
+  assert.deepEqual(b.take().map(run => [run.el === pane, run.frames[0].transform]), [[true, "translateY(14px)"], [true, "translateY(-14px)"]]);
+  const nav = b.context.mountConsoleNav(root, {open() {}, sheet: () => false, narrow: () => false});
+  nav.update(null, {current: "chat"});
+  assert.deepEqual(b.take(), [], "the first place is only shown");
+  nav.update(null, {current: "tasks"});
+  assert.deepEqual(b.take().map(run => run.duration), [320, 420]);
+  nav.update(null, {current: "tasks"});
+  assert.deepEqual(b.take(), []);
+  b.calm(true);
+  nav.update(null, {current: "chat"});
+  b.context.arrive([pane], "tasks", "chat");
+  assert.deepEqual(b.take(), []);
+});
+
 test("endless motion needs a page in view and the system's consent", () => {
   assert.match(page, /if \(document\.hidden\) document\.documentElement\.dataset\.away = "";/);
   assert.match(page, /addEventListener\("visibilitychange", markAway\)/);
@@ -493,7 +528,7 @@ test("endless motion needs a page in view and the system's consent", () => {
 
 test("every page file asks before it starts motion, and moves only what is cheap", () => {
   const files = fs.readdirSync("page").filter(name => name.endsWith(".js"));
-  const known = {"app.js": 5, "console-composer.js": 1, "console-logs.js": 1, "console-runs.js": 4, "console-settings.js": 1, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 3};
+  const known = {"app.js": 5, "console-composer.js": 1, "console-logs.js": 1, "console-nav.js": 3, "console-runs.js": 4, "console-settings.js": 1, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 3};
   for (const name of files) {
     const source = read(name);
     const starts = [...source.matchAll(/\.animate(?:\?\.)?\(/g)];
