@@ -3106,8 +3106,8 @@
     },
     {
       "path": "internal/app/host_acp_claude.go",
-      "sha256": "c33f869385ef96b9c6b496225c64f8abf064aa5015c3886901b9e24d014351dd",
-      "bytes": 10142
+      "sha256": "f72c651eed64d65e8fc376d1ec18e29b62841b04165c55f4f0dcbb0ba9192261",
+      "bytes": 10185
     },
     {
       "path": "internal/app/host_acp_claude_test.go",
@@ -3116,8 +3116,8 @@
     },
     {
       "path": "internal/app/host_acp_codex.go",
-      "sha256": "a5b43c250e509628d2969ced1878a787f19b254690bad8b74ed78fb43a3d00db",
-      "bytes": 16784
+      "sha256": "07eadf51d06bb1cfdfa60cd08a7debd8e2e323e46bd62fc3dda290a396526310",
+      "bytes": 16783
     },
     {
       "path": "internal/app/host_acp_codex_test.go",
@@ -12926,13 +12926,13 @@
     },
     {
       "path": "internal/marshal/driver/acpworker/claude.go",
-      "sha256": "84c84e00bd6ff1ed9333e6133b39f92eb879595f189a0976de3ca843295f8504",
-      "bytes": 5637
+      "sha256": "41dd7422ee5377f7571cd32b4193a419699613067186d3a7d47580c745650bcc",
+      "bytes": 5617
     },
     {
       "path": "internal/marshal/driver/acpworker/codex.go",
-      "sha256": "f5ae82bc0c7a9ca094f950bb4ba80d1688994ba65faeb947462dfc72f9dc3dc2",
-      "bytes": 11954
+      "sha256": "6874c31cfd2d7bd9f9536b9284ac80b5189aec78356034f0b2cafb712816c950",
+      "bytes": 12383
     },
     {
       "path": "internal/marshal/driver/acpworker/worker.go",
@@ -22381,8 +22381,8 @@
     },
     {
       "path": "internal/tui/marshal_claude_real_test.go",
-      "sha256": "efbf65455af14ec49f7693551c998ce2b5d46c8f257016f4a5ca92208401f83c",
-      "bytes": 7188
+      "sha256": "a6c97acc8097de8ce3d53ea44bb71b7cc0929489bb61ea8a0d9f06e75be1b71b",
+      "bytes": 7161
     },
     {
       "path": "internal/tui/marshal_close.go",
@@ -22401,8 +22401,8 @@
     },
     {
       "path": "internal/tui/marshal_codex_real_test.go",
-      "sha256": "d4e8bfe5923b328fda0fdbbd55fdd45ac00ddc13322f8c027f668c67639c2009",
-      "bytes": 7217
+      "sha256": "d683f2d30cf9da1682eb029c80355e11a32b34e5f0f63641a2e78df4a4ed9f31",
+      "bytes": 8522
     },
     {
       "path": "internal/tui/marshal_confine.go",
