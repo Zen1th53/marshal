@@ -11,6 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // What waits for the owner without being a decision card: a pause, the next
@@ -88,13 +89,21 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 				card.Revision += ":" + w.manualTurnIdentity(in, turn)
 				card.Lines = append(card.Lines, vm.CardLine{Text: turn.ask()})
 				card.Choices = []vm.Choice{{ID: manualTurnChoice, Key: "y", Label: turn.label()}}
+			} else if b.Paused.Kind == pauseRework {
+				for _, k := range b.Paused.Actions {
+					card.Choices = append(card.Choices, vm.Choice{ID: "pause.rework", Key: k.Key, Label: k.Label})
+				}
 			} else if label := pausePrimaryLabel(b.Paused.Actions); label != "" {
 				card.Choices = []vm.Choice{{ID: pauseContinueChoice, Key: "y", Label: label}}
 			}
 			if b.Decision == nil {
 				first = len(q.items)
 			}
-			q.add(w, card, wherePause)
+			where := wherePause
+			if b.Paused.Kind == pauseRework {
+				where = ""
+			}
+			q.add(w, card, where)
 			// The inbox repeats the pause in one line when nothing else waits.
 			said[in.pauseAsk()] = true
 		}
@@ -230,7 +239,7 @@ func deferredCard(d v2Decision) v2Decision {
 func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionID, d v2Decision, choice vm.Choice) (console.AttentionResult, bool) {
 	w := a.w
 	switch choice.ID {
-	case manualTurnChoice, pauseContinueChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm", console.PlannerChoice:
+	case "pause.rework", manualTurnChoice, pauseContinueChoice, "change.apply", "change.keep", "change.release", "card.choose", "requirements.confirm", console.PlannerChoice:
 		if w.commandBusy.Load() {
 			return console.AttentionResult{Feedback: "A command is still running on the Board; try again when it finishes."}, true
 		}
@@ -239,6 +248,26 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionI
 	case manualTurnChoice:
 		turn := q.turn
 		w.runManualTurn(w.workers.context(), &turn)
+	case "pause.rework":
+		if choice.Key == "d" {
+			if a.fullReason == id {
+				a.fullReason = console.AttentionID{}
+			} else {
+				a.fullReason = id
+			}
+		} else if choice.Key == "t" && w.homeConsoleStatus() != nil {
+			if c := w.homeConsoleStatus(); c.keys {
+				w.consoleType(c)
+			}
+		} else if choice.Key == "k" {
+			text, err := w.dropPausedTask(w.workers.context(), q.pause)
+			if err != nil {
+				return console.AttentionResult{Feedback: err.Error()}, true
+			}
+			w.setOutput(text, false)
+		} else {
+			w.runPauseAction(webboard.PauseOp(choice.Key), q.pause)
+		}
 	case pauseContinueChoice:
 		w.runPauseAction("pause/continue", q.pause)
 	case console.PlannerChoice:

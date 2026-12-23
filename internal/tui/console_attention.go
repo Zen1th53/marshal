@@ -27,8 +27,9 @@ type consoleAttention struct {
 	early    time.Time // the last Enter that came too soon
 	number   *typedNumber
 	// drawn is the card of the last paint and drawnAt when it first came there.
-	drawn   console.AttentionID
-	drawnAt time.Time
+	drawn      console.AttentionID
+	drawnAt    time.Time
+	fullReason console.AttentionID
 	// warning is the machine warning of the last paint. It is not a card: it
 	// has nothing to press and hides nothing.
 	warning []string
@@ -213,6 +214,8 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionChange
 	case "architecture.open":
 		return d.kind == decisionArchitecture
+	case "pause.rework":
+		return d.kind == waitsPause
 	case manualTurnChoice, pauseContinueChoice:
 		return d.kind == waitsManual || d.kind == waitsPause
 	}
@@ -355,6 +358,9 @@ func (a *consoleAttention) sync(keys bool, event KeyEvent, boards ...vm.Board) {
 	a.settleLate()
 	q := w.attentionQueue(boards...)
 	for i, it := range q.items {
+		if it.Card.Kind == waitsPause && it.ID() == a.fullReason && q.pause.card.Kind == pauseRework {
+			q.items[i].Card.Summary = w.redactedLabel(q.pause.detail)
+		}
 		if it.Tree != "" && it.Tree == a.evidence.tree && it.Card.Revision == a.evidence.revision {
 			q.items[i].Files = a.evidence.files
 		}

@@ -378,8 +378,13 @@ func consoleOpening(text string) bool {
 // one empty line between them, and the free rows under it. The last three lines
 // stay the rule, the prompt and the status.
 func afterConversation(lines, card []string) []string {
+	lines, _ = insertConversationCard(lines, card)
+	return lines
+}
+
+func insertConversationCard(lines, card []string) ([]string, int) {
 	if len(card) == 0 || len(lines) < 3 {
-		return lines
+		return lines, -1
 	}
 	end := len(lines) - 3
 	at := end
@@ -389,7 +394,7 @@ func afterConversation(lines, card []string) []string {
 	if at < end && at > 0 {
 		at++
 	}
-	return slices.Insert(lines, at, card...)
+	return slices.Insert(lines, at, card...), at
 }
 
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
@@ -568,7 +573,13 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
 			lines = renderConsoleBody(home, body, thread)
-			lines = afterConversation(lines, card)
+			var at int
+			lines, at = insertConversationCard(lines, card)
+			if at >= 0 && !status.Open && !asking {
+				for _, hit := range a.dock.ReworkRows() {
+					v.hit(boardHit{row: at + len(a.warning) + hit.Row, x0: 4, x1: 4 + hit.Width, kind: hitRework, id: a.drawn.Revision + ":" + hit.Key})
+				}
+			}
 		}
 		if len(card) == 0 {
 			lines = afterConversation(lines, a.warning)

@@ -1899,6 +1899,9 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if reworkDraft(record.Value) {
+			return "", errors.New(reworkReady)
+		}
 		p, err := service.ApprovedAmendment(ctx, record.Value)
 		if err != nil {
 			return "", err
@@ -2159,6 +2162,9 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		if readErr != nil {
 			return "", readErr
 		}
+		if reworkDraft(run) {
+			return reworkReady, nil
+		}
 		if run.State == marshal.Drafting && (marshalRunHasGovernedTask(run) || w.runReadiness(run).NeedsConfirmation) {
 			m.mu.Lock()
 			approving := m.approving
@@ -2169,7 +2175,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 			if err := w.queueMarshalRunProposal(marshalProposal{action: "approve"}); err != nil {
 				return "", err
 			}
-			return "Review the plan and what it will change, then approve or deny it in the popup.", nil
+			return "Review the plan and what it will change, then approve or deny it on the card.", nil
 		}
 	}
 	if w.executionClient != nil {

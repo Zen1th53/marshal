@@ -117,6 +117,7 @@ type Attention struct {
 	keys, shown, diff         bool
 	file, offset, page, limit int
 	painted                   []attentionOption
+	reworkRows                []ReworkRow
 	diffRows                  []threadRow
 	diffWidth                 int
 	diffNamed                 bool
@@ -393,6 +394,9 @@ func (a *Attention) options() []attentionOption {
 			case len(c.Key) == 1:
 				o.key = c.Key
 			}
+		case "pause.rework":
+			o.key = c.Key
+			o.now = c.Key == "t" || c.Key == "d"
 		case "requirements.confirm", "change.apply", "change.release", "delivery.show", "manual.turn", "pause.continue":
 			o.key = "y"
 		case "change.keep":

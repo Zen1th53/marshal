@@ -4,25 +4,25 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync"
 
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
 
-// The Board's mouse is navigation and the way into a confirmation, never a
-// decision: a click selects, focuses, inspects or opens a view, and a click
-// on an inbox action opens the same confirmation its key opens. Only the
-// confirmation's own keys decide.
+// Inbox actions open their normal confirmation. The rework card also
+// accepts a click on the displayed revision to approve and resume.
 
 // boardHitKind is what a click on a region reaches.
 type boardHitKind string
 
 const (
-	hitTask  boardHitKind = "task"  // a task row: select, then inspect
-	hitLane  boardHitKind = "lane"  // a lane row or chip: focus, then show
-	hitChip  boardHitKind = "chip"  // a header chip: its view
-	hitInbox boardHitKind = "inbox" // an inbox row, or one of its action buttons
+	hitRework boardHitKind = "rework"
+	hitTask   boardHitKind = "task"  // a task row: select, then inspect
+	hitLane   boardHitKind = "lane"  // a lane row or chip: focus, then show
+	hitChip   boardHitKind = "chip"  // a header chip: its view
+	hitInbox  boardHitKind = "inbox" // an inbox row, or one of its action buttons
 	// hitInspect is a button of the inspector's action row: the key it
 	// names, pressed in the inspector on that task.
 	hitInspect boardHitKind = "inspect"
@@ -158,6 +158,16 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 		return true
 	}
 	h, ok := w.boardHits.at(event.MouseRow-1, event.MouseColumn-1)
+	if ok && h.kind == hitRework {
+		if c := w.homeConsoleStatus(); c != nil && c == w.consoleMount && w.consoleShownFree() {
+			a := &c.attention
+			if key, ok := strings.CutPrefix(h.id, a.drawn.Revision+":"); ok {
+				a.event = event
+				a.dock.ClickRework(a.drawn, key)
+			}
+		}
+		return true
+	}
 	// The hint bar's lead for the confirmation, picker or composer that has
 	// the keyboard is that owner's own key (board_hints.go); it acts even
 	// where every other click is held back below.

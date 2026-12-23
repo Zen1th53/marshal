@@ -933,7 +933,7 @@ function selection(f, kind, review, controller) {
     // Delegate pause confirmation (including safety stop) to its own controller.
     if (!f.decision && controller.pause && controller.cardButtons) {
       for (const b of controller.cardButtons(f)) {
-        const op = {y: "continue", "⏎": "continue", w: "wait", d: "details", n: "accept-na", k: "drop-task", x: "stop"}[b.key];
+        const op = {y: "continue", "⏎": "continue", w: "wait", d: "details", n: "accept-na", k: "drop-task", t: "change", x: "stop"}[b.key];
         const name = "choice:pause/" + op + "/";
         if (!op || !tokens[name]) continue;
         const move = p.kind === "quota" && op === "continue" && /^move to (\S+)$/i.exec(b.label);

@@ -529,6 +529,8 @@ func PauseOp(key string) string {
 		return "pause/details"
 	case "n":
 		return "pause/accept-na"
+	case "t":
+		return "pause/change"
 	case "k":
 		return "pause/drop-task"
 	case "x":
