@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -667,5 +668,48 @@ func TestCodexRootRuleOverTheAdapter(t *testing.T) {
 	c.until("the rule is taken back", func() bool { mu.Lock(); defer mu.Unlock(); return len(did) == 2 })
 	if want := []string{"held " + filepath.Base(c.host.runtime.ProjectRoot()) + " with 0 starts", "gone"}; !slices.Equal(did, want) {
 		t.Errorf("%q, want %q", did, want)
+	}
+}
+
+// What the real adapter asks, as the core hands it on: a file change has only
+// its places, and a command stands inside a shell's.
+func TestCodexRequestsMeetTheHostsRules(t *testing.T) {
+	root := t.TempDir()
+	command := func(line string) chattransport.PermissionAsk {
+		input, _ := json.Marshal(map[string]string{"command": "/bin/bash -lc " + strconv.Quote(line), "cwd": root})
+		return chattransport.PermissionAsk{ToolName: "execute", Input: input, Summary: line}
+	}
+	change := func(files ...string) chattransport.PermissionAsk {
+		var places, diffs []map[string]string
+		for _, file := range files {
+			places = append(places, map[string]string{"path": file})
+			diffs = append(diffs, map[string]string{"type": "diff", "path": file, "newText": "sudo make\n"})
+		}
+		input, _ := json.Marshal(map[string]any{"toolCallId": "1", "title": "Edit files", "kind": "edit", "locations": places, "content": diffs})
+		return chattransport.PermissionAsk{ToolName: "edit", Input: input, Summary: "Edit files"}
+	}
+	plan := filepath.Join(root, ".marshal", "marshal", "plan.md")
+	allow, refuse, owner := ruling{decided: true, allow: true}, ruling{decided: true}, ruling{}
+	for name, c := range map[string]struct {
+		ask            chattransport.PermissionAsk
+		confined, free ruling
+	}{
+		"command":             {command("make"), owner, owner},
+		"root":                {command("sudo make"), refuse, refuse},
+		"root, second":        {command("cd x && sudo -n make"), refuse, refuse},
+		"commit":              {command("git commit -m x"), refuse, owner},
+		"project file":        {change(filepath.Join(root, "main.go")), refuse, owner},
+		"plan":                {change(plan), allow, owner},
+		"plan and project":    {change(plan, filepath.Join(root, "main.go")), refuse, owner},
+		"out of the plans":    {change(filepath.Join(root, ".marshal", "marshal") + "/../../main.go"), refuse, owner},
+		"a change of nothing": {change(), refuse, owner},
+	} {
+		for confined, want := range map[bool]ruling{true: c.confined, false: c.free} {
+			rules := hostRules{provider: "codex", root: root, dir: root, confined: confined, marshal: confined}
+			got := rules.rule(chattransport.Observation{Ask: &c.ask})
+			if got.decided != want.decided || got.allow != want.allow {
+				t.Errorf("%s, confined %v: %+v", name, confined, got)
+			}
+		}
 	}
 }

@@ -120,6 +120,12 @@ type Options struct {
 	// ToolName, when set, reads the real name of a tool from the _meta of a tool
 	// call. "" means that it is not there.
 	ToolName func(meta json.RawMessage) string
+	// Printed, when set, reads from the _meta of a tool call the next piece of
+	// what a command printed, for an agent that does not send it as content.
+	Printed func(meta json.RawMessage) string
+	// Retry, when set, reads from the _meta of a session's news that the
+	// provider tries again after an error, and why.
+	Retry func(meta map[string]json.RawMessage) (why string, again bool)
 	// Limits, when set, reads the limits of the account from an agent that
 	// offers them.
 	Limits *Limits
@@ -248,6 +254,8 @@ type generation struct {
 	// Set once, on the reading goroutine, before ready.
 	number uint64
 	id     string // the agent's session ID
+
+	retried string // the last "tries again" and its turn; only the reading goroutine uses it
 
 	// Session.mu guards these.
 	known     known
@@ -1296,7 +1304,7 @@ func (g *generation) request(id json.RawMessage, method string, params json.RawM
 	tool := g.tool(v, update, true)
 	input := tool.input
 	if len(input) == 0 {
-		input = append(json.RawMessage{}, in.ToolCall...) // what the agent did say
+		input = tool.asked(in.ToolCall)
 	}
 
 	return g.wait(pending, chattransport.Observation{Call: update.ID, Parent: v.parent()}, chattransport.PermissionAsk{
@@ -1489,13 +1497,17 @@ func (g *generation) closeText(v *voice) {
 // toolUpdate is a tool call or a change to one. Fields left out keep what was
 // said before.
 type toolUpdate struct {
-	ID      string          `json:"toolCallId"`
-	Name    string          `json:"name"`
-	Title   string          `json:"title"`
-	Kind    string          `json:"kind"`
-	Status  string          `json:"status"`
-	Input   json.RawMessage `json:"rawInput"`
+	ID     string          `json:"toolCallId"`
+	Name   string          `json:"name"`
+	Title  string          `json:"title"`
+	Kind   string          `json:"kind"`
+	Status string          `json:"status"`
+	Input  json.RawMessage `json:"rawInput"`
+	Places []struct {
+		Path string `json:"path"`
+	} `json:"locations"`
 	Content []struct {
+		fileDiff
 		Content struct {
 			Text string `json:"text"`
 		} `json:"content"`
@@ -1507,6 +1519,9 @@ type toolUpdate struct {
 // toolCall is what the agent has said about one call.
 type toolCall struct {
 	tool, title, kind string
+	places            []string // the files, for an agent that names them only here
+	diffs             []fileDiff
+	printed           string // what a command printed, for an agent that sends it in pieces
 	input             json.RawMessage
 	done              bool
 }
@@ -1525,11 +1540,53 @@ func (t *toolCall) summary() string {
 	if len(t.input) > 0 {
 		return chattransport.Summarize(t.input, 160)
 	}
-	return chattransport.OneLine(t.title, 160)
+	return chattransport.OneLine(t.words(), 160)
+}
+
+// fileDiff is one changed file in the content of a call.
+type fileDiff struct {
+	Type string `json:"type"`
+	Path string `json:"path,omitempty"`
+	Old  string `json:"oldText,omitempty"`
+	New  string `json:"newText,omitempty"`
+}
+
+// asked is what a request is about when the call has no input: what the agent
+// did say, with the changes it showed when the call began.
+func (t *toolCall) asked(call json.RawMessage) json.RawMessage {
+	var fields map[string]json.RawMessage
+	if len(t.diffs) == 0 || json.Unmarshal(call, &fields) != nil || !absent(fields["content"]) {
+		return append(json.RawMessage{}, call...)
+	}
+	diffs, err := json.Marshal(t.diffs)
+	if err != nil {
+		return append(json.RawMessage{}, call...)
+	}
+	fields["content"] = diffs
+	whole, err := json.Marshal(fields)
+	if err != nil {
+		return append(json.RawMessage{}, call...)
+	}
+	return whole
+}
+
+// words are the title of a call without an input, with the files that it leaves
+// out: nobody can say yes to "Edit files".
+func (t *toolCall) words() string {
+	var missing []string
+	for _, place := range t.places {
+		if !strings.Contains(t.title, filepath.Base(place)) {
+			missing = append(missing, place)
+		}
+	}
+	if len(missing) == 0 {
+		return t.title
+	}
+	return t.title + ": " + strings.Join(missing, ", ")
 }
 
 func (t *toolCall) record() chattransport.EventRecord {
-	record := chattransport.LineRecord(t.title)
+	record := chattransport.LineRecord(t.words())
 	if len(t.input) > 0 {
 		record = chattransport.CallRecord(t.input)
 	}
@@ -1540,6 +1597,17 @@ func (t *toolCall) record() chattransport.EventRecord {
 		record.Quiet = chattransport.QuietSearch
 	}
 	return record
+}
+
+// maxPrinted is how much of a command's output is kept until it ends, a little
+// more than the record of it takes.
+const maxPrinted = 80 << 10
+
+func lastOf(text string, n int) string {
+	if len(text) > n {
+		return text[len(text)-n:]
+	}
+	return text
 }
 
 func (v *voice) forgetTools() {
@@ -1574,6 +1642,34 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 			*f.to = f.from
 		}
 	}
+	if len(u.Places) > 0 {
+		t.places = nil
+		for _, place := range u.Places[:min(len(u.Places), 50)] {
+			if place.Path != "" {
+				t.places = append(t.places, chattransport.OneLine(place.Path, 400))
+			}
+		}
+	}
+	var diffs []fileDiff
+	for _, c := range u.Content {
+		if c.Type == "diff" && c.Path != "" {
+			diffs = append(diffs, c.fileDiff)
+			v.toolBytes += len(c.Old) + len(c.New)
+		}
+	}
+	if len(diffs) > 0 {
+		for _, d := range t.diffs {
+			v.toolBytes -= len(d.Old) + len(d.New)
+		}
+		t.diffs = diffs
+	}
+	if read := g.s.options.Printed; read != nil && !absent(u.Meta) {
+		if more := read(u.Meta); more != "" {
+			v.toolBytes -= len(t.printed)
+			t.printed = lastOf(t.printed+more, maxPrinted)
+			v.toolBytes += len(t.printed)
+		}
+	}
 	if !absent(u.Input) && string(u.Input) != "{}" {
 		v.toolBytes += len(u.Input) - len(t.input)
 		t.input = append(json.RawMessage{}, u.Input...)
@@ -1590,6 +1686,9 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 			if c.Content.Text != "" {
 				parts = append(parts, c.Content.Text)
 			}
+		}
+		if len(parts) == 0 && t.printed != "" {
+			parts = append(parts, t.printed)
 		}
 		text := strings.Join(parts, " ")
 		record := chattransport.OutputRecord(strings.Join(parts, "\n"))

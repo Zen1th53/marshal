@@ -75,6 +75,8 @@ func NewCodex(o CodexOptions, d chattransport.DriverOptions) (chattransport.Sess
 		OwnAnswer:    "_note",
 		Steer:        SessionSteering("Codex"),
 		ToolName:     codexToolKind,
+		Printed:      codexPrinted,
+		Retry:        codexRetry,
 		Limits:       &Limits{Main: "codex", From: "Codex over the ACP adapter", Window: codexLimit},
 		ReadsAccount: true,
 	}, d)
@@ -251,6 +253,47 @@ func codexToolKind(meta json.RawMessage) string {
 		return codexServerTool
 	}
 	return ""
+}
+
+// codexPrinted is the next piece of a command's output, and how it ended when
+// that was not well. The adapter sends both only here.
+func codexPrinted(meta json.RawMessage) string {
+	type piece struct {
+		Data string `json:"data"`
+	}
+	var in struct {
+		Delta piece `json:"terminal_output_delta"`
+		Whole piece `json:"terminal_output"`
+		Exit  struct {
+			Code   *int    `json:"exit_code"`
+			Signal *string `json:"signal"`
+		} `json:"terminal_exit"`
+	}
+	if json.Unmarshal(meta, &in) != nil {
+		return ""
+	}
+	out := in.Delta.Data + in.Whole.Data
+	switch {
+	case in.Exit.Signal != nil && *in.Exit.Signal != "":
+		out += "\n(ended by " + *in.Exit.Signal + ")"
+	case in.Exit.Code != nil && *in.Exit.Code != 0:
+		out += fmt.Sprintf("\n(exit code %d)", *in.Exit.Code)
+	}
+	return out
+}
+
+// codexRetry reads that Codex tries again after an error, as in an overload.
+func codexRetry(meta map[string]json.RawMessage) (string, bool) {
+	var in struct {
+		Error struct {
+			Message string `json:"message"`
+			Again   bool   `json:"willRetry"`
+		} `json:"error"`
+	}
+	if json.Unmarshal(meta["codex"], &in) != nil || !in.Error.Again {
+		return "", false
+	}
+	return in.Error.Message, true
 }
 
 // CodexToolName is the PermissionAsk.ToolName of a tool of an MCP server. A host

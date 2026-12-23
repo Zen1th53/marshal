@@ -443,6 +443,7 @@ func TestSessionDecisionDescribesACallWithoutItsSecrets(t *testing.T) {
 		"other fields": {map[string]any{"path": "a.txt", "mode": 1, "content": "SYNTHETICpassword"}, "a.txt (also: content, mode)"},
 		"long command": {map[string]string{"command": strings.Repeat("x", 2*maxDecisionSummary), "cwd": "/"}, "xxx"},
 		"command":      {map[string]string{"command": "make", "description": "Build it"}, "make"},
+		"places":       {map[string]any{"title": "Edit files", "kind": "edit", "locations": []any{map[string]string{"path": "/p/a.go"}, map[string]string{"path": "/p/b.go"}}, "content": "SYNTHETICpassword"}, "Edit files (2): /p/a.go, /p/b.go"},
 		"list":         {[]string{"SYNTHETICpassword"}, "input without named fields"},
 	} {
 		raw, err := json.Marshal(c.input)

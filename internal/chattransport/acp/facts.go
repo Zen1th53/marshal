@@ -118,6 +118,11 @@ func (g *generation) learn(kind string, raw json.RawMessage) bool {
 		if key := g.s.options.Compaction; key != "" && g.ready {
 			g.compacted(in.Meta[key])
 		}
+		if read := g.s.options.Retry; read != nil && g.ready {
+			if why, again := read(in.Meta); again {
+				g.retries(why)
+			}
+		}
 	case "plan":
 		var in struct {
 			Entries *[]struct {
@@ -181,6 +186,17 @@ func (g *generation) compacted(raw json.RawMessage) {
 	}
 	g.closeText(&g.own)
 	g.event(g.turn(), e)
+}
+
+// retries says that the provider tries again, once for each reason in a turn.
+func (g *generation) retries(why string) {
+	turn, text := string(g.turn()), g.s.options.Name+" tries again: "+chattransport.OneLine(why, 200)
+	if g.retried == turn+"\n"+text {
+		return
+	}
+	g.retried = turn + "\n" + text
+	g.closeText(&g.own)
+	g.event(g.turn(), chattransport.Event{Kind: chattransport.EventError, IsError: true, Text: text, EventRecord: chattransport.EventRecord{Note: chattransport.NoteRetry}})
 }
 
 func notInName(r rune) bool { return r <= ' ' || r == 0x7f || r >= 0x80 && r <= 0xa0 }
