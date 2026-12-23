@@ -191,6 +191,48 @@ func (s *Store) recordSettingIntent(ctx context.Context, projectID, actor string
 		return err
 	}
 	defer tx.Rollback()
+	if err := s.recordSettingIntentTx(ctx, tx, projectID, actor, answer, keys, choose); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// KeepSameValue records that the owner saved a setting with the value it
+// already had. That is a choice too, but it leaves no change in the history.
+func (s *Store) KeepSameValue(ctx context.Context, projectID, actor, key string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if err := s.keepSameValueTx(ctx, tx, projectID, actor, []string{key}); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+func (s *Store) keepSameValueTx(ctx context.Context, tx *sql.Tx, projectID, actor string, keys []string) error {
+	var automatic []string
+	for _, key := range keys {
+		if d, err := settingscatalog.Find(key); err == nil && d.Policy.Decider.Automatic() && d.LockReason == "" {
+			automatic = append(automatic, d.Key)
+		}
+	}
+	if actor != "owner" || len(automatic) == 0 {
+		return nil
+	}
+	return s.recordSettingIntentTx(ctx, tx, projectID, actor, SettingAnswerKeep, automatic, func(_ settingHistory, open []SettingIntent) ([]string, error) {
+		var write []string
+		for _, i := range open {
+			if i.Reason != SettingIntentUnreadable && i.Holder != SettingHeldByOwner {
+				write = append(write, i.Key)
+			}
+		}
+		return write, nil
+	})
+}
+
+func (s *Store) recordSettingIntentTx(ctx context.Context, tx *sql.Tx, projectID, actor string, answer SettingAnswer, keys []string, choose func(settingHistory, []SettingIntent) ([]string, error)) error {
 	h, err := readSettingHistory(ctx, tx, projectID)
 	if err != nil {
 		return err
@@ -217,10 +259,7 @@ func (s *Store) recordSettingIntent(ctx context.Context, projectID, actor string
 		Type: settingIntentEvent, ProjectID: projectID, AggregateRevision: revision, Timestamp: time.Now().UTC(),
 		Data: map[string]any{"format": settingIntentFormat, "answer": answer, "actor": actor, "values": values},
 	}
-	if err := s.appendEventTx(ctx, tx, event); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return s.appendEventTx(ctx, tx, event)
 }
 
 // ownSettingValue is the value a project saved for a setting beyond what every
@@ -233,18 +272,7 @@ func ownSettingValue(s marshal.Settings, key string) string {
 		return ""
 	}
 	if settingscatalog.IsWorkerDefaultKey(key) {
-		// A worker choice has an entry of its own even when it names the
-		// built-in model or none.
-		var saved bool
-		reset := s
-		if provider, ok := strings.CutSuffix(key, "-worker-model"); ok {
-			err = reset.SetWorkerDefaultModel(provider, "default")
-			saved = reset.WorkerModels != s.WorkerModels
-		} else {
-			err = reset.SetWorkerDefaultEffort(strings.TrimSuffix(key, "-worker-effort"), "default")
-			saved = reset.WorkerEfforts != s.WorkerEfforts
-		}
-		if err == nil && !saved {
+		if !workerDefaultSaved(s, key) {
 			return ""
 		}
 		return raw
@@ -255,6 +283,18 @@ func ownSettingValue(s marshal.Settings, key string) string {
 		return ""
 	}
 	return raw
+}
+
+// workerDefaultSaved reports whether a worker model or effort has an entry of
+// its own. It has one even when it names the built-in model or none.
+func workerDefaultSaved(s marshal.Settings, key string) bool {
+	reset := s
+	if provider, ok := strings.CutSuffix(key, "-worker-model"); ok {
+		err := reset.SetWorkerDefaultModel(provider, "default")
+		return err != nil || reset.WorkerModels != s.WorkerModels
+	}
+	err := reset.SetWorkerDefaultEffort(strings.TrimSuffix(key, "-worker-effort"), "default")
+	return err != nil || reset.WorkerEfforts != s.WorkerEfforts
 }
 
 // settingEvidence is what the history says about one setting so far.

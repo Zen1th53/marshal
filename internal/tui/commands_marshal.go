@@ -3523,6 +3523,12 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 	if err != nil {
 		return "", err
 	}
+	if len(changes) == 0 {
+		// The value is saved already; only the note that it was chosen can fail.
+		if err := service.Store.KeepSameValue(ctx, service.ProjectID, actor, key); err != nil {
+			w.logTUIError("note a setting saved again", err)
+		}
+	}
 	for _, change := range changes {
 		if change.Revision == revision {
 			w.publishSettingChange(change)

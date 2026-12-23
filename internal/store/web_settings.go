@@ -243,11 +243,15 @@ func webValidationFailure(i WebIntent, cause error) error {
 func (s *Store) RefuseWebSettingError(ctx context.Context, i WebIntent, cause error) (WebReceipt, error) {
 	r := webSettingRefusal(i, "writer_refused")
 	var failure *webSettingFailure
+	var refusal *settingRefusal
 	switch {
 	case errors.As(cause, &failure):
 		r.Code, r.Result = failure.code, failure.result
 	case errors.Is(cause, marshal.ErrWorkModeLocked):
 		r.Code, r.Result = "locked", marshal.ErrWorkModeLocked.Error()
+	case errors.As(cause, &refusal):
+		// The store's own sentence. It names no private value.
+		r.Code, r.Result = "not_allowed", refusal.Error()
 	}
 	raw, _ := json.Marshal(r)
 	result, err := s.withoutHoldingReaders().ExecContext(ctx, `UPDATE web_settings_actions SET status='refused',receipt=?
@@ -359,6 +363,9 @@ func (s *Store) ApplyWebSettingChanges(ctx context.Context, i WebIntent, nextBui
 			result = settingscatalog.WorkerGrantReply(value, i.Key)
 		}
 		next, changes, err = s.commitMarshalSettingsTx(ctx, tx, i.ProjectID, value, i.Revision, "owner")
+		if err == nil && len(changes) == 0 {
+			err = s.keepSameValueTx(ctx, tx, i.ProjectID, "owner", webChoiceKeys(i.Key))
+		}
 	default:
 		return WebReceipt{}, nil, model.ErrInvalid
 	}

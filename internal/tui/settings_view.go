@@ -273,6 +273,9 @@ func readSettingsView(ctx context.Context, st *store.Store, projectID, root stri
 }
 
 func userSettingUsage(key string) (string, bool) {
+	if key == settingscatalog.ConsolePreferenceKey {
+		return "usage: /marshal settings " + key + " " + settingscatalog.ConsolePreferenceReset + " · user · the status line goes back to its default; S changes it", true
+	}
 	for _, r := range settingscatalog.UserRows(settingscatalog.Preferences{}, os.Getenv) {
 		if r.Key == key {
 			values := "on|off"
@@ -341,6 +344,11 @@ func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, act
 		}
 		return w.codexHomeSettingReply(value), nil
 	}
+	if key == settingscatalog.ConsolePreferenceKey && value != settingscatalog.ConsolePreferenceReset {
+		usage, _ := userSettingUsage(key)
+		return "", errors.New(usage)
+	}
+	_, damaged := settingscatalog.ConsolePreferenceFor(p)
 	next, err := settingscatalog.ApplyPreference(path, key, value, actor, p.Revision)
 	if err != nil {
 		return "", err
@@ -350,6 +358,13 @@ func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, act
 		w.crashReportsChosen(value)
 		w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: "next crash"})
 		return fmt.Sprintf("%s set to %s.", key, value), nil
+	}
+	if key == settingscatalog.ConsolePreferenceKey {
+		w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: "saved layout", New: "default layout", Actor: c.Actor, At: c.At, Scope: "user", Applies: "now"})
+		if damaged != nil {
+			return "The status line is back to its default. The saved one could not be read; a copy is in " + settingscatalog.DamagedConsolePath(path, p.Revision) + ".", nil
+		}
+		return "The status line is back to its default.", nil
 	}
 	applies, reply := "next launch", "%s set to %s for the next launch."
 	if key == settingscatalog.ReadClaudeLimitsKey {

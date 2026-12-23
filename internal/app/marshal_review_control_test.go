@@ -43,7 +43,7 @@ func reviewPrompt(t *testing.T, control marshal.Control) string {
 // level a reviewer may return work only for a failed criterion, a failed
 // check, a quoted confirmed requirement or an unsafe defect, and a departure
 // from the instructions is not a return reason by itself.
-func TestMarshalReviewPromptFollowsControlLevel(t *testing.T) {
+func TestMarshalReviewPromptIsTheSameAtEveryControlLevel(t *testing.T) {
 	for _, control := range []marshal.Control{marshal.ControlStrict, marshal.ControlFree} {
 		prompt := reviewPrompt(t, control)
 		if !strings.Contains(prompt, "Blockers are limited to a failed criterion") || !strings.Contains(prompt, "wrap the handler") {
