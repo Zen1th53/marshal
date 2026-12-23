@@ -571,13 +571,13 @@
     },
     {
       "path": "docs/getting-started.md",
-      "sha256": "a1a685263f680cacd145a2ffe41356e7df9cf1bd9059c5ea43728048726564b7",
-      "bytes": 34744
+      "sha256": "b79352ded4023c56c16be9ccdeff938e2201b57b96261b86c6fd97e634a37034",
+      "bytes": 34722
     },
     {
       "path": "docs/how-it-works.md",
-      "sha256": "cbe8f0b6656719f50ff9c0f15750ae7ebc0f80c6cd40bf0b582d4f8a32cd7449",
-      "bytes": 56415
+      "sha256": "097559c1ec731c7f7473b6390007a0d6b3ec5ea014cefe35c04620c6a312fb63",
+      "bytes": 56432
     },
     {
       "path": "docs/index.md",
@@ -17906,8 +17906,8 @@
     },
     {
       "path": "internal/tui/auth_preflight.go",
-      "sha256": "7045007caf9545cd2d3c7778d75bbfb11f357ff7c82da3545beb3bafe8ae55ef",
-      "bytes": 24582
+      "sha256": "caca2641d9ca3794fc78abf571d3746d571ae6547f76f2b024ba7c33900fae6d",
+      "bytes": 24655
     },
     {
       "path": "internal/tui/auth_preflight_launch_test.go",
@@ -22801,8 +22801,8 @@
     },
     {
       "path": "internal/tui/runtime_macos_regression_test.go",
-      "sha256": "d3c1400179928c3ca4f31f3c27c847706245d6c728967a1ee19289dd9489d8a2",
-      "bytes": 4911
+      "sha256": "a9213bb34ec6af0b0903985d0bdb729a43ddbbd1722e34a7ab762048a78f104e",
+      "bytes": 5018
     },
     {
       "path": "internal/tui/runtime_proposal_recovery_extreme_test.go",
