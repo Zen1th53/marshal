@@ -141,7 +141,7 @@ func (w *Workspace) startHostView(ctx context.Context) {
 // because this read may wait for the planner.
 func (w *Workspace) followHostArchitecture(ctx context.Context) {
 	var changes boardChanges
-	tick := time.NewTicker(archRefreshEvery)
+	tick := time.NewTicker(archRefreshEvery.get())
 	defer tick.Stop()
 	for {
 		w.gates.mu.Lock()
@@ -380,11 +380,13 @@ func (w *Workspace) followHostView(client control.Client) {
 		for n := 0; ; n++ {
 			was := gone
 			gone = w.attached.gone()
-			if changes.changed(ctx, w.store) || gone != was {
+			changed := changes.changed(ctx, w.store) || gone != was
+			if changed {
 				_ = w.refreshState(ctx, false)
 				w.readHostView(ctx, client)
 			}
-			if n%5 == 0 {
+			// What changed may be a new request, whose card must not wait.
+			if changed || n%5 == 0 {
 				w.readHostPermissions(ctx)
 				w.followPlannerChoice()
 			}

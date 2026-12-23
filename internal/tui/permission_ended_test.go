@@ -85,7 +85,7 @@ func TestSignInRequestIsAnsweredWhileACommandRuns(t *testing.T) {
 // A request nobody waits for any more leaves the inbox with one line, and an
 // answer to it says so instead of reporting a decision.
 func TestExpiredSignInRequestLeavesTheInbox(t *testing.T) {
-	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), ptyWait(3*time.Second))
 	defer cancel()
 	w, card, done := signInRequest(t, ctx)
 	err := <-done

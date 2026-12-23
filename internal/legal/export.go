@@ -259,6 +259,7 @@ func ExportPack(ctx context.Context, repoDir string, outputPath string) (*Export
 func findLocalModuleDir(ctx context.Context, repoDir, modPath, modVer string) string {
 	cmd := exec.CommandContext(ctx, "go", "list", "-m", "-json", fmt.Sprintf("%s@%s", modPath, modVer))
 	cmd.Dir = repoDir
+	cmd.WaitDelay = time.Second // a child of go may hold its output
 	cmd.Env = append(os.Environ(), "GOPROXY=off")
 	var stdout bytes.Buffer
 	cmd.Stdout = &stdout

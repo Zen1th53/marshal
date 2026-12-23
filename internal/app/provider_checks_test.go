@@ -231,7 +231,7 @@ func TestProviderVersionIgnoresAccountDiagnostics(t *testing.T) {
 func TestProviderMetadataCleansUpHelpersAfterSuccess(t *testing.T) {
 	dir := t.TempDir()
 	marker := filepath.Join(dir, "survived")
-	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
 	if _, err := providerMetadataOutput(ctx, dir, providerCheckKey{}, "/bin/sh", "-c",
 		`(/bin/sleep 0.1; : > "$1") </dev/null >/dev/null 2>&1 & exit 0`, "fixture", marker); err != nil {

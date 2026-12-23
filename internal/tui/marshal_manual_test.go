@@ -202,7 +202,7 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 	session.runID = "manual-run"
 	session.mu.Unlock()
 	run := marshal.Run{PlanID: p.ID, PlanVersion: p.Version, State: marshal.Approved, Settings: marshal.DefaultSettings(),
-		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Queued}}}
+		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Queued}, {PlanTaskID: "site", State: marshal.Queued}}}
 	run.Settings.WorkMode = marshal.WorkModeManual
 	rev, err := w.store.SetMarshalRun(ctx, rt.ProjectID(), "manual-run", run, 0)
 	if err != nil {
@@ -217,9 +217,16 @@ func TestManualWebTaskActionsFollowActivePlan(t *testing.T) {
 	if _, ok := runCapability(w, "manual/review"); ok {
 		t.Fatal("review offered before a hand-in")
 	}
+	// While docs builds, only the default edition offers a step, and only for site.
+	built := w.trackManualBuild(nil, nil, "manual-run", "codex", "build", "docs")
+	if c, ok := runCapability(w, "manual/build"); ok != marshal.ManualSafeguardsOptional || ok && c.TaskID != "site" {
+		t.Fatalf("during the build of docs: %+v", c)
+	}
+	built()
 	// Task states move only through their transition table; seed a separate
 	// run that is already waiting for the final check.
 	run.State = marshal.Verifying
+	run.Tasks = run.Tasks[:1]
 	run.Tasks[0].State = marshal.Merged
 	rev, err = w.store.SetMarshalRun(ctx, rt.ProjectID(), "manual-verify", run, 0)
 	if err != nil {
@@ -722,7 +729,7 @@ func TestManualWebArchitectureWithoutGoal(t *testing.T) {
 	if got := w.webWorkCommand(action); got.Status != "started" {
 		t.Fatalf("draft request = %+v", got)
 	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(ptyWait(5 * time.Second)); ; time.Sleep(10 * time.Millisecond) {
 		r := runReceipt(t, w, action)
 		if r.Code == "manual-architecture-ready" {
 			break

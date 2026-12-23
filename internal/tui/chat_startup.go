@@ -34,17 +34,6 @@ const (
 	chatStartupHolding
 )
 
-// chatStartupStatus has nothing to say: a chat that Marshal draws takes keys
-// from its first frame. The last caller's change removes it.
-func (w *Workspace) chatStartupStatus() string { return "" }
-
-// chatStartupBlocksDelivery holds every message back from a chat window of
-// an earlier version: Marshal types into no other program's screen. The last
-// caller's change removes it.
-func (w *Workspace) chatStartupBlocksDelivery(string) bool { return true }
-
-var errOldChatWindow = errors.New("this chat was opened in its own window by an earlier version; close that window, then start the Marshal chat again")
-
 // startChatAfterWorkModeChoice starts the Marshal chat at launch, once a new
 // project's work mode is chosen.
 func (w *Workspace) startChatAfterWorkModeChoice(projectRoot string) {
@@ -73,10 +62,12 @@ var launchChatAtStartForTest func(w *Workspace, projectRoot string)
 
 // launchMarshalChatAtStart is the chat's start at launch.
 func (w *Workspace) launchMarshalChatAtStart(ctx context.Context, projectRoot string) {
-	if w.runtime == nil {
+	// While the owner is asked who the Marshal is, there is no chat to start.
+	asked := w.plannerAsked()
+	if w.runtime == nil && !asked {
 		w.ensureMarshalChatAuto(projectRoot)
 	}
-	if w.runtime != nil && w.chatCanBeShown() && !w.attachedWindow() {
+	if w.runtime != nil && !asked && w.chatCanBeShown() && !w.attachedWindow() {
 		if _, err := w.marshalChat(ctx); err != nil && ctx.Err() == nil && !isProviderAuthError(err) {
 			if busyResuming(err) {
 				// The run is already being continued (the chat's own resume
@@ -248,17 +239,6 @@ var marshalChatHiddenVars = workerenv.LaunchingSessionVars()
 // noPromptSuggestionVar set to false stops Claude Code's suggested prompts,
 // which look like the owner's own text.
 const noPromptSuggestionVar = "CLAUDE_CODE_ENABLE_PROMPT_SUGGESTION"
-
-// marshalChatCommand is the argv that starts the Marshal's CLI without those
-// variables. The last caller's change removes it.
-func marshalChatCommand(binary string, args []string) []string {
-	cmd := []string{"env"}
-	for _, name := range marshalChatHiddenVars {
-		cmd = append(cmd, "-u", name)
-	}
-	cmd = append(cmd, noPromptSuggestionVar+"=false", binary)
-	return append(cmd, args...)
-}
 
 // oldChatStillOpen refuses to start the chat while the window an earlier
 // version ran it in may still be open: the same conversation would then have

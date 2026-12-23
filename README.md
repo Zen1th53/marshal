@@ -95,8 +95,8 @@ The installer verifies the release checksum. If it prints a PATH command, run it
 
 1. Run `marshal` in your repository. The setup preview shows which configuration files Marshal
    would commit and how many uncommitted paths workers will miss. Confirm to set up the project.
-2. Marshal chooses the planning agent itself from the ones that are installed and signed in. A new
-   project asks for a work mode: press `Tab`, then `a` for Auto or `m` for Manual.
+2. When several engines are ready, Marshal asks which one is your Marshal; when only one is, it takes
+   that one and says so. A new project asks for a work mode: press `Tab`, then `a` for Auto or `m` for Manual.
 3. Marshal opens in the Console. Type what you want done and press `Enter`. For single keys such as
    `w` (open the Web Board), press `Tab` first. `/view board` shows the Board.
 

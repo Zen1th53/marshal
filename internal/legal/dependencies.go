@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"sort"
 	"strings"
+	"time"
 )
 
 type goModuleModule struct {
@@ -26,6 +27,7 @@ type goModuleModule struct {
 func CollectDependencyEvidence(ctx context.Context, repoDir string) (*DependencyEvidence, error) {
 	cmd := exec.CommandContext(ctx, "go", "list", "-m", "-json", "all")
 	cmd.Dir = repoDir
+	cmd.WaitDelay = time.Second // a child of go may hold its output
 	cmd.Env = append(os.Environ(), "GOPROXY=off", "GONOSUMDB=*")
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

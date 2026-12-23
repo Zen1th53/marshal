@@ -25,8 +25,11 @@ type manualRefusal struct {
 	runID, task, reason, check string
 	// started is set when the worker had started and the build stopped
 	// later; otherwise the build never started.
-	started    bool
-	failed     bool
+	started bool
+	failed  bool
+	// paused is set while the refusal stands with a pause for the Git
+	// identity. It ends with that pause, on whatever surface it was continued.
+	paused     bool
 	dependency bool
 	cause      error
 	at         time.Time
@@ -440,6 +443,15 @@ func (w *Workspace) manualTurnNow(runID string, run marshal.Run, v boardVisual) 
 			// The selected build is ready, so its earlier dependency refusal is settled.
 			w.manualRefused.CompareAndSwap(r, nil)
 			return turn
+		}
+		if r.paused && !identityPause {
+			w.manualRefused.CompareAndSwap(r, nil)
+			return turn
+		}
+		if identityPause && !r.paused {
+			paused := *r
+			paused.paused = true
+			w.manualRefused.CompareAndSwap(r, &paused)
 		}
 		turn.refused, turn.check, turn.stopped, turn.failed = r.reason, r.check, r.started, r.failed
 		if r.check != "" {

@@ -66,6 +66,7 @@ func (v View) prompt() string {
 	room := w - len([]rune(prefix))
 	draft := clean(displayText(v.Draft))
 	if v.Keys {
+		draft += clean(displayText(v.After))
 		if draft == "" {
 			draft = "tab to type"
 		}
@@ -75,13 +76,19 @@ func (v View) prompt() string {
 	if room == 0 {
 		return row
 	}
+	under, after, wide := " ", "", 1
+	if v.After != "" {
+		if first, rest, n, _ := uniseg.FirstGraphemeClusterInString(clean(displayText(v.After)), -1); n > 0 && n <= room {
+			under, after, wide = first, rest, n
+		}
+	}
 	// Keep the last complete graphemes beside the caret.
-	for n := uniseg.StringWidth(draft); n > room-1; {
+	for n := uniseg.StringWidth(draft); n > room-wide; {
 		_, rest, size, _ := uniseg.FirstGraphemeClusterInString(draft, -1)
 		draft = rest
 		n -= size
 	}
-	return row + v.paint(normal, draft) + v.paint(inverse, " ") + v.paint(normal, spaces(room-1-uniseg.StringWidth(draft)))
+	return row + v.paint(normal, draft) + v.paint(inverse, under) + v.paint(normal, pad(v.fit(after, room-wide-uniseg.StringWidth(draft)), room-wide-uniseg.StringWidth(draft)))
 }
 
 func (v View) status(b vm.Board) string {
