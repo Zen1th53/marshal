@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
-	"os"
 	"github.com/Zen1th53/marshal/internal/buildversion"
+	"os"
 	"strings"
 	"time"
 
@@ -70,6 +70,17 @@ func validateHostHarnessProbe(result adapter.Result) error {
 		return errors.New("harness probe did not report host execution")
 	}
 	return nil
+}
+
+// harnessProbeFailure adds detail after the provider limit check.
+func harnessProbeFailure(provider string, result adapter.Result, err error) error {
+	if provider == "opencode" && errors.Is(err, errHarnessProbeReply) && openCodeTransportDenied(result, openCodeFailure(result.Events)) {
+		return fmt.Errorf("%w: %s", err, openCodeTransportAdvice)
+	}
+	if stderr := strings.TrimSpace(string(result.Stderr)); stderr != "" {
+		return fmt.Errorf("%w: stderr: %s", err, stderr)
+	}
+	return err
 }
 
 // VerifyMarshalWorker qualifies a governed provider with edition-specific
@@ -217,10 +228,7 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 				return profile, fmt.Errorf("%w: provider limit: %s", err, limit)
 			}
 		}
-		if stderr := strings.TrimSpace(string(result.Stderr)); stderr != "" {
-			return profile, fmt.Errorf("%w: stderr: %s", err, stderr)
-		}
-		return profile, err
+		return profile, harnessProbeFailure(provider, result, err)
 	}
 	status, err := gitMarshal(ctx, dir, "status", "--porcelain")
 	if err != nil || status != "" {
@@ -239,7 +247,7 @@ func (r *Runtime) verifyMarshalWorker(ctx context.Context, provider, modelName s
 		features["sandbox"], features["network"] = model.StatusUnsupported, model.StatusUnsupported
 		features["host-execution"] = model.StatusNative
 	}
-	profile = model.HarnessProfile{MarshalVersion:buildversion.Version,Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: features}
+	profile = model.HarnessProfile{MarshalVersion: buildversion.Version, Harness: marshalHarnessName(provider), InstalledVersion: version, SupportedModels: []string{modelName}, DefaultModel: modelName, ProbeEvidenceID: id, ProbedAt: now, ExpiresAt: now.Add(24 * time.Hour), FeatureSupport: features}
 	if existing, getErr := r.store.GetHarnessProfile(ctx, profile.Harness); getErr == nil {
 		profile = mergeVerifiedModels(existing, profile, now)
 	}

@@ -301,6 +301,22 @@ function laneOf(slot, id) {
     await pane.update(frame);
     assert.equal(p.reads.length, before + 1, "a success is not read again");
 
+    // Two quick failures: later frames wait a little and then read again.
+    const now = Date.now;
+    try {
+      frame = {...frame, tasks: frame.tasks.map(t => ({...t, note: "still failing"}))};
+      p.dropReads(2);
+      await pane.update(frame);
+      await pane.update(frame);
+      const failed = p.reads.length;
+      await pane.update(frame);
+      assert.equal(p.reads.length, failed, "no read with every frame");
+      Date.now = () => now() + 5000;
+      await pane.update(frame);
+      assert.equal(p.reads.length, failed + 1);
+      assert.equal(p.slot.one("ct-status").textContent, "No reviews recorded.");
+    } finally { Date.now = now; }
+
     // A read still in flight when the view closes paints nothing.
     p.holdReads(new Promise(resolve => { release = resolve; }));
     const late = pane.update({...frame, tasks: frame.tasks.map(t => ({...t, note: "late"}))});

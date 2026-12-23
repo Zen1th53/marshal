@@ -24,23 +24,15 @@ type CutOff struct {
 // attempts, newest first. root shortens the kept path. It is nil once a newer
 // build was ordered or the task moved on.
 func CutOffBuild(task marshal.Task, attempts []marshal.ManualAttempt, root string) *CutOff {
-	if task.ResultCommit != "" || task.State != marshal.Queued && task.State != marshal.Dispatched {
+	a := marshal.InterruptedBuild(task, attempts)
+	if a == nil {
 		return nil
 	}
-	for _, a := range attempts {
-		if a.Stage != "build" || a.TaskID != task.PlanTaskID {
-			continue
-		}
-		if a.Finished.IsZero() || a.Outcome != marshal.ManualInterrupted {
-			return nil
-		}
-		kept := a.KeptCheckout()
-		if rel, err := filepath.Rel(root, kept); kept != "" && root != "" && err == nil && filepath.IsLocal(rel) {
-			kept = rel
-		}
-		return &CutOff{Kept: kept, Unsure: task.State == marshal.Dispatched}
+	kept := a.KeptCheckout()
+	if rel, err := filepath.Rel(root, kept); kept != "" && root != "" && err == nil && filepath.IsLocal(rel) {
+		kept = rel
 	}
-	return nil
+	return &CutOff{Kept: kept, Unsure: task.State == marshal.Dispatched}
 }
 
 // Ask is what the owner reads on the line that waits for them.

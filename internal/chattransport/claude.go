@@ -51,6 +51,7 @@ type Claude struct {
 	native  chan claudeOutput
 	version version
 	begun   bool     // the process said that it took up the message turnID
+	begins  bool     // it has said so of a message, so it does for every one
 	added   []string // messages for the running turn that it has not taken yet
 	tracked bool     // the process names the messages it takes up
 	said    bool     // the running turn has text of its own
@@ -202,7 +203,7 @@ func (c *Claude) send(t Turn, how Delivery) error {
 	c.mu.Lock()
 	if !c.started || c.closed {
 		c.mu.Unlock()
-		return errors.New("chat transport is not running")
+		return Refuse(fmt.Errorf("the chat with Claude Code: %w", ErrNotRunning))
 	}
 	if how.Steer != "" {
 		if c.proc == nil || c.turnID != string(how.Steer) {
@@ -217,7 +218,7 @@ func (c *Claude) send(t Turn, how Delivery) error {
 	if c.proc == nil {
 		if err := c.spawnLocked(); err != nil {
 			c.mu.Unlock()
-			return err
+			return Refuse(err)
 		}
 	}
 	proc := c.proc
@@ -281,7 +282,7 @@ func ClaudePermissionResult(input json.RawMessage, d Decision) json.RawMessage {
 		if len(input) == 0 || !json.Valid(input) {
 			input = json.RawMessage("{}")
 		}
-		if answered, ok := claudeAnswered(input, d.Message); ok {
+		if answered, ok := claudeAnswered(input, d.Answers); ok {
 			input = answered
 		}
 		out, _ = json.Marshal(struct {

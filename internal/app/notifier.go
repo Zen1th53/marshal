@@ -3,13 +3,16 @@ package app
 import (
 	"context"
 	"errors"
+	"os"
 	"os/exec"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/autolayer/cards"
 	"github.com/Zen1th53/marshal/internal/autolayer/detect"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // noticeTimeout bounds one desktop notice. The tools answer at once unless the
@@ -33,7 +36,8 @@ var notifierTools = []struct {
 		}
 	}},
 	{"notify-send", func(title, body string) []string {
-		return []string{"-a", "MARSHAL", title, body}
+		// A text that starts with "-" is no option.
+		return []string{"-a", "MARSHAL", "--", title, body}
 	}},
 }
 
@@ -43,6 +47,10 @@ var notifierTools = []struct {
 type DesktopNotifier struct {
 	host  detect.Host
 	start func(ctx context.Context, path string, args ...string) error
+
+	turnMu   sync.Mutex
+	turnRoot string
+	turn     *os.File
 
 	once sync.Once
 	path string
@@ -59,6 +67,40 @@ func NewDesktopNotifier() *DesktopNotifier {
 			return exec.CommandContext(ctx, path, args...).Run()
 		},
 	}
+}
+
+// noticeTurnFile is locked by the window that shows a project's notices.
+const noticeTurnFile = "notices.lock"
+
+// HasTurn reports whether this window shows the notices of the project at root.
+// Every window sees the same events, so only one of them speaks: the first that
+// has something to say, until it closes. When that cannot be told, all of them do.
+func (n *DesktopNotifier) HasTurn(root string) bool {
+	n.turnMu.Lock()
+	defer n.turnMu.Unlock()
+	if n.turn != nil && n.turnRoot == root {
+		return true
+	}
+	if root == "" {
+		return true
+	}
+	path := statepath.Path(root, noticeTurnFile)
+	if statepath.CheckPath(root, path) != nil {
+		return true
+	}
+	file, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o600)
+	if err != nil {
+		return true
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+		_ = file.Close()
+		return !errors.Is(err, syscall.EWOULDBLOCK)
+	}
+	if n.turn != nil {
+		_ = n.turn.Close()
+	}
+	n.turn, n.turnRoot = file, root
+	return true
 }
 
 // Notify shows one notice. It returns a *MissingNotifierError when this machine

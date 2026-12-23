@@ -71,8 +71,9 @@ func TestLimitRowsCarryResetCredits(t *testing.T) {
 		accounts []usage.Quota // the account in use is last
 		want     []string      // the account in use is first
 	}{
-		{"one account", []usage.Quota{reported(only)}, []string{"~/.codex 2 false"}},
-		{"one account, not reported", []usage.Quota{only}, []string{"~/.codex unknown unknown"}},
+		// One account is not named; its values are still carried.
+		{"one account", []usage.Quota{reported(only)}, []string{" 2 false"}},
+		{"one account, not reported", []usage.Quota{only}, []string{" unknown unknown"}},
 		{"another home", []usage.Quota{reported(extra), only}, []string{"~/.codex unknown unknown", "~/.codex-2 2 false"}},
 	} {
 		t.Run(c.name, func(t *testing.T) {

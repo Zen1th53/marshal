@@ -15,6 +15,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/artifact"
 	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -375,5 +376,21 @@ func TestGovernedArtifactOutput(t *testing.T) {
 	}
 	if out := r.artifactOutput(result); out.stdout != "" {
 		t.Errorf("a changed artifact was used: %q", out.stdout)
+	}
+}
+
+// What the provider reported about the finished work is kept with a result that
+// is handed in after a crash.
+func TestSavedResultKeepsItsModelTime(t *testing.T) {
+	tokens, ms := int64(900), int64(9000)
+	saved := driver.RecoveredAttempt{Provider: "claude", Usage: execution.ProviderUsage{Reported: true, CompletionTokens: &tokens, ModelMs: &ms}}
+	req := driver.Request{RunID: "run", Task: marshal.Task{PlanTaskID: "a"}}
+	handin := marshal.HandIn{Mode: marshal.Native, Provider: "claude", RuntimeObserved: savedUsage(saved, req)}
+	if u := MarshalTaskUsage(handin, "run", "a"); u.ModelMs == nil || *u.ModelMs != ms || u.CompletionTokens == nil || *u.CompletionTokens != tokens {
+		t.Fatalf("usage = %+v", u)
+	}
+	saved.Usage = execution.ProviderUsage{}
+	if got := savedUsage(saved, req); got != nil {
+		t.Fatalf("a record of nothing: %+v", got)
 	}
 }

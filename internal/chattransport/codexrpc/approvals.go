@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/chattransport/askform"
 )
 
 const (
@@ -47,6 +48,8 @@ type pendingAsk struct {
 
 	// questions, when there are any, want answers and not a yes.
 	questions []chattransport.Question
+	// form is set when a tool server asks them.
+	form *askform.Form
 }
 
 // dismiss tells Codex that nobody will decide. It does not wait.
@@ -213,8 +216,8 @@ func (g *generation) card(m Message) (ask chattransport.PermissionAsk, call stri
 		Message string `json:"message"`
 		Mode    string `json:"mode"`
 		Schema  struct {
-			Properties map[string]json.RawMessage `json:"properties"`
-			Required   []string                   `json:"required"`
+			Properties json.RawMessage `json:"properties"`
+			Required   []string        `json:"required"`
 		} `json:"requestedSchema"`
 	}
 	if err := json.Unmarshal(m.Params, &in); err != nil || in.ItemID == "" && m.Method != askServer {
@@ -285,7 +288,15 @@ func (g *generation) card(m Message) (ask chattransport.PermissionAsk, call stri
 		answers.yes = map[string]any{"action": "accept", "content": map[string]any{}}
 		answers.no = map[string]any{"action": "decline"}
 		answers.never = map[string]any{"action": "cancel"}
-		if in.Mode != "form" || len(in.Schema.Properties)+len(in.Schema.Required) > 0 {
+		var fields map[string]json.RawMessage
+		_ = json.Unmarshal(in.Schema.Properties, &fields)
+		if in.Mode == "form" && len(fields) > 0 {
+			if form, err := askform.Read(in.Message, in.Schema.Properties, ""); err == nil {
+				answers.yes, answers.form, answers.questions = nil, form, form.Questions
+				break
+			}
+		}
+		if in.Mode != "form" || len(fields)+len(in.Schema.Required) > 0 {
 			// It wants more than a yes, and Marshal has no form for it.
 			answers.yes = nil
 			text = "The tool server " + server + " asked a question that Marshal cannot show, so it got no answer: " + in.Message
@@ -418,6 +429,13 @@ func (s *Session) Answer(ctx context.Context, ask chattransport.PermissionAsk, a
 	return s.settle(ctx, ask, func(a *pendingAsk) (any, error) {
 		if err := chattransport.CheckAnswers(a.questions, answers); err != nil {
 			return nil, err
+		}
+		if a.form != nil {
+			content, err := a.form.Answer(answers)
+			if err != nil {
+				return nil, chattransport.Refuse(err)
+			}
+			return map[string]any{"action": "accept", "content": content}, nil
 		}
 		return answersFor(a.questions, answers), nil
 	})

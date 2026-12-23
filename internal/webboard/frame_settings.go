@@ -2,9 +2,10 @@ package webboard
 
 import "time"
 
-const frameSettingsWait = 75 * time.Millisecond
-
 var (
+	// frameSettingsWait is how long a frame waits for a capability read
+	// before it goes out with the previous one.
+	frameSettingsWait = 75 * time.Millisecond
 	// frameSettingsEvery is how long a frame reuses the last capability
 	// read when the settings source has no revision.
 	frameSettingsEvery = 2 * time.Second

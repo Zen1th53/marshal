@@ -1120,6 +1120,12 @@ func (c *HostSession) Wake() {
 	}
 }
 
+// hostRetryPause is how long the conversation waits after the journal failed.
+const hostRetryPause = 5 * time.Second
+
+// wakeLater is Wake after a pause.
+func (c *HostSession) wakeLater() { time.AfterFunc(hostRetryPause, c.Wake) }
+
 func (c *HostSession) allowResume() {
 	c.mu.Lock()
 	c.mayResume = true
@@ -1156,6 +1162,11 @@ func (c *HostSession) sendNext() bool {
 	if c.ctx.Err() != nil || c.closing.Load() || c.sessions.draining() {
 		return false
 	}
+	if err := c.outbox.saveUnsaved(c.ctx); err != nil {
+		c.fail(err)
+		c.wakeLater()
+		return false
+	}
 	open, err := c.queue.Open(c.ctx)
 	if err != nil {
 		c.fail(err)
@@ -1190,6 +1201,9 @@ func (c *HostSession) sendNext() bool {
 		return false
 	case err != nil:
 		c.fail(err)
+		if c.outbox.hasUnsaved() {
+			c.wakeLater()
+		}
 		if m.State == hostlog.MessageRefused {
 			c.limitRefused(err.Error())
 		}
@@ -1217,15 +1231,19 @@ func (c *HostSession) ensureRunning() (uint64, error) {
 	case conversation.ProviderSession == "" || !c.driver.Capabilities().Resume:
 		return 0, fmt.Errorf("%w: the provider has ended and this conversation cannot be continued", model.ErrUnavailable)
 	}
-	if err := c.outbox.Ended(c.ctx, conversation.Generation); err != nil {
-		return 0, err
-	}
 	next := conversation
 	next.Generation++
-	if err := c.sessions.note(c.ctx, next); err != nil {
-		return 0, err
+	err := c.outbox.Ended(c.ctx, conversation.Generation)
+	if err == nil {
+		err = c.sessions.note(c.ctx, next)
 	}
-	if err := c.sessions.mark(c.ctx, c.id, next.Generation, hostlog.CheckpointStarting, ""); err != nil {
+	if err == nil {
+		err = c.sessions.mark(c.ctx, c.id, next.Generation, hostlog.CheckpointStarting, "")
+	}
+	if err != nil {
+		// The journal failed and nothing was started, so this was no attempt.
+		c.allowResume()
+		c.wakeLater()
 		return 0, err
 	}
 	c.continuing(next.Generation)
@@ -1585,21 +1603,46 @@ func (c *HostSession) finishTurn(seen chattransport.Observation) {
 		return
 	}
 	c.withdraw(func(o chattransport.Observation) bool { return string(o.Turn) == turn })
-	// An edited message was sent as its own ID with "#" and the revision.
-	names, message := c.picturesOf(turn), turn
-	if at := strings.LastIndexByte(turn, '#'); at > 0 && len(names) == 0 {
-		message = turn[:at]
-		names = c.picturesOf(message)
+	c.dropPictures()
+}
+
+// dropPictures removes the pictures of messages that are over: the one that had
+// the turn, and those that were added to it.
+func (c *HostSession) dropPictures() {
+	// The pictures of a message are bound before it is saved. One that is being
+	// accepted now is not over; the next turn looks again.
+	if !c.adding.TryLock() {
+		return
+	}
+	defer c.adding.Unlock()
+	c.mu.Lock()
+	none := len(c.pictures) == 0
+	c.mu.Unlock()
+	if none {
+		return
 	}
 	ctx, cancel := saveContext(context.Background())
 	defer cancel()
-	if receipt, err := c.journal.Receipt(ctx, turn); len(names) == 0 || err != nil || receipt.State != hostlog.MessageCompleted {
-		return
+	open, err := c.queue.Open(ctx)
+	if err != nil {
+		return // the next host removes them
 	}
+	var names, used []string
 	c.mu.Lock()
-	delete(c.pictures, message)
+	for message, pictures := range c.pictures {
+		if slices.ContainsFunc(open, func(m hostlog.QueuedMessage) bool { return m.ID == message }) {
+			used = append(used, pictures...)
+		} else {
+			names = append(names, pictures...)
+			delete(c.pictures, message)
+		}
+	}
 	c.mu.Unlock()
-	c.fail(c.sessions.pictures.Remove(c.id, names...))
+	// A message that is sent again has the pictures of the first one.
+	names = slices.DeleteFunc(names, func(name string) bool { return slices.Contains(used, name) })
+	if len(names) > 0 {
+		c.fail(c.sessions.pictures.Remove(c.id, names...))
+	}
 }
 
 // processEnded settles what ended with a provider process. why is what the

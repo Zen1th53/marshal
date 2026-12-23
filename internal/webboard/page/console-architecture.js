@@ -355,7 +355,9 @@ export function architecture(root, actions = {}) {
     return !!entry && reveal(entry[0]);
   }
 
-  function clearDraft(anchor) {
+  // clearDraft drops a saved note, not what was typed in its place since then.
+  function clearDraft(anchor, saved) {
+    if (drafts.get(anchor) !== saved) return;
     drafts.delete(anchor);
     if (nodes.has(selected) && elements.get(selected)?.id === anchor) inspect(selected);
   }

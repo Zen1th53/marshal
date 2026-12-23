@@ -434,19 +434,73 @@ func (c *HostSession) takeWaiting(ctx context.Context, from string) {
 	c.fail(err)
 	pictures, err := openPictures(ctx, c.journal, from)
 	c.fail(err)
-	for _, m := range waiting {
-		if err != nil || m.Notice || m.Held || m.State != hostlog.MessageIntent || len(pictures[m.ID]) > 0 {
-			continue // it stays in the conversation it was written in
-		}
-		// Saved here first, so that it cannot get lost.
-		if _, err := c.Send(ctx, HostMessage{ID: chattransport.NewTurn("").ID, Text: string(m.Text)}); err != nil {
-			c.fail(err)
-			break
-		}
-		_, err := c.journal.RemoveQueued(ctx, from, m.ID, m.Revision)
-		c.fail(err)
+	if err != nil {
+		return
 	}
+	bring := func(held bool) (brought bool) {
+		for _, m := range waiting {
+			if m.Held != held || m.Notice || m.State != hostlog.MessageIntent || len(pictures[m.ID]) > 0 && !c.driver.Capabilities().Pictures {
+				continue // it stays in the conversation it was written in
+			}
+			names, err := c.copyPictures(from, pictures[m.ID])
+			if err != nil {
+				c.fail(err)
+				continue
+			}
+			// Saved here first, so that it cannot get lost.
+			message := HostMessage{ID: chattransport.NewTurn("").ID, Text: string(m.Text), Pictures: names}
+			if held {
+				err = c.addHeld(ctx, message)
+			} else {
+				_, err = c.Send(ctx, message)
+			}
+			if err != nil {
+				c.fail(err)
+				break
+			}
+			brought = true
+			_, err = c.journal.RemoveQueued(ctx, from, m.ID, m.Revision)
+			c.fail(err)
+		}
+		return brought
+	}
+	// The held ones first and without a wake, so that none goes out before the
+	// queue is held again.
+	if bring(true) {
+		c.fail(c.queue.Hold(ctx))
+	}
+	bring(false)
 	c.publish()
+}
+
+func (c *HostSession) addHeld(ctx context.Context, m HostMessage) error {
+	c.adding.Lock()
+	defer c.adding.Unlock()
+	if err := c.addPictures(ctx, m.ID, m.Pictures); err != nil {
+		return err
+	}
+	_, err := c.queue.Add(ctx, OutboxMessage{ID: m.ID, Text: m.Text})
+	return err
+}
+
+// copyPictures puts pictures of another conversation into this one.
+func (c *HostSession) copyPictures(from string, names []string) ([]string, error) {
+	if len(names) == 0 {
+		return nil, nil
+	}
+	pictures, err := c.sessions.pictures.Read(from, names)
+	if err != nil {
+		return nil, err
+	}
+	copied := make([]string, len(pictures))
+	for i, p := range pictures {
+		put, err := c.sessions.pictures.Put(c.id, p.Data)
+		if err != nil {
+			return nil, err
+		}
+		copied[i] = put.ID
+	}
+	return copied, nil
 }
 
 // tellFirst keeps what the provider has to know before the next message.

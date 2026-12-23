@@ -21,6 +21,7 @@ let now = start;
 const refreshNote = new Element();
 let actions = 0;
 const context = vm.createContext({
+  boardNow: () => context.Date.now(),
   auth: () => ({}),
   setText: (id, value) => { assert.equal(id, 'team-refresh-note'); refreshNote.textContent = value; },
   boardFetch: async (url, opts) => {

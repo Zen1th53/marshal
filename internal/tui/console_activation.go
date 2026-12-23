@@ -60,10 +60,10 @@ func (w *Workspace) attachConsole(actor string) {
 	c.focus = &consoleFocus{}
 	c.thread = w.newConsoleThread()
 	c.firstUse = w.newConsoleFirstUse()
-	// The adapter saves as owner. Never give it an input path for
+	// Only the owner changes the preference. Never give it an input path for
 	// an anonymous attachment or a different actor.
 	if actor == "owner" {
-		c.panels = w.newConsolePanels(c.capturePanels)
+		c.panels = w.newConsolePanels(actor, c.capturePanels)
 	}
 	w.typing.settle = nil
 	w.palette.consoleStatus = c
