@@ -538,6 +538,11 @@ func providerAuthFailureEvidence(provider, raw string) (detected, providerSpecif
 		if strings.Contains(joined, "not logged in") && (strings.Contains(joined, "/login") || strings.Contains(joined, "claude login") || strings.Contains(joined, "claude auth login")) {
 			return true, true
 		}
+	case "agy":
+		// It prints a link to open and waits a minute for the answer.
+		if strings.Contains(joined, "authentication required. please visit the url to log in") {
+			return true, true
+		}
 	case "opencode":
 		if strings.Contains(joined, "opencode auth login") && (strings.Contains(joined, "not signed in") || strings.Contains(joined, "unauthorized") || strings.Contains(joined, "authentication")) {
 			return true, true
