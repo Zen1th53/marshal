@@ -846,8 +846,8 @@
     },
     {
       "path": "internal/adapter/codex/codex_test.go",
-      "sha256": "2fd2d0b41f4d87ff497aebf5b3d47aec935591c505d70341d3fe532a08af11b2",
-      "bytes": 17361
+      "sha256": "20b9b39ff824095698eb28d687d6310dc7dc82e21f226c346759d5e59dc07f58",
+      "bytes": 17441
     },
     {
       "path": "internal/adapter/codex/effort_test.go",
