@@ -126,11 +126,11 @@ const settle = () => new Promise(resolve => setImmediate(resolve));
   assert.match(thread.above.textContent, /The earlier one is kept under Conversations\./);
 
   // A reset that has passed is not announced as one to come.
-  const dated = until => ui.update({act: {}, conversation: {id: "chat-1", limit: {until}, queue: [{...waits, held: false}]},
+  const limitedUntil = until => ui.update({act: {}, conversation: {id: "chat-1", limit: {until}, queue: [{...waits, held: false}]},
     thread: {available: true, turns: []}});
-  dated(new Date(Date.now() + 3600000).toISOString());
+  limitedUntil(new Date(Date.now() + 3600000).toISOString());
   assert.match(thread.below.textContent, /goes out by itself after the reset at/);
-  dated(new Date(Date.now() - 60000).toISOString());
+  limitedUntil(new Date(Date.now() - 60000).toISOString());
   assert.match(thread.below.textContent, /was due to reset at .*goes out by itself shortly\./);
 
   // What waits for a limit says when it goes on, next to what is held and with

@@ -3,6 +3,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"time"
@@ -41,6 +42,8 @@ type quitHold struct {
 	unknown bool
 	// draft is a message in the chat that was not sent.
 	draft bool
+	// others counts the other terminals that are open on this project.
+	others int
 	// command is a command of this window that has not finished.
 	command bool
 }
@@ -92,6 +95,9 @@ func quitAskStatus(kind quitAskKind, h quitHold) string {
 		note = "Quitting closes the Marshal chat."
 	default:
 		note = "Nothing is running."
+	}
+	if h.others > 0 {
+		note += fmt.Sprintf(" %d more %s open here.", h.others, pickWord(h.others, "terminal is", "terminals are"))
 	}
 	if h.command {
 		note += " The command you started here may end unfinished."
@@ -158,6 +164,9 @@ func (w *Workspace) quitFacts(ctx context.Context) (quitAskKind, quitHold) {
 	if w.guestWindow() {
 		h.command = w.commandBusy.Load()
 		h.working, h.running, h.unknown = w.workInHost(ctx)
+		if others := w.otherTerminals.Load(); others != nil && !h.unknown {
+			h.others = (*others)(ctx)
+		}
 		return quitAskLeave, h
 	}
 	h.working, h.running, h.sessions = w.quitWouldStopWork(), w.runningManualSteps(), w.openProviderSessions()
