@@ -17,12 +17,11 @@ func savePasteIntent(root string, turn chattransport.Turn) (string, error) {
 	if err := statepath.CheckPath(root, path); err != nil {
 		return "", err
 	}
-	d, err := chattransport.Persisted(nil, path)
+	d, err := chattransport.OpenOutbox(path)
 	if err != nil {
 		return "", err
 	}
-	defer d.Close()
-	if err := d.Prepare(turn); err != nil {
+	if err := d.Save(turn); err != nil {
 		return "", err
 	}
 	return path, nil
@@ -31,11 +30,10 @@ func completePasteIntent(item sayItem) error {
 	if item.outboxPath == "" {
 		return nil
 	}
-	d, err := chattransport.Persisted(nil, item.outboxPath)
+	d, err := chattransport.OpenOutbox(item.outboxPath)
 	if err != nil {
 		return err
 	}
-	defer d.Close()
 	return d.Resolve(item.messageID)
 }
 func pendingPasteIntents(root string) ([]chattransport.Turn, error) {
@@ -59,14 +57,13 @@ func pendingPasteIntents(root string) ([]chattransport.Turn, error) {
 		if err := statepath.CheckPath(root, path); err != nil {
 			return nil, err
 		}
-		d, err := chattransport.Persisted(nil, path)
+		d, err := chattransport.OpenOutbox(path)
 		if err != nil {
 			return nil, err
 		}
 		if pending := d.Pending(); pending != nil {
 			turns = append(turns, *pending)
 		}
-		d.Close()
 	}
 	return turns, nil
 }

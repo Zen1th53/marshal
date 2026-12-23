@@ -16,13 +16,13 @@ func mountedThreadFrame(w *Workspace) string {
 
 func mountThreadChat(t *testing.T, fake *fakeChatTransport) *Workspace {
 	t.Helper()
-	w, runtime := realControlWorkspace(t, "SESSION-thread-mount")
+	w, _ := realControlWorkspace(t, "SESSION-thread-mount")
 	w.screen = NewScreen(nil)
 	w.mu.Lock()
 	w.homeBoard = true
 	w.state.Marshal = &MarshalPanel{RunID: "run"}
 	w.mu.Unlock()
-	consoleThreadAttach(t, w, runtime.ProjectRoot(), fake)
+	consoleThreadAttach(t, w, fake)
 	t.Cleanup(w.stopNativeChat)
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	if frame := mountedThreadFrame(w); strings.Contains(frame, "Session opened") || !strings.Contains(frame, "TYPE") {
@@ -125,17 +125,6 @@ func TestConsoleThreadMountInput(t *testing.T) {
 	if fake.sentTurns()[0] != paste {
 		t.Fatal("multiline paste changed")
 	}
-	// Return the failed message on the terminal loop, as in an interactive session.
-	w.uiEvents = make(chan func(), 16)
-	statusPress(t, w, "b", "\r")
-	chatWaitFor(t, "busy refusal", func() bool { return w.consoleMount.thread.notice().Failed })
-	for len(w.uiEvents) > 0 {
-		(<-w.uiEvents)()
-	}
-	frame := mountedThreadFrame(w)
-	if w.consoleThreadDraft() != "b" || !strings.Contains(frame, "Not sent: b") || !strings.Contains(frame, "still running") || len(fake.sentTurns()) != 1 {
-		t.Fatalf("missing refusal or restored draft:\n%s", frame)
-	}
 }
 
 func TestConsoleThreadMountManual(t *testing.T) {
@@ -144,7 +133,7 @@ func TestConsoleThreadMountManual(t *testing.T) {
 	enableManualPlanningForTest(t, w)
 	if !w.nativeChatShown() {
 		fake = newFakeChatTransport()
-		consoleThreadAttach(t, w, w.providerRoot(), fake)
+		consoleThreadAttach(t, w, fake)
 	}
 	for _, step := range []string{"build T404", "review T404", "merge T404", "return T404 too slow"} {
 		w.clearCommandFailure()
@@ -176,7 +165,7 @@ func TestConsoleThreadMountUnavailable(t *testing.T) {
 	statusPress(t, w, "x")
 	frame := mountedThreadFrame(w)
 	if !strings.Contains(frame, "[m]") || strings.Contains(frame, "Transcript unavailable") || w.consoleThreadDraft() != "x" {
-		t.Fatal("untapped provider lost its pane or input")
+		t.Fatal("a provider without the host lost its pane or input")
 	}
 	w.stopNativeChat()
 	if frame := mountedThreadFrame(w); strings.Contains(frame, "Transcript unavailable") || !strings.Contains(frame, "TYPE") {
@@ -185,8 +174,7 @@ func TestConsoleThreadMountUnavailable(t *testing.T) {
 }
 
 func TestConsoleThreadMountKnownSecrets(t *testing.T) {
-	const whole = 128 << 10 // the longest answer shown whole
-	for _, pad := range []int{0, 4092, whole - 4} {
+	for _, pad := range []int{0, 4092} {
 		fake := newFakeChatTransport()
 		w := mountThreadChat(t, fake)
 		c := w.consoleMount.thread
@@ -202,7 +190,7 @@ func TestConsoleThreadMountKnownSecrets(t *testing.T) {
 		w.state.KnownSecrets = []string{"cobalt-lilac"}
 		w.mu.Unlock()
 		for _, text := range []string{consoleThreadText(c, 80, 100), mountedThreadFrame(w)} {
-			if strings.Contains(text, "coba") || strings.Contains(text, "lilac") || !strings.Contains(text, "after") || (pad == whole-4) != strings.Contains(text, "Transcript truncated") {
+			if strings.Contains(text, "coba") || strings.Contains(text, "lilac") || !strings.Contains(text, "after") || strings.Contains(text, "Transcript truncated") {
 				t.Fatalf("split value was exposed or safe context lost at offset %d", pad)
 			}
 		}

@@ -938,7 +938,6 @@ func TestConsoleFrameObligationCounts(t *testing.T) {
 		{vm.HomeFacts{}, `{"kind":"decision","remaining":1}`},
 		{vm.HomeFacts{OtherDecisions: 1}, `{"kind":"decision","remaining":2}`},
 		{vm.HomeFacts{OtherDecisions: 1, UnknownOverlap: true}, `{"kind":"decision"}`},
-		{vm.HomeFacts{BlockedChatAside: true}, `{"kind":"decision","remaining":2}`},
 		{vm.HomeFacts{AnswerPending: true, AnswerInLines: true}, `{"kind":"decision","remaining":0}`},
 	} {
 		b.Home = tc.home

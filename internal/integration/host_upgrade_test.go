@@ -230,7 +230,7 @@ func checkStored(t *testing.T, layout project.Layout) (marshal.Run, []string) {
 	if records, err := app.WorkerAttempts(layout.Root); err != nil || len(records) != 1 || records[0].TaskID != "T1" {
 		t.Errorf("the worker record of the earlier version: %+v, %v", records, err)
 	}
-	outbox, err := chattransport.Persisted(nil, statepath.Path(layout.Root, "chat-outbox.json"))
+	outbox, err := chattransport.OpenOutbox(statepath.Path(layout.Root, "chat-outbox.json"))
 	if err != nil {
 		t.Errorf("the unsent message: %v", err)
 	} else if pending := outbox.Pending(); pending == nil || pending.ID != "synthetic-message" {

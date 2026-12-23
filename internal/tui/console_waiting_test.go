@@ -30,7 +30,7 @@ func waitingConsole(t *testing.T, structured bool) (*Workspace, *fakeChatTranspo
 	w.theme = NewTheme(ThemeNoColor, true, false)
 	fake := newFakeChatTransport()
 	if structured {
-		consoleThreadAttach(t, w, runtime.ProjectRoot(), fake)
+		consoleThreadAttach(t, w, fake)
 	} else {
 		w.attachNativeChat(fake, runtime.ProjectRoot(), nil, nil, nil, nil, "", false)
 	}
@@ -155,8 +155,7 @@ func TestConsoleOpenChatFirstUse(t *testing.T) {
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	firstUseFrame(w)
 	w.workers.wg.Wait()
-	consoleThreadAttach(t, w, w.workDir, newFakeChatTransport())
-	t.Cleanup(w.stopNativeChat)
+	showThread(t, w, newConsoleThreadLog())
 	for _, focused := range []bool{true, false} {
 		w.focusNativeChat(focused)
 		// The chat's reader never ends, so watch the frame for the check.
