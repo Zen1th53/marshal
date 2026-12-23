@@ -143,8 +143,21 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		}
 	}
 	refit(vm.StatusFull)
-	fits := func() bool { return max(0, width)+extra <= room }
+	// Leave the owner a way to open Functions and conversations even when
+	// optional metrics would otherwise fill the line.
+	reserve := 0
+	if v.Cells != nil {
+		if room >= 64 {
+			reserve = len(" Functions  Conversations  tab keys ")
+		} else if room >= 40 {
+			reserve = len(" Functions  Chats  tab keys ")
+		}
+	}
+	fits := func() bool { return max(0, width)+extra+reserve <= room }
 	for _, id := range vm.TerminalStatusDropOrder(preview.CompactMode) {
+		if id == "engine" || id == "mode" {
+			reserve = 0 // keep the engine and mode before the extra buttons
+		}
 		if fits() {
 			break
 		}
@@ -199,8 +212,8 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if len(mode) > room {
 			mode = mode[:room]
 		}
-		if v.ModeCells != nil && mode == b.Top.WorkMode {
-			v.ModeCells(0, len(mode))
+		if v.Cells != nil && mode == b.Top.WorkMode {
+			v.Cells("mode", 0, len(mode))
 		}
 		return v.paintStatus(v.field(mode, room), statusAccent, true)
 	}
@@ -213,8 +226,8 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if line.Len() > 0 {
 			line.WriteString(v.paintStatus(v.glyph("›", ">"), statusMuted, true))
 		}
-		if id == "mode" && v.ModeCells != nil {
-			v.ModeCells(offset, offset+widths[id]-1)
+		if v.Cells != nil {
+			v.Cells(id, offset, offset+widths[id]-1)
 		}
 		offset += widths[id]
 		line.WriteString(v.renderSegment(id, values[id], b.Marshal, r, resetTone))
@@ -231,6 +244,22 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	}
 	if len(hint) > left {
 		hint = ""
+	}
+	if v.Cells != nil {
+		if hint != "" {
+			v.Cells("keys", room-len(hint), room)
+		}
+		for _, label := range []string{"Conversations", "Functions"} {
+			button := " " + label + " "
+			if label == "Conversations" && len(" Functions ")+len(button)+len(hint) > left {
+				button = " Chats "
+			}
+			if len(button)+len(hint) <= left {
+				end := room - len(hint)
+				v.Cells(label, end-len(button), end)
+				hint = button + hint
+			}
+		}
 	}
 	line.WriteString(v.paintStatus(statusSpaces(left-len(hint))+hint, statusMuted, true))
 	return line.String()

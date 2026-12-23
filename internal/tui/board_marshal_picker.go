@@ -513,7 +513,16 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 		body = append(body, "", v.fg("failed", view.note))
 	}
 	if view.own != nil {
-		body = append(body, view.own.lines(view.onCurrent())...)
+		lines := view.own.lines(view.onCurrent())
+		if view.own.own.blocked() == "" {
+			for i, key := range "oe" {
+				y := 3 + len(body) + i
+				if y < r.H {
+					v.hit(boardHit{row: r.Y + y, x0: r.X + 1 + in, x1: r.X + w - 1, kind: hitPicker, id: view.current, action: key})
+				}
+			}
+		}
+		body = append(body, lines...)
 	}
 	return v.box(title, body, nil, view.hint(arrows), w, h)
 }
@@ -546,4 +555,25 @@ func (view marshalPickerView) hint(arrows string) string {
 		return rest
 	}
 	return "Enter keep · " + rest
+}
+
+// A click advances and saves the displayed setting in one step. Keyboard
+// changes still stage both fields until Enter.
+func (w *Workspace) clickPickerSetting(ctx context.Context, h boardHit) {
+	if h.id == "" || w.currentMarshalProvider() != h.id {
+		return
+	}
+	w.cycleMarshalOwn(ctx, h.action == 'e')
+	view := w.marshalPickerPaint()
+	if view.own == nil || view.own.note != "" {
+		return
+	}
+	if !view.own.changed() {
+		w.setOutput("No different value is available. The model and effort are unchanged.", false)
+		w.marshalPicker.mu.Lock()
+		w.marshalPicker.note = "No different value is available."
+		w.marshalPicker.mu.Unlock()
+		return
+	}
+	w.clickMarshalPicker(ctx, h.id)
 }

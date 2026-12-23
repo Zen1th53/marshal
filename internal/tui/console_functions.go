@@ -46,6 +46,10 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		}
 		return all[i], true
 	}
+	if c.actor == "owner" {
+		add(PaletteAction{ID: "console.settings", Command: "/marshal settings"}, "Settings", "")
+		add(PaletteAction{ID: "console.sessions", Command: "/sessions"}, "Conversations", "")
+	}
 	if task := consoleStepTask(all); task != "" {
 		for _, step := range []struct{ id, title string }{
 			{"build", "Build task "}, {"review", "Review task "}, {"merge", "Merge task "}, {"return", "Return task "},
@@ -239,7 +243,11 @@ func (c *consoleStatus) listPanel(v console.StatusView, b vm.Board, cols, height
 	if cp.panelNotice != nil {
 		p.Note = cp.panelNotice.Label
 	}
+	if cp.hovering {
+		p.Scroll = cp.firstVisible
+	}
 	lines, place := p.Render(v, cols, height)
+	cp.firstVisible = place.First
 	x := cols - place.Width
 	for i := range place.Shown {
 		c.listHits = append(c.listHits, boardHit{row: height - len(lines) + place.Top + i, x0: x, x1: cols,
