@@ -385,8 +385,8 @@ follows the Manual recovery flow and waits for your next order.
 
 ### Out-of-limit pauses recover by themselves
 
-In Auto, in the default edition, when a task cannot start, or its finished work cannot be
-reviewed, because its provider is at its limit and no provider has room, the run pauses, and the runtime (the host, so a
+In Auto, in the default edition, when a task cannot start because its provider is at its
+limit and no provider has room, the run pauses, and the runtime (the host, so a
 headless host too, not the terminal) recovers it. It moves the task to another
 provider you left enabled that has limit left, or waits until a provider has
 limit left and continues the run, and writes one Activity line saying which, for
@@ -397,7 +397,7 @@ while the runtime owns the pause, on the terminal Home and on the Web Board's
 Home alike.
 
 The runtime acts only on the coded provider-limit pause of a task that has not
-started, was sent back or waits for its review, never on a task that is escalated, never on a run you
+started or was sent back, never on a task that is escalated, never on a run you
 stopped with **Stop**, never on a task you gave to a provider with
 `/marshal reassign` (that one only waits for its own provider), never to a
 provider you switched off, and never to a provider whose limit it cannot read,
@@ -406,7 +406,9 @@ waiting and never continues on a reset time alone. It reads
 `fresh-session-retry-limit` afresh before each recovery and acts at most that
 many times per task; past that, or if you set it to `0`, the paused card comes
 back and the choice is yours. When a worker reaches its limit in the middle of a build, the build
-moves to another provider with limit left in the same way. In the
+moves to another provider with limit left in the same way. A review does so too. When no
+provider that can review has limit left, the paused card offers **Wait until …**: after you
+choose it, the run goes on by itself at the reset and still waits for your **Deliver**. In the
 governed edition nothing is automatic: the card stays, and `/marshal reassign`
 (or **Move to …**) is how you switch provider.
 

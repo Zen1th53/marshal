@@ -633,26 +633,19 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 				}
 			}
 			slices.Sort(workers[1:])
-			// A worker left out only by its limit can build once that resets.
-			atLimit, until := false, time.Time{}
-			for _, worker := range workers {
-				if limitRefusal(models[worker].modelErr) || models[worker].modelErr != nil && models[worker].spent != "" {
-					atLimit, until = true, earlierReset(until, s.limitReset(worker, models[worker].spent, now))
-				}
-			}
 			for _, worker := range workers {
 				id := usedModel(worker, models[worker].model)
 				remaining, reported := left, known
 				if worker != t.Worker {
 					remaining, reported = s.routingQuota(worker, id)
 				}
-				coolUntil := modelOutUntil(worker, id)
+				until := modelOutUntil(worker, id)
 				if s.providerCoolingFor(worker, id, now) {
-					if end, _ := getProviderCooldownUntil(worker); end.After(coolUntil) {
-						coolUntil = end
+					if end, _ := getProviderCooldownUntil(worker); end.After(until) {
+						until = end
 					}
 				}
-				cooling := coolUntil.After(now)
+				cooling := until.After(now)
 				if !cooling && (!reported || HasDispatchRoom(worker, remaining)) {
 					continue
 				}
@@ -678,15 +671,11 @@ func (s *MarshalService) prepareProviderDispatch(ctx context.Context, runID stri
 					}
 				}
 				if cooling {
-					reason += " until " + formatLocalUntil(coolUntil, now)
+					reason += " until " + formatLocalUntil(until, now)
 				}
 				rejected = append(rejected, reason)
 			}
-			refusal := &roleModelError{role: "builder", detail: strings.Join(rejected, "; "), limited: atLimit, until: until}
-			if atLimit && run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
-				return providerDispatch{}, errors.Join(errSafetyProviderLimit, refusal)
-			}
-			return providerDispatch{}, refusal
+			return providerDispatch{}, &roleModelError{role: "builder", detail: strings.Join(rejected, "; ")}
 		}
 		if disabled {
 			err = &ProviderDisabledError{Provider: t.Worker, Cause: err}

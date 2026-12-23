@@ -239,12 +239,7 @@ func (s *MarshalService) pauseUnavailableCrossReviewer(ctx context.Context, runI
 		reason = "No reviewer could start the independent cross-review of task " + task + ". " + crossReviewRule
 	}
 	pause := marshal.Pause{Reason: reason, Detail: boundedRedacted("review: "+cause.Error(), runNoticeDetailLimit), TaskID: task, Resolutions: crossReviewResolutions(run, cause), ResumeState: run.State, Code: marshal.CodeReviewFailed, Action: marshal.PauseResume}
-	if s.limitWaitPause(run, &pause, cause) {
-		// The runtime resumes the review itself, so nothing is escalated.
-		pauseMarshal(&run, pause)
-		return errors.Join(marshalPauseError(run), s.save(ctx, runID, run, revision))
-	}
-	if modelChoicePause(&pause, cause) {
+	if s.reviewLimitPause(run, &pause, cause) || modelChoicePause(&pause, cause) {
 		reason = pause.Reason
 	}
 	pauseMarshal(&run, pause)

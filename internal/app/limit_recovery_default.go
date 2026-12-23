@@ -16,8 +16,8 @@ import (
 // limitPauseUntil: this edition records no reset time on its limit pause.
 func limitPauseUntil(error, time.Time) time.Time { return time.Time{} }
 
-// limitWaitPause is false: a review without a limit left is an owner card here.
-func (s *MarshalService) limitWaitPause(marshal.Run, *marshal.Pause, error) bool { return false }
+// reviewLimitPause is false: a review no provider can take keeps its own card.
+func (s *MarshalService) reviewLimitPause(marshal.Run, *marshal.Pause, error) bool { return false }
 
 // LimitPauseRecoverable is false: the owner decides every limit pause here.
 func LimitPauseRecoverable(marshal.Run, int) bool { return false }

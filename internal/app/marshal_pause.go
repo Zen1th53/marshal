@@ -368,12 +368,7 @@ func (s *MarshalService) pauseStageFailure(ctx context.Context, runID, stage str
 		pause.Code = marshal.CodeDispatchFailed
 		pause.Reason = "Marshal could not start a worker or record its hand-in."
 	}
-	if stage == "review" && s.limitWaitPause(run, &pause, cause) {
-		// The runtime resumes the review itself, so nothing is escalated.
-		pauseMarshal(&run, pause)
-		return errors.Join(marshalPauseError(run), s.save(wctx, runID, run, rev))
-	}
-	if !modelChoicePause(&pause, cause) && pause.TaskID != "" {
+	if !(stage == "review" && s.reviewLimitPause(run, &pause, cause)) && !modelChoicePause(&pause, cause) && pause.TaskID != "" {
 		pause.Reason = strings.TrimSuffix(pause.Reason, ".") + " (task " + pause.TaskID + ")."
 	}
 	pauseMarshal(&run, pause)

@@ -57,28 +57,30 @@ func limitPauseUntil(err error, now time.Time) time.Time {
 	return now.Add(defaultCooldown)
 }
 
-// limitWaitPause turns the pause of a hand-in that no reviewer could review
-// into the out-of-limit pause the runtime recovers, when a limit is what keeps
-// a reviewer out. It reports false, and leaves pause as it is, for every other
-// refusal, in Manual, and past the retry bound: those are the owner's.
-func (s *MarshalService) limitWaitPause(run marshal.Run, pause *marshal.Pause, cause error) bool {
+// reviewLimitPause makes the pause of a hand-in that no reviewer could review
+// the limit card, when a limit is what keeps a reviewer out: the owner chooses
+// to wait for the reset or stops. It reports false, and leaves pause as it is,
+// for every other refusal and in Manual, which asks in its own way.
+func (s *MarshalService) reviewLimitPause(run marshal.Run, pause *marshal.Pause, cause error) bool {
 	var role *roleModelError
 	if !errors.As(cause, &role) || !role.limited || run.Settings.EffectiveWorkMode() == marshal.WorkModeManual {
 		return false
 	}
 	i := taskIndex(run, firstNonEmpty(role.taskID, pause.TaskID))
-	if i < 0 || run.Tasks[i].State != marshal.HandedIn || run.Tasks[i].LimitRecoveries >= freshRetryLimit(s.projectSettingsSnapshot(context.Background(), run.Settings)) {
+	if i < 0 || run.Tasks[i].State != marshal.HandedIn {
 		return false
 	}
-	resume := pause.ResumeState
-	*pause = safetyPause(marshal.CodeSafetyProviderLimit, run.Tasks[i].PlanTaskID, boundedRedacted(NoStrongModel+role.role+". "+role.detail, runNoticeDetailLimit), resume)
+	pause.TaskID, pause.Code = run.Tasks[i].PlanTaskID, marshal.CodeProviderLimit
 	pause.Until = limitPauseUntil(cause, s.clock())
+	pause.Reason = "No AI tool that can review " + pause.TaskID + " has limit left. Its work is kept."
+	pause.Detail = boundedRedacted(NoStrongModel+role.role+". "+role.detail, runNoticeDetailLimit)
+	pause.Resolutions = []string{"Wait for the limit to reset, or make another AI tool available for reviews, then continue."}
 	return true
 }
 
 // limitPauseTask is the index of the task of run's pause when the pause is the
-// coded provider-limit stop of a task that has not started, was sent back or
-// waits for its review (never an escalated one), on a run no operation, command or owner stop
+// coded provider-limit stop of a task that has not started or was sent back
+// (never an escalated one), on a run no operation, command or owner stop
 // holds; -1 otherwise. It reads the persisted run only, never its free text.
 func limitPauseTask(run marshal.Run) int {
 	p := run.Pause
@@ -100,7 +102,7 @@ func limitPauseTask(run marshal.Run) int {
 		return -1
 	}
 	switch run.Tasks[i].State {
-	case marshal.Queued, marshal.Returned, marshal.Reassigned, marshal.HandedIn:
+	case marshal.Queued, marshal.Returned, marshal.Reassigned:
 		return i
 	}
 	return -1
@@ -240,15 +242,9 @@ func (s *MarshalService) RecoverLimitPause(ctx context.Context, runID string) (b
 	taskID, from := t.PlanTaskID, t.Worker
 	now := s.clock()
 	key := limitAnnounceKey(runID, &pause)
-	review := t.State == marshal.HandedIn
-	stay := false
-	if review {
-		from, stay = s.reviewRoom(ctx, policy, now)
-	} else {
-		_, stay = s.limitRoom(ctx, run, *t, from, policy, now)
-	}
+	_, stay := s.limitRoom(ctx, run, *t, from, policy, now)
 	to := ""
-	if !review && !stay && t.Mode == marshal.Native && !t.HasOwnerWorker() {
+	if !stay && t.Mode == marshal.Native && !t.HasOwnerWorker() {
 		to = s.limitTarget(ctx, run, *t, from, policy, now)
 	}
 	if to == "" && !stay {
@@ -257,11 +253,7 @@ func (s *MarshalService) RecoverLimitPause(ctx context.Context, runID string) (b
 		// gets it.
 		if s.RecordActivity != nil {
 			if _, said := limitWaitAnnounced.LoadOrStore(key, true); !said {
-				line := limitWaitActivity(from, taskID, pause.Until, now)
-				if review {
-					line = reviewWaitActivity(taskID, pause.Until, now)
-				}
-				s.RecordActivity(line)
+				s.RecordActivity(limitWaitActivity(from, taskID, pause.Until, now))
 			}
 		}
 		return false, nil, nil
@@ -320,8 +312,6 @@ func (s *MarshalService) RecoverLimitPause(ctx context.Context, runID string) (b
 		switch {
 		case to != "":
 			s.RecordActivity(buildMovedActivity(from, to, taskID))
-		case review && !said:
-			s.RecordActivity(fmt.Sprintf("%s has limit left: I resumed the review of %s.", providerHealthKey(from), taskID))
 		case !said:
 			s.RecordActivity(fmt.Sprintf("%s has limit left again — I resumed %s.", providerHealthKey(from), taskID))
 		}
@@ -336,35 +326,6 @@ func limitWaitActivity(from, taskID string, until, now time.Time) string {
 		return fmt.Sprintf("%s reached its limit — I'll resume %s when it resets (%s) or when another provider has room.", providerHealthKey(from), taskID, formatLocalUntil(until, now))
 	}
 	return fmt.Sprintf("%s reached its limit — I'll resume %s when a provider shows limit left.", providerHealthKey(from), taskID)
-}
-
-// reviewWaitActivity is limitWaitActivity for a hand-in that waits for a reviewer.
-func reviewWaitActivity(taskID string, until, now time.Time) string {
-	if now.Before(until) {
-		return fmt.Sprintf("No reviewer has limit left — I'll resume the review of %s when a limit resets (%s) or when another provider has room.", taskID, formatLocalUntil(until, now))
-	}
-	return fmt.Sprintf("No reviewer has limit left — I'll resume the review of %s when a provider shows limit left.", taskID)
-}
-
-// reviewRoom is the first provider that can review a hand-in now: one the
-// owner's settings allow, with a model for the role and known limit left. The
-// review that follows chooses its provider and model itself.
-func (s *MarshalService) reviewRoom(ctx context.Context, policy marshal.Settings, now time.Time) (string, bool) {
-	pin := policy.EffectiveReviewProvider()
-	for _, provider := range handInReviewProviders {
-		if pin != "any" && pin != provider || s.runtime.reviewAdmission(policy, provider, "") != nil {
-			continue
-		}
-		explicit := s.knowledgeRoleCLI(provider, s.Repository).ownerTurnModel(ctx)
-		id, err := s.catalogRoleModel(ctx, policy, "primary reviewer", provider, explicit, "", nil)
-		if err != nil || modelLimited(provider, id, now) {
-			continue
-		}
-		if left, known := s.routingQuota(provider, id); known && left > 0 {
-			return provider, true
-		}
-	}
-	return "", false
 }
 
 // limitRoom reports known limit room on provider for task t: the owner left
