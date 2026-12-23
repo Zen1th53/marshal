@@ -3,11 +3,15 @@
 package app
 
 import (
+	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
+	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/permission"
 )
@@ -49,5 +53,61 @@ func TestRunContinuingByItselfIsNotTheOwner(t *testing.T) {
 		if !errors.Is(err, authz.ErrDenied) && !errors.Is(err, model.ErrUnauthorized) {
 			t.Errorf("%s did not refuse the run as not its owner: %v", gate, err)
 		}
+	}
+}
+
+type ownerSeenDriver struct {
+	extremeMockDriver
+	owner chan bool
+}
+
+func (d *ownerSeenDriver) Launch(ctx context.Context, req driver.Request) (*driver.Handle, error) {
+	_, ok := auth.LocalFromContext(ctx)
+	select {
+	case d.owner <- ok:
+	default:
+	}
+	return d.extremeMockDriver.Launch(ctx, req)
+}
+
+// The host takes a run out of its limit pause by itself: the run then builds
+// under its own authority, whatever the host's own context carries.
+func TestRunTakenOutOfALimitPauseIsNotTheOwner(t *testing.T) {
+	ResetProviderCooldowns()
+	t.Cleanup(ResetProviderCooldowns)
+	h, s := executionHostFixture(t)
+	run, rev, err := s.load(t.Context(), "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	run.Tasks[0].Worker, run.Tasks[0].Mode = "codex", marshal.Governed
+	if err := s.save(t.Context(), "run", run, rev); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	s.now = func() time.Time { return now }
+	reset := now.Add(time.Minute)
+	markProviderUnavailable("codex", reset)
+	worker := &ownerSeenDriver{extremeMockDriver{mode: marshal.Governed}, make(chan bool, 1)}
+	s.GovernedDrivers = map[string]driver.Driver{"codex": worker}
+	s.Drivers = s.GovernedDrivers
+	if _, err := s.Dispatch(t.Context(), "run", "a", "work"); err == nil {
+		t.Fatal("a worker started at its limit")
+	}
+	assertProviderLimitPause(t, mustSnapshot(t, s, "run"))
+	now = reset.Add(time.Second)
+	s.QuotaLeft = func(provider string) (int, bool) { return 100, provider == "codex" }
+	owner, err := auth.LocalOwner(t.TempDir(), "project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h.recoverLimitPauses(owner.Context(t.Context()))
+	select {
+	case seen := <-worker.owner:
+		if seen {
+			t.Fatal("the run went on with the owner's identity")
+		}
+	case <-time.After(15 * time.Second):
+		t.Fatalf("the run did not go on: %+v", mustSnapshot(t, s, "run"))
 	}
 }

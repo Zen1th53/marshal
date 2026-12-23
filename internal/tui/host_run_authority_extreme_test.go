@@ -8,28 +8,8 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
-	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/marshal"
-	"github.com/Zen1th53/marshal/internal/model"
 )
-
-type authorityClient struct {
-	control.Client
-	owner    chan bool
-	byItself chan bool
-}
-
-func (*authorityClient) Snapshot(context.Context, control.Query) (control.Snapshot, error) {
-	return control.Snapshot{}, model.ErrNotFound
-}
-
-func (c *authorityClient) Submit(ctx context.Context, command control.Command) (control.Receipt, error) {
-	_, ok := auth.LocalFromContext(ctx)
-	c.owner <- ok
-	resume, _ := command.Operation.(control.MarshalResume)
-	c.byItself <- resume.ByItself
-	return control.Receipt{RequestID: command.RequestID, State: control.Accepted}, nil
-}
 
 // The host in this process reviews and delivers a continued run under the
 // authority the command brings. Continue on the Web Board used to bring none,
@@ -51,6 +31,12 @@ func TestRunContinuedInThisProcessKeepsTheOwner(t *testing.T) {
 	}
 	if !<-client.owner || <-client.byItself {
 		t.Fatal("Continue reached the host without the owner")
+	}
+	if _, err := w.marshalAmend(t.Context(), "Say hello twice."); err != nil {
+		t.Fatal(err)
+	}
+	if !<-client.owner || <-client.byItself {
+		t.Fatal("the owner's change of the goal reached the host without the owner")
 	}
 	// Nobody presses a key for the two below.
 	if _, err := w.marshalResume(withAutomaticProposalContext(t.Context())); err != nil {

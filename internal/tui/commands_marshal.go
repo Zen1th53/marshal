@@ -3070,6 +3070,11 @@ func (w *Workspace) marshalAmend(ctx context.Context, reason string) (string, er
 		if err != nil {
 			return "", err
 		}
+		if !isAutomaticProposalContext(ctx) { // the owner's change of the goal goes on under the owner
+			if ctx, err = w.hostRunContext(ctx); err != nil {
+				return "", err
+			}
+		}
 		id := uuid.NewString()
 		_, err = w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, ProjectID: w.runtime.ProjectIdentity(), SessionID: w.sessionID, TargetID: runID, ExpectedRevision: saved.Revision, Operation: control.MarshalAmend{Reason: reason}})
 		if err != nil {
