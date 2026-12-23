@@ -19531,8 +19531,8 @@
     },
     {
       "path": "internal/tui/commands_control.go",
-      "sha256": "bfcb9442368c9c907c2643f574bbe0bbaeb81934cf9c21948c5324d9728993e7",
-      "bytes": 16408
+      "sha256": "3308b0901a6495aaac36fdeb625ab42099ce481088e05f3226eac01a3cf6aef2",
+      "bytes": 16713
     },
     {
       "path": "internal/tui/commands_control_test.go",
@@ -19656,8 +19656,8 @@
     },
     {
       "path": "internal/tui/composer_menus.go",
-      "sha256": "5d75431e68cb233b6881facbc39f00db98b953410db96227526150f31139702e",
-      "bytes": 37969
+      "sha256": "8a0e50bb664300563b4dc276e51e39cdd584252e46ddf20ad3f4b6ffbad21bb9",
+      "bytes": 38543
     },
     {
       "path": "internal/tui/composer_menus_test.go",
@@ -22518,6 +22518,11 @@
       "path": "internal/tui/s10_manual_dialog_test.go",
       "sha256": "082e36fb0d7168dc28146552411ba5b6d9d271d7aaafef1f2000227b45251410",
       "bytes": 1837
+    },
+    {
+      "path": "internal/tui/said_not_silent_test.go",
+      "sha256": "cfc286d9ccde978360c7483ccdfe2d1f2266afc901bf75c652a1a9981def5052",
+      "bytes": 1966
     },
     {
       "path": "internal/tui/same_words_test.go",
