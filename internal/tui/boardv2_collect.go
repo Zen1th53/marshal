@@ -27,7 +27,7 @@ func (w *Workspace) boardV2() vm.Board {
 	w.settleReply(&b, in)
 	b.Ready.SessionLabel = firstNonEmpty(strings.ToUpper(settings.workMode), sessionLabel)
 	readiness, probed := w.executionReadiness()
-	applyReadiness(&b, readiness, probed)
+	w.applyReadinessOnce(&b, readiness, probed)
 	if plannerError != "" {
 		if line, ownerAction := planningContextLine(plannerError); line != "" {
 			if ownerAction {

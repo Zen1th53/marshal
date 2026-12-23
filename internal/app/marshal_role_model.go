@@ -82,8 +82,7 @@ func modelChoicePause(pause *marshal.Pause, cause error) bool {
 	if refusal.taskID != "" {
 		pause.TaskID = refusal.taskID
 	}
-	pause.Reason = RedactApprovalText(refusal.Error())
-	pause.Detail = RedactApprovalText(refusal.Error())
+	refusal.raiseRoleModel(pause)
 	pause.Resolutions = []string{refusal.resolution()}
 	return true
 }

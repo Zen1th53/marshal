@@ -56,12 +56,14 @@ type hostView struct {
 	Stage      string   `json:",omitempty"`
 	StageSince time.Time
 
-	Cards    []hostedCard `json:",omitempty"`
-	ReqEdits int          `json:",omitempty"`
-	Review   hostedReview
-	Contract *gateContract `json:",omitempty"`
-	Faults   hostedFaults
-	Checks   map[string]app.ProviderCheck `json:",omitempty"`
+	Cards []hostedCard `json:",omitempty"`
+	// LimitWait is the engine whose reset the owner chose to wait for.
+	LimitWait string `json:",omitempty"`
+	ReqEdits  int    `json:",omitempty"`
+	Review    hostedReview
+	Contract  *gateContract `json:",omitempty"`
+	Faults    hostedFaults
+	Checks    map[string]app.ProviderCheck `json:",omitempty"`
 	// Programs is when the owner last asked to look for the programs again.
 	Programs time.Time
 
@@ -246,6 +248,7 @@ func (w *Workspace) hostViewNow() hostView {
 		}
 	}
 	v.Cards = w.sharedOwnerCards()
+	v.LimitWait = w.limitWaitedFor(time.Now())
 	v.Faults = w.faultsToCarry()
 	if mark := w.nextGoalMark(); mark != nil {
 		v.NextAfter, v.NextAt = mark.afterRun, mark.at
