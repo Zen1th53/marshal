@@ -5,6 +5,8 @@
 // submit(capability, value, projectId) runs the existing preview, confirmation
 // and receipt flow for that exact snapshot. Return the receipt, never a link.
 // Optional evidence(row) supplies only published facts, never inferred picks.
+import { engineName, modelName, levelName, engineMark } from "./console-engines.js";
+
 const displayKey = "console-display";
 const claudeLimitsKey = "read-claude-limits";
 const pinKey = "setting-pin";
@@ -68,7 +70,9 @@ function settingsRows(frame, host) {
     const meta = host.settingMeta?.(row);
     const facts = host.evidence?.(row) ||
       (row.pick ? {pick: row.pick, why: row.pickReason, observed: true} : {});
-    const values = cap?.values || [];
+    // While Auto is locked the server offers only Manual. The other half stays
+    // drawn with its lock, as in the bottom bar, and says why when pressed.
+    const locked = row.key === "work-mode" && frame.top?.autoLocked, values = cap?.values || [];
     const writable = cap?.token && host.submit && (!claude || values.length);
     const lock = row.lockedReason || (writable ? "" : "Read only here.");
     const value = hasValue(row.value) ? row.value : row.effective;
@@ -81,7 +85,7 @@ function settingsRows(frame, host) {
     }
     const restart = row.key === "marshal-choice" && actions.capabilities?.find(c =>
       c.op === "settings/set" && c.target.kind === "setting" && c.target.id === "marshal-choice-restart" && c.token);
-    return {row, cap, restart, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, claude, current, reason, label: meta?.label || row.key,
+    return {row, cap, locked, restart, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, claude, current, reason, label: meta?.label || row.key,
       help: (row.key === "marshal-choice" || row.key === "global-cap" || /^(claude|codex|agy|opencode)-limit$/.test(row.key)) && meta?.help || facts.reason || row.help || meta?.help,
       project: actions.projectId};
   });
@@ -93,7 +97,11 @@ function visible(value) {
   return String(value ?? "").replace(/\S*token(?:=|%3d)\S*/gi, "[hidden]");
 }
 
-const engineNames = {any: "Any", claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode"};
+// Every engine and model reaches the screen by the name people say.
+const engines = ["claude", "codex", "agy", "opencode"];
+// The catalogue's own words name one engine by its command.
+const spoken = text => typeof text === "string" ? text.replace(/Antigravity \(agy\)|\bagy\b(?!-)/g, "Antigravity") : text;
+const nameOf = id => engines.includes(id) ? engineName(id) : "";
 
 // The short name and the one sentence of the settings that stand first. The
 // others keep the words of the Board and of the catalogue.
@@ -144,15 +152,17 @@ function standing(row) {
   return "";
 }
 
-// A model's id in the form people say it: "gpt-6.2-sol" is "GPT 6.2 Sol".
-const modelWord = id => id.replace(/^opencode\//, "").replace(/^gpt\b/, "GPT").split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
-const levelWord = id => ({xhigh: "Extra high"})[id] || id.charAt(0).toUpperCase() + id.slice(1);
+const levelWord = id => levelName(id).charAt(0).toUpperCase() + levelName(id).slice(1);
 const half = value => !value || value === "default" ? "Default" : value === "none" ? "Engine’s own" : value;
 
-// The letter that stands for an engine, as in the model window.
-const engineLetter = id => ({codex: "X", agy: "A", opencode: "O"})[id] || id.charAt(0).toUpperCase();
+// "opus-5.6" and "medium" are "Opus 5.6 · thinking medium".
+function modelAndLevel(model, level, known = []) {
+  const plain = /^(default|none|)$/, name = known.find(o => o.value === model && o.name !== model)?.name;
+  return (name || (plain.test(model) ? half(model) : modelName(model))) + " · thinking " + (plain.test(level || "") ? half(level).toLowerCase() : levelName(level));
+}
 
-const engineOrder = row => String(row.effective || row.value || "").split(",").map(v => v.trim()).filter(v => engineNames[v]);
+const engineOrder = value => String(value || "").split(",").map(v => v.trim()).filter(nameOf);
+const orderOf = row => engineOrder(row.effective || row.value);
 
 // What a row offers to press: groups of choices, each with the value that a
 // press sends. Nothing here decides what is allowed; the server does.
@@ -167,10 +177,11 @@ function offers(item, kept) {
     return all;
   };
   if (values.length) {
+    const all = item.locked && !values.includes("auto") ? ["auto", ...values] : values;
     const flip = values.length === 2 && values.includes("on") && values.includes("off");
-    return {kind: flip ? "switch" : "row", groups: [{current: value, choices: values.map(v => ({value: v,
-      name: engineNames[v] || item.options?.[v]?.[0] || v.charAt(0).toUpperCase() + v.slice(1),
-      meaning: item.options?.[v]?.[1], engine: engineNames[v] && v !== "any" ? v : "", pick: v === facts.pick, soon: soon[key]?.[v]}))}]};
+    return {kind: flip ? "switch" : "row", groups: [{current: value, choices: all.map(v => ({value: v,
+      name: (v === "any" ? "Any" : nameOf(v)) || item.options?.[v]?.[0] || v.charAt(0).toUpperCase() + v.slice(1),
+      meaning: item.options?.[v]?.[1], engine: nameOf(v) && v, pick: v === facts.pick, soon: soon[key]?.[v] && (item.locked || soon[key][v])}))}]};
   }
   if (models) {
     const [model = "default", level = "default"] = value.split(/\s+/);
@@ -186,15 +197,15 @@ function offers(item, kept) {
       return out;
     };
     return {kind: "row", groups: [
-      {label: "Model", current: model, choices: list(":model", models.models, model, pickModel, modelWord).map(o => ({...o, send: o.value + " " + level, engine: models.engine, model: o.value, level, pick: o.value === pickModel}))},
+      {label: "Model", current: model, choices: list(":model", models.models, model, pickModel, modelName).map(o => ({...o, send: o.value + " " + level, engine: models.engine, model: o.value, level, pick: o.value === pickModel}))},
       {label: "Thinking", current: level, choices: list(":level", models.levels, level, pickLevel, levelWord).map(o => ({...o, meaning: "", send: model + " " + o.value, pick: o.value === pickLevel}))}
     ]};
   }
   if (key === "failover-order") {
-    const order = engineOrder(row);
+    const order = orderOf(row);
     if (order.length < 2) return {kind: "text", groups: []};
     const first = String(facts.pick || "").split(",")[0];
-    return {kind: "row", numbered: true, groups: [{current: order[0], choices: keep(":order", order).filter(v => order.includes(v)).map(v => ({value: v, name: engineNames[v], engine: v,
+    return {kind: "row", numbered: true, groups: [{current: order[0], choices: keep(":order", order).filter(v => order.includes(v)).map(v => ({value: v, name: nameOf(v), engine: v,
       send: [v, ...order.filter(o => o !== v)].join(","), pick: v === first}))}]};
   }
   const list = steps[key] || (/^(codex|claude|agy|opencode)-limit$/.test(key) ? ["0", "1", "2", "3", "4"] : null);
@@ -251,12 +262,12 @@ export function mountConsoleSettings(root, host) {
   const arrive = el => move(el, {opacity: [0, 1], transform: ["translateY(6px)", "none"]});
 
   root.replaceChildren();
-  const view = add(root, "section", null, "console-settings");
+  const view = add(root, "section", null, "cv console-settings");
   const top = add(view, "div", null, "cs-top");
   const words_ = add(top, "div", null, "cs-title");
   add(words_, "h1", "Settings");
-  const says = add(words_, "p", "");
-  const find = add(top, "input", null, "cs-find");
+  const says = add(words_, "p", "", "cv-says");
+  const find = add(top, "input", null, "cv-find cs-find");
   find.type = "search";
   find.placeholder = "Find a setting";
   find.autocomplete = "off";
@@ -266,14 +277,13 @@ export function mountConsoleSettings(root, host) {
   const live = add(view, "p", "", "cs-live");
   live.setAttribute("role", "status");
   const few = add(view, "div", null, "cs-few");
-  const more = button(view, null, "more", () => { moreOpen = !moreOpen; filter(); if (moreOpen) arrive(rest); }, "cs-more");
+  const more = button(view, null, "more", () => { moreOpen = !moreOpen; filter(); if (moreOpen) arrive(rest); }, "cv-act cs-more");
   const moreName = add(more, "span", "More settings"), moreCount = add(more, "small", "");
   const rest = add(view, "div", null, "cs-rest");
   const none = add(view, "p", "", "cs-none");
-  const links = add(view, "nav", null, "cs-links");
-  links.setAttribute("aria-label", "Related pages");
+  const foot = add(view, "div", null, "cs-foot");
   if (host.docsURL) {
-    const docs = add(links, "a", "Documentation");
+    const docs = add(foot, "a", "Documentation");
     docs.href = host.docsURL;
     docs.target = "_blank";
     docs.rel = "noopener noreferrer";
@@ -388,7 +398,7 @@ export function mountConsoleSettings(root, host) {
       const b = button(set, null, key + ":option-" + (offset + i), () => press(key, c.offer.groups[index].choices[i]));
       b.setAttribute("role", "radio");
       const rank = offer.numbered && add(b, "small", "", "cs-rank");
-      if (choice.engine && !choice.model && !choice.level) add(b, "i", engineLetter(choice.engine), "cs-mark").setAttribute("aria-hidden", "true");
+      if (choice.engine && !choice.model && !choice.level) engineMark(add(b, "i"), {provider: choice.engine});
       const label = add(b, "span", choice.name);
       if (choice.pick) {
         b.dataset.pick = "";
@@ -422,10 +432,10 @@ export function mountConsoleSettings(root, host) {
     const b = button(c.control, null, key + ":switch", () => {
       const now = c.offer.groups[0].choices.find(o => o.checked)?.value;
       press(key, c.offer.groups[0].choices.find(o => o.value === (now === "on" ? "off" : "on")));
-    }, "cs-switch");
+    }, "cv-switch");
     b.setAttribute("role", "switch");
     b.setAttribute("aria-label", item.label);
-    add(b, "i", null, "cs-knob");
+    add(b, "i");
     const word = add(b, "span", "");
     return {b, word, on, off};
   }
@@ -442,8 +452,8 @@ export function mountConsoleSettings(root, host) {
     const stale = draft && draft.revision !== item.cap.revision;
     if (stale) {
       add(parent, "p", "Settings changed. Reload the current value before editing again.");
-      button(form, "Reload", key + ":reload", () => { drafts.delete(key); cells.get(key).drawn = ""; paint(key); });
-    } else button(form, "Save", key + ":apply").type = "submit";
+      button(form, "Reload", key + ":reload", () => { drafts.delete(key); cells.get(key).drawn = ""; paint(key); }, "cv-act");
+    } else button(form, "Save", key + ":apply", null, "cv-act first").type = "submit";
     form.onsubmit = event => {
       event.preventDefault();
       const now = drafts.get(key);
@@ -520,7 +530,7 @@ export function mountConsoleSettings(root, host) {
     }
     c.sets?.forEach((s, i) => {
       const at = offer.groups[i].choices.findIndex(o => o.checked);
-      const order = offer.numbered && (sent ? sent.value.split(",") : engineOrder(row));
+      const order = offer.numbered && (sent ? sent.value.split(",") : orderOf(row));
       s.made.forEach(({b, rank}, n) => {
         b.setAttribute("aria-checked", String(n === at));
         if (rank) setText(rank, String(order.indexOf(offer.groups[i].choices[n].value) + 1));
@@ -557,24 +567,23 @@ export function mountConsoleSettings(root, host) {
         const free = !item.lock && !item.values.length;
         if (free && (offer.kind === "text" || !item.models)) writer(c.details, item);
         else if (free) {
-          if (key !== "marshal-choice" && row.value !== "none none") button(c.details, "Let the engine use its own", key + ":own", () => send(key, "none none"), "cs-quiet");
+          if (key !== "marshal-choice" && row.value !== "none none") button(c.details, "Let the engine use its own", key + ":own", () => send(key, "none none"), "cv-act");
           add(c.details, "p", item.models.models.length ? "Another model of this engine:" : "Marshal has no list of this engine’s models here. One can be written, with a thinking level:");
           writer(c.details, item);
         }
-        if (item.restart) button(c.details, "Restart the chat with this now", key + ":restart-now", () => send(key, String(row.value), undefined, false, true), "cs-quiet");
+        if (item.restart) button(c.details, "Restart the chat with this now", key + ":restart-now", () => send(key, String(row.value), undefined, false, true), "cv-act");
         if (item.help && item.help !== c.lead.textContent) add(c.details, "p", item.help);
         const table = add(c.details, "dl", null, "cs-facts");
         const fact = (name, value) => { if (hasValue(value)) { add(table, "dt", name); add(table, "dd", value); } };
-        fact("Now", hasValue(row.effective) ? row.effective : "");
-        fact("Next", row.next !== row.effective ? row.next : "");
+        fact("Now", hasValue(row.effective) ? shown(item, row.effective) : "");
+        fact("Next", row.next !== row.effective && hasValue(row.next) ? shown(item, row.next) : "");
         fact("Applies", row.applies);
         fact("Set by", sourceText(row) || "Unknown");
         fact("Holds for", row.scope === "user" ? "you, in every project" : row.scope === "build" ? "this build" : row.scope);
         fact("Seen", facts.age);
-        fact("Name", key);
         if (row.ownerOnly) add(c.details, "p", "Only you can change this, never the Marshal or a worker.");
         if (item.pin) {
-          button(c.details, "Keep this value", key + ":pin", () => send(key, key, "", true), "cs-quiet");
+          button(c.details, "Keep this value", key + ":pin", () => send(key, key, "", true), "cv-act");
           add(c.details, "p", "Then Marshal does not change it by itself.");
         } else if (item.pinned) add(c.details, "p", "You keep this value. Marshal does not change it by itself.");
       }
@@ -592,14 +601,19 @@ export function mountConsoleSettings(root, host) {
     if (item.reason) return item.current;
     if (item.models) {
       const [model, level] = String(item.row.value).split(/\s+/);
-      const known = item.models.models.find(o => o.value === model && o.name !== model)?.name;
-      const name = known || (/^(default|none|)$/.test(model) ? half(model) : modelWord(model));
-      return name + " · thinking " + (/^(default|none|)$/.test(level || "") ? half(level) : levelWord(level)).toLowerCase();
+      return modelAndLevel(model, level, item.models.models);
     }
-    if (offer.numbered) return engineOrder(item.row).map(v => engineNames[v]).join(", then ");
-    const shown = item.row.value === "" ? "default" : String(item.row.value ?? "");
-    const word = offer.groups[0]?.choices.find(o => o.value === shown)?.name || item.options?.[shown]?.[0] || engineNames[shown];
-    return word || amount(item.current, /^\d+$/.test(item.current) ? item.row.units : "");
+    if (offer.numbered) return orderOf(item.row).map(nameOf).join(", then ");
+    const value = item.row.value === "" ? "default" : String(item.row.value ?? "");
+    return offer.groups[0]?.choices.find(o => o.value === value)?.name || shown(item, value === "default" ? item.current : value);
+  }
+
+  // A value of the server in the words of the page.
+  function shown(item, value) {
+    const text = String(value), order = engineOrder(text), pair = item.models && /^(\S+) · effort (\S+)$/.exec(text);
+    if (pair) return modelAndLevel(pair[1], pair[2], item.models.models);
+    if (order.length && order.length === text.split(",").length) return order.map(nameOf).join(", then ");
+    return (text === "any" ? "Any" : item.options?.[text]?.[0]) || amount(text, /^\d+$/.test(text) ? item.row.units : "");
   }
 
   // The lit field glides to the choice. It is placed at once and moved from
@@ -680,7 +694,7 @@ export function mountConsoleSettings(root, host) {
     setText(none, !items.length ? "No settings reported yet." : query && !found ? "No setting is called that." : "");
     none.hidden = !none.textContent;
     find.hidden = !items.length;
-    setText(says, items.length && items.every(i => i.lock) ? "Read only here. The values can be seen, not changed." :
+    setText(says, !items.length ? "" : items.every(i => i.lock) ? "Read only here. The values can be seen, not changed." :
       "One press changes a value, and it works at once.");
     replace();
   }
@@ -691,7 +705,8 @@ export function mountConsoleSettings(root, host) {
       const updated = settingsRows(frame, host);
       for (const item of updated) {
         const [name, sentence] = words[item.row.key] || [], meta = host.settingMeta?.(item.row);
-        item.label = name || item.label;
+        item.label = name || spoken(item.label);
+        item.help = spoken(item.help);
         item.sentence = sentence;
         item.options = meta?.opts;
         item.group = ["user", "machine", "project file"].includes(item.row.scope) && !["claude-chat-services", "codex-home"].includes(item.row.key) ? "computer" : meta?.g;

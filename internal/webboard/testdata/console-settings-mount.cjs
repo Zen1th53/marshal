@@ -34,7 +34,7 @@ function board(hash) {
   }`, env);
   env.loadSettings = async path => {
     p.imports.push(path);
-    const component = read("page/console-settings.js").replace(/^export /gm, "");
+    const component = (read("page/console-engines.js") + read("page/console-settings.js").replace(/^import .*$/m, "")).replace(/^export /gm, "");
     const adapter = read("page" + path).replace(/^import .*$/m, "").replace(/^export /gm, "");
     return vm.runInContext("(() => {" + component + "\n" + adapter + "\nreturn {mountConsoleSettingsAdapter};})()", env);
   };

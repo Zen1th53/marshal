@@ -9,7 +9,7 @@ const vm = require('node:vm');
 const fs = require('node:fs');
 const readline = require('node:readline');
 
-const component = fs.readFileSync('page/console-settings.js', 'utf8');
+const component = fs.readFileSync('page/console-settings.js', 'utf8').replace(/^import .*$/m, () => fs.readFileSync('page/console-engines.js', 'utf8').replace(/^export /gm, ''));
 const adapter = fs.readFileSync('page/console-settings-adapter.js', 'utf8');
 const app = fs.readFileSync('page/app.js', 'utf8');
 const dataURL = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64');
