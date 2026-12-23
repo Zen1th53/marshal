@@ -4404,6 +4404,17 @@
     if (!defaulted) return model;
     return model ? model + " (default)" : "Codex default (model unknown)";
   }
+  // withLinks writes text into node; a web address in it can be opened.
+  function withLinks(node, text) {
+    String(text || "").split(/(https:\/\/[^\s<>"]+)/).forEach(function (part, i) {
+      if (!part) return;
+      if (i % 2 === 0) { node.appendChild(document.createTextNode(part)); return; }
+      var a = el("a", "", part);
+      a.href = part; a.target = "_blank"; a.rel = "noopener noreferrer";
+      node.appendChild(a);
+    });
+    return node;
+  }
   function teamCard(o) {
     var li = el("li", "tcard"), head = el("div", "tc-head");
     head.appendChild(el("b", "", (o.glyph ? o.glyph + " " : "") + o.name));
@@ -4432,7 +4443,7 @@
       ci.appendChild(newBar("Marshal context used", o.contextPct, o.contextPct >= 85 ? "bad" : o.contextPct >= 65 ? "warn" : ""));
       cl.appendChild(ci); li.appendChild(cl);
     }
-    (o.problems || []).forEach(function (p) { li.appendChild(el("p", "reason", p)); });
+    (o.problems || []).forEach(function (p) { li.appendChild(withLinks(el("p", "reason"), p)); });
     var det = el("details", "tc-details");
     det.appendChild(el("summary", "", "Details"));
     if (o.facts) det.appendChild(o.facts);

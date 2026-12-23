@@ -75,6 +75,9 @@ type Header struct {
 	Provider string // codex, claude …
 	Role     string // planner/reviewer
 	State    string // e.g. "plan v2 approved 13:41" or "starting"
+	// Titled says that a title above the chat names who answers: the line holds
+	// only the rest.
+	Titled bool
 }
 
 // View is the chat widget's state. It is not safe for concurrent use; the
@@ -500,6 +503,9 @@ func (v *View) headerLine(width int, st Style) string {
 		name = clean(v.header.Name)
 	}
 	parts := []string{apply(st.Title, name)}
+	if v.header.Titled {
+		name, parts = "", []string{""}
+	}
 	var meta []string
 	for _, s := range []string{v.header.Provider, v.header.Role, v.header.State} {
 		if s = clean(s); s != "" {

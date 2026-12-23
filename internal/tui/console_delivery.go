@@ -96,6 +96,9 @@ func (w *Workspace) webConversationControl() webboard.ConversationControl {
 	}
 }
 
+// conversationBegins stands at the top once the first message is there.
+const conversationBegins = "The conversation begins here."
+
 // consolePast is the earlier turns of one terminal, beside the live ones.
 type consolePast struct {
 	turns, live []vm.ThreadTurn
@@ -135,6 +138,9 @@ func (p *consolePast) join(t *vm.Thread, hosted bool) {
 	}
 	p.live, p.more = t.Turns, t.Truncated
 	t.Turns = slices.Concat(p.turns, t.Turns)
+	if p.begins == conversationBegins {
+		t.Truncated = false // nothing is missing before it any more
+	}
 	p.first, _ = strconv.ParseUint(strings.TrimPrefix(t.Turns[0].ID, "t"), 10, 64)
 }
 
@@ -176,7 +182,7 @@ func (c *consoleThread) loadEarlier(w *Workspace) {
 		// The projection can leave out turns of this part.
 		whole := len(older.Turns) == 0 || older.Turns[0].ID == "t"+strconv.FormatUint(snap.first+1, 10)
 		if part.begins && whole {
-			p.begins = "The conversation begins here."
+			p.begins = conversationBegins
 			if part.cut {
 				p.begins = "Cut here: earlier history is not kept."
 			}
@@ -198,6 +204,9 @@ func (c *consoleThread) pastNote() string {
 	case c.scroll == (console.ThreadScroll{}):
 		return ""
 	case p.begins != "":
+		if !c.layout.AtTop(c.scroll) {
+			return "" // more stands above
+		}
 		return p.begins
 	case len(p.turns) >= consolePastTurns:
 		return "No more earlier messages can be shown at once."
@@ -587,6 +596,12 @@ func (c *consoleStatus) deliveryRows(thread *consoleThread, v boardVisual, home 
 	secrets := w.consoleThreadSecrets()
 	short := func(text control.Text) string {
 		return redactChatText(chattransport.OneLine(string(text), max(20, home.Cols-24)), secrets)
+	}
+	thread.mu.Lock()
+	cols, rows := thread.shown.cols, thread.shown.rows
+	thread.mu.Unlock()
+	if rows > 0 {
+		thread.refresh(w, cols, rows) // earlier messages may have joined since the last frame
 	}
 	if note := thread.pastNote(); note != "" {
 		add(note, "dim")

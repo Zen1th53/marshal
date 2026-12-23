@@ -69,6 +69,9 @@ type boardVisual struct {
 	// status is drawn in ("failed" for an error), "" for none.
 	statusInput bool
 	statusTone  string
+	// failure is what a command could not do. It stays until the owner types
+	// on. The Console draws it above the prompt.
+	failure string
 	// quit is the open quit question: it takes the footer line itself,
 	// highlighted, instead of a status row under it (quit_footer.go).
 	quit string

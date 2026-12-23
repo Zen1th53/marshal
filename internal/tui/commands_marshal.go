@@ -3013,7 +3013,7 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 			return
 		}
 		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser {
-			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "waiting for a Manual command"))
+			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, manualWaitsNote))
 			return
 		}
 		if run.State == marshal.Closed || run.State == marshal.Drafting || run.State == marshal.AwaitingUser {

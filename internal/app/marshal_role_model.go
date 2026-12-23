@@ -76,7 +76,21 @@ func NoStrongModelReason(cause error) string {
 	if !errors.As(cause, &refusal) {
 		return ""
 	}
+	if reason := UncheckedModelReason(cause); reason != "" {
+		return reason
+	}
 	return RedactApprovalText(NoStrongModel + refusal.role + ". " + refusal.detail + ". " + refusal.resolution())
+}
+
+// UncheckedModelReason is what the owner reads when only the check of the model
+// he chose is missing, "" for any other cause. The command comes first: a screen
+// may show only the beginning.
+func UncheckedModelReason(cause error) string {
+	var refusal *roleModelError
+	if !errors.As(cause, &refusal) || refusal.check == "" {
+		return ""
+	}
+	return RedactApprovalText("Run " + refusal.check + ", then try again: " + refusal.detail + ".")
 }
 
 func modelChoicePause(pause *marshal.Pause, cause error) bool {

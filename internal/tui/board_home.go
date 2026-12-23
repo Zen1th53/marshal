@@ -884,6 +884,12 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 	if d := b.Decision; fromYouCard(d) {
 		// The card is one line (its title, then its summary while it fits)
 		// and its keys line: "⏎ or y <yes> n <no>".
+		most, keyRows := 1, 1
+		if d.Kind == decisionDelivery {
+			// What is delivered, and the keys that answer, can be read in a
+			// narrow half beside the chat too.
+			most, keyRows = 4, 2
+		}
 		line := d.Title
 		if d.Summary != "" {
 			line += " — " + d.Summary
@@ -894,7 +900,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 				content = append(content, v.homeLines(change.Label, change.Text, cols, "", 0)...)
 			}
 		} else {
-			content = append(content, v.homeLines("From you", line, cols, "accent", 1)...)
+			content = append(content, v.homeLines("From you", line, cols, "accent", most)...)
 		}
 		enter := "⏎"
 		if !v.unicode() {
@@ -912,7 +918,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		if v.chatKeys {
 			actions = "F11 to the Board, then " + actions
 		}
-		actionRows := v.homeLines("", actions, cols, "accent", 1)
+		actionRows := v.homeLines("", actions, cols, "accent", keyRows)
 		cardEnd = actionRows[len(actionRows)-1]
 		content = append(content, actionRows...)
 	} else if d != nil && (d.Kind == decisionOldWorkers || d.Kind == decisionWorkerLimit) {

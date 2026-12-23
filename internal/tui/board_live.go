@@ -722,6 +722,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	var hits []boardHit
 	v := boardVisual{board: b, now: boardNow(), theme: th, frame: frame, focus: focus, edition: boardEdition(), note: p.Note, stopped: p.Stopped, stall: sv.stall, runtimeOwns: sv.runtimeOwns, stopArmed: ui.stopArmed, hits: &hits}
+	if v.note == manualWaitsNote && (w.manualStage.Load() != nil || boardWorkCounts(b).Workers+boardWorkCounts(b).Reviewing > 0) {
+		v.note = "" // another step still runs
+	}
 	// The shipped header shows "Marshal leads" when the Marshal leads
 	// acceptance. A fresh project has no run yet, so it reads the default.
 	accMode := p.run.Settings.AcceptanceMode
@@ -861,6 +864,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 			v.status, v.statusTone = v.fg("failed", v.status), "failed"
 		}
 	}
+	v.failure = failure
 	// The hint bar follows the state this paint shows (board_hints.go).
 	v.indexing = w.knowledgeIndexLine(v.unicode())
 	if v.indexing == "" {
@@ -963,7 +967,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The mid-run Marshal picker (m) is an overlay like help; its rows record
 	// click regions kept past the popup hit sweep below.
 	marshalPickerPopup := false
-	answerOpen := false
 	if len(popup) == 0 && w.marshalPickerOpen() {
 		r := l.Overlay(0)
 		popup = v.marshalPickerOverlay(r, w.marshalPickerPaint())
@@ -985,19 +988,15 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		}
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
-		answerOpen = true
 	}
 	// The docked chat sends Esc to the Board while ANSWER is open.
 	if v.docked {
 	}
 	if len(popup) > 0 {
-		if answerOpen {
-			// The ANSWER box clears the rows it covers: no label of the
-			// Board behind it is left cut ("Deli") or with a stray tail.
-			lines = overlayBoardClear(lines, l, th, 0, popup)
-		} else {
-			lines = overlayBoard(lines, l, th, 0, popup)
-		}
+		// A box clears the rows it covers: no label of the Board behind it is
+		// left cut ("Deli") or with a stray tail, and what stands below a short
+		// box stays whole.
+		lines = overlayBoardClear(lines, l, th, 0, popup)
 	}
 	if len(popup) > 0 {
 		// Something covers the body: only the header, the hint bar and the
@@ -1015,7 +1014,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The palette rows and help's clickable key lines are the overlay's own
 	// regions: they survive the body sweep above so a click reaches them.
 	hits = append(hits, overlayHits...)
-	if failure != "" && len(lines) > 0 {
+	if failure != "" && len(lines) > 0 && (console == nil || !console.drawn) {
 		row := len(lines) - 1
 		if row > 0 && (quitKind != quitAskNone || v.statusInput || w.interruptArmed ||
 			w.stopAsk.Load() || w.typing.ask != nil || w.inboxView.Confirming()) {
