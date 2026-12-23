@@ -111,6 +111,8 @@ function evidence(box, e, hooks) {
 
 function taskFacts(box, t, steps) {
   if (!t) return;
+  // The worker's own last sentence, unless the row says it already.
+  if (t.note && ![t.state, "built", "accepted"].includes(t.note) && !whyLine(t).includes(sentence(t.note))) node(box, "p", "ct-last", t.note);
   if (t.check && !t.waiting?.label?.includes(t.check)) node(box, "p", "", sentence(t.check));
   if (t.wait) node(box, "p", "", t.wait);
   if (t.reviewWait?.historical) node(box, "p", "ct-muted", words("Earlier request", t.reviewWait.description));
@@ -388,7 +390,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
       if (!elapsed && !beat) continue;
       const sep = () => (text || parts.length) ? " · " : "";
       if (elapsed) parts.push([sep(), "el", index, lane.elapsedSec]);
-      if (signal?.state === "quiet" && beat) parts.push([sep() + "quiet for ", "sig", index, lane.lastSignalSec]);
+      if (signal?.state === "quiet" && beat) parts.push([sep() + "last sign ", "sig", index, lane.lastSignalSec]);
     }
     const key = JSON.stringify([text, parts]);
     if (row.metaKey === key) return;
@@ -458,10 +460,19 @@ export function createConsoleTasks(root, view, hooks = {}) {
     act(row);
   }
 
+  // One action at a time: a double press counts once, also when a new frame has
+  // drawn the button anew in between.
+  let sending = false;
+  async function once(...args) {
+    if (sending) return;
+    sending = true;
+    try { return await hooks.press(...args); } finally { sending = false; }
+  }
+
   // A task that waits for the owner has its buttons in the list. Any other
   // task has them when it is open. Opening moves none of them.
   function act(row) {
-    if (row === open || row.index === 0) return controls(row, row.frame, row.task, row.runId, hooks.press);
+    if (row === open || row.index === 0) return controls(row, row.frame, row.task, row.runId, hooks.press && once);
     row.actions.replaceChildren();
     row.controlsKey = null;
     row.asking = "";
@@ -524,7 +535,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
     filters.hidden = columns.filter(c => c.size).length < 2;
   }
 
-  function paint(frame, runId, reply, message) {
+  function paint(frame, runId, reply, message, unread) {
     const active = doc.activeElement;
     const focused = [...rows.values()].find(r => r.item.contains(active));
     const tasks = new Map((frame.tasks || []).map(t => [t.id, t]));
@@ -533,7 +544,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
     const shown = [];
     for (const id of (reviews ? new Set([...tasks.keys(), ...details.keys()]) : tasks.keys())) {
       const t = tasks.get(id), e = details.get(id);
-      const look = reviews ? reviewRow(frame, id, t, e, !!reply) : taskRow(frame, t, e, tasks);
+      const look = reviews ? reviewRow(frame, id, t, e, !!reply && !unread?.has(id)) : taskRow(frame, t, e, tasks);
       if (look) shown.push({key: JSON.stringify([...scope, id, reviews && [e?.base, e?.result, e?.diffId]]), id, t, e, ...look});
     }
     if (seenScope !== JSON.stringify(scope)) {
@@ -648,10 +659,14 @@ export function createConsoleTasks(root, view, hooks = {}) {
         !current && (reviews && some || details) ? "What was kept of the reviews is unavailable now. Marshal asks again by itself." : "");
     }
     if (!details?.then) return accept(details);
+    // Until a changed task is read again, nothing is said of its review.
+    let changed;
     if (cached) {
+      const before = cached.identities;
+      changed = new Set([...identities.keys()].filter(id => before.get(id) !== identities.get(id)));
       cached.tasks = cached.tasks.filter(e => cached.identities.get(e.task) === identities.get(e.task));
     }
-    paint(frame, runId, cached, cached?.tasks.length || !reviews ? "" : "Loading the reviews…");
+    paint(frame, runId, cached, cached?.tasks.length || !reviews ? "" : "Loading the reviews…", changed);
     return details.then(accept, () => accept(null));
   }
 

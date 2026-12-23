@@ -157,8 +157,10 @@ function providerData(frame, provider, now) {
     if (quota.rows.length) accounts.push(account(quota, false, now));
   }
   const till = Date.parse(facts.verifiedTill), at = Date.parse(facts.verifiedAt);
-  const missing = worker?.installed === false || (accounts.length > 0 && accounts.every(a => a.kind === "absent"));
-  const signedOut = !missing && worker?.signedIn === false && !accounts.some(a => a.rows.length);
+  // An engine with a reading is here, whatever the last look for its program said.
+  const told = accounts.some(a => a.rows.length);
+  const missing = accounts.length > 0 && accounts.every(a => a.kind === "absent") || worker?.installed === false && !told;
+  const signedOut = !missing && worker?.signedIn === false && !told;
   if (signedOut) for (const a of accounts) [a.kind, a.says] = ["signin", "Not signed in"];
   return {
     provider, missing, accounts, active: main?.provider === provider && !!main.inUse,
@@ -346,9 +348,10 @@ function limitsPanel(root, act, refreshLimits) {
   rule.append(node("h2", "", "At a limit"), ruleText);
   root.append(top, says, status, none, engines, rule, absent);
   const rows = new Map();
-  let last;
+  let last, lastAt;
   function update(frame, now) {
     last = frame;
+    lastAt = now;
     let newest = -Infinity;
     for (const quota of frame.limits || []) {
       const at = Date.parse(quota.readAt);
@@ -372,10 +375,10 @@ function limitsPanel(root, act, refreshLimits) {
     rule.hidden = !shown.length || !ruleText.textContent;
   }
   // Every second only the countdowns move. A reset that passes changes what is
-  // known, and then everything is read again.
+  // known, and a reading grows old: then everything is drawn again.
   function tick(now) {
     const passed = [...rows.values()].some(r => r.data.accounts.some(a => a.back && a.back <= now || a.rows.some(w => w.reset && w.reset <= now)));
-    if (passed) return update(last, now);
+    if (passed || now - lastAt >= 30000) return update(last, now);
     for (const row of rows.values()) row.tick(now);
   }
   return {update, tick, vitals() {}};

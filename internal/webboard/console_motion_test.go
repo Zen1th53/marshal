@@ -45,13 +45,14 @@ func TestStylesheetMotionIsGuardedAndCheap(t *testing.T) {
 func TestMotionTokens(t *testing.T) {
 	m := readMotion(pageStylesheets(t))
 	want := map[string]string{
-		"--motion-fast": "120ms", "--motion-base": "180ms", "--motion-panel": "240ms", "--motion-ease": "ease-out",
+		"--motion-fast": "120ms", "--motion-base": "180ms", "--motion-panel": "240ms", "--motion-slow": "320ms",
+		"--motion-ease": "ease-out", "--motion-arrive": "cubic-bezier(.16,1,.3,1)", "--motion-soft": "cubic-bezier(.2,.7,.2,1)",
 	}
 	for name, value := range want {
 		if got := m.tokens[name]; got != value {
 			t.Errorf("%s is %q, want %q", name, got, value)
 		}
-		if name == "--motion-ease" {
+		if value == "ease-out" || strings.HasPrefix(value, "cubic-bezier") {
 			continue
 		}
 		if ms, ok := milliseconds(m.reducedToken(name)); !ok || ms > reducedFadeCap {

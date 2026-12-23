@@ -516,7 +516,7 @@ function timed(first) {
   const at = {...view, env, turns, live: view.element.children[3],
     show: (extra = {}) => view.update({available: true, turns, ...extra}),
     pass(seconds) { env.now += seconds * 1000; for (const fn of [...env.ticks.values()]) fn(); },
-    times: () => rows.children.filter(r => r.className === "ct-time").map(r => r.textContent)};
+    times: () => rows.children.filter(r => r.className === "ct-time").map(r => r.children.find(c => c.className === "ct-said").textContent)};
   if (first) turns.push(first);
   return at;
 }

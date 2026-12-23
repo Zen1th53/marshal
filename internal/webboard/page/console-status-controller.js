@@ -46,9 +46,10 @@ export function mountStatus(root, trigger, board) {
       ...(repo || { branch: place?.branch }),
       path: repo?.path || place?.folder || snapshot.top?.project
     };
-    // Nobody arranged this line yet: what the message box shows stays there.
+    // The suggested arrangement leaves to the message box what that shows.
     const stock = source.presets.find(p => p.suggested)?.layout || source.presets[0]?.layout;
-    const quiet = !draft && !source.revision && stock ? ["engine", "path", "branch", "plan", "rate", "host"] : [];
+    const on = layout => layout.filter(item => item.enabled).map(item => item.id).join();
+    const quiet = stock && on(stock) === on(preference.layout) ? ["engine", "path", "branch", "plan", "rate", "host"] : [];
     const options = { snapshot, repository, preference, presets, quiet, lost, now: board.now || Date.now, callbacks: { change, engine: board.engine, mode: board.mode } };
     if (api) api.update(options);
     else {

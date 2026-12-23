@@ -601,7 +601,7 @@ export function renderStatus(root, options) {
       el.append(node("span", "cs-sk", "limits"));
       if (val.peak !== null) el.append(barGauge("cs-meter", val.peak, tone));
       el.append(node("span", "cs-val", val.full));
-      if (val.left) {
+      if (quiet.length && val.left) {
         const one = node("span", "cs-left");
         one.append(node("span", "", val.left.word), barGauge("cs-meter", val.left.pct, tone), node("b", "", val.left.pct + "% left"));
         el.append(one);
@@ -733,7 +733,7 @@ export function renderStatus(root, options) {
       }
       // Compare display content, independent of frame and callback identity.
       // Labels can change alone, and fit chooses the reset form below.
-      const content = id === "mode" ? [val, values.autoLocked] : id === "engine" ? [val, Boolean(callbacks.engine)] :
+      const content = id === "mode" ? [val, values.autoLocked] : id === "limits" ? [val, quiet.length] : id === "engine" ? [val, Boolean(callbacks.engine)] :
         id === "ctx" ? val.pct : id === "tokens" ? val.text : id === "resets" ? [val.alone, val.beside] : val;
       const key = JSON.stringify(content);
       const previous = painted.get(el);
@@ -871,7 +871,7 @@ export function renderStatus(root, options) {
     const ids = asked.filter(id => !quiet.includes(id));
     line.dataset.quiet = String(ids.length < asked.length);
     paintLine(ids);
-    preview(current, asked);
+    preview(current, ids);
     custom.hidden = false;
     presets.forEach((preset, i) => {
       const active = enabled(preset.Layout);
@@ -886,7 +886,7 @@ export function renderStatus(root, options) {
       if (preset.Suggested) heading.append(node("small", "", "Marshal’s pick"));
       if (selected) heading.append(node("span", "cs-check", "✓"));
       const sample = node("span", "cs-preview");
-      preview(sample, active);
+      preview(sample, selected ? ids : active);
       // The preview is not part of the name. A hint would only repeat the name,
       // over the preset above.
       card.dataset.hint = "none";

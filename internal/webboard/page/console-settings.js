@@ -53,14 +53,6 @@ function settingsRows(frame, host) {
   const first = firstKeys.map(keys => keys.map(key => listed.find(row => row.key === key && row.scope !== "build"))
     .find(Boolean)).filter(Boolean);
   const rows = first.concat(listed.filter(row => !first.includes(row)));
-  const display = actions.console;
-  if (display?.preference) {
-    rows.push({
-      key: displayKey, value: display.preference.hideDots ? "off" : "on",
-      scope: "user", source: "Console preferences", ownerOnly: true,
-      help: "Show faint dots in empty space on the welcome screen."
-    });
-  }
   return rows.map(row => {
     const dots = row.key === displayKey;
     const claude = row.key === (host.claudeLimitsKey || claudeLimitsKey);
@@ -153,14 +145,8 @@ const modelWord = id => id.replace(/^opencode\//, "").replace(/^gpt\b/, "GPT").s
 const levelWord = id => ({xhigh: "Extra high"})[id] || id.charAt(0).toUpperCase() + id.slice(1);
 const half = value => !value || value === "default" ? "Default" : value === "none" ? "Engine’s own" : value;
 
-// drawModelMark is the one place that draws the mark of an engine or a model.
-// The page's living marks take the place of its points once they are there.
-export function drawModelMark(el, facts) {
-  el.dataset.engine = facts.engine || "";
-  if (facts.level) el.dataset.level = facts.level;
-  el.setAttribute("aria-hidden", "true");
-  globalThis.consoleLiving?.model(el, {provider: facts.engine, model: facts.model || "", level: facts.level || ""});
-}
+// The letter that stands for an engine, as in the model window.
+const engineLetter = id => ({codex: "X", agy: "A", opencode: "O"})[id] || id.charAt(0).toUpperCase();
 
 // What a row offers to press: groups of choices, each with the value that a
 // press sends. Nothing here decides what is allowed; the server does.
@@ -392,7 +378,7 @@ export function mountConsoleSettings(root, host) {
     const made = g.choices.map((choice, i) => {
       const b = button(set, null, key + ":option-" + (offset + i), () => press(key, c.offer.groups[index].choices[i]));
       b.setAttribute("role", "radio");
-      if (choice.engine) drawModelMark(add(b, "i", null, "cs-mark"), {engine: choice.engine, model: choice.model, level: choice.level});
+      if (choice.engine && !choice.model && !choice.level) add(b, "i", engineLetter(choice.engine), "cs-mark").setAttribute("aria-hidden", "true");
       const label = add(b, "span", choice.name);
       if (choice.pick) {
         b.dataset.pick = "";

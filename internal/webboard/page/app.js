@@ -2521,17 +2521,15 @@
     var first = updateConsoleFirst(f);
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
     show("console-lead", !first);
-    consoleStart(!first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
-      consoleViewNow() === "chat");
-    var starting = $("console-shell").hasAttribute?.("data-start");
+    var starting = !first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
+      consoleViewNow() === "chat";
+    consoleStart(starting);
     if (starting) lead = "What should Marshal build?";
-    var dots = false;
-    if (!changed("console", [lead, project, dots, offline.hidden, offline.textContent])) return;
+    if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
     setText("console-project", project);
     setText("console-offline", offline.textContent);
     show("console-offline", !offline.hidden);
-    show("console-dots", dots);
   }
 
   function renderTop(f) {

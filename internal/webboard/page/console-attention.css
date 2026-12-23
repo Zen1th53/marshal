@@ -95,7 +95,6 @@
   font: 500 13px/1.35 var(--ca-mono);
   padding: 4px 14px;
   cursor: pointer;
-  transition: background-color var(--motion-fast) var(--motion-soft), border-color var(--motion-fast) var(--motion-soft), transform var(--motion-fast) var(--motion-soft);
   white-space: normal;
   overflow-wrap: anywhere;
 }
@@ -164,6 +163,7 @@
 @media (prefers-reduced-motion: no-preference) {
   .ca-place[data-enter] { animation: ca-rise var(--motion-slow) var(--motion-arrive); transform-origin: 50% 100%; }
   .ca-ghost { animation: ca-leave 110ms var(--motion-soft) forwards; }
+  .ca-face button { transition: transform var(--motion-fast) var(--motion-soft); }
   .ca-face button:active { transform: scale(.97); }
 }
 @media (prefers-reduced-motion: reduce) {
