@@ -98,6 +98,7 @@ func newClaude(o ClaudeOptions, d chattransport.DriverOptions, record func(line 
 		Helpers:      &Helpers{Capability: "subagent-transcript", Parent: claudeParent},
 		ToolName:     claudeTool,
 		Notices:      true,
+		Closes:       true,
 		Limits:       &Limits{Main: "plan", From: "claude session", Window: claudeLimit, Changed: limits.changed},
 		ReadsAccount: true,
 	}, d)

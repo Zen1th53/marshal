@@ -91,6 +91,9 @@ type Options struct {
 	// Compaction is the _meta key under which the agent says that it shortens
 	// the conversation. "" means that this provider has no such mark.
 	Compaction string
+	// Closes asks an agent that offers it to close its session before the process
+	// is ended.
+	Closes bool
 	// Notices offers the agent to send what its program has to say, and the
 	// compaction of the conversation, as updates of their own. Without it an
 	// agent writes them into its answer.
@@ -263,6 +266,8 @@ type generation struct {
 	known     known
 	ready     bool // it has a session
 	abandoned bool // it must not get one any more
+	closes    bool // it can be asked to close its session
+	leaving   bool // it was asked to
 	replays   bool // the agent repeats the conversation before the session is open
 	over      bool // it takes no more work
 	running   chattransport.TurnID
@@ -554,6 +559,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 				Fork    json.RawMessage `json:"fork"`
 				Folders json.RawMessage `json:"additionalDirectories"`
 				Prompt  json.RawMessage `json:"systemPrompt"`
+				Close   json.RawMessage `json:"close"`
 			} `json:"sessionCapabilities"`
 			Quota json.RawMessage `json:"quota"`
 		} `json:"agentCapabilities"`
@@ -628,7 +634,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 		}
 	}
 	g.s.mu.Lock()
-	g.replays = method == "session/load"
+	g.replays, g.closes = method == "session/load", g.s.options.Closes && !absent(hello.Agent.Sessions.Close)
 	g.s.mu.Unlock()
 	choices := g.s.launchChoices()
 	handOver := func() error { return g.handOver(session, caps) }
@@ -736,7 +742,7 @@ func (g *generation) handOver(session chattransport.Session, caps chattransport.
 func (g *generation) run(release context.CancelFunc) {
 	err := g.client.read(g.proc.Stdout(), g)
 	g.s.mu.Lock()
-	turn, ready := g.running, g.ready
+	turn, ready, wanted := g.running, g.ready, g.over
 	if !g.sent {
 		turn = "" // its sender is told that it never left
 	}
@@ -757,6 +763,9 @@ func (g *generation) run(release context.CancelFunc) {
 		return
 	}
 	g.closeTexts()
+	if !wanted {
+		g.lastWords(turn)
+	}
 	text := g.s.options.Name + " exited"
 	if turn != "" {
 		text += " before completing message " + string(turn)
@@ -769,6 +778,9 @@ func (g *generation) run(release context.CancelFunc) {
 
 // stop ends the process and waits until it is reaped.
 func (g *generation) stop(ctx context.Context, grace time.Duration) error {
+	if grace > 0 {
+		g.closeSession(ctx)
+	}
 	_ = g.proc.Stdin().Close()
 	timer := time.NewTimer(grace)
 	defer timer.Stop()
@@ -966,6 +978,12 @@ func (s *Session) promptLocked(text string, attachments []chattransport.Attachme
 
 // turnEnded handles the reply to a prompt, which is the end of its turn.
 func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, err error) {
+	g.s.mu.Lock()
+	leaving := g.leaving
+	g.s.mu.Unlock()
+	if leaving {
+		return // Marshal ends the process; its exit names the turn
+	}
 	g.closeTexts()
 	g.editsOver()
 	for _, id := range slices.Clone(g.compacting) {

@@ -98,6 +98,12 @@ func (p *process) Stdin() io.WriteCloser { return p.stdin }
 func (p *process) Stdout() io.Reader     { return p.stdout }
 func (p *process) Kill() error           { p.kill(); return nil }
 
+// Diagnostics is what it wrote to its error output, once it has ended.
+func (p *process) Diagnostics() string {
+	<-p.reaped
+	return p.diagnostics.String()
+}
+
 func (p *process) Wait() error {
 	<-p.reaped
 	if p.code == 0 {
