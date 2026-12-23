@@ -8391,8 +8391,8 @@
     },
     {
       "path": "internal/board/vm/readiness_test.go",
-      "sha256": "5ded60babfba8336b2edac061352f1198025c9620f79bfc8909a2fe09eb5771d",
-      "bytes": 9601
+      "sha256": "1887703d1d98678ad6b18394060d466726bad62a0d40dc2c212160689234606c",
+      "bytes": 9650
     },
     {
       "path": "internal/board/vm/status.go",
