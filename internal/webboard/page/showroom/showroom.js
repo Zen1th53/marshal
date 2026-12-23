@@ -17,6 +17,8 @@
     ["card-guard", "decide:card.choose/guard:u", "card-guard-undo"],
     ["card-guard-undo", "decide:card.choose/guard:n", "card-guard"],
     ["card-many", "decide:card/open", "card-network"],
+    ["card-final", "work:run/chat.send", "card-done"],
+    ["card-architecture", "decide:architecture.open", ""],
     ["card-*", "decide:requirements.edit", ""], ["card-*", "decide:inbox.inspect", ""], ["card-*", "decide:pause/details", ""],
     ["card-*", "decide:card/dismiss", ""], ["card-*", "work:run/plan.comment", ""], ["card-*", "work:run/chat.send", ""],
     ["card-*", "decide:", "card-done"], ["card-*", "work:", "card-done"],
@@ -146,7 +148,10 @@
   // The page keeps the section in the browser's history, not in its address.
   const push = history.pushState;
   history.pushState = function (state, ...rest) { push.call(this, state, ...rest); visit(state?.consoleView); };
-  window.addEventListener("popstate", event => visit(event.state?.consoleView));
+  // The entry the page began with names no view: it is the conversation.
+  window.addEventListener("popstate", event => visit(event.state?.consoleView || (!/#console\/./.test(location.hash) && "chat")));
+  // TEMP W3: a card's link opens a section by its address.
+  window.addEventListener("hashchange", event => visit(/#console\/([a-z]+)$/.exec(event.newURL)?.[1]));
   // show puts the last step of a scene on the screen, at once.
   function show(id, at = Infinity) {
     jump++;

@@ -527,6 +527,25 @@ const cases = {
     lane.paused.kind = "lane_admission";
     assert.ok(shell(board(), lane).buttons().includes("Stop"));
 
+    // The words that add the fix of a refused check have a button, when the chat takes them.
+    const fixable = chat => {
+      const f = refusedCheck();
+      f.currentRunId = "session";
+      f.paused.will = "In chat, say “Fix the points” to add a Final check fix task. Press y to check the same result again.";
+      if (chat) f.settingsActions.capabilities.push({op: "run/chat.send", target: {kind: "run", id: "session"}, revision: 0, runId: "session", attemptId: "chat-1", token: "chat-token"});
+      return f;
+    };
+    b = board();
+    s = shell(b, fixable(true));
+    assert.doesNotMatch(s.card().textContent, /In chat, say|Press y/);
+    b.context.reply = body => b.response(200, body.preview ? {status: "preview"} : {requestId: body.requestId, status: "applied", result: "Added."});
+    s.button("Add a fix task").click();
+    await flush();
+    assert.deepEqual([b.posts[0].op, b.posts[0].payload.text], ["run/chat.send", "Fix the points"]);
+    s = shell(board(), fixable(false));
+    assert.ok(!s.buttons().includes("Add a fix task"));
+    assert.match(s.card().textContent, /In chat, say “Fix the points”/);
+
     // A pause that needs the owner's words leads to the message box.
     b = board();
     s = shell(b, pauseFrame("new_plan", [{key: "y", label: "continue"}], "pause/continue/"));

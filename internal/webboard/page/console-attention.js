@@ -1050,8 +1050,13 @@ function selection(f, kind, review, controller) {
   } else if (kind === "pause" && f.paused) {
     const p = f.paused;
     title = p.title || title;
+    // The words that add the task for a refused final check are the owner's to
+    // say in the chat. Here a button says them.
+    const said = /^In chat, say “([^”]+)” to add a Final check fix task\./.exec(p.will || "");
+    const chat = said && controller.work && caps.find(c => c.op === "run/chat.send" && c.runId && c.runId === f.currentRunId);
+    const will = chat ? "Marshal can add a task to this run that fixes what the check found." : p.will?.replace(/ ?Press y to [^.]+\./, "");
     // The button is there, so no key is named. A cause can begin with a command.
-    lines.push(p.cause, upper(p.resets), upper(p.will?.replace(/ ?Press y to [^.]+\./, "")), upper(p.room), p.run);
+    lines.push(p.cause, upper(p.resets), upper(will), upper(p.room), p.run);
     for (const task of p.tasks || []) lines.push([task.title, task.progress, task.kept].filter(Boolean).join(" · "));
     // Delegate pause confirmation (including safety stop) to its own controller.
     if (!f.decision && controller.pause && controller.cardButtons) {
@@ -1067,6 +1072,10 @@ function selection(f, kind, review, controller) {
         if (!op || !tokens[name]) continue;
         const move = p.kind === "quota" && op === "continue" && /^move to (\S+)$/i.exec(b.label);
         actions.push({name, label: move ? "Move to " + upper(move[1]) : b.label, run: shown => controller.pause(b, shown)});
+      }
+      if (chat) {
+        actions.splice(1, 0, {cap: chat, label: "Add a fix task",
+          run: (shown, payload, trigger) => controller.work(chat, {text: said[1]}, trigger, shown)});
       }
       if (stop && !buttons.some(last)) work(stop, "Stop", false);
     }
