@@ -75,6 +75,10 @@ func TestClickProviderChoices(t *testing.T) {
 func TestClickConsoleStatus(t *testing.T) {
 	w := consoleStatusWorkspace(t)
 	c := mountPanelConsole(t, w, "owner")
+	for _, width := range []int{80, 140} {
+		cellOf(t, w, width, 24, "Functions", 0)
+		cellOf(t, w, width, 24, "Conversations", 0)
+	}
 	pressCell(t, w, "tab keys", 0)
 	if !c.keys {
 		t.Fatal("still typing")
@@ -125,8 +129,8 @@ func TestClickConversationRow(t *testing.T) {
 func TestClickComposerMenus(t *testing.T) {
 	options := control.Choices{Current: "first", Options: []control.Choice{{ID: "first"}, {ID: "second"}}}
 	w, h, _ := offeredComposer(t, control.SessionFacts{Provider: "claude", Model: options, Mode: options, Level: options})
-tchooseWorkModeForTest(t, w)
-tw.refreshBoardSettings(t.Context())
+	chooseWorkModeForTest(t, w)
+	w.refreshBoardSettings(t.Context())
 	w.screen, w.homeBoard = NewScreen(nil), true
 	consoleViewCommand(t, w, t.Context(), "/view console")
 	w.endOpening()

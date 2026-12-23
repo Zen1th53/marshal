@@ -143,7 +143,17 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		}
 	}
 	refit(vm.StatusFull)
-	fits := func() bool { return max(0, width)+extra <= room }
+	// Leave the owner a way to open Functions and conversations even when
+	// optional metrics would otherwise fill the line.
+	reserve := 0
+	if v.Cells != nil {
+		if room >= 64 {
+			reserve = len(" Functions  Conversations  tab keys ")
+		} else if room >= 40 {
+			reserve = len(" Functions  Chats  tab keys ")
+		}
+	}
+	fits := func() bool { return max(0, width)+extra+reserve <= room }
 	for _, id := range vm.TerminalStatusDropOrder(preview.CompactMode) {
 		if fits() {
 			break
@@ -238,6 +248,9 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		}
 		for _, label := range []string{"Conversations", "Functions"} {
 			button := " " + label + " "
+			if label == "Conversations" && len(" Functions ")+len(button)+len(hint) > left {
+				button = " Chats "
+			}
 			if len(button)+len(hint) <= left {
 				end := room - len(hint)
 				v.Cells(label, end-len(button), end)

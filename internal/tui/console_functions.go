@@ -243,7 +243,11 @@ func (c *consoleStatus) listPanel(v console.StatusView, b vm.Board, cols, height
 	if cp.panelNotice != nil {
 		p.Note = cp.panelNotice.Label
 	}
+	if cp.hovering {
+		p.Scroll = cp.firstVisible
+	}
 	lines, place := p.Render(v, cols, height)
+	cp.firstVisible = place.First
 	x := cols - place.Width
 	for i := range place.Shown {
 		c.listHits = append(c.listHits, boardHit{row: height - len(lines) + place.Top + i, x0: x, x1: cols,

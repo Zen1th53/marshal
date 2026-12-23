@@ -33,6 +33,9 @@ func (w *Workspace) consolePointer(ctx context.Context, event KeyEvent, hover bo
 		if h.kind != hitCompletionRow || h.index >= len(w.completions) || w.completions[h.index] != h.id {
 			return false
 		}
+		if hover && w.completionIndex == h.index {
+			return false
+		}
 		w.completionIndex = h.index
 		if !hover {
 			w.acceptCompletion()
@@ -65,6 +68,10 @@ func (w *Workspace) consolePointer(ctx context.Context, event KeyEvent, hover bo
 		s := &w.chatLine
 		s.mu.Lock()
 		if s.pending || rune(s.menu) != h.action || h.index >= len(s.rows) || s.rows[h.index].text != h.id {
+			s.mu.Unlock()
+			return false
+		}
+		if hover && s.selected == h.index {
 			s.mu.Unlock()
 			return false
 		}
