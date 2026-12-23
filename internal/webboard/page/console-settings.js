@@ -53,14 +53,6 @@ function settingsRows(frame, host) {
   const first = firstKeys.map(keys => keys.map(key => listed.find(row => row.key === key && row.scope !== "build"))
     .find(Boolean)).filter(Boolean);
   const rows = first.concat(listed.filter(row => !first.includes(row)));
-  const display = actions.console;
-  if (display?.preference) {
-    rows.push({
-      key: displayKey, value: display.preference.hideDots ? "off" : "on",
-      scope: "user", source: "Console preferences", ownerOnly: true,
-      help: "Show faint dots in empty space on the welcome screen."
-    });
-  }
   return rows.map(row => {
     const dots = row.key === displayKey;
     const claude = row.key === (host.claudeLimitsKey || claudeLimitsKey);

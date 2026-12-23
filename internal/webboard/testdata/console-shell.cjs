@@ -42,7 +42,7 @@ test('Console opens by default and hash navigation is reversible by keyboard', (
   assert.equal(p.get('s-home').hidden, false);
   assert.equal(p.get('console-shell').hidden, true);
   assert.match(html, /id="s-home"[^>]*>\s*<div[^>]*>.*href="#console"/);
-  assert.match(html, /id="console-shell"[\s\S]*id="console-menu"[\s\S]*<a href="#home">Back to Board<\/a>/);
+  assert.doesNotMatch(html, /Back to Board/, 'the Console leads to no older page');
   p.go('#console');
   assert.equal(p.get('board-shell').hidden, true);
   assert.equal(p.get('console-shell').hidden, false);
@@ -81,23 +81,15 @@ test('Direct entry follows the Board theme and shows only frame data', () => {
   }
   const f = { screen: 'ready', top: { state: 'Ready', project: '<text>' }, nowLine: {} };
   p.render(f);
-  assert.equal(p.get('console-dots').hidden, true);
+  assert.equal(p.get('console-lead').textContent, 'Showing the last known state.');
   p.get('offline').hidden = true;
   p.render(f);
   assert.equal(p.get('console-project').textContent, '<text>');
-  assert.equal(p.get('console-lead').textContent, 'Nothing waits on you.');
-  assert.equal(p.get('console-dots').hidden, false);
-  f.settingsActions = { console: { preference: { hideDots: true } } };
-  p.render(f);
-  assert.equal(p.get('console-dots').hidden, true);
-  delete f.settingsActions.console.preference.hideDots;
-  p.render(f);
-  assert.equal(p.get('console-dots').hidden, false);
+  assert.equal(p.get('console-lead').textContent, 'What should Marshal build?');
   p.render({ ...f, marshalSays: { text: 'reply' } });
-  assert.equal(p.get('console-dots').hidden, true);
+  assert.equal(p.get('console-lead').textContent, 'Nothing waits on you.');
   p.render({ ...f, screen: 'running', top: { state: 'Running' } });
   assert.equal(p.get('console-lead').textContent, 'Running.');
-  assert.equal(p.get('console-dots').hidden, true);
 });
 
 test('The heading is one sentence on what waits, else on what Marshal does', () => {

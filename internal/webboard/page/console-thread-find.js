@@ -28,6 +28,8 @@ export function mountThreadFind({element, viewport, node, label, turn, jump}) {
   sticky.hidden = true;
   const copy = turn.copyButton("Copy conversation", () => turn.transcript(turns));
   bar.append(input, count, back, forward, previous, next, copy.button, copy.result, sticky);
+  // The tools show while the search has the focus, so a press on one keeps it there.
+  bar.addEventListener("mousedown", event => { if (event.target !== input) event.preventDefault(); });
   bar.hidden = true;
   element.insertBefore(bar, viewport);
 
