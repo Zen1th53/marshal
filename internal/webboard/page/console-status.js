@@ -871,7 +871,7 @@ export function renderStatus(root, options) {
     const ids = asked.filter(id => !quiet.includes(id));
     line.dataset.quiet = String(ids.length < asked.length);
     paintLine(ids);
-    preview(current, asked);
+    preview(current, ids);
     custom.hidden = false;
     presets.forEach((preset, i) => {
       const active = enabled(preset.Layout);
@@ -886,7 +886,7 @@ export function renderStatus(root, options) {
       if (preset.Suggested) heading.append(node("small", "", "Marshal’s pick"));
       if (selected) heading.append(node("span", "cs-check", "✓"));
       const sample = node("span", "cs-preview");
-      preview(sample, active);
+      preview(sample, selected ? ids : active);
       // The preview is not part of the name. A hint would only repeat the name,
       // over the preset above.
       card.dataset.hint = "none";
