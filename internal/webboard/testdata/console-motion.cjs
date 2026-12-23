@@ -411,7 +411,7 @@ test("status line editor: it closes at once and a picture of it slides away", ()
 
 const page = read("app.js");
 function notices() {
-  const b = browser(), start = page.indexOf("  // fadeNotices softens"), end = page.indexOf("  function live(state, text)");
+  const b = browser(), start = page.indexOf("  // fadeNotices softens"), end = page.indexOf("  function live(state)");
   assert.ok(start > 0 && end > start);
   const board = new b.Element("div"), console = new b.Element("main"), alert = new b.Element("div"), copy = new b.Element("p");
   board.append(alert);

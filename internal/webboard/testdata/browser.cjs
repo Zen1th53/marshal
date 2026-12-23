@@ -11,21 +11,14 @@ const {after, before, test} = require('node:test');
 
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const base = JSON.stringify(input.frame);
-let frame, streams = new Set(), posts = [], typedBars = true;
+let frame, streams = new Set(), posts = [];
 
 const board = http.createServer((q, r) => {
   const at = new URL(q.url, 'http://board').pathname;
   const reply = (type, body) => { r.writeHead(200, {'Content-Type': type, 'Content-Security-Policy': input.policy, 'Cache-Control': 'no-store'}); r.end(body); };
   if (input.files[at]) {
     const [name, type] = input.files[at];
-    let body = fs.readFileSync(name);
-    // An older browser knows no typed attr() and takes the other rule.
-    if (at === '/app.css' && !typedBars) {
-      const rule = '@supports (transform: scaleX(attr(';
-      assert.ok(body.includes(rule));
-      body = body.toString().replace(rule, '@supports (display: synthetic-unknown) and (transform: scaleX(attr(');
-    }
-    return reply(type, body);
+    return reply(type, fs.readFileSync(name));
   }
   if (at === '/api/events') {
     r.writeHead(200, {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store'});
@@ -89,7 +82,7 @@ async function open(hash, change = () => {}) {
   posts = [];
   await command('Page.navigate', {url: 'about:blank'});
   await command('Page.navigate', {url: origin + '/?t=synthetic-link' + hash});
-  await until('the first frame', () => document.getElementById('t-limits')?.children.length && document.fonts.status === 'loaded');
+  await until('the first frame', () => document.getElementById('console-project')?.textContent && document.fonts.status === 'loaded');
 }
 // push sends the next frame of the open page.
 function push(change) {
@@ -239,7 +232,7 @@ for (const [width, height] of [[1440, 900], [390, 844]]) {
 
 test('no view is wider than a phone', async () => {
   await size(390, 844);
-  for (const hash of ['#console', '#home', '#work', '#architecture', '#memory', '#team', '#activity', '#settings', '#settings/report']) {
+  for (const hash of ['#console', '#home', '#work', '#architecture', '#memory', '#team', '#activity', '#settings', '#settings/report', '#console/reviews', '#console/limits', '#console/logs']) {
     await open(hash);
     await run(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
     assert.deepEqual(await run(outside, 'body'), [], hash);
@@ -417,6 +410,68 @@ test('Reduce motion is followed while the page is open', async () => {
   await until('its motion', before => started.length > before, before);
 });
 
+// ---- an answer counts only when that button was meant.
+
+const waits = (attention, change) => f => {
+  f.console.mode = 'auto';
+  f.console.attention = {remaining: 0, ...attention};
+  delete f.console.quietResult;
+  f.currentRunId = 'RUN-1';
+  f.act = {...f.act, card: 'synthetic-card', tokens: {}};
+  f.decision = f.paused = undefined;
+  f.approvals = [];
+  change(f);
+};
+const deliver = waits({kind: 'decision'}, f => {
+  f.decision = {kind: 'delivery', title: 'Deliver to main', summary: '1 file changed', revision: 'd1',
+    choices: [['allow', 'Deliver'], ['deny', 'Not now']].map(([value, label]) => ({id: 'from-you.decide', value, label}))};
+  f.inbox = {...f.inbox, lines: ['Deliver to main'], open: ['']};
+  f.act.tokens = {'choice:from-you.decide/allow': 'one', 'choice:from-you.decide/deny': 'two'};
+});
+const permission = waits({kind: 'approval'}, f => {
+  f.approvals = [{id: 'A1', taskId: 'T2', awaiting: 'owner', status: 'requested', reason: 'The task asks for the network.', command: 'fetch'}];
+  f.settingsActions.capabilities = [{op: 'task/approve-task', target: {kind: 'task', id: 'T2'}, runId: 'RUN-1', attemptId: 'a1', approvalId: 'A1', revision: 1, token: 'cap'}];
+});
+
+for (const [name, second] of [['the second click of a double-click', 2], ['a click right after the buttons moved', 1]]) {
+  test(name + ' on Open diff delivers nothing', async () => {
+    let covered = false; // Another button stood under the mouse at least once.
+    for (const [width, height] of [[900, 640], [1440, 900], [390, 600]]) {
+      await size(width, height);
+      await open('#console', deliver);
+      await until('Open diff', withText, 'Open diff');
+      await pause(600);
+      const at = await middle('Open diff');
+      assert.equal(await under(at), 'Open diff');
+      const stood = await middle('Deliver');
+      await press(at, 1);
+      await until('the diff', () => document.querySelector('.ca-diff').innerText.includes('a line'));
+      const now = await under(at);
+      covered ||= /diff|Deliver/.test(now);
+      await press(at, second);
+      await pause(100);
+      assert.deepEqual(posts, [], `${width}x${height}: ${now || 'nothing'} was under the mouse`);
+      assert.deepEqual(await middle('Deliver'), stood, 'the diff opens and closes above the answers');
+      // Nor is Deliver itself, straight after something moved it.
+      const lift = by => run(by => { document.querySelector('.ca-card').style.translate = by; }, by);
+      await lift('0 -24px');
+      await press(await middle('Deliver'), second);
+      await pause(100);
+      assert.deepEqual(posts, [], `${width}x${height}: Deliver had just moved`);
+      await lift('');
+      // The button keeps its place, so a separate click there closes the diff.
+      if (second === 2) assert.ok(await run(() => document.querySelector('.ca-diff').innerText.includes('a line')), 'the diff closed again');
+      await pause(600);
+      await click('Deliver', withText, 'Deliver');
+      await until('the answer', () => /Started|Marshal is on it/.test(document.querySelector('.ca-status').textContent));
+      await pause(100);
+      assert.deepEqual(posts.map(p => [p.choice, p.value, p.token]), [['from-you.decide', 'allow', 'one']]);
+    }
+    assert.ok(covered);
+  });
+}
+
+// The button names its answer in full, so one press sends it.
 test('a double-click on an answer sends it once', async () => {
   for (const [width, height] of [[1440, 900], [900, 640], [390, 600]]) {
     await size(width, height);

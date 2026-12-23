@@ -136,6 +136,7 @@ async function run() {
     part('  function cap(s)', '\n'), '\n',
     part('  function auth()', '  var newLinkMessage'),
     part('  function boardFetch', '  // spendLink'),
+    part('  var PROVIDER_NAMES', '  var SETTING_META'),
     part('  var SETTING_META', '  function settingLockText'),
     part('  function settingLockText', '  // ---- Report a problem: the form'),
     part('  var settingStorage =', '  var commandPreview'),

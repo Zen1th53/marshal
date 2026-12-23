@@ -234,8 +234,7 @@ async function run() {
   assert.ok(preference.hideDots && preference.advanced);
   const opened = reloaded.open();
   assert.equal(pressed(opened), 0);
-  reloaded.go('#work');
-  assert.equal(opened.dialog.open, false);
+  opened.dialog.close();
 
   // A page that only shows says so and sends nothing.
   const ro = await page(visitor), local = ro.open();

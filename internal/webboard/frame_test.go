@@ -605,7 +605,30 @@ var retained = map[string]string{
 	"Plan.goal":                  "the Console's automation line draws it (console-auto.js)",
 	"Plan.reworked":              "counts return events; Home and Work count sent-back tasks from the task rows, as the Work filter does, and earlier pages read this",
 	"NowLine.notDeliveredBranch": "notDelivered says it in full; earlier pages read this",
-	// Earlier pages read these fields. Home now summarizes worker capacity.
+
+	"Marshal.contextUsed":        "drawn by console-status.js in the detail of the context element",
+	"System.diskPct":             "the Host view draws it (console-health.js)",
+	"TaskProgress.built":         "the status line counts the tasks that are done",
+	"ConversationHelper.call":    "which tool call started a helper",
+	"Decision.corner":            "it names the terminal's own keys",
+	"Frame.marshalModelRule":     "the pages that drew it are gone and no section draws it yet",
+	"Frame.commandWaits":         "the pages that drew it are gone and no section draws it yet",
+	"TopBar.stateTone":           "the pages that drew it are gone and no section draws it yet",
+	"TopBar.built":               "the pages that drew it are gone and no section draws it yet",
+	"TopBar.providerHomeNotice":  "the pages that drew it are gone and no section draws it yet",
+	"NowLine.manualDelivered":    "the pages that drew it are gone and no section draws it yet",
+	"NowLine.fromYouOK":          "the pages that drew it are gone and no section draws it yet",
+	"Stage.reviewReady":          "the pages that drew it are gone and no section draws it yet",
+	"Plan.etaSec":                "the pages that drew it are gone and no section draws it yet",
+	"Plan.throughput":            "the pages that drew it are gone and no section draws it yet",
+	"Plan.mergedPerHr":           "the pages that drew it are gone and no section draws it yet",
+	"Plan.tokensKnown":           "the pages that drew it are gone and no section draws it yet",
+	"Worker.tagTone":             "the pages that drew it are gone and no section draws it yet",
+	"Worker.firstRun":            "the pages that drew it are gone and no section draws it yet",
+	"Approval.ageSec":            "the pages that drew it are gone and no section draws it yet",
+	"LimitRow.durationSec":       "the pages that drew it are gone and no section draws it yet",
+	"ProviderLimits.onlyAccount": "the pages that drew it are gone and no section draws it yet",
+	"Readiness.sessionLabel":     "the pages that drew it are gone and no section draws it yet",
 }
 
 // A field sent to the browser is drawn by the page or listed in retained

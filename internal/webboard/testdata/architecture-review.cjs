@@ -89,7 +89,7 @@ function page({ hash = '#console', open = false, search = '', session = 'board-s
     ['  var tokenKey', '  var docsURL'],
     ['  var sigs', '  // ---- the frame'],
     ['  var themes =', '  function updateConsoleStatus('],
-    ['  // ---- Architecture review frame', '  // ---- Architecture ---'],
+    ['  // ---- Architecture review frame', '  // ---- Memory'],
     ['  function live(', '  // ---- run details'],
   ]) {
     const from = script.indexOf(start), to = script.indexOf(end, from + start.length);
