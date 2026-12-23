@@ -14,6 +14,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
 	"time"
@@ -22,10 +23,14 @@ import (
 // The variable makes the test program a second Marshal that launches Codex.
 const secondMarshal = "MARSHAL_TEST_ADAPTER_ROOT"
 
+// network answers as a registry that lists nothing: npm is only started when
+// something answers there.
+var network string
+
 func TestMain(m *testing.M) {
 	if root := os.Getenv(secondMarshal); root != "" {
 		w := &world{root: root}
-		l, err := w.open("http://127.0.0.1:0/").Launch(context.Background(), Codex, Options{})
+		l, err := w.open(os.Getenv(RegistryEnv)).Launch(context.Background(), Codex, Options{})
 		if err != nil {
 			fmt.Println(err)
 			os.Exit(1)
@@ -37,7 +42,11 @@ func TestMain(m *testing.M) {
 		fmt.Println(l.Version)
 		os.Exit(0)
 	}
-	os.Exit(m.Run())
+	server := httptest.NewServer(http.NotFoundHandler())
+	network = server.URL
+	code := m.Run()
+	server.Close()
+	os.Exit(code)
 }
 
 // world is a machine with stand-ins for node, npm and the provider programs.
@@ -51,6 +60,10 @@ type world struct {
 // npm writes down how it was called. Files in the root change what it does:
 // "npm-fails" is printed before it fails, "npm-hangs" stops it half-way,
 // "npm-slow" delays it, and "dead-VERSION" makes a version that never answers.
+// While "setup-broken" is there, every version refuses the first question with
+// that text, as when the provider does not like the user's settings;
+// "refuses-VERSION" does it for one version, "mute-VERSION" says nothing and
+// "other-VERSION" speaks another protocol.
 const standInNPM = `#!/bin/sh
 PATH=/usr/bin:/bin
 root=ROOT
@@ -66,12 +79,23 @@ mkdir -p "$home/dist"
 [ -f "$root/npm-slow" ] && sleep 0.5
 [ -f "$root/npm-lies" ] && version=9.9.9
 echo "added 1 package"
+echo "npm notice New major version of npm available! 10.9.9 -> 11.0.0" >&2
 printf '{"name":"%s","version":"%s","bin":{"%s":"dist/index.js"}}' "$name" "$version" "${name##*/}" > "$home/package.json"
 if [ -f "$root/dead-$version" ]; then
 	echo 'exit 3' > "$home/dist/index.js"
 else
-	cat > "$home/dist/index.js" <<'END'
+	printf "root='%s'\nversion=%s\n" "$root" "$version" > "$home/dist/index.js"
+	cat >> "$home/dist/index.js" <<'END'
 read -r line
+echo "$version" >> "$root/asked.log"
+[ -f "$root/mute-$version" ] && { read -r line; exit 0; }
+[ -f "$root/other-$version" ] && { echo '{"jsonrpc":"2.0","id":1,"result":{"protocolVersion":2}}'; read -r line; }
+for refusal in "$root/setup-broken" "$root/refuses-$version"; do
+	[ -f "$refusal" ] || continue
+	IFS= read -r text < "$refusal" || :
+	printf '{"jsonrpc":"2.0","id":1,"error":{"code":1001,"message":"%s"}}\n' "$text"
+	read -r line
+done
 case "$line" in *'"method":"initialize"'*) ;; *) exit 4 ;; esac
 [ -n "$CODEX_PATH$CLAUDE_CODE_EXECUTABLE" ] || exit 5
 echo 'a line that is no message'
@@ -92,7 +116,7 @@ func newWorld(t *testing.T) *world {
 	w.program("codex", "echo codex-cli 0.166.0")
 	w.program("claude", "echo '2.1.327 (Claude Code)'")
 	w.write("bin/npm", strings.ReplaceAll(standInNPM, "ROOT", "'"+w.root+"'"))
-	w.Manager = w.open("http://127.0.0.1:0/")
+	w.Manager = w.open(network)
 	return w
 }
 
@@ -206,14 +230,13 @@ func TestFirstInstall(t *testing.T) {
 	}
 	if want := []Progress{
 		{"Setting up Codex…", "Installing @agentclientprotocol/codex-acp 2.17.0"},
-		{"Setting up Codex…", "added 1 package"},
 	}; !slices.Equal(steps, want) {
 		t.Errorf("progress %q", steps)
 	}
 	// npm works in a staging folder of Marshal's own, wherever Marshal runs.
 	log, _ := os.ReadFile(filepath.Join(w.root, "npm.log"))
 	staging := filepath.Join(w.root, "adapters/codex", fmt.Sprintf(".staging-%d", os.Getpid()))
-	if want := staging + "|install --prefix " + staging + " --save-exact --omit=optional --no-audit --no-fund --loglevel=error @agentclientprotocol/codex-acp@2.17.0\n"; string(log) != want {
+	if want := staging + "|install --prefix " + staging + " --save-exact --omit=optional --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error --fetch-retries=2 --fetch-retry-mintimeout=1000 --fetch-retry-maxtimeout=2000 @agentclientprotocol/codex-acp@2.17.0\n"; string(log) != want {
 		t.Errorf("npm was called as\n%swant\n%s", log, want)
 	}
 	if info, err := os.Stat(filepath.Join(w.root, "adapters")); err != nil || info.Mode().Perm() != 0o700 {
@@ -324,7 +347,7 @@ func TestFailedDownloadKeepsTheInstalledVersion(t *testing.T) {
 	w := newWorld(t)
 	w.write("npm-fails", npmNoVersion)
 	_, err := w.Launch(context.Background(), Codex, Options{})
-	wantProblem(t, err, InstallFailed, "Codex is running on Marshal's own connection: the adapter could not be downloaded (No matching version found for this package).")
+	wantProblem(t, err, InstallFailed, "Codex is running on Marshal's own connection: the adapter could not be downloaded (npm does not have this version).")
 	w.remove("npm-fails")
 	w.use("2.17.0") // nothing is remembered against the next try
 
@@ -335,7 +358,7 @@ func TestFailedDownloadKeepsTheInstalledVersion(t *testing.T) {
 		if l.Version != "2.17.0" {
 			t.Fatalf("launched %s", l.Version)
 		}
-		wantNotice(t, l, NoticeUpdateFailed, "Could not update the Codex adapter: No matching version found for this package. Using 2.17.0.")
+		wantNotice(t, l, NoticeUpdateFailed, "Could not update the Codex adapter: npm does not have this version. Using 2.17.0.")
 	}
 	if n := w.installs(); n != 3 {
 		t.Errorf("npm ran %d times; a download that just failed is not repeated at every opening", n)
@@ -359,25 +382,324 @@ func TestDownloadOfAnotherVersionIsRefused(t *testing.T) {
 	w.wantVersions()
 }
 
+// brokenNetwork gives the machine a registry that cannot be reached until
+// repair. calls is how often it was asked.
+func brokenNetwork(w *world) (calls func() int, repair func()) {
+	var n atomic.Int32
+	var up atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(out http.ResponseWriter, _ *http.Request) {
+		if n.Add(1); !up.Load() {
+			panic(http.ErrAbortHandler) // the connection breaks without an answer
+		}
+		_, _ = out.Write([]byte(registryText("2.18.0")))
+	}))
+	w.t.Cleanup(server.Close)
+	w.RegistryURL = server.URL
+	// A broken connection is tried again by the client when it was used before.
+	w.HTTP = &http.Client{Transport: &http.Transport{DisableKeepAlives: true}}
+	return func() int { return int(n.Load()) }, func() { up.Store(true) }
+}
+
 func TestOffline(t *testing.T) {
 	t.Parallel()
-	w := newWorld(t)
-	server := httptest.NewServer(http.NotFoundHandler())
-	server.Close() // nobody listens there now
-	w.RegistryURL = server.URL
-	w.write("npm-fails", npmNoNetwork)
-	if err := w.Refresh(context.Background(), false); err == nil || err.Error() != "could not check for newer adapters: no network" {
-		t.Fatalf("got %v", err)
+	const none = "Codex is running on Marshal's own connection: the adapter could not be downloaded (no network)."
+	later := func(w *world, after time.Duration) {
+		w.now = func() time.Time { return time.Now().Add(after) }
 	}
-	_, err := w.Launch(context.Background(), Codex, Options{})
-	wantProblem(t, err, Offline, "Codex is running on Marshal's own connection: the adapter could not be downloaded (no network).")
+	t.Run("nothing installed", func(t *testing.T) {
+		w := newWorld(t)
+		calls, repair := brokenNetwork(w)
+		for range 3 {
+			_, err := w.Launch(context.Background(), Codex, Options{})
+			wantProblem(t, err, Offline, none)
+			if err := w.Refresh(context.Background(), false); err == nil || err.Error() != "could not check for newer adapters: no network" {
+				t.Fatalf("got %v", err)
+			}
+		}
+		// Neither does a Marshal that was just started.
+		w.Manager = w.open(w.RegistryURL)
+		_, err := w.Launch(context.Background(), Codex, Options{})
+		wantProblem(t, err, Offline, none)
+		if calls() != 1 || w.installs() != 0 {
+			t.Errorf("%d requests, npm ran %d times", calls(), w.installs())
+		}
+		// The network is back: a minute later nobody has to do anything.
+		repair()
+		later(w, firstWait+time.Second)
+		if err := w.Refresh(context.Background(), false); err != nil {
+			t.Fatal(err)
+		}
+		w.use("2.18.0")
+	})
+	t.Run("an older version installed", func(t *testing.T) {
+		w := newWorld(t)
+		w.use("2.17.0")
+		w.registry("2.18.0")
+		calls, _ := brokenNetwork(w)
+		for range 3 {
+			l := w.launch(Options{})
+			wantNotice(t, l, NoticeUpdateFailed, "Could not update the Codex adapter: no network. Using 2.17.0.")
+		}
+		if calls() != 1 || w.installs() != 1 {
+			t.Errorf("%d requests, npm ran %d times", calls(), w.installs())
+		}
+		// The user's own click goes to npm whatever Marshal remembers.
+		if l := w.launch(Options{Retry: true}); l.Version != "2.18.0" {
+			t.Errorf("launched %s", l.Version)
+		}
+	})
+	t.Run("the wanted version installed", func(t *testing.T) {
+		w := newWorld(t)
+		w.use("2.17.0")
+		calls, _ := brokenNetwork(w)
+		if err := w.Refresh(context.Background(), false); err == nil {
+			t.Fatal("no error")
+		}
+		wantNotice(t, w.launch(Options{}), NoticeOffline, "Could not check for a newer Codex adapter: no network. Using 2.17.0.")
+		if l := w.launch(Options{Policy: StayOnTested}); len(l.Notices) != 0 || calls() != 1 {
+			t.Errorf("nobody wanted a newer version: %q, %d requests", l.Notices, calls())
+		}
+	})
+	t.Run("only npm has no network", func(t *testing.T) {
+		w := newWorld(t)
+		w.write("npm-fails", npmNoNetwork)
+		for range 2 {
+			w.Manager = w.open(network)
+			_, err := w.Launch(context.Background(), Codex, Options{})
+			wantProblem(t, err, Offline, none)
+		}
+		if n := w.installs(); n != 1 {
+			t.Errorf("npm ran %d times", n)
+		}
+		w.remove("npm-fails")
+		later(w, firstWait+time.Second)
+		w.use("2.17.0")
+	})
+	t.Run("nothing answers", func(t *testing.T) {
+		w := newWorld(t)
+		asked, release := make(chan struct{}, 9), make(chan struct{})
+		server := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { asked <- struct{}{}; <-release }))
+		t.Cleanup(func() { close(release); server.Close() })
+		w.RegistryURL = server.URL
+		// The user stops waiting: that says nothing about the network.
+		ctx, cancel := context.WithCancel(context.Background())
+		go func() { <-asked; cancel() }()
+		if _, err := w.Launch(ctx, Codex, Options{}); !errors.Is(err, context.Canceled) || w.registryMiss().Count != 0 {
+			t.Fatalf("%v, %+v", err, w.registryMiss())
+		}
+		started := time.Now()
+		_, err := w.Launch(context.Background(), Codex, Options{})
+		wantProblem(t, err, Offline, none)
+		if took := time.Since(started); took > 4*reachTimeout {
+			t.Errorf("took %s", took)
+		}
+	})
+}
 
-	w.remove("npm-fails")
-	w.use("2.17.0")
-	l := w.launch(Options{})
-	wantNotice(t, l, NoticeOffline, "Could not check for a newer Codex adapter: no network. Using 2.17.0.")
-	if l := w.launch(Options{Policy: StayOnTested}); len(l.Notices) != 0 {
-		t.Errorf("nobody wanted a newer version: %q", l.Notices)
+func TestBackOff(t *testing.T) {
+	t.Parallel()
+	now := time.Now()
+	var f miss
+	for _, want := range []time.Duration{1, 2, 4, 8, 15, 15, 15} {
+		f = f.again(now, "no network", true)
+		f = f.again(now.Add(time.Second), "no network", true) // the same network
+		if want *= time.Minute; !f.holds(now.Add(want-time.Second)) || f.holds(now.Add(want+time.Second)) {
+			t.Fatalf("after %d failures the wait is not %s", f.Count, want)
+		}
+		now = now.Add(want + time.Second)
+	}
+	if f = f.again(now.Add(time.Hour), "no network", true); f.Count != 1 {
+		t.Errorf("a failure long ago still counts: %+v", f)
+	}
+	if f.holds(f.At.Add(-time.Hour)) {
+		t.Error("a clock that was set back holds the registry")
+	}
+}
+
+func TestWordsForAFailedDownload(t *testing.T) {
+	t.Parallel()
+	hash := strings.Repeat("kE404sEACCES", 8)
+	for text, want := range map[string]string{
+		npmNoNetwork: "no network",
+		npmNoVersion: "npm does not have this version",
+		"npm error code EINTEGRITY\nnpm error sha512-" + hash + " integrity checksum failed when using sha512: wanted sha512-" + hash + " but got sha512-" + hash + ".\nnpm notice\n": "the download was damaged",
+		"npm error code Z_DATA_ERROR\nnpm error errno Z_DATA_ERROR\nnpm error zlib: incorrect data check\n":                                                                           "the download was damaged",
+		"npm error code ENOSPC\nnpm error nospc There is not enough space\n":                                                                                                          "the disk is full",
+		"npm error code EACCES\nnpm error path /somewhere\n":                                                                                                                          "npm may not write to its folders",
+		"npm error code E401\nnpm error Unable to authenticate\n":                                                                                                                     "the npm registry refused the download",
+		"npm ERR! code EOTHER\nnpm ERR! something long\n":                                                                                                                             "npm failed with EOTHER",
+		"npm notice New version\nSegmentation fault\n":                                                                                                                                "npm failed",
+	} {
+		var said npmOutput
+		out := &lines{line: said.add}
+		_, _ = out.Write([]byte(text))
+		if got := said.failure().Error(); got != want {
+			t.Errorf("%q instead of %q", got, want)
+		}
+	}
+}
+
+func TestSignOfLifeWhileNPMWorks(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	w.write("npm-slow", "")
+	w.sayEvery = 50 * time.Millisecond
+	var said []string
+	w.launch(Options{Progress: func(p Progress) { said = append(said, p.Line) }})
+	if len(said) < 3 || said[1] != "Downloading, 0 seconds so far" {
+		t.Errorf("said %q", said)
+	}
+}
+
+const (
+	noCodexHome  = `Codex process has exited with code 1:\nWARNING: proceeding, even though we could not create PATH aliases: CODEX_HOME points to \"/home/me/work\", but that path does not exist\nError: CODEX_HOME points to \"/home/me/work\", but that path does not exist`
+	noCodexHomeL = "Codex is running on Marshal's own connection: the folder /home/me/work, which CODEX_HOME names, does not exist. Once that is put right, the next conversation uses the adapter."
+)
+
+// A mistake in the user's own setup never costs them the adapter.
+func TestUsersOwnFault(t *testing.T) {
+	t.Parallel()
+	t.Run("the first install", func(t *testing.T) {
+		w := newWorld(t)
+		w.registry("2.18.0")
+		w.write("setup-broken", noCodexHome)
+		for range 3 {
+			_, err := w.Launch(context.Background(), Codex, Options{})
+			wantProblem(t, err, UserSetup, noCodexHomeL)
+		}
+		if s := w.load(table[1]); len(s.Bad) != 0 || w.installs() != 1 {
+			t.Errorf("state %+v, %d installs", s, w.installs())
+		}
+		w.remove("setup-broken")
+		w.use("2.18.0")
+		if n := w.installs(); n != 1 {
+			t.Errorf("downloaded %d times", n)
+		}
+	})
+	t.Run("an update", func(t *testing.T) {
+		w := newWorld(t)
+		w.use("2.17.0")
+		w.registry("2.18.0")
+		w.write("setup-broken", noCodexHome)
+		for range 2 {
+			_, err := w.Launch(context.Background(), Codex, Options{})
+			wantProblem(t, err, UserSetup, noCodexHomeL)
+		}
+		w.remove("setup-broken")
+		w.use("2.18.0")
+	})
+	t.Run("the fault is the version's, whatever it says", func(t *testing.T) {
+		w := newWorld(t)
+		w.use("2.17.0")
+		w.registry("2.18.0")
+		w.write("refuses-2.18.0", noCodexHome)
+		l := w.launch(Options{})
+		wantNotice(t, l, NoticeSteppedBack, "Codex adapter 2.18.0 did not start. Marshal went back to 2.17.0.")
+		if l := w.launch(Options{}); l.Version != "2.17.0" || len(l.Notices) != 0 {
+			t.Errorf("tried again: %s %q", l.Version, l.Notices)
+		}
+	})
+}
+
+// broken is the error of a session that Claude Code refused, as the
+// conversation passes it on.
+func broken(file string) error {
+	return errors.New("refused: Claude Code: session/new: Internal error: Claude Code skipped the invalid settings file " + file + " (Invalid or malformed JSON), so its permission rules would not apply. (-32603)")
+}
+
+func TestRefusedSession(t *testing.T) {
+	t.Parallel()
+	again := func(w *world, rejected *Launch) *Launch { return w.launch(Options{After: rejected}) }
+	const back = "Codex adapter 2.18.0 did not start. Marshal went back to 2.17.0."
+
+	t.Run("the only version", func(t *testing.T) {
+		w := newWorld(t)
+		for range 3 {
+			l, err := w.Launch(context.Background(), Claude, Options{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			cause := broken("/home/me/my files/settings.json")
+			if line, err := l.Reject(cause); err != nil || line != "" {
+				t.Fatalf("%q %v", line, err)
+			}
+			if got := l.Explain(cause); got != "Claude Code is running on Marshal's own connection: Claude Code cannot read its settings file /home/me/my files/settings.json (Invalid or malformed JSON). Once that is put right, the next conversation uses the adapter." {
+				t.Fatalf("explained as %q", got)
+			}
+			l.Close()
+		}
+		if s := w.load(table[0]); len(s.Bad) != 0 || w.installs() != 1 {
+			t.Errorf("state %+v, %d installs", s, w.installs())
+		}
+	})
+	t.Run("both versions are refused", func(t *testing.T) {
+		w := newWorld(t)
+		w.use("2.17.0")
+		w.registry("2.18.0")
+		for range 2 {
+			l := w.launch(Options{})
+			if line, err := l.Reject(broken("/x/settings.json")); l.Version != "2.18.0" || err != nil || line != back {
+				t.Fatalf("%s %q %v", l.Version, line, err)
+			}
+			l = again(w, l)
+			if line, err := l.Reject(broken("/x/settings.json")); l.Version != "2.17.0" || err != nil || line != "" {
+				t.Fatalf("%s %q %v", l.Version, line, err)
+			}
+		}
+		w.use("2.18.0") // the file is repaired
+	})
+	t.Run("another conversation does not condemn it", func(t *testing.T) {
+		w := newWorld(t)
+		w.use("2.17.0")
+		w.registry("2.18.0")
+		if _, err := w.launch(Options{}).Reject(broken("/x/settings.json")); err != nil {
+			t.Fatal(err)
+		}
+		if err := w.launch(Options{Policy: StayOnTested}).Confirm(); err != nil {
+			t.Fatal(err)
+		}
+		w.use("2.18.0")
+	})
+	t.Run("the first version ever does not open a session", func(t *testing.T) {
+		w := newWorld(t)
+		w.registry("2.18.0")
+		l := w.launch(Options{})
+		if line, _ := l.Reject(broken("/x/settings.json")); line != "" {
+			t.Errorf("another download for a broken file: %q", line)
+		}
+		if line, _ := l.Reject(errors.New("no")); line != back {
+			t.Fatalf("%q", line)
+		}
+		if l = again(w, l); l.Version != "2.17.0" || l.Confirm() != nil {
+			t.Fatalf("launched %s", l.Version)
+		}
+		w.use("2.17.0")
+	})
+	t.Run("nobody waits for it twice", func(t *testing.T) {
+		w := newWorld(t)
+		l := w.launch(Options{})
+		if line, err := l.Reject(fmt.Errorf("session/new: %w", context.DeadlineExceeded)); err != nil || line != "" {
+			t.Fatalf("%q %v", line, err)
+		}
+		_, err := w.Launch(context.Background(), Codex, Options{})
+		wantProblem(t, err, NoneStarts, "Codex is running on Marshal's own connection: the ACP adapter did not start.")
+		w.launch(Options{Retry: true}).Close()
+		w.use("2.17.0")
+	})
+}
+
+func TestUserFaultWords(t *testing.T) {
+	t.Parallel()
+	w := newWorld(t)
+	for text, want := range map[string]string{
+		"Error loading config: /home/me/.codex/config.toml:3:1: unknown key": "Codex reports a problem with the file /home/me/.codex/config.toml",
+		"cannot read " + w.Dir + "/codex/2.18.0/package.json":                "",
+		"Codex process has exited with code 101: panicked":                   "Codex itself did not start",
+		"Internal error": "",
+	} {
+		if got, _ := w.userFault(table[1], text); got != want {
+			t.Errorf("%q gives %q", text, got)
+		}
 	}
 }
 
@@ -411,11 +733,37 @@ func TestNoVersionAnswers(t *testing.T) {
 	if n := w.installs(); n != 1 {
 		t.Errorf("installed %d times", n)
 	}
-	// "Try again" is the user's own wish.
-	w.remove("dead-2.17.0")
-	if l := w.launch(Options{Retry: true}); l.Version != "2.17.0" {
-		t.Errorf("launched %s", l.Version)
+	// With nothing to compare it with it is not condemned.
+	if s := w.load(table[1]); len(s.Bad) != 0 {
+		t.Errorf("state %+v", s)
 	}
+
+	// Another protocol is the version's own fault. "Try again" tries even that.
+	w = newWorld(t)
+	w.write("other-2.17.0", "")
+	if _, err := w.Launch(context.Background(), Codex, Options{}); err == nil || !slices.Equal(w.load(table[1]).Bad, []string{"2.17.0"}) {
+		t.Fatalf("%v, state %+v", err, w.load(table[1]))
+	}
+	w.remove("other-2.17.0")
+	w.launch(Options{Retry: true}).Close()
+	w.use("2.17.0")
+
+	// One that says nothing costs a minute, so it rests for an hour.
+	w = newWorld(t)
+	w.write("mute-2.17.0", "")
+	w.probeTimeout = 200 * time.Millisecond
+	for range 2 {
+		if _, err := w.Launch(context.Background(), Codex, Options{}); err == nil {
+			t.Fatal("it did not answer")
+		}
+	}
+	if asked, _ := os.ReadFile(filepath.Join(w.root, "asked.log")); string(asked) != "2.17.0\n" {
+		t.Errorf("asked %q", asked)
+	}
+	w.remove("mute-2.17.0")
+	w.probeTimeout = probeTimeout
+	w.now = func() time.Time { return time.Now().Add(pauseTime + time.Minute) }
+	w.use("2.17.0")
 }
 
 func TestReportsOfTheHostStepBack(t *testing.T) {
@@ -425,12 +773,16 @@ func TestReportsOfTheHostStepBack(t *testing.T) {
 		w := newWorld(t)
 		w.use("2.17.0")
 		w.registry("2.18.0")
-		if got, err := w.launch(Options{}).Reject(); err != nil || got != line {
+		rejected := w.launch(Options{})
+		if got, err := rejected.Reject(errors.New("no")); err != nil || got != line {
 			t.Fatalf("%q %v", got, err)
+		}
+		if l := w.launch(Options{After: rejected}); l.Version != "2.17.0" || l.Confirm() != nil {
+			t.Fatalf("launched %s", l.Version)
 		}
 		w.use("2.17.0")
 		// A version that worked before is not to blame.
-		if got, err := w.launch(Options{}).Reject(); err != nil || got != "" {
+		if got, err := w.launch(Options{}).Reject(errors.New("no")); err != nil || got != "" {
 			t.Errorf("%q %v", got, err)
 		}
 		w.use("2.17.0")
@@ -450,6 +802,23 @@ func TestReportsOfTheHostStepBack(t *testing.T) {
 		}
 		w.use("2.17.0")
 	})
+	t.Run("two crashes and nothing to go back to", func(t *testing.T) {
+		w := newWorld(t)
+		for _, want := range []string{"", "Codex adapter 2.17.0 ended twice in its first turn. Marshal uses its own connection for an hour."} {
+			l := w.launch(Options{})
+			if err := l.Confirm(); err != nil {
+				t.Fatal(err)
+			}
+			if got, err := l.TurnCrashed(); err != nil || got != want {
+				t.Fatalf("%q %v, want %q", got, err, want)
+			}
+		}
+		if _, err := w.Launch(context.Background(), Codex, Options{}); err == nil {
+			t.Fatal("it does not rest")
+		}
+		w.now = func() time.Time { return time.Now().Add(pauseTime + time.Minute) }
+		w.use("2.17.0")
+	})
 	t.Run("crashes after a turn", func(t *testing.T) {
 		w := newWorld(t)
 		w.use("2.17.0")
@@ -464,7 +833,7 @@ func TestReportsOfTheHostStepBack(t *testing.T) {
 
 func marshalProcess(w *world) *exec.Cmd {
 	cmd := exec.Command(os.Args[0])
-	cmd.Env = append(os.Environ(), secondMarshal+"="+w.root)
+	cmd.Env = append(os.Environ(), secondMarshal+"="+w.root, RegistryEnv+"="+network)
 	return cmd
 }
 
@@ -681,10 +1050,16 @@ func TestRefresh(t *testing.T) {
 	refresh(false, 3, "")
 
 	// Whatever arrives instead of a registry, the saved copy stays.
+	pass := registryMaxAge
+	later := func() { pass += longestWait + 2*time.Hour; w.now = func() time.Time { return time.Now().Add(pass) } }
+	later()
 	body = "<html>"
 	refresh(false, 4, "could not check for newer adapters: the registry file cannot be read")
+	refresh(false, 4, "could not check for newer adapters: the registry file cannot be read") // not asked again at once
+	later()
 	body = registryText("2.19.0") + strings.Repeat(" ", registryMaxSize)
 	refresh(false, 5, "could not check for newer adapters: the registry file is too large")
+	later()
 	status = http.StatusBadGateway
 	refresh(false, 6, "could not check for newer adapters: the registry answered 502")
 }

@@ -12,6 +12,9 @@ import (
 // first turn.
 const maxFirstTurnCrashes = 2
 
+// pauseTime is how long a version rests that may be at fault.
+const pauseTime = time.Hour
+
 // state is what Marshal remembers about an adapter.
 type state struct {
 	// Current is the version in use: it answered and opened a session.
@@ -20,12 +23,21 @@ type state struct {
 	LastGood string `json:"lastGood,omitempty"`
 	// Trying answered but has not opened a session yet.
 	Trying string `json:"trying,omitempty"`
-	// Bad versions are not tried again.
+	// Bad versions are not tried again: another one worked where they failed.
 	Bad []string `json:"bad,omitempty"`
 
 	// Worked says that Current finished a turn; until then Crashes counts.
 	Worked  bool `json:"worked,omitempty"`
 	Crashes int  `json:"crashes,omitempty"`
+
+	// Paused did not answer in time or ended twice in its first turn, and
+	// there was no other version to compare it with. It rests for a while.
+	Paused   string    `json:"paused,omitempty"`
+	PausedAt time.Time `json:"pausedAt,omitzero"`
+
+	// Missed is the version whose download failed last.
+	Missed   string `json:"missed,omitempty"`
+	Download miss   `json:"download,omitzero"`
 
 	Runner      string    `json:"runner,omitempty"`
 	InstalledAt time.Time `json:"installedAt,omitzero"`
@@ -45,6 +57,24 @@ func (s *state) reject(version string) {
 		s.Current, s.Worked, s.Crashes = s.LastGood, s.LastGood != "", 0
 	}
 }
+
+func (s *state) pause(version string, now time.Time) { s.Paused, s.PausedAt = version, now.UTC() }
+
+func (s *state) pauses(version string, now time.Time) bool {
+	age := now.Sub(s.PausedAt)
+	return version != "" && s.Paused == version && age >= 0 && age < pauseTime
+}
+
+// clear forgets what was held against a version.
+func (s *state) clear(version string) {
+	s.Bad = slices.DeleteFunc(s.Bad, func(bad string) bool { return bad == version })
+	if s.Paused == version {
+		s.Paused, s.PausedAt = "", time.Time{}
+	}
+}
+
+// opened reports whether a version has ever opened a session.
+func (s *state) opened(version string) bool { return version == s.Current || version == s.LastGood }
 
 // confirm takes the version that was being tried into use.
 func (s *state) confirm(version string) {

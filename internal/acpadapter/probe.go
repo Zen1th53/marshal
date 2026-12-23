@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"os/exec"
 	"time"
 
@@ -41,9 +40,9 @@ func (m *Manager) probe(ctx context.Context, a Adapter, node, cli, entry string)
 		}
 		var err error
 		if reply.Error != nil {
-			err = errors.New(oneLine(reply.Error.Message))
+			err = errors.New(reply.Error.Message)
 		} else if reply.Result.Version != protocolVersion {
-			err = fmt.Errorf("it speaks version %d of the protocol, Marshal version %d", reply.Result.Version, protocolVersion)
+			err = errProtocol
 		}
 		select {
 		case answer <- err:
@@ -87,8 +86,8 @@ func (m *Manager) probe(ctx context.Context, a Adapter, node, cli, entry string)
 			return err
 		default:
 		}
-		return errors.New("it ended before it answered")
+		return errEnded
 	case <-ctx.Done():
-		return errors.New("it did not answer")
+		return errSilent
 	}
 }
