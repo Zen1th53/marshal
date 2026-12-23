@@ -17,8 +17,8 @@
 #console-shell .cl-bar { margin-bottom:12px; }
 #console-shell .cl-sources { gap:6px; }
 #console-shell .cl-bar :is(button,input,select) {
-  font:inherit; min-width:0; min-height:36px; padding:0 10px;
-  border:1px solid var(--muted); border-radius:var(--radius-sm);
+  font:inherit; min-width:44px; min-height:44px; padding:0 10px;
+  border:0; border-radius:var(--radius-sm);
   color:var(--text); background:var(--panel);
 }
 #console-shell .cl-bar input { flex:1 1 160px; caret-color:var(--accent); }
@@ -26,7 +26,7 @@
 #console-shell .cl-bar button { background:none; color:var(--muted); }
 #console-shell .cl-bar button[aria-pressed="true"] { color:var(--text); }
 #console-shell .cl-bar .cl-source[aria-pressed="true"] {
-  border-color:var(--text); background:var(--panel);
+  border:1px solid var(--muted); background:var(--panel);
 }
 #console-shell .cl-source[aria-pressed="false"] { text-decoration:line-through; }
 #console-shell .cl-tail::before {
@@ -52,7 +52,7 @@
 }
 #console-shell .cl-origin { color:var(--accent); background:color-mix(in oklab,var(--accent) 15%,transparent); }
 #console-shell .cl-line .cl-toggle {
-  display:flex; align-items:baseline; gap:10px; width:100%; padding:2px 0; min-height:28px;
+  display:flex; align-items:center; gap:10px; width:100%; padding:2px 0; min-height:44px;
   border:0; border-radius:var(--radius-sm); background:none; color:var(--text);
   text-align:left; font:12.5px/1.7 var(--mono);
 }
@@ -74,6 +74,11 @@
   #console-shell .cl-bar :is(button,input,select), #console-shell .cl-line .cl-toggle {
     min-height:44px; min-width:44px; align-items:center;
   }
+  #console-shell .cl-sources { flex:1 0 100%; }
+  #console-shell .cl-source { flex:1; }
+  #console-shell .cl-bar input { flex-basis:100px; }
+  #console-shell .cl-level { max-width:38%; }
+  #console-shell .cl-level select { width:100%; }
   #console-shell .cl-level span { display:none; }
   #console-shell .cl-line pre { margin-left:0; }
 }

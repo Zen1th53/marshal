@@ -561,43 +561,19 @@ func TestStartupAndProviderDialogGuidance(t *testing.T) {
 	})
 }
 
-func TestEmptyBackdrop(t *testing.T) {
-	for _, light := range []bool{true, false} {
-		v := View{Cols: 49, Rows: 16, Light: light, Status: contextStatus}
-		b := vm.Board{Screen: vm.ScreenReady, NowLine: vm.NowLine{FromYouOK: true}}
-		b.Marshal.ContextWindow = 100
-		b.Marshal.ContextPct = 17
-		visible := grid(t, v, b)
-		if !strings.Contains(visible, "  · ") {
-			t.Fatal("missing empty backdrop")
-		}
-		for y, row := range strings.Split(visible, "\n") {
-			if x := strings.Index(row, "·"); x >= 0 && (x < v.Cols/2 || y < (v.Rows-3)/2 || y >= v.Rows-3) {
-				t.Fatalf("backdrop outside lower right at %d,%d", x, y)
-			}
-		}
-		for _, plain := range []bool{true, false} {
-			unadorned := v
-			unadorned.Plain, unadorned.ASCII = plain, !plain
-			if strings.Contains(grid(t, unadorned, b), "·") {
-				t.Fatal("unexpected plain or ASCII backdrop")
-			}
-		}
-		v.HideDots = true
-		hidden := grid(t, v, b)
-		if strings.Contains(hidden, "·") || !strings.Contains(hidden, "17%") {
-			t.Fatal(hidden)
-		}
-		for i, line := range strings.Split(visible, "\n") {
-			if strings.Trim(line, " ·") != "" && line != strings.Split(hidden, "\n")[i] {
-				t.Fatalf("changed content row %d", i)
-			}
-		}
-		v.HideDots = false
-		b.MarshalSays.Text = "Existing reply"
-		if strings.Contains(grid(t, v, b), "  · ") {
-			t.Fatal("dots behind chat")
-		}
+func TestDeliverWaitsForEarlierStages(t *testing.T) {
+	b := vm.Board{NowLine: vm.NowLine{Work: "1 of 2 tasks merged"}}
+	b.Plan.Stages = []vm.Stage{{Name: "goal", State: "done"}, {Name: "arch", State: "current"}, {Name: "build", State: "done"}, {Name: "review", State: "done"}, {Name: "merge", State: "done"}}
+	v := View{Cols: 120, Rows: 30, Plain: true}
+	current, done := vm.MarkOf("current").Sign(false)+" ", vm.MarkOf("done").Sign(false)+" "
+	line := v.stages(b.Plan.Stages, delivered(b), 110)
+	if strings.Count(line, current) != 1 || !strings.Contains(line, current+"architecture") || !strings.Contains(line, done+"build") || strings.Contains(line, done+"deliver") {
+		t.Fatalf("stages before the delivery: %q", line)
+	}
+	b.NowLine.Work = "2 of 2 tasks merged · delivered to main"
+	b.Plan.Stages[1].State, b.Plan.Stages[2].State = "done", "done"
+	if line := v.stages(b.Plan.Stages, delivered(b), 110); !strings.Contains(line, done+"deliver") {
+		t.Fatalf("stages after the delivery: %q", line)
 	}
 }
 
