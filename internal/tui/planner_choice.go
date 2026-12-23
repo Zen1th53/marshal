@@ -81,12 +81,25 @@ func (c pickerCand) notReady() string {
 		return "is switched off in Settings"
 	case c.out || strings.Contains(why, "limit"):
 		return "is at its limit"
-	case strings.Contains(why, "could not be confirmed"):
+	case c.signInUnknown():
 		return "has not shown yet that it is signed in"
 	case strings.Contains(why, "not signed in"), strings.Contains(why, "sign in"):
 		return "is not signed in"
 	}
 	return "did not pass its check"
+}
+
+// signInUnknown reports that nothing has shown yet whether the engine is signed
+// in. That is no failure.
+func (c pickerCand) signInUnknown() bool {
+	return strings.Contains(c.failed+" "+c.readiness, "sign-in could not be confirmed")
+}
+
+// onlyUnknown reports that nothing but an unknown sign-in keeps the engine from
+// being the Marshal.
+func onlyUnknown(cands []pickerCand, engine string) bool {
+	i := slices.IndexFunc(cands, func(c pickerCand) bool { return c.provider == engine })
+	return i >= 0 && !cands[i].disabled && !cands[i].out && cands[i].signInUnknown()
 }
 
 // plannerReadingWait is how long the first choice waits for the first limit

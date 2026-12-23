@@ -546,6 +546,9 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	if p := autoPlanner(cands, preferred); p != "" {
 		switch {
 		case p == saved:
+		case p != preferred && preferred == saved && onlyUnknown(cands, saved):
+			// Not known to be signed out: the owner's choice stays, and its
+			// first use shows whether it works.
 		case p != preferred && saved == "" && len(readyPlanners(cands)) > 1:
 			// The Console's card asks; nothing is chosen until then.
 			w.setPlannerAsked(true)
