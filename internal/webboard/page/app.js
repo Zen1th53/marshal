@@ -2028,7 +2028,9 @@
     var c = f.console || {}, state = String(f.top.state || "");
     var current = attentionModule?.attentionLead?.(f);
     if (current) return current;
-    if (c.attention) return c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
+    // "What next?" after a run asks nothing about it: the heading keeps the result.
+    var next = c.attention?.kind === "decision" && f.decision?.kind === "next" && runLeads[c.run];
+    if (c.attention && !next) return c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
       attentionLeads[c.attention.kind] || "Something waits on you.";
     if (c.mode === "manual" && (c.status?.thermalGuard || f.system?.thermalGuard) &&
         (c.run === "ready" || c.run === "working")) return "The host is warm.";
@@ -2140,6 +2142,8 @@
     if (n.chatPrompt) return n.chatPrompt;
     if (n.chatStartup) return n.chatStartup;
     if (f.decision && f.decision.kind === "provider-homes") return f.decision.title;
+    // Marshal itself asks these, and nothing waits for the answer.
+    if (f.decision && ["old-workers", "crash", "imported-memories"].includes(f.decision.kind)) return sentence(f.decision.title);
     if (f.decision) return "The Marshal is waiting on you: " + sentence(f.decision.title);
     if (n.stallWaiting) return sentence(n.stallWaiting);
     if (f.paused) return "The run waits for your choice." + (n.work ? " Work: " + sentence(n.work) : "");
@@ -2584,8 +2588,9 @@
       var ol = clear($("stages"));
       p.stages.forEach(function (s) {
         var st = s.state || "todo";
-        var li = el("li", st, (st === "done" ? "✓ " : st === "skipped" ? "– " : st === "current" ? "▸ " : "○ ") + s.name + (s.note ? " " + s.note : ""));
-        li.setAttribute("aria-label", s.name + ": " + (st === "current" ? "now" : st) + (s.note ? ", " + s.note : ""));
+        var name = s.name === "merge" ? "deliver" : s.name;
+        var li = el("li", st, (st === "done" ? "✓ " : st === "skipped" ? "– " : st === "current" ? "▸ " : "○ ") + name + (s.note ? " " + s.note : ""));
+        li.setAttribute("aria-label", name + ": " + (st === "current" ? "now" : st) + (s.note ? ", " + s.note : ""));
         if (st === "current") li.setAttribute("aria-current", "step");
         ol.appendChild(li);
       });
@@ -6023,7 +6028,7 @@
       "run/chat.send": "Send this message to the Marshal",
       "run/plan.comment": "Send this comment on the plan",
       "run/architecture.comment": "Send this comment on the architecture",
-      "run/goal.intake": "Send these goal details to the Marshal",
+      "run/goal.intake": frame.decision?.kind === "delivery" ? "Send these changes to the Marshal" : "Send these goal details to the Marshal",
       "run/goal.amend.propose": "Propose this change to the goal",
       "manual/goal": "Save this goal", "manual/plan": "Draft requirements and design",
       "manual/architecture": "Open an architecture review", "manual/tasks": "Prepare tasks for the goal",
@@ -6073,6 +6078,7 @@
   function closeCommandPreview() {
     if (commandPreview && commandPreview.notify) commandPreview.notify("closed");
     if (commandPreview && commandPreview.panel) commandPreview.panel.remove();
+    else if (commandPreview && $("feedback").textContent === "Preparing confirmation…") feedback("", "");
     commandPreview = null;
   }
   function placeCommandPreview(preview) {

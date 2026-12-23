@@ -45,6 +45,8 @@ var ErrWorkerRecordsChanged = errors.New("the old worker records changed meanwhi
 type OldWorkerRecords struct {
 	// RunID is empty for records that belong to no task of a known run.
 	RunID string
+	// Title is the plan's title of that run, "" when it has none.
+	Title string
 	// Workers counts the launches, Bytes what removing the entry frees.
 	Workers int
 	Bytes   int64
@@ -129,6 +131,12 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 		e := entries[run]
 		if e == nil {
 			e = &OldWorkerRecords{RunID: run}
+			if value := runs[run].Value; value.PlanID != "" {
+				// The title only helps the owner; without it the run is named.
+				if p, err := r.store.GetPlan(ctx, value.PlanID, value.PlanVersion); err == nil {
+					e.Title = p.Title
+				}
+			}
 			entries[run] = e
 		}
 		e.paths = append(e.paths, f.path)

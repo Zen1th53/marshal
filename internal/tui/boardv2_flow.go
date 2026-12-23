@@ -922,6 +922,8 @@ func inboxAskLine(it boardmodel.InboxItem) string {
 		line = "allow credential " + object
 	case it.Kind == boardmodel.InboxMemory:
 		line = "keep memory " + object
+	case strings.TrimSpace(object) == "/marshal approve":
+		line = "approve the plan?"
 	default:
 		line = "confirm " + object
 	}
