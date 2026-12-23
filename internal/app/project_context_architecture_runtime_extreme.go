@@ -29,7 +29,7 @@ func (t *requiredArchitectureTurnTarget) architectureProof(snapshots map[string]
 		if !t.matches(r, b) {
 			return requiredProjectWorkspaceState{}, projectcontext.Changed("project_context_architecture_runtime_extreme.go:30")
 		}
-		if principal, err := requiredArchitectureOwner(ctx, r); err != nil || principal.ID != b.Principal {
+		if principal, err := requiredRunPrincipal(ctx, r, ""); err != nil || principal.ID != b.Principal {
 			return requiredProjectWorkspaceState{}, projectcontext.Changed("project_context_architecture_runtime_extreme.go:33")
 		}
 		source, err := r.requiredCompletionSourceFenced(ctx, snapshots, b.RunID)
@@ -103,7 +103,7 @@ func (r *Runtime) runRequiredArchitectureReviewWithCLI(ctx context.Context, cli 
 
 func (r *Runtime) produceRequiredArchitectureReview(ctx context.Context, cli *MarshalCLI, verificationID string, envelope verification.BundleEnvelope, completion **requiredArchitectureCompletionProof) (projectcontext.Receipt, error) {
 	zero := projectcontext.Receipt{}
-	principal, err := requiredArchitectureOwner(ctx, r)
+	principal, err := requiredRunPrincipal(ctx, r, "")
 	if err != nil {
 		return zero, err
 	}

@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -37,11 +36,11 @@ func (m *MarshalCLI) prepareRequiredMarshalModelTurn(ctx context.Context, prompt
 		return nil, "", nil, projectcontext.ErrReviewPending
 	}
 	r := m.runtime
-	owner, ok := auth.LocalFromContext(ctx)
-	if !ok || ctx.Value(localControlKey{}) != r || owner.ProjectID() != r.ProjectIdentity() {
+	reader, ok := r.runPrincipal(ctx, "")
+	if !ok {
 		return nil, "", nil, authz.ErrDenied
 	}
-	principal := authz.Principal{ID: owner.ID(), Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
+	principal := authz.Principal{ID: reader, Role: authz.Role{Name: "marshal", Authorities: []authz.Authority{authz.AuthorityPolicyAdmin}}}
 	if err := r.authorizeProjectContractInspection(ctx, principal); err != nil {
 		return nil, "", nil, err
 	}

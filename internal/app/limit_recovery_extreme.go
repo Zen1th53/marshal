@@ -178,7 +178,7 @@ func (h *ExecutionHost) recoverLimitPauses(ctx context.Context) {
 		}
 		request, err := model.NewID("limit-recovery-")
 		if err == nil {
-			_, err = h.Submit(ctx, control.Command{RequestID: request, IdempotencyKey: request, TargetID: id, Operation: control.MarshalResume{}})
+			_, err = h.Submit(ctx, control.Command{RequestID: request, IdempotencyKey: request, TargetID: id, Operation: control.MarshalResume{ByItself: true}})
 		}
 		if err != nil {
 			// The host did not admit the resume (a pending amendment, another
