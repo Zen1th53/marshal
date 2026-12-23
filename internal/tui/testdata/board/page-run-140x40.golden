@@ -10,7 +10,7 @@
  LANES  2 ─────────────────────────────────────────────────────────────────────────   5h 61% left · weekly 83% left                         |
  limit  claude 4 · agy 4 · total 12                                                   steps  planning on Opus 5.5 · quiet 40s               |
  ▸ claude-1 · claude/opus · T03 sub-view links · editing · 4m · signal live 12s ago   14:03  assign  T03 to claude-1                        |
-   agy-1 · agy/gemini · review T02 · reviewing · 9m · signal stale 1m ago STALE       requests                                              |
+   agy-1 · agy/gemini · review T02 · reviewing · 9m · signal stale 1m ago STALE       1 request to the Marshal                              |
                                                                                       14:01  start T03 → allow in 3s                        |
  TASKS  6 ─────────────────────────────────────────────────────────────────────────   chat   ● bound · building · 5 answered · 1 restarts   |
    ◐ T02 in review  parser  by claude-1 · review agy-1                                       rebound 13:35 · 2 resent                       |

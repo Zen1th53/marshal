@@ -18,6 +18,8 @@
   overflow-wrap: anywhere;
 }
 .console-thread .ct-viewport {
+  /* Holds the words only a screen reader gets, so they never lengthen what is around it. */
+  position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;

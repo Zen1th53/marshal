@@ -333,7 +333,7 @@ type Lane struct {
 	LastSignal time.Duration // since the last heartbeat; Stale beyond 60s
 	Stale      bool
 	Selected   bool
-	// Process (live, exited, unverifiable) and Turn (working, at_rest,
+	// Process (starting, live, exited, unverifiable) and Turn (working, at_rest,
 	// gone, unknown) are what Marshal can verify of a heartbeat worker,
 	// empty for a window. ModelWait is how long it has waited on its model.
 	Process, Turn string
@@ -358,7 +358,7 @@ const (
 	SignalStale        = "stale"
 	SignalUnverifiable = "unverifiable"
 	SignalExited       = "exited"
-	SignalNone         = "none" // a worker window: no heartbeat to read
+	SignalNone         = "none" // no heartbeat to read: a worker window, or a worker that just started
 )
 
 // Signal is a lane's last worker signal. At is when it was observed (zero:
@@ -430,6 +430,7 @@ type Lanes struct {
 // Task is one plan task row.
 type Task struct {
 	Returns                            int
+	Starts                             int // how often a worker was started for it
 	ManualAttempts                     []marshal.ManualAttempt
 	ID, Title, Files, Writer, Reviewer string
 	State                              string // merged, review, building, waiting

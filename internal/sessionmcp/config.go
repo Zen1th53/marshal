@@ -95,6 +95,9 @@ func Configure(ctx context.Context, provider string, args, env []string) ([]stri
 		} else {
 			args = append(args, flags...)
 		}
+		if codexWorkersMayRead {
+			args = AllowCodexKnowledgeTools(args)
+		}
 	case "claude":
 		path := filepath.Join(b.dir, "mcp.json")
 		b.config = path

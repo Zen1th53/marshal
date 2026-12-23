@@ -54,15 +54,6 @@ func QuotaLowWindowText(q usage.Quota, win usage.Window, now time.Time) string {
 func LowQuotaNotes(qs []usage.Quota, waitingByProvider map[string]int, warned map[string]LimitWarned, now time.Time) []string {
 	var notes []string
 	qs = usage.DispatchQuotas(qs)
-	// OpenCode Go allowance is model-specific. The provider-wide status is
-	// the same when an OpenCode task is waiting for its first reading.
-	if _, hasReading := usage.DispatchQuota(qs, "opencode"); hasReading || waitingByProvider["opencode"] > 0 {
-		const key = "opencode|provider-wide"
-		if _, said := warned[key]; !said {
-			notes = append(notes, "opencode "+usage.LimitsNotReported)
-			warned[key] = LimitWarned{}
-		}
-	}
 	for _, q := range qs {
 		if q.Provider == "opencode" || !q.Known {
 			continue
@@ -89,6 +80,15 @@ func LowQuotaNotes(qs []usage.Quota, waitingByProvider map[string]int, warned ma
 			}
 			notes = append(notes, text)
 			warned[key] = LimitWarned{Until: win.ResetsAt, Empty: waiting > 0}
+		}
+	}
+	// OpenCode never reports a limit. That matters only while a task waits for
+	// it, and comes after the limits that are low.
+	if waitingByProvider["opencode"] > 0 {
+		const key = "opencode|provider-wide"
+		if _, said := warned[key]; !said {
+			notes = append(notes, "opencode "+usage.LimitsNotReported)
+			warned[key] = LimitWarned{}
 		}
 	}
 	return notes

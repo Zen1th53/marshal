@@ -66,6 +66,12 @@ func TestNoChangeFailedCheckQuotesBlocker(t *testing.T) {
 		{"Status\r\n" + direct + " " + wrappedCRLF + " " + tail, direct},
 		{"A popup was\nblocked by the browser\n## Status\n" + direct + " " + tail, direct},
 		{"Inspection complete\n\n" + direct + " " + warning + " " + tail, direct},
+		// Points of a list and paragraphs end without a full stop.
+		{intro + "\n- I read the parser\n- The build is blocked by a missing fixture\n- I cannot reproduce the unrelated warning", "The build is blocked by a missing fixture."},
+		{intro + "\n1. I read the parser\n2) Blocked by a missing\n   dependency\n3. I inspected the files", direct},
+		{intro + "\nI read the parser\n\nThe task was blocked by a missing dependency\n\nNothing else to report", task},
+		{intro + "\nI cannot continue:\n\n- the fixture is missing\n- the disk is full", "I cannot continue: - the fixture is missing - the disk is full."},
+		{intro + "\nWhat I did:\n- I read the parser\n- " + direct, direct},
 		{intro + action + " " + absent, absent},
 		{intro + absent + " " + action, absent},
 		{intro + incidental + " " + warning + " " + direct, direct},

@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
-	"time"
 
-	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 )
 
@@ -65,26 +63,7 @@ func (s *handSession) followBoxLocked() {
 }
 
 func (s *handSession) findFiles(ctx context.Context, search uint64, word string) {
-	select {
-	case <-ctx.Done():
-		return
-	case <-time.After(composerDelay):
-	}
-	current := func() bool {
-		s.mu.Lock()
-		defer s.mu.Unlock()
-		return s.box.search == search
-	}
-	if !current() {
-		return
-	}
-	reply, err := s.w.composerDo(ctx, "", control.FindFiles{Query: word, Limit: composerFiles})
-	s.mu.Lock()
-	if s.box.search == search {
-		s.box.filesLocked(reply, err)
-	}
-	s.mu.Unlock()
-	s.w.requestRepaint()
+	s.w.searchFiles(ctx, &s.mu, &s.box, search, word)
 }
 
 // boxKeyLocked takes the keys of the open menu and the arrows that bring back an

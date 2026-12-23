@@ -121,7 +121,7 @@ async function run() {
   await board('only-opencode');
   assert.equal(shown, true);
   assert.equal(slot.all('h1')[0].textContent, '2 engines are missing.');
-  assert.deepEqual(rows(), ['×Claudemissing', '×Codexmissing', '?Antigravityunknown', '✓OpenCode (worker only)ready']);
+  assert.deepEqual(rows(), ['×Claudemissing', '×Codexmissing', '?Antigravitynot signed in', '✓OpenCode (worker only)ready']);
   // Each missing engine has its reason and Marshal's own install text. The
   // host offers no check, so there is no such button.
   const known = {Claude: 'https://code.claude.com/docs/en/setup', Codex: 'npm i -g @openai/codex'};

@@ -79,7 +79,7 @@ func TestWebFirstUseClients(t *testing.T) {
 	check("") // Even a delayed missing row cannot keep old guidance.
 	b.Limits[0].State = vm.LimitNotSignedIn
 	check("")
-	if got := webboard.FromBoard(b).FirstUse.Engines[0].State; got != "unknown" {
+	if got := webboard.FromBoard(b).FirstUse.Engines[0].State; got != "not signed in" {
 		t.Fatal(got)
 	}
 }

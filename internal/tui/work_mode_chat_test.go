@@ -28,6 +28,8 @@ func openChatFor(t *testing.T, w *Workspace, mode marshal.WorkMode) {
 	t.Helper()
 	setWorkModeQuietly(t, w, mode)
 	w.refreshBoardSettings(t.Context())
+	// The first choice is followed beside this: it must not meet the chat.
+	chatWaitFor(t, "the first work mode", func() bool { return !w.chatBinding.modeChanging() })
 	if err := w.ensureMarshalChat(t.Context()); err != nil || !w.nativeChatActive() {
 		t.Fatal("the chat did not open", err)
 	}
@@ -82,6 +84,15 @@ func TestChatStartsAgainOnlyForAnotherWorkMode(t *testing.T) {
 			}
 			if n := strings.Count(ruleActivity(w), "The Marshal chat "); n != tt.starts-1 {
 				t.Fatalf("%d lines about a restart, want %d:\n%s", n, tt.starts-1, ruleActivity(w))
+			}
+			// An older change that comes only now finds the chat of the saved mode.
+			older := manual
+			if tt.choose == manual {
+				older = auto
+			}
+			w.rebriefMarshalChatForMode(t.Context(), string(older))
+			if n := len(opened()); n != tt.starts || !w.nativeChatActive() {
+				t.Fatalf("an older change started the chat again: %d starts, want %d", n, tt.starts)
 			}
 		})
 	}

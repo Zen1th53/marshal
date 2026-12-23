@@ -14,6 +14,8 @@ const (
 	EngineReady   EngineState = "ready"
 	EngineMissing EngineState = "missing"
 	EngineUnknown EngineState = "unknown"
+	// EngineSignedOut is installed, but its CLI has no account.
+	EngineSignedOut EngineState = "not signed in"
 )
 
 type EngineReadiness struct {
@@ -124,6 +126,8 @@ func ProjectFirstUse(limits []ProviderLimits, source PlatformSetup) FirstUse {
 		// Stale describes the cached quota, not the installation probe.
 		case l.State == LimitUsable && !l.Stale:
 			row.State = EngineReady
+		case l.State == LimitNotSignedIn:
+			row.State = EngineSignedOut
 		// A recheck may have superseded a delayed missing row.
 		case l.State == LimitNotInstalled && host == nil:
 			row.State = EngineMissing

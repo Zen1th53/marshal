@@ -444,8 +444,8 @@ used Marshal's read-only settings or its launch settings are unknown, Manual
 opens a new conversation and gives it the earlier turns as information; the chat
 says how many.
 Auto starts the chat confined again. A chat that cannot be stopped on the way to Auto gets no more
-messages until it starts again. The governed edition keeps the read-only Marshal chat and
-has no chat functions; the Marshal tells you which command to type.
+messages until it starts again. The governed edition keeps the Marshal chat confined and
+has no chat functions; the Marshal tells you which command to type. A sentence typed on the Board (`s`) that names a waiting task, such as `Build make-greeting.`, starts that build as `/marshal build make-greeting` does. A Claude Marshal there asks you before each tool it uses, and changes a project file when you allow it.
 
 In the default edition, use `/marshal build <task> --skip-tests` to omit task
 checks, `/marshal accept-unreviewed <task>` to accept a hand-in without merging
