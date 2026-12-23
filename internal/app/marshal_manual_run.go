@@ -2030,16 +2030,39 @@ func workerBlocker(h marshal.HandIn, topic *regexp.Regexp) string {
 		if strings.TrimSpace(claim) == "" {
 			continue
 		}
+		var found []string
 		start := 0
-		for _, end := range workerSentenceEnd.FindAllStringIndex(claim, -1) {
-			if reason := blockerSentence(claim[start:end[1]], topic); reason != "" {
-				return reason
+		for _, end := range append(workerSentenceEnd.FindAllStringIndex(claim, -1), []int{len(claim), len(claim)}) {
+			if reason := blockerSentence(claim[start:end[1]], topic); reason != "" && !slices.Contains(found, reason) {
+				found = append(found, reason)
 			}
 			start = end[1]
 		}
-		return blockerSentence(claim[start:], topic)
+		return joinBlockers(found)
 	}
 	return ""
+}
+
+// workerSaid is how a quoted worker's sentence begins.
+const workerSaid = ". The worker said: "
+
+// blockersMax leaves room for the failed check in front of what is quoted.
+const blockersMax = 240
+
+// joinBlockers quotes every sentence that says as clearly as the first why the
+// worker stopped, as long as they stay short: which of them is the reason is
+// for the reader to see.
+func joinBlockers(found []string) string {
+	if len(found) == 0 {
+		return ""
+	}
+	out := found[0]
+	for _, next := range found[1:] {
+		if next = ". " + strings.TrimPrefix(next, workerSaid); len(out)+len(next) <= blockersMax {
+			out += next
+		}
+	}
+	return out
 }
 
 func blockerSentence(sentence string, topic *regexp.Regexp) string {
@@ -2058,7 +2081,7 @@ func blockerSentence(sentence string, topic *regexp.Regexp) string {
 		return ""
 	}
 	sentence = strings.Join(strings.Fields(manualBuildText(sentence, 4000)), " ")
-	return ". The worker said: " + strings.TrimSuffix(sentence, ".")
+	return workerSaid + strings.TrimSuffix(sentence, ".")
 }
 
 // assemble appends one observed command for each check result, in the same

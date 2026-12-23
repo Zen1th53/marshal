@@ -3,6 +3,7 @@ package acp
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -510,5 +511,48 @@ func TestMarkedHelpers(t *testing.T) {
 	}
 	if its != "found" || own != "done" {
 		t.Fatalf("its %q, own %q", its, own)
+	}
+}
+
+func TestFormFormats(t *testing.T) {
+	a := syntheticOpenCode()
+	s := openCodeTurn(t, a)
+	for i, c := range []struct{ format, bad, good string }{
+		{"email", "Somebody <a@example.com>", "a@example.com"},
+		{"uri", "example.com", "https://example.com/x"},
+		{"date", "31.1.2026", "2026-01-31"},
+		{"date-time", "2026-01-31", "2026-01-31T09:30:00Z"},
+		{"something-new", "", "anything"},
+	} {
+		id := fmt.Sprintf("f%d", i)
+		a.current().form(id, fmt.Sprintf(`{"x":{"type":"string","format":%q}}`, c.format))
+		o := next(t, s)
+		give := func(v string) error {
+			return s.Answer(timeout(t, patience), *o.Ask, []chattransport.Answer{{Question: "x", Values: []string{v}}})
+		}
+		if c.bad != "" {
+			refused(t, give(c.bad), chattransport.ErrBadAnswer) // and it still waits
+		}
+		if err := give(c.good); err != nil {
+			t.Fatalf("%s: %v", c.format, err)
+		}
+		sameJSON(t, a.answered(t, id), fmt.Sprintf(`{"action":"accept","content":{"x":%q}}`, c.good))
+	}
+}
+
+func TestOpenCodeSaysThatItShortened(t *testing.T) {
+	a := syntheticOpenCode()
+	s := openCodeTurn(t, a)
+	mark := func(fields object) {
+		a.current().update(object{"sessionUpdate": "session_info_update", "_meta": object{"opencode/compaction": fields}})
+	}
+	mark(object{"status": "started", "messageId": "m", "reason": "auto"})
+	mark(object{"status": "completed", "messageId": "m", "reason": "auto"})
+	if o := next(t, s); o.Turn != "t1" || o.Event.Text != "OpenCode shortened the conversation" || o.Event.Note != chattransport.NoteCompacted || o.Event.IsError {
+		t.Fatalf("%+v", o.Event)
+	}
+	mark(object{"status": "failed", "messageId": "m", "reason": "auto", "error": object{"type": "x", "message": "no room"}})
+	if o := next(t, s); o.Event.Text != "OpenCode could not shorten the conversation: no room" || o.Event.Note != chattransport.NoteWarning {
+		t.Fatalf("%+v", o.Event)
 	}
 }

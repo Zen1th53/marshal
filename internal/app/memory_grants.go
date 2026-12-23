@@ -61,8 +61,10 @@ func (s *MemoryService) GrantTaskAccess(ctx context.Context, principal authz.Pri
 	}
 	bindingID := taskMemoryGrantID(req.TaskID, req.PrincipalID)
 	if existing, getErr := s.store.GetRoleBinding(ctx, bindingID); getErr == nil {
+		// The policy digest says under which rules the grant was made. An update
+		// changes them, and that makes the same request no other grant.
 		if existing.PrincipalID == req.PrincipalID && existing.ScopeID == req.TaskID && existing.Role == req.Role &&
-			existing.BoundBy == principal.ID && existing.PolicyDigest == req.PolicyDigest && existing.RevokedAt == nil {
+			existing.BoundBy == principal.ID && existing.RevokedAt == nil {
 			return existing, nil
 		}
 		return authz.RoleBinding{}, fmt.Errorf("%w: task memory grant is immutable or revoked", model.ErrConflict)

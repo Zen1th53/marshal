@@ -179,7 +179,7 @@ func TestClaudeChatQuestionCarriesAnswers(t *testing.T) {
 		t.Fatalf("ask %+v", ask)
 	}
 	p.quiet(t)
-	if err := chat.Decide(t.Context(), ask, chattransport.Decision{Allow: true, Message: `{"answers":{"Which one?":"B"}}`}); err != nil {
+	if err := chat.Decide(t.Context(), ask, chattransport.Decision{Allow: true, Answers: map[string]string{"Which one?": "B"}}); err != nil {
 		t.Fatal(err)
 	}
 	a := p.answer(t).Response
