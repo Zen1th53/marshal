@@ -300,6 +300,13 @@ export function architecture(root, actions = {}) {
     )?.focus();
   }
   const redraw = () => update(lastFrame, snapshot, live);
+  // An open list closes with the next click anywhere else.
+  root.onclick = event => {
+    if (!opened || event.target.closest?.(".ca-menu")) return;
+    opened = "";
+    for (const box of root.querySelectorAll(".ca-pop")) box.remove();
+    for (const item of controls.querySelectorAll('.ca-menu [aria-expanded="true"]')) item.setAttribute("aria-expanded", "false");
+  };
 
   // ---- what stands above the map
   function sentence() {
