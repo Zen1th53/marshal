@@ -70,7 +70,7 @@ func Codex(binary string) Native {
 // its result as permission denials.
 func Claude(binary string) Native {
 	return Native{Provider: "claude", Binary: orDefault(binary, "claude"), Parse: parseClaude, Args: func(r Request) []string {
-		args := append([]string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits"}, claudeWorkerArgs(r)...)
+		args := append([]string{"-p", "--output-format", "stream-json", "--verbose", "--permission-mode", "acceptEdits", "--strict-mcp-config"}, claudeWorkerArgs(r)...)
 		if r.Model != "" {
 			args = append(args, "--model", r.Model)
 		}
@@ -225,6 +225,9 @@ func (n Native) start(ctx context.Context, req Request, env []string, heldKey st
 		if cleanup == nil {
 			cleanup = func() {}
 		}
+	}
+	if n.Provider == "claude" {
+		env = append(env, workerenv.NoClaudeServices)
 	}
 	finishTestRules := func() error { return nil }
 	if n.Provider == "codex" && req.WorkerTestCommand != "" {

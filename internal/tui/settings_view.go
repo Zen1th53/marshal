@@ -370,6 +370,9 @@ func (w *Workspace) applyUserSettingContext(ctx context.Context, key, value, act
 	if key == settingscatalog.ReadClaudeLimitsKey {
 		applies, reply = "within a few seconds", "%s set to %s. It applies within a few seconds."
 	}
+	if key == settingscatalog.ClaudeChatServicesKey {
+		applies, reply = settingscatalog.ClaudeChatServicesApplies, "%s set to %s. It applies "+settingscatalog.ClaudeChatServicesApplies+"."
+	}
 	w.publishSettingChange(store.SettingChange{ID: c.ID, Revision: c.Revision, Key: c.Key, Old: c.Old, New: c.New, Actor: c.Actor, At: c.At, Scope: "user", Applies: applies})
 	return fmt.Sprintf(reply, key, value), nil
 }

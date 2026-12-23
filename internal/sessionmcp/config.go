@@ -103,7 +103,7 @@ func Configure(ctx context.Context, provider string, args, env []string) ([]stri
 			cleanup()
 			return nil, nil, func() {}, err
 		}
-		args = append(args, "--strict-mcp-config", "--mcp-config", path)
+		args = append(onlyNamedServers(args), "--mcp-config", path)
 	case "opencode":
 		config, out, err := openCodeEnvironmentConfig(env)
 		if err != nil {

@@ -11,7 +11,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
+	"github.com/Zen1th53/marshal/internal/settingscatalog"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 	"os"
 	"os/exec"
@@ -151,7 +153,11 @@ func configureCodexMCP(root string, args []string, role, taskID string) []string
 	return insertBeforeKickoff("codex", root, args, sessionmcp.CodexServerFlags(bin, serverArgs))
 }
 
-func configureClaudeMCP(dir *briefingDir, root string, args []string, role, taskID string) ([]string, error) {
+// configureClaudeMCP names the tool servers of a Claude that Marshal starts:
+// Marshal's own and, for the Marshal, the project's. Claude loads no others, so
+// neither the services of the owner's claude.ai account nor the owner's personal
+// servers, unless the owner turned them on for the Marshal chat.
+func configureClaudeMCP(dir *briefingDir, root string, args, env []string, role, taskID string) ([]string, []string, error) {
 	cfgPath := filepath.Join(dir.path, "claude_mcp.json")
 	server := map[string]any{
 		"command": marshalMCPBinary(),
@@ -160,18 +166,31 @@ func configureClaudeMCP(dir *briefingDir, root string, args []string, role, task
 	if dir.mcpToken != "" {
 		server["env"] = map[string]string{"MARSHAL_MCP_TOKEN": dir.mcpToken}
 	}
-	cfg := map[string]any{"mcpServers": map[string]any{"marshal": server}}
-	data, err := json.MarshalIndent(cfg, "", "  ")
+	servers := map[string]any{"marshal": server}
+	only := role == "worker" || !settingscatalog.ClaudeChatServices()
+	if only && role != "worker" {
+		for name, own := range projectClaudeServers(root) {
+			servers[name] = own
+		}
+	}
+	data, err := json.MarshalIndent(map[string]any{"mcpServers": servers}, "", "  ")
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := os.WriteFile(cfgPath, data, 0o600); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	// Tool pre-approval precedes --mcp-config: that option is variadic and is
 	// terminated by the "--" insertBeforeKickoff appends after it.
-	flags := append(claudeMarshalToolAllowFlags(), "--mcp-config", cfgPath)
-	return insertBeforeKickoff("claude", root, args, flags), nil
+	flags := claudeMarshalToolAllowFlags()
+	if only {
+		if !slices.Contains(args, "--strict-mcp-config") {
+			flags = append(flags, "--strict-mcp-config")
+		}
+		env = append(env, workerenv.NoClaudeServices)
+	}
+	flags = append(flags, "--mcp-config", cfgPath)
+	return insertBeforeKickoff("claude", root, args, flags), env, nil
 }
 
 func configureOpenCodeMCP(dir *briefingDir, root string, env []string, role, taskID string) ([]string, error) {
@@ -370,7 +389,7 @@ func configureMarshalMCPWith(provider, root string, args, env []string, dir *bri
 		if !marshalChat && role != "worker" {
 			args = denyRootToClaudeSession(root, args)
 		}
-		args, err = configureClaudeMCP(dir, root, args, role, taskID)
+		args, env, err = configureClaudeMCP(dir, root, args, env, role, taskID)
 		if err != nil {
 			return nil, nil, dir, err
 		}
@@ -446,7 +465,7 @@ func bindMarshalMCPChildEnvironment(provider, root string, args, env []string, d
 		cfgPath := filepath.Join(dir.path, "claude_mcp.json")
 		data, err := os.ReadFile(cfgPath)
 		if os.IsNotExist(err) {
-			args, err = configureClaudeMCP(dir, root, args, "marshal", "")
+			args, env, err = configureClaudeMCP(dir, root, args, env, "marshal", "")
 			if err == nil {
 				data, err = os.ReadFile(cfgPath)
 			}
