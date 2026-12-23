@@ -199,7 +199,7 @@ func TestConsoleAttentionMountEvidence(t *testing.T) {
 	w.paintHome(v, 120, 40)
 	statusPress(t, w, "d")
 	draw := func() string { return StripANSI(strings.Join(w.paintHome(v, 120, 40), "\n")) }
-	if text := draw(); !strings.Contains(text, "+ reviewed line") || strings.Count(text, "waits on you") != 1 {
+	if text := draw(); !strings.Contains(text, "+ reviewed line") || strings.Count(text, "wait for you") != 1 {
 		t.Fatal(text)
 	}
 	task.ResultCommit = "changed"

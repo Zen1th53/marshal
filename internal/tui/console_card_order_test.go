@@ -136,12 +136,12 @@ func TestConsoleCardClickAnswers(t *testing.T) {
 	req := permission.Request{Kind: "marshal-tool", Object: "Write note", Who: "Marshal"}
 	w.permissions.inbox = []permission.Request{req}
 	c := mountTestAttention(w)
+	h, ok := v2Hit(t, w, hitConsoleAnswer, "")
+	if !ok || h.action != 'y' {
+		t.Fatalf("no answer to click: %+v", h)
+	}
+	w.composer.SetText("a draft")
 	click := func(at time.Time) {
-		h, ok := v2Hit(t, w, hitConsoleAnswer, "")
-		if !ok || h.action != 'y' {
-			t.Fatalf("no answer to click: %+v", h)
-		}
-		w.composer.SetText("a draft")
 		w.handleBoardMouse(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: h.row + 1, MouseColumn: h.x0 + 1, At: at})
 	}
 	click(c.attention.drawnAt.Add(handCardSettles / 2))
