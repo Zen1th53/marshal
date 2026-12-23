@@ -139,14 +139,41 @@ func (g *guardState) untouchable(a *guardAlert, now guardSnapshot) map[string]bo
 	if len(g.allowed.files) == 0 && len(g.allowed.open) == 0 {
 		return keep
 	}
+	allowed := g.allowedOf(a.paths, now.top)
 	running := slices.ContainsFunc(g.allowed.open, func(c *guardCall) bool { return c.files == nil })
-	top := realGuardFile(now.top)
 	for _, p := range a.paths {
-		if g.allowed.files[filepath.Join(top, filepath.FromSlash(p))] || running && g.last.files[p] != now.files[p] {
+		if allowed[p] || running && g.last.files[p] != now.files[p] {
 			keep[p] = true
 		}
 	}
 	return keep
+}
+
+// allowedOf are those of paths, relative to top, that the owner allowed in this
+// session. g.mu is held.
+func (g *guardState) allowedOf(paths []string, top string) map[string]bool {
+	allowed := map[string]bool{}
+	if len(g.allowed.files) == 0 {
+		return allowed
+	}
+	top = realGuardFile(top)
+	for _, p := range paths {
+		if g.allowed.files[filepath.Join(top, filepath.FromSlash(p))] {
+			allowed[p] = true
+		}
+	}
+	return allowed
+}
+
+// guardAllowedNote is the Activity line for files that changed again after the
+// owner allowed them. There is no undo to offer: it would take the allowed work
+// too.
+func guardAllowedNote(paths []string, prefix string) string {
+	return "Files that you allowed changed again outside a run: " + guardShown(paths, prefix, 4) + " — undo leaves them. [K] keep"
+}
+
+func guardAllowedMarshalText(paths []string, prefix string) string {
+	return marshalNotePrefix + "Files that the person had allowed changed again outside a run: " + guardShown(paths, prefix, 6) + ". The guard card shows it to the person. Do not open a second question about these files and do not undo them. If you changed them yourself, say so."
 }
 
 // guardAskedFiles are the files that a call says it writes, as full real paths,
