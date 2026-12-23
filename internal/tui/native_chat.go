@@ -11,6 +11,8 @@ package tui
 import (
 	"bufio"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -841,8 +843,19 @@ func (w *Workspace) chatAskRequest(ask chattransport.PermissionAsk) permission.R
 		Who:             "Marshal (" + provider + ")",
 		Reason:          "The Marshal asked to run " + tool + " in the native chat.",
 		RunID:           runID,
-		ApprovalBinding: chattransport.OneLine(ask.ID, 80),
+		ApprovalBinding: chatAskBinding(ask.ID),
 	}
+}
+
+// chatAskBinding tells the card of one question from another's. A long ID is cut
+// for the record, and keeps a digest of the whole.
+func chatAskBinding(id string) string {
+	short := chattransport.OneLine(id, 80)
+	if short == id {
+		return id
+	}
+	sum := sha256.Sum256([]byte(id))
+	return chattransport.OneLine(id, 47) + "-" + hex.EncodeToString(sum[:16])
 }
 
 // nativeChatDecisionTarget is the provider of the running native chat.
