@@ -58,6 +58,14 @@ func (s *Store) SetManualAttemptPhase(ctx context.Context, project, request, pha
 	return err
 }
 
+// SetManualAttemptOutcome saves how an attempt is going to end while it still
+// settles, so a crash in between does not lose it.
+func (s *Store) SetManualAttemptOutcome(ctx context.Context, project, request, outcome string) error {
+	_, err := s.db.ExecContext(ctx, `UPDATE marshal_manual_attempts SET outcome=?
+		WHERE project_id=? AND request_id=? AND finished_ns=0`, outcome, project, request)
+	return err
+}
+
 func (s *Store) FinishManualAttempt(ctx context.Context, project, request, outcome string, at time.Time) error {
 	_, err := s.db.ExecContext(ctx, `UPDATE marshal_manual_attempts SET outcome=?, finished_ns=?
 		WHERE project_id=? AND request_id=? AND finished_ns=0`, outcome, at.UnixNano(), project, request)
