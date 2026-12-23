@@ -257,9 +257,18 @@ func (r *Runtime) RoleModelSweep(role string) func(ctx context.Context, provider
 	}
 }
 
+// AgyCannotPlan reports agy in an edition that has no check it accepts for the
+// Marshal. No model and no new check changes that.
+func AgyCannotPlan(provider string) bool {
+	return provider == "agy" && !privateAGYEnabled() && !plansWithNativeAgy("planner", provider)
+}
+
 func (r *Runtime) selectSweepModel(ctx context.Context, sweep *roleSelection, provider, explicit, preferred string) (string, error) {
 	if sweep.role == "planner" && provider == "opencode" {
 		return "", errors.New(providerspec.OpenCodeWorkerOnly)
+	}
+	if sweep.role == "planner" && AgyCannotPlan(provider) {
+		return "", errors.New(providerspec.AgyNotGovernedMarshal)
 	}
 	s := r.Marshal()
 	if s == nil {

@@ -12,6 +12,7 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"errors"
+	"fmt"
 	"math/big"
 	"net"
 	"os"
@@ -25,6 +26,10 @@ import (
 )
 
 var ErrCredentialBroker = errors.New("credential broker unavailable; governed provider work refused")
+
+// OpenCodeKeyMissing says why an OpenCode that is signed in is refused all the
+// same, and what works instead.
+const OpenCodeKeyMissing = "OpenCode cannot work in the governed edition with its own sign-in, and on Linux it cannot complete work inside Marshal's boundary with a key either. Use Claude Code as the worker: /harness verify claude."
 
 // CredentialBroker belongs to one egress run. Its CA key and provider key are
 // memory-only host state. Prepare exports only a public certificate and an
@@ -106,6 +111,9 @@ func LoadWorkerCredentialBroker(ctx context.Context, provider, model string) (*C
 		} else if !os.IsNotExist(err) {
 			return nil, ErrCredentialBroker
 		}
+	}
+	if provider == "opencode" && secret == "" {
+		return nil, fmt.Errorf("%w: %s", ErrCredentialBroker, OpenCodeKeyMissing)
 	}
 	return NewCredentialBroker(provider, model, secret)
 }
