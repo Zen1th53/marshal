@@ -152,6 +152,16 @@ func TestCodexOwnerApproves(t *testing.T) {
 		t.Error("the refused adapter still runs")
 	}
 
+	// It opened in the owner's mode and does not take the choice of it.
+	refuses := acptest.Scenario{}
+	if err := json.Unmarshal([]byte(`{"on":{"session/set_config_option":{"error":{"code":-32602,"message":"not allowed"}}}}`), &refuses); err != nil {
+		t.Fatal(err)
+	}
+	c = codexTalks(t, CodexOptions{}, refuses)
+	if err := c.Start(timeout(t, patience), c.session); !errors.Is(err, ErrNotOwnersMode) || c.wrote("end") == "" {
+		t.Errorf("a refused choice: %v; ended %q", err, c.wrote("end"))
+	}
+
 	c = codexIn(t, "mode-other-after-resume-codex").start()
 	id := c.until("the session", codexKind(chattransport.EventSession)).Event.SessionID
 	if err := c.Resume(timeout(t, patience), chattransport.SessionRef{ID: id}); !errors.Is(err, ErrNotOwnersMode) {

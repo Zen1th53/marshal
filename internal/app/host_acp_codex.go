@@ -26,7 +26,9 @@ import (
 // codexOverACPByDefault decides while the owner has chosen nothing.
 const codexOverACPByDefault = true
 
-func init() { registerHostBridge("codex", hostBridge{convert: codexOverACP}) }
+func init() {
+	registerHostBridge("codex", hostBridge{convert: codexOverACP, anyVersion: func(err error) bool { return errors.Is(err, acp.ErrNotOwnersMode) }})
+}
 
 // SwitchCodexOverACP puts the owner's choice for Codex before a source of
 // adapters. chosen returns the choice, and false for set when there is none.
@@ -97,10 +99,16 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 			return bridgedLaunch{}, notCarried("the Codex setting " + key)
 		}
 	}
+	if _, set := config["approval_policy"]; !set {
+		return bridgedLaunch{}, notCarried("a Codex configuration without approval_policy")
+	}
 	if approval := config["approval_policy"]; approval != "on-request" {
 		return bridgedLaunch{}, notCarried("the Codex setting approval_policy=" + codexSettingText(approval))
 	}
 	config["approvals_reviewer"] = "user"
+	if _, set := config["sandbox_mode"]; !set {
+		return bridgedLaunch{}, notCarried("a Codex configuration without sandbox_mode")
+	}
 	mode, _ := config["sandbox_mode"].(string)
 	if mode != acp.CodexReadOnly && mode != acp.CodexWorkspaceWrite {
 		return bridgedLaunch{}, notCarried("the Codex setting sandbox_mode=" + codexSettingText(config["sandbox_mode"]))
@@ -164,9 +172,6 @@ func codexHeldRunner(l HostLaunch, runner chattransport.Runner) chattransport.Ru
 }
 
 func codexSettingText(value any) string {
-	if value == nil {
-		return "(not set)"
-	}
 	return chattransport.OneLine(codexconfig.Format(value), 80)
 }
 

@@ -118,6 +118,10 @@ func (s *codexSession) checked(ctx context.Context, err error) error {
 			mode = s.present()
 		}
 	}
+	var refused *rpcError
+	if errors.Is(err, chattransport.ErrNotOffered) || errors.As(err, &refused) && refused.Code != codeSignIn {
+		err = fmt.Errorf("%w: %w", ErrNotOwnersMode, err)
+	}
 	if err == nil && mode != s.mode {
 		err = fmt.Errorf("%w: its mode is %q instead of %q", ErrNotOwnersMode, chattransport.OneLine(mode, 80), s.mode)
 	}
