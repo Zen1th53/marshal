@@ -933,6 +933,7 @@ main { max-width: none; padding-inline: var(--space-6); }
   position:relative; flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; scrollbar-width:thin;
   display:flex; flex-direction:column;
 }
+#console-shell .console-scroll .command-confirm { flex:none; }
 #console-shell .console-column { width:100%; max-width:760px; margin:0 auto; padding:28px 20px 20px; }
 #console-shell .console-column:has(#console-thread > *) {
   display:flex; flex-direction:column; flex:1; min-height:0;

@@ -1744,9 +1744,11 @@
   }
   var consoleViewBack;
   function returnConsoleView() {
+    // The address changes after this when Back comes from another page.
+    if (readRoute().name !== route.name) return;
     var current = consoleViewBack;
     consoleViewBack = undefined;
-    if (current === undefined || route.name !== "console" || readRoute().name !== "console" || !frame ||
+    if (current === undefined || route.name !== "console" || !frame ||
         current === consoleViewNow() || !consoleArchitecture || architectureOffline) return;
     goConsoleView(current);
   }
@@ -6226,6 +6228,10 @@
     if ((preview.trigger && preview.trigger === $("console-advanced")) ||
         (preview.anchor && preview.anchor === $("console-auto-dock"))) {
       $("console-feedback").appendChild(preview.panel);
+    } else if (preview.anchor && preview.anchor === $("console-auto") && preview.anchor.isConnected) {
+      // Auto draws its buttons anew with each frame. Beside one of them the
+      // question would jump away under the owner's pointer.
+      preview.anchor.after(preview.panel);
     } else if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
     else if (preview.anchor && preview.anchor.isConnected) preview.anchor.after(preview.panel);
     else commandPanel(preview.body).appendChild(preview.panel);
