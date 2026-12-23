@@ -69,9 +69,12 @@ func TestAttentionDiffAndResize(t *testing.T) {
 	it.Files[0] = AttentionFile{"界.go", strings.Repeat("+界 e\u0301\n", 60) + "-last"}
 	h := newAttentionHarness()
 	h.show(it, attentionHome())
-	h.press("d", "pgdown", "pgdown", "pgdown", "pgdown")
+	h.press("d")
+	for range 20 {
+		h.press("pgdown")
+	}
 	s := h.draw()
-	for _, text := range []string{"-last", "j/k more", "y enter", "n enter", "[ ] files", "pending"} {
+	for _, text := range []string{"− last", it.Card.Summary, "j/k more", "y enter", "n enter", "[ ] files", "pending"} {
 		if !strings.Contains(s, text) {
 			t.Fatal(s)
 		}
@@ -89,6 +92,18 @@ func TestAttentionDiffAndResize(t *testing.T) {
 			attentionGrid(t, h, ThreadView{Cols: cols, Rows: rows, ASCII: cols == 48})
 		}
 	}
+	// Beside the conversation the diff is a pane of its own, and the card stays whole.
+	h.Aside = true
+	card, pane := strings.Join(h.Render(ThreadView{Cols: 60, Rows: 21, Plain: true}), "\n"), h.Diff(ThreadView{Cols: 60, Rows: 21, Plain: true})
+	if !h.Aside || strings.Contains(card, "界 e") || !strings.Contains(card, "y enter") || len(pane) != 21 || !strings.Contains(strings.Join(pane, "\n"), "+ 界 e") {
+		t.Fatal(card, pane)
+	}
+	for _, line := range pane {
+		if uniseg.StringWidth(line) != 60 {
+			t.Fatalf("%q", line)
+		}
+	}
+	h.Aside = false
 	h.press("n")
 	h.paste(strings.Repeat("界", 100) + "tail")
 	attentionGrid(t, h, ThreadView{Cols: 8, Rows: 2})
