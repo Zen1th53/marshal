@@ -44,6 +44,14 @@ jobs:
         run: python -m pip install -r docs/requirements.txt
       - name: Build and audit public documentation
         run: bash scripts/docs-check.sh
+      # Some pages are held to what the program does by tests of the program.
+      - name: Set up Go
+        uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: 'go.mod'
+          cache: false
+      - name: Test the pages that quote the program
+        run: go test ./internal/cli -run 'Docs'
 
   publish:
     if: github.event_name != 'pull_request'

@@ -3,7 +3,6 @@ package tui
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
 	"strings"
 )
@@ -101,11 +100,16 @@ func ShowFolderBoard(ctx context.Context, in io.Reader, out io.Writer, notice st
 	terminal.EnterAltScreen()
 	defer terminal.LeaveAltScreen()
 	board := &FolderBoard{Notice: notice}
+	screen := NewScreen(terminal)
 	for {
-		width, _ := terminal.Size()
-		terminal.ClearScreen()
-		terminal.CursorTo(1, 1)
-		fmt.Fprint(out, strings.Join(board.Lines(width), "\r\n"))
+		width, height := terminal.Size()
+		lines := board.Lines(width)
+		// The last lines hold the input and the keys.
+		if height > 0 && len(lines) > height {
+			lines = lines[len(lines)-height:]
+		}
+		input := max(1, len(lines)-2)
+		screen.Render(lines, width, height, input, min(max(1, width), VisibleLen(lines[input-1])+1))
 		key, err := terminal.ReadKeyContext(ctx)
 		switch {
 		case errors.Is(err, io.EOF), errors.Is(err, context.Canceled):

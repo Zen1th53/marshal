@@ -361,7 +361,9 @@ type consoleThread struct {
 	// the provider was handed it.
 	sent     string
 	sentMark consoleThreadMark
+	unsent   string      // sent, once it is known to have failed
 	past     consolePast // earlier turns that were asked for
+	carded   bool        // a card stands below the conversation
 }
 
 type consoleThreadKey struct {
@@ -388,7 +390,7 @@ func (c *consoleThread) dispose() {
 	c.w, c.scroll, c.expand = nil, console.ThreadScroll{}, false
 	c.nav = threadNavigation{}
 	c.shown, c.layout = consoleThreadKey{}, console.ThreadLayout{}
-	c.sent, c.sentMark, c.past = "", consoleThreadMark{}, consolePast{}
+	c.sent, c.sentMark, c.unsent, c.past = "", consoleThreadMark{}, "", consolePast{}
 }
 
 func (c *consoleThread) workspace() *Workspace {
@@ -583,6 +585,10 @@ func (c *consoleThread) view(cols, rows int) []string {
 	layout := c.refresh(w, cols, rows)
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.carded && !c.nav.finding && c.nav.message == "" {
+		// A card stands right after the last message. The keys come back with it gone.
+		layout = layout.WithHelp(nil)
+	}
 	return layout.Render(c.scroll)
 }
 
@@ -712,7 +718,7 @@ func (c *consoleThread) submit(ctx context.Context, w *Workspace, event KeyEvent
 	c.scroll = console.ThreadScroll{}
 	if said {
 		// A command keeps the earlier message: it may still be unsent.
-		c.sent, c.sentMark = text, mark
+		c.sent, c.sentMark, c.unsent = text, mark, ""
 	}
 	c.mu.Unlock()
 	return handled
@@ -786,8 +792,18 @@ func (c *consoleThread) notice() consoleThreadNotice {
 	c.mu.Lock()
 	sent, mark := c.sent, c.sentMark
 	c.mu.Unlock()
-	if failed && sent != "" && mark.log != nil && mark.log == w.consoleThreadCurrent() && !mark.took(sent) {
-		n.Unsent = mask(sent)
+	if sent != "" && mark.log != nil && mark.log == w.consoleThreadCurrent() && !mark.took(sent) {
+		// A step said in words is no answer to this message: it stays unsent
+		// until it is sent, or another one takes its place.
+		c.mu.Lock()
+		if failed && c.sent == sent {
+			c.unsent = sent
+		}
+		failed = c.unsent == sent
+		c.mu.Unlock()
+		if failed {
+			n.Unsent = mask(sent)
+		}
 	}
 	return n
 }

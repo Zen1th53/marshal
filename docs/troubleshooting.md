@@ -12,7 +12,7 @@ If this happens when starting Marshal inside a worker, open a regular terminal
 outside the worker sandbox and start Marshal in the same project. Leave the
 worker isolation settings in place.
 
-## A worker was not allowed to …
+## A worker was not allowed to do something
 
 When a worker stops without changes, open the task details to see what its provider refused. Check the folder or command before copying a suggested setting. It applies to the project’s workers.
 
@@ -318,23 +318,34 @@ sends nothing itself; you attach the file to the issue after reading it.
 What a report contains, what it never contains and where it is saved:
 [Problem reports and crash reports](bug-reports.md).
 
-## Governed Workers on macOS
+## OpenCode reports `Transport: EACCES` on governed Linux
+
+OpenCode 2.4.1 reported this permission denial during a worker run in a nested
+Linux container. Verification also exited with code 1 there, including on
+Marshal 1.0.6. Exit code 1 alone does not identify the cause. The denied
+operation and behavior on a bare Linux host remain unknown.
+
+On the Board, use `/provider status` to check your options. To keep governed
+isolation, verify another configured worker with `/harness verify codex` or
+`/harness verify claude <model>`. Verification calls the model and leaves
+worker selection unchanged. To recheck OpenCode, use
+`/harness verify opencode <model>`.
+
+## The Governed Edition on macOS
 
 ### Symptom
 
-In the governed edition (`-tags governed`), the run stops with **"This computer (…) cannot run governed workers (…). They need Linux amd64; run Marshal there to execute this plan."**
+A governed build (`-tags governed`) does not open on a Mac. It says: **"This edition cannot run work on a Mac, because the sandbox it needs for its workers (bubblewrap) exists only on Linux; the default edition of Marshal works on this Mac."** `marshal doctor` says the same in its `isolation` row.
 
 ### Why
 
-Governed workers run inside Marshal's Linux confinement (bubblewrap and a program that controls which sockets a worker may reach). It is built for Linux on amd64 and on arm64. macOS does not have it, so every governed worker would fail the same way there, and the run stops at once instead of retrying.
-
-The pause says "Linux amd64" only. The reason shown in the parentheses is the full one: "socket confinement requires Linux amd64 or arm64". The confinement is built for Linux arm64 as well, so governed workers are meant to run there too.
-
-Any other platform refusal reads **"This computer (…) cannot run … workers: Marshal could not start them here (…)"** with the actual cause. Earlier the default edition on macOS stopped this way with "worker terminal transport unavailable on this platform", wrongly worded as a Linux amd64 requirement; Marshal now hosts worker terminals on macOS.
+Governed workers run inside Marshal's Linux confinement: bubblewrap and a program that controls which sockets a worker may reach. It is built for Linux on amd64 and arm64. macOS does not have it.
 
 ### How to Fix It
 
-For this requirement, open the project with Marshal on a Linux machine, amd64 or arm64 (a server, a cloud VM, or a local VM). Planning, requirements and the architecture review work on any platform. For any other cause, update Marshal and press Enter to retry.
+On the Mac, use the default edition. To use the governed edition, open the project on a Linux machine, amd64 or arm64 (a server, a cloud VM or a local VM).
+
+If a run stops with **"This computer (…) cannot run … workers"** in any other case, the parentheses name the actual cause. Update Marshal, then continue the run.
 
 ## Marshal Was Updated but Still Behaves the Old Way
 

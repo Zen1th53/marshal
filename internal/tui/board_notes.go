@@ -118,14 +118,21 @@ const noteActivityBullets = 3
 
 // noteActivityText is a message's Activity text: its first line and, when the
 // lines after it are "- " bullets, the first few of them, each on its own line
-// (joined by "\n"; the Board paints one row each). Any other later line stays
-// dropped, as in noteSummary.
+// (joined by "\n"; the Board paints one row each).
 func noteActivityText(text string) string {
+	shown, _ := noteActivityParts(text)
+	return shown
+}
+
+// noteActivityParts is noteActivityText and what it leaves out of the message,
+// which the logs show when the line is opened.
+func noteActivityParts(text string) (shown, rest string) {
 	first := noteSummary(text)
 	if first == "" {
-		return ""
+		return "", ""
 	}
 	out := []string{first}
+	var left []string
 	seen := false
 	for _, l := range strings.Split(text, "\n") {
 		l = strings.TrimSpace(l)
@@ -133,17 +140,39 @@ func noteActivityText(text string) string {
 			seen = l != "" && cleanBoard(l) == first
 			continue
 		}
-		if !strings.HasPrefix(l, "- ") {
+		b := strings.TrimSpace(cleanBoard(l))
+		if b == "-" {
 			continue
 		}
-		if len(out) > noteActivityBullets {
-			break
+		if !strings.HasPrefix(l, "- ") || len(out) > noteActivityBullets {
+			left = append(left, l)
+			continue
 		}
-		if b := strings.TrimSpace(cleanBoard(l)); b != "-" {
-			out = append(out, Truncate(b, 400))
+		out = append(out, Truncate(b, 400))
+		if VisibleLen(b) > 400 {
+			left = append(left, l)
 		}
 	}
-	return strings.Join(out, "\n")
+	return strings.Join(out, "\n"), activityRest(left)
+}
+
+// activityRestLimit bounds, in characters, what one Activity line carries for
+// an opened log line; the Web's log shows no more of a field either.
+const activityRestLimit = 4000
+
+// activityRest is lines as the detail of an Activity line.
+func activityRest(lines []string) string {
+	var out []string
+	for _, l := range lines {
+		if l = strings.TrimSpace(cleanBoard(l)); l != "" {
+			out = append(out, l)
+		}
+	}
+	rest := []rune(strings.Join(out, "\n"))
+	if len(rest) > activityRestLimit {
+		return string(rest[:activityRestLimit]) + "…"
+	}
+	return string(rest)
 }
 
 // noteSummary is a message's one Activity line: its first non-empty line.

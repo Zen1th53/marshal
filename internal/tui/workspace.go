@@ -165,9 +165,11 @@ type Workspace struct {
 	paletteStop paletteStop
 	// quitAsk is the open quit question (quit_ask.go) and quitAskHold what
 	// it was opened for; guarded by mu.
-	quitAsk               quitAskKind
-	quitAskHold           quitHold
-	quitArm               keyArm
+	quitAsk     quitAskKind
+	quitAskHold quitHold
+	quitArm     keyArm
+	// otherTerminals asks the host how many more are open (client_presence.go).
+	otherTerminals        atomic.Pointer[func(context.Context) int]
 	nativeOnStart         *[]string
 	nativeStartupProvider string
 	// nativeProvider records which agent a session last opened. It is an
@@ -277,6 +279,7 @@ type Workspace struct {
 	// notes is what happened in the background (re-deliveries, alerts,
 	// verify results) as the Board's Activity shows it.
 	notes              boardNotes
+	chatFeed           chatFeedWriter
 	credentialActivity atomic.Pointer[credentialActivitySnapshot]
 	// gates is the owner gates the Board's inbox shows (board_gates.go);
 	// gateContractSource replaces the store's pending contract in tests.
@@ -683,6 +686,7 @@ func NewWorkspace(st *store.Store, projectID, sessionID string) *Workspace {
 		},
 	}
 	ws.live.byID = make(map[string]*runningWorker)
+	ws.workers.crashed = ws.terminal.handBack
 	ws.completer.ctx.InstallableSkills = ws.readInstallableSkills
 	ws.cmd = NewCommandHandler(ws)
 	// The palette ranks by the Board's focus and selection as it opens, and
@@ -906,6 +910,7 @@ func (w *Workspace) Run(ctx context.Context, in io.Reader, out io.Writer) error 
 		w.startBackground(ctx, w.refreshProviderHomes)
 	}
 	w.startBackground(ctx, w.observeInboxApprovals)
+	w.startBackground(ctx, w.followLimitLow)
 	defer w.Close()
 	w.out = out
 	if w.terminal != nil && w.terminal.IsTerminal() && in == os.Stdin && out == os.Stdout {
@@ -1726,7 +1731,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 					w.recordCommandResult(strings.TrimSpace(cmd), reply, err)
 				}
 			} else {
-				w.sayToMarshal(ctx, cmd)
+				w.sayFromLine(ctx, cmd)
 			}
 			w.renderFullView()
 			return false
@@ -2954,7 +2959,9 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	}
 
 	var popup []string
-	if w.palette.IsOpen() {
+	if w.consoleListOpen() {
+		// The Console draws its own Functions and Keys.
+	} else if w.palette.IsOpen() {
 		popup = w.palette.Render(cols, rows)
 	} else if w.completionOpen && len(w.completions) > 0 {
 		popup = renderCompletionPopup(w.completions, w.completionIndex, th, cols, w.completer.descriptionsFor(w.composer.Text(), w.composer.CursorPos()))
@@ -2963,14 +2970,6 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	// The Board is the screen, a run or not, unless /view classic chose
 	// the classic screen: with no run it shows the first-use card.
 	if (state.Marshal != nil || home) && !classic {
-		if len(popup) == 0 && w.boardHelp.Load() {
-			if c := w.consolePanelSession(); c != nil {
-				help, hits := w.consoleHelp(th, cols, rows, outside, c)
-				lines, row, col := w.boardFrameVitals(state, th, help, cols, rows, outside)
-				w.boardHits.set(hits)
-				return lines, row, col
-			}
-		}
 		return w.boardFrameVitals(state, th, popup, cols, rows, outside)
 	}
 

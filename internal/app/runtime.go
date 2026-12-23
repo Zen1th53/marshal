@@ -1972,10 +1972,7 @@ func (r *Runtime) Run(ctx context.Context, request RunRequest) (finalResult RunR
 	}
 	var providerFailure string
 	if request.Adapter == "opencode" && result.Status == adapter.StatusFailure {
-		providerFailure = openCodeFailureSummary
-		if failure := openCodeFailure(result.Events); failure != nil {
-			providerFailure = failure.Error()
-		}
+		providerFailure = openCodeWorkerFailure(result)
 	}
 	return RunResult{
 		RunID:          runID,

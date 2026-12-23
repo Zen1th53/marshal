@@ -55,9 +55,15 @@ async function run() {
 
   const context = vm.createContext({
     token: config.token, loseSession() { throw new Error('session lost'); },
-    fetch(path, options) {
+    async fetch(path, options) {
       requests.push(path);
-      return fetch(config.base + path, options);
+      let r = await fetch(config.base + path, options);
+      // A busy server has no frame yet; the page's stream would bring it.
+      while (r.status === 503) {
+        await new Promise(resolve => setTimeout(resolve, 25));
+        r = await fetch(config.base + path, options);
+      }
+      return r;
     },
     onFrame(text) { context.frame = JSON.parse(text); shown = ui.update(context.frame, view); }
   });
@@ -226,7 +232,7 @@ async function run() {
   ui = mountConsoleFirstAdapter(slot, {recheck: () => { checks++; return new Promise((_, reject) => { answer = reject; }); }});
   ui.update(live);
   assert.equal(checks, 0);
-  const check = slot.all('button').at(-1);
+  const check = slot.all('button').find(b => b.textContent === 'Check again');
   assert.equal(check.textContent, 'Check again');
   const pressed = check.onclick();
   await check.onclick();
@@ -239,6 +245,15 @@ async function run() {
   assert.equal(checks, 1);
   ui.dispose();
   assert.equal(slot.textContent, '');
+
+  // Continuing dismisses only the optional guidance for this project.
+  ui = mountConsoleFirstAdapter(slot);
+  assert.equal(ui.update(live), true);
+  slot.all('button').find(b => b.className === 'first-continue').onclick();
+  assert.equal(ui.update(live), false);
+  assert.equal(ui.update(notice), true);
+  assert.ok(!slot.all('button').some(b => b.className === 'first-continue'));
+  ui.dispose();
 
   // Phones: the panel uses the full width and the buttons stay easy to hit.
   const css = read('console-first.css');

@@ -47,7 +47,7 @@ function board() {
 }
 
 test("off by default, on and off by confirmation, shown only as the Board reports it", async () => {
-  assert.match(html, /<div id="console-menu"[^>]*>[^]*id="console-advanced" role="switch" aria-checked="false" hidden>Advanced<[^]*<\/div>/);
+  assert.match(html, /<div class="console-status-row">[^]*id="console-advanced" role="switch" aria-checked="false" hidden>Advanced<\/button>\s*<button [^>]*id="console-open-runs"[^]*<div id="console-menu"/);
   const p = board();
   p.show();
   await settle();
@@ -138,9 +138,34 @@ test("a preference that moves while the preview loads cannot be confirmed", asyn
   assert.match(p.visible("command-failure"), /action changed/);
 });
 
+test("a Board without settings turns Advanced on for its own page", async () => {
+  const p = board();
+  delete p.frame.settingsActions;
+  delete p.frame.act;
+  p.show();
+  assert.deepEqual([p.toggle.hidden, p.checked()], [false, "false"]);
+  await p.press();
+  assert.equal(p.checked(), "true");
+  assert.ok(p.views().includes("Architecture"));
+  assert.equal(p.posts.length, 0);
+  await p.press();
+  assert.deepEqual([p.checked(), p.views().length], ["false", 0]);
+});
+
+test("a device with a wrong clock counts down by Marshal's", async () => {
+  const p = board(), hour = 3600000;
+  const answer = off => { p.env.fetch = async () => ({status: 200, headers: {get: () => new Date(Date.now() + off).toUTCString()}}); };
+  const off = () => vm.runInContext("boardNow() - Date.now()", p.env);
+  answer(hour);
+  await p.env.boardFetch("/api/board");
+  assert.ok(Math.abs(off() - hour) < 2000);
+  answer(-5000);
+  await p.env.boardFetch("/api/board");
+  assert.equal(off(), 0);
+});
+
 test("read-only Boards and Boards without the preference offer no switch", async () => {
-  for (const change of [p => { p.settings.capabilities = []; }, p => { delete p.settings.console; },
-    p => { delete p.frame.settingsActions; }]) {
+  for (const change of [p => { p.settings.capabilities = []; }, p => { delete p.settings.console; }]) {
     const p = board();
     change(p);
     p.show();

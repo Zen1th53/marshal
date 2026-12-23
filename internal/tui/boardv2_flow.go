@@ -56,26 +56,26 @@ type flowIn struct {
 	archRev         int64
 	// memoryAwaiting is how many saved records wait for the owner's
 	// confirmation; From you names them calmly when nothing else waits.
-	memoryAwaiting  int
-	archPending     bool
+	memoryAwaiting int
+	archPending    bool
 	// archReviewFailed is From you for a stored revision whose review is not
 	// up ("" otherwise): why (failed, being prepared, not open since a
 	// restart) and the key that opens it. No Accept is offered for it.
 	archReviewFailed string
-	archAnswering   bool
-	archAccepted    bool
-	archReviewReady bool
-	notes           []foldedNote
-	steps           []marshalStep
-	lastCall        time.Time
-	stepsProvider   string
-	stepsModel      string
-	chatProvider    string
-	chatModel       string
-	marshalProvider string
-	marshalModel    string // as the top bar names it ("Opus 5.5")
-	chatBlocked     int
-	chatWaiting     int
+	archAnswering    bool
+	archAccepted     bool
+	archReviewReady  bool
+	notes            []foldedNote
+	steps            []marshalStep
+	lastCall         time.Time
+	stepsProvider    string
+	stepsModel       string
+	chatProvider     string
+	chatModel        string
+	marshalProvider  string
+	marshalModel     string // as the top bar names it ("Opus 5.5")
+	chatBlocked      int
+	chatWaiting      int
 	// chatAsked is set when the Marshal's last chat turn asked the owner
 	// something and the chat's input sits idle (chatAskedIn).
 	chatPrompt  string
@@ -954,6 +954,7 @@ const (
 	fromYouDecision
 	fromYouArchitecture
 	fromYouSavedAnswer
+	fromYouQuiet // nothing is held back by it
 	fromYouIdle
 )
 
@@ -971,6 +972,8 @@ func decisionUrgency(kind string, answerPending, architectureBlocks bool) fromYo
 		return fromYouArchitectureBlock
 	case kind == decisionArchitecture:
 		return fromYouArchitecture
+	case quietCard(kind):
+		return fromYouQuiet
 	default:
 		return fromYouDecision
 	}
@@ -2009,7 +2012,8 @@ func flowActivity(in flowIn) []vm.Event {
 	}
 	for _, n := range in.notes {
 		kind, tone := noteKind(n)
-		evs = append(evs, vm.Event{At: n.First, Last: n.Last, Kind: kind, Text: noteActivityText(n.Text), Tone: tone, Count: n.Count})
+		text, rest := noteActivityParts(n.Text)
+		evs = append(evs, vm.Event{At: n.First, Last: n.Last, Kind: kind, Text: text, Detail: ownerWords(rest), Tone: tone, Count: n.Count})
 	}
 	for i := range evs {
 		// A worker's note carries markdown emphasis (**Changed**); a terminal
@@ -2096,6 +2100,10 @@ func activityEvent(l boardmodel.ActivityLine) (vm.Event, bool) {
 	if d := firstLine(l.Detail); d != "" {
 		e.Text += " · " + d
 	}
+	if VisibleLen(e.Text) > 400 || strings.Contains(strings.TrimSpace(l.Detail), "\n") {
+		// An opened line shows the whole reason.
+		e.Detail = ownerWords(activityRest(strings.Split(l.Detail, "\n")))
+	}
 	e.Text = Truncate(e.Text, 400)
 	return e, true
 }
@@ -2107,6 +2115,9 @@ func noteKind(n foldedNote) (string, vm.Tone) {
 	}
 	low := strings.ToLower(n.Text)
 	switch {
+	case strings.HasPrefix(n.Text, "Build finished"):
+		// The result of a build, whatever else it mentions.
+		return "build", vm.ToneInfo
 	case strings.Contains(low, "memory"):
 		return "memory", vm.ToneMuted
 	case strings.Contains(low, "architecture"):

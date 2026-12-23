@@ -50,7 +50,7 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 	// Putting one off hides its card but leaves the question open.
 	for _, candidate := range found {
 		switch candidate.kind {
-		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionWorkerLimit, decisionCodexAccount, decisionImportedMemories:
+		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionWorkerLimit, decisionCodexAccount, decisionImportedMemories, decisionLimitLow, decisionFinished:
 			if b.Decision == nil || candidate.kind != d.kind || candidate.key != d.key {
 				b.Home.OtherDecisions++
 			}
@@ -132,11 +132,9 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 		in.panel != nil && turn.runID == in.panel.RunID && in.run.Pause != nil && turn.task == in.run.Pause.TaskID {
 		h.TurnAside = false
 		h.MergeResolvesPause = turn.step == "merge"
-		// manualInboxAsks adds a separate advisory unless the turn
-		// already carries it. A skipped test reported by a successful
-		// command has no separate row in manualCheckFailedTasks.
-		if h.MergeResolvesPause && turn.checkFailed == "" {
-			h.MergeCheckAdvisory = slices.ContainsFunc(manualCheckFailedTasks(in.run), func(task marshal.Task) bool {
+		// The check of the merge's own task can have a second inbox row.
+		if h.MergeResolvesPause {
+			h.MergeCheckAdvisory = slices.ContainsFunc(manualCheckRows(in.run, turn), func(task marshal.Task) bool {
 				state, _ := task.CheckStatus()
 				return task.PlanTaskID == turn.task && state == marshal.OwnerCheckNotRun
 			})
@@ -158,7 +156,7 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 		// Owner cards are read again during selection. A card that arrived
 		// after the inbox snapshot cannot safely be subtracted from it.
 		switch decision.Kind {
-		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionWorkerLimit, decisionCodexAccount, decisionImportedMemories, decisionTaskApproval:
+		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionWorkerLimit, decisionCodexAccount, decisionImportedMemories, decisionLimitLow, decisionFinished, decisionTaskApproval:
 			h.DecisionOutsideInbox = true
 		case decisionAsk:
 			h.UnknownOverlap = in.v.ask == nil || h.AnswerPending || decision.Revision != in.v.ask.decisionKey()

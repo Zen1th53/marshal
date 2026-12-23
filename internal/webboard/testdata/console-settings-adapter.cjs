@@ -70,7 +70,8 @@ async function run() {
   async function pageFetch(path, options = {}) {
     const headers = {...options.headers, Origin: config.base, 'Sec-Fetch-Site': 'same-origin'};
     const body = options.body ? JSON.parse(options.body) : null;
-    requests.push({path, body});
+    const sent = {path, body};
+    requests.push(sent);
     const receipt = path.startsWith('/api/act/receipts/'), commit = path === '/api/act' && !body.preview;
     if (dropNextPreview && path === '/api/act' && body.preview) {
       dropNextPreview = false;
@@ -80,7 +81,13 @@ async function run() {
       neverSent = false;
       throw new TypeError('Failed to fetch');
     }
-    const r = await fetch(config.base + path, {...options, headers});
+    let r = await fetch(config.base + path, {...options, headers});
+    // A busy server has no frame yet; the page's stream would bring it.
+    while (path === '/api/board' && r.status === 503) {
+      await new Promise(resolve => setTimeout(resolve, 25));
+      r = await fetch(config.base + path, {...options, headers});
+    }
+    sent.status = r.status;
     // A slow host: the server's own receipt, reported as not finished yet.
     if (slowReceipts?.length && (receipt || commit)) {
       const answer = await r.json(), state = slowReceipts.shift();
@@ -148,6 +155,8 @@ async function run() {
     saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL
   })`, context);
 
+  const interrupted = [];
+  host.interrupted = (body, receipt) => interrupted.push([body, receipt]);
   const source = adapter.replace('"./console-settings.js"', JSON.stringify(dataURL(component)));
   assert.notEqual(source, adapter, 'adapter no longer imports the component');
   const {mountConsoleSettingsAdapter} = await import(dataURL(source));
@@ -157,11 +166,12 @@ async function run() {
     assert.doesNotMatch(root.textContent, /token=|\/api\//);
   };
   async function until(check, what) {
-    for (let i = 0; i < 200; i++) {
+    for (let i = 0; i < 800; i++) {
       if (check()) return;
       await new Promise(resolve => setTimeout(resolve, 25));
     }
-    assert.fail('timed out waiting for ' + what + '; status: ' + status());
+    assert.fail('timed out waiting for ' + what + '; status: ' + status() + '; last requests: ' +
+      requests.slice(-8).map(r => r.path + ' ' + r.status).join(', '));
   }
   const settled = () => status() && !/Checking change/.test(status());
   async function apply(value) {
@@ -323,6 +333,24 @@ async function run() {
   assert.equal(JSON.parse(record()).requestId, foreign.requestId);
   storage.delete('marshal-board-setting-request');
   storage.delete('marshal-board-setting-request-submitted');
+
+  // One of another project is kept for that project, and does not block.
+  const elsewhere = {requestId: 'e'.repeat(32), projectId: 'another', op: 'settings/set', target: {kind: 'setting', id: 'reviews'}, payload: {key: 'reviews', value: 'on'}};
+  storage.set('marshal-board-setting-request', JSON.stringify(elsewhere));
+  storage.set('marshal-board-setting-request-submitted', elsewhere.requestId);
+  find('option-1').onclick();
+  await until(settled, 'the change beside another project');
+  assert.equal(status(), 'Console preferences saved.');
+  assert.deepEqual(interrupted.map(([body, receipt]) => [body.requestId, receipt.status]), [[elsewhere.requestId, 'interrupted']]);
+  assert.equal(record(), undefined);
+
+  // The value that is set answers a press with what the server says.
+  mark = requests.length;
+  find('option-1').onclick();
+  await until(() => status() === 'Already set to off.', 'the checked value');
+  assert.equal(commits(mark), 0);
+  find('option-0').onclick();
+  await until(settled, 'the change back');
 
   // The host takes its time: the receipt is followed to its end.
   slowReceipts = ['queued', 'applying'];

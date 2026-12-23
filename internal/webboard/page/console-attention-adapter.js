@@ -7,6 +7,7 @@
 //     refresh,         // refresh: reads the next frame; the shell passes it to update
 //     evGet,           // the authenticated GET (resolves {ok, code, d})
 //     cardButtons,     // the paused card's buttons
+//     compose,         // optional: puts the owner in the message box, true when it is there
 //     newWorkRequest, previewSetting, settingReceipt,  // the command flow
 //     message, failure,  // optional: the Board's current progress and failure lines
 //     recovery         // optional: the text of the Board's question about an
@@ -20,6 +21,59 @@
 // keep the controller's preview, confirmation and receipt. Nothing is sent
 // twice, and only the next frame replaces the card.
 import {createAttention, mountNotify} from "./console-attention.js";
+
+// Keep the shell, Auto and the card on the same projection. Never change
+// the Board frame or promote another row to an actionable decision.
+export function attentionFrame(f) {
+  const c = f?.console, a = c?.attention;
+  if (!a || f.inbox?.inspecting) return f;
+  if (a.kind === "decision" && c.mode === "auto") {
+    const kind = f.decision?.kind;
+    const stage = kind === "requirements" ? "reqs" : kind === "architecture" ? "arch" : "";
+    const done = name => f.plan?.stages?.some(s => s.name === name && s.state === "done");
+    // An outstanding review can still be live while building.
+    const advanced = done("build") || done("merge") ||
+      (stage === "reqs" && f.plan?.stages?.some(s => s.name === "arch" && (s.state === "current" || s.state === "done")));
+    const reviewing = f.nowLine?.architecturePending || f.review && !f.review.readOnly;
+    if (stage && done(stage) && advanced && !(kind === "architecture" && reviewing)) {
+      // A requirements row has its own Open id even when it repeats the
+      // selected decision. Keep other rows paired with their original ids.
+      const lines = f.inbox?.lines || [];
+      const keep = lines.map((_, i) => i).filter(i => stage === "reqs"
+        ? lines[i] !== "check the requirements" : !/^Accept the architecture( \(rev \d+\))?$/.test(lines[i]));
+      if (keep.length) {
+        const inbox = {...f.inbox, lines: keep.map(i => lines[i]), open: keep.map(i => f.inbox.open?.[i])};
+        const attention = {kind: "inbox", remaining: inbox.lines.length - 1};
+        return {...f, inbox, console: {...c, attention}};
+      }
+      if (!a.remaining) {
+        const building = c.run === "needs-you" && f.tasks?.some(t => t.state === "building");
+        return {...f, decision: undefined, console: {...c, run: building ? "working" : c.run, attention: undefined}};
+      }
+    }
+  }
+  // A standalone hand-in offers an optional review. Keep the bound
+  // evidence and merge action inline without announcing a new question.
+  if (c.mode !== "manual" || !["owner", "inbox"].includes(a.kind) ||
+      !a.taskId || !a.resultId || a.remaining || f.inbox?.lines?.length > 1 ||
+      f.inbox?.open?.some(Boolean) || f.nowLine?.chatPrompt) return f;
+  const words = a.kind === "inbox" ? f.inbox?.lines?.[0] : f.nowLine?.fromYou;
+  if (!words?.startsWith(a.taskId + " is built") || !words.includes("(a review first is optional)")) return f;
+  return {...f, console: {...c, quietResult: true}};
+}
+
+export function attentionLead(f) {
+  const c = f?.console;
+  if (c?.quietResult) return "Nothing waits on you.";
+  if (c?.attention?.kind === "decision") {
+    if (f.decision?.kind === "limit-low") return "A limit is running low.";
+    if (f.decision?.kind === "finished") return "The run is finished.";
+  }
+  if (c?.attention) return "";
+  if (c?.run === "done-checked") return "The run is finished and checked.";
+  if (c?.run === "done-unchecked") return "The run is finished.";
+  return "";
+}
 
 export function mountConsoleAttention(slot, board) {
   const doc = slot.ownerDocument;
@@ -155,7 +209,13 @@ export function mountConsoleAttention(slot, board) {
       if (!await ask(stop ? "Stop at the safety limit?" : button.label + "?")) return null;
       extra.confirmed = true;
     }
-    return request(shown, op, "", extra);
+    const result = await request(shown, op, "", extra);
+    // These pauses go on with the owner's words, so the message box is next.
+    const {kind, amendedPlanReady} = shown.paused;
+    if (op !== "pause/continue" || !["done", "started"].includes(result.status) || amendedPlanReady ||
+        (kind !== "new_plan" && kind !== "plan_check_fix") || !board.compose?.()) return result;
+    return {...result, text: kind === "plan_check_fix" ? "Describe the check correction in the message box and send it." :
+      "Write what to change in the message box and send it."};
   }
   function ask(question) {
     origin = doc.activeElement; // Not every browser focuses a clicked button.
@@ -291,10 +351,10 @@ export function mountConsoleAttention(slot, board) {
   function subject(f) {
     const link = f.console?.attention;
     if (!link || !f.act?.card || !board.evGet) return null;
-    // A delivery is the current run's, and shows all that was merged into it.
+    // Before and after delivery, only the current run's merged tasks belong here.
     const d = link.kind === "decision" && f.decision;
-    if (d && d.kind === "delivery" && !d.answerPending) {
-      return f.currentRunId ? {delivery: true, card: f.act.card, revision: d.revision, run: f.currentRunId} : null;
+    if (d && ["delivery", "finished"].includes(d.kind) && !d.answerPending) {
+      return f.currentRunId ? {kind: d.kind, delivery: true, card: f.act.card, revision: d.revision, run: f.currentRunId} : null;
     }
     if (link.kind !== "approval") {
       const {kind, runId: run, taskId: task, attemptId, resultId: result} = link;
@@ -337,7 +397,7 @@ export function mountConsoleAttention(slot, board) {
 
   function update(next) {
     if (disposed) return;
-    frame = next || null;
+    frame = attentionFrame(next) || null;
     if (asking && (!frame || !sameCard(asking.shown, frame))) asking(false);
     if (!frame) {
       selection = null;

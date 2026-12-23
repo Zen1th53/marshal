@@ -54,13 +54,13 @@ class Element {
 }
 
 function page() {
-  const doc = {createElement: tag => new Element(tag, doc)};
+  const doc = {getElementById: () => null, createElement: tag => new Element(tag, doc)};
   doc.body = new Element("body", doc);
   doc.activeElement = doc.body;
   const previews = [], reads = [], said = [];
   // The page's own functions, as app.js defines them.
   const context = vm.createContext({
-    document: doc, crypto: require("node:crypto").webcrypto, Uint8Array, frame: null,
+    document: doc, $: id => doc.getElementById(id), crypto: require("node:crypto").webcrypto, Uint8Array, frame: null,
     auth: () => ({Authorization: "Bearer " + cfg.token}),
     // A browser names the page's own origin on every POST.
     boardFetch: (path, options) => fetch(cfg.board + path, {...options, headers: {...options.headers, Origin: cfg.board}}),
@@ -300,6 +300,22 @@ function laneOf(slot, id) {
     assert.equal(p.slot.one("ct-status").textContent, "No reviews recorded.");
     await pane.update(frame);
     assert.equal(p.reads.length, before + 1, "a success is not read again");
+
+    // Two quick failures: later frames wait a little and then read again.
+    const now = Date.now;
+    try {
+      frame = {...frame, tasks: frame.tasks.map(t => ({...t, note: "still failing"}))};
+      p.dropReads(2);
+      await pane.update(frame);
+      await pane.update(frame);
+      const failed = p.reads.length;
+      await pane.update(frame);
+      assert.equal(p.reads.length, failed, "no read with every frame");
+      Date.now = () => now() + 5000;
+      await pane.update(frame);
+      assert.equal(p.reads.length, failed + 1);
+      assert.equal(p.slot.one("ct-status").textContent, "No reviews recorded.");
+    } finally { Date.now = now; }
 
     // A read still in flight when the view closes paints nothing.
     p.holdReads(new Promise(resolve => { release = resolve; }));

@@ -12,6 +12,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
 // The terminal home is one quiet screen: a header line, a faint rule, Now
@@ -732,7 +733,14 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 			w.screen.clock = headerClock{}
 		}
 		w.mountConsole(c)
-		return c.render(v, b, cols, rows)
+		lines := c.render(v, b, cols, rows)
+		if m := v.theme; m == nil || m.Mode != ThemeNoColor && m.Mode != ThemeMonochrome {
+			for i := range lines {
+				lines[i] = PadRight(lines[i], cols)
+			}
+			console.Finish(lines, m != nil && m.Mode == ThemeLight, truecolorTerm())
+		}
+		return lines
 	}
 	if w.consoleMount != nil {
 		w.consoleMount.closeFirstUse()
@@ -965,7 +973,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		content = append(content, v.firstRunLines(firstRunRowsOf(b.Workers), cols)...)
 	}
 	if b.Top.WorkMode == "manual" && !b.Top.ChooseWorkMode && !b.NowLine.ChatAsked {
-		say := "Say “Review order-12, then merge it, then build order-13.” The build step is optional. Follow each step in Activity."
+		say := "Say “Review order-12, then merge it, then build order-13.” on one line. The build is optional. See Activity."
 		if !marshal.ManualSafeguardsOptional {
 			// The governed chat only reads; it takes no orders.
 			say = "Ask the Marshal about the work. You give the orders yourself: type /marshal build <task>, then review and merge it the same way."
@@ -1119,6 +1127,9 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		}
 		if c.focus != nil && c.keys && !c.editor.Open && !event.Burst &&
 			(isRune(event, 'i') || isRune(event, 's')) && w.consoleInputFree() {
+			if event.Rune == 's' && w.consoleStopKey(c, event) {
+				return true
+			}
 			w.consoleType(c)
 			if event.Rune == 's' {
 				w.openSay()

@@ -238,6 +238,7 @@ const (
 	pressOwnerCard    = "owner-card"
 	pressPause        = "pause"
 	pressOldWorkers   = "old-workers"
+	pressStateCard    = "state-card"
 	pressWorkerLimit  = "worker-limit"
 )
 
@@ -327,6 +328,13 @@ func (w *Workspace) pressNow(ctx context.Context, p hostCardPress) (string, erro
 	case pressOldWorkers:
 		text, err := w.decideOldWorkers(p.Revision, p.Choice)
 		if errors.Is(err, errOldWorkersChanged) {
+			return "", errCardGone
+		}
+		return text, err
+	case pressStateCard:
+		choice, value := stateChoice(p.Choice)
+		text, err := w.decideStateCard(p.Key, choice, value)
+		if errors.Is(err, errStateCardGone) {
 			return "", errCardGone
 		}
 		return text, err

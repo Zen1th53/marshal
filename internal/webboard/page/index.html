@@ -510,11 +510,11 @@
       </details>
     </section>
     <p><a id="docs-link" href="#settings" target="_blank" rel="noopener noreferrer">Marshal documentation</a> <span class="faint">(opens in another tab)</span></p>
-    <section class="panel" id="terminal-board-help" data-search="terminal board palette help keys views classic transcript worker pane diff MCP" aria-labelledby="h-terminal-board">
+    <section class="panel" id="terminal-board-help" data-search="terminal board palette help keys views classic transcript worker diff MCP" aria-labelledby="h-terminal-board">
       <h2 id="h-terminal-board" class="lbl">Terminal Board help</h2>
       <p>Press <kbd>Ctrl+K</kbd> in the terminal to find views and actions by name, or type <code>/help</code> for the list. <kbd>F11</kbd> switches between chat and the Board.</p>
       <p id="terminal-report-key">On a pause or error card, <kbd>r</kbd> (<em>r report this</em>) opens <a href="#settings/report">Report a problem</a> here for that failure; <code>/report</code> and <kbd>Ctrl+K</kbd> → <em>Report a problem</em> open it too. When the terminal Board does not start, run <code>marshal report --send</code>.</p>
-      <p id="terminal-worker-views">Use <strong>Open the classic transcript</strong> or search for a worker pane in the terminal palette. Here, open <a href="#work">Work</a> and select a task to read its details, diff and transcript when available.</p>
+      <p id="terminal-worker-views">Use <strong>Open the classic transcript</strong> or search for a worker in the terminal palette. Here, open <a href="#work">Work</a> and select a task to read its details, diff and transcript when available.</p>
       <p id="terminal-view-links">For browser views, use <a href="#work">Work</a> for Plan and workers, <a href="#team">Team</a> for providers, <a href="#memory">Memory</a>, <a href="#architecture">Architecture</a>, and <a href="#settings">Settings</a> for host facts.</p>
       <p id="terminal-popup-help">In the terminal, search the palette for the working-tree diff or MCP failure details. Type <code>/</code> for command completion. Multi-line command results open in a scrollable answer.</p>
     </section>
@@ -562,24 +562,26 @@
       <div id="console-news" class="return-note" hidden>
         <span><strong></strong> <!-- release note --></span><button type="button" aria-label="Dismiss update">Dismiss</button>
       </div>
-      <div id="console-attention"></div>
       <div id="console-auto"></div>
       <div id="console-thread"></div>
+      <div id="console-attention"></div>
     </div>
     <div id="console-dots" aria-hidden="true" hidden></div>
   </div>
+  <div id="console-auto-dock"></div>
   <section id="console-feedback" aria-label="Action results and confirmations"></section>
   <div id="console-composer">
     <div id="console-functions"></div>
   </div>
   <div id="console-runs"></div>
   <div class="console-status-row">
+    <span class="console-mark" aria-hidden="true">M</span>
     <div id="console-status"></div>
+    <button type="button" id="console-advanced" role="switch" aria-checked="false" hidden>Advanced</button>
     <button type="button" id="console-open-runs" aria-controls="console-runs" aria-expanded="false" hidden></button>
     <button type="button" id="console-more" aria-controls="console-menu" aria-expanded="false">More</button>
     <div id="console-menu" role="group" aria-label="More" hidden>
       <span id="console-project"></span>
-      <button type="button" id="console-advanced" role="switch" aria-checked="false" hidden>Advanced</button>
       <button type="button" id="console-edit-status" aria-haspopup="dialog" hidden>Status line</button>
       <button id="console-inbox" type="button" hidden>Inbox <span class="waiting-count"></span></button>
       <div id="notice-options" hidden>

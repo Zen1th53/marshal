@@ -125,6 +125,9 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		if task, ok := attentionTask(d.request, in.panel.RunID, in.run); ok {
 			it.Tree = task.ResultCommit
 		}
+		if d.kind == decisionFinished {
+			it.Tree = d.card.Binding // the run: its delivered tasks have the changes
+		}
 		if _, duplicate := q.decisions[it.ID()]; duplicate {
 			continue
 		}
@@ -194,6 +197,8 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionAsk || d.kind == decisionGuard || d.kind == decisionNext
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		return d.kind == decisionOldWorkers
+	case limitLowContinue, limitLowWait, finishedSeen:
+		return quietCard(d.kind)
 	case console.PlannerChoice:
 		return d.kind == console.PlannerCard
 	case workerLimitMove, workerLimitWait, workerLimitStop:
@@ -273,6 +278,11 @@ func (a *consoleAttention) submit(ans console.AttentionAnswer) console.Attention
 			return console.AttentionResult{Sent: true, Feedback: askAnswerWaiting}
 		}
 		err = result.Err
+	case limitLowContinue, limitLowWait, finishedSeen:
+		feedback, err = w.decideStateCard(d.key, ans.Choice.ID, ans.Choice.Value)
+		if errors.Is(err, errStateCardGone) {
+			return stale
+		}
 	case oldWorkersRemove, oldWorkersKeep, oldWorkersList:
 		feedback, err = w.decideOldWorkers(id.Revision, ans.Choice.ID)
 		if errors.Is(err, errOldWorkersChanged) {
@@ -324,11 +334,11 @@ func (w *Workspace) loadAttentionEvidence(ctx context.Context, req permission.Re
 	if !ok || h.ResultCommit != task.ResultCommit || h.BaseCommit != task.BaseCommit {
 		return attentionEvidence{}
 	}
-	return w.attentionFiles(req, h)
+	return w.attentionFiles(permissionCardKey(req), h)
 }
 
-func (w *Workspace) attentionFiles(req permission.Request, h marshal.HandIn) attentionEvidence {
-	ev := attentionEvidence{revision: permissionCardKey(req), tree: h.ResultCommit}
+func (w *Workspace) attentionFiles(revision string, h marshal.HandIn) attentionEvidence {
+	ev := attentionEvidence{revision: revision, tree: h.ResultCommit}
 	for _, file := range splitDiffFiles(w.redactedLabel(h.Diff)) {
 		ev.files = append(ev.files, console.AttentionFile{Name: diffFileName(file), Diff: file})
 	}

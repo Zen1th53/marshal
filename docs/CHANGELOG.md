@@ -20,7 +20,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - `/claude`, `/codex`, `/agy` and `/opencode` open a conversation of your own that Marshal draws, not a window of the provider. `F11` leaves it running and returns to Marshal; the same command comes back to it. Name one more folder with `/claude new --add-dir <folder>`. Options of the provider that Marshal cannot pass on are refused, not ignored.
 - `/takeover <worker>` stops the worker and goes on with its conversation yourself, in the worker's own folder. Where that conversation is not known, the worker keeps running until you add `new`. While your conversation is open, Marshal starts no worker on that task: **Continue** and a build tell you to finish or close it first. `/end` closes it, and the next worker starts with the files as you left them.
 - Conversations of your own no longer get the briefing about other agents' work or Marshal's MCP tools.
-- `/view side-by-side`, `/view follow` and `/view readonly` are gone with the provider windows they arranged.
+- `/view side-by-side`, `/view follow` and `/view readonly` are gone with the provider windows they arranged. **Ctrl+K** no longer lists **Show the active worker pane**, **Show the Board and worker side by side** and **Focus the Board pane**.
 - For Claude Code, Marshal links the official setup page instead of showing a script piped into a shell.
 - Marshal refuses an agent's request to run a command with `sudo`, `doas`, `sudoedit`, `su`, `pkexec` or `run0`, also inside longer shell lines, and no approval can allow it. If you need such a command, run it yourself in your own terminal. A Codex chat that keeps your own Codex approval settings refuses it too, through a temporary rules file in the project's `.codex/rules` that Marshal keeps out of Git and removes with the chat. Codex reads that file only in a project it trusts; where the rule does not hold, Marshal says so in Activity.
 - Leaving Marshal prints the name of the conversation and whether work goes on in the background.
@@ -31,6 +31,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In the terminal Console a word you start to type goes into the message box, also when it was listening to keys. A numbered card takes its number, then `Enter`.
 - `/marshal settings` in the terminal is a list you can search. The chosen row says where its value comes from, and `Enter` writes the command for you.
 - On the Board, `y` asks before it builds, merges, closes or delivers; `Enter` a moment later does it.
+- In the terminal, `Ctrl+K` opens a short list of functions and `?` a short list of keys. Typing in `Ctrl+K` still finds every command, and `/help all` lists every key.
+- A card that waits for you stands right after the last message, in the terminal and on the Web, and shows its answers while you type.
+- The terminal uses the same colours as the Web Console when it supports 24-bit colour.
 
 ### Added
 
@@ -41,7 +44,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - The terminal and the Web Board show the same conversation with the Marshal. It goes on when you close the terminal and is opened again when the host restarts.
 - A second terminal runs your commands and orders in the same Marshal and shows the results. It shows every card the Web Board shows, and an answer on one closes it on the other.
 - Messages you write while the Marshal answers wait in order. In the Console you can edit them, remove them or send them now, and load earlier parts of the conversation. They are saved at once and go out also after you close the terminal. When you open another conversation, they stay held in the one you left, and `/view chat pending` lists them.
-- `/sessions` lists this project's earlier conversations. You can search them, continue one or start a new one.
+- `/sessions` lists this project's earlier conversations. You can search them, continue, pin or rename one, or start a new one.
 - The message line lists Marshal's commands with `/`, finds project files with `@` and, in the terminal, brings back what you wrote earlier with `↑`.
 - When the provider of the Marshal chat reaches its limit, messages that wait say until when and go out once after the reset. If the reset is not known, they stay until you send one.
 - When Marshal cannot tell whether a message arrived, it asks you once, and never sends the message again by itself.
@@ -60,7 +63,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - `marshal doctor` shows the install command for a missing program on your system, or links its page.
 - A hot computer starts fewer workers for Auto runs (half, never below 2) until it cools. In Manual, one Activity line tells you, and nothing is held back.
 - In the Web Console, **Pin this value** keeps a setting as yours, and a value changed outside Marshal is marked. **Read Claude limits with my sign-in** can be switched there too.
-- In Manual, the terminal Console warns when the computer is hot, short of memory or busy.
+- In Manual, the Console warns when the computer is hot, short of memory or busy.
 - One card says how many memories imported from earlier chats wait for your review.
 - On the Mac, the Host view shows the heat level.
 - Marshal keeps measurements of checks, workers and limits on this computer only. No setting changes because of them.
@@ -84,6 +87,9 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In a conversation, in the terminal and on the Web, you can search, copy, and open the details of a turn.
 - The Web Console says what finished while you were away, and its More menu lets you choose which browser notices you get.
 - While no Marshal is chosen, the terminal Console asks which installed engine it should be.
+- In the terminal, `d` opens the changes of an order in a frame of their own, beside the conversation when the window has 100 columns or more.
+- When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine. Nothing changes until you choose.
+- When a Manual run is delivered in the default edition, a card says so until you mark it as seen.
 
 ### Fixed
 
@@ -92,7 +98,7 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Approving a plan no longer waits for a busy disk.
 - In Auto, **Restart this worker** on the Web works for workers that run without a window.
 - `Escape` acts at once in the terminal, a broken paste no longer holds up the keyboard, and the terminal is put back to normal when Marshal is stopped.
-- The terminal no longer tears with tmux 3.7b or newer.
+- The terminal draws whole frames, without tearing, in iTerm2, WezTerm, Ghostty, kitty, Alacritty and the VS Code terminal, and inside tmux 3.7b or newer.
 - The Board's one-use link no longer shows in the computer's process list, except for a moment with a snap, flatpak or unknown browser.
 - `marshal architecture serve` respects `MARSHAL_WEB_OPEN=0`.
 - The Web status line redraws only what changed, and its gauges move to a new value.
@@ -153,6 +159,15 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - A final check that refuses the result is reported as refused, with its reasons, before and after you deliver over it.
 - The Console no longer repeats a build or merge line that is no longer true.
 - The answer to a command stays on the screen when the run changes because of it, and the first letter you type closes an open answer and is part of your message.
+- Auto goes on with another provider when a worker reaches its limit in the middle of a build; before, the run stopped.
+- A plan that Marshal refused is shown in every terminal window, not only on the Web, and the window says when it is your turn.
+- A card whose answer Marshal refuses after a delay can be answered again.
+- Undoing changed files is asked on the card, with a key to undo and a key to cancel. Without an answer the question ends after 30 seconds and nothing is undone.
+- With several windows of a project open, a desktop notice appears once.
+- Marshal no longer removes a task's folder while your own conversation is open in it: it asks you to finish or close it first.
+- A worker that waits because its provider refused the sign-in is announced while it still runs.
+- Waiting for a provider's limit stays on when you stop it and start it again at once.
+- A line you type while no engine is installed stays in the message line, and Marshal says why it was not sent.
 
 ### Governed edition
 
@@ -166,9 +181,12 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - Governed edition on Linux: an engine command that is a Node.js script whose files the boundary does not show, such as a Codex installed with npm in your home folder, is refused with the reason before Marshal asks for your sign-in, instead of "exit code 127".
 - Governed edition: Home and the guide no longer mention chat orders or merging before a review, which that edition does not have.
 - Governed edition: the question about using a sign-in comes to the front and can be answered in the Console. Marshal does not ask the same question again by itself.
+- Governed edition: Claude workers show the model's speed, also in results saved before Marshal was closed.
 
 ### Known limits
 
+- On macOS the default edition was tried with stand-in engines only, and the automatic macOS check on GitHub did not run for this version.
+- These were tried with stand-in engines only, not with a real provider: another provider taking over the conversation or a build, waiting for a reset, and `/takeover`.
 - Governed edition: Marshal does not open on macOS, and on Linux Codex and OpenCode cannot complete work inside Marshal's boundary.
 - Governed edition: Antigravity can be chosen as the Marshal, but its chat does not start there yet, because Marshal cannot confirm Antigravity inside its boundary.
 
