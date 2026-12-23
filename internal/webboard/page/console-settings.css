@@ -13,7 +13,7 @@
 .console-settings * { min-width: 0; }
 .console-settings [hidden] { display: none; }
 .console-settings p { margin: 0; color: var(--muted); }
-.console-settings h1 { font: 600 clamp(26px, 3.8vw, 38px)/1.12 var(--sans); letter-spacing: -.03em; }
+#console-shell .console-settings .cs-title h1 { font: 600 clamp(26px, 3.8vw, 38px)/1.12 var(--sans); letter-spacing: -.03em; }
 .console-settings .cs-top { display: flex; align-items: flex-end; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; margin-bottom: 18px; }
 .console-settings .cs-title p { margin-top: 6px; font-size: 15px; }
 .console-settings .cs-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
@@ -61,9 +61,7 @@
 .console-settings .cs-soon::after { content: ""; position: absolute; left: 13px; top: calc(50% - 6px); width: 5px; height: 6px; border: 1.5px solid var(--muted); border-bottom: 0; border-radius: 3px 3px 0 0; }
 .console-settings .cs-options .cs-soon small { color: var(--muted); }
 .console-settings .cs-options small { font: 11px/1.4 var(--sans); color: var(--accent); }
-.console-settings .cs-numbered { counter-reset: place; }
-.console-settings .cs-numbered button { counter-increment: place; }
-.console-settings .cs-numbered button::before { content: counter(place); font: 11px var(--mono); color: var(--muted); }
+.console-settings .cs-rank { font: 11px var(--mono); color: var(--muted); }
 
 .console-settings .cs-mark { display: grid; place-items: center; flex: none; width: 20px; height: 20px; border: 1px solid var(--control-edge); border-radius: var(--radius-md); font: 500 11px/1 var(--mono); }
 

@@ -241,6 +241,24 @@ async function run() {
     {key: 'codex-worker-choice', value: 'gpt-6.2-sol medium', lockedReason: 'Fixed'}], engines: {codex: {model: {options: [{id: 'gpt-6.2-sol'}]}}}}});
   assert.match(other.textContent, /Read only on this Board\..*Codex, then Antigravity.*GPT 6\.2 Sol · thinking medium/);
   still.destroy();
+
+  // Whatever is pressed, the buttons stand where they stood.
+  const steady = mountConsoleSettings(other, {submit: async () => ({status: 'applied'})});
+  const names = id => other.all().filter(x => x.dataset.focus?.startsWith(id + ':option-')).map(x => x.children.at(-1).textContent);
+  const ranks = () => other.all().filter(x => x.className === 'cs-rank').map(x => x.textContent).join('');
+  const showWith = (order, cap_, model) => steady.update({settings: {rows: [{key: 'failover-order', value: order, effective: order},
+    {key: 'global-cap', value: cap_, effective: cap_ === '0' ? 12 : Number(cap_)}, {key: 'claude-worker-choice', value: model}],
+    engines: {claude: {model: {options: [{id: 'opus'}, {id: 'haiku'}]}}}},
+    settingsActions: {projectId: 'project', capabilities: [cap('failover-order'), cap('global-cap'), cap('claude-worker-choice')]}});
+  showWith('codex,claude,agy', '0', 'sonnet medium');
+  const before_ = ['failover-order', 'global-cap', 'claude-worker-choice'].map(names);
+  assert.deepEqual(before_[0], ['Codex', 'Claude', 'Antigravity']);
+  assert.equal(ranks(), '123');
+  assert.match(other.textContent, /Automatic is 12 now\./);
+  showWith('agy,codex,claude', '2', 'opus medium');
+  assert.deepEqual(['failover-order', 'global-cap', 'claude-worker-choice'].map(names), before_);
+  assert.equal(ranks(), '231');
+  steady.destroy();
   assert.match(said('reading'), /Waiting for a reading\./);
   assert.match(value('missing'), /Nothing set/);
   assert.match(said('unexplained'), /not available.*No reason provided\./);
