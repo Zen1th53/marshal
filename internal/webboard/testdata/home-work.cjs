@@ -210,9 +210,7 @@ test('a locked Auto stays in sight on Home and only answers why', () => {
   assert.equal(p.previews.length, 0, 'nothing is sent');
   options.children[0].onclick();
   assert.equal(p.previews[0][0].payload.value, 'manual');
-  assert.equal(p.settingLockText({ key: 'work-mode' }, sentence), sentence);
-  assert.equal(p.settingLockText({ key: 'work-mode' }, 'work mode is locked'),
-    'Work mode changes between goals. Finish or close the current goal first.');
+  for (const reason of [sentence, '', 'work mode is locked']) assert.equal(p.settingLockText({ key: 'work-mode' }, reason), sentence);
   assert.doesNotMatch(p.settingLockText({ key: 'review-provider' }, 'choose the work mode first'), /Auto/);
 });
 

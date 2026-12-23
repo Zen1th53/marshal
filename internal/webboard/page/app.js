@@ -5349,7 +5349,8 @@
   function settingLockText(row, serverReason) {
     if (/^launch environment( · |$)/.test(row.source || "")) return "Set by the launch configuration. Change it there and restart Marshal.";
     if (row.key === "role-turn-timeout") return "Set by MARSHAL_ROLE_TURN_TIMEOUT before launch. For builds, use Manual build timeout in Settings.";
-    if (row.key === "work-mode" && frame && frame.top && frame.top.autoLocked && serverReason === frame.top.autoLocked) return serverReason;
+    // With Auto locked there is no other mode to choose between goals either.
+    if (row.key === "work-mode" && frame && frame.top && frame.top.autoLocked) return frame.top.autoLocked;
     if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes between goals. Finish or close the current goal first.";
     var reason = String(serverReason || "").trim();
     if (/choose the work mode first/i.test(reason)) return frame && frame.top && frame.top.autoLocked ? "Choose Manual on Home before changing this setting." : "Choose Auto or Manual on Home before changing this setting.";
@@ -5369,10 +5370,10 @@
     text.appendChild(h);
     if (row.key === "crash-reports" && route.name === "settings") deliveryNotice(text, row.notDelivered || "");
     if (meta.help || row.help) text.appendChild(el("p", "srow-help", meta.help || row.help));
-    if (row.key === "work-mode" && !locked && f.top && f.top.autoLocked) {
+    if (row.key === "work-mode" && f.top && f.top.autoLocked) {
       var auto = el("p", "srow-help");
       auto.appendChild(lockIcon());
-      auto.appendChild(document.createTextNode("Auto · Soon. " + f.top.autoLocked));
+      auto.appendChild(document.createTextNode("Auto · Soon" + (locked || reason ? "" : ". " + f.top.autoLocked)));
       text.appendChild(auto);
     }
     var state = el("p", "srow-state"); text.appendChild(state);
