@@ -21181,8 +21181,8 @@
     },
     {
       "path": "internal/tui/marshal_manual_attempts_test.go",
-      "sha256": "b0365bec92d90ceec77053dfb5afb0d39951fd7a752516f49e76405ea597fb9f",
-      "bytes": 11755
+      "sha256": "c74ae3db0b0becf6deb76da477d9aa6e32683416e8ae14f3ca6510961df86a14",
+      "bytes": 11882
     },
     {
       "path": "internal/tui/marshal_manual_build_limits_test.go",
@@ -27481,8 +27481,8 @@
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "4a6d5a7f5e9d389d34d9331670449d5abca3bb9321fb430726f500c6e8adaf30",
-      "bytes": 667873
+      "sha256": "1bc7c2f82c483a74f1e6436b0d9921a25632cb6d07ecf025a71387c886274e9c",
+      "bytes": 668743
     },
     {
       "path": "tools/extreme/prq/main_default.go",
