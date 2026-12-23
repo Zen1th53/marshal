@@ -837,6 +837,9 @@ type SessionFacts struct {
 	Model    Choices
 	Level    Choices // for the current model
 	Mode     Choices
+	// KeptMode is a mode the owner chose that is in force since the start of the
+	// process, although this connection does not have it among its modes.
+	KeptMode Ref `json:",omitempty"`
 	// RunsModel and RunsLevel are what every surface names as the model and the
 	// level of the conversation: what the provider last said, the model by its
 	// full name, and until it has said it, what the conversation was started

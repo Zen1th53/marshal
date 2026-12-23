@@ -236,6 +236,10 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 		return control.Choice{ID: control.Ref(m.ID), Name: m.Name, Meaning: control.Text(m.Meaning), Forbidden: m.Forbidden}
 	})
 
+	if kept := chosen[optionSandbox]; kept != "" && conversation.Connection == connectionDirect {
+		out.KeptMode = shownRef(kept)
+	}
+
 	model, level := cmp.Or(facts.Model.Exact, facts.Model.Current), facts.Level.Current
 	if chosen[chattransport.OptionModel] == "" {
 		// Nobody changed what the conversation was started with.

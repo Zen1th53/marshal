@@ -235,10 +235,22 @@ func otherToolFields(fields map[string]any, shown string) string {
 			others = append(others, name)
 		}
 	}
-	if len(others) == 0 {
+	if len(others) == 0 || shown == "file_path" && oneFileChange(fields, others) {
 		return ""
 	}
 	return " (also: " + chattransport.OneLine(maskDecisionText(strings.Join(others, ", ")), 200) + ")"
+}
+
+// oneFileChange reports a request to change the shown file and nothing else. Its
+// other fields repeat that, and the changes stand below on the card.
+func oneFileChange(fields map[string]any, others []string) bool {
+	changes, _ := fields["changes"].([]any)
+	if len(changes) != 1 || slices.ContainsFunc(others, func(name string) bool { return !slices.Contains([]string{"changes", "description", "request"}, name) }) {
+		return false
+	}
+	change, _ := changes[0].(map[string]any)
+	diff, _ := change["diff"].(string)
+	return change["path"] == fields["file_path"] && strings.TrimSpace(diff) != ""
 }
 
 // maskToolInput applies mask to every text in a tool's input, for a description

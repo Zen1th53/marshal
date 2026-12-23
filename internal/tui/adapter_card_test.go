@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
@@ -192,5 +193,21 @@ func TestAdapterCardOnTheWeb(t *testing.T) {
 	}
 	if f = webCard(t, w); f.Decision == nil || len(f.Decision.Choices) != 0 || !strings.Contains(f.Decision.Summary, "@agentclientprotocol/codex-acp 2.17.0") {
 		t.Errorf("the page does not show the progress: %+v", f.Decision)
+	}
+}
+
+// What the owner has just started comes before the cards that can wait as long.
+func TestAdapterCardIsNotBehindAnotherCard(t *testing.T) {
+	for name, card := range map[string]app.AdapterCard{"set-up": settingUp, "no Node": needNode} {
+		useDesk(t, card)
+		w, _ := boardWorkspace(t)
+		w.v2CardState().state.low = &limitLow{provider: "codex", window: "weekly", resets: time.Now().Add(time.Hour), left: 6}
+		found, _ := w.v2Candidates(nil, time.Now(), nil, nil, nil, "")
+		first, ok := w.selectV2Decision(found, nil, "", false)
+		if len(found) < 2 || !ok || first.kind != decisionAdapter {
+			t.Errorf("%s: of %d cards the owner sees %q first", name, len(found), first.kind)
+		}
+		v2Cards.Delete(w)
+		w.Close()
 	}
 }
