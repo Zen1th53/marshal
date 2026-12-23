@@ -19501,8 +19501,8 @@
     },
     {
       "path": "internal/tui/console_late_answers_test.go",
-      "sha256": "fc38488bb9e7085ee2263cc7900874b3c25e4c547b37acff4f02197134a1048d",
-      "bytes": 6589
+      "sha256": "76cd2f3b68547d4d673809f8faeaf4a7f6f9acc3e46f528d61c47eca6d7f39be",
+      "bytes": 6746
     },
     {
       "path": "internal/tui/console_manual_delivery_test.go",
