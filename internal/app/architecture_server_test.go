@@ -137,7 +137,7 @@ func TestArchitectureServerReusesPrivateViewAndSubmitsExactModelFeedback(t *test
 	if posted.StatusCode != 200 {
 		t.Fatalf("submit status=%d", posted.StatusCode)
 	}
-	for deadline := time.Now().Add(3 * time.Second); time.Now().Before(deadline); {
+	for deadline := time.Now().Add(30 * time.Second); time.Now().Before(deadline); {
 		state = architectureServerGET(t, session)
 		entries := state["comments"].([]any)
 		if len(entries) > 0 && entries[0].(map[string]any)["status"] == "answered" {

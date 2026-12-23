@@ -12,6 +12,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
+// webSettingsWait is how long a drawing of the Web Board waits for the settings.
+var webSettingsWait = 250 * time.Millisecond
+
 // webSettingsStateContext advertises settings with a ready local writer.
 func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.SettingsState {
 	w.mu.RLock()
@@ -21,7 +24,7 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 	if st == nil {
 		return state
 	}
-	ctx, cancel := context.WithTimeout(ctx, 250*time.Millisecond)
+	ctx, cancel := context.WithTimeout(ctx, webSettingsWait)
 	defer cancel()
 	rec, err := st.GetMarshalSettings(ctx, project)
 	if err != nil {

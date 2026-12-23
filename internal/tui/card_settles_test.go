@@ -6,6 +6,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
+	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
 	"github.com/Zen1th53/marshal/internal/viewdata"
 )
 
@@ -28,6 +29,8 @@ func TestOwnConversationCardSettles(t *testing.T) {
 	yes, one, enter := KeyEvent{Type: KeyRune, Rune: 'y'}, KeyEvent{Type: KeyRune, Rune: '1'}, KeyEvent{Type: KeyEnter}
 	waits := func(what string, asks, answers int) {
 		t.Helper()
+		s.mu.Lock()
+		defer s.mu.Unlock()
 		if len(s.asks) != asks || len(s.answers) != answers {
 			t.Fatalf("%s: %d requests wait, %d answers", what, len(s.asks), len(s.answers))
 		}
@@ -53,13 +56,21 @@ func TestOwnConversationCardSettles(t *testing.T) {
 	waits("the next card, read", 1, 0)
 
 	s.handFrame(100, 30)
-	s.view.Insert("a message to the agent")
+	// The answers above are being sent, and a refused one writes to the view.
+	compose := func(change func(*chat.View)) {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		change(&s.view)
+	}
+	compose(func(v *chat.View) { v.Insert("a message to the agent") })
 	press(enter, late-1)
 	waits("Enter of a message", 1, 0)
-	if s.view.Text() != "a message to the agent" {
-		t.Fatalf("the message is now %q", s.view.Text())
-	}
-	s.view.Clear()
+	compose(func(v *chat.View) {
+		if v.Text() != "a message to the agent" {
+			t.Errorf("the message is now %q", v.Text())
+		}
+		v.Clear()
+	})
 	press(one, late)
 	waits("first question", 1, 1)
 	press(one, time.Hour)
