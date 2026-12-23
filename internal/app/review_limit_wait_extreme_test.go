@@ -16,13 +16,15 @@ func TestReviewAtItsLimitWaitsForTheReset(t *testing.T) {
 	for _, limited := range []bool{true, false} {
 		s, _ := marshalFixture(t, 1)
 		startIntegrityRun(t, s, marshal.Budget{})
-		run, rev, err := s.load(t.Context(), "run")
-		if err != nil {
-			t.Fatal(err)
-		}
-		run.Tasks[0].State = marshal.HandedIn
-		if err := s.save(t.Context(), "run", run, rev); err != nil {
-			t.Fatal(err)
+		for _, state := range []marshal.TaskState{marshal.Dispatched, marshal.HandedIn} {
+			run, rev, err := s.load(t.Context(), "run")
+			if err != nil {
+				t.Fatal(err)
+			}
+			run.Tasks[0].State = state
+			if err := s.save(t.Context(), "run", run, rev); err != nil {
+				t.Fatal(err)
+			}
 		}
 		reset := s.clock().Add(time.Hour)
 		cause := &roleModelError{role: "primary reviewer", detail: "claude is out", taskID: "a", limited: limited, until: reset}
