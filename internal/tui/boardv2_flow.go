@@ -753,14 +753,20 @@ func flowRunWork(in flowIn) string {
 	if n := len(in.v.cutOffTasks()); n > 0 {
 		parts = append(parts, fmt.Sprintf("%d interrupted", n))
 	}
-	cut := 0
+	cut, stopped := 0, 0
 	for _, t := range in.v.board.Tasks {
-		if _, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
+		if c, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
 			cut++
+			if c.Stopped {
+				stopped++
+			}
 		}
 	}
-	if cut > 0 {
-		parts = append(parts, fmt.Sprintf("%d interrupted", cut))
+	if cut > stopped {
+		parts = append(parts, fmt.Sprintf("%d %s", cut-stopped, vm.CutOffNote))
+	}
+	if stopped > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", stopped, vm.StoppedNote))
 	}
 	if c.queued > cut {
 		parts = append(parts, fmt.Sprintf("%d queued", c.queued-cut))
@@ -1823,8 +1829,8 @@ func flowTasks(in flowIn) []vm.Task {
 			}
 		default:
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
-			if _, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
-				row.Note = vm.CutOffNote
+			if c, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
+				row.Note = c.Note()
 			}
 		}
 		if i := manualTaskIndex(in.run, t.ID); i >= 0 {

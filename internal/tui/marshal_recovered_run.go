@@ -17,7 +17,9 @@ const recoveredRunActivity = "Continuing the run after an unexpected stop."
 // resumed before that still continues after an unexpected stop, and the
 // line says so too: before, that case was silent.
 func (w *Workspace) continueRecovered(ctx context.Context, runID string, run marshal.Run) bool {
-	if !recoveredRunContinues(run) {
+	// An attached window does not run the work: the owner continues the run in
+	// the background Marshal, where the Board offers it.
+	if w.attachedWindow() || !recoveredRunContinues(run) {
 		return false
 	}
 	if _, done := w.recovered.LoadOrStore(runID, true); done {

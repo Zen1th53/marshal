@@ -35,6 +35,18 @@ func TestMain(m *testing.M) {
 		}
 		fmt.Printf("child %d.", child.Process.Pid)
 		time.Sleep(5 * time.Minute)
+	case "leaves tools":
+		signal.Ignore(syscall.SIGTERM, syscall.SIGHUP)
+		same, own := exec.Command("sleep", "300"), exec.Command("sleep", "300") // both ignore them too
+		own.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+		if same.Start() != nil || own.Start() != nil {
+			os.Exit(1)
+		}
+		asked := make(chan os.Signal, 1)
+		signal.Notify(asked, syscall.SIGTERM)
+		fmt.Printf("%d %d.", same.Process.Pid, own.Process.Pid)
+		<-asked
+		os.Exit(3)
 	case "flood":
 		for range 20000 {
 			fmt.Println("0123456789012345678901234567890123456789")
@@ -164,6 +176,29 @@ func TestHungProgramIsStoppedByIdentity(t *testing.T) {
 	}
 	if err := signalGroup(id, syscall.SIGKILL); err != nil {
 		t.Fatalf("signalling a process that is gone: %v", err)
+	}
+}
+
+// The program ends when it is asked. Its tools do not: one ignores the request,
+// the other has a session of its own.
+func TestStopAlsoEndsToolsThatOutliveTheProgram(t *testing.T) {
+	p := startProgram(t, "leaves tools", Options{Grace: 5 * time.Second})
+	line := p.WaitFor("the tools' PIDs", func(s string) bool { return strings.Contains(s, ".") })
+	var same, own int
+	if _, err := fmt.Sscanf(line, "%d %d.", &same, &own); err != nil {
+		t.Fatal(err)
+	}
+	if group, err := syscall.Getpgid(own); err != nil || group != own {
+		t.Fatalf("the second tool is in group %d, %v", group, err)
+	}
+	if err := p.Stop(); err != nil {
+		t.Fatal(err)
+	}
+	if code := p.Exit(); code != 3 {
+		t.Errorf("the program ended with %d, want the 3 of a program that was asked", code)
+	}
+	for _, pid := range []int{p.Identity().PID, same, own} {
+		waitGone(t, pid)
 	}
 }
 

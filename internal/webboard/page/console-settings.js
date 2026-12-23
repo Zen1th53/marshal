@@ -12,6 +12,11 @@ function hasValue(value) {
   return value != null && String(value).trim() !== "";
 }
 
+// What Marshal would choose has lines of its own beside the source.
+function sourceText(row) {
+  return row.pick ? String(row.source || "").replace(/ · Marshal would .*$/, "") : row.source;
+}
+
 function settingsRows(frame, host) {
   const actions = frame.settingsActions || {};
   const source = frame.settings?.rows || [];
@@ -39,10 +44,12 @@ function settingsRows(frame, host) {
       c.token && host.submit && c.values?.includes(row.key));
     const outside = /changed outside Marshal[^·]*/.exec(source)?.[0].trim() || "";
     const meta = dots ? {label: "Backdrop"} : host.settingMeta?.(row);
-    const facts = dots ? {pick: "on", overridden: row.value === "off"} : host.evidence?.(row) || {};
+    const facts = dots ? {pick: "on", overridden: row.value === "off"} : host.evidence?.(row) ||
+      (row.pick ? {pick: row.pick, why: row.pickReason, observed: true} : {});
     const values = dots ? ["on", "off"] : cap?.values || [];
     const writable = cap?.token && host.submit && (!claude || values.length);
-    const lock = row.lockedReason || (writable ? "" : "Read only on this Board.");
+    const lock = row.lockedReason || (writable ? "" : "Read only on this Board." +
+      (outside ? " Confirm it in the terminal: /marshal settings " + row.key + " <value>" : ""));
     const value = hasValue(row.value) ? row.value : row.effective;
     const current = hasValue(value) ? value : "Unknown";
     // The Board's read-only fallback explains editing, not a missing value.
@@ -65,7 +72,7 @@ function visible(value) {
 
 export function mountConsoleSettings(root, host) {
   const doc = root.ownerDocument;
-  let items = [], selected, pending, draft, feedback, timer, signature, disposed = false;
+  let items = [], selected, pending, draft, feedback, asking, timer, signature, disposed = false;
 
   function add(parent, tag, text, cls) {
     const node = doc.createElement(tag);
@@ -147,7 +154,10 @@ export function mountConsoleSettings(root, host) {
       const b = button(group, null, "option-" + index, () => {
         reset();
         // A value changed outside Marshal is confirmed by setting it again.
-        if (!checked || item.outside || (pick && facts.overridden && facts.restoreValue !== undefined)) {
+        if (!checked && item.cap?.warning) {
+          asking = {key: row.key, value};
+          render("confirm");
+        } else if (!checked || item.outside || (pick && facts.overridden && facts.restoreValue !== undefined)) {
           submit(item, pick && facts.restoreValue !== undefined ? facts.restoreValue : value);
         } else recheck(item, value);
       });
@@ -181,6 +191,12 @@ export function mountConsoleSettings(root, host) {
       };
       return b;
     });
+    if (asking?.key === row.key && values.includes(asking.value) && asking.value !== row.value) {
+      const {value} = asking, actions = add(panel, "div");
+      const done = go => { asking = null; render("option-" + values.indexOf(value)); if (go) submit(item, value); };
+      button(actions, "Change to " + value, "confirm", () => done(true));
+      button(actions, "Keep " + item.current, "keep", () => done(false));
+    }
     group.onpointerleave = reset;
     group.onfocusout = event => {
       reset();
@@ -251,7 +267,7 @@ export function mountConsoleSettings(root, host) {
       const b = button(nav, entry.label, "row-" + id, () => {
         if (entry !== item) {
           selected = id;
-          draft = null;
+          draft = asking = null;
           render("detail");
         }
       });
@@ -268,11 +284,13 @@ export function mountConsoleSettings(root, host) {
     heading.tabIndex = -1;
     heading.dataset.focus = "detail";
     const lead = facts.overridden ? "You chose " + current + "." :
+      facts.observed ? "Current choice · " + current + "." + (facts.pick === current ? " Marshal would choose the same." : "") :
       facts.pick === current ? "Marshal chose " + current + "." : "Current choice · " + current;
     add(panel, "p", [lead, facts.pick && facts.pick !== current ? "Marshal’s pick · " + facts.pick : "",
       item.help].filter(Boolean).join(" "));
+    if (facts.why) add(panel, "p", "Why · " + facts.why);
     if (item.claude) add(panel, "p", "Marshal reads your Claude sign-in token only to show limits. Access is read-only.");
-    add(panel, "p", ["Source · " + (row.source || "Unknown"), "Scope · " + (row.scope || "Unknown"),
+    add(panel, "p", ["Source · " + (sourceText(row) || "Unknown"), "Scope · " + (row.scope || "Unknown"),
       facts.age, row.applies, row.ownerOnly && "Owner only"].filter(Boolean).join(" / "), "cs-meta");
     if (hasValue(row.effective) || hasValue(row.next)) add(panel, "p", [
       hasValue(row.effective) && "Effective · " + row.effective,
@@ -311,7 +329,7 @@ export function mountConsoleSettings(root, host) {
       const next = items.find(x => x.row.key === selected);
       if (previous?.project !== items[0]?.project) {
         selected = undefined;
-        draft = feedback = pending = null;
+        draft = feedback = pending = asking = null;
       }
       if (!next || next.lock || next.values.length) draft = null;
       render();

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/hostwatch"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 )
@@ -34,6 +35,7 @@ type hostFigures struct {
 	TempKnown bool
 	Guard     bool
 	DiskPct   int
+	Disk      vm.Space
 	DiskKnown bool
 	LowDisk   bool
 }
@@ -46,6 +48,7 @@ func (s hostSnapshot) chip() hostFigures {
 	c.Guard = s.Active[ruleThermal]
 	if r, ok := s.root(); ok {
 		c.DiskPct = int(math.Round(float64(r.UsedBytes) / float64(r.TotalBytes) * 100))
+		c.Disk = vm.Space{Used: r.UsedBytes, Total: r.TotalBytes}
 		c.DiskKnown = true
 		// The agreed rule, the same as the doctor and the Host view: low
 		// when free space is below min(10 GB, 5% of the disk).
