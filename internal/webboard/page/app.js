@@ -1860,9 +1860,11 @@
       slot.scrollTop = 0;
       consoleTasks = architectureModules[3].mountConsoleTasks(slot, taskView, {
         evGet,
-        renderWorkControls: (f, id, box) => renderWorkControls(f, id, box, previewTask),
-        renderReviewWaitActions: (f, t, box) => renderReviewWaitActions(f, t, box, previewTask),
-        renderManualTask,
+        // TEMP WEBUI-W4B: every action of a task is one press.
+        press(cap, payload, button) {
+          if (!slot.contains(button) || architectureOffline) return;
+          return doNow(cap.op === "settings/set" ? newSettingRequest(cap, payload.value) : newWorkRequest(cap, payload), button);
+        },
         renderDiff(id, box) {
           var status = box.appendChild(el("p", "muted"));
           status.setAttribute("role", "status");
@@ -1885,10 +1887,10 @@
       slot.hidden = false;
       slot.scrollTop = 0;
       var pane = architectureModules[4].mountConsoleHealth(slot, healthView, f.act ? {
-        newWorkRequest, teamPayload,
-        previewSetting(body, button) {
+        // TEMP WEBUI-W4B: every action of an engine is one press.
+        act(cap, button) {
           if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
-          return previewSetting(body, button, null, previewNotRefreshed);
+          return doNow(newWorkRequest(cap, teamPayload(cap)), button);
         },
         postBoardStatus(body) {
           if (pane !== consoleHealth || architectureOffline) return;

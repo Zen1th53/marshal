@@ -103,7 +103,6 @@ function snapshot(input) {
     if (!text && !kind) continue;
     const count = Number.isSafeInteger(item.count) && item.count > 1 ? item.count : "";
     const shown = local(at), began = local(first);
-    const group = JSON.stringify([source, task, branch, shown.slice(0, 10)]);
     const base = JSON.stringify(item.id ? [source, item.id] : [source, task, branch, first || at, kind, text, detail]);
     const nth = occurrences.get(base) || 0;
     occurrences.set(base, nth + 1);
@@ -112,12 +111,17 @@ function snapshot(input) {
       .map(([name, v]) => name.padEnd(9) + v).join("\n");
     const mark = item.mark ? item.mark.glyph + " " + item.mark.word + " · " : "";
     const message = mark + (text || kind) + (count ? " ×" + count : "");
-    rows.push({ key: base + nth, group, source, task, branch, level, message, info,
+    rows.push({ key: base + nth, source, task, branch, level, message, info, detail, mark: !!item.mark,
+      day: shown.slice(0, 10), began: fields.first, at: shown,
       clock: shown.match(/ (\d\d:\d\d:\d\d)$/)?.[1] || shown,
       time: Date.parse(at) || 0, search: (message + "\n" + info).toLowerCase() });
   }
   return rows.sort((a, b) => a.time - b.time).slice(-limit);
 }
+
+const sourceNames = {run: "Builds", worker: "Workers", tool: "Marshal", event: "Events"};
+const thresholds = [["Every line", 0], ["Warnings", levels.indexOf("warn")], ["Errors", levels.indexOf("error")]];
+const plural = (n, one) => n + " " + one + (n === 1 ? "" : "s");
 
 export function mountConsoleLogs(host, frame, { subscribe, project = logRows } = {}) {
   const doc = host.ownerDocument;
@@ -134,45 +138,44 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
     node.addEventListener("click", click);
     return node;
   }
-  const root = add(host, "section", "console-logs");
-  const head = add(root, "div", "cl-head");
-  add(head, "h1", "", "Logs");
-  const count = add(head, "span", "cl-count");
-  // The terminal can run in another zone than this browser.
-  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  if (zone) add(head, "span", "cl-count", "Times in " + zone);
+  function setText(node, text) {
+    if (node.textContent !== text) node.textContent = text;
+  }
+  const root = add(host, "section", "cv console-logs");
+  add(root, "h1", "", "Logs");
+  const says = add(root, "p", "cv-says");
   const bar = add(root, "div", "cl-bar");
-  const chips = add(bar, "div", "cl-sources");
-  chips.setAttribute("role", "group");
-  chips.setAttribute("aria-label", "Source");
-  const feeds = {run: "tasks", worker: "lanes", tool: "steps", event: "activity"};
-  const excluded = new Set();
-  const filters = sources.map(source => button(chips, "cl-source", source, () => {
-    if (!excluded.delete(source)) excluded.add(source);
-    render();
-  }));
-  const label = add(bar, "label", "cl-level");
-  add(label, "span", "", "Level");
-  const select = add(label, "select");
-  select.setAttribute("aria-label", "Minimum level");
-  ["All levels", "Info and above", "Warnings and above", "Errors only"].forEach((name, i) => {
-    add(select, "option", "", name).value = levels[i];
-  });
-  select.value = levels[0];
-  select.addEventListener("change", render);
-  const query = add(bar, "input");
+  // Each choice is one press and keeps its place: a count may change, a button
+  // never comes or goes.
+  function choices(label, names, choose) {
+    const group = add(bar, "div", "cv-filters");
+    group.setAttribute("role", "group");
+    group.setAttribute("aria-label", label);
+    return names.map(([name, value]) => {
+      const b = button(group, "cv-filter", "", () => { choose(value); render(); });
+      add(b, "span", "", name);
+      return {b, value, count: add(b, "small")};
+    });
+  }
+  let source = "", level = 0;
+  const bySource = choices("Source", [["All", ""], ...sources.map(name => [sourceNames[name], name])], value => { source = value; });
+  const byLevel = choices("Level", thresholds, value => { level = value; });
+  const find = add(bar, "div", "cl-find");
+  const query = add(find, "input");
   query.type = "search";
-  query.placeholder = "Search";
+  query.placeholder = "Search the lines";
   query.autocomplete = "off";
-  query.setAttribute("aria-label", "Search the logs");
+  query.setAttribute("aria-label", "Search the lines");
   query.addEventListener("input", render);
-  const tail = button(bar, "cl-tail", "Live tail", () => {
+  const tail = button(find, "cv-act cl-tail", "", () => {
     if (following) {
       paused = true;
       following = false;
       status();
     } else resume();
   });
+  const tailDot = add(tail, "i"), tailText = add(tail, "span");
+  tailDot.setAttribute("aria-hidden", "true");
   tail.hidden = !subscribe;
   const scroll = add(root, "div", "cl-scroll");
   scroll.tabIndex = 0;
@@ -181,20 +184,19 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
 
   let rows = snapshot(project(frame)), latest = rows;
   let following = Boolean(subscribe), paused = false, closed = false;
-  let opened = "", top = 0;
+  let opened = "", top = 0, drawn = null;
   const buttons = new Map(), unseen = new Set();
+  const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-  function matches(row) {
-    const min = levels.indexOf(select.value);
-    return !excluded.has(row.source) && (!min || levels.indexOf(row.level) >= min)
-      && row.search.includes(query.value.trim().toLowerCase());
-  }
+  const fits = (row, from, least) => (!from || row.source === from) && (!least || levels.indexOf(row.level) >= least) &&
+    row.search.includes(query.value.trim().toLowerCase());
+  const matches = row => fits(row, source, level);
 
   function status() {
     tail.setAttribute("aria-pressed", String(following));
     const n = unseen.size ? latest.filter(row => unseen.has(row.key) && matches(row)).length : 0;
-    tail.textContent = n ? "↓ " + n + " new" : "Live tail";
-    tail.setAttribute("aria-label", following ? "Live tail" : "Resume live tail" + (n ? ", " + n + " new" : ""));
+    setText(tailText, following ? "Follows new lines" : n ? plural(n, "new line") : "Stands still");
+    tail.setAttribute("aria-label", following ? "Follows new lines. Stop here" : "Follow new lines" + (n ? ", " + n + " new" : ""));
   }
 
   function resume() {
@@ -224,6 +226,14 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
     top = y;
   });
 
+  function headline() {
+    if (!rows.length) return "";
+    const bad = rows.filter(r => r.level === "error").length, warn = rows.filter(r => r.level === "warn").length;
+    const found = [bad && plural(bad, "error"), warn && plural(warn, "warning")].filter(Boolean).join(" and ");
+    const today = local(new Date().toISOString()).slice(0, 10), first = rows[0], since = first.day === today ? first.clock.slice(0, 5) : first.at.slice(0, 16);
+    return (found ? found + " in " : "No warning in ") + plural(rows.length, "line") + (first.clock ? " since " + since : "") + ".";
+  }
+
   function render() {
     const shown = rows.filter(matches);
     const remaining = new Set(shown.map(row => row.key));
@@ -239,32 +249,28 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
         }
       }
     }
-    count.textContent = shown.length + " of " + rows.length + " lines";
-    filters.forEach((node, i) => {
-      // In a live view any source may arrive next. Allow filtering it
-      // before the first line without shifting controls under the pointer.
-      const live = subscribe && project === logRows && Object.hasOwn(frame, feeds[sources[i]]);
-      node.hidden = !live && !excluded.has(sources[i]) && !rows.some(row => row.source === sources[i]);
-      node.setAttribute("aria-pressed", String(!excluded.has(sources[i])));
-    });
-    label.hidden = !rows.some(row => row.level) && select.value === "debug";
+    setText(says, headline());
+    for (const {b, value, count} of bySource) {
+      b.setAttribute("aria-pressed", String(source === value));
+      setText(count, String(rows.filter(row => fits(row, value, level)).length));
+    }
+    for (const {b, value, count} of byLevel) {
+      b.setAttribute("aria-pressed", String(level === value));
+      setText(count, value ? String(rows.filter(row => fits(row, source, value)).length) : "");
+    }
+    bar.hidden = !rows.length;
     if (!rows.some(row => row.key === opened)) opened = "";
     buttons.clear();
-    const list = doc.createElement("ol");
-    let previous, lines;
+    const list = doc.createElement("ol"), fresh = [];
+    const today = local(new Date().toISOString()).slice(0, 10);
+    let day = today;
     for (const row of shown) {
-      if (previous !== row.group) {
-        previous = row.group;
-        const block = add(list, "li", "cl-block");
-        const header = add(block, "div", "cl-header");
-        add(header, "span", "cl-chip cl-origin", row.source);
-        if (row.task) add(header, "span", "cl-chip", row.task);
-        if (row.branch) add(header, "span", "cl-chip cl-branch", "⑂ " + row.branch);
-        add(header, "i", "cl-rule");
-        if (row.clock) add(header, "time", "", row.clock);
-        lines = add(block, "ol");
+      if (row.day && row.day !== day && row.clock) {
+        day = row.day;
+        add(list, "li", "cl-day", new Date(row.time).toLocaleDateString("en-US", {weekday: "long", month: "long", day: "numeric"}));
       }
-      const line = add(lines, "li", "cl-line");
+      const line = add(list, "li", "cl-line");
+      if (row.level) line.setAttribute("data-level", row.level);
       const toggle = button(line, "cl-toggle", "", () => {
         opened = opened === row.key ? "" : row.key;
         if (opened) following = false;
@@ -272,11 +278,23 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
       });
       buttons.set(row.key, toggle);
       toggle.setAttribute("aria-expanded", String(opened === row.key));
-      if (row.level) add(toggle, "span", "cl-" + row.level, row.level);
+      add(toggle, "time", "", row.clock);
       add(toggle, "span", "cl-message", row.message);
-      if (opened === row.key) add(line, "pre", "", row.info);
+      add(toggle, "span", "cl-task", row.task.replace(/^review /, "").split(" ")[0]);
+      if (["warn", "error"].includes(row.level)) toggle.setAttribute("aria-label", (row.level === "warn" ? "Warning. " : "Error. ") + row.clock + " " + row.message);
+      if (opened === row.key) {
+        const more = add(line, "div", "cl-more");
+        if (row.detail) add(more, "p", "cl-detail", row.detail);
+        add(more, "p", "", [sourceNames[row.source], row.task, row.branch, (row.began ? "from " + row.began.replace(row.day + " ", "") + " to " : "at ") + row.clock, row.day !== today && row.day].filter(Boolean).join(" · "));
+      }
+      if (drawn && !drawn.has(row.key)) fresh.push(line);
     }
-    if (!shown.length) add(list, "li", "cl-empty", rows.length ? "No lines match." : "No log lines.");
+    if (!shown.length) {
+      const none = add(list, "li", "cv-none");
+      add(none, "b", "", rows.length ? "No line fits." : "Nothing happened yet.");
+      add(none, "p", "", rows.length ? "Choose All and Every line, or empty the search." :
+        "Every step of the Marshal and its workers is written here, as soon as there is one.");
+    }
     scroll.replaceChildren(list);
     if (focus) (buttons.get(focus) || scroll).focus({ preventScroll: true });
     status();
@@ -284,6 +302,12 @@ export function mountConsoleLogs(host, frame, { subscribe, project = logRows } =
     else if (anchor) scroll.scrollTop += buttons.get(anchor).parentNode.getBoundingClientRect().top - edge - offset;
     else scroll.scrollTop = 0;
     top = scroll.scrollTop;
+    // Only a line that has just been written comes in softly.
+    drawn = new Set(rows.map(row => row.key));
+    if (doc.hidden || fresh.length > 20) return;
+    for (const line of fresh) {
+      line.animate?.(calm() ? {opacity: [0, 1]} : {opacity: [0, 1], transform: ["translateY(6px)", "none"]}, {duration: calm() ? 150 : 240, easing: "ease-out"});
+    }
   }
 
   function update(next) {
