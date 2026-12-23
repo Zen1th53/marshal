@@ -3006,13 +3006,13 @@
     },
     {
       "path": "internal/app/host_acp_codex.go",
-      "sha256": "fc97735978fa91c6def2223685fad12620e19f6f48ff219c627a3bcf071e7d91",
-      "bytes": 14251
+      "sha256": "1e56f1ac0ccab932e94a649a4942534940d2873c8cc8e7cdd765dfc117b301f1",
+      "bytes": 14608
     },
     {
       "path": "internal/app/host_acp_codex_test.go",
-      "sha256": "fe9f80138f730d014c908d6e0004387b58f82836c75358d2ab73bf70752d291c",
-      "bytes": 27186
+      "sha256": "da171f3587d6520a91e964ec0c68425ffd42e6911fdf5909f59f7604cd406b11",
+      "bytes": 27520
     },
     {
       "path": "internal/app/host_agy_guard.go",
