@@ -32,6 +32,7 @@ A card with numbered answers takes its number and then `Enter`, also from the me
 
 - `/` lists Marshal's commands while you type. `↑` and `↓` choose, `Tab` takes the command into the line, and `Esc` closes the list.
 - `@` followed by a part of a name lists project files. Files that Git ignores are not listed.
+- A message that names a picture by its full path attaches the picture, where the provider takes pictures. `Enter` once more sends both; `Backspace` at the start of the message removes the picture.
 - `/` also lists the provider's own commands, once the provider has named them.
 - `Alt+P` chooses the model, `Shift+Tab` the thinking level and `Alt+M` the mode of this conversation, where the provider offers them. `?` in an empty line shows what it offers.
 - `Esc` stops the running answer where the provider allows it, and the conversation says "Stopped by you". Workers go on.
@@ -56,7 +57,7 @@ Everything that waits on you is a card, right after the last message. One card s
 - `←` and `→` move to the other cards.
 - When the card is about changed files, it says how many files and lines, and `d` opens the diff in its own frame, beside the conversation when the window has 100 columns or more. `[` and `]` move between files, `j` and `k` scroll, and `d` or `Esc` closes it.
 
-Two cards keep nothing waiting. When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine that is ready, or to wait for the reset; Marshal never changes the engine by itself. When a Manual run is delivered in the default edition, a card says so until you mark it as seen. The Web shows both cards too.
+Two cards keep nothing waiting. When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine that is ready, or to stay with this one until nothing is left; when nothing is left, it offers to wait for the reset. Marshal never changes the engine by itself. When a Manual run is delivered in the default edition, a card says so until you mark it as seen. The Web shows both cards too.
 
 In Manual, `y`, then `Enter` runs the step the card names. **Ctrl+K** also lists Build, Review, Merge and Return for each task that allows them, and Build, Review and Merge ask for a second `Enter`. Some answers ask for a note first, such as what to change when you return work.
 
@@ -167,7 +168,7 @@ How each figure is measured is under [Status line elements](board-and-keys.md#st
 
 ### Arranging it
 
-On the Web, choose **More → Status line**. In the terminal, press `S` (capital) in KEYS. Pick an arrangement, switch single elements on or off, and move them. On the Web, **Save layout** asks you to confirm; in the terminal each change is saved at once.
+On the Web, choose **More → Status line**. In the terminal, press `S` (capital) in KEYS. Pick an arrangement, switch single elements on or off, and move them. On the Web, **Save layout** asks you to confirm; in the terminal each change is saved at once. `/marshal settings console-display reset` puts the status line back to its default; if the saved one cannot be read, a copy of it is kept beside `preferences.json`.
 
 | Arrangement | Elements |
 |---|---|

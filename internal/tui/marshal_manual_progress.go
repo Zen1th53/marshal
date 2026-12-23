@@ -372,6 +372,8 @@ func manualPlainError(err error) error {
 	case errors.As(err, &unchecked):
 		// Already a sentence naming the provider and what to do next.
 		return plainSentence(unchecked.Error(), err)
+	case app.DeliveryStopSentence(err) != "":
+		return plainSentence(app.DeliveryStopSentence(err), err)
 	case errors.Is(err, model.ErrNotFound) && strings.Contains(err.Error(), "marshal_runs"):
 		return plainSentence("There is no open run yet. Give an order first: MARSHAL adds it to a new run as a task.", err)
 	case errors.Is(err, projectcontext.ErrReviewPending):

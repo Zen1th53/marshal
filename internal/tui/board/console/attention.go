@@ -451,7 +451,8 @@ func CodexAccountDecision(card control.CodexCard, accounts []vm.AccountRoom, now
 		Title:    "Switch the Codex account?",
 		Summary:  "Codex has " + spent + " on " + from + ".",
 		ChangedNote: "Switch: Codex work started from now on uses " + to + ", and work already running keeps its account. " +
-			"Wait: Marshal keeps " + from + ". Marshal never switches by itself.",
+			"Wait: Marshal keeps " + from + ". Marshal never switches by itself. " +
+			"Until you answer, and while Codex waits, a task in Auto can still go to another provider that has room.",
 		Lines:   lines,
 		Actions: []vm.Key{{Key: "⏎/y", Label: "Switch to " + to}, {Key: "n", Label: "Wait for reset"}},
 	}

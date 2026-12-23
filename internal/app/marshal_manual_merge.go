@@ -18,8 +18,15 @@ type ownerCheckedMergeKey struct{}
 type ManualCheckedMerge struct {
 	Attempt int
 	Warning string
-	base    string
+	// OwnerReturned marks a hand-in the owner sent back himself. He can still
+	// order its merge by name, but no surface offers it: the task waits for
+	// its rework.
+	OwnerReturned bool
+	base          string
 }
+
+// Offered reports whether a surface may offer the merge.
+func (m ManualCheckedMerge) Offered() bool { return m.Attempt != 0 && !m.OwnerReturned }
 
 // ReadManualCheckedMerge supplies the same offer to both Boards and the owner
 // command. A return increments the counter before another hand-in exists, so
@@ -74,6 +81,12 @@ func ReadManualCheckedMerge(ctx context.Context, st *store.Store, runID string, 
 			}
 			if decision := reviewReturnFromEvent(e); decision != nil {
 				option.Warning = decision.Summary
+				if by, _ := e.Data["returned_by"].(string); decision.ownerRebuild {
+					option.Warning = "You ordered another build of " + task.PlanTaskID + "; this is its hand-in from before that."
+				} else if by != "" {
+					option.OwnerReturned = returned
+					option.Warning = ownerReturnedLine(task.PlanTaskID, manualOneLine(decision.Reason))
+				}
 				return option, nil
 			}
 			switch e.Type {
@@ -118,4 +131,16 @@ func manualMergeWarning(prefix string, reasons []string) string {
 		}
 	}
 	return prefix
+}
+
+// ownerReturnedLine says that the owner himself sent the hand-in back, in his
+// own words.
+func ownerReturnedLine(taskID, reason string) string {
+	if reason == "" {
+		return "You sent " + taskID + " back to be built again."
+	}
+	if !strings.HasSuffix(reason, ".") && !strings.HasSuffix(reason, "!") && !strings.HasSuffix(reason, "?") {
+		reason += "."
+	}
+	return "You sent " + taskID + " back: " + reason
 }

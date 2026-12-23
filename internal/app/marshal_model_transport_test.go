@@ -9,6 +9,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 )
 
 func marshalTurnFixture(t *testing.T, body string) string {
@@ -195,6 +197,9 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 				} else {
 					wantSuffix = slices.Insert(wantSuffix, 2, "--model", "opus")
 				}
+			}
+			if provider == "agy" {
+				wantSuffix = append(wantSuffix, driver.AgyRootDenyArgs()...)
 			}
 
 			if len(args) != 6+len(wantSuffix) || args[0] != "-p" || !strings.Contains(args[1], "exact prompt") || args[2] != "--output-format" || args[3] != "json" || args[4] != "--json-schema" || args[5] != marshalDraftSchema {

@@ -545,6 +545,9 @@ func (r *Runtime) routeHandInReview(ctx context.Context, s *MarshalService, pref
 			}
 			return review, provider, nil
 		}
+		if errors.Is(context.Cause(ctx), errReviewStoppedByOwner) {
+			return review, provider, err // its end says nothing about the provider
+		}
 		reason, machine, fault := r.checkerFault(provider, err)
 		if machine {
 			noteMachineCheckFailure(provider, reason)

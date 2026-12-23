@@ -780,6 +780,36 @@ export function renderStatus(root, options) {
     (focus.disabled ? row.firstChild : focus).focus();
   }
 
+  // A browser starts no drag of its own by touch. A finger held on a row takes
+  // it along; a finger that moves at once scrolls the list as before.
+  function fingerDrag(row, id) {
+    let hold, from, held = false;
+    const end = () => { clearTimeout(hold); held = false; };
+    row.addEventListener("touchstart", event => {
+      end();
+      if (event.touches.length !== 1) return;
+      from = event.touches[0];
+      hold = setTimeout(() => { held = true; }, 300);
+    }, { passive: true });
+    row.addEventListener("touchmove", event => {
+      const at = event.touches[0];
+      if (!held) {
+        if (Math.hypot(at.clientX - from.clientX, at.clientY - from.clientY) > 8) clearTimeout(hold);
+        return;
+      }
+      event.preventDefault();
+      const over = document.elementFromPoint(at.clientX, at.clientY)?.closest("li");
+      const target = [...rows].find(([, el]) => el === over)?.[0];
+      if (target && target !== id) move(id, preference.layout.findIndex(item => item.id === target));
+    }, { passive: false });
+    row.addEventListener("touchend", event => {
+      // The finger that moved a row does not press the switch under it.
+      if (held && event.cancelable) event.preventDefault();
+      end();
+    });
+    row.addEventListener("touchcancel", end);
+  }
+
   function createRow(id) {
     const row = node("li");
     const index = () => preference.layout.findIndex(item => item.id === id);
@@ -796,6 +826,7 @@ export function renderStatus(root, options) {
       move(drag, index());
       drag = null;
     };
+    fingerDrag(row, id);
     const toggle = button("cs-toggle", labels[id], () => edit(preference.layout.map(item =>
       item.id === id ? { ...item, enabled: !item.enabled } : item)));
     toggle.setAttribute("role", "switch");

@@ -86,6 +86,8 @@ async function open(p) {
   p.view("Settings");
   assert.equal(p.slot.hidden, false);
   assert.equal(p.slot.querySelector("h1").textContent, "Settings");
+  // What an owner changes most is chosen first; these checks use the Backdrop.
+  if (p.find("row-console-display")) await p.press("row-console-display");
   assert.ok(p.get("console-chat").hidden && p.get("console-composer").hidden);
 }
 
@@ -157,6 +159,7 @@ test("a change left unanswered by an earlier visit is settled before another", a
   assert.equal(JSON.parse(p.storage.get(pending)).requestId, first);
   p.view("Chat");
   p.view("Settings");
+  await p.press("row-console-display");
   await p.press("option-1");
   assert.match(p.status(), /outcome of this change is unknown/);
   assert.equal(p.posts.length, 2, "nothing new is sent while the outcome is unknown");

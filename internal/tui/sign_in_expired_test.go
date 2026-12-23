@@ -26,6 +26,18 @@ func TestExpiredSignInWaitsForTheOwnerWhileItsWorkerRuns(t *testing.T) {
 	if !slices.ContainsFunc(ownerAsks(w.flowInputs()), func(a ownerAsk) bool { return a.line == want && a.inbox }) {
 		t.Fatal("the Board does not ask for the renewal")
 	}
+	// A governed task outside a bound plan runs as a task of its own, and only
+	// that task is known of it.
+	w.noteSignInExpired(app.EgressAlert{Kind: app.AlertClaudeSignInExpired, RunID: "RUN-1", TaskID: "TASK-1", Message: "Renew the sign-in."})
+	if got := w.signInExpiredNow(); got != "" {
+		t.Fatalf("asked for the task of another worker: %q", got)
+	}
+	w.live.mu.Lock()
+	w.live.byID["a"].CanonicalTaskID = "TASK-1"
+	w.live.mu.Unlock()
+	if got := w.signInExpiredNow(); got != want {
+		t.Fatalf("a task of its own: %q", got)
+	}
 	w.live.mu.Lock()
 	delete(w.live.byID, "a")
 	w.live.mu.Unlock()

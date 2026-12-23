@@ -288,6 +288,20 @@
     } catch (e) { /* Without storage the text is only in the box. */ }
     return text || "";
   }
+  // An unsent note in Auto stays the same way, for the goal it was written for.
+  function autoNote(project, key, text) {
+    var name = project + "-auto";
+    if (text !== undefined) return consoleDraft(name, text && JSON.stringify([key, text]));
+    try {
+      var kept = JSON.parse(consoleDraft(name) || "[]");
+      return kept[0] === key ? kept[1] : "";
+    } catch (e) { return ""; }
+  }
+  function autoNoteSent(project, text) {
+    try {
+      if (JSON.parse(consoleDraft(project + "-auto") || "[]")[1] === text) consoleDraft(project + "-auto", "");
+    } catch (e) { /* Nothing of ours is kept there. */ }
+  }
   // sayFromConsole is Home's own message box for a Console without a chat
   // launch to bind to. The Board's answer is the composer's.
   function sayFromConsole(text) {
@@ -326,6 +340,17 @@
     var panel = $("ar-review");
     if (parent.moveBefore) parent.moveBefore(panel, before);
     else parent.insertBefore(panel, before);
+    // The frame may keep running through the move: tell it where it is now.
+    arvConsole = parent !== $("s-architecture");
+    arvTheme($("ar-review-frame"));
+    arvRenderAccept();
+    arvTellMirror(arvAccept);
+  }
+  // Elsewhere a move loads an open review again, so there the Console takes the
+  // panel only when its own Architecture view is opened.
+  function takeReview() {
+    var host = consoleArchitecture && consoleArchitecture.reviewHost;
+    if (host && $("ar-review").parentNode !== host && (host.moveBefore || architectureOpen)) moveReview(host, null);
   }
 
   // The optional views by their place in architectureModules. One that did not
@@ -402,6 +427,7 @@
     if (open || logs || tasks || health || settings) closeAutoPreview();
     taskView = tasks;
     architectureOpen = open;
+    if (open) takeReview();
     logsOpen = logs;
     $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health || settings;
   }
@@ -414,7 +440,7 @@
       consoleLogs.dispose();
       consoleLogs = null;
     }
-    moveReview($("s-architecture"), $("ar-open").nextSibling);
+    if ($("ar-review").parentNode === consoleArchitecture.reviewHost) moveReview($("s-architecture"), $("ar-open").nextSibling);
     consoleArchitecture.dispose();
     consoleArchitecture = null;
     architectureOffline = false;
@@ -1227,6 +1253,8 @@
     }
     function showHint(event) {
       if (event.pointerType === "touch") return;
+      // A tap focuses a button too. The hint is for a keyboard's focus.
+      if (event.type === "focusin" && !event.target.matches?.(":focus-visible")) return;
       var button = event.target.closest?.("button");
       if (!button || button === target || button.disabled) return;
       hide();
@@ -1468,6 +1496,7 @@
     var advanced = consoleArchitecture && !architectureOffline && consoleDisplay(f)?.preference?.advanced;
     function openSetting(key) {
       if (advanced && key) {
+        rememberConsoleView("settings");
         showConsoleView("settings");
         renderConsole(frame);
         var button = Array.from($("console-settings").querySelectorAll("button")).find(b => b.dataset.focus === "row-" + key);
@@ -1681,16 +1710,11 @@
       }
       function switchView(current) {
         if (instance !== consoleArchitecture || architectureOffline) return;
-        var returnFocus = (taskView && $("console-tasks").contains(document.activeElement)) ||
-          (healthView && $("console-health").contains(document.activeElement)) ||
-          (settingsOpen && $("console-settings").contains(document.activeElement));
-        showConsoleView(current);
-        renderConsole(frame);
-        renderReview(frame);
-        if (returnFocus) nav.querySelector('[aria-current="page"]')?.focus();
+        rememberConsoleView(current);
+        goConsoleView(current);
       }
       consoleArchitecture = instance;
-      moveReview(instance.reviewHost, null);
+      takeReview();
     }
     nav.hidden = false;
     if (architectureOffline) {
@@ -1702,7 +1726,36 @@
     }
     if (architectureOpen && commandPreview && commandPreview.body.op === "architecture/note.add" &&
         ((f.review && f.review.readOnly) || !commandCapability(commandPreview.body))) closeCommandPreview();
-    updateConsoleViews(f, architectureOpen ? "architecture" : logsOpen ? "logs" : settingsOpen ? "settings" : taskView || healthView || "chat");
+    updateConsoleViews(f, consoleViewNow());
+  }
+
+  function consoleViewNow() {
+    return architectureOpen ? "architecture" : logsOpen ? "logs" : settingsOpen ? "settings" : taskView || healthView || "chat";
+  }
+  function goConsoleView(current) {
+    var returnFocus = (taskView && $("console-tasks").contains(document.activeElement)) ||
+      (healthView && $("console-health").contains(document.activeElement)) ||
+      (settingsOpen && $("console-settings").contains(document.activeElement));
+    showConsoleView(current);
+    renderConsole(frame);
+    renderReview(frame);
+    if (returnFocus) $("console-views").querySelector('[aria-current="page"]')?.focus();
+  }
+  // A view the owner opens is a step in the browser's history, so that Back
+  // returns to the view before it. The address stays the Console's.
+  function rememberConsoleView(current) {
+    if (current === consoleViewNow()) return;
+    try { history.pushState({consoleView: current}, ""); } catch (e) { /* Back then leaves the Console. */ }
+  }
+  var consoleViewBack;
+  function returnConsoleView() {
+    // The address changes after this when Back comes from another page.
+    if (readRoute().name !== route.name) return;
+    var current = consoleViewBack;
+    consoleViewBack = undefined;
+    if (current === undefined || route.name !== "console" || !frame ||
+        current === consoleViewNow() || !consoleArchitecture || architectureOffline) return;
+    goConsoleView(current);
   }
 
   function updateConsoleViews(f, current) {
@@ -1945,6 +1998,7 @@
       autoOwner = !!f.act;
       consoleAuto = autoModule.mountConsoleAutoAdapter(slot, {
         newWorkRequest, newSettingRequest, decide, runPausedCard, feedback,
+        draft: (key, text) => autoNote(project, key, text),
         previewSetting: function (body, trigger, clearDraft) {
           var runs = consoleRuns;
           return previewSetting(body, trigger, clearDraft && function () {
@@ -2806,7 +2860,8 @@
       kv(facts, "Manual " + a.stage, detail);
     });
     var n = rework(t);
-    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
+    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.starts > 1 ? "a worker was started " + plural(t.starts, "time") :
+      t.state === "building" || t.state === "review" ? "first attempt" : "");
     kv(facts, "Files", t.files);
     // What the worker side says now, as its own block under the review.
     var wnote = clear($("dr-worker-body")), said = [];
@@ -3615,7 +3670,9 @@
     var status = $("ar-review-accept-status");
     if (!button || !status) return;
     var unblock = $("ar-review-unblock");
-    button.hidden = !arvAccept || arvAccept.accepted;
+    // In the Console the review's own row holds Accept and what stops it.
+    button.hidden = !arvAccept || arvAccept.accepted || arvConsole;
+    status.hidden = arvConsole && !!arvAccept;
     button.disabled = !arvAccept || arvAccept.blocked || arvAcceptPending;
     button.textContent = arvAccept ? "Accept revision " + arvAccept.revision : "";
     status.textContent = !arvAccept ? "" : arvAccept.accepted ? "Architecture accepted." :
@@ -3646,6 +3703,21 @@
     };
   }
 
+  // Set by moveReview: the review stands in the Console's Architecture view.
+  var arvConsole = false;
+
+  // The frame hides its own Accept only while the Board shows one it can press.
+  function arvTellMirror(shown) {
+    var review = $("ar-review-frame"), mirror = $("ar-review-accept");
+    if (!review || !review.contentWindow || !shown) return;
+    review.contentWindow.postMessage({
+      type: "marshal-board-review-accept-visible",
+      version: shown.version, digest: shown.digest,
+      visible: !!mirror && !mirror.hidden && !mirror.disabled,
+      mirror: !arvConsole
+    }, review.reviewOrigin);
+  }
+
   function validReviewAddress(url) {
     var match = typeof url === "string" && reviewAddress.exec(url);
     return match && match[0] === url && Number(match[1]) >= 1 && Number(match[1]) <= 65535;
@@ -3662,8 +3734,8 @@
   }
 
   function arvTheme(frameEl) {
-    if (!frameEl) return;
-    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme }, frameEl.reviewOrigin);
+    if (!frameEl || !frameEl.contentWindow) return;
+    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme, look: arvConsole ? "console" : "board" }, frameEl.reviewOrigin);
   }
 
   // Full screen: the review frame is never moved or reloaded; a class widens its
@@ -3693,7 +3765,7 @@
       if (now && viewport.requestFullscreen && !document.fullscreenElement) viewport.requestFullscreen().catch(function () { /* The fixed layout already fills the window. */ });
       if (!now && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { /* Already out. */ });
       if (now && active === launcher) exit.focus({ preventScroll: true });
-      else if (!now && active === exit) launcher.focus({ preventScroll: true });
+      else if (!now && active === exit) (launcher.getClientRects().length ? launcher : frameEl || launcher).focus({ preventScroll: true });
       else if (now && frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
     }
     if (route.name === "console") applyFull();
@@ -3731,12 +3803,7 @@
       arvAccept = data.available ? data : null;
       arvAcceptPending = data.pending === true;
       arvRenderAccept();
-      var mirror = $("ar-review-accept");
-      review.contentWindow.postMessage({
-        type: "marshal-board-review-accept-visible",
-        version: data.version, digest: data.digest,
-        visible: !!mirror && !mirror.hidden && !mirror.disabled
-      }, review.reviewOrigin);
+      arvTellMirror(data);
       return;
     }
     if (data.type === "marshal-board-review-fullscreen") {
@@ -3832,6 +3899,7 @@
     show("ar-review", !!url);
     awHelpSync();
     setText("ar-review-note", note || "");
+    $("ar-review-note").className = note === "Review, comment and accept here." ? "muted plain" : "muted";
     // Keep the Accept control and its status in view above the diagram.
     var panel = $("ar-review");
     if (url && panel.scrollIntoView) panel.scrollIntoView({ block: "start" });
@@ -4354,6 +4422,17 @@
     if (!defaulted) return model;
     return model ? model + " (default)" : "Codex default (model unknown)";
   }
+  // withLinks writes text into node; a web address in it can be opened.
+  function withLinks(node, text) {
+    String(text || "").split(/(https:\/\/[^\s<>"]+)/).forEach(function (part, i) {
+      if (!part) return;
+      if (i % 2 === 0) { node.appendChild(document.createTextNode(part)); return; }
+      var a = el("a", "", part);
+      a.href = part; a.target = "_blank"; a.rel = "noopener noreferrer";
+      node.appendChild(a);
+    });
+    return node;
+  }
   function teamCard(o) {
     var li = el("li", "tcard"), head = el("div", "tc-head");
     head.appendChild(el("b", "", (o.glyph ? o.glyph + " " : "") + o.name));
@@ -4382,7 +4461,7 @@
       ci.appendChild(newBar("Marshal context used", o.contextPct, o.contextPct >= 85 ? "bad" : o.contextPct >= 65 ? "warn" : ""));
       cl.appendChild(ci); li.appendChild(cl);
     }
-    (o.problems || []).forEach(function (p) { li.appendChild(el("p", "reason", p)); });
+    (o.problems || []).forEach(function (p) { li.appendChild(withLinks(el("p", "reason"), p)); });
     var det = el("details", "tc-details");
     det.appendChild(el("summary", "", "Details"));
     if (o.facts) det.appendChild(o.facts);
@@ -4839,6 +4918,7 @@
     "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
     // The model and its effort are one choice: one row, two fields, saved together or not at all.
     "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "The model and reasoning effort the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
+    "codex-home": { g: "providers", label: "Codex account", help: "Which Codex account new Codex work uses." },
     "claude-chat-services": { g: "providers", label: "Your Claude services in the Marshal chat" },
     "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
     "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
@@ -4889,7 +4969,7 @@
       var shown = function (a, b) { return pairWord(half(a)) + " · effort " + pairWord(half(b)); };
       var pick = function (row, key) { return row[key] !== undefined && row[key] !== "" ? row[key] : row.effective !== undefined ? row.effective : row.value; };
       acc.push({ key: p.id, value: half(m.value) + " " + half(e.value), effective: shown(pick(m, "effective"), pick(e, "effective")), next: shown(pick(m, "next"), pick(e, "next")),
-        effectiveWords: true, applies: m.applies, lockedReason: m.lockedReason || e.lockedReason || "", source: m.source, help: "", units: "", scope: m.scope,
+        effectiveWords: true, applies: m.applies, pick: m.pick && e.pick ? m.pick + " " + e.pick : "", pickReason: [m.pickReason, e.pickReason].filter(Boolean).join(" "), lockedReason: m.lockedReason || e.lockedReason || "", source: m.source, help: "", units: "", scope: m.scope,
         advanced: !!(m.advanced || e.advanced), ownerOnly: false });
       return acc;
     }, []);
@@ -6075,6 +6155,7 @@
     }
     if (r.status === "applied" && body.op === "run/chat.send" && body.payload) {
       // After a reload the confirmed message can still be the saved draft.
+      autoNoteSent(body.projectId, body.payload.text);
       if (conversation) conversation.delivered(body.projectId, body.payload.text);
       else if (consoleDraft(body.projectId).trim() === body.payload.text) consoleDraft(body.projectId, "");
     }
@@ -6177,6 +6258,10 @@
     if ((preview.trigger && preview.trigger === $("console-advanced")) ||
         (preview.anchor && preview.anchor === $("console-auto-dock"))) {
       $("console-feedback").appendChild(preview.panel);
+    } else if (preview.anchor && preview.anchor === $("console-auto") && preview.anchor.isConnected) {
+      // Auto draws its buttons anew with each frame. Beside one of them the
+      // question would jump away under the owner's pointer.
+      preview.anchor.after(preview.panel);
     } else if (preview.trigger && preview.trigger.isConnected) preview.trigger.after(preview.panel);
     else if (preview.anchor && preview.anchor.isConnected) preview.anchor.after(preview.panel);
     else commandPanel(preview.body).appendChild(preview.panel);
@@ -6196,6 +6281,13 @@
       placeCommandPreview(preview);
     }
   }
+  // A press must never end without a word: the page can let a preview go while
+  // it is still being prepared.
+  function previewLost(preview) {
+    if (commandPreview || preview.notify || preview.route.name !== route.name || preview.route.task !== route.task ||
+        $("feedback")?.textContent) return;
+    feedback("bad", "This action changed. Look it over and preview it again.");
+  }
   function previewSetting(body, trigger, clearDraft, notify) {
     var unresolved = sessionStorage.getItem(settingSubmitted);
     if (unresolved && unresolved !== body.requestId) {
@@ -6214,7 +6306,7 @@
       if (receipt) { closeCommandPreview(); return showSettingReceipt(body, receipt); }
       var beforePreview = frame;
       return refresh().then(function () {
-        if (commandPreview !== preview) return;
+        if (commandPreview !== preview) return previewLost(preview);
         if (notify && frame === beforePreview) {
           closeCommandPreview(true);
           notify("refused");
@@ -6222,7 +6314,7 @@
           return;
         }
         return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})).then(function (r) {
-          if (commandPreview !== preview) return;
+          if (commandPreview !== preview) return previewLost(preview);
           body.confirmation = r.confirmation;
           var panel = preview.panel = el("div", "command-confirm");
           panel.appendChild(el("p", "", commandQuestion(body)));
@@ -6238,7 +6330,11 @@
           cancel.onclick = function () {
             if (commandPreview !== preview) return;
             closeCommandPreview();
-            if (trigger && trigger.isConnected) trigger.focus();
+            // The page may have drawn the button anew while the question was open.
+            var back = !trigger || trigger.isConnected ? trigger : preview.anchor && preview.anchor.isConnected &&
+              Array.from(preview.anchor.querySelectorAll("button")).find(function (b) { return b.textContent === trigger.textContent && !b.disabled; });
+            if (back) back.focus();
+            else if (trigger && route.name === "console") focusConsoleHeading();
           };
           confirm.onclick = function () {
             if (commandPreview !== preview) return;
@@ -6652,6 +6748,10 @@
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;
     live("down", label || "disconnected");
+    // Nothing is being sent any more, and whether it arrived is not known yet.
+    if ($("feedback")?.textContent === "Sending the action…") {
+      feedback("wait", "The connection was lost while the action was sent. Marshal's answer is asked for as soon as it is back.");
+    }
   }
 
   function onFrame(data, fromRefresh) {
@@ -6707,6 +6807,8 @@
     var s = {}, old = frame.system || {};
     Object.keys(old).forEach(function (k) { s[k] = old[k]; });
     ["cpuPct", "memPct", "diskPct", "tempC"].forEach(function (k) { if (typeof v[k] === "number") s[k] = v[k]; });
+    // The bytes in use; an event without them says that they are not known.
+    s.memory = v.memory; s.disk = v.disk;
     frame.system = s;
     render(frame);
   }
@@ -7051,7 +7153,13 @@
       disposeConsoleArchitecture();
       disposeConsoleConversation();
     });
-    window.addEventListener("hashchange", function () { applyRoute(true); });
+    // Back and Forward name the view first; another page of the Board is drawn
+    // by the change of the address that follows.
+    window.addEventListener("popstate", function (event) {
+      consoleViewBack = event.state?.consoleView || "chat";
+      returnConsoleView();
+    });
+    window.addEventListener("hashchange", function () { applyRoute(true); returnConsoleView(); });
     document.querySelector(".skip").addEventListener("click", function (e) {
       e.preventDefault();
       $("main").focus();

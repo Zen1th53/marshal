@@ -1,6 +1,6 @@
 # Installation
 
-Marshal is published as a standalone binary for Linux and macOS on x86_64 (`amd64`) and ARM64 (`arm64`). On Windows, use WSL2. In the standard release, workers run on your host in Git worktrees on Linux and macOS; Antigravity (`agy`) workers run on Linux only. The governed edition (`-tags governed`), which adds Marshal's own confinement around workers, runs on Linux only (amd64 or arm64); on a Mac it does not open.
+Marshal is published as a standalone binary for Linux and macOS on x86_64 (`amd64`) and ARM64 (`arm64`). On Windows, use WSL2. In the standard release, workers run on your host in Git worktrees on Linux and macOS; Antigravity (`agy`) workers run on Linux only. The governed edition (`-tags governed`), which adds Marshal's own confinement around workers, runs its workers on Linux only (amd64 or arm64); on a Mac it can at most plan and review.
 
 Prefer to let your coding agent do it? Paste the [setup prompt](SETUP-PROMPT.md) into Claude Code or Codex.
 
@@ -13,7 +13,7 @@ Prefer to let your coding agent do it? Paste the [setup prompt](SETUP-PROMPT.md)
 
 Before installing Marshal, make sure your system has:
 
-- **Linux or macOS**: amd64 or arm64 (Apple Silicon) architecture. Builds with `-tags governed` run on Linux only (amd64 or arm64); on a Mac, use the default edition.
+- **Linux or macOS**: amd64 or arm64 (Apple Silicon) architecture. Builds with `-tags governed` run workers on Linux only (amd64 or arm64); on a Mac, use the default edition.
 - **Git**: Required for project initialization, branch management, and worktree isolation.
 - **Only for the governed edition on Linux**: `bubblewrap` and `socat`, which its confined workers use.
 - **Provider CLIs**: Install and log into at least one of these AI agent tools before the first run (without one, Marshal lists what is missing and how to install it; see [Getting Started](getting-started.md#1-prepare-your-project)):

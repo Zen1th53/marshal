@@ -17,6 +17,8 @@ import (
 	"sync"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 func TestBrokerIsolationAndHostScope(t *testing.T) {
@@ -67,6 +69,14 @@ func TestBrokerIsolationAndHostScope(t *testing.T) {
 	})
 	if err != nil {
 		t.Fatal(err)
+	}
+	// The worker's Codex reads its rules from this home and finds no other there.
+	rules, err := filepath.Glob(filepath.Join(home, b.scratchName, "codex", "rules", "*"))
+	if err != nil || len(rules) != 1 || filepath.Ext(rules[0]) != ".rules" {
+		t.Fatalf("rules files %q: %v", rules, err)
+	}
+	if rule, err := os.ReadFile(rules[0]); err != nil || string(rule) != marshal.CodexRootDenyRule() {
+		t.Fatalf("the worker's home has no rule against commands as root: %q %v", rule, err)
 	}
 	auth, err := os.ReadFile(filepath.Join(home, b.scratchName, "codex", "auth.json"))
 	if err != nil {

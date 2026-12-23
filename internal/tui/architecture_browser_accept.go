@@ -114,12 +114,14 @@ func (w *Workspace) finishArchitectureAcceptance(manual bool, n int64, builders 
 		}
 		fmt.Fprintf(&b, "Builders: %s.\n", strings.Join(parts, ", "))
 	}
+	settled := true
 	if binding != nil && binding.Ref != "" {
 		// The owner's Accept applies the contract itself: the Marshal is
 		// never asked to decide what only the owner accepts.
 		ctx, cancel := context.WithTimeout(w.workers.context(), 30*time.Second)
 		applied, applyErr := w.applyOwnerAcceptedContract(ctx)
 		cancel()
+		settled = applied
 		fmt.Fprintf(&b, "Recorded owner instruction for the project contract. instruction_ref=%s; contract_id=%s; revision=%d; digest=%s. ", binding.Ref, binding.ID, binding.Revision, binding.Digest)
 		switch {
 		case applied:
@@ -150,7 +152,7 @@ func (w *Workspace) finishArchitectureAcceptance(manual bool, n int64, builders 
 		w.RecordActivity("Could not tell the Marshal that the architecture was accepted; tell it in the chat.")
 	} else {
 		// The inbox is read on the Marshal's next turn; wake an idle one.
-		w.wakeMarshalAfterAccept()
+		w.wakeMarshalAfterAccept(settled)
 	}
 	if !manual {
 		for _, id := range w.clearDeferredArchitecture() {

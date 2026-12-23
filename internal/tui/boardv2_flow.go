@@ -243,6 +243,9 @@ func flowState(in flowIn) (string, vm.Tone) {
 		return "YOUR TURN", vm.ToneWarn
 	}
 	if in.lastRun {
+		if in.requestWaits() {
+			return "YOUR TURN", vm.ToneWarn
+		}
 		return "READY", vm.ToneMuted
 	}
 	if in.chatBlocksPlanning() {
@@ -280,6 +283,10 @@ func flowState(in flowIn) (string, vm.Tone) {
 	if in.manualTurn != nil {
 		// A Manual run with nothing running waits for the owner's next
 		// command: it is not running, whatever the run's stored state says.
+		return "YOUR TURN", vm.ToneWarn
+	}
+	if in.v.ask != nil && !in.v.ask.answerPending() && !b.Run.UserPaused {
+		// The Marshal's question outranks what comes next and how the run ended.
 		return "YOUR TURN", vm.ToneWarn
 	}
 	if in.ownerGoalSent {
@@ -326,6 +333,19 @@ func flowState(in flowIn) (string, vm.Tone) {
 		return "NOT RUNNING", vm.ToneWarn
 	}
 	return "RUNNING", vm.ToneOK
+}
+
+// requestWaits reports a request that needs the owner's answer, which outranks
+// a finished run. "What next?" alone belongs to that run, and so do questions
+// about records of the past, which hold nothing up.
+func (in flowIn) requestWaits() bool {
+	return slices.ContainsFunc(ownerAsks(in), func(a ownerAsk) bool {
+		switch a.kind {
+		case "", decisionNext, decisionOldWorkers, decisionImportedMemories:
+			return false
+		}
+		return !strings.HasPrefix(a.line, optionalAsk)
+	})
 }
 
 func (in flowIn) chatBlocksPlanning() bool {
@@ -753,14 +773,20 @@ func flowRunWork(in flowIn) string {
 	if n := len(in.v.cutOffTasks()); n > 0 {
 		parts = append(parts, fmt.Sprintf("%d interrupted", n))
 	}
-	cut := 0
+	cut, stopped := 0, 0
 	for _, t := range in.v.board.Tasks {
-		if _, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
+		if c, ok := in.v.cutOffs[t.ID]; ok && t.State == boardmodel.TaskQueued {
 			cut++
+			if c.Stopped {
+				stopped++
+			}
 		}
 	}
-	if cut > 0 {
-		parts = append(parts, fmt.Sprintf("%d interrupted", cut))
+	if cut > stopped {
+		parts = append(parts, fmt.Sprintf("%d %s", cut-stopped, vm.CutOffNote))
+	}
+	if stopped > 0 {
+		parts = append(parts, fmt.Sprintf("%d %s", stopped, vm.StoppedNote))
 	}
 	if c.queued > cut {
 		parts = append(parts, fmt.Sprintf("%d queued", c.queued-cut))
@@ -782,6 +808,9 @@ func flowRunWork(in flowIn) string {
 	}
 	return "none running"
 }
+
+// optionalAsk begins the line of a request that nothing waits on.
+const optionalAsk = "optional: "
 
 // ownerAsk is one thing that waits for the owner. inbox marks the ones the
 // inbox counts.
@@ -821,7 +850,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 			// Manual (default edition): the owner asked for no memory
 			// decision, and nothing waits on it. It is offered, never
 			// presented as a step the owner owes.
-			line = "optional: " + line
+			line = optionalAsk + line
 		}
 		add(true, line)
 	}
@@ -1201,6 +1230,12 @@ func nextAsk(in flowIn) string {
 	if marshal.ManualSafeguardsOptional && in.manual {
 		return ""
 	}
+	plan := "plan approval"
+	if editionExtreme {
+		// Auto approves its own plan here. The exceptions, reduced review
+		// and a plan left unapproved, are asked when they happen.
+		plan = ""
+	}
 	if !in.hasRun {
 		switch m := in.milestone; {
 		case m != nil && m.Step < stageArch:
@@ -1208,7 +1243,7 @@ func nextAsk(in flowIn) string {
 		case m != nil && m.Step == stageArch && !m.OwnerTurn && !m.Applying:
 			return "architecture review"
 		case m != nil, in.planning:
-			return "plan approval"
+			return plan
 		case in.goalGiven:
 			return "architecture review"
 		}
@@ -1222,8 +1257,8 @@ func nextAsk(in flowIn) string {
 	switch runState(in.run, in.v.board) {
 	case marshal.Drafting, "":
 		// No stored plan yet (a panel before the first import, for example
-		// after a refused draft): the plan is what the owner approves next.
-		return "plan approval"
+		// after a refused draft): the plan comes next.
+		return plan
 	case marshal.Closed:
 		return ""
 	}
@@ -1614,6 +1649,8 @@ func flowLanes(in flowIn) vm.Lanes {
 			row.Step = l.Status
 		case !l.Liveness.ModelWaitSince.IsZero():
 			row.Step = "waiting on model"
+		case l.Liveness.Starting:
+			row.Step = "starting"
 		case l.Liveness.Process == app.ProcessUnverifiable:
 			row.Step = "unverified"
 		default:
@@ -1768,11 +1805,17 @@ func flowTasks(in flowIn) []vm.Task {
 	}
 	approvals := pendingApprovals(in)
 	dropped := ownerDroppedTasks(b.Events)
+	starts := map[string]int{}
+	for _, e := range b.Events {
+		if e.Type == events.EventTypeMarshalTaskDispatched {
+			starts[e.TaskID]++
+		}
+	}
 	rows := slices.Clone(b.Tasks)
 	slices.SortStableFunc(rows, func(x, y boardmodel.TaskRow) int { return cmp.Compare(x.ID, y.ID) })
 	out := make([]vm.Task, 0, len(rows))
 	for _, t := range rows {
-		row := vm.Task{Returns: t.Returns, ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
+		row := vm.Task{Returns: t.Returns, Starts: starts[t.ID], ID: t.ID, Title: firstLine(t.Title), Files: filesCell(t.Scope), Writer: providerName(t.Worker)}
 		if t.Worker == "" {
 			row.Writer = ""
 		}
@@ -1817,8 +1860,8 @@ func flowTasks(in flowIn) []vm.Task {
 			}
 		default:
 			row.State, row.Note = "waiting", waitsOn(deps[t.ID], state)
-			if _, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
-				row.Note = vm.CutOffNote
+			if c, cut := in.v.cutOffs[t.ID]; cut && t.State == boardmodel.TaskQueued {
+				row.Note = c.Note()
 			}
 		}
 		if i := manualTaskIndex(in.run, t.ID); i >= 0 {
@@ -2478,6 +2521,8 @@ func laneSignal(row *vm.Lane, l boardmodel.Lane, now time.Time) {
 		row.Signal.State, row.Signal.Label = vm.SignalExited, "the worker exited"
 	case l.State == boardmodel.LaneLost:
 		row.Signal.State, row.Signal.Label = vm.SignalStale, "no heartbeat for "+quietFor(quiet)+": cannot verify the worker, it may still run"
+	case l.Liveness.Starting:
+		row.Signal = vm.Signal{State: vm.SignalNone, Label: "starting, no signal yet"}
 	case l.Liveness.Process == app.ProcessUnverifiable:
 		row.Signal.State, row.Signal.Label = vm.SignalUnverifiable, "cannot verify: "+firstSet(l.Liveness.Note, "Marshal cannot see the worker process")
 	case quiet > staleSignal:

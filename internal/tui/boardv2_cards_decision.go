@@ -385,7 +385,9 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 				parts = append(parts, "covers "+cov)
 			}
 			c.Summary = strings.Join(parts, " · ")
-			if sk.Changed > 0 {
+			if sk.First {
+				c.ChangedNote = "The first map of this project"
+			} else if sk.Changed > 0 {
 				c.ChangedNote = count(sk.Changed, "part", "parts") + " changed by this goal (dashed)"
 			}
 			c.Nodes = append([]vm.Node(nil), sk.Nodes...)
