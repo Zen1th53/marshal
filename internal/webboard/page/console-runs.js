@@ -45,6 +45,7 @@ function createConsoleRuns(dependencies) {
     const day = date.toDateString() === new Date().toDateString() ? "" : date.toLocaleDateString() + " ";
     return day + date.toTimeString().slice(0, 5);
   }
+  const {activity, ago, clock} = createConsoleRuns.live;
   function attemptTime(a) {
     const ms = instant(a.finished) - instant(a.started);
     if (!(ms >= 0)) return join(time(a.started), time(a.finished) && "Finished " + time(a.finished));
@@ -168,7 +169,6 @@ function createConsoleRuns(dependencies) {
     return mark && (mark.word !== "unknown" || state === "unknown") ? mark.glyph + " " + mark.word : state;
   }
 
-  const {activity, clock} = createConsoleRuns.live;
   function lanesOf(id) {
     return (frame.lanes?.items || []).filter(l => {
       const subject = l.reviewing ? (l.task || "").replace(/^review /, "") : l.task || "";
@@ -711,5 +711,5 @@ createConsoleRuns.live = (() => {
     if (before === "retry") return then > now ? "retrying in " + ago(Math.ceil((then - now) / 1000)) : "retrying now";
     return now - then >= 1000 ? " · " + ago((now - then) / 1000) : "";
   }
-  return {activity, clock};
+  return {activity, ago, clock};
 })();
