@@ -172,7 +172,7 @@ func TestManyToolCallsAreSaidOnce(t *testing.T) {
 func TestCheckCutByARestartIsClosed(t *testing.T) {
 	r := runtimeForPlan(t)
 	run := marshal.Run{PlanID: "plan", PlanVersion: 1, Settings: marshal.DefaultSettings(), State: marshal.Dispatching,
-		Tasks: []marshal.Task{{PlanTaskID: "a", OwnerCheckCommand: "true", OwnerCheckState: marshal.OwnerCheckRunning}}}
+		Tasks: []marshal.Task{{PlanTaskID: "a", State: marshal.HandedIn, OwnerCheckCommand: "true", OwnerCheckState: marshal.OwnerCheckRunning}}}
 	if _, err := r.store.SetMarshalRun(t.Context(), r.ProjectID(), "run", run, 0); err != nil {
 		t.Fatal(err)
 	}
