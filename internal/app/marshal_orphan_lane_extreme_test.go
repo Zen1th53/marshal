@@ -246,6 +246,9 @@ func runInterruptedLane(t *testing.T, finalFix bool) {
 		if task.State != marshal.Merged || len(task.ReturnsByAgent) != 0 {
 			t.Fatalf("task %s ended %s (returns %v)", task.PlanTaskID, task.State, task.ReturnsByAgent)
 		}
+		if task.PlanTaskID == "convert" && task.AutomaticFreshRetries != 0 {
+			t.Fatalf("the restart used up %d automatic retries", task.AutomaticFreshRetries)
+		}
 	}
 	if finalFix {
 		parts, err := runtime.process05Runs(ctx, finished)

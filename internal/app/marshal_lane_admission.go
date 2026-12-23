@@ -192,6 +192,7 @@ func (s *MarshalService) restartInterruptedLaneTask(ctx context.Context, runID s
 	if err := marshal.SetTaskState(t, marshal.Returned); err != nil {
 		return err
 	}
+	t.OwnerRetryCredit = true // the next start uses up no automatic retry
 	run.State = marshal.Reviewing
 	summary := firstNonEmpty(strings.TrimSpace(t.Title), t.PlanTaskID) + ": its earlier attempt was interrupted; Marshal closed it and will start the task again."
 	if err := s.save(ctx, runID, run, rev); err != nil {
