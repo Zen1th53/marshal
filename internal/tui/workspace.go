@@ -255,6 +255,8 @@ type Workspace struct {
 	// workModeHold keeps the chat's first start until a new project's work
 	// mode is chosen (board_home.go).
 	workModeHold workModeHold
+	// autoAsked: the owner chose Auto while it is locked.
+	autoAsked atomic.Bool
 	// Board settings are observed off the paint path.
 	boardSettings  boardSettings
 	manualModeSeen atomic.Bool

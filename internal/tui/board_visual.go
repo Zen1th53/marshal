@@ -30,6 +30,8 @@ type boardVisual struct {
 	// with limit left). The stop, its card and its inbox entry are then not
 	// shown.
 	runtimeOwns bool
+	// autoAsked: the owner chose Auto while it is locked, on the first-run screen.
+	autoAsked bool
 	board       model.Board
 	// readinessWaits is the readiness blocker the Inbox queues first; the
 	// header counts it as the Inbox does.

@@ -15,7 +15,7 @@ const lockedAutoLabel = lockSign + " Auto · Soon"
 // workModeKeys is the first question of a new project.
 func workModeKeys() string {
 	if marshal.AutoLocked() {
-		return "[m/M] Manual · " + lockedAutoLabel + " — Manual waits for you at each stage. Auto is locked in this version."
+		return "[m/M] Manual · " + lockedAutoLabel + " — Manual waits for you at each stage."
 	}
 	return "[a/A] Auto · [m/M] Manual — Auto runs every stage. Manual waits for you at each stage."
 }
@@ -36,6 +36,7 @@ func (w *Workspace) refuseLockedAuto(mode string) bool {
 	if mode != string(marshal.WorkModeAuto) || !marshal.AutoLocked() {
 		return false
 	}
+	w.autoAsked.Store(true) // the first-run screen has no answer line of its own
 	w.setOutput(marshal.AutoLockedText, false)
 	w.requestRepaint()
 	return true

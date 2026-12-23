@@ -105,6 +105,10 @@ func TestAutoLockedOnTheClassicBoard(t *testing.T) {
 	if ask := chooseModeFirst("Choose a work mode first"); strings.Contains(ask, "a/A") {
 		t.Fatalf("a key that needs the mode says %q", ask)
 	}
+	picker := boardVisual{theme: w.theme, chooseWorkMode: true, autoAsked: w.autoAsked.Load()}
+	if text := StripANSI(strings.Join(picker.pickerBody(120, 40, 0), "\n")); !strings.Contains(text, marshal.AutoLockedText) {
+		t.Fatalf("the first-run screen does not answer:\n%s", text)
+	}
 	if got := asciiReplacer.Replace(lockSign); got != "x" {
 		t.Fatalf("the ASCII theme draws %q", got)
 	}
