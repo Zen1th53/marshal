@@ -791,9 +791,6 @@ func openCodeModelNote(c pickerCand) string {
 	return " · automatic strong model (/model select opencode <model>)"
 }
 
-// noProviderHead is the sentence for a Board with no coding CLI installed.
-const noProviderHead = "No coding CLI is installed."
-
 // installHint is how a provider's CLI is installed, from the provider table.
 func installHint(name string) string {
 	if spec, ok := providerspec.Lookup(name); ok && spec.InstallHint != "" {
