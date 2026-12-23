@@ -144,6 +144,9 @@
 .cd .cd-note { margin: 0; color: var(--muted); font: 12px/1.6 var(--mono); }
 .cd-from, .cd-files, .cd-pages { display: flex; flex-wrap: wrap; gap: 4px; }
 .cd-files { max-height: 16vh; overflow: auto; }
+/* Twenty commits can be offered: they stay one line above the changes. */
+.cd-from { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; }
+.cd .cd-from button { flex: none; max-width: 30ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cd :is(.cd-from, .cd-files, .cd-pages, .cd-more) button {
   min-width: 0;
   min-height: 32px;

@@ -126,7 +126,10 @@ export function diffView({get, sources, note = "", more = false, doc = document,
   function drawSources() {
     picks = [];
     from.replaceChildren();
-    if (list.length > 1) list.forEach((s, i) => picks.push(press(from, "", s.label, () => open(i))));
+    if (list.length > 1) list.forEach((s, i) => {
+      picks.push(press(from, "", s.label, () => open(i)));
+      if (s.label.length > 28) picks[i].title = s.label;
+    });
     mark(picks, at);
   }
   function open(i = 0) {

@@ -430,6 +430,17 @@
     return soon(receipt);
   }
 
+  // What else a diff can be switched to, shaped as the Board answers a page.
+  const patch = (file, line, rows) => "diff --git a/" + file + " b/" + file + "\nindex 1c40a9e..77be310 100644\n--- a/" + file + "\n+++ b/" + file + "\n@@ -" + line + ",3 +" + line + ",3 @@\n" + rows.join("\n") + "\n";
+  const lines = Array.from({length: 2600}, (_, i) => (i % 9 ? " " : "+") + "  {\"id\": " + (i + 1) + ", \"title\": \"Task " + (i + 1) + "\"},");
+  const changes = {
+    tree: {text: "", note: "No changes."},
+    branch: {text: patch("tasks/due.go", 12, [" \tif t.Done {", "-\t\treturn true", "+\t\treturn false", " \t}"]) + patch("web/index.html", 40, [" <li>", "+  <time></time>", " </li>"]), next: "synthetic-source-second"},
+    second: {text: patch("testdata/tasks.json", 1, lines)},
+    turn: {text: patch("web/tasks.css", 8, [" .late {", "-  color: red;", "+  color: var(--warn);", " }"]), note: "The diff is long; only its beginning is shown."},
+    commit: {text: patch("cmd/add.go", 21, [" \tflags.Parse(args)", "+\tdue, err := parseDate(*date)", " \treturn add(title)"])}
+  };
+
   const files = ["tasks/task.go", "tasks/task_test.go", "tasks/store.go", "tasks/due.go", "web/index.html", "web/tasks.css", "docs/testing.md", "go.mod"];
   function provider(body) {
     if (body.action === "here") return soon({status: "done", text: "", place: {folder: "tasklist", branch: "due-dates",
@@ -517,13 +528,17 @@
     }
     case "/api/details": return scene.details ? soon({...scene.details, scope: at.searchParams.get("run") || scene.details.scope}) : refused("No run is open.");
     case "/api/details/page": {
-      const text = Object.values(scene.diffs || {})[0];
+      const page = at.searchParams.get("id") || "", other = page.startsWith("synthetic-source-") && changes[page.slice(17)];
+      if (other) return soon(other, 200, 120);
+      const kept = scene.diffs || [...scenes.values()].find(s => s.diffs)?.diffs || {}, text = Object.values(kept)[0];
       return text ? soon({text}) : refused("Nothing was kept.");
     }
     case "/api/report/preview": return reportPreview(body);
     case "/api/report/send": return reportSend(body);
     case "/api/worker-output": return workerOutput(at.searchParams);
-    case "/api/diff-sources": return soon({sources: []});
+    case "/api/diff-sources": return soon({sources: [["tree", "Working tree"], ["branch", "Branch due-dates against main"], ["turn", "Last turn"], ["commit", "4be1f0c27 Read a date from the command line"],
+      ...["9d05a7f13 Sort the list by date", "2c77e01ab Keep old files readable", "b1f3390cd Test the last minute of a day", "77be3101f Start the task list"].map(label => ["commit", label])]
+      .map(([id, label]) => ({id: "synthetic-source-" + id, label}))});
     }
     if (at.pathname.startsWith("/api/act/receipts/")) {
       const receipt = receipts.get(at.pathname.split("/").at(-1));
