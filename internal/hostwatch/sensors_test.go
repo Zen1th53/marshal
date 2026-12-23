@@ -278,9 +278,9 @@ func TestSysctlToolFailureIsUnknown(t *testing.T) {
 	}
 }
 
-// On a Mac the load is kept here and stays out of the sample, where it would
-// switch on a warning.
-func TestMacLoadStaysOutOfTheSample(t *testing.T) {
+// On a Mac the sample has the load that the kernel counts now, and the sensors
+// keep the one they asked their tool for.
+func TestMacSampleHasTheLoad(t *testing.T) {
 	if runtime.GOOS != "darwin" {
 		t.Skip("macOS only")
 	}
@@ -297,8 +297,8 @@ func TestMacLoadStaysOutOfTheSample(t *testing.T) {
 	if !got.Load[0].Known && strings.TrimSpace(got.Load[0].Why) == "" {
 		t.Errorf("unknown load without a reason: %+v", got.Load)
 	}
-	if sample.CPULoadAvgKnown || sample.CPULoadAvg1 != 0 {
-		t.Errorf("the load reached the sample: %+v", sample)
+	if !sample.CPULoadAvgKnown || sample.CPULoadAvg1 < 0 || sample.CPULoadAvg1 > 10000 || !sample.CPUTicksKnown || sample.CPUThreads == 0 {
+		t.Errorf("a Mac cannot be seen as busy: %+v", sample)
 	}
 	if got.TemperaturesKnown {
 		t.Errorf("a Mac listed temperatures: %+v", got)

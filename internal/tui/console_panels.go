@@ -29,6 +29,7 @@ const consolePanelHistory = 39
 //   - Close when the Console is left or the workspace is replaced.
 type consolePanels struct {
 	w       *Workspace
+	actor   string // who is attached, and saves
 	panels  console.Panels
 	capture func() func()
 	// prefsPath locates the shared user preferences; tests use a temp file.
@@ -44,11 +45,11 @@ type consolePanels struct {
 	runID string
 }
 
-// newConsolePanels returns the adapter for one Console session. capture,
+// newConsolePanels returns the adapter for the Console session of actor. capture,
 // when not nil, records the Console's focus and selection and returns the
 // one-shot function that puts them back when the panel closes.
-func (w *Workspace) newConsolePanels(capture func() func()) *consolePanels {
-	return &consolePanels{w: w, capture: capture, prefsPath: settingscatalog.PreferencesPath}
+func (w *Workspace) newConsolePanels(actor string, capture func() func()) *consolePanels {
+	return &consolePanels{w: w, actor: actor, capture: capture, prefsPath: settingscatalog.PreferencesPath}
 }
 
 // consoleAdvancedPreference reads the effective shared Console preference.
@@ -77,7 +78,7 @@ func (cp *consolePanels) setAdvanced(pref settingscatalog.ConsolePreference, rev
 	path, err := cp.prefsPath()
 	if err == nil {
 		pref.Advanced = on
-		_, err = settingscatalog.ApplyConsolePreference(path, pref, "owner", revision)
+		_, err = settingscatalog.ApplyConsolePreference(path, pref, cp.actor, revision)
 	}
 	if err != nil {
 		cp.w.logTUIError("console advanced", err)
@@ -159,9 +160,9 @@ func consolePanelKey(event KeyEvent) string {
 // old key map unchanged. hint belongs in the local hint line only.
 func (cp *consolePanels) Key(ctx context.Context, keys bool, event KeyEvent) (handled bool, hint string) {
 	key := consolePanelKey(event)
-	// Pasted text is never a deliberate key, and t answers the first-start
-	// usage counts question while it is asked.
-	if key == "" || !keys || event.Burst || key == "t" && firstRunAsking(cp.w.boardV2()) {
+	// Pasted text is never a deliberate key, and t answers the usage
+	// counts question while it is on screen.
+	if key == "" || !keys || event.Burst || key == "t" && cp.w.usageAsked(cp.w.boardV2()) {
 		return false, ""
 	}
 	handled, hint = cp.panels.Key(cp.Controls(ctx, keys), key)

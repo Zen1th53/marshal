@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Press every Board button of a MARSHAL TUI, on a terminal of its own.
 
-Where board_walk.py checks that the Board renders and that its focus keys
-work, this walk presses everything the Board, its views, the inspector, the
+Where host_walk.py checks that Marshal starts, answers and stops, this walk
+presses everything the Board, its views, the inspector, the
 inbox and the header offer, by key and by real SGR mouse reports, and every
 slash command once, and records what each one did:
 
@@ -40,7 +40,7 @@ import sys
 import time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-from board_walk import add_driver_args, open_driver  # noqa: E402
+from pty_driver import add_driver_args, open_driver  # noqa: E402
 
 PANIC = re.compile(r"panic:|runtime error|nil pointer|goroutine \d+ \[", re.I)
 NOISE = [

@@ -42,7 +42,7 @@ jobs:
     name: Build, vet & pack
     # Ubuntu 24.04 hosted runners restrict the user namespaces required by bwrap.
     runs-on: ubuntu-22.04
-    timeout-minutes: 15
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -87,15 +87,38 @@ jobs:
           bwrap --version
           command -v socat
 
+      - name: Check formatting
+        run: |
+          unformatted=$(git ls-files -z '*.go' | xargs -0 gofmt -l)
+          if [ -n "$unformatted" ]; then
+            printf '%s\n' "$unformatted"
+            echo "::error::these Go files are not formatted; run gofmt -w on them"
+            exit 1
+          fi
+
+      # Marshal hosts its own processes; nothing in the repository may run tmux.
+      - name: Check that nothing uses tmux
+        run: go run ./tools/no-tmux
+
       # The race jobs test the instrumented build; this proves the ordinary one
       # still compiles, which no test run here would otherwise check. Vetting
       # the governed edition also compiles its test files, so a governed-only
-      # compile error fails pull requests, which run no governed test shards.
+      # compile error fails the pull requests that run no governed test shards.
       - name: Build and vet
         run: |
           go build ./...
           go vet ./...
           go build -tags governed ./...
+          go vet -tags governed ./...
+
+      # A macOS machine is not always there; this at least proves that the
+      # program and its tests compile for one.
+      - name: Vet for macOS
+        env:
+          GOOS: darwin
+          GOARCH: arm64
+        run: |
+          go vet ./...
           go vet -tags governed ./...
 
       # The release gate runs the same scanner; running it here finds a
@@ -138,9 +161,9 @@ jobs:
           key: go-checks-${{ runner.os }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
 
   # tools/tests, split out of "Build, vet & pack" so it runs beside it. The
-  # release-build and board-walk tests take most of the suite's time, so each
-  # runs in a job of its own; tools/ci/tool_tests.py puts every other test file
-  # in "rest" and checks that the groups together hold the whole suite.
+  # release-build test takes most of the suite's time, so it runs in a job of
+  # its own; tools/ci/tool_tests.py puts every other test file in "rest" and
+  # checks that the groups together hold the whole suite.
   tools:
     name: Tool tests — ${{ matrix.group }}
     # Tests are switched off while the product is being stabilised by real
@@ -153,7 +176,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        group: [release-build, board-walk, rest]
+        group: [release-build, rest]
 
     steps:
       - name: Checkout repository
@@ -206,7 +229,7 @@ jobs:
         run: python3 tools/ci/tool_tests.py ${{ matrix.group }}
 
       # The release-build group cross-compiles every release target, the most
-      # Go work of the three, so it saves the cache the others restore.
+      # Go work of the two, so it saves the cache both restore.
       - name: Save Go build and module cache
         if: ${{ !cancelled() && github.event_name == 'push' && github.ref == 'refs/heads/main' && matrix.group == 'release-build' }}
         uses: actions/cache/save@0400d5f644dc74513175e3cd8d07132dd4860809 # v4.2.4
@@ -233,9 +256,10 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # Pull requests test the public build; the governed build is tested
-        # on pushes to main, which halves PR runner time.
-        edition: ${{ github.event_name == 'pull_request' && fromJSON('["default"]') || fromJSON('["default", "governed"]') }}
+        # A pull request to main tests both editions, like the push that follows
+        # it. One to any other branch tests the public build only, which halves
+        # its runner time; that branch gets both by a manual run.
+        edition: ${{ github.event_name == 'pull_request' && github.base_ref != 'main' && fromJSON('["default"]') || fromJSON('["default", "governed"]') }}
         # Keep in step with the shard count passed to test-shard.sh below.
         shard: [0, 1, 2, 3, 4, 5]
 
@@ -293,10 +317,13 @@ jobs:
             ~/go/pkg/mod
           key: go-test-${{ runner.os }}-${{ matrix.edition }}-${{ hashFiles('go.mod', 'go.sum') }}-${{ github.sha }}
 
+  # What only a Mac can show. GitHub often has no macOS machine to give: the job
+  # then ends "cancelled" without having started, and "verify" below says so
+  # instead of calling it a failed or a passed check.
   macos:
     name: macOS installer and terminal checks
     runs-on: macos-latest
-    timeout-minutes: 15
+    timeout-minutes: 30
     env:
       MARSHAL_WEB_OPEN: '0'
     steps:
@@ -321,6 +348,13 @@ jobs:
           go test -p 4 ./internal/testutil/ptyharness
           go test -p 4 -tags governed ./internal/testutil/ptyharness
 
+      # How workers are confined, what doctor reports and how a hand-in is read
+      # differ on a Mac.
+      - name: Test what behaves differently on a Mac
+        run: |
+          go test -p 4 ./internal/doctor ./internal/execution ./internal/marshal/driver ./internal/statepath
+          go test -p 4 -tags governed ./internal/doctor ./internal/execution ./internal/marshal/driver ./internal/permission ./internal/statepath ./internal/workerlaunch
+
   verify:
     # The name branch protection requires. It carries no work of its own: it
     # fails if any job above failed, so the required check still means "the
@@ -330,17 +364,35 @@ jobs:
     timeout-minutes: 5
     needs: [checks, tools, test, macos]
     if: always()
+    permissions:
+      actions: read
 
     steps:
-      # Bracket notation, because a hyphen inside a property path is the
-      # subtraction operator to the expression parser.
+      # A macOS job that no machine took is not a failed check, and not a passed
+      # one either: nothing is known about macOS on this commit. The gate stays
+      # closed, and says why and how to try again.
       - name: Report the gate
         env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN: ${{ github.run_id }}
+          ATTEMPT: ${{ github.run_attempt }}
           MACOS: ${{ needs.macos.result }}
           CHECKS: ${{ needs.checks.result }}
           TOOLS: ${{ needs.tools.result }}
           TESTS: ${{ needs.test.result }}
         run: |
+          if [ "$MACOS" = "cancelled" ]; then
+            # A job that no machine took has no runner name.
+            job=$(gh api "repos/$REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
+              --jq '.jobs[] | select(.name | startswith("macOS")) | "\(.id) \(.runner_name // "")"') || job=""
+            if [ -n "$job" ] && [ -z "${job#* }" ]; then
+              MACOS="NOT RUN (no machine)"
+              note="macOS was NOT checked: no macOS machine took the job in this run. This is no result about macOS, good or bad. Try that job again with: gh run rerun --job ${job%% *} --repo $REPO"
+              echo "::error title=macOS not run::$note"
+              printf '### macOS: not run\n\n%s\n' "$note" >>"$GITHUB_STEP_SUMMARY"
+            fi
+          fi
           echo "macOS:  $MACOS"
           echo "checks: $CHECKS"
           echo "tools:  $TOOLS"

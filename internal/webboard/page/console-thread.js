@@ -37,18 +37,18 @@ function createConsoleThread() {
   }
 
   // A reply is a tree of {text} and {tag, cls, text | children}, read from
-  // the Markdown a reply uses: inline code, bold, lists and tables. Anything
-  // else, fenced blocks included, stays as written.
-  const codeOrBold = /```[^]*?(?:```|$)|(?<!`)`(?!`)([^`\n]+)`(?!`)|\*\*(?=\S)((?:`[^`\n]+`|[^*\n`]|\*(?!\*))+?)(?<=\S)\*\*/g;
+  // the Markdown a reply uses: code, bold, lists and tables. Anything else
+  // stays as written. Code ends at as many backticks as it began with.
+  const codeOrBold = /(?<!`)(`+)(?!`)([^\n]*?[^`\n])\1(?!`)|\*\*(?=\S)((?:`[^`\n]+`|[^*\n`]|\*(?!\*))+?)(?<=\S)\*\*/g;
   function inline(text) {
     const out = [];
     let from = 0;
     const plain = to => { if (to > from) out.push({text: text.slice(from, to)}); };
     for (const m of text.matchAll(codeOrBold)) {
-      if (m[1] === undefined && m[2] === undefined) continue;
       plain(m.index);
-      out.push(m[1] !== undefined ? {tag: "code", cls: "ct-code", text: m[1]} :
-        {tag: "strong", cls: "", children: inline(m[2])});
+      // One space on each side only keeps a backtick apart from the marks.
+      out.push(m[1] ? {tag: "code", cls: "ct-code", text: m[2].replace(/^ (.*\S.*) $/, "$1")} :
+        {tag: "strong", cls: "", children: inline(m[3])});
       from = m.index + m[0].length;
     }
     plain(text.length);
@@ -68,9 +68,12 @@ function createConsoleThread() {
   const item = /^([ \t]*)(?:[-+*]|(\d{1,9})[.)])[ \t]+(\S.*)$/;
   const rule = /^[ \t]*\|?[ \t]*:?-+:?[ \t]*(?:\|[ \t]*:?-+:?[ \t]*)*\|?[ \t]*$/;
 
+  // The opening line of a code block: its indent and its marks.
+  const fence = /^([ \t]*)(`{3,}(?!.*`)|~{3,})/;
+
   function blocks(text) {
     const lines = text.split("\n"), out = [];
-    let prose = [], fenced = false;
+    let prose = [];
     // The line breaks next to a list or a table are its own margins.
     function flush(last) {
       if (out.length) while (prose.length && !prose[0].trim()) prose.shift();
@@ -80,8 +83,22 @@ function createConsoleThread() {
     }
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i];
-      if (/^[ \t]*```/.test(line)) fenced = !fenced;
-      const found = !fenced && item.exec(line);
+      const open = fence.exec(line);
+      if (open) {
+        // Until its closing line, or to the end while the reply still grows.
+        flush();
+        const code = [], [, indent, marks] = open;
+        while (++i < lines.length) {
+          const end = lines[i].trim();
+          if (end.length >= marks.length && end === marks[0].repeat(end.length)) break;
+          let cut = 0;
+          while (cut < indent.length && /[ \t]/.test(lines[i][cut] ?? "")) cut++;
+          code.push(lines[i].slice(cut));
+        }
+        out.push({tag: "pre", cls: "ct-block", text: code.join("\n")});
+        continue;
+      }
+      const found = item.exec(line);
       if (found) {
         flush();
         const list = {tag: found[2] ? "ol" : "ul", cls: "ct-items", children: []};
@@ -90,7 +107,7 @@ function createConsoleThread() {
           if (next !== found) i++;
           const depth = Math.min(3, Math.floor(next[1].replace(/\t/g, "  ").length / 2));
           let body = next[3];
-          while (/^[ \t]+\S/.test(lines[i + 1] ?? "") && !item.test(lines[i + 1])) body += "\n" + lines[++i].trim();
+          while (/^[ \t]+\S/.test(lines[i + 1] ?? "") && !item.test(lines[i + 1]) && !fence.test(lines[i + 1])) body += "\n" + lines[++i].trim();
           list.children.push({tag: "li", cls: depth ? "ct-in" + depth : "",
             children: [{tag: "span", cls: "ct-mark", text: next[2] ? next[2] + "." : "•"},
               {tag: "span", cls: "ct-item", children: inline(body)}]});
@@ -98,7 +115,7 @@ function createConsoleThread() {
         out.push(list);
         continue;
       }
-      if (!fenced && line.includes("|") && (lines[i + 1] ?? "").includes("|") && rule.test(lines[i + 1])) {
+      if (line.includes("|") && (lines[i + 1] ?? "").includes("|") && rule.test(lines[i + 1])) {
         const head = cells(line);
         if (head.length === cells(lines[i + 1]).length) {
           flush();
@@ -114,10 +131,10 @@ function createConsoleThread() {
       prose.push(line);
     }
     flush(true);
-    // CSS cannot see that text stands before or after a list or a table.
+    // CSS cannot see that text stands before or after a block.
     const first = out[0], last = out[out.length - 1];
-    if (/^ct-(items|table)/.test(first?.cls)) first.cls += " ct-first";
-    if (/^ct-(items|table)/.test(last?.cls)) last.cls += " ct-last";
+    if (/^ct-(items|table|block)/.test(first?.cls)) first.cls += " ct-first";
+    if (/^ct-(items|table|block)/.test(last?.cls)) last.cls += " ct-last";
     return out;
   }
 

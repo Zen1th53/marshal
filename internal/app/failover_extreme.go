@@ -118,7 +118,8 @@ func (e *quotaWaitError) StopReason() (string, string) {
 // markKnownEmpty treats a provider the limits reader reports as known-empty
 // (0% left) as cooling: it marks it in providerHealth with its reset time
 // (the limits reader's when known, else defaultCooldown), so the existing
-// cooling, waiting and pausing logic applies to it unchanged.
+// cooling, waiting and pausing logic applies to it unchanged. The hold ends
+// with the limit when a later reading shows room again (endKnownEmpty).
 func (s *MarshalService) markKnownEmpty(provider string, now time.Time) {
 	if s.QuotaLeft == nil {
 		return
@@ -130,7 +131,7 @@ func (s *MarshalService) markKnownEmpty(provider string, now time.Time) {
 	if _, cooling := providerHealth.Cooling(provider, now); cooling {
 		return
 	}
-	markProviderUnavailable(provider, now.Add(defaultCooldown))
+	providerHealth.Mark(provider, providerReadEmpty, now.Add(defaultCooldown))
 }
 
 // formatLocalUntil is a reset time in local time: the clock alone today,
@@ -328,7 +329,11 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	}
 	if !sameProvider && !groupHit {
 		// Mark limited provider unavailable until cooldown
-		providerHealth.markForHome(currentWorker, dispatch.codexHomeID, "provider limit", until)
+		pausedFor := "provider limit"
+		if workerStalled(reason) {
+			pausedFor = "infrastructure failure (" + reason + ")"
+		}
+		providerHealth.markForHome(currentWorker, dispatch.codexHomeID, pausedFor, until)
 	}
 
 	drivers := s.Drivers
@@ -485,6 +490,11 @@ func (s *MarshalService) handleWorkerLimit(ctx context.Context, runID string, di
 	if sameProvider {
 		other := s.dispatchModel(context.WithoutCancel(ctx), run, *t, policy, now).model
 		actMsg = ModelMovedActivity(currentWorker, limitedModel, other, marshal.LimitAsk{Stage: "build"}.Step(t.PlanTaskID))
+		if workerStalled(reason) {
+			actMsg = stalledMovedActivity(currentWorker, other, t.PlanTaskID)
+		}
+	} else if workerStalled(reason) {
+		actMsg = stalledMovedActivity(currentWorker, ProviderDisplayName(nextWorker), t.PlanTaskID)
 	}
 
 	// Audit every failover
@@ -842,7 +852,7 @@ func (r *Runtime) workerOutOfLimitFor(provider, model string, now time.Time) boo
 		used = chosen
 	}
 	used = usedModel(provider, used)
-	r.switchCodexHomeForDispatch(provider, used, now)
+	r.askCodexSwitchForDispatch(provider, used, now)
 	if isProviderUnavailable(provider, now) {
 		room := providerHealthKey(provider) == "agy" && usage.FamilyRoomAfter(r.agyQuota(now), used, providerHealth.MarkedAt(provider), now)
 		if !room && r != nil && used != "" {
