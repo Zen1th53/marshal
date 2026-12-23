@@ -142,6 +142,13 @@ test("several accounts use only masked names and the supplied return and next fl
   assert.match(slot.textContent, /Limit reached · back .*\(in 1h 04m\)/);
   tick(now + 3900000);
   assert.doesNotMatch(slot.textContent, /Resets next|Limit reached|Has room now/);
+  update({limits: [{...first, label: "~/.codex-2", plan: "Team/EU"}, second]}, now);
+  assert.match(slot.textContent, /Team\/EU · Codex 1.*\.codex-2/);
+  assert.doesNotMatch(slot.textContent, /~\//);
+  for (const plan of ["/private/home", "~/private", "~private/x", "in /private", "private/home/x", "https://private"]) {
+    update({limits: [{...first, plan}, second]}, now);
+    assert.doesNotMatch(slot.textContent, /private/, plan);
+  }
   update({limits: [first, {...second, provider: "claude"}]}, now);
   assert.doesNotMatch(slot.textContent, /Resets next|Codex 1|\.codex/);
 });
@@ -194,7 +201,7 @@ test("accounts stay separate, masked and source-specific, no synthetic week", as
   assert.equal(slot.all("section").length, 1);
   assert.match(slot.textContent, /a…@example.invalid.*Dispatch.*0.9% left.*codex app-server.*Week unknown Not started.*Read failed.*Stale · 63% left/);
   assert.doesNotMatch(slot.textContent, /private|sensitive|raw@|88%|out of limit/i);
-  assert.match(slot.textContent, /Last 7 days · history unknown/);
+  assert.doesNotMatch(slot.textContent, /Last 7 days/);
   assert.equal(slot.all("rect").length, 1);
   tick(now + 3000);
   assert.match(slot.textContent, /Harness verification · expired/);
@@ -264,7 +271,7 @@ test("host history uses only observations, preserves gaps, ages out and never co
   update(frame, now + 1000);
   tick(now + 2000);
   assert.equal(slot.all("svg").length, 0);
-  assert.match(slot.textContent, /Temperature unknown.*Load unknown.*Disk 55% used.*2 building/);
+  assert.match(slot.textContent, /Temperature unknown.*Disk 55% used.*2 building/);
   assert.doesNotMatch(slot.textContent, /°C/);
   vitals({...system, cpuPct: 20, tempC: 45}, now + 5000);
   assert.equal(slot.all("svg").length, 2);

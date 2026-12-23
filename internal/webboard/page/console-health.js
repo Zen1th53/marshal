@@ -27,10 +27,13 @@ function svg(tag, attrs) {
 }
 
 // Use display fields only. Account IDs can be filesystem paths, and errors
-// and reasons can contain arbitrary provider output.
+// and reasons can contain arbitrary provider output. A slash alone is no
+// path: "Team/EU" is a name. The Board labels a second account by its folder
+// in the home directory ("~/.codex-2"), which is shown as the folder's name.
 function label(value) {
-  if (value === "agy /usage") return value;
-  return typeof value === "string" && !/[@/\\=?#]|\bbearer\b/i.test(value) ? value : "";
+  if (typeof value !== "string") return "";
+  const text = value.replace(/^~\/(\.[\w…-]+)$/u, "$1");
+  return /[@\\=?#]|\bbearer\b|:\/\/|(?:^|\s)~|(?:^|[\s"'(:])(?:\.{1,2})?\/(?!usage$)|\/.*\/|\/$/i.test(text) ? "" : text;
 }
 
 function stamp(ms) {
@@ -134,7 +137,8 @@ function account(quota, many, now) {
   const email = masked(quota.email);
   const room = quota.room;
   const name = many && (masked(room?.name) || (/^Codex [1-9]\d*$/.test(room?.name) && room.name));
-  const folder = many && /^\.codex(?:-\d+)?$/.test(quota.label) && quota.label;
+  const place = label(quota.label);
+  const folder = many && /^\.codex(?:-\d+)?$/.test(place) && place;
   const rows = (quota.rows || []).map(row => reading(row, quota, now));
   const back = Date.parse(room?.returnsAt);
   // A later exhausted window can still be limiting after an earlier reset.
@@ -247,7 +251,7 @@ function providerCard(provider, previewTeam) {
   summary.setAttribute("aria-label", "Verification " + label(provider));
   details.append(summary, facts);
   const actions = node("div", "ch-actions");
-  el.append(title, body, node("p", "ch-week", "Last 7 days · history unknown"), details, actions);
+  el.append(title, body, details, actions);
   const controls = new Map();
   let active = false;
   let groups;
@@ -374,7 +378,6 @@ function hostPanel(panel) {
     facts.replaceChildren();
     const jobs = join(known(top.workers) && top.workers + " building", known(top.reviewing) && top.reviewing + " reviews");
     for (const [key, text] of [
-      ["Load", "unknown"],
       ["Memory", percent(current.memPct) ? current.memPct + "% used" : "unknown"],
       ["Disk", join(percent(current.diskPct) ? current.diskPct + "% used" : "unknown", current.lowDisk && "Low disk")],
       ["Jobs", jobs || "unknown"]

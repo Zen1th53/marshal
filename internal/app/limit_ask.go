@@ -120,6 +120,11 @@ func buildMovedActivity(from, to, task string) string {
 	return ProviderMovedActivity(from, to, marshal.LimitAsk{Stage: "build"}.Step(task))
 }
 
+// stalledMovedActivity is buildMovedActivity for a worker that hung.
+func stalledMovedActivity(from, to, task string) string {
+	return ProviderDisplayName(from) + " stopped answering: the " + marshal.LimitAsk{Stage: "build"}.Step(task) + " moved to " + RedactApprovalText(to) + "."
+}
+
 // modelMovesTold holds the moves already said; a service lives for one order.
 var modelMovesTold sync.Map
 

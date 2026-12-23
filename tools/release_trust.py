@@ -207,7 +207,11 @@ def main() -> int:
 
     if args.cmd == "generate-manifest":
         manifest = generate_release_manifest(Path(args.dist), args.commit, args.version)
-        Path(args.output).write_text(json.dumps(manifest, indent=2) + "\n")
+        output = Path(args.output)
+        output.write_text(json.dumps(manifest, indent=2) + "\n")
+        # The manifest holds the checksum of checksums.txt, so checksums.txt
+        # cannot hold the manifest's: it gets a checksum file of its own.
+        output.with_name(output.name + ".sha256").write_text(f"{compute_sha256(output)}  {output.name}\n")
         print(f"Release manifest generated at {args.output}")
         return 0
 

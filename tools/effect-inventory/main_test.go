@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"go/ast"
 	"go/parser"
+	"maps"
 	"os"
 	"path/filepath"
 	"strings"
@@ -365,5 +366,44 @@ func consume(){
 	sites, err := discover(root)
 	if err != nil || len(sites) != 1 || sites[0].Effect != "filesystem" {
 		t.Fatalf("sites=%v err=%v", sites, err)
+	}
+}
+
+// A rooted folder that is kept in a field, handed in or returned is written to
+// as visibly as one opened on the spot.
+func TestRootedWritesThroughFieldsAndCallsInventoried(t *testing.T) {
+	root := t.TempDir()
+	fixture(t, root, "internal/store/open.go", `package store
+import "os"
+type Store struct{ folder *os.Root }
+func (s *Store) open() (*os.Root, error) { return s.folder, nil }
+`)
+	fixture(t, root, "internal/store/write.go", `package store
+import (
+	files "os"
+	"strings"
+)
+func (s *Store) field() { s.folder.Rename("a", "b") }
+func (s *Store) returned() { kept, _ := s.open(); kept.Remove("a") }
+func (s *Store) nested() { inner, _ := s.folder.OpenRoot("x"); inner.WriteFile("a", nil, 0o600) }
+func given(folder *files.Root) { folder.Create("a") }
+func each() { func(folder *files.Root) { folder.Remove("a") }(nil) }
+func reads(folder *files.Root) { folder.Open("a"); folder.OpenFile("a", files.O_RDONLY, 0) }
+func other() { strings.NewReplacer("a", "b").Replace("a") }
+type driver interface{ LaunchHeld() }
+func held(d driver) { d.LaunchHeld() }
+`)
+	sites, err := discover(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]string{}
+	for _, s := range sites {
+		found[s.Function] += s.Effect
+	}
+	want := map[string]string{"*Store.field": "filesystem", "*Store.returned": "filesystem", "*Store.nested": "filesystem",
+		"given": "filesystem", "each": "filesystem", "held": "agent-launch"}
+	if !maps.Equal(found, want) {
+		t.Fatalf("found %v, want %v", found, want)
 	}
 }
