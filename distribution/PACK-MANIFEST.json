@@ -23071,8 +23071,8 @@
     },
     {
       "path": "internal/tui/terminal_rows_linux_test.go",
-      "sha256": "789c8c8b5ebdd2a2f263f5af896e4404824d51c352e1de6bc8ca691ff204582d",
-      "bytes": 3533
+      "sha256": "e78c88d5c2d3cc37e82be513f56d633e0254753539c9782b13e78916d4333077",
+      "bytes": 3789
     },
     {
       "path": "internal/tui/terminal_rows_test.go",
