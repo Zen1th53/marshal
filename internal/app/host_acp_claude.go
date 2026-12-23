@@ -22,9 +22,9 @@ const claudeOverACPByDefault = true
 
 // claudeMarshalOverACP is for the Marshal's own conversation that must not change
 // the project, in the default edition. The adapter confirms the mode but not the
-// list of tools, so this stays off until the real Claude Code, started by the
-// adapter, was seen without a shell.
-const claudeMarshalOverACP = false
+// list of tools. TestMarshalOnRealClaudeCannotChangeTheProject shows that the
+// real Claude Code, started by the adapter, has no shell and refuses the writes.
+const claudeMarshalOverACP = true
 
 // claudeManualOverACP is for the Marshal in Manual mode, where Claude Code's own
 // permission modes hold.

@@ -82,7 +82,7 @@ type task struct {
 func readClaudeLine(args []string) (t task, err error) {
 	t.options.Unattended = true
 	// The command line leaves these out when nobody is there to answer.
-	t.options.Without = []string{"EnterPlanMode", "ExitPlanMode", "PushNotification"}
+	t.options.Without = []string{"EnterPlanMode", "ExitPlanMode"}
 	briefs := 0
 	for i := 0; i < len(args); i++ {
 		arg := args[i]

@@ -1,6 +1,7 @@
 package acpworker
 
 import (
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -164,6 +165,7 @@ type codexCall struct {
 	server  bool
 	names   struct{ Server, Tool string }
 	files   []string
+	kinds   map[string]string // what happened to a file
 	printed strings.Builder
 	exit    *int
 	done    bool
@@ -358,6 +360,22 @@ func (c *codexCall) read(u codexUpdate) {
 			c.files = append(c.files, p.Path)
 		}
 	}
+	var diffs []struct {
+		Path string `json:"path"`
+		Meta struct {
+			Kind string `json:"kind"`
+		} `json:"_meta"`
+	}
+	if json.Unmarshal(u.Content, &diffs) == nil {
+		for _, d := range diffs {
+			if d.Path != "" && d.Meta.Kind != "" {
+				if c.kinds == nil {
+					c.kinds = map[string]string{}
+				}
+				c.kinds[d.Path] = d.Meta.Kind
+			}
+		}
+	}
 	for _, piece := range []*codexPiece{u.Meta.Whole, u.Meta.Piece} {
 		if piece != nil && c.printed.Len() < maxPrinted {
 			c.printed.WriteString(piece.Data)
@@ -412,7 +430,7 @@ func (c *codexCall) describe(status string) map[string]any {
 	case c.kind == "edit" || c.kind == "delete" || c.kind == "move":
 		changes := []map[string]any{}
 		for _, file := range c.files {
-			changes = append(changes, map[string]any{"path": file, "kind": "update"})
+			changes = append(changes, map[string]any{"path": file, "kind": cmp.Or(c.kinds[file], "update")})
 		}
 		return map[string]any{"type": "file_change", "changes": changes, "status": status}
 	case c.kind == "fetch" || c.kind == "search":

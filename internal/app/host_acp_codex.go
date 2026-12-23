@@ -32,7 +32,7 @@ const codexOverACPByDefault = true
 // every detail has to be in the launch, see codexKeepsToPlans, and the mode has to
 // be confirmed. TestMarshalOnRealCodexCannotChangeTheProject shows that the real
 // Codex then refuses the writes.
-const codexMarshalOverACP = false
+const codexMarshalOverACP = true
 
 // codexManualOverACP is for the Marshal in Manual mode, which works under the
 // owner's own Codex configuration. A configuration in which nobody is asked, or
