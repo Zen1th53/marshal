@@ -20796,8 +20796,8 @@
     },
     {
       "path": "internal/tui/marshal_auto_goal.go",
-      "sha256": "1f01bffa8ac071339e6fdf3df5970ded2fb7958bd91d3c9117b07c4ed587893d",
-      "bytes": 5196
+      "sha256": "dee55a43022895b8912409544e02a05542f077a1eba1449c7976f5431cf8904c",
+      "bytes": 5267
     },
     {
       "path": "internal/tui/marshal_auto_import_extreme_test.go",
