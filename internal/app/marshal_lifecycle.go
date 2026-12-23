@@ -1509,8 +1509,17 @@ func (s *MarshalService) Review(ctx context.Context, runID, taskID string, charg
 		if !errors.Is(err, errReviewHeadMoved) {
 			return verdict, maskProviderError(err)
 		}
+		if again, ok := ctx.Value(reviewAgainKey{}).(func() (context.Context, error)); ok {
+			if ctx, err = again(); err != nil {
+				return "", err
+			}
+		}
 	}
 }
+
+// reviewAgainKey holds what gives a review that repeats, because another task was
+// merged meanwhile, a time limit of its own.
+type reviewAgainKey struct{}
 
 func (s *MarshalService) reviewAtCurrentHead(ctx context.Context, runID, taskID string, charge marshal.Charge) (marshal.Verdict, error) {
 	run, rev, err := s.load(ctx, runID)

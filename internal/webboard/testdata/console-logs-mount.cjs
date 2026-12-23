@@ -124,6 +124,34 @@ test("unavailable Logs assets leave Chat and Architecture usable", async () => {
   assert.ok(!p.get("console-chat").hidden);
 });
 
+test("Logs that did not load are asked for again and join the navigation from the conversation", async () => {
+  const p = board(), load = p.env.loadLogs, asked = [];
+  let down = true;
+  p.env.loadLogs = async path => {
+    asked.push(path);
+    if (down) throw new Error("unavailable");
+    return load(path.split("?")[0]);
+  };
+  p.show();
+  await settle();
+  p.show();
+  await settle();
+  assert.equal(asked.length, 2, "not with every frame");
+  down = false;
+  p.view("Architecture");
+  vm.runInContext("{ const now = Date.now; Date.now = () => now() + 10000; }", p.env);
+  p.show();
+  await settle();
+  assert.match(asked.at(-1), /-adapter\.js\?again=1$/);
+  assert.ok(!p.map.hidden, "the open view stays");
+  p.view("Chat");
+  p.doc.activeElement?.blur?.();
+  p.doc.activeElement = null;
+  p.show();
+  p.view("Logs");
+  assert.ok(!p.logs.hidden);
+});
+
 test("same-run reconnect retains the paused search, expanded line, focus and reading position", async () => {
   const p = await opened();
   const scroll = p.one("cl-scroll"), tail = p.one("cl-tail");

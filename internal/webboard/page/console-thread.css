@@ -55,6 +55,15 @@
   font: .88em/1.5 var(--ct-mono);
   overflow-wrap: anywhere;
 }
+.console-thread .ct-block {
+  margin: 10px 0;
+  padding: 10px 12px;
+  border-radius: 6px;
+  background: color-mix(in oklab, var(--ct-text) 6%, transparent);
+  font: 13px/1.55 var(--ct-mono);
+  white-space: pre;
+  overflow-x: auto;
+}
 .console-thread .ct-body strong { font-weight: 650; }
 .console-thread .ct-items { margin: 10px 0; padding: 0; list-style: none; }
 .console-thread .ct-items li { display: flex; gap: 9px; }

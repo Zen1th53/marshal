@@ -30,6 +30,12 @@ func ListFilesCommand(ctx context.Context, dir string, excludes ...string) (*exe
 	return command(ctx, dir, true, args...)
 }
 
+// IgnoredCommand ends with 0 when Git's standard ignores leave the path out and
+// with 1 when they do not. The letter case of a name makes no difference.
+func IgnoredCommand(ctx context.Context, dir, path string) (*exec.Cmd, error) {
+	return command(ctx, dir, true, "-c", "core.ignorecase=true", "check-ignore", "-q", "--", "./"+path)
+}
+
 func command(ctx context.Context, dir string, standardExcludes bool, args ...string) (*exec.Cmd, error) {
 	worktree, gitdir, pinned, err := pinnedPaths(dir)
 	if !pinned && err == nil {
