@@ -471,7 +471,7 @@ func (v boardVisual) ascii(lines []string, w int) []string {
 	return lines
 }
 
-var asciiReplacer = strings.NewReplacer("—", "-", "×", "x", "…", ".", "°C", "C", "▲", "^", "·", ".", "→", "->", "›", ">", "▰", "#", "▱", "-", "◎", "*", "↻", "~", "▮", "#", "✓", "v", "○", "o", "⏎", "Enter", "▸", ">")
+var asciiReplacer = strings.NewReplacer("⊘", "x", "—", "-", "×", "x", "…", ".", "°C", "C", "▲", "^", "·", ".", "→", "->", "›", ">", "▰", "#", "▱", "-", "◎", "*", "↻", "~", "▮", "#", "✓", "v", "○", "o", "⏎", "Enter", "▸", ">")
 
 // asciiText is s in the ASCII theme's characters. Some take more cells than
 // the symbol they replace ("⏎" is "Enter"), so text that is wrapped is

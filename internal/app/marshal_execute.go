@@ -300,6 +300,9 @@ func (s *MarshalService) execute(ctx context.Context, runID string, brief Marsha
 	// and tasks route work to it.
 	ctx = withFirstUseMemo(ctx)
 	if run, rev, err := s.load(ctx, runID); err == nil {
+		if err := run.AutoRunLocked(); err != nil {
+			return run, err
+		}
 		if recovery.StalledTask != "" {
 			if recovery != StalledTaskRetry(run) {
 				return run, model.ErrConflict

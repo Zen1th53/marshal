@@ -316,7 +316,12 @@ const marshalOwnApplies = "This applies to the next start of the Marshal chat; a
 // marshalOwnWorkModeFirst refuses a choice made before a new project's work
 // mode: saving it would create the project's settings, which ends the
 // first-start question and leaves the mode on Auto unasked.
-const marshalOwnWorkModeFirst = "choose the work mode first: on the Board press a for Auto or m for Manual, or run /marshal settings work-mode auto|manual. Nothing was saved; set the Marshal's model and effort after that"
+func marshalOwnWorkModeFirst() string {
+	if marshal.AutoLocked() {
+		return "choose the work mode first: on the Board press m for Manual (Auto is locked and comes back soon). Nothing was saved; set the Marshal's model and effort after that"
+	}
+	return "choose the work mode first: on the Board press a for Auto or m for Manual, or run /marshal settings work-mode auto|manual. Nothing was saved; set the Marshal's model and effort after that"
+}
 
 // marshalOwnChange is one change of the Marshal's own model and effort.
 var errMarshalOwnProviderChanged = errors.New("the Marshal provider changed; preview the setting again")
@@ -382,7 +387,7 @@ func (w *Workspace) commitMarshalOwn(ctx context.Context, provider string, c mar
 		return "", record.Revision, fmt.Errorf("%w, so nothing was changed", errMarshalOwnUnread)
 	}
 	if pending {
-		return "", record.Revision, errors.New(marshalOwnWorkModeFirst)
+		return "", record.Revision, errors.New(marshalOwnWorkModeFirst())
 	}
 	if wantsValue && offer == nil {
 		asked, err := askMarshalOffer(ctx, own.provider)
@@ -546,6 +551,9 @@ func (w *Workspace) describeMarshalOwnRows(ctx context.Context, view *settingsca
 			locked = "The settings could not be read; try again"
 		case w.workModeChoicePending(ctx):
 			locked = "Choose the work mode first: Auto or Manual, under Work mode and control"
+			if marshal.AutoLocked() {
+				locked = "Choose the work mode first: Manual, under Work mode and control"
+			}
 		}
 	}
 	for i := range view.Rows {
@@ -607,6 +615,8 @@ func init() {
 // Marshal saves the staged values; Esc drops them. It is guarded by the
 // picker's lock.
 type pickerOwn struct {
+	restartTarget string
+	restart       bool
 	own           marshalOwn
 	model, effort string
 	offer         marshalOffer
@@ -616,7 +626,7 @@ type pickerOwn struct {
 
 func (w *Workspace) newPickerOwn(ctx context.Context) *pickerOwn {
 	own := w.marshalOwn(ctx, w.currentMarshalProvider())
-	return &pickerOwn{own: own, model: own.model, effort: own.effort}
+	return &pickerOwn{restartTarget: w.modelRestartTarget(own.provider), own: own, model: own.model, effort: own.effort}
 }
 
 func (p pickerOwn) changed() bool {
@@ -759,6 +769,9 @@ func (w *Workspace) applyMarshalChoiceOwn(ctx context.Context, choice string, p 
 		// guard, not the reason they are safe.
 		w.setOutput(stays+"Its model and effort were not changed: "+RedactContent(err.Error(), nil), true)
 		return
+	}
+	if staged.restart {
+		answer = w.restartForModel(ctx, staged.own.provider, staged.restartTarget)
 	}
 	w.setOutput(stays+answer, false)
 }

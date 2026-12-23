@@ -835,6 +835,19 @@ func newHostSession(ctx context.Context, s *HostSessions, journal *hostlog.Store
 	if c.driver, err = start.Driver(chattransport.DriverOptions{Generation: conversation.Generation}); err != nil {
 		return nil, err
 	}
+	if d, ok := c.driver.(*hostedDriver); ok && conversation.Generation > 1 && d.Capabilities().NoWithoutWords {
+		decisions := s.Decisions()
+		pending, err := decisions.log.ProviderMessages(ctx, c.id, decisions.owner, SessionDecisionDeny, c.transcript.answeredStart, saidMost)
+		if err != nil {
+			_ = c.driver.Close()
+			return nil, err
+		}
+		for _, answer := range pending {
+			if message := string(answer.Message); message != marshal.RootCommandRefusal {
+				d.keepSaid(chattransport.PermissionAsk{Summary: string(answer.Question)}, chattransport.OwnerWords(message))
+			}
+		}
+	}
 	c.ctx, c.cancel = context.WithCancel(s.ctx)
 	return c, nil
 }

@@ -77,14 +77,12 @@ type Readiness struct {
 // NoProviderBlocker is the blocker while no coding CLI is installed.
 const NoProviderBlocker = "No coding CLI is installed: install claude, codex or agy (OpenCode is worker only), then press r."
 
-// NoPlannerBlocker is the blocker while no engine is the Marshal yet. Marshal
-// takes the only one that is ready; the owner is told that, and how to do it
-// instead.
-const NoPlannerBlocker = "No engine is your Marshal yet. Marshal takes one when it is the only one ready; `/marshal model <name>` chooses one yourself."
+// NoPlannerBlocker is the blocker while no engine is the Marshal yet.
+const NoPlannerBlocker = "No engine is your Marshal yet. Choose an engine in the Console to send your first message."
 
 // ChoosePlannerBlocker is the blocker while the owner chooses between ids.
 func ChoosePlannerBlocker(ids []string) string {
-	return "Choose which engine is your Marshal: `/marshal model " + strings.Join(ids, "|") + "`."
+	return "Choose your engine in the Console (" + strings.Join(ids, ", ") + ")."
 }
 
 // severalReady is every engine known to be ready for the Marshal's work, when

@@ -7,6 +7,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/rivo/uniseg"
+
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -32,6 +34,10 @@ type AttentionItem struct {
 	Call, Tree string
 	Expires    time.Time
 	Files      []AttentionFile
+	// Offer marks a card that holds up no work: it gives its place to one that does.
+	Offer bool
+	// Clickable permits a single click on a visible answer.
+	Clickable bool
 	// Where says how to answer what this card has no key for.
 	Where string
 	// Urgent is a question that ends by itself soon: it comes to the front once.
@@ -111,19 +117,25 @@ type Attention struct {
 	// Aside leaves an open diff out of the card: the caller draws it with Diff.
 	// Render clears it when the card needs the room itself.
 	Aside bool
+	// ReasonRow is the one-based row of the tool refusal editor button
+	// in the last rendered card, or zero when hidden.
+	ReasonRow int
 
 	items                     []AttentionItem
 	index                     int
 	keys, shown, diff         bool
 	file, offset, page, limit int
 	painted                   []attentionOption
+	optionRow                 int // the first answer's row in the painted card, -1 for none
+	plannerRow                int
+	reworkRows                []ReworkRow
 	diffRows                  []threadRow
 	diffWidth                 int
 	diffNamed                 bool
 	choice                    vm.Choice
 	input                     inbox.View
 	feedback                  string
-	sent, raised              map[AttentionID]bool
+	sent, raised, seen        map[AttentionID]bool
 	controller                AttentionController
 	warning                   AttentionWarning
 }
@@ -208,7 +220,31 @@ func (a *Attention) Sync(items []AttentionItem, now time.Time, keys bool, warnin
 		a.cancel()
 	}
 	a.keys = keys
+	a.yield()
 	a.raise()
+	if len(a.items) > 0 {
+		if a.seen == nil {
+			a.seen = map[AttentionID]bool{}
+		}
+		a.seen[a.current().ID()] = true
+	}
+}
+
+// yield puts a card that holds up work in the place of one that does not, as
+// soon as no answer and no diff is open. The owner can page back to the other:
+// a card that was in front once does not push itself forward again.
+func (a *Attention) yield() {
+	for id := range a.seen {
+		if a.find(id) < 0 {
+			delete(a.seen, id)
+		}
+	}
+	if a.Answering() || a.diff || !a.current().Offer {
+		return
+	}
+	if i := slices.IndexFunc(a.items, func(it AttentionItem) bool { return !it.Offer && !a.seen[it.ID()] }); i >= 0 {
+		a.selectItem(i)
+	}
 }
 
 // raise brings a question that ends by itself to the front the first time it
@@ -272,24 +308,86 @@ func (a *Attention) Passive() bool {
 	return len(a.items) == 1 && a.current().Card.Kind == "notice" && a.current().Where == "" && a.feedback == ""
 }
 
-// Count is the number of waiting items of a kind that match accepts.
-func (a *Attention) Count(match func(kind string) bool) (n int) {
-	for _, it := range a.items {
-		if match(it.Card.Kind) {
-			n++
-		}
-	}
-	return n
-}
-
 // Holds reports whether an item of a kind that match accepts waits, shown or not.
 func (a *Attention) Holds(match func(kind string) bool) bool {
 	return slices.ContainsFunc(a.items, func(it AttentionItem) bool { return match(it.Card.Kind) })
 }
 
+// Page changes only the painted card, leaving any text editor in place.
+func (a *Attention) Page(revision string, forward bool) bool {
+	if !a.shown || len(a.items) < 2 || a.current().Card.Revision != revision || a.input.WantsText() {
+		return false
+	}
+	a.seen[a.current().ID()] = true
+	a.selectItem(attentionStep(a.index, len(a.items), forward))
+	return true
+}
+
+// OptionRows reports the complete, visible answer rows of the painted card.
+func (a *Attention) OptionRows(visit func(row, width int, key string)) {
+	if !a.shown || !a.current().Clickable || a.diff || a.optionRow < 0 {
+		return
+	}
+	for i, o := range a.painted {
+		if o.action != 0 {
+			continue // it asks first, so it has a click of its own or none
+		}
+		k, label := o.words("")
+		if !a.keys && !o.numbered() {
+			k = "tab " + k
+		}
+		visit(a.optionRow+i, uniseg.StringWidth(k+" "+label), o.key)
+	}
+}
+
+// Click submits only an answer still offered by the same card.
+func (a *Attention) Click(revision, key string) {
+	if !a.shown || !a.current().Clickable || a.current().Card.Revision != revision || a.choice.ID != "" || a.input.WantsText() {
+		return
+	}
+	for _, o := range a.painted {
+		// An answer with an action of its own goes through the inbox's questions.
+		if o.key == key && o.action == 0 && a.available(o.choice) {
+			a.choice = o.choice
+			a.submit()
+			return
+		}
+	}
+}
+
+// ReviewButtons reports only the visible footer of a review recovery card.
+// Body text (including tool output) can never create a clickable answer.
+func (a *Attention) ReviewButtons(visit func(row, width int, answer AttentionAnswer)) {
+	if !a.shown || a.optionRow < 0 || len(a.painted) == 0 {
+		return
+	}
+	first := a.painted[0].choice
+	if !(first.ID == "manual.turn" && first.Value == "review" || first.ID == "pause.continue" && strings.HasPrefix(first.Value, "pause/")) {
+		return
+	}
+	for i, o := range a.painted {
+		tab := ""
+		if !a.keys {
+			tab = "tab "
+		}
+		key, label := o.words(tab)
+		visit(a.optionRow+i, uniseg.StringWidth(key+" "+label), AttentionAnswer{ID: a.Target(), Choice: o.choice})
+	}
+}
+
 // Offers reports whether the painted card shows key.
 func (a *Attention) Offers(key string) bool {
 	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.key == key })
+}
+
+// FocusReason moves a painted tool refusal into its editor. It never
+// submits an answer, even if the user clicks twice.
+func (a *Attention) FocusReason(revision string) bool {
+	if a.Target().Revision != revision || a.choice.ID != "" || !a.Offers("r") || a.current().request == nil || a.current().request.Kind != model.InboxTool {
+		return false
+	}
+	a.keys = true
+	return a.Handle(AttentionKey{Target: a.Target(), Key: "r"})
 }
 
 // PlannerCard asks which engine is the Marshal's; PlannerChoice is one of them.
@@ -370,15 +468,19 @@ func (a *Attention) options() []attentionOption {
 			}
 			switch {
 			case c.ID == "inbox.return":
-				ret = &attentionOption{key: "n", choice: c, action: 'r'}
+				if it.request.Kind == model.InboxTool {
+					o.key, o.action = "r", 'r'
+				} else {
+					ret = &attentionOption{key: "n", choice: c, action: 'r'}
+				}
 			case c.Value == "allow":
 				o.key, o.action = "y", 'a'
 			case c.Value == "deny":
 				o.key, o.action = "n", 'd'
 			}
 		case "old-workers.remove", "old-workers.keep", "old-workers.list",
-			"worker-limit.move", "worker-limit.wait", "worker-limit.stop",
-			"limit-low.continue", "limit-low.wait", "finished.seen", PlannerChoice:
+			"pause.keep", "worker-limit.retry", "worker-limit.move", "worker-limit.wait", "worker-limit.stop",
+			"limit-low.continue", "limit-low.wait", "finished.seen", PlannerChoice, "manual.turn", "pause.continue":
 			o.key = c.Key
 		case "card.choose":
 			switch {
@@ -393,7 +495,10 @@ func (a *Attention) options() []attentionOption {
 			case len(c.Key) == 1:
 				o.key = c.Key
 			}
-		case "requirements.confirm", "change.apply", "change.release", "delivery.show", "manual.turn", "pause.continue":
+		case "pause.rework":
+			o.key = c.Key
+			o.now = c.Key == "t" || c.Key == "d"
+		case "requirements.confirm", "change.apply", "change.release", "delivery.show":
 			o.key = "y"
 		case "change.keep":
 			o.key = "n"

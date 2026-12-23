@@ -1257,7 +1257,9 @@ func (w *Workspace) stopChatForRestart(mode string) func(context.Context) error 
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
 	cands := w.plannersOnce(ctx)
-	pick := app.PickReadyMarshal(ctx, root, func(provider string) bool { return slices.Contains(readyPlanners(cands()), provider) })
+	pick := app.PickReadyMarshal(ctx, root, func(provider string) bool {
+		return !needsPlannerChoice(cands()) && slices.Contains(readyPlanners(cands()), provider)
+	})
 	if pick.SetupNeeded() {
 		return "", pick.Blocker
 	}
@@ -1899,6 +1901,9 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 		if err != nil {
 			return "", err
 		}
+		if reworkDraft(record.Value) {
+			return "", errors.New(reworkReady)
+		}
 		p, err := service.ApprovedAmendment(ctx, record.Value)
 		if err != nil {
 			return "", err
@@ -1912,6 +1917,9 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 
 	if target == "" && manual && (w.executionClient == nil || w.executionHost != nil) {
 		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
+		if errors.Is(err, plan.ErrPlanNotFound) {
+			return "", plainSentence("There is no approved plan to run yet.", err)
+		}
 		if err != nil {
 			return "", err
 		}
@@ -2159,6 +2167,9 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 		if readErr != nil {
 			return "", readErr
 		}
+		if reworkDraft(run) {
+			return reworkReady, nil
+		}
 		if run.State == marshal.Drafting && (marshalRunHasGovernedTask(run) || w.runReadiness(run).NeedsConfirmation) {
 			m.mu.Lock()
 			approving := m.approving
@@ -2169,7 +2180,7 @@ func (w *Workspace) marshalApproveReviewed(ctx context.Context, reviewed *app.Pl
 			if err := w.queueMarshalRunProposal(marshalProposal{action: "approve"}); err != nil {
 				return "", err
 			}
-			return "Review the plan and what it will change, then approve or deny it in the popup.", nil
+			return "Review the plan and what it will change, then approve or deny it on the card.", nil
 		}
 	}
 	if w.executionClient != nil {
@@ -3587,10 +3598,13 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return "", errors.New("work mode is already set")
 	}
 	next, err := settingscatalog.Apply(record.Value, key, args[1])
+	if errors.Is(err, marshal.ErrAutoLocked) {
+		return marshal.AutoLockedText, nil // an answer, not a failure
+	}
 	if err != nil {
 		return "", err
 	}
-	if key == "work-mode" && record.Value.WorkMode == next.WorkMode {
+	if key == "work-mode" && record.Value.WorkMode == next.WorkMode && !(record.Revision == 0 && marshal.AutoLocked()) {
 		active, err := service.Store.HasActiveGoalOrRun(ctx, service.ProjectID)
 		if err != nil {
 			return "", err
@@ -3629,6 +3643,8 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return fmt.Sprintf("%s set to %s. It applies to the next Manual build.", key, marshal.DisplayWorkerTestCommand(next.WorkerTestCommand)), nil
 	}
 	switch key {
+	case "final-provider":
+		return fmt.Sprintf("Final verifier set to %s. It applies to the next final check, including a retry in this run.", settingscatalog.Effective(next, key)), nil
 	case "review-provider":
 		return fmt.Sprintf("review-provider set to %s. It applies to the next hand-in review.", next.EffectiveReviewProvider()), nil
 	case "fresh-session-retry-limit", "verification-timeout-seconds":
@@ -3917,7 +3933,7 @@ func closedUndeliveredFooter(work marshal.UndeliveredWork) string {
 // (an owner pause or a question to the owner is a pause) and nothing driving
 // it in this process. Manual runs never start by themselves.
 func recoveredRunContinues(run marshal.Run) bool {
-	return run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && runCarriedOut(run.State) && run.Pause == nil
+	return run.Settings.EffectiveWorkMode() != marshal.WorkModeManual && run.AutoRunLocked() == nil && runCarriedOut(run.State) && run.Pause == nil
 }
 
 // continueRecoveredRun takes such a run on again by itself, exactly as the

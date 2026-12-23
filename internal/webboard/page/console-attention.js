@@ -915,7 +915,7 @@ function runOffer(f, words, runId, controller) {
     const offers = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
       c.token && c.op === "manual/build" && c.target.kind === "run" && c.taskId && named.includes(c.taskId) &&
       c.runId === c.target.id && (!runId || c.runId === runId)) : [];
-    return offers.length === 1 ? {cap: offers[0], label: "Build " + offers[0].taskId} : null;
+    return offers.length === 1 ? {cap: offers[0], label: /build was interrupted/i.test(words) ? "Continue" : "Build " + offers[0].taskId} : null;
   }
   const step = /^every task is merged: (run the final check|close the run to deliver it)/.exec(words)?.[1];
   const op = step && (step.startsWith("run") ? "manual/check" : "manual/close");
@@ -975,6 +975,26 @@ function selection(f, kind, review, controller) {
       run: (shown, payload, trigger) => controller.work(cap,
         cap.approvalId ? {...payload, approvalId: cap.approvalId} : payload, trigger, shown)});
   }
+  function offerHandIn(offer, line = offer.line) {
+    const a = f.console.attention;
+    if (!offer.line.startsWith("Not reviewed:")) {
+      lines.push(line);
+      if (offer.cap) {
+        title = "Merge " + offer.task + "?";
+        work(offer.cap, "Merge " + offer.task, false);
+      }
+      return;
+    }
+    title = offer.line;
+    if (!a.runId || !a.attemptId || !a.taskId || !a.resultId) return;
+    for (const [op, label] of [["manual/review", "Review again"], ["manual/merge", "Merge without a review"], ["task/return", "Return"]]) {
+      const matches = caps.filter(c => c.op === op && c.runId === a.runId &&
+        (op === "task/return" ? c.target.kind === "task" && c.target.id === a.taskId :
+          c.target.kind === "run" && c.target.id === a.runId && c.taskId === a.taskId) &&
+        (op === "manual/merge" || c.attemptId === a.attemptId));
+      if (matches.length === 1) work(matches[0], label, op === "task/return");
+    }
+  }
   if (d) {
     title = d.title || title;
     // A command is read on a line of its own.
@@ -990,6 +1010,7 @@ function selection(f, kind, review, controller) {
     const helper = inTitle && d.summary === "your answer goes to the Marshal chat as your own message";
     // The corner names the terminal's own keys, or what the card says anyway.
     lines.push(helper || command === d.summary ? "" : upper(d.summary), upper(d.changedNote), d.selfApproval);
+    if (d.kind === "inbox" && d.choices?.length) lines.push("Use a button on this card. Typing yes or no does not answer it.");
     for (const node of d.nodes || []) lines.push([node.name, node.sub, node.changed && "changed by this goal"].filter(Boolean).join(" · "));
     for (const l of d.lines || []) {
       if (inTitle && l === question) continue;
@@ -1067,7 +1088,8 @@ function selection(f, kind, review, controller) {
       for (const b of [...buttons.filter(b => !last(b)), ...buttons.filter(last)]) {
         if (last(b) && stop) work(stop, "Stop", false);
         if (b.section && controller.go) actions.push({label: b.label, open: () => controller.go(b.section)});
-        const op = {y: "continue", "⏎": "continue", w: "wait", d: "details", n: "accept-na", k: "drop-task", x: "stop"}[b.key];
+        const op = /^[1-4]$/.test(b.key) ? "check-" + b.key :
+          {y: "continue", "⏎": "continue", w: "wait", d: "details", n: "accept-na", k: "drop-task", b: "keep", t: "change", x: "stop"}[b.key];
         const name = "choice:pause/" + op + "/";
         if (!op || !tokens[name]) continue;
         const move = p.kind === "quota" && op === "continue" && /^move to (\S+)$/i.exec(b.label);
@@ -1095,11 +1117,7 @@ function selection(f, kind, review, controller) {
   } else if (kind === "inbox") {
     subject = f.inbox?.open?.[0];
     const offer = mergeOffer(f, f.inbox?.lines?.[0] || f.inbox?.next || "", f.console.attention.runId, controller);
-    lines.push(offer.line);
-    if (offer.cap) {
-      title = "Merge " + offer.task + "?";
-      work(offer.cap, "Merge " + offer.task, false);
-    }
+    offerHandIn(offer);
     const name = "choice:card/open/" + subject;
     if (subject && tokens[name] && controller.openInbox) {
       actions.push({name, label: "Inspect request", run: shown => controller.openInbox(subject, shown)});
@@ -1111,11 +1129,7 @@ function selection(f, kind, review, controller) {
     const offer = mergeOffer(f, words, f.console.attention.runId, controller);
     const step = runOffer(f, words, f.console.attention.runId, controller);
     // The card says what waits. The button is there, so nothing is typed.
-    lines.push(upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
-    if (offer.cap) {
-      title = "Merge " + offer.task + "?";
-      work(offer.cap, "Merge " + offer.task, false);
-    }
+    offerHandIn(offer, upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
     if (step) {
       title = step.label + "?";
       work(step.cap, step.label, false);
@@ -1148,7 +1162,7 @@ function selection(f, kind, review, controller) {
   }
   const task = details && review.task && details.tasks?.find(t => t.task === review.task);
   if (task) {
-    if (kind === "owner" || kind === "inbox") title = task.title || task.task;
+    if ((kind === "owner" || kind === "inbox") && !title.startsWith("Not reviewed:")) title = task.title || task.task;
     const verdict = {accept: "The review accepted it.", return: "The review sent it back.", escalate: "The review leaves it to you."}[task.verdict] || task.verdict;
     const named = [task.title === title ? "" : task.title].filter(Boolean);
     const told = lines.some(line => line?.split(/\s/).includes(task.task));
@@ -1159,7 +1173,7 @@ function selection(f, kind, review, controller) {
       if (!details.run || c.runId !== details.run || c.target.kind !== "task" || c.target.id !== task.task ||
           !review.attemptId || c.attemptId !== review.attemptId) continue;
       if (c.op === "task/accept") work(c, "Accept task", false, "y");
-      if (c.op === "task/return") work(c, "Return", true, "n");
+      if (c.op === "task/return" && !actions.some(a => a.cap === c)) work(c, "Return", true, "n");
     }
   }
   // Room and countdowns move while the question about a used-up Codex account

@@ -131,6 +131,9 @@ func (w *Workspace) consoleFocusKey(ctx context.Context, event KeyEvent) bool {
 		return true
 	}
 	c := w.homeConsoleStatus()
+	if event.Type == KeyTab && c != nil && c.focus != nil && w.openingAnimating() && !w.answerWaitsForOwner() {
+		w.endOpening()
+	}
 	if c == nil || c.focus == nil || !w.consoleInputFree() {
 		return false
 	}

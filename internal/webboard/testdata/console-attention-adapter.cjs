@@ -502,6 +502,36 @@ const cases = {
     assert.equal(b.posts[0].cardRevision, "final-binding");
     assert.equal(b.posts[0].confirmed, undefined);
 
+    const keep = pauseFrame("final_check", [{key: "b", label: "Keep branch and close run"}], "pause/keep/");
+    b = board();
+    s = shell(b, keep);
+    b.context.reply = () => b.response(200, {status: "done", text: "Closed without delivery."});
+    s.button("Keep branch and close run").click();
+    await flush();
+    assert.equal(b.posts[0].choice, "pause/keep");
+    assert.equal(b.posts[0].cardRevision, keep.act.card);
+
+    for (const [label, choice] of [["Approve amended plan and resume", "continue"], ["Tell the Marshal what to change", "change"], ["Full reason", "details"]]) {
+      b = board();
+      s = shell(b, pauseFrame("rework", [{key: "y", label: "Approve amended plan and resume"},
+        {key: "t", label: "Tell the Marshal what to change"}, {key: "k", label: "Drop task"},
+        {key: "d", label: "Full reason"}, {key: "x", label: "Stop"}],
+        "pause/continue/", "pause/change/", "pause/drop-task/", "pause/details/", "pause/stop/"));
+      b.context.reply = () => b.response(200, {status: "done", text: "Missing examples."});
+      s.button("Drop task");
+      s.button("Stop");
+      s.button(label).click();
+      await flush();
+      assert.deepEqual(b.posts.map(p => [p.choice, p.cardRevision]), [["pause/" + choice, "card-1"]]);
+      assert.equal(b.context.composed || 0, choice === "change" ? 1 : 0);
+    }
+    b = board();
+    s = shell(b, pauseFrame("final_check", [{key: "1", label: "Check with Claude"}], "pause/check-1/"));
+    b.context.reply = () => b.response(200, {status: "done"});
+    s.button("Check with Claude").click();
+    await flush();
+    assert.equal(b.posts[0].choice, "pause/check-1");
+
     // A refused final check has two ways out: its own choice and the run's Stop,
     // which is previewed and carries the revision that was shown.
     const stopRun = {op: "run/stop", target: {kind: "run", id: "session"}, revision: 4, runId: "session", attemptId: "board-work-control", token: "stop-token"};

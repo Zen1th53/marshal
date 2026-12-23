@@ -195,6 +195,9 @@ func (s *MarshalService) saveManualReviewReturn(ctx context.Context, runID strin
 			}
 		}
 	}
+	if note := storedSameReviewModelNote(review); note != "" {
+		data[acceptedReviewNotesKey] = []string{note}
+	}
 	event, err := s.decisionEvent(runID, taskID, events.EventTypeMarshalReviewAdvisedChanges, data)
 	if err != nil {
 		return err

@@ -431,7 +431,7 @@ func (s *Server) serveCommand(w http.ResponseWriter, q *http.Request, req actReq
 		key = c.Target.ID
 		raw, _ := json.Marshal(c.Payload)
 		value = string(raw)
-	case "team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose":
+	case "team/provider.choose", "team/provider.check", "team/provider.verify", "team/provider.route-around", "team/provider.signin.start", "team/session.import.request", "team/architecture.open", "team/architecture.sync", "team/telemetry.choose", "team/crash-reports.choose":
 		if !validTeamPayload(c) {
 			s.refuseAction(w, q, 400, "Invalid team payload.")
 			return
@@ -728,6 +728,8 @@ func admissionRefusal(op string, err error) string {
 		return "Too many changes from the Web Board are still waiting. Nothing was changed; try again when they finish."
 	case errors.Is(err, store.ErrWebNudgeRepeated):
 		return "This worker was nudged a moment ago. Wait 30 seconds before nudging it again."
+	case errors.Is(err, marshal.ErrAutoLocked):
+		return marshal.AutoLockedText
 	case errors.Is(err, marshal.ErrWorkModeLocked):
 		return "The work mode cannot change while a goal or run is open. Nothing was changed."
 	case errors.Is(err, model.ErrConflict) && op == "settings/set":

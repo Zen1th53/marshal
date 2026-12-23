@@ -22,7 +22,7 @@ type ListPanel struct {
 	Rows     []ListRow
 	KeyList  bool // Text is a key and Hint its words; no row is selected
 	Selected int
-	Scroll   int      // the first row of a KeyList
+	Scroll   int      // first visible row while scrolling or hovering
 	Foot     []string // keys and words in turn: "enter", " run  "
 	Note     string   // said in place of Foot
 	Empty    string   // when there is no row
@@ -75,7 +75,7 @@ func (p ListPanel) Render(v StatusView, cols, height int) ([]string, ListPlace) 
 	room := max(1, h-extra)
 	place.Most = max(0, len(p.Rows)-room)
 	first := min(p.Scroll, place.Most)
-	if !p.KeyList {
+	if !p.KeyList && (p.Selected < first || p.Selected >= first+room) {
 		first = min(place.Most, max(0, p.Selected-room+1))
 	}
 	place.First, place.Shown = first, min(room, len(p.Rows)-first)

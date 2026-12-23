@@ -268,7 +268,9 @@ func (s *Store) GetMarshalSettings(ctx context.Context, projectID string) (Marsh
 	}
 	out, err := marshalRead[marshal.Settings](ctx, s, "marshal_settings", []string{"project_id"}, []any{projectID})
 	if errors.Is(err, model.ErrNotFound) {
-		return MarshalRecord[marshal.Settings]{Value: marshal.DefaultSettings()}, nil
+		out = MarshalRecord[marshal.Settings]{Value: marshal.DefaultSettings()}
+		out.Value.WorkMode = marshal.ProjectWorkMode(out.Value.WorkMode)
+		return out, nil
 	}
 	if err != nil {
 		return out, err
@@ -276,6 +278,7 @@ func (s *Store) GetMarshalSettings(ctx context.Context, projectID string) (Marsh
 	if err := out.Value.ReviewPolicy.Validate(); err != nil {
 		return out, err
 	}
+	out.Value.WorkMode = marshal.ProjectWorkMode(out.Value.WorkMode)
 	return out, nil
 }
 

@@ -49,7 +49,7 @@ func (c *consoleStatus) workModeQuestion(v boardVisual, b vm.Board, home console
 	if c.focus == nil || !b.Top.ChooseWorkMode || c.attention.arm.armed {
 		return nil
 	}
-	prompt := workModeKeys
+	prompt := workModeKeys()
 	if !c.keys || thread && v.chatKeys {
 		prompt = "Tab, then " + prompt
 	}

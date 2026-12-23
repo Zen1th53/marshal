@@ -209,9 +209,10 @@ export function mountConsoleAttention(slot, board) {
 
   // The paused card's buttons, each bound to the card on screen.
   async function pause(button, shown) {
-    const stop = shown.paused?.kind === "safety" && button.key === "x";
-    const op = stop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait",
-      d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[button.key];
+    const stop = ["safety", "rework"].includes(shown.paused?.kind) && button.key === "x";
+    const op = stop ? "pause/stop" : /^[1-4]$/.test(button.key) ? "pause/check-" + button.key :
+      {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na",
+        k: "pause/drop-task", b: "pause/keep", t: "pause/change"}[button.key];
     if (!shown.paused || !op) return {status: "refused", text: "That button is not on the card now."};
     const extra = {cardRevision: shown.act.card};
     if (op === "pause/continue" && shown.paused.kind === "final_check") extra.cardRevision = shown.paused.binding;
@@ -219,6 +220,7 @@ export function mountConsoleAttention(slot, board) {
     const result = await request(shown, op, "", extra);
     // These pauses go on with the owner's words, so the message box is next.
     const {kind, amendedPlanReady} = shown.paused;
+    if (op === "pause/change" && result.status === "done") board.compose?.();
     if (op !== "pause/continue" || !["done", "started"].includes(result.status) || amendedPlanReady ||
         (kind !== "new_plan" && kind !== "plan_check_fix") || !board.compose?.()) return result;
     return {...result, text: kind === "plan_check_fix" ? "Describe the check correction in the message box and send it." :

@@ -39,6 +39,7 @@ function page(hash) {
         const body = JSON.parse(options.body);
         posts.push(body);
         if (body.preview) return response({status: "preview", confirmation: {nonce: "confirm"}});
+        if (body.op === "team/provider.check") return response({requestId: body.requestId, status: "applied"});
         throw new Error("lost response");
       }
       assert.equal(path, "/api/act/receipts/" + posts[1].requestId);
@@ -90,7 +91,7 @@ function page(hash) {
   // Paint the real header and Console, omitting unrelated Board sections.
   vm.runInContext(read("app.js").replace(/\}\)\(\);\s*$/, `
     render = renderTop;
-    Object.assign(globalThis, {onFrame, disconnected, loseSession});
+    Object.assign(globalThis, {onFrame, disconnected, loseSession, sending(value) { pending = value; }});
   })();`), env);
   eventsDoc.dispatchEvent(new Event("DOMContentLoaded"));
   const history = get("console-thread"), dock = get("console-composer");
@@ -193,4 +194,31 @@ test("direct entry uses Board preview and receipt recovery, then retires on sess
   for (const name of ["thread", "composer"]) {
     assert.equal(html.split('href="/console-' + name + '.css"').length, 2);
   }
+});
+
+test("the engine check becomes clickable after a refusal and keeps the draft", async () => {
+  const p = page("#console");
+  p.show();
+  await p.load();
+  const input = p.input();
+  input.value = "first message";
+  input.events.input();
+  p.env.sending(true);
+  p.frame.settingsActions.capabilities.push({op: "team/provider.check", target: {kind: "team", id: "claude"},
+    token: "check", revision: 0, attemptId: "refusal", values: ["Check Claude now"]});
+  p.show();
+  p.env.sending(false);
+  p.show();
+  const check = p.get("console-planner").querySelector("button");
+  assert.equal(check.textContent, "Check Claude now");
+  assert.equal(check.disabled, false);
+  check.focus();
+  check.events.click();
+  await settle();
+  assert.equal(p.posts.length, 2);
+  assert.equal(p.posts[1].op, "team/provider.check");
+  assert.deepEqual(p.posts[1].payload, {provider: "claude"});
+  assert.equal(p.posts[1].confirmation.nonce, "confirm");
+  assert.equal(input.value, "first message");
+  assert.ok(p.env.doc.activeElement === input);
 });

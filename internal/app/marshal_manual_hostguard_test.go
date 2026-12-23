@@ -44,7 +44,7 @@ func TestManualHostGuardOnlyWarns(t *testing.T) {
 		manual := mode == marshal.WorkModeManual
 		fill(lowered)
 		adm, _, _ := s.recoveryAdmission(t.Context(), run, next, nil, time.Now())
-		undo, err := s.reserveRecoveryStart(t.Context(), run, next, "")
+		undo, err := s.reserveRecoveryStart(t.Context(), "run", run, next, "")
 		if err == nil {
 			undo()
 		}

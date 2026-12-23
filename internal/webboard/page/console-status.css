@@ -29,6 +29,10 @@
 @media (prefers-reduced-motion:no-preference) { #console-shell .cs-item[data-id="mode"]:not([data-compact="true"]):has(.cs-active)::after { transition:transform var(--motion-panel) var(--motion-arrive); } }
 #console-shell .cs-item[data-id="mode"] .cs-swap { display:none; color:var(--accent); padding:0 6px 0 0; }
 #console-shell [data-compact="true"] .cs-other { display:none; }
+#console-shell .cs-locked { opacity:.8; }
+#console-shell .cs-locked .cs-lock { width:12px; height:12px; margin-right:5px; vertical-align:-1px; }
+#console-shell .cs-locked b { font-weight:inherit; }
+#console-shell .cs-locked small { margin-left:6px; font-size:11px; }
 #console-shell .cs-item[data-compact="true"] .cs-swap { display:inline; }
 
 #console-shell .cs-chip {

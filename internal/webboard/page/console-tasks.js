@@ -205,7 +205,7 @@ function controls(row, frame, t, runId, press) {
     else if (setting && !wait.again) for (const p of wait.providers || []) {
       button(line, "switch-" + p, "Let " + engineName(p) + " review", b => press(setting, {value: p}, b), lead(""));
     }
-    if (merge) button(line, "own", "Merge on your own checks", b => press(merge, {}, b), lead(""));
+    if (merge) button(line, "own", "Merge without a review", b => press(merge, {}, b), lead(""));
   }
   for (const c of shown) {
     if (c.op === "task/reassign" || c.op === "task/model.set") {

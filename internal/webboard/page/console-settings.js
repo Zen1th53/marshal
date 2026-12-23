@@ -79,8 +79,11 @@ function settingsRows(frame, host) {
       reason = row.lockedReason?.trim() || facts.reason?.trim() ||
         (hasValue(value) ? "No reason provided." : "No value reported.");
     }
-    return {row, cap, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, claude, current, reason, label: meta?.label || row.key,
-      help: facts.reason || row.help || meta?.help, project: actions.projectId};
+    const restart = row.key === "marshal-choice" && actions.capabilities?.find(c =>
+      c.op === "settings/set" && c.target.kind === "setting" && c.target.id === "marshal-choice-restart" && c.token);
+    return {row, cap, restart, pin, pinned, outside, models: modelsFor(frame, row.key), lock, facts, values, claude, current, reason, label: meta?.label || row.key,
+      help: (row.key === "marshal-choice" || row.key === "global-cap" || /^(claude|codex|agy|opencode)-limit$/.test(row.key)) && meta?.help || facts.reason || row.help || meta?.help,
+      project: actions.projectId};
   });
 }
 
@@ -279,9 +282,9 @@ export function mountConsoleSettings(root, host) {
 
   const itemOf = key => items.find(x => x.row.key === key);
 
-  function say(key, text, tone, undo) {
+  function say(key, text, tone, undo, value) {
     live.textContent = visible(text);
-    const note = {text, tone, undo};
+    const note = {text, tone, undo, value};
     notes.set(key, note);
     if (undo) setTimeout(() => { if (notes.get(key) === note) { notes.delete(key); paint(key); } }, 9000)?.unref?.();
     paint(key);
@@ -289,8 +292,8 @@ export function mountConsoleSettings(root, host) {
 
   // Changes go one after another. A second press on the same setting waits
   // its turn and is the one that counts.
-  function send(key, value, shown, pin) {
-    if (disposed || !itemOf(key) || (!pin && itemOf(key).lock)) return;
+  function send(key, value, shown, pin, restart) {
+    if (disposed || !itemOf(key) || (!pin && itemOf(key).lock) || (restart && !itemOf(key).restart)) return;
     if (!pin && wanted.get(key)?.value === value) return;
     const request = {value, shown}, from = before(itemOf(key).row);
     if (!pin) wanted.set(key, request);
@@ -298,14 +301,14 @@ export function mountConsoleSettings(root, host) {
     say(key, "Checking change…", "wait");
     running = running.then(async () => {
       const item = itemOf(key);
-      if (disposed || !item || (!pin && wanted.get(key) !== request)) return;
+      if (disposed || !item || (!pin && wanted.get(key) !== request) || (restart && !item.restart)) return;
       let note;
       try {
-        const receipt = await host.submit(pin ? item.pin : item.cap, value, item.project);
+        const receipt = await host.submit(pin ? item.pin : restart ? item.restart : item.cap, value, item.project);
         const applied = receipt?.status === "applied";
         if (applied && drafts.get(key)?.value === value) drafts.delete(key);
         note = [receipt?.result || receipt?.text || (applied ? "Saved." : "Check the receipt before trying again."),
-          applied ? "ok" : "bad", applied && !pin && from !== value ? from : undefined];
+          applied ? "ok" : "bad", applied && !pin && !restart && from !== value ? from : undefined, applied && !pin && !restart ? value : undefined];
       } catch (error) {
         note = [error?.message || "Could not check the change.", "bad"];
       }
@@ -528,7 +531,7 @@ export function mountConsoleSettings(root, host) {
     setText(c.lead, [standing(row), lead(item, offer)].filter(Boolean).join(" "));
     c.lead.hidden = !c.lead.textContent;
 
-    const note = notes.get(key), noteKey = JSON.stringify([note, item.outside, item.cap?.warning]);
+    const note = notes.get(key), noteKey = JSON.stringify([note, !!item.restart, item.outside, item.cap?.warning]);
     if (noteKey !== c.noteKey) {
       c.noteKey = noteKey;
       c.note.replaceChildren();
@@ -536,6 +539,7 @@ export function mountConsoleSettings(root, host) {
         const line = add(c.note, "p", null, "cs-said cs-" + (note.tone || "plain"));
         add(line, "span", note.text);
         if (note.undo !== undefined) button(line, "Undo", key + ":undo", () => { notes.delete(key); send(key, note.undo); }, "cs-quiet");
+        if (note.value !== undefined && item.restart) button(line, "Restart the chat now", key + ":restart", () => send(key, note.value, undefined, false, true), "cs-quiet");
         if (note.tone !== "wait") arrive(line);
       }
       if (item.outside && !item.lock) add(c.note, "p", item.outside.replace(/^c/, "C").replace(/;.*$/, "") + ". Press the value to keep it.", "cs-said cs-warn");
@@ -543,8 +547,8 @@ export function mountConsoleSettings(root, host) {
       if (item.cap?.warning) add(c.note, "p", item.cap.warning, "cs-said");
     }
 
-    const {cap, pin, ...rest_} = item;
-    const drawn = open ? JSON.stringify([rest_, cap?.revision, !!pin, drafts.get(key)?.revision]) : "";
+    const {cap, pin, restart, ...rest_} = item;
+    const drawn = open ? JSON.stringify([rest_, cap?.revision, !!pin, !!restart, drafts.get(key)?.revision]) : "";
     if (drawn !== c.drawn) {
       const inside = c.details.contains(doc.activeElement) && doc.activeElement, focus = inside?.dataset?.focus, caret = inside?.selectionStart;
       c.drawn = drawn;
@@ -557,6 +561,7 @@ export function mountConsoleSettings(root, host) {
           add(c.details, "p", item.models.models.length ? "Another model of this engine:" : "Marshal has no list of this engine’s models here. One can be written, with a thinking level:");
           writer(c.details, item);
         }
+        if (item.restart) button(c.details, "Restart the chat with this now", key + ":restart-now", () => send(key, String(row.value), undefined, false, true), "cs-quiet");
         if (item.help && item.help !== c.lead.textContent) add(c.details, "p", item.help);
         const table = add(c.details, "dl", null, "cs-facts");
         const fact = (name, value) => { if (hasValue(value)) { add(table, "dt", name); add(table, "dd", value); } };
@@ -693,9 +698,9 @@ export function mountConsoleSettings(root, host) {
       }
       // Passive frames can rotate the command token during typing. Refresh
       // authority without replacing the input, caret or keyboard position.
-      const now = JSON.stringify(updated.map(({cap, pin, ...others}) => [others, cap?.revision, cap?.warning, pin?.revision]));
+      const now = JSON.stringify(updated.map(({cap, pin, restart, ...others}) => [others, restart?.attemptId, cap?.revision, cap?.warning, pin?.revision]));
       if (now === signature) {
-        updated.forEach((entry, i) => { items[i].cap = entry.cap; items[i].pin = entry.pin; });
+        updated.forEach((entry, i) => { items[i].cap = entry.cap; items[i].restart = entry.restart; items[i].pin = entry.pin; });
         return;
       }
       signature = now;
