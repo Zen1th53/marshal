@@ -36,43 +36,11 @@ type programState struct {
 	kind  string // for blocked: permission or question
 }
 
-// ownerAttention is what waits for the owner in this frame, nil for nothing.
-// Right after a step a frame can still name the owner while its own words say
-// that nothing waits; the Web Board leaves that out too.
-func ownerAttention(b vm.Board, c vm.Console) *vm.Attention {
-	a := c.Attention
-	if a == nil {
-		return nil
-	}
-	words := ""
-	switch a.Kind {
-	case vm.AttentionChat:
-		words = firstNonEmpty(b.NowLine.ChatPrompt, b.NowLine.FromYou)
-	case vm.AttentionOwner:
-		words = b.NowLine.FromYou
-	case vm.AttentionInbox:
-		words = b.Inbox.Next
-		if len(b.Inbox.Lines) > 0 {
-			words = b.Inbox.Lines[0]
-		}
-	default:
-		return a
-	}
-	if words == "" && a.Kind != vm.AttentionInbox && b.Waiting != nil {
-		words = b.Waiting.Label
-	}
-	words = strings.TrimSuffix(strings.TrimSpace(words), ".")
-	if strings.EqualFold(words, "nothing") || words == "" && b.OwnerTurn == nil {
-		return nil
-	}
-	return a
-}
-
 // programStateOf has the words of the browser tab, and also says how the last
 // run ended while nothing else goes on.
 func programStateOf(b vm.Board) programState {
 	c := vm.ProjectConsole(b)
-	if a := ownerAttention(b, c); a != nil {
+	if a := vm.OwnerAttention(b, c); a != nil {
 		s := programState{title: "Needs you", needs: true, state: "blocked", kind: "question"}
 		if n, exact := a.Waiting(); exact {
 			s.title = fmt.Sprintf("%d %s you", n, pickWord(n, "needs", "need"))
@@ -99,7 +67,7 @@ func programStateOf(b vm.Board) programState {
 // questions that stand beside a finished run.
 func newDecisions(b vm.Board) (n int, exact bool) {
 	c := vm.ProjectConsole(b)
-	a := ownerAttention(b, c)
+	a := vm.OwnerAttention(b, c)
 	if a == nil || c.Run == vm.RunDoneChecked || c.Run == vm.RunDoneUnchecked {
 		return 0, true
 	}

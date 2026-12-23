@@ -14,6 +14,7 @@ import (
 	"testing/fstest"
 
 	"github.com/Zen1th53/marshal/internal/autolayer/detect"
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // noticeMachine is a synthetic machine: its files, the programs on its PATH,
@@ -207,5 +208,27 @@ func TestDesktopNoticeStartsTheProgram(t *testing.T) {
 func TestRealNotifierHasNoRunner(t *testing.T) {
 	if NewDesktopNotifier().host.Run != nil {
 		t.Fatal("looking for the tool could start a program")
+	}
+}
+
+// Every open window sees the same event; one of them says it, and another takes
+// over when that one is gone.
+func TestOneWindowShowsTheNotices(t *testing.T) {
+	root := t.TempDir()
+	if err := os.MkdirAll(statepath.Path(root), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	first, second := NewDesktopNotifier(), NewDesktopNotifier()
+	if !first.HasTurn(root) || second.HasTurn(root) || !first.HasTurn(root) {
+		t.Fatal("not exactly the first window has the turn")
+	}
+	if !second.HasTurn(t.TempDir()) {
+		t.Fatal("a window that cannot tell stays silent")
+	}
+	if err := first.turn.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if !second.HasTurn(root) {
+		t.Fatal("nobody took over from the closed window")
 	}
 }

@@ -55,3 +55,37 @@ func TestWorkerAndOwnerNeverShareATask(t *testing.T) {
 		t.Fatalf("the conversation has ended: %v", err)
 	}
 }
+
+// Neither dropping a task nor the clean-up after a delivery takes the folder away
+// under the owner's own conversation.
+func TestOwnersFolderIsNotRemovedUnderHim(t *testing.T) {
+	hostTestHome(t)
+	h := serveTestHost(t, diffTestRepo(t))
+	service := h.runtime.Marshal()
+	folder := t.TempDir()
+	driver := newHostChatDriver(chattransport.Capabilities{Resume: true})
+	if _, err := h.Sessions().Open(t.Context(), HostSessionStart{ID: "own", Provider: "claude", Driver: driver.factory(), Again: true,
+		Work: taskFolder{RunID: "run", TaskID: "one", Folders: []string{folder}}}); err != nil {
+		t.Fatal(err)
+	}
+	run := marshal.Run{State: marshal.Merging, Tasks: []marshal.Task{{PlanTaskID: "one", State: marshal.HandedIn}, {PlanTaskID: "two", State: marshal.Queued}}}
+	run.Settings.WorkMode = marshal.WorkModeManual
+	var refused *DispatchAdmissionError
+	if _, err := service.dropOwnerTask(t.Context(), "run", run, 1, "one", "owner", false); !errors.As(err, &refused) || refused.Admission.Code != AdmissionOwnerConversation {
+		t.Fatalf("drop = %v", err)
+	}
+	if run.Tasks[0].State != marshal.HandedIn {
+		t.Fatalf("the refused drop changed the task to %s", run.Tasks[0].State)
+	}
+	if _, err := service.closeUnbuiltManualRun(t.Context(), "run", run, 1, "owner"); !errors.As(err, &refused) {
+		t.Fatalf("closing the unbuilt run = %v", err)
+	}
+	if _, err := h.Sessions().claimFolder(folder); !errors.Is(err, model.ErrConflict) {
+		t.Fatalf("clean-up = %v", err)
+	}
+	release, err := h.Sessions().claimFolder(t.TempDir())
+	if err != nil {
+		t.Fatalf("another folder was held: %v", err)
+	}
+	release()
+}

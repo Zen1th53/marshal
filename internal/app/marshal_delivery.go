@@ -278,6 +278,11 @@ func (s *MarshalService) cleanupDeliveredRun(ctx context.Context, runID string, 
 		if !inState || !owned(branch, head) || !kept(head) {
 			continue
 		}
+		release, err := s.hostSessions().claimFolder(path)
+		if err != nil {
+			continue // the owner still works in it
+		}
+		defer release()
 		if strings.HasPrefix(branch, runBranches) && !strings.HasPrefix(filepath.Base(path), "TASK-"+runID+"-") {
 			continue
 		}

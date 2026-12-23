@@ -245,9 +245,7 @@ func TestNextHostFindsWhatACrashLeft(t *testing.T) {
 	}
 	_ = cmd.Wait()
 	wantRunning(t, tree.sessionTool)
-	// The host is gone in this story: nothing may update its last list.
-	release()
-	book.wait(t, func(records []ChildRecord) bool { return len(records) == 0 })
+	// The host is gone in this story, so nobody has released the child yet.
 
 	reused := slices.Clone(records)
 	reused[0].Supervisor.Start += "1"
@@ -264,6 +262,39 @@ func TestNextHostFindsWhatACrashLeft(t *testing.T) {
 		t.Fatalf("stopped %d, left %+v", stopped, left)
 	}
 	waitGoneRefs(t, tree.all()...)
+	release()
+	book.wait(t, func(records []ChildRecord) bool { return len(records) == 0 })
+}
+
+// When only the supervisor is killed, the host stops what it left behind.
+func TestKilledSupervisorLeavesNoTools(t *testing.T) {
+	var book recordedChildren
+	children, err := FollowChildren(book.save)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer children.Close()
+	dir := t.TempDir()
+	cmd := roleCommand("worker", dir)
+	release, err := WrapOwned(cmd)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := Start(cmd); err != nil {
+		t.Fatal(err)
+	}
+	roleRecord(dir, "supervisor", cmd.Process.Pid)
+	tree := readTree(t, dir)
+	book.wait(t, func(records []ChildRecord) bool {
+		return len(records) == 1 && slices.Contains(records[0].Below, tree.sessionTool)
+	})
+	if err := cmd.Process.Kill(); err != nil {
+		t.Fatal(err)
+	}
+	_ = cmd.Wait()
+	release()
+	waitGoneRefs(t, tree.sessionTool)
+	book.wait(t, func(records []ChildRecord) bool { return len(records) == 0 })
 }
 
 func TestChildrenAreSavedAgainAfterAFailure(t *testing.T) {

@@ -19,6 +19,9 @@ import (
 // screen, in KEYS. A structured chat is painted as the Console's transcript.
 func waitingConsole(t *testing.T, structured bool) (*Workspace, *fakeChatTransport) {
 	t.Helper()
+	// The chat saves into this test's folder until the workspace has closed:
+	// made before the workspace, the folder is deleted after it.
+	t.TempDir()
 	w, runtime := realControlWorkspace(t, "SESSION-waiting")
 	w.v2m.mu.Lock()
 	w.v2m.running = true // no engine check: its result is one more waiting line
@@ -262,6 +265,10 @@ func TestConsoleCardKindsAnswerKeys(t *testing.T) {
 					}
 				}
 				waitingPress(w, tc.keys)
+				// Some answers finish in the background and post back.
+				pumpUntil(t, w, "the answer of "+tc.keys, func() bool {
+					return strings.Contains(last(w), "The Board changed") || tc.done(w, tr)
+				})
 				if strings.Contains(last(w), "The Board changed") || !tc.done(w, tr) {
 					t.Fatalf("%q did not answer the card: output %q sent %q\n%s", tc.keys, last(w), tr.sentTurns(), waitingFrame(w, 120, 40))
 				}

@@ -490,6 +490,13 @@ func (cp *CommandPalette) filter() {
 	}
 }
 
+// paletteAlso are other words for what an entry does: the answers of the card
+// it opens. A card has no entry of its own for them.
+var paletteAlso = map[string][]string{
+	"home.decide":         {"deliver", "delivery", "accept", "approve", "answer"},
+	"architecture.browse": {"accept", "approve", "review"},
+}
+
 // paletteMatch is how well an entry matches the query, raw as typed and
 // lowered: 3 for a key the entry is bound to, 2 for a title word the
 // query starts, 1 for the query anywhere in the entry, 0 for no match.
@@ -511,6 +518,13 @@ func paletteMatch(a PaletteAction, raw, query string) int {
 	for _, s := range []string{a.Title, a.CoreLabel} {
 		for _, f := range strings.FieldsFunc(strings.ToLower(s), isSep) {
 			if strings.HasPrefix(f, query) {
+				return 2
+			}
+		}
+	}
+	if len(query) >= 3 {
+		for _, word := range paletteAlso[a.ID] {
+			if strings.HasPrefix(word, query) {
 				return 2
 			}
 		}
