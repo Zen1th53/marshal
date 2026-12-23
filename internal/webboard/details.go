@@ -58,13 +58,17 @@ type TaskEvidence struct {
 	Verdict       string   `json:"verdict,omitempty"`
 	Reviewer      string   `json:"reviewer,omitempty"`
 	Reasons       []string `json:"reasons,omitempty"`
-	Checks        []string `json:"checks,omitempty"`
-	Scope         []string `json:"scope,omitempty"`
-	Changed       []string `json:"changed,omitempty"`
-	Limits        []string `json:"limits,omitempty"`
-	ClaimsRefusal string   `json:"claimsRefusal,omitempty"`
-	Base          string   `json:"base,omitempty"`
-	Result        string   `json:"result,omitempty"`
+	// Returned is why the task was last sent back. Earlier is the newest review
+	// of a hand-in before this one, while this one has none.
+	Returned      string         `json:"returned,omitempty"`
+	Earlier       *EarlierReview `json:"earlier,omitempty"`
+	Checks        []string       `json:"checks,omitempty"`
+	Scope         []string       `json:"scope,omitempty"`
+	Changed       []string       `json:"changed,omitempty"`
+	Limits        []string       `json:"limits,omitempty"`
+	ClaimsRefusal string         `json:"claimsRefusal,omitempty"`
+	Base          string         `json:"base,omitempty"`
+	Result        string         `json:"result,omitempty"`
 	// What the task took and changed. Nil is unknown and never zero; the time
 	// of the process is not the model's.
 	DurationMs   *int64 `json:"durationMs,omitempty"`
@@ -75,6 +79,14 @@ type TaskEvidence struct {
 	Removed      *int   `json:"removed,omitempty"`
 	DiffSubject  string `json:"-"`
 	DiffID       string `json:"diffId,omitempty"`
+}
+
+// EarlierReview is the review of an attempt whose hand-in was replaced.
+type EarlierReview struct {
+	Attempt  int      `json:"attempt"`
+	Verdict  string   `json:"verdict"`
+	Reviewer string   `json:"reviewer,omitempty"`
+	Reasons  []string `json:"reasons,omitempty"`
 }
 
 // RunDetails is what the source knows of the run now. Scope names the run
@@ -335,6 +347,10 @@ func (s *Server) serveDetails(w http.ResponseWriter, q *http.Request) {
 		t.Reasons, t.Checks, t.Scope = plainAll(t.Reasons), plainAll(t.Checks), plainAll(t.Scope)
 		t.Changed, t.Limits = plainAll(t.Changed), plainAll(t.Limits)
 		t.ClaimsRefusal = plain(t.ClaimsRefusal, DetailChars)
+		t.Returned = plain(t.Returned, DetailChars)
+		if e := t.Earlier; e != nil {
+			t.Earlier = &EarlierReview{Attempt: e.Attempt, Verdict: plain(e.Verdict, 80), Reviewer: plain(e.Reviewer, 120), Reasons: plainAll(e.Reasons)}
+		}
 		t.Base, t.Result = plain(t.Base, 80), plain(t.Result, 80)
 		t.DurationMs, t.OutputTokens, t.ModelMs = exact(t.DurationMs, 1), exact(t.OutputTokens, 1), exact(t.ModelMs, 1)
 		t.Files, t.Added, t.Removed = exact(t.Files, 0), exact(t.Added, 0), exact(t.Removed, 0)

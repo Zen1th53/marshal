@@ -1241,6 +1241,8 @@
     }
     function showHint(event) {
       if (event.pointerType === "touch") return;
+      // A tap focuses a button too. The hint is for a keyboard's focus.
+      if (event.type === "focusin" && !event.target.matches?.(":focus-visible")) return;
       var button = event.target.closest?.("button");
       if (!button || button === target || button.disabled) return;
       hide();
@@ -1482,6 +1484,7 @@
     var advanced = consoleArchitecture && !architectureOffline && consoleDisplay(f)?.preference?.advanced;
     function openSetting(key) {
       if (advanced && key) {
+        rememberConsoleView("settings");
         showConsoleView("settings");
         renderConsole(frame);
         var button = Array.from($("console-settings").querySelectorAll("button")).find(b => b.dataset.focus === "row-" + key);
@@ -1695,13 +1698,8 @@
       }
       function switchView(current) {
         if (instance !== consoleArchitecture || architectureOffline) return;
-        var returnFocus = (taskView && $("console-tasks").contains(document.activeElement)) ||
-          (healthView && $("console-health").contains(document.activeElement)) ||
-          (settingsOpen && $("console-settings").contains(document.activeElement));
-        showConsoleView(current);
-        renderConsole(frame);
-        renderReview(frame);
-        if (returnFocus) nav.querySelector('[aria-current="page"]')?.focus();
+        rememberConsoleView(current);
+        goConsoleView(current);
       }
       consoleArchitecture = instance;
       moveReview(instance.reviewHost, null);
@@ -1716,7 +1714,34 @@
     }
     if (architectureOpen && commandPreview && commandPreview.body.op === "architecture/note.add" &&
         ((f.review && f.review.readOnly) || !commandCapability(commandPreview.body))) closeCommandPreview();
-    updateConsoleViews(f, architectureOpen ? "architecture" : logsOpen ? "logs" : settingsOpen ? "settings" : taskView || healthView || "chat");
+    updateConsoleViews(f, consoleViewNow());
+  }
+
+  function consoleViewNow() {
+    return architectureOpen ? "architecture" : logsOpen ? "logs" : settingsOpen ? "settings" : taskView || healthView || "chat";
+  }
+  function goConsoleView(current) {
+    var returnFocus = (taskView && $("console-tasks").contains(document.activeElement)) ||
+      (healthView && $("console-health").contains(document.activeElement)) ||
+      (settingsOpen && $("console-settings").contains(document.activeElement));
+    showConsoleView(current);
+    renderConsole(frame);
+    renderReview(frame);
+    if (returnFocus) $("console-views").querySelector('[aria-current="page"]')?.focus();
+  }
+  // A view the owner opens is a step in the browser's history, so that Back
+  // returns to the view before it. The address stays the Console's.
+  function rememberConsoleView(current) {
+    if (current === consoleViewNow()) return;
+    try { history.pushState({consoleView: current}, ""); } catch (e) { /* Back then leaves the Console. */ }
+  }
+  var consoleViewBack;
+  function returnConsoleView() {
+    var current = consoleViewBack;
+    consoleViewBack = undefined;
+    if (current === undefined || route.name !== "console" || readRoute().name !== "console" || !frame ||
+        current === consoleViewNow() || !consoleArchitecture || architectureOffline) return;
+    goConsoleView(current);
   }
 
   function updateConsoleViews(f, current) {
@@ -6212,6 +6237,13 @@
       placeCommandPreview(preview);
     }
   }
+  // A press must never end without a word: the page can let a preview go while
+  // it is still being prepared.
+  function previewLost(preview) {
+    if (commandPreview || preview.notify || preview.route.name !== route.name || preview.route.task !== route.task ||
+        $("feedback")?.textContent) return;
+    feedback("bad", "This action changed. Look it over and preview it again.");
+  }
   function previewSetting(body, trigger, clearDraft, notify) {
     var unresolved = sessionStorage.getItem(settingSubmitted);
     if (unresolved && unresolved !== body.requestId) {
@@ -6230,7 +6262,7 @@
       if (receipt) { closeCommandPreview(); return showSettingReceipt(body, receipt); }
       var beforePreview = frame;
       return refresh().then(function () {
-        if (commandPreview !== preview) return;
+        if (commandPreview !== preview) return previewLost(preview);
         if (notify && frame === beforePreview) {
           closeCommandPreview(true);
           notify("refused");
@@ -6238,7 +6270,7 @@
           return;
         }
         return settingPost(Object.assign({}, body, {preview: true, confirmation: undefined})).then(function (r) {
-          if (commandPreview !== preview) return;
+          if (commandPreview !== preview) return previewLost(preview);
           body.confirmation = r.confirmation;
           var panel = preview.panel = el("div", "command-confirm");
           panel.appendChild(el("p", "", commandQuestion(body)));
@@ -7071,7 +7103,13 @@
       disposeConsoleArchitecture();
       disposeConsoleConversation();
     });
-    window.addEventListener("hashchange", function () { applyRoute(true); });
+    // Back and Forward name the view first; another page of the Board is drawn
+    // by the change of the address that follows.
+    window.addEventListener("popstate", function (event) {
+      consoleViewBack = event.state?.consoleView || "chat";
+      returnConsoleView();
+    });
+    window.addEventListener("hashchange", function () { applyRoute(true); returnConsoleView(); });
     document.querySelector(".skip").addEventListener("click", function (e) {
       e.preventDefault();
       $("main").focus();

@@ -222,9 +222,14 @@ export function mountConsoleAuto(root, controller = {}) {
     // describes the old decision. The card already shows the next request.
     const replaced = attention === "inbox" && plan.stages?.some(s => s.state === "done" &&
       ((s.name === "reqs" && d?.kind === "requirements") || (s.name === "arch" && d?.kind === "architecture")));
+    // While Marshal plans no worker runs, so what it does itself is the news, such as
+    // a refused plan. Its time is left out: this line is read out when it changes.
+    const planning = run === "planning" && !f.tasks?.length;
+    const marshal = (n.marshal || "").replace(/ · (?:\d+[dhms] ?)+(?= · |$)/, "");
+    const doing = marshal && marshal[0].toUpperCase() + marshal.slice(1);
     const line = replaced ? "" : decision && d.kind === "architecture" ? "Waiting for you to approve the architecture." :
       (settled || answering ? n.work : paused ? p.cause : attention ? n.fromYou : idle ? "" : f.waiting?.label) ||
-      n.work || n.marshal || "";
+      (planning ? doing || n.work : n.work || doing);
     if (now.textContent !== line) now.textContent = line;
     log.replaceChildren(...events.map(text => element("li", "", text)));
     log.hidden = !events.length;

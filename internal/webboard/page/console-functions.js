@@ -55,7 +55,7 @@ function createConsoleFunctions(composer) {
   trigger.append(node("kbd", "Ctrl K"));
 
   let mode, marshal, controller, choice, modes, opener, panel, catalog;
-  let commands = [], installed = [], busy = false, composing = false;
+  let stop, commands = [], installed = [], busy = false, composing = false;
   const labels = {manual: "Manual", auto: "Auto"};
 
   // Match only the Board's advertised task operations. Never derive permission
@@ -93,7 +93,7 @@ function createConsoleFunctions(composer) {
       hints.set(short, (hints.get(short) || 0) + 1);
       rows.push({cap, task, target, verb, option, line, short});
     }
-    // Keep ambiguous targets qualified. Selection always stages the full line.
+    // Keep ambiguous targets qualified, in the list and in the message box.
     for (const row of rows) row.hint = hints.get(row.short) === 1 ? row.short : row.line;
     return rows;
   }
@@ -134,11 +134,11 @@ function createConsoleFunctions(composer) {
     composer.focus();
     // Use the composer's own send path, including its draft generation and
     // pending guard. Never overwrite a draft or click a streaming Stop button.
-    if (input.value && input.value !== row.line) {
+    if (input.value && input.value !== row.hint) {
       feedback.textContent = "Finish or clear your draft before choosing a task.";
       return;
     }
-    input.value = row.line + (row.verb === "return" ? " " : "");
+    input.value = row.hint + (row.verb === "return" ? " " : "");
     input.dispatchEvent(new Event("input", {bubbles: true}));
     if (row.verb === "return") feedback.textContent = "Add a note explaining what to change.";
     else if (submit.getAttribute("aria-label") === "Send") submit.click();
@@ -204,6 +204,9 @@ function createConsoleFunctions(composer) {
           dismiss();
           if (!submit.disabled && submit.getAttribute("aria-label") === "Stop reply") submit.click();
         });
+      }
+      if (stop) {
+        item("Stop running work", "/marshal stop", () => change(() => controller.work(stop, {})));
       }
       if (!modeButton.hidden) item("Work mode", modeButton.textContent, () => open("mode"));
       const tools = catalog.tools?.() || [];
@@ -329,6 +332,9 @@ function createConsoleFunctions(composer) {
     const setting = key => caps.find(c => c.op === "settings/set" &&
       c.target.kind === "setting" && c.target.id === key);
     commands = mode === "manual" && actions.work ? taskCommands(caps) : [];
+    // Auto has its own Stop button. In Manual it is offered while a worker works.
+    stop = mode === "manual" && actions.work && frame.tasks?.some(t => t.state === "building" || t.state === "review") &&
+      caps.find(c => c.op === "run/stop" && c.target.kind === "run" && c.token);
     modes = actions.setting && setting("work-mode");
     // top.run is a display title, including the last completed run. The
     // writer withdraws work-mode while a goal or run is active.
