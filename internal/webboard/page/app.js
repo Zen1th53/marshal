@@ -340,6 +340,11 @@
     var panel = $("ar-review");
     if (parent.moveBefore) parent.moveBefore(panel, before);
     else parent.insertBefore(panel, before);
+    // The frame may keep running through the move: tell it where it is now.
+    arvConsole = parent !== $("s-architecture");
+    arvTheme($("ar-review-frame"));
+    arvRenderAccept();
+    arvTellMirror(arvAccept);
   }
 
   // The optional views by their place in architectureModules. One that did not
@@ -3655,7 +3660,9 @@
     var status = $("ar-review-accept-status");
     if (!button || !status) return;
     var unblock = $("ar-review-unblock");
-    button.hidden = !arvAccept || arvAccept.accepted;
+    // In the Console the review's own row holds Accept and what stops it.
+    button.hidden = !arvAccept || arvAccept.accepted || arvConsole;
+    status.hidden = arvConsole && !!arvAccept;
     button.disabled = !arvAccept || arvAccept.blocked || arvAcceptPending;
     button.textContent = arvAccept ? "Accept revision " + arvAccept.revision : "";
     status.textContent = !arvAccept ? "" : arvAccept.accepted ? "Architecture accepted." :
@@ -3686,6 +3693,21 @@
     };
   }
 
+  // Set by moveReview: the review stands in the Console's Architecture view.
+  var arvConsole = false;
+
+  // The frame hides its own Accept only while the Board shows one it can press.
+  function arvTellMirror(shown) {
+    var review = $("ar-review-frame"), mirror = $("ar-review-accept");
+    if (!review || !review.contentWindow || !shown) return;
+    review.contentWindow.postMessage({
+      type: "marshal-board-review-accept-visible",
+      version: shown.version, digest: shown.digest,
+      visible: !!mirror && !mirror.hidden && !mirror.disabled,
+      mirror: !arvConsole
+    }, review.reviewOrigin);
+  }
+
   function validReviewAddress(url) {
     var match = typeof url === "string" && reviewAddress.exec(url);
     return match && match[0] === url && Number(match[1]) >= 1 && Number(match[1]) <= 65535;
@@ -3702,8 +3724,8 @@
   }
 
   function arvTheme(frameEl) {
-    if (!frameEl) return;
-    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme }, frameEl.reviewOrigin);
+    if (!frameEl || !frameEl.contentWindow) return;
+    frameEl.contentWindow.postMessage({ type: "marshal-board-theme", theme: document.documentElement.dataset.theme, look: arvConsole ? "console" : "board" }, frameEl.reviewOrigin);
   }
 
   // Full screen: the review frame is never moved or reloaded; a class widens its
@@ -3733,7 +3755,7 @@
       if (now && viewport.requestFullscreen && !document.fullscreenElement) viewport.requestFullscreen().catch(function () { /* The fixed layout already fills the window. */ });
       if (!now && document.fullscreenElement && document.exitFullscreen) document.exitFullscreen().catch(function () { /* Already out. */ });
       if (now && active === launcher) exit.focus({ preventScroll: true });
-      else if (!now && active === exit) launcher.focus({ preventScroll: true });
+      else if (!now && active === exit) (launcher.getClientRects().length ? launcher : frameEl || launcher).focus({ preventScroll: true });
       else if (now && frameEl && frameEl.contentWindow) frameEl.contentWindow.focus();
     }
     if (route.name === "console") applyFull();
@@ -3771,12 +3793,7 @@
       arvAccept = data.available ? data : null;
       arvAcceptPending = data.pending === true;
       arvRenderAccept();
-      var mirror = $("ar-review-accept");
-      review.contentWindow.postMessage({
-        type: "marshal-board-review-accept-visible",
-        version: data.version, digest: data.digest,
-        visible: !!mirror && !mirror.hidden && !mirror.disabled
-      }, review.reviewOrigin);
+      arvTellMirror(data);
       return;
     }
     if (data.type === "marshal-board-review-fullscreen") {
@@ -3872,6 +3889,7 @@
     show("ar-review", !!url);
     awHelpSync();
     setText("ar-review-note", note || "");
+    $("ar-review-note").className = note === "Review, comment and accept here." ? "muted plain" : "muted";
     // Keep the Accept control and its status in view above the diagram.
     var panel = $("ar-review");
     if (url && panel.scrollIntoView) panel.scrollIntoView({ block: "start" });
