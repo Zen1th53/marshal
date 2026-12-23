@@ -140,7 +140,7 @@ func (w *Workspace) followArch(ctx context.Context) {
 	var changes boardChanges
 	read := true
 	for {
-		if read || w.boardVisible() && (changes.changed(ctx, w.store) || w.archView.Load() || w.workRunning()) {
+		if read || w.boardVisible() && (changes.changed(ctx, w.store) || w.archView.Load() || w.workRunning() || w.reviewRecoveryDue()) {
 			w.refreshArch(ctx)
 		}
 		t := time.NewTimer(archRefreshEvery.get())
