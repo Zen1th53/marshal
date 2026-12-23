@@ -27,6 +27,16 @@ const ManualStopped = "stopped by owner"
 
 const finishedWorkerNote = " · its worker had finished: "
 
+// ManualFailed and ManualTimedOut are the outcomes of an attempt that ended by
+// itself without a result.
+const (
+	ManualFailed   = "failed"
+	ManualTimedOut = "timed out"
+)
+
+// ManualStarting is the phase of a build whose worker has not started.
+const ManualStarting = "starting worker"
+
 const keptCheckoutNote = "interrupted work kept at "
 
 // KeepCheckout adds the checkout kept for the owner to the attempt's phase.

@@ -351,10 +351,17 @@ func (k *known) adopt(options []option) {
 			if o.values != nil {
 				list = []string{}
 			}
+			var names map[string]string
 			for _, v := range o.values {
 				list = append(list, v.Value)
+				if name := chattransport.OneLine(v.Name, maxName); name != "" && !strings.EqualFold(name, v.Value) {
+					if names == nil {
+						names = map[string]string{}
+					}
+					names[v.Value] = name
+				}
 			}
-			k.facts.Level = chattransport.LevelFacts{Current: o.current, List: list}
+			k.facts.Level = chattransport.LevelFacts{Current: o.current, List: list, Names: names}
 		case chattransport.OptionMode:
 			var list []chattransport.ModeOption
 			if o.values != nil {

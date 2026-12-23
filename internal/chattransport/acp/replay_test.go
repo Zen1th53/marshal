@@ -155,7 +155,7 @@ func TestRecordedAgySession(t *testing.T) {
 			t.Fatalf("%s: %+v", id, f)
 		}
 		if f.CLIVersion != "1.5.10" || f.Model.Current != "gemini-4-neon" || len(f.Model.List) != 2 || f.Model.ChosenBy != chattransport.ChosenUnknown ||
-			f.Level.Current != "high" || len(f.Level.List) != 4 || f.Mode.Current != "default" || len(f.Mode.List) != 4 {
+			f.Level.Current != "high" || len(f.Level.List) != 4 || len(f.Level.Names) != 1 || f.Level.Names["xhigh"] != "Extra" || f.Mode.Current != "default" || len(f.Mode.List) != 4 {
 			t.Fatalf("%s: %+v", id, f)
 		}
 		if f.Plan != "PLACEHOLDER" || f.Account != "" || f.SignIn != chattransport.SignInUnknown || f.Steps != nil || f.Servers != nil || f.Helpers != nil {

@@ -230,7 +230,7 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 		out.Model.ChosenBy = control.ChosenBy(facts.Model.ChosenBy)
 	}
 	out.Level = shownChoices(facts.Level.Current, chosen[chattransport.OptionLevel], facts.Level.List, func(level string) control.Choice {
-		return control.Choice{ID: control.Ref(level), Name: level}
+		return control.Choice{ID: control.Ref(level), Name: cmp.Or(facts.Level.Names[level], level)}
 	})
 	out.Mode = shownChoices(facts.Mode.Current, chosen[chattransport.OptionMode], facts.Mode.List, func(m chattransport.ModeOption) control.Choice {
 		return control.Choice{ID: control.Ref(m.ID), Name: m.Name, Meaning: control.Text(m.Meaning), Forbidden: m.Forbidden}

@@ -85,6 +85,11 @@ func TestDoctorSaysWhatMarshalWouldChoose(t *testing.T) {
 	if report.Verdict != healthyVerdict {
 		t.Errorf("the settings row changed the verdict: %s", report.Verdict)
 	}
+	if text := report.FormattedText(); !strings.Contains(text, "display-theme") || !strings.Contains(text, "written down: 1; run with --verbose") ||
+		strings.Contains(text, "Marshal would choose") {
+		t.Error(text)
+	}
+	report.Verbose = true
 	if text := report.FormattedText(); !strings.Contains(text, "Marshal would choose synthetic-large") {
 		t.Error(text)
 	}
