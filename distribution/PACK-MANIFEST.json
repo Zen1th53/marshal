@@ -21366,8 +21366,8 @@
     },
     {
       "path": "internal/tui/marshal_own_model.go",
-      "sha256": "f207329216a9845d43c6d60110da692918db6765e6fa8f75ee0b083321a32358",
-      "bytes": 29920
+      "sha256": "36053d4e8090d9302c75e0ca14f1290351345b42c47bc9a3ea3177f510b2674d",
+      "bytes": 29984
     },
     {
       "path": "internal/tui/marshal_own_model_rework_test.go",
