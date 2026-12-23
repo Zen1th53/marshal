@@ -125,8 +125,9 @@ export function mountConsoleView(slot, board) {
   function paint() {
     if (gone) return;
     const c = counts;
-    const waits = c ? (c.awaiting_confirmation || 0) + (c.candidates || 0) : 0;
-    head.say(!c ? "" : c.total === 0 ? "" : [plural(c.confirmed || 0, "thing") + " you confirmed", waits ? waits + (waits === 1 ? " waits" : " wait") + " for your word" : "nothing waits for you"].join(" · "));
+    const waits = c?.awaiting_confirmation || 0, proposed = c?.candidates || 0;
+    const open = [waits && waits + (waits === 1 ? " waits" : " wait") + " for your word", proposed && proposed + " proposed"].filter(Boolean);
+    head.say(!c ? "" : c.total === 0 ? "" : [plural(c.confirmed || 0, "thing") + " you confirmed", open.length ? open.join(", ") : "nothing waits for you"].join(" · "));
     const bare = c && c.healthy !== false && c.total === 0 && !entries.length;
     head.tools.hidden = !c || bare || !!phase;
     if (!head.tools.hidden) {
