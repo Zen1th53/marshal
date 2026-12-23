@@ -294,7 +294,7 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   g.show(full(), other(full()));
   arrived(); await settle(20);
   assert.equal(g.posts.filter(b => b.action === "send").length, 0);
-  assert.match(g.text(), /shows another conversation now\. The message was not sent\./);
+  assert.match(g.text(), /Another conversation is open now\. The message was not sent\./);
   assert.equal(chips().length, 1, "the picture is still there");
   // Nothing is known: never a zero, never "not offered".
   const u = setup(() => { throw new Error("offline"); });

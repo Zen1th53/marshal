@@ -27,7 +27,7 @@ class El {
 }
 
 function sessions(answers) {
-  const create = new Function(read("page/console-sessions.js").replace("export function", "function") + "\nreturn createConsoleSessions;")();
+  const create = new Function(read("page/console-sessions.js").replace("export function", "function").replace(/^import .*$/m, "const engineName = id => ({claude: 'Claude', codex: 'Codex'})[id] || id || '';") + "\nreturn createConsoleSessions;")();
   const asked = [], parent = new El("main"), make = (tag, cls, text) => new El(tag, cls, text);
   const button = (label, click) => Object.assign(new El("button", "", label), {click});
   const view = create(parent, make, button, body => { asked.push(body); return answers(body); });
@@ -44,7 +44,7 @@ test("only the conversation on screen offers to go back, and an own one opens in
   assert.deepEqual(p.names(), ["Go back…", "Pin", "Rename", "Open", "Unpin", "Rename", "Pin", "Rename"]);
   assert.match(p.dialog.textContent, /GardenCodexCurrent/);
   assert.match(p.dialog.textContent, /Pinned · Shed/);
-  assert.match(p.dialog.textContent, /Without a titleClaudeOpen it in the terminal with \/sessions\./);
+  assert.match(p.dialog.textContent, /Without a titleClaudeMarshal’s own\. It opens in Marshal’s window on the computer\./);
   assert.equal(p.status(), "Older conversations are not shown.");
 });
 

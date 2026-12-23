@@ -20,7 +20,7 @@ const rows = () => viewport.firstChild.firstChild.children;
 const show = frame => update(frame.thread || {available: false});
 
 show(none);
-assert.equal(notice.textContent, "Conversation unavailable.");
+assert.equal(notice.textContent, "This conversation cannot be shown now. Open it again under Conversations.");
 assert.equal(rows().length, 0);
 
 show(empty);

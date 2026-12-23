@@ -12,7 +12,7 @@ import (
 // form where the person writes what happened, pastes a log, previews exactly
 // what would be sent and presses Submit. /report, the palette's "Report a
 // problem" and r on a pause or error card open it; r opens it for that
-// card's failure (#settings/report/<ref>). Without a Web Board, /report
+// card's failure (#console/report/<ref>). Without a Web Board, /report
 // keeps the terminal-only report (commands_report.go) and `marshal report
 // --send` sends from a terminal.
 
@@ -59,9 +59,9 @@ func safeReportRef(ref string) string {
 // reportFormFragment is the Web Board route of the form.
 func reportFormFragment(ref string) string {
 	if ref = safeReportRef(ref); ref == "" {
-		return "#settings/report"
+		return "#console/report"
 	}
-	return "#settings/report/" + url.PathEscape(ref)
+	return "#console/report/" + url.PathEscape(ref)
 }
 
 // openReportForm opens the form in the browser, or gives its link where no

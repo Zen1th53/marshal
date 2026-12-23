@@ -112,7 +112,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
         if (!check || !owns(body)) break;
         receipt = await board.settingReceipt(body).catch(() => null);
       }
-      return {message: "Check the previous action on the Board."};
+      return {message: "Not sent: your last action has no answer yet. Send it again in a moment."};
     }
 
     async function say(draft) {
@@ -132,7 +132,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
       }
       if (view === session && !session.cap && session.say) return say(draft);
       if (view !== session || !session.cap || sessionStorage.getItem(board.settingSubmitted)) {
-        return {message: "Check the previous action on the Board."};
+        return {message: "Not sent: your last action has no answer yet. Send it again in a moment."};
       }
       const body = board.newWorkRequest(session.cap, {text: draft.trim()});
       const current = () => view === session && session.cap && body.projectId === project &&
@@ -200,11 +200,11 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
   }
 
   function closedReason(frame) {
-    if (!frame) return "Not connected to the Board.";
-    if (!frame.act) return "This Board is read-only.";
+    if (!frame) return "Not connected to Marshal. The page tries again by itself.";
+    if (!frame.act) return "This page can only be read.";
     if (!frame.console?.mode) return frame.top?.autoLocked ? "Choose Manual first." : "Choose Auto or Manual first.";
     if (frame.conversation || frame.thread?.available || frame.marshal?.inUse || frame.marshal?.chatBound) return "Sending is unavailable for this conversation.";
-    return "No Marshal chat is open here. Write your first message in the terminal.";
+    return "The conversation is closed. Open Chat in Marshal’s window on the computer, then write here.";
   }
 
   function update(frame) {
@@ -233,7 +233,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
       // Nothing is wrong with a conversation that the first message begins.
       const begins = !frame.thread && !frame.conversation;
       if (frame.console?.mode && !thread.available && !thread.note && !frame.conversation) {
-        const note = !frame.marshal?.provider ? "No engine is your Marshal yet." : cap || view.say ? "" : closedReason(frame);
+        const note = !frame.marshal?.provider ? "No engine is your Marshal yet. The conversation begins as soon as one is signed in." : cap || view.say ? "" : closedReason(frame);
         if (note) thread = {...thread, note};
       }
       if (project) view.thread.update(thread, begins || !frame.console?.mode && !frame.conversation);
