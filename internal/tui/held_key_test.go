@@ -82,6 +82,7 @@ func TestEvenPressesAreNotAHeldKey(t *testing.T) {
 
 // The same on the Board, where a key acts only once it has settled.
 func TestHeldKeyDoesNotReachTheNextBoardCard(t *testing.T) {
+	newTypingClock(t) // no key may act after this test
 	w := emptyBoardWorkspace(t)
 	t.Cleanup(w.Close)
 	t.Cleanup(func() { v2Cards.Delete(w) })
