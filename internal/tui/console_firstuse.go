@@ -143,7 +143,7 @@ func (f *consoleFirstUse) lookForMissing(s *setup.Snapshot) {
 func (f *consoleFirstUse) actions() console.FirstUseActions {
 	return console.FirstUseActions{
 		// The Board's one clipboard path, which a test can replace.
-		Copy:       func(text string) (bool, error) { return f.w.copyBoardLink(text) },
+		Copy: func(text string) (bool, error) { return f.w.copyBoardLink(text) },
 		CheckAgain: func(ctx context.Context) error {
 			err := f.w.recheckFirstUse(ctx)
 			f.w.tellHostToLook()

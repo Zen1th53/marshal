@@ -42,6 +42,15 @@ type PanelItem struct {
 
 func (i PanelItem) Focusable() bool { return i.action != noAction }
 
+// Covers reports an item that opens a page in the Console's own frame.
+func (i PanelItem) Covers() bool {
+	switch i.action {
+	case showLogs, showTasks, showHost, showRuns, showLimits:
+		return true
+	}
+	return false
+}
+
 // Line is also the plain text for a screen reader. Disabled text has no
 // shortcut, action or focus treatment even if the caller requests selection.
 func (i PanelItem) Line(v StatusView, width int, selected bool) string {

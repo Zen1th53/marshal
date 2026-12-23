@@ -859,6 +859,9 @@ func (cp *CommandPalette) filterPanels(c *consoleStatus) {
 			continue
 		}
 		action := PaletteAction{Title: item.Label, Shortcut: item.Key, panel: &item}
+		if item.Covers() && !c.panelsBeside() {
+			action.Disabled, action.Reason = true, panelWaits
+		}
 		action.Run = func(w *Workspace, ctx context.Context) {
 			if w.consoleKeysSession() != c || c.actor != "owner" || c.panels == nil || !w.consoleAttentionFree() {
 				return

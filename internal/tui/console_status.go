@@ -649,6 +649,9 @@ func (c *consoleStatus) panelsBeside() bool {
 	})
 }
 
+// panelWaits says why a page of the Console stays closed.
+const panelWaits = "Answer what waits on you first. It stays in sight until then."
+
 // consolePanelSession is the Console whose panel keys are free.
 func (w *Workspace) consolePanelSession() *consoleStatus {
 	c := w.consoleKeysSession()
@@ -673,7 +676,7 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 	if w.consoleMount == nil || event.Burst || event.Paste != "" || w.palette.IsOpen() || w.boardHelp.Load() {
 		return false
 	}
-	capital := isRune(event, 'A') || isRune(event, 'L')
+	advanced, logs := isRune(event, 'A'), isRune(event, 'L')
 	switch event.Type {
 	case KeyRune:
 		if event.Rune == 'a' {
@@ -687,12 +690,15 @@ func (w *Workspace) consolePanelInput(ctx context.Context, event KeyEvent) bool 
 		return false
 	}
 	c := w.consolePanelSession()
-	if c == nil {
-		// No card has a capital letter as its answer, so A and L work beside a
-		// decision, as S does. An open panel keeps its own keys.
-		k := w.consoleKeysSession()
-		if k != nil && k.panels != nil && (k.panels.Open() || capital && !k.attention.dock.Offers(string(event.Rune))) {
+	if k := w.consoleKeysSession(); c == nil && k != nil && k.actor == "owner" && k.panels != nil {
+		// Advanced covers nothing, so it works beside a decision, which no
+		// card answers with a capital letter. A page would cover the decision.
+		switch {
+		case advanced:
 			c = k
+		case logs && k.editor.Preference.Advanced:
+			k.panelHint = panelWaits
+			return true
 		}
 	}
 	if c == nil || c.actor != "owner" || c.panels == nil {
