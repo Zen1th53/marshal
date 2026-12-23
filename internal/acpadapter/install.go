@@ -9,7 +9,10 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/processgroup"
@@ -129,23 +132,22 @@ func (m *Manager) install(ctx context.Context, a Adapter, version string, say fu
 	// The user's own program does the work of the adapter, so the second copy
 	// that the package offers as an option is left out.
 	cmd := exec.CommandContext(limited, npm, "install", "--prefix", staging,
-		"--save-exact", "--omit=optional", "--no-audit", "--no-fund", "--loglevel=error",
+		"--save-exact", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error",
+		// Left alone, npm waits 70 seconds between its tries.
+		"--fetch-retries=2", "--fetch-retry-mintimeout=1000", "--fetch-retry-maxtimeout=2000",
 		a.Package+"@"+version)
 	// npm reads settings from the folder it is started in: never a project's.
 	cmd.Dir, cmd.Env, cmd.WaitDelay = staging, m.environment(), 2*time.Second
 	var said npmOutput
-	out := &lines{line: func(line string) {
-		if line = oneLine(line); line != "" {
-			said.add(line)
-			say(line)
-		}
-	}}
+	out := &lines{line: said.add}
 	cmd.Stdout, cmd.Stderr = out, out
 	session, err := processgroup.StartSession(cmd, processgroup.SessionOptions{})
 	if err != nil {
 		return &installError{detail: "npm could not be started"}
 	}
+	quiet := m.saySince(say)
 	err = session.Wait()
+	quiet()
 	out.flush()
 	if ctx.Err() != nil {
 		return ctx.Err()
@@ -169,42 +171,71 @@ func (m *Manager) install(ctx context.Context, a Adapter, version string, say fu
 	return nil
 }
 
-// npmOutput keeps what explains a failure.
-type npmOutput struct {
-	reason  string // the first line of npm that says what is wrong
-	last    string
-	offline bool
+// saySince shows, while npm works, that something still happens. What npm
+// prints is not for the screen: adverts, checksums, places of log files.
+func (m *Manager) saySince(say func(string)) (stop func()) {
+	started, done := time.Now(), make(chan struct{})
+	var ticking sync.WaitGroup
+	ticking.Go(func() {
+		ticker := time.NewTicker(m.sayEvery)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-ticker.C:
+				say(fmt.Sprintf("Downloading, %d seconds so far", int(time.Since(started).Seconds())))
+			}
+		}
+	})
+	return func() { close(done); ticking.Wait() }
 }
 
+// npmFailures are the failures of npm in Marshal's words. The first one whose
+// code is in the output counts.
+var npmFailures = []struct {
+	why   string
+	codes []string
+}{
+	{"the download was damaged", []string{"EINTEGRITY", "Z_DATA_ERROR", "Z_BUF_ERROR", "TAR_BAD_ARCHIVE", "incorrect data check"}},
+	{"the disk is full", []string{"ENOSPC"}},
+	{"npm does not have this version", []string{"ETARGET", "E404"}},
+	{"npm may not write to its folders", []string{"EACCES", "EPERM", "EROFS"}},
+	{"the npm registry refused the download", []string{"E401", "E403", "ENEEDAUTH"}},
+	{"the npm registry's certificate was not accepted", []string{"SELF_SIGNED_CERT", "UNABLE_TO_VERIFY", "UNABLE_TO_GET_ISSUER", "CERT_HAS_EXPIRED"}},
+	{"", []string{"ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "ETIMEDOUT", "ERR_SOCKET_TIMEOUT"}}, // no network
+}
+
+// npmOutput finds out why npm failed.
+type npmOutput struct {
+	found int    // the failure, counted from 1
+	code  string // npm's own name for one that Marshal does not know
+}
+
+var npmCode = regexp.MustCompile(`^npm (?:error|ERR!) code ([A-Z][A-Z0-9_]{1,30})$`)
+
 func (o *npmOutput) add(line string) {
-	for _, code := range []string{"ENOTFOUND", "EAI_AGAIN", "ECONNREFUSED", "ENETUNREACH", "EHOSTUNREACH", "ENETDOWN", "ETIMEDOUT", "ERR_SOCKET_TIMEOUT"} {
-		o.offline = o.offline || strings.Contains(line, code)
-	}
-	text := strings.TrimSpace(strings.TrimPrefix(strings.TrimPrefix(line, "npm error"), "npm ERR!"))
-	first, rest, _ := strings.Cut(text, " ")
-	switch first {
-	case "code", "errno", "syscall", "path", "dest", "type":
-		return
-	case "network", "notarget", "enoent", "nospc":
-		text = rest
-	}
-	// The last line of npm is always the place of its log file.
-	if text == "" || strings.HasPrefix(text, "A complete log") {
+	if !strings.HasPrefix(line, "npm error") && !strings.HasPrefix(line, "npm ERR!") {
 		return
 	}
-	o.last = text
-	if o.reason == "" && strings.HasPrefix(strings.ToLower(line), "npm err") {
-		o.reason = text
+	for i, failure := range npmFailures {
+		if o.found == 0 && slices.ContainsFunc(failure.codes, func(code string) bool { return strings.Contains(line, code) }) {
+			o.found = i + 1
+		}
+	}
+	if code := npmCode.FindStringSubmatch(strings.TrimSpace(line)); code != nil && o.code == "" {
+		o.code = code[1]
 	}
 }
 
 func (o *npmOutput) failure() error {
-	detail := o.reason
-	if detail == "" {
-		detail = o.last
+	switch {
+	case o.found == len(npmFailures):
+		return &installError{offline: true}
+	case o.found > 0:
+		return &installError{detail: npmFailures[o.found-1].why}
+	case o.code != "":
+		return &installError{detail: "npm failed with " + o.code}
 	}
-	if detail == "" {
-		detail = "npm failed without a reason"
-	}
-	return &installError{offline: o.offline, detail: strings.TrimSuffix(detail, ".")}
+	return &installError{detail: "npm failed"}
 }

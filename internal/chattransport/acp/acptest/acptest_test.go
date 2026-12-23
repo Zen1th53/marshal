@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -331,7 +332,7 @@ func TestSettings(t *testing.T) {
 	c.mustStart().send("1", "which")
 	c.result()
 	contains(t, "codex", c.said(), "mode=read-only home=codex-2")
-	c = open(t, acptest.Claude, acp.Options{Meta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"model": "opus", "permissionMode": "plan"}}}}, "settings").mustStart()
+	c = open(t, acptest.Claude, acp.Options{Repeat: true, Meta: map[string]any{"claudeCode": map[string]any{"options": map[string]any{"model": "opus", "permissionMode": "plan"}}}}, "settings").mustStart()
 	c.send("1", "which")
 	c.result()
 	contains(t, "claude", c.said(), "model=opus level=default mode=plan")
@@ -402,6 +403,64 @@ func exchange(t *testing.T, r *acptest.Runner, env []string, lines ...string) st
 		t.Fatal("the stand-in did not end")
 	}
 	return out.String()
+}
+
+// Claude Code cannot run a tool that is not in its list, whether a new session is
+// opened or an old one goes on. The other adapter has no such list.
+func TestToolList(t *testing.T) {
+	const call = `{"steps":[{"tool":{"name":"Bash","ask":true}},{"tool":{"name":"Read"}},{"tool":{"name":"note","server":"marshal"}}]}`
+	s, err := acptest.Read([]byte(`{"turns":[` + call + `,` + call + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for name, c := range map[string]struct {
+		face    string
+		options map[string]any
+		want    []string
+	}{
+		"a list":        {acptest.Claude, map[string]any{"tools": []string{"Read", "Grep"}}, []string{"Bash:false", "Read:true", "note:true"}},
+		"an empty list": {acptest.Claude, map[string]any{"tools": []string{}}, []string{"Bash:false", "Read:false", "note:true"}},
+		"taken away":    {acptest.Claude, map[string]any{"disallowedTools": []string{"Bash", "mcp__marshal__note"}}, []string{"Bash:false", "Read:true", "note:false"}},
+		"no list":       {acptest.Claude, nil, []string{"Bash:true", "Read:true", "note:true"}},
+		"Codex":         {acptest.Codex, map[string]any{"tools": []string{}}, []string{"Bash:true", "Read:true", "note:true"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			talk := open(t, c.face, acp.Options{Repeat: true, Meta: map[string]any{"claudeCode": map[string]any{"options": c.options}}})
+			talk.agent.Scenarios = []acptest.Scenario{s}
+			talk.mustStart()
+			first := talk.until("the session", kind(chattransport.EventSession)).Event.SessionID
+			var want []string
+			for _, turn := range []string{"1", "2"} {
+				if turn == "2" { // the list counts for a session that goes on, too
+					if err := talk.Resume(t.Context(), chattransport.SessionRef{ID: first}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				talk.send(turn, "go")
+				if c.want[0] == "Bash:true" {
+					ask := talk.until("the request", asked).Ask
+					if err := talk.Decide(t.Context(), *ask, chattransport.Decision{Allow: true}); err != nil {
+						t.Fatal(err)
+					}
+				}
+				talk.result()
+				want = append(want, c.want...)
+			}
+			var ran []string
+			for _, e := range talk.agent.Journal() {
+				var tool struct {
+					Name string
+					Ran  bool
+				}
+				if e.Kind == "tool" && json.Unmarshal(e.Data, &tool) == nil {
+					ran = append(ran, fmt.Sprintf("%s:%t", tool.Name, tool.Ran))
+				}
+			}
+			if !slices.Equal(ran, want) {
+				t.Errorf("ran %q, want %q", ran, want)
+			}
+		})
+	}
 }
 
 // Limits and accounts have the form of each adapter.

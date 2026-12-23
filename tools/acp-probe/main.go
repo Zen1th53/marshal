@@ -153,8 +153,8 @@ func run(ctx context.Context) error {
 		say("confirm", map[string]any{"error": text(l.Confirm())})
 	case errors.Is(err, acp.ErrSignIn):
 	default:
-		line, bad := l.Reject()
-		say("reject", map[string]any{"line": line, "error": text(bad)})
+		line, bad := l.Reject(err)
+		say("reject", map[string]any{"line": line, "error": text(bad), "explained": l.Explain(err)})
 	}
 	status(m, "after the session")
 	if *hold > 0 {

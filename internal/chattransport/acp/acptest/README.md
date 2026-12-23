@@ -105,6 +105,7 @@ scenarios NAME` prints one to start from. The fields are explained in
 |---|---|---|
 | Option for the thinking level | `effort` | `reasoning_effort` |
 | Mode of a new session | `auto`, or `_meta.claudeCode.options.permissionMode` | `agent`, or `INITIAL_AGENT_MODE` |
+| Tools that were taken away (`_meta.claudeCode.options.tools`, `disallowedTools`) | a call of one fails, nobody is asked, and the journal says `"ran":false` | does not read them |
 | Name of a tool | `name` and `_meta.claudeCode.toolName` | only `exec_command` has a `name` |
 | What a command printed | text in `content` | pieces in `_meta.terminal_output_delta`, its end in `_meta.terminal_exit` |
 | A change of a file | `rawInput` | a `diff` in the `content` of the start, no `rawInput`; the request for a permission names only the files |
