@@ -83,6 +83,8 @@ func waitingForMarshal(marshalOpen, held bool, executing func(string) bool) func
 	}
 }
 
+const runControlTries = 5
+
 // controlExecutionRuns applies Stop or Continue to the selected session
 // runs. Each mutation uses the current version through the operator boundary.
 func (h *CommandHandler) controlExecutionRuns(ctx context.Context, a *runtimeControlAuthority, targets []execution.ExecutionRun, operation string, state execution.RunState) error {
@@ -102,14 +104,13 @@ func (h *CommandHandler) controlExecutionRuns(ctx context.Context, a *runtimeCon
 	})
 	owner := a.localControl.Context(ctx)
 	var failures error
-	for _, target := range targets {
+	control := func(target execution.ExecutionRun) error {
 		current, err := service.Engine().GetRun(ctx, target.RunID)
 		if err != nil {
-			failures = errors.Join(failures, err)
-			continue
+			return err
 		}
 		if current.State != state || operation == "resume" && !current.StoppedByOperator {
-			continue
+			return nil
 		}
 		envelope := app.CommandEnvelope{
 			ProjectID: a.runtime.ProjectIdentity(), SessionID: a.sessionID, TargetID: "run:" + current.RunID,
@@ -121,8 +122,18 @@ func (h *CommandHandler) controlExecutionRuns(ctx context.Context, a *runtimeCon
 			_, err = runControlEach(owner, a.runtime, envelope, operation)
 		}
 		if err != nil {
-			failures = errors.Join(failures, fmt.Errorf("%s: %w", runControlName(target), err))
+			return fmt.Errorf("%s: %w", runControlName(target), err)
 		}
+		return nil
+	}
+	for _, target := range targets {
+		err := control(target)
+		// A part that saved in between has another version: it is read and
+		// asked again, so that a Stop does not leave it running.
+		for try := 1; try < runControlTries && (errors.Is(err, execution.ErrRunConflict) || errors.Is(err, model.ErrConflict)) && ctx.Err() == nil; try++ {
+			err = control(target)
+		}
+		failures = errors.Join(failures, err)
 	}
 	h.ws.noteRunControl(ctx)
 	return failures
@@ -328,6 +339,12 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 			})
 		}
 	}
+	// The owner's check of a built task belongs to no step that ended above.
+	var checks []string
+	if w.stopsWorkers() {
+		checks = w.runtime.StopChecks()
+		stopped = stopped || len(checks) != 0
+	}
 	// Listed before anything below ends one, so the answer counts them.
 	workers := w.liveWorkers()
 	if w.executionClient == nil {
@@ -344,7 +361,11 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	if paused && !stopped && !w.stopsWorkers() {
 		return "The run is already paused, but a worker still runs in the Marshal that hosts this project. Stop it there.", nil
 	}
-	return "Stop requested. Worktrees, branches and hand-ins are kept.", nil
+	answer := "Stop requested. Worktrees, branches and hand-ins are kept."
+	if len(checks) != 0 {
+		answer += " Your check of " + strings.Join(checks, ", ") + " is stopped; it gave no result."
+	}
+	return answer, nil
 }
 
 // liveWorker is one task worker whose process is proven to run now.

@@ -94,7 +94,7 @@ func TestExtremeTaskLaneAfterAStoppedAttemptOpens(t *testing.T) {
 // paused, but no worker started. That is no attempt of the worker, and the
 // next lane of the task opens and finishes it.
 func TestExtremeTaskLaneStoppedBeforeItsWorkerStartedOpensAgain(t *testing.T) {
-	for state, want := range map[RunState]IdleAttempt{RunReady: IdleAttemptReady, RunPaused: IdleAttemptReady, RunRunning: IdleAttemptCutOff} {
+	for state, want := range map[RunState]IdleAttempt{RunReady: IdleAttemptReady, RunPaused: IdleAttemptReady, RunRunning: IdleAttemptCrashed} {
 		t.Run(string(state), func(t *testing.T) {
 			e, parent, base := laneFixture(t)
 			registerWritingHarness(e)

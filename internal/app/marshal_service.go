@@ -569,6 +569,9 @@ func (s *MarshalService) startPlanning(ctx context.Context, runID, goal string, 
 		if ctx.Err() != nil {
 			return marshal.Run{}, ctx.Err()
 		}
+		if errors.Is(err, errCheckStoppedByOwner) {
+			return marshal.Run{}, err
+		}
 		d, err = s.Model.Draft(ctx, goal+"\nCorrect the draft checks using these base-run diagnostics: "+err.Error())
 		if err != nil {
 			return marshal.Run{}, maskProviderError(err)

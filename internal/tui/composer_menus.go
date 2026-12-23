@@ -202,6 +202,15 @@ func (w *Workspace) composerSync(c composerChat) {
 		s.keepLocked(w.composerPicks(c, s.menu))
 		return
 	}
+	if search, word, ok := s.followLocked(text, caret, pasted, func(word string) []composerRow { return w.commandRows(c, word) }); ok &&
+		!w.startBackground(w.workers.context(), func(ctx context.Context) { w.findComposerFiles(ctx, search, word) }) {
+		s.closeLocked()
+	}
+}
+
+// followLocked brings the menu of commands or files in line with the word at the
+// caret. ok asks for a search of the project files that word names.
+func (s *composerState) followLocked(text string, caret, pasted int, commands func(string) []composerRow) (search uint64, find string, ok bool) {
 	draft := []rune(text)
 	pasted = min(pasted, caret, len(draft)) // a folded paste has no word to complete
 	menu, word, from, to := composerWord(draft[pasted:], caret-pasted)
@@ -214,10 +223,10 @@ func (w *Workspace) composerSync(c composerChat) {
 		if s.menu != menuNone {
 			s.closeLocked()
 		}
-		return
+		return 0, "", false
 	}
 	if s.closed == from+1 {
-		return
+		return 0, "", false
 	}
 	s.closed = 0
 	same := s.menu == menu && s.word == word && s.from == from
@@ -227,24 +236,21 @@ func (w *Workspace) composerSync(c composerChat) {
 			s.closeLocked()
 		}
 		s.word, s.from, s.menu = word, from, menu
-		s.keepLocked(w.commandRows(c, word))
+		s.keepLocked(commands(word))
 		if len(s.rows) == 0 {
 			s.closeLocked()
 		}
-		return
+		return 0, "", false
 	}
 	if same {
-		return
+		return 0, "", false
 	}
 	if s.menu != menu {
 		s.closeLocked()
 	}
 	s.menu, s.word, s.from, s.selected, s.pending, s.note = menu, word, from, 0, true, ""
 	s.search++
-	search := s.search
-	if !w.startBackground(w.workers.context(), func(ctx context.Context) { w.findComposerFiles(ctx, search, word) }) {
-		s.closeLocked()
-	}
+	return s.search, word, true
 }
 
 // keepLocked replaces the rows and stays on the selected one.
@@ -285,6 +291,13 @@ func (w *Workspace) findComposerFiles(ctx context.Context, search uint64, word s
 		s.mu.Unlock()
 		return
 	}
+	s.filesLocked(reply, err)
+	s.mu.Unlock()
+	w.requestRepaint()
+}
+
+// filesLocked shows what a search of the project files found.
+func (s *composerState) filesLocked(reply control.SessionReply, err error) {
 	s.pending, s.rows, s.selected = false, nil, 0
 	switch {
 	case err != nil:
@@ -300,8 +313,6 @@ func (w *Workspace) findComposerFiles(ctx context.Context, search uint64, word s
 			s.note = "There are more; type on to narrow the list."
 		}
 	}
-	s.mu.Unlock()
-	w.requestRepaint()
 }
 
 // composerPicks are the rows of a list that a key opens.
@@ -616,7 +627,11 @@ func (w *Workspace) acceptRow(changed bool) bool {
 	s.mu.Unlock()
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
-	v := &w.chat.view
+	return row.put(&w.chat.view, from, to, changed)
+}
+
+// put is acceptRow for the draft in v, where the row's word stands from from to to.
+func (row composerRow) put(v *chat.View, from, to int, changed bool) bool {
 	text := []rune(v.Text())
 	if from > to || to > len(text) {
 		return false
@@ -790,9 +805,12 @@ func (w *Workspace) stopTurnKey(ctx context.Context, c composerChat) bool {
 
 // composerSaid keeps an input for the up key.
 func (w *Workspace) composerSaid(text string) {
-	s := &w.chatLine
-	s.mu.Lock()
-	defer s.mu.Unlock()
+	w.chatLine.mu.Lock()
+	defer w.chatLine.mu.Unlock()
+	w.chatLine.saidLocked(text)
+}
+
+func (s *composerState) saidLocked(text string) {
 	s.at = 0
 	if strings.TrimSpace(text) == "" || len(s.said) > 0 && s.said[len(s.said)-1] == text {
 		return
@@ -804,36 +822,41 @@ func (w *Workspace) composerSaid(text string) {
 // composerEarlier shows an earlier input, or a later one, while the input is empty
 // or shows one already. Anything else is a draft, and the key scrolls.
 func (w *Workspace) composerEarlier(text string, by int) bool {
-	s := &w.chatLine
-	s.mu.Lock()
+	w.chatLine.mu.Lock()
+	next, ok := w.chatLine.earlierLocked(text, by)
+	w.chatLine.mu.Unlock()
+	if !ok {
+		return false
+	}
+	w.chat.mu.Lock()
+	w.chat.view.SetDraft(next, len([]rune(next)))
+	w.chat.mu.Unlock()
+	w.requestRepaint()
+	return true
+}
+
+// earlierLocked is the input that takes the place of text.
+func (s *composerState) earlierLocked(text string, by int) (next string, ok bool) {
 	n := len(s.said)
 	shown := s.at > 0 && s.at <= n && s.said[n-s.at] == text
 	if text != "" && !shown || n == 0 {
-		s.mu.Unlock()
-		return false
+		return "", false
 	}
 	if text == "" {
 		s.at = 0
 	}
 	at := min(s.at+by, n)
 	if at < 0 {
-		s.mu.Unlock()
-		return false
+		return "", false
 	}
 	s.at = at
-	next := ""
 	if at > 0 {
 		next = s.said[n-at]
 	}
 	if menu, _, from, _ := composerWord([]rune(next), len([]rune(next))); menu != menuNone {
 		s.closed = from + 1 // the arrows go on through the inputs
 	}
-	s.mu.Unlock()
-	w.chat.mu.Lock()
-	w.chat.view.SetDraft(next, len([]rune(next)))
-	w.chat.mu.Unlock()
-	w.requestRepaint()
-	return true
+	return next, true
 }
 
 // Pictures.

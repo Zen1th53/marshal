@@ -1243,26 +1243,22 @@ func (w *Workspace) stopChatForRestart(mode string) func(context.Context) error 
 
 // chooseMarshalProvider returns the Marshal app.PickReadyMarshal names for this
 // project. An automatic pick is then written as the project's default provider
-// so every later launch and every other surface agrees on it, and the owner is
-// told. When the choice is the owner's, the words say how to make it.
+// so every later launch and every other surface agrees on it.
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
-	cands := w.plannersOnce(ctx)
-	pick := app.PickReadyMarshal(ctx, root, func(provider string) bool { return slices.Contains(readyPlanners(cands()), provider) })
+	pick := app.PickReadyMarshal(ctx, root, w.canPlanNow(ctx))
 	if pick.SetupNeeded() {
 		return "", pick.Blocker
 	}
 	if pick.Saved {
 		return pick.Provider, "Marshal model: the default provider."
 	}
-	note := "Marshal model selected automatically."
+	note := "Marshal model selected automatically (first ready one in the order " + strings.Join(app.MarshalPickOrder(), ", ") + ")."
 	if root != "" {
 		if err := w.savePlannerChoice(root, pick.Provider); err != nil {
 			note += " The choice was not saved: " + err.Error()
-		} else if installed := installedPlanners(func(name string) bool { _, err := v2ProbeParts.lookPath(name); return err == nil }); len(installed) > 1 {
-			w.RecordActivity(plannerSentence(pick.Provider, "", cands()))
 		} else {
-			w.RecordActivity(plannerSentence(pick.Provider, "", nil))
+			note = "Marshal model selected automatically."
 		}
 	}
 	return pick.Provider, note

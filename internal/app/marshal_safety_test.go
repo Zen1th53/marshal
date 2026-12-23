@@ -110,3 +110,38 @@ func TestRecoveryPublishesFreshRetryPause(t *testing.T) {
 		t.Fatalf("owner retry: %s %+v %v", run.State, run.Pause, err)
 	}
 }
+
+// A start that Marshal's own end cut off uses up no automatic retry, but the
+// third in a row waits for the owner. A stop by the owner begins the count anew.
+func TestThreeCutOffStartsWaitForTheOwner(t *testing.T) {
+	s := safetyTestService(t, marshal.Run{State: marshal.Dispatching, Tasks: []marshal.Task{{PlanTaskID: "T01", State: marshal.Dispatched}}})
+	ctx := t.Context()
+	for n, how := range []stoppedAttempt{attemptCrashed, attemptCrashed, attemptCutOff, attemptCrashed, attemptCrashed, attemptCrashed} {
+		run, rev, err := s.load(ctx, "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err = s.restartStoppedTask(ctx, "run", run, rev, 0, how); err != nil {
+			t.Fatal(err)
+		}
+		if run, rev, err = s.load(ctx, "run"); err != nil {
+			t.Fatal(err)
+		}
+		if run.Tasks[0].AutomaticFreshRetries != 0 {
+			t.Fatal("a cut-off start used up an automatic retry")
+		}
+		if n < 5 {
+			if run.Pause != nil {
+				t.Fatalf("start %d already waits for the owner: %+v", n+1, run.Pause)
+			}
+			run.State, run.Tasks[0].State = marshal.Dispatching, marshal.Dispatched
+			if err = s.save(ctx, "run", run, rev); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
+		if run.State != marshal.AwaitingUser || !run.Pause.SafetyDecision() || run.Pause.DisplayReason() != run.Pause.CutOffStartReason() {
+			t.Fatalf("the third cut-off start does not wait for the owner: %s %+v", run.State, run.Pause)
+		}
+	}
+}

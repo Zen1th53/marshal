@@ -15,14 +15,12 @@ type MarshalPick struct {
 	// Saved reports that the project already names Provider; otherwise it is
 	// the automatic choice and nothing has been written.
 	Saved bool
-	// Blocker is the setup step that is missing, or the choice that is the
-	// owner's. It never names a provider as
+	// Blocker is the setup step that is missing. It never names a provider as
 	// chosen, so a caller cannot start one that is not installed.
 	Blocker string
 }
 
-// SetupNeeded reports that there is no Marshal until the owner has done what
-// Blocker says.
+// SetupNeeded reports that no installed CLI can be the Marshal.
 func (p MarshalPick) SetupNeeded() bool { return p.Provider == "" }
 
 // MarshalPickOrder is the order the automatic choice tries the providers that
@@ -62,11 +60,10 @@ func PickInstalledMarshal(ctx context.Context) MarshalPick {
 	return pickInstalled(ctx, nil)
 }
 
-// pickInstalled takes the only installed CLI, so that its start can say what it
-// is missing, or the only one of several that canPlan accepts. When canPlan
-// accepts none or several of them, the owner chooses. Without canPlan the first
-// installed one is the answer. canPlan is not asked when there is nothing to
-// choose between.
+// pickInstalled prefers the first installed CLI that canPlan accepts. When it
+// accepts none, or is nil, the first installed one is the answer, so that its
+// start can say what it is missing. canPlan is not asked when there is nothing
+// to choose between.
 func pickInstalled(ctx context.Context, canPlan func(provider string) bool) MarshalPick {
 	installed := func(name string) bool {
 		if ctx.Err() != nil {
@@ -83,14 +80,9 @@ func pickInstalled(ctx context.Context, canPlan func(provider string) bool) Mars
 	}
 	if len(found) > 0 {
 		if canPlan != nil && len(found) > 1 {
-			ready := slices.DeleteFunc(slices.Clone(found), func(p string) bool { return !canPlan(p) })
-			if len(ready) == 1 {
-				return MarshalPick{Provider: ready[0]}
+			if i := slices.IndexFunc(found, canPlan); i >= 0 {
+				return MarshalPick{Provider: found[i]}
 			}
-			if len(ready) == 0 {
-				ready = found
-			}
-			return MarshalPick{Blocker: marshal.ChoosePlannerBlocker(ready)}
 		}
 		return MarshalPick{Provider: found[0]}
 	}

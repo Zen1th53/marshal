@@ -71,6 +71,7 @@ func (s *MarshalService) returnInfraFailure(ctx context.Context, runID string, r
 	kind, reason := classifyInfraFailure(cause)
 	attempt := 1 + t.EvidenceAttemptBase + taskReturns(*t)
 	t.InfraRetries++
+	t.CutOffStarts = 0
 	// The failover streak counts only failures that can be the provider's.
 	if infraKindCoolsProvider(kind) {
 		if t.InfraStreakWorker == t.Worker {

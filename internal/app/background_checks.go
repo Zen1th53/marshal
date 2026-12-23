@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -24,8 +25,13 @@ type backgroundChecks struct {
 	running map[*backgroundCheck]struct{}
 }
 
+// errCheckStoppedByOwner is why a background check ended when the owner pressed
+// Stop. A check cut by closing the runtime has no such cause.
+var errCheckStoppedByOwner = errors.New("You stopped the check while Marshal tried it, so nothing was changed.")
+
 type backgroundCheck struct {
-	cancel context.CancelFunc
+	task   string // whose result the owner's check is about, "" for any other
+	cancel context.CancelCauseFunc
 	done   chan struct{}
 }
 
@@ -33,6 +39,11 @@ type backgroundCheck struct {
 // and is cancelled by stop. It reports false, running nothing, after stop. A
 // nil receiver (a service composed without an owner) runs the check unowned.
 func (b *backgroundChecks) start(ctx context.Context, check func(context.Context)) bool {
+	return b.startFor(ctx, "", check)
+}
+
+// startFor is start for the owner's check of task's result.
+func (b *backgroundChecks) startFor(ctx context.Context, task string, check func(context.Context)) bool {
 	ctx = context.WithoutCancel(ctx)
 	if b == nil {
 		go check(ctx)
@@ -43,8 +54,8 @@ func (b *backgroundChecks) start(ctx context.Context, check func(context.Context
 	if b.stopped {
 		return false
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	c := &backgroundCheck{cancel: cancel, done: make(chan struct{})}
+	ctx, cancel := context.WithCancelCause(ctx)
+	c := &backgroundCheck{task: task, cancel: cancel, done: make(chan struct{})}
 	if b.running == nil {
 		b.running = map[*backgroundCheck]struct{}{}
 	}
@@ -52,7 +63,7 @@ func (b *backgroundChecks) start(ctx context.Context, check func(context.Context
 	go func() {
 		defer close(c.done)
 		defer func() {
-			cancel()
+			cancel(nil)
 			b.mu.Lock()
 			delete(b.running, c)
 			b.mu.Unlock()
@@ -60,6 +71,32 @@ func (b *backgroundChecks) start(ctx context.Context, check func(context.Context
 		check(ctx)
 	}()
 	return true
+}
+
+// track lets stopByOwner end, and closing wait for, a check of task that runs
+// inside the caller's own step. The caller calls done when it has ended.
+func (b *backgroundChecks) track(ctx context.Context, task string) (_ context.Context, done func()) {
+	ctx, cancel := context.WithCancelCause(ctx)
+	if b == nil {
+		return ctx, func() { cancel(nil) }
+	}
+	c := &backgroundCheck{task: task, cancel: cancel, done: make(chan struct{})}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stopped {
+		cancel(nil)
+	}
+	if b.running == nil {
+		b.running = map[*backgroundCheck]struct{}{}
+	}
+	b.running[c] = struct{}{}
+	return ctx, func() {
+		cancel(nil)
+		b.mu.Lock()
+		delete(b.running, c)
+		b.mu.Unlock()
+		close(c.done)
+	}
 }
 
 // wait returns once every check running now has ended, or with ctx's error.
@@ -88,7 +125,7 @@ func (b *backgroundChecks) stop(limit time.Duration) error {
 	b.mu.Lock()
 	b.stopped = true
 	for c := range b.running {
-		c.cancel()
+		c.cancel(nil)
 	}
 	b.mu.Unlock()
 	ctx, cancel := context.WithTimeout(context.Background(), limit)
@@ -97,6 +134,31 @@ func (b *backgroundChecks) stop(limit time.Duration) error {
 		return errBackgroundChecksRunning
 	}
 	return nil
+}
+
+// stopByOwner ends the checks that run now, each with its whole process group,
+// and names the tasks whose result the owner's own checks were about. Later
+// checks start as before.
+func (b *backgroundChecks) stopByOwner() (tasks []string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	for c := range b.running {
+		c.cancel(errCheckStoppedByOwner)
+		if c.task != "" && !slices.Contains(tasks, c.task) {
+			tasks = append(tasks, c.task)
+		}
+	}
+	slices.Sort(tasks)
+	return tasks
+}
+
+// StopChecks is the owner's Stop for the checks that run beside the runs: no
+// Manual step holds them. It returns the tasks whose check was stopped.
+func (r *Runtime) StopChecks() []string {
+	if r == nil {
+		return nil
+	}
+	return r.backgroundChecks.stopByOwner()
 }
 
 // reopen admits checks again after a close that was refused.

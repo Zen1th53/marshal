@@ -108,6 +108,8 @@ func TestCtrlCInAnAttachedWindowStopsTheStepInTheHost(t *testing.T) {
 			if err := os.WriteFile(planner, []byte(strings.Replace(string(script), reads, waits, 1)), 0o700); err != nil {
 				t.Fatal(err)
 			}
+			release := func() { _ = os.WriteFile(filepath.Join(dir, "go"), nil, 0o600) }
+			t.Cleanup(release) // a failure does not leave the host waiting
 			exists := func(name string) bool { _, err := os.Stat(filepath.Join(dir, name)); return err == nil }
 
 			window.uiEvents = make(chan func(), 64)
@@ -124,9 +126,7 @@ func TestCtrlCInAnAttachedWindowStopsTheStepInTheHost(t *testing.T) {
 			if host.manualStage.Load() == nil {
 				t.Fatal("the step ended with the window")
 			}
-			if err := os.WriteFile(filepath.Join(dir, "go"), nil, 0o600); err != nil {
-				t.Fatal(err)
-			}
+			release()
 			waitForWorker(t, "the plan", func() bool { return exists("codex.calls") && host.manualStage.Load() == nil })
 		})
 	}

@@ -48,7 +48,7 @@ func (t Task) CheckCouldNotRun() bool {
 		return false
 	}
 	switch reason := t.OwnerCheckLine; {
-	case reason == CheckOmittedByOwner, reason == "it did not run on this result", reason == CheckSkippedReason,
+	case reason == CheckOmittedByOwner, reason == "it did not run on this result", reason == CheckSkippedReason, reason == CheckStoppedByOwner,
 		reason == CheckChangedSourceReason, strings.HasPrefix(reason, CheckOutputTooLargeReason):
 		return false
 	}
