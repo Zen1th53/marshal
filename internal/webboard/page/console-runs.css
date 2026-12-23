@@ -29,10 +29,10 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 10px 4px 18px;
+  padding: 16px 10px 0 18px;
 }
 .console-runs h2, .console-runs h4 { margin: 0; font: inherit; font-weight: 600; }
-.console-runs h2 { font-size: 19px; line-height: 1.25; letter-spacing: -.02em; }
+.console-runs h2 { font-size: 19px; line-height: 36px; letter-spacing: -.02em; }
 .console-runs h4 { margin-top: 12px; font-size: 14px; }
 .console-runs button {
   background: transparent;
@@ -50,11 +50,20 @@
 .console-runs :focus-visible { outline: 2px solid var(--cr-accent); outline-offset: -2px; }
 .console-runs .cr-dismiss { color: var(--cr-muted); font-size: 21px; }
 .console-runs .cr-list { list-style: none; margin: 0; padding: 0 10px 8px; }
+.console-runs .cr-list > [data-group]:not([data-group=""])::before {
+  content: attr(data-group);
+  display: block;
+  padding: 14px 8px 4px;
+  font: 600 11px/1.4 var(--sans);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: var(--cr-muted);
+}
 .console-runs .cr-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) fit-content(42%);
-  gap: 2px 12px;
-  align-items: center;
+  gap: 0 10px;
+  align-items: baseline;
   position: relative;
   width: 100%;
   min-height: 52px;
@@ -72,9 +81,6 @@
   opacity: 0;
   pointer-events: none;
 }
-/* The strip of the worker's model takes no room until something draws it. */
-.console-runs .cr-mark { position: relative; grid-column: 1 / -1; order: 1; height: 30px; margin: 4px 0 2px; overflow: hidden; border-radius: var(--radius); pointer-events: none; }
-.console-runs .cr-mark:is(:empty, [hidden]) { display: none; }
 .console-runs .cr-title { font-weight: 500; }
 .console-runs .cr-row[aria-expanded="false"] .cr-title { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
 .console-runs .cr-state { text-align: right; font-size: 13px; color: var(--cr-muted); }
@@ -85,7 +91,13 @@
 .console-runs .cr-live { grid-column: 1 / -1; font-size: 13px; }
 .console-runs .cr-live-line { display: block; }
 .console-runs .cr-row[aria-expanded="false"] .cr-live-line { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.console-runs .cr-detail { padding: 0 10px 14px; font-size: 14px; }
+.console-runs .cr-detail { margin: 0 8px 0 10px; padding: 4px 0 12px 12px; border-left: 1px solid var(--cr-line); font-size: 13.5px; }
+.console-runs .cr-acts { display: flex; flex-wrap: wrap; gap: 8px; margin: 10px 0 2px; }
+.console-runs .cr-acts:not(:has(button)) { display: none; }
+.console-runs .cr-output { display: contents; }
+.console-runs .cr-acts button { min-height: 36px; padding: 4px 12px; border: 1px solid var(--control-edge); color: var(--cr-text); font: 500 13px/1.35 var(--cr-mono); }
+.console-runs .cr-acts button:hover { border-color: var(--cr-accent); }
+.console-runs .cr-changes:not(:empty) { margin-top: 10px; }
 .console-runs .cr-fact { display: grid; grid-template-columns: 25% minmax(0, 1fr); gap: 8px; padding: 3px 0; }
 .console-runs .cr-label, .console-runs .cr-status { color: var(--cr-muted); }
 .console-runs .cr-old { color: var(--cr-text); }
@@ -97,21 +109,8 @@
 .console-runs .cr-advanced::before { content: ""; display: inline-block; width: 20px; height: 10px; margin-right: 8px; border: 1px solid currentColor; border-radius: 4px; box-shadow: inset 9px 0 currentColor; }
 .console-runs .cr-advanced[aria-checked="false"] { color: var(--cr-muted); }
 .console-runs .cr-advanced[aria-checked="true"]::before { box-shadow: inset -9px 0 currentColor; }
-.console-runs .cr-files { max-width: 100%; border-radius: 4px; }
-.console-runs .cr-meta-line { color: var(--cr-muted); }
-.console-runs .cr-add { color: var(--ok); background: var(--add-bg); }
-.console-runs .cr-del { color: var(--bad); background: var(--del-bg); }
-.console-runs pre {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-  max-height: 32dvh;
-  overflow: auto;
-  padding: 10px;
-  background: var(--cr-bg);
-  font: 12.5px/1.6 var(--cr-mono);
-  border-radius: 4px;
-}
 @media (max-width: 640px) {
+  .console-runs .cr-acts button { min-height: 44px; }
   .console-runs .cr-fact { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .console-runs .cr-row { column-gap: 6px; }
 }
@@ -146,13 +145,13 @@
   }
 }
 
-.console-runs .cr-waiting, .console-runs .cr-reviewing, .console-runs .cr-running { color: var(--cr-accent); }
-.console-runs .cr-done, .console-runs .cr-completed, .console-runs .cr-merged { color: var(--ok); }
+.console-runs .cr-reviewing, .console-runs .cr-running { color: var(--cr-accent); }
 .console-runs .cr-last { font: 13px/1.5 var(--cr-mono); }
-.console-runs .cr-steps { list-style: none; padding: 0; margin: 8px 0; }
+.console-runs .cr-steps { list-style: none; padding: 0; margin: 4px 0; }
+.console-runs .cr-took { margin-left: auto; font: 12px/22px var(--cr-mono); }
 .console-runs :is(.cr-steps,.cr-last):empty { display: none; }
-.console-runs .cr-steps li { display: flex; gap: 10px; padding: 4px 0; color: var(--cr-muted); }
-.console-runs .cr-steps li::before { content: "○"; font: 16px var(--cr-mono); }
+.console-runs .cr-steps li { display: flex; gap: 8px; padding: 2px 0; color: var(--cr-muted); }
+.console-runs .cr-steps li::before { content: "○"; font: 13px/20px var(--cr-mono); }
 .console-runs .cr-steps :is([data-state="completed"],[data-state="accepted"],[data-state="done"])::before {
   content: "✓"; color: var(--ok);
 }
@@ -163,7 +162,3 @@
   content: "!"; color: var(--bad);
 }
 .console-runs .cr-more summary { cursor: pointer; min-height: 44px; padding: 12px 0; color: var(--cr-muted); }
-.console-runs .cr-diff button, .console-runs .cr-files {
-  border: 1px solid var(--cr-muted); font: 13px var(--cr-mono); color: inherit; min-height: 44px;
-}
-.console-runs .cr-files { background: var(--cr-panel); }
