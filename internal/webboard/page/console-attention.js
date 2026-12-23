@@ -906,7 +906,7 @@ function selection(f, kind, review, controller) {
       // Only the Board names a continuation target. The click spends the
       // exact choice token and waits for its receipt like any other decision.
       const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value :
-        c.id === "architecture.open" ? "Open Architecture" : c.label;
+        c.label.replace(/ in the Web Board$/, "");
       let key;
       if (owner && auto) key = c.value === "allow" ? "y" : ["deny", "defer", "keep"].includes(c.value) ? "n" : undefined;
       if (d.kind === "ask" && /^[1-9]$/.test(c.key)) key = c.key;

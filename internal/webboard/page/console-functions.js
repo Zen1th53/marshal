@@ -93,7 +93,7 @@ function createConsoleFunctions(composer) {
       hints.set(short, (hints.get(short) || 0) + 1);
       rows.push({cap, task, target, verb, option, line, short});
     }
-    // Keep ambiguous targets qualified, in the list and in the message box.
+    // Keep ambiguous targets qualified. Selection always stages the full line.
     for (const row of rows) row.hint = hints.get(row.short) === 1 ? row.short : row.line;
     return rows;
   }
@@ -134,11 +134,11 @@ function createConsoleFunctions(composer) {
     composer.focus();
     // Use the composer's own send path, including its draft generation and
     // pending guard. Never overwrite a draft or click a streaming Stop button.
-    if (input.value && input.value !== row.hint) {
+    if (input.value && input.value !== row.line) {
       feedback.textContent = "Finish or clear your draft before choosing a task.";
       return;
     }
-    input.value = row.hint + (row.verb === "return" ? " " : "");
+    input.value = row.line + (row.verb === "return" ? " " : "");
     input.dispatchEvent(new Event("input", {bubbles: true}));
     if (row.verb === "return") feedback.textContent = "Add a note explaining what to change.";
     else if (submit.getAttribute("aria-label") === "Send") submit.click();
