@@ -737,6 +737,9 @@ func (h *CommandHandler) continueWork(ctx context.Context) (string, error) {
 		if run.State == marshal.AwaitingUser || run.Operation != nil || run.CommandFence != "" || p != nil && p.RunID == runID && p.Stopped {
 			return w.marshalResume(ctx)
 		}
+		if run.State == marshal.Verifying && !w.marshalStepRunning() && !app.OwnerDeliveryRequired(run) {
+			return "Nothing to continue: the work is finished and merged into the run. Type /marshal close to move it to your branch.", nil
+		}
 	}
 	return "There is no work stopped here to continue.", nil
 }
