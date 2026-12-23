@@ -899,7 +899,13 @@ test("returning to the Board shows progress and lets the owner retry the stream"
   frame.activity = [{kind: "merge", text: "first merged", at: frame.now}];
   p.show();
   await p.ready();
-  assert.equal(p.notes.length, 2);
+  // The question is announced on the classic Board as well, once.
+  assert.equal(p.notes.length, 3);
+  const question = p.notes.find(n => /waits for your answer/.test(n.title));
+  p.show();
+  assert.equal(p.notes.length, 3);
+  question.onclick();
+  assert.equal(env.location.hash, "#home");
   p.hide(false);
   p.events.dispatchEvent(new Event("visibilitychange"));
   assert.match(get("console-return").textContent, /1 task finished.*1 task failed.*2 decisions wait/);

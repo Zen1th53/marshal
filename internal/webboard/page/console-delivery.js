@@ -11,6 +11,7 @@
 // that were loaded; lost() is for a dropped connection.
 function createConsoleDelivery(thread, host) {
   "use strict";
+  const beginning = "The conversation begins here.";
   const pastLimit = 400; // turns kept beside the live ones
 
   function make(tag, cls, text) {
@@ -41,6 +42,7 @@ function createConsoleDelivery(thread, host) {
   thread.after(below);
 
   let conversation = "", owner = false, online = false, busy = false, disposed = false;
+  let was = {id: "", mode: ""}; // the last conversation and its work mode
   let past = [], live = [], shown = [], loading = false, begins = "";
   let queue = null, limit = null, drawn = "", editing = null, removing = "";
 
@@ -268,7 +270,7 @@ function createConsoleDelivery(thread, host) {
     }
     if (shown[0]?.id !== oldest) return; // the window moved; press again
     past = [...(answer.turns || []), ...past];
-    if (!answer.more) begins = answer.cut ? "Cut here: earlier history is not kept." : "The conversation begins here.";
+    if (!answer.more) begins = answer.cut ? "Cut here: earlier history is not kept." : beginning;
     host.redraw();
   }
 
@@ -298,7 +300,11 @@ function createConsoleDelivery(thread, host) {
       past = []; live = []; shown = [];
       begins = removing = said.textContent = start.textContent = "";
       editing = null;
+      if (was.id && conversation && was.mode && frame.console?.mode && was.mode !== frame.console.mode) {
+        start.textContent = "Changing the work mode began a new conversation. The earlier one is kept under Conversations.";
+      }
     }
+    if (conversation) was = {id: conversation, mode: frame.console?.mode || was.mode};
     online = true;
     owner = !!frame.act;
     conversations.hidden = !owner;
@@ -323,7 +329,10 @@ function createConsoleDelivery(thread, host) {
       start.textContent = "No more earlier messages can be shown at once.";
     } else if (begins && !loading) start.textContent = begins;
     if (!past.length) return frame;
-    return {...frame, thread: {...frame.thread, turns: shown, earlier: past.length}};
+    // With every part loaded nothing is left out in front. A turn with as many
+    // parts as the Board sends can still be shortened.
+    const whole = begins === beginning && !live.some(t => t.blocks?.length >= 16);
+    return {...frame, thread: {...frame.thread, turns: shown, earlier: past.length, truncated: frame.thread.truncated && !whole}};
   }
 
   function lost() {

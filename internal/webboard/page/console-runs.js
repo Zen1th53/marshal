@@ -667,7 +667,7 @@ function createConsoleRuns(dependencies) {
       close(element.contains(focus));
     }, 1400);
   });
-  return {element, update, open, outside, escape, sent: () => close(false),
+  return {element, update, lost, open, outside, escape, sent: () => close(false),
     close: () => close(true), dispose() {
       disposed = true;
       close(false, true);

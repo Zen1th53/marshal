@@ -217,6 +217,26 @@ test("pending review controls retire with the request even when the setting rema
   assert.equal(p.button("Switch to codex"), undefined);
 });
 
+test("a Manual task offers its own steps, without the merge a review wait already has", async () => {
+  const p = board();
+  const step = (op, more) => ({op, target: {kind: "run", id: "RUN-1"}, runId: "RUN-1", taskId: "T1", attemptId: "first", revision: 4, token: op, ...more});
+  p.frame.manualMergeAction = "Merge";
+  p.frame.settingsActions.capabilities = [step("manual/build"), step("manual/build.from-scratch"), step("manual/build.skip-tests"),
+    step("manual/review"), step("manual/accept-unreviewed"), step("manual/merge", {warning: "not reviewed"}), step("manual/build", {taskId: "T2"}),
+    step("manual/close", {taskId: ""})];
+  await open(p);
+  p.all("ct-toggle").find(n => n.textContent.startsWith("T1 ")).click();
+  const names = () => p.all("ct-actions").flatMap(box => Array.from(box.querySelectorAll("button"), b => b.textContent));
+  assert.deepEqual(names(), ["Rebuild", "Build from scratch", "Build without tests", "Review", "Accept without review", "Merge · not reviewed"]);
+  p.button("Review").click();
+  await settle();
+  assert.deepEqual([p.posts[0].op, p.posts[0].runId, p.posts[0].attemptId, p.posts[0].preview], ["manual/review", "RUN-1", "first", true]);
+  p.frame.tasks[0].reviewWait = {runId: "RUN-1", description: "No reviewer has room.", merge: true, providers: []};
+  p.show();
+  await settle();
+  assert.ok(!names().some(n => /not reviewed/.test(n)));
+});
+
 test("closed and read-only frames can identify evidence without granting actions", async () => {
   const p = board();
   delete p.frame.act;
