@@ -56,26 +56,26 @@ type flowIn struct {
 	archRev         int64
 	// memoryAwaiting is how many saved records wait for the owner's
 	// confirmation; From you names them calmly when nothing else waits.
-	memoryAwaiting  int
-	archPending     bool
+	memoryAwaiting int
+	archPending    bool
 	// archReviewFailed is From you for a stored revision whose review is not
 	// up ("" otherwise): why (failed, being prepared, not open since a
 	// restart) and the key that opens it. No Accept is offered for it.
 	archReviewFailed string
-	archAnswering   bool
-	archAccepted    bool
-	archReviewReady bool
-	notes           []foldedNote
-	steps           []marshalStep
-	lastCall        time.Time
-	stepsProvider   string
-	stepsModel      string
-	chatProvider    string
-	chatModel       string
-	marshalProvider string
-	marshalModel    string // as the top bar names it ("Opus 5.5")
-	chatBlocked     int
-	chatWaiting     int
+	archAnswering    bool
+	archAccepted     bool
+	archReviewReady  bool
+	notes            []foldedNote
+	steps            []marshalStep
+	lastCall         time.Time
+	stepsProvider    string
+	stepsModel       string
+	chatProvider     string
+	chatModel        string
+	marshalProvider  string
+	marshalModel     string // as the top bar names it ("Opus 5.5")
+	chatBlocked      int
+	chatWaiting      int
 	// chatAsked is set when the Marshal's last chat turn asked the owner
 	// something and the chat's input sits idle (chatAskedIn).
 	chatPrompt  string
