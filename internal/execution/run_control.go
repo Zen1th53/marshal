@@ -213,6 +213,9 @@ const (
 	// IdleAttemptCrashed: the same, but the lane is recorded as running and
 	// nobody stopped it: Marshal ended while it started the worker.
 	IdleAttemptCrashed
+	// IdleAttemptReadyCrashed: Marshal ended while it started the worker, and
+	// the attempt can go on as it is: the task has no lane of its own.
+	IdleAttemptReadyCrashed
 	// IdleAttemptCompleted: the worker finished and its result is committed.
 	IdleAttemptCompleted
 )
@@ -243,6 +246,10 @@ func (e *Engine) IdleTaskAttempt(ctx context.Context, runID, taskID string) (Idl
 		return IdleAttemptCutOff, nil
 	case run.ParentRunID != "" && (run.State == RunRunning || run.State == RunCancelling):
 		return IdleAttemptCrashed, nil
+	case run.State == RunRunning && run.SelectedTask == taskID && task.State != TaskNeedsApproval && task.ApprovalID == "":
+		// A pause and an orderly end leave the run paused. An approval sets it
+		// running before anything starts, so an approved task is not told apart.
+		return IdleAttemptReadyCrashed, nil
 	}
 	return IdleAttemptReady, nil
 }

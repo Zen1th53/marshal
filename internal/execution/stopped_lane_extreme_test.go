@@ -124,6 +124,34 @@ func TestExtremeTaskLaneStoppedBeforeItsWorkerStartedOpensAgain(t *testing.T) {
 	}
 }
 
+// A task without a lane starts in the run itself. Only a start that nothing
+// ended in order counts as cut off by a crash.
+func TestStartCutOffWithoutALaneGoesOn(t *testing.T) {
+	for _, c := range []struct {
+		state    RunState
+		selected string
+		approval string
+		want     IdleAttempt
+	}{
+		{RunRunning, "task-1", "", IdleAttemptReadyCrashed},
+		{RunPaused, "task-1", "", IdleAttemptReady},
+		{RunRunning, "task-2", "", IdleAttemptReady},
+		{RunRunning, "task-1", "approval-1", IdleAttemptReady},
+	} {
+		e, parent, _ := laneFixture(t)
+		run := mustRun(t, e, parent.RunID)
+		task := run.Tasks["task-1"]
+		task.ApprovalID = c.approval
+		run.Tasks["task-1"], run.State, run.SelectedTask = task, c.state, c.selected
+		if err := e.store.UpdateRun(t.Context(), run); err != nil {
+			t.Fatal(err)
+		}
+		if got, err := e.IdleTaskAttempt(t.Context(), run.RunID, "task-1"); err != nil || got != c.want {
+			t.Errorf("%+v: the attempt is %d: %v", c, got, err)
+		}
+	}
+}
+
 // laneConflictStore refuses a lane's next writes once as if the lane had
 // saved its own progress in between.
 type laneConflictStore struct {
