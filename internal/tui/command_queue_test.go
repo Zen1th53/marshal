@@ -39,7 +39,7 @@ func queueTestWorkspace(t *testing.T) *Workspace {
 // pumpUntil applies UI events until done reports true.
 func pumpUntil(t *testing.T, w *Workspace, what string, done func() bool) {
 	t.Helper()
-	deadline := time.After(5 * time.Second)
+	deadline := time.After(ptyWait(5 * time.Second))
 	// A cancelled command can free the lane off the loop, posting nothing,
 	// so done is polled as well as rechecked after each event.
 	tick := time.NewTicker(10 * time.Millisecond)

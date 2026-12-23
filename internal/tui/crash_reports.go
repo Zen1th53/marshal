@@ -38,9 +38,10 @@ type crashAskState struct {
 func (w *Workspace) crashAskNow() string {
 	s := &w.crashAsk
 	s.once.Do(func() {
+		sender := crashAskParts.sender
 		go func() {
 			defer func() { _ = recover() }()
-			w.readCrashQuestion()
+			w.readCrashQuestion(sender())
 		}()
 	})
 	s.mu.Lock()
@@ -51,8 +52,7 @@ func (w *Workspace) crashAskNow() string {
 	return s.records[len(s.records)-1].ID
 }
 
-func (w *Workspace) readCrashQuestion() {
-	sender := crashAskParts.sender()
+func (w *Workspace) readCrashQuestion(sender *crashsend.Sender) {
 	if sender == nil || !sender.Enabled() {
 		return
 	}
@@ -82,7 +82,7 @@ func (w *Workspace) followCrashQuestion(ctx context.Context) {
 		case <-ctx.Done():
 			return
 		case <-tick.C:
-			w.readCrashQuestion()
+			w.readCrashQuestion(crashAskParts.sender())
 		}
 	}
 }

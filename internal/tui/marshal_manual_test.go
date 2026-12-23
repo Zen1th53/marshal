@@ -729,7 +729,7 @@ func TestManualWebArchitectureWithoutGoal(t *testing.T) {
 	if got := w.webWorkCommand(action); got.Status != "started" {
 		t.Fatalf("draft request = %+v", got)
 	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(10 * time.Millisecond) {
+	for deadline := time.Now().Add(ptyWait(5 * time.Second)); ; time.Sleep(10 * time.Millisecond) {
 		r := runReceipt(t, w, action)
 		if r.Code == "manual-architecture-ready" {
 			break

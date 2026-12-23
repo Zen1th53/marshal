@@ -180,6 +180,7 @@ type Workspace struct {
 
 	// Scroll and activity unread tracking
 	uiEvents    chan func()
+	promptMu    sync.Mutex // composer and completer, which piped input reads without an input loop
 	repaint     chan struct{}
 	animator    atomic.Pointer[anim.Animator] // set while runRawTerminal owns the screen
 	commandBusy atomic.Bool
@@ -857,6 +858,8 @@ func (w *Workspace) refreshState(ctx context.Context, probe bool) error {
 	}
 
 	w.postUI(ctx, func() {
+		w.promptMu.Lock()
+		defer w.promptMu.Unlock()
 		if w.scrollOffset > 0 && len(state.RecentMessages) > previousMessages {
 			w.unreadNew += len(state.RecentMessages) - previousMessages
 		}
@@ -3048,7 +3051,9 @@ func (w *Workspace) printBatchFrame(out io.Writer) {
 	w.mu.RUnlock()
 
 	const cols = 100
+	w.promptMu.Lock()
 	frame := BuildFrame(state, th, workDir, w.composer, nil, cols, 40)
+	w.promptMu.Unlock()
 
 	for _, line := range frame.Header {
 		fmt.Fprintln(out, strings.TrimRight(line, " "))

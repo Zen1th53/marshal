@@ -241,9 +241,9 @@ func TestArchFailedRefreshDropsTheOldStatus(t *testing.T) {
 // TestArchWakeReadsWhenClosed: after an Accept wakes the follower, it reads
 // even with the view closed, so the move-on is seen (Step 4).
 func TestArchWakeReadsWhenClosed(t *testing.T) {
-	old := archRefreshEvery
-	archRefreshEvery = time.Hour
-	defer func() { archRefreshEvery = old }()
+	old := archRefreshEvery.get()
+	archRefreshEvery.set(time.Hour)
+	defer func() { archRefreshEvery.set(old) }()
 	w, _, f := viewsWorkspace(t)
 	defer w.Close()
 	ctx, cancel := context.WithCancel(t.Context())
@@ -285,9 +285,9 @@ func TestArchRevisionRefreshesWithTerminalBoardHidden(t *testing.T) {
 // TestArchReadsAtStartNotPerFrame: the review is read once as the workspace
 // starts and on open, never per painted frame.
 func TestArchReadsAtStartNotPerFrame(t *testing.T) {
-	old := archRefreshEvery
-	archRefreshEvery = time.Hour
-	defer func() { archRefreshEvery = old }()
+	old := archRefreshEvery.get()
+	archRefreshEvery.set(time.Hour)
+	defer func() { archRefreshEvery.set(old) }()
 	w, _, f := viewsWorkspace(t)
 	defer w.Close()
 	f.setStatus(app.ArchitectureStatus{Exists: true, Revision: 7})
@@ -319,9 +319,9 @@ func TestArchReadsAtStartNotPerFrame(t *testing.T) {
 // TestArchRefreshCadence: the open view refreshes on the same cadence;
 // nothing is read while the Board is off screen.
 func TestArchRefreshCadence(t *testing.T) {
-	old := archRefreshEvery
-	archRefreshEvery = 20 * time.Millisecond
-	defer func() { archRefreshEvery = old }()
+	old := archRefreshEvery.get()
+	archRefreshEvery.set(20 * time.Millisecond)
+	defer func() { archRefreshEvery.set(old) }()
 	w, _, f := viewsWorkspace(t)
 	defer w.Close()
 	f.setStatus(app.ArchitectureStatus{Exists: true, Revision: 7})

@@ -141,7 +141,7 @@ func (w *Workspace) startHostView(ctx context.Context) {
 // because this read may wait for the planner.
 func (w *Workspace) followHostArchitecture(ctx context.Context) {
 	var changes boardChanges
-	tick := time.NewTicker(archRefreshEvery)
+	tick := time.NewTicker(archRefreshEvery.get())
 	defer tick.Stop()
 	for {
 		w.gates.mu.Lock()
