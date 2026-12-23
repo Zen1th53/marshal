@@ -2834,7 +2834,6 @@ features:
       - internal/marshal/auto_lock.go
       - internal/app/auto_lock.go
       - internal/store/auto_lock.go
-      - internal/tui/auto_lock.go
       - internal/settingscatalog/catalog.go
       - internal/store/work_mode.go
       - internal/store/web_settings.go
