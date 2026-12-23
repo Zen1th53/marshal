@@ -75,7 +75,7 @@ func (w *Workspace) autoGoalConfirmed(ctx context.Context, goal model.GoalContra
 			}
 		}
 		drafted := w.untilNextDraft()
-		w.tellMarshalUnless(autoPlanNotice, func() bool { return w.planningGoesOn(drafted) })
+		w.tellMarshalUnless(autoPlanNotice, func() bool { return w.planningGoesOn(goal.UpdatedAt, drafted) })
 	}
 }
 
