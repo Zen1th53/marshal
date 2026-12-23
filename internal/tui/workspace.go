@@ -1403,7 +1403,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// An armed inbox may own a typed ID or return note, including paste.
 	// Otherwise keep the Board typing guard and bind decisions before
 	// holdBoardKey can replay a delayed key on a replacement request.
-	w.beginConsoleInput(event)
+	if w.beginConsoleInput(ctx, event) {
+		w.clearCommandFailure()
+		w.renderFullView()
+		return w.commandExitRequested()
+	}
 	attention := w.focusedConsoleAttention(event)
 	if attention != nil && attention.arm.armed && attention.dock.Target().Kind == decisionInbox {
 		if attention.handleFocused(event) {
