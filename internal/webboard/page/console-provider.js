@@ -823,7 +823,7 @@ function createConsoleProvider(composer, board, sent) {
       // After the reset the old figure says nothing.
       if (!(left >= 0) || reset <= Date.now()) return [];
       return [(r.label || [r.family, r.window].filter(Boolean).join(" ")) + ": " + (left > 0 && left < 1 ? "less than 1" : Math.floor(left)) + "% left" +
-        (Number.isFinite(reset) ? ", resets " + new Date(reset).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "")];
+        (Number.isFinite(reset) ? ", resets " + new Date(reset).toLocaleString([], {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}) : "")];
     });
     if (lines.length && (quota.stale || quota.err)) lines.push("This is an older reading.");
     return lines.join("\n");

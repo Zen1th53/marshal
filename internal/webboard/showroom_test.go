@@ -554,6 +554,7 @@ func showStates(t *testing.T) []*showScene {
 
 	talk("limit", "The limit is used up: messages wait", func(g *showStage) {
 		until := g.at().Add(94 * time.Minute)
+		g.board.Marshal.Limit5hPct = 0
 		g.thread.Queue = &control.MessageQueue{Limit: &control.QueueLimit{Until: &until}, Messages: []control.QueuedMessage{
 			{ID: "m1", Text: "Build the due date field now.", State: "intent", Revision: 1}}}
 	})

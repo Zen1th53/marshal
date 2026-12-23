@@ -1228,7 +1228,7 @@
   function runLabel(run) {
     var created = /^RUN-(\d{13})\d{6}$/.exec(run || "");
     return created ? "Run from " + new Date(Number(created[1])).toLocaleString([], {
-      month: "short", day: "numeric", hour: "numeric", minute: "2-digit"
+      month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"
     }) : run || "";
   }
 

@@ -65,7 +65,7 @@ export function createConsoleSessions(parent, make, button, ask) {
     if (body.target) [...list.children].find(el => el.dataset.id === body.target)?.focus();
   }
 
-  const when = at => at ? new Date(at).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"}) : "";
+  const when = at => at ? new Date(at).toLocaleString(undefined, {month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hourCycle: "h23"}) : "";
   function words(name, ...facts) {
     const el = make("div", "cc-talk-words"), line = make("div", "cc-talk-facts");
     line.append(...facts);

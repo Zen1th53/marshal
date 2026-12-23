@@ -69,6 +69,7 @@ func showLimitViews(t *testing.T) []*showView {
 	v := showLimits(t)
 	claude, codex := &v.board.Limits[0], &v.board.Limits[1]
 	claude.State, claude.Reason = vm.LimitOut, "its 5-hour limit is used up"
+	v.board.Marshal.Limit5hPct, v.board.Marshal.WeeklyPct = 0, 22
 	claude.Rows = []vm.LimitRow{v.window("5h", 0, 65*time.Minute, true), v.window("weekly", 22, 3*24*time.Hour, false)}
 	codex.Rows = []vm.LimitRow{v.window("5h", 44, 3*time.Hour, false), v.window("weekly", 12, 53*time.Hour, true)}
 	v.board.Limits = append(v.board.Limits[:2], v.board.Limits[3:]...)

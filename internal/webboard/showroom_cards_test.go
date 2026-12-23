@@ -53,8 +53,13 @@ func showCards(t *testing.T) []*showScene {
 		g.scene.Details, g.scene.Diffs = kept.Details, kept.Diffs
 		all = append(all, g.scenes...)
 	}
+	// The status line says the same about the limit as the card.
+	left := map[string]int{"quota": 0, "limit-low": 8, "worker-limit": 0}
 	ask := func(id, title string, d vm.Decision) {
 		stage("card-"+id, title, func(g *showStage) {
+			if n, ok := left[id]; ok {
+				g.board.Marshal.Limit5hPct = n
+			}
 			if d.Revision == "" {
 				d.Revision = "synthetic-" + id
 			}
@@ -182,6 +187,9 @@ func showCards(t *testing.T) []*showScene {
 	pause := func(id, title string, p vm.Paused) {
 		stage("card-"+id, title, func(g *showStage) {
 			g.tasks("waiting", "paused", 1)
+			if n, ok := left[id]; ok {
+				g.board.Marshal.Limit5hPct = n
+			}
 			p.Binding, p.Revision = showRun+"/synthetic-"+id, "synthetic-"+id
 			g.board.Paused = &p
 			g.board.Top.State, g.board.Top.StateTone = "PAUSED", vm.ToneWarn

@@ -187,7 +187,7 @@ function createConsoleDelivery(thread, host) {
 
   function when(at) {
     const today = at.toDateString() === new Date().toDateString();
-    return at.toLocaleString([], {...(today ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit"});
+    return at.toLocaleString([], {...(today ? {} : {month: "short", day: "numeric"}), hour: "2-digit", minute: "2-digit", hourCycle: "h23"});
   }
 
   function draw(force) {
