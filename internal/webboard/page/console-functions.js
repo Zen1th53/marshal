@@ -69,6 +69,13 @@ function createConsoleFunctions(composer) {
       if (returning ? cap.target.kind !== "task" :
           cap.target.kind !== "run" || cap.target.id !== cap.runId) continue;
       const task = returning ? cap.target.id : cap.taskId;
+      const step = {"manual/check": "check", "manual/close": "close"}[cap.op];
+      if (step && !task) {
+        const line = "/marshal " + step;
+        hints.set(line, 1);
+        rows.push({cap, task: "", target: "", verb: step, option: "", line, short: line});
+        continue;
+      }
       if (!task) continue;
       let verb, option = "";
       switch (cap.op) {
@@ -93,7 +100,7 @@ function createConsoleFunctions(composer) {
 
   function send(text) {
     feedback.textContent = "";
-    const match = /^\s*\/marshal\s+(build|review|merge|return)(?=\s|$)/i.exec(text);
+    const match = /^\s*\/marshal\s+(build|review|merge|return|check|close)(?=\s|$)/i.exec(text);
     if (!match) return controller.send ? controller.send(text) : {message: "Chat is unavailable."};
     const verb = match[1].toLowerCase();
     const args = text.slice(match[0].length).trim();
@@ -102,6 +109,10 @@ function createConsoleFunctions(composer) {
     const offered = commands.filter(row => row.verb === verb &&
       (row.target === target || row.task === target) &&
       (verb === "return" || row.option === tail));
+    if (offered.length !== 1 && (verb === "check" || verb === "close") && controller.send) {
+      // The step may not have a button now. Marshal answers the typed command itself.
+      return controller.send(text);
+    }
     if (offered.length !== 1) {
       return {message: "This task command is unavailable. Check the task and its options."};
     }
@@ -177,6 +188,11 @@ function createConsoleFunctions(composer) {
     }
     if (panel === "functions") {
       for (const row of commands) {
+        const step = {check: "Run the final check", close: "Deliver the run"}[row.verb];
+        if (step) {
+          item(step, row.hint, () => pick(row), row.line);
+          continue;
+        }
         const name = row.verb[0].toUpperCase() + row.verb.slice(1);
         const detail = row.verb === "return" ? " with a note" :
           {"--skip-tests": " without tests", "--from-scratch": " from scratch"}[row.option] || "";

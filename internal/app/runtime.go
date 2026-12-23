@@ -137,6 +137,7 @@ type Runtime struct {
 	memoryService              *MemoryService
 	quorumEngine               *quorum.Engine
 	execService                *ExecutionService
+	harnessChecks              harnessChecks
 	honeypotMu                 sync.Mutex
 	honeypots                  map[string]*worker.Honeypot
 	egressMu                   sync.Mutex

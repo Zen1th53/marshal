@@ -127,6 +127,7 @@ func (w *Workspace) deliverEgressAlert(alert app.EgressAlert) error {
 	w.live.told[key] = true
 	w.live.mu.Unlock()
 	w.noteAlert(alert)
+	w.noteSignInExpired(alert)
 	w.mu.Lock()
 	if w.lastCommandError != "" && strings.HasPrefix(w.state.LastOutput, w.lastCommandError) {
 		// The failed command's error is still on screen: keep it above the

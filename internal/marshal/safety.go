@@ -37,8 +37,17 @@ func (p *Pause) ProviderRetryReason() string {
 	return "Automatic retries stopped after a provider failure, retry with /marshal build " + p.TaskID
 }
 
+// CutOffStartLimit is how many starts of a task in a row may be cut off by the
+// end of Marshal itself before the task waits for the owner.
+const CutOffStartLimit = 3
+
+// CutOffStartReason says why Marshal no longer starts the task by itself.
+func (p *Pause) CutOffStartReason() string {
+	return "Marshal ended unexpectedly three times in a row while it was starting task " + p.TaskID + ", so it no longer starts it by itself."
+}
+
 func (p *Pause) DisplayReason() string {
-	if p.Code == CodeRetriesUsed && p.Reason == p.ProviderRetryReason() {
+	if p.Code == CodeRetriesUsed && (p.Reason == p.ProviderRetryReason() || p.Reason == p.CutOffStartReason()) {
 		return p.Reason
 	}
 	if p.SafetyDecision() && (p.Code != CodeEscalated || p.Reason == "") {

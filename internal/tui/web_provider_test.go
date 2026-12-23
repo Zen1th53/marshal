@@ -137,7 +137,7 @@ func TestWebOffersOnlyCommandsItRuns(t *testing.T) {
 				break
 			}
 		}
-		if !webSlashChat(line) {
+		if _, step := typedRunStep(strings.Fields(line)); !step && !webSlashChat(line) {
 			t.Errorf("%q is offered and not run", line)
 		}
 		if c.Meaning == "" {

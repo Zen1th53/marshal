@@ -157,3 +157,21 @@ func TestDecisionAfterStopResumesTheStoppedRun(t *testing.T) {
 		t.Fatalf("the answered stop is remembered: %q %q", w.cmd.stoppedMarshal, w.cmd.stoppedDispatch)
 	}
 }
+
+// A part of the run that saves between the reading and the Stop is asked again.
+func TestStopAsksAgainAfterAConflict(t *testing.T) {
+	w, ctx := runControlAllWorkspace(t, []execution.ExecutionRun{{RunID: "running", State: execution.RunRunning}})
+	control, asked := runControlEach, 0
+	runControlEach = func(ctx context.Context, r *app.Runtime, e app.CommandEnvelope, operation string) (execution.RunControlResult, error) {
+		if asked++; asked == 1 {
+			return execution.RunControlResult{}, fmt.Errorf("%w: it was saved meanwhile", execution.ErrRunConflict)
+		}
+		return control(ctx, r, e, operation)
+	}
+	if _, err := w.ExecuteCommand(ctx, "/pause all"); err != nil {
+		t.Fatal(err)
+	}
+	if got := runStates(t, w, ctx); got["running"] != execution.RunPaused || asked != 2 {
+		t.Fatalf("after %d attempts: %v", asked, got)
+	}
+}

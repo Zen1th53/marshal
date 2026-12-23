@@ -130,8 +130,8 @@ type marshalStartError struct {
 
 func (e *marshalStartError) Error() string {
 	const prefix = "The Marshal chat could not start: "
-	if e.cause != nil && e.cause.Error() == providerspec.OpenCodeWorkerOnly {
-		return prefix + providerspec.OpenCodeWorkerOnly
+	if e.cause != nil && (e.cause.Error() == providerspec.OpenCodeWorkerOnly || e.cause.Error() == providerspec.AgyNotGovernedMarshal) {
+		return prefix + e.cause.Error()
 	}
 	if reason := app.NoStrongModelReason(e.cause); reason != "" {
 		return prefix + reason

@@ -275,6 +275,25 @@ test("the next step in Manual is counted once, beside its own row", async () => 
   assert.match(p.card().textContent, /1 of 3/);
 });
 
+test("the step after the last merge has its button", async () => {
+  for (const [words, op, label] of [
+    ["every task is merged: run the final check · type /marshal check", "manual/check", "Run the final check"],
+    ["every task is merged: close the run to deliver it · type /marshal close", "manual/close", "Deliver the run"]]) {
+    const p = queue();
+    p.frame.console.attention = {kind: "owner", remaining: 1, runId: "R1"};
+    p.frame.nowLine.fromYou = words;
+    p.frame.inbox = {lines: [words]};
+    p.frame.settingsActions.capabilities = [{op, target: {kind: "run", id: "R1"}, runId: "R1", revision: 3, token: "step"}];
+    p.show();
+    await p.ready();
+    assert.equal(p.labels(), label);
+    p.frame.settingsActions.capabilities = [];
+    p.show();
+    await p.ready();
+    assert.equal(p.labels(), "");
+  }
+});
+
 test("a row's action names its own task and request", async () => {
   const p = queue();
   p.env.post = body => reply(body.preview ? {confirmation: {nonce: "n"}} : {status: "done", text: "Opened."});
