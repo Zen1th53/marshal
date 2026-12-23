@@ -172,7 +172,12 @@ func oldWorkersDecision(entries []app.OldWorkerRecords, listed, low bool) v2Deci
 				break
 			}
 			from := "run " + cleanBoard(e.RunID)
-			if e.RunID == "" {
+			if title := strings.TrimSpace(cleanBoard(e.Title)); title != "" {
+				from = title
+				if runes := []rune(title); len(runes) > scanTitleMaxRunes {
+					from = strings.TrimSpace(string(runes[:scanTitleMaxRunes])) + "…"
+				}
+			} else if e.RunID == "" {
 				from = "of no known run"
 			}
 			_, size := oldWorkersTotal(entries[i : i+1])

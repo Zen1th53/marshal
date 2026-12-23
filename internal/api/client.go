@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/workerlaunch"
 )
@@ -23,6 +24,18 @@ var ErrRuntimeNotRunning = errors.New("marshal runtime is not running")
 // ErrNotSent is ErrRuntimeNotRunning when there was no connection at all, so
 // that the request cannot have had any effect.
 var ErrNotSent = fmt.Errorf("%w", ErrRuntimeNotRunning)
+
+// ErrNoAnswer is ErrRuntimeNotRunning when the service was reached but its
+// answer was lost, so that the request may have had its effect.
+var ErrNoAnswer error = noAnswer{}
+
+type noAnswer struct{}
+
+func (noAnswer) Error() string {
+	return "marshal runtime was reached but did not answer; the request may have been carried out"
+}
+
+func (noAnswer) Is(target error) bool { return target == ErrRuntimeNotRunning }
 
 type Client struct {
 	http       *http.Client
@@ -175,6 +188,15 @@ func (c *Client) do(ctx context.Context, method, path string, input, output any)
 		if err := json.NewEncoder(&body).Encode(input); err != nil {
 			return "", fmt.Errorf("encode API request: %w", err)
 		}
+		// The server stops reading such a body, and its reason could be lost
+		// with the connection.
+		limit := maxRequestBody
+		if wire, ok := input.(sessionWire); ok && wire.Operation == (control.PutAttachment{}).Name() {
+			limit = maxSessionBody
+		}
+		if body.Len() > limit {
+			return "", tooLarge(limit)
+		}
 	}
 	request, err := http.NewRequestWithContext(ctx, method, "http://unix"+path, &body)
 	if err != nil {
@@ -200,7 +222,7 @@ func (c *Client) do(ctx context.Context, method, path string, input, output any)
 		if op := (*net.OpError)(nil); errors.As(err, &op) && op.Op == "dial" {
 			return "", fmt.Errorf("%w: %w: connect to local runtime: %v", model.ErrUnavailable, ErrNotSent, err)
 		}
-		return "", fmt.Errorf("%w: %w: connect to local runtime: %v", model.ErrUnavailable, ErrRuntimeNotRunning, err)
+		return "", fmt.Errorf("%w: %w: connect to local runtime: %v", model.ErrUnavailable, ErrNoAnswer, err)
 	}
 	defer response.Body.Close()
 	var envelope Envelope

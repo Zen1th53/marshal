@@ -136,7 +136,7 @@ func (s *Server) sessionOperation(host control.Client, credential *workerlaunch.
 			return nil, fmt.Errorf("%w: the request was cut off", model.ErrInvalid)
 		}
 		if len(body) > maxSessionBody {
-			return nil, fmt.Errorf("%w: the request is too large: an attachment has at most %d MiB", model.ErrInvalid, control.MaxAttachmentBytes>>20)
+			return nil, tooLarge(maxSessionBody)
 		}
 		command, err := decodeSessionCommand(body)
 		if err != nil {

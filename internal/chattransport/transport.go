@@ -161,9 +161,35 @@ type PermissionAsk struct {
 type Decision struct {
 	Allow   bool
 	Message string // shown to the model on deny
+	// Words are what the owner wrote with a No, without Marshal's own words
+	// around them. Empty when the owner wrote nothing.
+	Words string
 	// Answers are the owner's answers to a question, by the text of each. Only
 	// an allowed request has them.
 	Answers map[string]string
+}
+
+// DeniedInInbox tells the model of a No of the owner. The owner's words may
+// follow it, after DeniedReason.
+const (
+	DeniedInInbox = "Denied by the operator in the MARSHAL inbox."
+	DeniedReason  = " Reason: "
+)
+
+// RefusedByMarshal begins the message of a request that the owner allowed and
+// Marshal's rules refused.
+const RefusedByMarshal = "Marshal refused this request: "
+
+// OwnerWords gives the part of a No's message that the owner wrote.
+func OwnerWords(message string) string {
+	message = strings.TrimSpace(message)
+	if strings.HasPrefix(message, RefusedByMarshal) {
+		return ""
+	}
+	if after, ok := strings.CutPrefix(message, DeniedInInbox); ok {
+		message = strings.TrimPrefix(after, DeniedReason)
+	}
+	return strings.TrimSpace(message)
 }
 
 // Session is how a transport launches its provider. Args are the provider's
@@ -198,7 +224,7 @@ type Transport interface {
 
 // ErrUnqualified refuses a provider (or a provider version) whose structured
 // mode is not qualified. The chat is then not started and says why.
-var ErrUnqualified = errors.New("structured chat transport is not qualified")
+var ErrUnqualified = errors.New("Marshal cannot use this chat")
 
 // Process is one running provider process with piped stdio.
 type Process interface {

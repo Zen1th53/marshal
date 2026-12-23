@@ -11,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestNamespaceRejectsLegacyAndForeignWireBeforeHandler(t *testing.T) {
@@ -58,7 +60,7 @@ func TestNamespaceRejectsLegacyAndForeignWireBeforeHandler(t *testing.T) {
 // The legacy parent's real DecodeStrict contract has no namespace field. A new
 // client cannot silently reuse its capability by relabelling an old config.
 func TestRelabelledLegacyEndpointRejectsNewWire(t *testing.T) {
-	ln, err := net.Listen("unix", filepath.Join(t.TempDir(), "old.sock"))
+	ln, err := net.Listen("unix", filepath.Join(tmuxshim.SocketDir(t), "old.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -162,7 +162,9 @@ func (w *Workspace) sayToMarshal(ctx context.Context, text string) int {
 // turn counts as the owner's). The Activity, the Board and the Marshal's
 // inbox carry the information instead.
 func (w *Workspace) noticeToMarshal(ctx context.Context, text string) {
-	if w.manualChatFree(ctx) {
+	if w.manualChatFree(ctx) || w.followsHost() {
+		// The host of an attached window sends its notices itself, and refuses
+		// this window's.
 		return
 	}
 	_ = w.sayAs(ctx, text, true)

@@ -802,6 +802,11 @@ export function renderStatus(root, options) {
       arrow.setAttribute("aria-label", "Move " + labels[id] + (delta < 0 ? " earlier" : " later"));
       row.append(arrow);
     }
+    if (id === "resets") {
+      const why = node("small", "", "Limits already shows this time.");
+      why.hidden = true;
+      row.append(why);
+    }
     return row;
   }
 
@@ -833,6 +838,11 @@ export function renderStatus(root, options) {
       row.firstChild.setAttribute("aria-checked", String(enabled));
       row.children[1].disabled = i === 0;
       row.children[2].disabled = i === preference.layout.length - 1;
+      if (id === "resets") {
+        // With one account per provider the element stays empty beside Limits.
+        row.children[3].hidden = !(enabled && values?.resets && ids.includes("limits") &&
+          !resetsForm(values.resets, values.limits, "full"));
+      }
       if (list.children[i] !== row) list.insertBefore(row, list.children[i] || null);
     });
   }

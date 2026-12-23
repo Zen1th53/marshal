@@ -27,11 +27,14 @@ func standIns(t *testing.T, system string) (dir string, tabs *[]string) {
 	}
 	oldPlatform, oldBrowsers, oldMac, oldSnap, oldTab, oldWait := platform, appBrowsers, macOpen, snapBin, openInTab, openWait
 	oldScript, oldSettings, oldLinux := osaScript, xdgSettings, linuxTabBrowsers
+	oldRoot, oldPreferences := policyRoot, macPreferences
 	t.Cleanup(func() {
+		policyRoot, macPreferences = oldRoot, oldPreferences
 		osaScript, xdgSettings, linuxTabBrowsers = oldScript, oldSettings, oldLinux
 		platform, appBrowsers, macOpen, snapBin, openInTab, openWait = oldPlatform, oldBrowsers, oldMac, oldSnap, oldTab, oldWait
 	})
 	dir, tabs = t.TempDir(), new([]string)
+	policyRoot, macPreferences = dir, filepath.Join(dir, oldPreferences)
 	privateHome(t)
 	snapBin = filepath.Join(dir, oldSnap)
 	// Nothing is the default browser until a test names one.
@@ -328,6 +331,67 @@ func TestOpenAppIgnoresPATH(t *testing.T) {
 	}
 	if got, _ := filepath.Glob(filepath.Join(bin, "*.args")); len(got) != 0 {
 		t.Fatalf("a planted browser was run: %q", got)
+	}
+}
+
+// A browser installed without an administrator is in the owner's own
+// Applications folder. The one for everybody is still tried first.
+func TestOpenAppFindsABrowserInTheOwnersApplications(t *testing.T) {
+	dir, _ := standIns(t, "darwin")
+	const chrome = "Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+	own := filepath.Join(os.Getenv("HOME"), chrome)
+	standIn(t, own, "")
+	if got := appBrowser(testLink); got != own {
+		t.Fatalf("got %q, want %q", got, own)
+	}
+	shared := filepath.Join(dir, chrome)
+	standIn(t, shared, "")
+	if got := appBrowser(testLink); got != shared {
+		t.Fatalf("got %q, want %q", got, shared)
+	}
+	platform = "linux"
+	if got := appBrowser(testLink); got != "" {
+		t.Fatalf("Linux has no such folder, got %q", got)
+	}
+}
+
+// A browser that may not open pages on disk would show an error in the window.
+func TestOpenAppAvoidsABrowserThatMayNotOpenPages(t *testing.T) {
+	const list = `<?xml version="1.0"?><plist version="1.0"><dict><key>URLBlocklist</key><array><string>file://*</string></array></dict></plist>`
+	for name, c := range map[string]struct {
+		system, browser, policy, text string
+		blocked                       bool
+	}{
+		"Linux, pages":           {"linux", "/usr/bin/google-chrome", "etc/opt/chrome/policies/managed/a.json", `{"URLBlocklist":["example.com","file://*"]}`, true},
+		"Linux, everything":      {"linux", "/usr/bin/chromium", "etc/chromium/policies/managed/a.json", `{"URLBlocklist":["*"],"URLAllowlist":["127.0.0.1"]}`, true},
+		"Linux, pages allowed":   {"linux", "/usr/bin/chromium", "etc/chromium/policies/managed/a.json", `{"URLBlocklist":["*"],"URLAllowlist":["file:///*"]}`, false},
+		"Linux, a site":          {"linux", "/usr/bin/google-chrome", "etc/opt/chrome/policies/managed/a.json", `{"URLBlocklist":["example.com"]}`, false},
+		"Linux, another browser": {"linux", "/usr/bin/brave-browser", "etc/opt/chrome/policies/managed/a.json", `{"URLBlocklist":["file://*"]}`, false},
+		"Linux, not readable":    {"linux", "/usr/bin/google-chrome", "etc/opt/chrome/policies/managed/a.json", `{"URLBlocklist":`, false},
+		"macOS, pages":           {"darwin", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "Library/Managed Preferences/com.google.Chrome.plist", list, true},
+		"macOS, one user":        {"darwin", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "Library/Managed Preferences/someone/com.google.Chrome.plist", list, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir, _ := standIns(t, c.system)
+			if _, err := os.Stat(macPropertyList); c.system == "darwin" && err != nil {
+				t.Skip("no property lists here")
+			}
+			path := filepath.Join(dir, c.browser)
+			standIn(t, path, "")
+			if got := appBrowser(testLink); got != path {
+				t.Fatalf("without a policy: %q", got)
+			}
+			policy := filepath.Join(dir, c.policy)
+			if err := os.MkdirAll(filepath.Dir(policy), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(policy, []byte(c.text), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			if got := appBrowser(testLink); (got == "") != c.blocked {
+				t.Fatalf("blocked %v, got %q", c.blocked, got)
+			}
+		})
 	}
 }
 

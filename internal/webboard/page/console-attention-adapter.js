@@ -298,6 +298,7 @@ export function mountConsoleAttention(slot, board) {
       return;
     }
     p.sent = p.refocus = true;
+    view.sent();
   }
   // follow reads what the controller did with the previewed command.
   function follow() {
