@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"strings"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -75,8 +75,14 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		if err != nil {
 			problems = append(problems, "The review requests could not be read: "+reviewErrorText(err)+".")
 		}
-		if cut := vm.CutOffBuild(t, attempts, r.ProjectRoot()); cut != nil {
-			rep.Interrupted = cut.Label()
+		if cut := marshal.InterruptedBuild(t, attempts); cut != nil {
+			rep.Interrupted = "The build was interrupted: build it again."
+			if t.State == marshal.Dispatched {
+				rep.Interrupted = "The build was interrupted; Marshal cannot tell whether its worker ended."
+			}
+			if kept := cut.KeptCheckout(); kept != "" {
+				rep.Interrupted += " Its files are kept in " + r.fromProjectRoot(kept) + "."
+			}
 		}
 		for _, a := range attempts {
 			if a.Stage != "review" || a.TaskID != t.PlanTaskID {
@@ -196,7 +202,7 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 		}
 	}
 	if rep.Interrupted != "" {
-		b.WriteString(" The" + strings.TrimPrefix(rep.Interrupted, "the") + ".")
+		b.WriteString(" " + rep.Interrupted)
 	}
 	if rep.HandInAttempt == 0 {
 		b.WriteString(" No hand-in is recorded yet.")
@@ -246,4 +252,12 @@ func (r *Runtime) MarshalTaskReport(ctx context.Context, runID string, run marsh
 	}
 	rep.Report = b.String()
 	return rep
+}
+
+// fromProjectRoot shortens a path inside the project.
+func (r *Runtime) fromProjectRoot(path string) string {
+	if rel, err := filepath.Rel(r.ProjectRoot(), path); err == nil && filepath.IsLocal(rel) {
+		return rel
+	}
+	return path
 }
