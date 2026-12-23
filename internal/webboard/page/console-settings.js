@@ -267,9 +267,9 @@ export function mountConsoleSettings(root, host) {
   const calm = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
   // Movements take their time and curve from the page's tokens.
   function move(el, frames, token = "--motion-base") {
-    if (typeof el.animate !== "function" || doc.hidden) return;
+    if (typeof el.animate !== "function" || doc.hidden || calm()) return;
     const style = getComputedStyle(el);
-    el.animate(calm() ? {opacity: [0.4, 1]} : frames, {duration: parseFloat(style.getPropertyValue(token)) || 180,
+    el.animate(frames, {duration: parseFloat(style.getPropertyValue(token)) || 180,
       easing: style.getPropertyValue("--motion-ease").trim() || "ease-out"});
   }
   const arrive = el => move(el, {opacity: [0, 1], transform: ["translateY(6px)", "none"]});
@@ -280,18 +280,27 @@ export function mountConsoleSettings(root, host) {
   const words_ = add(top, "div", null, "cs-title");
   add(words_, "h1", "Settings");
   const says = add(words_, "p", "", "cv-says");
-  const find = add(top, "input", null, "cv-find cs-find");
+  const live = add(view, "p", "", "cs-live");
+  live.setAttribute("role", "status");
+  const few = add(view, "div", null, "cs-few");
+  const more = button(view, null, "more", () => {
+    moreOpen = !moreOpen;
+    if (!moreOpen) query = find.value = "";
+    filter();
+    if (moreOpen) { arrive(rest); find.focus(); }
+  }, "cv-act cs-more");
+  const moreName = add(more, "span", "More settings"), moreCount = add(more, "small", "");
+  const find = add(view, "input", null, "cv-find cs-find");
   find.type = "search";
   find.placeholder = "Find a setting";
   find.autocomplete = "off";
   find.dataset.focus = "find";
   find.setAttribute("aria-label", "Find a setting");
-  find.oninput = () => { query = find.value.trim().toLowerCase(); filter(); };
-  const live = add(view, "p", "", "cs-live");
-  live.setAttribute("role", "status");
-  const few = add(view, "div", null, "cs-few");
-  const more = button(view, null, "more", () => { moreOpen = !moreOpen; filter(); if (moreOpen) arrive(rest); }, "cv-act cs-more");
-  const moreName = add(more, "span", "More settings"), moreCount = add(more, "small", "");
+  find.oninput = () => {
+    query = find.value.trim().toLowerCase();
+    filter();
+    find.scrollIntoView?.({block: "nearest"});
+  };
   const rest = add(view, "div", null, "cs-rest");
   const past = add(view, "section", null, "cs-section");
   let told, sentKey = "[]";
@@ -407,23 +416,62 @@ export function mountConsoleSettings(root, host) {
     if (node.textContent !== shown) node.textContent = shown;
   }
 
+  let activeList;
+  function closeList(focus = false) {
+    if (!activeList) return;
+    const {toggle, set} = activeList;
+    activeList = undefined;
+    set.hidden = true;
+    toggle.setAttribute("aria-expanded", "false");
+    if (focus) toggle.focus({preventScroll: true});
+  }
+
   function group(c, item, offer, g, index, offset) {
     const key = item.row.key;
     const box = add(c.control, "div", null, "cs-group");
     if (g.label) add(box, "span", g.label, "cs-glabel");
+    const listed = !!g.label || g.choices.length > 4 || g.choices.reduce((n, o) => n + o.name.length, 0) > 26;
+    const title = item.label + (g.label ? ", " + g.label : "");
+    const toggle = listed && button(box, "", key + ":list-" + index, () => {
+      if (!set.hidden) return closeList(true);
+      closeList();
+      activeList = {toggle, set};
+      toggle.setAttribute("aria-expanded", "true");
+      set.hidden = false;
+      const selected = made.find(m => !m.b.disabled && m.b.getAttribute("aria-checked") === "true") || made.find(m => !m.b.disabled);
+      selected?.b.focus();
+      arrive(set);
+    }, "cs-list-toggle");
+    if (toggle) toggle.setAttribute("aria-expanded", "false");
     const set = add(box, "div", null, "cs-options" + (offer.numbered ? " cs-numbered" : ""));
     set.setAttribute("role", "radiogroup");
-    set.setAttribute("aria-label", item.label + (g.label ? ", " + g.label : ""));
+    set.setAttribute("aria-label", title);
+    if (listed) {
+      set.className += " cs-list";
+      set.hidden = true;
+      box.onkeydown = event => {
+        if (event.key !== "Escape" || set.hidden) return;
+        event.stopPropagation();
+        event.preventDefault();
+        closeList(true);
+      };
+      box.onfocusout = event => {
+        if (!box.contains(event.relatedTarget) && activeList?.set === set) closeList();
+      };
+    }
     const thumb = add(set, "i", null, "cs-thumb");
     const made = g.choices.map((choice, i) => {
-      const b = button(set, null, key + ":option-" + (offset + i), () => press(key, c.offer.groups[index].choices[i]));
+      const b = button(set, null, key + ":option-" + (offset + i), () => {
+        if (listed) closeList(true);
+        press(key, c.offer.groups[index].choices[i]);
+      });
       b.setAttribute("role", "radio");
       const rank = offer.numbered && add(b, "small", "", "cs-rank");
       if (choice.engine && !choice.model && !choice.level) engineMark(add(b, "i"), {provider: choice.engine});
       const label = add(b, "span", choice.name);
       if (choice.pick) {
         b.dataset.pick = "";
-        add(b, "small", "Marshal’s pick");
+        b.title = "Marshal’s pick";
       }
       if (choice.soon) {
         b.setAttribute("aria-disabled", "true");
@@ -431,12 +479,15 @@ export function mountConsoleSettings(root, host) {
         add(b, "small", "Soon");
       }
       if (choice.forbidden) b.disabled = true;
-      if (choice.forbidden || choice.meaning) b.title = visible(choice.forbidden || choice.meaning);
+      if (choice.forbidden || choice.meaning) b.title = [b.title, visible(choice.forbidden || choice.meaning)].filter(Boolean).join(" · ");
       b.onkeydown = event => {
         const last = made.length - 1;
         const next = {ArrowLeft: i - 1, ArrowUp: i - 1, ArrowDown: i + 1, ArrowRight: i + 1, Home: 0, End: last}[event.key];
         if (typeof next !== "number") return; // Enter and Space press the choice.
-        const target = made[(next + made.length) % made.length].b;
+        const step = ["ArrowLeft", "ArrowUp", "End"].includes(event.key) ? -1 : 1;
+        let cursor = (next + made.length) % made.length;
+        while (made[cursor].b.disabled && cursor !== i) cursor = (cursor + step + made.length) % made.length;
+        const target = made[cursor].b;
         made.forEach(m => { m.b.tabIndex = m.b === target ? 0 : -1; });
         target.focus();
         event.preventDefault();
@@ -444,7 +495,7 @@ export function mountConsoleSettings(root, host) {
       };
       return {b, label, rank};
     });
-    return {set, thumb, made, at: null};
+    return {set, thumb, made, toggle, title, at: null};
   }
 
   function flip(c, item, g) {
@@ -485,13 +536,12 @@ export function mountConsoleSettings(root, host) {
   // The words under the control: what Marshal would choose and why when the
   // server says so, else what the setting is for.
   function lead(item, offer) {
-    const {row, facts, current} = item;
+    const {facts} = item;
     if (item.lock) return item.lock === "Read only here." ? "" : "Locked · " + item.lock;
     if (facts.pick) {
-      const names = offer.groups.map(g => g.choices.find(o => o.pick)?.name).filter(Boolean).join(" · ") || facts.pick;
-      const same = offer.groups.length ? offer.groups.every(g => { const p = g.choices.find(o => o.pick); return !p || p.checked; }) : facts.pick === current;
-      const why = facts.why || facts.reason;
-      return (same ? "Marshal would choose the same. " : "Marshal would choose " + names + ". ") + (why || "");
+      const why = facts.why || facts.reason || item.sentence || "";
+      const picked = offer.groups.flatMap(g => g.choices.filter(o => o.pick && !o.checked).map(o => o.name));
+      return [picked.join(" · "), why].filter(Boolean).join(" — ");
     }
     if (item.claude) return "Marshal reads your Claude sign-in token only to show limits. Access is read-only.";
     const chosen = item.models && offer.groups[0]?.choices.find(o => o.checked)?.meaning;
@@ -502,7 +552,9 @@ export function mountConsoleSettings(root, host) {
     const item = itemOf(key), c = cells.get(key);
     if (disposed || !item || !c) return;
     const {row, facts} = item, open = openKey === key;
-    const offer = c.offer = offers(item, kept), sent = wanted.get(key);
+    const sent = wanted.get(key);
+    // A second click on Thinking must keep a model still being saved.
+    const offer = c.offer = offers(sent && item.models ? {...item, row: {...row, value: sent.value}} : item, kept);
     for (const g of offer.groups) for (const o of g.choices) {
       const value = o.send ?? o.value;
       o.checked = sent && offer.groups.length === 1 ? sent.shown === value || sent.value === value :
@@ -510,6 +562,7 @@ export function mountConsoleSettings(root, host) {
     }
     const known = offer.groups.length ? "" : row.value || row.effective;
     setText(c.name, item.label);
+    if (c.summary) setText(c.summary, row.value === "none none" ? "Engine’s own" : stillWord(item, offer));
     c.el.dataset.value = String(item.current);
     c.el.dataset.busy = sent ? "true" : "false";
     c.head.setAttribute("aria-expanded", String(open));
@@ -523,6 +576,7 @@ export function mountConsoleSettings(root, host) {
       const focus = c.control.contains(doc.activeElement) ? doc.activeElement.dataset.focus : "";
       const old = c.sets?.map(s => s.at);
       c.shape = shape;
+      if (activeList && c.control.contains(activeList.set)) closeList();
       c.control.replaceChildren();
       c.sets = c.flip = undefined;
       if (item.lock) {
@@ -557,9 +611,19 @@ export function mountConsoleSettings(root, host) {
         if (rank) setText(rank, String(order.indexOf(offer.groups[i].choices[n].value) + 1));
         if (!s.set.contains(doc.activeElement)) b.tabIndex = n === Math.max(0, at) ? 0 : -1;
       });
-      place(s, s.made[at]?.b);
+      if (s.toggle) {
+        const current = offer.groups[i].choices[at];
+        const name = current?.name || stillWord(item, offer);
+        setText(s.toggle, name);
+        s.toggle.setAttribute("aria-label", s.title + ", " + visible(name));
+        s.toggle.title = current?.pick ? "Marshal’s pick" : "";
+        if (current?.pick) s.toggle.dataset.pick = "";
+        else delete s.toggle.dataset.pick;
+      } else place(s, s.made[at]?.b);
     });
-    setText(c.lead, [standing(row), lead(item, offer)].filter(Boolean).join(" "));
+    const reason = lead(item, offer);
+    const longHelp = !item.lock && !item.claude && reason.length > 90;
+    setText(c.lead, [standing(row), longHelp ? "" : reason].filter(Boolean).join(" "));
     c.lead.hidden = !c.lead.textContent;
 
     const note = notes.get(key), noteKey = JSON.stringify([note, !!item.restart, item.outside, item.cap?.warning]);
@@ -593,6 +657,7 @@ export function mountConsoleSettings(root, host) {
           writer(c.details, item);
         }
         if (item.restart) button(c.details, "Restart the chat with this now", key + ":restart-now", () => send(key, String(row.value), undefined, false, true), "cv-act");
+        if (longHelp && reason !== item.help) add(c.details, "p", reason);
         if (item.help && item.help !== c.lead.textContent) add(c.details, "p", item.help);
         const table = add(c.details, "dl", null, "cs-facts");
         const fact = (name, value) => { if (hasValue(value)) { add(table, "dt", name); add(table, "dd", value); } };
@@ -649,7 +714,7 @@ export function mountConsoleSettings(root, host) {
     if (was) move(s.thumb, {transform: [`translate(${was.x - at.x}px, ${was.y - at.y}px) scaleX(${was.w / at.w})`, "none"]});
   }
   function replace() {
-    for (const c of cells.values()) c.sets?.forEach(s => { s.at = null; place(s, s.made.find(({b}) => b.getAttribute?.("aria-checked") === "true")?.b); });
+    for (const c of cells.values()) c.sets?.forEach(s => { if (s.toggle) return; s.at = null; place(s, s.made.find(({b}) => b.getAttribute?.("aria-checked") === "true")?.b); });
   }
   function replaceAll() {
     replace();
@@ -662,16 +727,25 @@ export function mountConsoleSettings(root, host) {
   function plan() {
     const left = items.map(i => i.row.key), take = keys => keys.filter(k => left.includes(k)).map(k => left.splice(left.indexOf(k), 1)[0]);
     const first = firstKeys.map(keys => keys.find(k => itemOf(k) && itemOf(k).row.scope !== "build")).filter(Boolean);
-    const models = [engineKey, "marshal-choice", ...["claude", "codex", "agy", "opencode"].filter(e => itemOf(e + "-worker-choice")?.models.installed).map(e => e + "-worker-choice")];
+    const workers = engines.map(e => e + "-worker-choice");
     const out = [
-      {title: "Work", keys: take(first)},
-      {title: "Models", keys: take(models)},
-      {title: "Look", keys: [], status: !!host.editStatus}
+      {title: "Work", keys: take(first.filter(k => !workers.includes(k)))},
+      {title: "Models", keys: take([engineKey, "marshal-choice"])},
+      {title: "Worker models", keys: take(workers), workers: true},
+      {title: "Look", keys: [], status: !!host.editStatus, nav: !!items.length}
     ];
     const groups = new Map(Object.keys(groupTitles).map(g => [g, []]));
     for (const key of left) groups.get(groupTitles[itemOf(key).group] ? itemOf(key).group : "advanced").push(key);
     for (const [g, keys] of groups) out.push({title: groupTitles[g], keys, rest: true});
-    return out.filter(s => s.keys.length || s.status);
+    return out.filter(s => s.keys.length || s.status || s.nav);
+  }
+
+  // The shell owns navigation and remembers the choice across visits.
+  let navigation;
+  function drawSections() {
+    if (!navigation) return;
+    const selected = host.sections?.current() || "menu";
+    for (const [value, b] of navigation) b.setAttribute("aria-pressed", String(value === selected));
   }
 
   function build() {
@@ -682,21 +756,57 @@ export function mountConsoleSettings(root, host) {
     few.replaceChildren();
     rest.replaceChildren();
     sections.length = 0;
-    const columns = [add(few, "div", null, "cs-column"), add(few, "div", null, "cs-column")];
+    navigation = undefined;
+    closeList();
     for (const s of next) {
-      const box = add(s.rest ? rest : columns[s.title === "Models" ? 1 : 0], "section", null, "cs-section");
+      const box = add(s.rest ? rest : few, "section", null, "cs-section");
       add(box, "h2", s.title);
       const body = add(box, "div", null, "cs-cells");
-      for (const k of s.keys) cell(body, itemOf(k));
+      for (const k of s.keys) {
+        if (!s.workers) { cell(body, itemOf(k)); continue; }
+        const engine = itemOf(k).models.engine;
+        const fold = button(body, null, k + ":fold", () => {
+          c.el.hidden = !c.el.hidden;
+          fold.setAttribute("aria-expanded", String(!c.el.hidden));
+          if (!c.el.hidden) { arrive(c.el); replace(); }
+        }, "cs-fold");
+        fold.setAttribute("aria-expanded", "false");
+        engineMark(add(fold, "i"), {provider: engine});
+        add(fold, "span", nameOf(engine));
+        const summary = add(fold, "span", "", "cs-summary");
+        const c = cell(body, itemOf(k));
+        c.fold = fold;
+        c.summary = summary;
+        c.el.hidden = true;
+      }
+      const look = [];
+      if (s.nav) {
+        const row = add(body, "section", null, "cs-cell cs-navigation");
+        look.push({row, terms: "sections menu from the m rail of icons"});
+        add(row, "span", "Sections", "cs-name");
+        const options = add(row, "div", null, "cs-options");
+        options.setAttribute("role", "group");
+        options.setAttribute("aria-label", "Sections");
+        navigation = new Map();
+        for (const [value, name] of [["menu", "Menu from the M"], ["icons", "Rail of icons"]]) {
+          const b = button(options, name, "sections:" + value, () => {
+            host.sections.choose(value);
+            drawSections();
+          });
+          b.disabled = !host.sections?.choose;
+          navigation.set(value, b);
+        }
+      }
       if (s.status) {
         const row = add(body, "section", null, "cs-cell");
+        look.push({row, terms: "status line"});
         const line = add(row, "div", null, "cs-head");
         add(line, "span", "Status line", "cs-name");
         button(line, "Choose what it shows", "status-line", host.editStatus, "cs-quiet");
       }
-      sections.push({...s, box});
+      sections.push({...s, box, look});
     }
-    columns[0].appendChild(sent);
+    rest.appendChild(sent);
   }
 
   function filter() {
@@ -705,23 +815,30 @@ export function mountConsoleSettings(root, host) {
       let any = false;
       for (const key of s.keys) {
         const item = itemOf(key), hit = !query || (item.label + " " + key + " " + (item.sentence || "") + " " + (item.help || "")).toLowerCase().includes(query);
-        cells.get(key).el.hidden = !hit;
+        const c = cells.get(key);
+        if (c.fold) c.fold.hidden = !hit;
+        c.el.hidden = !hit || !!c.fold && c.fold.getAttribute("aria-expanded") !== "true";
         if (hit) { any = true; found++; }
         if (s.rest) behind++;
       }
-      if (s.status && query) any = any || "status line".includes(query);
-      s.box.hidden = !any && !(s.status && !query);
+      for (const {row, terms} of s.look) {
+        row.hidden = !terms.includes(query);
+        if (!row.hidden) { any = true; found++; }
+      }
+      s.box.hidden = !any;
     }
     rest.hidden = !moreOpen && !query;
     sent.hidden = !sentRows.size || !!query && !sent.textContent.toLowerCase().includes(query);
     past.hidden = !moreOpen || !!query;
-    more.hidden = !behind || !!query;
+    if (!sent.hidden) found++;
+    more.hidden = !items.length && !sentRows.size && !past.textContent;
     more.setAttribute("aria-expanded", String(moreOpen));
     moreName.textContent = moreOpen ? "Fewer settings" : "More settings";
-    moreCount.textContent = moreOpen ? "" : String(behind);
+    moreCount.textContent = moreOpen || !behind ? "" : String(behind + sentRows.size);
     setText(none, !items.length ? "No settings reported yet." : query && !found ? "No setting is called that." : "");
     none.hidden = !none.textContent;
-    find.hidden = !items.length;
+    find.hidden = !moreOpen;
+    view.dataset.searching = String(!!query);
     setText(says, !items.length ? "" : items.every(i => i.lock) ? "Read only here. The values can be seen, not changed." :
       "One press changes a value, and it works at once.");
     replaceAll();
@@ -802,6 +919,7 @@ export function mountConsoleSettings(root, host) {
       // authority without replacing the input, caret or keyboard position.
       const now = JSON.stringify(updated.map(({cap, pin, restart, ...others}) => [others, restart?.attemptId, cap?.revision, cap?.warning, pin?.revision]));
       if (now === signature) {
+        drawSections();
         record(frame.settings?.changes);
         sending(frame);
         updated.forEach((entry, i) => { items[i].cap = entry.cap; items[i].restart = entry.restart; items[i].pin = entry.pin; });
@@ -819,6 +937,7 @@ export function mountConsoleSettings(root, host) {
       }
       for (const key of drafts.keys()) if (!itemOf(key) || itemOf(key).lock) drafts.delete(key);
       build();
+      drawSections();
       for (const {row} of items) paint(row.key);
       record(frame.settings?.changes);
       sending(frame);

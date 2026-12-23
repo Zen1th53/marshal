@@ -307,6 +307,10 @@ export function mountConsoleSettingsAdapter(root, host) {
     docsURL: host.docsURL,
     choose: host.choose,
     editStatus: host.editStatus,
+    // Until the shell supplies the preference, reflect its showroom variant.
+    sections: host.sections || {
+      current: () => globalThis.location?.search && new URLSearchParams(location.search).get("sections") === "icons" ? "icons" : "menu"
+    },
     evidence: host.evidence,
     claudeLimitsKey: host.claudeLimitsKey,
     submit, check
