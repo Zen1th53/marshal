@@ -231,6 +231,29 @@ A new Console, one chat for every Marshal, and nothing granted without your answ
 - Steps Marshal takes by itself, such as going on after a limit resets or after a restart, or trying a stuck task again, no longer act in your name. The delivery to main and every card stay yours.
 - A change of the goal you make on the Web goes on as yours.
 - On the Web, the details of a task open also when one of its attempts took a minute or more.
+- Marshal no longer crashes when it is closed in the moment after a Manual build was saved. It says that the work is kept.
+- `/claude continue --fork-session` and `/claude resume --last --fork-session` work in a copy; before, new messages went into the original conversation.
+- A Claude worker whose order or plan names no model starts on the model that Settings shows.
+- In Auto, good work is no longer refused at the final check because one of its checks was skipped, for example `go test ./...` in a project where a package has no tests.
+- When Marshal was killed in an Auto build before you accepted the architecture, the architecture is offered to you again, and delivery goes on after you accept it.
+- "Deliver anyway" delivers, and so does an ordinary Auto delivery, when one of the checks did not run; before, both stopped and said that the project had changed.
+- In Auto, a plan that names a model which the engine does not list goes on with one that it lists.
+- "Open in browser" on the architecture card opens the review in the Web Console and not on the older Board page.
+- In the terminal, A switches Advanced while a card waits for you; pages that would cover the card stay closed and say why.
+- In the terminal, s stops or continues an Auto run also while a card waits; going on from a pause still needs Enter.
+- In the terminal, file names after @ are offered before a conversation is open.
+- `marshal doctor --verbose` lists the settings that you pinned.
+- On the Web, a confirmation that expired no longer keeps other messages from being sent; the change can be previewed again.
+- On the Web, a sent Auto note no longer comes back as unsent, a message you pull back is in the box again, and running times follow the clock of the computer that runs Marshal.
+- In the terminal, the note you type for "Return order-1" goes to the task and not to the Marshal's chat.
+- The Console says "Not sent" for a message that the provider refused.
+- On the Web, a paused Auto run that needs a new plan shows its requirements card with its button.
+- Another engine that goes on with a long conversation is told what is still saved of it, and you are told when older turns were left out.
+- An answer to a question card that was refused before it was sent can be given again.
+- In Manual, Stop takes back "Wait for the reset": nothing starts by itself after the reset, and the card asks you again.
+- In the terminal, a number you type just as a question appears no longer answers it.
+- Logs mark a refused merge, a stopped delivery and a refused result as failed.
+- When a provider reaches its limit while a plan is being made, Manual keeps the task where it is and asks you; Auto moves it and says so.
 
 ### Governed edition
 
