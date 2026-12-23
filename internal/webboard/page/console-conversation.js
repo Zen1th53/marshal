@@ -219,7 +219,12 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (frame) {
       view.turns = frame.thread?.turns;
       view.thread.element.hidden = view.composer.element.hidden = !project;
-      if (project) view.thread.update(frame.thread || {available: false}, !frame.console?.mode && !frame.conversation);
+      let thread = frame.thread || {available: false};
+      if (frame.console?.mode && !thread.available && !thread.note && !frame.conversation) {
+        const note = !frame.marshal?.provider ? "No engine is your Marshal yet." : cap || view.say ? "" : closedReason(frame);
+        if (note) thread = {...thread, note};
+      }
+      if (project) view.thread.update(thread, !frame.console?.mode && !frame.conversation);
     } else {
       view.thread.lost();
     }

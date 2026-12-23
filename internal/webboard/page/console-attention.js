@@ -341,7 +341,8 @@ export function createAttention(root, controller) {
           actions.firstChild?.focus();
           return;
         }
-        if (action.choice?.id === "inbox.inspect") {
+        // These only show something. The card still waits for its answer.
+        if (action.choice?.id === "inbox.inspect" || action.name === "choice:pause/details/") {
           trigger.textContent = label;
           trigger.className = "";
           return;
@@ -811,9 +812,18 @@ function mergeOffer(f, words, runId, controller) {
   return {line: typed ? words.replace(typed[0], "") : words, task, cap: caps.length === 1 ? caps[0] : null};
 }
 
-// runOffer is the button for the step that follows the last merge: the final check
-// or the delivery. It is offered only when the Board offers exactly that step.
+// runOffer is the button for a step that is the owner's to order: a build, or after the
+// last merge the final check or the delivery. It is offered only when the Board offers
+// exactly that step.
 function runOffer(f, words, runId, controller) {
+  // A build that was stopped, or not started yet, waits for the owner's order.
+  const build = /^(\S+) is ready to build$/.exec(words)?.[1];
+  if (build) {
+    const offers = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
+      c.token && c.op === "manual/build" && c.target.kind === "run" && c.taskId === build &&
+      c.runId === c.target.id && (!runId || c.runId === runId)) : [];
+    return offers.length === 1 ? {cap: offers[0], label: "Build " + build} : null;
+  }
   const step = /^every task is merged: (run the final check|close the run to deliver it)/.exec(words)?.[1];
   const op = step && (step.startsWith("run") ? "manual/check" : "manual/close");
   const caps = op && controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
@@ -895,7 +905,8 @@ function selection(f, kind, review, controller) {
       if (!owner && !inTitle && !seen && !offer && !wait && c.id !== "delivery.show" && !lines.some(Boolean)) continue;
       // Only the Board names a continuation target. The click spends the
       // exact choice token and waits for its receipt like any other decision.
-      const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value : c.label;
+      const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value :
+        c.label.replace(/ in the Web Board$/, "");
       let key;
       if (owner && auto) key = c.value === "allow" ? "y" : ["deny", "defer", "keep"].includes(c.value) ? "n" : undefined;
       if (d.kind === "ask" && /^[1-9]$/.test(c.key)) key = c.key;
@@ -951,7 +962,9 @@ function selection(f, kind, review, controller) {
       actions.push({name, label: "Inspect request", run: shown => controller.openInbox(subject, shown)});
     }
   } else if (kind === "chat" || kind === "owner") {
-    const words = kind === "chat" && f.nowLine?.chatPrompt || f.nowLine?.fromYou || f.waiting?.label || "";
+    const words = (kind === "chat" && f.nowLine?.chatPrompt || f.nowLine?.fromYou || f.waiting?.label || "")
+      // This page has no choice of the engine, so the command says where it is typed.
+      .replace("`/marshal model <name>` chooses one yourself", "type /marshal model <name> in the terminal to choose one yourself");
     const offer = mergeOffer(f, words, f.console.attention.runId, controller);
     lines.push(offer.line);
     if (offer.cap) work(offer.cap, "Merge " + offer.task, false);
