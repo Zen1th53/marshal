@@ -503,7 +503,7 @@ for (const [name, second] of [['the second click of a double-click', 2], ['a cli
       assert.ok(await run(() => !!document.querySelector('.ca-code')), 'the diff closed again');
       await pause(600);
       await click('Deliver', withText, 'Deliver');
-      await until('the answer', () => /Started|Waiting for the Board/.test(document.querySelector('.ca-status').textContent));
+      await until('the answer', () => /Started|Marshal is on it/.test(document.querySelector('.ca-status').textContent));
       await pause(100);
       assert.deepEqual(posts.map(p => [p.choice, p.value, p.token]), [['from-you.decide', 'allow', 'one']]);
     }

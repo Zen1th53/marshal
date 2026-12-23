@@ -37,7 +37,7 @@
 #console-shell .cc-item { display:flex; align-items:center; max-width:100%; padding-inline-start:10px; border:1px solid var(--line); border-radius:var(--radius-md); margin-bottom:8px; }
 /* What waits stands in plain lines above the box: the words, then what can be done. */
 #console-shell .console-delivery .cc-item { flex-wrap:wrap; justify-content:flex-end; margin:0; padding:2px 0; border:0; border-top:1px solid var(--line); border-radius:0; }
-#console-shell .console-delivery .cc-item > .cc-words { flex:1 1 220px; min-width:0; min-height:0; padding:6px 0; color:var(--text); font:13px/1.5 var(--sans); text-align:start; white-space:normal; overflow-wrap:anywhere; }
+#console-shell .console-delivery .cc-item > .cc-words { flex:1 1 220px; min-width:0; min-height:0; margin:6px 0; padding:0; color:var(--text); font:13px/1.5 var(--sans); text-align:start; white-space:normal; overflow-wrap:anywhere; }
 #console-shell .console-delivery .cc-item > .cc-words[aria-expanded="false"] { display:-webkit-box; overflow:hidden; -webkit-box-orient:vertical; -webkit-line-clamp:3; }
 #console-shell .console-delivery .cc-item > .cc-words[aria-expanded="true"] { max-height:40dvh; overflow-y:auto; }
 #console-shell .console-delivery .cc-item button:not(.cc-words) { flex:none; white-space:nowrap; font:12.5px/1.4 var(--sans); }

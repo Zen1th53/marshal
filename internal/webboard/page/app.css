@@ -984,7 +984,7 @@ main { max-width: none; padding-inline: var(--space-6); }
 #console-shell:has(#console-auto > .console-auto:not([hidden])) #console-lead { display:none; }
 #console-first, #console-attention, #console-auto { flex:none; min-width:0; }
 #console-attention:has(.ca-card) { margin-bottom:10px; }
-#console-shell #console-why { max-width:60ch; margin:0; padding:0 20px 10px; color:var(--muted); font:15px/1.55 var(--sans); overflow-wrap:anywhere; }
+#console-shell #console-why { max-width:60ch; margin:0; padding:0 0 10px; color:var(--muted); font:15px/1.55 var(--sans); overflow-wrap:anywhere; }
 /* One centred column: the composer and its results line up with the text above. */
 #console-composer {
   position:relative; flex:none; box-sizing:border-box; width:100%; max-width:760px; margin:0 auto; padding:0 20px 0;
@@ -1007,6 +1007,9 @@ main { max-width: none; padding-inline: var(--space-6); }
   position:absolute; left:50%; bottom:10px; translate:-50% 0; width:max-content; max-width:calc(100% - 40px); padding:6px 16px;
   border:1px solid var(--line); border-radius:var(--radius-md); background:var(--panel-2); box-shadow:var(--float); font:500 13px/1.5 var(--sans);
 }
+/* While the page begins the word stands beside the question, not on it. */
+@media (min-width:720px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { left:auto; right:20px; translate:none; } }
+@media (max-width:719px) { #console-shell[data-start] #console-feedback .feedback:is(.ok,.wait) { bottom:56px; } }
 #console-feedback #command-failure { color:var(--bad); border-color:var(--bad); }
 #console-feedback [data-console-repeat] { display:none; }
 #console-feedback button { min-height:44px; max-width:100%; white-space:normal; }

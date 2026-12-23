@@ -29,6 +29,8 @@
     ["", "decide:card.choose/", "worker"],
     ["", "work:manual/merge", "merged"],
     ["", "work:manual/architecture", "arch-drawing"],
+    ["", "work:manual/goal", "plan-steps"],
+    ["plan-steps", "work:manual/plan", "answer"], ["", "work:manual/tasks", "plan-ready"], ["", "work:manual/use-plan", "work-two"],
     ["", "work:task/return", "worker"],
     ["", "set:work-mode/manual", "open"]
   ];
@@ -61,8 +63,6 @@
   function shown() {
     const f = JSON.parse(JSON.stringify(frame));
     const talk = f.conversation, turns = f.thread?.turns || [];
-    if (f.top && !f.top.autoLocked) f.top.autoLocked = "Auto is locked in this version and comes back soon. In Manual you order each step of the same work.";
-    for (const c of f.settingsActions?.capabilities || []) if (c.target?.id === "work-mode" && c.values) c.values = c.values.filter(v => v !== "auto");
     if (f.settings) f.settings.engines ||= engines;
     if (talk) {
       talk.id += "-" + jump;
@@ -397,7 +397,19 @@
     return true;
   }
 
+  // What the next answer of the server is, chosen in this panel. It holds for
+  // one press.
+  let answers = "";
+  function other() {
+    const how = answers;
+    answers = "";
+    if (answering) answering.value = "";
+    if (how === "expired") { lose("expired"); return soon({status: "refused", text: ""}, 401, 200); }
+    if (how === "changed") return soon({status: "stale", text: "This changed a moment ago. Look at it again."}, 409, 200);
+    return soon({status: "refused", text: "Refused: the branch due-dates moved while you were reading. Nothing was changed."}, 200, 200);
+  }
   function act(body) {
+    if (answers && !body.preview && body.payload?.key !== "console-display") return other();
     if (body.preview) return soon({status: "preview", confirmation: "synthetic-confirmation"}, 200, 20);
     if (body.action === "say") { said(body.text); return soon({status: "sent", text: "Sent to the Marshal."}); }
     // A card's answer takes the time it takes, and some open a step of their own.
@@ -480,14 +492,16 @@
   }
   // The conversations of the list. A name or a pin given here stays.
   const others = [
-    {id: "synthetic-import", title: "Import tasks from a file", provider: "Claude", ago: 26},
-    {id: "synthetic-sharing", title: "Who may see a shared list?", provider: "Codex", ago: 51},
-    {id: "synthetic-first", title: "Read this project and explain it", provider: "Claude", ago: 74}
+    {id: "synthetic-import", title: "Import tasks from a file", provider: "claude", ago: 26},
+    {id: "synthetic-sharing", title: "Who may see a shared list?", provider: "codex", ago: 51},
+    {id: "synthetic-first", title: "Read this project and explain it", provider: "claude", ago: 74},
+    {id: "synthetic-own", title: "Plan the due dates", provider: "claude", own: true, ago: 80}
   ], own = {title: "Due dates for tasks"};
-  const talks = () => [{...own, id: frame.conversation?.id + "-" + jump, provider: "Claude", ago: 0, back: false}, ...others]
+  const talks = () => [{...own, id: frame.conversation?.id + "-" + jump, provider: "claude", ago: 0, back: false}, ...others]
     .map(({ago, ...entry}) => ({...entry, updatedAt: new Date(Date.now() - ago * 3600e3).toISOString()}))
     .sort((a, b) => !!b.pinned - !!a.pinned);
   function conversation(body) {
+    if (answers && !["sessions", "text", "earlier", "messages"].includes(body.action)) return other();
     const entry = others.find(o => o.id === body.target) || own;
     if (body.action === "rename") { entry.title = body.text; return soon({status: "done", text: "Renamed."}); }
     if (body.action === "pin" || body.action === "unpin") { entry.pinned = body.action === "pin"; return soon({status: "done", text: "Done."}); }
@@ -533,6 +547,12 @@
     }
     case "/api/details": return scene.details ? soon({...scene.details, scope: at.searchParams.get("run") || scene.details.scope}) : refused("No run is open.");
     case "/api/details/page": {
+      // The switch in this panel also holds for a diff that is opened.
+      if (answers) {
+        const how = answers;
+        answers = answering.value = "";
+        return how === "changed" ? soon({status: "stale", text: ""}, 409, 200) : how === "expired" ? (lose("expired"), soon({}, 401, 200)) : refused("Nothing was kept.");
+      }
       const page = at.searchParams.get("id") || "", other = page.startsWith("synthetic-source-") && changes[page.slice(17)];
       if (other) return soon(other, 200, 120);
       const kept = scene.diffs || [...scenes.values()].find(s => s.diffs)?.diffs || {}, text = Object.values(kept)[0];
@@ -568,7 +588,7 @@
   globalThis.showroomImport = async name => globalThis.showroomModule(name);
 
   // ---- the switcher in the corner, apart from the page's own styles
-  let label, picker, replay, tempo, box;
+  let label, picker, replay, tempo, box, answering;
   function paint() {
     if (!label) return;
     label.textContent = scene.title + (ended ? "" : " …");
@@ -602,6 +622,9 @@
       <select id="play" aria-label="Play a sequence"></select>
       <div class="row"><button type="button" id="again">Play again</button><select id="tempo" aria-label="Speed">
         <option value="1">1×</option><option value="0.5">½×</option><option value="0.25">¼×</option></select></div>
+      <select id="answers" aria-label="The next answer is">
+        <option value="">The next answer: taken</option><option value="refused">The next answer: refused</option>
+        <option value="changed">The next answer: it changed meanwhile</option><option value="expired">The next answer: the link expired</option></select>
       <button type="button" id="rail"></button>
       <button type="button" id="living"></button>
       <p>Or use the page: send a message, answer the card, change the model.</p></div></details>`;
@@ -610,6 +633,8 @@
     picker = root.getElementById("show");
     replay = root.getElementById("play");
     tempo = root.getElementById("tempo");
+    answering = root.getElementById("answers");
+    answering.onchange = () => { answers = answering.value; };
     const option = (into, value, text) => { const o = document.createElement("option"); o.value = value; o.textContent = text; into.append(o); };
     option(picker, "", "Show a state…");
     option(replay, "", "Play a sequence…");

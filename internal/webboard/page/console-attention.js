@@ -306,11 +306,12 @@ export function createAttention(root, controller) {
     // Anything on the page can move the answers: a longer message, a waiting
     // one, a question of another view, the owner's own scrolling. So their place
     // itself is compared, ten times a second and again at the press. A card
-    // that rises into its place is no such move.
+    // that rises into its place is no such move, so no place counts until it
+    // has arrived.
     function steady() {
-      const now = actions.getBoundingClientRect?.();
-      if (!now) return;
-      if (ground && rising === null && (Math.abs(ground.top - now.top) > 1 || Math.abs(ground.left - now.left) > 1)) moved();
+      const now = rising === null ? actions.getBoundingClientRect?.() : null;
+      if (!now) { ground = null; return; }
+      if (ground && (Math.abs(ground.top - now.top) > 1 || Math.abs(ground.left - now.left) > 1)) moved();
       ground = {top: now.top, left: now.left};
     }
     if (typeof ResizeObserver === "function") {

@@ -153,6 +153,11 @@ func showTasks(t *testing.T) []*showView {
 		v := showWork(t)
 		v.board.Tasks, v.board.Lanes, v.board.Plan, v.board.Top.Run, v.board.CurrentRunID, v.caps = nil, vm.Lanes{}, vm.Plan{}, "", "", nil
 		v.board.Top.Workers, v.board.Top.Reviewing, v.board.Top.State = 0, 0, "READY"
+		if view == "tasks" {
+			for _, op := range []string{"manual/plan", "manual/tasks"} {
+				v.caps = append(v.caps, SettingCapability{Op: op, Target: Target{Kind: "goal", ID: "synthetic-goal"}, Revision: 1, AttemptID: "synthetic-goal"})
+			}
+		}
 		add(v, view, view+"-empty", title, 0)
 	}
 	return out

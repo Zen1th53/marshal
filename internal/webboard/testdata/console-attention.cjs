@@ -636,6 +636,24 @@ function paused(cause, caps = []) {
     paused: {kind: "auth", title: "Paused · codex not signed in", cause, will: "retry T02.", tasks: [], actions: [], binding: "b"}};
 }
 
+// The way a card rises into its place is no move of its buttons.
+async function rise() {
+  const sent = [];
+  const v = mount({decide: choice => { sent.push(choice.value); return {status: "started"}; }});
+  v.update(decision("delivery", [{id: "from-you.decide", value: "allow", label: "Deliver"}]));
+  const deliver = v.button("Deliver"), place = {top: 640, left: 360};
+  deliver.parent.parent.getBoundingClientRect = () => ({...place});
+  deliver.onpointerdown({timeStamp: now});
+  elapse(400);
+  place.top = 600;
+  now += 600;
+  deliver.onpointerdown({timeStamp: now});
+  deliver.onclick({detail: 1});
+  await settle();
+  assert.deepEqual(sent, ["allow"]);
+  v.destroy();
+}
+
 // A sign-in runs outside this page: its command is copied, never typed, and
 // the check stands beside the way on and leaves the card open.
 async function signin() {
@@ -734,6 +752,7 @@ function savedAnswer() {
   facts();
   await longDiff();
   await stillness();
+  await rise();
   await signin();
   await planner();
   savedAnswer();
