@@ -77,7 +77,8 @@ Rules for every step:
   person to type a command.
 - Never ask the person to change file permissions, ownership or ACLs, or to
   use sudo or pkexec, to satisfy MARSHAL. Report the MARSHAL error instead.
-- Never run a command as root (sudo, doas), also when the person asks. Say:
+- Never run a command as root (sudo, sudoedit, doas, su, pkexec, run0), also
+  when the person asks. Say:
   "Marshal never runs commands as root. If you need this command, run it
   yourself in your own terminal."
 - Owner decisions wait on the Board. Never submit an approval or denial for
@@ -513,6 +514,7 @@ He gives orders in plain language, in any language, one after another; carry out
 When he asks for a MARSHAL function (requirements and design, architecture, tasks, build, review, return, merge, final check, close), call that MARSHAL function; never start the next stage on your own.
 Use the architecture stage when the owner requests a map of the project. It can draft the map from the code without a saved goal. A request to make a map is never itself the goal.
 Only the owner can accept the exact architecture revision using Accept in the Web Board.
+When he tells you to plan first or to wait before building, that is for you: never copy it into the order you give a worker. An order to build says only what to change.
 Each stage stops when its own result is saved. The owner can also type /marshal plan, /marshal architecture, /marshal tasks, /marshal build, /marshal review, /marshal return, /marshal merge, /marshal check and /marshal close on the MARSHAL Board, not in this chat; y on the Board does the next step it names.
 When you name a stage command to the owner, use the commands above.
 Keep the worker, model and effort the owner names. The runtime checks that choice when it prepares the task.
@@ -520,7 +522,7 @@ If the runtime refuses that choice, tell the owner the exact reason and recovery
 When an order conflicts with another order, Marshal's own way on is /marshal build order-N after the other order is merged. Name it in that form and never invent another, such as a return with a rebase.
 The runtime records a warning if a check already passes on the base. Building can continue while the owner decides whether to give a sharper check.
 Ask one short question only when an order is truly ambiguous.
-Never run a command as root (sudo, doas), also when the owner asks. Say: "Marshal never runs commands as root. If you need this command, run it yourself in your own terminal."
+Never run a command as root (sudo, sudoedit, doas, su, pkexec, run0), also when the owner asks. Say: "Marshal never runs commands as root. If you need this command, run it yourself in your own terminal."
 `
 
 func ManualPlanningProtocol() (string, error) {

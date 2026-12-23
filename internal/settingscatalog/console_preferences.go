@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"strings"
 )
@@ -190,6 +191,25 @@ func ApplyConsolePreference(path string, c ConsolePreference, actor string, expe
 		return Preferences{}, err
 	}
 	return ApplyPreference(path, ConsolePreferenceKey, string(data), actor, expected)
+}
+
+// ConsolePreferenceReset is the value with which the owner goes back to the
+// default layout. It is the only save that replaces a record this version
+// cannot read; the record is first kept as DamagedConsolePath.
+const ConsolePreferenceReset = "reset"
+
+// DamagedConsolePath names the copy of the unreadable record that the reset
+// of the given revision replaced.
+func DamagedConsolePath(path string, revision int64) string {
+	return fmt.Sprintf("%s.console-display-%d", path, revision)
+}
+
+func keepDamagedConsole(path string, p Preferences) error {
+	name := DamagedConsolePath(path, p.Revision)
+	if err := os.WriteFile(name, []byte(p.Values[ConsolePreferenceKey]), 0o600); err != nil {
+		return fmt.Errorf("the saved layout could not be copied, so nothing was reset: %w", err)
+	}
+	return nil
 }
 
 // DisplayChanges projects user receipts for settings snapshots. Keep the

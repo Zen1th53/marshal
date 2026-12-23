@@ -57,13 +57,13 @@ func embeddedPolicy() (*policy.Engine, error) {
 }
 
 // ChangedCoreCopies names the core files whose copy in the project differs
-// from Marshal's own. It only reads. A missing or unreadable copy is not
+// from Marshal's own and from what earlier releases wrote. It only reads. A missing or unreadable copy is not
 // listed: opening the project and marshal doctor report those themselves.
 func ChangedCoreCopies(root string) []string {
 	var changed []string
 	for _, name := range defaultProjectFiles {
 		data, err := os.ReadFile(filepath.Join(root, name))
-		if err == nil && constitution.VerifyCoreFile(name, data) != nil {
+		if err == nil && constitution.VerifyCoreFile(name, data) != nil && !constitution.EarlierCoreFile(name, data) {
 			changed = append(changed, name)
 		}
 	}

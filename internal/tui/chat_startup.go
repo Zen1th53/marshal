@@ -18,6 +18,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/projectid"
 	"github.com/Zen1th53/marshal/internal/statepath"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
 const chatStartupDropped = "Any keys typed in the chat pane during startup were discarded."
@@ -244,11 +245,7 @@ func (w *Workspace) startMarshalChat(ctx context.Context, projectRoot string) (e
 // saving off, so the chat's conversation ID is never captured and it can bind
 // no owner instruction (the browser Accept is refused). The messaging socket
 // and token would also let the Marshal reach the launching session.
-var marshalChatHiddenVars = []string{"TMUX", "TMUX_PANE",
-	"CLAUDECODE", "CLAUDE_CODE_CHILD_SESSION", "CLAUDE_CODE_SESSION_ID",
-	"CLAUDE_CODE_SESSION_ATTENDED", "CLAUDE_CODE_CHILD_NOTES_DIR",
-	"CLAUDE_CODE_MESSAGING_SOCKET", "CLAUDE_CODE_MESSAGING_TOKEN",
-	"CLAUDE_CODE_BRIDGE_SESSION_ID", "CLAUDE_PID"}
+var marshalChatHiddenVars = workerenv.LaunchingSessionVars()
 
 // noPromptSuggestionVar set to false stops Claude Code's suggested prompts,
 // which look like the owner's own text.

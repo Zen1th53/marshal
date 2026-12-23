@@ -607,3 +607,15 @@ func TestSettingDecisionCanceled(t *testing.T) {
 		t.Fatalf("a canceled write left number %d, %v", seq, err)
 	}
 }
+
+// A project that an earlier version made has no log until this one opens it.
+func TestLatestSettingDecisionsWithoutALog(t *testing.T) {
+	s := openTestStore(t)
+	marshalTestProject(t, s)
+	if _, err := s.db.Exec(`DROP TABLE setting_decision_latest`); err != nil {
+		t.Fatal(err)
+	}
+	if latest, err := s.LatestSettingDecisions(t.Context(), "p"); err != nil || len(latest) != 0 {
+		t.Fatalf("latest = %+v, %v", latest, err)
+	}
+}

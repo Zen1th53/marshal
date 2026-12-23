@@ -340,6 +340,8 @@ func (r *Runtime) marshalRunActive(ctx context.Context) bool {
 // hostedOptions is what a conversation adds to its provider's driver.
 type hostedOptions struct {
 	rules hostRules
+	// tell writes a line to the owner's Activity; may be nil.
+	tell  func(string)
 	files *MessageFiles
 	// saved are the owner's choices in this conversation, launch those that came
 	// with its start.
@@ -492,6 +494,9 @@ func (d *hostedDriver) answer(o chattransport.Observation, r ruling) {
 		d.refused, d.why = o.Turn, r.reason
 		d.noteLocked("rule-refused", r.reason, chattransport.OneLine(o.Ask.Summary, 160), "")
 		d.mu.Unlock()
+		if d.tell != nil && r.reason == marshal.RootCommandRefusal {
+			d.tell(r.reason)
+		}
 	}
 	go func() {
 		ctx, cancel := context.WithTimeout(context.Background(), hostFactsWait)

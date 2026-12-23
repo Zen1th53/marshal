@@ -16,6 +16,7 @@ type scope struct {
 	mu                sync.Mutex
 	bridge            *bridge
 	server            WorkerServer
+	agyDeny           []string
 }
 type key struct{}
 
@@ -72,7 +73,7 @@ func Configure(ctx context.Context, provider string, args, env []string) ([]stri
 	case "agy":
 		if s.server != nil {
 			env = nil
-			b.agyWorktree = s.root
+			b.agyWorktree, b.agyDeny = s.root, s.agyDeny
 			if err := configureAntigravityFiles(b, binary, serverArgs, false); err != nil {
 				cleanup()
 				return nil, nil, func() {}, err
