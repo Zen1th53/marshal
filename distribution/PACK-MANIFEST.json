@@ -8011,8 +8011,8 @@
     },
     {
       "path": "internal/architecturereview/review.html",
-      "sha256": "1163c7e5ff5acfc2d6472e7352724c44ef359cd003457f0b91073bc4bba21942",
-      "bytes": 162916
+      "sha256": "07fa5038122e08047562065653902667c04636d4e7e0732716ef5b7a3c807b03",
+      "bytes": 163255
     },
     {
       "path": "internal/architecturereview/review_browser_test.go",
