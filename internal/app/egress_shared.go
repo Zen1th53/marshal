@@ -60,6 +60,8 @@ func projectEgressScopes(history []events.Event) (map[string]*runEgress, error) 
 		case events.EventTypeNetworkEgressNotification:
 			if event.Data["requestable"] != false {
 				scope.pending[endpoint] = true
+			} else if event.Data["message"] == netpolicy.ClaudeSignInExpiredMessage {
+				scope.signInExpired = true
 			}
 		case events.EventTypeNetworkEgressGranted, events.EventTypeNetworkEgressRevoked:
 			if event.Data["source"] != "operator command" && !buildAutomaticEgressSource(event.Data["source"]) && !buildOpenEgressSource(event.Data["source"]) {
@@ -108,7 +110,7 @@ func (r *Runtime) sharedEgressStatus(ctx context.Context) ([]EgressStatus, error
 		if !egressScopeLive(scope.socket) {
 			continue
 		}
-		row := EgressStatus{RunID: scope.id, ParentRunID: scope.parent, TaskID: scope.task, Worker: scope.worker, Provider: scope.provider, Allowed: scope.allowlist.Endpoints()}
+		row := EgressStatus{RunID: scope.id, ParentRunID: scope.parent, TaskID: scope.task, Worker: scope.worker, Provider: scope.provider, Allowed: scope.allowlist.Endpoints(), SignInExpired: scope.signInExpired}
 		for endpoint := range scope.pending {
 			row.Pending = append(row.Pending, endpoint)
 		}

@@ -90,6 +90,8 @@ type flowIn struct {
 	// draftRejected is the Marshal's plan draft the runtime refused and no
 	// imported draft has replaced yet; nil for none.
 	draftRejected *draftRejectMark
+	// signInExpired asks for a new sign-in while a worker needs it; "" for none.
+	signInExpired string
 	// stall is how the run on the Board does not move, and since when
 	// (marshal_plan_stall.go); nil while it moves.
 	stall *planStall
@@ -857,6 +859,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 		}
 		kind, ref = "", ""
 	}
+	add(true, in.signInExpired)
 	turn := in.manualTurn
 	pausedMerge := turn != nil && turn.step == "merge" && turn.afterPause
 	if pausedMerge {
@@ -1254,7 +1257,11 @@ func (in flowIn) cliSetupPrompt() bool {
 }
 
 func (in flowIn) inboxCount() int {
-	return in.v.inboxCount() + len(manualInboxAsks(in.run, in.manualTurn))
+	n := in.v.inboxCount() + len(manualInboxAsks(in.run, in.manualTurn))
+	if in.signInExpired != "" {
+		n++
+	}
+	return n
 }
 
 // flowInbox is the Inbox pane.

@@ -171,7 +171,7 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 			}
 		case !said[line]:
 			where := ""
-			if in.hasRun && !b.Inbox.Fallback {
+			if in.hasRun && !b.Inbox.Fallback && line != homeAskLine(in.signInExpired) {
 				where = whereManual
 			}
 			notice(line, where)
