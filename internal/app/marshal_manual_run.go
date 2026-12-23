@@ -996,23 +996,34 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 				return "", err
 			}
 		}
-		deadline := time.Now().Add(marshalRoleTurnTimeout())
-		if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
-			deadline = d
+		var advice marshal.Review
+		cancel := context.CancelFunc(func() {})
+		defer func() { cancel() }()
+		reviewCtx := ctx
+		var reviewTurn func() (context.Context, error)
+		reviewTurn = func() (context.Context, error) {
+			deadline := time.Now().Add(marshalRoleTurnTimeout())
+			if d, ok := ctx.Deadline(); ok && d.Before(deadline) {
+				deadline = d
+			}
+			if err := s.Store.StartManualReviewTurn(ctx, s.ProjectID, attempt.RequestID, deadline); err != nil {
+				return nil, err
+			}
+			attempt.Deadline = deadline
+			cancel()
+			reviewCtx, cancel = context.WithDeadline(ctx, deadline)
+			reviewCtx = context.WithValue(reviewCtx, reviewWriterContextKey{}, writer)
+			reviewCtx = context.WithValue(reviewCtx, requestedReviewKey{}, true)
+			reviewCtx = context.WithValue(reviewCtx, reviewAgainKey{}, reviewTurn)
+			if advisory {
+				reviewCtx = withAdvisoryReview(reviewCtx, &advice)
+			}
+			return reviewCtx, nil
 		}
-		if err := s.Store.StartManualReviewTurn(ctx, s.ProjectID, attempt.RequestID, deadline); err != nil {
+		if _, err := reviewTurn(); err != nil {
 			return "", err
 		}
-		attempt.Deadline = deadline
 		s.warnManualHost(run, "review of "+taskID, manualBuildHooksOf(ctx).note)
-		reviewCtx, cancel := context.WithDeadline(ctx, deadline)
-		defer cancel()
-		var advice marshal.Review
-		reviewCtx = context.WithValue(reviewCtx, reviewWriterContextKey{}, writer)
-		reviewCtx = context.WithValue(reviewCtx, requestedReviewKey{}, true)
-		if advisory {
-			reviewCtx = withAdvisoryReview(reviewCtx, &advice)
-		}
 		verdict, err := s.Review(reviewCtx, runID, taskID, unknownMarshalCharge())
 		if err != nil {
 			return "", errors.Join(err, reviewCtx.Err())

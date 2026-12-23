@@ -248,6 +248,9 @@ func (s *MarshalService) collectSavedResults(ctx context.Context, runID string, 
 		if err != nil || !ok || !resultUsable(saved) {
 			continue
 		}
+		if len(task.Checks) > 0 && s.RecordActivity != nil {
+			s.RecordActivity("The checks of task " + task.PlanTaskID + " run now on the result its worker had saved. The run goes on after them.")
+		}
 		collected, err := s.collectSavedResult(ctx, runID, run, rev, task.PlanTaskID, saved)
 		if ctx.Err() != nil {
 			return run, rev, ctx.Err()
