@@ -894,6 +894,7 @@ function selection(f, kind, review, controller) {
     if (inTitle) title = question.text;
     const helper = inTitle && d.summary === "your answer goes to the Marshal chat as your own message";
     lines.push(helper ? "" : d.summary, d.corner, d.changedNote, d.selfApproval);
+    if (d.kind === "inbox" && d.choices?.length) lines.push("Use a button on this card. Typing yes or no does not answer it.");
     for (const node of d.nodes || []) lines.push([node.name, node.sub, node.changed && "changed by this goal"].filter(Boolean).join(" · "));
     for (const l of d.lines || []) {
       if (inTitle && l === question) continue;

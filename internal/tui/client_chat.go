@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -24,6 +25,7 @@ type clientChat struct {
 	sessions     control.SessionClient
 	project      string
 	conversation string
+	generation   atomic.Uint64
 	provider     string
 	ctx          context.Context
 	cancel       context.CancelFunc
@@ -164,6 +166,7 @@ func (c *clientChat) read(ctx context.Context) error {
 		}
 		failed = 0
 		page := reply.Journal
+		c.generation.Store(page.Generation)
 		if page.Reset != "" && cursor != (control.JournalCursor{}) {
 			return errChatReset
 		}

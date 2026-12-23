@@ -111,6 +111,9 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		if !ok {
 			continue
 		}
+		if d.kind == decisionInbox {
+			it.Where = "Click a button or use the key shown. Typing yes or no does not answer."
+		}
 		if d.kind == decisionRequirements {
 			it.Where = "s to type a correction"
 		}

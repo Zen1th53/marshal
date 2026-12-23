@@ -336,3 +336,18 @@ func TestAttemptStopUsesItsSignedBindingWithoutConfirmation(t *testing.T) {
 		})
 	}
 }
+
+func TestModelRestartBoundToChat(t *testing.T) {
+	c := Command{Op: "settings/set", Target: Target{"setting", MarshalRestartKey}}
+	if validCommandTarget(c) {
+		t.Fatal("unbound restart")
+	}
+	c.AttemptID = "first"
+	if !validCommandTarget(c) {
+		t.Fatal("bound restart unavailable")
+	}
+	c.Target.ID = "marshal-choice"
+	if validCommandTarget(c) {
+		t.Fatal("ordinary save accepted a chat identity")
+	}
+}

@@ -206,3 +206,15 @@ func TestClickCompletionWindow(t *testing.T) {
 		t.Fatal("hover moved the row or the click missed", got)
 	}
 }
+
+func TestWorkerLimitZeroChoice(t *testing.T) {
+	if !editionExtreme {
+		t.Skip("worker limits are fixed in this edition")
+	}
+	w := consoleStatusWorkspace(t)
+	mountPanelConsole(t, w, "owner")
+	w.openSettingValues(t.Context(), settingscatalog.Row{Key: "global-cap", Units: "workers", Effective: "12"}, "Workers")
+	if !strings.Contains(strings.Join(w.palette.Render(140, 40), ""), "0 · Use the default limit") {
+		t.Fatal("zero has no meaning in the list of values")
+	}
+}

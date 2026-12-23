@@ -29,6 +29,9 @@ func (w *Workspace) openSettingValues(ctx context.Context, r settingscatalog.Row
 	}
 	makeValue := func(value string) PaletteAction {
 		title := settingValue(value, r.Units)
+		if value == "0" && r.Units == "workers" {
+			title = "0 · Use the default limit"
+		}
 		if value == "" {
 			title = "Clear value"
 		}
@@ -98,6 +101,10 @@ func (w *Workspace) openSettingValues(ctx context.Context, r settingscatalog.Row
 func (w *Workspace) settingModels(ctx context.Context, list paletteList, rows []PaletteAction, provider string, worker bool) {
 	w.palette.OpenList(list, []PaletteAction{{Title: "Looking up models…", Disabled: true}})
 	loading := w.palette.list
+	target := ""
+	if !worker {
+		target = w.modelRestartTarget(provider)
+	}
 	load := func(ctx context.Context) {
 		lookup, cancel := context.WithTimeout(ctx, marshalOfferTimeout)
 		defer cancel()
@@ -110,7 +117,7 @@ func (w *Workspace) settingModels(ctx context.Context, list paletteList, rows []
 					w.recordCommandResult("/model "+provider, reply, err)
 				}
 			} else {
-				a.Run = func(w *Workspace, ctx context.Context) {
+				save := func(w *Workspace, ctx context.Context, restart bool) {
 					m, e := model, level
 					if m == "default" {
 						m = ""
@@ -119,7 +126,17 @@ func (w *Workspace) settingModels(ctx context.Context, list paletteList, rows []
 						e = ""
 					}
 					reply, _, err := w.commitMarshalOwn(ctx, provider, marshalOwnChange{model: &m, effort: &e, bindProvider: true})
+					if err == nil && restart {
+						reply = w.restartForModel(ctx, provider, target)
+					}
 					w.recordCommandResult("/marshal model", reply, err)
+				}
+				a.Run = func(w *Workspace, ctx context.Context) { save(w, ctx, false) }
+				if target != "" {
+					rows = append(rows, a)
+					a.ID += "/restart"
+					a.Title += " · Save and restart chat now"
+					a.Run = func(w *Workspace, ctx context.Context) { save(w, ctx, true) }
 				}
 			}
 			rows = append(rows, a)
