@@ -15,6 +15,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/netpolicy"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -100,7 +101,7 @@ func plainCommandError(line string, err error) (answer string) {
 	}
 	// So are the refusals that name the command to use instead. They can come
 	// from the host as text, with or without more around them.
-	for _, known := range []string{app.DropNeedsAmendedPlan, app.EditNeedsAmendedPlan} {
+	for _, known := range []string{app.DropNeedsAmendedPlan, app.EditNeedsAmendedPlan, providerspec.AgyNotGovernedMarshal, netpolicy.OpenCodeKeyMissing} {
 		if strings.Contains(err.Error(), known) {
 			return strings.ToUpper(known[:1]) + known[1:]
 		}
@@ -162,7 +163,9 @@ func plainCommandError(line string, err error) (answer string) {
 		return "The project policy does not allow this Marshal command. Check the project policy or use a command listed by /help all."
 	case errors.Is(err, model.ErrPolicyDenied), errors.Is(err, model.ErrUnauthorized):
 		return c + " isn't allowed here."
-	case errors.Is(err, model.ErrUnavailable), errors.Is(err, errNoRuntime):
+	case errors.Is(err, errNoRuntime), errors.Is(err, model.ErrUnavailable) && strings.HasSuffix(err.Error(), model.ErrUnavailable.Error()):
+		// Only without a reason of its own: another part can be unavailable
+		// while the project's data is loaded.
 		return subject + " didn't work: your project data isn't loaded. Restart Marshal from your project folder."
 	case errors.Is(err, context.DeadlineExceeded):
 		return subject + " took too long and was stopped. Try again."

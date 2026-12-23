@@ -2,9 +2,9 @@ package tui
 
 import "time"
 
-// Three things that stop the planning are only in the memory of the Board that
+// Four things that stop the work are only in the memory of the Board that
 // has the work: a plan draft that was refused and not yet corrected, a Marshal
-// chat that could not start, and a chat that failed. They are states, not cards,
+// chat that could not start, a chat that failed, and an expired sign-in. They are states, not cards,
 // so the host's view carries them by name and an attached window reads them
 // there.
 type hostedFaults struct {
@@ -14,6 +14,7 @@ type hostedFaults struct {
 	MCP    string `json:",omitempty"`
 	Launch bool   `json:",omitempty"`
 	Chat   string `json:",omitempty"`
+	SignIn string `json:",omitempty"`
 }
 
 // hostedRefusal is draftRejectMark on its way to an attached window.
@@ -35,6 +36,7 @@ func (w *Workspace) faultsToCarry() hostedFaults {
 	failure := w.chatBinding.failure
 	w.chatBinding.mu.Unlock()
 	f.Chat = w.redactedLabel(failure)
+	f.SignIn = w.redactedLabel(w.signInExpiredNow())
 	return f
 }
 

@@ -1173,6 +1173,9 @@ func (w *Workspace) marshalSetModel(ctx context.Context, args []string) (string,
 	runID := m.runID
 	m.mu.Unlock()
 	answer := "The Marshal is now " + name + "."
+	if !replace && app.AgyCannotPlan(provider) {
+		answer += " " + providerspec.AgyNotGovernedMarshal
+	}
 
 	// An open run keeps the service wired with the old Marshal until it is
 	// rebuilt: re-wire it from the new provider, the way a TUI restart does.
