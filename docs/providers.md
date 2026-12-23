@@ -49,7 +49,7 @@ In the default edition the owner can extend a project's permissions on either Bo
 
 Separate command prefixes and folders with commas. Use absolute paths or `~/` for existing folders. Marshal checks them again at launch and refuses the filesystem root, home itself, SSH and provider state, Marshal state and their enclosing folders. Folder grants are read only. Command grants can run project code, so grant only programs you trust. Specific runners such as `node --test`, `npx vitest` and `php vendor/bin/phpunit` already work without granting a whole interpreter.
 
-If a provider refuses a tool, see [A worker was not allowed to …](troubleshooting.md#a-worker-was-not-allowed-to-) for how to interpret the message and retry the order.
+If a provider refuses a tool, see [A worker was not allowed to do something](troubleshooting.md#a-worker-was-not-allowed-to-do-something) for how to interpret the message and retry the order.
 
 For a compound owner check such as `cd tools && node check.mjs && node --version`, follow the single `sh` invocation in the worker brief. Marshal writes a separate script in each worktree's Git directory and authorizes that exact invocation. If the script path contains spaces or shell metacharacters, or creation fails, the brief leaves the check to Marshal at hand-in. Marshal still verifies the recorded result independently.
 
@@ -59,7 +59,7 @@ For a compound owner check such as `cd tools && node check.mjs && node --version
 
 **Codex** keeps its own configuration and `--sandbox workspace-write`. A local macOS workspace sandbox check read a sibling file and ran Node without either grant. Codex receives the same compound check instructions.
 
-**OpenCode** keeps its existing permissions and check workflow, apart from the `sudo` and `doas` denial. Neither setting changes OpenCode or the governed edition. An OpenCode worker starts only when it really uses the chosen model; otherwise the task stops and says so. Its hand-in lists the permission requests that were refused, and Marshal waits for its sub-agents to finish.
+**OpenCode** keeps its existing permissions and check workflow, apart from the rule about [commands as root](#commands-as-root). Neither setting changes OpenCode or the governed edition. An OpenCode worker starts only when it really uses the chosen model; otherwise the task stops and says so. Its hand-in lists the permission requests that were refused, and Marshal waits for its sub-agents to finish.
 
 ## Final check
 
@@ -209,6 +209,8 @@ order to the Marshal.
 - `Enter` sends, `Esc` stops the answer, `Ctrl+Y` sends a copy of the last answer to your terminal, `F11` returns to Marshal. The conversation goes on until you close it with `/end` or Marshal closes; the same command comes back to it.
 - `/end` closes the conversation. Its history stays in `/sessions`.
 - `/model`, `/effort` and `/mode` show and change what the conversation uses. `/help` lists the provider's own commands.
+- Claude Code's own `/context` adds about 15,000 tokens to the conversation when you type it. The context figure Marshal shows costs nothing.
+- Codex sends a summary of its thinking only when your own Codex settings ask for one.
 - `/claude new --add-dir <folder>` lets the provider work in one more folder. Repeat it for others. The provider's own settings still decide what it may do there.
 - `/search on` or `off`, `/codex sandbox read-only` or `workspace-write` and `/codex approval on-request` or `never` open a new Codex conversation with that setting.
 - `/claude resume <id>` and `/claude continue` go on with an earlier one.
@@ -436,8 +438,8 @@ The top row shows what each provider reports, never a guess:
   app-server readings. A newer report can update the 5-hour window while
   the weekly figure stays in effect until its own reset. Marshal keeps the
   reported usage for a period still in progress when the app-server gives
-  a full window that has yet to start. Older readings are marked stale in the
-  Web header and terminal Readiness. For a home that may be
+  a full window that has yet to start. A reading that is 30 minutes old, or whose
+  last refresh failed, is marked stale in the Web header and terminal Readiness. For a home that may be
   refreshed, it asks the local `codex app-server` (`account/rateLimits/read`)
   when you press **Refresh limits**. It also asks automatically for the home
   in use, and for another home whose figures are old when the home in use
@@ -458,6 +460,7 @@ The top row shows what each provider reports, never a guess:
   `CLAUDE_SECURESTORAGE_CONFIG_DIR`, else `CLAUDE_CONFIG_DIR`. If the service
   cannot be reached, the row says why. With an API key, a proxy base URL,
   Bedrock, Vertex or Foundry in use, Claude reports no subscription limits.
+  Turn this read off with `/marshal settings read-claude-limits off`.
 - **OpenCode** — the Go allowance, from the OpenCode Go usage service, or from
   OpenCode Console's when the credential has a selected workspace.
   Marshal opens the `credential` table of `opencode.db` read-only (the file
@@ -485,9 +488,9 @@ The top row shows what each provider reports, never a guess:
 
 ### Limits and resets per account
 
-With one account, turn on **Advanced** and choose **Limits**. On the Web, use **More → Advanced**. In the terminal Console, use `A` in **KEYS**, then choose **Limits** from the palette to open Readiness. Look for the provider, plan and each reported window. For example, `5h 42% used` means you have used 42% of the five-hour allowance. `Resets 14:05 (in 1h05m)` gives the local time and countdown. The weekly window has its own reset.
+In the terminal Console, press `l` in **KEYS**. On the Web, turn on **More → Advanced** and choose **Limits**. Look for the provider, plan and each reported window. For example, `5h 42% used` means you have used 42% of the five-hour allowance. `Resets 14:05 (in 1h05m)` gives the local time and countdown. The weekly window has its own reset.
 
-**Updated** gives the age of the newest reading. A stale reading cannot confirm room to work. When a reset passes, **awaiting reading** means Marshal needs a fresh report from the provider before it can show the new balance. If several windows are exhausted, the account can come back only after the last of those windows resets. Marshal shows a return time when all those reset times are known.
+**Updated** gives the age of the newest reading. A reading becomes stale after 30 minutes, or when the last refresh failed. A stale reading cannot confirm room to work. When a reset passes, **awaiting reading** means Marshal needs a fresh report from the provider before it can show the new balance. If several windows are exhausted, the account can come back only after the last of those windows resets. Marshal shows a return time when all those reset times are known.
 
 If Codex reports a positive number of available limit resets in a fresh reading, Limits shows the count. You can use a reset yourself in Codex with `/usage`. Marshal never spends a reset or switches accounts automatically.
 

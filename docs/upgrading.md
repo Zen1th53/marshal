@@ -33,9 +33,17 @@ Without a terminal to ask in, nothing is changed.
 
 Your status line arrangement, the Advanced switch and the backdrop choice are saved across projects. They change nothing on the Board.
 
+## Upgrading to 1.0.8
+
+Nothing to do. Your projects, settings and memory are kept. Closing Marshal now stops a check that is still running in the background.
+
+## Upgrading to 1.0.7
+
+Nothing to do. Your projects, settings and memory are kept. The installer now finishes on macOS.
+
 ## Upgrading to 1.0.6
 
-OpenCode stays available for worker tasks. An old OpenCode Marshal chat cannot resume. Choose Claude Code, Codex or Antigravity with **Ctrl+K → Change the Marshal**. You can still use `/provider use opencode` for ordinary sessions.
+OpenCode stays available for worker tasks. An old OpenCode Marshal chat cannot resume. Choose Claude Code, Codex or Antigravity with **Ctrl+K → Change the Marshal**. In the governed edition Antigravity's chat does not start yet, so choose another one there. You can still use `/provider use opencode` for ordinary sessions.
 
 ## Upgrading to 1.0.5
 
