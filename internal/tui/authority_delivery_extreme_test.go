@@ -114,7 +114,13 @@ func decisionKinds() []decisionKind {
 					t.Fatal(err)
 				}
 				w.observeMarshalProposalFiles(root)
+				// A chat that has just opened reads the files too, in the
+				// background. The one that takes the file queues the request.
 				batch := w.permissions.queue.Take(false)
+				for deadline := time.Now().Add(10 * time.Second); len(batch) == 0 && time.Now().Before(deadline); {
+					time.Sleep(5 * time.Millisecond)
+					batch = w.permissions.queue.Take(false)
+				}
 				if len(batch) != 1 {
 					t.Fatalf("raised %+v", batch)
 				}
