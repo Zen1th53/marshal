@@ -1,0 +1,43 @@
+//go:build !governed
+
+package app
+
+import (
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
+)
+
+// A review that no provider can take because of a limit waits for the reset, as
+// a build does; every other refusal of a reviewer is the owner's.
+func TestReviewAtItsLimitWaitsForTheReset(t *testing.T) {
+	for _, limited := range []bool{true, false} {
+		s, _ := marshalFixture(t, 1)
+		startIntegrityRun(t, s, marshal.Budget{})
+		run, rev, err := s.load(t.Context(), "run")
+		if err != nil {
+			t.Fatal(err)
+		}
+		run.Tasks[0].State = marshal.HandedIn
+		if err := s.save(t.Context(), "run", run, rev); err != nil {
+			t.Fatal(err)
+		}
+		reset := s.clock().Add(time.Hour)
+		cause := &roleModelError{role: "primary reviewer", detail: "claude is out", taskID: "a", limited: limited, until: reset}
+		if err := s.pauseStageFailure(t.Context(), "run", "review", cause); err == nil {
+			t.Fatal("the review went on")
+		}
+		paused := mustSnapshot(t, s, "run")
+		if paused.Pause == nil || LimitPauseRecoverable(paused, 1) != limited {
+			t.Fatalf("limited %v: %+v", limited, paused.Pause)
+		}
+		if limited && !paused.Pause.Until.Equal(reset) || !limited && !strings.HasPrefix(paused.Pause.Reason, NoStrongModel) {
+			t.Fatalf("limited %v: %+v", limited, paused.Pause)
+		}
+		if resumed, _, err := s.RecoverLimitPause(t.Context(), "run"); err != nil || resumed {
+			t.Fatalf("resumed without a provider that shows limit left: %v %v", resumed, err)
+		}
+	}
+}

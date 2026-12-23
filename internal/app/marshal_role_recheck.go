@@ -119,7 +119,7 @@ func (s *MarshalService) checkRoleProvider(ctx context.Context, settings marshal
 		}
 	}
 	if modelLimited(provider, id, time.Now()) || !s.runtime.reviewProviderHasRoom(provider, id) {
-		return fail("is at its limit")
+		return &roleModelError{role: role, detail: provider + " is at its limit", limited: true, until: s.limitReset(provider, id, time.Now())}
 	}
 	if plansWithNativeAgy(role, provider) {
 		_, err = s.runtime.VerifyNativeAgyWorker(ctx, id)

@@ -385,8 +385,8 @@ follows the Manual recovery flow and waits for your next order.
 
 ### Out-of-limit pauses recover by themselves
 
-In Auto, in the default edition, when a task cannot start because its provider is at its
-limit and no provider has room, the run pauses, and the runtime (the host, so a
+In Auto, in the default edition, when a task cannot start, or its finished work cannot be
+reviewed, because its provider is at its limit and no provider has room, the run pauses, and the runtime (the host, so a
 headless host too, not the terminal) recovers it. It moves the task to another
 provider you left enabled that has limit left, or waits until a provider has
 limit left and continues the run, and writes one Activity line saying which, for
@@ -397,7 +397,7 @@ while the runtime owns the pause, on the terminal Home and on the Web Board's
 Home alike.
 
 The runtime acts only on the coded provider-limit pause of a task that has not
-started or was sent back, never on a task that is escalated, never on a run you
+started, was sent back or waits for its review, never on a task that is escalated, never on a run you
 stopped with **Stop**, never on a task you gave to a provider with
 `/marshal reassign` (that one only waits for its own provider), never to a
 provider you switched off, and never to a provider whose limit it cannot read,

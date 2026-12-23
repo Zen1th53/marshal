@@ -24,6 +24,26 @@ type roleModelError struct {
 	role, detail string
 	taskID       string
 	check        string // the command that checks the chosen model, when only that is missing
+	// limited: a provider that could take the role has no limit left, so the
+	// role can start once that limit resets; until is the earliest reset the
+	// providers named, zero when none did.
+	limited bool
+	until   time.Time
+}
+
+// limitRefusal reports whether err left a provider out only for its limit.
+func limitRefusal(err error) bool {
+	var role *roleModelError
+	var review *reviewStartError
+	return errors.As(err, &role) && role.limited || errors.As(err, &review) && review.limit
+}
+
+// earlierReset is the earlier of two reset times; zero is unknown.
+func earlierReset(a, b time.Time) time.Time {
+	if a.IsZero() || !b.IsZero() && b.Before(a) {
+		return b
+	}
+	return a
 }
 
 func (e *roleModelError) Error() string {
@@ -190,6 +210,8 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	})
 	var reasons []string
 	var fallback string
+	var limited bool
+	var until time.Time
 	for _, entry := range candidates {
 		reason := providers.StrongModelRejection(entry)
 		switch {
@@ -200,12 +222,14 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 		case modelLimited(provider, entry.ID, time.Now()):
 			if reason == "" {
 				noteModelLimit(ctx, entry.ID)
+				limited, until = true, earlierReset(until, s.limitReset(provider, entry.ID, time.Now()))
 			}
 			reason = "at its limit"
 		case !s.runtime.reviewProviderHasRoom(provider, entry.ID):
 			refusal := s.runtime.reviewRoomError(provider, entry.ID)
 			if reason == "" && refusal.limit {
 				noteModelLimit(ctx, entry.ID)
+				limited, until = true, earlierReset(until, refusal.wait.ResetAt)
 			}
 			reason = refusal.wait.Detail()
 		case reason != "":
@@ -224,7 +248,7 @@ func (s *MarshalService) catalogRoleModel(ctx context.Context, settings marshal.
 	if len(reasons) == 0 {
 		reasons = append(reasons, "no models listed")
 	}
-	return "", &roleModelError{role: role, detail: provider + " (" + strings.Join(reasons, ", ") + ")"}
+	return "", &roleModelError{role: role, detail: provider + " (" + strings.Join(reasons, ", ") + ")", limited: limited, until: until}
 }
 
 // accountModel replaces a stale setting only when the account lists models.
