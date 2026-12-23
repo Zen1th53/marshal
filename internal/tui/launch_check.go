@@ -235,6 +235,7 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 	if note := w.runtime.StatePermissionNote(); note != "" && !noted {
 		w.RecordActivity(note)
 	}
+	w.sayAutoLocked(ctx)
 	opts := doctor.Options{OnProgress: w.noteDoctorProgress}
 	report := launchDoctor(checkCtx, root, opts)
 	if fixed := launchSafeFix(layout, report); len(fixed) > 0 {

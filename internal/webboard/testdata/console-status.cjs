@@ -330,6 +330,22 @@ test('the mode says when it can change and opens the choice only between goals',
   assert.equal(label(), 'Choose Auto or Manual');
 });
 
+test('a locked Auto stays in the switch with Soon and answers in place', async () => {
+  const sentence = 'Auto is locked for now.';
+  const opened = [];
+  const { item, info } = await mount({ mode: el => opened.push(el) },
+    { snapshot: { ...snapshot, top: { ...snapshot.top, autoLocked: sentence } } });
+  const other = find(item('mode'), el => hasClass(el, 'cs-other'));
+  assert.deepEqual(findAll(other, el => el.textContent).map(el => el.textContent), ['Auto', 'Soon']);
+  assert.ok(find(other, el => hasClass(el, 'cs-lock')), 'the lock is drawn');
+  assert.equal(find(item('mode'), el => hasClass(el, 'cs-active')).textContent, 'Manual');
+  assert.equal(find(item('mode'), el => hasClass(el, 'cs-swap')), null, 'there is nothing to switch to');
+  item('mode').click();
+  assert.equal(opened.length, 0);
+  assert.equal(info.textContent, 'Manual. ' + sentence);
+  assert.equal(info.hidden, false);
+});
+
 test('standalone assets, four live layouts and no implicit activation', async () => {
   const html = fs.readFileSync('page/index.html', 'utf8');
   assert.match(html, /href="\/console-status.css"/);

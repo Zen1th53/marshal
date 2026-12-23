@@ -4175,6 +4175,9 @@ func (s *MarshalService) resume(ctx context.Context, runID string) (marshal.Run,
 			}
 		}
 	}
+	if err := s.autoRunLocked(ctx, runID); err != nil {
+		return marshal.Run{}, err
+	}
 	// The person's resume may apply a result staged while the run was paused.
 	ctx = withAuthorizedResume(ctx)
 	if err := s.drainRunCommands(ctx, runID); err != nil {

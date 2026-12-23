@@ -187,6 +187,11 @@ func Catalogue() []Descriptor {
 	workMode.Default = string(marshal.WorkModeAuto)
 	workMode.Applies = "between goals"
 	workMode.Help = "Auto follows the pipeline. Manual waits for an owner command at each stage."
+	if marshal.AutoLocked() {
+		workMode.Values = []string{string(marshal.WorkModeManual)}
+		workMode.Default = string(marshal.WorkModeManual)
+		workMode.LockedValues = map[string]string{string(marshal.WorkModeAuto): strings.TrimSuffix(marshal.AutoLockedText, ".")}
+	}
 	rows := []Descriptor{
 		workMode,
 		field("review-provider", "enum", "", []string{"any", "codex", "claude", "opencode", "agy"}, func(s *marshal.Settings) *string { return &s.ReviewProvider }),
@@ -358,6 +363,9 @@ func Apply(s marshal.Settings, key, value string) (marshal.Settings, error) {
 		}
 		return s, fmt.Errorf("%s: %s", key, d.LockReason)
 	}
+	if key == "work-mode" && value == string(marshal.WorkModeAuto) && marshal.AutoLocked() {
+		return s, marshal.ErrAutoLocked
+	}
 	if reason, locked := d.LockedValues[value]; locked {
 		if isReviewPolicyKey(key) {
 			return s, fmt.Errorf("%s=%s: %s: %w", key, value, reason, marshal.ErrReviewPolicyLocked)
@@ -395,7 +403,7 @@ func effective(s marshal.Settings, key string, raw *string) string {
 	}
 	switch key {
 	case "work-mode":
-		return string(s.EffectiveWorkMode())
+		return string(marshal.ProjectWorkMode(s.EffectiveWorkMode()))
 	case "cross-review":
 		return string(s.ReviewPolicy.Effective().CrossReview)
 	case "design-review":

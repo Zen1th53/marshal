@@ -56,7 +56,7 @@ class Element {
   showModal() { assert.ok(!this.open); this.open = true; }
   close() { this.open = false; }
 }
-const document = {createElement: tag => new Element(tag)};
+const document = {createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag)};
 const read = file => fs.readFileSync("page/console-" + file, "utf8");
 const context = {document, Event:class { constructor(type) { this.type = type; } }};
 const {composer, ui} = vm.runInNewContext(read("composer.js") + "\n" + read("functions.js") +
@@ -266,6 +266,30 @@ async function check() {
   await tick();
   assert.deepEqual(changes, [[modes, "auto"]]);
   update([modes], {top:{chooseWorkMode:true}});
+  ui.modeButton.click();
+  assert.ok(find("Auto") && find("Manual"));
+  ui.dismiss();
+
+  // While Auto is locked it stays in the list, and choosing it only says why.
+  const sentence = "Auto is locked for now.";
+  update([], {top:{workMode:"manual", autoLocked:sentence}});
+  ui.modeButton.click();
+  assert.match(dialog.textContent, /Manual · current/);
+  assert.doesNotMatch(dialog.textContent, /next goal|locked for now/);
+  assert.match(find("Auto").textContent, /Auto.*Soon/);
+  assert.equal(find("Auto").querySelectorAll("svg").length, 1, "the lock is drawn");
+  assert.equal(find("Auto").getAttribute("aria-disabled"), "true");
+  find("Auto").click();
+  await tick();
+  assert.match(dialog.textContent, /locked for now/);
+  update([], {top:{workMode:"manual", autoLocked:sentence}});
+  assert.match(dialog.textContent, /locked for now/, "a new frame keeps the answer");
+  assert.equal(changes.length, 1);
+  ui.dismiss();
+  ui.modeButton.click();
+  assert.doesNotMatch(dialog.textContent, /locked for now/);
+  ui.dismiss();
+  update([{...modes, values:["manual"]}], {top:{chooseWorkMode:true, autoLocked:sentence}});
   ui.modeButton.click();
   assert.ok(find("Auto") && find("Manual"));
   ui.dismiss();

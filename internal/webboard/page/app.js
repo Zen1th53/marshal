@@ -2342,6 +2342,30 @@
     if (n.work) parts.push("Work: " + n.work);
     return parts.length ? parts.map(sentence).join(" ") : "Connected to the Board.";
   }
+  function lockIcon() {
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+    svg.setAttribute("class", "lock-icon");
+    svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
+    path.setAttribute("d", "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5");
+    svg.appendChild(path);
+    return svg;
+  }
+  // While Auto is locked its choice stays in sight, and a click only says why.
+  function lockedAutoChoice(modes, sentence) {
+    var button = el("button", "ghost mode-locked"), name = el("b"), said = el("p", "mode-locked-said");
+    button.type = "button";
+    button.setAttribute("aria-disabled", "true");
+    name.appendChild(lockIcon());
+    name.appendChild(document.createTextNode("Auto"));
+    name.appendChild(el("span", "mode-soon", "Soon"));
+    button.appendChild(name);
+    button.appendChild(el("span", "muted", "The Marshal guides the run."));
+    said.setAttribute("role", "status");
+    button.onclick = function () { said.textContent = sentence; };
+    modes.appendChild(button);
+    modes.appendChild(said);
+  }
+
   function renderCommandWaits(id, f) {
     var lines = f.commandWaits || [];
     if (!changed(id, lines)) return;
@@ -2361,7 +2385,7 @@
     setText("earlier-runs", f.nowLine.earlierRuns);
     show("earlier-runs", !!f.nowLine.earlierRuns);
     var choice = f.top.chooseWorkMode && settingCapability(f, "work-mode");
-    if (changed("choose-work-mode", choice && [choice.revision, choice.values])) {
+    if (changed("choose-work-mode", choice && [choice.revision, choice.values, f.top.autoLocked])) {
       var modes = clear($("work-mode-options"));
       show("choose-work-mode", !!choice);
       if (choice) {
@@ -2373,6 +2397,7 @@
           button.onclick = function () { previewSetting(newSettingRequest(choice, mode), button); };
           modes.appendChild(button);
         });
+        if (f.top.autoLocked) lockedAutoChoice(modes, f.top.autoLocked);
       }
     }
     var ph = phase(f), p = f.plan, nums = clear($("nums"));
@@ -5324,9 +5349,11 @@
   function settingLockText(row, serverReason) {
     if (/^launch environment( · |$)/.test(row.source || "")) return "Set by the launch configuration. Change it there and restart Marshal.";
     if (row.key === "role-turn-timeout") return "Set by MARSHAL_ROLE_TURN_TIMEOUT before launch. For builds, use Manual build timeout in Settings.";
+    // With Auto locked there is no other mode to choose between goals either.
+    if (row.key === "work-mode" && frame && frame.top && frame.top.autoLocked) return frame.top.autoLocked;
     if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes between goals. Finish or close the current goal first.";
     var reason = String(serverReason || "").trim();
-    if (/choose the work mode first/i.test(reason)) return "Choose Auto or Manual on Home before changing this setting.";
+    if (/choose the work mode first/i.test(reason)) return frame && frame.top && frame.top.autoLocked ? "Choose Manual on Home before changing this setting." : "Choose Auto or Manual on Home before changing this setting.";
     if (reason) return reason.charAt(0).toUpperCase() + reason.slice(1) + (/[.!?]$/.test(reason) ? "" : ".");
     return "Read only on the Web Board.";
   }
@@ -5343,6 +5370,12 @@
     text.appendChild(h);
     if (row.key === "crash-reports" && route.name === "settings") deliveryNotice(text, row.notDelivered || "");
     if (meta.help || row.help) text.appendChild(el("p", "srow-help", meta.help || row.help));
+    if (row.key === "work-mode" && f.top && f.top.autoLocked) {
+      var auto = el("p", "srow-help");
+      auto.appendChild(lockIcon());
+      auto.appendChild(document.createTextNode("Auto · Soon" + (locked || reason ? "" : ". " + f.top.autoLocked)));
+      text.appendChild(auto);
+    }
     var state = el("p", "srow-state"); text.appendChild(state);
     var opt = el("p", "srow-opt"); text.appendChild(opt);
     var small = el("p", "srow-meta");

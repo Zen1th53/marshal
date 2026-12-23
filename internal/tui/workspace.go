@@ -1820,7 +1820,7 @@ func (w *Workspace) handleShortcut(ctx context.Context, event KeyEvent) bool {
 				return false
 			}
 			if !w.boardWorkModeChosen() {
-				w.setOutput("Choose a work mode on Home: a/A for Auto or m/M for Manual.", true)
+				w.setOutput(chooseModeFirst("Choose a work mode on Home"), true)
 				return true
 			}
 			// In a typed word it does nothing (board_typing.go): the

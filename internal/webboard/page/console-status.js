@@ -215,6 +215,7 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
     branch: branchText ? { name: repository.branch, dirty, added, removed, pull, text: branchText } : null,
     plan: account?.plan || sessionPlan || "",
     modeChange: workModeChange(frame),
+    autoLocked: frame?.top?.autoLocked || "",
     task: taskValid ? {
       done: tasks.done,
       total: tasks.total,
@@ -270,6 +271,12 @@ function svgIcon(className, viewBox, shapes) {
     el.append(child);
   }
   return el;
+}
+
+function lockIcon() {
+  return svgIcon("cs-lock", "0 0 16 16", [
+    ["path", { d: "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5", fill: "none", stroke: "currentColor", "stroke-width": "1.4", "stroke-linejoin": "round" }]
+  ]);
 }
 
 function branchIcon() {
@@ -357,8 +364,10 @@ function branchLabel(val) {
   return ["Branch · " + val.name, files, lines, val.pull && "open pull request #" + val.pull].filter(Boolean).join(" · ");
 }
 
-function itemLabel(id, val, change) {
+function itemLabel(id, val, change, autoLocked) {
   if (id === "mode") {
+    if (autoLocked && val !== "Mode") return val + ". " + autoLocked;
+    if (autoLocked && change === "open") return "Choose the work mode";
     if (val === "Mode") return change === "open" ? "Choose Auto or Manual" : "Mode unavailable";
     return val + (change === "open" ? ". You can change the mode now; it stays fixed once a goal starts." :
       change === "locked" ? " is fixed for this goal. Finish or close it to choose a mode for the next goal." :
@@ -527,7 +536,15 @@ export function renderStatus(root, options) {
         el.append(node("span", "", val));
         return;
       }
-      for (const name of ["Auto", "Manual"]) el.append(node("span", name === val ? "cs-active" : "cs-other", name));
+      for (const name of ["Auto", "Manual"]) {
+        const part = node("span", name === val ? "cs-active" : "cs-other");
+        if (name === "Auto" && values.autoLocked) {
+          part.className += " cs-locked";
+          part.append(lockIcon(), node("b", "", name), node("small", "", "Soon"));
+        } else part.textContent = name;
+        el.append(part);
+      }
+      if (values.autoLocked) return;
       const swap = node("span", "cs-swap", "⇄");
       swap.setAttribute("aria-hidden", "true");
       el.append(swap);
@@ -710,7 +727,7 @@ export function renderStatus(root, options) {
         else el.removeAttribute("aria-haspopup");
       }
       const val = values[id];
-      const label = itemLabel(id, val, values.modeChange);
+      const label = itemLabel(id, val, values.modeChange, values.autoLocked);
       if (el.getAttribute("aria-label") !== label) {
         el.setAttribute("aria-label", label);
         if (disclosed === el) info.textContent = label;

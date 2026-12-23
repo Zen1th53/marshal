@@ -2826,11 +2826,14 @@ features:
 
   - id: setting-work-mode
     status: partial
-    name: Owner-selectable Auto and Manual work modes, asked once per project on the first-run screen, with an active-goal lock
+    name: Owner-selectable Auto and Manual work modes, asked once per project on the first-run screen, with an active-goal lock; Auto is locked in 1.1.0
     editions: [default, governed]
     sources:
       - internal/app/runtime.go
       - internal/marshal/domain.go
+      - internal/marshal/auto_lock.go
+      - internal/app/auto_lock.go
+      - internal/store/auto_lock.go
       - internal/settingscatalog/catalog.go
       - internal/store/work_mode.go
       - internal/store/web_settings.go
@@ -2854,6 +2857,19 @@ features:
       - internal/tui.TestHomeFirstStartWorkModeChoice
       - internal/tui.TestBoardWorkModeKeysBeforeChoice
       - internal/tui.TestBoardWorkModeKeysAfterChoice
+      - internal/settingscatalog.TestAutoIsLockedInTheCatalogue
+      - internal/store.TestAutoIsLockedInTheStore
+      - internal/store.TestMoveAutoProjectToManualOnce
+      - internal/app.TestSavedAutoProjectOpensInManual
+      - internal/app.TestLockSetsAsideAnAutoDraft
+      - internal/app.TestLockStopsAnApprovedAutoRun
+      - internal/app.TestLockKeepsTheWorkOfAnUndeliveredAutoRun
+      - internal/app.TestAutoRunCannotContinueWhileLocked
+      - internal/tui.TestAutoLockedInTheConsole
+      - internal/tui.TestAutoLockedOnTheClassicBoard
+      - internal/tui.TestTypedAutoIsRefusedWhileLocked
+      - internal/tui.TestAutoLockedOnTheWebBoard
+      - internal/tui.TestAutoLockNoticeIsShownOnce
     docs:
       - docs/configuration.md#changing-settings
       - docs/getting-started.md#choose-auto-or-manual

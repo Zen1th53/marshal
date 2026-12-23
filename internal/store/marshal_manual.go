@@ -49,7 +49,7 @@ func checkManualGoal(ctx context.Context, db workModeReader, projectID string, g
 	if err != nil {
 		return err
 	}
-	if mode != marshal.WorkModeManual {
+	if marshal.ProjectWorkMode(mode) != marshal.WorkModeManual {
 		return marshal.ErrManualWorkModeUnavailable
 	}
 	if !current {
@@ -138,7 +138,7 @@ func checkManualGoalAdmission(ctx context.Context, tx *sql.Tx, canonicalID strin
 	}
 	var mode marshal.WorkMode
 	err := tx.QueryRowContext(ctx, `SELECT COALESCE((SELECT json_extract(data_json, '$.work_mode') FROM marshal_settings WHERE project_id=?), '')`, projectID).Scan(&mode)
-	if err != nil || mode != marshal.WorkModeManual {
+	if err != nil || marshal.ProjectWorkMode(mode) != marshal.WorkModeManual {
 		return false, err
 	}
 	var id string

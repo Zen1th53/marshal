@@ -431,6 +431,9 @@ func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 			if r.Key == "work-mode" {
 				r.Effective = string(runSettings.EffectiveWorkMode())
 				r.LockedReason = marshal.ErrWorkModeLocked.Error()
+				if marshal.AutoLocked() {
+					r.LockedReason = marshal.AutoLockedText
+				}
 				continue
 			}
 			if r.Scope != "project" || r.Applies != "next run" {
