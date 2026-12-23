@@ -195,7 +195,7 @@ func (h *ExecutionHost) listConversations(ctx context.Context, limit int) (*cont
 			name = spec.Name
 		}
 		if u.NoGrant {
-			why = "may not be read yet"
+			why = "may not be read yet. To allow it for this project: /permission read allow " + u.Folder
 		}
 		list.Notes = append(list.Notes, control.Text(name+" history "+why))
 	}

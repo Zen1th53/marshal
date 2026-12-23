@@ -40,6 +40,7 @@ type NativeConversation struct {
 type UnreadHistory struct {
 	Provider string
 	NoGrant  bool // the owner has not allowed it; otherwise it could not be read
+	Folder   string
 }
 
 type SessionInventory struct {
@@ -166,13 +167,13 @@ func (r *Runtime) nativeSessions(ctx context.Context, provider string) (SessionI
 		if folder == "" || !r.HasReadGrant(folder) {
 			inv.Warnings = append(inv.Warnings, p+" native history needs an operator read grant")
 			if _, err := os.Stat(folder); folder != "" && err == nil {
-				inv.Unread = append(inv.Unread, UnreadHistory{p, true})
+				inv.Unread = append(inv.Unread, UnreadHistory{Provider: p, NoGrant: true, Folder: folder})
 			}
 			continue
 		}
 		if err := readNativeHistory(ctx, p, r.ProjectRoot(), add, titled, r.HasReadGrant); err != nil {
 			inv.Warnings = append(inv.Warnings, p+" native history unavailable")
-			inv.Unread = append(inv.Unread, UnreadHistory{p, false})
+			inv.Unread = append(inv.Unread, UnreadHistory{Provider: p})
 		}
 	}
 	for _, entry := range entries {

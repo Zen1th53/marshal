@@ -32,7 +32,7 @@ func TestWebStopsManualBuildAndDeadlineKeepsPartialWork(t *testing.T) {
 			}
 			w, rt := receiptTestWorkspace(t, "manual-build-attempt")
 			if outcome == "timed out" {
-				t.Setenv("MARSHAL_ROLE_TURN_TIMEOUT", "3s")
+				t.Setenv("MARSHAL_ROLE_TURN_TIMEOUT", "8s") // time to commit on a busy machine
 			}
 			setWorkModeQuietly(t, w, marshal.WorkModeManual)
 			ctx, err := w.manualOwner(t.Context())

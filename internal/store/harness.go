@@ -6,7 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
- "maps"
+	"maps"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/model"
@@ -26,13 +26,15 @@ func (s *Store) SaveHarnessProfile(ctx context.Context, p model.HarnessProfile) 
 	if err != nil {
 		return fmt.Errorf("%w: marshal supported models: %v", model.ErrInvalid, err)
 	}
-	features:=p.FeatureSupport
- if p.MarshalVersion!="" {
- features=maps.Clone(features)
- if features==nil {features=make(map[string]model.FeatureStatus)}
- features[writerVersionKey]=model.FeatureStatus(p.MarshalVersion)
- }
- featuresJSON, err := json.Marshal(features)
+	features := p.FeatureSupport
+	if p.MarshalVersion != "" {
+		features = maps.Clone(features)
+		if features == nil {
+			features = make(map[string]model.FeatureStatus)
+		}
+		features[writerVersionKey] = model.FeatureStatus(p.MarshalVersion)
+	}
+	featuresJSON, err := json.Marshal(features)
 	if err != nil {
 		return fmt.Errorf("%w: marshal feature support: %v", model.ErrInvalid, err)
 	}
@@ -161,8 +163,8 @@ func (s *Store) GetHarnessProfile(ctx context.Context, harnessName string) (*mod
 	}
 	if featuresJSON != "" && featuresJSON != "{}" {
 		_ = json.Unmarshal([]byte(featuresJSON), &p.FeatureSupport)
- p.MarshalVersion=string(p.FeatureSupport[writerVersionKey])
- delete(p.FeatureSupport,writerVersionKey)
+		p.MarshalVersion = string(p.FeatureSupport[writerVersionKey])
+		delete(p.FeatureSupport, writerVersionKey)
 	}
 	if reasoningJSON != "" && reasoningJSON != "[]" {
 		_ = json.Unmarshal([]byte(reasoningJSON), &p.ReasoningKnobs)

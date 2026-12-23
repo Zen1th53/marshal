@@ -46,7 +46,7 @@ export function mountStatus(root, trigger, board) {
       ...(repo || { branch: place?.branch }),
       path: repo?.path || place?.folder || snapshot.top?.project
     };
-    const options = { snapshot, repository, preference, presets, lost, now: Date.now, callbacks: { change, engine: board.engine, mode: board.mode } };
+    const options = { snapshot, repository, preference, presets, lost, now: board.now || Date.now, callbacks: { change, engine: board.engine, mode: board.mode } };
     if (api) api.update(options);
     else {
       api = renderStatus(root, options);
@@ -119,7 +119,7 @@ export function mountStatus(root, trigger, board) {
   }
 
   function update(frame, connected, downAt, nextPlace) {
-    lost = connected ? 0 : lost || downAt || Date.now();
+    lost = connected ? 0 : lost || downAt || (board.now || Date.now)();
     const settings = frame?.settingsActions;
     const next = settings?.console;
     const cap = settings?.capabilities?.find(c => c.op === "settings/set" &&

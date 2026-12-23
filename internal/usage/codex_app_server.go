@@ -302,15 +302,22 @@ func codexNamedWindow(w Window, id, model string) Window {
 			model = "gpt-5.3-codex-spark"
 		}
 	}
-	if !safeCodexIdentifier(id) {
-		id = "other-" + codexDigest(id)
-	}
+	id = CodexLimitID(id)
 	if !safeCodexIdentifier(model) {
 		model = ""
 	}
 	w.Label = name + windowLabelSeparator + w.Label
 	w.LimitID, w.LimitModel = id, model
 	return w
+}
+
+// CodexLimitID is the name of a limit that every reader uses. One that could
+// carry something else than a name becomes a digest.
+func CodexLimitID(id string) string {
+	if safeCodexIdentifier(id) {
+		return id
+	}
+	return "other-" + codexDigest(id)
 }
 
 func safeCodexIdentifier(value string) bool {

@@ -13,7 +13,7 @@ func TestScrubExplicitAuthorizationHeaders(t *testing.T) {
 	const long = "FAKEp67-0123456789abcdefghijklmnopqrstuvwxyzXYZ"
 	for _, tc := range []struct {
 		name, in, want string
-		secrets      []string // must not survive
+		secrets        []string // must not survive
 	}{
 		{"token short", "Authorization: Token abc123", "Authorization: Token [REDACTED secret]", []string{"abc123"}},
 		{"token long", "Authorization: Token " + long, "Authorization: Token [REDACTED secret]", []string{long}},

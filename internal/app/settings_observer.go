@@ -465,7 +465,11 @@ func roleTurnSetting() heldValue {
 // nothing, and what its provider offers, with that model as the default.
 func (o *settingsObserver) marshalChat(ctx context.Context, settings marshal.Settings, quotas []usage.Quota, facts map[string]providerFacts, now time.Time) (decide.MarshalChat, decide.Catalog) {
 	chat := decide.MarshalChat{Provider: decide.Reading[string]{Source: factFromPlanner, At: now}}
-	pick := PickMarshal(ctx, o.polling.runtime.ProjectRoot())
+	pick := PickReadyMarshal(ctx, o.polling.runtime.ProjectRoot(), func(provider string) bool {
+		f, ok := facts[provider]
+		no := func(r decide.Reading[bool], bad bool) bool { return r.Known && !r.Stale && r.Value == bad }
+		return ok && f.provider.Enabled && !no(f.provider.SignedIn, false) && !no(f.provider.Paused, true) && !no(f.provider.Room, false)
+	})
 	if pick.SetupNeeded() {
 		return chat, decide.Catalog{}
 	}
