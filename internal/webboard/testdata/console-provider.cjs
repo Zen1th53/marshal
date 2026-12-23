@@ -36,13 +36,18 @@ class Element {
   querySelectorAll(s) { return this.all().filter(e => e.matches(s)); }
   querySelector(s) { return this.querySelectorAll(s)[0] || null; }
 }
+Element.prototype.getContext = () => ({drawImage() {}});
 const document = {createElement: tag => new Element(tag), activeElement: null};
 
-function setup(answer) {
+function setup(answer, saved) {
   const posts = [], uploads = [], sent = [], made = {}; // made.hold delays a picture
   const env = vm.createContext({document, setTimeout, clearTimeout, Event: class { constructor(type) { this.type = type; } }});
   vm.runInContext(read("console-composer.js") + read("console-provider.js"), env);
-  const composer = env.createConsoleComposer();
+  const composer = env.createConsoleComposer(), kept = [];
+  if (saved) {
+    env.createConsoleProvider.pictureStore = () => ({load: async () => saved, save: files => { kept.push(files); }});
+    env.createImageBitmap = async () => ({width: 960, height: 480, close() {}});
+  }
   let ids = 0;
   const ui = env.createConsoleProvider(composer, {
     post: async body => { posts.push(body); return answer(body); },
@@ -54,7 +59,7 @@ function setup(answer) {
     const frame = {act: {}, console: {mode: "manual"}, conversation: {id: "chat-1", queue: [], facts}, ...more};
     composer.update(ui.update(frame, {mode: "manual", send: async draft => await ui.take(draft) || (plain.push(draft), {accepted: true})}));
   };
-  return Object.assign(made, {composer, ui, input, posts, uploads, sent, plain, show,
+  return Object.assign(made, {kept, composer, ui, input, posts, uploads, sent, plain, show,
     menu: composer.element.querySelector(".cp-menu"), dialog: composer.element.querySelector("dialog"),
     text: () => composer.element.textContent,
     type(v) { input.focus(); input.value = v; input.setSelectionRange(v.length, v.length); input.fire("input"); },
@@ -116,11 +121,13 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.match(p.text(), /Claude has no command \/nothing/);
   assert.equal(p.plain.length, 1);
 
-  // Only the newest search counts, and none after the menu is closed.
+  // Only the newest search counts, and none after the menu is closed. One
+  // runs at a time.
   p.type("read @a"); await settle(80);
   assert.match(p.text(), /Searching/);
   p.type("read @ab"); await settle(80);
-  release(); await settle();
+  assert.equal(p.posts.filter(b => b.action === "files").length, 1);
+  release(); await settle(80);
   assert.deepEqual(rows(), ["docs/a b.md"]);
   p.key("Tab");
   assert.equal(p.input.value, 'read @"docs/a b.md" ');
@@ -157,6 +164,18 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.equal(p.uploads.length, 8);
   assert.deepEqual([p.posts.at(-1).action, p.posts.at(-1).pictures.length, p.posts.at(-1).text], ["send", 8, "look"]);
   assert.equal(p.composer.element.querySelector(".cp-pictures").children.length, 0);
+
+  // Pictures come back after a reload, small and by name, until they are sent.
+  const back = setup(body => body.action === "here" ? {status: "done", place} : {status: "done", text: "Sent."}, [picture("shot.png")]);
+  back.show(full());
+  await settle(20);
+  const chip = back.composer.element.querySelector(".cp-pictures");
+  assert.match(chip.textContent, /shot\.png · 2 KB/);
+  const small = chip.querySelector("canvas");
+  assert.deepEqual([small.width, small.height, small.attrs["aria-hidden"]], [96, 48, "true"]);
+  back.type("look"); back.key("Enter"); await settle(20);
+  assert.equal(back.uploads.length, 1);
+  assert.equal(back.kept.at(-1).length, 0);
 
   // Esc stops the running turn and no other.
   p.show({...full(), turn: {id: "turn-9", state: "running"}});
