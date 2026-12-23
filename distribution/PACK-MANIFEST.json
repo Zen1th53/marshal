@@ -17821,8 +17821,8 @@
     },
     {
       "path": "internal/tui/board/console/attention_view.go",
-      "sha256": "09145bb149f880a088052a78b8aba03b33cc734b1a5cea3a2478ad4c73121e56",
-      "bytes": 15037
+      "sha256": "6e199a5e091a42d2a076d6578413ffe142fcc861d873f76f1d83c5538d17919e",
+      "bytes": 15064
     },
     {
       "path": "internal/tui/board/console/attention_view_test.go",
@@ -19591,7 +19591,7 @@
     },
     {
       "path": "internal/tui/console_core_notice_test.go",
-      "sha256": "16029845e411d94583bb0ce153b7a2785b29400f878b8933f63ea641900b189a",
+      "sha256": "3de09a3488c1c30ce8f3a9fcdef7d2f53ce67336220668863e39cd86b090a0fe",
       "bytes": 3724
     },
     {
