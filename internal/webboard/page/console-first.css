@@ -39,7 +39,7 @@
 .console-first li span:first-child { font-size: 18px; text-align: center; }
 .console-first p { margin: 4px 0 0; color: var(--muted); }
 .console-first .first-command { display: flex; gap: 8px; margin-top: 10px; border: 1px solid var(--line); border-radius: 4px; }
-#console-shell .console-first a.first-link { padding-inline: 0; display: flex; width: fit-content; align-items: center; min-height: 44px; color: var(--accent); }
+#console-shell .console-first a.first-link { margin: 0; padding-inline: 0; display: flex; width: fit-content; align-items: center; min-height: 44px; color: var(--accent); }
 .console-first code {
   flex: 1; min-width: 0; display: flex; align-items: center;
   padding: 9px 12px; font: 13px/1.5 var(--mono); white-space: pre-wrap;
