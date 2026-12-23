@@ -211,6 +211,8 @@ export function mountConsoleAuto(root, controller = {}) {
       }
     }
     if (!attention && !d && !p && ["working", "planning"].includes(run)) work(controls, runCap("run/stop"), "Stop");
+    // The other way out of a refused final check. Stop is no part of its card.
+    if (paused && !d && p.kind === "final_check" && p.actions?.some(a => a.key === "x")) work(controls, runCap("run/stop"), "Stop");
     if (writable && !decision && ["paused", "limit-paused"].includes(run)) {
       if (paused && !d) {
         const resume = p.actions?.find(a => a.key === "y" || a.key === "⏎");
