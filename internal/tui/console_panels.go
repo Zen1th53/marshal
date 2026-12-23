@@ -232,10 +232,11 @@ func (cp *consolePanels) snapshot() console.PanelSnapshot {
 // guess from its words: the result of a build that mentions the
 // architecture is still the build's, not the architecture's.
 func consoleEventFields(e vm.Event) console.PanelFields {
+	f := console.PanelFields{ID: e.ID, Task: e.Task, Branch: e.Branch}
 	if strings.HasPrefix(e.Text, "Build finished") {
-		return console.PanelFields{Source: "build"}
+		f.Source = "build"
 	}
-	return console.PanelFields{}
+	return f
 }
 
 // consoleHostHistory replays the watcher's ring: each earlier sample is
