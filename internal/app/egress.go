@@ -43,6 +43,10 @@ type EgressStatus struct {
 	Allowed, Pending                             []string
 }
 
+// AlertClaudeSignInExpired is the kind of the alert that asks the owner to renew
+// the sign-in of Claude on this machine.
+const AlertClaudeSignInExpired = "claude sign-in expired"
+
 type EgressAlert struct {
 	RunID, ParentRunID, TaskID, Worker, Endpoint, Message, Kind, State string
 }
@@ -344,7 +348,7 @@ func (r *Runtime) recordEgressAttempt(ctx context.Context, scope *runEgress, hos
 		// A sign-in renewed on this machine is read at the next request. To allow
 		// the address again would change nothing, so this is no question.
 		return r.notifyEgress(ctx, scope, endpoint, netpolicy.ClaudeSignInExpiredMessage, false,
-			EgressAlert{Kind: "claude sign-in expired", State: "waiting"})
+			EgressAlert{Kind: AlertClaudeSignInExpired, State: "waiting"})
 	}
 	if scope.harnessProbe {
 		return r.notifyEgressRefusal(ctx, scope, endpoint, fmt.Sprintf("%s harness probe refused optional endpoint %s; network expansion is unavailable for this verification.", scope.worker, endpoint))

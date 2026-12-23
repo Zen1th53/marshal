@@ -395,6 +395,8 @@ type Workspace struct {
 	vitalsDirty atomic.Bool
 	// mcpFault is why MCP last failed (mcp_fault.go); nil while it works.
 	mcpFault atomic.Pointer[mcpFault]
+	// signInExpired is the last alert about an expired sign-in (sign_in_expired.go).
+	signInExpired atomic.Pointer[app.EgressAlert]
 	// marshalStartWhy is the plain reason the Marshal chat last failed to
 	// start (native_briefing.go); nil until it failed, cleared on a new start.
 	marshalStartWhy atomic.Pointer[string]
