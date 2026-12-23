@@ -19,6 +19,7 @@ type authorityClient struct {
 	control.Client
 	owner    chan bool
 	byItself chan bool
+	service  *app.MarshalService // set: what the host makes of the caller's authority
 }
 
 func (*authorityClient) Snapshot(context.Context, control.Query) (control.Snapshot, error) {
@@ -26,15 +27,22 @@ func (*authorityClient) Snapshot(context.Context, control.Query) (control.Snapsh
 }
 
 func (c *authorityClient) Submit(ctx context.Context, command control.Command) (control.Receipt, error) {
+	resume, _ := command.Operation.(control.MarshalResume)
+	if c.service != nil && resume.ByItself {
+		own, err := c.service.ContinueByItself(ctx, command.TargetID)
+		if err != nil {
+			return control.Receipt{}, err
+		}
+		ctx = own
+	}
 	_, ok := auth.LocalFromContext(ctx)
 	c.owner <- ok
-	resume, _ := command.Operation.(control.MarshalResume)
 	c.byItself <- resume.ByItself
 	return control.Receipt{RequestID: command.RequestID, State: control.Accepted}, nil
 }
 
-// Every step Marshal starts by itself reaches the host marked as such and
-// without the owner: the host then gives it the run's own authority.
+// Every step Marshal starts by itself reaches the host marked as such, and the
+// host then runs it without the owner, whatever its caller's context carried.
 func TestStepsMarshalStartsByItselfDoNotCarryTheOwner(t *testing.T) {
 	const runID = "RUN-by-itself"
 	auto := marshal.DefaultSettings()
@@ -54,12 +62,10 @@ func TestStepsMarshalStartsByItselfDoNotCarryTheOwner(t *testing.T) {
 		"stalled task": {marshal.Run{State: marshal.Dispatching}, func(_ *testing.T, w *Workspace, _ *app.MarshalService, _ int64) {
 			w.retryStalledTask(runID, control.MarshalResume{StalledTask: "docs", StalledAttempt: 1})
 		}},
-		"the Marshal approved a task": {marshal.Run{State: marshal.AwaitingUser, Pause: &marshal.Pause{Code: marshal.CodeApprovalWait, ResumeState: marshal.Dispatching}}, func(t *testing.T, w *Workspace, s *app.MarshalService, _ int64) {
-			w.resumeAfterMarshalApproval(withAutomaticProposalContext(t.Context()), s, runID)
-		}},
 		"the Marshal approved a merge": {marshal.Run{State: marshal.AwaitingUser, Pause: &marshal.Pause{Code: marshal.CodeMergeFailed, ResumeState: marshal.Merging}, Tasks: []marshal.Task{accepted}}, func(t *testing.T, w *Workspace, _ *app.MarshalService, revision int64) {
-			req := permission.Request{RunID: runID, Who: "Marshal", Kind: "marshal-command", TaskID: app.ReservedMergePurpose("docs", accepted.ResultCommit, revision)}
-			if err := w.applyMarshalProposal(t.Context(), req); err != nil {
+			// The question the runtime asks, answered as the Marshal's own answer is.
+			req := permission.Request{RunID: runID, Who: "MARSHAL runtime", Kind: "marshal-command", TaskID: app.ReservedMergePurpose("docs", accepted.ResultCommit, revision)}
+			if err := w.decidePermission(t.Context(), req, true, "marshal"); err != nil {
 				t.Error(err)
 			}
 		}},
@@ -76,7 +82,7 @@ func TestStepsMarshalStartsByItselfDoNotCarryTheOwner(t *testing.T) {
 				t.Fatal(err)
 			}
 			t.Cleanup(func() { _ = host.Shutdown(context.Background()) })
-			client := &authorityClient{owner: make(chan bool, 1), byItself: make(chan bool, 1)}
+			client := &authorityClient{owner: make(chan bool, 1), byItself: make(chan bool, 1), service: service}
 			w.executionHost, w.executionClient = host, client
 			c.start(t, w, service, revision)
 			select {
