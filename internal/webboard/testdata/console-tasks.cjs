@@ -274,7 +274,7 @@ test("styles follow the Console's tokens, with visible focus, phone targets and 
   assert.match(css, /:focus-visible \{ outline:2px solid var\(--accent\)/);
   assert.match(css, /max-width:640px\), \(pointer:coarse\)[^}]*min-height:44px; min-width:44px/);
   assert.match(css, /overflow-wrap:anywhere/);
-  assert.match(css, /prefers-reduced-motion:reduce/);
+  assert.match(css, /prefers-reduced-motion:no-preference/);
   assert.doesNotMatch(css, /transition:[^;}]*(?:width|height|margin|left|top)/);
 });
 

@@ -36,8 +36,6 @@ function sameCapability(a, b) {
 
 const unknownOutcome = "The outcome of this change is unknown. Try again to check it first.";
 
-const dotsKey = "console-display";
-
 // The server has one code, and one sentence, for a stale, a locked and an
 // invalid value; the frame tells them apart.
 const unexplained = new Set(["stale_or_locked", "writer_refused"]);
@@ -88,24 +86,16 @@ export function mountConsoleSettingsAdapter(root, host) {
     return host.receiptMessage ? host.receiptMessage(receipt) : receipt.result;
   }
 
-  function settingsRevision(key) {
-    return key === dotsKey ? frame?.settingsActions?.console?.revision : frame?.settings?.revision;
+  function settingsRevision() {
+    return frame?.settings?.revision;
   }
 
   // Marked once here, so a frame older than the receipt cannot bring the
   // previous value back; a frame at that revision ends it.
   function dropApplied() {
     for (const [key, saved] of applied) {
-      if (settingsRevision(key) >= saved.revision || Date.now() - saved.at > 30000) applied.delete(key);
+      if (settingsRevision() >= saved.revision || Date.now() - saved.at > 30000) applied.delete(key);
     }
-  }
-
-  function shown() {
-    const saved = applied.get(dotsKey);
-    if (!saved) return frame;
-    const actions = frame.settingsActions;
-    return actions?.console ? {...frame, settingsActions: {...actions,
-      console: {...actions.console, revision: saved.revision, preference: saved.value}}} : frame;
   }
 
   function rowOf(key) {
@@ -115,7 +105,6 @@ export function mountConsoleSettingsAdapter(root, host) {
   // refusal returns the true sentence for a change the server did not take,
   // or "" when the frame does not tell. revision is the one it was based on.
   function refusal(key, value, revision) {
-    if (key === dotsKey) return "";
     const row = rowOf(key);
     if (!row) return "";
     const label = host.settingMeta?.(row)?.label || key;
@@ -124,7 +113,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     if (range && outside(range, value)) {
       return "Marshal did not accept “" + value + "” for " + label + ". The allowed range is " + range.text + ".";
     }
-    if (settingsRevision(key) !== revision) {
+    if (settingsRevision() !== revision) {
       return "Not saved: settings changed elsewhere first. " + label + " is now " +
         (row.value || row.effective || "unknown") + ". Check it and apply again.";
     }
@@ -139,7 +128,7 @@ export function mountConsoleSettingsAdapter(root, host) {
       open();
       const reason = refusal(key, value, revision);
       if (reason) return reason;
-      if (tries === 2 || key === dotsKey) break;
+      if (tries === 2) break;
       await pause();
       open();
     }
@@ -161,12 +150,12 @@ export function mountConsoleSettingsAdapter(root, host) {
 
   function settingName(body) {
     const key = body.payload?.key, row = rowOf(key);
-    return key === dotsKey ? "Backdrop" : row && host.settingMeta?.(row)?.label || key;
+    return row && host.settingMeta?.(row)?.label || key;
   }
 
   // The server names a setting by its key. The page says its name.
   function named(key, text) {
-    const row = key !== dotsKey && rowOf(key), label = row && host.settingMeta?.(row)?.label;
+    const row = rowOf(key), label = row && host.settingMeta?.(row)?.label;
     return label && text ? text.replaceAll(key, label) : text;
   }
 
@@ -252,7 +241,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     const body = {action: "cmd", requestId: newRequestId(), target: capability.target,
       op: capability.op, projectId, revision: capability.revision,
       payload: {key, value}};
-    const base = key === dotsKey ? null : capability.revision;
+    const base = capability.revision;
     let preview;
     try {
       preview = await host.post({...body, preview: true, confirmation: undefined}, capability.token);
@@ -281,7 +270,7 @@ export function mountConsoleSettingsAdapter(root, host) {
       return {...receipt, result: await explain(key, value, base) || named(key, message(receipt))};
     }
     if (receipt.status === "applied" && receipt.revision && !disposed) {
-      applied.set(key, {value: key === dotsKey ? JSON.parse(value).preference : value,
+      applied.set(key, {value,
         revision: receipt.revision, at: Date.now()});
     }
     if (!disposed) {
@@ -309,7 +298,7 @@ export function mountConsoleSettingsAdapter(root, host) {
   function paint() {
     if (disposed || !frame) return;
     dropApplied();
-    view.update(shown());
+    view.update(frame);
   }
 
   const view = mountConsoleSettings(root, {

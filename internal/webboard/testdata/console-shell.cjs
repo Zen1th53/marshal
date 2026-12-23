@@ -193,7 +193,7 @@ test('One menu holds what the footer row held; the column, Settings and Save lay
   // The engine choice goes only while the status line really offers it.
   assert.match(css, /:has\(#console-status \.cs-line :is\(\.cs-item\[data-id="engine"\],\.cs-alternate\):not\(\[hidden\]\)\) \.console-functions > button\.cf-engine \{ display:none; \}/);
   const settings = fs.readFileSync('page/console-settings.css', 'utf8'), status = fs.readFileSync('page/console-status.css', 'utf8');
-  assert.match(settings, /^\.console-settings \{[^}]*max-width: 1180px;[^}]*margin: 0 auto;\s*padding: 22px 24px 28px;/m);
+  assert.match(settings, /^\.console-settings \{[^}]*max-width: 1180px;[^}]*margin: 0 auto;\s*padding: 26px 24px 28px;/m);
   assert.match(status, /\.cs-editor \.cs-save \{\s*position:sticky;/);
 });
 
