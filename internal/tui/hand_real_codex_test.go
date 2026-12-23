@@ -147,6 +147,10 @@ func TestNewOpensANewConversation(t *testing.T) {
 	if second == first {
 		t.Fatal("/claude new came back to the open conversation")
 	}
+	w.hideHandSession()
+	if back := command("/claude"); back != second {
+		t.Error("/claude did not come back to the newest conversation")
+	}
 	if third := command("/claude new"); third == second || third == first {
 		t.Error("the second /claude new opened nothing new")
 	}
@@ -176,6 +180,16 @@ func TestEmptyConversationNamesTheEarlierOne(t *testing.T) {
 	}
 	if w.handShown().id == first || !strings.Contains(windowText(w), "go on with your earlier one") {
 		t.Fatalf("the earlier conversation is not named:\n%s", windowText(w))
+	}
+	// The empty one is no earlier conversation when it has ended too.
+	if _, err := w.sessionOperation(t.Context(), w.handShown().id, control.EndSession{}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := w.openProviderCommand(t.Context(), "claude", nil); err != nil {
+		t.Fatal(err)
+	}
+	if shown := windowText(w); !strings.Contains(shown, "go on with your earlier one: synthetic question") {
+		t.Fatalf("after an empty conversation:\n%s", shown)
 	}
 	clickWindow(t, w, "go on with your earlier one")
 	chatWaitFor(t, "the earlier conversation", func() bool {

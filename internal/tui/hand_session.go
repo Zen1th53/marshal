@@ -167,22 +167,38 @@ func (w *Workspace) openHandSession(ctx context.Context, provider string, want h
 }
 
 // openOwnConversation finds the owner's own conversation with this provider that
-// runs in the host. Without one, earlier is the newest that does not run.
+// runs in the host: of several the one that this window had last. Without one,
+// earlier is the newest in which something was said.
 func (w *Workspace) openOwnConversation(ctx context.Context, provider string) (open string, earlier *control.SessionEntry, err error) {
 	reply, err := w.sessionOperation(ctx, "", control.ListSessions{})
 	if err != nil || reply.Sessions == nil {
 		return "", nil, err
 	}
+	last := ""
+	w.hand.mu.Lock()
+	if w.hand.open != nil {
+		last = w.hand.open.id
+	}
+	w.hand.mu.Unlock()
 	for _, s := range reply.Sessions.Sessions {
 		if !s.Own || string(s.Provider) != provider {
 			continue
 		}
 		if s.Open != nil && *s.Open {
-			return string(s.Session), nil, nil
+			if open == "" || string(s.Session) == last {
+				open = string(s.Session)
+			}
+			continue
+		}
+		if s.Title == "" && s.OwnName == "" {
+			continue // nothing was said in it
 		}
 		if earlier == nil || s.UpdatedAt.After(earlier.UpdatedAt) {
 			earlier = &s
 		}
+	}
+	if open != "" {
+		return open, nil, nil
 	}
 	return "", earlier, nil
 }

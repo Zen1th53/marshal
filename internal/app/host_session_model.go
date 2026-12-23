@@ -9,12 +9,12 @@ import (
 
 // A provider process starts with the provider's own model, and only then Marshal
 // makes the owner's choice again. The model that its first event names is therefore
-// not one that answers: the record names the chosen one, and no change of the model
-// is told that nobody made. When the choice does not take, the record says so.
+// not one that answers, and the record leaves it out: nobody changed the model. When
+// the choice does not take, the record names the model that answers instead.
 
-// nameChosenModel puts the owner's model into the first event of a process.
-func (d *hostedDriver) nameChosenModel(o chattransport.Observation) chattransport.Observation {
-	if o.Event == nil || o.Event.Kind != chattransport.EventSession || o.Event.Model == "" {
+// withoutFirstModel takes the model out of the first event of a process.
+func (d *hostedDriver) withoutFirstModel(o chattransport.Observation) chattransport.Observation {
+	if o.Event == nil || o.Event.Kind != chattransport.EventSession {
 		return o
 	}
 	d.mu.Lock()
@@ -23,9 +23,9 @@ func (d *hostedDriver) nameChosenModel(o chattransport.Observation) chattranspor
 		return o // a change while it runs
 	}
 	d.named = o.Generation
-	if chosen := d.wanted[chattransport.OptionModel]; chosen != "" {
+	if d.wanted[chattransport.OptionModel] != "" && o.Event.Model != "" {
 		event := *o.Event
-		event.Model, event.Chosen = chosen, true
+		event.Model = ""
 		o.Event = &event
 	}
 	return o

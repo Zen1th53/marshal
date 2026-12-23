@@ -45,7 +45,7 @@ func TestReopenedConversationTellsNoModelChange(t *testing.T) {
 			if !offers {
 				want = 1
 				c.until("the other model", func() bool {
-					return strings.Contains(c.transcriptText(), "The model changed: gpt-5.5 → synthetic-first")
+					return strings.Contains(c.transcriptText(), "→ synthetic-first")
 				})
 			}
 			if text := c.transcriptText(); strings.Count(text, "The model changed") != want {
@@ -77,3 +77,26 @@ func TestCardOfOneChangedFile(t *testing.T) {
 		}
 	}
 }
+
+// Claude names its model in full at the start of every turn, and the owner chose
+// a shorter name. That is no change either.
+func TestFullNameOfTheChosenModelIsNoChange(t *testing.T) {
+	inner := make(chan chattransport.Observation, 8)
+	d := newHostedDriver(eventsOnly{events: inner}, 1, hostedOptions{saved: []chattransport.Choice{{Option: chattransport.OptionModel, Value: "opus"}}})
+	names := []string{"synthetic-opus-1", "synthetic-opus-1", "synthetic-other"}
+	for i, name := range names {
+		inner <- chattransport.Observation{Generation: 1, Event: &chattransport.Event{Kind: chattransport.EventSession, SessionID: "s", Model: name}}
+		o := <-d.Events()
+		if want := map[bool]string{true: "", false: name}[i == 0]; o.Event.Model != want || o.Event.SessionID != "s" {
+			t.Errorf("event %d names %q", i, o.Event.Model)
+		}
+	}
+	close(inner)
+}
+
+type eventsOnly struct {
+	chattransport.SessionDriver
+	events chan chattransport.Observation
+}
+
+func (d eventsOnly) Events() <-chan chattransport.Observation { return d.events }

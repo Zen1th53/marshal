@@ -362,7 +362,7 @@ type hostedDriver struct {
 
 	out   chan chattransport.Observation
 	drain chan chan struct{}
-	// correct takes a model that is not the one the record names.
+	// correct takes the model that answers when the chosen one does not.
 	correct chan chattransport.Observation
 	closed  chan struct{} // no more events
 
@@ -370,7 +370,7 @@ type hostedDriver struct {
 
 	mu     sync.Mutex
 	next   uint64 // the number of the process that starts next
-	named  uint64 // the process whose first model was recorded
+	named  uint64 // the process whose first event was seen
 	view   chattransport.FactsView
 	exited uint64
 	news   chan struct{} // closed when something below it changed
@@ -485,7 +485,7 @@ func (d *hostedDriver) pass(o chattransport.Observation) {
 			return
 		}
 	}
-	o = d.nameChosenModel(o)
+	o = d.withoutFirstModel(o)
 	d.mu.Lock()
 	if d.view.Apply(o) {
 		d.changedLocked()

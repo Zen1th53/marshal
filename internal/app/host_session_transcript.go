@@ -434,7 +434,7 @@ func (s *SessionTranscript) observe(ctx context.Context, id string, o chattransp
 	switch e.Kind {
 	case chattransport.EventSession:
 		p.Turn, shown, p.Model = "", current, model
-		if p.NewModel = current && !e.Chosen && s.model != "" && model != "" && model != s.model; p.NewModel {
+		if p.NewModel = current && s.model != "" && model != "" && model != s.model; p.NewModel {
 			p.Note, p.Detail = control.NoteModel, "The model changed: "+s.model+" → "+model
 		}
 	case chattransport.EventExit:

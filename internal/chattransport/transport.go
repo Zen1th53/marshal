@@ -92,9 +92,6 @@ type EventRecord struct {
 	Quiet string
 	// Answered is the model that answered, on an EventResult. Empty is not known.
 	Answered string
-	// Chosen is on an EventSession whose Model the owner had chosen before the
-	// process started: no other model answers than before.
-	Chosen bool
 }
 
 // The values of EventRecord.Quiet.
