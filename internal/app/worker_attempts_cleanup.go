@@ -72,7 +72,7 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 	if err != nil {
 		return nil, fmt.Errorf("list old worker records: %w", err)
 	}
-	workers, damaged := WorkerAttempts(root)
+	workers, _ := WorkerAttempts(root)
 	runs, err := r.store.MarshalRuns(ctx, r.ProjectID())
 	if err != nil {
 		return nil, fmt.Errorf("list old worker records: %w", err)
@@ -80,13 +80,19 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 
 	keep := map[string]bool{}
 	taskRun := map[string]string{}
-	open := damaged != nil // an unreadable record may name a worker that runs
+	open := false
 	for id, run := range runs {
 		if run.Value.State != marshal.Closed || run.Value.Operation != nil {
 			keep[id], open = true, true
 		}
 		for _, task := range run.Value.Tasks {
 			taskRun[workerOutputName(id, task.PlanTaskID)] = id
+		}
+	}
+	recorded := map[string]time.Time{}
+	for _, f := range found {
+		if f.attempt != "" {
+			recorded[f.attempt] = f.at
 		}
 	}
 	readable := map[string]bool{}
@@ -106,12 +112,19 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 			taskRun[workerOutputName(w.RunID, w.TaskID)] = w.RunID
 			attemptRun[w.AttemptID] = w.RunID
 		}
-		if !workerEnded(w) {
+		if !workerEnded(w) && !computerStartedAfter(recorded[w.AttemptID]) {
 			if known {
 				keep[w.RunID] = true
 			} else {
 				open = true
 			}
+		}
+	}
+	// A damaged record may name a worker that runs, until the computer was
+	// started again. It is then a record of no known run.
+	for id, at := range recorded {
+		if !readable[id] && !computerStartedAfter(at) {
+			open = true
 		}
 	}
 
@@ -120,8 +133,6 @@ func (r *Runtime) OldWorkerRecords(ctx context.Context) ([]OldWorkerRecords, err
 		run := attemptRun[f.attempt]
 		if f.group != "" {
 			run = taskRun[f.group]
-		} else if !readable[f.attempt] {
-			continue
 		}
 		if keep[run] || run == "" && open {
 			continue
@@ -223,6 +234,12 @@ func workerEnded(w NativeAgentRecord) bool {
 	}
 	alive, err := processgroup.RunningReference(w.Supervisor)
 	return err == nil && !alive
+}
+
+// computerStartedAfter reports that the first program of this computer, or of
+// this container, is younger than a record of that time: no worker it names runs.
+func computerStartedAfter(at time.Time) bool {
+	return !at.IsZero() && processgroup.StartedAfter(1, at)
 }
 
 type workerRecordFile struct {
