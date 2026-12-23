@@ -11,7 +11,8 @@ import (
 	"path/filepath"
 )
 
-func ConfigureBoundAntigravity(ctx context.Context, args []string, task, worktree string) ([]string, []string, func(), error) {
+// deny are the command rules no worker may break; agy puts them above allow.
+func ConfigureBoundAntigravity(ctx context.Context, args []string, task, worktree string, deny []string) ([]string, []string, func(), error) {
 	s, _ := ctx.Value(key{}).(*scope)
 	if s == nil || s.server == nil {
 		return nil, nil, func() {}, fmt.Errorf("%w: governed Antigravity requires a bound worker MCP host", model.ErrUnavailable)
@@ -20,6 +21,9 @@ func ConfigureBoundAntigravity(ctx context.Context, args []string, task, worktre
 	if err != nil || resolved != worktree || !filepath.IsAbs(worktree) || filepath.Clean(worktree) != worktree || task != s.task {
 		return nil, nil, func() {}, fmt.Errorf("%w: foreign Antigravity invocation identity", model.ErrConflict)
 	}
+	s.mu.Lock()
+	s.agyDeny = deny
+	s.mu.Unlock()
 	configured, env, cleanup, err := Configure(ctx, "agy", args, nil)
 	if err != nil {
 		return nil, nil, cleanup, err
@@ -51,7 +55,7 @@ func configureAntigravityFiles(b *bridge, binary string, args []string, probe bo
 		// include shell.execute) inside MARSHAL's own confinement: no network,
 		// writes only to its worktree. Headless agy cannot prompt, so without
 		// this rule it auto-denied the first command and ended with no output.
-		settings["permissions"] = map[string]any{"allow": []string{"mcp(marshal/*)", "command(*)"}}
+		settings["permissions"] = map[string]any{"allow": []string{"mcp(marshal/*)", "command(*)"}, "deny": append([]string{}, b.agyDeny...)}
 	}
 	data, _ := json.Marshal(settings)
 	for name, body := range map[string][]byte{"settings.json": data, "global/mcp_config.json": config, "workspace-mcp.json": []byte(`{"mcpServers":{}}`)} {

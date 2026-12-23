@@ -259,10 +259,29 @@ func generatedSettingsBody(path string) ([]byte, error) {
 	if len(doc) == 4 {
 		return data, nil
 	}
-	if len(doc) != 6 || string(doc["toolPermission"]) != `"proceed-in-sandbox"` || string(doc["permissions"]) != `{"allow":["mcp(marshal/*)","command(*)"]}` {
+	if len(doc) != 6 || string(doc["toolPermission"]) != `"proceed-in-sandbox"` || !generatedPermissions(doc["permissions"]) {
 		return nil, fmt.Errorf("%w: generated settings permissions mismatch", ErrInvalid)
 	}
 	return data, nil
+}
+
+// generatedPermissions accepts the one fixed allow list, with rules that deny
+// commands beside it: those only take permissions away.
+func generatedPermissions(raw json.RawMessage) bool {
+	var rules struct {
+		Deny []string `json:"deny"`
+	}
+	if json.Unmarshal(raw, &rules) != nil {
+		return false
+	}
+	for _, rule := range rules.Deny {
+		if !strings.HasPrefix(rule, "command(") || !strings.HasSuffix(rule, ")") {
+			return false
+		}
+	}
+	// Written again, it is the same text: no other, repeated or misspelt key.
+	want, err := json.Marshal(map[string][]string{"allow": {"mcp(marshal/*)", "command(*)"}, "deny": rules.Deny})
+	return err == nil && bytes.Equal(raw, want)
 }
 
 // ValidEnvelope binds the narrow exception to its complete protected mount graph.

@@ -677,7 +677,12 @@ function createConsoleProvider(composer, board, sent) {
 
   function everything() {
     const list = make("dl", "cp-about");
-    const row = (name, value) => { if (value !== undefined) list.append(make("dt", "", name), make("dd", "", value)); };
+    // What nothing is known about is named once, in the last row.
+    const unknown = [];
+    const row = (name, value) => {
+      if (value === "Not known yet.") unknown.push(name);
+      else if (value !== undefined) list.append(make("dt", "", name), make("dd", "", value));
+    };
     const known = value => value || "Not known yet.";
     const offers = can => can === true ? "Yes." : can === false ? who() + " does not offer it." : "Not known yet.";
     const f = facts || {}, can = f.can || {};
@@ -708,6 +713,7 @@ function createConsoleProvider(composer, board, sent) {
     row("To-do list", items(f.todo, t => t.step + (t.state ? " (" + t.state.replace(/_/g, " ") + ")" : "")));
     row("Helpers", items(f.helpers, h => h.name + (h.state ? " (" + h.state + ")" : "")));
     row("Tool servers", items(f.toolServers, t => t.name + ": " + (t.connected === true ? "connected" : t.connected === false ? "failed" : "not known")));
+    if (unknown.length) list.append(make("dt", "", "Not known yet"), make("dd", "", unknown.join(", ")));
     return [list];
   }
 
