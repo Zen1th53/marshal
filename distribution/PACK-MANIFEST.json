@@ -24646,8 +24646,8 @@
     },
     {
       "path": "internal/webboard/page/console-attention.js",
-      "sha256": "0853fef87cfc2e5778b681b3766118a7aeb7dd0f4bf64b4d1115f08db2f11e37",
-      "bytes": 44592
+      "sha256": "5e1ee825d02dc05191cd99d3757120056035d77bad920d537bf9235f6597312e",
+      "bytes": 44706
     },
     {
       "path": "internal/webboard/page/console-auto-adapter.js",
@@ -25021,8 +25021,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-attention.cjs",
-      "sha256": "ad311cf63075b0a67e7bf845657767eef1776e520b586bf478064d9e1aad3cf4",
-      "bytes": 24277
+      "sha256": "fef61d35e1499e0e9e5ec122a59aa3705b89bdd9ff2e643f43860678a82daa79",
+      "bytes": 24720
     },
     {
       "path": "internal/webboard/testdata/console-auto-adapter.cjs",
