@@ -341,7 +341,10 @@ func (r *Runtime) recordEgressAttempt(ctx context.Context, scope *runEgress, hos
 		return nil
 	}
 	if d.Reason == netpolicy.ReasonClaudeSignInExpired {
-		return r.notifyEgressRefusal(ctx, scope, endpoint, netpolicy.ClaudeSignInExpiredMessage)
+		// A sign-in renewed on this machine is read at the next request. To allow
+		// the address again would change nothing, so this is no question.
+		return r.notifyEgress(ctx, scope, endpoint, netpolicy.ClaudeSignInExpiredMessage, false,
+			EgressAlert{Kind: "claude sign-in expired", State: "waiting"})
 	}
 	if scope.harnessProbe {
 		return r.notifyEgressRefusal(ctx, scope, endpoint, fmt.Sprintf("%s harness probe refused optional endpoint %s; network expansion is unavailable for this verification.", scope.worker, endpoint))
@@ -350,7 +353,16 @@ func (r *Runtime) recordEgressAttempt(ctx context.Context, scope *runEgress, hos
 }
 
 func (r *Runtime) notifyEgressRefusal(ctx context.Context, scope *runEgress, endpoint, message string) error {
-	requestable := !scope.harnessProbe
+	alert := EgressAlert{Endpoint: endpoint, Kind: "egress refused", State: "waiting"}
+	if scope.harnessProbe {
+		alert.State = "denied"
+	}
+	return r.notifyEgress(ctx, scope, endpoint, message, !scope.harnessProbe, alert)
+}
+
+// notifyEgress records a notice for the owner and delivers it. requestable says
+// that the owner can allow the endpoint for this run.
+func (r *Runtime) notifyEgress(ctx context.Context, scope *runEgress, endpoint, message string, requestable bool, alert EgressAlert) error {
 	if requestable {
 		scope.mu.Lock()
 		scope.pending[endpoint] = true
@@ -365,11 +377,8 @@ func (r *Runtime) notifyEgressRefusal(ctx context.Context, scope *runEgress, end
 		return err
 	}
 	if sink != nil {
-		state := "waiting"
-		if !requestable {
-			state = "denied"
-		}
-		return sink(EgressAlert{RunID: scope.id, ParentRunID: scope.parent, TaskID: scope.task, Worker: scope.worker, Endpoint: endpoint, Message: message, Kind: "egress refused", State: state})
+		alert.RunID, alert.ParentRunID, alert.TaskID, alert.Worker, alert.Message = scope.id, scope.parent, scope.task, scope.worker, message
+		return sink(alert)
 	}
 
 	return nil
