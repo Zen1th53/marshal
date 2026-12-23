@@ -521,11 +521,13 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 }
 
 // hostChecksPlanner reports that this window leaves the check of the chosen
-// engine to its host, which makes it to open the chat. With a check in both the
-// owner would be asked twice about the same sign-in. An engine that is missing,
-// switched off, signed out or at its limit still opens the launch screen here.
+// engine to its host, which makes it to open the chat. Only the governed edition
+// does: it asks the owner before a check uses the sign-in, and would ask in both.
+// The default edition asks nothing, so the start itself says whether the engine
+// answers. An engine that is missing, switched off, signed out or at its limit
+// opens the launch screen here in both.
 func (w *Workspace) hostChecksPlanner(ctx context.Context, root string) bool {
-	if !w.attachedWindow() {
+	if editionExtreme || !w.attachedWindow() {
 		return false
 	}
 	saved := project.SavedPlanner(root)

@@ -18756,13 +18756,13 @@
     },
     {
       "path": "internal/tui/board_picker.go",
-      "sha256": "c502b245287cc5aa1dfc2b424147b3207325e929338541b9e271846d9acdf03e",
-      "bytes": 30063
+      "sha256": "5a510bab0150c734c00ab96616022a9a2a3109243ac9414e2281b1301b8c0393",
+      "bytes": 30206
     },
     {
       "path": "internal/tui/board_picker_test.go",
-      "sha256": "202273bfa0c666654c1dbb0e50454613f5eb7fa1cd85e0206def0addcfa7bb00",
-      "bytes": 6882
+      "sha256": "72882f9283a78d2ffc49dc498db83259b97c6819c9ffd64084b480985e9a8cc1",
+      "bytes": 6992
     },
     {
       "path": "internal/tui/board_planning.go",
