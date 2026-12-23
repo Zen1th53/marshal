@@ -30,6 +30,7 @@ type bridgeBench struct {
 	problem  error
 	convert  error
 	open     error // of the adapter's driver, once
+	build    error
 	shares   bool
 	given    HostLaunch
 	wish     ACPAdapterWish
@@ -51,7 +52,7 @@ func newBridgeBench(t *testing.T) *bridgeBench {
 
 func (b *bridgeBench) register() {
 	before, had := hostBridges["claude"]
-	registerHostBridge("claude", hostBridge{sharesSessions: b.shares, convert: func(l HostLaunch) (bridgedLaunch, error) {
+	registerHostBridge("claude", hostBridge{sharesSessions: b.shares, anyVersion: func(err error) bool { return errors.Is(err, errCompany) }, convert: func(l HostLaunch) (bridgedLaunch, error) {
 		b.mu.Lock()
 		defer b.mu.Unlock()
 		b.given = l
@@ -77,6 +78,8 @@ func (b *bridgeBench) driver(p *sessiontest.Provider) chattransport.DriverFactor
 		return d, nil
 	}
 }
+
+var errCompany = errors.New("the company decides")
 
 // adapterDriver fails to start in the way the bench says.
 type adapterDriver struct {
@@ -112,6 +115,9 @@ func (d adapterDriver) Close() error {
 }
 
 func (b *bridgeBench) openAdapter(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
+	if b.build != nil {
+		return nil, b.build
+	}
 	d, err := b.driver(b.adapter)(o)
 	return adapterDriver{d.(*hostChatDriver), b}, err
 }
@@ -230,6 +236,10 @@ func TestConnectionOfANewConversation(t *testing.T) {
 			notes: []string{own + "this machine has no Node.js."}},
 		"the only version fails": {set: func(b *bridgeBench) { b.versions, b.open = []string{"2.17.0"}, refused }, connection: "direct",
 			notes: []string{own + "the ACP adapter 2.17.0 did not open the conversation (no such model)."}, did: "failed 2.17.0, closed 2.17.0"},
+		"a rule of the company": {set: func(b *bridgeBench) { b.open = errCompany }, connection: "direct",
+			notes: []string{own + "the ACP adapter 2.18.0 did not open the conversation (the company decides)."}, did: "closed 2.18.0"},
+		"the launch does not fit": {set: func(b *bridgeBench) { b.build = refused }, connection: "direct",
+			notes: []string{own + "the ACP adapter 2.18.0 did not open the conversation (this launch does not fit the adapter: no such model)."}, did: "closed 2.18.0"},
 		"the version before works": {set: func(b *bridgeBench) { b.open = refused }, connection: "ACP 2.17.0",
 			notes: []string{"Claude Code adapter 2.18.0 did not start. Marshal went back to 2.17.0."}, did: "failed 2.18.0, closed 2.18.0, opened 2.17.0"},
 		"signed out": {set: func(b *bridgeBench) { b.open = fmt.Errorf("claude: %w", acp.ErrSignIn) }, fails: acp.ErrSignIn, did: "closed 2.18.0"},

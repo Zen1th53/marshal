@@ -197,7 +197,9 @@ func TestHelperKnownByItsCall(t *testing.T) {
 	text["_meta"] = object{"own": object{"parent": "task"}}
 	p.update(text)
 	p.update(object{"sessionUpdate": "tool_call_update", "toolCallId": "task", "status": "completed"})
-	if o := until(t, s, func(o chattransport.Observation) bool { return o.Event != nil && o.Event.Kind == chattransport.EventText }); o.Parent != "task" {
+	if o := until(t, s, func(o chattransport.Observation) bool {
+		return o.Event != nil && o.Event.Kind == chattransport.EventText
+	}); o.Parent != "task" {
 		t.Fatalf("the words of a helper: %+v", o)
 	}
 	helperIs(chattransport.HelperDone, "Look around")
@@ -335,7 +337,9 @@ func TestRefusalByLimit(t *testing.T) {
 		a.refuse["session/prompt"] = &rpcError{Code: codeQuota, Message: "Quota exceeded", Data: json.RawMessage(data)}
 		s := opened(t, a, Options{Provider: "synthetic", Limits: &Limits{Main: "plan"}})
 		send(t, s, "t1")
-		o := until(t, s, func(o chattransport.Observation) bool { return o.Event != nil && o.Event.Kind == chattransport.EventResult })
+		o := until(t, s, func(o chattransport.Observation) bool {
+			return o.Event != nil && o.Event.Kind == chattransport.EventResult
+		})
 		return o, quotaOf(t, s), a, s
 	}
 	o, q, a, s := run(`{"poolId":"plan","meterId":"five_hour","resetsAt":"` + reset.Format(time.RFC3339) + `"}`)
@@ -392,7 +396,9 @@ func TestAccountOfTheAgent(t *testing.T) {
 	// The end of a turn says nothing about the account, so it stays known.
 	send(t, s, "t1")
 	a.Finish()
-	until(t, s, func(o chattransport.Observation) bool { return o.Event != nil && o.Event.Kind == chattransport.EventResult })
+	until(t, s, func(o chattransport.Observation) bool {
+		return o.Event != nil && o.Event.Kind == chattransport.EventResult
+	})
 	s.mu.Lock()
 	now := s.cur.known.facts
 	s.mu.Unlock()
