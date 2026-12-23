@@ -53,6 +53,21 @@ func ClaudeLimitsReadAllowed() bool {
 	return err == nil && Preference(p, ReadClaudeLimitsKey) == "on"
 }
 
+// ClaudeChatServicesKey lets the owner bring their claude.ai services and
+// personal tool servers into the Marshal chat.
+const ClaudeChatServicesKey = "claude-chat-services"
+
+const claudeChatServicesHelp = "on: when Claude is the Marshal, its chat also loads the services connected to your claude.ai account and your personal tool servers. Their tools can use hundreds of thousands of tokens in one turn. " +
+	"off: it has only Marshal's own tools and the servers in the project's .mcp.json. " +
+	"Your own /claude conversations always load yours; workers and reviewers never do."
+
+// ClaudeChatServicesApplies says when a change takes effect.
+const ClaudeChatServicesApplies = "when the Marshal chat next starts"
+
+// ClaudeChatServices reports whether the owner turned them on. A choice that
+// cannot be read counts as off.
+func ClaudeChatServices() bool { return UserPreference(ClaudeChatServicesKey) == "on" }
+
 func PreferencesPath() (string, error) {
 	dir, err := os.UserConfigDir()
 	if err != nil {
@@ -85,6 +100,8 @@ func preferenceDefault(key string) (string, bool) {
 		return "on", true
 	case "web-auto-open":
 		// The browser opens on launch only when the owner turns this on.
+		return "off", true
+	case ClaudeChatServicesKey:
 		return "off", true
 	case "memory-channel":
 		return "auto", true
@@ -165,7 +182,7 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 	if actor == "" {
 		return p, fmt.Errorf("missing actor")
 	}
-	if key == ReadClaudeLimitsKey && actor != "owner" {
+	if (key == ReadClaudeLimitsKey || key == ClaudeChatServicesKey) && actor != "owner" {
 		return p, fmt.Errorf("%s is the owner's choice: /marshal settings %s on|off", key, key)
 	}
 	if key == ConsolePreferenceKey && value == ConsolePreferenceReset {
@@ -285,7 +302,7 @@ func UserPreference(key string) string {
 
 func UserRows(p Preferences, getenv func(string) string) []Row {
 	out := []Row{}
-	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey, ReadClaudeLimitsKey, CodexHomeKey} {
+	for _, key := range []string{"update-check", "web-auto-open", "thermal-enabled", "thermal-trigger", "thermal-release", "thermal-window", "display-theme", "display-animation", CrashReportsKey, ReadClaudeLimitsKey, ClaudeChatServicesKey, CodexHomeKey} {
 		raw := Preference(p, key)
 		eff, source := raw, "user default"
 		if _, ok := p.Values[key]; ok {
@@ -320,6 +337,9 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 				eff, source = "off", "launch environment"
 			}
 		}
+		if key == ClaudeChatServicesKey {
+			help, applies = claudeChatServicesHelp, ClaudeChatServicesApplies
+		}
 		if key == CodexHomeKey {
 			help, applies = CodexHomeHelp, "next Codex launch"
 			raw, eff, source = CodexHomePreference(p), CodexHomePreference(p), "user default"
@@ -335,7 +355,7 @@ func UserRows(p Preferences, getenv func(string) string) []Row {
 		if key == "thermal-window" {
 			units = "seconds"
 		}
-		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: applies, Help: help, OwnerOnly: key == ReadClaudeLimitsKey})
+		out = append(out, Row{Key: key, Value: raw, Effective: eff, Next: raw, Source: source, Scope: "user", Units: units, Applies: applies, Help: help, OwnerOnly: key == ReadClaudeLimitsKey || key == ClaudeChatServicesKey})
 	}
 	return out
 }

@@ -37,6 +37,8 @@ var allowedKeys = []string{
 	"DEEPSEEK_API_KEY", "OLLAMA_API_KEY", "OLLAMA_HOST",
 	// Claude on Vertex.
 	"CLOUD_ML_REGION",
+	// Whether Claude loads the services of the account; see NoClaudeServices.
+	"ENABLE_CLAUDEAI_MCP_SERVERS",
 }
 
 // allowedPrefixes are inherited by name prefix.
@@ -63,6 +65,12 @@ var deniedPrefixes = []string{
 // NoBytecode keeps Python from writing __pycache__ into the owner's tree. It
 // is an environment value only and widens nothing.
 const NoBytecode = "PYTHONDONTWRITEBYTECODE=1"
+
+// NoClaudeServices keeps Claude Code from loading the services connected to the
+// owner's claude.ai account, whose tools cost tokens in every conversation. It
+// goes with --strict-mcp-config, which leaves out every other server that the
+// launch does not name.
+const NoClaudeServices = "ENABLE_CLAUDEAI_MCP_SERVERS=false"
 
 // Safe returns the entries of inherited that a host worker may keep, in
 // their original order. extra admits further exact names; it never admits a

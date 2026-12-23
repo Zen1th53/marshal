@@ -128,7 +128,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 	}
 	args := []string{
 		"-p", string(prompt), "--output-format", "json",
-		"--permission-mode", permissionMode, "--permission-prompts", "none",
+		"--permission-mode", permissionMode, "--permission-prompts", "none", "--strict-mcp-config",
 	}
 	if request.Model != "" {
 		if err := ValidateDangerousFlags([]string{request.Model}); err != nil {
@@ -148,7 +148,7 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		return adapter.Result{}, err
 	}
 	args = append(args, "--settings", string(settings))
-	args, env, cleanup, err := sessionmcp.Configure(ctx, "claude", args, workerenv.Host(os.Environ()))
+	args, env, cleanup, err := sessionmcp.Configure(ctx, "claude", args, append(workerenv.Host(os.Environ()), workerenv.NoClaudeServices))
 	if err != nil {
 		return adapter.Result{}, err
 	}
