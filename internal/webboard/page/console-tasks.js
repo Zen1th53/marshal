@@ -386,7 +386,11 @@ export function createConsoleTasks(root, view, hooks = {}) {
         await navigator.clipboard.writeText(url);
         setText(link, "Copied");
       } catch {
-        setText(link, url); // It can be selected and copied by hand.
+        // The address stands there selected, to be copied by the keyboard.
+        setText(link, url);
+        globalThis.getSelection?.()?.selectAllChildren(link);
+        clearTimeout(linkTimer);
+        return;
       }
       clearTimeout(linkTimer);
       linkTimer = setTimeout(() => setText(link, "Copy link"), 4000);

@@ -180,7 +180,8 @@ func showSettings(t *testing.T) []*showView {
 	v.board.Settings.Changes = []settingscatalog.Change{
 		{ID: "c1", Revision: 1, Key: "failover-order", Old: "claude,codex,agy,opencode", New: "codex,claude,agy,opencode", Actor: "owner", At: v.began.Add(-26 * time.Hour)},
 		{ID: "c2", Revision: 2, Key: "global-cap", Old: "4", New: "0", Actor: "marshal", At: v.began.Add(-3 * time.Hour)},
-		{ID: "c3", Revision: 3, Key: "review-provider", Old: "codex", New: "any", Actor: "owner", At: v.began.Add(-40 * time.Minute)},
+		{ID: "c3", Revision: 3, Key: "marshal-model", Old: "sonnet", New: "opus", Actor: "owner", At: v.began.Add(-2 * time.Hour)},
+		{ID: "c4", Revision: 4, Key: "review-provider", Old: "codex", New: "any", Actor: "owner", At: v.began.Add(-40 * time.Minute)},
 	}
 	crash, counts := showCap("team/crash-reports.choose", "team", "crash-reports"), showCap("team/telemetry.choose", "team", "telemetry")
 	crash.Values, counts.Values = settingscatalog.CrashReportsValues, []string{"keep", "off"}
