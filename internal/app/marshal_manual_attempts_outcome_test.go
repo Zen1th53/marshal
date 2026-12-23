@@ -1,6 +1,7 @@
 package app
 
 import (
+	"os"
 	"testing"
 	"time"
 
@@ -50,6 +51,9 @@ func TestRecoveredBuildAttemptKeepsTheOwnersStop(t *testing.T) {
 	s, _ := marshalFixture(t, 1)
 	ctx := t.Context()
 	if _, err := s.StartPlanning(ctx, "run", "write", marshal.Budget{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(s.Worktrees, 0o700); err != nil {
 		t.Fatal(err)
 	}
 	now := time.Now()
