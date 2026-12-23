@@ -22,7 +22,9 @@ import (
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/constitution"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/opencodecli"
 	"github.com/Zen1th53/marshal/internal/plan"
 	"github.com/Zen1th53/marshal/internal/processgroup"
 	"github.com/Zen1th53/marshal/internal/project"
@@ -290,6 +292,7 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		// permission denied"; the folders the prompt names are added to
 		// its workspace, as for Claude.
 		args = append(args, agyAddDirArgs(outsideArgs)...)
+		args = append(args, driver.AgyRootDenyArgs()...)
 		if reviewDir != "" {
 			args = append(args, "--add-dir", reviewDir)
 		}
@@ -369,6 +372,14 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	cmd.Env = append(append(os.Environ(), launchEnv...), workerenv.NoBytecode)
 	if m.Provider == "claude" {
 		cmd.Env = append(cmd.Env, workerenv.NoClaudeServices)
+	}
+	if m.Provider == "opencode" {
+		// The plan agent still runs a command that the owner's own rules allow.
+		env, err := opencodecli.DenyRootCommandsEnv(cmd.Env)
+		if err != nil {
+			return err
+		}
+		cmd.Env = env
 	}
 	var codexHome string
 	if m.Provider == "codex" {
