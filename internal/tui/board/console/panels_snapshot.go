@@ -46,6 +46,24 @@ func (s PanelSnapshot) text(raw string) string {
 type panelTask struct {
 	id, lane, name, worker string
 	timing                 []string
+	detail                 []string // what an open run says
+}
+
+type panelStage struct {
+	name        string
+	done, doing bool
+}
+
+// panelLimit is one provider account: its windows, or why it takes no work.
+type panelLimit struct {
+	name, why string
+	current   bool
+	rows      []panelWindow
+}
+
+type panelWindow struct {
+	name, resets string
+	left         int // percent, -1 unknown
 }
 
 // A lane carries the task ID followed by its title, with a review prefix
@@ -96,7 +114,18 @@ func (p *Panels) Sync(c PanelControls, s PanelSnapshot) {
 	switch p.active {
 	case showLogs:
 		p.logs.refresh(s)
+	case showRuns:
+		p.syncRuns(s)
+	case showLimits:
+		p.syncLimits(s)
+		p.syncHost(s)
 	case showTasks:
+		p.auto, p.goal, p.stages = !c.Advanced && s.Board.Top.WorkMode == "auto", s.text(s.Board.Plan.Goal), nil
+		if p.auto {
+			for _, st := range s.Board.Plan.Stages {
+				p.stages = append(p.stages, panelStage{s.text(st.Name), st.State == "done", st.State == "current"})
+			}
+		}
 		selected := ""
 		if len(p.tasks) > 0 {
 			selected = p.tasks[p.task].id
@@ -126,15 +155,96 @@ func (p *Panels) Sync(c PanelControls, s PanelSnapshot) {
 			}
 		}
 	case showHost:
-		p.host = nil
-		appendSystem := func(h vm.System) {
-			p.host = append(p.host, panelSample{h.CPUPct, h.MemPct, h.TempC, h.DiskPct})
+		p.syncHost(s)
+	}
+}
+
+func (p *Panels) syncHost(s PanelSnapshot) {
+	p.host = nil
+	appendSystem := func(h vm.System) {
+		p.host = append(p.host, panelSample{h.CPUPct, h.MemPct, h.TempC, h.DiskPct})
+	}
+	for _, h := range s.History[max(0, len(s.History)-39):] {
+		appendSystem(h)
+	}
+	appendSystem(s.Board.System)
+	p.notice = s.text(s.Board.System.Notice)
+}
+
+// syncRuns lists the tasks of this run, then those of earlier runs.
+func (p *Panels) syncRuns(s PanelSnapshot) {
+	selected := ""
+	if p.task < len(p.tasks) {
+		selected = p.tasks[p.task].id
+	}
+	p.auto = s.Board.Top.WorkMode == "auto"
+	p.tasks, p.task = nil, 0
+	add := func(run string, t vm.Task) {
+		row := panelTask{id: run + "/" + t.ID, lane: s.text(t.State), name: s.text(t.ID + " " + t.Title), worker: s.text(t.Writer)}
+		if row.lane == "" {
+			row.lane = "unknown"
 		}
-		for _, h := range s.History[max(0, len(s.History)-39):] {
-			appendSystem(h)
+		if t.Note != "" {
+			row.detail = append(row.detail, s.text(t.Note))
 		}
-		appendSystem(s.Board.System)
-		p.notice = s.text(s.Board.System.Notice)
+		if t.Waiting != nil && t.Waiting.Label != "" && t.Waiting.Label != t.Note {
+			row.detail = append(row.detail, s.text(t.Waiting.Label))
+		}
+		if words := t.WriterWords(); words != "" {
+			row.detail = append(row.detail, s.text("built with "+words))
+		}
+		if t.Reviewer != "" {
+			row.detail = append(row.detail, s.text("reviewed by "+t.Reviewer))
+		}
+		if run == "" {
+			row.detail = append(row.detail, s.taskTiming(t.ID)...)
+		}
+		if selected == row.id {
+			p.task = len(p.tasks)
+		}
+		p.tasks = append(p.tasks, row)
+	}
+	for _, t := range s.Board.Tasks {
+		add("", t)
+	}
+	for _, run := range s.Board.EarlierRuns {
+		for _, t := range run.Tasks {
+			add(run.ID, t)
+		}
+	}
+}
+
+func (p *Panels) syncLimits(s PanelSnapshot) {
+	p.limits = nil
+	for _, l := range s.Board.Limits {
+		row := panelLimit{name: s.text(l.Provider), current: l.Provider == s.Board.Marshal.Provider}
+		if l.Label != "" {
+			row.name = s.text(strings.TrimSpace(l.Provider + " " + l.Label))
+		}
+		if l.State != vm.LimitUsable {
+			row.why = s.text(string(l.State))
+			if l.Reason != "" {
+				row.why = s.text(l.Reason)
+			}
+		}
+		for _, w := range l.Rows {
+			if w.OtherModel || w.Window == "" {
+				continue
+			}
+			out := panelWindow{name: s.text(w.Window), left: w.PercentLeft}
+			if out.name == "weekly" {
+				out.name = "wk"
+			}
+			if !w.ResetsAt.IsZero() && w.ResetsAt.After(s.Board.Now) {
+				layout := "15:04"
+				if w.ResetsAt.Sub(s.Board.Now) > 20*time.Hour {
+					layout = "Mon 15:04"
+				}
+				out.resets = w.ResetsAt.Local().Format(layout)
+			}
+			row.rows = append(row.rows, out)
+		}
+		p.limits = append(p.limits, row)
 	}
 }
 

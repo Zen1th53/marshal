@@ -87,9 +87,10 @@ export function createAttention(root, controller) {
     if (!attention) {
       clearWait();
       if (projection) arrived(doc, frame, null);
-      if (projection) leave();
-      else vanish();
+      if (projection && current) leave();
+      else if (!projection) vanish();
       current = move = null;
+      if (projection) first = "";
       at = "";
       place.replaceChildren();
       return;
@@ -97,14 +98,21 @@ export function createAttention(root, controller) {
     const primary = selection(frame, attention.kind, review, controller);
     // Its words, evidence and tokens can change while it waits. Only its key
     // makes it another card.
-    const fresh = !!primary.key && primary.key !== seen;
-    arrived(doc, frame, primary);
+    const fresh = !!primary.key && primary.key !== first;
+    arrived(doc, frame, frame.console.quietResult ? null : primary);
     const rows = [primary.key, ...others(frame, attention, primary)];
+    // A new question behind a hand-in should be visible immediately.
+    // Only change the viewed row. Inspecting it still takes an owner click.
+    const incoming = ["owner", "inbox"].includes(attention.kind) && attention.resultId && rows.slice(1).find(line => {
+      const id = frame.inbox.open?.[frame.inbox.lines.indexOf(line)];
+      return !observed.has(line) && id && frame.act?.tokens?.["choice:card/open/" + id];
+    });
     for (const key of observed.keys()) if (!rows.includes(key)) observed.delete(key);
     for (const key of rows) if (key && !observed.has(key)) observed.set(key, performance.now());
     if (ticker == null && typeof setInterval === "function") ticker = setInterval(() => current?.tick(), 1000);
     // Another card takes the first place, and the view goes back to it.
     if (first !== primary.key) at = "";
+    if (!at && incoming && (!current || current.idle())) at = incoming;
     first = primary.key;
     const row = at ? Math.max(0, rows.indexOf(at, 1)) : 0;
     if (!row) at = "";
@@ -140,11 +148,13 @@ export function createAttention(root, controller) {
 
   function cardView(model, frame) {
     const card = element("section", "ca-face ca-card");
+    if (model.compact) card.setAttribute("data-compact", "");
+    if (model.quiet) card.setAttribute("data-result", "");
     card.tabIndex = 0;
     card.setAttribute("aria-label", model.title);
     const head = element("div", "ca-head");
     const count = element("span", "ca-count");
-    const nav = element("div", "ca-nav");
+    const nav = element("div", "ca-pager");
     nav.setAttribute("role", "group");
     nav.setAttribute("aria-label", "What waits on you");
     const [back, onward] = [["Previous", "‹", -1], ["Next", "›", 1]].map(([label, sign, step]) => {
@@ -159,7 +169,7 @@ export function createAttention(root, controller) {
     function tick() {
       const since = observed.get(current?.shown);
       const seconds = Math.floor((performance.now() - since) / 1000);
-      const label = seconds >= 0 ? "Waiting here " +
+      const label = !model.quiet && seconds >= 0 ? "Waiting here " +
         (seconds < 60 ? seconds + " s" : Math.floor(seconds / 60) + " min") : "";
       if (wait.textContent !== label) wait.textContent = label;
     }
@@ -507,7 +517,16 @@ export function createAttention(root, controller) {
       const rest = element("div", "ca-more");
       const tabs = files.map((file, i) => {
         const name = /^diff --git .* b\/(.+)/.exec(file)?.[1] || "File " + (i + 1);
-        return button(picker, name, () => select(i));
+        const tab = button(picker, name, () => select(i));
+        const hunk = file.search(/^@@ /m);
+        if (hunk >= 0) {
+          const patch = file.slice(hunk);
+          const added = patch.match(/^\+/gm)?.length || 0;
+          const removed = patch.match(/^-/gm)?.length || 0;
+          tab.setAttribute("data-count", "+" + added + " −" + removed);
+          tab.setAttribute("aria-label", name + ", " + added + " added, " + removed + " removed");
+        }
+        return tab;
       });
       function select(i) {
         tabs.forEach((tab, n) => tab.setAttribute("aria-pressed", String(i === n)));
@@ -515,6 +534,8 @@ export function createAttention(root, controller) {
         code.replaceChildren();
         // Bound the number of DOM nodes even for a multi-megabyte page.
         const lines = files[i].split("\n");
+        const start = lines.findIndex(line => line.startsWith("@@ "));
+        const newFile = start >= 0 && lines[start].startsWith("@@ -0,0 ");
         let next = 0, hunk = false;
         (function draw() {
           for (const end = Math.min(next + 2000, lines.length); next < end; next++) {
@@ -522,7 +543,12 @@ export function createAttention(root, controller) {
             const at = line.startsWith("@@");
             if (at) hunk = true;
             const cls = at || !hunk ? "ca-meta" : line.startsWith("+") ? "ca-add" : line.startsWith("-") ? "ca-del" : "";
-            code.append(element("span", cls, line + "\n"));
+            const row = element("span", cls, line + "\n");
+            // Keep locations between hunks and meaningful metadata for
+            // renames, mode changes and binary files.
+            if (start >= 0 && next < start && /^(diff --git |index |--- |\+\+\+ |new file mode 100644$)/.test(line)) row.hidden = true;
+            if (newFile && next === start) row.hidden = true;
+            code.append(row);
           }
           rest.replaceChildren();
           if (next < lines.length) button(rest, "Show more lines", () => { draw(); code.focus(); });
@@ -581,7 +607,8 @@ export function createAttention(root, controller) {
       }
     };
     drawActions();
-    return {card, tick, identity: model.identity, refresh, measure, nav: step => step < 0 ? back : onward};
+    return {card, tick, identity: model.identity, refresh, measure,
+      idle: () => !pending && !editor && !armed && !page, nav: step => step < 0 ? back : onward};
   }
 
   return {update, destroy() {
@@ -661,7 +688,7 @@ function arrived(doc, frame, model) {
   seen = model.key;
   if (!mayNotify(doc, "decision")) return;
   const line = text => String(text || "").replace(/[\p{Cc}\p{Cf}\s]+/gu, " ").trim();
-  const project = line(frame.top?.project), title = line(model.title);
+  const project = line(frame.top?.project), title = line(model.noticeTitle);
   try {
     const mine = note = new Notification((project ? project + ": " : "") + "Marshal waits for your answer", {
       // A title is masked already. One with an address in it stays out.
@@ -747,7 +774,7 @@ function others(f, attention, model) {
   if (!(left > 0) || new Set(rows).size !== rows.length || rows.some(row => !row)) return [];
   if (attention.kind === "inbox") rows.shift();
   else {
-    const said = [f.nowLine?.fromYou, model.title, ...model.lines].filter(Boolean);
+    const said = [f.nowLine?.fromYou, model.noticeTitle, model.title, ...model.lines].filter(Boolean);
     const own = rows.filter(row => said.some(text => row === text || row.endsWith(" " + text)));
     if (own.length > 1) return [];
     if (own.length) {
@@ -810,9 +837,14 @@ function selection(f, kind, review, controller) {
   }
   if (d) {
     title = d.title || title;
-    lines.push(d.summary, d.corner, d.changedNote, d.selfApproval);
+    const question = d.kind === "ask" && d.title?.startsWith("Marshal asks · ") && d.lines?.[0];
+    const inTitle = question?.text && !question.label && !question.key && !question.note;
+    if (inTitle) title = question.text;
+    const helper = inTitle && d.summary === "your answer goes to the Marshal chat as your own message";
+    lines.push(helper ? "" : d.summary, d.corner, d.changedNote, d.selfApproval);
     for (const node of d.nodes || []) lines.push([node.name, node.sub, node.changed && "changed by this goal"].filter(Boolean).join(" · "));
     for (const l of d.lines || []) {
+      if (inTitle && l === question) continue;
       // This text names the Accept itself, and a note can bring its own dot.
       lines.push([l.label === "After Accept" ? "" : l.label || l.key, l.text, l.note?.replace(/^·\s*/, "")].filter(Boolean).join(" · "));
     }
@@ -832,12 +864,19 @@ function selection(f, kind, review, controller) {
       if (!controller.decide || !f.act?.card || !d.revision || !tokens[name] || c.local ||
           c.id === "architecture.accept-without-diagram" || (edit && !editable.length)) continue;
       const owner = c.id === "from-you.decide" || c.id === "setting-raise.decide";
-      if (!owner && c.id !== "delivery.show" && !lines.some(Boolean)) continue;
+      const seen = d.kind === "finished" && c.id === "finished.seen";
+      const offer = d.kind === "limit-low" && c.id === "limit-low.continue";
+      const wait = d.kind === "limit-low" && c.id === "limit-low.wait";
+      if (c.id === "limit-low.continue" && (!offer || !c.value)) continue;
+      if (!owner && !inTitle && !seen && !offer && !wait && c.id !== "delivery.show" && !lines.some(Boolean)) continue;
+      // Only the Board names a continuation target. The click spends the
+      // exact choice token and waits for its receipt like any other decision.
+      const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value : c.label;
       let key;
       if (owner && auto) key = c.value === "allow" ? "y" : ["deny", "defer", "keep"].includes(c.value) ? "n" : undefined;
       if (d.kind === "ask" && /^[1-9]$/.test(c.key)) key = c.key;
-      actions.push({choice: c, label: c.label, key, name, edit,
-        run: (shown, extra) => controller.decide(c, extra, c.label, shown)});
+      actions.push({choice: c, label, key, name, edit,
+        run: (shown, extra) => controller.decide(c, extra, label, shown)});
     }
     const comment = caps.find(c => c.op === "run/plan.comment" && c.target.kind === "run");
     if (d.plan && comment) work(comment, "Request plan edits", true);
@@ -858,7 +897,9 @@ function selection(f, kind, review, controller) {
       for (const b of controller.cardButtons(f)) {
         const op = {y: "continue", "⏎": "continue", w: "wait", d: "details", n: "accept-na", k: "drop-task", x: "stop"}[b.key];
         const name = "choice:pause/" + op + "/";
-        if (op && tokens[name]) actions.push({name, label: b.label, run: shown => controller.pause(b, shown)});
+        if (!op || !tokens[name]) continue;
+        const move = p.kind === "quota" && op === "continue" && /^move to (\S+)$/i.exec(b.label);
+        actions.push({name, label: move ? "Continue on " + move[1] : b.label, run: shown => controller.pause(b, shown)});
       }
     }
   } else if (kind === "approval") {
@@ -898,10 +939,14 @@ function selection(f, kind, review, controller) {
   const about = d ? [d.kind, d.binding, d.revision || title] :
     kind === "pause" && f.paused ? [f.paused.kind, f.paused.binding || title] :
     subject ? [subject] : lines.some(Boolean) ? lines : null;
-  const key = about && JSON.stringify([f.settingsActions?.projectId, kind, about]);
+  const link = f.console.attention;
+  const handIn = link?.resultId && [link.runId, link.taskId, link.attemptId, link.resultId];
+  const request = d ? about : handIn || about;
+  const key = request && JSON.stringify([f.settingsActions?.projectId, kind, request]);
 
+  const noticeTitle = d?.title || title;
   const details = review?.card && review.card === f.act?.card && review.details;
-  if (details && review.delivery && d?.kind === "delivery" && controller.evGet) {
+  if (details && review.delivery && ["delivery", "finished"].includes(d?.kind) && controller.evGet) {
     // Tasks of earlier runs carry their run's name before a slash.
     diffs = (details.tasks || []).filter(t => t.state === "merged" && t.diffId && !t.task.includes("/"))
       .map(t => ({id: t.diffId, label: [t.task, t.title].filter(Boolean).join(" · ")}));
@@ -909,7 +954,8 @@ function selection(f, kind, review, controller) {
   }
   const task = details && review.task && details.tasks?.find(t => t.task === review.task);
   if (task) {
-    lines.push([task.task, task.title, task.verdict].filter(Boolean).join(" · "),
+    if (kind === "owner" || kind === "inbox") title = task.title || task.task;
+    lines.push([task.task, task.title === title ? "" : task.title, task.verdict].filter(Boolean).join(" · "),
       ...(task.reasons || []), ...(task.checks || []), ...(task.limits || []));
     if (controller.evGet && task.diffId) diffs = [{id: task.diffId, label: task.task}];
     for (const c of caps) {
@@ -924,8 +970,11 @@ function selection(f, kind, review, controller) {
   // revision and its answers name the account. The Board's card ID follows the
   // words, so it moves with them.
   const moving = d?.kind === "codex-account";
-  const identity = JSON.stringify([kind, f.console.mode, moving ? null : f.act?.card, subject, d?.revision, d?.binding,
+  const identity = JSON.stringify([kind, f.console.quietResult, f.console.mode,
+    moving ? null : f.act?.card, subject, d?.revision, d?.binding,
     d?.plan?.digest, title, moving ? null : lines, details?.scope, task?.result, diffs,
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
-  return {identity, key, title, moving, lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
+  return {identity, key, title, noticeTitle, moving, quiet: f.console.quietResult,
+    compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
+    lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }
