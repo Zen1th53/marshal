@@ -10046,8 +10046,8 @@
     },
     {
       "path": "internal/constitution/imports_test.go",
-      "sha256": "e0bac1766f65aef96b33b70cb9b6f71ef8e10fd3e54ef59dada204d8f7107235",
-      "bytes": 28128
+      "sha256": "6fd66ff80bd867b1356c540a2544877dc83cd9c21a09cea5dd72fd10629a815e",
+      "bytes": 28182
     },
     {
       "path": "internal/constitution/intelligence.go",
@@ -20401,8 +20401,8 @@
     },
     {
       "path": "internal/tui/host_cards_attached_test.go",
-      "sha256": "6f753cafae6de9517bb3006ff8944349c08c255b1ba7a4d1a75bf3f8dbf75705",
-      "bytes": 13062
+      "sha256": "5ab0d82251a8554d60f9b123a98e78b130518dfc4d62949dd2bd8334b821ebe7",
+      "bytes": 13084
     },
     {
       "path": "internal/tui/host_cards_test.go",

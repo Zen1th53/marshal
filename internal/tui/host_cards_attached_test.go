@@ -159,7 +159,7 @@ func TestOneAnswerClosesTheCrashCardEverywhere(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(sender.Dir, "failures.json"), data, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	host.readCrashQuestion() // what followCrashQuestion does at its next look
+	host.readCrashQuestion(crashAskParts.sender()) // what followCrashQuestion does at its next look
 	host.publishHostBoardSoon()
 	var d v2Decision
 	waitForCrashReport(t, "the question in both windows", func() bool {
