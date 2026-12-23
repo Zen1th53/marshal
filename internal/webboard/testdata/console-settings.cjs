@@ -157,7 +157,9 @@ async function run() {
   assert.ok(!cell('policy').all().some(x => /:(option|value|switch)/.test(x.dataset.focus)));
   find('row-jobs').onclick();
   assert.equal(find('row-policy').attrs['aria-expanded'], 'false');
-  assert.match(cell('jobs').textContent, /2Marshal’s pick.*Marshal would choose 2\. Two slots available\..*1 minute ago/);
+  assert.match(cell('jobs').textContent, /Two slots available\..*1 minute ago/);
+  assert.equal(choice('jobs', '2').title, 'Marshal’s pick');
+  assert.doesNotMatch(cell('jobs').textContent, /Marshal’s pick|Marshal would choose/);
   assert.equal(checked('jobs'), '1');
   choice('jobs', '2').onclick();
   await flush();
@@ -261,7 +263,11 @@ async function run() {
   facts.destroy();
 
   // Whatever is pressed, the buttons stand where they stood.
-  const steady = mountConsoleSettings(other, {submit: async () => ({status: 'applied'})});
+  const savedPairs = [];
+  const steady = mountConsoleSettings(other, {submit: async (_, value) => {
+    savedPairs.push(value);
+    return {status: 'applied'};
+  }});
   const names = id => other.all().filter(x => x.dataset.focus?.startsWith(id + ':option-')).map(x => x.children.at(-1).textContent);
   const ranks = () => other.all().filter(x => x.className === 'cs-rank').map(x => x.textContent).join('');
   const showWith = (order, cap_, model) => steady.update({settings: {rows: [{key: 'failover-order', value: order, effective: order},
@@ -269,6 +275,25 @@ async function run() {
     engines: {claude: {model: {options: [{id: 'opus'}, {id: 'haiku'}]}}}},
     settingsActions: {projectId: 'project', capabilities: [cap('failover-order'), cap('global-cap'), cap('claude-worker-choice')]}});
   showWith('codex,claude,agy', '0', 'sonnet medium');
+  const fold = other.all().find(x => x.dataset.focus === 'claude-worker-choice:fold');
+  assert.equal(row('claude-worker-choice').hidden, true);
+  fold.onclick();
+  assert.equal(row('claude-worker-choice').hidden, false);
+  assert.match(fold.textContent, /Sonnet · thinking medium/);
+  press('claude-worker-choice:list-0');
+  const list = row('claude-worker-choice').querySelector('.cs-options cs-list');
+  assert.equal(list.hidden, false);
+  assert.equal(doc.activeElement.attrs['aria-checked'], 'true');
+  key(row('claude-worker-choice').querySelector('.cs-group'), 'Escape');
+  assert.equal(list.hidden, true);
+  assert.equal(doc.activeElement.dataset.focus, 'claude-worker-choice:list-0');
+  press('claude-worker-choice:list-0');
+  press('claude-worker-choice:option-1');
+  assert.equal(list.hidden, true);
+  press('claude-worker-choice:list-1');
+  press('claude-worker-choice:option-5');
+  await flush();
+  assert.deepEqual(savedPairs, ['opus default'], 'thinking keeps the model that is still saving');
   const before_ = ['failover-order', 'global-cap', 'claude-worker-choice'].map(names);
   assert.deepEqual(before_[0], ['Codex', 'Claude', 'Antigravity']);
   assert.equal(ranks(), '123');
@@ -320,7 +345,7 @@ async function run() {
     settingsActions: {projectId: 'project', capabilities: [offer('team/crash-reports.choose', ['always', 'never', 'ask'], token), offer('team/telemetry.choose', ['keep', 'off'], token)]}});
   sender.update(ask('t1'));
   assert.ok(!cell('crash-reports'), 'the choice takes the place of the line that only shows it');
-  const lit = () => root.all().filter(x => x.attrs['aria-pressed'] === 'true').map(x => x.textContent);
+  const lit = () => root.all().filter(x => x.dataset.focus?.startsWith('team/') && x.attrs['aria-pressed'] === 'true').map(x => x.textContent);
   assert.deepEqual(lit(), ['Ask me'], 'nobody has answered the counts yet');
   sender.update(ask('t2'));
   await find('team/telemetry.choose:off').onclick();
@@ -329,6 +354,19 @@ async function run() {
   sender.update({...ask('t3'), ready: {checks: [1]}});
   assert.deepEqual(lit(), ['Ask me', 'Send nothing']);
   sender.destroy();
+
+  let current = 'menu';
+  const nav = mountConsoleSettings(root, {sections: {current: () => current, choose: value => { current = value; }}});
+  nav.update(frame);
+  assert.equal(find('sections:menu').attrs['aria-pressed'], 'true');
+  find('sections:icons').onclick();
+  assert.equal(current, 'icons');
+  assert.equal(find('sections:icons').attrs['aria-pressed'], 'true');
+  assert.equal(find('find').hidden, true);
+  find('more').onclick();
+  assert.equal(find('find').hidden, false);
+  assert.equal(doc.activeElement, find('find'));
+  nav.destroy();
 
   assert.doesNotMatch(source, /fetch\(|localStorage|sessionStorage|innerHTML|\/api\/report|validSettingText/);
   // Colours come from the page's tokens, in both themes.

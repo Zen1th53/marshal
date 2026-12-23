@@ -1,96 +1,106 @@
 /* Settings. The frame, the headings, the buttons and the engine's letter are the
    working views' own (cv-, console-tasks.css); the search field and the switch
    are the page's (app.css). Colours, type, radius and motion are its tokens. */
-#console-shell .console-settings .cs-top { display: flex; align-items: flex-start; justify-content: space-between; flex-wrap: wrap; gap: 12px 24px; }
-#console-shell .console-settings .cs-title { flex: 1 1 320px; }
-#console-shell .console-settings .cs-find { width: 240px; margin-top: 4px; }
+#console-shell .cv.console-settings { max-width: calc(16 * var(--space-7)); display: flex; flex-direction: column; }
+#console-shell .console-settings .cs-find { width: 100%; margin-top: var(--space-4); }
+#console-shell .console-settings[data-searching="true"] .cs-few { order: 1; }
+#console-shell .console-settings[data-searching="true"] :is(.cs-rest, .cs-none, .cs-foot) { order: 2; }
 #console-shell .console-settings .cs-live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
-#console-shell .console-settings .cs-few { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 40px; align-items: start; }
-#console-shell .console-settings .cs-rest { columns: 2; column-gap: 40px; }
-#console-shell .console-settings .cs-section { padding-top: 26px; break-inside: avoid; }
-#console-shell .console-settings .cs-cells { margin-top: 8px; border-bottom: 1px solid var(--line); }
-#console-shell .console-settings .cs-cell { padding: 11px 0 14px; border-top: 1px solid var(--line); }
-
-#console-shell .console-settings .cs-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; width: 100%; min-height: 26px; }
+#console-shell .console-settings .cs-section { padding-top: var(--space-6); }
+#console-shell .console-settings .cs-cells { margin-top: var(--space-2); border-bottom: 1px solid var(--line); }
+#console-shell .console-settings .cs-cell {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
+  gap: var(--space-1) var(--space-4); padding: var(--space-4) 0; border-top: 1px solid var(--line);
+}
+#console-shell .console-settings :is(.cs-lead, .cs-note, .cs-detail, .cs-head:only-child) { grid-column: 1 / -1; }
+#console-shell .console-settings .cs-note:empty { display: none; }
+#console-shell .console-settings .cs-head { display: flex; align-items: center; gap: var(--space-2); min-height: var(--ctl); }
 #console-shell .console-settings .cs-name { font-weight: 500; }
-#console-shell .console-settings .cs-tail { font: 12px/1.5 var(--mono); color: var(--muted); opacity: 0; }
+#console-shell .console-settings .cs-tail { font-size: var(--space-3); color: var(--muted); opacity: 0; }
 #console-shell .console-settings .cs-cell:is(:hover, :focus-within) .cs-tail, #console-shell .console-settings [aria-expanded="true"] .cs-tail { opacity: 1; }
-#console-shell .console-settings .cs-lead { margin-top: 6px; font-size: 14px; color: var(--muted); text-wrap: pretty; }
-#console-shell .console-settings .cs-control { margin-top: 3px; }
+#console-shell .console-settings .cs-lead { font-size: smaller; color: var(--muted); text-wrap: pretty; }
+#console-shell .console-settings .cs-control { max-width: calc(9 * var(--space-7)); }
+#console-shell .console-settings .cs-control:has(code) { grid-column: 1 / -1; }
 
-/* A row of choices, drawn as the filters of the other sections: the neutral
-   field behind the chosen one glides. */
-#console-shell .console-settings .cs-group + .cs-group { margin-top: 4px; }
-#console-shell .console-settings .cs-group:has(.cs-glabel) { display: grid; grid-template-columns: 76px minmax(0, 1fr); align-items: start; }
-#console-shell .console-settings .cs-glabel { font: 12px/32px var(--mono); color: var(--muted); }
-#console-shell .console-settings .cs-options { position: relative; display: flex; flex-wrap: wrap; gap: 2px; width: fit-content; max-width: calc(100% + 9px); margin-left: -9px; }
+#console-shell .console-settings .cs-fold { display: flex; width: 100%; gap: var(--space-3); align-items: center; padding: var(--space-3) 0; border-top: 1px solid var(--line); }
+#console-shell .console-settings .cs-summary { margin-left: auto; color: var(--muted); font-size: smaller; text-align: right; }
+#console-shell .console-settings :is(.cs-fold, .cs-list-toggle)::after { content: "⌄"; color: var(--muted); }
+#console-shell .console-settings :is(.cs-fold, .cs-list-toggle)[aria-expanded="true"]::after { transform: rotate(180deg); }
+#console-shell .console-settings .cs-control:has(.cs-glabel) { display: flex; align-items: start; gap: var(--space-2); }
+#console-shell .console-settings .cs-glabel { display: block; text-align: right; color: var(--muted); font-size: var(--space-3); margin-bottom: var(--space-1); }
+#console-shell .console-settings .cs-options, #console-shell .console-settings .cs-list-toggle {
+  position: relative; display: flex; flex-wrap: nowrap; width: fit-content; max-width: 100%;
+  border: 1px solid var(--line); border-radius: var(--radius); padding: var(--space-1);
+}
+#console-shell .console-settings .cs-list-toggle { margin-left: auto; align-items: center; gap: var(--space-2); min-height: var(--ctl); padding-inline: var(--space-3); }
+#console-shell .console-settings .cs-options.cs-list { flex-direction: column; margin-top: var(--space-1); min-width: 100%; background: var(--panel); }
+#console-shell .console-settings .cs-options.cs-list button { justify-content: start; }
+#console-shell .console-settings .cs-list [aria-checked="true"], #console-shell .console-settings .cs-navigation [aria-pressed="true"] { background: var(--chosen); }
+#console-shell .console-settings [data-pick]::before { content: "✦"; color: var(--accent); font-size: var(--space-3); }
+#console-shell .console-settings [data-pick][aria-expanded="true"]::before { display: none; }
 #console-shell .console-settings .cs-thumb { position: absolute; border-radius: var(--radius-sm); background: var(--chosen); transform-origin: 0 0; }
-#console-shell .console-settings .cs-options button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 32px; min-height: 32px; padding: 0 9px; font: 12.5px/1.4 var(--mono); color: var(--muted); }
-#console-shell .console-settings .cs-options button[role="radio"] { background: none; }
+#console-shell .console-settings .cs-options button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: var(--space-1); min-height: var(--space-6); padding: 0 var(--space-2); white-space: nowrap; font: inherit; color: var(--muted); }
+#console-shell .console-settings .cs-options:not(.cs-list) button[role="radio"] { background: none; }
 #console-shell .console-settings .cs-options button:is([aria-checked="true"], [aria-pressed="true"]) { color: var(--text); }
 #console-shell .console-settings .cs-options button:active { transform: scale(.97); }
 #console-shell .console-settings .cs-options button:disabled { opacity: .45; cursor: not-allowed; }
-#console-shell .console-settings .cs-options small { font: 11px/1.4 var(--mono); color: var(--accent); }
+#console-shell .console-settings .cs-options small { font-size: var(--space-3); color: var(--accent); }
 #console-shell .console-settings .cs-options :is(.cs-rank, .cs-soon small) { color: var(--muted); }
 #console-shell .console-settings .cs-options [aria-checked="true"] .cv-engine { color: var(--text); }
 #console-shell .console-settings .cs-soon::before { content: ""; width: 9px; height: 7px; margin-top: 4px; border-radius: 2px; background: var(--muted); }
-#console-shell .console-settings .cs-soon::after { content: ""; position: absolute; left: 11px; top: calc(50% - 6px); width: 5px; height: 6px; border: 1.5px solid var(--muted); border-bottom: 0; border-radius: 3px 3px 0 0; }
+#console-shell .console-settings .cs-soon::after { content: ""; position: absolute; left: calc(var(--space-2) + 1px); top: calc(50% - 6px); width: 5px; height: 6px; border: 1.5px solid var(--muted); border-bottom: 0; border-radius: 3px 3px 0 0; }
 
-#console-shell .console-settings .cv-switch { align-items: center; gap: 10px; min-height: 32px; font: 12.5px/1.4 var(--mono); }
+#console-shell .console-settings .cv-switch { align-items: center; gap: var(--space-2); min-height: var(--space-6); font: inherit; }
 #console-shell .console-settings .cv-switch > i { margin-top: 0; }
 
-#console-shell .console-settings .cs-still { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; min-height: 32px; color: var(--muted); }
-#console-shell .console-settings .cs-still b { font: 500 12.5px/1.5 var(--mono); color: var(--text); }
-#console-shell .console-settings .cs-still code { color: var(--text); font: 12.5px/1.5 var(--mono); }
-#console-shell .console-settings .cs-reason { font-size: 14px; }
+#console-shell .console-settings .cs-still { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-3); min-height: var(--space-6); color: var(--muted); }
+#console-shell .console-settings .cs-still b { font: inherit; color: var(--text); }
+#console-shell .console-settings .cs-still code { color: var(--text); font: var(--space-3)/1.5 var(--mono); }
+#console-shell .console-settings .cs-reason { font-size: var(--space-3); }
 /* A small press inside a line is a word, underlined as in the other sections. */
-#console-shell .console-settings .cs-quiet { min-height: 28px; color: var(--muted); font: 12px/1.5 var(--mono); text-decoration: underline; text-decoration-color: var(--control-edge); text-underline-offset: 4px; }
+#console-shell .console-settings .cs-quiet { min-height: var(--space-6); color: var(--muted); font-size: smaller; text-decoration: underline; text-decoration-color: var(--control-edge); text-underline-offset: var(--space-1); }
 
-#console-shell .console-settings .cs-said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; margin-top: 6px; font-size: 14px; color: var(--muted); }
+#console-shell .console-settings .cs-said { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--space-3); margin-top: var(--space-2); font-size: var(--space-3); color: var(--muted); }
 #console-shell .console-settings .cs-ok > span::before { content: "✓ "; color: var(--ok); }
 #console-shell .console-settings .cs-bad { color: var(--bad); }
 #console-shell .console-settings .cs-warn { color: var(--warn); }
 @keyframes cs-wait { to { opacity: .45; } }
 
-#console-shell .console-settings .cs-detail { margin-top: 12px; padding-left: 14px; border-left: 2px solid var(--line); font-size: 14px; color: var(--muted); }
-#console-shell .console-settings .cs-detail > p { margin-bottom: 8px; max-width: 62ch; }
-#console-shell .console-settings .cs-detail > button { margin: 0 8px 10px 0; }
-#console-shell .console-settings .cs-detail form { display: flex; gap: 8px; margin-bottom: 10px; }
-#console-shell .console-settings .cs-detail input { flex: 1; height: 36px; padding: 0 12px; border: 1px solid var(--control-edge); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); font: 13px var(--mono); caret-color: var(--accent); }
-#console-shell .console-settings .cs-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 16px; margin-bottom: 8px; font: 12px/1.8 var(--mono); }
+#console-shell .console-settings .cs-detail { margin-top: var(--space-3); padding-left: var(--space-3); border-left: 2px solid var(--line); font-size: var(--space-3); color: var(--muted); }
+#console-shell .console-settings .cs-detail > p { margin-bottom: var(--space-2); max-width: 62ch; }
+#console-shell .console-settings .cs-detail > button { margin: 0 var(--space-2) var(--space-2) 0; }
+#console-shell .console-settings .cs-detail form { display: flex; gap: var(--space-2); margin-bottom: var(--space-2); }
+#console-shell .console-settings .cs-detail input { flex: 1; height: var(--ctl); padding: 0 var(--space-3); border: 1px solid var(--control-edge); border-radius: var(--radius-sm); background: var(--panel); color: var(--text); font: var(--space-3) var(--mono); caret-color: var(--accent); }
+#console-shell .console-settings .cs-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px var(--space-4); margin-bottom: var(--space-2); font: var(--space-3)/1.8 var(--mono); }
 #console-shell .console-settings .cs-facts dd { color: var(--text); }
 
-#console-shell .console-settings .cs-more { margin-top: 26px; }
+#console-shell .console-settings .cs-more { align-self: start; font: inherit; margin-top: var(--space-5); }
 #console-shell .console-settings .cs-more small { font: inherit; color: var(--muted); }
 #console-shell .console-settings .cs-more small:empty { display: none; }
-#console-shell .console-settings .cs-none { padding: 28px 0; color: var(--muted); }
-#console-shell .console-settings .cs-past { margin-top: 8px; border-bottom: 1px solid var(--line); }
-#console-shell .console-settings .cs-past li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; padding: 8px 0; border-top: 1px solid var(--line); }
+#console-shell .console-settings .cs-none { padding: var(--space-6) 0; color: var(--muted); }
+#console-shell .console-settings .cs-past { margin-top: var(--space-2); border-bottom: 1px solid var(--line); }
+#console-shell .console-settings .cs-past li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--space-3); padding: var(--space-2) 0; border-top: 1px solid var(--line); }
 #console-shell .console-settings .cs-past b { font-weight: 500; }
-#console-shell .console-settings .cs-past span { flex: 1 1 auto; font: 12.5px/1.6 var(--mono); color: var(--muted); overflow-wrap: anywhere; }
-#console-shell .console-settings .cs-past small { font: 12px/1.6 var(--mono); color: var(--muted); }
-#console-shell .console-settings .cs-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; margin-top: 26px; font: 12px/1.6 var(--mono); color: var(--muted); }
+#console-shell .console-settings .cs-past span { flex: 1 1 auto; font: smaller/1.6 var(--sans); color: var(--muted); overflow-wrap: anywhere; }
+#console-shell .console-settings .cs-past small { font: smaller/1.6 var(--sans); color: var(--muted); }
+#console-shell .console-settings .cs-foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-4); margin-top: var(--space-5); font: smaller/1.6 var(--sans); color: var(--muted); }
 #console-shell .console-settings .cs-foot:empty { display: none; }
-#console-shell .console-settings .cs-foot a { min-height: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--control-edge); text-underline-offset: 4px; }
+#console-shell .console-settings .cs-foot a { min-height: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; text-decoration-color: var(--control-edge); text-underline-offset: var(--space-1); }
 @media (hover: hover) {
+  #console-shell .console-settings :is(.cs-fold, .cs-list-toggle, .cs-list button:not(:disabled)):hover { background: var(--hover); }
   #console-shell .console-settings .cs-options button:not(:disabled):hover { color: var(--text); }
   #console-shell .console-settings :is(.cs-quiet, .cs-foot a):hover { color: var(--text); }
 }
 @media (hover: none) { #console-shell .console-settings .cs-tail { opacity: 1; } }
-@media (max-width: 860px) {
-  #console-shell .console-settings .cs-few { grid-template-columns: minmax(0, 1fr); }
-  #console-shell .console-settings .cs-rest { columns: 1; }
-}
-@media (max-width: 640px), (pointer: coarse) {
-  #console-shell .console-settings .cs-options button { min-height: 44px; min-width: 44px; }
-  #console-shell .console-settings :is(.cs-head, .cv-switch, .cs-quiet, .cs-foot a) { min-height: 44px; }
-  #console-shell .console-settings .cs-foot a { display: inline-flex; align-items: center; }
-  #console-shell .console-settings .cs-detail input { height: 44px; }
-  #console-shell .console-settings .cs-glabel { line-height: 44px; }
-}
-@media (max-width: 640px) {
-  #console-shell .console-settings .cs-find { width: 100%; }
+@media (max-width: 719px) {
+  #console-shell .console-settings .cs-cell { grid-template-columns: minmax(0, 1fr); }
+  #console-shell .console-settings .cs-control { max-width: 100%; }
+  #console-shell .console-settings .cs-options button { padding-inline: var(--space-2); font-size: smaller; }
+  #console-shell .console-settings .cs-numbered .cv-engine { display: none; }
+  #console-shell .console-settings :is(.cs-options, .cs-list-toggle) { overflow-x: auto; }
+  #console-shell .console-settings .cs-options button { flex: none; }
+  #console-shell .console-settings :is(.cs-options button, .cv-switch, .cs-quiet, .cs-foot a, .cs-detail input) { min-height: var(--ctl); }
 }
 @media (prefers-reduced-motion: reduce) {
   #console-shell .console-settings .cs-options button:active { transform: none; }
@@ -98,5 +108,5 @@
 @media (prefers-reduced-motion: no-preference) {
   .console-settings .cs-tail { transition: opacity var(--motion-fast) var(--motion-ease); }
   .console-settings .cs-options button { transition: transform var(--motion-fast) var(--motion-ease); }
-  :root:not([data-away]) .console-settings [data-busy="true"] .cs-thumb { animation: cs-wait 900ms ease-in-out infinite alternate; }
+  :root:not([data-away]) .console-settings [data-busy="true"] .cs-thumb { animation: cs-wait var(--motion-slow) var(--motion-soft) infinite alternate; }
 }

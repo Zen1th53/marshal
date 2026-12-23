@@ -307,6 +307,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     docsURL: host.docsURL,
     choose: host.choose,
     editStatus: host.editStatus,
+    sections: host.sections,
     evidence: host.evidence,
     claudeLimitsKey: host.claudeLimitsKey,
     submit, check
