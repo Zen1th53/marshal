@@ -6,6 +6,7 @@
 //   level.update(list, currentIndex, usable)    options are {id, name}
 //   level.settle()                              sends what the keys chose last
 //
+// A round handle stands on the level that is chosen, at the end of the particles.
 // It follows the hand, with a soft pull to each step. A choice goes out when the
 // pointer lets go, or when the keys rest. Without the drawing it is a plain bar.
 globalThis.consoleLevel = function (options, choose) {
@@ -13,16 +14,17 @@ globalThis.consoleLevel = function (options, choose) {
   const make = (tag, cls) => { const el = document.createElement(tag); el.className = cls; return el; };
   const first = 100, inset = 14;    // the end of the first step, and how far a dot stands before its step's end
   const still = globalThis.matchMedia?.("(prefers-reduced-motion: reduce)");
-  const element = make("div", "cl-track"), clip = make("div", "cl-clip"), fill = make("div", "cl-fill"), dots = make("div", "cl-dots"), name = make("div", "cl-name");
+  const element = make("div", "cl-track"), clip = make("div", "cl-clip"), fill = make("div", "cl-fill"), dots = make("div", "cl-dots"), name = make("div", "cl-name"), knob = make("div", "cl-knob");
   let count = 0, at = -1, held = null, usable = false, timer = null, word = null;
-  let model = {}, dust = null, width = 0, pos = 0, goal = 0, grab = 0, grip = false, frame = 0, last = 0;
+  let model = {}, dust = null, width = 0, pos = 0, goal = 0, grab = 0, grip = false, frame = 0, last = 0, glide = null;
   element.setAttribute("role", "slider");
   element.setAttribute("aria-label", "Thinking level");
   element.setAttribute("aria-valuemin", "1");
   element.setAttribute("data-choice", "level");
   element.tabIndex = 0;
   clip.append(fill, dots);
-  element.append(clip, name);
+  knob.setAttribute("aria-hidden", "true");
+  element.append(clip, name, knob);
 
   const share = i => count > 1 ? Math.max(0, i) / (count - 1) : 1;
   const end = p => first + p * (width - first);
@@ -37,7 +39,16 @@ globalThis.consoleLevel = function (options, choose) {
     else dust = particles.create(fill, look);
     follow();
   }
+  // The name steps aside where the handle would stand on it.
+  function handle() {
+    knob.hidden = !width || (held ?? at) < 0;
+    if (knob.hidden) return;
+    const x = end(pos) - inset, off = x - width / 2, room = (word?.offsetWidth || 0) / 2 + 18;
+    knob.style.transform = `translateX(${x}px)`;
+    name.style.transform = `translateX(${Math.abs(off) < room ? off - (off < 0 ? -room : room) : 0}px)`;
+  }
   function follow() {
+    handle();
     if (!dust) return;
     const part = end(pos) / width;
     dust.set({fill: part});
@@ -47,8 +58,17 @@ globalThis.consoleLevel = function (options, choose) {
   function tick(time) {
     const gap = Math.max(0, Math.min(.05, (time - last) / 1000 || .016));
     last = time;
-    pos += (goal - pos) * (1 - Math.exp(-gap / (grip ? .022 : .055)));
-    if (Math.abs(goal - pos) < .0004) pos = goal;
+    if (grip) {
+      glide = null;
+      pos += (goal - pos) * (1 - Math.exp(-gap / .022));
+      if (Math.abs(goal - pos) < .0004) pos = goal;
+    } else {
+      // Let go: 260 ms to the level, quick at first and soft at its end.
+      if (glide?.to !== goal) glide = {from: pos, to: goal, start: time - gap * 1000};
+      const part = Math.min(1, (time - glide.start) / 260);
+      pos = part < 1 ? glide.from + (goal - glide.from) * (1 - (1 - part) ** 4) : goal;
+      if (part === 1) glide = null;
+    }
     follow();
     frame = pos !== goal && element.isConnected ? requestAnimationFrame(tick) : 0;
   }
@@ -121,7 +141,7 @@ globalThis.consoleLevel = function (options, choose) {
     element.setAttribute("data-held", "");
     grip = true;
     const ends = end(pos), x = place(e);
-    grab = Math.abs(ends - inset - x) <= inset ? ends - x : inset;    // took the end, or pressed elsewhere
+    grab = Math.abs(ends - inset - x) <= 18 ? ends - x : inset;    // took the end, or pressed elsewhere
     drag(e);
   });
   element.addEventListener("pointermove", e => { if (grip) drag(e); });

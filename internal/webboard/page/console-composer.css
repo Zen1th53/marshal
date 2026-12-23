@@ -222,6 +222,12 @@
 #console-shell .cl-name { position:absolute; inset:0; display:grid; place-items:center; color:var(--text); font:500 11.5px/20px var(--mono); pointer-events:none; }
 #console-shell .cl-name::before { content:""; grid-area:1 / 1; width:124px; height:28px; background:radial-gradient(closest-side,var(--ground) 45%,transparent); opacity:.86; }
 #console-shell .cl-word { grid-area:1 / 1; position:relative; }
+/* The handle on the chosen level. A finger finds it also just above and below the bar. */
+#console-shell .cl-track::before { content:""; position:absolute; inset:-6px 0; }
+#console-shell .cl-knob { position:absolute; top:4px; left:-10px; width:20px; height:20px; pointer-events:none; }
+#console-shell .cl-knob::before { content:""; position:absolute; inset:0; border-radius:var(--radius-round); background:var(--text); box-shadow:0 0 0 3px var(--ground); }
+#console-shell .cl-knob[hidden] { display:none; }
+#console-shell .cl-track[data-held] .cl-knob::before { transform:scale(1.1); }
 @media (max-width:640px) {
   #console-shell .cp-dialog { --cp-wide:calc(100vw - 28px); }
   #console-shell .cp-dialog[data-kind="models"] { --cp-wide:calc(100vw - 28px); left:14px; grid-template-columns:52px minmax(0,1fr); }
@@ -238,6 +244,8 @@
   #console-shell .cp-value.cp-new { animation:cp-new var(--motion-base) var(--motion-soft); }
   #console-shell .cp-dialog .cp-of.cp-drawn path { transform-box:fill-box; transform-origin:0 60%; animation:cp-tick 220ms var(--motion-arrive); }
   #console-shell .cp-light { transition:transform var(--motion-base) var(--motion-arrive), opacity var(--motion-fast) ease-out; }
+  #console-shell .cl-name { transition:transform 160ms var(--motion-arrive); }
+  #console-shell .cl-knob::before { transition:transform var(--motion-fast) var(--motion-arrive); }
   #console-shell .cl-turn { animation:cl-turn 160ms var(--motion-arrive); }
 }
 @keyframes cp-tick { from { opacity:0; transform:scale(.4); } }

@@ -536,3 +536,59 @@ test('a double-click on an answer sends it once', async () => {
     assert.equal(posts.find(p => !p.preview).op, 'task/approve-task');
   }
 });
+
+// The handle of the thinking bar stands on the chosen level, follows the
+// pointer, and comes to rest on the nearest level.
+test('the round handle of the thinking bar follows the hand and rests on a level', async () => {
+  await size(1440, 900);
+  await open('#console');
+  await ready();
+  await run(() => new Promise((resolve, reject) => {
+    const script = document.createElement('script');
+    script.src = '/console-level.js';
+    script.onload = resolve;
+    script.onerror = reject;
+    document.head.append(script);
+  }));
+  await run(() => {
+    const list = ['low', 'medium', 'high', 'max'].map(id => ({id, name: id})), chosen = [];
+    const level = consoleLevel(() => list, o => chosen.push(o.id));
+    window.bar = {element: level.element, chosen};
+    level.element.style.cssText = 'position:fixed;z-index:99;left:100px;top:100px;width:320px';
+    document.getElementById('console-shell').append(level.element);
+    level.update(list, 1, true);
+  });
+  const look = () => run(() => {
+    const at = el => { const b = el.getBoundingClientRect(); return b.x + b.width / 2; }, {element, chosen} = window.bar;
+    const handle = at(element.querySelector('.cl-knob')), word = element.querySelector('.cl-word').getBoundingClientRect();
+    return {handle, dots: [...element.querySelectorAll('.cl-dots i')].map(at), chosen: [...chosen], level: element.getAttribute('aria-valuetext'),
+      clear: word.right < handle - 10 || word.left > handle + 10};
+  });
+  const near = (a, b, what) => assert.ok(Math.abs(a - b) <= 1, what + ': ' + a + ' and ' + b);
+  await until('the bar', () => window.bar.element.querySelector('.cl-knob').getBoundingClientRect().x > 120);
+  await pause(300);
+  let now = await look();
+  near(now.handle, now.dots[1], 'at rest');
+  assert.ok(now.clear, 'the name lies under the handle');
+  // A finger finds it a little above the bar too.
+  assert.equal(await run(x => window.bar.element.contains(document.elementFromPoint(x, 96)), now.handle), true);
+  const mouse = (type, x) => command('Input.dispatchMouseEvent', {type, x, y: 114, button: 'left', buttons: type === 'mouseReleased' ? 0 : 1, clickCount: 1});
+  await mouse('mousePressed', now.handle);
+  await mouse('mouseMoved', now.dots[3] - 25);
+  await pause(250);
+  now = await look();
+  assert.ok(now.handle > now.dots[2] + 20 && now.handle < now.dots[3], 'it does not follow the hand: ' + JSON.stringify(now));
+  assert.deepEqual(now.chosen, [], 'chosen before the hand lets go');
+  await mouse('mouseReleased', now.dots[3] - 25);
+  await pause(450);
+  now = await look();
+  near(now.handle, now.dots[3], 'let go');
+  assert.deepEqual(now.chosen, ['max']);
+  await run(() => window.bar.element.focus());
+  for (const type of ['keyDown', 'keyUp']) await command('Input.dispatchKeyEvent', {type, key: 'ArrowLeft', code: 'ArrowLeft', windowsVirtualKeyCode: 37});
+  await pause(400);
+  now = await look();
+  near(now.handle, now.dots[2], 'the arrow');
+  assert.equal(now.level, 'high');
+  assert.ok(now.clear, 'the name lies under the handle');
+});
