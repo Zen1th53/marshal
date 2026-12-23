@@ -289,7 +289,7 @@ func (w *Workspace) runManualPlanning(ctx context.Context, stage, text, sessionI
 		service, provider, err := w.withManualPlanner(runCtx, !importTasks, func(service *app.MarshalService) error {
 			var data []byte
 			if importTasks {
-				raw, found, err := consumeMarshalDraft(service.Repository)
+				raw, found, err := w.takeMarshalDraft(service.Repository)
 				if err != nil {
 					return err
 				}

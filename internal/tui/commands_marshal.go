@@ -1022,7 +1022,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if manual {
 		return result, nil
 	}
-	data, exists, err := consumeMarshalDraft(root)
+	data, exists, err := w.takeMarshalDraft(root)
 	if err != nil {
 		return result, err
 	}
