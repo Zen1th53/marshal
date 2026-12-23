@@ -71,3 +71,12 @@ func TestIdentityRefusalEndsWithItsPause(t *testing.T) {
 		t.Fatalf("after Continue: %+v", turn)
 	}
 }
+
+func TestDraftIsNotCutThroughASecret(t *testing.T) {
+	if before, after := draftAtCaret("hello wrld", 7, nil); before != "hello w" || after != "rld" {
+		t.Fatalf("%q %q", before, after)
+	}
+	if before, after := draftAtCaret("key hunter2hunter2 end", 10, []string{"hunter2hunter2"}); after != "" || strings.Contains(before, "hunter2") {
+		t.Fatalf("%q %q", before, after)
+	}
+}
