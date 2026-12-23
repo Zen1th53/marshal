@@ -38,13 +38,15 @@ function board(say) {
     setInterval: () => timers.push("interval"), setTimeout: () => timers.push("timeout"), clearTimeout() {},
     sessionStorage: {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v), removeItem: k => storage.delete(k)},
     fetch: async (path, options) => {
+      const refusal = text => ({status: 409, ok: false, json: async () => ({status: "refused", code: "not_started", text})});
       requests.push({path, options});
       if (path === "/api/board") return response(state.frame);
       if (path === "/api/act") {
         const body = JSON.parse(options.body);
         posts.push(body);
         if (body.preview) return response({status: "preview", confirmation: {nonce: "preview", revision: body.revision}});
-        return response(await state.apply(body));
+        const answer = await state.apply(body);
+        return answer.unstarted ? refusal(answer.unstarted) : response(answer);
       }
       reads.push(path);
       return response(state.receipt);
@@ -239,6 +241,27 @@ test("unknown and stale results require the exact receipt without resubmission o
   assert.match(b.dock.textContent, /Queued for chat/);
   assert.equal(b.posts.length, 2);
   assert.deepEqual(b.timers, []);
+});
+
+test("a confirmation refused before anything started leaves nothing open", async () => {
+  const b = board();
+  b.show(manual);
+  b.apply = async () => ({unstarted: "The confirmation expired."});
+  await b.preview("drop order-3");
+  b.button("Confirm").onclick();
+  await settle();
+  assert.match(b.dock.textContent, /Not sent\. The confirmation expired\./);
+  assert.equal(b.button("Check previous outcome"), undefined);
+  assert.equal(b.input().value, "drop order-3");
+  assert.equal(b.storage.has(b.env.settingSubmitted), false);
+  assert.deepEqual(b.reads, [], "its outcome is known");
+  b.apply = async body => ({requestId: body.requestId, status: "applied"});
+  await b.preview("something else");
+  b.button("Confirm").onclick();
+  await settle();
+  assert.equal(b.posts.length, 4);
+  assert.equal(b.posts[3].payload.text, "something else");
+  assert.equal(b.input().value, "");
 });
 
 test("replacement invalidates old controls and a late apply cannot clear another request", async () => {

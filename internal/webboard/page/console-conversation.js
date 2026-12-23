@@ -163,7 +163,17 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
         session.cancelPreview = null;
         // The message leaves the page here, so its reply is timed from here.
         const withdraw = thread.sent(draft);
-        let receipt = await board.settingPost(body).catch(() => null);
+        let unstarted;
+        let receipt = await board.settingPost(body).catch(e => {
+          if (e?.code === "not_started") unstarted = e;
+          return null;
+        });
+        if (unstarted && owns(body)) {
+          // The Board refused before it started anything, so nothing is open.
+          board.forgetSetting();
+          withdraw();
+          return {message: "Not sent. " + unstarted.message + " Send it again to confirm it anew."};
+        }
         if (receipt?.requestId !== body.requestId && owns(body)) {
           receipt = await board.settingReceipt(body).catch(() => null);
         }
