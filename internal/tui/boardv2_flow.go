@@ -982,6 +982,7 @@ const (
 	fromYouRequirements
 	fromYouDecision
 	fromYouArchitecture
+	fromYouOffer // it can wait: no turn and no worker is held back
 	fromYouSavedAnswer
 	fromYouQuiet // nothing is held back by it
 	fromYouIdle
@@ -1001,7 +1002,9 @@ func decisionUrgency(kind string, answerPending, architectureBlocks bool) fromYo
 		return fromYouArchitectureBlock
 	case kind == decisionArchitecture:
 		return fromYouArchitecture
-	case quietCard(kind), kind == decisionNext, kind == decisionOldWorkers, kind == decisionImportedMemories, kind == decisionCrash:
+	case kind == decisionNext, kind == decisionOldWorkers, kind == decisionImportedMemories, kind == decisionCrash:
+		return fromYouOffer
+	case quietCard(kind):
 		return fromYouQuiet
 	default:
 		return fromYouDecision
@@ -1015,7 +1018,7 @@ func (d v2Decision) urgency(architectureBlocks bool) fromYouUrgency {
 	case d.card.Resume:
 		return fromYouPause
 	case d.card.MemoryRequest && !d.card.AnswerPending:
-		return fromYouQuiet // a memory to keep holds up no turn
+		return fromYouOffer // a memory to keep holds up no turn
 	}
 	return decisionUrgency(d.kind, d.card.AnswerPending, architectureBlocks)
 }
