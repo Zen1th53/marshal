@@ -288,7 +288,7 @@ func userSettingUsage(key string) (string, bool) {
 			if r.Units != "" {
 				values = "number in " + r.Units
 			}
-			return fmt.Sprintf("usage: /marshal settings %s <%s> · user · %s", key, values, r.Applies), true
+			return fmt.Sprintf("usage: /marshal settings %s <%s> · user · %s · %s", key, values, r.Applies, r.Help), true
 		}
 	}
 	return "", false

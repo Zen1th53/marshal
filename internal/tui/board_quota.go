@@ -25,6 +25,7 @@ const quotaResumeCheck = app.QuotaResumeCheckEvery
 type quotaCard struct {
 	mu     sync.Mutex
 	armed  bool
+	arming uint64 // counts the times it was armed
 	cancel context.CancelFunc
 	// Test seams; nil means the production clock, wait, resume call and
 	// free-provider check.
@@ -55,6 +56,8 @@ func (w *Workspace) armQuotaResume(parent context.Context, until time.Time) {
 		return
 	}
 	qc.armed = true
+	qc.arming++
+	arming := qc.arming
 	ctx, cancel := context.WithCancel(parent)
 	qc.cancel = cancel
 	now, wait, resume, free := qc.nowFn, qc.waitFn, qc.resumeFn, qc.freeFn
@@ -75,16 +78,26 @@ func (w *Workspace) armQuotaResume(parent context.Context, until time.Time) {
 
 	w.requestRepaint()
 	go func() {
-		defer w.disarmQuotaResume()
+		// A loop that was stopped can end after the owner armed the next one.
+		// It must leave that one running.
+		defer w.endQuotaResume(arming)
 		app.AwaitQuotaResume(ctx, until, now, wait, free, resume)
 	}()
 }
 
 // disarmQuotaResume stops the auto-resume loop and leaves the card on its
 // resume key. Pressing s or a finished resume both call it.
-func (w *Workspace) disarmQuotaResume() {
+func (w *Workspace) disarmQuotaResume() { w.endQuotaResume(0) }
+
+// endQuotaResume disarms the arming with this number, or whichever is armed
+// for 0.
+func (w *Workspace) endQuotaResume(arming uint64) {
 	qc := &w.quotaCard
 	qc.mu.Lock()
+	if arming != 0 && arming != qc.arming {
+		qc.mu.Unlock()
+		return
+	}
 	changed := qc.armed
 	qc.armed = false
 	if qc.cancel != nil {

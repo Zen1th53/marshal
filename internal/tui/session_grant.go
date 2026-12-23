@@ -10,6 +10,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
@@ -193,15 +194,9 @@ var plainShellWord = regexp.MustCompile(`^[A-Za-z0-9_@%+:,./-]+$`)
 var interpreterCommand = regexp.MustCompile(`^(python|pypy|perl|ruby|node|nodejs|deno|php|lua|luajit|tclsh|wish|rscript|osascript|pwsh|powershell)[0-9.]*$`)
 
 // wrapperCommands run another command, or code, given in their arguments:
-// their first two words say nothing about what runs.
-var wrapperCommands = map[string]bool{
-	"sh": true, "bash": true, "zsh": true, "fish": true, "dash": true, "ksh": true, "csh": true, "tcsh": true, "ash": true,
-	"env": true, "sudo": true, "doas": true, "su": true, "xargs": true, "eval": true, "exec": true, "nohup": true, "time": true,
-	"command": true, "builtin": true, "nice": true, "ionice": true, "timeout": true, "watch": true, "setsid": true, "stdbuf": true,
-	"busybox": true, "toybox": true, "find": true, "fd": true, "parallel": true, "chroot": true, "nsenter": true, "unshare": true,
-	"ssh": true, "sshpass": true, "docker": true, "podman": true, "kubectl": true, "flock": true, "script": true, "strace": true,
-	"awk": true, "gawk": true, "mawk": true, "source": true, ".": true, "caffeinate": true, "arch": true,
-}
+// their first two words say nothing about what runs. The host answers by the
+// same list.
+var wrapperCommands = app.MarshalWrapperCommands
 
 // runnerPrefixes run the program or package named after them: a grant made
 // from one covers only the same command again.

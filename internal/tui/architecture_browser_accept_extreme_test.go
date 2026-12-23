@@ -157,10 +157,7 @@ func testBrowserAcceptOnContractBuiltReview(t *testing.T, manual bool) {
 		link = requireArchitectureReviewURL(t, w)
 		assertArchitectureBoardTarget(t, target, link)
 	} else {
-		session, err := w.startArchitectureReviewSession(t.Context(), w.runtime, "codex", "")
-		if err != nil {
-			t.Fatal(err)
-		}
+		session := startReviewAfterWorkspacePreparation(t, w)
 		t.Cleanup(func() { _ = session.Close() })
 		link = session.URL
 		m := w.marshalSession()

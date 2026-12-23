@@ -49,6 +49,10 @@ var derivedDecisionTables = map[string]bool{
 	// what was decided about material actions, never what the project knows,
 	// so it must stay out of the memory store.
 	"constitutional_decisions": true,
+	// What Marshal would choose for a setting, never what the project knows.
+	"setting_decisions":       true,
+	"setting_decision_latest": true,
+	"setting_decision_heads":  true,
 }
 
 // TestT77MemoryTableInventory verifies that every table whose name contains

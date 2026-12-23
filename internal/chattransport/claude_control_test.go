@@ -16,6 +16,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
+	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 // Every line below that is not from a recorded_* file was written by hand.
@@ -445,7 +446,7 @@ func TestClaudeSessionQuestion(t *testing.T) {
 		t.Fatalf("question %+v %+v", o.Questions, o.Ask)
 	}
 	ctx := context.Background()
-	if err := r.driver.Decide(ctx, *o.Ask, chattransport.Decision{Allow: true, Message: `{"answers":{"Which colour?":"Red"}}`}); !errors.Is(err, chattransport.ErrBadAnswer) {
+	if err := r.driver.Decide(ctx, *o.Ask, chattransport.Decision{Allow: true, Answers: map[string]string{"Which colour?": "Red"}}); !errors.Is(err, chattransport.ErrBadAnswer) {
 		t.Fatalf("allowed without an answer: %v", err)
 	}
 	if err := r.driver.Answer(ctx, *o.Ask, []chattransport.Answer{{Question: "1", Values: []string{"Red"}}}); !errors.Is(err, chattransport.ErrBadAnswer) {
@@ -481,7 +482,7 @@ func TestClaudeSessionQuestion(t *testing.T) {
 // The text that comes with an ordinary permission never changes what runs.
 func TestClaudePermissionKeepsItsInput(t *testing.T) {
 	input := json.RawMessage(`{"command":"make"}`)
-	got := string(chattransport.ClaudePermissionResult(input, chattransport.Decision{Allow: true, Message: `{"answers":{"x":"y"}}`}))
+	got := string(chattransport.ClaudePermissionResult(input, chattransport.Decision{Allow: true, Answers: map[string]string{"x": "y"}}))
 	if got != `{"behavior":"allow","updatedInput":{"command":"make"}}` {
 		t.Fatal(got)
 	}
@@ -802,4 +803,119 @@ func TestClaudeSessionPlaysARecording(t *testing.T) {
 	if _, generation := view.Facts(); len(texts) != 4 || generation != 2 {
 		t.Fatalf("texts %q, generation %d", texts, generation)
 	}
+}
+
+// The weekly limit of one model has no window of its own, so Claude's refusal is
+// the only proof of it and of its reset.
+func TestClaudeSessionKeepsARefusalOfALimit(t *testing.T) {
+	r, _ := greeted(t)
+	send(t, r, "turn-1")
+	reset := time.Now().Add(48 * time.Hour).Unix()
+	limit := func(kind, status string) string {
+		return fmt.Sprintf(`{"type":"rate_limit_event","rate_limit_info":{"status":%q,"rateLimitType":%q,"resetsAt":%d,"unifiedWindows":{"five_hour":{"utilization":0.2,"resetsAt":%d}}}}`, status, kind, reset, reset)
+	}
+	read := func(lines ...string) usage.Quota {
+		t.Helper()
+		say(r, append(lines, r.line(lineText, "read"))...)
+		next(t, r, isKind(chattransport.EventText))
+		q, err := r.driver.Limits(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return q
+	}
+	init := `{"type":"system","subtype":"init","session_id":"s","model":"model-large-9"}`
+	if q := read(init, limit("seven_day_small", "rejected")); len(q.Windows) != 1 {
+		t.Fatalf("the limit of another model counts: %+v", q.Windows)
+	}
+	q := read(limit("seven_day_large", "rejected"))
+	wins, ok := q.ModelWindows("large")
+	if !ok || len(wins) != 1 || wins[0].LeftPercent != 0 || wins[0].ResetsAt.Unix() != reset {
+		t.Fatalf("windows of the model %+v in %+v", wins, q.Windows)
+	}
+	if wins, _ = q.ModelWindows("small"); len(wins) != 1 || wins[0].LeftPercent != 80 {
+		t.Fatalf("windows of another model %+v", wins)
+	}
+	if q = read(limit("seven_day_large", "allowed")); len(q.Windows) != 1 {
+		t.Fatalf("still used up: %+v", q.Windows)
+	}
+	if q = read(limit("seven_day", "rejected")); len(q.Windows) != 2 || q.Windows[1].LeftPercent != 0 {
+		t.Fatalf("the weekly limit %+v", q.Windows)
+	}
+}
+
+// Claude begins a turn by itself when work in the background ends. Its result
+// is not the one of a message that waits behind it.
+func TestClaudeSessionKeepsItsOwnTurnApart(t *testing.T) {
+	r := startScripted(t)
+	send(t, r, "turn-1")
+	say(r, lifecycle("turn-1", "queued"), lifecycle("turn-1", "started"), r.line(lineResult, ""), lifecycle("turn-1", "completed"))
+	next(t, r, isKind(chattransport.EventResult))
+	send(t, r, "turn-2")
+	say(r, lifecycle("turn-2", "queued"), r.line(lineText, "the helper is done"), r.line(lineResult, ""))
+	if o := next(t, r, isKind(chattransport.EventText)); o.Turn != "" {
+		t.Fatalf("Claude's own words belong to %q", o.Turn)
+	}
+	if o := next(t, r, isKind(chattransport.EventResult)); o.Turn != "" {
+		t.Fatalf("Claude's own result ends %q", o.Turn)
+	}
+	say(r, lifecycle("turn-2", "started"), r.line(lineText, "answer"), r.line(lineResult, ""))
+	if o := next(t, r, isKind(chattransport.EventResult)); o.Turn != "turn-2" {
+		t.Fatalf("result of %q", o.Turn)
+	}
+}
+
+func TestClaudeSessionWithdrawsRequestsOfAnEndedTurn(t *testing.T) {
+	r := startScripted(t)
+	send(t, r, "turn-1")
+	asked := func(o chattransport.Observation) bool { return o.Ask != nil }
+	helper := r.ask("call-h")
+	say(r, `{"type":"assistant","parent_tool_use_id":"call-agent","message":{"id":"m","content":[{"type":"tool_use","id":"call-h","name":"Bash","input":{}}]}}`)
+	kept := next(t, r, asked)
+	own := r.Ask("call-1")
+	gone := next(t, r, asked)
+	r.Finish()
+	if o := next(t, r, isKind(chattransport.EventAskWithdrawn)); o.Withdrawn != gone.Ask.ID || o.Turn != "turn-1" {
+		t.Fatalf("withdrawal %+v", o)
+	}
+	if d := <-own; d.Allow {
+		t.Fatal("the end of the turn allowed the request")
+	}
+	next(t, r, isKind(chattransport.EventResult))
+	if err := r.driver.Decide(context.Background(), *gone.Ask, chattransport.Decision{Allow: true}); !errors.Is(err, chattransport.ErrNotPending) {
+		t.Fatalf("a request of an ended turn: %v", err)
+	}
+	// A helper works on in the background and still waits.
+	if err := r.driver.Decide(context.Background(), *kept.Ask, chattransport.Decision{Allow: true}); err != nil {
+		t.Fatal(err)
+	}
+	if d := <-helper; !d.Allow {
+		t.Fatal("the helper got no answer")
+	}
+}
+
+// The owner does not wait long for a choice, and a late answer still counts.
+func TestClaudeSessionSlowChoice(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newScriptedClaude(t, 1)
+		defer r.driver.Close()
+		r.answers = func(scriptedRequest) (string, bool) { return "", false }
+		if err := r.driver.Start(context.Background(), launchSession()); err != nil {
+			t.Fatal(err)
+		}
+		r.request("initialize").answer(strings.ReplaceAll(syntheticGreeting, "\n", " "))
+		nextWithin(t, r, time.Minute, isKind(chattransport.EventFacts))
+		begun := time.Now()
+		if err := pick(r, chattransport.OptionMode, "plan"); err == nil || errors.Is(err, chattransport.ErrRefused) {
+			t.Fatalf("an answer that never came: %v", err)
+		}
+		if waited := time.Since(begun); waited > 5*time.Second+100*time.Millisecond {
+			t.Fatalf("waited %s", waited)
+		}
+		r.request("set_permission_mode").answer(`{"mode":"plan"}`)
+		chosen := func(o chattransport.Observation) bool {
+			return o.Facts != nil && o.Facts.Mode.Current == "plan" && len(o.Facts.Mode.List) > 0
+		}
+		nextWithin(t, r, time.Minute, chosen)
+	})
 }
