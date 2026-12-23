@@ -2709,7 +2709,8 @@
     var choosing = renderPlanner(f);
     var first = updateConsoleFirst(choosing ? null : f) || choosing;
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
-    show("console-lead", !first);
+    // The card that asks for the engine keeps the page's heading above it.
+    show("console-lead", !first || choosing && !!f.console?.attention);
     var starting = !first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       consoleViewNow() === "chat";
     consoleStart(starting, f);
