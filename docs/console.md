@@ -56,7 +56,7 @@ Everything that waits on you is a card, right after the last message. One card s
 - `←` and `→` move to the other cards.
 - When the card is about changed files, it says how many files and lines, and `d` opens the diff in its own frame, beside the conversation when the window has 100 columns or more. `[` and `]` move between files, `j` and `k` scroll, and `d` or `Esc` closes it.
 
-Two cards keep nothing waiting. When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine that is ready, or to wait for the reset; Marshal never changes the engine by itself. When a Manual run is delivered, a card says so until you mark it as seen. The Web shows both cards too.
+Two cards keep nothing waiting. When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine that is ready, or to wait for the reset; Marshal never changes the engine by itself. When a Manual run is delivered in the default edition, a card says so until you mark it as seen. The Web shows both cards too.
 
 In Manual, `y`, then `Enter` runs the step the card names. **Ctrl+K** also lists Build, Review, Merge and Return for each task that allows them, and Build, Review and Merge ask for a second `Enter`. Some answers ask for a note first, such as what to change when you return work.
 
