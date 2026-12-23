@@ -199,12 +199,15 @@
   var route = { name: "home", task: "" };
   function readRoute() {
     if (!location.hash || location.hash === "#console") return { name: "console", task: "" };
-    var h;
-    try { h = decodeURIComponent((location.hash || "").replace(/^#/, "")); }
-    catch (_) { return { name: "home", task: "" }; }
-    var parts = h.split("/");
-    var name = h.indexOf("arch-") === 0 ? "architecture" : sections.indexOf(parts[0]) >= 0 ? parts[0] : "home";
-    return { name: name, task: name === "work" && parts[1] ? parts[1] : "" };
+    // A task of an earlier run is run/task. Its own slash is escaped in the
+    // address, so split first and decode the rest once.
+    var h = location.hash.replace(/^#/, ""), cut = h.indexOf("/"), first, rest;
+    try {
+      first = decodeURIComponent(cut < 0 ? h : h.slice(0, cut));
+      rest = cut < 0 ? "" : decodeURIComponent(h.slice(cut + 1));
+    } catch (_) { return { name: "home", task: "" }; }
+    var name = first.indexOf("arch-") === 0 ? "architecture" : sections.indexOf(first) >= 0 ? first : "home";
+    return { name: name, task: name === "work" ? rest : "" };
   }
   // The waiting messages, "did this arrive?" and earlier parts of the
   // conversation. Only one that Marshal's host keeps has them.
@@ -315,6 +318,32 @@
     var panel = $("ar-review");
     if (parent.moveBefore) parent.moveBefore(panel, before);
     else parent.insertBefore(panel, before);
+  }
+
+  // The optional views by their place in architectureModules. One that did not
+  // load is asked for again after a pause, under a new address: a browser may
+  // remember the failure of the old one.
+  var optionalViews = {
+    2: again => Promise.all([import("/console-logs.js" + again), import("/console-logs-adapter.js" + again)]),
+    3: again => import("/console-tasks-adapter.js" + again),
+    4: again => import("/console-health-adapter.js" + again),
+    5: again => import("/console-settings-adapter.js" + again)
+  };
+  var viewsAskedAt = 0, viewsAsked = 0, viewsLoading = false, viewsCame = false;
+  function loadMissingViews() {
+    if (viewsLoading || Date.now() - viewsAskedAt < 10000) return;
+    var missing = Object.keys(optionalViews).filter(i => !architectureModules[i]);
+    if (!missing.length) return;
+    viewsLoading = true;
+    viewsAsked++;
+    Promise.all(missing.map(i => optionalViews[i]("?again=" + viewsAsked).then(function (module) {
+      architectureModules[i] = module;
+      viewsCame = true;
+    }, () => null))).then(function () {
+      viewsLoading = false;
+      viewsAskedAt = Date.now();
+      if (viewsCame && frame) updateConsoleArchitecture(frame, frame.settingsActions && frame.settingsActions.console);
+    });
   }
 
   var consoleLogs, logsOpen = false;
@@ -1576,13 +1605,14 @@
         architectureLoading = Promise.all([
           import("/console-architecture.js"), import("/console-architecture-adapter.js"),
           // Load optional views independently so one failure leaves the others available.
-          Promise.all([import("/console-logs.js"), import("/console-logs-adapter.js")]).catch(() => null),
-          import("/console-tasks-adapter.js").catch(() => null),
-          import("/console-health-adapter.js").catch(() => null),
-          import("/console-settings-adapter.js").catch(() => null)
+          optionalViews[2]("").catch(() => null),
+          optionalViews[3]("").catch(() => null),
+          optionalViews[4]("").catch(() => null),
+          optionalViews[5]("").catch(() => null)
         ])
           .then(function (modules) {
             architectureModules = modules;
+            viewsAskedAt = Date.now();
             if (frame) updateConsoleArchitecture(frame, frame.settingsActions && frame.settingsActions.console);
           }, function () {
             if (!conversationClosed && token && route.name === "console") {
@@ -1593,7 +1623,13 @@
       }
       return;
     }
+    loadMissingViews();
+    // The navigation offers what loaded when it was built. Build it again
+    // only while the conversation is on screen, so no open view is lost.
+    if (viewsCame && consoleArchitecture && !architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen &&
+        !nav.contains(document.activeElement)) disposeConsoleArchitecture();
     if (!consoleArchitecture) {
+      viewsCame = false;
       architectureProject = project;
       architectureOwner = !!f.act;
       var logs = architectureModules[2];
@@ -1731,7 +1767,7 @@
           try { saved = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { saved = null; }
           if (saved && saved.requestId === body.requestId) forgetSetting();
         },
-        saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL
+        interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL
       });
     }
     consoleSettings.update(f);
@@ -1995,6 +2031,12 @@
       attentionOwner = !!f.act;
       consoleAttention = attentionModule.mountConsoleAttention(slot, {
         send: postBoardStatus, refresh, evGet, cardButtons,
+        compose: function () {
+          var box = $("console-composer").querySelector("textarea");
+          if (!box || box.disabled || $("console-composer").hidden) return false;
+          box.focus();
+          return true;
+        },
         newWorkRequest, previewSetting, settingReceipt,
         message: () => $("feedback").textContent,
         failure: () => $("command-failure").textContent,
@@ -5567,7 +5609,7 @@
     return body;
   }
   function renderWorkControls(f, id, box, preview) {
-    var labels = {"manual/drop": "Drop task", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/nudge": "Request worker status", "lane/restart": "Restart this worker"};
+    var labels = {"manual/drop": "Drop task", "task/retry": "Retry in a fresh session", "task/retry.debug": "Retry in a fresh session", "task/reassign": "Reassign worker", "task/model.set": "Change task provider", "task/skip": "Skip and require a revised plan", "task/accept": "Accept task", "task/return": "Return for rework", "task/approve-task": "Approve task", "lane/restart": "Restart this worker"};
     var caps = workCapabilities(f, id);
     var hasRetry = caps.some(function (c) { return c.op === "task/retry"; });
     var hasReassign = caps.some(function (c) { return c.op === "task/reassign"; });
@@ -6015,7 +6057,6 @@
       "task/accept": "Accept " + task,
       "task/return": "Return " + task + " for rework",
       "task/approve-task": "Approve " + task,
-      "lane/nudge": "Ask " + id + " for a progress update",
       "lane/restart": "Restart worker " + id,
       "run/stop": "Stop running work and keep its worktrees, branches and hand-ins", "run/resume": "Continue work stopped here",
       "run/close": "Approve delivery for this run",

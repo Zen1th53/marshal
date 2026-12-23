@@ -589,7 +589,6 @@ var retained = map[string]string{
 	"ConversationAbilities.pictures":      "whether the provider offers it here",
 	"ConversationAbilities.embeddedFiles": "whether the provider offers it here",
 
-	"Plan.goal":                  "drawn by console-auto.js as the heading of the goal",
 	"EngineReadiness.required":   "drawn by console-first.js, which names required programs apart from engines",
 	"TopBar.clock":               "the page keeps its own clock",
 	"Lane.stale":                 "the page derives staleness from lastSignal",

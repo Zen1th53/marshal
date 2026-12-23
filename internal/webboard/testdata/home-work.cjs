@@ -164,6 +164,14 @@ test('a stale task deep link keeps the drawer named and the heading focused', ()
   assert.match(p.get('dr-state').textContent, /not on the Board/);
 });
 
+test('a link to a task of an earlier run opens that task', () => {
+  const p = page('#work/run-1%2FT1');
+  const f = firstRunFrame();
+  f.screen = 'run';
+  p.routeDrawer(f);
+  assert.equal(p.get('dr-title').textContent, 'run-1/T1');
+});
+
 test('Home puts the last Marshal message and reply in one card ahead of Run details', () => {
   const card = html.match(/<section id="conversation"[^>]*>([\s\S]*?)<\/section>/);
   assert.ok(card);

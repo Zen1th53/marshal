@@ -148,6 +148,8 @@ async function run() {
     saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL
   })`, context);
 
+  const interrupted = [];
+  host.interrupted = (body, receipt) => interrupted.push([body, receipt]);
   const source = adapter.replace('"./console-settings.js"', JSON.stringify(dataURL(component)));
   assert.notEqual(source, adapter, 'adapter no longer imports the component');
   const {mountConsoleSettingsAdapter} = await import(dataURL(source));
@@ -323,6 +325,24 @@ async function run() {
   assert.equal(JSON.parse(record()).requestId, foreign.requestId);
   storage.delete('marshal-board-setting-request');
   storage.delete('marshal-board-setting-request-submitted');
+
+  // One of another project is kept for that project, and does not block.
+  const elsewhere = {requestId: 'e'.repeat(32), projectId: 'another', op: 'settings/set', target: {kind: 'setting', id: 'reviews'}, payload: {key: 'reviews', value: 'on'}};
+  storage.set('marshal-board-setting-request', JSON.stringify(elsewhere));
+  storage.set('marshal-board-setting-request-submitted', elsewhere.requestId);
+  find('option-1').onclick();
+  await until(settled, 'the change beside another project');
+  assert.equal(status(), 'Console preferences saved.');
+  assert.deepEqual(interrupted.map(([body, receipt]) => [body.requestId, receipt.status]), [[elsewhere.requestId, 'interrupted']]);
+  assert.equal(record(), undefined);
+
+  // The value that is set answers a press with what the server says.
+  mark = requests.length;
+  find('option-1').onclick();
+  await until(() => status() === 'Already set to off.', 'the checked value');
+  assert.equal(commits(mark), 0);
+  find('option-0').onclick();
+  await until(settled, 'the change back');
 
   // The host takes its time: the receipt is followed to its end.
   slowReceipts = ['queued', 'applying'];
