@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 // After a command the Board's editor has TYPE. The provider's functions work
@@ -81,5 +82,22 @@ func TestEnterWhileAnotherConversationOpens(t *testing.T) {
 		if saved, err := pendingPasteIntents(w.providerRoot()); err != nil || !opens && len(saved) != 0 {
 			t.Errorf("still saved: %+v, %v", saved, err)
 		}
+	}
+}
+
+// After a delivery a question makes the top line YOUR TURN. "What next?" alone
+// belongs to the finished run.
+func TestTopLineAfterADelivery(t *testing.T) {
+	run := flowRun(marshal.Closed, 1, 1, 0)
+	run.Settings.WorkMode = marshal.WorkModeManual
+	in := flowWith(run, nil, nil)
+	in.manual, in.lastRun = true, true
+	in.v.next = &nextCard{RunID: "R-1"}
+	if got := flowTop(in).State; got != "READY" {
+		t.Errorf("delivered: %s", got)
+	}
+	in.v.ask = &askCard{Question: "Which colour do you want?"}
+	if got := flowTop(in).State; got != "YOUR TURN" {
+		t.Errorf("with a question: %s", got)
 	}
 }
