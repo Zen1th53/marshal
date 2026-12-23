@@ -218,12 +218,15 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     const conversation = frame?.conversation?.id;
     // Another engine chosen in this box goes on in the same box: its window
     // stays open for the thinking level, and Marshal's answer is shown there.
-    const moved = view && (conversation && view.conversation && view.conversation !== conversation ||
-      launch && view.launch && view.launch !== launch);
-    if (view && project && view.project === project && moved && view.provider?.follows?.(frame)) {
+    // Its launch can come later than its conversation.
+    const other = !!(view && conversation && view.conversation && view.conversation !== conversation);
+    const relaunched = !!(view && launch && view.launch && view.launch !== launch);
+    if (view && project && view.project === project && (other || relaunched) &&
+        (view.provider?.follows?.(frame) || view.awaitsLaunch && !other)) {
       view.cancelPreview?.();
       view.cancelCheck?.();
-    } else if (view && project && (view.project !== project || moved)) detach();
+      view.awaitsLaunch = other && !relaunched;
+    } else if (view && project && (view.project !== project || other || relaunched)) detach();
     if (!view && project) view = create(project);
     if (!view) return;
     if (launch) view.launch = launch;

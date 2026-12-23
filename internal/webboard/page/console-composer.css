@@ -208,8 +208,11 @@
 #console-shell .cp-dialog[data-kind="mode"] .cp-meaning { white-space:normal; font-size:12.5px; }
 #console-shell .cp-dialog[data-kind="mode"] .cp-row[aria-selected="true"] strong { color:var(--accent); }
 #console-shell .cp-dialog[data-kind="mode"] .cp-of { display:none; }
-#console-shell .cp-foot { grid-column:1 / -1; display:flex; align-items:center; gap:12px; min-height:52px; padding:0 14px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
+#console-shell .cp-foot { grid-column:1 / -1; display:flex; flex-wrap:wrap; align-items:center; align-content:center; gap:0 12px; min-height:52px; padding:0 14px; border-top:1px solid var(--line); color:var(--muted); font-size:13px; }
 #console-shell .cp-foot .cp-hint { margin:0; font-size:13px; }
+/* Marshal's answer stands under the bar, however long it is. */
+#console-shell .cl-track + .cp-hint { flex:1 0 100%; padding:2px 0 11px; }
+#console-shell .cp-foot:has(.cl-track + .cp-hint) { padding-top:11px; }
 #console-shell .cp-thinks { flex:none; }
 
 /* The thinking, filled by the particles of the model. */

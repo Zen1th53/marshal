@@ -295,6 +295,8 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   v.key("ArrowDown"); v.key("Enter"); await settle();
   assert.deepEqual([v.posts.at(-1).value, v.posts.at(-1).provider], ["sol", "codex"]);
   v.show(null, {...lists, marshal: {provider: "codex"}}); await settle();
+  v.show(null, {...lists, conversation: {id: "chat-2"}, marshal: {provider: "claude"}}); await settle();
+  assert.equal(v.dialog.open, true, "the new conversation comes before its facts");
   answerEngine({status: "done", current: "luna", text: "Codex is your Marshal now, but it does not offer Sol here."}); await settle();
   v.show(null, {...lists, ...other({...full(), provider: "codex", generation: 9})}); await settle();
   assert.equal(v.dialog.open, true, "the window stays for the thinking level");

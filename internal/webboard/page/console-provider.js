@@ -1010,6 +1010,13 @@ function createConsoleProvider(composer, board, sent) {
     notes.replaceChildren(...own.map(w => make("p", "cc-reason", [w.reason, w.reading, w.suggestion && w.suggestion + "."].filter(Boolean).join(" "))));
   }
 
+  // Whether the frame belongs to the change to another engine that was chosen
+  // here: the conversation before it, one that has no facts yet, or the new one.
+  function follows(frame) {
+    const now = frame?.conversation;
+    return !!setting?.other && (!now?.facts?.provider || now.id === conversation || now.facts.provider === setting.other);
+  }
+
   function update(frame, state) {
     const now = frame?.conversation;
     online = !!frame;
@@ -1022,7 +1029,8 @@ function createConsoleProvider(composer, board, sent) {
     if ((now?.id || "") !== conversation) {
       // Another engine can answer in a conversation of its own. The window in
       // which it was chosen stays for its thinking level.
-      const chosen = conversation && now?.id && setting?.other && setting.other === now.facts?.provider;
+      // Its facts can come later than the conversation.
+      const chosen = follows(frame);
       conversation = now?.id || "";
       waiting = place = unsure = left = null;
       hinted = "";
@@ -1109,10 +1117,6 @@ function createConsoleProvider(composer, board, sent) {
   composer.element.addEventListener("dragover", onDrag);
   composer.element.addEventListener("drop", onDrop);
   file.addEventListener("change", () => { keep([...file.files]); file.value = ""; });
-
-  // Whether the next conversation comes from a model of another engine that was
-  // chosen here.
-  const follows = frame => !!setting?.other && setting.other === (frame?.conversation?.facts?.provider || frame?.marshal?.provider || "").trim().toLowerCase();
 
   return {update, take, follows, dispose() {
     disposed = true;

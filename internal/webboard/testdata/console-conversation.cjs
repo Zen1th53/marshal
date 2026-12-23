@@ -379,3 +379,28 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
   assert.doesNotMatch(r.history.textContent, /Working/);
   assert.deepEqual(r.timers, []);
 });
+
+test("the box stays while another engine chosen in it takes over, in every order", () => {
+  function run(frames, follows) {
+    const el = () => ({append() {}, addEventListener() {}, removeEventListener() {}, setAttribute() {}, removeAttribute() {}, remove() {}, querySelector: el});
+    let made = 0;
+    const part = () => ({element: el(), update() {}, dispose() {}, fit() {}, text: () => ""});
+    const env = vm.createContext({document: {createElement: el}, el,
+      createConsoleThread: part, createConsoleComposer: part,
+      createConsoleProvider() { made++; return {update() {}, dispose() {}, follows}; }});
+    vm.runInContext(page("console-conversation.js"), env);
+    const api = env.mountConsoleConversation(el(), el(), {provider: {}, composerCapabilities: f => f.settingsActions.capabilities});
+    for (const [id, launch] of frames) api.update({conversation: {id}, act: {tokens: {}}, settingsActions: {projectId: "project", capabilities: launch ?
+      [{op: "run/chat.send", target: {id: "run"}, runId: "run", attemptId: launch, token: "t"}] : []}});
+    return made;
+  }
+  const chosen = frame => frame.conversation.id === "new";
+  let settled = 0;
+  assert.equal(run([["old", "a"], ["new", "b"]], chosen), 1);
+  assert.equal(run([["old", "a"], ["new"], ["new", "b"]], () => settled++ < 1), 1, "the launch comes after the choice is settled");
+  settled = 0;
+  assert.equal(run([["old", "a"], ["new", "a"], ["new", "b"]], () => settled++ < 1), 1);
+  assert.equal(run([["old", "a"], ["new", "b"]], () => false), 2, "any other change begins a new box");
+  settled = 0;
+  assert.equal(run([["old", "a"], ["new"], ["new", "b"], ["new", "c"]], () => settled++ < 1), 2);
+});
