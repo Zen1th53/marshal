@@ -9,6 +9,17 @@
   // What follows an answer. The first line that fits counts: the scene on
   // screen ("" is any), what was done, and the scene that then plays.
   const follows = [
+    // TEMP W3: the cards. "card-*" is any of them.
+    ["card-delivery", "decide:from-you.decide/defer", "card-delivery-aside"],
+    ["card-delivery-aside", "decide:delivery.show", "card-delivery"],
+    ["card-old-workers", "decide:old-workers.list", "card-old-workers-list"],
+    ["card-old-workers-list", "decide:old-workers.list", "card-old-workers"],
+    ["card-guard", "decide:card.choose/guard:u", "card-guard-undo"],
+    ["card-guard-undo", "decide:card.choose/guard:n", "card-guard"],
+    ["card-many", "decide:card/open", "card-network"],
+    ["card-*", "decide:requirements.edit", ""], ["card-*", "decide:inbox.inspect", ""], ["card-*", "decide:pause/details", ""],
+    ["card-*", "decide:card/dismiss", ""], ["card-*", "work:run/plan.comment", ""], ["card-*", "work:run/chat.send", ""],
+    ["card-*", "decide:", "card-done"], ["card-*", "work:", "card-done"],
     ["answer", "say", "permission"],
     ["", "say", "answer"],
     ["", "decide:from-you.decide/allow", "allowed"],
@@ -158,8 +169,8 @@
     paint();
   }
   function follow(what) {
-    const next = follows.find(([from, did]) => (!from || from === scene.id) && what.startsWith(did));
-    if (next) play(next[2]);
+    const next = follows.find(([from, did]) => (!from || from === scene.id || from === "card-*" && scene.id.startsWith("card-")) && what.startsWith(did));
+    if (next?.[2]) play(next[2]);
     return !!next;
   }
   function said(text) {
@@ -291,6 +302,14 @@
   function act(body) {
     if (body.preview) return soon({status: "preview", confirmation: "synthetic-confirmation"}, 200, 20);
     if (body.action === "say") { said(body.text); return soon({status: "sent", text: "Sent to the Marshal."}); }
+    // TEMP W3: a card's answer takes the time it takes, and some open a step of their own.
+    if (body.action === "decide" && scene.id.startsWith("card-")) {
+      if (body.choice === "inbox.return" && !body.confirmed) return soon({status: "done", confirm: {label: "Return", prompt: "Reason", text: true}}, 200, 200);
+      const words = {"requirements.edit": "Sent to the Marshal. The line changes when it answers.",
+        "inbox.inspect": "Asked by the worker of T01: tasks/v1 gets the field “due”, a date or nothing.",
+        "pause/details": "429 rate_limit_error: This request would exceed the limit of your account.", "from-you.decide": "Done."}[body.choice] || "Done.";
+      return new Promise(done => setTimeout(() => { follow("decide:" + body.choice + "/" + body.value); done(json({status: "done", text: words})); }, 320));
+    }
     if (body.action === "decide") {
       follow("decide:" + body.choice + "/" + body.value);
       return soon({status: "done", text: "Done."});

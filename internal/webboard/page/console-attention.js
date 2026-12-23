@@ -222,10 +222,15 @@ export function createAttention(root, controller) {
       told = JSON.stringify([model.lines, model.command]);
       const edit = model.actions.find(a => a.edit && a.choice?.id === "requirements.edit");
       facts.replaceChildren(...model.lines.map(line => {
-        const key = model.lineKeys?.get(line);
-        if (!edit || !key) return element("p", "", line);
+        const key = model.lineKeys?.get(line), name = key && line.split(" · ")[0];
+        const words = box => {
+          if (!name) return Object.assign(box, {textContent: line});
+          box.append(element("b", "", name), element("span", "", line.slice(name.length)));
+          return box;
+        };
+        if (!edit || !key) return words(element("p", model.heads?.has(line) ? "ca-item" : ""));
         // A line of the requirements is changed by a click on it.
-        const row = element("button", "ca-line", line);
+        const row = words(element("button", "ca-line"));
         row.type = "button";
         row.setAttribute("data-hint", "Change this line");
         row.onclick = event => {
@@ -950,6 +955,9 @@ function restRow(f) {
 // The words before a reason sent from a delivery card.
 const notYet = "Do not deliver this result yet. It needs changes first: ";
 
+// A sentence begins with a capital, the name of a task or a file stays as it is.
+const upper = text => /^[a-z]+(?:[ ,:]|$)/.test(text || "") ? text[0].toUpperCase() + text.slice(1) : text;
+
 // Project only the selected detail. In particular, a saved answer can still
 // occupy frame.decision while attention points elsewhere.
 function selection(f, kind, review, controller) {
@@ -960,7 +968,7 @@ function selection(f, kind, review, controller) {
   const tokens = f.act?.tokens || {};
   const caps = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c => c.token) : [];
   let title = "Waiting on you", diffs = [], diffNote = "", subject, command = "";
-  const lineKeys = new Map();
+  const lineKeys = new Map(), heads = new Set();
 
   function work(cap, label, edit, key) {
     actions.push({cap, label, edit, key: auto ? key : undefined,
@@ -972,11 +980,16 @@ function selection(f, kind, review, controller) {
     // A command is read on a line of its own.
     command = d.kind === "inbox" && /^Allow command ([^]+)\?$/.exec(title)?.[1] || "";
     if (command) title = "Allow this command?";
+    if (title === "Allow credential read?") {
+      title = "Allow reading this file once? It holds secrets.";
+      command = d.summary;
+    }
     const question = d.kind === "ask" && d.title?.startsWith("Marshal asks · ") && d.lines?.[0];
     const inTitle = question?.text && !question.label && !question.key && !question.note;
     if (inTitle) title = question.text;
     const helper = inTitle && d.summary === "your answer goes to the Marshal chat as your own message";
-    lines.push(helper ? "" : d.summary, d.corner, d.changedNote, d.selfApproval);
+    // The corner names the terminal's own keys, or what the card says anyway.
+    lines.push(helper || command === d.summary ? "" : upper(d.summary), upper(d.changedNote), d.selfApproval);
     for (const node of d.nodes || []) lines.push([node.name, node.sub, node.changed && "changed by this goal"].filter(Boolean).join(" · "));
     for (const l of d.lines || []) {
       if (inTitle && l === question) continue;
@@ -988,7 +1001,9 @@ function selection(f, kind, review, controller) {
     if (d.plan) {
       lines.push([d.plan.id, "version " + d.plan.version].join(" · "));
       for (const task of d.plan.tasks || []) {
-        lines.push([task.id, task.title].join(" · "));
+        const name = [task.id, task.title].join(" · ");
+        lines.push(name);
+        heads.add(name);
         if (task.dependsOn?.length) lines.push("After " + task.dependsOn.join(", "));
         if (task.files?.length) lines.push(task.files.join(", "));
         for (const criterion of task.criteria || []) lines.push("Done when " + criterion);
@@ -998,6 +1013,11 @@ function selection(f, kind, review, controller) {
     for (const c of d.choices || []) {
       const name = "choice:" + c.id + "/" + (c.value || "");
       const edit = c.id === "requirements.edit";
+      // This one only opens the tasks. It asks nothing of the Board.
+      if (c.id === "next.details" && controller.go) {
+        actions.push({label: "View the work", open: () => controller.go("tasks")});
+        continue;
+      }
       if (!controller.decide || !f.act?.card || !d.revision || !tokens[name] || c.local ||
           c.id === "architecture.accept-without-diagram" || (edit && !editable.length)) continue;
       const owner = c.id === "from-you.decide" || c.id === "setting-raise.decide";
@@ -1009,7 +1029,7 @@ function selection(f, kind, review, controller) {
       // Only the Board names a continuation target. The click spends the
       // exact choice token and waits for its receipt like any other decision.
       const label = seen ? "Mark as seen" : offer ? "Continue on " + c.value :
-        c.label.replace(/ in the Web Board$/, "");
+        /^open in browser$/i.test(c.label) ? "Open the map" : upper(c.label.replace(/ in the Web Board$/, ""));
       let key;
       if (owner && auto) key = c.value === "allow" ? "y" : ["deny", "defer", "keep"].includes(c.value) ? "n" : undefined;
       if (d.kind === "ask" && /^[1-9]$/.test(c.key)) key = c.key;
@@ -1030,7 +1050,8 @@ function selection(f, kind, review, controller) {
   } else if (kind === "pause" && f.paused) {
     const p = f.paused;
     title = p.title || title;
-    lines.push(p.cause, p.resets, p.will, p.room, p.run);
+    // The button is there, so no key is named. A cause can begin with a command.
+    lines.push(p.cause, upper(p.resets), upper(p.will?.replace(/ ?Press y to [^.]+\./, "")), upper(p.room), p.run);
     for (const task of p.tasks || []) lines.push([task.title, task.progress, task.kept].filter(Boolean).join(" · "));
     // Delegate pause confirmation (including safety stop) to its own controller.
     if (!f.decision && controller.pause && controller.cardButtons) {
@@ -1045,7 +1066,7 @@ function selection(f, kind, review, controller) {
         const name = "choice:pause/" + op + "/";
         if (!op || !tokens[name]) continue;
         const move = p.kind === "quota" && op === "continue" && /^move to (\S+)$/i.exec(b.label);
-        actions.push({name, label: move ? "Continue on " + move[1] : b.label, run: shown => controller.pause(b, shown)});
+        actions.push({name, label: move ? "Move to " + upper(move[1]) : b.label, run: shown => controller.pause(b, shown)});
       }
       if (stop && !buttons.some(last)) work(stop, "Stop", false);
     }
@@ -1054,7 +1075,7 @@ function selection(f, kind, review, controller) {
       (!a.expiresAt || Date.parse(a.expiresAt) > Date.parse(f.now)));
     if (a) {
       subject = a.id;
-      title = [a.taskId, "Approval"].filter(Boolean).join(" · ");
+      title = a.taskId ? "The worker of " + a.taskId + " asks for your approval" : "A worker asks for your approval";
       lines.push(a.reason, a.destination, a.waiting?.label, a.expiresAt && "Ends at " + new Date(a.expiresAt).toTimeString().slice(0, 5));
       command = a.command || "";
       const cap = caps.find(c => c.op === "task/approve-task" && c.approvalId === a.id && c.target.id === a.taskId);
@@ -1064,7 +1085,10 @@ function selection(f, kind, review, controller) {
     subject = f.inbox?.open?.[0];
     const offer = mergeOffer(f, f.inbox?.lines?.[0] || f.inbox?.next || "", f.console.attention.runId, controller);
     lines.push(offer.line);
-    if (offer.cap) work(offer.cap, "Merge " + offer.task, false);
+    if (offer.cap) {
+      title = "Merge " + offer.task + "?";
+      work(offer.cap, "Merge " + offer.task, false);
+    }
     const name = "choice:card/open/" + subject;
     if (subject && tokens[name] && controller.openInbox) {
       actions.push({name, label: "Inspect request", run: shown => controller.openInbox(subject, shown)});
@@ -1074,10 +1098,17 @@ function selection(f, kind, review, controller) {
       // This page has no choice of the engine, so the command says where it is typed.
       .replace("`/marshal model <name>` chooses one yourself", "type /marshal model <name> in the terminal to choose one yourself");
     const offer = mergeOffer(f, words, f.console.attention.runId, controller);
-    lines.push(offer.line);
-    if (offer.cap) work(offer.cap, "Merge " + offer.task, false);
     const step = runOffer(f, words, f.console.attention.runId, controller);
-    if (step) work(step.cap, step.label, false);
+    // The card says what waits. The button is there, so nothing is typed.
+    lines.push(upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
+    if (offer.cap) {
+      title = "Merge " + offer.task + "?";
+      work(offer.cap, "Merge " + offer.task, false);
+    }
+    if (step) {
+      title = step.label + "?";
+      work(step.cap, step.label, false);
+    }
   }
 
   // An inspected request took the place of the card that was here.
@@ -1107,9 +1138,10 @@ function selection(f, kind, review, controller) {
   const task = details && review.task && details.tasks?.find(t => t.task === review.task);
   if (task) {
     if (kind === "owner" || kind === "inbox") title = task.title || task.task;
-    const named = [task.title === title ? "" : task.title, task.verdict].filter(Boolean);
+    const verdict = {accept: "The review accepted it.", return: "The review sent it back.", escalate: "The review leaves it to you."}[task.verdict] || task.verdict;
+    const named = [task.title === title ? "" : task.title].filter(Boolean);
     const told = lines.some(line => line?.split(/\s/).includes(task.task));
-    lines.push(!named.length && told ? "" : [task.task, ...named].join(" · "),
+    lines.push(!named.length && told ? "" : [task.task, ...named].join(" · "), verdict,
       ...(task.reasons || []), ...(task.checks || []), ...(task.limits || []));
     if (controller.evGet && task.diffId) diffs = [{id: task.diffId, label: task.task}];
     for (const c of caps) {
@@ -1130,7 +1162,7 @@ function selection(f, kind, review, controller) {
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
   // A hand-in and a delivery are reviewed: their changes are on the way.
   const awaits = !diffs.length && !!controller.evGet && !f.console.quietResult && (!!link?.resultId || d?.kind === "delivery");
-  return {identity, key, title, command, lineKeys, awaits, result: task?.result, list: d?.kind === "ask" && actions.length > 1, noticeTitle, moving, quiet: f.console.quietResult,
+  return {identity, key, title, command, lineKeys, heads, awaits, result: task?.result, list: d?.kind === "ask" && actions.length > 1, noticeTitle, moving, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }

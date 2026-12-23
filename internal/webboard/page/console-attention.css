@@ -21,14 +21,8 @@
   .ca-slot { margin-inline-start: 76px; }
 }
 .ca-slot:has(.ca-card) { margin-top: 26px; }
-.ca-face[data-result]:not(:has(.ca-diff:not(:empty), .ca-note:not(:empty))) {
-  padding: 0;
-  background: transparent;
-  box-shadow: none;
-  border: 0;
-}
-.ca-face[data-result] .ca-head h2 { font: 500 13px var(--ca-mono); }
-.ca-face[data-result] .ca-actions { margin-top: 6px; }
+/* A built task may wait: its line on top is quiet. */
+.ca-face[data-result] { border-top-color: var(--control-edge); }
 /* The controller previews every answer. The press was the confirmation. */
 .console-attention-host > .command-confirm { display: none; }
 /* In the More menu, beside Advanced and drawn like it. */
@@ -82,8 +76,10 @@
 .ca-facts { overflow: auto; max-height: min(27vh, 300px); }
 .ca-face[data-compact] .ca-facts { max-height: 6.8em; }
 .ca-face .ca-facts.ca-open { max-height: none; }
-.ca-face .ca-line { display: block; width: calc(100% + 16px); max-width: none; margin: 0 -8px; padding: 6px 8px; min-height: 36px; border-color: transparent; font: inherit; text-align: left; color: var(--ca-muted); }
-.ca-face .ca-line:hover { color: var(--ca-text); }
+.ca-face .ca-facts .ca-item { margin-top: 10px; color: var(--ca-text); }
+.ca-facts b { font-weight: 500; color: var(--ca-text); }
+.ca-face .ca-line { display: block; width: 100%; padding: 5px 0; min-height: 32px; border-width: 0; border-radius: 0; box-shadow: 0 1px var(--ca-line); border-color: transparent; font: inherit; text-align: left; color: var(--ca-muted); }
+.ca-face .ca-line:hover { color: var(--ca-text); background: transparent; box-shadow: 0 1px var(--ca-accent); }
 .ca-more { margin-top: 6px; border-top: 1px solid var(--ca-line); }
 .ca-face .ca-more button { width: 100%; min-height: 36px; border-color: transparent; color: var(--ca-muted); font-size: 13px; }
 .ca-actions, .ca-answers, .ca-tools, .ca-picks, .ca-send { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
