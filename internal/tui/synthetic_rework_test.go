@@ -124,3 +124,16 @@ func TestReworkCommandsKeepOneCard(t *testing.T) {
 		t.Error("timed approval queued")
 	}
 }
+
+func TestReworkExplicitRetryKeepsItsAction(t *testing.T) {
+	w, _ := waitingConsole(t, true)
+	run := marshal.Run{State: marshal.AwaitingUser, Settings: marshal.DefaultSettings(),
+		Pause: &marshal.Pause{TaskID: "docs", Code: marshal.CodeReworkLimit, Reason: "Task docs reached its rework limit.", Action: marshal.PauseRetryTask},
+		Tasks: []marshal.Task{{PlanTaskID: "docs", State: marshal.Escalated}}}
+	run.Settings.WorkMode = marshal.WorkModeAuto
+	w.setMarshalPanel(newMarshalPanel("run", "codex", run, ""))
+	z, ok := w.v2PauseNow(time.Now())
+	if !ok || z.needsReworkPlan() || z.enter.action != marshal.PauseRetryTask || !strings.Contains(z.enter.verb, "Retry task docs") {
+		t.Fatalf("lost retry: %+v", z.enter)
+	}
+}

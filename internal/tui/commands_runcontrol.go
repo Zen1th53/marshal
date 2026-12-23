@@ -555,7 +555,7 @@ func (h *CommandHandler) continueBoardPause(ctx context.Context) (string, error,
 		w.armQuotaResume(context.Background(), z.until)
 		return "Waiting for provider capacity to resume.", nil, true
 	}
-	if z.card.Kind == pauseRework && !z.card.AmendedPlanReady {
+	if z.needsReworkPlan() {
 		text, err := w.continueRework(ctx, z)
 		return text, err, true
 	}

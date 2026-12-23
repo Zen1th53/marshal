@@ -451,7 +451,7 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	if finalContinue && z.enter.action != marshal.PauseResume {
 		return refused(firstSet(z.enter.next, z.card.Cause)), false, 0
 	}
-	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait && (z.enter.action != marshal.PauseUsePlan || z.card.AmendedPlanReady) {
+	if a.Choice == "pause/continue" && z.cause != pauseSafety && !z.wait {
 		if err := w.marshalSession().busyErrorIfBusy("paused_enter"); err != nil {
 			return refusedErr(err), false, 0
 		}

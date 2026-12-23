@@ -411,7 +411,7 @@ func (w *Workspace) continuePauseForClient(ctx context.Context, p hostCardPress)
 		w.armQuotaResume(context.Background(), z.until)
 		return "No provider has limit left yet: the run resumes as soon as one has, the work stays saved.", nil
 	}
-	if z.card.Kind == pauseRework && !z.card.AmendedPlanReady {
+	if z.needsReworkPlan() {
 		return w.continueRework(ctx, z)
 	}
 	stop := z.enter

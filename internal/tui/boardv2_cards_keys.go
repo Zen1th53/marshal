@@ -569,7 +569,7 @@ func (w *Workspace) actOnPause(ctx context.Context, z v2Pause) {
 		w.memoryAnswer("No provider has limit left yet: the run resumes as soon as one has, the work stays saved.", false)
 		return
 	}
-	if z.card.Kind == pauseRework && !z.card.AmendedPlanReady {
+	if z.needsReworkPlan() {
 		text, err := w.continueRework(ctx, z)
 		if err != nil {
 			w.setOutput(err.Error(), true)

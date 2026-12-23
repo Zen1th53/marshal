@@ -52,14 +52,12 @@ func (w *Workspace) reworkCard(p *MarshalPanel, z *v2Pause, c *vm.Paused) {
 		}
 		c.Cause = "Task " + id + " failed — " + line
 	}
-	z.enter.action = marshal.PauseUsePlan
-	z.enter.verb = "Request an amended plan"
-	c.Will = "The Marshal will propose a change for you to review."
 	switch {
 	case c.AmendedPlanReady:
 		z.enter.verb = "Resume with amended plan"
 		c.Will = "The amended plan is approved. Resume to continue on the merged work."
 	case reworkDraft(p.run):
+		z.enter.action = marshal.PauseUsePlan
 		z.draft = planPreviewOf(p.run)
 		c.Binding += "/" + z.draft.Digest
 		z.enter.verb = "Approve amended plan and resume"
@@ -74,11 +72,22 @@ func (w *Workspace) reworkCard(p *MarshalPanel, z *v2Pause, c *vm.Paused) {
 			warning, _ := approvalGuaranteeText("", "", r)
 			c.Will += warning
 		}
+	case p.run.Pause.Action == marshal.PauseRetryTask:
+		z.enter.verb = "Retry task " + id + " and resume"
+		c.Will = "Try the task again or tell the Marshal how to change the plan."
+	default:
+		z.enter.action = marshal.PauseUsePlan
+		z.enter.verb = "Request an amended plan"
+		c.Will = "The Marshal will propose a change for you to review."
 	}
 	c.Actions = []vm.Key{{Key: "y", Label: z.enter.verb}, {Key: "t", Label: "Tell the Marshal what to change"}, {Key: "k", Label: "Drop task " + id + " and revise the plan"}}
 	if z.detail != "" {
 		c.Actions = append(c.Actions, vm.Key{Key: "d", Label: "Full reason"})
 	}
+}
+
+func (z v2Pause) needsReworkPlan() bool {
+	return z.card.Kind == pauseRework && z.enter.action == marshal.PauseUsePlan && !z.card.AmendedPlanReady
 }
 
 func (w *Workspace) continueRework(ctx context.Context, z v2Pause) (string, error) {
