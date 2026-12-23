@@ -1,6 +1,9 @@
 package webboard
 
-import "time"
+import (
+	"reflect"
+	"time"
+)
 
 var (
 	// frameSettingsWait is how long a frame waits for a capability read
@@ -29,6 +32,8 @@ type frameSettingsRead struct {
 	config *SettingsConfig
 	state  *SettingsState
 	done   chan struct{}
+	// late says that a frame went out before the read had ended.
+	late bool
 }
 
 // settingsForFrame lets quota and run frames continue updating while a
@@ -98,6 +103,7 @@ func (s *Server) frameSettings(revision *uint64) *SettingsState {
 	}
 	s.settingsReadMu.Lock()
 	state := read.state
+	read.late = read.late || read.done == done
 	s.settingsReadMu.Unlock()
 	if state == nil {
 		return nil
@@ -107,6 +113,12 @@ func (s *Server) frameSettings(revision *uint64) *SettingsState {
 
 func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 	var state *SettingsState
+	missed := false // a frame with older settings is out
+	defer func() {
+		if missed {
+			s.renewFrame()
+		}
+	}()
 	defer func() {
 		// A failing settings source must leave the previous snapshot usable.
 		_ = recover()
@@ -115,6 +127,7 @@ func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 		accepted := state != nil && (state.Capabilities != nil || read.state == nil ||
 			state.ProjectID != read.state.ProjectID || state.Fence != read.state.Fence)
 		if accepted {
+			missed = read.late && !reflect.DeepEqual(read.state, state)
 			read.state = state
 			if state.consolePath != "" && read.consoleUntil.Before(read.until) {
 				read.until = read.consoleUntil
@@ -126,7 +139,7 @@ func (s *Server) refreshFrameSettings(read *frameSettingsRead) {
 			read.until = time.Now().Add(frameSettingsEvery)
 		}
 		close(read.done)
-		read.done = nil
+		read.done, read.late = nil, false
 	}()
 	next := read.config.readState(s.ctx)
 	if next.consolePath != "" {

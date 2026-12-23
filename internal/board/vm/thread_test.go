@@ -401,7 +401,9 @@ func TestThreadToolOverflow(t *testing.T) {
 	for i := 2; i < threadToolIDs; i++ {
 		records = append(records, add(ct.EventToolUse, fmt.Sprint(i)))
 	}
-	if ProjectThread(records).Resync || !ProjectThread(append(records, add(ct.EventToolUse, "extra"))).Resync {
+	// The hidden call that has ended makes room for one more, and only for one.
+	records = append(records, add(ct.EventToolUse, "extra"))
+	if ProjectThread(records).Resync || !ProjectThread(append(records, add(ct.EventToolUse, "too many"))).Resync {
 		t.Fatal("tool correlation bound")
 	}
 }

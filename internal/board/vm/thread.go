@@ -27,9 +27,21 @@ type ThreadRecord struct {
 	State     ThreadState
 	Event     chattransport.Event
 	RecordDetail
+	// Through is the last observation that this record gathers, 0 for a record
+	// of one.
+	Through uint64
+	// Skipped is how many observations right before this one the source has left
+	// out on purpose. Nothing that is still there belongs to them.
+	Skipped uint64
 	// CutBy is of an interrupted Turn: the work mode, "manual" or "auto", whose
 	// choice ended it, or CutByOwner.
 	CutBy string
+}
+
+// Follows reports whether r can be read after the observation last, and up to
+// which one it goes. A gap that r does not name ends the replay.
+func (r ThreadRecord) Follows(last uint64) (through uint64, ok bool) {
+	return max(r.Seq, r.Through), r.Seq != 0 && (r.Seq <= last+1 || r.Seq-last-1 == r.Skipped)
 }
 
 // CutByOwner is ThreadRecord.CutBy of an answer that the owner stopped.
@@ -156,6 +168,7 @@ type turnReplay struct {
 	order      []int                    // display order, independent of replay indices
 	omitted    []threadOmission         // bounded by threadToolIDs, independent of visible slots
 	quiet      map[int][]quietCall      // the calls of a BlockToolGroup, by its slot
+	forgotten  map[string]bool          // messages let go by forgetOmitted
 	incomplete bool                     // omitted source could not be scanned
 	evicted    bool
 }
@@ -166,7 +179,7 @@ type turnReplay struct {
 // inferred from a last answer. Callers must apply their known-secret policy
 // before display. Native session metadata does not identify a host session.
 // Display eviction preserves active correlation up to threadReplayTurns.
-// Excess active turns or tool IDs require resync. Terminal IDs outside the
+// Excess active turns or open calls require resync. Terminal IDs outside the
 // replay window and arbitrary incomplete credential fragments cannot be inferred.
 func ProjectThread(records []ThreadRecord) Thread {
 	return projectThread(records, nil)
@@ -183,14 +196,16 @@ func projectThread(records []ThreadRecord, known *threadKnown) Thread {
 	var waiting []ThreadRecord // notes about the conversation that no turn has yet
 replay:
 	for _, r := range records {
-		if r.SessionID != records[0].SessionID || r.Seq == 0 || r.Seq > last+1 {
+		through, ok := r.Follows(last)
+		if r.SessionID != records[0].SessionID || !ok {
 			out.Resync = true
 			break
 		}
 		if r.Seq <= last {
 			continue
 		}
-		last = r.Seq
+		last = through
+		out.Truncated = out.Truncated || r.Skipped > 0
 		if r.Turn == (chattransport.Turn{}) && r.State == "" {
 			if r.Event.Kind == chattransport.EventSession {
 				if r.Note != "" {
@@ -1380,6 +1395,9 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		if !threadID(e.MessageID) || e.IsError || e.Text == "" {
 			return false
 		}
+		// A message that goes on after its earlier part was let go cannot be
+		// scanned as a whole.
+		t.incomplete = t.incomplete || t.forgotten[e.MessageID]
 		i, ok := t.messages[e.MessageID]
 		if !ok {
 			i = t.insert(len(t.order), out)
@@ -1407,8 +1425,14 @@ func (t *turnReplay) apply(r ThreadRecord, out *Thread) bool {
 		if !threadID(e.ToolID) || !threadID(e.ToolName) || e.IsError {
 			return false
 		}
-		if _, ok := t.tools[e.ToolID]; ok || len(t.tools) == threadToolIDs {
+		if _, ok := t.tools[e.ToolID]; ok {
 			return false
+		}
+		if len(t.tools) >= threadToolIDs {
+			t.forgetEnded()
+			if len(t.tools) >= threadToolIDs {
+				return false
+			}
 		}
 		at := len(t.order)
 		if pending, ok := t.messages[e.MessageID]; ok {
@@ -1490,11 +1514,58 @@ search:
 	return slot
 }
 
+// forgetEnded makes room for more calls of a long turn: a call that has ended
+// and has no row of its own needs no correlation any more.
+func (t *turnReplay) forgetEnded() {
+	for id, i := range t.tools {
+		if i == resolvedOmittedTool {
+			delete(t.tools, id)
+		}
+	}
+	for _, calls := range t.quiet {
+		for _, c := range calls {
+			if c.block.State != ThreadRunning {
+				delete(t.tools, c.id)
+			}
+		}
+	}
+}
+
+// forgetOmitted makes room for one more hidden text: it lets go of the hidden text
+// that is farthest from what is shown. A message of which another part is shown
+// or kept stays, because its parts are scanned together.
+func (t *turnReplay) forgetOmitted() bool {
+	parts := make(map[string]int)
+	for n, b := range t.Blocks {
+		if b.Kind == chattransport.EventText {
+			parts[t.messageIDs[n]]++
+		}
+	}
+	for _, o := range t.omitted {
+		parts[o.message]++
+	}
+	mid := len(t.omitted) / 2
+	for d := range mid + 1 {
+		for _, at := range []int{mid - d, mid + d} {
+			if at >= len(t.omitted) || parts[t.omitted[at].message] != 1 {
+				continue
+			}
+			if t.forgotten == nil {
+				t.forgotten = make(map[string]bool)
+			}
+			t.forgotten[t.omitted[at].message] = true
+			t.omitted = slices.Delete(t.omitted, at, at+1)
+			return true
+		}
+	}
+	return false
+}
+
 // Release only the displaced slot. Results for hidden calls still need
 // correlation, including rejection of a second result after displacement.
 func (t *turnReplay) displace(i int) {
 	if b := t.Blocks[i]; b.Kind == chattransport.EventText {
-		if b.State != ThreadComplete || len(t.omitted) == threadToolIDs {
+		if b.State != ThreadComplete || len(t.omitted) == threadToolIDs && !t.forgetOmitted() {
 			t.incomplete = true
 		} else {
 			pos := len(t.omitted)
