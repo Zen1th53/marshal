@@ -17801,8 +17801,8 @@
     },
     {
       "path": "internal/tui/attached_old_records_test.go",
-      "sha256": "733666d5edd603145b254a057ff6e6b486a7f3c2e41e978758c40f88d1a3048e",
-      "bytes": 2509
+      "sha256": "2646da50c3552f9841ea10ef507b56920a6b8e7434f91ed9de9b69ecf9e4789d",
+      "bytes": 2527
     },
     {
       "path": "internal/tui/attempt_exit_test.go",
@@ -20421,8 +20421,8 @@
     },
     {
       "path": "internal/tui/host_chat_relaunch_test.go",
-      "sha256": "c547491fc30365e7f6293801a65b18dedc4ba0297536e0db7e796bce7668cfd7",
-      "bytes": 3414
+      "sha256": "40e61c15e82bb077324b75e0c046929f226114683fa9bf810c7b9e092bc9090f",
+      "bytes": 3432
     },
     {
       "path": "internal/tui/host_chat_shown_again_test.go",
@@ -22056,8 +22056,8 @@
     },
     {
       "path": "internal/tui/planner_later_look_test.go",
-      "sha256": "d2788b63df86a6c9a95e35105ae84bdaaa64e6aa65e465d86a679cc17b99c7f3",
-      "bytes": 2978
+      "sha256": "9745153964725b2817dbf67e44c08fb5b73f4eb80ae05c001dfae4a44e9fe43d",
+      "bytes": 2996
     },
     {
       "path": "internal/tui/planner_notices_test.go",
