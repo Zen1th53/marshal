@@ -1973,7 +1973,8 @@
           try { saved = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { saved = null; }
           if (saved && saved.requestId === body.requestId) forgetSetting();
         },
-        interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL
+        interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText, docsURL: docsURL,
+        choose: (cap, value, button) => doNow(newWorkRequest(cap, teamPayload(cap, value)), button) // The two choices of what Marshal may send.
       });
     }
     consoleSettings.update(f);
