@@ -479,6 +479,9 @@ func (h *CommandHandler) continueBoardPause(ctx context.Context) (string, error,
 	now := time.Now()
 	changed := func() (string, error, bool) {
 		w.refreshOwnerCardSoon()
+		if z, ok := w.v2PauseNow(now); ok && z.card.Title != "" {
+			return "", fmt.Errorf("the Board changed; answer this card first: %s", z.card.Title), true
+		}
 		return "", errors.New("the Board changed; review the current From you action"), true
 	}
 	if d, ok := w.v2HomeDecisionNow(now); ok && (d.card.Resume || d.kind == decisionRequirements) {

@@ -51,6 +51,14 @@ func claudeSettingsFiles(s Session) []string {
 	if s.Dir != "" {
 		files = append(files, filepath.Join(s.Dir, ".claude", "settings.local.json"), filepath.Join(s.Dir, ".claude", "settings.json"))
 	}
+	if home := claudeHome(s); home != "" {
+		files = append(files, filepath.Join(home, "settings.json"))
+	}
+	return files
+}
+
+// claudeHome is Claude Code's own folder for this launch, or empty.
+func claudeHome(s Session) string {
 	env := s.Env
 	if env == nil {
 		env = os.Environ() // the process inherits it
@@ -66,8 +74,5 @@ func claudeSettingsFiles(s Session) []string {
 	if home == "" && user != "" {
 		home = filepath.Join(user, ".claude")
 	}
-	if home != "" {
-		files = append(files, filepath.Join(home, "settings.json"))
-	}
-	return files
+	return home
 }

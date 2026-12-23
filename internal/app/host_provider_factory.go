@@ -499,9 +499,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 		// Rules that go into the environment must not replace all of it.
 		l.Env = NativeChatProcessEnv(nil)
 	}
-	if service := s.runtime.Marshal(); service != nil {
-		l.note = service.RecordActivity
-	}
+	l.note = s.tell
 	if l.Folder != "" {
 		if info, err := os.Stat(l.Folder); err != nil || !info.IsDir() || l.Role != HostRoleSession {
 			return HostSessionStart{}, &HostRefusal{Reason: "The folder this conversation worked in is gone, so it cannot go on."}
@@ -583,7 +581,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			if err != nil {
 				return nil, err
 			}
-			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, files: files, saved: choices, launch: launchChoices(l), started: launchNames(l),
+			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, tell: s.tell, files: files, saved: choices, launch: launchChoices(l), started: launchNames(l),
 				restartLevel: l.restartLevel,
 				session:      func() *HostSession { c, _ := s.Session(id); return c }}), nil
 		}}, nil

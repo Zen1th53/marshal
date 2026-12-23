@@ -45,6 +45,9 @@ type Entry struct {
 type Style struct {
 	You, Marshal, Dim, Tool, Fail, Error, Title, Accent func(string) string
 	Unicode                                             bool
+	// Mask hides secrets in what the owner and the Marshal said. The entries
+	// keep their exact text: it is compared with what the host has.
+	Mask func(string) string
 }
 
 func apply(f func(string) string, s string) string {
@@ -571,7 +574,7 @@ func (v *View) transcript(width int, st Style, g glyphs) []string {
 			if i > 0 && v.entries[i-1].Role == Marshal && e.Role == Marshal && v.entries[i-1].MessageID != e.MessageID {
 				out = append(out, "")
 			}
-			for _, l := range wrap(clean(e.Text), width-2) {
+			for _, l := range wrap(apply(st.Mask, clean(e.Text)), width-2) {
 				out = append(out, "  "+l)
 			}
 		case Tool:
