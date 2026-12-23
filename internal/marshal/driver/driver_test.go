@@ -15,7 +15,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/opencodecli"
-	"github.com/Zen1th53/marshal/internal/sandbox"
 )
 
 // claudeStream follows the stream-json shape Claude Code writes, as recorded
@@ -47,15 +46,6 @@ func run(t *testing.T, dir string, args ...string) string {
 		t.Fatalf("%s: %v\n%s", strings.Join(args, " "), err, out)
 	}
 	return strings.TrimSpace(string(out))
-}
-
-// needsConfinedChecks skips a test whose checks run confined in this edition,
-// where only Linux can confine them.
-func needsConfinedChecks(t *testing.T) {
-	t.Helper()
-	if !sandbox.HostExecutionPreferred() && runtime.GOOS != "linux" {
-		t.Skip("confined checks need Linux bubblewrap")
-	}
 }
 
 // newTask makes a repository with one commit and a task based on it. The
@@ -313,7 +303,9 @@ func TestM05CancelStopsWorkerKeepsWorktree(t *testing.T) {
 // Checks run in isolated checkouts of the result: a check that changes files
 // cannot change what the next check sees, and the task worktree stays clean.
 func TestM05ChecksAreIsolatedFromEachOther(t *testing.T) {
-	needsConfinedChecks(t)
+	if !marshal.ManualSafeguardsOptional && runtime.GOOS != "linux" {
+		t.Skip("governed checks run in bubblewrap, which exists only on Linux")
+	}
 	task, wt := newTask(t)
 	task.Checks = []marshal.Check{
 		{Command: "printf tampered > README", Criteria: []string{"a"}},

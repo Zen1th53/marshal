@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/auth"
@@ -77,6 +78,9 @@ func (h *ExecutionHost) submitSessionSend(ctx context.Context, c control.Command
 		receipt.State = control.Failed
 	}
 	h.mu.Lock()
+	if _, known := h.commands[c.RequestID]; !known {
+		h.rememberAnsweredLocked(c.RequestID, time.Now())
+	}
 	h.commands[c.RequestID], h.receipts[c.RequestID] = c, receipt
 	h.mu.Unlock()
 	return receipt, nil
@@ -168,6 +172,7 @@ func (h *ExecutionHost) submitChatDelivery(ctx context.Context, c control.Comman
 	}
 	h.mu.Lock()
 	h.receipts[c.RequestID] = receipt
+	h.rememberAnsweredLocked(c.RequestID, time.Now())
 	h.mu.Unlock()
 	h.hub.Publish(c.TargetID, 0)
 	return receipt, err

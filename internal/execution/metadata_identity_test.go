@@ -15,9 +15,6 @@ import (
 func TestHandInRejectsReplacedGitMetadata(t *testing.T) {
 	for _, replacement := range []string{"pointer", "symlink", "gitdir"} {
 		t.Run(replacement, func(t *testing.T) {
-			if replacement == "pointer" && runtime.GOOS != "linux" {
-				t.Skip("a confined worker needs Linux bubblewrap")
-			}
 			repo := testgit.New(t)
 			wm, err := NewWorktreeManager(repo.Path())
 			if err != nil {
@@ -50,6 +47,9 @@ func TestHandInRejectsReplacedGitMetadata(t *testing.T) {
 					t.Fatal(err)
 				}
 				if replacement == "pointer" {
+					if runtime.GOOS != "linux" {
+						t.Skip("the worker that replaces the pointer runs in bubblewrap, which exists only on Linux")
+					}
 					backend := sandbox.NewBwrap("/usr/bin/bwrap")
 					if capability := backend.Probe(t.Context()); !capability.Available {
 						t.Fatal(capability.Reason)

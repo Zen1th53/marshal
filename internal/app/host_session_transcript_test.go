@@ -238,7 +238,7 @@ func TestTranscriptHidesWhatDoesNotFit(t *testing.T) {
 		transcriptObserve(t, s, 1, ct.Event{TurnID: "b", Kind: ct.EventToolUse, ToolID: id, ToolName: "Read"})
 		transcriptObserve(t, s, 1, ct.Event{TurnID: "b", Kind: ct.EventToolResult, ToolID: id})
 	}
-	if n := len(transcriptOf(t, s.journal)); n != 9+1+2*transcriptTurnTools {
+	if n := len(transcriptOf(t, s.journal)); n != 9+1+2*transcriptTurnTools+1 { // and one line that says so
 		t.Fatalf("%d records after too many tool calls", n)
 	}
 }

@@ -28,6 +28,7 @@ const notices = {
   failed: "Could not load the architecture.",
   none: "No project-wide architecture contract has been accepted yet.",
   unavailable: "The accepted diagram is unavailable.",
+  missing: "This component is not in the diagram shown here.",
   acceptedMap: "Use Show the accepted architecture map above to view the accepted revision."
 };
 
@@ -93,7 +94,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
         controller.previewSetting(body, button, () => {
           if (!current() || disposed) return;
           // Text typed while the note was being saved is a new draft.
-          if (shownDraft(capability.target.id, text) === text) map.clearDraft(capability.target.id);
+          map.clearDraft(capability.target.id, text);
           reload();
         });
       }
@@ -108,17 +109,16 @@ export function mountConsoleArchitecture(slots, component, controller) {
     return Array.from(slots.map.querySelectorAll("[aria-label]")).find(n => n.getAttribute("aria-label") === name);
   }
 
-  // The note now in the open inspector for an element, or fallback when
-  // another element is open.
-  function shownDraft(id, fallback) {
-    const key = snapshot?.records?.elements?.[id]?.key;
-    const input = labelled("Owner note");
-    return input && labelled("Component details")?.querySelector("h2")?.textContent === key ? input.value : fallback;
-  }
-
   function say(text) {
     notice.textContent = text;
     notice.hidden = !text;
+  }
+
+  // A link can name a component of another revision or one that was removed.
+  function choose(anchor) {
+    const found = map.select(anchor);
+    say(found ? "" : notices.missing);
+    return found;
   }
 
   function render() {
@@ -181,7 +181,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
       if (pending !== null && visible) {
         const anchor = pending;
         pending = null;
-        map.select(anchor);
+        choose(anchor);
       }
     }, () => {
       if (request === sequence && !disposed) fail();
@@ -267,7 +267,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     let anchor;
     try { anchor = decodeURIComponent(hash.slice(6)); } catch (_) { return false; }
     if (!anchor) return false;
-    if (snapshot && visible) return map.select(anchor);
+    if (snapshot && visible) return choose(anchor);
     pending = anchor;
     return true;
   }

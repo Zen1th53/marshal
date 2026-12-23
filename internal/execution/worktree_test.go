@@ -9,8 +9,8 @@ import (
 )
 
 func TestWorktreeManager_ValidateTargetPaths(t *testing.T) {
-	// The manager names the project by its real path; on macOS the temporary
-	// folder is reached through a link.
+	// The manager works with the resolved path; a Mac's temporary folder is
+	// behind a symbolic link.
 	tmpDir, err := filepath.EvalSymlinks(t.TempDir())
 	if err != nil {
 		t.Fatal(err)

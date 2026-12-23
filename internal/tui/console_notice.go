@@ -1,6 +1,8 @@
 package tui
 
 import (
+	"strings"
+
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
@@ -51,4 +53,25 @@ func (c *consoleStatus) workModeQuestion(v boardVisual, b vm.Board, home console
 	}
 	rows := v.wrapRows(prompt, "accent", home.Cols, home.Rows)
 	return rows[:min(len(rows), max(0, home.Rows-4))]
+}
+
+// usageAsked reports whether the usage counts question is what y and t answer
+// now.
+func (w *Workspace) usageAsked(b vm.Board) bool {
+	return homeKeyShown(b, homePrimaryOf(b, w.homeIn()), 't')
+}
+
+// usageQuestion asks about the usage counts above the prompt while y and t
+// answer it, below the used rows already there. In TYPE the letters belong to
+// the message.
+func (c *consoleStatus) usageQuestion(v boardVisual, b vm.Board, home console.View, used int) []string {
+	if w := c.attention.w; c.focus == nil || w == nil || !w.usageAsked(b) {
+		return nil
+	}
+	line := firstRunUsageLine
+	if !c.keys {
+		line = strings.Replace(line, "[y]", "Tab, then [y]", 1)
+	}
+	rows := v.wrapRows(line, "accent", home.Cols, home.Rows)
+	return rows[:min(len(rows), max(0, home.Rows-4-used))]
 }

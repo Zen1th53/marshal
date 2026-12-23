@@ -494,7 +494,7 @@ assert.doesNotMatch(JSON.stringify(element, (k, v) => k === "parentNode" ? undef
   block.text = "Run `go test ./...` first, then `x`.\n```\nlet a = `b`;\n```\n``c`` and a ` alone";
   block.state = "complete";
   view.update(chat);
-  assert.deepEqual(shape(), ["Run ", "<go test ./...>", " first, then ", "<x>", ".\n```\nlet a = `b`;\n```\n``c`` and a ` alone"]);
+  assert.deepEqual(shape(), ["Run ", "<go test ./...>", " first, then ", "<x>", ".", "let a = `b`;", "<c>", " and a ` alone"]);
   assert.equal(answer.children[1].className, "ct-code");
   assert.equal(cLive.textContent, "Marshal: " + block.text);
   block.text = "plain";
@@ -662,8 +662,12 @@ for (const gap of ["lost", "resync", "unavailable"]) {
   assert.equal(shown("Now:\n\n" + table + "\n\nAfter"), "Now:div(table(thead(tr(th(Task)|th(Check)))|tbody(" + [
     "tr(td(code(order-1))|td(code(a | b)))", "tr(td(strong(two))|td(c | d))", "tr(td(three)|td())"].join("|") + ")))After");
   // Not Markdown: kept to the character.
-  for (const text of ["2 * 3 ** 4 ** 5", "a | b\nc | d", "**open", "** no **", "-no\n--flag x", injection,
-    "```\n- a **b**\n| x | y |\n|---|---|\n```", "one\n\n\ntwo\n"]) assert.equal(shown(text), text, text);
+  for (const text of ["2 * 3 ** 4 ** 5", "a | b\nc | d", "**open", "** no **", "-no\n--flag x", injection, "``open",
+    "one\n\n\ntwo\n"]) assert.equal(shown(text), text, text);
+  assert.equal(shown("```go\n- a **b**\n| x | y |\n|---|---|\n```"), "pre(- a **b**\n| x | y |\n|---|---|)");
+  assert.equal(shown("- one:\n  ~~~\n  if x {\n    y\n  ~~~\nAfter ``a`b`` and `` ` ``"),
+    "ul(" + li("one:") + ")pre(if x {\n  y)After code(a`b) and code(`)");
+  assert.equal(shown("```\nstill `open", "streaming"), "pre(still `open)");
   assert.equal(shown("- " + injection), "ul(" + li(injection) + ")");
   // A growing reply keeps the nodes, and the selection, of what is written.
   const body = show("Start\n\n- one\n- tw", "streaming"), list = body.children[1], start = list.children[0].children[1].firstChild;

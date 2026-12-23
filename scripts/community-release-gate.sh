@@ -55,17 +55,23 @@ run_optional_e2e() {
 # shards, tools/tests, the conformance suite and tools/tests_v6), so the
 # release runner does not repeat them. The builds, vet, vulnerability scan and
 # manifest check still run here. Run the gate without the variable for a full
-# local qualification.
+# local qualification. A rehearsal of the release sets it to "rehearsal": those
+# checks are left out too, and reported as not run.
 suite_from_ci=0
-if [[ "${MARSHAL_RELEASE_SUITE_FROM_CI:-}" == "1" ]]; then
-  suite_from_ci=1
-fi
+suite_result="PASS (CI run on this commit)"
+case "${MARSHAL_RELEASE_SUITE_FROM_CI:-}" in
+  1) suite_from_ci=1 ;;
+  rehearsal)
+    suite_from_ci=1
+    suite_result="NOT_RUN (rehearsal)"
+    ;;
+esac
 
 # run_or_ci NAME COMMAND...: run the check, or report it as covered by the
 # commit's CI run when the suite comes from CI.
 run_or_ci() {
   if [[ $suite_from_ci == 1 ]]; then
-    printf "%-26s ... PASS (CI run on this commit)\n" "$1"
+    printf "%-26s ... %s\n" "$1" "$suite_result"
     return
   fi
   run_check "$@"
@@ -78,7 +84,7 @@ run_check "GO VET" go vet ./...
 run_check "BUILD GOVERNED" go build -tags governed -buildvcs=false ./...
 if [[ $suite_from_ci == 1 ]]; then
   # The full suite, sharded per edition, passed in the commit's CI run.
-  printf "%-26s ... PASS (CI run on this commit)\n" "GO TEST"
+  printf "%-26s ... %s\n" "GO TEST" "$suite_result"
   printf "%-26s ... NOT_RUN (weekly race workflow)\n" "GO TEST RACE"
 else
   run_check "GO TEST" go test -count=1 -p 6 -timeout=60m ./...

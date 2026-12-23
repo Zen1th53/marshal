@@ -518,11 +518,13 @@ func (w *Workspace) startManualBuild(ctx context.Context, runID, task string, ru
 		request := strings.ReplaceAll(uuid.NewString(), "-", "")
 		bg, cancel := context.WithCancelCause(app.WithManualAttemptRequest(bg, request))
 		defer cancel(nil)
+		// bg is replaced below while this goroutine waits.
+		ended := bg.Done()
 		go func() {
 			select {
 			case <-abandon:
 				cancel(errSavedOrderNotStarted)
-			case <-bg.Done():
+			case <-ended:
 			}
 		}()
 		starting := w.registerStartingBuild(runID, task, request, cancel)

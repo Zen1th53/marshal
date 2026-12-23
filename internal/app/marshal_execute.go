@@ -895,8 +895,8 @@ func (s *MarshalService) dispatchReady(ctx context.Context, runID string, run ma
 		}
 		admissionPolicy := s.projectSettingsSnapshot(ctx, run.Settings)
 		// Bound builders verify all candidates together in dispatch, before
- // the final gate. A failed first choice must still allow failover.
- if !s.roleDispatch(run,t) && s.InstalledVersion != nil && admissionPolicy.ProviderEnabled(t.Worker) {
+		// the final gate. A failed first choice must still allow failover.
+		if !s.roleDispatch(run, t) && s.InstalledVersion != nil && admissionPolicy.ProviderEnabled(t.Worker) {
 			// The provider is checked by itself the first time a plan routes
 			// work to it (one model call, one Activity line), before the
 			// governance verdict below could stop an unchecked one. A failed
