@@ -139,7 +139,7 @@ func TestClaudeGetsTheSameSettingsInEverySession(t *testing.T) {
 	const settings = `{"claudeCode":{"options":{"model":"opus","effort":"high","strictMcpConfig":true,"allowDangerouslySkipPermissions":false,
 		"settings":{"permissions":{"deny":["Bash(sudo:*)"]}},"tools":["Read"],"disallowedTools":["Bash"]}}}`
 	for name, again := range map[string]string{"plain": "session/resume", "only-load": "session/load"} {
-		c := claude(t, ClaudeOptions{Level: "high", Instructions: "Plan first.", Folders: []string{"/more"}, Deny: []string{"Bash(sudo:*)"},
+		c := claude(t, ClaudeOptions{OnlyMCPServers: true, Level: "high", Instructions: "Plan first.", Folders: []string{"/more"}, Deny: []string{"Bash(sudo:*)"},
 			Tools: []string{"Read"}, Without: []string{"Bash"}, MCPServers: []MCPServer{{Name: "marshal", Command: "/bin/marshal"}}}, name).start()
 		c.say("1")
 		c.ended()

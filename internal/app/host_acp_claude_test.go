@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -62,12 +63,23 @@ type signedOutProcess struct {
 
 func (p signedOutProcess) Stdout() io.Reader { return p.out }
 
-type standInAdapters struct{}
+type standInAdapters struct {
+	problem string
+	blamed  *int // how often the version was called bad
+}
 
 func (standInAdapters) Wanted(string) bool { return true }
 
-func (standInAdapters) Adapter(context.Context, string, ACPAdapterWish) (*ACPAdapter, error) {
-	return &ACPAdapter{Version: "0.119.2", Binary: "/bin/node", Command: []string{"index.js"}}, nil
+func (a standInAdapters) Adapter(context.Context, string, ACPAdapterWish) (*ACPAdapter, error) {
+	if a.problem != "" {
+		return nil, &ACPAdapterProblem{Line: a.problem}
+	}
+	return &ACPAdapter{Version: "0.119.2", Binary: "/bin/node", Command: []string{"index.js"}, Failed: func() string {
+		if a.blamed != nil {
+			*a.blamed++
+		}
+		return ""
+	}}, nil
 }
 
 func newClaudeBench(t *testing.T, scenario string, chosen func() (on, set bool)) *claudeBench {
@@ -92,7 +104,7 @@ func newClaudeBench(t *testing.T, scenario string, chosen func() (on, set bool))
 	})
 	t.Cleanup(SetACPAdapters(SwitchClaudeOverACP(standInAdapters{}, chosen)))
 	real := hostBridges["claude"].convert
-	registerHostBridge("claude", hostBridge{convert: func(l HostLaunch) (bridgedLaunch, error) {
+	registerHostBridge("claude", hostBridge{anyVersion: hostBridges["claude"].anyVersion, convert: func(l HostLaunch) (bridgedLaunch, error) {
 		made, err := real(l)
 		b.server = l.server
 		if scenario == "own-tool" {
@@ -160,28 +172,63 @@ func (b *claudeBench) turns(n int) []string {
 	}
 }
 
-// Nothing changes for anybody who has not turned the adapter on.
-func TestClaudeOverACPOnlyWhenTurnedOn(t *testing.T) {
-	if claudeOverACPByDefault {
-		t.Error("the adapter is on without the owner's word")
-	}
+// The adapter is used from the start, until the owner turns it off.
+func TestClaudeOverACPUnlessTurnedOff(t *testing.T) {
 	for name, c := range map[string]struct {
 		on, set bool
 		over    string
-	}{"nobody chose": {over: connectionDirect}, "off": {set: true, over: connectionDirect}, "on": {on: true, set: true, over: "ACP 0.119.2"}} {
+	}{"nobody chose": {over: "ACP 0.119.2"}, "off": {set: true, over: connectionDirect}, "on": {on: true, set: true, over: "ACP 0.119.2"}} {
 		t.Run(name, func(t *testing.T) {
 			b := newClaudeBench(t, "plain", func() (bool, bool) { return c.on, c.set })
 			chat := b.chat(HostLaunch{})
 			if got := chat.State().Conversation.Connection; got != c.over {
 				t.Errorf("the connection is %q, want %q", got, c.over)
 			}
-			if adapter, direct := len(b.wrote("start")), len(b.direct.Launches()); adapter+direct != 1 || adapter == 1 != c.on {
+			if adapter, direct := len(b.wrote("start")), len(b.direct.Launches()); adapter+direct != 1 || adapter == 1 != (c.over != connectionDirect) {
 				t.Errorf("the adapter started %d times, Marshal's own connection %d times", adapter, direct)
 			}
 			if text := chat.transcriptText(); strings.Contains(text, "own connection") {
 				t.Errorf("the owner reads about it: %s", text)
 			}
 		})
+	}
+}
+
+// Without an adapter the conversation goes on over Marshal's own connection, and
+// the owner reads why.
+func TestClaudeFallsBackByItself(t *testing.T) {
+	const why = "Claude Code is running on Marshal's own connection: this machine has no Node.js."
+	b := newClaudeBench(t, "plain", func() (bool, bool) { return false, false })
+	t.Cleanup(SetACPAdapters(claudeACPSwitch{standInAdapters{problem: why}, func() (bool, bool) { return false, false }}))
+	chat := b.chat(HostLaunch{})
+	if got := chat.State().Conversation.Connection; got != connectionDirect || !strings.Contains(chat.transcriptText(), why) {
+		t.Errorf("the connection is %q, and the owner reads: %s", got, chat.transcriptText())
+	}
+}
+
+// What Claude Code itself refuses says nothing about the version of the adapter.
+func TestClaudeRefusalDoesNotBlameTheAdapter(t *testing.T) {
+	blamed := 0
+	b := newClaudeBench(t, "good-then-crash", switchedOn)
+	b.next("session-gone")
+	t.Cleanup(SetACPAdapters(claudeACPSwitch{standInAdapters{blamed: &blamed}, switchedOn}))
+	chat := b.chat(HostLaunch{})
+	chat.say("one")
+	b.turns(1)
+	chat.idle()
+	chat.say("two")
+	chat.until("the message is uncertain", func() bool { return chat.receipt("two") == hostlog.MessageUncertain })
+	if err := chat.Arrived(t.Context(), "two"); err != nil {
+		t.Fatal(err)
+	}
+	chat.say("three")
+	chat.until("the message goes out", func() bool { return len(b.direct.Received()) == 1 })
+	if blamed != 0 {
+		t.Error("a session that Claude Code does not have made the version bad")
+	}
+	refused := func(err error) bool { return hostBridges["claude"].anyVersion(fmt.Errorf("start: %w", err)) }
+	if !refused(chattransport.ErrNotOffered) || !refused(acp.ErrSessionGone) || refused(errors.New("the adapter ended")) {
+		t.Error("the wrong refusals are kept from the version")
 	}
 }
 
@@ -228,8 +275,8 @@ func TestClaudeLaunchOverACP(t *testing.T) {
 		t.Fatal(err)
 	}
 	options := opened.Meta.Claude.Options
-	if want := append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...); !options.Strict || len(want) == 0 || !slices.Equal(options.Settings.Permissions.Deny, want) {
-		t.Errorf("only Marshal's servers: %v; forbidden: %q", options.Strict, options.Settings.Permissions.Deny)
+	if want := append(marshal.ClaudeRootDenyRules(), marshal.ClaudeOperatorDenyRules()...); options.Strict || len(want) == 0 || !slices.Equal(options.Settings.Permissions.Deny, want) {
+		t.Errorf("the servers of the project and the owner stay out: %v; forbidden: %q", options.Strict, options.Settings.Permissions.Deny)
 	}
 	if n := len(b.agent.Params("authenticate")); n != 0 {
 		t.Error("Marshal signs in by itself")
@@ -389,6 +436,12 @@ func TestClaudeSettingsForACP(t *testing.T) {
 	o := acp.ClaudeOptions{Instructions: "First."}
 	if err := claudeArgsOverACP(&o, []string{"--permission-mode", "plan", "--add-dir=/more", "--append-system-prompt", "Second."}); err != nil {
 		t.Fatal(err)
+	}
+	if o.OnlyMCPServers {
+		t.Error("nobody asked to leave the other servers out")
+	}
+	if err := claudeArgsOverACP(&o, []string{"--strict-mcp-config"}); err != nil || !o.OnlyMCPServers {
+		t.Errorf("--strict-mcp-config is lost: %v", err)
 	}
 	if o.Mode != "plan" || !slices.Equal(o.Folders, []string{"/more"}) || o.Instructions != "First.\n\nSecond." {
 		t.Errorf("the options became %+v", o)
