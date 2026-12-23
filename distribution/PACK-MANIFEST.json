@@ -566,8 +566,8 @@
     },
     {
       "path": "docs/features.yaml",
-      "sha256": "b6d143c69e9a1963758d5732ae13fa49e06cdfe76c525236684abbe3f22ee9f3",
-      "bytes": 200717
+      "sha256": "1b8219f0bb25df5f481af7718534423bd2c3c61767f0f61f0e41e5c95c715e95",
+      "bytes": 200775
     },
     {
       "path": "docs/getting-started.md",
@@ -2231,8 +2231,8 @@
     },
     {
       "path": "internal/app/control_settings_decisions_test.go",
-      "sha256": "b24a869396e71d180ddb78cad3eede8f2f3ed882e650f82536c5720c0a12f4b0",
-      "bytes": 9804
+      "sha256": "b853f22f7bc2276c5242bf9851cc3820863595ab6829a49bb65ee1a00ed3cea2",
+      "bytes": 10055
     },
     {
       "path": "internal/app/control_settings_integrity_test.go",
