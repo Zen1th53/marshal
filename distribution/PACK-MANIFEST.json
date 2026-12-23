@@ -20771,8 +20771,8 @@
     },
     {
       "path": "internal/tui/live_workers.go",
-      "sha256": "5ad9dca8be23e8dc3e241572450d0c91b3ced20fed87e98fe4b270768d0b0eaa",
-      "bytes": 2793
+      "sha256": "692923ec9b03f14bd5b7456ec03e1d2cadfd850dbcc06883c1fcb1687aa14e79",
+      "bytes": 2966
     },
     {
       "path": "internal/tui/local_control_pty_test.go",
@@ -22891,8 +22891,8 @@
     },
     {
       "path": "internal/tui/sign_in_expired_test.go",
-      "sha256": "eb51ecf5ed562b5c8a6789841d5139fce107454a5cff219d98e689ea867139a1",
-      "bytes": 1560
+      "sha256": "d3d7b12939fae2f1696ceb23cadef3cc2ca7904c79d7c0bff01c78035568d39a",
+      "bytes": 2088
     },
     {
       "path": "internal/tui/sign_in_interrupted_test.go",
