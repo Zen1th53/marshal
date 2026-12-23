@@ -150,11 +150,11 @@ func (c *memoryTestChild) call(t *testing.T, name string, args any, ok bool) str
 	if resp.Error != nil {
 		t.Fatal(resp.Error.Message)
 	}
-	// Proposal replies may interpose the current task states between the
-	// plain summary and the JSON receipt.
+	// Proposal and status replies may interpose the current task states between
+	// the plain summary and the JSON.
 	content := resp.Result.Content
 	n := len(content)
-	withStates := n == 3 && name == "marshal_proposal_submit" && strings.HasPrefix(content[1].Text, "Task states now: ") && !strings.Contains(content[1].Text, "{")
+	withStates := n == 3 && (name == "marshal_proposal_submit" || name == "marshal_status") && strings.HasPrefix(content[1].Text, "Task states now: ") && !strings.Contains(content[1].Text, "{")
 	if n != 1 && ((n != 2 && !withStates) || strings.Contains(content[0].Text, "{")) {
 		t.Fatalf("response=%s", c.scanner.Bytes())
 	}
