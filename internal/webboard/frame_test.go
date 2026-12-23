@@ -126,8 +126,6 @@ var excluded = map[string]bool{
 	"Inbox.Fallback":            true,
 	// The delivery evidence is projected into Console.Run only.
 	"NowLine.ManualDeliveryChecked": true,
-	// The browser does not show it yet. Remove this line with the wire field.
-	"Plan.Goal": true,
 	// Sent as ProviderLimits.Room and in the resets texts, both worked out
 	// at the frame's own time. An account's id can be a path.
 	"Board.Accounts": true,
