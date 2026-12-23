@@ -125,7 +125,7 @@
 }
 #console-shell .cs-card[aria-pressed="true"] { border-color:var(--accent); box-shadow:0 0 0 1px var(--accent); }
 #console-shell .cs-card:focus-visible { outline-offset:2px; }
-#console-shell .cs-name { display:flex; align-items:center; gap:10px; font-weight:500; font-size:14px; min-height:20px; }
+#console-shell .cs-editor .cs-name { display:flex; align-items:center; gap:10px; font-weight:500; font-size:14px; min-height:20px; }
 #console-shell .cs-editor small { font:11.5px var(--mono); color:var(--muted); }
 #console-shell .cs-check { margin-left:auto; color:var(--accent); }
 #console-shell .cs-preview {
@@ -210,5 +210,5 @@
 #console-shell .cs-item[data-locked]::after { display:none; }
 #console-shell .cs-item[data-locked] .cs-swap { display:none; }
 #console-shell .cs-lock { width:11px; height:11px; }
-#console-shell .cs-soon { padding:1px 5px; border:1px solid var(--line); border-radius:var(--radius-sm); font:10.5px/1.4 var(--sans); }
+#console-shell .cs-line .cs-soon { padding:1px 5px; border:1px solid var(--line); border-radius:var(--radius-sm); font:10.5px/1.4 var(--sans); }
 #console-shell .cs-line[data-phone="true"] .cs-item[data-locked] .cs-soon { display:none; }

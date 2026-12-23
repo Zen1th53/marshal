@@ -299,7 +299,7 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   // Nothing is known: never a zero, never "not offered".
   const u = setup(() => { throw new Error("offline"); });
   u.show(null, {marshal: {provider: "Codex"}}); await settle();
-  assert.match(u.text(), /Codex version \? context \? folder \? branch \? plan \?/);
+  assert.match(u.text(), /Codex version \?\s+context \?\s+folder \?\s+branch \?\s+plan \?/);
   u.button("Model").fire("click");
   assert.match(u.dialog.textContent, /models of Codex are not known yet/);
   u.key("Escape");
