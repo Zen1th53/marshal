@@ -1912,6 +1912,9 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 
 	if target == "" && manual && (w.executionClient == nil || w.executionHost != nil) {
 		p, err := w.store.GetActivePlan(ctx, projectid.ID(w.runtime.ProjectIdentity()))
+		if errors.Is(err, plan.ErrPlanNotFound) {
+			return "", plainSentence("There is no approved plan to run yet.", err)
+		}
 		if err != nil {
 			return "", err
 		}

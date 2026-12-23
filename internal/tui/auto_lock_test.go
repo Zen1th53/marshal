@@ -187,3 +187,11 @@ func TestAutoLockNoticeIsShownOnce(t *testing.T) {
 		t.Fatalf("the notice came again: %q", out)
 	}
 }
+
+func TestUsePlanWithoutAPlanIsPlainInManual(t *testing.T) {
+	w := lockedConsole(t)
+	_, err := w.marshalUsePlan(t.Context())
+	if err == nil || plainCommandError("/marshal use-plan", err) != "There is no approved plan to run yet." {
+		t.Fatalf("use-plan without a plan answered %v", err)
+	}
+}
