@@ -126,14 +126,15 @@ func TestHowToGetNodeOpensThePage(t *testing.T) {
 	w, _ := boardWorkspace(t)
 	defer w.Close()
 	key := adapterDecision(needNode).key
-	t.Setenv("DISPLAY", ":1")
-	t.Setenv("SSH_CONNECTION", "")
-	t.Setenv("MARSHAL_WEB_OPEN", "")
+	env := map[string]string{"DISPLAY": ":1"}
+	realEnv := v2Getenv
+	t.Cleanup(func() { v2Getenv = realEnv })
+	v2Getenv = func(name string) string { return env[name] }
 	if text, err := w.decideStateCard(key, adapterNode, nodeHelpPage); err != nil || len(opened) != 1 || opened[0] != nodeHelpPage {
 		t.Errorf("%q %v, opened %v", text, err, opened)
 	}
 	// Without a browser the owner gets the address.
-	t.Setenv("MARSHAL_WEB_OPEN", "0")
+	env["MARSHAL_WEB_OPEN"] = "0"
 	if text, err := w.decideStateCard(key, adapterNode, nodeHelpPage); err != nil || len(opened) != 1 || !strings.Contains(text, nodeHelpPage) {
 		t.Errorf("%q %v, opened %v", text, err, opened)
 	}
