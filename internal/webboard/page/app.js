@@ -2489,7 +2489,7 @@
     }
     var say = $("say-text");
     var manualSay = String((f.top || {}).workMode || "").toLowerCase() === "manual";
-    say.placeholder = asks ? "Reply to the Marshal…" : manualSay ? say.dataset.manualHint : "Write a message…";
+    say.placeholder = asks ? "Reply to the Marshal…" : manualSay ? (f.manualMergeAction ? say.dataset.manualHint : say.dataset.governedHint) : "Write a message…";
     var heading = clear($("says-title"));
     appendSaysInline(heading, title);
     heading.className = titleCls;

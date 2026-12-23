@@ -803,12 +803,22 @@ function others(f, attention, model) {
 // The terminal says what to type for the merge. Here it is a button, and
 // without the action the sentence stands without the instruction.
 function mergeOffer(f, words, runId, controller) {
-  const typed = / · say “merge ([^”]+)” in chat/.exec(words);
+  const typed = / · say “merge ([^”]+)” in chat/.exec(words) || / · type \/marshal merge (\S+)$/.exec(words);
   const task = (typed || /^(\S+) waits for your merge(?: ·|$)/.exec(words))?.[1];
   const caps = task && controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
     c.token && c.op === "manual/merge" && c.target.kind === "run" && c.taskId === task &&
     c.runId === c.target.id && (!runId || c.runId === runId)) : [];
   return {line: typed ? words.replace(typed[0], "") : words, task, cap: caps.length === 1 ? caps[0] : null};
+}
+
+// runOffer is the button for the step that follows the last merge: the final check
+// or the delivery. It is offered only when the Board offers exactly that step.
+function runOffer(f, words, runId, controller) {
+  const step = /^every task is merged: (run the final check|close the run to deliver it)/.exec(words)?.[1];
+  const op = step && (step.startsWith("run") ? "manual/check" : "manual/close");
+  const caps = op && controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
+    c.token && c.op === op && c.target.kind === "run" && c.runId === c.target.id && (!runId || c.runId === runId)) : [];
+  return caps.length === 1 ? {cap: caps[0], label: op === "manual/check" ? "Run the final check" : "Deliver the run"} : null;
 }
 
 // waitingRow is another row in the card's place: its words, and only the
@@ -945,6 +955,8 @@ function selection(f, kind, review, controller) {
     const offer = mergeOffer(f, words, f.console.attention.runId, controller);
     lines.push(offer.line);
     if (offer.cap) work(offer.cap, "Merge " + offer.task, false);
+    const step = runOffer(f, words, f.console.attention.runId, controller);
+    if (step) work(step.cap, step.label, false);
   }
 
   // An inspected request took the place of the card that was here.

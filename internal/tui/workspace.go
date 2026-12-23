@@ -393,6 +393,8 @@ type Workspace struct {
 	vitalsDirty atomic.Bool
 	// mcpFault is why MCP last failed (mcp_fault.go); nil while it works.
 	mcpFault atomic.Pointer[mcpFault]
+	// signInExpired is the last alert about an expired sign-in (sign_in_expired.go).
+	signInExpired atomic.Pointer[app.EgressAlert]
 	// marshalStartWhy is the plain reason the Marshal chat last failed to
 	// start (native_briefing.go); nil until it failed, cleared on a new start.
 	marshalStartWhy atomic.Pointer[string]
@@ -1411,7 +1413,11 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// An armed inbox may own a typed ID or return note, including paste.
 	// Otherwise keep the Board typing guard and bind decisions before
 	// holdBoardKey can replay a delayed key on a replacement request.
-	w.beginConsoleInput(event)
+	if w.beginConsoleInput(ctx, event) {
+		w.clearCommandFailure()
+		w.renderFullView()
+		return w.commandExitRequested()
+	}
 	attention := w.focusedConsoleAttention(event)
 	if attention != nil && attention.arm.armed && attention.dock.Target().Kind == decisionInbox {
 		if attention.handleFocused(event) {
