@@ -2395,6 +2395,11 @@
       "bytes": 1283
     },
     {
+      "path": "internal/app/deliver_anyway_extreme_test.go",
+      "sha256": "4ea160c8c4f65ac2483d4b4481fa1fe34f24922556b39adce771f77c1ea4bbd3",
+      "bytes": 8766
+    },
+    {
       "path": "internal/app/derived_retrieval_test.go",
       "sha256": "25a86c518c953492b993f503b335f7c1d302aa9e42c8052e93307ff87769f612",
       "bytes": 10835
@@ -6211,8 +6216,8 @@
     },
     {
       "path": "internal/app/project_context_close_extreme.go",
-      "sha256": "9784a04553fb999c5ef25aa18a5a37be3bc0ecae9c1237f28d150ad64b7ed934",
-      "bytes": 19251
+      "sha256": "23883744a928b8cdc6457a8bdb35084685fe90e176fcf9d948b1a2d81f199504",
+      "bytes": 19953
     },
     {
       "path": "internal/app/project_context_close_extreme_test.go",
