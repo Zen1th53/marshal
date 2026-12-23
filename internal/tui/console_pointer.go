@@ -19,7 +19,7 @@ func (w *Workspace) consolePointer(ctx context.Context, event KeyEvent, hover bo
 		return false
 	}
 	if w.palette.IsOpen() {
-		if hover && h.kind == hitPaletteRow {
+		if hover && h.kind == hitPaletteRow && (w.mountedConsole() != nil || w.palette.list != nil) {
 			i, err := strconv.Atoi(h.id)
 			if err == nil && i >= 0 && i < len(w.palette.filtered) && i != w.palette.Selected() {
 				w.palette.hovering = true

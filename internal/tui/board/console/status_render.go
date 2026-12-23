@@ -155,6 +155,9 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	}
 	fits := func() bool { return max(0, width)+extra+reserve <= room }
 	for _, id := range vm.TerminalStatusDropOrder(preview.CompactMode) {
+		if id == "engine" || id == "mode" {
+			reserve = 0 // keep the engine and mode before the extra buttons
+		}
 		if fits() {
 			break
 		}

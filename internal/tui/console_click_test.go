@@ -127,8 +127,10 @@ func TestClickConversationRow(t *testing.T) {
 }
 
 func TestClickComposerMenus(t *testing.T) {
-	options := control.Choices{Current: "first", Options: []control.Choice{{ID: "first"}, {ID: "second"}}}
-	w, h, _ := offeredComposer(t, control.SessionFacts{Provider: "claude", Model: options, Mode: options, Level: options})
+	options := func(label string) control.Choices {
+		return control.Choices{Current: "first", Options: []control.Choice{{ID: "first"}, {ID: "second", Name: label}}}
+	}
+	w, h, _ := offeredComposer(t, control.SessionFacts{Provider: "claude", Model: options("New model"), Mode: options("New mode"), Level: options("New level")})
 	chooseWorkModeForTest(t, w)
 	w.refreshBoardSettings(t.Context())
 	w.screen, w.homeBoard = NewScreen(nil), true
@@ -137,12 +139,20 @@ func TestClickComposerMenus(t *testing.T) {
 	w.focusNativeChat(true)
 	for i, key := range []KeyType{KeyAltP, KeyShiftTab, KeyAltM} {
 		w.handleTerminalKey(t.Context(), KeyEvent{Type: key})
-		pressCell(t, w, "second", 35)
+		label := []string{"New model", "New level", "New mode"}[i]
+		pressCell(t, w, label, 35)
+		if !strings.Contains(composerText(w), label) {
+			t.Fatal(label, composerText(w))
+		}
 		if len(h.operations()) != i {
 			t.Fatal("hover chose a value")
 		}
-		pressCell(t, w, "second", 0)
-		chatWaitFor(t, "choice", func() bool { return len(h.operations()) == i+1 })
+		pressCell(t, w, label, 0)
+		chatWaitFor(t, label, func() bool {
+			w.chatLine.mu.Lock()
+			defer w.chatLine.mu.Unlock()
+			return w.chatLine.setting == "" && len(h.operations()) == i+1
+		})
 	}
 	ops := h.operations()
 	if ops[0] != (control.ChooseModel{Model: "second"}) || ops[1] != (control.ChooseLevel{Level: "second"}) || ops[2] != (control.ChooseMode{Mode: "second"}) {
