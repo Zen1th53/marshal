@@ -833,10 +833,11 @@ func runSideLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	for _, s := range st.Items[max(0, len(st.Items)-4):] {
 		out = append(out, v.columnLine(clock(s.At), s.Kind, "", s.Text, false))
 	}
-	if len(b.Requests) > 0 {
-		out = append(out, v.dimLine("requests"))
-	}
-	for _, r := range b.Requests[max(0, len(b.Requests)-4):] {
+	for i, r := range b.Requests[max(0, len(b.Requests)-4):] {
+		if i == 0 {
+			// Cut off below the edge, a heading alone would say nothing.
+			out = append(out, v.dimLine(count(len(b.Requests), "request", "requests")+" to the Marshal"))
+		}
 		ans := r.Answer
 		if r.Latency > 0 {
 			ans += " in " + compactDur(r.Latency)
@@ -1177,9 +1178,6 @@ func inboxPageLines(v boardVisual, b vm.Board, now time.Time) []pageLine {
 	out := []pageLine{v.section("FROM YOU")}
 	if b.NowLine.FromYou == "" {
 		out = append(out, v.dimLine("nothing"))
-	} else if slices.Contains(b.Inbox.Lines, b.NowLine.FromYou) {
-		// The queue below already holds this sentence: it is said once.
-		out = append(out, v.dimLine("queued below"))
 	} else {
 		out = append(out, wrapLine(b.NowLine.FromYou))
 	}

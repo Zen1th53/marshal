@@ -169,7 +169,9 @@ export function mountConsoleArchitecture(slots, component, controller) {
         const accepted = acceptedCapability(frame);
         // The component itself names an accepted revision it cannot open.
         say(accepted && controller.openAccepted ? notices.acceptedMap :
-          frame.architecture?.accepted ? "" : accepted ? notices.unavailable : notices.none);
+          frame.architecture?.accepted ? "" : accepted ? notices.unavailable :
+            // The review on this page says already what waits.
+            frame.review && !frame.review.readOnly ? "" : notices.none);
         return;
       }
       if (!r.ok || typeof r.d?.notice !== "string") {

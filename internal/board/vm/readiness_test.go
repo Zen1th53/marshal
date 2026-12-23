@@ -36,7 +36,7 @@ func TestFirstUseDispatchFacts(t *testing.T) {
 	}
 	want := FirstUse{Engines: []EngineReadiness{
 		{"claude", EngineReady}, {"codex", EngineMissing},
-		{"agy", EngineUnknown}, {"opencode", EngineUnknown},
+		{"agy", EngineUnknown}, {"opencode", EngineSignedOut},
 	}}
 	if got := ProjectFirstUse(limits, nil); !reflect.DeepEqual(got, want) {
 		t.Fatalf("without platform verification: %+v", got)

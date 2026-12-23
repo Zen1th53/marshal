@@ -1219,6 +1219,7 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 	// waits out keySettle, or a question a key asked, sees that another
 	// key came (board_typing.go).
 	w.countKey(event)
+	w.followLeftTyping()
 	if took, exit := w.handleQuitAskKey(ctx, event); took {
 		if exit {
 			w.clearTerminal()
@@ -1660,6 +1661,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			if w.completionShouldSubmit() {
 				w.closeCompletion()
 				cmd, submitted := w.composer.HandleKey(KeyEvent{Type: KeyEnter})
+				if submitted && w.runProviderLine(ctx, cmd) {
+					w.renderFullView()
+					return false
+				}
 				if submitted {
 					w.runCommand(ctx, cmd)
 					if w.commandExitRequested() {
@@ -1747,6 +1752,10 @@ func (w *Workspace) handleTerminalKey(ctx context.Context, event KeyEvent) (exit
 			} else {
 				w.sayFromLine(ctx, cmd)
 			}
+			w.renderFullView()
+			return false
+		}
+		if w.runProviderLine(ctx, cmd) {
 			w.renderFullView()
 			return false
 		}
@@ -2312,6 +2321,9 @@ func (w *Workspace) refreshCompletion() {
 	}
 
 	word, matches := w.completer.Suggest(w.composer.Text(), w.composer.CursorPos())
+	if word == w.composer.Text() {
+		matches = append(matches, slices.Sorted(maps.Keys(w.boardProviderCommands(word)))...)
+	}
 	if len(matches) == 0 || !completionTrigger(w.composer.Text(), word) {
 		w.closeCompletion()
 		return
@@ -2993,7 +3005,7 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 	} else if w.palette.IsOpen() {
 		popup = w.palette.Render(cols, rows)
 	} else if w.completionOpen && len(w.completions) > 0 {
-		popup = renderCompletionPopup(w.completions, w.completionIndex, th, cols, w.completer.descriptionsFor(w.composer.Text(), w.composer.CursorPos()))
+		popup = renderCompletionPopup(w.completions, w.completionIndex, th, cols, w.completionDescriptions())
 	}
 
 	// The Board is the screen, a run or not, unless /view classic chose

@@ -189,12 +189,12 @@ func TestNativeChatDocksLeftOfBoard(t *testing.T) {
 	if v := plain(lines[0]); !strings.HasSuffix(v, "0 reviewing ") || strings.ContainsAny(v, "│|") {
 		t.Fatalf("vitals row: %q", v)
 	}
-	// Each half has a title row saying where the keys go; the chat header
-	// follows it.
-	if title := plain(lines[1]); !strings.Contains(title, "F11 to type MARSHAL CHAT") || !strings.Contains(title, "KEYS HERE BOARD") {
+	// Each half has a title row saying where the keys go; the chat's own
+	// first line does not repeat it.
+	if title := plain(lines[1]); !strings.Contains(title, "F11 to type · MARSHAL CHAT") || !strings.Contains(title, "KEYS HERE · BOARD") {
 		t.Fatalf("dock title row: %q", title)
 	}
-	if !strings.HasPrefix(plain(lines[2]), "MARSHAL  claude") {
+	if head, _, _ := strings.Cut(plain(lines[2]), "│"); strings.Contains(head, "MARSHAL") || strings.Contains(head, "structured") {
 		t.Fatalf("chat header: %q", plain(lines[2]))
 	}
 	joined := ""
