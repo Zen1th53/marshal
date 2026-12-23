@@ -110,3 +110,51 @@ func TestNothingIsLeftOfACutConversation(t *testing.T) {
 		t.Errorf("the next provider got %q", got)
 	}
 }
+
+// The conversation that the owner is in nearly fills the journal, and the provider
+// changes. Its text is not removed before it was handed over.
+func TestMakingRoomKeepsTheConversationThatIsHandedOver(t *testing.T) {
+	hostJournalBytes = 4 << 20
+	t.Cleanup(func() { hostJournalBytes = 0 })
+	c := newCarriedChat(t)
+	c.change("session-a")
+	first := c.ID()
+	c.talk("one", "question one", "answer one")
+	for {
+		used, limit, err := c.journal.Room(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		if float64(used) > hostRoomStart*float64(limit) {
+			break
+		}
+		if _, err := c.journal.Append(t.Context(), first, hostlog.Entry{Kind: "filler", Payload: make(hostlog.Payload, 50_000)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	c.change("")
+	if _, cut, err := c.sessions.kept(t.Context(), first); err != nil || cut {
+		t.Errorf("the first conversation was cut: %v, %v", cut, err)
+	}
+	if got := c.talk("two", "question two", "answer two"); !strings.Contains(got, "answer one") {
+		t.Errorf("the second provider got %q", got)
+	}
+}
+
+func TestNewestTurnsThatFit(t *testing.T) {
+	turn := func(id string, bytes int) []transcriptPayload {
+		return []transcriptPayload{{Turn: id, State: TranscriptRunning, Text: id}, {Turn: id, Event: "text", Text: strings.Repeat("w", bytes)}, {Turn: id, Event: "result"}}
+	}
+	records := slices.Concat(turn("one", 10_000), turn("two", 10_000), turn("three", 100))
+	for room, want := range map[int64]string{0: "", 5_000: "three", 20_000: "two", 1 << 20: "one"} {
+		got := newestThatFit(records, room)
+		if want == "" && len(got) > 0 || want != "" && (len(got) == 0 || got[0].Turn != want || got[0].State == "") {
+			t.Errorf("into %d bytes go %d records", room, len(got))
+		}
+	}
+	// The first turn goes on after the second has begun.
+	overlap := slices.Concat(turn("one", 10_000)[:2], turn("two", 100), turn("one", 10_000)[2:])
+	if got := newestThatFit(overlap, 5_000); len(got) != 0 {
+		t.Errorf("half a turn: %+v", got)
+	}
+}

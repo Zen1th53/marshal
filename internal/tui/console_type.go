@@ -128,11 +128,20 @@ func (a *consoleAttention) pause() time.Duration {
 	return confirmPause
 }
 
-// typedNumber is a number typed into the empty message box while a card offered
-// it as an answer.
+// typedNumber is a number typed into the empty message box, and the card that
+// was on screen then.
 type typedNumber struct {
 	card console.AttentionID
 	key  string
+	// early marks a number typed before a card had offered it long enough to be
+	// read. It answers no card: it may be meant for the Marshal.
+	early bool
+}
+
+// cardTooNew reports a key from the terminal that went down before the dock's
+// card was on screen for handCardSettles, as Workspace.cardTooNew does on the Board.
+func (a *consoleAttention) cardTooNew(event KeyEvent) bool {
+	return !event.At.IsZero() && (a.dock.Target() != a.drawn || a.w.keyDownAt(event).Sub(a.drawnAt) < handCardSettles)
 }
 
 // consoleBoxText is what the message box holds, whichever editor has it.
@@ -146,7 +155,8 @@ func (w *Workspace) consoleBoxText() string {
 
 // consoleBoxKey answers a numbered card from the message box: the number alone,
 // then Enter. It binds the number to the card that was on screen when it was
-// typed; any longer text stays a message.
+// typed, and only when that card had been there for a moment; any longer text
+// stays a message.
 func (w *Workspace) consoleBoxKey(event KeyEvent) bool {
 	if event.Type == KeyEnter && event.Burst && !w.typing.boxAt.IsZero() && event.At.Sub(w.typing.boxAt) < typingGap {
 		// It came in one piece with the letters that opened the box. The
@@ -163,8 +173,8 @@ func (w *Workspace) consoleBoxKey(event KeyEvent) bool {
 	switch event.Type {
 	case KeyRune:
 		a.number = nil
-		if key := string(event.Rune); w.consoleBoxText() == "" && a.dock.Numbered(key) {
-			a.number = &typedNumber{a.dock.Target(), key}
+		if key := string(event.Rune); event.Rune >= '1' && event.Rune <= '9' && w.consoleBoxText() == "" {
+			a.number = &typedNumber{a.dock.Target(), key, !a.dock.Numbered(key) || a.cardTooNew(event)}
 		}
 		return false
 	case KeyEnter:
@@ -175,6 +185,16 @@ func (w *Workspace) consoleBoxKey(event KeyEvent) bool {
 	if n == nil || strings.TrimSpace(w.consoleBoxText()) != n.key {
 		return false
 	}
+	if n.early {
+		a.number = nil
+		if !a.dock.Numbered(n.key) {
+			return false // a message
+		}
+		// Not sent either: the Marshal would read it as the answer to its question.
+		w.clearConsoleBox()
+		w.setOutput("This question came just as you typed. Nothing was sent; read it, then type the number again.", false)
+		return true
+	}
 	if event.Burst {
 		w.setOutput("That Enter came too soon. Press Enter once more.", false)
 		return true
@@ -182,16 +202,23 @@ func (w *Workspace) consoleBoxKey(event KeyEvent) bool {
 	a.number = nil
 	a.sync(false, event)
 	if !a.dock.Choose(n.card, n.key) {
-		w.setOutput("The question on screen has changed. Nothing was sent; read it, then type the number again.", true)
+		// No error: that would cover the question, and the number typed again would
+		// go to the Marshal. The box is empty for it.
+		w.clearConsoleBox()
+		w.setOutput("The question on screen has changed. Nothing was sent; read it, then type the number again.", false)
 		return true
 	}
+	w.clearConsoleBox()
+	return true
+}
+
+func (w *Workspace) clearConsoleBox() {
 	if w.nativeChatShown() && w.nativeChatFocused() {
 		w.chat.mu.Lock()
 		w.chat.view.SetDraft("", 0)
 		w.chat.mu.Unlock()
-	} else {
-		w.composer.SetText("")
-		w.say.open.Store(false)
+		return
 	}
-	return true
+	w.composer.SetText("")
+	w.say.open.Store(false)
 }
