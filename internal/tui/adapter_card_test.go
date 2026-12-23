@@ -64,8 +64,8 @@ var (
 // adapterDock is the Console's card dock of a window with the desk's cards.
 func adapterDock(t *testing.T) (screen func() string, press func(string)) {
 	t.Helper()
-	w, _ := boardWorkspace(t)
-	t.Cleanup(w.Close)
+	w := emptyBoardWorkspace(t)
+	t.Cleanup(func() { v2Cards.Delete(w); w.Close() })
 	a := &consoleAttention{w: w}
 	draw := func() string {
 		a.sync(true, KeyEvent{})
