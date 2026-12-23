@@ -23560,9 +23560,14 @@
       "bytes": 6347
     },
     {
+      "path": "internal/tui/web_page_host_test.go",
+      "sha256": "3134a65b12d01c7d08ef7da8329f0997027d189260d44a05b94e52577f4c7e30",
+      "bytes": 3894
+    },
+    {
       "path": "internal/tui/web_page_test.go",
-      "sha256": "dd516d39b1fb31a629c0525c63976cda79702c3ab830cf02cd5919ca2532dff5",
-      "bytes": 15145
+      "sha256": "27a4ede19b74d61184c9acc34d0f53935fa844f775d316508f52d582410a5ac5",
+      "bytes": 11373
     },
     {
       "path": "internal/tui/web_provider.go",
