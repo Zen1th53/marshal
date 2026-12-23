@@ -137,12 +137,14 @@ const browserAcceptNudge = marshalNotePrefix + "The owner accepted the architect
 
 // wakeMarshalAfterAccept sends the nudge through the same path the ask card
 // uses for its answer, only when a Marshal chat is open; otherwise the inbox
-// note waits for the Marshal's next turn.
-func (w *Workspace) wakeMarshalAfterAccept() {
+// note waits for the Marshal's next turn. When nothing is left for the Marshal
+// to do and the run goes on, the inbox note is enough.
+func (w *Workspace) wakeMarshalAfterAccept(settled bool) {
 	if w.sayPane() == "" && !w.nativeChatShown() {
 		return
 	}
-	if !w.ownerNoticeToMarshal(w.workers.context(), browserAcceptNudge) && w.manualChatFree(w.workers.context()) {
+	goesOn := func() bool { return settled && w.runGoesOn() }
+	if !w.ownerNoticeUnless(w.workers.context(), browserAcceptNudge, goesOn) && w.manualChatFree(w.workers.context()) {
 		w.RecordActivity(manualNotTypedNote("Your Accept of the architecture"))
 	}
 }
@@ -295,4 +297,19 @@ func (w *Workspace) acceptWithoutDiagram(g ownerGate) error {
 		w.finishArchitectureAcceptance(manual, c.Revision, nil, &binding, "on the Web Board without the diagram")
 	})
 	return nil
+}
+
+// architectureSubmitted reports whether an architecture is accepted or waits
+// for the owner.
+func (w *Workspace) architectureSubmitted() bool {
+	if w.store == nil || w.runtime == nil {
+		return false
+	}
+	ctx, cancel := context.WithTimeout(w.workers.context(), 2*time.Second)
+	defer cancel()
+	if pending, err := w.readPendingContract(ctx); err != nil || pending != nil {
+		return err == nil
+	}
+	_, err := w.store.ReadAcceptedProjectContract(ctx, w.runtime.ProjectContractBinding())
+	return err == nil
 }

@@ -26,6 +26,17 @@ func (w *Workspace) followTypingSoon() {
 	w.startBackground(w.workers.context(), func(ctx context.Context) { w.postUI(ctx, w.followTyping) })
 }
 
+// followLeftTyping follows at once when a key comes before the loop was told
+// that the chat closed, so that an Enter finds the text it belongs to.
+func (w *Workspace) followLeftTyping() {
+	w.chat.mu.Lock()
+	left := w.chat.left != nil
+	w.chat.mu.Unlock()
+	if left {
+		w.followTyping()
+	}
+}
+
 // followTyping moves the owner's typing to where the Marshal is now. It runs on
 // the terminal loop.
 func (w *Workspace) followTyping() {

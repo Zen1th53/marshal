@@ -2855,7 +2855,8 @@
       kv(facts, "Manual " + a.stage, detail);
     });
     var n = rework(t);
-    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.state === "building" || t.state === "review" ? "first attempt" : "");
+    kv(facts, "Attempt", n ? "attempt " + (n + 1) + ": the reviewer sent it back " + plural(n, "time") : t.starts > 1 ? "a worker was started " + plural(t.starts, "time") :
+      t.state === "building" || t.state === "review" ? "first attempt" : "");
     kv(facts, "Files", t.files);
     // What the worker side says now, as its own block under the review.
     var wnote = clear($("dr-worker-body")), said = [];
@@ -4403,6 +4404,17 @@
     if (!defaulted) return model;
     return model ? model + " (default)" : "Codex default (model unknown)";
   }
+  // withLinks writes text into node; a web address in it can be opened.
+  function withLinks(node, text) {
+    String(text || "").split(/(https:\/\/[^\s<>"]+)/).forEach(function (part, i) {
+      if (!part) return;
+      if (i % 2 === 0) { node.appendChild(document.createTextNode(part)); return; }
+      var a = el("a", "", part);
+      a.href = part; a.target = "_blank"; a.rel = "noopener noreferrer";
+      node.appendChild(a);
+    });
+    return node;
+  }
   function teamCard(o) {
     var li = el("li", "tcard"), head = el("div", "tc-head");
     head.appendChild(el("b", "", (o.glyph ? o.glyph + " " : "") + o.name));
@@ -4431,7 +4443,7 @@
       ci.appendChild(newBar("Marshal context used", o.contextPct, o.contextPct >= 85 ? "bad" : o.contextPct >= 65 ? "warn" : ""));
       cl.appendChild(ci); li.appendChild(cl);
     }
-    (o.problems || []).forEach(function (p) { li.appendChild(el("p", "reason", p)); });
+    (o.problems || []).forEach(function (p) { li.appendChild(withLinks(el("p", "reason"), p)); });
     var det = el("details", "tc-details");
     det.appendChild(el("summary", "", "Details"));
     if (o.facts) det.appendChild(o.facts);
@@ -6718,6 +6730,10 @@
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;
     live("down", label || "disconnected");
+    // Nothing is being sent any more, and whether it arrived is not known yet.
+    if ($("feedback")?.textContent === "Sending the action…") {
+      feedback("wait", "The connection was lost while the action was sent. Marshal's answer is asked for as soon as it is back.");
+    }
   }
 
   function onFrame(data, fromRefresh) {

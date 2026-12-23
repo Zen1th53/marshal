@@ -270,7 +270,7 @@ func TestPlainTextTitleRow(t *testing.T) {
 			t.Fatalf("not plain text: %q", row)
 		}
 		left, right := row[:split.chatW], row[split.chatW+1:]
-		chatMark, boardMark := " F11 to type", " > KEYS HERE"
+		chatMark, boardMark := " F11 to type .", " > KEYS HERE ."
 		if focused {
 			chatMark, boardMark = boardMark, chatMark
 		}

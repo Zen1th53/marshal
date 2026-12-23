@@ -22,6 +22,8 @@ func TestSettingChoiceText(t *testing.T) {
 			"Marshal has no choice of its own · why: The limit is not known."},
 		"passed over": {SettingChoice{State: SettingChoiceMade, Value: "codex", PassedOver: []SettingPassedOver{{"claude", "signed-out"}, {"", "no-room"}}},
 			"Marshal would choose codex · not chosen: claude (not signed in), a value (at its limit)"},
+		"many passed over": {SettingChoice{State: SettingChoiceMade, Value: "e", PassedOver: []SettingPassedOver{{"a", "no-room"}, {"b", "no-room"}, {"c", "no-room"}, {"d", "no-room"}, {"f", "no-room"}}},
+			"Marshal would choose e · not chosen: a (at its limit), b (at its limit), c (at its limit) and 2 more"},
 		"changed since": {SettingChoice{State: SettingChoiceOutdated, Value: "4", Why: "left out"},
 			"Marshal's own choice: unknown, it has not looked at this value yet"},
 		"newer log": {SettingChoice{State: SettingChoiceNewer},

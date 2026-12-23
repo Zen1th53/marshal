@@ -421,8 +421,11 @@ continues its saved conversation when the provider kept one.
 
 ### The governed edition
 
-The governed edition (`-tags governed`) keeps the read-only Marshal chat and
-has no chat functions: the Marshal tells you which command to type, each order
+The governed edition (`-tags governed`) keeps the Marshal chat confined and
+has no chat functions (a Claude Marshal asks you before each tool it uses, and
+changes a project file when you allow it): the Marshal tells you which command to type
+(`Build make-greeting.`, typed on the Board with `s`, starts that build
+as the command does), each order
 stays in the goal's open run, and review and a passing final check stay
 required before delivery.
 

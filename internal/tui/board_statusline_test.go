@@ -37,7 +37,7 @@ func TestOneFrameOnARealTerminal(t *testing.T) {
 		t.Helper()
 		term.WaitFor("keyboard on "+side, func(s string) bool {
 			rows := strings.Split(s, "\n")
-			return len(rows) > 1 && strings.Contains(rows[1], "KEYS HERE "+side)
+			return len(rows) > 1 && strings.Contains(rows[1], "KEYS HERE · "+side)
 		})
 	}
 	focus("BOARD")

@@ -86,6 +86,10 @@ func limitLowDecision(l limitLow, now time.Time) v2Decision {
 	} else {
 		c.Summary = "Its reset time is not known."
 	}
+	if l.left > 0 {
+		c.Summary += " You can go on with it until nothing is left."
+		wait = "stay with " + name
+	}
 	var actions []ownerAction
 	if l.next == "" {
 		c.Summary += " No other engine is ready to go on."
@@ -305,8 +309,12 @@ func (w *Workspace) decideStateCard(key, choice, value string) (string, error) {
 		if s.state.low == nil {
 			return "", errStateCardGone
 		}
-		s.state.waiting = append(s.state.waiting, *s.state.low)
+		low := *s.state.low
+		s.state.waiting = append(s.state.waiting, low)
 		s.state.low = nil
+		if low.left > 0 {
+			return marshalDisplayName(low.provider) + " stays your Marshal. You can go on.", nil
+		}
 		return "The engine stays. You chose to wait for its limit.", nil
 	case finishedSeen:
 		s.mu.Lock()

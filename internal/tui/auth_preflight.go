@@ -507,7 +507,8 @@ func providerAuthFailureEvidence(provider, raw string) (detected, providerSpecif
 		if !looksQuotedLiteral(line, "sign in with chatgpt") &&
 			!looksQuotedLiteral(line, "failed to refresh token") &&
 			!looksQuotedLiteral(line, "refresh token was revoked") &&
-			!looksQuotedLiteral(line, "refresh_token_reused") {
+			!looksQuotedLiteral(line, "refresh_token_reused") &&
+			!looksQuotedLiteral(line, "authentication required. please visit") {
 			unquotedLines = append(unquotedLines, lower)
 		}
 	}
@@ -536,6 +537,11 @@ func providerAuthFailureEvidence(provider, raw string) (detected, providerSpecif
 		}
 	case "claude":
 		if strings.Contains(joined, "not logged in") && (strings.Contains(joined, "/login") || strings.Contains(joined, "claude login") || strings.Contains(joined, "claude auth login")) {
+			return true, true
+		}
+	case "agy":
+		// It prints a link to open and waits a minute for the answer.
+		if strings.Contains(joined, "authentication required. please visit the url to log in") {
 			return true, true
 		}
 	case "opencode":

@@ -760,7 +760,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Home → From you
-        anchor: 'v.homeLines("From you", line, cols, "accent", 1)'
+        anchor: 'v.homeLines("From you", line, cols, "accent", most)'
         kind: control
 
   - id: F19
@@ -1832,7 +1832,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Home → From you
-        anchor: 'v.homeLines("From you", line, cols, "accent", 1)'
+        anchor: 'v.homeLines("From you", line, cols, "accent", most)'
         kind: control
 
   - id: TUI-CMD-claims-evidence
@@ -2437,7 +2437,7 @@ features:
         kind: control
     tui:
       - routeOrCommand: Home → From you
-        anchor: 'v.homeLines("From you", line, cols, "accent", 1)'
+        anchor: 'v.homeLines("From you", line, cols, "accent", most)'
         kind: control
 
   - id: TUI-CARD-unreachable-inspector

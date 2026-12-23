@@ -136,12 +136,18 @@ type Observation struct {
 	Ask *PermissionAsk
 	// Questions, with Ask, says that the provider wants answers rather than a
 	// permission. Allowing such a request without answers is refused; Decide
-	// can only turn it down.
+	// can only turn it down. Without Ask they are questions that the provider
+	// wrote into its turn, with their text in Event: it waits for an ordinary
+	// message of the owner, which has to be added to the turn while that runs.
 	Questions []Question
 
 	Facts     *Facts // with EventFacts
 	Withdrawn string // with EventAskWithdrawn: the ID of the request
 	Usage     *Usage // with EventResult: what the turn used; nil when unknown
+
+	// OwnerTook is how long the turn had waited for the owner's answers when
+	// this was seen. The host sets it, not a driver.
+	OwnerTook time.Duration
 }
 
 // Question is one question of the provider to the owner. Its texts are written

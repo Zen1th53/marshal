@@ -10,7 +10,7 @@ import (
 // task; every other saved order still does.
 func TestOrderedStepDoesNotWaitForOtherReviews(t *testing.T) {
 	w := &runWriter{}
-	defer w.beginReview("other", func() {})()
+	defer w.beginReview("other", func(error) {})()
 	saved := WithDeferredOwnerApply(t.Context())
 	ctx, cancel := context.WithTimeout(WithOwnerSequenceTask(saved, OwnerSequenceTask{}), 5*time.Second)
 	defer cancel()
