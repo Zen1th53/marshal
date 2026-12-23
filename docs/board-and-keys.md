@@ -110,24 +110,29 @@ Marshal opens in the [Console](console.md). `/view board` shows the Board in thi
 |---|---|
 | `Tab` | Switch between TYPE (typing to the Marshal) and KEYS (single keys act). A draft is kept. |
 | `Esc` in TYPE | Go to KEYS. While an answer runs, the first `Esc` stops it. In the conversation the first `Esc` only leaves the chat; use `Tab` to go to KEYS at once. |
-| `i` or `s` in KEYS | Go back to TYPE. |
+| `i` in KEYS | Go back to TYPE. So does `s`, except in Auto while a run is working or paused. |
 | `Enter` in TYPE | Send the message to the Marshal. |
-| `?` in KEYS, or in the empty line in TYPE | List the keys. |
+| `?` in KEYS, or in the empty line in TYPE | List the keys of the Console. `/help all` is the full reference. |
 | `/` or `@` in TYPE | List Marshal's commands, or find a project file. `↑` and `↓` choose, `Tab` takes the choice into the line, `Esc` closes the list. |
 | `↑` / `↓` in the empty line in TYPE | Bring back what you wrote earlier. |
 | `Alt+P`, `Shift+Tab`, `Alt+M` in the conversation | Choose the model, the thinking level or the mode, where the provider offers them. |
 | `Esc` while an answer runs | Stop that answer, where the provider allows it; the conversation then says "Stopped by you". This works wherever the line says TYPE. A second `Esc` leaves the input. |
-| `Ctrl+K` | Open the action palette. In TYPE the line must be empty. |
+| `Ctrl+K` | Open **Functions**, a short list of what you can do now. Type to search every action of [the action palette](#the-action-palette). In TYPE the line must be empty. |
 | `y`, `n` or `1`–`9` in KEYS | Choose the answer shown on the card that waits on you. Press `Enter` a moment later to confirm, or `Esc` to cancel. |
 | `←` / `→` in KEYS | Show the previous or next card. |
-| `d` in KEYS | Open or close the diff on a hand-in card. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |
+| `d` in KEYS | Open or close the changes the card is about. In the diff, `[` and `]` move between files, and `j`, `k`, `↑`, `↓`, `PgUp` and `PgDn` scroll. |
 | `u` in KEYS | Open or close the list of [waiting messages](console.md#waiting-messages-and-earlier-messages). |
-| `a` / `m` in KEYS | Choose Auto or Manual while Marshal asks for the work mode. |
+| `a` / `m` in KEYS | Choose Auto or Manual while Marshal asks for the work mode. Later, `m` switches between the two. |
+| `p` in KEYS | Choose the Marshal's engine. |
+| `s` in KEYS, in Auto | Stop the run, after a question, or continue it. |
+| `j` / `k` in KEYS | Scroll the conversation. |
+| `o` in KEYS | Unfold or fold the output of the tools in the conversation. |
+| `l`, `r`, `t` in KEYS | Open the limits and the computer, the runs, or the tasks. |
 | `a` in KEYS | When the architecture waits for your review: open it on the Web Board. |
 | `Enter`, `w`, `q`, `/`, `Space` in KEYS | The same as on the Board: open the Marshal chat, open the Web Board, leave, type a command, open the action palette. |
 | `c`, `2`–`4`, `1` in KEYS | On the missing-program card: copy the command or link beside the key, check again. |
 | `S` in KEYS | Open or close the [status line editor](#status-line-elements). Each change is saved at once. |
-| `A` in KEYS | Turn [Advanced](console.md#advanced) on or off. With it on, `L` opens Logs, `t` Tasks, `h` Host and `o` the architecture on the Web Board. |
+| `A` in KEYS | Turn [Advanced](console.md#advanced) on or off. With it on, `L` opens Logs, `h` Host and `o` the architecture on the Web Board. |
 | `PgUp`, `PgDn`, `End` in TYPE | Scroll the conversation; with an empty line, `End` returns to the latest message. |
 | `Ctrl+X` twice | **Stop**, in TYPE and KEYS. `Shift+X` twice works in KEYS. |
 

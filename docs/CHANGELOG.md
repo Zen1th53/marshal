@@ -84,6 +84,12 @@ The next version is 1.1.0: a new Console, one chat for every Marshal, and nothin
 - In a conversation, in the terminal and on the Web, you can search, copy, and open the details of a turn.
 - The Web Console says what finished while you were away, and its More menu lets you choose which browser notices you get.
 - While no Marshal is chosen, the terminal Console asks which installed engine it should be.
+- In the terminal Console, **Ctrl+K** opens a short list of functions and `?` a short list of keys. Typing in **Ctrl+K** still finds every command.
+- A card that waits for you stands right after the last message and shows its answers while you type.
+- In the terminal, `d` opens the changes of an order in a frame of their own, beside the conversation when the window has 100 columns or more.
+- When the Marshal's engine has 10% or less of a limit left, a card offers to go on with another engine. Marshal never changes the engine by itself.
+- When a Manual run is delivered, a card says so until you mark it as seen.
+- The terminal uses the same colours as the Web Console where it supports 24-bit colour.
 
 ### Fixed
 
