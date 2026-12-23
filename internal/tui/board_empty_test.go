@@ -5,6 +5,7 @@ package tui
 import (
 	"context"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -60,11 +61,21 @@ func TestFirstUseBoardIsTheDefaultScreen(t *testing.T) {
 
 // fakeVerifySource is a Providers source that records verifies.
 type fakeVerifySource struct {
+	mu        sync.Mutex
 	providers []store.ProviderStatus
 	verified  chan string
 }
 
+// set changes the overview; a check in the background may be reading it.
+func (f *fakeVerifySource) set(providers ...store.ProviderStatus) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.providers = providers
+}
+
 func (f *fakeVerifySource) ProviderOverview(context.Context) ([]store.ProviderStatus, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	return f.providers, nil
 }
 func (f *fakeVerifySource) VerifyHarness(_ context.Context, provider, _ string) (string, error) {

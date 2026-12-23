@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/redaction"
+	"github.com/Zen1th53/marshal/internal/testutil/racedetector"
 )
 
 func keyMarker(kind, edge string) string {
@@ -63,7 +64,7 @@ func TestPrivateKeyBlockPatternIsLinear(t *testing.T) {
 	for _, in := range inputs {
 		redaction.RedactAll(in)
 	}
-	if d := time.Since(start); d > 10*time.Second {
+	if d := time.Since(start); d > 10*time.Second*racedetector.Slowdown {
 		t.Fatalf("adversarial input took %v", d)
 	}
 }

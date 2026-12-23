@@ -226,14 +226,9 @@ func TestCodexRuleLeftoverIsSwept(t *testing.T) {
 	if files := codexRuleFiles(root); !slices.Equal(files, []string{mine, running}) {
 		t.Fatalf("kept %q", files)
 	}
-	adoptedCodexRule(root, filepath.Base(running)).remove()
+	(&briefingDir{codexRule: running}).remove()
 	(&briefingDir{codexRule: mine}).remove()
 	ruleGone(t, filepath.Join(root, ".codex"))
-	for _, name := range []string{"", "../config.toml", filepath.Base(running)} {
-		if adoptedCodexRule(root, name) != nil {
-			t.Fatalf("adopted %q", name)
-		}
-	}
 }
 
 // Where the rule does not hold the owner reads so in one line, and Marshal

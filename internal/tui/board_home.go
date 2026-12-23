@@ -713,9 +713,11 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 		(v.status == "" || c.focus != nil) {
 		if c.focus != nil {
 			c.keys = c.focus.keys && !w.composing()
-			c.draft = w.composer.Text()
+			text := []rune(w.composer.Text())
+			at := min(len(text), w.composer.CursorPos())
+			c.draft, c.after = string(text[:at]), string(text[at:])
 			if c.keys {
-				c.draft = c.focus.text
+				c.draft, c.after = c.focus.text, ""
 			}
 		}
 		// A legacy card that is no longer drawn cannot take an answer.

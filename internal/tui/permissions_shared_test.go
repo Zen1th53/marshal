@@ -29,7 +29,14 @@ func twoSurfaces(t *testing.T) (chatSide, other *Workspace, host *app.ExecutionH
 	other.AttachRuntime(runtime, projectid.ID(runtime.ProjectIdentity()))
 	t.Cleanup(func() { other.Close() })
 	chatSide.executionHost, other.executionHost = host, host
-	t.Cleanup(func() { chatSide.executionHost, other.executionHost = nil, nil })
+	t.Cleanup(func() {
+		// Work of either workspace may still look at the host.
+		for _, w := range []*Workspace{chatSide, other} {
+			w.workers.stop()
+			w.workers.wg.Wait()
+		}
+		chatSide.executionHost, other.executionHost = nil, nil
+	})
 	tr = openQuietChat(chatSide, "claude")
 	t.Cleanup(func() {
 		chatSide.chat.mu.Lock()

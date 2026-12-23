@@ -494,8 +494,7 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 // when that command must decide: its own admission says whether the task can
 // take the step now, whatever the run's other tasks do. Retry has only this
 // admission. A task under review goes there because the command can wait for
-// the review. So does a task whose button is not offered: the buttons go while
-// another task builds, but the command does not wait for that build.
+// the review. So does a task whose button is not offered: the command says why.
 func (w *Workspace) namedTaskSentenceCommand(ctx context.Context, s manualSentence) string {
 	stage := strings.TrimPrefix(s.op, "manual/")
 	if s.task == "" || w.runtime == nil || w.store == nil {

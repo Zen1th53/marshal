@@ -18,14 +18,14 @@ import (
 // so that Marshal does not change it. Its value is the row to pin.
 const settingPinKey = "setting-pin"
 
-// webOwnerSettingCapabilities are the two actions that are the owner's alone
-// and are not project settings. Both are bound to the project's settings
+// webOwnerSettingCapabilities are the actions that are the owner's alone
+// and are not project settings. They are bound to the project's settings
 // revision, like every other change from the page.
 func webOwnerSettingCapabilities(revision int64) []webboard.SettingCapability {
 	action := func(key string, values []string) webboard.SettingCapability {
 		return webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: key}, Revision: revision, Values: values}
 	}
-	out := []webboard.SettingCapability{action(settingPinKey, pinnableRows())}
+	out := []webboard.SettingCapability{action(settingPinKey, pinnableRows()), action(settingscatalog.ClaudeChatServicesKey, []string{"on", "off"})}
 	// The environment of the launch outranks the saved choice.
 	if os.Getenv("MARSHAL_NO_USAGE_PROBES") == "" {
 		out = append(out, action(settingscatalog.ReadClaudeLimitsKey, []string{"on", "off"}))

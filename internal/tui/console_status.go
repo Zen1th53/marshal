@@ -31,7 +31,9 @@ type consoleStatus struct {
 	listHits  []boardHit // rows of the open Functions list
 	editor    console.StatusEditor
 	keys      bool
-	draft     string
+	draft     string // before the caret
+	after     string // behind it
+	drawn     bool   // in the frame that is being made
 
 	firstTargets []console.FirstUseTarget
 
@@ -310,10 +312,12 @@ func (c *consoleStatus) handleKey(event KeyEvent) bool {
 func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *console.View) []string {
 	secrets := w.consoleThreadSecrets()
 	other := redactChatText(w.consoleThreadDraft(), secrets)
-	home.Draft = redactChatText(home.Draft, secrets)
+	home.Draft, home.After = draftAtCaret(home.Draft+home.After, len(home.Draft), secrets)
 	if w.nativeChatFocused() {
 		c.keys, home.Keys = false, false
-		home.Draft, other = other, home.Draft
+		other = home.Draft + home.After
+		text, at := w.consoleThreadCaret()
+		home.Draft, home.After = draftAtCaret(text, at, secrets)
 	}
 	var lines []string
 	add := func(text, tone string) {
@@ -334,11 +338,22 @@ func (c *consoleStatus) threadFeedback(w *Workspace, v boardVisual, home *consol
 		add(redactChatText(StripANSI(v.status), secrets), v.statusTone)
 	}
 	lines = append(lines, c.quitRows(v, *home)...)
-	if other != "" && other != home.Draft {
+	if other != "" && other != home.Draft+home.After {
 		add("Draft: "+other, "dim")
 	}
 	// Leave room for the transcript, rule, prompt and status.
 	return lines[:min(len(lines), max(0, home.Rows-4))]
+}
+
+// draftAtCaret is a draft as it is shown, before and behind the caret. A secret
+// the caret stands in is never shown as two parts that would pass as text.
+func draftAtCaret(text string, at int, secrets []string) (before, after string) {
+	whole := redactChatText(text, secrets)
+	before, after = redactChatText(text[:at], secrets), redactChatText(text[at:], secrets)
+	if before+after != whole {
+		return whole, ""
+	}
+	return before, after
 }
 
 // cardSays reports the line about a built order while its card asks for the merge.
@@ -403,8 +418,9 @@ func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) 
 
 func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []string {
 	c.refresh()
+	c.drawn = true
 	w := c.attention.w
-	home := console.View{Cols: cols, Rows: rows, Keys: c.keys, Draft: c.draft,
+	home := console.View{Cols: cols, Rows: rows, Keys: c.keys, Draft: c.draft, After: c.after,
 		ASCII: !v.unicode()}
 	if v.theme != nil {
 		home.Light = v.theme.Mode == ThemeLight

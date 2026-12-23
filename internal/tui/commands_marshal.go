@@ -231,6 +231,15 @@ func (w *Workspace) marshalSession() *marshalSession {
 	return w.marshal
 }
 
+// draftNeedsContract reports a Manual draft whose plan names a project contract.
+func (w *Workspace) draftNeedsContract(ctx context.Context, run marshal.Run) bool {
+	if w.store == nil || run.State != marshal.Drafting || run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		return false
+	}
+	p, err := w.store.GetPlan(ctx, run.PlanID, run.PlanVersion)
+	return err == nil && p.RequiredProjectContract != nil
+}
+
 // setMarshalPanel publishes a snapshot and repaints. It is safe to call from
 // the goroutine that runs the plan.
 func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
@@ -241,6 +250,11 @@ func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 		if cut := w.readCutOffs(context.Background(), p); len(cut) > 0 || len(p.cutOffs) > 0 {
 			shown := *p
 			shown.cutOffs = cut
+			p = &shown
+		}
+		if needs := w.draftNeedsContract(context.Background(), p.run); needs != p.needsContract {
+			shown := *p
+			shown.needsContract = needs
 			p = &shown
 		}
 	}
@@ -1229,22 +1243,26 @@ func (w *Workspace) stopChatForRestart(mode string) func(context.Context) error 
 
 // chooseMarshalProvider returns the Marshal app.PickReadyMarshal names for this
 // project. An automatic pick is then written as the project's default provider
-// so every later launch and every other surface agrees on it.
+// so every later launch and every other surface agrees on it, and the owner is
+// told. When the choice is the owner's, the words say how to make it.
 func (w *Workspace) chooseMarshalProvider(ctx context.Context) (string, string) {
 	root := w.providerRoot()
-	pick := app.PickReadyMarshal(ctx, root, w.canPlanNow(ctx))
+	cands := w.plannersOnce(ctx)
+	pick := app.PickReadyMarshal(ctx, root, func(provider string) bool { return slices.Contains(readyPlanners(cands()), provider) })
 	if pick.SetupNeeded() {
 		return "", pick.Blocker
 	}
 	if pick.Saved {
 		return pick.Provider, "Marshal model: the default provider."
 	}
-	note := "Marshal model selected automatically (first ready one in the order " + strings.Join(app.MarshalPickOrder(), ", ") + ")."
+	note := "Marshal model selected automatically."
 	if root != "" {
 		if err := w.savePlannerChoice(root, pick.Provider); err != nil {
 			note += " The choice was not saved: " + err.Error()
+		} else if installed := installedPlanners(func(name string) bool { _, err := v2ProbeParts.lookPath(name); return err == nil }); len(installed) > 1 {
+			w.RecordActivity(plannerSentence(pick.Provider, "", cands()))
 		} else {
-			note = "Marshal model selected automatically."
+			w.RecordActivity(plannerSentence(pick.Provider, "", nil))
 		}
 	}
 	return pick.Provider, note
@@ -2700,6 +2718,12 @@ func marshalOutcomeNote(run marshal.Run, err error) string {
 		return "waiting for you"
 	case marshal.Closed:
 		return "done"
+	case marshal.Drafting:
+		if len(run.Tasks) > 0 {
+			// The plan is written: nothing drafts any more.
+			return "plan drafted: " + count(len(run.Tasks), "task", "tasks")
+		}
+		return string(run.State)
 	default:
 		return string(run.State)
 	}

@@ -105,7 +105,7 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 	if i.Op == "settings/set" && settingscatalog.WorkerChoiceProvider(i.Key) != "" {
 		return w.webWorkerChoice(a, i)
 	}
-	if i.Op == "settings/set" && (i.Key == settingscatalog.ReadClaudeLimitsKey || i.Key == settingPinKey) {
+	if i.Op == "settings/set" && (i.Key == settingscatalog.ReadClaudeLimitsKey || i.Key == settingscatalog.ClaudeChatServicesKey || i.Key == settingPinKey) {
 		return w.webOwnerSetting(a, i)
 	}
 	var changes []store.SettingChange

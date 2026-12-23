@@ -120,7 +120,7 @@ func TestWebSettingRejectsStaleRevisionAndLockedKey(t *testing.T) {
 			for _, row := range cap.Values {
 				keys = append(keys, pinnedKeys(row)...)
 			}
-		} else if cap.Target.ID == settingscatalog.ReadClaudeLimitsKey {
+		} else if cap.Target.ID == settingscatalog.ReadClaudeLimitsKey || cap.Target.ID == settingscatalog.ClaudeChatServicesKey {
 			continue // A user setting with its own writer.
 		}
 		for _, key := range keys {

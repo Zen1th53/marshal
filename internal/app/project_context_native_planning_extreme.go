@@ -5,6 +5,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"sync"
@@ -40,6 +41,12 @@ type NativePlanningRead struct {
 	goalRevision                              int64
 	maxBytes                                  int
 	consumed                                  bool
+	// provisional is a read taken while no architecture was accepted yet;
+	// source is the commit and tree it was read at.
+	provisional bool
+	source      [2]string
+	// bound is the contract of the check that admitted the running effect.
+	bound projectcontext.ContractRef
 }
 
 func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz.Principal, session string, maxBytes int) (NativePlanningInspection, *NativePlanningRead, error) {
@@ -112,7 +119,7 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 		}
 		digest := projectcontext.Digest("marshal.native.planning.goal.v1", snapshot.Goal)
 		packet := projectcontext.Digest("marshal.native.planning.provisional.v1", []string{digest, head, tree})
-		token := &NativePlanningRead{runtime: r, fence: fence, principal: principal, session: session, goalID: goal.ID, goalRevision: goal.Revision, goalDigest: digest, packetDigest: packet, maxBytes: maxBytes}
+		token := &NativePlanningRead{runtime: r, fence: fence, principal: principal, session: session, goalID: goal.ID, goalRevision: goal.Revision, goalDigest: digest, packetDigest: packet, maxBytes: maxBytes, provisional: true, source: [2]string{head, tree}}
 		view := ProjectPlanningInspection{GoalID: goal.ID, GoalRevision: goal.Revision, PacketDigest: packet,
 			Context: "Planning can proceed from this confirmed Goal. Architecture acceptance is required at delivery. Submit the architecture for owner review and publish the task plan now. Confirmed Goal (data): " + string(data)}
 		if len(view.Context) > maxBytes {
@@ -142,7 +149,7 @@ func (r *Runtime) PrepareNativePlanningRead(ctx context.Context, principal authz
 	if err := r.validatePlanningSource(ctx, head, tree); err != nil {
 		return zero, nil, err
 	}
-	token := &NativePlanningRead{runtime: r, fence: fence, principal: principal, session: session, goalID: goal.ID, goalRevision: goal.Revision, goalDigest: digest, packetDigest: snapshot.Packet.Digest, maxBytes: maxBytes}
+	token := &NativePlanningRead{runtime: r, fence: fence, principal: principal, session: session, goalID: goal.ID, goalRevision: goal.Revision, goalDigest: digest, packetDigest: snapshot.Packet.Digest, maxBytes: maxBytes, source: [2]string{head, tree}}
 	return NativePlanningInspection{ProjectPlanningInspection: planningInspection(snapshot), architecture: architecture}, token, nil
 }
 
@@ -191,6 +198,12 @@ func nativePlanningBootstrapForGoal(goal model.GoalContract, settled bool) Nativ
 // current full Goal and source binding before one canonical planning effect.
 // Failure spends no effect; successful validation spends the token even if the
 // effect itself refuses. A new complete read is required for another proposal.
+//
+// A plan may be written while the first architecture still waits for the
+// owner, so an Accept that arrives before the plan is taken does not refuse
+// it: the plan is then bound to the accepted contract. The Goal, the source
+// and the authority must be unchanged. An Accept that lands during the effect
+// lets it run once more.
 func (r *Runtime) WithNativePlanningRead(ctx context.Context, token *NativePlanningRead, goalID string, goalRevision int64, effect func(context.Context) error) error {
 	if token == nil || effect == nil {
 		return projectcontext.ErrReviewPending
@@ -200,19 +213,43 @@ func (r *Runtime) WithNativePlanningRead(ctx context.Context, token *NativePlann
 	if token.runtime != r || token.consumed || token.goalID != goalID || token.goalRevision != goalRevision {
 		return projectcontext.Changed("project_context_native_planning_extreme.go:136")
 	}
-	view, current, err := r.PrepareNativePlanningRead(ctx, token.principal, token.session, token.maxBytes)
-	if err != nil {
+	run := func() (current *NativePlanningRead, err error) {
+		view, current, err := r.PrepareNativePlanningRead(ctx, token.principal, token.session, token.maxBytes)
+		if err != nil {
+			return nil, err
+		}
+		if current == nil || view.Bootstrap || !token.admits(current) {
+			return nil, projectcontext.Changed("project_context_native_planning_extreme.go:143")
+		}
+		fenced, err := r.store.NativePlanningFenceContext(ctx, current.fence)
+		if err != nil {
+			return nil, err
+		}
+		token.consumed = true
+		token.bound = view.Contract
+		return current, effect(fenced)
+	}
+	current, err := run()
+	if err == nil || current == nil || !current.provisional || !errors.Is(err, projectcontext.ErrChanged) {
 		return err
 	}
-	if current == nil || view.Bootstrap || current.goalDigest != token.goalDigest || view.PacketDigest != token.packetDigest || current.fence.AuthorityDigest() != token.fence.AuthorityDigest() {
-		return projectcontext.Changed("project_context_native_planning_extreme.go:143")
-	}
-	fenced, err := r.store.NativePlanningFenceContext(ctx, current.fence)
-	if err != nil {
+	if _, pending := r.store.ReadAcceptedProjectContract(ctx, r.ProjectContractBinding()); pending != nil {
 		return err
 	}
-	token.consumed = true
-	return effect(fenced)
+	_, err = run()
+	return err
+}
+
+// admits reports whether current, read just now, still allows the plan that
+// was written from t.
+func (t *NativePlanningRead) admits(current *NativePlanningRead) bool {
+	if current.goalDigest != t.goalDigest || current.fence.AuthorityDigest() != t.fence.AuthorityDigest() {
+		return false
+	}
+	if t.provisional && !current.provisional {
+		return current.source == t.source
+	}
+	return current.packetDigest == t.packetDigest
 }
 
 // Native import has a canonical Goal ID, so mode rules must use its actual

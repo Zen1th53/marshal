@@ -1,11 +1,9 @@
 package tui
 
 import (
-	"context"
 	"regexp"
 	"strings"
 	"sync"
-	"time"
 )
 
 // composerDialect is how one provider CLI draws its input box. Delivery uses
@@ -143,39 +141,6 @@ func ownPasteFor(pane string) (ownPaste, bool) {
 	return p, ok
 }
 
-// ownLeftover reports whether the pane's composer still holds a paste the
-// Board made and never saw submitted. Only an exact match of the recorded
-// placeholder or text counts: the owner's own paste gets another number.
-func ownLeftover(d composerDialect, pane, frame string) (ownPaste, bool) {
-	p, ok := ownPasteFor(pane)
-	if !ok {
-		return ownPaste{}, false
-	}
-	content, found := chatComposer(frame)
-	if !found || content == "" {
-		return ownPaste{}, false
-	}
-	if p.shown == "" {
-		// Pasted, but not drawn when last looked at: the first thing the
-		// provider draws for it (our text, or its placeholder) is ours, and
-		// is pinned so a later paste of the owner's is not.
-		if ownChatComposer(frame, p.text) || d.collapsedPaste(content) {
-			p.shown = content
-			rememberOwnPaste(pane, p.text, content)
-			return p, true
-		}
-		return ownPaste{}, false
-	}
-	// Exact recorded content only: a line-count match ("[Pasted text #5
-	// +2 lines]") could be the owner's own paste of the same length. Our
-	// own text itself still counts however the provider now wraps or clips
-	// it (a pane resized under a tall input shows other rows of it).
-	if d.stripHints(content) == d.stripHints(p.shown) || ownComposerText(frame, p.text) {
-		return p, true
-	}
-	return ownPaste{}, false
-}
-
 // adoptOrphanPaste takes a collapsed-paste placeholder that no record in this
 // process names as ours: the paste an earlier Board process (before a
 // restart or rebind) made and never saw submitted. Callers use it only while
@@ -195,20 +160,6 @@ func adoptOrphanPaste(d composerDialect, pane, frame string) (ownPaste, bool) {
 	p := ownPaste{shown: content}
 	rememberOwnPaste(pane, "", content)
 	return p, true
-}
-
-// markPanePaste, clearPanePaste, panePasteMark and adoptMarkedPaste belong to
-// messages typed into an earlier version's chat window. Marshal types into no
-// window, so there is nothing to mark, read or take over. The last caller's
-// change removes them.
-func markPanePaste(context.Context, oldChatRunner, string, string) {}
-
-func clearPanePaste(context.Context, oldChatRunner, string) {}
-
-func panePasteMark(context.Context, oldChatRunner, string) (string, bool) { return "", false }
-
-func adoptMarkedPaste(composerDialect, string, string, string) (ownPaste, bool) {
-	return ownPaste{}, false
 }
 
 // composerClear reports whether the frame shows an input box holding nothing
@@ -303,24 +254,6 @@ func chatBusyNearPrompt(frame string) bool {
 	return false
 }
 
-// chatInputs is the last input-box observation per pane: whether it held
-// nothing the owner typed. The Board shows it as "input clear".
-var chatInputs = struct {
-	mu    sync.Mutex
-	panes map[string]chatInputSeen
-}{panes: map[string]chatInputSeen{}}
-
-type chatInputSeen struct {
-	clear bool
-	at    time.Time
-}
-
-func noteChatInput(pane string, clear bool) {
-	chatInputs.mu.Lock()
-	defer chatInputs.mu.Unlock()
-	chatInputs.panes[pane] = chatInputSeen{clear: clear, at: time.Now()}
-}
-
 // typedMarshalCommand reports whether the chat's input holds a /marshal
 // command: the chat's own CLI does not know it.
 func typedMarshalCommand(input string) bool {
@@ -335,24 +268,6 @@ var chatAsked = struct {
 	mu    sync.Mutex
 	panes map[string]bool
 }{panes: map[string]bool{}}
-
-func noteChatAsked(pane string, asked bool) {
-	chatAsked.mu.Lock()
-	defer chatAsked.mu.Unlock()
-	if asked {
-		chatAsked.panes[pane] = true
-	} else {
-		delete(chatAsked.panes, pane)
-	}
-}
-
-// chatAskedNow reports the last look at pane: the Marshal asked the owner
-// something and waits.
-func chatAskedNow(pane string) bool {
-	chatAsked.mu.Lock()
-	defer chatAsked.mu.Unlock()
-	return chatAsked.panes[pane]
-}
 
 // chatAskedIn reports whether a chat frame shows the Marshal's turn ended
 // with a question to the owner: no turn is running near the prompt, and the
@@ -388,102 +303,4 @@ func chatAskedIn(frame string) bool {
 		return strings.HasSuffix(end, "?") || strings.HasPrefix(strings.TrimLeft(low, "⏺●•*- "), "reply ")
 	}
 	return false
-}
-
-// forgetChatInput drops pane's observation: its input box is not on screen
-// (a provider dialog, a screen being redrawn), so the input is unknown again.
-func forgetChatInput(pane string) {
-	chatInputs.mu.Lock()
-	defer chatInputs.mu.Unlock()
-	delete(chatInputs.panes, pane)
-}
-
-// chatInputIn reads the input box off one styled frame of the chat pane:
-// clear when it holds nothing the owner typed (empty, a provider hint, or
-// the provider's dimmed placeholder), whether or not a turn is running.
-// known is false when the frame shows no input box.
-func chatInputIn(d composerDialect, frame string) (clear, known bool) {
-	content, ok := chatComposer(frame)
-	if !ok {
-		return false, false
-	}
-	return d.hint(content) || promptOnlyDim(frame), true
-}
-
-// promptOnlyDim reports whether the last prompt line holds only dimmed
-// text after its marker: the provider's placeholder, not typing.
-func promptOnlyDim(frame string) bool {
-	raw := strings.Split(strings.TrimRight(frame, "\n"), "\n")
-	for i := len(raw) - 1; i >= 0; i-- {
-		body := strings.TrimLeft(StripANSI(raw[i]), " │┃║|")
-		for _, m := range promptMarkers {
-			if after, ok := strings.CutPrefix(body, m); ok && (after == "" || after[0] == ' ' || strings.HasPrefix(after, "\u00a0")) {
-				return onlyDim(promptRest(raw[i]))
-			}
-		}
-	}
-	return false
-}
-
-// chatInputClear reports the last observation of pane's input box.
-func chatInputClear(pane string) (clear, known bool) {
-	chatInputs.mu.Lock()
-	defer chatInputs.mu.Unlock()
-	seen, ok := chatInputs.panes[pane]
-	return seen.clear, ok
-}
-
-// ownerTurns is, per chat pane, what the monitor saw of the owner's own
-// messages: text the owner typed in the input (not a /marshal command and
-// not a Marshal note), then the input clearing as a turn starts. sentAt is
-// when such a message went to the planner; busy is whether a turn runs now.
-var ownerTurns = struct {
-	mu    sync.Mutex
-	panes map[string]*ownerTurnSeen
-}{panes: map[string]*ownerTurnSeen{}}
-
-type ownerTurnSeen struct {
-	typed     bool
-	clearedAt time.Time
-	sentAt    time.Time
-	busy      bool
-}
-
-// ownerSendWindow is how long after the input cleared a turn may start and
-// still count as the owner's message being sent.
-const ownerSendWindow = 5 * time.Second
-
-// noteOwnerTurn records one look at the chat: whether its input is known
-// and clear, what it holds, and whether a turn runs.
-func noteOwnerTurn(pane string, known, clear bool, content string, busy bool, now time.Time) {
-	ownerTurns.mu.Lock()
-	defer ownerTurns.mu.Unlock()
-	t := ownerTurns.panes[pane]
-	if t == nil {
-		t = &ownerTurnSeen{}
-		ownerTurns.panes[pane] = t
-	}
-	t.busy = busy
-	switch {
-	case known && !clear:
-		text := strings.TrimSpace(content)
-		// The Marshal's own notes and pastes, and /marshal commands, are
-		// not the owner's message to the planner.
-		t.typed = text != "" && !typedMarshalCommand(text) && !strings.HasPrefix(text, strings.TrimSpace(marshalNotePrefix)) && !strings.HasPrefix(text, "[Pasted")
-		t.clearedAt = time.Time{}
-	case known && clear && t.typed:
-		t.typed, t.clearedAt = false, now
-	}
-	if busy && !t.clearedAt.IsZero() && now.Sub(t.clearedAt) <= ownerSendWindow {
-		t.sentAt, t.clearedAt = t.clearedAt, time.Time{}
-	}
-}
-
-// ownerTurnRunning reports whether the owner's message, sent after since,
-// is the turn the planner runs now.
-func ownerTurnRunning(pane string, since time.Time) bool {
-	ownerTurns.mu.Lock()
-	defer ownerTurns.mu.Unlock()
-	t := ownerTurns.panes[pane]
-	return t != nil && t.busy && !t.sentAt.IsZero() && t.sentAt.After(since)
 }

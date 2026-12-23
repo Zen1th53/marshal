@@ -219,7 +219,10 @@ func (h *CommandHandler) inHost(ctx context.Context, line string) (answer string
 		return "", nil, false
 	}
 	if err == nil && (name == "marshal" || name == "provider") {
-		w.followPlannerChoice() // the host saved it; the card goes at once
+		// The host saved it: the card goes and the engine shows at once.
+		w.picker.selectionMu.Lock()
+		w.noteSavedPlanner(w.providerRoot())
+		w.picker.selectionMu.Unlock()
 	}
 	if err == nil && name == "harness" {
 		w.engineChecked()
