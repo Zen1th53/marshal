@@ -43,8 +43,10 @@ type ClaudeOptions struct {
 	Mode string
 	// Instructions are added to Claude Code's own.
 	Instructions string
-	// MCPServers are the only servers of the session.
-	MCPServers []MCPServer
+	// MCPServers are servers of this session. Claude Code adds those that the
+	// project and the owner have set up, unless OnlyMCPServers is set.
+	MCPServers     []MCPServer
+	OnlyMCPServers bool
 	// Folders are more folders the agent may work in.
 	Folders []string
 	// Deny are permission rules in Claude Code's own form. They hold also for
@@ -109,11 +111,11 @@ func newClaude(o ClaudeOptions, d chattransport.DriverOptions, record func(line 
 func (o ClaudeOptions) meta() map[string]any {
 	options := map[string]any{
 		"model": o.Model,
-		// Only the servers of the session: none from the project, the owner's
-		// configuration or the account.
-		"strictMcpConfig": true,
 		// Takes the mode that asks nobody out of the list.
 		"allowDangerouslySkipPermissions": false,
+	}
+	if o.OnlyMCPServers {
+		options["strictMcpConfig"] = true
 	}
 	if o.Level != "" {
 		options["effort"] = o.Level
@@ -145,16 +147,29 @@ func (c *claudeSession) Events() <-chan chattransport.Observation { return c.out
 
 func (c *claudeSession) Start(ctx context.Context, s chattransport.Session) error {
 	if err := c.Session.Start(ctx, s); err != nil {
-		return err
+		return claudeKnows(s.SessionID, err)
 	}
 	return c.confirm(ctx)
 }
 
 func (c *claudeSession) Resume(ctx context.Context, ref chattransport.SessionRef) error {
 	if err := c.Session.Resume(ctx, ref); err != nil {
-		return err
+		return claudeKnows(ref.ID, err)
 	}
 	return c.confirm(ctx)
+}
+
+// ErrSessionGone: Claude Code has no record of the session that was to go on.
+var ErrSessionGone = errors.New("Claude Code no longer has this conversation")
+
+// claudeKnows names the refusal of a session that Claude Code does not know.
+func claudeKnows(session string, err error) error {
+	const notFound = -32002
+	var refused *rpcError
+	if session != "" && errors.As(err, &refused) && refused.Code == notFound {
+		return fmt.Errorf("%w: %w", ErrSessionGone, err)
+	}
+	return err
 }
 
 // confirm looks at a session before it gets a message. Without a sign-in the
