@@ -10,11 +10,8 @@ func TestAdapterSettings(t *testing.T) {
 	dir := t.TempDir()
 	t.Setenv("HOME", dir)
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(dir, ".config"))
-	if AdapterWanted("claude") || !AdapterWanted("codex") || !AdapterFollowsRegistry("claude") || !AdapterFollowsRegistry("codex") {
-		t.Fatal("only the adapter of Codex is used, and both follow the registry, until the owner decides otherwise")
-	}
-	if _, set := AdapterChosen("codex"); set {
-		t.Error("nothing was chosen yet")
+	if !AdapterWanted("claude") || !AdapterWanted("codex") || !AdapterFollowsRegistry("claude") || !AdapterFollowsRegistry("codex") {
+		t.Fatal("both adapters are used and follow the registry until the owner decides otherwise")
 	}
 	if AdapterWanted("agy") || AdapterFollowsRegistry("agy") {
 		t.Error("another provider has no adapter")
@@ -32,17 +29,10 @@ func TestAdapterSettings(t *testing.T) {
 		}
 		revision = p.Revision
 	}
-	set(ClaudeAdapterKey, "on")
 	set(CodexAdapterKey, "off")
 	set(ClaudeAdapterUpdatesKey, AdapterUpdatesTested)
 	if AdapterWanted("codex") || !AdapterWanted("claude") || AdapterFollowsRegistry("claude") || !AdapterFollowsRegistry("codex") {
 		t.Error("a saved choice counts for its own provider only")
-	}
-	if on, chosen := AdapterChosen("claude"); !on || !chosen {
-		t.Error("the choice for Claude Code is not known as one")
-	}
-	if on, chosen := AdapterChosen("codex"); on || !chosen {
-		t.Error("the choice for Codex is not known as one")
 	}
 	for _, key := range AdapterKeys() {
 		if _, err := ApplyPreference(path, key, AdapterValues(key)[1], "marshal", revision); err == nil {
@@ -55,7 +45,7 @@ func TestAdapterSettings(t *testing.T) {
 	if err := os.WriteFile(path, []byte("{broken"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if on, chosen := AdapterChosen("claude"); on || !chosen || AdapterWanted("claude") || AdapterFollowsRegistry("codex") {
+	if AdapterWanted("claude") || AdapterFollowsRegistry("codex") {
 		t.Error("a choice that cannot be read must not download anything")
 	}
 }

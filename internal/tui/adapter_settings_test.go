@@ -81,7 +81,7 @@ func TestAdapterSettingsAreChosenFromAList(t *testing.T) {
 	t.Cleanup(func() { commandSeen = before })
 	commandSeen = func(command string) { ran = append(ran, command) }
 	for _, c := range []struct{ key, shows, choice string }{
-		{settingscatalog.ClaudeAdapterKey, "Marshal's own connection", "on"},
+		{settingscatalog.ClaudeAdapterKey, "Marshal's own connection", "off"},
 		{settingscatalog.CodexAdapterKey, "Conversations run over the ACP adapter", "off"},
 		{settingscatalog.CodexAdapterUpdatesKey, "Follow the ACP registry", settingscatalog.AdapterUpdatesTested},
 	} {
@@ -175,13 +175,13 @@ func TestAdapterSettingsOnTheWeb(t *testing.T) {
 		t.Fatalf("%s is not offered", key)
 		return webboard.Result{}
 	}
-	for _, c := range [][2]string{{settingscatalog.ClaudeAdapterKey, "on"}, {settingscatalog.CodexAdapterKey, "off"}, {settingscatalog.CodexAdapterUpdatesKey, settingscatalog.AdapterUpdatesTested},
+	for _, c := range [][2]string{{settingscatalog.ClaudeAdapterKey, "off"}, {settingscatalog.CodexAdapterKey, "on"}, {settingscatalog.CodexAdapterUpdatesKey, settingscatalog.AdapterUpdatesTested},
 		{"codex" + adapterVersionRow, adapterUpdate}, {"codex" + adapterVersionRow, adapterRemove}, {"claude" + adapterVersionRow, adapterDownload}} {
 		if got := act(c[0], c[1]); got.Status != "done" {
 			t.Errorf("%v: %+v", c, got)
 		}
 	}
-	if !settingscatalog.AdapterWanted("claude") || settingscatalog.AdapterWanted("codex") || settingscatalog.AdapterFollowsRegistry("codex") {
+	if settingscatalog.AdapterWanted("claude") || !settingscatalog.AdapterWanted("codex") || settingscatalog.AdapterFollowsRegistry("codex") {
 		t.Error("the choices were not saved")
 	}
 	if got := strings.Join(desk.asked, ", "); got != "fetch codex, remove codex, fetch claude" {

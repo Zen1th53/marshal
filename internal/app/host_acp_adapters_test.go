@@ -413,11 +413,6 @@ func TestRemoveAdapter(t *testing.T) {
 // Settings shows the same choice that the conversations follow.
 func TestAdaptersUntilTheOwnerChooses(t *testing.T) {
 	b := newDeskBench(t)
-	for provider, want := range map[string]bool{"claude": claudeOverACPByDefault, "codex": codexOverACPByDefault} {
-		if got := settingscatalog.AdapterWanted(provider); got != want {
-			t.Errorf("Settings shows %v for %s, and its conversations follow %v", got, provider, want)
-		}
-	}
 	before, had := hostBridges["claude"]
 	t.Cleanup(func() {
 		if delete(hostBridges, "claude"); had {
@@ -427,10 +422,9 @@ func TestAdaptersUntilTheOwnerChooses(t *testing.T) {
 	stop := b.open()
 	defer stop()
 	source := *acpAdapters.Load()
-	if source.Wanted("claude") || !source.Wanted("codex") || Adapters() != b.AdapterDesk {
+	if !source.Wanted("claude") || !source.Wanted("codex") || Adapters() != b.AdapterDesk {
 		t.Error("the switches are not in place")
 	}
-	b.choose(settingscatalog.ClaudeAdapterKey, "on")
 	b.choose(settingscatalog.CodexAdapterKey, "off")
 	if !source.Wanted("claude") || source.Wanted("codex") {
 		t.Error("a saved choice does not count at once")

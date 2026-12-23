@@ -239,7 +239,7 @@ When Codex starts with another sandbox than Marshal asked for, the conversation
 does not open and Marshal says what differs. Command rules and MCP servers in a
 project's `.codex` folder still count, so open only projects you trust with Codex.
 
-Conversations of your own with Claude Code and Codex can run over an
+Conversations of your own with Claude Code and Codex run over an
 [ACP adapter](#acp-adapters).
 
 `/takeover <worker>` stops a worker and goes on with its conversation yourself,
@@ -259,13 +259,12 @@ conversation is not known, as in the governed edition, the worker keeps running;
 The Agent Client Protocol (ACP) is an open protocol between a program like
 Marshal and a coding agent. For Claude Code and for Codex, the Agent Client
 Protocol organisation publishes an adapter that speaks it. A
-[conversation of your own](#conversations-of-your-own) can run over that adapter
-or over Marshal's own connection:
+[conversation of your own](#conversations-of-your-own) runs over that adapter,
+or over Marshal's own connection when you turn the adapter off or it cannot be used:
 
 | | Codex | Claude Code |
 |---|---|---|
 | Adapter | `@agentclientprotocol/codex-acp` | `@agentclientprotocol/claude-agent-acp` |
-| Used | unless you turn it off | only when you turn it on |
 | Needs | Codex 0.166.0 or newer | Claude Code 2.1.327 or newer |
 
 Both need Node.js 22 or newer with npm
@@ -309,7 +308,20 @@ of the conversation you are in: `ACP` with the adapter's version, or `direct`.
 > [!NOTE]
 > With its adapter, Claude Code applies the settings files and hooks of the
 > project folder without its question whether you trust the folder, as
-> `claude -p` does. Turn the adapter on only if you trust the projects you open.
+> `claude -p` does. For a project you do not trust, turn `claude-adapter` off first.
+
+**What a conversation over an adapter does not have:**
+
+- Both: going back to before an earlier message. Copying the whole conversation works.
+- Claude Code: the tool servers of the project and of your own Claude Code configuration, and
+  the speed of an answer. The conversation always starts in the mode that asks first, and
+  with Opus when you have not chosen a model.
+- Codex: the changes of an answer while it still runs, and the note that another model answered.
+  With `/codex approval never`, or with Codex settings that the adapter cannot take, the
+  conversation stays on Marshal's own connection. In the governed edition it uses the adapter
+  only when your own Codex configuration has `approval_policy = "on-request"` and a `sandbox_mode`.
+
+If you need one of these, turn the adapter off in Settings and open a new conversation.
 
 The adapters are not made by Anthropic or OpenAI, and Marshal is not affiliated
 with either company or with the adapters' publisher. What a conversation costs

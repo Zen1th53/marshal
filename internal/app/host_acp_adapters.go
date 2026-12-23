@@ -103,8 +103,9 @@ func openAdapterDesk(ctx context.Context, tell func(string)) (stop func()) {
 }
 
 func (d *AdapterDesk) open() (stop func()) {
+	// Settings always has a value, so what it shows is what decides.
 	chosen := func(provider string) func() (on, set bool) {
-		return func() (on, set bool) { return settingscatalog.AdapterChosen(provider) }
+		return func() (on, set bool) { return d.Wanted(provider), true }
 	}
 	restore := SetACPAdapters(SwitchCodexOverACP(SwitchClaudeOverACP(d, chosen("claude")), chosen("codex")))
 	openDesk.Store(d)
