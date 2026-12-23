@@ -77,6 +77,9 @@ type guardAlert struct {
 	// answered is the owner's answer to the Marshal's question about these
 	// files when it chose an undo that has not happened yet; "" otherwise.
 	answered string
+	// allowed are the listed files that the owner allowed in this session, set
+	// on the copy of guardPaint. Undo leaves them.
+	allowed map[string]bool
 	// byMarshal: nothing but the protocol stopped the Marshal chat writing
 	// these files, so it made them; undo is the recommendation.
 	byMarshal bool
@@ -518,15 +521,20 @@ func (w *Workspace) guardTick(ctx context.Context, watching bool) {
 		slices.Sort(a.paths)
 	}
 	var paths []string
-	byMarshal := false
+	byMarshal, onlyAllowed := false, false
 	if g.alert != nil {
+		onlyAllowed = len(g.allowedOf(g.alert.paths, snap.top)) == len(g.alert.paths)
 		paths = slices.Clone(g.alert.paths)
 		byMarshal = g.alert.byMarshal
 	}
 	prefix := snap.prefix
 	g.mu.Unlock()
 	if raised || grew {
-		w.addNote(guardNoteText(paths, prefix, byMarshal), true)
+		text := guardNoteText(paths, prefix, byMarshal)
+		if onlyAllowed {
+			text = guardAllowedNote(paths, prefix)
+		}
+		w.addNote(text, true)
 	}
 	if headMoved {
 		attr := attributeHistoricalCommit(ctx, movedTop, movedHead, nil, nil)
@@ -539,7 +547,11 @@ func (w *Workspace) guardTick(ctx context.Context, watching bool) {
 		w.addNote("Repository HEAD moved outside a run ("+shortCommit(movedHead)+", actor: "+attr.Actor+").", true)
 	}
 	if raised {
-		w.tellMarshalGuard(ctx, paths, prefix, byMarshal)
+		if onlyAllowed {
+			w.tellMarshalGuardText(ctx, guardAllowedMarshalText(paths, prefix))
+		} else {
+			w.tellMarshalGuard(ctx, paths, prefix, byMarshal)
+		}
 	}
 	w.requestRepaint()
 }
@@ -610,6 +622,7 @@ func (w *Workspace) guardPaint() (*guardAlert, string, bool, guardUndo) {
 	}
 	a := *g.alert
 	a.paths = slices.Clone(a.paths)
+	a.allowed = g.allowedOf(a.paths, g.last.top)
 	var u guardUndo
 	if g.armed {
 		u = planGuardUndo(a.paths, g.untouchable(&a, g.last), g.last.files, g.last.prefix)
@@ -669,7 +682,7 @@ func (w *Workspace) guardArm() {
 	u := planGuardUndo(g.alert.paths, g.untouchable(g.alert, g.last), g.last.files, g.last.prefix)
 	if u.empty() {
 		g.mu.Unlock()
-		w.memoryAnswer("Nothing here can be undone safely: the files were already changed before, or are not new or tracked changes. [K] keeps them; change them by hand if needed.", false)
+		w.memoryAnswer("Nothing here can be undone safely: the files were already changed before, you allowed them, or they are not new or tracked changes. [K] keeps them; change them by hand if needed.", false)
 		return
 	}
 	g.armed = true
