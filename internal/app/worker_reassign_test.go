@@ -20,7 +20,7 @@ func TestReassignDraftWorkersMovesUnverifiedProviderInOrder(t *testing.T) {
 	}}
 	verified := map[string]bool{"claude": true, "agy": true}
 	var moves []string
-	err := reassignDraftWorkers(&draft, func(p string) bool { return verified[p] }, func(task, from, to string) error {
+	err := reassignDraftWorkers(&draft, nil, func(p string) bool { return verified[p] }, func(task, from, to string) error {
 		moves = append(moves, task+":"+from+">"+to)
 		return nil
 	})
@@ -37,11 +37,11 @@ func TestReassignDraftWorkersMovesUnverifiedProviderInOrder(t *testing.T) {
 
 func TestReassignDraftWorkersKeepsWorkerWithoutAlternativeAndRecordsFirst(t *testing.T) {
 	draft := MarshalDraft{Tasks: []marshal.Task{{PlanTaskID: "t", Worker: "opencode", Mode: "governed"}}}
-	if err := reassignDraftWorkers(&draft, func(string) bool { return false }, func(string, string, string) error { return nil }); err != nil || draft.Tasks[0].Worker != "opencode" {
+	if err := reassignDraftWorkers(&draft, nil, func(string) bool { return false }, func(string, string, string) error { return nil }); err != nil || draft.Tasks[0].Worker != "opencode" {
 		t.Fatalf("no alternative: %v %+v", err, draft.Tasks)
 	}
 	failed := errors.New("evidence unavailable")
-	err := reassignDraftWorkers(&draft, func(p string) bool { return p == "codex" }, func(string, string, string) error { return failed })
+	err := reassignDraftWorkers(&draft, nil, func(p string) bool { return p == "codex" }, func(string, string, string) error { return failed })
 	if !errors.Is(err, failed) || draft.Tasks[0].Worker != "opencode" {
 		t.Fatalf("unrecorded move applied: %v %+v", err, draft.Tasks)
 	}
