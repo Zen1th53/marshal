@@ -5,7 +5,8 @@
 You still use them, through their own CLIs. Marshal adds what a single agent
 session lacks: an architecture you accept, a separate worktree per task,
 independent review, a final check before the result reaches your branch, and
-one Board to watch it all. Auto runs the checks required by the approved plan.
+one Board to watch it all. Auto is locked in 1.1.0 and comes back soon. When it
+is open, Auto runs the checks required by the approved plan.
 In default Auto, Marshal asks once if the plan reduces guarantees. Delivery
 requires your architecture acceptance and a passing final check. In default
 Manual, request reviews and final checks when you need them.

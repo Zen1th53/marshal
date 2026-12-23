@@ -11,6 +11,7 @@ These things work differently:
 - **Workers have no window of their own.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
 - **`q` only leaves the terminal.** The question names the work that keeps running, and nothing stops.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
+- **Auto is locked in this version and comes back soon.** Every place that offered it shows it with a lock and **Soon**, and choosing it changes nothing. Manual does the same work: you order each step.
 - **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
 - **`sudo`, `doas`, `sudoedit`, `su`, `pkexec` and `run0`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
 
@@ -24,6 +25,8 @@ These things work differently:
 Without a terminal to ask in, nothing is changed.
 
 **If only its chat may still be open**, Marshal does not continue that conversation, because two programs in one conversation would damage it. Start a new conversation, or choose **Not now**, close the old chat and run `marshal` again. If you started a new one, `/sessions earlier` goes back to the old conversation once its window is closed. Marshal never types into an old window and never closes one.
+
+**A project that was in Auto opens in Manual**, and Marshal says so once. Its conversation, tasks, results and branches are kept. An Auto run that had not finished is stopped: nothing of it is delivered or merged, and the notice and Activity name the branch and folder with its work. A plan you had not approved yet is set aside. Order what is left in Manual, for example by telling the Marshal which branch holds the work. If a worker of the run is still at work when you open the project, the run is stopped at a later start and nothing continues it until then. A stopped run stays stopped if you go back to 1.0.8, and the project stays in Manual there until you choose Auto again.
 
 **Your conversation with the Marshal goes on.** When you open the project, Marshal continues the conversation you had in the earlier version, where the provider can continue it, and says so. The provider still has all of it; Marshal does not show the older text. If the conversation is not continued, Marshal says that it opened a new one and who still has the earlier one: type `/sessions earlier` to go on with that. Settings, runs and task results are shown as before.
 

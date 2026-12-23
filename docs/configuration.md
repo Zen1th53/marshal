@@ -49,9 +49,9 @@ Project file preferences are `notifications` (`on|off`), `session-import` (`on|o
 
 In the default edition the Marshal can also change `acceptance-mode`, `control` and `rework-limit` when you ask it to, without a separate confirmation step. It cannot change the safety limits: `verification-timeout-seconds`, `fresh-session-retry-limit` and `infra-retry-limit`. The request is refused with "Only the owner can change safety limits.", and you change them yourself. In the governed edition the Marshal's proposal opens a popup and nothing changes until you press `A`. The audit and activity trail record every change.
 
-Choose **Auto** or **Manual** on the Board before your first goal. In the terminal, use `/marshal settings work-mode auto` or `/marshal settings work-mode manual`. The Web Board offers both choices on Home and shows the current mode in its header. To change modes between goals, use the same terminal command or the Web Board's Settings page. Existing projects use Auto by default, with no schema migration.
+**Auto is locked in 1.1.0 and comes back soon.** Choose **Manual** on the Board before your first goal, in the terminal or on the Web Board's Home; the Web Board shows the current mode in its header. Both show Auto with a lock and **Soon**, and `/marshal settings work-mode auto` is refused with the same sentence. A project that was in Auto [opens in Manual](upgrading.md#upgrading-to-110).
 
-Auto drives the pipeline and runs the checks required by the approved plan. Manual waits for your command at each stage and forces nothing. In the default edition the Manual chat is as free as the provider's own CLI: it does plain orders itself and starts a worker when you ask for one. See [Manual planning and delivery](how-it-works.md#manual-planning) for commands and edition policies.
+When it is open, Auto drives the pipeline and runs the checks required by the approved plan. Manual waits for your command at each stage and forces nothing. In the default edition the Manual chat is as free as the provider's own CLI: it does plain orders itself and starts a worker when you ask for one. See [Manual planning and delivery](how-it-works.md#manual-planning) for commands and edition policies.
 
 Work mode stays locked while an active goal, current draft, unfinished approved run, or standalone worker can still make progress. A failed planning attempt releases its reservation. A draft whose plan has been replaced no longer holds the setting lock.
 
@@ -59,7 +59,7 @@ If an admitted standalone worker fails during MCP setup in the governed edition,
 
 Use `/marshal draft discard stored` to abandon the current stored draft. Marshal keeps the draft and plan history and prevents approval of the discarded plan. A separate active goal still holds the lock until it ends. Use `/marshal draft discard` to remove draft files that have yet to be imported.
 
-A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `[a/A] Auto · [m/M] Manual`: press `a` or `A` for Auto, `m` or `M` for Manual. The keys also work while the startup planner picker is open. The Web Board's Home shows Auto and Manual buttons. `/marshal settings work-mode <auto|manual>` sets it too. Existing projects keep Auto and are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`); `y` on Home, then `Enter` a moment later, runs the next one. A chat that is running when you change the mode restarts with the new mode's briefing.
+A new project (no saved settings and no goal or run history) asks for the work mode before the first goal. Until you choose, the header says "choose mode". In the terminal, Home shows `[m/M] Manual · ⊘ Auto · Soon`: press `m` or `M` for Manual. The key also works while the startup planner picker is open. The Web Board's Home shows a Manual button beside the locked Auto. Existing projects are not asked. In Manual mode each stage waits for its command (`/marshal plan`, `/marshal tasks`, `/marshal build <task>`, `/marshal review <task>`, `/marshal merge <task>`, `/marshal check`, `/marshal close`); `y` on Home, then `Enter` a moment later, runs the next one. A chat that is running when you change the mode restarts with the new mode's briefing.
 
 ### Who Decides a Setting
 
@@ -91,7 +91,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
-| `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
+| `work-mode` | manual | `manual` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. Value auto is locked: Auto is locked in this version and comes back soon. Manual does the same work: you order each step. |
 | `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal` | next run | Approved and running settings keep their snapshot. |
@@ -140,7 +140,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
-| `work-mode` | auto, manual | `auto` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. |
+| `work-mode` | manual | `manual` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. Value auto is locked: Auto is locked in this version and comes back soon. Manual does the same work: you order each step. |
 | `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal-then-user` | next run | Approved and running settings keep their snapshot. |

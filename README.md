@@ -73,7 +73,7 @@ flowchart LR
 | --- | --- |
 | **Any mix of providers** | The planner, builders, reviewer, and final checker can each be a different CLI. Marshal prefers a reviewer from a different provider than the builder. |
 | **Parallel work without collisions** | Every task has its own Git worktree and branch, a file scope, acceptance criteria, and a check. |
-| **Auto or Manual** | Default Auto asks for the requirements and architecture, then shows one Deliver card after the final check. Manual follows your orders in chat. |
+| **Auto or Manual** | Auto is locked in 1.1.0 and comes back soon; a project works in Manual. Default Auto asks for the requirements and architecture, then shows one Deliver card after the final check. Manual follows your orders in chat. |
 | **Your machine, your branch** | Marshal runs the CLIs you already installed and only pushes when you ask. |
 | **Tried on large code** | Goals were delivered on Kubernetes (32,119 tracked files). |
 
@@ -96,7 +96,7 @@ The installer verifies the release checksum. If it prints a PATH command, run it
 1. Run `marshal` in your repository. The setup preview shows which configuration files Marshal
    would commit and how many uncommitted paths workers will miss. Confirm to set up the project.
 2. When several engines are ready, Marshal asks which one is your Marshal; when only one is, it takes
-   that one and says so. A new project asks for a work mode: press `Tab`, then `a` for Auto or `m` for Manual.
+   that one and says so. A new project asks for a work mode: press `Tab`, then `m` for Manual. Auto is shown with a lock and **Soon**.
 3. Marshal opens in the Console. Type what you want done and press `Enter`. For single keys such as
    `w` (open the Web Board), press `Tab` first. `/view board` shows the Board.
 
@@ -223,6 +223,8 @@ manages the worktrees and keeps the task plan, reviews, and verification tied to
 Marshal only pushes when you ask.
 
 ### Auto
+
+**Auto is locked in 1.1.0 and comes back soon.** This is how it works when it is open; until then, use [Manual](#manual).
 
 1. **Agree on the scope.** Give the planning agent, called the *Marshal*, your goal. In the
    default edition, confirm your requirements. Marshal approves the imported task plan and
