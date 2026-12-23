@@ -418,8 +418,8 @@ type Approval struct {
 type Lanes struct {
 	Items  []Lane
 	Limits string // "limit claude 4 · agy 4 · total 12"
-	// Max is the most workers that can run at once, all providers together;
-	// 0 unknown.
+	// Max is the most workers that can run at once on the open tasks: all
+	// providers together, or the limits of those that build them; 0 unknown.
 	Max int
 }
 
@@ -802,6 +802,11 @@ type Event struct {
 	Tone   Tone
 	Count  int // >1 shows ×N
 	Last   time.Time
+	// ID names the event of the run that the row, or the first of its folded
+	// rows, shows; Task and Branch are the task it is about and that task's
+	// branch. All are "" for a note of the Board, and Branch is "" while it is
+	// not known.
+	ID, Task, Branch string
 }
 
 // Step is one Marshal step taken from its tool calls.

@@ -44,7 +44,7 @@ func decodeSessionCommand(body []byte) (control.SessionCommand, error) {
 	}
 	// The operation is known only now, after the body was read up to maxSessionBody.
 	if len(body) > maxRequestBody && wire.Operation != (control.PutAttachment{}).Name() {
-		return control.SessionCommand{}, fmt.Errorf("%w: the request is too large: it has at most %d MiB", model.ErrInvalid, maxRequestBody>>20)
+		return control.SessionCommand{}, tooLarge(maxRequestBody)
 	}
 	op, err := control.DecodeSessionOperation(wire.Operation, wire.Payload)
 	if err != nil {

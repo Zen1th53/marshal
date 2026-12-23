@@ -382,6 +382,11 @@ type hostedDriver struct {
 	// earlier is what the provider has to be told before anything else, and
 	// toldIn the message that took it along; see withEarlier.
 	earlier, toldIn string
+	// said are the owner's words with a No that the provider could not take, and
+	// saidIn the message that took the first saidN of them along.
+	said   []string
+	saidIn string
+	saidN  int
 }
 
 func newHostedDriver(inner chattransport.SessionDriver, generation uint64, o hostedOptions) *hostedDriver {
@@ -514,7 +519,16 @@ func (d *hostedDriver) Decide(ctx context.Context, ask chattransport.PermissionA
 		d.refused, d.why = "", "" // now it was the owner
 		d.mu.Unlock()
 	}
-	return d.SessionDriver.Decide(ctx, ask, answer)
+	if answer.Allow || !d.Capabilities().NoWithoutWords {
+		return d.SessionDriver.Decide(ctx, ask, answer)
+	}
+	// Kept first: the No can end the turn, and the next message goes out at once.
+	forget := d.keepSaid(ask, answer.Words)
+	err := d.SessionDriver.Decide(ctx, ask, answer)
+	if err != nil {
+		forget()
+	}
+	return err
 }
 
 func (d *hostedDriver) Answer(ctx context.Context, ask chattransport.PermissionAsk, answers []chattransport.Answer) error {

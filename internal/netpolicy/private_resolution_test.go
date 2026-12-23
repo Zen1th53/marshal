@@ -6,6 +6,8 @@ import (
 	"net"
 	"path/filepath"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 // A granted host name that resolves to a private or loopback address (a LAN
@@ -16,7 +18,7 @@ func TestPrivateResolutionFollowsTheEdition(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln, err := net.Listen("unix", filepath.Join(t.TempDir(), "p.sock"))
+	ln, err := net.Listen("unix", filepath.Join(tmuxshim.SocketDir(t), "p.sock"))
 	if err != nil {
 		t.Fatal(err)
 	}

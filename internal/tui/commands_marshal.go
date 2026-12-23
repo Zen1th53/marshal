@@ -1490,6 +1490,17 @@ func (w *Workspace) reserveMarshalOperationAs(ctx context.Context, meta marshal.
 	return w.marshalSession().reserveWithHolder(ownerCtx, meta)
 }
 
+// hostRunContext carries the workspace's owner authority with a command that
+// starts or continues a run. The socket of a host elsewhere adds it itself; a
+// host in this process, the one behind the Web Board, gets it here. Without
+// it the worker builds, and the review of its hand-in is refused.
+func (w *Workspace) hostRunContext(ctx context.Context) (context.Context, error) {
+	if w.executionHost == nil {
+		return ctx, nil
+	}
+	return w.marshalOperationOwnerContext(ctx)
+}
+
 func (m *marshalSession) finish(cancel context.CancelFunc) {
 	m.finishWithNativeTurn(cancel, false)
 }
@@ -1916,8 +1927,12 @@ func (w *Workspace) marshalUsePlan(ctx context.Context) (string, error) {
 				return "", err
 			}
 		}
+		ownerCtx, err := w.hostRunContext(ctx)
+		if err != nil {
+			return "", err
+		}
 		id := uuid.NewString()
-		if _, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: expected, Operation: op}); err != nil {
+		if _, err := w.executionClient.Submit(ownerCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: expected, Operation: op}); err != nil {
 			return "", err
 		}
 		m.mu.Lock()
@@ -2920,8 +2935,13 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 				return "", err
 			}
 		}
+		// The run goes on under this authority up to its review and delivery.
+		ownerCtx, err := w.hostRunContext(ctx)
+		if err != nil {
+			return "", err
+		}
 		id := uuid.NewString()
-		_, err := w.executionClient.Submit(ctx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: revision, Operation: control.MarshalResume{}})
+		_, err = w.executionClient.Submit(ownerCtx, control.Command{RequestID: id, IdempotencyKey: id, TargetID: runID, ExpectedRevision: revision, Operation: control.MarshalResume{}})
 		if err != nil {
 			return "", err
 		}
