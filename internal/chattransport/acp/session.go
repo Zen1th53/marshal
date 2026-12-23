@@ -18,7 +18,6 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/askform"
-	"github.com/Zen1th53/marshal/internal/usage"
 )
 
 const (
@@ -48,6 +47,9 @@ var (
 type Options struct {
 	// Name is the provider's name for messages and permission requests.
 	Name string
+	// Provider is Marshal's own ID of the provider. The limits and the plan of
+	// the account are read under it.
+	Provider string
 	// Command are the arguments that start the protocol. They come before
 	// the arguments of the chattransport.Session.
 	Command []string
@@ -66,8 +68,15 @@ type Options struct {
 	// It is for an agent whose session/load accepts an ID it does not know.
 	ResumeOnly bool
 	// Meta is the _meta of a new session, such as instructions in a form that
-	// only this provider knows. A continued session does not get it again.
+	// only this provider knows. A continued session gets it only with Repeat.
 	Meta map[string]any
+	// SystemPrompt is added to the agent's own instructions in a new session,
+	// in the field that the protocol has for it. An agent that does not take it
+	// is refused. A continued session gets it only with Repeat.
+	SystemPrompt string
+	// Repeat sends Meta and SystemPrompt also when a session is continued or
+	// copied. It is for an agent that does not keep them with the session.
+	Repeat bool
 	// Choices are set in every new process before its session is handed over.
 	// The launch fails unless the agent confirms each of them. A later
 	// Configure of the same option replaces the choice here; after another
@@ -108,17 +117,65 @@ type Options struct {
 	Steer *Steering
 	// Helpers, when set, reads what the provider says about its sub-agents.
 	Helpers *Helpers
+	// ToolName, when set, reads the real name of a tool from the _meta of a tool
+	// call. "" means that it is not there.
+	ToolName func(meta json.RawMessage) string
+	// Limits, when set, reads the limits of the account from an agent that
+	// offers them.
+	Limits *Limits
+	// ReadsAccount takes the account, its plan and the sign-in from the agent's
+	// own notifications.
+	ReadsAccount bool
 }
 
 // Steering is a provider's own request that adds a message to a running turn.
 // It has the parameters of session/prompt.
 type Steering struct {
 	Method string
+	// Meta is the _meta of every such request.
+	Meta map[string]any
 	// Offered reads the _meta of the greeting.
 	Offered func(meta json.RawMessage) bool
 	// Taken reads the reply. An error that matches chattransport.ErrRefused
-	// promises that nothing was added.
+	// promises that nothing was added. After any other one the delivery is
+	// uncertain.
 	Taken func(reply json.RawMessage) error
+}
+
+// ErrStartedTurn means that no turn ran any more and the agent began one of its
+// own with the message. The agent has the message, so it is not a refusal.
+var ErrStartedTurn = errors.New("the agent began a new turn with the message")
+
+// SessionSteering is the request with which several agents add to a running
+// turn. When none runs, it asks the agent to give the message back instead of
+// starting a turn that Marshal does not know. name is the provider's.
+func SessionSteering(name string) *Steering {
+	return &Steering{
+		Method: "_session/steering",
+		Meta:   map[string]any{"steering": map[string]any{"idleBehavior": "promptRequired"}},
+		Offered: func(meta json.RawMessage) bool {
+			var in struct {
+				Steering struct {
+					Supported bool `json:"supported"`
+				} `json:"steering"`
+			}
+			return json.Unmarshal(meta, &in) == nil && in.Steering.Supported
+		},
+		Taken: func(reply json.RawMessage) error {
+			var in struct {
+				Outcome string `json:"outcome"`
+			}
+			switch _ = json.Unmarshal(reply, &in); in.Outcome {
+			case "injected":
+				return nil
+			case "promptRequired":
+				return chattransport.Refuse(fmt.Errorf("%w: %s has no running turn", chattransport.ErrNotRunning, name))
+			case "startedNewTurn":
+				return ErrStartedTurn
+			}
+			return fmt.Errorf("%s did not say whether it took the message", name)
+		},
+	}
 }
 
 // MCPServer is a tool server that the agent starts on its own pipes.
@@ -198,6 +255,7 @@ type generation struct {
 	abandoned bool // it must not get one any more
 	over      bool // it takes no more work
 	running   chattransport.TurnID
+	limits    accountLimits
 	sent      bool                 // the running turn is on its way to the agent
 	stopping  chattransport.TurnID // the turn the owner interrupted
 	refused   chattransport.TurnID // the turn that got a no and has said nothing since
@@ -475,7 +533,9 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 				Resume  json.RawMessage `json:"resume"`
 				Fork    json.RawMessage `json:"fork"`
 				Folders json.RawMessage `json:"additionalDirectories"`
+				Prompt  json.RawMessage `json:"systemPrompt"`
 			} `json:"sessionCapabilities"`
+			Quota json.RawMessage `json:"quota"`
 		} `json:"agentCapabilities"`
 	}
 	if err := json.Unmarshal(raw, &hello); err != nil {
@@ -512,6 +572,7 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 	steer := g.s.options.Steer
 	caps := g.s.options.capabilities(resume || load, steer != nil && steer.Offered(more.Meta))
 	caps.Fork = g.s.options.Copies && !absent(hello.Agent.Sessions.Fork)
+	caps.Limits = g.s.options.Limits != nil && !absent(hello.Agent.Quota)
 	caps.Pictures, caps.EmbeddedFiles = more.Agent.Prompt.Image, more.Agent.Prompt.Embedded
 	method := "session/new"
 	params := map[string]any{"cwd": session.Dir, "mcpServers": append([]MCPServer{}, g.s.options.MCPServers...)}
@@ -521,16 +582,18 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 		}
 		params["additionalDirectories"] = folders
 	}
-	if session.SessionID == "" {
-		if len(g.s.options.Meta) > 0 {
-			if takes := g.s.options.TakesMeta; takes != nil {
-				if err := takes(more.Agent.Meta); err != nil {
-					return fmt.Errorf("%w: %s: %w", chattransport.ErrUnqualified, name, err)
-				}
+	if session.SessionID == "" || g.s.options.Repeat {
+		if takes := g.s.options.TakesMeta; takes != nil && len(g.s.options.Meta) > 0 {
+			if err := takes(more.Agent.Meta); err != nil {
+				return fmt.Errorf("%w: %s: %w", chattransport.ErrUnqualified, name, err)
 			}
-			params["_meta"] = g.s.options.Meta
 		}
-	} else {
+		if g.s.options.SystemPrompt != "" && absent(hello.Agent.Sessions.Prompt) {
+			return fmt.Errorf("%w: this version of %s does not take Marshal's instructions", chattransport.ErrUnqualified, name)
+		}
+		g.s.options.instruct(params)
+	}
+	if session.SessionID != "" {
 		params["sessionId"] = session.SessionID
 		switch {
 		case resume:
@@ -568,6 +631,16 @@ func (g *generation) open(ctx context.Context, session chattransport.Session) er
 		}
 	}
 	return nil
+}
+
+// instruct adds Meta and SystemPrompt to a request that opens a session.
+func (o Options) instruct(params map[string]any) {
+	if len(o.Meta) > 0 {
+		params["_meta"] = o.Meta
+	}
+	if o.SystemPrompt != "" {
+		params["systemPrompt"] = map[string]any{"mode": "append", "content": []map[string]string{{"type": "text", "text": o.SystemPrompt}}}
+	}
 }
 
 func (g *generation) failed(method string, err error) error {
@@ -625,6 +698,9 @@ func (g *generation) handOver(session chattransport.Session, caps chattransport.
 	g.event("", chattransport.Event{Kind: chattransport.EventSession, SessionID: g.id, Model: facts.Model.Current})
 	if !reflect.DeepEqual(facts, chattransport.Facts{}) {
 		g.report()
+	}
+	if caps.Limits {
+		g.askLimits()
 	}
 	return nil
 }
@@ -784,7 +860,11 @@ func (s *Session) steer(ctx context.Context, t chattransport.Turn, how chattrans
 		return err
 	}
 	stale := false
-	err = g.client.exchange(ctx, s.options.Steer.Method, map[string]any{"sessionId": g.id, "prompt": prompt}, func() bool {
+	params := map[string]any{"sessionId": g.id, "prompt": prompt}
+	if len(s.options.Steer.Meta) > 0 {
+		params["_meta"] = s.options.Steer.Meta
+	}
+	err = g.client.exchange(ctx, s.options.Steer.Method, params, func() bool {
 		s.mu.Lock()
 		defer s.mu.Unlock()
 		stale = g.over || g.running != how.Steer || g.stopping == how.Steer
@@ -861,6 +941,7 @@ func (s *Session) promptLocked(text string, attachments []chattransport.Attachme
 func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, err error) {
 	g.closeTexts()
 	g.own.forgetTools()
+	g.helpersOver()
 	var reply struct {
 		Reason string `json:"stopReason"`
 	}
@@ -875,6 +956,10 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	case errors.As(err, &refused) && refused.Code == codeSignIn:
 		e.Text = ErrSignIn.Error() + g.s.options.signInHint() + ": " + refused.Error()
 		signIn = chattransport.SignedOut
+	case errors.As(err, &refused) && refused.Code == codeQuota && g.s.options.Limits != nil:
+		// The host has to see that this is a limit, whatever words the agent has.
+		e.Text = "usage limit reached: " + refused.Error()
+		g.limitRefused(refused.Data)
 	case err != nil:
 		e.Text = err.Error()
 	case reply.Reason == "end_turn":
@@ -903,7 +988,15 @@ func (g *generation) turnEnded(turn chattransport.TurnID, raw json.RawMessage, e
 	if line != "" && silent {
 		g.event(turn, chattransport.Event{Kind: chattransport.EventText, MessageID: g.nextText(), Text: line})
 	}
-	g.note(false, func(k *known) { k.facts.SignIn = signIn })
+	if !e.IsError {
+		g.limitOver()
+	}
+	g.note(false, func(k *known) {
+		if signIn == chattransport.SignInUnknown {
+			signIn = k.signIn // what the agent itself has said, if anything
+		}
+		k.facts.SignIn = signIn
+	})
 	// Nobody waits for these any more. A helper can work on after the turn.
 	g.withdraw(func(p pendingAsk) bool { return p.turn == turn && !p.helper })
 	g.s.mu.Lock()
@@ -989,6 +1082,9 @@ func (s *Session) Fork(ctx context.Context, ref chattransport.SessionRef) (chatt
 	if len(s.options.Folders) > 0 {
 		params["additionalDirectories"] = s.options.Folders
 	}
+	if s.options.Repeat {
+		s.options.instruct(params)
+	}
 	raw, err := g.client.call(ctx, "session/fork", params)
 	if err != nil {
 		return chattransport.SessionRef{}, g.failed("session/fork", err)
@@ -998,10 +1094,6 @@ func (s *Session) Fork(ctx context.Context, ref chattransport.SessionRef) (chatt
 		return chattransport.SessionRef{}, fmt.Errorf("%s: the reply names no new session", s.options.Name)
 	}
 	return chattransport.SessionRef{ID: reply.SessionID}, nil
-}
-
-func (s *Session) Limits(context.Context) (usage.Quota, error) {
-	return usage.Quota{}, s.unsupported("reading limits from the session")
 }
 
 type outcome struct {
@@ -1253,6 +1345,12 @@ func (g *generation) notification(method string, params json.RawMessage) {
 		if json.Unmarshal(params, &in) == nil && (in.SessionID == g.id || g.id == "") {
 			g.update(in.Update)
 		}
+	case "quota/status_update":
+		g.limitsSaid(params)
+	case "auth/status_update":
+		g.accountSaid(params)
+	case "_auth/status_update":
+		g.identitySaid(params)
 	default:
 		if h := g.s.options.Helpers; h != nil && h.Method != "" && method == h.Method {
 			g.childSaid(params)
@@ -1403,6 +1501,7 @@ type toolUpdate struct {
 		} `json:"content"`
 	} `json:"content"`
 	Output json.RawMessage `json:"rawOutput"`
+	Meta   json.RawMessage `json:"_meta"`
 }
 
 // toolCall is what the agent has said about one call.
@@ -1462,6 +1561,11 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 		t = &toolCall{}
 		v.tools[u.ID] = t
 	}
+	if read := g.s.options.ToolName; read != nil && !absent(u.Meta) {
+		if name := read(u.Meta); name != "" {
+			u.Name = name
+		}
+	}
 	for _, f := range []struct {
 		to   *string
 		from string
@@ -1493,6 +1597,7 @@ func (g *generation) tool(v *voice, u toolUpdate, announce bool) *toolCall {
 			text = chattransport.OneLine(text, 160)
 		}
 		g.spoken(v, turn, chattransport.Event{Kind: chattransport.EventToolResult, ToolID: u.ID, Text: text, IsError: u.Status == "failed", EventRecord: record})
+		g.helperEnded(u.ID, u.Status == "failed")
 	}
 	return t
 }

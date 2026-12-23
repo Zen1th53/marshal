@@ -13,9 +13,10 @@ const (
 )
 
 // Helpers is how a provider reports its sub-agents. The protocol has no words
-// for them. A helper is a session of its own, and what it does arrives in one
-// of two forms: as an update of the conversation that is marked in its _meta,
-// or in a notification of the provider's own.
+// for them. What a helper does arrives in one of three forms: as an update of the
+// conversation that is marked in its _meta with the helper's own session, as one
+// that is marked with the tool call that started the helper, or in a
+// notification of the provider's own.
 type Helpers struct {
 	// Capability, when set, is the name in the _meta of Marshal's own
 	// capabilities that asks for the notifications.
@@ -29,12 +30,17 @@ type Helpers struct {
 	// Made returns the session of the helper that a tool call started or went
 	// on with, or "".
 	Made func(tool string, input, output json.RawMessage) string
+	// Parent, when set, reads from the _meta of an update or of the tool call in
+	// a permission request the ID of the tool call that started the helper, or
+	// "" for the conversation itself. Such a helper ends with that call.
+	Parent func(meta json.RawMessage) string
 }
 
 // helper is one sub-agent.
 type helper struct {
 	voice
-	child string // its session
+	child string // its session, or the call that started it
+	bound bool   // it ends with its call; see Helpers.Parent
 	early []chattransport.Observation
 	chattransport.Helper
 }
@@ -42,12 +48,26 @@ type helper struct {
 type childSession struct {
 	ID    string `json:"id"`
 	Title string `json:"title"`
+	call  string // set when the helper is known only by the call that started it
 }
 
 // childIn returns the helper that an update or a tool call is marked with.
 func (g *generation) childIn(raw json.RawMessage) (childSession, bool) {
 	h := g.s.options.Helpers
-	if h == nil || h.Mark == "" {
+	if h == nil || h.Mark == "" && h.Parent == nil {
+		return childSession{}, false
+	}
+	if h.Parent != nil {
+		var in struct {
+			Meta json.RawMessage `json:"_meta"`
+		}
+		if json.Unmarshal(raw, &in) == nil && !absent(in.Meta) {
+			if call := h.Parent(in.Meta); call != "" {
+				return childSession{ID: call, Title: g.titleOf(call), call: call}, true
+			}
+		}
+	}
+	if h.Mark == "" {
 		return childSession{}, false
 	}
 	var in struct {
@@ -81,10 +101,52 @@ func (g *generation) helper(child childSession) *helper {
 		title = "helper"
 	}
 	h := &helper{child: child.ID, Helper: chattransport.Helper{Name: title, Kind: chattransport.HelperAgent}}
+	if child.call != "" {
+		h.bound, h.Call, h.State = true, child.call, chattransport.HelperRunning
+	}
 	h.voice = voice{helper: h, tools: map[string]*toolCall{}}
 	g.helpers = append(g.helpers, h)
 	g.reportHelpers()
 	return h
+}
+
+// titleOf is the agent's title of a tool call that is still remembered.
+func (g *generation) titleOf(call string) string {
+	if t := g.own.tools[call]; t != nil {
+		return t.title
+	}
+	for _, h := range g.helpers {
+		if t := h.tools[call]; t != nil {
+			return t.title
+		}
+	}
+	return ""
+}
+
+// helperEnded follows the end of a tool call that a helper is bound to. What a
+// helper still does after it is shown, but the agent says nothing of its end.
+func (g *generation) helperEnded(call string, failed bool) {
+	i := slices.IndexFunc(g.helpers, func(h *helper) bool { return h.bound && h.Call == call })
+	if i < 0 || g.helpers[i].State != chattransport.HelperRunning {
+		return
+	}
+	h := g.helpers[i]
+	g.closeText(&h.voice)
+	h.State = chattransport.HelperDone
+	if failed {
+		h.State = chattransport.HelperFailed
+	}
+	g.reportHelpers()
+}
+
+// helpersOver ends the helpers whose call has no end when the turn has one: it
+// was interrupted.
+func (g *generation) helpersOver() {
+	for _, h := range g.helpers {
+		if h.bound {
+			g.helperEnded(h.Call, true)
+		}
+	}
 }
 
 func (g *generation) reportHelpers() {
@@ -119,10 +181,10 @@ func (g *generation) childSaid(params json.RawMessage) {
 			Kind string `json:"sessionUpdate"`
 		}
 		if json.Unmarshal(in.Update, &kind) == nil {
-			g.converse(&g.helper(childSession{in.Child, in.Title}).voice, kind.Kind, in.Update)
+			g.converse(&g.helper(childSession{ID: in.Child, Title: in.Title}).voice, kind.Kind, in.Update)
 		}
 	case "status":
-		h := g.helper(childSession{in.Child, in.Title})
+		h := g.helper(childSession{ID: in.Child, Title: in.Title})
 		h.State = childStates[in.Status]
 		if h.State != chattransport.HelperRunning {
 			g.closeText(&h.voice)
