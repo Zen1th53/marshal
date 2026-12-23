@@ -511,8 +511,8 @@
     },
     {
       "path": "docs/CHANGELOG.md",
-      "sha256": "8a3d6fbcf21026462106404f34ea7b0005c5e13cc344693d8540be19539a38b7",
-      "bytes": 248503
+      "sha256": "1eeb62b9e64fdca47956cd77cf469d4544b773845843e2e312129dd6300f93fb",
+      "bytes": 248888
     },
     {
       "path": "docs/SETUP-PROMPT.md",
@@ -661,8 +661,8 @@
     },
     {
       "path": "docs/troubleshooting.md",
-      "sha256": "b4638027916ea3d8cee5cf248df123e3c630027b5f7d042e0b526789911a4059",
-      "bytes": 34211
+      "sha256": "e4826385a196299156739cd3e321627452d145a21ed21d548531df42a0d52955",
+      "bytes": 34363
     },
     {
       "path": "docs/upgrading.md",
