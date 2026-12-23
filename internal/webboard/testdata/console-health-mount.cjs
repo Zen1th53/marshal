@@ -178,7 +178,11 @@ for (const op of Object.keys(names)) for (const refuse of [false, true]) {
     assert.ok(preview.requestId);
     const {preview: ignored, ...body} = preview;
     assert.deepEqual(commit, {...body, confirmation: {nonce: "confirmed"}});
-    assert.match(p.visible(refuse ? "command-recovery" : "feedback"), refuse ? /Provider changed/ : /Done\./);
+    // How to sign in is answered in the engine's row, and only there.
+    if (!refuse && op.endsWith("signin.start")) {
+      assert.match(p.slot.textContent, /Done\./);
+      assert.equal(p.get("feedback").textContent, "");
+    } else assert.match(p.visible(refuse ? "command-recovery" : "feedback"), refuse ? /Provider changed/ : /Done\./);
     assert.equal(p.button("Confirm"), undefined);
   });
 }

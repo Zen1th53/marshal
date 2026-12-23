@@ -229,7 +229,7 @@ const actions = new Map([
   ["team/provider.route-around", "Give its tasks to others"]
 ]);
 
-function engineRow(provider, act) {
+function engineRow(provider, act, answered) {
   const el = node("section", "ch-engine"), head = node("div", "ch-head"), mark = node("i"), name = node("h2", "ch-name", engineName(label(provider)) || "Engine");
   const badge = node("span", "ch-badge"), says = node("span", "ch-says"), word = node("span"), back = node("span", "ch-time");
   const body = node("div", "ch-accounts"), acts = node("div", "ch-acts"), how = node("div", "ch-how"), more = node("div", "ch-more");
@@ -254,7 +254,10 @@ function engineRow(provider, act) {
   async function signIn(cap, button) {
     if (!how.hidden) return answer("");
     const receipt = await act(cap, button);
-    if (receipt?.status === "applied" && typeof receipt.result === "string") answer(receipt.result);
+    if (receipt?.status === "applied" && typeof receipt.result === "string") {
+      answer(receipt.result);
+      answered?.(); // Not said a second time under the page.
+    }
   }
   function answer(text) {
     const command = (/\btype {2}(\S.*?) {2}in a terminal/.exec(text) || [])[1];
@@ -368,7 +371,7 @@ function atLimit(frame) {
   return "Marshal gives the task to the next engine with room, in this order: " + order.split(",").map(engineName).join(", ") + ".";
 }
 
-function limitsPanel(root, act, refreshLimits) {
+function limitsPanel(root, act, refreshLimits, answered) {
   const top = node("div", "ch-top"), title = node("h1", "", "Limits"), read = node("div", "ch-read"), status = node("span", "ch-feedback"), updated = node("span");
   const says = node("p", "cv-says"), engines = node("div", "ch-engines"), absent = node("p", "ch-absent");
   const none = node("div", "cv-none"), rule = node("section", "ch-rule"), ruleText = node("p");
@@ -393,7 +396,7 @@ function limitsPanel(root, act, refreshLimits) {
     const names = [...new Set([frame.marshal?.provider, ...(frame.workers || []).map(w => w.provider), ...(frame.limits || []).map(q => q.provider)].filter(Boolean))];
     const all = names.map(provider => {
       const data = providerData(frame, provider, now);
-      return data.missing ? data : (rows.get(provider) || rows.set(provider, engineRow(provider, act)).get(provider)).update(frame, now);
+      return data.missing ? data : (rows.get(provider) || rows.set(provider, engineRow(provider, act, answered)).get(provider)).update(frame, now);
     });
     const shown = all.filter(d => !d.missing).map(d => d.provider);
     for (const [name] of rows) if (!shown.includes(name)) rows.delete(name);
@@ -535,9 +538,9 @@ function hostPanel(root) {
   };
 }
 
-export function renderHealth(slot, {view, frame, now = Date.now(), act, refreshLimits}) {
+export function renderHealth(slot, {view, frame, now = Date.now(), act, answered, refreshLimits}) {
   const root = node("div", "cv ch-view");
-  const panel = view === "host" ? hostPanel(root) : limitsPanel(root, act, refreshLimits);
+  const panel = view === "host" ? hostPanel(root) : limitsPanel(root, act, refreshLimits, answered);
   let closed = false;
   slot.replaceChildren(root);
   panel.update(frame, now);

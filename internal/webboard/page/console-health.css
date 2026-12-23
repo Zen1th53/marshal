@@ -25,8 +25,8 @@
 .ch-windows:empty { display:none; }
 #console-shell .cv .ch-window h3 { display:flex; align-items:baseline; gap:10px; font:500 13px/1.5 var(--sans); color:var(--muted); }
 .ch-first { font:12px/1.5 var(--mono); color:var(--accent); }
-.ch-left { display:flex; align-items:baseline; gap:7px; color:var(--muted); font-size:14px; }
-.ch-left b { font:600 30px/1.25 var(--sans); letter-spacing:-.03em; font-variant-numeric:tabular-nums; color:var(--text); }
+.ch-left { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 7px; color:var(--muted); font-size:14px; }
+.ch-left b { flex:none; white-space:nowrap; font:600 30px/1.25 var(--sans); letter-spacing:-.03em; font-variant-numeric:tabular-nums; color:var(--text); }
 .ch-meter { height:4px; margin:7px 0 8px; overflow:hidden; border-radius:2px; background:var(--line); }
 .ch-meter i { display:block; height:100%; border-radius:inherit; background:var(--text); transform-origin:left; }
 .ch-reset { font:12px/1.6 var(--mono); color:var(--muted); }
