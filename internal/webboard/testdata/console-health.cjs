@@ -225,16 +225,17 @@ test("an engine that is not signed in, not installed or silent says so plainly",
 test("how to sign in is answered in the engine's own row, with a command to copy, until it is signed in", async () => {
   const cap = {op: "team/provider.signin.start", target: {kind: "team", id: "agy"}};
   const frame = signedIn => ({workers: [{provider: "agy", installed: true, signedIn}, {provider: "codex", installed: true, signedIn: true}], settingsActions: {capabilities: signedIn ? [] : [cap]}});
-  let receipt = {status: "refused", result: "No."}, asked = 0;
-  const {slot, update} = await mount("limits", frame(false), {act: async () => { asked++; return receipt; }});
+  let receipt = {status: "refused", result: "No."}, asked = 0, once = 0;
+  const {slot, update} = await mount("limits", frame(false), {answered: () => { once++; }, act: async () => { asked++; return receipt; }});
   const how = slot.named("ch-how")[0], show = pressed(slot, "Show how to sign in");
   await show.onclick({detail: 1});
-  assert.equal(how.hidden, true, "a refusal is the page's to tell");
+  assert.deepEqual([how.hidden, once], [true, 0], "a refusal is the page's to tell");
   receipt = {status: "applied", result: "To sign in to agy, type  marshal agy login  in a terminal in this project's folder. Marshal checks agy again when it ends."};
   await show.onclick({detail: 1});
   await show.onclick({detail: 2});
   assert.equal(how.hidden, false, "the second click of a double-click does not close it");
   assert.equal(how.all("code")[0].textContent, "marshal agy login");
+  assert.equal(once, 1, "the page does not say it a second time");
   assert.equal(show.attrs["aria-expanded"], "true");
   update(frame(false), now);
   assert.equal(how.hidden, false, "a new frame leaves it");
