@@ -365,7 +365,7 @@ test("a box that cannot send says why in one line", async () => {
   p.frame.console.mode = "auto";
   delete p.frame.act.tokens.say;
   p.show();
-  assert.match(why(), /^No Marshal chat is open here\. Write in “Tell the Marshal”/);
+  assert.match(why(), /^No Marshal chat is open here\. Write your first message in the terminal\.$/);
   delete p.frame.console.mode;
   p.show();
   assert.equal(why(), "Choose Auto or Manual first.");

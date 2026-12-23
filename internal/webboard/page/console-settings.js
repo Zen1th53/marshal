@@ -210,7 +210,7 @@ function before(row) {
 }
 
 // What is drawn and not open yet, with the sentence a press on it gets.
-const soon = {"work-mode": {auto: "Auto is coming soon. Until then you work in Manual."}};
+const soon = {"work-mode": {auto: "Auto is locked in this version and comes back soon. In Manual you order each step of the same work."}};
 
 const groupTitles = {mode: "Control", providers: "Engines and workers", review: "Review and checks", architecture: "Architecture",
   limits: "Rework", advanced: "Timing and recovery", computer: "This computer", build: "Fixed in this build"};

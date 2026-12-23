@@ -2445,6 +2445,7 @@
       attentionLeads[c.attention.kind] || "Something waits on you.";
     var queued = f.conversation?.queue || [];
     if (queued.some(function (m) { return m.state === "uncertain" && !m.fromMarshal; })) return "One message waits for your answer.";
+    if (queued.some(function (m) { return m.state === "refused" && !m.fromMarshal; })) return "A message was refused.";
     if (c.mode === "manual" && (c.status?.thermalGuard || f.system?.thermalGuard) &&
         (c.run === "ready" || c.run === "working")) return "The host is warm.";
     // The run's own state still says MERGING while the next task builds.
@@ -2468,10 +2469,40 @@
   // An empty conversation begins in the middle of the page. With the first
   // message the box travels to its place at the foot.
   var beginnings = ["Read this project and explain it", "Find the weakest part and fix it", "Plan the next feature with me"];
-  function consoleStart(on) {
+  // A new project is asked for its work mode here, before anything is sent.
+  function consoleModes(starts, choice, locked) {
+    var values = choice.values.slice();
+    if (locked && !values.includes("auto")) values.push("auto");
+    values.forEach(function (value) {
+      var b = el("button", ""), closed = value === "auto" && locked;
+      b.type = "button";
+      b.append(el("b", "", cap(value)), " · ", closed ? "Soon" : value === "auto" ? "the Marshal guides the run" : "you start each step");
+      if (closed) {
+        b.setAttribute("aria-disabled", "true");
+        b.onclick = function () { feedback("wait", locked); };
+      } else b.onclick = function () { sendCommandNow(newSettingRequest(choice, value), b); };
+      starts.append(b);
+    });
+  }
+  function consoleStart(on, f) {
     var shell = $("console-shell"), box = $("console-composer"), starts = $("console-starts");
-    if (!starts || !shell.toggleAttribute || on === shell.hasAttribute("data-start")) return;
-    if (on && !starts.children.length) beginnings.forEach(function (words) {
+    if (!starts || !shell.toggleAttribute) return;
+    var choice = on && f.top.chooseWorkMode && settingCapability(f, "work-mode");
+    if (on && changed("console-starts", choice ? [choice.revision, choice.values, f.top.autoLocked] : "begin")) {
+      clear(starts).setAttribute("aria-label", choice ? "Work mode" : "Ways to begin");
+      if (choice) consoleModes(starts, choice, f.top.autoLocked);
+      else consoleBeginnings(starts, box);
+    }
+    if (on === shell.hasAttribute("data-start")) return;
+    var from = box.getBoundingClientRect().top;
+    shell.toggleAttribute("data-start", on);
+    show("console-starts", on);
+    var way = from - box.getBoundingClientRect().top;
+    if (!on && way && !document.hidden && box.animate && window.matchMedia("(prefers-reduced-motion: no-preference)").matches)
+      box.animate([{transform: "translateY(" + way + "px)"}, {transform: "none"}], {duration: 460, easing: "cubic-bezier(.25,1,.5,1)"});
+  }
+  function consoleBeginnings(starts, box) {
+    beginnings.forEach(function (words) {
       var b = el("button", "", words);
       b.type = "button";
       b.onclick = function () {
@@ -2484,12 +2515,6 @@
       };
       starts.append(b);
     });
-    var from = box.getBoundingClientRect().top;
-    shell.toggleAttribute("data-start", on);
-    show("console-starts", on);
-    var way = from - box.getBoundingClientRect().top;
-    if (!on && way && !document.hidden && box.animate && window.matchMedia("(prefers-reduced-motion: no-preference)").matches)
-      box.animate([{transform: "translateY(" + way + "px)"}, {transform: "none"}], {duration: 460, easing: "cubic-bezier(.25,1,.5,1)"});
   }
 
   // An order that Marshal carried out itself can stand below the answer that is
@@ -2528,8 +2553,8 @@
     show("console-lead", !first);
     var starting = !first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       consoleViewNow() === "chat";
-    consoleStart(starting);
-    if (starting) lead = "What should Marshal build?";
+    consoleStart(starting, f);
+    if (starting) lead = f.top.chooseWorkMode ? "How do you want to work?" : "What should Marshal build?";
     if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
     setText("console-project", project);

@@ -59,7 +59,7 @@
   function shown() {
     const f = JSON.parse(JSON.stringify(frame));
     const talk = f.conversation, turns = f.thread?.turns || [];
-    if (f.top && !f.top.autoLocked) f.top.autoLocked = "Auto is coming soon. Until then you work in Manual.";
+    if (f.top && !f.top.autoLocked) f.top.autoLocked = "Auto is locked in this version and comes back soon. In Manual you order each step of the same work.";
     for (const c of f.settingsActions?.capabilities || []) if (c.target?.id === "work-mode" && c.values) c.values = c.values.filter(v => v !== "auto");
     if (f.settings) f.settings.engines ||= engines;
     if (talk) {

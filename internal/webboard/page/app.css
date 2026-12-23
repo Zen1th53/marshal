@@ -1018,6 +1018,7 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell[data-start] .console-column { display:block; padding-top:0; padding-bottom:10px; }
 #console-shell[data-start] #console-composer { margin-bottom:7vh; }
 #console-starts { position:absolute; inset:100% 20px auto; display:flex; flex-wrap:wrap; gap:8px; }
+#console-starts[aria-label="Work mode"] { padding-top:6px; }
 @media (max-width:640px) { #console-shell #console-starts { inset-inline:14px; } }
 #console-shell #console-starts button { padding:7px 11px; border:1px solid var(--line); border-radius:var(--radius-md); background:none; color:var(--muted); font:13px/1.55 var(--sans); text-align:left; }
 #console-shell #console-starts button:hover { color:var(--text); border-color:var(--control-edge); transform:translateY(-1px); }

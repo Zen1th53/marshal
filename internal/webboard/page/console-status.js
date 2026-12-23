@@ -526,6 +526,9 @@ export function renderStatus(root, options) {
     }
   }
 
+  // With Auto locked nothing is left to change, once a mode is chosen.
+  function modeLocked() { return values.autoLocked && values.mode !== "Mode"; }
+
   function populateItem(el, id, val) {
     if (id === "mode") {
       if (val === "Mode") {
@@ -648,7 +651,7 @@ export function renderStatus(root, options) {
     el.onkeydown = dismissInfo;
     el.onclick = () => {
       const action = id === "engine" ? callbacks.engine :
-        id === "mode" ? !values.autoLocked && values.modeChange === "open" && callbacks.mode : callbacks.details?.[id];
+        id === "mode" ? !modeLocked() && values.modeChange === "open" && callbacks.mode : callbacks.details?.[id];
       if (!action) return show();
       hideInfo();
       if (action(el) === false) show();
@@ -722,11 +725,11 @@ export function renderStatus(root, options) {
       if (line.children[i] !== el) line.insertBefore(el, line.children[i]);
       if (id === "engine") menuHint(el);
       if (id === "mode") {
-        if (!values.autoLocked && values.modeChange === "open" && callbacks.mode) el.setAttribute("aria-haspopup", "dialog");
+        if (!modeLocked() && values.modeChange === "open" && callbacks.mode) el.setAttribute("aria-haspopup", "dialog");
         else el.removeAttribute("aria-haspopup");
       }
       const val = values[id];
-      const label = id === "mode" && values.autoLocked ? val + ". " + values.autoLocked : itemLabel(id, val, values.modeChange);
+      const label = id === "mode" && values.autoLocked ? val === "Mode" ? "Choose the work mode" : val + ". " + values.autoLocked : itemLabel(id, val, values.modeChange);
       if (el.getAttribute("aria-label") !== label) {
         el.setAttribute("aria-label", label);
         if (disclosed === el) info.textContent = label;

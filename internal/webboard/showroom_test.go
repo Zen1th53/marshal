@@ -600,6 +600,39 @@ func showStates(t *testing.T) []*showScene {
 		g.board.Marshal.Turn = nil
 	})
 
+	talk("another-engine", "Another engine goes on", func(g *showStage) {
+		g.record(vm.ThreadRecord{Event: chattransport.Event{Kind: chattransport.EventHandOver, Text: "continued with Codex · 1 earlier turn given to it"}})
+		facts := g.thread.Facts
+		facts.Provider, facts.CLIVersion, facts.Plan = "codex", "0.151.0", "Pro"
+		facts.Model = control.Choices{Current: "gpt-6.3-astra", ChosenBy: control.ChosenByOwner, Options: []control.Choice{{ID: "gpt-6.3-astra", Name: "GPT-6.3 Astra"}, {ID: "gpt-6-sol", Name: "GPT-6 Sol"}}}
+		g.board.Marshal.Provider, g.board.Marshal.Model = "codex", "gpt-6.3-astra"
+		g.now += 2 * time.Second
+		g.prompt("Go on with the list page.")
+		g.thread.Records[len(g.thread.Records)-1].Engine, g.thread.Records[len(g.thread.Records)-1].Model = "codex", "gpt-6.3-astra"
+		g.now += 3 * time.Second
+		g.said("I read the conversation above. The list page sorts in `tasks/sort.go`; I start there.")
+		g.done(30, 9_000)
+		g.thread.Records[len(g.thread.Records)-1].Model = "gpt-6.3-astra"
+	})
+	talk("own-note", "A turn that Marshal's own note started", func(g *showStage) {
+		g.prompt("")
+		note := &g.thread.Records[len(g.thread.Records)-1]
+		note.Turn.Owner, note.FromMarshal = false, true
+		g.now += 2 * time.Second
+		g.said("The worker handed in the due date rule. Its tests pass; the change waits for you in Runs.")
+		g.done(28, 33_000)
+	})
+	talk("refused", "The provider refused a message", func(g *showStage) {
+		g.thread.Queue = &control.MessageQueue{Messages: []control.QueuedMessage{
+			{ID: "m1", Text: "Build the due date field now.", State: "refused", Revision: 1}}}
+	})
+	talk("read-only", "A page that may only read", func(g *showStage) { g.server.sink = nil })
+
+	choosing := showManual(t)
+	choosing.board.Top.ChooseWorkMode = true
+	choosing.begin("States", "choose-mode", "Auto or Manual is not chosen yet")
+	all = append(all, choosing.scenes...)
+
 	talk("earlier", "Earlier messages", func(g *showStage) {
 		g.prompt("Which files would you change?")
 		g.now += 2 * time.Second

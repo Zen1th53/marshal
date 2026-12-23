@@ -149,7 +149,7 @@ async function run() {
   const count = calls.length;
   find('work-mode:option-0').onclick();
   await flush();
-  assert.match(status(), /Auto is coming soon/);
+  assert.match(status(), /Auto is locked in this version/);
   assert.equal(calls.length, count);
 
   find('row-policy').onclick();

@@ -225,7 +225,10 @@ function createConsoleDelivery(thread, host) {
       said.textContent = "This message does not wait any more. Your text is still in the box.";
     }
     const rows = [], held = waits.filter(m => m.held);
-    if (waits.length) rows.push(make("div", "cc-reason", waits.length === 1 ? "1 message waits" : waits.length + " messages wait"));
+    const refused = waits.filter(m => m.state === "refused").length, still = waits.length - refused;
+    const counts = [still && (still === 1 ? "1 message waits" : still + " messages wait"),
+      refused && (still ? refused : refused === 1 ? "1 message" : refused + " messages") + (refused === 1 ? " was" : " were") + " refused"];
+    if (waits.length) rows.push(make("div", "cc-reason", counts.filter(Boolean).join(", ")));
     if (limit && waits.some(m => m.state === "intent" && !m.held)) {
       rows.push(make("div", "cc-reason", isNaN(reset)
         ? "The provider's limit is reached, and it did not say when it resets. What waits stays here until you send it."

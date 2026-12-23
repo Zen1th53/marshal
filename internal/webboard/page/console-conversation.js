@@ -202,9 +202,9 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
   function closedReason(frame) {
     if (!frame) return "Not connected to the Board.";
     if (!frame.act) return "This Board is read-only.";
-    if (!frame.console?.mode) return "Choose Auto or Manual first.";
+    if (!frame.console?.mode) return frame.top?.autoLocked ? "Choose Manual first." : "Choose Auto or Manual first.";
     if (frame.conversation || frame.thread?.available || frame.marshal?.inUse || frame.marshal?.chatBound) return "Sending is unavailable for this conversation.";
-    return "No Marshal chat is open here. Write in “Tell the Marshal” on the Board’s Home.";
+    return "No Marshal chat is open here. Write your first message in the terminal.";
   }
 
   function update(frame) {
