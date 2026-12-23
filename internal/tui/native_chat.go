@@ -672,6 +672,8 @@ func (w *Workspace) applyChatEvent(e chattransport.Event, source ...chattranspor
 		v.EndTurn()
 		if e.IsError {
 			v.Append(chat.Entry{Role: chat.Error, At: now, Text: e.Text})
+			// The chat goes on; the Board names the error until the next answer.
+			w.chat.status = chatProviderError + "; send your message again"
 		}
 		turnEnded = true
 	case chattransport.EventError:
@@ -1373,6 +1375,11 @@ func (w *Workspace) handleViewChat(ctx context.Context, args []string) (string, 
 				lines = append(lines, "Pending message "+pending.ID+": "+pending.Text)
 			}
 			for _, turn := range pastes {
+				// The host may have it already, when this window ended before it
+				// noted that.
+				if slices.ContainsFunc(lines, func(line string) bool { return strings.HasPrefix(line, "Message "+turn.ID+" ") }) {
+					continue
+				}
 				lines = append(lines, "Pending paste "+turn.ID+": "+turn.Text)
 			}
 			if len(lines) == 0 {
