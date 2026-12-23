@@ -74,6 +74,7 @@ type Workspace struct {
 	chat               nativeChatState
 	hand               handState
 	chatLine           composerState
+	lineFiles          composerState // the files named after "@" in the Board's own line
 	workers            workerLifecycle
 	permissions        permissionState
 	inboxView          inbox.View
@@ -2341,6 +2342,7 @@ func (w *Workspace) refreshCompletion() {
 	if word == w.composer.Text() {
 		matches = append(matches, slices.Sorted(maps.Keys(w.boardProviderCommands(word)))...)
 	}
+	matches = append(matches, w.lineFileMatches(word)...)
 	if len(matches) == 0 || !completionTrigger(w.composer.Text(), word) {
 		w.closeCompletion()
 		return

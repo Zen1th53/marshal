@@ -123,7 +123,7 @@ func (a *Attention) Render(v ThreadView) []string {
 	}
 	body := a.body(v, width)
 	if a.diff {
-		body = append(slices.Clip(body[:len(a.titleRows(width))]), a.diffBody(v, width, true)...)
+		body = append(slices.Clip(body[:len(a.titleRows(v, width))]), a.diffBody(v, width, true)...)
 	}
 	foot := a.footer(v, width, a.diff)
 	a.scroll(len(body), room-len(foot))
@@ -245,10 +245,10 @@ func (a *Attention) title() string {
 	return d.Title
 }
 
-func (a *Attention) titleRows(width int) []threadRow {
+func (a *Attention) titleRows(v ThreadView, width int) []threadRow {
 	l := ThreadLayout{view: ThreadView{Cols: width + 2}}
 	if title := a.title(); title != "" {
-		l.wrap(ThreadScroll{}, threadClean(redaction.Private(title)), "", threadPrompt)
+		l.wrap(ThreadScroll{}, v.plainText(threadClean(redaction.Private(title))), "", threadPrompt)
 	}
 	return l.rows
 }
@@ -277,7 +277,7 @@ func (a *Attention) body(v ThreadView, width int) []threadRow {
 	l := ThreadLayout{view: ThreadView{Cols: width + 2}}
 	add := func(s string, tone threadTone) {
 		if s != "" {
-			l.wrap(ThreadScroll{}, threadClean(redaction.Private(s)), "", tone)
+			l.wrap(ThreadScroll{}, v.plainText(threadClean(redaction.Private(s))), "", tone)
 		}
 	}
 	it := a.current()

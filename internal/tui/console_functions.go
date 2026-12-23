@@ -77,8 +77,8 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		add(PaletteAction{ID: "console.mode", Run: func(w *Workspace, ctx context.Context) { w.consoleSwitchMode(ctx) }}, "Switch to "+mode, "m")
 	}
 	panel := func(id, title, key string) {
-		if c.panels == nil {
-			return
+		if c.panels == nil || id != "advanced" && !c.panelsBeside() {
+			return // a page would cover the decision that waits
 		}
 		add(PaletteAction{ID: "console." + id, Run: func(w *Workspace, ctx context.Context) {
 			if w.mountedConsole() != c || c.panels == nil || c.actor != "owner" {

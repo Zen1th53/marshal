@@ -47,8 +47,9 @@ function createConsoleFunctionsAdapter(board) {
   // The component shows the staged line in its own status; take it back once
   // there is nothing left to confirm. Any other text there is not ours.
   function unstage() {
-    var lines = [composer.element.querySelector(".cc-feedback")].concat(Array.from(functions.element.children));
-    lines.forEach(function (el) { if (el && el.textContent === staged) el.textContent = ""; });
+    // The provider's part of the box has a line of the same class above this one.
+    var lines = Array.from(composer.element.querySelectorAll(".cc-feedback")).concat(Array.from(functions.element.children));
+    lines.forEach(function (el) { if (el.textContent === staged) el.textContent = ""; });
   }
   function settle(text) {
     pending = null;

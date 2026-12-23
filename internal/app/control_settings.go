@@ -84,6 +84,8 @@ type SettingsReport struct {
 	Outside []string
 	// Choices has one line for each setting that Marshal has looked at.
 	Choices []string
+	// Pinned has one line for each value that counts as the owner's own.
+	Pinned []string
 }
 
 // ReadSettingsReport reads the settings and the decision log of the project
@@ -101,16 +103,28 @@ func readSettingsReport(ctx context.Context, st *store.Store, projectID, root st
 	if err != nil {
 		return SettingsReport{}, err
 	}
+	pins, known, err := settingPins(ctx, st, projectID, snapshot.Changes)
+	if err != nil {
+		return SettingsReport{}, err
+	}
 	var out SettingsReport
 	for _, row := range snapshot.Rows {
 		if row.Source == changedOutsideSource {
 			out.Outside = append(out.Outside, row.Key)
 		}
-		if text := choices[row.Key].Text(); text != "" {
-			value := row.Effective
-			if value == "" {
-				value = "not set"
-			}
+		value := row.Effective
+		if value == "" {
+			value = "not set"
+		}
+		if pins[row.Key] != "" {
+			out.Pinned = append(out.Pinned, row.Key+" "+value+" · "+pins[row.Key])
+		}
+		choice := choices[row.Key]
+		if known[row.Key] {
+			// The log says whose the value was at the last look; the pin is now.
+			choice.Owner = ""
+		}
+		if text := choice.Text(); text != "" {
 			out.Choices = append(out.Choices, row.Key+" "+value+" · "+text)
 		}
 	}
