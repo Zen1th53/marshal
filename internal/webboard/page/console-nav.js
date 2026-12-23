@@ -3,8 +3,10 @@
 // sheet at the lower edge. The shell owns the routes; this file only draws
 // where the owner is and asks for another place:
 //
-//   mountConsoleNav(root, {open, narrow, phone}) -> {update, dispose}
+//   mountConsoleNav(root, {open, sheet, narrow, tools, menu}) -> {update, close, dispose}
 //   open(id)                    asks the shell for a section
+//   tools                       [{id, name, ready(), run()}], what belongs to the conversation
+//   menu                        an element with the page's own switches, last in the sheet
 //   update(frame, {current, offline})
 const paths = {
   chat: "M4 5.5h16v10.5H11l-4.5 4v-4H4z",
@@ -19,6 +21,8 @@ const paths = {
   host: "M7 7h10v10H7zM10 3.5V7M14 3.5V7M10 17v3.5M14 17v3.5M3.5 10H7M3.5 14H7M17 10h3.5M17 14h3.5",
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z",
   report: "M5.5 21V4M5.5 5h11l-2 3.8 2 3.7h-11",
+  conversations: "M3.5 5h12v8.5H8L4.800 16.300v-2.800H3.500zM18.500 9h2v8.500h-1.300V20l-2.700-2.500H10",
+  find: "M10.500 4.500a6 6 0 100 12 6 6 0 000-12zM15 15l4.500 4.500",
   fold: "M14.5 7l-5 5 5 5"
 };
 
@@ -80,10 +84,10 @@ export function marks(frame) {
   return out;
 }
 
-export function mountConsoleNav(root, {open, sheet, narrow}) {
+export function mountConsoleNav(root, {open, sheet, narrow, tools = [], menu}) {
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   const shell = root.parentElement;
-  const items = new Map();
+  const items = new Map(), acts = [], all = [];
   let current = "", offline = false, shown = "", folded = kept();
 
   const opener = make("button", "cn-opener");
@@ -115,6 +119,17 @@ export function mountConsoleNav(root, {open, sheet, narrow}) {
   body.append(head, list);
   root.replaceChildren(opener, shade, body);
 
+  if (menu) {
+    body.append(menu);
+    menu.hidden = false;
+    // A dialog or a card takes over: the sheet goes first, and the focus has
+    // a place to come back to. A switch leaves it open.
+    menu.addEventListener("click", event => {
+      const button = event.target.closest("button");
+      if (button && button.getAttribute("role") !== "switch") close(true);
+    }, true);
+  }
+
   let group, box = list;
   for (const section of sections) {
     if (section.group !== group) {
@@ -142,7 +157,23 @@ export function mountConsoleNav(root, {open, sheet, narrow}) {
       open(section.id);
     };
     items.set(section.id, {item, note, section});
+    all.push(item);
     box.append(item);
+    if (section.id === "chat") for (const tool of tools) {
+      const act = make("button", "cn-item cn-act");
+      act.type = "button";
+      act.dataset.tool = tool.id;
+      const icon = make("span", "cn-icon");
+      icon.append(sectionIcon(tool.id));
+      act.append(icon, make("span", "cn-name", tool.name));
+      act.onclick = () => {
+        close(true);
+        tool.run();
+      };
+      acts.push({act, tool});
+      all.push(act);
+      box.append(act);
+    }
   }
 
   function kept() {
@@ -203,6 +234,7 @@ export function mountConsoleNav(root, {open, sheet, narrow}) {
   }
   opener.onclick = () => {
     if (isOpen()) { close(true); return; }
+    for (const {act, tool} of acts) act.hidden = !tool.ready();
     root.dataset.open = "true";
     opener.setAttribute("aria-expanded", "true");
     place(true);
@@ -219,19 +251,19 @@ export function mountConsoleNav(root, {open, sheet, narrow}) {
       close(true);
       return;
     }
-    const all = [...items.values()].map(x => x.item), index = all.indexOf(event.target);
+    const stops = all.filter(x => !x.hidden), index = stops.indexOf(event.target);
     if (index < 0) return;
     const step = {ArrowDown: 1, ArrowUp: -1, ArrowRight: 1, ArrowLeft: -1}[event.key];
-    const next = event.key === "Home" ? 0 : event.key === "End" ? all.length - 1 : step && index + step;
-    if (next === undefined || !all[next]) return;
+    const next = event.key === "Home" ? 0 : event.key === "End" ? stops.length - 1 : step && index + step;
+    if (next === undefined || !stops[next]) return;
     event.preventDefault();
-    all[next].focus();
+    stops[next].focus();
   });
   // Tab enters the rail once, at the place the owner is in or was last.
   root.addEventListener("focusin", event => {
     if (event.target.classList.contains("cn-item")) rove(event.target);
   });
-  function rove(stop) { for (const {item} of items.values()) item.tabIndex = item === stop ? 0 : -1; }
+  function rove(stop) { for (const item of all) item.tabIndex = item === stop ? 0 : -1; }
 
   function update(frame, view) {
     const moved = view.current !== current;
@@ -248,6 +280,7 @@ export function mountConsoleNav(root, {open, sheet, narrow}) {
       }
       place(false);
     }
+    for (const {act, tool} of acts) act.hidden = !tool.ready();
     const say = marks(frame), key = JSON.stringify([say, offline, current, frame?.top?.project]);
     if (key === shown) return;
     shown = key;
@@ -271,11 +304,15 @@ export function mountConsoleNav(root, {open, sheet, narrow}) {
   root.hidden = false;
   layout();
   return {
-    update, layout,
+    update, layout, close,
     focus() { (root.dataset.mode === "sheet" ? opener : items.get(current)?.item)?.focus(); },
     dispose() {
       watch.disconnect();
       document.removeEventListener("pointerdown", outside);
+      if (menu) {
+        menu.hidden = true;
+        shell.append(menu);
+      }
       root.replaceChildren();
       root.hidden = true;
       delete shell.dataset.sections;

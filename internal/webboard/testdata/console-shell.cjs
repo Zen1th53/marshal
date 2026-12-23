@@ -168,27 +168,18 @@ test('The browser tab names what waits, else whether Marshal works; the Board ke
   assert.equal(title(), 'Home · BUILDING · p · Marshal Board');
 });
 
-test('One menu holds what the footer row held; the column, Settings and Save layout keep their place', () => {
+test('The menu of the sections holds what the footer row held; the column, Settings and Save layout keep their place', () => {
   assert.doesNotMatch(html, /console-dock/);
   const row = html.slice(html.indexOf('class="console-status-row"'), html.indexOf('</main>', html.indexOf('class="console-status-row"')));
-  for (const id of ['console-status', 'console-open-runs', 'console-more', 'console-menu', 'console-project', 'console-advanced', 'console-edit-status']) {
+  for (const id of ['console-status', 'console-open-runs', 'console-menu', 'console-project', 'console-advanced', 'console-edit-status']) {
     assert.ok(row.includes('id="' + id + '"'), id);
   }
-  const p = page('#console'), menu = p.get('console-menu'), more = p.get('console-more');
-  menu.contains = more.contains = () => false;
-  assert.equal(menu.hidden, true);
-  more.dispatchEvent(new Event('click'));
-  assert.equal(menu.hidden, false);
-  p.document.querySelector = () => null;
-  p.document.dispatchEvent(Object.assign(new Event('keydown', { cancelable: true }), { key: 'Escape' }));
-  assert.equal(menu.hidden, true);
-  assert.equal(p.document.activeElement, more);
-  more.dispatchEvent(new Event('click'));
-  p.document.dispatchEvent(new Event('pointerdown'));
-  assert.equal(menu.hidden, true);
-  more.dispatchEvent(new Event('click'));
-  p.go('#home');
-  assert.equal(menu.hidden, true);
+  // The row itself is the mark, the mode, the limit, the theme and Runs.
+  assert.doesNotMatch(html, /console-more/);
+  assert.match(html, /id="console-menu" [^>]*hidden>/);
+  const nav = fs.readFileSync('page/console-nav.js', 'utf8');
+  assert.match(nav, /body\.append\(menu\)/);
+  for (const name of ['Conversations', 'Find']) assert.match(fs.readFileSync('page/app.js', 'utf8'), new RegExp('name: "' + name + '", ready:'));
 
   const width = selector => new RegExp(selector.replace(/[.#]/g, '\\$&') + ' \\{[^}]*max-width:760px; margin:0 auto; padding[^}]*20px').test(css);
   for (const selector of ['#console-shell .console-column', '#console-composer', '#console-feedback']) assert.ok(width(selector), selector);

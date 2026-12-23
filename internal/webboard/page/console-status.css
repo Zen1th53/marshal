@@ -186,7 +186,11 @@
 /* What is left says itself. In the suggested arrangement one limit is enough. */
 #console-shell .cs-item[data-id="limits"] > .cs-sk, #console-shell .cs-item:has(> .cs-left) > :not(.cs-left) { display:none; }
 #console-shell .cs-left { display:inline-flex; align-items:center; gap:7px; }
-#console-shell .cs-left b { font-weight:500; color:var(--text); }
+#console-shell .cs-left b { font-weight:500; color:var(--text); white-space:pre; }
+/* On a phone the figure stays and its line goes. */
+#console-shell .cs-line[data-more="false"] .cs-left { gap:5px; }
+#console-shell .cs-line[data-more="false"] .cs-left .cs-meter { display:none; }
+#console-shell .cs-line[data-more="false"] .cs-item[data-id="limits"]:has(> .cs-left) { padding-inline:4px; }
 /* Auto is not open yet. */
 #console-shell .cs-item[data-locked] .cs-other { display:inline-flex; align-items:center; gap:6px; opacity:.75; }
 #console-shell .cs-line[data-quiet="true"] .cs-alternate { display:none; }

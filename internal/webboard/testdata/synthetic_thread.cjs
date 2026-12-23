@@ -36,7 +36,10 @@ test("find, copy and disclose a loaded turn", async () => {
   await settle();
   const [, bar, viewport] = view.element.children;
   const list = viewport.firstChild.firstChild;
-  assert.match(list.textContent, /124 tok\/s/);
+  assert.doesNotMatch(list.textContent, /tok\/s|Took|small/);
+  assert.equal(bar.hidden, true, "the search waits until it is asked for");
+  bar.open();
+  assert.equal(bar.hidden, false);
   const query = bar.firstChild;
   query.value = "check";
   query.events.input();

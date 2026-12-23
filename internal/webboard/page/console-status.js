@@ -620,7 +620,9 @@ export function renderStatus(root, options) {
       el.append(node("span", "cs-val", asLeft(val.full)));
       if (one && val.left) {
         const one = node("span", "cs-left");
-        one.append(node("span", "", val.left.word), barGauge("cs-meter", val.left.pct, tone), node("b", "", val.left.pct + "% left"));
+        const share = node("b", "", val.left.pct + "%");
+        share.append(node("span", "cs-more", " left"));
+        one.append(node("span", "", val.left.word), barGauge("cs-meter", val.left.pct, tone), share);
         el.append(one);
       }
       return;

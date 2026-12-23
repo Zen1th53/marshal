@@ -211,12 +211,6 @@
 #console-shell #console-attention:has(.ca-card) { margin-bottom: -8px; }
 #console-shell .console-scroll:has(.ca-saved:not(:empty)) .console-column { flex: 1 0 auto; }
 #console-shell .console-scroll:has(.ca-saved:not(:empty)) #console-attention { margin-top: auto; }
-/* While a card waits the headline scrolls too. It goes under the strip of the corner's tools softly. */
-@media (max-width: 1360px) {
-  #console-shell:has(#console-attention .ca-card):not([data-start]) .console-earlier:has(> .ce-open:not([hidden]))::before {
-    height: 56px; background: linear-gradient(var(--bg) 42px, transparent); pointer-events: none;
-  }
-}
 #console-shell .console-scroll:has(#console-attention .ca-card) .ct-viewport:has(.ct-list > li) {
   flex: 1 0 var(--ca-read);
   min-height: 0;
@@ -259,5 +253,3 @@
   .ca-ghost { animation: ca-vanish 150ms var(--motion-ease) forwards; }
 }
 
-#console-shell #notice-options button { width: 100%; padding-inline: 26px 10px; font: inherit; }
-#console-shell #notice-options button:hover { background: color-mix(in oklab, var(--text) 7%, transparent); }

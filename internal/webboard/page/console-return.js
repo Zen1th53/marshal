@@ -42,7 +42,6 @@ function waitingCount(frame) {
 }
 
 inbox.onclick = () => {
-  byID("console-more").click();
   const views = byID("console-views").querySelectorAll("button");
   Array.from(views).find(b => b.textContent === "Chat")?.click();
   const card = byID("console-attention").querySelector(".ca-card");

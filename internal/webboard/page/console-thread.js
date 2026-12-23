@@ -510,7 +510,7 @@ function createConsoleThread() {
   }
 
   function tick() {
-    for (const {view, at, suffix} of running) view.render("Working " + duration(Date.now() - at) + (suffix || ""));
+    for (const {view, at} of running) view.render("Working " + duration(Date.now() - at));
     for (const update of toolClocks) update();
     const active = running.length || toolClocks.length;
     if (active && ticker === null) ticker = setInterval(tick, 1000);
@@ -543,7 +543,7 @@ function createConsoleThread() {
     for (const id of clocks.keys()) if (!known.has(id)) clocks.delete(id);
   }
 
-  // The time under a turn, or null. An end that passed unseen has no time.
+  // The clock under a turn that runs, or null.
   function timing(turn, gap) {
     const c = clocks.get(turn.id);
     if (!c) return null;
@@ -563,7 +563,7 @@ function createConsoleThread() {
       }
       c.took = Date.now() - c.at;
     }
-    return {state: "", text: "Took " + (c.took < 1000 ? "less than a second" : duration(c.took))};
+    return null; // Nothing stands under a reply that has ended.
   }
 
   // One caret and one ring move at a time: those of the last text and the last
@@ -649,11 +649,11 @@ function createConsoleThread() {
         }
         const local = timing(turn, snapshot.resync);
         const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;
-        if (time) {
+        if (time?.state) {
           const key = JSON.stringify([turn.id, null, "time"]);
           const view = rows.get(key) || clock();
           next.set(key, {view, kind: "time", text: time.text || "", state: time.state});
-          if (time.state) running.push({key, view, at: time.at, suffix: time.suffix});
+          running.push({key, view, at: time.at});
         }
         if (turn.after) {
           const key = JSON.stringify([turn.id, null, "after"]);

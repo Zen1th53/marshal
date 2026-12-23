@@ -552,7 +552,7 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
   assert.equal(t.env.ticks.size, 0);
   t.pass(30);
   t.show();
-  assert.deepEqual(t.times(), ["Took 1:01:05"]);
+  assert.deepEqual(t.times(), []);
   assert.doesNotMatch(t.live.writes.join(), /Working|Took/, "a clock is not read aloud");
   // A later reply does not touch it, and its own failure is timed as well.
   t.sent("next");
@@ -561,11 +561,11 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
   t.pass(2);
   t.turns.at(-1).state = "failed";
   t.show();
-  assert.deepEqual(t.times(), ["Took 1:01:05", "The engine stopped before it was done. Send your message again.", "Took 00:02"]);
+  assert.deepEqual(t.times(), ["The engine stopped before it was done. Send your message again."]);
   t.turns.shift();
   t.turns.shift();
   t.show();
-  assert.deepEqual(t.times(), ["The engine stopped before it was done. Send your message again.", "Took 00:02"]);
+  assert.deepEqual(t.times(), ["The engine stopped before it was done. Send your message again."]);
 }
 {
   // The first message of a chat, before any conversation exists.
@@ -601,7 +601,7 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
   t.pass(1);
   t.turns.push(say("5", "plain", "complete"));
   t.show();
-  assert.deepEqual(t.times(), ["Took 00:01"]);
+  assert.deepEqual(t.times(), []);
   t.turns.pop();
   t.show();
   // The same words twice, the first still missing: either could be it.
@@ -635,13 +635,13 @@ const say = (id, prompt, state = "running") => ({id, prompt, state});
   t.turns.at(-1).state = "complete";
   t.turns.push({id: "n", state: "running", fromMarshal: true});
   t.show();
-  assert.deepEqual(t.times(), ["Took 00:02"]);
+  assert.deepEqual(t.times(), []);
   assert.equal(t.env.ticks.size, 0, "a notice is not counted");
   t.pass(3);
   t.turns.at(-1).state = "complete";
   t.turns.push(say("2", "two"));
   t.show();
-  assert.deepEqual(t.times(), ["Took 00:02", "Working 00:05"]);
+  assert.deepEqual(t.times(), ["Working 00:05"]);
   t.dispose();
 }
 for (const gap of ["lost", "resync", "unavailable"]) {

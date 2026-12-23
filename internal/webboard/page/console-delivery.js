@@ -32,9 +32,7 @@ function createConsoleDelivery(thread, host) {
   const older = button("Load earlier messages", () => earlier());
   const start = make("span", "cc-reason");
   start.setAttribute("role", "status");
-  const conversations = button("Conversations", openSessions);
-  conversations.className = "ce-open";
-  above.append(older, start, conversations);
+  above.append(older, start);
   const below = make("div", "console-compose console-delivery");
   const card = make("div", ""), list = make("div", "");
   const said = make("div", "cc-feedback");
@@ -333,8 +331,6 @@ function createConsoleDelivery(thread, host) {
     if (conversation) was = {id: conversation, mode: frame.console?.mode || was.mode};
     online = true;
     owner = !!frame.act;
-    conversations.hidden = !owner;
-    conversations.disabled = false;
     if (!owner) sessions?.close();
     older.disabled = loading;
     queue = now?.queue || null;
@@ -366,11 +362,10 @@ function createConsoleDelivery(thread, host) {
   function lost() {
     online = false;
     sessions?.close();
-    conversations.disabled = true;
     for (const el of [older, ...below.querySelectorAll("button")]) el.disabled = true;
   }
 
-  return {update, lost, dispose() {
+  return {update, lost, openSessions, hasSessions: () => owner && online, dispose() {
     disposed = true;
     observer?.disconnect();
     sessions?.close();

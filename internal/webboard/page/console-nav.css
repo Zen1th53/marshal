@@ -94,6 +94,21 @@
   }
 }
 
+/* What the page itself offers, last in the sheet. */
+#console-menu[hidden], #console-nav:not([data-mode="sheet"]) #console-menu { display:none; }
+#console-nav #console-menu { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:0 6px; margin-top:10px; padding-top:8px; border-top:1px solid var(--line); }
+#console-nav #notice-options:not([hidden]) { display:grid; grid-template-columns:subgrid; grid-column:1 / -1; }
+#console-nav :is(#console-project,#console-menu .command-confirm) { grid-column:1 / -1; }
+#console-nav #console-project { order:-1; padding:6px 10px 2px 41px; font:12px/1.6 var(--mono); }
+#console-nav #console-menu > button:not([role="switch"]) { order:-1; }
+#console-shell #console-nav[data-mode="sheet"] .cn-act { grid-column:auto; }
+#console-shell #console-nav #console-menu button:not([hidden]) {
+  display:flex; align-items:center; gap:11px; width:100%; min-height:44px; padding:0 10px; border-radius:var(--radius);
+}
+#console-shell #console-nav #console-menu > button:not([role="switch"],[hidden]) { padding-left:41px; }
+#console-shell #console-nav #console-menu .ca-notify:not([data-notice]) { grid-column:1 / -1; }
+#console-shell #console-nav #console-menu button:hover { color:var(--text); background:color-mix(in oklab,var(--text) 5%,transparent); }
+
 /* A section that is not there yet. */
 #console-section { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; scrollbar-width:thin; }
 .cn-arriving {

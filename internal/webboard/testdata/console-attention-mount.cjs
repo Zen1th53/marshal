@@ -818,7 +818,7 @@ test("the switch is there before any card, asks only on a click and never again 
   p.show();
   p.go("#home");
   p.go("#console");
-  assert.equal(p.menu.all("button").length, 1);
+  assert.equal(p.menu.all("button").filter(b => /ca-notify/.test(b.className)).length, 1);
   assert.deepEqual([p.asked.length, p.notes.length], [0, 0]);
   toggle.click();
   toggle.click();
@@ -857,7 +857,7 @@ test("the switch is there before any card, asks only on a click and never again 
   none.show();
   await none.ready();
   assert.ok(none.card());
-  assert.equal(none.env.elements.get("console-menu").all("button").length, 0);
+  assert.ok(!none.env.elements.get("console-menu").querySelector(".ca-notify"));
 });
 
 test("a new card in a hidden tab gives one notice, and a click opens the card", async () => {

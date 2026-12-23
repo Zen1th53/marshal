@@ -269,54 +269,47 @@
 @keyframes ct-turn { to { transform: rotate(1turn); } }
 @keyframes ct-caret { to { opacity: .25; } }
 
-/* Quiet tools in the corner. The steps between matches come with a search. */
+/* The search stands in the corner while it is used. */
 .console-thread .ct-find:not([hidden]) {
   position: fixed;
-  z-index: 3;
-  top: 8px;
-  right: calc(var(--tools-at, 0px) + 134px);
+  z-index: 4;
+  top: 10px;
+  right: calc(var(--tools-at, 0px) + 14px);
   display: flex;
   align-items: center;
   justify-content: flex-end;
+  max-width: calc(100% - 28px);
+  padding: 4px;
+  box-sizing: border-box;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--panel-2);
+  box-shadow: var(--float);
   white-space: nowrap;
   color: var(--ct-muted);
   font: 12.5px/1.5 var(--sans);
 }
 #console-shell .console-thread .ct-query {
-  width: 92px;
+  width: 190px;
   min-height: 34px;
   padding: 0 10px;
   font: 12.5px var(--sans);
   color: var(--ct-text);
-  background: none;
-  border: 1px solid transparent;
+  background: var(--panel);
+  border: 1px solid var(--control-edge);
   border-radius: var(--radius-md);
   -webkit-appearance: none;
   appearance: none;
 }
-/* The rest of the search comes with the search. */
-.console-thread .ct-query { order: 9; }
 .console-thread .ct-query::-webkit-search-cancel-button { display: none; }
-.console-thread .ct-find:not(:focus-within):has(.ct-query:placeholder-shown) > :not(.ct-query) { visibility: hidden; }
-.console-thread .ct-find:not(:focus-within) { pointer-events: none; }
-.console-thread .ct-find > * { pointer-events: auto; }
-#console-shell .console-thread .ct-query:hover { background: var(--hover); }
-#console-shell .console-thread .ct-query:is(:focus, :not(:placeholder-shown)) { width: 190px; border-color: var(--control-edge); background: var(--panel); outline: 0; }
-#console-shell .console-thread .ct-query:focus { border-color: var(--accent); }
-#console-shell .console-earlier > .ce-open { position: fixed; z-index: 3; top: 8px; right: calc(var(--tools-at, 0px) + 14px); }
-#console-shell :is(.console-earlier > button, .console-earlier > .ce-open, .ct-find button) { min-height: 34px; font: 12.5px var(--sans); }
-@media (max-width: 1360px) {
-  /* What scrolls up passes under a plain strip, not through the words. */
-  #console-shell:not([data-start]) .console-earlier:has(> .ce-open:not([hidden]))::before { content: ""; position: fixed; z-index: 2; inset: 0 0 auto; height: 46px; background: var(--bg); }
-  #console-shell:not([data-start]) .console-column:has(.ct-find:not([hidden]), .console-earlier > .ce-open:not([hidden])) { padding-top: 50px; }
-}
+#console-shell .console-thread .ct-query:focus { border-color: var(--accent); outline: 0; }
+#console-shell :is(.console-earlier > button, .ct-find button) { min-height: 34px; font: 12.5px var(--sans); }
 /* On a phone the search takes the width: its steps stand in a line of their own. */
 @media (max-width: 719px) {
-  #console-shell :is(.console-thread .ct-query, .console-earlier > button, .console-earlier > .ce-open, .ct-find button) { min-height: 44px; }
-  .console-thread .ct-find:not([hidden]), #console-shell .console-earlier > .ce-open { top: 2px; }
-  .console-thread .ct-find:is(:focus-within, :has(.ct-query:not(:placeholder-shown))) { z-index: 4; right: 14px; left: 14px; flex-wrap: wrap; justify-content: space-between; gap: 4px 0; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-lg); background: var(--panel-2); box-shadow: var(--float); }
-  .console-thread .ct-find:is(:focus-within, :has(.ct-query:not(:placeholder-shown))) > :not(.ct-query) { order: 10; padding-inline: 6px; }
-  #console-shell .console-thread .ct-find .ct-query:is(:focus, :not(:placeholder-shown)) { flex: 1 0 100%; background: var(--panel); font-size: 16px; }
+  #console-shell :is(.console-thread .ct-query, .console-earlier > button, .ct-find button) { min-height: 44px; }
+  .console-thread .ct-find:not([hidden]) { left: 14px; flex-wrap: wrap; justify-content: space-between; gap: 4px 0; }
+  .console-thread .ct-find > :not(.ct-query) { padding-inline: 6px; }
+  #console-shell .console-thread .ct-query { flex: 1 0 100%; font-size: 16px; }
 }
 .console-thread .ct-query::placeholder { color: var(--ct-muted); opacity: 1; }
 .console-thread .ct-query:placeholder-shown ~ .ct-count + .ct-nav,
@@ -348,8 +341,7 @@
 }
 .console-thread .ct-match { outline: 2px solid var(--ct-accent); border-radius: 4px; }
 .console-thread .ct-symbol { flex: none; }
-.console-thread .ct-start, .console-thread .ct-output:not(:empty) { display: block; margin-top: 4px; }
+.console-thread .ct-output:not(:empty) { display: block; margin-top: 4px; }
 .console-thread .ct-copied { color: var(--ct-accent); }
 @media (max-width: 640px) {
-  .console-thread .ct-start { display: inline; margin-left: 8px; }
 }

@@ -1299,11 +1299,7 @@
   }
 
   function closeConsoleMenu(focus) {
-    var menu = $("console-menu"), more = $("console-more");
-    if (!menu || menu.hidden) return;
-    menu.hidden = true;
-    more.setAttribute("aria-expanded", "false");
-    if (focus) more.focus();
+    if (consoleNav) consoleNav.close(focus);
   }
 
   function setupConsoleHints() {
@@ -1383,39 +1379,34 @@
 
   function setupConsoleMenu() {
     setupConsoleHints();
-    var menu = $("console-menu"), more = $("console-more"), theme;
-    if (!menu || !more) return;
-    var look = $("console-look");
+    var menu = $("console-menu"), look = $("console-look");
+    if (!menu) return;
     if (look && consoleTheme) {
       look.hidden = false;
       look.onclick = function () { consoleTheme.set(document.documentElement.dataset.theme === "light" ? "dark" : "light"); };
     }
-    more.addEventListener("click", function () {
-      if (!menu.hidden) { closeConsoleMenu(); return; }
-      if (consoleTheme && !theme && menu.appendChild) {
-        theme = el("button", "", "Theme");
-        theme.type = "button";
-        theme.setAttribute("aria-haspopup", "dialog");
-        theme.onclick = consoleTheme;
-        menu.appendChild(theme);
-      }
-      menu.hidden = false;
-      more.setAttribute("aria-expanded", "true");
-    });
-    document.addEventListener("pointerdown", function (event) {
-      // The status line editor opens from here and returns here.
-      if (menu.hidden || menu.contains(event.target) || more.contains(event.target) ||
-          event.target.closest?.("dialog")) return;
-      closeConsoleMenu();
-    });
+    if (consoleTheme && menu.appendChild) {
+      var theme = el("button", "", "Theme");
+      theme.type = "button";
+      theme.setAttribute("aria-haspopup", "dialog");
+      theme.onclick = consoleTheme;
+      menu.appendChild(theme);
+    }
     window.addEventListener("hashchange", function () { closeConsoleMenu(); });
-    document.addEventListener("keydown", function (event) {
-      if (event.key !== "Escape" || event.defaultPrevented || event.isComposing || menu.hidden ||
-          document.querySelector("dialog[open]")) return;
-      event.preventDefault();
-      closeConsoleMenu(true);
-    });
   }
+
+  // What belongs to the conversation and opens from the sections' menu.
+  function inConversation(run) {
+    if (consoleViewNow() !== "chat") goSection("chat");
+    run();
+  }
+  function threadSearch() { return $("console-thread").querySelector(".ct-find"); }
+  var conversationTools = [
+    {id: "conversations", name: "Conversations", ready: () => !!(consoleDelivery && consoleDelivery.hasSessions()),
+      run: () => inConversation(() => consoleDelivery.openSessions())},
+    {id: "find", name: "Find", ready: () => !!threadSearch()?.ready?.(),
+      run: () => inConversation(() => threadSearch().open())}
+  ];
 
   // Advanced is part of the shared Console preference, so the terminal and
   // every open Board follow one switch. The server decides; the switch shows
@@ -1557,8 +1548,7 @@
     if (consoleTheme) items.push(["Theme", "Follow system, light or dark", consoleTheme]);
     var edit = $("console-edit-status");
     if (edit && !edit.hidden && !edit.disabled) items.push(["Status line", "Arrange items", function () {
-      if ($("console-menu").hidden) $("console-more").click();
-      edit.focus();
+      $("console-nav").querySelector(".cn-opener")?.focus();
       edit.click();
     }]);
     var runs = $("console-open-runs");
@@ -1568,8 +1558,9 @@
     if (diff) items.push(["Open diff", "Review changes", function () {
       if (!downAt && diff.isConnected && !diff.disabled && diff.getClientRects().length) diff.click();
     }]);
-    var find = $("console-thread").querySelector(".ct-query");
-    if (find && !find.closest("[hidden]")) items.push(["Find in conversation", "In the messages on this page", () => find.focus()]);
+    for (const tool of conversationTools) {
+      if (tool.ready()) items.push([tool.name, tool.id === "find" ? "In the messages on this page" : "Open an earlier one or begin a new one", tool.run]);
+    }
     var advanced = consoleArchitecture && !architectureOffline && consoleDisplay(f)?.preference?.advanced;
     function openSetting(key, name) {
       openConsoleView("settings", function () {
@@ -2135,7 +2126,8 @@
       var phone = window.matchMedia("(max-width:719px)"), slim = window.matchMedia("(max-width:1179px)");
       // The other way to the sections, to compare: ?sections=icons keeps them in sight
       var icons = new URLSearchParams(location.search).get("sections") === "icons";
-      consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => !icons || phone.matches, narrow: () => true});
+      consoleNav = navModule.mountConsoleNav(root, {open: goSection, sheet: () => !icons || phone.matches, narrow: () => true,
+        tools: conversationTools, menu: $("console-menu")});
     }
     var current = viewAsked?.step ? viewAsked.name : consoleViewNow();
     consoleNav.update(f, {current: current, offline: !!downAt});

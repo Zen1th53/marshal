@@ -149,7 +149,7 @@
 #console-shell .cp-dialog[data-kind="mode"] .cp-head { display:none; }
 #console-shell .cp-dialog[data-kind="about"] { padding:10px 18px 16px; }
 /* The conversations hang from their button in the corner. */
-#console-shell .cp-dialog[data-kind="talks"] { --cp-wide:min(520px,calc(100vw - 24px)); inset:48px 12px auto auto; padding:6px; max-height:calc(100dvh - 120px); transform-origin:calc(100% - 60px) 0; }
+#console-shell .cp-dialog[data-kind="talks"] { --cp-wide:min(520px,calc(100vw - 24px)); inset:auto auto 54px 8px; padding:6px; max-height:calc(100dvh - 120px); transform-origin:left bottom; }
 #console-shell .cp-dialog[data-kind="talks"] .cp-head { min-height:36px; padding:2px 4px 6px 12px; }
 #console-shell .cp-dialog[data-kind="talks"] > .cc-reason { margin:0; padding:2px 12px 8px; }
 #console-shell .cp-dialog[data-kind="talks"] > .cc-reason:empty { display:none; }

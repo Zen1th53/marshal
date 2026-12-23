@@ -9,11 +9,6 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
   const valid = n => Number.isSafeInteger(n) && n >= 0;
   const pad = n => String(n).padStart(2, "0");
 
-  function clock(at) {
-    const d = new Date(at);
-    return at && Number.isFinite(d.getTime()) ? pad(d.getHours()) + ":" + pad(d.getMinutes()) : "";
-  }
-
   function elapsed(ms) {
     if (ms < 1000) return ms + " ms";
     if (ms < 10000) return +(ms / 1000).toFixed(1) + " s";
@@ -21,27 +16,12 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
     return s < 60 ? s + " s" : Math.floor(s / 60) + "m " + pad(s % 60) + "s";
   }
 
+  // Only a reply that is still being written has a line under it: its clock.
   function footer(turn, local, gap) {
-    const start = Date.parse(turn.startedAt), end = Date.parse(turn.finishedAt);
-    const parts = [];
-    const live = !gap && !turn.finishedAt && ["running", "streaming"].includes(turn.state);
-    const at = live ? (Number.isFinite(start) ? start + Date.now() - hostNow() : local?.at) : undefined;
-    if (valid(end - start)) parts.push("Took " + elapsed(end - start));
-    else if (!local?.state && local?.text) parts.push(local.text);
-    if (clock(turn.finishedAt)) parts.push("finished " + clock(turn.finishedAt));
-    const tokens = turn.outputTokens, ms = turn.modelMs;
-    if (valid(tokens)) parts.push((tokens >= 1000 ? +(tokens / 1000).toFixed(1) + "k" : tokens) + " out");
-    if (valid(turn.firstWordsMs)) parts.push("first words " + elapsed(turn.firstWordsMs));
-    if (valid(tokens) && valid(ms) && ms && !/^codex$/i.test(turn.engine)) {
-      parts.push(Math.round(tokens * 1000 / ms) + " tok/s");
-    }
-    const names = globalThis.consoleNames;
-    const model = [names ? names.engineName(turn.engine) : turn.engine, names ? names.modelName(turn.model) : turn.model].filter(Boolean).join(" / ");
-    if (model) parts.push(model);
-    const text = parts.join(" · ");
-    // The host's clock is known to the second.
-    if (Number.isFinite(at) && at <= Date.now() + 1000) return {at, state: "Running", suffix: text ? " · " + text : ""};
-    return text ? {text, state: ""} : null;
+    if (gap || turn.finishedAt || !["running", "streaming"].includes(turn.state)) return null;
+    const start = Date.parse(turn.startedAt);
+    const at = Number.isFinite(start) ? start + Date.now() - hostNow() : local?.at;
+    return Number.isFinite(at) && at <= Date.now() + 1000 ? {at, state: "Running"} : null;
   }
 
   function summary(b) {
@@ -104,11 +84,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
   }
 
   function message(who, kind, text) {
-    if (kind === "prompt") {
-      const time = node("span", "ct-start");
-      who.append(time);
-      return turn => label(time, clock(turn.startedAt));
-    }
+    if (kind === "prompt") return () => {};
     const {button, result} = copyButton("Copy", () => ({text: text()}));
     button.setAttribute("aria-label", "Copy reply");
     who.append(button, result);

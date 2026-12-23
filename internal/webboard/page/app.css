@@ -1050,29 +1050,18 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-runs { --console-runs-bottom:46px; }
 .console-status-row { position:relative; display:flex; flex:none; border-top:1px solid var(--line); }
 #console-status { flex:1; min-width:0; }
-#console-open-runs, #console-more, #console-look {
+#console-open-runs, #console-look {
   flex:none; min-width:44px; min-height:44px; padding-inline:8px; border:0; background:var(--bg);
   color:var(--muted); font:12.5px var(--mono);
 }
-:is(#console-open-runs,#console-more,#console-look):is(:hover,[aria-expanded="true"]) { color:var(--text); }
+:is(#console-open-runs,#console-look):is(:hover,[aria-expanded="true"]) { color:var(--text); }
 #console-look:not([hidden]) { display:flex; align-items:center; gap:8px; padding-inline:12px; }
 #console-look b { font-weight:400; }
-#console-more b { display:none; font-weight:400; }
-@media (max-width:640px) { #console-look b, #console-more span { display:none; } #console-more b { display:inline; } }
 #console-look span { position:relative; width:15px; height:15px; }
 #console-look svg { position:absolute; inset:0; fill:none; stroke:currentColor; stroke-width:1.6; stroke-linecap:round; stroke-linejoin:round; }
 [data-theme="dark"] #console-look svg + svg, [data-theme="light"] #console-look svg:first-child { opacity:0; transform:rotate(-60deg) scale(.6); }
 #console-open-runs { padding-inline:12px; }
-#console-menu:not([hidden]) {
-  position:absolute; z-index:21; right:8px; bottom:calc(100% + 8px); box-sizing:border-box;
-  display:flex; flex-direction:column; align-items:stretch; width:min(280px,calc(100% - 16px)); padding:6px;
-  max-height:70dvh; overflow-y:auto; background:var(--panel-2); color:var(--text);
-  border:1px solid var(--line); border-radius:var(--radius-lg); box-shadow:var(--float); font:13px var(--sans);
-}
-#console-shell #console-menu > :is(button,a) { margin:0; padding-inline:10px; text-align:left; font:inherit; color:var(--text); }
-#console-menu > button { display:flex; align-items:center; border:0; background:none; }
-#console-menu > button[hidden] { display:none; }
-#console-menu > button:hover { background:color-mix(in oklab,var(--text) 7%,transparent); }
+@media (max-width:640px) { #console-look b { display:none; } #console-look:not([hidden]), #console-open-runs { padding-inline:8px; } }
 #console-menu .command-confirm { margin:4px 10px 8px; }
 #console-advanced::before {
   content:""; display:inline-block; width:20px; height:10px; margin-right:8px;

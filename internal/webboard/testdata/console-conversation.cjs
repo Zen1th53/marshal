@@ -350,7 +350,7 @@ test("a reply is timed from the confirmed send, and not when it was refused", as
   b.show(withTurn("running", "build it"));
   b.now += 3000;
   b.show(withTurn("complete", "build it"));
-  assert.equal(time(), "Took 00:05");
+  assert.equal(time(), undefined, "a finished reply has no line under it");
   assert.deepEqual(b.timers, []);
 
   // A message Marshal took as a step has no reply. Its words, sent again
