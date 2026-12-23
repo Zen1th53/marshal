@@ -1075,6 +1075,7 @@ func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, mode modeMark, rep
 	w.startBackground(w.workers.context(), func(ctx context.Context) {
 		tick := time.NewTicker(sayPoll)
 		defer tick.Stop()
+		var refusedBy chattransport.Transport
 		for {
 			if w.chatBinding.modeChangedSince(mode) {
 				replaced = "the work mode changed"
@@ -1093,8 +1094,17 @@ func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, mode modeMark, rep
 			}
 			if replaced != "" && tr != nil {
 				if _, same := w.assignedAskReceiver(req.Launch); !same {
-					w.answerNextChat(ctx, req, replaced)
-					return
+					if tr == refusedBy {
+						continue
+					}
+					switch err := w.answerNextChat(ctx, tr, req, replaced); {
+					case err == nil:
+						return
+					case !errors.Is(err, chattransport.ErrTurnBusy) && !errors.Is(err, errChatClosed) && ctx.Err() == nil:
+						refusedBy = tr
+						w.memoryAnswer("Your answer did not reach the Marshal: "+w.sayReason(err)+". It stays saved and goes to the next Marshal chat.", true)
+					}
+					continue
 				}
 			}
 			if w.answerLocalAsk(ctx, req, true).Status != app.OwnerAnswerQueued {
@@ -1104,25 +1114,70 @@ func (w *Workspace) startQueuedLocalAsk(req askAnswerBinding, mode modeMark, rep
 	})
 }
 
-// answerNextChat gives a queued answer to the chat that is now in the place of
-// the one that asked, because of what replaced says. The new chat does not know the
-// question, so it comes along. The message is a note of Marshal: the question is
-// not the owner's words and gives no authority.
-func (w *Workspace) answerNextChat(ctx context.Context, req askAnswerBinding, replaced string) {
+// answerNextChat gives a queued answer to tr, the chat that is now in the place
+// of the one that asked, because of what replaced says. The new chat does not know
+// the question, so it comes along. The message is a note of Marshal: the question
+// is not the owner's words and gives no authority. An error means that tr did not
+// take it and the answer still waits. When nobody knows whether it arrived, it is
+// not sent again.
+func (w *Workspace) answerNextChat(ctx context.Context, tr chattransport.Transport, req askAnswerBinding, replaced string) error {
 	ledger := w.askLedger()
 	ledger.answerMu.Lock()
 	defer ledger.answerMu.Unlock()
+	// state saves how far the delivery is, and shows it on the card.
+	state := func(rec *askRecord, to string) error {
+		ledger.mu.Lock()
+		before := rec.RequestReceipt.DeliveryState
+		rec.RequestReceipt.DeliveryState = to
+		err := w.persistAskRecordLocked(rec)
+		if err != nil {
+			rec.RequestReceipt.DeliveryState = before
+		}
+		cp := cloneAskRecord(rec)
+		ledger.mu.Unlock()
+		w.ask.mu.Lock()
+		if w.ask.card != nil && w.ask.card.ID == cp.ID && w.ask.card.Revision == cp.Revision {
+			w.ask.card = askCardFromRecord(cp, w.ask.card.guard)
+		}
+		w.ask.mu.Unlock()
+		w.requestRepaint()
+		return err
+	}
 	ledger.mu.Lock()
 	rec := ledger.records[req.ID]
 	if rec == nil || rec.Status != askStatusOpen || !rec.RequestReceipt.IsQueued() {
 		ledger.mu.Unlock()
-		return
+		return nil
 	}
 	question, label := rec.Question, rec.RequestReceipt.Label
 	ledger.mu.Unlock()
-	if w.sayAs(ctx, fmt.Sprintf("Before %s, the owner was asked %q and answered %q.", replaced, question, label), true) != 0 {
-		w.admitAskAnswered(ledger, rec, label)
+	// Saved before it is sent: after a crash in between it is not known
+	// whether the answer arrived.
+	if err := state(rec, "journaled"); err != nil {
+		return err
 	}
+	text := fmt.Sprintf("Before %s, the owner was asked %q and answered %q.", replaced, question, label)
+	// The first chat may know the receipt's own ID with the bare answer.
+	receipt := w.sendMarshalChat(ctx, tr, chattransport.Turn{ID: rec.RequestReceipt.ReceiptID + "-next", Text: text})
+	switch receipt.State {
+	case app.ChatRefused:
+		if err := state(rec, app.OwnerAnswerQueued); err != nil {
+			w.RecordActivity("Save the waiting answer: " + err.Error())
+		}
+		return receipt.Err
+	case app.ChatUncertain:
+		w.memoryAnswer("It is not known whether your answer reached the Marshal: "+w.sayReason(receipt.Err), true)
+		return nil
+	}
+	w.noticeActivity(text)
+	ledger.mu.Lock()
+	admitted := cloneAskRecord(rec)
+	ledger.mu.Unlock()
+	if err := w.persistAskAdmission(admitted); err != nil {
+		w.RecordActivity("Save the delivered answer: " + err.Error())
+	}
+	w.admitAskAnswered(ledger, rec, label)
+	return nil
 }
 
 // admitAskAnswered marks rec answered once the receiver durably admitted

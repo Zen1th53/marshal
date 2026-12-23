@@ -414,3 +414,30 @@ func TestAttachedWindowLeavesAWaitingAnswerToItsHost(t *testing.T) {
 		t.Fatalf("the window settled the host's answer: %+v %+v", saved, saved.RequestReceipt)
 	}
 }
+
+// The next Marshal refuses the note with a waiting answer: the answer stays
+// saved, is not tried again there, and goes to the chat after it, once.
+func TestAWaitingAnswerThatIsRefusedGoesToTheNextChat(t *testing.T) {
+	old := newFakeChatTransport()
+	w, _ := durableChat(t, old)
+	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
+		t.Fatal(err)
+	}
+	w.openAsk(portableAskProposal(t, "What now?", `[{"key":"enter","label":"go on"},{"key":"s","label":"stop"}]`))
+	id := w.currentAsk().ID
+	saved := w.chatBinding.beginModeWrite()
+	w.answerAsk(0)
+	refuses := &failingTransport{newFakeChatTransport(), chattransport.Refuse(errors.New("no such model"))}
+	w.attachNativeChat(refuses, w.providerRoot(), nil, nil, nil, nil, "", false, "codex")
+	saved()
+	chatWaitFor(t, "the refusal to be told", func() bool { return strings.Contains(quitOutput(w), "It stays saved") })
+	time.Sleep(3 * sayPoll)
+	if got := refuses.sentTurns(); len(got) != 1 {
+		t.Fatalf("tried %d times: %q", len(got), got)
+	}
+	if rec, ok := w.loadAskRecordFromStore(id); !ok || rec.Status != askStatusOpen || !rec.RequestReceipt.IsQueued() {
+		t.Fatalf("the refused answer is not kept: %+v", rec)
+	}
+	next := replaceChat(t, w)
+	chatWaitFor(t, "the answer in the chat after it", func() bool { return turnsWith(next, `answered "go on"`) == 1 && w.currentAsk() == nil })
+}
