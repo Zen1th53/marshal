@@ -1041,24 +1041,7 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		}
 		return false
 	}
-	pause := in.pauseLine()
-	if in.run.FinalCheckRefused() {
-		// Keep the action visible even for a long refusal. The paused card
-		// carries the full reason and the individual findings.
-		pause = "Final check refused"
-		if in.run.CanFixFinalCheck() {
-			pause += " · " + marshal.FinalFixOrder
-			if in.run.FinalCheckOverride() != nil {
-				pause += " or deliver the run"
-			}
-		} else if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
-			pause += " · Deliver anyway / Stop"
-		} else if in.run.FinalCheckOverride() != nil {
-			pause += " · rerun the check or deliver the run"
-		} else {
-			pause += " · rerun the check or stop"
-		}
-	}
+	pause := in.pauseAsk()
 	if b != nil && b.Paused != nil {
 		pause = firstSet(pause, b.Paused.Cause, b.Paused.Title)
 	}
@@ -1155,6 +1138,29 @@ func selectFromYou(in flowIn, b *vm.Board) fromYouItem {
 		best.line = memoryAwaitingLine(in.memoryAwaiting)
 	}
 	return best
+}
+
+// pauseAsk is what From you says of the run's pause, "" when there is none.
+func (in flowIn) pauseAsk() string {
+	pause := in.pauseLine()
+	if in.run.FinalCheckRefused() {
+		// Keep the action visible even for a long refusal. The paused card
+		// carries the full reason and the individual findings.
+		pause = "Final check refused"
+		if in.run.CanFixFinalCheck() {
+			pause += " · " + marshal.FinalFixOrder
+			if in.run.FinalCheckOverride() != nil {
+				pause += " or deliver the run"
+			}
+		} else if in.run.Settings.EffectiveWorkMode() == marshal.WorkModeAuto {
+			pause += " · Deliver anyway / Stop"
+		} else if in.run.FinalCheckOverride() != nil {
+			pause += " · rerun the check or deliver the run"
+		} else {
+			pause += " · rerun the check or stop"
+		}
+	}
+	return pause
 }
 
 func (in flowIn) pauseLine() string {
@@ -2335,9 +2341,10 @@ func runWaiting(in flowIn) *vm.Waiting {
 	return nil
 }
 
-// runStopWaiting is the run's stop or the owner's pause, nil for none.
+// runStopWaiting is the run's stop or the owner's pause, nil for none. A closed
+// run waits for nothing, also when the owner had stopped it before.
 func runStopWaiting(in flowIn) *vm.Waiting {
-	if !in.hasRun || in.lastRun {
+	if !in.hasRun || in.lastRun || runState(in.run, in.v.board) == marshal.Closed {
 		return nil
 	}
 	if s, ok := in.v.stopNotice(); ok {
