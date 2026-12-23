@@ -228,6 +228,12 @@ func WithManualTaskTarget(ctx context.Context, digest string) context.Context {
 	return context.WithValue(ctx, manualTaskTargetKey{}, digest)
 }
 
+// ManualTaskTarget is the task WithManualTaskTarget bound the stage to, or "".
+func ManualTaskTarget(ctx context.Context) string {
+	digest, _ := ctx.Value(manualTaskTargetKey{}).(string)
+	return digest
+}
+
 // manualTaskChangedError refuses an order whose own task is no longer the one
 // the owner saw. It is a conflict in the words of the owner.
 type manualTaskChangedError struct{ taskID string }
@@ -674,7 +680,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			defer finish()
 			reply, err := s.deliverMergedManual(ctx, runID, taskID, actor, "is delivered")
 			if err != nil {
-				attemptOutcome = "failed"
+				attemptOutcome = deliveryStopOutcome(err)
 			}
 			var stop *DeliveryStopError
 			if err != nil && !errors.As(err, &stop) {
@@ -1196,7 +1202,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 			// delivered at once, with no separate close the owner must give.
 			reply, err := s.deliverMergedManual(ctx, runID, taskID, actor, "is merged and delivered")
 			if err != nil {
-				attemptOutcome = "failed"
+				attemptOutcome = deliveryStopOutcome(err)
 			}
 			if alreadyPresent {
 				if err == nil {
@@ -1263,6 +1269,7 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		return summary + " Next: close the run, which puts the work on your branch (" + manualNext("close", "") + ").", nil
 	case "close":
 		if err := s.closeManualRun(ctx, runID, actor); err != nil {
+			attemptOutcome = deliveryStopOutcome(err)
 			return "", err
 		}
 		closed, err := s.Snapshot(ctx, runID)
@@ -1827,6 +1834,57 @@ func manualDeliveryStopReply(taskID string, err error) string {
 	return fmt.Sprintf("%s is merged, but putting it on your branch stopped: %s. Once that is fixed, %s", taskID, strings.TrimSuffix(reason, "."), retry)
 }
 
+// deliveryStopped starts the outcome of a step whose delivery stopped for a
+// reason the owner can act on; the rest is that reason and the way on.
+const deliveryStopped = "not delivered: "
+
+func deliveryStopOutcome(err error) string {
+	if sentence := DeliveryStopSentence(err); sentence != "" {
+		return deliveryStopped + sentence
+	}
+	return "failed"
+}
+
+// DeliveryStopSentence is a known delivery stop in the owner's words: what is
+// in the way and what to do, without Git's own output. "" for another error.
+func DeliveryStopSentence(err error) string {
+	var stop *DeliveryStopError
+	if !errors.As(err, &stop) {
+		return ""
+	}
+	reason, next := stop.StopReason()
+	if stop.Cause != nil {
+		if names := gitFilesInTheWay(stop.Cause.Error()); names != "" {
+			reason = strings.TrimSuffix(strings.TrimSpace(reason), ".") + ": files in your checkout are in the way of the delivered ones (" + names + ")."
+			next = "Commit, move or remove them, then close the run again."
+		}
+	}
+	if strings.Contains(stop.Next, "redo the order") {
+		next = strings.TrimSuffix(strings.TrimSpace(next), ".") + ", or take back that change on your branch and close the run again."
+	}
+	return manualOneLine(redactWorkerDiagnostic(strings.TrimSpace(reason + " " + next)))
+}
+
+// ManualDeliveryStop is why the run's merged work is not on the owner's branch
+// yet, from its newest finished step; "" when nothing stopped its delivery.
+// attempts are newest first.
+func ManualDeliveryStop(run marshal.Run, attempts []marshal.ManualAttempt) string {
+	if run.State != marshal.Verifying {
+		return ""
+	}
+	for _, a := range attempts {
+		if a.Finished.IsZero() || a.Stage != "merge" && a.Stage != "close" {
+			continue
+		}
+		reason, stopped := strings.CutPrefix(a.Outcome, deliveryStopped)
+		if !stopped {
+			return ""
+		}
+		return reason
+	}
+	return ""
+}
+
 // gitFilesInTheWay names the files Git listed when it refused to overwrite
 // uncommitted or untracked files (the tab-indented lines of its message),
 // at most maxDirtyNames of them.
@@ -2354,6 +2412,15 @@ func (s *MarshalService) manualReturnReason(ctx context.Context, runID, taskID s
 		}
 	}
 	return strings.Join(out, "; ")
+}
+
+// TaskReturnReason is why t was last sent back, or "" when it never was or no
+// return names a reason.
+func (s *MarshalService) TaskReturnReason(ctx context.Context, runID string, t marshal.Task) string {
+	if taskReturns(t) == 0 {
+		return ""
+	}
+	return s.manualReturnReason(ctx, runID, t.PlanTaskID)
 }
 
 func (s *MarshalService) manualReturnDecision(ctx context.Context, runID, taskID string) events.Event {

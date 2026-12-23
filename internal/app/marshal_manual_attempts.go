@@ -216,6 +216,7 @@ func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a 
 		outcome = marshal.ManualTimedOut
 	case cause != nil:
 		outcome = marshal.ManualInterrupted
+	case a.Stage == "close" && strings.HasPrefix(outcome, deliveryStopped):
 	case stageErr != nil && (a.Stage != "review" || outcome == ""):
 		outcome = marshal.ManualFailed
 	case outcome == "":

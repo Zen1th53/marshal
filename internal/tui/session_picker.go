@@ -19,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 // This file is /sessions: the list of this project's conversations, drawn as a
@@ -352,20 +353,20 @@ func conversationText(list *control.SessionList) string {
 	return b.String()
 }
 
-// rewindPages is how many pages of a conversation listMessages reads.
+// rewindPages is how many pages of a conversation pastMessages reads.
 const rewindPages = 20
 
-// listMessages offers the owner's messages of a conversation, the newest first.
-func (w *Workspace) listMessages(ctx context.Context, session string) (string, error) {
+// pastMessages are the owner's messages of a conversation, the newest first.
+func pastMessages(ask func(control.SessionOperation) (control.SessionReply, error)) ([]webboard.PastMessage, error) {
 	var records []control.JournalRecord
 	before := uint64(math.MaxInt64)
 	for range rewindPages {
-		reply, err := w.sessionOperation(ctx, session, control.ReadJournal{Before: before, Limit: control.MaxSessionPage})
+		reply, err := ask(control.ReadJournal{Before: before, Limit: control.MaxSessionPage})
 		if err != nil {
-			return "", err
+			return nil, err
 		}
 		if reply.Journal == nil {
-			return "", errors.New("the Marshal host sent no conversation")
+			return nil, errors.New("the Marshal host sent no conversation")
 		}
 		page := reply.Journal.Records
 		records = append(slices.Clone(page), records...)
@@ -374,7 +375,7 @@ func (w *Workspace) listMessages(ctx context.Context, session string) (string, e
 		}
 		before = page[0].Seq
 	}
-	var rows []PaletteAction
+	var past []webboard.PastMessage
 	seen := map[control.Ref]bool{}
 	for _, r := range records {
 		text := nativeChatVisibleText(string(r.Text))
@@ -382,15 +383,31 @@ func (w *Workspace) listMessages(ctx context.Context, session string) (string, e
 			continue
 		}
 		seen[r.Turn] = true
-		turn := r.Turn
-		rows = append([]PaletteAction{{ID: "sessions.back/" + string(turn), Category: "before", Title: chattransport.OneLine(text, 200), Shortcut: conversationTime(r.At, time.Now()),
+		past = append(past, webboard.PastMessage{Turn: r.Turn, Text: chattransport.OneLine(text, 200), At: r.At})
+	}
+	slices.Reverse(past)
+	return past, nil
+}
+
+// listMessages offers the owner's messages of a conversation, the newest first.
+func (w *Workspace) listMessages(ctx context.Context, session string) (string, error) {
+	past, err := pastMessages(func(op control.SessionOperation) (control.SessionReply, error) {
+		return w.sessionOperation(ctx, session, op)
+	})
+	if err != nil {
+		return "", err
+	}
+	var rows []PaletteAction
+	for _, m := range past {
+		turn := m.Turn
+		rows = append(rows, PaletteAction{ID: "sessions.back/" + string(turn), Category: "before", Title: m.Text, Shortcut: conversationTime(m.At, time.Now()),
 			Reason: "Goes on from before this message. Files stay as they are.",
 			Run: func(w *Workspace, ctx context.Context) {
 				w.runCommandFunc(ctx, "/sessions back", func(ctx context.Context) (string, error) {
 					return w.changeConversation(ctx, session, control.RewindSession{Turn: turn},
 						"The conversation is back before that message. Files were not changed; the longer one is still in /sessions.")
 				})
-			}}}, rows...)
+			}})
 	}
 	if len(rows) == 0 {
 		return "", errors.New("this conversation has no message to go back to")

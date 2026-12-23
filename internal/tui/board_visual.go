@@ -23,6 +23,7 @@ type boardVisual struct {
 	manualMerges    map[string]app.ManualCheckedMerge
 	cutOffs         map[string]vm.CutOff
 	failedBuilds    map[string]manualRefusal
+	deliveryStop    string
 	manualChatSaves bool
 	// runtimeOwns is set while the run's pause is one the runtime recovers by
 	// itself (an out-of-limit pause: it moves the task or waits for a provider

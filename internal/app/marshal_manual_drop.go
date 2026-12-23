@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/events"
@@ -41,9 +42,11 @@ func (s *MarshalService) dropOwnerTask(ctx context.Context, runID string, run ma
 				return "", err
 			}
 			defer release()
-			if err := s.removeDroppedTaskWorktree(context.WithoutCancel(ctx), runID, *t); err != nil {
+			kept, err := s.removeDroppedTaskWorktree(context.WithoutCancel(ctx), runID, *t)
+			if err != nil {
 				return "", err
 			}
+			return taskID + " was already dropped." + keptFoldersNote(kept), nil
 		}
 		return taskID + " was already dropped.", nil
 	}
@@ -149,6 +152,7 @@ func (s *MarshalService) dropOwnerTask(ctx context.Context, runID string, run ma
 	s.forgetLaneAdmissionRetry(runID, taskID)
 	cleanupCtx := context.WithoutCancel(ctx)
 	var cleanupErr error
+	var keptFolders []string
 	if auto {
 		// Keep the checkout too so uncommitted work from an interrupted worker survives.
 		writer := s.runWriter(runID)
@@ -164,7 +168,7 @@ func (s *MarshalService) dropOwnerTask(ctx context.Context, runID string, run ma
 			return "", fmt.Errorf("%s is dropped, but worker cleanup needs attention: %w", taskID, err)
 		}
 	} else {
-		cleanupErr = s.removeDroppedTaskWorktree(cleanupCtx, runID, *t)
+		keptFolders, cleanupErr = s.removeDroppedTaskWorktree(cleanupCtx, runID, *t)
 	}
 
 	// Tasks that waited for it no longer do: their contract changes with the
@@ -192,30 +196,91 @@ func (s *MarshalService) dropOwnerTask(ctx context.Context, runID string, run ma
 			reply += " Its branch " + t.Branch + " is kept."
 		}
 	}
-	return reply + next, nil
+	return reply + keptFoldersNote(keptFolders) + next, nil
 }
 
-func (s *MarshalService) removeDroppedTaskWorktree(ctx context.Context, runID string, t marshal.Task) error {
+// keptFoldersNote names the folders of earlier builds a drop left in place.
+func keptFoldersNote(kept []string) string {
+	if len(kept) == 0 {
+		return ""
+	}
+	return " Unfinished work of an earlier build is kept in " + strings.Join(kept, ", ") + "."
+}
+
+// removeDroppedTaskWorktree removes the task's folder and the folders its
+// earlier, stopped builds left: each build has a branch and a folder of its own.
+// A folder of an earlier build that still holds unfinished work, or that the
+// owner works in, stays; kept names those.
+func (s *MarshalService) removeDroppedTaskWorktree(ctx context.Context, runID string, t marshal.Task) (kept []string, err error) {
 	if s.Worktrees == "" || t.Branch == "" {
-		return nil
-	}
-	path := filepath.Join(s.Worktrees, taskArtifactID(runID, t))
-	if _, err := os.Lstat(path); errors.Is(err, os.ErrNotExist) {
-		return nil
-	} else if err != nil {
-		return fmt.Errorf("%s is dropped, but its worktree could not be inspected: %w", t.PlanTaskID, err)
-	}
-	if t.StaleProcessExitUnverified || s.dispatchLive(runID, t.PlanTaskID) {
-		return fmt.Errorf("%s is dropped, but its worktree is still held because worker exit has not been verified", t.PlanTaskID)
+		return nil, nil
 	}
 	wm := worktree.New(s.Repository, s.Worktrees)
-	if err := wm.RemoveFinished(ctx, model.Worktree{Path: path, Branch: t.Branch}); err != nil {
-		return fmt.Errorf("%s is dropped, but its worktree could not be removed: %w", t.PlanTaskID, err)
+	path := filepath.Join(s.Worktrees, taskArtifactID(runID, t))
+	var current, earlier []model.Worktree
+	if _, err := os.Lstat(path); err == nil {
+		current = append(current, model.Worktree{Path: path, Branch: t.Branch})
+	} else if !errors.Is(err, os.ErrNotExist) {
+		return nil, fmt.Errorf("%s is dropped, but its worktree could not be inspected: %w", t.PlanTaskID, err)
 	}
-	if s.runtime != nil {
-		projectknowledge.RemoveWorktreeIndex(s.runtime.layout.RuntimeDir, path)
+	checkouts, err := wm.Checkouts(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("%s is dropped, but its worktrees could not be listed: %w", t.PlanTaskID, err)
 	}
-	return nil
+	for _, c := range checkouts {
+		if c.Branch != t.Branch && marshalBranchOfTask(c.Branch, runID, t.PlanTaskID) {
+			earlier = append(earlier, c)
+		}
+	}
+	if len(current)+len(earlier) == 0 {
+		return nil, nil
+	}
+	if t.StaleProcessExitUnverified || s.dispatchLive(runID, t.PlanTaskID) {
+		return nil, fmt.Errorf("%s is dropped, but its worktree is still held because worker exit has not been verified", t.PlanTaskID)
+	}
+	forget := func(path string) {
+		if s.runtime != nil {
+			projectknowledge.RemoveWorktreeIndex(s.runtime.layout.RuntimeDir, path)
+		}
+	}
+	for _, c := range current {
+		if err := wm.RemoveFinished(ctx, c); err != nil {
+			return nil, fmt.Errorf("%s is dropped, but its worktree could not be removed: %w", t.PlanTaskID, err)
+		}
+		forget(c.Path)
+	}
+	for _, c := range earlier {
+		release, err := s.hostSessions().claimFolder(c.Path)
+		if err != nil {
+			kept = append(kept, c.Path)
+			continue
+		}
+		err = wm.RemoveFinished(ctx, c)
+		release()
+		if errors.Is(err, model.ErrDirtyWorktree) {
+			kept = append(kept, c.Path)
+			continue
+		}
+		if err != nil {
+			return kept, fmt.Errorf("%s is dropped, but the folder of an earlier build could not be removed: %w", t.PlanTaskID, err)
+		}
+		forget(c.Path)
+	}
+	return kept, nil
+}
+
+// marshalBranchOfTask reports whether branch is one this run gave the task,
+// for any of its builds.
+func marshalBranchOfTask(branch, runID, taskID string) bool {
+	if branch == marshalTaskBranch(runID, taskID, 0) {
+		return true
+	}
+	parts := strings.Split(branch, "/")
+	if len(parts) != 4 {
+		return false
+	}
+	revision, err := strconv.ParseInt(strings.TrimPrefix(parts[2], "r"), 10, 64)
+	return err == nil && branch == marshalTaskBranch(runID, taskID, revision)
 }
 
 func manualStateWords(state marshal.TaskState) string {
