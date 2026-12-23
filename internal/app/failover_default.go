@@ -141,7 +141,7 @@ func (s *MarshalService) recoveryAdmission(_ context.Context, run marshal.Run, t
 
 func (s *MarshalService) takeRecoveryStarts([]string, time.Time, int) func() { return func() {} }
 
-func (s *MarshalService) reserveRecoveryStart(_ context.Context, run marshal.Run, t marshal.Task, _ string) (func(), error) {
+func (s *MarshalService) reserveRecoveryStart(_ context.Context, _ string, run marshal.Run, t marshal.Task, _ string) (func(), error) {
 	if adm := s.hostLaneCapAdmission(run, t, nil); !adm.Allowed {
 		return nil, &DispatchAdmissionError{Admission: adm}
 	}

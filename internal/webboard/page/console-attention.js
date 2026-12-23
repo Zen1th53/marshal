@@ -823,7 +823,7 @@ function runOffer(f, words, runId, controller) {
     const offers = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
       c.token && c.op === "manual/build" && c.target.kind === "run" && c.taskId && named.includes(c.taskId) &&
       c.runId === c.target.id && (!runId || c.runId === runId)) : [];
-    return offers.length === 1 ? {cap: offers[0], label: "Build " + offers[0].taskId} : null;
+    return offers.length === 1 ? {cap: offers[0], label: /build was interrupted/i.test(words) ? "Continue" : "Build " + offers[0].taskId} : null;
   }
   const step = /^every task is merged: (run the final check|close the run to deliver it)/.exec(words)?.[1];
   const op = step && (step.startsWith("run") ? "manual/check" : "manual/close");
@@ -933,7 +933,7 @@ function selection(f, kind, review, controller) {
     // Delegate pause confirmation (including safety stop) to its own controller.
     if (!f.decision && controller.pause && controller.cardButtons) {
       for (const b of controller.cardButtons(f)) {
-        const op = {y: "continue", "⏎": "continue", w: "wait", d: "details", n: "accept-na", k: "drop-task", x: "stop"}[b.key];
+        const op = {y: "continue", "⏎": "continue", w: "wait", d: "details", n: "accept-na", k: "drop-task", b: "keep", x: "stop"}[b.key];
         const name = "choice:pause/" + op + "/";
         if (!op || !tokens[name]) continue;
         const move = p.kind === "quota" && op === "continue" && /^move to (\S+)$/i.exec(b.label);

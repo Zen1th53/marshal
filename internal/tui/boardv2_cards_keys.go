@@ -375,6 +375,14 @@ func (w *Workspace) handleV2PauseKey(event KeyEvent, z v2Pause) bool {
 	}
 	key := string(event.Rune)
 	op := webboard.PauseOp(key)
+	if op == "pause/keep" && z.canKeepBranch() {
+		w.askKeyStep(event, "keep the integration branch and close without delivery", func() {
+			if current, ok := w.currentPause(z.enter.binding); ok {
+				w.runPauseAction(op, current)
+			}
+		})
+		return true
+	}
 	if op == "pause/stop" {
 		// x only asks; a deliberate Enter stops (handleDecisionFocusKey),
 		// as the Web Board asks before its own stop.
@@ -494,7 +502,7 @@ func (w *Workspace) armRunStop(event KeyEvent, z v2Pause) {
 // Web Board's stop comes here only after its own confirmation.
 func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 	ctx := w.workers.context()
-	if w.attachedWindow() && (op == "pause/continue" || op == "pause/wait" || op == "pause/stop") {
+	if w.attachedWindow() && (op == "pause/keep" || op == "pause/continue" || op == "pause/wait" || op == "pause/stop") {
 		if text, err, handled := w.pressPauseInHost(op, z); err != nil {
 			w.sayHostPressFailed(err)
 			return true
@@ -506,6 +514,26 @@ func (w *Workspace) runPauseAction(op string, z v2Pause) bool {
 		}
 	}
 	switch op {
+	case "pause/keep":
+		if !z.canKeepBranch() {
+			return false
+		}
+		owner, err := w.manualOwner(ctx)
+		if err != nil {
+			w.memoryAnswer(err.Error(), true)
+			return true
+		}
+		m, service, id, provider, err := w.marshalActive(owner)
+		if err != nil || id != z.runID {
+			w.memoryAnswer(errCardGone.Error(), true)
+			return true
+		}
+		text, err := w.marshalCloseUndelivered(owner, m, service, id, provider)
+		if err != nil {
+			w.memoryAnswer(err.Error(), true)
+		} else {
+			w.memoryAnswer(text, false)
+		}
 	case "pause/continue":
 		// The Web's press has no owner in its context yet, the terminal's has.
 		if owner, err := w.manualOwner(ctx); err == nil {

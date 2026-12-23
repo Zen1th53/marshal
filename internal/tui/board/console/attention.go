@@ -13,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/permission"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/inbox"
+	"github.com/rivo/uniseg"
 )
 
 // AttentionID travels back to the controller intact. Never display or log it.
@@ -32,6 +33,8 @@ type AttentionItem struct {
 	Call, Tree string
 	Expires    time.Time
 	Files      []AttentionFile
+	// Clickable permits a single click on a recovery answer. Other cards keep their confirmations.
+	Clickable bool
 	// Where says how to answer what this card has no key for.
 	Where string
 	// Urgent is a question that ends by itself soon: it comes to the front once.
@@ -117,6 +120,7 @@ type Attention struct {
 	keys, shown, diff         bool
 	file, offset, page, limit int
 	painted                   []attentionOption
+	optionRow                 int
 	diffRows                  []threadRow
 	diffWidth                 int
 	diffNamed                 bool
@@ -287,6 +291,34 @@ func (a *Attention) Holds(match func(kind string) bool) bool {
 	return slices.ContainsFunc(a.items, func(it AttentionItem) bool { return match(it.Card.Kind) })
 }
 
+// OptionRows reports the complete, visible answer rows of the painted card.
+func (a *Attention) OptionRows(visit func(row, width int, choice vm.Choice)) {
+	if !a.shown || !a.current().Clickable || a.diff || a.optionRow < 0 {
+		return
+	}
+	for i, o := range a.painted {
+		k, label := o.words("")
+		if !a.keys && !o.numbered() {
+			k = "tab " + k
+		}
+		visit(a.optionRow+i, uniseg.StringWidth(k+" "+label), o.choice)
+	}
+}
+
+// Click submits only an answer still offered by the same card.
+func (a *Attention) Click(revision, key string) {
+	if !a.shown || !a.current().Clickable || a.current().Card.Revision != revision || a.choice.ID != "" || a.input.WantsText() {
+		return
+	}
+	for _, o := range a.painted {
+		if o.key == key && a.available(o.choice) {
+			a.choice = o.choice
+			a.submit()
+			return
+		}
+	}
+}
+
 // Offers reports whether the painted card shows key.
 func (a *Attention) Offers(key string) bool {
 	return a.shown && slices.ContainsFunc(a.painted, func(o attentionOption) bool { return o.key == key })
@@ -377,7 +409,7 @@ func (a *Attention) options() []attentionOption {
 				o.key, o.action = "n", 'd'
 			}
 		case "old-workers.remove", "old-workers.keep", "old-workers.list",
-			"worker-limit.move", "worker-limit.wait", "worker-limit.stop",
+			"pause.keep", "worker-limit.retry", "worker-limit.move", "worker-limit.wait", "worker-limit.stop",
 			"limit-low.continue", "limit-low.wait", "finished.seen", PlannerChoice:
 			o.key = c.Key
 		case "card.choose":

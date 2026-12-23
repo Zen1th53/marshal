@@ -381,6 +381,10 @@ func afterConversation(lines, card []string) []string {
 	if len(card) == 0 || len(lines) < 3 {
 		return lines
 	}
+	return slices.Insert(lines, conversationEnd(lines), card...)
+}
+
+func conversationEnd(lines []string) int {
 	end := len(lines) - 3
 	at := end
 	for at > 0 && strings.TrimSpace(StripANSI(lines[at-1])) == "" {
@@ -389,7 +393,7 @@ func afterConversation(lines, card []string) []string {
 	if at < end && at > 0 {
 		at++
 	}
-	return slices.Insert(lines, at, card...)
+	return at
 }
 
 func renderConsoleBody(home console.View, body vm.Board, thread *consoleThread) []string {
@@ -470,6 +474,11 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	status := console.StatusView{StatusEditor: c.editor, Keys: home.Keys,
 		ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
 	status.Open = status.Open && home.Keys
+	if !home.Asking && !status.Open && !listing && !b.Top.ChooseWorkMode && c.actor == "owner" {
+		status.ModeCells = func(start, end int) {
+			v.hit(boardHit{kind: hitConsoleMode, row: rows - 1, x0: 6 + start, x1: 6 + end, id: b.Top.WorkMode})
+		}
+	}
 	// The colored line owns the entire last row, including the focus
 	// badge. Use the home callback directly for unstyled output.
 	if home.Plain {
@@ -568,6 +577,15 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 				home.Status = func(_ vm.Board, room int) string { return status.Line(b, room) }
 			}
 			lines = renderConsoleBody(home, body, thread)
+			target := a.dock.Target()
+			if !asking && c.actor == "owner" && len(lines) >= 3 {
+				start := conversationEnd(lines) + len(a.warning)
+				a.dock.OptionRows(func(row, width int, choice vm.Choice) {
+					if width <= view.Cols-6 && len(choice.Key) == 1 {
+						v.hit(boardHit{kind: hitConsoleAnswer, row: start + row, x0: 4, x1: 4 + width, id: target.Revision, action: rune(choice.Key[0])})
+					}
+				})
+			}
 			lines = afterConversation(lines, card)
 		}
 		if len(card) == 0 {

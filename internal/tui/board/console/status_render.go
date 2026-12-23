@@ -199,9 +199,13 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if len(mode) > room {
 			mode = mode[:room]
 		}
+		if v.ModeCells != nil && mode == b.Top.WorkMode {
+			v.ModeCells(0, len(mode))
+		}
 		return v.paintStatus(v.field(mode, room), statusAccent, true)
 	}
 	var line strings.Builder
+	offset := 0
 	for _, id := range ids {
 		if widths[id] == 0 {
 			continue
@@ -209,6 +213,10 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if line.Len() > 0 {
 			line.WriteString(v.paintStatus(v.glyph("›", ">"), statusMuted, true))
 		}
+		if id == "mode" && v.ModeCells != nil {
+			v.ModeCells(offset, offset+widths[id]-1)
+		}
+		offset += widths[id]
 		line.WriteString(v.renderSegment(id, values[id], b.Marshal, r, resetTone))
 	}
 	left := room - max(0, width)

@@ -151,7 +151,7 @@ func (w *Workspace) consoleSwitchMode(ctx context.Context) {
 	if w.boardV2().Top.WorkMode == "auto" {
 		mode = "manual"
 	}
-	w.chooseWorkMode(ctx, mode)
+	w.saveWorkMode(ctx, mode, false)
 }
 
 // consoleTakeKeys leaves TYPE, as Tab does, for a function that works in KEYS.

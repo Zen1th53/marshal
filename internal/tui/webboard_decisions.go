@@ -318,7 +318,7 @@ func (w *Workspace) webDecideNow(cur v2Decision, d *webboard.Decision, c webboar
 			done.Status = "started"
 		}
 		return done
-	case workerLimitMove, workerLimitWait, workerLimitStop:
+	case workerLimitRetry, workerLimitMove, workerLimitWait, workerLimitStop:
 		text, err := w.decideWorkerLimit(d.Revision, c.ID)
 		if errors.Is(err, errWorkerLimitChanged) {
 			return staleCard("The question about the limit changed. Look at the card again.")
