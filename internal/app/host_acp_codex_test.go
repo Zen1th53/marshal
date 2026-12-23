@@ -64,7 +64,7 @@ func newCodexBench(t *testing.T, scenarios ...string) *codexBench {
 		t.Fatal("Codex has no converter")
 	}
 	t.Cleanup(func() { hostBridges["codex"] = before })
-	registerHostBridge("codex", hostBridge{sharesSessions: before.sharesSessions, convert: func(l HostLaunch) (bridgedLaunch, error) {
+	registerHostBridge("codex", hostBridge{sharesSessions: before.sharesSessions, anyVersion: before.anyVersion, convert: func(l HostLaunch) (bridgedLaunch, error) {
 		made, err := codexOverACP(l)
 		open := made.Open
 		made.Open = func(o chattransport.DriverOptions) (chattransport.SessionDriver, error) {
@@ -208,13 +208,17 @@ func TestCodexModelThatIsNotOffered(t *testing.T) {
 // Codex over the adapter that does not leave approvals to the owner is closed,
 // and Marshal's own connection says why it took over.
 func TestCodexWithoutTheOwnerGoesDirect(t *testing.T) {
+	var newest *codexBench
 	why := func(c *carriedChat) {
 		t.Helper()
 		c.over("direct")
 		c.until("the reason", func() bool { return strings.Contains(c.transcriptText(), acp.ErrNotOwnersMode.Error()) })
+		if newest.failed != 0 {
+			t.Error("the version of the adapter was blamed")
+		}
 	}
 	b := newCodexBench(t, "mode-stuck")
-	b.deaf = true
+	newest, b.deaf = b, true
 	c := b.newChat()
 	why(c)
 	if len(b.direct.Launches()) != 1 || len(b.wrote("turn")) != 0 || len(b.wrote("end")) != 1 {
@@ -222,6 +226,7 @@ func TestCodexWithoutTheOwnerGoesDirect(t *testing.T) {
 	}
 
 	b = newCodexBench(t, "crash-in-text", "mode-other-after-resume-codex")
+	newest = b
 	c = b.newChat()
 	c.over("ACP 2.17.0")
 	c.send("one", "question one")

@@ -26,7 +26,9 @@ import (
 // codexOverACPByDefault decides while the owner has chosen nothing.
 const codexOverACPByDefault = true
 
-func init() { registerHostBridge("codex", hostBridge{convert: codexOverACP}) }
+func init() {
+	registerHostBridge("codex", hostBridge{convert: codexOverACP, anyVersion: func(err error) bool { return errors.Is(err, acp.ErrNotOwnersMode) }})
+}
 
 // SwitchCodexOverACP puts the owner's choice for Codex before a source of
 // adapters. chosen returns the choice, and false for set when there is none.
