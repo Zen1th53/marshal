@@ -81,12 +81,23 @@ func showSettingCaps() []SettingCapability {
 		settingscatalog.MarshalChoiceKey, settingscatalog.WorkerChoiceKey("claude"))
 	set(settingscatalog.ClaudeChatServicesKey, "on", "off")
 	set(settingscatalog.ReadClaudeLimitsKey, "on", "off")
+	for _, key := range settingscatalog.AdapterKeys() {
+		set(key, settingscatalog.AdapterValues(key)...)
+	}
+	set("claude-adapter-version", "Update now", "Remove")
+	set("codex-adapter-version", "Download")
 	return out
 }
 
 func showSettingRows(s marshal.Settings) []settingscatalog.Row {
 	rows := append(settingscatalog.Rows(s, 1), settingscatalog.PolicyRows()...)
-	return append(rows, settingscatalog.UserRows(settingscatalog.Preferences{}, func(string) string { return "" })...)
+	rows = append(rows, settingscatalog.UserRows(settingscatalog.Preferences{}, func(string) string { return "" })...)
+	for _, a := range [][3]string{{"claude", "Claude Code", "0.119.2 on Node.js 24"}, {"codex", "Codex", "not installed"}} {
+		at := slices.IndexFunc(rows, func(r settingscatalog.Row) bool { return r.Key == a[0]+"-adapter-updates" })
+		rows = slices.Insert(rows, at+1, settingscatalog.Row{Key: a[0] + "-adapter-version", Value: a[2], Effective: a[2], Next: a[2], Scope: "user", Source: "Marshal's adapter folder",
+			Applies: settingscatalog.AdapterApplies, OwnerOnly: true, Help: "Which version of the " + a[1] + " adapter Marshal has installed."})
+	}
+	return rows
 }
 
 func editRow(rows []settingscatalog.Row, key string, do func(*settingscatalog.Row)) {

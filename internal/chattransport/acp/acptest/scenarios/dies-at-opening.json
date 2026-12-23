@@ -1,0 +1,4 @@
+{
+  "about": "The agent greets and ends when it has to open a session.",
+  "on": {"session/new": {"crash": "Error: the session could not start"}, "session/resume": {"crash": "Error: the session could not start"}}
+}

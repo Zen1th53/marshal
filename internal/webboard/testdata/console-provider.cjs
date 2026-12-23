@@ -93,6 +93,9 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   await settle();
   assert.match(p.text(), /Claude 2\.1\.0\s+context 25%\s+shop\s+main\s+Max\s+o\*\*\*@e\*\*\*/);
   assert.match(p.text(), /The message went out without a\.txt/);
+  p.show({...full(), connection: "ACP 0.119.2"});
+  assert.match(p.text(), /ACP 0\.119\.2/);
+  p.show(full());
 
   p.type("/");
   const rows = () => p.menu.children.map(r => r.children[0].textContent);

@@ -1,0 +1,4 @@
+{
+  "about": "A turn that waits until something is added to it or it is stopped.",
+  "turns": [{"steps": [{"say": "I am working."}, {"hold": true}, {"say": "You added: {added}"}]}]
+}

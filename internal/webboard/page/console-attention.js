@@ -226,7 +226,7 @@ export function createAttention(root, controller) {
     function tick() {
       const seconds = Math.floor((performance.now() - observed.get(current?.shown)) / 1000);
       const two = n => String(n).padStart(2, "0"), min = Math.floor(seconds / 60);
-      const label = !model.quiet && seconds >= 0 ? "waits " + (min < 60 ? min : Math.floor(min / 60) + ":" + two(min % 60)) + ":" + two(seconds % 60) : "";
+      const label = !model.quiet && !model.progress && seconds >= 0 ? "waits " + (min < 60 ? min : Math.floor(min / 60) + ":" + two(min % 60)) + ":" + two(seconds % 60) : "";
       if (wait.textContent !== label) wait.textContent = label;
     }
     const facts = element("div", "ca-facts");
@@ -1241,7 +1241,9 @@ function selection(f, kind, review, controller) {
   // waits. They change in place, so that they never take a click away. Its
   // revision and its answers name the account. The Board's card ID follows the
   // words, so it moves with them.
-  const moving = d?.kind === "codex-account";
+  // An adapter that is being set up only tells how far it is.
+  const progress = d?.kind === "adapter" && !d.choices?.length;
+  const moving = d?.kind === "codex-account" || progress;
   const identity = JSON.stringify([kind, f.console.quietResult, f.console.mode,
     moving ? null : f.act?.card, subject, d?.revision, d?.binding,
     d?.plan?.digest, title, moving ? null : lines, details?.scope, task?.result, diffs,
@@ -1249,7 +1251,7 @@ function selection(f, kind, review, controller) {
   // A hand-in and a delivery are reviewed: their changes are on the way.
   const awaits = !diffs.length && !!controller.evGet && !f.console.quietResult && (!!link?.resultId || d?.kind === "delivery");
   const said = kind === "chat" && !!f.nowLine?.chatAsked && !f.nowLine.chatPrompt && !actions.length;
-  return {identity, key, said, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, quiet: f.console.quietResult,
+  return {identity, key, said, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, progress, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     // The page has a place for what the terminal reaches with a command.
     lines: lines.filter(Boolean).map(line => line.replace("change it in /marshal settings", "change it in Settings")), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};

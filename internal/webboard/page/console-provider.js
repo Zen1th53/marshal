@@ -860,6 +860,7 @@ function createConsoleProvider(composer, board, sent) {
     const f = facts || {}, can = f.can || {};
     const pickable = kind => chosen(kind) ? chosen(kind) + (f[kind].chosenBy === "owner" ? " (chosen by you)" : "") : why(kind) || "Not known yet.";
     row("Provider", (provider ? who() : "Not known yet.") + (f.cliVersion ? " " + f.cliVersion : ""));
+    row("Connection", !f.connection ? undefined : f.connection === "direct" ? "Marshal's own connection." : "Over the ACP adapter " + f.connection.replace(/^ACP /, "") + ".");
     row("Title", f.title || undefined);
     row("Signed in", f.signedIn === true ? "Yes." : f.signedIn === false ? "No. Limits shows how to sign in." : "Not known yet.");
     row("Account", known(f.account));
@@ -954,6 +955,7 @@ function createConsoleProvider(composer, board, sent) {
       place?.folder || "folder ?", place?.branch || "branch ?",
       facts?.signedIn === false ? "not signed in" : facts?.plan || "plan ?"
     ];
+    if (facts?.connection) parts.push(facts.connection);
     if (facts?.account) parts.push(facts.account);
     const writes = owner && !!input.value.trim() && !/^\s*\//.test(composer.text()) && !pictures.length;
     const labels = Object.keys(kinds).map(kind => {

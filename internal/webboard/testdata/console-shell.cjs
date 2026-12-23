@@ -87,6 +87,9 @@ test('The heading is one sentence on what waits, else on what Marshal does', () 
     return text;
   };
   assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' } }), 'Nothing waits on you.');
+  const adapter = choices => lead({ attention: { kind: 'decision', remaining: 0 } }, { decision: { kind: 'adapter', choices } });
+  assert.equal(adapter([]), 'Marshal is setting up an adapter.');
+  assert.equal(adapter([{ id: 'adapter.fetch' }]), 'One decision waits on you.');
   assert.equal(lead({ run: 'ready' }, { top: { state: 'READY' }, thread: { turns: [{ state: 'running' }] } }), 'Marshal is replying.');
   // An order that Marshal carried out stands below the answer that is still written, and is no answer itself.
   const ordered = { state: 'complete', engine: 'Marshal' };

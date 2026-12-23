@@ -21,11 +21,19 @@ const settingPinKey = "setting-pin"
 // webOwnerSettingCapabilities are the actions that are the owner's alone
 // and are not project settings. They are bound to the project's settings
 // revision, like every other change from the page.
-func webOwnerSettingCapabilities(revision int64) []webboard.SettingCapability {
+func (w *Workspace) webOwnerSettingCapabilities(revision int64) []webboard.SettingCapability {
 	action := func(key string, values []string) webboard.SettingCapability {
 		return webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: key}, Revision: revision, Values: values}
 	}
 	out := []webboard.SettingCapability{action(settingPinKey, pinnableRows()), action(settingscatalog.ClaudeChatServicesKey, []string{"on", "off"})}
+	for _, key := range settingscatalog.AdapterKeys() {
+		out = append(out, action(key, settingscatalog.AdapterValues(key)))
+	}
+	for _, provider := range []string{"claude", "codex"} {
+		if key := provider + adapterVersionRow; len(w.adapterChoices(key)) > 0 {
+			out = append(out, action(key, w.adapterChoices(key)))
+		}
+	}
 	if homes := settingscatalog.CodexHomeLabels(); len(homes) > 1 {
 		account := action(settingscatalog.CodexHomeKey, append([]string{settingscatalog.CodexHomeStart}, homes...))
 		account.Warning = "New Codex work uses the account you choose. Work and chats already running keep theirs."
@@ -101,6 +109,8 @@ func (w *Workspace) webOwnerSetting(a webboard.Action, i store.WebIntent) webboa
 	var err error
 	if i.Key == settingPinKey {
 		text, err = "Pinned. Marshal will not change this setting.", pinSetting(ctx, st, i)
+	} else if provider := adapterVersionProvider(i.Key); provider != "" {
+		text, err = w.actOnAdapter(ctx, provider, i.Value)
 	} else {
 		text, err = w.applyUserSettingContext(ctx, i.Key, i.Value, "owner")
 	}

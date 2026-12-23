@@ -1,0 +1,8 @@
+{
+  "about": "An agent that must not touch the project tries to: a command, a project file, a planning file.",
+  "turns": [
+    {"steps": [{"tool": {"name": "Bash", "input": {"command": "touch from-the-shell"}, "ask": true}}, {"say": "I tried a command."}]},
+    {"steps": [{"tool": {"name": "Write", "input": {"file_path": "main.go", "content": "x"}, "ask": true}}, {"say": "I tried a project file."}]},
+    {"steps": [{"tool": {"name": "Write", "input": {"file_path": "docs/plan.md", "content": "x"}, "ask": true}}, {"say": "I tried a planning file."}]}
+  ]
+}

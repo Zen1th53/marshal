@@ -500,6 +500,24 @@ async function oldWorkers() {
   }
 }
 
+// An adapter that is being set up asks nothing: no waiting clock, and its
+// progress moves on the same card.
+async function adapterProgress() {
+  const v = mount({decide() {}});
+  const at = (card, line) => {
+    const f = decision("adapter", [], {title: "Setting up Claude Code…", summary: line, revision: "adapter:claude:2"});
+    f.act.card = card;
+    return f;
+  };
+  v.update(at("a", "Looking for the newest version."));
+  const card = v.one("SECTION");
+  now += 5000;
+  v.update(at("b", "12 of 40 MB"));
+  assert.equal(v.one("SECTION"), card);
+  assert.match(v.root.textContent, /12 of 40 MB/);
+  assert.doesNotMatch(v.root.textContent, /waits \d|Looking for/);
+}
+
 // Every line of a long file keeps its colour, a part at a time.
 // The figures of the used-up account's question move in place. Another
 // account on offer is another card.
@@ -762,6 +780,7 @@ function savedAnswer() {
   await owner();
   await oldWorkers();
   await codexAccount();
+  await adapterProgress();
   motion();
   facts();
   await longDiff();

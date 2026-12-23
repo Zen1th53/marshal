@@ -128,7 +128,13 @@ const words = {
   [engineKey]: ["The Marshal", "Talks with you, plans and decides. Another engine starts with the next conversation."],
   "marshal-choice": ["The Marshal’s model", "It applies from the next conversation."],
   "claude-worker-choice": ["Claude workers", "New Claude tasks start with it."], "codex-worker-choice": ["Codex workers", "New Codex tasks start with it."],
-  "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."]
+  "agy-worker-choice": ["Antigravity workers", "New Antigravity tasks start with it."], "opencode-worker-choice": ["OpenCode workers", "New OpenCode tasks start with it."],
+  "claude-adapter": ["Claude Code adapter", "Your conversations with Claude Code run over it. When it cannot start, Marshal uses its own connection and says why."],
+  "claude-adapter-updates": ["New versions of the Claude Code adapter", "They count from the next conversation."],
+  "claude-adapter-version": ["Installed Claude Code adapter", "It stands in Marshal’s own folder."],
+  "codex-adapter": ["Codex adapter", "Your conversations with Codex run over it. When it cannot start, Marshal uses its own connection and says why."],
+  "codex-adapter-updates": ["New versions of the Codex adapter", "They count from the next conversation."],
+  "codex-adapter-version": ["Installed Codex adapter", "It stands in Marshal’s own folder."]
 };
 
 // What can be pressed for a setting that is a number. Any other number is
@@ -189,6 +195,8 @@ function offers(item, kept) {
     kept.set(key + name, all);
     return all;
   };
+  // These are done, not chosen: the row says what is there, the buttons change it.
+  if (acts(key)) return {kind: "acts", groups: [], acts: values};
   if (values.length) {
     const all = item.locked && !values.includes("auto") ? ["auto", ...values] : values;
     const flip = values.length === 2 && values.includes("on") && values.includes("off");
@@ -228,6 +236,8 @@ function offers(item, kept) {
   }
   return {kind: "text", groups: []};
 }
+
+const acts = key => /-adapter-version$/.test(key);
 
 // The value that takes a change back.
 function before(row) {
@@ -348,7 +358,7 @@ export function mountConsoleSettings(root, host) {
         const applied = receipt?.status === "applied";
         if (applied && drafts.get(key)?.value === value) drafts.delete(key);
         note = [receipt?.result || receipt?.text || (applied ? "Saved." : "Check the receipt before trying again."),
-          applied ? "ok" : "bad", applied && !pin && !restart && from !== value ? from : undefined, applied && !pin && !restart ? value : undefined];
+          applied ? "ok" : "bad", applied && !pin && !restart && !acts(key) && from !== value ? from : undefined, applied && !pin && !restart ? value : undefined];
       } catch (error) {
         note = [error?.message || "Could not check the change.", "bad"];
       }
@@ -570,7 +580,7 @@ export function mountConsoleSettings(root, host) {
 
     // The control is built again only when what it offers changes, so that a
     // press is seen as one movement.
-    const shape = JSON.stringify([item.lock ? "locked" : offer.kind, item.lock ? [item.current, item.reason] : "", !offer.groups.length && known,
+    const shape = JSON.stringify([item.lock ? "locked" : offer.kind, item.lock ? [item.current, item.reason] : "", !offer.groups.length && known, offer.acts,
       offer.groups.map(g => [g.label, g.choices.map(o => [o.value, o.name, o.pick, o.forbidden, o.level])])]);
     if (shape !== c.shape) {
       const focus = c.control.contains(doc.activeElement) ? doc.activeElement.dataset.focus : "";
@@ -589,12 +599,14 @@ export function mountConsoleSettings(root, host) {
         c.sets = offer.groups.map((g, i) => { const made = group(c, item, offer, g, i, offset); offset += g.choices.length; if (old?.[i]) made.at = old[i]; return made; });
       } else {
         const still = add(c.control, "p", null, "cs-still");
-        add(still, hasValue(known) ? "code" : "b", hasValue(known) ? known : "Nothing set");
-        button(still, hasValue(known) ? "Change" : "Write one", key + ":write", () => {
+        const act = offer.acts;
+        add(still, hasValue(known) && !act ? "code" : "b", !hasValue(known) ? "Nothing set" : act ? known.charAt(0).toUpperCase() + known.slice(1) : known);
+        if (act) for (const v of act) button(still, v, key + ":" + v, () => send(key, v), "cs-quiet");
+        else button(still, hasValue(known) ? "Change" : "Write one", key + ":write", () => {
           if (openKey !== key) c.head.onclick();
           root.querySelectorAll("[data-focus]").forEach?.(n => { if (n.dataset.focus === key + ":value") n.focus(); });
         }, "cs-quiet");
-        if (hasValue(known)) button(still, "Clear", key + ":clear", () => send(key, key === "worker-test-command" ? "\"\"" : ""), "cs-quiet");
+        if (hasValue(known) && !act) button(still, "Clear", key + ":clear", () => send(key, key === "worker-test-command" ? "\"\"" : ""), "cs-quiet");
       }
       if (focus) Array.from(c.control.querySelectorAll("[data-focus]")).find(n => n.dataset.focus === focus)?.focus({preventScroll: true});
     }
@@ -914,7 +926,7 @@ export function mountConsoleSettings(root, host) {
         item.help = spoken(item.help);
         item.sentence = sentence;
         item.options = meta?.opts;
-        item.group = ["user", "machine", "project file"].includes(item.row.scope) && !["claude-chat-services", "codex-home"].includes(item.row.key) ? "computer" : meta?.g;
+        item.group = ["user", "machine", "project file"].includes(item.row.scope) && !/^(claude-chat-services|codex-home|(claude|codex)-adapter(-updates|-version)?)$/.test(item.row.key) ? "computer" : meta?.g;
       }
       // Passive frames can rotate the command token during typing. Refresh
       // authority without replacing the input, caret or keyboard position.

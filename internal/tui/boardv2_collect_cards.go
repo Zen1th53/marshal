@@ -50,7 +50,7 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 	// Putting one off hides its card but leaves the question open.
 	for _, candidate := range found {
 		switch candidate.kind {
-		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionWorkerLimit, decisionCodexAccount, decisionImportedMemories, decisionLimitLow, decisionFinished:
+		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionWorkerLimit, decisionCodexAccount, decisionImportedMemories, decisionLimitLow, decisionFinished, decisionAdapter:
 			if b.Decision == nil || candidate.kind != d.kind || candidate.key != d.key {
 				b.Home.OtherDecisions++
 				b.Inbox.Beside = append(b.Inbox.Beside, w.redactedLabel(candidate.card.Title))
@@ -158,7 +158,7 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 		// Owner cards are read again during selection. A card that arrived
 		// after the inbox snapshot cannot safely be subtracted from it.
 		switch decision.Kind {
-		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionWorkerLimit, decisionCodexAccount, decisionImportedMemories, decisionLimitLow, decisionFinished, decisionTaskApproval:
+		case decisionProviderHomes, decisionCrash, decisionOldWorkers, decisionWorkerLimit, decisionCodexAccount, decisionImportedMemories, decisionLimitLow, decisionFinished, decisionAdapter, decisionTaskApproval:
 			h.DecisionOutsideInbox = true
 		case decisionAsk:
 			h.UnknownOverlap = in.v.ask == nil || h.AnswerPending || decision.Revision != in.v.ask.decisionKey()

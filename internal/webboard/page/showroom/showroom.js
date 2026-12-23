@@ -395,6 +395,10 @@
     if (key === "setting-pin") {
       const row = rows.find(r => r.key === value.replace(/-choice$/, "-model"));
       if (row) row.source += value.endsWith("-choice") ? " · model: pinned: you set this value · effort: pinned: you set this value" : " · pinned: you set this value";
+    } else if (key.endsWith("-adapter-version")) {
+      const gone = value === "Remove";
+      put(key, gone ? "not installed" : "0.119.2 on Node.js 24");
+      frame.settingsActions.capabilities.find(c => c.op === "settings/set" && c.target.id === key).values = gone ? ["Download"] : ["Update now", "Remove"];
     } else if (pair) value.split(" ").forEach((v, i) => put(pair[1] + (i ? "-effort" : "-model"), v));
     else put(key, value);
     if (key === "marshal-engine") { put("marshal-model", ""); put("marshal-effort", ""); }

@@ -180,14 +180,14 @@ function readings(options, source = options.now ?? options.clock, fallback, rece
   const { tasks, tokens, answer, contextPct, rate } = status;
   const { cpuPct, tempC } = frame?.system || {};
   const thermalGuard = Boolean(status.thermalGuard || frame?.system?.thermalGuard);
-  const { provider, model, modelDefault, effort, contextUsed, contextWindow } = frame?.marshal || {};
+  const { provider, model, modelDefault, effort, connection, contextUsed, contextWindow } = frame?.marshal || {};
   const accounts = frame?.limits?.filter(entry => provider && entry.provider === provider) || [];
   const account = accounts.find(entry => entry.dispatch) || accounts[0];
   const facts = frame?.conversation?.facts;
   const sessionPlan = provider && facts?.provider?.toLowerCase() === provider.toLowerCase() &&
     facts.signedIn !== false && accounts.length <= 1 ? facts.plan : "";
   const named = modelName(model), modelWords = modelDefault ? (named ? named + " (default)" : "default (model unknown)") : named;
-  const modelLabel = [modelWords, modelWords && effort].filter(Boolean).join(" · ");
+  const modelLabel = [modelWords, modelWords && effort, connection].filter(Boolean).join(" · ");
   const engineText = [engineName(provider), modelLabel].filter(Boolean).join(" ");
 
   const dirty = count(repository?.dirty) && repository.dirty > 0 ? repository.dirty : 0;

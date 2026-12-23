@@ -1,0 +1,4 @@
+{
+  "about": "The agent has said everything and ends before it says that the turn is over.",
+  "turns": [{"steps": [{"say": "That was all."}, {"crash": "Error: write EPIPE"}]}]
+}

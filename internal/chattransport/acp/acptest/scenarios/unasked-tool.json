@@ -1,0 +1,4 @@
+{
+  "about": "A command runs although nobody was asked.",
+  "turns": [{"steps": [{"tool": {"name": "Bash", "input": {"command": "touch unasked"}, "output": ""}}, {"say": "Done."}]}]
+}

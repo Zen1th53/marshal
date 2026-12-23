@@ -250,6 +250,16 @@ func showCards(t *testing.T) []*showScene {
 	ask("codex-account", "Another Codex account", vm.Decision{Kind: "codex-account", Title: "Switch the Codex account?",
 		Summary: "Codex has no limit left. It resets 21:40 (in 3h05m).", Lines: cardLines("Codex 2", "has room now · 5h 47% used"), Choices: yesNo("Switch to Codex 2", "Wait for reset")})
 
+	// ---- the adapter of an engine
+	ask("adapter-download", "Download an adapter?", vm.Decision{Kind: "adapter", Title: "Download the Claude Code adapter?",
+		Summary:     "Claude Code is running on Marshal's own connection: the ACP adapter is not downloaded yet.",
+		ChangedNote: "Marshal installs @agentclientprotocol/claude-agent-acp 0.119.2 into its own folder with your npm, without sudo. New Claude Code conversations then use it.",
+		Choices:     choices("adapter.fetch", "claude", "1", "Download the adapter", "adapter.close", "claude", "2", "not now")})
+	ask("adapter-working", "An adapter is being set up", vm.Decision{Kind: "adapter", Title: "Setting up Claude Code…", Summary: "Looking for the newest version."})
+	ask("adapter-node", "The adapter needs Node.js", vm.Decision{Kind: "adapter", Title: "The Codex adapter needs Node.js",
+		Summary: "Codex is running on Marshal's own connection: the adapter needs Node.js 22 or newer, and this machine has none.",
+		Choices: choices("adapter.node", "https://marshal.blackhat.uz/docs/installation/#nodejs-for-the-acp-adapters", "1", "How to get Node.js", "adapter.close", "codex", "2", "close")})
+
 	// ---- the project and this computer
 	files := []vm.CardLine{{Text: "tasks/task.go"}, {Text: "web/index.html"}, {Text: "notes.txt"}}
 	ask("guard", "Files changed outside", vm.Decision{Kind: "guard", Title: "Guard · project files changed outside a run", Summary: "workers should implement; the Marshal was told not to", Lines: files,

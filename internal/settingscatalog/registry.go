@@ -196,6 +196,9 @@ func registrations() []Registration {
 	add(PlaceUser, ReadClaudeLimitsKey, by(DeciderOwner))
 	add(PlaceUser, ClaudeChatServicesKey, by(DeciderOwner))
 	add(PlaceUser, CodexHomeKey, by(DeciderOwner))
+	for _, key := range AdapterKeys() {
+		add(PlaceUser, key, by(DeciderOwner))
+	}
 	add(PlaceConsole, ConsolePreferenceKey, by(DeciderOwner))
 
 	add(PlaceProjectFile, "notifications", by(DeciderOwner))

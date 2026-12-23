@@ -80,6 +80,7 @@ var ringTable = []ringRow{
 
 	{path: "autolayer/*", ring: ringAI, only: []string{"@core", "autolayer/*"}},
 
+	{path: "acpadapter", ring: ringHarness, only: []string{"processgroup", "workerenv"}},
 	{path: "adapter", ring: ringHarness},
 	{path: "adapter/antigravity", ring: ringHarness},
 	{path: "adapter/claude", ring: ringHarness},
@@ -190,6 +191,7 @@ var ringTable = []ringRow{
 	{path: "webboard", ring: ringSurface},
 	{path: "whatsnew", ring: ringSurface, only: []string{}},
 
+	{path: "chattransport/acp/acptest", ring: ringTestOnly},
 	{path: "chattransport/sessiontest", ring: ringTestOnly},
 	{path: "integration", ring: ringTestOnly},
 	{path: "testutil/processcheck", ring: ringTestOnly},

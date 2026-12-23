@@ -1,0 +1,5 @@
+{
+  "about": "Below the adapter runs the vendor's program, which ends when its input closes.",
+  "child": "tidy",
+  "turns": [{"steps": [{"say": "I am working."}, {"hold": true}]}]
+}

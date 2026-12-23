@@ -1,0 +1,13 @@
+{
+  "about": "A version that starts well and then sends a permission request and a report about limits in another form.",
+  "turns": [
+    {"steps": [{"say": "The first answer is fine."}]},
+    {"steps": [
+      {"send": {"method": "quota/status_update", "params": {"limits": [{"name": "five_hour", "percent": "81%"}]}}},
+      {"send": {"id": "own-1", "method": "session/request_permission", "params": {"sessionId": "{session}",
+        "call": {"id": "call-x"}, "answers": ["yes", "no"]}}},
+      {"say": "I got no permission and did nothing."}
+    ]},
+    {"steps": [{"stop": "paused"}]}
+  ]
+}

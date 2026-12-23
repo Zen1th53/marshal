@@ -267,6 +267,8 @@ type Workspace struct {
 	reviewRecoveryOwed atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
+	// adapterStatus is the last reading of the installed ACP adapters.
+	adapterStatus adapterStatusCache
 	// crashAsk is the one-time automatic crash report question
 	// (crash_reports.go).
 	crashAsk crashAskState

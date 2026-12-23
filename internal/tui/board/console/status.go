@@ -353,6 +353,9 @@ func (v StatusView) values(b vm.Board) statusReadings {
 	if strings.TrimSpace(m.Model) != "" && strings.TrimSpace(m.Effort) != "" {
 		engine += v.glyph(" · ", " - ") + statusText(m.Effort)
 	}
+	if connection := statusText(m.Connection); strings.TrimSpace(connection) != "" {
+		engine += v.glyph(" · ", " - ") + connection
+	}
 	v.checkout(&r)
 	out := map[string]string{
 		"engine": v.label(engine),

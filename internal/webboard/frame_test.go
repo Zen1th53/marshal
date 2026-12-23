@@ -795,6 +795,13 @@ func TestFramePlannerResets(t *testing.T) {
 	}
 }
 
+func TestFrameNamesTheConnection(t *testing.T) {
+	f := FromBoard(vm.Board{Marshal: vm.Marshal{Provider: "codex", Connection: "direct"}})
+	if f.Marshal.Connection != "direct" {
+		t.Fatalf("%+v", f.Marshal)
+	}
+}
+
 func TestConsoleFrame(t *testing.T) {
 	b := vm.Board{
 		Top:      vm.TopBar{WorkMode: "manual", Inbox: 3, Built: 2, Failed: 1},

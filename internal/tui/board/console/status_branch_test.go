@@ -149,3 +149,15 @@ func TestPanelTaskActivityWraps(t *testing.T) {
 		}
 	}
 }
+
+// The line names how the conversation reaches its engine.
+func TestStatusNamesTheConnection(t *testing.T) {
+	v, b := branchFixture("engine")
+	b.Marshal = vm.Marshal{Provider: "codex", Model: "fast", Effort: "high"}
+	for connection, want := range map[string]string{"": " codex fast · high ", "direct": " codex fast · high · direct ", "ACP 2.17.0": " codex fast · high · ACP 2.17.0 "} {
+		b.Marshal.Connection = connection
+		if raw := statusRow(t, v.RenderLine(b, 100), 100); !strings.Contains(raw, want) {
+			t.Errorf("%q: %q", connection, raw)
+		}
+	}
+}

@@ -302,6 +302,22 @@ async function run() {
   assert.deepEqual(['failover-order', 'global-cap', 'claude-worker-choice'].map(names), before_);
   assert.equal(ranks(), '231');
   steady.destroy();
+
+  // The adapter's row says what is installed. Its buttons are orders: none
+  // stands as chosen, and none can be taken back by sending the version.
+  const orders = [], adapters = doc.createElement('main'), id = 'codex-adapter-version';
+  const own = mountConsoleSettings(adapters, {submit: async (_, value) => { orders.push(value); return {status: 'applied', result: 'Marshal is getting the Codex adapter.'}; }});
+  own.update({settings: {revision: 1, rows: [{key: id, value: 'not installed', effective: 'not installed', next: 'not installed', scope: 'user', source: 'folder'}]},
+    settingsActions: {projectId: 'project', capabilities: [{op: 'settings/set', token: 'synthetic', target: {kind: 'setting', id}, values: ['Download']}]}});
+  const has = name => adapters.all().find(x => x.dataset.focus === id + ':' + name);
+  assert.match(adapters.textContent, /Not installed/);
+  assert.equal(has('Download').attrs.role, undefined);
+  has('Download').onclick();
+  await flush();
+  assert.deepEqual(orders, ['Download']);
+  assert.match(adapters.textContent, /Marshal is getting the Codex adapter/);
+  assert.ok(!has('undo') && !has('write') && !has('clear'));
+  own.destroy();
   assert.match(said('reading'), /Waiting for a reading\./);
   assert.match(value('missing'), /Nothing set/);
   assert.match(said('unexplained'), /not available.*No reason provided\./);
