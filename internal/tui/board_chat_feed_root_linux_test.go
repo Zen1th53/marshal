@@ -27,7 +27,7 @@ func TestBoardCommandReachesTheChatFeedFromASubfolder(t *testing.T) {
 	for _, start := range []string{sub, link} {
 		w.workDir = start
 		w.recordCommandResult("/marshal build t1", "Building t1.", nil)
-		waitChatEvents()
+		w.chatFeed.writer.Wait()
 		lines, err := boardevents.TakeUnseen(runtime.ProjectRoot(), "marshal")
 		if err != nil || len(lines) != 1 || !strings.HasSuffix(lines[0], "The owner gave /marshal build t1 on the Board: Building t1.") {
 			t.Fatalf("start %s: feed = %q, %v", start, lines, err)
@@ -44,6 +44,7 @@ func TestChatFeedFileHasNoSecretAndMarksWorkerText(t *testing.T) {
 	prev := &MarshalPanel{RunID: "r", run: marshal.Run{Tasks: []marshal.Task{{PlanTaskID: "t1", State: marshal.Dispatched}}}}
 	cur := &MarshalPanel{RunID: "r", run: marshal.Run{Tasks: []marshal.Task{{PlanTaskID: "t1", State: marshal.Escalated, EscalationReason: "needs " + secret}}}}
 	w.recordChatFeed(taskChangeFeed(prev, cur)...)
+	w.chatFeed.writer.Wait()
 	raw, err := os.ReadFile(boardevents.Path(runtime.ProjectRoot()))
 	if err != nil || strings.Contains(string(raw), secret) {
 		t.Fatalf("feed file = %q, %v", raw, err)

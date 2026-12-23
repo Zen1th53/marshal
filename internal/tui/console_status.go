@@ -5,6 +5,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/board/setup"
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -26,6 +27,7 @@ type consoleStatus struct {
 	delivery  consoleDelivery
 	focused   bool
 	loaded    console.AttentionID
+	looked    time.Time  // when evidence was last looked for
 	listHits  []boardHit // rows of the open Functions list
 	editor    console.StatusEditor
 	keys      bool
@@ -170,15 +172,32 @@ func (c *consoleStatus) blurAttention() {
 	c.attention.dock.Handle(console.AttentionKey{Legacy: true})
 }
 
-// Sample the painted hand-in once on the terminal beat, never during
-// paint. Attaching new files would invalidate an in-progress answer.
+// consoleEvidenceRetry is the pause between two looks for a missing diff.
+const consoleEvidenceRetry = 2 * time.Second
+
+// evidenceDue reports that the diff of a card that was looked for in vain is to
+// be looked for again. It waits while the owner is answering the card.
+func (c *consoleStatus) evidenceDue(id console.AttentionID) bool {
+	if id.Kind == decisionFinished {
+		return false // a finished run gets no more hand-ins
+	}
+	ev := c.attention.evidence
+	if ev.tree == id.Tree && ev.revision == id.Revision || c.attention.dock.Answering() || time.Since(c.looked) < consoleEvidenceRetry {
+		return false
+	}
+	c.looked = time.Now()
+	return true
+}
+
+// Sample the painted hand-in on the terminal beat, never during paint, until
+// its diff is there. Attaching new files would invalidate an in-progress answer.
 func (w *Workspace) sampleConsoleEvidence(ctx context.Context) bool {
 	c := w.consoleMount
 	if c == nil || c != w.palette.consoleStatus || c.attention.arm.armed {
 		return false
 	}
 	id := c.attention.dock.Target()
-	if id.Tree == "" || id == c.loaded {
+	if id.Tree == "" || id == c.loaded && !c.evidenceDue(id) {
 		return false
 	}
 	c.loaded = id
@@ -423,6 +442,9 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		}
 	} else if c.focus != nil {
 		feedback = c.answerRows(v, home)
+	}
+	if !home.Asking {
+		feedback = append(feedback, c.usageQuestion(v, b, home, len(feedback))...)
 	}
 	home.Rows -= len(feedback)
 	var typing []string
