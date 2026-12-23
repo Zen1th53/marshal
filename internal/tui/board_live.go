@@ -824,10 +824,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		ui.outSeq, ui.outAt = seq, time.Now()
 	}
 	cursorRow, cursorCol := rows, 1
-	console := w.mountedConsole()
-	if console != nil {
-		console.caretCol = 0
-	}
 	text := w.composer.Text()
 	saying := w.say.open.Load()
 	quitKind, quitHeld := w.quitAsking()
@@ -1025,10 +1021,6 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		lines[row] = PadCell(v.fg("failed", " "+Truncate(cleanBoard(strings.Join(strings.Fields(failure), " ")), cols-1)), cols)
 	}
 	w.boardHits.set(hits)
-	if console != nil && console.caretCol > 0 && console == w.mountedConsole() {
-		// The Console was drawn: its prompt is the row above the status line.
-		cursorRow, cursorCol = max(1, rows-1), console.caretCol
-	}
 	return lines, cursorRow, cursorCol
 }
 

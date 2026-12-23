@@ -57,15 +57,6 @@ func (v View) symbol(glyph, fallback string) string {
 	return glyph
 }
 
-// CaretCol is the column of the caret in the prompt row, counted from 1.
-func (v View) CaretCol() int {
-	at := uniseg.StringWidth(v.symbol("›", ">")) + 1 + uniseg.StringWidth(clean(displayText(v.Draft)))
-	if v.Cols >= 4 {
-		at += 2
-	}
-	return max(1, min(v.Cols, at))
-}
-
 func (v View) prompt() string {
 	w := v.Cols
 	prefix := v.symbol("›", ">")

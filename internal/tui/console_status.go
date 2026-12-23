@@ -33,7 +33,6 @@ type consoleStatus struct {
 	keys      bool
 	draft     string // before the caret
 	after     string // behind it
-	caretCol  int    // of the prompt drawn last, 0 while Board keys own the keyboard
 
 	firstTargets []console.FirstUseTarget
 
@@ -454,10 +453,6 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 	}
 	if !home.Asking {
 		feedback = append(feedback, c.usageQuestion(v, b, home, len(feedback))...)
-	}
-	c.caretCol = 0
-	if !home.Keys {
-		c.caretCol = home.CaretCol()
 	}
 	home.Rows -= len(feedback)
 	var typing []string
