@@ -151,7 +151,7 @@ func (w *Workspace) followHostArchitecture(ctx context.Context) {
 		w.gates.mu.Lock()
 		waits := w.gates.contract != nil
 		w.gates.mu.Unlock()
-		if changes.changed(ctx, w.store) || waits {
+		if changes.changed(ctx, w.store) || waits || w.reviewRecoveryDue() {
 			w.refreshArch(ctx)
 		}
 		select {

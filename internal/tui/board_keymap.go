@@ -574,6 +574,8 @@ func (w *Workspace) runPaletteAction(ctx context.Context, a PaletteAction) {
 	case a.Key != nil:
 		w.pressBoardKey(ctx, *a.Key)
 	case strings.HasPrefix(a.ID, "manual.return/"):
+		// The note belongs to this command, not to the Marshal's chat.
+		w.focusNativeChat(false)
 		w.openSay()
 		w.composer.SetText(a.Command)
 		w.setOutput("Enter the change you want, then press Enter.", false)
