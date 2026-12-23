@@ -1,0 +1,4 @@
+{
+  "about": "The agent has read the message and ends without a word.",
+  "turns": [{"steps": [{"crash": "Error: out of memory"}]}]
+}

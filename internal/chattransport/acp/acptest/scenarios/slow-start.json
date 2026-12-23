@@ -1,0 +1,4 @@
+{
+  "about": "The agent needs a few seconds before it greets.",
+  "on": {"initialize": {"wait": "4s"}}
+}

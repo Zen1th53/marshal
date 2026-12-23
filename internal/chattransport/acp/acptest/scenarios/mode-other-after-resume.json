@@ -1,0 +1,4 @@
+{
+  "about": "A continued session is in another mode than the one it was left in.",
+  "mode": {"on_resume": "plan"}
+}
