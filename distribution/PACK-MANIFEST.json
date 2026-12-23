@@ -3096,8 +3096,8 @@
     },
     {
       "path": "internal/app/host_launch_rules_test.go",
-      "sha256": "85fb4c1a0492e40a413e9af8dcbfa98a1d1b94eeff36193c13b0cc42b74685f4",
-      "bytes": 8454
+      "sha256": "791bf55ffa14ca98a074d7b6a01111cd14906b79df96280cceec65771c8a881d",
+      "bytes": 8634
     },
     {
       "path": "internal/app/host_lifetime.go",
