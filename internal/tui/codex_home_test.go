@@ -130,7 +130,7 @@ func TestCodexSwitchLeavesOldPreflightEvidenceBehind(t *testing.T) {
 	}
 }
 
-func TestTmuxChatUsesSelectedCodexHomeAndKeepsOpaqueBinding(t *testing.T) {
+func TestChatUsesSelectedCodexHomeAndKeepsOpaqueBinding(t *testing.T) {
 	root, homeA, homeB := t.TempDir(), t.TempDir(), t.TempDir()
 	history := filepath.Join(homeA, "sessions", "rollout-chat.jsonl")
 	if err := os.MkdirAll(filepath.Dir(history), 0700); err != nil {

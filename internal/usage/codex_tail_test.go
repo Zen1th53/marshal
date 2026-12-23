@@ -312,7 +312,10 @@ func TestRolloutTailRewrittenLarger(t *testing.T) {
 }
 
 func TestOldClaudeTurnRatesAreRemoved(t *testing.T) {
-	dir := t.TempDir()
+	dir := filepath.Join(t.TempDir(), "cache")
+	if err := os.Mkdir(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	old, path := filepath.Join(dir, "claude-turn-rates.json"), filepath.Join(dir, "claude-rate-limits.json")
 	if err := os.WriteFile(old, []byte("{}"), 0o600); err != nil {
 		t.Fatal(err)

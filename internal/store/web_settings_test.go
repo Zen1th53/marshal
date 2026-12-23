@@ -5,6 +5,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
 )
 
@@ -175,6 +176,9 @@ func TestWebSettingSafeRefusalReplay(t *testing.T) {
 		{"legacy", "rework-limit", "5", "stale_or_locked", "The setting changed or is locked; refresh and preview again."},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			if tc.name == "outside program" && !marshal.ManualSafeguardsOptional {
+				t.Skip("the governed edition does not have this setting")
+			}
 			ctx := t.Context()
 			st := openTestStore(t)
 			marshalTestProject(t, st)

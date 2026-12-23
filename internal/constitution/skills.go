@@ -75,6 +75,25 @@ func VerifyCoreFile(name string, data []byte) error {
 	return fmt.Errorf("%w: %.80q", ErrCoreSkillUnknown, name)
 }
 
+// earlierCoreFiles are the digests of copies that earlier releases wrote into
+// a project. Add the old digest here when a release changes a core file.
+var earlierCoreFiles = map[string][]string{
+	CoreCapabilities: {"sha256:b3cb698c174f1e390ff4e09e2cbe62edc42abf7b828471d13168aa1cf001db2b"},
+	CoreRuntimeVersion: {
+		"sha256:69f6387b3fa4908887d8cd6b651a4cd4efad2b2393dffc4be031d27092d2127c",
+		"sha256:b88d62e550fbe70b14585b57edb4c4213ec13901640898629543e9a6b53bff8d",
+		"sha256:cb75c6602bd06e95a7902735d524863b7db9a47081856673d07e8ce0faf9c364",
+		"sha256:7747969ca1841542fba6762f76707661c277f289bb6578a2f852645bc1a6e20d",
+	},
+}
+
+// EarlierCoreFile reports whether data is an unchanged copy of the file as an
+// earlier release wrote it. Marshal still uses its own copy; this only tells
+// an old copy from one somebody edited.
+func EarlierCoreFile(name string, data []byte) bool {
+	return slices.Contains(earlierCoreFiles[name], marshalProtocolDigest(string(data)))
+}
+
 // VerifyCoreProtocols checks the protocols compiled into this package,
 // including what the edition adds to them.
 func VerifyCoreProtocols() error {
