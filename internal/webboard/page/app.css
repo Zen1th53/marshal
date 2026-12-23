@@ -62,10 +62,10 @@ p:empty, .plain:empty { display: none; }
 ul, ol { list-style: none; margin: 0; padding: 0; }
 .muted { color: var(--muted); } .faint { color: var(--dim); }
 /* Section label: plain small caps text. Never boxed, never a button. */
-.panel > h2 { font: 600 11px/1.4 var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
+.panel > h2, th { font: 600 11px/1.4 var(--sans); letter-spacing: .07em; text-transform: uppercase; color: var(--dim); }
 .panel > h2 { margin: 0 0 var(--space-2); }
 
-code, pre { font-variant-numeric: tabular-nums; }
+td, code, pre { font-variant-numeric: tabular-nums; }
 .tone-ok { color: var(--ok); } .tone-warn { color: var(--amber); }
 
 a:focus-visible, button:focus-visible, textarea:focus-visible, input:focus-visible, select:focus-visible, summary:focus-visible, [tabindex]:focus-visible {
@@ -113,6 +113,12 @@ input[type="checkbox"], input[type="radio"] { min-height: auto; accent-color: va
 
 .plain li { padding: var(--space-2) 0; border-bottom: 1px solid var(--line); }
 .plain li:last-child { border-bottom: 0; }
+
+/* The tables of an answer. */
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); }
+td { padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--line); vertical-align: baseline; }
+tbody tr:last-child td { border-bottom: 0; }
 
 code, pre { font-family: var(--mono); }
 
