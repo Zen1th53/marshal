@@ -71,6 +71,7 @@
   flex: none; width: 14px; height: 14px; border-radius: 50%;
   background: radial-gradient(circle, var(--tone) 34%, transparent 42%) 0 0 / var(--gap) var(--gap);
 }
+.console-settings .cs-mark[data-living] { background: none; }
 .console-settings .cs-mark[data-engine="claude"] { --tone: var(--warn); }
 .console-settings .cs-mark[data-engine="codex"] { --tone: var(--ok); }
 .console-settings .cs-mark[data-engine="agy"] { --tone: var(--accent); }

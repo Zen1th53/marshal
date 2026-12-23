@@ -149,17 +149,17 @@ function numberWord(key, value, row) {
 }
 
 // A model's id in the form people say it: "gpt-6.2-sol" is "GPT 6.2 Sol".
-const modelWord = id => id.replace(/^gpt\b/, "GPT").split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
+const modelWord = id => id.replace(/^opencode\//, "").replace(/^gpt\b/, "GPT").split("-").map(w => w.charAt(0).toUpperCase() + w.slice(1)).join(" ");
 const levelWord = id => ({xhigh: "Extra high"})[id] || id.charAt(0).toUpperCase() + id.slice(1);
 const half = value => !value || value === "default" ? "Default" : value === "none" ? "Engine’s own" : value;
 
 // drawModelMark is the one place that draws the mark of an engine or a model.
-// The page's own particles take it over once consoleModelMark is there.
+// The page's living marks take the place of its points once they are there.
 export function drawModelMark(el, facts) {
   el.dataset.engine = facts.engine || "";
   if (facts.level) el.dataset.level = facts.level;
   el.setAttribute("aria-hidden", "true");
-  globalThis.consoleModelMark?.(el, facts);
+  globalThis.consoleLiving?.model(el, {provider: facts.engine, model: facts.model || "", level: facts.level || ""});
 }
 
 // What a row offers to press: groups of choices, each with the value that a
@@ -643,7 +643,7 @@ export function mountConsoleSettings(root, host) {
     sections.length = 0;
     const columns = [add(few, "div", null, "cs-column"), add(few, "div", null, "cs-column")];
     for (const s of next) {
-      const box = add(s.rest ? rest : columns[s.title === "Work" ? 0 : 1], "section", null, "cs-section");
+      const box = add(s.rest ? rest : columns[s.title === "Models" ? 1 : 0], "section", null, "cs-section");
       add(box, "h2", s.title);
       const body = add(box, "div", null, "cs-cells");
       for (const k of s.keys) cell(body, itemOf(k));
