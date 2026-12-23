@@ -48,6 +48,7 @@ var settingSentences = map[string]string{
 	"worker-read-dirs":              "Folders that Claude and agy workers may read.",
 	settingscatalog.CrashReportsKey: "Whether Marshal may send a report after a crash.",
 	settingscatalog.CodexHomeKey:    "Which Codex account new Codex work uses.",
+	"claude-chat-services":          "Brings your claude.ai services and own tool servers into the Marshal chat.",
 	"update-check":                  "Looks for a new version of Marshal at the start.",
 	"web-auto-open":                 "Opens the Web Board in your browser at the start.",
 	"thermal-enabled":               "Starts fewer workers while the machine is hot.",
