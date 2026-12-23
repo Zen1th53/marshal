@@ -334,6 +334,8 @@ func codexQuota(c *codexTalk) usage.Quota {
 
 func TestCodexLimits(t *testing.T) {
 	c := codexIn(t, "quota-rises").start()
+	// The first report is asked for without waiting for it.
+	eventually(t, "no limits", func() bool { return codexQuota(c).Known })
 	if q := codexQuota(c); !q.Known || q.Provider != "codex" || len(q.Windows) != 2 || q.Windows[0].LeftPercent != 60 || q.Windows[0].LimitID != "" || q.Windows[0].ResetsAt.IsZero() {
 		t.Errorf("before: %+v", q)
 	}
