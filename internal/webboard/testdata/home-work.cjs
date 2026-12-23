@@ -1411,3 +1411,24 @@ test('An older Settings receipt cannot override the current work mode', () => {
   rows[0].lockedReason = 'goal active';
   assert.equal(p.settingRowsWithApplied(rows, applied, 3000, 3)[0].effective, 'manual');
 });
+
+test('The current run keeps its mixed counts while an earlier run is merged', () => {
+  const p = page();
+  const f = firstRunFrame();
+  f.screen = 'run';
+  f.top = { run: 'Example', workers: 5, reviewing: 5 };
+  f.tasks = [{ id: 'T1', state: 'building' }, { id: 'T2', state: 'review' }, { id: 'T3', state: 'review' }];
+  const work = (sentence, now) => {
+    f.nowLine.work = sentence;
+    p.renderHome(f);
+    assert.ok(p.get('now').textContent.includes(now), p.get('now').textContent);
+  };
+  const tail = ' · 2 of 5 merged in other runs (1)';
+  // The rows are the truth for what is active; the rest is kept.
+  work('Current run · 3 building · 0 reviewing · 1 interrupted · 2 queued · 1 stuck' + tail,
+    'Current run · 1 building · 2 reviewing · 1 interrupted · 2 queued · 1 stuck' + tail);
+  work('Current run · 1 interrupted' + tail, 'Current run · 1 building · 2 reviewing · 1 interrupted' + tail);
+  f.tasks = [{ id: 'T1', state: 'merged' }];
+  work('Current run · 1 building · 0 reviewing · 1 interrupted' + tail, 'Current run · 1 interrupted' + tail);
+  work('Current run · 1 building · 0 reviewing' + tail, 'Current run · none running' + tail);
+});
