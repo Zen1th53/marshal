@@ -11,6 +11,8 @@ import (
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/model"
+	"github.com/Zen1th53/marshal/internal/worktree"
 )
 
 // A merge that ends before anything moved, by a failure or by a crash, gives
@@ -66,7 +68,8 @@ func TestManualMergeThatEndedEarlyGivesTheHandInBack(t *testing.T) {
 				}
 			}
 			if task := m.task(first); task.State != marshal.HandedIn || task.ResultCommit == "" {
-				t.Fatalf("after the merge that ended early the task is %s", task.State)
+				run, _ := m.service.Snapshot(m.ctx, m.runID)
+				t.Fatalf("after the merge that ended early the task is %s; run %s, pause %+v, operation kept %v", task.State, run.State, run.Pause, run.Operation != nil)
 			}
 			if reply, err := m.stage("merge", first); err != nil || !strings.Contains(reply, "is merged") {
 				t.Fatalf("merge again = %q, %v", reply, err)
@@ -79,12 +82,15 @@ func TestManualMergeThatEndedEarlyGivesTheHandInBack(t *testing.T) {
 // and keeps one that holds work.
 func TestManualDropRemovesFoldersOfEarlierBuilds(t *testing.T) {
 	m, first, second := manualParallelFixture(t)
-	root := m.r.ProjectRoot()
+	base := marshalGit(t, m.r.ProjectRoot(), "rev-parse", "HEAD")
 	add := func(revision int64, task string) string {
 		branch := marshalTaskBranch(m.runID, task, revision)
-		path := filepath.Join(m.service.Worktrees, taskArtifactID(m.runID, marshal.Task{PlanTaskID: task, Branch: branch}))
-		marshalGit(t, root, "worktree", "add", "-q", "-b", branch, path)
-		return path
+		made, err := worktree.New(m.service.Repository, m.service.Worktrees).Prepare(m.ctx, model.WorktreeRequest{
+			TaskID: taskArtifactID(m.runID, marshal.Task{PlanTaskID: task, Branch: branch}), Branch: branch, BaseCommit: base})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return made.Path
 	}
 	empty, worked, other := add(901, first), add(902, first), add(901, second)
 	if err := os.WriteFile(filepath.Join(worked, "half.txt"), []byte("half"), 0o600); err != nil {

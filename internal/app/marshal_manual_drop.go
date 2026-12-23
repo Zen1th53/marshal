@@ -257,9 +257,12 @@ func (s *MarshalService) removeDroppedTaskWorktree(ctx context.Context, runID st
 		}
 		err = wm.RemoveFinished(ctx, c)
 		release()
-		if err != nil {
+		if errors.Is(err, model.ErrDirtyWorktree) {
 			kept = append(kept, c.Path)
 			continue
+		}
+		if err != nil {
+			return kept, fmt.Errorf("%s is dropped, but the folder of an earlier build could not be removed: %w", t.PlanTaskID, err)
 		}
 		forget(c.Path)
 	}

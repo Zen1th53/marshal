@@ -387,6 +387,9 @@ func (s *MarshalService) recoverOperation(ctx context.Context, runID string, run
 	// No proven completion. Preserve the branch and all evidence, with a
 	// durable explanation; an operator may amend or approve a fresh attempt.
 	run.Operation = nil
+	if i := taskIndex(run, op.TaskID); i >= 0 {
+		op.Merge.UndoMergeAcceptance(&run.Tasks[i])
+	}
 	pauseMarshal(&run, marshal.Pause{Reason: "interrupted " + op.Kind + " operation " + op.ID, Resolutions: []string{"inspect retained artifacts and amend the plan before retrying"}, Code: marshal.CodeInterruptedOperation, Action: marshal.PauseResume})
 	if unapplied {
 		// The target never moved: the intent is cleared as unapplied and the
