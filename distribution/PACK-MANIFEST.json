@@ -2231,8 +2231,8 @@
     },
     {
       "path": "internal/app/control_settings_decisions_test.go",
-      "sha256": "97916e0eba5d895dcf841b20d708526ac0c8af8ec9bbe60e13ac7aa11e75ef89",
-      "bytes": 10758
+      "sha256": "5ff8442eb26321f1f14993748ecfb59b0ba364e59824ef58ab4b100e0fea95b3",
+      "bytes": 10746
     },
     {
       "path": "internal/app/control_settings_integrity_test.go",
