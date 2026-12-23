@@ -486,3 +486,26 @@ test("endless motion needs a page in view and the system's consent", () => {
   }
   assert.match(page, /behavior: calmMotion\(\) \? "auto" : "smooth"/);
 });
+
+test("every page file asks before it starts motion, and moves only what is cheap", () => {
+  const files = fs.readdirSync("page").filter(name => name.endsWith(".js"));
+  const known = {"app.js": 4, "console-composer.js": 1, "console-runs.js": 4, "console-status.js": 2, "console-tasks.js": 3, "console-thread.js": 1};
+  for (const name of files) {
+    const source = read(name);
+    const starts = [...source.matchAll(/\.animate(?:\?\.)?\(/g)];
+    // A new start of motion belongs in a behaviour test above, then here.
+    assert.equal(starts.length, known[name] || 0, name + " starts motion in another number of places");
+    assert.doesNotMatch(source, /new Animation\(/, name);
+    // A view transition and a smooth scroll ask on their own line, or right above.
+    const lines = source.split("\n");
+    lines.forEach((line, i) => {
+      if (/startViewTransition\(|["']smooth["']/.test(line)) assert.match(lines[i - 1] + line, /prefers-reduced-motion|calmMotion\(\)/, name + ": " + line);
+    });
+    if (starts.length) assert.match(source, /document\.hidden|ownerDocument\.hidden|matchMedia/, name);
+    for (const {index} of starts) {
+      const call = source.slice(index, source.indexOf(";", index));
+      assert.doesNotMatch(call, /\b(?:width|height|top|left|right|bottom|margin|padding|inset)\s*:/, name + ": " + call);
+      assert.doesNotMatch(call, /iterations/, name + ": " + call);
+    }
+  }
+});
