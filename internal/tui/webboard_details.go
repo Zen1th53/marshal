@@ -203,12 +203,10 @@ func (w *Workspace) webTaskEvidence(ctx context.Context, service *app.MarshalSer
 			}
 			if r, err := service.Store.GetMarshalReview(ctx, runID, t.PlanTaskID, attempt); err == nil {
 				e.Verdict, e.Reviewer, e.Reasons = string(r.Value.Verdict), r.Value.Reviewer, w.webReviewReasons(r.Value)
-			} else if errors.Is(err, model.ErrNotFound) {
-				for n := attempt - 1; n > t.EvidenceAttemptBase; n-- {
-					if r, err := service.Store.GetMarshalReview(ctx, runID, t.PlanTaskID, n); err == nil {
-						e.Earlier = &webboard.EarlierReview{Attempt: n, Verdict: string(r.Value.Verdict), Reviewer: r.Value.Reviewer, Reasons: w.webReviewReasons(r.Value)}
-						break
-					}
+			}
+			for n := attempt - 1; n > t.EvidenceAttemptBase; n-- {
+				if r, err := service.Store.GetMarshalReview(ctx, runID, t.PlanTaskID, n); err == nil {
+					e.Earlier = append(e.Earlier, webboard.EarlierReview{Attempt: n, Verdict: string(r.Value.Verdict), Reviewer: r.Value.Reviewer, Reasons: w.webReviewReasons(r.Value)})
 				}
 			}
 		}
