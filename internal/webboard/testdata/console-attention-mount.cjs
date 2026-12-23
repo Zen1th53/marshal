@@ -984,13 +984,16 @@ test("returning to the Board shows progress and lets the owner retry the stream"
   const p = notifying(), {env, frame} = p, get = id => env.elements.get(id);
   get("console-inbox").append(new env.Element("span"));
   get("console-return").append(new env.Element("span"), new env.Element("button"));
-  get("console-news").append(new env.Element("strong"), new env.Element("button"));
+  const news = new env.Element("span");
+  news.append(new env.Element("strong"));
+  get("console-news").append(news, new env.Element("button"));
   env.loadReturn = async () => {
     const source = read("page/console-diff.js") + "\n" + read("page/console-attention.js") + "\n" + read("page/console-return.js");
     return vm.runInContext("(() => {" + source.replace(/^import .*$/gm, "").replace(/^export /gm, "") +
       "\nreturn {update};})()", env);
   };
   frame.top.version = "1.2.3";
+  frame.top.releaseNote = "One press saves.";
   frame.now = "2026-01-01T12:00:00Z";
   frame.plan = {done: 0};
   p.show();

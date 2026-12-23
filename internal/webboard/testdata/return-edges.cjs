@@ -10,20 +10,22 @@ const read = name => fs.readFileSync(name, "utf8");
 function visit(storage = new Map(), hidden = false) {
   const p = {told: [], announced: 0, events: {}};
   const elements = new Map();
-  const make = () => ({hidden: true, textContent: "", attrs: {}, parts: {},
+  const make = () => ({hidden: true, textContent: "", attrs: {}, parts: {}, focus() { p.focused = this; },
+    replaceChildren(...parts) { this.said = parts.map(x => x.textContent).join(""); },
     setAttribute(k, v) { this.attrs[k] = v; },
     querySelector(s) { return this.parts[s] ||= make(); }, querySelectorAll: () => [], click() {}});
   const get = id => { if (!elements.has(id)) elements.set(id, make()); return elements.get(id); };
-  const document = {hidden, getElementById: get, addEventListener: (k, fn) => { p.events[k] = fn; }};
+  const document = {hidden, getElementById: get, createElement: make, addEventListener: (k, fn) => { p.events[k] = fn; }};
   const localStorage = storage ? {getItem: k => storage.get(k) ?? null, setItem: (k, v) => storage.set(k, v)} :
     {getItem() { throw new Error("denied"); }, setItem() { throw new Error("denied"); }};
-  const context = vm.createContext({document, localStorage, location: {hash: "#console"},
+  const location = {hash: "#console"};
+  const context = vm.createContext({document, localStorage, location,
     announce: () => p.announced++, notifyActivity: (kind, key) => p.told.push([kind, key])});
   vm.runInContext(read("page/console-return.js").replace(/^import .*$/m, "").replace("export ", "") + "\nglobalThis.update = update;", context);
-  return Object.assign(p, {get, show: context.update,
+  return Object.assign(p, {get, hash: () => location.hash, show: context.update,
     hide(value) { document.hidden = value; p.events.visibilitychange(); },
     summary: () => get("console-return").hidden ? "" : get("console-return").querySelector("span").textContent,
-    news: () => get("console-news").hidden ? "" : get("console-news").querySelector("strong").textContent,
+    news: () => get("console-news").hidden ? "" : get("console-news").querySelector("span").said,
     kinds: () => p.told.map(t => t[0]).join(" ")});
 }
 const at = "2026-01-01T12:00:00Z";
@@ -100,30 +102,49 @@ test("what is not counted is not said", () => {
 });
 
 test("news of a version is closed for that version only, for every project", () => {
-  const storage = new Map(), at = version => frame({top: {project: "sample", version}});
+  const storage = new Map(), note = "One press saves.",
+    at = version => frame({top: {project: "sample", version, releaseNote: note}});
   const p = visit(storage);
   p.show(at("v2.0.0"));
-  assert.equal(p.news(), "What's new in 2.0.0");
+  assert.equal(p.news(), "New in 2.0.0: One press saves.");
   p.get("console-news").querySelector("button").onclick();
   p.show(at("v2.0.0"));
   assert.equal(p.news(), "");
   p.show(at("v2.1.0"));
-  assert.equal(p.news(), "What's new in 2.1.0");
+  assert.equal(p.news(), "New in 2.1.0: One press saves.");
   const other = visit(storage);
-  other.show(frame({top: {project: "other", version: "v2.0.0"}}));
+  other.show(frame({top: {project: "other", version: "v2.0.0", releaseNote: note}}));
   assert.equal(other.news(), "");
   other.show(at("dev"));
   assert.equal(other.news(), "");
 });
 
+test("a version without words about it shows no bar, and words that come later do", () => {
+  const p = visit(), top = {project: "sample", version: "v2.0.0"};
+  for (const releaseNote of [undefined, "", "  ", 5]) {
+    p.show(frame({top: {...top, releaseNote}}));
+    assert.equal(p.get("console-news").hidden, true);
+  }
+  p.show(frame({top: {...top, releaseNote: "One press saves."}}));
+  assert.equal(p.news(), "New in 2.0.0: One press saves.");
+});
+
+test("Inbox with no card leads to the heading, never to an old address", () => {
+  const p = visit();
+  p.get("console-attention").querySelector = () => null;
+  p.get("console-inbox").onclick();
+  assert.equal(p.hash(), "#console");
+  assert.ok(p.focused === p.get("console-lead"));
+});
+
 test("without storage the page works, for as long as it is open", () => {
   const p = visit(null);
-  p.show(frame({top: {project: "sample", version: "v2.0.0"}}));
-  assert.equal(p.news(), "What's new in 2.0.0");
+  p.show(frame({top: {project: "sample", version: "v2.0.0", releaseNote: "One press saves."}}));
+  assert.equal(p.news(), "New in 2.0.0: One press saves.");
   p.get("console-news").querySelector("button").onclick();
   assert.equal(p.news(), "");
   p.hide(true);
-  p.show(frame({plan: {done: 1}, top: {project: "sample", version: "v2.0.0"}}));
+  p.show(frame({plan: {done: 1}, top: {project: "sample", version: "v2.0.0", releaseNote: "One press saves."}}));
   p.hide(false);
   assert.equal(p.summary(), "While you were away: 1 task finished.");
 });
