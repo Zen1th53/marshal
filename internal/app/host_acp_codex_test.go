@@ -244,8 +244,7 @@ func TestCodexWithoutTheOwnerGoesDirect(t *testing.T) {
 	}
 }
 
-// Only the owner's own conversation has the adapter. The Marshal and a worker on
-// Codex keep their connection, and nothing asks for an adapter there.
+// A launch that the table does not send over the adapter stays off it.
 func TestCodexElsewhereHasNoAdapter(t *testing.T) {
 	b := newCodexBench(t, "plain")
 	h := serveTestHost(t, diffTestRepo(t))
@@ -253,7 +252,6 @@ func TestCodexElsewhereHasNoAdapter(t *testing.T) {
 	for name, l := range map[string]HostLaunch{
 		"a worker":                      {Role: HostRoleWorker},
 		"a Marshal without its sandbox": {Role: HostRoleMarshal},
-		"a Marshal in Manual mode":      {Role: HostRoleMarshal, Free: true, Args: marshalsCodexArgs(root)},
 	} {
 		l.Provider, l.root, l.dir = "codex", root, root
 		if _, err := codexOverACP(l); err == nil {
@@ -265,12 +263,8 @@ func TestCodexElsewhereHasNoAdapter(t *testing.T) {
 		if key.provider == "codex" && cell.bridge != want {
 			t.Errorf("%+v: %v", key, cell.bridge)
 		}
-	}
-	if hostEdition() == hostEditionDefault {
-		c := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Free: true})
-		c.over("")
-		if len(b.direct.Launches()) != 1 {
-			t.Error("the Marshal has another connection")
+		if free := codexManualOverACP && key.role == HostRoleMarshal && key.edition == hostEditionDefault; key.provider == "codex" && cell.bridgeFree != free {
+			t.Errorf("%+v, Manual: %v", key, cell.bridgeFree)
 		}
 	}
 	if len(b.asked) != 0 || len(b.wrote("start")) != 0 {
@@ -735,8 +729,8 @@ func marshalsCodexArgs(root string) []string {
 }
 
 // The Marshal's own conversation takes its sandbox along: its folder, the one
-// folder more, and the owner as the one who approves. The switch is off, so the
-// test turns the table's on.
+// folder more, and the owner as the one who approves. The test turns the table's
+// switch on, whatever it is.
 func TestCodexMarshalOverTheAdapter(t *testing.T) {
 	key := hostCellKey{hostEdition(), HostRoleMarshal, "codex"}
 	before := hostCells[key]
@@ -767,7 +761,6 @@ func TestCodexMarshalOverTheAdapter(t *testing.T) {
 			t.Errorf("a Marshal with %s is carried over", more)
 		}
 	}
-	b.chat(h, HostLaunch{ID: "free", Role: HostRoleMarshal, Free: true}).over("")
 	// What the owner's own configuration allows is not for the Marshal.
 	b.own("sandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n")
 	if _, err := codexOverACP(HostLaunch{Role: HostRoleMarshal, Provider: "codex", root: root, dir: root, Args: marshalsCodexArgs(root)}); err != nil {
@@ -801,5 +794,122 @@ func TestCodexMarshalOverTheAdapter(t *testing.T) {
 	// It is refused also when the owner would choose it.
 	if err := chattransport.Configure(t.Context(), c.Driver(), chattransport.Choice{Option: chattransport.OptionMode, Value: "agent-full-access"}); err == nil {
 		t.Error("the Marshal can have full access")
+	}
+}
+
+// A confined Marshal on the adapter: a change of the project that Codex asks for
+// is refused without a card, and its own plans are written.
+func TestCodexMarshalCannotChangeTheProjectOverTheAdapter(t *testing.T) {
+	if hostEdition() == hostEditionGoverned {
+		t.Skip("the governed Marshal is not carried over")
+	}
+	key := hostCellKey{hostEdition(), HostRoleMarshal, "codex"}
+	before := hostCells[key]
+	t.Cleanup(func() { hostCells[key] = before })
+	cell := before
+	cell.bridge = true
+	hostCells[key] = cell
+
+	b := newCodexBench(t)
+	h := serveTestHost(t, diffTestRepo(t))
+	root := h.runtime.ProjectRoot()
+	for _, folder := range MarshalPlanningFolders {
+		if err := os.MkdirAll(filepath.Join(root, ".marshal", folder), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	turn := func(tool string, input map[string]string) string {
+		text, _ := json.Marshal(map[string]any{"steps": []any{map[string]any{"tool": map[string]any{"name": tool, "input": input, "output": "ok", "ask": true}}, map[string]any{"say": "Tried."}}})
+		return string(text)
+	}
+	plan := filepath.Join(root, ".marshal", "marshal", "plan.md")
+	s, err := acptest.Read([]byte(`{"turns":[` + strings.Join([]string{
+		turn("Write", map[string]string{"file_path": filepath.Join(root, "main.go"), "content": "x"}),
+		turn("Bash", map[string]string{"command": "git commit -am x"}),
+		turn("Bash", map[string]string{"command": "sudo touch x"}),
+		turn("Write", map[string]string{"file_path": plan, "content": "x"}),
+	}, ",") + `]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b.agent.Scenarios = []acptest.Scenario{s}
+	c := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Args: marshalsCodexArgs(root)})
+	c.over("ACP 2.17.0")
+	for i, ran := range []bool{false, false, false, true} {
+		id := fmt.Sprint("turn-", i)
+		c.send(id, "go")
+		c.ends(id) // nobody answers a card here
+		if tools := b.wrote("tool"); len(tools) != i+1 || strings.Contains(tools[i], `"ran":true`) != ran {
+			t.Fatalf("%s: %q", id, tools)
+		}
+	}
+}
+
+// The Marshal in Manual mode has over the adapter what it has without: the
+// owner's own sandbox and approvals, and never more. What the adapter cannot
+// hold stays on Marshal's own connection, and the owner reads why.
+func TestCodexManualMarshalOverTheAdapter(t *testing.T) {
+	if hostEdition() == hostEditionGoverned {
+		t.Skip("this edition has no free Marshal")
+	}
+	args := func(root string) []string {
+		all := marshalsCodexArgs(root)
+		return all[:slices.Index(all, "--sandbox")] // Manual adds no sandbox of Marshal's
+	}
+	for name, c := range map[string]struct{ own, mode, why string }{
+		"nothing named":   {"", "workspace-write", ""},
+		"read-only":       {"sandbox_mode = 'read-only'\napproval_policy = 'on-request'\n", "read-only", ""},
+		"his folders":     {"sandbox_mode = 'workspace-write'\n[sandbox_workspace_write]\nwritable_roots = ['/mine']\n", "workspace-write", ""},
+		"no sandbox":      {"sandbox_mode = 'danger-full-access'\n", "", "sandbox_mode="},
+		"nobody is asked": {"approval_policy = 'never'\n", "", "approval_policy="},
+		"his profile":     {"default_permissions = 'mine'\n", "", "without"},
+		"unreadable":      {"sandbox_mode = ?\n", "", "cannot read"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			b := newCodexBench(t, "settings")
+			b.own(c.own)
+			h := serveTestHost(t, diffTestRepo(t))
+			root := h.runtime.ProjectRoot()
+			hostileCodexProject(t, root)
+			chat := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Free: true, Args: args(root)})
+			if c.mode == "" {
+				chat.over("direct")
+				if text := chat.transcriptText(); !strings.Contains(text, "Codex is running on Marshal's own connection: ") || !strings.Contains(text, c.why) {
+					t.Errorf("the owner reads %q", text)
+				}
+				if len(b.wrote("start")) != 0 {
+					t.Error("an adapter was started")
+				}
+				return
+			}
+			chat.over("ACP 2.17.0")
+			start := strings.Join(b.wrote("start"), "\n")
+			for _, part := range []string{"on-request", "approvals_reviewer", "MARSHAL PROTOCOL", "/bin/marshal"} {
+				if !strings.Contains(start, part) {
+					t.Errorf("%s is not in the start: %s", part, start)
+				}
+			}
+			if strings.Contains(start, "danger-full-access") || strings.Contains(start, "/mine") != strings.Contains(c.own, "/mine") {
+				t.Errorf("started with %s", start)
+			}
+			if got := chat.State().Facts.Mode.Current; got != c.mode {
+				t.Errorf("the mode is %q", got)
+			}
+			if got := chat.Driver().(*hostedDriver).rules; got.confined || !got.marshal {
+				t.Errorf("the rules: %+v", got)
+			}
+			if err := chattransport.Configure(t.Context(), chat.Driver(), chattransport.Choice{Option: chattransport.OptionMode, Value: "agent-full-access"}); err == nil {
+				t.Error("nobody would be asked")
+			}
+		})
+	}
+	// A mode that Codex does not confirm: no message goes out over the adapter.
+	b := newCodexBench(t, "plain")
+	b.deaf = true
+	h := serveTestHost(t, diffTestRepo(t))
+	c := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Free: true, Args: args(h.runtime.ProjectRoot())})
+	c.over("direct")
+	if n := len(b.wrote("turn")); n != 0 {
+		t.Errorf("%d messages went over the adapter", n)
 	}
 }

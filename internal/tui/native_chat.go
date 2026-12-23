@@ -231,6 +231,9 @@ func chatVersionRefusal(provider string, err error) error {
 		}
 		return marshalNotStarted(provider, &chatRefusal{text})
 	}
+	if errors.Is(err, acp.ErrSignIn) {
+		return marshalNotStarted(provider, &chatRefusal{providerNotSignedInMessage(provider)})
+	}
 	if !errors.Is(err, chattransport.ErrUnqualified) {
 		if errors.Is(err, app.ErrNotContinued) {
 			_, reason, _ := strings.Cut(err.Error(), " The reason: ")

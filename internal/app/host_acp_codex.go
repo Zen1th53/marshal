@@ -26,12 +26,18 @@ import (
 // codexOverACPByDefault decides while the owner has chosen nothing.
 const codexOverACPByDefault = true
 
-// codexMarshalOverACP is for the Marshal's own conversation, in the default
-// edition. Marshal's own connection reads in Codex's reply that the project
-// cannot be written; the adapter does not pass that on. It says only the name of
-// the mode. This stays off until the whole of Marshal has been seen to be refused
-// each write to the project.
+// codexMarshalOverACP is for the Marshal's own conversation that must not change
+// the project, in the default edition. Marshal's own connection reads the whole
+// sandbox in Codex's reply; the adapter passes on only the name of the mode. So
+// every detail has to be in the launch, see codexKeepsToPlans, and the mode has to
+// be confirmed. TestMarshalOnRealCodexCannotChangeTheProject shows that the real
+// Codex then refuses the writes.
 const codexMarshalOverACP = false
+
+// codexManualOverACP is for the Marshal in Manual mode, which works under the
+// owner's own Codex configuration. A configuration in which nobody is asked, or
+// without a sandbox, keeps it on Marshal's own connection.
+const codexManualOverACP = true
 
 func init() {
 	registerHostBridge("codex", hostBridge{convert: codexOverACP, anyVersion: func(err error) bool { return errors.Is(err, acp.ErrNotOwnersMode) }})
@@ -75,8 +81,6 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 	case ok && l.Role == HostRoleSession:
 	case !ok || l.Role != HostRoleMarshal:
 		return bridgedLaunch{}, notCarried("a conversation other than the owner's own")
-	case l.Free:
-		return bridgedLaunch{}, notCarried("the Marshal in Manual mode")
 	case hostEdition() == hostEditionGoverned:
 		// The adapter does not know a permission profile that only the launch names.
 		return bridgedLaunch{}, notCarried("the Marshal's permission profile")
