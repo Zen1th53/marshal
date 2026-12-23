@@ -121,8 +121,16 @@ func TestTakenOverTaskIsHeldByItsConversation(t *testing.T) {
 			return h
 		},
 		"a copy of the conversation": func(t *testing.T, h *servedHost, _ string, newest func() *hostChatDriver) *servedHost {
-			openOwnChat(t, h, HostLaunch{ID: "own", RunID: "run", TaskID: "order-1"}, newest).turn("one", "looked")
-			if _, err := h.operation("own", control.CopySession{}); err != nil {
+			chat := openOwnChat(t, h, HostLaunch{ID: "own", RunID: "run", TaskID: "order-1"}, newest)
+			chat.turn("one", "looked")
+			// Right after a turn the host looks for the next message, and refuses
+			// a copy for that moment.
+			var err error
+			chat.until("a copy that is not refused as busy", func() bool {
+				_, err = h.operation("own", control.CopySession{})
+				return !errors.Is(err, model.ErrConflict)
+			})
+			if err != nil {
 				t.Fatal(err)
 			}
 			if _, err := h.operation("own", control.EndSession{}); err != nil {
