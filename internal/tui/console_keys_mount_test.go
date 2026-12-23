@@ -161,12 +161,12 @@ func TestConsoleKeysHelpWheneverAdvertised(t *testing.T) {
 			t.Fatalf("%s: help is not advertised:\n%s", name, text)
 		}
 		statusPress(t, w, "?")
-		if text := paintedConsole(w); !w.boardHelp.Load() || !strings.Contains(text, "Esc or ? closes") {
+		if text := paintedConsole(w); !w.boardHelp.Load() || !strings.Contains(text, "switch between typing") {
 			t.Errorf("%s: ? opened no help:\n%s", name, text)
 			continue
 		}
 		statusPress(t, w, "\x1b")
-		if text := requirePaintedConsole(t, w, "KEYS"); w.boardHelp.Load() || strings.Contains(text, "Esc or ? closes") {
+		if text := requirePaintedConsole(t, w, "KEYS"); w.boardHelp.Load() || strings.Contains(text, "switch between typing") {
 			t.Errorf("%s: Esc kept the help:\n%s", name, text)
 		}
 	}

@@ -208,6 +208,9 @@ func splitDiffFiles(raw string) []string {
 func diffFileName(file string) string {
 	line, _, _ := strings.Cut(file, "\n")
 	if name, ok := strings.CutPrefix(line, "diff --git "); ok {
+		if _, after, ok := strings.Cut(name, " b/"); ok && strings.HasPrefix(name, "a/") {
+			return after
+		}
 		return name
 	}
 	return "the first file"
