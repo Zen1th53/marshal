@@ -136,7 +136,9 @@ type Observation struct {
 	Ask *PermissionAsk
 	// Questions, with Ask, says that the provider wants answers rather than a
 	// permission. Allowing such a request without answers is refused; Decide
-	// can only turn it down.
+	// can only turn it down. Without Ask they are questions that the provider
+	// wrote into its turn, with their text in Event: it waits for an ordinary
+	// message of the owner, which has to be added to the turn while that runs.
 	Questions []Question
 
 	Facts     *Facts // with EventFacts
