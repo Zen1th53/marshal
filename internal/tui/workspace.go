@@ -260,6 +260,9 @@ type Workspace struct {
 	// reviewRecoveryAt paces the interrupted architecture review recovery
 	// (board_gates_extreme.go), in Unix nanoseconds.
 	reviewRecoveryAt atomic.Int64
+	// reviewRecoveryOwed is set when a look for an interrupted review came too
+	// soon after the last one, so that it is made up for.
+	reviewRecoveryOwed atomic.Bool
 	// v2m is the Board v2 Marshal collector's cache of off-paint probes.
 	v2m v2MarshalState
 	// crashAsk is the one-time automatic crash report question

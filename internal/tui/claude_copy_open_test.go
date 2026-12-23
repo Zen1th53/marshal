@@ -84,6 +84,8 @@ func TestClaudeCopyOpensTheConversationThatWasMeant(t *testing.T) {
 		{command, "resume abc --fork-session", "", []string{"open " + named, "copy opened"}, ""},
 		{command, "fork", "mine", []string{"open mine", "copy opened"}, ""},
 		{command, "continue", "mine", []string{"open mine"}, ""},
+		{command, "continue --fork-session", "mine", []string{"open mine", "copy opened"}, ""},
+		{command, "resume --last --fork-session", "mine", []string{"open mine", "copy opened"}, ""},
 		{provider, "--resume abc --fork-session", "", []string{"open " + named, "copy opened"}, ""},
 		{provider, "--continue --fork-session", "mine", []string{"open mine", "copy opened"}, ""},
 		{provider, "--continue --fork-session", "", nil, "there is no earlier conversation with Claude"},
