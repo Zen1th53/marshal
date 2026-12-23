@@ -105,6 +105,7 @@ scenarios NAME` prints one to start from. The fields are explained in
 |---|---|---|
 | Option for the thinking level | `effort` | `reasoning_effort` |
 | Mode of a new session | `auto`, or `_meta.claudeCode.options.permissionMode` | `agent`, or `INITIAL_AGENT_MODE` |
+| Tools that were taken away (`_meta.claudeCode.options.tools`, `disallowedTools`) | a call of one fails, nobody is asked, and the journal says `"ran":false` | does not read them |
 | Name of a tool | `name` and `_meta.claudeCode.toolName` | only `exec_command` has a `name` |
 | A tool of an MCP server | `mcp__server__tool` | title `server: tool`, `_meta.is_mcp_tool_call` |
 | A no to a request | the turn goes on | the turn ends as cancelled |

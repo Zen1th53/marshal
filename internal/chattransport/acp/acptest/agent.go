@@ -176,6 +176,7 @@ type session struct {
 	ID                 string
 	Model, Level, Mode string
 	History            []spoken
+	tools              toolList           // of this process; not kept with the session
 	cancel             context.CancelFunc // ends the running turn; nil when none runs
 	cancelled          bool
 	added              chan string
@@ -387,9 +388,26 @@ type request struct {
 			Options struct {
 				Model string `json:"model"`
 				Mode  string `json:"permissionMode"`
+				toolList
 			} `json:"options"`
 		} `json:"claudeCode"`
 	} `json:"_meta"`
+}
+
+// toolList says which of its own tools Claude Code has: all of them without a
+// list, none with an empty one. The tools of MCP servers are only taken away by
+// name.
+type toolList struct {
+	Only    *[]string `json:"tools"`
+	Without []string  `json:"disallowedTools"`
+}
+
+func (l toolList) has(t Tool) bool {
+	if t.Server != "" {
+		server := "mcp__" + t.Server
+		return !slices.Contains(l.Without, server) && !slices.Contains(l.Without, server+"__"+t.Name)
+	}
+	return !slices.Contains(l.Without, t.Name) && (l.Only == nil || slices.Contains(*l.Only, t.Name))
 }
 
 func (r request) text() string {
@@ -532,6 +550,7 @@ func (a *agent) openNew(in request, reply func(any, *Error)) {
 	if s.Model == a.face.noLevels {
 		s.Level = ""
 	}
+	s.tools = in.Meta.Claude.Options.toolList
 	a.keep(s)
 	out := a.opened(s)
 	out["sessionId"] = s.ID
@@ -571,6 +590,7 @@ func (a *agent) openSaved(in request, repeat bool, reply func(any, *Error)) {
 	if mode := a.Scenario.Mode.OnResume; mode != "" {
 		s.Mode = mode
 	}
+	s.tools = in.Meta.Claude.Options.toolList
 	a.keep(s)
 	if repeat {
 		for _, turn := range s.History {
@@ -589,6 +609,7 @@ func (a *agent) fork(in request, reply func(any, *Error)) {
 		return
 	}
 	s.ID = a.newID()
+	s.tools = in.Meta.Claude.Options.toolList
 	a.keep(s)
 	out := a.opened(s)
 	out["sessionId"] = s.ID
@@ -964,6 +985,11 @@ func (p *play) tool(ctx context.Context, parent string, hidden bool, t Tool) (st
 			p.update(parent, "tool_call_update", done)
 		}
 	}
+	if a.Face == Claude && !p.s.tools.has(t) {
+		a.log("tool", object{"name": t.Name, "server": t.Server, "answer": "no such tool", "ran": false})
+		result("failed", "Error: No such tool available: "+t.Name)
+		return "", nil
+	}
 	allowed := "not asked"
 	if t.Ask {
 		request := object{"sessionId": p.s.ID, "toolCall": ofHelper(parent, call), "options": a.permissions(t)}
@@ -1029,6 +1055,11 @@ func (p *play) helper(ctx context.Context, parent string, h Helper) (stop string
 		call = object{"toolCallId": id, "kind": "other", "title": "spawnAgent", "status": "in_progress", "rawInput": object{"prompt": h.Title}}
 	}
 	p.update(parent, "tool_call", call)
+	if p.a.Face == Claude && !p.s.tools.has(t) {
+		p.a.log("tool", object{"name": t.Name, "server": "", "answer": "no such tool", "ran": false})
+		p.update(parent, "tool_call_update", object{"toolCallId": id, "status": "failed"})
+		return "", nil
+	}
 	stop, failed = p.steps(ctx, id, h.Steps)
 	status := "completed"
 	if stop != "" || failed != nil {

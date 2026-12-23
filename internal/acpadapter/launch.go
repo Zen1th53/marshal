@@ -34,17 +34,12 @@ type Manager struct {
 	now            func() time.Time
 	installTimeout time.Duration
 	probeTimeout   time.Duration
+	sayEvery       time.Duration // a sign of life while npm works
 
 	refreshing sync.Mutex // one fetch at a time
 
 	mu      sync.Mutex
 	offline string // why the last fetch of the registry failed
-	failed  map[string]failedInstall
-}
-
-type failedInstall struct {
-	at  time.Time
-	why string
 }
 
 // New returns the manager of the user's adapters.
@@ -63,8 +58,7 @@ func New(version string) (*Manager, error) {
 func newManager(dir, address, version string, env []string) *Manager {
 	return &Manager{
 		Dir: dir, Env: env, RegistryURL: address, HTTP: registryClient(), Version: version,
-		now: time.Now, installTimeout: installTimeout, probeTimeout: probeTimeout,
-		failed: map[string]failedInstall{},
+		now: time.Now, installTimeout: installTimeout, probeTimeout: probeTimeout, sayEvery: 5 * time.Second,
 	}
 }
 
@@ -96,9 +90,12 @@ type Options struct {
 	// NoDownload refuses the first download with NeedsDownload. An adapter
 	// that is installed is still kept up to date.
 	NoDownload bool
-	// Retry is the user's own "try again" or "update now": a version that
-	// failed before is tried once more.
+	// Retry is the user's own "try again" or "update now": whatever failed
+	// before is tried once more, and the network is asked again.
 	Retry bool
+	// After is the launch that was just rejected. Its version is left out, and
+	// if the one that takes its place opens the session, it was at fault.
+	After *Launch
 	// Progress is told what happens while the caller waits. It can be called
 	// from another goroutine, never from two at once.
 	Progress func(Progress)
@@ -107,7 +104,7 @@ type Options struct {
 // Progress is one step for the card on the screen.
 type Progress struct {
 	Title string // "Setting up Codex…"
-	Line  string // "Installing …", then what npm says
+	Line  string // "Installing …", then how long it takes; always Marshal's own words
 }
 
 // NoticeKind tells the notices of a launch apart.
@@ -131,8 +128,9 @@ type Notice struct {
 //
 // The caller reports how it went. Confirm, when the session is open: a new
 // version is in use only from then on. Reject, when the session could not be
-// opened; not for a refused sign-in and not for the user's own stop. Then, for
-// the first turn, TurnDone or TurnCrashed.
+// opened; not for a refused sign-in and not for the user's own stop. If it
+// returns a line, launch once more with Options.After. Then, for the first turn,
+// TurnDone or TurnCrashed.
 type Launch struct {
 	Adapter Adapter
 	Version string
@@ -142,6 +140,7 @@ type Launch struct {
 	Notices []Notice
 
 	m       *Manager
+	after   string // the version it stands in for
 	release func()
 	once    sync.Once
 }
@@ -170,9 +169,10 @@ func (m *Manager) Launch(ctx context.Context, id ID, options Options) (*Launch, 
 	}
 	o := &opening{m: m, a: a, options: options, node: node, cli: cli}
 
-	// Nothing to do in the usual case, so nobody is waited for.
+	// Nothing to do in the usual case, so nobody is waited for. A retry also
+	// forgets what was held against the version.
 	s := m.load(a)
-	if first := o.candidates(s); len(first) > 0 && (first[0] == s.Current || first[0] == s.Trying) {
+	if first := o.candidates(s); !options.Retry && len(first) > 0 && (first[0] == s.Current || first[0] == s.Trying) {
 		if l := o.take(first[0]); l != nil {
 			return o.done(l), nil
 		}
@@ -208,12 +208,20 @@ func (o *opening) candidates(s state) []string {
 	want := o.wanted(s)
 	var out []string
 	for _, version := range []string{want, s.Current, s.Trying, s.LastGood, o.a.Pin} {
-		bad := slices.Contains(s.Bad, version) && !(version == want && o.options.Retry)
-		if version != "" && !bad && !slices.Contains(out, version) {
+		held := !o.options.Retry && (slices.Contains(s.Bad, version) || s.pauses(version, o.m.now()))
+		if version != "" && version != o.after() && !held && !slices.Contains(out, version) {
 			out = append(out, version)
 		}
 	}
 	return out
+}
+
+// after is the version that the caller just rejected.
+func (o *opening) after() string {
+	if o.options.After == nil {
+		return ""
+	}
+	return o.options.After.Version
 }
 
 // take holds an installed version for the caller, or returns nil when it is
@@ -232,7 +240,7 @@ func (o *opening) take(version string) *Launch {
 	}
 	return &Launch{
 		Adapter: o.a, Version: version, Binary: o.node, Command: []string{program},
-		Env: []string{o.a.CLIVariable + "=" + o.cli}, m: o.m, release: release,
+		Env: []string{o.a.CLIVariable + "=" + o.cli}, m: o.m, after: o.after(), release: release,
 	}
 }
 
@@ -269,7 +277,9 @@ func (o *opening) prepare(ctx context.Context) (*Launch, error) {
 		return nil, &Problem{Reason: NoneStarts, Adapter: a}
 	}
 	want := list[0]
-	var stepped, detail string // the version that did not start, and why
+	var stepped, detail string // the version that did not start; why a download failed
+	var failed []string        // versions that did not answer, by their own fault or not
+	var cause error            // what the first of them said
 	for _, version := range list {
 		fresh := !m.installed(a, version)
 		if fresh {
@@ -283,6 +293,9 @@ func (o *opening) prepare(ctx context.Context) (*Launch, error) {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
+			if err != nil && len(failed) > 0 && len(copies) == 0 {
+				continue // the version that is there did not start: that is the news
+			}
 			if err != nil && len(copies) == 0 {
 				return nil, o.problem(err, version)
 			}
@@ -292,7 +305,9 @@ func (o *opening) prepare(ctx context.Context) (*Launch, error) {
 				continue
 			}
 		}
-		if fresh || !slices.Contains(copies, version) {
+		// After a failure a version that worked is asked too: if it fails as
+		// well, the new one is not to blame.
+		if fresh || len(failed) > 0 || !slices.Contains(copies, version) {
 			program, err := entry(a, m.versionFolder(a, version), version)
 			if err == nil {
 				err = m.probe(ctx, a, o.node, o.cli, program)
@@ -300,12 +315,27 @@ func (o *opening) prepare(ctx context.Context) (*Launch, error) {
 			if ctx.Err() != nil {
 				return nil, ctx.Err()
 			}
-			if err != nil {
+			if errors.Is(err, errProtocol) {
 				if _, err := m.update(a, func(s *state) { s.reject(version) }); err != nil {
 					return nil, o.problem(err, version)
 				}
 				_ = m.discard(a, version)
-				stepped, detail = version, err.Error()
+				stepped = version
+				continue
+			}
+			if err != nil {
+				if cause == nil {
+					cause = err
+				}
+				failed = append(failed, version)
+				if errors.Is(err, errSilent) { // waited for long enough today
+					if _, err := m.update(a, func(s *state) { s.pause(version, m.now()) }); err != nil {
+						return nil, o.problem(err, version)
+					}
+				}
+				if _, named := m.userFault(a, err.Error()); named && len(copies) == 0 {
+					break // another download would meet the same
+				}
 				continue
 			}
 		}
@@ -313,8 +343,16 @@ func (o *opening) prepare(ctx context.Context) (*Launch, error) {
 		if l == nil {
 			continue
 		}
+		var guilty []string
 		_, err := m.update(a, func(s *state) {
-			s.Bad = slices.DeleteFunc(s.Bad, func(bad string) bool { return bad == version })
+			s.clear(version)
+			for _, other := range failed {
+				if !s.opened(other) { // one that worked before is not to blame
+					s.clear(other)
+					s.reject(other)
+					guilty = append(guilty, other)
+				}
+			}
 			if s.Current != version {
 				s.Trying = version
 			}
@@ -325,6 +363,12 @@ func (o *opening) prepare(ctx context.Context) (*Launch, error) {
 		if err != nil {
 			l.Close()
 			return nil, o.problem(err, version)
+		}
+		for _, other := range guilty {
+			_ = m.discard(a, other)
+		}
+		if len(failed) > 0 {
+			stepped = failed[0]
 		}
 		if stepped != "" {
 			o.notices = append(o.notices, Notice{NoticeSteppedBack, a.steppedBack(stepped, version)})
@@ -340,15 +384,11 @@ func (o *opening) prepare(ctx context.Context) (*Launch, error) {
 		}
 		return o.done(l), nil
 	}
-	return nil, &Problem{Reason: NoneStarts, Adapter: a, Detail: detail}
+	return nil, m.notStarted(a, cause)
 }
 
 func (a Adapter) steppedBack(from, to string) string {
-	line := fmt.Sprintf("%s adapter %s did not start.", a.Name, from)
-	if to != "" {
-		line += " Marshal went back to " + to + "."
-	}
-	return line
+	return fmt.Sprintf("%s adapter %s did not start. Marshal went back to %s.", a.Name, from, to)
 }
 
 func (o *opening) problem(err error, version string) error {
@@ -367,16 +407,18 @@ func (o *opening) problem(err error, version string) error {
 	return p
 }
 
-// download installs a version and tells the caller about it. With a copy to
-// fall back on, a download that just failed is not repeated at every opening:
-// without a network npm takes minutes to give up.
+// download installs a version and tells the caller about it. Without a network
+// it ends at once, and a download that just failed is not repeated at every
+// opening. The user's own retry always goes to npm.
 func (o *opening) download(ctx context.Context, s state, version string, copies bool) error {
-	m, key := o.m, string(o.a.ID)+"@"+version
-	m.mu.Lock()
-	before, seen := m.failed[key]
-	m.mu.Unlock()
-	if seen && copies && !o.options.Retry && m.now().Sub(before.at) < registryMaxAge {
-		return errors.New(before.why)
+	m := o.m
+	if !o.options.Retry {
+		if s.Missed == version && s.Download.holds(m.now()) && (copies || s.Download.Offline) {
+			return &installError{offline: s.Download.Offline, detail: s.Download.Why}
+		}
+		if err := m.reach(ctx); err != nil {
+			return err
+		}
 	}
 	title := "Setting up " + o.a.Name + "…"
 	if copies && s.Current != "" {
@@ -390,12 +432,21 @@ func (o *opening) download(ctx context.Context, s state, version string, copies 
 	if ctx.Err() != nil {
 		return ctx.Err()
 	}
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	if delete(m.failed, key); err != nil {
-		m.failed[key] = failedInstall{m.now(), err.Error()}
+	var failed *installError
+	if err != nil && !errors.As(err, &failed) {
+		return err // npm was not started
 	}
-	return err
+	_, saved := m.update(o.a, func(s *state) {
+		if failed == nil {
+			s.Missed, s.Download = "", miss{}
+			return
+		}
+		if s.Missed != version {
+			s.Download = miss{}
+		}
+		s.Missed, s.Download = version, s.Download.again(m.now(), failed.detail, failed.offline)
+	})
+	return errors.Join(err, saved)
 }
 
 func (m *Manager) setOffline(why string) {
@@ -411,23 +462,54 @@ func (m *Manager) offlineReason() string {
 }
 
 // Confirm says that the session is open: the version is taken into use and
-// versions that nobody needs any more are deleted.
+// versions that nobody needs any more are deleted. The version that was rejected
+// just before is not used again: this one worked in its place.
 func (l *Launch) Confirm() error {
-	if l.m.load(l.Adapter).Trying != l.Version {
+	if l.after == "" && l.m.load(l.Adapter).Trying != l.Version {
 		return nil
 	}
-	if _, err := l.m.update(l.Adapter, func(s *state) { s.confirm(l.Version) }); err != nil {
+	if _, err := l.m.update(l.Adapter, func(s *state) {
+		if l.after != "" && !s.opened(l.after) {
+			s.reject(l.after)
+		}
+		s.confirm(l.Version)
+	}); err != nil {
 		return err
 	}
 	l.m.prune(l.Adapter)
 	return nil
 }
 
-// Reject says that the session could not be opened. A version that never opened
-// one is not used again, and the line for the screen says so. For any other the
-// line is empty: the cause is not a new version.
-func (l *Launch) Reject() (string, error) {
-	return l.drop(func(s *state) bool { return s.Trying == l.Version })
+// Reject says that the session could not be opened, and with which error. The
+// version is not condemned for it: the user's own setup can be the cause. With a
+// line for the screen there is another version to try, by Launch with
+// Options.After; without one, Explain may know what is wrong, and Marshal's own
+// connection is next.
+func (l *Launch) Reject(cause error) (string, error) {
+	s := l.m.load(l.Adapter)
+	if s.opened(l.Version) || l.after != "" {
+		return "", nil // it worked before, or it already was the other version
+	}
+	if errors.Is(cause, context.DeadlineExceeded) {
+		// Nobody waits that long at every opening.
+		if _, err := l.m.update(l.Adapter, func(s *state) { s.pause(l.Version, l.m.now()) }); err != nil {
+			return "", err
+		}
+	}
+	named := false
+	if cause != nil {
+		_, named = l.m.userFault(l.Adapter, cause.Error())
+	}
+	for _, version := range []string{s.Current, s.LastGood, l.Adapter.Pin} {
+		if version == "" || version == l.Version || slices.Contains(s.Bad, version) || s.pauses(version, l.m.now()) {
+			continue
+		}
+		// The tested version is worth a download, unless it would meet the same.
+		if l.m.installed(l.Adapter, version) || version == l.Adapter.Pin && !named {
+			return l.Adapter.steppedBack(l.Version, version), nil
+		}
+	}
+	return "", nil
 }
 
 // TurnDone says that a turn was finished. Only the first one matters.
@@ -444,29 +526,31 @@ func (l *Launch) TurnDone() error {
 }
 
 // TurnCrashed says that the adapter ended or broke the protocol inside a turn.
-// A version that does so twice before it finished one is not used again; then
-// the line for the screen is not empty.
+// A version that does so twice before it finished one is not used again, or
+// rests for a while when there is no version before it; then the line for the
+// screen is not empty.
 func (l *Launch) TurnCrashed() (string, error) {
-	return l.drop(func(s *state) bool {
+	line := ""
+	_, err := l.m.update(l.Adapter, func(s *state) {
 		if s.Current != l.Version || s.Worked {
-			return false
+			return
 		}
-		s.Crashes++
-		return s.Crashes >= maxFirstTurnCrashes
-	})
-}
-
-func (l *Launch) drop(bad func(*state) bool) (string, error) {
-	dropped := false
-	s, err := l.m.update(l.Adapter, func(s *state) {
-		if dropped = bad(s); dropped {
+		if s.Crashes++; s.Crashes < maxFirstTurnCrashes {
+			return
+		}
+		if l.m.installed(l.Adapter, s.LastGood) {
 			s.reject(l.Version)
+			line = l.Adapter.steppedBack(l.Version, s.Current)
+			return
 		}
+		s.Crashes = 0
+		s.pause(l.Version, l.m.now())
+		line = fmt.Sprintf("%s adapter %s ended twice in its first turn. Marshal uses its own connection for an hour.", l.Adapter.Name, l.Version)
 	})
-	if err != nil || !dropped {
+	if err != nil {
 		return "", err
 	}
-	return l.Adapter.steppedBack(l.Version, s.Current), nil
+	return line, nil
 }
 
 // prune deletes the versions that the state does not name and nobody uses. A

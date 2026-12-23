@@ -17,6 +17,7 @@ const (
 	InstallFailed  Reason = "install-failed" // nothing installed and npm failed
 	NoneStarts     Reason = "none-starts"    // no version that answers
 	NeedsDownload  Reason = "needs-download" // the caller did not allow the download
+	UserSetup      Reason = "user-setup"     // the provider refuses the user's own setup; Detail names what is wrong
 )
 
 // Problem is a reason to use Marshal's own connection. Every other error of
@@ -25,7 +26,7 @@ type Problem struct {
 	Reason  Reason
 	Adapter Adapter
 	Found   string // the version that is too old
-	Detail  string // what npm or the adapter said
+	Detail  string // what went wrong, in words for the user except with NoneStarts
 	Version string // the version that would be downloaded
 }
 
@@ -52,6 +53,8 @@ func (p *Problem) Error() string {
 		return "the adapter could not be downloaded (no network)"
 	case InstallFailed:
 		return "the adapter could not be downloaded (" + p.Detail + ")"
+	case UserSetup:
+		return p.Detail
 	case NeedsDownload:
 		return "the ACP adapter is not downloaded yet"
 	}
@@ -60,5 +63,9 @@ func (p *Problem) Error() string {
 
 // Line is the whole sentence for the screen.
 func (p *Problem) Line() string {
-	return p.Adapter.Name + " is running on Marshal's own connection: " + p.Error() + "."
+	line := p.Adapter.Name + " is running on Marshal's own connection: " + p.Error() + "."
+	if p.Reason == UserSetup {
+		line += " Once that is put right, the next conversation uses the adapter."
+	}
+	return line
 }

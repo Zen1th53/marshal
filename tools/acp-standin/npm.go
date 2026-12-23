@@ -40,7 +40,8 @@ func npm(ctx context.Context, k *kit, args []string, out, diagnostics io.Writer)
 			prefix = args[i]
 		case strings.HasPrefix(arg, "--prefix="):
 			prefix = strings.TrimPrefix(arg, "--prefix=")
-		case slices.Contains([]string{"--save-exact", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund", "--loglevel=error"}, arg):
+		case slices.Contains([]string{"--save-exact", "--omit=optional", "--ignore-scripts", "--no-audit", "--no-fund", "--no-update-notifier", "--loglevel=error",
+			"--fetch-retries=2", "--fetch-retry-mintimeout=1000", "--fetch-retry-maxtimeout=2000"}, arg):
 		case !strings.HasPrefix(arg, "-") && wanted == "":
 			wanted = arg
 		default:
