@@ -808,6 +808,7 @@ func (e *Engine) executeRun(ctx context.Context, runID string, expectedVersion i
 			result := TaskResult{TaskID: t.TaskID}
 			execErr := harnessErr
 			if harnessErr == nil {
+				noteWorkerStart(ctx, t)
 				result, execErr = e.dispatchTask(ctx, run, t, pkg, wtPath, harness)
 			}
 			// Cancellation is a durable canonical transition. A worker can return

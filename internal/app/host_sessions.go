@@ -1120,6 +1120,15 @@ func (c *HostSession) Wake() {
 	}
 }
 
+// wakeAll is Wake for every open conversation.
+func (s *HostSessions) wakeAll() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, c := range s.open {
+		c.Wake()
+	}
+}
+
 // hostRetryPause is how long the conversation waits after the journal failed.
 const hostRetryPause = 5 * time.Second
 

@@ -47,7 +47,12 @@ func (s *Store) CommitMarshalSettings(ctx context.Context, projectID string, set
 	return next, changes, nil
 }
 
-// MarshalSettingsChanges returns a bounded, newest-first history.
+// ErrSettingsHistory says that entries of the settings history cannot be read.
+var ErrSettingsHistory = errors.New("a part of the settings history cannot be read")
+
+// MarshalSettingsChanges returns a bounded, newest-first history. With
+// ErrSettingsHistory it is the readable part: enough to show, but nothing may be
+// decided from it, because the entry that is missing can be the newest one.
 func (s *Store) MarshalSettingsChanges(ctx context.Context, projectID string) ([]SettingChange, error) {
 	rows, err := s.db.QueryContext(ctx, `SELECT data_json FROM audit_events WHERE project_id=? AND event_type='marshal.settings.changed' ORDER BY timestamp DESC, event_id LIMIT 100`, projectID)
 	if err != nil {
@@ -55,18 +60,23 @@ func (s *Store) MarshalSettingsChanges(ctx context.Context, projectID string) ([
 	}
 	defer rows.Close()
 	out := []SettingChange{}
+	var unread error
 	for rows.Next() {
-		var raw string
+		var raw []byte
 		var c SettingChange
 		if err = rows.Scan(&raw); err != nil {
 			return nil, err
 		}
-		if err = json.Unmarshal([]byte(raw), &c); err != nil {
-			return nil, err
+		if err = json.Unmarshal(raw, &c); err != nil {
+			unread = fmt.Errorf("%w: %w", ErrSettingsHistory, err)
+			continue
 		}
 		out = append(out, c.ForAudit())
 	}
-	return out, rows.Err()
+	if err = rows.Err(); err != nil {
+		return nil, err
+	}
+	return out, unread
 }
 
 func (s *Store) commitMarshalSettingsTx(ctx context.Context, tx *sql.Tx, projectID string, settings marshal.Settings, expected int64, actor string) (int64, []SettingChange, error) {

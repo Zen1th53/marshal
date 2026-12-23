@@ -74,6 +74,8 @@ type hostLifetime struct {
 
 	mu    sync.Mutex
 	phase HostPhase
+	// ordered says that somebody asked this host to end. It does not serve again.
+	ordered bool
 	// awake counts the time in which this computer was not asleep, as far as
 	// the host saw it. Leases and the idle time are measured with it.
 	awake    time.Duration
@@ -136,6 +138,9 @@ func (h *ExecutionHost) Drain() error {
 	if l == nil {
 		return fmt.Errorf("%w: this host ends with its terminal", model.ErrUnavailable)
 	}
+	l.mu.Lock()
+	l.ordered = true
+	l.mu.Unlock()
 	l.enter(HostDraining)
 	return nil
 }
@@ -239,24 +244,26 @@ func (l *hostLifetime) look(ctx context.Context) bool {
 	l.mu.Unlock()
 	// Announced first: whoever still listens knows that this is no crash.
 	l.host.hub.Publish(HostLifetimeActivity, 0)
-	if !l.finished(ctx) {
-		return false
-	}
-	return l.leaveIdle()
+	return l.leaveIdle(l.finished(ctx))
 }
 
-// leaveIdle ends an idle host, unless somebody came after it had begun to end:
-// then it serves again. Nobody asked this host to end.
-func (l *hostLifetime) leaveIdle() bool {
+// leaveIdle ends an idle host, unless somebody came or work began after it had
+// begun to end: then it serves again. Only an order to end stands.
+func (l *hostLifetime) leaveIdle(finished bool) bool {
 	l.mu.Lock()
-	leaves := l.activity == l.seen
-	if leaves {
+	leaves := finished && (l.ordered || l.activity == l.seen)
+	serves := !leaves && !l.ordered
+	switch {
+	case leaves:
 		l.phase = HostLeaving
-	} else {
+	case serves:
 		l.phase, l.idleFrom, l.seen = HostServing, l.awake, l.activity
 	}
 	l.mu.Unlock()
 	l.host.hub.Publish(HostLifetimeActivity, 0)
+	if serves {
+		l.sessions.wakeAll() // what was saved for the next host goes out here
+	}
 	return leaves
 }
 

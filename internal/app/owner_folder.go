@@ -153,7 +153,7 @@ func (s *HostSessions) claimFolder(path string) (release func(), err error) {
 	work := taskFolder{Folders: []string{path}}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if provider := s.openOnTaskLocked(work); provider != "" {
+	if provider, _ := s.openOnTaskLocked(work); provider != "" {
 		return nil, fmt.Errorf("%w: a conversation with %s is open in this folder", model.ErrConflict, provider)
 	}
 	s.starting = append(s.starting, &work)

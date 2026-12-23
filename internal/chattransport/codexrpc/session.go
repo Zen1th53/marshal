@@ -158,7 +158,7 @@ func NewSession(o Options, d chattransport.DriverOptions) *Session {
 }
 
 func (s *Session) Capabilities() chattransport.Capabilities {
-	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true, Fork: true, Limits: true, Questions: true, Compact: true, Pictures: true}
+	return chattransport.Capabilities{Steer: true, Interrupt: true, Permissions: true, Resume: true, Fork: true, Limits: true, Questions: true, Compact: true, Pictures: true, NoWithoutWords: true}
 }
 
 func (s *Session) Events() <-chan chattransport.Observation { return s.out }

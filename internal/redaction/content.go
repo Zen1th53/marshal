@@ -475,6 +475,29 @@ func redactPrivateKeyBlocks(input, replacement string) string {
 	return out.String()
 }
 
+// privateKeyLine is a line that only the body of a key has.
+var privateKeyLine = regexp.MustCompile(`(?m)^[ \t]*[A-Za-z0-9+/=]{40,}[ \t]*\r?$`)
+
+// OpenPrivateKey reports whether text ends inside a private-key block, so that
+// what follows can belong to it. body says that lines of a key are there and not
+// only the words of its BEGIN line, which prose can have too.
+func OpenPrivateKey(text string) (open, body bool) {
+	begins := privateKeyPattern.FindAllStringIndex(text, -1)
+	if len(begins) == 0 {
+		return false, false
+	}
+	rest := text[begins[len(begins)-1][1]:]
+	if privateKeyEndPattern.MatchString(rest) {
+		return false, false
+	}
+	for i := range len(rest) {
+		if !isPrivateKeyText(rest[i]) {
+			return false, false
+		}
+	}
+	return true, privateKeyLine.MatchString(rest)
+}
+
 // StripDiagnosticControls removes invisible formatting and terminal controls
 // before matching secrets, including controls embedded inside a token.
 func StripDiagnosticControls(text string) string {
