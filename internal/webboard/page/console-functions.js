@@ -92,9 +92,9 @@ function createConsoleFunctions(composer) {
 
   // The steps before the first task, in the order in which they come.
   const planning = [
-    ["manual/goal", "Save the goal"], ["manual/plan", "Write the requirements and the design"],
-    ["manual/architecture", "Draw the architecture"], ["manual/tasks", "Prepare the tasks"],
-    ["manual/tasks.import", "Import the published tasks"], ["manual/approve", "Approve the plan"],
+    ["manual/goal", "Save as the goal"], ["manual/plan", "Draft requirements and design"],
+    ["manual/architecture", "Draw the architecture"], ["manual/tasks", "Prepare tasks"],
+    ["manual/tasks.import", "Import the prepared tasks"], ["manual/approve", "Approve plan"],
     ["manual/use-plan", "Use the approved plan"]
   ];
   function planningSteps(caps) {
@@ -261,7 +261,7 @@ function createConsoleFunctions(composer) {
       // The goal comes from the owner, the other steps from Marshal.
       for (const {cap, name} of controller.press ? steps : []) {
         item(name, "", el => cap.op === "manual/goal" ?
-          ask(cap, {title: name, label: "What do you want built?", go: "Save the goal", key: "text"}) :
+          ask(cap, {title: name, label: "What do you want built?", go: "Save as the goal", key: "text"}) :
           press(() => controller.press(cap, {}, el)));
       }
       const names = controller.press ? commands.map(rowName) : [];

@@ -288,18 +288,18 @@ async function check() {
   const approve = {op:"manual/approve", revision:2, runId:"run-a", attemptId:"b", target:{kind:"run", id:"run-a"}};
   update([goal, ...planning.slice(1), approve]);
   trigger.click();
-  assert.deepEqual(dialog.querySelectorAll("button").map(b => b.text).slice(1, 8), ["Save the goal", "Write the requirements and the design",
-    "Draw the architecture", "Prepare the tasks", "Import the published tasks", "Approve the plan", "Use the approved plan"]);
-  for (const [name, cap] of [["Prepare the tasks", planning[3]], ["Use the approved", planning[5]], ["Approve", approve]]) {
+  assert.deepEqual(dialog.querySelectorAll("button").map(b => b.text).slice(1, 8), ["Save as the goal", "Draft requirements and design",
+    "Draw the architecture", "Prepare tasks", "Import the prepared tasks", "Approve plan", "Use the approved plan"]);
+  for (const [name, cap] of [["Prepare tasks", planning[3]], ["Use the approved", planning[5]], ["Approve", approve]]) {
     if (!dialog.open) trigger.click();
     find(name).click();
     assert.equal(pressed.at(-1).cap, cap);
     assert.deepEqual({...pressed.at(-1).payload}, {});
   }
   trigger.click();
-  find("Save the goal").click();
+  find("Save as the goal").click();
   dialog.querySelector("textarea").type("A tide table");
-  find("Save the goal").click();
+  find("Save as the goal").click();
   assert.equal(pressed.at(-1).cap, goal);
   assert.deepEqual({...pressed.at(-1).payload}, {text:"A tide table"});
   assert.equal(input.value, "draft");
