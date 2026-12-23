@@ -25981,8 +25981,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "310541308baf0f8a922af8b116ff91625ef53bd60e8cbdc36d6b2c1c1acf883e",
-      "bytes": 395425
+      "sha256": "d77a615bc9c37e10fdbbe7fea0383db56dfdaa54f850ee17d63f49dbc09c14c5",
+      "bytes": 395467
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -26026,8 +26026,8 @@
     },
     {
       "path": "internal/webboard/page/console-auto.js",
-      "sha256": "e9340a2c28a49ef139390602ef8eb068793cbba232b8c3d3db09088ea983d6c7",
-      "bytes": 16880
+      "sha256": "83cc678306779dabef187cc84e192d6a6bd47f2b950e4092597ce7dccbb47bb9",
+      "bytes": 16889
     },
     {
       "path": "internal/webboard/page/console-composer.css",
@@ -26046,8 +26046,8 @@
     },
     {
       "path": "internal/webboard/page/console-delivery.js",
-      "sha256": "2c431b9bba538f28c58e9ad86217ea834d522d69858f41c1f84966a45b3db53c",
-      "bytes": 15108
+      "sha256": "2ea5b087e18e9beff39a8e97ef452cd04a2fd91cdde64b9a408966cbc3a14f59",
+      "bytes": 15380
     },
     {
       "path": "internal/webboard/page/console-diff.js",
@@ -26206,8 +26206,8 @@
     },
     {
       "path": "internal/webboard/page/console-thread-turn.js",
-      "sha256": "eb60a2333ee89c2763c062c663492bd0dd16fce42db4e7f46233c4176292a9d2",
-      "bytes": 6804
+      "sha256": "fc5cc6a036053a89a6d1f9ec044a9b92f3901a5d0592dcabb15279fe1ff4f53e",
+      "bytes": 7038
     },
     {
       "path": "internal/webboard/page/console-thread.css",
@@ -26216,8 +26216,8 @@
     },
     {
       "path": "internal/webboard/page/console-thread.js",
-      "sha256": "9b3c4bca021575b1b6a472f5bea713b03de975aa23c93a4f1d206f4e6122455a",
-      "bytes": 28745
+      "sha256": "57579dc2fd4af8256f4c08a1eb650e393a4fd89fee593664cc16e0a797286a8d",
+      "bytes": 28800
     },
     {
       "path": "internal/webboard/page/console-worker.css",
@@ -26446,8 +26446,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-auto-mount.cjs",
-      "sha256": "84c1ac1bc702d757de88ec718ae0dcdf32f914ffeea384acb45af896b098d8ca",
-      "bytes": 19212
+      "sha256": "3c85a0037038af8c316a2a043c834b9002573e14301607154c0566d90c54810f",
+      "bytes": 20000
     },
     {
       "path": "internal/webboard/testdata/console-auto.cjs",
@@ -26626,8 +26626,8 @@
     },
     {
       "path": "internal/webboard/testdata/conversation-edges.cjs",
-      "sha256": "080818bd4be214706cfcff128fba8a597e9d57ad60d02e359494903d09192a7c",
-      "bytes": 13597
+      "sha256": "29da0127987ed5d34a6114a010bddbbb08b86f8e3801eb8662a7f745e1ec038e",
+      "bytes": 14668
     },
     {
       "path": "internal/webboard/testdata/decisions.cjs",
@@ -26636,8 +26636,8 @@
     },
     {
       "path": "internal/webboard/testdata/functions-edges.cjs",
-      "sha256": "aeeb6b61adf3683298d4a369be9f989e2dc64fd97e736016096b7562928e8b30",
-      "bytes": 10100
+      "sha256": "ea2bcc17ed687ba5c7c5dd0cb02f927b692ecf8034f66d5044d7c6d125d92be4",
+      "bytes": 11113
     },
     {
       "path": "internal/webboard/testdata/home-work.cjs",
@@ -26681,8 +26681,8 @@
     },
     {
       "path": "internal/webboard/testdata/send-edges.cjs",
-      "sha256": "b872a0f8078f9b2975f633c76eca66c4eccd93449dbd3ed19706664547f09e04",
-      "bytes": 5810
+      "sha256": "b048ab5290557f6023a42d948fe6bfe391d3151c99d6ca76e3b15f55fce377ce",
+      "bytes": 5924
     },
     {
       "path": "internal/webboard/testdata/sessions-edges.cjs",

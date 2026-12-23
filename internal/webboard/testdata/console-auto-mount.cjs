@@ -240,6 +240,28 @@ test("typed commands use say, notes require preview and a receipt before clearin
   assert.match(p.feedback.textContent, /Note received/);
 });
 
+test("a sent note is not kept as unsent, and a refused one is", async () => {
+  const p = board();
+  await p.enter();
+  const box = () => p.dock.querySelector("textarea");
+  const kept = () => p.env.sessionStorage.getItem("marshal-board-draft-sample-auto");
+  p.env.post = () => reply({status: "refused", text: "Not now"}, 409);
+  box().type("Keep it short");
+  assert.match(kept(), /Keep it short/);
+  box().key("Enter");
+  await p.ready();
+  assert.match(kept(), /Keep it short/);
+  p.env.post = () => reply({status: "sent"});
+  box().key("Enter");
+  await p.ready();
+  assert.equal(p.posts.at(-1).text, "Keep it short");
+  assert.equal(box().value, "");
+  assert.equal(kept(), null);
+  p.go("#home");
+  await p.enter();
+  assert.equal(box().value, "", "the sent note came back");
+});
+
 test("Attention alone offers the pending decision and pause with the current token", async () => {
   const p = board(), f = p.frame;
   f.console = {mode: "auto", run: "needs-you", attention: {kind: "decision"}};

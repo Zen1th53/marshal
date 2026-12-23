@@ -107,10 +107,14 @@ function createConsoleDelivery(thread, host) {
       said.textContent = "The box or message changed. Try again.";
       return;
     }
+    // The words are in the box, and in its saved draft, before the message
+    // leaves the list. Whatever happens to the answer, they are never nowhere.
+    box.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: read.message}}));
     const answer = await act({action: "remove", message: message.id, revision: read.revision});
-    if (answer?.status !== "done" || !owner) return;
-    if (draftBox() === box) {
-      box.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: read.message}}));
+    if (!answer) return;
+    if (answer.status !== "done") {
+      said.textContent = [answer.text, "The message box has a copy of it."].filter(Boolean).join(" ");
+    } else if (draftBox() === box) {
       said.textContent = "Back in the message box.";
     } else {
       said.textContent = "Removed. The box is unavailable. Copy your message here.";
