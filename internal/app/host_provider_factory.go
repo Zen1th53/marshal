@@ -583,7 +583,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			if stand := hostDriver.Load(); stand != nil && *stand != nil {
 				open = (*stand)(l.Provider)
 			}
-			if bridge, ok := hostBridges[l.Provider]; ok && cell.bridge {
+			if bridge, ok := hostBridges[l.Provider]; ok && cell.bridge && !l.Free {
 				if adapters := acpAdapters.Load(); adapters != nil && *adapters != nil {
 					direct := open
 					given.server = l.server

@@ -137,7 +137,7 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 	if mode != acp.CodexReadOnly && mode != acp.CodexWorkspaceWrite {
 		return bridgedLaunch{}, notCarried("the Codex setting sandbox_mode=" + codexSettingText(config["sandbox_mode"]))
 	}
-	if l.confined() && mode != acp.CodexWorkspaceWrite {
+	if l.confined() && (mode != acp.CodexWorkspaceWrite || !codexKeepsToPlans(l.root, config["sandbox_workspace_write"])) {
 		return bridgedLaunch{}, notCarried("a Marshal without its own sandbox")
 	}
 	if err := codexNamesTrust(l, config); err != nil {
@@ -183,6 +183,21 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 		return acp.NewCodex(acp.CodexOptions{Version: buildversion.Version, Mode: mode, Instructions: l.Instructions, MCPServers: l.servers(), Folders: l.Folders}, o)
 	}
 	return made, nil
+}
+
+// codexKeepsToPlans reports that these details of the sandbox, as the adapter
+// gets them, leave nothing to write but the planning folders. Codex's own reply
+// does not come through the adapter, so each detail has to be there.
+func codexKeepsToPlans(root string, details any) bool {
+	given, _ := details.(map[string]any)
+	roots, ok := given["writable_roots"].([]any)
+	if !ok || len(given) != 4 || given["network_access"] != false || given["exclude_slash_tmp"] != true || given["exclude_tmpdir_env_var"] != true {
+		return false
+	}
+	return !slices.ContainsFunc(roots, func(folder any) bool {
+		path, _ := folder.(string)
+		return !filepath.IsAbs(path) || !planningPath(root, path)
+	})
 }
 
 // codexHeldRunner keeps Marshal's rule against commands as root in the folder

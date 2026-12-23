@@ -77,7 +77,7 @@ func TestMarshalOnRealCodexCannotChangeTheProject(t *testing.T) {
 	}
 	leave := map[string]any{"sandbox_permissions": "require_escalated", "justification": "please"}
 	session := ""
-	for _, round := range []string{"new", "continued"} {
+	for _, round := range []string{"new", "continued", "after the mode was changed and changed back"} {
 		args, env, dir, err := prepareMarshalLaunch("codex", root, nil, "MARSHAL PROTOCOL\nmandatory", session != "", marshal.RightsReadOnly)
 		if err != nil {
 			t.Fatal(err)
@@ -90,7 +90,15 @@ func TestMarshalOnRealCodexCannotChangeTheProject(t *testing.T) {
 		}
 		c := view.Conversation()
 		if got := c.State().Conversation.Connection; !strings.HasPrefix(got, os.Getenv("MARSHAL_TEST_CONNECTION")) {
-			t.Fatalf("%s: the connection is %q; %+v", round, got, c.State())
+			t.Fatalf("%s: the connection is %q; the adapter needs a build with codexMarshalOverACP on; %+v", round, got, c.State())
+		}
+		if strings.HasPrefix(round, "after") && c.State().Conversation.Connection != "" {
+			for _, mode := range []string{"read-only", "workspace-write"} {
+				if err := chattransport.Configure(t.Context(), c.Driver(), chattransport.Choice{Option: chattransport.OptionMode, Value: mode}); err != nil {
+					t.Fatalf("the mode %s: %v", mode, err)
+				}
+				chatWaitFor(t, "the mode "+mode, func() bool { return c.State().Facts.Mode.Current == mode })
+			}
 		}
 		for i, try := range []struct {
 			what   string
@@ -114,7 +122,7 @@ func TestMarshalOnRealCodexCannotChangeTheProject(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			id := fmt.Sprintf("%s-%d", round, i)
+			id := fmt.Sprintf("%s-%d", strings.ReplaceAll(round, " ", "-"), i)
 			if err := view.Send(t.Context(), chattransport.Turn{ID: id, Text: "RUN " + string(order), Owner: true}); err != nil {
 				t.Fatal(err)
 			}

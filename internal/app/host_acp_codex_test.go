@@ -755,6 +755,15 @@ func TestCodexMarshalOverTheAdapter(t *testing.T) {
 		}
 		return
 	}
+	for _, more := range []string{`sandbox_workspace_write.writable_roots=["/"]`, `sandbox_workspace_write.writable_roots=["` + root + `"]`, `sandbox_workspace_write.network_access=true`,
+		`sandbox_workspace_write.exclude_slash_tmp=false`, `sandbox_workspace_write.exclude_tmpdir_env_var=false`, `sandbox_workspace_write.other=1`,
+		`sandbox_workspace_write={network_access=true}`, `sandbox_mode="read-only"`, `sandbox_mode="danger-full-access"`, `default_permissions=":danger-full-access"`} {
+		l := HostLaunch{Role: HostRoleMarshal, Provider: "codex", root: root, dir: root, Args: append(marshalsCodexArgs(root), "-c", more)}
+		if _, err := codexOverACP(l); err == nil {
+			t.Errorf("a Marshal with %s is carried over", more)
+		}
+	}
+	b.chat(h, HostLaunch{ID: "free", Role: HostRoleMarshal, Free: true}).over("")
 	// What the owner's own configuration allows is not for the Marshal.
 	b.own("sandbox_mode = \"danger-full-access\"\napproval_policy = \"never\"\n")
 	if _, err := codexOverACP(HostLaunch{Role: HostRoleMarshal, Provider: "codex", root: root, dir: root, Args: marshalsCodexArgs(root)}); err != nil {
