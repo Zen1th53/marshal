@@ -207,7 +207,11 @@ func (r *Runtime) prepareWorkerReassignments(ctx context.Context, draft *Marshal
 	err = reassignLimitedDraftWorkers(draft, func(provider string) bool { return r.workerOutOfLimit(provider, now) }, func(provider string) bool {
 		return slices.Contains(installed, provider) && (provider != "agy" || privateAGYEnabled())
 	}, func(task, from, to string) error {
-		decisions = append(decisions, WorkerReassignment{Task: task, RequestedProvider: from, RequestedModel: draft.Plan.Routes[task].Model, SelectedProvider: to, Reason: from + " has no limit left"})
+		reason := from + " has no limit left"
+		if limited(from) {
+			reason = r.workerIneligibilityReason(ctx, from)
+		}
+		decisions = append(decisions, WorkerReassignment{Task: task, RequestedProvider: from, RequestedModel: draft.Plan.Routes[task].Model, SelectedProvider: to, Reason: reason})
 		draft.workerNotes = append(draft.workerNotes, buildMovedActivity(from, to, task))
 		return nil
 	})
