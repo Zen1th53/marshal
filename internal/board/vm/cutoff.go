@@ -67,6 +67,9 @@ func (c CutOff) Stop(task string) string {
 	return strings.TrimSpace(task + " build was interrupted and nothing is working on it.")
 }
 
+// rowReplyMax is how much of a last reply the task row shows, in characters.
+const rowReplyMax = 80
+
 // Label is the task row's reason, with where to look at what is left.
 func (c CutOff) Label() string {
 	label := "the build was interrupted: build it again"
@@ -77,6 +80,10 @@ func (c CutOff) Label() string {
 		label = "you stopped the build; Marshal cannot tell whether its worker ended"
 	} else if c.Unsure {
 		label = "the build was interrupted; Marshal cannot tell whether its worker ended"
+	}
+	if words := []rune(c.Reply); len(words) > rowReplyMax {
+		// The card and Activity have all of it.
+		c.Reply = strings.TrimSpace(string(words[:rowReplyMax])) + "…"
 	}
 	for _, line := range c.Lines() {
 		label += " · " + line

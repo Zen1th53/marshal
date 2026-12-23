@@ -82,8 +82,9 @@ type OwnerQuestion struct {
 	OpenedAt       time.Time             `json:"openedAt"`
 	AnsweredAt     *time.Time            `json:"answeredAt,omitempty"`
 	RequestReceipt *OwnerAnswerReceipt   `json:"requestReceipt,omitempty"`
-	// AskedSession is the provider session that asked, kept when a later start
-	// of the conversation takes the question over. "unknown" stands for none.
+	// AskedSession is the provider session that asked, "" when it was not known.
+	// Source changes when a later start of the conversation takes the question
+	// over; Launch stays the one that asked.
 	AskedSession string `json:"askedSession,omitempty"`
 }
 
@@ -240,6 +241,10 @@ func (h *ExecutionHost) openOwnerQuestion(ctx context.Context, source OwnerQuest
 	}
 	sum := sha256.Sum256([]byte(digest.String()))
 	rec := OwnerQuestion{Source: source, Project: h.runtime.ProjectID(), ID: id, Launch: source.Launch, Revision: ptr.Revision + 1, Status: OwnerQuestionStatusOpen, Question: strings.TrimSpace(question), Choices: choices, Digest: hex.EncodeToString(sum[:]), OpenedAt: time.Now().UTC()}
+	// The launch may not have known its session yet: the first turn makes it.
+	if rec.AskedSession = source.Session; rec.AskedSession == "" {
+		rec.AskedSession, _ = h.Brokers().BrokerTransportSession(source.Launch, source.Owner, source.Provider)
+	}
 	if loadErr == nil {
 		rec = existing
 	}
@@ -490,10 +495,10 @@ func (h *ExecutionHost) deliverOwnerAnswer(ctx context.Context, rec OwnerQuestio
 // question gets it too.
 func (h *ExecutionHost) ownerAnswerText(rec OwnerQuestion) string {
 	label := rec.RequestReceipt.Label
-	if rec.AskedSession == "" {
+	if rec.Source.Launch == rec.Launch {
 		return label
 	}
-	if session, live := h.Brokers().BrokerTransportSession(rec.Source.Launch, rec.Source.Owner, rec.Source.Provider); live && session == rec.AskedSession {
+	if session, live := h.Brokers().BrokerTransportSession(rec.Source.Launch, rec.Source.Owner, rec.Source.Provider); live && session != "" && session == rec.AskedSession {
 		return label
 	}
 	return "You asked before the restart: " + rec.Question + "\nMy answer: " + label
@@ -570,9 +575,6 @@ func (h *ExecutionHost) AdoptOwnerQuestion(launch, owner, provider string) {
 		}
 		if rec.AskedSession == "" {
 			rec.AskedSession = rec.Source.Session
-			if rec.AskedSession == "" {
-				rec.AskedSession = "unknown"
-			}
 		}
 		rec.Source = OwnerQuestionSource{Launch: launch, Owner: owner, Provider: provider}
 		answered := false
