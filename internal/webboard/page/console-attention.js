@@ -144,6 +144,10 @@ export function createAttention(root, controller) {
       const id = frame.inbox.open?.[frame.inbox.lines.indexOf(line)];
       return !observed.has(line) && id && frame.act?.tokens?.["choice:card/open/" + id];
     });
+    // The work goes on without an adapter, so its card does not hide a finished
+    // order that can be merged. One press leads back to it.
+    const merge = attention.kind === "decision" && frame.decision?.kind === "adapter" && rows.slice(1).find(line =>
+      line !== unmatched && !observed.has(line) && mergeOffer(frame, line, "", controller).cap);
     for (const key of observed.keys()) if (!rows.includes(key)) observed.delete(key);
     for (const key of rows) if (key && !observed.has(key)) observed.set(key, performance.now());
     if (ticker == null && typeof setInterval === "function") {
@@ -152,7 +156,7 @@ export function createAttention(root, controller) {
     }
     // Another card takes the first place, and the view goes back to it.
     if (first !== primary.key) at = "";
-    if (!at && incoming && (!current || current.idle())) at = incoming;
+    if (!at && (incoming || merge) && (!current || current.idle())) at = incoming || merge;
     first = primary.key;
     const row = at ? Math.max(0, rows.indexOf(at, 1)) : 0;
     if (!row) at = "";

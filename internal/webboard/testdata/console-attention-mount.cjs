@@ -203,6 +203,25 @@ function queue() {
   return p;
 }
 
+test("a finished order is shown before the card about a missing adapter, which stays one press away", async () => {
+  const p = queue();
+  p.frame.decision = {kind: "adapter", title: "The Claude Code adapter needs Node.js", revision: "adapter:claude:1",
+    choices: [{id: "adapter.later", label: "Not now"}]};
+  p.frame.console.attention = {kind: "decision", remaining: 0};
+  p.frame.inbox = {open: [], lines: []};
+  p.show();
+  await p.ready();
+  assert.match(p.card().textContent, /needs Node\.js/);
+  Object.assign(p.frame, {inbox: {open: [""], lines: ["order-1 waits for your merge"]}, console: {...p.frame.console, attention: {kind: "decision", remaining: 1}}});
+  p.show();
+  assert.match(p.card().textContent, /order-1 waits for your merge/);
+  assert.equal(p.labels(), "Merge order-1");
+  p.move("Next");
+  assert.match(p.card().textContent, /needs Node\.js/);
+  p.show();
+  assert.match(p.card().textContent, /needs Node\.js/, "a new frame does not take the owner back");
+});
+
 test("every counted row can be reached, by button and by key, with its own actions only", async () => {
   const p = queue();
   p.show();
