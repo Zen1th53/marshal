@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"syscall"
 	"testing"
@@ -45,14 +44,15 @@ func (h signInHost) SessionOperation(_ context.Context, c control.SessionCommand
 	return control.SessionReply{}, api.ErrRuntimeNotRunning
 }
 
-// The sign-in program waits for a line. It also notes that it was asked to end.
+// The sign-in program waits for a line. As long as it runs, it holds the pipe
+// "alive" open.
 const waitingSignIn = `#!/bin/sh
 if [ "$2" = status ]; then
   if [ -f "@DIR/in" ]; then echo "Logged in"; exit 0; fi
   echo "Not logged in" >&2; exit 1
 fi
 [ "$*" = login ] || exit 1
-echo $$ > "@DIR/program"
+exec 9> "@DIR/alive"
 echo "WAITING HERE"
 read -r code
 touch "@DIR/in"
@@ -95,6 +95,23 @@ func TestSignInIsInterrupted(t *testing.T) {
 			if err := os.WriteFile(filepath.Join(dir, "bin", "codex"), []byte(strings.ReplaceAll(waitingSignIn, "@DIR", dir)), 0o700); err != nil {
 				t.Fatal(err)
 			}
+			// The program may run in a space of its own, where its process number
+			// means nothing here. The pipe tells in both cases whether it runs.
+			if err := syscall.Mkfifo(filepath.Join(dir, "alive"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			pipe, err := syscall.Open(filepath.Join(dir, "alive"), syscall.O_RDONLY|syscall.O_NONBLOCK, 0)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer syscall.Close(pipe)
+			runs := func() bool {
+				n, err := syscall.Read(pipe, make([]byte, 1))
+				if n != 0 && err != syscall.EAGAIN {
+					t.Fatalf("the sign-in program's pipe: %d, %v", n, err)
+				}
+				return err == syscall.EAGAIN
+			}
 			term := ptyharness.Start(t, ptyharness.Options{Cols: 140, Rows: 40, Timeout: 20 * time.Second,
 				Env: append(os.Environ(), "SIGNIN_CUT_DIR="+dir, "SIGNIN_CUT="+tc, "MARSHAL_WEB_OPEN=0", "CODEX_HOME="+dir)},
 				os.Args[0], "-test.run=^TestSignInIsInterrupted$")
@@ -107,9 +124,8 @@ func TestSignInIsInterrupted(t *testing.T) {
 				return string(data)
 			}
 			term.WaitText("WAITING HERE")
-			program, err := strconv.Atoi(strings.TrimSpace(read("program")))
-			if err != nil {
-				t.Fatal(err)
+			if !runs() {
+				t.Fatal("the sign-in program does not run")
 			}
 
 			if tc == "window" {
@@ -119,8 +135,8 @@ func TestSignInIsInterrupted(t *testing.T) {
 				if left := read("left"); left != "<nil>" {
 					t.Fatalf("the window did not leave in order: %s", left)
 				}
-				if err := syscall.Kill(program, 0); err != syscall.ESRCH {
-					t.Fatalf("the sign-in program goes on without its window: %v", err)
+				if runs() {
+					t.Fatal("the sign-in program goes on without its window")
 				}
 				var told control.EndSignIn
 				if err := json.Unmarshal([]byte(read("told")), &told); err != nil || told.Handover != "sign-in" || told.Finished {
