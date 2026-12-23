@@ -72,7 +72,10 @@ func recordClaudeRateLimitAt(line []byte, now time.Time, path string) {
 	}
 	if err := writeProviderCache(path, data); err != nil {
 		logClaudeEventWrite.Do(func() { slog.Warn("could not write Claude rate-limit cache", "cause", err) })
+		return
 	}
+	// An earlier version kept turn rates here; nothing reads them any more.
+	_ = os.Remove(filepath.Join(filepath.Dir(path), "claude-turn-rates.json"))
 }
 
 // readClaudeEvents is the quota from the recorded rate_limit_event, with
