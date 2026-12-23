@@ -56,7 +56,7 @@ class Element {
   showModal() { assert.ok(!this.open); this.open = true; }
   close() { this.open = false; }
 }
-const document = {createElement: tag => new Element(tag)};
+const document = {createElement: tag => new Element(tag), createElementNS: (_, tag) => new Element(tag)};
 const read = file => fs.readFileSync("page/console-" + file, "utf8");
 const context = {document, Event:class { constructor(type) { this.type = type; } }};
 const {composer, ui} = vm.runInNewContext(read("composer.js") + "\n" + read("functions.js") +
@@ -277,6 +277,7 @@ async function check() {
   assert.match(dialog.textContent, /Manual · current/);
   assert.doesNotMatch(dialog.textContent, /next goal|locked for now/);
   assert.match(find("Auto").textContent, /Auto.*Soon/);
+  assert.equal(find("Auto").querySelectorAll("svg").length, 1, "the lock is drawn");
   assert.equal(find("Auto").getAttribute("aria-disabled"), "true");
   find("Auto").click();
   await tick();

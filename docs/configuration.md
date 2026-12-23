@@ -91,7 +91,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
-| `work-mode` | manual | `manual` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. Value auto is locked: Auto is locked in this version and comes back soon. Manual does the same work: you order each step. |
+| `work-mode` | manual | `manual` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. Value auto is locked: Auto is locked in this version and comes back soon. In Manual you order each step of the same work. |
 | `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal` | next run | Approved and running settings keep their snapshot. |
@@ -140,7 +140,7 @@ The tables below are generated from the settings catalogue (`go run ./tools/feat
 
 | Setting | Choices or units | Default | Applies | Notes |
 |---|---|---|---|---|
-| `work-mode` | manual | `manual` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. Value auto is locked: Auto is locked in this version and comes back soon. Manual does the same work: you order each step. |
+| `work-mode` | manual | `manual` | between goals | Auto follows the pipeline. Manual waits for an owner command at each stage. Value auto is locked: Auto is locked in this version and comes back soon. In Manual you order each step of the same work. |
 | `review-provider` | any, codex, claude, opencode, agy | `any` | next hand-in review | Provider for hand-in reviews. Any picks a strong model on an enabled, signed-in provider with room. |
 | `final-provider` | any, codex, claude, opencode, agy | `any` | next run | Final verifier family: any prefers a different implementing family; a pin still requires native identity, a fresh session and exact commit binding. |
 | `acceptance-mode` | marshal, marshal-then-user, user | `marshal-then-user` | next run | Approved and running settings keep their snapshot. |

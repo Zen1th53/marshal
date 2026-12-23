@@ -11,7 +11,7 @@ These things work differently:
 - **Workers have no window of their own.** **Ctrl+K**, then **Open worker <name>**, shows what a running worker prints.
 - **`q` only leaves the terminal.** The question names the work that keeps running, and nothing stops.
 - **Codex accounts**: when the account in use runs out, Marshal asks whether to switch or wait. It no longer switches by itself.
-- **Auto is locked in this version and comes back soon.** Every place that offered it shows it with a lock and **Soon**, and choosing it changes nothing. Manual does the same work: you order each step.
+- **Auto is locked in this version and comes back soon.** Every place that offered it shows it with a lock and **Soon**, and choosing it changes nothing. In Manual you order each step of the same work.
 - **Requests nobody answers** are no longer granted by a timer. They wait for you under **From you**.
 - **`sudo`, `doas`, `sudoedit`, `su`, `pkexec` and `run0`** are refused for every agent, and no approval can allow them. A build refuses a saved worker command that uses them.
 

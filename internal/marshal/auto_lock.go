@@ -8,7 +8,7 @@ import (
 
 // AutoLockedText is what every surface answers when Auto is chosen while it
 // is locked.
-const AutoLockedText = "Auto is locked in this version and comes back soon. Manual does the same work: you order each step."
+const AutoLockedText = "Auto is locked in this version and comes back soon. In Manual you order each step of the same work."
 
 // ErrAutoLocked refuses to choose, start or continue Auto.
 var ErrAutoLocked = errors.New(AutoLockedText)

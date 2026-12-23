@@ -105,10 +105,6 @@ func TestAutoLockedOnTheClassicBoard(t *testing.T) {
 	if ask := chooseModeFirst("Choose a work mode first"); strings.Contains(ask, "a/A") {
 		t.Fatalf("a key that needs the mode says %q", ask)
 	}
-	picker := boardVisual{theme: w.theme, chooseWorkMode: true, autoAsked: w.autoAsked.Load()}
-	if text := StripANSI(strings.Join(picker.pickerBody(120, 40, 0), "\n")); !strings.Contains(text, marshal.AutoLockedText) {
-		t.Fatalf("the first-run screen does not answer:\n%s", text)
-	}
 	if got := asciiReplacer.Replace(lockSign); got != "x" {
 		t.Fatalf("the ASCII theme draws %q", got)
 	}
@@ -123,8 +119,8 @@ func TestTypedAutoIsRefusedWhileLocked(t *testing.T) {
 	w := lockedConsole(t)
 	for revision := range int64(2) {
 		out, err := NewCommandHandler(w).Handle(t.Context(), "/marshal settings work-mode auto")
-		if text := out + errorText(err); !strings.Contains(text, marshal.AutoLockedText) {
-			t.Fatalf("the typed command was answered with %q", text)
+		if err != nil || out != marshal.AutoLockedText {
+			t.Fatalf("the typed command was answered with %q, %v", out, err)
 		}
 		record, err := w.runtime.Store().GetMarshalSettings(t.Context(), w.projectID)
 		if err != nil || record.Revision != revision {
@@ -140,13 +136,6 @@ func TestTypedAutoIsRefusedWhileLocked(t *testing.T) {
 	if err != nil || !strings.Contains(view, "Auto is locked in this version") {
 		t.Fatalf("the settings do not say that Auto is locked: %v\n%s", err, view)
 	}
-}
-
-func errorText(err error) string {
-	if err == nil {
-		return ""
-	}
-	return err.Error()
 }
 
 func TestAutoLockedOnTheWebBoard(t *testing.T) {

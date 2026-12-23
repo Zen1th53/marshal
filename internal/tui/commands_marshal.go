@@ -3587,6 +3587,9 @@ func (w *Workspace) applyMarshalSettings(ctx context.Context, args []string, fir
 		return "", errors.New("work mode is already set")
 	}
 	next, err := settingscatalog.Apply(record.Value, key, args[1])
+	if errors.Is(err, marshal.ErrAutoLocked) {
+		return marshal.AutoLockedText, nil // an answer, not a failure
+	}
 	if err != nil {
 		return "", err
 	}

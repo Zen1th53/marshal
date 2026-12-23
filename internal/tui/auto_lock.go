@@ -36,7 +36,6 @@ func (w *Workspace) refuseLockedAuto(mode string) bool {
 	if mode != string(marshal.WorkModeAuto) || !marshal.AutoLocked() {
 		return false
 	}
-	w.autoAsked.Store(true) // the first-run screen has no answer line of its own
 	w.setOutput(marshal.AutoLockedText, false)
 	w.requestRepaint()
 	return true

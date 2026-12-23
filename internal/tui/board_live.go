@@ -721,7 +721,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		frame = a.Frame()
 	}
 	var hits []boardHit
-	v := boardVisual{board: b, now: boardNow(), theme: th, frame: frame, focus: focus, edition: boardEdition(), note: p.Note, stopped: p.Stopped, stall: sv.stall, runtimeOwns: sv.runtimeOwns, autoAsked: w.autoAsked.Load(), stopArmed: ui.stopArmed, hits: &hits}
+	v := boardVisual{board: b, now: boardNow(), theme: th, frame: frame, focus: focus, edition: boardEdition(), note: p.Note, stopped: p.Stopped, stall: sv.stall, runtimeOwns: sv.runtimeOwns, stopArmed: ui.stopArmed, hits: &hits}
 	if v.note == manualWaitsNote && (w.manualStage.Load() != nil || boardWorkCounts(b).Workers+boardWorkCounts(b).Reviewing > 0) {
 		v.note = "" // another step still runs
 	}

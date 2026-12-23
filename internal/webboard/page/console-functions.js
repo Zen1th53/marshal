@@ -241,6 +241,14 @@ function createConsoleFunctions(composer) {
         autoSaid = true;
         said.textContent = autoLocked;
       });
+      const ns = "http://www.w3.org/2000/svg", lock = document.createElementNS(ns, "svg"), shape = document.createElementNS(ns, "path");
+      lock.setAttribute("class", "lock-icon");
+      lock.setAttribute("viewBox", "0 0 16 16");
+      lock.setAttribute("aria-hidden", "true");
+      shape.setAttribute("d", "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5");
+      lock.append(shape);
+      el.textContent = "";
+      el.append(lock, node("span", "Auto"), node("code", "Soon"));
       el.className = "cf-locked";
       el.setAttribute("aria-disabled", "true");
       el.setAttribute("aria-label", "Auto · locked · Soon");
