@@ -2650,7 +2650,8 @@
     if (!changed("console-planner", [pending, f?.settingsActions?.projectId, choices.map(c => [c.op, c.target.id, c.attemptId])])) return !!choices.length;
     slot.replaceChildren();
     if (!choices.length) return false;
-    var note = el("span", "", choices[0].op === "team/provider.check" ?
+    var note = el("span", "", / and go on$/.test(choices[0].values[0]) ?
+      "This engine was never checked. The check makes one model call." : choices[0].op === "team/provider.check" ?
       "Check for a working model with one model call. Then press Enter to send." : "Which engine is your Marshal?");
     slot.append(note);
     choices.forEach(function (c) {
