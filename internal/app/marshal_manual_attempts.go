@@ -194,12 +194,18 @@ func (r *Runtime) StopManualAttempt(ctx context.Context, runID, request string) 
 	}
 	reg := &r.manualAttempts
 	reg.mu.Lock()
-	defer reg.mu.Unlock()
-	if a, ok := reg.live[request]; ok && a.runID == runID && a.ctx.Err() == nil {
+	a, ok := reg.live[request]
+	ok = ok && a.runID == runID && a.ctx.Err() == nil
+	if ok {
 		a.cancel(errManualAttemptStopped)
-		return true, nil
 	}
-	return false, nil
+	reg.mu.Unlock()
+	if ok {
+		// Settling takes a moment. A crash meanwhile must not turn the owner's
+		// stop into an interruption; without this note only that is lost.
+		_ = r.store.SetManualAttemptOutcome(context.WithoutCancel(ctx), r.ProjectID(), request, marshal.ManualStopped)
+	}
+	return ok, nil
 }
 
 func (r *Runtime) finishManualAttempt(ctx context.Context, s *MarshalService, a marshal.ManualAttempt, cause, stageErr error, outcome string) error {
@@ -528,7 +534,10 @@ func (s *MarshalService) recoverManualAttempts(ctx context.Context) error {
 			}
 		}
 		outcome := s.settledManualOutcome(ctx, a)
-		if a.Stage == "review" && outcome == marshal.ManualInterrupted {
+		if outcome == marshal.ManualInterrupted && a.Outcome == marshal.ManualStopped {
+			outcome = a.Outcome
+		}
+		if a.Stage == "review" && (outcome == marshal.ManualInterrupted || outcome == marshal.ManualStopped) {
 			if err := s.recordClosedReview(ctx, a); err != nil {
 				return err
 			}
