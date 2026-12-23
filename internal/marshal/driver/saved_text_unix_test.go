@@ -38,6 +38,11 @@ func TestSavedOutputIsMaskedAndRecoversTheSame(t *testing.T) {
 		"agy": string(fixture(t, "agy-denials.jsonl")) + `
 {"event":"result","result":{"response":"` + said + `"}}
 `,
+		"opencode": `{"type":"step_start","part":{"type":"step-start"}}
+{"type":"tool_use","part":{"type":"tool","tool":"bash","state":{"status":"completed","input":{"command":"` + use + `"},"output":"API_KEY=` + escaped + `\nowner@example.com"}}}
+{"type":"text","part":{"type":"text","text":"` + said + `"}}
+{"type":"step_finish","part":{"type":"step-finish","reason":"stop"}}
+`,
 	} {
 		t.Run(provider, func(t *testing.T) {
 			saved := func(mask bool) workerlog.Record {
@@ -97,7 +102,8 @@ func TestSavedOutputIsMaskedAndRecoversTheSame(t *testing.T) {
 			if !reflect.DeepEqual(want, got) {
 				t.Errorf("recovered\n%+v\nfrom the exact output\n%+v", got, want)
 			}
-			if !got.Ended || !strings.Contains(got.Reply, "./a.go") {
+			// OpenCode's stream has no final record, so its end is not known.
+			if got.Ended != (provider != "opencode") || !strings.Contains(got.Reply, "./a.go") {
 				t.Errorf("recovered = %+v", got)
 			}
 		})
