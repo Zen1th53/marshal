@@ -186,15 +186,15 @@ export function mountConsoleAttention(slot, board) {
       return null;
     }
     if (choice.id === "architecture.open" && shown.review && !shown.review.readOnly) {
-      location.hash = "#architecture";
+      location.hash = "#console/architecture";
       return null;
     }
     if (choice.id === "next.details") {
-      location.hash = "#work";
+      location.hash = "#console/tasks";
       return null;
     }
     const result = await request(shown, choice.id, choice.value || "", extra);
-    if (choice.id === "architecture.open" && ["done", "started"].includes(result.status)) location.hash = "#architecture";
+    if (choice.id === "architecture.open" && ["done", "started"].includes(result.status)) location.hash = "#console/architecture";
     return result;
   }
 

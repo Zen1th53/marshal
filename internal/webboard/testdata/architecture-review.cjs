@@ -139,6 +139,8 @@ function page({ hash = '#home', search = '', session = 'board-session', refusal 
     async loseAuth() { await context.boardFetch('/api/board', { headers: context.auth() }); },
     async refuse(options) { return (await context.boardFetch('/api/board', options)).status; },
     get session() { return context.token; },
+    // The Console opens its Architecture view once its parts are loaded.
+    openView() { context.architectureOpen = true; },
     navigate(hash) { context.location.hash = hash; context.applyRoute(false); },
     theme(choice) { node('theme-set-' + choice).click(); },
     document: context.document, board: node('board-shell'), viewport: node('ar-review-viewport'), fullButton: node('ar-review-full'), body: context.document.body,
@@ -360,7 +362,8 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   assert.equal(demo.panel.hidden, true);
 
   const p = page({ hash, search: '?t=fresh' });
-  assert.deepEqual(p.replacements, ['/#architecture']);
+  assert.deepEqual(p.replacements, ['/#console/architecture', '#console']);
+  p.openView();
   p.render();
   assert.equal(p.panel.hidden, true, 'the handoff did not wait for the spend');
   assert.deepEqual(p.decoded, []);
@@ -371,6 +374,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
 
   const expired = page({ hash, search: '?t=fresh' });
   await expired.spend();
+  expired.openView();
   expired.render();
   await expired.loseAuth();
   expired.render();
@@ -385,6 +389,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
 
   const simultaneous = page({ hash, search: '?t=fresh' });
   await simultaneous.spend();
+  simultaneous.openView();
   simultaneous.render(first);
   assert.equal(simultaneous.frames.length, 0, 'the frame review wins on first render');
   await simultaneous.answer(ok(first, replacement));
@@ -393,6 +398,7 @@ test('the hosted handoff requires a successful link spend and yields to a Board 
   for (const url of [address.replace('127.0.0.1', 'example.com'), address.replace('12345', '00'), address.replace('12345', '65536')]) {
     const unsafe = page({ hash: '#architecture/r=' + Buffer.from(url).toString('base64url'), search: '?t=fresh' });
     await unsafe.spend();
+    unsafe.openView();
     unsafe.render();
     assert.equal(unsafe.panel.hidden, true);
   }

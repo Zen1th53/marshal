@@ -610,7 +610,7 @@ const cases = {
     s = shell(b, f);
     s.button("Open the review").click();
     await flush();
-    assert.equal(b.context.location.hash, "#architecture");
+    assert.equal(b.context.location.hash, "#console/architecture");
     assert.equal(b.posts.length, 0, "an open review needs no second handoff");
   },
 

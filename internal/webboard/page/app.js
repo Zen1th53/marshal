@@ -21,7 +21,8 @@
   try { linkSecret = new URLSearchParams(location.search).get("t"); } catch (e) { linkSecret = null; }
   var reviewHandoff = linkSecret && location.hash.indexOf("#architecture/r=") === 0 ? location.hash : "";
   if (linkSecret) {
-    try { history.replaceState(null, "", "/" + (reviewHandoff ? "#architecture" : location.hash)); } catch (e) { /* keep going */ }
+    // Marshal's own link to the architecture opens the Console's view of it.
+    try { history.replaceState(null, "", "/" + (reviewHandoff || location.hash === "#architecture" ? "#console/architecture" : location.hash)); } catch (e) { /* keep going */ }
   } else {
     try { token = sessionStorage.getItem(tokenKey); } catch (e) { token = null; }
   }
@@ -207,6 +208,9 @@
   var route = { name: "home", task: "" };
   function readRoute() {
     if (!location.hash || location.hash === "#console") return { name: "console", task: "" };
+    // Two of the Console's own views have an address.
+    var view = location.hash.indexOf("#console/") === 0 ? location.hash.slice(9) : "";
+    if (view === "architecture" || view === "tasks") return { name: "console", task: "", view: view };
     // A task of an earlier run is run/task. Its own slash is escaped in the
     // address, so split first and decode the rest once.
     var h = location.hash.replace(/^#/, ""), cut = h.indexOf("/"), first, rest;
@@ -432,7 +436,34 @@
     $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health || settings;
   }
 
+  // A view asked for by an address or a button of the Console, until the views
+  // are there. viewHere keeps it open while Advanced is off: the saved switch
+  // is the owner's and does not move. Chat ends it.
+  var viewAsked = null, viewHere = false;
+  function openConsoleView(name, then) {
+    viewAsked = {name: name, then: then, step: !!then};
+    if (frame) renderConsole(frame);
+  }
+  function openAskedView(f, saved) {
+    var asked = viewAsked, name = asked.name;
+    viewAsked = null;
+    // A link can come before the review it is for. The waiting card, with its
+    // reason and its buttons, is in the conversation.
+    if (asked.fromLink && name === "architecture" && f.decision && f.decision.kind === "architecture" && !f.review && !arvHanded) return;
+    var module = {logs: 2, tasks: 3, reviews: 3, limits: 4, host: 4, settings: 5}[name];
+    if (module && !architectureModules[module] || name === "logs" && !consoleLogs) {
+      feedback("bad", "This view could not be loaded. Reload the page to try again.");
+      return;
+    }
+    viewHere = !saved;
+    if (asked.step) rememberConsoleView(name);
+    goConsoleView(name);
+    if (asked.then) asked.then();
+    else if (asked.focus) $("console-views").querySelector('[aria-current="page"]')?.focus();
+  }
+
   function disposeConsoleArchitecture() {
+    viewHere = false;
     if (!consoleArchitecture) return;
     showConsoleView("chat");
     if (consoleLogs) {
@@ -506,6 +537,13 @@
   function applyRoute(focus) {
     route = readRoute();
     var inConsole = route.name === "console";
+    viewAsked = null;
+    if (route.view) {
+      viewAsked = {name: route.view, focus: focus, fromLink: !focus};
+      consoleViewBack = undefined;
+      // The address is the Console's again, so that the same button works twice.
+      try { history.replaceState({consoleView: route.view, asked: true}, "", "#console"); } catch (e) { /* the address stays */ }
+    }
     if (!inConsole) {
       // Retire a pending preview before its source disposes the trigger.
       if (feedbackHomes && commandPreview) checkCommandPreview();
@@ -1495,16 +1533,18 @@
     if (find && !find.closest("[hidden]")) items.push(["Find in conversation", "Enter / Shift Enter for matches", () => find.focus()]);
     var advanced = consoleArchitecture && !architectureOffline && consoleDisplay(f)?.preference?.advanced;
     function openSetting(key) {
-      if (advanced && key) {
-        rememberConsoleView("settings");
-        showConsoleView("settings");
-        renderConsole(frame);
-        var button = Array.from($("console-settings").querySelectorAll("button")).find(b => b.dataset.focus === "row-" + key);
+      openConsoleView("settings", function () {
+        var button = key && Array.from($("console-settings").querySelectorAll("button")).find(b => b.dataset.focus === "row-" + key);
         if (button) { button.focus(); button.click(); return; }
-      }
-      $("set-filter").value = settingUi.filter = key;
-      location.hash = "#settings";
-      filterSettings();
+        if (!key) {
+          $("console-views").querySelector('[aria-current="page"]')?.focus();
+          return;
+        }
+        // The Console does not list this one. The Board's page does.
+        $("set-filter").value = settingUi.filter = key;
+        location.hash = "#settings";
+        filterSettings();
+      });
     }
     items.push(["Settings", "All settings", () => openSetting("")]);
     if (advanced) items.push(["Backdrop", "Show dots", () => openSetting("console-display")]);
@@ -1625,7 +1665,13 @@
   function updateConsoleArchitecture(f, display) {
     if (conversationClosed || route.name !== "console" || !token) return;
     var project = f && (f.settingsActions ? f.settingsActions.projectId : f.top.project);
-    var advanced = display && display.preference && display.preference.advanced === true;
+    var saved = !!(display && display.preference && display.preference.advanced === true);
+    // The first frame can come without the settings. The view a link opened
+    // stays when they arrive.
+    var kept = viewHere ? consoleViewNow() : "chat";
+    if (saved) viewHere = false;
+    else if (viewAsked) viewHere = true;
+    var advanced = saved || viewHere;
     var nav = $("console-views"), map = $("console-map");
     if (consoleArchitecture && (!advanced || !project || project !== architectureProject || !!f.act !== architectureOwner)) {
       var focused = map.contains(document.activeElement) || nav.contains(document.activeElement) ||
@@ -1634,6 +1680,7 @@
         (settingsOpen && $("console-settings").contains(document.activeElement)) ||
         (taskView && $("console-tasks").contains(document.activeElement));
       disposeConsoleArchitecture();
+      if (advanced && project && kept !== "chat" && !viewAsked) viewAsked = {name: kept};
       if (focused) focusConsoleHeading();
     }
     if (!advanced || !project) return;
@@ -1727,7 +1774,15 @@
     }
     if (architectureOpen && commandPreview && commandPreview.body.op === "architecture/note.add" &&
         ((f.review && f.review.readOnly) || !commandCapability(commandPreview.body))) closeCommandPreview();
-    updateConsoleViews(f, consoleViewNow());
+    if (viewAsked) openAskedView(f, saved);
+    // Back in Chat, a view opened with Advanced off is over.
+    if (viewHere && consoleViewNow() === "chat") {
+      var inside = nav.contains(document.activeElement);
+      disposeConsoleArchitecture();
+      if (inside) focusConsoleHeading();
+      return;
+    }
+    if (consoleArchitecture) updateConsoleViews(f, consoleViewNow());
   }
 
   function consoleViewNow() {
@@ -1746,22 +1801,26 @@
   // returns to the view before it. The address stays the Console's.
   function rememberConsoleView(current) {
     if (current === consoleViewNow()) return;
-    try { history.pushState({consoleView: current}, ""); } catch (e) { /* Back then leaves the Console. */ }
+    try { history.pushState(viewHere ? {consoleView: current, asked: true} : {consoleView: current}, ""); } catch (e) { /* Back then leaves the Console. */ }
   }
-  var consoleViewBack;
+  var consoleViewBack, consoleAskedBack;
   function returnConsoleView() {
     // The address changes after this when Back comes from another page.
     if (readRoute().name !== route.name) return;
     var current = consoleViewBack;
     consoleViewBack = undefined;
     if (current === undefined || route.name !== "console" || !frame ||
-        current === consoleViewNow() || !consoleArchitecture || architectureOffline) return;
+        current === consoleViewNow() || architectureOffline) return;
+    if (!consoleArchitecture) {
+      if (consoleAskedBack && current !== "chat") openConsoleView(current);
+      return;
+    }
     goConsoleView(current);
   }
 
   function updateConsoleViews(f, current) {
     // The navigation must mark the destination before Logs returns focus.
-    var advanced = hasNoSettings(f) ? advancedHere : undefined;
+    var advanced = viewHere || (hasNoSettings(f) ? advancedHere : undefined);
     consoleArchitecture.update(f, {current, advanced});
     consoleLogs?.update(f, {current, advanced});
     if (healthView && !architectureOffline) updateConsoleHealth(f);
@@ -6133,7 +6192,7 @@
       settingReceipt({requestId: id}).then(function (inner) {
         if (inner && inner.status !== "queued" && inner.status !== "applying") {
           feedback(inner.status === "applied" ? "ok" : "bad", receiptMessage(inner));
-          if (inner.code === "manual-architecture-ready" && inner.status === "applied") location.hash = "#architecture";
+          if (inner.code === "manual-architecture-ready" && inner.status === "applied") location.hash = architectureAddress();
           return refresh();
         }
         if (++tries < 900) setTimeout(poll, 1000);
@@ -6173,7 +6232,7 @@
       if (r.status === "applied") submittedComposer.clearDraft();
       submittedComposer = null;
     }
-    if (r.code === "manual-architecture-ready" && r.status === "applied") location.hash = "#architecture";
+    if (r.code === "manual-architecture-ready" && r.status === "applied") location.hash = architectureAddress();
     if (r.status === "applied") followSentenceEffects(r);
     if (route.name === "architecture" && r.status === "applied" && body && body.requestId === r.requestId &&
         (body.op.indexOf("architecture/") === 0 || body.op === "team/architecture.sync")) awLoad();
@@ -6697,7 +6756,7 @@
         feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
         if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame, true);
         if (body.action === "say" && res.request) followManualRequest(res.request);
-        if (body.action === "decide" && body.choice === "architecture.open") location.hash = "#architecture";
+        if (body.action === "decide" && body.choice === "architecture.open") location.hash = architectureAddress();
         return true;
       })
       .catch(function () { feedback("bad", "Not sent: the Board is not answering."); return false; })
@@ -6708,6 +6767,11 @@
           return ok;
         });
       });
+  }
+
+  // From the Console the architecture opens in the Console.
+  function architectureAddress() {
+    return route.name === "console" ? "#console/architecture" : "#architecture";
   }
 
   function send() {
@@ -7217,6 +7281,10 @@
     setupConsoleMenu();
     $("console-advanced").onclick = toggleConsoleAdvanced;
     applyRoute(false);
+    // A reload keeps the view that an address opened.
+    try {
+      if (route.name === "console" && !viewAsked && history.state?.asked) viewAsked = {name: history.state.consoleView, fromLink: true};
+    } catch (e) { /* the conversation is shown */ }
     window.addEventListener("pagehide", function (event) {
       if (event.persisted) return;
       conversationClosed = true;
@@ -7231,6 +7299,7 @@
     // by the change of the address that follows.
     window.addEventListener("popstate", function (event) {
       consoleViewBack = event.state?.consoleView || "chat";
+      consoleAskedBack = !!event.state?.asked;
       returnConsoleView();
     });
     window.addEventListener("hashchange", function () { applyRoute(true); returnConsoleView(); });
