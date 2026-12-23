@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/Zen1th53/marshal/internal/adapter/opencode"
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/statepath"
@@ -755,6 +756,9 @@ func failedCheckError(provider string, err error) error {
 	}
 	cause, _, _ := strings.Cut(err.Error(), "\n")
 	cause = strings.TrimSpace(strings.ReplaceAll(cause, model.ErrUnavailable.Error()+": ", ""))
+	if at := strings.LastIndex(cause, "OpenCode "); at >= 0 && strings.HasSuffix(cause, opencode.UpdateAdvice) {
+		return plainSentence(redaction.Private(cause[at:])+"."+again, err)
+	}
 	cause = strings.TrimRight(Truncate(redaction.Private(RedactContent(cause, nil)), 200), ".")
 	return plainSentence(name+" did not pass Marshal's check: "+cause+". See that it starts in your own terminal, and update or reinstall it if it does not."+again, err)
 }

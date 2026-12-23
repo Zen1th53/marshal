@@ -1,10 +1,13 @@
 package tui
 
 import (
+	"fmt"
 	"slices"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/adapter/opencode"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/model"
 )
 
 func TestExpiredSignInWaitsForTheOwnerWhileItsWorkerRuns(t *testing.T) {
@@ -28,5 +31,13 @@ func TestExpiredSignInWaitsForTheOwnerWhileItsWorkerRuns(t *testing.T) {
 	w.live.mu.Unlock()
 	if got := w.signInExpiredNow(); got != "" {
 		t.Fatalf("still asked after the worker ended: %q", got)
+	}
+}
+
+func TestOldOpenCodeIsToldToUpdate(t *testing.T) {
+	err := failedCheckError("opencode", fmt.Errorf("%w: OpenCode CLI 2.4.1 requires run --standalone: OpenCode 2.4.1 "+opencode.UpdateAdvice, model.ErrUnavailable))
+	const want = "OpenCode 2.4.1 lacks options that a Marshal worker needs. Update it. Then run /harness verify opencode again."
+	if got := plainCommandError("/harness verify opencode", err); got != want {
+		t.Fatal(got)
 	}
 }

@@ -31,8 +31,12 @@ type Client struct {
 	contract *opencodecli.Contract
 }
 
-// updateOpenCode ends the refusal of a CLI whose options do not fit.
-const updateOpenCode = "OpenCode %s lacks options that a Marshal worker needs. Update OpenCode, then check it again"
+// updateOpenCode ends the refusal of a CLI whose options do not fit, and says
+// what the owner can do.
+const (
+	UpdateAdvice   = "lacks options that a Marshal worker needs. Update it"
+	updateOpenCode = "OpenCode %s " + UpdateAdvice
+)
 
 // NewWithRequiredVersion binds an isolated CLI to its pinned offline libraries.
 func NewWithRequiredVersion(binary string, runner adapter.ProcessRunner, model, version string) *Client {

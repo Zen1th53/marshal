@@ -33,6 +33,7 @@ type runEgress struct {
 	watchDone                                  chan struct{}
 	mu                                         sync.Mutex
 	pending                                    map[string]bool
+	signInExpired                              bool // read back from the notices
 	// refused holds the socket refusals already in evidence. A worker that
 	// retries a refused syscall in a loop must not flood the event store.
 	refused map[string]bool
@@ -41,6 +42,8 @@ type runEgress struct {
 type EgressStatus struct {
 	RunID, ParentRunID, TaskID, Worker, Provider string
 	Allowed, Pending                             []string
+	// SignInExpired says that the run met an expired Claude sign-in.
+	SignInExpired bool
 }
 
 // AlertClaudeSignInExpired is the kind of the alert that asks the owner to renew
