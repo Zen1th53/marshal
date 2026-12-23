@@ -27,21 +27,10 @@
 #console-shell:has(.ca-card[data-planner] .ca-answers button) #console-planner { display: none; }
 /* The controller previews every answer. The press was the confirmation. */
 .console-attention-host > .command-confirm { display: none; }
-/* In the More menu, beside Advanced and drawn like it. */
-#console-shell .ca-notify { min-height: 44px; color: var(--accent); }
-#console-shell .ca-notify:is([aria-checked="false"], [aria-disabled="true"]) { color: var(--muted); }
-#console-shell .ca-notify[aria-disabled="true"] { cursor: default; }
-.ca-notify::before {
-  content: "";
-  flex: none;
-  width: 20px;
-  height: 10px;
-  margin-right: 8px;
-  border: 1px solid currentColor;
-  border-radius: 4px;
-  box-shadow: inset 9px 0 currentColor;
-}
-.ca-notify[aria-checked="true"]::before { box-shadow: inset -9px 0 currentColor; }
+/* In the More menu: the shared switch, its words in the middle. */
+#console-shell .ca-notify.cv-switch { min-height: 44px; align-items: center; gap: 12px; }
+#console-shell .ca-notify.cv-switch > i { margin-top: 0; }
+#console-shell .ca-notify[aria-disabled="true"] { cursor: default; color: var(--muted); }
 .ca-warning { color: var(--ca-warn); margin: 8px 0; }
 .ca-outcome:empty { margin: 0; }
 .ca-warning:empty, .ca-face :empty:is(div, p) { display: none; }
@@ -270,13 +259,5 @@
   .ca-ghost { animation: ca-vanish 150ms var(--motion-ease) forwards; }
 }
 
-#notice-options button {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  padding-inline: 26px 10px;
-  background: none;
-  border: 0;
-  font: inherit;
-}
-#notice-options button:hover { background: var(--panel); }
+#console-shell #notice-options button { width: 100%; padding-inline: 26px 10px; font: inherit; }
+#console-shell #notice-options button:hover { background: color-mix(in oklab, var(--text) 7%, transparent); }

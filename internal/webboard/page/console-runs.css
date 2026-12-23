@@ -110,7 +110,7 @@
 .console-runs .cr-foot { padding: 10px 12px 12px; }
 .console-runs .cr-foot button, .console-runs .cr-again { min-height: 36px; font-size: 13.5px; }
 .console-runs .cr-said { color: var(--cr-muted); }
-.console-runs .cr-said::before { content: "›"; display: inline-block; width: 14px; transition: transform var(--motion-fast) var(--motion-soft); }
+.console-runs .cr-said::before { content: "›"; display: inline-block; width: 14px; }
 .console-runs .cr-said[aria-expanded="true"]::before { transform: rotate(90deg); }
 .console-runs .cr-again { margin: 0 8px 8px; }
 .console-runs .cr-talk { display: grid; gap: 10px; padding: 4px 10px 6px; font-size: 13.5px; justify-items: start; }
@@ -146,6 +146,7 @@
 @keyframes cr-rise { from { opacity: 0; transform: translateY(16px); } }
 @keyframes cr-slide { from { transform: translateX(calc(100% + 12px)); } }
 @media (prefers-reduced-motion: no-preference) {
+  .console-runs .cr-said::before { transition: transform var(--motion-fast) var(--motion-soft); }
   .console-runs:not(.cr-ghost) { animation: cr-rise var(--motion-panel) var(--motion-arrive); }
   @media (min-width: 641px) {
     .console-runs:not(.cr-ghost) { animation: cr-slide 240ms var(--motion-arrive); }

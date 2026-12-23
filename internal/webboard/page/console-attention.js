@@ -846,12 +846,22 @@ export function mountNotify(menu) {
   const doc = menu.ownerDocument;
   control = doc.createElement("button");
   control.type = "button";
-  control.className = "ca-notify";
+  control.className = "ca-notify cv-switch";
   control.setAttribute("role", "switch");
+  const words = doc.createElement("span");
+  // The shared drawing of a switch stands before its words.
+  const flip = () => {
+    const i = doc.createElement("i");
+    i.setAttribute("aria-hidden", "true");
+    return i;
+  };
+  control.append(flip(), words);
   const options = menu.querySelector("#notice-options");
   const switches = options?.querySelectorAll("[data-notice]") || [];
   for (const button of switches) {
     button.classList.add("ca-notify");
+    button.classList.add("cv-switch");
+    if (button.firstElementChild?.tagName !== "I") button.insertBefore(flip(), button.firstChild);
     const kind = button.dataset.notice;
     button.onclick = () => {
       try { localStorage.setItem(notifyKey + "-" + kind, enabled(kind) ? "off" : "on"); }
@@ -869,7 +879,7 @@ export function mountNotify(menu) {
     control.setAttribute("aria-checked", String(active));
     if (blocked) control.setAttribute("aria-disabled", "true");
     else control.removeAttribute("aria-disabled");
-    control.textContent = blocked ? "Notify me: blocked by the browser" : "Notify me";
+    words.textContent = blocked ? "Notify me: blocked by the browser" : "Notify me";
   }
   control.onclick = async () => {
     if (asking) return;

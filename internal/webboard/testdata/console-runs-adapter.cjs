@@ -163,7 +163,7 @@ function page(server) {
   // The page's own modules, as the browser would import them.
   const load = async file => {
     if (file === '/console-worker.js') return {watch() {}};
-    const source = fs.readFileSync('page' + file, 'utf8'), names = [...source.matchAll(/^export function (\w+)/gm)].map(m => m[1]);
+    const source = fs.readFileSync('page' + file, 'utf8'), names = [...source.matchAll(/^export (?:function|const) (\w+)/gm)].map(m => m[1]);
     return vm.runInContext('(() => {' + source.replace(/^export /gm, '') + ';return {' + names + '};})()', context);
   };
   return {page: context.page, load, context, document, host, trigger, composer, reads, timers,
@@ -343,7 +343,7 @@ const scenarios = {
   async empty() {
     const p = await mount(servers[0]);
     assert.equal(await p.view.open(p.trigger), true);
-    assert.ok(p.text().includes('No runs.'));
+    assert.ok(p.text().includes('Nothing was built here yet.'));
     assert.deepEqual(p.reads, ['/api/details'], 'no run, no run details');
     p.view.update(null);
     assert.equal(p.sheet.hidden, true);
