@@ -973,7 +973,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		content = append(content, v.firstRunLines(firstRunRowsOf(b.Workers), cols)...)
 	}
 	if b.Top.WorkMode == "manual" && !b.Top.ChooseWorkMode && !b.NowLine.ChatAsked {
-		say := "Say “Review order-12, then merge it, then build order-13.” The build step is optional. Follow each step in Activity."
+		say := "Say “Review order-12, then merge it, then build order-13.” on one line. The build is optional. See Activity."
 		if !marshal.ManualSafeguardsOptional {
 			// The governed chat only reads; it takes no orders.
 			say = "Ask the Marshal about the work. You give the orders yourself: type /marshal build <task>, then review and merge it the same way."
