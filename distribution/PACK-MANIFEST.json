@@ -20746,8 +20746,8 @@
     },
     {
       "path": "internal/tui/host_run_authority_test.go",
-      "sha256": "58057347afe63a697b6a35162b0e71a38f9870e21042a58f8748d8f78f54aa1a",
-      "bytes": 3905
+      "sha256": "6eb2604582ee288f5ffde77c66def541dc319dcec977688c403660ffb9d1c4bf",
+      "bytes": 5383
     },
     {
       "path": "internal/tui/host_run_control.go",
