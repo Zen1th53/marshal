@@ -991,7 +991,7 @@ func TestAskBusyChatDoesNotAcknowledgeAnUndeliveredAnswer(t *testing.T) {
 	tr := newOutsideRunChatTransport("busy")
 	w.attachNativeChat(tr, root, nil, nil, nil, nil, "", false)
 	defer w.stopNativeChat()
-	if err := w.deliverNativeChatTurn(t.Context(), "earlier message"); err != nil {
+	if err := tellMarshal(t.Context(), w, "earlier message"); err != nil {
 		t.Fatal(err)
 	}
 	w.openAsk(portableAskProposal(t, "Continue?", `[{"key":"enter","label":"Continue"},{"key":"s","label":"Stop"}]`))

@@ -98,7 +98,6 @@ func applyFromYou(in flowIn, b *vm.Board) {
 			b.Home.Source = cmp.Or(required.source, vm.AttentionOwner)
 			b.OwnerTurn = ownerTurnIdentity(in, required, b.Inbox)
 			b.Home.TurnAside = b.Home.TurnAside && !required.turn
-			b.Home.BlockedChatAside = b.Home.BlockedChatAside && !required.blockedChat
 		}
 	}
 }
@@ -123,7 +122,6 @@ func homeFacts(in flowIn, item fromYouItem, decision *vm.Decision) vm.HomeFacts 
 		}
 		h.StateAside, _ = flowState(rest)
 	}
-	h.BlockedChatAside = in.chatBlocked > 0 && !item.blockedChat
 	for _, ask := range ownerAsks(in) {
 		if ask.turn {
 			h.TurnAside = !item.turn
