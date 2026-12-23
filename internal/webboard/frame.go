@@ -560,12 +560,28 @@ func marshalSays(m vm.MarshalSays) MarshalSays {
 	return out
 }
 
+// Space is the bytes in use of the whole memory or disk.
+type Space struct {
+	Used  uint64 `json:"used"`
+	Total uint64 `json:"total"`
+}
+
+// spaceOf is nil for a size that is not known, or that a browser cannot hold.
+func spaceOf(s vm.Space) *Space {
+	if s.Total == 0 || s.Used > s.Total || s.Total > 1<<53-1 {
+		return nil
+	}
+	return &Space{Used: s.Used, Total: s.Total}
+}
+
 // System is the computer and the install; figures are -1 when unknown.
 type System struct {
 	CPUPct          int    `json:"cpuPct"`
 	MemPct          int    `json:"memPct"`
 	DiskPct         int    `json:"diskPct"`
 	TempC           int    `json:"tempC"`
+	Memory          *Space `json:"memory,omitempty"`
+	Disk            *Space `json:"disk,omitempty"`
 	LowDisk         bool   `json:"lowDisk"`
 	ThermalGuard    bool   `json:"thermalGuard"`
 	ThermalCap      int    `json:"thermalCap"`
@@ -1245,6 +1261,7 @@ func FromBoard(b vm.Board) Frame {
 			TelemetryAsk: b.Ready.TelemetryAsk, Defaults: []Setting{}, Checked: stamp(b.Ready.Checked), Actions: keys(b.Ready.Actions)},
 		Keys: keys(b.Keys),
 		System: System{CPUPct: b.System.CPUPct, MemPct: b.System.MemPct, DiskPct: b.System.DiskPct, TempC: b.System.TempC,
+			Memory: spaceOf(b.System.Memory), Disk: spaceOf(b.System.Disk),
 			LowDisk: b.System.LowDisk, ThermalGuard: b.System.ThermalGuard, ThermalCap: b.System.ThermalCap, Notice: b.System.Notice,
 			UpdateAvailable: b.System.UpdateAvailable, MCPFailed: b.System.MCPFailed, MCPFailure: plain(b.System.MCPFailure, DetailChars)},
 		MarshalSays: marshalSays(b.MarshalSays),
@@ -1396,6 +1413,7 @@ func changeKey(body []byte, f Frame) (key []byte, ok bool) {
 	}
 	blankSystem := f.System
 	blankSystem.CPUPct, blankSystem.MemPct, blankSystem.DiskPct, blankSystem.TempC = 0, 0, 0, 0
+	blankSystem.Memory, blankSystem.Disk = nil, nil
 	parts = append(parts, [2][]byte{jsonFields("system", f.System), jsonFields("system", blankSystem)})
 
 	h := sha256.New()

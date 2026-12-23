@@ -311,9 +311,9 @@ function createConsoleRuns(dependencies) {
     fact(box, "Review", join(e.verdict, e.reviewer));
     group(box, "Reasons", e.reasons);
     fact(box, "Sent back", e.returned);
-    if (e.earlier) {
-      fact(box, "Earlier review", join("attempt " + e.earlier.attempt, e.earlier.verdict, e.earlier.reviewer));
-      group(box, "Its reasons", e.earlier.reasons);
+    for (const old of e.earlier || []) {
+      fact(box, "Earlier review", join("attempt " + old.attempt, old.verdict, old.reviewer));
+      group(box, "Its reasons", old.reasons);
     }
     // Includes commands without outcomes and explicit skipped/not-run lines.
     group(box, "Checks", e.checks);

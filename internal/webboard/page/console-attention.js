@@ -817,7 +817,7 @@ function mergeOffer(f, words, runId, controller) {
 // exactly that step.
 function runOffer(f, words, runId, controller) {
   // A build that was stopped, or not started yet, waits for the owner's order.
-  const build = /^(\S+) is ready to build$/.exec(words)?.[1];
+  const build = /^(\S+) (?:is ready to build$|build ended without a result: )/.exec(words)?.[1];
   if (build) {
     const offers = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
       c.token && c.op === "manual/build" && c.target.kind === "run" && c.taskId === build &&

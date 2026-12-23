@@ -1620,6 +1620,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 	if service != nil {
 		p.manualReviews = readManualReviewOutcomes(context.Background(), service.Store, p)
 		p.manualMerges = readManualMergeOptions(context.Background(), service.Store, p)
+		p.deliveryStop = w.readDeliveryStop(context.Background(), p)
 		w.noteRunWaits(service, runID, p)
 		// The feed reads only decisions it has not seen; the rest come
 		// from its cache, so a publish per run step stays one indexed query.
@@ -2453,6 +2454,12 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 			}
 			if entry.Category == app.TaskNoticeCategory && entry.Transition == app.TaskNoticeReviewReturned {
 				// Both Boards read this notice from the durable return decision.
+				return nil
+			}
+			if app.SavedResultNotice(entry) {
+				// The owner reads the worker's last words here, so the line is
+				// neither cut nor folded into the count of waiting notices.
+				w.RecordActivity(chattransport.OneLine(strings.TrimSpace(rendered), 700))
 				return nil
 			}
 			activity(entry, rendered)

@@ -26,11 +26,11 @@ export function createConsoleSessions(parent, make, button, ask) {
     for (const el of list.querySelectorAll("button, input")) el.disabled = true;
     let answer = await ask(body);
     if (generation !== mine) return;
-    if (answer.status === "done" && body.action === "resume") {
+    if (answer.status === "done" && (body.action === "resume" || body.action === "back")) {
       close();
       return;
     }
-    if (answer.status === "done" && body.action !== "sessions") {
+    if (answer.status === "done" && body.action !== "sessions" && body.action !== "messages") {
       answer = await ask({action: "sessions"});
       if (generation !== mine) return;
     }
@@ -38,6 +38,21 @@ export function createConsoleSessions(parent, make, button, ask) {
     if (answer.status !== "done") {
       for (const el of list.querySelectorAll("button, input")) el.disabled = false;
       status.textContent = answer.text || "Could not read conversations.";
+      return;
+    }
+    if (body.action === "messages") {
+      const past = answer.past || [];
+      status.textContent = past.length ? "Choose a message to go on from before it. Files stay as they are, and the longer conversation stays in the list." :
+        "This conversation has no message to go back to.";
+      list.replaceChildren(button("All conversations", () => request({action: "sessions"})), ...past.map(message => {
+        const box = make("div", "cc-item cc-tools"), text = make("span", "", message.text);
+        text.title = message.text;
+        const back = button("Go back to before", () => request({action: "back", target: body.target, message: message.id}));
+        back.setAttribute("aria-label", "Go back to before: " + message.text.slice(0, 80));
+        box.append(text, make("span", "", message.at ? new Date(message.at).toLocaleString() : ""), back);
+        return box;
+      }));
+      list.querySelector("button")?.focus();
       return;
     }
     const entries = answer.sessions || [];
@@ -55,7 +70,10 @@ export function createConsoleSessions(parent, make, button, ask) {
     title.title = title.textContent;
     const when = entry.updatedAt ? " · " + new Date(entry.updatedAt).toLocaleString() : "";
     box.append(title, make("span", "", entry.provider + when));
-    if (target === current) box.append(make("span", "", "Current"));
+    if (target === current) {
+      box.append(make("span", "", "Current"));
+      if (entry.back) box.append(button("Go back…", () => request({action: "messages", target})));
+    }
     else if (entry.own) box.append(make("span", "", "Open it in the terminal with /sessions."));
     else box.append(button("Open", () => request({action: "resume", target})));
     const action = entry.pinned ? "unpin" : "pin";
