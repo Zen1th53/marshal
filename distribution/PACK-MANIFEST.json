@@ -546,8 +546,8 @@
     },
     {
       "path": "docs/configuration.md",
-      "sha256": "a95682c5db51a7bf1780f30fab5b03286e42090318575ac2934cf338b8b9a07e",
-      "bytes": 53397
+      "sha256": "a3ef318eef0eccffa520854aba7637deeef01bad17ea3e1beb8ffb7a10713fdc",
+      "bytes": 53509
     },
     {
       "path": "docs/console.md",
@@ -636,8 +636,8 @@
     },
     {
       "path": "docs/providers.md",
-      "sha256": "9a44a86500325d0cb90804b9065c4ba8b9286e57d5a796a27a8f869ae3140085",
-      "bytes": 38506
+      "sha256": "ed4c3bf7fbb8329399304043c6758e3227e0775c195dae7ea7c8ffeb9cbe6fde",
+      "bytes": 38568
     },
     {
       "path": "docs/requirements.txt",
