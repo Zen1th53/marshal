@@ -3,7 +3,8 @@
 // Pass update(frame, now) on snapshot changes, vitals(eventData, receivedAt) on
 // existing parsed vitals events and tick(now) from the shared clock. Times are
 // epoch ms. Destroy on leaving the view. Only supply callbacks the controller
-// supports: act(capability, button) carries an action out with one press, and
+// supports: act(capability, button) carries an action out with one press and
+// resolves with its receipt, and
 // refreshLimits(button, status) asks the engines for their limits. Both can
 // return promises.
 import { engineName, modelName, engineMark } from "./console-engines.js";
@@ -214,8 +215,8 @@ function meter() {
 function press(text, run, className = "cv-act") {
   const button = node("button", className, text);
   button.type = "button";
-  button.onclick = async () => {
-    if (button.getAttribute("aria-busy") === "true") return;
+  button.onclick = async event => {
+    if (event?.detail > 1 || button.getAttribute("aria-busy") === "true") return;
     button.setAttribute("aria-busy", "true");
     try { await run(button); } catch { /* The page says what went wrong. */ } finally { button.removeAttribute("aria-busy"); }
   };
@@ -231,12 +232,13 @@ const actions = new Map([
 function engineRow(provider, act) {
   const el = node("section", "ch-engine"), head = node("div", "ch-head"), mark = node("i"), name = node("h2", "ch-name", engineName(label(provider)) || "Engine");
   const badge = node("span", "ch-badge"), says = node("span", "ch-says"), word = node("span"), back = node("span", "ch-time");
-  const body = node("div", "ch-accounts"), acts = node("div", "ch-acts"), more = node("div", "ch-more");
+  const body = node("div", "ch-accounts"), acts = node("div", "ch-acts"), how = node("div", "ch-how"), more = node("div", "ch-more");
   el.setAttribute("aria-label", name.textContent);
   says.append(word, back);
   head.append(mark, name, badge, says);
-  more.hidden = true;
-  el.append(head, body, acts, more);
+  more.hidden = how.hidden = true;
+  how.setAttribute("role", "status");
+  el.append(head, body, acts, how, more);
   const controls = new Map();
   const open = press("Details", button => {
     more.hidden = !more.hidden;
@@ -245,6 +247,34 @@ function engineRow(provider, act) {
   open.setAttribute("aria-expanded", "false");
   acts.append(open);
   let groups = [], data, look = null;
+
+  // How to sign in is answered here, under the button, and stays until the
+  // engine is signed in or the button is pressed again. The words are the
+  // server's; only a command is there to be copied.
+  async function signIn(cap, button) {
+    if (!how.hidden) return answer("");
+    const receipt = await act(cap, button);
+    if (receipt?.status === "applied" && typeof receipt.result === "string") answer(receipt.result);
+  }
+  function answer(text) {
+    const command = (/\btype {2}(\S.*?) {2}in a terminal/.exec(text) || [])[1];
+    how.hidden = !text;
+    controls.get("team/provider.signin.start")?.button.setAttribute("aria-expanded", String(!!text));
+    if (!command) return how.replaceChildren(...text ? [node("p", "", text)] : []);
+    const line = node("div", "ch-command"), code = node("code", "", command);
+    const copy = press("Copy", async () => {
+      try {
+        await navigator.clipboard.writeText(command);
+        setText(copy, "Copied");
+      } catch {
+        getSelection()?.selectAllChildren(code);
+        setText(copy, "Selected");
+      }
+    });
+    copy.setAttribute("aria-label", "Copy the command for " + name.textContent);
+    line.append(code, copy);
+    how.replaceChildren(node("p", "", "Sign in once, in a terminal in this project’s folder:"), line, node("p", "", "Marshal looks again by itself when it ends."));
+  }
 
   function tick(now) {
     const first = data.accounts.length === 1 && data.accounts[0];
@@ -287,6 +317,7 @@ function engineRow(provider, act) {
       setText(g.note, a.kind === "signin" ? "It gets no task until you sign in to it once." :
         join(a.next && "The next one to be full again.", a.credits, !a.rows.length && a.kind !== "absent" && "It has not said what is left."));
     });
+    if (data.kind !== "signin" && !how.hidden) answer("");
     const facts = data.facts;
     if (more.children.length !== facts.length) more.replaceChildren(...facts.map(() => node("p")));
     facts.forEach((text, i) => setText(more.children[i], text));
@@ -300,7 +331,8 @@ function engineRow(provider, act) {
           controls.delete(op);
         } else if (cap) {
           const control = {cap};
-          control.button = press(text, button => act(control.cap, button), op.endsWith("signin.start") ? "cv-act first" : "cv-act");
+          control.button = press(text, button => op.endsWith("signin.start") ? signIn(control.cap, button) : act(control.cap, button), op.endsWith("signin.start") ? "cv-act first" : "cv-act");
+          if (op.endsWith("signin.start")) control.button.setAttribute("aria-expanded", String(!how.hidden));
           control.button.setAttribute("aria-label", join(text, name.textContent));
           controls.set(op, control);
         }

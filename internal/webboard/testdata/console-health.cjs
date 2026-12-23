@@ -222,6 +222,31 @@ test("an engine that is not signed in, not installed or silent says so plainly",
   assert.match(slot.textContent, /No engine reported yet/);
 });
 
+test("how to sign in is answered in the engine's own row, with a command to copy, until it is signed in", async () => {
+  const cap = {op: "team/provider.signin.start", target: {kind: "team", id: "agy"}};
+  const frame = signedIn => ({workers: [{provider: "agy", installed: true, signedIn}, {provider: "codex", installed: true, signedIn: true}], settingsActions: {capabilities: signedIn ? [] : [cap]}});
+  let receipt = {status: "refused", result: "No."}, asked = 0;
+  const {slot, update} = await mount("limits", frame(false), {act: async () => { asked++; return receipt; }});
+  const how = slot.named("ch-how")[0], show = pressed(slot, "Show how to sign in");
+  await show.onclick({detail: 1});
+  assert.equal(how.hidden, true, "a refusal is the page's to tell");
+  receipt = {status: "applied", result: "To sign in to agy, type  marshal agy login  in a terminal in this project's folder. Marshal checks agy again when it ends."};
+  await show.onclick({detail: 1});
+  await show.onclick({detail: 2});
+  assert.equal(how.hidden, false, "the second click of a double-click does not close it");
+  assert.equal(how.all("code")[0].textContent, "marshal agy login");
+  assert.equal(show.attrs["aria-expanded"], "true");
+  update(frame(false), now);
+  assert.equal(how.hidden, false, "a new frame leaves it");
+  const copied = [];
+  Object.defineProperty(globalThis, "navigator", {configurable: true, value: {clipboard: {writeText: async text => { copied.push(text); }}}});
+  await how.all("button")[0].onclick({detail: 1});
+  assert.deepEqual([copied, how.all("button")[0].textContent], [["marshal agy login"], "Copied"]);
+  update(frame(true), now);
+  assert.equal(how.hidden, true);
+  assert.equal(asked, 2);
+});
+
 test("what happens at a limit is said from the mode and the order that are set", async () => {
   const limits = [{provider: "claude", room: {state: "room"}, rows: []}];
   const settings = effective => ({rows: [{key: "failover-order", effective}]});

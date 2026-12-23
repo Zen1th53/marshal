@@ -2160,7 +2160,8 @@
       body.confirmation = preview.confirmation;
       rememberSetting(body);
       sessionStorage.setItem(settingSubmitted, body.requestId);
-      return settingPost(body).then(receipt => showSettingReceipt(body, receipt), function (e) {
+      // TEMP WEBFIX-W4B: the receipt goes back to the view, which may show the answer in its place.
+      return settingPost(body).then(receipt => Promise.resolve(showSettingReceipt(body, receipt)).then(() => receipt), function (e) {
         return e.code === "not_started" ? settingNotStarted(body, e.message) : recoverSetting(e.message);
       });
     }).catch(function (e) {
