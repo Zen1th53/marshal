@@ -4391,8 +4391,8 @@
     },
     {
       "path": "internal/app/marshal_launch_supervision_test.go",
-      "sha256": "4dc123b822f10be449b534bcda1d2ca9d590cc5d1eec58b51dd54887803a8e44",
-      "bytes": 16343
+      "sha256": "36525aab29001368b581287a65bd70c6a00f9dc847299e1f473f3a89031ba5bd",
+      "bytes": 18327
     },
     {
       "path": "internal/app/marshal_legacy_branch_test.go",
@@ -4401,8 +4401,8 @@
     },
     {
       "path": "internal/app/marshal_lifecycle.go",
-      "sha256": "29ea5e133f89b9c98febfee2b7430b845e1f4030e1aa2a27bc2003c42c435827",
-      "bytes": 183553
+      "sha256": "73105f89d899f9e4252aaec2c648042a424ca89141015b3f375d02cebd4a353f",
+      "bytes": 183837
     },
     {
       "path": "internal/app/marshal_lifecycle_test.go",
