@@ -77,6 +77,7 @@ func showPlace(g *showStage, view, id, title string, paths ...string) *showPlace
 // showArchitectureBoard is a Manual run whose work goes on.
 func showArchitectureBoard(t *testing.T, name string, caps ...SettingCapability) *showStage {
 	b := demoBoard(name, time.Now())
+	b.System = vm.System{CPUPct: 22, MemPct: 48, DiskPct: 58, TempC: 51}
 	g := newShowStage(t, b, "manual")
 	g.board.NowLine.ChatAsked = false
 	g.caps = append(g.caps, caps...)

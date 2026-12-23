@@ -126,7 +126,7 @@
   // shows its own recorded work, and the conversation comes back as it was left.
   const homes = {tasks: "tasks", reviews: "reviews", architecture: "arch-accepted", limits: "limits", logs: "logs", host: "host", settings: "settings",
     memory: "memory", team: "team", activity: "activity", report: "report"};
-  const theirs = {"first-signed-out": {limits: "limits-signed-out"}};
+  const theirs = {"first-signed-out": {limits: "limits-signed-out"}, "card-architecture": {architecture: "arch-waits"}};
   let talk = null;
   function visit(view) {
     const home = theirs[scene.id]?.[view] || homes[view];

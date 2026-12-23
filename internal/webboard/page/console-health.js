@@ -464,7 +464,7 @@ function hostPanel(root) {
     setText(fault, current.mcpFailed && current.mcpFailure || "");
     fault.hidden = !fault.textContent;
     const own = top.version && "Marshal " + top.version;
-    setText(about, current.updateAvailable ? "Marshal " + current.updateAvailable + " is available." + (own ? " You have " + top.version + "." : "") + " A new version is installed from the terminal." : own ? own + "." : "");
+    setText(about, current.updateAvailable ? "Marshal " + current.updateAvailable.replace(/^v/, "") + " is available." + (own ? " You have " + top.version + "." : "") + " A new version is installed from the terminal." : own ? own + "." : "");
     const jobs = [known(top.workers) && top.workers + (top.workers === 1 ? " worker" : " workers") + " building",
       known(top.reviewing) && top.reviewing > 0 && top.reviewing + " reviewing"].filter(Boolean).join(", ");
     setText(work, jobs && jobs + ".");

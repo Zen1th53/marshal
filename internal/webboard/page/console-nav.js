@@ -74,7 +74,7 @@ export function marks(frame) {
   if (!team && busy) out.team = {text: String(busy), words: busy + (busy === 1 ? " worker busy" : " workers busy")};
   const low = (f.workers || []).filter(w => w.installed && w.leftPct >= 0 && w.leftPct <= 15);
   if (low.length) out.limits = {warn: true, text: Math.min(...low.map(w => w.leftPct)) + "%", words: "one provider has little left"};
-  if (f.system?.updateAvailable) out.host = {text: f.system.updateAvailable, words: "a newer Marshal is available"};
+  if (f.system?.updateAvailable) out.host = {text: f.system.updateAvailable.replace(/^v/, ""), words: "a newer Marshal is available"};
   if (f.system?.mcpFailed) out.host = {warn: true, words: "a connection failed"};
   if (f.system?.thermalGuard || f.system?.lowDisk) out.host = {warn: true, words: f.system.lowDisk ? "little disk space left" : "the host is warm"};
   return out;
