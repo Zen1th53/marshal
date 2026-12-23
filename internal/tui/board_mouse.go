@@ -7,6 +7,7 @@ import (
 	"strings"
 	"sync"
 
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 	"github.com/Zen1th53/marshal/internal/tui/board/layout"
 	boardmodel "github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -22,6 +23,7 @@ const (
 	hitConsoleAnswer boardHitKind = "console-answer"
 	hitConsoleMode   boardHitKind = "console-mode"
 	hitRework        boardHitKind = "rework"
+	hitReviewChoice  boardHitKind = "review-choice"
 	hitTask          boardHitKind = "task"  // a task row: select, then inspect
 	hitLane          boardHitKind = "lane"  // a lane row or chip: focus, then show
 	hitChip          boardHitKind = "chip"  // a header chip: its view
@@ -79,6 +81,7 @@ const (
 // boardHit is one clickable region of the last Board paint: frame row and
 // the cells [x0, x1), both from zero.
 type boardHit struct {
+	review      *console.AttentionAnswer
 	row, x0, x1 int
 	kind        boardHitKind
 	id          string // task id, lane worker, chip name, inbox request key
@@ -180,6 +183,15 @@ func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
 			if key, ok := strings.CutPrefix(h.id, a.drawn.Revision+":"); ok {
 				a.event = event
 				a.dock.ClickRework(a.drawn, key)
+			}
+		}
+		return true
+	}
+	if ok && h.kind == hitReviewChoice && h.review != nil {
+		c := w.homeConsoleStatus()
+		if c != nil && c.actor == "owner" && c == w.consoleMount && w.consoleShownFree() && !w.consoleAsking() && !w.inboxView.Confirming() && c.attention.dock.Target() == h.review.ID && c.attention.dock.Offers(h.review.Choice.Key) {
+			if result := c.attention.submit(*h.review); result.Feedback != "" {
+				w.memoryAnswer(result.Feedback, true)
 			}
 		}
 		return true

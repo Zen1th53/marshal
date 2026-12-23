@@ -521,6 +521,8 @@ func (s *Server) spend() {
 // PauseOp names the action offered by a paused card control.
 func PauseOp(key string) string {
 	switch key {
+	case "1", "2", "3", "4":
+		return "pause/check-" + key
 	case "y", "⏎":
 		return "pause/continue"
 	case "w":

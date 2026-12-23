@@ -1,12 +1,15 @@
 package tui
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/google/uuid"
 
 	"github.com/Zen1th53/marshal/internal/app"
 	"github.com/Zen1th53/marshal/internal/board/vm"
@@ -95,7 +98,16 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 					card.Choices = append(card.Choices, vm.Choice{ID: "pause.rework", Key: k.Key, Label: k.Label})
 				}
 			} else if label := pausePrimaryLabel(b.Paused.Actions); label != "" {
-				card.Choices = []vm.Choice{{ID: pauseContinueChoice, Key: "y", Label: label}}
+				for _, action := range z.card.Actions {
+					if z.checkers[action.Key] != "" {
+						card.Choices = append(card.Choices, vm.Choice{ID: pauseContinueChoice, Value: "pause/check-" + action.Key, Key: action.Key, Label: action.Label})
+					}
+				}
+				primary := vm.Choice{ID: pauseContinueChoice, Key: "y", Label: label}
+				if z.checkers != nil {
+					primary.Value = "pause/continue"
+				}
+				card.Choices = append(card.Choices, primary)
 			}
 			for _, action := range z.card.Actions {
 				if action.Key == "b" {
@@ -106,7 +118,7 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 				first = len(q.items)
 			}
 			where := wherePause
-			if b.Paused.Kind == pauseRework {
+			if b.Paused.Kind == pauseRework || z.checkers != nil {
 				where = ""
 			}
 			q.add(w, card, where)
@@ -139,6 +151,13 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 				for _, line := range turn.cutOff.Lines() {
 					card.Lines = append(card.Lines, vm.CardLine{Text: line, Tone: vm.ToneMuted})
 				}
+			}
+			if turn.unreviewed != "" && turn.broken == "" && turn.checkFailed == "" {
+				card.Choices = []vm.Choice{{ID: manualTurnChoice, Value: "review", Key: "r", Label: "Review again"}}
+				if turn.step == "merge" {
+					card.Choices = append(card.Choices, vm.Choice{ID: manualTurnChoice, Key: "m", Label: turn.label()})
+				}
+				card.Choices = append(card.Choices, vm.Choice{ID: manualTurnChoice, Value: "return", Key: "n", Label: "Return"})
 			}
 			q.addTree(w, card, where, in.manualTree(turn))
 		}
@@ -257,6 +276,25 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionI
 	switch choice.ID {
 	case manualTurnChoice:
 		turn := q.turn
+		switch choice.Value {
+		case "review":
+			turn.step = "review"
+		case "return":
+			target := turn.runID + "/" + turn.task
+			w.runCommandFunc(w.workers.context(), "/marshal return "+target, func(ctx context.Context) (string, error) {
+				record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), turn.runID)
+				if err != nil {
+					return "", err
+				}
+				idx := manualTaskIndex(record.Value, turn.task)
+				if idx < 0 || app.TaskCommandDigest(record.Value.Tasks[idx]) != turn.reviewDigest || record.Value.Tasks[idx].PendingReviewWait(app.MarshalReviewAttempt(record.Value.Tasks[idx])) == nil {
+					return "", errCardGone
+				}
+				ctx = context.WithValue(ctx, marshalRunRequestKey{}, marshalRunRequest{ID: uuid.NewString(), Revision: record.Revision, TaskDigest: turn.reviewDigest})
+				return w.marshalReturn(ctx, []string{target, "Please revise this hand-in before another review."})
+			})
+			return console.AttentionResult{}, true
+		}
 		w.runManualTurn(w.workers.context(), &turn)
 	case pauseKeepChoice:
 		w.runPauseAction("pause/keep", q.pause)
@@ -281,7 +319,7 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionI
 			w.runPauseAction(webboard.PauseOp(choice.Key), q.pause)
 		}
 	case pauseContinueChoice:
-		w.runPauseAction("pause/continue", q.pause)
+		w.runPauseAction(firstSet(choice.Value, "pause/continue"), q.pause)
 	case console.PlannerChoice:
 		w.choosePlanner(choice.Value)
 	case "change.apply", "change.keep", "change.release":

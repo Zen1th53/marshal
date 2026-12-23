@@ -596,6 +596,15 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 					v.hit(boardHit{row: start + hit.Row, x0: 4, x1: 4 + hit.Width, kind: hitRework, id: a.drawn.Revision + ":" + hit.Key})
 				}
 			}
+			if !home.Asking && len(lines) >= 3 && c.actor == "owner" {
+				top := conversationEnd(lines) + len(a.warning)
+				a.dock.ReviewButtons(func(row, width int, answer console.AttentionAnswer) {
+					hit := answer
+					if width <= view.Cols-6 {
+						v.hit(boardHit{kind: hitReviewChoice, row: top + row, x0: 4, x1: 4 + width, review: &hit})
+					}
+				})
+			}
 			lines = afterConversation(lines, card)
 		}
 		if len(card) == 0 {

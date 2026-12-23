@@ -4,6 +4,7 @@ import (
 	"context"
 	"slices"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -213,7 +214,7 @@ func (w *Workspace) webAct(a webboard.Action) webActed {
 		return webActed{res: w.webSetting(a)}
 	}
 	res, started, seq := w.webActNow(a)
-	return webActed{res: res, started: started, output: started && a.Choice == "pause/continue", seq: seq}
+	return webActed{res: res, started: started, output: started && (a.Choice == "pause/continue" || strings.HasPrefix(a.Choice, "pause/check-")), seq: seq}
 }
 
 // webActNow runs a on the loop; started is set when the key started a
@@ -441,6 +442,14 @@ func (w *Workspace) webCardAction(f webboard.Frame, a webboard.Action) (webboard
 	}
 	if finalContinue && (z.cause != pauseFinalCheck || f.Paused.Binding != z.card.Binding) {
 		return staleCard("The final-check pause changed. Refresh the page."), false, 0
+	}
+	if strings.HasPrefix(a.Choice, "pause/check-") {
+		if z.cause != pauseFinalCheck || z.checkers[f.Paused.Actions[index].Key] == "" || f.Paused.Binding != z.card.Binding || f.Paused.Revision != z.enter.binding {
+			return staleCard("The final checker changed. Refresh the page."), false, 0
+		}
+		if err := w.marshalSession().busyErrorIfBusy("paused_enter"); err != nil {
+			return refusedErr(err), false, 0
+		}
 	}
 	if (a.Choice == "pause/continue" || a.Choice == "pause/keep") && (f.Paused.Binding != z.card.Binding || f.Paused.Revision != z.enter.binding) {
 		return staleCard("The paused card changed. Refresh the page."), false, 0

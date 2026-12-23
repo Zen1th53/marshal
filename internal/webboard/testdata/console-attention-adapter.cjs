@@ -544,6 +544,12 @@ const cases = {
       assert.deepEqual(b.posts.map(p => [p.choice, p.cardRevision]), [["pause/" + choice, "card-1"]]);
       assert.equal(b.context.composed || 0, choice === "change" ? 1 : 0);
     }
+    b = board();
+    s = shell(b, pauseFrame("final_check", [{key: "1", label: "Check with Claude"}], "pause/check-1/"));
+    b.context.reply = () => b.response(200, {status: "done"});
+    s.button("Check with Claude").click();
+    await flush();
+    assert.equal(b.posts[0].choice, "pause/check-1");
 
     // A refused final check has two ways out: its own choice and the run's Stop,
     // which asks first and carries the revision that was shown.

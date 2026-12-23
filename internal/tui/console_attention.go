@@ -146,9 +146,9 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		case decisionWorkerLimit:
 			q.items[i].Clickable = true
 		case waitsPause:
-			// The rework card has its own click: it asks before a task is
-			// dropped or the run stops.
-			q.items[i].Clickable = q.pause.card.Kind != pauseRework && (q.pause.recoverable() || q.pause.canKeepBranch())
+			// The rework card and the choice of another checker have their own
+			// click: the rework card asks before it drops a task or stops the run.
+			q.items[i].Clickable = q.pause.card.Kind != pauseRework && q.pause.checkers == nil && (q.pause.recoverable() || q.pause.canKeepBranch())
 		case waitsManual:
 			q.items[i].Clickable = q.turn.cut && q.turn.refused == ""
 		}
