@@ -15,7 +15,11 @@ func TestEscapeBeforeWord(t *testing.T) {
 		if key.Type != KeyEsc || n != 1 {
 			t.Errorf("%s lost its first letter", word)
 		}
-		if key, n = ParseNextKey([]byte("\x1b" + word[:1])); key.Type == KeyEsc || n != 2 {
+		term := Terminal{readBuf: []byte("\x1b" + word[:1])}
+		if !unfinishedEscape(term.readBuf) {
+			t.Errorf("split %s consumed as a shortcut", word)
+		}
+		if key, n = term.decideQuiet(); key.Type == KeyEsc || n != 2 {
 			t.Errorf("lost Alt+%s", word[:1])
 		}
 	}

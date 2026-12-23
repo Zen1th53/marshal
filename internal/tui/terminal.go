@@ -606,13 +606,17 @@ func (t *Terminal) pasteQuiet() time.Duration { return max(30*t.quiet, time.Seco
 // timed reports whether the reader can stop waiting for input by itself.
 func (t *Terminal) timed() bool { return t.inFd >= 0 }
 
+// An Alt shortcut and Esc followed by the start of a word share two bytes.
+// Give the rest of the word the same interval as a split arrow sequence.
+func altLetter(b byte) bool { return strings.ContainsRune("bBfFdDmMpP", rune(b)) }
+
 // unfinishedEscape reports whether b is a lone ESC or the first part of a
 // sequence: what it is depends on what follows.
 func unfinishedEscape(b []byte) bool {
 	if b[0] != 0x1b {
 		return false
 	}
-	if len(b) == 1 {
+	if len(b) == 1 || len(b) == 2 && altLetter(b[1]) {
 		return true
 	}
 	_, n := ParseNextKey(b)
@@ -627,6 +631,9 @@ func (t *Terminal) decideQuiet() (KeyEvent, int) {
 	if bytes.HasPrefix(b, []byte(pasteStart)) {
 		t.pasteRest = true
 		return t.endPaste(len(b), len(b), true)
+	}
+	if len(b) == 2 && altLetter(b[1]) {
+		return ParseNextKey(b)
 	}
 	if len(b) <= 2 {
 		return KeyEvent{Type: KeyEsc, Raw: b[:1]}, 1
@@ -773,9 +780,9 @@ func ParseNextKey(b []byte) (KeyEvent, int) {
 			return KeyEvent{Type: KeyWordRight, Arrow: true, Alt: true, Raw: b[:4]}, 4
 		}
 
-		// ESC followed by a whole word in one read is typing. Keep
+		// ESC followed by the start of a word is typing. Keep
 		// standalone Alt shortcuts when no more letters follow.
-		if len(b) > 2 && strings.ContainsRune("bBfFdDmMpP", rune(b[1])) {
+		if len(b) > 2 && altLetter(b[1]) {
 			if next, _ := utf8.DecodeRune(b[2:]); unicode.IsLetter(next) {
 				return KeyEvent{Type: KeyEsc, Raw: b[:1]}, 1
 			}
