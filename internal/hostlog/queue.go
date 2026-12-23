@@ -160,6 +160,7 @@ func (s *Store) EditQueued(ctx context.Context, session, id string, revision uin
 		if _, err := tx.ExecContext(ctx, "UPDATE queue SET text = ?, revision = ? WHERE id = ?", blob(text), revision+1, id); err != nil {
 			return QueuedMessage{}, err
 		}
+		s.cleared.Store(true)
 		return s.queued(ctx, tx, session, id, "edited", nil)
 	})
 }
@@ -209,6 +210,7 @@ func (s *Store) RemoveQueued(ctx context.Context, session, id string, revision u
 		if _, err := tx.ExecContext(ctx, "UPDATE queue SET state = ?, text = NULL WHERE id = ?", MessageWithdrawn, id); err != nil {
 			return QueuedMessage{}, err
 		}
+		s.cleared.Store(true)
 		return s.queued(ctx, tx, session, id, "removed", nil)
 	})
 }
@@ -385,6 +387,7 @@ func (s *Store) SettleSteer(ctx context.Context, session, id string, to MessageS
 		}
 		// The turn ended before the provider's answer to the addition was seen.
 		m.Text = nil
+		s.cleared.Store(true)
 		_, err = tx.ExecContext(ctx, "UPDATE queue SET text = NULL WHERE id = ?", id)
 		return m, err
 	})
@@ -422,6 +425,7 @@ func (s *Store) answerSteer(ctx context.Context, tx *sql.Tx, m QueuedMessage, to
 	if _, err := tx.ExecContext(ctx, "UPDATE queue SET state = ?, repeated_by = ?, text = NULL WHERE id = ?", to, newID, m.ID); err != nil {
 		return QueuedMessage{}, err
 	}
+	s.cleared.Store(true)
 	return s.queued(ctx, tx, m.Session, m.ID, string(to), nil)
 }
 

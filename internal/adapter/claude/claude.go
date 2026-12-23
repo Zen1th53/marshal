@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/adapter"
+	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/sessionmcp"
 	"github.com/Zen1th53/marshal/internal/workerenv"
@@ -141,6 +142,12 @@ func (c *Client) Run(ctx context.Context, request adapter.Request) (adapter.Resu
 		}
 		args = append(args, "--effort", request.Effort)
 	}
+	// No command runs as root, whatever the permission mode allows.
+	settings, err := json.Marshal(map[string]any{"permissions": map[string]any{"deny": marshal.ClaudeRootDenyRules()}})
+	if err != nil {
+		return adapter.Result{}, err
+	}
+	args = append(args, "--settings", string(settings))
 	args, env, cleanup, err := sessionmcp.Configure(ctx, "claude", args, workerenv.Host(os.Environ()))
 	if err != nil {
 		return adapter.Result{}, err

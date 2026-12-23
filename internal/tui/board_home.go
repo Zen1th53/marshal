@@ -1145,13 +1145,21 @@ func (w *Workspace) handleHomeKey(event KeyEvent) bool {
 		// Re-check the exact card drawn before acting, including after
 		// the normal typing delay. A burst must not answer either card.
 		if !event.Burst && !w.cardTooNew(event) {
-			w.settleKey(event, func() {
+			answer := func(key KeyEvent) {
 				if w.boardUI.decisionRev == rev {
-					w.answerCardKey(event, rev)
+					w.answerCardKey(key, rev)
 				} else {
 					w.reofferOwnerCard()
 				}
-			})
+			}
+			switch {
+			case !w.typing.text || event.Type == KeyEnter:
+				w.settleKey(event, func() { answer(event) })
+			case event.Rune == 'y':
+				w.askKeyStep(event, "answer yes", func() { answer(KeyEvent{Type: KeyEnter}) })
+			default:
+				w.askKeyStep(event, "answer no", func() { answer(event) })
+			}
 		}
 		return true
 	}
