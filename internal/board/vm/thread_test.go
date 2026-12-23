@@ -67,7 +67,7 @@ func (p *threadRecording) Wait() error           { return nil }
 func (p *threadRecording) Kill() error           { return p.PipeReader.Close() }
 
 func TestThreadRecordings(t *testing.T) {
-	for _, provider := range []string{"claude", "codex"} {
+	for _, provider := range []string{"claude"} {
 		t.Run(provider, func(t *testing.T) {
 			data, err := os.ReadFile("../../chattransport/testdata/" + provider + "-v1.jsonl")
 			if err != nil {
@@ -76,10 +76,7 @@ func TestThreadRecordings(t *testing.T) {
 			reader, writer := io.Pipe()
 			defer reader.Close()
 			defer writer.Close()
-			tr, err := ct.New(provider, &threadRecording{PipeReader: reader})
-			if err != nil {
-				t.Fatal(err)
-			}
+			tr := ct.NewClaude(&threadRecording{PipeReader: reader})
 			defer tr.Close()
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
@@ -103,7 +100,7 @@ func TestThreadRecordings(t *testing.T) {
 						t.Fatal("missing result")
 					}
 					records = append(records, eventRecord(uint64(len(records)+1), e))
-					if provider == "claude" && e.Kind == ct.EventExit {
+					if e.Kind == ct.EventExit {
 						if e.TurnID != "" {
 							t.Fatal("expected idle exit")
 						}
@@ -116,10 +113,6 @@ func TestThreadRecordings(t *testing.T) {
 					}
 					if e.Kind == ct.EventResult {
 						threadGolden(t, "complete", ProjectThread(append(records, records...)))
-						if provider == "claude" {
-							continue
-						}
-						return
 					}
 				}
 			}

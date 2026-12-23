@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"strings"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/tui/board/widgets/chat"
@@ -15,19 +14,17 @@ import (
 func TestPendingNativeChatDeliveredOnResume(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "outbox.json")
 	turn := chattransport.NewTurn("Hello.")
-	saved, err := chattransport.Persisted(nil, path)
+	saved, err := chattransport.OpenOutbox(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saved.Prepare(turn); err != nil {
+	if err := saved.Save(turn); err != nil {
 		t.Fatal(err)
 	}
-	saved.Close()
-	resumed, err := chattransport.Persisted(nil, path)
+	resumed, err := chattransport.OpenOutbox(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resumed.Close()
 	w := &Workspace{}
 	hist := t.TempDir()
 	previous := nativeChatHistoryDir
@@ -47,7 +44,7 @@ func TestPendingNativeChatDeliveredOnResume(t *testing.T) {
 	if len(w.chat.view.Entries()) != 1 {
 		t.Fatal("reconciliation displayed an error")
 	}
-	if err := resumed.Prepare(turn); err != nil || resumed.Pending() != nil {
+	if err := resumed.Save(turn); err != nil || resumed.Pending() != nil {
 		t.Fatal("delivered turn replayed", err)
 	}
 }
@@ -62,22 +59,20 @@ func TestNativeChatVisibleTextHidesDecisionPayload(t *testing.T) {
 	}
 }
 
-func TestPendingNativeChatAbandonmentIsNeutralAndRecorded(t *testing.T) {
+func TestPendingNativeChatIsNotConfirmedByEqualText(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "outbox.json")
 	old := chattransport.NewTurn("Hello.")
-	saved, err := chattransport.Persisted(nil, path)
+	saved, err := chattransport.OpenOutbox(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := saved.Prepare(old); err != nil {
+	if err := saved.Save(old); err != nil {
 		t.Fatal(err)
 	}
-	saved.Close()
-	resumed, err := chattransport.Persisted(nil, path)
+	resumed, err := chattransport.OpenOutbox(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer resumed.Close()
 	w := &Workspace{}
 	w.chat.provider = "claude"
 	// Equal text with a different UUID must not confirm delivery.
@@ -86,52 +81,29 @@ func TestPendingNativeChatAbandonmentIsNeutralAndRecorded(t *testing.T) {
 	if resumed.Pending() == nil {
 		t.Fatal("unrelated greeting confirmed delivery")
 	}
-	fresh := chattransport.NewTurn("hu")
-	if err := resumed.Prepare(fresh); err != nil {
-		t.Fatal(err)
-	}
-	if err := resumed.Prepare(fresh); err != nil {
-		t.Fatal(err)
-	}
-	count := 0
 	for _, entry := range w.chat.view.Entries() {
 		if entry.Role == chat.Error {
 			t.Fatal("uncertainty shown as an error")
 		}
-		if strings.Contains(entry.Text, "it was not resent") {
-			count++
-		}
-	}
-	if count != 1 || !strings.Contains(w.state.LastOutput, "Abandoned pending chat message "+old.ID) {
-		t.Fatal("missing or repeated abandonment notice/activity")
 	}
 }
 
+type answeringChat struct {
+	chattransport.Transport
+	busy bool
+}
+
+func (c answeringChat) InFlight() bool { return c.busy }
+
 func TestNativeChatFailedSendPreservesOnlyInFlightSpinner(t *testing.T) {
-	path := filepath.Join(t.TempDir(), "outbox.json")
-	saved, err := chattransport.Persisted(nil, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := saved.Prepare(chattransport.NewTurn("Hello.")); err != nil {
-		t.Fatal(err)
-	}
-	w := &Workspace{}
-	w.chat.tr = saved
-	w.chat.view.SetThinking(true)
-	w.nativeChatSendFailed(saved)
-	if !w.chat.view.Thinking() {
-		t.Fatal("active turn lost spinner")
-	}
-	saved.Close()
-	resumed, err := chattransport.Persisted(nil, path)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resumed.Close()
-	w.chat.tr = resumed
-	w.nativeChatSendFailed(resumed)
-	if w.chat.view.Thinking() {
-		t.Fatal("uncertain idle turn kept spinner")
+	for _, busy := range []bool{true, false} {
+		w := &Workspace{}
+		tr := answeringChat{busy: busy}
+		w.chat.tr = tr
+		w.chat.view.SetThinking(true)
+		w.nativeChatSendFailed(tr)
+		if w.chat.view.Thinking() != busy {
+			t.Fatalf("busy %t: the spinner is wrong", busy)
+		}
 	}
 }

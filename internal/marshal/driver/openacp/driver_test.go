@@ -929,9 +929,6 @@ func TestNoPathToTheMarshalRole(t *testing.T) {
 	if _, ok := d.(chattransport.Transport); ok {
 		t.Fatal("the worker driver can be used as a chat")
 	}
-	if _, err := chattransport.New(provider, nil); !errors.Is(err, chattransport.ErrUnqualified) {
-		t.Fatalf("OpenCode has a chat: %v", err)
-	}
 	for name, change := range map[string]func(*driver.Request){
 		"no task":        func(r *driver.Request) { r.Task = marshal.Task{} },
 		"no task ID":     func(r *driver.Request) { r.Task.PlanTaskID = "" },

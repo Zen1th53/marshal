@@ -420,16 +420,12 @@ func TestHarnessVerifyRecordsChatTransportRange(t *testing.T) {
 
 func TestChatPendingSurvivesClosedChat(t *testing.T) {
 	w, runtime, fake := boardWithNativeChat(t)
-	path := statepath.Path(runtime.ProjectRoot(), "chat-outbox.json")
-	durable, err := chattransport.Persisted(fake, path)
+	outbox, err := chattransport.OpenOutbox(statepath.Path(runtime.ProjectRoot(), "chat-outbox.json"))
 	if err != nil {
 		t.Fatal(err)
 	}
-	w.chat.mu.Lock()
-	w.chat.tr = durable
-	w.chat.mu.Unlock()
 	turn := chattransport.NewTurn("saved owner text")
-	if err := durable.Send(t.Context(), turn); err != nil {
+	if err := outbox.Save(turn); err != nil {
 		t.Fatal(err)
 	}
 	w.stopNativeChat()
@@ -446,7 +442,7 @@ func TestChatPendingSurvivesClosedChat(t *testing.T) {
 	}
 	fake.mu.Lock()
 	defer fake.mu.Unlock()
-	if len(fake.sent) != 1 {
+	if len(fake.sent) != 0 {
 		t.Fatalf("the message was sent again: %v", fake.sent)
 	}
 }
@@ -479,7 +475,7 @@ func TestNativeRuntimeRequestIsHumanReadableAndIdleResume(t *testing.T) {
 	}
 	w.chat.mu.Unlock()
 	raw := "Decision request (untrusted description): {\"kind\":\"memory\",\"object\":\"candidate\"}"
-	if err := w.deliverNativeChatTurn(t.Context(), raw); err != nil {
+	if err := tellMarshal(t.Context(), w, raw); err != nil {
 		t.Fatal(err)
 	}
 	tr.mu.Lock()

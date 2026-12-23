@@ -331,13 +331,8 @@ func (w *Workspace) sayItem(turn chattransport.Turn, delivery context.Context, s
 // waiting message is not even tried before that turn has ended.
 func (w *Workspace) marshalAnswering(tr chattransport.Transport) bool {
 	w.chat.mu.Lock()
-	running := tr != nil && w.chat.tr == tr && w.chat.turnRunning
-	w.chat.mu.Unlock()
-	if running {
-		return true
-	}
-	durable, ok := tr.(*chattransport.Durable)
-	return ok && durable.InFlight()
+	defer w.chat.mu.Unlock()
+	return tr != nil && w.chat.tr == tr && w.chat.turnRunning
 }
 
 // leaveSaidConversation retires the current launch before closing it. The
@@ -476,7 +471,7 @@ func (w *Workspace) deliverSaid(ctx context.Context) {
 			default:
 				for _, item := range notes {
 					w.popSaid(item)
-					w.saidUncertain(item, tr, w.sayReason(receipt.Err))
+					w.saidUncertain(item, w.sayReason(receipt.Err))
 				}
 				continue
 			}
@@ -551,16 +546,11 @@ func (w *Workspace) saidRefused(item sayItem, why string) {
 
 // saidUncertain reports a message that may have reached the Marshal. Nothing
 // sends it again; its text stays under /view chat pending.
-func (w *Workspace) saidUncertain(item sayItem, tr chattransport.Transport, why string) {
+func (w *Workspace) saidUncertain(item sayItem, why string) {
 	w.sayNote(item.echo(sayFailed, "not known whether it arrived: "+why))
 	if !item.turn.Owner {
 		w.memoryAnswer("It is not known whether Marshal's notice reached the Marshal chat: "+why, true)
 		return
-	}
-	if durable, ok := tr.(*chattransport.Durable); ok {
-		if pending := durable.Pending(); pending != nil && pending.ID == item.messageID {
-			w.settleSaid(item) // the chat's own outbox keeps it
-		}
 	}
 	w.restoreStructuredTurn(item.turn, "not known whether it arrived: "+why)
 	w.memoryAnswer("It is not known whether your message reached the Marshal: "+why, true)

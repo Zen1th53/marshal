@@ -43,10 +43,7 @@ func TestWaitingListKeys(t *testing.T) {
 			c.keys, c.focus.keys = true, true
 			log := newConsoleThreadLog()
 			log.session, log.hosted, log.queue = "chat-1", true, &control.MessageQueue{Messages: tc.queue}
-			w.chat.mu.Lock()
-			w.chat.tr = &consoleThreadTap{log: log}
-			w.chat.mu.Unlock()
-			t.Cleanup(func() { w.chat.mu.Lock(); w.chat.tr = nil; w.chat.mu.Unlock() })
+			showThread(t, w, log)
 			c.delivery = consoleDelivery{conversation: "chat-1", open: true, at: "one"}
 			for _, key := range tc.keys {
 				// A key answers only what is on the screen.
