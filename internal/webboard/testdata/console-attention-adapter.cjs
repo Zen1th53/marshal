@@ -13,7 +13,7 @@ const page = name => fs.readFileSync("page/" + name, "utf8");
 
 function board() {
   const elements = new Map(), stored = new Map(), posts = [], reads = [], receipts = new Map();
-  const document = {activeElement: null, body: null, addEventListener() {}};
+  const document = {activeElement: null, body: null, addEventListener() {}, removeEventListener() {}};
   class Element {
     constructor(tag, id = "") {
       this.tag = tag; this.tagName = tag.toUpperCase(); this.id = id;
@@ -141,8 +141,8 @@ function board() {
     vm.runInContext(app.slice(from, to), context);
   }
   // The page loads these as modules. Here they share one scope.
-  const source = page("console-attention.js").replace(/^export /gm, "") + "\n" +
-    page("console-attention-adapter.js").replace(/^import .*$/m, "").replace(/^export /gm, "");
+  const source = (page("console-diff.js") + page("console-attention.js")).replace(/^import .*$/gm, "").replace(/^export /gm, "") + "\n" +
+    page("console-attention-adapter.js").replace(/^import .*$/gm, "").replace(/^export /gm, "");
   vm.runInContext(source + "\nthis.mountConsoleAttention = mountConsoleAttention;", context, {filename: "console-attention-adapter.js"});
   const run = code => vm.runInContext(code, context);
   return {context, $, root, document, posts, reads, receipts, run, response};
@@ -209,7 +209,6 @@ const cases = {
     frame.console.mode = "manual";
     const hot = {rule: "thermal_package_temp", reason: "The machine is hot", reading: "CPU at 91 °C", suggestion: "Consider fewer workers until it cools"};
     const warn = warnings => { frame.conversation = {facts: {signals: {warnings}}}; };
-    const list = b.$("mem-view");
     const s = shell(b, frame), line = () => s.slot.querySelector(".ca-warning").textContent;
     assert.equal(line(), "");
     warn([{rule: "", reason: "A note", reading: "", suggestion: ""}, hot]);
@@ -220,8 +219,7 @@ const cases = {
     assert.equal(line(), "");
     s.button("Review").click();
     await flush();
-    assert.equal(b.context.location.hash, "#memory");
-    assert.equal(list.value, "candidate");
+    assert.equal(b.context.location.hash, "#console/memory");
     assert.equal(b.posts.length, 0);
   },
   // One choice, one request with the shown card's binding and token; the
@@ -236,7 +234,8 @@ const cases = {
     assert.match(s.text(), /1 of 2/);
     const token = b.context.frame.act.tokens["choice:from-you.decide/allow"];
     s.button("Approve").click();
-    s.button("Sending…").click();
+    assert.equal(s.button("Approve").getAttribute("data-state"), "sending");
+    s.button("Approve").click();
     await flush();
     assert.deepEqual(b.posts, [{action: "decide", choice: "from-you.decide", value: "allow",
       card: "card-1", cardRevision: "plan:1", planDigest: "digest-1", token}]);
@@ -356,8 +355,6 @@ const cases = {
       b.response(409, {text: "The confirmation expired or the change differs from its preview."});
     s.button("Approve").click();
     await flush();
-    await s.button("Confirm").click();
-    await flush();
     b.context.deliver();
     assert.match(s.outcome().textContent, /confirmation expired/);
     assert.equal(b.posts.length, 2);
@@ -377,7 +374,7 @@ const cases = {
     s.button("Open diff").click();
     await flush();
     assert.equal(b.reads[1], "/api/details/page?id=page-1");
-    assert.match(s.slot.all("PRE")[0].textContent, /\+after/);
+    assert.match(s.slot.all("PRE")[0].textContent, /after/);
     b.context.deliver();
     await flush();
     assert.equal(b.reads.length, 2, "repeated frames read nothing");
@@ -386,15 +383,12 @@ const cases = {
     const trigger = s.button("Approve");
     trigger.click();
     await flush();
-    assert.ok(s.panel());
-    assert.equal(s.card().contains(s.panel()), false, "the card's keys do not reach the confirmation");
+    assert.equal(b.posts[0].preview, true);
     assert.equal(b.posts[0].payload.approvalId, "ap-1");
-    await s.button("Confirm").click();
-    await flush();
     const id = b.posts[1].requestId;
     assert.equal(s.panel(), undefined);
     assert.equal(b.document.activeElement, trigger);
-    assert.equal(s.status(), "Sending…", "a queued receipt is not an outcome");
+    assert.equal(trigger.getAttribute("data-state"), "sending", "a queued receipt is not an outcome");
     b.receipts.set(id, {requestId: id, status: "applied", result: "Task approved."});
     await b.context.poll();
     await flush();
@@ -409,7 +403,7 @@ const cases = {
       b.context.details = () => reply(b);
       const s = shell(b, approvalFrame());
       await flush();
-      assert.deepEqual(s.buttons(), ["Approve"]);
+      assert.deepEqual(s.buttons(), ["2 wait for you", "Approve"]);
       b.context.deliver();
       await flush();
       assert.equal(b.reads.length, 1);
@@ -420,7 +414,7 @@ const cases = {
     const s = shell(b, f);
     await flush();
     assert.equal(b.reads.length, 0);
-    assert.deepEqual(s.buttons(), []);
+    assert.deepEqual(s.buttons(), ["2 wait for you"]);
     assert.match(s.text(), /Review T1/);
     // A late read for a replaced approval is dropped.
     const c = board();
@@ -434,43 +428,35 @@ const cases = {
     assert.doesNotMatch(t.text(), /Open diff/);
   },
 
-  // Cancel, a changed capability and a replaced card send nothing.
+  // A capability or a card that changes while the action is prepared sends nothing.
   async previewWithdrawn() {
     const open = async () => {
       const b = board(), s = shell(b, approvalFrame());
       await flush();
+      let answer;
+      b.context.reply = () => new Promise(resolve => { answer = resolve; });
       s.button("Approve").click();
       await flush();
-      assert.ok(s.panel());
-      return {b, s};
+      return {b, s, go: async () => { answer(b.response(200, {status: "preview"})); await flush(); }};
     };
-    let {b, s} = await open();
-    s.button("Cancel").click();
-    await flush();
-    assert.equal(s.status(), "");
-    assert.equal(b.document.activeElement, s.button("Approve"));
-    s.button("Approve").click();
-    await flush();
-    assert.equal(b.posts.length, 2, "it can be previewed again");
-
-    ({b, s} = await open());
+    let {b, s, go} = await open();
     b.context.frame = approvalFrame();
     b.context.frame.settingsActions.capabilities = [];
     b.context.deliver();
-    await flush();
+    await go();
     assert.equal(s.panel(), undefined);
     assert.equal(b.posts.length, 1);
 
-    ({b, s} = await open());
+    ({b, s, go} = await open());
     const plan = planFrame();
     plan.settingsActions = approvalFrame().settingsActions; // still offered, no longer shown
     b.context.frame = plan;
     const elsewhere = b.$("elsewhere");
     elsewhere.focus();
     b.context.deliver();
-    await flush();
+    await go();
     assert.equal(b.document.activeElement, elsewhere, "a replaced card does not take the focus");
-    assert.equal(s.panel(), undefined, "a confirmation does not outlive its card");
+    assert.equal(s.panel(), undefined, "a prepared answer does not outlive its card");
     assert.equal(b.posts.length, 1);
     assert.ok(s.button("Approve"));
   },
@@ -486,14 +472,9 @@ const cases = {
     };
     s.button("Approve").click();
     await flush();
-    await s.button("Confirm").click();
-    await flush();
     b.context.deliver();
     assert.match(s.outcome().textContent, /offline/);
-    const link = s.outcome().querySelector("a");
-    assert.equal(link.getAttribute("href"), "#home");
-    b.context.deliver();
-    assert.equal(s.outcome().querySelector("a"), link);
+    assert.equal(s.outcome().querySelector("a"), undefined, "no way out to the old pages");
     assert.equal(b.posts.length, 2);
     b.context.reply = body => {
       if (body.preview) return b.response(200, {status: "preview"});
@@ -511,7 +492,7 @@ const cases = {
     assert.equal(s.outcome().textContent, "");
   },
 
-  // Paused: the same bindings as the Home page; stopping and dropping ask first.
+  // Paused: each button is bound to the card, and one press answers.
   async pauseActions() {
     let b = board(), s = shell(b, pauseFrame("final_check", [{key: "y", label: "continue"}], "pause/continue/"));
     b.context.reply = () => b.response(200, {status: "done", text: "Continuing."});
@@ -522,7 +503,7 @@ const cases = {
     assert.equal(b.posts[0].confirmed, undefined);
 
     // A refused final check has two ways out: its own choice and the run's Stop,
-    // which asks first and carries the revision that was shown.
+    // which is previewed and carries the revision that was shown.
     const stopRun = {op: "run/stop", target: {kind: "run", id: "session"}, revision: 4, runId: "session", attemptId: "board-work-control", token: "stop-token"};
     const refusedCheck = () => {
       const f = pauseFrame("final_check", [{key: "y", label: "deliver anyway"}, {key: "x", label: "stop"}], "pause/continue/");
@@ -535,18 +516,16 @@ const cases = {
     b.context.reply = body => b.response(200, body.preview ? {status: "preview"} : {requestId: body.requestId, status: "applied", result: "Stopped."});
     s.button("Stop").click();
     await flush();
-    assert.deepEqual(b.posts.map(p => [p.op, p.preview, p.revision]), [["run/stop", true, 4]], "nothing stops before the answer");
-    await s.button("Confirm").click();
-    await flush();
+    assert.deepEqual([b.posts[0].op, b.posts[0].preview, b.posts[0].revision], ["run/stop", true, 4], "nothing stops without a preview");
     assert.deepEqual([b.posts.length, b.posts[1].op, b.posts[1].revision, b.posts[1].runId], [2, "run/stop", 4, "session"]);
 
-    // Without the Board's Stop, or at another pause, there is no such button.
+    // Without the Board's Stop there is no such button. With it every pause has one.
     const without = refusedCheck();
     without.settingsActions.capabilities = [];
     assert.ok(!shell(board(), without).buttons().includes("Stop"));
     const lane = refusedCheck();
     lane.paused.kind = "lane_admission";
-    assert.ok(!shell(board(), lane).buttons().includes("Stop"));
+    assert.ok(shell(board(), lane).buttons().includes("Stop"));
 
     // A pause that needs the owner's words leads to the message box.
     b = board();
@@ -562,21 +541,6 @@ const cases = {
     b.context.reply = () => b.response(200, {status: "done", text: "Stopped."});
     s.button("Stop").click();
     await flush();
-    assert.match(s.panel().textContent, /Stop at the safety limit\?/);
-    s.button("Cancel").click();
-    await flush();
-    assert.equal(b.posts.length, 0);
-    assert.equal(b.document.activeElement, s.card(), "focus returns to the card");
-    s.button("Stop").focus();
-    s.button("Stop").click();
-    await flush();
-    s.button("Cancel").click();
-    await flush();
-    assert.equal(b.document.activeElement, s.button("Stop"));
-    s.button("Stop").click();
-    await flush();
-    s.button("Confirm").click();
-    await flush();
     assert.equal(b.posts[0].choice, "pause/stop");
     assert.equal(b.posts[0].cardRevision, "card-1");
     assert.equal(b.posts[0].confirmed, true);
@@ -585,15 +549,7 @@ const cases = {
     s = shell(b, pauseFrame("lane_admission", [{key: "k", label: "drop the task"}], "pause/drop-task/"));
     s.button("Drop the task").click();
     await flush();
-    assert.ok(s.panel());
-    const elsewhere = b.$("elsewhere");
-    elsewhere.focus();
-    b.context.frame = planFrame();
-    b.context.deliver();
-    await flush();
-    assert.equal(b.document.activeElement, elsewhere);
-    assert.equal(s.panel(), undefined, "the question leaves with its card");
-    assert.equal(b.posts.length, 0);
+    assert.deepEqual([b.posts.length, b.posts[0].choice, b.posts[0].confirmed], [1, "pause/drop-task", true]);
   },
 
   async inboxAndLinks() {
@@ -623,7 +579,7 @@ const cases = {
     assert.equal(s.text(), "");
     const c = board(), t = shell(c, approvalFrame(), ["newWorkRequest"]);
     await flush();
-    assert.deepEqual(t.buttons(), [], "no command flow, no command");
+    assert.deepEqual(t.buttons(), ["2 wait for you"], "no command flow, no command");
     assert.match(t.text(), /Needs the network/);
   },
 
@@ -631,11 +587,15 @@ const cases = {
     for (const early of [false, true]) {
       const b = board(), s = shell(b, approvalFrame());
       await flush();
+      let answer;
+      b.context.reply = () => new Promise(resolve => { answer = resolve; });
       s.button("Approve").click();
-      if (!early) { await flush(); assert.ok(s.panel()); }
+      if (!early) await flush();
       const host = s.slot.children[0];
       s.view.dispose();
       s.view.dispose();
+      await flush();
+      answer?.(b.response(200, {status: "preview"}));
       await flush();
       b.context.deliver();
       assert.equal(b.root.querySelectorAll(".command-confirm").length, 0);
@@ -690,10 +650,8 @@ async function live({addr, token}) {
   b.context.now += 500;
   s.button("Open diff").click();
   await until(() => s.slot.all("PRE").length, "diff page");
-  assert.match(s.slot.all("PRE")[0].textContent, /\+one/);
+  assert.match(s.slot.all("PRE")[0].textContent, /one/);
   s.button("Approve").click();
-  await until(() => s.panel(), "approval preview");
-  await s.button("Confirm").click();
   await until(() => !s.card(), "the approved item leaves with the next frame");
 }
 

@@ -10,8 +10,8 @@
 //     compose,         // optional: puts the owner in the message box, true when it is there
 //     newWorkRequest, previewSetting, settingReceipt,  // the command flow
 //     message, failure,  // optional: the Board's current progress and failure lines
-//     recovery         // optional: the text of the Board's question about an
-//                      // action without a receipt ("#command-recovery p"), or ""
+//     recovery         // optional: the Board's question about an action without
+//                      // a receipt, where the page does not show it itself
 //   });
 //   attention.update(frame);  // every accepted frame, after checkCommandPreview
 //   attention.update(null);   // disconnected
@@ -80,7 +80,6 @@ export function mountConsoleAttention(slot, board) {
   const doc = slot.ownerDocument;
   let frame = null, disposed = false;
   let pending = null; // the task or plan command being previewed or run
-  let asking = null;  // the confirmation of a pause action
   let sending = false; // a card choice whose reply is open
   let origin = null;  // the button a confirmation returns focus to
   let review = null, selection = null;
@@ -100,8 +99,19 @@ export function mountConsoleAttention(slot, board) {
   anchor.addEventListener("focus", () => returnFocus());
   const status = element("p", "ca-outcome");
   status.setAttribute("role", "status");
-  host.append(root, anchor, status);
+  // What is said about an answer stands above the card, which keeps its place.
+  host.append(status, anchor, root);
   host.addEventListener("click", onClick, true);
+  // Preparing an answer takes the focus for a moment. It goes back to where
+  // the owner is by then, above all to the message being written.
+  function onFocus() {
+    const at = doc.activeElement;
+    if (pending && at && at !== doc.body && !host.contains(at)) pending.held = at;
+  }
+  function giveBack(p) {
+    if (p.held?.isConnected && doc.activeElement !== p.held) p.held.focus({preventScroll: true});
+  }
+  doc.addEventListener("focusin", onFocus);
   slot.append(host);
 
   mountNotify(doc.getElementById("console-menu"));
@@ -113,15 +123,14 @@ export function mountConsoleAttention(slot, board) {
     cardButtons: board.cardButtons,
     decide, pause,
     dismiss: shown => request(shown, "card/dismiss", ""),
+    go: section => { location.hash = "#console/" + section; },
     openInbox: (id, shown) => request(shown, "card/open", id),
     openFirst: shown => request(shown, "card/primary", "")
   };
   if (board.newWorkRequest && board.previewSetting && board.settingReceipt) controller.work = work;
-  // The card's button names these answers in full, and the hand-in stays on
-  // its branch. So the press itself is the confirmation. The controller still
-  // previews the action, and withdraws one that has changed. The other
-  // commands ask first.
-  const oneClick = controller.oneClick = new Set(["manual/merge", "task/return"]);
+  // The card's button names its answer in full, so the press itself is the
+  // confirmation. The controller still previews the action, and withdraws one
+  // that has changed. Its panel is never drawn (console-attention.css).
   const view = createAttention(root, controller);
 
   // Another Advanced view can cover the conversation and its card.
@@ -182,12 +191,7 @@ export function mountConsoleAttention(slot, board) {
   async function decide(choice, extra, label, shown) {
     // These open an existing page and decide nothing.
     if (shown.decision?.kind === "imported-memories" && choice.value === "allow") {
-      const list = doc.getElementById("mem-view");
-      if (list) {
-        list.value = "candidate";
-        list.onchange?.();
-      }
-      location.hash = "#memory";
+      location.hash = "#console/memory";
       return null;
     }
     if (choice.id === "architecture.open" && shown.review && !shown.review.readOnly) {
@@ -203,18 +207,15 @@ export function mountConsoleAttention(slot, board) {
     return result;
   }
 
-  // The paused card's buttons, bound as on the Home page.
+  // The paused card's buttons, each bound to the card on screen.
   async function pause(button, shown) {
     const stop = shown.paused?.kind === "safety" && button.key === "x";
     const op = stop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait",
       d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[button.key];
-    if (!shown.paused || !op) return {status: "refused", text: "Choose this action on the Home page."};
+    if (!shown.paused || !op) return {status: "refused", text: "That button is not on the card now."};
     const extra = {cardRevision: shown.act.card};
     if (op === "pause/continue" && shown.paused.kind === "final_check") extra.cardRevision = shown.paused.binding;
-    if (stop || op === "pause/drop-task") {
-      if (!await ask(stop ? "Stop at the safety limit?" : button.label + "?")) return null;
-      extra.confirmed = true;
-    }
+    if (stop || op === "pause/drop-task") extra.confirmed = true;
     const result = await request(shown, op, "", extra);
     // These pauses go on with the owner's words, so the message box is next.
     const {kind, amendedPlanReady} = shown.paused;
@@ -223,30 +224,6 @@ export function mountConsoleAttention(slot, board) {
     return {...result, text: kind === "plan_check_fix" ? "Describe the check correction in the message box and send it." :
       "Write what to change in the message box and send it."};
   }
-  function ask(question) {
-    origin = doc.activeElement; // Not every browser focuses a clicked button.
-    return new Promise(resolve => {
-      const panel = element("div", "command-confirm");
-      const confirm = element("button", "primary", "Confirm"), cancel = element("button", "", "Cancel");
-      confirm.type = cancel.type = "button";
-      const done = answer => {
-        if (asking !== done) return;
-        asking = null;
-        const inside = panel.contains(doc.activeElement);
-        panel.remove();
-        if (inside) returnFocus();
-        resolve(answer);
-      };
-      done.shown = frame;
-      confirm.onclick = () => done(true);
-      cancel.onclick = () => done(false);
-      panel.append(element("p", "", question), confirm, cancel);
-      asking = done;
-      status.after(panel);
-      confirm.focus();
-    });
-  }
-
   // ---- task and plan commands: the promise stays open until the receipt.
 
   function panelAfter(el) {
@@ -292,8 +269,13 @@ export function mountConsoleAttention(slot, board) {
         if (pending !== p) return;
         p.panel = panelAfter(anchor);
         if (!p.panel) finish(p, {status: "refused", text: latest("Not sent. Check the result before trying again.")});
-        else if (oneClick.has(cap.op)) Array.from(p.panel.querySelectorAll("button")).find(b => b.textContent === "Confirm")?.click();
+        else if (!trigger.isConnected) {
+          // Another card took its place while the action was prepared.
+          cancelPanel(p.panel);
+          finish(p, null);
+        } else Array.from(p.panel.querySelectorAll("button")).find(b => b.textContent === "Confirm")?.click();
         if (pending === p && p.panel) follow();
+        giveBack(p);
       }).catch(() => finish(p, {status: "refused", text: "Could not prepare this action."}));
     });
   }
@@ -305,7 +287,6 @@ export function mountConsoleAttention(slot, board) {
       return;
     }
     p.sent = p.refocus = true;
-    view.sent();
   }
   // follow reads what the controller did with the previewed command.
   function follow() {
@@ -321,7 +302,8 @@ export function mountConsoleAttention(slot, board) {
     }
     if (p.refocus) {
       p.refocus = false;
-      if (!doc.activeElement || doc.activeElement === doc.body) returnFocus();
+      if (p.held) giveBack(p);
+      else if (!doc.activeElement || doc.activeElement === doc.body) returnFocus();
     }
     if (p.sent && unresolved() === p.id) return;
     if (!p.sent) {
@@ -336,22 +318,13 @@ export function mountConsoleAttention(slot, board) {
         {status: "refused", text: latest("This action changed. Look it over and try again.")});
     }, () => { p.reading = false; }); // The next frame tries again.
   }
-  // The controller's recovery choice is on the classic Board pages.
-  let check = null, asked = "";
+  // The question about an action without a receipt has its answers in the
+  // Console's own message area. The card only says why it waits.
+  let asked = "";
   function showRecovery() {
-    const shown = check?.parentNode === status;
     const question = pending?.sent && unresolved() === pending.id && board.recovery?.() || "";
-    if (!question) {
-      if (shown) say("");
-      return;
-    }
-    if (shown && asked === question) return;
+    if (question !== asked) say(question);
     asked = question;
-    // It can also be the server's reason for a definite refusal.
-    say(question + " ");
-    check = element("a", "", "Check it on the Board");
-    check.setAttribute("href", "#home");
-    status.append(check);
   }
 
   // ---- review evidence. Only the frame can link a card to a task.
@@ -406,7 +379,7 @@ export function mountConsoleAttention(slot, board) {
   function update(next) {
     if (disposed) return;
     frame = attentionFrame(next) || null;
-    if (asking && (!frame || !sameCard(asking.shown, frame))) asking(false);
+    onFocus();
     if (!frame) {
       selection = null;
       review = null;
@@ -421,7 +394,6 @@ export function mountConsoleAttention(slot, board) {
 
   function dispose() {
     if (disposed) return;
-    asking?.(false);
     if (pending) {
       const p = pending;
       if (!p.sent) cancelPanel(p.panel);
@@ -431,6 +403,7 @@ export function mountConsoleAttention(slot, board) {
     frame = review = null;
     view.destroy();
     host.removeEventListener("click", onClick, true);
+    doc.removeEventListener("focusin", onFocus);
     host.remove();
   }
 

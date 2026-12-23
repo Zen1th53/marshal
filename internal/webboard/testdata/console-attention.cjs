@@ -9,7 +9,7 @@ const timers = new Map();
 const context = {performance: {now: () => now}, clearTimeout: id => timers.delete(id),
   setTimeout(fn, ms) { const id = {}; timers.set(id, [fn, ms]); return id; }};
 const elapse = ms => { for (const [id, [fn, at]] of timers) if (at <= ms) { timers.delete(id); fn(); } };
-vm.runInNewContext(read("console-attention.js").replace(/^export /gm, ""), context);
+vm.runInNewContext((read("console-diff.js") + read("console-attention.js")).replace(/^import .*$/gm, "").replace(/^export /gm, ""), context);
 const settle = () => new Promise(resolve => setImmediate(resolve));
 
 class Element {
@@ -116,7 +116,9 @@ async function keyboard() {
   old.click();
   now += 500;
   assert.ok(v.key("Enter"));
-  assert.ok(v.key("Enter", old));
+  // On a button Enter is the browser's own click, but a held key is not.
+  assert.ok(!v.key("Enter", old));
+  assert.ok(v.key("Enter", old, {repeat: true}));
   v.key("y"); v.key("Enter", v.one("SECTION"), {repeat: true});
   v.key("y"); v.key("Escape"); v.key("Enter");
   v.key("y"); v.update(second); v.key("Enter");
@@ -129,7 +131,7 @@ async function keyboard() {
   assert.equal(sent[0].value, "allow");
   await settle();
   v.update(second);
-  assert.ok(v.button("Done"));
+  assert.equal(v.button("Approve").attrs["data-state"], "done");
   assert.match(v.root.textContent, /1 of 2/);
   const changed = {...plan, decision: {...plan.decision, revision: "plan:2"}};
   v.update(changed);
@@ -145,7 +147,8 @@ async function keyboard() {
   assert.equal(sent.length, 2);
   assert.doesNotMatch(v.root.textContent, /1 of/);
   v.update({...plan, act: null, inbox: {lines: []}});
-  assert.equal(v.root.all("BUTTON").length, 0);
+  // Without authority there is no answer. What else waits is still counted.
+  assert.deepEqual(v.root.all("BUTTON").map(b => b.textContent), ["2 wait for you"]);
   v.destroy();
 }
 
@@ -162,7 +165,8 @@ async function race() {
   for (const v of [a,b]) v.update(plan);
   now += 500;
   a.button("Approve").click();
-  a.button("Sending…").click();
+  assert.equal(a.button("Approve").attrs["data-state"], "sending");
+  a.button("Approve").click();
   b.button("Approve").click();
   await settle();
   assert.equal(winner, "a");
@@ -223,8 +227,9 @@ async function edits() {
   v.update(req);
   now += 500;
   v.button("Edit").click();
-  const pick = v.one("SELECT");
-  pick.value = "b"; pick.onchange();
+  // A line, or its name above the note, is the one to change.
+  assert.equal(v.one("TEXTAREA").value, "Old");
+  v.button("b").click();
   assert.equal(v.one("TEXTAREA").value, "Other");
   v.one("TEXTAREA").value = "Revised";
   v.button("Send the edit").click();
@@ -573,11 +578,12 @@ async function longDiff() {
   await settle();
   const lines = () => v.one("PRE").children;
   assert.equal(lines().length, 2000);
-  assert.deepEqual(lines().slice(0, 6).map(l => l.className), ["ca-meta", "ca-meta", "ca-meta", "ca-meta", "ca-add", "ca-del"]);
+  assert.deepEqual(lines().slice(0, 3).map(l => [l.className, l.attrs["data-s"], l.textContent].join("|")),
+    ["cd-meta||Line 1\n", "cd-add|+|0\n", "cd-del|−|1\n"]);
   v.button("Show more lines").click();
   v.button("Show more lines").click();
-  assert.equal(lines().length, 4504);
-  assert.equal(lines().at(-1).className, "ca-del");
+  assert.equal(lines().length, 4501);
+  assert.equal(lines().at(-1).className, "cd-del");
   assert.ok(!v.root.all("BUTTON").some(b => b.textContent === "Show more lines"));
   v.destroy();
 }
@@ -593,6 +599,21 @@ function styles() {
 
 (async () => {
   styles();
+  const pager = mount({});
+  const f = decision("inbox", [], {title: "Allow Write note?"});
+  f.inbox = {selected: "write", open: ["other", "write"], lines: ["choose what is next", "permission to write"]};
+  pager.update(f);
+  assert.match(pager.root.textContent, /Allow Write note/);
+  pager.button("2 wait for you · 1 of 2").click();
+  assert.match(pager.root.textContent, /choose what is next/);
+  pager.button("2 wait for you · 2 of 2").click();
+  assert.match(pager.root.textContent, /Allow Write note/);
+  // A finished run has no line in the inbox. It is still one click away.
+  f.inbox = {selected: "write", open: ["write"], lines: ["permission to write"], beside: ["The note is done"]};
+  pager.update(f);
+  pager.button("2 wait for you · 1 of 2").click();
+  assert.match(pager.root.textContent, /The note is done/);
+  pager.destroy();
   await keyboard();
   await race();
   await edits();

@@ -16,6 +16,13 @@
 //
 // mountNotify(menu) adds the "Notify me" switch. Optional
 // controller.reveal() brings the card's view to the front.
+import {diffView} from "./console-diff.js";
+
+// How long an answer that can be taken back offers that in its own place.
+const undoFor = 6000;
+// What an answer is, whatever its token and its place.
+const actionID = a => a.name || (a.cap ? [a.cap.op, a.cap.target?.id, a.cap.taskId, a.cap.approvalId, a.cap.attemptId].join("/") : a.label);
+
 export function createAttention(root, controller) {
   const doc = root.ownerDocument;
   let current;
@@ -31,6 +38,8 @@ export function createAttention(root, controller) {
   let first, at = ""; // the card's own key, and the other waiting row in view
   let move = null;    // steps from the row in view to another one
   let ghost = null;   // the picture of a card that has just left
+  let last = null, aside; // what update was given last, and the end of an Undo
+  const redraw = () => { if (last) update(...last); };
   const notice = element("p", "ca-warning");
   notice.setAttribute("role", "status");
   const slot = element("div", "ca-slot");
@@ -81,9 +90,12 @@ export function createAttention(root, controller) {
 
   function update(frame, {review, warning} = {}, stepped = false) {
     const projection = frame?.console;
+    last = [frame, {review, warning}];
     if (projection) front = show;
+    const said = notice.textContent;
     notice.textContent = projection?.mode === "manual" && warning?.reason && warning.reading && warning.suggestion
       ? [warning.reason, warning.reading, warning.suggestion].join(" · ") : projection?.status?.coreCopyNotice || "";
+    if (notice.textContent !== said) current?.moved();
     const attention = projection?.attention;
     if (!attention) {
       clearWait();
@@ -97,6 +109,20 @@ export function createAttention(root, controller) {
       return;
     }
     const primary = selection(frame, attention.kind, review, controller);
+    // Right after "Not now" the card stays a moment, with Undo in its place.
+    const undone = primary.actions.find(a => a.name === "choice:delivery.show/");
+    if (undone && current?.holding) return;
+    if (current?.aside) {
+      const left = current.aside.until - performance.now();
+      if (undone && left > 0) {
+        if (!current.aside.offered) aside = setTimeout(redraw, left);
+        current.undo(undone, frame);
+        return;
+      }
+      clearTimeout(aside);
+      current.aside = null;
+      current.identity = "";
+    }
     // Its words, evidence and tokens can change while it waits. Only its key
     // makes it another card.
     const fresh = !!primary.key && primary.key !== first;
@@ -117,12 +143,19 @@ export function createAttention(root, controller) {
     first = primary.key;
     const row = at ? Math.max(0, rows.indexOf(at, 1)) : 0;
     if (!row) at = "";
-    const model = row ? waitingRow(frame, at, controller) : primary;
-    const count = rows.length > 1 ? row + 1 + " of " + rows.length : "";
-    move = step => {
-      const to = (row + step + rows.length) % rows.length;
-      at = to ? rows[to] : "";
+    const model = rows[row] === unmatched ? restRow(frame) : row ? waitingRow(frame, at, controller) : primary;
+    const matched = rows[1] !== unmatched;
+    const count = rows.length < 2 ? null : matched ?
+      {text: rows.length + " wait for you · " + (row + 1) + " of " + rows.length, steps: true} :
+      {text: row ? "Back to the first card" : attention.remaining + 1 + " wait for you"};
+    move = (step, into) => {
+      const to = (row + step + rows.length) % rows.length, line = rows[to];
+      at = to ? line : "";
       update(frame, {review, warning}, true);
+      // The sign itself goes further: where the Board can open that request,
+      // its card and its answers come at once. Stepping only looks.
+      const id = into && to && frame.inbox?.open?.[frame.inbox.lines.indexOf(line)];
+      if (id && frame.act?.tokens?.["choice:card/open/" + id]) controller.openInbox?.(id, frame);
     };
     // A token rotation alone is not resolution. Keep the same editor, selection
     // and scroll position. Invalidate a partially typed shortcut on rotation.
@@ -131,8 +164,14 @@ export function createAttention(root, controller) {
       current.refresh(frame, count, model);
       return;
     }
+    // The same request with more to show keeps its card and its buttons.
+    if (current && !stepped && current.shown === rows[row] && current.adopt(frame, model)) {
+      current.refresh(frame, count, model);
+      return;
+    }
     const inside = slot.contains(doc.activeElement);
     if (current && !stepped && current.shown !== rows[row]) leave();
+    current?.close();
     current = cardView(model, frame);
     current.shown = rows[row];
     current.refresh(frame, count, model);
@@ -147,14 +186,18 @@ export function createAttention(root, controller) {
     current?.card.focus();
   }
 
+  // cardView draws one card. From top to bottom: what waits and why, the
+  // evidence, a note being written, what came of a press, and the answers.
+  // The card stands on its answers and grows upward, so nothing that comes
+  // later can move them: not the review, the diff, a note or a reply.
   function cardView(model, frame) {
     const card = element("section", "ca-face ca-card");
-    if (model.compact) card.setAttribute("data-compact", "");
-    if (model.quiet) card.setAttribute("data-result", "");
     card.tabIndex = 0;
-    card.setAttribute("aria-label", model.title);
+    const title = element("h2", "");
     const head = element("div", "ca-head");
-    const count = element("span", "ca-count");
+    const count = element("button", "ca-count");
+    count.type = "button";
+    count.onclick = () => { if (live() && go(1, true)) current.sign.focus(); };
     const nav = element("div", "ca-pager");
     nav.setAttribute("role", "group");
     nav.setAttribute("aria-label", "What waits on you");
@@ -165,23 +208,35 @@ export function createAttention(root, controller) {
       b.onclick = () => { if (live() && go(step)) current.nav(step).focus(); };
       return b;
     });
-    const wait = element("span", "ca-count ca-wait");
-    head.append(element("h2", "", model.title), wait, nav);
+    const wait = element("span", "ca-wait");
+    head.append(title, wait, nav);
     function tick() {
-      const since = observed.get(current?.shown);
-      const seconds = Math.floor((performance.now() - since) / 1000);
-      const label = !model.quiet && seconds >= 0 ? "Waiting here " +
-        (seconds < 60 ? seconds + " s" : Math.floor(seconds / 60) + " min") : "";
+      const seconds = Math.floor((performance.now() - observed.get(current?.shown)) / 1000);
+      const two = n => String(n).padStart(2, "0"), min = Math.floor(seconds / 60);
+      const label = !model.quiet && seconds >= 0 ? "waits " + (min < 60 ? min : Math.floor(min / 60) + ":" + two(min % 60)) + ":" + two(seconds % 60) : "";
       if (wait.textContent !== label) wait.textContent = label;
     }
     const facts = element("div", "ca-facts");
     let told;
-    function tell(lines) {
-      told = lines.join("\n");
-      facts.replaceChildren(...lines.map(line => element("p", "", line)));
+    function tell() {
+      told = JSON.stringify([model.lines, model.command]);
+      const edit = model.actions.find(a => a.edit && a.choice?.id === "requirements.edit");
+      facts.replaceChildren(...model.lines.map(line => {
+        const key = model.lineKeys?.get(line);
+        if (!edit || !key) return element("p", "", line);
+        // A line of the requirements is changed by a click on it.
+        const row = element("button", "ca-line", line);
+        row.type = "button";
+        row.setAttribute("data-hint", "Change this line");
+        row.onclick = event => {
+          if (event?.detail > 1 || !live() || pending || locked) return;
+          disarm();
+          openEditor(edit, null, key);
+        };
+        return row;
+      }), ...(model.command ? [element("pre", "", model.command)] : []));
+      if (model.lines.length || model.command) facts.tabIndex = 0;
     }
-    tell(model.lines);
-    if (model.lines.length) facts.tabIndex = 0;
     // Long facts are cut to keep the answers in view, and a button says so.
     const more = element("div", "ca-more");
     const all = element("button", "", "Show all");
@@ -200,16 +255,34 @@ export function createAttention(root, controller) {
       if (open || cut === !!more.firstChild) return;
       more.replaceChildren(...(cut ? [all] : []));
     }
-    if (typeof ResizeObserver === "function") new ResizeObserver(measure).observe(facts);
     const diff = element("div", "ca-diff");
-    const actions = element("div", "ca-actions");
+    const note = element("div", "ca-note");
     const status = element("p", "ca-status");
     status.setAttribute("role", "status");
-    card.append(head, facts, more, diff, actions, status);
+    const actions = element("div", "ca-actions"), answers = element("div", "ca-answers"), tools = element("div", "ca-tools");
+    actions.append(answers, tools);
+    card.append(head, facts, more, diff, note, status, actions);
 
-    let armed, pending, locked, refused, editor, page, loading, request = 0;
+    let armed, pending, locked, refused, editor, page;
     const drafts = new Map();
-    const readyAt = performance.now() + 400;
+    let readyAt = performance.now() + 400;
+    // An answer takes a press only when its button has stood still for half a
+    // second, the usual longest double-click. Keys name their answer and do
+    // not wait for this.
+    let steadyAt = readyAt, ground;
+    const moved = () => { steadyAt = performance.now() + 500; };
+    // The answers stand on the ground of the card. Only when that moves, by
+    // another window or a longer message, do they move too.
+    if (typeof ResizeObserver === "function") {
+      const sizes = new ResizeObserver(() => {
+        measure();
+        const now = actions.getBoundingClientRect?.().top;
+        if (ground !== undefined && Math.abs(ground - now) > 1) moved();
+        ground = now;
+      });
+      sizes.observe(facts);
+      sizes.observe(card);
+    }
     const live = () => current?.card === card && card.isConnected && !card.closest("[hidden], [inert]");
     const message = (text, same) => { status.textContent = text; status.className = same ? "ca-status ca-same" : "ca-status"; };
     function disarm() {
@@ -218,22 +291,48 @@ export function createAttention(root, controller) {
     }
     // go shows another waiting row. It answers nothing. A request on its way
     // and a note being written keep their card.
-    function go(step) {
+    function go(step, into) {
       if (!nav.firstChild || pending) return false;
       if (editor?.input?.value) {
         message("Send or cancel your note first.");
         return false;
       }
       disarm();
-      move(step);
+      move(step, into);
       return true;
     }
     function disableActions(value) {
-      for (const control of actions.children) {
-        if (control.tagName !== "BUTTON") continue;
+      for (const control of answers.children) {
         if (value) control.setAttribute("aria-disabled", "true");
         else control.removeAttribute("aria-disabled");
       }
+    }
+    // adopt takes later words and evidence of the same request into this
+    // card. Every answer that stands keeps its place; a new one comes after.
+    function adopt(next, updated) {
+      const same = (a, b) => actionID(a) === actionID(b) && a.label === b.label;
+      if (!model.key || model.key !== updated.key || locked || model.quiet !== updated.quiet ||
+          model.actions.some((a, i) => !updated.actions[i] || !same(a, updated.actions[i])) ||
+          model.result !== undefined && model.result !== updated.result ||
+          model.diffs.length && JSON.stringify(model.diffs) !== JSON.stringify(updated.diffs)) return false;
+      if (updated.moving !== model.moving) return false;
+      updated.actions.forEach((a, i) => {
+        const old = model.actions[i];
+        if (old) updated.actions[i] = Object.assign(old, {run: a.run, cap: a.cap, choice: a.choice});
+      });
+      disarm();
+      const words = told;
+      model = updated;
+      // Words that change under the pointer are read before they are answered.
+      // What only comes after them, as the review does, changes no answer.
+      draw();
+      const now = JSON.parse(told)[0], was = JSON.parse(words)[0];
+      if (was.some((line, i) => line !== now[i])) {
+        moved();
+        readyAt = performance.now() + 400;
+      }
+      current.identity = model.identity;
+      return true;
     }
     function refresh(next, remaining, updated) {
       if (armed?.name && frame.act.tokens[armed.name] !== next.act.tokens[armed.name]) disarm();
@@ -256,45 +355,52 @@ export function createAttention(root, controller) {
         disableActions(false);
         message("The figures changed. Choose again.");
       }
-      if (updated.lines.join("\n") !== told) {
-        tell(updated.lines);
+      if (model !== updated && JSON.stringify([updated.lines, updated.command]) !== told) {
+        Object.assign(model, {lines: updated.lines, command: updated.command, lineKeys: updated.lineKeys});
+        tell();
         measure();
       }
       tick();
-      count.textContent = remaining;
-      if (!remaining) nav.replaceChildren();
-      else if (!nav.firstChild) nav.append(back, count, onward);
+      count.textContent = remaining?.text || "";
+      const shown = !remaining ? [] : remaining.steps ? [back, count, onward] : [count];
+      if (nav.children.length !== shown.length) nav.replaceChildren(...shown);
     }
     function button(parent, label, run, primary = false) {
       const b = element("button", primary ? "ca-primary" : "", label);
       b.type = "button";
-      b.onclick = event => {
-        // Buttons can move under the pointer. The second press of a double
-        // click answers nothing.
-        if (event?.detail > 1 || !live() || !card.contains(b) || pending || locked) return;
+      const answer = parent === answers;
+      // The press counts, not its release: pressing can itself move the card.
+      let pressedAt = Infinity;
+      if (answer) b.addEventListener("pointerdown", e => { pressedAt = e.timeStamp; });
+      b.onclick = e => {
+        if (!live() || !card.contains(b) || pending || locked) return;
+        // detail counts the clicks of a mouse or a finger. A key has none.
+        if (e?.detail > 1 || answer && e?.detail && pressedAt < steadyAt) return;
         disarm();
         run(b);
       };
       parent.append(b);
       return b;
     }
+    // The pressed button keeps its words and its place. It says what became
+    // of the press by its look, and the line above says it in words.
+    function press(trigger, state) {
+      if (state) trigger.setAttribute("data-state", state);
+      else trigger.removeAttribute("data-state");
+    }
 
     // Only a new authoritative snapshot can replace this item. Even "done"
     // can be an intermediate prompt, and a queued command may still fail.
     async function send(action, trigger, extra = {}) {
-      if (!live() || pending || locked || loading || performance.now() < readyAt) return;
+      if (!live() || pending || locked || performance.now() < readyAt) return;
       const shown = frame;
       const token = shown.act?.tokens[action.name];
-      const label = trigger.textContent;
       pending = true;
-      // An order is only prepared here: its confirmation opens under the card.
-      const progress = action.cap && !controller.oneClick?.has(action.cap.op) ? "Confirm below." : "Sending…";
-      trigger.textContent = progress;
+      current.holding = action.choice?.value === "defer";
+      press(trigger, "sending");
       disableActions(true);
-      message(progress, progress === "Sending…");
-      current.sent = () => { trigger.textContent = "Sending…"; message("Sending…", true); };
+      message("Sending…", true);
       if (editor?.input) editor.input.readOnly = true;
-      if (editor?.pick) editor.pick.disabled = true;
       let result;
       try {
         result = await action.run(shown, extra, trigger);
@@ -303,12 +409,11 @@ export function createAttention(root, controller) {
       }
       if (current?.card !== card) return;
       pending = false;
-      current.sent = null;
+      current.holding = false;
       if (locked) return;
-      trigger.textContent = label;
+      press(trigger);
       disableActions(false);
       if (editor?.input) editor.input.readOnly = false;
-      if (editor?.pick) editor.pick.disabled = false;
       if (result === null) { // Controller cancelled the preview before submission.
         message("");
         return;
@@ -332,52 +437,99 @@ export function createAttention(root, controller) {
         return;
       }
       if (result?.status === "applied" || result?.status === "done") {
-        trigger.textContent = "Done";
-        trigger.className = "ca-done";
+        press(trigger, "done");
         message(result.result || result.text || "Done.", /^done\.?$/i.test(result.result || result.text || "Done."));
         if (action.changes) message((result.result || result.text || "Sent to the Marshal.") + " Nothing is delivered until you choose Deliver.");
         if (action.dismiss || action.changes || action.cap?.op === "run/plan.comment") {
           drafts.clear();
-          editor = null;
-          drawActions();
-          actions.firstChild?.focus();
+          closeEditor();
+          press(trigger);
+          (action.button || answers.firstChild)?.focus();
           return;
         }
         // These only show something. The card still waits for its answer.
         if (action.choice?.id === "inbox.inspect" || action.name === "choice:pause/details/") {
-          trigger.textContent = label;
-          trigger.className = "";
+          press(trigger);
           return;
         }
+        // A delivery that is set aside can be taken back.
+        if (action.choice?.value === "defer") current.aside = {trigger, until: performance.now() + undoFor};
       } else {
         const waiting = ["sent", "queued", "started", "applying"].includes(result?.status);
+        if (waiting) press(trigger, "sending");
         message(waiting ? "Waiting for the Board…" : "Outcome unknown. Check the Board before taking another action.");
       }
       locked = true;
       disableActions(true);
+      if (current.aside) redraw();
+    }
+    // undo turns the pressed button into the way back, as long as it is there.
+    let way;
+    function undo(back, next) {
+      const {trigger, offered} = current.aside;
+      frame = next;
+      way = back;
+      if (offered) return;
+      current.aside.offered = true;
+      press(trigger);
+      if (trigger.offsetWidth) trigger.style.minWidth = trigger.offsetWidth + "px";
+      trigger.textContent = "Undo";
+      trigger.removeAttribute("aria-disabled");
+      message("Set aside. It waits for you here.");
+      trigger.onclick = async event => {
+        if (event?.detail > 1 || pending || !live()) return;
+        pending = true;
+        press(trigger, "sending");
+        let result;
+        try { result = await way.run(frame, {}, trigger); } catch { /* The next frame shows the state. */ }
+        pending = false;
+        if (current?.card !== card) return;
+        press(trigger);
+        if (!["done", "started"].includes(result?.status)) message(result?.text || "It could not be brought back.");
+      };
     }
 
-    function openEditor(action, confirm) {
+    function closeEditor() {
+      const action = editor?.action;
+      editor = null;
+      note.replaceChildren();
+      action?.button?.setAttribute("aria-expanded", "false");
+    }
+    function openEditor(action, confirm, line) {
       disarm();
-      actions.replaceChildren();
+      if (editor && editor.action === action && !confirm && !line) return cancel();
+      closeEditor();
+      action.button?.setAttribute("aria-expanded", "true");
       const edit = action.choice?.id === "requirements.edit";
       const back = action.cap?.op === "task/return";
       const plan = action.cap?.op === "run/plan.comment";
       const prompt = confirm ? confirm.prompt || confirm.label :
         edit ? "New text" : plan ? "What should change in the plan?" :
           action.changes ? "What should change before delivery?" : "What should change?";
-      message(prompt);
+      message(prompt, !confirm || confirm.text);
       editor = {action, confirm};
-      let pick, input;
+      let input, chosen = line || (model.editable.find(l => !l.text || l.text === "—") || model.editable[0])?.key;
       if (edit) {
-        pick = editor.pick = element("select", "");
-        pick.setAttribute("aria-label", "Requirement");
-        for (const line of model.editable) {
-          const option = element("option", "", [line.key, line.label].filter(Boolean).join(" · "));
-          option.value = line.key;
-          pick.append(option);
-        }
-        actions.append(pick);
+        const picks = element("div", "ca-picks");
+        picks.setAttribute("role", "group");
+        picks.setAttribute("aria-label", "Requirement");
+        const all = model.editable.map(l => {
+          const b = button(picks, l.label || l.key, () => {
+            chosen = l.key;
+            mark();
+            restore();
+            input.focus();
+          });
+          return [l.key, b];
+        });
+        const mark = () => all.forEach(([key, b]) => b.setAttribute("aria-pressed", String(key === chosen)));
+        mark();
+        note.append(picks);
+      }
+      const key = () => edit ? chosen : action.label + prompt;
+      function restore() {
+        const at = edit && model.editable.find(l => l.key === chosen);
+        input.value = drafts.get(key()) ?? (at && at.text !== "—" ? at.text : "");
       }
       if (!confirm || confirm.text) {
         input = editor.input = element("textarea", "");
@@ -385,17 +537,13 @@ export function createAttention(root, controller) {
         input.placeholder = prompt;
         input.setAttribute("aria-label", prompt);
         if (action.changes) input.maxLength = (frame.act.sayMax || 2000) - notYet.length;
-        const key = () => pick ? pick.value : action.label + prompt;
-        function restore() {
-          const line = model.editable.find(l => l.key === pick?.value);
-          input.value = drafts.get(key()) ?? (line && line.text !== "—" ? line.text : "");
-        }
-        if (pick) pick.onchange = restore;
         restore();
         input.oninput = () => drafts.set(key(), input.value);
-        actions.append(input);
+        note.append(input);
       }
-      const submit = button(actions, confirm?.label || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
+      const row = element("div", "ca-send");
+      note.append(row);
+      const submit = button(row, confirm?.label || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
         const text = input?.value || "";
         if (action.changes && !text.trim()) {
           message(prompt);
@@ -403,20 +551,19 @@ export function createAttention(root, controller) {
           return;
         }
         submitAction(action, b, confirm ? {confirmed: true, text} :
-          edit ? {line: pick.value, text} : back ? {reason: text} : {text});
+          edit ? {line: chosen, text} : back ? {reason: text} : {text});
       }, true);
-      button(actions, "Cancel", cancel);
+      button(row, "Cancel", cancel);
       (input || submit).focus();
     }
 
     function cancel() {
-      const action = editor.action;
-      if (editor.confirm && frame.act.tokens["choice:card/dismiss/"] && controller.dismiss) {
-        return send({dismiss: true, run: shown => controller.dismiss(shown)}, actions.lastChild);
+      const {action, confirm} = editor;
+      if (confirm && frame.act.tokens["choice:card/dismiss/"] && controller.dismiss) {
+        return send({dismiss: true, button: action.button, run: shown => controller.dismiss(shown)}, note.lastChild.lastChild);
       }
-      editor = null;
+      closeEditor();
       message("");
-      drawActions();
       action.button.focus();
     }
     function submitAction(action, b, extra) {
@@ -427,145 +574,70 @@ export function createAttention(root, controller) {
       return send(action, b, extra);
     }
     function choose(action) {
-      if (loading || performance.now() < readyAt) return;
-      if (action.edit) openEditor(action);
+      if (performance.now() < readyAt) return;
+      if (action.open) action.open();
+      else if (action.edit) openEditor(action);
       else submitAction(action, action.button);
     }
-    function drawActions() {
-      actions.replaceChildren();
-      // A hand-in is read first. Delivery stays the delivery card's main answer.
-      const look = model.diffs.length > 0 && !page;
-      if (look) button(actions, "Open diff", () => load(0, [model.diffs[0].id]), !model.delivery);
+    // The way to the changes is no answer: it stands apart, at the end of the
+    // row, and its place is kept from the start where a review is on its way.
+    const kept = element("span", "ca-look");
+    const look = element("button", "ca-look", "Open diff");
+    look.type = "button";
+    look.onclick = event => {
+      if (event?.detail > 1 || !live() || pending || !model.diffs.length) return;
+      disarm();
+      if (page) closeDiff();
+      else openDiff();
+    };
+    function closeDiff() {
+      const inside = diff.contains(doc.activeElement);
+      page?.close();
+      page = null;
+      look.textContent = "Open diff";
+      look.setAttribute("aria-expanded", "false");
+      if (inside) look.focus();
+    }
+    function openDiff() {
+      const focus = card.contains(doc.activeElement);
+      look.textContent = "Close diff";
+      look.setAttribute("aria-expanded", "true");
+      page = diffView({get: controller.evGet, sources: model.diffs, note: model.diffNote, doc,
+        alive: () => live() && !pending,
+        onStale() {
+          locked = true;
+          disableActions(true);
+          message("The reviewed result changed. Review the updated card.");
+          controller.refresh?.();
+        },
+        onLoad() {
+          if (focus && live() && (doc.activeElement === card || doc.activeElement === look)) page?.focus();
+        }});
+      diff.replaceChildren(page.element);
+      page.open(0);
+    }
+    function draw() {
+      card.setAttribute("aria-label", [model.title, model.command].filter(Boolean).join(" · "));
+      for (const [name, on] of [["data-compact", model.compact], ["data-result", model.quiet], ["data-list", model.list]]) {
+        if (on) card.setAttribute(name, "");
+        else card.removeAttribute(name);
+      }
+      if (title.textContent !== model.title) title.textContent = model.title;
+      if (JSON.stringify([model.lines, model.command]) !== told) tell();
       model.actions.forEach((action, i) => {
-        action.button = button(actions, action.label, () => choose(action), !i && (!look || model.delivery));
+        if (action.button) return;
+        action.button = button(answers, action.label, () => choose(action), !i && !model.list);
+        if (action.edit) action.button.setAttribute("aria-expanded", "false");
+        if (/^[1-9]$/.test(action.key || "")) action.button.setAttribute("data-key", action.key);
         if (action.key && model.actions.filter(a => a.key === action.key).length === 1) {
           const keys = action.key + (/^[1-9]$/.test(action.key) ? "" : " then Enter");
           action.button.setAttribute("data-hint", "On the card, " + keys);
         }
+        if (pending || locked) action.button.setAttribute("aria-disabled", "true");
       });
-      if (page) button(actions, "Close diff", closeDiff);
-    }
-
-    function closeDiff() {
-      request++;
-      loading = false;
-      page = null;
-      diff.replaceChildren();
-      message("");
-      drawActions();
-      actions.firstChild.focus();
-    }
-    // load shows one page of the diff of model.diffs[at]. history holds the
-    // pages before it, for the way back.
-    async function load(at, history, picked = false) {
-      const id = ++request;
-      loading = true;
-      const focus = card.contains(doc.activeElement);
-      diff.replaceChildren(element("p", "", "Loading diff…"));
-      page = history;
-      if (!editor) drawActions();
-      if (focus) card.focus();
-      let response;
-      try {
-        response = await controller.evGet("/api/details/page?id=" + encodeURIComponent(history.at(-1)));
-      } catch { /* handled below */ }
-      if (id !== request || current?.card !== card) return;
-      loading = false;
-      diff.replaceChildren();
-      if (response?.code === 409) {
-        locked = true;
-        disableActions(true);
-        message("The reviewed result changed. Review the updated card.");
-        controller.refresh?.();
-        return;
-      }
-      const pick = model.diffs.length > 1 ? taskPicker(at) : null;
-      if (model.diffNote) diff.append(element("p", "", model.diffNote));
-      const data = response?.d;
-      if (!response?.ok || typeof data?.text !== "string") {
-        diff.append(element("p", "", "Diff unavailable."));
-        button(diff, "Try again", () => load(at, history));
-        return;
-      }
-      if (data.note) diff.append(element("p", "", data.note));
-      let first;
-      if (data.text) first = drawFiles(data.text);
-      else if (!data.note) diff.append(element("p", "", "No diff was saved."));
-      if (history.length > 1) button(diff, "Previous files", () => load(at, history.slice(0, -1)));
-      if (data.next) button(diff, "Next files", () => load(at, history.concat(data.next)));
-      if (doc.activeElement === card) (picked && pick || first)?.focus();
-    }
-    function taskPicker(at) {
-      const pick = element("select", "ca-tasks");
-      pick.setAttribute("aria-label", "Task");
-      model.diffs.forEach((d, i) => {
-        const option = element("option", "", d.label);
-        option.value = String(i);
-        pick.append(option);
-      });
-      pick.value = String(at);
-      pick.onchange = () => {
-        if (!live() || pending || locked) {
-          pick.value = String(at);
-          return;
-        }
-        disarm();
-        load(Number(pick.value), [model.diffs[pick.value].id], true);
-      };
-      diff.append(pick);
-      return pick;
-    }
-    function drawFiles(text) {
-      const files = text.split(/\n(?=diff --git )/);
-      const picker = element("div", "ca-files");
-      picker.setAttribute("role", "group");
-      picker.setAttribute("aria-label", "Changed files");
-      const code = element("pre", "ca-code");
-      code.tabIndex = 0;
-      const rest = element("div", "ca-more");
-      const tabs = files.map((file, i) => {
-        const name = /^diff --git .* b\/(.+)/.exec(file)?.[1] || "File " + (i + 1);
-        const tab = button(picker, name, () => select(i));
-        const hunk = file.search(/^@@ /m);
-        if (hunk >= 0) {
-          const patch = file.slice(hunk);
-          const added = patch.match(/^\+/gm)?.length || 0;
-          const removed = patch.match(/^-/gm)?.length || 0;
-          tab.setAttribute("data-count", "+" + added + " −" + removed);
-          tab.setAttribute("aria-label", name + ", " + added + " added, " + removed + " removed");
-        }
-        return tab;
-      });
-      function select(i) {
-        tabs.forEach((tab, n) => tab.setAttribute("aria-pressed", String(i === n)));
-        code.setAttribute("aria-label", tabs[i].textContent);
-        code.replaceChildren();
-        // Bound the number of DOM nodes even for a multi-megabyte page.
-        const lines = files[i].split("\n");
-        const start = lines.findIndex(line => line.startsWith("@@ "));
-        const newFile = start >= 0 && lines[start].startsWith("@@ -0,0 ");
-        let next = 0, hunk = false;
-        (function draw() {
-          for (const end = Math.min(next + 2000, lines.length); next < end; next++) {
-            const line = lines[next];
-            const at = line.startsWith("@@");
-            if (at) hunk = true;
-            const cls = at || !hunk ? "ca-meta" : line.startsWith("+") ? "ca-add" : line.startsWith("-") ? "ca-del" : "";
-            const row = element("span", cls, line + "\n");
-            // Keep locations between hunks and meaningful metadata for
-            // renames, mode changes and binary files.
-            if (start >= 0 && next < start && /^(diff --git |index |--- |\+\+\+ |new file mode 100644$)/.test(line)) row.hidden = true;
-            if (newFile && next === start) row.hidden = true;
-            code.append(row);
-          }
-          rest.replaceChildren();
-          if (next < lines.length) button(rest, "Show more lines", () => { draw(); code.focus(); });
-        })();
-        code.scrollTop = 0;
-      }
-      select(0);
-      diff.append(picker, code, rest);
-      return tabs[0];
+      const way = model.diffs.length ? look : model.awaits ? kept : null;
+      if (tools.firstChild !== way) tools.replaceChildren(...(way ? [way] : []));
+      if (current?.card === card) measure();
     }
 
     card.addEventListener("focusout", disarm);
@@ -574,13 +646,14 @@ export function createAttention(root, controller) {
       // Keep legacy document shortcuts out of this card, including during
       // arming, loading and editing. Leave text entry and native file keys alone.
       if (e.key === "Enter" || /^[yn1-9]$/.test(e.key)) e.stopPropagation();
-      if (e.key === "Enter" && actions.contains(e.target) && e.target.tagName === "BUTTON") e.preventDefault();
+      // A held Enter that opened this card, or sent something, answers nothing.
+      if (e.key === "Enter" && e.target.tagName === "BUTTON" && (e.repeat || performance.now() < readyAt)) e.preventDefault();
       if (e.key === "Escape" && !pending && !locked && (editor || page || armed)) {
         e.preventDefault();
         e.stopPropagation();
         if (armed) disarm();
         else if (editor) cancel();
-        else closeDiff();
+        else { closeDiff(); look.focus(); }
         return;
       }
       if (e.target === card && (e.key === "ArrowLeft" || e.key === "ArrowRight") && nav.firstChild &&
@@ -591,7 +664,7 @@ export function createAttention(root, controller) {
         return;
       }
       if (e.target !== card || doc.activeElement !== card || e.repeat || e.isComposing || e.metaKey || e.altKey || e.shiftKey || e.ctrlKey ||
-          pending || locked || editor || loading || performance.now() < readyAt) {
+          pending || locked || editor || performance.now() < readyAt) {
         disarm();
         return;
       }
@@ -614,13 +687,14 @@ export function createAttention(root, controller) {
         message("Enter to confirm “" + action.label + "”. Esc cancels.");
       }
     };
-    drawActions();
-    return {card, tick, identity: model.identity, refresh, measure,
-      idle: () => !pending && !editor && !armed && !page, nav: step => step < 0 ? back : onward};
+    draw();
+    return {card, moved, tick, identity: model.identity, refresh, measure, adopt, undo, aside: null, close: () => page?.close(),
+      idle: () => !pending && !editor && !armed && !page, sign: count, nav: step => step < 0 ? back : onward};
   }
 
-  return {update, sent() { current?.sent?.(); }, destroy() {
+  return {update, destroy() {
     clearWait();
+    clearTimeout(aside);
     if (front === show) front = null;
     current = move = null;
     vanish();
@@ -673,7 +747,7 @@ export function notifyActivity(kind, key, message) {
     notice.onclick = () => {
       window.focus();
       notice.close();
-      location.hash = "#activity";
+      location.hash = "#console/activity";
     };
   } catch { /* Page notices are unavailable in some browsers. */ }
 }
@@ -709,7 +783,7 @@ function arrived(doc, frame, model) {
       mine.close();
       if (note === mine) note = null;
       if (front) front();
-      else location.hash = "#home";
+      else location.hash = "#console";
     };
   } catch { /* Some mobile browsers have no page notices. */ }
 }
@@ -784,23 +858,34 @@ export function mountNotify(menu) {
 }
 
 // others lists the waiting rows behind the card, in the Board's order. The
-// Board counts what waits but does not say which row is the card's own. When
-// the rows do not add up to its count, there is nothing safe to step through.
+// Board names the card's own row when it has one. When the rows do not add up
+// to the Board's count, none of them is stepped to on its own: one row stands
+// for the rest, so that the count is still seen and leads somewhere.
+const unmatched = "\0rest";
 function others(f, attention, model) {
-  const rows = (f.inbox?.lines || []).slice(), left = attention.remaining;
-  if (!(left > 0) || new Set(rows).size !== rows.length || rows.some(row => !row)) return [];
-  if (attention.kind === "inbox") rows.shift();
+  const rows = waitingRows(f, attention, model);
+  return rows || (attention.remaining > 0 ? [unmatched] : []);
+}
+
+function waitingRows(f, attention, model) {
+  const rows = (f.inbox?.lines || []).slice(), beside = f.inbox?.beside || [];
+  // Cards without a line in the inbox come after those that have one.
+  const all = rows.concat(beside), left = attention.remaining - beside.length;
+  if (!(attention.remaining > 0) || left < 0 || new Set(all).size !== all.length || all.some(row => !row)) return null;
+  const selected = attention.kind === "decision" && f.inbox.selected;
+  if (selected && f.inbox.open?.includes(selected)) rows.splice(f.inbox.open.indexOf(selected), 1);
+  else if (attention.kind === "inbox") rows.shift();
   else {
     const said = [f.nowLine?.fromYou, model.noticeTitle, model.title, ...model.lines].filter(Boolean);
     const own = rows.filter(row => said.some(text => row === text || row.endsWith(" " + text)));
-    if (own.length > 1) return [];
+    if (own.length > 1) return null;
     if (own.length) {
       rows.splice(rows.indexOf(own[0]), 1);
       // The Board can count the card beside its own row.
-      if (rows.length === left - 1) return rows;
+      if (rows.length === left - 1) return rows.concat(beside);
     }
   }
-  return rows.length === left ? rows : [];
+  return rows.length === left ? rows.concat(beside) : null;
 }
 
 // The terminal says what to type for the merge. Here it is a button, and
@@ -847,10 +932,19 @@ function waitingRow(f, line, controller) {
     actions.push({cap: offer.cap, label: "Merge " + offer.task, edit: false,
       run: (shown, payload, trigger) => controller.work(offer.cap, payload, trigger, shown)});
   }
-  const title = "Also waiting on you";
+  const title = "Also waiting on you", lines = [offer.line];
+  if (f.inbox.beside?.includes(line)) lines.push("Answer the first card. This one then takes its place.");
   const identity = JSON.stringify(["row", f.act?.card, line,
     actions.map(a => [a.name, a.label, a.cap && {...a.cap, token: undefined}])]);
-  return {identity, title, lines: [offer.line], editable: [], actions, diffs: []};
+  return {identity, title, lines, editable: [], actions, diffs: []};
+}
+
+// restRow is all that waits when it cannot be told apart from the card.
+function restRow(f) {
+  const lines = [...new Set((f.inbox?.lines || []).filter(Boolean))];
+  lines.push("Answer the first card. The next one then takes its place.");
+  return {identity: JSON.stringify(["rest", f.act?.card, lines]), title: "Everything that waits on you",
+    lines, editable: [], actions: [], diffs: []};
 }
 
 // The words before a reason sent from a delivery card.
@@ -865,7 +959,8 @@ function selection(f, kind, review, controller) {
   const editable = (d?.lines || []).filter(l => l.key);
   const tokens = f.act?.tokens || {};
   const caps = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c => c.token) : [];
-  let title = "Waiting on you", diffs = [], diffNote = "", subject;
+  let title = "Waiting on you", diffs = [], diffNote = "", subject, command = "";
+  const lineKeys = new Map();
 
   function work(cap, label, edit, key) {
     actions.push({cap, label, edit, key: auto ? key : undefined,
@@ -874,6 +969,9 @@ function selection(f, kind, review, controller) {
   }
   if (d) {
     title = d.title || title;
+    // A command is read on a line of its own.
+    command = d.kind === "inbox" && /^Allow command ([^]+)\?$/.exec(title)?.[1] || "";
+    if (command) title = "Allow this command?";
     const question = d.kind === "ask" && d.title?.startsWith("Marshal asks · ") && d.lines?.[0];
     const inTitle = question?.text && !question.label && !question.key && !question.note;
     if (inTitle) title = question.text;
@@ -883,7 +981,9 @@ function selection(f, kind, review, controller) {
     for (const l of d.lines || []) {
       if (inTitle && l === question) continue;
       // This text names the Accept itself, and a note can bring its own dot.
-      lines.push([l.label === "After Accept" ? "" : l.label || l.key, l.text, l.note?.replace(/^·\s*/, "")].filter(Boolean).join(" · "));
+      const line = [l.label === "After Accept" ? "" : l.label || l.key, l.text, l.note?.replace(/^·\s*/, "")].filter(Boolean).join(" · ");
+      lines.push(line);
+      if (l.key) lineKeys.set(line, l.key);
     }
     if (d.plan) {
       lines.push([d.plan.id, "version " + d.plan.version].join(" · "));
@@ -934,16 +1034,20 @@ function selection(f, kind, review, controller) {
     for (const task of p.tasks || []) lines.push([task.title, task.progress, task.kept].filter(Boolean).join(" · "));
     // Delegate pause confirmation (including safety stop) to its own controller.
     if (!f.decision && controller.pause && controller.cardButtons) {
-      for (const b of controller.cardButtons(f)) {
+      // The raw error is there to be read. It comes after every answer.
+      const buttons = controller.cardButtons(f);
+      const last = b => b.key === "d";
+      const stop = p.actions?.some(a => a.key === "x") && !buttons.some(b => b.key === "x") && caps.find(c => c.op === "run/stop");
+      for (const b of [...buttons.filter(b => !last(b)), ...buttons.filter(last)]) {
+        if (last(b) && stop) work(stop, "Stop", false);
+        if (b.section && controller.go) actions.push({label: b.label, open: () => controller.go(b.section)});
         const op = {y: "continue", "⏎": "continue", w: "wait", d: "details", n: "accept-na", k: "drop-task", x: "stop"}[b.key];
         const name = "choice:pause/" + op + "/";
         if (!op || !tokens[name]) continue;
         const move = p.kind === "quota" && op === "continue" && /^move to (\S+)$/i.exec(b.label);
         actions.push({name, label: move ? "Continue on " + move[1] : b.label, run: shown => controller.pause(b, shown)});
       }
-      // The other way out of a refused final check: the Board's own Stop.
-      const stop = p.kind === "final_check" && p.actions?.some(a => a.key === "x") && caps.find(c => c.op === "run/stop");
-      if (stop) work(stop, "Stop", false);
+      if (stop && !buttons.some(last)) work(stop, "Stop", false);
     }
   } else if (kind === "approval") {
     const a = (f.approvals || []).find(a => a.awaiting === "owner" && a.status === "requested" &&
@@ -951,7 +1055,8 @@ function selection(f, kind, review, controller) {
     if (a) {
       subject = a.id;
       title = [a.taskId, "Approval"].filter(Boolean).join(" · ");
-      lines.push(a.reason, a.destination, a.command, a.waiting?.label, a.expiresAt);
+      lines.push(a.reason, a.destination, a.waiting?.label, a.expiresAt && "Ends at " + new Date(a.expiresAt).toTimeString().slice(0, 5));
+      command = a.command || "";
       const cap = caps.find(c => c.op === "task/approve-task" && c.approvalId === a.id && c.target.id === a.taskId);
       if (cap) work(cap, "Approve", false);
     }
@@ -1002,7 +1107,9 @@ function selection(f, kind, review, controller) {
   const task = details && review.task && details.tasks?.find(t => t.task === review.task);
   if (task) {
     if (kind === "owner" || kind === "inbox") title = task.title || task.task;
-    lines.push([task.task, task.title === title ? "" : task.title, task.verdict].filter(Boolean).join(" · "),
+    const named = [task.title === title ? "" : task.title, task.verdict].filter(Boolean);
+    const told = lines.some(line => line?.split(/\s/).includes(task.task));
+    lines.push(!named.length && told ? "" : [task.task, ...named].join(" · "),
       ...(task.reasons || []), ...(task.checks || []), ...(task.limits || []));
     if (controller.evGet && task.diffId) diffs = [{id: task.diffId, label: task.task}];
     for (const c of caps) {
@@ -1021,7 +1128,9 @@ function selection(f, kind, review, controller) {
     moving ? null : f.act?.card, subject, d?.revision, d?.binding,
     d?.plan?.digest, title, moving ? null : lines, details?.scope, task?.result, diffs,
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
-  return {identity, key, title, noticeTitle, moving, quiet: f.console.quietResult,
+  // A hand-in and a delivery are reviewed: their changes are on the way.
+  const awaits = !diffs.length && !!controller.evGet && !f.console.quietResult && (!!link?.resultId || d?.kind === "delivery");
+  return {identity, key, title, command, lineKeys, awaits, result: task?.result, list: d?.kind === "ask" && actions.length > 1, noticeTitle, moving, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }
