@@ -93,8 +93,8 @@ function createConsoleThreadTurn(node, label, resize, readOutput) {
   }
 
   function outcome(state) {
-    // Keep specific explanations such as a mode change intact.
-    if (state.startsWith("Cut off") || state === "Refused") return {word: state};
+    // Keep specific explanations such as a mode change or the owner's Stop intact.
+    if (state.startsWith("Cut off") || state === "Stopped by you" || state === "Refused") return {word: state};
     return globalThis.consoleMarks?.of?.(state) || {word: state};
   }
 

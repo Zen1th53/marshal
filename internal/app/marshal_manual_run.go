@@ -2414,6 +2414,15 @@ func (s *MarshalService) manualReturnReason(ctx context.Context, runID, taskID s
 	return strings.Join(out, "; ")
 }
 
+// TaskReturnReason is why t was last sent back, or "" when it never was or no
+// return names a reason.
+func (s *MarshalService) TaskReturnReason(ctx context.Context, runID string, t marshal.Task) string {
+	if taskReturns(t) == 0 {
+		return ""
+	}
+	return s.manualReturnReason(ctx, runID, t.PlanTaskID)
+}
+
 func (s *MarshalService) manualReturnDecision(ctx context.Context, runID, taskID string) events.Event {
 	history, err := s.Store.MarshalDecisions(ctx, runID)
 	if err != nil {
