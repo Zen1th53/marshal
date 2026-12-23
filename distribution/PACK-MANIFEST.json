@@ -25986,8 +25986,8 @@
     },
     {
       "path": "internal/webboard/frame_test.go",
-      "sha256": "bdfdbeaebb229eaaeefd167b5f0b27fed2c9f165a5853be8c602b87d8e4548e2",
-      "bytes": 44329
+      "sha256": "2c16d44db542f53ada2acfffe8109485d7d936298fe66484a26befb2783daf21",
+      "bytes": 44438
     },
     {
       "path": "internal/webboard/frame_turn_test.go",
@@ -26036,8 +26036,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "2e6ed9f2f27cc08cfe5a20f818182ae6be18551448ca0e136952e3135829f53e",
-      "bytes": 400503
+      "sha256": "a5647694d7ad206b8f4b1b486161ff311826ce8b871d95dd38e808d1bc507958",
+      "bytes": 400685
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -26641,8 +26641,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-shell.cjs",
-      "sha256": "401e089c2077a610daba3bab34ec15840aa7fbafd8f0658562511eba0d07bec6",
-      "bytes": 14807
+      "sha256": "71d74b21ef302c994fe2fc47bee208da0fe24ee553d439fe92ba3470246a5b89",
+      "bytes": 14968
     },
     {
       "path": "internal/webboard/testdata/console-status-controller.cjs",
