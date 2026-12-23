@@ -22431,8 +22431,8 @@
     },
     {
       "path": "internal/tui/question_after_shown_again_test.go",
-      "sha256": "42bacd9f38db82c3eaeccdc77b87a1ebcb92fbb01994d0250df0c746d11f974b",
-      "bytes": 3350
+      "sha256": "321069761a854a7514c0c4bf740a08855d0ee85b207babcdbb09c5ec0c781183",
+      "bytes": 3354
     },
     {
       "path": "internal/tui/quit_ask.go",
