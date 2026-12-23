@@ -2231,8 +2231,8 @@
     },
     {
       "path": "internal/app/control_settings_decisions_test.go",
-      "sha256": "b853f22f7bc2276c5242bf9851cc3820863595ab6829a49bb65ee1a00ed3cea2",
-      "bytes": 10055
+      "sha256": "5ff8442eb26321f1f14993748ecfb59b0ba364e59824ef58ab4b100e0fea95b3",
+      "bytes": 10746
     },
     {
       "path": "internal/app/control_settings_integrity_test.go",
@@ -23631,8 +23631,8 @@
     },
     {
       "path": "internal/tui/testdata/board/launch-blocked-100x30.golden",
-      "sha256": "f03008c5d2bf7e428e47862f5d6f9e8f62cf983c9a34c9e81b242cb274529ddd",
-      "bytes": 3074
+      "sha256": "957bae250718bfe483c777953d8e2b02585157ec437caa29591e3a6ebade8457",
+      "bytes": 3076
     },
     {
       "path": "internal/tui/testdata/board/launch-blocked-160x40.golden",
@@ -23641,8 +23641,8 @@
     },
     {
       "path": "internal/tui/testdata/board/launch-opening-100x30.golden",
-      "sha256": "478b407784ee7a0265ffdb99a6071e15e09fb47af1c2b2d13b36306666afbb8e",
-      "bytes": 3077
+      "sha256": "4952c9f0e31db97135369ecb313585d9fca444f18190efaa048b20801547e369",
+      "bytes": 3079
     },
     {
       "path": "internal/tui/testdata/board/launch-opening-160x40.golden",
@@ -23651,13 +23651,13 @@
     },
     {
       "path": "internal/tui/testdata/board/launch-picker-100x30.golden",
-      "sha256": "239a7cc38c9922f67df340bbcc11283fa3608eb5f119a73b1b94eb231bbbca9e",
-      "bytes": 3076
+      "sha256": "d729e759ac947515c0df286dddefb51c4a3449f2efc7e2e97c6bb940186447f6",
+      "bytes": 2976
     },
     {
       "path": "internal/tui/testdata/board/launch-picker-160x40.golden",
-      "sha256": "2e6b4198fd1fdcd11894dcd80c4be3582c6bbd0dd16871f2fbada899bfafe989",
-      "bytes": 6496
+      "sha256": "c04f31b4f180d706d86ea4846696e4395ccebdad5d631d20c4037a9061a80e6d",
+      "bytes": 6336
     },
     {
       "path": "internal/tui/testdata/board/memory-split-120x40.golden",
