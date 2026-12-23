@@ -242,6 +242,9 @@ func flowState(in flowIn) (string, vm.Tone) {
 		return "YOUR TURN", vm.ToneWarn
 	}
 	if in.lastRun {
+		if in.requestWaits() {
+			return "YOUR TURN", vm.ToneWarn
+		}
 		return "READY", vm.ToneMuted
 	}
 	if in.chatBlocksPlanning() {
@@ -279,6 +282,10 @@ func flowState(in flowIn) (string, vm.Tone) {
 	if in.manualTurn != nil {
 		// A Manual run with nothing running waits for the owner's next
 		// command: it is not running, whatever the run's stored state says.
+		return "YOUR TURN", vm.ToneWarn
+	}
+	if in.v.ask != nil && !in.v.ask.answerPending() && !b.Run.UserPaused {
+		// The Marshal's question outranks what comes next and how the run ended.
 		return "YOUR TURN", vm.ToneWarn
 	}
 	if in.ownerGoalSent {
@@ -325,6 +332,19 @@ func flowState(in flowIn) (string, vm.Tone) {
 		return "NOT RUNNING", vm.ToneWarn
 	}
 	return "RUNNING", vm.ToneOK
+}
+
+// requestWaits reports a request that needs the owner's answer, which outranks
+// a finished run. "What next?" alone belongs to that run, and so do questions
+// about records of the past, which hold nothing up.
+func (in flowIn) requestWaits() bool {
+	return slices.ContainsFunc(ownerAsks(in), func(a ownerAsk) bool {
+		switch a.kind {
+		case "", decisionNext, decisionOldWorkers, decisionImportedMemories:
+			return false
+		}
+		return !strings.HasPrefix(a.line, optionalAsk)
+	})
 }
 
 func (in flowIn) chatBlocksPlanning() bool {
@@ -782,6 +802,9 @@ func flowRunWork(in flowIn) string {
 	return "none running"
 }
 
+// optionalAsk begins the line of a request that nothing waits on.
+const optionalAsk = "optional: "
+
 // ownerAsk is one thing that waits for the owner. inbox marks the ones the
 // inbox counts.
 type ownerAsk struct {
@@ -819,7 +842,7 @@ func ownerAsks(in flowIn) []ownerAsk {
 			// Manual (default edition): the owner asked for no memory
 			// decision, and nothing waits on it. It is offered, never
 			// presented as a step the owner owes.
-			line = "optional: " + line
+			line = optionalAsk + line
 		}
 		add(true, line)
 	}

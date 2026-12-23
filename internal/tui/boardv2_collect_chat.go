@@ -65,7 +65,13 @@ func (w *Workspace) collectV2Chat(b *vm.Board) {
 	usable := session.open && session.failed == ""
 	bound, bindingKnown := false, true
 	if usable {
-		bound, bindingKnown = w.boardChatAuthorityBound()
+		if w.attachedWindow() {
+			// The host has the binding. This window draws the chat only while
+			// the host runs it.
+			bound = true
+		} else {
+			bound, bindingKnown = w.boardChatAuthorityBound()
+		}
 	}
 	// The chat's input is Marshal's own; nothing typed there holds a message back.
 	inputClear, inputKnown := usable, usable

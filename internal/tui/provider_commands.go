@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -166,6 +167,71 @@ func (w *Workspace) commandRows(c composerChat, word string) []composerRow {
 	return out
 }
 
+// boardProviderCommands are the provider's commands that begin with word, and
+// what each does, for the line that the Board's own editor holds in the Console.
+func (w *Workspace) boardProviderCommands(word string) map[string]string {
+	if !strings.HasPrefix(word, "/") {
+		return nil
+	}
+	c, ok := w.consoleConversation()
+	if !ok || c.facts == nil {
+		return nil
+	}
+	found := map[string]string{}
+	for _, p := range c.facts.Commands {
+		name := "/" + string(p.Name)
+		if w.marshalOwns(name) {
+			if name = providerTwin(c.provider, string(p.Name)); !strings.Contains(word, ":") {
+				continue // Marshal's own command of that name is in the list
+			}
+		}
+		if strings.HasPrefix(strings.ToLower(name), strings.ToLower(word)) {
+			found[name] = w.composerSafe(chattransport.OneLine(c.name()+": "+string(p.Description), 80))
+		}
+	}
+	return found
+}
+
+// completionDescriptions says what each command of the Board's list does.
+func (w *Workspace) completionDescriptions() map[string]string {
+	text, caret := w.composer.Text(), w.composer.CursorPos()
+	all := w.completer.descriptionsFor(text, caret)
+	maps.Copy(all, w.boardProviderCommands(text))
+	return all
+}
+
+// consoleConversation is the conversation on the Console's screen, when the host
+// keeps it.
+func (w *Workspace) consoleConversation() (composerChat, bool) {
+	if c := w.mountedConsole(); c == nil || c != w.consoleMount || !w.onBoardHome() || !w.nativeChatShown() {
+		return composerChat{}, false
+	}
+	c := w.composerChat()
+	return c, c.id != ""
+}
+
+// runProviderLine gives a line typed in the Board's editor to the provider when
+// it is one of the commands the provider has named. Every other line is
+// Marshal's to answer.
+func (w *Workspace) runProviderLine(ctx context.Context, line string) bool {
+	line = strings.TrimSpace(line)
+	if !strings.HasPrefix(line, "/") || strings.ContainsAny(line, "\r\n") {
+		return false
+	}
+	c, ok := w.consoleConversation()
+	if !ok {
+		return false
+	}
+	op, listed, ok := w.providerCommand(c, line)
+	if !ok || !listed {
+		return false
+	}
+	w.enterConversationBox()
+	w.composerSaid(line)
+	w.sendProviderCommand(ctx, c, line, op, true)
+	return true
+}
+
 // composerCommands are the names that can be typed in this conversation.
 func (w *Workspace) composerCommands(c composerChat) []string {
 	w.mu.RLock()
@@ -262,7 +328,9 @@ func (w *Workspace) sendProviderCommand(ctx context.Context, c composerChat, lin
 	w.chat.mu.Lock()
 	tr := w.chat.tr
 	v := &w.chat.view
-	v.Clear()
+	if strings.TrimSpace(v.Text()) == line {
+		v.Clear() // another draft in it stays
+	}
 	v.ScrollEnd()
 	if listed {
 		v.Append(chat.Entry{Role: chat.You, At: time.Now(), Text: line})

@@ -1042,7 +1042,7 @@ func repositoryProblem(root string, err error) string {
 		return refused.InsideReason()
 	}
 	if errors.Is(err, project.ErrStatePreparation) {
-		return "Marshal's files in this project could not be prepared. Run marshal init here to see why."
+		return "Marshal's files in this project cannot be used: " + strings.TrimPrefix(err.Error(), project.ErrStatePreparation.Error()+": ") + "."
 	}
 	if strings.HasPrefix(err.Error(), "discover repository root") {
 		return "This folder is not in a Git repository yet. Run marshal here and it will start one for this project."

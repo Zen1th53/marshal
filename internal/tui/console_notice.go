@@ -21,12 +21,18 @@ func (c *consoleStatus) answerRows(v boardVisual, home console.View) []string {
 	if v.quit != "" {
 		return c.quitRows(v, home)
 	}
-	if v.status == "" || v.statusInput || v.status == consoleViewNote {
-		return nil
+	var rows []string
+	if v.failure != "" {
+		rows = v.wrapRows(cleanBoard(v.failure), "failed", home.Cols, home.Rows)
 	}
-	rows := v.wrapRows(cleanBoard(StripANSI(v.status)), v.statusTone, home.Cols, home.Rows)
+	if v.status != "" && !v.statusInput && !v.failureSaid() && v.status != consoleViewNote {
+		rows = append(rows, v.wrapRows(cleanBoard(StripANSI(v.status)), v.statusTone, home.Cols, home.Rows)...)
+	}
 	return rows[:min(len(rows), max(0, home.Rows-4))]
 }
+
+// failureSaid reports a status that repeats the failure drawn beside it.
+func (v boardVisual) failureSaid() bool { return v.failure != "" && v.statusTone == "failed" }
 
 // quitRows is the open leave question, asked above the prompt.
 func (c *consoleStatus) quitRows(v boardVisual, home console.View) []string {
