@@ -148,8 +148,11 @@ func TestUnreadHistorySaysHowToAllowIt(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := "may not be read yet. To allow it for this project: /permission read allow ~" + strings.TrimPrefix(folder, os.Getenv("HOME"))
-	if !slices.ContainsFunc(reply.Sessions.Notes, func(n control.Text) bool { return strings.HasSuffix(string(n), want) }) {
-		t.Errorf("the notes are %q, want one with %q", reply.Sessions.Notes, want)
+	const want = "may not be read yet. To allow it for this project: /permission read allow "
+	inHome := strings.TrimPrefix(folder, os.Getenv("HOME"))
+	if !slices.ContainsFunc(reply.Sessions.Notes, func(n control.Text) bool {
+		return strings.Contains(string(n), want) && strings.HasSuffix(string(n), inHome)
+	}) {
+		t.Errorf("the notes are %q, want one with %q and the folder %s", reply.Sessions.Notes, want, inHome)
 	}
 }

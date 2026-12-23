@@ -242,7 +242,7 @@ func (n *attentionMissing) Notify(context.Context, string, string) error {
 // offered. Another failure is told there too.
 func TestNoNoticeToolIsOfferedWhereNoneWouldHelp(t *testing.T) {
 	for name, env := range map[string]map[string]string{
-		"ssh": {"DISPLAY": ":0", "SSH_CONNECTION": "192.0.2.1 1 192.0.2.2 22"}, "no display": {}, "desktop": {"DISPLAY": ":0"},
+		"ssh": {"DISPLAY": ":0", "SSH_CONNECTION": "synthetic"}, "no display": {}, "desktop": {"DISPLAY": ":0"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			displaySeams(t, "linux", env)
