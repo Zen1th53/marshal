@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"slices"
 	"strings"
 	"testing"
@@ -12,6 +13,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp/acptest"
 	"github.com/Zen1th53/marshal/internal/chattransport/sessiontest"
+	"github.com/Zen1th53/marshal/internal/hostlog"
 	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
@@ -75,6 +77,16 @@ func newClaudeBench(t *testing.T, scenario string, chosen func() (on, set bool))
 }
 
 func switchedOn() (on, set bool) { return true, true }
+
+// next lets the processes after the first one follow another scenario.
+func (b *claudeBench) next(scenario string) {
+	b.t.Helper()
+	s, err := acptest.Named(scenario)
+	if err != nil {
+		b.t.Fatal(err)
+	}
+	b.agent.Scenarios = append(b.agent.Scenarios, s)
+}
 
 func (b *claudeBench) chat(l HostLaunch) *hostChat {
 	b.t.Helper()
@@ -207,11 +219,7 @@ func TestClaudeModelOverACP(t *testing.T) {
 // What the owner chooses in the conversation holds in the next process too.
 func TestClaudeChoiceOfTheOwnerHoldsOverACP(t *testing.T) {
 	b := newClaudeBench(t, "crash-before-text", switchedOn)
-	plain, err := acptest.Named("settings")
-	if err != nil {
-		t.Fatal(err)
-	}
-	b.agent.Scenarios = append(b.agent.Scenarios, plain)
+	b.next("settings")
 	chat := b.chat(HostLaunch{})
 	if err := chattransport.Configure(t.Context(), chat.Driver(), chattransport.Choice{Option: chattransport.OptionModel, Value: "fable"}); err != nil {
 		t.Fatal(err)
@@ -372,5 +380,81 @@ func TestMarshalsOwnChatStaysOffACP(t *testing.T) {
 		if key.provider == "claude" && key.role != HostRoleSession && cell.bridge {
 			t.Errorf("%+v has a bridge", key)
 		}
+	}
+}
+
+// A message whose turn was cut may have arrived, so it does not go out again by
+// itself, and nothing passes it.
+func TestClaudeCrashOverACPIsUncertain(t *testing.T) {
+	for _, name := range []string{"crash-before-text", "crash-in-text", "crash-before-end", "crash-while-asking"} {
+		t.Run(name, func(t *testing.T) {
+			b := newClaudeBench(t, name, switchedOn)
+			b.next("plain")
+			chat := b.chat(HostLaunch{})
+			chat.say("one")
+			chat.until("the message is uncertain", func() bool { return chat.receipt("one") == hostlog.MessageUncertain })
+			chat.until("no card is open", func() bool { return len(chat.Asks()) == 0 })
+			chat.say("two")
+			time.Sleep(100 * time.Millisecond)
+			if turns := b.wrote("turn"); len(turns) != 1 {
+				t.Errorf("turns: %q", turns)
+			}
+			if err := chat.Arrived(t.Context(), "one"); err != nil {
+				t.Fatal(err)
+			}
+			b.turns(2)
+			chat.idle()
+			if n := len(b.agent.Params("session/resume")); n != 1 || len(b.wrote("turn")) != 2 {
+				t.Errorf("continued %d times, turns %q", n, b.wrote("turn"))
+			}
+		})
+	}
+}
+
+// Messages wait for the end of a limit that has one.
+func TestClaudeLimitOverACPHoldsTheQueue(t *testing.T) {
+	b := newClaudeBench(t, "limit-reached", switchedOn)
+	clock := &limitClock{now: time.Now(), tick: make(chan struct{})}
+	clock.use(b.host)
+	chat := b.chat(HostLaunch{})
+	chat.say("one")
+	limit := func() *HostLimit { return b.host.Sessions().limit("own") }
+	chat.until("the limit", func() bool { return limit() != nil })
+	until := limit().Until
+	if left := time.Until(until); left < 20*time.Second || left > 46*time.Second {
+		t.Errorf("it waits %s", left)
+	}
+	chat.say("two")
+	time.Sleep(100 * time.Millisecond)
+	if n := len(b.wrote("turn")); n != 1 {
+		t.Fatalf("%d messages went out during the wait", n)
+	}
+	clock.wakeAt(until.Add(hostLimitSpare))
+	b.turns(2)
+	chat.idle()
+}
+
+func TestClaudeLimitWithoutATimeOverACP(t *testing.T) {
+	b := newClaudeBench(t, "limit-without-time", switchedOn)
+	chat := b.chat(HostLaunch{})
+	chat.say("one")
+	b.turns(1)
+	chat.idle()
+	if limit := b.host.Sessions().limit("own"); limit != nil && !limit.Until.IsZero() {
+		t.Errorf("an invented time: %+v", limit)
+	}
+}
+
+// Without a sign-in the owner has to sign in. Marshal's own connection is no way
+// round it.
+func TestClaudeSignedOutOverACP(t *testing.T) {
+	b := newClaudeBench(t, "signed-out", switchedOn)
+	b.next("plain")
+	l := HostLaunch{ID: "own", Role: HostRoleSession, Provider: "claude", Binary: "/bin/claude"}
+	if _, err := b.host.Sessions().Launch(t.Context(), l); !errors.Is(err, acp.ErrSignIn) || len(b.direct.Launches()) != 0 {
+		t.Errorf("%v; Marshal's own connection started %d times", err, len(b.direct.Launches()))
+	}
+	if got := b.chat(HostLaunch{}).State().Conversation.Connection; got != "ACP 0.119.2" {
+		t.Errorf("after the sign-in: %q", got)
 	}
 }

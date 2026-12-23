@@ -497,3 +497,19 @@ func TestClaudeCrash(t *testing.T) {
 		}
 	}
 }
+
+// The adapter names the tool and the helper's call in its own field.
+func TestClaudeReadsTheAdaptersMarks(t *testing.T) {
+	mark := json.RawMessage(`{"claudeCode":{"toolName":"mcp__marshal__plan","parentToolUseId":"call-1"}}`)
+	if tool, parent := claudeTool(mark), claudeParent(mark); tool != "mcp__marshal__plan" || parent != "call-1" {
+		t.Errorf("tool %q, helper %q", tool, parent)
+	}
+	c, err := newClaude(ClaudeOptions{Model: "opus"}, chattransport.DriverOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if name := c.options.ToolName; name == nil || name(mark) != "mcp__marshal__plan" {
+		t.Error("the driver does not read the tool's name")
+	}
+}
