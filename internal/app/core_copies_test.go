@@ -368,3 +368,25 @@ func makeEarlierState(t *testing.T, path, settings string) {
 		t.Fatal(err)
 	}
 }
+
+// RUNTIME-VERSION.yaml has changed between releases. A copy an earlier one
+// wrote is not an edit; the same copy with a note added is.
+func TestCopyOfAnEarlierReleaseIsNotCalledChanged(t *testing.T) {
+	root := t.TempDir()
+	old, err := os.ReadFile(filepath.Join("testdata", "runtime-version-0.4.0.yaml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(root, constitution.CoreRuntimeVersion)
+	for _, c := range []struct {
+		data []byte
+		want []string
+	}{{old, nil}, {append(bytes.Clone(old), "# a note\n"...), []string{constitution.CoreRuntimeVersion}}} {
+		if err := os.WriteFile(path, c.data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if got := ChangedCoreCopies(root); !slices.Equal(got, c.want) {
+			t.Errorf("changed copies = %v, want %v", got, c.want)
+		}
+	}
+}

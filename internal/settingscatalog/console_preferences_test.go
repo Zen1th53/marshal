@@ -361,3 +361,39 @@ func TestConsoleDisplayChangesOlderRecords(t *testing.T) {
 		t.Fatalf("receipt: %+v", got)
 	}
 }
+
+// A layout this version cannot read stays as it is until the owner resets it,
+// and the reset keeps a copy.
+func TestConsoleResetKeepsACopyOfADamagedLayout(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "preferences.json")
+	const damaged = `{"version":9,"layout":"from a later version"}`
+	data, err := json.Marshal(Preferences{Revision: 4, Values: map[string]string{ConsolePreferenceKey: damaged, "display-theme": "light"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ApplyConsolePreference(path, DefaultConsolePreference(), "owner", 4); err == nil {
+		t.Fatal("an ordinary edit replaced a layout that cannot be read")
+	}
+	if _, err := ApplyPreference(path, ConsolePreferenceKey, ConsolePreferenceReset, "Marshal", 4); err == nil {
+		t.Fatal("somebody else than the owner reset the layout")
+	}
+	next, err := ApplyPreference(path, ConsolePreferenceKey, ConsolePreferenceReset, "owner", 4)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got, err := ConsolePreferenceFor(next); err != nil || !reflect.DeepEqual(got, DefaultConsolePreference()) {
+		t.Fatalf("after the reset: %+v, %v", got, err)
+	}
+	if next.Values["display-theme"] != "light" {
+		t.Fatal("the reset changed another preference")
+	}
+	if kept, err := os.ReadFile(DamagedConsolePath(path, 4)); err != nil || string(kept) != damaged {
+		t.Fatalf("kept copy = %q, %v", kept, err)
+	}
+	if _, err := ApplyConsolePreference(path, DefaultConsolePreference(), "owner", next.Revision); err != nil {
+		t.Fatalf("an edit after the reset: %v", err)
+	}
+}
