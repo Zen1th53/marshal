@@ -151,7 +151,7 @@ Marshal draws the Marshal chat itself, on the left of the Board, for every
 provider ([Marshal chat](board-and-keys.md#marshal-chat)). What it may do
 depends on the work mode.
 
-When Claude Code is the Marshal, it has only Marshal's own tools and the tool servers in the project's `.mcp.json`, not the services connected to your claude.ai account, your personal tool servers or those of plugins; `/marshal settings claude-chat-services on` loads them too, and they can use very many tokens. Claude workers, reviewers and checkers get only Marshal's own tools, and your own `/claude` conversations keep everything you have set up.
+When Claude Code is the Marshal, it has only Marshal's own tools and the tool servers in the project's `.mcp.json`, not the services connected to your claude.ai account, your personal tool servers or those of plugins; `/marshal settings claude-chat-services on` loads them too, and they can use very many tokens. Claude workers, reviewers and checkers get only Marshal's own tools, and your own `/claude` conversations load no tool servers over the [ACP adapter](#acp-adapters); with `claude-adapter` off they keep everything you have set up.
 
 **In Manual (default edition)** Marshal adds no read-only settings: Claude Code
 keeps its shell, and Codex uses the sandbox settings of your own
@@ -271,7 +271,7 @@ Both need Node.js 22 or newer with npm
 ([how to get it](installation.md#nodejs-for-the-acp-adapters)). The conversation
 uses the Claude Code or Codex that you installed, with its own sign-in.
 
-**What always runs on Marshal's own connection:** the Marshal chat, workers,
+**What runs on Marshal's own connection in this version:** the Marshal chat, workers,
 planning, reviews and the final check, and every other provider. A conversation
 that began on Marshal's own connection stays on it.
 
@@ -302,8 +302,8 @@ the Web:
 - `claude-adapter-version` and `codex-adapter-version` show the version in use, with
   **Update now** and **Remove**. A version that an open conversation uses is deleted later.
 
-The status line names the connection of the Marshal chat, and the line at the message box that
-of the conversation you are in: `ACP` with the adapter's version, or `direct`.
+The line at the message box of your own conversation names its connection: `ACP` with the
+adapter's version, or `direct`.
 
 > [!NOTE]
 > With its adapter, Claude Code applies the settings files and hooks of the
@@ -312,11 +312,12 @@ of the conversation you are in: `ACP` with the adapter's version, or `direct`.
 
 **What a conversation over an adapter does not have:**
 
-- Both: going back to before an earlier message. Copying the whole conversation works.
+- Both: going back to before an earlier message, and the provider's skills listed apart from
+  its commands. Copying the whole conversation works.
 - Claude Code: the tool servers of the project and of your own Claude Code configuration, and
   the speed of an answer. The conversation always starts in the mode that asks first, and
   with Opus when you have not chosen a model.
-- Codex: the changes of an answer while it still runs, and the note that another model answered.
+- Codex: the changes of an answer while it still runs, the note that another model answered, and Codex's own plan mode as a choice.
   With `/codex approval never`, or with Codex settings that the adapter cannot take, the
   conversation stays on Marshal's own connection. In the governed edition it uses the adapter
   only when your own Codex configuration has `approval_policy = "on-request"` and a `sandbox_mode`.

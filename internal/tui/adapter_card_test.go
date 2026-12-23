@@ -95,7 +95,7 @@ func TestAdapterCardInTheConsole(t *testing.T) {
 		"not now":  {askDownload, nil, "2", "close codex"},
 		"again":    {tryAgain, []string{"(no network)", "1 Try again", "2 close"}, "1", "fetch codex"},
 		"no Node":  {needNode, []string{"Node.js 22 or newer", "1 How to get Node.js"}, "2", "close codex"},
-		"progress": {settingUp, []string{"Setting up Codex", "codex-acp 2.17.0", "added 41 packages", "under way"}, "1", ""},
+		"progress": {settingUp, []string{"Setting up Codex", "@agentclientprotocol/codex-acp 2.17.0", "added 41 packages", "under way"}, "1", ""},
 	} {
 		t.Run(name, func(t *testing.T) {
 			desk := useDesk(t, c.card)
@@ -190,7 +190,7 @@ func TestAdapterCardOnTheWeb(t *testing.T) {
 	if res := webDecideNow(t, w, f, adapterFetch, "codex", nil); res.Status != "done" || strings.Join(desk.asked, ",") != "fetch codex" {
 		t.Fatalf("%+v, asked %v", res, desk.asked)
 	}
-	if f = webCard(t, w); f.Decision == nil || len(f.Decision.Choices) != 0 || !strings.Contains(f.Decision.Summary, "codex-acp 2.17.0") {
+	if f = webCard(t, w); f.Decision == nil || len(f.Decision.Choices) != 0 || !strings.Contains(f.Decision.Summary, "@agentclientprotocol/codex-acp 2.17.0") {
 		t.Errorf("the page does not show the progress: %+v", f.Decision)
 	}
 }

@@ -4525,7 +4525,7 @@ features:
 
   - id: acp-adapters
     status: partial
-    name: ACP adapters of Claude Code and Codex, set up by Marshal with a card, their settings and the connection's name in the status line
+    name: ACP adapters of Claude Code and Codex, set up by Marshal with a card, their settings and the name of a conversation's connection
     editions: [default, governed]
     sources:
       - internal/app/host_acp_adapters.go

@@ -418,7 +418,8 @@ func (w *Workspace) applyFileSetting(key, value, actor string) (string, error) {
 	return fmt.Sprintf("%s set to %s for this project.", key, value), nil
 }
 
-// addSessionSettings reads only workspace memory. Saved choices remain visible
+// addSessionSettings reads only workspace memory, and the installed ACP adapters
+// from the disk at most every few seconds. Saved choices remain visible
 // alongside the approved snapshot and current launch state.
 func (w *Workspace) addSessionSettings(view *settingscatalog.Snapshot) {
 	w.addAdapterRows(view)

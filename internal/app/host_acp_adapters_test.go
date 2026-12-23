@@ -34,23 +34,20 @@ type deskBench struct {
 	seen []AdapterCard // each state that a card had
 }
 
-var standInProgram = sync.OnceValues(func() (string, error) {
-	dir, err := os.MkdirTemp("", "standin-")
-	if err != nil {
-		return "", err
-	}
-	program := filepath.Join(dir, "acp-standin")
+// standInProgram builds the stand-ins; Go's cache makes the later builds short.
+func standInProgram(t *testing.T) string {
+	t.Helper()
+	program := filepath.Join(t.TempDir(), "acp-standin")
 	build := exec.Command("go", "build", "-o", program, "github.com/Zen1th53/marshal/tools/acp-standin")
-	build.Stderr = os.Stderr
-	return program, build.Run()
-})
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, out)
+	}
+	return program
+}
 
 func newDeskBench(t *testing.T) *deskBench {
 	t.Helper()
-	program, err := standInProgram()
-	if err != nil {
-		t.Fatal(err)
-	}
+	program := standInProgram(t) // before the home changes, which has the cache
 	hostTestHome(t)
 	b := &deskBench{t: t, kit: filepath.Join(t.TempDir(), "kit")}
 	if out, err := exec.Command(program, "new", b.kit).CombinedOutput(); err != nil {
