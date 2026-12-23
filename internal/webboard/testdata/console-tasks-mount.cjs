@@ -68,7 +68,9 @@ function board(hash) {
     for (let n = line; n; n = n.parentNode) assert.ok(!n.hidden, id);
     return line.textContent;
   }
-  return Object.assign(p, {slot, action, all, button, visible});
+  // The pointer leaves an answered task: only then may the list move.
+  const leave = () => all("ct-row").forEach(row => row.onpointerleave());
+  return Object.assign(p, {slot, action, all, button, visible, leave});
 }
 
 async function open(p, name = "Tasks") {
@@ -206,7 +208,9 @@ test("a review that waits offers an engine and the merge, and both go with the w
   assert.deepEqual([p.posts.length, p.posts[0].target.id, p.posts[0].payload.value], [2, "review-provider", "codex"]);
   delete p.frame.tasks[0].reviewWait;
   p.show();
-  assert.equal(p.button("Let Codex review"), undefined);
+  assert.ok(p.button("Let Codex review")?.disabled, "an answered task keeps its place, with its buttons off");
+  p.leave();
+  assert.ok(!p.button("Let Codex review"));
   change.click();
   await settle();
   assert.equal(p.posts.length, 2, "a button that is gone does nothing");
@@ -227,6 +231,7 @@ test("a Manual task offers its own steps, without the merge a review wait alread
   assert.deepEqual([p.posts[0].op, p.posts[0].runId, p.posts[0].attemptId, p.posts.length], ["manual/review", "RUN-1", "first", 2]);
   p.frame.tasks[0].reviewWait = {runId: "RUN-1", description: "No reviewer has room.", merge: true, providers: []};
   p.show();
+  p.leave();
   await settle();
   assert.ok(!names().some(n => /not reviewed/.test(n)));
 });

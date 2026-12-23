@@ -55,6 +55,7 @@ async function mount(view = "tasks", hooks) {
 const task = {id: "T1", title: "Parse input", state: "waiting", writer: "worker"};
 const frame = (...tasks) => ({top: {run: "Parser fixes", project: "example"}, tasks});
 const details = (...tasks) => ({run: "r1", scope: "r1", tasks});
+const settled = () => new Promise(resolve => setImmediate(resolve));
 const review = {task: "T1", title: task.title, verdict: "return", reviewer: "peer",
   base: "a", result: "b", reasons: ["Handle <empty> input."], checks: ["Marshal: check failed: exit 7"]};
 
@@ -196,6 +197,8 @@ test("a skipped check leaves the offered merge intact and an attempt change drop
   assert.doesNotMatch(root.textContent, /passed|blocking/i);
   merge.onclick();
   assert.deepEqual(pressed, [[cap, {}]]);
+  await settled();
+  root.one("ct-row").onpointerleave();
   const next = {...f, settingsActions: {capabilities: [{...cap, attemptId: "b"}]}};
   const pending = update(next, "r1", Promise.reject(new Error("offline")));
   assert.equal(root.one("ct-checks"), undefined);
@@ -237,9 +240,64 @@ test("actions carry their exact binding, a draft survives frames and stale actio
   root.button("Send back").onclick();
   assert.deepEqual(pressed, [[{...cap, revision: 6}, {reason: "Keep this"}]]);
   update(frame(task), "r1");
+  assert.ok(root.one("ct-field"), "the answered row stands still");
+  await settled();
+  root.one("ct-row").onpointerleave();
   assert.equal(root.one("ct-field"), undefined);
   assert.equal(doc.activeElement, root.one("ct-toggle"));
   assert.doesNotMatch(root.textContent, /Reviewed diff/);
+});
+
+test("an answered task keeps its place until the pointer leaves, so a second press never meets the next task", async () => {
+  const pressed = [];
+  let answer;
+  const {root, doc, update} = await mount("tasks", {press: (cap, payload, button) => {
+    pressed.push(cap.target.id);
+    return new Promise(resolve => { answer = () => { button.disabled = false; resolve(); }; });
+  }});
+  const waits = id => ({...task, id, title: id, waiting: {code: "owner", label: "waits for you: its check failed"}});
+  const show = (...tasks) => update({...frame(...tasks), settingsActions: {capabilities: tasks.filter(t => t.waiting)
+    .map(t => ({op: "task/skip", target: {kind: "task", id: t.id}, runId: "r1", attemptId: "a"}))}}, "r1");
+  const names = () => root.one("ct-lane").all("ct-name").map(n => n.textContent);
+  const gone = {...task, title: "T1", state: "building"};
+  const drop = i => root.one("ct-lane").all("ct-row")[i].button("Skip it and revise the plan");
+  show(waits("T1"), waits("T2"), waits("T3"));
+  const first = drop(0);
+  first.onclick({detail: 1});
+  show(gone, waits("T2"), waits("T3")); // The frame is here before the answer.
+  assert.deepEqual(names(), ["T1", "T2", "T3"]);
+  first.onclick({detail: 2});
+  drop(1).onclick({detail: 1});
+  assert.deepEqual(pressed, ["T1"], "one action at a time");
+  answer();
+  await settled();
+  assert.deepEqual(names(), ["T1", "T2", "T3"]);
+  assert.equal(drop(0), first);
+  assert.equal(first.disabled, true, "the page's own reset does not open it again");
+  first.onclick({detail: 1});
+  assert.deepEqual(pressed, ["T1"]);
+  root.one("ct-row").onpointerleave();
+  assert.deepEqual(names(), ["T2", "T3"]);
+  // Without a pointer that leaves (a finger), the next task answers at once.
+  drop(0).onclick({detail: 1});
+  answer();
+  await settled();
+  show(gone, {...gone, id: "T2", title: "T2"}, waits("T3"));
+  drop(1).onclick({detail: 1});
+  assert.deepEqual(pressed, ["T1", "T2", "T3"]);
+  assert.deepEqual(names(), ["T3"]);
+  // A refused action gives the buttons back.
+  answer();
+  await settled();
+  root.one("ct-lane").one("ct-row").onpointerleave();
+  assert.ok(!drop(0).disabled);
+  // Another project does not wait.
+  drop(0).onclick({detail: 1});
+  update({...frame(waits("T9")), top: {run: "Other", project: "other"}}, "r2");
+  assert.deepEqual(names(), ["T9"]);
+  answer();
+  await settled();
+  assert.equal(doc.activeElement, null);
 });
 
 test("another engine is one press more, and only an engine that can work is offered", async () => {
