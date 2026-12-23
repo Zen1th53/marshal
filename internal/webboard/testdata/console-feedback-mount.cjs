@@ -113,6 +113,27 @@ test("pending and completed actions survive redraw and the same refusal dismisse
   assert.equal(p.posts[2].commandFailureSequence, 7);
 });
 
+test("a chat that could not open is no news once another one is open", async () => {
+  const p = board();
+  p.enter();
+  await p.ready();
+  const failure = p.get("command-failure");
+  Object.assign(p.frame, {commandFailureSequence: 7, commandFailure: "Marshal chat could not open: no answer"});
+  p.show();
+  assert.equal(failure.hidden, false);
+  p.show();
+  assert.equal(failure.hidden, false, "it stays while no conversation is open");
+  p.frame.conversation = {id: "chat-2", queue: []};
+  p.show();
+  assert.equal(failure.hidden, true);
+  p.show();
+  assert.equal(failure.hidden, true, "the same failure does not come back");
+  // Another kind of failure stays until it is dismissed.
+  Object.assign(p.frame, {commandFailureSequence: 8, commandFailure: "Owner only", conversation: {id: "chat-3", queue: []}});
+  p.show();
+  assert.equal(failure.hidden, false);
+});
+
 test("inline preview retains keyboard focus after redraw and Cancel returns to its trigger", async () => {
   const p = board();
   p.enter();

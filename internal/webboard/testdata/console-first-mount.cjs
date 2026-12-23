@@ -203,6 +203,20 @@ test("only the refreshed frame clears the card and restores the empty screen", a
   assert.equal(p.document.activeElement, p.get("console-lead"));
 });
 
+test("choosing an engine answers the card when only an optional one is missing", async () => {
+  const p = page();
+  p.frame.firstUse.engines = [{label: "Claude", state: "unknown"}, {label: "OpenCode (worker only)", state: "missing"}];
+  p.show();
+  await settle();
+  assert.equal(p.slot.hidden, false);
+  assert.match(p.slot.textContent, /Continue without/, "also before an engine was checked");
+  p.frame.marshal = {provider: "claude"};
+  p.show();
+  assert.equal(p.slot.hidden, true);
+  p.show();
+  assert.equal(p.slot.hidden, true);
+});
+
 test("stale refresh never replays, refusal and transport failure never claim success", async () => {
   const p = page();
   p.show();
