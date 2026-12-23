@@ -305,6 +305,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     mergeChoiceRows: rows,
     settingMeta: host.settingMeta,
     docsURL: host.docsURL,
+    choose: host.choose,
     editStatus: host.editStatus,
     evidence: host.evidence,
     claudeLimitsKey: host.claudeLimitsKey,

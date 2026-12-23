@@ -182,6 +182,9 @@ func showSettings(t *testing.T) []*showView {
 		{ID: "c2", Revision: 2, Key: "global-cap", Old: "4", New: "0", Actor: "marshal", At: v.began.Add(-3 * time.Hour)},
 		{ID: "c3", Revision: 3, Key: "review-provider", Old: "codex", New: "any", Actor: "owner", At: v.began.Add(-40 * time.Minute)},
 	}
+	crash, counts := showCap("team/crash-reports.choose", "team", "crash-reports"), showCap("team/telemetry.choose", "team", "telemetry")
+	crash.Values, counts.Values = settingscatalog.CrashReportsValues, []string{"keep", "off"}
+	v.caps = append(v.caps, crash, counts)
 	out = append(out, withEngines(t, v.view("settings", "settings", "Settings")))
 
 	v, rows = stage()

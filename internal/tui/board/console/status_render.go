@@ -146,13 +146,24 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	}
 	refit(vm.StatusFull)
 	// Leave the owner a way to open Functions and conversations even when
-	// optional metrics would otherwise fill the line.
+	// optional metrics would otherwise fill the line. The buttons never cost
+	// the model its name: Conversations shortens to Chats, then goes, and
+	// Functions goes after it.
 	reserve := 0
-	if v.Cells != nil {
+	if v.Cells != nil && room >= 40 {
+		model := extra - 1
+		for _, id := range []string{"host", "mode", "engine"} {
+			model += widths[id]
+		}
+		steps := []string{" Functions  Chats  tab keys ", " Functions  tab keys "}
 		if room >= 64 {
-			reserve = len(" Functions  Conversations  tab keys ")
-		} else if room >= 40 {
-			reserve = len(" Functions  Chats  tab keys ")
+			steps = append([]string{" Functions  Conversations  tab keys "}, steps...)
+		}
+		for _, step := range steps {
+			if model+len(step) <= room {
+				reserve = len(step)
+				break
+			}
 		}
 	}
 	fits := func() bool { return max(0, width)+extra+reserve <= room }
@@ -187,7 +198,8 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 			if !fits() {
 				refit(vm.StatusMedium)
 			}
-			if !fits() && widths["engine"] > 0 && b.Marshal.Provider != "" {
+			// While room is held for buttons, the lower segments make it.
+			if !fits() && reserve == 0 && widths["engine"] > 0 && b.Marshal.Provider != "" {
 				set("engine", v.label(b.Marshal.Provider))
 			}
 			if !fits() {
@@ -251,16 +263,21 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if hint != "" {
 			v.Cells("keys", room-len(hint), room)
 		}
-		for _, label := range []string{"Conversations", "Functions"} {
-			button := " " + label + " "
-			if label == "Conversations" && len(" Functions ")+len(button)+len(hint) > left {
-				button = " Chats "
-			}
-			if len(button)+len(hint) <= left {
+		// Conversations are also reached from Functions, so their button never
+		// stands without it.
+		if spare := left - len(" Functions ") - len(hint); spare >= 0 {
+			add := func(label, button string) {
 				end := room - len(hint)
 				v.Cells(label, end-len(button), end)
 				hint = button + hint
 			}
+			for _, button := range []string{" Conversations ", " Chats "} {
+				if len(button) <= spare {
+					add("Conversations", button)
+					break
+				}
+			}
+			add("Functions", " Functions ")
 		}
 	}
 	line.WriteString(v.paintStatus(statusSpaces(left-len(hint))+hint, statusMuted, true))

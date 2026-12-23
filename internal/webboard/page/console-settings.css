@@ -28,7 +28,7 @@
 #console-shell .console-settings .cs-thumb { position: absolute; border-radius: var(--radius-sm); background: var(--chosen); transform-origin: 0 0; }
 #console-shell .console-settings .cs-options button { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-width: 32px; min-height: 32px; padding: 0 9px; font: 12.5px/1.4 var(--mono); color: var(--muted); }
 #console-shell .console-settings .cs-options button[role="radio"] { background: none; }
-#console-shell .console-settings .cs-options button[aria-checked="true"] { color: var(--text); }
+#console-shell .console-settings .cs-options button:is([aria-checked="true"], [aria-pressed="true"]) { color: var(--text); }
 #console-shell .console-settings .cs-options button:active { transform: scale(.97); }
 #console-shell .console-settings .cs-options button:disabled { opacity: .45; cursor: not-allowed; }
 #console-shell .console-settings .cs-options small { font: 11px/1.4 var(--mono); color: var(--accent); }

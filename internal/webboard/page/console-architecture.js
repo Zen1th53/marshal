@@ -423,7 +423,7 @@ export function architecture(root, actions = {}) {
     const top = layouts().includes("architecture") ? "architecture" : layouts()[0];
     const chain = [];
     for (let id = view.replace(/^sub:/, ""), n = 0; view.startsWith("sub:") && id && n < 12; id = snapshot.parts?.[id]?.parent, n++) chain.unshift(id);
-    if (chain.length && !full && !logic) {
+    if (chain.length && !full) {
       crumbs.append(button("All parts", () => go(top), { "aria-label": "All parts" }));
       for (const id of chain) {
         const here = "sub:" + id === view, item = button(id, () => go(areaView(id)), { "aria-label": "Inside " + id });
@@ -542,6 +542,7 @@ export function architecture(root, actions = {}) {
   }
   function showLogic(name) {
     logic = name;
+    focusOn = ""; // a filter speaks of parts; its button is not here to undo it
     selected = null;
     picked = "";
     returning = false;
