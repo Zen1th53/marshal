@@ -204,6 +204,8 @@ func showCards(t *testing.T) []*showScene {
 		Will: "look at the tasks again and start what is ready.", Actions: fromKeys("y", "continue", "d", "raw error", "x", "Stop")})
 	pause("final", "The final check failed", vm.Paused{Kind: "final_check", Title: "Paused · final check needs attention", Cause: "go test ./... failed: tasks/due_test.go:31, a task due today is shown as late.",
 		Will: "In chat, say “fix the final check” to add a Final check fix task. Press y to check the same result again.", Actions: fromKeys("y", "rerun the final check", "x", "Stop")})
+	pause("final-na", "The final check could not judge everything", vm.Paused{Kind: "final_check", Title: "Paused · final check needs attention", Cause: "Two criteria were judged not applicable: printing, old browsers.",
+		Will: "check the same result again.", Actions: fromKeys("y", "rerun the final check", "n", "accept the N/A assessments (delivery stays paused)", "x", "Stop")})
 
 	// ---- limits
 	ask("limit-low", "The Marshal's own limit is low", vm.Decision{Kind: "limit-low", Title: "Claude is at 92% of 5 hours",
