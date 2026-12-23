@@ -408,6 +408,10 @@ func (w *Workspace) architectureDecision(g ownerGate, now time.Time) v2Decision 
 		branch := w.boardSettings.deliveryBranch
 		w.mu.RUnlock()
 		line := fmt.Sprintf(architectureAcceptAuto, firstSet(cleanBoard(branch), "your branch"))
+		if p := w.marshalPanel(); p != nil && p.run.State != marshal.Closed && len(p.run.Tasks) > 0 &&
+			!slices.ContainsFunc(p.run.Tasks, func(t marshal.Task) bool { return t.State != marshal.Merged && !marshal.TaskDropped(p.run, t) }) {
+			line = fmt.Sprintf("The work is built. After your Accept, delivery to %s still waits for your Deliver.", firstSet(cleanBoard(branch), "your branch"))
+		}
 		if w.manualModeSeen.Load() {
 			line = architectureAcceptManual
 		}
