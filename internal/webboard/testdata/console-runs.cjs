@@ -150,6 +150,22 @@ function workerRates() {
 }
 workerRates();
 
+// The details of a task say how long each of its attempts took.
+function attemptTimes() {
+  const view = ctx.createConsoleRuns();
+  document.body.append(view.element);
+  const began = Date.parse("2026-01-01T00:00:00Z");
+  for (const [ms, took] of [[40, "<0.1 s"], [59000, "59.0 s"], [60000, "1m 0s"], [70000, "1m 10s"], [5400000, "90m 0s"]]) {
+    const attempt = {...task.manualAttempts[0], finished: new Date(began + ms).toISOString()};
+    view.update({...frame, tasks: [{...task, manualAttempts: [attempt]}]});
+    view.open(null, "T1");
+    assert.ok(view.element.visible.includes("took " + took), took);
+    assert.ok(view.element.visible.includes("Attempts"));
+  }
+  view.dispose();
+}
+attemptTimes();
+
 async function interactions() {
   const trigger = new Element("button"), composer = new Element("textarea");
   const routes = [];

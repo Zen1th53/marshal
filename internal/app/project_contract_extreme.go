@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Zen1th53/marshal/internal/auth"
 	"github.com/Zen1th53/marshal/internal/authz"
 	"github.com/Zen1th53/marshal/internal/memory/security"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -217,8 +216,8 @@ func (r *Runtime) InspectProjectContractInventory(ctx context.Context, principal
 }
 
 func (r *Runtime) authorizeProjectContractInspection(ctx context.Context, principal authz.Principal) error {
-	owner, ok := auth.LocalFromContext(ctx)
-	if r == nil || !ok || ctx.Value(localControlKey{}) != r || owner.ProjectID() != r.ProjectIdentity() || principal.ID == "" || !principalHasAuthority(principal, authz.AuthorityPolicyAdmin) {
+	_, ok := r.runPrincipal(ctx, "")
+	if !ok || principal.ID == "" || !principalHasAuthority(principal, authz.AuthorityPolicyAdmin) {
 		return authz.ErrDenied
 	}
 	if r.memoryService == nil {
