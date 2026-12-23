@@ -1141,13 +1141,13 @@
     },
     {
       "path": "internal/api/server.go",
-      "sha256": "9c059a2296ccfc7ac3f9b2bfb38f8f4a380f4e5f9a3f9b8e1777b37e90e96135",
-      "bytes": 13599
+      "sha256": "4a17e94760bd77c51e0a7bb367a09f156c77ddc8c1ae2bbc3cede5bb393a082f",
+      "bytes": 13691
     },
     {
       "path": "internal/api/server_test.go",
-      "sha256": "76d8d7d11ef15fc66bbd8b15ba7aa85eeb4cf6d2fbf1cc7db20d7279340ed84d",
-      "bytes": 7653
+      "sha256": "44944045b20451b2787c816c1e090eb7a788ea262777761b2ffe78306c7b2651",
+      "bytes": 8300
     },
     {
       "path": "internal/app/acceptance_broker_test.go",
@@ -20101,8 +20101,8 @@
     },
     {
       "path": "internal/tui/crash_reports.go",
-      "sha256": "32776dfbed24baeaaf586bf53bb86b1051d9e118b9b47225238be496b9feb9f6",
-      "bytes": 4267
+      "sha256": "102ff7754c1daf269dfc7eca8d728d71fa9daa254c9753adffbd838cfc378fc5",
+      "bytes": 4343
     },
     {
       "path": "internal/tui/crash_reports_test.go",
