@@ -363,12 +363,30 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 		return nil, false
 
 	case KeyRune:
+		if (k.Rune == 'j' || k.Rune == 'k') && !k.Burst && cp.consoleShort() != nil {
+			// The short list moves as the other panels do.
+			move := KeyDown
+			if k.Rune == 'k' {
+				move = KeyUp
+			}
+			return cp.HandleKey(KeyEvent{Type: move})
+		}
 		cp.query = append(cp.query, k.Rune)
 		cp.filter()
 		return nil, false
 	}
 
 	return nil, false
+}
+
+// consoleShort is the Console while Ctrl+K shows its short list: nothing is
+// typed yet and the rows are not a command's own.
+func (cp *CommandPalette) consoleShort() *consoleStatus {
+	c := cp.consoleStatus
+	if c == nil || !cp.active || cp.list != nil || len(cp.query) != 0 || c.attention.w == nil || c.attention.w.consoleListOwner() != c {
+		return nil
+	}
+	return c
 }
 
 // filter orders the entries the query matches. When the query is empty and
@@ -380,6 +398,11 @@ func (cp *CommandPalette) HandleKey(k KeyEvent) (*PaletteAction, bool) {
 // disabled. The sort is stable, so one state always gives one order.
 func (cp *CommandPalette) filter() {
 	cp.panelNotice, cp.panelCount = nil, 0
+	if c := cp.consoleShort(); c != nil {
+		cp.filtered = c.attention.w.consoleFunctions(c, cp.actions)
+		cp.selected = max(0, min(cp.selected, len(cp.filtered)-1))
+		return
+	}
 	if c := cp.consoleStatus; cp.active && cp.list == nil && c != nil && c.attention.w != nil && c.attention.w.consolePanelSession() == c {
 		defer cp.filterPanels(c)
 	}
@@ -815,13 +838,13 @@ func (cp *CommandPalette) filterPanels(c *consoleStatus) {
 		if len(query) == 1 && query != strings.ToLower(query) {
 			continue
 		}
-		action := PaletteAction{Title: item.Label, Shortcut: strings.ToLower(item.Key), panel: &item}
+		action := PaletteAction{Title: item.Label, Shortcut: item.Key, panel: &item}
 		action.Run = func(w *Workspace, ctx context.Context) {
 			if w.consolePanelSession() != c || c.actor != "owner" || c.panels == nil || !w.consoleAttentionFree() {
 				return
 			}
 			_, hint := c.panels.Choose(ctx, true, query, item)
-			c.panelHint = strings.ReplaceAll(hint, " A ", " a ")
+			c.panelHint = hint
 		}
 		if strings.EqualFold(query, item.Label) {
 			cp.filtered = slices.Insert(cp.filtered, 0, action)
