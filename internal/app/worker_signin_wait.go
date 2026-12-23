@@ -1,6 +1,7 @@
 package app
 
 import (
+	"bytes"
 	"sync"
 	"time"
 )
@@ -18,6 +19,9 @@ const (
 // worker's reply, and it keeps nothing after the worker.
 type signInWatch struct {
 	refused func(provider, text string) bool
+	// records: the reply is a stream of JSON records, so plain text before the
+	// first of them is the CLI's own. Antigravity can ask for a sign-in there.
+	records bool
 
 	mu   sync.Mutex
 	tail []byte
@@ -29,8 +33,8 @@ func (s *signInWatch) output(stream string, data []byte, now time.Time) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.last = now
-	if stream != "stderr" {
-		s.tail = nil // it works: what it complained about is over
+	if stream != "stderr" && !(s.records && !bytes.HasPrefix(bytes.TrimSpace(data), []byte("{"))) {
+		s.tail, s.records = nil, false // it works: what it complained about is over
 		return
 	}
 	s.tail = append(s.tail, data...)

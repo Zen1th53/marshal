@@ -3,8 +3,10 @@ package tui
 import (
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/redaction"
 	"github.com/Zen1th53/marshal/internal/tui/board/model"
 )
@@ -202,6 +204,12 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 	case event.Type == KeyEsc || event.Type == KeyEnter:
 		w.clearCommandFailure()
 		ui.ack, ui.ackSeq, ui.answerScroll = out, w.outputSeq.Load(), 0
+	case w.answersCoveredCard(event):
+		// The card under the box was not read: this key only uncovers it, and
+		// it counts as new on the screen (cardTooNew).
+		ui.ack, ui.ackSeq, ui.answerScroll = out, seq, 0
+		w.cardPainted(boardCard{})
+		w.setOutput(coveredCardNote, false)
 	default:
 		// Any other key closes the answer and still does what it does:
 		// a Board key acts, and a command starts with its /.
@@ -209,6 +217,31 @@ func (w *Workspace) handleBoardAnswerKey(event KeyEvent) bool {
 		return false
 	}
 	return true
+}
+
+const coveredCardNote = "That key answered nothing: a card waits here. Read it, then press its key."
+
+// answersCoveredCard reports a key that would answer the card of the Board
+// while a box lies over it.
+func (w *Workspace) answersCoveredCard(event KeyEvent) bool {
+	if event.Type != KeyRune || w.boardUI.decisionRev == "" || w.nativeChatFocused() || w.anyBodyView() {
+		return false
+	}
+	if event.Rune == 'y' || event.Rune == 'n' {
+		return true
+	}
+	now := time.Now()
+	d, ok := w.v2HomeDecisionNow(now)
+	if w.boardUI.decisionFocus == focusDecision {
+		d, ok = w.focusedDecisionNow(now)
+	}
+	return ok && slices.ContainsFunc(d.card.Actions, func(k vm.Key) bool { return k.Key == string(event.Rune) })
+}
+
+// boxOverBoard reports that a box lies over the Board in the next frame.
+func (w *Workspace) boxOverBoard() bool {
+	return w.palette.IsOpen() || w.boardHelp.Load() || w.marshalPickerOpen() ||
+		w.boardAnswerText() != "" && !w.composing() && !w.inboxView.Confirming()
 }
 
 // taskAnswer is an answer that describes one task ("Task order-2 · building",

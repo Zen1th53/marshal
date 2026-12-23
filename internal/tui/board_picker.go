@@ -521,11 +521,13 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 }
 
 // hostChecksPlanner reports that this window leaves the check of the chosen
-// engine to its host, which makes it to open the chat. With a check in both the
-// owner would be asked twice about the same sign-in. An engine that is missing,
-// switched off, signed out or at its limit still opens the launch screen here.
+// engine to its host, which makes it to open the chat. Only the governed edition
+// does: it asks the owner before a check uses the sign-in, and would ask in both.
+// The default edition asks nothing, so the start itself says whether the engine
+// answers. An engine that is missing, switched off, signed out or at its limit
+// opens the launch screen here in both.
 func (w *Workspace) hostChecksPlanner(ctx context.Context, root string) bool {
-	if !w.attachedWindow() {
+	if editionExtreme || !w.attachedWindow() {
 		return false
 	}
 	saved := project.SavedPlanner(root)
@@ -712,12 +714,18 @@ func (w *Workspace) paintPicker(l layout.Layout, th *Theme, v boardVisual) []str
 	// vitals pane, nothing is placed).
 	place(layout.Vitals)
 	place(layout.Header)
-	place(layout.Footer)
 	body := l.Body
 	if body.H <= 0 {
+		place(layout.Footer)
 		return out
 	}
 	rows := v.pickerBody(body.W, body.H, body.Y)
+	if strings.Contains(StripANSI(strings.Join(rows, "\n")), pickerKeys[len(pickerKeys)-1].text) {
+		v.hints = nil // the keys stand under the providers
+	}
+	if v.quit != "" || v.status != "" || len(v.hints) > 0 || v.footerLead(l.Cols) != "" {
+		place(layout.Footer)
+	}
 	for i := 0; i < body.H; i++ {
 		s := ""
 		if i < len(rows) {
@@ -753,20 +761,44 @@ func (v boardVisual) pickerBody(w, h, y int) []string {
 		out = append(out, v.homeLines("Usage", firstRunUsageLine, w, "needs", 3)...)
 	}
 	out = append(out, "")
-	keys := "[r] check again · [Enter] continue to the Board · [q] quit"
+	keys := ""
+	for i, k := range pickerKeys {
+		if i > 0 {
+			keys += " · "
+		}
+		keys += k.text
+	}
 	if v.first.signIn != "" {
 		keys = "[g] sign in to " + v.first.signIn + " · " + keys
 	}
 	if v.first.ask {
 		keys = "[y] keep usage counts on · [t] turn them off · " + keys
 	}
-	for _, part := range wrapWords(keys, max(1, w-1)) {
-		out = append(out, v.fg("dim", part))
+	parts := wrapWords(keys, max(1, w-2))
+	if len(out)+len(parts) < h {
+		out = append([]string{""}, out...) // the header stands apart, the mode chosen or not
+	}
+	for _, part := range parts {
+		for _, k := range pickerKeys {
+			if at := strings.Index(part, k.text); at >= 0 && len(out) < h {
+				x := 1 + VisibleLen(part[:at])
+				v.hit(boardHit{row: y + len(out), x0: x, x1: x + VisibleLen(k.text), kind: hitAction, id: k.id})
+			}
+		}
+		out = append(out, " "+v.fg("dim", part))
 	}
 	for i := range out {
 		out[i] = PadCell(out[i], w)
 	}
 	return out[:min(len(out), h)]
+}
+
+// pickerKeys are the keys of the sign-in screen and the actions a click on them
+// runs.
+var pickerKeys = []struct{ text, id string }{
+	{"[r] check again", "picker.recheck"},
+	{"[Enter] continue to the Board", "picker.board"},
+	{"[q] quit", "picker.quit"},
 }
 
 // pickerFigure is a known, choosable candidate's limit as the Marshal picker

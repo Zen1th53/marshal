@@ -298,7 +298,9 @@ func (w *Workspace) askHost(ctx context.Context, name string, c hostCommand) (st
 				return "", errHostCommandUnknown
 			}
 			return "", err
-		case webboard.ConversationRefused(err):
+		case !errors.Is(err, api.ErrRuntimeNotRunning) && webboard.ConversationRefused(err):
+			// A host that does not answer has refused nothing: it is asked
+			// again, or the one that takes its place is.
 			return "", err
 		case silent.IsZero():
 			silent = time.Now()

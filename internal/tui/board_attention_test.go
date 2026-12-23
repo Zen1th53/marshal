@@ -5,6 +5,7 @@ package tui
 import (
 	"bytes"
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
@@ -235,6 +236,30 @@ func (n *attentionMissing) Bell() error { return nil }
 func (n *attentionMissing) Notify(context.Context, string, string) error {
 	n.asked <- struct{}{}
 	return &app.MissingNotifierError{Card: cards.Card{Name: "notify-send", Command: "sudo apt install libnotify-bin"}}
+}
+
+// Over SSH and without a display no tool could show a notice, so none is
+// offered. Another failure is told there too.
+func TestNoNoticeToolIsOfferedWhereNoneWouldHelp(t *testing.T) {
+	for name, env := range map[string]map[string]string{
+		"ssh": {"DISPLAY": ":0", "SSH_CONNECTION": "synthetic"}, "no display": {}, "desktop": {"DISPLAY": ":0"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			displaySeams(t, "linux", env)
+			w, _ := boardWorkspace(t)
+			told := func(kind string, err error) bool {
+				before := len(w.noteList())
+				w.attentionFailure(kind, err)
+				return len(w.noteList()) > before
+			}
+			if offered := told("desktop", (&attentionMissing{asked: make(chan struct{}, 1)}).Notify(t.Context(), "", "")); offered != (name == "desktop") {
+				t.Errorf("the tool is offered: %v", offered)
+			}
+			if !told("bell", errors.New("synthetic")) {
+				t.Error("a real failure is not told")
+			}
+		})
+	}
 }
 
 func TestAttentionMissingToolIsOneNote(t *testing.T) {

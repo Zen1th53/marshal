@@ -247,9 +247,9 @@ func (w *Workspace) setMarshalPanel(p *MarshalPanel) {
 	if p != nil {
 		// Every window, and the background Marshal that serves the Web, gets
 		// its run here. p may be on a screen already: change a copy.
-		if cut := w.readCutOffs(context.Background(), p); len(cut) > 0 || len(p.cutOffs) > 0 {
+		if cut, failed := w.readBuildEnds(context.Background(), p); len(cut) > 0 || len(p.cutOffs) > 0 || len(failed) > 0 || len(p.failedBuilds) > 0 {
 			shown := *p
-			shown.cutOffs = cut
+			shown.cutOffs, shown.failedBuilds = cut, failed
 			p = &shown
 		}
 		if needs := w.draftNeedsContract(context.Background(), p.run); needs != p.needsContract {
@@ -444,6 +444,12 @@ func (h *CommandHandler) handleMarshal(ctx context.Context, args []string) (stri
 				return "", fmt.Errorf("usage: /marshal %s", strings.ToLower(args[0]))
 			}
 			return h.controlWork(ctx, strings.EqualFold(args[0], "resume"), nil)
+		case "continue":
+			// Alone it is Continue, never a goal of one word. With more words
+			// it stays the owner's sentence.
+			if len(args) == 1 {
+				return h.controlWork(ctx, true, nil)
+			}
 		}
 	}
 	// A displayed owner gate already identifies the pending revision.
@@ -1016,7 +1022,7 @@ func (w *Workspace) marshalChat(ctx context.Context) (string, error) {
 	if manual {
 		return result, nil
 	}
-	data, exists, err := consumeMarshalDraft(root)
+	data, exists, err := w.takeMarshalDraft(root)
 	if err != nil {
 		return result, err
 	}
@@ -1618,6 +1624,7 @@ func (w *Workspace) marshalPublish(m *marshalSession, runID string, p *MarshalPa
 	if service != nil {
 		p.manualReviews = readManualReviewOutcomes(context.Background(), service.Store, p)
 		p.manualMerges = readManualMergeOptions(context.Background(), service.Store, p)
+		p.deliveryStop = w.readDeliveryStop(context.Background(), p)
 		w.noteRunWaits(service, runID, p)
 		// The feed reads only decisions it has not seen; the rest come
 		// from its cache, so a publish per run step stays one indexed query.
@@ -2453,6 +2460,12 @@ func (w *Workspace) deliverApprovalNotices(ctx context.Context, runID string) {
 				// Both Boards read this notice from the durable return decision.
 				return nil
 			}
+			if app.SavedResultNotice(entry) {
+				// The owner reads the worker's last words here, so the line is
+				// neither cut nor folded into the count of waiting notices.
+				w.RecordActivity(chattransport.OneLine(strings.TrimSpace(rendered), 700))
+				return nil
+			}
 			activity(entry, rendered)
 			return nil
 		}
@@ -2993,7 +3006,7 @@ func (w *Workspace) marshalResume(ctx context.Context) (string, error) {
 			return
 		}
 		if run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && run.State != marshal.Closed && run.State != marshal.Drafting && run.State != marshal.AwaitingUser {
-			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, "waiting for a Manual command"))
+			w.marshalPublish(m, runID, newMarshalPanel(runID, provider, run, manualWaitsNote))
 			return
 		}
 		if run.State == marshal.Closed || run.State == marshal.Drafting || run.State == marshal.AwaitingUser {

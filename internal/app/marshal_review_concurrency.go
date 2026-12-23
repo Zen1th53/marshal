@@ -103,15 +103,25 @@ func (s *MarshalService) runReviewTurns(ctx context.Context, run marshal.Run, ta
 			return fmt.Errorf("%w (worker cap %d)", errReviewCapacity, cap)
 		}
 	}
-	ctx, cancel := context.WithCancel(ctx)
-	defer cancel()
+	ctx, cancel := context.WithCancelCause(ctx)
+	defer cancel(nil)
 	finish := w.beginReview(taskID, cancel)
+	if run.Settings.EffectiveWorkMode() != marshal.WorkModeManual {
+		// A Stop from before this review was listed did not find it.
+		if current, _, err := s.readRun(ctx, marshalRunID(run)); err == nil && current.CommandFence != run.CommandFence {
+			cancel(errReviewStoppedByOwner)
+		}
+	}
 	w.mu.Unlock()
 	defer func() {
 		w.mu.Lock()
 		finish()
 	}()
-	if err := turns(ctx); err != nil {
+	err := turns(ctx)
+	if cause := context.Cause(ctx); errors.Is(cause, errReviewStoppedByOwner) {
+		return cause // whatever the reviewer said while it was ended
+	}
+	if err != nil {
 		return err
 	}
 	return ctx.Err()

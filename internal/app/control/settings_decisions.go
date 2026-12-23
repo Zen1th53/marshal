@@ -1,6 +1,7 @@
 package control
 
 import (
+	"fmt"
 	"strings"
 	"time"
 )
@@ -45,6 +46,9 @@ const (
 	SettingChoiceUnreadable
 )
 
+// maxPassedOverShown is how many values that were not chosen the line names.
+const maxPassedOverShown = 3
+
 // Text is one line in plain words, or "" when there is nothing to say.
 func (c SettingChoice) Text() string {
 	var parts []string
@@ -74,14 +78,18 @@ func (c SettingChoice) Text() string {
 	}
 	if len(c.PassedOver) > 0 {
 		var names []string
-		for _, p := range c.PassedOver {
+		for _, p := range c.PassedOver[:min(len(c.PassedOver), maxPassedOverShown)] {
 			name := p.Value
 			if name == "" {
 				name = "a value"
 			}
 			names = append(names, name+" ("+settingPassedOverText(p.Reason)+")")
 		}
-		parts = append(parts, "not chosen: "+strings.Join(names, ", "))
+		text := "not chosen: " + strings.Join(names, ", ")
+		if more := len(c.PassedOver) - len(names); more > 0 {
+			text += fmt.Sprintf(" and %d more", more)
+		}
+		parts = append(parts, text)
 	}
 	if c.Owner != "" {
 		parts = append(parts, settingOwnerText(c.Owner))

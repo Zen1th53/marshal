@@ -140,3 +140,47 @@ func TestLaterCrashHeaderDoesNotRetimeOrDuplicateEarlierCrash(t *testing.T) {
 		})
 	}
 }
+
+// Go leaves "fatal error: ..." out of the crash file. The texts are shortened
+// from real files.
+func TestFatalErrorWithoutItsHeader(t *testing.T) {
+	const synthetic_memory = `
+runtime stack:
+runtime.throw({0x211c820?, 0x235e6e69df0?})
+	/go/src/runtime/panic.go:1229 +0x48 fp=0x1 sp=0x2 pc=0x3
+
+goroutine 7 gp=0x1 m=5 mp=0x2 [running]:
+runtime.systemstack_switch()
+	/go/src/runtime/asm_amd64.s:479 +0x8
+github.com/Zen1th53/marshal/internal/store.Open(...)
+	/src/internal/store/store.go:10
+
+goroutine 1 gp=0x3 m=nil [select]:
+github.com/Zen1th53/marshal/internal/cli.Run(...)
+	/src/internal/cli/cli.go:1
+`
+	const synthetic_maps = `
+goroutine 20 [running]:
+internal/runtime/maps.fatal({0x1026fc2b8?, 0x0?})
+	/go/src/runtime/panic.go:1181 +0x20
+github.com/Zen1th53/marshal/internal/tui.Write(...)
+	/src/internal/tui/a.go:3
+`
+	for _, c := range []struct{ name, text, class, frame string }{
+		{"memory", synthetic_memory, "fatal.other", "github.com/Zen1th53/marshal/internal/store.Open"},
+		{"maps", synthetic_maps, "fatal.concurrent_map", "github.com/Zen1th53/marshal/internal/tui.Write"},
+		{"killed", "\n", "", ""},
+		{"asked for with a signal", "SIGQUIT: quit\nPC=0x1 m=0\n\ngoroutine 1 [running]:\nmain.main()\n", "", ""},
+	} {
+		got := ParseCrashes(c.text)
+		if c.class == "" {
+			if len(got) != 0 {
+				t.Errorf("%s: %+v", c.name, got)
+			}
+			continue
+		}
+		if len(got) != 1 || got[0].ErrorClass != c.class || len(got[0].Stack) != 1 || got[0].Stack[0] != c.frame {
+			t.Errorf("%s: %+v", c.name, got)
+		}
+	}
+}

@@ -42,6 +42,10 @@ var v2ProviderOrder = []string{"claude", "agy", "codex", "opencode"}
 // v2MarshalState is the collector's cache: the last probe and what verify
 // results said about sign-in.
 type v2MarshalState struct {
+	// rechecked is when Check again last looked at PATH in this process, and
+	// hostRechecked the host's one that an attached window has followed.
+	rechecked, hostRechecked time.Time
+
 	mu       sync.Mutex
 	reportMu sync.Mutex
 	reported map[string]boardSignIn

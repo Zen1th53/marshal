@@ -27,6 +27,8 @@ type consoleFirstUse struct {
 	card console.FirstUseCard
 	// checked is set once this session asked for the first program check.
 	checked bool
+	// looked is when the programs were last looked for because one was missing.
+	looked time.Time
 
 	// ctx covers the session's jobs; Close cancels it.
 	ctx    context.Context
@@ -67,7 +69,7 @@ func (f *consoleFirstUse) Close() {
 	if f.cancel != nil {
 		f.cancel()
 	}
-	f.ctx, f.cancel, f.checked = nil, nil, false
+	f.ctx, f.cancel, f.checked, f.looked = nil, nil, false, time.Time{}
 	f.card = console.FirstUseCard{}
 	f.mu.Lock()
 	f.done = nil
@@ -93,6 +95,7 @@ func (f *consoleFirstUse) update(v console.FirstUseView) console.FirstUseView {
 // finished by Check again or by the Web Board shows here too.
 func (f *consoleFirstUse) source() vm.PlatformSetup {
 	if s := setup.Current(); s != nil {
+		f.lookForMissing(s)
 		return s
 	}
 	if !f.checked {
@@ -106,6 +109,34 @@ func (f *consoleFirstUse) source() vm.PlatformSetup {
 		})
 	}
 	return nil
+}
+
+// firstUseLook is how often a program the card calls missing is looked for again.
+const firstUseLook = 5 * time.Second
+
+// lookForMissing notices that a missing engine was installed. The Web Board's
+// Check again runs in the project's background process, so this window learns of
+// it only by its own look at PATH.
+func (f *consoleFirstUse) lookForMissing(s *setup.Snapshot) {
+	now := time.Now()
+	if f.looked.IsZero() {
+		f.looked = now
+	}
+	if now.Sub(f.looked) < firstUseLook {
+		return
+	}
+	f.looked = now
+	f.w.startBackground(context.Background(), func(context.Context) {
+		for _, name := range v2ProviderOrder {
+			if !s.Missing(name) {
+				continue
+			}
+			if _, err := v2ProbeParts.lookPath(name); err == nil {
+				f.w.findEngines()
+				return
+			}
+		}
+	})
 }
 
 func (f *consoleFirstUse) actions() console.FirstUseActions {

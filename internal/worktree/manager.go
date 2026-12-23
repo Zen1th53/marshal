@@ -228,6 +228,31 @@ func (m *Manager) RemoveFinished(ctx context.Context, worktree model.Worktree) e
 	return nil
 }
 
+// Checkouts lists the worktrees Git has registered under the manager's root,
+// each with its branch, that are still on disk.
+func (m *Manager) Checkouts(ctx context.Context) ([]model.Worktree, error) {
+	root, err := canonicalPath(m.root)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	list, err := m.registrations(ctx, m.repository)
+	if err != nil {
+		return nil, err
+	}
+	var found []model.Worktree
+	for _, r := range list {
+		branch, onBranch := strings.CutPrefix(r.branch, "refs/heads/")
+		path, err := canonicalPath(r.path)
+		if err != nil || !onBranch || filepath.Dir(path) != root {
+			continue
+		}
+		found = append(found, model.Worktree{TaskID: filepath.Base(path), Path: path, Branch: branch})
+	}
+	return found, nil
+}
+
 // git runs the manager's git commands with repository hooks disabled. Task
 // worktrees hold worker-written content; creating or reattaching one must
 // not run a post-checkout hook a worker could have configured.

@@ -185,6 +185,7 @@ func RunTerminalProgram(ctx context.Context, argv, env []string, dir string) (fi
 			}
 		}
 	}()
+	defer resumeStopped(tty, pid)()
 	var status syscall.WaitStatus
 	select {
 	case status = <-ended:

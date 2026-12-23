@@ -439,6 +439,10 @@ type Row struct {
 	Scope        string `json:"scope"`
 	Advanced     bool   `json:"advanced,omitempty"`
 	OwnerOnly    bool   `json:"ownerOnly,omitempty"`
+	// Pick is the value Marshal would choose and PickReason why. An empty Pick
+	// means that Marshal names no value; Source then says what is known.
+	Pick       string `json:"pick,omitempty"`
+	PickReason string `json:"pickReason,omitempty"`
 }
 
 func isReviewPolicyKey(key string) bool {
