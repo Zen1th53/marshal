@@ -28,6 +28,10 @@ func (w *Workspace) boardWithLiveReviews(p *MarshalPanel) model.Board {
 		}
 		b.CheckFailed[t.PlanTaskID] = true
 	}
+	if b.Run.State == marshal.Merging && !w.mergeRunning(p, p.run, boardNow()) {
+		// The record keeps "merging" after a merge has ended (settleRunState).
+		b.Run.State = marshal.Dispatching
+	}
 	return b
 }
 
