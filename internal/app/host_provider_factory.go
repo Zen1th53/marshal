@@ -146,8 +146,8 @@ var hostCells = func() map[hostCellKey]hostCell {
 		put(HostRoleSession, "opencode", openCode)
 
 		claude.folders, codex.folders, agy.folders, codex.settings = nil, nil, nil, nil
-		claude.bridge, codex.bridge = false, codexMarshalOverACP && !governed
-		codex.bridgeFree = codexManualOverACP && !governed
+		claude.bridge, codex.bridge = claudeMarshalOverACP && !governed, codexMarshalOverACP && !governed
+		claude.bridgeFree, codex.bridgeFree = claudeManualOverACP && !governed, codexManualOverACP && !governed
 		// The Marshal's launch brings these rules along.
 		claude.prepare, codex.open = noExtraPreparation, openCodex
 		claude.confined, claude.safeModes = claudeArgsConfined, []string{"default", "plan", "dontAsk"}

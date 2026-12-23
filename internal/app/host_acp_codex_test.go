@@ -874,9 +874,10 @@ func TestCodexManualMarshalOverTheAdapter(t *testing.T) {
 			chat := b.chat(h, HostLaunch{ID: "marshal", Role: HostRoleMarshal, Free: true, Args: args(root)})
 			if c.mode == "" {
 				chat.over("direct")
-				if text := chat.transcriptText(); !strings.Contains(text, "Codex is running on Marshal's own connection: ") || !strings.Contains(text, c.why) {
-					t.Errorf("the owner reads %q", text)
-				}
+				chat.until("the owner reads why", func() bool {
+					text := chat.transcriptText()
+					return strings.Contains(text, "Codex is running on Marshal's own connection: ") && strings.Contains(text, c.why)
+				})
 				if len(b.wrote("start")) != 0 {
 					t.Error("an adapter was started")
 				}

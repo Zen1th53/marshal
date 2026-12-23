@@ -338,7 +338,8 @@ func TestLaunchOverTheAdapter(t *testing.T) {
 func TestWhereABridgeIs(t *testing.T) {
 	for key, cell := range hostCells {
 		if want := key.role == HostRoleSession && (key.provider == "claude" || key.provider == "codex") ||
-			codexMarshalOverACP && key == (hostCellKey{hostEditionDefault, HostRoleMarshal, "codex"}); cell.bridge != want {
+			codexMarshalOverACP && key == (hostCellKey{hostEditionDefault, HostRoleMarshal, "codex"}) ||
+			claudeMarshalOverACP && key == (hostCellKey{hostEditionDefault, HostRoleMarshal, "claude"}); cell.bridge != want {
 			t.Errorf("%+v has a bridge: %v", key, cell.bridge)
 		}
 	}

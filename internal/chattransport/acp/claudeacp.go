@@ -55,6 +55,17 @@ type ClaudeOptions struct {
 	// Tools, when not nil, are the only built-in tools. Without are tools that
 	// are taken away.
 	Tools, Without []string
+	// Allowed are tools that Claude Code uses without a question.
+	Allowed []string
+	// Restricted is Claude Code's option --restricted: no tool that runs commands
+	// unless Tools names it, and no settings files of the owner or the project.
+	Restricted bool
+
+	// Settings are Claude Code settings for this session, in place of Deny.
+	Settings json.RawMessage
+	// Servers are more servers of this session, as Claude Code's own
+	// configuration describes them.
+	Servers map[string]json.RawMessage
 }
 
 // NewClaude returns an unstarted session driver for Claude Code over its
@@ -125,8 +136,22 @@ func (o ClaudeOptions) meta() map[string]any {
 	if len(o.Deny) > 0 {
 		options["settings"] = map[string]any{"permissions": map[string]any{"deny": o.Deny}}
 	}
+	if o.Settings != nil {
+		options["settings"] = o.Settings
+	}
+	if len(o.Servers) > 0 {
+		options["mcpServers"] = o.Servers
+	}
 	if o.Tools != nil {
 		options["tools"] = o.Tools
+	}
+	if len(o.Allowed) > 0 {
+		options["allowedTools"] = o.Allowed
+	}
+	if o.Restricted {
+		options["extraArgs"] = map[string]any{"restricted": nil} // an option without a value
+		options["settingSources"] = []string{}
+		options["settingsDelivery"] = "argv" // the one that --restricted is documented to keep
 	}
 	if len(o.Without) > 0 {
 		options["disallowedTools"] = o.Without
