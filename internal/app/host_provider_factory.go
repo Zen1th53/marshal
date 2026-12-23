@@ -100,6 +100,8 @@ type hostCell struct {
 	// bridge: a conversation runs over the provider's ACP adapter when there is a
 	// converter for it and the adapter starts; see hostBridge.
 	bridge bool
+	// bridgeFree is bridge for a Marshal in the default edition's Manual mode.
+	bridgeFree bool
 	// wall: the process runs behind the operating system's read-only wall.
 	wall bool
 	// folders hands more folders to the provider; nil means that it takes none
@@ -144,7 +146,8 @@ var hostCells = func() map[hostCellKey]hostCell {
 		put(HostRoleSession, "opencode", openCode)
 
 		claude.folders, codex.folders, agy.folders, codex.settings = nil, nil, nil, nil
-		claude.bridge, codex.bridge = false, codexMarshalOverACP && !governed
+		claude.bridge, codex.bridge = claudeMarshalOverACP && !governed, codexMarshalOverACP && !governed
+		claude.bridgeFree, codex.bridgeFree = claudeManualOverACP && !governed, codexManualOverACP && !governed
 		// The Marshal's launch brings these rules along.
 		claude.prepare, codex.open = noExtraPreparation, openCodex
 		claude.confined, claude.safeModes = claudeArgsConfined, []string{"default", "plan", "dontAsk"}
@@ -583,7 +586,7 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 			if stand := hostDriver.Load(); stand != nil && *stand != nil {
 				open = (*stand)(l.Provider)
 			}
-			if bridge, ok := hostBridges[l.Provider]; ok && cell.bridge && !l.Free {
+			if bridge, ok := hostBridges[l.Provider]; ok && (cell.bridge && !l.Free || cell.bridgeFree && l.Free) {
 				if adapters := acpAdapters.Load(); adapters != nil && *adapters != nil {
 					direct := open
 					given.server = l.server

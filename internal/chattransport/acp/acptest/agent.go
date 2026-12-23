@@ -773,6 +773,7 @@ func (a *agent) prompt(in request, reply func(any, *Error)) {
 			out["usage"] = a.counted(usage)
 		}
 		reply(out, nil)
+		_, _ = p.steps(context.WithoutCancel(ctx), "", turn.After)
 	}()
 }
 

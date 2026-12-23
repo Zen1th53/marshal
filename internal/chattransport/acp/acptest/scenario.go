@@ -140,6 +140,8 @@ type Mode struct {
 type Turn struct {
 	Steps []Step `json:"steps"`
 	Usage *Usage `json:"usage"`
+	// After is what the agent does by itself once the turn was answered.
+	After []Step `json:"after"`
 }
 
 // Usage are the tokens of a turn.
