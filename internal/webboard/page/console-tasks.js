@@ -82,6 +82,7 @@ function findings(reasons = []) {
 // line, including commands without results and the worker's failure text.
 function evidence(box, e, hooks) {
   if (!e) return;
+  if (e.diffId && hooks.renderDiff) hooks.renderDiff(e.diffId, node(box, "div", "ct-diff"));
   if (e.verdict || e.reasons?.length) {
     const part = node(box, "div", "ct-part ct-wide");
     node(part, "h3", "ct-verdict", words("Review", verdicts.get(e.verdict) || e.verdict, engineName(reviewerEngine(e.reviewer))));
@@ -106,25 +107,25 @@ function evidence(box, e, hooks) {
   group(box, "Limits", e.limits);
   const commits = [e.base && "from " + e.base.slice(0, 10), e.result && "to " + e.result.slice(0, 10)].filter(Boolean).join(" ");
   group(box, "Kept for you", [commits && "Commits " + commits, e.startEffort && "Started with thinking " + levelName(e.startEffort), e.retainedPath].filter(Boolean), "ct-paths");
-  if (e.diffId && hooks.renderDiff) hooks.renderDiff(e.diffId, node(box, "div", "ct-diff"));
 }
 
 function taskFacts(box, t, steps) {
   if (!t) return;
   if (t.check && !t.waiting?.label?.includes(t.check)) node(box, "p", "", sentence(t.check));
   if (t.wait) node(box, "p", "", t.wait);
-  if (openWait(t) && t.reviewWait.description !== t.waiting?.label) node(box, "p", "", t.reviewWait.description);
-  else if (t.reviewWait?.historical) node(box, "p", "ct-muted", words("Earlier request", t.reviewWait.description));
+  if (t.reviewWait?.historical) node(box, "p", "ct-muted", words("Earlier request", t.reviewWait.description));
   if (steps.length) group(box, "Steps so far", steps, "ct-steps");
 }
 
 // One line that says why a task stands where it stands, in the row itself.
-function whyLine(t) {
+function whyLine(t, titles) {
   if (["cancelled", "dropped"].includes(t.state)) return sentence(t.note || t.state);
   if (t.reviewQueued) return "Waits for a free reviewer";
+  const blocker = t.waiting?.code === "dependency" && titles?.get(t.waiting.blockerId)?.title;
+  if (blocker) return "Starts after “" + blocker + "”";
   const label = t.waiting?.label || "";
   if (label && label !== t.note) return sentence(label.replace(/^waits for you: /, ""));
-  if (openWait(t)) return "";
+  if (openWait(t)) return sentence(t.reviewWait.description);
   return t.note && t.note !== t.state ? sentence(t.note) : "";
 }
 
@@ -189,7 +190,7 @@ function controls(row, frame, t, runId, press) {
   const shown = caps.filter(c => labels[c.op] &&
     !(c.op === "task/retry.debug" && has("task/retry")) && !(c.op === "task/model.set" && has("task/reassign")) &&
     !(c.op === "manual/merge" && wait?.merge) && !(c.op === "manual/review" && wait?.again))
-    .sort((a, b) => order.indexOf(a.op) - order.indexOf(b.op));
+    .sort((a, b) => quiet.has(a.op) - quiet.has(b.op) || order.indexOf(a.op) - order.indexOf(b.op));
   const accepted = t.note === "accepted" || t.state === "accepted";
   let first = true;
   const lead = cls => { const out = first && !cls ? " first" : cls; first = false; return out; };
@@ -240,12 +241,12 @@ function controls(row, frame, t, runId, press) {
     }
     let text = labels[c.op];
     if (c.op === "manual/build" && has("manual/build.from-scratch")) text = "Build again";
-    if (c.op === "manual/merge" && frame.manualMergeAction) text = frame.manualMergeAction;
     if (c.op === "manual/merge" && c.warning) text += " · " + c.warning;
     if (c.op === "manual/review" && accepted) text = "Review once more";
-    button(line, c.op, text, b => press(c, c.approvalId ? {approvalId: c.approvalId} : {}, b), lead(quiet.has(c.op) ? " quiet" : ""));
+    const made = button(line, c.op, text, b => press(c, c.approvalId ? {approvalId: c.approvalId} : {}, b), lead(quiet.has(c.op) ? " quiet" : ""));
+    if (c.op === "manual/merge" && frame.manualMergeAction) made.title = sentence(frame.manualMergeAction);
   }
-  line.hidden = !buttons.size;
+  row.actions.hidden = !buttons.size;
   if (at) (buttons.get(at) || row.toggle).focus({preventScroll: true});
 }
 
@@ -331,11 +332,10 @@ export function createConsoleTasks(root, view, hooks = {}) {
       appear(row.fold);
     } else {
       open = undefined;
-      row.actions.replaceChildren();
       row.facts.replaceChildren();
       row.record.replaceChildren();
-      row.factsKey = row.detailKey = row.controlsKey = null;
-      row.asking = "";
+      row.factsKey = row.detailKey = null;
+      act(row);
     }
   }
 
@@ -353,8 +353,8 @@ export function createConsoleTasks(root, view, hooks = {}) {
     const who = node(toggle, "span", "ct-who");
     const engine = node(who, "i", "cv-engine");
     const meta = node(who, "span", "ct-meta");
+    const actions = node(item, "div", "ct-actions");
     const fold = node(item, "div", "ct-fold");
-    const actions = node(fold, "div", "ct-actions");
     const facts = node(fold, "div", "ct-facts");
     const record = node(fold, "div", "ct-record");
     const row = {item, toggle, mark, name, result, why, who, engine, meta, live, fold, facts, record, actions};
@@ -455,7 +455,16 @@ export function createConsoleTasks(root, view, hooks = {}) {
       row.record.replaceChildren();
       evidence(row.record, detail, hooks);
     }
-    controls(row, frame, task, runId, hooks.press);
+    act(row);
+  }
+
+  // A task that waits for the owner has its buttons in the list. Any other
+  // task has them when it is open. Opening moves none of them.
+  function act(row) {
+    if (row === open || row.index === 0) return controls(row, row.frame, row.task, row.runId, hooks.press);
+    row.actions.replaceChildren();
+    row.controlsKey = null;
+    row.asking = "";
   }
 
   // What a review row says: who reads or read it, and what they said.
@@ -473,16 +482,16 @@ export function createConsoleTasks(root, view, hooks = {}) {
         why: findings(e.reasons)[0] || old?.reasons?.[0] || "", provider,
         who: words(engineName(provider), !verdict && old && "attempt " + old.attempt, e.earlier?.length && verdict && plural(e.earlier.length, "earlier review"))};
     }
-    const built = t && (t.state === "merged" || t.waiting?.code === "owner" || t.state === "review");
+    const built = t && (["merged", "review", "accepted"].includes(t.state) || ["built", "accepted"].includes(t.note));
     if (!read || !built) return null;
     return {index: 2, mark: "none", result: "Not reviewed", provider: "", who: "",
       why: t.state === "merged" ? "It was merged, and nobody else has read it." : "It is built, and nobody else has read it yet."};
   }
 
-  function taskRow(frame, t, e) {
+  function taskRow(frame, t, e, tasks) {
     const index = groupOf(frame, t), lanes = lanesOf(frame, t.id), lane = lanes[0]?.lane;
     const provider = lane?.provider || t.writer;
-    return {index, mark: taskMark(index, t), provider, model: lane?.model || t.model, level: lane?.effort || t.effort, lanes, why: whyLine(t),
+    return {index, mark: taskMark(index, t), provider, model: lane?.model || t.model, level: lane?.effort || t.effort, lanes, why: whyLine(t, tasks),
       working: lanes.length > 0,
       who: words(lane?.reviewing ? engineName(provider) + " reviews" : engineName(provider), modelName(lane?.model || t.model), levelName(lane?.effort || t.effort),
         t.returns && "sent back " + t.returns + "×"),
@@ -492,7 +501,8 @@ export function createConsoleTasks(root, view, hooks = {}) {
   function headline(frame, shown) {
     const count = i => shown.filter(s => s.index === i).length;
     if (reviews) {
-      return [count(0) && plural(count(0), "review is", "reviews are") + " under way or waits for you", count(1) && count(1) + " reviewed", count(2) && count(2) + " not reviewed"]
+      const running = shown.filter(s => s.mark === "look").length, waits = count(0) - running;
+      return [running && running + " under way", waits && plural(waits, "waits", "wait") + " for a reviewer", count(1) && count(1) + " reviewed", count(2) && count(2) + " not reviewed"]
         .filter(Boolean).join(", ") + (shown.length ? "." : "");
     }
     const done = shown.filter(s => s.t.state === "merged").length;
@@ -523,7 +533,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
     const shown = [];
     for (const id of (reviews ? new Set([...tasks.keys(), ...details.keys()]) : tasks.keys())) {
       const t = tasks.get(id), e = details.get(id);
-      const look = reviews ? reviewRow(frame, id, t, e, !!reply) : taskRow(frame, t, e);
+      const look = reviews ? reviewRow(frame, id, t, e, !!reply) : taskRow(frame, t, e, tasks);
       if (look) shown.push({key: JSON.stringify([...scope, id, reviews && [e?.base, e?.result, e?.diffId]]), id, t, e, ...look});
     }
     if (seenScope !== JSON.stringify(scope)) {
@@ -545,7 +555,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
         rows.set(key, row);
         const before = ul.children[counts[index]++];
         if (before !== row.item) ul.insertBefore(row.item, before || null);
-        Object.assign(row, {id, frame, task: t, detail: e, runId});
+        Object.assign(row, {id, frame, task: t, detail: e, runId, index});
         setText(row.name, (reviews ? e?.title : t.title) || t?.title || id);
         row.toggle.title = id;
         if (row.mark.className !== "ct-mark ct-" + s.mark) row.mark.className = "ct-mark ct-" + s.mark;
@@ -556,7 +566,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
         workerMeta(row, s.who, s.lanes || lanesOf(frame, id).filter(({lane}) => reviews && lane.reviewing));
         row.who.hidden = !row.meta.textContent;
         row.engine.hidden = !s.provider;
-        const look = JSON.stringify([s.provider, s.model, s.level, s.working]);
+        const look = JSON.stringify([s.provider, s.model, s.level, s.working, !!globalThis.MarshalParticles]);
         if (s.provider && look !== row.look) {
           row.look = look;
           row.engine.replaceChildren();
@@ -568,6 +578,7 @@ export function createConsoleTasks(root, view, hooks = {}) {
         else if (known && known.get(key) !== state) blink(row.toggle);
         seen?.set(key, state);
         if (row === open) fill(row);
+        else act(row);
       }
       for (const [key, row] of rows) {
         if (present.has(key)) continue;

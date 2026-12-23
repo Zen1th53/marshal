@@ -94,9 +94,10 @@
 /* A task opened in its place. */
 .ct-fold { display:grid; gap:18px; padding:4px 0 24px 30px; }
 .ct-actions, .ct-acts, .ct-ask { display:flex; flex-wrap:wrap; gap:8px; }
-.ct-actions { flex-direction:column; }
+.ct-actions { flex-direction:column; padding:6px 0 18px 30px; flex-wrap:nowrap; }
 .ct-actions:empty, .ct-facts:empty, .ct-record:empty { display:none; }
-.ct-ask .ct-field { flex:1 1 260px; min-height:36px; padding:6px 12px; border:1px solid var(--control-edge); border-radius:var(--radius-sm); background:var(--panel); color:var(--text); font:14px/1.5 var(--mono); caret-color:var(--accent); }
+.ct-ask { align-items:center; }
+.ct-ask .ct-field { flex:1 1 260px; height:36px; min-height:36px; padding:6px 12px; border:1px solid var(--control-edge); border-radius:var(--radius-sm); background:var(--panel); color:var(--text); font:14px/1.5 var(--mono); caret-color:var(--accent); }
 .ct-ask .ct-field::placeholder { color:var(--muted); }
 .ct-facts { display:grid; gap:8px; font-size:14px; }
 .ct-record { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:18px 28px; }
@@ -120,6 +121,7 @@
   #console-shell .cv .ct-toggle { column-gap:12px; }
   .ct-result { grid-column:2 / -1; order:4; margin-top:3px; text-align:left; white-space:normal; }
   .ct-fold { padding-left:0; }
+  .ct-actions { padding-left:28px; }
   .ct-record { grid-template-columns:minmax(0,1fr); }
 }
 @media (prefers-reduced-motion:reduce) {
