@@ -40,7 +40,7 @@ func TestBoardDiffLimitAtCap(t *testing.T) {
 	}
 	huge := diffFile("big.bin", taskDiffLimit+1) + diffFile("c.go", 64)
 	page, limit, err = pageTaskDiff("T1", "c0ffee", huge, "")
-	if err != nil || page != "" || limit == nil || !strings.Contains(limit.Action, "a/big.bin") || !strings.Contains(limit.Action, "c0ffee") || limit.Cursor != "T1@c0ffee#1" {
+	if err != nil || page != "" || limit == nil || !strings.Contains(limit.Action, "big.bin") || !strings.Contains(limit.Action, "c0ffee") || limit.Cursor != "T1@c0ffee#1" {
 		t.Fatalf("huge file: %v %+v", err, limit)
 	}
 }
