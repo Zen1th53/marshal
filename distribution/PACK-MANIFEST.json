@@ -26816,18 +26816,18 @@
     },
     {
       "path": "tools/effect-inventory/main.go",
-      "sha256": "9b4df74a123ef49bf23c4911f4c3ffd748ad9d446f1f13f0c643c86e979ac7ed",
-      "bytes": 14184
+      "sha256": "5814798ea89f1d6e9404f629507fea6cb2d54346dcf161500ea637ca040345e0",
+      "bytes": 17965
     },
     {
       "path": "tools/effect-inventory/main_test.go",
-      "sha256": "f1f73a521c3a38d72c9a771fd36ba703b029d72c612c555c314d87d0bbf76157",
-      "bytes": 13525
+      "sha256": "908c8656c4b841410477d64995a9d234d01ce6ef39ed5f07bf3245ef3bcd9385",
+      "bytes": 15024
     },
     {
       "path": "tools/effect-inventory/sites.csv",
-      "sha256": "1929f17285d7f8a7a29c3ec05b59e8450832cf9801433b0ea7f03c131ed63a3f",
-      "bytes": 651839
+      "sha256": "c6357a461c0936aad9b2e22320b019f24049c5ce6260d6613103fb12afdb34d4",
+      "bytes": 661650
     },
     {
       "path": "tools/extreme/prq/main_default.go",
