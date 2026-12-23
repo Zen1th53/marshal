@@ -656,7 +656,22 @@ func showStates(t *testing.T) []*showScene {
 		{Provider: "codex", Dispatch: true, State: vm.LimitUsable},
 		{Provider: "agy", Dispatch: true, State: vm.LimitNotInstalled, Stale: true}}
 	first.begin("States", "first", "The first start")
-	return append(all, first.scenes...)
+	all = append(all, first.scenes...)
+	for _, s := range []struct {
+		id, title            string
+		claude, codex, other vm.LimitState
+	}{
+		{"first-one", "The first start: one engine is ready", vm.LimitUsable, vm.LimitNotInstalled, vm.LimitNotInstalled},
+		{"first-signed-out", "The first start: nobody is signed in", vm.LimitNotSignedIn, vm.LimitNotSignedIn, vm.LimitNotSignedIn},
+		{"first-none", "The first start: no engine at all", vm.LimitNotInstalled, vm.LimitNotInstalled, vm.LimitNotInstalled},
+		{"first-unknown", "The first start: not checked yet", vm.LimitNotChecked, vm.LimitNotChecked, vm.LimitNotInstalled},
+	} {
+		g := showManual(t)
+		g.board.Limits = []vm.ProviderLimits{{Provider: "claude", Dispatch: true, State: s.claude}, {Provider: "codex", Dispatch: true, State: s.codex}, {Provider: "agy", Dispatch: true, State: s.other}}
+		g.begin("States", s.id, s.title)
+		all = append(all, g.scenes...)
+	}
+	return all
 }
 
 func TestShowroomFrames(t *testing.T) {

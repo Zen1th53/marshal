@@ -124,8 +124,10 @@
   // shows its own recorded work, and the conversation comes back as it was left.
   const homes = {tasks: "tasks", reviews: "reviews", architecture: "arch-accepted", limits: "limits", logs: "logs", host: "host", settings: "settings",
     memory: "memory", team: "team", activity: "activity", report: "report"};
+  const theirs = {"first-signed-out": {limits: "limits-signed-out"}};
   let talk = null;
   function visit(view) {
+    const home = theirs[scene.id]?.[view] || homes[view];
     if (!view || view === (scene.view || "chat")) return;
     if (view === "chat") {
       clear();
@@ -134,10 +136,10 @@
       talk = null;
       advance(scene.steps.length - 1);
       send();
-    } else if (scenes.has(homes[view])) {
+    } else if (scenes.has(home)) {
       if (!scene.view) talk = {scene, step, frame, stopped, began};
       viewOpen = null;
-      play(homes[view]);
+      play(home);
       send();
     }
   }

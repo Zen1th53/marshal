@@ -34,7 +34,7 @@ export const sections = [
   {id: "limits", name: "Limits", group: "Marshal", says: "How much each provider has left, and when it starts again."},
   {id: "activity", name: "Activity", group: "Marshal", says: "Everything that happened, newest first."},
   {id: "logs", name: "Logs", group: "Marshal", says: "The lines behind it, as they come."},
-  {id: "host", name: "This computer", group: "Marshal", says: "Processor, memory, disk and temperature."},
+  {id: "host", name: "This computer", group: "Marshal", says: "Processor, memory, disk, temperature and the version of Marshal."},
   {id: "settings", name: "Settings", group: "end", says: "How Marshal works for you."},
   {id: "report", name: "Report a problem", group: "end", says: "Tell us what went wrong. You see every word before it goes."}
 ];
@@ -74,6 +74,8 @@ export function marks(frame) {
   if (!team && busy) out.team = {text: String(busy), words: busy + (busy === 1 ? " worker busy" : " workers busy")};
   const low = (f.workers || []).filter(w => w.installed && w.leftPct >= 0 && w.leftPct <= 15);
   if (low.length) out.limits = {warn: true, text: Math.min(...low.map(w => w.leftPct)) + "%", words: "one provider has little left"};
+  if (f.system?.updateAvailable) out.host = {text: f.system.updateAvailable, words: "a newer Marshal is available"};
+  if (f.system?.mcpFailed) out.host = {warn: true, words: "a connection failed"};
   if (f.system?.thermalGuard || f.system?.lowDisk) out.host = {warn: true, words: f.system.lowDisk ? "little disk space left" : "the host is warm"};
   return out;
 }

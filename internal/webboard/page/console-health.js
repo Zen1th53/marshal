@@ -438,27 +438,33 @@ function gauge(metric) {
 }
 
 function hostSay(current, top, any) {
-  if (!any) return "Marshal has no reading of this computer yet.";
+  if (!any && !current.mcpFailed) return "Marshal has no reading of this computer yet.";
   const cap = known(current.thermalCap) && current.thermalCap > 0 && current.thermalCap;
   return [
     current.thermalGuard && "It runs hot. " + (cap ? "Marshal keeps at most " + cap + (cap === 1 ? " worker" : " workers") + " until it cools." : "Marshal starts no new worker until it cools."),
     current.lowDisk && "The disk is nearly full. Free some space before the next build.",
-    !current.thermalGuard && !current.lowDisk && "Nothing here holds the work back."
+    current.mcpFailed && "Marshal lost the connection to its own tools.",
+    !current.thermalGuard && !current.lowDisk && !current.mcpFailed && "Nothing here holds the work back."
   ].filter(Boolean).join(" ");
 }
 
 function hostPanel(root) {
   const says = node("p", "cv-says"), work = node("p", "ch-work"), list = node("ul", "ch-gauges"), source = node("p", "ch-source");
+  const about = node("p", "ch-source"), fault = node("p", "ch-work");
   const gauges = metrics.map(gauge);
   list.append(...gauges.map(g => g.el));
-  root.append(node("h1", "", "This computer"), says, work, list, source);
+  root.append(node("h1", "", "This computer"), says, fault, work, list, source, about);
   let samples = [], current = {}, top = {}, lastAt = -Infinity;
   function draw(now) {
     // The point just before the two minutes stays, so the line enters from the edge.
     while (samples.length > 1 && now - samples[1].at > windowMs) samples.shift();
     const any = metrics.some(m => m.valid(current[m.key]));
     setText(says, hostSay(current, top, any));
-    root.setAttribute("data-state", current.thermalGuard || current.lowDisk ? "low" : "ok");
+    root.setAttribute("data-state", current.thermalGuard || current.lowDisk || current.mcpFailed ? "low" : "ok");
+    setText(fault, current.mcpFailed && current.mcpFailure || "");
+    fault.hidden = !fault.textContent;
+    const own = top.version && "Marshal " + top.version;
+    setText(about, current.updateAvailable ? "Marshal " + current.updateAvailable + " is available." + (own ? " You have " + top.version + "." : "") + " A new version is installed from the terminal." : own ? own + "." : "");
     const jobs = [known(top.workers) && top.workers + (top.workers === 1 ? " worker" : " workers") + " building",
       known(top.reviewing) && top.reviewing > 0 && top.reviewing + " reviewing"].filter(Boolean).join(", ");
     setText(work, jobs && jobs + ".");

@@ -18,6 +18,7 @@
 
   // "One engine is missing.", with required programs named, not counted.
   function headline(rows) {
+    if (signedOut(rows)) return "No engine is signed in.";
     const missing = rows.filter(row => row.state === "missing");
     const engines = missing.filter(row => !row.required).length;
     const parts = missing.filter(row => row.required).map(row => row.label);
@@ -25,6 +26,14 @@
     if (!parts.length) return "";
     const last = parts.pop();
     return (parts.length ? parts.join(", ") + " and " + last : last) + (missing.length === 1 ? " is" : " are") + " missing.";
+  }
+
+  // No engine can work, and at least one only needs its sign-in.
+  function signedOut(rows) {
+    const engines = rows.filter(row => !row.required);
+    return engines.some(row => row.state === "not signed in") &&
+      engines.every(row => row.state === "not signed in" || row.state === "missing") &&
+      !rows.some(row => row.required && row.state === "missing");
   }
 
   // Only the server's firstUse projection may supply guidance. Never derive
@@ -57,7 +66,7 @@
   // Mount once in a dedicated slot. Call update(frame.firstUse) on each
   // snapshot and update(null) on exit. checkAgain requests a fresh snapshot;
   // its return value never establishes readiness.
-  window.MarshalConsoleFirst = function (slot, checkAgain) {
+  window.MarshalConsoleFirst = function (slot, checkAgain, signIn) {
     let previous;
     let generation = 0;
     const resets = new Map();
@@ -170,12 +179,20 @@
         if (text) install(parent, text, row.label);
       }
 
+      if (typeof signIn === "function" && signedOut(data.rows)) {
+        card.append(element("p", "Marshal works through an engine's own account. Sign in to one of them to begin."));
+        const go = element("button", "Sign in to an engine");
+        go.type = "button";
+        go.onclick = () => { if (version === generation) signIn(); };
+        card.append(go);
+      }
       if (typeof checkAgain === "function") {
         check = button("Check again", async node => {
           node.textContent = "Checking…";
           await checkAgain();
           return "Check again";
         }, () => "Check failed. Try again");
+        if (signedOut(data.rows) && typeof signIn === "function") check.className = "first-continue";
         card.append(check);
       }
       if (skip) {

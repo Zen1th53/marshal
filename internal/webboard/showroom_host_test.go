@@ -87,6 +87,16 @@ func showLimitViews(t *testing.T) []*showView {
 	add(v, "limits-unknown", "Limits: an old reading, none yet, not signed in")
 
 	v = showLimits(t)
+	v.caps = nil
+	for i, id := range []string{"claude", "codex", "agy"} {
+		v.board.Limits[i] = vm.ProviderLimits{Provider: id, State: vm.LimitNotSignedIn, Account: "synthetic-" + id, OnlyAccount: true, Dispatch: true}
+		v.board.Workers[i].SignedIn, v.board.Workers[i].Facts = false, nil
+		v.caps = append(v.caps, showProvider("team/provider.signin.start", id))
+	}
+	v.board.Limits = v.board.Limits[:3]
+	add(v, "limits-signed-out", "Limits: nobody is signed in")
+
+	v = showLimits(t)
 	v.board.Limits, v.board.Workers, v.board.Marshal, v.caps = nil, nil, vm.Marshal{}, nil
 	add(v, "limits-empty", "Limits: no engine reported")
 	return out
@@ -98,15 +108,20 @@ func showHostViews(t *testing.T) []*showView {
 		talk := showManual(t)
 		v := newViewStage(t, talk.board, string(marshal.WorkModeManual))
 		v.thread = talk.thread
-		v.board.System, v.board.Top.Workers, v.board.Top.Reviewing = s, 2, 1
+		v.board.System, v.board.Top.Workers, v.board.Top.Reviewing, v.board.Top.Version = s, 2, 1, "1.1.0"
 		return v
 	}
 	calm := vm.System{CPUPct: 34, MemPct: 52, DiskPct: 58, TempC: 61, Memory: vm.Space{Used: 33 * gb, Total: 64 * gb}, Disk: vm.Space{Used: 580 * gb, Total: 1000 * gb}}
 	hot := vm.System{CPUPct: 97, MemPct: 88, DiskPct: 96, TempC: 94, Memory: vm.Space{Used: 56 * gb, Total: 64 * gb}, Disk: vm.Space{Used: 960 * gb, Total: 1000 * gb},
 		ThermalGuard: true, ThermalCap: 2, LowDisk: true}
+	newer, cut := calm, calm
+	newer.UpdateAvailable = "1.1.1"
+	cut.MCPFailed, cut.MCPFailure = true, "The Marshal chat lost its MCP connection."
 	return []*showView{
 		stage(calm).view("host", "host", "This computer: two workers build"),
 		stage(hot).view("host", "host-hot", "This computer: hot, and the disk nearly full"),
+		stage(newer).view("host", "host-newer", "This computer: a newer Marshal"),
+		stage(cut).view("host", "host-cut", "This computer: a connection failed"),
 		stage(vm.System{CPUPct: -1, MemPct: -1, DiskPct: -1, TempC: -1}).view("host", "host-unknown", "This computer: no reading"),
 	}
 }

@@ -2225,6 +2225,7 @@
       firstWritable = writable;
       consoleFirst = firstModule.mountConsoleFirstAdapter(slot, {
         recheck: writable ? recheckConsoleFirst : undefined,
+        signIn: function () { goSection("limits"); },
         refresh: function () {
           if (route.name !== "console" || !frame || conversationClosed) return;
           renderConsole(frame);
