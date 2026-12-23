@@ -187,6 +187,10 @@ func (w *Workspace) beginConsoleInput(event KeyEvent) {
 	if !w.composing() && (event.Type == KeyPaste || event.Type == KeyRune && !strings.ContainsRune("/jkcD", event.Rune)) {
 		w.closeBoardAnswer()
 	}
+	// What is typed while the opening plays ends it and is not lost.
+	if (event.Type == KeyPaste || event.Type == KeyRune) && w.openingAnimating() && !w.answerWaitsForOwner() {
+		w.endOpening()
+	}
 	if !w.consoleAttentionFree() {
 		return
 	}
