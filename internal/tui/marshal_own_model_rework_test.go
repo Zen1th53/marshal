@@ -505,16 +505,19 @@ func webOwnRow(t *testing.T, w *Workspace, key string) settingscatalog.Row {
 // capability the Board offers now.
 func webSetOwn(t *testing.T, w *Workspace, requestID, key, value string, before func()) webboard.Result {
 	t.Helper()
-	state := w.webSettingsStateContext(t.Context())
+	// A read that ran out of time offers nothing; the Board reads again for
+	// its next frame.
+	var state webboard.SettingsState
 	var offered *webboard.SettingCapability
-	for i, c := range state.Capabilities {
-		if c.Op == "settings/set" && c.Target.Kind == "setting" && c.Target.ID == key {
-			offered = &state.Capabilities[i]
+	chatWaitFor(t, "the Web Board to offer "+key, func() bool {
+		state = w.webSettingsStateContext(t.Context())
+		for i, c := range state.Capabilities {
+			if c.Op == "settings/set" && c.Target.Kind == "setting" && c.Target.ID == key {
+				offered = &state.Capabilities[i]
+			}
 		}
-	}
-	if offered == nil {
-		t.Fatalf("the Web Board does not offer to set %s", key)
-	}
+		return offered != nil
+	})
 	if len(offered.Values) != 0 {
 		t.Fatalf("%s is offered with fixed values %v", key, offered.Values)
 	}

@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/statepath"
 )
 
 // A project copied and adopted, then moved to another path, is adopted again
@@ -80,5 +82,41 @@ func TestMovedProjectWithOpenWindowIsRefusedAtOnce(t *testing.T) {
 		}
 	case <-time.After(10 * time.Second):
 		t.Fatal("adoption waited for the window at the old location")
+	}
+}
+
+// A copy has none of the original's waiting messages, so it does not keep their
+// pictures either. A moved project keeps both.
+func TestCopiedProjectLeavesWaitingPicturesBehind(t *testing.T) {
+	ctx := t.Context()
+	original := runtimeRepo(t).Path()
+	if _, err := Bootstrap(ctx, original); err != nil {
+		t.Fatal(err)
+	}
+	picture := filepath.Join(pictureFolder, "synthetic-picture")
+	if err := os.MkdirAll(statepath.Path(original, pictureFolder), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(statepath.Path(original, picture), []byte("synthetic"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copied, moved := original+"-copy", original+"-moved"
+	if out, err := exec.Command("cp", "-R", original, copied).CombinedOutput(); err != nil {
+		t.Skipf("cannot copy the project here: %v %s", err, out)
+	}
+	if err := AdoptProject(ctx, copied); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(statepath.Path(copied, picture)); !errors.Is(err, os.ErrNotExist) {
+		t.Fatalf("the copy kept a picture: %v", err)
+	}
+	if err := os.Rename(original, moved); err != nil {
+		t.Skipf("cannot move the project here: %v", err)
+	}
+	if err := AdoptProject(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(statepath.Path(moved, picture)); err != nil {
+		t.Fatalf("the moved project lost a picture: %v", err)
 	}
 }

@@ -998,3 +998,30 @@ func TestSettingsObserverCountsRunningWorkers(t *testing.T) {
 	count(0)
 	h.noCLIRan()
 }
+
+// Where the project names no Marshal, the record names the one a start would
+// take: an engine without a sign-in is passed over.
+func TestSettingsObserverNamesTheReadyMarshal(t *testing.T) {
+	s, _ := marshalFixture(t, 1)
+	h := observeHost(t, s.Store, s.ProjectID)
+	settings := marshal.DefaultSettings()
+	named := func(out string) string {
+		facts := map[string]providerFacts{}
+		for _, id := range providerspec.WorkerIDs() {
+			f := h.provider(t.Context(), settings, h.polling.Quotas(), id, h.trace.at)
+			if id == out {
+				f.provider.SignedIn = decide.Reading[bool]{Known: true}
+			}
+			facts[id] = f
+		}
+		chat, _ := h.marshalChat(t.Context(), settings, h.polling.Quotas(), facts, h.trace.at)
+		return chat.Provider.Value
+	}
+	order := MarshalPickOrder()
+	if got := named(""); got != order[0] {
+		t.Fatalf("with nothing known: %q, want %q", got, order[0])
+	}
+	if got := named(order[0]); got != order[1] {
+		t.Fatalf("with %s signed out: %q, want %q", order[0], got, order[1])
+	}
+}

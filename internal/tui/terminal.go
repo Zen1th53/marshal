@@ -125,6 +125,8 @@ type Terminal struct {
 	// pasteCut is set once a paste grew over pasteMax; the rest of it is
 	// dropped until it ends.
 	pasteCut bool
+	// pasteRest is set while the rest of a paste that stalled may still come.
+	pasteRest bool
 	// quiet is how long a lone ESC or a cut sequence waits for the rest.
 	quiet time.Duration
 
@@ -150,6 +152,7 @@ const (
 	modePaste
 	modeMouse
 	modeTitle // the title and the state of the program (program_status.go)
+	modeFrame // synchronized frames: one that was cut leaves the terminal holding
 )
 
 const (
@@ -166,6 +169,9 @@ func (m terminalMode) undo() string {
 		return ""
 	}
 	out := ""
+	if m&modeFrame != 0 {
+		out += synchronizedEnd
+	}
 	if m&modeTitle != 0 {
 		out += titleBack
 	}
@@ -300,18 +306,33 @@ func (t *Terminal) MakeRaw() error {
 // after it reaches the terminal.
 func (t *Terminal) handBack() {
 	t.mu.Lock()
-	undo, state := t.modes.undo(), t.oldState
+	undo, state, mouse := t.modes.undo(), t.oldState, t.mouseUsed
 	t.modes, t.oldState = 0, nil
 	t.mu.Unlock()
 	if w, ok := t.out.(*terminalWriter); ok {
 		w.handBack(undo)
 	}
 	if state != nil {
+		if mouse {
+			// One reader at a time; a terminal lent to a program is not ours.
+			if giveBack, ok := t.loan.lend(); ok {
+				defer giveBack()
+				t.dropLateReports()
+			}
+		}
 		_ = term.Restore(t.inFd, state)
 	}
 	if t.endNow != nil {
 		t.endNow()
 	}
+}
+
+// frameOpened notes that frames are synchronized from now on, so that the
+// terminal is told to stop holding one when it is given back.
+func (t *Terminal) frameOpened() {
+	t.mu.Lock()
+	t.modes |= modeFrame
+	t.mu.Unlock()
 }
 
 // Restore switches off what is still on and returns the terminal to its
@@ -507,6 +528,8 @@ func (t *Terminal) ReadKeyContext(ctx context.Context) (KeyEvent, error) {
 			if bytes.HasPrefix(t.readBuf, []byte(pasteStart)) {
 				evt, consumed, pasteScan = t.takePaste(pasteScan)
 				wait = t.pasteQuiet()
+			} else if rest, n := t.takePasteRest(); n > 0 {
+				evt, consumed = rest, n
 			} else if t.timed() && t.readErr == nil && unfinishedEscape(t.readBuf) {
 				wait = max(t.quiet, time.Millisecond)
 			} else {
@@ -601,6 +624,7 @@ func unfinishedEscape(b []byte) bool {
 func (t *Terminal) decideQuiet() (KeyEvent, int) {
 	b := t.readBuf
 	if bytes.HasPrefix(b, []byte(pasteStart)) {
+		t.pasteRest = true
 		return t.endPaste(len(b), len(b), true)
 	}
 	if len(b) <= 2 {
@@ -630,6 +654,41 @@ func (t *Terminal) takePaste(scan int) (KeyEvent, int, int) {
 		next = limit
 	}
 	return KeyEvent{}, 0, next
+}
+
+// takePasteRest is what still came of a paste that had stalled: text up to its
+// end marker, or several characters read at once. One character alone is a key
+// again, since the end marker may be lost.
+func (t *Terminal) takePasteRest() (KeyEvent, int) {
+	if !t.pasteRest {
+		return KeyEvent{}, 0
+	}
+	b := t.readBuf
+	if i := bytes.Index(b, []byte(pasteEnd)); i >= 0 {
+		t.pasteRest = false
+		n := i + len(pasteEnd)
+		return KeyEvent{Type: KeyPaste, Paste: string(b[:i]), Raw: b[:n]}, n
+	}
+	if len(b) > 1 && bytes.HasPrefix([]byte(pasteEnd), b) {
+		return KeyEvent{}, 0
+	}
+	n := len(b)
+	if esc := bytes.IndexByte(b, 0x1b); esc >= 0 {
+		n = esc
+	}
+	for i := 1; i < utf8.UTFMax && i < n; i++ {
+		if tail := b[n-i : n]; utf8.RuneStart(tail[0]) {
+			if !utf8.FullRune(tail) {
+				n -= i // the other half of a character is still to come
+			}
+			break
+		}
+	}
+	if utf8.RuneCount(b[:n]) < 2 {
+		t.pasteRest = false
+		return KeyEvent{}, 0
+	}
+	return KeyEvent{Type: KeyPaste, Paste: string(b[:n]), PasteCut: true, Raw: b[:n]}, n
 }
 
 // endPaste is the paste whose text ends at end in readBuf.

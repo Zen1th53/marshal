@@ -104,8 +104,13 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 	if v.Preference.Advanced {
 		advanced = " adv "
 	}
-	if b.Top.Inbox > 0 {
-		waits = fmt.Sprintf(" %d waits ", b.Top.Inbox)
+	// The count of the window's title and of the Web Board. No number stands
+	// here while it is not exact.
+	if a := vm.OwnerAttention(b, vm.ProjectConsole(b)); a != nil {
+		waits = " waits "
+		if n, exact := a.Waiting(); exact {
+			waits = fmt.Sprintf(" %d waits ", n)
+		}
 	}
 	extra := len(advanced) + len(waits)
 	// Each segment has two spaces and shares a separator with its neighbour.

@@ -278,7 +278,11 @@ func (w *Workspace) memoryCardPolled(ctx context.Context, req permission.Request
 	card, ok := w.permissions.build.memoryCards[memoryCardID(req)]
 	w.permissions.mu.Unlock()
 	if !ok {
-		return false
+		if !w.memoryHeldWithoutChat(ctx, req) {
+			return false
+		}
+		w.showOwnerCard(req)
+		return true
 	}
 	decided, ended := w.memoryDecided(ctx, req), false
 	if req.SourceLaunch != "" && w.store != nil {
@@ -304,6 +308,31 @@ func (w *Workspace) memoryCardPolled(ctx context.Context, req permission.Request
 		w.closeUnansweredRequest(ctx, card, "", "", "the chat that proposed it ended")
 	}
 	return true
+}
+
+// memoryHeldWithoutChat reports whether a memory review already waited for the
+// owner before a restart while no Marshal chat runs now: the owner decides it,
+// so its card needs no chat. A chat's own proposal is different, no answer to
+// it applies until its chat is back. The record is read once, before the
+// review begins to wait for a chat; with a chat redeliveryWaiting reads it.
+func (w *Workspace) memoryHeldWithoutChat(ctx context.Context, req permission.Request) bool {
+	if w.runtime == nil || req.SourceLaunch != "" || !ownerSettlesMemory(req) {
+		return false
+	}
+	if _, live := w.nativeChatDecisionTarget(); live {
+		return false
+	}
+	w.permissions.mu.Lock()
+	looked := w.permissions.build.awaiting[req.Key()]
+	w.permissions.mu.Unlock()
+	if looked {
+		return false
+	}
+	held, err := w.runtime.HeldForOwner(ctx, req)
+	if err != nil {
+		w.logTUIError("read requests waiting for the owner", err)
+	}
+	return held
 }
 
 func unansweredRequestWords(kind string) string {

@@ -688,3 +688,27 @@ for (const gap of ["lost", "resync", "unavailable"]) {
 
 dispose();
 assert.ok(observers[0].disconnected);
+
+// A cut answer has its advice in one row of its own, below the answer, and
+// only a cut one.
+{
+  const {update, element, dispose} = vm.runInNewContext(script + "\ncreateConsoleThread()", {document, ResizeObserver});
+  const turn = more => update({available: true, turns: [{id: "a", state: "interrupted", prompt: "Go", blocks:
+    [{id: "1", kind: "text", state: "interrupted", text: "Half an"}], ...more}]});
+  const text = "Send the message again to go on.";
+  const rows = () => element.visibleText().split(text).length - 1;
+  turn({advice: text});
+  assert.equal(rows(), 0, "advice without a cut");
+  turn({cut: "Cut off by the mode change"});
+  assert.equal(rows(), 0);
+  turn({cut: "Cut off by the mode change", advice: text});
+  assert.equal(rows(), 1);
+  assert.ok(element.visibleText().indexOf(text) > element.visibleText().indexOf("Half an"));
+  turn({cut: "Cut off by the mode change", advice: text});
+  assert.equal(rows(), 1, "a repaint does not repeat it");
+  turn({cut: "Cut off by the mode change", advice: injection});
+  assert.ok(element.visibleText().includes(injection), "it is text");
+  turn({});
+  assert.equal(rows(), 0);
+  dispose();
+}

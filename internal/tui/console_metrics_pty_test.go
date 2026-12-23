@@ -4,7 +4,10 @@ package tui
 
 import (
 	"context"
+	"encoding/json"
 	"os"
+	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -16,6 +19,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/store"
 	"github.com/Zen1th53/marshal/internal/testutil/testgit"
 	"github.com/Zen1th53/marshal/internal/usage"
+	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
 func TestPTYConsoleMetrics(t *testing.T) {
@@ -29,7 +33,8 @@ func TestPTYConsoleMetrics(t *testing.T) {
 		t.Fatal(err)
 	}
 	const rows, wide = 40, 120
-	env := []string{child + "=1", "MARSHAL_WEB_OPEN=0", "MARSHAL_CLOUD_ENDPOINT=off", "MARSHAL_TEST_CLASSIC_SCREEN=", "TMPDIR=" + t.TempDir()}
+	link := filepath.Join(t.TempDir(), "board-link")
+	env := []string{child + "=1", child + "_LINK=" + link, "MARSHAL_WEB_OPEN=0", "MARSHAL_CLOUD_ENDPOINT=off", "MARSHAL_TEST_CLASSIC_SCREEN=", "TMPDIR=" + t.TempDir()}
 	s := startPTYTUIUntil(t, rows, wide, bin, t.TempDir(), env, " TYPE ", "-test.run=^TestPTYConsoleMetrics$", "-test.count=1")
 	// Only the final row of the replayed screen can prove that the editor
 	// changed the line. The unchecked preview already shows the speed.
@@ -54,6 +59,29 @@ func TestPTYConsoleMetrics(t *testing.T) {
 		}
 		t.Fatalf("waiting for %s %q %q at %d columns:\n%s", focus, box, order, cols, screen)
 	}
+	written, err := os.ReadFile(link)
+	if err != nil {
+		t.Fatal(err)
+	}
+	page := openWebLink(t, string(written))
+	// The Web editor of the same session has the choice that the terminal saved.
+	// An open page reads the display settings again after at most five seconds.
+	web := func(enabled bool) {
+		t.Helper()
+		for deadline := time.Now().Add(ptyWait(15 * time.Second)); time.Now().Before(deadline); time.Sleep(100 * time.Millisecond) {
+			var frame webboard.Frame
+			body, _ := page.connect()
+			if err := json.Unmarshal(body, &frame); err != nil {
+				t.Fatal(err)
+			}
+			if a := frame.SettingsActions; a != nil && a.Console != nil &&
+				slices.Contains(a.Console.Preference.Layout, settingscatalog.StatusSegment{ID: "rate", Enabled: enabled}) {
+				return
+			}
+		}
+		t.Fatalf("the Web editor does not show Model speed as %t", enabled)
+	}
+	web(false)
 	const initial = "claude fixture-model-long › manual"
 	const enabled = "42 t/s › " + initial
 	wait(wide, "TYPE", "", initial)
@@ -65,12 +93,19 @@ func TestPTYConsoleMetrics(t *testing.T) {
 	time.Sleep(typingSpaceGap)
 	s.send(" ")
 	wait(wide, "KEYS", "[x]", "")
+	web(true)
 	s.send("\x1b")
 	wait(wide, "KEYS", "", enabled)
 	setWinsize(s.master, rows, 48)
 	wait(48, "KEYS", "", initial)
 	setWinsize(s.master, rows, wide)
 	wait(wide, "KEYS", "", enabled)
+	s.send("S")
+	wait(wide, "KEYS", "[x]", "")
+	time.Sleep(typingSpaceGap)
+	s.send(" ")
+	wait(wide, "KEYS", "[ ]", "")
+	web(false)
 }
 
 func runConsoleMetricsFixture(t *testing.T) {
@@ -80,7 +115,8 @@ func runConsoleMetricsFixture(t *testing.T) {
 	root := testgit.New(t).Path()
 	t.Chdir(root)
 	w.workDir = root
-	w.closeWebBoard()
+	w.store, _ = webSettingsTestStore(t)
+	w.projectID = "project"
 	launchDoctor = func(context.Context, string, doctor.Options) doctor.Report { return passReport() }
 	if err := w.savePlannerChoice(root, "claude"); err != nil {
 		t.Fatal(err)
@@ -131,6 +167,17 @@ func runConsoleMetricsFixture(t *testing.T) {
 		if row.State != vm.EngineReady {
 			t.Fatalf("engine unavailable: %v", row)
 		}
+	}
+	server, err := w.webBoardServer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	link, err := server.Link()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(os.Getenv("MARSHAL_TEST_CONSOLE_METRICS_LINK"), []byte(link), 0o600); err != nil {
+		t.Fatal(err)
 	}
 	if err := w.runRawTerminal(t.Context()); err != nil {
 		t.Fatal(err)

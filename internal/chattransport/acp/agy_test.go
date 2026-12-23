@@ -1,8 +1,10 @@
 package acp
 
 import (
+	"context"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/Zen1th53/marshal/internal/chattransport"
@@ -267,4 +269,30 @@ func TestAgyNames(t *testing.T) {
 	if want := "agy does not report the limits of the account. It does not always send its thinking text, and it does not offer going back to an earlier message."; some != want {
 		t.Errorf("%q", some)
 	}
+}
+
+// The version is asked once. The greeting names it at every start anyway.
+func TestAgyVersionIsAskedOnce(t *testing.T) {
+	a := agyAgent()
+	runner := &countingRunner{scriptedAgent: a}
+	s := agy(t, runner, AgyOptions{})
+	if err := s.Start(timeout(t, patience), launch()); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Resume(timeout(t, patience), chattransport.SessionRef{ID: "saved"}); err != nil {
+		t.Fatal(err)
+	}
+	if n := runner.asked.Load(); n != 1 {
+		t.Fatalf("asked %d times", n)
+	}
+}
+
+type countingRunner struct {
+	*scriptedAgent
+	asked atomic.Int32
+}
+
+func (r *countingRunner) Output(ctx context.Context, binary string, args ...string) ([]byte, error) {
+	r.asked.Add(1)
+	return r.scriptedAgent.Output(ctx, binary, args...)
 }

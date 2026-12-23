@@ -161,6 +161,9 @@ type PermissionAsk struct {
 type Decision struct {
 	Allow   bool
 	Message string // shown to the model on deny
+	// Answers are the owner's answers to a question, by the text of each. Only
+	// an allowed request has them.
+	Answers map[string]string
 }
 
 // Session is how a transport launches its provider. Args are the provider's
