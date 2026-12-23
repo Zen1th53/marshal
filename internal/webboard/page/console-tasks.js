@@ -376,6 +376,23 @@ export function createConsoleTasks(root, view, hooks = {}) {
     const fold = node(item, "div", "ct-fold");
     const facts = node(fold, "div", "ct-facts");
     const record = node(fold, "div", "ct-record");
+    // The address of this task alone. It opens on this computer.
+    const link = node(node(fold, "div", "ct-link"), "button", "ct-copylink", "Copy link");
+    link.type = "button";
+    link.setAttribute("aria-live", "polite");
+    link.onclick = async () => {
+      const url = location.origin + location.pathname + "#console/" + view + "/" + encodeURIComponent(row.id);
+      try {
+        await navigator.clipboard.writeText(url);
+        setText(link, "Copied");
+      } catch {
+        setText(link, url); // It can be selected and copied by hand.
+      }
+      clearTimeout(linkTimer);
+      linkTimer = setTimeout(() => setText(link, "Copy link"), 4000);
+      linkTimer?.unref?.();
+    };
+    let linkTimer;
     const row = {key, item, toggle, mark, name, result, why, who, engine, meta, live, fold, facts, record, actions};
     toggle.setAttribute("aria-expanded", "false");
     item.onpointerleave = () => { if (held?.row === row) release(); };

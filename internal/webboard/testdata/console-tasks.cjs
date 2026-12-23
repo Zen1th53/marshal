@@ -374,3 +374,22 @@ test("what a worker does now appears when the sheet's script arrives after the v
     delete globalThis.createConsoleRuns;
   }
 });
+
+test("an open task gives its own address, and nothing else of the page's", async t => {
+  const {root, update, destroy} = await mount();
+  const old = ["location", "navigator"].map(k => [k, Object.getOwnPropertyDescriptor(globalThis, k)]);
+  t.after(() => { destroy(); for (const [k, d] of old) d ? Object.defineProperty(globalThis, k, d) : delete globalThis[k]; });
+  const copied = [];
+  let refuse = false;
+  const put = (k, value) => Object.defineProperty(globalThis, k, {value, configurable: true});
+  put("location", {origin: "http://127.0.0.1:7000", pathname: "/", search: "?token=secret", hash: "#console/tasks"});
+  put("navigator", {clipboard: {writeText: async text => { if (refuse) throw new Error("no"); copied.push(text); }}});
+  update(frame(task));
+  const button = root.all().find(e => e.className === "ct-copylink");
+  await button.onclick();
+  assert.deepEqual(copied, ["http://127.0.0.1:7000/#console/tasks/T1"]);
+  assert.equal(button.textContent, "Copied");
+  refuse = true;
+  await button.onclick();
+  assert.equal(button.textContent, copied[0], "the address can be selected when the browser does not copy");
+});
