@@ -164,6 +164,12 @@ export function mountConsoleSettingsAdapter(root, host) {
     return key === dotsKey ? "Backdrop" : row && host.settingMeta?.(row)?.label || key;
   }
 
+  // The server names a setting by its key. The page says its name.
+  function named(key, text) {
+    const row = key !== dotsKey && rowOf(key), label = row && host.settingMeta?.(row)?.label;
+    return label && text ? text.replaceAll(key, label) : text;
+  }
+
   // check reads the settings again and returns the value a row has now.
   async function check(key) {
     await host.refresh();
@@ -256,7 +262,7 @@ export function mountConsoleSettingsAdapter(root, host) {
       if (error?.name !== "Error") throw new Error("The Board is not answering.");
       await host.refresh();
       open();
-      throw new Error(refusal(key, value, base) || error.message);
+      throw new Error(refusal(key, value, base) || named(key, error.message));
     }
     body.confirmation = preview.confirmation;
     open();
@@ -272,7 +278,7 @@ export function mountConsoleSettingsAdapter(root, host) {
     if (receipt.status === "interrupted") host.interrupted?.(body, receipt);
     settle(body);
     if (receipt.status === "refused" && unexplained.has(receipt.code)) {
-      return {...receipt, result: await explain(key, value, base) || message(receipt)};
+      return {...receipt, result: await explain(key, value, base) || named(key, message(receipt))};
     }
     if (receipt.status === "applied" && receipt.revision && !disposed) {
       applied.set(key, {value: key === dotsKey ? JSON.parse(value).preference : value,
@@ -282,7 +288,7 @@ export function mountConsoleSettingsAdapter(root, host) {
       await host.refresh();
       paint();
     }
-    return {...receipt, result: message(receipt)};
+    return {...receipt, result: named(key, message(receipt))};
   }
 
   // A second change right after a saved one waits for the frame that carries
