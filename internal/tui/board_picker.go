@@ -510,6 +510,7 @@ func (w *Workspace) saveFoundPlanner(ctx context.Context, root string, cands []p
 		return false
 	}
 	if needsPlannerChoice(cands) {
+		w.noteOnlyPlannerLooked(cands)
 		w.askPlanner(plannerQuestion{asked: true})
 		return true
 	}
@@ -579,6 +580,7 @@ func (w *Workspace) decideMarshalPicker(ctx context.Context) bool {
 	}
 	w.askPlanner(plannerQuestion{})
 	if preferred == "" && needsPlannerChoice(cands) {
+		w.noteOnlyPlannerLooked(cands)
 		w.askPlanner(plannerQuestion{asked: true})
 		w.closePicker()
 		return false

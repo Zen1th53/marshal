@@ -16,7 +16,8 @@ import (
 )
 
 // Both Consoles offer the same installed planners and the same recovery
-// action. Reading the card never starts a model call.
+// action. Reading the card starts nothing by itself, except for the only engine
+// that just became ready: it is then taken with the same look as at the start.
 func (w *Workspace) plannerCard(now time.Time) (vm.Decision, bool) {
 	in := w.v2MarshalInput(now)
 	if !in.Probed {
@@ -48,6 +49,7 @@ func (w *Workspace) plannerCard(now time.Time) (vm.Decision, bool) {
 		d.Summary = question.why + " " + d.Summary
 	}
 	var offered, labels []string
+	only := "" // the state of the engine offered last
 	for _, name := range v2ProviderOrder {
 		if !providerspec.CanBeMarshal(name) || !in.provider(name).Installed {
 			continue
@@ -63,10 +65,30 @@ func (w *Workspace) plannerCard(now time.Time) (vm.Decision, bool) {
 		if !in.Probe.Settings.ProviderEnabled(name) {
 			state = "switched off"
 		}
+		only = state
 		label := marshalDisplayName(name) + " · " + state
 		labels = append(labels, label)
 		offered = append(offered, name)
 		d.Choices = append(d.Choices, vm.Choice{ID: console.PlannerChoice, Value: name, Key: strconv.Itoa(len(offered)), Label: label})
+	}
+	if question.over == "" && len(offered) == 1 {
+		name := offered[0]
+		switch {
+		case only == "ready" && w.takeOnlyPlanner(name, question.asked):
+			return vm.Decision{}, false
+		case only == "not signed in" || only == "at limit" || only == "switched off":
+			w.forgetOnlyPlanner()
+		}
+		// Nothing shows that the only engine works. One press chooses it and
+		// finds out.
+		if only == "not checked" && !app.AgyCannotPlan(name) {
+			label := "Check " + strings.TrimSuffix(marshalDisplayName(name), " Code") + " and go on"
+			d.Summary = marshalDisplayName(name) + " was never checked. The check makes one model call."
+			if in.PlannerWait != "" {
+				d.Summary = in.PlannerWait + " " + d.Summary
+			}
+			d.Choices[0].Value, d.Choices[0].Label, labels[0] = "check:"+name, label, label
+		}
 	}
 	if question.over != "" {
 		d.Summary = question.why + " Choose who goes on."
@@ -111,10 +133,74 @@ func (w *Workspace) selectFirstPlanner(provider string) (string, error) {
 	return marshalDisplayName(provider) + " is your Marshal. Type your message and press Enter.", nil
 }
 
+// takeOnlyPlanner takes the only installed engine by itself once it is ready,
+// with the same look as at the start, and reports whether the question about it
+// stays off the screen meanwhile. It looks once each time the engine becomes
+// ready: when the look does not take the engine, the question is the owner's.
+func (w *Workspace) takeOnlyPlanner(name string, asked bool) bool {
+	if project.SavedPlanner(w.providerRoot()) != "" {
+		return false
+	}
+	w.launch.mu.Lock()
+	// Both fields are zero where no check ever ran.
+	phase, checking := w.launch.phase, w.launch.phase == launchChecking && !w.launch.started.IsZero()
+	w.launch.mu.Unlock()
+	// The check at the start makes this choice itself, and a start that is
+	// blocked keeps what it shows. The host of a served Board runs no check.
+	if !asked && checking {
+		return true
+	}
+	if !asked && phase == launchBlocked {
+		return false
+	}
+	s := &w.v2m
+	s.mu.Lock()
+	switch {
+	case s.choosing:
+		s.mu.Unlock()
+		return true
+	case s.onlyTried == name:
+		s.mu.Unlock()
+		return false
+	}
+	s.onlyTried, s.choosing, s.quietChoice = name, true, true
+	s.mu.Unlock()
+	w.startPlannerChoice()
+	return true
+}
+
+// noteOnlyPlannerLooked records that the only engine was looked at and did not
+// pass its check, so the same check does not run again from the card. A missing
+// sign-in or a limit is no such answer: becoming ready is news then.
+func (w *Workspace) noteOnlyPlannerLooked(cands []pickerCand) {
+	if len(cands) != 1 || cands[0].readiness == "" || cands[0].notReady() != "did not pass its check" {
+		return
+	}
+	w.v2m.mu.Lock()
+	w.v2m.onlyTried = cands[0].provider
+	w.v2m.mu.Unlock()
+}
+
+// forgetOnlyPlanner lets the only engine be taken again when it next is ready.
+func (w *Workspace) forgetOnlyPlanner() {
+	w.v2m.mu.Lock()
+	w.v2m.onlyTried = ""
+	w.v2m.mu.Unlock()
+}
+
+// checkPlanner checks the engine the card offers to check, with one model call.
+// At the first choice the same press makes it the Marshal.
 func (w *Workspace) checkPlanner(ctx context.Context, provider string) (string, error) {
+	changed := errors.New("The engine changed. Check the current choice.")
 	why := w.marshalStartWhy.Load()
-	if why == nil || !strings.Contains(*why, app.NoStrongModel+"planner") || project.SavedPlanner(w.providerRoot()) != provider {
-		return "", errors.New("The engine changed. Check the current choice.")
+	first := project.SavedPlanner(w.providerRoot()) == ""
+	if first {
+		card, ok := w.plannerCard(time.Now())
+		if !ok || !slices.ContainsFunc(card.Choices, func(c vm.Choice) bool { return c.Value == "check:"+provider }) {
+			return "", changed
+		}
+	} else if why == nil || !strings.Contains(*why, app.NoStrongModel+"planner") || project.SavedPlanner(w.providerRoot()) != provider {
+		return "", changed
 	}
 	src := w.providerSrc()
 	if src == nil {
@@ -133,10 +219,18 @@ func (w *Workspace) checkPlanner(ctx context.Context, provider string) (string, 
 		w.prov.mu.Unlock()
 		w.wakeProviders()
 	}()
+	if first {
+		if _, err := w.selectFirstPlanner(provider); err != nil {
+			return "", err
+		}
+	}
 	_, err := src.VerifyHarness(ctx, provider, "")
 	if err != nil {
 		return "", err
 	}
 	w.marshalStartWhy.CompareAndSwap(why, nil)
+	if first {
+		return marshalDisplayName(provider) + " is your Marshal. Type your message and press Enter.", nil
+	}
 	return marshalDisplayName(provider) + " is ready. Press Enter to send your message.", nil
 }
