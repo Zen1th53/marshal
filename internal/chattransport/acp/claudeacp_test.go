@@ -1,9 +1,11 @@
 package acp
 
 import (
+	"bufio"
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"slices"
 	"strings"
 	"sync"
@@ -495,5 +497,64 @@ func TestClaudeCrash(t *testing.T) {
 		if end.Turn != "1" || !end.Event.IsError {
 			t.Errorf("%s: %+v", name, end.Event)
 		}
+	}
+}
+
+// The adapter names the tool and the helper's call in its own field.
+func TestClaudeReadsTheAdaptersMarks(t *testing.T) {
+	mark := json.RawMessage(`{"claudeCode":{"toolName":"mcp__marshal__plan","parentToolUseId":"call-1"}}`)
+	if tool, parent := claudeTool(mark), claudeParent(mark); tool != "mcp__marshal__plan" || parent != "call-1" {
+		t.Errorf("tool %q, helper %q", tool, parent)
+	}
+	c, err := newClaude(ClaudeOptions{Model: "opus"}, chattransport.DriverOptions{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if name := c.options.ToolName; name == nil || name(mark) != "mcp__marshal__plan" {
+		t.Error("the driver does not read the tool's name")
+	}
+}
+
+// opensSignedOut is the adapter as it is without a sign-in: it opens a session
+// and only reports that nobody is signed in.
+type opensSignedOut struct{ *acptest.Runner }
+
+type rewritten struct {
+	chattransport.Process
+	out io.Reader
+}
+
+func (r rewritten) Stdout() io.Reader { return r.out }
+
+func (r opensSignedOut) Start(ctx context.Context, binary, dir string, args, env []string) (chattransport.Process, error) {
+	p, err := r.Runner.Start(ctx, binary, dir, args, env)
+	if err != nil {
+		return nil, err
+	}
+	in, out := io.Pipe()
+	go func() {
+		lines := bufio.NewScanner(p.Stdout())
+		for lines.Scan() {
+			line := strings.Replace(lines.Text(), `"state":"authenticated"`, `"state":"unauthenticated"`, 1)
+			_, _ = io.WriteString(out, line+"\n")
+		}
+		_ = out.Close()
+	}()
+	return rewritten{p, in}, nil
+}
+
+func TestClaudeThatOpensSignedOutIsRefused(t *testing.T) {
+	agent := &acptest.Runner{Face: acptest.Claude, Scenarios: []acptest.Scenario{scenario(t, "plain")}}
+	c, err := newClaude(ClaudeOptions{Model: "opus"}, chattransport.DriverOptions{Runner: opensSignedOut{agent}}, func([]byte) {})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	err = c.Start(timeout(t, patience), chattransport.Session{Binary: "/bin/node", Dir: t.TempDir()})
+	refused(t, err, ErrSignIn)
+	has(t, err.Error(), claudeSignIn)
+	if len(agent.Params("session/new")) != 1 || len(agent.Params("authenticate")) != 0 {
+		t.Error("the session was not opened, or Marshal signs in by itself")
 	}
 }

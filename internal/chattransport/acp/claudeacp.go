@@ -157,10 +157,15 @@ func (c *claudeSession) Resume(ctx context.Context, ref chattransport.SessionRef
 	return c.confirm(ctx)
 }
 
-// confirm brings a session that opened with another model to the named one. When
-// that fails it ends the session, before it gets a message.
+// confirm looks at a session before it gets a message. Without a sign-in the
+// adapter opens one all the same, and refuses only the first message; here that
+// is no session. One with another model is brought to the named model, or ended.
 func (c *claudeSession) confirm(ctx context.Context) error {
-	reported := c.reported()
+	reported, signedOut := c.reported()
+	if signedOut {
+		_ = c.Close()
+		return chattransport.Refuse(fmt.Errorf("%s: %w%s", claudeName, ErrSignIn, c.options.signInHint()))
+	}
 	err := claudeModelFits(c.model, reported)
 	if err == nil {
 		c.catchUp()
@@ -169,7 +174,8 @@ func (c *claudeSession) confirm(ctx context.Context) error {
 	for _, m := range reported.List {
 		if m.ID == c.model || claudeFamily(m.ID) != "" && claudeFamily(m.ID) == claudeFamily(c.model) {
 			if c.Configure(ctx, chattransport.Choice{Option: chattransport.OptionModel, Value: m.ID}) == nil {
-				err = claudeModelFits(c.model, c.reported())
+				reported, _ = c.reported()
+				err = claudeModelFits(c.model, reported)
 			}
 			break
 		}
@@ -270,10 +276,13 @@ func claudeQuestion(q chattransport.Question, form json.RawMessage) chattranspor
 	return q
 }
 
-func (c *claudeSession) reported() chattransport.ModelFacts {
+// reported is what the new process said about its model and about the sign-in.
+// An account that it says nothing about does not count as signed out.
+func (c *claudeSession) reported() (model chattransport.ModelFacts, signedOut bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return c.cur.known.facts.Model
+	known := c.cur.known
+	return known.facts.Model, known.stateKnown && known.facts.SignIn == chattransport.SignedOut
 }
 
 // claudeModelFits compares families and not names: the adapter answers with its
