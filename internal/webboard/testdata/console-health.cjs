@@ -326,7 +326,7 @@ test("host history uses only observations, preserves gaps, ages out and never co
   update(frame, now + 1000);
   tick(now + 2000);
   assert.equal(slot.all("svg").length, 0);
-  assert.match(slot.textContent, /It runs hot\. Marshal starts no new worker until it cools\. 2 workers building\..*Temperature Unknown.*Disk 55%/);
+  assert.match(slot.textContent, /It runs hot\. Marshal may start fewer workers until it cools\. 2 workers building\..*Temperature Unknown.*Disk 55%/);
   assert.doesNotMatch(slot.textContent, /°C/);
   vitals({...system, cpuPct: 20, tempC: 45}, now + 5000);
   assert.equal(slot.all("svg").length, 2);
@@ -354,13 +354,16 @@ test("the trace fills its cell with what was really watched, and starts from the
   short.vitals({...system, cpuPct: 30}, now + 12000);
   assert.match(short.cpu().textContent, /20 to 30% in 12 s/);
   assert.deepEqual(line(short.cpu()), [0, 300]);
+  short.tick(now + 40000);
+  assert.match(short.cpu().textContent, /in 12 s/, "nothing was watched since the last reading");
+  assert.deepEqual(line(short.cpu()), [0, 300]);
   short.vitals({...system, cpuPct: 25}, now + 80000);
   assert.match(short.cpu().textContent, /20 to 30% in 1 min 20 s/);
 
-  const history = [-119, -60, -10].map((s, i) => ({at: iso(s), cpuPct: [11, -1, 15][i], memPct: 40, tempC: -1}));
+  const history = [-100, -60, -10].map((s, i) => ({at: iso(s), cpuPct: [11, -1, 15][i], memPct: 40, tempC: -1}));
   const long = await cells({now: iso(0), system: {...system, history}});
-  assert.match(long.cpu().textContent, /11 to 20% in 1 min 59 s/);
-  long.update({now: iso(1), system: {...system, history}}, now + 1000);
+  assert.match(long.cpu().textContent, /11 to 20% in 1 min 40 s/);
+  long.vitals(system, now + 15000);
   assert.match(long.cpu().textContent, /11 to 20% in 2 minutes/);
   assert.equal(long.cpu().all("polyline").length, 1, "an unknown reading leaves a gap");
 });

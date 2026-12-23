@@ -457,9 +457,11 @@ function gauge(metric) {
         return setText(fact, size || (is ? "watched from now on" : "This computer does not say"));
       }
       const least = Math.min(...seen), most = Math.max(...seen);
-      // Until two minutes were watched, what there is fills the cell and the
-      // words give its true length.
-      const watched = Math.min(windowMs, now - read[0].at);
+      // Until two minutes were watched, what there is fills the cell, from the
+      // first reading to the last, and the words give its true length. The
+      // gauges come every few seconds, so a full window may lack a few.
+      const measured = read.at(-1).at - read[0].at, full = measured >= windowMs - 10000;
+      const watched = full ? windowMs : measured, end = full ? now : read.at(-1).at;
       setText(fact, size || (least === most ? "steady for " : least + " to " + most + metric.unit + " in ") + lasted(watched));
       // Real spacing in time, and a gap where nothing was measured. A small
       // change stays small: the scale never covers fewer than ten steps.
@@ -472,7 +474,7 @@ function gauge(metric) {
       };
       for (const s of samples) {
         if (!metric.valid(s[metric.key])) { flush(); continue; }
-        points.push([(300 * (1 - (now - s.at) / watched)).toFixed(1), (20 - 34 * (s[metric.key] - middle) / span).toFixed(1)]);
+        points.push([(300 * (1 - (end - s.at) / watched)).toFixed(1), (20 - 34 * (s[metric.key] - middle) / span).toFixed(1)]);
       }
       flush();
       picture.replaceChildren(graph);
@@ -484,7 +486,7 @@ function hostSay(current, top, any) {
   if (!any && !current.mcpFailed) return "Marshal has no reading of this computer yet.";
   const cap = known(current.thermalCap) && current.thermalCap > 0 && current.thermalCap;
   return [
-    current.thermalGuard && "It runs hot. " + (cap ? "Marshal starts no more than " + cap + (cap === 1 ? " worker" : " workers") + " until it cools." : "Marshal starts no new worker until it cools."),
+    current.thermalGuard && "It runs hot. " + (cap ? "Marshal starts no more than " + cap + (cap === 1 ? " worker" : " workers") + " until it cools." : "Marshal may start fewer workers until it cools."),
     current.lowDisk && "The disk is nearly full. Free some space before the next build.",
     current.mcpFailed && "Marshal lost the connection to its own tools.",
     !current.thermalGuard && !current.lowDisk && !current.mcpFailed && "Nothing here holds the work back."
