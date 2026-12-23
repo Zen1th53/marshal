@@ -21156,8 +21156,8 @@
     },
     {
       "path": "internal/tui/marshal_dockstrip_test.go",
-      "sha256": "72d5f94c3a96323a4fbc72e904d2bce6a85575d0f97fa7a3eee90bd0843646c4",
-      "bytes": 5822
+      "sha256": "c10156d3df0aebf50845ea708303c6469abaf9d7930ab9271358134498272866",
+      "bytes": 5806
     },
     {
       "path": "internal/tui/marshal_draft_failure_test.go",
