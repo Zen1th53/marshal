@@ -260,6 +260,9 @@ func (w *Workspace) handleMarshalPickerKey(ctx context.Context, ev KeyEvent) boo
 	case ev.Type == KeyEsc, ev.Type == KeyRune && ev.Rune == 'm':
 		w.keepPicker(ctx)
 		return true
+	case own && isRune(ev, 'r') && !ev.Burst:
+		w.saveAndRestartPicker(ctx)
+		return true
 	case ev.Type == KeyEnter:
 		w.applyPickerChoice(ctx, cur)
 		return true
@@ -352,8 +355,26 @@ func (w *Workspace) marshalPickerNote() string {
 	return w.marshalPicker.note
 }
 
+const restartPickerRow = "save-and-restart"
+
+func (w *Workspace) saveAndRestartPicker(ctx context.Context) {
+	w.marshalPicker.mu.Lock()
+	cfg, i := w.marshalPicker.cfg, w.marshalPicker.cursor
+	if !w.marshalPicker.open || cfg.own == nil || cfg.own.restartTarget == "" || !cfg.own.changed() || i < 0 || i >= len(cfg.cands) || cfg.cands[i].provider != cfg.current {
+		w.marshalPicker.mu.Unlock()
+		return
+	}
+	cfg.own.restart = true
+	w.marshalPicker.mu.Unlock()
+	w.applyPickerChoice(ctx, i)
+}
+
 // clickMarshalPicker applies the row a click reached, named by its provider.
 func (w *Workspace) clickMarshalPicker(ctx context.Context, provider string) {
+	if provider == restartPickerRow {
+		w.saveAndRestartPicker(ctx)
+		return
+	}
 	w.marshalPicker.mu.Lock()
 	idx := -1
 	for i, c := range w.marshalPicker.cfg.cands {
@@ -514,6 +535,10 @@ func (v boardVisual) marshalPickerOverlay(r layout.Rect, view marshalPickerView)
 	}
 	if view.own != nil {
 		body = append(body, view.own.lines(view.onCurrent())...)
+		if view.onCurrent() && view.own.changed() && view.own.restartTarget != "" && len(body) < h-2 {
+			v.hit(boardHit{row: r.Y + 1 + len(body), x0: r.X + 1 + in, x1: r.X + 1 + in + inner, kind: hitPicker, id: restartPickerRow})
+			body = append(body, "  [r] Save and restart chat now")
+		}
 	}
 	return v.box(title, body, nil, view.hint(arrows), w, h)
 }

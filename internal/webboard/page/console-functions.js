@@ -193,7 +193,7 @@ function createConsoleFunctions(composer) {
     }
     const save = node("button", "Save model and effort");
     save.type = "submit";
-    form.append(node("p", "Type default for the usual one. An effort is minimal, low, medium, high, xhigh, max or ultra."), wrong, save);
+    form.append(node("p", "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Type default for the usual one. An effort is minimal, low, medium, high, xhigh, max or ultra."), wrong, save);
     form.addEventListener("submit", e => {
       e.preventDefault();
       const values = [model.value.trim(), effort.value.trim().toLowerCase()];

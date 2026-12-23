@@ -4962,7 +4962,7 @@
   function providerSetting(p, kind) {
     var name = PROVIDER_NAMES[p];
     if (kind === "enabled") return { g: "providers", label: "Use " + name, help: "Whether Marshal gives new work to " + name + ". Running workers finish first.", opts: { on: ["On", "Marshal may give work to " + name + "."], off: ["Off", "No new work goes to " + name + "."] } };
-    return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers." };
+    return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers. 0 uses the default limit." };
   }
   var SETTING_META = {
     "review-provider": { g: "review", label: "Review provider", help: "Which provider reviews task hand-ins. Changes apply to the next review.",
@@ -4982,10 +4982,10 @@
       opts: { enforce: ["Enforce", "Findings can block delivery."], warn: ["Warn", "Findings are recorded; delivery goes on."], off: ["Off", "Skip the check when the plan allows it."] } },
     "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
     // The model and its effort are one choice: one row, two fields, saved together or not at all.
-    "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "The model and reasoning effort the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
+    "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
     "codex-home": { g: "providers", label: "Codex account", help: "Which Codex account new Codex work uses." },
     "claude-chat-services": { g: "providers", label: "Your Claude services in the Marshal chat" },
-    "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
+    "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers. 0 uses the default limit." },
     "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
     "worker-stall-minutes": { g: "advanced", label: "Stalled-worker watchdog", help: "Minutes of silence before a worker counts as stalled. 0 or off turns it off; blank restores 15.", zero: "Off" },
     "infra-retry-limit": { g: "advanced", label: "Infrastructure retries", help: "How often Marshal retries a task after an infrastructure failure.", zero: "Unlimited" },

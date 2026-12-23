@@ -14,6 +14,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"golang.org/x/sys/unix"
@@ -772,6 +773,13 @@ func ParseNextKey(b []byte) (KeyEvent, int) {
 			return KeyEvent{Type: KeyWordRight, Arrow: true, Alt: true, Raw: b[:4]}, 4
 		}
 
+		// ESC followed by a whole word in one read is typing. Keep
+		// standalone Alt shortcuts when no more letters follow.
+		if len(b) > 2 && strings.ContainsRune("bBfFdDmMpP", rune(b[1])) {
+			if next, _ := utf8.DecodeRune(b[2:]); unicode.IsLetter(next) {
+				return KeyEvent{Type: KeyEsc, Raw: b[:1]}, 1
+			}
+		}
 		// Alt+b, Alt+f, Alt+d
 		if b[1] == 'b' || b[1] == 'B' {
 			return KeyEvent{Type: KeyWordLeft, Raw: b[:2]}, 2

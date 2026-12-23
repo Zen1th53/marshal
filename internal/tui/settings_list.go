@@ -34,7 +34,7 @@ var settingSentences = map[string]string{
 	"design-review":                 "An independent critique of the draft plan before it is approved.",
 	"architecture-conformance":      "Compares each hand-in and merge with the accepted architecture.",
 	"rework-limit":                  "How often a task goes back to its worker after review.",
-	"global-cap":                    "The most workers running together across providers.",
+	"global-cap":                    "The most workers running together across providers. 0 uses the default limit.",
 	"failover-order":                "The order Marshal tries providers for new work and at a limit.",
 	"worker-stall-minutes":          "Minutes of silence before a worker counts as stalled; 0 turns it off.",
 	"manual-build-minutes":          "The time one Manual build may take before its worker is stopped.",
@@ -77,7 +77,7 @@ func settingSentence(r settingscatalog.Row) string {
 		return "Whether Marshal gives new work to " + marshalDisplayName(p) + "."
 	}
 	if p, ok := strings.CutSuffix(r.Key, "-limit"); ok && r.Scope == "project" {
-		return "The most " + marshalDisplayName(p) + " workers at once."
+		return "The most " + marshalDisplayName(p) + " workers at once. 0 uses the default limit."
 	}
 	if first, _, more := strings.Cut(r.Help, ". "); more {
 		return first + "."
@@ -143,7 +143,7 @@ func settingRow(r settingscatalog.Row, note string) PaletteAction {
 	c := listCells{name: r.Key, value: value, text: settingSentence(r)}
 	switch {
 	case r.Key == marshalChoiceRow:
-		c.name, c.text = "marshal model", "The model and thinking level of the Marshal's own conversation."
+		c.name, c.text = "marshal model", "Model and effort apply at the next start of the Marshal chat."
 	case strings.HasSuffix(r.Key, workerChoiceRow):
 		p := strings.TrimSuffix(r.Key, workerChoiceRow)
 		c.name, c.text = p+" workers", "The model and thinking level new "+marshalDisplayName(p)+" tasks start with."

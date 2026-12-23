@@ -338,6 +338,10 @@ func (l *consoleThreadLog) know(facts *control.SessionFacts) bool {
 	if reflect.DeepEqual(l.facts, facts) {
 		return timed
 	}
+	// A model choice can return before its journal event arrives.
+	if l.facts != nil && facts != nil && l.facts.Model.Current != "" && facts.Model.Current != "" && l.facts.Model.Current != facts.Model.Current {
+		l.speed.replies = nil
+	}
 	l.facts = facts
 	l.version++
 	return true

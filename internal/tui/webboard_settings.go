@@ -12,6 +12,8 @@ import (
 	"github.com/Zen1th53/marshal/internal/webboard"
 )
 
+const restartChoiceKey = "marshal-choice-restart"
+
 // webSettingsStateContext advertises settings with a ready local writer.
 func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.SettingsState {
 	w.mu.RLock()
@@ -44,6 +46,9 @@ func (w *Workspace) webSettingsStateContext(ctx context.Context) webboard.Settin
 			// changes them only together, through the marshal-choice key.
 			if ownEditable && d.Key == settingscatalog.MarshalModelKey {
 				state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: settingscatalog.MarshalChoiceKey}, Revision: rec.Revision, MarshalProvider: ownProvider})
+				if target := w.modelRestartTarget(ownProvider); target != "" {
+					state.Capabilities = append(state.Capabilities, webboard.SettingCapability{Op: "settings/set", Target: webboard.Target{Kind: "setting", ID: restartChoiceKey}, Revision: rec.Revision, MarshalProvider: ownProvider, AttemptID: target})
+				}
 			}
 			// When it cannot be edited the row says why (describeMarshalOwnRows).
 			continue
@@ -100,7 +105,7 @@ func (w *Workspace) webSetting(a webboard.Action) webboard.Result {
 		}
 		return res
 	}
-	if i.Op == "settings/set" && (marshalOwnKey(i.Key) || i.Key == settingscatalog.MarshalChoiceKey) {
+	if i.Op == "settings/set" && (marshalOwnKey(i.Key) || i.Key == settingscatalog.MarshalChoiceKey || i.Key == restartChoiceKey) {
 		return w.webMarshalOwnSetting(a, i)
 	}
 	if i.Op == "settings/set" && settingscatalog.WorkerChoiceProvider(i.Key) != "" {
@@ -215,7 +220,7 @@ func (w *Workspace) webMarshalOwnSetting(a webboard.Action, i store.WebIntent) w
 		execute = func() webboard.Result {
 			change := marshalOwnChange{revision: &i.Revision, bindProvider: true}
 			var parseErr error
-			if i.Key == settingscatalog.MarshalChoiceKey {
+			if i.Key == settingscatalog.MarshalChoiceKey || i.Key == restartChoiceKey {
 				// One choice: the model and the effort are saved together.
 				var modelName, effort string
 				modelName, effort, parseErr = settingscatalog.ParseMarshalChoice(i.Value)
@@ -238,7 +243,12 @@ func (w *Workspace) webMarshalOwnSetting(a webboard.Action, i store.WebIntent) w
 			if err == nil {
 				answer, revision, err = w.commitMarshalOwn(w.workers.context(), i.MarshalProvider, change)
 			}
-			receipt := store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: revision, Effects: []string{i.Key}, Result: answer}
+			effect := i.Key
+			if err == nil && i.Key == restartChoiceKey {
+				answer = w.restartForModel(w.workers.context(), i.MarshalProvider, i.AttemptID)
+				effect = settingscatalog.MarshalChoiceKey
+			}
+			receipt := store.WebReceipt{RequestID: i.RequestID, Status: "applied", Code: "applied", Revision: revision, Effects: []string{effect}, Result: answer}
 			res := webboard.Result{Status: "done", Text: answer}
 			if err != nil {
 				// commitMarshalOwn's errors are plain words; the scrub
