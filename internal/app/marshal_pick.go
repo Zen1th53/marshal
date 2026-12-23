@@ -62,11 +62,9 @@ func PickInstalledMarshal(ctx context.Context) MarshalPick {
 	return pickInstalled(ctx, nil)
 }
 
-// pickInstalled takes the only installed CLI, so that its start can say what it
-// is missing, or the only one of several that canPlan accepts. When canPlan
+// pickInstalled takes the only installed CLI that canPlan accepts. When canPlan
 // accepts none or several of them, the owner chooses. Without canPlan the first
-// installed one is the answer. canPlan is not asked when there is nothing to
-// choose between.
+// installed one is the answer.
 func pickInstalled(ctx context.Context, canPlan func(provider string) bool) MarshalPick {
 	installed := func(name string) bool {
 		if ctx.Err() != nil {
@@ -82,7 +80,7 @@ func pickInstalled(ctx context.Context, canPlan func(provider string) bool) Mars
 		}
 	}
 	if len(found) > 0 {
-		if canPlan != nil && len(found) > 1 {
+		if canPlan != nil {
 			ready := slices.DeleteFunc(slices.Clone(found), func(p string) bool { return !canPlan(p) })
 			if len(ready) == 1 {
 				return MarshalPick{Provider: ready[0]}

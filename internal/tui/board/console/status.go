@@ -71,6 +71,7 @@ func (e StatusEditor) Update(keys bool, key string) (next StatusEditor, handled,
 }
 
 type StatusView struct {
+	Cells func(id string, start, end int) // relative to the body after the focus badge
 	StatusEditor
 	Keys, ASCII, Light, Plain bool
 	// Checkout facts that replace those of the Board, when given. The delivery

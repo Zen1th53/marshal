@@ -74,6 +74,9 @@ func TestOpenCodeStoredPlannerAndPlainSession(t *testing.T) {
 	}
 	t.Setenv("PATH", t.TempDir())
 	installPickerStubs(t, "codex", "opencode")
+	if _, err := w.selectFirstPlanner("codex"); err != nil {
+		t.Fatal(err)
+	}
 	if p, _ := w.chooseMarshalProvider(t.Context()); p != "codex" || project.SavedPlanner(root) != p {
 		t.Fatalf("planner %q", p)
 	}

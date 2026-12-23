@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/permission"
@@ -253,5 +254,30 @@ func TestWebInboxChoiceRejectsHiddenInbox(t *testing.T) {
 				t.Fatalf("hidden inbox: %+v", res)
 			}
 		})
+	}
+}
+
+func TestWebInboxToolReason(t *testing.T) {
+	w, _ := receiptTestWorkspace(t, "web")
+	t.Cleanup(w.Close)
+	t.Cleanup(func() { v2Cards.Delete(w) })
+	client := &toolCardClient{}
+	w.executionClient = client
+	w.attached.tools = []permission.Request{{Kind: "marshal-tool", Object: "read", ApprovalBinding: "ask-1"}}
+	w.screen = nil // the host serving the Web has no terminal
+	f := webCard(t, w)
+	webChoice(t, f, fromYouChoice, "deny")
+	webChoice(t, f, "inbox.return", "")
+	result := webDecideNow(t, w, f, "inbox.return", "", nil)
+	if result.Confirm == nil || !result.Confirm.Text || len(client.commands) != 0 {
+		t.Fatalf("expected a reason prompt before denial: %+v", result)
+	}
+	const reason = "Use the notes folder instead"
+	result = webDecideNow(t, w, f, "inbox.return", "", func(a *webboard.Action) {
+		a.Confirmed, a.Text = true, reason
+	})
+	want := control.AnswerPermission{ID: "ask-1", Reason: reason}
+	if result.Status != "done" || len(client.commands) != 1 || client.commands[0].Operation != want {
+		t.Fatalf("expected one denial with the reason: %+v, %+v", result, client.commands)
 	}
 }

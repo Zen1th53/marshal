@@ -36,6 +36,15 @@ func TestModelSpeedInAWindowOpenedLate(t *testing.T) {
 		return *b.Marshal.Rate, b.Marshal.RateSamples
 	}
 	early, h, log := timedConversation(t, "speed-early", reply(usedBy(400, 10*time.Second), 0)...)
+	followed := func(what string, log *consoleThreadLog) {
+		t.Helper()
+		h.mu.Lock()
+		head := uint64(len(h.records))
+		h.mu.Unlock()
+		chatWaitFor(t, what, func() bool { return log.place().Seq == head })
+	}
+	// The window is early only once it has read its start.
+	followed("the early window", log)
 	for range 4 {
 		h.add(reply(usedBy(400, 10*time.Second), 0)...)
 	}
@@ -44,13 +53,6 @@ func TestModelSpeedInAWindowOpenedLate(t *testing.T) {
 		h.add(reply(nil, 100)...)
 	}
 	h.add(reply(usedBy(1000, 10*time.Second), 0)...)
-	followed := func(what string, log *consoleThreadLog) {
-		t.Helper()
-		h.mu.Lock()
-		head := uint64(len(h.records))
-		h.mu.Unlock()
-		chatWaitFor(t, what, func() bool { return log.place().Seq == head })
-	}
 	followed("the early window", log)
 	if rate, replies := speed(early); rate != 50 || replies != 6 {
 		t.Fatalf("the early window: %v over %d replies, want 50 over 6", rate, replies)

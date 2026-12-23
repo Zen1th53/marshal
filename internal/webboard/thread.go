@@ -467,6 +467,11 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 				row.Blocks[i].Text = g.fields[j]
 			}
 		}
+		for i := range row.Blocks {
+			if t.Blocks[i].ReplyCut {
+				row.Blocks[i].Text += "\n\n" + vm.ReplyCutNotice
+			}
+		}
 		out.Turns = append(out.Turns, row)
 	}
 	if len(out.Turns) == 0 && !out.Resync {

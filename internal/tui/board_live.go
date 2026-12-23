@@ -938,6 +938,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	}
 	var overlayHits []boardHit
 	consoleList := w.consoleListOpen()
+	if console != nil && console.drawn && !consoleList && quitKind == quitAskNone {
+		hits = append(hits, console.plannerHits...)
+	}
 	if consoleList {
 		overlayHits = w.palette.consoleStatus.listHits
 	}
@@ -958,6 +961,13 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// popup; its visible entries are clickable. Cells gives the same
 	// box-relative regions Render drew, for both the two-column core grid and
 	// the search list.
+	if w.completionOpen && len(popup) > 0 && !w.palette.IsOpen() {
+		r := l.Overlay(0)
+		start := w.completionFirst
+		for i := range min(maxPopupRows, len(w.completions)-start, r.H-1) {
+			overlayHits = append(overlayHits, boardHit{kind: hitCompletionRow, row: r.Y + 1 + i, x0: r.X + 2, x1: r.X + min(r.W, VisibleLen(popup[0])), index: start + i, id: w.completions[start+i]})
+		}
+	}
 	if w.palette.IsOpen() && !consoleList {
 		r := l.Overlay(0)
 		for _, c := range w.palette.Cells(cols, rows) {

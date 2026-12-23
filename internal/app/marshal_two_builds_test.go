@@ -170,3 +170,9 @@ func TestCodexReviewerMayReadProjectKnowledge(t *testing.T) {
 		t.Fatalf("reviewer launch = %q", args)
 	}
 }
+
+func TestPlainHandInModelNote(t *testing.T) {
+	if got := reviewNoteText("HandIn.Model is empty, so the worker's native model identity is UNKNOWN; binding.Model is only the requested model."); !strings.Contains(got, "did not report") || strings.Contains(got, "binding.Model") {
+		t.Fatal(got)
+	}
+}

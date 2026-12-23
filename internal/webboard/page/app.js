@@ -788,7 +788,7 @@
     }
     var out = [], choices = d && (d.kind === "ask" || d.kind === "guard");
     keys.forEach(function (k) {
-      if (terminalOnly[k.key] && !choices || p && p.kind !== "safety" && k.key === "x") return;
+      if (terminalOnly[k.key] && !choices || p && p.kind !== "safety" && p.kind !== "rework" && k.key === "x") return;
       if (d && d.kind === "inbox" && k.key === "⏎") return; // details: the terminal's inspector
       out.push({ key: k.key, label: cap(k.label), local: k.key === "k" && !choices && !!d && (d.kind === "architecture" || d.kind === "plan") });
     });
@@ -1007,8 +1007,9 @@
     prim.hidden = false;
     bs.forEach(function (b, i) {
       var safetyStop = p && p.kind === "safety" && b.key === "x";
-      var confirmStop = safetyStop && armedSafetyStop === cardID;
-      var label = safetyStop ? (confirmStop ? "Confirm stop at safety limit" : "Stop at safety limit") : b.label;
+      var reworkStop = p && p.kind === "rework" && b.key === "x";
+      var confirmStop = (safetyStop || reworkStop) && armedSafetyStop === cardID;
+      var label = safetyStop ? (confirmStop ? "Confirm stop at safety limit" : "Stop at safety limit") : reworkStop && confirmStop ? "Confirm stop" : b.label;
       var go = function () {
         if (b.section) { location.hash = "#" + b.section; return; }
         if (b.choice && b.choice.id === "architecture.open" && ((f.review && !f.review.readOnly) || arvHanded)) {
@@ -1019,7 +1020,8 @@
         if (b.local) { location.hash = "#home"; openComposer(d && d.kind === "architecture" ? "run/architecture.comment" : d && d.kind === "plan" ? "run/plan.comment" : "run/chat.send"); feedback("wait", "Write what to change in \"Tell the Marshal\" and press Send."); return; }
         if (b.choice && b.choice.id === "requirements.edit") { editing = { line: "", text: "" }; sigs.card = ""; render(frame); return; }
         if (b.choice) { armedSafetyStop = null; decide(b.choice, null, null, f); return; }
-        if (safetyStop && !confirmStop) {
+        if (p && p.kind === "rework" && b.key === "t") { openComposer(); return; }
+        if ((safetyStop || reworkStop) && !confirmStop) {
           armedSafetyStop = cardID;
           render(frame);
           setTimeout(function () {
@@ -1028,7 +1030,7 @@
           return;
         }
         armedSafetyStop = null;
-        var op = safetyStop ? "pause/stop" : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", k: "pause/drop-task"}[b.key];
+        var op = safetyStop || reworkStop ? "pause/stop" : /^[1-4]$/.test(b.key) ? "pause/check-" + b.key : {y: "pause/continue", "⏎": "pause/continue", w: "pause/wait", d: "pause/details", n: "pause/accept-na", k: "pause/drop-task", b: "pause/keep"}[b.key];
         if (!f.paused || !op) { feedback("bad", "Refresh the page and choose a named action."); return; }
         if (op === "pause/drop-task") {
           confirmStep = { choice: op, value: "", binding: cardBinding(f), prompt: label + "?" };
@@ -2455,8 +2457,12 @@
     if (current) return current;
     // "What next?" after a run asks nothing about it: the heading keeps the result.
     var next = c.attention?.kind === "decision" && f.decision?.kind === "next" && runLeads[c.run];
-    if (c.attention && !next) return c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
-      attentionLeads[c.attention.kind] || "Something waits on you.";
+    if (c.attention && !next) {
+      var lead = c.attention.kind === "decision" && f.decision && decisionLeads[f.decision.kind] ||
+        attentionLeads[c.attention.kind] || "Something waits on you.";
+      // "One" would contradict the count on the card.
+      return c.attention.remaining > 0 && /^One /.test(lead) ? "More than one thing waits on you." : lead;
+    }
     var queued = f.conversation?.queue || [];
     if (queued.some(function (m) { return m.state === "uncertain" && !m.fromMarshal; })) return "One message waits for your answer.";
     if (queued.some(function (m) { return m.state === "refused" && !m.fromMarshal; })) return "A message was refused.";
@@ -2547,6 +2553,49 @@
       "Working · " : "") + "Marshal";
   }
 
+  function renderPlanner(f) {
+    var slot = $("console-planner");
+    if (!slot) return false;
+    var choices = f && !downAt ? teamCapabilities(f).filter(function (c) { return plannerAction(c); }) : [];
+    // Nothing to choose and nothing drawn: there is nothing to do.
+    if (!choices.length && !slot.firstChild) return false;
+    slot.hidden = !choices.length;
+    if (!changed("console-planner", [pending, f?.settingsActions?.projectId, choices.map(c => [c.op, c.target.id, c.attemptId])])) return !!choices.length;
+    slot.replaceChildren();
+    if (!choices.length) return false;
+    var note = el("span", "", choices[0].op === "team/provider.check" ?
+      "Check for a working model with one model call. Then press Enter to send." : "Which engine is your Marshal?");
+    slot.append(note);
+    choices.forEach(function (c) {
+      var pick = button("ghost", c.values[0], async function () {
+        var body = newWorkRequest(c, teamPayload(c));
+        slot.querySelectorAll("button").forEach(b => b.disabled = true);
+        note.textContent = "Checking…";
+        try {
+          var preview = await settingPost({...body, preview: true});
+          if (!preview.confirmation || !slot.contains(pick)) return;
+          body.confirmation = preview.confirmation;
+          await refresh();
+          if (!slot.contains(pick)) return;
+          if (sessionStorage.getItem(settingSubmitted)) return recoverSetting();
+          rememberSetting(body);
+          sessionStorage.setItem(settingSubmitted, body.requestId);
+          var receipt = await settingPost(body);
+          note.textContent = receiptMessage(receipt);
+          await showSettingReceipt(body, receipt);
+        } catch (e) {
+          note.textContent = e.message;
+          if (e.code === "not_started") return settingNotStarted(body, e.message);
+          if (savedSetting()?.requestId === body.requestId) return recoverSetting(e.message);
+        } finally {
+          if (slot.contains(pick)) slot.querySelectorAll("button").forEach(b => b.disabled = false);
+        }
+      });
+      slot.append(pick);
+    });
+    return true;
+  }
+
   function renderConsole(f) {
     var offline = $("offline");
     var calm = withoutEmptyAttention(f), lead = consoleLead(calm);
@@ -2562,7 +2611,8 @@
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
     updateConsoleNav(f);
-    var first = updateConsoleFirst(f);
+    var choosing = renderPlanner(f);
+    var first = updateConsoleFirst(choosing ? null : f) || choosing;
     if (first && document.activeElement === $("console-lead")) focusConsoleHeading();
     show("console-lead", !first);
     var starting = !first && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
@@ -2643,6 +2693,30 @@
     if (n.work) parts.push("Work: " + n.work);
     return parts.length ? parts.map(sentence).join(" ") : "Connected to the Board.";
   }
+  function lockIcon() {
+    var ns = "http://www.w3.org/2000/svg", svg = document.createElementNS(ns, "svg"), path = document.createElementNS(ns, "path");
+    svg.setAttribute("class", "lock-icon");
+    svg.setAttribute("viewBox", "0 0 16 16"); svg.setAttribute("aria-hidden", "true"); svg.setAttribute("focusable", "false");
+    path.setAttribute("d", "M3.5 7.5h9v6h-9zM5.5 7.5V5a2.5 2.5 0 0 1 5 0v2.5");
+    svg.appendChild(path);
+    return svg;
+  }
+  // While Auto is locked its choice stays in sight, and a click only says why.
+  function lockedAutoChoice(modes, sentence) {
+    var button = el("button", "ghost mode-locked"), name = el("b"), said = el("p", "mode-locked-said");
+    button.type = "button";
+    button.setAttribute("aria-disabled", "true");
+    name.appendChild(lockIcon());
+    name.appendChild(document.createTextNode("Auto"));
+    name.appendChild(el("span", "mode-soon", "Soon"));
+    button.appendChild(name);
+    button.appendChild(el("span", "muted", "The Marshal guides the run."));
+    said.setAttribute("role", "status");
+    button.onclick = function () { said.textContent = sentence; };
+    modes.appendChild(button);
+    modes.appendChild(said);
+  }
+
   function renderCommandWaits(id, f) {
     var lines = f.commandWaits || [];
     if (!changed(id, lines)) return;
@@ -2662,7 +2736,7 @@
     setText("earlier-runs", f.nowLine.earlierRuns);
     show("earlier-runs", !!f.nowLine.earlierRuns);
     var choice = f.top.chooseWorkMode && settingCapability(f, "work-mode");
-    if (changed("choose-work-mode", choice && [choice.revision, choice.values])) {
+    if (changed("choose-work-mode", choice && [choice.revision, choice.values, f.top.autoLocked])) {
       var modes = clear($("work-mode-options"));
       show("choose-work-mode", !!choice);
       if (choice) {
@@ -2674,6 +2748,7 @@
           button.onclick = function () { previewSetting(newSettingRequest(choice, mode), button); };
           modes.appendChild(button);
         });
+        if (f.top.autoLocked) lockedAutoChoice(modes, f.top.autoLocked);
       }
     }
     var ph = phase(f), p = f.plan, nums = clear($("nums"));
@@ -2767,12 +2842,12 @@
     if (wait.merge) {
       var merge = reviewMergeCapability(f, t);
       if (merge) {
-        var button = el("button", "ghost", "Merge on your own checks");
+        var button = el("button", "ghost", "Merge without a review");
         button.type = "button";
         button.onclick = function () { (preview || previewSetting)(newWorkRequest(merge, {}), button); };
         box.appendChild(button);
       } else {
-        box.appendChild(el("span", "muted", "Merge on your own checks: /marshal merge " + t.id));
+        box.appendChild(el("span", "muted", "Merge without a review: /marshal merge " + t.id));
       }
     }
   }
@@ -5267,7 +5342,7 @@
   function providerSetting(p, kind) {
     var name = PROVIDER_NAMES[p];
     if (kind === "enabled") return { g: "providers", label: "Use " + name, help: "Whether Marshal gives new work to " + name + ". Running workers finish first.", opts: { on: ["On", "Marshal may give work to " + name + "."], off: ["Off", "No new work goes to " + name + "."] } };
-    return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers." };
+    return { g: "providers", label: name + " workers at once", help: "The most simultaneous " + name + " workers. 0 uses the default limit." };
   }
   var SETTING_META = {
     "review-provider": { g: "review", label: "Review provider", help: "Which provider reviews task hand-ins. Changes apply to the next review.",
@@ -5287,10 +5362,10 @@
       opts: { enforce: ["Enforce", "Findings can block delivery."], warn: ["Warn", "Findings are recorded; delivery goes on."], off: ["Off", "Skip the check when the plan allows it."] } },
     "rework-limit": { g: "limits", label: "Rework attempts per task", help: "How often a task goes back to its worker after review.", zero: "No rework" },
     // The model and its effort are one choice: one row, two fields, saved together or not at all.
-    "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "The model and reasoning effort the Marshal chat (the planner) starts with, for the provider that is the Marshal now. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
+    "marshal-choice": { g: "providers", pair: true, label: "The Marshal's own model and effort", help: "Changes apply at the next start of the Marshal chat. The open chat keeps its model and effort. Not the workers' choice. Both are checked together against what that provider offers when you apply them; type default for the usual one. In the terminal: /marshal settings marshal-model and marshal-effort." },
     "codex-home": { g: "providers", label: "Codex account", help: "Which Codex account new Codex work uses." },
     "claude-chat-services": { g: "providers", label: "Your Claude services in the Marshal chat" },
-    "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers." },
+    "global-cap": { g: "providers", label: "Workers at once, in total", help: "The most workers running together across providers. 0 uses the default limit." },
     "failover-order": { g: "advanced", label: "Provider failover order", help: "The order Marshal tries providers for new work and quota failovers." },
     "worker-stall-minutes": { g: "advanced", label: "Stalled-worker watchdog", help: "Minutes of silence before a worker counts as stalled. 0 or off turns it off; blank restores 15.", zero: "Off" },
     "infra-retry-limit": { g: "advanced", label: "Infrastructure retries", help: "How often Marshal retries a task after an infrastructure failure.", zero: "Unlimited" },
@@ -5629,9 +5704,11 @@
   function settingLockText(row, serverReason) {
     if (/^launch environment( · |$)/.test(row.source || "")) return "Set by the launch configuration. Change it there and restart Marshal.";
     if (row.key === "role-turn-timeout") return "Set by MARSHAL_ROLE_TURN_TIMEOUT before launch. For builds, use Manual build timeout in Settings.";
+    // With Auto locked there is no other mode to choose between goals either.
+    if (row.key === "work-mode" && frame && frame.top && frame.top.autoLocked) return frame.top.autoLocked;
     if (row.key === "work-mode" || row.applies === "between goals") return "Work mode changes between goals. Finish or close the current goal first.";
     var reason = String(serverReason || "").trim();
-    if (/choose the work mode first/i.test(reason)) return "Choose Auto or Manual on Home before changing this setting.";
+    if (/choose the work mode first/i.test(reason)) return frame && frame.top && frame.top.autoLocked ? "Choose Manual on Home before changing this setting." : "Choose Auto or Manual on Home before changing this setting.";
     if (reason) return reason.charAt(0).toUpperCase() + reason.slice(1) + (/[.!?]$/.test(reason) ? "" : ".");
     return "Read only on the Web Board.";
   }
@@ -5648,6 +5725,12 @@
     text.appendChild(h);
     if (row.key === "crash-reports" && route.name === "settings") deliveryNotice(text, row.notDelivered || "");
     if (meta.help || row.help) text.appendChild(el("p", "srow-help", meta.help || row.help));
+    if (row.key === "work-mode" && f.top && f.top.autoLocked) {
+      var auto = el("p", "srow-help");
+      auto.appendChild(lockIcon());
+      auto.appendChild(document.createTextNode("Auto · Soon" + (locked || reason ? "" : ". " + f.top.autoLocked)));
+      text.appendChild(auto);
+    }
     var state = el("p", "srow-state"); text.appendChild(state);
     var opt = el("p", "srow-opt"); text.appendChild(opt);
     var small = el("p", "srow-meta");
@@ -6311,6 +6394,9 @@
   function teamCapabilities(f) {
     return ((f.settingsActions || {}).capabilities || []).filter(function (c) { return c.target.kind === "team"; });
   }
+  function plannerAction(c) {
+    return c.op === "team/provider.choose" || c.op === "team/provider.check";
+  }
   // Team actions: each button previews and confirms its bound request. A
   // provider's sign-in only shows the command to type in a terminal; no
   // credential is typed on this page.
@@ -6346,7 +6432,7 @@
     // Architecture page.
     awSyncCap = caps.filter(function (c) { return c.op === "team/architecture.sync"; })[0] || null; awRevision();
     caps.forEach(function (c) {
-      if (c.op === "team/architecture.sync") return;
+      if (plannerAction(c) || c.op === "team/architecture.sync") return;
       if (c.op === "team/architecture.open") {
         var view = button("ghost", teamLabels[c.op] + (c.revision ? " · revision " + c.revision : ""), function () {
           return openAccepted(c, view);
@@ -6378,7 +6464,7 @@
     var bytes = new Uint8Array(16); crypto.getRandomValues(bytes);
     var id = Array.from(bytes).map(function (b) { return b.toString(16).padStart(2, "0"); }).join("");
     return {action: "cmd", requestId: id, target: cap.target, op: cap.op, projectId: frame.settingsActions.projectId,
-      revision: cap.revision, payload: {key: cap.target.id, value: value}};
+      revision: cap.revision, attemptId: cap.attemptId, payload: {key: cap.target.id, value: value}};
   }
   // memDraft is the whole memory request (title, body, reason) of this page.
   // Browser storage keeps only its identity, revision and digest: the
@@ -6527,6 +6613,14 @@
       if (waiting) scheduleSettingReceipt(true);
       else forgetSetting();
     }
+    if (r.status === "applied" && plannerAction(body) && route.name === "console" && conversationProject === body.projectId) {
+      if (body.op === "team/provider.check" && $("command-failure").textContent.startsWith("Not sent. Check your engine")) {
+        dismissCommandFailure();
+      }
+      if (!document.activeElement || $("console-planner").contains(document.activeElement) || document.activeElement === document.body) {
+        $("console-composer").querySelector("textarea")?.focus();
+      }
+    }
     if (r.status === "applied" && body.op === "run/chat.send" && body.payload) {
       // After a reload the confirmed message can still be the saved draft.
       autoNoteSent(body.projectId, body.payload.text);
@@ -6592,7 +6686,8 @@
         p.value === "never" ? "Never send crash reports" : "Ask at the next crash before sending a crash report",
       "architecture/note.add": "Save this note on " + id,
       "architecture/finding.status": "Mark this finding " + p.value,
-      "settings/set": SETTING_META[id] && SETTING_META[id].pair ? "Set " + SETTING_META[id].label + " to " + pairWords(p.value) :
+      "settings/set": id === "marshal-choice-restart" ? "Save " + pairWords(p.value) + " and restart the Marshal chat now" :
+        SETTING_META[id] && SETTING_META[id].pair ? "Set " + SETTING_META[id].label + " to " + pairWords(p.value) :
         "Set " + id.replace(/-/g, " ") + " to " + (p.value === "" && (id === "marshal-model" || id === "marshal-effort") ? "the default" : p.value),
     };
     if (body.op === "manual/merge" && capability && capability.warning) {

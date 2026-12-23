@@ -15,7 +15,8 @@ const (
 // LimitAsk is what a Manual run asks when the provider or model of a step has
 // no limit left. Nothing moves until the owner answers it.
 type LimitAsk struct {
-	ID string
+	ID         string
+	Unreadable bool `json:",omitempty"` // the reset passed without a usage reading
 	// Stage is the Manual step that stopped and that the answer starts again.
 	Stage     string
 	From      string

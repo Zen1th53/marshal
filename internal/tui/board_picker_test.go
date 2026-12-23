@@ -36,8 +36,7 @@ func TestPickerSkippedForReturningUser(t *testing.T) {
 	}
 }
 
-// With several engines ready Marshal chooses none and starts no chat; with one
-// it takes it and says so, and who was left out.
+// Even when only one of several installed engines is ready, the owner chooses.
 func TestFirstRunNeverChoosesInSilence(t *testing.T) {
 	installPickerStubs(t, "codex", "claude")
 	reset := time.Now().Add(3 * time.Hour)
@@ -45,13 +44,14 @@ func TestFirstRunNeverChoosesInSilence(t *testing.T) {
 	if several.decideMarshalPicker(t.Context()) || !several.plannerAsked().asked || loadDefaultProvider(several.providerRoot()) != "" {
 		t.Fatal("Marshal chose between two ready engines")
 	}
-	if got, note := several.chooseMarshalProvider(t.Context()); got != "" || !strings.Contains(note, "/marshal model") || loadDefaultProvider(several.providerRoot()) != "" {
+	if got, note := several.chooseMarshalProvider(t.Context()); got != "" || !strings.Contains(note, "Choose your engine in the Console") || loadDefaultProvider(several.providerRoot()) != "" {
 		t.Fatalf("a chat start chose %q: %q", got, note)
 	}
 	one := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 0, reset))
-	if one.decideMarshalPicker(t.Context()) || one.plannerAsked().asked || loadDefaultProvider(one.providerRoot()) != "codex" {
-		t.Fatal("the only ready engine was not taken")
+	if one.decideMarshalPicker(t.Context()) || !one.plannerAsked().asked || loadDefaultProvider(one.providerRoot()) != "" {
+		t.Fatal("the available engine was taken without asking")
 	}
+	one.sayPlanner("codex", []pickerCand{{provider: "codex"}, {provider: "claude", out: true}})
 	one.showPlannerSaid()
 	if !strings.Contains(one.answer, "Codex is your Marshal") || !strings.Contains(one.answer, "Claude Code is at its limit") {
 		t.Fatalf("the choice was not said: %q", one.answer)

@@ -5,7 +5,7 @@ package tui
 import "testing"
 
 func TestPlanReadyActivityRetainsGovernedApprovalWording(t *testing.T) {
-	if got, want := planReadyActivity(2, true), "A plan with 2 tasks is ready. Review it and approve it in the popup."; got != want {
+	if got, want := planReadyActivity(2, true), "A plan with 2 tasks is ready. Review it and approve it on the card."; got != want {
 		t.Fatalf("planReadyActivity(2, true) = %q, want %q", got, want)
 	}
 	if got := planReadyActivity(2, false); got == planReadyActivity(2, true) {

@@ -117,7 +117,8 @@ type hostCommand struct {
 	Pressed time.Time
 	Bound   *hostCommandBinding `json:",omitempty"`
 	// Card is a press on a card instead of a command.
-	Card *hostCardPress `json:",omitempty"`
+	Card    *hostCardPress       `json:",omitempty"`
+	Restart *modelRestartRequest `json:",omitempty"`
 	// Cancels names the request that Ctrl+C withdraws.
 	Cancels string `json:",omitempty"`
 }
