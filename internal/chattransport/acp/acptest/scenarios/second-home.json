@@ -1,0 +1,10 @@
+{
+  "about": "Codex only: the home named codex-2 belongs to another account. Each home has its own sessions.",
+  "homes": {
+    "codex-2": {
+      "account": {"email": "second@example.com", "plan": "pro"},
+      "quota": {"five_hour": {"used": 3, "resets_in": "4h"}, "week": {"used": 1, "resets_in": "100h"}}
+    }
+  },
+  "turns": [{"steps": [{"say": "home={home}"}]}, {"steps": [{"say": "home={home}"}]}]
+}

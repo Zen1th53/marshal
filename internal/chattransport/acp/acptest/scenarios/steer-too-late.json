@@ -1,0 +1,5 @@
+{
+  "about": "An addition arrives when the agent has just ended the turn.",
+  "steer": "late",
+  "turns": [{"steps": [{"say": "I am working."}, {"wait": "3s"}, {"say": "Finished."}]}]
+}
