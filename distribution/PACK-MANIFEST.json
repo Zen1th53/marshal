@@ -3230,6 +3230,11 @@
       "bytes": 3731
     },
     {
+      "path": "internal/app/host_mode_restart_level_test.go",
+      "sha256": "f5f15b4e04d3cb4171b8cf15eaee358e45d331721e86ee02d463317103bfa410",
+      "bytes": 2214
+    },
+    {
       "path": "internal/app/host_mutations_test.go",
       "sha256": "17d684959bb03af032d3b25bdfeb16457adf7a04b66cda69829f32bb8fe2d67b",
       "bytes": 6148
@@ -8230,6 +8235,11 @@
       "bytes": 7959
     },
     {
+      "path": "internal/architecturereview/panels_test.go",
+      "sha256": "cf608dfc8f4fea0d0199776d8df7dbbad75c4671efcd7e9b7736ef7d739dd453",
+      "bytes": 346
+    },
+    {
       "path": "internal/architecturereview/requests.go",
       "sha256": "ea15301979bfc9895b74be02d113ef813b10d6fd70bd6638c01b2d6f50eff7b5",
       "bytes": 5104
@@ -8278,6 +8288,11 @@
       "path": "internal/architecturereview/testdata/lifecycle.json",
       "sha256": "4d327677987c6a18ca8d07617a7bb69da75f64ed36847595c5bfb12eb2bd388a",
       "bytes": 4411
+    },
+    {
+      "path": "internal/architecturereview/testdata/panels.cjs",
+      "sha256": "d9bee0323e699f8d92440d9504eeb139295e1b897647e3fd5aeb87d9e720e866",
+      "bytes": 2924
     },
     {
       "path": "internal/architecturereview/viewer_test.go",
@@ -20630,6 +20645,11 @@
       "bytes": 7555
     },
     {
+      "path": "internal/tui/diff_task_test.go",
+      "sha256": "7d7517a1504201d60a8ac0ab4f4a3cdb03e916ad467e08fc373384276a67aa40",
+      "bytes": 4439
+    },
+    {
       "path": "internal/tui/diff_view.go",
       "sha256": "dced9cfd7a12da44d8fdbdbe274adb73e5c9966db47e97d5345d05d51cf633da",
       "bytes": 10592
@@ -20835,6 +20855,11 @@
       "bytes": 4549
     },
     {
+      "path": "internal/tui/hand_session_words_test.go",
+      "sha256": "03e8ed41acbcfb8d3f1e438c016bb1770be99ee34143b617cc5753b79ac60c0d",
+      "bytes": 2125
+    },
+    {
       "path": "internal/tui/harness_agy_test.go",
       "sha256": "e5b80e96ca6db35a5d197e04ee70acbc475e5f43907289be9a54f6480a7f1e95",
       "bytes": 1107
@@ -20863,6 +20888,11 @@
       "path": "internal/tui/host_board_guard_linux_test.go",
       "sha256": "afce01c870bd462532b66cf81395b02d1bd1ce2ec788fdf90c4174e58fbe6eeb",
       "bytes": 1695
+    },
+    {
+      "path": "internal/tui/host_board_planner_test.go",
+      "sha256": "c99dc9745962959fed137ecb952bcf6e4df832948f722437e16c39c0ae5fca15",
+      "bytes": 1392
     },
     {
       "path": "internal/tui/host_board_test.go",
@@ -21178,6 +21208,11 @@
       "path": "internal/tui/limit_asked_once.go",
       "sha256": "7bd008ae2a07c990a15eca41ab4ddead6dfb723c214da20c6841734114b55666",
       "bytes": 2585
+    },
+    {
+      "path": "internal/tui/limit_card_press_test.go",
+      "sha256": "d65efd92934e9199925c45ca7bcf619dcb2a6006a9ca7e54ae88972870c43b77",
+      "bytes": 3054
     },
     {
       "path": "internal/tui/limit_notice_test.go",
@@ -23263,6 +23298,11 @@
       "path": "internal/tui/run_and_planning_go_on_test.go",
       "sha256": "c7d16531f0364d8873b32aaa2096b19f3fb79ea52f570895d41587bf885e5a1d",
       "bytes": 2241
+    },
+    {
+      "path": "internal/tui/run_continue_owner_extreme_test.go",
+      "sha256": "b6125c84cd1a2fb6b98ccbe88eb0f8090be55f1678d82196105ce1be1fe41b25",
+      "bytes": 1563
     },
     {
       "path": "internal/tui/run_control_all_extreme_test.go",
@@ -25946,8 +25986,8 @@
     },
     {
       "path": "internal/webboard/page_edges_test.go",
-      "sha256": "f915b7841683c2e48f1822b3e2500bb368c20d33d89cf4af95f624f78789e5db",
-      "bytes": 657
+      "sha256": "4e20672f184fb82b7a312025fb6a485ed3f0ba47a3719d9c5d24a2cf22267fd7",
+      "bytes": 700
     },
     {
       "path": "internal/webboard/page_visibility_test.go",
@@ -26088,6 +26128,11 @@
       "path": "internal/webboard/testdata/architecture.cjs",
       "sha256": "fff0d106c3d9d2e6cd12b035928f22cea9cb7ae8728d9d4472f16e98df0624b8",
       "bytes": 41457
+    },
+    {
+      "path": "internal/webboard/testdata/attention-frame-edges.cjs",
+      "sha256": "1fdbd9a8cdefef579df553c0ce2eea3ddf0748cc4fdef5008c54e8e8a7e3264f",
+      "bytes": 4062
     },
     {
       "path": "internal/webboard/testdata/browser.cjs",
@@ -26388,6 +26433,11 @@
       "path": "internal/webboard/testdata/send-edges.cjs",
       "sha256": "b872a0f8078f9b2975f633c76eca66c4eccd93449dbd3ed19706664547f09e04",
       "bytes": 5810
+    },
+    {
+      "path": "internal/webboard/testdata/sessions-edges.cjs",
+      "sha256": "0998e1a3ba889258ab1563cb3b1d71ebd0efe78491aa066a0de80f3109d05f98",
+      "bytes": 9945
     },
     {
       "path": "internal/webboard/testdata/settings-order.cjs",
