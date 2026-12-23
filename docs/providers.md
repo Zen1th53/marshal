@@ -211,6 +211,8 @@ that provider, beside the Marshal's. Marshal draws it, and no window of the
 provider opens. What you write there goes to that provider only; it is never an
 order to the Marshal.
 
+- In it, `/` lists the commands, `@` the project files, and `↑` brings back what you sent.
+- A conversation that you close in one window closes in the others too. A window with an unsent draft in it keeps it on the screen.
 - `Enter` sends, `Esc` stops the answer, `Ctrl+Y` sends a copy of the last answer to your terminal, `F11` returns to Marshal. The conversation goes on until you close it with `/end` or Marshal closes; the same command comes back to it.
 - `/end` closes the conversation. Its history stays in `/sessions`.
 - `/model`, `/effort` and `/mode` show and change what the conversation uses. `/help` lists the provider's own commands.
