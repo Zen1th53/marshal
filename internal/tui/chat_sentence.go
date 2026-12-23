@@ -307,6 +307,17 @@ func (w *Workspace) ownerDecisionReply(text string) (string, bool) {
 	return "This is your decision. On the terminal Board, press Ctrl+K and choose “decide the waiting card”. On Web Board Home, click “" + label + "”.", true
 }
 
+// workModeSaid takes "Manual" or "Auto" as the answer while the project still
+// asks for its work mode. Later the word is a message like any other.
+func (w *Workspace) workModeSaid(ctx context.Context, text string) (reply string, err error, handled bool) {
+	mode := strings.TrimSuffix(strings.ToLower(normalizeChatSentence(text)), " mode")
+	if mode != "auto" && mode != "manual" || !w.workModeChoicePending(ctx) {
+		return "", nil, false
+	}
+	reply, err = w.applyMarshalSettings(ctx, []string{"work-mode", mode}, true)
+	return reply, err, true
+}
+
 func normalizeChatSentence(text string) string {
 	s := strings.Join(strings.Fields(text), " ")
 	for {
@@ -327,6 +338,9 @@ func (w *Workspace) terminalSentence(ctx context.Context, text string) (reply st
 		return reply, nil, true
 	}
 	ctx = w.stampCommandSource(ctx)
+	if reply, err, handled := w.workModeSaid(ctx, text); handled {
+		return reply, err, true
+	}
 	if reply, handled, err := w.startChatOrder(ctx, text); handled {
 		if err != nil {
 			return "", err, true
@@ -384,6 +398,12 @@ func (w *Workspace) webSentence(text string) (res webboard.Result, request strin
 		return webboard.Result{Status: "done", Text: reply, Code: ownerDecisionGuidanceCode}, "", true
 	}
 	ctx := context.WithValue(w.workers.context(), commandSourceKey{}, commandSourceWeb)
+	if reply, err, handled := w.workModeSaid(ctx, text); handled {
+		if err != nil {
+			return refusedErr(err), "", true
+		}
+		return webboard.Result{Status: "done", Text: reply}, "", true
+	}
 	if reply, handled, err := w.startChatOrder(ctx, text); handled {
 		if err != nil {
 			return refusedErr(err), "", true
