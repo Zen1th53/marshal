@@ -477,6 +477,9 @@ func (s *PollingService) endCodexExhaustionLocked(bucket, model string, now time
 	if model != "" {
 		providerHealth.endKnownEmpty(modelHealthKey("codex", model), "no limit left for "+model, now)
 	}
+	if bucket == "" {
+		providerHealth.endKnownEmpty("codex", providerReadEmpty, now)
+	}
 }
 
 // endKnownEmpty ends key's cooldown at now when it was recorded for reason.
@@ -568,11 +571,11 @@ func (s *PollingService) noteCodexHomeLocked(note string) {
 	s.codexLastSwitch = CodexSwitchNotice{ID: fmt.Sprintf("%s:%d", s.Cursor().HostEpoch, s.codexSwitches), Text: note}
 }
 
-// SwitchCodexHomeForModel checks the account in use for the model dispatch is
+// AskCodexSwitchForModel checks the account in use for the model dispatch is
 // about to use, before model cooldowns are considered. It never changes the
 // account: when that one is spent for the model and another has room, it opens
 // the owner's card. It reports whether the card changed.
-func (s *PollingService) SwitchCodexHomeForModel(model string, now time.Time) bool {
+func (s *PollingService) AskCodexSwitchForModel(model string, now time.Time) bool {
 	if s == nil || model == "" {
 		return false
 	}
