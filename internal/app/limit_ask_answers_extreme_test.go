@@ -114,3 +114,23 @@ func TestManualReviewAtTheLimitAsks(t *testing.T) {
 		t.Errorf("the answer moved the task: %s on %s", after.State, after.Worker)
 	}
 }
+
+// A step that starts by itself after its reset looks at the owner's Stop once
+// its attempt is recorded. After a Stop no worker starts.
+func TestWaitedBuildSeesTheStopBeforeItsWorker(t *testing.T) {
+	ctx, r, service, result, _ := ownerWorkerProject(t)
+	started := false
+	service.Drivers["codex"] = manualTestWorker{driver.Governed{Provider: "codex",
+		Run: func(context.Context, driver.Request) ([]marshal.CommandRecord, error) {
+			started = true
+			return nil, nil
+		}}}
+	looked := 0
+	reply, err := manualStageAt(t, WithStopCheck(ctx, func() bool { looked++; return true }), r, service, result.RunID, "build", result.TaskID)
+	if !IsManualAttemptStopped(err) || looked == 0 || started {
+		t.Fatalf("build = %q, %v; looked %d times, worker started: %v", reply, err, looked, started)
+	}
+	if task := ownerWorkerTask(t, ctx, service, result.RunID, result.TaskID); task.State != marshal.Queued {
+		t.Errorf("the task is %s", task.State)
+	}
+}

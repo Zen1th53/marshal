@@ -124,3 +124,100 @@ func lastShown(w *Workspace) string {
 	defer w.mu.RUnlock()
 	return w.state.LastOutput
 }
+
+// The owner's Stop takes back every answer "wait": nothing starts after the
+// reset, also not in a Marshal that was started again, and the card asks again.
+// Only a new answer lets the step start.
+func TestStopTakesBackTheWaitForAReset(t *testing.T) {
+	const id, waits, moves = "RUN-waits", "limit-ask-waits", "limit-ask-moves"
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	reset := time.Now().Add(-time.Hour)
+	ask := func(id, stage, answer string) *marshal.LimitAsk {
+		return &marshal.LimitAsk{ID: id, Stage: stage, From: "codex", To: "claude", ResetAt: reset, Answer: answer}
+	}
+	w, rt := realControlWorkspace(t, "SESSION-limit-stop", false)
+	enableManualPlanningForTest(t, w)
+	run := marshal.Run{PlanID: "plan", PlanVersion: 1, State: marshal.Dispatching, Settings: settings,
+		LimitAsk: ask(waits+"-check", "check", marshal.LimitWait),
+		Tasks: []marshal.Task{
+			{PlanTaskID: "one", Worker: "codex", State: marshal.Queued, LimitAsk: ask(waits, "build", marshal.LimitWait)},
+			{PlanTaskID: "two", Worker: "codex", State: marshal.HandedIn, LimitAsk: ask(waits+"-review", "review", marshal.LimitWait)},
+			{PlanTaskID: "three", Worker: "codex", State: marshal.Queued, LimitAsk: ask(moves, "build", marshal.LimitMove)},
+		}}
+	if _, err := rt.Store().SetMarshalRun(t.Context(), rt.ProjectID(), id, run, 0); err != nil {
+		t.Fatal(err)
+	}
+	saved := func() marshal.Run {
+		t.Helper()
+		record, err := rt.Store().GetMarshalRun(t.Context(), rt.ProjectID(), id)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return record.Value
+	}
+	before := newMarshalPanel(id, "codex", run, "")
+	w.marshalPublish(w.marshalSession(), id, before)
+
+	answer, err := w.ExecuteCommand(t.Context(), "/stop")
+	if err != nil || !strings.Contains(answer, "build of one, the review of two, the final check asks you again") {
+		t.Fatalf("Stop = %q, %v", answer, err)
+	}
+	after := saved()
+	for _, got := range []*marshal.LimitAsk{after.Tasks[0].LimitAsk, after.Tasks[1].LimitAsk, after.LimitAsk} {
+		if got == nil || got.Answer != "" || strings.HasPrefix(got.ID, waits) || !got.ResetAt.Equal(reset) {
+			t.Errorf("after Stop the question is %+v", got)
+		}
+	}
+	if got := after.Tasks[2].LimitAsk; got == nil || got.ID != moves || got.Answer != marshal.LimitMove {
+		t.Errorf("Stop changed another answer: %+v", got)
+	}
+	now := newMarshalPanel(id, "codex", after, "")
+	if cards := workerLimitDecisions(now, time.Now()); len(cards) != 3 {
+		t.Errorf("%d cards ask again, want 3", len(cards))
+	}
+
+	// The Board can still show the run as it was, and the next Marshal has only
+	// what was saved.
+	w.startLimitWaits(before, time.Now())
+	w.startLimitWaits(now, time.Now())
+	w.commandWG.Wait()
+	time.Sleep(300 * time.Millisecond)
+	if shown := lastShown(w); strings.Contains(shown, "starts again") {
+		t.Errorf("a step started after Stop:\n%s", shown)
+	}
+	if again, err := w.ExecuteCommand(t.Context(), "/stop"); err != nil || strings.Contains(again, "asks you again") {
+		t.Errorf("a second Stop = %q, %v", again, err)
+	}
+}
+
+// A Stop that comes when the wait has just ended still wins: the step sees it
+// and its card comes back.
+func TestStopWinsOverAWaitThatJustEnded(t *testing.T) {
+	w, rt := realControlWorkspace(t, "SESSION-limit-race", false)
+	enableManualPlanningForTest(t, w)
+	settings := marshal.DefaultSettings()
+	settings.WorkMode = marshal.WorkModeManual
+	run := marshal.Run{PlanID: "plan", PlanVersion: 1, State: marshal.Verifying, Settings: settings, Tasks: []marshal.Task{{PlanTaskID: "one", State: marshal.Merged}},
+		LimitAsk: &marshal.LimitAsk{ID: "limit-ask-1", Stage: "check", From: "codex", ResetAt: time.Now().Add(-time.Hour), Answer: marshal.LimitWait}}
+	const id = "RUN-race"
+	if _, err := rt.Store().SetMarshalRun(t.Context(), rt.ProjectID(), id, run, 0); err != nil {
+		t.Fatal(err)
+	}
+	q := limitQuestion{run: id, ask: *run.LimitAsk}
+	service, stopped, err := w.endLimitWait(t.Context(), q)
+	if err != nil || stopped() {
+		t.Fatalf("the wait ended with %v, stopped %v", err, stopped())
+	}
+	if _, err := w.ExecuteCommand(t.Context(), "/stop"); err != nil {
+		t.Fatal(err)
+	}
+	if !stopped() {
+		t.Fatal("the step does not see the Stop")
+	}
+	w.askLimitAgain(service, q, "")
+	chatWaitFor(t, "the card to come back", func() bool {
+		record, err := rt.Store().GetMarshalRun(t.Context(), rt.ProjectID(), id)
+		return err == nil && record.Value.LimitAsk != nil && record.Value.LimitAsk.Answer == "" && record.Value.LimitAsk.ID != q.ask.ID
+	})
+}

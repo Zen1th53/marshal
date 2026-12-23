@@ -244,6 +244,7 @@ func (h *CommandHandler) controlWork(ctx context.Context, resume bool, revision 
 
 func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	w := h.ws
+	h.stops.Add(1) // before anything is listed: see app.WithStopCheck
 	w.disarmQuotaResume()
 	m := w.marshalSession()
 	m.mu.Lock()
@@ -357,7 +358,9 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	}
 	stopped = w.cancelGovernedDispatches() || stopped
 	failures = errors.Join(failures, w.stopWorkers(ctx, workers))
-	if failures != nil {
+	waits, err := w.takeBackLimitWaits(ctx, service, runID)
+	stopped = stopped || len(waits) != 0
+	if failures = errors.Join(failures, err); failures != nil {
 		return "", failures
 	}
 	if paused && !stopped && len(workers) == 0 {
@@ -375,6 +378,9 @@ func (h *CommandHandler) stopWork(ctx context.Context) (string, error) {
 	}
 	if len(reviews) != 0 {
 		answer += " The review of " + strings.Join(reviews, ", ") + " is stopped; it gave no result, and Continue has the work reviewed again."
+	}
+	if len(waits) != 0 {
+		answer += " Nothing starts by itself after the reset any more: the card of the " + strings.Join(waits, ", the ") + " asks you again."
 	}
 	return answer, nil
 }

@@ -3,7 +3,9 @@ package tui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
@@ -180,7 +182,7 @@ func (w *Workspace) decideWorkerLimit(revision, choice string) (string, error) {
 	step := ask.Step(q.task)
 	switch choice {
 	case workerLimitMove:
-		w.startLimitStep(*q, ask.To)
+		w.startLimitStep(w.workers.context(), *q, ask.To)
 		return "The " + step + " goes to " + app.LimitMoveTarget(ask) + ".", nil
 	case workerLimitWait:
 		if ask.ResetAt.IsZero() {
@@ -206,8 +208,7 @@ func (w *Workspace) refreshLimitRun(ctx context.Context, id string) {
 
 // startLimitStep starts the stopped step again in the background, as the
 // owner's own order. reviewer names the provider of a review that moved.
-func (w *Workspace) startLimitStep(q limitQuestion, reviewer string) {
-	ctx := w.workers.context()
+func (w *Workspace) startLimitStep(ctx context.Context, q limitQuestion, reviewer string) {
 	if !w.startBackground(ctx, func(ctx context.Context) {
 		record, err := w.store.GetMarshalRun(ctx, w.runtime.ProjectID(), q.run)
 		digest := ""
@@ -226,6 +227,10 @@ func (w *Workspace) startLimitStep(q limitQuestion, reviewer string) {
 		var again *app.LimitAskError
 		switch {
 		case errors.As(err, &again): // the new card says it
+		case app.StartsByItself(ctx) && limitStepBusy(err): // waits on, tried again
+			if service, _, _, serviceErr := w.marshalService(ctx, q.run); serviceErr == nil {
+				w.askLimitAgain(service, q, marshal.LimitWait)
+			}
 		case err != nil:
 			w.RecordActivity("The " + q.ask.Step(q.task) + " did not start: " + firstLine(w.redactedLabel(err.Error())))
 		case reply != "":
@@ -267,14 +272,16 @@ func (w *Workspace) startLimitWaits(p *MarshalPanel, now time.Time) {
 			continue
 		}
 		w.startBackground(w.workers.context(), func(ctx context.Context) {
-			service, _, _, err := w.marshalService(ctx, q.run)
+			service, stopped, err := w.endLimitWait(ctx, q)
 			if err == nil {
-				if ctx, err = w.manualOwner(ctx); err == nil {
-					_, err = w.runtime.EndLimitWait(ctx, service, q.run, q.task, q.ask.ID)
-				}
-			}
-			if err == nil {
-				w.startLimitStep(q, "")
+				var again sync.Once
+				w.startLimitStep(app.WithStopCheck(w.workers.context(), func() bool {
+					if !stopped() {
+						return false
+					}
+					again.Do(func() { w.askLimitAgain(service, q, "") })
+					return true
+				}), q, "")
 			} else if !errors.Is(err, app.ErrLimitAskChanged) {
 				s.mu.Lock()
 				delete(s.limitResumed, q.ask.ID) // busy: tried again
@@ -282,4 +289,69 @@ func (w *Workspace) startLimitWaits(p *MarshalPanel, now time.Time) {
 			}
 		})
 	}
+}
+
+// endLimitWait releases a step after its reset. A Stop that is being carried out
+// comes first and takes the wait back; stopped reports one that came later.
+func (w *Workspace) endLimitWait(ctx context.Context, q limitQuestion) (*app.MarshalService, func() bool, error) {
+	service, _, _, err := w.marshalService(ctx, q.run)
+	if err != nil {
+		return nil, nil, err
+	}
+	if ctx, err = w.manualOwner(ctx); err != nil {
+		return nil, nil, err
+	}
+	w.cmd.workControlMu.Lock()
+	defer w.cmd.workControlMu.Unlock()
+	stops := w.cmd.stops.Load()
+	_, err = w.runtime.EndLimitWait(ctx, service, q.run, q.task, q.ask.ID)
+	return service, func() bool { return w.cmd.stops.Load() != stops }, err
+}
+
+// limitStepBusy reports that another step held the run, so nothing started.
+func limitStepBusy(err error) bool {
+	var review *app.ManualReviewWait
+	return errors.As(err, &review) || errors.Is(err, app.ErrManualRunBusy)
+}
+
+// askLimitAgain puts back the question of a step that was released and did not
+// start. The step can still hold the run, so this waits for its end.
+func (w *Workspace) askLimitAgain(service *app.MarshalService, q limitQuestion, answer string) {
+	q.ask.Answer = answer
+	w.startBackground(w.workers.context(), func(ctx context.Context) {
+		if err := w.runtime.AskLimitAgain(ctx, service, q.run, q.task, q.ask); err != nil {
+			w.RecordActivity("The " + q.ask.Step(q.task) + " did not start, and its card could not be shown again: " + firstLine(w.redactedLabel(err.Error())))
+			return
+		}
+		w.refreshLimitRun(ctx, q.run)
+		w.requestRepaint()
+	})
+}
+
+// takeBackLimitWaits is Stop for the steps that wait for a reset, of the
+// session's run and of the one the Board shows: the card stands there.
+func (w *Workspace) takeBackLimitWaits(ctx context.Context, service *app.MarshalService, runID string) ([]string, error) {
+	if service == nil || w.runtime == nil || !w.runtime.IsLifecycleOwner() {
+		return nil, nil
+	}
+	runs := []string{runID}
+	if p := w.workFlowPanel(w.GetUIState()); p != nil && p.RunID != runID {
+		runs = append(runs, p.RunID)
+	}
+	var steps []string
+	var failures error
+	for _, id := range runs {
+		if id == "" {
+			continue
+		}
+		back, err := w.runtime.TakeBackLimitWaits(ctx, service, id)
+		if err != nil {
+			failures = errors.Join(failures, fmt.Errorf("a step still waits for its reset and would start by itself; use Stop again: %w", err))
+		}
+		if len(back) != 0 {
+			steps = append(steps, back...)
+			w.refreshLimitRun(ctx, id)
+		}
+	}
+	return steps, failures
 }

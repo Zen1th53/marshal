@@ -807,6 +807,9 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 		started, err := w.startManualBuild(ctx, id, task, func(bg context.Context) (string, error) {
 			return w.runManualStageRetrying(bg, id, revision, stage, task)
 		}, manualBuildStartWait)
+		if app.StartsByItself(ctx) && err != nil {
+			return "", err
+		}
 		if _, step := app.ManualRunBusyStep(err); step != "" {
 			if saved, ok := w.saveTypedOwnerBuild(context.WithoutCancel(ctx), id+"/"+task, stage, step); ok {
 				return saved, nil
@@ -823,7 +826,7 @@ func (w *Workspace) runTargetedManualCommand(ctx context.Context, id, stage, tas
 	reply, err := w.runManualStageRetrying(ctx, id, revision, stage, task)
 	var review *app.ManualReviewWait
 	_, step := app.ManualRunBusyStep(err)
-	if errors.As(err, &review) || stage == "merge" && step != "" {
+	if !app.StartsByItself(ctx) && (errors.As(err, &review) || stage == "merge" && step != "") {
 		return w.saveBoardCommand(ctx, id, task, stage, false, err)
 	}
 	return reply, err
