@@ -155,6 +155,10 @@ type bridgedDriver struct {
 	trying *bridgeRun
 	stop   context.CancelFunc // of a start
 	closed bool
+	// mode is the owner's choice that Marshal's own connection has to be started
+	// with, and modeArgs are its options; see keepMode.
+	mode     string
+	modeArgs []string
 
 	closing sync.Once
 }
@@ -281,11 +285,13 @@ func (d *bridgedDriver) open(ctx context.Context, session string) error {
 	if s.SessionID = session; afresh {
 		s.SessionID = ""
 	}
+	why := lines
+	s, lines = d.keeping(s, lines)
 	inner, err := d.direct(d.driverOptions())
 	if err != nil {
 		return err
 	}
-	return d.start(ctx, &bridgeRun{SessionDriver: inner}, s, afresh, lines)
+	return d.notKept(d.start(ctx, &bridgeRun{SessionDriver: inner}, s, afresh, lines), why)
 }
 
 func (d *bridgedDriver) driverOptions() chattransport.DriverOptions {

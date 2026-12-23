@@ -597,8 +597,8 @@ func (s *HostSessions) Prepare(ctx context.Context, l HostLaunch) (HostSessionSt
 				return nil, err
 			}
 			return newHostedDriver(inner, o.Generation, hostedOptions{rules: rules, tell: s.tell, files: files, saved: choices, launch: launchChoices(l), started: launchNames(l),
-				restartLevel: l.restartLevel,
-				session:      func() *HostSession { c, _ := s.Session(id); return c }}), nil
+				restartLevel: l.restartLevel, modes: hostLaunchModes[l.Provider],
+				session: func() *HostSession { c, _ := s.Session(id); return c }}), nil
 		}}, nil
 }
 

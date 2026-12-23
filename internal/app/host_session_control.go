@@ -349,6 +349,7 @@ type hostedOptions struct {
 	started       startedWith
 	restartLevel  startedWith
 	session       func() *HostSession
+	modes         func(mode string) []string // see hostLaunchModes
 }
 
 // hostedDriver is the driver of a provider with what has to hold in each of its
@@ -370,6 +371,7 @@ type hostedDriver struct {
 	exited uint64
 	news   chan struct{} // closed when something below it changed
 	unfit  bool
+	lost   error                           // why the owner's mode is not in force
 	wanted map[chattransport.Option]string // the owner's
 	only   map[string]chattransport.TurnID // messages that may only join this turn
 
@@ -395,6 +397,9 @@ func newHostedDriver(inner chattransport.SessionDriver, generation uint64, o hos
 		news: make(chan struct{}), wanted: map[chattransport.Option]string{}, only: map[string]chattransport.TurnID{}}
 	for _, c := range o.saved {
 		d.wanted[c.Option] = c.Value
+	}
+	if mode := d.wanted[chattransport.OptionMode]; d.wanted[optionSandbox] == "" && d.launchMode(mode) != nil {
+		d.wanted[optionSandbox] = mode
 	}
 	if d.session == nil {
 		d.session = func() *HostSession { return nil }
@@ -552,6 +557,7 @@ func (d *hostedDriver) dropNoteLocked(kind string) {
 }
 
 func (d *hostedDriver) Start(ctx context.Context, s chattransport.Session) error {
+	d.keepMode(&s)
 	if err := d.SessionDriver.Start(ctx, s); err != nil {
 		return err
 	}
@@ -559,6 +565,7 @@ func (d *hostedDriver) Start(ctx context.Context, s chattransport.Session) error
 }
 
 func (d *hostedDriver) Resume(ctx context.Context, ref chattransport.SessionRef) error {
+	d.keepMode(nil)
 	if err := d.SessionDriver.Resume(ctx, ref); err != nil {
 		return err
 	}
@@ -585,7 +592,7 @@ func (d *hostedDriver) settle(ctx context.Context) error {
 	d.mu.Lock()
 	generation := d.next
 	d.next++
-	d.unfit = false
+	d.unfit, d.lost = false, nil
 	restart := d.restartLevel
 	d.restartLevel = startedWith{}
 	choices := map[chattransport.Option]string{}
@@ -608,6 +615,10 @@ func (d *hostedDriver) settle(ctx context.Context) error {
 		restart = startedWith{}
 	}
 	d.mu.Unlock()
+	choices[chattransport.OptionMode] = d.settledMode(choices[chattransport.OptionMode])
+	if delete(choices, optionSandbox); choices[chattransport.OptionMode] == "" {
+		delete(choices, chattransport.OptionMode)
+	}
 	needsMode := d.rules.confined && d.rules.startMode != ""
 	if mode := choices[chattransport.OptionMode]; needsMode && (mode == "" || d.rules.forbids(mode) != "") {
 		choices[chattransport.OptionMode] = d.rules.startMode
@@ -644,6 +655,20 @@ func (d *hostedDriver) settle(ctx context.Context) error {
 			d.unfit = true
 			d.mu.Unlock()
 			return chattransport.Refuse(errUnfitAgent)
+		} else if option == chattransport.OptionMode {
+			if d.modeLost(value, now) != nil {
+				// The provider can say it a moment after it took the choice.
+				wait, cancel := context.WithTimeout(ctx, hostListWait)
+				now = currentChoice(d.await(wait, generation, func(f chattransport.Facts) bool { return currentChoice(f, option) == value }), option)
+				cancel()
+				d.noteChoice(option, value, now)
+			}
+			if lost := d.modeLost(value, now); lost != nil {
+				d.mu.Lock()
+				d.lost = lost
+				d.mu.Unlock()
+				return chattransport.Refuse(lost)
+			}
 		}
 	}
 	return nil
@@ -761,6 +786,9 @@ func (d *hostedDriver) Configure(ctx context.Context, c chattransport.Choice) er
 	facts = d.present(generation)
 	d.mu.Lock()
 	d.wanted[c.Option] = c.Value
+	if c.Option == chattransport.OptionMode && d.launchMode(c.Value) != nil {
+		d.wanted[optionSandbox] = c.Value
+	}
 	if level := d.wanted[chattransport.OptionLevel]; c.Option == chattransport.OptionModel && level != "" && level != facts.Level.Current {
 		// The agent picks the level of another model.
 		delete(d.wanted, chattransport.OptionLevel)
@@ -776,7 +804,7 @@ func (d *hostedDriver) choices() []chattransport.Choice {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	list := []chattransport.Choice{}
-	for _, option := range []chattransport.Option{chattransport.OptionModel, chattransport.OptionLevel, chattransport.OptionMode} {
+	for _, option := range []chattransport.Option{chattransport.OptionModel, chattransport.OptionLevel, chattransport.OptionMode, optionSandbox} {
 		if value := d.wanted[option]; value != "" {
 			list = append(list, chattransport.Choice{Option: option, Value: value})
 		}
@@ -787,13 +815,15 @@ func (d *hostedDriver) choices() []chattransport.Choice {
 func (d *hostedDriver) Send(ctx context.Context, turn chattransport.Turn, how chattransport.Delivery) error {
 	d.mu.Lock()
 	only, bound := d.only[turn.ID]
-	unfit := d.unfit
+	unfit, lost := d.unfit, d.lost
 	d.mu.Unlock()
 	switch {
 	case bound && how.Steer != only:
 		return chattransport.Refuse(errTurnOver)
 	case unfit:
 		return chattransport.Refuse(errUnfitAgent)
+	case lost != nil:
+		return chattransport.Refuse(lost)
 	}
 	turn, how, err := d.withFiles(ctx, turn, how)
 	if err != nil {

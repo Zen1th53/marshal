@@ -1023,6 +1023,9 @@ func (s *handSession) choicesLocked() string {
 
 func (s *handSession) placesLocked() string {
 	var names []string
+	if s.facts != nil && s.facts.KeptMode != "" {
+		names = append(names, string(s.facts.KeptMode))
+	}
 	for _, f := range s.folders {
 		names = append(names, "+"+filepath.Base(f))
 	}
