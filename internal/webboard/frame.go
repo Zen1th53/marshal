@@ -648,6 +648,7 @@ type Stage struct {
 
 type Plan struct {
 	Title       string  `json:"title"`
+	Goal        string  `json:"goal,omitempty"` // what the shown run works on
 	Accepted    string  `json:"accepted"`
 	Stages      []Stage `json:"stages"`
 	Done        int     `json:"done"`
@@ -1211,7 +1212,7 @@ func FromBoard(b vm.Board) Frame {
 			Limit5hResets: plannerResets(b.Marshal.Limit5hResets), WeeklyResets: plannerResets(b.Marshal.WeeklyResets),
 			Limit5hPct: b.Marshal.Limit5hPct, WeeklyPct: b.Marshal.WeeklyPct, ChatBound: b.Marshal.ChatBound,
 			InputClear: b.Marshal.InputClear, InputKnown: b.Marshal.InputKnown},
-		Plan: Plan{Title: b.Plan.Title, Accepted: b.Plan.Accepted, Stages: []Stage{}, Done: b.Plan.Done, Active: b.Plan.Active,
+		Plan: Plan{Title: b.Plan.Title, Goal: redaction.RedactAll(b.Plan.Goal), Accepted: b.Plan.Accepted, Stages: []Stage{}, Done: b.Plan.Done, Active: b.Plan.Active,
 			Waiting: b.Plan.Waiting, Total: b.Plan.Total, ETA: secs(b.Plan.ETA), Throughput: append([]int{}, b.Plan.Throughput...),
 			MergedPerHr: b.Plan.MergedPerHr, Reworked: b.Plan.Reworked, Tokens: b.Plan.Tokens, TokensKnown: b.Plan.TokensKnown},
 		Lanes:     Lanes{Items: []Lane{}, Limits: b.Lanes.Limits, Max: b.Lanes.Max},

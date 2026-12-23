@@ -176,6 +176,9 @@ func (v View) header(b vm.Board, width int) []string {
 			run = "Run  " + run
 		}
 		rows = append(rows, v.line(run, bold))
+		if goal := displayLine(b.Plan.Goal); goal != "" && goal != displayLine(b.Top.Run) {
+			rows = append(rows, v.line("Goal  "+goal, normal))
+		}
 	} else if b.Plan.Title != "" {
 		rows = append(rows, v.line("Goal  "+displayLine(b.Plan.Title), bold))
 	}
@@ -309,6 +312,12 @@ func attention(b vm.Board) *attentionCard {
 	var detail []string
 	count := max(b.Inbox.Count, b.Top.Inbox)
 	from, hasFrom := selectedFromYou(b)
+	// The places these sources count may overlap: then no number is shown.
+	if a := vm.ProjectConsole(b).Attention; a != nil && count > 1 {
+		if _, exact := a.Waiting(); !exact {
+			count = 1
+		}
+	}
 	switch {
 	case b.Decision != nil:
 		d := b.Decision

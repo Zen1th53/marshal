@@ -1,6 +1,6 @@
 // Mount once in the Auto slot. Call update(frame, {stale: !!downAt, pending})
 // on every frame and connectivity change. goal may supply a known goal for
-// this run (plan.title becomes a task summary after acceptance).
+// this run instead of plan.goal (plan.title becomes a task summary after acceptance).
 // Controllers own confirmation, receipts and binding checks. work(cap, payload,
 // button, shown) opens previewSetting(newWorkRequest(cap, payload), button).
 // send(text, button, shown) uses the shared composer command path. Return true
@@ -153,7 +153,7 @@ export function mountConsoleAuto(root, controller = {}) {
     const events = recent(f);
     const key = JSON.stringify([f.settingsActions?.projectId, f.top?.run, goal || (!f.top?.run && plan.title)]);
     unavailable = pending || stale;
-    const about = goal || goalLine(plan, result, f.tasks || []);
+    const about = goal || plan.goal || goalLine(plan, result, f.tasks || []);
     const next = JSON.stringify([key, result, stale, pending, f.console, about, steps, events, n,
       f.waiting?.label, f.inbox?.inspecting, d, p, f.act, caps, f.top?.finalization]);
     if (signature === next) return;
