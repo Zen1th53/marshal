@@ -94,7 +94,12 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 	} else {
 		panel("runs", "Open runs", "r")
 	}
-	if a, ok := find("task.diff"); ok {
+	if c.attention.dock.HasDiff() {
+		add(PaletteAction{ID: "console.card-diff", Run: func(w *Workspace, ctx context.Context) {
+			w.consoleTakeKeys(ctx, c)
+			c.attention.dock.OpenDiff()
+		}}, "Open diff", "d")
+	} else if a, ok := find("task.diff"); ok {
 		add(a, "Open diff", "d")
 	}
 	if w.boardWorkModeChosen() {

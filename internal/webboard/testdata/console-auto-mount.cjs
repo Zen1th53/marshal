@@ -139,6 +139,48 @@ test("Stop survives a redraw with Cancel focused, stale authority and disconnect
   assert.equal(p.posts.length, 3);
 });
 
+test("a frame between the press and the release does not take the button away", async () => {
+  const p = board();
+  await p.enter();
+  p.env.post = preview;
+  let timers = [];
+  p.env.setTimeout = (run, wait) => { const t = {run, wait}; timers.push(t); return t; };
+  p.env.clearTimeout = t => { timers = timers.filter(x => x !== t); };
+  const fire = wait => { const due = timers.filter(t => t.wait === wait); timers = timers.filter(t => t.wait !== wait); due.forEach(t => t.run()); };
+  const pointer = (type, target) => p.events.dispatchEvent(Object.defineProperty(new Event(type), "target", {value: target}));
+  const work = () => p.auto.querySelector("section").textContent;
+  const next = words => { p.frame.nowLine.work = words; p.show(); };
+
+  const stop = p.button("Stop");
+  pointer("pointerdown", stop);
+  next("The first task has started");
+  assert.ok(stop.isConnected && p.button("Stop") === stop, "the pressed button was replaced");
+  pointer("pointerup", stop);
+  next("The second task has started");
+  assert.ok(stop.isConnected);
+  pointer("click", stop);
+  await stop.click();
+  assert.ok(p.button("Confirm"), "the press asked nothing");
+  fire(0);
+  assert.match(work(), /The second task has started/);
+  assert.ok(p.button("Confirm"));
+  p.button("Cancel").click();
+
+  // A press that ends without a click, and a button that is held down.
+  for (const wait of [50, 1000]) {
+    pointer("pointerdown", p.button("Stop"));
+    next("Waited " + wait);
+    if (wait === 50) pointer("pointerup", p.button("Stop"));
+    assert.doesNotMatch(work(), new RegExp("Waited " + wait));
+    fire(wait);
+    assert.match(work(), new RegExp("Waited " + wait));
+  }
+  // Anywhere else on the page a press holds nothing up.
+  pointer("pointerdown", p.auto);
+  next("Drawn at once");
+  assert.match(work(), /Drawn at once/);
+});
+
 test("a withdrawn action cannot reopen from a late preview reply or cross projects", async () => {
   const p = board();
   await p.enter();

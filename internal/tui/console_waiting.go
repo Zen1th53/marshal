@@ -95,6 +95,8 @@ func (w *Workspace) addWaiting(q *attentionQueue, in flowIn, b vm.Board) {
 				first = len(q.items)
 			}
 			q.add(w, card, wherePause)
+			// The inbox repeats the pause in one line when nothing else waits.
+			said[in.pauseAsk()] = true
 		}
 	}
 	if turn != nil {

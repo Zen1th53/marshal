@@ -216,7 +216,7 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 		// Discovery failing is the repository check failing: the project is
 		// not a usable Git repository, so there is nothing else to report.
 		scanWG.Wait()
-		w.finishLaunchCheck([]string{blockLine("repository", "", project.Layout{})}, nil)
+		w.finishLaunchCheck(ctx, []string{blockLine("repository", "", project.Layout{})}, nil)
 		return
 	}
 	w.noteLaunchStep("git")
@@ -244,7 +244,7 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 
 	if checkCtx.Err() == context.DeadlineExceeded {
 		scanWG.Wait()
-		w.finishLaunchCheck([]string{"I can't fix this safely: the project check did not finish in 20 seconds. Run marshal doctor, then press r."}, nil)
+		w.finishLaunchCheck(ctx, []string{"I can't fix this safely: the project check did not finish in 20 seconds. Run marshal doctor, then press r."}, nil)
 		return
 	}
 
@@ -254,19 +254,24 @@ func (w *Workspace) runLaunchCheck(ctx context.Context) {
 		w.RecordActivity(warning)
 	}
 	scanWG.Wait()
-	w.finishLaunchCheck(blockers, warnings)
+	w.finishLaunchCheck(ctx, blockers, warnings)
 }
 
 // finishLaunchCheck records the result, moves to the ready or blocked phase,
 // repaints, and runs the pending chat-start callbacks when ready. When ready it
 // first decides the Marshal picker (protocol v2 step 1): if the picker opens,
 // the callbacks are held until confirmPicker releases them.
-func (w *Workspace) finishLaunchCheck(blockers, warnings []string) {
+func (w *Workspace) finishLaunchCheck(ctx context.Context, blockers, warnings []string) {
 	ready := len(blockers) == 0
 	// The launch screen is decided while the opening screen still shows, so
 	// it never pops up over a Home the owner has started typing on: that
-	// decision reads providers and limits and can take seconds.
-	picker := ready && w.decideMarshalPicker(context.Background())
+	// decision reads providers and limits and can take seconds. In the governed
+	// edition it can also wait for the owner's answer about a sign-in, which
+	// ends, unanswered, when the owner leaves: ctx is the window's.
+	picker := ready && w.decideMarshalPicker(ctx)
+	if ctx.Err() != nil {
+		return
+	}
 	w.launch.mu.Lock()
 	w.launch.blockers = blockers
 	w.launch.warnings = warnings
