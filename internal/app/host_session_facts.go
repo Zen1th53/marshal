@@ -275,9 +275,7 @@ func (h *ExecutionHost) sessionFacts(session *HostSession, driver *hostedDriver)
 	out.Signals = control.HostSignals{Warnings: notes}
 	if polling := h.runtime.pollingService.Load(); polling != nil {
 		out.Signals.CodexCard = polling.CodexCard()
-		for _, w := range polling.HostGuard().Warnings {
-			out.Signals.Warnings = append(out.Signals.Warnings, control.HostWarning{Rule: shownRef(w.Rule), Reason: control.Text(w.Reason), Reading: w.Reading, Suggestion: control.Text(w.Suggestion)})
-		}
+		out.Signals.Warnings = append(out.Signals.Warnings, guardWarnings(polling.HostGuard())...)
 	}
 	out.Signals.OutsideEdits = ChangedCoreCopies(h.runtime.ProjectRoot())
 	if conversation.Provider == "claude" {
