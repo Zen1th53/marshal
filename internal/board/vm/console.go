@@ -188,7 +188,7 @@ func ProjectConsole(b Board) Console {
 	}
 	c.Status.LimitsStale = b.Marshal.LimitsStale
 	c.Status.ThermalGuard = b.System.ThermalGuard
-	c.Status.CoreCopyNotice = b.Home.ChangedCoreCopy.notice()
+	c.Status.CoreCopyNotice = b.Home.ChangedCoreCopy.Notice()
 	return c
 }
 
@@ -409,7 +409,8 @@ const (
 	CoreRuntimeVersion CoreCopy = "RUNTIME-VERSION.yaml"
 )
 
-func (file *CoreCopy) notice() string {
+// Notice is what the owner reads about it, empty for a nil or any other file.
+func (file *CoreCopy) Notice() string {
 	if file != nil {
 		switch *file {
 		case CoreCapabilities, CorePackVersion, CoreRuntimeVersion:

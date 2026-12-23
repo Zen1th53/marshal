@@ -28,6 +28,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/marshal"
+	"github.com/Zen1th53/marshal/internal/memo"
 	"github.com/Zen1th53/marshal/internal/memory/importer"
 	"github.com/Zen1th53/marshal/internal/model"
 	"github.com/Zen1th53/marshal/internal/nativehistory"
@@ -457,15 +458,8 @@ func (w *Workspace) attachNativeChat(tr chattransport.Transport, root string, di
 	w.chat.view = chat.View{}
 	for _, e := range history {
 		w.chat.view.Append(e)
-		switch e.Role {
-		case chat.Marshal:
-			if !e.CutOff {
-				w.noteMarshalText(e.Text, e.At)
-			}
-		case chat.You:
-			w.markMarshalAnswered()
-		}
 	}
+	w.noteMarshalHistory(history)
 	if note != "" {
 		w.chat.view.Append(chat.Entry{Role: chat.Note, At: time.Now(), Text: note})
 	}
@@ -1229,9 +1223,14 @@ func (w *Workspace) answerNativeChatAsk(ctx context.Context, req permission.Requ
 	}
 	msg := ""
 	if !allow {
-		msg = "Denied by the operator in the MARSHAL inbox."
-		if i := strings.Index(source, "; reason="); i >= 0 {
-			msg += " Reason: " + chattransport.OneLine(source[i+len("; reason="):], 300)
+		msg = chattransport.DeniedInInbox
+		if by, reason, ok := strings.Cut(source, "; reason="); ok {
+			reason = chattransport.OneLine(reason, 300)
+			if strings.Contains(by, "; refused=") {
+				msg = chattransport.RefusedByMarshal + reason
+			} else {
+				msg += chattransport.DeniedReason + reason
+			}
 		}
 		if rootRefused {
 			msg = marshal.RootCommandRefusal
@@ -1466,14 +1465,29 @@ func (w *Workspace) startViewedChat(ctx context.Context) (string, error) {
 }
 
 // chatStyle colours the widget with the Board palette.
-func chatStyle(th *Theme) chat.Style {
+func chatStyle(th *Theme, secrets []string) chat.Style {
 	v := boardVisual{theme: th}
 	fg := func(name string) func(string) string { return func(s string) string { return v.fg(name, s) } }
 	return chat.Style{
 		You: fg("working"), Marshal: func(s string) string { return v.bold(v.fg("accent", s)) },
 		Dim: fg("dim"), Tool: fg("dim"), Fail: fg("failed"), Error: fg("failed"),
 		Title: v.bold, Accent: fg("accent"), Unicode: th == nil || th.Unicode,
+		Mask: func(s string) string { return chatShown(s, secrets) },
 	}
+}
+
+// chatShownTexts holds masked messages: the chat is drawn again and again.
+var chatShownTexts = memo.New[string](4 << 20)
+
+// chatShown is a message as the chat shows it, masked like on the Web Board.
+func chatShown(text string, secrets []string) string {
+	key := memo.Of(append([]string{text}, secrets...)...)
+	shown, ok := chatShownTexts.Get(key)
+	if !ok {
+		shown = RedactContent(app.MaskConversation(text, secrets), secrets)
+		chatShownTexts.Put(key, shown, len(shown))
+	}
+	return shown
 }
 
 // nativeChatFrame paints the chat in cols×rows.
@@ -1484,6 +1498,7 @@ func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, i
 	if live.Hosted {
 		model, _ = live.runs()
 	}
+	secrets := w.consoleThreadSecrets()
 	w.chat.mu.Lock()
 	defer w.chat.mu.Unlock()
 	state := w.chat.status
@@ -1491,7 +1506,7 @@ func (w *Workspace) nativeChatFrame(th *Theme, cols, rows int) ([]string, int, i
 		state = model
 	}
 	w.chat.view.SetHeader(chat.Header{Provider: w.chat.provider, Role: "structured", State: state})
-	lines, r, c := w.chat.view.Render(cols, rows-len(above), chatStyle(th))
+	lines, r, c := w.chat.view.Render(cols, rows-len(above), chatStyle(th, secrets))
 	if len(above) > 0 {
 		lines, r = slices.Insert(lines, len(lines)-1, above...), r+len(above)
 	}

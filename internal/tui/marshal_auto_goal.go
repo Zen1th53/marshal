@@ -94,6 +94,7 @@ func (b *chatBindingState) beginModeWrite() func() {
 		b.modePending = make(chan struct{})
 	}
 	b.modeWriters++
+	b.modeWrites++
 	b.mu.Unlock()
 	return func() {
 		b.mu.Lock()
@@ -123,6 +124,29 @@ func (b *chatBindingState) modeChanging() bool {
 	default:
 		return true
 	}
+}
+
+// modeMark is a moment in the life of the chat, to find out later whether a
+// change of the work mode was under way then or has begun since.
+type modeMark struct {
+	changing bool
+	writes   uint64
+}
+
+func (b *chatBindingState) markMode() modeMark {
+	changing := b.modeChanging()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return modeMark{changing: changing, writes: b.modeWrites}
+}
+
+func (b *chatBindingState) modeChangedSince(mark modeMark) bool {
+	if mark.changing || b.modeChanging() {
+		return true
+	}
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.modeWrites != mark.writes
 }
 
 func (w *Workspace) waitForAutoMode(ctx context.Context) error {

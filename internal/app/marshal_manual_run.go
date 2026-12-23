@@ -13,6 +13,7 @@ import (
 	"unicode"
 
 	"github.com/Zen1th53/marshal/internal/events"
+	"github.com/Zen1th53/marshal/internal/execution"
 	"github.com/Zen1th53/marshal/internal/marshal"
 	"github.com/Zen1th53/marshal/internal/marshal/driver"
 	"github.com/Zen1th53/marshal/internal/model"
@@ -818,12 +819,15 @@ func (r *Runtime) manualRunStage(ctx context.Context, s *MarshalService, runID s
 		ctx = context.WithValue(ctx, manualSkipChecksKey{}, skip)
 		ctx = onceManualBuildNotes(ctx)
 		// A hot or busy machine never holds this build: the owner is told once,
-		// when its worker has started.
+		// when its worker has started. A governed build can end with asking for
+		// an approval, so there only the execution knows that a worker starts.
 		note := manualBuildHooksOf(ctx).note
-		var warnHost sync.Once
-		ctx = WithManualBuildHooks(ctx, func() {
-			warnHost.Do(func() { s.warnManualHost(run, "build of "+taskID, note) })
-		}, nil)
+		warnHost := sync.OnceFunc(func() { s.warnManualHost(run, "build of "+taskID, note) })
+		if i := taskIndex(run, taskID); i >= 0 && run.Tasks[i].Mode == marshal.Governed {
+			ctx = execution.WithWorkerStart(ctx, warnHost)
+		} else {
+			ctx = WithManualBuildHooks(ctx, warnHost, nil)
+		}
 		var h marshal.HandIn
 		if recordingRetry {
 			if order, _ := ctx.Value(manualRebuildKey{}).(manualRebuildOrder); order.fromScratch {

@@ -639,6 +639,27 @@ test("asking for changes sends the reason to the Marshal and delivers nothing", 
   assert.equal(p.posts.at(-1).choice, "from-you.decide");
 });
 
+test("asking for changes in Manual goes to the open chat, and is absent without one", async () => {
+  const p = delivery([merged("T1")]);
+  p.frame.console.mode = "manual";
+  p.frame.settingsActions.capabilities = [];
+  p.show();
+  await p.ready();
+  assert.doesNotMatch(p.labels(), /Ask for changes/);
+  p.frame.settingsActions.capabilities = [{...intake, op: "run/chat.send", token: "chat"}];
+  p.show();
+  await p.ready();
+  p.env.post = () => reply({status: "preview", confirmation: {nonce: "n"}});
+  p.button("Ask for changes").click();
+  const note = p.slot.all("textarea")[0];
+  note.value = "Shorter";
+  note.oninput();
+  p.button("Send").click();
+  await settle();
+  assert.equal(p.posts[0].op, "run/chat.send");
+  assert.equal(p.posts[0].payload.text, "Do not deliver this result yet. It needs changes first: Shorter");
+});
+
 test("a card that leaves takes its open question with it", async () => {
   const p = linked();
   p.env.Element.prototype.cloneNode = function () {

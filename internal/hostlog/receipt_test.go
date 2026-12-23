@@ -422,16 +422,21 @@ func TestTextStaysInTheOpenReceipt(t *testing.T) {
 		t.Errorf("the text can be seen: %v %+v", err, r)
 	}
 	moveTest(t, s, "m", MessageArrived)
-	closeTest(t, s) // the last close merges the write-ahead log
-	for _, suffix := range []string{"", "-wal"} {
-		content, err := os.ReadFile(path + suffix)
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			t.Fatal(err)
-		}
-		if strings.Contains(string(content), canary) {
-			t.Errorf("the closed message is still in the file %q", suffix)
+	gone := func(when string) {
+		t.Helper()
+		for _, suffix := range []string{"", "-wal"} {
+			content, err := os.ReadFile(path + suffix)
+			if err != nil && !errors.Is(err, os.ErrNotExist) {
+				t.Fatal(err)
+			}
+			if strings.Contains(string(content), canary) {
+				t.Errorf("%s: the closed message is still in the file %q", when, suffix)
+			}
 		}
 	}
+	gone("while the journal is open")
+	closeTest(t, s) // the last close merges the write-ahead log
+	gone("after the close")
 }
 
 func TestFullJournalSendsNothing(t *testing.T) {

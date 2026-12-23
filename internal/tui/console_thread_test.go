@@ -427,8 +427,7 @@ func TestConsoleThreadRecoversAfterGap(t *testing.T) {
 	turn := consoleThreadSay(t, c, "many tools")
 	for i := range 70 {
 		id := fmt.Sprintf("tool-%d", i)
-		fake.events <- chattransport.Event{Kind: chattransport.EventToolUse, TurnID: turn, ToolID: id, ToolName: "Read"}
-		fake.events <- chattransport.Event{Kind: chattransport.EventToolResult, TurnID: turn, ToolID: id}
+		fake.events <- chattransport.Event{Kind: chattransport.EventToolUse, TurnID: turn, ToolID: id, ToolName: "Read"} // still open
 	}
 	fake.events <- chattransport.Event{Kind: chattransport.EventResult, TurnID: turn}
 	consoleThreadWait(t, c, "the gap", 80, 21, func(s string) bool { return strings.Contains(s, "Transcript gap") })

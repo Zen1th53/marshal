@@ -115,6 +115,9 @@ type Capabilities struct {
 	Compact       bool // shortening the conversation
 	Pictures      bool // pictures in a turn
 	EmbeddedFiles bool // the text of files in a turn, apart from the message
+
+	// NoWithoutWords says that a No cannot take Decision.Message to the model.
+	NoWithoutWords bool
 }
 
 // Observation is one thing a provider process did. Exactly one of Event and Ask

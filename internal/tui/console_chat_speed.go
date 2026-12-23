@@ -42,6 +42,9 @@ func (s *journalSpeed) follow(r control.JournalRecord) {
 		if r.Failed || u == nil || u.OutputTokens == nil || u.ModelTime == nil || *u.OutputTokens <= 0 || *u.ModelTime <= 0 {
 			return // the provider did not report both
 		}
+		if float64(*u.OutputTokens)/u.ModelTime.Seconds() >= chatSpeedLimit {
+			return // one absurd timing would spoil the average of the others
+		}
 		s.replies = append(s.replies, replyUsage{tokens: *u.OutputTokens, took: *u.ModelTime})
 		s.replies = s.replies[max(0, len(s.replies)-chatSpeedReplies):]
 	}
@@ -68,8 +71,7 @@ func (s *journalSpeed) rate() (rate float64, ok bool) {
 	if seconds <= 0 {
 		return 0, false
 	}
-	rate = tokens / seconds
-	return rate, rate < chatSpeedLimit
+	return tokens / seconds, true
 }
 
 // chatSpeed is the model speed of the open Marshal chat and how many replies it

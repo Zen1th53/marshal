@@ -401,7 +401,9 @@ func TestThreadToolOverflow(t *testing.T) {
 	for i := 2; i < threadToolIDs; i++ {
 		records = append(records, add(ct.EventToolUse, fmt.Sprint(i)))
 	}
-	if ProjectThread(records).Resync || !ProjectThread(append(records, add(ct.EventToolUse, "extra"))).Resync {
+	// The hidden call that has ended makes room for one more, and only for one.
+	records = append(records, add(ct.EventToolUse, "extra"))
+	if ProjectThread(records).Resync || !ProjectThread(append(records, add(ct.EventToolUse, "too many"))).Resync {
 		t.Fatal("tool correlation bound")
 	}
 }
@@ -701,8 +703,8 @@ func checkThreadMask(t *testing.T, left, right, want string, complete bool) {
 
 func TestThreadUnicodeKeyHeader(t *testing.T) {
 	prefix := strings.Repeat("\u023a", 20)
-	checkThreadMask(t, prefix, "-----BEGIN", redaction.Marker, false)
-	checkThreadMask(t, prefix+"-----begin", " PRIVATE KEY-----\nQ", redaction.Marker, false)
+	checkThreadMask(t, prefix, "-----BEGIN", prefix+redaction.Marker, false)
+	checkThreadMask(t, prefix+"-----begin", " PRIVATE KEY-----\nQ", prefix+redaction.Marker, false)
 }
 
 func TestThreadTokenEndingHyphen(t *testing.T) {
@@ -1275,7 +1277,7 @@ func TestThreadArgumentProse(t *testing.T) {
 // when a later block of the same message completes the word with prose.
 func TestThreadPendingURIBlocks(t *testing.T) {
 	const head, value, tail = "see redis://user:", "QXZ", " and more prose"
-	checkThreadMask(t, head, value, redaction.Marker, true)
+	checkThreadMask(t, head, value, "see "+redaction.Marker, true)
 	full := head + value + tail
 	for split := len(head); split <= len(head+value); split++ {
 		checkThreadFinalSplit(t, full, split, func(left, right string) bool {
