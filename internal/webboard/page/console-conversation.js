@@ -230,11 +230,13 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
       view.turns = frame.thread?.turns;
       view.thread.element.hidden = view.composer.element.hidden = !project;
       let thread = frame.thread || {available: false};
+      // Nothing is wrong with a conversation that the first message begins.
+      const begins = !frame.thread && !frame.conversation;
       if (frame.console?.mode && !thread.available && !thread.note && !frame.conversation) {
         const note = !frame.marshal?.provider ? "No engine is your Marshal yet." : cap || view.say ? "" : closedReason(frame);
         if (note) thread = {...thread, note};
       }
-      if (project) view.thread.update(thread, !frame.console?.mode && !frame.conversation);
+      if (project) view.thread.update(thread, begins || !frame.console?.mode && !frame.conversation);
     } else {
       view.thread.lost();
     }

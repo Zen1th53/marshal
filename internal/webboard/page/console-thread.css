@@ -210,7 +210,7 @@
   color: var(--ct-muted);
   white-space: pre-wrap;
 }
-.console-thread .ct-notice { color: var(--warn); text-align: center; }
+.console-thread .ct-notice { color: var(--warn); }
 .console-thread .ct-jump {
   align-self: center;
   position: absolute;

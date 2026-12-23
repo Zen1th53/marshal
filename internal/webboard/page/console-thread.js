@@ -679,7 +679,7 @@ function createConsoleThread() {
     }
 
     const warnings = [];
-    if (snapshot.resync) warnings.push("Conversation has a gap. Updates unavailable.");
+    if (snapshot.resync) warnings.push("A part of this conversation is missing, and nothing after it can be shown.");
     else if (!snapshot.available && !awaitingMode) warnings.push("Conversation unavailable.");
     if (snapshot.truncated && !snapshot.more) warnings.push("Some content was omitted.");
     if (snapshot.note) warnings.push(snapshot.note);

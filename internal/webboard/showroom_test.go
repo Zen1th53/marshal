@@ -626,6 +626,25 @@ func showStates(t *testing.T) []*showScene {
 		g.thread.Queue = &control.MessageQueue{Messages: []control.QueuedMessage{
 			{ID: "m1", Text: "Build the due date field now.", State: "refused", Revision: 1}}}
 	})
+	talk("file-note", "A file did not go out with the message", func(g *showStage) {
+		g.thread.Facts.Signals.Warnings = []control.HostWarning{{Rule: "message-files", Reason: "The message went out without the text of: web/list.png"}}
+	})
+	talk("warm", "The host is warm", func(g *showStage) {
+		g.board.System.TempC, g.board.System.ThermalGuard, g.board.System.ThermalCap = 94, true, 1
+	})
+	talk("core-copy", "A file of Marshal's own was changed outside it", func(g *showStage) {
+		file := vm.CoreCapabilities
+		g.board.Home.ChangedCoreCopy = &file
+	})
+	talk("gap", "The conversation has a gap", func(g *showStage) {
+		g.prompt("Go on with the list page.")
+		g.now += 2 * time.Second
+		g.thread.Records[len(g.thread.Records)-1].Seq += 3
+	})
+	talk("no-chat", "No conversation is open", func(g *showStage) {
+		g.thread = ThreadSource{}
+		g.board.Marshal.ChatBound, g.board.Marshal.InUse, g.board.Marshal.Turn = false, false, nil
+	})
 	talk("read-only", "A page that may only read", func(g *showStage) { g.server.sink = nil })
 
 	choosing := showManual(t)

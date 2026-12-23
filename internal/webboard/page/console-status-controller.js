@@ -47,9 +47,11 @@ export function mountStatus(root, trigger, board) {
       path: repo?.path || place?.folder || snapshot.top?.project
     };
     // The suggested arrangement leaves to the message box what that shows.
+    // The computer comes back while its warmth holds the work.
+    const warm = snapshot.console?.status?.thermalGuard || snapshot.system?.thermalGuard;
     const stock = source.presets.find(p => p.suggested)?.layout || source.presets[0]?.layout;
     const on = layout => layout.filter(item => item.enabled).map(item => item.id).join();
-    const quiet = stock && on(stock) === on(preference.layout) ? ["engine", "path", "branch", "plan", "rate", "host"] : [];
+    const quiet = stock && on(stock) === on(preference.layout) ? ["engine", "path", "branch", "plan", "rate", ...(warm ? [] : ["host"])] : [];
     const options = { snapshot, repository, preference, presets, quiet, lost, now: board.now || Date.now, callbacks: { change, engine: board.engine, mode: board.mode } };
     if (api) api.update(options);
     else {
