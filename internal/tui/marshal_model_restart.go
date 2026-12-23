@@ -1,11 +1,27 @@
 package tui
 
-import "context"
+import (
+	"context"
+	"strconv"
+)
 
-// Bind the explicit restart choice to the idle chat the owner saw. A window
-// attached to another process cannot restart that process's chat here.
+const hostRestartModel = "restart chat for model"
+
+type modelRestartRequest struct {
+	Provider, Target string
+}
+
+// The journal and its host name the same provider process, even when a
+// conversation has been opened several times in one window.
+func restartProcess(id string, generation uint64) string {
+	if id == "" || generation == 0 {
+		return ""
+	}
+	return webBindingHash("restart", id, strconv.FormatUint(generation, 10))
+}
+
 func (w *Workspace) modelRestartTarget(provider string) string {
-	if w.attachedWindow() || provider == "" {
+	if w.chatBinding.modeChanging() || provider == "" {
 		return ""
 	}
 	if m := w.marshalLive.Load(); m != nil {
@@ -30,10 +46,27 @@ func (w *Workspace) modelRestartTarget(provider string) string {
 	if busy, ok := w.chat.tr.(interface{ InFlight() bool }); ok && busy.InFlight() {
 		return ""
 	}
+	switch view := w.chat.tr.(type) {
+	case *clientChat:
+		return restartProcess(view.conversation, view.generation.Load())
+	case *hostChatView:
+		c := view.Conversation().State().Conversation
+		return restartProcess(c.ID, c.Generation)
+	}
 	return webBindingHash("restart", w.chat.launch)
 }
 
 func (w *Workspace) restartForModel(ctx context.Context, provider, target string) string {
+	if w.attachedWindow() {
+		if target == "" || w.modelRestartTarget(provider) != target {
+			return "Choice saved for the next start. The chat changed or has unfinished work."
+		}
+		text, err := w.askHost(ctx, hostRestartModel, hostCommand{Restart: &modelRestartRequest{Provider: provider, Target: target}})
+		if err != nil {
+			return "Choice saved. Could not confirm the restart. Check the chat before trying again."
+		}
+		return text
+	}
 	w.chatBinding.launchMu.Lock()
 	if view := w.hostedView(); view != nil {
 		session := view.Conversation()

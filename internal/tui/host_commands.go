@@ -199,6 +199,12 @@ func (w *Workspace) runOwnerCommand(ctx context.Context, request string, op cont
 	if c.Session != w.sessionID {
 		return refusedCommand("This window shows another session than the Marshal host. Nothing was run."), nil
 	}
+	if op.Command == hostRestartModel {
+		if c.Restart == nil || c.Restart.Target == "" || c.Restart.Provider != w.currentMarshalProvider() {
+			return refusedCommand("The chat changed. The saved choice applies at the next start."), nil
+		}
+		return doneCommand(w.restartForModel(ctx, c.Restart.Provider, c.Restart.Target)), nil
+	}
 	name, place, known := commandPlaceOf(c.Line)
 	if !known || place != runsInHost || name != string(op.Command) {
 		return refusedCommand("This command does not run in the Marshal host. Nothing was run."), nil
