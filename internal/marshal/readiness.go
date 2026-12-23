@@ -78,29 +78,8 @@ type Readiness struct {
 const NoProviderBlocker = "No coding CLI is installed: install claude, codex or agy (OpenCode is worker only), then press r."
 
 // NoPlannerBlocker is the blocker while no engine is the Marshal yet. Marshal
-// takes the only one that is ready; the owner is told that, and how to do it
-// instead.
-const NoPlannerBlocker = "No engine is your Marshal yet. Marshal takes one when it is the only one ready; `/marshal model <name>` chooses one yourself."
-
-// ChoosePlannerBlocker is the blocker while the owner chooses between ids.
-func ChoosePlannerBlocker(ids []string) string {
-	return "Choose which engine is your Marshal: `/marshal model " + strings.Join(ids, "|") + "`."
-}
-
-// severalReady is every engine known to be ready for the Marshal's work, when
-// there is more than one: Marshal does not choose between them.
-func severalReady(providers map[string]ProviderReadiness) []string {
-	var ready []string
-	for _, spec := range providerspec.All() {
-		if p := providers[spec.ID]; providerspec.CanBeMarshal(spec.ID) && !p.Disabled && p.SignedIn && p.Runnable() {
-			ready = append(ready, spec.ID)
-		}
-	}
-	if len(ready) < 2 {
-		return nil
-	}
-	return ready
-}
+// chooses by itself; the owner is told that, and how to do it instead.
+const NoPlannerBlocker = "No engine is your Marshal yet. Marshal takes the first one it finds signed in; `/marshal model <name>` chooses one yourself."
 
 const OpenCodeOnlyBlocker = "OpenCode is worker only. Install claude, codex or agy for the Marshal, then press r."
 
@@ -174,8 +153,6 @@ func ComputeReadiness(planner string, providers map[string]ProviderReadiness, po
 		r.Blocker = NoPlannerBlocker
 		if signIn := signInFirst(providers); signIn != "" {
 			r.SignInNeeded, r.Blocker = true, signIn
-		} else if ready := severalReady(providers); ready != nil {
-			r.Blocker = ChoosePlannerBlocker(ready)
 		}
 	case !p.Installed:
 		r.Blocker = fmt.Sprintf("Your planner %s can't run: install `%s` on PATH.", planner, planner)

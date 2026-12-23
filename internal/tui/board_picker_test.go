@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/doctor"
 	"github.com/Zen1th53/marshal/internal/usage"
 )
@@ -34,33 +35,20 @@ func TestPickerSkippedForReturningUser(t *testing.T) {
 	}
 }
 
-// With several engines ready Marshal chooses none and starts no chat; with one
-// it takes it and says so, and who was left out.
-func TestFirstRunNeverChoosesInSilence(t *testing.T) {
+func TestFirstRunSavesPreferredPlanner(t *testing.T) {
 	installPickerStubs(t, "codex", "claude")
 	reset := time.Now().Add(3 * time.Hour)
-	several := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 50, reset))
-	if several.decideMarshalPicker(t.Context()) || !several.plannerAsked() || loadDefaultProvider(several.providerRoot()) != "" {
-		t.Fatal("Marshal chose between two ready engines")
+	w := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 50, reset))
+	if w.decideMarshalPicker(t.Context()) || w.pickerOpen() {
+		t.Fatal("first run prompted for a planner")
 	}
-	if got, note := several.chooseMarshalProvider(t.Context()); got != "" || !strings.Contains(note, "/marshal model") || loadDefaultProvider(several.providerRoot()) != "" {
-		t.Fatalf("a chat start chose %q: %q", got, note)
+	path := filepath.Join(w.providerRoot(), ".marshal", "default-provider")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
 	}
-	one := pickerWorkspace(t, quotaLeft("codex", 94, reset), quotaLeft("claude", 0, reset))
-	if one.decideMarshalPicker(t.Context()) || one.plannerAsked() || loadDefaultProvider(one.providerRoot()) != "codex" {
-		t.Fatal("the only ready engine was not taken")
-	}
-	if !strings.Contains(one.answer, "Codex is your Marshal") || !strings.Contains(one.answer, "Claude Code is at its limit") {
-		t.Fatalf("the choice was not said: %q", one.answer)
-	}
-	// A check that makes an engine ready answers before or after its engine is taken.
-	one.recordCommandResultAt("", "/harness verify codex", "codex is ready", nil, nil)
-	after := one.answer
-	one.sayPlanner("codex", "", nil)
-	for _, got := range []string{after, one.answer} {
-		if !strings.Contains(got, "codex is ready") || !strings.Contains(got, "Codex is your Marshal") {
-			t.Fatalf("one answer replaced the other: %q", got)
-		}
+	if got := strings.TrimSpace(string(data)); got != "claude" {
+		t.Fatalf("file holds %q, want claude", got)
 	}
 }
 
@@ -162,5 +150,45 @@ func TestPickerQQuits(t *testing.T) {
 	}
 	if !answerQuitAfterSettle(t, w) || !w.commandExitRequested() {
 		t.Fatal("q then Enter did not exit")
+	}
+}
+
+// At its start an attached window leaves the check of the chosen engine to its
+// host: with a check in both, one sign-in is asked for twice. An engine that is
+// known to be out, or none chosen, is still this window's matter.
+func TestAttachedWindowLeavesThePlannerCheckToItsHost(t *testing.T) {
+	reset := time.Now().Add(3 * time.Hour)
+	for name, c := range map[string]struct {
+		attached      bool
+		saved, asked  string
+		left          float64
+		checks, opens bool
+	}{
+		"attached, chosen":           {attached: true, saved: "claude", left: 60},
+		"own host":                   {saved: "claude", left: 60, checks: true},
+		"attached, none chosen":      {attached: true, left: 60, checks: true},
+		"attached, another asked":    {attached: true, saved: "claude", asked: "codex", left: 60, checks: true},
+		"attached, chosen and spent": {attached: true, saved: "claude", checks: true, opens: true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			installPickerStubs(t, "claude")
+			w := pickerWorkspace(t, quotaLeft("claude", c.left, reset))
+			w.nativeStartupProvider = c.asked
+			if c.attached {
+				w.executionClient = struct{ control.Client }{}
+			}
+			if c.saved != "" {
+				if err := saveDefaultProvider(w.providerRoot(), c.saved); err != nil {
+					t.Fatal(err)
+				}
+			}
+			w.permissions.signInAsked = []string{"synthetic"} // a check here begins by clearing it
+			if opens := w.decideMarshalPicker(t.Context()); opens != c.opens {
+				t.Errorf("the launch screen opens: %v", opens)
+			}
+			if checked := len(w.permissions.signInAsked) == 0; checked != c.checks {
+				t.Errorf("this window checks the engines: %v", checked)
+			}
+		})
 	}
 }

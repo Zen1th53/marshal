@@ -70,3 +70,49 @@ func TestRuntimeCloseJoinsBackgroundChecks(t *testing.T) {
 		})
 	}
 }
+
+// The owner's Stop ends his running check and records that it gave no result.
+// The next check starts as usual.
+func TestStopEndsTheOwnersCheck(t *testing.T) {
+	ctx := t.Context()
+	s, _ := marshalFixture(t, 1)
+	r := &Runtime{}
+	s.backgroundChecks = &r.backgroundChecks
+	startIntegrityRun(t, s, marshal.Budget{})
+	d, err := s.Dispatch(ctx, "run", "a", "write file")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.CollectHandIn(ctx, "run", d); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ownedChecks().wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	started := make(chan struct{}, 1)
+	s.GovernedCheck = func(ctx context.Context, _, _, _, _, command string) marshal.CommandRecord {
+		started <- struct{}{}
+		<-ctx.Done()
+		return marshal.CommandRecord{Command: command, ExitCode: -1, Output: "signal: killed"}
+	}
+	if !s.beginOwnerCheck(ctx, "run", "a", "test -f a.txt") {
+		t.Fatal("the owner's check did not start")
+	}
+	<-started
+	if got := r.StopChecks(); len(got) != 1 || got[0] != "a" {
+		t.Fatalf("Stop names %v, want the check of a", got)
+	}
+	if err := s.ownedChecks().wait(ctx); err != nil {
+		t.Fatal(err)
+	}
+	run, _, err := s.load(ctx, "run")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if task := run.Tasks[0]; task.CheckPassed() || task.CheckLine() != "check not run: stopped by you" {
+		t.Fatalf("after Stop the task says %q", task.CheckLine())
+	}
+	if !s.ownedChecks().start(ctx, func(context.Context) {}) {
+		t.Fatal("no check starts after Stop")
+	}
+}

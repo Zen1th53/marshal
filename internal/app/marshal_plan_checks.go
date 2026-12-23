@@ -72,6 +72,18 @@ func planCheckKey(base string, task marshal.Task, command string) planCheckRun {
 	return planCheckRun{base, task.PlanTaskID, command, scope, task.Mode}
 }
 
+// ownerEditTrial marks the trial of the checks before an owner's edit of a task
+// is saved. It only has to show that the shell can run them, so it is short:
+// the check then runs on the task's result, on its own, where it is seen and
+// can be stopped. A trial cut short refuses nothing.
+type ownerEditTrial struct {
+	stopped bool // the owner pressed Stop during it
+}
+
+type ownerEditTrialKey struct{}
+
+const ownerEditTrialLimit = 5 * time.Second
+
 func (s *MarshalService) validatePlanChecks(ctx context.Context, runID, base string, tasks []marshal.Task, seen map[planCheckRun]string) error {
 	var findings []string
 	for i, task := range tasks {
@@ -82,7 +94,10 @@ func (s *MarshalService) validatePlanChecks(ctx context.Context, runID, base str
 			key := planCheckKey(base, task, check.Command)
 			reason, ran := seen[key]
 			if !ran {
-				reason = s.inspectPlanCheck(ctx, runID, task, base, check.Command)
+				var err error
+				if reason, err = s.inspectPlanCheck(ctx, runID, task, base, check.Command); err != nil {
+					return err
+				}
 				seen[key] = reason
 			}
 			if reason != "" {
@@ -99,30 +114,51 @@ func (s *MarshalService) validatePlanChecks(ctx context.Context, runID, base str
 	return ctx.Err()
 }
 
-func (s *MarshalService) inspectPlanCheck(ctx context.Context, runID string, task marshal.Task, base, command string) string {
+func (s *MarshalService) inspectPlanCheck(ctx context.Context, runID string, task marshal.Task, base, command string) (string, error) {
 	// Parse even scripts whose shell exit status would otherwise be masked.
 	// Parse the same script that the base check will run.
 	parse := exec.CommandContext(ctx, "/bin/sh", append([]string{"-n"}, driver.ShellArgs(command)...)...)
 	if output, err := parse.CombinedOutput(); err != nil {
 		if ctx.Err() != nil {
-			return ""
+			return "", nil
 		}
 		for _, line := range strings.Split(string(output), "\n") {
 			if match := planCheckShellLine.FindStringSubmatch(line); match != nil && planCheckShellSyntax.MatchString(match[3]) {
-				return planCheckCommandRule(command, "shell syntax error", "", planCheckOwnerShellLine(match))
+				return planCheckCommandRule(command, "shell syntax error", "", planCheckOwnerShellLine(match)), nil
 			}
 		}
 		if _, ok := err.(*exec.ExitError); ok {
-			return planCheckCommandRule(command, "shell syntax error", "", 0)
+			return planCheckCommandRule(command, "shell syntax error", "", 0), nil
 		}
-		return planCheckCommandRule(command, "shell interpreter could not start", "", 0)
+		return planCheckCommandRule(command, "shell interpreter could not start", "", 0), nil
 	}
-	result := s.runPlanCheck(ctx, runID, task, base, command, 10*time.Minute)
+	trial, _ := ctx.Value(ownerEditTrialKey{}).(*ownerEditTrial)
+	if trial != nil && trial.stopped {
+		return "", nil
+	}
+	checkCtx, done := s.ownedChecks().track(ctx, task.PlanTaskID)
+	defer done()
+	if trial != nil {
+		var cancel context.CancelFunc
+		checkCtx, cancel = context.WithTimeout(checkCtx, ownerEditTrialLimit)
+		defer cancel()
+	}
+	result := s.runPlanCheck(checkCtx, runID, task, base, command, 10*time.Minute)
+	switch cause := context.Cause(checkCtx); {
+	case cause == nil || ctx.Err() != nil:
+	case trial != nil && errors.Is(cause, errCheckStoppedByOwner):
+		trial.stopped = true
+		return "", nil
+	case trial != nil && errors.Is(cause, context.DeadlineExceeded):
+		return "", nil
+	default: // the owner's Stop, or Marshal closes
+		return "", cause
+	}
 	reason := planCheckFailure(result, task)
 	if reason == "" && result.ExitCode == 0 && result.Cut == "" && ctx.Err() == nil && s.RecordActivity != nil {
 		s.RecordActivity(baselineCheckWarning)
 	}
-	return reason
+	return reason, nil
 }
 
 func planCheckFailure(record marshal.CommandRecord, task marshal.Task) string {
@@ -439,7 +475,7 @@ func (s *MarshalService) proposePlanCheckFix(ctx context.Context, runID string, 
 			p = planWithTaskChecks(p, tasks)
 			return MarshalDraft{Plan: p, Tasks: tasks, Pack: run.Pack, planChecks: seen}, nil
 		}
-		if turn != 0 || ctx.Err() != nil {
+		if turn != 0 || ctx.Err() != nil || errors.Is(err, errCheckStoppedByOwner) {
 			return MarshalDraft{}, err
 		}
 		reason += "\nThe replacement failed its base run. Correct it using this diagnostic: " + err.Error()

@@ -614,13 +614,8 @@ func (w *Workspace) runOwnerSequenceStep(ctx context.Context, seq ownerSequence,
 		stageCtx = app.WithManualBuildQueue(stageCtx, step.Binding.Digest, nil)
 	}
 	for {
-		wait := bare.WaitManualSafePoint
-		if step.Stage == "review" {
-			wait = func(ctx context.Context, runID string) error {
-				return bare.WaitManualTaskReview(ctx, runID, step.TaskID)
-			}
-		}
-		if err := wait(ctx, step.RunID); err != nil {
+		// Only this task's own review is waited for, not those of other tasks.
+		if err := bare.WaitManualTaskReview(ctx, step.RunID, step.TaskID); err != nil {
 			return ownerSequenceResult{}, err
 		}
 		if step.Stage == "review" {

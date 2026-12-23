@@ -85,6 +85,8 @@ const (
 const (
 	CheckNoneReason     = "no check set"
 	CheckOmittedByOwner = "checks skipped (--skip-tests)"
+	// CheckStoppedByOwner is a check that ran when the owner pressed Stop.
+	CheckStoppedByOwner = "stopped by you"
 )
 
 // OwnerCheckOutcome is how the owner's check ended on the task's current
@@ -253,6 +255,8 @@ func (t Task) CheckNotRunAction() string {
 		return "set a check" + edit
 	case reason == CheckOmittedByOwner:
 		return "run the skipped check" + retry
+	case reason == CheckStoppedByOwner:
+		return "run it again" + retry
 	case reason == "no result recorded" || reason == "it did not run on this result":
 		return "run the check on this result" + retry
 	case strings.HasPrefix(reason, "check timed out"):
@@ -300,7 +304,7 @@ func (t Task) CheckMergeRefusedLine() string {
 		return ""
 	}
 	switch _, reason := t.CheckStatus(); reason {
-	case CheckNoneReason, CheckOmittedByOwner, "no result recorded", "it did not run on this result", CheckSkippedReason:
+	case CheckNoneReason, CheckOmittedByOwner, "no result recorded", "it did not run on this result", CheckSkippedReason, CheckStoppedByOwner:
 		// A check that ran and reported skipped tests exited 0: the
 		// receipt says "not run", and the merge stays the owner's call.
 		return ""

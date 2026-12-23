@@ -55,9 +55,9 @@ func (h *CommandHandler) handleDoctor(ctx context.Context, verbose bool) (string
 			continue
 		}
 		badge := th.RenderBadge(string(res.Verdict))
-		b.WriteString(fmt.Sprintf("%s %-12s %-20s %s\n",
+		b.WriteString(fmt.Sprintf("%s %s %-20s %s\n",
 			th.BoxVert,
-			badge,
+			PadRight(badge, 14),
 			res.Name,
 			th.Colorize(th.Muted, res.Detail),
 		))
@@ -165,7 +165,7 @@ func (h *CommandHandler) handleTasks(ctx context.Context, args []string, line st
 			}
 			badge := th.RenderBadge(status)
 			b.WriteString(fmt.Sprintf("  %-8s %s %-20s [Owner: %s | Risk: %s]\n",
-				t.ID, badge, t.Title, owner, t.Risk))
+				t.ID, PadRight(badge, 14), t.Title, owner, t.Risk))
 		}
 		return b.String(), nil
 	}
