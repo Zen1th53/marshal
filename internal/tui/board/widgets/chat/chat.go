@@ -36,6 +36,8 @@ type Entry struct {
 	Result    string // tool result summary, once it arrived
 	Done      bool   // tool result arrived
 	Failed    bool   // tool result is an error
+	Output    string // what the tool printed, when the caller has it
+	Whole     bool   // long lines of Output are wrapped and not cut
 	Streaming bool   // assistant text still arriving
 	CutOff    bool   // assistant text that ends in the middle; it is no answer
 	Kept      bool   // a note that the conversation shows below its turn; it is no news
@@ -94,6 +96,8 @@ type View struct {
 	focused  bool
 	version  uint64
 	hint     string
+	callRows map[int]string // the tool calls by their rows in the transcript
+	drawn    map[int]string // and by the rows of the last Render
 }
 
 // Version changes whenever anything the widget renders changed.
@@ -208,6 +212,21 @@ func (v *View) ToolResult(id, summary string, failed bool) {
 		}
 	}
 }
+
+// ToolOutput sets what the tool call id printed. whole wraps its long lines.
+func (v *View) ToolOutput(id, text string, whole bool) {
+	for i := len(v.entries) - 1; i >= 0; i-- {
+		e := &v.entries[i]
+		if e.Role == Tool && e.ToolID == id {
+			e.Output, e.Whole = text, whole
+			v.touch()
+			return
+		}
+	}
+}
+
+// Calls are the tool calls of the last Render by their rows, counted from 0.
+func (v *View) Calls() map[int]string { return v.drawn }
 
 // EndTurn settles anything still streaming and stops the spinner.
 func (v *View) EndTurn() {
@@ -459,6 +478,7 @@ func (v *View) Take() string {
 // Render paints the widget in width×height cells. The cursor is 1-based
 // within the widget and is only meaningful while focused.
 func (v *View) Render(width, height int, st Style) (lines []string, cursorRow, cursorCol int) {
+	v.drawn = nil
 	if width <= 0 || height <= 0 {
 		return nil, 1, 1
 	}
@@ -489,6 +509,12 @@ func (v *View) Render(width, height int, st Style) (lines []string, cursorRow, c
 	shown := append([]string(nil), body[start:end]...)
 	for len(shown) < rows {
 		shown = append([]string{""}, shown...)
+	}
+	v.drawn = map[int]string{}
+	for row, id := range v.callRows {
+		if row >= start && row < end {
+			v.drawn[len(lines)+len(shown)-(end-row)] = id
+		}
 	}
 	lines = append(lines, shown...)
 	if rows < area {
@@ -550,6 +576,7 @@ func (v *View) spin(st Style) string {
 func (v *View) transcript(width int, st Style, g glyphs) []string {
 	var out []string
 	var prev Role
+	v.callRows = map[int]string{}
 	for i, e := range v.entries {
 		speaker := e.Role
 		if speaker == Tool {
@@ -597,6 +624,7 @@ func (v *View) transcript(width int, st Style, g glyphs) []string {
 			if s := clean(e.Text); s != "" {
 				line += "  " + s
 			}
+			from := len(out)
 			out = append(out, apply(st.Tool, fit("  "+line, width)))
 			if e.Done {
 				mark, f := g.ok, st.Dim
@@ -608,6 +636,20 @@ func (v *View) transcript(width int, st Style, g glyphs) []string {
 					res += " " + s
 				}
 				out = append(out, apply(f, fit("    "+res, width)))
+			}
+			if e.Output != "" {
+				for _, l := range strings.Split(apply(st.Mask, clean(e.Output)), "\n") {
+					rows := []string{fit(l, max(1, width-6))}
+					if e.Whole {
+						rows = wrap(l, width-6)
+					}
+					for _, l := range rows {
+						out = append(out, apply(st.Dim, "      "+l))
+					}
+				}
+			}
+			for row := from; row < len(out); row++ {
+				v.callRows[row] = e.ToolID
 			}
 		case Note:
 			for _, l := range wrap(clean(e.Text), width-4) {

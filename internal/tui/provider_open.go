@@ -16,6 +16,19 @@ import (
 // programs, such as its tool servers and its sign-in, run in this terminal and
 // the Board comes back when they end.
 
+type newConversationKey struct{}
+
+// askForNew notes that the owner wrote the word new, as in /codex new. Marshal's
+// other words for the same command come back to the conversation that is open.
+func askForNew(ctx context.Context, word string) context.Context {
+	return context.WithValue(ctx, newConversationKey{}, strings.EqualFold(word, "new"))
+}
+
+func asksForNew(ctx context.Context) bool {
+	asked, _ := ctx.Value(newConversationKey{}).(bool)
+	return asked
+}
+
 var providerLastWords = []string{"--continue", "--last"}
 
 // providerOpening reads the provider's own launch options as what the owner
@@ -141,6 +154,7 @@ func (w *Workspace) openProviderCommand(ctx context.Context, provider string, ar
 		return "", err
 	}
 	want, resume, last, other := providerOpening(provider, args)
+	want.fresh = asksForNew(ctx)
 	return w.openWanted(ctx, provider, want, resume, last, other)
 }
 

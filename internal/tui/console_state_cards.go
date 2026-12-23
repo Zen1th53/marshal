@@ -137,7 +137,7 @@ func (w *Workspace) stateCardsNow(now time.Time, p *MarshalPanel) (out []v2Decis
 			out = append(out, finishedDecision(*finished))
 		}
 	}
-	return append(out, adapterDecisions()...)
+	return out
 }
 
 // followLimitLow reads the limit off the paint path: finding a ready engine

@@ -184,7 +184,7 @@ func (h *CommandHandler) handleCodex(ctx context.Context, args []string, line st
 			if err != nil {
 				return "", err
 			}
-			return h.ws.runNativeCodex(ctx, argv)
+			return h.ws.runNativeCodex(askForNew(ctx, sub), argv)
 		}
 	}
 	source := h.ws.controlSource()

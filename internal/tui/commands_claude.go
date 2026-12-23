@@ -85,7 +85,7 @@ func (h *CommandHandler) handleClaude(ctx context.Context, args []string, line s
 			if err != nil {
 				return "", err
 			}
-			return h.ws.runNativeAgent(ctx, "claude", argv)
+			return h.ws.runNativeAgent(askForNew(ctx, sub), "claude", argv)
 		}
 	}
 	if len(args) > 0 && oneOf(args[0], "mcp", "plugin", "auth", "agents", "login", "logout") {

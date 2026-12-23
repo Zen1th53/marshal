@@ -232,7 +232,9 @@ func (t *toolCall) terminal(u toolUpdate) {
 		Code *int `json:"exit_code"`
 	}
 	if !absent(u.Output) && json.Unmarshal(u.Output, &raw) == nil && raw.Code != nil {
-		t.exit = raw.Code
+		if t.exit = raw.Code; *t.exit != 0 && t.ending == "" {
+			t.ending = fmt.Sprintf("\n(exit code %d)", *t.exit)
+		}
 	}
 }
 
