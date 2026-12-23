@@ -43,7 +43,6 @@ func TestManualBuildLimitSettingWinsOverEnvironment(t *testing.T) {
 func TestManualBuildTimeoutKeepsWorkAndRebuildContinues(t *testing.T) {
 	manualReviewStub(t)
 	ctx, r, service, first := manualOrderFixture(t, func() bool { return true })
-	t.Setenv(marshalRoleTurnTimeoutEnv, "2s")
 	base := service.Drivers["codex"].(manualTestWorker).Governed
 	held := base
 	attempt := 0
@@ -73,12 +72,7 @@ func TestManualBuildTimeoutKeepsWorkAndRebuildContinues(t *testing.T) {
 		}
 		return r.ManualRunStage(ctx, service, first.RunID, row.Revision, name, first.TaskID)
 	}
-	_, err := stage("build")
-	var timeout *ManualBuildTimeoutError
-	if !errors.As(err, &timeout) {
-		t.Fatalf("build past its limit = %v, want a ManualBuildTimeoutError", err)
-	}
-	text := err.Error()
+	text := buildPastItsLimit(t, func() bool { return attempt > 0 }, func() error { _, err := stage("build"); return err }).Error()
 	relativeTree, relErr := filepath.Rel(service.Repository, firstTree)
 	if relErr != nil {
 		t.Fatal(relErr)
@@ -119,6 +113,26 @@ func TestManualBuildTimeoutKeepsWorkAndRebuildContinues(t *testing.T) {
 	}
 }
 
+// buildPastItsLimit builds until the time limit stops a worker that had begun,
+// and returns that build's error. The limit counts from the order, so on a busy
+// machine a short one can pass before the worker starts: such a build is tried
+// again with twice the time.
+func buildPastItsLimit(t *testing.T, began func() bool, build func() error) error {
+	t.Helper()
+	for limit := 2 * time.Second; limit < 5*time.Minute; limit *= 2 {
+		t.Setenv(marshalRoleTurnTimeoutEnv, limit.String())
+		err := build()
+		if !errors.As(err, new(*ManualBuildTimeoutError)) {
+			t.Fatalf("build past its limit = %v, want a ManualBuildTimeoutError", err)
+		}
+		if began() {
+			return err
+		}
+	}
+	t.Fatal("the worker never began")
+	return nil
+}
+
 // keptWorkScenario times out the first build of order-1 (leaving "half done"
 // in order-1.txt), then builds and merges an overlapping order-2 whose worker
 // runs two. It returns the fixture and the kept worktree.
@@ -131,7 +145,6 @@ func keptWorkScenario(t *testing.T, two func(req driver.Request) error, second f
 	if err != nil || other.RunID != first.RunID {
 		t.Fatalf("second order = %+v, %v", other, err)
 	}
-	t.Setenv(marshalRoleTurnTimeoutEnv, "2s")
 	base := service.Drivers["codex"].(manualTestWorker).Governed
 	held := base
 	attempt := 0
@@ -166,9 +179,7 @@ func keptWorkScenario(t *testing.T, two func(req driver.Request) error, second f
 		}
 		return r.ManualRunStage(ctx, service, first.RunID, row.Revision, name, task)
 	}
-	if _, err := stage("build", first.TaskID); !errors.As(err, new(*ManualBuildTimeoutError)) {
-		t.Fatalf("first build = %v, want a timeout", err)
-	}
+	buildPastItsLimit(t, func() bool { return attempt > 0 }, func() error { _, err := stage("build", first.TaskID); return err })
 	t.Setenv(marshalRoleTurnTimeoutEnv, "5m")
 	if reply, err := stage("build.skip-tests", other.TaskID); err != nil {
 		t.Fatalf("build of %s = %q, %v", other.TaskID, reply, err)

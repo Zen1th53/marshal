@@ -11,6 +11,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/Zen1th53/marshal/internal/testutil/tmuxshim"
 )
 
 func TestSocketExclusionProbe(t *testing.T) {
@@ -49,7 +51,7 @@ func TestSocketProbeCannotRun(t *testing.T) {
 
 func TestSocketProbeBesideWorkerGrant(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	directory := t.TempDir()
+	directory := tmuxshim.SocketDir(t)
 	socket := filepath.Join(directory, "api.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
@@ -81,7 +83,7 @@ func TestSocketProbeBesideWorkerGrant(t *testing.T) {
 func TestSocketProbeRejectsAccessibleSocket(t *testing.T) {
 	// The helper must fail against a real unconfined socket, rather than merely
 	// reporting success because it started or failed to execute its dial.
-	directory := t.TempDir()
+	directory := tmuxshim.SocketDir(t)
 	socket := filepath.Join(directory, "broker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
@@ -95,7 +97,7 @@ func TestSocketProbeRejectsAccessibleSocket(t *testing.T) {
 }
 
 func TestSocketProbeRejectsDeadListener(t *testing.T) {
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(tmuxshim.SocketDir(t), "broker.sock")
 	listener, err := net.ListenUnix("unix", &net.UnixAddr{Name: socket, Net: "unix"})
 	if err != nil {
 		t.Fatal(err)
@@ -112,7 +114,7 @@ func TestSocketProbeRejectsDeadListener(t *testing.T) {
 
 func TestSocketProbeRequiresReachableGrant(t *testing.T) {
 	t.Setenv("HOME", t.TempDir())
-	socket := filepath.Join(t.TempDir(), "api.sock")
+	socket := filepath.Join(tmuxshim.SocketDir(t), "api.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)
@@ -139,7 +141,7 @@ func TestSocketPositiveControlRequiresGrant(t *testing.T) {
 		t.Skip("general pathname socket exclusion is not implemented on this platform")
 	}
 	t.Setenv("HOME", t.TempDir())
-	socket := filepath.Join(t.TempDir(), "broker.sock")
+	socket := filepath.Join(tmuxshim.SocketDir(t), "broker.sock")
 	listener, err := net.Listen("unix", socket)
 	if err != nil {
 		t.Fatal(err)

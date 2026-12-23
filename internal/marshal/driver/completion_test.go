@@ -5,9 +5,12 @@ package driver
 import (
 	"context"
 	"fmt"
-	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
+	"os"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/testutil/processcheck"
+	"github.com/Zen1th53/marshal/internal/workerenv"
 )
 
 func TestNativeNormalCompletionTerminatesDescendants(t *testing.T) {
@@ -16,7 +19,13 @@ func TestNativeNormalCompletionTerminatesDescendants(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), time.Second)
 		defer cancel()
 		n := Native{Provider: "test", Binary: "/bin/sh", Args: func(Request) []string { return []string{"-c", script} }, Parse: parseNone}
-		h, err := n.Launch(ctx, Request{Task: task, Worktree: tree, Brief: "test"})
+		req, err := n.prepare(ctx, Request{Task: task, Worktree: tree, Brief: "test"})
+		if err != nil {
+			return err
+		}
+		// Launch, plus the setting of the race detector: a worker does not
+		// inherit it, and the supervisor is this test program.
+		h, err := n.launch(ctx, req, append(cleanWorkerEnv(workerenv.Host(os.Environ())), "GORACE="+os.Getenv("GORACE")))
 		if err != nil {
 			return err
 		}
