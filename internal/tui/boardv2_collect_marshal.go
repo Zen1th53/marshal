@@ -407,6 +407,9 @@ func buildV2Marshal(in v2MarshalIn) vm.Marshal {
 	m.Model = in.marshalModel(prov)
 	m.ModelDefault = in.marshalModelDefault(prov)
 	_, m.Effort = in.Chat.runs()
+	if in.Chat.Facts != nil {
+		m.Connection = in.Chat.Facts.Connection
+	}
 	if !in.Chat.Hosted {
 		m.Effort = firstNonEmpty(session.Effort, m.Effort)
 	}

@@ -115,6 +115,10 @@ func (a *Attention) Render(v ThreadView) []string {
 	if len(a.items) > 1 {
 		head = a.Pager()
 	}
+	if it := a.current().Card; it.Kind == "adapter" && len(it.Choices) == 0 {
+		// Marshal is at work and asks nothing.
+		head, wait = strings.Replace(head, "waits on you", "under way", 1), ""
+	}
 	if uniseg.StringWidth(head+wait) <= width-1 {
 		head += wait
 	}

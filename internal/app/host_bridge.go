@@ -81,6 +81,7 @@ type ACPAdapterWish struct {
 	CLI string // the provider's program that Marshal uses
 	// NoDownload: the first download needs the owner's word.
 	NoDownload bool
+	After      *ACPAdapter        // it was just rejected: another version is wanted
 	Progress   func(title string) // may be called repeatedly with the same title
 }
 
@@ -92,11 +93,13 @@ type ACPAdapter struct {
 	Env     []string // what the adapter needs besides the environment of the launch
 	Notices []string // whole lines for the owner, although the adapter starts
 
-	Opened      func()        // the session is open
-	Failed      func() string // it could not be opened; a line when another version comes next
-	TurnDone    func()        // a turn was finished
-	TurnCrashed func() string // the adapter ended inside a turn; a line for the owner, or ""
-	Close       func()        // its process has ended
+	Opened      func()             // the session is open
+	Failed      func(error) string // it could not be opened; a line when another version comes next
+	Explain     func(error) string // the whole line when the error comes from the owner's own setup, or ""
+	Launch      any                // for the one who gave it out
+	TurnDone    func()             // a turn was finished
+	TurnCrashed func() string      // the adapter ended inside a turn; a line for the owner, or ""
+	Close       func()             // its process has ended
 }
 
 // ACPAdapterProblem says why there is no adapter.
@@ -308,8 +311,9 @@ func (d *bridgedDriver) openAdapter(ctx context.Context, session string) (line s
 		converted.Env = d.launch.Env
 	}
 	var lines []string
+	var after *ACPAdapter
 	for again := false; ; again = true {
-		a, err := d.adapters.Adapter(ctx, d.launch.Provider, ACPAdapterWish{CLI: d.launch.Binary, NoDownload: d.noDownload, Progress: d.progress()})
+		a, err := d.adapters.Adapter(ctx, d.launch.Provider, ACPAdapterWish{CLI: d.launch.Binary, NoDownload: d.noDownload, After: after, Progress: d.progress()})
 		if err == nil && a == nil {
 			err = errors.New("no ACP adapter was found")
 		}
@@ -333,13 +337,18 @@ func (d *bridgedDriver) openAdapter(ctx context.Context, session string) (line s
 		}
 		stepped := ""
 		if own := d.bridge.anyVersion; a.Failed != nil && !errors.Is(err, errNotBuilt) && (own == nil || !own(err)) {
-			stepped = a.Failed()
+			stepped = a.Failed(err)
 		}
 		a.close()
 		if stepped == "" || again {
+			if a.Explain != nil {
+				if line := a.Explain(err); line != "" {
+					return line, err
+				}
+			}
 			return own(fmt.Errorf("the ACP adapter %s did not open the conversation (%w)", a.Version, err)), err
 		}
-		lines = append(lines, stepped)
+		lines, after = append(lines, stepped), a
 	}
 }
 

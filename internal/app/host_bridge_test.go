@@ -137,7 +137,7 @@ func (b *bridgeBench) Adapter(_ context.Context, provider string, wish ACPAdapte
 	}
 	return &ACPAdapter{Version: version, Binary: "/bin/node", Command: []string{"index.js"}, Env: []string{"CLI=" + wish.CLI},
 		Opened: did("opened"), TurnDone: did("done"), Close: did("closed"),
-		Failed: func() string {
+		Failed: func(error) string {
 			did("failed")()
 			b.mu.Lock()
 			defer b.mu.Unlock()

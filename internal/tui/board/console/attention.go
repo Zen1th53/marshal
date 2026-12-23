@@ -440,7 +440,7 @@ func (a *Attention) Choose(target AttentionID, key string) bool {
 
 // chatKey reports a card that leaves a plain Enter to the Marshal chat.
 func (it AttentionItem) chatKey() bool {
-	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice" || it.Card.Kind == "limit-low" || it.Card.Kind == "finished" || it.Card.Kind == PlannerCard
+	return it.Card.Kind == "manual" || it.Card.Kind == "pause" || it.Card.Kind == "notice" || it.Card.Kind == "limit-low" || it.Card.Kind == "finished" || it.Card.Kind == "adapter" || it.Card.Kind == PlannerCard
 }
 
 // Only offer actions present on the card. A return is distinct from
@@ -480,7 +480,7 @@ func (a *Attention) options() []attentionOption {
 			}
 		case "old-workers.remove", "old-workers.keep", "old-workers.list",
 			"pause.keep", "worker-limit.retry", "worker-limit.move", "worker-limit.wait", "worker-limit.stop",
-			"limit-low.continue", "limit-low.wait", "finished.seen", PlannerChoice, "manual.turn", "pause.continue":
+			"limit-low.continue", "limit-low.wait", "finished.seen", "adapter.fetch", "adapter.node", "adapter.close", PlannerChoice, "manual.turn", "pause.continue":
 			o.key = c.Key
 		case "card.choose":
 			switch {

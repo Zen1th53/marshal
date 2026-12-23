@@ -74,7 +74,7 @@ func (a standInAdapters) Adapter(context.Context, string, ACPAdapterWish) (*ACPA
 	if a.problem != "" {
 		return nil, &ACPAdapterProblem{Line: a.problem}
 	}
-	return &ACPAdapter{Version: "0.119.2", Binary: "/bin/node", Command: []string{"index.js"}, Failed: func() string {
+	return &ACPAdapter{Version: "0.119.2", Binary: "/bin/node", Command: []string{"index.js"}, Failed: func(error) string {
 		if a.blamed != nil {
 			*a.blamed++
 		}

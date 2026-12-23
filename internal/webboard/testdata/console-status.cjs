@@ -1148,6 +1148,8 @@ test('speed, context, effort and workers show what was measured and hide otherwi
   show({}, { marshal: { provider: 'claude', model: 'opus-4.7', effort: 'high' } });
   assert.equal(item('engine').attrs['aria-label'], 'Engine and model · claude opus-4.7 · high');
   assert.equal(item('engine').querySelector('.cs-model').textContent, 'opus-4.7 · high');
+  show({}, { marshal: { provider: 'codex', model: 'gpt-6.2-sol', connection: 'direct' } });
+  assert.equal(item('engine').querySelector('.cs-model').textContent, 'gpt-6.2-sol · direct');
   show({}, { marshal: { provider: 'claude', effort: 'high' } });
   assert.equal(item('engine').attrs['aria-label'], 'Engine and model · claude');
 

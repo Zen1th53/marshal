@@ -103,7 +103,7 @@ func (b *codexBench) Adapter(_ context.Context, provider string, wish ACPAdapter
 	defer b.mu.Unlock()
 	b.asked = append(b.asked, provider)
 	return &ACPAdapter{Version: "2.17.0", Binary: "/bin/node", Command: []string{"index.js"}, Env: []string{"CODEX_PATH=" + wish.CLI},
-		Failed: func() string { b.mu.Lock(); defer b.mu.Unlock(); b.failed++; return "" }}, nil
+		Failed: func(error) string { b.mu.Lock(); defer b.mu.Unlock(); b.failed++; return "" }}, nil
 }
 
 func (b *codexBench) launch(h *servedHost, l HostLaunch) (*carriedChat, error) {
