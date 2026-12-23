@@ -19,7 +19,10 @@ var shippedPaletteAllowList = []string{
 	// v0.9.4 ("One screen, few keys"): every view, overlay and inspector is
 	// in Ctrl+K; the core Home keys come first.
 	"view.board", "view.host", "view.memory", "view.providers", "view.plan", "view.architecture",
-	"view.verify", "view.security", "view.classic", "view.from-classic",
+	"view.verify", "view.security",
+	// The way back to the Console, which had no row.
+	"view.console",
+	"view.classic", "view.from-classic",
 	"home.chat", "home.web", "marshal.say", "workers.stop", "home.quit", "task.retry", "home.decide", "home.run", "home.inbox", "home.ready", "board.close", "task.diff", "architecture.browse",
 	"memory.decide", "memory.scroll", "providers.verify", "providers.route", "arch.open",
 	"marshal.pick", "marshal.chat", "command.line", "palette", "help", "interrupt",

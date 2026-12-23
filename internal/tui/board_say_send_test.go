@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/statepath"
 )
@@ -73,7 +74,9 @@ func endTurn(w *Workspace, tr *fakeChatTransport) {
 
 // Every sender, stopped by a crash while its message waits, before it is
 // written and after it is written: the next start never sends it again, and
-// the owner can still read what was not confirmed.
+// the owner can still read what was not confirmed. Only an answer that still
+// waited was certainly not sent: the next Marshal gets it once, with its
+// question.
 func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 	const text = "keep the current goal"
 	senders := map[string]struct {
@@ -124,9 +127,27 @@ func TestBoardMessagesSurviveACrashOnce(t *testing.T) {
 				if card := next.recoverOpenAsk(); card != nil {
 					next.answerAskBound(t.Context(), askAnswerBinding{Project: card.Project, ID: card.ID, Launch: card.Launch, Revision: card.Revision, Actor: "owner:tui"})
 				}
+				var passedOn []string
+				if name == "answer" && stage == "waiting" {
+					passedOn = []string{`Before Marshal was started again, the owner was asked "What now?" and answered "` + text + `".`}
+					chatWaitFor(t, "the waiting answer to reach the next Marshal", func() bool {
+						return len(again.sentTurns()) > 0 && next.currentAsk() == nil
+					})
+					// A further start has nothing left to send.
+					third := NewWorkspace(runtime.Store(), w.projectID, "SESSION-third-start")
+					third.workDir = root
+					defer third.Close()
+					later := newFakeChatTransport()
+					attachDurable(t, third, root, later)
+					defer func() {
+						if got := later.sentTurns(); len(got) != 0 {
+							t.Errorf("a further start sent %q", got)
+						}
+					}()
+				}
 				time.Sleep(3 * sayPoll)
-				if got := again.sentTurns(); len(got) != 0 {
-					t.Fatalf("sent again after the crash: %q", got)
+				if got := again.sentTurns(); !slices.Equal(got, passedOn) {
+					t.Fatalf("sent after the crash: %q, want %q", got, passedOn)
 				}
 				want := 0
 				if stage == "after the write" {
@@ -365,4 +386,58 @@ func TestWebSaysAWaitingMessageIsQueued(t *testing.T) {
 	}
 	endTurn(w, tr)
 	chatWaitFor(t, "the second message", func() bool { return len(tr.sentTurns()) == 2 })
+}
+
+// A window that opens while an answer waits in the host leaves it there: the
+// saved answer still waits, so a host that dies before it sent it can pass it on.
+func TestAttachedWindowLeavesAWaitingAnswerToItsHost(t *testing.T) {
+	tr := &stuckTransport{fakeChatTransport: newFakeChatTransport(), entered: make(chan string, 4), release: make(chan struct{})}
+	host, runtime := durableChat(t, tr)
+	t.Cleanup(func() { close(tr.release) })
+	go func() { _ = host.deliverNativeChatTurn(context.Background(), "earlier") }()
+	<-tr.entered
+	host.openAsk(portableAskProposal(t, "What now?", `[{"key":"enter","label":"go on"},{"key":"s","label":"stop"}]`))
+	host.answerAsk(0)
+	id := host.currentAsk().ID
+
+	if err := saveChatBinding(runtime.ProjectRoot(), chatBinding{Provider: "codex", Conversation: "chat-1"}); err != nil {
+		t.Fatal(err)
+	}
+	window := NewWorkspace(runtime.Store(), host.projectID, "SESSION-second-window")
+	window.workDir = runtime.ProjectRoot()
+	window.AttachRuntime(runtime, host.projectIdentity)
+	t.Cleanup(window.Close)
+	window.AttachExecutionClient(&restartingHost{hub: control.NewHub("one", 32), epoch: "one"})
+	chatWaitFor(t, "the window to draw the conversation", func() bool { return window.chatNow() != nil })
+	time.Sleep(3 * sayPoll)
+	if saved, ok := host.loadAskRecordFromStore(id); !ok || saved.Status != askStatusOpen || !saved.RequestReceipt.IsQueued() {
+		t.Fatalf("the window settled the host's answer: %+v %+v", saved, saved.RequestReceipt)
+	}
+}
+
+// The next Marshal refuses the note with a waiting answer: the answer stays
+// saved, is not tried again there, and goes to the chat after it, once.
+func TestAWaitingAnswerThatIsRefusedGoesToTheNextChat(t *testing.T) {
+	old := newFakeChatTransport()
+	w, _ := durableChat(t, old)
+	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
+		t.Fatal(err)
+	}
+	w.openAsk(portableAskProposal(t, "What now?", `[{"key":"enter","label":"go on"},{"key":"s","label":"stop"}]`))
+	id := w.currentAsk().ID
+	saved := w.chatBinding.beginModeWrite()
+	w.answerAsk(0)
+	refuses := &failingTransport{newFakeChatTransport(), chattransport.Refuse(errors.New("no such model"))}
+	w.attachNativeChat(refuses, w.providerRoot(), nil, nil, nil, nil, "", false, "codex")
+	saved()
+	chatWaitFor(t, "the refusal to be told", func() bool { return strings.Contains(quitOutput(w), "It stays saved") })
+	time.Sleep(3 * sayPoll)
+	if got := refuses.sentTurns(); len(got) != 1 {
+		t.Fatalf("tried %d times: %q", len(got), got)
+	}
+	if rec, ok := w.loadAskRecordFromStore(id); !ok || rec.Status != askStatusOpen || !rec.RequestReceipt.IsQueued() {
+		t.Fatalf("the refused answer is not kept: %+v", rec)
+	}
+	next := replaceChat(t, w)
+	chatWaitFor(t, "the answer in the chat after it", func() bool { return turnsWith(next, `answered "go on"`) == 1 && w.currentAsk() == nil })
 }
