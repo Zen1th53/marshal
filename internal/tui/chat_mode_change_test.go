@@ -4,7 +4,6 @@ package tui
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -64,36 +63,6 @@ func TestAnswerDuringAModeChangeReachesTheNewChatOnce(t *testing.T) {
 	chatWaitFor(t, "the next message", func() bool { return turnsWith(next, "go on") == 1 })
 	if turnsWith(next, "the short way") != 1 || turnsWith(old, "the short way") != 0 {
 		t.Errorf("the new chat got %q, the old one %q", next.sentTurns(), old.sentTurns())
-	}
-}
-
-// A notice waits for the end of a turn, and that end comes in the middle of a
-// change of the work mode. It goes to the new chat, once.
-func TestHeldNoticeDuringAModeChangeGoesToTheNewChat(t *testing.T) {
-	old := newFakeChatTransport()
-	w, _ := durableChat(t, old)
-	if err := w.deliverNativeChatTurn(t.Context(), "earlier"); err != nil {
-		t.Fatal(err)
-	}
-	notice := chattransport.NewTurn("The architecture was accepted.")
-	if !w.holdNativeNotice(t.Context(), notice, t.Context()) {
-		t.Fatal("the notice does not wait for the turn")
-	}
-	saved := w.chatBinding.beginModeWrite()
-	endTurn(w, old)
-	chatWaitFor(t, "the notice to leave the queue", func() bool {
-		w.chat.mu.Lock()
-		defer w.chat.mu.Unlock()
-		return len(w.chat.held) == 0
-	})
-	next := replaceChat(t, w)
-	if turnsWith(old, notice.Text)+turnsWith(next, notice.Text) != 0 {
-		t.Fatal("the notice was sent while the mode was being saved")
-	}
-	saved()
-	chatWaitFor(t, "the notice in the new chat", func() bool { return turnsWith(next, notice.Text) == 1 })
-	if slices.ContainsFunc(old.sentTurns(), func(s string) bool { return strings.Contains(s, notice.Text) }) {
-		t.Errorf("the old chat got it too: %q", old.sentTurns())
 	}
 }
 

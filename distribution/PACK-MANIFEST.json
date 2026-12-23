@@ -19201,8 +19201,8 @@
     },
     {
       "path": "internal/tui/chat_mode_change_test.go",
-      "sha256": "03b321ddea80211d023b605c1a1567344911dc9e377ae310f857285be5779779",
-      "bytes": 5232
+      "sha256": "b9aef12fdb113d8974e05e87d2d4b36c7ba61df4e107badb4db7db3f70f743bb",
+      "bytes": 4033
     },
     {
       "path": "internal/tui/chat_opens_empty_test.go",
