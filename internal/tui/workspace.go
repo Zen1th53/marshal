@@ -2101,7 +2101,8 @@ func (w *Workspace) recordCommandResultFrom(from, cmd, resp string, err error) {
 func (w *Workspace) recordCommandResultAt(from, cmd, resp string, err error, expected *uint64) {
 	// Every line of the answer names where the command was really given.
 	// Remove credentials before any surface wraps or clips an answer.
-	resp = redaction.RedactBoardLinks(resp)
+	// The answer box draws plain text, so a command's own colours come off.
+	resp = redaction.RedactBoardLinks(StripANSI(resp))
 	resp = textForSource(from, resp)
 	privateLink := isWebLinkReply(resp)
 	w.mu.Lock()
@@ -2496,6 +2497,7 @@ func (w *Workspace) setOutputWithRefusal(text string, isError bool, receipt mars
 }
 
 func (w *Workspace) publishBoardAnswer(text string, isError bool, refusal *marshal.RefusalReceipt) {
+	text = StripANSI(text)
 	w.mu.Lock()
 	w.outputSeq.Add(1)
 	w.state.LastOutput = text
