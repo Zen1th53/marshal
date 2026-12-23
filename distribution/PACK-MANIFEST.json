@@ -18581,8 +18581,8 @@
     },
     {
       "path": "internal/tui/board_home.go",
-      "sha256": "2d35686b8d8999905abcb367d75fe515ab5e8de373671e1078cba8d4e600d309",
-      "bytes": 55303
+      "sha256": "72d2d1571b6c910d74a51690dc3a4fbeb855779ed031d9c4bb5af1b014248fcb",
+      "bytes": 55522
     },
     {
       "path": "internal/tui/board_home_test.go",
@@ -20811,8 +20811,8 @@
     },
     {
       "path": "internal/tui/keys_stop_and_ask_test.go",
-      "sha256": "a13e6ccbc61d93b0bc43af4f7c045da3ea87c29394a428f2677f815c7f5ac705",
-      "bytes": 4838
+      "sha256": "5404a14a4101b817d96fecf71d80a0d3efbfae8a18563b2116013d42686bcf77",
+      "bytes": 5873
     },
     {
       "path": "internal/tui/keysfix_test.go",
@@ -25236,8 +25236,8 @@
     },
     {
       "path": "internal/webboard/page/app.js",
-      "sha256": "3fb32bb49e47ce67d951d83a001695f5ae0d2b7fef647a767e088c1cb3e5f323",
-      "bytes": 393763
+      "sha256": "5f98836600b21c546ef6f9d4e8c95b3559afe096a99b519234bb42d57148bd99",
+      "bytes": 395391
     },
     {
       "path": "internal/webboard/page/console-architecture-adapter.js",
@@ -25606,8 +25606,8 @@
     },
     {
       "path": "internal/webboard/testdata/architecture-review.cjs",
-      "sha256": "060228c7d67e2fcc8c8df21784cd93d858dd909c354bcb9ab46df1e685ba203f",
-      "bytes": 26821
+      "sha256": "e15aad16fb2d442f5b41953a8b61259f913d0db6648469a2f575280654147eb9",
+      "bytes": 26822
     },
     {
       "path": "internal/webboard/testdata/architecture.cjs",
@@ -25651,8 +25651,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-attention-adapter.cjs",
-      "sha256": "1692ecb76eb41aa9539e4877ad5ba7afc931b460cd463de52651aa07ec325348",
-      "bytes": 32130
+      "sha256": "cae38abc508371e16b3b3b7b2954bdfb7b6e9e22f4f2bac0bfe226daaa6d18a0",
+      "bytes": 32175
     },
     {
       "path": "internal/webboard/testdata/console-attention-mount.cjs",
@@ -25676,8 +25676,8 @@
     },
     {
       "path": "internal/webboard/testdata/console-auto-mount.cjs",
-      "sha256": "ca1eff558cd25cd13d1ac402ea1976b5d55854465e8140d1b551a177b58e1d5b",
-      "bytes": 15924
+      "sha256": "edaeb9824915883982f5f2d6add5a693b52f4fd500256c50992ef848dee8cae1",
+      "bytes": 17756
     },
     {
       "path": "internal/webboard/testdata/console-auto.cjs",
@@ -25876,8 +25876,8 @@
     },
     {
       "path": "internal/webboard/testdata/provider-limits.cjs",
-      "sha256": "2be4cd86d3953a37e6d02fbedca87b50981031ade65a7dca27d18195d66faf6a",
-      "bytes": 11676
+      "sha256": "e979a27c87ce2587e18ae58d02c327881278a224f4a52985268c0c400d17e192",
+      "bytes": 11677
     },
     {
       "path": "internal/webboard/testdata/report.cjs",

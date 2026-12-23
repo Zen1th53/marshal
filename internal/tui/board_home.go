@@ -789,11 +789,16 @@ func (w *Workspace) paintHome(v boardVisual, cols, rows int) []string {
 	if p.kind == "delivery" {
 		w.typing.deliveryRev, pauseRevision = pauseRevision, ""
 	}
-	w.boardUI.homePauseRev = pauseRevision
+	// Continue in the palette acts on the card in view, also while the chat has
+	// the keys. The card's own keys answer it only while the Board has them.
 	w.boardUI.shownContinue.pause = pauseRevision
 	if b.Decision != nil && (b.Decision.Resume || b.Decision.Kind == decisionRequirements) {
 		w.boardUI.shownContinue.decision = revision
 	}
+	if v.chatKeys {
+		revision, pauseRevision, w.typing.deliveryRev = "", "", ""
+	}
+	w.boardUI.homePauseRev = pauseRevision
 	if revision != w.boardUI.decisionRev {
 		w.boardUI.decisionRev = revision
 		w.boardUI.homeYesAt = time.Now()
@@ -1062,7 +1067,7 @@ func renderHome(v boardVisual, b vm.Board, p homePrimary, cols, rows int, shown 
 		}
 		content = content[:max(0, min(len(content), room))]
 	}
-	cardVisible := cardEnd != "" && !v.chatKeys && slices.Contains(content, cardEnd)
+	cardVisible := cardEnd != "" && slices.Contains(content, cardEnd)
 	if cardVisible {
 		if len(shown) > 0 && b.Decision != nil {
 			*shown[0] = b.Decision.Revision
