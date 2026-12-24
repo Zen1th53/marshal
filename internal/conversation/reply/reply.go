@@ -17,6 +17,11 @@ type Engine struct {
 	Send   func(context.Context) <-chan Event
 	Cancel func() error
 	Added  <-chan Addition // what the user adds meanwhile; it may be nil
+
+	// SoFar gets what has arrived, not more often than Every and only when something came.
+	// The caller may keep nothing of it but copies. It may be nil.
+	SoFar func(Result)
+	Every time.Duration
 }
 
 // Part is a piece of the reply in the order it arrived. Exactly one field is set.
@@ -41,6 +46,7 @@ type Result struct {
 	Button  *Button // with Failure; nil when no click helps
 	SignIn  *SignIn // with Failure; nil when a sign-in is not what helps
 	Limit   *Limit  // with Failure, when it is a usage limit
+	Missing bool    // with Failure; the engine is not on this computer
 	Broken  bool    // the engine did not end its turn; its session is of no use any more
 }
 
@@ -49,6 +55,7 @@ type run struct {
 	emit     func(Event)
 	thinking bool
 	open     bool // the last part is a thought that goes on
+	more     bool // something came since SoFar was called last
 }
 
 // Run carries one turn: it sends, hands every event but the last to emit, and
@@ -62,9 +69,9 @@ func Run(stop context.Context, engine Engine, emit func(Event)) Result {
 		r.follow(stop, engine)
 	}
 	r.stopThinking()
-	r.keepThoughts()
+	r.Parts = keptThoughts(r.Parts)
 	if r.Stopped {
-		r.Failure, r.Button, r.SignIn, r.Limit = "", nil, nil, nil
+		r.Failure, r.Button, r.SignIn, r.Limit, r.Missing = "", nil, nil, nil, false
 	}
 	if r.Stopped || r.Failure != "" {
 		r.breakOpenActivities()
@@ -93,9 +100,19 @@ func (r *run) follow(stop context.Context, engine Engine) {
 
 	stopped := stop.Done()
 	cancelled := make(chan error, 1)
-	var late <-chan time.Time
+	var late, look <-chan time.Time
+	if engine.SoFar != nil {
+		ticker := time.NewTicker(engine.Every)
+		defer ticker.Stop()
+		look = ticker.C
+	}
 	for {
 		select {
+		case <-look:
+			if r.more {
+				r.more = false
+				engine.SoFar(r.soFar())
+			}
 		case <-stopped:
 			stopped = nil
 			r.Stopped = true
@@ -110,6 +127,7 @@ func (r *run) follow(stop context.Context, engine Engine) {
 			r.Broken = true
 			return
 		case added := <-engine.Added:
+			r.more = true
 			r.stopThinking()
 			r.Parts = append(r.Parts, Part{Added: &added})
 			r.emit(Event{Kind: Added, Addition: added})
@@ -128,6 +146,7 @@ func (r *run) follow(stop context.Context, engine Engine) {
 
 // take handles one event and reports whether it was the last.
 func (r *run) take(ev Event) bool {
+	r.more = true
 	switch ev.Kind {
 	case Text:
 		if ev.Text == "" {
@@ -181,7 +200,7 @@ func (r *run) take(ev Event) bool {
 		r.Facts = ev.Facts
 		return true
 	case Failed:
-		r.Failure, r.Button, r.SignIn, r.Limit = ev.Text, ev.Button, ev.SignIn, ev.Limit
+		r.Failure, r.Button, r.SignIn, r.Limit, r.Missing = ev.Text, ev.Button, ev.SignIn, ev.Limit, ev.Missing
 		if ev.Facts.Engine != "" {
 			r.Facts = ev.Facts
 		}
@@ -213,12 +232,13 @@ func (r *run) addThought(piece string) {
 	r.Parts[len(r.Parts)-1].Thought += piece
 }
 
-// keepThoughts leaves of the thoughts what is saved.
-func (r *run) keepThoughts() {
-	r.Parts = slices.DeleteFunc(r.Parts, func(p Part) bool { return p.Thought != "" && thought.Keep(p.Thought) == "" })
-	for n := range r.Parts {
-		r.Parts[n].Thought = thought.Keep(r.Parts[n].Thought)
+// keptThoughts leaves of the thoughts what is saved.
+func keptThoughts(parts []Part) []Part {
+	parts = slices.DeleteFunc(parts, func(p Part) bool { return p.Thought != "" && thought.Keep(p.Thought) == "" })
+	for n := range parts {
+		parts[n].Thought = thought.Keep(parts[n].Thought)
 	}
+	return parts
 }
 
 func (r *run) addText(piece string) {
@@ -246,6 +266,9 @@ func (r *run) addActivity(a Activity) Activity {
 			}
 			if a.Output != "" {
 				p.Activity.Output, p.Activity.Cut = a.Output, a.Cut
+			}
+			if a.Change != "" {
+				p.Activity.Change = a.Change
 			}
 			if a.Took != 0 {
 				p.Activity.Took = a.Took

@@ -13,7 +13,7 @@ import (
 // What the user does with an earlier message. The errors are sentences the user
 // can read.
 
-var errNotCut = errors.New("This message was already settled.")
+var errNotCut = errors.New("This message was sent again or left as it is already, perhaps in another window.")
 
 // SendAgain sends the message of a turn with CutOff once more, before all that
 // waits. The turn has to be the last one. The engine is told that it may have
@@ -27,7 +27,7 @@ func (h *Head) SendAgain(conversation, turn string) error {
 	}
 	id, err := h.wait(Message{
 		Conversation: conversation, Text: t.Text, Files: t.Files, About: t.About, AboutName: t.AboutName, Engine: t.Engine, Account: t.Account, Model: t.Model,
-		Effort: t.Effort, PermissionMode: t.PermissionMode, FileChanges: t.FileChanges,
+		Effort: t.Effort, PermissionMode: t.PermissionMode, FileChanges: t.FileChanges, Who: t.unanswered(), actsOn: t.ActsOn,
 	}, true, true)
 	if err != nil {
 		return err
@@ -41,11 +41,16 @@ func (h *Head) SendAgain(conversation, turn string) error {
 }
 
 // Leave leaves the message of a turn with CutOff as it is; the window need not
-// offer it any more.
+// offer it any more. When it was settled before, in this window or in another one, there is
+// nothing left to do and that is no error, so that a window which did not hear of it can
+// take its question away.
 func (h *Head) Leave(conversation, turn string) error {
 	h.sending.Lock()
 	defer h.sending.Unlock()
 	t, err := h.cutOff(conversation, turn)
+	if err == errNotCut && h.book.HasTurn(conversation, turn) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -66,13 +71,17 @@ func (h *Head) cutOff(conversation, turn string) (Turn, error) {
 func (h *Head) settled(conversation string, cut Turn) error {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	return h.changeLast(conversation, func(t *Turn) error {
+	err := h.changeLast(conversation, func(t *Turn) error {
 		if t.ID != cut.ID {
 			return errNotCut
 		}
 		t.EndedByMarshal, t.CutOff = t.EndedByMarshal || t.CutOff, false
 		return nil
 	})
+	if err == nil {
+		h.board.Settled(conversation, cut.ID)
+	}
+	return err
 }
 
 // changeLast changes the last saved turn of a conversation. The caller holds h.mu,
@@ -142,6 +151,9 @@ func (h *Head) Copy(conversation, before string) (Copied, error) {
 			return nil
 		}
 		t.EngineSession = "" // the engine would go on in the first conversation's session
+		if t.SecondReply != nil {
+			t.SecondReply.EngineSession, t.SecondReply.CutOff = "", false
+		}
 		t.EndedByMarshal, t.CutOff = t.EndedByMarshal || t.CutOff, false
 		changed, err := json.Marshal(t)
 		if err != nil {

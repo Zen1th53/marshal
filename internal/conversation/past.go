@@ -31,21 +31,33 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 		if json.Unmarshal(body, &t) != nil {
 			continue // one damaged turn does not hide the others
 		}
-		if live != nil && live.turn == t.ID && t.CutOff {
-			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes = TurnRunning, false, false, nil, nil
-		} else if t.CutOff { // saved before EndedByMarshal was there
+		if live != nil && live.turn == t.ID && (t.CutOff || t.SecondReply != nil && t.SecondReply.CutOff) {
+			// Follow tells all that has come, so nothing of it stands here.
+			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes, t.Steps = TurnRunning, false, false, nil, nil, nil
+			if r := t.SecondReply; r != nil {
+				t.SecondReply = &SecondReply{State: TurnRunning, Facts: Facts{Engine: r.Facts.Engine, Model: r.Facts.Model, Sent: r.Facts.Sent}}
+				t.Silent, t.Failure, t.Button, t.SignIn, t.Missing = nil, "", nil, nil, false
+			}
+		} else if t.CutOff || t.State == TurnStopped && t.Facts.Duration == 0 {
+			// Saved before EndedByMarshal was there. A reply that came to an end, also by the
+			// user's Stop, has a duration; without one Marshal was gone before the end.
 			t.EndedByMarshal = true
 		}
 		c.Turns = append(c.Turns, t)
 		c.GoesOn = Settings{Engine: t.Engine, Account: t.Account, Model: t.Model, Effort: t.Effort,
-			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, FileChanges: t.FileChanges}
+			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, FileChanges: t.FileChanges, Second: t.Second}
 	}
 	if len(c.Turns) > 0 {
 		c.Before, c.Origin = c.Turns[0].Before, c.Turns[0].Origin
 	}
 	if len(heading.GoesOn) > 0 {
 		var with carried
-		if json.Unmarshal(heading.GoesOn, &with) == nil {
+		if json.Unmarshal(heading.GoesOn, &with) != nil {
+			return c, nil
+		}
+		if with.Chosen != nil {
+			c.GoesOn = with.Chosen.on(c.GoesOn)
+		} else {
 			c.GoesOn = with.Settings
 			if len(c.Turns) == 0 {
 				c.Before, c.Origin = with.Before, with.Origin
@@ -56,8 +68,10 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 }
 
 // carried is what a copy keeps of the first conversation until something is said in it.
+// In any other conversation it is only Chosen.
 type carried struct {
 	Settings
+	Chosen *chosen `json:"chosen,omitempty"`
 	Before []Said  `json:"before,omitempty"` // only in a copy without a turn
 	Origin *Origin `json:"origin,omitempty"` // the same
 }
@@ -87,6 +101,7 @@ func (h *Head) Delete(conversation string) error {
 		<-live.done // it is saved once more before it ends
 	}
 	h.sessions.Drop(conversation)
+	h.seconds.Drop(conversation)
 	return h.book.Delete(conversation)
 }
 

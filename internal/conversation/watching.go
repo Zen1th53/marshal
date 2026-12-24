@@ -15,7 +15,9 @@ const (
 	NewsAsked    NewsKind = "asked"    // Question waits for its answer; again when an answer did not reach the engine
 	NewsAnswered NewsKind = "answered" // Question has got its answer, Question.Answer
 	NewsWaiting  NewsKind = "waiting"  // what Head.Waiting returns for Conversation has changed; Turn is empty
+	NewsVoices   NewsKind = "voices"   // Conversation.GoesOn names other models for the next message; Turn is empty; see Head.SetSecond and Head.Swap
 	NewsMode     NewsKind = "mode"     // the engine is in another permission mode, PermissionMode; Turn is the last one, which is over; see Head.ModeMoved
+	NewsSettled  NewsKind = "settled"  // Turn has no CutOff any more: Head.SendAgain or Head.Leave was called, in whichever window
 )
 
 // News is one thing that happened in a conversation, whichever window began it.
@@ -30,7 +32,7 @@ type News struct {
 
 var fromWatchKind = map[watch.Kind]NewsKind{
 	watch.Started: NewsStarted, watch.Ended: NewsEnded, watch.Asked: NewsAsked, watch.Answered: NewsAnswered,
-	watch.Waiting: NewsWaiting, watch.Moved: NewsMode,
+	watch.Waiting: NewsWaiting, watch.Moved: NewsMode, watch.Voices: NewsVoices, watch.Settled: NewsSettled,
 }
 
 // Watch tells a window what happens in all conversations: first the turns that

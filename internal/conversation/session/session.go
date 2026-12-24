@@ -141,6 +141,13 @@ func (k *Keeper) Moved(conversation, engine, mode string) (before string, ok boo
 	return before, true
 }
 
+// Has reports whether the conversation has a session.
+func (k *Keeper) Has(conversation string) bool {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	return k.kept[conversation] != nil
+}
+
 // Drop closes the conversation's session, if it has one.
 func (k *Keeper) Drop(conversation string) {
 	k.mu.Lock()

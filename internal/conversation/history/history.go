@@ -62,7 +62,8 @@ type Heading struct {
 
 	CopyOf []string `json:"copy_of,omitempty"` // the conversation it was copied from, then the one that was copied from, and so on
 
-	// GoesOn is opaque here: what a copy goes on with until something is said in it.
+	// GoesOn is opaque here: what a copy goes on with until something is said in it, and
+	// what was chosen for the next message.
 	GoesOn json.RawMessage `json:"goes_on,omitempty"`
 }
 
@@ -111,6 +112,30 @@ func (b *Book) Keep(conversation string, t Turn) error {
 		return nil
 	}
 	h.measure(t.ID, len(t.Body))
+	return b.save(h)
+}
+
+// Renew saves a turn once more that Keep has saved and that is not over yet. Nothing else of
+// the conversation is touched; Keep does that at the end of the turn.
+func (b *Book) Renew(conversation string, t Turn) error {
+	if b.store.Save(Record{Kind: kindTurn, Key: turnKey(conversation, t.ID), Time: t.Sent, Data: t.Body}) != nil {
+		return errWrite
+	}
+	return nil
+}
+
+// ChangeGoesOn changes Heading.GoesOn of a conversation. An error of change is passed on,
+// and nothing is changed then.
+func (b *Book) ChangeGoesOn(conversation string, change func(json.RawMessage) (json.RawMessage, error)) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	h, err := b.heading(conversation)
+	if err != nil {
+		return err
+	}
+	if h.GoesOn, err = change(h.GoesOn); err != nil {
+		return err
+	}
 	return b.save(h)
 }
 

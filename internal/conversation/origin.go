@@ -72,10 +72,10 @@ func originOf(m Message, earlier []Turn) *Origin {
 	return m.Origin
 }
 
-// answered reports whether any of the turns came to its end.
+// answered reports whether the Marshal answered any of the turns to its end.
 func answered(turns []Turn) bool {
 	for _, t := range turns {
-		if t.State == TurnFinished {
+		if t.State == TurnFinished && t.Who != SeatSecond {
 			return true
 		}
 	}

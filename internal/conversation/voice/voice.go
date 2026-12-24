@@ -21,7 +21,12 @@ const (
 // goes with the message, the rule about the language, and the message. All but
 // the Marshal's text and the rule can be empty.
 func Introduce(known, earlier, about, message string) string {
-	return join([]string{text, known, earlier, about, languageFirst + script(message)}, message)
+	return IntroduceAs(text, known, earlier, about, message)
+}
+
+// IntroduceAs is Introduce for an engine that is not the Marshal: role says what it is.
+func IntroduceAs(role, known, earlier, about, message string) string {
+	return join([]string{role, known, earlier, about, languageFirst + script(message)}, message)
 }
 
 // Say is a later message, with a text that goes with it or without one. The rule

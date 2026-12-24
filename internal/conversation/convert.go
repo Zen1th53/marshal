@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/conversation/compose"
+	"github.com/Zen1th53/marshal/internal/conversation/pair"
 	"github.com/Zen1th53/marshal/internal/conversation/reply"
 )
 
@@ -67,7 +68,7 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 				Kind: kind, Text: ev.Text, On: ev.On,
 				Activity: reply.Activity{
 					ID: ev.Activity.ID, Title: ev.Activity.Title, State: toReplyState[ev.Activity.State],
-					Output: ev.Activity.Output, Cut: ev.Activity.Cut, Took: ev.Activity.Took,
+					Output: ev.Activity.Output, Cut: ev.Activity.Cut, Change: ev.Activity.Change, Took: ev.Activity.Took,
 				},
 				Question: reply.Question{ID: ev.Question.ID, Text: ev.Question.Text, Reason: ev.Question.Reason, Plan: ev.Question.Plan, At: time.Now(), Choices: convert(ev.Question.Choices, toReplyChoice)},
 				Facts: reply.Facts{
@@ -81,6 +82,7 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 				Quiet:   reply.Quiet(ev.Quiet),
 				Mode:    ev.PermissionMode,
 				Limit:   (*reply.Limit)(ev.Limit),
+				Missing: ev.Missing,
 			}:
 			case <-ctx.Done():
 			}
@@ -103,7 +105,7 @@ func fromReply(ev reply.Event) Event {
 }
 
 func activity(a reply.Activity) Activity {
-	return Activity{ID: a.ID, Title: a.Title, State: fromReplyState[a.State], Output: a.Output, Cut: a.Cut, Took: a.Took}
+	return Activity{ID: a.ID, Title: a.Title, State: fromReplyState[a.State], Output: a.Output, Cut: a.Cut, Change: a.Change, Took: a.Took}
 }
 
 func steps(all []reply.Step) []Step {
@@ -165,15 +167,29 @@ func toSaid(t Turn) reply.Said {
 	for _, f := range t.Files {
 		asked = append(asked, "[attached file: "+f.Path+"]")
 	}
-	for _, p := range t.Reply {
-		if p.Text != "" {
-			answered = append(answered, p.Text)
-		}
-		if p.Added != nil {
-			answered = append(answered, "[the user added meanwhile: "+p.Added.Text+"]")
+	if said := spoken(t.Reply); said != "" {
+		answered = append(answered, said)
+	}
+	if r := t.SecondReply; r != nil {
+		if said := spoken(r.Reply); said != "" {
+			answered = append(answered, pair.Beside(r.model(), pair.Shorten(said)))
 		}
 	}
 	return reply.Said{User: strings.Join(asked, "\n"), Reply: strings.Join(answered, "\n\n")}
+}
+
+// spoken is the text of a reply, with what the user added to it.
+func spoken(parts []Part) string {
+	var all []string
+	for _, p := range parts {
+		if p.Text != "" {
+			all = append(all, p.Text)
+		}
+		if p.Added != nil {
+			all = append(all, "[the user added meanwhile: "+p.Added.Text+"]")
+		}
+	}
+	return strings.Join(all, "\n\n")
 }
 
 // spokenText is what Find looks at in a saved turn: both sides' text.
@@ -190,6 +206,9 @@ func spokenText(body []byte) string {
 		if p.Added != nil {
 			said = append(said, p.Added.Text)
 		}
+	}
+	if t.SecondReply != nil {
+		said = append(said, spoken(t.SecondReply.Reply))
 	}
 	return strings.Join(said, "\n")
 }

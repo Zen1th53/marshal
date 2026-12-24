@@ -21,6 +21,7 @@ var nodes embed.FS
 type Head struct {
 	needs    Needs
 	sessions *session.Keeper
+	seconds  *session.Keeper // of the second model, where two are chosen
 	book     *history.Book
 	board    *watch.Board[Question] // what Watch tells
 
@@ -28,11 +29,14 @@ type Head struct {
 	running map[string]*running // by conversation
 	closed  bool
 
+	choosing sync.Mutex // held while a turn takes over who answers, and while that is changed
+
 	line     *waiting.Line
 	sending  sync.Mutex     // held while a waiting message is taken to be sent
 	making   sync.Mutex     // held while room is made
 	spare    time.Duration  // added to the reset of a limit
 	look     time.Duration  // how often a question about a limit looks whether the reset has come
+	every    time.Duration  // how often a reply is saved while it comes
 	patience time.Duration  // how long an engine may take to accept an addition
 	tidying  sync.WaitGroup // what still writes after a turn has ended
 }

@@ -52,11 +52,21 @@ type running struct {
 	pass   func(question, choice string) error // to the engine
 	asking map[string]chan string              // the questions of Marshal itself
 	asked  map[string]Question                 // those of the engine
+	stops  map[Seat]context.CancelFunc         // the replies that run, where two models are chosen
+	halted map[Seat]bool                       // the user stopped only this one
 	words  map[string]string                   // what the user wrote with an answer
 
 	adding sync.Mutex // held while something is added, and while the reply begins and ends
 	handle Session    // while the engine replies
 	added  chan reply.Addition
+	paired bool // two models are chosen
+
+	actsOn string // as in Turn.ActsOn, from the start
+
+	saved *meanwhile // what has come of the turn; set when it begins
+
+	seat Seat // whose events tell tells; empty with one model
+	both bool // both models are asked
 }
 
 func newRunning(turn, conversation string, stop context.CancelFunc) *running {
@@ -64,6 +74,7 @@ func newRunning(turn, conversation string, stop context.CancelFunc) *running {
 		turn: turn, conversation: conversation, sent: time.Now(), stop: stop,
 		desk: ask.New(), done: make(chan struct{}), told: follow.New[Event](),
 		asking: map[string]chan string{}, asked: map[string]Question{}, words: map[string]string{},
+		stops: map[Seat]context.CancelFunc{}, halted: map[Seat]bool{},
 		added: make(chan reply.Addition, 64),
 	}
 }
@@ -73,7 +84,7 @@ func (live *running) tell(ev Event) {
 	if ev.Kind == Thinking {
 		live.thinking = ev.On
 	}
-	ev.Conversation, ev.Turn = live.conversation, live.turn
+	ev.Conversation, ev.Turn, ev.Voice = live.conversation, live.turn, live.seat
 	live.told.Add(ev)
 }
 
@@ -119,6 +130,7 @@ func (h *Head) run(stop context.Context, live *running, m Message, isNew bool) {
 	defer live.stop()
 	last := h.carry(stop, live, m, isNew)
 	h.holdAfter(live, last)
+	h.dropSecond(m.Conversation)
 	h.finish(m.Conversation, live)
 	live.end(last)
 	h.next(m.Conversation)
@@ -192,6 +204,7 @@ func (h *Head) Close() {
 	}
 	h.tidying.Wait()
 	h.sessions.DropAll()
+	h.seconds.DropAll()
 	h.board.Close()
 }
 
@@ -220,6 +233,9 @@ func (h *Head) finish(conversation string, live *running) {
 
 // carry runs the turn, saves it and returns its last event.
 func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool) Event {
+	h.choosing.Lock() // until the turn is saved with who answers it
+	begun := sync.OnceFunc(h.choosing.Unlock)
+	defer begun()
 	if isNew {
 		m = m.begins()
 	} else {
@@ -236,6 +252,9 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		}
 	}
 	m, noMode, err := h.settle(m, isNew)
+	if err == nil {
+		m, err = h.seated(m, isNew)
+	}
 	if err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
 	}
@@ -244,24 +263,45 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
-		Again: live.again,
+		Again: live.again, Second: m.Second, Who: m.Who, ActsOn: m.actsOn,
 		Facts: Facts{Sent: live.sent},
+	}
+	if m.Second != nil && m.Who != SeatLead {
+		turn.SecondReply = &SecondReply{State: TurnStopped, CutOff: true, EndedByMarshal: true, Facts: h.factsOfSecond(m.Second, live)}
 	}
 	turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Model)
 	// The message is saved before it is sent. If that fails, saving the whole
 	// turn below fails as well and the user is told there.
 	_ = h.keep(m.Conversation, turn)
+	live.saved = h.saves(m.Conversation, turn)
+	begun()
 	live.kept = true
 	if live.queued {
 		h.line.Gone(m.Conversation)
 	}
 	h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
 
+	var last Event
+	if m.Second != nil {
+		last = h.answerInPair(stop, live, m, isNew, noMode, &turn)
+	} else {
+		last = h.answers(stop, live, m, isNew, noMode, &turn)
+	}
+	live.saved.saver.End()
+	if h.keep(m.Conversation, turn) != nil && last.Kind == Finished {
+		last = Event{Kind: Failed, Text: unsavedSentence}
+	}
+	return last
+}
+
+// answers gets the reply of the engine that is the Marshal, puts it into the turn and
+// returns the last event.
+func (h *Head) answers(stop context.Context, live *running, m Message, isNew bool, noMode error, turn *Turn) Event {
 	var result reply.Result
 	if noMode != nil {
 		result.Failure = noMode.Error()
 	} else {
-		result = h.replies(stop, live, m, isNew, &turn)
+		result = h.replies(stop, live, m, isNew, turn)
 	}
 	live.desk.Close()
 	turn.Reply = append(turn.Reply, convertParts(result.Parts, live.given)...)
@@ -274,18 +314,19 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		last.Stopped, last.EndedByMarshal = true, turn.EndedByMarshal
 	case result.Failure != "":
 		turn.State, turn.Failure, turn.Button, turn.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
-		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn}
+		turn.Missing = result.Missing
+		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn, Missing: turn.Missing}
 	default:
 		turn.State = TurnFinished
 	}
-	if h.keep(m.Conversation, turn) != nil && last.Kind == Finished {
-		last = Event{Kind: Failed, Text: unsavedSentence}
+	if live.paired {
+		last.Limit = (*Limit)(result.Limit)
 	}
 	return last
 }
 
-// reply gets the engine's reply over the conversation's session.
-func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool) reply.Result {
+// reply gets the engine's reply over the conversation's session. turn has what came before it.
+func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool, turn *Turn) reply.Result {
 	live.key = "" // of the engine before, after a limit
 	choice := session.Choice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
 	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
@@ -302,12 +343,7 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		return reply.Result{Stopped: true}
 	}
 	if err != nil {
-		result := reply.Result{Failure: err.Error()}
-		var failure *Failure
-		if errors.As(err, &failure) {
-			result.Button, result.SignIn, result.Limit = (*reply.Button)(failure.Button), (*reply.SignIn)(failure.SignIn), (*reply.Limit)(failure.Limit)
-		}
-		return result
+		return failed(err)
 	}
 	live.reach(func(question, choice string) error { return h.needs.Engine.Answer(s.Handle, question, choice) })
 	if !s.Noted && h.needs.Engine.Resumed != nil && h.needs.Engine.Resumed(s.Handle) {
@@ -359,7 +395,11 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 	if h.needs.Work != nil {
 		work = h.needs.Work()
 	}
-	front := inFront(compose.State(s.Told, work), live.repeats(), m.About)
+	missed := ""
+	if !introducing {
+		missed = h.missed(SeatLead, earlier, m.actsOn)
+	}
+	front := inFront(compose.State(s.Told, work), missed, live.repeats(), m.About)
 	if !s.Noted && h.needs.Engine.Notes != nil {
 		for _, sentence := range h.needs.Engine.Notes(s.Handle) {
 			if sentence != "" {
@@ -382,6 +422,8 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		Added:  live.added,
+		SoFar:  func(now reply.Result) { live.leadSoFar(*turn, notes, now) },
+		Every:  h.every,
 	}
 	result := reply.Run(stop, engine, func(ev reply.Event) {
 		if ev.Kind == reply.Asked { // open before it is shown, so that no click is too early
@@ -400,6 +442,24 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		s.Mode = result.Mode
 	}
 
+	live.key = h.used(h.sessions, m.Conversation, s, result, introducing)
+	return result
+}
+
+// failed is a message that could not be sent.
+func failed(err error) reply.Result {
+	result := reply.Result{Failure: err.Error()}
+	var failure *Failure
+	if errors.As(err, &failure) {
+		result.Button, result.SignIn, result.Limit = (*reply.Button)(failure.Button), (*reply.SignIn)(failure.SignIn), (*reply.Limit)(failure.Limit)
+		result.Missing = failure.Missing
+	}
+	return result
+}
+
+// used notes at a session how a message to it ended, and closes it when it is of no use
+// any more. It returns the engine's name of the session, see Engine.Key.
+func (h *Head) used(of *session.Keeper, conversation string, s *session.Session, result reply.Result, introducing bool) (key string) {
 	// One failed turn may be a passing fault, and a new session would not know
 	// what was said. A second in a row means that the session is of no use.
 	if result.Failure == "" {
@@ -414,13 +474,13 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		}
 	}
 	if s.Introduced && h.needs.Engine.Key != nil {
-		live.key = h.needs.Engine.Key(s.Handle)
+		key = h.needs.Engine.Key(s.Handle)
 	}
 	if result.Broken || s.Failures > 1 {
-		live.key = "" // nor is it worth opening again
-		h.sessions.Drop(m.Conversation)
+		key = "" // nor is it worth opening again
+		of.Drop(conversation)
 	}
-	return result
+	return key
 }
 
 func (h *Head) keep(conversation string, t Turn) error {

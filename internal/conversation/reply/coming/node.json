@@ -1,0 +1,5 @@
+{
+  "address": "conversation/reply/coming",
+  "does": "Saves a reply again and again while it comes, so that little of it is lost when Marshal ends by accident.",
+  "children": []
+}

@@ -21,8 +21,12 @@ func TestCutOffMessageIsSentAgainOnlyByAClick(t *testing.T) {
 		t.Fatalf("after the crash: %+v", c.Turns)
 	}
 	must(t, h.SendAgain(id, first.Turn))
-	if h.SendAgain(id, first.Turn) == nil || h.Leave(id, first.Turn) == nil {
-		t.Fatal("it was settled twice")
+	if h.SendAgain(id, first.Turn) == nil {
+		t.Fatal("it was sent twice")
+	}
+	must(t, h.Leave(id, first.Turn)) // a window that did not hear of it takes its question away
+	if h.Leave(id, "nowhere") == nil {
+		t.Fatal("a turn that is not there was left")
 	}
 	eventually(t, "it is sent again", func() bool { return len(s.received()) == 2 })
 	if got := s.full[1]; !strings.Contains(got, "ended before the reply was complete") || !strings.HasSuffix(got, "one") {
