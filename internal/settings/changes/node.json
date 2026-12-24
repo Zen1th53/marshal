@@ -1,0 +1,5 @@
+{
+  "address": "settings/changes",
+  "does": "Tells every open window what was changed.",
+  "children": []
+}
