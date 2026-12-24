@@ -37,6 +37,34 @@ const UsualMode = "auto"
 // which Claude Code can go on.
 const PlanTool = "ExitPlanMode"
 
+// Reads is the mode in which Claude Code does least. By itself it still runs commands there
+// that can change files, so Advice takes the tools for that away.
+const Reads = "plan"
+
+var (
+	// reading are the tools of a session that only advises. With ExitPlanMode it hands over
+	// its plan, which is then its advice; ToolSearch finds the tools of Marshal's servers.
+	reading = []string{"Read", "Glob", "Grep", "LSP", "WebFetch", "WebSearch", "TodoWrite", "ToolSearch", "ExitPlanMode"}
+	// changing are the ones that write, run something or hand work on. They are named as
+	// well, because a refusal counts more than whatever the user's settings allow.
+	changing = []string{"Bash", "PowerShell", "Monitor", "REPL", "Edit", "Write", "NotebookEdit", "Agent", "Task", "Workflow", "Skill",
+		"EnterWorktree", "ExitWorktree", "CronCreate", "RemoteTrigger"}
+)
+
+// Advice adds to what Meta returned that the session only advises.
+func Advice(meta map[string]any) {
+	options := meta["claudeCode"].(map[string]any)["options"].(map[string]any)
+	options["tools"], options["disallowedTools"] = reading, changing
+}
+
+// Swaps says that another model than the chosen one can answer in a mode, or "".
+func Swaps(mode, model string) string {
+	if mode != Reads || Family(model) != "haiku" {
+		return ""
+	}
+	return "In its mode Plan, Claude Code can answer with Sonnet although Haiku is chosen. It does so by itself."
+}
+
 // Meta are the settings of a session that the adapter hands to Claude Code.
 func Meta(model, effort string) map[string]any {
 	options := map[string]any{"model": model}

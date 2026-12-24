@@ -236,6 +236,9 @@ func (t *turn) uses(s script.Step) error {
 	if s.Fails && broken == "" {
 		broken = t.fill(s.Why)
 	}
+	if s.Kind == script.Edit && !s.Asks && broken == "" && t.reads() {
+		broken = "In this mode it only reads."
+	}
 	if s.Kind == script.Edit && !s.Fails && broken == "" {
 		now, why := t.file(text, nil)
 		if why != "" && why != notThere || now != before {

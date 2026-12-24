@@ -52,3 +52,12 @@ func (h *Head) SetMode(ctx context.Context, s Session, mode string) (Modes, *Fai
 	}
 	return modes(now, true), nil
 }
+
+func advice(engine string, m Modes) Advice {
+	var known session.Modes
+	for _, one := range m.List {
+		known.List = append(known.List, session.Choice{ID: one.ID, Name: one.Name})
+	}
+	can, sure, line := session.Advice(engine, known)
+	return Advice{Can: can, Sure: sure, Line: line}
+}

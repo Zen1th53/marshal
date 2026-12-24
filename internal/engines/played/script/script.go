@@ -32,6 +32,7 @@ type Model struct {
 type Mode struct {
 	ID, Name, About string
 	Commands, Rest  bool
+	Reads           bool // it writes nothing without a yes
 }
 
 // Room is how full the context is. Size 0 is not known.
@@ -150,8 +151,10 @@ func (s *Script) about(l *line) (err error) {
 		case "asks for commands":
 			m.Commands = true
 		case "asks nothing":
+		case "only reads":
+			m.Commands, m.Rest, m.Reads = true, true, true
 		default:
-			return l.wrong("a mode ends in \"asks for everything\", \"asks for commands\" or \"asks nothing\"")
+			return l.wrong("a mode ends in \"asks for everything\", \"asks for commands\", \"asks nothing\" or \"only reads\"")
 		}
 		s.Modes = append(s.Modes, m)
 	case "context":

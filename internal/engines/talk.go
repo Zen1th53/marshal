@@ -184,7 +184,7 @@ func (h *Head) open(ctx context.Context, o Order, bare bool, say func(string)) (
 		return nil, err
 	}
 	order := session.Order{Engine: o.Engine, Env: os.Environ(), Extra: extra, Commands: o.Env, Folder: o.Folder, Model: o.Model, Effort: o.Effort,
-		Instructions: o.Instructions, Mode: o.Mode, Resume: o.Resume, Copy: o.Copy, Services: o.Services, ToolTitle: o.ToolTitle, Look: bare, Quiet: h.reach.quiet,
+		Instructions: o.Instructions, Mode: o.Mode, Resume: o.Resume, Copy: o.Copy, Services: o.Services, Advises: o.Advises, ToolTitle: o.ToolTitle, Look: bare, Quiet: h.reach.quiet,
 		SignedIn: func(in bool, a *session.Account) { h.signed(who, in, a) }}
 	for _, tool := range o.Tools {
 		order.Servers = append(order.Servers, session.Server(tool))

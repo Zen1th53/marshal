@@ -10,6 +10,7 @@ mode: careful | Ask first | Asks before the changes and commands that matter | a
 mode: edits | Edit freely | Changes files by itself, asks before the commands that matter | asks for commands
 mode: worker | Work alone | Asks nothing inside the project folder | asks nothing
 mode: free | Full access | Asks nothing at all | asks nothing
+mode: look | Read only | Only reads and advises | only reads
 context: 18000 of 200000
 allowance: 5h limit | 42% | 5h | 2h10m
 allowance: Weekly limit | 63% | 7d | 3d

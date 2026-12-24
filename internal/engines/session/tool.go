@@ -148,6 +148,7 @@ func (s *Session) used(t *turn, u toolUpdate, begins bool) *tool {
 		t.tell(one.end(state))
 		if state == Done {
 			t.planned(s.kind, one)
+			s.strays(t, one)
 		}
 	}
 	return one
