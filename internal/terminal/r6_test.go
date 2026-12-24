@@ -501,3 +501,43 @@ func TestSizesOfRound6(t *testing.T) {
 		}
 	}
 }
+
+// What could not be read is not said to be empty.
+func TestNotReadIsNotNothing(t *testing.T) {
+	_, needs := joined()
+	list := make(chan []Leftover, 1)
+	needs.Work = Work{
+		Functions: func(context.Context) []Function { return nil },
+		Check:     func(context.Context, string) <-chan Event { return nil },
+		LastCheck: func() (*TestRun, error) { return nil, errors.New("the last run cannot be read") },
+		Leftovers: func(context.Context) ([]Leftover, error) {
+			select {
+			case l := <-list:
+				return l, nil
+			default:
+				return nil, errors.New("the folders cannot be listed")
+			}
+		},
+		RemoveLeftovers: func(context.Context, []string, bool, bool) (Removed, error) { return Removed{Folders: 1}, nil },
+	}
+	s := sit(t, needs)
+	not := func(words string) {
+		t.Helper()
+		if strings.Contains(s.glass.text(), words) {
+			t.Fatal(s.glass.text())
+		}
+	}
+	s.menu("Functions")
+	s.tap("  The tests of the project")
+	s.sees("The last run cannot be read.")
+	s.sees("[ Run the tests now ]")
+	not("They were not run yet.")
+	s.tap("[ Back ]", "  What old work has left")
+	s.sees("The folders cannot be listed.")
+	not("Nothing is left")
+	list <- []Leftover{{ID: "l1", Title: "Weed", Folder: true}}
+	s.tap("[ Back ]", "  What old work has left", "[ Remove 1 folder ]")
+	s.sees("The folders cannot be listed.")
+	s.sees("1 folder and 0 branches removed")
+	not("Nothing is left")
+}

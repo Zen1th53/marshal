@@ -24,7 +24,7 @@ func (w *window) checkJob(run, name string) {
 func (w *window) openTests() {
 	n := w.needs.Work
 	var last *TestRun
-	command, read := "", false
+	command, read, known := "", false, false
 	p := w.openSheet(&sheet{title: "The tests of the project", wide: true, back: w.openFunctions, rows: func(width int) []row {
 		if !read {
 			return nil
@@ -37,6 +37,9 @@ func (w *window) openTests() {
 				rows = append(rows, words("What is run: "+command, screen.Normal, 0, width)...)
 			}
 			rows = append(rows, push("Run the tests now", func() { w.checkJob("", "") }))
+		}
+		if last == nil && !known {
+			return rows // the page says already that it could not be read
 		}
 		if last == nil {
 			return append(append(rows, gap()), words("They were not run yet.", screen.Quiet, 0, width)...)
@@ -53,7 +56,7 @@ func (w *window) openTests() {
 		if n.LastCheck != nil {
 			got, err = n.LastCheck()
 		}
-		return func() { command, last, read = run, got, true }, err
+		return func() { command, last, read, known = run, got, true, err == nil }, err
 	})
 }
 
@@ -77,11 +80,15 @@ func (w *window) openLeftovers() {
 				gone, failed = &one, err // a part may be gone all the same
 			}
 			got, err := n.Leftovers(w.ctx)
+			listed := err == nil || len(got) > 0
 			if failed != nil {
 				err = failed
 			}
 			return func() {
-				all, done, read = got, gone, true
+				done = gone
+				if listed {
+					all, read = got, true
+				}
 			}, err
 		})
 	}
