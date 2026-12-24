@@ -1,7 +1,7 @@
 // The names people say for an engine and a model, and the mark in front of
 // them. The working views draw every engine through engineMark.
-const names = {claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode"};
-const letters = {claude: "C", codex: "X", agy: "A", opencode: "O"};
+const names = {claude: "Claude", codex: "Codex", agy: "Antigravity", antigravity: "Antigravity", opencode: "OpenCode"};
+const letters = {claude: "C", codex: "X", agy: "A", antigravity: "A", opencode: "O"};
 
 // A finished run keeps the name its engine had, not the id.
 const idOf = engine => { const id = String(engine || "").toLowerCase(); return Object.keys(names).find(k => k === id || names[k].toLowerCase() === id) || ""; };

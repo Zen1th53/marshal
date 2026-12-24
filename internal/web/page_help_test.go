@@ -21,7 +21,7 @@ func TestHelpOnThePage(t *testing.T) {
 	needs.Install.Version = func() string { return "1.0.0" }
 	needs.Install.NewVersion = func(context.Context) web.Update { return web.Update{Newer: true, Version: "9.9.9"} }
 	needs.Install.PrepareReport = func(words string) (web.Report, error) {
-		return web.Report{ID: "r", Fields: []web.Field{{Name: "What went wrong", Value: words}}}, nil
+		return web.Report{ID: "r", Fields: []web.Field{{Name: "What went wrong", Value: words}}, Issue: "https://example.org/issues/new?version=1"}, nil
 	}
 	needs.Install.SendReport = func(context.Context, string) web.Outcome { return web.Outcome{Sent: true, Sentence: "Sent."} }
 	needs.Install.Sent = func(context.Context) ([]web.SentReport, error) {
@@ -51,7 +51,10 @@ func TestHelpOnThePage(t *testing.T) {
 	b.says(`document.getElementById("console-section").textContent`, "The map was empty", "Fixed in 1.0.1")
 	b.says(`document.querySelector(".rp-words").value`, "The reply ended early: It failed.")
 	b.run(`press(document.getElementById("console-section"), "Show the report")`)
-	b.says(`[...document.getElementById("console-section").querySelectorAll("a")].map(a => a.getAttribute("href") || a.href).join(" ")`, "issues/new?title=The%20reply")
+	// The public page has none of the user's words.
+	if links := b.says(`[...document.getElementById("console-section").querySelectorAll("a")].map(a => a.getAttribute("href") || a.href).join(" ")`, "https://example.org/issues/new?version=1"); strings.Contains(links, "ended") {
+		t.Errorf("the words of the user stand in a public link: %s", links)
+	}
 	b.says(`document.getElementById("console-section").textContent`, "Save it as a file")
 	b.calm()
 }

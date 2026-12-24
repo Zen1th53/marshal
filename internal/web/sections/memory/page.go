@@ -22,6 +22,30 @@ type Needs struct {
 	Propose func(title, body, kind string) error
 	Edit    func(id, title, body, kind string) error
 	Delete  func(id string) error
+
+	// ChooseSeen, EditSeen and Forget take the place of Choose, Edit and Delete.
+	// seen is the Changed of the memory as the user saw it: when it was changed
+	// since, they do nothing and the error says so. why may be empty.
+	ChooseSeen func(id, choice string, seen time.Time) error
+	EditSeen   func(id, title, body, kind string, seen time.Time) error
+	Forget     func(id, why string, seen time.Time) error
+
+	// History is what happened to a memory, the oldest first. BringBack gives it
+	// the text of the Before of the step with this At again.
+	History   func(id string) ([]Step, error)
+	BringBack func(id string, at time.Time) error
+	// Gone are the memories that went, the last one first.
+	Gone func() ([]Gone, error)
+	// WriteFile gives all kept memories as a file, for another project. LookInFile
+	// says what is in such a file, and TakeFromFile keeps those with these IDs and
+	// says how many are new.
+	WriteFile    func() (name string, content []byte, err error)
+	LookInFile   func(content []byte) ([]InFile, error)
+	TakeFromFile func(content []byte, ids []string) (int, error)
+	// NotTold lists what one engine did and another is not told of in its first
+	// message. Tell changes one of these, or for every reader when reader is "".
+	NotTold func() ([]Hidden, error)
+	Tell    func(reader, author string, told bool) error
 }
 
 // The kinds of a memory.
@@ -56,6 +80,50 @@ type Candidate struct {
 type Choice struct {
 	ID    string `json:"id"`
 	Label string `json:"label"`
+}
+
+// Text is what a memory says, or said once.
+type Text struct {
+	Title string `json:"title"`
+	Body  string `json:"body"`
+	Kind  string `json:"kind"`
+}
+
+// Step is one thing that happened to a memory. What is "proposed", "kept",
+// "changed", "replaced", "brought back", "taken over" or "from a file".
+type Step struct {
+	What         string    `json:"what"`
+	At           time.Time `json:"at"`
+	By           string    `json:"by"`           // "user", "agent" or empty
+	Conversation string    `json:"conversation"` // where the text was proposed; may be empty
+	Before       *Text     `json:"before"`       // what it said until then; nil when the text stayed
+}
+
+// Gone is what stays of a memory that was dropped or forgotten.
+type Gone struct {
+	Title string    `json:"title"`
+	Kind  string    `json:"kind"`
+	By    string    `json:"by"`
+	Kept  bool      `json:"kept"` // false: it was only a proposal
+	Why   string    `json:"why"`  // the user's reason; may be empty
+	At    time.Time `json:"at"`
+}
+
+// InFile is one memory in a file.
+type InFile struct {
+	ID    string    `json:"id"`
+	Title string    `json:"title"`
+	Body  string    `json:"body"`
+	Kind  string    `json:"kind"`
+	Made  time.Time `json:"made"`
+	Known bool      `json:"known"` // the project has it already
+}
+
+// Hidden: what the engine Author did is not told to the engine Reader, or to none
+// when Reader is "".
+type Hidden struct {
+	Reader string `json:"reader"`
+	Author string `json:"author"`
 }
 
 // Page keeps what waits for the user.
@@ -122,12 +190,41 @@ func (p *Page) Frame() any {
 	n := p.needs
 	return map[string]any{
 		"ready": n.Waiting != nil || n.Search != nil, "waiting": append([]Candidate{}, p.waiting...), "trouble": p.trouble, "version": p.version,
-		"can": map[string]bool{"choose": n.Choose != nil, "propose": n.Propose != nil, "edit": n.Edit != nil, "delete": n.Delete != nil},
+		"can": map[string]bool{"choose": n.Choose != nil || n.ChooseSeen != nil, "propose": n.Propose != nil, "edit": n.Edit != nil || n.EditSeen != nil,
+			"delete": n.Delete != nil || n.Forget != nil, "why": n.Forget != nil, "history": n.History != nil, "bringback": n.BringBack != nil, "gone": n.Gone != nil,
+			"write": n.WriteFile != nil, "take": n.LookInFile != nil && n.TakeFromFile != nil, "told": n.NotTold != nil && n.Tell != nil},
 	}
 }
 
-// Read finds kept memories.
+// Read finds kept memories, or tells more of the memory for a press.
 func (p *Page) Read(ask func(string) string) any {
+	n := p.needs
+	answer := func(name string, value any, err error) any {
+		out := map[string]any{"status": "done", name: value, "trouble": ""}
+		if err != nil {
+			out["trouble"] = err.Error()
+		}
+		return out
+	}
+	switch what := ask("what"); {
+	case what == "history" && n.History != nil:
+		steps, err := n.History(ask("id"))
+		return answer("steps", append([]Step{}, steps...), err)
+	case what == "gone" && n.Gone != nil:
+		gone, err := n.Gone()
+		return answer("gone", append([]Gone{}, gone...), err)
+	case what == "told" && n.NotTold != nil:
+		hidden, err := n.NotTold()
+		return answer("hidden", append([]Hidden{}, hidden...), err)
+	case what == "file" && n.WriteFile != nil:
+		name, content, err := n.WriteFile()
+		if len(content) == 0 && err != nil {
+			return refused(err)
+		}
+		return answer("file", map[string]any{"name": name, "content": string(content)}, err)
+	case what != "":
+		return refused(errors.New("This is not offered here."))
+	}
 	if p.needs.Search == nil {
 		return map[string]any{"entries": []Memory{}}
 	}
@@ -147,13 +244,39 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		Title  string `json:"title"`
 		Body   string `json:"body"`
 		Kind   string `json:"kind"`
+
+		Seen    time.Time `json:"seen"`
+		At      time.Time `json:"at"`
+		Why     string    `json:"why"`
+		Content string    `json:"content"`
+		IDs     []string  `json:"ids"`
+		Reader  string    `json:"reader"`
+		Author  string    `json:"author"`
+		Told    bool      `json:"told"`
 	}
 	err := json.Unmarshal(body, &q)
 	n := p.needs
+	more := map[string]any{"status": "done"}
 	switch {
 	case err != nil:
 		err = errors.New("The request could not be read.")
 	case action == "reload":
+	case action == "choose" && n.ChooseSeen != nil:
+		err = n.ChooseSeen(q.ID, q.Choice, q.Seen)
+	case action == "edit" && n.EditSeen != nil:
+		err = n.EditSeen(q.ID, q.Title, q.Body, q.Kind, q.Seen)
+	case action == "delete" && n.Forget != nil:
+		err = n.Forget(q.ID, q.Why, q.Seen)
+	case action == "bringback" && n.BringBack != nil:
+		err = n.BringBack(q.ID, q.At)
+	case action == "tell" && n.Tell != nil:
+		err = n.Tell(q.Reader, q.Author, q.Told)
+	case action == "look" && n.LookInFile != nil:
+		var found []InFile
+		found, err = n.LookInFile([]byte(q.Content))
+		more["found"] = append([]InFile{}, found...)
+	case action == "take" && n.TakeFromFile != nil:
+		more["taken"], err = n.TakeFromFile([]byte(q.Content), q.IDs)
 	case action == "choose" && n.Choose != nil:
 		err = n.Choose(q.ID, q.Choice)
 	case action == "propose" && n.Propose != nil:
@@ -168,10 +291,12 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	p.ask()
 	p.changed()
 	if err != nil {
-		return map[string]any{"status": "refused", "text": err.Error()}
+		return refused(err)
 	}
-	return map[string]any{"status": "done"}
+	return more
 }
+
+func refused(err error) any { return map[string]any{"status": "refused", "text": err.Error()} }
 
 // Waiting are the names of the memories that wait for the user's word.
 func (p *Page) Waiting() []string {

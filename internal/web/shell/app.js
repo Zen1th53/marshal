@@ -625,7 +625,7 @@
   function updateFirst(f) {
     var host = $("console-first"), install = f?.places?.install;
     if (!host) return;
-    var needed = install && ((install.checks || []).some(c => !c.ready) || install.question || install.outcome);
+    var needed = install && ((install.checks || []).some(c => !c.ready && !c.canWait) || install.question || install.outcome);
     if (!needed && !firstHost) return;
     if (!firstModule) {
       if (!firstLoading) firstLoading = Promise.all([import("/console-report.js"), sectionStyle("report")]).then(function (x) {
@@ -1862,7 +1862,7 @@
   // ---- end Memory --------------------------------------------------------------
 
   // ---- Settings ------------------------------------------------------------------
-  var PROVIDER_NAMES = { codex: "Codex", claude: "Claude", agy: "Antigravity (agy)", opencode: "OpenCode" };
+  var PROVIDER_NAMES = { codex: "Codex", claude: "Claude", agy: "Antigravity (agy)", antigravity: "Antigravity", opencode: "OpenCode" };
   function providerSetting(p, kind) {
     var name = PROVIDER_NAMES[p];
     if (kind === "enabled") return { g: "providers", label: "Use " + name, help: "Whether Marshal gives new work to " + name + ". Running workers finish first.", opts: { on: ["On", "Marshal may give work to " + name + "."], off: ["Off", "No new work goes to " + name + "."] } };

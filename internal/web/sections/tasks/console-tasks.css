@@ -147,3 +147,6 @@
 .cv .ct-note input.ct-field { min-height:40px; padding:6px 12px; border:1px solid var(--control-edge); border-radius:var(--radius-sm); background:var(--panel); color:var(--text); font:14px/1.5 var(--sans); }
 .cv .ct-note h3 { margin:6px 0 0; font:600 13px/1.4 var(--sans); }
 .cv .ct-note [aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }
+#console-shell .cv .ct-out { max-height:320px; overflow:auto; font:12.5px/1.6 var(--mono); white-space:pre-wrap; }
+#console-shell .cv .ct-fold > .cv-act { margin:3px 6px 3px 0; }
+#console-shell .cv .cv-act[aria-pressed="true"] { border-color:var(--accent); color:var(--text); }

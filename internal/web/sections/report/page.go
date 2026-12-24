@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"sync"
 	"time"
 )
@@ -24,9 +25,20 @@ type Needs struct {
 	// InstallUpdate ends with one line that is Done or Failed.
 	InstallUpdate func(ctx context.Context, version string) <-chan UpdateLine
 
+	// Inventory lists the system and the programs that Marshal uses, with their
+	// versions. It is asked for a press and may take seconds.
+	Inventory func(ctx context.Context) []InventoryLine
+
 	// PrepareReport shows what would be sent. Only SendReport sends it.
-	PrepareReport func(words string) (Prepared, error)
-	SendReport    func(ctx context.Context, id string) Outcome
+	// PrepareReportWith is the same for a user who also says how to be reached; it
+	// takes the place of PrepareReport.
+	PrepareReport     func(words string) (Prepared, error)
+	PrepareReportWith func(words, contact string) (Prepared, error)
+	// KeepReport writes a prepared report to a file on this computer and sends
+	// nothing. ReportFile gives it as a file for a download.
+	KeepReport func(id string) Outcome
+	ReportFile func(id string) (name string, content []byte, err error)
+	SendReport func(ctx context.Context, id string) Outcome
 	// Sent are the reports that were sent, the newest first, and what became of
 	// them. Nil: they are not listed.
 	Sent func(ctx context.Context) ([]Sent, error)
@@ -43,6 +55,18 @@ type Check struct {
 	Ready    bool   `json:"ready"`
 	Sentence string `json:"sentence"` // what is missing
 	Button   Button `json:"button"`   // helps when it is not ready
+	// CanWait: Marshal works without it, so it does not stand before the first
+	// message.
+	CanWait bool `json:"canWait"`
+}
+
+// InventoryLine is one program, or the system, as it was found.
+type InventoryLine struct {
+	Name    string `json:"name"`
+	Value   string `json:"value"`
+	From    string `json:"from"`    // where the value was read; may be empty
+	Problem string `json:"problem"` // one sentence when Marshal needs it otherwise
+	Button  Button `json:"button"`  // helps against the problem
 }
 
 // Button is the one press that helps. Web opens an address, Step is something
@@ -74,6 +98,9 @@ type Prepared struct {
 	ID     string  `json:"id"`
 	Fields []Field `json:"fields"`
 	Button string  `json:"button"` // the words on the button that sends it
+	// Issue is a page on which the problem can be told in public. It has none of
+	// the user's words in it. "" when there is none.
+	Issue string `json:"issue"`
 }
 
 // Field is one line of a report.
@@ -88,6 +115,7 @@ type Sent struct {
 	About string    `json:"about"` // its first words
 	State string    `json:"state"` // a plain sentence, such as "Fixed in 1.2"
 	Page  string    `json:"page"`  // where it can be followed, or ""
+	File  string    `json:"-"`     // where it was written on this computer, or ""
 }
 
 // CrashQuestion asks whether the report of a crash may be sent.
@@ -266,17 +294,30 @@ func (p *Page) Frame() any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	n := p.needs
+	sent := []any{}
+	for _, one := range p.sent {
+		sent = append(sent, map[string]any{"at": one.At, "about": one.About, "state": one.State, "page": one.Page, "file": one.File != ""})
+	}
 	return map[string]any{
 		"version": p.version, "checks": append([]Check{}, p.checks...), "checked": p.checked, "checking": p.checking,
 		"update": p.update, "looking": p.looking, "installing": p.installing, "line": p.line,
-		"question": p.question, "outcome": p.outcome, "sent": append([]Sent{}, p.sent...), "sentTrouble": p.sentTrouble,
+		"question": p.question, "outcome": p.outcome, "sent": sent, "sentTrouble": p.sentTrouble,
 		"can": map[string]bool{"look": n.LookForUpdate != nil, "install": n.InstallUpdate != nil,
-			"report": n.PrepareReport != nil && n.SendReport != nil, "answer": n.AnswerCrash != nil, "step": n.ChooseFolder != nil},
+			"report": (n.PrepareReport != nil || n.PrepareReportWith != nil) && n.SendReport != nil, "contact": n.PrepareReportWith != nil,
+			"keep": n.KeepReport != nil, "file": n.ReportFile != nil, "inventory": n.Inventory != nil, "answer": n.AnswerCrash != nil, "step": n.ChooseFolder != nil},
 	}
 }
 
-// Read has nothing more to tell than the frame.
-func (p *Page) Read(func(string) string) any { return nil }
+// Read lists what is installed, or shows a report that was written on this computer.
+func (p *Page) Read(ask func(string) string) any {
+	switch {
+	case ask("what") == "inventory" && p.needs.Inventory != nil:
+		return map[string]any{"status": "done", "lines": append([]InventoryLine{}, p.needs.Inventory(p.ctx)...)}
+	case ask("what") == "kept":
+		return p.kept(ask("at"))
+	}
+	return refused(errors.New("This is not offered here."))
+}
 
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
@@ -284,6 +325,8 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		ID     string `json:"id"`
 		Choice string `json:"choice"`
 		Words  string `json:"words"`
+
+		Contact string `json:"contact"`
 	}
 	if json.Unmarshal(body, &q) != nil {
 		return refused(errors.New("The request could not be read."))
@@ -311,8 +354,12 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 			return refused(errors.New("Look for a newer version first."))
 		}
 		p.install(version)
-	case action == "prepare" && n.PrepareReport != nil:
-		report, err := n.PrepareReport(q.Words)
+	case action == "prepare" && (n.PrepareReportWith != nil || n.PrepareReport != nil):
+		prepare := n.PrepareReportWith
+		if prepare == nil {
+			prepare = func(words, _ string) (Prepared, error) { return n.PrepareReport(words) }
+		}
+		report, err := prepare(q.Words, strings.TrimSpace(q.Contact))
 		if err != nil {
 			return refused(err)
 		}
@@ -321,6 +368,16 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		outcome := n.SendReport(p.ctx, q.ID)
 		p.askSent()
 		return map[string]any{"status": "done", "outcome": outcome}
+	case action == "keep" && n.KeepReport != nil:
+		outcome := n.KeepReport(q.ID)
+		p.askSent()
+		return map[string]any{"status": "done", "outcome": outcome}
+	case action == "file" && n.ReportFile != nil:
+		name, content, err := n.ReportFile(q.ID)
+		if err != nil {
+			return refused(err)
+		}
+		return map[string]any{"status": "done", "name": name, "content": string(content)}
 	case action == "crash" && n.AnswerCrash != nil:
 		p.mu.Lock()
 		open := p.question != nil && p.question.ID == q.ID

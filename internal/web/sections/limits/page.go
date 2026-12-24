@@ -188,14 +188,10 @@ func (p *Page) Accounts(now time.Time) []any {
 func (p *Page) Line(engine string, now time.Time) any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	at := slices.IndexFunc(p.accounts, func(a Account) bool { return a.Engine == engine && a.InUse })
-	if at < 0 {
-		at = slices.IndexFunc(p.accounts, func(a Account) bool { return a.Engine == engine })
-	}
-	if at < 0 {
+	a, there := p.inUse(engine)
+	if !there {
 		return nil
 	}
-	a := p.accounts[at]
 	out, full, brief := fields{"stale": a.Why != "" || now.Sub(a.Read) >= freshFor}, []string{}, []string{}
 	most, tight := -1.0, ""
 	for _, name := range []struct{ label, short, reset string }{{"5h", "5h", "reset5h"}, {"weekly", "wk", "resetWk"}} {
@@ -236,6 +232,39 @@ func (p *Page) Line(engine string, now time.Time) any {
 	}
 	out["full"], out["medium"], out["short"] = strings.Join(full, " · "), strings.Join(brief, " · "), tight
 	return out
+}
+
+// Resets is when the first limit of the engine comes back; nil when nobody told.
+func (p *Page) Resets(engine string, now time.Time) any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	a, there := p.inUse(engine)
+	if !there {
+		return nil
+	}
+	var first *Span
+	for i, s := range a.Spans {
+		if s.Model == "" && s.Resets.After(now) && (first == nil || s.Resets.Before(first.Resets)) {
+			first = &a.Spans[i]
+		}
+	}
+	if first == nil {
+		return nil
+	}
+	in := until(first.Resets, now)
+	return fields{"at": first.Resets.UTC().Format(time.RFC3339), "full": strings.TrimSpace(first.label() + " resets in " + in), "medium": "resets in " + in, "short": "in " + in}
+}
+
+// inUse is the account in use of an engine, or the only one. It needs mu.
+func (p *Page) inUse(engine string) (Account, bool) {
+	at := slices.IndexFunc(p.accounts, func(a Account) bool { return a.Engine == engine && a.InUse })
+	if at < 0 {
+		at = slices.IndexFunc(p.accounts, func(a Account) bool { return a.Engine == engine })
+	}
+	if at < 0 {
+		return Account{}, false
+	}
+	return p.accounts[at], true
 }
 
 // until is a countdown as the status line moves it on: whole units, rounded down.

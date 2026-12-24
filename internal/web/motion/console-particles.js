@@ -87,7 +87,7 @@
   }
 
   // provider helps only where the model's name says nothing.
-  const BY_PROVIDER = {claude: "claude", codex: "codex", antigravity: "gemini", opencode: "opencode"};
+  const BY_PROVIDER = {claude: "claude", codex: "codex", antigravity: "gemini", agy: "gemini", opencode: "opencode"};
 
   function character(model, provider) {
     const words = text => String(text || "").toLowerCase().replace(LEVEL_WORD, "").replace(/[^a-z0-9.]+/g, " ").trim();

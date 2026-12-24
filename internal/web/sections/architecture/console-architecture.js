@@ -776,7 +776,7 @@ export function architecture(root, actions = {}) {
     cut: (text, most) => cutTo(text, most), nameOf: sayPlace, show: showPlace,
     field: () => inspector?.querySelector?.(".ca-talk-form textarea"),
     mark: (host, id, glyph) => { host.textContent = glyph || "✦"; },
-    providerName: id => ({ claude: "Claude", codex: "Codex", agy: "Antigravity", opencode: "OpenCode" }[id] || id),
+    providerName: id => ({ claude: "Claude", codex: "Codex", agy: "Antigravity", antigravity: "Antigravity", opencode: "OpenCode" }[id] || id),
     // Words typed about a place hold the Accept back; the map stays as it is.
     typed() {
       const was = live.accept;

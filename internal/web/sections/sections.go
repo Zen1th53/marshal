@@ -202,6 +202,7 @@ func New(needs Needs) *Pages {
 		return tasks.With{Engine: engine, Model: model, Effort: effort}
 	})
 	p.work.Paths(needs.Conversation.Files)
+	p.work.Conversation(p.chat.Kept)
 	around := architecture.Around{Pointed: p.chat.About, Say: p.chat.SayBeside, Said: func() any { return p.chat.Besides() }}
 	if needs.Work.Build != nil {
 		around.Order = p.work.Order
@@ -231,6 +232,7 @@ func (p *Pages) Begin(changed func()) {
 	p.settings.AfterChange(func() {
 		p.chat.Again()
 		p.work.Again()
+		p.team.Again() // an engine can be switched on or off there
 	})
 	// What a reply calls has to be there before the first reply.
 	first := []string{"limits", "memory", "logs", "work"}
@@ -312,6 +314,10 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	console := frame["console"].(fields)
 	if leads, _ := frame["marshal"].(fields)["provider"].(string); leads != "" {
 		console["status"].(fields)["limits"] = p.limits.Line(leads, now)
+		console["status"].(fields)["resets"] = p.limits.Resets(leads, now)
+	}
+	if jobs, _ := p.work.Running(); jobs > 0 {
+		console["status"].(fields)["workers"] = jobs
 	}
 	steps, asks := p.chat.Record()
 	rest := fields{

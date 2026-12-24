@@ -47,7 +47,7 @@ func TestReworkOfARun(t *testing.T) {
 		},
 	}
 	_, p := openWith(t, needs)
-	p.shows("places.work.default.engine", "codex")
+	p.shows("places.work.usual.build.engine", "codex")
 	p.shows("places.work.runs.0.tokensIn", 1200)
 	p.shows("places.work.own.0.name", "Your folder")
 	if d := p.json("GET", "/api/places/work?own=folder", nil); at(d, "diff.files.0.path") != "folder.go" {

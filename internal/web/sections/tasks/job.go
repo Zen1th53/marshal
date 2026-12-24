@@ -19,7 +19,7 @@ const (
 // job is a plan, a build or a review while it runs, and its end.
 type job struct {
 	id       string
-	kind     string // "plan", "build" or "review"
+	kind     string // "plan", "build", "review", "design" or "check"
 	title    string
 	with     With
 	real     string // the Job of its events
@@ -43,6 +43,9 @@ type job struct {
 	heard    time.Time // when the engine gave its last sign
 	own      string    // the changes outside a run that it reviews
 	no       bool      // the user said No, and nothing has followed yet
+	mode     string    // the permission mode that the engine works in
+	askedAt  time.Time // when question came
+	settled  string    // the ID of the question that was answered last
 	refused  []string  // the steps that were under way then
 }
 
@@ -54,7 +57,11 @@ func (j *job) take(e Event, card string) {
 			j.run = e.Job
 		}
 	}
-	if j.state != "running" {
+	if j.state != "running" || e.Kind == "" {
+		return
+	}
+	if e.Kind == ModeIs {
+		j.mode = e.Mode.Name
 		return
 	}
 	j.heard = time.Now()
@@ -82,8 +89,10 @@ func (j *job) take(e Event, card string) {
 	case ActivityStep:
 		j.step(e.Activity)
 	case Asked:
-		q := e.Question
-		j.question, j.card = &q, card
+		if id := e.Question.ID; id != "" && (id == j.settled || j.question != nil && j.question.ID == id) {
+			return // Jobs told it before
+		}
+		j.ask(e.Question, card)
 	case ToDo:
 		j.todo = e.Steps
 	case Helpers:
@@ -102,6 +111,8 @@ func (j *job) take(e Event, card string) {
 		j.end("failed")
 	}
 }
+
+func (j *job) ask(q Question, card string) { j.question, j.card, j.askedAt = &q, card, time.Now() }
 
 func (a Activity) key() string {
 	if a.ID != "" {
@@ -180,7 +191,7 @@ func (j *job) draw() map[string]any {
 		"id": j.id, "kind": j.kind, "title": j.title, "run": j.run, "task": j.task, "state": j.state,
 		"engine": j.with.Engine, "model": j.with.Model, "text": string(text), "thinking": j.thinking,
 		"progress": j.progress, "steps": steps, "failure": j.failure, "button": j.button, "started": j.started,
-		"effort": j.with.Effort, "todo": append([]Step{}, j.todo...), "helpers": append([]Step{}, j.helpers...), "own": j.own != "", "tell": j.kind == "build" && j.real != "",
+		"effort": j.with.Effort, "todo": append([]Step{}, j.todo...), "helpers": append([]Step{}, j.helpers...), "own": j.own != "", "tell": j.kind == "build" && j.real != "", "mode": j.mode,
 	}
 	if j.state == "running" && !j.heard.IsZero() {
 		out["heard"] = j.heard

@@ -30,7 +30,7 @@ type Needs struct {
 type Look struct {
 	Appearance string   `json:"appearance"` // "system", "dark" or "light"
 	Navigation string   `json:"navigation"` // "menu" or "icons"
-	StatusLine []string `json:"statusLine"` // what is on, in order: "project", "engine", "turn", "context", "limits", "clock"
+	StatusLine []string `json:"statusLine"` // what is on, in order: the IDs in line, below
 }
 
 // Group is a heading with its settings.
@@ -246,7 +246,11 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 }
 
 // The items of the status line, and what the page calls them.
-var line = [][2]string{{"project", "path"}, {"engine", "engine"}, {"turn", "turn"}, {"context", "ctx"}, {"limits", "limits"}, {"clock", "time"}}
+var line = [][2]string{{"project", "path"}, {"engine", "engine"}, {"turn", "turn"}, {"context", "ctx"}, {"limits", "limits"}, {"clock", "time"},
+	{"branch", "branch"}, {"workers", "workers"}, {"resets", "resets"}, {"tokens", "tokens"}, {"speed", "rate"}}
+
+// usualItems is how many of them stand on the line when nobody chose, from the first.
+const usualItems = 5
 
 // StatusLine is the arrangement of the status line for the carried page: what is
 // on in its order, then the rest.
@@ -254,8 +258,8 @@ func (p *Page) StatusLine() any {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	usual := []map[string]any{}
-	for _, item := range line {
-		usual = append(usual, map[string]any{"id": item[1], "enabled": item[0] != "clock"})
+	for i, item := range line {
+		usual = append(usual, map[string]any{"id": item[1], "enabled": i < usualItems})
 	}
 	layout, on := []map[string]any{}, map[string]bool{}
 	for _, id := range p.look.StatusLine {

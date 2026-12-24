@@ -237,6 +237,13 @@ func (c *Chat) Leads() (engine, model, effort string) {
 	return c.settled(c.open)
 }
 
+// Kept is the kept ID of the open conversation, or "" before its first message.
+func (c *Chat) Kept() string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.open.kept
+}
+
 // Engines are the engines that are known now.
 func (c *Chat) Engines() []Engine {
 	c.mu.Lock()

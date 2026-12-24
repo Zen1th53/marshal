@@ -17,7 +17,8 @@ type Page struct {
 	needs   Needs
 	ctx     context.Context
 	changed func()
-	leads   func() With // the engine of the open conversation
+	leads   func() With   // the engine of the open conversation
+	talk    func() string // the open conversation; empty before its first message
 	after   func()
 	paths   FindFiles
 	running sync.WaitGroup
@@ -35,12 +36,18 @@ type Page struct {
 	busy           map[string]bool
 	refused        map[string]string // by run, why its work could not be taken in
 	own            []OwnChanges
-	usual          With // what works when nothing was chosen, as it was read last
+	usual          map[string]With // by kind, what works when nothing was chosen, as it was read last
+	goal           *Goal
+	check          *Check // the last tests of the user's branch
+	command        string // what those tests are
+	shown          string // the conversation for which own was read
+	following      map[string]bool
 }
 
 // New makes the page. leads names the engine that is used when none was chosen.
 func New(needs Needs, leads func() With) *Page {
-	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, busy: map[string]bool{}, refused: map[string]string{}}
+	return &Page{needs: needs, leads: leads, changed: func() {}, after: func() {}, busy: map[string]bool{}, refused: map[string]string{},
+		talk: func() string { return "" }, following: map[string]bool{}}
 }
 
 // FindFiles finds files of the project by a piece of their path.
@@ -49,6 +56,9 @@ type FindFiles = func(ctx context.Context, text string) (paths []string, more bo
 // Paths names who finds the files that a task can keep to. Nil: none are offered.
 func (p *Page) Paths(find FindFiles) { p.paths = find }
 
+// Conversation names who knows the open conversation. Call it before Begin.
+func (p *Page) Conversation(id func() string) { p.talk = id }
+
 // AfterJob is called at the end of every job.
 func (p *Page) AfterJob(call func()) { p.after = call }
 
@@ -56,6 +66,10 @@ func (p *Page) AfterJob(call func()) { p.after = call }
 func (p *Page) Begin(ctx context.Context, changed func()) {
 	p.ctx, p.changed = ctx, changed
 	p.Again()
+	if p.needs.Jobs != nil || p.needs.OwnIn != nil || p.needs.Runs != nil {
+		p.running.Add(1)
+		go p.look()
+	}
 }
 
 // Wait returns when every job has ended.
@@ -107,15 +121,40 @@ func (p *Page) read() {
 		failed = errors.Join(failed, err)
 	}
 	var own []OwnChanges
-	if p.needs.Own != nil {
+	talk := p.talk()
+	if p.needs.OwnIn != nil || p.needs.Own != nil {
 		var err error
-		own, err = p.needs.Own(p.ctx)
+		if p.needs.OwnIn != nil {
+			own, err = p.needs.OwnIn(p.ctx, talk)
+		} else {
+			own, err = p.needs.Own(p.ctx)
+		}
 		failed = errors.Join(failed, err)
 	}
-	usual := p.standard()
+	var goal *Goal
+	if p.needs.Goal != nil {
+		g, err := p.needs.Goal()
+		failed = errors.Join(failed, err)
+		goal = &g
+	}
+	var check *Check
+	if p.needs.LastCheck != nil {
+		var err error
+		check, err = p.needs.LastCheck()
+		failed = errors.Join(failed, err)
+	}
+	command := ""
+	if p.needs.CheckCommand != nil {
+		command = p.needs.CheckCommand()
+	}
+	usual := map[string]With{}
+	for _, what := range []string{"plan", "build", "review"} {
+		usual[what] = p.standard(what)
+	}
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
 	p.mu.Lock()
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
+	p.goal, p.check, p.command, p.shown = goal, check, command, talk
 	p.trouble = ""
 	if failed != nil {
 		p.trouble = strings.ReplaceAll(failed.Error(), "\n", " ")
@@ -131,21 +170,12 @@ func (p *Page) read() {
 	for _, r := range unseen {
 		p.watch(r)
 	}
+	p.jobsNow()
 }
 
 // watch follows a run that another window has started.
 func (p *Page) watch(r Run) {
-	if p.needs.Watch == nil {
-		return
-	}
-	ctx, cancel := context.WithCancel(p.ctx)
-	events, runs := p.needs.Watch(ctx, r.ID)
-	if !runs {
-		cancel()
-		return
-	}
-	p.start(&job{kind: "build", title: name(r.Task), with: With{Engine: r.Engine, Model: r.Model}, run: r.ID, real: r.ID,
-		started: r.Started, cancel: cancel}, func(context.Context) <-chan Event { return events })
+	p.follow(r.ID, &job{kind: "build", title: name(r.Task), with: With{Engine: r.Engine, Model: r.Model}, run: r.ID, started: r.Started})
 }
 
 func name(t Task) string {
@@ -231,7 +261,7 @@ func (p *Page) Lanes(now time.Time) []any {
 	defer p.mu.Unlock()
 	out := []any{}
 	for _, j := range p.jobs {
-		if j.state == "running" && j.kind != "plan" {
+		if j.state == "running" && (j.kind == "build" || j.kind == "review") {
 			out = append(out, map[string]any{"name": j.id, "provider": j.with.Engine, "model": j.with.Model, "effort": j.with.Effort, "task": j.title,
 				"run": j.run, "reviewing": j.kind == "review", "elapsedSec": int(now.Sub(j.started).Seconds())})
 		}
@@ -251,7 +281,12 @@ func (p *Page) Frame() any {
 		row := map[string]any{"id": r.ID, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
-			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID]}
+			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID],
+			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
+			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk}
+		if r.Check != nil {
+			row["check"] = r.Check.State
+		}
 		if !r.Ended.IsZero() {
 			row["ended"] = r.Ended
 		}
@@ -260,14 +295,22 @@ func (p *Page) Frame() any {
 		}
 		runs = append(runs, row)
 	}
+	usual := map[string]any{}
+	for what, w := range p.usual {
+		usual[what] = map[string]any{"engine": w.Engine, "model": w.Model, "effort": w.Effort}
+	}
 	n := p.needs
 	return map[string]any{
-		"own": append([]OwnChanges{}, p.own...), "default": map[string]any{"engine": p.usual.Engine, "model": p.usual.Model, "effort": p.usual.Effort},
+		"goal": p.goal, "check": p.check, "command": p.command,
+		"own": append([]OwnChanges{}, p.own...), "usual": usual,
 		"ready": p.ready(), "loaded": p.loaded, "trouble": p.trouble, "version": p.version,
 		"functions": append([]Function{}, p.functions...), "tasks": append([]Task{}, p.tasks...), "runs": runs, "jobs": jobs,
 		"can": map[string]bool{"plan": n.Plan != nil, "build": n.Build != nil, "review": n.Review != nil, "diff": n.Diff != nil,
 			"accept": n.Accept != nil, "decline": n.Decline != nil, "prepare": n.Prepare != nil, "text": n.TasksText != nil && n.SaveTasks != nil,
-			"goon": n.GoOn != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil},
+			"goon": n.GoOn != nil, "tell": n.TellJob != nil, "change": n.ChangePlan != nil, "remove": n.RemoveTask != nil, "arrange": n.Arrange != nil, "find": p.paths != nil, "drift": n.Drift != nil, "own": n.OwnDiff != nil, "reviewown": n.ReviewOwn != nil,
+			"check": n.Check != nil, "steps": n.Steps != nil, "add": n.AddTask != nil, "words": n.ChangeTask != nil, "talk": n.Talk != nil,
+			"notes": n.SaveNotes != nil, "forget": n.ForgetGoal != nil, "design": n.Design != nil, "reviewplan": n.ReviewPlan != nil,
+			"leftovers": n.Leftovers != nil && n.RemoveLeftovers != nil, "bring": n.Branches != nil && n.Bring != nil},
 	}
 }
 
@@ -293,6 +336,9 @@ func (p *Page) Read(ask func(string) string) any {
 			return refused(err)
 		}
 		return map[string]any{"status": "done", "files": append([]string{}, found...), "more": more}
+	}
+	if what := ask("what"); what == "steps" || what == "leftovers" || what == "branches" {
+		return p.more(what, ask("run"))
 	}
 	if id := ask("own"); id != "" {
 		if p.needs.OwnDiff == nil {
@@ -350,6 +396,15 @@ type request struct {
 
 	After []string `json:"after"`
 	Files []string `json:"files"`
+
+	Title        string   `json:"title"`
+	Done         string   `json:"done"`
+	On           bool     `json:"on"`
+	Requirements string   `json:"requirements"`
+	Design       string   `json:"design"`
+	IDs          []string `json:"ids"`
+	Branches     bool     `json:"branches"`
+	Lose         bool     `json:"lose"`
 }
 
 // Do carries out one press.
@@ -360,9 +415,12 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	}
 	with := With{q.Engine, q.Model, q.Effort}
 	if with.Engine == "" {
-		with = p.unchosen()
+		with = p.unchosen(whatIs[action])
 	}
 	n := p.needs
+	if answer, known := p.beside(action, q); known {
+		return answer
+	}
 	switch {
 	case action == "reload":
 		p.Again()
@@ -400,6 +458,9 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	if p.ctx.Err() != nil {
 		return refused(errors.New("Marshal is closing."))
 	}
+	if action == "check" && n.Check != nil {
+		return p.test(q.ID)
+	}
 	if with.Engine == "" {
 		return refused(errors.New("No engine is known yet. Wait a moment, then press again."))
 	}
@@ -434,6 +495,21 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		}
 		p.start(&job{kind: "build", title: name(task), task: q.ID, with: with},
 			func(ctx context.Context) <-chan Event { return n.Build(ctx, task, with) })
+	case action == "design" && n.Design != nil:
+		if text == "" {
+			return refused(errors.New("Write first what is to be designed."))
+		}
+		if p.underway("design", "") {
+			return refused(errors.New("A design is being written already."))
+		}
+		p.start(&job{kind: "design", title: name(Task{Do: text}), with: with},
+			func(ctx context.Context) <-chan Event { return n.Design(ctx, q.Text, nil, with) })
+	case action == "reviewplan" && n.ReviewPlan != nil:
+		if p.underway("review", thePlan) {
+			return refused(errors.New("The plan is being reviewed already."))
+		}
+		p.start(&job{kind: "review", title: "The plan", task: thePlan, own: thePlan, with: with},
+			func(ctx context.Context) <-chan Event { return n.ReviewPlan(ctx, with) })
 	case action == "change" && n.ChangePlan != nil:
 		if text == "" {
 			return refused(errors.New("Write first what should be different."))
@@ -540,6 +616,7 @@ func (p *Page) answer(q request) any {
 		return refused(err)
 	}
 	p.mu.Lock()
+	j.settled = asked.ID
 	if j.question == asked {
 		j.question = nil
 	}
