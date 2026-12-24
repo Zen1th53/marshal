@@ -337,7 +337,7 @@ adapter's version. In the governed edition it can also be `direct`.
   the speed of an answer. The conversation always starts in the mode that asks first, and
   with Opus when you have not chosen a model.
 - Codex: the changes of an answer while it still runs, the note that another model answered, and Codex's own plan mode as a choice.
-  Where your settings say `approval_policy = "never"` or `sandbox_mode = "danger-full-access"`,
+  In the Marshal chat, where your settings say `approval_policy = "never"` or `sandbox_mode = "danger-full-access"`,
   Codex asks you and stays in its workspace sandbox instead, and the conversation says so. With
   `approval_policy = "untrusted"`, a permission profile or another setting that the adapter cannot
   take, Codex does not start and the message names the setting. In the governed edition it uses the adapter

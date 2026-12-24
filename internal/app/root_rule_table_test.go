@@ -131,6 +131,10 @@ func TestEveryLaunchIsKeptFromRoot(t *testing.T) {
 		{edition, "reviewer", "claude"}:                  byNoShell,
 		{edition, "reviewer", "codex"}:                   bySandbox,
 	}
+	if !directConnections { // every session over the adapter names the rule too
+		delete(want, hostCellKey{hostEditionDefault, HostRoleMarshal, "claude"})
+		delete(want, hostCellKey{edition, "reviewer", "claude"})
+	}
 	check := func(t *testing.T, key hostCellKey, l rootLaunch) {
 		t.Helper()
 		expected := want[key]
@@ -178,7 +182,9 @@ func TestEveryLaunchIsKeptFromRoot(t *testing.T) {
 					}
 					if !directConnections && (provider == "claude" || provider == "codex") {
 						if e == edition { // this build has no way to start the other one
-							l.Args = preparedArgs(provider, root, role, false, false)
+							if provider == "codex" && role == HostRoleMarshal {
+								l.Args = marshalsCodexArgs(root)
+							}
 							check(t, key, adapterRootLaunch(t, l, func() bool { return held }))
 						}
 						return

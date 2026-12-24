@@ -13,6 +13,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -396,7 +397,9 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	var answer json.RawMessage
 	if over {
 		data, answer, err = m.overACP(cmdCtx, cmd, roleTurn{model: modelID, prompt: prompt, schema: schema, servers: args, folders: outsideArgs, pages: reviewDir,
-			check: func(payload json.RawMessage) error { return m.decodeRequiredMarshalResult(payload, out) }})
+			check: func(payload json.RawMessage) error { // out is filled only after everything below has agreed
+				return m.decodeRequiredMarshalResult(payload, reflect.New(reflect.TypeOf(out).Elem()).Interface())
+			}})
 	} else {
 		// A session of its own keeps the provider away from the Board's terminal.
 		data, err = processgroup.SessionOutput(cmd)

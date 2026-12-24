@@ -175,7 +175,7 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 			var result struct {
 				OK bool `json:"ok"`
 			}
-			if err := cli.turn(ctx, "exact prompt", marshalDraftSchema, &result); err != nil {
+			if err := cli.turn(ctx, "exact prompt", okSchema, &result); err != nil {
 				t.Fatal(err)
 			}
 			b, err := os.ReadFile(filepath.Join(out, "stdin"))
@@ -184,6 +184,12 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 			}
 			if len(b) != 0 {
 				t.Fatal("invented stdin transport")
+			}
+			if provider == "claude" && !directConnections { // what its session is opened with: role_turn_acp_test.go
+				if !result.OK || cli.ConversationID == "" {
+					t.Fatalf("%+v, %q", result, cli.ConversationID)
+				}
+				return
 			}
 			b, err = os.ReadFile(filepath.Join(out, "args"))
 			if err != nil {
@@ -205,7 +211,7 @@ printf '%s\n' '{"status":"SUCCESS","session_id":"session","conversation_id":"ses
 				wantSuffix = append(wantSuffix, driver.AgyRootDenyArgs()...)
 			}
 
-			if len(args) != 6+len(wantSuffix) || args[0] != "-p" || !strings.Contains(args[1], "exact prompt") || args[2] != "--output-format" || args[3] != "json" || args[4] != "--json-schema" || args[5] != marshalDraftSchema {
+			if len(args) != 6+len(wantSuffix) || args[0] != "-p" || !strings.Contains(args[1], "exact prompt") || args[2] != "--output-format" || args[3] != "json" || args[4] != "--json-schema" || args[5] != okSchema {
 				t.Fatalf("provider contract changed: %q", args)
 			}
 			if !reflect.DeepEqual(args[6:], wantSuffix) {

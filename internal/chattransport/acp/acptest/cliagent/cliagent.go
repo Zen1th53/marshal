@@ -106,7 +106,7 @@ func (c cli) reply(ctx context.Context, m acptest.Message) acptest.Turn {
 	if c.face == "codex" {
 		t = codexTurn(out.String(), diagnostics.String(), err)
 	} else {
-		t = claudeTurn(out.String(), diagnostics.String(), err)
+		t = claudeTurn(out.String(), diagnostics.String(), err, schema)
 	}
 	if schema != "" {
 		for i := range t.Steps {
@@ -120,19 +120,23 @@ func (c cli) reply(ctx context.Context, m acptest.Message) acptest.Turn {
 // scripts are older than the check for them, and a provider that is held to the
 // schema never leaves one out.
 func complete(answer, schema string) string {
+	from, to := strings.IndexByte(answer, '{'), strings.LastIndexByte(answer, '}')+1
 	var value, form any
-	if json.Unmarshal([]byte(answer), &value) != nil || json.Unmarshal([]byte(schema), &form) != nil {
+	if from < 0 || to <= from || json.Unmarshal([]byte(answer[from:to]), &value) != nil || json.Unmarshal([]byte(schema), &form) != nil {
 		return answer
 	}
 	raw, err := json.Marshal(filled(value, form))
 	if err != nil {
 		return answer
 	}
-	return string(raw)
+	return answer[:from] + string(raw) + answer[to:]
 }
 
 func filled(value, form any) any {
 	f, _ := form.(object)
+	if forms, _ := f["anyOf"].([]any); len(forms) > 0 {
+		return filled(value, forms[len(forms)-1])
+	}
 	switch v := value.(type) {
 	case []any:
 		for i := range v {
@@ -241,7 +245,7 @@ func claudeSays(message object) acptest.Step {
 	return acptest.Step{Send: object{"method": "_claude/sdkMessage", "params": object{"sessionId": "{session}", "message": message}}}
 }
 
-func claudeTurn(out, diagnostics string, err error) (t acptest.Turn) {
+func claudeTurn(out, diagnostics string, err error, schema string) (t acptest.Turn) {
 	result := false
 	for _, line := range strings.Split(out, "\n") {
 		var message object
@@ -259,7 +263,7 @@ func claudeTurn(out, diagnostics string, err error) (t acptest.Turn) {
 		result = true
 		if form, ok := message["structured_output"]; ok {
 			raw, _ := json.Marshal(form)
-			message["result"] = string(raw)
+			message["result"] = complete(string(raw), schema)
 		}
 		if _, ok := message["is_error"]; !ok {
 			message["is_error"] = false
