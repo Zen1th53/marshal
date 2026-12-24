@@ -38,6 +38,10 @@ type Order struct {
 	Model, Effort string // empty for the engine's own
 	Instructions  string // added to the engine's own instructions
 	Servers       []Server
+	// AskFirst makes the engine ask before every change of a file and before every
+	// command that can change something. Without it the engine writes freely in
+	// Folder.
+	AskFirst bool
 
 	// SignedIn is told what the engine says about the user's sign-in. It must
 	// return at once and not call the session.
@@ -71,9 +75,11 @@ func (p *Problem) Error() string { return p.Text }
 type kind struct {
 	title       string
 	signInPage  string
-	userDecides func(mode string) bool // nil where a change of the mode is the user's own
-	meta        func(model, effort string) map[string]any
-	env         func(env []string, folder string) (out []string, mode, problem string)
+	userDecides func(mode string, askFirst bool) bool // nil where a change of the mode is the user's own
+	meta        func(model, effort string, env []string, folder string, askFirst bool) map[string]any
+	env         func(env []string, folder string, askFirst bool) (out []string, mode, problem string)
+	fixed       bool   // asking first lasts only while no mode is chosen
+	abort       string // the ID of a no that ends the engine's turn
 	model       string // taken when the user chose none
 	family      func(model string) string
 	reserved    func(model string) bool
@@ -93,7 +99,7 @@ var kinds = map[string]kind{
 	"codex": {
 		title: codex.Title, signInPage: codex.SignInPage, userDecides: codex.UserDecides, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
-		ownWords: codex.OwnWords, asks: codex.Asks,
+		ownWords: codex.OwnWords, asks: codex.Asks, fixed: true, abort: codex.Abort,
 	},
 }
 
@@ -113,6 +119,7 @@ type Session struct {
 	mode     string
 	signedIn *bool // nil until the engine says something
 	turn     *turn
+	context  Room
 	asks     map[string]*ask
 	asked    int
 	closing  bool
@@ -131,7 +138,7 @@ func Open(ctx context.Context, o Order, start Starter) (*Session, error) {
 	if !ok {
 		return nil, &Problem{Text: "Marshal does not know this engine."}
 	}
-	env, mode, problem := k.env(surroundings(o.Env), o.Folder)
+	env, mode, problem := k.env(surroundings(o.Env), o.Folder, o.AskFirst)
 	if problem != "" {
 		return nil, &Problem{Text: problem}
 	}
@@ -216,7 +223,7 @@ func (s *Session) open(ctx context.Context, mode string) error {
 	s.notes = notes
 	params := map[string]any{"cwd": s.order.Folder, "mcpServers": servers}
 	if s.kind.meta != nil {
-		params["_meta"] = s.kind.meta(wanted, s.order.Effort)
+		params["_meta"] = s.kind.meta(wanted, s.order.Effort, surroundings(s.order.Env), s.order.Folder, s.order.AskFirst)
 	}
 	if s.order.Instructions != "" {
 		if !offers(hello.Agent.Sessions.Prompt) {
@@ -254,13 +261,22 @@ func (s *Session) open(ctx context.Context, mode string) error {
 			return err
 		}
 	}
+	unsafe := &Problem{Text: s.kind.title + " does not leave the decisions to you, so Marshal did not start it.", Adapter: true}
+	if s.order.AskFirst && s.kind.fixed {
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		if s.mode != mode {
+			return unsafe
+		}
+		return nil
+	}
 	// Last, because a model can bring a mode of its own. It is chosen also when it
 	// is there already: the engine then keeps to it in every turn.
 	var refused *Problem
 	if err := s.Choose(ctx, Mode, mode); err != nil && !errors.As(err, &refused) {
 		return err
 	} else if err != nil {
-		return &Problem{Text: s.kind.title + " does not leave the decisions to you, so Marshal did not start it.", Adapter: true}
+		return unsafe
 	}
 	return nil
 }

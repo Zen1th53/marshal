@@ -17,6 +17,7 @@ const (
 	Question
 	Finished
 	Failed
+	Context // Facts.Context has changed
 )
 
 // Event is one step of an answer. The last one is Finished or Failed.
@@ -43,26 +44,35 @@ const (
 
 // Facts are what is known about an answer. A count of 0 is not known.
 type Facts struct {
-	Engine, Model string
+	Engine, Model string // for the screen
+	ModelID       string
 	In, Out       int64
 	Took          time.Duration
+	Context       Room
 }
+
+// Room is how much of the engine's context is used, in tokens. A Size of 0 means
+// that the engine has not told it.
+type Room struct{ Used, Size int64 }
 
 // turn is one answer on its way. Session.mu guards it.
 type turn struct {
 	tell    func(Event)
 	began   time.Time
-	written chan struct{} // closed when the message is with the engine, or lost
+	written chan struct{} // closed when the last message is with the engine, or lost
 
-	stopped  bool // the user ended it
-	refused  bool // the engine got a no, and has said nothing since
+	stopped  bool     // the user ended it
+	refused  bool     // the engine got a no, and has said nothing since
+	noes     []string // what was refused since the engine got its last message
+	alone    int      // how often Marshal let the engine go on since the user's last click
+	waits    bool     // the user will answer in the next message
 	over     bool
 	thinking bool
 	message  string // the engine's ID of the message whose text comes
 	wrote    bool   // some text is there
 	apart    bool   // something else came after the text
 
-	byMarshal bool // the last no was Marshal's own, not the user's
+	in, out int64 // tokens so far, over every message that goOn added
 
 	tools map[string]*tool
 	held  []*tool // calls that do not say yet what they do
@@ -74,7 +84,7 @@ type turn struct {
 // It must return at once and not call the session. The end of ctx stops the
 // answer.
 func (s *Session) Send(ctx context.Context, text string, files []File, tell func(Event)) {
-	t := &turn{tell: tell, began: time.Now(), written: make(chan struct{}), tools: map[string]*tool{}}
+	t := &turn{tell: tell, began: time.Now(), tools: map[string]*tool{}}
 	s.mu.Lock()
 	can := s.can
 	s.mu.Unlock()
@@ -91,22 +101,52 @@ func (s *Session) Send(ctx context.Context, text string, files []File, tell func
 	}
 	if problem != "" {
 		s.mu.Unlock()
-		tell(Event{Kind: Failed, Text: problem, Stopped: problem == stoppedText})
+		tell(Event{Kind: Failed, Text: problem, Stopped: problem == stoppedText, Facts: s.Facts()})
 		return
 	}
 	s.turn = t
+	s.deliver(t, prompt)
 	s.mu.Unlock()
+	context.AfterFunc(ctx, func() { s.stop(t) })
+}
 
+// deliver gives the engine a message of a turn: the user's, or one of goOn.
+func (s *Session) deliver(t *turn, prompt []any) {
+	written := make(chan struct{})
+	t.written = written
 	go func() {
 		// Without the user's ctx: a message cannot be taken back half written.
 		err := s.client.Start(context.Background(), "session/prompt", map[string]any{"sessionId": s.id, "prompt": prompt},
 			func(raw json.RawMessage, err error) { s.answered(t, raw, err) })
-		close(t.written)
+		close(written)
 		if err != nil {
 			s.answered(t, nil, err)
 		}
 	}()
-	context.AfterFunc(ctx, func() { s.stop(t) })
+}
+
+// mostAlone is how often in a row Marshal lets an engine go on after refusals of
+// its own, before the user is asked anything.
+const mostAlone = 3
+
+// goOn lets an engine go on that ended its turn at a no, so that a no does not end
+// the answer. The engine is told what was refused, and that it is final. It
+// reports false when the answer ends here all the same.
+func (s *Session) goOn(t *turn) bool {
+	if t.waits {
+		return false
+	}
+	if t.alone++; t.alone > mostAlone {
+		s.say(t, "", s.kind.title+" kept asking for what Marshal refuses, so the answer ends here.")
+		return false
+	}
+	s.settle(t, Broken)
+	text := "This message is from Marshal, not typed by the user.\n" + strings.Join(t.noes, "\n") +
+		"\nDo not ask for it again and do not reach the same another way. Go on with the rest of the task without it. " +
+		"When nothing is left to do, say in one sentence what was not done, and ask the user what to do instead."
+	t.noes, t.refused, t.apart = nil, false, true
+	s.deliver(t, []any{map[string]any{"type": "text", "text": text}})
+	return true
 }
 
 // Cancel stops the running answer, if there is one.
@@ -126,13 +166,14 @@ func (s *Session) stop(t *turn) {
 		return
 	}
 	t.stopped = true
+	written := t.written
 	s.withdraw(func(*ask) bool { return true }) // the protocol wants them answered
 	s.mu.Unlock()
 	go func() {
 		limit := time.NewTimer(stopLimit)
 		defer limit.Stop()
 		select {
-		case <-t.written: // or the message would follow its own end
+		case <-written: // or the message would follow its own end
 		case <-limit.C:
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), stopLimit)
@@ -188,23 +229,16 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 		return
 	}
 	_ = json.Unmarshal(raw, &reply)
+	t.in += max(0, reply.Usage.In) + max(0, reply.Usage.Read) + max(0, reply.Usage.Write)
+	t.out += max(0, reply.Usage.Out)
+	refused := reply.Reason == "cancelled" && (len(t.noes) > 0 || t.waits) || reply.Reason == "end_turn" && t.refused
 	switch {
 	case t.stopped:
 		fail(stoppedText)
-	case t.refused && (reply.Reason == "cancelled" || reply.Reason == "end_turn"):
-		// Codex ends its turn at a no. Without a word nobody would know why.
-		if t.byMarshal {
-			fail("Marshal does not run commands as root, and " + name + " stopped there. What should it do instead?")
-			return
-		}
-		fail("You said no, and " + name + " stopped there. What should it do instead?")
-	case reply.Reason == "end_turn":
+	case refused && s.goOn(t):
+	case refused || reply.Reason == "end_turn":
 		s.signed(true)
-		o := s.optionLocked(Model)
-		s.end(t, Event{Kind: Finished, Facts: Facts{
-			Engine: name, Model: first(nameIn(o.choices, o.current), o.current), Took: time.Since(t.began),
-			In: max(0, reply.Usage.In) + max(0, reply.Usage.Read) + max(0, reply.Usage.Write), Out: max(0, reply.Usage.Out),
-		}})
+		s.end(t, Event{Kind: Finished})
 	case reply.Reason == "max_tokens":
 		fail("The answer reached the longest length that the model can write.")
 	case reply.Reason == "max_turn_requests":
@@ -221,24 +255,50 @@ func (s *Session) end(t *turn, last Event) {
 	if t.over {
 		return
 	}
+	state := Done
+	if last.Kind == Failed {
+		state = Broken
+	}
+	s.settle(t, state)
+	t.over = true
+	if s.turn == t {
+		s.turn = nil
+	}
+	last.Facts = s.facts()
+	last.Facts.In, last.Facts.Out, last.Facts.Took = t.in, t.out, time.Since(t.began)
+	t.tell(last)
+}
+
+// facts are those that do not depend on a turn.
+func (s *Session) facts() Facts {
+	o := s.optionLocked(Model)
+	return Facts{Engine: s.kind.title, ModelID: o.current, Model: first(nameIn(o.choices, o.current), o.current), Context: s.context}
+}
+
+// Facts are the engine, the model that is set and the context as they are now.
+func (s *Session) Facts() Facts {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.facts()
+}
+
+// settle ends what is still open in a turn: the calls with state, or as failed
+// where the user said no, and the questions unanswered.
+func (s *Session) settle(t *turn, state string) {
 	s.show(t)
 	s.thought(t, false, "")
 	for _, one := range t.order {
 		if !one.ended {
 			one.ended = true
-			state := Done
-			if last.Kind == Failed {
-				state = Broken
+			as := state
+			if one.refused {
+				as = Broken
 			}
-			t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: state})
+			t.tell(Event{Kind: Activity, ID: one.id, Text: one.label, State: as})
 		}
 	}
-	t.over = true
-	if s.turn == t {
-		s.turn = nil
-	}
+	t.order = nil
 	s.withdraw(func(*ask) bool { return true })
-	t.tell(last)
 }
 
 // thought switches the thinking on or off, or adds to its text.
@@ -293,6 +353,8 @@ func (s *Session) update(raw json.RawMessage) {
 		Message string          `json:"messageId"`
 		Content json.RawMessage `json:"content"`
 		Meta    json.RawMessage `json:"_meta"`
+		Used    *int64          `json:"used"`
+		Size    int64           `json:"size"`
 	}
 	if json.Unmarshal(raw, &in) != nil {
 		return
@@ -305,6 +367,18 @@ func (s *Session) update(raw json.RawMessage) {
 	case "current_mode_update":
 		s.mode = in.Mode
 		s.guard()
+		return
+	case "usage_update": // it can also come between two answers
+		if in.Used == nil || *in.Used < 0 || in.Size <= 0 {
+			return
+		}
+		now := Room{Used: *in.Used, Size: in.Size}
+		if now != s.context {
+			s.context = now
+			if s.turn != nil {
+				s.turn.tell(Event{Kind: Context, Facts: s.facts()})
+			}
+		}
 		return
 	}
 	t := s.turn
@@ -358,7 +432,7 @@ func (s *Session) say(t *turn, message, text string) {
 // guard ends an engine that went over to a mode in which the user does not
 // approve what it does.
 func (s *Session) guard() {
-	if s.kind.userDecides == nil || s.id == "" || s.kind.userDecides(s.mode) || s.closing {
+	if s.kind.userDecides == nil || s.id == "" || s.kind.userDecides(s.mode, s.order.AskFirst) || s.closing {
 		return
 	}
 	if t := s.turn; t != nil {

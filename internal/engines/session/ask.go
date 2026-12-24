@@ -13,6 +13,7 @@ import (
 // has a form. Session.mu guards it.
 type ask struct {
 	id      json.RawMessage
+	about   *tool // what a permission is for
 	choices []Choice
 	replies []any // what goes back for each choice; nil goes on to the next question
 	no      []bool
@@ -31,6 +32,33 @@ type outcome struct {
 func selected(option string) (o outcome) {
 	o.Outcome.Kind, o.Outcome.Option = "selected", option
 	return o
+}
+
+// option is an answer that the engine offers for a permission.
+type option struct {
+	ID   string `json:"optionId"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+}
+
+func (o option) no() bool { return o.Kind == "reject_once" || o.Kind == "reject_always" }
+
+// useful leaves out an answer that the engine would remember where there is one
+// for this time only, and a no that ends the engine's turn where there is one
+// after which it goes on.
+func (k kind) useful(all []option) (left []option) {
+	offers := func(match func(option) bool) bool { return slices.ContainsFunc(all, match) }
+	goesOn := offers(func(o option) bool { return o.Kind == "reject_once" && o.ID != k.abort })
+	for _, o := range all {
+		switch {
+		case o.Kind == "allow_always" && offers(func(other option) bool { return other.Kind == "allow_once" }):
+		case o.Kind == "reject_always" && offers(func(other option) bool { return other.Kind == "reject_once" }):
+		case k.abort != "" && o.ID == k.abort && goesOn:
+		default:
+			left = append(left, o)
+		}
+	}
+	return left
 }
 
 func cancelled() (o outcome) { o.Outcome.Kind = "cancelled"; return o }
@@ -57,11 +85,7 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	var about struct {
 		Session string     `json:"sessionId"`
 		Call    toolUpdate `json:"toolCall"`
-		Options []struct {
-			ID   string `json:"optionId"`
-			Name string `json:"name"`
-			Kind string `json:"kind"`
-		} `json:"options"`
+		Options []option   `json:"options"`
 	}
 	unreadable := &wire.Error{Code: wire.InvalidParams, Message: "unreadable request"}
 	if json.Unmarshal(params, &about) != nil {
@@ -92,37 +116,24 @@ func (s *Session) Request(id json.RawMessage, method string, params json.RawMess
 	}
 	one := s.used(t, about.Call, true)
 	s.show(t)
-	// An answer that the engine would remember is left out where there is one for
-	// this time only.
-	offers := func(kind string) bool {
-		for _, o := range about.Options {
-			if o.Kind == kind {
-				return true
-			}
-		}
-		return false
-	}
+	a.about = one
+	options := s.kind.useful(about.Options)
 	if one.asRoot() {
 		no := any(cancelled())
-		for _, o := range about.Options {
-			if o.Kind == "reject_once" || o.Kind == "reject_always" && !offers("reject_once") {
-				no = selected(o.ID)
-				break
-			}
+		if i := slices.IndexFunc(options, option.no); i >= 0 {
+			no = selected(options[i].ID)
 		}
 		s.refuse(t, a, one, no)
 		return nil
 	}
-	refusable := false
-	for _, o := range about.Options {
-		if o.Kind == "allow_always" && offers("allow_once") || o.Kind == "reject_always" && offers("reject_once") {
-			continue
+	for _, o := range options {
+		name := first(plain(o.Name, 120), map[bool]string{true: "No", false: "Yes"}[o.no()])
+		if s.kind.abort != "" && o.ID == s.kind.abort {
+			name = "No" // Marshal lets the engine go on, whatever its own words promise
 		}
-		no := o.Kind == "reject_once" || o.Kind == "reject_always"
-		refusable = refusable || no
-		a.add(first(plain(o.Name, 120), map[bool]string{true: "No", false: "Yes"}[no]), selected(o.ID), no)
+		a.add(name, selected(o.ID), o.no())
 	}
-	if !refusable {
+	if !slices.ContainsFunc(options, option.no) {
 		a.add("No", cancelled(), true)
 	}
 	s.put(t, a, one.request(s.kind.title, s.order.Folder))
@@ -189,7 +200,18 @@ func (s *Session) Answer(question, choice string) error {
 		}
 		reply = formReply{Action: "accept", Content: a.form.Answer(a.chosen)}
 	}
-	t.refused, t.byMarshal = a.no[i], false
+	t.alone, t.waits = 0, false
+	if t.refused = a.no[i]; t.refused {
+		switch {
+		case a.about != nil:
+			a.about.refused = true
+			t.noes = append(t.noes, "The user said no to this: "+a.about.words(s.order.Folder)+". It was not done.")
+		case len(a.form.Questions[len(a.chosen)].Choices) == 0:
+			t.waits = true
+		default:
+			t.noes = append(t.noes, "The user skipped your question.")
+		}
+	}
 	if !s.client.Answer(a.id, reply, nil) {
 		return &Problem{Text: s.kind.title + " does not take the answer any more."}
 	}

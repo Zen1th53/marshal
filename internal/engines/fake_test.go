@@ -29,6 +29,8 @@ type fake struct {
 	out    *io.PipeReader // what Marshal reads
 	say    *io.PipeWriter
 	env    []string
+	told   []string // the text of every message, in order
+	chosen []string // every option that Marshal set, as id=value
 
 	silent  string            // a method that gets no reply
 	reached chan struct{}     // closed when silent was called
@@ -84,7 +86,7 @@ func (f *fake) ask(method string, params object) object {
 
 func (f *fake) options() []object {
 	models := []object{{"value": "opus", "name": "Opus"}, {"value": "haiku", "name": "Haiku"}, {"value": "fable", "name": "Fable"}}
-	modes := []object{{"value": "default", "name": "Manual"}, {"value": "auto", "name": "Auto"}, {"value": "workspace-write", "name": "Workspace"}, {"value": "agent", "name": "Agent"}, {"value": "read-only", "name": "Read only"}}
+	modes := []object{{"value": "default", "name": "Manual"}, {"value": "acceptEdits", "name": "Accept edits"}, {"value": "auto", "name": "Auto"}, {"value": "workspace-write", "name": "Workspace"}, {"value": "agent", "name": "Agent"}, {"value": "read-only", "name": "Read only"}}
 	list := []object{{"id": "model", "category": "model", "type": "select", "currentValue": f.model, "options": models}}
 	if f.model != "haiku" {
 		list = append(list, object{"id": "effort", "category": "thought_level", "type": "select", "currentValue": "medium",
@@ -130,6 +132,7 @@ func (f *fake) serve() {
 			reply(object{"sessionId": "s1", "modes": object{"currentModeId": f.mode}, "configOptions": f.options()})
 		case "session/set_config_option":
 			value := m.Params["value"].(string)
+			f.chosen = append(f.chosen, m.Params["configId"].(string)+"="+value)
 			if m.Params["configId"] == "model" {
 				f.model = value
 			} else if m.Params["configId"] == "mode" {
@@ -137,6 +140,8 @@ func (f *fake) serve() {
 			}
 			reply(object{"configOptions": f.options()})
 		case "session/prompt":
+			text, _ := m.Params["prompt"].([]any)[0].(object)["text"].(string)
+			f.told = append(f.told, text)
 			f.cancel = make(chan struct{})
 			go func(stop chan struct{}) { reply(f.play(f, stop)) }(f.cancel)
 		case "session/cancel":
@@ -170,6 +175,13 @@ func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) obj
 		worked: func(string, string) {},
 		start: func(_ string, _ []string, _ string, env []string) (session.Process, error) {
 			f.env = env
+			for _, entry := range env { // as Codex takes its own mode from there
+				if text, ok := strings.CutPrefix(entry, "CODEX_CONFIG="); ok {
+					var config object
+					_ = json.Unmarshal([]byte(text), &config)
+					f.mode = config["sandbox_mode"].(string)
+				}
+			}
 			go f.serve()
 			return f, nil
 		},
@@ -208,6 +220,8 @@ func seen(t *testing.T, h *Head, s Session, reply <-chan Event, answer func(Ques
 			if h.Answer(s, e.Question.ID, e.Question.Choices[i].ID) == nil {
 				t.Error("a question took two answers")
 			}
+		case KindContext:
+			lines = append(lines, fmt.Sprintf("context %d of %d", e.Context.Used, e.Context.Size))
 		case KindFinished:
 			ends++
 			lines = append(lines, fmt.Sprintf("finished %s %s %d %d", e.Finished.Engine, e.Finished.Model, e.Finished.TokensIn, e.Finished.TokensOut))

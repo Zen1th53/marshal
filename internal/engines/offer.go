@@ -8,8 +8,9 @@ type Needs struct {
 	// adapters that it installs. It belongs to the user, not to a project.
 	AdapterFolder string
 	// Progress gets one line at a time while an adapter is being installed. It
-	// can be nil, and it can be called from any goroutine. For the lines of one
-	// opening see Head.OpenTelling.
+	// can be nil, and it can be called from any goroutine. An empty line is the
+	// last one of an opening: nothing is being installed for it any more. For the
+	// lines of one opening see Head.OpenTelling.
 	Progress func(engine, line string)
 }
 
@@ -47,6 +48,11 @@ type Order struct {
 	// Tools are the tool servers that the engine may use. One that is not there
 	// does not keep the session from opening; see Head.Notes.
 	Tools []ToolServer
+	// AskFirst makes the engine ask the user before every change of a file and
+	// before every command that can change something. Without it the engine writes
+	// freely inside Folder and asks only for what goes further. It holds for the
+	// whole session.
+	AskFirst bool
 }
 
 // ToolServer is an MCP server over stdio, which the engine starts.
@@ -74,6 +80,9 @@ type Button struct{ Label, Page string }
 type Message struct {
 	Text  string
 	Files []File
+	// Context asks for KindContext events in the reply. Who does not know that
+	// kind leaves it false.
+	Context bool
 }
 
 // File is an attached file.
@@ -89,6 +98,7 @@ const (
 	KindQuestion Kind = "question"
 	KindFinished Kind = "finished"
 	KindFailed   Kind = "failed"
+	KindContext  Kind = "context" // only when Message.Context asks for it
 )
 
 // Event is one step of a reply. The field for its Kind is set; the others are
@@ -101,7 +111,12 @@ type Event struct {
 	Question Question
 	Finished Finished
 	Failed   Failed
+	Context  Context
 }
+
+// Context is how much of what the engine can keep in mind is used, in tokens. A
+// Size of 0 means that it is not known.
+type Context struct{ Used, Size int64 }
 
 // Thinking says whether the engine thinks. Text is a piece to append, or empty.
 type Thinking struct {
@@ -139,10 +154,12 @@ type Choice struct{ ID, Label string }
 
 // Finished are the facts of a reply. A count of 0 is not known.
 type Finished struct {
-	Engine, Model string // for the screen
-	TokensIn      int64  // with what came from the engine's cache
+	Engine, Model string // for the screen; Model is the Name of the Model with ModelID
+	ModelID       string
+	TokensIn      int64 // with what came from the engine's cache
 	TokensOut     int64
 	Duration      time.Duration
+	Context       Context
 }
 
 // Failed is one sentence for the user.
@@ -150,6 +167,9 @@ type Failed struct {
 	Text    string
 	Stopped bool    // the user ended the reply; nothing went wrong
 	Button  *Button // nil when no click helps
+
+	Engine, Model string // as in Finished; empty when no session was there
+	ModelID       string
 }
 
 // Models is what an engine lets the user choose.
@@ -158,7 +178,8 @@ type Models struct {
 	Usual string // ID of the one that is used when the user chooses none
 }
 
-// Model is one model.
+// Model is one model. Name is what its adapter calls it, and the only name that
+// this branch gives it anywhere.
 type Model struct {
 	ID, Name, About string
 	Efforts         []Effort // empty when it has no levels

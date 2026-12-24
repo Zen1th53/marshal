@@ -17,23 +17,40 @@ const (
 	OwnWords = "_note"
 	// Asks stands over every form with questions of Codex itself.
 	Asks = "Codex needs your input to continue."
+	// Abort is the ID of the no that ends Codex's turn. For the change of a file its
+	// adapter offers no other one.
+	Abort = "cancel"
 )
 
 // The modes in which the user approves what goes further. In the first mode of
 // the adapter a model answers.
 const (
 	writes = "workspace-write" // Codex works in the folder
-	reads  = "read-only"       // and here it asks before every change
+	reads  = "read-only"       // and here it can change nothing without a yes
 )
 
-// UserDecides reports a mode in which the user approves what Codex does.
-func UserDecides(mode string) bool { return mode == writes || mode == reads }
+// When Codex asks. The adapter sends the first with each of the modes above, once
+// one is chosen; the model then decides whether it asks or gives up. With the
+// second Codex itself asks before every change of a file and every command that
+// it does not know to be only reading. That one lasts only while no mode is
+// chosen: the adapter then leaves Codex at the settings it was started with.
+const (
+	onRequest = "on-request"
+	always    = "untrusted"
+)
+
+// UserDecides reports a mode in which the user approves what Codex does. With
+// askFirst only the one that can change nothing is good enough.
+func UserDecides(mode string, askFirst bool) bool {
+	return mode == reads || mode == writes && !askFirst
+}
 
 // Env is the environment of the adapter, which takes Codex's settings from it,
 // and the mode of the session. A variable of the user's own could choose another
-// mode or program. problem is a sentence when the user's settings are stricter
+// mode or program. With askFirst the mode is there from the start and must not be
+// chosen, see always. problem is a sentence when the user's settings are stricter
 // than the adapter can be.
-func Env(env []string, folder string) (out []string, mode, problem string) {
+func Env(env []string, folder string, askFirst bool) (out []string, mode, problem string) {
 	home, user := "", ""
 	env = slices.DeleteFunc(slices.Clone(env), func(entry string) bool {
 		name, value, _ := strings.Cut(entry, "=")
@@ -49,14 +66,17 @@ func Env(env []string, folder string) (out []string, mode, problem string) {
 		home = filepath.Join(user, ".codex")
 	}
 	text, _ := os.ReadFile(filepath.Join(home, "config.toml"))
-	mode = writes
-	if setting(string(text), "sandbox_mode") == reads {
+	mode, policy := writes, onRequest
+	if askFirst {
+		policy = always
+	}
+	if askFirst || setting(string(text), "sandbox_mode") == reads {
 		mode = reads
 	}
-	if setting(string(text), "approval_policy") == "untrusted" || setting(string(text), "default_permissions") != "" {
+	if !askFirst && setting(string(text), "approval_policy") == always || setting(string(text), "default_permissions") != "" {
 		return nil, "", "Your own Codex settings are stricter than its adapter can keep to, so Marshal did not start Codex."
 	}
-	config := map[string]any{"approval_policy": "on-request", "approvals_reviewer": "user", "sandbox_mode": mode}
+	config := map[string]any{"approval_policy": policy, "approvals_reviewer": "user", "sandbox_mode": mode}
 	// The adapter trusts by itself a folder about which nothing is recorded, and
 	// the folder's own settings for Codex would then be read unasked.
 	if !decided(string(text), folder) {
@@ -70,7 +90,11 @@ func Env(env []string, folder string) (out []string, mode, problem string) {
 	if err != nil {
 		return nil, "", "Marshal could not prepare the settings for Codex." // only text is in it
 	}
-	return append(env, "CODEX_CONFIG="+string(settings), "INITIAL_AGENT_MODE="+mode), mode, ""
+	env = append(env, "CODEX_CONFIG="+string(settings))
+	if !askFirst {
+		env = append(env, "INITIAL_AGENT_MODE="+mode)
+	}
+	return env, mode, ""
 }
 
 // setting is a text in Codex's settings that belongs to no table, or "".
