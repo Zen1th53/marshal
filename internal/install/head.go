@@ -5,6 +5,7 @@ import (
 	"embed"
 	"io/fs"
 
+	"github.com/Zen1th53/marshal/internal/install/changed"
 	"github.com/Zen1th53/marshal/internal/install/report"
 	"github.com/Zen1th53/marshal/internal/install/update"
 )
@@ -21,6 +22,7 @@ type Head struct {
 	identity func(context.Context) (name, email string)
 	updater  *update.Updater
 	reporter *report.Reporter
+	bell     changed.Bell
 }
 
 // Info is what this branch tells its father about itself.

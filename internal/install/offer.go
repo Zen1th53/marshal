@@ -184,6 +184,9 @@ func (h *Head) InstallUpdate(ctx context.Context, version string) <-chan Progres
 	go func() {
 		defer close(out)
 		for e := range events {
+			if e.Done {
+				h.bell.Ring()
+			}
 			out <- Progress(e)
 		}
 	}()
@@ -205,7 +208,10 @@ func (h *Head) PrepareReportWithContact(words, contact string) (BugReport, error
 
 // KeepBugReport writes a prepared report to a file and sends nothing. The report
 // can still be sent afterwards.
-func (h *Head) KeepBugReport(id string) Outcome { return Outcome(h.reporter.Keep(id)) }
+func (h *Head) KeepBugReport(id string) Outcome {
+	defer h.bell.Ring()
+	return Outcome(h.reporter.Keep(id))
+}
 
 // BugReportFile returns a prepared report as a file for a download. The report
 // can still be sent afterwards. The error is one sentence for the user.
@@ -226,6 +232,7 @@ func (h *Head) EarlierReports() []EarlierReport {
 
 // SendBugReport sends a prepared report. Call it only for the user's click.
 func (h *Head) SendBugReport(ctx context.Context, id string) Outcome {
+	defer h.bell.Ring()
 	return Outcome(h.reporter.SendDraft(ctx, id))
 }
 
@@ -259,6 +266,7 @@ func (h *Head) Crashed(ctx context.Context) (*CrashQuestion, *Outcome) {
 
 // AnswerCrash carries out the choice of the user, given by its ID.
 func (h *Head) AnswerCrash(ctx context.Context, question, choice string) Outcome {
+	defer h.bell.Ring()
 	return Outcome(h.reporter.Answer(ctx, question, choice))
 }
 

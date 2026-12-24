@@ -50,16 +50,7 @@ func (r *Reporter) Crashed(ctx context.Context) (*Question, *Outcome) {
 	if !filepath.IsAbs(r.Folder) {
 		return nil, nil
 	}
-	var traces []crash.Trace
-	seen := map[string]bool{}
-	for _, t := range crash.Left(r.Folder) {
-		if seen[t.Signature()] {
-			os.Remove(t.File) // the same crash again; the newest one is enough
-			continue
-		}
-		seen[t.Signature()] = true
-		traces = append(traces, t)
-	}
+	traces := r.left()
 	if len(traces) == 0 {
 		return nil, nil
 	}
@@ -89,6 +80,24 @@ func (r *Reporter) Crashed(ctx context.Context) (*Question, *Outcome) {
 		last = &o
 	}
 	return nil, last
+}
+
+// left returns the crashes of earlier runs, each kind once. A trace that is being
+// read counts as one in use, so two windows look one after the other.
+func (r *Reporter) left() []crash.Trace {
+	r.looking.Lock()
+	defer r.looking.Unlock()
+	var traces []crash.Trace
+	seen := map[string]bool{}
+	for _, t := range crash.Left(r.Folder) {
+		if seen[t.Signature()] {
+			os.Remove(t.File) // the same crash again; the newest one is enough
+			continue
+		}
+		seen[t.Signature()] = true
+		traces = append(traces, t)
+	}
+	return traces
 }
 
 func (r *Reporter) body(t crash.Trace) (id string, body []byte, err error) {

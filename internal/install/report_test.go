@@ -42,7 +42,7 @@ func TestReportIsKeptAndDownloadedWithoutSending(t *testing.T) {
 		t.Errorf("earlier reports: %+v", all)
 	}
 	os.Remove(first.File)
-	if all := h.EarlierReports(); all[1].File != "" {
+	if all := h.EarlierReports(); all[1].File != "" || strings.Contains(all[1].Sentence, first.File) {
 		t.Error("a file that is gone is still offered")
 	}
 
