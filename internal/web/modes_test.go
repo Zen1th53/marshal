@@ -139,6 +139,25 @@ func TestPermissionModes(t *testing.T) {
 	chat = f.Conversation.ID
 	say("six", "auto")
 	report <- web.Event{Kind: web.Finished}
+
+	// A changed setting leaves a conversation as it is, until its engine changes.
+	to := func(engine, model string) {
+		p.talk("/api/conversation/provider", map[string]any{"conversation": chat, "action": "model", "provider": engine, "value": model})
+	}
+	p.until("its end", modeIs("auto"))
+	to("codex", "gpt")
+	f = p.until("the other engine", modeIs("read-only"))
+	say("seven", "")
+	report <- web.Event{Kind: web.Finished}
+	p.until("its end", modeIs("read-only"))
+	p.says(p.do("settings", "set", fields{"id": "codex", "option": "auto"}), "done")
+	if got := at(p.json("GET", "/api/board", nil), "conversation.facts.mode.current"); got != "read-only" {
+		t.Errorf("the setting changed the conversation to %v", got)
+	}
+	to("claude", "opus")
+	to("codex", "gpt")
+	p.shows("conversation.facts.provider", "codex")
+	p.shows("conversation.facts.mode.current", "auto")
 }
 
 // The menu shows the engine's words and nothing else; Marshal's own Auto stands

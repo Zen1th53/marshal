@@ -273,6 +273,11 @@ func (c *Chat) pickModel(t *talk, engine, id string) reply {
 		c.mu.Unlock()
 		return refused("This model is not offered now.")
 	}
+	// An engine that comes back starts as in a new conversation, unless it is known
+	// by name which mode it had here.
+	if engine != c.engineOf(t).ID && t.modes[engine].id == "" {
+		delete(t.modes, engine)
+	}
 	t.engine, t.model, t.chosen, t.picked = engine, id, true, true
 	if t.leveled && effortOf(m, t.effort) != t.effort {
 		t.effort, t.leveled = "", false
