@@ -332,3 +332,24 @@ func TestStepsGoByTheirID(t *testing.T) {
 	w.stream <- Event{Kind: Finished}
 	close(w.stream)
 }
+
+// The end of a worker that is not on the screen does not take away a click on an open page.
+func TestEndOfOtherWorkTakesNoClick(t *testing.T) {
+	_, needs := permitted()
+	stream := make(chan Event)
+	needs.Work.Functions = func(context.Context) []Function { return []Function{{ID: "build", Name: "Build", Ready: true}} }
+	needs.Work.Usual = func(string) Choice { return Choice{EngineID: "two", ModelID: "swift"} }
+	needs.Work.Build = func(context.Context, Task, Choice) <-chan Event { return stream }
+	needs.Work.Runs = func() ([]Run, error) { return nil, nil }
+	s := sit(t, needs)
+	s.menu("Functions")
+	s.tap("  Build")
+	s.press("a pond")
+	s.tap("[ Give it to a worker ]", "[ Back to the conversation ]", "[ Actions ]")
+	s.sees("  Help and updates")
+	s.pass(time.Second)
+	close(stream)
+	s.sees("has failed")
+	s.click("  Functions")
+	s.sees("  All workers")
+}

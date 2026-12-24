@@ -596,9 +596,12 @@ func (w *window) end(k *talk, t *turn) {
 			e.Rev++
 		}
 	}
-	k.turn, w.moved = nil, w.now()
+	k.turn = nil
+	if w.at == k || w.page == nil { // the end of other work moves nothing on an open page
+		w.moved = w.now()
+	}
 	if k == w.main {
-		w.freed = w.moved // Send is back in the place of Stop
+		w.freed = w.now() // Send is back in the place of Stop
 	}
 	if !t.stopped {
 		w.count(k.trouble)
