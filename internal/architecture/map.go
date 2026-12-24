@@ -225,20 +225,22 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 
 // Create drafts the map with an engine's help, or revises the newest one when
 // there is one. wish is the user's sentence and may be empty. The new revision is
-// kept but not accepted. A question in the stream waits for Answer. Only one map is
-// drawn at a time. The engine and the model are those of Who.
+// kept but not accepted. When the engine draws the same map again there is no new one,
+// and the Text of the last event says so. A question in the stream waits for Answer.
+// Only one map is drawn at a time. The engine and the model are those of Who.
 func (p *Project) Create(ctx context.Context, wish string) <-chan Event {
 	return p.CreateWith(ctx, wish, Worker{})
 }
 
 // CreateWith is Create with the engine and the model that the user chose for it.
 func (p *Project) CreateWith(ctx context.Context, wish string, who Worker) <-chan Event {
-	return p.stream(ctx, func(tell func(Event)) (Finished, error) { return p.create(ctx, wish, who, tell) })
+	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) { return p.create(ctx, wish, who, tell) })
 }
 
 // stream runs one piece of work with an engine. It refuses a second one, for example
-// after a second press.
-func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finished, error)) <-chan Event {
+// after a second press. work returns the facts and what the user has to know at the
+// end, mostly "".
+func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finished, string, error)) <-chan Event {
 	out := make(chan Event, 16)
 	go func() {
 		defer close(out)
@@ -250,7 +252,7 @@ func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finis
 		}
 		p.busy = true
 		p.mu.Unlock()
-		done, err := work(func(e Event) { send(ctx, out, e) })
+		done, note, err := work(func(e Event) { send(ctx, out, e) })
 		p.mu.Lock()
 		p.busy = false
 		p.mu.Unlock()
@@ -258,31 +260,31 @@ func (p *Project) stream(ctx context.Context, work func(tell func(Event)) (Finis
 			end(out, Event{Kind: KindFailed, Text: plain(ctx, err)})
 			return
 		}
-		end(out, Event{Kind: KindFinished, Finished: done})
+		end(out, Event{Kind: KindFinished, Text: note, Finished: done})
 	}()
 	return out
 }
 
-func (p *Project) create(ctx context.Context, wish string, who Worker, tell func(Event)) (Finished, error) {
+func (p *Project) create(ctx context.Context, wish string, who Worker, tell func(Event)) (Finished, string, error) {
 	who, ask, err := p.worker(who)
 	if err != nil {
-		return Finished{}, err
+		return Finished{}, "", err
 	}
 	if ask == nil {
-		return Finished{}, errors.New("no engine is connected, so the map cannot be drawn")
+		return Finished{}, "", errors.New("no engine is connected, so the map cannot be drawn")
 	}
 	before, err := p.Map()
 	if err != nil && !errors.Is(err, ErrNoMap) {
-		return Finished{}, err
+		return Finished{}, "", err
 	}
 	say, pass := lines(tell)
 	say("Reading the project's files.")
 	list, uses, _, err := p.code(ctx, "")
 	if err != nil {
-		return Finished{}, err
+		return Finished{}, "", err
 	}
 	if len(list) == 0 {
-		return Finished{}, errors.New("the project has no files yet")
+		return Finished{}, "", errors.New("the project has no files yet")
 	}
 	o := create.Order{Wish: strings.TrimSpace(wish)}
 	for _, f := range list {
@@ -310,15 +312,15 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 		Pass:  func(e any) { pass(e.(Event)) },
 	})
 	if err != nil {
-		return Finished{}, err
+		return Finished{}, "", err
 	}
 	// The engine took its time; files may have come or gone meanwhile.
 	tree, err := files.Folder(ctx, p.folder)
 	if err != nil {
-		return Finished{}, err
+		return Finished{}, "", err
 	}
 	if len(revisions.Check(inward(drawn), sources(tree.Files))) > 0 {
-		return Finished{}, errors.New("the project's files changed while the map was drawn; draw it again")
+		return Finished{}, "", errors.New("the project's files changed while the map was drawn; draw it again")
 	}
 	why := o.Wish
 	if why == "" {
@@ -326,10 +328,25 @@ func (p *Project) create(ctx context.Context, wish string, who Worker, tell func
 	}
 	r, err := p.book.Save(inward(drawn), before.Revision, why, revisions.By{Engine: facts.Engine, Model: facts.Model})
 	if err != nil {
-		return Finished{}, err
+		return Finished{}, "", err
 	}
-	say(fmt.Sprintf("The map has %d parts and %d lines.", len(r.Map.Parts), len(r.Map.Lines)))
-	return Finished{Engine: facts.Engine, Model: facts.Model, TokensIn: facts.In, TokensOut: facts.Out, Took: facts.Took, Revision: r.Number, Digest: r.Digest}, nil
+	note := ""
+	if r.Number == before.Revision {
+		note = same(r, Worker{EngineName: facts.Engine, ModelName: facts.Model})
+	} else {
+		say(fmt.Sprintf("The map has %d parts and %d lines.", len(r.Map.Parts), len(r.Map.Lines)))
+	}
+	return Finished{Engine: facts.Engine, Model: facts.Model, TokensIn: facts.In, TokensOut: facts.Out, Took: facts.Took, Revision: r.Number, Digest: r.Digest}, note, nil
+}
+
+// same says that an engine drew the newest map once more, so that nothing new came.
+// by is who really drew it, which need not be the one that was asked for.
+func same(r revisions.Revision, by Worker) string {
+	stays := "still waits for you to accept it"
+	if r.Accepted {
+		stays = "stays accepted"
+	}
+	return fmt.Sprintf("%s drew the same map again, so there is no new revision. Revision %d %s.", named(by), r.Number, stays)
 }
 
 func inward(m create.Map) revisions.Map {

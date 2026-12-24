@@ -206,7 +206,10 @@ func (p *Project) ReadPart(ctx context.Context, part string) <-chan Event {
 
 // ReadPartWith is ReadPart with the engine and the model that the user chose for it.
 func (p *Project) ReadPartWith(ctx context.Context, part string, who Worker) <-chan Event {
-	return p.stream(ctx, func(tell func(Event)) (Finished, error) { return p.readPart(ctx, part, who, tell) })
+	return p.stream(ctx, func(tell func(Event)) (Finished, string, error) {
+		done, err := p.readPart(ctx, part, who, tell)
+		return done, "", err
+	})
 }
 
 func (p *Project) readPart(ctx context.Context, part string, who Worker, tell func(Event)) (Finished, error) {
