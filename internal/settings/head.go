@@ -244,5 +244,6 @@ func (s state) values() Values {
 		StatusLine:   statusline.Shown(s[choices.StatusLine].data),
 		OpenWeb:      word(choices.OpenWeb) == "on",
 		CrashReports: word(choices.CrashReports),
+		FileChanges:  word(choices.FileChanges),
 	}
 }
