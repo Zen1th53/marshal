@@ -108,7 +108,7 @@ func (h *Head) Version() Version {
 }
 
 // FirstUse looks at what Marshal needs on this computer and in this folder. It
-// changes nothing and can be called again after a click.
+// leaves nothing behind and can be called again after a click.
 func (h *Head) FirstUse(ctx context.Context, folder string) []Check {
 	checks := []setup.Check{setup.Git(), setup.Folder(folder)}
 	if h.engines != nil {

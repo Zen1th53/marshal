@@ -55,15 +55,22 @@ func classOf(message string, classes []class) string {
 func parse(trace string) (className string, stack []string, ok bool) {
 	lines := strings.Split(strings.ReplaceAll(trace, "\r\n", "\n"), "\n")
 	stack = []string{}
+	begun := false
 	for i, line := range lines {
+		first := !begun && line != ""
+		begun = begun || first
 		if message, is := strings.CutPrefix(line, "panic: "); is {
 			className = classOf(message, panicClasses)
 		} else if message, is := strings.CutPrefix(line, "fatal error: "); is {
 			className = classOf(message, fatalClasses)
-		} else if strings.HasPrefix(line, "goroutine ") || line == "runtime stack:" {
+		} else if first && (strings.HasPrefix(line, "goroutine ") || line == "runtime stack:") {
 			// Go can write the reason of a fatal error only to the screen. Then
-			// the kept trace begins with the stacks.
+			// the kept trace begins with the stacks. Stacks that somebody asked
+			// for begin with the name of a signal and are no crash.
 			className = "fatal.other"
+			if strings.Contains(trace, "\ninternal/runtime/maps.fatal(") {
+				className = "fatal.concurrent_map"
+			}
 		} else {
 			continue
 		}
