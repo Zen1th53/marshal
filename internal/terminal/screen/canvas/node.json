@@ -1,0 +1,5 @@
+{
+  "address": "terminal/screen/canvas",
+  "does": "A grid of cells that knows which painted thing lies under a click.",
+  "children": []
+}

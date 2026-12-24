@@ -1,0 +1,5 @@
+{
+  "address": "terminal/device",
+  "does": "The real terminal: keys and clicks in, painted rows out, given back as it was.",
+  "children": []
+}

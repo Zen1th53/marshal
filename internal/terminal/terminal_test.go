@@ -1,0 +1,423 @@
+package terminal
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/rivo/uniseg"
+
+	"github.com/Zen1th53/marshal/internal/terminal/device"
+	"github.com/Zen1th53/marshal/internal/terminal/screen"
+)
+
+// glass is a small terminal: it keeps what the written bytes would show.
+type glass struct {
+	mu    sync.Mutex
+	cells [][]string
+	x, y  int
+	all   strings.Builder
+}
+
+func newGlass(cols, rows int) *glass {
+	g := &glass{cells: make([][]string, rows)}
+	for y := range g.cells {
+		g.cells[y] = make([]string, cols)
+		g.erase(y)
+	}
+	return g
+}
+
+func (g *glass) erase(y int) {
+	for x := range g.cells[y] {
+		g.cells[y][x] = " "
+	}
+}
+
+func (g *glass) Write(b []byte) (int, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.all.Write(b)
+	for s := string(b); s != ""; {
+		if !strings.HasPrefix(s, "\x1b[") {
+			char, rest, cells, _ := uniseg.FirstGraphemeClusterInString(s, -1)
+			for i := range cells {
+				g.cells[g.y][g.x+i] = "" // panics when a row is too long
+			}
+			g.cells[g.y][g.x] = char
+			g.x += cells
+			s = rest
+			continue
+		}
+		end := 2 + strings.IndexFunc(s[2:], func(r rune) bool { return r >= '@' && r <= '~' })
+		switch args := s[2:end]; s[end] {
+		case 'H':
+			_, _ = fmt.Sscanf(args, "%d;%d", &g.y, &g.x)
+			g.x, g.y = g.x-1, g.y-1
+		case 'J':
+			for y := range g.cells {
+				g.erase(y)
+			}
+		case 'K':
+			g.erase(g.y)
+		}
+		s = s[end+1:]
+	}
+	return len(b), nil
+}
+
+func (g *glass) text() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	var rows []string
+	for _, row := range g.cells {
+		rows = append(rows, strings.TrimRight(strings.Join(row, ""), " "))
+	}
+	return strings.Join(rows, "\n")
+}
+
+// find returns the cell label begins on, counted from 1 as a mouse report does.
+func (g *glass) find(label string) (column, row int, ok bool) {
+	for y, line := range strings.Split(g.text(), "\n") {
+		if i := strings.Index(line, label); i >= 0 {
+			return uniseg.StringWidth(line[:i]) + 1, y + 1, true
+		}
+	}
+	return 0, 0, false
+}
+
+// seat is a user in front of a window whose other side is made up.
+type seat struct {
+	t      *testing.T
+	glass  *glass
+	keys   *io.PipeWriter
+	device *device.Device
+	left   chan struct{}
+	late   sync.Mutex // guards the clock
+	clock  time.Time
+}
+
+func sit(t *testing.T, needs Needs) *seat {
+	in, keys := io.Pipe()
+	s := &seat{t: t, glass: newGlass(100, 30), keys: keys, left: make(chan struct{}),
+		clock: time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)}
+	if err := needs.check(); err != nil {
+		t.Fatal(err)
+	}
+	s.device = device.Attach(in, s.glass, 100, 30)
+	w := newWindow(needs, s.device, true)
+	w.now = func() time.Time {
+		s.late.Lock()
+		defer s.late.Unlock()
+		return s.clock
+	}
+	go func() {
+		defer close(s.left)
+		w.run(context.Background())
+	}()
+	t.Cleanup(func() { keys.Close(); <-s.left })
+	return s
+}
+
+func (s *seat) pass(d time.Duration) {
+	s.late.Lock()
+	defer s.late.Unlock()
+	s.clock = s.clock.Add(d)
+}
+
+func (s *seat) press(keys string) {
+	s.t.Helper()
+	if _, err := io.WriteString(s.keys, keys); err != nil {
+		s.t.Fatal(err)
+	}
+}
+
+func (s *seat) sees(what string) {
+	s.t.Helper()
+	s.until("see "+strconv.Quote(what), func() bool { return strings.Contains(s.glass.text(), what) })
+}
+
+func (s *seat) until(what string, is func() bool) {
+	s.t.Helper()
+	for end := time.Now().Add(5 * time.Second); !is(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(end) {
+			s.t.Fatalf("did not %s:\n%s", what, s.glass.text())
+		}
+	}
+}
+
+// click sends the bytes a terminal sends for one click on the middle of label.
+func (s *seat) click(label string) {
+	s.t.Helper()
+	s.sees(label)
+	column, row, _ := s.glass.find(label)
+	column += uniseg.StringWidth(label) / 2
+	s.press(fmt.Sprintf("\x1b[<0;%d;%dM\x1b[<0;%d;%dm", column, row, column, row))
+}
+
+func (s *seat) show(title string) { s.t.Logf("%s\n%s\n", title, s.glass.text()) }
+
+// world is the made-up other side.
+type world struct {
+	sent    chan Message
+	stream  chan Event
+	turn    chan context.Context
+	answers chan [2]string
+	chosen  chan Choice
+	opened  chan string
+	browser chan string
+}
+
+func newWorld(folder string) (*world, Needs) {
+	w := &world{make(chan Message, 1), make(chan Event), make(chan context.Context, 1), make(chan [2]string, 4),
+		make(chan Choice, 4), make(chan string, 4), make(chan string, 4)}
+	choice := Choice{"one", "large", "high"}
+	return w, Needs{
+		Send: func(ctx context.Context, m Message) <-chan Event {
+			w.sent <- m
+			w.turn <- ctx
+			return w.stream
+		},
+		Answer: func(_ context.Context, question, choice string) error {
+			w.answers <- [2]string{question, choice}
+			return nil
+		},
+		Conversations: func(_ context.Context, find string) ([]Conversation, error) {
+			var fit []Conversation
+			for _, c := range []Conversation{
+				{"c1", "Name the project's parts", time.Date(2026, 1, 5, 14, 2, 0, 0, time.Local)},
+				{"c2", "Fix the date in the report", time.Date(2025, 12, 30, 9, 41, 0, 0, time.Local)},
+			} {
+				if strings.Contains(strings.ToLower(c.Title), strings.ToLower(find)) {
+					fit = append(fit, c)
+				}
+			}
+			return fit, nil
+		},
+		OpenConversation: func(_ context.Context, id string) ([]Past, error) {
+			w.opened <- id
+			return []Past{
+				{FromUser: true, At: time.Date(2025, 12, 30, 9, 40, 0, 0, time.Local), Text: "Which date is wrong?"},
+				{At: time.Date(2025, 12, 30, 9, 41, 0, 0, time.Local), Text: "The one in the title.",
+					Activities: []PastActivity{{"Read report.md", ActivityDone}}, Facts: Facts{Engine: "Engine One", Model: "Large"}},
+			}, nil
+		},
+		NewConversation: func(context.Context) error { w.opened <- ""; return nil },
+		Engines: func(context.Context) ([]Engine, Choice, error) {
+			return []Engine{
+				{"one", "Engine One", []Model{{"large", "Large", []string{"low", "high"}}, {"small", "Small", nil}}},
+				{"two", "Engine Two", []Model{{"swift", "Swift", []string{"low", "high"}}}},
+			}, choice, nil
+		},
+		Choose:      func(_ context.Context, c Choice) error { choice = c; w.chosen <- c; return nil },
+		Project:     func(context.Context) Project { return Project{"garden", folder} },
+		WebAddress:  func(context.Context) string { return "http://127.0.0.1:4100" },
+		OpenBrowser: func(_ context.Context, address string) error { w.browser <- address; return errors.New("no browser") },
+	}
+}
+
+// The first path, by mouse, at 100x30.
+func TestFirstPath(t *testing.T) {
+	w, needs := newWorld("garden")
+	s := sit(t, needs)
+	s.sees("Engine One Large high")
+	s.sees("Open in browser")
+	s.show("START")
+
+	s.press("What are the parts?")
+	s.sees("What are the parts?")
+	s.press("\x1b\rA short list, please.")
+	s.sees("A short list, please.")
+	s.show("MESSAGE WRITTEN")
+	s.click("[ Send ]")
+	if m := <-w.sent; m.Text != "What are the parts?\nA short list, please." {
+		t.Fatalf("sent %q", m.Text)
+	}
+	w.stream <- Event{Kind: Thinking, On: true, Text: "Looking at the folders"}
+	s.pass(2 * time.Second)
+	s.sees("Thinking  2 s  Looking at the folders")
+	s.show("THINKING")
+
+	w.stream <- Event{Kind: Activity, Title: "Read README.md", State: ActivityStarted}
+	s.sees("• Read README.md")
+	w.stream <- Event{Kind: Activity, Title: "Read README.md", State: ActivityDone}
+	s.sees("✓ Read README.md")
+	w.stream <- Event{Kind: TextPiece, Text: "There are **three** parts: beds, pa"}
+	s.sees("beds, pa")
+	s.show("THE REPLY STREAMS IN")
+	w.stream <- Event{Kind: TextPiece, Text: "ths and a\x1b[2J pond."}
+	s.sees("There are three parts: beds, paths and a pond.")
+
+	w.stream <- Event{Kind: Question, QuestionID: "q7", Text: "Write the list into README.md?",
+		Choices: []QuestionChoice{{"y", "Yes, write it"}, {"n", "No"}}}
+	s.sees("Waiting for your answer")
+	s.show("QUESTION")
+	s.pass(time.Second)
+	s.click("[ Yes, write it ]")
+	if a := <-w.answers; a != [2]string{"q7", "y"} {
+		t.Fatalf("answered %q", a)
+	}
+	s.sees("│ ✓ Yes, write it")
+
+	w.stream <- Event{Kind: Finished, Facts: Facts{"Engine One", "Large", 1240, 86, 3200 * time.Millisecond}}
+	close(w.stream)
+	s.sees("Engine One · Large · 1,240 tokens in, 86 tokens out · 3.2 s")
+	s.sees("Ready")
+	s.show("FINISHED")
+
+	s.pass(time.Second)
+	s.click("[ Actions ]")
+	s.sees("New conversation  ")
+	s.show("ACTIONS")
+	s.pass(time.Second)
+	s.click("  Conversations")
+	s.sees("Name the project's parts")
+	s.show("CONVERSATIONS")
+	s.press("date")
+	s.until("lose the other row", func() bool { return !strings.Contains(s.glass.text(), "Name the project's parts") })
+	s.pass(time.Second)
+	s.click("Fix the date in the report")
+	s.sees("The one in the title.")
+	if id := <-w.opened; id != "c2" {
+		t.Fatalf("opened %q", id)
+	}
+	s.show("AN EARLIER CONVERSATION")
+
+	s.click("[ Model and effort ]")
+	s.sees("Swift")
+	s.pass(time.Second)
+	s.click("Swift")
+	if c := <-w.chosen; c != (Choice{"two", "swift", "high"}) {
+		t.Fatalf("chose %+v", c)
+	}
+	s.sees("Engine Two Swift high")
+	s.show("MODEL AND EFFORT")
+	s.click("[ Close ]")
+
+	s.click("Open in browser")
+	if a := <-w.browser; a != "http://127.0.0.1:4100" {
+		t.Fatalf("browser %q", a)
+	}
+	s.sees("The Web window is at http://127.0.0.1:4100")
+
+	s.click("[ Quit ]")
+	<-s.left
+	if all := s.glass.all.String(); !strings.HasSuffix(all, "\x1b[?1049l") {
+		t.Fatal("the terminal was not given back")
+	}
+}
+
+// Stop cancels the turn and reads the stream to its end; a double click on Send
+// does not stop; a file goes with a message.
+func TestStopAndFile(t *testing.T) {
+	folder := t.TempDir()
+	if err := os.WriteFile(filepath.Join(folder, "notes.txt"), nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	w, needs := newWorld(folder)
+	s := sit(t, needs)
+	s.sees("Engine One")
+	s.click("[ + ]")
+	s.sees("notes.txt")
+	s.pass(time.Second)
+	s.click("notes.txt")
+	s.sees("[ notes.txt × ]")
+	s.press("\x1b[200~Look\tat this\x1b[201~")
+	s.sees("Look    at this")
+	s.pass(time.Second)
+	s.click("[ Send ]")
+	m, ctx := <-w.sent, <-w.turn
+	if m.Text != "Look\tat this" {
+		t.Fatalf("sent %q", m.Text)
+	}
+	if len(m.Files) != 1 || m.Files[0] != (File{filepath.Join(folder, "notes.txt"), "notes.txt"}) {
+		t.Fatalf("files %+v", m.Files)
+	}
+	s.click("[ Stop ]")
+	w.stream <- Event{Kind: TextPiece, Text: "still here"}
+	s.sees("still here")
+	if ctx.Err() != nil {
+		t.Fatal("the second half of a double click stopped the turn")
+	}
+	s.pass(time.Second)
+	s.click("[ Stop ]")
+	<-ctx.Done()
+	w.stream <- Event{Kind: Failed, Text: "context canceled"}
+	close(w.stream)
+	s.sees("Stopped")
+	s.sees("Ready")
+	if strings.Contains(s.glass.text(), "canceled") {
+		t.Fatal("a stop was shown as a failure")
+	}
+}
+
+// What comes under the pointer after a click is not pressed by a second one.
+func TestDoubleClicks(t *testing.T) {
+	w, needs := newWorld("garden")
+	s := sit(t, needs)
+	s.click("[ Actions ]")
+	s.sees("New conversation  ")
+	s.pass(time.Second)
+	column, row, _ := s.glass.find("  Model and effort")
+	twice := strings.Repeat(fmt.Sprintf("\x1b[<0;%d;%dM", column+5, row), 2)
+	s.press(twice)
+	s.sees("Engine Two")
+	s.press("\x1b") // Escape closes the list; the clicks before it are done then
+	s.until("close the list", func() bool { return !strings.Contains(s.glass.text(), "Engine Two") })
+	if len(w.chosen) > 0 {
+		t.Fatal("a double click chose a model")
+	}
+
+	s.press("one")
+	s.sees("one")
+	s.pass(time.Second)
+	s.click("[ Send ]")
+	<-w.sent
+	s.sees("[ Stop ]")
+	s.press("two")
+	s.sees("two")
+	close(w.stream) // the reply ends just as Stop is clicked
+	s.sees("[ Send ]")
+	s.click("[ Send ]")
+	s.press("!")
+	s.sees("two!")
+	if len(w.sent) > 0 {
+		t.Fatal("a click on Stop sent the next message")
+	}
+}
+
+// No size and no strange text breaks the window; nothing is wider than the
+// screen (glass panics on that).
+func TestSizes(t *testing.T) {
+	_, needs := newWorld("garden")
+	for cols := 1; cols <= 100; cols += 3 {
+		for rows := 1; rows <= 30; rows += 4 {
+			w := newWindow(needs, device.Attach(strings.NewReader(""), newGlass(cols, rows), cols, rows), true)
+			w.cols, w.rows, w.web = cols, rows, "x"
+			w.ctx = context.Background()
+			w.draft.Insert("宽字 👩‍👩‍👧 e\u0301 " + strings.Repeat("long ", 80))
+			w.files = []File{{"a", strings.Repeat("name", 30)}, {"b", "宽"}}
+			w.turn = &turn{}
+			w.add(screen.Entry{Kind: screen.You, Text: "宽 question", Files: []string{"a"}})
+			w.take(w.turn, Event{Kind: TextPiece, Text: "# 标题\n```\ncode\there\n```\n" + strings.Repeat("宽字", 90)})
+			w.take(w.turn, Event{Kind: Question, Text: "Which?", Choices: []QuestionChoice{
+				{"1", strings.Repeat("a long choice ", 20)}, {"2", "b"}, {"3", "c"}}})
+			w.paint()
+			w.screen.Scroll(5)
+			for _, kind := range []pageKind{menuPage, conversationsPage, enginesPage, filesPage} {
+				w.page = &page{kind: kind, conversations: make([]Conversation, 60)}
+				w.page.find.Insert(strings.Repeat("宽find", 20))
+				w.paint()
+			}
+			w.device.Close()
+		}
+	}
+}
