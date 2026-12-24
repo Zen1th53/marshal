@@ -385,3 +385,16 @@ func TestClickTheFullScreenDiff(t *testing.T) {
 		t.Fatal("a click did not close the diff")
 	}
 }
+
+// A page that would cover a waiting card is not opened, and the row says why.
+func TestClickAPageWhileACardWaits(t *testing.T) {
+	useDesk(t, needNode)
+	w := consoleStatusWorkspace(t)
+	c := mountPanelConsole(t, w, "owner")
+	chatWaitFor(t, "the card", func() bool { return w.boardV2().Decision != nil })
+	statusPress(t, w, "\x0b")
+	clickLowest(t, w, "Limits and host", time.Second)
+	if frame := waitingFrame(w, 120, 40); c.panels.Open() || !strings.Contains(frame, "Answer what waits on you first.") {
+		t.Fatalf("no reason:\n%s", frame)
+	}
+}

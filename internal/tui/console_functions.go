@@ -94,6 +94,11 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 				return
 			}
 			w.consoleTakeKeys(ctx, c)
+			if b := w.boardV2(); id != "advanced" && (b.Decision != nil || b.Paused != nil) {
+				// The painter keeps the card in sight and closes a page at once.
+				w.setOutput(panelWaits, false)
+				return
+			}
 			_, hint := c.panels.Key(ctx, true, KeyEvent{Type: KeyRune, Rune: []rune(key)[0]})
 			c.panelHint = hint
 		}}, title, key)

@@ -165,7 +165,7 @@ func settingRow(r settingscatalog.Row, note string) PaletteAction {
 	}
 	c.detail = append(c.detail, from)
 	if r.LockedReason != "" {
-		c.detail = append(c.detail, "Locked: "+r.LockedReason+".")
+		c.detail = append(c.detail, "Locked: "+strings.TrimSuffix(r.LockedReason, ".")+".")
 	} else if r.OwnerOnly {
 		c.detail = append(c.detail, "Only you can change it.")
 	}
