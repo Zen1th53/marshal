@@ -82,7 +82,7 @@ func (a standInAdapters) Adapter(context.Context, string, ACPAdapterWish) (*ACPA
 	}}, nil
 }
 
-func newClaudeBench(t *testing.T, scenario string, chosen func() (on, set bool)) *claudeBench {
+func newClaudeBench(t *testing.T, scenario string) *claudeBench {
 	t.Helper()
 	hostTestHome(t)
 	t.Setenv("XDG_CACHE_HOME", "") // Claude's limits are recorded below HOME
@@ -102,7 +102,7 @@ func newClaudeBench(t *testing.T, scenario string, chosen func() (on, set bool))
 			hostBridges["claude"] = before
 		}
 	})
-	t.Cleanup(SetACPAdapters(SwitchClaudeOverACP(standInAdapters{}, chosen)))
+	t.Cleanup(SetACPAdapters(standInAdapters{}))
 	real := hostBridges["claude"].convert
 	registerHostBridge("claude", hostBridge{anyVersion: hostBridges["claude"].anyVersion, convert: func(l HostLaunch) (bridgedLaunch, error) {
 		made, err := real(l)
@@ -122,8 +122,6 @@ func newClaudeBench(t *testing.T, scenario string, chosen func() (on, set bool))
 	b.host = serveTestHost(t, diffTestRepo(t))
 	return b
 }
-
-func switchedOn() (on, set bool) { return true, true }
 
 // next lets the processes after the first one follow another scenario.
 func (b *claudeBench) next(scenario string) {
@@ -172,77 +170,10 @@ func (b *claudeBench) turns(n int) []string {
 	}
 }
 
-// The adapter is used from the start, until the owner turns it off.
-func TestClaudeOverACPUnlessTurnedOff(t *testing.T) {
-	for name, c := range map[string]struct {
-		on, set bool
-		over    string
-	}{"nobody chose": {over: "ACP 0.119.2"}, "off": {set: true, over: connectionDirect}, "on": {on: true, set: true, over: "ACP 0.119.2"}} {
-		t.Run(name, func(t *testing.T) {
-			b := newClaudeBench(t, "plain", func() (bool, bool) { return c.on, c.set })
-			chat := b.chat(HostLaunch{})
-			if got := chat.State().Conversation.Connection; got != c.over {
-				t.Errorf("the connection is %q, want %q", got, c.over)
-			}
-			if adapter, direct := len(b.wrote("start")), len(b.direct.Launches()); adapter+direct != 1 || adapter == 1 != (c.over != connectionDirect) {
-				t.Errorf("the adapter started %d times, Marshal's own connection %d times", adapter, direct)
-			}
-			if text := chat.transcriptText(); strings.Contains(text, "own connection") {
-				t.Errorf("the owner reads about it: %s", text)
-			}
-		})
-	}
-}
-
-// Without an adapter the conversation goes on over Marshal's own connection, and
-// the owner reads why.
-func TestClaudeFallsBackByItself(t *testing.T) {
-	const why = "Claude Code is running on Marshal's own connection: this machine has no Node.js."
-	b := newClaudeBench(t, "plain", func() (bool, bool) { return false, false })
-	t.Cleanup(SetACPAdapters(claudeACPSwitch{standInAdapters{problem: why}, func() (bool, bool) { return false, false }}))
-	chat := b.chat(HostLaunch{})
-	if got := chat.State().Conversation.Connection; got != connectionDirect || !strings.Contains(chat.transcriptText(), why) {
-		t.Errorf("the connection is %q, and the owner reads: %s", got, chat.transcriptText())
-	}
-}
-
-// What Claude Code itself refuses says nothing about the version of the adapter.
-func TestClaudeRefusalDoesNotBlameTheAdapter(t *testing.T) {
-	blamed := 0
-	b := newClaudeBench(t, "good-then-crash", switchedOn)
-	b.next("session-gone")
-	t.Cleanup(SetACPAdapters(claudeACPSwitch{standInAdapters{blamed: &blamed}, switchedOn}))
-	chat := b.chat(HostLaunch{})
-	chat.say("one")
-	b.turns(1)
-	chat.idle()
-	chat.say("two")
-	chat.until("the message is uncertain", func() bool { return chat.receipt("two") == hostlog.MessageUncertain })
-	if err := chat.Arrived(t.Context(), "two"); err != nil {
-		t.Fatal(err)
-	}
-	chat.say("three")
-	chat.until("the message goes out", func() bool { return len(b.direct.Received()) == 1 })
-	if blamed != 0 {
-		t.Error("a session that Claude Code does not have made the version bad")
-	}
-	refused := func(err error) bool { return hostBridges["claude"].anyVersion(fmt.Errorf("start: %w", err)) }
-	if !refused(chattransport.ErrNotOffered) || !refused(acp.ErrSessionGone) || refused(errors.New("the adapter ended")) {
-		t.Error("the wrong refusals are kept from the version")
-	}
-}
-
-func TestClaudeSwitchLeavesOthersAlone(t *testing.T) {
-	s := claudeACPSwitch{standInAdapters{}, func() (bool, bool) { return false, true }}
-	if s.Wanted("claude") || !s.Wanted("codex") {
-		t.Errorf("claude %v, codex %v", s.Wanted("claude"), s.Wanted("codex"))
-	}
-}
-
 // The adapter runs the owner's own Claude Code, without the services of the
 // account, in the mode that asks and not in Fable.
 func TestClaudeLaunchOverACP(t *testing.T) {
-	b := newClaudeBench(t, "model-not-named", switchedOn)
+	b := newClaudeBench(t, "model-not-named")
 	chat := b.chat(HostLaunch{Env: []string{"HOME=/home/x", "CLAUDE_CODE_EXECUTABLE=/other", "ENABLE_CLAUDEAI_MCP_SERVERS=true"}})
 	chat.say("one")
 	turn := b.turns(1)[0]
@@ -287,7 +218,7 @@ func TestClaudeLaunchOverACP(t *testing.T) {
 func TestClaudeModelOverACP(t *testing.T) {
 	for name, l := range map[string]HostLaunch{"saved": {Model: "fable"}, "an option": {Args: []string{"--model", "fable"}}, "joined": {Args: []string{"--model=fable"}}} {
 		t.Run(name, func(t *testing.T) {
-			b := newClaudeBench(t, "settings", switchedOn)
+			b := newClaudeBench(t, "settings")
 			chat := b.chat(l)
 			chat.say("one")
 			if turn := b.turns(1)[0]; !strings.Contains(turn, `"model":"fable"`) {
@@ -300,7 +231,7 @@ func TestClaudeModelOverACP(t *testing.T) {
 
 // What the owner chooses in the conversation holds in the next process too.
 func TestClaudeChoiceOfTheOwnerHoldsOverACP(t *testing.T) {
-	b := newClaudeBench(t, "crash-before-text", switchedOn)
+	b := newClaudeBench(t, "crash-before-text")
 	b.next("settings")
 	chat := b.chat(HostLaunch{})
 	if err := chattransport.Configure(t.Context(), chat.Driver(), chattransport.Choice{Option: chattransport.OptionModel, Value: "fable"}); err != nil {
@@ -325,7 +256,7 @@ func TestClaudeChoiceOfTheOwnerHoldsOverACP(t *testing.T) {
 // A request is a card. Neither time nor another message answers it, and the
 // owner's words with a No arrive with the next message, once.
 func TestClaudePermissionOverACPIsTheOwners(t *testing.T) {
-	b := newClaudeBench(t, "permission", switchedOn)
+	b := newClaudeBench(t, "permission")
 	chat := b.chat(HostLaunch{})
 	chat.say("one")
 	ask := chat.ask()
@@ -364,7 +295,7 @@ func (b *claudeBench) agentPrompts() (out []string) {
 func TestClaudeOwnToolsOverACP(t *testing.T) {
 	for name, tools := range map[string][]string{"Marshal's own": {"project_status"}, "not one of them": {"other"}} {
 		t.Run(name, func(t *testing.T) {
-			b := newClaudeBench(t, "own-tool", switchedOn)
+			b := newClaudeBench(t, "own-tool")
 			chat := b.chat(HostLaunch{Tools: &HostOwnTools{Command: "/bin/marshal", Args: []string{"mcp"}, Names: tools}})
 			chat.say("one")
 			if tools[0] == "other" {
@@ -385,7 +316,7 @@ func TestClaudeOwnToolsOverACP(t *testing.T) {
 
 // Stop ends the turn and takes its card away; nothing runs afterwards.
 func TestClaudeStopOverACP(t *testing.T) {
-	b := newClaudeBench(t, "permission", switchedOn)
+	b := newClaudeBench(t, "permission")
 	chat := b.chat(HostLaunch{})
 	chat.say("one")
 	ask := chat.ask()
@@ -551,7 +482,7 @@ func TestClaudeMarshalCannotChangeTheProjectOverTheAdapter(t *testing.T) {
 	if hostEdition() == hostEditionGoverned {
 		t.Skip("the governed Marshal is not carried over")
 	}
-	b := newClaudeBench(t, "plain", switchedOn)
+	b := newClaudeBench(t, "plain")
 	root := b.host.runtime.ProjectRoot()
 	turn := func(tool string, input map[string]string, more string) string {
 		text, _ := json.Marshal(map[string]any{"steps": []any{map[string]any{"tool": map[string]any{"name": tool, "input": input, "output": "ok", "ask": true}}, map[string]any{"say": "Tried."}}})
@@ -610,7 +541,7 @@ func TestClaudeManualMarshalOverTheAdapter(t *testing.T) {
 	if hostEdition() == hostEditionGoverned {
 		t.Skip("this edition has no free Marshal")
 	}
-	b := newClaudeBench(t, "permission", switchedOn)
+	b := newClaudeBench(t, "permission")
 	c := b.marshalChat(true, marshalsClaudeArgs(t, b.host.runtime.ProjectRoot(), false))
 	if got := c.State().Conversation.Connection; got != "ACP 0.119.2" {
 		t.Fatalf("the connection is %q: %s", got, c.transcriptText())
@@ -673,7 +604,7 @@ func TestClaudeMarshalStaysOffTheAdapter(t *testing.T) {
 func TestClaudeCrashOverACPIsUncertain(t *testing.T) {
 	for _, name := range []string{"crash-before-text", "crash-in-text", "crash-before-end", "crash-while-asking"} {
 		t.Run(name, func(t *testing.T) {
-			b := newClaudeBench(t, name, switchedOn)
+			b := newClaudeBench(t, name)
 			b.next("plain")
 			chat := b.chat(HostLaunch{})
 			chat.say("one")
@@ -698,7 +629,7 @@ func TestClaudeCrashOverACPIsUncertain(t *testing.T) {
 
 // Messages wait for the end of a limit that has one.
 func TestClaudeLimitOverACPHoldsTheQueue(t *testing.T) {
-	b := newClaudeBench(t, "limit-reached", switchedOn)
+	b := newClaudeBench(t, "limit-reached")
 	clock := &limitClock{now: time.Now(), tick: make(chan struct{})}
 	clock.use(b.host)
 	chat := b.chat(HostLaunch{})
@@ -720,7 +651,7 @@ func TestClaudeLimitOverACPHoldsTheQueue(t *testing.T) {
 }
 
 func TestClaudeLimitWithoutATimeOverACP(t *testing.T) {
-	b := newClaudeBench(t, "limit-without-time", switchedOn)
+	b := newClaudeBench(t, "limit-without-time")
 	chat := b.chat(HostLaunch{})
 	chat.say("one")
 	b.turns(1)
@@ -735,7 +666,7 @@ func TestClaudeLimitWithoutATimeOverACP(t *testing.T) {
 func TestClaudeSignedOutOverACP(t *testing.T) {
 	for name, scenario := range map[string]string{"no session": "signed-out", "a session that answers nothing": "plain"} {
 		t.Run(name, func(t *testing.T) {
-			b := newClaudeBench(t, scenario, switchedOn)
+			b := newClaudeBench(t, scenario)
 			b.next("plain")
 			b.signedOut = scenario == "plain"
 			b.staysSignedOut()
@@ -760,7 +691,7 @@ func (b *claudeBench) staysSignedOut() {
 // environment. The adapter still gets the installed Claude Code, and all that
 // Claude Code needs to find its sign-in.
 func TestClaudeOverACPFromAClick(t *testing.T) {
-	b := newClaudeBench(t, "plain", switchedOn)
+	b := newClaudeBench(t, "plain")
 	bin := t.TempDir()
 	program := filepath.Join(bin, "claude")
 	if err := os.WriteFile(program, []byte("#!/bin/sh\nexit 0\n"), 0o700); err != nil {
@@ -778,30 +709,5 @@ func TestClaudeOverACPFromAClick(t *testing.T) {
 	}
 	if _, err := claudeOverACP(HostLaunch{Role: HostRoleSession}); err == nil {
 		t.Error("without a program the adapter would use one of its own")
-	}
-}
-
-// When Claude Code no longer knows the session, the conversation goes on with
-// what Marshal kept of it, and the owner reads why the connection changed.
-func TestClaudeLostSessionOverACP(t *testing.T) {
-	b := newClaudeBench(t, "good-then-crash", switchedOn)
-	b.next("session-gone")
-	chat := b.chat(HostLaunch{})
-	chat.say("one")
-	b.turns(1)
-	chat.idle()
-	chat.say("two")
-	chat.until("the message is uncertain", func() bool { return chat.receipt("two") == hostlog.MessageUncertain })
-	if err := chat.Arrived(t.Context(), "two"); err != nil {
-		t.Fatal(err)
-	}
-	chat.say("three")
-	chat.until("the message goes out", func() bool { return len(b.direct.Received()) == 1 })
-	got := b.direct.Received()[0].Text
-	if !strings.Contains(got, "text of one") || !strings.Contains(got, "text of three") {
-		t.Errorf("the next session was told: %s", got)
-	}
-	if text := chat.transcriptText(); !strings.Contains(text, "own connection") {
-		t.Errorf("the owner does not read why: %s", text)
 	}
 }

@@ -1,13 +1,12 @@
 package chattransport
 
 import (
+	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
 func TestOutboxRejectsMalformedOrUnversionedState(t *testing.T) {
@@ -56,21 +55,15 @@ func TestOutboxOfAnEarlierVersion(t *testing.T) {
 	}
 }
 
-func TestVersionedFixture(t *testing.T) {
-	data, err := os.ReadFile("testdata/claude-v1.jsonl")
-	if err != nil {
-		t.Fatal(err)
+func TestOneLineAndSummarize(t *testing.T) {
+	if got := OneLine("a\x1b[31m\n\tb", 0); got != "a [31m b" {
+		t.Fatalf("OneLine control: %q", got)
 	}
-	var parser claudeParser
-	var events []Event
-	for _, line := range strings.Split(strings.TrimSpace(string(data)), "\n") {
-		events = append(events, parser.parse([]byte(line))...)
+	if got := OneLine("abcdef", 4); got != "abc…" {
+		t.Fatalf("OneLine bound: %q", got)
 	}
-	if len(events) < 3 || events[0].Kind != EventSession || events[len(events)-1].Kind != EventResult {
-		t.Fatalf("fixture: %+v", events)
-	}
-	if !slices.ContainsFunc(events, func(e Event) bool { return e.Kind == EventText && e.Text == "Hello" }) {
-		t.Fatal("missing fixture reply")
+	if got := Summarize(json.RawMessage(`{"file_path":"/a/b.go","content":"x"}`), 40); got != "/a/b.go" {
+		t.Fatalf("Summarize: %q", got)
 	}
 }
 
@@ -83,42 +76,5 @@ func TestProviderRejectionIncludesDiagnostics(t *testing.T) {
 	err = p.Wait()
 	if err == nil || !strings.Contains(err.Error(), "provider rejected input") {
 		t.Fatalf("missing rejection reason: %v", err)
-	}
-}
-
-func TestClaudeWireAndReplyTurnID(t *testing.T) {
-	c, _, p := startClaude(t, "")
-	turn := NewTurn("hello")
-	if err := c.Send(t.Context(), turn); err != nil {
-		t.Fatal(err)
-	}
-	wire := p.readTurn(t)
-	if !strings.Contains(wire, `"uuid":"`+turn.ID+`"`) {
-		t.Fatal("missing wire ID", wire)
-	}
-	p.emit(t, `{"type":"assistant","message":{"id":"reply","content":[{"type":"text","text":"hello"}]}}`, `{"type":"result","subtype":"success"}`)
-	for i := 0; i < 2; i++ {
-		select {
-		case e := <-c.Events():
-			if e.TurnID != turn.ID {
-				t.Fatalf("reply ID: %+v", e)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("missing correlated event")
-		}
-	}
-}
-
-func TestClaudeExitDuringPendingTurnIsFailure(t *testing.T) {
-	c, _, p := startClaude(t, "")
-	turn := NewTurn("hello")
-	if err := c.Send(t.Context(), turn); err != nil {
-		t.Fatal(err)
-	}
-	p.readTurn(t)
-	p.exit()
-	event := next(t, c.Events())
-	if event.Kind != EventExit || !event.IsError || event.TurnID != turn.ID {
-		t.Fatalf("incomplete turn did not fail: %+v", event)
 	}
 }

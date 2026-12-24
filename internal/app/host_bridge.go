@@ -58,6 +58,8 @@ type bridgedLaunch struct {
 	// OwnTools are the full names of Marshal's own tools, as the adapter's
 	// permission requests name them. Marshal says yes to them by itself.
 	OwnTools []string
+	// Notices are whole lines for the owner about what is different over the adapter.
+	Notices []string
 }
 
 // notCarried is the error of convert for a setting that the adapter cannot take.
@@ -298,7 +300,7 @@ func (d *bridgedDriver) openAdapter(ctx context.Context, session string, afresh 
 	if converted.Env == nil {
 		converted.Env = d.launch.Env
 	}
-	var lines []string
+	lines := slices.Clone(converted.Notices)
 	var after *ACPAdapter
 	for again := false; ; again = true {
 		a, err := d.adapters.Adapter(ctx, d.launch.Provider, ACPAdapterWish{CLI: d.launch.Binary, NoDownload: d.noDownload, After: after, Progress: d.progress()})

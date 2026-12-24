@@ -3,6 +3,7 @@ package app
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -85,17 +86,13 @@ func TestCodexWorkerLaunchOverTheAdapter(t *testing.T) {
 	}
 }
 
-type unwantedAdapters struct{ standInAdapters }
-
-func (unwantedAdapters) Wanted(string) bool { return false }
-
-// Workers of the default edition go over the adapter where the conversations do.
-// When they do not, the command line does the work, and Activity says why, once.
+// Workers of the default edition go over the adapter. When they cannot, none
+// starts, and the error has the reason in words for the owner.
 func TestWorkersOverTheAdapter(t *testing.T) {
 	drivers := hostWorkerDrivers(hostEditionDefault, func(name string) string { return "/bin/" + name })
 	var told []string
 	routeWorkers(drivers, func(line string) { told = append(told, line) })
-	for provider, on := range map[string]bool{"claude": claudeWorkersOverACP, "codex": codexWorkersOverACP, "agy": false} {
+	for provider, on := range map[string]bool{"claude": true, "codex": true, "agy": false} {
 		if d := drivers[provider].(driver.Native); (d.Route != nil) != on {
 			t.Errorf("%s: a way over the adapter: %v", provider, d.Route != nil)
 		}
@@ -104,37 +101,28 @@ func TestWorkersOverTheAdapter(t *testing.T) {
 	req := driver.Request{Worktree: tree, Task: marshal.Task{Worker: "claude"}}
 	args := []string{"-p", "the task"}
 	r := &workerRoutes{provider: "claude", tell: func(line string) { told = append(told, line) }}
-	route := func(a ACPAdapters, binary string) *driver.Route {
-		t.Helper()
+	route := func(a ACPAdapters, binary string) (*driver.Route, error) {
 		defer SetACPAdapters(a)()
-		got, err := r.route(context.Background(), req, binary, args, nil)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return got
+		return r.route(context.Background(), req, binary, args, nil)
 	}
 	if hostEdition() == hostEditionGoverned {
-		if route(standInAdapters{}, "/bin/claude") != nil {
-			t.Error("the governed edition is changed")
+		if got, err := route(standInAdapters{}, "/bin/claude"); got != nil || err != nil {
+			t.Errorf("the governed edition is changed: %+v %v", got, err)
 		}
 		return
 	}
-	if route(unwantedAdapters{}, "/bin/claude") != nil || len(told) != 0 {
-		t.Errorf("the owner turned it off: %q", told)
+	const why = "Claude Code did not start: the ACP adapter needs Node.js 22 or newer, and this machine has none."
+	var problem *ACPAdapterProblem
+	if got, err := route(standInAdapters{problem: why}, "/bin/claude"); got != nil || !errors.As(err, &problem) || problem.Line != why {
+		t.Errorf("without an adapter: %+v %v", got, err)
 	}
-	const why = "Claude Code is running on Marshal's own connection: this machine has no Node.js."
-	for range 2 {
-		if route(standInAdapters{problem: why}, "/bin/claude") != nil {
-			t.Error("there is no adapter")
-		}
-	}
-	if !slices.Equal(told, []string{why}) {
-		t.Errorf("Activity: %q", told)
+	if got, err := route(standInAdapters{}, "claude"); got != nil || !errors.As(err, &problem) || !strings.Contains(problem.Line, "Claude Code workers cannot start") {
+		t.Errorf("without a program: %+v %v", got, err)
 	}
 	blamed := 0
-	run := route(standInAdapters{blamed: &blamed}, "/bin/claude")
-	if run == nil {
-		t.Fatal("the adapter is not used")
+	run, err := route(standInAdapters{blamed: &blamed}, "/bin/claude")
+	if err != nil {
+		t.Fatal(err)
 	}
 	if line := strings.Join(run.Args, "\n"); !strings.Contains(line, "CLAUDE_CODE_EXECUTABLE=/bin/claude") || !strings.HasSuffix(line, "/bin/claude\n-p\nthe task") {
 		t.Errorf("started with %s", line)
@@ -143,11 +131,13 @@ func TestWorkersOverTheAdapter(t *testing.T) {
 	for _, c := range []acpworker.Connection{{Reason: "not signed in", NotAdapter: true}, {Reason: "it ended"}} {
 		c.Type, c.Subtype = "system", "marshal_connection"
 		line, _ := json.Marshal(c)
-		run = route(standInAdapters{blamed: &blamed}, "/bin/claude")
+		if run, err = route(standInAdapters{blamed: &blamed}, "/bin/claude"); err != nil {
+			t.Fatal(err)
+		}
 		run.Line(line)
-		run.Done(0)
+		run.Done(acpworker.NotOpened)
 	}
-	if blamed != 1 || len(told) != 3 || !strings.Contains(told[2], "did not open the session (it ended)") {
+	if blamed != 1 || len(told) != 2 || !strings.Contains(told[1], "did not open the session (it ended)") {
 		t.Errorf("blamed %d times; Activity: %q", blamed, told)
 	}
 }

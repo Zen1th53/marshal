@@ -19,7 +19,7 @@ import (
 )
 
 // A conversation of the owner with Codex over the ACP adapter. The adapter takes
-// no launch options. What Marshal's own connection says with them goes into the
+// no launch options. What a command line says with them goes into the
 // adapter's environment: the settings as one object, and the mode in which the
 // owner approves.
 
@@ -32,8 +32,8 @@ import (
 const codexMarshalOverACP = true
 
 // codexManualOverACP is for the Marshal in Manual mode, which works under the
-// owner's own Codex configuration. A configuration in which nobody is asked, or
-// without a sandbox, keeps it on Marshal's own connection.
+// owner's own Codex configuration. Where that asks nobody or has no sandbox, see
+// codexHeldTighter.
 const codexManualOverACP = true
 
 func init() {
@@ -97,6 +97,10 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 			return bridgedLaunch{}, notCarried("the Codex setting " + key)
 		}
 	}
+	var notices []string
+	if hostEdition() != hostEditionGoverned && !l.confined() {
+		notices = codexHeldTighter(config)
+	}
 	if _, set := config["approval_policy"]; !set {
 		return bridgedLaunch{}, notCarried("a Codex configuration without approval_policy")
 	}
@@ -118,7 +122,7 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 		return bridgedLaunch{}, err
 	}
 
-	made := bridgedLaunch{}
+	made := bridgedLaunch{Notices: notices}
 	for _, c := range []struct {
 		key    string
 		option chattransport.Option
@@ -157,6 +161,28 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 		return acp.NewCodex(acp.CodexOptions{Version: buildversion.Version, Mode: mode, Instructions: l.Instructions, MCPServers: l.servers(), Folders: l.Folders}, o)
 	}
 	return made, nil
+}
+
+// codexHeldTighter changes the settings under which nobody is asked, or nothing
+// holds Codex: the adapter knows no mode for them that leaves approvals to the
+// owner. The owner reads what is different. Every other value stays, and is
+// refused when the adapter cannot take it.
+func codexHeldTighter(config map[string]any) (notices []string) {
+	switch approval := config["approval_policy"]; approval {
+	case nil:
+		config["approval_policy"] = "on-request"
+	case "never", "on-failure":
+		config["approval_policy"] = "on-request"
+		notices = append(notices, "Codex asks you here before it does more than its sandbox allows. Your setting approval_policy="+codexSettingText(approval)+" does not exist over the ACP adapter.")
+	}
+	switch mode := config["sandbox_mode"]; mode {
+	case nil:
+		config["sandbox_mode"] = acp.CodexWorkspaceWrite
+	case "danger-full-access":
+		config["sandbox_mode"] = acp.CodexWorkspaceWrite
+		notices = append(notices, "Codex works in its workspace-write sandbox here and asks you for anything more. Your setting sandbox_mode="+codexSettingText(mode)+" does not exist over the ACP adapter.")
+	}
+	return notices
 }
 
 // codexKeepsToPlans reports that these details of the sandbox, as the adapter
