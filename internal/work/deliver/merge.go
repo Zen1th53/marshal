@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -54,12 +55,15 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string) (strin
 		return "", err
 	}
 	if folder == "" {
+		if rebased(ctx, git, top, into) {
+			return "", fmt.Errorf("Nothing was merged, because your branch %s is in the middle of a rebase.", into)
+		}
 		if _, says, code := git(ctx, top, "update-ref", "-m", "merge "+branch, "refs/heads/"+into, made, ours); code != 0 {
 			return "", refused(says)
 		}
 		return into, nil
 	}
-	_, says, code = git(ctx, folder, "merge", "--ff-only", "--no-squash", "--no-autostash", "--quiet", made)
+	_, says, code = git(ctx, folder, "merge", "--ff-only", "--no-squash", "--no-autostash", "--no-overwrite-ignore", "--quiet", made)
 	if code != 0 {
 		// Git names the files that are in the way on lines of their own.
 		var files []string
@@ -103,6 +107,31 @@ func openIn(ctx context.Context, git Git, top, branch string) (string, error) {
 		}
 	}
 	return "", nil
+}
+
+// rebased reports whether some folder is in the middle of a rebase of a branch.
+// Git does not list the branch as open there, and moves it when the rebase ends.
+func rebased(ctx context.Context, git Git, top, branch string) bool {
+	out, _, _ := git(ctx, top, "worktree", "list", "--porcelain")
+	for _, line := range strings.Split(out, "\n") {
+		folder, ok := strings.CutPrefix(line, "worktree ")
+		if !ok {
+			continue
+		}
+		for _, name := range []string{"rebase-merge/head-name", "rebase-apply/head-name"} {
+			path, _, code := git(ctx, folder, "rev-parse", "--git-path", name)
+			if code != 0 {
+				continue
+			}
+			if path = strings.TrimSuffix(path, "\n"); !filepath.IsAbs(path) {
+				path = filepath.Join(folder, path)
+			}
+			if data, err := os.ReadFile(path); err == nil && strings.TrimSpace(string(data)) == "refs/heads/"+branch {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func refused(says string) error {

@@ -144,7 +144,7 @@ func (w *Workers) Settle(ctx context.Context, f Folder, title string) error {
 }
 
 // Clear removes a worker's folder; its branch stays. A folder with files that
-// are in no commit stays too.
+// are in no commit stays too, but files that git ignores do not count and go.
 func (w *Workers) Clear(ctx context.Context, top, path string) {
 	w.Git(ctx, top, "worktree", "remove", path)
 }

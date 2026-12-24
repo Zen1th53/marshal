@@ -3,6 +3,7 @@ package work
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
 	"github.com/Zen1th53/marshal/internal/work/git"
@@ -36,8 +37,8 @@ func (h *Head) Diff(ctx context.Context, run string) (Diff, error) {
 }
 
 // Accept merges a run's branch into the user's branch, with its history. An
-// error says in one sentence why not, with the files of a conflict, and then
-// nothing was merged. A run that was declined can still be accepted.
+// error says in one sentence why not, with the files of a conflict. Nothing was
+// merged then, except when Delivery.Into is set: only the note about it failed. A run that was declined can still be accepted.
 func (h *Head) Accept(ctx context.Context, run string) (Delivery, error) {
 	k, err := h.ended(run)
 	if err != nil {
@@ -52,6 +53,9 @@ func (h *Head) Accept(ctx context.Context, run string) (Delivery, error) {
 	}
 	h.workers.Clear(ctx, k.Top, k.Path)
 	err = h.change(run, func(k *kept) { k.State, k.Into = RunAccepted, into })
+	if err != nil {
+		err = fmt.Errorf("The work is in your branch %s now, but the list of runs could not be saved and does not show it.", into)
+	}
 	return Delivery{Branch: k.Branch, Into: into}, err
 }
 
@@ -68,5 +72,8 @@ func (h *Head) Decline(ctx context.Context, run string) (Delivery, error) {
 	defer h.folders.Unlock()
 	h.workers.Clear(context.WithoutCancel(ctx), k.Top, k.Path)
 	err = h.change(run, func(k *kept) { k.State = RunDeclined })
+	if err != nil {
+		err = fmt.Errorf("The work is kept on the branch %s, but the list of runs could not be saved and does not show it.", k.Branch)
+	}
 	return Delivery{Branch: k.Branch}, err
 }

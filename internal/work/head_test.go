@@ -303,6 +303,18 @@ func TestRefusedMergeChangesNothing(t *testing.T) {
 		t.Error("something changed")
 	}
 
+	// In the middle of a rebase the branch is in use, though none is open.
+	b.git("branch", "-q", "side", "HEAD~1")
+	b.git("checkout", "-q", "side")
+	put(t, b.repo, "a.txt", "side\n")
+	b.git("commit", "-q", "-am", "side")
+	b.git("checkout", "-q", "trunk")
+	git.Run(ctx, b.repo, "rebase", "side")
+	if _, err := b.Accept(ctx, run.ID); err == nil || b.git("rev-parse", "trunk") != before {
+		t.Errorf("in a rebase: %v", err)
+	}
+	b.git("rebase", "--abort")
+
 	// On another branch now: the work still goes where it was meant to go.
 	b.git("reset", "-q", "--hard", "HEAD~1")
 	b.git("checkout", "-q", "-b", "other")
