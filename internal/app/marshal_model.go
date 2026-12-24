@@ -268,21 +268,13 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 	}
 	switch way {
 	case adapter: // its options go with the session, see roleTurn
-	case "claude":
-		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--restricted", "--strict-mcp-config"}
-		if reviewDir != "" {
-			args = append(args, "--add-dir="+reviewDir, "--allowedTools", claudePagesRule(reviewDir))
+	case "claude", "codex":
+		var cleanup func()
+		var err error
+		if args, cleanup, err = m.directRoleArgs(prompt, schema, modelID, reviewDir, outsideArgs); err != nil {
+			return err
 		}
-		if modelID != "" {
-			args = append(args, "--model", modelID)
-		}
-		if m.ConversationID != "" {
-			args = append(args, "--resume", m.ConversationID)
-		}
-		// A reviewer or verifier judging "copy the first line of <outside
-		// file>" must be able to read that file; Claude's print mode refuses
-		// reads outside its directory unless it is added.
-		args = append(args, outsideArgs...)
+		defer cleanup()
 	case "agy":
 		prompt = agyRolePrompt(prompt, schema, shortenedArchitecture, reviewDir != "")
 		args = []string{"-p", prompt, "--output-format", "json", "--json-schema", schema, "--mode", "plan"}
@@ -301,28 +293,6 @@ func (m *MarshalCLI) turnWithReviewPages(ctx context.Context, prompt, schema str
 		args = append(args, driver.AgyRootDenyArgs()...)
 		if reviewDir != "" {
 			args = append(args, "--add-dir", reviewDir)
-		}
-	case "codex":
-		file, err := os.CreateTemp("", "marshal-model-schema-*.json")
-		if err != nil {
-			return err
-		}
-		defer os.Remove(file.Name())
-		if _, err = file.WriteString(schema); err != nil {
-			file.Close()
-			return err
-		}
-		if err = file.Close(); err != nil {
-			return err
-		}
-		var modelFlag []string
-		if modelID != "" {
-			modelFlag = []string{"-m", modelID}
-		}
-		if m.ConversationID == "" {
-			args = append(append([]string{"exec"}, modelFlag...), "--json", "-s", "read-only", "--output-schema", file.Name(), "-")
-		} else {
-			args = append(append([]string{"exec", "resume"}, modelFlag...), "--json", "-c", `sandbox_mode="read-only"`, "--output-schema", file.Name(), m.ConversationID, "-")
 		}
 	default:
 		var ok bool

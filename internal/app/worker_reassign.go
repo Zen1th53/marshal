@@ -385,7 +385,10 @@ func (r *Runtime) reviewProviderFault(provider string, err error) (string, bool)
 	}
 	text := err.Error()
 	lower := strings.ToLower(text)
+	var adapter *ACPAdapterProblem
 	switch {
+	case errors.As(err, &adapter):
+		return "cannot start here (" + strings.TrimSuffix(adapter.Line, ".") + ")", true
 	case reviewLaunchAuthFailure(err):
 		r.NoteProviderAuthFailure(provider)
 		return "authentication required", true

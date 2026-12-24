@@ -1,8 +1,8 @@
 package settingscatalog
 
-// Claude Code and Codex can each be reached over an ACP adapter or over
-// Marshal's own connection. For each the owner decides whether the adapter is
-// used, and which versions of it Marshal takes.
+// Claude Code and Codex are reached over an ACP adapter. For each the owner
+// decides which versions of it Marshal takes, and in the governed edition also
+// whether it is used at all.
 const (
 	ClaudeAdapterKey        = "claude-adapter"
 	CodexAdapterKey         = "codex-adapter"
@@ -36,14 +36,23 @@ var adapterSettings = map[string]adapterSetting{
 
 // AdapterKeys are these settings in the order in which they are shown.
 func AdapterKeys() []string {
+	if AdapterRequired {
+		return []string{ClaudeAdapterUpdatesKey, CodexAdapterUpdatesKey}
+	}
 	return []string{ClaudeAdapterKey, ClaudeAdapterUpdatesKey, CodexAdapterKey, CodexAdapterUpdatesKey}
+}
+
+// adapterSwitchGone reports whether key turned an adapter off in earlier versions
+// and does nothing in this edition. A saved value is kept and ignored.
+func adapterSwitchGone(key string) bool {
+	return AdapterRequired && (key == ClaudeAdapterKey || key == CodexAdapterKey)
 }
 
 // AdapterValues are the choices of one of these settings, nil for another key.
 func AdapterValues(key string) []string {
 	s, ok := adapterSettings[key]
 	switch {
-	case !ok:
+	case !ok || adapterSwitchGone(key):
 		return nil
 	case s.updates:
 		return []string{AdapterUpdatesRegistry, AdapterUpdatesTested}
@@ -64,8 +73,11 @@ func adapterHelp(key string) string {
 
 // AdapterWanted reports whether conversations of a provider may use its ACP
 // adapter. A saved choice that cannot be read counts as off, so a damaged file
-// never undoes it.
+// never undoes it. Where the adapter is required there is no choice.
 func AdapterWanted(provider string) bool {
+	if AdapterRequired {
+		return provider == "claude" || provider == "codex"
+	}
 	return adapterPreference(provider, false) == "on"
 }
 

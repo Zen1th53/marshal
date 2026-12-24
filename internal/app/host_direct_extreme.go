@@ -33,6 +33,10 @@ func openOwnCodex(HostLaunch, chattransport.DriverOptions) (chattransport.Sessio
 	return nil, errOnlyOverACP
 }
 
+func (m *MarshalCLI) directRoleArgs(string, string, string, string, []string) ([]string, func(), error) {
+	return nil, nil, errOnlyOverACP
+}
+
 // chosenAdapters: there is no choice, every conversation uses the adapter.
 func chosenAdapters(a ACPAdapters) ACPAdapters { return a }
 

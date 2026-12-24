@@ -183,6 +183,9 @@ func applyPreferenceRecord(path, key, value, actor string, expected int64, p Pre
 		return p, fmt.Errorf("preferences changed; read them again")
 	}
 	def, ok := preferenceDefault(key)
+	if adapterSwitchGone(key) {
+		return p, fmt.Errorf("%s is no setting any more: conversations always use the ACP adapter", key)
+	}
 	if !ok {
 		return p, fmt.Errorf("unknown user preference %q", key)
 	}

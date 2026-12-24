@@ -159,7 +159,7 @@ func adapterPolicy(provider string) acpadapter.Policy {
 
 // Wanted implements ACPAdapters.
 func (d *AdapterDesk) Wanted(provider string) bool {
-	return !directConnections || settingscatalog.AdapterWanted(provider)
+	return settingscatalog.AdapterWanted(provider)
 }
 
 // Adapter implements ACPAdapters.
