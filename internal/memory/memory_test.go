@@ -234,6 +234,10 @@ func TestToolsHaveTitles(t *testing.T) {
 	if list := answer("tools/list", "{}"); strings.Count(list, `"title":"Remember"`) != 2 || strings.Count(list, `"openWorldHint":false`) != 2 {
 		t.Error(list)
 	}
+	// A window shows the title as soon as a model has written it, so it is asked for first.
+	if list := answer("tools/list", "{}"); !strings.Contains(list, `"properties":{"title":{"type":"string"`) || !strings.Contains(list, `"required":["title","body","kind"]`) {
+		t.Error(list)
+	}
 	if hello := answer("initialize", "{}"); !strings.Contains(hello, `"instructions":"This project has a memory`) {
 		t.Error(hello)
 	}

@@ -21,8 +21,9 @@ type Hidden struct{ Reader, Author string }
 // LastConversations returns excerpts of what was done in the last conversations,
 // for the first message of a new engine session, in at most limit characters; ""
 // when there is nothing to tell. The conversation that the session is for is left
-// out. engine is the one that gets the text; when it is empty, what is hidden from
-// any engine is left out.
+// out, and so are those it was copied from: a user who goes back to an earlier
+// message leaves what came after it. engine is the one that gets the text; when it
+// is empty, what is hidden from any engine is left out.
 func (h *Head) LastConversations(conversation, engine string, limit int) (string, error) {
 	if h.book == nil {
 		return "", errNotConnected
@@ -34,7 +35,14 @@ func (h *Head) LastConversations(conversation, engine string, limit int) (string
 	if err != nil { // what the user forbade is not known
 		return "", err
 	}
-	found, unread := h.needs.Conversations(mostTalks)
+	var own []string // empty when the conversation is not known
+	if conversation != "" {
+		own = append(own, conversation)
+		if h.needs.CopiedFrom != nil {
+			own = append(own, h.needs.CopiedFrom(conversation)...)
+		}
+	}
+	found, unread := h.needs.Conversations(mostTalks + len(own))
 	if unread != nil {
 		unread = fmt.Errorf("the last conversations could not all be read: %w", unread)
 	}
@@ -46,7 +54,7 @@ func (h *Head) LastConversations(conversation, engine string, limit int) (string
 		}
 		talks = append(talks, talk)
 	}
-	text, err := recall.Lately(talks, conversation, engine, hidden, limit)
+	text, err := recall.Lately(talks, own, engine, hidden, limit)
 	if err != nil {
 		return "", err
 	}

@@ -29,15 +29,15 @@ const (
 
 // Tell writes an excerpt of the last conversations in at most limit characters,
 // or "" when there is nothing to tell. told says whose work may be told; what the
-// others did is not in it. The conversation except is left out, and a turn without
-// an answer too.
-func Tell(talks []Talk, except string, told func(engine string) bool, limit int) string {
+// others did is not in it. The conversations in except are left out, and a turn
+// without an answer too.
+func Tell(talks []Talk, except []string, told func(engine string) bool, limit int) string {
 	talks = slices.Clone(talks)
 	slices.SortStableFunc(talks, func(a, b Talk) int { return b.Last.Compare(a.Last) })
 	room := limit - utf8.RuneCountInString(start)
 	var text strings.Builder
 	for n, i := 0, 0; i < len(talks) && n < mostTalks; i++ {
-		if talks[i].ID == except && except != "" {
+		if slices.Contains(except, talks[i].ID) {
 			continue
 		}
 		one := excerpt(talks[i], told)

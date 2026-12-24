@@ -18,20 +18,40 @@ const Guide = "This project has a memory that outlasts conversations. " +
 	"only the tool saves it, saying that you will remember it does not. The user then keeps or drops the note with one click. " +
 	"Before you answer a question about the project's past, and before you start on a task, call memory_recall."
 
-func (s Server) list() []map[string]any {
-	text := func(about string) map[string]any {
-		return map[string]any{"type": "string", "description": about}
+// property is one argument of a tool.
+type property struct {
+	Type  string   `json:"type"`
+	About string   `json:"description"`
+	Enum  []string `json:"enum,omitempty"`
+}
+
+// The arguments of the two tools. A model mostly writes them in the order in which
+// they stand here, and a window shows the title as soon as it is there, so the title
+// comes first.
+type (
+	recallArguments struct {
+		Question property `json:"question"`
 	}
+	rememberArguments struct {
+		Title    property `json:"title"`
+		Body     property `json:"body"`
+		Kind     property `json:"kind"`
+		Replaces property `json:"replaces"`
+	}
+)
+
+func (s Server) list() []map[string]any {
+	text := func(about string) property { return property{Type: "string", About: about} }
 	kind := text("What sort of note this is.")
-	kind["enum"] = s.Kinds
+	kind.Enum = s.Kinds
 	return []map[string]any{
 		{
 			"name":  recallTool,
 			"title": Title(recallTool, nil),
 			"description": "Call this before you answer a question about this project's past, about what was decided, agreed or preferred, and before you start on a task. " +
 				"It finds what the project remembers from earlier conversations: decisions, facts, preferences and warnings that the user confirmed.",
-			"inputSchema": schema(map[string]any{
-				"question": text("The task or question, with the words that a fitting note would use."),
+			"inputSchema": schema(recallArguments{
+				Question: text("The task or question, with the words that a fitting note would use."),
 			}, "question"),
 			"annotations": map[string]any{"title": Title(recallTool, nil), "readOnlyHint": true, "openWorldHint": false},
 		},
@@ -42,11 +62,11 @@ func (s Server) list() []map[string]any {
 				"Do it before you answer: without this call nothing is saved, whatever you say. " +
 				"It proposes a note for later conversations, which the user keeps or drops with one click, so you need not ask first. " +
 				"Propose what will still be true and useful later, and state the thing itself in full sentences.",
-			"inputSchema": schema(map[string]any{
-				"title": text("One line that says what the note is about, at most 120 characters. The user reads it, so write it in the language of the user's message."),
-				"body":  text("The note, at most 2000 characters, in the same language."),
-				"kind":  kind,
-				"replaces": text("Only when this note corrects or outdates one that is kept: the title of that one, exactly as memory_recall gives it. " +
+			"inputSchema": schema(rememberArguments{
+				Title: text("One line that says what the note is about, at most 120 characters. The user reads it, so write it in the language of the user's message."),
+				Body:  text("The note, at most 2000 characters, in the same language."),
+				Kind:  kind,
+				Replaces: text("Only when this note corrects or outdates one that is kept: the title of that one, exactly as memory_recall gives it. " +
 					"The user then sees both, and one click puts this one in its place."),
 			}, "title", "body", "kind"),
 			"annotations": map[string]any{"title": Title(rememberTool, nil), "readOnlyHint": false, "destructiveHint": false,
@@ -55,7 +75,7 @@ func (s Server) list() []map[string]any {
 	}
 }
 
-func schema(properties map[string]any, required ...string) map[string]any {
+func schema(properties any, required ...string) map[string]any {
 	return map[string]any{"type": "object", "properties": properties, "required": required}
 }
 
