@@ -1,0 +1,143 @@
+package running
+
+import (
+	"bytes"
+	"cmp"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Marshal is one that runs.
+type Marshal struct {
+	Project string    `json:"project"`
+	Folder  string    `json:"folder"`
+	Started time.Time `json:"started"`
+	Web     string    `json:"web,omitempty"` // the address of its Web window, when it told one
+
+	File string `json:"-"` // tells one from another
+}
+
+const suffix = ".run"
+
+// Entry is the file of a running Marshal. It is locked as long as the program
+// runs. The system lets go of the lock however the program ends, so the lock
+// tells who is there, and nobody has to ask about process numbers.
+type Entry struct {
+	File string
+	f    *os.File
+	says Marshal
+}
+
+// Enter writes down that this program runs. dir holds a file for each.
+func Enter(dir string, m Marshal) (*Entry, error) {
+	e, err := enter(dir, m)
+	if err != nil {
+		return nil, fmt.Errorf("this Marshal cannot be listed as running: %w", err)
+	}
+	return e, nil
+}
+
+func enter(dir string, m Marshal) (*Entry, error) {
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return nil, err
+	}
+	f, err := os.CreateTemp(dir, ".new-*") // mode 0600
+	if err != nil {
+		return nil, err
+	}
+	e := &Entry{f: f, says: m, File: filepath.Join(dir, strings.TrimPrefix(filepath.Base(f.Name()), ".new-")+suffix)}
+	// It gets its name only when it is locked and whole: one with a name and no
+	// lock was left behind.
+	if err = hold(f); err == nil {
+		err = e.write()
+	}
+	if err == nil {
+		err = os.Rename(f.Name(), e.File)
+	}
+	if err != nil {
+		os.Remove(f.Name())
+		f.Close()
+		return nil, err
+	}
+	return e, nil
+}
+
+// TellWeb writes down the address of the Web window. "" takes it back.
+func (e *Entry) TellWeb(address string) error {
+	e.says.Web = address
+	if err := e.write(); err != nil {
+		return fmt.Errorf("the address of the Web window cannot be written down: %w", err)
+	}
+	return nil
+}
+
+// write adds a line; the last whole one counts.
+func (e *Entry) write() error {
+	data, err := json.Marshal(e.says)
+	if err != nil {
+		return err
+	}
+	_, err = e.f.Write(append(data, '\n'))
+	return err
+}
+
+// Leave takes the entry away.
+func (e *Entry) Leave() {
+	os.Remove(e.File)
+	e.f.Close()
+}
+
+// List returns those that run now, the first started first, and removes what
+// others left behind.
+func List(dir string) ([]Marshal, error) {
+	entries, err := os.ReadDir(dir)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("the running Marshals cannot be listed: %w", err)
+	}
+	var all []Marshal
+	for _, entry := range entries {
+		file := filepath.Join(dir, entry.Name())
+		if !strings.HasSuffix(file, suffix) {
+			continue
+		}
+		f, err := os.Open(file)
+		if err != nil {
+			continue // it has just left
+		}
+		if !held(f) {
+			os.Remove(file)
+			f.Close()
+			continue
+		}
+		data, err := os.ReadFile(file)
+		f.Close()
+		if m, ok := last(data); err == nil && ok {
+			m.File = file
+			all = append(all, m)
+		}
+	}
+	slices.SortFunc(all, func(a, b Marshal) int {
+		return cmp.Or(a.Started.Compare(b.Started), cmp.Compare(a.File, b.File))
+	})
+	return all, nil
+}
+
+func last(data []byte) (m Marshal, ok bool) {
+	for line := range bytes.Lines(data) {
+		var one Marshal
+		if bytes.HasSuffix(line, []byte("\n")) && json.Unmarshal(line, &one) == nil {
+			m, ok = one, true
+		}
+	}
+	return m, ok
+}

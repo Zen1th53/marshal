@@ -1,0 +1,5 @@
+{
+  "address": "project/computer",
+  "does": "How this computer is doing: load, memory, disk and heat, and when to warn.",
+  "children": []
+}

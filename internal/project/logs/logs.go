@@ -18,6 +18,7 @@ type Line struct {
 	Time time.Time `json:"time"`
 	Text string    `json:"text"`
 	Kind string    `json:"kind,omitempty"`
+	Here string    `json:"here,omitempty"` // names and more, only for this computer
 }
 
 // Journal is one file that only grows, a line of JSON per Line.
@@ -26,6 +27,7 @@ type Journal struct{ File string }
 // Append adds a line at the end.
 func (j Journal) Append(l Line) error {
 	l.Text = strings.Join(strings.Fields(l.Text), " ")
+	l.Here = strings.Join(strings.Fields(l.Here), " ")
 	if l.Text == "" {
 		return errors.New("a journal line needs a text")
 	}

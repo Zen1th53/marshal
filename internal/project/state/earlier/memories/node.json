@@ -1,0 +1,5 @@
+{
+  "address": "project/state/earlier/memories",
+  "does": "The memories that the user confirmed or was asked about in an earlier Marshal.",
+  "children": []
+}

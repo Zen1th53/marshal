@@ -5,7 +5,10 @@
     "open",
     "state",
     "logs",
-    "places"
+    "places",
+    "computer",
+    "running",
+    "backup"
   ],
-  "imports": ["modernc.org/sqlite"]
+  "imports": ["modernc.org/sqlite", "golang.org/x/sys"]
 }

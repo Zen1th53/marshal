@@ -5,8 +5,10 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync/atomic"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/project/backup"
 	"github.com/Zen1th53/marshal/internal/project/logs"
 	opennode "github.com/Zen1th53/marshal/internal/project/open"
 	"github.com/Zen1th53/marshal/internal/project/places"
@@ -22,7 +24,10 @@ type Project struct {
 
 	records state.Store
 	journal logs.Journal
-	home    string // the project's own state place
+	copies  backup.Shelf
+	home    string                 // the project's own state place
+	running string                 // where the running Marshals of this user are listed
+	self    atomic.Pointer[string] // this program's own entry there
 
 	earlier earlierState
 }
@@ -41,6 +46,11 @@ type Line struct {
 	Time time.Time // left empty: now
 	Text string    // a short plain sentence
 	Kind string    // may stay empty
+
+	// Here is the same with names: the task, the worker, what a review found. It
+	// is for this computer's windows, which show it instead of Text when it is
+	// there. It never goes into a report; Text does, and so names nothing.
+	Here string
 }
 
 // Recent is a folder that was opened before.
@@ -75,7 +85,9 @@ func (h *Head) Open(folder string) (*Project, error) {
 		ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
 		records: state.Store{Dir: filepath.Join(home, "records")},
 		journal: logs.Journal{File: filepath.Join(home, "journal.jsonl")},
+		copies:  backup.Shelf{Dir: filepath.Join(filepath.Dir(dir), "copies")},
 		home:    home,
+		running: filepath.Join(filepath.Dir(dir), "running"),
 	}, nil
 }
 
