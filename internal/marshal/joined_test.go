@@ -10,12 +10,14 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/engines"
 	"github.com/Zen1th53/marshal/internal/terminal"
+	"github.com/Zen1th53/marshal/internal/work"
 )
 
 // What a user meets first of the eighth join, through the requests of the Web page.
@@ -153,8 +155,9 @@ func TestGoingBackMakesACopy(t *testing.T) {
 	}
 	p.say(f, "Another way")
 	p.until("the reply in the copy", ended(2))
-	if m := next(t, engine.got); !strings.Contains(m.Text, "The first matter") {
-		t.Fatalf("the engine of the copy does not know what stood before: %q", m.Text)
+	m := next(t, engine.got)
+	if _, own, there := strings.Cut(m.Text, "What was said so far"); !there || !strings.Contains(own, "The first matter") || strings.Contains(own, "The second matter") {
+		t.Fatalf("the engine of the copy is not told what stood before: %q", m.Text)
 	}
 }
 
@@ -244,14 +247,21 @@ func TestTasksTestsAndSinceTheLastMessage(t *testing.T) {
 
 	p.say(f, "Begin")
 	f = p.until("the reply", ended(1))
-	r.marks.Lock() // the folder was looked at
-	r.marks.Unlock()
+	list, _ := r.conversation.Conversations()
+	marked := func() bool { // beside the reply the folder was looked at
+		all, err := r.ownSources(t.Context(), list[0].ID)
+		return err == nil && slices.ContainsFunc(all, func(s work.Source) bool { return s.Kind == "since" })
+	}
+	for end := time.Now().Add(10 * time.Second); !marked(); time.Sleep(20 * time.Millisecond) {
+		if time.Now().After(end) {
+			t.Fatal("the folder was not remembered")
+		}
+	}
 	if err := os.WriteFile(filepath.Join(folder, "later.txt"), []byte("later\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	p.do("work", "reload", map[string]any{})
 	p.until("the changes since then", rawHas("Since the last message"))
-	list, _ := r.conversation.Conversations()
 	if got := p.get("/api/places/work?own=" + url.QueryEscape("since/"+list[0].ID)); !strings.Contains(got, "later.txt") {
 		t.Fatalf("not what changed since then: %s", got)
 	}
