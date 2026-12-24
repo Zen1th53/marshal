@@ -14,7 +14,8 @@
     "functions",
     "earlier",
     "inside",
-    "tell"
+    "tell",
+    "builders"
   ],
   "imports": [
     "modernc.org/sqlite",

@@ -15,6 +15,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/architecture/builders"
 	"github.com/Zen1th53/marshal/internal/architecture/files"
 	"github.com/Zen1th53/marshal/internal/architecture/inside"
 	"github.com/Zen1th53/marshal/internal/architecture/links"
@@ -32,6 +33,7 @@ type Project struct {
 
 	compared *problems.Book // what the comparisons found
 	looked   *inside.Book   // what engines read in the parts
+	builders *builders.Book // whom the user chose for the parts
 
 	mu    sync.Mutex
 	busy  bool // a map is being drawn or a part is being read
@@ -64,7 +66,7 @@ func (h *Head) Open(n Needs) (*Project, error) {
 // project puts a project together. of is where the map is; keep has the rest.
 func project(folder, keep, of string, n Needs) *Project {
 	p := &Project{folder: folder, keep: keep, converse: n.Converse, book: revisions.In(filepath.Join(of, "map")),
-		compared: problems.In(keep), looked: inside.In(filepath.Join(of, "inside"))}
+		compared: problems.In(keep), looked: inside.In(filepath.Join(of, "inside")), builders: builders.In(of)}
 	if p.converse == nil && n.Ask != nil {
 		p.converse = func(ctx context.Context, text string) (<-chan Event, func(string, string) error) {
 			return n.Ask(ctx, text), nil

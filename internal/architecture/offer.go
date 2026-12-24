@@ -11,9 +11,9 @@ type Needs struct {
 	Keep   string // where the index and the map are kept; outside Folder, one for each project
 	// Converse sends a text to an engine that works in Folder. It returns the reply
 	// and the way back for the user's answers to the questions in it, with the
-	// engine's own ids. Only Create uses it, up to three times for one map; each text
-	// is complete in itself. Cancelling ctx stops the reply. It may be nil: then no
-	// map can be drawn.
+	// engine's own ids. Only Create uses it, up to three times for one map, and
+	// ReadPart, up to twice; each text is complete in itself. Cancelling ctx stops
+	// the reply. It may be nil: then no map can be drawn and no part be read.
 	Converse func(ctx context.Context, text string) (events <-chan Event, answer func(question, choice string) error)
 	// Ask is the older form, without a way back for answers. It is used only when
 	// Converse is nil.
@@ -257,7 +257,7 @@ const (
 )
 
 // Event is one event of a reply, both of the engine's to this branch and of
-// Create's to the user. The field named after the kind is set.
+// Create's and ReadPart's to the user. The field named after the kind is set.
 type Event struct {
 	Kind     Kind
 	Text     string // KindText: a piece to append. KindFailed: one plain sentence
@@ -279,8 +279,8 @@ type Activity struct {
 	State     string // "started", "done" or "failed"
 }
 
-// Question is asked by the engine while a map is drawn. Project.Answer takes the
-// click. With Needs.Ask it must be answered at the engine instead.
+// Question is asked by the engine while a map is drawn or a part is read.
+// Project.Answer takes the click. With Needs.Ask it must be answered at the engine instead.
 type Question struct {
 	ID, Text string
 	Choices  []Choice
@@ -294,6 +294,6 @@ type Finished struct {
 	Engine, Model       string
 	TokensIn, TokensOut int // 0 when not known
 	Took                time.Duration
-	Revision            int // Create only: the new revision, and its digest for Accept
+	Revision            int // of the newest map; after Create that is the new one, with its digest for Accept
 	Digest              string
 }

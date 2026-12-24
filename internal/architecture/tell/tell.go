@@ -21,6 +21,7 @@ type Part struct {
 	ID, Name, Does, Parent string
 	Files                  []string
 	Functions              []string // one sentence each
+	Builder                string   // whom the user chose to build it, or ""
 }
 
 // Line says that one part uses another.
@@ -61,7 +62,7 @@ func Whole(m Map) []string {
 	below = func(parent, indent string) {
 		for _, p := range m.Parts {
 			if p.Parent == parent {
-				out = append(out, fmt.Sprintf("%s%s (%s): %s %d files", indent, p.Name, p.ID, p.Does, len(p.Files)))
+				out = append(out, fmt.Sprintf("%s%s (%s): %s %d files%s", indent, p.Name, p.ID, p.Does, len(p.Files), p.builder("; ")))
 				below(p.ID, indent+"  ")
 			}
 		}
@@ -71,6 +72,13 @@ func Whole(m Map) []string {
 		out = append(out, m.line(l))
 	}
 	return out
+}
+
+func (p Part) builder(before string) string {
+	if p.Builder == "" {
+		return ""
+	}
+	return before + "the user wants it built by " + p.Builder
 }
 
 func (m Map) line(l Line) string {
@@ -120,6 +128,9 @@ func One(m Map, id string) []string {
 	out := []string{m.named(id) + ": " + p.Does}
 	if p.Parent != "" {
 		out = append(out, "It lies in "+m.named(p.Parent)+".")
+	}
+	if p.Builder != "" {
+		out = append(out, p.builder(""))
 	}
 	for _, x := range m.Parts {
 		if x.Parent == id {

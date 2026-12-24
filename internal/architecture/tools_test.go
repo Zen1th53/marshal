@@ -58,6 +58,16 @@ func TestMapTools(t *testing.T) {
 	// The accepted map counts, not the newer draft.
 	has(ask(t, l, "project_map", `{}`), "revision 1, accepted by the user", "  Prices (price): Adds up. 3 files", "Program (program) uses Store (store): loads the basket")
 	has(ask(t, l, "project_map", `{"path":"internal/price/tax.go"}`), "Prices (price): Adds up.", "It lies in Inside (inside).", "Program (program) uses Prices (price)", "file internal/price/tax.go")
+	if err := p.ChooseBuilder("price", Builder{Engine: "codex", Effort: "high"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ChooseBuilder("nowhere", Builder{Engine: "codex"}); err == nil || len(must(p.Builders())) != 1 {
+		t.Error(err)
+	}
+	has(ask(t, l, "project_map", `{"part":"price"}`), "the user wants it built by codex high")
+	if err := p.ChooseBuilder("price", Builder{}); err != nil || len(must(p.Builders())) != 0 {
+		t.Error(err)
+	}
 	has(ask(t, l, "project_map", `{"part":"prices","max_records":1}`), "6 lines in all; the next page has offset 1.")
 	has(ask(t, l, "project_map", `{"part":"pric"}`), "did you mean Prices (price)?")
 	has(ask(t, l, "project_map", `{"revision":2,"part":"program"}`), "Shop program (program)")

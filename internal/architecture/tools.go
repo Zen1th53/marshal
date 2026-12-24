@@ -47,6 +47,11 @@ func (p *Project) tellMap(_ context.Context, c lookup.Call) (string, error) {
 		return "", err
 	}
 	m := told(kept)
+	chosen, _ := p.builders.All() // without them the rest still helps
+	for i, x := range m.Parts {
+		b := chosen[x.ID]
+		m.Parts[i].Builder = strings.Join(strings.Fields(b.Engine+" "+b.Model+" "+b.Effort), " ")
+	}
 	head := tell.Head(m)
 	page := func(lines []string) (string, error) {
 		return tell.Page(head, lines, c.Number("offset"), c.Number("max_records")), nil
