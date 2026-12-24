@@ -19,6 +19,12 @@ type Selection struct {
 	Digest       string
 }
 
+// OnlyLines reports whether no part was chosen: one line, or an area that only
+// crosses lines. Such a selection needs the uses.
+func (s Selection) OnlyLines() bool {
+	return s.Kind == "line" || s.Kind == "area" && len(s.Parts) == 0
+}
+
 // Map is what is needed of the map.
 type Map struct {
 	Revision int
@@ -91,16 +97,29 @@ func Resolve(m Map, s Selection, uses []Use, named []Place, lines func(file stri
 	for i, n := range out.Named {
 		out.Named[i].Part = owner[n.File].Name
 	}
-	if s.Kind == "line" {
-		out.Places = along(m, crossed[0], uses, owner)
+	// For lines alone, the places where one end uses the other are more exact than
+	// all files. A line without such places stands for the files of both ends.
+	whole := []string{}
+	if s.OnlyLines() {
+		for _, l := range crossed {
+			found := along(m, l, uses, owner)
+			if len(found) == 0 {
+				whole = append(whole, l.From, l.To)
+			}
+			for _, p := range found {
+				if !slices.Contains(out.Places, p) {
+					out.Places = append(out.Places, p)
+				}
+			}
+		}
 	}
-	whole := len(out.Places) == 0 // else the places on the line are more exact
 	for _, p := range parts {
+		all := !s.OnlyLines() || within(parents(m), p.ID, whole)
 		for _, f := range p.Files {
 			n, ok := lines(f)
 			if !ok {
 				out.Gone = append(out.Gone, f)
-			} else if whole {
+			} else if all {
 				out.Places = append(out.Places, Place{Part: p.Name, File: f, From: min(1, n), To: n})
 			}
 		}
@@ -135,13 +154,13 @@ func chosen(m Map, s Selection) ([]Part, []Line, error) {
 		}
 		crossed = append(crossed, m.Lines[i])
 	}
-	if s.Kind == "line" {
-		parts = []string{crossed[0].From, crossed[0].To}
+	if s.OnlyLines() {
+		parts = nil
+		for _, l := range crossed {
+			parts = append(parts, l.From, l.To)
+		}
 	}
-	parent := map[string]string{}
-	for _, p := range m.Parts {
-		parent[p.ID] = p.Parent
-	}
+	parent := parents(m)
 	for _, id := range parts {
 		if _, ok := parent[id]; !ok {
 			return nil, nil, errors.New("this part is not on the map; choose again")
@@ -156,6 +175,14 @@ func chosen(m Map, s Selection) ([]Part, []Line, error) {
 	return out, crossed, nil
 }
 
+func parents(m Map) map[string]string {
+	out := map[string]string{}
+	for _, p := range m.Parts {
+		out[p.ID] = p.Parent
+	}
+	return out
+}
+
 // within reports whether a part is one of these or lies in one of them.
 func within(parent map[string]string, id string, these []string) bool {
 	for ; id != ""; id = parent[id] {
@@ -168,10 +195,7 @@ func within(parent map[string]string, id string, these []string) bool {
 
 // along returns where the code of one end uses the other end.
 func along(m Map, l Line, uses []Use, owner map[string]Part) []Place {
-	parent := map[string]string{}
-	for _, p := range m.Parts {
-		parent[p.ID] = p.Parent
-	}
+	parent := parents(m)
 	var out []Place
 	for _, u := range uses {
 		from, ok := owner[u.From]

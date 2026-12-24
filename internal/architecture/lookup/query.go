@@ -35,6 +35,8 @@ type Answer struct {
 	Total  int
 	Next   int    // the offset of the next page, or 0
 	Note   string // a plain sentence about the limits of this answer, or ""
+
+	offset int
 }
 
 // Find returns the definitions of a name.
@@ -337,7 +339,7 @@ func (x *Index) answer(ctx context.Context, page Page, withText bool, ask func(*
 		if err != nil {
 			return Answer{}, err
 		}
-		a := Answer{Total: len(found), Note: note}
+		a := Answer{Total: len(found), Note: note, offset: page.Offset}
 		begin := min(page.Offset, len(found))
 		end := min(begin+page.Limit, len(found))
 		a.Places = found[begin:end]

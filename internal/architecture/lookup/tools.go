@@ -66,10 +66,14 @@ func (x *Index) context(ctx context.Context, c server.Call) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	return "DEFINED\n" + defined + "\nUSED (more with references)\n" + used, nil
+	return "DEFINED (more with find_symbol)\n" + defined + "\nUSED (more with references)\n" + used, nil
 }
 
-// write puts an answer into numbered lines for an agent.
+// mostWritten is how many bytes one answer to an agent has, more or less.
+const mostWritten = 20_000
+
+// write puts an answer into numbered lines for an agent. What does not fit is left
+// for the next page.
 func write(a Answer, err error) (string, error) {
 	if err != nil {
 		return "", err
@@ -78,26 +82,13 @@ func write(a Answer, err error) (string, error) {
 		return "Nothing found.\n", nil
 	}
 	var b strings.Builder
-	for _, p := range a.Places {
-		fmt.Fprintf(&b, "%s:%d-%d", p.File, p.From, p.To)
-		if p.Name != "" && p.Name != p.File {
-			fmt.Fprintf(&b, "  %s %s", p.Kind, p.Name)
+	for i, p := range a.Places {
+		text := writePlace(p)
+		if i > 0 && b.Len()+len(text) > mostWritten {
+			a.Next = a.offset + i
+			break
 		}
-		b.WriteByte('\n')
-		if p.Kind == "folder" {
-			b.WriteString("  " + p.Text + "\n")
-			continue
-		}
-		lines := strings.Split(p.Text, "\n")
-		for i, line := range lines {
-			if len(line) > 500 {
-				line = strings.ToValidUTF8(line[:500], "") + " (cut)"
-			}
-			fmt.Fprintf(&b, "%6d  %s\n", p.From+i, line)
-		}
-		if p.Cut {
-			fmt.Fprintf(&b, "  (goes on: code_expand from %d)\n", p.From+len(lines))
-		}
+		b.WriteString(text)
 	}
 	if a.Next > 0 {
 		fmt.Fprintf(&b, "%d places in all; the next page has offset %d.\n", a.Total, a.Next)
@@ -106,4 +97,33 @@ func write(a Answer, err error) (string, error) {
 		b.WriteString(a.Note + "\n")
 	}
 	return b.String(), nil
+}
+
+func writePlace(p Place) string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s:%d-%d", p.File, p.From, p.To)
+	if p.Name != "" && p.Name != p.File {
+		fmt.Fprintf(&b, "  %s %s", p.Kind, p.Name)
+	}
+	b.WriteByte('\n')
+	if p.Kind == "folder" {
+		b.WriteString("  " + p.Text + "\n")
+		return b.String()
+	}
+	next := p.From
+	for line := range strings.SplitSeq(p.Text, "\n") {
+		if b.Len() > mostWritten {
+			p.Cut = true
+			break
+		}
+		if len(line) > 500 {
+			line = strings.ToValidUTF8(line[:500], "") + " (cut)"
+		}
+		fmt.Fprintf(&b, "%6d  %s\n", next, line)
+		next++
+	}
+	if p.Cut {
+		fmt.Fprintf(&b, "  (goes on: code_expand from %d)\n", next)
+	}
+	return b.String()
 }

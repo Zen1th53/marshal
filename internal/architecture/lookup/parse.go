@@ -4,7 +4,6 @@ import (
 	"go/ast"
 	"go/parser"
 	"go/token"
-	"go/types"
 	"path"
 	"regexp"
 	"strconv"
@@ -79,6 +78,10 @@ func (u *uses) entries() []entry {
 	return out
 }
 
+// everywhere are the names that nobody asks for. Other built-in names are kept: a
+// method may be called close or delete.
+var everywhere = map[string]bool{"_": true, "nil": true, "true": true, "false": true}
+
 // parseGo reads a Go file. A file with a syntax error is read by pattern.
 func parseGo(p, text string, out *parsed) bool {
 	set := token.NewFileSet()
@@ -148,7 +151,7 @@ func parseGo(p, text string, out *parsed) bool {
 	}
 	var u uses
 	ast.Inspect(tree, func(n ast.Node) bool {
-		if id, ok := n.(*ast.Ident); ok && !defined[id.Pos()] && id.Name != "_" && types.Universe.Lookup(id.Name) == nil {
+		if id, ok := n.(*ast.Ident); ok && !defined[id.Pos()] && !everywhere[id.Name] {
 			u.add(id.Name, line(id.Pos()))
 		}
 		return true

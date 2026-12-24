@@ -95,10 +95,17 @@ func (p *Project) Index(ctx context.Context) <-chan Progress {
 	out := make(chan Progress, 16)
 	go func() {
 		defer close(out)
-		send(ctx, out, Progress{Text: "Looking at the project's files"})
+		// A window that does not read must not hold up the index and its lock.
+		tell := func(v Progress) {
+			select {
+			case out <- v:
+			default:
+			}
+		}
+		tell(Progress{Text: "Looking at the project's files"})
 		c, err := p.index.Refresh(ctx, func(done, total int) {
 			if total > 0 {
-				send(ctx, out, Progress{Text: fmt.Sprintf("Read %d of %d changed files", done, total), Done: done, Total: total})
+				tell(Progress{Text: fmt.Sprintf("Read %d of %d changed files", done, total), Done: done, Total: total})
 			}
 		})
 		if err != nil {

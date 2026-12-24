@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -124,6 +125,12 @@ func TestLookup(t *testing.T) {
 		t.Errorf("%+v %v", o, err)
 	}
 
+	// A name of the language can be a name of the project too.
+	change(t, p, "internal/store/store.go", "// Load returns", "func (b Basket) close() {}\n\nfunc end(b Basket) { b.close() }\n\n// Load returns")
+	if closed, err := p.Uses(ctx, "close", Page{}); err != nil || closed.Total != 1 {
+		t.Errorf("%+v %v", closed, err)
+	}
+
 	// An edit is seen by the next question.
 	change(t, p, "internal/price/price.go", "// Total adds", "\n// Total adds")
 	if found, _ = p.Find(ctx, "Total", Page{}); len(found.Places) != 1 || found.Places[0].From != 5 {
@@ -164,6 +171,19 @@ func TestTools(t *testing.T) {
 	if wrong := string(p.HandleTool(t.Context(), []byte(strings.Replace(call, "query", "name", 1)))); !strings.Contains(wrong, `"isError":true`) {
 		t.Error(wrong)
 	}
+	// A long answer is cut into pages that fit an agent, and nothing is lost between them.
+	long := "package price\n"
+	for range 60 {
+		long += "\nfunc (t T) many() {\n" + strings.Repeat("\t_ = \"some words to fill the line\"\n", 30) + "}\n"
+	}
+	if err := os.WriteFile(filepath.Join(p.folder, "internal/price/long.go"), []byte(long), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	many := string(p.HandleTool(t.Context(), []byte(strings.Replace(call, "withTax", "many", 1))))
+	shown := strings.Count(many, "method T.many")
+	if len(many) > 30_000 || shown == 0 || shown >= 20 || !strings.Contains(many, fmt.Sprintf("60 places in all; the next page has offset %d.", shown)) {
+		t.Errorf("%d bytes, %d places", len(many), shown)
+	}
 	// The same over stdio, as an engine starts it.
 	var out bytes.Buffer
 	in := strings.NewReader(`{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"2025-06-18"}}` + "\n" +
@@ -197,6 +217,11 @@ func TestPoint(t *testing.T) {
 	line, err := p.Point(t.Context(), Selection{Kind: SelectLine, ID: "l1", Revision: m.Revision, Digest: m.Digest}, "")
 	if err != nil || len(line.Places) != 1 || line.Places[0].File != "cmd/shop/main.go" || line.Places[0].From != 13 {
 		t.Errorf("%+v %v", line, err)
+	}
+
+	crossing := Selection{Kind: SelectArea, Lines: []string{"l1", "l2"}, Revision: m.Revision, Digest: m.Digest}
+	if x, err := p.Point(t.Context(), crossing, ""); err != nil || !slices.Equal(files(x), []string{"cmd/shop/main.go", "cmd/shop/main.go"}) {
+		t.Errorf("%+v %v", x, err)
 	}
 
 	// Accepting changes nothing on the map; a new revision does.

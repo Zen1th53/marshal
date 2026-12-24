@@ -169,7 +169,7 @@ func (p *Project) Point(ctx context.Context, s Selection, sentence string) (Poin
 		return Pointed{}, err
 	}
 	var uses []point.Use
-	if s.Kind == SelectLine {
+	if chosen.OnlyLines() {
 		_, found, _, err := p.code(ctx, "")
 		if err != nil {
 			return Pointed{}, err
@@ -257,6 +257,14 @@ func (p *Project) create(ctx context.Context, wish string, tell func(Event)) (Fi
 	})
 	if err != nil {
 		return Finished{}, err
+	}
+	// The engine took its time; files may have come or gone meanwhile.
+	tree, err := files.Folder(ctx, p.folder)
+	if err != nil {
+		return Finished{}, err
+	}
+	if len(revisions.Check(inward(drawn), sources(tree.Files))) > 0 {
+		return Finished{}, errors.New("the project's files changed while the map was drawn; draw it again")
 	}
 	why := o.Wish
 	if why == "" {
