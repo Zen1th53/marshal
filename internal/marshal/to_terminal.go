@@ -26,7 +26,7 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 	needs := terminal.Needs{
 		Send: func(ctx context.Context, m terminal.Message) <-chan terminal.Event {
 			said := fromTerminalMessage(m)
-			return telling(&r.moved, relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), toTerminalEvent))
+			return relay(r.eachEnd(context.Background(), r.take(ctx, said), asksBoth(said)), toTerminalEvent)
 		},
 		ProgressInReply: true,
 		Follow: func(ctx context.Context, id string) (<-chan terminal.Event, bool) {
@@ -122,7 +122,6 @@ func (r *root) needsOfTerminal(browse func(address string) error) terminal.Needs
 		LimitList:    r.limitsOfTerminal,
 		EngineStates: r.engineStates,
 		LookAtEngine: func(ctx context.Context, id string) (terminal.EngineState, error) {
-			defer r.moved.tell()
 			s, there := r.install.LookAtEngine(ctx, id)
 			if !there {
 				return terminal.EngineState{}, errors.New("There is no such engine.")

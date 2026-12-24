@@ -37,7 +37,6 @@ type root struct {
 	again    chan after     // what is to be done for the next start; see again.go
 	asked    asking         // the question to all engines that is under way
 	begun    begunInTerminal
-	moved    moved  // the terminal changed how an engine stands or what a limit has left
 	other    string // a link to the page of the Marshal that runs here already, or empty
 }
 

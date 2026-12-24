@@ -4,10 +4,10 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -154,6 +154,20 @@ func TestWindowsHearEachOther(t *testing.T) {
 	p.do("work", "accept", map[string]any{"id": run})
 	hears("the accept on the page", inTerminal(run, is(terminal.RunAccepted)))
 
+	for _, args := range [][]string{{"rm", "-q", "made.txt"}, {"commit", "-q", "-m", "Without it"}} { // else the next one changes nothing
+		cmd := exec.Command(git, args...)
+		cmd.Dir = folder
+		if out, err := cmd.CombinedOutput(); err != nil {
+			t.Fatalf("git %v: %v %s", args, err, out)
+		}
+	}
+	run = build("Greet")
+	onPage("one more result", run, true, false)
+	if _, err := window.Work.Accept(t.Context(), run); err != nil {
+		t.Fatal(err)
+	}
+	onPage("the accept in the terminal", run, false, false)
+
 	// A worker that met a limit.
 	run = build("Use it up")
 	onPage("the worker at its limit", run, false, true)
@@ -187,41 +201,6 @@ func TestWindowsHearEachOther(t *testing.T) {
 			t.Fatalf("a report names it: %q", l)
 		}
 	}
-}
-
-// signing is the played engine with a sign-in that changes who is signed in.
-type signing struct {
-	*playedEngine
-	in *atomic.Bool
-}
-
-func (s signing) Accounts() []engines.Account {
-	all := s.playedEngine.Accounts()
-	if s.in.Load() {
-		all[1].Email = "b…@example.org"
-	}
-	return all
-}
-
-func (s signing) SignIn(ctx context.Context, engine, account string) (engines.Account, *engines.Failure) {
-	s.in.Store(true)
-	return s.playedEngine.SignIn(ctx, engine, account)
-}
-
-// A sign-in in the terminal shows on the page without a press.
-func TestPageHearsOfASignIn(t *testing.T) {
-	alone(t)
-	played := &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}
-	r := beginWith(t, signing{played, &atomic.Bool{}}, t.TempDir(), t.TempDir())
-	defer r.close()
-	p := visit(t, r)
-	p.until("who is signed in", rawHas("a…@example.org"))
-	for l := range r.needsOfTerminal(nil).SignIn(t.Context(), "claude") {
-		if l.Failed {
-			t.Fatal(l.Line)
-		}
-	}
-	p.until("the sign-in of the terminal", rawHas("b…@example.org"))
 }
 
 // The second model of the played engine keeps to its reading mode: what it changes without
