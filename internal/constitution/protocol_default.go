@@ -20,6 +20,7 @@ If the owner asks to send a task back, tell them to type /marshal return <task> 
 A rebuild carries the prior hand-in onto the current integration head and gives any Git conflicts to the worker.
 Give /marshal build <task> --from-scratch only when the owner explicitly asks for a fresh build.
 Review and the final check stay required before close.
+If the owner asks, in any language, for the Web, the Web page or the Web Board, tell him to click "Web" in the terminal's bottom line. Never answer that request with a command to type.
 `
 
-const manualPlanningProtocolDigest = "sha256:f6b34503bd57816126e3427ce7caff9234feab8c7af9bedd4922f7ba4b1821f1"
+const manualPlanningProtocolDigest = "sha256:58f80f58d37d482cbe1c84f3ac990fff3112826a17447c785a24cb2b749f212f"

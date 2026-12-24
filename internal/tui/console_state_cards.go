@@ -72,6 +72,8 @@ type stateCards struct {
 	low      *limitLow
 	waiting  []limitLow // limits the owner chose to wait for
 	finished *finishedCard
+	// web names the open card of the Web page, webOpened the one already used.
+	web, webOpened string
 }
 
 func limitLowDecision(l limitLow, now time.Time) v2Decision {

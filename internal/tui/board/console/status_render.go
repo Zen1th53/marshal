@@ -145,19 +145,19 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		}
 	}
 	refit(vm.StatusFull)
-	// Leave the owner a way to open Functions and conversations even when
-	// optional metrics would otherwise fill the line. The buttons never cost
-	// the model its name: Conversations shortens to Chats, then goes, and
-	// Functions goes after it.
+	// Leave the owner a way to open the Web page, Functions and conversations
+	// even when optional metrics would otherwise fill the line. The buttons never
+	// cost the model its name: Conversations shortens to Chats, then goes,
+	// then Web. Functions, which also has the Web page, goes last.
 	reserve := 0
 	if v.Cells != nil && room >= 40 {
 		model := extra - 1
 		for _, id := range []string{"host", "mode", "engine"} {
 			model += widths[id]
 		}
-		steps := []string{" Functions  Chats  tab keys ", " Functions  tab keys "}
+		steps := []string{" Functions  Chats  Web  tab keys ", " Functions  Web  tab keys ", " Functions  tab keys "}
 		if room >= 64 {
-			steps = append([]string{" Functions  Conversations  tab keys "}, steps...)
+			steps = append([]string{" Functions  Conversations  Web  tab keys "}, steps...)
 		}
 		for _, step := range steps {
 			if model+len(step) <= room {
@@ -272,18 +272,22 @@ func (v StatusView) statusBody(b vm.Board, room int) string {
 		if hint != "" {
 			v.Cells("keys", room-len(hint), room)
 		}
-		// Conversations are also reached from Functions, so their button never
-		// stands without it.
+		add := func(label, button string) {
+			end := room - len(hint)
+			v.Cells(label, end-len(button), end)
+			hint = button + hint
+		}
+		// Conversations and the Web page are also reached from Functions, so
+		// their buttons never stand without it.
 		if spare := left - len(" Functions ") - len(hint); spare >= 0 {
-			add := func(label, button string) {
-				end := room - len(hint)
-				v.Cells(label, end-len(button), end)
-				hint = button + hint
-			}
-			for _, button := range []string{" Conversations ", " Chats "} {
-				if len(button) <= spare {
-					add("Conversations", button)
-					break
+			if web := " Web "; len(web) <= spare {
+				add("Web", web)
+				spare -= len(web)
+				for _, button := range []string{" Conversations ", " Chats "} {
+					if len(button) <= spare {
+						add("Conversations", button)
+						break
+					}
 				}
 			}
 			add("Functions", " Functions ")

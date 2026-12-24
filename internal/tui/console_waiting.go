@@ -395,6 +395,8 @@ func (a *consoleAttention) submitWaiting(q attentionQueue, id console.AttentionI
 		} else if err != nil {
 			return console.AttentionResult{Feedback: err.Error()}, true
 		}
+	case webOpenChoice:
+		openWebKeyNow(w)
 	case "architecture.open":
 		key := d.key
 		w.settleKey(a.event, func() {

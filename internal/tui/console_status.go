@@ -720,7 +720,7 @@ func (c *consoleStatus) closePanels() {
 // decision does not, shown or not; a Manual step or a notice does.
 func (c *consoleStatus) panelsBeside() bool {
 	return !c.attention.dock.Holds(func(kind string) bool {
-		return kind != waitsManual && kind != waitsNotice && kind != console.PlannerCard && !quietCard(kind)
+		return kind != waitsManual && kind != waitsNotice && kind != waitsWeb && kind != console.PlannerCard && !quietCard(kind)
 	})
 }
 

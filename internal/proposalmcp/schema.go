@@ -135,7 +135,7 @@ func IsContinuationProvider(provider string) bool {
 
 // ManualChatStages are the MARSHAL functions the Marshal may call one at a
 // time in Manual work mode when the owner asks for them.
-var ManualChatStages = append([]string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "return", "accept-unreviewed", "merge", "drop", "edit", "stop", "check", "close"}, editionManualChatStages...)
+var ManualChatStages = append([]string{"plan", "architecture", "tasks", "build", "build.skip-tests", "review", "return", "accept-unreviewed", "merge", "drop", "edit", "stop", "check", "close", "web"}, editionManualChatStages...)
 
 // actionKeys lists each action's keys besides action; a trailing "?" marks an
 // optional key.

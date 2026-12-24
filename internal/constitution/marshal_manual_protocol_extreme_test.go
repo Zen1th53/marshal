@@ -41,6 +41,7 @@ func TestManualProtocolRoutesProjectChangesThroughTasks(t *testing.T) {
 		"press / there",
 		`"value":"again"`,
 		"call task_get",
+		"use stage web",
 	} {
 		if !strings.Contains(text, rule) {
 			t.Errorf("default Manual protocol lacks %q", rule)
@@ -51,7 +52,7 @@ func TestManualProtocolRoutesProjectChangesThroughTasks(t *testing.T) {
 			t.Errorf("default Manual protocol still forces %q", forced)
 		}
 	}
-	if manualPlanningProtocolDigest != "sha256:1d88fa5c4478e6089686f062bf80380b6a0a9cf1fd41374fe38a289eb1b26e09" {
+	if manualPlanningProtocolDigest != "sha256:f81a12e01fb812d8ae9879cff7eb15ca5c83ad48e67a3c986fd68a50aec16211" {
 		t.Fatalf("default Manual protocol digest = %s", manualPlanningProtocolDigest)
 	}
 }

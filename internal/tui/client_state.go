@@ -71,6 +71,9 @@ type hostView struct {
 	NextAfter string `json:",omitempty"`
 	NextAt    time.Time
 
+	// WebOffer names the open card of the Web page (web_open_card.go).
+	WebOffer string `json:",omitempty"`
+
 	Notes []hostedNote `json:",omitempty"`
 }
 
@@ -249,6 +252,7 @@ func (w *Workspace) hostViewNow() hostView {
 	}
 	v.Cards = w.sharedOwnerCards()
 	v.LimitWait = w.limitWaitedFor(time.Now())
+	v.WebOffer = w.webPageOffer()
 	v.Faults = w.faultsToCarry()
 	if mark := w.nextGoalMark(); mark != nil {
 		v.NextAfter, v.NextAt = mark.afterRun, mark.at

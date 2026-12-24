@@ -122,6 +122,8 @@ func (w *Workspace) consolePointer(ctx context.Context, event KeyEvent, hover bo
 			w.openMarshalPicker(ctx)
 		case "Functions":
 			w.palette.Open()
+		case "Web":
+			w.openWebBoardKey()
 		case "Conversations":
 			w.runCommand(ctx, "/sessions")
 		case "advanced":

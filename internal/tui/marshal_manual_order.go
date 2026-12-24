@@ -215,6 +215,7 @@ func manualOwnerWords(text string) string {
 	text = strings.ReplaceAll(text, manualChatNoLineNote, "")
 	text = strings.ReplaceAll(text, manualChatDeferNote, "")
 	text = strings.ReplaceAll(text, manualCheckFormNote, "")
+	text = strings.ReplaceAll(text, webOfferNote, "")
 	return manualStageCallRE.ReplaceAllString(text, "tell the Marshal, or type $1")
 }
 

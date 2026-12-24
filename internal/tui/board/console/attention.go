@@ -540,6 +540,8 @@ func (a *Attention) options() []attentionOption {
 			o.key = "n"
 		case "architecture.open":
 			o.key, o.now = "o", true
+		case "open-web.open":
+			o.key, o.now = c.Key, true
 		}
 		if o.key != "" {
 			out = append(out, o)

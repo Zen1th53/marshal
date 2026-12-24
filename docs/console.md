@@ -147,6 +147,8 @@ Marshal keeps up to 256 MiB of saved conversations per project. When that is nea
 
 The status line is the last line in the terminal and on the Web. Anything Marshal has no reading for is left out, so a chosen element can be missing for a while. When the line is too narrow, the less important elements go first.
 
+In the terminal, click **Web** at the end of the line to open the Web page of this project in your browser. **Open the Web page** in **Functions** does the same. When you ask the Marshal for the Web in the default edition, a card with one button, **Open the Web page**, opens it.
+
 | Element | What it shows |
 |---|---|
 | Mode | Auto, Manual or "choose mode" |

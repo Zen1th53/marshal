@@ -20,10 +20,11 @@ import (
 // Manual review stage adds 160: the stage's provider field (83) and the
 // dependent schema that limits it to review (77), measured as the growth of
 // the published proposal schema. One branch per action, each with a const tag,
-// and the example in the submit description add 689 more (633 and 56).
+// and the example in the submit description add 689 more (633 and 56). The
+// stage web and its words in the submit description add 43.
 const (
 	marshalToolsListBeforeBytes = 24720
-	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64 + 68 + 69 + 213 + 160 + 689
+	marshalToolsListMaxBytes    = 20900 + 883 + 700 + 329 + 64 + 68 + 69 + 213 + 160 + 689 + 43
 )
 
 func marshalToolsListServer() *Server {

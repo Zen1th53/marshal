@@ -83,7 +83,7 @@ func (w *Workspace) manualOrderMCP(ctx context.Context, l *proposalMCPLease, raw
 		return nil, true, err
 	}
 	drop := payload.Action == "stage" && payload.Stage == "drop"
-	if !manual && !drop {
+	if !manual && !drop && !(payload.Action == "stage" && payload.Stage == "web") {
 		return nil, true, proposalAuthRefusal(marshal.ErrManualWorkModeUnavailable, "/marshal")
 	}
 	if payload.Action == "stage" && payload.Stage == "merge" {
@@ -236,6 +236,11 @@ func (w *Workspace) manualChatStage(stage, taskID, value string) (func(context.C
 	}
 	var start func(context.Context) (string, error)
 	switch stage {
+	case "web":
+		return func(context.Context) (string, error) {
+			w.offerWebPage()
+			return webOfferText + webOfferNote, nil
+		}, nil
 	case "plan", "architecture", "tasks":
 		start = func(ctx context.Context) (string, error) {
 			return w.manualPlanningCommand(ctx, manualChatStagePrefix+stage, value, nil)

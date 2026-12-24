@@ -125,7 +125,7 @@ func TestFunctionsListWorkersLimitsWebAndLeave(t *testing.T) {
 	for _, a := range w.consoleFunctions(c, all) {
 		got = append(got, a.Title)
 	}
-	for _, want := range []string{"Open worker claude-1", "Limits and host", "Open the Web Board", "Leave this terminal"} {
+	for _, want := range []string{"Open worker claude-1", "Limits and host", "Open the Web page", "Leave this terminal"} {
 		if !slices.Contains(got, want) {
 			t.Errorf("%q is not in %q", want, got)
 		}

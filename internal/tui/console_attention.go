@@ -144,6 +144,7 @@ func (w *Workspace) attentionQueue(boards ...vm.Board) attentionQueue {
 		q.items = append(q.items, it)
 	}
 	w.addWaiting(&q, in, b)
+	w.addWebOffer(&q)
 	for i, it := range q.items {
 		// Every answer takes one click. The choice of the Marshal's engine and the
 		// rework card have a click of their own: the rework card asks before it
@@ -227,6 +228,8 @@ func (q attentionQueue) supports(id console.AttentionID, c vm.Choice) bool {
 		return d.kind == decisionArchitecture
 	case pauseKeepChoice, "pause.rework":
 		return d.kind == waitsPause
+	case webOpenChoice:
+		return d.kind == waitsWeb
 	case manualTurnChoice, manualStepChoice, pauseContinueChoice:
 		return d.kind == waitsManual || d.kind == waitsPause
 	}

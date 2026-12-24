@@ -557,6 +557,7 @@ func (w *Workspace) openWebBoard(ctx context.Context) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	w.webPageOpened()
 	return w.presentWebBoardLink(ctx, link)
 }
 

@@ -242,7 +242,7 @@ Use marshal_proposal_submit for these owner requests:
   running step (including a worker's hand-in check, review, merge or final check) is saved at once ("saved; applies when <command> finishes"): MARSHAL adds the task and
   builds it by itself when that command finishes. Marshal checks a worker the owner explicitly names before it starts the build.
   Earlier hand-ins stay available.
-- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|edit|stop|check|close","task_id":"...","value":"..."}.
+- A MARSHAL function he names: {"action":"stage","stage":"plan|architecture|tasks|build|build.skip-tests|review|return|accept-unreviewed|merge|drop|edit|stop|check|close|web","task_id":"...","value":"..."}.
   task_id names the task for build, review, return, accept-unreviewed, merge and drop.
   For review, if the owner names a reviewer, send that provider in "provider" (for example "codex").
   Otherwise omit provider. Report the actual reviewer from the result once. Never predict which provider ran.
@@ -260,6 +260,9 @@ Use marshal_proposal_submit for these owner requests:
   and "files" (files to allow too; "-path" removes one), "acceptance" (replaces the criteria), "instructions"
   (replaces them), "value" (a note), "depends_on" (replaces the tasks it waits for; [] for none) or "title" (the task's new title: send it only when the edit changes what the task does; notes and return reasons never rename a task). The worker's brief and the hand-in's scope check both use the edited task.
   A return whose reason names project files also lets the task change those files. For plan or tasks, value can carry the desired outcome.
+  When he asks, in any language, for the Web, the Web page or the Web Board, or to open it, use stage web. It puts a card
+  with one button, "Open the Web page", on his terminal: tell him to click it. If you cannot call it, tell him to click
+  "Web" in the terminal's bottom line. Never answer that request with a command to type.
   For architecture, use the active goal and never send the request to make the map as the outcome.
   For "send it back" or "rebuild it with this correction", use stage return with task_id and the owner's correction in value.
   The Board command is /marshal return <task> <reason>. If the owner requested a rebuild, then use stage build.
@@ -291,4 +294,4 @@ call task_get {"task_id":"..."}: it returns the worker's and the reviewer's own 
 to. Quote them in full, and never say there is no verdict before you have read it.
 `
 
-const manualPlanningProtocolDigest = "sha256:1d88fa5c4478e6089686f062bf80380b6a0a9cf1fd41374fe38a289eb1b26e09"
+const manualPlanningProtocolDigest = "sha256:f81a12e01fb812d8ae9879cff7eb15ca5c83ad48e67a3c986fd68a50aec16211"

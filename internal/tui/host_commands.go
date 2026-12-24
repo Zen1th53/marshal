@@ -247,6 +247,7 @@ const (
 	pressStateCard    = "state-card"
 	pressWorkerLimit  = "worker-limit"
 	pressAdapter      = "adapter" // of the settings; Key is the provider
+	pressWebOpened    = "web-opened"
 )
 
 var errCardGone = plainSentence("The card changed since this window showed it. Nothing was done; look at it again.", nil)
@@ -345,6 +346,11 @@ func (w *Workspace) pressNow(ctx context.Context, p hostCardPress) (string, erro
 			return "", errCardGone
 		}
 		return text, err
+	case pressWebOpened:
+		if p.Key != "" && w.webPageOffer() == p.Key {
+			w.closeWebOffer(p.Key)
+		}
+		return "", nil
 	case pressAdapter:
 		return w.actOnAdapter(ctx, p.Key, p.Choice)
 	case pressWorkerLimit:
