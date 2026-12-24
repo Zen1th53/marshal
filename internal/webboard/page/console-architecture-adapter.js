@@ -74,6 +74,7 @@ function draftingNote(frame) {
 //   openAccepted(capability, button)       optional: the accepted read-only map flow
 //   newWorkRequest(capability, payload)    optional: a fresh request bound to a run
 //   sendNow(body, button, onApplied)       optional: one press, previewed and sent at once
+//   reviewAct(path, body)                  optional: one operation on the open review, resolving like get
 //   review: {accept(event), unblock(event)} optional: the open review's Accept and its way out
 export function mountConsoleArchitecture(slots, component, controller) {
   const open = Object.create(null);
@@ -88,8 +89,9 @@ export function mountConsoleArchitecture(slots, component, controller) {
   notice.setAttribute("role", "status");
   notice.hidden = true;
 
-  // The open review: its own state, for the map, and the state of its Accept.
-  let draft = null, draftKey = "", draftDigest = "", draftSequence = 0, draftOnly = false, accept = null, phase = "loading";
+  // The open review, and what its page says of its Accept where the Board
+  // does not pass the review on.
+  let desk = null, deskVersion = 0, draftDigest = "", accept = null, phase = "loading";
   let map, frame = null, snapshot = null, snapshotVersion = 0, selected = "", pending = null;
   let compareRef = "", compareSnapshot = null, compareVersion = 0, comparePhase = "", compareSequence = 0;
   let sequence = 0, disposed = false, visible = false, stale = false, refreshing = false;
@@ -101,6 +103,9 @@ export function mountConsoleArchitecture(slots, component, controller) {
   // IDs, which can repeat across projects.
   function remount() {
     map?.dispose?.();
+    desk?.dispose();
+    draftDigest = "";
+    desk = component.openReviewDesk?.({ get: controller.get, post: controller.reviewAct, changed: reviewChanged }) || null;
     const root = slots.map.ownerDocument.createElement("div");
     const instance = component.architecture(root, actions(() => map === instance));
     map = instance;
@@ -250,47 +255,41 @@ export function mountConsoleArchitecture(slots, component, controller) {
     return found;
   }
 
+  // The review told something new: an answer, a builder, another draft.
+  function reviewChanged() {
+    deskVersion++;
+    const digest = desk.state ? desk.state.revision + ":" + desk.state.digest : "";
+    if (digest) draftDigest = digest;
+    if (desk.draft && !snapshot || desk.draft && !desk.readOnly) say("");
+    render();
+  }
+
   function render() {
     if (!visible) return;
-    const key = [viewDigest(frame), snapshotVersion, draftKey, draftDigest, draftOnly, phase, refreshing, compareRef, comparePhase, compareVersion, JSON.stringify(accept), takesWords()].join("|");
+    const key = [viewDigest(frame), snapshotVersion, deskVersion, desk?.key, phase, refreshing, compareRef, comparePhase, compareVersion, JSON.stringify(accept), takesWords()].join("|");
     if (key === renderKey) return;
     renderKey = key;
     // A draft that waits is what the owner came for. A revision picked in the
     // history is shown instead of it.
     const drawing = draftingNote(frame);
-    const shown = draft && !snapshot?.selected ? draft.snapshot : drawing && !snapshot?.selected ? null : snapshot;
+    const draft = desk && !desk.readOnly ? desk.snapshot : null;
+    // The accepted map of a review stands in where there is no other.
+    const shown = draft && !snapshot?.selected ? draft : drawing && !snapshot?.selected ? null : snapshot || desk?.snapshot || null;
     const compare = compareRef ? { ref: compareRef, phase: comparePhase, snapshot: compareSnapshot } : null;
-    map.update(frame, shown, { phase: drawing ? "drawing" : phase, note: drawing, accept, reviewOnly: draftOnly,
-      refreshing, compare, canAsk: takesWords(), review: draft && { state: draft.state, rules: draft.rules } });
+    map.update(frame, shown, { phase: drawing ? "drawing" : phase, note: drawing, accept, reviewOnly: !!desk?.bare && !desk.readOnly,
+      refreshing, compare, canAsk: takesWords(), review: draft && { state: desk.state, rules: desk.rules }, desk });
   }
 
-  // Reads what the review shows, again when its Accept speaks of another
-  // draft. A Board that does not send it leaves the review page as the map.
+  // Follows the review that is open. Where only its page speaks of its Accept,
+  // it is read again when that Accept is of another draft.
   function readDraft() {
-    const key = frame.review && !frame.review.readOnly ? frame.review.key : "";
-    const digest = key && accept ? accept.version + ":" + accept.digest : "";
-    if (!component.proposalSnapshot) return;
-    if (key === draftKey && (!digest || !draftDigest || digest === draftDigest)) return;
-    if (key !== draftKey) { draft = null; draftOnly = false; }
-    draftKey = key;
-    draftDigest = digest;
-    const request = ++draftSequence;
-    if (!key) return;
-    controller.get("/api/architecture/review").then(r => {
-      if (request !== draftSequence || disposed) return;
-      const state = r.ok && r.d?.key === key ? r.d.state : null;
-      draftOnly = !state?.architecture?.components || !state.layouts;
-      draft = draftOnly ? null : { state, rules: r.d.rules || [], snapshot: component.proposalSnapshot(state) };
-      if (draft) draftDigest = state.revision + ":" + state.digest;
-      if (draft) say("");
-      renderKey = null;
-      render();
-    }, () => {
-      if (request !== draftSequence || disposed) return;
-      draftOnly = true;
-      renderKey = null;
-      render();
-    });
+    if (!desk) return;
+    const digest = desk.key && accept ? accept.version + ":" + accept.digest : "";
+    desk.follow(frame.review || null, visible);
+    if (digest && draftDigest && digest !== draftDigest && !desk.door && frame.review?.key === desk.key) {
+      draftDigest = digest;
+      desk.tick();
+    }
   }
 
   // An equal reply is not drawn again: the camera and the focus stay.
@@ -423,6 +422,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     }
     if (!visible) {
       if (wasVisible) map.leave?.();
+      readDraft();
       if (leaving) slots.nav.querySelector('[aria-current="page"]')?.focus();
       return;
     }
@@ -465,6 +465,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     if (disposed) return;
     disposed = true;
     map.dispose?.();
+    desk?.dispose();
     page.removeEventListener?.("keydown", onKey);
     page.removeEventListener?.("fullscreenchange", onScreen);
     sequence++;

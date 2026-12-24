@@ -105,8 +105,11 @@ function page(hash = "#console") {
   // review, command and recovery paths, skipping unrelated Board paints.
   env.load = path => {
     imports.push(path);
-    const source = read("page" + path).replace(/^export /gm, "");
-    const names = path.endsWith("-adapter.js") ? "mountConsoleArchitecture" : "advancedNavigation, architecture";
+    // The map's own import: the review's file, read in front of it.
+    const source = read("page" + path).replace(/^import .* from "\.(\/[\w-]+\.js)";$/m, (_, file) =>
+      "const { reviewDesk, reviewPanels, placeKey, placeOfRequest } = (() => {" + read("page" + file).replace(/^export /gm, "") +
+      "\nreturn { reviewDesk, reviewPanels, placeKey, placeOfRequest };})();").replace(/^export /gm, "");
+    const names = path.endsWith("-adapter.js") ? "mountConsoleArchitecture" : "advancedNavigation, architecture, openReviewDesk";
     return Promise.resolve(vm.runInContext("(() => {" + source + "\nreturn {" + names + "};})()", env));
   };
   for (const name of ["marks", "thread-turn", "thread", "composer", "conversation"]) vm.runInContext(read("page/console-" + name + ".js"), env);

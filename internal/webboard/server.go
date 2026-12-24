@@ -515,6 +515,7 @@ var static = map[string]struct{ name, contentType string }{
 	"/console-architecture.js":         {"page/console-architecture.js", "text/javascript; charset=utf-8"},
 	"/console-architecture.css":        {"page/console-architecture.css", "text/css; charset=utf-8"},
 	"/console-architecture-adapter.js": {"page/console-architecture-adapter.js", "text/javascript; charset=utf-8"},
+	"/console-architecture-review.js":  {"page/console-architecture-review.js", "text/javascript; charset=utf-8"}, // TEMP WEBARCH3
 
 	"/console-logs.js":         {"page/console-logs.js", "text/javascript; charset=utf-8"},
 	"/console-logs.css":        {"page/console-logs.css", "text/css; charset=utf-8"},

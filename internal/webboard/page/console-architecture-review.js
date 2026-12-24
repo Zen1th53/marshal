@@ -63,6 +63,18 @@ export function reviewDesk({ get, post, changed, snapshotOf }) {
   }
 
   // follow is told with every frame which review is open and whether it is seen.
+  // Before a review is open the same address already says whether the Board
+  // passes one on: then a part can be drawn from its code with one press.
+  let probed = false;
+  function probe() {
+    if (probed || !post || disposed) return;
+    probed = true;
+    get(DOOR + "/builders?key=").then(r => {
+      if (key || disposed || door !== null || typeof r.d?.error !== "string") return;
+      door = true;
+      tell();
+    }, () => {});
+  }
   function follow(info, seen) {
     const next = info?.key || "";
     if (next !== key) {
@@ -75,7 +87,8 @@ export function reviewDesk({ get, post, changed, snapshotOf }) {
     const shown = seen && !visible;
     visible = seen;
     if (!seen) clearTimeout(timer);
-    else if (key && (shown || wanted)) tick();
+    else if (!key) probe();
+    else if (shown || wanted) tick();
   }
 
   const address = (name, args = {}) => DOOR + "/" + name + "?key=" + encodeURIComponent(key) +
@@ -373,7 +386,7 @@ export function reviewDesk({ get, post, changed, snapshotOf }) {
     rebind(place) { const d = draftOf(place); d.on = { revision: state.revision, digest: state.digest, ui_digest: state.ui_digest, language: state.language }; tell(); },
     unask(place) { draftOf(place).ask = ""; tell(); },
     heard() { said = null; tell(); },
-    get key() { return key; }, get door() { return door === true; }, get known() { return door !== null; }, get state() { return state; }, get rules() { return rules; },
+    get key() { return key; }, get door() { return door === true; }, get asking() { return !!post && !!key && door === null && !bare; }, get state() { return state; }, get rules() { return rules; },
     get bare() { return bare; }, get readOnly() { return readOnly; }, get snapshot() { return past?.snapshot || drawn(); }, get draft() { return drawn(); },
     get past() { return past; }, get said() { return said; }, get sending() { return sending; }, get pending() { return pending; }, get lastCode() { return lastCode; },
     get design() { return more.design?.present ? more.design : null; }, get builders() { return more.builders?.supported ? more.builders : null; },

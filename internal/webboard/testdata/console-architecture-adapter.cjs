@@ -7,7 +7,8 @@ const vm = require('node:vm');
 const read = path => fs.readFileSync(path, 'utf8');
 const source = read('page/console-architecture-adapter.js');
 const load = text => import('data:text/javascript;base64,' + Buffer.from(text).toString('base64'));
-const ready = Promise.all([load(read('page/console-architecture.js')), load(source)]);
+const review = 'data:text/javascript;base64,' + Buffer.from(read('page/console-architecture-review.js')).toString('base64');
+const ready = Promise.all([load(read('page/console-architecture.js').replace('./console-architecture-review.js', review)), load(source)]);
 const input = JSON.parse(fs.readFileSync(0, 'utf8'));
 const frame = name => JSON.parse(JSON.stringify(input.frames[name]));
 const reply = name => ({ok: input.responses[name].code >= 200 && input.responses[name].code < 300,
