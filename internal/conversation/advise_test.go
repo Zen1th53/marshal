@@ -171,6 +171,17 @@ func TestEachHearsOnlyWhatIsForIt(t *testing.T) {
 	}
 	lead.reply("done")
 	rest(t, events)
+
+	// The same words by chance are no advice passed on.
+	events = h.Take(context.Background(), Message{Conversation: id, Text: "Is it good?", Who: SeatSecond})
+	d.got(t, "second b", 3)
+	second.reply("Yes.")
+	rest(t, events)
+	events = h.Take(context.Background(), Message{Conversation: id, Who: SeatLead, Text: "Yes. Go on with it."})
+	text, _ = d.got(t, "lead a", 3)
+	contains(t, text, "B (B1) said:\nYes.")
+	lead.reply("done")
+	rest(t, events)
 	h.Close()
 }
 
@@ -213,7 +224,7 @@ func TestOnlyTheSecondWasCutOff(t *testing.T) {
 	}
 	must(t, h1.SendAgain(id, turn.ID))
 	text, again := d1.got(t, "second b", 1)
-	contains(t, text, "Lead is done.", "ended before the reply was complete", "The user's message:\n\nHow?")
+	contains(t, text, "Lead is done.", "Give your advice anew", "The user's message:\n\nHow?")
 	again.reply("Better not.")
 	eventually(t, "it is over", func() bool { return last(t, h1, id).State == TurnFinished })
 	if now := last(t, h1, id); now.ID == turn.ID || now.Who != SeatSecond || now.Reply != nil || len(d1.sent) != 1 {

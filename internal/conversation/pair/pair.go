@@ -72,6 +72,9 @@ func Unfit(engine string) string { return told.Unfit(engine) }
 // Wrote is why the reply of a second that changed something was ended.
 const Wrote = told.Wrote
 
+// Again goes with a message that the second had before Marshal ended by accident.
+const Again = told.Again
+
 // InMessage stands in the place of a reply that the message itself holds.
 const InMessage = told.InMessage
 

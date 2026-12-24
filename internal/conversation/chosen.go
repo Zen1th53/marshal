@@ -428,8 +428,8 @@ func least(modes []Mode) (id string, ok bool) {
 }
 
 // toldOnce takes out of the earlier turns what the second said and the message to the lead
-// says again: the reply that it is to act on, or the second's last one when it stands whole in
-// a message to the lead alone. A window that lets the lead act on a reply sends it so.
+// says again: the reply that it is to act on, or the second's last one when a message to
+// the lead alone ends with it. A window that lets the lead act on a reply sends it so.
 func toldOnce(earlier []Turn, m Message) []Turn {
 	last := true
 	for n, t := range slices.Backward(earlier) {
@@ -448,20 +448,16 @@ func toldOnce(earlier []Turn, m Message) []Turn {
 	return earlier
 }
 
-// holds reports whether all texts of a reply stand in a message, whatever the spaces between
-// the words are.
+// holds reports whether a message ends with the whole text of a reply, whatever the spaces
+// between the words are.
 func holds(message string, reply []Part) bool {
 	plain := func(text string) string { return strings.Join(strings.Fields(text), " ") }
-	message = plain(message)
-	some := false
+	var all []string
 	for _, p := range reply {
-		if text := plain(p.Text); text != "" {
-			if some = true; !strings.Contains(message, text) {
-				return false
-			}
-		}
+		all = append(all, p.Text)
 	}
-	return some
+	said := plain(strings.Join(all, " "))
+	return said != "" && strings.HasSuffix(" "+plain(message), " "+said)
 }
 
 // missed is what was said since a model answered last, or "" when that is nothing new to

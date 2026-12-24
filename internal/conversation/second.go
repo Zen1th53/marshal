@@ -97,7 +97,7 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 	state, text := compose.State(s.Told, work), ""
 	again := ""
 	if a.live.again {
-		again = reply.Lost()
+		again = pair.Again
 	}
 	if introducing {
 		told := append(convert(m.Before, toReplySaid), said(earlier)...)

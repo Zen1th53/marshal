@@ -29,6 +29,9 @@ const Reminder = "[You are the second model in this conversation and only advise
 // changed: what a command does is not told.
 const Wrote = "The second model changed a file although it only advises, so Marshal stopped its reply. The change is still there, and a step of the reply shows it."
 
+// Again is what the second is told with a message that it had before Marshal ended by accident.
+const Again = "[Marshal sent you the user's message below once before and ended before your reply was complete. Give your advice anew, and still change nothing.]"
+
 // InMessage stands in the place of a reply that the message itself holds.
 const InMessage = "[This reply is given below, with the user's message.]"
 
