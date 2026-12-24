@@ -1,0 +1,346 @@
+package marshal
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/engines"
+	"github.com/Zen1th53/marshal/internal/terminal"
+)
+
+// playedEngine stands in the place of the engines branch. A message with the
+// word "ask" gets a question first.
+type playedEngine struct {
+	*engines.Head
+	got     chan engines.Message
+	opened  chan engines.Order
+	answers chan string
+	stopped bool
+}
+
+func (p *playedEngine) Engines() []engines.Engine {
+	return []engines.Engine{{Name: "codex", Title: "Codex"}, {Name: "claude", Title: "Claude Code", Found: true}}
+}
+
+func (p *playedEngine) Models(_ context.Context, engine string) (engines.Models, *engines.Failure) {
+	if engine != "claude" {
+		return engines.Models{}, &engines.Failure{Text: "It is not here."}
+	}
+	levels := []engines.Effort{{ID: "low", Name: "Low"}, {ID: "high", Name: "High"}}
+	return engines.Models{Usual: "opus", List: []engines.Model{{ID: "opus", Name: "Opus", Efforts: levels, UsualEffort: "low"}}}, nil
+}
+
+func (p *playedEngine) Open(_ context.Context, o engines.Order) (engines.Session, *engines.Failure) {
+	p.opened <- o
+	return "session-1", nil
+}
+
+func (p *playedEngine) Send(_ context.Context, _ engines.Session, m engines.Message) <-chan engines.Event {
+	p.got <- m
+	out := make(chan engines.Event)
+	go func() {
+		defer close(out)
+		out <- engines.Event{Kind: engines.KindThinking, Thinking: engines.Thinking{On: true, Text: "Hm"}}
+		out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "Read notes.txt", State: engines.Started}}
+		out <- engines.Event{Kind: engines.KindActivity, Activity: engines.Activity{ID: "1", Title: "Read notes.txt", State: engines.Done}}
+		if strings.HasSuffix(m.Text, "ask") {
+			out <- engines.Event{Kind: engines.KindQuestion, Question: engines.Question{ID: "q", Text: "Change it?",
+				Choices: []engines.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No"}}}}
+			out <- engines.Event{Kind: engines.KindText, Text: "You chose " + <-p.answers + "."}
+		}
+		out <- engines.Event{Kind: engines.KindText, Text: "All "}
+		out <- engines.Event{Kind: engines.KindText, Text: "done."}
+		out <- engines.Event{Kind: engines.KindFinished, Finished: engines.Finished{
+			Engine: "Claude Code", Model: "Opus", TokensIn: 900, TokensOut: 40, Duration: 3 * time.Second}}
+	}()
+	return out
+}
+
+func (p *playedEngine) Answer(s engines.Session, question, choice string) *engines.Failure {
+	if s != "session-1" || question != "q" {
+		return &engines.Failure{Text: "Not this question."}
+	}
+	p.answers <- choice
+	return nil
+}
+
+func (p *playedEngine) Close(engines.Session) *engines.Failure { return nil }
+func (p *playedEngine) Stop()                                  { p.stopped = true }
+
+// begin builds the real root with only the engines branch played.
+func begin(t *testing.T, folder, state string) (*root, *playedEngine) {
+	t.Helper()
+	played := &playedEngine{Head: engines.New(), got: make(chan engines.Message, 9), opened: make(chan engines.Order, 9), answers: make(chan string)}
+	h := newHeads()
+	h.engines = played
+	r, err := open(h, folder, state, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r, played
+}
+
+// page asks what the Web page asks.
+type page struct {
+	t            *testing.T
+	base, bearer string
+	frames       chan frame
+}
+
+type frame struct {
+	Act struct {
+		Card   string
+		Tokens map[string]string
+	}
+	Top      struct{ Project string }
+	Decision *struct {
+		Revision string
+		Choices  []struct{ ID, Value, Label string }
+	}
+	Thread struct {
+		Turns []struct {
+			State, Prompt, Engine, Model string
+			InputTokens, OutputTokens    int
+			Blocks                       []struct{ Kind, State, Text string }
+		}
+	}
+	Conversation struct {
+		ID    string
+		Facts struct {
+			Model struct{ Current string }
+		}
+	}
+}
+
+type answer struct {
+	Status, Text, Session string
+	Sessions              []struct{ ID, Title string }
+}
+
+func (p *page) post(path string, body map[string]any) answer {
+	p.t.Helper()
+	data, _ := json.Marshal(body)
+	q, _ := http.NewRequest("POST", p.base+path, bytes.NewReader(data))
+	q.Header.Set("Authorization", "Bearer "+p.bearer)
+	q.Header.Set("Origin", p.base)
+	q.Header.Set("Content-Type", "application/json")
+	reply, err := http.DefaultClient.Do(q)
+	if err != nil {
+		p.t.Fatal(err)
+	}
+	defer reply.Body.Close()
+	var out answer
+	_ = json.NewDecoder(reply.Body).Decode(&out)
+	if reply.StatusCode != 200 || out.Status != "done" && out.Session == "" {
+		p.t.Fatalf("%s %s: %d %+v", path, data, reply.StatusCode, out)
+	}
+	return out
+}
+
+func (p *page) conversation(f frame, action, target string) answer {
+	p.t.Helper()
+	return p.post("/api/conversation", map[string]any{"conversation": f.Conversation.ID, "action": action, "target": target, "request": action + target})
+}
+
+func (p *page) act(f frame, button string, body map[string]any) {
+	p.t.Helper()
+	body["card"], body["token"] = f.Act.Card, f.Act.Tokens[button]
+	p.post("/api/act", body)
+}
+
+func (p *page) until(what string, ok func(frame) bool) frame {
+	p.t.Helper()
+	end := time.After(10 * time.Second)
+	for {
+		select {
+		case f, open := <-p.frames:
+			if !open {
+				p.t.Fatalf("the stream ended before: %s", what)
+			}
+			if ok(f) {
+				return f
+			}
+		case <-end:
+			p.t.Fatalf("never came: %s", what)
+		}
+	}
+}
+
+func visit(t *testing.T, r *root) *page {
+	t.Helper()
+	link, err := r.window.Link()
+	if err != nil {
+		t.Fatal(err)
+	}
+	base, secret, _ := strings.Cut(link, "/?t=")
+	p := &page{t: t, base: base, bearer: secret, frames: make(chan frame, 256)}
+	p.bearer = p.post("/api/session", nil).Session
+	q, _ := http.NewRequest("GET", base+"/api/events", nil)
+	q.Header.Set("Authorization", "Bearer "+p.bearer)
+	stream, err := http.DefaultClient.Do(q)
+	if err != nil || stream.StatusCode != 200 {
+		t.Fatalf("no stream: %v %v", stream, err)
+	}
+	go func() {
+		defer close(p.frames)
+		defer stream.Body.Close()
+		lines := bufio.NewReader(stream.Body)
+		for {
+			line, err := lines.ReadBytes('\n')
+			if err != nil {
+				return
+			}
+			if data, ok := bytes.CutPrefix(line, []byte("data: ")); ok {
+				var f frame
+				if err := json.Unmarshal(data, &f); err != nil {
+					t.Errorf("a frame does not fit: %v", err)
+				}
+				p.frames <- f
+			}
+		}
+	}()
+	return p
+}
+
+func complete(f frame) bool {
+	return len(f.Thread.Turns) == 1 && f.Thread.Turns[0].State == "complete"
+}
+
+// said is all text of the first reply.
+func said(f frame) string {
+	var text string
+	for _, b := range f.Thread.Turns[0].Blocks {
+		if b.Kind == "text" {
+			text += b.Text
+		}
+	}
+	return text
+}
+
+func TestSavedOverARestart(t *testing.T) {
+	folder, state := t.TempDir(), t.TempDir()
+	r, engine := begin(t, folder, state)
+	p := visit(t, r)
+	f := p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
+	if f.Top.Project != filepath.Base(folder) {
+		t.Fatalf("the project is called %q", f.Top.Project)
+	}
+	p.act(f, "say", map[string]any{"action": "say", "text": "Look at the notes"})
+	f = p.until("the end of the reply", complete)
+	if said(f) != "All done." {
+		t.Fatalf("not the reply: %+v", f.Thread)
+	}
+	if o := <-engine.opened; o.Engine != "claude" || o.Folder != r.opened.Folder {
+		t.Fatalf("not the engine or not the folder: %+v", o)
+	}
+	if m := <-engine.got; !strings.HasSuffix(m.Text, "Look at the notes") {
+		t.Fatalf("not the message: %q", m.Text)
+	}
+	list := p.conversation(f, "sessions", "")
+	if len(list.Sessions) != 1 || list.Sessions[0].Title != "Look at the notes" {
+		t.Fatalf("not in the list: %+v", list)
+	}
+	lines, err := r.opened.LastLines(9)
+	if err != nil || len(lines) != 2 || lines[0].Text != "A turn with claude started." || lines[1].Text != "The turn finished after 3s." {
+		t.Fatalf("not in the journal: %+v %v", lines, err)
+	}
+	r.close()
+	if !engine.stopped {
+		t.Fatal("the engines were not stopped")
+	}
+
+	r, _ = begin(t, folder, state)
+	defer r.close()
+	p = visit(t, r)
+	f = p.until("an empty page", func(f frame) bool { return len(f.Thread.Turns) == 0 })
+	list = p.conversation(f, "sessions", "")
+	if len(list.Sessions) != 1 || list.Sessions[0].Title != "Look at the notes" {
+		t.Fatalf("not in the list after the restart: %+v", list)
+	}
+	p.conversation(f, "resume", list.Sessions[0].ID)
+	f = p.until("the kept turn", complete)
+	turn := f.Thread.Turns[0]
+	if turn.Prompt != "Look at the notes" || said(f) != "All done." || turn.Model != "Opus" || turn.InputTokens != 900 || turn.OutputTokens != 40 {
+		t.Fatalf("not the kept turn: %+v", turn)
+	}
+}
+
+func TestQuestionIsAnswered(t *testing.T) {
+	r, _ := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	p := visit(t, r)
+	f := p.until("the engines", func(f frame) bool { return f.Conversation.Facts.Model.Current == "opus" })
+	p.act(f, "say", map[string]any{"action": "say", "text": "Please ask"})
+	f = p.until("the question", func(f frame) bool { return f.Decision != nil })
+	no := f.Decision.Choices[1]
+	if no.Label != "No" {
+		t.Fatalf("not the choices: %+v", f.Decision)
+	}
+	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value, "cardRevision": f.Decision.Revision, "planDigest": ""})
+	f = p.until("the end of the reply", complete)
+	if said(f) != "You chose n.All done." || f.Decision != nil {
+		t.Fatalf("not the reply to the answer: %+v", f.Thread)
+	}
+}
+
+// The terminal window itself is not started: the test calls what it calls.
+func TestTerminalGoesOnInItsConversation(t *testing.T) {
+	r, engine := begin(t, t.TempDir(), t.TempDir())
+	defer r.close()
+	ctx, needs := t.Context(), r.needsOfTerminal(nil)
+	send := func(text string) (reply string) {
+		var last terminal.Event
+		for e := range needs.Send(ctx, terminal.Message{Text: text}) {
+			switch last = e; e.Kind {
+			case terminal.TextPiece:
+				reply += e.Text
+			case terminal.Question:
+				if err := needs.Answer(ctx, e.QuestionID, e.Choices[0].ID); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		if last.Kind != terminal.Finished || last.Facts.TokensIn != 900 {
+			t.Fatalf("not finished: %+v", last)
+		}
+		return reply
+	}
+	// Before the list of engines was read, the first engine on this computer leads.
+	if got := send("Please ask"); got != "You chose y.All done." {
+		t.Fatalf("not the reply: %q", got)
+	}
+	if o := <-engine.opened; o.Engine != "claude" {
+		t.Fatalf("not the engine: %+v", o)
+	}
+	list, choice, err := needs.Engines(ctx)
+	if err != nil || len(list) != 1 || list[0].Name != "Claude Code" || choice.EngineID != "claude" {
+		t.Fatalf("not the engines: %+v %+v %v", list, choice, err)
+	}
+	if err := needs.Choose(ctx, terminal.Choice{EngineID: "claude", ModelID: "opus", Effort: list[0].Models[0].Efforts[1]}); err != nil {
+		t.Fatal(err)
+	}
+	send("Go on")
+	if o := <-engine.opened; o.Model != "opus" || o.Effort != "high" {
+		t.Fatalf("not the choice: %+v", o)
+	}
+	if err := needs.NewConversation(ctx); err != nil {
+		t.Fatal(err)
+	}
+	send("Another matter")
+	all, err := needs.Conversations(ctx, "")
+	found, err2 := needs.Conversations(ctx, "go on")
+	if err != nil || err2 != nil || len(all) != 2 || len(found) != 1 || found[0].Title != "Please ask" {
+		t.Fatalf("not the conversations: %+v %+v %v %v", all, found, err, err2)
+	}
+	past, err := needs.OpenConversation(ctx, found[0].ID)
+	if err != nil || len(past) != 4 || past[2].Text != "Go on" || past[3].Text != "All done." || len(past[3].Activities) != 1 {
+		t.Fatalf("not the earlier conversation: %+v %v", past, err)
+	}
+}

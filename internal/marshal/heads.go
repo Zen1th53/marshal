@@ -1,6 +1,7 @@
 package marshal
 
 import (
+	"context"
 	"io/fs"
 
 	"github.com/Zen1th53/marshal/internal/architecture"
@@ -15,25 +16,69 @@ import (
 	"github.com/Zen1th53/marshal/internal/work"
 )
 
-// head is what the root keeps of a branch. Every branch describes itself with
-// its own type; heads converts each of them into this one.
+// head is what the root keeps of a branch's node files. Every branch describes
+// itself with its own type; describe converts each of them into this one.
 type head struct {
 	address string
 	nodes   fs.FS
 }
 
-// heads joins the branches. It is the only place that knows them all.
-func heads() []head {
-	conversationInfo := conversation.New().Describe()
-	workInfo := work.New().Describe()
-	architectureInfo := architecture.New().Describe()
-	memoryInfo := memory.New().Describe()
-	enginesInfo := engines.New().Describe()
-	projectInfo := project.New().Describe()
-	webInfo := web.New().Describe()
-	terminalInfo := terminal.New().Describe()
-	settingsInfo := settings.New().Describe()
-	installInfo := install.New().Describe()
+// engineBranch is what the root uses of the engines branch. A test puts its own
+// engine here; everything else stays real.
+type engineBranch interface {
+	Describe() engines.Info
+	Connect(engines.Needs)
+	Engines() []engines.Engine
+	Models(ctx context.Context, engine string) (engines.Models, *engines.Failure)
+	Open(ctx context.Context, o engines.Order) (engines.Session, *engines.Failure)
+	Send(ctx context.Context, s engines.Session, m engines.Message) <-chan engines.Event
+	Answer(s engines.Session, question, choice string) *engines.Failure
+	Cancel(s engines.Session)
+	Close(s engines.Session) *engines.Failure
+	Stop()
+}
+
+// heads holds the one head of every branch for the life of the program. It is
+// the only place that knows them all.
+type heads struct {
+	conversation *conversation.Head
+	work         *work.Head
+	architecture *architecture.Head
+	memory       *memory.Head
+	engines      engineBranch
+	project      *project.Head
+	web          *web.Head
+	terminal     *terminal.Head
+	settings     *settings.Head
+	install      *install.Head
+}
+
+func newHeads() *heads {
+	return &heads{
+		conversation: conversation.New(),
+		work:         work.New(),
+		architecture: architecture.New(),
+		memory:       memory.New(),
+		engines:      engines.New(),
+		project:      project.New(),
+		web:          web.New(),
+		terminal:     terminal.New(),
+		settings:     settings.New(),
+		install:      install.New(),
+	}
+}
+
+func (h *heads) describe() []head {
+	conversationInfo := h.conversation.Describe()
+	workInfo := h.work.Describe()
+	architectureInfo := h.architecture.Describe()
+	memoryInfo := h.memory.Describe()
+	enginesInfo := h.engines.Describe()
+	projectInfo := h.project.Describe()
+	webInfo := h.web.Describe()
+	terminalInfo := h.terminal.Describe()
+	settingsInfo := h.settings.Describe()
+	installInfo := h.install.Describe()
 
 	return []head{
 		{address: conversationInfo.Address, nodes: conversationInfo.Nodes},

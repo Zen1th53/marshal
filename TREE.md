@@ -78,7 +78,7 @@ your own methods beside them. Say in your hand-in what the root has to connect.
 
 ## What `go run ./tools/treecheck` refuses
 
-- an import of another branch, or of anything but a direct child;
+- an import of another branch, of anything but a direct child, or of a `testdata` folder;
 - a package outside the tree, or a folder or package named `common`, `util`, `utils`,
   `shared`, `core`, `types`, `model`, `helpers`, `lib` or `pkg`;
 - a folder without a `node.json`, a wrong `address`, or `children` that differ from the

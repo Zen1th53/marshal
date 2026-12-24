@@ -1,28 +1,117 @@
 package marshal
 
 import (
+	"cmp"
+	"context"
+	"errors"
 	"fmt"
 	"io"
+	"net"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"runtime/debug"
+	"strconv"
+	"syscall"
 )
 
 // Run carries out one command line and returns the exit code.
 func Run(args []string, stdout, stderr io.Writer) int {
-	if len(args) == 0 || len(args) > 2 || args[0] != "tree" {
-		fmt.Fprintln(stderr, "usage: marshal tree [address]")
-		return 2
+	switch {
+	case len(args) == 0:
+		if err := start(stdout); err != nil {
+			fmt.Fprintln(stderr, "marshal:", err)
+			return 1
+		}
+		return 0
+	case len(args) == 1 && args[0] == "version":
+		fmt.Fprintln(stdout, "marshal", version())
+		return 0
+	case len(args) <= 2 && args[0] == "tree":
+		return showTree(args[1:], stdout, stderr)
 	}
-	nodes, err := loadTree(heads())
+	fmt.Fprintln(stderr, "usage: marshal, marshal tree [address] or marshal version")
+	return 2
+}
+
+func showTree(address []string, stdout, stderr io.Writer) int {
+	nodes, err := loadTree(newHeads().describe())
 	if err != nil {
 		fmt.Fprintln(stderr, "marshal tree:", err)
 		return 1
 	}
-	if len(args) == 1 {
+	if len(address) == 0 {
 		printTree(stdout, nodes)
 		return 0
 	}
-	if !printNode(stdout, nodes, args[1]) {
-		fmt.Fprintf(stderr, "marshal tree: no node has the address %q\n", args[1])
+	if !printNode(stdout, nodes, address[0]) {
+		fmt.Fprintf(stderr, "marshal tree: no node has the address %q\n", address[0])
 		return 1
 	}
 	return 0
+}
+
+// version is what the go command wrote into the program.
+func version() string {
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "(devel)" {
+		return cmp.Or(info.Main.Version, "development build")
+	}
+	return "development build"
+}
+
+// start opens the project in the current folder and shows its windows until the
+// user leaves or the program is told to stop.
+func start(stdout io.Writer) error {
+	port, err := webPort(os.Getenv("MARSHAL_WEB_ADDR"))
+	if err != nil {
+		return err
+	}
+	state := os.Getenv("MARSHAL_STATE_DIR")
+	if state != "" {
+		if state, err = filepath.Abs(state); err != nil {
+			return err
+		}
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
+	defer stop()
+
+	r, err := open(newHeads(), ".", state, port)
+	if err != nil {
+		return err
+	}
+	defer r.close()
+
+	var browse func(string) error
+	if os.Getenv("MARSHAL_WEB_OPEN") != "0" {
+		browse = openBrowser
+		if link, err := r.window.Link(); err == nil {
+			_ = browse(link) // without a browser Marshal works all the same
+		}
+	}
+	r.terminal.Connect(r.needsOfTerminal(browse))
+	if r.terminal.Run(ctx) == nil {
+		return nil
+	}
+	// There is no terminal to show a window in: only the Web window is served.
+	link, err := r.window.Link()
+	if err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "Marshal is open at %s\nThis link opens one page, within five minutes.\n", link)
+	<-ctx.Done()
+	return nil
+}
+
+// webPort is the port in MARSHAL_WEB_ADDR; without one any free port is taken.
+// The Web window is only ever served to this computer.
+func webPort(address string) (int, error) {
+	if address == "" {
+		return 0, nil
+	}
+	host, text, err := net.SplitHostPort(address)
+	port, bad := strconv.ParseUint(text, 10, 16)
+	if err != nil || bad != nil || host != "127.0.0.1" && host != "localhost" {
+		return 0, errors.New("MARSHAL_WEB_ADDR has to be 127.0.0.1 and a port, such as 127.0.0.1:8080")
+	}
+	return int(port), nil
 }
