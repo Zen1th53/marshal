@@ -41,19 +41,31 @@ func ToolTitle(tool string, arguments []byte) string { return tools.Title(tool, 
 // Introduce returns when to use the two tools, and after it the block of Block, at
 // most limit characters together. Without room for both the notes go alone.
 func Introduce(kept []Memory, limit int) string {
-	const guide = tools.Guide + "\n\n"
-	room := limit - utf8.RuneCountInString(guide)
+	return introduce(tools.Guide, blockMore, kept, limit)
+}
+
+const withoutTools = "This project has a memory that outlasts conversations. You cannot save anything in it. " +
+	"When the user asks you to remember something, say that the first model of this conversation can save it, and do not say that you will remember it."
+
+// IntroduceWithoutTools is Introduce for the second of two models, which has neither
+// of the two tools.
+func IntroduceWithoutTools(kept []Memory, limit int) string {
+	return introduce(withoutTools, blockMorePlain, kept, limit)
+}
+
+func introduce(guide, left string, kept []Memory, limit int) string {
+	room := limit - utf8.RuneCountInString(guide+"\n\n")
 	if room < 0 {
-		return Block(kept, limit)
+		return block(kept, limit, left)
 	}
-	block := Block(kept, room)
-	if block == "" {
-		if alone := Block(kept, limit); alone != "" {
+	notes := block(kept, room, left)
+	if notes == "" {
+		if alone := block(kept, limit, left); alone != "" {
 			return alone
 		}
-		return tools.Guide
+		return guide
 	}
-	return guide + block
+	return guide + "\n\n" + notes
 }
 
 func (e Engine) recall(question string) (string, error) {

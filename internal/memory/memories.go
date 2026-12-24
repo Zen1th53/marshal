@@ -173,6 +173,14 @@ func (h *Head) ForNewSession(limit int) (string, error) {
 	return recall.Introduce(kept, limit), err
 }
 
+// ForSecond is ForNewSession for an engine session without the memory tools, such as
+// that of the second of two models in a conversation, which only advises. It names no
+// tool, and says that this model can save nothing.
+func (h *Head) ForSecond(limit int) (string, error) {
+	kept, _, err := h.kept()
+	return recall.IntroduceWithoutTools(kept, limit), err
+}
+
 // kept returns the kept memories as recall takes them, and by ID as they are.
 func (h *Head) kept() ([]recall.Memory, map[string]Memory, error) {
 	if h.book == nil {

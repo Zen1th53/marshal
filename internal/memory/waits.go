@@ -2,11 +2,12 @@ package memory
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 )
 
-// lookAgain is how often WaitingChanged looks.
+// lookAgain is how often WaitingChanged and Changed look.
 const lookAgain = 2 * time.Second
 
 // WaitingChanged sends a signal each time when Waiting has another answer than
@@ -17,8 +18,21 @@ func (h *Head) WaitingChanged(ctx context.Context) <-chan struct{} {
 }
 
 func (h *Head) waitingChanged(ctx context.Context, every time.Duration) <-chan struct{} {
+	return signals(ctx, every, h.waitingNow)
+}
+
+// Changed is WaitingChanged for all that a window shows of the memory: also when a
+// memory was kept, edited or forgotten, and when Tell changed something.
+func (h *Head) Changed(ctx context.Context) <-chan struct{} { return h.anyChanged(ctx, lookAgain) }
+
+func (h *Head) anyChanged(ctx context.Context, every time.Duration) <-chan struct{} {
+	return signals(ctx, every, h.allNow)
+}
+
+// signals looks again and again, and signals when look says something else than before.
+func signals(ctx context.Context, every time.Duration, look func() []string) <-chan struct{} {
 	changed := make(chan struct{}, 1)
-	before := h.waitingNow()
+	before := look()
 	go func() {
 		defer close(changed)
 		tick := time.NewTicker(every)
@@ -29,7 +43,7 @@ func (h *Head) waitingChanged(ctx context.Context, every time.Duration) <-chan s
 				return
 			case <-tick.C:
 			}
-			now := h.waitingNow()
+			now := look()
 			if slices.Equal(now, before) {
 				continue
 			}
@@ -41,6 +55,24 @@ func (h *Head) waitingChanged(ctx context.Context, every time.Duration) <-chan s
 		}
 	}()
 	return changed
+}
+
+// allNow is waitingNow for everything. A memory that went is not in it any more, so
+// the list of those needs no look of its own.
+func (h *Head) allNow() []string {
+	if h.book == nil {
+		return nil
+	}
+	var now []string
+	for _, kept := range []bool{false, true} {
+		all, _ := h.book.All(kept)
+		for _, m := range all {
+			now = append(now, fmt.Sprint(m.ID, " ", kept, " ", m.Changed.Format(time.RFC3339Nano)))
+		}
+	}
+	slices.Sort(now) // two of the same time have no order of their own
+	told, _ := h.choice()
+	return append(now, string(told))
 }
 
 // waitingNow says what waits, only to compare it. What cannot be read is left out:

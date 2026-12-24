@@ -45,8 +45,9 @@ func Search(kept []Memory, text string) []Memory {
 }
 
 const (
-	blockStart = "What this project remembers from earlier conversations. The user confirmed each note.\n"
-	blockMore  = "More notes are kept than fit here. If you have the tool memory_recall, it finds them.\n"
+	blockStart     = "What this project remembers from earlier conversations. The user confirmed each note.\n"
+	blockMore      = "More notes are kept than fit here. If you have the tool memory_recall, it finds them.\n"
+	blockMorePlain = "More notes are kept than fit here.\n"
 )
 
 // kindOrder is what matters most when there is no question yet.
@@ -55,7 +56,10 @@ var kindOrder = []string{"warning", "decision", "preference", "fact"}
 // Block returns the text to put in front of a new conversation, at most limit
 // characters, or "" when nothing is kept or fits. Warnings come first, then
 // decisions, preferences and facts, and the newest first in each.
-func Block(kept []Memory, limit int) string {
+func Block(kept []Memory, limit int) string { return block(kept, limit, blockMore) }
+
+// block is Block with the words for when not every note fits.
+func block(kept []Memory, limit int, left string) string {
 	kept = newestFirst(kept)
 	slices.SortStableFunc(kept, func(a, b Memory) int {
 		return slices.Index(kindOrder, a.Kind) - slices.Index(kindOrder, b.Kind)
@@ -65,8 +69,8 @@ func Block(kept []Memory, limit int) string {
 	more := ""
 	if found.Left > 0 {
 		// The hint is worth its room only when a memory still fits beside it.
-		if less := fill(kept, room-utf8.RuneCountInString(blockMore)); len(less.Memories) > 0 {
-			found, more = less, blockMore
+		if less := fill(kept, room-utf8.RuneCountInString(left)); len(less.Memories) > 0 {
+			found, more = less, left
 		}
 	}
 	if len(found.Memories) == 0 {
