@@ -43,15 +43,6 @@ func contextSize(earlier []Turn, m Message) int {
 	return 0
 }
 
-// resumable is the engine's own session that knows everything said so far, or "".
-// It belongs to one account.
-func resumable(earlier []Turn, engine, account string) string {
-	if n := len(earlier); n > 0 && earlier[n-1].Engine == engine && earlier[n-1].Account == account {
-		return earlier[n-1].EngineSession
-	}
-	return ""
-}
-
 // left is the engine that goes on no more.
 type left struct {
 	name    string // for the screen

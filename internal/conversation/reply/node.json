@@ -3,6 +3,7 @@
   "does": "The reply as it streams, thinking state, facts line under it.",
   "children": [
     "earlier",
-    "again"
+    "again",
+    "thought"
   ]
 }

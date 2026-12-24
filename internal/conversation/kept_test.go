@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"strings"
 	"testing"
 	"time"
 )
@@ -153,7 +154,35 @@ func TestContextNotesAndButtonStayWithTheTurn(t *testing.T) {
 	first := c.Turns[0]
 	if first.Facts.ContextUsed != 30 || first.Facts.ContextSize != 200 || !reflect.DeepEqual(first.Button, page) ||
 		!reflect.DeepEqual(first.Notes, []string{"The tools of X are not available.", "The list of files is old."}) ||
-		len(first.Reply) != 0 || len(c.Turns[1].Notes) != 1 {
+		len(first.Reply) != 1 || first.Reply[0].Thought != "hm" || len(c.Turns[1].Notes) != 1 {
 		t.Fatalf("saved: %+v", c.Turns)
+	}
+}
+
+// What the engine thought stands in the saved reply where it came, and nobody is told it
+// again.
+func TestThoughtsStayWithTheReply(t *testing.T) {
+	long := strings.Repeat("so on and so on\n", 2000) + "the end"
+	h := connected(Needs{Store: memoryStore(), Engine: scripted(
+		Event{Kind: Thinking, On: true, Text: "First I "},
+		Event{Kind: Thinking, On: true, Text: "count.\n"},
+		Event{Kind: ActivityStep, Activity: Activity{ID: "a", Title: "Count", State: ActivityDone}},
+		Event{Kind: Thinking, On: true, Text: " \n"},
+		Event{Kind: TextPiece, Text: "Three."},
+		Event{Kind: Thinking, On: true, Text: long},
+		Event{Kind: Thinking},
+		Event{Kind: Thinking, On: true, Text: "Another."},
+		Event{Kind: Finished},
+	)})
+	id := rest(t, h.Take(context.Background(), Message{Text: "Go"}))[0].Conversation
+	r := last(t, h, id).Reply
+	if len(r) != 5 || r[0].Thought != "First I count." || r[1].Activity == nil || r[2].Text != "Three." || r[4].Thought != "Another." {
+		t.Fatalf("saved: %+v", r)
+	}
+	if got := r[3].Thought; len(got) > 16_100 || !strings.HasPrefix(got, "…\nso on") || !strings.HasSuffix(got, "the end") {
+		t.Fatalf("a long thought: %d characters, %.40q", len(got), got)
+	}
+	if found, err := h.Find("count."); err != nil || len(found) != 0 {
+		t.Fatalf("found: %+v %v", found, err)
 	}
 }

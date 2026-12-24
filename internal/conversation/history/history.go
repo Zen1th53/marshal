@@ -120,6 +120,12 @@ func (b *Book) Has(conversation string) error {
 	return err
 }
 
+// Empty reports whether an existing conversation has no turn yet.
+func (b *Book) Empty(conversation string) (bool, error) {
+	h, err := b.heading(conversation)
+	return len(h.Turns) == 0, err
+}
+
 // List returns all conversations: the pinned ones, then the others, each the last
 // used first.
 func (b *Book) List() ([]Heading, error) {

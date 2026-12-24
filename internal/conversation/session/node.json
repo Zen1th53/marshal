@@ -1,5 +1,7 @@
 {
   "address": "conversation/session",
   "does": "The engine session a conversation keeps between its turns.",
-  "children": []
+  "children": [
+    "resume"
+  ]
 }
