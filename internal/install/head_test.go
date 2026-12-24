@@ -144,6 +144,17 @@ func TestKeptChoices(t *testing.T) {
 	}
 }
 
+func TestChoiceIsKeptWhenTheCrashIsGone(t *testing.T) {
+	choice := ""
+	h, n, got := connected(t, &choice)
+	leaveCrash(t, n.Folder)
+	q, _ := h.Crashed(t.Context())
+	os.Remove(filepath.Join(n.Folder, "crash-1.trace"))
+	if o := h.AnswerCrash(t.Context(), q.ID, "never"); o.Sent || choice != "never" || len(*got) != 0 {
+		t.Errorf("outcome %+v, choice %q, %d sent", o, choice, len(*got))
+	}
+}
+
 func TestSwitchedOff(t *testing.T) {
 	choice := "always"
 	h, n, got := connected(t, &choice)

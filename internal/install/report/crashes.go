@@ -140,13 +140,17 @@ func (r *Reporter) Answer(ctx context.Context, id, choice string) Outcome {
 		}
 	}
 	r.mu.Unlock()
-	// Whoever removes the trace has the answer, also among several programs.
-	if found == nil || os.Remove(found.trace.File) != nil {
+	if found == nil {
 		return Outcome{Sentence: "This question was already answered."}
 	}
+	// The choice is kept first: it holds also when the crash itself is settled.
 	forgot := ""
 	if choice != Once && (r.KeepChoice == nil || r.KeepChoice(choice) != nil) {
 		forgot = " Your choice could not be saved, so Marshal will ask again."
+	}
+	// Whoever removes the trace sends it, also among several programs.
+	if os.Remove(found.trace.File) != nil {
+		return Outcome{Sentence: "This crash was already dealt with." + forgot}
 	}
 	if choice == Never {
 		return Outcome{Sentence: "Nothing was sent." + forgot}

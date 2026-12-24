@@ -52,7 +52,8 @@ type problem struct {
 func (r *Reporter) Prepare(words string) (Draft, error) {
 	words = strings.ToValidUTF8(clean.Text(strings.TrimSpace(words)), "")
 	if len(words) > maxWords {
-		words = strings.ToValidUTF8(words[:maxWords], "") + "\n[cut here]"
+		const note = "\n[cut here]"
+		words = strings.ToValidUTF8(words[:maxWords-len(note)], "") + note
 	}
 	var last string
 	if r.Lines != nil {
