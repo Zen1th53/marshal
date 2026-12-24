@@ -79,7 +79,7 @@ func TestWorkPage(t *testing.T) {
 	b.run(`globalThis.work = {ready: true, loaded: true, trouble: "", version: 2, can,
 	  functions: [{id: "plan", name: "Plan", does: "Makes a plan.", ready: true, why: "", prepare: null}, {id: "build", name: "Build", does: "Builds a task.", ready: false, why: "This folder keeps no history.", prepare: {button: "Keep a history here", does: "It starts git."}}],
 	  tasks: [{id: "t1", title: "Greeting", do: "Say hello", done: "It says hello"}],
-	  runs: [{id: "r1", title: "Button", engine: "codex", model: "gpt", state: "finished", why: "", button: {}, started: "2026-01-02T09:00:00Z", ended: "2026-01-02T09:05:00Z", branch: "work/button", into: "main", reviewed: false, busy: false},
+	  runs: [{id: "r1", title: "Button", engine: "codex", model: "gpt", state: "finished", yours: true, why: "", button: {}, started: "2026-01-02T09:00:00Z", ended: "2026-01-02T09:05:00Z", branch: "work/button", into: "main", reviewed: false, busy: false},
 	    {id: "r2", title: "Old", engine: "claude", model: "opus", state: "failed", why: "The sign-in ended.", button: {title: "Sign in", address: "https://example.org/in"}, started: "2026-01-01T09:00:00Z", branch: "", into: "", reviewed: false, busy: false}],
 	  jobs: [{id: "job-1", kind: "plan", title: "Add a page", run: "", task: "", state: "running", engine: "claude", model: "opus", text: "Looking", thinking: true, progress: "", steps: [{title: "Read a.go", state: "started"}], failure: "", button: {}, started: "2026-01-02T09:59:00Z",
 	    question: {id: "ask-2", text: "Which page?", choices: [{id: "1", label: "The first"}, {id: "2", label: "The second"}]}}]};

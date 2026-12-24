@@ -270,4 +270,5 @@
 .cw-box li b { font-weight:500; overflow-wrap:anywhere; }
 .cw-box li span { color:var(--muted); font-size:14px; overflow-wrap:anywhere; }
 .cw-box li button { flex:none; }
+.cw-box .cw-body { max-height:9em; margin:4px 0 0; overflow:auto; font-size:14px; line-height:1.5; white-space:pre-line; overflow-wrap:anywhere; }
 @media (max-width:719px) { .cw-box li { flex-wrap:wrap; } .cw-box li > div { flex-basis:100%; } }

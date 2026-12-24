@@ -8,6 +8,8 @@ import (
 
 const (
 	waitsEvery = 5 * time.Second // how often other windows are asked for
+	cutsLooked = 3               // how many of the last conversations can have been cut off
+	cutWaits   = "Marshal was closed before the reply was done. What should happen with your message?"
 	endsKept   = 20
 )
 
@@ -47,8 +49,9 @@ func (c *Chat) Elsewhere() []Waiting {
 		here[id] = true
 		out = append(out, Waiting{Conversation: id, Title: t.name(), Question: t.asked.Text})
 	}
-	for _, w := range c.waits {
+	for _, w := range append(slices.Clone(c.cuts), c.waits...) {
 		if !here[w.Conversation] {
+			here[w.Conversation] = true
 			out = append(out, w)
 		}
 	}
@@ -90,6 +93,46 @@ func (t *talk) name() string {
 		}
 	}
 	return ""
+}
+
+// askCuts finds the conversations whose last reply was cut off by the end of Marshal,
+// so that the first page can say it. They are asked for until each is settled, in
+// whatever window.
+func (c *Chat) askCuts() {
+	defer c.running.Done()
+	all, err := c.needs.Conversations()
+	if err != nil {
+		return // each still says it when it is opened
+	}
+	var cuts []Waiting
+	for _, s := range all[:min(len(all), cutsLooked)] {
+		if !s.ReadOnly {
+			cuts = append(cuts, Waiting{Conversation: s.ID, Title: s.Title, Question: cutWaits})
+		}
+	}
+	tick := time.NewTicker(waitsEvery)
+	defer tick.Stop()
+	for {
+		cuts = slices.DeleteFunc(cuts, func(w Waiting) bool {
+			turns, err := c.needs.Open(w.Conversation)
+			return err != nil || len(turns) == 0 || !turns[len(turns)-1].CutOff
+		})
+		c.mu.Lock()
+		same := slices.Equal(cuts, c.cuts)
+		c.cuts = slices.Clone(cuts)
+		c.mu.Unlock()
+		if !same {
+			c.changed()
+		}
+		if len(cuts) == 0 {
+			return
+		}
+		select {
+		case <-c.ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
 }
 
 // askWaits asks for the questions of other windows until the window closes.

@@ -57,6 +57,7 @@ type Chat struct {
 	start    start    // what a new conversation starts with, as it was told last
 	notices  []string // sentences that belong to no reply, until they are closed
 	waits    []Waiting
+	cuts     []Waiting // conversations whose last reply was cut off
 	ends     []Ended
 	waiting  map[*talk]bool           // conversations in which messages wait
 	left     map[string][]keptMessage // what waited before the start, by kept ID
@@ -231,6 +232,10 @@ func (c *Chat) Begin(changed func()) {
 	if c.needs.Waiting != nil {
 		c.running.Add(1)
 		go c.askWaits()
+	}
+	if c.needs.SendAgain != nil && c.needs.Leave != nil {
+		c.running.Add(1)
+		go c.askCuts()
 	}
 	if c.needs.Two != nil {
 		c.running.Add(1)

@@ -67,6 +67,9 @@ function part(title, ...inside) {
   return box;
 }
 
+// The commit that takes the work of a worker in names a branch that nobody else knows.
+const takenIn = name => String(name || "").replace(/^Merge marshal\/\S+?: /, "Taken in: ");
+
 export function mountConsoleView(slot, board) {
   const reviews = board.id === "reviews";
   const root = make("section", "cv pl-root ct-panel");
@@ -148,7 +151,8 @@ export function mountConsoleView(slot, board) {
     const next = r.next && r.state !== "running" && (state.runs || []).find(x => x.id === r.next);
     return !!r.next && r.state !== "running" && !["stopped", "failed", "declined"].includes(next?.state);
   }
-  const waitsFor = r => r.state === "finished" && !older(r);
+  // Marshal says which results wait for the user, so that every place counts the same.
+  const waitsFor = r => !!r.yours;
 
   // ---- the lanes
   function lane(id, title, items) { return {id, title, items: items.filter(Boolean)}; }
@@ -242,12 +246,12 @@ export function mountConsoleView(slot, board) {
     },
     own({own}) {
       const id = "own:" + own.id, reviewing = (state.jobs || []).some(j => j.kind === "review" && j.task === own.id && j.state === "running");
-      return {mark: "none", name: own.name, why: own.about, run: id, acts: can("reviewown") && [{text: reviewing ? "Reviewing…" : "Review", off: reviewing, run: b => send(b, "reviewown", {id: own.id, ...chosen()})}]};
+      return {mark: "none", name: takenIn(own.name), why: own.about, run: id, acts: can("reviewown") && [{text: reviewing ? "Reviewing…" : "Review", off: reviewing, run: b => send(b, "reviewown", {id: own.id, ...chosen()})}]};
     },
     // A review of changes that no worker made, from an earlier start too.
     kept({kept}) {
       const r = kept.review, found = r.findings || [];
-      return {mark: found.length ? "you" : "ok", name: kept.name || "Your changes", result: found.length ? plural(found.length, "finding") : "Nothing found", why: "",
+      return {mark: found.length ? "you" : "ok", name: takenIn(kept.name) || "Your changes", result: found.length ? plural(found.length, "finding") : "Nothing found", why: "",
         engine: r.engine, who: words(engineName(r.engine), modelName(r.model), ago(r.at, at)), more: [part("What the reviewer found", findings(found))]};
     },
     job({job}) {
@@ -309,7 +313,7 @@ export function mountConsoleView(slot, board) {
   function afterLimit(run, limit, until, busy) {
     const out = [], go = with_ => b => send(b, "goon", {id: run.id, ...with_});
     if (until && can("goonafter")) out.push({text: "Wait until " + clock(until) + ", then go on", first: true, off: busy, run: b => send(b, "goonafter", {id: run.id})});
-    const model = limit.model && (engines[limit.engine]?.model?.options || []).find(m => m.id !== run.model);
+    const model = limit.model && (engines[limit.engine]?.model?.options || []).find(m => ![m.id, m.name, modelName(m.id)].includes(run.model));
     if (model) out.push({text: "Go on now with " + (model.name || modelName(model.id)), off: busy, run: go({engine: limit.engine, model: model.id, effort: ""})});
     for (const id of Object.keys(engines)) {
       if (id !== limit.engine) out.push({text: "Go on now with " + engineName(id), off: busy, run: go(mind.engine === id ? chosen() : {engine: id, model: "", effort: ""})});
@@ -631,7 +635,7 @@ export function mountConsoleView(slot, board) {
       if (x.button) node.lastChild.disabled = !can("prepare");
     });
     const all = lanes(), count = id => all.find(l => l.id === id)?.items.length || 0;
-    const wait = (s.runs || []).filter(r => waitsFor(r) && !r.empty).length, asks = (s.jobs || []).filter(j => j.question).length;
+    const wait = (s.runs || []).filter(r => waitsFor(r)).length, asks = (s.jobs || []).filter(j => j.question).length;
     paintSide(all);
     head.say(!s.loaded ? "" : [count("now") && plural(count("now"), reviews ? "review runs" : "job runs", reviews ? "reviews run" : "jobs run"), asks && plural(asks, "question waits", "questions wait") + " for you", !reviews && wait && plural(wait, "result waits", "results wait") + " for your word"].filter(Boolean).join(" · ") ||
       (reviews ? "Another engine reads what a worker built." : "Say what should be done. You see every change before it is taken in."));

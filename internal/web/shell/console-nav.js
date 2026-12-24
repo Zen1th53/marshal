@@ -71,7 +71,7 @@ export function marks(frame) {
   const waits = f.waits || [], here = f.console?.attention && !f.console.quietResult ? 1 : 0, talks = here + waits.filter(w => w.place === "chat").length;
   if (talks) out.chat = {needs: true, text: talks > 1 ? String(talks) : "", words: talks > 1 ? talks + " questions wait for you" : here ? "waits for you" : "a question waits in another conversation"};
   const places = f.places || {}, work = places.work || {}, jobs = (work.jobs || []).filter(j => j.state === "running");
-  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.state === "finished").length;
+  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length;
   if (asks) out.tasks = {needs: true, words: asks + (asks === 1 ? " question waits for you" : " questions wait for you")};
   else if (ready) out.tasks = {needs: true, text: String(ready), words: ready + (ready === 1 ? " result waits" : " results wait") + " for your word"};
   else if (jobs.length) out.tasks = {text: String(jobs.length), words: jobs.length + (jobs.length === 1 ? " job runs" : " jobs run")};

@@ -657,7 +657,7 @@
       if (!waitsLoading) waitsLoading = import("/console-waits.js").then(function (x) { waitsModule = x; updateWaits(frame); }).catch(function () { waitsLoading = null; });
       return;
     }
-    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait);
+    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
     waitsHost.update(waits);
   }
   function openWait(wait, button) {
@@ -1658,9 +1658,12 @@
     if (f.conversation?.limit && queued.some(function (m) { return m.state === "intent" && !m.held; })) return "The limit is used up.";
     // "needs-you" without a card: what waited was just answered.
     if (c.run === "ready" || c.run === "needs-you" || /^ready$/i.test(state)) {
-      // What waits in the memory is said in the words of its own section.
-      var proposed = (f.places?.memory?.waiting || []).length;
-      return proposed ? (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word." : "Nothing waits on you.";
+      // The same that stands under it with its buttons, and in the memory.
+      var elsewhere = f.waits || [], asks = elsewhere.filter(w => w.blocks).length, more = elsewhere.length;
+      if (asks) return asks === 1 ? "One question waits in another place." : asks + " questions wait in other places.";
+      var proposed = Math.max(elsewhere.filter(w => w.place === "memory").length, (f.places?.memory?.waiting || []).length);
+      if (proposed && proposed >= more) return (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word.";
+      return !more ? "Nothing waits on you." : more === 1 ? "One thing waits for your word." : more + " things wait for your word.";
     }
     return state ? sentence(state.toLowerCase()) : "Marshal Console";
   }

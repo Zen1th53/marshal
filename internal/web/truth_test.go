@@ -260,7 +260,7 @@ func TestWordsToAWorkerAndOldNews(t *testing.T) {
 	b := newBrowser(t)
 	b.section("tasks", "console-tasks.js")
 	b.run(`globalThis.work = {ready: true, loaded: true, version: 1, can: {accept: true, tell: true, build: true, review: true}, functions: [], tasks: [],
-	    runs: [{id: "r", title: "Page", engine: "claude", state: "finished", button: {}, started: "2026-01-02T09:00:00Z", branch: "work/r", into: "main"}],
+	    runs: [{id: "r", title: "Page", engine: "claude", state: "finished", yours: true, button: {}, started: "2026-01-02T09:00:00Z", branch: "work/r", into: "main"}],
 	    jobs: [{id: "j1", kind: "build", title: "Worker", state: "running", engine: "claude", text: "", steps: [], button: {}, started: "2026-01-02T09:00:00Z", tell: true}]};
 	  show({work}); press(slot, "Accept into main")`)
 	b.says(`slot.textContent`, "“Page” is in main now.")

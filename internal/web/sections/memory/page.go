@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"sync"
 	"time"
 )
@@ -298,17 +299,12 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 
 func refused(err error) any { return map[string]any{"status": "refused", "text": err.Error()} }
 
-// Waiting are the names of the memories that wait for the user's word.
-func (p *Page) Waiting() []string {
+// Waiting are the memories that wait for the user's word.
+func (p *Page) Waiting() []Candidate {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	var out []string
-	for _, m := range p.waiting {
-		name := m.Title
-		if name == "" {
-			name = "A memory"
-		}
-		out = append(out, name)
-	}
-	return out
+	return slices.Clone(p.waiting)
 }
+
+// Answers reports whether a press can answer one of them.
+func (p *Page) Answers() bool { return p.needs.Choose != nil || p.needs.ChooseSeen != nil }

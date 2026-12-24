@@ -75,7 +75,9 @@ func TestACutOffMessageIsSentInAnotherWindow(t *testing.T) {
 	t.Parallel()
 	c, p := openCutOff(t)
 	events := make(chan web.Event, 4)
-	c.set(func() { c.turn.CutOff, c.turn.EndedByMarshal, c.turn.State, c.events = false, false, web.TurnRunning, events })
+	c.set(func() {
+		c.turn.CutOff, c.turn.EndedByMarshal, c.turn.State, c.events = false, false, web.TurnRunning, events
+	})
 	events <- web.Event{Kind: web.TextPiece, Text: "Built."}
 	board := p.shows("thread.turns.0.blocks.0.text", "Built.")
 	if at(board, "conversation.queue.0") != nil || at(board, "thread.turns.1") != nil || at(board, "console.run") != "working" {

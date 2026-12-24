@@ -1,13 +1,14 @@
 package sections
 
 import (
+	"cmp"
 	"slices"
 	"time"
 )
 
 // waits puts into the frame everything that waits for the user in another place:
 // first what holds an engine up, then what only waits for a word. Every entry is
-// opened with one press. The question of the open conversation has its own card.
+// opened with one press, and a memory can be answered where it stands. The question of the open conversation has its own card.
 func (p *Pages) waits(frame, console fields) {
 	out := []any{}
 	add := func(place, id, name, text string, blocks bool) {
@@ -31,7 +32,15 @@ func (p *Pages) waits(frame, console fields) {
 		add("architecture", "", "The map", "A new map is drawn and waits for your Accept.", false)
 	}
 	for _, m := range p.memory.Waiting() {
-		add("memory", "", m, "It is remembered only after your word.", false)
+		add("memory", m.ID, cmp.Or(m.Title, "A memory"), "It is remembered only after your word.", false)
+		if p.memory.Answers() {
+			// The answer is given right here, so what would be kept has to stand here too.
+			one := out[len(out)-1].(fields)
+			one["body"], one["choices"], one["seen"] = m.Body, m.Choices, m.Changed
+			if m.Replaces != nil {
+				one["replaces"] = cmp.Or(m.Replaces.Title, "a memory")
+			}
+		}
 	}
 	frame["waits"] = out
 	if attention, _ := console["attention"].(fields); attention != nil {
