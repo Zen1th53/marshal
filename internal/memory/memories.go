@@ -2,6 +2,7 @@ package memory
 
 import (
 	"errors"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/memory/recall"
@@ -64,6 +65,8 @@ func (h *Head) Waiting() ([]Candidate, error) {
 			}
 			if old, ok := kept[m.Replaces]; ok {
 				c.Replaces = &old
+				// Not every window shows Replaces, and the user must know it before the click.
+				c.Choices[0].Label = "Keep instead of “" + short(old.Title) + "”"
 			}
 		}
 		waiting = append(waiting, c)
@@ -73,6 +76,14 @@ func (h *Head) Waiting() ([]Candidate, error) {
 
 // Choose carries out the choice that the user clicked for a candidate.
 func (h *Head) Choose(id, choice string) error { return h.ChooseSeen(id, choice, time.Time{}) }
+
+// short makes a title fit on a button.
+func short(title string) string {
+	if letters := []rune(title); len(letters) > 40 {
+		return strings.TrimSpace(string(letters[:39])) + "…"
+	}
+	return title
+}
 
 // ChooseSeen is Choose for the candidate as the user saw it: seen is its Changed.
 // When it was changed since then, nothing happens and the error says so.

@@ -8,8 +8,9 @@ import (
 
 // TakeIn adds memories from elsewhere with their own times, and says in their
 // history what brought them. An empty ID gets a new one. Left out is what is
-// there already, by its ID or its text, and an ID that the user forgot. What was
-// added is returned also with an error.
+// there already, by its ID or its text, and an ID that the user forgot. But a
+// candidate with the text of a kept one is kept then, and counts as added. What
+// was added is returned also with an error.
 func (b *Book) TakeIn(list []Memory, what string) (added []Memory, err error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -37,12 +38,22 @@ next:
 		if ids[m.ID] {
 			continue
 		}
-		for _, k := range known {
-			if sameText(k, m.Title, m.Body) {
-				continue next
-			}
-		}
 		now := time.Now().UTC()
+		for i, k := range known {
+			if !sameText(k, m.Title, m.Body) {
+				continue
+			}
+			if m.Kept && !k.Kept {
+				// The user said yes to the text, not to the place of another memory.
+				k.Kept, k.Replaces, k.Changed = true, "", after(k.Changed)
+				k.Past = past.Add(k.Past, past.Step{What: past.Kept, At: k.Changed})
+				if err := b.save(k); err != nil {
+					return added, err
+				}
+				known[i], added = k, append(added, k)
+			}
+			continue next
+		}
 		if m.ID == "" {
 			m.ID = newID()
 		}

@@ -73,7 +73,8 @@ func (m Marks) ids() ([]string, error) {
 // long for one becomes several with numbers, and a title that is too long stands
 // whole in the text. The IDs are the same each time.
 func Pieces(m Memory) []Piece {
-	title, body := strings.Join(strings.Fields(m.Title), " "), strings.TrimSpace(strings.ReplaceAll(m.Body, "\r\n", "\n"))
+	title := strings.Join(strings.Fields(strings.ToValidUTF8(m.Title, "")), " ")
+	body := strings.TrimSpace(strings.ReplaceAll(strings.ToValidUTF8(m.Body, ""), "\r\n", "\n"))
 	if body == "" {
 		body = title
 	}

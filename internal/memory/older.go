@@ -2,6 +2,7 @@ package memory
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/memory/earlier"
@@ -71,6 +72,16 @@ func (h *Head) TakeOlder(all []Older) (OlderTaken, error) {
 			list = append(list, remember.Memory{ID: p.ID, Title: title, Body: body, Kind: p.Kind, By: string(by), Kept: p.Kept, Made: p.Made})
 		}
 	}
+	// The kept ones first, so that one is not added as waiting and then kept.
+	slices.SortStableFunc(list, func(a, b remember.Memory) int {
+		switch {
+		case a.Kept && !b.Kept:
+			return -1
+		case b.Kept && !a.Kept:
+			return 1
+		}
+		return 0
+	})
 	added, err := h.book.TakeIn(list, remember.TakenOver)
 	for _, m := range added {
 		if m.Kept {
