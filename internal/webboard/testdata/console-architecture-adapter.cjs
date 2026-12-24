@@ -539,6 +539,69 @@ test('hidden views defer reads; dispose detaches and ignores late replies', asyn
   assert.equal(t.calls.get.length, 2);
 });
 
+test('a place goes into the message box, or into the note of a running goal', async () => {
+  const [component, adapter] = await ready;
+  const order = [], fields = {};
+  const visible = shown => Object.assign(new Node('textarea'), {value: '', getClientRects: () => shown() ? [1] : [], dispatchEvent: e => order.push(['note', e.type])});
+  let manual = true;
+  const box = new Node('div'), note = visible(() => !manual), auto = new Node('div');
+  box.append(visible(() => manual));
+  auto.append(note);
+  box.dispatchEvent = event => order.push([event.type, event.detail]);
+  Object.assign(fields, {'console-composer': box, 'console-auto-dock': auto});
+  document.getElementById = id => fields[id] || null;
+  try {
+    const t = mount(component, adapter, {}, c => ({...c, open: {...c.open, chat: () => order.push(['chat'])}}));
+    const ready = () => { const f = frame('advanced'); f.act = 'token'; return f; };
+    const ask = () => label(t.map, 'Ask the Marshal about this: api');
+    t.update(ready(), {current: 'architecture'});
+    await answer(t.queue, 'live');
+    label(t.map, 'Select api').click();
+    assert.equal(ask(), undefined, 'the box takes no words yet');
+    box.setAttribute('data-takes-draft', 'true');
+    t.update(ready(), {current: 'architecture'});
+    ask().click();
+    assert.deepEqual(order.map(o => o[0]), ['chat', 'marshal-draft'], 'the conversation opens first: the box is hidden before');
+    assert.equal(order[1][1].label, 'Architecture: api');
+    assert.match(order[1][1].text, /^This place in the architecture \(revision \d+\):\n- part api/);
+    assert.equal(note.value, '');
+    order.length = 0;
+    manual = false;
+    note.value = 'Before that';
+    ask().click();
+    assert.deepEqual(order, [['chat'], ['note', 'input']]);
+    assert.match(note.value, /^Before that\n\nThis place in the architecture/);
+    assert.equal(document.activeElement, note);
+    assert.deepEqual(t.calls.posts, [], 'nothing is sent by it');
+  } finally {
+    delete document.getElementById;
+  }
+});
+
+test('the marks of the map are kept in this browser', async () => {
+  const [component, adapter] = await ready;
+  const kept = new Map([['marshal-board-architecture-layers', '{"access":true}']]);
+  const was = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', {configurable: true, value: {getItem: k => kept.get(k) ?? null, setItem: (k, v) => kept.set(k, v)}});
+  try {
+    const t = mount(component, adapter, {});
+    t.update('advanced', {current: 'architecture'});
+    await answer(t.queue, 'live');
+    assert.match(drawings(t.map)[0].attrs['data-layers'], /access/);
+    label(t.map, 'Show all connections').click();
+    const saved = JSON.parse(kept.get('marshal-board-architecture-layers'));
+    assert.deepEqual([saved.edges, saved.access], [false, true]);
+    // A browser that keeps nothing, or something broken, shows the usual marks.
+    kept.set('marshal-board-architecture-layers', '{broken');
+    const next = mount(component, adapter, {});
+    next.update('advanced', {current: 'architecture'});
+    await answer(next.queue, 'live');
+    assert.equal(drawings(next.map)[0].attrs['data-edges'], 'all');
+  } finally {
+    if (was) Object.defineProperty(globalThis, 'localStorage', was); else delete globalThis.localStorage;
+  }
+});
+
 test('the adapter keeps to its slots and the page\'s own transport', () => {
   // What it may do outside them, word for word and once each: keep how the map
   // looks, pass the page's keys on, and put words into the message box.

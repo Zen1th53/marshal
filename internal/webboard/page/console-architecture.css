@@ -127,7 +127,7 @@
 #console-shell .ca-root:has(.ca-bands:not(:empty)) .ca-grid { height:clamp(420px,calc(100dvh - 300px),820px); }
 #console-shell .ca-grid { position:relative; }
 #console-shell .ca-grid:is([data-side="none"],[data-side="over"]) { grid-template-columns:minmax(0,1fr); }
-#console-shell .ca-grid:is([data-side="none"],[data-side="over"]) aside { position:absolute; inset:0 0 0 auto; width:320px; max-width:100%; box-shadow:var(--float); }
+#console-shell .ca-grid:is([data-side="none"],[data-side="over"]) aside { position:absolute; inset:0 0 45px auto; width:320px; max-width:100%; box-shadow:var(--float); }
 #console-shell .ca-grid[data-side="none"] aside { transform:translateX(105%); visibility:hidden; }
 #console-shell .ca-field { container:ca-field / inline-size; position:relative; min-width:0; min-height:0; display:flex; flex-direction:column; }
 #console-shell .ca-stage { position:relative; flex:1; min-height:0; overflow:hidden; }
@@ -346,6 +346,9 @@
   #console-shell .ca-grid { grid-template-columns:minmax(0,1fr); }
   #console-shell .ca-grid[data-side] aside { position:static; width:auto; border-left:0; box-shadow:none; animation:none; }
   #console-shell .ca-grid[data-side="none"] aside { display:none; }
+  #console-shell .ca-foot .ca-layers { display:contents; }
+  #console-shell .ca-foot { flex-wrap:wrap; }
+  #console-shell .ca-zoom .ca-level { display:none; }
   #console-shell .ca-inside { width:auto; }
   #console-shell .ca-field:not(:has([data-framing="true"])) .ca-hint { display:none; }
   #console-shell .ca-field { height:clamp(360px,54vh,560px); }
