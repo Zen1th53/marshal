@@ -197,3 +197,23 @@ func TestWords(t *testing.T) {
 		t.Errorf("not the page's name of Antigravity: %+v", e)
 	}
 }
+
+// limited is the played engine with a limit that has its model in both names.
+type limited struct{ *playedEngine }
+
+func (l limited) Accounts() []engines.Account {
+	all := l.playedEngine.Accounts()
+	all[1].Limits = append(all[1].Limits, engines.Limit{Name: "Opus weekly", Pool: "Opus weekly"}, engines.Limit{Name: "Weekly", Pool: "Opus"})
+	return all
+}
+
+// The terminal window says whose limit it is, once.
+func TestLimitIsNamedOnce(t *testing.T) {
+	alone(t)
+	r := beginWith(t, limited{&playedEngine{Head: engines.New(), opened: make(chan engines.Order, 9)}}, t.TempDir(), t.TempDir())
+	defer r.close()
+	all, err := r.limitsOfTerminal(t.Context())
+	if err != nil || len(all) != 3 || all[0].Name != "5h limit" || all[1].Name != "Opus weekly" || all[2].Name != "Weekly Opus" {
+		t.Fatalf("not the names: %+v %v", all, err)
+	}
+}

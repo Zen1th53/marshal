@@ -133,7 +133,11 @@ func (r *root) limitsOfTerminal(ctx context.Context) ([]terminal.Limit, error) {
 			name += " " + a.Name
 		}
 		for _, l := range a.Limits {
-			out = append(out, terminal.Limit{Engine: name, Name: strings.TrimSpace(l.Name + " " + l.Pool), Used: l.Used, Resets: l.Resets, Asked: l.Asked})
+			window := l.Name
+			if !strings.Contains(window, l.Pool) { // some engines name the model in both
+				window = strings.TrimSpace(window + " " + l.Pool)
+			}
+			out = append(out, terminal.Limit{Engine: name, Name: window, Used: l.Used, Resets: l.Resets, Asked: l.Asked})
 		}
 	}
 	return out, nil
