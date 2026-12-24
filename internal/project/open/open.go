@@ -110,23 +110,34 @@ func find(known []Project, folder string, seen marker) (Project, bool) {
 
 func resolve(folder string) (string, error) {
 	if folder == "" {
-		return "", errors.New("no folder was given")
+		return "", errors.New("No folder was chosen.")
 	}
-	folder, err := filepath.Abs(folder)
+	asked, err := filepath.Abs(folder)
 	if err != nil {
-		return "", fmt.Errorf("the folder cannot be opened: %w", err)
+		return "", unusable(folder, err)
 	}
-	if folder, err = filepath.EvalSymlinks(folder); err != nil {
-		return "", fmt.Errorf("the folder cannot be opened: %w", err)
+	if folder, err = filepath.EvalSymlinks(asked); err != nil {
+		return "", unusable(asked, err)
 	}
 	info, err := os.Stat(folder)
 	if err != nil {
-		return "", fmt.Errorf("the folder cannot be opened: %w", err)
+		return "", unusable(asked, err)
 	}
 	if !info.IsDir() {
-		return "", fmt.Errorf("%s is a file, not a folder", folder)
+		return "", fmt.Errorf("%s is a file, not a folder.", asked)
 	}
 	return folder, nil
+}
+
+// unusable says in one sentence for the user why a folder cannot be opened.
+func unusable(folder string, err error) error {
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("There is no folder %s.", folder)
+	case errors.Is(err, fs.ErrPermission):
+		return fmt.Errorf("Marshal is not allowed to open the folder %s.", folder)
+	}
+	return fmt.Errorf("The folder %s cannot be opened.", folder)
 }
 
 func newID() string {

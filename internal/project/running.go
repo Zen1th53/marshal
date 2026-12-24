@@ -36,6 +36,19 @@ func (p *Project) Enter() (*Presence, error) {
 // can open it. Only this user can read it. "" takes it back.
 func (p *Presence) TellWeb(address string) error { return p.entry.TellWeb(address) }
 
+// Move says that this program has another project open now, or the same one
+// opened anew. Its time and its Web address stay, and it is on the list all the
+// while. to must come from the same head. After an error the list still names the
+// project before.
+func (p *Presence) Move(to *Project) error {
+	before := to.self.Swap(&p.entry.File) // first, so that to never takes this program for another one
+	if err := p.entry.Move(to.ID, to.Folder); err != nil {
+		to.self.Store(before)
+		return err
+	}
+	return nil
+}
+
 // Leave takes this program off the list. Call it once, at the end.
 func (p *Presence) Leave() { p.entry.Leave() }
 
