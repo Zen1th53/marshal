@@ -112,8 +112,9 @@ type Message struct {
 	// nobody chose is "": then the conversation goes on as in its last message, and
 	// a new one begins with what is usual.
 	Engine, Model, Effort string
-	// Permission is the ID of the engine's permission mode. It is "" when nobody
-	// chose one for this conversation; otherwise Engine is set too.
+	// Permission is the ID of the engine's permission mode: the chosen one, or after
+	// a change of the engine the one that engine begins in. Engine is then set too.
+	// "" says that neither was done in this conversation: it goes on as it was.
 	Permission string
 }
 

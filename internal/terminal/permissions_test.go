@@ -84,7 +84,7 @@ func TestPermissions(t *testing.T) {
 	s.pick("Manual", "● Manual")
 	s.pick("Swift", "● Read Only")
 	s.sees("Engine Two Swift · Read Only")
-	s.allowed(s.say(w, "fourth"), "c9", "two", "")
+	s.allowed(s.say(w, "fourth"), "c9", "two", "read")
 	s.ends(w, Event{Kind: Finished})
 	s.pick("On Request", "● On Request")
 
@@ -92,6 +92,21 @@ func TestPermissions(t *testing.T) {
 	s.click("[ New conversation ]")
 	s.sees("Engine Two Swift · Read Only")
 	s.allowed(s.say(w, "fifth"), "", "two", "")
+	s.ends(w, Event{Kind: Finished})
+}
+
+// To another engine and back without a message: the start mode is shown again, so
+// the engine must be told, or it would stay in the mode of the last message.
+func TestPermissionAfterThereAndBack(t *testing.T) {
+	w, needs := permitted()
+	s := sit(t, needs)
+	s.sees("Manual")
+	s.pick("Plan Mode", "● Plan Mode")
+	s.allowed(s.say(w, "first"), "", "one", "plan")
+	s.ends(w, Event{Kind: Finished, Conversation: "c9"})
+	s.pick("Swift", "● Read Only")
+	s.pick("Large", "● Manual")
+	s.allowed(s.say(w, "second"), "c9", "one", "ask")
 	s.ends(w, Event{Kind: Finished})
 }
 

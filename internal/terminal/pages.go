@@ -427,8 +427,11 @@ func (w *window) choose(c Choice) {
 		return func() {
 			engine := w.present().EngineID
 			w.choice = c
-			if c.EngineID != engine { // its modes are others, also when they are called the same
-				w.allowed = allowed{unsent: true}
+			if c.EngineID != engine {
+				// Its modes are others, also when they are called the same. The one that
+				// is shown now is sent too: the conversation may know this engine in
+				// another mode.
+				w.allowed = allowed{engine: c.EngineID, id: w.engine(c.EngineID).UsualPermission, unsent: true}
 			}
 		}, err
 	})

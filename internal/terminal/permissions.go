@@ -54,7 +54,7 @@ func (w *window) permissionChanged(id string) {
 
 // permissionFrom takes over the mode a conversation was last held in.
 func (w *window) permissionFrom(past []Past) {
-	if engine := w.allowed.engine; w.allowed.unsent && (engine == "" || engine == w.present().EngineID) {
+	if w.allowed.unsent && w.allowed.engine == w.present().EngineID {
 		return
 	}
 	for i := len(past) - 1; i >= 0; i-- {
