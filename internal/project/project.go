@@ -1,0 +1,168 @@
+package project
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"runtime"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/project/logs"
+	opennode "github.com/Zen1th53/marshal/internal/project/open"
+	"github.com/Zen1th53/marshal/internal/project/state"
+)
+
+// Project is the handle of one opened folder. It may be used from several
+// goroutines, and several programs may hold the same project at once.
+type Project struct {
+	ID     string // stays the same for this folder
+	Folder string // absolute, symbolic links resolved
+	Name   string // for a title: the folder's own name
+
+	records state.Store
+	journal logs.Journal
+}
+
+// Record is one saved thing. Whoever saves it chooses the kind, a plain word
+// such as "turn", and the key; the bytes are kept as they are.
+type Record struct {
+	Kind  string
+	Key   string
+	Bytes []byte
+	Time  time.Time // left empty: the time of the Put
+}
+
+// Line is one line of the journal.
+type Line struct {
+	Time time.Time // left empty: now
+	Text string    // a short plain sentence
+	Kind string    // may stay empty
+}
+
+// Recent is a folder that was opened before.
+type Recent struct {
+	ID     string
+	Folder string
+	Name   string
+	Opened time.Time // the last time
+}
+
+// KeepIn sets the folder where everything is kept, instead of the user's own
+// state folder. Call it before the first Open.
+func (h *Head) KeepIn(dir string) { h.dir = dir }
+
+// Open opens any folder. It scans nothing and writes nothing into the folder.
+func (h *Head) Open(folder string) (*Project, error) {
+	dir, err := h.projects()
+	if err != nil {
+		return nil, err
+	}
+	p, err := opennode.Open(dir, folder)
+	if err != nil {
+		return nil, err
+	}
+	home := filepath.Join(dir, p.ID)
+	return &Project{
+		ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
+		records: state.Store{Dir: filepath.Join(home, "records")},
+		journal: logs.Journal{File: filepath.Join(home, "journal.jsonl")},
+	}, nil
+}
+
+// Recent returns the folders opened before, newest first. A folder may be gone
+// by now; Open says so.
+func (h *Head) Recent() ([]Recent, error) {
+	dir, err := h.projects()
+	if err != nil {
+		return nil, err
+	}
+	known, err := opennode.Recent(dir)
+	if err != nil {
+		return nil, err
+	}
+	var list []Recent
+	for _, p := range known {
+		list = append(list, Recent{ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder), Opened: p.Opened})
+	}
+	return list, nil
+}
+
+// Put saves a record in one step, in place of the one with the same kind and
+// key. After a crash the old or the new one is there, never a half.
+func (p *Project) Put(r Record) error {
+	if r.Time.IsZero() {
+		r.Time = time.Now()
+	}
+	r.Time = r.Time.UTC()
+	return p.records.Put(state.Record(r))
+}
+
+// Get returns a record, and false when there is none.
+func (p *Project) Get(kind, key string) (Record, bool, error) {
+	r, found, err := p.records.Get(kind, key)
+	return Record(r), found, err
+}
+
+// List returns the records of a kind, oldest first by their time, then by key.
+// When some cannot be read, the others are returned together with the error.
+func (p *Project) List(kind string) ([]Record, error) {
+	found, err := p.records.List(kind)
+	var list []Record
+	for _, r := range found {
+		list = append(list, Record(r))
+	}
+	return list, err
+}
+
+// Delete removes a record. Removing one that is not there is no error.
+func (p *Project) Delete(kind, key string) error { return p.records.Delete(kind, key) }
+
+// Log appends one line to the journal.
+func (p *Project) Log(l Line) error {
+	if l.Time.IsZero() {
+		l.Time = time.Now()
+	}
+	l.Time = l.Time.UTC()
+	return p.journal.Append(logs.Line(l))
+}
+
+// LastLines returns the last n lines of the journal, the newest at the end.
+func (p *Project) LastLines(n int) ([]Line, error) {
+	found, err := p.journal.Last(n)
+	var list []Line
+	for _, l := range found {
+		list = append(list, Line(l))
+	}
+	return list, err
+}
+
+// projects is the folder that holds one sub-folder per project.
+func (h *Head) projects() (string, error) {
+	dir := h.dir
+	if dir == "" {
+		var err error
+		if dir, err = stateDir(); err != nil {
+			return "", err
+		}
+	}
+	return filepath.Join(dir, "projects"), nil
+}
+
+// stateDir is a folder of its own beside what earlier versions keep for this
+// user, so that they do not meet:
+//
+//	macOS   ~/Library/Application Support/Marshal/tree
+//	others  $XDG_STATE_HOME/marshal/tree or ~/.local/state/marshal/tree
+func stateDir() (string, error) {
+	home, err := os.UserHomeDir()
+	if err != nil || !filepath.IsAbs(home) {
+		return "", errors.New("this user has no home folder, so Marshal has no place to save")
+	}
+	if runtime.GOOS == "darwin" {
+		return filepath.Join(home, "Library", "Application Support", "Marshal", "tree"), nil
+	}
+	if dir := os.Getenv("XDG_STATE_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "marshal", "tree"), nil
+	}
+	return filepath.Join(home, ".local", "state", "marshal", "tree"), nil
+}
