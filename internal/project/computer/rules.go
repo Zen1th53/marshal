@@ -8,22 +8,31 @@ import (
 // Warning is one thing the user should know: why, what was measured, and one
 // suggestion. It never stops or limits any work by itself.
 type Warning struct {
-	Kind    string // Hot, Memory, Disk or Load
+	Kind    string // one of those below
 	Reason  string // a few words
-	Reading string
+	Name    string // of the device that is meant, when there can be several
+	Reading string // holds no name
 	Advice  string // one sentence without its full stop
 }
 
 const (
-	Hot    = "hot"
-	Memory = "memory"
-	Disk   = "disk"
-	Load   = "load"
+	Hot       = "hot"
+	Throttled = "throttled"
+	Graphics  = "graphics"
+	Drive     = "drive"
+	Disk      = "disk"  // the one with the project
+	OtherDisk = "disks" // another one that Marshal's work fills
+	Memory    = "memory"
+	Load      = "load"
 )
 
+// urgency is the order in which warnings are told.
+var urgency = []string{Hot, Throttled, Graphics, Drive, Disk, OtherDisk, Memory, Load}
+
 const (
-	hotFrom, hotUntil = 90, 85 // degrees, on the average of hotFor
-	hotFor            = 30 * time.Second
+	// How often in a minute the processor slowed itself down.
+	slowedFrom, slowedUntil = 100, 50
+	slowedFor               = 30 * time.Second // the least time that is counted over
 
 	lowMemory      = 8 << 30 // bytes, or a tenth of the memory when that is less
 	lowMemoryShare = 0.10
@@ -43,30 +52,43 @@ const (
 // rule decides from the samples, oldest first, whether a warning holds now.
 type rule struct {
 	kind, reason, advice string
-	on                   func(all []Sample, was bool) bool
-	reading              func(Sample) string
+	on                   func(all []Sample, was bool, g Guard) bool
+	reading              func(all []Sample) string
 }
 
-// rules in the order of their urgency.
+// rules for what there is one of; ofDevices has the others.
 var rules = []rule{
-	{Hot, "The computer is hot", "Consider fewer workers until it cools", isHot, func(s Sample) string {
-		if s.CelsiusKnown {
-			return fmt.Sprintf("processor at %.0f °C", s.Celsius)
+	{Hot, "The computer is hot", "Consider fewer workers until it cools", isHot, func(all []Sample) string {
+		if s := newest(all); s.CelsiusKnown {
+			return "processor at " + degreesText(s.Celsius)
 		}
 		return "macOS slows it down against the heat"
 	}},
-	{Disk, "The disk is almost full", "Remove what you do not need before you start more work", func(all []Sample, was bool) bool {
-		s := all[len(all)-1]
+	{Throttled, "The processor slows itself down against the heat", "Consider fewer workers until it cools", isSlowed, func(all []Sample) string {
+		often, _ := slowed(all)
+		return fmt.Sprintf("about %.0f times a minute", often)
+	}},
+	{Disk, "The disk is almost full", "Remove what you do not need before you start more work", func(all []Sample, was bool, _ Guard) bool {
+		s := newest(all)
 		return s.DiskKnown && short(s.DiskFree, s.DiskTotal, lowDisk, lowDiskShare, was)
-	}, func(s Sample) string { return size(s.DiskFree) + " of " + size(s.DiskTotal) + " free" }},
-	{Memory, "Memory is running low", "Close programs you do not need, or use fewer workers", func(all []Sample, was bool) bool {
-		s := all[len(all)-1]
+	}, func(all []Sample) string {
+		s := newest(all)
+		return size(s.DiskFree) + " of " + size(s.DiskTotal) + " free"
+	}},
+	{Memory, "Memory is running low", "Close programs you do not need, or use fewer workers", func(all []Sample, was bool, _ Guard) bool {
+		s := newest(all)
 		return s.MemoryKnown && short(s.MemoryFree, s.MemoryTotal, lowMemory, lowMemoryShare, was)
-	}, func(s Sample) string { return size(s.MemoryFree) + " of " + size(s.MemoryTotal) + " free" }},
-	{Load, "The computer is busy", "Let running work finish before you start more", isBusy, func(s Sample) string {
+	}, func(all []Sample) string {
+		s := newest(all)
+		return size(s.MemoryFree) + " of " + size(s.MemoryTotal) + " free"
+	}},
+	{Load, "The computer is busy", "Let running work finish before you start more", isBusy, func(all []Sample) string {
+		s := newest(all)
 		return fmt.Sprintf("load %.1f on %d processor threads", s.Load[0], s.Threads)
 	}},
 }
+
+func newest(all []Sample) Sample { return all[len(all)-1] }
 
 func short(free, total uint64, least, share float64, was bool) bool {
 	limit := min(least, float64(total)*share)
@@ -76,7 +98,10 @@ func short(free, total uint64, least, share float64, was bool) bool {
 	return float64(free) < limit
 }
 
-func isHot(all []Sample, was bool) bool {
+func isHot(all []Sample, was bool, g Guard) bool {
+	if g.Off {
+		return false
+	}
 	last := all[len(all)-1]
 	switch last.Heat {
 	case "heavy", "trapping", "sleeping":
@@ -85,7 +110,7 @@ func isHot(all []Sample, was bool) bool {
 	var sum float64
 	n := 0
 	for _, s := range all {
-		if s.CelsiusKnown && last.At.Sub(s.At) <= hotFor {
+		if s.CelsiusKnown && last.At.Sub(s.At) <= g.Over {
 			sum += s.Celsius
 			n++
 		}
@@ -94,12 +119,37 @@ func isHot(all []Sample, was bool) bool {
 		return false
 	}
 	if was {
-		return sum/float64(n) >= hotUntil
+		return sum/float64(n) >= g.Until
 	}
-	return sum/float64(n) > hotFrom
+	return sum/float64(n) > g.From
 }
 
-func isBusy(all []Sample, was bool) bool {
+func isSlowed(all []Sample, was bool, g Guard) bool {
+	often, known := slowed(all)
+	return known && !g.Off && (often > slowedFrom || was && often > slowedUntil)
+}
+
+// slowed is how often in a minute the processor slowed itself down in the last
+// minute. It is not known until that was watched for a while.
+func slowed(all []Sample) (often float64, known bool) {
+	last := all[len(all)-1]
+	first := last
+	for i := len(all) - 1; i >= 0; i-- {
+		s := all[i]
+		// A smaller number later means that the counter began anew.
+		if !s.SlowedKnown || s.Slowed > first.Slowed || last.At.Sub(s.At) > time.Minute {
+			break
+		}
+		first = s
+	}
+	over := last.At.Sub(first.At)
+	if over < slowedFor {
+		return 0, false
+	}
+	return float64(last.Slowed-first.Slowed) / over.Minutes(), true
+}
+
+func isBusy(all []Sample, was bool, _ Guard) bool {
 	if was {
 		_, high, busy, ok := over(all, calmFor)
 		return !ok && all[len(all)-1].LoadKnown || ok && (high > loadUntil || busy >= busyUntil)
