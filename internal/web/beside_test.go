@@ -138,6 +138,7 @@ func TestBesideAPartWithASharedList(t *testing.T) {
 	p.shows("places.map.talks.part:shop.0.text", "Because.")
 
 	// This one has ended before the window looked for it.
+	p.waitFor("the emptied list", func() bool { return p.waits() == "" })
 	p.tell(map[string]any{"action": "send", "text": "wait"})
 	p.says(p.do("map", "talk", fields{"kind": "part", "id": "shop", "words": "Sure?"}), "done")
 	p.shows("places.map.talks.part:shop.1.state", "waits")
