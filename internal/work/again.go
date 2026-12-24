@@ -1,6 +1,7 @@
 package work
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -39,6 +40,12 @@ func (h *Head) newRework(ctx context.Context, o ReworkOrder, chat bool) (*job, e
 		if effort != "" {
 			o.Engine.Effort = effort
 		}
+	}
+	if k.Branch == "" && k.From != "" {
+		// It was to go on with earlier work and never began, so that is still to do.
+		o.Run, o.Note = k.From, cmp.Or(strings.TrimSpace(o.Note), k.Note)
+		o.Findings, o.Solve = o.Findings || k.AskFindings, o.Solve || k.AskSolve
+		return h.newRework(ctx, o, chat)
 	}
 	order := BuildOrder{Task: k.Task, Engine: o.Engine, Now: o.Now, NotBefore: o.NotBefore, Then: o.Then}
 	if k.Branch == "" { // it never started, so there is nothing to go on from

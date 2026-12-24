@@ -88,6 +88,9 @@ func (h *Head) Digest() (string, error) {
 		if j.What == "plan" || j.What == "design" || j.What == "check" || j.What == "review" && j.Run == "" {
 			say("Also runs now: %s, %s", j.What, j.Title)
 		}
+		if j.Question != nil && j.What != "build" {
+			say("  the %s asks the user, who answers with a click; you cannot, so tell the user and do not wait: %s", j.What, oneLine(j.Question.Text, 300))
+		}
 	}
 	if g, err := h.Goal(); err == nil {
 		if g.Design != "" {

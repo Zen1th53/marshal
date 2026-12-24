@@ -356,7 +356,7 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 	var text strings.Builder
 	var sum Facts
 	for {
-		last := h.reply(ctx, j, s, m, &text, stopped)
+		last, cutOff := h.reply(ctx, j, s, m, &text, stopped)
 		sum.TokensIn += last.Facts.TokensIn
 		sum.TokensOut += last.Facts.TokensOut
 		sum.Duration += last.Facts.Duration
@@ -372,12 +372,16 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 			}
 			return text.String(), last
 		}
+		if cutOff {
+			words = "The user interrupts you with this:\n" + words + "\n\nAnswer it, or take it into account. Then go on where you were and bring your task to its end, unless the user has just told you otherwise."
+		}
 		m = Message{Text: words}
 	}
 }
 
-// reply sends one message and passes the reply on. It returns its last event.
-func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *strings.Builder, stopped Event) Event {
+// reply sends one message and passes the reply on. It returns its last event, and
+// whether the user's words have cut it off.
+func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *strings.Builder, stopped Event) (last Event, cutOff bool) {
 	// The engine is first asked to stop, and cut off only when it does not.
 	sending, cut := context.WithCancel(context.WithoutCancel(ctx))
 	defer cut()
@@ -390,8 +394,9 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 			stop, late = nil, time.After(patience)
 			go h.needs.Engine.Cancel(s)
 		case <-late:
-			return stopped
+			return stopped, false
 		case <-j.hurry:
+			cutOff = true
 			go h.needs.Engine.Cancel(s)
 		case e, open := <-stream:
 			j.hear()
@@ -400,11 +405,11 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 				if open && e.Facts.Engine != "" {
 					stopped.Facts = e.Facts
 				}
-				return stopped
+				return stopped, false
 			case !open:
-				return Event{Kind: Failed, Text: "The engine ended before its answer was complete."}
+				return Event{Kind: Failed, Text: "The engine ended before its answer was complete."}, false
 			case e.Kind == Finished || e.Kind == Failed:
-				return e
+				return e, cutOff
 			case e.Kind == TextPiece:
 				if text.Len() < mostText {
 					if apart && text.Len() > 0 {

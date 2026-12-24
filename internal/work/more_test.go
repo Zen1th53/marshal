@@ -258,6 +258,35 @@ func TestLeftoversAndBring(t *testing.T) {
 	}
 }
 
+// Only what a reviewer left counts as a stray, never a folder on a branch: it can
+// belong to a worker of another project in the same repository.
+func TestStrays(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	k, _ := b.load(b.build("Say hello").ID)
+	home := filepath.Dir(k.Path)
+	b.git("worktree", "add", "-q", "-b", "foreign", filepath.Join(home, "foreign"))
+	b.git("worktree", "add", "-q", "--detach", filepath.Join(home, "stray"))
+	b.git("worktree", "add", "-q", "--detach", filepath.Join(home, "fresh"))
+	old := time.Now().Add(-48 * time.Hour)
+	os.Chtimes(filepath.Join(home, "foreign"), old, old)
+	os.Chtimes(filepath.Join(home, "stray"), old, old)
+	all, err := b.Leftovers(ctx)
+	ids := []string{"folder:foreign", "folder:fresh"}
+	n := 0
+	for _, one := range all {
+		if strings.HasPrefix(one.ID, "folder:") {
+			ids = append(ids, one.ID)
+			n++
+		}
+	}
+	if err != nil || n != 1 || ids[2] != "folder:stray" {
+		t.Fatalf("%+v %v", all, err)
+	}
+	if done, _ := b.RemoveLeftovers(ctx, ids, true, true); done.Folders != 1 || read(filepath.Join(home, "foreign"), "a.txt") == "" || read(filepath.Join(home, "fresh"), "a.txt") == "" {
+		t.Errorf("%+v", done)
+	}
+}
+
 func TestIdentity(t *testing.T) {
 	b, ctx := newBench(t), context.Background()
 	if who := b.Identity(ctx); who.Why == "" {

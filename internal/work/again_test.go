@@ -240,8 +240,11 @@ func TestSayAndTalk(t *testing.T) {
 	<-begun
 	b.Talk(id, false)
 	until(t, "the end", func() bool { return b.run(id).State != Running })
+	if !strings.Contains(s.told[1], "How far are you?") || !strings.Contains(s.told[1], "bring your task to its end") || s.told[2] != "Go on" {
+		t.Errorf("told %q", s.told[1:])
+	}
 	run := b.run(id)
-	if run.State != RunFinished || run.TokensIn != 30 || len(s.opened) != 1 || !strings.Contains(run.Report, "Yes: How far are you?") || !strings.Contains(run.Report, "Yes: Go on") {
+	if run.State != RunFinished || run.TokensIn != 30 || len(s.opened) != 1 || !strings.Contains(run.Report, "Yes: The user interrupt") || !strings.Contains(run.Report, "Yes: Go on") {
 		t.Errorf("%+v", run)
 	}
 	if err := b.Say(id, "Late", false); err == nil {
@@ -324,6 +327,27 @@ func textOf(events []Event) string {
 		all = append(all, e.Text+e.Activity.Title)
 	}
 	return strings.Join(all, "\n")
+}
+
+// Work that was sent back and stopped before it began is still sent back.
+func TestReworkThatNeverBegan(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	s := b.scripted(func(folder, text string, _ <-chan struct{}) string {
+		put(t, folder, "a.txt", read(folder, "a.txt")+"more\n")
+		return "Done."
+	})
+	_, first := b.last(b.Build(ctx, BuildOrder{Task: Task{Title: "Count"}}))
+	events := b.Rework(ctx, ReworkOrder{Run: first.ID, Note: "Keep it short", NotBefore: time.Now().Add(time.Hour)})
+	id := (<-events).Job
+	b.Stop(id)
+	b.replay(events)
+	if b.run(id).State != RunStopped || b.run(first.ID).Next != "" {
+		t.Errorf("%+v", b.run(id))
+	}
+	_, again := b.last(b.Rework(ctx, ReworkOrder{Run: id}))
+	if again.From != first.ID || again.Added != 2 || again.Note != "Keep it short" || !strings.Contains(s.told[1], "Keep it short") {
+		t.Errorf("%+v", again)
+	}
 }
 
 // What was ordered to follow follows by itself: a merge only after a clean review.

@@ -26,6 +26,8 @@ type kept struct {
 	Choice     EngineChoice // as it was ordered; Run has the engine's name for the screen
 	Solve      []string     // files that had conflicts, which must have no marks when they are merged
 	ReviewLock string       // as Lock, for the review that runs
+
+	AskFindings, AskSolve bool // how it was sent back, for when it was stopped before it began
 }
 
 // Runs returns every run, the newest first. A run whose Marshal was cut off is

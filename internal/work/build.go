@@ -70,15 +70,13 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	if from != nil {
 		k.From, k.Top, k.Sub = from.ID, from.Top, from.Sub
+		k.AskFindings, k.AskSolve = len(told.Findings) > 0, solve
 		if from.Into != "" {
 			k.Into = from.Into
 		}
 	}
 	if err := h.save(k); err != nil {
 		return fail(err)
-	}
-	if from != nil {
-		_ = h.change(from.ID, func(old *kept) { old.Next = k.ID }) // else the older one only does not name it
 	}
 	if !h.waitTurn(ctx, j, o, choice.Engine) {
 		k.Why = "It was stopped before it started."
@@ -113,6 +111,9 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		j.step("unsaved", "Starts from your last commit; changes you have not committed are not in it", ActivityDone)
 	}
 	k.Branch, k.Path = folder.Branch, folder.Path
+	if from != nil {
+		_ = h.change(from.ID, func(old *kept) { old.Next = k.ID }) // else the older one only does not name it
+	}
 	if solve && !told.Merged {
 		if told.Conflict, err = rework.Meet(whole, git.Run, folder.Path, mine); err != nil {
 			_ = h.workers.Settle(whole, folder, task.Title)

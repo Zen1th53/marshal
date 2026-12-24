@@ -5,6 +5,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -34,13 +35,33 @@ func There(folder string) bool {
 	return folder != "" && err == nil && info.IsDir()
 }
 
-// Strays are folders in home that belong to none of the known names and that nobody
-// has touched for a day: left by a reviewer or a test when Marshal was cut off.
-func Strays(home string, known func(name string) bool) (paths []string) {
-	entries, _ := os.ReadDir(home)
-	for _, e := range entries {
-		if info, err := e.Info(); err == nil && e.IsDir() && !known(e.Name()) && time.Since(info.ModTime()) > 24*time.Hour {
-			paths = append(paths, filepath.Join(home, e.Name()))
+// Strays are folders that a reviewer or a test left in home when Marshal was cut
+// off. known are the names that belong to a run here. Runs of another project in
+// the same repository are not known here, so a folder counts only when it is on no
+// branch, all of its commits are on some branch, and nobody has touched it for a day.
+func Strays(ctx context.Context, git Git, top, home string, known func(name string) bool) (paths []string) {
+	if real, err := filepath.EvalSymlinks(home); err == nil {
+		home = real
+	}
+	out, _, _ := git(ctx, top, "worktree", "list", "--porcelain", "-z")
+	for _, block := range strings.Split(out, "\x00\x00") {
+		path, head, loose := "", "", false
+		for _, line := range strings.Split(block, "\x00") {
+			if p, ok := strings.CutPrefix(line, "worktree "); ok {
+				path = filepath.FromSlash(p)
+			} else if c, ok := strings.CutPrefix(line, "HEAD "); ok {
+				head = c
+			}
+			loose = loose || line == "detached"
+		}
+		if !loose || head == "" || filepath.Dir(path) != home || known(filepath.Base(path)) {
+			continue
+		}
+		if info, err := os.Stat(path); err != nil || time.Since(info.ModTime()) < 24*time.Hour {
+			continue
+		}
+		if on, _, code := git(ctx, top, "for-each-ref", "--count=1", "--contains="+head, "--format=%(refname)", "refs/heads"); code == 0 && on != "" {
+			paths = append(paths, path)
 		}
 	}
 	return paths

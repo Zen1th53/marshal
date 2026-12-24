@@ -6,7 +6,6 @@ import (
 	"errors"
 	"path/filepath"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/deliver"
@@ -51,8 +50,8 @@ func (h *Head) Leftovers(ctx context.Context) ([]Leftover, error) {
 	for _, j := range h.running() {
 		names[j.id] = true
 	}
-	for home := range homes {
-		for _, path := range leftover.Strays(home, func(name string) bool { return names[name] }) {
+	for home, top := range homes {
+		for _, path := range leftover.Strays(ctx, git.Run, top, home, func(name string) bool { return names[name] }) {
 			all = append(all, Leftover{ID: "folder:" + filepath.Base(path), Title: "A folder that was left when Marshal was cut off", Folder: true, Size: leftover.Size(ctx, path)})
 		}
 	}
@@ -163,14 +162,14 @@ func (h *Head) RemoveLeftovers(ctx context.Context, ids []string, branches, lose
 		}
 	}
 	for home, top := range homes {
-		for _, path := range leftover.Strays(home, func(name string) bool { return names[name] }) {
+		for _, path := range leftover.Strays(ctx, git.Run, top, home, func(name string) bool { return names[name] }) {
 			if slices.Contains(ids, "folder:"+filepath.Base(path)) {
 				size := leftover.Size(ctx, path)
-				if h.workers.Drop(ctx, top, path); !leftover.There(path) {
+				if h.workers.Clear(ctx, top, path); !leftover.There(path) {
 					done.Folders++
 					done.Freed += size
 				} else {
-					stays(strings.TrimSpace(filepath.Base(path)), "could not be taken away.")
+					stays("A folder that was left when Marshal was cut off", "stays, because it has files that are in no commit.")
 				}
 			}
 		}
