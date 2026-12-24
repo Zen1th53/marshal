@@ -50,6 +50,7 @@ type (
 	MapLine           = architecture.Line
 	MapArea           = architecture.Area
 	MapRevision       = architecture.Revision
+	PartFunction      = architecture.PartFunction
 	MapEvent          = architecture.Event
 	MapActivity       = architecture.Activity
 	MapQuestion       = architecture.Question

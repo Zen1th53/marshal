@@ -330,6 +330,7 @@ func TestMap(t *testing.T) {
 	}
 	var mu sync.Mutex
 	drawn, accepted, digest := false, false, "one"
+	restored := make(chan int, 1)
 	needs.Map = web.MapNeeds{
 		Show: func(l web.MapLook) (web.Drawing, error) {
 			mu.Lock()
@@ -346,6 +347,16 @@ func TestMap(t *testing.T) {
 			d.Lines = []web.MapLine{{ID: "l1", From: "shop", To: "store", Label: "saves"}}
 			d.Areas = []web.MapArea{{ID: "a", Name: "Back", Parts: []string{"store"}}}
 			return d, nil
+		},
+		ShowAt: func(revision int, _ web.MapLook) (web.Drawing, error) {
+			if revision != 7 {
+				return web.Drawing{}, errors.New("This revision is not kept.")
+			}
+			return web.Drawing{Revision: 7, Digest: "seven", Parts: []web.MapBox{{ID: "old", Name: "Older part"}}}, nil
+		},
+		Restore: func(revision int) error { restored <- revision; return nil },
+		Functions: func() (map[string][]web.PartFunction, error) {
+			return map[string][]web.PartFunction{"store": {{ID: "save", Title: "Keeps an order", Status: "partial"}}}, nil
 		},
 		Create: func(context.Context, string) <-chan web.MapEvent {
 			mu.Lock()
@@ -389,6 +400,14 @@ func TestMap(t *testing.T) {
 	if at(m, "layouts.sub:shop.nodes.0.id") != "price" || at(m, "connections.l1.carries") != "saves" || at(m, "groups.architecture.0.name") != "Back" ||
 		at(m, "proposal.revision") != 1.0 || len(at(m, "layouts.architecture.edges.0.points").([]any)) < 2 {
 		t.Fatalf("the map is %v", m)
+	}
+	if at(p.json("GET", "/api/places/map?what=revision&number=7", nil), "map.parts.old.name") != "Older part" {
+		t.Error("an earlier revision cannot be opened")
+	}
+	p.says(p.json("GET", "/api/places/map?what=revision&number=8", nil), "refused", "not kept")
+	p.says(p.do("map", "restore", fields{"revision": 7}), "done")
+	if got := <-restored; got != 7 {
+		t.Errorf("went back to %d", got)
 	}
 	pressMap(t, m)
 	if old := p.do("map", "accept", fields{"revision": 1, "digest": "old"}); old["state"] != "changed" {

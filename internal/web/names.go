@@ -38,6 +38,7 @@ type (
 	MapLine           = sections.MapLine
 	MapArea           = sections.MapArea
 	MapRevision       = sections.MapRevision
+	PartFunction      = sections.PartFunction
 	MapEvent          = sections.MapEvent
 	MapActivity       = sections.MapActivity
 	MapQuestion       = sections.MapQuestion

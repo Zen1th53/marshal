@@ -23,6 +23,14 @@ type Needs struct {
 	// Show draws one level. ErrNoMap is the empty state.
 	Show    func(l Look) (Drawing, error)
 	History func() ([]Revision, error)
+	// ShowAt is Show for an earlier revision. Without it history is only a list.
+	ShowAt func(revision int, l Look) (Drawing, error)
+	// Restore makes an earlier revision the newest one again, as a new revision
+	// that waits for the user's Accept.
+	Restore func(revision int) error
+	// Functions tells for each part, by its ID, how far its functions are. "" is
+	// what belongs to no part. It is asked whenever the map is read.
+	Functions func() (map[string][]PartFunction, error)
 	// Create draws a new map after the user's wish, which may be empty. Answer
 	// answers a question in it.
 	Create func(ctx context.Context, wish string) <-chan Event
@@ -96,6 +104,13 @@ type Revision struct {
 	Accepted bool   `json:"accepted"`
 	Parts    int    `json:"parts"`
 	Lines    int    `json:"lines"`
+}
+
+// PartFunction is one thing that a part does.
+type PartFunction struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Status string `json:"status"` // "works", "partial", "stub", "dead" or "unknown"
 }
 
 // The kinds of an Event. A drawing ends with Finished or Failed.

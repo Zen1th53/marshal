@@ -350,6 +350,7 @@ function diffSnapshots(before, now) {
     } else {
       const a = beforeParts[id], b = nowParts[id];
       const diffs = [];
+      if ((a.name || "") !== (b.name || "")) diffs.push({ field: "Name", before: a.name || "—", after: b.name || "—" });
       if ((a.purpose || "") !== (b.purpose || "")) diffs.push({ field: "Purpose", before: a.purpose || "—", after: b.purpose || "—" });
       if ((a.parent || "") !== (b.parent || "")) diffs.push({ field: "Area", before: a.parent || "top level", after: b.parent || "top level" });
       if ((a.kind || "") !== (b.kind || "")) diffs.push({ field: "Kind", before: a.kind || "—", after: b.kind || "—" });
@@ -879,7 +880,7 @@ export function architecture(root, actions = {}) {
         { "aria-label": "Accept revision " + accept.revision, class: "ca-accept", ...(desk() ? { title: accept.blocked ? "Accept waits: " + accept.reason : acceptSummary() } : {}) });
       yes.disabled = !!(accept.blocked || accept.pending);
       if (actions.accept) verdict.append(yes);
-    } else if (snapshot && !code && actions.comment) {
+    } else if (snapshot && !snapshot.selected && !code && actions.comment) {
       verdict.append(button("Change the map", () => { returning = !returning; returnAbout = ""; sideTab = ""; redraw(); (returning ? graph.querySelectorAll("textarea")[0] : null)?.focus(); },
         { "aria-label": "Change the map", "aria-expanded": String(returning), class: "ca-quiet" }));
     }
@@ -920,7 +921,8 @@ export function architecture(root, actions = {}) {
     }
     if (!(desk() && held) && lastFrame.architecture?.withdrawn && snapshot.proposal && !accept?.blocked) band("stop", lastFrame.architecture.withdrawn);
     if (snapshot.selected && actions.revision) bandIn(chosen, "back", "This is " + revisionName(snapshot.selected).replace("Before · ", "").replace("Now · ", "") + ".",
-      button("Back to now", () => live.desk?.past?.number ? live.desk.openPast(0) : actions.revision(""), { "aria-label": "Back to now" }));
+      button("Back to now", () => live.desk?.past?.number ? live.desk.openPast(0) : actions.revision(""), { "aria-label": "Back to now" }),
+      ...(actions.restore ? [button("Return to this map", event => actions.restore(snapshot.selected.revision, event.currentTarget), { "aria-label": "Return to this map", title: "It becomes a new revision, and you accept it before it counts" })] : []));
     else if (live.compare?.ref) {
       const label = refLabel(live.compare.ref);
       const stopBtn = actions.compare ? [button("Stop comparing", () => { sideTab = ""; actions.compare(""); }, { "aria-label": "Stop comparing" })] : [];
@@ -1135,7 +1137,7 @@ export function architecture(root, actions = {}) {
     });
     const revisions = snapshot.revisions || [];
     if (!full && !code && actions.look) side("Code", "Look in the code", "look");
-    if (!full && !code && actions.conform) {
+    if (!full && !code && !snapshot.selected && actions.conform) {
       const check = button(live.busy === "conform" ? "Comparing…" : "Compare with the code", event => actions.conform(event.currentTarget), { "aria-label": "Compare with the code", class: "ca-choice" });
       check.disabled = !!live.busy;
       right.append(check);
@@ -2000,6 +2002,14 @@ export function architecture(root, actions = {}) {
     topic(host, title, () => canvas);
     askButton(host, regionArea?.name || (ids.length === 1 ? nameOf(ids[0]) : count(ids.length, what) + ": " + list(ids.map(nameOf), 3)),
       !logic && { kind: "area", id: regionArea?.id || "", parts: ids, lines: inner.map(l => l.id) });
+    if (!logic && !snapshot.selected && actions.comment) host.append(button("Ask for a change of these", () => {
+      returnText = ids.map(nameOf).join(", ") + ": " + returnText;
+      returning = true;
+      full = false;
+      sideTab = "";
+      redraw();
+      graph.querySelectorAll("textarea")[0]?.focus();
+    }, { "aria-label": "Ask for a change of these parts", class: "ca-quiet ca-link" }));
     host.append(element("p", "Shift and a press on the map takes a " + what + " in or out.", { class: "ca-muted" }));
     const place = reviewed() && areaPlace();
     if (place) panels.requests(host, place, title);
@@ -2196,7 +2206,7 @@ export function architecture(root, actions = {}) {
 
   function drawCompare(host) {
     const label = refLabel(live.compare?.ref || "");
-    topic(host, "Compare with " + label, () => controls.querySelector?.('[aria-label="History"]'));
+    topic(host, "Compare with " + label, () => controls.querySelector?.('[aria-label="Earlier revisions"]'));
     if (live.compare?.phase === "loading") {
       host.append(element("p", "Reading " + label + "…"));
       return;
@@ -2213,13 +2223,13 @@ export function architecture(root, actions = {}) {
     }
     if (d.addedParts.length) {
       heading(host, "Added parts · " + d.addedParts.length);
-      for (const item of d.addedParts) row(host, item.id, item.after.purpose || "added", () => reveal(item.id), "ca-row-new");
+      for (const item of d.addedParts) row(host, item.after.name || item.id, item.after.purpose || "added", () => reveal(item.id), "ca-row-new");
     }
     if (d.changedParts.length) {
       heading(host, "Changed parts · " + d.changedParts.length);
       for (const item of d.changedParts) {
         const card = element("div", null, { class: "ca-cmp-card" });
-        const headBtn = button(item.id, () => reveal(item.id), { "aria-label": "Show " + item.id, class: "ca-cmp-title" });
+        const headBtn = button(item.after.name || item.id, () => reveal(item.id), { "aria-label": "Show " + (item.after.name || item.id), class: "ca-cmp-title" });
         card.append(headBtn);
         for (const diff of item.diffs) {
           const dl = element("dl", null, { class: "ca-cmp-dl" });
@@ -2233,7 +2243,7 @@ export function architecture(root, actions = {}) {
       heading(host, "Removed parts · " + d.removedParts.length);
       for (const item of d.removedParts) {
         const card = element("div", null, { class: "ca-cmp-card ca-cmp-removed" });
-        card.append(element("b", item.id), element("p", item.before.purpose || "Removed in this revision."));
+        card.append(element("b", item.before.name || item.id), element("p", item.before.purpose || "Removed in this revision."));
         host.append(card);
       }
     }
@@ -2253,7 +2263,8 @@ export function architecture(root, actions = {}) {
     }
   }
 
-  // Every revision there was, the newest first. Only the last one can be drawn.
+  // Every revision there was, the newest first. Each can be opened, and compared
+  // with the newest.
   function drawRevisions(host) {
     topic(host, "History", () => controls.querySelector?.('[aria-label="Earlier revisions"]'));
     for (const r of snapshot.revisions || []) {
@@ -2261,6 +2272,10 @@ export function architecture(root, actions = {}) {
       box.append(element("b", "Revision " + r.number + (r.number === snapshot.revision ? " · on the map" : "")), element("span", r.accepted ? "accepted" : "not accepted", { class: "ca-pill ca-pill-" + (r.accepted ? "ok" : "muted") }));
       if (r.why) box.append(element("p", r.why));
       box.append(element("p", [at > 0 && new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), count(r.parts, "part"), count(r.lines, "connection")].filter(Boolean).join(" · "), { class: "ca-muted" }));
+      const newest = r.number === (snapshot.now || snapshot.revision), ref = "THEN:" + r.number, acts = element("div", null, { class: "ca-part-acts" });
+      if (actions.revision && r.number !== snapshot.revision) acts.append(button(newest ? "Back to now" : "Open it", () => actions.revision(newest ? "" : ref), { "aria-label": newest ? "Open the newest revision" : "Open revision " + r.number, class: "ca-quiet ca-small-btn" }));
+      if (actions.compare && !newest && !snapshot.selected) acts.append(button("Compare", () => actions.compare(live.compare?.ref === ref ? "" : ref), { "aria-label": "Compare with revision " + r.number, "aria-pressed": String(live.compare?.ref === ref), class: "ca-quiet ca-small-btn" }));
+      if (acts.children.length) box.append(acts);
       host.append(box);
     }
   }
@@ -2522,7 +2537,7 @@ export function architecture(root, actions = {}) {
         host.append(card);
       }
     }
-    if (actions.comment && !live.accept?.accepted) {
+    if (actions.comment && !snapshot.selected) {
       host.append(button("Ask for a change of this", () => {
         returnAbout = id;
         returning = true;

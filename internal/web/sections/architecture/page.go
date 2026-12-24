@@ -93,7 +93,7 @@ func (p *Page) load() {
 	var levels map[string]Drawing
 	var err error
 	for try := 0; try < 3; try++ {
-		if levels, err = p.levels(); !errors.Is(err, ErrMapChanged) {
+		if levels, err = levelsOf(p.needs.Show); !errors.Is(err, ErrMapChanged) {
 			break
 		}
 	}
@@ -102,6 +102,10 @@ func (p *Page) load() {
 		history, _ = p.needs.History()
 	}
 	indexed := p.needs.Indexed == nil || p.needs.Indexed()
+	var functions map[string][]PartFunction
+	if err == nil && p.needs.Functions != nil {
+		functions, _ = p.needs.Functions()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.trouble, p.indexed = "", indexed
@@ -115,14 +119,17 @@ func (p *Page) load() {
 			p.report = nil
 		}
 		p.state, p.snapshot = "map", assemble(levels, history, p.report)
+		if len(functions) > 0 {
+			p.snapshot["functions"] = functions
+		}
 		p.draft = !levels[""].Accepted
 	}
 	p.version++
 }
 
-func (p *Page) levels() (map[string]Drawing, error) {
+func levelsOf(show func(Look) (Drawing, error)) (map[string]Drawing, error) {
 	layers := []string{"lines", "areas", "problems"}
-	top, err := p.needs.Show(Look{Layers: layers})
+	top, err := show(Look{Layers: layers})
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +140,7 @@ func (p *Page) levels() (map[string]Drawing, error) {
 		if _, seen := levels[box.ID]; box.Inner == 0 || seen {
 			continue
 		}
-		in, err := p.needs.Show(Look{Inside: box.ID, Layers: layers})
+		in, err := show(Look{Inside: box.ID, Layers: layers})
 		if err != nil {
 			return nil, err
 		}
@@ -228,7 +235,7 @@ func (p *Page) Frame() any {
 	out := fields{
 		"ready": n.Show != nil, "version": p.version, "state": p.state, "trouble": p.trouble, "busy": p.busy, "indexed": p.indexed,
 		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil, "accept": n.Accept != nil, "point": n.Point != nil,
-			"conform": n.Conform != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
+			"conform": n.Conform != nil, "earlier": n.ShowAt != nil, "restore": n.Restore != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
 			"related": n.Related != nil, "overview": n.Overview != nil, "lines": n.Lines != nil},
 	}
 	if p.index != nil {
@@ -275,9 +282,24 @@ func (p *Page) Snapshot() any {
 	return p.snapshot
 }
 
-// Read looks something up in the code.
+// earlier reads one revision of the history for the page.
+func (p *Page) earlier(revision int) any {
+	if p.needs.ShowAt == nil || revision <= 0 {
+		return refused(errors.New("This is not offered here."))
+	}
+	levels, err := levelsOf(func(l Look) (Drawing, error) { return p.needs.ShowAt(revision, l) })
+	if err != nil {
+		return refused(err)
+	}
+	return fields{"status": "done", "map": assemble(levels, nil, nil)}
+}
+
+// Read looks something up in the code, or reads an earlier revision.
 func (p *Page) Read(ask func(string) string) any {
 	number := func(name string) int { n, _ := strconv.Atoi(ask(name)); return max(0, n) }
+	if ask("what") == "revision" {
+		return p.earlier(number("number"))
+	}
 	n, text, offset := p.needs, ask("text"), number("offset")
 	var answer Answer
 	var err error
@@ -337,6 +359,14 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return p.answer(q.Question, q.Choice)
 	case action == "accept" && n.Accept != nil:
 		return p.once("accept", func() error { return n.Accept(q.Revision, q.Digest) })
+	case action == "restore" && n.Restore != nil && q.Revision > 0:
+		p.mu.Lock()
+		underway := p.underway()
+		p.mu.Unlock()
+		if underway {
+			return refused(errors.New("A map is being drawn. Wait for its end or stop it."))
+		}
+		return p.once("restore", func() error { return n.Restore(q.Revision) })
 	case action == "conform" && n.Conform != nil:
 		return p.once("conform", func() error {
 			p.mu.Lock()
