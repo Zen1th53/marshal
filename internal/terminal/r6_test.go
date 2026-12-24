@@ -153,6 +153,7 @@ func TestWorkOrderedInTheChat(t *testing.T) {
 	s.show("A JOB OF THE CHAT")
 	s.tap("[ Yes ]")
 	s.did(did, "r7q2y")
+	s.sees("✓ Yes")
 	s.tap("[ Back to the conversation ]")
 	set("q3")
 	stream <- Event{Kind: Question, Job: "r7", QuestionID: "q3", Text: "How wide?", Choices: yes}

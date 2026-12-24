@@ -81,10 +81,10 @@ func sentence(err error) string {
 	}
 	first := []rune(text)
 	first[0] = unicode.ToUpper(first[0])
-	if text = string(first); !strings.ContainsAny(text[len(text)-1:], ".!?…") {
-		text += "."
+	if !strings.ContainsRune(".!?…", first[len(first)-1]) {
+		first = append(first, '.')
 	}
-	return text
+	return string(first)
 }
 
 func (p *page) viewSheet(w *window, v *screen.Page) {
