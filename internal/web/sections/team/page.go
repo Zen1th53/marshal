@@ -88,6 +88,27 @@ func (p *Page) AfterChange(call func()) { p.changes = call }
 func (p *Page) Begin(ctx context.Context, changed func()) {
 	p.ctx, p.changed = ctx, changed
 	p.Again()
+	if p.needs.Changed == nil {
+		return
+	}
+	p.running.Add(1)
+	go func() {
+		defer p.running.Done()
+		for told := p.needs.Changed(ctx); ; {
+			select {
+			case <-ctx.Done():
+				return
+			case _, more := <-told:
+				if !more {
+					return
+				}
+			}
+			p.Again()
+			if p.changes != nil {
+				p.changes()
+			}
+		}
+	}()
 }
 
 // Wait returns when nothing of the page runs any more.

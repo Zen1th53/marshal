@@ -2,6 +2,7 @@ package tasks
 
 import (
 	"context"
+	"encoding/json"
 	"slices"
 	"strconv"
 	"time"
@@ -11,7 +12,8 @@ import (
 const every = 2 * time.Second
 
 // look asks now and then what nobody tells: work that was ordered in the chat, its
-// questions, a run that waited and works now, and which conversation is open.
+// questions, what another window accepted, declined, sent back or planned, a worker
+// that ended, and which conversation is open.
 func (p *Page) look() {
 	defer p.running.Done()
 	tick := time.NewTicker(every)
@@ -32,22 +34,55 @@ func (p *Page) look() {
 // old reports whether what was read last is no longer so.
 func (p *Page) old() bool {
 	p.mu.Lock()
-	waits := map[string]string{}
-	for _, r := range p.runs {
-		if r.State == RunRunning && r.Waits != "" {
-			waits[r.ID] = r.Waits
-		}
-	}
-	shown := p.shown
+	shown, stood, loading := p.shown, p.stand, p.loading
 	p.mu.Unlock()
+	if loading {
+		return false // it is being read just now
+	}
 	if p.needs.OwnIn != nil && p.talk() != shown {
 		return true
 	}
-	if len(waits) == 0 {
-		return false
+	var now stand
+	var err error
+	if p.needs.Runs != nil {
+		if now.runs, err = p.needs.Runs(); err != nil {
+			return false // the list that is shown stays
+		}
 	}
-	runs, err := p.needs.Runs()
-	return err == nil && slices.ContainsFunc(runs, func(r Run) bool { was, waited := waits[r.ID]; return waited && r.Waits != was })
+	if p.needs.Tasks != nil {
+		if now.tasks, err = p.needs.Tasks(); err != nil {
+			return false
+		}
+	}
+	if p.needs.Goal != nil {
+		if now.goal, err = p.needs.Goal(); err != nil {
+			return false
+		}
+	}
+	return now.words() != stood
+}
+
+// stand is what is compared to see whether another window has changed something.
+type stand struct {
+	runs  []Run
+	tasks []Task
+	goal  Goal
+}
+
+// words leaves out the figures that a worker changes while it works.
+func (s stand) words() string {
+	runs := []string{}
+	for _, r := range s.runs {
+		if r.State == RunRunning {
+			r = Run{ID: r.ID, State: r.State, Waits: r.Waits, Next: r.Next}
+		}
+		r.Report = ""
+		one, _ := json.Marshal(r)
+		runs = append(runs, string(one))
+	}
+	slices.Sort(runs)
+	all, _ := json.Marshal([]any{runs, s.tasks, s.goal})
+	return string(all)
 }
 
 // jobsNow follows what was ordered in the chat, and puts the questions of all jobs

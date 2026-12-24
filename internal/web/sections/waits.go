@@ -28,6 +28,9 @@ func (p *Pages) waits(frame, console fields) {
 	for _, r := range p.work.Finished() {
 		add("tasks", r.Run, r.Title, "It is built and waits for your word.", false)
 	}
+	for _, r := range p.work.Held() {
+		add("tasks", r.Run, r.Title, "Its worker met a limit. Choose how this work goes on.", false)
+	}
 	if p.plan.Draft() {
 		add("architecture", "", "The map", "A new map is drawn and waits for your Accept.", false)
 	}

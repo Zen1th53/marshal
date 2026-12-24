@@ -119,8 +119,10 @@ func TestAChangedSettingReachesTheEmptyConversation(t *testing.T) {
 	f = p.until("the new start", func(f frame) bool { return f.Conversation.Facts.Provider == "codex" })
 	p.talk("/api/conversation/provider", map[string]any{"conversation": f.Conversation.ID, "action": "level", "value": "high"})
 	p.says(p.do("settings", "set", fields{"id": "engine", "option": "claude"}), "done")
-	time.Sleep(50 * time.Millisecond)
-	p.shows("conversation.facts.provider", "codex")
+	// The answer to the press comes after the conversation has heard of it.
+	if got := p.now().Conversation.Facts.Provider; got != "codex" {
+		t.Errorf("the setting took the pick away: %s", got)
+	}
 }
 
 // A browser that had the page opens it again after Marshal was started anew, at
@@ -397,8 +399,8 @@ func TestWaitingMemoryAndUntimedStep(t *testing.T) {
 	}
 	_, p := openWith(t, needs)
 	p.shows("places.memory.waiting.0.id", "m")
-	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
-	p.act(p.now(f), "say", map[string]any{"action": "say", "text": "bad button"})
+	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
+	p.act(p.now(), "say", map[string]any{"action": "say", "text": "bad button"})
 	p.until("the end", func(f frame) bool { return len(f.Thread.Turns) == 1 && f.Thread.Turns[0].State == "failed" })
 	b := newBrowser(t)
 	feed := b.whole(p)

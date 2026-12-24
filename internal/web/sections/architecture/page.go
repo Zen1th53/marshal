@@ -72,7 +72,50 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	p.ctx, p.changed = ctx, changed
 	if p.needs.Show != nil {
 		p.beside(p.load)
+		p.running.Add(1)
+		go p.look()
 	}
+}
+
+// every is how often the page looks whether another window has changed the map.
+const every = 3 * time.Second
+
+// look reads the map again when it was drawn, accepted or brought back elsewhere.
+func (p *Page) look() {
+	defer p.running.Done()
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		p.mu.Lock()
+		mine := p.busy != "" || p.underway() || p.state == "loading" // that reads it at its end
+		p.mu.Unlock()
+		if mine || !p.old() {
+			continue
+		}
+		p.load()
+		p.changed()
+	}
+}
+
+// old reports whether the map is another one than the page shows.
+func (p *Page) old() bool {
+	p.reading.Lock()
+	defer p.reading.Unlock()
+	now, err := p.needs.Show(Look{})
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	switch {
+	case errors.Is(err, ErrNoMap):
+		return p.state != "none"
+	case err != nil:
+		return false // what is shown stays
+	}
+	return p.state != "map" || p.snapshot["digest"] != now.Digest || p.snapshot["revision"] != now.Revision || p.snapshot["accepted"] != now.Accepted
 }
 
 // Wait returns when nothing of the page runs any more.

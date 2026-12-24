@@ -38,7 +38,9 @@ func TestHelpOnThePage(t *testing.T) {
 	if link := b.run("globalThis.copied").String(); !strings.HasPrefix(link, p.base+"/?t=") {
 		t.Errorf("copied %q", link)
 	}
-	b.says(`document.getElementById("console-menu").textContent`, "Documentation")
+	if menu := b.says(`document.getElementById("console-menu").querySelectorAll("a").length + "!"`, "!"); menu != "0!" {
+		t.Errorf("the menu leads out of Marshal: %s", menu)
+	}
 	b.run(`document.getElementById("console-skip").onclick({preventDefault() {}})`)
 	b.says("document.activeElement.id", "console-lead")
 

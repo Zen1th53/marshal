@@ -164,8 +164,8 @@
   // The Console's sections. Most are modules of their own: see
   // "the Console's sections" below.
   var consoleSections = ["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings",
-    "memory", "team", "activity", "report"];
-  var ownSections = ["tasks", "reviews", "settings", "memory", "team", "activity", "report"];
+    "memory", "team", "activity", "report", "guide"];
+  var ownSections = ["tasks", "reviews", "settings", "memory", "team", "activity", "report", "guide"];
   var route = {};
   function readRoute() {
     // Every section of the Console has an address, and a thing in it another:
@@ -650,6 +650,7 @@
 
   // What waits for the user in other places. One press opens the place.
   var waitsModule, waitsLoading, waitsHost;
+  var waitsPage = {};
   function updateWaits(f) {
     var waits = f && !downAt && f.waits || [];
     if (!waits.length && !waitsHost) return;
@@ -658,7 +659,7 @@
       return;
     }
     if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
-    waitsHost.update(waits);
+    waitsHost.update(waits, waitsPage);
   }
   function openWait(wait, button) {
     if (wait.place !== "chat") return goSection(wait.place, wait.id);
@@ -869,10 +870,7 @@
           .then(function () { feedback("ok", "The link is copied." + says); }, function () { feedback("ok", r.d.link + says); });
       }, function () { feedback("bad", "Marshal is not answering."); });
     });
-    var docs = link("https://marshal.blackhat.uz/docs/", "Documentation");
-    docs.target = "_blank";
-    docs.rel = "noopener noreferrer";
-    menu.appendChild(docs);
+    menuButton(menu, "Documentation", function () { goSection("guide"); });
   }
   // One line when a newer Marshal is there, until it is closed.
   function updateNews(f) {
@@ -1861,7 +1859,6 @@
     updateRunsButton(f);
     updateFirst(f);
     updateAbout(f);
-    updateWaits(f);
     updateNews(f);
     followLook(f);
     updateConsoleConversation(offline.hidden ? f : null);
@@ -1881,6 +1878,8 @@
     setText("console-why", why);
     show("console-why", !!why);
     if (starting) lead = "What should Marshal build?";
+    waitsPage = {lead: $("console-lead").hidden ? "" : lead, talking: !!f?.thread?.turns?.length};
+    updateWaits(f);
     if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
     setText("console-project", project);

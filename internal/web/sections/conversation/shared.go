@@ -72,7 +72,7 @@ func (c *Chat) share(t *talk, text string, with goods) (why string, waits bool) 
 		return err.Error(), false
 	}
 	if with.about != "" {
-		c.about = last(append(c.about, &aboutSent{talk: t, text: text, name: with.shownName(), sent: time.Now()}))
+		c.about = last(append(c.about, &aboutSent{talk: t, text: text, name: with.shownName(), about: with.about, sent: time.Now()}))
 	}
 	c.nudge()
 	return "", true
@@ -80,6 +80,9 @@ func (c *Chat) share(t *talk, text string, with goods) (why string, waits bool) 
 
 // queueShared answers what the user does with messages that every window sees.
 func (c *Chat) queueShared(t *talk, q request) reply {
+	if q.Action == "bring-back" {
+		return c.bringBack(t, q.Message)
+	}
 	c.readQueue(t)
 	c.mu.Lock()
 	kept, all := t.kept, slices.Clone(t.shared)
@@ -113,7 +116,15 @@ func (c *Chat) queueShared(t *talk, q request) reply {
 		// The two stand beside each other: the later one goes before the other.
 		err = c.needs.Queue.Move(kept, q.Next, q.Message)
 	case "remove":
-		err = c.needs.Queue.Remove(kept, q.Message)
+		if err = c.needs.Queue.Remove(kept, q.Message); err == nil {
+			next := ""
+			if at+1 < len(all) {
+				next = all[at+1].ID
+			}
+			c.mu.Lock()
+			t.removed = &removed{id: q.Message, next: next, shared: &all[at]}
+			c.mu.Unlock()
+		}
 	case "continue":
 		err = c.needs.Queue.GoOn(kept)
 	case "send-now":

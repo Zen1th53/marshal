@@ -34,7 +34,7 @@ func (b *browser) whole(p *page) (feed func()) {
 			panic(b.js.NewGoError(errors.New("there is no script " + name)))
 		}
 		if modules[name] == nil {
-			b.run(b.build("import * as m from '/"+name+"'; globalThis.loaded = m;", api.FormatIIFE, true))
+			b.program(b.build("import * as m from '/"+name+"'; globalThis.loaded = m;", api.FormatIIFE, true))
 			modules[name] = b.js.Get("loaded")
 		}
 		return modules[name]
@@ -118,7 +118,8 @@ func TestWholePage(t *testing.T) {
 		},
 	}
 	_, p := openWith(t, needs)
-	p.shows("places.settings.ready", true)
+	p.shows("places.settings.groups.0.settings.0.id", "permissions")
+	p.shows("look.appearance", "dark")
 	p.shows("places.work.loaded", true)
 	p.shows("places.map.state", "map")
 	p.shows("places.install.checked", true)

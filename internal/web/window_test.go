@@ -175,11 +175,11 @@ type frame struct {
 }
 
 type reply struct {
-	Status, Text, Current, File, Session string
-	Link                                 string
-	Again                                any // the key, or whether the one that was sent is still good
-	Sessions                             []struct{ ID, Title, Excerpt string }
-	Place                                struct{ Folder string }
+	Status, Text, Current, File, Session, Message string
+	Link                                          string
+	Again                                         any // the key, or whether the one that was sent is still good
+	Sessions                                      []struct{ ID, Title, Excerpt string }
+	Place                                         struct{ Folder string }
 }
 
 func (p *page) ask(method, path, kind, body string, change func(*http.Request)) (int, reply) {
@@ -252,7 +252,19 @@ func openWith(t *testing.T, needs web.Needs) (*web.Window, *page) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	t.Cleanup(w.Close)
+	t.Cleanup(func() {
+		closed := make(chan struct{})
+		go func() { w.Close(); close(closed) }()
+		if !t.Failed() {
+			<-closed
+			return
+		}
+		// A test that broke off leaves a reply without its end. It must not hide why.
+		select {
+		case <-closed:
+		case <-time.After(2 * time.Second):
+		}
+	})
 	link, err := w.Link()
 	if err != nil {
 		t.Fatal(err)

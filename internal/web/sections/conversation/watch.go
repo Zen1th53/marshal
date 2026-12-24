@@ -101,7 +101,7 @@ func (c *Chat) catchUp(t *talk, follow func(last *turn) bool, leave func()) {
 	settled := false
 	for _, k := range kept {
 		if here[k.ID] {
-			if k.ID == t.cutOff && !k.CutOff {
+			if k.ID == t.cutOff && !k.undecided() {
 				r := c.keptTurn(k)
 				c.nameAbout(t, r)
 				if r.live {

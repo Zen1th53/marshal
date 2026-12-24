@@ -69,6 +69,7 @@ type Chat struct {
 	asks     []*asking
 	commands map[string][]Command // by engine, as they were told during a reply
 	asked    map[string]bool      // the talks that TakeUp may be asked for
+	advising map[string]Advising  // by engine, as Two.Advising told it last
 }
 
 // pointed is a place on the map that the next message is about.
@@ -92,13 +93,15 @@ type talk struct {
 	waits                 waiting.List[goods]
 	shared                []Queued // what waits in Needs.Queue
 	cutOff                string   // the kept ID of the last turn, when it was cut off
+	onlySecond            bool     // with cutOff: the lead had come to its end
 
 	second  *second // advises beside the lead; nil: one model. It is never changed, only replaced
 	who     Who     // which of the two the next message goes to; empty is both
 	pairing bool    // the two are being kept
-	unkept  bool    // they were changed before the first message had its conversation
-	changes int     // counts the changes of the two in this window
-	seen    string  // what Two.Kept told last
+	removed *removed
+	unkept  bool   // they were changed before the first message had its conversation
+	changes int    // counts the changes of the two in this window
+	seen    string // what Two.Kept told last
 }
 
 // mode is a permission mode of an engine in one conversation. An empty id is the
@@ -392,6 +395,9 @@ func (c *Chat) modeOf(t *talk, e Engine) string {
 	if m, known := t.modes[e.ID]; known {
 		return m.id
 	}
+	if m := t.modes[""]; t.early() && m.id != "" {
+		return m.id
+	}
 	id := c.start.modes[e.ID]
 	if id == "" || e.Modes == nil || e.offers(id) {
 		return id
@@ -399,6 +405,33 @@ func (c *Chat) modeOf(t *talk, e Engine) string {
 	// The saved one is gone. The start mode goes by its name, because an empty one
 	// would ask for the saved one again.
 	return e.startMode()
+}
+
+// early reports whether what was sent in t went out before the engines were known. What
+// was told of its engine then stands under an empty name. It needs mu.
+func (t *talk) early() bool { return t.engine == "" && len(t.turns) > 0 }
+
+// named puts it under id, the engine that t had until now, before t gets an engine by
+// name. It needs mu.
+func (c *Chat) named(t *talk, id string) {
+	if !t.early() || id == "" {
+		return
+	}
+	if r := t.running(); r != nil && r.engine == "" {
+		r.engine = id
+	}
+	if m := t.modes[""]; m.id != "" && t.modes[id].id == "" {
+		t.setMode(id, m)
+	}
+	delete(t.modes, "")
+	if _, told := c.commands[id]; !told && c.commands[""] != nil {
+		c.commands[id] = c.commands[""]
+	}
+	delete(c.commands, "")
+	if first := c.limits[""]; first.After(c.limits[id]) {
+		c.limits[id] = first
+	}
+	delete(c.limits, "")
 }
 
 func (e Engine) offers(mode string) bool {
@@ -492,6 +525,11 @@ func (t *talk) running() *turn {
 
 func (r *turn) goes() bool { return r.state == "running" || r.state == "streaming" }
 
+// over reports whether everyone who was to answer in t has ended. It needs mu.
+func (r *turn) over(t *talk) bool {
+	return !r.goes() && (r.second != nil || t.second == nil) && (r.second == nil || !r.second.goes())
+}
+
 // send lets a message go, or wait when the engine cannot take it now. why says
 // why neither happened.
 func (c *Chat) send(t *talk, text string, attached []File) (why string, waits bool) {
@@ -537,6 +575,7 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	// From its first message on a conversation keeps what it was sent with, also
 	// when the leading engine or a default changes later.
+	c.named(t, c.engineOf(t).ID)
 	t.engine, t.model, t.effort = c.settled(t)
 	allowed := c.modeOf(t, c.engineOf(t))
 	t.setMode(t.engine, mode{id: allowed})
@@ -577,6 +616,7 @@ func attachedNote(attached []File) []*block {
 func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-chan Event) {
 	defer c.running.Done()
 	defer r.cancel()
+	settled := false // what waits: a message sent after the page showed the end is not held back by it
 	for event := range events() {
 		c.mu.Lock()
 		if event.Conversation != "" {
@@ -589,6 +629,10 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 			c.takeSecond(t, r, event)
 		} else {
 			c.take(t, r, event)
+		}
+		if !settled && r.over(t) {
+			settled = true
+			c.afterEnd(t, r)
 		}
 		late := t.unkept && t.kept != ""
 		c.mu.Unlock()
@@ -606,7 +650,10 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	}
 	delete(c.replying, t)
 	c.keepEnd(t, r)
-	c.afterEnd(t, r)
+	if !settled {
+		c.afterEnd(t, r)
+	}
+	c.nudge()
 	c.mu.Unlock()
 	c.keepWaiting()
 	c.askProject()
@@ -885,7 +932,7 @@ func (r *turn) step(a Activity, id string, now time.Time) (fresh *block) {
 		at.state = "complete"
 	case ActivityFailed:
 		at.state = "failed"
-		if at.refused {
+		if at.refused || a.Declined {
 			at.state = "declined"
 		}
 	default:
@@ -1144,8 +1191,8 @@ func (c *Chat) read(id string) (*talk, error) {
 		}
 		c.secondOfTurn(t, k)
 		t.cutOff = ""
-		if k.CutOff && c.needs.SendAgain != nil && c.needs.Leave != nil {
-			t.cutOff = k.ID
+		if k.undecided() && c.needs.SendAgain != nil && c.needs.Leave != nil {
+			t.cutOff, t.onlySecond = k.ID, k.cutsSecond()
 		}
 	}
 	t.goOn(next)
@@ -1207,7 +1254,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 	switch k.State {
 	case TurnStopped:
 		r.state, r.cut = "interrupted", "Stopped by you"
-		if k.CutOff || k.EndedByMarshal {
+		if k.cutsLead() || k.EndedByMarshal {
 			// What it took is not known: it ended with Marshal.
 			r.cut, r.untimed = endedByMarshal, true
 		}
@@ -1235,7 +1282,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 			b.changes(*p.Activity)
 			if p.Activity.State == ActivityFailed {
 				b.state = "failed"
-				if right {
+				if right || p.Activity.Declined {
 					b.state = "declined"
 				}
 			} else if p.Activity.State == ActivityStarted {

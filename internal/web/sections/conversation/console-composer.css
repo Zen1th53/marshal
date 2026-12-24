@@ -204,7 +204,7 @@
 #console-shell .cp-seek { grid-column:1 / -1; display:flex; align-items:center; gap:10px; padding:0 14px; color:var(--muted); border-bottom:1px solid var(--line); cursor:text; }
 #console-shell .cp-filter { flex:1; min-width:0; height:44px; padding:0; border:0; outline:0; background:transparent; color:var(--text); caret-color:var(--accent); font:15px var(--sans); -webkit-appearance:none; appearance:none; }
 #console-shell .cp-filter::placeholder { color:var(--muted); opacity:1; }
-#console-shell .cp-makers { position:relative; grid-row:2; padding:6px; border-inline-end:1px solid var(--line); overflow:auto; }
+#console-shell .cp-makers { position:relative; grid-row:2; padding:6px; border-inline-end:1px solid var(--line); overflow:hidden auto; }
 #console-shell .console-compose .cp-maker { position:relative; display:flex; align-items:center; gap:9px; width:100%; height:36px; font:13.5px var(--sans); text-align:start; }
 #console-shell .console-compose .cp-maker:hover { background:none; }
 #console-shell .console-compose .cp-aside :is(.cp-letter,.cp-maker-name) { opacity:.65; }
@@ -258,7 +258,7 @@
 #console-shell .cl-track[data-held] .cl-knob::before { transform:scale(1.1); }
 @media (max-width:640px) {
   #console-shell .cp-dialog { --cp-wide:calc(100vw - 28px); }
-  #console-shell .cp-dialog[data-kind="models"] { --cp-wide:calc(100vw - 28px); left:14px; grid-template-columns:52px minmax(0,1fr); }
+  #console-shell .cp-dialog[data-kind="models"] { --cp-wide:calc(100vw - 28px); left:14px; grid-template-columns:53px minmax(0,1fr); }
   #console-shell .cp-maker-name, #console-shell .cp-thinks { display:none; }
   #console-shell .cp-light { height:40px; }
   #console-shell .console-compose .cp-maker { justify-content:center; padding:0; }

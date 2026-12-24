@@ -38,9 +38,11 @@ func TestWorkFromTheChatIsFollowed(t *testing.T) {
 		AnswerJob: func(job, q, choice string) error { answered <- job + q + choice; return nil },
 	}
 	_, p := openWith(t, needs)
-	board := p.shows("places.work.jobs.0.mode", "Plan Mode")
-	if at(board, "places.work.jobs.0.title") != "A shop" || at(board, "places.work.jobs.1") != nil || at(board, "waits.0.text") != "Which page?" {
-		t.Fatalf("the work of the chat is %v, and %v waits", at(board, "places.work.jobs"), board["waits"])
+	p.shows("places.work.jobs.0.mode", "Plan Mode")
+	p.shows("waits.0.text", "Which page?")
+	board := p.shows("places.work.jobs.0.question.text", "Which page?")
+	if at(board, "places.work.jobs.0.title") != "A shop" || at(board, "places.work.jobs.1") != nil {
+		t.Fatalf("the work of the chat is %v", at(board, "places.work.jobs"))
 	}
 	job := at(board, "places.work.jobs.0").(fields)
 	p.says(p.do("work", "answer", fields{"id": job["id"], "question": at(job, "question.id"), "choice": "a"}), "done")
@@ -170,6 +172,10 @@ func TestMoreOfTheWorkOnThePage(t *testing.T) {
 	      {...run, id: "b", title: "Nothing", state: "finished", empty: true}, {...run, id: "c", title: "Older", state: "stopped", next: "a"}]}; show({work});
 	  globalThis.rowOf = name => slot.querySelectorAll(".ct-row").find(n => n.querySelector(".ct-name")?.textContent === name)`)
 	b.says(`rowOf("Waiter").textContent`, "Waits", "It waits for a free place.")
+	b.says(`slot.textContent`, "Let an engine review the plan")
+	b.run(`show({work: {...work, version: 2, usual: {...work.usual, review: {engine: "claude"}}}})`)
+	b.says(`slot.textContent`, "Let Claude review the plan", "While you choose nothing: Claude plans, Codex builds, Claude reviews.")
+	b.run(`show({work: {...work, version: 3}})`)
 	b.says(`rowOf("Clash").textContent`, "Let a worker repair it", "same places in a.go", "Tests failed", "Always Ask", "A review follows.")
 	if got := b.says(`rowOf("Nothing").textContent`, "Nothing was changed"); strings.Contains(got, "Accept") {
 		t.Errorf("work without a change can be accepted: %s", got)

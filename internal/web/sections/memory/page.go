@@ -138,8 +138,12 @@ type Page struct {
 	mu      sync.Mutex
 	waiting []Candidate
 	trouble string
-	version int // grows when the kept memories may have changed
+	version int    // grows when the kept memories may have changed
+	read    string // what was read last, only to compare it
 }
+
+// every is how often the page looks for what another window has changed.
+const every = 2 * time.Second
 
 // New makes the page.
 func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}} }
@@ -148,6 +152,28 @@ func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}} }
 func (p *Page) Begin(ctx context.Context, changed func()) {
 	p.ctx, p.changed = ctx, changed
 	p.Again()
+	if p.needs.Waiting != nil {
+		p.running.Add(1)
+		go p.look()
+	}
+}
+
+// look hears what nobody tells: a memory that was proposed, answered or changed in
+// another window or by an engine.
+func (p *Page) look() {
+	defer p.running.Done()
+	tick := time.NewTicker(every)
+	defer tick.Stop()
+	for {
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-tick.C:
+		}
+		if p.ask(false) {
+			p.changed()
+		}
+	}
 }
 
 // Wait returns when nothing of the page runs any more.
@@ -162,26 +188,38 @@ func (p *Page) Again() {
 	p.running.Add(1)
 	go func() {
 		defer p.running.Done()
-		p.ask()
+		p.ask(true)
 		p.changed()
 	}()
 }
 
-func (p *Page) ask() {
+// ask reads what waits, and reports whether that is new. With always the kept
+// memories count as changed even when they look the same.
+func (p *Page) ask(always bool) bool {
 	if p.needs.Waiting == nil {
-		return
+		return false
 	}
 	p.asking.Lock()
 	defer p.asking.Unlock()
 	waiting, err := p.needs.Waiting()
+	var kept []Memory
+	if p.needs.Search != nil {
+		kept, _ = p.needs.Search("")
+	}
+	trouble := ""
+	if err != nil {
+		trouble = err.Error()
+	}
+	seen, _ := json.Marshal([]any{waiting, kept, trouble})
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	p.trouble = ""
-	if err != nil {
-		p.trouble = err.Error()
+	if !always && string(seen) == p.read {
+		return false
 	}
+	p.read, p.trouble = string(seen), trouble
 	p.waiting = waiting
 	p.version++
+	return true
 }
 
 // Frame is what the page draws.
@@ -289,7 +327,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	default:
 		err = errors.New("This is not offered here.")
 	}
-	p.ask()
+	p.ask(true)
 	p.changed()
 	if err != nil {
 		return refused(err)

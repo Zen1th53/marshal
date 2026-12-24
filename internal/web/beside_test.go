@@ -70,6 +70,7 @@ func TestBesideAPart(t *testing.T) {
 
 	// A message that waits says so there, and is gone when it was taken back.
 	p.tell(map[string]any{"action": "send", "text": "wait"})
+	p.waitFor("the message before it", func() bool { return p.waits() == "" })
 	p.says(p.do("map", "talk", place("And now?", "")), "done")
 	f := p.shows("places.map.talks.part:shop.1.state", "waits")
 	p.tell(map[string]any{"action": "remove", "message": at(f, "conversation.queue.0.id"), "revision": at(f, "conversation.queue.0.revision")})

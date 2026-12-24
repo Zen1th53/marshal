@@ -46,12 +46,44 @@ func (p *Page) Finished() []Item {
 // the user: it is built, it changed something, and no other run took its place. One
 // that was stopped, failed or was declined took no place. It needs mu.
 func (p *Page) waitsForWord(r Run) bool {
-	if r.State != RunFinished || r.Empty {
+	if r.State != RunFinished || r.Empty || p.goesOn(r) {
 		return false
 	}
 	return r.Next == "" || slices.ContainsFunc(p.runs, func(next Run) bool {
 		return next.ID == r.Next && (next.State == RunStopped || next.State == RunFailed || next.State == RunDeclined)
 	})
+}
+
+// goesOn reports whether a worker is being sent on with a run just now. It needs mu.
+func (p *Page) goesOn(r Run) bool {
+	return slices.ContainsFunc(p.jobs, func(j *job) bool { return j.from == r.ID && j.state == "running" })
+}
+
+// held is the one rule for the work that a used-up limit stopped: the user has to say
+// how it goes on, until somebody works on it again. It needs mu.
+func (p *Page) held(r Run) bool {
+	if r.AtLimit {
+		return !p.goesOn(r)
+	}
+	if r.State != RunFailed || r.Limit == nil || r.Next != "" || p.needs.GoOn == nil && p.needs.GoOnAfter == nil || p.goesOn(r) {
+		return false
+	}
+	return !slices.ContainsFunc(p.runs, func(later Run) bool {
+		return later.Started.After(r.Started) && later.Task.ID == r.Task.ID && later.Task.Do == r.Task.Do && later.Task.Title == r.Task.Title
+	})
+}
+
+// Held are the runs that a limit stopped and that wait for the user's choice.
+func (p *Page) Held() []Item {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []Item
+	for _, r := range p.runs {
+		if p.held(r) {
+			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", Title: name(r.Task)})
+		}
+	}
+	return out
 }
 
 // Ends are the runs and the other jobs that have come to an end by themselves.

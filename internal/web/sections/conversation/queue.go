@@ -57,7 +57,11 @@ func (c *Chat) limited(t *talk) time.Time {
 	if t.second != nil {
 		return time.Time{}
 	}
-	return c.limits[c.engineOf(t).ID]
+	until := c.limits[c.engineOf(t).ID]
+	if first := c.limits[""]; t.early() && first.After(until) {
+		return first
+	}
+	return until
 }
 
 // wait puts a message behind the others. It needs mu.
@@ -143,8 +147,9 @@ func (c *Chat) afterEnd(t *talk, r *turn) {
 		c.nudge()
 		return
 	}
-	if r.state == "failed" && r.until.After(time.Now()) {
-		c.limits[r.engine] = r.until.Add(afterReset)
+	// A limit can end while its message is on the way here.
+	if over := r.until.Add(afterReset); r.state == "failed" && over.After(time.Now()) {
+		c.limits[r.engine] = over
 		// Nothing has come back, so nothing was done with it yet.
 		if len(r.blocks) == 0 || len(r.blocks) == 1 && r.blocks[0].id == "files" {
 			m := t.waits.Return(r.prompt, r.with, r.tries+1)
@@ -164,7 +169,7 @@ func (c *Chat) afterEnd(t *talk, r *turn) {
 func (c *Chat) drawWaiting(t *talk) []fields {
 	out := []fields{}
 	if last := t.last(); t.cutOff != "" && last != nil {
-		out = append(out, fields{"id": t.cutOff, "text": last.prompt, "revision": 1, "state": "uncertain", "held": false, "fromMarshal": false})
+		out = append(out, fields{"id": t.cutOff, "text": last.prompt, "revision": 1, "state": "uncertain", "held": false, "fromMarshal": false, "onlySecond": t.onlySecond})
 	}
 	for _, m := range t.shared {
 		out = append(out, fields{"id": m.ID, "text": m.Text + c.sharedAbout(t, m) + with(m.Files) + c.onlyTo(t, m.Who), "revision": m.revision(), "state": "intent", "held": m.Held, "fromMarshal": false})
@@ -232,9 +237,25 @@ func (c *Chat) queue(t *talk, q request) reply {
 	case "move":
 		why = t.waits.Swap(q.Message, q.Revision, q.Next, q.NextRevision)
 	case "remove":
-		if _, why = t.waits.Find(q.Message, q.Revision); why == "" {
+		var m *message
+		if m, why = t.waits.Find(q.Message, q.Revision); why == "" {
+			next, all := "", t.waits.All()
+			if at := slices.Index(all, m); at+1 < len(all) {
+				next = all[at+1].ID
+			}
+			t.removed = &removed{id: m.ID, next: next, own: m}
 			t.waits.Remove(q.Message)
 			c.settleWaiting(t)
+		}
+	case "bring-back":
+		if r := t.removed; r == nil || r.own == nil || r.id != q.Message {
+			why = notRemoved
+		} else {
+			t.removed = nil
+			// With nothing running it would go out by the press that only brings it back.
+			r.own.Held = r.own.Held || !c.busy(t) && time.Now().After(c.limited(t))
+			t.waits.PutBack(r.own, r.next)
+			c.waiting[t] = true
 		}
 	case "continue":
 		t.waits.Release(q.Held)

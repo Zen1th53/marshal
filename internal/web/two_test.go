@@ -282,8 +282,10 @@ func TestTwoModelsKept(t *testing.T) {
 	}
 	_, p := openWith(t, needs)
 	p.tell(map[string]any{"action": "resume", "target": "kept-1"})
-	f := p.shows("thread.turns.0.second.blocks.0.text", "Advice")
-	if at(f, "conversation.facts.leads") != "Opus" || at(f, "conversation.facts.second.name") != "Sonnet" || at(f, "conversation.facts.mode.current") != "" {
+	p.shows("thread.turns.0.second.blocks.0.text", "Advice")
+	p.shows("conversation.facts.leads", "Opus")
+	f := p.shows("conversation.facts.second.name", "Sonnet")
+	if at(f, "conversation.facts.mode.current") != "" {
 		t.Errorf("the two are %v", at(f, "conversation.facts"))
 	}
 	follow <- words("One", false)
@@ -345,7 +347,7 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	if got := b.says(seen(".cp-who, .cp-two, .cp-seats, .ct-voice")); got != "" {
 		t.Errorf("with one model there is %q", got)
 	}
-	b.run(`document.querySelector(".cp-pick-model").click(); press(document.querySelector(".cp-dialog"), "Add a second model")`)
+	b.run(`document.querySelector(".cp-pick-model").click(); press(document.querySelector(".cp-dialog"), "Add a second model: GPT")`)
 	feed()
 	b.says(seen(".cp-seats"), "Lead: Opus", "Second: GPT", "Swap", "Remove the second model")
 	b.says(seen(".cp-two"), "GPT")
@@ -510,6 +512,7 @@ func TestOneModelPickedInTheFirstReply(t *testing.T) {
 			t.Parallel()
 			o := &pairs{trouble: trouble}
 			_, p := openWith(t, o.needs())
+			p.shows("conversation.facts.can.two", true)
 			p.sendTo(o, "Hello")
 			p.says(p.press(fields{"action": "model", "provider": "claude", "value": "sonnet"}), "done")
 			o.say(words("Hello.", false), finished(false))

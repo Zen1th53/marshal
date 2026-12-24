@@ -37,11 +37,11 @@ globalThis.consolePair = (() => {
         const key = JSON.stringify([all, !!press()]);
         if (key === drawn) return;
         drawn = key;
-        row.replaceChildren(...(press() ? all : []).map(([words, body]) => {
+        row.replaceChildren(...(press() ? all : []).flatMap(([words, body, says]) => {
           const el = node("button", "ct-open", words);
           el.type = "button";
           el.addEventListener("click", once(() => press()?.(el, body)));
-          return el;
+          return says ? [el, node("span", "ct-says", says)] : [el];
         }));
       }};
     }
@@ -50,7 +50,7 @@ globalThis.consolePair = (() => {
       return [
         ...(turn.alone ? [["Go on with " + turn.alone.name + " only", {action: "alone", value: turn.alone.who}]] : []),
         ...(turn.act ? [["Let the lead act on this", {action: "act-on", turn: turn.id}]] : []),
-        ...(turn.swap ? [["Swap", {action: "swap"}]] : [])
+        ...(turn.swap ? [["Swap", {action: "swap"}, turn.swapSays]] : [])
       ];
     }
     return {name, presses, below, nameOf};
@@ -89,7 +89,8 @@ globalThis.consolePair = (() => {
     tabs.append(swap, remove);
     const more = make("div", "cp-adding"), add = button("cp-add", "Add a second model", () => act.send({action: "second", value: "add"}));
     add.title = "It answers beside the first one and only advises";
-    more.append(add);
+    const says = make("p", "cp-hint");
+    more.append(add, says);
 
     function put(el, text) { if (el.textContent !== text) el.textContent = text; }
     const called = (list, id, name) => list?.find(o => o.id === id)?.name || name?.(id) || id || "";
@@ -99,6 +100,10 @@ globalThis.consolePair = (() => {
       const s = facts?.second, model = s && called(s.model.options, s.model.current, names()?.modelName), level = s && called(s.level.options, s.level.current, names()?.levelName);
       chip.hidden = who.hidden = tabs.hidden = !s;
       more.hidden = !!s || !facts?.can?.two || !usable;
+      const adds = !s && facts?.adds;
+      put(add, "Add a second model" + (adds?.model ? ": " + adds.model : ""));
+      put(says, adds?.says || "");
+      says.hidden = !adds?.says;
       if (!s) return;
       const engine = names()?.engineName(s.provider) || s.provider;
       for (const [kind, words] of [["model", model || engine], ["level", level]]) {

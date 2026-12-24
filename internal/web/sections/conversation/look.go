@@ -59,11 +59,12 @@ func (c *Chat) look() {
 			if c.ctx.Err() != nil || !asked && (!missing || tries >= lookTries) {
 				c.looking = false
 				c.mu.Unlock()
+				c.askAdvising()
 				c.changed()
 				return
 			}
 			c.mu.Unlock()
-			if told {
+			if c.askAdvising() || told {
 				c.changed()
 			}
 			if asked {

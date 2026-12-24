@@ -187,6 +187,7 @@ func TestMoreOfAJob(t *testing.T) {
 	}
 	_, p := openWith(t, needs)
 	p.shows("places.work.ownReviews.0.name", "Changes in the folder")
+	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
 	p.says(p.do("work", "reviewown", fields{"id": "folder/y"}), "done")
 	var place fields
 	p.waitFor("the three jobs", func() bool {

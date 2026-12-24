@@ -105,6 +105,7 @@ func newOutside() *outside {
 // Without its needs every section says so, and refuses what it does not offer.
 func TestSectionsWithoutNeeds(t *testing.T) {
 	_, p := open(t, newOutside())
+	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
 	board := p.json("GET", "/api/board", nil)
 	for _, name := range []string{"settings", "work", "map", "memory", "logs", "limits", "team", "computer"} {
 		if at(board, "places."+name+".ready") != false {
@@ -426,23 +427,22 @@ func TestMap(t *testing.T) {
 	b.calm()
 	p.says(p.do("map", "point", fields{"kind": "area", "parts": []string{"shop", "store"}, "revision": 1, "digest": "one", "name": "2 parts"}), "done")
 	p.shows("conversation.facts.about", "2 parts")
-	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
-	p.act(p.now(f), "say", map[string]any{"action": "say", "text": "Change these"})
+	p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
+	p.act(p.now(), "say", map[string]any{"action": "say", "text": "Change these"})
 	if got := <-sent; got.About != "area shop+store" || got.Text != "Change these" {
 		t.Fatalf("sent %+v", got)
 	}
 	p.shows("conversation.facts.about", nil)
 }
 
-// now is the newest frame.
-func (p *page) now(f frame) frame {
-	for {
-		select {
-		case f = <-p.frames:
-		case <-time.After(400 * time.Millisecond):
-			return f
-		}
+// now is the page as it is, with buttons that still work.
+func (p *page) now() (f frame) {
+	p.t.Helper()
+	code, text := p.raw("GET", "/api/board", "")
+	if err := json.Unmarshal([]byte(text), &f); code != 200 || err != nil {
+		p.t.Fatalf("the page is not there: %d %v", code, err)
 	}
+	return f
 }
 
 func TestMemory(t *testing.T) {

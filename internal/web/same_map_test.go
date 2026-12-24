@@ -44,6 +44,7 @@ func TestAMapThatCameOutTheSame(t *testing.T) {
 	b := mountMap(t, p.json("GET", "/api/architecture", nil), p.shows("places.map.drawing.state", "same"))
 	b.says(`slot.textContent`, "drew the same map", "Revision 1 stays.")
 	b.says(`slot.querySelectorAll(".ca-group").map(g => g.getAttribute("aria-label")).join()`, "Area What the visitor sees,Area What the visitor sees,Area Money")
+	b.says(`slot.querySelectorAll(".ca-group text").map(n => n.textContent).join()`, "What the visitor sees 1/2,What the visitor sees 2/2,Money")
 	// No frame of an area holds a part of something else.
 	b.says(`slot.querySelectorAll(".ca-group").filter(g => { const r = g.querySelector("rect"), at = n => Number(r.getAttribute(n));
 		return snapshot.layouts.architecture.nodes.filter(n => n.x < at("x") + at("width") && n.x + n.width > at("x") && n.y < at("y") + at("height") && n.y + n.height > at("y")).length !== 1; }).length`, "0")
@@ -51,8 +52,9 @@ func TestAMapThatCameOutTheSame(t *testing.T) {
 
 	// What the drawing itself says of it goes before the words of the page.
 	p.says(p.do("map", "create", fields{"words": "told"}), "done")
-	f := p.shows("places.map.drawing.said", "Played drew the same map again. Revision 1 stays accepted.")
-	b = mountMap(t, p.json("GET", "/api/architecture", nil), f)
+	// The words come with the end of the drawing, that it is the same map after a look at it.
+	p.shows("places.map.drawing.said", "Played drew the same map again. Revision 1 stays accepted.")
+	b = mountMap(t, p.json("GET", "/api/architecture", nil), p.shows("places.map.drawing.state", "same"))
 	b.says(`slot.textContent`, "Played drew the same map again. Revision 1 stays accepted.")
 	b.calm()
 

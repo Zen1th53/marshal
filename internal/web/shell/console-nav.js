@@ -24,6 +24,7 @@ const paths = {
   settings: "M4 7h9M17 7h3M4 17h3M11 17h9M15 5a2 2 0 100 4 2 2 0 000-4zM9 15a2 2 0 100 4 2 2 0 000-4z",
   report: "M5.5 21V4M5.5 5h11l-2 3.8 2 3.7h-11",
   security: "M12 3.5l7 2.8v5.2c0 4.400-2.900 7.600-7 9-4.100-1.400-7-4.600-7-9V6.300z",
+  guide: "M12 6.500c-2-1.500-4.700-2-8-2v13.500c3.300 0 6 .5 8 2 2-1.500 4.700-2 8-2V4.500c-3.300 0-6 .5-8 2zM12 6.500V20",
   lock: "M6.500 11h11v8.500h-11zM8.500 11V8.500a3.500 3.500 0 017 0V11",
   conversations: "M3.5 5h12v8.5H8L4.800 16.300v-2.800H3.500zM18.500 9h2v8.500h-1.300V20l-2.700-2.500H10",
   find: "M10.500 4.500a6 6 0 100 12 6 6 0 000-12zM15 15l4.500 4.500"
@@ -46,6 +47,10 @@ export const sections = [
   {id: "settings", name: "Settings", group: "end", says: "How Marshal works for you."},
   {id: "report", name: "Report a problem", group: "end", says: "Tell us what went wrong."}
 ];
+
+// A page that is opened from the menu behind the M and does not stand in the rail.
+const apart = [{id: "guide", name: "Documentation", says: "What each part of this window is for."}];
+const sectionOf = id => sections.find(s => s.id === id) || apart.find(s => s.id === id);
 
 function make(tag, cls, text) {
   const node = document.createElement(tag);
@@ -71,9 +76,9 @@ export function marks(frame) {
   const waits = f.waits || [], here = f.console?.attention && !f.console.quietResult ? 1 : 0, talks = here + waits.filter(w => w.place === "chat").length;
   if (talks) out.chat = {needs: true, text: talks > 1 ? String(talks) : "", words: talks > 1 ? talks + " questions wait for you" : here ? "waits for you" : "a question waits in another conversation"};
   const places = f.places || {}, work = places.work || {}, jobs = (work.jobs || []).filter(j => j.state === "running");
-  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length;
+  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.yours).length, held = (work.runs || []).filter(r => r.held).length;
   if (asks) out.tasks = {needs: true, words: asks + (asks === 1 ? " question waits for you" : " questions wait for you")};
-  else if (ready) out.tasks = {needs: true, text: String(ready), words: ready + (ready === 1 ? " result waits" : " results wait") + " for your word"};
+  else if (ready + held) out.tasks = {needs: true, text: String(ready + held), words: [ready && ready + (ready === 1 ? " result waits" : " results wait") + " for your word", held && held + (held === 1 ? " worker" : " workers") + " met a limit"].filter(Boolean).join(", ")};
   else if (jobs.length) out.tasks = {text: String(jobs.length), words: jobs.length + (jobs.length === 1 ? " job runs" : " jobs run")};
   const reviewing = jobs.filter(j => j.kind === "review").length;
   if (reviewing) out.reviews = {text: String(reviewing), words: reviewing + (reviewing === 1 ? " review runs" : " reviews run")};
@@ -276,7 +281,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
   const rail = () => root.dataset.mode === "rail";
   function name() {
     opener.setAttribute("aria-label", rail() ? "More of this page" :
-      "Sections, now " + (items.get(current)?.section.name || "none") + (openerDot.hidden ? "" : ", something waits for you"));
+      "Sections, now " + (sectionOf(current)?.name || "none") + (openerDot.hidden ? "" : ", something waits for you"));
   }
 
   function update(frame, view) {
@@ -288,8 +293,9 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
       const entry = items.get(current);
       entry?.item.setAttribute("aria-current", "page");
       shell.dataset.section = current;
+      const section = sectionOf(current);
+      if (section) openerName.textContent = section.name;
       if (entry) {
-        openerName.textContent = entry.section.name;
         if (!root.contains(document.activeElement)) rove(entry.item);
       }
       place(false);
@@ -354,7 +360,7 @@ export function arrive(panes, from, to) {
 // A section on its way: what it will hold, and one light that passes until it
 // is there. When it cannot come, the owner can ask again.
 export function arriving(slot, id, again) {
-  const section = sections.find(s => s.id === id);
+  const section = sectionOf(id);
   const box = make("div", "cn-arriving");
   const mark = make("span", "cn-arriving-mark");
   mark.append(sectionIcon(id));

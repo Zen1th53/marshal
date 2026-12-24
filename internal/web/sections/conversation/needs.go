@@ -119,7 +119,8 @@ type Needs struct {
 }
 
 // Two is what the window needs for two models in one conversation: the lead, which is
-// the Marshal of it, and the second, which only advises. Every function has to be set.
+// the Marshal of it, and the second, which only advises. Every function has to be set but
+// the last one.
 type Two struct {
 	// Keep saves the models of a kept conversation as soon as the user has pressed, also
 	// when it has only one; second is nil then. Before the first message nothing is
@@ -132,6 +133,10 @@ type Two struct {
 	// Stop ends one of two running replies, who is OnlyLead or OnlySecond. The other
 	// one goes on. Needs.Stop ends both.
 	Stop func(conversation string, who Who) error
+	// Advising tells what the user should know before a model of this engine becomes the
+	// second. It is asked every second and answers at once. Nil: the page says of every
+	// engine that it is not certain that it changes nothing.
+	Advising func(engine string) Advising
 }
 
 // Voice is one model that answers, by IDs, and Who says to which of two models a
@@ -375,6 +380,9 @@ type Activity struct {
 	// not known.
 	At   time.Time
 	Took time.Duration
+	// Declined is with ActivityFailed: it did not go wrong, but was refused, as Marshal
+	// refuses what the second of two models asks for. A No of the user needs no such word.
+	Declined bool
 }
 
 // Question is answered with one press on one of its choices.
@@ -466,8 +474,9 @@ type Turn struct {
 	// also when only the second answered.
 	Who Who
 	// Second is the reply of the second model, with its Engine, Model, Effort, Reply,
-	// State, Failure, Button, SignIn, Missing, Steps, Facts and EndedByMarshal; the rest counts
-	// for nothing. Nil: it was not asked. While it runs, Engine and Model are known already.
+	// State, Failure, Button, SignIn, Missing, Steps, Facts, EndedByMarshal and CutOff; the
+	// rest counts for nothing. With only its CutOff the lead was done: SendAgain and Leave
+	// then decide about the second alone. Nil: it was not asked. While it runs, Engine and Model are known already.
 	Second *Turn
 }
 

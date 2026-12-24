@@ -3,6 +3,7 @@ package pair
 import (
 	"embed"
 	"io/fs"
+	"strings"
 )
 
 //go:embed *.js *.css
@@ -41,7 +42,16 @@ func Name(engine, model string, one bool) string {
 	if name := engines[engine]; name != "" {
 		return name
 	}
-	return engine
+	if engine == "" {
+		return "The engine"
+	}
+	return strings.ToUpper(engine[:1]) + engine[1:]
+}
+
+// NotSure is what the user reads before a model of an engine is added as the second, where
+// nobody has said that the engine surely changes nothing.
+func NotSure(engine string) string {
+	return engine + " is told only to advise here, and Marshal refuses every change it asks for. It is not certain that it changes nothing without asking."
 }
 
 // Order is the message that passes a reply of the second on to the lead.

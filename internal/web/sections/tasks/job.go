@@ -25,9 +25,11 @@ type job struct {
 	real     string // the Job of its events
 	task     string // the planned task that it builds
 	run      string // the run that it builds or reviews
+	from     string // the run that it goes on from
 	state    string // "running", "done", "stopped" or "failed"
 	text     string
 	thinking bool
+	writing  bool // the last sign of the engine was a piece of its text
 	progress string
 	steps    []Activity
 	question *Question
@@ -78,6 +80,7 @@ func (j *job) take(e Event, card string) {
 	if e.Kind != Progress {
 		j.progress = ""
 	}
+	j.writing = e.Kind == TextPiece
 	switch e.Kind {
 	case TextPiece:
 		j.text += e.Text
@@ -181,7 +184,7 @@ func (a Activity) draw() map[string]any {
 
 func (j *job) end(state string) {
 	j.state, j.ended = state, time.Now()
-	j.thinking, j.question, j.progress = false, nil, ""
+	j.thinking, j.writing, j.question, j.progress = false, false, nil, ""
 	for i := range j.steps {
 		if j.steps[i].State == "started" {
 			j.steps[i].State = "done"
@@ -206,7 +209,7 @@ func (j *job) draw() map[string]any {
 	}
 	out := map[string]any{
 		"id": j.id, "kind": j.kind, "title": j.title, "run": j.run, "task": j.task, "state": j.state,
-		"engine": j.with.Engine, "model": j.with.Model, "text": string(text), "thinking": j.thinking,
+		"engine": j.with.Engine, "model": j.with.Model, "text": string(text), "thinking": j.thinking, "writing": j.writing, "from": j.from,
 		"progress": j.progress, "steps": steps, "failure": j.failure, "button": j.button, "started": j.started,
 		"effort": j.with.Effort, "todo": append([]Step{}, j.todo...), "helpers": append([]Step{}, j.helpers...), "own": j.own != "", "tell": j.kind == "build" && j.real != "", "mode": j.mode,
 	}

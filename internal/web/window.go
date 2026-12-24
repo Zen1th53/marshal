@@ -45,6 +45,7 @@ type (
 	Two        = sections.Two
 	Voice      = sections.Voice
 	Who        = sections.Who
+	Advising   = sections.Advising
 )
 
 // To which of two models a message goes.

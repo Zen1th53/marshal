@@ -43,6 +43,7 @@ type Page struct {
 	command        string // what those tests are
 	shown          string // the conversation for which own was read
 	following      map[string]bool
+	stand          string // the words of what was read last
 }
 
 // New makes the page. leads names the engine that is used when none was chosen.
@@ -67,7 +68,7 @@ func (p *Page) AfterJob(call func()) { p.after = call }
 func (p *Page) Begin(ctx context.Context, changed func()) {
 	p.ctx, p.changed = ctx, changed
 	p.Again()
-	if p.needs.Jobs != nil || p.needs.OwnIn != nil || p.needs.Runs != nil {
+	if p.needs.Jobs != nil || p.needs.OwnIn != nil || p.needs.Runs != nil || p.needs.Tasks != nil {
 		p.running.Add(1)
 		go p.look()
 	}
@@ -158,10 +159,15 @@ func (p *Page) read() {
 	for _, what := range []string{"plan", "build", "review"} {
 		usual[what] = p.standard(what)
 	}
+	now := stand{runs: runs, tasks: tasks}
+	if goal != nil {
+		now.goal = *goal
+	}
+	words := now.words()
 	slices.SortStableFunc(runs, func(a, b Run) int { return b.Started.Compare(a.Started) })
 	p.mu.Lock()
 	p.functions, p.tasks, p.runs, p.own, p.usual, p.loaded = functions, tasks, runs, own, usual, true
-	p.goal, p.check, p.command, p.shown, p.reviews = goal, check, command, talk, reviews
+	p.goal, p.check, p.command, p.shown, p.reviews, p.stand = goal, check, command, talk, reviews, words
 	p.trouble = ""
 	if failed != nil {
 		p.trouble = strings.ReplaceAll(failed.Error(), "\n", " ")
@@ -289,7 +295,7 @@ func (p *Page) Frame() any {
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID],
-			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
+			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "held": p.held(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk}
 		if l := r.Limit; l != nil {
 			limit := map[string]any{"engine": l.Engine, "model": l.Model}
@@ -590,7 +596,7 @@ func (p *Page) underway(kind, of string) bool {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return slices.ContainsFunc(p.jobs, func(j *job) bool {
-		return j.kind == kind && j.state == "running" && (of == "" || j.run == of || j.task == of)
+		return j.kind == kind && j.state == "running" && (of == "" || j.run == of || j.from == of || j.task == of)
 	})
 }
 
