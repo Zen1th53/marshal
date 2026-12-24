@@ -172,8 +172,13 @@ func (w *Workspace) slashActions() []PaletteAction {
 func (w *Workspace) slashRows(c composerChat, word string) []composerRow {
 	if word == "" {
 		var rows []composerRow
-		for _, a := range w.slashActions() {
-			rows = append(rows, composerRow{text: upperFirst(a.Title), detail: a.group.name(), act: a.ID})
+		actions := w.slashActions()
+		for i, a := range actions {
+			group := ""
+			if i == 0 || actions[i-1].group != a.group {
+				group = a.group.name()
+			}
+			rows = append(rows, composerRow{text: upperFirst(a.Title), detail: group, act: a.ID})
 		}
 		if len(rows) > 0 {
 			return rows

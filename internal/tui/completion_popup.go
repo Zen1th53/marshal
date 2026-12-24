@@ -40,9 +40,14 @@ func completionWindow(matches []string, selected, start int, th *Theme, cols int
 		}
 		return describeCompletion(label)
 	}
-	widest := 0
+	widest, name := 0, completionName
+	if !strings.HasPrefix(matches[0], "/") && slices.Contains(matches, moreActions) {
+		for _, m := range matches {
+			name = max(name, VisibleLen(m)+2)
+		}
+	}
 	for _, m := range matches[start:end] {
-		if l := max(completionName, VisibleLen(m)) + VisibleLen(description(m)) + 2; l > widest {
+		if l := max(name, VisibleLen(m)) + VisibleLen(description(m)) + 2; l > widest {
 			widest = l
 		}
 	}
@@ -63,7 +68,7 @@ func completionWindow(matches []string, selected, start int, th *Theme, cols int
 		label := matches[i]
 		desc := description(label)
 
-		row := fmt.Sprintf(" %s %s", PadCell(label, max(completionName, VisibleLen(label))), th.Colorize(th.Muted, desc))
+		row := fmt.Sprintf(" %s %s", PadCell(label, max(name, VisibleLen(label))), th.Colorize(th.Muted, desc))
 		row = PadCell(row, inner)
 		if i == selected {
 			row = th.Colorize(th.Reverse, row)
@@ -81,6 +86,11 @@ func completionWindow(matches []string, selected, start int, th *Theme, cols int
 	out = append(out, "  "+th.Colorize(th.Muted, Truncate(hint, cols-4)))
 
 	return out
+}
+
+// completionLines is the open list as it is drawn now.
+func (w *Workspace) completionLines(cols int) []string {
+	return completionWindow(w.completions, w.completionIndex, w.completionFirst, w.theme, cols, w.completionDescriptions())
 }
 
 // describeCompletion looks up a one-line purpose for a candidate from the

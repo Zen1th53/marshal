@@ -3078,7 +3078,7 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 		if w.completionIndex < w.completionFirst || w.completionIndex >= w.completionFirst+maxPopupRows {
 			w.completionFirst = max(0, w.completionIndex-maxPopupRows+1)
 		}
-		popup = completionWindow(w.completions, w.completionIndex, w.completionFirst, th, cols, w.completionDescriptions())
+		popup = w.completionLines(cols)
 	}
 
 	// The Board is the screen, a run or not, unless /view classic chose

@@ -938,6 +938,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		// shows an inspector: a later one opens fresh.
 		lines = w.paintHome(v, cols, l.Rows)
 	}
+	if console != nil && console.drawn && console.completing {
+		popup = nil // it has rows of its own in the Console
+	}
 	var overlayHits []boardHit
 	// A question stays above a list that is open, and so do its answers.
 	questionHits := wordHits(lines, w.questionWords())

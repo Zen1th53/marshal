@@ -196,9 +196,12 @@ func (w *Workspace) boardProviderCommands(word string) map[string]string {
 func (w *Workspace) completionDescriptions() map[string]string {
 	text, caret := w.composer.Text(), w.composer.CursorPos()
 	if len(w.completionActions) > 0 {
+		// A heading stands at the first action of its group.
 		groups := map[string]string{}
-		for _, a := range w.completionActions {
-			groups[a.Title] = a.group.name()
+		for i, a := range w.completionActions {
+			if i == 0 || w.completionActions[i-1].group != a.group {
+				groups[a.Title] = a.group.name()
+			}
 		}
 		return groups
 	}

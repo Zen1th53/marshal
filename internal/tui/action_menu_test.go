@@ -7,6 +7,8 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/marshal"
 )
 
 func actionTitles(w *Workspace) string {
@@ -155,5 +157,43 @@ func TestClickAButtonInAMessage(t *testing.T) {
 	clickLowest(t, w, "[Go on with the earlier", time.Second)
 	if !slices.Equal(*ran, []string{"/sessions earlier"}) {
 		t.Fatalf("ran %q", *ran)
+	}
+}
+
+// Neither Actions nor the list of "/" hides what waits on the owner.
+func TestActionsHideNoWaitingCard(t *testing.T) {
+	w, _ := waitingConsole(t, true)
+	waitingManual(w, marshal.HandedIn)
+	const asks = "waits on you"
+	for _, size := range [][2]int{{150, 46}, {120, 40}} {
+		if text := screenText(w, size[0], size[1]); !strings.Contains(text, asks) {
+			t.Fatalf("no card:\n%s", text)
+		}
+		w.palette.Open()
+		if text := screenText(w, size[0], size[1]); !strings.Contains(text, asks) || !strings.Contains(text, moreActions) {
+			t.Errorf("%v: Actions hide the card:\n%s", size, text)
+		}
+		w.palette.Close()
+		w.composer.SetText("/")
+		w.refreshCompletion()
+		text := screenText(w, size[0], size[1])
+		if !strings.Contains(text, asks) || !strings.Contains(text, moreActions) || strings.Index(text, moreActions) < strings.Index(text, asks) {
+			t.Errorf("%v: the list of / hides the card:\n%s", size, text)
+		}
+		w.composer.SetText("")
+		w.refreshCompletion()
+	}
+}
+
+// A click on a row of the "/" list does what the row says.
+func TestClickARowOfTheSlashList(t *testing.T) {
+	w := consoleStatusWorkspace(t)
+	mountPanelConsole(t, w, "owner")
+	ran := recordCommands(t)
+	w.composer.SetText("/")
+	w.refreshCompletion()
+	pressCell(t, w, "Conversations", 0)
+	if !slices.Equal(*ran, []string{"/sessions"}) || w.composer.Text() != "" || w.completionOpen {
+		t.Fatalf("ran %q, left %q", *ran, w.composer.Text())
 	}
 }

@@ -17,23 +17,24 @@ import (
 // consoleStatus is owned by the terminal loop. The opt-in shell supplies
 // the authenticated actor at attachment and the current focus and draft.
 type consoleStatus struct {
-	focus     *consoleFocus
-	thread    *consoleThread
-	firstUse  *consoleFirstUse
-	firstView console.FirstUseView
-	panels    *consolePanels
-	panelHint string
-	attention consoleAttention
-	delivery  consoleDelivery
-	focused   bool
-	loaded    console.AttentionID
-	looked    time.Time  // when evidence was last looked for
-	listHits  []boardHit // rows of the open Functions list
-	editor    console.StatusEditor
-	keys      bool
-	draft     string // before the caret
-	after     string // behind it
-	drawn     bool   // in the frame that is being made
+	focus      *consoleFocus
+	thread     *consoleThread
+	firstUse   *consoleFirstUse
+	firstView  console.FirstUseView
+	panels     *consolePanels
+	panelHint  string
+	attention  consoleAttention
+	delivery   consoleDelivery
+	focused    bool
+	loaded     console.AttentionID
+	looked     time.Time  // when evidence was last looked for
+	listHits   []boardHit // rows of the open Functions list
+	editor     console.StatusEditor
+	keys       bool
+	draft      string // before the caret
+	after      string // behind it
+	completing bool   // the list of "/" has its rows in the frame
+	drawn      bool   // in the frame that is being made
 
 	firstTargets []console.FirstUseTarget
 	plannerHits  []boardHit
@@ -475,6 +476,18 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		typing = thread.workspace().composerRows(menuView, cols, min(12, home.Rows-6))
 		home.Rows -= len(typing)
 	}
+	c.completing = false
+	if w != nil && !home.Asking && !listing && w.completionOpen && len(w.completions) > 0 && !w.palette.IsOpen() {
+		// The list of the "/" has rows of its own, so that it covers no card.
+		if list := w.completionLines(cols); len(list) <= home.Rows-8 {
+			for i := range min(maxPopupRows, len(w.completions)-w.completionFirst) {
+				menuHits = append(menuHits, boardHit{kind: hitCompletionRow, row: len(typing) + 1 + i, x0: 2, x1: VisibleLen(strings.TrimRight(StripANSI(list[0]), " ")),
+					index: w.completionFirst + i, id: w.completions[w.completionFirst+i]})
+			}
+			typing, c.completing = append(typing, list...), true
+			home.Rows -= len(list)
+		}
+	}
 	var chips []PaletteAction
 	if w != nil && home.Rows >= 12 && c.chipsFree(w, b, home.Asking, listing) {
 		if chips = w.actionChips(c, b); len(chips) > 0 {
@@ -658,11 +671,29 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 		// Reflow the conversation into the remaining cells. The rule,
 		// prompt and status always span the full viewport.
 		left := cols - uniseg.StringWidth(StripANSI(panel[0]))
+		// What waits stays in sight beside Actions or above it.
+		besides := func(home console.View) []string {
+			var card []string
+			if listing {
+				view := console.ThreadView{Cols: home.Cols, Rows: home.Rows - 3, ASCII: home.ASCII, Light: home.Light, Plain: home.Plain}
+				if card = c.attention.render(view, false, b); len(card) > home.Rows-4 {
+					card = nil
+				}
+			}
+			body := b
+			if len(card) > 0 {
+				body.Decision, body.Paused, body.Waiting = nil, nil, nil
+				body.NowLine.FromYou, body.NowLine.FromYouOK = "", false
+				body.Inbox.Lines, body.Inbox.Count, body.Top.Inbox = nil, 0, 0
+			}
+			home.Rows -= len(card)
+			return afterConversation(renderConsoleBody(home, c.plainBody(body), thread), card)
+		}
 		if left > 0 {
 			footer := home
 			footer.Rows = 3
 			home.Cols = left
-			lines = renderConsoleBody(home, c.plainBody(b), thread)
+			lines = besides(home)
 			for i, line := range panel {
 				lines[i] += line
 			}
@@ -670,7 +701,7 @@ func (c *consoleStatus) render(v boardVisual, b vm.Board, cols, rows int) []stri
 			copy(lines[home.Rows-3:], footer.Render(b))
 		} else {
 			home.Rows -= len(panel)
-			lines = renderConsoleBody(home, c.plainBody(b), thread)
+			lines = besides(home)
 			c.statusPanelSpots(v, statusSpots, len(lines)-3, 0)
 			lines = slices.Insert(lines, len(lines)-3, panel...)
 		}
