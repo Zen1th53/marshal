@@ -19,6 +19,10 @@ func TestRead(t *testing.T) {
 	if !ok || names != "5-hour limit() Weekly limit() Opus weekly(Opus weekly) Extra usage: Monthly spend limit(Extra usage) " || all[0].Resets.IsZero() || !all[1].Resets.IsZero() {
 		t.Errorf("%q", names)
 	}
+	all, _ = Read(json.RawMessage(`{"pools":[{"poolId":"a_model","meters":[{"label":"5h limit","usedPercent":100}]},{"poolId":"codex","meters":[{"label":"5h limit","usedPercent":10}]}]}`))
+	if len(all) != 2 || all[0].Pool == "" || all[0].Name != "Another limit: 5h limit" || all[1].Pool != "" || all[1].Name != "5h limit" {
+		t.Errorf("the plan was not found by its name: %+v", all)
+	}
 	if _, ok := Read(json.RawMessage(`{}`)); ok {
 		t.Error("an answer without pools was read")
 	}

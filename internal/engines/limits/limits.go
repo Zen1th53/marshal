@@ -34,6 +34,14 @@ func Read(raw json.RawMessage) (all []Limit, ok bool) {
 	if json.Unmarshal(raw, &in) != nil || in.Pools == nil {
 		return nil, false
 	}
+	// The plan's own pool has a name of its own at both adapters. The order says nothing;
+	// only where no pool has that name the first one is taken for it.
+	plan := 0
+	for i, pool := range in.Pools {
+		if pool.ID == "codex" || pool.ID == "plan" {
+			plan = i
+		}
+	}
 	for i, pool := range in.Pools {
 		for _, m := range pool.Meters {
 			if m.Used == nil {
@@ -43,13 +51,16 @@ func Read(raw json.RawMessage) (all []Limit, ok bool) {
 			if name == "" {
 				name = pool.Label
 			}
-			// The first pool is the plan. The windows of the others have the same names,
-			// so theirs comes before; the weekly pool of a model says it all by itself.
+			// The windows of the other pools have the same names as those of the plan, so
+			// theirs comes before; the weekly pool of a model says it all by itself.
 			of := ""
-			if i > 0 && pool.ID != "codex" && pool.ID != "plan" {
-				if of = pool.Label; strings.HasPrefix(pool.ID, "seven_day_") && of != "" {
+			if i != plan {
+				if of = pool.Label; of == "" {
+					of = "Another limit"
+				}
+				if strings.HasPrefix(pool.ID, "seven_day_") {
 					name = of
-				} else if of != "" && of != name {
+				} else if of != name {
 					name = of + ": " + name
 				}
 			}
