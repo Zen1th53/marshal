@@ -79,11 +79,11 @@ func (s *Session) signInText() string { return s.kind.title + " is not signed in
 var (
 	missingFolder  = regexp.MustCompile(`([A-Z][A-Z0-9_]+) points to "([^"]+)", but that path does not exist`)
 	brokenSettings = regexp.MustCompile(`invalid settings file (/.+?) \(([^()]+)\)`)
-	wantsSignIn    = regexp.MustCompile(`(?i)/login\b|\bauth login\b|\bcodex login\b|\bnot logged in\b`)
+	wantsSignIn    = regexp.MustCompile(`(?i)/login\b|\bauth login\b|\bcodex login\b|\bagy (acp )?--?login\b|\bnot logged in\b|\bnot signed in\b|\bauthentication required\b`)
 	// A sentence that wants the user to type something: a way out by typing is not
 	// shown. "Codex" is the product, "codex" the command.
 	wantsTyping = regexp.MustCompile("(?i)\\b(run|execute)\\b.*`" +
-		`|\b(run|type|enter|execute|use|try)\b.*(\s['"]?/[a-z-]+(['"\s.,;:)]|$)|(?-i:\b(claude|codex|npm|npx|brew|curl)\s+-?[a-z-]+))`)
+		`|\b(run|type|enter|execute|use|try)\b.*(\s['"]?/[a-z-]+(['"\s.,;:)]|$)|(?-i:\b(claude|codex|agy|npm|npx|brew|curl)\s+-?[a-z-]+))`)
 	sentenceEnd = regexp.MustCompile(`[.!?]\s+|\n`)
 	stackLine   = regexp.MustCompile(`(?m)^\s*at .+$`)
 )

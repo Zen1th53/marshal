@@ -1,5 +1,5 @@
 {
   "address": "engines/session",
   "does": "One live ACP connection: send, stream, permission, cancel.",
-  "children": ["wire", "form", "asroot", "claude", "codex"]
+  "children": ["wire", "form", "asroot", "claude", "codex", "antigravity"]
 }

@@ -9,6 +9,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/engines/session/antigravity"
 	"github.com/Zen1th53/marshal/internal/engines/session/claude"
 	"github.com/Zen1th53/marshal/internal/engines/session/codex"
 	"github.com/Zen1th53/marshal/internal/engines/session/wire"
@@ -28,7 +29,7 @@ const (
 
 // Order says which engine to open and how.
 type Order struct {
-	Engine  string   // "claude" or "codex"
+	Engine  string   // "claude", "codex" or "antigravity"
 	Program string   // starts the adapter, with Args
 	Args    []string //
 	Env     []string // the environment that the adapter may see
@@ -77,6 +78,7 @@ type kind struct {
 	signInPage  string
 	userDecides func(mode string, askFirst bool) bool // nil where a change of the mode is the user's own
 	meta        func(model, effort string, env []string, folder string, askFirst bool) map[string]any
+	promptMeta  func(instructions string) map[string]any // fallback when sessionCapabilities.systemPrompt is absent
 	env         func(env []string, folder string, askFirst bool) (out []string, mode, problem string)
 	fixed       bool   // asking first lasts only while no mode is chosen
 	abort       string // the ID of a no that ends the engine's turn
@@ -100,6 +102,11 @@ var kinds = map[string]kind{
 		title: codex.Title, signInPage: codex.SignInPage, userDecides: codex.UserDecides, env: codex.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 		ownWords: codex.OwnWords, asks: codex.Asks, fixed: true, abort: codex.Abort,
+	},
+	"antigravity": {
+		title: antigravity.Title, signInPage: antigravity.SignInPage, userDecides: antigravity.UserDecides,
+		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
+		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 	},
 }
 
@@ -226,10 +233,21 @@ func (s *Session) open(ctx context.Context, mode string) error {
 		params["_meta"] = s.kind.meta(wanted, s.order.Effort, surroundings(s.order.Env), s.order.Folder, s.order.AskFirst)
 	}
 	if s.order.Instructions != "" {
-		if !offers(hello.Agent.Sessions.Prompt) {
+		switch {
+		case offers(hello.Agent.Sessions.Prompt):
+			params["systemPrompt"] = map[string]any{"mode": "append", "content": []map[string]string{{"type": "text", "text": s.order.Instructions}}}
+		case s.kind.promptMeta != nil:
+			meta, _ := params["_meta"].(map[string]any)
+			if meta == nil {
+				meta = map[string]any{}
+			}
+			for key, val := range s.kind.promptMeta(s.order.Instructions) {
+				meta[key] = val
+			}
+			params["_meta"] = meta
+		default:
 			return &Problem{Text: "This version of the " + s.kind.title + " adapter does not take Marshal's instructions.", Adapter: true}
 		}
-		params["systemPrompt"] = map[string]any{"mode": "append", "content": []map[string]string{{"type": "text", "text": s.order.Instructions}}}
 	}
 	raw, err = s.client.Call(ctx, "session/new", params)
 	if err != nil {

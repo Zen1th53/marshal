@@ -112,7 +112,7 @@ func (s *Session) show(t *turn) {
 func (o *tool) says() bool {
 	switch o.kind {
 	case "execute":
-		return o.input["command"] != nil
+		return o.command() != ""
 	case "edit", "read":
 		return o.path() != ""
 	}
@@ -128,19 +128,21 @@ func (o *tool) text(names ...string) string {
 	return ""
 }
 
-func (o *tool) path() string { return o.text("file_path", "path", "notebook_path") }
+func (o *tool) path() string { return o.text("file_path", "path", "Path", "notebook_path") }
 
 // command is what a call runs, or "" when the engine does not tell.
 func (o *tool) command() string {
-	if command := o.text("command", "cmd"); command != "" {
+	if command := o.text("command", "cmd", "CommandLine", "command_line"); command != "" {
 		return command
 	}
-	if list, ok := o.input["command"].([]any); ok {
-		var words []string
-		for _, word := range list {
-			words = append(words, fmt.Sprint(word))
+	for _, name := range []string{"command", "cmd"} {
+		if list, ok := o.input[name].([]any); ok {
+			var words []string
+			for _, word := range list {
+				words = append(words, fmt.Sprint(word))
+			}
+			return strings.Join(words, " ")
 		}
-		return strings.Join(words, " ")
 	}
 	return ""
 }
@@ -208,7 +210,7 @@ func (o *tool) request(engine, folder string) string {
 	files := strings.Join(o.files(folder), ", ")
 	changes := o.changes
 	if len(changes) == 0 && o.path() != "" { // from the input, when nothing is shown
-		c := change{Path: o.path(), Old: o.text("old_string"), New: o.text("new_string", "content")}
+		c := change{Path: o.path(), Old: o.text("old_string", "Target"), New: o.text("new_string", "content", "Replacement", "Content")}
 		if c.Old+c.New != "" {
 			changes = []change{c}
 		}

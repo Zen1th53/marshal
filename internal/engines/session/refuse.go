@@ -19,7 +19,7 @@ func (o *tool) asRoot() bool {
 		inputs = append(inputs, given)
 	}
 	for _, input := range inputs {
-		for _, name := range []string{"command", "cmd"} {
+		for _, name := range []string{"command", "cmd", "CommandLine", "command_line"} {
 			switch command := input[name].(type) {
 			case string:
 				told = told || strings.TrimSpace(command) != ""

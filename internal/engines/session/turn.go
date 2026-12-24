@@ -366,6 +366,11 @@ func (s *Session) update(raw json.RawMessage) {
 		return
 	case "current_mode_update":
 		s.mode = in.Mode
+		for i := range s.options {
+			if s.options[i].category == Mode {
+				s.options[i].current = in.Mode
+			}
+		}
 		s.guard()
 		return
 	case "usage_update": // it can also come between two answers

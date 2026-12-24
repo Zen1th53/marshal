@@ -25,10 +25,10 @@ const (
 
 // Engine is one engine that Marshal can use.
 type Engine struct {
-	Name    string // for Order and Models: "claude", "codex"
-	Title   string // for the screen: "Claude Code", "Codex"
+	Name    string // for Order and Models: "claude", "codex", "antigravity"
+	Title   string // for the screen: "Claude Code", "Codex", "Antigravity"
 	Found   bool   // the engine's own program is on this computer
-	Adapter string // the version of its installed adapter, or ""; Open installs it
+	Adapter string // the version of its installed adapter, "built-in", or ""; Open installs it
 	SignIn  SignIn
 	// Leads marks the one engine that a new conversation starts with, when the
 	// user chose none.

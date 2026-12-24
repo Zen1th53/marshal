@@ -19,6 +19,7 @@ const (
 // Option is one setting of a session.
 type Option struct {
 	id, category, current string
+	legacy                bool // from modes/models rather than configOptions
 	choices               []Choice
 }
 
@@ -30,8 +31,24 @@ type Choice struct{ ID, Name, About string }
 func (s *Session) adopt(raw json.RawMessage) bool {
 	var in struct {
 		Options []json.RawMessage `json:"configOptions"`
+		Modes   *struct {
+			Current   string `json:"currentModeId"`
+			Available []struct {
+				ID    string `json:"id"`
+				Name  string `json:"name"`
+				About string `json:"description"`
+			} `json:"availableModes"`
+		} `json:"modes"`
+		Models *struct {
+			Current   string `json:"currentModelId"`
+			Available []struct {
+				ID    string `json:"modelId"`
+				Name  string `json:"name"`
+				About string `json:"description"`
+			} `json:"availableModels"`
+		} `json:"models"`
 	}
-	if json.Unmarshal(raw, &in) != nil || in.Options == nil {
+	if json.Unmarshal(raw, &in) != nil || (in.Options == nil && in.Modes == nil && in.Models == nil) {
 		return false
 	}
 	type value struct {
@@ -40,6 +57,9 @@ func (s *Session) adopt(raw json.RawMessage) bool {
 		About string `json:"description"`
 	}
 	var options []Option
+	has := func(category string) bool {
+		return slices.ContainsFunc(options, func(other Option) bool { return other.category == category })
+	}
 	for _, item := range in.Options {
 		var o struct {
 			ID       string            `json:"id"`
@@ -47,8 +67,7 @@ func (s *Session) adopt(raw json.RawMessage) bool {
 			Current  any               `json:"currentValue"`
 			Values   []json.RawMessage `json:"options"`
 		}
-		if json.Unmarshal(item, &o) != nil || o.ID == "" || !slices.Contains([]string{Model, Effort, Mode}, o.Category) ||
-			slices.ContainsFunc(options, func(other Option) bool { return other.category == o.Category }) {
+		if json.Unmarshal(item, &o) != nil || o.ID == "" || !slices.Contains([]string{Model, Effort, Mode}, o.Category) || has(o.Category) {
 			continue
 		}
 		found := Option{id: o.ID, category: o.Category}
@@ -76,8 +95,42 @@ func (s *Session) adopt(raw json.RawMessage) bool {
 		}
 		options = append(options, found)
 	}
-	s.options = options
-	return true
+	if in.Models != nil && !has(Model) && (in.Models.Current != "" || len(in.Models.Available) > 0) {
+		found := Option{id: Model, category: Model, current: in.Models.Current, legacy: true}
+		for _, m := range in.Models.Available {
+			if m.ID != "" {
+				found.choices = append(found.choices, Choice{ID: m.ID, Name: first(plain(m.Name, 80), m.ID), About: plain(m.About, 200)})
+			}
+		}
+		options = append(options, found)
+	}
+	if in.Modes != nil && !has(Mode) && (in.Modes.Current != "" || len(in.Modes.Available) > 0) {
+		found := Option{id: Mode, category: Mode, current: in.Modes.Current, legacy: true}
+		for _, m := range in.Modes.Available {
+			if m.ID != "" {
+				found.choices = append(found.choices, Choice{ID: m.ID, Name: first(plain(m.Name, 80), m.ID), About: plain(m.About, 200)})
+			}
+		}
+		s.mode = found.current
+		options = append(options, found)
+	}
+	if in.Options != nil {
+		for _, prev := range s.options {
+			if prev.legacy && !has(prev.category) {
+				options = append(options, prev)
+			}
+		}
+		s.options = options
+		return true
+	}
+	for _, found := range options {
+		if i := slices.IndexFunc(s.options, func(o Option) bool { return o.category == found.category }); i >= 0 {
+			s.options[i] = found
+		} else {
+			s.options = append(s.options, found)
+		}
+	}
+	return len(options) > 0
 }
 
 func (s *Session) option(category string) Option {
@@ -117,6 +170,41 @@ func (s *Session) Choose(ctx context.Context, category, value string) error {
 	o := s.option(category)
 	if o.id == "" {
 		return refused
+	}
+	if o.legacy {
+		if len(o.choices) > 0 && !slices.ContainsFunc(o.choices, func(c Choice) bool { return c.ID == value }) {
+			return refused
+		}
+		var method string
+		var params map[string]string
+		switch category {
+		case Mode:
+			method, params = "session/set_mode", map[string]string{"sessionId": s.id, "modeId": value}
+		case Model:
+			method, params = "session/set_model", map[string]string{"sessionId": s.id, "modelId": value}
+		default:
+			return refused
+		}
+		raw, err := s.client.Call(ctx, method, params)
+		var no *wire.Error
+		switch {
+		case errors.As(err, &no) && no.Code != wire.NotSignedIn:
+			return refused
+		case err != nil:
+			return err
+		}
+		s.mu.Lock()
+		defer s.mu.Unlock()
+		s.adopt(raw)
+		for i := range s.options {
+			if s.options[i].category == category {
+				s.options[i].current = value
+			}
+		}
+		if category == Mode {
+			s.mode = value
+		}
+		return nil
 	}
 	raw, err := s.client.Call(ctx, "session/set_config_option", map[string]string{"sessionId": s.id, "configId": o.id, "value": value})
 	var no *wire.Error

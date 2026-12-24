@@ -32,9 +32,11 @@ type fake struct {
 	told   []string // the text of every message, in order
 	chosen []string // every option that Marshal set, as id=value
 
-	silent  string            // a method that gets no reply
-	reached chan struct{}     // closed when silent was called
-	refuse  map[string]object // errors instead of replies, by method
+	silent      string            // a method that gets no reply
+	reached     chan struct{}     // closed when silent was called
+	refuse      map[string]object // errors instead of replies, by method
+	noPromptCap bool              // omit sessionCapabilities.systemPrompt
+	legacyOpts  bool              // report modes/models instead of configOptions for mode/model
 
 	mu      sync.Mutex
 	model   string
@@ -86,13 +88,27 @@ func (f *fake) ask(method string, params object) object {
 
 func (f *fake) options() []object {
 	models := []object{{"value": "opus", "name": "Opus"}, {"value": "haiku", "name": "Haiku"}, {"value": "fable", "name": "Fable"}}
-	modes := []object{{"value": "default", "name": "Manual"}, {"value": "acceptEdits", "name": "Accept edits"}, {"value": "auto", "name": "Auto"}, {"value": "workspace-write", "name": "Workspace"}, {"value": "agent", "name": "Agent"}, {"value": "read-only", "name": "Read only"}}
-	list := []object{{"id": "model", "category": "model", "type": "select", "currentValue": f.model, "options": models}}
-	if f.model != "haiku" {
+	if f.engine == "antigravity" {
+		models = []object{{"value": "gemini-pro", "name": "Gemini Pro"}, {"value": "gemini-flash", "name": "Gemini Flash"}}
+	}
+	modes := []object{
+		{"value": "default", "name": "Manual"}, {"value": "acceptEdits", "name": "Accept edits"},
+		{"value": "accept-edits", "name": "Accept edits"}, {"value": "plan", "name": "Plan"},
+		{"value": "auto", "name": "Auto"}, {"value": "workspace-write", "name": "Workspace"},
+		{"value": "agent", "name": "Agent"}, {"value": "read-only", "name": "Read only"},
+	}
+	list := []object{}
+	if !f.legacyOpts {
+		list = append(list, object{"id": "model", "category": "model", "type": "select", "currentValue": f.model, "options": models})
+	}
+	if f.model != "haiku" && f.model != "gemini-flash" {
 		list = append(list, object{"id": "effort", "category": "thought_level", "type": "select", "currentValue": "medium",
 			"options": []object{{"value": "medium", "name": "Medium"}, {"value": "high", "name": "High"}}})
 	}
-	return append(list, object{"id": "mode", "category": "mode", "type": "select", "currentValue": f.mode, "options": modes})
+	if !f.legacyOpts {
+		list = append(list, object{"id": "mode", "category": "mode", "type": "select", "currentValue": f.mode, "options": modes})
+	}
+	return list
 }
 
 func (f *fake) serve() {
@@ -124,12 +140,36 @@ func (f *fake) serve() {
 			_ = json.Unmarshal(m.ID, &id)
 			f.answers[id] <- m.Result
 		case "initialize":
+			caps := object{"close": object{}}
+			if !f.noPromptCap {
+				caps["systemPrompt"] = object{}
+			}
 			reply(object{"protocolVersion": 1, "agentCapabilities": object{"promptCapabilities": object{"image": true, "embeddedContext": true},
-				"sessionCapabilities": object{"systemPrompt": object{}, "close": object{}}}})
+				"sessionCapabilities": caps}})
 			f.write(object{"method": "auth/status_update", "params": object{"state": "authenticated"}})
 		case "session/new":
 			f.opened = m.Params
-			reply(object{"sessionId": "s1", "modes": object{"currentModeId": f.mode}, "configOptions": f.options()})
+			res := object{"sessionId": "s1", "modes": object{"currentModeId": f.mode}, "configOptions": f.options()}
+			if f.legacyOpts {
+				res["modes"] = object{"currentModeId": f.mode, "availableModes": []object{
+					{"id": "default", "name": "Default"}, {"id": "accept-edits", "name": "Accept edits"}, {"id": "plan", "name": "Plan"}, {"id": "auto", "name": "Auto"},
+				}}
+				res["models"] = object{"currentModelId": f.model, "availableModels": []object{
+					{"modelId": "gemini-pro", "name": "Gemini Pro"}, {"modelId": "gemini-flash", "name": "Gemini Flash"},
+				}}
+			}
+			reply(res)
+		case "session/set_mode":
+			value := m.Params["modeId"].(string)
+			f.chosen = append(f.chosen, "mode="+value)
+			f.mode = value
+			reply(object{})
+		case "session/set_model":
+			value := m.Params["modelId"].(string)
+			f.chosen = append(f.chosen, "model="+value)
+			f.model = value
+			f.update("config_option_update", object{"configOptions": f.options()})
+			reply(object{})
 		case "session/set_config_option":
 			value := m.Params["value"].(string)
 			f.chosen = append(f.chosen, m.Params["configId"].(string)+"="+value)
@@ -162,8 +202,11 @@ func headWith(t *testing.T, engine string, play func(*fake, <-chan struct{}) obj
 		t.Setenv(name, home)
 	}
 	f := &fake{engine: engine, play: play, model: "fable", mode: "auto", answers: map[string]chan json.RawMessage{}}
-	if engine == "codex" {
+	switch engine {
+	case "codex":
 		f.model, f.mode = "opus", "workspace-write"
+	case "antigravity":
+		f.model, f.mode = "gemini-pro", "default"
 	}
 	f.in, f.toFake = io.Pipe()
 	f.out, f.say = io.Pipe()
