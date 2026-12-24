@@ -17,6 +17,10 @@ func (k kept) reopens() bool { return k.Key != "" && leftover.There(k.Path) }
 func (h *Head) reopen(ctx context.Context, j *job, run string, p workers.Place, engine, title string) (f workers.Folder, key string) {
 	if k, err := h.load(run); err == nil && k.reopens() && k.Choice.Engine == engine && h.needs.Engine.OpenFor != nil {
 		if f, err = h.workers.Reuse(ctx, p, k.Path, j.id, title); err == nil {
+			_ = h.change(run, func(old *kept) { old.Path = "" }) // the next one has it now, and nobody else gets it too
+			j.mu.Lock()
+			j.key = k.Key // it is still the one to open when this fails
+			j.mu.Unlock()
 			j.step("reopen", "Opens the worker's own session again", ActivityDone)
 			return f, k.Key
 		}

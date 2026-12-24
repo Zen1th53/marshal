@@ -92,7 +92,7 @@ func (h *Head) Connect(n Needs) {
 func (h *Head) Closing() {
 	for _, j := range h.running() {
 		j.mu.Lock()
-		if j.over == "" {
+		if j.over == "" && j.ctx.Err() == nil { // else the user has stopped it, and it is only ending
 			j.over, j.closed = "Marshal was closed while this was running.", true
 		}
 		j.mu.Unlock()

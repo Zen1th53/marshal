@@ -111,6 +111,8 @@ func (h *Head) beforeRun(run string) (why, never string) {
 		return "", ""
 	case runs[i].State == RunDeclined:
 		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” was put aside."
+	case runs[i].State == RunFinished && runs[i].Empty && !runs[i].Reviewing:
+		return "", "It did not start, because the work on “" + runs[i].Task.Title + "” changed nothing, so there is nothing to merge."
 	}
 	why = "Waits until the work on “" + runs[i].Task.Title + "” is merged."
 	if runs[i].State != Running && !runs[i].Reviewing { // then it waits for the user

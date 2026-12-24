@@ -448,6 +448,7 @@ type Run struct {
 	Took                time.Duration // the time the engine needed; 0 when not known
 	Files               int           // how many files it changed
 	Added, Removed      int           // lines
+	Through             bool          // the worker came to its end by itself; stays after a merge; false in a run of an earlier version
 	CutAt               int           // it was ended after so many minutes, the longest the user lets one work; else 0
 	Empty               bool          // it ended and changed nothing, so there is nothing to merge
 	Commit              string        // the last commit of its branch when it ended; empty when it never got one; for other branches, not for a screen

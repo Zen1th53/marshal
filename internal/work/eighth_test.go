@@ -339,3 +339,96 @@ func TestChatLooksThingsUp(t *testing.T) {
 	has(tool("work_status", nil), "Reviews of the user's own changes", "low a.txt:1: short")
 	has(tool("work_status", map[string]any{"only": "events"}), "plan “Do a” finished", "review “Changes in no commit yet” started")
 }
+
+// What the user has stopped stays stopped, also when Marshal is closed before the engine
+// has ended.
+func TestStopAndQuit(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	begun := make(chan struct{}, 9)
+	b.scripted(func(folder, text string, stop <-chan struct{}) string {
+		if !strings.HasPrefix(text, "You review") {
+			put(t, folder, "new.txt", "new\n")
+			return "Done."
+		}
+		begun <- struct{}{}
+		<-stop
+		time.Sleep(200 * time.Millisecond)
+		return ""
+	})
+	run := b.build("New")
+	go b.replay(b.Review(ctx, ReviewOrder{Run: run.ID, Merge: true}))
+	<-begun
+	b.StopAll()
+	b.Close()
+	next := New()
+	next.Connect(b.needs)
+	defer next.Close()
+	if n := next.ResumeReviews(); n != 0 {
+		t.Error("a review that the user stopped goes on")
+	}
+	if k, _ := next.load(run.ID); k.ReviewWhy != "The review was stopped." {
+		t.Errorf("%q", k.ReviewWhy)
+	}
+}
+
+// Two orders at once never share a folder, and a session that could not be opened now
+// can be opened later.
+func TestSessionIsNotLostOrShared(t *testing.T) {
+	b, ctx := newBench(t), context.Background()
+	s := b.scripted(func(string, string, <-chan struct{}) string { return "Done." })
+	var used atomic.Bool
+	open := b.needs.Engine.OpenFor
+	b.needs.Engine.OpenFor = func(ctx context.Context, o Opening) (Session, error) {
+		if used.Load() {
+			return nil, &Failure{Text: "The limit is used up.", Limit: &Limit{}}
+		}
+		return open(ctx, o)
+	}
+	b.needs.Engine.Key = func(Session) string { return "key" }
+	first := b.build("Count")
+	used.Store(true)
+	_, failed := b.last(b.Rework(ctx, ReworkOrder{Run: first.ID, Same: true}))
+	if failed.State != RunFailed || !failed.Reopens {
+		t.Fatalf("%+v", failed)
+	}
+	used.Store(false)
+	one, two := b.Rework(ctx, ReworkOrder{Run: failed.ID, Same: true}), b.Rework(ctx, ReworkOrder{Run: failed.ID, Same: true})
+	b.last(one)
+	b.last(two)
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	x, y := s.opened[1], s.opened[2]
+	if x.Folder == y.Folder || (x.Resume == "") == (y.Resume == "") {
+		t.Errorf("%+v\n%+v", x, y)
+	}
+}
+
+// Work that comes after work without a change does not wait for ever.
+func TestAfterNothing(t *testing.T) {
+	b := newBench(t)
+	b.scripted(func(string, string, <-chan struct{}) string { return "Nothing to do." })
+	empty := b.build("Empty")
+	id := b.start(BuildOrder{Task: Task{Title: "Next"}, AfterRun: empty.ID})
+	until(t, "the end", func() bool { return b.run(id).State == RunFailed })
+	if why := b.run(id).Why; !strings.Contains(why, "changed nothing") {
+		t.Error(why)
+	}
+}
+
+// Neither a used-up limit nor a repair counts in the comparison of engines.
+func TestAdviceIsFair(t *testing.T) {
+	b := newBench(t)
+	add := func(engine string, n int, r Run) {
+		for range n {
+			r.ID, r.Branch, r.Ordered.Engine, r.Started = newID(), "b", engine, time.Now()
+			b.save(kept{Run: r, Choice: r.Ordered})
+		}
+	}
+	add("good", 5, Run{State: RunAccepted, Through: true})
+	add("good", 5, Run{State: RunAccepted, Next: "x", Limit: &Limit{}}) // merged with what went on from it
+	add("good", 5, Run{State: RunAccepted, From: "x", Through: true})
+	add("bad", 5, Run{State: RunDeclined, Through: true})
+	if a, err := b.Advice(); err != nil || a.Engine != "good" || !strings.Contains(a.EngineWhy, "5 times out of 5") {
+		t.Errorf("%+v %v", a, err)
+	}
+}

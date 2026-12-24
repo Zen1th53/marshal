@@ -29,14 +29,12 @@ func (h *Head) Advice() (Advice, error) {
 		if r.State == Running || r.Brought || r.Branch == "" {
 			continue
 		}
-		p := advice.Past{Engine: r.Ordered.Engine, Name: cmp.Or(r.Engine, r.Ordered.Engine), Took: r.Took, CutAt: r.CutAt,
-			Whole: r.State != RunStopped && r.State != RunFailed}
-		switch {
-		case r.State == RunAccepted:
-			p.Decided, p.Good = true, r.From == "" && r.Next == ""
-		case r.State == RunDeclined, r.Next != "" && p.Whole, r.State == RunFinished && r.Empty,
-			r.State == RunFailed && r.Limit == nil && r.Button == nil: // those two are not the engine's work
-			p.Decided = true
+		p := advice.Past{Engine: r.Ordered.Engine, Name: cmp.Or(r.Engine, r.Ordered.Engine), Took: r.Took, CutAt: r.CutAt, Whole: r.Through}
+		// A repair says nothing about who repairs, a used-up limit or a missing sign-in
+		// nothing about the engine's work, and a stop was the user's own.
+		if r.From == "" && r.Limit == nil && r.Button == nil {
+			p.Decided = r.State == RunFailed || r.Through && (r.State == RunAccepted || r.State == RunDeclined || r.Next != "" || r.Empty)
+			p.Good = p.Decided && r.State == RunAccepted && r.Next == ""
 		}
 		all = append(all, p)
 	}

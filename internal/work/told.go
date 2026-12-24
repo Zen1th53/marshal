@@ -135,7 +135,7 @@ func (h *Head) receipt(id string) (string, error) {
 	switch {
 	case runsNow && j != nil && j.isPaused():
 		b.WriteString("It is paused by the user.\n")
-	case runsNow:
+	case runsNow && (len(own) == 0 || own[len(own)-1].Text == "started"):
 		b.WriteString("It has not ended yet.\n")
 	case len(own) > 0 && own[len(own)-1].Text == "started":
 		b.WriteString("Marshal was closed before it came to its end.\n")

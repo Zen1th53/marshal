@@ -25,6 +25,7 @@ const patience = 5 * time.Second
 type job struct {
 	about
 	id     string
+	ctx    context.Context // ended when it was stopped
 	cancel context.CancelFunc
 	began  time.Time
 
@@ -77,7 +78,7 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		return nil, errors.New("Marshal is closing.")
 	}
 	inner, cancel := context.WithCancel(ctx)
-	j := &job{about: a, id: newID(), cancel: cancel, began: time.Now(), done: make(chan struct{}), grown: make(chan struct{}), heard: time.Now()}
+	j := &job{about: a, id: newID(), ctx: inner, cancel: cancel, began: time.Now(), done: make(chan struct{}), grown: make(chan struct{}), heard: time.Now()}
 	j.talk = a.stays
 	j.poke, j.hurry = make(chan struct{}, 1), make(chan struct{}, 1)
 	if a.what == "build" {
@@ -88,7 +89,8 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 	go func() {
 		defer h.wait.Done()
 		defer cancel()
-		h.happened(j.id, j.about, "started")
+		h.note(j.id, j.about, "started")
+		h.tell(j.about, "started")
 		last := do(inner, j)
 		if last.Stopped {
 			last.Text = cmp.Or(last.Text, j.why())
@@ -96,6 +98,14 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 			last.Closed = j.closed
 			j.mu.Unlock()
 		}
+		how := "finished"
+		switch {
+		case last.Kind == Failed:
+			how = "failed: " + last.Text
+		case last.Stopped:
+			how = "stopped"
+		}
+		h.note(j.id, j.about, how) // before it counts as ended, so that its receipt is never without its end
 		j.end(last)
 		if !a.keep {
 			h.mu.Lock()
@@ -103,14 +113,7 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 			h.mu.Unlock()
 		}
 		h.wake()
-		switch {
-		case last.Kind == Failed:
-			h.happened(j.id, j.about, "failed: "+last.Text)
-		case last.Stopped:
-			h.happened(j.id, j.about, "stopped")
-		default:
-			h.happened(j.id, j.about, "finished")
-		}
+		h.tell(j.about, how)
 		if j.then != nil {
 			j.then()
 		}
@@ -438,6 +441,10 @@ func (h *Head) converseFrom(ctx context.Context, j *job, old earlier, role Role,
 	if failure := (*Failure)(nil); old.key != "" && errors.As(err, &failure) && failure.Gone {
 		j.step("reopen", "The engine does not have the worker's own session any more, so a new one gets its report", ActivityDone)
 		old = earlier{}
+		j.mu.Lock()
+		j.key = ""
+		j.mu.Unlock()
+		_ = h.change(j.run, func(k *kept) { k.Key = "" })
 		s, err = h.open(ctx, j, role, folder, choice, env, "")
 	}
 	if old.key != "" {

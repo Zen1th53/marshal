@@ -139,7 +139,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if from == nil && h.workers.Unsaved(whole, place) {
 		j.step("unsaved", "Starts from your last commit; changes you have not committed are not in it", ActivityDone)
 	}
-	k.Branch, k.Path = folder.Branch, folder.Path
+	k.Branch, k.Path, k.Key = folder.Branch, folder.Path, key
 	if from != nil {
 		_ = h.change(from.ID, func(old *kept) { old.Next = k.ID }) // else the older one only does not name it
 	}
@@ -162,9 +162,6 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	if err := h.save(k); err != nil {
 		return h.endRun(k, fail(err))
-	}
-	if key != "" {
-		_ = h.change(from.ID, func(old *kept) { old.Path = "" }) // it belongs to this run now
 	}
 
 	text := brief(task, k.Language) + h.besideText(task.ID)
@@ -270,7 +267,7 @@ func (h *Head) endRun(k kept, last Event) Event {
 		k.State = RunStopped
 		k.Empty = false // it only has not got far
 	default:
-		k.State = RunFinished
+		k.State, k.Through = RunFinished, true
 	}
 	if j := h.job(k.ID); j != nil {
 		h.keepSteps(j)
