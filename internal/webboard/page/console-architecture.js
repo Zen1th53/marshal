@@ -1881,7 +1881,9 @@ export function architecture(root, actions = {}) {
     brought = now;
     if (!open || before === null || before === now) return;
     const top = inspector.getBoundingClientRect?.().top;
-    if (top > globalThis.innerHeight * 0.62) inspector.scrollIntoView?.({ block: "start", behavior: calm() ? "auto" : "smooth" });
+    if (!(top > globalThis.innerHeight * 0.62)) return;
+    const still = matchMedia("(prefers-reduced-motion:reduce)").matches;
+    inspector.scrollIntoView?.({ block: "start", behavior: still ? "auto" : "smooth" });
   }
   // Over the lower edge of the map: an answer that came, or what holds the
   // Accept back, when the place it is about is not open beside the map.

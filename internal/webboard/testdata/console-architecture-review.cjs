@@ -21,7 +21,7 @@ const all = root => root.querySelectorAll('*');
 const label = (root, name) => all(root).find(n => n.attrs['aria-label'] === name);
 const until = async (what, why) => {
   for (let i = 0; i < 400; i++) {
-    const got = what();
+    const got = await what();
     if (got) return got;
     await new Promise(r => setTimeout(r, 10));
   }
@@ -93,7 +93,7 @@ test('a request on a part: sent, answered, withdrawn, sent again, and an answer 
   assert.ok(p.accept().disabled, 'a request that is read holds the Accept back');
   p.press('Withdraw the request on tasks');
   await p.has('Send the withdrawn request again');
-  assert.equal((await p.server()).comments[0].withdrawn, true);
+  await until(async () => (await p.server()).comments[0].withdrawn, 'the withdrawal');
   await until(() => !p.accept().disabled, 'the Accept after the withdrawal');
 
   p.write('Write to the Marshal about tasks', 'unclear to you?');
@@ -119,10 +119,8 @@ test('a failed request keeps its words and goes again; a connection; a change th
   const again = await p.has('Send the request on store again');
   assert.ok(again && label(p.map, 'Write to the Marshal about store').value === 'break it');
   p.press('Send the request on store again');
-  await until(() => p.sent.length === 2, 'the retry');
+  await until(async () => (await p.server()).comments[0].superseded_by, 'the retry');
   assert.equal(p.sent[1].action, 'retry');
-  const first = (await p.server()).comments[0];
-  assert.ok(first.superseded_by);
   await p.has('Withdraw the request on store');
   await until(() => label(p.map, 'Send the request on store again'), 'the second failure');
   p.press('Withdraw the request on store');
@@ -189,7 +187,7 @@ test('who builds a part, the design, the earlier revision, the code; the Accept 
   await p.has('Send and open the draft again');
   assert.equal((await p.server()).approved, true);
   p.press('Send and open the draft again');
-  await until(() => p.sent.at(-1).comment === 'keep a copy', 'the request');
+  await until(async () => (await p.server()).comments.some(c => c.comment === 'keep a copy'), 'the request');
   await until(() => !!p.accept(), 'the draft again');
   assert.equal((await p.server()).approved, false);
   p.mounted.dispose?.();
