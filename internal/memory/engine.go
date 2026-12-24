@@ -32,6 +32,13 @@ func ToolsStarted(args []string) (folder, conversation string, ok bool) {
 	return args[1], args[2], true
 }
 
+// ToolTitle is what a user reads for a call of a memory tool, for example
+// "Remember: Deployment schedule"; "" when the tool is not of this branch. The tool
+// is its bare name, and the arguments are the call's as JSON, or nil when they are
+// not known yet. Every result of the server carries the same title in
+// _meta["marshal/title"], but an engine tells of a call before there is a result.
+func ToolTitle(tool string, arguments []byte) string { return recall.ToolTitle(tool, arguments) }
+
 // ServeTools is the MCP server over stdio. It ends when in ends or ctx is cancelled.
 func (h *Head) ServeTools(ctx context.Context, conversation string, in io.Reader, out io.Writer) error {
 	return h.engine(conversation).Serve(ctx, in, out)
@@ -57,7 +64,7 @@ func (h *Head) engine(conversation string) recall.Engine {
 			if m.Kept {
 				return "The project already remembers this.", nil
 			}
-			return "Proposed. It is not remembered yet: it waits for the user to keep or drop it.", nil
+			return "Proposed. It is not remembered yet: it waits for the user to keep or drop it. Tell them so in a few words.", nil
 		},
 	}
 }

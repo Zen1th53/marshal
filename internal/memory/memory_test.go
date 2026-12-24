@@ -71,8 +71,8 @@ func TestFromCandidateToMemory(t *testing.T) {
 	if err := h.Choose(m.ID, waiting[0].Choices[0].ID); err != nil {
 		t.Fatal(err)
 	}
-	if len(must[[]Candidate](t)(h.Waiting())) != 0 || recalled(fitting) != 1 {
-		t.Fatal("the kept memory is not recalled")
+	if len(must[[]Candidate](t)(h.Waiting())) != 0 || len(must[[]Memory](t)(h.Search(""))) != 1 || recalled(fitting) != 1 {
+		t.Fatal("the kept memory still waits, stands there twice or is not recalled")
 	}
 	if recalled(unrelated) != 0 || recalled("Let me go through the login code") != 0 {
 		t.Fatal("recalled for an unrelated question")
@@ -198,5 +198,71 @@ func TestTools(t *testing.T) {
 	start := must[Start](t)(h.ToolsStart("/a project", "c1"))
 	if folder, conversation, ok := ToolsStarted(start.Args); !ok || folder != "/a project" || conversation != "c1" {
 		t.Fatal(start)
+	}
+}
+
+func TestToolsHaveTitles(t *testing.T) {
+	for _, c := range []struct{ tool, arguments, want string }{
+		{"memory_remember", `{"title":"Deployment schedule","body":"On Mondays."}`, "Remember: Deployment schedule"},
+		{"memory_remember", `{"body":"On\n\u202eMondays."}`, "Remember: On Mondays."},
+		{"memory_remember", `{"title":"Dep`, "Remember"},
+		{"memory_recall", `{"question":"When do we deploy?"}`, "Look in memory: When do we deploy?"},
+		{"memory_recall", "", "Look in memory"},
+		{"other", `{"title":"x"}`, ""},
+	} {
+		if got := ToolTitle(c.tool, []byte(c.arguments)); got != c.want {
+			t.Errorf("%s %s: %q", c.tool, c.arguments, got)
+		}
+	}
+	if long := ToolTitle("memory_recall", []byte(`{"question":"`+strings.Repeat("é ", 500)+`"}`)); utf8.RuneCountInString(long) > 120 {
+		t.Error("too long for a line")
+	}
+
+	h := connected()
+	answer := func(method, params string) string {
+		return string(h.AnswerTools(context.Background(), "c1", fmt.Appendf(nil, `{"jsonrpc":"2.0","id":1,"method":%q,"params":%s}`, method, params)))
+	}
+	for _, c := range []struct{ arguments, failed string }{
+		{`{"title":"Port","body":"It is 8080.","kind":"fact"}`, `"isError":false`},
+		{`{"title":"Port","body":"It is 8080.","kind":"order"}`, `"isError":true`},
+	} {
+		got := answer("tools/call", `{"name":"memory_remember","arguments":`+c.arguments+`}`)
+		if !strings.Contains(got, `"_meta":{"marshal/title":"Remember: Port"}`) || !strings.Contains(got, c.failed) || strings.Contains(got, "structuredContent") {
+			t.Error(got)
+		}
+	}
+	if list := answer("tools/list", "{}"); strings.Count(list, `"title":"Remember"`) != 2 || strings.Count(list, `"openWorldHint":false`) != 2 {
+		t.Error(list)
+	}
+	if hello := answer("initialize", "{}"); !strings.Contains(hello, `"instructions":"This project has a memory`) {
+		t.Error(hello)
+	}
+}
+
+func TestNewSessionKnowsTheTools(t *testing.T) {
+	h := connected()
+	told := func(limit int) string {
+		t.Helper()
+		text := must[string](t)(h.ForNewSession(limit))
+		if utf8.RuneCountInString(text) > limit {
+			t.Fatalf("limit %d is passed", limit)
+		}
+		return text
+	}
+	m := must[Memory](t)(h.Propose(Text{"Deployment", "We deploy on Mondays.", Fact}, Agent, "c1"))
+	if text := told(3000); !strings.Contains(text, "memory_remember") || strings.Contains(text, "Mondays") {
+		t.Fatal("with nothing kept:", text)
+	}
+	if err := h.Keep(m.ID); err != nil {
+		t.Fatal(err)
+	}
+	if text := told(3000); !strings.Contains(text, "memory_remember") || !strings.Contains(text, "Mondays") {
+		t.Fatal("with a kept memory:", text)
+	}
+	for limit := range 900 {
+		told(limit)
+	}
+	if text := told(200); !strings.Contains(text, "Mondays") {
+		t.Fatal("the notes go before the guide:", text)
 	}
 }
