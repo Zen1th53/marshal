@@ -55,8 +55,9 @@ type turn struct {
 	stopped  bool      // by a click here
 	halted   bool      // somebody stopped it, says its end
 	thinking bool
-	thought  string
-	writing  bool // text was the last thing to come
+	thought  string               // what it has thought and no entry has yet
+	why      map[int]*editor.Text // what the user began to write with a no, by the key of the card
+	writing  bool                 // text was the last thing to come
 	asked    []questionOnCard
 	no       bool         // the user said no, and nothing new has come since
 	refused  map[int]bool // steps that were under way at that no, by key
@@ -320,6 +321,9 @@ func (w *window) take(k *talk, t *turn, e Event) {
 	}
 	// That the engine thinks is told before anything is made ready for it, so the
 	// first such event says nothing about the progress.
+	if e.Kind != Thinking || !e.On && e.Text == "" {
+		w.keepThought(k, t)
+	}
 	if e.Kind != Thinking || e.Text != "" || t.thinking {
 		k.progress, t.hint = "", ""
 		if k == w.main {
@@ -338,9 +342,6 @@ func (w *window) take(k *talk, t *turn, e Event) {
 			w.say(k, screen.Entry{Kind: screen.Reply, Text: e.Text})
 		}
 	case Thinking:
-		if e.On && !t.thinking {
-			t.thought = ""
-		}
 		t.thinking = e.On
 		t.thought += e.Text
 	case Activity:
@@ -358,7 +359,11 @@ func (w *window) take(k *talk, t *turn, e Event) {
 		if k == w.main {
 			w.tokens = e.Facts
 		}
-		w.sayFacts(k, e.Facts, t.stopped || t.halted)
+		e.Facts.Model = w.stoodFor(e.Facts)
+		w.sayFacts(k, e.Facts, t.stopped || t.halted && !e.EndedByMarshal)
+		if e.EndedByMarshal && !t.stopped {
+			w.sayEndedByMarshal(k)
+		}
 	case Failed:
 		t.ended = true
 		switch {
@@ -411,7 +416,8 @@ func (w *window) step(k *talk, t *turn, a PastActivity) {
 func (w *window) question(k *talk, t *turn, e Event) {
 	at := slices.IndexFunc(t.asked, func(q questionOnCard) bool { return q.id == e.QuestionID })
 	if at < 0 {
-		card := w.say(k, screen.Entry{Kind: screen.Question, Text: e.Text, More: reasonWords(e.Reason)})
+		text, plan := askWords(e.Text, e.Plan)
+		card := w.say(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, More: reasonWords(e.Reason)})
 		card.All.ID = numbered(showWhole, card.Key)
 		for i, c := range e.Choices {
 			card.Choices = append(card.Choices, screen.Button{ID: numbered(answer+strconv.Itoa(card.Key)+".", i), Label: c.Label})
@@ -456,6 +462,9 @@ func (w *window) answered(k *talk, t *turn, q questionOnCard, given string) {
 		return
 	}
 	card.Answer = "Answered"
+	if card.Plan != "" {
+		card.Whole = false // it was read
+	}
 	card.Rev++
 	w.moved = w.now()
 	choice := slices.IndexFunc(q.choices, func(c QuestionChoice) bool { return c.ID == given })
@@ -558,9 +567,10 @@ func (w *window) end(k *talk, t *turn) {
 	if t.left || k.turn != t {
 		return
 	}
+	w.keepThought(k, t)
 	lost := t.followed && !t.ended && !t.stopped
 	if t.stopped || t.halted {
-		if last := len(k.entries) - 1; last < 0 || !stoppedFacts(k.entries[last]) {
+		if last := len(k.entries) - 1; last < 0 || !stoppedFacts(k.entries[last]) && !(k.entries[last].Kind == screen.Trouble && k.entries[last].Text == endedByMarshal) {
 			w.say(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
 		}
 	} else if !t.ended && !lost {
@@ -662,15 +672,57 @@ func (w *window) answerQuestion(key, choice int, with string) {
 // openWhy asks for the words that go with a no.
 func (w *window) openWhy(key, choice int) {
 	k := w.at
-	text := &editor.Text{}
+	t := k.turn
+	if t == nil {
+		return
+	}
+	text := t.why[key]
+	if text == nil {
+		if text = (&editor.Text{}); t.why == nil {
+			t.why = map[int]*editor.Text{}
+		}
+		t.why[key] = text // closing the page does not lose it
+	}
 	send := func() {
+		written := strings.TrimSpace(text.String())
+		if card := k.entry(key); written != "" && (k.turn != t || card == nil || card.Answer != "") {
+			w.again(written)
+			w.notice = "The question does not wait any more. Your words are in the box."
+			return
+		}
 		if w.at == k {
 			w.closePage()
-			w.answerQuestion(key, choice, strings.TrimSpace(text.String()))
+			w.answerQuestion(key, choice, written)
 		}
 	}
-	w.openSheet(&sheet{title: "No, and say why", wide: true, back: w.closePage, field: text, label: "What is it to know?", enter: send,
+	w.openSheet(&sheet{why: key, title: "No, and say why", wide: true, back: w.closePage, field: text, label: "What is it to know?", enter: send,
 		rows: func(int) []row { return []row{push("Say no", send)} }})
+}
+
+// clickAnswer is a click on a choice of a card. Words that the user has written for a no
+// on that card go with any no, also when their page was closed by the click before.
+func (w *window) clickAnswer(key, choice int) {
+	if p := w.page; p != nil && p.sheet != nil && p.sheet.why == key {
+		w.closePage()
+	}
+	words := ""
+	if t := w.at.turn; t != nil && t.why[key] != nil {
+		for _, q := range t.asked {
+			if q.entry == key && choice < len(q.choices) && q.choices[choice].saysNo() {
+				words = strings.TrimSpace(t.why[key].String())
+			}
+		}
+	}
+	w.answerQuestion(key, choice, words)
+}
+
+// keepThought puts what the engine has thought into the conversation, folded, before
+// what comes after it.
+func (w *window) keepThought(k *talk, t *turn) {
+	thought := strings.TrimSpace(t.thought)
+	if t.thought = ""; thought != "" {
+		w.say(k, screen.Entry{Kind: screen.Thought, Text: thought}).All.ID = numbered(showWhole, w.lastKey)
+	}
 }
 
 func stepState(s ActivityState) screen.StepState {

@@ -26,12 +26,18 @@ type cutOff struct {
 // sayCutOff says so at the end of what is known of the reply, with the two buttons
 // when nothing was said after it.
 func (w *window) sayCutOff(k *talk, turn string, last bool) {
-	e := w.add(k, screen.Entry{Kind: screen.Trouble, Text: "Marshal ended before this reply was complete. It is not known how far the engine came."})
+	e := w.sayEndedByMarshal(k)
 	if !last || turn == "" || w.needs.SendAgain == nil {
 		return
 	}
 	e.Choices = []screen.Button{{ID: numbered(sendAgain, e.Key), Label: "Send it again"}, {ID: numbered(leaveIt, e.Key), Label: "Leave it"}}
 	k.cut = cutOff{e.Key, turn}
+}
+
+const endedByMarshal = "Marshal ended before this reply was complete. It is not known how far the engine came."
+
+func (w *window) sayEndedByMarshal(k *talk) *screen.Entry {
+	return w.add(k, screen.Entry{Kind: screen.Trouble, Text: endedByMarshal})
 }
 
 // settle takes these buttons away.
@@ -117,6 +123,7 @@ func (w *window) copyConversation(conversation, before string) {
 	if w.busy {
 		return
 	}
+	from := w.main.conversation
 	w.page, w.moved = nil, w.now()
 	w.change("The conversation could not be copied.", func() (func(), error) {
 		c, err := w.needs.CopyConversation(w.ctx, conversation, before)
@@ -129,7 +136,12 @@ func (w *window) copyConversation(conversation, before string) {
 				w.notice = "The copy is made, but could not be opened. It is in the list of conversations."
 				return
 			}
+			keep := w.shown()
 			w.show(c.ID, past)
+			if conversation != from || keep.EngineID == "" {
+				keep = c.GoesOn
+			}
+			w.goesOn(keep)
 			said := "This is the copy. The first conversation stays as it is."
 			if before != "" {
 				if w.written() != "" || len(w.files) > 0 {
@@ -141,6 +153,27 @@ func (w *window) copyConversation(conversation, before string) {
 			w.notice = said
 		}, nil
 	})
+}
+
+// shown is what the last line says that the next message goes to.
+func (w *window) shown() Choice {
+	c := w.present()
+	c.Permission = w.permission().ID
+	return c
+}
+
+// goesOn makes the conversation on the screen go on with that, as if the user had chosen
+// it there. Another conversation does not get it.
+func (w *window) goesOn(c Choice) {
+	if c.EngineID == "" {
+		return
+	}
+	if w.before == nil {
+		w.before = &picked{w.choice, w.picks}
+	}
+	w.allowed = allowed{engine: c.EngineID, id: c.Permission, unsent: c.Permission != ""}
+	c.Permission = ""
+	w.choice, w.picks = c, 1
 }
 
 // todoMost is how many lines of the engine's own list are shown at once.

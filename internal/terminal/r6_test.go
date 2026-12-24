@@ -108,7 +108,7 @@ func TestWorkerAtALimit(t *testing.T) {
 	s.tap("[ Go on with Engine Two ]")
 	s.did(did, "r1 with two")
 	s.menu("Functions")
-	s.tap("  All workers", "  Water", "[ Wait until 16:30, then go on ]")
+	s.tap("  All workers", "  Water", "[ Wait until 16:30, then go on with Engine One ]")
 	s.did(did, "r1 at 16:30:05")
 }
 

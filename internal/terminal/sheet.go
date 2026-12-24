@@ -21,6 +21,7 @@ type sheet struct {
 	field *editor.Text // a text to write, or nil
 	label string       // what it is for
 	enter func()       // what Enter does there; a row does the same by a click
+	why   int          // the key of the card whose no gets this text, or 0
 
 	look func(text string) // there is Find on the page, and this hears every change of it
 }

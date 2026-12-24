@@ -137,12 +137,21 @@ func (w *window) openStates() {
 	look()
 }
 
+// once takes away the second half of a name that says the same twice.
+func once(name string) string {
+	all := strings.Fields(name)
+	if n := len(all) / 2; n > 0 && len(all)%2 == 0 && slices.Equal(all[:n], all[n:]) {
+		all = all[:n]
+	}
+	return strings.Join(all, " ")
+}
+
 // limitLine is a limit with a bar of what is left.
 func (w *window) limitLine(l Limit) string {
 	const cells = 10
 	left := min(max(100-l.Used, 0), 100)
 	full := int(left/100*cells + 0.5)
-	text := fmt.Sprintf("%s%s  %.0f%% left of the %s", strings.Repeat("█", full), strings.Repeat("░", cells-full), left, l.Name)
+	text := fmt.Sprintf("%s%s  %.0f%% left of the %s", strings.Repeat("█", full), strings.Repeat("░", cells-full), left, once(l.Name))
 	if d := l.Resets.Sub(w.now()); !l.Resets.IsZero() && d > 0 {
 		text += ", full again in " + span(d) + " (" + w.clock(l.Resets) + ")"
 	}
@@ -248,7 +257,7 @@ func (w *window) openActivity() {
 			rows = append(rows, words("Nothing yet.", screen.Quiet, 0, width)...)
 		}
 		for _, l := range slices.Backward(done) {
-			rows = append(rows, words(w.clock(l.At)+"  "+strings.Join(strings.Fields(l.Text), " "), screen.Normal, 0, width)...)
+			rows = append(rows, words(w.clock(l.At)+"  "+w.journalWords(l.Text), screen.Normal, 0, width)...)
 		}
 		return rows
 	}})

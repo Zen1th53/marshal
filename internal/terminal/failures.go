@@ -1,6 +1,7 @@
 package terminal
 
 import (
+	"cmp"
 	"context"
 	"strings"
 	"time"
@@ -75,10 +76,12 @@ func (w *window) limitRows(r Run, width int) []row {
 		if free {
 			label = "The limit is free again: go on"
 		}
+		if with := inWords(w.runWith(r)...); with != "" {
+			label += " with " + with
+		}
 		at := l.Until.Add(afterLimit)
 		rows = append(rows, push(label, func() {
-			engine, model := w.named(r.Engine, r.Model)
-			w.beginJob(job{what: "build", id: r.ID, title: "Build: " + r.name(), name: inWords(engine, model, r.Effort)}, "Go on from what is done: "+r.name(), nil,
+			w.beginJob(job{what: "build", id: r.ID, title: "Build: " + r.name(), name: inWords(w.runWith(r)...)}, "Go on from what is done: "+r.name(), nil,
 				func(ctx context.Context) <-chan Event { return n.GoOnAt(ctx, r.ID, at) })
 		}))
 	}
@@ -89,12 +92,19 @@ func (w *window) limitRows(r Run, width int) []row {
 		if e.ID == l.Engine {
 			continue
 		}
-		rows = append(rows, push("Go on with "+e.Name, func() {
-			w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name()}, "Go on from what is done: "+r.name(), nil, Choice{EngineID: e.ID},
+		c := w.whole(Choice{EngineID: e.ID})
+		rows = append(rows, push("Go on with "+cmp.Or(w.nameOf(c), e.Name), func() {
+			w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name()}, "Go on from what is done: "+r.name(), nil, c,
 				func(ctx context.Context, c Choice) <-chan Event { return n.GoOn(ctx, r.ID, c) })
 		}))
 	}
 	return rows
+}
+
+// runWith is what a run was given to.
+func (w *window) runWith(r Run) []string {
+	engine, model := w.named(r.Engine, r.Model)
+	return []string{engine, model, r.Effort}
 }
 
 // openGitName asks for the name and the email that commits get.

@@ -245,6 +245,10 @@ type Queue struct {
 type Copied struct {
 	ID, Text string
 	Files    []File
+	// GoesOn is what the next message there goes on with, its Permission too. Without an
+	// engine in it the messages of the copy tell. A copy of the conversation on the screen
+	// goes on with what is shown there.
+	GoesOn Choice
 }
 
 // Queued is a message that waits. One that is Held goes out only after a click.
@@ -342,16 +346,21 @@ type Event struct {
 	Turn         string // the reply it belongs to, for SendAgain, Leave and CopyConversation; "" when not known
 	QuestionID   string
 	Reason       string // of a question: why the engine asks, in its own words, or ""
-	Choices      []QuestionChoice
-	Answer       string // ID of the choice that was given, also with a Question that is answered already
-	Facts        Facts
-	Stopped      bool         // with Finished: somebody stopped the turn
-	Used, Size   int          // tokens
-	Button       *Button      // nil when no click helps
-	SignIn       *SignInPlace // with Failed: a sign-in helps there; nil when it does not
-	Limit        *UsedUp      // with Failed in the streams of Work: a used-up limit is the reason
-	Permission   string       // ID of the permission mode the engine is in now
-	Files        []File
+	// Plan, of a question: the plan that the engine wants to be approved, whole and with
+	// its lines, in Markdown. Text is then one line without it.
+	Plan    string
+	Choices []QuestionChoice
+	Answer  string // ID of the choice that was given, also with a Question that is answered already
+	Facts   Facts
+	Stopped bool // with Finished: somebody stopped the turn
+	// EndedByMarshal, with Stopped: it was not the user, Marshal itself ended.
+	EndedByMarshal bool
+	Used, Size     int          // tokens
+	Button         *Button      // nil when no click helps
+	SignIn         *SignInPlace // with Failed: a sign-in helps there; nil when it does not
+	Limit          *UsedUp      // with Failed in the streams of Work: a used-up limit is the reason
+	Permission     string       // ID of the permission mode the engine is in now
+	Files          []File
 }
 
 // ToDoStep is one line of the engine's own list. A State of 0 is not begun yet.
@@ -407,6 +416,9 @@ type Past struct {
 	SignIn     *SignInPlace   // of a failed reply: a sign-in helps there, or nil
 	Notes      []string       // of a reply: the sentences of its Note events
 	Stopped    bool           // the user stopped this reply
+	// EndedByMarshal, with Stopped: it was not the user, Marshal itself ended. It stays
+	// after the user has decided about a CutOff.
+	EndedByMarshal bool
 	// CutOff, on a reply: Marshal itself ended before the reply did, so nobody knows how
 	// far the engine came, and the user has not decided about it yet. Stopped does not
 	// count then.
@@ -433,6 +445,7 @@ type PastPiece struct {
 	Activity *PastActivity
 	Question *PastQuestion
 	Added    *Message // what the user said while the reply was coming; only its Text and Files count
+	Thought  string   // what the engine thought
 }
 
 // PastQuestion is a question that was asked, with the words of the answer, ""
@@ -441,6 +454,7 @@ type PastQuestion struct {
 	Text, Answer string
 	No           bool   // the answer said no
 	Reason       string // as in Event
+	Plan         string // as in Event
 }
 
 // PastActivity is one use of a tool in an earlier reply.
@@ -477,6 +491,9 @@ type Model struct {
 	Levels      []Effort
 	UsualEffort string   // ID of the one that is used when none is chosen; "" when not known
 	Efforts     []string // efforts without names; used only while Levels is empty
+	// Stands is the name of the model that this one stands for now, of an entry such as
+	// "Default"; "" when it is a model itself or the engine does not tell.
+	Stands string
 }
 
 // Effort is an effort. The Name is shown, the ID goes with the messages.
@@ -763,6 +780,8 @@ type Run struct {
 	Conflict            bool   // the last merge met other changes at the same places
 	Empty               bool   // it has ended and changed nothing, so there is nothing to merge
 	GoneOn              bool   // a later run goes on from this one, so this one waits for nobody
+	Next                string // ID of that one, "" when it is not known
+	Mends               bool   // it brings changes of the user and of a worker together after a refused merge
 	Warning             string // one sentence, such as that it has said nothing for long
 
 	Mode      Permission // the permission mode its engine has, or had last; empty: not known

@@ -87,7 +87,7 @@ func entryLines(e Entry, width int) []line {
 	}
 	if e.At != "" && e.Kind != You {
 		lines = append(lines, nil, line{{text: "Marshal", style: canvas.Strong}, {text: "  " + e.At, style: canvas.Dim}})
-	} else if e.Kind != You && e.Kind != Step {
+	} else if e.Kind != You && e.Kind != Step && e.Kind != Thought {
 		lines = append(lines, nil)
 	}
 	switch e.Kind {
@@ -118,6 +118,18 @@ func entryLines(e Entry, width int) []line {
 		}
 		lines = append(lines, line{{text: mark, style: style}, {text: canvas.Cut(e.Text, width-2-canvas.Width(note)) + note, style: canvas.Dim}})
 		lines = append(lines, outputLines(e, width)...)
+	case Thought:
+		if !e.Whole {
+			lines = append(lines, line{{text: "◦ Thought  ", style: canvas.Dim}, {"[ Show it ]", canvas.Press, e.All.ID}})
+			break
+		}
+		lines = append(lines, line{{text: "◦ Thought  ", style: canvas.Dim}, {"[ Hide it ]", canvas.Press, e.All.ID}})
+		for _, l := range replyLines(e.Text, max(width-4, 2)) {
+			for i := range l {
+				l[i].style, l[i].click = canvas.Dim, ""
+			}
+			lines = append(lines, append(line{{text: "    "}}, l...))
+		}
 	case Question:
 		lines = append(lines, questionLines(e, width)...)
 	case Facts:
@@ -146,7 +158,7 @@ const (
 // outputLines are what a step printed, quietly under its title.
 func outputLines(e Entry, width int) []line {
 	text := strings.TrimRight(canvas.Clean(e.Output), " \n")
-	if text == "" {
+	if text == "" || e.State == Refused { // what a refused step tells is only that it was refused
 		return nil
 	}
 	rows := canvas.Wrap(text, max(width-4, 2))
@@ -175,17 +187,36 @@ func questionLines(e Entry, width int) []line {
 	inner := width - 4
 	first, rest, _ := strings.Cut(strings.TrimSpace(e.Text), "\n")
 	head := canvas.Wrap(first, inner)
-	var body []string
+	var body []line
+	add := func(text string) {
+		for _, row := range canvas.Wrap(text, inner) {
+			body = append(body, plain(row, canvas.Plain))
+		}
+	}
 	if rest = strings.TrimRight(rest, " \n"); rest != "" {
-		body = canvas.Wrap(rest, inner)
+		add(rest)
+	}
+	// Only a plan is Markdown: in other cards "#" and "-" are part of what is asked.
+	var plan []line
+	if strings.TrimSpace(e.Plan) != "" {
+		plan = append(append(plan, nil), replyLines(e.Plan, inner)...)
+		body = append(body, plan...)
 	}
 	if e.More != "" {
-		body = append(body, canvas.Wrap(e.More, inner)...)
+		if plan != nil {
+			body = append(body, nil)
+		}
+		add(e.More)
 	}
 	var lines []line
 	if e.Answer != "" {
 		const kept = 3
-		all := append(head, body...)
+		all := head
+		if plan == nil {
+			for _, l := range body {
+				all = append(all, l[0].text)
+			}
+		}
 		if len(all) > kept+1 {
 			all = append(all[:kept:kept], "…")
 		}
@@ -195,6 +226,16 @@ func questionLines(e Entry, width int) []line {
 				lead = "? "
 			}
 			lines = append(lines, line{{text: lead, style: canvas.Accent}, {text: row, style: canvas.Dim}})
+		}
+		if plan != nil && e.All.ID != "" { // it can be read again, but is not in the way
+			label := "[ Show the plan ]"
+			if e.Whole {
+				label = "[ Hide the plan ]"
+				for _, l := range plan {
+					lines = append(lines, append(line{{text: "  "}}, l...))
+				}
+			}
+			lines = append(lines, line{{text: "  "}, {label, canvas.Press, e.All.ID}})
 		}
 		lead, style := "  ✓ ", canvas.Good
 		if e.No {
@@ -207,13 +248,13 @@ func questionLines(e Entry, width int) []line {
 		return lines
 	}
 	// Every row gets both sides of the frame.
-	add := func(l line) {
+	framed := func(l line) {
 		used := 0
 		for _, p := range l {
 			used += canvas.Width(p.text)
 		}
-		framed := append(line{{text: "│ ", style: canvas.Accent}}, l...)
-		lines = append(lines, append(framed, piece{text: strings.Repeat(" ", max(inner-used, 0)) + " │", style: canvas.Accent}))
+		row := append(line{{text: "│ ", style: canvas.Accent}}, l...)
+		lines = append(lines, append(row, piece{text: strings.Repeat(" ", max(inner-used, 0)) + " │", style: canvas.Accent}))
 	}
 	title := "┌ " + canvas.Cut(cmp.Or(e.Title, "Question"), width-5) + " "
 	lines = append(lines, plain(title+strings.Repeat("─", max(width-canvas.Width(title)-1, 0))+"┐", canvas.Accent))
@@ -227,17 +268,17 @@ func questionLines(e Entry, width int) []line {
 		}
 	}
 	for _, row := range head {
-		add(plain(row, canvas.Strong))
+		framed(plain(row, canvas.Strong))
 	}
 	for _, row := range body {
-		add(plain(row, canvas.Plain))
+		framed(row)
 	}
 	if folded > 0 {
-		add(line{{fmt.Sprintf("[ Show %d more lines ]", folded), canvas.Press, e.All.ID}})
+		framed(line{{fmt.Sprintf("[ Show %d more lines ]", folded), canvas.Press, e.All.ID}})
 	}
-	add(nil)
+	framed(nil)
 	for _, l := range buttonLines(e.Choices, nil, inner) {
-		add(l)
+		framed(l)
 	}
 	return append(lines, plain("└"+strings.Repeat("─", max(width-2, 0))+"┘", canvas.Accent))
 }

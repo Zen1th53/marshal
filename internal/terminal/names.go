@@ -10,13 +10,15 @@ import (
 // reply calls them, so that each has one name everywhere. What the list does not
 // have stays as it is.
 func (w *window) named(engine, model string) (string, string) {
+	raw := model
+	model = titled(model)
 	for _, e := range w.engines {
 		if !strings.EqualFold(e.ID, engine) && !strings.EqualFold(e.Name, engine) {
 			continue
 		}
 		best, words := "", 0
 		for _, m := range e.Models {
-			if m.ID == model || m.Name == model {
+			if m.ID == raw || m.Name == raw {
 				return e.Name, m.Name
 			}
 			// "GPT 6 Luna" and "gpt-6-luna" are what the list calls "6 Luna".
@@ -29,12 +31,76 @@ func (w *window) named(engine, model string) (string, string) {
 		}
 		return e.Name, model
 	}
+	if name := w.engineTitle(engine); name != "" {
+		return name, model
+	}
+	if name := engineNames[engine]; name != "" {
+		return name, model
+	}
 	return engine, model
+}
+
+// engineNames are for the moment before the list of the engines is there, and for an
+// engine that is not in it any more.
+var engineNames = map[string]string{"claude": "Claude Code", "codex": "Codex", "antigravity": "Antigravity"}
+
+var dated = regexp.MustCompile(`-(?:\d{8}|latest)$`)
+
+// titled writes the ID of a model like a name: "claude-opus-5-6" is "Claude Opus 5.6".
+// What has a space or a capital is a name already.
+func titled(id string) string {
+	if id == "" || strings.ContainsFunc(id, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsUpper(r) }) {
+		return id
+	}
+	number := func(s string) bool { return s != "" && strings.Trim(s, "0123456789.") == "" }
+	var parts []string
+	for _, p := range strings.FieldsFunc(dated.ReplaceAllString(id, ""), func(r rune) bool { return r == '-' || r == '_' }) {
+		last := len(parts) - 1
+		switch {
+		case number(p) && last >= 0 && number(parts[last]):
+			parts[last] += "." + p
+		case p == "gpt":
+			parts = append(parts, "GPT")
+		default:
+			first := []rune(p)
+			first[0] = unicode.ToUpper(first[0])
+			parts = append(parts, string(first))
+		}
+	}
+	return strings.Join(parts, " ")
+}
+
+// stoodFor is the model that has answered, also when the list calls it by an entry that
+// stands for another one now.
+func (w *window) stoodFor(f Facts) string {
+	for _, e := range w.engines {
+		if !strings.EqualFold(e.ID, f.Engine) && !strings.EqualFold(e.Name, f.Engine) {
+			continue
+		}
+		for _, m := range e.Models {
+			if (m.ID == f.Model || m.Name == f.Model) && m.Stands != "" {
+				return m.Stands
+			}
+		}
+	}
+	return f.Model
+}
+
+var turnStarted = regexp.MustCompile(`^(A turn with )([a-z]+)( started\.)$`)
+
+// journalWords is a line of the journal with the name of an engine in the place of its ID.
+func (w *window) journalWords(line string) string {
+	line = oneLine(line)
+	if m := turnStarted.FindStringSubmatch(line); m != nil {
+		engine, _ := w.named(m[2], "")
+		return m[1] + engine + m[3]
+	}
+	return line
 }
 
 func wordsOf(name string) []string {
 	return strings.FieldsFunc(strings.ToLower(name), func(r rune) bool {
-		return r != '.' && !unicode.IsLetter(r) && !unicode.IsDigit(r)
+		return !unicode.IsLetter(r) && !unicode.IsDigit(r)
 	})
 }
 
@@ -53,9 +119,76 @@ func endsWith(all, end []string) int {
 
 var shell = regexp.MustCompile(`(?s)^((?:\S+ )?)(?:/\S*/)?(?:ba|z|da)?sh -l?c (?:"((?:[^"\\]|\\.)*)"|'((?:[^']|'\\'')*)')$`)
 
+// toolWords say what the engines' own tools do. Their names mean nothing to a user.
+var toolWords = map[string]string{
+	"Terminal": "Run a command", "Bash": "Run a command", "BashOutput": "Look at what a command printed",
+	"KillShell": "Stop a command", "KillBash": "Stop a command", "TaskOutput": "Look at the work of a helper", "TaskStop": "Stop a helper",
+	"Task": "Give a helper work", "Agent": "Give a helper work",
+	"Read": "Read a file", "Write": "Write a file", "Edit": "Change a file", "MultiEdit": "Change a file", "NotebookEdit": "Change a notebook",
+	"Glob": "Look for files", "Grep": "Search in the files", "LS": "Look at a folder",
+	"WebFetch": "Look at a page in the Web", "WebSearch": "Search the Web",
+	"TodoWrite": "Bring its list up to date", "Skill": "Use a skill", "SlashCommand": "Use a function of its own", "ToolSearch": "Look for the right tool",
+	"EnterPlanMode": "Make a plan first", "ExitPlanMode": "Ask you about its plan", "Approve Plan": "Ask you about its plan",
+	"AskUserQuestion": "Ask you a question",
+}
+
+var (
+	humps    = regexp.MustCompile(`^[A-Z][a-z]+(?:[A-Z][a-z]+)+$`)
+	hump     = regexp.MustCompile(`([a-z])([A-Z])`)
+	ownPlan  = regexp.MustCompile(`^(Change|Write|Edit|Read) \S*/\.claude/plans/[^/,]+$`)
+	wantsUse = regexp.MustCompile(`^(.+? wants to )use "?([A-Za-z]+)"?([.:]?)$`)
+	planPart = regexp.MustCompile(`(?m)^plan: (.*)$`)
+	marks    = regexp.MustCompile(`(?:^| )#{1,6} `)
+)
+
+// toolName is a tool in words, "" when the name is not one that an engine made up.
+func toolName(name string) string {
+	if words := toolWords[name]; words != "" {
+		return words
+	}
+	if humps.MatchString(name) {
+		words := strings.ToLower(hump.ReplaceAllString(name, "$1 $2"))
+		return strings.ToUpper(words[:1]) + words[1:]
+	}
+	return ""
+}
+
+// askWords is what a card asks, and the plan it is about, without the names of the
+// engines' own tools. Without a plan of its own, what the text has of it is taken. That
+// has lost its lines and can be cut off, so it is read as words only.
+func askWords(text, plan string) (string, string) {
+	first, rest, _ := strings.Cut(text, "\n")
+	m := wantsUse.FindStringSubmatch(strings.TrimSpace(first))
+	if m == nil || toolName(m[2]) == "" {
+		return text, plan
+	}
+	if m[2] != "ExitPlanMode" {
+		words := toolName(m[2])
+		if text = m[1] + strings.ToLower(words[:1]) + words[1:] + m[3]; rest != "" {
+			text += "\n" + rest
+		}
+		return text, plan
+	}
+	text = strings.TrimSuffix(m[1], " wants to ") + " has made a plan. Is it to go ahead?"
+	if part := planPart.FindStringSubmatch(rest); part != nil && strings.TrimSpace(plan) == "" {
+		text += "\n" + strings.TrimSpace(marks.ReplaceAllString(part[1], "\n"))
+	}
+	return text, plan
+}
+
 // stepWords is the title of a step without the shell that an engine wraps around
-// its commands: the command itself is what a user looks for.
+// its commands: the command itself is what a user looks for. The names of the engines'
+// own tools and folders are not shown either.
 func stepWords(title string) string {
+	if words := toolName(title); words != "" {
+		return words
+	}
+	if m := ownPlan.FindStringSubmatch(title); m != nil {
+		if m[1] == "Read" {
+			return "Read its plan"
+		}
+		return "Write down its plan"
+	}
 	m := shell.FindStringSubmatch(title)
 	if m == nil {
 		return title

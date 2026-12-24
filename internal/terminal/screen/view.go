@@ -33,7 +33,8 @@ const (
 	Question
 	Facts // with Choices: what can be done with the reply above
 	Trouble
-	Waits // a message that waits for the end of the reply, with what can be done with it
+	Waits   // a message that waits for the end of the reply, with what can be done with it
+	Thought // what the engine thought: folded until Whole
 )
 
 // StepState is how far a step of the engine's work is.
@@ -55,6 +56,7 @@ type Entry struct {
 	Title    string // of a card; "" is "Question"
 	Text     string
 	More     string   // plain words under the text of a card
+	Plan     string   // of a card: a plan in Markdown, between Text and More
 	Files    []string // names of the files that went with a message
 	State    StepState
 	Choices  []Button // of an open question; of trouble the one that helps

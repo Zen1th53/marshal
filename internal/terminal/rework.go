@@ -59,9 +59,9 @@ func took(d time.Duration) string {
 func (w *window) rework(r Run, with *pick, back func()) []row {
 	n := w.needs.Work
 	var rows []row
-	start := func(label, order string, do func(context.Context, string, Choice) <-chan Event) {
+	start := func(label, order string, mends bool, do func(context.Context, string, Choice) <-chan Event) {
 		rows = append(rows, push(label, func() {
-			w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name()}, order, nil, with.now(w),
+			w.startJob(job{what: "build", id: r.ID, title: "Build: " + r.name(), mends: mends}, order, nil, with.now(w),
 				func(ctx context.Context, c Choice) <-chan Event { return do(ctx, r.ID, c) })
 		}))
 	}
@@ -75,10 +75,10 @@ func (w *window) rework(r Run, with *pick, back func()) []row {
 		return nil
 	}
 	if (r.State == RunStopped || r.State == RunFailed) && n.GoOn != nil {
-		start("Let it go on from there", "Go on from what is done: "+r.name(), n.GoOn)
+		start("Let it go on from there", "Go on from what is done: "+r.name(), false, n.GoOn)
 	}
 	if r.Conflict && r.State != RunAccepted && n.Mend != nil {
-		start("Let a worker mend the merge", "Bring both changes together: "+r.name(), n.Mend)
+		start("Let a worker mend the merge", "Bring both changes together: "+r.name(), true, n.Mend)
 	}
 	if n.Return != nil && r.State != RunAccepted {
 		rows = append(rows, push("Send it back with a word", func() { w.openReturn(r, with, back) }))

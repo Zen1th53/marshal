@@ -23,6 +23,7 @@ type job struct {
 	name       string // the same in words, when only those are known
 	permission string // the mode its engine went into since
 	told       bool   // its events have told the ID, so it is not that of an earlier one
+	mends      bool   // it brings changes together after a refused merge
 	limited    bool   // it failed because a limit is used up
 	found      bool   // it was begun elsewhere, and came through Work.Jobs
 	asks       string // then the question that waits there now; see waits in jobs.go
@@ -118,12 +119,12 @@ func (w *window) function(id string) func() {
 		return w.openBuild
 	case id == "review" && n.Review != nil && n.Runs != nil:
 		return func() {
-			w.openRuns("Review: whose work?", func(r Run) bool { return r.State != RunRunning && r.Branch != "" })
+			w.openRuns("Review: whose work?", func(r Run) bool { return r.State != RunRunning && r.Branch != "" && !r.GoneOn })
 		}
 	case id == "deliver" && n.Runs != nil:
 		return func() {
 			w.openRuns("Deliver: whose work?", func(r Run) bool {
-				return r.State != RunRunning && r.State != RunAccepted && r.Branch != ""
+				return r.State != RunRunning && r.State != RunAccepted && r.Branch != "" && !r.GoneOn
 			})
 		}
 	}
