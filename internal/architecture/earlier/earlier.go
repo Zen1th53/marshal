@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -12,6 +13,7 @@ import (
 type Map struct {
 	Parts []Part
 	Lines []Line
+	Left  []string // of Turn: the names of the parts that went
 }
 
 // Part is a piece of the project.
@@ -83,6 +85,8 @@ func Turn(m Map, files []string) Map {
 	for _, p := range m.Parts {
 		if full[p.ID] {
 			out.Parts = append(out.Parts, Part{ID: ids[p.ID], Name: name(p.ID), Does: p.Does, Parent: ids[parent[p.ID]], Paths: own[p.ID]})
+		} else {
+			out.Left = append(out.Left, name(p.ID))
 		}
 	}
 	for _, l := range m.Lines {
@@ -122,6 +126,31 @@ func short(id string) string {
 		return "part"
 	}
 	return id
+}
+
+// Why says where a taken map comes from, together with what a map of today has no
+// place for: a purpose that is too long for a title, the rules, and the parts that went.
+func Why(accepted time.Time, purpose string, rules, left []string) string {
+	why := "Taken over from an earlier Marshal"
+	if !accepted.IsZero() {
+		why += ", accepted on " + accepted.Format("2 January 2006")
+	}
+	why += "."
+	say := func(what string, all []string) {
+		var said []string
+		for _, one := range all {
+			if one = strings.TrimRight(strings.Join(strings.Fields(one), " "), "."); one != "" {
+				said = append(said, one)
+			}
+		}
+		if len(said) > 0 {
+			why += " " + what + ": " + strings.Join(said, "; ") + "."
+		}
+	}
+	say("What the project is for", []string{purpose})
+	say("Left out, because none of their files are in the project now", left)
+	say("The rules it had then", rules)
+	return why
 }
 
 // name makes a name to read out of an id: "web-shop" is "Web shop".
