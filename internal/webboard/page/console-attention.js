@@ -974,6 +974,26 @@ function runOffer(f, words, runId, controller) {
   return caps.length === 1 ? {cap: caps[0], label: op === "manual/check" ? "Run the final check" : "Deliver the run"} : null;
 }
 
+// The terminal names a command behind each way on. Here they are buttons.
+const untyped = line => line.replace(/ \(\/marshal [^)]*\)/g, "");
+
+// checkOffer is a build whose check failed: what went wrong, and the ways on
+// that the Board offers for exactly that task.
+function checkOffer(f, words, runId, controller) {
+  const failed = /^(\S+): check failed: ([^]*?) — not offered for merge\b/i.exec(words);
+  if (!failed) return null;
+  const task = failed[1], ways = [];
+  const caps = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c =>
+    c.token && (!runId || c.runId === runId)) : [];
+  for (const [op, label] of [["manual/build", "Build again"], ["task/return", "Return"]]) {
+    const own = caps.filter(c => c.op === op && (op === "task/return" ? c.target.kind === "task" && c.target.id === task :
+      c.target.kind === "run" && c.runId === c.target.id && c.taskId === task));
+    if (own.length === 1) ways.push({cap: own[0], label, edit: op === "task/return"});
+  }
+  return {title: "The check of " + task + " failed", ways,
+    lines: [failed[2], ways.length ? "It is not merged. Build it again, or return it with a note." : "It is not merged."]};
+}
+
 // rowId is what opens the card of a waiting row, also of one without a line in
 // the inbox.
 function rowId(f, line) {
@@ -994,7 +1014,12 @@ function waitingRow(f, line, controller) {
     actions.push({cap: offer.cap, label: "Merge " + offer.task, edit: false,
       run: (shown, payload, trigger) => controller.work(offer.cap, payload, trigger, shown)});
   }
-  const title = "Also waiting on you", lines = [offer.line];
+  const check = checkOffer(f, line, "", controller);
+  for (const way of check?.ways || []) {
+    actions.push({...way, run: (shown, payload, trigger) => controller.work(way.cap, payload, trigger, shown)});
+  }
+  if (check && controller.go) actions.push({label: "Open Tasks", open: () => controller.go("tasks")});
+  const title = check ? check.title : "Also waiting on you", lines = check ? check.lines : [untyped(offer.line)];
   if (f.inbox.beside?.includes(line) && !actions.length) lines.push("Answer the first card. This one then takes its place.");
   const identity = JSON.stringify(["row", f.act?.card, line,
     actions.map(a => [a.name, a.label, a.cap && {...a.cap, token: undefined}])]);
@@ -1031,6 +1056,15 @@ function selection(f, kind, review, controller) {
     actions.push({cap, label, edit, key: auto ? key : undefined,
       run: (shown, payload, trigger) => controller.work(cap,
         cap.approvalId ? {...payload, approvalId: cap.approvalId} : payload, trigger, shown)});
+  }
+  function offerCheck(words) {
+    const check = checkOffer(f, words, f.console.attention.runId, controller);
+    if (!check) return false;
+    title = check.title;
+    lines.push(...check.lines);
+    for (const way of check.ways) work(way.cap, way.label, way.edit);
+    if (controller.go) actions.push({label: "Open Tasks", open: () => controller.go("tasks")});
+    return true;
   }
   function offerHandIn(offer, line = offer.line) {
     const a = f.console.attention;
@@ -1190,8 +1224,8 @@ function selection(f, kind, review, controller) {
     }
   } else if (kind === "inbox") {
     subject = f.inbox?.open?.[0];
-    const offer = mergeOffer(f, f.inbox?.lines?.[0] || f.inbox?.next || "", f.console.attention.runId, controller);
-    offerHandIn(offer);
+    const words = f.inbox?.lines?.[0] || f.inbox?.next || "";
+    if (!offerCheck(words)) offerHandIn(mergeOffer(f, words, f.console.attention.runId, controller));
     const name = "choice:card/open/" + subject;
     if (subject && tokens[name] && controller.openInbox) {
       actions.push({name, label: "Inspect request", run: shown => controller.openInbox(subject, shown)});
@@ -1236,7 +1270,7 @@ function selection(f, kind, review, controller) {
     const offer = mergeOffer(f, words, f.console.attention.runId, controller);
     const step = runOffer(f, words, f.console.attention.runId, controller);
     // The card says what waits. The button is there, so nothing is typed.
-    if (!planner && !next) offerHandIn(offer, upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
+    if (!planner && !next && !offerCheck(words)) offerHandIn(offer, upper(step ? words.replace(/ · type \/marshal .+$/, "") : offer.line));
     if (step) {
       title = step.label + "?";
       work(step.cap, step.label, false);
@@ -1276,7 +1310,7 @@ function selection(f, kind, review, controller) {
   }
   const task = details && review.task && details.tasks?.find(t => t.task === review.task);
   if (task) {
-    if ((kind === "owner" || kind === "inbox") && !title.startsWith("Not reviewed:")) title = task.title || task.task;
+    if ((kind === "owner" || kind === "inbox") && !/^(?:Not reviewed:|The check of )/.test(title)) title = task.title || task.task;
     const verdict = {accept: "The review accepted it.", return: "The review sent it back.", escalate: "The review leaves it to you."}[task.verdict] || task.verdict;
     const named = [task.title === title ? "" : task.title].filter(Boolean);
     const told = lines.some(line => line?.split(/\s/).includes(task.task));
@@ -1307,5 +1341,5 @@ function selection(f, kind, review, controller) {
   return {identity, key, said, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, progress: progress || d?.kind === "finished", main: 0, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     // The page has a place for what the terminal reaches with a command.
-    lines: lines.filter(Boolean).map(line => line.replace("change it in /marshal settings", "change it in Settings")), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
+    lines: lines.filter(Boolean).map(line => untyped(line).replace("change it in /marshal settings", "change it in Settings")), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }

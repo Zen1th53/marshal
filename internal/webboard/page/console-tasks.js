@@ -126,7 +126,10 @@ function whyLine(t, titles) {
   const blocker = t.waiting?.code === "dependency" && titles?.get(t.waiting.blockerId)?.title;
   if (blocker) return "Starts after “" + blocker + "”";
   const label = t.waiting?.label || "";
-  if (label && label !== t.note) return sentence(label.replace(/^waits for you: /, ""));
+  // The buttons stand under the row, so no command is named, nor the task again.
+  const failed = /^\S+: (check failed: [^]*?) — not offered for merge\b/i.exec(label);
+  if (failed) return sentence(failed[1]);
+  if (label && label !== t.note) return sentence(label.replace(/^waits for you: /, "").replace(/ \(\/marshal [^)]*\)/g, ""));
   if (openWait(t)) return sentence(t.reviewWait.description);
   return t.note && t.note !== t.state ? sentence(t.note) : "";
 }
@@ -158,7 +161,7 @@ function controls(row, frame, t, runId, press) {
   if (!press) return;
   const caps = capabilitiesOf(frame, t, runId), wait = openWait(t) ? t.reviewWait : null;
   const engines = (frame.workers || []).filter(w => w.installed && w.signedIn).map(w => w.provider);
-  const key = JSON.stringify([frame.settingsActions?.projectId, caps, wait, frame.manualMergeAction, engines]);
+  const key = JSON.stringify([frame.settingsActions?.projectId, caps, wait, t?.waiting?.label, frame.manualMergeAction, engines]);
   if (key === row.controlsKey) return;
   const binding = JSON.stringify(caps.map(c => [c.op, c.target.id, c.runId, c.attemptId]));
   if (binding !== row.binding) row.draft = undefined;
@@ -190,10 +193,12 @@ function controls(row, frame, t, runId, press) {
     if (!same) draw();
   }
   const has = op => caps.some(c => c.op === op);
+  // After a failed check the build comes first, not the merge.
+  const failed = /^\S+: check failed\b/i.test(t.waiting?.label || "");
   const shown = caps.filter(c => labels[c.op] &&
     !(c.op === "task/retry.debug" && has("task/retry")) && !(c.op === "task/model.set" && has("task/reassign")) &&
     !(c.op === "manual/merge" && wait?.merge) && !(c.op === "manual/review" && wait?.again))
-    .sort((a, b) => quiet.has(a.op) - quiet.has(b.op) || order.indexOf(a.op) - order.indexOf(b.op));
+    .sort((a, b) => quiet.has(a.op) - quiet.has(b.op) || failed && (b.op === "manual/build") - (a.op === "manual/build") || order.indexOf(a.op) - order.indexOf(b.op));
   const accepted = t.note === "accepted" || t.state === "accepted";
   let first = true;
   const lead = cls => { const out = first && !cls ? " first" : cls; first = false; return out; };

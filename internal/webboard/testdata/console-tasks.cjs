@@ -181,6 +181,18 @@ test("skipped and unrun checks stay literal, with no verdict or merge inference"
   assert.equal(root.one("ct-checks"), undefined);
 });
 
+test("a failed check is told without commands, and the build comes before the merge", async () => {
+  const {root, update} = await mount("tasks", {press() {}});
+  const f = frame({...task, note: "check failed · your call", waiting: {code: "owner",
+    label: task.id + ": check failed: cmp: a.txt: No such file — not offered for merge: fix it (/marshal build x), change the check (/marshal edit x check …) or drop it"}});
+  const cap = op => ({op, taskId: task.id, target: {kind: "run", id: "r1"}, runId: "r1", attemptId: "a"});
+  f.settingsActions = {capabilities: [cap("manual/merge"), cap("manual/build")]};
+  update(f, "r1", details({task: task.id}));
+  assert.match(root.textContent, /Check failed: cmp: a\.txt: No such file/);
+  assert.doesNotMatch(root.textContent, /\/marshal|not offered for merge/);
+  assert.equal(root.one("ct-actions").textContent, "BuildMerge");
+});
+
 test("a skipped check leaves the offered merge intact and an attempt change drops stale evidence", async () => {
   const pressed = [];
   const {root, update} = await mount("tasks", {press: (cap, payload) => { pressed.push([cap, payload]); }});

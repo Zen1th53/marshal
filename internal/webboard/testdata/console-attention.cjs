@@ -210,6 +210,29 @@ async function toolWords() {
   assert.match(other.root.textContent, /Let Marshal use mcp__notes__add\?/);
 }
 
+// A build whose check failed is one card with its ways on, and no command to type.
+async function failedCheck() {
+  const words = "order-4: check failed: cmp: d.txt: No such file — not offered for merge: fix it (/marshal build order-4), change the check (/marshal edit order-4 check …) or drop it";
+  const cap = (op, target) => ({op, token: "t", runId: "r", taskId: "order-4", target});
+  const f = {console: {mode: "manual", attention: {kind: "chat", remaining: 0}}, act: {card: "failed", tokens: {}},
+    inbox: {lines: [], open: []}, nowLine: {chatPrompt: words}, settingsActions: {capabilities: [
+      cap("manual/build", {kind: "run", id: "r"}), cap("manual/drop", {kind: "run", id: "r"}), cap("manual/merge", {kind: "run", id: "r"}),
+      cap("task/return", {kind: "task", id: "order-4"})]}};
+  const pressed = [], went = [];
+  const v = mount({work: async c => { pressed.push(c.op); return {status: "started"}; }, go: to => went.push(to)});
+  v.update(f);
+  assert.match(v.root.textContent, /The check of order-4 failed/);
+  assert.match(v.root.textContent, /cmp: d\.txt: No such file/);
+  assert.doesNotMatch(v.root.textContent, /\/marshal|not offered/);
+  assert.ok(v.button("Return"));
+  now += 500;
+  v.button("Open Tasks").click();
+  assert.deepEqual(went, ["tasks"]);
+  v.button("Build again").click();
+  await settle();
+  assert.deepEqual(pressed, ["manual/build"]);
+}
+
 async function edits() {
   const sent = [];
   const v = mount({decide(c, extra) {
@@ -848,6 +871,7 @@ function savedAnswer() {
   await keyboard();
   await race();
   await toolWords();
+  await failedCheck();
   await edits();
   await review();
   await owner();
