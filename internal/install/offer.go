@@ -167,7 +167,8 @@ func (h *Head) LookForUpdate(ctx context.Context) Update {
 // NewVersion is LookForUpdate for the start of Marshal, when nobody has asked. It
 // returns the zero value unless there is a newer version: also when it could not
 // be found out, or when the user does not want Marshal to look by itself. Any
-// number of windows can call it; the network is asked once.
+// number of windows can call it as often as they like; an answer from the network
+// is good for twelve hours.
 func (h *Head) NewVersion(ctx context.Context) Update { return Update(h.updater.Quiet(ctx)) }
 
 // InstallUpdate puts the version that LookForUpdate found in place of the

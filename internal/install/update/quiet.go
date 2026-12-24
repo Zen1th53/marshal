@@ -2,6 +2,7 @@ package update
 
 import (
 	"context"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/install/update/find"
 	"github.com/Zen1th53/marshal/internal/install/update/quiet"
@@ -14,7 +15,7 @@ func (u *Updater) Quiet(ctx context.Context) Found {
 	if !find.IsRelease(u.Current) {
 		return Found{}
 	}
-	newest, ok := u.quiet.Look(u.Wanted, func() (quiet.Release, error) {
+	newest, ok := u.quiet.Look(time.Now(), u.Wanted, func() (quiet.Release, error) {
 		version, page, err := find.Newest(ctx, u.API, u.Pages)
 		return quiet.Release{Version: version, Page: page}, err
 	})
