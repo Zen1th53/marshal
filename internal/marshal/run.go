@@ -86,10 +86,21 @@ func start(stdout io.Writer) error {
 		defer stopWatching()
 	}
 	defer r.close()
-	if left := r.engines.EndLeftovers(); left > 0 {
-		r.note("engines", fmt.Sprintf("Marshal ended %d programs of engines that an earlier start had left behind.", left))
-	}
-	go r.computer.watch(ctx, r.opened)
+	go func() { // it can take some seconds
+		if left := r.engines.EndLeftovers(); left > 0 {
+			r.note("engines", fmt.Sprintf("Marshal ended %d programs of engines that an earlier start had left behind.", left))
+		}
+	}()
+	watching, unwatch := context.WithCancel(ctx)
+	over := make(chan struct{})
+	go func() {
+		defer close(over)
+		r.computer.watch(watching, r.opened)
+	}()
+	defer func() { // it has a program of its own, which is not to be left behind
+		unwatch()
+		<-over
+	}()
 
 	var browse func(string) error
 	if os.Getenv("MARSHAL_WEB_OPEN") != "0" {

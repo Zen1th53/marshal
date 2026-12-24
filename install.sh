@@ -2,11 +2,14 @@
 # Marshal installer.
 #
 # Downloads the newest release for this computer, checks it against the
-# checksums of the release and puts it into ~/.local/bin. It never asks for more
-# rights than you have, installs nothing else and changes no other file.
+# checksums of the release and puts it into ~/.local/bin. When that folder is not
+# on your PATH, one line in the start file of your shell adds it. It never asks
+# for more rights than you have, installs nothing else and changes no other file.
+# At the end it says what else Marshal needs.
 #
-#   MARSHAL_VERSION      the release to install (default: the newest)
-#   MARSHAL_INSTALL_DIR  the folder to install into (default: ~/.local/bin)
+#   MARSHAL_VERSION         the release to install (default: the newest)
+#   MARSHAL_INSTALL_DIR     the folder to install into (default: ~/.local/bin)
+#   MARSHAL_NO_MODIFY_PATH  1 leaves the start file of your shell alone
 
 set -eu
 
@@ -88,8 +91,103 @@ cat "$tmp/marshal" >"$new" && chmod 755 "$new" && mv -f "$new" "$dir/marshal" ||
     die "Marshal could not be put into $dir"
 new=""
 
+say ""
 say "Marshal $tag is installed: $dir/marshal"
+
+todo=""
+later() {
+    todo="$todo
+  - $*"
+}
+
+# A shell that is already open does not read its start file again. now is what
+# makes marshal known in this one.
+now=""
 case ":$PATH:" in
     *":$dir:"*) ;;
-    *) say "$dir is not on your PATH yet; add it there to start Marshal by its name." ;;
+    *)
+        line="export PATH=\"$dir:\$PATH\""
+        shell="${SHELL:-}"
+        case "${shell##*/}" in
+            zsh) start="${ZDOTDIR:-$HOME}/.zshrc" ;;
+            bash) if [ "$os" = darwin ]; then start="$HOME/.bash_profile"; else start="$HOME/.bashrc"; fi ;;
+            fish)
+                start="$HOME/.config/fish/conf.d/marshal.fish"
+                line="fish_add_path \"$dir\""
+                ;;
+            *) start="$HOME/.profile" ;;
+        esac
+        # In a relative folder, or in one with these signs, the line would mean
+        # something else.
+        case "$dir" in
+            /*) plain=yes ;;
+            *) plain="" ;;
+        esac
+        case "$dir" in *[\"\$\`\\:]*) plain="" ;; esac
+        if [ -n "$plain" ] && [ -f "$start" ] && grep -F "$line" "$start" >/dev/null 2>&1; then
+            now="$line"
+        elif [ -n "$plain" ] && [ -z "${MARSHAL_NO_MODIFY_PATH:-}" ] &&
+            { mkdir -p "${start%/*}" && printf '\n# Added by the Marshal installer\n%s\n' "$line" >>"$start"; } 2>/dev/null; then
+            say "$dir was added to your PATH in $start, so new terminals know marshal."
+            now="$line"
+        else
+            later "$dir is not on your PATH; add it to start Marshal by its name."
+        fi
+        ;;
 esac
+
+# What Marshal needs is only looked for and named here, never installed.
+have() { command -v "$1" >/dev/null 2>&1; }
+
+# macOS always has a /usr/bin/git, which only offers to install the real one.
+git=yes
+if ! have git; then
+    git=""
+elif [ "$os" = darwin ] && [ "$(command -v git)" = /usr/bin/git ] && ! xcode-select -p >/dev/null 2>&1; then
+    git=""
+fi
+if [ -z "$git" ]; then
+    sudo="sudo "
+    [ "$(id -u)" != 0 ] || sudo=""
+    get="see https://git-scm.com/downloads"
+    if [ "$os" = darwin ]; then
+        if have brew; then get="brew install git"; else get="xcode-select --install"; fi
+    elif have pacman; then
+        get="${sudo}pacman -S --needed git"
+    elif have apt-get; then
+        get="${sudo}apt-get install git"
+    elif have dnf; then
+        get="${sudo}dnf install git"
+    elif have zypper; then
+        get="${sudo}zypper install git"
+    elif have apk; then
+        get="${sudo}apk add git"
+    elif have brew; then
+        get="brew install git"
+    fi
+    later "Git is missing, and Marshal needs it to keep track of changes: $get"
+fi
+
+if have claude || have codex; then
+    node=""
+    if have node && have npm; then
+        node=$(node --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p') || true
+    fi
+    [ "${node:-0}" -ge 22 ] ||
+        later "Claude Code and Codex need Node.js 22 or newer with npm: https://nodejs.org/en/download"
+elif ! have agy; then
+    later "Marshal works with an engine, and one is enough: Claude Code, Codex or Antigravity. Marshal shows you where to get them."
+fi
+
+if [ -n "$todo" ]; then
+    say ""
+    say "Still to do:$todo"
+fi
+say ""
+if [ -z "$git" ]; then
+    say "Marshal can work as soon as Git is there."
+    exit 1
+fi
+say "To start it, go to the folder of your project:"
+[ -z "$now" ] || say "  $now   # only in this terminal"
+say "  cd your-project && marshal"
