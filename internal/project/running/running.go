@@ -132,8 +132,9 @@ func (e *Entry) Leave() {
 }
 
 // List returns those that run now, the first started first, and removes what
-// others left behind.
-func List(dir string) ([]Marshal, error) {
+// others left behind. leftBy, which may be nil, is called once for each program that
+// could not take its own away, because it was killed or the computer went off.
+func List(dir string, leftBy func(Marshal)) ([]Marshal, error) {
 	entries, err := os.ReadDir(dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
@@ -152,11 +153,16 @@ func List(dir string) ([]Marshal, error) {
 			continue // it has just left
 		}
 		if !held(f) {
-			if data, err := os.ReadFile(file); err == nil {
+			data, err := os.ReadFile(file)
+			f.Close()
+			if err == nil {
 				removeDoor(data)
 			}
-			os.Remove(file)
-			f.Close()
+			// Of several programs that look at once, one removes it. One that left in
+			// order has removed it before it let go of the lock.
+			if m, ok := last(data); os.Remove(file) == nil && ok && leftBy != nil {
+				leftBy(m)
+			}
 			continue
 		}
 		data, err := os.ReadFile(file)
