@@ -551,8 +551,8 @@
     },
     {
       "path": "docs/console.md",
-      "sha256": "6b3feaf6ac45d95b4a9a9b09abf100be6db83ab7ca365113b661cb43eeb2e465",
-      "bytes": 21112
+      "sha256": "25802bd2b00627e0d4c9586a4d97a357adfba68e8fde652e8496dba906004ed0",
+      "bytes": 21100
     },
     {
       "path": "docs/crash-report-schema.json",
@@ -25666,13 +25666,13 @@
     },
     {
       "path": "internal/tui/web_words.go",
-      "sha256": "24a90a23e6bffaff675b80a22cc2038bf4bcd2df53b7a85dda9a4388f837f190",
-      "bytes": 6511
+      "sha256": "6bc4eb872813f2c09c3969e7dc62cd07b0801384e5c1828997692ec1f95864e2",
+      "bytes": 6677
     },
     {
       "path": "internal/tui/web_words_test.go",
-      "sha256": "b88e7412f451a356df80a6fb376a43a85fa5bd868cb60027c3fe535b3a81a6de",
-      "bytes": 6088
+      "sha256": "15ba456d3c18b0d0ad4c244fcffd1636f9152015a1bc320b33a1c0afe77524a3",
+      "bytes": 6306
     },
     {
       "path": "internal/tui/web_worker_finished_test.go",
@@ -26976,8 +26976,8 @@
     },
     {
       "path": "internal/webboard/page/console-composer.js",
-      "sha256": "4aa1d0adac6b2ec941b2d08a8c9e8bfe6586c4b05ef3d5d13a6196c3c256c195",
-      "bytes": 13145
+      "sha256": "61d6da5ddb294d356d07885005bbd88c7015b1995b9154166825c69886a62b5b",
+      "bytes": 13203
     },
     {
       "path": "internal/webboard/page/console-conversation.js",

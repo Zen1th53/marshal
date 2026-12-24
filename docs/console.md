@@ -79,7 +79,7 @@ Write to the Marshal in the box at the bottom. `Enter` or a click on the arrow s
 
 Beside the box you choose the **Model**, **Thinking level** and **Mode** of the conversation, and **Add a picture** (PNG, JPEG, GIF or WebP; up to 8, each 10 MB at most), where the provider offers them.
 
-`↑` in an empty box brings back earlier messages, and `↓` comes forward again. A long paste (4 lines or more, or over 800 characters) shows as "[Pasted 214 lines]"; the full text is sent, and **Show pasted text** unfolds it. **Set aside** keeps an unsent message as a draft in this browser, for this project, up to 20, until the Board starts again; **Drafts** lists them. A mistyped command is not sent the first time: the box asks, for example, "Did you mean /status?". Send the same line again to send it as it is.
+`↑` in an empty box brings back earlier messages, and `↓` comes forward again. A long paste (4 lines or more, or over 800 characters) shows as "[Pasted 214 lines]"; the full text is sent, and **Unfold** shows it. **Set aside** keeps an unsent message as a draft in this browser, for this project, up to 20, until the Board starts again; **Drafts** lists them. A mistyped command is not sent the first time: the box asks, for example, "Did you mean /status?". Send the same line again to send it as it is.
 
 Above the box, one line shows how far the agent's to-do list is, its sub-agents and the commands it still runs in the background, where the provider reports them. Press it to see the whole list.
 
