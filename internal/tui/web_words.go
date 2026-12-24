@@ -35,6 +35,9 @@ func webWords(text string) string { return webWordPairs.Replace(text) }
 // them, with its own names for what happened and its typed commands.
 var (
 	webRunLine      = regexp.MustCompile(`^Run [a-z_]+: `)
+	webSaidLine     = regexp.MustCompile(`^From the web: a message to the Marshal \(([a-z]+)\)\.$`)
+	webStepLine     = regexp.MustCompile(`^From the web: a Manual step said in the chat \(([a-z]+)\)\.$`)
+	webPressLine    = regexp.MustCompile(`^From the web: `)
 	webApprovalLine = regexp.MustCompile(`^Approval ([a-z_]+): `)
 	webOwnerLine    = regexp.MustCompile(`^The owner (?:started|gave) /marshal ([^\n]+?) (?:on the Web Board|on the Board|in the chat)(; it failed)?(?:\.$|: ?)`)
 	webTypedAside   = regexp.MustCompile(` \([^()\n]*\b(?:type|say|use) /marshal [^()\n]+\)`)
@@ -46,6 +49,10 @@ var (
 // webEventWords is one such line in plain words, without a key or a command.
 func webEventWords(text string) string {
 	text = webWords(text)
+	text = webSaidLine.ReplaceAllString(text, "You wrote to the Marshal ($1).")
+	text = webStepLine.ReplaceAllString(text, "You gave a step in the conversation ($1).")
+	text = webPressLine.ReplaceAllString(text, "You pressed ")
+	text = strings.ReplaceAll(text, " on the owner's command.", " on your command.")
 	text = webRunLine.ReplaceAllString(text, "")
 	text = webApprovalLine.ReplaceAllStringFunc(text, func(line string) string { return strings.ReplaceAll(line, "_", " ") })
 	if m := webOwnerLine.FindStringSubmatchIndex(text); m != nil {

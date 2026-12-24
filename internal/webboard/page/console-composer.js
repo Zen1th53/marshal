@@ -207,14 +207,14 @@ function createConsoleComposer() {
     if (busy || typeof action !== "function") return;
     busy = true;
     const sentAt = generation;
-    feedback.textContent = "Waiting for confirmation…";
+    feedback.textContent = message !== undefined ? "Sending…" : "Waiting for confirmation…";
     controls();
     try {
       const result = await action(message);
       if (result?.accepted === true && message !== undefined && generation === sentAt) {
         clear();
       }
-      feedback.textContent = result?.message ||
+      feedback.textContent = result?.accepted === true && result.message === "" ? "" : result?.message ||
         (result?.accepted === true ? "Confirmed" : "Check the result before trying again.");
     } catch {
       feedback.textContent = "Could not confirm. Check the result before trying again.";

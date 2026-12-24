@@ -25,6 +25,9 @@ func TestWebEventsArePlainWords(t *testing.T) {
 		"order-1 waits for your merge · type /marshal merge order-1":                                                                                           "order-1 waits for your merge",
 		"Waiting for you to Accept the architecture (revision 2)" + webOpenArch:                                                                                "Waiting for you to Accept the architecture (revision 2). Open Architecture and accept it there.",
 		"If you want one more check over the whole run, you can set it in /marshal settings.":                                                                  "If you want one more check over the whole run, you can set it in Settings.",
+		"From the web: Close (The Claude Code adapter needs Node.js).":                                                                                         "You pressed Close (The Claude Code adapter needs Node.js).",
+		"From the web: a message to the Marshal (sent).":                                                                                                       "You wrote to the Marshal (sent).",
+		"Task order-1 was merged on the owner's command.":                                                                                                      "Task order-1 was merged on your command.",
 		"order-1 accepted · your check passed":                                                                                                                 "order-1 accepted · your check passed",
 	} {
 		if got := webEventWords(line); got != want || typedOrKey.MatchString(got) {

@@ -298,6 +298,12 @@ async function run() {
   assert.deepEqual(before_[0], ['Codex', 'Claude', 'Antigravity']);
   assert.equal(ranks(), '123');
   assert.match(other.textContent, /Automatic is 12 now\./);
+  // With a number that Marshal chose, that one is in force: one figure, one sentence.
+  steady.update({settings: {rows: [{key: 'global-cap', value: '0', effective: 12, pick: '2', pickReason: '2 workers: 4 processors and 5.7 GiB of free memory allow this many.'}]},
+    settingsActions: {projectId: 'project', capabilities: [cap('global-cap')]}});
+  assert.match(row('global-cap').textContent, /Automatic is 2 now\./);
+  assert.doesNotMatch(row('global-cap').textContent, /12 now|2 — 2 workers/);
+  showWith('codex,claude,agy', '0', 'sonnet medium');
   showWith('agy,codex,claude', '2', 'opus medium');
   assert.deepEqual(['failover-order', 'global-cap', 'claude-worker-choice'].map(names), before_);
   assert.equal(ranks(), '231');

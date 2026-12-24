@@ -33,14 +33,16 @@ function attemptLevel(a, mark) {
 // see, is a warning.
 const signalLevels = {stale: "error", quiet: "warn", unverifiable: "warn"};
 
+// What the Board says about a worker when it begins, ends or hands in.
+const ofWorker = /^\S+ (?:started on|handed in for review)\b|\b(?:worker for task|worker exited)\b|^Task \S+ (?:attempt \d+ |was )handed in\b|^Build (?:finished|failed)\b/;
+
 // Activity and steps arrive newest first. A folded event's last occurrence
 // determines its position, while the first occurrence identifies the row.
 export function logRows(frame) {
   const rows = [];
   for (const e of (frame.activity || []).slice(0, limit).reverse()) {
     const level = e.tone === "bad" ? "error" : e.tone === "warn" ? "warn" : "info";
-    // What happened to a task's worker is a line of that worker.
-    rows.push({ source: e.task && e.kind === "signal" ? "worker" : "event", id: e.id, task: e.task, branch: e.branch, at: e.last || e.at, first: e.at, kind: e.kind,
+    rows.push({ source: ofWorker.test(e.text || "") || e.task && e.kind === "signal" ? "worker" : "event", id: e.id, task: e.task, branch: e.branch, at: e.last || e.at, first: e.at, kind: e.kind,
       text: e.text, detail: e.detail, count: e.count, level });
   }
   for (const step of (frame.steps?.items || []).slice(0, limit).reverse()) {

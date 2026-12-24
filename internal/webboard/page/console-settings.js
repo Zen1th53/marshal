@@ -164,9 +164,10 @@ function numberWord(key, value, row) {
   return value === "default" ? "Usual" : amount(value, row.units);
 }
 
-function standing(row) {
+function standing(row, pick) {
   const key = row.key, automatic = key === "global-cap" || /-limit$/.test(key) && !zeros[key];
-  if (automatic && String(row.value) === "0" && row.effective > 0) return "Automatic is " + row.effective + " now.";
+  // The number Marshal chose is the one in force. Why it chose it stands in Details.
+  if (automatic && String(row.value) === "0" && (pick || row.effective) > 0) return "Automatic is " + (pick || row.effective) + " now.";
   if (steps[key]?.includes("default") && !hasValue(row.value) && hasValue(row.effective)) return "Usual is " + amount(row.effective, row.units) + " now.";
   return "";
 }
@@ -637,7 +638,8 @@ export function mountConsoleSettings(root, host) {
     });
     const reason = lead(item, offer);
     const longHelp = !item.lock && !item.claude && reason.length > 90;
-    setText(c.lead, [item.facts.pick ? "" : standing(row), longHelp ? "" : reason].filter(Boolean).join(" "));
+    const now = standing(row, item.facts.pick);
+    setText(c.lead, [now, longHelp || now && item.facts.pick ? "" : reason].filter(Boolean).join(" "));
     c.lead.hidden = !c.lead.textContent;
 
     const note = notes.get(key), noteKey = JSON.stringify([note, !!item.restart, item.outside, item.cap?.warning]);

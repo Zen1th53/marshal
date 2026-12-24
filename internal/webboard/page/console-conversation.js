@@ -100,7 +100,8 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
           const replies = accepted && (!Array.isArray(effects) || effects.includes("owner-message") &&
             !effects.some(e => /^manual-request:/.test(e)));
           return {accepted, replies, message: accepted && receipt.code === "queued_for_chat" ?
-            "Queued for chat." : board.receiptMessage({status: receipt.status})};
+            "Queued for chat." : accepted ? "" : // the message itself appears
+             board.receiptMessage({status: receipt.status})};
         }
         const check = await new Promise(resolve => {
           session.cancelCheck = () => resolve(false);

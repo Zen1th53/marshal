@@ -135,6 +135,14 @@ test('source, level and search work together, each with one press', async () => 
   assert.match(v.one('cv-none').textContent, /^No line fits\./);
 });
 
+test('what a worker did is a line of the worker, not an event', async () => {
+  const { logRows } = await moduleReady;
+  const activity = ['order-1 started on claude sonnet medium', 'The worker for task order-1 exited; its hand-in is being checked.',
+    'Task order-1 was handed in and waits for review; it is not complete yet.', 'order-1 handed in for review', 'Build finished: order-1 changed greeting.txt.',
+    'order-1 merged', 'You started: merge order-1.'].map((text, i) => ({at: '2026-01-01T00:00:0' + i + 'Z', kind: 'note', text}));
+  assert.deepEqual(logRows({activity}).map(r => r.source).sort(), ['event', 'event', 'worker', 'worker', 'worker', 'worker', 'worker']);
+});
+
 test('every source has a level, and an event keeps its own identity, task and branch', async () => {
   const event = { id: 'e1', at: at(9), kind: 'note', text: 'first words', tone: 'info', task: 'T1', branch: 'topic' };
   const attempt = outcome => ({ started: at(0), finished: at(1), stage: 'build', outcome });
