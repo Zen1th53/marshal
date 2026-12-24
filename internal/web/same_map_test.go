@@ -1,0 +1,92 @@
+package web_test
+
+import (
+	"context"
+	"regexp"
+	"strings"
+	"testing"
+
+	"github.com/Zen1th53/marshal/internal/web"
+)
+
+// An engine that draws the map as it was leaves a sentence, and the next one that
+// brings a revision takes it away. An area whose parts lie apart is drawn all the same.
+func TestAMapThatCameOutTheSame(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	revision := make(chan int, 1)
+	revision <- 1
+	needs.Map = web.MapNeeds{
+		Show: func(web.MapLook) (web.Drawing, error) {
+			n := <-revision
+			revision <- n
+			return web.Drawing{Revision: n, Digest: "d", Accepted: true, Parts: []web.MapBox{{ID: "a", Name: "Start"}, {ID: "b", Name: "Prices"}, {ID: "c", Name: "Page"}},
+				Lines: []web.MapLine{{ID: "l1", From: "a", To: "b"}, {ID: "l2", From: "b", To: "c"}},
+				Areas: []web.MapArea{{ID: "x", Name: "What the visitor sees", Parts: []string{"a", "c"}}, {ID: "y", Name: "Money", Parts: []string{"b"}}}}, nil
+		},
+		Create: func(_ context.Context, words string) <-chan web.MapEvent {
+			if words == "new" {
+				revision <- 1 + <-revision
+			}
+			out := make(chan web.MapEvent, 1)
+			out <- web.MapEvent{Kind: web.MapFinished}
+			close(out)
+			return out
+		},
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.map.state", "map")
+	p.says(p.do("map", "create", fields{"words": "same"}), "done")
+	b := mountMap(t, p.json("GET", "/api/architecture", nil), p.shows("places.map.drawing.state", "same"))
+	b.says(`slot.textContent`, "drew the same map", "Revision 1 stays.")
+	b.says(`slot.querySelectorAll(".ca-group").map(g => g.getAttribute("aria-label")).join()`, "Area What the visitor sees,Area What the visitor sees,Area Money")
+	// No frame of an area holds a part of something else.
+	b.says(`slot.querySelectorAll(".ca-group").filter(g => { const r = g.querySelector("rect"), at = n => Number(r.getAttribute(n));
+		return snapshot.layouts.architecture.nodes.filter(n => n.x < at("x") + at("width") && n.x + n.width > at("x") && n.y < at("y") + at("height") && n.y + n.height > at("y")).length !== 1; }).length`, "0")
+	b.calm()
+
+	p.says(p.do("map", "create", fields{"words": "new"}), "done")
+	if board := p.shows("places.map.drawing", nil); at(p.json("GET", "/api/architecture", nil), "revision") != 2.0 {
+		t.Errorf("the new revision is not there: %v", at(board, "places.map"))
+	}
+}
+
+// Every time of day on the page is told in 24 hours.
+func TestTimesAreToldInOneWay(t *testing.T) {
+	t.Parallel()
+	for name, text := range newBrowser(t).files {
+		for _, m := range regexp.MustCompile(`toLocale(?:Time)?String\([^\n]*?\bhour: "[^\n]*`).FindAllString(text, -1) {
+			if !strings.Contains(m, `hourCycle: "h23"`) {
+				t.Errorf("%s tells a time with AM and PM: %s", name, m)
+			}
+		}
+	}
+}
+
+// Why there are no limits is said as it is known; only a long reason stands below.
+func TestLimitsSayWhyThereAreNone(t *testing.T) {
+	t.Parallel()
+	const long = "The sign-in of this engine has ended, so its limits can be read again only after a new one."
+	b := newBrowser(t)
+	b.module("made", "console-health-adapter.js")
+	b.run(`globalThis.slot = document.createElement("div"); document.body.append(slot);
+		globalThis.say = err => { const pane = made.mountConsoleHealth(slot, "limits", {press() {}}); pane.update({places: {limits: {ready: true}}, limits: [{provider: "codex", readAt: "2026-01-02T10:00:00Z", err, rows: []}]}, Date.parse("2026-01-02T10:00:10Z")); const said = slot.textContent; pane.dispose(); slot.replaceChildren(); return said; }`)
+	if said := b.says(`say("Codex has not told its limits yet.")`, "Codex has not told its limits yet"); strings.Contains(said, "could not be read") || strings.Contains(said, "has not said") {
+		t.Errorf("it says %s", said)
+	}
+	b.says(`say("`+long+`")`, "It could not be read", long)
+	b.says(`say("")`, "It has not said what is left.")
+	b.calm()
+}
+
+// The menu of the page does not open under the list of conversations.
+func TestTheMenuTakesTheFrontPlace(t *testing.T) {
+	t.Parallel()
+	b := newBrowser(t)
+	b.module("nav", "console-nav.js")
+	b.run(`{ const shell = document.createElement("div"), root = document.createElement("div"), menu = document.createElement("div"); globalThis.list = document.createElement("dialog");
+		shell.append(root, menu, list); document.body.append(shell); list.showModal();
+		nav.mountConsoleNav(root, {open() {}, sheet: () => false, menu}); root.querySelector(".cn-opener").onclick(); }`)
+	b.says(`list.open`, "false")
+	b.calm()
+}

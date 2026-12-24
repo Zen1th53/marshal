@@ -239,6 +239,8 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
   opener.onclick = () => {
     if (isOpen()) { close(true); return; }
     offer();
+    // An open window of the page, such as the conversations, would lie over the menu.
+    for (const dialog of document.querySelectorAll("dialog")) if (dialog.open) dialog.close();
     root.dataset.open = "true";
     opener.setAttribute("aria-expanded", "true");
     if (rail()) return void [...menu.querySelectorAll("button")].find(x => x.checkVisibility?.() ?? !x.hidden)?.focus({preventScroll: true});

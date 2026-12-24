@@ -46,7 +46,7 @@ type Page struct {
 // drawing is a map on its way, and why the last one did not come.
 type drawing struct {
 	part     string // the name of the part that is read; empty for a map
-	state    string // "running", "stopped" or "failed"
+	state    string // "running", "stopped", "failed", or "same": the map came out as it was
 	progress string
 	thinking bool
 	steps    []Activity
@@ -587,6 +587,7 @@ func (p *Page) draw(part string, who Builder, events func(context.Context) <-cha
 		return refused(errors.New("An engine works on the map already. Wait for its end or stop it."))
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
+	before, had := p.snapshot["revision"].(int)
 	d := &drawing{part: part, who: who, state: "running", started: time.Now(), cancel: cancel}
 	p.drawing = d
 	p.mu.Unlock()
@@ -606,6 +607,9 @@ func (p *Page) draw(part string, who Builder, events func(context.Context) <-cha
 		defer p.mu.Unlock()
 		d.question = nil
 		switch {
+		case d.state == "finished" && part == "" && had && p.state == "map" && p.snapshot["revision"] == before:
+			// Nothing new came, and a map that only stays would not say so.
+			d.state, d.progress, d.thinking = "same", "", false
 		case d.state == "finished" && p.drawing == d:
 			p.drawing = nil
 		case d.state == "running" && ctx.Err() == nil:

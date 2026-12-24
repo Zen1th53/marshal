@@ -964,6 +964,8 @@ export function architecture(root, actions = {}) {
       const q = job.question;
       const ask = q && consoleAsk.read(q.text, q.plan);
       if (q) bandIn(host, "stop", ask.lead, ...consoleAsk.show(ask), ...(q.reason ? [element("p", "The engine says: " + q.reason, { class: "ca-muted" })] : []), ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
+    } else if (job.state === "same") {
+      bandIn(host, "note", "The engine read the project again and drew the same map, so there is no new revision." + (snapshot?.revision ? " Revision " + snapshot.revision + " stays." : ""));
     } else if (job.state === "failed") {
       const more = [];
       if (job.button?.title && /^https?:\/\//.test(job.button.address || "")) more.push(element("a", job.button.title, { href: job.button.address, target: "_blank", rel: "noreferrer noopener" }));
@@ -1733,19 +1735,37 @@ export function architecture(root, actions = {}) {
     if (touched.length) gather(touched, area); else { choose(selected, picked, true); frameMode(); }
   }
   // An area is a frame around its parts, under everything else. Where a part of
-  // something else would stand inside it, no frame is drawn: it would lie.
+  // something else would stand inside it, that frame would lie: then the area has
+  // several frames with its name, as few as hold its own parts alone.
+  function framesOf(mine, nodes) {
+    const around = some => {
+      const x = Math.min(...some.map(n => n.x)) - 16, y = Math.min(...some.map(n => n.y)) - 34;
+      return { x, y, width: Math.max(...some.map(n => n.x + n.width)) + 16 - x, height: Math.max(...some.map(n => n.y + n.height)) + 16 - y };
+    };
+    const alone = some => {
+      const { x, y, width, height } = around(some);
+      return !nodes.some(n => !mine.includes(n) && n.x < x + width && n.x + n.width > x && n.y < y + height && n.y + n.height > y);
+    };
+    if (alone(mine)) return [around(mine)];
+    const groups = [];
+    for (const n of mine) {
+      const near = groups.find(g => alone([...g, n]));
+      if (near) near.push(n);
+      else groups.push([n]);
+    }
+    return groups.filter(alone).map(around);
+  }
   function drawAreas(svg, layout) {
     for (const area of areasHere()) {
       const mine = layout.nodes.filter(n => area.parts.includes(n.id));
-      const x = Math.min(...mine.map(n => n.x)) - 16, y = Math.min(...mine.map(n => n.y)) - 34;
-      const width = Math.max(...mine.map(n => n.x + n.width)) + 16 - x, height = Math.max(...mine.map(n => n.y + n.height)) + 16 - y;
-      if (layout.nodes.some(n => !mine.includes(n) && n.x < x + width && n.x + n.width > x && n.y < y + height && n.y + n.height > y)) continue;
       const pick = () => gather(area.parts, null, area);
-      const g = shape("g", { class: "ca-group", role: "button", tabindex: 0, "aria-label": "Area " + area.name });
-      g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + 20 }, area.name));
-      g.onclick = pick;
-      g.onkeydown = event => { if (event.key !== "Enter" && event.key !== " ") return; event.preventDefault(); event.stopPropagation(); pick(); };
-      svg.append(g);
+      for (const [i, { x, y, width, height }] of framesOf(mine, layout.nodes).entries()) {
+        const g = shape("g", { class: "ca-group", role: "button", tabindex: i ? -1 : 0, "aria-label": "Area " + area.name });
+        g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + 20 }, area.name));
+        g.onclick = pick;
+        g.onkeydown = event => { if (event.key !== "Enter" && event.key !== " ") return; event.preventDefault(); event.stopPropagation(); pick(); };
+        svg.append(g);
+      }
     }
   }
   // rect is the frame that chose them, when it was one; area is a named one.
@@ -2277,7 +2297,7 @@ export function architecture(root, actions = {}) {
       box.append(element("b", "Revision " + r.number + (r.number === snapshot.revision ? " · on the map" : "")), element("span", r.accepted ? "accepted" : "not accepted", { class: "ca-pill ca-pill-" + (r.accepted ? "ok" : "muted") }));
       if (r.why) box.append(element("p", r.why));
       if (r.engine || r.model) box.append(element("p", "Drawn by " + [r.engine, r.model].filter(Boolean).join(" · "), { class: "ca-muted" }));
-      box.append(element("p", [at > 0 && new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), count(r.parts, "part"), count(r.lines, "connection")].filter(Boolean).join(" · "), { class: "ca-muted" }));
+      box.append(element("p", [at > 0 && new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }), count(r.parts, "part"), count(r.lines, "connection")].filter(Boolean).join(" · "), { class: "ca-muted" }));
       const newest = r.number === (snapshot.now || snapshot.revision), ref = "THEN:" + r.number, acts = element("div", null, { class: "ca-part-acts" });
       if (actions.revision && r.number !== snapshot.revision) acts.append(button(newest ? "Back to now" : "Open it", () => actions.revision(newest ? "" : ref), { "aria-label": newest ? "Open the newest revision" : "Open revision " + r.number, class: "ca-quiet ca-small-btn" }));
       if (actions.compare && !newest && !snapshot.selected) acts.append(button("Compare", () => actions.compare(live.compare?.ref === ref ? "" : ref), { "aria-label": "Compare with revision " + r.number, "aria-pressed": String(live.compare?.ref === ref), class: "ca-quiet ca-small-btn" }));

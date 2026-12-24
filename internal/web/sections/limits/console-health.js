@@ -112,11 +112,13 @@ function account(quota, many, now) {
   const returning = room?.state === "limited" && back > now;
   const expired = back <= now || (!returning && rows.some(row => row.passed && !row.otherModel));
   const state = label(quota.state);
+  const why = label(quota.err).replace(/[.\s]+$/, ""), short = why && why.length <= 60;
   let kind = "unknown", says = "No reading yet";
   if (state === "not installed") [kind, says] = ["absent", "Not installed"];
   else if (state === "not signed in") [kind, says] = ["signin", "Not signed in"];
   else if (stale && rows.length) says = join("Old reading", age(Date.parse(quota.readAt), now), quota.err && "the last one failed");
-  else if (quota.err) says = "It could not be read";
+  // What Marshal knows of the reason is said in its own words.
+  else if (quota.err) says = short ? why : "It could not be read";
   else if (expired) says = "Reset, waits for a new reading";
   else if (room?.state === "limited" || (!room && state === "out")) [kind, says] = ["out", "At its limit"];
   else if (room?.state === "room" || (!room && state === "usable")) [kind, says] = ["room", "Has room"];
@@ -133,6 +135,7 @@ function account(quota, many, now) {
     who: join(label(quota.plan) && label(quota.plan) + " plan", name || email, name && name !== email && email, folder),
     does: join(quota.dispatch && many && "workers run here", quota.dispatch && label(quota.model) && modelName(label(quota.model))),
     next: many && returning && !!room.resetsNext && !stale,
+    why: why && !short ? why + "." : "", silent: !rows.length && !why,
     untold: quota.untold?.length ? "Not told this time: " + quota.untold.map(windowName).map(w => w.toLowerCase()).join(", ") + "." : "",
     credits: quota.provider === "codex" && !stale && known(count) && count > 0 ?
       (count === 1 ? "1 limit reset can still be used." : count + " limit resets can still be used.") : ""
@@ -274,7 +277,7 @@ function engineRow(provider, act, show) {
       g.state.setAttribute("data-state", a.kind);
       a.rows.forEach((row, j) => g.meters[j].update(row, now));
       setText(g.note, a.kind === "signin" ? "It gets no task until you sign in to it once." :
-        join(a.next && "The next one to be full again.", a.credits, a.untold, !a.rows.length && a.kind !== "absent" && "It has not said what is left."));
+        join(a.why, a.next && "The next one to be full again.", a.credits, a.untold, a.silent && a.kind !== "absent" && "It has not said what is left."));
     });
     const facts = data.facts;
     if (more.children.length !== facts.length) more.replaceChildren(...facts.map(() => node("p")));

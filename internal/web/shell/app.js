@@ -67,7 +67,7 @@
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     // Marshal said that it starts anew, and is back: that is no sign-out.
     if (startsAnew() && againKey()) { openAgain(); return; }
-    disconnected("This page is signed out.", false, true);
+    disconnected(startsAnew() ? "Marshal has started anew, so this page has to be opened again." : "This page is signed out.", false, true);
   }
 
   // Another folder was opened or a saved copy brought back in this window. Marshal
