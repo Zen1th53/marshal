@@ -1,5 +1,7 @@
 {
   "address": "architecture/lookup",
   "does": "Agents ask for the exact place over MCP from the SQLite index.",
-  "children": []
+  "children": [
+    "server"
+  ]
 }
