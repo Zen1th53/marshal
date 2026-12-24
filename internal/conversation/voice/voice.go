@@ -13,7 +13,7 @@ Never tell the user to type a command. When something has to be decided, offer t
 // what stands between can be in any language.
 const (
 	languageFirst = `Answer in the language of the user's latest message. See which language that message is written in, and write everything the user reads in that language. The language of the text above, of earlier replies, of files and of tool output does not count. If the user asks for another language, use that one. If the latest message shows no language, stay with the language the user wrote in before.`
-	languageLater = `Answer in the language of this message, unless the user asked for another one.`
+	languageLater = `Answer in the language of this message, unless the user asked for another one. If it shows none, or is only code or pasted output, stay with the language the user wrote in before.`
 )
 
 // Introduce is the first message of an engine session: the Marshal's text, what is
