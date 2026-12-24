@@ -13,10 +13,12 @@ var (
 	toReplyKind = map[EventKind]reply.Kind{
 		TextPiece: reply.Text, Thinking: reply.Thinking, ActivityStep: reply.ActivityStep,
 		Asked: reply.Asked, Finished: reply.Finished, Failed: reply.Failed,
+		Progress: reply.Progress,
 	}
 	fromReplyKind = map[reply.Kind]EventKind{
 		reply.Text: TextPiece, reply.Thinking: Thinking, reply.ActivityStep: ActivityStep,
 		reply.Asked: Asked, reply.Finished: Finished, reply.Failed: Failed,
+		reply.Progress: Progress,
 	}
 	toReplyState = map[ActivityState]reply.State{
 		ActivityStarted: reply.Started, ActivityDone: reply.Done, ActivityFailed: reply.Broken,
@@ -61,6 +63,7 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 					Engine: ev.Facts.Engine, Model: ev.Facts.Model,
 					TokensIn: ev.Facts.TokensIn, TokensOut: ev.Facts.TokensOut, Duration: ev.Facts.Duration,
 				},
+				Button: (*reply.Button)(ev.Button),
 			}:
 			case <-ctx.Done():
 			}

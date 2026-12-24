@@ -27,7 +27,12 @@ const (
 	ActivityStep EventKind = "activity" // Activity; the same ID again (or the same title, without IDs) means a new state
 	Asked        EventKind = "question" // Question, answered through Head.Answer
 	Finished     EventKind = "finished" // Facts; Stopped when the user stopped the turn
-	Failed       EventKind = "failed"   // Text is one plain sentence
+	Failed       EventKind = "failed"   // Text is one plain sentence; Button when one click helps
+
+	// Progress is a plain line, in Text, about what happens before the reply can
+	// come, such as an installation. A new line replaces the one before it.
+	// Thinking stays on meanwhile, and the line is not saved.
+	Progress EventKind = "progress"
 )
 
 // Event is one event of a reply. The engine's stream and the stream Take
@@ -41,6 +46,13 @@ type Event struct {
 	Question     Question
 	Facts        Facts
 	Stopped      bool
+	Button       *Button // only with Failed; nil when no click helps
+}
+
+// Button is the one click that helps after a failure: it opens a web address.
+type Button struct {
+	Title   string
+	Address string
 }
 
 // ActivityState is how far an activity is.
@@ -64,7 +76,7 @@ type Question struct {
 	ID      string   `json:"id"`
 	Text    string   `json:"text"`
 	Choices []Choice `json:"choices"`
-	Answer  string   `json:"answer,omitempty"` // in a saved turn: the ID of the chosen choice
+	Answer  string   `json:"answer,omitempty"` // the ID of the chosen choice: in a saved turn, and when it was answered before this window was told
 }
 
 // Choice is one possible answer, given with one click.

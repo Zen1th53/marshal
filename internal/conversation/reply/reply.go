@@ -26,8 +26,9 @@ type Result struct {
 	Parts   []Part
 	Facts   Facts
 	Stopped bool
-	Failure string // a plain sentence when the turn failed
-	Broken  bool   // the engine did not end its turn; its session is of no use any more
+	Failure string  // a plain sentence when the turn failed
+	Button  *Button // with Failure; nil when no click helps
+	Broken  bool    // the engine did not end its turn; its session is of no use any more
 }
 
 type run struct {
@@ -48,7 +49,7 @@ func Run(stop context.Context, engine Engine, emit func(Event)) Result {
 	}
 	r.stopThinking()
 	if r.Stopped {
-		r.Failure = ""
+		r.Failure, r.Button = "", nil
 	}
 	if r.Stopped || r.Failure != "" {
 		r.breakOpenActivities()
@@ -124,6 +125,10 @@ func (r *run) take(ev Event) bool {
 			return false
 		}
 		r.thinking = true
+	case Progress: // it is shown, but it is no part of the reply
+		if ev.Text == "" {
+			return false
+		}
 	case ActivityStep:
 		r.stopThinking()
 		ev.Activity = r.addActivity(ev.Activity)
@@ -138,7 +143,7 @@ func (r *run) take(ev Event) bool {
 		r.Facts = ev.Facts
 		return true
 	case Failed:
-		r.Failure = ev.Text
+		r.Failure, r.Button = ev.Text, ev.Button
 		if r.Failure == "" {
 			r.Failure = "The engine could not finish its reply."
 		}
