@@ -199,7 +199,7 @@ func (c *Chat) carryOut(part string, q request) reply {
 	case "provider files":
 		return c.find(q.Text)
 	case "conversation text", "conversation edit", "conversation move", "conversation remove", "conversation send-now", "conversation continue",
-		"conversation arrived", "conversation send-again":
+		"conversation arrived", "conversation send-again", "conversation bring-back":
 		return c.queue(t, q)
 	case "provider second", "provider swap", "provider alone", "provider who", "provider act-on":
 		return c.two(t, q)

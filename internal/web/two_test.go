@@ -347,7 +347,7 @@ func TestTwoModelsOnThePage(t *testing.T) {
 	if got := b.says(seen(".cp-who, .cp-two, .cp-seats, .ct-voice")); got != "" {
 		t.Errorf("with one model there is %q", got)
 	}
-	b.run(`document.querySelector(".cp-pick-model").click(); press(document.querySelector(".cp-dialog"), "Add a second model")`)
+	b.run(`document.querySelector(".cp-pick-model").click(); press(document.querySelector(".cp-dialog"), "Add a second model: GPT")`)
 	feed()
 	b.says(seen(".cp-seats"), "Lead: Opus", "Second: GPT", "Swap", "Remove the second model")
 	b.says(seen(".cp-two"), "GPT")

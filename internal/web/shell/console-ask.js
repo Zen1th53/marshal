@@ -56,6 +56,9 @@ globalThis.consoleAsk = (() => {
     BashOutput: ["Read what a command wrote", "read what a command wrote"], KillShell: ["Stop a command", "stop a command"], KillBash: ["Stop a command", "stop a command"],
     WebSearch: ["Search the web", "search the web"], WebFetch: ["Read a web page", "read a web page"],
     NotebookEdit: ["Change a notebook", "change a notebook"], MultiEdit: ["Change a file", "change a file"],
+    Task: ["Give a piece of work to a helper", "give a piece of work to a helper"], Agent: ["Give a piece of work to a helper", "give a piece of work to a helper"],
+    TaskOutput: ["Read what a helper found", "read what a helper found"], TaskStop: ["Stop a helper", "stop a helper"], Skill: ["Use one of its skills", "use one of its skills"],
+    ListMcpResourcesTool: ["Look what its tools offer", "look what its tools offer"], ReadMcpResourceTool: ["Read from one of its tools", "read from one of its tools"],
     Glob: ["Look for files", "look for files"], Grep: ["Search in the files", "search in the files"]
   };
   // Marshal's own tools, as Antigravity calls them.
@@ -83,6 +86,9 @@ globalThis.consoleAsk = (() => {
     if (tool && Object.hasOwn(ours, tool[1])) return ours[tool[1]];
     return own(text)?.[0] || (text === "Approve Plan" ? tools.ExitPlanMode[0] : text);
   }
+
+  // A plan can name the file in which the engine keeps it.
+  const ownPlace = /[^\s`"'(]*\/\.(?:claude\/plans|gemini\/antigravity[^\s/]*)\/[^\s`"')]*[^\s`"').,:;]/g;
 
   // A plan that came on one line gets the lines back that its marks show.
   function unfold(plan) {
@@ -124,7 +130,7 @@ globalThis.consoleAsk = (() => {
     if (plan || tool?.[2] === "ExitPlanMode") {
       if (tool?.[2] === "ExitPlanMode") out.lead = tool[1] + " asks you to approve its plan";
       else if (plan) out.lead = first.replace(/:$/, "");
-      out.plan = unfold(plan || planOf(under));
+      out.plan = unfold(plan || planOf(under)).replace(ownPlace, "its own notes");
       out.cut = !plan && out.plan.endsWith("…");
       return out;
     }

@@ -650,6 +650,7 @@
 
   // What waits for the user in other places. One press opens the place.
   var waitsModule, waitsLoading, waitsHost;
+  var waitsPage = {};
   function updateWaits(f) {
     var waits = f && !downAt && f.waits || [];
     if (!waits.length && !waitsHost) return;
@@ -658,7 +659,7 @@
       return;
     }
     if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
-    waitsHost.update(waits);
+    waitsHost.update(waits, waitsPage);
   }
   function openWait(wait, button) {
     if (wait.place !== "chat") return goSection(wait.place, wait.id);
@@ -1861,7 +1862,6 @@
     updateRunsButton(f);
     updateFirst(f);
     updateAbout(f);
-    updateWaits(f);
     updateNews(f);
     followLook(f);
     updateConsoleConversation(offline.hidden ? f : null);
@@ -1881,6 +1881,8 @@
     setText("console-why", why);
     show("console-why", !!why);
     if (starting) lead = "What should Marshal build?";
+    waitsPage = {lead: $("console-lead").hidden ? "" : lead, talking: !!f?.thread?.turns?.length};
+    updateWaits(f);
     if (!changed("console", [lead, project, offline.hidden, offline.textContent])) return;
     setText("console-lead", lead);
     setText("console-project", project);

@@ -10,6 +10,7 @@ type aboutSent struct {
 	talk       *talk
 	turn       *turn // nil while it is only known that it was given on
 	text, name string
+	about      string // what the engine is told of it
 	sent       time.Time
 }
 

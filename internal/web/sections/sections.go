@@ -63,6 +63,7 @@ type (
 	Two        = conversation.Two
 	Voice      = conversation.Voice
 	Who        = conversation.Who
+	Advising   = conversation.Advising
 )
 
 // To which of two models a message goes.

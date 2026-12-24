@@ -127,9 +127,19 @@ func (c *Chat) keptSecond(r *turn, k Turn) {
 		return
 	}
 	s := *k.Second
-	s.ID, s.Text, s.About, s.Files, s.Who, s.Second, s.CutOff = "", "", "", nil, "", nil, k.CutOff
+	s.ID, s.Text, s.About, s.Files, s.Who, s.Second, s.CutOff = "", "", "", nil, "", nil, k.Second.CutOff
 	r.second = c.keptTurn(s)
 	r.live = r.live || r.second.live
+}
+
+// undecided reports whether Marshal closed before a reply of the turn came, and nobody
+// has said what becomes of its message.
+func (k Turn) undecided() bool { return k.CutOff || k.Second != nil && k.Second.CutOff }
+
+// cutsSecond reports whether only the reply of the second is undecided. It needs mu.
+func (t *talk) cutsSecond() bool {
+	r := t.last()
+	return r != nil && t.cutOff == r.kept && !r.absent && r.state == "complete" && r.second != nil && r.second.state == "interrupted"
 }
 
 // secondOfTurn takes over who answered beside the lead in a kept turn.
@@ -210,11 +220,12 @@ func (c *Chat) watchTwo() {
 		kept, before := t.kept, t.changes
 		c.mu.Unlock()
 		k := c.askTwo(kept)
+		news := c.askAdvising()
 		c.mu.Lock()
 		// What was read before a press here is older than the press.
 		fresh := !t.pairing && !t.unkept && t.changes == before && c.adopt(t, k)
 		c.mu.Unlock()
-		if fresh {
+		if fresh || news {
 			c.changed()
 		}
 	}
@@ -259,13 +270,18 @@ func (c *Chat) changeTwo(t *talk, f func() (why string)) reply {
 }
 
 // candidate is the model that "Add a second model" adds: the usual one of another
-// engine, or another one of the same engine. Nil when there is none. It needs mu.
+// engine, or another one of the same engine. An engine that surely only reads goes
+// before one of which that is not certain. Nil when there is none. It needs mu.
 func (c *Chat) candidate(t *talk) *second {
 	lead, _ := c.voices(t)
 	if lead.Engine == "" {
 		return nil
 	}
-	for _, e := range c.engines {
+	engines := slices.DeleteFunc(slices.Clone(c.engines), func(e Engine) bool { return c.unfit(e.ID) != "" })
+	slices.SortStableFunc(engines, func(a, b Engine) int {
+		return cmp.Compare(min(len(c.advisingOf(a.ID).Text), 1), min(len(c.advisingOf(b.ID).Text), 1))
+	})
+	for _, e := range engines {
 		if e.ID == lead.Engine || e.ID == buildsOnly || len(e.Models) == 0 {
 			continue
 		}
@@ -276,6 +292,9 @@ func (c *Chat) candidate(t *talk) *second {
 		return &second{engine: e.ID, model: m.ID}
 	}
 	for _, m := range c.engineNamed(lead.Engine).Models {
+		if c.unfit(lead.Engine) != "" {
+			break
+		}
 		if m.ID != lead.Model {
 			return &second{engine: lead.Engine, model: m.ID}
 		}
@@ -313,6 +332,9 @@ func (c *Chat) two(t *talk, q request) reply {
 		return c.changeTwo(t, func() string {
 			if t.second == nil {
 				return noTwo
+			}
+			if why := c.unfit(c.engineOf(t).ID); why != "" {
+				return why
 			}
 			c.lead(t, *t.second, &second{engine: c.engineOf(t).ID, model: t.model, effort: t.effort, chosen: t.chosen, leveled: t.leveled})
 			return ""
@@ -364,7 +386,7 @@ func (c *Chat) actOn(t *talk, id string) reply {
 	c.mu.Lock()
 	text := ""
 	for _, r := range t.turns {
-		if s := r.second; s != nil && s.id == id && !s.goes() {
+		if s := r.second; s != nil && s.id == id && !s.goes() && s.state != "failed" {
 			if said := s.said(); said != "" {
 				text = pair.Order(c.nameOf(s.engine, s.model, c.engineOf(t).ID), said)
 			}
@@ -448,6 +470,9 @@ func (c *Chat) pickSecond(t *talk, engine, id string) reply {
 		if lead, _ := c.voices(t); lead.Engine == engine && lead.Model == id {
 			return "It is the lead of this conversation already."
 		}
+		if why := c.unfit(engine); why != "" {
+			return why
+		}
 		s.engine, s.model, s.chosen = engine, id, true
 		if s.leveled && effortOf(m, s.effort) != s.effort {
 			s.effort, s.leveled = "", false
@@ -490,8 +515,9 @@ func (c *Chat) drawTwo(t *talk, facts, marshal fields) {
 	}
 	s := t.second
 	if s == nil {
-		if c.candidate(t) != nil {
+		if would := c.candidate(t); would != nil {
 			facts["can"].(fields)["two"] = true
+			facts["adds"] = fields{"model": cmp.Or(modelOf(c.engineNamed(would.engine), would.model).Name, would.model), "says": c.advisingOf(would.engine).Text}
 		}
 		return
 	}
@@ -506,6 +532,7 @@ func (c *Chat) drawTwo(t *talk, facts, marshal fields) {
 	if coming := c.coming(e); coming != "" {
 		one["coming"] = coming
 	}
+	one["swapSays"] = c.advisingOf(lead.Engine).Text
 	facts["second"], facts["leads"], facts["who"] = one, c.nameOf(lead.Engine, lead.Model, v.Engine), cmp.Or(t.who, Both)
 	marshal["second"] = fields{"provider": v.Engine, "model": v.Model, "effort": v.Effort}
 }
@@ -549,7 +576,9 @@ func (c *Chat) drawPresses(t *talk, drawn []map[string]any) {
 		}
 		if !r.second.goes() {
 			below := drawn[i]["second"].(map[string]any)
-			below["swap"], below["act"] = true, r.second.said() != ""
+			below["swap"], below["swapSays"] = true, c.advisingOf(lead.Engine).Text
+			// What an engine said before it failed is no advice yet.
+			below["act"] = r.second.state != "failed" && r.second.said() != ""
 		}
 		break
 	}

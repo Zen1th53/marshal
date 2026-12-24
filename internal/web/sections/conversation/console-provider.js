@@ -466,7 +466,7 @@ function createConsoleProvider(composer, board, sent) {
     const options = offered(kind);
     const many = {model: "models", level: "thinking levels", mode: "permission modes"}[kind];
     const coming = looked() === sits() && seen()?.coming || engines[looked()]?.coming;
-    if (!options && coming) return "The " + many + " of " + nameOf(looked()) + " are not here yet. " + coming;
+    if (!options?.length && coming) return "The " + many + " of " + nameOf(looked()) + " are not here yet. " + coming;
     if (!options) return "The " + many + " of " + nameOf(looked()) + " are not known yet.";
     if (!options.length) return nameOf(looked()) + " does not offer a choice of " + many + " here.";
     return "";
@@ -543,6 +543,9 @@ function createConsoleProvider(composer, board, sent) {
     const inFoot = activeElement && foot.contains(activeElement), bar = reason ? null : at >= 0 ? thinking.element : levelUnsaid(options, usable, other);
     foot.replaceChildren(...(reason ? [make("p", "cp-hint", reason)] : [thinks, bar]));
     if (reason || !online || !owner || failed) foot.append(!online || !owner ? hint() : make("p", "cp-hint", failed || ""));
+    // What holds of the second model stands here before it is chosen or swapped.
+    const says = seat === "second" ? engines[looked()]?.advises : facts?.second?.swapSays && "If you swap: " + facts.second.swapSays;
+    if (says) foot.append(make("p", "cp-hint", says));
     if (dialog.getAttribute("data-kind") !== "models") {
       dialog.setAttribute("data-kind", "models");
       dialog.replaceChildren(...(two ? [two.tabs] : []), seek, makers, models, foot, ...(two ? [two.more] : []));

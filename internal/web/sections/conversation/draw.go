@@ -98,10 +98,16 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	engines := fields{}
 	for _, other := range c.engines {
 		first := modelOf(other, "")
-		engines[other.ID] = fields{
+		one := fields{
 			"model": fields{"options": modelOptions(other)}, "coming": c.coming(other),
 			"level": fields{"options": levelsOf(other, first)},
 		}
+		if c.needs.Two != nil {
+			if says := c.advisingOf(other.ID).Text; says != "" {
+				one["advises"] = says
+			}
+		}
+		engines[other.ID] = one
 	}
 	if coming := c.coming(e); coming != "" {
 		facts["coming"] = coming
@@ -248,8 +254,11 @@ func (c *Chat) drawMode(t *talk, e Engine) fields {
 // coming says why the models of an engine are not known yet; empty when they are, or
 // when nobody asks for them now. It needs mu.
 func (c *Chat) coming(e Engine) string {
-	if e.Models != nil {
+	if len(e.Models) > 0 {
 		return ""
+	}
+	if e.Models != nil {
+		return e.Coming // none yet, and something is still being done for them
 	}
 	if e.Coming != "" || !c.looking {
 		return e.Coming

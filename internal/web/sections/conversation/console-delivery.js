@@ -45,7 +45,7 @@ function createConsoleDelivery(thread, host) {
   let conversation = "", owner = false, online = false, busy = false, disposed = false;
   let past = [], live = [], shown = [], loading = false, begins = "";
   let now = "Send now"; // what sending a waiting message at once means
-  let queue = null, limit = null, drawn = "", editing = null, removing = "", asked = 0, whole = "";
+  let queue = null, limit = null, drawn = "", editing = null, whole = "";
 
   // One press is one request. A lost answer is asked for again under the same
   // ID, so that it never becomes a second action.
@@ -62,9 +62,9 @@ function createConsoleDelivery(thread, host) {
   // What a press came to is read once, and then it goes by itself. Words that can
   // be copied stay.
   let fading;
-  function fade() {
+  function fade(after = 12000) {
     clearTimeout(fading);
-    fading = setTimeout(() => { if (!busy && !going && !editing?.gone && !said.firstElementChild) said.textContent = ""; }, 12000);
+    fading = setTimeout(() => { if (!busy && !going && !editing?.gone && !said.querySelector("textarea")) said.textContent = ""; }, after);
   }
 
   async function act(body) {
@@ -217,17 +217,6 @@ function createConsoleDelivery(thread, host) {
       el.setAttribute("aria-label", what + ": " + text.slice(0, 80));
       box.append(el);
     };
-    if (removing === message.id) {
-      // It takes a press only when it has stood there for a moment, and Keep
-      // stands where Remove was.
-      named("Remove for good", () => {
-        if (Date.now() - asked < 500) return;
-        removing = "";
-        act({action: "remove", message: message.id, revision: message.revision});
-      });
-      named("Keep", () => { removing = ""; draw(true); });
-      return box;
-    }
     if (previous) named("Move up", () => move(previous, message));
     if (next) named("Move down", () => move(message, next));
     if (!message.fromMarshal && draftBox()) named("Pull back", () => pull(message));
@@ -235,13 +224,33 @@ function createConsoleDelivery(thread, host) {
     if (!message.fromMarshal && message.state === "intent") {
       named(now, () => act({action: "send-now", message: message.id, revision: message.revision}));
     }
-    named("Remove", () => {
-      removing = message.id;
-      asked = Date.now();
-      draw(true);
-      [...list.querySelectorAll("button")].find(el => el.getAttribute("aria-label") === "Keep: " + text.slice(0, 80))?.focus();
-    });
+    named("Remove", () => remove(message));
     return box;
+  }
+
+  // The first press counts: a message that still waits for a second one could go out
+  // meanwhile. Afterwards one press brings it back.
+  async function remove(message) {
+    const answer = await act({action: "remove", message: message.id, revision: message.revision});
+    if (answer?.status !== "done") return;
+    said.textContent = "Removed. ";
+    const back = button("Bring it back", () => bringBack(message));
+    said.append(back);
+    back.focus();
+    fade(30000);
+  }
+  async function bringBack(message) {
+    const box = draftBox(), answer = await act({action: "bring-back", message: message.id});
+    if (answer?.status !== "done" || !answer.message) return;
+    if (box) box.dispatchEvent(new CustomEvent("marshal-draft", {detail: {text: answer.message}}));
+    said.textContent = box ? answer.text || "Back in the message box." : "";
+    if (!box) {
+      const copy = make("textarea", "cc-input");
+      copy.readOnly = true;
+      copy.value = answer.message;
+      said.append("The box is unavailable. Copy your message here.", copy);
+    }
+    fade();
   }
 
   function when(at) {
@@ -264,7 +273,8 @@ function createConsoleDelivery(thread, host) {
       box.setAttribute("role", "group");
       box.setAttribute("aria-label", "Send this message again?");
       box.append(make("strong", "", "Send this message again?"), make("p", "", lost.text),
-        make("p", "cc-reason", "Marshal was closed before the reply was done. The engine can have done a part of it already."));
+        make("p", "cc-reason", lost.onlySecond ? "Marshal was closed before the second model was done. The lead has answered. Sent again, the message goes only to the second." :
+          "Marshal was closed before the reply was done. The engine can have done a part of it already."));
       if (owner) {
         const answer = (what, body) => {
           const el = button(what, () => act({message: lost.id, ...body}));
@@ -366,7 +376,7 @@ function createConsoleDelivery(thread, host) {
       conversation = talk?.id || "";
       if (conversation) takeBack(conversation, frame.thread?.turns);
       past = []; live = []; shown = [];
-      begins = removing = said.textContent = start.textContent = "";
+      begins = said.textContent = start.textContent = "";
       editing = null;
     }
     online = true;

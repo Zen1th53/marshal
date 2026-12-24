@@ -69,6 +69,7 @@ type Chat struct {
 	asks     []*asking
 	commands map[string][]Command // by engine, as they were told during a reply
 	asked    map[string]bool      // the talks that TakeUp may be asked for
+	advising map[string]Advising  // by engine, as Two.Advising told it last
 }
 
 // pointed is a place on the map that the next message is about.
@@ -96,9 +97,10 @@ type talk struct {
 	second  *second // advises beside the lead; nil: one model. It is never changed, only replaced
 	who     Who     // which of the two the next message goes to; empty is both
 	pairing bool    // the two are being kept
-	unkept  bool    // they were changed before the first message had its conversation
-	changes int     // counts the changes of the two in this window
-	seen    string  // what Two.Kept told last
+	removed *removed
+	unkept  bool   // they were changed before the first message had its conversation
+	changes int    // counts the changes of the two in this window
+	seen    string // what Two.Kept told last
 }
 
 // mode is a permission mode of an engine in one conversation. An empty id is the
@@ -929,7 +931,7 @@ func (r *turn) step(a Activity, id string, now time.Time) (fresh *block) {
 		at.state = "complete"
 	case ActivityFailed:
 		at.state = "failed"
-		if at.refused {
+		if at.refused || a.Declined {
 			at.state = "declined"
 		}
 	default:
@@ -1188,7 +1190,7 @@ func (c *Chat) read(id string) (*talk, error) {
 		}
 		c.secondOfTurn(t, k)
 		t.cutOff = ""
-		if k.CutOff && c.needs.SendAgain != nil && c.needs.Leave != nil {
+		if k.undecided() && c.needs.SendAgain != nil && c.needs.Leave != nil {
 			t.cutOff = k.ID
 		}
 	}
@@ -1279,7 +1281,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 			b.changes(*p.Activity)
 			if p.Activity.State == ActivityFailed {
 				b.state = "failed"
-				if right {
+				if right || p.Activity.Declined {
 					b.state = "declined"
 				}
 			} else if p.Activity.State == ActivityStarted {

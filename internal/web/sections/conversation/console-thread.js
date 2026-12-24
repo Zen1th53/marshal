@@ -510,6 +510,9 @@ function createConsoleThread() {
   }
 
   function sent(text) {
+    // Whoever writes wants to see what comes of it, however far up they have read.
+    following = true;
+    if (viewport.clientHeight) pin();
     const mark = {text: plain(text), at: Date.now()};
     // The same words again, with the first still not here: whichever turn
     // comes could be either, so neither gets a time.

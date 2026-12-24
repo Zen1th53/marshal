@@ -81,6 +81,16 @@ func (l *List[T]) Remove(id string) {
 	l.all = slices.DeleteFunc(l.all, func(m *Message[T]) bool { return m.ID == id })
 }
 
+// PutBack gives a message that was removed its place again, before the one with the ID
+// next or at the end.
+func (l *List[T]) PutBack(m *Message[T], next string) {
+	at := slices.IndexFunc(l.all, func(other *Message[T]) bool { return other.ID == next })
+	if at < 0 {
+		at = len(l.all)
+	}
+	l.all = slices.Insert(l.all, at, m)
+}
+
 // Edit gives a message another text.
 func (l *List[T]) Edit(id string, revision int, text string) string {
 	m, why := l.Find(id, revision)

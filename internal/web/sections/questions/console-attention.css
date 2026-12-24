@@ -262,6 +262,8 @@
 
 /* What waits in other places. */
 .cw-box { margin:18px 0 0; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius, 10px); }
+.cw-box [hidden] { display:none; }
+.cw-box .cw-fold { min-height:44px; }
 .cw-box h2 { margin:0; font-size:14px; font-weight:600; }
 .cw-box ul { margin:6px 0 0; padding:0; list-style:none; }
 .cw-box li { display:flex; align-items:center; gap:12px; padding:8px 0; border-top:1px solid var(--line); }
