@@ -85,7 +85,10 @@ func TestLimitsSayWhyThereAreNone(t *testing.T) {
 	if said := b.says(`say("Codex has not told its limits yet.")`, "Codex has not told its limits yet"); strings.Contains(said, "could not be read") || strings.Contains(said, "has not said") {
 		t.Errorf("it says %s", said)
 	}
-	b.says(`say("`+long+`")`, "It could not be read", long)
+	b.says(`say("`+long+`")`, "No figures now", long)
+	if said := b.says(`say("Antigravity does not tell its limits.")`, "Antigravity does not tell its limits"); strings.Contains(said, "read ") || strings.Contains(said, "has not said") {
+		t.Errorf("it says %s", said)
+	}
 	b.says(`say("")`, "It has not said what is left.")
 	b.calm()
 }

@@ -36,6 +36,7 @@ func TestPlanToApproveIsReadable(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 			needs, play, _ := scripted()
+			needs.Conversation.AnswerWith = func(_, _, _, _ string) error { return nil }
 			_, p := openWith(t, needs)
 			p.tell(fields{"action": "send", "text": "Look"})
 			q.ID, q.Choices = "q", []web.Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}
@@ -45,6 +46,9 @@ func TestPlanToApproveIsReadable(t *testing.T) {
 			b.says(`document.querySelectorAll(".ck-plan .rd-head").map(n => n.textContent).join()`, "Add a file,Context,Steps")
 			b.says(`String(document.querySelectorAll(".ck-plan li").length)`, "2")
 			said := b.says(`document.body.textContent`, "asks you to approve its plan", "You want one.")
+			if name == "whole" {
+				b.says(`document.querySelector(".ca-face").querySelectorAll("button").map(n => n.textContent).join("|")`, "Approve", "No", "Change it")
+			}
 			for _, raw := range []string{"ExitPlanMode", "planFilePath", ".claude", "## "} {
 				if strings.Contains(said, raw) {
 					t.Errorf("the page shows %q", raw)

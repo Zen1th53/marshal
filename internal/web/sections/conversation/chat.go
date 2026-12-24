@@ -680,6 +680,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			}
 		}
 	case Asked:
+		event.Question = planYes(event.Question)
 		r.dropProgress()
 		r.settleText()
 		if event.Question.Answer != "" {
@@ -752,6 +753,9 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		t.fill(event.Facts)
 	case Failed, FailedWithButton:
 		r.failure, r.until = event.Text, event.Until
+		if f := event.Facts; f.TokensIn+f.TokensOut > 0 || f.Duration > 0 {
+			r.facts = f
+		}
 		if event.Kind == FailedWithButton && event.Button.opens() {
 			r.button = event.Button
 		}
@@ -1245,7 +1249,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 			b.kind, b.text = "added", strings.TrimSpace(p.Added.Text+with(p.Added.Files))
 		case p.Question != nil:
 			b.kind, b.text, b.command, b.question = "note", oneLine(p.Question.Text), commandOf(p.Question.Text), true
-			for _, choice := range p.Question.Choices {
+			for _, choice := range planYes(*p.Question).Choices {
 				if choice.ID == p.Question.Answer {
 					b.text = answered(*p.Question, choice)
 					if p.Question.Words != "" {

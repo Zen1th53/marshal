@@ -1,6 +1,9 @@
 package conversation
 
-import "strings"
+import (
+	"slices"
+	"strings"
+)
 
 // planTool is the name under which an engine asks for the approval of its plan.
 const planTool = "ExitPlanMode"
@@ -24,6 +27,27 @@ func wish(first string) (string, bool) {
 	}
 	words, known := wishes[what]
 	return who + " wants to " + words, known
+}
+
+// planYes calls the one yes to a plan "Approve" where the engine has only a general word
+// for it. Several ways to say yes keep their own names.
+func planYes(q Question) Question {
+	yes := slices.IndexFunc(q.Choices, func(c Choice) bool { return !c.No })
+	if q.Plan == "" || yes < 0 || slices.ContainsFunc(q.Choices[yes+1:], func(c Choice) bool { return !c.No }) {
+		return q
+	}
+	switch strings.ToLower(strings.TrimSpace(q.Choices[yes].Label)) {
+	case "yes", "allow", "ok", "accept":
+		q.Choices = slices.Clone(q.Choices)
+		q.Choices[yes].Label = "Approve"
+	}
+	return q
+}
+
+// onlyWords reports whether a choice says nothing without words of the user: to change a
+// plan is no answer until it is said what should change.
+func onlyWords(q Question, choice Choice) bool {
+	return q.Plan != "" && choice.No && strings.HasPrefix(strings.ToLower(choice.Label), "change")
 }
 
 // realModel names the model that stands behind an engine's entry for its default,

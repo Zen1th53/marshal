@@ -218,7 +218,8 @@ function createConsoleThread() {
       write(nameText, text);
       if (!extras) write(statusText, state);
       const name = data?.kind === "tool_group" && data.count ? data.count + " calls" : data?.text;
-      write(detailName, data?.kind === "tool_use" ? name || text : name && name !== text ? name + "\n" + text : text);
+      // The whole line of a command can be read here; any other name is the plain one.
+      write(detailName, data?.kind === "tool_use" ? /^Run /.test(name) ? name : text : name && name !== text ? name + "\n" + text : text);
       write(detailState, extras ? turnsUI.outcome(state).word : state);
       const timer = extras?.render(data, state);
       if (timer) toolClocks.push(timer);
