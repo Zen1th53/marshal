@@ -360,3 +360,18 @@ test("the context is shown as it is known", async () => {
   show("chat-2", null, undefined);
   assert.equal(meter().hidden, true, "another conversation does not take the old figure over");
 });
+
+test("a place of the architecture is one piece with its name, and the words follow", () => {
+  const p = open(), place = "This place in the architecture (revision 2):\n- part api\n";
+  p.type("see [");
+  paste(p, lines(5));
+  assert.equal(p.composer.text(), "see [" + lines(5), "an open bracket before a fold does not hide it");
+  p.composer.add(place, "Architecture: [api]\n→ tasks");
+  assert.equal(p.input.value, "see [[Pasted 5 lines]\n\n[Architecture: api → tasks] ");
+  p.input.value += "why is it slow? [";
+  p.input.fire("input");
+  assert.equal(p.composer.text(), "see [" + lines(5) + "\n\n" + place.trimEnd() + " why is it slow? [");
+  p.composer.add(place, "Architecture: api");
+  p.composer.add("plain words");
+  assert.match(p.input.value, /\[Architecture: api\]\n\nplain words$/);
+});

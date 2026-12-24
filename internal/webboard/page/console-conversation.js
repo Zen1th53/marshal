@@ -16,7 +16,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
   function takeDraft(e) {
     const text = e.detail?.text;
     if (!view || typeof text !== "string" || !text.trim()) return;
-    view.composer.add(text);
+    view.composer.add(text, e.detail.label);
     view.composer.focus();
   }
   dockSlot.addEventListener("marshal-draft", takeDraft);

@@ -57,7 +57,7 @@ function createConsoleComposer() {
 
   function places() {
     if (!folds.size) return [];
-    return [...input.value.matchAll(/\[Pasted [^\]\n]*\]/g)].filter(m => folds.has(m[0]))
+    return [...input.value.matchAll(/\[[^\[\]\n]*\]/g)].filter(m => folds.has(m[0]))
       .map(m => ({label: m[0], from: m.index, to: m.index + m[0].length}));
   }
   // In one pass, so that a pasted text which looks like a fold stays as it is.
@@ -70,10 +70,12 @@ function createConsoleComposer() {
     return out + input.value.slice(at);
   }
   function fold(pasted, lines) {
-    const what = "Pasted " + (lines < foldLines ? pasted.length + " characters" : lines + " lines");
+    return keep(pasted, "Pasted " + (lines < foldLines ? pasted.length + " characters" : lines + " lines"));
+  }
+  function keep(behind, what) {
     let label = "[" + what + "]";
     for (let n = 2; folds.has(label) || input.value.includes(label); n++) label = "[" + what + ", no. " + n + "]";
-    folds.set(label, pasted);
+    folds.set(label, behind);
     return label;
   }
   // A fold is one piece: no key or paste may change a part of it.
@@ -118,9 +120,11 @@ function createConsoleComposer() {
     input.setSelectionRange(value.length, value.length);
     changed(recalled);
   }
-  // Adds to what is already there.
-  function add(more) {
-    const now = input.value.trimEnd();
+  // Adds to what is already there. With a label the text stands behind it, in
+  // one piece like a long paste, and the owner's words follow.
+  function add(more, label) {
+    const now = input.value.trimEnd(), name = String(label || "").replace(/[\[\]\s]+/g, " ").trim().slice(0, 80);
+    if (name) more = keep(more.trimEnd(), name) + " ";
     fill(now ? now + "\n\n" + more : more);
   }
 
