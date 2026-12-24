@@ -140,8 +140,14 @@ func stateWords(r Run) string {
 		}
 		return "finished, waits for the user's word"
 	case RunStopped:
+		if r.Empty {
+			return "stopped before it changed anything"
+		}
 		return "stopped, its work is kept"
 	case RunFailed:
+		if r.Empty {
+			return "failed and changed nothing"
+		}
 		return "failed, its work is kept"
 	case RunAccepted:
 		return "merged into " + r.Into

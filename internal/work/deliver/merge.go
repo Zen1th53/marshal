@@ -44,7 +44,7 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string) (strin
 	case code != 0:
 		return "", refused(says)
 	}
-	made, says, code := git(ctx, top, "commit-tree", parts[0], "-p", ours, "-p", theirs, "-m", "Merge "+branch+": "+title)
+	made, says, code := git(ctx, top, "commit-tree", parts[0], "-p", ours, "-p", theirs, "-m", Title(branch, title))
 	if code != 0 {
 		return "", refused(says)
 	}
@@ -79,6 +79,9 @@ func Merge(ctx context.Context, git Git, top, branch, into, title string) (strin
 	}
 	return into, nil
 }
+
+// Title is what the commit of a merge says.
+func Title(branch, title string) string { return "Merge " + branch + ": " + title }
 
 // Conflict is the error of Merge when both sides changed the same places.
 type Conflict struct {

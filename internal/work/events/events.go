@@ -12,7 +12,7 @@ type Entry struct {
 	What  string
 	Run   string `json:",omitempty"`
 	Title string `json:",omitempty"`
-	Text  string // "started", "finished", "stopped", or "failed: " and a sentence
+	Text  string // "started", or how it ended
 	Chat  bool   `json:",omitempty"`
 }
 

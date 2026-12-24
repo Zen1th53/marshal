@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/changes"
@@ -56,7 +57,8 @@ func (h *Head) nowTree(ctx context.Context, top string) (string, error) {
 }
 
 // Sources are the changes that can be looked at now. since names moments of Mark
-// that shall be among them, with their titles.
+// that shall be among them, with their titles. The merges by which Marshal took in the
+// work of a run are left out: that work is among the runs, and nobody made it beside them.
 func (h *Head) Sources(ctx context.Context, since ...Source) ([]Source, error) {
 	place, err := h.workers.Look(ctx, h.needs.Folder)
 	if err != nil {
@@ -73,10 +75,25 @@ func (h *Head) Sources(ctx context.Context, since ...Source) ([]Source, error) {
 	if name, _ := changes.Main(ctx, git.Run, place.Top, place.Branch); name != "" {
 		list = append(list, Source{Kind: "branch", Title: "Your branch " + cmp.Or(place.Branch, "(none)") + ", beside " + name})
 	}
-	for _, c := range changes.Recent(ctx, git.Run, place.Top, 15) {
+	for _, c := range changes.Recent(ctx, git.Run, place.Top, 15, 200, h.ownMerge()) {
 		list = append(list, Source{Kind: "commit", Key: c.ID, Title: c.Title, At: c.At})
 	}
 	return list, nil
+}
+
+// ownMerge tells the merges that Accept has made from all other commits.
+func (h *Head) ownMerge() func(changes.One) bool {
+	records, _ := h.needs.Store.List(runKind) // without the runs every commit is shown
+	var begins []string
+	for _, r := range records {
+		var k kept
+		if readRecord(r, &k) == nil && k.Branch != "" {
+			begins = append(begins, deliver.Title(k.Branch, ""))
+		}
+	}
+	return func(c changes.One) bool {
+		return c.Merge && slices.ContainsFunc(begins, func(begin string) bool { return strings.HasPrefix(c.Title, begin) })
+	}
 }
 
 // Changes shows what one source has changed.

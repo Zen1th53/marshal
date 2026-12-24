@@ -104,16 +104,26 @@ func Main(ctx context.Context, git Git, top, open string) (name, from string) {
 type One struct {
 	ID, Title string
 	At        time.Time
+	Merge     bool // it joins two branches
 }
 
-// Recent are the last commits of what is open, the newest first.
-func Recent(ctx context.Context, git Git, top string, most int) []One {
-	out, _, _ := git(ctx, top, "log", "-z", "--first-parent", "--max-count="+strconv.Itoa(most), "--format=%H%x09%ct%x09%s")
+// Recent are the last commits of what is open, the newest first, without those that
+// leave says to leave out. It looks no further back than looked commits.
+func Recent(ctx context.Context, git Git, top string, most, looked int, leave func(One) bool) []One {
+	out, _, _ := git(ctx, top, "log", "-z", "--first-parent", "--max-count="+strconv.Itoa(looked), "--format=%H%x09%ct%x09%P%x09%s")
 	var all []One
 	for _, line := range strings.Split(strings.TrimSuffix(out, "\x00"), "\x00") {
-		if parts := strings.SplitN(line, "\t", 3); len(parts) == 3 {
-			seconds, _ := strconv.ParseInt(parts[1], 10, 64)
-			all = append(all, One{ID: parts[0], Title: parts[2], At: time.Unix(seconds, 0)})
+		parts := strings.SplitN(line, "\t", 4)
+		if len(parts) < 4 {
+			continue
+		}
+		seconds, _ := strconv.ParseInt(parts[1], 10, 64)
+		one := One{ID: parts[0], Title: parts[3], At: time.Unix(seconds, 0), Merge: strings.Contains(parts[2], " ")}
+		if leave(one) {
+			continue
+		}
+		if all = append(all, one); len(all) == most {
+			break
 		}
 	}
 	return all

@@ -95,7 +95,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return h.endRun(k, Event{Kind: Failed, Text: never})
 	}
 	if !turn {
-		k.Why = "It was stopped before it started."
+		k.Why = stoppedBefore
 		if j.why() != "" {
 			k.Why = "Marshal was closed before this worker started."
 		}
@@ -220,6 +220,9 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	return h.endRun(k, last)
 }
 
+// stoppedBefore is the Why of a run that the user stopped while it waited for its start.
+const stoppedBefore = "It was stopped before it started."
+
 func marksLeft(files []string) string {
 	return "The conflicts are not solved: there are still conflict marks in " + strings.Join(files, ", ") + "."
 }
@@ -265,7 +268,6 @@ func (h *Head) endRun(k kept, last Event) Event {
 		k.State, k.Why, k.Button, k.Limit = RunFailed, last.Text, last.Button, last.Limit
 	case last.Stopped:
 		k.State = RunStopped
-		k.Empty = false // it only has not got far
 	default:
 		k.State, k.Through = RunFinished, true
 	}
