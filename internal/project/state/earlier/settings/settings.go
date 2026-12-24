@@ -15,8 +15,6 @@ type User struct {
 	CrashReports string // "ask", "always" or "never"
 	OpenWeb      string // "on" or "off"
 	Appearance   string // "light": the only choice of then that still has a like
-	Limits       string // "on" or "off": read the limits with the user's Claude sign-in
-	Animation    string // "on" or "off"
 }
 
 // Start is what the Marshal's conversation of one project was started with.
@@ -51,8 +49,6 @@ func ReadUser() (User, error) {
 		CrashReports: one("crash-reports", "ask", "always", "never"),
 		OpenWeb:      one("web-auto-open", "on", "off"),
 		Appearance:   one("display-theme", "light"),
-		Limits:       one("read-claude-limits", "on", "off"),
-		Animation:    one("display-animation", "on", "off"),
 	}, nil
 }
 

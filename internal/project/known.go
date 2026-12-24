@@ -64,8 +64,6 @@ type EarlierSettings struct {
 	CrashReports string // "ask", "always" or "never"
 	OpenWeb      string // "on" or "off"
 	Appearance   string // "light" or ""
-	Limits       string // "on" or "off": read the limits with the user's Claude sign-in
-	Animation    string // "on" or "off"
 }
 
 // EarlierKnown reads the memories, the accepted map and the chosen model. As
