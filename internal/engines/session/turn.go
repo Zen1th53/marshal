@@ -232,6 +232,11 @@ func (s *Session) answered(t *turn, raw json.RawMessage, err error) {
 	fail := func(text string) { s.end(t, Event{Kind: Failed, Text: text, Stopped: t.stopped, Limit: limit}) }
 	if err != nil {
 		why := s.failure(err)
+		if l := why.limit; l.Reached && l.Pool == "" && s.kind.group != nil {
+			// It does not say whose limit it is, but each group of models has its own.
+			group := s.kind.group(s.optionLocked(Model).current)
+			why = s.limitedFor(group, group, l.Resets)
+		}
 		if why.signedOut {
 			s.signed(false)
 		}

@@ -68,6 +68,7 @@ type facts struct {
 	full        bool // it refused a message because of a limit
 	fullAt      time.Time
 	free        time.Time
+	spent       map[string]spent // by the group of models whose limit it is; see groups.go
 }
 
 // factsOf needs Head.mu.
@@ -93,7 +94,7 @@ func (h *Head) signed(who key, in bool, a *session.Account) {
 	if a != nil {
 		email, plan := accounts.Masked(a.Email), accounts.Masked(a.Plan)
 		if f.email != "" && f.email != email { // another account, with limits of its own
-			f.limits, f.full = nil, false
+			f.limits, f.full, f.spent = nil, false, nil
 		}
 		f.email, f.plan = email, plan
 	}
@@ -101,13 +102,17 @@ func (h *Head) signed(who key, in bool, a *session.Account) {
 		if !in {
 			f.email, f.plan = "", ""
 		}
-		f.limits, f.full = nil, false
+		f.limits, f.full, f.spent = nil, false, nil
 	}
 }
 
 // usedUp keeps that an engine refused a message because of a limit of the account. That
 // of one model leaves room for the others.
-func (h *Head) usedUp(who key, l session.Limit) {
+func (h *Head) usedUp(who key, l session.Limit, model string) {
+	if l.Reached && l.Pool != "" && l.Pool == session.Group(who.engine, model) {
+		h.groupUsedUp(who, l)
+		return
+	}
 	if !l.Reached || !limits.Whole(l.Pool) {
 		return
 	}
@@ -118,10 +123,12 @@ func (h *Head) usedUp(who key, l session.Limit) {
 }
 
 // answers keeps that an engine has answered, whatever it refused before.
-func (h *Head) answers(who key) {
+func (h *Head) answers(who key, model string) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	h.factsOf(who).full = false
+	f := h.factsOf(who)
+	f.full = false
+	delete(f.spent, session.Group(who.engine, model))
 }
 
 // whose finds the account of an order, and the variables with which the engine uses
@@ -166,6 +173,7 @@ func (h *Head) Accounts() (all []Account) {
 			h.mu.Lock()
 			if f := h.known[key{e.Engine, one.key()}]; f != nil {
 				one.fill(*f, time.Now())
+				one.fillGroups(*f, h.groupsOf(key{e.Engine, one.key()}), time.Now())
 			}
 			h.mu.Unlock()
 			if len(one.Limits) == 0 && one.NoLimits == "" {
@@ -201,6 +209,9 @@ func (a *Account) fill(f facts, now time.Time) {
 	case len(a.Limits) > 0:
 	case f.mute:
 		a.NoLimits = a.Title + " does not tell its limits."
+		if len(session.Groups(a.Engine)) > 0 {
+			a.NoLimits += " One that is used up is shown here once it has refused a message."
+		}
 	case f.signIn == SignedOut:
 		a.NoLimits = a.Title + " is not signed in with this account."
 	case f.silent:

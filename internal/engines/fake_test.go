@@ -180,9 +180,12 @@ func (f *fake) serve() {
 			if !f.noPromptCap {
 				caps["systemPrompt"] = object{}
 			}
+			can := object{"auth": object{"status": object{}}, "quota": object{}, "promptCapabilities": object{"image": true, "embeddedContext": true}, "sessionCapabilities": caps}
+			if f.engine == "antigravity" { // it has no limits to tell
+				delete(can, "quota")
+			}
 			reply(object{"protocolVersion": 1, "_meta": object{"steering": object{"supported": true}}, "authMethods": []object{{"id": "api-key"}, {"id": "chat-gpt"}},
-				"agentCapabilities": object{"auth": object{"status": object{}}, "quota": object{}, "promptCapabilities": object{"image": true, "embeddedContext": true},
-					"sessionCapabilities": caps}})
+				"agentCapabilities": can})
 			if f.who == nil {
 				f.write(object{"method": "auth/status_update", "params": object{"state": "authenticated"}})
 			}

@@ -107,7 +107,15 @@ type reason struct {
 }
 
 func (s *Session) limited(pool string, resets time.Time) reason {
+	return s.limitedFor("", pool, resets)
+}
+
+// limitedFor names the group of models whose limit it is, when there is one.
+func (s *Session) limitedFor(group, pool string, resets time.Time) reason {
 	text := "The usage limit of your " + s.kind.title + " account is reached."
+	if group != "" {
+		text = "The usage limit of your " + s.kind.title + " account for " + group + " models is reached."
+	}
 	if !resets.IsZero() {
 		at, layout := resets.Local(), "2 January, 15:04"
 		if at.Format(time.DateOnly) == time.Now().Format(time.DateOnly) {

@@ -124,7 +124,9 @@ type kind struct {
 	retry      func(meta json.RawMessage) string // what went wrong before another try, or ""
 	ways       []string                          // of a sign-in that the adapter does by itself, the best one first
 	services   func(env []string) []string
-	limitWords bool // a used-up limit is told in words only
+	limitWords bool                      // a used-up limit is told in words only
+	group      func(model string) string // nil, or which models share a limit with this one; "" is not known
+	groups     []string                  // those that every account has
 }
 
 func nothing(string) string { return "" }
@@ -144,7 +146,7 @@ var kinds = map[string]kind{
 	},
 	"antigravity": {
 		title: antigravity.Title, signInPage: antigravity.SignInPage, modes: antigravity.Modes, usualMode: antigravity.UsualMode,
-		member: antigravity.SignedIn, own: antigravityTool, uses: antigravityUse, ways: antigravity.SignInWays, limitWords: true,
+		member: antigravity.SignedIn, own: antigravityTool, uses: antigravityUse, ways: antigravity.SignInWays, limitWords: true, group: antigravity.Group, groups: antigravity.UsualGroups,
 		promptMeta: antigravity.SystemPrompt, env: antigravity.Env, family: nothing,
 		reserved: func(string) bool { return false }, call: func(json.RawMessage) (string, string) { return "", "" },
 	},

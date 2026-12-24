@@ -1,5 +1,5 @@
 {
   "address": "engines/session/antigravity",
   "does": "What is special about Antigravity behind its ACP server.",
-  "children": []
+  "children": ["groups"]
 }
