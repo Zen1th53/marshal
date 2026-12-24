@@ -3,6 +3,7 @@ package install
 import (
 	"context"
 	"os"
+	"time"
 
 	"github.com/Zen1th53/marshal/internal/install/report"
 	"github.com/Zen1th53/marshal/internal/install/setup"
@@ -36,6 +37,8 @@ type Check struct {
 	// of them is enough: one check for each engine, every one with its own Button.
 	// Show these in place of the check itself. Button is then that of the first.
 	Ways []Check
+	// CanWait says that Marshal works without it, so nothing has to stop for it.
+	CanWait bool
 }
 
 // Update is the answer to "is there a newer Marshal".
@@ -62,6 +65,10 @@ type BugReport struct {
 	ID     string // for SendBugReport; not for the screen
 	Fields []Field
 	Button string // the text of the button that sends it
+	// Issue is a page of the repository on which the user can tell the problem in
+	// public, with the version and the system filled in and none of the user's
+	// words; "" when there is none.
+	Issue string
 }
 
 // CrashQuestion asks whether the report of a crash may be sent. The Fields are
@@ -83,6 +90,15 @@ type Outcome struct {
 	File     string // where the report was written, or ""
 }
 
+// EarlierReport is what became of a report that was sent, or kept in a file.
+type EarlierReport struct {
+	Time     time.Time
+	About    string // the first line of what the user wrote, or what happened
+	Sentence string // what became of it
+	Sent     bool
+	File     string // where it is, or "" when there is no file of it any more
+}
+
 // Connect gives the branch its needs. Call it once, before anything else but
 // Version.
 func (h *Head) Connect(n Needs) {
@@ -96,11 +112,11 @@ func (h *Head) Connect(n Needs) {
 		n.Program = os.Executable
 	}
 	v := h.Version()
-	h.engines = n.Engines
-	h.updater = &update.Updater{Current: v.Number, API: n.Releases.API, Pages: n.Releases.Pages, Program: n.Program}
+	h.engines, h.engine, h.identity = n.Engines, n.LookAtEngine, n.GitIdentity
+	h.updater = &update.Updater{Current: v.Number, API: n.Releases.API, Pages: n.Releases.Pages, Program: n.Program, Wanted: n.LookForUpdates}
 	h.reporter = &report.Reporter{
 		Version: v.Number, Commit: v.Commit, Date: v.Date,
-		Folder: n.Folder, Address: n.ReportAddress, Lines: n.LastLines,
+		Folder: n.Folder, Address: n.ReportAddress, Pages: n.Releases.Pages, Lines: n.LastLines,
 		Choice: n.CrashChoice, KeepChoice: n.KeepCrashChoice,
 	}
 }
@@ -126,13 +142,16 @@ func (h *Head) FirstUse(ctx context.Context, folder string) []Check {
 		}
 		checks = append(checks, setup.Engines(all))
 	}
+	if h.identity != nil && checks[0].Ready { // without Git its own check comes first
+		checks = append(checks, setup.Identity(h.identity(ctx)))
+	}
 	return toChecks(checks)
 }
 
 func toChecks(checks []setup.Check) []Check {
 	var out []Check
 	for i, c := range checks {
-		out = append(out, Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, Ways: toChecks(c.Ways)})
+		out = append(out, Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence, Ways: toChecks(c.Ways), CanWait: c.CanWait})
 		if c.Label != "" {
 			out[i].Button = &Button{Label: c.Label, Web: c.Web, Step: Step(c.Step)}
 		}
@@ -144,6 +163,13 @@ func toChecks(checks []setup.Check) []Check {
 func (h *Head) LookForUpdate(ctx context.Context) Update {
 	return Update(h.updater.Look(ctx))
 }
+
+// NewVersion is LookForUpdate for the start of Marshal, when nobody has asked. It
+// returns the zero value unless there is a newer version: also when it could not
+// be found out, or when the user does not want Marshal to look by itself. Any
+// number of windows can call it as often as they like; an answer from the network
+// is good for twelve hours.
+func (h *Head) NewVersion(ctx context.Context) Update { return Update(h.updater.Quiet(ctx)) }
 
 // InstallUpdate puts the version that LookForUpdate found in place of the
 // running program. The channel is closed after exactly one Done or Failed;
@@ -163,8 +189,35 @@ func (h *Head) InstallUpdate(ctx context.Context, version string) <-chan Progres
 // PrepareBugReport makes a report from the user's words, which may still be
 // empty, and shows what would be sent. It sends nothing.
 func (h *Head) PrepareBugReport(words string) (BugReport, error) {
-	d, err := h.reporter.Prepare(words)
-	return BugReport{ID: d.ID, Fields: fields(d.Fields), Button: d.Button}, err
+	return h.PrepareReportWithContact(words, "")
+}
+
+// PrepareReportWithContact is PrepareBugReport for a user who also tells how to
+// be reached, for example by an email address. contact may be empty.
+func (h *Head) PrepareReportWithContact(words, contact string) (BugReport, error) {
+	d, err := h.reporter.Prepare(words, contact)
+	return BugReport{ID: d.ID, Fields: fields(d.Fields), Button: d.Button, Issue: d.Issue}, err
+}
+
+// KeepBugReport writes a prepared report to a file and sends nothing. The report
+// can still be sent afterwards.
+func (h *Head) KeepBugReport(id string) Outcome { return Outcome(h.reporter.Keep(id)) }
+
+// BugReportFile returns a prepared report as a file for a download. The report
+// can still be sent afterwards. The error is one sentence for the user.
+func (h *Head) BugReportFile(id string) (name string, content []byte, err error) {
+	return h.reporter.File(id)
+}
+
+// EarlierReports returns what became of the last reports, the newest first. It
+// tells what this computer knows: whether a report arrived, not what was done
+// about it.
+func (h *Head) EarlierReports() []EarlierReport {
+	var out []EarlierReport
+	for _, e := range h.reporter.Earlier() {
+		out = append(out, EarlierReport(e))
+	}
+	return out
 }
 
 // SendBugReport sends a prepared report. Call it only for the user's click.

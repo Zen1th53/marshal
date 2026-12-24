@@ -7,6 +7,9 @@ import (
 	"regexp"
 	"strings"
 	"unicode"
+
+	"github.com/Zen1th53/marshal/internal/install/report/clean/command"
+	"github.com/Zen1th53/marshal/internal/install/report/clean/link"
 )
 
 const removed = "[removed]"
@@ -15,7 +18,10 @@ const removed = "[removed]"
 // what looks like a secret taken out. Signs that nobody can see are left out
 // too: they would hide a part of the text, and the server refuses them.
 func Text(text string) string {
+	text = colour.ReplaceAllString(text, "") // whole, before its first sign goes
 	text = strings.Map(visible, strings.ReplaceAll(text, "\r\n", "\n"))
+	text = link.Text(text, removed)
+	text = command.Text(text, removed)
 	for _, home := range homes() {
 		text = withoutHome(text, home)
 	}
@@ -24,6 +30,9 @@ func Text(text string) string {
 	}
 	return text
 }
+
+// colour is an order to a terminal, such as the one for a colour.
+var colour = regexp.MustCompile(`\x1b\[[0-9;:?]*[A-Za-z]`)
 
 func visible(r rune) rune {
 	switch {
@@ -79,8 +88,8 @@ var secrets = []struct {
 	{regexp.MustCompile(`(?i)\b(bearer|basic)[ \t]+[A-Za-z0-9._~+/=-]{16,}`), "$1 " + removed},
 	// https://name:password@host
 	{regexp.MustCompile(`(?i)\b([a-z][a-z0-9+.-]*://)[^\s/@]+@`), "$1" + removed + "@"},
-	// API_KEY=x, "password": "x"
-	{regexp.MustCompile(`(?i)([a-z0-9_-]*(?:secret|token|passwd|password|api_?-?key|access_?-?key|private_?-?key|credential)[a-z0-9_-]*["']?[ \t]*[:=][ \t]*)("[^"\r\n]*"|'[^'\r\n]*'|[^\s,;]+)`), "$1" + removed},
+	// API_KEY=x, "password": "x", and the same inside a JSON text
+	{regexp.MustCompile(`(?i)([a-z0-9_-]*(?:secret|token|passwd|password|api_?-?key|access_?-?key|private_?-?key|credential)[a-z0-9_-]*\\*["']?[ \t]*[:=][ \t]*)(\\+"(?:[^"\\\r\n]|\\[^"\r\n])*\\+"|"(?:[^"\\\r\n]|\\[^\r\n])*"|'[^'\r\n]*'|[^\s,;]+)`), "$1" + removed},
 	// Keys that are known by their beginning, and signed tokens.
 	{regexp.MustCompile(`\b(?:sk-|gh[pousr]_|github_pat_|glpat-|xox[a-z]-|AKIA|AIza|ya29\.|npm_|hf_)[A-Za-z0-9_-]{12,}`), removed},
 	{regexp.MustCompile(`\beyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}(?:\.[A-Za-z0-9_-]*)?`), removed},

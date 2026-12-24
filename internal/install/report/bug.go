@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/install/report/clean"
+	"github.com/Zen1th53/marshal/internal/install/report/issue"
 	"github.com/Zen1th53/marshal/internal/install/report/send"
 )
 
@@ -15,6 +16,7 @@ const (
 	maxWords   = 32 << 10 // bytes of the user's own text
 	maxLines   = 24 << 10 // bytes of the last journal lines
 	maxSummary = 200      // characters
+	maxContact = 200      // characters
 	maxDrafts  = 16       // the oldest one is forgotten after that
 )
 
@@ -23,12 +25,20 @@ type Draft struct {
 	ID     string
 	Fields []Field
 	Button string // the text of the button that sends it
+	Issue  string // a page on which the user can tell it in public, or ""
 }
 
+const (
+	writeFirst = "Write what happened first."
+	noLonger   = "This report is no longer open; please start it again."
+)
+
 type draft struct {
-	id    string
-	empty bool
-	body  []byte
+	id      string
+	empty   bool
+	body    []byte
+	summary string
+	file    string // where Keep has written it, or ""
 }
 
 // problem is a bug report as the server takes it: every field is always there.
@@ -47,9 +57,10 @@ type problem struct {
 	Security  bool   `json:"security"`
 }
 
-// Prepare makes a report from the user's words. It sends nothing. What the
-// fields show is what SendDraft sends.
-func (r *Reporter) Prepare(words string) (Draft, error) {
+// Prepare makes a report from the user's words. contact is how to reach the user,
+// if the user wants that, or "". It sends nothing. What the fields show is what
+// SendDraft sends.
+func (r *Reporter) Prepare(words, contact string) (Draft, error) {
 	words = strings.ToValidUTF8(clean.Text(strings.TrimSpace(words)), "")
 	if len(words) > maxWords {
 		const note = "\n[cut here]"
@@ -60,12 +71,11 @@ func (r *Reporter) Prepare(words string) (Draft, error) {
 		last = lastLines(r.Lines())
 	}
 	first, _, _ := strings.Cut(words, "\n")
-	if runes := []rune(first); len(runes) > maxSummary {
-		first = string(runes[:maxSummary])
-	}
+	first = strings.TrimSpace(cut(first, maxSummary))
+	contact = strings.TrimSpace(cut(strings.ToValidUTF8(clean.Line(contact), ""), maxContact))
 	p := problem{
 		ID: newID(), Kind: "manual", Version: r.Version, OS: runtime.GOOS, Arch: runtime.GOARCH,
-		Edition: "default", Summary: strings.TrimSpace(first), Details: words, Report: last,
+		Edition: "default", Summary: first, Details: words, Report: last, Contact: contact,
 	}
 	var body bytes.Buffer
 	out := json.NewEncoder(&body)
@@ -76,20 +86,31 @@ func (r *Reporter) Prepare(words string) (Draft, error) {
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	r.drafts = append(r.drafts, draft{id: p.ID, empty: words == "", body: bytes.TrimSpace(body.Bytes())})
+	r.drafts = append(r.drafts, draft{id: p.ID, empty: words == "", body: bytes.TrimSpace(body.Bytes()), summary: first})
 	if len(r.drafts) > maxDrafts {
 		r.drafts = r.drafts[1:]
 	}
-	d := Draft{ID: p.ID, Button: "Send", Fields: []Field{
+	system := runtime.GOOS + "/" + runtime.GOARCH
+	d := Draft{ID: p.ID, Button: "Send", Issue: issue.Address(r.Pages, r.Version, system, p.ID), Fields: []Field{
 		{"What happened", words},
 		{"Marshal", r.Version},
-		{"System", runtime.GOOS + "/" + runtime.GOARCH},
+		{"System", system},
 		{"Last lines of the journal", last},
 	}}
+	if contact != "" {
+		d.Fields = append(d.Fields, Field{"How to reach you", contact})
+	}
 	if send.Address(r.Address) == "" {
 		d.Button = "Write to a file"
 	}
 	return d, nil
+}
+
+func cut(text string, most int) string {
+	if runes := []rune(text); len(runes) > most {
+		return string(runes[:most])
+	}
+	return text
 }
 
 // lastLines cleans the lines and keeps the newest ones that fit.
@@ -117,7 +138,7 @@ func (r *Reporter) SendDraft(ctx context.Context, id string) Outcome {
 		}
 		if d.empty {
 			r.mu.Unlock()
-			return Outcome{Sentence: "Write what happened first."}
+			return Outcome{Sentence: writeFirst}
 		}
 		found = &d
 		r.drafts = append(r.drafts[:i:i], r.drafts[i+1:]...)
@@ -125,7 +146,7 @@ func (r *Reporter) SendDraft(ctx context.Context, id string) Outcome {
 	}
 	r.mu.Unlock()
 	if found == nil {
-		return Outcome{Sentence: "This report is no longer open; please start it again."}
+		return Outcome{Sentence: noLonger}
 	}
-	return r.deliver(ctx, "/v1/problem-reports", found.body)
+	return r.deliver(ctx, "/v1/problem-reports", found.body, found.summary)
 }

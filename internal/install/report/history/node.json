@@ -1,0 +1,5 @@
+{
+  "address": "install/report/history",
+  "does": "Remembers what became of the last reports.",
+  "children": []
+}

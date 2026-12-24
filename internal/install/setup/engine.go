@@ -50,15 +50,24 @@ func Engines(all []Engine) Check {
 
 func way(e Engine) Check {
 	c := Check{Name: e.Name, Sentence: "Not installed on this computer. One engine is enough."}
-	label, page := "Get "+e.Name, pages[e.Name].get
 	if e.Found {
 		c.Sentence = "Installed, but not signed in. One engine is enough."
-		label, page = "Sign in to "+e.Name, pages[e.Name].signIn
 	}
-	if page != "" {
-		c.Label, c.Web = label, page
-	}
+	c.Label, c.Web = Page(e.Name, e.Found)
 	return c
+}
+
+// Page returns the button that helps with an engine: to get it, or to sign in
+// when it is found. Both are empty for an engine that is not known here.
+func Page(name string, found bool) (label, web string) {
+	p, known := pages[name]
+	switch {
+	case !known:
+		return "", ""
+	case found:
+		return "Sign in to " + name, p.signIn
+	}
+	return "Get " + name, p.get
 }
 
 // either joins names as "A, B or C".

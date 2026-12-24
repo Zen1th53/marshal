@@ -171,3 +171,40 @@ func TestFolderThatCannotBeWritten(t *testing.T) {
 		t.Fatalf("ended with %+v", e)
 	}
 }
+
+func TestQuietLook(t *testing.T) {
+	t.Setenv("MARSHAL_NO_UPDATE_CHECK", "")
+	u, _ := release(t, "")
+	if f := u.Quiet(t.Context()); !f.Newer || f.Version != "v2.0.0" || f.Page == "" {
+		t.Fatalf("found %+v", f)
+	}
+	api, pages := u.API, u.Pages
+	u.API, u.Pages = "http://127.0.0.1:1", "http://127.0.0.1:1"
+	if !u.Quiet(t.Context()).Newer {
+		t.Error("it was asked a second time")
+	}
+	u.API, u.Pages = api, pages
+	last(t, u.Install(t.Context(), "v2.0.0"))
+	if f := u.Quiet(t.Context()); f != (Found{}) {
+		t.Errorf("after the update: %+v", f)
+	}
+}
+
+func TestQuietLookSaysNothing(t *testing.T) {
+	for name, change := range map[string]func(*testing.T, *Updater){
+		"switched off by the environment": func(t *testing.T, _ *Updater) { t.Setenv("MARSHAL_NO_UPDATE_CHECK", "1") },
+		"switched off by the user":        func(_ *testing.T, u *Updater) { u.Wanted = func() bool { return false } },
+		"the newest is there":             func(_ *testing.T, u *Updater) { u.Current = "v2.0.0" },
+		"no release":                      func(_ *testing.T, u *Updater) { u.Current = "dev" },
+		"no answer":                       func(_ *testing.T, u *Updater) { u.API, u.Pages = "http://127.0.0.1:1", "http://127.0.0.1:1" },
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Setenv("MARSHAL_NO_UPDATE_CHECK", "false")
+			u, _ := release(t, "")
+			change(t, u)
+			if f := u.Quiet(t.Context()); f != (Found{}) {
+				t.Errorf("found %+v", f)
+			}
+		})
+	}
+}

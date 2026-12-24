@@ -4,6 +4,8 @@
   "children": [
     "setup",
     "update",
-    "report"
+    "report",
+    "standing",
+    "inventory"
   ]
 }

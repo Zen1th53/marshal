@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/install/update/fetch"
 	"github.com/Zen1th53/marshal/internal/install/update/find"
+	"github.com/Zen1th53/marshal/internal/install/update/quiet"
 	"github.com/Zen1th53/marshal/internal/install/update/replace"
 )
 
@@ -19,7 +20,9 @@ type Updater struct {
 	API     string                 // the repository at the GitHub API
 	Pages   string                 // the repository on the website
 	Program func() (string, error) // the program file to replace
+	Wanted  func() bool            // whether Quiet may ask; nil means yes
 
+	quiet  quiet.Looker
 	busy   sync.Mutex // held while an update is put in place
 	mu     sync.Mutex
 	placed string // the version already put in place, which runs after a restart
@@ -50,6 +53,11 @@ func (u *Updater) Look(ctx context.Context) Found {
 	if err != nil {
 		return Found{Failed: true, Sentence: "Marshal could not find out whether there is a newer version."}
 	}
+	return u.compare(version, page)
+}
+
+// compare says what the newest release means for this program.
+func (u *Updater) compare(version, page string) Found {
 	u.mu.Lock()
 	placed := u.placed
 	u.mu.Unlock()

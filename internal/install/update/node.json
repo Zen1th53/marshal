@@ -4,6 +4,7 @@
   "children": [
     "find",
     "fetch",
-    "replace"
+    "replace",
+    "quiet"
   ]
 }
