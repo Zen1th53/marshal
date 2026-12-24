@@ -158,6 +158,9 @@ func toolName(name string) string {
 // has lost its lines and can be cut off, so it is read as words only.
 func askWords(text, plan string) (string, string) {
 	first, rest, _ := strings.Cut(text, "\n")
+	if strings.TrimSpace(plan) != "" { // under its first line the text can have the plan again
+		text, rest = first, ""
+	}
 	m := wantsUse.FindStringSubmatch(strings.TrimSpace(first))
 	if m == nil || toolName(m[2]) == "" {
 		return text, plan

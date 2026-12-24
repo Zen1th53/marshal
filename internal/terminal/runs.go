@@ -130,10 +130,12 @@ func (w *window) openRun(id string, back func()) {
 			}
 			rows = append(rows, words(said, screen.Quiet, 0, width)...)
 			if r.Next != "" {
-				rows = append(rows, push("Show the next version", func() { w.openRun(r.Next, func() { w.openRun(id, back) }) }))
+				rows = append(rows, push("Show the newest version", func() { w.openRun(r.Next, func() { w.openRun(id, back) }) }))
 			}
 		}
-		if ended := r.State != RunRunning && r.Branch != ""; ended && r.State != RunAccepted && !r.Empty && w.mends(r) {
+		if ended := r.State != RunRunning && r.Branch != ""; ended && r.State != RunAccepted && !r.Empty && len(r.Dropped) > 0 {
+			rows = append(rows, droppedRows(r.Dropped, width)...)
+		} else if ended && r.State != RunAccepted && !r.Empty && w.mends(r) {
 			rows = append(rows, words("This brings your own changes and those of a worker together. Where both had changed the same place, a line of yours may be gone. Look at the changes before you merge it.", screen.Wrong, 0, width)...)
 		}
 		rows = append(rows, w.limitRows(r, width)...)
@@ -206,9 +208,28 @@ func (w *window) openRun(id string, back func()) {
 	list()
 }
 
-// mends reports whether a run brings changes together after a refused merge.
+// droppedMost is how many lines of one file are named.
+const droppedMost = 10
+
+// droppedRows are the lines of the user that would go with a merge.
+func droppedRows(all []Dropped, width int) []row {
+	rows := words("If you merge this, this goes that stands in your branch now:", screen.Wrong, 0, width)
+	for _, d := range all {
+		rows = append(rows, words(d.Path, screen.Quiet, 2, width)...)
+		for i, l := range d.Lines {
+			if i == droppedMost {
+				rows = append(rows, words(fmt.Sprintf("… and %d more", len(d.Lines)-i), screen.Quiet, 4, width)...)
+				break
+			}
+			rows = append(rows, words("− "+strings.TrimSpace(l), screen.Wrong, 4, width)...)
+		}
+	}
+	return rows
+}
+
+// mends reports whether a run of this window brings changes together after a refused merge.
 func (w *window) mends(r Run) bool {
-	return r.Mends || slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.job.mends && k.job.told && k.job.id == r.ID })
+	return slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.job.mends && k.job.told && k.job.id == r.ID })
 }
 
 // testsMost is how many of the last lines of the tests are shown.

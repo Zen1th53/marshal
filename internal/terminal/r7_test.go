@@ -53,6 +53,7 @@ func TestAskWords(t *testing.T) {
 	flat := "Claude Code wants to use ExitPlanMode:\nplan: # Create a.txt ## Why It is missing.\nplanFilePath: /home/me/.claude/plans/x.md"
 	for _, c := range [][3]string{
 		{flat, "", "Claude Code has made a plan. Is it to go ahead?\nCreate a.txt\nWhy It is missing."},
+		{"Claude Code wants to go on with this plan:\nA", "# A", "Claude Code wants to go on with this plan:"},
 		{flat, "# A", "Claude Code has made a plan. Is it to go ahead?"},
 		{"Claude Code wants to use ToolSearch:\nquery: pond", "", "Claude Code wants to look for the right tool:\nquery: pond"},
 		{"Claude Code wants to run this command:\nls", "", "Claude Code wants to run this command:\nls"},
@@ -173,9 +174,9 @@ func TestVersionsOfATask(t *testing.T) {
 	needs.Work = Work{
 		Functions: func(context.Context) []Function { return []Function{{ID: "deliver", Name: "Deliver", Ready: true}} },
 		Runs: func() ([]Run, error) {
-			return []Run{{ID: "r3", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b3", Started: at, Mends: true},
+			return []Run{{ID: "r3", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b3", Started: at, Dropped: []Dropped{{Path: "greet.go", Lines: []string{"\treturn \"HELLO\""}}}},
 				{ID: "r2", Task: Task{Title: "Water"}, State: RunAccepted, Branch: "b2", Started: at.Add(-time.Hour), GoneOn: true, Next: "r3"},
-				{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Started: at.Add(-2 * time.Hour), GoneOn: true, Next: "r2"}}, nil
+				{ID: "r1", Task: Task{Title: "Water"}, State: RunFinished, Branch: "b1", Started: at.Add(-2 * time.Hour), GoneOn: true, Next: "r3"}}, nil
 		},
 		Accept: func(context.Context, string) (Delivery, error) { return Delivery{}, nil },
 	}
@@ -187,7 +188,7 @@ func TestVersionsOfATask(t *testing.T) {
 		t.Fatalf("an earlier version is offered:\n%s", text)
 	}
 	s.tap("  Water")
-	s.sees("a line of yours may be gone")
+	s.sees(`− return "HELLO"`)
 	s.sees("[ Merge it into your branch ]")
 	s.show("MENDED")
 	s.tap("[ Close ]")
@@ -201,8 +202,8 @@ func TestVersionsOfATask(t *testing.T) {
 	s.show("VERSIONS")
 	s.tap("earlier version  11:00")
 	s.sees("Another worker went on from this work.")
-	s.tap("[ Show the next version ]")
-	s.sees("12:00")
+	s.tap("[ Show the newest version ]")
+	s.sees("this goes that stands in your branch now")
 }
 
 // Findings are read as findings where a reviewer writes them.

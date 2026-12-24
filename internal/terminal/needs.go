@@ -347,7 +347,7 @@ type Event struct {
 	QuestionID   string
 	Reason       string // of a question: why the engine asks, in its own words, or ""
 	// Plan, of a question: the plan that the engine wants to be approved, whole and with
-	// its lines, in Markdown. Text is then one line without it.
+	// its lines, in Markdown. Of Text only the first line is shown then.
 	Plan    string
 	Choices []QuestionChoice
 	Answer  string // ID of the choice that was given, also with a Question that is answered already
@@ -780,14 +780,22 @@ type Run struct {
 	Conflict            bool   // the last merge met other changes at the same places
 	Empty               bool   // it has ended and changed nothing, so there is nothing to merge
 	GoneOn              bool   // a later run goes on from this one, so this one waits for nobody
-	Next                string // ID of that one, "" when it is not known
-	Mends               bool   // it brings changes of the user and of a worker together after a refused merge
-	Warning             string // one sentence, such as that it has said nothing for long
+	Next                string // ID of the newest version, "" when it is not known
+	// Dropped is what is in the user's branch and would go with a merge of this work, after
+	// a worker had brought the two together.
+	Dropped []Dropped
+	Warning string // one sentence, such as that it has said nothing for long
 
 	Mode      Permission // the permission mode its engine has, or had last; empty: not known
 	ReviewWhy string     // why the last review did not come to its end, or ""
 	Check     *TestRun   // the last run of the project's tests on it, or nil
 	Limit     *UsedUp    // set when it failed because a limit is used up
+}
+
+// Dropped are lines of the user in one file; none for a file that has no lines to show.
+type Dropped struct {
+	Path  string
+	Lines []string
 }
 
 // TestRun is one run of the project's tests. State is "passed", "failed" or
