@@ -481,6 +481,9 @@ async function oldWorkers() {
       return f;
     };
     v.update(card("Show the list"));
+    // The first place is under the pointer that pressed the card before.
+    assert.deepEqual(v.root.all("BUTTON").map(b => b.textContent).filter(t => /^(?:Keep|Show the list|Remove them)$/.test(t)),
+      ["Keep", "Show the list", "Remove them"]);
     now += 1000;
     v.key("Enter");
     v.key("y");

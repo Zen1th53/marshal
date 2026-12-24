@@ -318,6 +318,19 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.match(v.dialog.textContent, /does not offer Sol here/);
   assert.doesNotMatch(v.text(), /setting…/);
 
+  // An engine that does not say its level: no bar to move, its levels as words.
+  const mute = setup(body => ({status: "done", current: body.value}));
+  const unsaid = current => ({...full(), level: {current, options: [{id: "low", name: "low"}, {id: "high", name: "high"}]}});
+  mute.show(unsaid("")); await settle();
+  mute.button("Model").fire("click");
+  assert.equal(mute.dialog.querySelector(".cl-track"), null);
+  assert.match(mute.dialog.textContent, /Not known\. Choose:/);
+  mute.dialog.querySelectorAll(".cp-level")[1].fire("click"); await settle();
+  assert.deepEqual([mute.posts.at(-1).action, mute.posts.at(-1).value], ["level", "high"]);
+  mute.show(unsaid("high")); await settle();
+  assert.ok(mute.dialog.querySelector(".cl-track"), "the bar stands there once the level is known");
+  assert.equal(mute.dialog.querySelector(".cp-level"), null);
+
   // Before the first conversation has facts the Settings know the models, and
   // another engine's thinking levels only show.
   const early = setup(body => ({status: "done", current: body.value}));

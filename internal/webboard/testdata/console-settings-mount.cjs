@@ -185,7 +185,7 @@ test("leaving during a change draws nothing later and keeps the change to look u
   let release;
   p.answer = new Promise(resolve => { release = resolve; });
   await p.press("review-provider:option-1");
-  assert.match(p.status(), /Checking change/);
+  assert.match(p.status(), /Saving…/);
   p.view("Chat");
   release(p.reply({requestId: p.posts.at(-1).requestId, status: "queued"}));
   await settle();

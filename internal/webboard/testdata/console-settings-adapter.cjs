@@ -184,7 +184,7 @@ async function run() {
   }
   const record = () => storage.get('marshal-board-setting-request');
   const commits = from => requests.slice(from).filter(r => r.path === '/api/act' && !r.body.preview).length;
-  const settled = () => status() && !/Checking change/.test(status());
+  const settled = () => status() && !/^(?:Saving|Working on it)…/.test(status());
   // Writes a value under "Details", for a number that is not on a button.
   async function apply(key, value) {
     if (!find(key + ':value')) find('row-' + key).onclick();

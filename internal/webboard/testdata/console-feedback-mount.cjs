@@ -220,6 +220,22 @@ test("lost response recovers in place with the original request and no automatic
   assert.equal(p.env.document.activeElement, recover);
 });
 
+test("a request that Marshal refused is not open any more", async () => {
+  const p = board();
+  p.enter();
+  p.env.post = body => body.preview ? preview() : reply({text: "Marshal could not save this request."}, 409);
+  p.env.read = () => reply({}, 404);
+  await p.start();
+  await p.button("Confirm").click();
+  await p.ready();
+  p.show();
+  assert.equal(p.get("command-recovery").textContent, "");
+  assert.equal(p.get("command-failure").textContent, "Marshal could not save this request.");
+  p.env.post = preview;
+  await p.start();
+  assert.ok(p.button("Confirm"), "the next action goes on");
+});
+
 test("unknown outcome can be checked without a second send", async () => {
   const p = board();
   p.enter();

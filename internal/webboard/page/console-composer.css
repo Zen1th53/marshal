@@ -214,6 +214,11 @@
 #console-shell .cl-track + .cp-hint { flex:1 0 100%; padding:2px 0 11px; }
 #console-shell .cp-foot:has(.cl-track + .cp-hint) { padding-top:11px; }
 #console-shell .cp-thinks { flex:none; }
+#console-shell .cp-unsaid { display:flex; flex:1; flex-wrap:wrap; align-items:center; gap:0 4px; min-width:0; }
+#console-shell .cp-unsaid > span { margin-right:6px; }
+#console-shell .console-compose .cp-level { min-height:32px; padding:2px 9px; border:0; border-radius:var(--radius-md); background:none; color:var(--text); font:500 12.5px/1.4 var(--mono); }
+@media (hover:hover) { #console-shell .console-compose .cp-level:hover { background:var(--hover); } }
+@media (max-width:640px) { #console-shell .console-compose .cp-level { min-height:44px; } }
 
 /* The thinking, filled by the particles of the model. */
 #console-shell .cl-track { position:relative; flex:1; min-width:0; height:28px; border-radius:var(--radius-round); cursor:ew-resize; touch-action:none; user-select:none; -webkit-user-select:none; }

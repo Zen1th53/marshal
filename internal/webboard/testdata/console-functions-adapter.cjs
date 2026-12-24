@@ -408,7 +408,8 @@ const cases = {
     await s.button("Confirm").click();
     await flush();
     b.context.deliver();
-    assert.match(b.$("command-recovery").textContent, /confirmation expired/);
+    assert.match(b.$("command-failure").textContent, /confirmation expired/);
+    assert.equal(b.$("command-recovery").textContent, "", "what was refused is not open any more");
     assert.equal(b.posts.length, 2);
     assert.equal(s.input.value, "/marshal merge T2");
   },

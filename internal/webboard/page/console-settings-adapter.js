@@ -190,10 +190,10 @@ export function mountConsoleSettingsAdapter(root, host) {
     throw new Error("Previous change: " + message(receipt) + " Check the current value before trying again.");
   }
 
-  function pause() {
+  function pause(ms = 1000) {
     return new Promise((resolve, reject) => {
       stopWaiting = () => reject(new Error("Settings closed."));
-      timer = setTimeout(resolve, 1000);
+      timer = setTimeout(resolve, ms);
     });
   }
 
@@ -201,9 +201,10 @@ export function mountConsoleSettingsAdapter(root, host) {
   // until it has. Leaving Settings or the project
   // stops the reads; the change stays remembered.
   async function follow(body, receipt) {
-    while (waiting(receipt)) {
+    // Most changes are made at once, so the first readings come quickly.
+    for (let wait = 150; waiting(receipt); wait = Math.min(1000, wait * 2)) {
       open();
-      await pause();
+      await pause(wait);
       if (frame?.settingsActions && frame.settingsActions.projectId !== body.projectId) throw new Error(unknownOutcome);
       try {
         receipt = await host.receipt(body) || receipt;

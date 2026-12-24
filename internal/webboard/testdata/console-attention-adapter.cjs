@@ -382,8 +382,10 @@ const cases = {
     s.button("Approve").click();
     await flush();
     b.context.deliver();
-    assert.match(s.outcome().textContent, /confirmation expired/);
+    await flush();
+    assert.match(s.status(), /confirmation expired/);
     assert.equal(b.posts.length, 2);
+    assert.equal(b.context.$("command-recovery").textContent, "", "what was refused is not open any more");
   },
 
   // An approval names its task and attempt: its evidence and diff are read

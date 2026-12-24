@@ -349,7 +349,7 @@ export function mountConsoleSettings(root, host) {
     const request = {value, shown}, from = before(itemOf(key).row);
     if (!pin) wanted.set(key, request);
     pending++;
-    say(key, "Checking change…", "wait");
+    say(key, acts(key) ? "Working on it…" : "Saving…", "wait");
     running = running.then(async () => {
       const item = itemOf(key);
       if (disposed || !item || (!pin && wanted.get(key) !== request) || (restart && !item.restart)) return;

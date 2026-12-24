@@ -243,7 +243,11 @@
     if (max && text.length > max) return Promise.resolve({message: "Too long: at most " + max + " characters."});
     if (pending) return Promise.resolve({message: "Wait for the previous action to finish."});
     return act({action: "say", text: text}, "Send").then(function (ok) {
-      if (ok) return {accepted: true, replies: followedRequest === step, message: $("feedback").textContent || "Sent."};
+      if (ok) {
+        // The message itself appears in the conversation. Only what it waits for is news.
+        var told = $("feedback").textContent;
+        return {accepted: true, replies: followedRequest === step, message: /^(?:Sent|Done|Started)?\.?$/.test(told) ? "" : told};
+      }
       return {message: $("command-failure").textContent || "Not sent. Try again."};
     });
   }
@@ -422,6 +426,10 @@
       function reconcile() {
         var failure = $("command-failure").textContent;
         var messages = new Set([failure, $("feedback").textContent]);
+        // The card in view gives the same reason, with its ways on.
+        var onCard = !!failure && Array.from($("console-attention").querySelectorAll(".ca-facts > p")).some(function (line) { return line.textContent === failure; });
+        if (onCard) $("command-failure").setAttribute("data-console-repeat", "");
+        else $("command-failure").removeAttribute("data-console-repeat");
         // An interrupted receipt can also be the dismissible failure.
         host.querySelectorAll("#command-receipts p, #command-recovery > p").forEach(function (line) {
           line.toggleAttribute("data-console-repeat", !!failure && line.textContent === failure);
@@ -2598,6 +2606,7 @@
       return r.json().then(function (result) {
         if (!r.ok) {
           var error = new Error(result.text || "The change was refused.");
+          error.answered = true;
           error.commandFailureSequence = result.commandFailureSequence;
           error.code = result.code;
           if (error.commandFailureSequence) feedback("bad", error.message, error.commandFailureSequence);
@@ -2938,7 +2947,7 @@
               }).catch(function (e) {
                 // An earlier try of the same request can still be on its way.
                 if (e.code === "not_started" && unresolved !== body.requestId) return settingNotStarted(body, e.message);
-                return recoverSetting(e.message);
+                return recoverSetting(e.message, false, e.answered && unresolved !== body.requestId);
               });
             });
           };
@@ -2978,7 +2987,7 @@
       if (receipt.status === "applied" && applied) applied(receipt);
       return Promise.resolve(showSettingReceipt(body, receipt)).then(() => receipt);
     }).catch(function (e) {
-      if (submitted && e.code !== "not_started") return recoverSetting(e.message);
+      if (submitted && e.code !== "not_started") return recoverSetting(e.message, false, e.answered && unresolved !== body.requestId);
       if (submitted) forgetSetting();
       feedback("bad", e.message, e.commandFailureSequence);
     }).finally(function () { trigger.disabled = false; });
@@ -3015,7 +3024,9 @@
     };
     panel.appendChild(again); panel.appendChild(drop);
   }
-  function recoverSetting(error, admitted) {
+  // answered: the server refused the request itself, so without a receipt
+  // nothing was done and nothing is open.
+  function recoverSetting(error, admitted, answered) {
     var body = savedSetting();
     if (!body) return;
     if (body.target && body.target.kind === "memory") body = memDraft && memDraft.requestId === body.requestId ? memDraft : Object.assign(body, {draftLost: true});
@@ -3031,6 +3042,13 @@
         return showSettingReceipt(body, r);
       }
       if (admitted) { scheduleSettingReceipt(true); return; }
+      if (answered) {
+        forgetSetting();
+        if (submittedComposer && submittedComposer.requestId === body.requestId) submittedComposer = null;
+        if (consoleStatus) consoleStatus.receipt(body, {requestId: body.requestId, status: "refused", result: error});
+        feedback("bad", error);
+        return;
+      }
       if (consoleStatus) consoleStatus.uncertain(body);
       if (body.draftLost) {
         // The server never saw it and the draft stayed in the closed page.

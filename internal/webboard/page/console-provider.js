@@ -152,6 +152,19 @@ function createConsoleProvider(composer, board, sent) {
   let maker = "";              // whose models the window shows
   const thinking = consoleLevel(() => optionsFor("level"), o => choose("level", o, true));
   const thinks = make("span", "cp-thinks", "Thinking");
+  // Where the engine does not say how hard it thinks there is no bar to move:
+  // a few words stand there, and the levels it offers as plain buttons.
+  const unsaid = make("span", "cp-unsaid");
+  let unsaidKey = "";
+  function levelUnsaid(options, usable, other) {
+    const key = JSON.stringify([options, usable, other]);
+    if (key !== unsaidKey) {
+      unsaidKey = key;
+      unsaid.replaceChildren(make("span", "", other ? "Choose a model first." : usable ? "Not known. Choose:" : "Not known yet."),
+        ...(usable && !other ? options : []).map(o => button("cp-level", o.name || o.id, () => choose("level", o, true))));
+    }
+    return unsaid;
+  }
   // The models of one provider: the one that answers here, or another one the
   // Board has a list of.
   function modelsOf(p) {
@@ -608,7 +621,7 @@ function createConsoleProvider(composer, board, sent) {
     paint();
     stand(source);
     if (!dialog.open) dialog.showModal();
-    (what === "level" && !why("level") ? thinking.element :
+    (what === "level" && !why("level") && (foot.contains(thinking.element) ? thinking.element : foot.querySelector("button")) ||
       dialog.querySelector(".cp-list-" + what) || dialog.querySelector("[role=listbox]") || dialog.querySelector("button") || modelFilter).focus();
     document.activeElement?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
   }
@@ -703,8 +716,10 @@ function createConsoleProvider(composer, board, sent) {
     // when the provider names them.
     const coming = setting?.kind === "model" && setting;
     globalThis.consoleLiving?.control(thinking, {provider: coming?.other || looked(), model: coming?.option || (other ? "" : facts?.model?.current), activity: running() ? "working" : "idle"});
-    if (!reason) thinking.update(options, options.findIndex(o => o.id === wanted), online && owner && !other && !!facts && !coming?.other);
-    foot.replaceChildren(...(reason ? [make("p", "cp-hint", reason)] : [thinks, thinking.element]));
+    const at = options.findIndex(o => o.id === wanted), usable = online && owner && !other && !!facts && !coming?.other;
+    if (!reason && at >= 0) thinking.update(options, at, usable);
+    const inFoot = activeElement && foot.contains(activeElement), bar = reason ? null : at >= 0 ? thinking.element : levelUnsaid(options, usable, other);
+    foot.replaceChildren(...(reason ? [make("p", "cp-hint", reason)] : [thinks, bar]));
     if (reason || !online || !owner || failed) foot.append(!online || !owner ? hint() : make("p", "cp-hint", failed || ""));
     if (dialog.getAttribute("data-kind") !== "models") {
       dialog.setAttribute("data-kind", "models");
@@ -713,7 +728,11 @@ function createConsoleProvider(composer, board, sent) {
     seek.hidden = !(offered("model")?.length > 1 || makersKnown().length > 1);
     if (!activeElement || activeElement === modelFilter) return;
     if (activeElement.classList?.contains("cp-maker")) return makers.querySelector("[aria-selected=true]")?.focus();
-    const target = focused === "level" ? thinking.element : focused && dialog.querySelector(".cp-list-" + focused);
+    if (inFoot && bar) {
+      const next = bar === thinking.element ? bar : bar.contains(activeElement) ? activeElement : bar.querySelector("button");
+      return (next || modelFilter).focus({preventScroll: true});
+    }
+    const target = focused && dialog.querySelector(".cp-list-" + focused);
     if (target) target.focus({preventScroll: true});
     else if (focused) modelFilter.focus();
     target?.querySelector(".cp-at")?.scrollIntoView?.({block: "nearest"});
