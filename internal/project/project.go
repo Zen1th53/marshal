@@ -23,6 +23,8 @@ type Project struct {
 	records state.Store
 	journal logs.Journal
 	home    string // the project's own state place
+
+	earlier earlierState
 }
 
 // Record is one saved thing. Whoever saves it chooses the kind, a plain word

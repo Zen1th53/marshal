@@ -1,0 +1,176 @@
+package earlier
+
+import (
+	"cmp"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"time"
+)
+
+// Reader reads what an earlier Marshal left for one folder. It never writes,
+// locks or removes anything there, nor in the histories of the engines.
+type Reader struct{ Folder string } // absolute, symbolic links resolved
+
+// Before is what there is.
+type Before struct {
+	Found         bool   // an earlier Marshal was used in this folder
+	Mode          string // "manual", "auto", or "" when none was chosen
+	Unfinished    []Run  // Auto runs that were not closed
+	Conversations []Conversation
+}
+
+// Run is an unfinished Auto run with the branches its work is on.
+type Run struct {
+	ID       string
+	Branches []string
+}
+
+// Conversation is one entry of the list, without its text.
+type Conversation struct {
+	ID    string // only for Turns
+	Title string // one line
+	Time  time.Time
+}
+
+// Turn is one thing that was said.
+type Turn struct {
+	Speaker string // User or Assistant
+	Text    string
+	Time    time.Time // zero when it is not known
+}
+
+const (
+	User      = "user"
+	Assistant = "assistant"
+)
+
+// ErrGone means that there is no such conversation, or not any more.
+var ErrGone = errors.New("this earlier conversation is not there any more")
+
+// Read returns what there is, newest conversation first, and a plain sentence
+// for each thing that had to be left out.
+func (r Reader) Read() (Before, []string) {
+	var b Before
+	var notes []string
+	if !r.used() {
+		return b, nil
+	}
+	b.Found = true
+	st := r.state()
+	notes = append(notes, st.notes...)
+	if st.failed != nil {
+		notes = append(notes, "The mode and the runs saved by an earlier Marshal could not be read and were left out.")
+	}
+	b.Mode, b.Unfinished = st.mode, st.runs
+
+	kept, err := r.journal()
+	if err != nil {
+		notes = append(notes, "The conversations saved by an earlier Marshal could not be read and were left out.")
+	}
+	began := map[string]time.Time{} // of an engine's session, when Marshal saved it itself
+	for _, c := range kept {
+		b.Conversations = append(b.Conversations, c.Conversation)
+		if c.session != "" {
+			began[c.session] = c.began
+		}
+	}
+	read := engines
+	if st.failed != nil {
+		read = nil // what the user forbade to read is not known
+		notes = append(notes, "The histories of the engines were not looked at, because the state saved by an earlier Marshal could not be read.")
+	}
+	for _, e := range read {
+		found, note := r.histories(e, st)
+		if note != "" {
+			notes = append(notes, note)
+		}
+		for _, h := range found {
+			// The engine's copy of a conversation that is in the list already. One
+			// that began earlier has more in it and stays.
+			if at, ok := began[h.session]; ok && !h.began.IsZero() && !h.began.Before(at.Add(-time.Minute)) {
+				continue
+			}
+			b.Conversations = append(b.Conversations, h.Conversation)
+		}
+	}
+	if len(b.Conversations) == 0 {
+		c, turns, err := r.tail()
+		if err != nil {
+			notes = append(notes, "The last messages saved by an earlier Marshal could not be read and were left out.")
+		} else if len(turns) > 0 {
+			b.Conversations = append(b.Conversations, c)
+		}
+	}
+	slices.SortStableFunc(b.Conversations, func(x, y Conversation) int {
+		return cmp.Or(y.Time.Compare(x.Time), cmp.Compare(x.ID, y.ID))
+	})
+	return b, notes
+}
+
+// Turns returns what was said in a conversation of the list, oldest first, and
+// a plain sentence when something in it had to be left out.
+func (r Reader) Turns(id string) ([]Turn, []string, error) {
+	from, name, _ := strings.Cut(id, "/")
+	if !r.used() {
+		return nil, nil, ErrGone
+	}
+	switch from {
+	case fromJournal:
+		return r.journalTurns(name)
+	case fromTail:
+		_, turns, err := r.tail()
+		if err == nil && len(turns) == 0 {
+			err = ErrGone
+		}
+		return turns, nil, err
+	}
+	for _, e := range engines {
+		if e.name != from {
+			continue
+		}
+		st := r.state()
+		if st.failed != nil {
+			return nil, nil, st.failed
+		}
+		return r.historyTurns(e, st, name)
+	}
+	return nil, nil, ErrGone
+}
+
+// used reports whether an earlier Marshal kept anything here. Without it no
+// engine's history is looked at.
+func (r Reader) used() bool {
+	for _, name := range []string{stateName, journalName, tailName} {
+		if info, err := os.Stat(r.path(name)); err == nil && info.Mode().IsRegular() {
+			return true
+		}
+	}
+	return false
+}
+
+func (r Reader) path(name string) string { return filepath.Join(r.Folder, ".marshal", name) }
+
+func missing(err error) bool { return errors.Is(err, fs.ErrNotExist) }
+
+// title makes one short line of a message.
+func title(text string) string {
+	line := []rune(strings.Join(strings.Fields(text), " "))
+	if len(line) > 120 {
+		return strings.TrimSpace(string(line[:119])) + "…"
+	}
+	return string(line)
+}
+
+// firstAsked is the user's first message, or nothing.
+func firstAsked(turns []Turn) string {
+	for _, t := range turns {
+		if t.Speaker == User {
+			return t.Text
+		}
+	}
+	return ""
+}
