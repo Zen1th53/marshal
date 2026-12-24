@@ -23,7 +23,7 @@ func TestAnswerWhileDrawing(t *testing.T) {
 		out, clicked := make(chan Event), make(chan struct{})
 		go func() {
 			defer close(out)
-			send(ctx, out, Event{Kind: KindQuestion, Question: Question{ID: "1", Text: "Read?", Choices: []Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}})
+			send(ctx, out, Event{Kind: KindQuestion, Question: Question{ID: "1", Text: "Read?", Reason: "To see", Plan: "# First", Choices: []Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "No", No: true}}}})
 			select {
 			case <-clicked:
 			case <-ctx.Done():
@@ -49,6 +49,9 @@ func TestAnswerWhileDrawing(t *testing.T) {
 			continue
 		}
 		id := last.Question.ID
+		if q := last.Question; q.Reason != "To see" || q.Plan != "# First" {
+			t.Errorf("lost why it asks, or the plan: %+v", q)
+		}
 		if c := last.Question.Choices; len(c) != 2 || c[0].No || !c[1].No {
 			t.Errorf("not told which choice is a No: %+v", c)
 		}

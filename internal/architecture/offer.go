@@ -312,7 +312,12 @@ type Activity struct {
 // Project.Answer takes the click. With Needs.Ask it must be answered at the engine instead.
 type Question struct {
 	ID, Text string
-	Choices  []Choice
+	Reason   string // why the engine asks, in its own words, so it is no fact; mostly empty
+	// Plan is the plan that the engine wants approved, whole, as Markdown; mostly empty.
+	// Text can hold it too, as plain lines under its first one, so a window shows one
+	// of the two.
+	Plan    string
+	Choices []Choice
 }
 
 // Choice is one click.

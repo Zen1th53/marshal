@@ -350,7 +350,7 @@ func TestCreateAndConform(t *testing.T) {
 		`web/paint.ts is in no part of the map.`,
 		`web/start.sh is in no part of the map.`,
 		`"Store" uses "Prices" (internal/store/store.go, line 6: price.Total), but the map has no such line.`,
-		`The map says that "Program" uses "Prices", but the code no longer does.`,
+		`The map says that "Program" uses "Prices", but the code does not show it.`,
 	}
 	if !slices.Equal(texts, want) {
 		t.Errorf("%q", texts)

@@ -6,8 +6,10 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
+	"time"
 )
 
 // ask calls a tool over stdio, as an engine starts it.
@@ -129,7 +131,8 @@ func TestTakeEarlier(t *testing.T) {
 		{ID: "price", Does: "Adds up.", Parent: "Inside", Paths: []string{"internal/price/*"}},
 		{ID: "tax", Parent: "price", Paths: []string{"internal/price/tax.go"}},
 		{ID: "gone", Parent: "nowhere", Paths: []string{"old"}},
-	}, Lines: []EarlierLine{{From: "shop_program", To: "price", Label: "asks"}, {From: "price", To: "gone"}, {From: "tax", To: "Inside", Planned: true}}}
+	}, Lines: []EarlierLine{{From: "shop_program", To: "price", Label: "asks"}, {From: "price", To: "gone"}, {From: "tax", To: "Inside", Planned: true}},
+		Rules: []string{"Prices are never\nnegative.", " ", "The list of prices stays"}}
 	if taken, err := p.TakeEarlier(t.Context(), old); !taken || err != nil {
 		t.Fatal(taken, err)
 	}
@@ -143,10 +146,68 @@ func TestTakeEarlier(t *testing.T) {
 	if got != want || !m.Accepted || m.Title != "Sells things" || len(m.Lines) != 2 || !m.Lines[1].Stated {
 		t.Errorf("%s%+v", got, m)
 	}
+	if m.Why != "Taken over from an earlier Marshal. Left out, because none of their files are in the project now: Gone. The rules it had then: Prices are never negative; The list of prices stays." {
+		t.Error(m.Why)
+	}
+	long := old // it does not fit into a title, and must not be lost
+	long.Purpose, long.Accepted, long.Rules = strings.Repeat("Sells things. ", 9), time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC), nil
+	other := open(t, nil)
+	if taken, err := other.TakeEarlier(t.Context(), long); !taken || err != nil {
+		t.Fatal(taken, err)
+	}
+	if m := must(other.Map()); m.Title != filepath.Base(other.folder) || !strings.Contains(m.Why, "accepted on 5 January 2026. What the project is for: Sells things. Sells") {
+		t.Errorf("%q %q", m.Title, m.Why)
+	}
 	if r := must(p.Conform(t.Context(), "")); r.Matches { // the page is in no part
 		t.Errorf("%+v", r)
 	}
 	if taken, err := p.TakeEarlier(t.Context(), old); taken || err != nil {
 		t.Error(taken, err)
+	}
+}
+
+// TestPages goes through all pages of a long answer, as an engine does.
+func TestPages(t *testing.T) {
+	p := open(t, nil)
+	folder := filepath.Join(p.folder, "many")
+	if err := os.Mkdir(folder, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	const files = 450
+	for i := range files {
+		if err := os.WriteFile(filepath.Join(folder, fmt.Sprintf("f%03d.go", i)), fmt.Appendf(nil, "package many\n\nvar wanted%03d = 0\n", i), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if taken, err := p.TakeEarlier(t.Context(), EarlierMap{Purpose: "Shop", Parts: []EarlierPart{{ID: "all", Paths: []string{"cmd", "internal", "many"}}}}); !taken || err != nil {
+		t.Fatal(taken, err)
+	}
+	l := p.Tools("marshal")
+	for tool, arguments := range map[string]string{"project_map": `"part":"all","max_records":200`, "project_search": `"query":"wanted","max_records":200`} {
+		seen, pages := map[string]int{}, 0
+		for offset := 0; ; pages++ {
+			answer := ask(t, l, tool, fmt.Sprintf(`{%s,"offset":%d}`, arguments, offset))
+			if len(answer) > 30_000 || pages > files {
+				t.Fatalf("%s: page %d has %d bytes", tool, pages, len(answer))
+			}
+			for _, name := range regexp.MustCompile(`(?m)^(?:file )?many/(f\d+)\.go`).FindAllStringSubmatch(answer, -1) {
+				seen[name[1]]++
+			}
+			_, next, more := strings.Cut(answer, "the next page has offset ")
+			if !more {
+				break
+			}
+			if _, err := fmt.Sscanf(next, "%d", &offset); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if len(seen) != files || pages < 2 {
+			t.Errorf("%s: %d of %d files on %d pages", tool, len(seen), files, pages+1)
+		}
+		for name, n := range seen {
+			if n != 1 {
+				t.Errorf("%s: %s came %d times", tool, name, n)
+			}
+		}
 	}
 }

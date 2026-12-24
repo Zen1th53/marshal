@@ -161,7 +161,7 @@ func Compare(in Input) []Finding {
 	}
 	for _, l := range in.Lines {
 		if !l.Stated && !used[l.ID] && full[l.From] && full[l.To] && !otherIn[l.From] && !unreadIn[l.From] {
-			out = append(out, Finding{Key: "unused " + l.ID, Line: l.ID, Text: fmt.Sprintf("The map says that %q uses %q, but the code no longer does.", names[l.From], names[l.To])})
+			out = append(out, Finding{Key: "unused " + l.ID, Line: l.ID, Text: fmt.Sprintf("The map says that %q uses %q, but the code does not show it.", names[l.From], names[l.To])})
 		}
 	}
 	for _, f := range in.Unread {
