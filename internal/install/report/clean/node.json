@@ -1,0 +1,5 @@
+{
+  "address": "install/report/clean",
+  "does": "Takes the home folder and secrets out of a text.",
+  "children": []
+}

@@ -1,0 +1,202 @@
+package install
+
+import (
+	"context"
+	"os"
+
+	"github.com/Zen1th53/marshal/internal/install/report"
+	"github.com/Zen1th53/marshal/internal/install/setup"
+	"github.com/Zen1th53/marshal/internal/install/update"
+)
+
+// Version is the version of this build. Number is "dev" when it is no release.
+type Version struct{ Number, Commit, Date string }
+
+// Button is the one click that helps. Exactly one of Web and Step is set. This
+// branch opens nothing itself.
+type Button struct {
+	Label string
+	Web   string // an address to open in the browser
+	Step  Step   // something that Marshal does itself
+}
+
+// Step is something that Marshal can do for the user.
+type Step string
+
+// StepChooseFolder lets the user choose another project folder.
+const StepChooseFolder Step = setup.ChooseFolder
+
+// Check is one thing that is looked at on the first start.
+type Check struct {
+	Name     string
+	Ready    bool
+	Sentence string  // what is missing; empty when Ready
+	Button   *Button // nil when Ready
+}
+
+// Update is the answer to "is there a newer Marshal".
+type Update struct {
+	Newer    bool   // true: offer one click that calls InstallUpdate with Version
+	Version  string // the newest release
+	Page     string // the page of the release
+	Sentence string
+	Failed   bool // it could not be found out
+}
+
+// Progress is one line of an update that is being put in place.
+type Progress struct {
+	Line   string
+	Done   bool // the last one: the new version runs after a restart
+	Failed bool // the last one: nothing was changed, and Line says why
+}
+
+// Field is one line of a report as the user sees it.
+type Field struct{ Name, Value string }
+
+// BugReport is a report that the user has started, exactly as it will be sent.
+type BugReport struct {
+	ID     string // for SendBugReport; not for the screen
+	Fields []Field
+	Button string // the text of the button that sends it
+}
+
+// CrashQuestion asks whether the report of a crash may be sent. The Fields are
+// all that the report holds.
+type CrashQuestion struct {
+	ID       string // for AnswerCrash; not for the screen
+	Sentence string
+	Fields   []Field
+	Choices  []Choice
+}
+
+// Choice is one button of a question.
+type Choice struct{ ID, Label string }
+
+// Outcome is what became of a report.
+type Outcome struct {
+	Sentence string
+	Sent     bool
+	File     string // where the report was written, or ""
+}
+
+// Connect gives the branch its needs. Call it once, before anything else but
+// Version.
+func (h *Head) Connect(n Needs) {
+	if n.Releases.API == "" {
+		n.Releases.API = "https://api.github.com/repos/Zen1th53/marshal"
+	}
+	if n.Releases.Pages == "" {
+		n.Releases.Pages = "https://github.com/Zen1th53/marshal"
+	}
+	if n.Program == nil {
+		n.Program = os.Executable
+	}
+	v := h.Version()
+	h.engines = n.Engines
+	h.updater = &update.Updater{Current: v.Number, API: n.Releases.API, Pages: n.Releases.Pages, Program: n.Program}
+	h.reporter = &report.Reporter{
+		Version: v.Number, Commit: v.Commit, Date: v.Date,
+		Folder: n.Folder, Address: n.ReportAddress, Lines: n.LastLines,
+		Choice: n.CrashChoice, KeepChoice: n.KeepCrashChoice,
+	}
+}
+
+// Version returns the version of this build.
+func (h *Head) Version() Version {
+	number, commit, date := setup.Version()
+	return Version{Number: number, Commit: commit, Date: date}
+}
+
+// FirstUse looks at what Marshal needs on this computer and in this folder. It
+// changes nothing and can be called again after a click.
+func (h *Head) FirstUse(ctx context.Context, folder string) []Check {
+	checks := []setup.Check{setup.Git(), setup.Folder(folder)}
+	if h.engines != nil {
+		usable := false
+		for _, e := range h.engines(ctx) {
+			usable = usable || e.Usable
+		}
+		checks = append(checks, setup.Engine(usable))
+	}
+	out := make([]Check, len(checks))
+	for i, c := range checks {
+		out[i] = Check{Name: c.Name, Ready: c.Ready, Sentence: c.Sentence}
+		if !c.Ready {
+			out[i].Button = &Button{Label: c.Label, Web: c.Web, Step: Step(c.Step)}
+		}
+	}
+	return out
+}
+
+// LookForUpdate asks for the newest release. It changes nothing.
+func (h *Head) LookForUpdate(ctx context.Context) Update {
+	return Update(h.updater.Look(ctx))
+}
+
+// InstallUpdate puts the version that LookForUpdate found in place of the
+// running program. The channel is closed after exactly one Done or Failed;
+// nobody has to read it. Cancelling ctx stops the update.
+func (h *Head) InstallUpdate(ctx context.Context, version string) <-chan Progress {
+	events := h.updater.Install(ctx, version)
+	out := make(chan Progress, cap(events))
+	go func() {
+		defer close(out)
+		for e := range events {
+			out <- Progress(e)
+		}
+	}()
+	return out
+}
+
+// PrepareBugReport makes a report from the user's words, which may still be
+// empty, and shows what would be sent. It sends nothing.
+func (h *Head) PrepareBugReport(words string) (BugReport, error) {
+	d, err := h.reporter.Prepare(words)
+	return BugReport{ID: d.ID, Fields: fields(d.Fields), Button: d.Button}, err
+}
+
+// SendBugReport sends a prepared report. Call it only for the user's click.
+func (h *Head) SendBugReport(ctx context.Context, id string) Outcome {
+	return Outcome(h.reporter.SendDraft(ctx, id))
+}
+
+// WatchCrashes keeps the trace of a crash of this program for the next start.
+// Call stop when Marshal ends well.
+func (h *Head) WatchCrashes() (stop func(), err error) { return h.reporter.Watch() }
+
+// Crashed looks for crashes of earlier runs. It returns a question for the user,
+// or an outcome to show, or neither. It can take some seconds, since it sends
+// the reports when the user has chosen "always".
+func (h *Head) Crashed(ctx context.Context) (*CrashQuestion, *Outcome) {
+	q, o := h.reporter.Crashed(ctx)
+	if o != nil {
+		out := Outcome(*o)
+		return nil, &out
+	}
+	if q == nil {
+		return nil, nil
+	}
+	return &CrashQuestion{
+		ID:       q.ID,
+		Sentence: "Marshal ended unexpectedly last time. May it send this report, so that it can be repaired?",
+		Fields:   fields(q.Fields),
+		Choices: []Choice{
+			{report.Once, "Send this one"},
+			{report.Always, "Always send"},
+			{report.Never, "Never send"},
+		},
+	}, nil
+}
+
+// AnswerCrash carries out the choice of the user, given by its ID.
+func (h *Head) AnswerCrash(ctx context.Context, question, choice string) Outcome {
+	return Outcome(h.reporter.Answer(ctx, question, choice))
+}
+
+func fields(in []report.Field) []Field {
+	out := make([]Field, len(in))
+	for i, f := range in {
+		out[i] = Field(f)
+	}
+	return out
+}

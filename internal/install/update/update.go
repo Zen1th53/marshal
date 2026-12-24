@@ -1,0 +1,140 @@
+package update
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"runtime"
+	"sync"
+	"time"
+
+	"github.com/Zen1th53/marshal/internal/install/update/fetch"
+	"github.com/Zen1th53/marshal/internal/install/update/find"
+	"github.com/Zen1th53/marshal/internal/install/update/replace"
+)
+
+// Updater looks for a newer release and puts it in place.
+type Updater struct {
+	Current string                 // the version that is running
+	API     string                 // the repository at the GitHub API
+	Pages   string                 // the repository on the website
+	Program func() (string, error) // the program file to replace
+
+	busy   sync.Mutex // held while an update is put in place
+	mu     sync.Mutex
+	placed string // the version already put in place, which runs after a restart
+}
+
+// Found is the answer to "is there something newer".
+type Found struct {
+	Newer    bool
+	Version  string
+	Page     string
+	Sentence string
+	Failed   bool
+}
+
+// Event is one line of an update. The last one has Done or Failed.
+type Event struct {
+	Line   string
+	Done   bool
+	Failed bool
+}
+
+// Look asks for the newest release. It changes nothing.
+func (u *Updater) Look(ctx context.Context) Found {
+	if !find.IsRelease(u.Current) {
+		return Found{Sentence: "This Marshal was not built as a release, so it does not update itself."}
+	}
+	version, page, err := find.Newest(ctx, u.API, u.Pages)
+	if err != nil {
+		return Found{Failed: true, Sentence: "Marshal could not find out whether there is a newer version."}
+	}
+	u.mu.Lock()
+	placed := u.placed
+	u.mu.Unlock()
+	have := u.Current
+	if placed != "" {
+		have = placed
+	}
+	found := Found{Version: version, Page: page}
+	switch {
+	case find.Newer(have, version):
+		found.Newer = true
+		found.Sentence = fmt.Sprintf("Marshal %s is there; you have %s.", version, have)
+	case placed != "":
+		found.Sentence = restart(placed)
+	default:
+		found.Sentence = "You have the newest Marshal."
+	}
+	return found
+}
+
+// Install puts a version found by Look in place. The channel is closed after
+// exactly one event with Done or Failed. Cancelling ctx stops the update for as
+// long as the program has not been replaced.
+func (u *Updater) Install(ctx context.Context, version string) <-chan Event {
+	// There are fewer lines than places, so sending never waits for a reader.
+	events := make(chan Event, 16)
+	go func() {
+		defer close(events)
+		if err := u.install(ctx, version, func(line string) { events <- Event{Line: line} }); err != nil {
+			line := err.Error()
+			if ctx.Err() != nil {
+				line = "The update was stopped, and nothing was changed."
+			}
+			events <- Event{Line: line, Failed: true}
+			return
+		}
+		events <- Event{Line: restart(version), Done: true}
+	}()
+	return events
+}
+
+func (u *Updater) install(ctx context.Context, version string, line func(string)) error {
+	if !u.busy.TryLock() {
+		return errors.New("An update is already running.")
+	}
+	defer u.busy.Unlock()
+	u.mu.Lock()
+	placed := u.placed
+	u.mu.Unlock()
+	if placed == version {
+		return nil
+	}
+	if !find.Newer(u.Current, version) {
+		return errors.New("This version is not newer than the one you have, so nothing was changed.")
+	}
+	if runtime.GOOS != "linux" && runtime.GOOS != "darwin" || runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
+		return errors.New("There is no Marshal release for this computer.")
+	}
+	program, err := u.Program()
+	if err != nil {
+		return errors.New("Marshal could not find its own program file, so nothing was changed.")
+	}
+	place, err := replace.Prepare(program)
+	if err != nil {
+		return err
+	}
+	defer place.Discard()
+	content, err := fetch.Program(ctx, u.Pages, version, runtime.GOOS, runtime.GOARCH, line)
+	if err != nil {
+		return err
+	}
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	kept, err := place.Put(content, time.Now())
+	if err != nil {
+		return err
+	}
+	u.mu.Lock()
+	u.placed = version
+	u.mu.Unlock()
+	line("The version you had is kept as " + kept + ".")
+	return nil
+}
+
+func restart(version string) string {
+	return "Marshal " + version + " is in place and runs after a restart."
+}
