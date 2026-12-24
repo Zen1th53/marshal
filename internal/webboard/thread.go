@@ -406,7 +406,7 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 			row.Delivery = src.Delivery[src.First+seq]
 		}
 		if t.After != "" {
-			row.After = out.maskField(t.After, nil, known, secrets, false)
+			row.After = plainReply(out.maskField(t.After, nil, known, secrets, false))
 		}
 		if t.Cut != "" {
 			row.Cut, row.Advice = t.Cut, t.CutAdvice()
@@ -467,7 +467,7 @@ func (s *Server) mapThreadWindow(src ThreadSource, snapshot vm.Thread, secrets, 
 		for _, g := range groups {
 			out.maskFields(g.fields, g.inputs, known, secrets, partial || g.pending, snapshot.Truncated)
 			for j, i := range g.indices {
-				row.Blocks[i].Text = g.fields[j]
+				row.Blocks[i].Text = plainReply(g.fields[j])
 			}
 		}
 		for i := range row.Blocks {
