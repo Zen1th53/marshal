@@ -916,6 +916,9 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 				if taken := w.taken(p, e.ID, m.ID); taken != "" {
 					v.Rows[len(v.Rows)-1].Off, v.Rows[len(v.Rows)-1].Note = true, taken
 				}
+				if p.ofSecond && e.NotSecond {
+					v.Rows[len(v.Rows)-1].Off = true
+				}
 			}
 			if len(e.Models) == 0 {
 				sentence := "It has not told its models."

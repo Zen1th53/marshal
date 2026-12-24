@@ -426,10 +426,14 @@ func (w *window) swap() {
 		return
 	}
 	lead := w.present()
-	n := w.nameParts(w.second)
+	n, second := w.nameParts(w.second), w.engine(lead.EngineID)
+	if second.NotSecond {
+		w.notice = cmp.Or(oneLine(second.AsSecond), second.Name+" cannot be the second model.")
+		return
+	}
 	w.setPair(w.second, lead)
 	if !w.busy {
-		w.notice = strings.TrimSpace(inWords(n.Engine, n.Model) + " leads from the next message on. " + oneLine(w.engine(lead.EngineID).AsSecond))
+		w.notice = strings.TrimSpace(inWords(n.Engine, n.Model) + " leads from the next message on. " + oneLine(second.AsSecond))
 	}
 }
 
@@ -544,7 +548,7 @@ func (w *window) pairRows(p *page) []screen.Row {
 	}
 	say("The second only advises: Marshal opens its engine in reading mode, where there is one, and says no to every change it asks for.", screen.Quiet)
 	if e := w.engine(w.second.EngineID); w.paired() && !p.ofSecond && e.AsSecond != "" { // else it stands in the list
-		say(e.Name+": "+oneLine(e.AsSecond), screen.Normal)
+		say(oneLine(e.AsSecond), screen.Normal)
 	}
 	if p.ofSecond {
 		say("Below you choose the second.", screen.Quiet)
@@ -599,7 +603,7 @@ func (w *window) taken(p *page, engine, model string) string {
 func (w *window) chooseSecond(engine, model int) {
 	e := w.engines[engine]
 	m := e.Models[model]
-	if w.taken(w.page, e.ID, m.ID) != "" {
+	if e.NotSecond || w.taken(w.page, e.ID, m.ID) != "" {
 		return
 	}
 	c := Choice{EngineID: e.ID, ModelID: m.ID}

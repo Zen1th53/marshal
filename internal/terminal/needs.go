@@ -57,6 +57,7 @@ type Needs struct {
 	// tell: a result was accepted or declined, a worker has ended or met a limit, a copy, a
 	// task or a memory came or went. It does not say what, and one signal can stand for
 	// several. Without it the window looks every few seconds. It may be nil.
+	// It ends with ctx.
 	Changed func(ctx context.Context) <-chan struct{}
 	// Notices are sentences of Marshal that belong to no reply. They are asked for
 	// once, at the start, and shown on a card until a click. It may be nil.
@@ -566,10 +567,12 @@ type Engine struct {
 	// in, which the settings for conversations do not change. While it is "", nothing
 	// is said about their permissions.
 	WorkPermission string
-	// AsSecond is one plain sentence that the user has to know before this engine becomes
-	// the second of two models, such as that nothing keeps it from changing files, or that it
-	// cannot be the second; "" when it has a mode in which it cannot change anything.
-	AsSecond string
+	// AsSecond is what is said in plain words that the user has to know before this engine becomes
+	// the second of two models, such as that nothing keeps it from changing files; "" when it
+	// has a mode in which it cannot change anything. With NotSecond it cannot be the second at
+	// all, and AsSecond says why.
+	AsSecond  string
+	NotSecond bool
 }
 
 // Permission is a permission mode of an engine: it decides what the engine asks
@@ -878,6 +881,7 @@ type Run struct {
 	GoneOn              bool   // a later run goes on from this one, so this one waits for nobody
 	Next                string // ID of the newest version, "" when it is not known
 	From                string // ID of the run it goes on from, or "": while it runs, that one does not wait for the user
+	Settled             bool   // it met a limit, but waits for nobody any more, as when its task was built anew
 	takenUp             bool   // such a one runs now
 	// Dropped is what is in the user's branch and would go with a merge of this work, after
 	// a worker had brought the two together.

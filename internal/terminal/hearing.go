@@ -13,24 +13,30 @@ import (
 // a worker that met a limit, a copy that was saved, a memory. What waits is counted anew,
 // and the open page is read again in its place.
 
-// changesEvery is how often that is looked for where nobody signals it.
-const changesEvery = 3 * time.Second
+// changesEvery is how often that is looked for where nobody signals it. With the signal it
+// is done more seldom, for what another Marshal changes in the same project.
+const changesEvery, seldom = 3 * time.Second, 5
 
 func (w *window) followChanges(each time.Duration) {
 	w.stream(func(ctx context.Context) {
+		var changed <-chan struct{}
 		if w.needs.Changed != nil {
-			if changed := w.needs.Changed(ctx); changed != nil {
-				for range changed {
-					w.post(w.lookAround)
-				}
-			}
+			changed = w.needs.Changed(ctx)
 		}
-		every := time.NewTicker(each) // also when the signals have broken off
+		every := time.NewTicker(each)
 		defer every.Stop()
+		if changed != nil {
+			every.Reset(seldom * each)
+		}
 		for {
 			select {
 			case <-ctx.Done():
 				return
+			case _, open := <-changed:
+				if !open { // nobody signals any more
+					changed = nil
+					every.Reset(each)
+				}
 			case <-every.C:
 			}
 			w.post(w.lookAround)
@@ -96,7 +102,7 @@ func (w *window) runs() ([]Run, error) {
 // met reports whether a limit has ended a run, which waits for the user to say how it goes
 // on.
 func (r Run) met() bool {
-	return r.Limit != nil && (r.State == RunFailed || r.State == RunStopped) && r.Branch != "" && !r.GoneOn && !r.takenUp
+	return r.Limit != nil && !r.Settled && (r.State == RunFailed || r.State == RunStopped) && r.Branch != "" && !r.GoneOn && !r.takenUp
 }
 
 // word is how a run stands.

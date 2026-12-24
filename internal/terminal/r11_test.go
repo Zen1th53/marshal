@@ -100,9 +100,12 @@ func TestLimitedWorkerWaits(t *testing.T) {
 }
 
 func TestWhatWaitsIsCounted(t *testing.T) {
+	if !(Run{State: RunFailed, Branch: "b", Limit: &UsedUp{}}).met() || (Run{State: RunFailed, Branch: "b", Limit: &UsedUp{}, Settled: true}).met() {
+		t.Error("who waits")
+	}
 	met, done := Run{State: RunFailed, Branch: "b", Limit: &UsedUp{}}, Run{State: RunFinished, Branch: "b"}
-	for want, all := range map[string][]Run{"": nil, "A worker met a limit": {met}, "2 workers met a limit": {met, met},
-		"2 pieces of work wait for you": {met, done}, "2 results wait for you": {done, done}} {
+	for want, all := range map[string][]Run{"": nil, "A worker met a limit": {met}, "2 pieces of work wait for you": {met, done}, "2 workers met a limit": {met, met},
+		"2 results wait for you": {done, done}} {
 		if got := (&window{results: all}).resultsButton().Label; got != want {
 			t.Errorf("%q, not %q", got, want)
 		}
@@ -239,6 +242,12 @@ func TestSecondThatCanWrite(t *testing.T) {
 	s.tap("Swift")
 	s.sees("The second: Engine Two Swift")
 	s.sees(warning)
+	s.post(func(w *window) {
+		w.engines[0].NotSecond, w.engines[0].AsSecond = true, "Engine One cannot advise only."
+	})
+	s.tap("[ Swap ]") // the lead would become the second
+	s.sees("Engine One cannot advise only.")
+	s.sees("The lead: Engine One Large")
 }
 
 // On a light ground the words have dark colours, and the ground stays the terminal's.
