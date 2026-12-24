@@ -88,8 +88,9 @@ function display(value) {
     .replace(/\bhttps?:\/\/[^\s"'<>`)\]]+/gi, "[a link]")
     .replace(/(?:localhost|127\.0\.0\.1|\[::1\]):\d+[^\s"'<>`)\]]*/gi, "[a link]")
     .replace(/(--(?:[\w-]+[-_])?(?:token|password|secret|api[-_]?key))(?:=|\s+)(?:"[^"]*"|'[^']*'|\S+)/gi, "$1 " + hidden)
-    .replace(/["']?[\w-]*(?:token|secret|passw(?:or)?d|api[-_]?key|authorization|cookie)[\w-]*["']?\s*[:=]\s*(?:(?:bearer|basic)\s+)?(?:"[^"]*"|'[^']*'|[^\s,;]+)/gi, hidden)
-    .replace(/\bbearer\s+\S+/gi, hidden)
+    // Nobody can tell where such a value ends, so the rest of its line goes too.
+    .replace(/["']?[\w-]*(?:token|secret|passw(?:or)?d|api[-_]?key|authorization|cookie)[\w-]*["']?\s*[:=][^\n]*/gi, hidden)
+    .replace(/\bbearer\s[^\n]*/gi, hidden)
     .replace(/\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)\S+/gi, hidden)
     .replace(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g, "[an account]")
     .replace(/(?:file:\/\/)?(?:\b[a-z]:)?[\\/](?:users|home|private|tmp|root)[\\/][^\s"'<>`)\],;]*|~[\\/][^\s"'<>`)\],;]*/gi, place);

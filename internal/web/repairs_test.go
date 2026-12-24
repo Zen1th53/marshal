@@ -230,13 +230,13 @@ func TestLogsSayWhy(t *testing.T) {
 	}
 	b := newBrowser(t)
 	b.module("logs", "console-logs.js")
-	b.js.Set("lines", []string{why, "Failed: api_key=sk-abcdef123456 was refused", "Authorization: Bearer abc.def ended", "Open /Users/ann", "It names C:\\Users\\ann\\x.txt",
-		"password: 'two words' is wrong", "http://127.0.0.1:80\n80/?t=abc"})
+	b.js.Set("lines", []string{why, "The key sk-abcdef123456 was refused", "Sent Authorization: Token abc123", "Got Cookie: session=abc; csrf=def", "With password: seven words", "Then bearer abc, def", "Open /Users/ann", "It names C:\\Users\\ann\\x.txt",
+		"http://127.0.0.1:80\n80/?t=abc"})
 	b.run(`const host = document.createElement("div"); document.body.append(host);
 	  logs.mountConsoleLogs(host, {activity: lines.map((text, i) => ({id: "l" + i, at: "2026-01-02T10:00:0" + i + "Z", last: "2026-01-02T10:00:0" + i + "Z", kind: "turn", text, tone: "bad"}))});
 	  globalThis.logged = host.textContent`)
-	got := b.says(`logged`, "The turn failed: could not write …/plan.txt, see [a link] and ask [an account]", "was refused", "ended", "It names …/x.txt", "7 errors")
-	for _, secret := range []string{"ann", "abc", "sk-", "two words", "127.0"} {
+	got := b.says(`logged`, "The turn failed: could not write …/plan.txt, see [a link] and ask [an account]", "The key [hidden] was refused", "Got [hidden]", "It names …/x.txt", "9 errors")
+	for _, secret := range []string{"ann", "abc", "sk-", "def", "words", "127.0"} {
 		if strings.Contains(got, secret) {
 			t.Errorf("the logs show %q: %s", secret, got)
 		}
@@ -354,4 +354,63 @@ func TestMapNamesAndLayers(t *testing.T) {
 	  at("Store").onclick({shiftKey: true}); at("Web interface").onclick({shiftKey: true}); at("Price calculation").onpointerenter({})`)
 	b.says(`["Store", "Web interface", "Price calculation"].map(n => slot.querySelectorAll(".ca-node").find(e => e.getAttribute("aria-label") === n).getAttribute("class")).join("|")`, "ca-node|ca-node|ca-node ca-dim")
 	b.calm()
+}
+
+// A page that lost its session says what helps: Marshal can run at another
+// address, so nobody is told to start it as if it did not.
+func TestTheWayBackIsSaid(t *testing.T) {
+	t.Parallel()
+	needs := newOutside().needs()
+	needs.Conversation.Notices = func() []string { return []string{"Something to close."} }
+	_, p := openWith(t, needs)
+	p.shows("notices.0", "Something to close.")
+	for name, c := range map[string]struct{ answer, want string }{
+		"nobody answers":     {`throw new Error("gone")`, "Marshal is not answering. If Marshal is running, press “Open in browser” in its terminal window. If not, start it in this folder."},
+		"the key is refused": {`return {ok: false, status: 401, headers: {get: () => ""}, text: async () => "{}", json: async () => ({})}`, "This page could not be opened again. Marshal is running, but it does not know this page any more. Press “Open in browser” in its terminal window."},
+	} {
+		b := newBrowser(t)
+		b.whole(p)
+		// The next thing it asks for is refused: Marshal was started anew.
+		b.run(`localStorage.getItem = () => globalThis.lost ? null : "key"; localStorage.removeItem = () => { globalThis.lost = true; };
+		  globalThis.fetch = async () => ({ok: false, status: 401, headers: {get: () => ""}, text: async () => "{}", json: async () => ({})});
+		  document.querySelector("#console-notice button").onclick()`)
+		b.says(`String(document.querySelector("#console-again").hidden)`, "false")
+		b.run(`
+		  globalThis.fetch = async () => { ` + c.answer + ` }; document.querySelector("#console-again").click()`)
+		if got := b.run(`document.querySelector("#offline").textContent`).String(); got != c.want {
+			t.Errorf("%s: %q", name, got)
+		}
+	}
+}
+
+// What waits in the memory is not "nothing", and a step that nobody timed has no
+// time.
+func TestWaitingMemoryAndUntimedStep(t *testing.T) {
+	t.Parallel()
+	o := newOutside()
+	needs := o.needs()
+	needs.Memory.Waiting = func() ([]web.Candidate, error) {
+		return []web.Candidate{{Memory: web.Memory{ID: "m", Title: "Port"}}}, nil
+	}
+	_, p := openWith(t, needs)
+	p.shows("places.memory.waiting.0.id", "m")
+	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
+	p.act(p.now(f), "say", map[string]any{"action": "say", "text": "bad button"})
+	p.until("the end", func(f frame) bool { return len(f.Thread.Turns) == 1 && f.Thread.Turns[0].State == "failed" })
+	b := newBrowser(t)
+	feed := b.whole(p)
+	feed()
+	feed()
+	b.says(`document.querySelector("#console-lead").textContent`, "One memory waits for your word.")
+
+	c := newBrowser(t)
+	c.module("consoleNames", "console-engines.js")
+	c.script("console-marks.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-reading.js", "console-thread.js",
+		"console-composer.js", "console-provider.js", "console-conversation.js")
+	c.run(talkPage)
+	c.run(`talk.update(frame([{id: "t1", state: "complete", prompt: "Hello", blocks: [{id: "b1", kind: "tool_use", state: "complete", text: "Read a.go", tookMs: 0}, {id: "b2", kind: "tool_use", state: "complete", text: "Read b.go", tookMs: 4}]}]))`)
+	if got := c.says(`at.thread.textContent`, "Read a.go", "4 ms"); strings.Contains(got, "0 ms") {
+		t.Errorf("a time that nobody measured is shown: %s", got)
+	}
+	c.calm()
 }

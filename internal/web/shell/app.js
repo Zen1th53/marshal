@@ -35,7 +35,8 @@
     } catch (e) { return ""; }
   }
   // openAgain trades the key for a link and goes there. When that is refused,
-  // only a new link of Marshal helps, and the page says so.
+  // only a new link of Marshal helps, and the page says so. When nobody answers,
+  // Marshal can be closed or run at another address: the page cannot tell.
   var otherWay = " Marshal is running, but it does not know this page any more. Press “Open in browser” in its terminal window.";
   function openAgain() {
     var button = $("console-again"), key = againKey();
@@ -2745,14 +2746,14 @@
   }
 
   // Without a session there is one way back: the button; without a key for it,
-  // a new link of the Marshal that answered; and a new start when none did.
+  // a new link of Marshal, which has to be started for that when it is closed.
   function disconnected(why, gone, answered) {
     if (!downAt) downAt = performance.now();
     var o = $("offline");
     o.hidden = false;
     var canOpen = !token && !gone && !!againKey();
     $("console-again").hidden = !canOpen;
-    if (!token) offlineMessage = why + (canOpen ? "" : answered ? otherWay : gone ? " Start Marshal again in this folder." : " Press “Open in browser” in Marshal's terminal window, or start Marshal in this folder.");
+    if (!token) offlineMessage = why + (canOpen ? "" : answered ? otherWay : " If Marshal is running, press “Open in browser” in its terminal window. If not, start it in this folder.");
     else offlineMessage = "Disconnected from Marshal. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;

@@ -41,9 +41,10 @@ type Chat struct {
 	attached map[string]File
 	answers  map[string]*settled
 	order    []string
-	pointed  *pointed // what goes with the next message
-	ended    func()   // called after every reply
-	notices  []string // sentences that belong to no reply, until they are closed
+	pointed  *pointed  // what goes with the next message
+	ended    func()    // called after every reply
+	start    [3]string // what Start answered last: engine, model, effort
+	notices  []string  // sentences that belong to no reply, until they are closed
 }
 
 // pointed is a place on the map that the next message is about.
@@ -138,11 +139,19 @@ func (c *Chat) Begin(changed func()) {
 }
 
 // Again asks once more what a new conversation starts with, after a setting was
-// changed, so that an empty conversation shows it.
+// changed, so that an empty conversation shows it. The engines are asked only
+// when that is something else now: one that does not answer costs a start.
 func (c *Chat) Again() {
+	if c.needs.Start == nil {
+		return
+	}
+	engine, model, effort := c.needs.Start()
 	c.mu.Lock()
-	t := c.open
+	t, same := c.open, c.start == [3]string{engine, model, effort}
 	c.mu.Unlock()
+	if same {
+		return
+	}
 	c.begin(t)
 	c.look()
 	c.changed()
@@ -218,6 +227,7 @@ func (c *Chat) begin(t *talk) {
 	engine, model, effort := c.needs.Start()
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	c.start = [3]string{engine, model, effort}
 	if len(t.turns) > 0 || t.picked {
 		return
 	}
