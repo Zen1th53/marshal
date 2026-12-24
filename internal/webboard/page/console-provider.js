@@ -591,6 +591,10 @@ function createConsoleProvider(composer, board, sent) {
     return now?.name || c?.current || "";
   }
 
+  // A mode the owner chose can hold although this connection does not list it.
+  const kept = kind => kind === "mode" && facts?.keptMode || "";
+  const inForce = kind => [chosen(kind), kept(kind)].filter((name, i, all) => name && all.indexOf(name) === i).join(" · ");
+
   function open(what, source) {
     shut();
     shown = what;
@@ -629,6 +633,7 @@ function createConsoleProvider(composer, board, sent) {
     const options = offered(kind);
     const many = {model: "models", level: "thinking levels", mode: "modes"}[kind];
     if (!options) return "The " + many + " of " + nameOf(looked()) + " are not known yet.";
+    if (!options.length && kept(kind)) return kept(kind) + " is in force, chosen by you. It holds since this conversation started, and it cannot be changed here.";
     if (!options.length) return nameOf(looked()) + " does not offer a choice of " + many + " here.";
     return "";
   }
@@ -869,7 +874,8 @@ function createConsoleProvider(composer, board, sent) {
     const known = value => value || "Not known yet.";
     const offers = can => can === true ? "Yes." : can === false ? who() + " does not offer it." : "Not known yet.";
     const f = facts || {}, can = f.can || {};
-    const pickable = kind => chosen(kind) ? chosen(kind) + (f[kind].chosenBy === "owner" ? " (chosen by you)" : "") : why(kind) || "Not known yet.";
+    const pickable = kind => [chosen(kind) && chosen(kind) + (f[kind].chosenBy === "owner" ? " (chosen by you)" : ""),
+      kept(kind) && kept(kind) + " (chosen by you, in force since the start)"].filter(Boolean).join(" · ") || why(kind) || "Not known yet.";
     row("Provider", (provider ? who() : "Not known yet.") + (f.cliVersion ? " " + f.cliVersion : ""));
     row("Connection", !f.connection ? undefined : f.connection === "direct" ? "Marshal's own connection." : "Over the ACP adapter " + f.connection.replace(/^ACP /, "") + ".");
     row("Title", f.title || undefined);
@@ -970,8 +976,8 @@ function createConsoleProvider(composer, board, sent) {
     const writes = owner && !!input.value.trim() && !/^\s*\//.test(composer.text()) && !pictures.length;
     const labels = Object.keys(kinds).map(kind => {
       // What is not known takes no room beside the box.
-      const unknown = kind === "model" ? "Model" : !facts?.[kind]?.options?.length ? "" : kind === "mode" ? "Mode" : "Thinking";
-      return [kind, setting?.kind === kind ? "setting…" : chosen(kind) || unknown];
+      const unknown = kind === "model" ? "Model" : inForce(kind) || !facts?.[kind]?.options?.length ? "" : kind === "mode" ? "Mode" : "Thinking";
+      return [kind, setting?.kind === kind ? "setting…" : inForce(kind) || unknown];
     });
     const key = JSON.stringify([parts, dirty, setting?.kind, setting?.option, owner, online, labels, running(), facts?.can?.steer, writes]);
     if (key !== drawnBar) {
@@ -994,7 +1000,7 @@ function createConsoleProvider(composer, board, sent) {
         // The words on the way, for the eye. A screen reader hears "setting…".
         if (next) pick[kind].setAttribute("data-next", next.name || next.id);
         else pick[kind].removeAttribute("data-next");
-        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + (setting?.kind === kind || chosen(kind) ? now : "not known yet"));
+        pick[kind].setAttribute("aria-label", kinds[kind] + ": " + (setting?.kind === kind || inForce(kind) ? now : "not known yet"));
         if (kind !== "model") pick[kind].hidden = !now;
         pick[kind].disabled = !online;
       }
@@ -1055,7 +1061,7 @@ function createConsoleProvider(composer, board, sent) {
     provider = (facts?.provider || frame.marshal?.provider || "").trim().toLowerCase();
     owner = !!frame.act;
     quotas = frame.limits || [];
-    engines = frame.settings?.engines || {};
+    engines = {...frame.settings?.engines, ...frame.settings?.talked}; // what it offered when it talked comes first
     dirty = frame.console?.status?.repository?.dirty || 0;
     mode = frame.console?.mode || "";
     const pct = frame.console?.status?.contextPct;

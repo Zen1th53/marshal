@@ -227,7 +227,7 @@ test('mask before search and expansion, omit private fields and unsupported cont
   assert.equal(v.all('a').length, 0);
   for (let i = 0; i < rows.length; i++) {
     v.all('cl-toggle')[i].press();
-    assert.match(v.one('cl-more').textContent, /redacted/);
+    assert.match(v.one('cl-more').textContent, /Not shown here/);
     assert.doesNotMatch(v.host.textContent, /127\.0|localhost|sample-value|example|hidden|token=|\?t=/);
   }
   const query = v.one('input');

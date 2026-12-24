@@ -227,7 +227,7 @@ test('no Board link or credential reaches the page or the search', async () => {
       check(!leak.test(t.logs.textContent), 'sample ' + i + ', line ' + n);
       t.logs.all('cl-toggle')[n].fire('click');
     }
-    check(t.logs.textContent.includes('[redacted]'), 'sample ' + i + ': nothing was masked');
+    check(t.logs.textContent.includes('Not shown here'), 'sample ' + i + ': nothing was masked');
     check(t.logs.all('a').length === 0, 'sample ' + i + ': a link was drawn');
     const search = t.logs.all('input')[0];
     for (const text of ['sample', '127.0', 't=']) {

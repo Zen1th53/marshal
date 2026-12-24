@@ -198,7 +198,7 @@ test("updates are bounded, equal frames keep nodes and a new run clears the list
   assert.equal(p.one("cl-message").textContent, "line 61");
   p.all("cl-toggle").at(-1).click();
   assert.doesNotMatch(p.logs.textContent, /synthetic/);
-  assert.match(p.one("cl-more").textContent, /redacted/);
+  assert.match(p.one("cl-more").textContent, /Not shown here/);
   const first = p.one("cl-toggle");
   p.show();
   assert.equal(p.one("cl-toggle"), first);

@@ -361,5 +361,5 @@ func webManualResult(op, text string) string {
 			return "Tasks saved. Choose Approve plan to record approval."
 		}
 	}
-	return manualTerminalHint.ReplaceAllString(text, "")
+	return webWords(manualTerminalHint.ReplaceAllString(text, ""))
 }

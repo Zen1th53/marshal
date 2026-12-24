@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 )
 
@@ -102,10 +103,11 @@ func TestFrameCarriesNoTokenOrRefs(t *testing.T) {
 
 // excluded are the view model fields the browser never gets.
 var excluded = map[string]bool{
-	"Decision.Link": true, // the architecture review URL with its token
-	"Decision.Refs": true, // collector ids
-	"CardLine.Ref":  true,
-	"Inbox.Refs":    true,
+	"Decision.Link":    true, // the architecture review URL with its token
+	"Decision.Refs":    true, // collector ids
+	"CardLine.Ref":     true,
+	"Inbox.Refs":       true,
+	"Inbox.BesideRefs": true, // BesideOpen carries what a press needs
 	// The terminal home's own: the page is the Web Board.
 	"Board.Web": true,
 	// The terminal Run view's collapsed earlier runs; the browser gets the
@@ -806,6 +808,14 @@ func TestFrameNamesTheConnection(t *testing.T) {
 	f := FromBoard(vm.Board{Marshal: vm.Marshal{Provider: "codex", Connection: "direct"}})
 	if f.Marshal.Connection != "direct" {
 		t.Fatalf("%+v", f.Marshal)
+	}
+}
+
+// The mode the owner chose before this connection reaches the page.
+func TestFrameNamesTheKeptMode(t *testing.T) {
+	c := conversationForFrame(ThreadSource{Conversation: "chat", Facts: &control.SessionFacts{KeptMode: "read-only"}})
+	if c == nil || c.Facts == nil || c.Facts.KeptMode != "read-only" {
+		t.Fatalf("%+v", c)
 	}
 }
 

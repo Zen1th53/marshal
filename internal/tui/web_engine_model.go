@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"slices"
@@ -87,17 +88,17 @@ func (w *Workspace) webSwitchEngine(ctx context.Context, conversation, request, 
 func (w *Workspace) changeEngineAndModel(ctx context.Context, run *webEngineSwitch) (webboard.ProviderReply, error) {
 	engine := marshalDisplayName(run.provider)
 	// The model is checked before anything of this conversation is touched.
-	look, cancel := context.WithTimeout(ctx, webEngineWait)
-	catalog, err := webEngineCatalog(look, w, run.provider)
-	cancel()
-	if err != nil {
-		return webboard.ProviderReply{}, fmt.Errorf("%w: %s could not say which models it offers, so nothing was changed", model.ErrUnavailable, engine)
-	}
-	name := ""
-	for _, m := range catalog.Models {
-		if m.ID == run.model {
-			if name = m.Name; name == "" {
-				name = m.ID
+	name := w.webTalkedModel(run.provider, run.model)
+	if name == "" {
+		look, cancel := context.WithTimeout(ctx, webEngineWait)
+		catalog, err := webEngineCatalog(look, w, run.provider)
+		cancel()
+		if err != nil {
+			return webboard.ProviderReply{}, fmt.Errorf("%w: %s could not say which models it offers, so nothing was changed", model.ErrUnavailable, engine)
+		}
+		for _, m := range catalog.Models {
+			if m.ID == run.model {
+				name = cmp.Or(m.Name, m.ID)
 			}
 		}
 	}

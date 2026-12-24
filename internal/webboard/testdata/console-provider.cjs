@@ -241,6 +241,12 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
     assert.match(n.dialog.textContent, new RegExp("Claude does not offer a choice of " + line));
     n.key("Escape");
   }
+  // A mode that holds since the start is named although nothing can be chosen.
+  n.show({...none(), keptMode: "read-only"});
+  assert.match(n.button("Mode:").textContent, /read-only/);
+  n.button("Mode:").fire("click");
+  assert.match(n.dialog.textContent, /read-only is in force, chosen by you/);
+  n.key("Escape");
   n.button("Add a picture").fire("click");
   assert.match(n.text(), /Claude does not offer pictures/);
   n.type("x"); n.key("Escape"); await settle();
@@ -283,6 +289,15 @@ const none = () => ({...full(), commands: [], model: {current: "", options: []},
   assert.doesNotMatch(s.text(), /setting…|not changed|Not now/, "the late answer is not this conversation's");
   assert.equal(s.button("Model").disabled, false);
   assert.equal(s.posts.find(b => b.action === "model").conversation, "chat-1");
+
+  // What an engine offered when it talked is what can be chosen there.
+  const again = setup(() => ({status: "done", place}));
+  again.show(full(), {settings: {engines: {codex: {model: {options: [{id: "raw", name: "Raw"}]}}}, talked: {codex: {model: {options: [{id: "own", name: "Its own"}]}}}}});
+  await settle();
+  again.button("Model").fire("click");
+  again.dialog.querySelector(".cp-makers").children.find(b => /Codex/.test(b.textContent)).fire("click");
+  assert.match(again.dialog.textContent, /Its own/);
+  assert.doesNotMatch(again.dialog.textContent, /Raw/);
 
   // A model of another engine: Marshal answers while the new conversation has
   // said nothing yet. The window stays open and shows what Marshal said.

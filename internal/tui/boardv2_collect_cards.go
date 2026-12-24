@@ -54,6 +54,7 @@ func (w *Workspace) collectV2CardsFrom(b *vm.Board, in flowIn) {
 			if b.Decision == nil || candidate.kind != d.kind || candidate.key != d.key {
 				b.Home.OtherDecisions++
 				b.Inbox.Beside = append(b.Inbox.Beside, w.redactedLabel(candidate.card.Title))
+				b.Inbox.BesideRefs = append(b.Inbox.BesideRefs, candidate.key)
 			}
 		}
 	}

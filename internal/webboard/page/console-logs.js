@@ -39,7 +39,8 @@ export function logRows(frame) {
   const rows = [];
   for (const e of (frame.activity || []).slice(0, limit).reverse()) {
     const level = e.tone === "bad" ? "error" : e.tone === "warn" ? "warn" : "info";
-    rows.push({ source: "event", id: e.id, task: e.task, branch: e.branch, at: e.last || e.at, first: e.at, kind: e.kind,
+    // What happened to a task's worker is a line of that worker.
+    rows.push({ source: e.task && e.kind === "signal" ? "worker" : "event", id: e.id, task: e.task, branch: e.branch, at: e.last || e.at, first: e.at, kind: e.kind,
       text: e.text, detail: e.detail, count: e.count, level });
   }
   for (const step of (frame.steps?.items || []).slice(0, limit).reverse()) {
@@ -76,7 +77,7 @@ function display(value) {
   const sensitive = /(?:token|secret|passw(?:or)?d|api[-_]?key|authorization|cookie)["']?[:=]|bearer|-----BEGIN.*PRIVATEKEY/i;
   const credential = /--(?:[\w-]+[-_])?(?:token|password|secret|api[-_]?key)\b|\b(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-)\S+/i;
   if (link.test(compact) || personal.test(compact) || sensitive.test(compact) || credential.test(value)) {
-    return "[redacted]";
+    return "Not shown here: it names a link, a folder or a sign-in.";
   }
   return value.length > 4000 ? value.slice(0, 4000) + "…" : value;
 }

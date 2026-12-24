@@ -1,9 +1,11 @@
 package tui
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -11,6 +13,7 @@ import (
 
 	"github.com/Zen1th53/marshal/internal/adapter/providers"
 	"github.com/Zen1th53/marshal/internal/app"
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/board/vm"
 	"github.com/Zen1th53/marshal/internal/project"
 	"github.com/Zen1th53/marshal/internal/settingscatalog"
@@ -31,7 +34,8 @@ const (
 type webEngineState struct {
 	mu      sync.Mutex
 	lists   map[string]settingscatalog.EngineChoices
-	next    map[string]time.Time // when to ask an engine again
+	talked  map[string]settingscatalog.EngineChoices // what each engine offered in its last conversation
+	next    map[string]time.Time                     // when to ask an engine again
 	reading bool
 
 	switches []*webEngineSwitch
@@ -98,7 +102,7 @@ func (w *Workspace) readWebEngine(ctx context.Context, provider string) {
 	read := err == nil && len(catalog.Models) > 0
 	if read {
 		s.next[provider] = boardNow().Add(webEnginesKeep)
-		s.lists[provider] = engineChoices(catalog)
+		s.lists[provider] = engineChoices(provider, catalog)
 	} else {
 		// A list that was read earlier stays.
 		s.next[provider] = boardNow().Add(webEnginesRetry)
@@ -111,7 +115,7 @@ func (w *Workspace) readWebEngine(ctx context.Context, provider string) {
 
 // engineChoices is a list as the page shows it. The levels are those of all its
 // models, in the order in which the engine names them.
-func engineChoices(catalog providers.Catalog) settingscatalog.EngineChoices {
+func engineChoices(provider string, catalog providers.Catalog) settingscatalog.EngineChoices {
 	out := settingscatalog.EngineChoices{
 		Model: settingscatalog.EngineOptions{Options: []settingscatalog.EngineOption{}},
 		Level: settingscatalog.EngineOptions{Options: []settingscatalog.EngineOption{}},
@@ -119,8 +123,11 @@ func engineChoices(catalog providers.Catalog) settingscatalog.EngineChoices {
 	var levels []string
 	for _, m := range catalog.Models {
 		name := m.Name
-		if name == "" {
-			name = m.ID
+		if name == "" || name == m.ID {
+			name = v2ModelName(provider, m.ID)
+			if name == m.ID && provider == "claude" {
+				name = strings.ToUpper(name[:1]) + name[1:] // "opus" is Opus
+			}
 		}
 		out.Model.Options = append(out.Model.Options, settingscatalog.EngineOption{ID: m.ID, Name: name, Levels: slices.Clone(m.Efforts)})
 		for _, level := range m.Efforts {
@@ -131,6 +138,45 @@ func engineChoices(catalog providers.Catalog) settingscatalog.EngineChoices {
 		}
 	}
 	return out
+}
+
+// webEngineTalked keeps the models that the engine of a conversation offers in
+// it. They can be others than those of its catalog, and they are what can be
+// chosen when the owner comes back to this engine.
+func (w *Workspace) webEngineTalked(facts *control.SessionFacts) {
+	if facts == nil || facts.Provider == "" || len(facts.Model.Options) == 0 {
+		return
+	}
+	options := func(from []control.Choice) (out []settingscatalog.EngineOption) {
+		for _, o := range from {
+			if o.Forbidden == "" {
+				out = append(out, settingscatalog.EngineOption{ID: string(o.ID), Name: cmp.Or(o.Name, string(o.ID)), Meaning: string(o.Meaning)})
+			}
+		}
+		return out
+	}
+	list := settingscatalog.EngineChoices{Model: settingscatalog.EngineOptions{Options: options(facts.Model.Options)}, Level: settingscatalog.EngineOptions{Options: options(facts.Level.Options)}}
+	s := &w.webEngines
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.talked == nil {
+		s.talked = map[string]settingscatalog.EngineChoices{}
+	}
+	s.talked[string(facts.Provider)] = list
+}
+
+// webTalkedModel is the name of a model that the engine offered in its last
+// conversation, or "".
+func (w *Workspace) webTalkedModel(provider, id string) string {
+	s := &w.webEngines
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, o := range s.talked[provider].Model.Options {
+		if o.ID == id {
+			return o.Name
+		}
+	}
+	return ""
 }
 
 // webEngineRows adds the lists and the row of the Marshal's engine to the
@@ -144,6 +190,7 @@ func (w *Workspace) webEngineRows(b *vm.Board) {
 			b.Settings.Engines[provider] = list
 		}
 	}
+	b.Settings.Talked = maps.Clone(s.talked)
 	s.mu.Unlock()
 	current := w.currentMarshalProvider()
 	if current == "" || len(b.Settings.Rows) == 0 {

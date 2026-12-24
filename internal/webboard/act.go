@@ -13,6 +13,7 @@ import (
 	"mime"
 	"net/http"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -190,7 +191,7 @@ func actionKeys(ks []Key) []string {
 // buttons in f.Keys.
 func ActionKeys(f Frame) []string {
 	out := cardActionKeys(f)
-	for _, key := range f.Inbox.Open {
+	for _, key := range slices.Concat(f.Inbox.Open, f.Inbox.BesideOpen) {
 		if key != "" {
 			out = append(out, ChoiceToken("card/open", key))
 		}

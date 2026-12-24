@@ -801,7 +801,21 @@ function savedAnswer() {
   pager.update(f);
   pager.button("2 wait for you · 1 of 2").click();
   assert.match(pager.root.textContent, /The note is done/);
+  // Without its token it is only named. With it, one press opens it.
+  assert.match(pager.root.textContent, /Answer the first card/);
+  assert.ok(!pager.root.all("button").some(b => b.textContent === "Inspect request"));
   pager.destroy();
+  const opened = [];
+  const beside = mount({openInbox: async id => { opened.push(id); return {status: "done"}; }});
+  f.inbox.besideOpen = ["note"];
+  f.act.tokens["choice:card/open/note"] = "t-note";
+  beside.update(f);
+  beside.button("2 wait for you · 1 of 2").click();
+  await Promise.resolve();
+  assert.deepEqual(opened, ["note"], "the sign opens the card that waits beside");
+  assert.doesNotMatch(beside.root.textContent, /Answer the first card/);
+  assert.ok(beside.button("Inspect request"));
+  beside.destroy();
   await keyboard();
   await race();
   await edits();

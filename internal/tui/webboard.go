@@ -320,6 +320,10 @@ func (w *Workspace) webBoardFrame() vm.Board {
 			}
 		}
 	}
+	b.Inbox.BesideOpen = make([]string, len(b.Inbox.BesideRefs))
+	for i, key := range b.Inbox.BesideRefs {
+		b.Inbox.BesideOpen[i] = webInboxID(webBesideRef(key))
+	}
 	if key := w.webInboxDecision(); key != "" {
 		in := w.flowInputs()
 		if d, ok := w.v2DecisionFrom(in.now, in.panel, in.v.board.Inbox, in.v.gates, key, in.architectureBlocks()); ok {
@@ -338,6 +342,8 @@ func (w *Workspace) webBoardFrame() vm.Board {
 	for _, text := range []*string{&b.Chat.Error, &b.NowLine.FromYou, &b.NowLine.Marshal, &b.NowLine.Work, &b.Marshal.Doing} {
 		*text = webWords(*text)
 	}
+	webEvents(&b)
+	webChecks(&b)
 	if snap := w.archSnapshotNow(); snap.Loaded && snap.Status.Exists {
 		// The revision the header, the inbox and the review page name.
 		rev := snap.Status.ProposedRevision()
@@ -367,6 +373,15 @@ func (w *Workspace) webBoardFrame() vm.Board {
 		}
 	}
 	return b
+}
+
+// webBesideRef names a waiting card that has no row in the Inbox, by the key of
+// its decision.
+func webBesideRef(key string) string {
+	if key == "" {
+		return ""
+	}
+	return "beside:" + key
 }
 
 func webInboxID(ref string) string {

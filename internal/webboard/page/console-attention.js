@@ -171,7 +171,7 @@ export function createAttention(root, controller) {
       update(frame, {review, warning}, true);
       // The sign itself goes further: where the Board can open that request,
       // its card and its answers come at once. Stepping only looks.
-      const id = into && to && frame.inbox?.open?.[frame.inbox.lines.indexOf(line)];
+      const id = into && to && rowId(frame, line);
       if (id && frame.act?.tokens?.["choice:card/open/" + id]) controller.openInbox?.(id, frame);
     };
     // A token rotation alone is not resolution. Keep the same editor, selection
@@ -964,12 +964,19 @@ function runOffer(f, words, runId, controller) {
   return caps.length === 1 ? {cap: caps[0], label: op === "manual/check" ? "Run the final check" : "Deliver the run"} : null;
 }
 
+// rowId is what opens the card of a waiting row, also of one without a line in
+// the inbox.
+function rowId(f, line) {
+  const at = f.inbox?.lines?.indexOf(line) ?? -1;
+  return at >= 0 ? f.inbox.open?.[at] : f.inbox?.besideOpen?.[f.inbox.beside?.indexOf(line)];
+}
+
 // waitingRow is another row in the card's place: its words, and only the
 // actions the Board offers for exactly that row. The card's review evidence
 // and its answers belong to the card and are never shown here.
 function waitingRow(f, line, controller) {
   const actions = [], offer = mergeOffer(f, line, "", controller);
-  const id = f.inbox.open?.[f.inbox.lines.indexOf(line)], name = "choice:card/open/" + id;
+  const id = rowId(f, line), name = "choice:card/open/" + id;
   if (id && f.act?.tokens[name] && controller.openInbox) {
     actions.push({name, label: "Inspect request", run: shown => controller.openInbox(id, shown)});
   }
@@ -978,7 +985,7 @@ function waitingRow(f, line, controller) {
       run: (shown, payload, trigger) => controller.work(offer.cap, payload, trigger, shown)});
   }
   const title = "Also waiting on you", lines = [offer.line];
-  if (f.inbox.beside?.includes(line)) lines.push("Answer the first card. This one then takes its place.");
+  if (f.inbox.beside?.includes(line) && !actions.length) lines.push("Answer the first card. This one then takes its place.");
   const identity = JSON.stringify(["row", f.act?.card, line,
     actions.map(a => [a.name, a.label, a.cap && {...a.cap, token: undefined}])]);
   return {identity, title, lines, editable: [], actions, diffs: []};
@@ -1251,7 +1258,7 @@ function selection(f, kind, review, controller) {
     const named = [task.title === title ? "" : task.title].filter(Boolean);
     const told = lines.some(line => line?.split(/\s/).includes(task.task));
     lines.push(!named.length && told ? "" : [task.task, ...named].join(" · "), verdict,
-      ...(task.reasons || []), ...(task.checks || []), ...(task.limits || []));
+      ...(task.reasons || []), ...(task.checks || [])); // how much output was kept stands in Runs
     if (controller.evGet && task.diffId) diffs = [{id: task.diffId, label: task.task}];
     for (const c of caps) {
       if (!details.run || c.runId !== details.run || c.target.kind !== "task" || c.target.id !== task.task ||

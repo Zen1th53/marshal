@@ -234,11 +234,15 @@ func (w *Workspace) webActNow(a webboard.Action) (_ webboard.Result, started boo
 			w.setWebInboxDecision("")
 			return webboard.Result{Status: "done"}, false, 0
 		case "card/open":
+			keys := map[string]string{}
 			for _, ref := range b.Inbox.Refs {
-				if ref == "" || webInboxID(ref) != a.Value {
-					continue
-				}
-				if key := w.inboxDecisionKey(ref); key != "" {
+				keys[webInboxID(ref)] = w.inboxDecisionKey(ref)
+			}
+			for _, key := range b.Inbox.BesideRefs {
+				keys[webInboxID(webBesideRef(key))] = key
+			}
+			if a.Value != "" {
+				if key := keys[a.Value]; key != "" {
 					now := boardNow()
 					in := w.flowInputs()
 					if _, ok := w.v2DecisionFrom(now, in.panel, in.v.board.Inbox, in.v.gates, key, in.architectureBlocks()); ok {
@@ -246,7 +250,6 @@ func (w *Workspace) webActNow(a webboard.Action) (_ webboard.Result, started boo
 						return webboard.Result{Status: "done"}, false, 0
 					}
 				}
-				break
 			}
 			return staleCard("This Inbox item changed. Review the current Board."), false, 0
 		}

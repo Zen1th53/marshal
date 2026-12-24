@@ -255,3 +255,27 @@ func TestWebChoosesAModelOfAnotherEngine(t *testing.T) {
 		t.Fatalf("from an old page: %v %v", handled, err)
 	}
 }
+
+// An engine that does not talk now is listed with names a person reads, and with
+// what it offered when it talked. That is what can be chosen there again.
+func TestWebNamesTheModelsOfAnEngineThatIsQuiet(t *testing.T) {
+	named := func(provider, id string) string {
+		return engineChoices(provider, providers.Catalog{Models: []providers.Model{{ID: id, Name: id}}}).Model.Options[0].Name
+	}
+	for _, c := range [][3]string{{"codex", "gpt-6.2-sol", "GPT-6.2-Sol"}, {"claude", "opus", "Opus"}, {"codex", "synthetic-small", "synthetic-small"}} {
+		if got := named(c[0], c[1]); got != c[2] {
+			t.Errorf("%s is named %q, want %q", c[1], got, c[2])
+		}
+	}
+
+	_, w := engineProject(t)
+	w.webEngineTalked(&control.SessionFacts{Provider: "codex", Model: control.Choices{Options: []control.Choice{
+		{ID: "default", Name: "Default (recommended)"}, {ID: "closed", Name: "Closed", Forbidden: "Not allowed here."}}}})
+	list := w.webBoardFrame().Settings.Talked["codex"].Model.Options
+	if len(list) != 1 || list[0].ID != "default" || list[0].Name != "Default (recommended)" {
+		t.Fatalf("offered when it talked: %+v", list)
+	}
+	if w.webTalkedModel("codex", "default") == "" || w.webTalkedModel("codex", "closed") != "" || w.webTalkedModel("claude", "default") != "" {
+		t.Fatal("what can be chosen is not what was offered")
+	}
+}

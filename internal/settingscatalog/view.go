@@ -51,6 +51,9 @@ type Snapshot struct {
 	// offers. An engine that was not read yet is not in it, which is not the
 	// same as an engine with no models.
 	Engines map[string]EngineChoices `json:"engines,omitempty"`
+	// Talked are those that an engine offered in its last conversation as the
+	// Marshal. They can have other names than in Engines, which workers use.
+	Talked map[string]EngineChoices `json:"talked,omitempty"`
 }
 
 // MarshalEngineKey is the row of the Web Board that chooses which engine is the

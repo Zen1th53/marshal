@@ -150,6 +150,7 @@ type ConversationFacts struct {
 	Model          ConversationChoices    `json:"model"`
 	Level          ConversationChoices    `json:"level"`
 	Mode           ConversationChoices    `json:"mode"`
+	KeptMode       string                 `json:"keptMode,omitempty"` // the owner's choice, in force since the start and not among Mode
 	Context        *ConversationContext   `json:"context"`
 	Usage          *ConversationUsage     `json:"usage"`
 	Can            ConversationAbilities  `json:"can"`
@@ -330,7 +331,7 @@ func conversationForFrame(src ThreadSource) *Conversation {
 		Commands: eachWire(f.Commands, func(c control.ProviderCommand) ConversationCommand {
 			return ConversationCommand{Name: string(c.Name), Description: mask(string(c.Description)), Kind: string(c.Kind)}
 		}),
-		Model: choices(f.Model), Level: choices(f.Level), Mode: choices(f.Mode),
+		Model: choices(f.Model), Level: choices(f.Level), Mode: choices(f.Mode), KeptMode: mask(string(f.KeptMode)),
 		Can: ConversationAbilities(f.Can),
 		Helpers: eachWire(f.Helpers, func(h control.SessionHelper) ConversationHelper {
 			return ConversationHelper{Name: mask(string(h.Name)), State: h.State, Call: string(h.Call), Kind: h.Kind}
@@ -972,6 +973,7 @@ type LimitRow struct {
 type Inbox struct {
 	Selected   string   `json:"selected,omitempty"`
 	Beside     []string `json:"beside,omitempty"`
+	BesideOpen []string `json:"besideOpen,omitempty"` // per title, what opens its card
 	Open       []string `json:"open,omitempty"`
 	Inspecting bool     `json:"inspecting,omitempty"`
 	Setup      bool     `json:"setup,omitempty"`
@@ -1295,7 +1297,7 @@ func FromBoard(b vm.Board) Frame {
 		Workers:   []Worker{},
 		Limits:    limits(b.Limits, b.StatusNow()),
 		FirstUse:  firstUseFrame(b.Limits, setup.Current()),
-		Inbox:     Inbox{Selected: b.Inbox.Selected, Beside: b.Inbox.Beside, Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Setup: b.Inbox.Setup, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
+		Inbox:     Inbox{Selected: b.Inbox.Selected, Beside: b.Inbox.Beside, BesideOpen: b.Inbox.BesideOpen, Open: b.Inbox.Open, Inspecting: b.Inbox.Inspecting, Setup: b.Inbox.Setup, Count: b.Inbox.Count, Lines: append([]string{}, b.Inbox.Lines...), Next: b.Inbox.Next},
 		Activity:  []Event{},
 		Steps:     Steps{Items: []Step{}, Quiet: secs(b.Steps.Quiet), Model: b.Steps.Model},
 		Requests:  []Request{},

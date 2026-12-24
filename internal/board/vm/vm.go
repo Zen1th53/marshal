@@ -807,6 +807,8 @@ func limitResetClock(at, now time.Time) string {
 type Inbox struct {
 	Selected   string   // Web ID of the row shown as the decision
 	Beside     []string // titles of the waiting cards that have no line here
+	BesideRefs []string // per title, the key of its decision
+	BesideOpen []string // Web decision IDs aligned with Beside
 	Fallback   bool     `json:"-"` // synthetic row for the current owner turn
 	Open       []string // Web decision IDs aligned with Lines
 	Inspecting bool
