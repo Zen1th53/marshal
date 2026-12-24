@@ -325,7 +325,9 @@ func TestWhatTheEngineTells(t *testing.T) {
 	s.loses("tries again")
 	w.stream <- Event{Kind: Finished}
 	close(w.stream)
-	s.loses("To do:")
+	s.lastHas("Ready")
+	s.sees("To do: 1 of 3 done") // it stays, and nothing is being done any more
+	s.sees("◦ Dig")
 }
 
 func TestRunTellsTestsReviewAndMode(t *testing.T) {

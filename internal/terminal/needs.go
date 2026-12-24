@@ -6,6 +6,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/terminal/answers"
 )
 
 // Needs is everything the window needs from outside. All of it is called away
@@ -98,6 +100,10 @@ type Needs struct {
 	// window keeps them itself for as long as it is open, and sends them.
 	Queue Queue
 
+	// Two is what two models in one conversation need. While it is empty, nothing about
+	// them is shown.
+	Two Two
+
 	// Engines returns the engines to choose from and the choice to begin with,
 	// which can be empty: then it is the first engine with what is usual there.
 	// Once the user has chosen here, only that counts.
@@ -115,7 +121,8 @@ type Needs struct {
 	// fails, the window shows the address instead.
 	OpenBrowser func(ctx context.Context, address string) error
 	// Limits says in a few words what is left of the engine's limits, "" when it
-	// is not known. It is asked at the start and after every reply. It may be nil.
+	// is not known. It is asked at the start, after every reply and piece of work, and
+	// once a minute while there is something to show. It may be nil.
 	Limits func(ctx context.Context) string
 	// LimitList tells the same for the page "Engines and limits", one by one. What
 	// is known counts also when there is an error. It may be nil.
@@ -157,6 +164,32 @@ type Needs struct {
 	Copies   Copies
 	Install  Install
 }
+
+// Two lets two models answer in one conversation: the lead, which is the Marshal of it,
+// and the second, which only advises. Send and Follow give both replies in ONE stream:
+// each event of the second has Event.Second, each model that was asked ends with its own
+// Finished or Failed, in any order, and the channel is closed after both. The end of the
+// context of Send, and StopReply, stop both. ReplyEnded is told when both have ended.
+type Two struct {
+	// Choose keeps with a conversation which two models answer from the next message on.
+	// Without an engine in second there is only one; it is told so too, that every window
+	// knows it. The lead carries its Permission; "" says that it stays as it is. It
+	// is also called while a reply is coming. A conversation that has no ID yet is not
+	// told: its first Message says it. Without Choose there is nothing to choose.
+	Choose func(ctx context.Context, conversation string, lead, second Choice) error
+	// Stop stops one of the two replies that are coming, and the other one goes on. The
+	// stopped one ends with Finished and Stopped. It may be nil: then only both can be stopped.
+	Stop func(ctx context.Context, conversation string, second bool) error
+}
+
+// Who says which of two models are to answer a message.
+type Who = answers.Who
+
+const (
+	Both       = answers.Both // "", also when only one model is chosen
+	OnlyLead   = answers.Lead
+	OnlySecond = answers.Second
+)
 
 // Limit is how much of one window of an engine's allowance is used.
 type Limit struct {
@@ -270,6 +303,11 @@ const (
 	// PermissionMoved: the engine itself went into another permission mode while no reply
 	// is coming, Permission. The next message goes on in it.
 	PermissionMoved
+	// PairChanged: a window has chosen another model or effort for the conversation, or
+	// other two. Lead and Second say which; without an engine in Second there is only the lead.
+	PairChanged
+	// Settled: the user has decided about a reply with Past.CutOff, in whichever window.
+	Settled
 )
 
 // News is one thing that has happened in a conversation.
@@ -277,6 +315,7 @@ type News struct {
 	Conversation string
 	Kind         NewsKind
 	Permission   string // ID of the mode, only with PermissionMoved
+	Lead, Second Choice // only with PairChanged; the Permission of Lead counts
 }
 
 // Message is what the user sends and where it goes.
@@ -293,6 +332,14 @@ type Message struct {
 	// a change of the engine the one that engine begins in. Engine is then set too.
 	// "" says that neither was done in this conversation: it goes on as it was.
 	Permission string
+
+	// Second is the model that advises beside the lead, which Engine, Model and Effort
+	// name. Without an engine in it only one model is chosen.
+	Second Choice
+	To     Who // which of the two are to answer
+	// AdviceOfSecond says that Text gives the lead the second's last reply, so that the
+	// lead need not be told it once more.
+	AdviceOfSecond bool
 }
 
 // File is a file that goes with a message.
@@ -334,6 +381,7 @@ const (
 // is started and ended under the same title.
 type Event struct {
 	Kind         EventKind
+	Second       bool   // it belongs to the reply of the second model; see Two
 	Conversation string // the one it belongs to, on every event; the next message goes there
 	Job          string // the job it belongs to, on every event of Work
 	Text         string
@@ -342,6 +390,7 @@ type Event struct {
 	Title        string
 	State        ActivityState
 	Output       string        // of an activity: what it has printed so far, or ""
+	Change       string        // of an activity: what it changed in files, in lines that begin with "- ", "+ " or two spaces; or ""
 	Took         time.Duration // of an activity that has ended, and with Quiet; 0 is not known
 	Steps        []ToDoStep
 	Turn         string // the reply it belongs to, for SendAgain, Leave and CopyConversation; "" when not known
@@ -428,6 +477,8 @@ type Past struct {
 	// Turn names the message and its reply for SendAgain, Leave and CopyConversation. It
 	// stands on both, or is "" when that cannot be done with them.
 	Turn string
+	// Steps, on a reply: the engine's own list of what there was to do, as it was told last.
+	Steps []ToDoStep
 	// Pieces are the reply in the order it came. With them Text and Activities
 	// are not read.
 	Pieces []PastPiece
@@ -436,8 +487,20 @@ type Past struct {
 	// Permission is the mode the conversation is in now, if the engine has changed
 	// it since.
 	Choice Choice
+	// Second, on the user's message, is the second model as Choice is the lead: on the
+	// last message it is what is chosen now, also when that has changed since. To is who
+	// was to answer.
+	Second Choice
+	To     Who
+	// Asked and AskedSecond, with Running: the two that answer this message, when others
+	// have been chosen since. Empty: Choice and Second.
+	Asked, AskedSecond Choice
+	// By, on a reply: the model that wrote it, while two were chosen; else empty. BySecond:
+	// it was the second. Both replies to a message come behind it as two of these.
+	By       Choice
+	BySecond bool
 	// Running, on the user's message: its reply is still coming. The window asks
-	// Follow for it.
+	// Follow for it, which tells both replies from their beginning; neither is in the list.
 	Running bool
 }
 
@@ -464,6 +527,7 @@ type PastActivity struct {
 	Title  string
 	State  ActivityState
 	Output string
+	Change string        // as in Event
 	Took   time.Duration // 0 is not known
 }
 
@@ -629,7 +693,8 @@ type Work struct {
 	GoOnAt func(ctx context.Context, run string, at time.Time) <-chan Event
 	// Mend lets a worker bring together what a merge could not (Run.Conflict).
 	Mend func(ctx context.Context, run string, c Choice) <-chan Event
-	// Tell writes to a worker that is at work.
+	// Tell writes to a worker that is at work. Words that the user gives with a no to one of
+	// its questions go this way too, right after AnswerJob.
 	Tell func(ctx context.Context, run, words string) error
 	// Replan changes the tasks after what the user says about them.
 	Replan     func(ctx context.Context, words string, c Choice) <-chan Event
@@ -852,10 +917,15 @@ type Delivery struct{ Branch, Into string }
 // Memory is what Marshal remembers of this project, and what waits for the user's
 // yes or no. Without Search there is no page of the memories.
 type Memory struct {
-	// Waiting is asked at the start and after every reply. The list counts also
+	// Waiting is asked at the start, after every reply and, while a memory waits here,
+	// every few seconds: it can be decided in another window. The list counts also
 	// when there is an error.
 	Waiting func() ([]Candidate, error)
-	Choose  func(id, choice string) error
+	// WaitingChanged signals that Waiting has another answer now, until ctx ends. With it
+	// nothing is asked every few seconds, and what is proposed elsewhere comes at once. It
+	// may be nil.
+	WaitingChanged func(ctx context.Context) <-chan struct{}
+	Choose         func(id, choice string) error
 
 	// Search returns the memories that are kept and fit the text, all for "".
 	Search func(text string) ([]Remembered, error)

@@ -136,6 +136,7 @@ var (
 	humps    = regexp.MustCompile(`^[A-Z][a-z]+(?:[A-Z][a-z]+)+$`)
 	hump     = regexp.MustCompile(`([a-z])([A-Z])`)
 	ownPlan  = regexp.MustCompile(`^(Change|Write|Edit|Read) \S*/\.claude/plans/[^/,]+$`)
+	changes  = regexp.MustCompile(`^.+? wants to change .+:$`)
 	wantsUse = regexp.MustCompile(`^(.+? wants to )use "?([A-Za-z]+)"?([.:]?)$`)
 	planPart = regexp.MustCompile(`(?m)^plan: (.*)$`)
 	marks    = regexp.MustCompile(`(?:^| )#{1,6} `)
@@ -151,6 +152,13 @@ func toolName(name string) string {
 		return strings.ToUpper(words[:1]) + words[1:]
 	}
 	return ""
+}
+
+// showsChange reports whether a card shows changed lines under its first one. Other cards,
+// such as that of a command, can have lines that only look like it.
+func showsChange(text string) bool {
+	first, _, more := strings.Cut(strings.TrimSpace(text), "\n")
+	return more && changes.MatchString(strings.TrimSpace(first))
 }
 
 // askWords is what a card asks, and the plan it is about, without the names of the
@@ -204,9 +212,14 @@ func stepWords(title string) string {
 
 // rename writes the lines of facts again, after the list of engines has come.
 func (w *window) rename() {
-	for _, k := range append([]*talk{w.main}, w.jobs...) {
+	all := append([]*talk{w.main}, w.jobs...)
+	if w.main.beside != nil {
+		all = append(all, w.main.beside)
+	}
+	for _, k := range all {
 		for i := range k.entries {
 			e := &k.entries[i]
+			w.renameHead(k, e)
 			if f, ok := k.facts[e.Key]; ok {
 				text := w.factsLine(f)
 				if stoppedFacts(*e) {

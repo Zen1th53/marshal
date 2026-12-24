@@ -136,8 +136,11 @@ func (w *window) copyConversation(conversation, before string) {
 				w.notice = "The copy is made, but could not be opened. It is in the list of conversations."
 				return
 			}
-			keep := w.shown()
+			keep, second := w.shown(), w.second
 			w.show(c.ID, past)
+			if conversation == from {
+				w.second = second
+			}
 			if conversation != from || keep.EngineID == "" {
 				keep = c.GoesOn
 			}
@@ -184,7 +187,40 @@ func (k *talk) toDo() []screen.Entry {
 	if k.turn == nil || k.turn.stopped {
 		return nil
 	}
-	return append(stepList("To do", k.turn.todo), stepList("Helpers", k.turn.helpers)...)
+	of := ""
+	if k.turn.by != nil {
+		of = " (" + k.turn.by.name + ")"
+	}
+	return append(stepList("To do"+of, k.turn.todo), stepList("Helpers"+of, k.turn.helpers)...)
+}
+
+// keepToDo puts the engine's own list into the reply when that ends, so that it can still
+// be read. Nothing is being done any more then, whatever the engine told last.
+func (w *window) keepToDo(k *talk, t *turn) {
+	all := t.todo
+	if t.todo = nil; len(all) == 0 {
+		return
+	}
+	var steps []screen.Entry
+	done := 0
+	for _, s := range all {
+		state := screen.Ahead
+		if s.State != 0 && s.State != ActivityStarted {
+			state = stepState(s.State)
+		}
+		if state == screen.Done {
+			done++
+		}
+		steps = append(steps, screen.Entry{Kind: screen.Step, Text: oneLine(s.Text), State: state})
+	}
+	e := w.say(k, screen.Entry{Kind: screen.List, Text: howFar("To do", done, len(all)), Steps: steps, Whole: len(all) <= todoMost})
+	if !e.Whole {
+		e.All.ID = numbered(showWhole, e.Key)
+	}
+}
+
+func howFar(name string, done, of int) string {
+	return name + ": " + numbered("", done) + " of " + numbered("", of) + " done"
 }
 
 // stepList is how far a list is, and the lines around the one that is being done.
@@ -203,7 +239,7 @@ func stepList(name string, all []ToDoStep) []screen.Entry {
 		first = len(all)
 	}
 	first = max(min(first-1, len(all)-todoMost), 0) // the last one that is done stays in sight
-	out := []screen.Entry{{Kind: screen.Facts, Text: name + ": " + numbered("", done) + " of " + numbered("", len(all)) + " done"}}
+	out := []screen.Entry{{Kind: screen.Facts, Text: howFar(name, done, len(all))}}
 	for _, s := range all[first:min(first+todoMost, len(all))] {
 		state := screen.Ahead
 		if s.State != 0 {

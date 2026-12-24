@@ -23,6 +23,9 @@ const (
 	leaveWait = 5 * time.Second // for a stopped turn to end, on leaving
 )
 
+// limitsEvery is how often the limits in the last line are asked for again.
+const limitsEvery = time.Minute
+
 // window is the state of the terminal window. Only run's goroutine touches it;
 // what takes time runs in goroutines of its own and posts its result.
 type window struct {
@@ -61,6 +64,8 @@ type window struct {
 	busy        bool // the conversation or the engine is being changed
 
 	full, limits string // how full the context is, and what is left of the limits
+	limiting     bool   // the limits are being asked for
+	limitsAgain  bool   // and are to be asked for once more
 	style        Look
 	styled       bool // the settings have told the look
 
@@ -107,12 +112,20 @@ type window struct {
 	files   []File
 	notice  string
 	page    *page
-	picks   int       // how often an engine was chosen
-	before  *picked   // the choice from before a conversation was opened
-	allowed allowed   // the permission mode of the conversation on the screen
-	freed   time.Time // when Send last came back in the place of Stop
-	moved   time.Time // when buttons last came to where others were
-	toggled time.Time // when Actions was last pressed
+	picks   int               // how often an engine was chosen
+	unsent  bool              // no message has gone out with the last choice made here
+	before  *picked           // the choice from before a conversation was opened
+	allowed allowed           // the permission mode of the conversation on the screen
+	second  Choice            // the model that advises in it; without an engine there is none
+	who     Who               // who is to answer the message in the box
+	modes   map[string]string // the permission modes of engines that have led it before
+	pairs   int               // how often the two models were changed here
+	telling []func() error    // those changes, on their way
+	heard   *News             // what another window chose in the meantime
+	offers  []int             // the entries with buttons that go when the two models change
+	freed   time.Time         // when Send last came back in the place of Stop
+	moved   time.Time         // when buttons last came to where others were
+	toggled time.Time         // when Actions was last pressed
 }
 
 func newWindow(n Needs, d *device.Device, colour bool) *window {
@@ -139,6 +152,8 @@ func (w *window) run(ctx context.Context) {
 	w.askVersion()
 	w.askItems()
 	w.watchComputer()
+	w.watchLimits(limitsEvery)
+	w.followMemories(memoriesEvery)
 	w.followJobs()
 	ticker := time.NewTicker(beat)
 	defer ticker.Stop()
@@ -235,14 +250,50 @@ func (w *window) refresh() {
 	})
 }
 
-// askLimits asks what is left of the limits. That may take longer than the rest.
+// askLimits asks what is left of the limits. That may take longer than the rest, so when
+// it is asked for in the meantime, it is asked once more afterwards.
 func (w *window) askLimits() {
 	if w.needs.Limits == nil {
 		return
 	}
+	if w.limiting {
+		w.limitsAgain = true
+		return
+	}
+	w.limiting = true
 	w.later(func() func() {
 		limits := strings.TrimSpace(w.needs.Limits(w.ctx))
-		return func() { w.limits = limits }
+		return func() {
+			w.limits, w.limiting = limits, false
+			if w.limitsAgain {
+				w.limitsAgain = false
+				w.askLimits()
+			}
+		}
+	})
+}
+
+// watchLimits asks again once a minute while a limit is shown: it can be free by now, or
+// be used somewhere else.
+func (w *window) watchLimits(each time.Duration) {
+	if w.needs.Limits == nil {
+		return
+	}
+	w.stream(func(ctx context.Context) {
+		every := time.NewTicker(each)
+		defer every.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-every.C:
+			}
+			w.post(func() {
+				if w.limits != "" && !w.limiting {
+					w.askLimits()
+				}
+			})
+		}
 	})
 }
 
@@ -577,6 +628,10 @@ func (w *window) paint() {
 		Notice:  w.notice,
 		Moving:  w.moving(),
 	}
+	if b := w.at.beside; b != nil {
+		v.Beside, v.Second = b.entries, w.movingOf(b)
+		v.ToDo = append(v.ToDo, b.toDo()...)
+	}
 	v.Status.Parts = w.status()
 	// Its rows are there at once, so that nothing below them moves later.
 	v.Greeting = []string{"A new conversation", "", "", "Write below what you want done, or begin here:"}
@@ -622,6 +677,7 @@ func (w *window) paint() {
 	if w.main.turn != nil {
 		v.Writing.Later = true
 	}
+	v.Writing.Who, v.Writing.WhoNow = w.whoButtons(), w.who.At()
 	if w.page != nil {
 		v.Page = w.page.view(w, now)
 		v.Page.Place, v.Page.Turn, v.Page.Asleep = w.placed(), w.turnButton(), w.toBox()
@@ -708,6 +764,9 @@ func (w *window) status() []screen.Part {
 		if item == "engine" && permission.Name != "" {
 			parts = append(parts, screen.Part{Text: permission.Name})
 		}
+		if item == "engine" && w.at.job == nil && w.paired() {
+			parts = append(parts, w.secondPart())
+		}
 	}
 	return parts
 }
@@ -750,15 +809,20 @@ func shorterLimits(limits string) []string {
 }
 
 func (w *window) state(k *talk) string {
+	if t := k.turn; t != nil && t.ended && k.beside != nil && !k.beside.turn.ended {
+		k = k.beside // only that one still comes
+	}
 	switch t := k.turn; {
 	case t == nil && w.busy:
 		return "One moment"
 	case t == nil:
 		return "Ready"
-	case t.stopped:
+	case t.stopped || t.ending && !t.ended:
 		return "Stopping"
 	case k.asking() != nil:
 		return "Waiting for your answer" + w.waited(k)
+	case strings.HasPrefix(k.progress, "Waiting "): // for a limit, says the moving line
+		return "Waiting"
 	case k.progress != "" || k == w.main && w.setup != "":
 		return "Getting ready"
 	default:
@@ -782,21 +846,32 @@ func (w *window) waited(k *talk) string {
 	return ", " + strconv.Itoa(minutes/60) + " h " + strconv.Itoa(minutes%60) + " min"
 }
 
-func (w *window) moving() screen.Moving {
-	t, line := w.at.turn, w.progress()
+func (w *window) moving() screen.Moving { return w.movingOf(w.at) }
+
+func (w *window) movingOf(k *talk) screen.Moving {
+	t, line := k.turn, ""
+	if k == w.at {
+		line = w.progress()
+	}
+	if t != nil && t.ended && (k.beside != nil || k != w.at) {
+		return screen.Moving{} // the other one can still come
+	}
 	if t == nil && line != "" {
 		return screen.Moving{Word: line, Beat: w.beat, Still: w.still(), For: w.now().Sub(w.listingFrom)}
 	}
-	if t == nil || !t.stopped && w.at.asking() != nil {
+	if t == nil || !t.stopped && k.asking() != nil {
 		return screen.Moving{}
 	}
-	m := screen.Moving{Reply: true, Word: w.state(w.at), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since)}
+	m := screen.Moving{Reply: true, Word: w.state(k), Beat: w.beat, Still: w.still(), For: w.now().Sub(t.since)}
 	if line != "" {
 		m.Word = line
 	} else if t.hint != "" && !t.stopped {
 		m.Word = t.hint
 	} else if t.thinking {
 		m.Thought = t.thought
+	}
+	if t.by != nil && (k.beside != nil || k != w.at) {
+		m.Word, m.Stop = t.by.name+": "+m.Word, w.stopButton(k)
 	}
 	return m
 }

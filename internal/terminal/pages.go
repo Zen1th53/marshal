@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Zen1th53/marshal/internal/terminal/actions"
+	"github.com/Zen1th53/marshal/internal/terminal/answers"
 	"github.com/Zen1th53/marshal/internal/terminal/device"
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
 	"github.com/Zen1th53/marshal/internal/terminal/files"
@@ -69,6 +70,8 @@ type page struct {
 	choosing      bool  // a folder is looked for, not a file
 	want          *want // what the file or the folder is for; nil: as described at openFiles
 	mention       bool  // it came with an @ in the message, and shows the whole project
+
+	ofSecond bool // of the models: a click chooses the second one
 
 	sheet *sheet
 	do    []func() // of the shown rows of a sheet
@@ -307,6 +310,7 @@ func (w *window) change(failed string, work func() (func(), error)) {
 			} else {
 				done()
 			}
+			w.hearAgain()
 			w.catchUp()
 		}
 	})
@@ -332,6 +336,7 @@ func (w *window) show(conversation string, past []Past) {
 	w.lend(past)
 	w.allowed = allowed{}
 	w.permissionFrom(past)
+	w.second, w.who, w.modes, w.heard = w.secondOf(past), Both, nil, nil
 	w.put(conversation, past)
 	w.look(w.main)
 	w.queued, w.tokens = nil, Facts{}
@@ -346,7 +351,8 @@ func (w *window) put(conversation string, past []Past) {
 	}
 	k := w.main
 	*k = talk{conversation: conversation}
-	w.moved = w.now()
+	w.moved, w.offers = w.now(), nil
+	past = leadFirst(past)
 	for i, m := range past {
 		at := w.clock(m.At)
 		if m.FromUser {
@@ -356,6 +362,15 @@ func (w *window) put(conversation string, past []Past) {
 		// The same steps as for a reply that is coming, at another time.
 		t := &turn{began: true}
 		k.turn = t
+		later := slices.ContainsFunc(past[i+1:], func(p Past) bool { return p.FromUser })
+		named := m.By.EngineID != "" || m.BySecond
+		if named {
+			t.by = w.headOf(m.By, m.BySecond)
+			w.addHead(k, *t.by, at)
+			if m.Failure == "" && !m.CutOff && !m.EndedByMarshal {
+				m.Facts = t.by.facts(m.Facts)
+			}
+		}
 		first := len(k.entries)
 		pieces := m.Pieces
 		if len(pieces) == 0 {
@@ -380,16 +395,26 @@ func (w *window) put(conversation string, past []Past) {
 				w.add(k, screen.Entry{Kind: screen.Reply, Text: p.Text})
 			}
 		}
+		t.todo = m.Steps
+		w.keepToDo(k, t)
 		m.Stopped = m.Stopped && !m.CutOff && !m.EndedByMarshal
 		w.sayFacts(k, m.Facts, m.Stopped)
+		if m.BySecond && !later && m.Facts != (Facts{}) {
+			w.offerAdvice(w.lastKey)
+		}
 		if m.Failure != "" && t.no {
-			w.add(k, screen.Entry{Kind: screen.Reply, Text: m.Failure})
+			if !k.saidInCard(m.Failure) {
+				w.add(k, screen.Entry{Kind: screen.Reply, Text: m.Failure})
+			}
 		} else if m.Failure != "" {
 			at := m.SignIn
-			if i < len(past)-1 { // it is an old story
+			if later { // it is an old story
 				at = nil
 			}
 			w.fail(k, m.Failure, m.Button, at)
+			if !later {
+				w.fellSilent(k, t)
+			}
 		}
 		for _, n := range m.Notes {
 			w.add(k, screen.Entry{Kind: screen.Facts, Text: n})
@@ -398,11 +423,12 @@ func (w *window) put(conversation string, past []Past) {
 			w.add(k, screen.Entry{Kind: screen.Facts, Text: stoppedWord})
 		}
 		if m.CutOff {
-			w.sayCutOff(k, m.Turn, i == len(past)-1)
+			// Both replies of a turn can be cut off, and it is sent again as one.
+			w.sayCutOff(k, m.Turn, !later && !slices.ContainsFunc(past[i+1:], func(p Past) bool { return p.CutOff }))
 		} else if m.EndedByMarshal {
 			w.sayEndedByMarshal(k)
 		}
-		if first < len(k.entries) { // only the first piece carries the time
+		if first < len(k.entries) && !named { // only the first piece carries the time
 			k.entries[first].At = at
 		}
 		k.turn, k.trouble = nil, false
@@ -436,7 +462,7 @@ func (w *window) askedBefore(k *talk, t *turn, q PastQuestion, first int) {
 	answer := strings.TrimSpace(q.Answer)
 	t.no = q.No || QuestionChoice{Label: answer}.saysNo()
 	text, plan := askWords(q.Text, q.Plan)
-	card := w.add(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, More: reasonWords(q.Reason), Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
+	card := w.add(k, screen.Entry{Kind: screen.Question, Text: text, Plan: plan, Changes: showsChange(text), More: reasonWords(q.Reason), Answer: cmp.Or(answer, "Not answered"), No: t.no || answer == ""})
 	card.All.ID = numbered(showWhole, card.Key)
 	if !t.no {
 		return
@@ -501,7 +527,7 @@ func (w *window) actOn(id string) {
 		w.page = nil
 		w.open(id)
 	case pressButton:
-		if b, ok := w.at.buttons[i]; ok {
+		if b, ok := w.at.holds(i).buttons[i]; ok {
 			w.press(b)
 		}
 	case signInHere:
@@ -533,6 +559,10 @@ func (w *window) actOn(id string) {
 		if i >= len(w.engines) || j >= len(w.engines[i].Models) {
 			return
 		}
+		if w.page != nil && w.page.ofSecond {
+			w.chooseSecond(i, j)
+			return
+		}
 		m := w.engines[i].Models[j]
 		c := Choice{EngineID: w.engines[i].ID, ModelID: m.ID}
 		if m.effort(w.choice.Effort).ID != "" {
@@ -540,6 +570,10 @@ func (w *window) actOn(id string) {
 		}
 		w.choose(c)
 	case chooseEffort:
+		if w.page != nil && w.page.ofSecond {
+			w.effortOfSecond(i)
+			return
+		}
 		if _, m, _ := w.chosen(); i < len(m.efforts()) {
 			c := w.present() // the effort belongs to the model on the screen
 			c.Effort = m.efforts()[i].ID
@@ -547,6 +581,18 @@ func (w *window) actOn(id string) {
 		}
 	case choosePermission:
 		w.choosePermission(i)
+	case whoAnswers:
+		if i < len(answers.All) && w.paired() {
+			w.who = answers.All[i]
+		}
+	case stopOne:
+		w.stopOne(i == 1)
+	case letLeadAct:
+		w.letLeadAct(i)
+	case goOnAlone:
+		w.goOnAlone(j == 1)
+	case pairButton:
+		w.pressPair(i)
 	}
 }
 
@@ -554,7 +600,7 @@ func (w *window) actOn(id string) {
 func (w *window) choose(c Choice) {
 	if !w.busy {
 		w.picks++
-		w.before = nil
+		w.before, w.unsent = nil, true
 	}
 	w.change("The engine could not be changed.", func() (func(), error) {
 		var err error
@@ -564,6 +610,10 @@ func (w *window) choose(c Choice) {
 		return func() {
 			engine := w.present().EngineID
 			w.choice = c
+			if w.needs.Two.Choose != nil {
+				w.pairs++
+				defer w.tellPair() // with the mode that is decided here
+			}
 			if c.EngineID != engine {
 				// Its modes are others, also when they are called the same. The one that
 				// is shown now is sent too: the conversation may know this engine in
@@ -628,8 +678,9 @@ func (w *window) present() Choice {
 }
 
 // chosen is the present engine, model and effort, empty when they are not known.
-func (w *window) chosen() (Engine, Model, Effort) {
-	c := w.present()
+func (w *window) chosen() (Engine, Model, Effort) { return w.chosenIn(w.present()) }
+
+func (w *window) chosenIn(c Choice) (Engine, Model, Effort) {
 	e := w.engine(c.EngineID)
 	m := e.model(c.ModelID)
 	return e, m, m.effort(c.Effort)
@@ -794,6 +845,9 @@ func (p *page) move(by int) {
 
 // marked is the row of the present choice, -1 when there is none.
 func (p *page) marked(w *window) int {
+	if p.kind == enginesPage && (p.ofSecond || w.paired()) {
+		return -1 // the rows about the two stand at the top
+	}
 	return slices.IndexFunc(p.view(w, actions.Now{}).Rows, func(r screen.Row) bool { return r.Mark })
 }
 
@@ -835,16 +889,25 @@ func (p *page) view(w *window, now actions.Now) *screen.Page {
 	case enginesPage:
 		v.Title, none = "Model and effort", "No engine is ready."
 		engine, model, present := w.chosen()
+		if v.Rows = w.pairRows(p); p.ofSecond {
+			engine, model, present = w.chosenIn(w.second)
+		}
 		for i, e := range w.engines {
-			if i > 0 {
+			if len(v.Rows) > 0 {
 				v.Rows = append(v.Rows, screen.Row{Words: true})
 			}
 			v.Rows = append(v.Rows, screen.Row{Button: screen.Button{Label: e.Name}, Head: true})
 			for j, m := range e.Models {
 				row(numbered(numbered(chooseModel, i)+".", j), m.Name, "")
 				v.Rows[len(v.Rows)-1].Mark = e.ID == engine.ID && m.ID == model.ID
+				if last := &v.Rows[len(v.Rows)-1]; last.Mark && !p.ofSecond && !w.paired() && w.needs.Two.Choose != nil && w.addBeside() {
+					last.Side = addButton
+				}
 				if m.Stands != "" && m.Stands != m.Name {
 					v.Rows[len(v.Rows)-1].Note = "now " + m.Stands
+				}
+				if taken := w.taken(p, e.ID, m.ID); taken != "" {
+					v.Rows[len(v.Rows)-1].Off, v.Rows[len(v.Rows)-1].Note = true, taken
 				}
 			}
 			if len(e.Models) == 0 {

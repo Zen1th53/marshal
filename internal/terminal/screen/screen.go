@@ -172,7 +172,9 @@ func paintStatus(c *canvas.Canvas, v View) {
 	y, end := v.Rows-1, v.Cols-1
 	kept := 0 // what the parts need that give way last
 	for _, p := range v.Status.Parts {
-		if p.Main || p.Keep {
+		if n := len(p.Shorter); p.Keep && n > 0 {
+			kept += canvas.Width(p.Shorter[n-1]) + 3
+		} else if p.Main || p.Keep {
 			kept += canvas.Width(p.Text) + 3
 		}
 	}
@@ -191,10 +193,13 @@ func paintStatus(c *canvas.Canvas, v View) {
 			style = canvas.Good
 		case p.Main:
 			style = canvas.Accent
-		case p.Keep:
+		case p.Keep && len(p.Shorter) == 0:
 			text = canvas.Cut(text, max(canvas.Width(text)-missing, 0))
 		case p.Shorter != nil:
 			ways := append([]string{text}, p.Shorter...)
+			if p.Keep {
+				room += canvas.Width(ways[len(ways)-1]) + 3
+			}
 			i := slices.IndexFunc(ways, func(way string) bool { return canvas.Width(way) <= room })
 			if i < 0 {
 				continue
@@ -224,12 +229,56 @@ func paintSend(c *canvas.Canvas, v View) {
 	case w.Stop.ID != "":
 		c.Put(v.Cols-9, y, "[ "+w.Stop.Label+" ]", canvas.Press, w.Stop.ID)
 		if above := y - 1; w.Later && w.Ready && len(w.Rows) > 0 {
+			if len(w.Rows) == 1 && len(w.Files)+len(w.Folded) == 0 && whoWidth(v) > v.Cols-12 {
+				above-- // there the buttons of who answers need the whole row
+			}
 			c.Put(v.Cols-10, above, "[ Later ]", canvas.Press, Send)
 		}
 	case w.Ready:
 		c.Put(v.Cols-9, y, "[ Send ]", canvas.Press, Send)
 	default:
 		c.Put(v.Cols-9, y, "[ Send ]", canvas.Dim, Send)
+	}
+}
+
+const whoAnswers = "Who answers: "
+
+// whoWay is the first way to show who answers that has room, the shortest one if none has.
+func whoWay(v View) []Button {
+	if len(v.Writing.Who) == 0 {
+		return nil
+	}
+	for _, way := range v.Writing.Who {
+		if waysWidth(way) <= v.Cols-12 { // Later can stand at the end of the row
+			return way
+		}
+	}
+	return v.Writing.Who[len(v.Writing.Who)-1]
+}
+
+func whoWidth(v View) int { return waysWidth(whoWay(v)) }
+
+func waysWidth(way []Button) int {
+	width := 0
+	for _, b := range way {
+		width += canvas.Width(b.Label) + 5
+	}
+	return width
+}
+
+// paintWho paints the choice of who answers. The sign of the chosen one takes the place
+// of a space, so that no button moves when another one is chosen.
+func paintWho(c *canvas.Canvas, v View, y int) {
+	way, x := whoWay(v), 1
+	if waysWidth(way)+len(whoAnswers) <= v.Cols-12 {
+		x = c.Put(x, y, whoAnswers, canvas.Dim, "")
+	}
+	for i, b := range way {
+		sign := " "
+		if i == v.Writing.WhoNow {
+			sign = "●"
+		}
+		x = c.Put(x, y, "["+sign+b.Label+" ]", canvas.Press, b.ID) + 1
 	}
 }
 
@@ -251,12 +300,17 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 		used += width
 	}
 	most := max(v.Rows-1-1-topRows-leastBody, 1)
+	who := 0
+	if len(w.Who) > 0 {
+		who = 1
+		most = max(most-1, 1)
+	}
 	height := min(len(w.Rows), boxMost, most)
 	if room := most - height; len(fileRows) > room {
 		fileRows = fileRows[len(fileRows)-room:]
 	}
 	first := min(max(w.Row-height+1, 0), len(w.Rows)-height)
-	top := v.Rows - 1 - height - len(fileRows) - 1
+	top := v.Rows - 1 - height - who - len(fileRows) - 1
 
 	c.Put(0, top, strings.Repeat("─", v.Cols), canvas.Dim, "")
 	if v.Notice != "" {
@@ -270,7 +324,10 @@ func (s *Screen) paintBox(c *canvas.Canvas, v View, f *Frame) int {
 			x = c.Put(x, top+1+i, "[ "+file.Label+" ]", canvas.Press, file.ID) + 1
 		}
 	}
-	y := top + 1 + len(fileRows)
+	if who > 0 {
+		paintWho(c, v, top+1+len(fileRows))
+	}
+	y := top + 1 + len(fileRows) + who
 	c.Clear(0, y, v.Cols, height, Box)
 	for i := range height {
 		c.Put(boxLeft, y+i, w.Rows[first+i], canvas.Plain, Box)

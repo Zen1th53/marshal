@@ -75,7 +75,7 @@ var labels = map[string]string{
 // others are other plain words for the entries, for whoever looks for one.
 var others = map[string]string{
 	New: "start begin fresh empty chat", Conversations: "history sessions earlier chats resume continue rename delete",
-	Engines:     "engine claude codex antigravity change switch thinking level",
+	Engines:     "engine claude codex antigravity change switch thinking level second two both models lead advise swap",
 	Permissions: "permission mode ask allow access approve approval read-only full rights",
 	Functions:   "work workers tasks plan build review deliver merge changes diff result tests goal design requirements branch branches leftovers tidy clean",
 	Settings:    "options preferences colours theme dark light status line notifications configure",

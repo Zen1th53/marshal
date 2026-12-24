@@ -8,7 +8,8 @@
     "editor",
     "files",
     "attention",
-    "queue"
+    "queue",
+    "answers"
   ],
   "imports": [
     "golang.org/x/term",

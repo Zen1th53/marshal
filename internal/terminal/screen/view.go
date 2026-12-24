@@ -35,6 +35,8 @@ const (
 	Trouble
 	Waits   // a message that waits for the end of the reply, with what can be done with it
 	Thought // what the engine thought: folded until Whole
+	Named   // who writes what follows, while two models answer
+	List    // what the engine wanted to do, after its reply: Text says how far it came
 )
 
 // StepState is how far a step of the engine's work is.
@@ -57,6 +59,7 @@ type Entry struct {
 	Text     string
 	More     string   // plain words under the text of a card
 	Plan     string   // of a card: a plan in Markdown, between Text and More
+	Changes  bool     // of a card: under its first line Text shows changed lines, as Change does
 	Files    []string // names of the files that went with a message
 	State    StepState
 	Choices  []Button // of an open question; of trouble the one that helps
@@ -66,6 +69,8 @@ type Entry struct {
 	All      Button   // the click that sets Whole
 	Note     string   // of a step: a word or two behind it
 	Output   string   // of a step: what it printed; its last rows are shown until Whole
+	Change   string   // of a step: what it changed, in lines that begin with "- ", "+ " or two spaces; shown when Whole
+	Steps    []Entry  // of a list: its lines, shown when Whole
 }
 
 // Moving is the line that moves while the engine is at work.
@@ -74,8 +79,9 @@ type Moving struct {
 	Thought string
 	Beat    int
 	For     time.Duration
-	Still   bool // a sign that does not move stands in its place
-	Reply   bool // a reply is coming, so the steps after the last message move too
+	Still   bool   // a sign that does not move stands in its place
+	Reply   bool   // a reply is coming, so the steps after the last message move too
+	Stop    Button // stops this one alone; "" ID for none
 }
 
 // Writing is the message box.
@@ -89,6 +95,10 @@ type Writing struct {
 	Ready    bool     // there is something to send
 	Label    string   // over the box
 	Hint     string   // in the box while it is empty
+	// Who are the buttons that choose who answers, in several ways, the longest first; none
+	// while there is nothing to choose. WhoNow is the place of the chosen one.
+	Who    [][]Button
+	WhoNow int
 }
 
 // Status is the last line.
@@ -104,7 +114,8 @@ type Part struct {
 	Keep bool // it is cut only when the others have given way
 	Calm bool // with Main: nothing is going on
 	// Shorter are other ways to say it, the longest first. Unless it is nil, the part
-	// is never cut: the first way that fits is shown, or none.
+	// is never cut: the first way that fits is shown, or none. With Keep the last one has
+	// its room in any case.
 	Shorter []string
 }
 
@@ -180,6 +191,8 @@ type View struct {
 	Calls      Button // something elsewhere that wants a look; "" ID for nothing
 	Quit       Button
 	Entries    []Entry
+	Beside     []Entry  // of the second model, whose reply comes beside the last one of Entries
+	Second     Moving   // the moving line of that one
 	Greeting   []string // while there are no entries
 	ToDo       []Entry  // what the engine still wants to do, over the moving line
 	Moving     Moving
