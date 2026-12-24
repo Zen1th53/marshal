@@ -2257,7 +2257,7 @@ export function architecture(root, actions = {}) {
   }
 
   // ---- looking something up in the code
-  const looks = { find: ["Name", "Where something is defined"], uses: ["Uses", "Where a name is used"], search: ["Words", "Lines with these words"], related: ["Together", "What belongs with a name"], overview: ["Overview", "The largest pieces of the code"] };
+  const looks = { find: ["Name", "Where something is defined"], uses: ["Uses", "Where a name is used"], search: ["Words", "Lines with these words"], related: ["Together", "Files that belong with a file"], overview: ["Overview", "The largest pieces of the code"] };
   let look = { what: "", text: "", offset: 0, before: [], answer: null, place: null, note: "", busy: false }, looked = 0;
   function lookUp(what = look.what, text = look.text, offset = 0, before = []) {
     look = { ...look, what, text, offset, before, place: null, note: "" };
@@ -2311,7 +2311,7 @@ export function architecture(root, actions = {}) {
     for (const at of answer.places || []) {
       row(host, at.name || at.file, [at.kind, at.file + (at.from ? ":" + at.from : ""), at.name ? cutTo(at.text, 90) : cutTo(at.text, 160)].filter(Boolean).join(" · "), () => live.looks?.lines && openLines(at));
       const acts = element("div", null, { class: "ca-part-acts" });
-      for (const id of ["uses", "related"]) if (at.name && live.looks?.[id] && look.what !== id) acts.append(button(id === "uses" ? "Where it is used" : "What belongs with it", () => lookUp(id, at.name), { "aria-label": (id === "uses" ? "Where is it used: " : "What belongs with ") + at.name, class: "ca-quiet ca-small-btn" }));
+      for (const id of ["uses", "related"]) if ((id === "related" ? at.file : at.name) && live.looks?.[id] && look.what !== id) acts.append(button(id === "uses" ? "Where it is used" : "What belongs with its file", () => lookUp(id, id === "uses" ? at.name : at.file), { "aria-label": id === "uses" ? "Where is it used: " + at.name : "What belongs with " + at.file, class: "ca-quiet ca-small-btn" }));
       if (acts.children.length) host.append(acts);
     }
     const turn = element("div", null, { class: "ca-part-acts" });

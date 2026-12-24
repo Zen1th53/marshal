@@ -47,31 +47,36 @@
     set textContent(v) { this.data = String(v); }
     replaceData(at, n, text) { this.data = this.data.slice(0, at) + text + this.data.slice(at + n); }
   }
-  function one(el, simple) {
+  // A selector is read once and then only asked.
+  const kept = new Map();
+  const once = (key, make) => { if (!kept.has(key)) kept.set(key, make()); return kept.get(key); };
+  const one = (el, simple) => once(simple, () => read(simple)).every(test => test(el));
+  function read(simple) {
+    const tests = [];
     let rest = simple;
     const take = re => { const m = re.exec(rest); if (m) rest = rest.slice(m[0].length); return m; };
     while (rest) {
       let m;
       if ((m = take(/^\*/))) continue;
-      if ((m = take(/^[a-z][\w-]*/i))) { if (el.localName !== m[0].toLowerCase()) return false; }
-      else if ((m = take(/^#([\w-]+)/))) { if (el.id !== m[1]) return false; }
-      else if ((m = take(/^\.([\w-]+)/))) { if (!el.classList.contains(m[1])) return false; }
-      else if ((m = take(/^\[([\w-]+)(?:([\^$*]?)=['"]?([^'"\]]*)['"]?)?\]/))) {
-        const v = el.getAttribute(m[1]);
-        if (v === null) return false;
-        if (m[3] !== undefined && !(m[2] === "^" ? v.startsWith(m[3]) : m[2] === "$" ? v.endsWith(m[3]) : m[2] === "*" ? v.includes(m[3]) : v === m[3])) return false;
-      }
-      else if ((m = take(/^:not\(([^()]*)\)/))) { if (m[1].split(",").some(s => one(el, s.trim()))) return false; }
-      else if ((m = take(/^:is\(([^()]*)\)/))) { if (!m[1].split(",").some(s => one(el, s.trim()))) return false; }
-      else if ((m = take(/^:focus-visible|^:focus/))) { if (global.document.activeElement !== el) return false; }
-      else if ((m = take(/^:disabled/))) { if (!el.disabled) return false; }
+      const [, name, sign, want] = (m = take(/^\[([\w-]+)(?:([\^$*]?)=['"]?([^'"\]]*)['"]?)?\]/)) || [];
+      if (m) tests.push(el => {
+        const v = el.getAttribute(name);
+        return v !== null && (want === undefined || (sign === "^" ? v.startsWith(want) : sign === "$" ? v.endsWith(want) : sign === "*" ? v.includes(want) : v === want));
+      });
+      else if ((m = take(/^[a-z][\w-]*/i))) { const tag = m[0].toLowerCase(); tests.push(el => el.localName === tag); }
+      else if ((m = take(/^#([\w-]+)/))) { const id = m[1]; tests.push(el => el.id === id); }
+      else if ((m = take(/^\.([\w-]+)/))) { const c = m[1]; tests.push(el => (" " + el.className.replace(/\s/g, " ") + " ").includes(" " + c + " ")); }
+      else if ((m = take(/^:not\(([^()]*)\)/))) { const all = m[1].split(",").map(x => x.trim()); tests.push(el => !all.some(x => one(el, x))); }
+      else if ((m = take(/^:is\(([^()]*)\)/))) { const all = m[1].split(",").map(x => x.trim()); tests.push(el => all.some(x => one(el, x))); }
+      else if ((m = take(/^:focus-visible|^:focus/))) tests.push(el => global.document.activeElement === el);
+      else if ((m = take(/^:disabled/))) tests.push(el => !!el.disabled);
       else throw new Error("the page without a browser does not know the selector " + simple);
     }
-    return true;
+    return tests;
   }
   function fits(el, selector) {
-    return selector.split(/,(?![^([]*[)\]])/).some(way => {
-      const steps = way.trim().replace(/\s*>\s*/g, " > ").split(/\s+(?![^([]*[)\]])/);
+    const ways = once(" " + selector, () => selector.split(/,(?![^([]*[)\]])/).map(way => way.trim().replace(/\s*>\s*/g, " > ").split(/\s+(?![^([]*[)\]])/)));
+    return ways.some(steps => {
       const climb = (at, i) => {
         if (i < 0) return true;
         if (steps[i] === ">") return !!at.parentNode && at.parentNode.localName !== undefined && one(at.parentNode, steps[i - 1]) && climb(at.parentNode, i - 2);
@@ -136,8 +141,8 @@
     append(...all) { for (const n of all) this.insertBefore(n, null); }
     prepend(...all) { const first = this.firstChild; for (const n of all) this.insertBefore(n, first); }
     replaceChildren(...all) { for (const n of [...this.childNodes]) n.remove(); this.append(...all); }
-    *walk() { for (const c of this.children) { yield c; yield* c.walk(); } }
-    querySelectorAll(s) { return [...this.walk()].filter(e => fits(e, s)); }
+    walk(all = []) { for (const c of this.childNodes) if (c instanceof Element) { all.push(c); c.walk(all); } return all; }
+    querySelectorAll(s) { return this.walk().filter(e => fits(e, s)); }
     querySelector(s) { return this.querySelectorAll(s)[0] || null; }
     matches(s) { return fits(this, s); }
     closest(s) { for (let at = this; at && at.localName; at = at.parentNode) if (fits(at, s)) return at; return null; }

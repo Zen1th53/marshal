@@ -242,6 +242,8 @@ func pressMap(t *testing.T, m fields) {
 	b.says(`slot.textContent`, "a.go:3")
 	b.run(`press(slot, "More")`)
 	b.says(`asked.at(-1)`, "offset=20")
+	b.run(`press(slot, "What belongs with a.go"); press(slot, "Where something is defined")`)
+	b.says(`asked.join(" ")`, "what=related&text=a.go")
 	b.run(`found = {status: "done", place: {file: "a.go", from: 3, to: 5, text: "func Buy() {}"}}; press(slot, "Buy")`)
 	b.says(`asked.at(-1)`, "what=lines", "from=3")
 	b.says(`slot.textContent`, "func Buy() {}")
