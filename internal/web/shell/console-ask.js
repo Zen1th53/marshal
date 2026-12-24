@@ -5,6 +5,7 @@
 //   consoleAsk.brief(text)   the question on one line
 //   consoleAsk.show(text)    what stands under its first line, as elements
 //   consoleAsk.bare(command) the command without the shell that is put around it
+//   consoleAsk.changed(text) the lines that a step changed, as elements
 //   consoleAsk.title(text)   "Run ..." of a step, with the bare command
 globalThis.consoleAsk = (() => {
   "use strict";
@@ -188,5 +189,7 @@ globalThis.consoleAsk = (() => {
     return [...(ask.plan ? planShown(ask) : []), ...(ask.command ? commandOf(ask) : []), ...ask.changes.map(changeOf), ...ask.rest.map(line => element("p", "", line))];
   }
 
-  return Object.freeze({read, brief, show, bare, title});
+  const changed = text => changesOf(String(text).replace(/\n$/, "").split("\n"), []).map(changeOf);
+
+  return Object.freeze({read, brief, show, changed, bare, title});
 })();

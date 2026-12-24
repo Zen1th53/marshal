@@ -35,7 +35,21 @@ function createConsoleComposer() {
   let state = {}, busy = false, composing = false, generation = 0;
   const functions = button("Functions", () => state.functions?.());
   functions.className = "cc-functions";
-  const submit = button("", () => stopping() ? invoke(state.stop) : send());
+  // Stop acts when the mouse goes down: while a reply is written the page moves,
+  // and a press whose click gets lost would leave the reply running without a word.
+  // The click after it does nothing, for the button can send by then.
+  let halting = false, pressed = false;
+  const submit = button("", event => {
+    const after = pressed && event.detail !== 0; // a key's click has no press before it
+    pressed = false;
+    if (after) return;
+    if (stopping()) halt(state.stop);
+    else send();
+  });
+  submit.addEventListener("pointerdown", event => {
+    pressed = event.button === 0 && event.pointerType !== "touch" && !submit.disabled && !!stopping();
+    if (pressed) halt(state.stop);
+  });
   submit.className = "cc-submit";
   // While a reply runs the square button stops it. What is written then has a
   // button of its own.
@@ -200,12 +214,13 @@ function createConsoleComposer() {
     const stop = stopping();
     functions.hidden = state.mode !== "manual" || !state.functions;
     submit.hidden = !stop && !state.send;
-    submit.disabled = busy || (!stop && !input.value.trim());
+    submit.disabled = stop ? halting : busy || !input.value.trim();
     later.hidden = !stop || !state.send || !state.later || !input.value.trim();
     later.disabled = busy;
     if (later.textContent !== (state.later || "")) later.textContent = state.later || "";
     drafts?.update(!!state.send);
-    submit.textContent = stop ? "■" : "↑";
+    const sign = stop ? "■" : "↑";
+    if (submit.textContent !== sign) submit.textContent = sign;
     submit.setAttribute("data-does", stop ? "stop" : "send");
     submit.setAttribute("aria-label", stop ? "Stop reply" : "Send");
     submit.setAttribute("aria-keyshortcuts", stop ? "Escape" : "Enter");
@@ -235,6 +250,21 @@ function createConsoleComposer() {
       busy = false;
       controls();
     }
+  }
+  // Stopping waits for nothing else that is on its way, a message least of all.
+  async function halt(action) {
+    if (halting || typeof action !== "function") return;
+    halting = true;
+    feedback.textContent = "Stopping…";
+    controls();
+    let said = "Could not confirm. Check the result before trying again.";
+    try {
+      const result = await action();
+      said = result?.message || "";
+    } catch {}
+    halting = false;
+    feedback.textContent = said;
+    controls();
   }
   function send() {
     const message = text();
@@ -320,7 +350,8 @@ function createConsoleComposer() {
     controls();
   }
   // act carries out an action beside sending, under the same guard: one at a
-  // time. With a text, a confirmed action clears the box.
-  return {element, tools, update, focus: () => input.focus(), fit, clear, act: invoke, text, fill, add,
+  // time. With a text, a confirmed action clears the box. halt stops the reply,
+  // whatever else is on its way.
+  return {element, tools, update, focus: () => input.focus(), fit, clear, act: invoke, halt, text, fill, add,
     dispose() { gone = true; drafts?.dispose(); }};
 }

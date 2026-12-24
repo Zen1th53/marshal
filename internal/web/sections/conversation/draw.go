@@ -81,9 +81,10 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"model": fields{"current": m.ID, "chosenBy": chosenBy(t.chosen), "options": modelOptions(e)},
 		"level": fields{"current": effort, "chosenBy": chosenBy(t.leveled), "options": levelsOf(e, m)},
 		"mode":  c.drawMode(t, e),
-		"can":   fields{"stop": true, "steer": c.needs.Steer != nil, "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
+		"can":   fields{"stop": true, "steer": c.steers(t), "files": true, "find": c.needs.Files != nil, "copy": c.needs.Copy != nil},
 	}
 	marshal := fields{"provider": e.ID, "model": m.ID, "effort": effort, "inUse": r != nil, "chatBound": true}
+	c.drawTwo(t, facts, marshal)
 	if t.size > 0 {
 		facts["context"] = fields{"used": t.used, "size": t.size}
 		marshal["contextUsed"], marshal["contextWindow"] = t.used, t.size
@@ -106,16 +107,25 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		facts["coming"] = coming
 	}
 	from := max(0, len(t.turns)-turnsShown)
-	turns := drawTurns(t.turns[from:])
+	turns := c.drawTurns(t.turns[from:])
 	if n := len(turns); n > 0 {
-		// Only the last failure is worth a sign-in; the message is sent again after it.
-		if in := c.drawSignIn(t.turns[len(t.turns)-1]); in != nil {
-			turns[n-1]["signIn"] = in
-			if in["state"] != "failed" {
-				delete(turns[n-1], "button")
-			}
+		// Only the last failure is worth a sign-in.
+		last := t.turns[len(t.turns)-1]
+		c.addSignIn(last, turns[n-1], last.second != nil && last.second.state != "failed")
+		if last.second != nil {
+			c.addSignIn(last.second, turns[n-1]["second"].(map[string]any), !last.absent && last.state != "failed")
 		}
 	}
+	if r != nil {
+		waits := r.waitsFor(t.asked)
+		if waits != "" {
+			turns[len(turns)-1]["waits"] = waits
+		}
+		if t.asked != nil {
+			r.holdSteps(t.asked, turns[len(turns)-1])
+		}
+	}
+	c.drawPresses(t, turns)
 	thread := fields{"available": true, "resync": false, "truncated": false, "turns": turns}
 	if len(t.turns) == 0 && c.trouble != "" {
 		thread["note"] = c.trouble
@@ -129,8 +139,8 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	}
 	if last := t.last(); last != nil && !last.started.IsZero() && (r != nil || !last.untimed) {
 		turn := fields{"startedAt": stamp(last.started)}
-		if r == nil && !last.finished.IsZero() {
-			turn["endedAt"] = stamp(last.finished)
+		if end := last.ended(); r == nil && !end.IsZero() {
+			turn["endedAt"] = stamp(end)
 		}
 		status["turn"] = turn
 	}
@@ -164,6 +174,26 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 		"decision":     decision,
 		"inbox":        inbox,
 		"folder":       c.project.Folder,
+	}
+}
+
+// ended is when the last reply of a turn came to its end.
+func (r *turn) ended() time.Time {
+	if r.second != nil && !r.second.untimed && r.second.finished.After(r.finished) {
+		return r.second.finished
+	}
+	return r.finished
+}
+
+func (c *Chat) addSignIn(r *turn, drawn map[string]any, beside bool) {
+	if in := c.drawSignIn(r); in != nil {
+		drawn["signIn"] = in
+		if beside {
+			in["beside"] = true // the other model has the message already
+		}
+		if in["state"] != "failed" {
+			delete(drawn, "button")
+		}
 	}
 }
 
@@ -259,22 +289,55 @@ func effortOptions(m Model) []fields {
 	return out
 }
 
-// advice says why a reply ended early, and what to do about it.
-func (r *turn) advice() string {
-	why := strings.TrimSpace(r.failure)
-	if why == "" {
-		why = "The engine stopped before it was done"
+func (r *turn) why() string {
+	if why := strings.TrimSpace(r.failure); why != "" {
+		return why
 	}
+	return "The engine stopped before it was done"
+}
+
+// ended closes a sentence.
+func ended(why string) string {
 	if !strings.ContainsAny(why[len(why)-1:], ".!?") && !strings.HasSuffix(why, "…") {
 		why += "."
 	}
+	return why
+}
+
+// advice says why a reply ended early, and what to do about it.
+func (r *turn) advice() string {
+	why := ended(r.why())
 	if r.state != "failed" {
 		return why
 	}
 	if r.again {
 		return why + " Your message goes out again after the reset."
 	}
+	if r.missing {
+		return why // it is not here the next time either
+	}
 	return why + " Send your message again."
+}
+
+// waitsFor says what a running reply waits for, when the engine does not work now. A
+// line of progress that begins with "Waiting" says so, as the one about a limit does.
+func (r *turn) waitsFor(asked *question) string {
+	if asked != nil {
+		return "Waiting for your answer"
+	}
+	if n := len(r.blocks); r.goes() && n > 0 && r.blocks[n-1].kind == "progress" && strings.HasPrefix(r.blocks[n-1].text, "Waiting ") {
+		return "Waiting"
+	}
+	return ""
+}
+
+// holdSteps lets the clocks of the steps stand while a question waits for the user.
+func (r *turn) holdSteps(asked *question, drawn fields) {
+	for i, b := range r.blocks {
+		if b.kind == "tool_use" && b.state == "running" && !b.started.IsZero() {
+			drawn["blocks"].([]fields)[i]["tookMs"] = max(0, latest(asked.since, b.started).Sub(b.started)-b.waited).Milliseconds()
+		}
+	}
 }
 
 // commandsOf are the engine's own functions; nil while they are not known.
@@ -297,75 +360,81 @@ func (c *Chat) commandsOf(e Engine) []fields {
 
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
 
-func drawTurns(turns []*turn) []map[string]any {
+func (c *Chat) drawTurns(turns []*turn) []map[string]any {
 	out := []map[string]any{}
 	for _, r := range turns {
-		blocks := []fields{}
-		for _, b := range r.blocks {
-			at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
-			if b.kind == "progress" || b.kind == "retry" {
-				at["kind"], at["note"] = "note", b.kind
-			}
-			if b.quiet > 0 && b.state == "running" {
-				at["quiet"] = quietWords(b.quiet)
-			}
-			if b.command != "" {
-				at["command"] = b.command
-			}
-			if b.output != "" {
-				at["hasOutput"], at["outputCut"] = true, b.cut
-			}
-			if !b.started.IsZero() {
-				at["at"] = stamp(b.started)
-				if b.state != "running" {
-					at["tookMs"] = b.took.Milliseconds()
-				}
-			}
-			blocks = append(blocks, at)
-		}
-		t := fields{"id": r.id, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
-		if len(r.steps) > 0 {
-			t["steps"] = r.drawSteps()
-		}
-		if name := r.with.shownName(); name != "" {
-			t["about"] = name
-		}
-		if r.facts.Engine != "" {
-			t["engine"] = r.facts.Engine
-		}
-		if r.facts.Model != "" {
-			t["model"] = r.facts.Model
-		}
-		// The engine's word for its default does not say which model answered.
-		if r.real != "" && (r.facts.Model == "" || r.facts.Model == r.model || strings.HasPrefix(strings.ToLower(r.facts.Model), "default")) {
-			t["model"] = r.real
-		}
-		if r.thinking {
-			t["thinking"] = true
-		}
-		if !r.started.IsZero() {
-			t["startedAt"] = stamp(r.started)
-		}
-		if !r.finished.IsZero() && !r.untimed {
-			t["finishedAt"] = stamp(r.finished)
-		}
-		if r.facts.TokensIn > 0 {
-			t["inputTokens"] = r.facts.TokensIn
-		}
-		if r.facts.TokensOut > 0 {
-			t["outputTokens"] = r.facts.TokensOut
-		}
-		if r.cut != "" {
-			t["cut"] = r.cut
-		}
-		if r.state == "failed" || r.failure != "" {
-			t["advice"] = r.advice()
-			t["failure"] = r.failure
-			if r.button.Title != "" {
-				t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
-			}
-		}
+		t := drawTurn(r)
+		c.drawSecond(r, t)
 		out = append(out, t)
 	}
 	return out
+}
+
+func drawTurn(r *turn) map[string]any {
+	blocks := []fields{}
+	for _, b := range r.blocks {
+		at := fields{"id": b.id, "kind": b.kind, "state": b.state, "text": b.text}
+		if b.kind == "progress" || b.kind == "retry" {
+			at["kind"], at["note"] = "note", b.kind
+		}
+		if b.quiet > 0 && b.state == "running" {
+			at["quiet"] = quietWords(b.quiet)
+		}
+		if b.command != "" {
+			at["command"] = b.command
+		}
+		if b.output != "" || b.change != "" {
+			at["hasOutput"], at["outputCut"], at["change"] = true, b.cut, b.change != ""
+		}
+		if !b.started.IsZero() {
+			at["at"] = stamp(b.started.Add(b.waited))
+			if b.state != "running" {
+				at["tookMs"] = b.took.Milliseconds()
+			}
+		}
+		blocks = append(blocks, at)
+	}
+	t := fields{"id": r.id, "state": r.state, "prompt": r.prompt, "blocks": blocks, "engine": r.engine, "model": r.model}
+	if len(r.steps) > 0 {
+		t["steps"] = r.drawSteps()
+	}
+	if name := r.with.shownName(); name != "" {
+		t["about"] = name
+	}
+	if r.facts.Engine != "" {
+		t["engine"] = r.facts.Engine
+	}
+	if r.facts.Model != "" {
+		t["model"] = r.facts.Model
+	}
+	// The engine's word for its default does not say which model answered.
+	if r.real != "" && (r.facts.Model == "" || r.facts.Model == r.model || strings.HasPrefix(strings.ToLower(r.facts.Model), "default")) {
+		t["model"] = r.real
+	}
+	if r.thinking {
+		t["thinking"] = true
+	}
+	if !r.started.IsZero() {
+		t["startedAt"] = stamp(r.started)
+	}
+	if !r.finished.IsZero() && !r.untimed {
+		t["finishedAt"] = stamp(r.finished)
+	}
+	if r.facts.TokensIn > 0 {
+		t["inputTokens"] = r.facts.TokensIn
+	}
+	if r.facts.TokensOut > 0 {
+		t["outputTokens"] = r.facts.TokensOut
+	}
+	if r.cut != "" {
+		t["cut"] = r.cut
+	}
+	if r.state == "failed" || r.failure != "" {
+		t["advice"] = r.advice()
+		t["failure"] = r.failure
+		if r.button.Title != "" {
+			t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
+		}
+	}
+	return t
 }

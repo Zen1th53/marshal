@@ -25,6 +25,7 @@ func (c *Chat) copy(target, turn string) reply {
 	c.mu.Lock()
 	left := c.open
 	open := left.page == target && left.engine != ""
+	two := left.second
 	engine, model, effort, chosen, leveled, modes := left.engine, left.model, left.effort, left.chosen, left.leveled, maps.Clone(left.modes)
 	c.mu.Unlock()
 	made, err := c.needs.Copy(from, before)
@@ -42,13 +43,19 @@ func (c *Chat) copy(target, turn string) reply {
 	} else {
 		c.open.goOn(made.GoesOn)
 	}
+	t := c.open
+	differs := open && t.second != two
 	c.mu.Unlock()
+	if differs && c.needs.Two != nil {
+		// What cannot be kept now goes along with the next message.
+		c.changeTwo(t, func() string { t.second = two; return "" })
+	}
 	c.changed()
 	out := done()
 	if turn == "" {
 		return out
 	}
-	out.Message = made.Text
+	out.Message, out.Opened = made.Text, t.page
 	out.Text = "This is a new conversation. The one before stays under Conversations, and no file was changed back."
 	if len(made.Files) > 0 {
 		out.Text += " Attach again what went with your message: " + strings.TrimPrefix(with(made.Files), " · With ") + "."

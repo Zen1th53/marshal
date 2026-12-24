@@ -112,6 +112,8 @@
    line under the box already shows is not said twice. */
 #console-shell .console-compose .cp-facts { flex:0 1 auto; display:inline-flex; flex-wrap:wrap; align-content:flex-start; gap:0 16px; height:34px; overflow:hidden; text-align:start; }
 #console-shell .cp-facts > :is([data-part="folder"],[data-part="branch"],[data-part="plan"],[data-part="context"]) { display:inline-flex; align-items:center; gap:7px; height:34px; }
+#console-shell .cp-facts .cp-fact { min-width:0; overflow:hidden; text-overflow:ellipsis; }
+#console-shell .cp-facts .cp-fact ~ .cp-dirty, #console-shell .cp-facts > span > .cp-icon { flex:none; }
 #console-shell .cp-facts > .cp-icon { display:none; }
 #console-shell .cp-facts .cp-icon { width:13px; height:13px; }
 #console-shell .cp-facts > [data-part="provider"],
@@ -177,6 +179,9 @@
 @media (max-width:719px) {
   #console-shell .cp-dialog[data-kind="talks"] button { padding-inline:7px; }
   /* The row itself is the button there; its word would only take the room. */
+  /* The name has a line of its own, so that nothing has to be pushed sideways. */
+  #console-shell .cc-talk:has(> .cc-talk-words) { flex-wrap:wrap; }
+  #console-shell .cc-talk > .cc-talk-words { flex:1 0 100%; }
   #console-shell .cp-dialog[data-kind="talks"] .cc-talk-words + .cc-talk-open { width:0; min-width:0; padding:0; overflow:visible; color:transparent; }
 }
 #console-shell .cp-head { display:flex; align-items:center; }

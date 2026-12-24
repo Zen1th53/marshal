@@ -1,6 +1,7 @@
 package conversation
 
 import (
+	"cmp"
 	"context"
 	"embed"
 	"io/fs"
@@ -13,6 +14,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation/waiting"
 )
 
@@ -21,6 +23,9 @@ var files embed.FS
 
 // Files are the page files of this node.
 func Files() fs.FS { return files }
+
+// PairFiles are those of the node for two models.
+func PairFiles() fs.FS { return pair.Files() }
 
 // Chat is what the page knows of the conversations: the one that is open, and
 // those whose reply is still on its way. It keeps nothing itself.
@@ -52,6 +57,7 @@ type Chat struct {
 	start    start    // what a new conversation starts with, as it was told last
 	notices  []string // sentences that belong to no reply, until they are closed
 	waits    []Waiting
+	cuts     []Waiting // conversations whose last reply was cut off
 	ends     []Ended
 	waiting  map[*talk]bool           // conversations in which messages wait
 	left     map[string][]keptMessage // what waited before the start, by kept ID
@@ -86,6 +92,13 @@ type talk struct {
 	waits                 waiting.List[goods]
 	shared                []Queued // what waits in Needs.Queue
 	cutOff                string   // the kept ID of the last turn, when it was cut off
+
+	second  *second // advises beside the lead; nil: one model. It is never changed, only replaced
+	who     Who     // which of the two the next message goes to; empty is both
+	pairing bool    // the two are being kept
+	unkept  bool    // they were changed before the first message had its conversation
+	changes int     // counts the changes of the two in this window
+	seen    string  // what Two.Kept told last
 }
 
 // mode is a permission mode of an engine in one conversation. An empty id is the
@@ -107,8 +120,9 @@ func (a start) same(b start) bool {
 
 type question struct {
 	Question
-	card  string
-	since time.Time
+	card    string
+	since   time.Time
+	counted time.Time // until then its wait is taken out of the time of the steps
 }
 
 type turn struct {
@@ -121,6 +135,7 @@ type turn struct {
 	failure  string
 	button   Button // helps against the failure
 	signIn   *SignIn
+	missing  bool   // the engine's program is not here
 	steps    []Step // what the engine wants to do, as it was told last
 	cut      string // why an interrupted turn ended
 	started  time.Time
@@ -139,6 +154,9 @@ type turn struct {
 	thinking bool      // the engine thinks now
 	real     string    // the model behind the engine's entry for its default
 	untimed  bool      // nobody told how long it took
+	second   *turn     // the reply of the second model
+	absent   bool      // only the second was asked, so there is no reply of the lead
+	halted   bool      // the user stopped the whole turn
 }
 
 type block struct {
@@ -150,6 +168,8 @@ type block struct {
 	asked    string // the question that a note answers
 	started  time.Time
 	took     time.Duration
+	waited   time.Duration // of the time since started, how long a question waited for the user
+	change   string        // what it changed in files
 	output   string        // what a command wrote, the end of it
 	cut      bool          // the output was longer
 	refused  bool          // it was under way when the user said No
@@ -212,6 +232,14 @@ func (c *Chat) Begin(changed func()) {
 	if c.needs.Waiting != nil {
 		c.running.Add(1)
 		go c.askWaits()
+	}
+	if c.needs.SendAgain != nil && c.needs.Leave != nil {
+		c.running.Add(1)
+		go c.askCuts()
+	}
+	if c.needs.Two != nil {
+		c.running.Add(1)
+		go c.watchTwo()
 	}
 }
 
@@ -404,12 +432,15 @@ func (t *talk) heard(engine, id string) {
 
 // settled is what a message of t goes out with. It needs mu.
 func (c *Chat) settled(t *talk) (engine, model, effort string) {
-	e := c.engineOf(t)
-	m := modelOf(e, t.model)
-	if e.Models == nil && t.effort != "" {
-		return e.ID, m.ID, t.effort // what the model offers is not known yet
+	return settle(c.engineOf(t), t.model, t.effort)
+}
+
+func settle(e Engine, model, effort string) (string, string, string) {
+	m := modelOf(e, model)
+	if e.Models == nil && effort != "" {
+		return e.ID, m.ID, effort // what the model offers is not known yet
 	}
-	return e.ID, m.ID, effortOf(m, t.effort)
+	return e.ID, m.ID, effortOf(m, effort)
 }
 
 // The engine, the model and the effort a message of t goes out with. Until the
@@ -451,16 +482,15 @@ func effortOf(m Model, id string) string {
 	return m.Effort
 }
 
+// running is the last turn while a reply of it runs.
 func (t *talk) running() *turn {
-	if len(t.turns) == 0 {
-		return nil
+	if last := t.last(); last != nil && (last.goes() || last.second != nil && last.second.goes()) {
+		return last
 	}
-	last := t.turns[len(t.turns)-1]
-	if last.state != "running" && last.state != "streaming" {
-		return nil
-	}
-	return last
+	return nil
 }
+
+func (r *turn) goes() bool { return r.state == "running" || r.state == "streaming" }
 
 // send lets a message go, or wait when the engine cannot take it now. why says
 // why neither happened.
@@ -479,7 +509,15 @@ func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits boo
 	if c.ctx.Err() != nil {
 		return "Marshal is closing.", false
 	}
-	if c.pointed != nil && with.about == "" {
+	if t.second != nil && with.who == "" {
+		with.who = cmp.Or(t.who, Both)
+		defer func() {
+			if why == "" {
+				t.who = "" // it was for this message only
+			}
+		}()
+	}
+	if c.pointed != nil && with.about == "" && !with.passed {
 		with.about, with.name, c.pointed = c.pointed.text, c.pointed.name, nil
 	}
 	if c.needs.Queue != nil && (c.busy(t) || len(t.shared) > 0) {
@@ -503,10 +541,12 @@ func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	allowed := c.modeOf(t, c.engineOf(t))
 	t.setMode(t.engine, mode{id: allowed})
 	message := Message{Conversation: t.kept, Text: text, About: with.about, AboutName: with.name, Files: with.files, Engine: t.engine, Model: t.model, Effort: t.effort, Mode: allowed}
+	c.addTwo(t, &message, with)
 	ctx, cancel := context.WithCancel(c.ctx)
 	now := time.Now()
 	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model, real: realModel(c.engineOf(t), t.model),
 		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, tries: tries}
+	c.askSecond(t, r, message)
 	t.turns = append(t.turns, r)
 	if with.beside != nil {
 		with.beside.turn = r
@@ -545,18 +585,24 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 		if event.Turn != "" && r.kept == "" {
 			r.kept = event.Turn
 		}
-		c.take(t, r, event)
+		if event.Second || r.absent {
+			c.takeSecond(t, r, event)
+		} else {
+			c.take(t, r, event)
+		}
+		late := t.unkept && t.kept != ""
 		c.mu.Unlock()
+		if late {
+			c.changeTwo(t, func() string { return "" })
+		}
 		c.changed()
 	}
 	c.mu.Lock()
-	if r.finished.IsZero() {
-		if r.stopping || ctx.Err() != nil {
-			c.finish(t, r, "interrupted")
-		} else {
-			r.failure = "The reply ended before it was done."
-			c.finish(t, r, "failed")
-		}
+	if r.finished.IsZero() && !r.absent {
+		c.endEarly(ctx, t, r)
+	}
+	if r.second != nil && r.second.finished.IsZero() {
+		c.endEarly(ctx, &talk{}, r.second)
 	}
 	delete(c.replying, t)
 	c.keepEnd(t, r)
@@ -568,6 +614,16 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 	if c.ended != nil {
 		c.ended()
 	}
+}
+
+// endEarly ends a reply whose stream was over before it told an end. It needs mu.
+func (c *Chat) endEarly(ctx context.Context, t *talk, r *turn) {
+	if r.stopping || ctx.Err() != nil {
+		c.finish(t, r, "interrupted")
+		return
+	}
+	r.failure = "The reply ended before it was done."
+	c.finish(t, r, "failed")
 }
 
 // take adds one event to the turn. It needs mu.
@@ -628,6 +684,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		r.settleText()
 		if event.Question.Answer != "" {
 			if t.asked != nil && t.asked.ID == event.Question.ID {
+				r.waitedFor(t.asked)
 				t.asked = nil
 			}
 			r.settle(event.Question, c.number("part"))
@@ -658,6 +715,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 					c.noteAnswer(t.asked, choice)
 				}
 			}
+			r.waitedFor(t.asked)
 			t.asked = nil
 			r.settle(q, c.number("part"))
 		}
@@ -697,7 +755,7 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if event.Kind == FailedWithButton && event.Button.opens() {
 			r.button = event.Button
 		}
-		r.signIn = event.SignIn
+		r.signIn, r.missing = event.SignIn, event.Missing
 		// A No is an answer, not a failure of the message.
 		state := "failed"
 		if r.refused {
@@ -817,6 +875,7 @@ func (r *turn) step(a Activity, id string, now time.Time) (fresh *block) {
 		at.output, at.cut = lastOf(a.Output)
 		at.cut = at.cut || a.Cut
 	}
+	at.changes(a)
 	switch a.State {
 	case ActivityDone:
 		at.state = "complete"
@@ -828,10 +887,42 @@ func (r *turn) step(a Activity, id string, now time.Time) (fresh *block) {
 	default:
 		return fresh
 	}
-	if !at.started.IsZero() {
-		at.took = now.Sub(at.started)
+	if at.took = a.Took; at.took <= 0 && !at.started.IsZero() {
+		at.took = now.Sub(at.started) - at.waited
 	}
 	return fresh
+}
+
+// changes keeps what a step changed. Whoever tells it as output too says it once.
+func (b *block) changes(a Activity) {
+	if strings.TrimSpace(a.Change) == "" {
+		return
+	}
+	b.change = a.Change
+	if strings.TrimSpace(a.Output) == strings.TrimSpace(a.Change) {
+		b.output, b.cut = "", false
+	}
+}
+
+// waitedFor takes the time that a question waited for the user out of the steps that
+// were under way meanwhile.
+func (r *turn) waitedFor(q *question) {
+	now := time.Now()
+	for _, b := range r.blocks {
+		if b.kind == "tool_use" && b.state == "running" && !b.started.IsZero() {
+			b.waited += now.Sub(latest(q.since, q.counted, b.started))
+		}
+	}
+	q.counted = now
+}
+
+func latest(first time.Time, others ...time.Time) time.Time {
+	for _, at := range others {
+		if at.After(first) {
+			first = at
+		}
+	}
+	return first
 }
 
 const endedByMarshal = "Marshal was closed before the reply was done"
@@ -894,6 +985,7 @@ func (c *Chat) answer(card, value, words string) string {
 	note := &block{id: c.number("part"), kind: "note", state: "complete", text: said, asked: asked.ID, command: commandOf(asked.Text)}
 	if r != nil {
 		r.blocks = append(r.blocks, note)
+		r.waitedFor(asked)
 		r.answeredWith(choice)
 	}
 	c.mu.Unlock()
@@ -966,7 +1058,10 @@ func (c *Chat) stop(t *talk) string {
 		c.mu.Unlock()
 		return "The reply has already ended."
 	}
-	r.stopping = true
+	r.stopping, r.halted = r.goes(), true
+	if r.second != nil {
+		r.second.stopping = r.second.goes()
+	}
 	c.mu.Unlock()
 	if kept == "" {
 		r.cancel()
@@ -1028,17 +1123,22 @@ func (c *Chat) read(id string) (*talk, error) {
 	if c.needs.GoesOn != nil {
 		next, _ = c.needs.GoesOn(id)
 	}
+	two := c.askTwo(id)
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	t := &talk{page: c.number("chat"), kept: id}
+	defer func() { c.adopt(t, two) }()
 	for _, k := range kept {
 		r := c.keptTurn(k)
 		c.nameAbout(t, r)
 		t.turns = append(t.turns, r)
 		t.engine, t.model, t.effort = k.Engine, k.Model, k.Effort
 		t.chosen, t.leveled = k.Model != "", k.Effort != ""
-		t.heard(k.Engine, k.Mode)
-		t.fill(k.Facts)
+		if !r.absent {
+			t.heard(k.Engine, k.Mode)
+			t.fill(k.Facts)
+		}
+		c.secondOfTurn(t, k)
 		t.cutOff = ""
 		if k.CutOff && c.needs.SendAgain != nil && c.needs.Leave != nil {
 			t.cutOff = k.ID
@@ -1059,11 +1159,24 @@ func (t *talk) last() *turn {
 // join shows a reply that another window started. The stream tells it from its
 // beginning, so what was kept of it makes room. It needs mu.
 func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *turn, events <-chan Event) {
-	r.state, r.cut, r.live, r.finished, r.cancel, r.followed, r.steps = "running", "", false, time.Time{}, cancel, true, nil
-	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
+	r.live, r.cancel, r.followed = false, cancel, true
+	if !r.absent {
+		r.anew()
+	}
+	if r.second != nil {
+		r.second.anew()
+	}
+	t.cutOff = ""
 	c.replying[t] = true
 	c.running.Add(1)
 	go c.follow(ctx, t, r, func() <-chan Event { return events })
+}
+
+// anew takes away what a reply had told.
+func (r *turn) anew() {
+	r.state, r.cut, r.finished, r.steps = "running", "", time.Time{}, nil
+	r.failure, r.button, r.signIn, r.missing, r.facts, r.untimed = "", Button{}, nil, false, Facts{}, false
+	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
 }
 
 // refuse marks the step that the question at the end of a kept reply was about.
@@ -1083,7 +1196,7 @@ func (r *turn) refuse() bool {
 
 func (c *Chat) keptTurn(k Turn) *turn {
 	r := &turn{id: c.number("turn"), kept: k.ID, prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
-		failure: k.Failure, signIn: k.SignIn, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
+		failure: k.Failure, signIn: k.SignIn, missing: k.Missing, steps: k.Steps, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished, r.untimed = k.Facts.Sent.Add(k.Facts.Duration), k.Facts.Duration <= 0
 	}
@@ -1115,6 +1228,7 @@ func (c *Chat) keptTurn(k Turn) *turn {
 				b.output, b.cut = lastOf(p.Activity.Output)
 				b.cut = b.cut || p.Activity.Cut
 			}
+			b.changes(*p.Activity)
 			if p.Activity.State == ActivityFailed {
 				b.state = "failed"
 				if right {
@@ -1145,5 +1259,6 @@ func (c *Chat) keptTurn(k Turn) *turn {
 		}
 		r.blocks = append(r.blocks, b)
 	}
+	c.keptSecond(r, k)
 	return r
 }

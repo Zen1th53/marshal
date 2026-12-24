@@ -88,12 +88,16 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
     const lines = [];
     for (const turn of turns) {
       if (turn.prompt) lines.push("You: " + turn.prompt + (turn.about ? " (about " + turn.about + ")" : ""));
-      for (const b of turn.blocks || []) {
-        if (b.kind === "added") lines.push("You added: " + b.text);
-        else if (b.kind === "text" && b.text) lines.push("Marshal: " + b.text);
-        else if (["note", "tool_group", "tool_use"].includes(b.kind)) lines.push(summary(b));
+      for (const one of [turn, turn.second]) {
+        if (!one) continue;
+        const who = turn.second && globalThis.consolePair?.nameOf(one) || "Marshal";
+        for (const b of one.blocks || []) {
+          if (b.kind === "added") lines.push("You added: " + b.text);
+          else if (b.kind === "text" && b.text) lines.push(who + ": " + b.text);
+          else if (["note", "tool_group", "tool_use"].includes(b.kind)) lines.push(summary(b));
+        }
+        if (one.cut) lines.push(one.cut, ...(one.advice ? [one.advice] : []));
       }
-      if (turn.cut) lines.push(turn.cut, ...(turn.advice ? [turn.advice] : []));
       if (turn.after) lines.push(turn.after);
     }
     return {text: lines.join("\n\n"), count: turns.length};
@@ -141,9 +145,11 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
       requested = true;
       label(output, "Loading output…");
       try {
-        const {text, cut} = await readOutput(current.id, current.earlierTurn);
+        const {text, cut, change} = await readOutput(current.id, current.earlierTurn);
         if (typeof text !== "string") throw new Error();
-        label(output, (cut || current.outputCut ? "Earlier output omitted.\n" : "") + text);
+        const changed = change && globalThis.consoleAsk?.changed(change);
+        label(output, (cut || current.outputCut ? "Earlier output omitted.\n" : "") + (changed ? text : text || change));
+        if (changed) output.append(...changed);
       } catch {
         label(output, "Output unavailable. Reopen to try again.");
         failed = true;
@@ -155,6 +161,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
       load();
     }
     function render(block, state) {
+      if (block.change && !current?.change) requested = false; // it came after the output
       current = block;
       const item = outcome(state);
       icon.className = item.glyph ? "ct-symbol" : "ct-icon";

@@ -46,7 +46,7 @@ type Page struct {
 // drawing is a map on its way, and why the last one did not come.
 type drawing struct {
 	part     string // the name of the part that is read; empty for a map
-	state    string // "running", "stopped" or "failed"
+	state    string // "running", "stopped", "failed", or "same": the map came out as it was
 	progress string
 	thinking bool
 	steps    []Activity
@@ -55,6 +55,7 @@ type drawing struct {
 	no       bool     // the user said No, and nothing has followed yet
 	refused  []string // the steps that were under way then
 	failure  string
+	said     string // the last sentence of a drawing that ended well
 	button   Button
 	started  time.Time
 	cancel   context.CancelFunc
@@ -329,7 +330,7 @@ func (p *Page) Frame() any {
 		for _, s := range d.steps {
 			steps = append(steps, fields{"title": s.Title, "state": s.State})
 		}
-		one := fields{"part": d.part, "state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "button": d.button, "started": d.started}
+		one := fields{"part": d.part, "state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "said": d.said, "button": d.button, "started": d.started}
 		if d.who.Engine != "" {
 			one["who"] = d.who
 		}
@@ -587,6 +588,7 @@ func (p *Page) draw(part string, who Builder, events func(context.Context) <-cha
 		return refused(errors.New("An engine works on the map already. Wait for its end or stop it."))
 	}
 	ctx, cancel := context.WithCancel(p.ctx)
+	before, had := p.snapshot["revision"].(int)
 	d := &drawing{part: part, who: who, state: "running", started: time.Now(), cancel: cancel}
 	p.drawing = d
 	p.mu.Unlock()
@@ -606,6 +608,9 @@ func (p *Page) draw(part string, who Builder, events func(context.Context) <-cha
 		defer p.mu.Unlock()
 		d.question = nil
 		switch {
+		case d.state == "finished" && part == "" && had && p.state == "map" && p.snapshot["revision"] == before:
+			// Nothing new came, and a map that only stays would not say so.
+			d.state, d.progress, d.thinking = "same", "", false
 		case d.state == "finished" && p.drawing == d:
 			p.drawing = nil
 		case d.state == "running" && ctx.Err() == nil:
@@ -654,7 +659,7 @@ func (d *drawing) take(e Event, card string) {
 		q := e.Question
 		d.question, d.card, d.no = &q, card, false
 	case Finished:
-		d.state = "finished"
+		d.state, d.said = "finished", strings.TrimSpace(e.Text)
 	case Failed:
 		d.state, d.failure = "failed", strings.TrimSpace(e.Text)
 		if at, err := url.Parse(e.Button.Address); err == nil && (at.Scheme == "https" || at.Scheme == "http") && at.Host != "" {

@@ -103,7 +103,7 @@ func (c *Chat) modeMoved(m ModeMoved) (moved bool) {
 	}
 	for t := range held {
 		last := t.last()
-		if t.kept != m.Conversation || last == nil {
+		if t.kept != m.Conversation || last == nil || last.absent {
 			continue
 		}
 		// A message that went out meanwhile has set its own mode, and its reply

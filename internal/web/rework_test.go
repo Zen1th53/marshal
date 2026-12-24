@@ -92,7 +92,7 @@ func TestReworkButtons(t *testing.T) {
 	  globalThis.run = (id, state, more) => ({id, title: id, engine: "claude", model: "opus", state, button: {}, started: "2026-01-02T09:00:00Z", ended: "2026-01-02T09:05:00Z", branch: "work/" + id, into: "main", ...more});
 	  globalThis.job = (id, more) => ({id, kind: "build", title: id, run: id, state: "running", engine: "claude", model: "opus", text: "", steps: [], button: {}, started: "2026-01-02T09:00:00Z", tell: true, ...more});
 	  globalThis.work = {ready: true, loaded: true, version: 1, can, functions: [], tasks: [{id: "t1", title: "Page", do: "Make it"}], own: [{id: "folder", name: "Your folder", about: "3 files"}],
-	    runs: [run("Greeting", "finished", {reviewed: true, findings: 1, effort: "high", tokensIn: 1200, tokensOut: 300, added: 4, removed: 2}), run("Clash", "finished", {refused: "a.go was changed in both."}), run("Half", "stopped")],
+	    runs: [run("Greeting", "finished", {yours: true, reviewed: true, findings: 1, effort: "high", tokensIn: 1200, tokensOut: 300, added: 4, removed: 2}), run("Clash", "finished", {yours: true, refused: "a.go was changed in both."}), run("Half", "stopped")],
 	    jobs: [job("j1", {heard: "2026-01-02T09:50:00Z", todo: [{title: "Read", state: "done"}, {title: "Test it", state: "started"}]}), job("j2")]};
 	  show({work})`)
 	b.says(`slot.textContent`, "2k tokens", "+4 −2", "It could not be taken in: a.go was changed in both.", "1 of 2 · Test it", "It has given no sign for 10 min", "Your folder")

@@ -67,7 +67,7 @@
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
     // Marshal said that it starts anew, and is back: that is no sign-out.
     if (startsAnew() && againKey()) { openAgain(); return; }
-    disconnected("This page is signed out.", false, true);
+    disconnected(startsAnew() ? "Marshal has started anew, so this page has to be opened again." : "This page is signed out.", false, true);
   }
 
   // Another folder was opened or a saved copy brought back in this window. Marshal
@@ -657,7 +657,7 @@
       if (!waitsLoading) waitsLoading = import("/console-waits.js").then(function (x) { waitsModule = x; updateWaits(frame); }).catch(function () { waitsLoading = null; });
       return;
     }
-    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait);
+    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait, (b, wait, choice) => pressPlace(b, wait.place, "choose", {id: wait.id, choice: choice.id, seen: wait.seen}));
     waitsHost.update(waits);
   }
   function openWait(wait, button) {
@@ -1036,7 +1036,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-marks.js", "/console-ask.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-reading.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-marks.js", "/console-ask.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-reading.js", "/console-pair.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         // The names of engines and models, for the scripts that import nothing.
         if (loadChat) import("/console-engines.js").then(function (module) {
           window.consoleNames = module;
@@ -1076,7 +1076,24 @@
     if (f.conversation) loadConsoleProvider();
     var drawn = withDelivery(f);
     createConsoleThread.goBack = consoleDelivery && f.act && f.conversation?.facts?.can?.copy ? turn => consoleDelivery.goBack(turn) : null;
+    createConsoleThread.two = f.act && f.conversation?.facts?.second ? pressTwo : null;
     conversation.update(drawn);
+  }
+
+  // One press about the two models of the conversation. A lost answer is asked for
+  // again under the same ID, so that it never becomes a second press.
+  function pressTwo(button, body) {
+    var whole = {conversation: frame?.conversation?.id, request: conversationRequestID(), ...body};
+    button.disabled = true;
+    (async function () {
+      for (var tries = 0; tries < 20; tries++) {
+        var answer = await providerFunctions.post(whole).catch(() => null);
+        if (answer?.status === "done") return;
+        if (answer?.status === "refused") return feedback("bad", answer.text);
+        await conversationPause();
+      }
+      feedback("bad", "Not known whether this was done. Look at the conversation before you try again.");
+    })().finally(function () { button.disabled = false; refresh(); });
   }
 
   function updateConsoleArchitecture(f, display) {
@@ -1634,14 +1651,19 @@
     // A review of every task is not the final check of the result.
     if (c.run === "done-unchecked" && (f.plan?.stages || []).some(function (s) { return s.name === "review" && s.state === "done"; }))
       return "Done and reviewed, no final check.";
+    // A reply that waits for a limit does not work.
+    if (c.run === "working" && (f.thread?.turns || []).at(-1)?.waits) return "Marshal is waiting.";
     if (runLeads[c.run]) return runLeads[c.run];
     if (replying(f)) return "Marshal is replying.";
     if (f.conversation?.limit && queued.some(function (m) { return m.state === "intent" && !m.held; })) return "The limit is used up.";
     // "needs-you" without a card: what waited was just answered.
     if (c.run === "ready" || c.run === "needs-you" || /^ready$/i.test(state)) {
-      // What waits in the memory is said in the words of its own section.
-      var proposed = (f.places?.memory?.waiting || []).length;
-      return proposed ? (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word." : "Nothing waits on you.";
+      // The same that stands under it with its buttons, and in the memory.
+      var elsewhere = f.waits || [], asks = elsewhere.filter(w => w.blocks).length, more = elsewhere.length;
+      if (asks) return asks === 1 ? "One question waits in another place." : asks + " questions wait in other places.";
+      var proposed = Math.max(elsewhere.filter(w => w.place === "memory").length, (f.places?.memory?.waiting || []).length);
+      if (proposed && proposed >= more) return (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word.";
+      return !more ? "Nothing waits on you." : more === 1 ? "One thing waits for your word." : more + " things wait for your word.";
     }
     return state ? sentence(state.toLowerCase()) : "Marshal Console";
   }
@@ -1754,7 +1776,7 @@
   // still written.
   function replying(f) {
     var turn = (f && f.thread && f.thread.turns || []).filter(function (t) { return t.engine !== "Marshal"; }).slice(-1)[0];
-    return !!turn && (turn.state === "running" || turn.state === "streaming");
+    return !!turn && [turn, turn.second].some(one => one && (one.state === "running" || one.state === "streaming"));
   }
 
   // consoleTitle is the browser tab's: what waits, else whether Marshal works.

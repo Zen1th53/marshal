@@ -26,6 +26,8 @@ type goods struct {
 	name  string // what that is about, for the page
 	lost  bool   // its files went with the window it was written in
 
+	who    Who     // which of two models it goes to
+	passed bool    // it passes on what the second said
 	beside *beside // set when it was written beside a place on the map
 }
 
@@ -38,6 +40,8 @@ type keptMessage struct {
 	About        string `json:"about,omitempty"`
 	Name         string `json:"name,omitempty"`
 	Files        bool   `json:"files,omitempty"`
+	Who          Who    `json:"who,omitempty"`
+	Passed       bool   `json:"passed,omitempty"`
 }
 
 // mustWait reports whether a new message of t has to wait. It needs mu.
@@ -47,8 +51,14 @@ func (c *Chat) mustWait(t *talk) bool {
 
 func (c *Chat) busy(t *talk) bool { return t.asked != nil || t.running() != nil || c.replying[t] }
 
-// limited is when the engine of t takes messages again; zero when it does now.
-func (c *Chat) limited(t *talk) time.Time { return c.limits[c.engineOf(t).ID] }
+// limited is when the engine of t takes messages again; zero when it does now. With two
+// models a limit of one does not hold the other back.
+func (c *Chat) limited(t *talk) time.Time {
+	if t.second != nil {
+		return time.Time{}
+	}
+	return c.limits[c.engineOf(t).ID]
+}
 
 // wait puts a message behind the others. It needs mu.
 func (c *Chat) wait(t *talk, text string, with goods) {
@@ -124,6 +134,15 @@ func (c *Chat) afterEnd(t *talk, r *turn) {
 		c.nudge()
 		return
 	}
+	if t.second != nil || r.second != nil {
+		// A message is not sent again to one that has answered it.
+		silent := (r.absent || r.state == "failed") && (r.second == nil || r.second.state == "failed")
+		if r.halted || r.stopping || silent {
+			t.waits.Hold()
+		}
+		c.nudge()
+		return
+	}
 	if r.state == "failed" && r.until.After(time.Now()) {
 		c.limits[r.engine] = r.until.Add(afterReset)
 		// Nothing has come back, so nothing was done with it yet.
@@ -148,7 +167,7 @@ func (c *Chat) drawWaiting(t *talk) []fields {
 		out = append(out, fields{"id": t.cutOff, "text": last.prompt, "revision": 1, "state": "uncertain", "held": false, "fromMarshal": false})
 	}
 	for _, m := range t.shared {
-		out = append(out, fields{"id": m.ID, "text": m.Text + c.sharedAbout(t, m) + with(m.Files), "revision": m.revision(), "state": "intent", "held": m.Held, "fromMarshal": false})
+		out = append(out, fields{"id": m.ID, "text": m.Text + c.sharedAbout(t, m) + with(m.Files) + c.onlyTo(t, m.Who), "revision": m.revision(), "state": "intent", "held": m.Held, "fromMarshal": false})
 	}
 	for _, m := range t.waits.All() {
 		text := m.Text
@@ -160,7 +179,7 @@ func (c *Chat) drawWaiting(t *talk) []fields {
 		} else {
 			text += with(m.With.files)
 		}
-		out = append(out, fields{"id": m.ID, "text": text, "revision": m.Revision, "state": "intent", "held": m.Held, "fromMarshal": false})
+		out = append(out, fields{"id": m.ID, "text": text + c.onlyTo(t, m.With.who), "revision": m.Revision, "state": "intent", "held": m.Held, "fromMarshal": false})
 	}
 	return out
 }
@@ -181,7 +200,7 @@ func (c *Chat) sendNow(t *talk) string {
 	switch {
 	case t.running() == nil || c.needs.Queue != nil:
 		return "Send now"
-	case c.needs.Steer != nil:
+	case c.steers(t):
 		return "Add to this reply"
 	}
 	return "Stop the reply and send"
@@ -224,7 +243,7 @@ func (c *Chat) queue(t *talk, q request) reply {
 		if m, why = t.waits.Find(q.Message, q.Revision); why != "" {
 			break
 		}
-		if t.running() != nil && c.needs.Steer != nil {
+		if t.running() != nil && c.steers(t) {
 			text, id, files := m.Text, m.ID, len(m.With.files)
 			c.mu.Unlock()
 			if files > 0 {
@@ -255,6 +274,13 @@ func (c *Chat) queue(t *talk, q request) reply {
 	return out
 }
 
+// steers reports whether words can be added. With two models they go to the reply of the
+// lead. It needs mu.
+func (c *Chat) steers(t *talk) bool {
+	r := t.running()
+	return c.needs.Steer != nil && (r == nil || r.goes())
+}
+
 // steer adds words to the reply that runs.
 func (c *Chat) steer(t *talk, text string) string {
 	if c.needs.Steer == nil {
@@ -266,7 +292,7 @@ func (c *Chat) steer(t *talk, text string) string {
 	c.mu.Lock()
 	r, kept := t.running(), t.kept
 	c.mu.Unlock()
-	if r == nil || kept == "" {
+	if r == nil || !r.goes() || kept == "" {
 		return "The reply cannot take more words now. Send them as a message."
 	}
 	// The reply can tell the words before Steer returns.
@@ -299,7 +325,7 @@ func (c *Chat) keepWaiting() {
 	for t := range c.waiting {
 		for _, m := range t.waits.All() {
 			if t.kept != "" {
-				all = append(all, keptMessage{Conversation: t.kept, Text: m.Text, About: m.With.about, Name: m.With.name, Files: m.With.lost || len(m.With.files) > 0})
+				all = append(all, keptMessage{Conversation: t.kept, Text: m.Text, About: m.With.about, Name: m.With.name, Files: m.With.lost || len(m.With.files) > 0, Who: m.With.who, Passed: m.With.passed})
 			}
 		}
 	}
@@ -361,7 +387,7 @@ func (c *Chat) readWaiting() {
 // takeLeft gives t what waited in it before the start. It needs mu.
 func (c *Chat) takeLeft(t *talk) {
 	for _, m := range c.left[t.kept] {
-		t.waits.Add(m.Text, goods{about: m.About, name: m.Name, lost: m.Files}).Held = true
+		t.waits.Add(m.Text, goods{about: m.About, name: m.Name, lost: m.Files, who: m.Who, passed: m.Passed}).Held = true
 		c.waiting[t] = true
 	}
 	delete(c.left, t.kept)
@@ -384,9 +410,9 @@ func (c *Chat) Output(page, part string) any {
 	defer c.mu.Unlock()
 	if page == c.open.page {
 		for _, r := range c.open.turns {
-			for _, b := range r.blocks {
-				if b.id == part && b.output != "" {
-					return fields{"text": b.output, "cut": b.cut}
+			for _, b := range r.allBlocks() {
+				if b.id == part && (b.output != "" || b.change != "") {
+					return fields{"text": b.output, "cut": b.cut, "change": b.change}
 				}
 			}
 		}

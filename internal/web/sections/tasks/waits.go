@@ -1,6 +1,9 @@
 package tasks
 
-import "time"
+import (
+	"slices"
+	"time"
+)
 
 // Item is a job or a run that the user should know of.
 type Item struct {
@@ -32,11 +35,23 @@ func (p *Page) Finished() []Item {
 	defer p.mu.Unlock()
 	var out []Item
 	for _, r := range p.runs {
-		if r.State == RunFinished && !r.Empty && r.Next == "" && (p.needs.Accept != nil || p.needs.Decline != nil) {
+		if p.waitsForWord(r) && (p.needs.Accept != nil || p.needs.Decline != nil) {
 			out = append(out, Item{ID: r.ID, Run: r.ID, Kind: "build", Title: name(r.Task)})
 		}
 	}
 	return out
+}
+
+// waitsForWord is the one rule by which everything counts the results that wait for
+// the user: it is built, it changed something, and no other run took its place. One
+// that was stopped, failed or was declined took no place. It needs mu.
+func (p *Page) waitsForWord(r Run) bool {
+	if r.State != RunFinished || r.Empty {
+		return false
+	}
+	return r.Next == "" || slices.ContainsFunc(p.runs, func(next Run) bool {
+		return next.ID == r.Next && (next.State == RunStopped || next.State == RunFailed || next.State == RunDeclined)
+	})
 }
 
 // Ends are the runs and the other jobs that have come to an end by themselves.

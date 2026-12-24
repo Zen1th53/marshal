@@ -289,7 +289,7 @@ func (p *Page) Frame() any {
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID],
 			"effort": r.Effort, "tokensIn": r.TokensIn, "tokensOut": r.TokensOut, "added": r.Added, "removed": r.Removed, "refused": p.refused[r.ID],
-			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
+			"files": r.Files, "mode": r.Mode.Name, "empty": r.Empty, "next": r.Next, "yours": p.waitsForWord(r), "conflict": append([]string{}, r.Conflict...), "follow": r.Follow,
 			"brought": r.Brought, "reviewWhy": r.ReviewWhy, "waits": r.Waits, "talk": r.Talk}
 		if l := r.Limit; l != nil {
 			limit := map[string]any{"engine": l.Engine, "model": l.Model}

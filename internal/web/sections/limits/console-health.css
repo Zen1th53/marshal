@@ -56,7 +56,8 @@
 .ch-gauge[data-state="low"] b { color:var(--warn); }
 .ch-gauge[data-state="unknown"] b { color:var(--muted); }
 .ch-trace { height:40px; }
-.ch-trace svg { display:block; width:100%; height:100%; overflow:visible; }
+/* What is older than the time it tells of ends at its edge. */
+.ch-trace svg { display:block; width:100%; height:100%; overflow:hidden; }
 .ch-trace polyline { fill:none; stroke:var(--muted); stroke-width:1.5; stroke-linejoin:round; stroke-linecap:round; vector-effect:non-scaling-stroke; }
 .ch-gauge[data-state="low"] .ch-trace polyline { stroke:var(--warn); }
 .ch-gauge[data-state="low"] .ch-meter i { background:var(--warn); }

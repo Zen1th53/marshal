@@ -30,22 +30,37 @@ func (c *Chat) watch() {
 		if !idle {
 			continue
 		}
-		ctx, cancel := context.WithCancel(c.ctx)
-		if events, runs := c.needs.Follow(ctx, t.kept); runs {
-			c.catchUp(t, func(last *turn) bool {
-				if last == nil || !last.live {
-					return false // it is not kept yet; the next look finds it
-				}
-				c.join(ctx, cancel, t, last, events)
-				return true
-			}, cancel)
-			continue
-		}
-		cancel()
-		if n%listEvery == 0 && c.wentOn(t) {
+		if !c.followOther(t) && n%listEvery == 0 && (c.wentOn(t) || c.waitsCut(t)) {
 			c.catchUp(t, nil, func() {})
 		}
 	}
+}
+
+// followOther shows the reply that another window started in t. It is false when
+// none runs there.
+func (c *Chat) followOther(t *talk) bool {
+	ctx, cancel := context.WithCancel(c.ctx)
+	events, runs := c.needs.Follow(ctx, t.kept)
+	if !runs {
+		cancel()
+		return false
+	}
+	c.catchUp(t, func(last *turn) bool {
+		if last == nil || !last.live {
+			return false // it is not kept yet; the next look finds it
+		}
+		c.join(ctx, cancel, t, last, events)
+		return true
+	}, cancel)
+	return true
+}
+
+// waitsCut reports whether t asks about a message that was cut off. Another window
+// can answer that, which does not count as using the conversation.
+func (c *Chat) waitsCut(t *talk) bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return t.cutOff != ""
 }
 
 // wentOn reports whether the kept conversation was used since it was read.
@@ -66,7 +81,8 @@ func (c *Chat) wentOn(t *talk) bool {
 }
 
 // catchUp adds the turns that were kept since t was read; those that are here
-// stay as they are. follow takes the last of the new ones when its reply still
+// stay as they are, but for one that was cut off and that another window has
+// settled since. follow takes the last of the new ones when its reply still
 // runs. leave is called when nothing is followed.
 func (c *Chat) catchUp(t *talk, follow func(last *turn) bool, leave func()) {
 	kept, err := c.needs.Open(t.kept)
@@ -81,8 +97,21 @@ func (c *Chat) catchUp(t *talk, follow func(last *turn) bool, leave func()) {
 		here[r.kept] = true
 	}
 	var more []*turn
+	var again *turn // the one that was cut off, sent once more under its own ID
+	settled := false
 	for _, k := range kept {
 		if here[k.ID] {
+			if k.ID == t.cutOff && !k.CutOff {
+				r := c.keptTurn(k)
+				c.nameAbout(t, r)
+				if r.live {
+					again = r
+					continue
+				}
+				t.putBack(r)
+				t.fill(k.Facts)
+				settled = true
+			}
 			continue
 		}
 		if mine := t.sentHere(k); mine != nil {
@@ -93,24 +122,45 @@ func (c *Chat) catchUp(t *talk, follow func(last *turn) bool, leave func()) {
 		c.sentBeside(t, r)
 		c.nameAbout(t, r)
 		more = append(more, r)
-		t.heard(k.Engine, k.Mode)
-		t.fill(k.Facts)
+		if !r.absent {
+			t.heard(k.Engine, k.Mode)
+			t.fill(k.Facts)
+		}
 	}
 	var last *turn
 	if len(more) > 0 {
 		last = more[len(more)-1]
+	} else if again != nil && follow != nil {
+		t.putBack(again)
+		last = again
 	}
 	followed := follow != nil && follow(last)
-	if last != nil && last.live && !followed {
+	if len(more) > 0 && last.live && !followed {
 		// It has only just ended. The next look reads its end.
 		more, t.lately = more[:len(more)-1], time.Time{}
 	}
 	t.turns = append(t.turns, more...)
+	if len(more) > 0 {
+		t.cutOff = "" // the conversation went on, so nobody asks about it any more
+	}
 	c.mu.Unlock()
 	if !followed {
 		leave()
 	}
-	c.changed()
+	if followed || settled || len(more) > 0 {
+		c.changed()
+	}
+}
+
+// putBack takes the place of the turn with the same kept ID, which nobody has to
+// decide about any more.
+func (t *talk) putBack(r *turn) {
+	for i, old := range t.turns {
+		if old.kept == r.kept {
+			r.id, t.turns[i] = old.id, r
+		}
+	}
+	t.cutOff = ""
 }
 
 // sentHere is the turn of this window that was kept as k, whose ID nobody told.

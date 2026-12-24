@@ -8,6 +8,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/web/sections/conversation/pair"
 )
 
 const (
@@ -33,6 +35,7 @@ type request struct {
 	Next         string   `json:"next"`
 	NextRevision int      `json:"nextRevision"`
 	Held         []string `json:"held"`
+	Seat         string   `json:"seat"` // "second" for the second of two models
 }
 
 // reply is the answer. Only what the action asked for is set.
@@ -51,6 +54,7 @@ type reply struct {
 	Others   bool             `json:"others,omitempty"` // talks from outside Marshal can be looked for
 	Message  string           `json:"message,omitempty"`
 	Revision int              `json:"revision,omitempty"`
+	Opened   string           `json:"opened,omitempty"` // the conversation that the page shows now
 }
 
 type settled struct {
@@ -121,7 +125,8 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return outcome(c.resume(q.Target))
 	case "conversation new":
 		c.mu.Lock()
-		used := len(c.open.turns) > 0
+		// A copy from before the first message has no turns, and is one all the same.
+		used := len(c.open.turns) > 0 || c.open.kept != ""
 		c.mu.Unlock()
 		if used {
 			c.show(c.fresh())
@@ -196,13 +201,24 @@ func (c *Chat) carryOut(part string, q request) reply {
 	case "conversation text", "conversation edit", "conversation move", "conversation remove", "conversation send-now", "conversation continue",
 		"conversation arrived", "conversation send-again":
 		return c.queue(t, q)
+	case "provider second", "provider swap", "provider alone", "provider who", "provider act-on":
+		return c.two(t, q)
 	case "provider stop":
+		if who, one := pair.Of(q.Value); one && who != Both {
+			return outcome(c.stopOne(t, who))
+		}
 		return outcome(c.stop(t))
 	case "provider model":
+		if q.Seat == string(OnlySecond) {
+			return c.pickSecond(t, q.Provider, q.Value)
+		}
 		return c.pickModel(t, q.Provider, q.Value)
 	case "provider mode":
 		return c.pickMode(t, q.Provider, q.Value)
 	case "provider level":
+		if q.Seat == string(OnlySecond) {
+			return c.levelSecond(t, q.Value)
+		}
 		return c.pickEffort(t, q.Value)
 	}
 	return refused("This is not offered here.")
@@ -322,34 +338,61 @@ func (c *Chat) earlier(t *talk, oldest string) reply {
 			continue
 		}
 		from := max(0, i-turnsShown)
-		return reply{Status: "done", Turns: drawTurns(t.turns[from:i]), More: from > 0}
+		return reply{Status: "done", Turns: c.drawTurns(t.turns[from:i]), More: from > 0}
 	}
 	return refused("These messages are not here any more.")
 }
 
-func (c *Chat) pickModel(t *talk, engine, id string) reply {
+// pick changes the lead. What the root keeps of it counts in every window; without
+// Needs.Two it is kept with the next message only.
+func (c *Chat) pick(t *talk, id string, f func() (why string)) reply {
 	c.mu.Lock()
+	two := c.needs.Two != nil && (t.second != nil || len(t.turns) > 0 || t.kept != "")
+	if !two {
+		if why := f(); why != "" {
+			c.mu.Unlock()
+			return refused(why)
+		}
+		t.picked = true
+		c.nudge() // another engine can have room for what waits
+	}
+	c.mu.Unlock()
+	if two {
+		if out := c.changeTwo(t, f); out.Status != "done" {
+			return out
+		}
+	} else {
+		c.changed()
+	}
+	return reply{Status: "done", Current: id}
+}
+
+func (c *Chat) pickModel(t *talk, engine, id string) reply {
+	return c.pick(t, id, func() string { return c.setModel(t, engine, id) })
+}
+
+// setModel says why it did not. It needs mu.
+func (c *Chat) setModel(t *talk, engine, id string) string {
 	if engine == "" {
 		engine = c.engineOf(t).ID
 	}
 	m, offered := c.offered(engine, id)
 	if !offered {
-		c.mu.Unlock()
-		return refused("This model is not offered now.")
+		return "This model is not offered now."
+	}
+	if _, s := c.voices(t); s != nil && s.Engine == engine && s.Model == id {
+		return "It is the second model of this conversation already. Swap the two instead."
 	}
 	// An engine that comes back starts as in a new conversation, unless it is known
 	// by name which mode it had here.
 	if engine != c.engineOf(t).ID && t.modes[engine].id == "" {
 		delete(t.modes, engine)
 	}
-	t.engine, t.model, t.chosen, t.picked = engine, id, true, true
+	t.engine, t.model, t.chosen = engine, id, true
 	if t.leveled && effortOf(m, t.effort) != t.effort {
 		t.effort, t.leveled = "", false
 	}
-	c.nudge() // another engine can have room for what waits
-	c.mu.Unlock()
-	c.changed()
-	return reply{Status: "done", Current: id}
+	return ""
 }
 
 func (c *Chat) offered(engine, id string) (Model, bool) {
@@ -364,15 +407,13 @@ func (c *Chat) offered(engine, id string) (Model, bool) {
 }
 
 func (c *Chat) pickEffort(t *talk, id string) reply {
-	c.mu.Lock()
-	if efforts := modelOf(c.engineOf(t), t.model).Efforts; id == "" || effortOf(Model{Efforts: efforts}, id) != id {
-		c.mu.Unlock()
-		return refused("This thinking level is not offered now.")
-	}
-	t.effort, t.leveled, t.picked = id, true, true
-	c.mu.Unlock()
-	c.changed()
-	return reply{Status: "done", Current: id}
+	return c.pick(t, id, func() string {
+		if efforts := modelOf(c.engineOf(t), t.model).Efforts; id == "" || effortOf(Model{Efforts: efforts}, id) != id {
+			return "This thinking level is not offered now."
+		}
+		t.effort, t.leveled = id, true
+		return ""
+	})
 }
 
 // pickMode chooses the permission mode of the engine whose menu was open: two

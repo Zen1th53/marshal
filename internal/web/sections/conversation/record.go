@@ -87,9 +87,14 @@ func (c *Chat) Record() (steps, asks []map[string]any) {
 		add(d.turn, d.block)
 	}
 	for _, r := range c.open.turns {
-		for _, b := range r.blocks {
-			if b.kind == "tool_use" {
-				add(r, b)
+		for _, one := range []*turn{r, r.second} {
+			if one == nil {
+				continue
+			}
+			for _, b := range one.blocks {
+				if b.kind == "tool_use" {
+					add(one, b)
+				}
 			}
 		}
 	}
