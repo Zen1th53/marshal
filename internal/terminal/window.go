@@ -513,7 +513,7 @@ func (w *window) status() []screen.Part {
 		case "engine":
 			text = w.engineName()
 		case "turn":
-			text = w.state(w.main)
+			text = w.state(w.at)
 		case "context":
 			text = w.full
 		case "limits":

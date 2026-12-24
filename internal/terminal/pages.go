@@ -52,6 +52,7 @@ type page struct {
 	show     int          // a row to bring into view, or -1
 	shown    []screen.Row // as last painted
 	waiting  bool
+	loads    int // how often a sheet was loaded
 	failed   string
 	cancel   context.CancelFunc // of the search under way
 

@@ -23,21 +23,30 @@ func (w *window) openSettings() {
 			}, err
 		})
 	}
-	// change carries out a click and reads the list again.
-	change := func(do func() error) {
-		if p.waiting {
-			return
-		}
-		p.waiting = true
+	// change carries out a click and reads the list again. Clicks that come in the
+	// meantime are carried out after it, one by one.
+	var clicks []func() error
+	var next func()
+	next = func() {
+		do := clicks[0]
 		w.later(func() func() {
 			err := do()
 			return func() {
 				if err != nil {
 					w.notice = "This could not be changed."
 				}
-				list()
+				if clicks = clicks[1:]; len(clicks) > 0 {
+					next()
+				} else {
+					list()
+				}
 			}
 		})
+	}
+	change := func(do func() error) {
+		if clicks = append(clicks, do); len(clicks) == 1 {
+			next()
+		}
 	}
 	set := func(id, option string) func() {
 		if n.Set == nil {

@@ -1,8 +1,10 @@
 package terminal
 
 import (
+	"slices"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/terminal/actions"
 	"github.com/Zen1th53/marshal/internal/terminal/editor"
 	"github.com/Zen1th53/marshal/internal/terminal/screen"
 )
@@ -33,15 +35,25 @@ func (w *window) openSheet(s *sheet) *page {
 }
 
 // load gets what a page shows. A failure is told in the given words, or in those
-// of the error when there are none.
+// of the error when there are none. The newest of several counts.
 func (w *window) load(p *page, failed string, get func() (func(), error)) {
 	p.waiting, p.failed = true, ""
+	p.loads++
+	load := p.loads
 	w.later(func() func() {
 		put, err := get()
 		return func() {
-			p.waiting, w.moved = false, w.now()
+			if load != p.loads {
+				return
+			}
+			p.waiting = false
+			before := p.shown
 			if put != nil {
 				put()
+			}
+			// Only rows that move can come under a second click.
+			if !slices.EqualFunc(before, p.view(w, actions.Now{}).Rows, func(a, b screen.Row) bool { return a.Label == b.Label }) {
+				w.moved = w.now()
 			}
 			if err != nil {
 				p.failed = failed
@@ -70,7 +82,7 @@ func (p *page) viewSheet(w *window, v *screen.Page) {
 }
 
 func item(label, note string, do func()) row {
-	return row{screen.Row{Button: screen.Button{Label: label}, Note: note}, do}
+	return row{screen.Row{Button: screen.Button{Label: label}, Note: note, Off: do == nil}, do}
 }
 
 func push(label string, do func()) row {
