@@ -200,7 +200,7 @@ func (s *Session) Answer(question, choice string) error {
 		}
 		reply = formReply{Action: "accept", Content: a.form.Answer(a.chosen)}
 	}
-	t.alone = 0
+	t.alone, t.waits = 0, false
 	if t.refused = a.no[i]; t.refused {
 		switch {
 		case a.about != nil:

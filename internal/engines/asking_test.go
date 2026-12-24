@@ -85,6 +85,24 @@ func TestRootIsRefusedAndTheAnswerGoesOn(t *testing.T) {
 	}
 }
 
+// An answer that the user put off does not take a later no along.
+func TestNoAfterAnAnswerPutOff(t *testing.T) {
+	h, f := headWith(t, "codex", func(f *fake, _ <-chan struct{}) object {
+		if len(f.told) == 1 {
+			f.ask("elicitation/create", object{"mode": "form", "message": "Which name?", "requestedSchema": object{"properties": object{"name": object{"type": "string"}}}})
+			asks(f, "c1", "touch a")
+			return object{"stopReason": "cancelled"}
+		}
+		f.text("agent_message_chunk", "m2", "I left it.")
+		return object{"stopReason": "end_turn"}
+	})
+	s := start(t, h, "codex")
+	lines := seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(q Question) string { return q.Choices[len(q.Choices)-1].Label })
+	if len(f.told) != 2 || !slices.Contains(lines, "question Which name? I will answer in my next message") || !slices.Contains(lines, "text I left it.") {
+		t.Errorf("%q, %q", f.told, lines)
+	}
+}
+
 // A stop also ends an answer that goes on after a no.
 func TestStopAfterNo(t *testing.T) {
 	h, _ := headWith(t, "codex", func(f *fake, stop <-chan struct{}) object {

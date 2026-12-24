@@ -53,7 +53,7 @@ func (s *Session) refuse(t *turn, a *ask, one *tool, no any) {
 	id := "refused-" + strconv.Itoa(s.asked)
 	t.tell(Event{Kind: Activity, ID: id, Text: refusedText, State: Started})
 	t.tell(Event{Kind: Activity, ID: id, Text: refusedText, State: Broken})
-	t.apart, t.refused = true, true
+	t.apart, t.refused, t.waits = true, true, false
 	t.noes = append(t.noes, "Marshal, the program that you run in, refused this: "+one.words(s.order.Folder)+". It never runs commands as root. It was not done.")
 	s.client.Answer(a.id, no, nil)
 }
