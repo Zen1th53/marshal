@@ -27,7 +27,7 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 	task.options.Version = a.Marshal
 	record := &claudeRecord{news: make(chan struct{}, 1)}
 	record.out = stdout
-	tap := &tap{read: record.line}
+	tap := &tap{Runner: chattransport.ExecRunner{}, read: record.line}
 	d, err := acp.NewClaude(task.options, chattransport.DriverOptions{Runner: tap})
 	if err != nil {
 		return 0, notCarried(err.Error())
@@ -37,7 +37,7 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 	}
 	connected(stdout, Connection{Adapter: a.Version})
 	record.open()
-	err = claudeWork(d, task.brief, record)
+	err = claudeWork(d, "task", task.brief, record)
 	closed := d.Close()
 	tap.end()
 	if err == nil || record.over() {
@@ -56,9 +56,9 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 // background: Claude Code then goes on by itself when that is done, and ends with
 // another result. It is idle after a helper, but also beside a command. As on the
 // command line, what never ends is stopped after backgroundWait.
-func claudeWork(d chattransport.SessionDriver, brief string, record *claudeRecord) error {
+func claudeWork(d chattransport.SessionDriver, turn, brief string, record *claudeRecord) error {
 	ctx := context.Background()
-	if err := d.Send(ctx, chattransport.Turn{ID: "task", Text: brief}, chattransport.Delivery{}); err != nil {
+	if err := d.Send(ctx, chattransport.Turn{ID: turn, Text: brief}, chattransport.Delivery{}); err != nil {
 		return err
 	}
 	answered := false
@@ -203,6 +203,7 @@ type claudeRecord struct {
 	rests            bool // idle by its own word
 	tasks            int  // in the background
 	late             []json.RawMessage
+	answer           json.RawMessage // the last result
 }
 
 // now reports whether the work has its result, and whether Claude Code is idle
@@ -288,7 +289,7 @@ func (r *claudeRecord) print(message json.RawMessage) {
 	}
 	switch {
 	case about.Type == "result":
-		r.finished, r.failed, r.rests = true, about.Error, false
+		r.finished, r.failed, r.rests, r.answer = true, about.Error, false, message
 	case r.finished && (about.Type == "system" || about.Type == "rate_limit_event"):
 		// The result is the last line of a record, and readers look there. This
 		// is written only when more work follows.
