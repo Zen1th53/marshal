@@ -281,11 +281,9 @@ for (const legacy of [false, true]) {
     await settle();
     assert.equal(p.posts.length, 1);
     assert.equal(p.posts[0].op, "run/chat.send");
+    assert.ok(!p.posts[0].preview);
     assert.equal(p.posts[0].payload.text, "inspect");
-    p.button("Confirm").click();
-    await settle();
-    assert.equal(p.posts.length, 2);
-    assert.equal(p.posts[1].requestId, p.posts[0].requestId);
+    assert.equal(p.button("Confirm"), undefined);
     assert.equal(editor.value, "");
   });
 }
@@ -391,8 +389,6 @@ test("a draft survives a reload in its own project, and a sent message does not"
   assert.equal(p.input().value, "half a thought");
   p.input().key("Enter");
   await settle();
-  p.button("Confirm").click();
-  await settle();
   assert.equal(p.input().value, "");
   const after = page("#console", false, p.storage);
   after.show();
@@ -405,7 +401,7 @@ test("a draft survives a reload in its own project, and a sent message does not"
   assert.deepEqual([...after.storage.keys()].filter(k => k.includes("draft")), []);
 });
 
-test("a message confirmed after a reload or in a new chat leaves no draft to send twice", async () => {
+test("a message taken after a reload or in a new chat leaves no draft to send twice", async () => {
   const first = page();
   first.show();
   await first.load();
@@ -413,9 +409,7 @@ test("a message confirmed after a reload or in a new chat leaves no draft to sen
   first.input().type("only once");
   first.input().key("Enter");
   await settle();
-  first.button("Confirm").click();
-  await settle();
-  assert.equal(first.posts.length, 2);
+  assert.equal(first.posts.length, 1);
   const p = page("#console", false, first.storage);
   p.show();
   await p.load();

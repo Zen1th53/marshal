@@ -41,7 +41,7 @@ test("only the conversation on screen offers to go back, and an own one opens in
   const p = sessions(async () => ({status: "done", sessions: entries, more: true}));
   p.view.open("a");
   await tick();
-  assert.deepEqual(p.names(), ["Go back…", "Pin", "Rename", "Open", "Unpin", "Rename", "Pin", "Rename"]);
+  assert.deepEqual(p.names(), ["Go back…", "Pin", "Rename", "Open with Claude", "Unpin", "Rename", "Pin", "Rename"]);
   assert.match(p.dialog.textContent, /GardenCodexCurrent/);
   assert.match(p.dialog.textContent, /Pinned · Shed/);
   assert.match(p.dialog.textContent, /Without a titleClaudeMarshal’s own\. It opens in Marshal’s window on the computer\./);
@@ -94,7 +94,7 @@ test("a conversation with nothing to go back to says so and leads back to the li
   assert.equal(p.status(), "This conversation has no message to go back to.");
   p.press("All conversations");
   await tick();
-  assert.ok(p.names().includes("Open"));
+  assert.ok(p.names().includes("Open with Claude"));
 });
 
 test("a second press while Marshal answers does nothing, and a late answer draws nothing", async () => {
@@ -103,7 +103,7 @@ test("a second press while Marshal answers does nothing, and a late answer draws
   p.view.open("a");
   waiting[0]({status: "done", sessions: entries});
   await tick();
-  p.press("Open");
+  p.press("Open with Claude");
   assert.equal(p.status(), "Waiting for Marshal…");
   p.press("Unpin");
   assert.equal(p.asked.length, 2);

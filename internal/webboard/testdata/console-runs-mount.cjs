@@ -176,22 +176,21 @@ test("Auto opens Tasks, outside cancels a scope lookup and session loss retires 
   assert.ok(!p.host.firstChild && p.trigger.hidden);
 });
 
-test("only a confirmed chat send dismisses Runs, without stealing editor focus", async () => {
+test("only a chat send that was taken dismisses Runs, without stealing editor focus", async () => {
   const p = board();
   await p.enter();
   const sheet = await p.open();
   const input = p.input();
   input.type("inspect");
+  // Words added before the message left stop it.
   input.key("Enter");
+  input.type("inspect it");
   await settle();
-  p.button("Cancel").click();
-  await settle();
+  assert.equal(p.posts.length, 0);
   assert.ok(!sheet.hidden);
-  assert.equal(input.value, "inspect");
-  input.key("Enter");
-  await settle();
+  assert.equal(input.value, "inspect it");
   input.focus();
-  p.button("Confirm").click();
+  input.key("Enter");
   await settle();
   assert.equal(p.posts.filter(body => !body.preview).length, 1);
   assert.ok(sheet.hidden);

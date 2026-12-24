@@ -139,7 +139,7 @@ A message in which Marshal hides a secret cannot be edited on the Web; remove it
 
 ## Earlier conversations
 
-Type `/sessions` in the terminal to see this project's conversations, with title and time. A row says when a conversation is open now, was interrupted, or was not continued and why. `Enter` continues the chosen one with its earlier text; for Codex, a conversation that Marshal did not keep itself opens without it. If the provider does not continue it, the conversation you had open comes back. On the Web, `/sessions` answers with the list as text.
+Type `/sessions` in the terminal to see this project's conversations, with title and time. A row says when a conversation is open now, was interrupted, or was not continued and why. `Enter` continues the chosen one with its earlier text; for Codex, a conversation that Marshal did not keep itself opens without it. If the provider does not continue it, the conversation you had open comes back. On the Web, `/sessions` answers with the list as text. **Functions → Conversations** shows it with buttons: **Open**, **Open with** another provider, which then becomes your Marshal, and **New conversation**. When a conversation cannot be continued, the page offers **Try again** and **Begin a new conversation**.
 
 Marshal keeps up to 256 MiB of saved conversations per project. When that is nearly full, it removes the saved text of the oldest closed ones and says so in Activity. Such a conversation opens without its earlier messages; it cannot be copied or rewound.
 

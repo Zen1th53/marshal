@@ -69,7 +69,9 @@ function edges() {
   test("an open chat takes the message even where the Home box would", async () => {
     const b = open();
     b.show({...manual, act: {tokens: {say: "fixture"}}});
-    await b.preview("to the chat");
+    b.edit("to the chat");
+    b.key("Enter");
+    await settle();
     assert.equal(b.posts.length, 1);
     assert.equal(b.posts[0].op, "run/chat.send");
     assert.deepEqual(b.sent, []);
