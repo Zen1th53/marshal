@@ -61,6 +61,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	if choice, err = h.settledFor(Worker, choice); err != nil {
 		return fail(err)
 	}
+	j.does(choice)
 	lock, err := h.hold()
 	if err != nil {
 		return fail(err)
@@ -73,7 +74,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	if from != nil {
 		k.From, k.Top, k.Sub = from.ID, from.Top, from.Sub
-		k.AskFindings, k.AskSolve = len(told.Findings) > 0, solve
+		k.AskFindings, k.AskSolve = len(told.Findings) > 0, solve && !told.Merged
 		if from.Language != (language.Language{}) {
 			k.Language = from.Language
 		} else if from.Brought { // its title is that of a commit or a branch
@@ -88,6 +89,9 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	if !h.waitTurn(ctx, j, o, choice.Engine) {
 		k.Why = "It was stopped before it started."
+		if j.why() != "" {
+			k.Why = "Marshal was closed before this worker started."
+		}
 		return h.endRun(k, Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: choice.Engine, Model: choice.Model}})
 	}
 	defer h.leave(j.id)
@@ -105,6 +109,9 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		}
 		k.Base = from.Base
 		k.Solve = from.Solve // marks that are left there are still to be solved
+		if from.Met != "" && deliver.Has(whole, git.Run, k.Top, from.Met, start) {
+			k.Met, k.Since, told.Missing = from.Met, from.Since, droppedLines(from.Dropped)
+		}
 	}
 	j.step("folder", "Makes a folder and a branch for the worker", ActivityStarted)
 	h.folders.Lock()
@@ -128,6 +135,10 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 			return h.endRun(k, fail(err))
 		}
 		told.Met = true
+		if k.Since == "" {
+			k.Since = deliver.Parted(whole, git.Run, k.Top, start, mine)
+		}
+		k.Met = mine
 		k.Solve = append(slices.Clone(k.Solve), told.Conflict...)
 	}
 	var env []string
@@ -141,6 +152,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 
 	text := brief(task, k.Language) + h.besideText(task.ID)
 	if from != nil {
+		told.Own = k.Met != ""
 		text += rework.Brief(told)
 	}
 	ended := h.mind(j)
@@ -161,9 +173,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 	}
 	k.TokensIn, k.TokensOut, k.Took = last.Facts.TokensIn, last.Facts.TokensOut, last.Facts.Duration
 	if last.Stopped {
-		j.mu.Lock()
-		k.Why = j.over
-		j.mu.Unlock()
+		k.Why = j.why()
 		last.Text = k.Why
 	}
 	err = rework.Close(whole, git.Run, folder.Path)
@@ -178,10 +188,14 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		k.Base = mine // what came in from the user is not this worker's change
 		h.measure(whole, &k)
 	}
+	k.Dropped = h.missing(whole, k)
 	if marked := rework.Marked(whole, git.Run, k.Top, k.Commit, k.Solve); len(marked) > 0 && last.Kind == Finished && !last.Stopped {
 		last = Event{Kind: Failed, Text: marksLeft(marked), Facts: last.Facts}
 	}
 	well := last.Kind == Finished && !last.Stopped
+	if well && last.Text == "" {
+		last.Text = droppedWords(k.Dropped, k.Into)
+	}
 	if o.Then.Review || o.Then.Merge {
 		if well {
 			j.then = func() { h.follow(k.ID, o.Then, j.chat) }

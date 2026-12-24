@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/work/language"
+	"github.com/Zen1th53/marshal/internal/work/review"
 	"github.com/Zen1th53/marshal/internal/work/steps"
 )
 
@@ -41,9 +42,11 @@ type job struct {
 	helpers []Activity // those that the engine gave work to
 	printed int        // how much Output its events have, in bytes
 
-	mode Mode   // the permission mode that its session was in last
-	over string // why Marshal itself ended it
-	then func() // what follows once it has ended
+	mode   Mode         // the permission mode that its session was in last
+	over   string       // why Marshal itself ended it
+	closed bool         // that was the end of Marshal
+	with   EngineChoice // who does it, as it is settled
+	then   func()       // what follows once it has ended
 	mailbox
 }
 
@@ -92,6 +95,12 @@ func (h *Head) begin(ctx context.Context, a about, do func(context.Context, *job
 		defer cancel()
 		h.happened(j.about, "started")
 		last := do(inner, j)
+		if last.Stopped {
+			last.Text = cmp.Or(last.Text, j.why())
+			j.mu.Lock()
+			last.Closed = j.closed
+			j.mu.Unlock()
+		}
 		j.end(last)
 		if !a.keep {
 			h.mu.Lock()
@@ -134,6 +143,19 @@ func refuse(sentence string) <-chan Event {
 	out <- Event{Kind: Failed, Text: sentence}
 	close(out)
 	return out
+}
+
+// why says why Marshal itself ended the job, or nothing.
+func (j *job) why() string {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	return j.over
+}
+
+func (j *job) does(with EngineChoice) {
+	j.mu.Lock()
+	defer j.mu.Unlock()
+	j.with = with
 }
 
 func (j *job) tell(e Event) { j.add(e, false) }
@@ -389,6 +411,7 @@ const mostText = 1 << 20
 // and the last event, which it does not pass on.
 func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, choice EngineChoice, spoken language.Language, m Message, env ...string) (string, Event) {
 	stopped := Event{Kind: Finished, Stopped: true, Facts: Facts{Engine: choice.Engine, Model: choice.Model}}
+	j.does(choice)
 	if ctx.Err() != nil {
 		return "", stopped
 	}
@@ -427,8 +450,13 @@ func (h *Head) converse(ctx context.Context, j *job, role Role, folder string, c
 
 	var text strings.Builder
 	var sum Facts
+	var plainly *review.Reader // the user reads along; what Marshal reads stays as it is
+	if role == Reviewer {
+		plainly = &review.Reader{}
+	}
 	for {
-		last, cutOff := h.reply(ctx, j, s, m, &text, stopped)
+		last, cutOff := h.reply(ctx, j, s, m, &text, plainly, stopped)
+		j.tellRest(plainly, "")
 		last.Limit = limitOf(last.Limit, choice.Engine)
 		sum.TokensIn += last.Facts.TokensIn
 		sum.TokensOut += last.Facts.TokensOut
@@ -464,7 +492,7 @@ func limitOf(l *Limit, engine string) *Limit {
 
 // reply sends one message and passes the reply on. It returns its last event, and
 // whether the user's words have cut it off.
-func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *strings.Builder, stopped Event) (last Event, cutOff bool) {
+func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *strings.Builder, plainly *review.Reader, stopped Event) (last Event, cutOff bool) {
 	// The engine is first asked to stop, and cut off only when it does not.
 	sending, cut := context.WithCancel(context.WithoutCancel(ctx))
 	defer cut()
@@ -503,11 +531,18 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 					text.WriteString(e.Text)
 				}
 				apart = false
+				if plainly != nil {
+					if e.Text = plainly.Read(e.Text); e.Text == "" {
+						continue
+					}
+				}
 			case e.Kind == ToDo || e.Kind == Progress: // it can come in the middle of a sentence
 			default:
 				apart = true
+				j.tellRest(plainly, "\n")
 				h.modeOf(j) // what the engine does or asks can change it
 				if e.Kind == Asked {
+					e.Question.At = time.Now()
 					j.mu.Lock()
 					j.asked = append(j.asked, e.Question)
 					j.mu.Unlock()
@@ -518,6 +553,16 @@ func (h *Head) reply(ctx context.Context, j *job, s Session, m Message, text *st
 				j.help(e.Activity)
 			}
 		}
+	}
+}
+
+// tellRest tells what the reader of a review still holds back.
+func (j *job) tellRest(plainly *review.Reader, end string) {
+	if plainly == nil {
+		return
+	}
+	if text := plainly.Rest(); text != "" {
+		j.tell(Event{Kind: TextPiece, Text: text + end})
 	}
 }
 

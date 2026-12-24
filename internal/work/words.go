@@ -222,6 +222,8 @@ type Event struct {
 	Mode     Mode    // only with ModeIs
 	Limit    *Limit  // only with Failed; nil when no limit is the reason
 	Steps    []Step  // only with ToDo and Helpers; an empty list takes the one before away
+	Review   *Review // only with Finished of a review: what it found
+	Closed   bool    // with Stopped: the user did not stop it, Marshal was closed
 }
 
 // Step is one line of ToDo or Helpers.
@@ -260,10 +262,14 @@ type Activity struct {
 
 // Question waits for one click.
 type Question struct {
-	ID      string
-	Text    string
-	Reason  string // why the engine asks, in its own words, so not a fact; mostly empty
+	ID     string
+	Text   string
+	Reason string // why the engine asks, in its own words, so not a fact; mostly empty
+	// Plan is what the question asks a yes to, as Markdown to be read before the answer,
+	// or empty. Text may have the same as plain lines under its first one.
+	Plan    string
 	Choices []Choice
+	At      time.Time // when it was asked; filled in here
 }
 
 // Choice is one possible answer.
@@ -395,8 +401,9 @@ const (
 type Run struct {
 	ID      string
 	Task    Task
-	Engine  string
-	Model   string
+	Engine  string       // for the screen once the engine has told its name, before that as in Ordered
+	Model   string       // the one that really worked, by its name; before that as in Ordered
+	Ordered EngineChoice // what it was started with, as in an order; what is empty was the engine's usual one
 	State   RunState
 	Why     string  // one sentence for a run that failed or was cut off
 	Button  *Button // the click that helps after a failure, or nil
@@ -425,8 +432,16 @@ type Run struct {
 	Next     string   // the last run that goes on from this one, or empty
 	Note     string   // what the user wrote for it when it was sent back
 	Conflict []string // the files in which the last merge was refused; a ReworkOrder with Solve helps
-	Follow   string   // one sentence about what was to follow by itself: a review or a merge
-	Brought  bool     // no worker made it: the user brought in the branch
+	// Newer is the run that has this work in a later version, or empty. Then this one is
+	// history: it waits for no word of the user, and when it is accepted, it was merged
+	// as a part of that one. Next can name one that came to nothing.
+	Newer string
+	// Dropped is what is in the user's branch and this work would take out of it, after a
+	// worker had brought the two together. Why says it in one sentence as long as the
+	// user has not decided.
+	Dropped []Dropped
+	Follow  string // one sentence about what was to follow by itself: a review or a merge
+	Brought bool   // no worker made it: the user brought in the branch
 
 	Reviewing bool   // a review of it runs now
 	ReviewWhy string // why the last review did not come to its end, or empty
@@ -461,7 +476,8 @@ type Check struct {
 
 // Review is what a reviewer found. No findings means that nothing is wrong.
 type Review struct {
-	Engine   string
+	EngineID string // as in an order; empty in a review of an earlier version
+	Engine   string // for the screen
 	Model    string
 	At       time.Time
 	Findings []Finding

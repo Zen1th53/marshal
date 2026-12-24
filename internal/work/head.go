@@ -77,11 +77,26 @@ func (h *Head) Connect(n Needs) {
 	h.workers = workers.Workers{Git: git.Run, Root: n.WorkersFolder}
 }
 
+// Closing says that Marshal is about to end, so that work which is stopped from now on
+// is not taken for stopped by the user. It stops nothing and returns at once. Close
+// calls it; call it yourself before the windows are closed, because their end stops
+// what they have started.
+func (h *Head) Closing() {
+	for _, j := range h.running() {
+		j.mu.Lock()
+		if j.over == "" {
+			j.over, j.closed = "Marshal was closed while this was running.", true
+		}
+		j.mu.Unlock()
+	}
+}
+
 // Close stops every job, waits until their work is saved and their engines have
 // ended, and takes no new ones. For another project while Marshal runs, close this
 // head and Connect a New one; what was here is there again when its folder is opened
 // again. Jobs says before what would be stopped.
 func (h *Head) Close() {
+	h.Closing()
 	h.closeChat()
 	h.mu.Lock()
 	h.closed = true

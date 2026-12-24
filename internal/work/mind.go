@@ -191,7 +191,11 @@ func (h *Head) keepSteps(j *job) {
 			}
 			lists[e.Kind] = one
 		case Asked:
-			all = append(all, steps.Step{Kind: string(ActivityStep), ID: "asked-" + e.Question.ID, Text: "Asked you: " + oneLine(e.Question.Text, 300), State: string(ActivityDone)})
+			asked := e.Question.Text
+			if e.Question.Plan != "" { // it would stand there as one long line
+				asked, _, _ = strings.Cut(strings.TrimSpace(asked), "\n")
+			}
+			all = append(all, steps.Step{Kind: string(ActivityStep), ID: "asked-" + e.Question.ID, Text: "Asked you: " + oneLine(asked, 300), State: string(ActivityDone)})
 		}
 	}
 	for _, kind := range []EventKind{ToDo, Helpers} { // at the end, because the start of a long run is left out
@@ -249,8 +253,9 @@ type Job struct {
 	Title    string
 	Chat     bool // it was ordered in the chat, so no window has its stream yet
 	Started  time.Time
-	Question *Question // what it asks the user, or nil
-	Mode     Mode      // as Run.Mode
+	Question *Question    // what it asks the user, or nil
+	Mode     Mode         // as Run.Mode
+	With     EngineChoice // who does it, as in an order; a model that is empty is the engine's usual one; empty for "check"
 }
 
 // Jobs returns what runs here now, the oldest first, also what was ordered in the
@@ -260,7 +265,7 @@ func (h *Head) Jobs() []Job {
 	for _, j := range h.running() {
 		mode := h.modeOf(j)
 		j.mu.Lock()
-		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode}
+		one := Job{ID: j.id, What: j.what, Run: j.run, Title: j.title, Chat: j.chat, Started: j.began, Mode: mode, With: j.with}
 		if len(j.asked) > 0 {
 			q := j.asked[0]
 			one.Question = &q

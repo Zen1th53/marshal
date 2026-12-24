@@ -74,7 +74,7 @@ func TestWhatAnEngineTells(t *testing.T) {
 	helper := Activity{ID: "h", Title: "Look for tests", State: ActivityStarted, Helper: true}
 	inner := Activity{ID: "i", Title: "Read", State: ActivityDone, Of: "h"}
 	command := Activity{ID: "c", Title: "go test", State: ActivityFailed, Took: 3 * time.Second, Output: "FAIL\n", Cut: true, Why: "It ended with 1."}
-	question := Question{ID: "q", Text: "Run it?", Reason: "To see the tests", Choices: []Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "Leave it", No: true}}}
+	question := Question{ID: "q", Text: "Run it?\nFirst\nThen", Plan: "# First\n- Then", Reason: "To see the tests", Choices: []Choice{{ID: "y", Label: "Yes"}, {ID: "n", Label: "Leave it", No: true}}}
 	todo := []Step{{"Read", ActivityDone}, {"Write", ActivityWaits}}
 	ended := Activity{ID: "h", State: ActivityDone, Helper: true}
 	b.says(func(string, EngineChoice) []Event {
@@ -92,8 +92,13 @@ func TestWhatAnEngineTells(t *testing.T) {
 			lists = append(lists, e.Steps)
 		case e.Kind == ActivityStep && e.Activity.ID == "c":
 			got = e.Activity
-		case e.Kind == Asked && !reflect.DeepEqual(e.Question, question):
-			t.Errorf("%+v", e.Question)
+		case e.Kind == Asked:
+			if time.Since(e.Question.At) > time.Minute {
+				t.Errorf("asked at %v", e.Question.At)
+			}
+			if e.Question.At = question.At; !reflect.DeepEqual(e.Question, question) {
+				t.Errorf("%+v", e.Question)
+			}
 		}
 	}
 	want := [][]Step{{{"Look for tests", ActivityStarted}}, {{"Look for tests", ActivityDone}}}
@@ -107,6 +112,7 @@ func TestWhatAnEngineTells(t *testing.T) {
 	kept, err := next.Steps(id)
 	is := func(what func(Event) bool) bool { return slices.ContainsFunc(kept, what) }
 	if err != nil || !is(func(e Event) bool { return e.Activity == command }) || !is(func(e Event) bool { return e.Activity == inner }) ||
+		!is(func(e Event) bool { return e.Activity.Title == "Asked you: Run it?" }) ||
 		!is(func(e Event) bool { return e.Kind == ToDo && reflect.DeepEqual(e.Steps, todo) }) ||
 		!is(func(e Event) bool { return e.Kind == Helpers && reflect.DeepEqual(e.Steps, want[1]) }) {
 		t.Errorf("%+v %v", kept, err)

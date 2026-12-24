@@ -156,6 +156,7 @@ func (h *Head) newPlanReview(ctx context.Context, engine EngineChoice, chat bool
 		if err := h.changeGoal(func(g *Goal) { g.Review = r }); err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
+		last.Review = r
 		return last
 	})
 }
