@@ -75,6 +75,7 @@ func (w *window) back() {
 }
 
 func (w *window) toggleMenu() {
+	w.toggled = w.now()
 	if w.page != nil {
 		w.page = nil
 		return

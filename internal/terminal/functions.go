@@ -160,6 +160,13 @@ func (w *window) openBuild() {
 	p := w.openSheet(&sheet{title: "Build", wide: true, back: w.openFunctions, field: text, label: "What is to be built?", enter: start,
 		rows: func(width int) []row {
 			rows := []row{push("Give it to a worker", start)}
+			// Above the tasks, which come later and would push it away.
+			if slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.turn != nil && k.job.what == "plan" }) {
+				// Saving the text would drop what the plan is about to add.
+				rows = append(rows, words("The tasks can be changed when the plan is ready.", screen.Quiet, 0, width)...)
+			} else if n.TasksText != nil && n.SaveTasks != nil {
+				rows = append(rows, push("Change the tasks", w.openTasks))
+			}
 			if len(tasks) > 0 {
 				rows = append(rows, title("Or one of the tasks"))
 			}
@@ -171,12 +178,6 @@ func (w *window) openBuild() {
 					name += " – " + strings.Join(strings.Fields(t.Do), " ")
 				}
 				rows = append(rows, item(name, "", func() { w.build(t) }))
-			}
-			if slices.ContainsFunc(w.jobs, func(k *talk) bool { return k.turn != nil && k.job.what == "plan" }) {
-				// Saving the text would drop what the plan is about to add.
-				rows = append(append(rows, gap()), words("The tasks can be changed when the plan is ready.", screen.Quiet, 0, width)...)
-			} else if n.TasksText != nil && n.SaveTasks != nil {
-				rows = append(rows, gap(), push("Change the tasks", w.openTasks))
 			}
 			return rows
 		}})

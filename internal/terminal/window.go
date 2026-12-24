@@ -64,13 +64,14 @@ type window struct {
 	updating bool         // Marshal is being updated
 	updated  []UpdateLine // what that has said
 
-	draft  editor.Text
-	files  []File
-	notice string
-	page   *page
-	picks  int       // how often an engine was chosen
-	before *picked   // the choice from before a conversation was opened
-	moved  time.Time // when buttons last came to where others were
+	draft   editor.Text
+	files   []File
+	notice  string
+	page    *page
+	picks   int       // how often an engine was chosen
+	before  *picked   // the choice from before a conversation was opened
+	moved   time.Time // when buttons last came to where others were
+	toggled time.Time // when Actions was last pressed
 }
 
 func newWindow(n Needs, d *device.Device, colour bool) *window {
@@ -290,12 +291,15 @@ func edit(t *editor.Text, e device.Event, width int) {
 
 // click does what the clicked thing means. The second half of a double click
 // must not press what has just come under the pointer, so for a moment only what
-// can do no harm is taken. Stop always has its place, so it is held back only
-// right after the click on Send, which stood there before.
+// can do no harm is taken. Stop and Actions always have their place: Stop is held
+// back only right after the click on Send, which stood there before, and Actions
+// only right after a click on itself.
 func (w *window) click(id string, e device.Event) {
 	last := w.moved
 	if id == actions.Stop && w.main.turn != nil {
 		last = w.main.turn.shown
+	} else if id == screen.Actions {
+		last = w.toggled
 	}
 	if w.now().Sub(last) < settles && id != actions.Quit && id != screen.Box && id != screen.Newest && id != screen.Field {
 		return
@@ -468,8 +472,9 @@ func (w *window) paint() {
 		Moving:  w.moving(),
 	}
 	v.Status.Parts = w.status()
+	v.Greeting = []string{"A new conversation"} // at once, so that nothing below it moves later
 	if w.project.Folder != "" {
-		v.Greeting = []string{"A new conversation in " + w.project.Folder}
+		v.Greeting[0] += " in " + w.project.Folder
 	}
 	switch {
 	case w.at != w.main:
