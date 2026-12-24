@@ -105,10 +105,19 @@ func (p *Project) WatchComputerWith(ctx context.Context, chosen func() HeatGuard
 
 func (p *Project) watchComputer(ctx context.Context, w *computer.Watcher, out chan<- Computer) {
 	defer close(out)
+	var most uint64
+	defer func() {
+		if most > 0 {
+			_ = p.KeepMemory("Marshal", most)
+		}
+	}()
 	tick := time.NewTicker(computer.Every)
 	defer tick.Stop()
 	for ctx.Err() == nil {
 		r := w.Look(ctx)
+		if r.OwnKnown {
+			most = max(most, r.Own.Bytes)
+		}
 		for _, b := range r.Begun {
 			line := Line{Kind: "computer", Text: b.Reason + ": " + b.Reading + "."}
 			if b.Name != "" { // it stays out of reports

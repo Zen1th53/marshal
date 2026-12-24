@@ -10,7 +10,8 @@
     "running",
     "backup",
     "folders",
-    "background"
+    "background",
+    "figures"
   ],
   "imports": ["modernc.org/sqlite", "golang.org/x/sys"]
 }
