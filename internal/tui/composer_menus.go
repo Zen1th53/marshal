@@ -1282,7 +1282,7 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 	if !inConsole {
 		facts = w.composerFacts(c, view)
 	}
-	hint := w.composerHint()
+	hint, note := w.composerHint(), w.noteLine()
 	sep := v.uniOr(" · ", " - ")
 
 	s := &w.chatLine
@@ -1313,6 +1313,9 @@ func (w *Workspace) composerRows(v boardVisual, cols, room int) []string {
 			}
 		}
 		above = append(above, row("accent", "Pictures: "+strings.Join(names, ", ")+sep+"Backspace at the start removes the last"))
+	}
+	if note != "" {
+		above = append(above, row("accent", note))
 	}
 	if hint != "" && s.menu == menuNone {
 		above = append(above, row("dim", hint))

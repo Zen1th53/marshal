@@ -937,6 +937,11 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		lines = w.paintHome(v, cols, l.Rows)
 	}
 	var overlayHits []boardHit
+	if console != nil && console.drawn {
+		hits = append(hits, wordHits(lines, w.noteWords())...)
+	}
+	// A question stays above a list that is open, and so do its answers.
+	questionHits := wordHits(lines, w.questionWords())
 	consoleList := w.consoleListOpen()
 	if console != nil && console.drawn && !consoleList && quitKind == quitAskNone {
 		hits = append(hits, console.plannerHits...)
@@ -1024,6 +1029,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	// The palette rows and help's clickable key lines are the overlay's own
 	// regions: they survive the body sweep above so a click reaches them.
 	hits = append(hits, overlayHits...)
+	if len(popup) == 0 {
+		hits = append(hits, questionHits...)
+	}
 	if failure != "" && len(lines) > 0 && (console == nil || !console.drawn) {
 		row := len(lines) - 1
 		if row > 0 && (quitKind != quitAskNone || v.statusInput || w.interruptArmed ||

@@ -134,7 +134,34 @@ func (w *Workspace) consoleFunctions(c *consoleStatus, all []PaletteAction) []Pa
 		}
 	}
 	add(PaletteAction{ID: "console.keys", Run: func(w *Workspace, _ context.Context) { w.openBoardHelp() }}, "Keys and commands", "?")
+	if c.actor != "owner" {
+		return rows
+	}
+	for _, a := range all {
+		if strings.HasPrefix(a.ID, "worker.pane/") && !a.Disabled {
+			add(a, a.Title, a.Description)
+		}
+	}
+	if p := w.marshalPanel(); p != nil && p.finalCheckOpen() {
+		add(PaletteAction{ID: finalCheckRow, Command: "/marshal check"}, "Run the final check", "/marshal check")
+	}
+	panel("limits", "Limits and host", "l")
+	if a, ok := find("home.web"); ok {
+		add(a, "Open the Web Board", "w")
+	}
+	add(PaletteAction{ID: "console.quit", Run: func(w *Workspace, ctx context.Context) { w.requestQuit(ctx) }}, "Leave this terminal", "q")
 	return rows
+}
+
+// finalCheckRow asks before the check starts, as the other steps of Manual do.
+const finalCheckRow = "manual.check"
+
+// finalCheckOpen reports whether /marshal check would be taken now: every task
+// is merged into the run and the run is not delivered.
+func (p *MarshalPanel) finalCheckOpen() bool {
+	run := p.run
+	return run.Settings.EffectiveWorkMode() == marshal.WorkModeManual && run.Operation == nil &&
+		(run.State == marshal.Verifying || run.State == marshal.AwaitingUser && run.Pause != nil && run.Pause.ResumeState == marshal.Verifying)
 }
 
 // consoleStepTask is the task whose steps the short list names: the one handed

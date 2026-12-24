@@ -614,7 +614,7 @@ type paletteStop struct {
 // as their keys do (q, s, Enter), so a filter typed into the palette and an
 // Enter never stop anything. Ctrl+X asks too: a second Ctrl+X stops.
 var paletteStops = map[string]string{
-	"/stop": stopRunAsk,
+	"/stop": strings.Replace(stopRunAsk, "? ", "? "+yesNoWords+" ", 1),
 }
 
 // askPaletteStop asks before a stop or a Manual step chosen in the palette
@@ -626,6 +626,9 @@ func (w *Workspace) askPaletteStop(event KeyEvent, a PaletteAction) bool {
 		// Their names are everyday words: " merge" typed as a sentence opens
 		// the palette with its Space and finds the row.
 		step = strings.TrimPrefix(a.Command, "/marshal ")
+		if a.ID == finalCheckRow {
+			step = "run the final check"
+		}
 		prompt, ok = keyStepAsk(step), true
 	}
 	if !ok || a.Inbox != "" || a.View || a.Key != nil {
@@ -707,11 +710,11 @@ func (w *Workspace) ignoreRepeatedYes(event KeyEvent) bool {
 	return true
 }
 
-// keyStepAsk is the question before the step label names. The key comes
-// first: a long label ("tell the Marshal what to change") pushed it past the
-// edge of a 90-column pane.
+// keyStepAsk is the question before the step label names. The words to click and
+// the key come early: a long label ("tell the Marshal what to change") pushed
+// them past the edge of a 90-column pane.
 func keyStepAsk(label string) string {
-	return "Wait a moment, then ⏎ to " + label + " · any other key: nothing is done"
+	return upperFirst(label) + "? " + yesNoWords + " Wait a moment, then ⏎ to " + label + " · any other key: nothing is done"
 }
 
 // handleKeyAsk answers the step a key asked about: a deliberate Enter does
