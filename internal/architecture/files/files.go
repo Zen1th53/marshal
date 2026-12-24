@@ -10,6 +10,7 @@ import (
 	"os/exec"
 	"path"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"unicode/utf8"
@@ -78,6 +79,27 @@ func Folder(ctx context.Context, folder string) (*Tree, error) {
 		t.Files = append(t.Files, File{Path: p, Size: info.Size(), Stamp: info.ModTime().UnixNano(), Source: isSource(p)})
 	}
 	return t, nil
+}
+
+// Names lists the paths of Folder without looking at the files, which is much
+// faster. Some may be deleted or links; IsFile tells.
+func Names(ctx context.Context, folder string) ([]string, error) {
+	paths, err := list(ctx, folder)
+	if err != nil {
+		return nil, err
+	}
+	return slices.DeleteFunc(slices.Compact(paths), Hidden), nil
+}
+
+// IsFile tells whether a path of Names is a file that is there.
+func IsFile(folder, p string) bool {
+	root, err := os.OpenRoot(folder)
+	if err != nil {
+		return false
+	}
+	defer root.Close()
+	info, err := root.Lstat(filepath.FromSlash(p))
+	return err == nil && info.Mode().IsRegular()
 }
 
 // Read returns one file of the folder. It never leaves the folder, follows no
