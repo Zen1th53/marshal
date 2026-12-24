@@ -32,36 +32,45 @@ const ask = async (base, method, path, body) => {
   return {ok: r.ok, code: r.status, d: await r.json()};
 };
 
-// A Board that passes the review on, or (door false) one that does not.
+// Asks the Board itself where it passes the review on, else the review. With
+// door false always the Board, which must not pass it on.
 // Each has its own project: the map remembers where its reader stood.
 let projects = 0;
-async function page(base, {door = true, readOnly = false} = {}) {
+async function page(opened, {door = true, readOnly = false, lose = 0} = {}) {
+  const base = opened.review;
   const [component, adapter] = await ready;
   const nav = new Node('div'), map = new Node('div'), sent = [], reads = [], pressed = [];
   map.id = 'console-architecture';
   document.body.replaceChildren(nav, map);
+  // As the page's own reader and sender do it.
+  const board = async (method, path, body) => {
+    const r = await fetch(opened.board + path, {method, headers: {Authorization: 'Bearer secret', Origin: opened.board, ...(body ? {'Content-Type': 'application/json'} : {})}, body: body && JSON.stringify(body)});
+    return {ok: r.ok, code: r.status, d: await r.json().catch(() => ({})) || {}};
+  };
   const controller = {
     open: {architecture() {}}, newSettingRequest() {}, previewSetting() {},
     review: {accept: event => pressed.push(event), unblock() {}},
     async get(path) {
       reads.push(path);
+      if (path.includes('/builders') && lose-- > 0) throw Error('offline');
+      if (opened.passes || !door) return board('GET', path);
       const at = new URL(path, 'http://board');
       if (at.pathname === '/api/architecture') return {ok: true, code: 204, d: {}};
       const state = await ask(base, 'GET', '/api/review');
-      if (at.pathname === '/api/architecture/review') return {ok: true, code: 200, d: {key: 'one', rules: [], state: state.d}};
-      if (!door) return {ok: false, code: 404, d: {}};
-      if (at.searchParams.get('key') !== 'one') return {ok: false, code: 404, d: {error: 'No architecture review is open.'}};
+      if (at.pathname === '/api/architecture/review') return {ok: true, code: 200, d: {key: opened.key, rules: [], state: state.d}};
+      if (at.searchParams.get('key') !== opened.key) return {ok: false, code: 404, d: {error: 'No architecture review is open.'}};
       at.searchParams.delete('key');
       return ask(base, 'GET', '/api/' + at.pathname.split('/').at(-1) + at.search);
     },
     async reviewAct(path, body) {
-      assert.equal(path, '/api/architecture/review/act?key=one');
+      assert.equal(path, '/api/architecture/review/act?key=' + opened.key);
       sent.push(body);
+      if (opened.passes) return board('POST', path, body);
       return ask(base, 'POST', '/api/review', body);
     }
   };
   const mounted = adapter.mountConsoleArchitecture({nav, map}, component, controller);
-  const frame = {v: 1, top: {project: 'sample'}, act: {tokens: {}}, review: {key: 'one', readOnly},
+  const frame = {v: 1, top: {project: 'sample'}, act: {tokens: {}}, review: {key: opened.key, readOnly},
     settingsActions: {projectId: 'sample-' + ++projects, capabilities: [], console: {preference: {advanced: true}}}};
   mounted.update(frame, {advanced: true, current: 'architecture'});
   const press = (name, trusted = true) => {
@@ -73,7 +82,7 @@ async function page(base, {door = true, readOnly = false} = {}) {
   const write = (name, text) => { const node = label(map, name); assert.ok(node, 'no field ' + name); node.value = text; node.oninput(); return node; };
   const server = async () => (await ask(base, 'GET', '/api/review')).d;
   await until(() => label(map, 'Accept revision 2') || readOnly && label(map, 'Select tasks') || !door && reads.length > 2, 'the review');
-  return {map, press, write, sent, reads, pressed, server, mounted, says: text => until(() => map.textContent.includes(text), text), has: name => until(() => label(map, name), name),
+  return {map, press, write, sent, reads, pressed, server, mounted, controller, says: text => until(() => map.textContent.includes(text), text), has: name => until(() => label(map, name), name),
     accept: () => label(map, 'Accept revision 2')};
 }
 
@@ -109,7 +118,7 @@ test('a request on a part: sent, answered, withdrawn, sent again, and an answer 
   p.mounted.dispose?.();
 });
 
-test('a failed request keeps its words and goes again; a connection; a change that is drawn', async () => {
+test('a failed request keeps its words and goes again; a change that is drawn', async () => {
   const p = await page(input.drafts[1]);
   p.press('Select store');
   await p.has('Comment on store');
@@ -170,7 +179,7 @@ test('who builds a part, the design, the earlier revision, the code; the Accept 
   const before = p.sent.length;
   p.press('Accept revision 2', false);
   assert.equal(p.sent.length, before, 'only the owner\'s own press accepts');
-  const state = await p.server(), design = (await ask(input.drafts[2], 'GET', '/api/design')).d.digest;
+  const state = await p.server(), design = (await ask(input.drafts[2].review, 'GET', '/api/design')).d.digest;
   p.press('Accept revision 2');
   await until(() => p.map.textContent.includes('Accepted'), 'the acceptance');
   assert.equal(p.sent.at(-1).action, 'approve');
@@ -193,7 +202,43 @@ test('who builds a part, the design, the earlier revision, the code; the Accept 
   p.mounted.dispose?.();
 });
 
-test('without the Board passing it on the old way stays', async () => {
+test('a first read that is lost is asked again', async () => {
+  const p = await page(input.drafts[4], {lose: 1});
+  p.press('Select tasks');
+  await p.has('Comment on tasks');
+  assert.equal(label(p.map, 'Full review'), undefined);
+  p.mounted.dispose?.();
+});
+
+test('a request on a connection, and one on a framed area with its answer', async () => {
+  const p = await page(input.drafts[5]);
+  p.press('tasks to store');
+  await p.has('Comment on tasks → store');
+  p.press('Comment on tasks → store');
+  p.write('Write to the Marshal about tasks → store', 'why both ways?');
+  p.press('Send as a comment on tasks → store');
+  await p.says('The answer.');
+  const [asked] = (await p.server()).comments;
+  assert.deepEqual([asked.target.kind, asked.status], ['connection', 'answered']);
+  p.mounted.dispose?.();
+
+  const [component] = await ready, state = await p.server(), [name, layout] = Object.entries(state.layouts)[0];
+  const desk = component.openReviewDesk({get: p.controller.get, post: p.controller.reviewAct, changed() {}});
+  desk.follow({key: input.drafts[5].key}, true);
+  await until(() => desk.door && desk.state, 'the review');
+  const area = {target: {kind: 'area', diagram_id: name, layout_version: layout.version, rect: {x: 10, y: 10, width: layout.width / 2, height: layout.height / 2}}};
+  desk.write(area, 'unclear to you?');
+  assert.equal(await desk.submit(area, 'comment'), true, desk.draftOf(area).error);
+  await until(() => desk.answerable(desk.latest(area)), 'the question about the area');
+  desk.write(area, 'All of it.');
+  assert.equal(await desk.submit(area, 'comment'), true, desk.draftOf(area).error);
+  await until(() => desk.latest(area).status === 'answered', 'the answer about the area');
+  assert.equal(p.sent.at(-1).followup_to, desk.threadOf(area)[0].id);
+  assert.deepEqual(desk.threadOf(area).map(c => c.target.kind), ['area', 'area']);
+  desk.dispose();
+});
+
+test('without the Board passing it on the old way stays', {skip: input.drafts[3].passes && 'this Board passes it on'}, async () => {
   const p = await page(input.drafts[3], {door: false});
   await p.has('Full review');
   p.press('Select tasks');

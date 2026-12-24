@@ -171,7 +171,7 @@ export function reviewDesk({ get, post, changed, snapshotOf }) {
       busy = false;
       if (!disposed && key && visible) {
         if (wanted) tick();
-        else if (door || bare && post) {
+        else if (door || post && (bare || door === null)) {
           timer = setTimeout(tick, comments().some(running) ? 1500 : 3000);
           timer?.unref?.();
         }
@@ -224,7 +224,7 @@ export function reviewDesk({ get, post, changed, snapshotOf }) {
     return d;
   }
   function write(place, text) {
-    const d = drafts.get(placeKey(place));
+    const d = draftOf(place);
     if (!d.text.trim() && text.trim()) {
       d.on = { revision: state.revision, digest: state.digest, ui_digest: state.ui_digest, language: state.language };
     }

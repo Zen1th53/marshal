@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"net"
 	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
@@ -28,7 +29,16 @@ func TestConsoleArchitectureReview(t *testing.T) {
 	next.Revision = 2
 	proposal := showProposal(next, "internal-reminders")
 	const token = "7964deadbeef462b7964deadbeef462b7964deadbeef462b7964deadbeef462b"
-	open := func(readOnly bool) string {
+	// Every review has a real Board before it. A Board that does not pass the
+	// review on leaves the old way: the page is then checked on the review
+	// itself, and once on that Board.
+	type opened struct {
+		Review string `json:"review"`
+		Board  string `json:"board"`
+		Key    string `json:"key"`
+		Passes bool   `json:"passes"`
+	}
+	open := func(readOnly bool) opened {
 		config := architecturereview.Config{
 			Context: t.Context(), Project: demoProject, ArchitectureID: "architecture-tasklist",
 			StateDir: filepath.Join(t.TempDir(), "review"), Proposal: showJSON(t, proposal), InitialRevision: 2, ReadOnly: readOnly,
@@ -81,10 +91,20 @@ func TestConsoleArchitectureReview(t *testing.T) {
 		}
 		server := httptest.NewServer(review.Handler(token))
 		t.Cleanup(server.Close)
-		return server.URL
+		address := server.URL + "/?token=" + token
+		s := &Server{token: "secret", sink: new(sinkLog).act}
+		board := httptest.NewUnstartedServer(s.Handler())
+		_, s.port, _ = net.SplitHostPort(board.Listener.Addr().String())
+		s.addr = "127.0.0.1:" + s.port
+		s.ConfigureArchitectureReview(func() (string, bool, bool) { return address, readOnly, true }, nil)
+		board.Start()
+		t.Cleanup(board.Close)
+		out := opened{Review: server.URL, Board: board.URL, Key: reviewKey(address)}
+		out.Passes = get(t, s, "GET", "/api/architecture/review/builders?key="+out.Key, "", "secret").StatusCode == 200
+		return out
 	}
 	cmd := exec.Command(node, "testdata/console-architecture-review.cjs")
-	in, _ := json.Marshal(map[string]any{"token": token, "drafts": []string{open(false), open(false), open(false), open(false)}, "readOnly": open(true)})
+	in, _ := json.Marshal(map[string]any{"token": token, "drafts": []opened{open(false), open(false), open(false), open(false), open(false), open(false)}, "readOnly": open(true)})
 	cmd.Stdin = strings.NewReader(string(in))
 	if out, err := cmd.CombinedOutput(); err != nil {
 		t.Fatalf("the review in the architecture section: %v\n%s", err, out)
