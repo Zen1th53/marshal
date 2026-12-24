@@ -56,6 +56,24 @@ func readFrom(proc, sys string, s *Sample) {
 	}
 	s.MemoryKnown = total && free
 	s.Celsius, s.CelsiusKnown = degrees(sys)
+	s.Slowed, s.SlowedKnown = timesSlowed(sys)
+}
+
+// timesSlowed adds up how often the processors slowed themselves down. Every thread
+// tells the number of its whole processor.
+func timesSlowed(sys string) (times uint64, known bool) {
+	of := map[string]uint64{}
+	files, _ := filepath.Glob(filepath.Join(sys, "devices/system/cpu/cpu[0-9]*/thermal_throttle/package_throttle_count"))
+	for _, file := range files {
+		if n, err := strconv.ParseUint(text(file), 10, 64); err == nil {
+			processor := text(filepath.Join(filepath.Dir(file), "../topology/physical_package_id"))
+			of[processor], known = max(of[processor], n), true
+		}
+	}
+	for _, n := range of {
+		times += n
+	}
+	return times, known
 }
 
 // degrees is the temperature of the processor as its own sensor tells it, the

@@ -15,16 +15,43 @@ func TestComputerOutward(t *testing.T) {
 	}
 }
 
-// The watch ends with its context, also while nobody receives. The heat is not
-// asked for, because that starts another program.
+// The name of a device is for the windows and not for a report.
+func TestNameOfADevice(t *testing.T) {
+	w := computer.Warning{Kind: computer.OtherDisk, Reason: "a", Name: "/work", Reading: "b", Advice: "c"}
+	if c := outward(computer.Reading{Warnings: []computer.Warning{w}}); c.Warnings[0] != (ComputerWarning{"disks", "a", "/work: b", "c"}) {
+		t.Errorf("%+v", c.Warnings)
+	}
+}
+
+func TestHeatGuard(t *testing.T) {
+	h, dir := New(), t.TempDir()
+	h.KeepIn(dir)
+	if g, err := h.HeatGuard(); err != nil || g != UsualHeatGuard {
+		t.Errorf("%+v, %v", g, err)
+	}
+	if err := h.SaveHeatGuard(HeatGuard{From: 80, Until: 90}); err == nil {
+		t.Error("the warning would never go")
+	}
+	if err := h.SaveHeatGuard(HeatGuard{Off: true, From: 80}); err != nil {
+		t.Fatal(err)
+	}
+	again := New()
+	again.KeepIn(dir)
+	if g, err := again.HeatGuard(); err != nil || g != (HeatGuard{Off: true, From: 80, Until: 75, Over: 30 * time.Second}) {
+		t.Errorf("%+v, %v", g, err)
+	}
+}
+
+// The watch ends with its context, also while nobody receives. What only
+// another program knows is not asked for.
 func TestWatchComputerEnds(t *testing.T) {
 	p := openIn(t, t.TempDir(), t.TempDir())
 	ctx, stop := context.WithCancel(t.Context())
 	w := computer.New(p.Folder)
-	w.WithoutHeat()
+	w.WithoutPrograms()
 	out := make(chan Computer)
 	go p.watchComputer(ctx, w, out)
-	if c := <-out; !c.MemoryKnown || !c.DiskKnown || c.Time.IsZero() {
+	if c := <-out; !c.MemoryKnown || !c.DiskKnown || len(c.Disks) == 0 || c.Time.IsZero() {
 		t.Errorf("%+v", c)
 	}
 	stop()

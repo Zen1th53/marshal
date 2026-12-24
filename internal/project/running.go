@@ -15,6 +15,9 @@ type Running struct {
 	Web     string // the address of its Web window; "" when it told none
 	Same    bool   // it has this project open
 	Self    bool   // it is this program
+
+	Background bool   // it needs no terminal, and a terminal can join it; see Background
+	Version    string // of one in the background; "" when it is not known
 }
 
 // Presence says to others that this program runs. The system takes it away
@@ -66,6 +69,7 @@ func (p *Project) Running() ([]Running, error) {
 		all = append(all, Running{
 			Folder: m.Folder, Name: filepath.Base(m.Folder), Started: m.Started, Web: m.Web,
 			Same: m.Project == p.ID, Self: self != nil && *self == m.File,
+			Background: m.Door != "", Version: m.Version,
 		})
 	}
 	return all, nil

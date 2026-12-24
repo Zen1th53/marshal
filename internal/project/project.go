@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -24,6 +25,8 @@ type Project struct {
 
 	records  state.Store
 	sessions state.Store // which sessions of the engines are Marshal's own
+	figures  state.Store // what was measured here
+	figuring sync.Mutex  // one new figure at a time
 	journal  logs.Journal
 	copies   backup.Shelf
 	home     string                 // the project's own state place
@@ -88,6 +91,7 @@ func (h *Head) Open(folder string) (*Project, error) {
 		ID: p.ID, Folder: p.Folder, Name: filepath.Base(p.Folder),
 		records:  state.Store{Dir: filepath.Join(home, "records")},
 		sessions: state.Store{Dir: filepath.Join(home, "sessions")},
+		figures:  state.Store{Dir: filepath.Join(home, "figures")},
 		journal:  logs.Journal{File: filepath.Join(home, "journal.jsonl")},
 		copies:   backup.Shelf{Dir: filepath.Join(filepath.Dir(dir), "copies")},
 		home:     home,

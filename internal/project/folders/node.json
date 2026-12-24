@@ -1,0 +1,5 @@
+{
+  "address": "project/folders",
+  "does": "Lists the folders inside a folder, so that one can be chosen by clicks.",
+  "children": []
+}

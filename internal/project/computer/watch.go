@@ -3,7 +3,13 @@ package computer
 import (
 	"context"
 	"path/filepath"
+	"slices"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/project/computer/disks"
+	"github.com/Zen1th53/marshal/internal/project/computer/drives"
+	"github.com/Zen1th53/marshal/internal/project/computer/graphics"
+	"github.com/Zen1th53/marshal/internal/project/computer/own"
 )
 
 // Every is the time between two readings. The rules need them this close.
@@ -28,12 +34,15 @@ type Sample struct {
 
 	Celsius      float64 // the processor's temperature
 	CelsiusKnown bool
+	Slowed       uint64 // how often it slowed itself down against the heat since the start
+	SlowedKnown  bool
 	Heat         string // macOS gives a word: "nominal", "moderate", "heavy", "trapping", "sleeping"; "" is unknown
 }
 
 // Reading is a look with what follows from it and from those before.
 type Reading struct {
 	Sample
+	Devices
 	Busy      float64 // percent of the processor used since the look before
 	BusyKnown bool
 	Warnings  []Warning // the most urgent first
@@ -42,8 +51,16 @@ type Reading struct {
 
 // Watcher looks at the computer again and again. It is for one goroutine.
 type Watcher struct {
+	// Guard is what the user chose now; nil is Usual. It is asked at every look.
+	Guard func() Guard
+
 	folder string
 	heat   func(context.Context) string // asks another program; nil where there is none
+	cards  *graphics.Reader
+	own    *own.Reader
+
+	drivesAt time.Time
+	drives   []drives.Drive
 
 	heatAt  time.Time
 	word    string
@@ -52,10 +69,17 @@ type Watcher struct {
 }
 
 // New returns a watcher that looks at the disk with this folder.
-func New(folder string) *Watcher { return &Watcher{folder: folder, heat: askHeat} }
+func New(folder string) *Watcher {
+	return &Watcher{folder: folder, heat: askHeat, cards: graphics.New(), own: own.New()}
+}
 
-// WithoutHeat keeps the watcher from starting the program that knows the heat.
-func (w *Watcher) WithoutHeat() { w.heat = nil }
+// WithoutPrograms keeps the watcher from starting the system's own programs, which
+// know what no file tells.
+func (w *Watcher) WithoutPrograms() {
+	w.heat = nil
+	w.cards.WithoutPrograms()
+	w.own.WithoutPrograms()
+}
 
 // Look reads everything once. What cannot be read is unknown.
 func (w *Watcher) Look(ctx context.Context) Reading {
@@ -68,13 +92,18 @@ func (w *Watcher) Look(ctx context.Context) Reading {
 		}
 		s.Heat = w.word
 	}
-	return w.add(s)
+	if w.drivesAt.IsZero() || s.At.Sub(w.drivesAt) >= time.Minute { // a drive that is asked too often does not come to rest
+		w.drives, w.drivesAt = drives.Read(), s.At
+	}
+	d := Devices{Disks: disks.List(w.folder), Cards: w.cards.Read(ctx), Drives: w.drives}
+	d.Own, d.OwnKnown = w.own.Read(ctx)
+	return w.add(s, d)
 }
 
 const kept = 3 * time.Minute
 
-func (w *Watcher) add(s Sample) Reading {
-	r := Reading{Sample: s}
+func (w *Watcher) add(s Sample, d Devices) Reading {
+	r := Reading{Sample: s, Devices: d}
 	if n := len(w.samples); n > 0 {
 		r.Busy, r.BusyKnown = busyBetween(w.samples[n-1], s)
 	}
@@ -82,16 +111,26 @@ func (w *Watcher) add(s Sample) Reading {
 	for s.At.Sub(w.samples[0].At) > kept {
 		w.samples = w.samples[1:]
 	}
-	now := map[string]bool{}
+	guard := Usual
+	if w.Guard != nil {
+		guard = w.Guard().Sound()
+	}
+	var all []found
 	for _, rule := range rules {
-		if !rule.on(w.samples, w.active[rule.kind]) {
-			continue
+		if rule.on(w.samples, w.active[rule.kind], guard) {
+			all = append(all, found{rule.kind, Warning{Kind: rule.kind, Reason: rule.reason, Reading: rule.reading(w.samples), Advice: rule.advice}})
 		}
-		now[rule.kind] = true
-		warning := Warning{Kind: rule.kind, Reason: rule.reason, Reading: rule.reading(s), Advice: rule.advice}
-		r.Warnings = append(r.Warnings, warning)
-		if !w.active[rule.kind] {
-			r.Begun = append(r.Begun, warning)
+	}
+	all = append(all, d.ofDevices(w.active, guard.Off)...)
+	slices.SortStableFunc(all, func(a, b found) int {
+		return slices.Index(urgency, a.Kind) - slices.Index(urgency, b.Kind)
+	})
+	now := map[string]bool{}
+	for _, one := range all {
+		now[one.key] = true
+		r.Warnings = append(r.Warnings, one.Warning)
+		if !w.active[one.key] {
+			r.Begun = append(r.Begun, one.Warning)
 		}
 	}
 	w.active = now
