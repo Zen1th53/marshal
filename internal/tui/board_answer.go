@@ -1,6 +1,7 @@
 package tui
 
 import (
+	"context"
 	"slices"
 	"strings"
 	"time"
@@ -114,6 +115,35 @@ func (w *Workspace) OperatorBoardFailure(update *app.CommandFailureUpdate) app.C
 // command started with / is typed whole. A click or a newer run note
 // closes ordinary answers. Background messages never open it: they are
 // Activity lines (board_notes.go).
+
+// answerHits are the places of the open answer box, drawn at x and y: a click on
+// "Esc closes" or outside the box closes it.
+func (w *Workspace) answerHits(box []string, x, y, cols, rows int) []boardHit {
+	to := func(_ context.Context, key KeyEvent) { clickCall.answer(w, key) }
+	esc := KeyEvent{Type: KeyEsc}
+	hits := wordHits(box, []clickWord{
+		{text: "Esc closes", id: "answer", key: esc, to: to},
+		{text: "j/k scroll", id: "answer:scroll", key: KeyEvent{Type: KeyPgDn}, to: to, free: true},
+		{text: "c copy link", id: "answer:copy", key: KeyEvent{Type: KeyRune, Rune: 'c'}, to: to, free: true},
+	})
+	for i := range hits {
+		hits[i].row, hits[i].x0, hits[i].x1 = hits[i].row+y, hits[i].x0+x, hits[i].x1+x
+	}
+	outside := func(row, x0, x1 int) {
+		if x1 > x0 {
+			hits = append(hits, boardHit{kind: hitKey, row: row, x0: x0, x1: x1, id: "answer", key: esc, to: to})
+		}
+	}
+	for row := range rows {
+		if row < y || row >= y+len(box) {
+			outside(row, 0, cols)
+			continue
+		}
+		outside(row, 0, x)
+		outside(row, x+VisibleLen(box[row-y]), cols)
+	}
+	return hits
+}
 
 // boardAnswerText is an unread multiline answer or refusal.
 // Only an answer to the operator's own command counts: a background

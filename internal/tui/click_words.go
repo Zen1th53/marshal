@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/tui/board/console"
 )
 
 // The words of a question or a line that a click answers. They are painted as a
@@ -27,6 +29,8 @@ var clickCall struct {
 	command         func(*Workspace, context.Context, string)
 	terminal        func(*Workspace, context.Context, KeyEvent) bool
 	quit, step, ask func(*Workspace, context.Context, KeyEvent)
+	panel           func(*consolePanels, context.Context, console.PanelPlace)
+	answer          func(*Workspace, KeyEvent)
 }
 
 func init() {
@@ -34,6 +38,8 @@ func init() {
 	clickCall.terminal = (*Workspace).handleTerminalKey
 	clickCall.quit = func(w *Workspace, ctx context.Context, key KeyEvent) { w.handleQuitAskKey(ctx, key) }
 	clickCall.step = func(w *Workspace, ctx context.Context, key KeyEvent) { w.handlePaletteStopKey(ctx, key) }
+	clickCall.panel = (*consolePanels).click
+	clickCall.answer = func(w *Workspace, key KeyEvent) { w.handleBoardAnswerKey(key) }
 	clickCall.ask = func(w *Workspace, _ context.Context, key KeyEvent) { w.handleKeyAsk(key) }
 }
 
@@ -85,20 +91,22 @@ func (b *paintedBlock) word(from int, words ...clickWord) {
 	}
 }
 
-// place is the hits of the block where the frame shows it whole, from below.
+// place is the hits of the block where the frame shows it whole, from below. The
+// block may stand at the right of something else.
 func (b paintedBlock) place(frame []string) []boardHit {
 	if len(b.hits) == 0 || len(b.lines) == 0 {
 		return nil
 	}
 	for first := len(frame) - len(b.lines); first >= 0; first-- {
 		if !slices.EqualFunc(frame[first:first+len(b.lines)], b.lines, func(x, y string) bool {
-			return x == y || strings.TrimRight(StripANSI(x), " ") == strings.TrimRight(StripANSI(y), " ")
+			return x == y || strings.HasSuffix(strings.TrimRight(StripANSI(x), " "), strings.TrimRight(StripANSI(y), " "))
 		}) {
 			continue
 		}
+		left := max(0, VisibleLen(frame[first])-VisibleLen(b.lines[0]))
 		hits := slices.Clone(b.hits)
 		for i := range hits {
-			hits[i].row += first
+			hits[i].row, hits[i].x0, hits[i].x1 = hits[i].row+first, hits[i].x0+left, hits[i].x1+left
 		}
 		return hits
 	}

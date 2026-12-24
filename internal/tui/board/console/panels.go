@@ -130,7 +130,62 @@ type Panels struct {
 	goal    string
 	stages  []panelStage
 	notice  string
+	places  []PanelPlace
 }
+
+// PanelPlace is a part of the panel painted last that stands for a key, counted
+// from the panel's first cell. Click takes it.
+type PanelPlace struct {
+	Row, X0, X1 int
+	Key         string // what the click sends once the row is chosen
+	row         string // the row it opens, "" for a word of the last line
+}
+
+// Name tells the places of a panel apart.
+func (p PanelPlace) Name() string { return p.Key + ":" + p.row }
+
+// Places are the clickable parts of the panel painted last.
+func (p *Panels) Places() []PanelPlace { return p.places }
+
+// Point moves the selection to the row of a place, so that its key acts on it.
+// It refuses a row that has left the panel since the paint.
+func (p *Panels) Point(place PanelPlace) bool {
+	if place.row == "" {
+		return p.Open()
+	}
+	switch p.active {
+	case showLogs:
+		for i, e := range p.logs.shown {
+			if e.ID == place.row {
+				if i != p.logs.cursor {
+					p.logs.cursor, p.logs.expanded = i, false
+				}
+				return true
+			}
+		}
+	case showTasks, showRuns:
+		for i, t := range p.tasks {
+			if t.key() == place.row {
+				if i != p.task {
+					p.task, p.expand = i, false
+				}
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// Selected is the chosen row of Runs or Tasks and whether it is opened.
+func (p *Panels) Selected() (row string, open bool) {
+	if len(p.tasks) == 0 {
+		return "", false
+	}
+	return p.tasks[p.task].key(), p.expand
+}
+
+// key names a task among the rows of the panel.
+func (t panelTask) key() string { return t.id + "/" + t.name }
 
 func (p *Panels) Open() bool { return p.active != noAction }
 

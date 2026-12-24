@@ -528,3 +528,46 @@ func TestPanelTaskTiming(t *testing.T) {
 		t.Fatal(got)
 	}
 }
+
+// Every place of a panel stands on the text it is for, at every size, and its key
+// acts on that row.
+func TestPanelsPlaces(t *testing.T) {
+	for _, size := range [][2]int{{60, 14}, {80, 21}, {120, 37}} {
+		for _, key := range []string{"L", "t", "r", "h", "l"} {
+			c, s := panelFixture()
+			var p Panels
+			p.Key(c, key)
+			p.Sync(c, s)
+			rows := p.Panel(c, StatusView{Plain: true}, size[0], size[1])
+			closes, opens := 0, map[string]bool{}
+			for _, place := range p.Places() {
+				text := string([]rune(rows[place.Row])[place.X0:place.X1])
+				switch {
+				case place.row == "" && !strings.HasPrefix(text, place.Key):
+					t.Fatalf("%s at %v: %q stands on %q", key, size, place.Key, text)
+				case place.row != "":
+					opens[place.row] = true
+				case place.Key == "esc":
+					closes++
+				}
+				if !p.Point(place) {
+					t.Fatalf("%s at %v: %q is not there", key, size, place.Name())
+				}
+			}
+			if closes != 1 || (key == "L" || key == "t" || key == "r") && len(opens) != 2 {
+				t.Fatalf("%s at %v: %d ways to close, rows %v:\n%s", key, size, closes, opens, strings.Join(rows, "\n"))
+			}
+		}
+	}
+	c, s := panelFixture()
+	var p Panels
+	p.Key(c, "t")
+	p.Sync(c, s)
+	p.Panel(c, StatusView{Plain: true}, 120, 37)
+	places := p.Places()
+	s.Board.Tasks = nil
+	p.Sync(c, s)
+	if p.Point(places[0]) {
+		t.Fatal("a row that is gone was chosen")
+	}
+}

@@ -177,15 +177,15 @@ func (v boardVisual) hit(h boardHit) {
 // boardMouseWanted reports whether the Board reads the mouse: while it is
 // on screen with nothing over it that takes the mouse itself. The palette is
 // drawn over the Board and its rows are clickable, so it does not turn the
-// mouse off; the diff viewer owns the whole screen and does.
+// mouse off. The diff viewer owns the whole screen and has its own places.
 func (w *Workspace) boardMouseWanted() bool {
-	return w.boardVisible() && !w.diffViewer.IsOpen()
+	return w.boardVisible()
 }
 
 // keyHit is the place of a key under a press of the left button.
 func (w *Workspace) keyHit(event KeyEvent) (boardHit, bool) {
 	if event.Type != KeyMouse || event.MouseButton != 0 || event.MouseRelease ||
-		!w.boardVisible() || w.handShown() != nil || w.diffViewer.IsOpen() {
+		!w.boardVisible() || w.handShown() != nil {
 		return boardHit{}, false
 	}
 	h, ok := w.boardHits.at(event.MouseRow-1, event.MouseColumn-1)
@@ -212,11 +212,20 @@ func (w *Workspace) pressKeyHit(ctx context.Context, h boardHit, event KeyEvent)
 }
 
 // handleBoardMouse is a click on the Board. It returns false for anything
-// that is not the Board's: a mouse report with the Board hidden, or with
-// the diff viewer over it.
+// that is not the Board's: a mouse report with the Board hidden. Over the diff
+// viewer the wheel goes through the hunks and nothing below it is reached.
 func (w *Workspace) handleBoardMouse(ctx context.Context, event KeyEvent) bool {
-	if event.Type != KeyMouse || !w.boardVisible() || w.diffViewer.IsOpen() {
+	if event.Type != KeyMouse || !w.boardVisible() {
 		return false
+	}
+	if w.diffViewer.IsOpen() {
+		switch event.MouseButton {
+		case 64:
+			w.diffViewer.HandleKey(KeyEvent{Type: KeyUp})
+		case 65:
+			w.diffViewer.HandleKey(KeyEvent{Type: KeyDown})
+		}
+		return true
 	}
 	// The palette is drawn over the Board: it takes the wheel and the click
 	// itself, so it is handled before the Board's own "left press only" rule.

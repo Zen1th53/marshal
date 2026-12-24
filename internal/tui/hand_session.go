@@ -802,6 +802,9 @@ func (w *Workspace) handleHandKey(ctx context.Context, event KeyEvent) bool {
 		w.hideHandSession()
 		return true
 	}
+	if key, ok := s.wordKey(event); ok {
+		return w.handleHandKey(ctx, key)
+	}
 	if s.click(event) || s.cardKey(event) {
 		w.requestRepaint()
 		return true
@@ -1079,6 +1082,14 @@ func (s *handSession) handFrame(cols, rows int) ([]string, int, int) {
 			}
 		}
 		out = append(append(append(out, body[:n-1]...), above...), body[n-1])
+		if s.view.Text() == "" {
+			for _, word := range handWords {
+				for _, p := range wordSpot(len(out)-1, body[n-1], word.text, handWord) {
+					p.key = word.key
+					s.spots = append(s.spots, p)
+				}
+			}
+		}
 	}
 	return out, len(out), col
 }

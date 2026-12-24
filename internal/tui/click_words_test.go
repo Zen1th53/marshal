@@ -276,3 +276,112 @@ func TestClickTheWaitingMessagesAndTheHelpLine(t *testing.T) {
 		t.Fatal("a click did not close the messages")
 	}
 }
+
+// A click on a run opens it, a second one closes it again, and the words of the
+// last line of a panel do what they say.
+func TestClickTheRowsOfAPanel(t *testing.T) {
+	for _, cols := range []int{80, 120} {
+		w := consoleStatusWorkspace(t)
+		c := mountPanelConsole(t, w, "owner")
+		run := marshal.Run{State: marshal.Dispatching, Settings: marshal.Settings{WorkMode: marshal.WorkModeManual}, Tasks: []marshal.Task{
+			{PlanTaskID: "one", Title: "Add a function", Worker: "codex", State: marshal.Merged},
+			{PlanTaskID: "two", Title: "Write its page", Worker: "codex", State: marshal.Merged}}}
+		w.setMarshalPanel(newMarshalPanel("run", "codex", run, ""))
+		press := func(text string) {
+			t.Helper()
+			row, col := cellOf(t, w, cols, 40, text, 0)
+			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: row, MouseColumn: col + 1})
+		}
+		statusPress(t, w, "\t", "r")
+		for _, want := range []bool{true, false} {
+			press("Write its page")
+			w.frameLines(cols, 40)
+			if _, open := panelSelection(c); open != want {
+				t.Fatalf("%d columns: open %v:\n%s", cols, open, waitingFrame(w, cols, 40))
+			}
+		}
+		press("Add a function")
+		if name, open := panelSelection(c); !open || !strings.Contains(name, "one") {
+			t.Fatalf("%d columns: %q open %v", cols, name, open)
+		}
+		press("esc close")
+		if c.panels.Open() {
+			t.Fatalf("%d columns: the panel is still open", cols)
+		}
+		statusPress(t, w, "l")
+		press("esc close")
+		if c.panels.Open() {
+			t.Fatalf("%d columns: the limits are still open", cols)
+		}
+	}
+}
+
+// panelSelection is the chosen row of the open panel and whether it is open.
+func panelSelection(c *consoleStatus) (task string, open bool) {
+	return c.panels.panels.Selected()
+}
+
+// The box of an answer closes by a click on its words or outside it, not by one
+// on its text or by the second click of a double-click.
+func TestClickClosesTheAnswerBox(t *testing.T) {
+	for _, console := range []bool{true, false} {
+		w := consoleStatusWorkspace(t)
+		if console {
+			mountPanelConsole(t, w, "owner")
+		}
+		answer := func() {
+			w.recordCommandResult("/status", "Status\n  Goal: none\n  Approvals: 0 pending", nil)
+		}
+		click := func(row, col int, after time.Duration) {
+			w.frameLines(120, 40)
+			w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: row, MouseColumn: col, At: time.Now().Add(after)})
+		}
+		answer()
+		clickLowest(t, w, "Esc closes", 0)
+		clickLowest(t, w, "Goal: none", time.Second)
+		if w.boardAnswerText() == "" {
+			t.Fatal("a click that was not meant closed the box")
+		}
+		clickLowest(t, w, "Esc closes", time.Second)
+		if w.boardAnswerText() != "" {
+			t.Fatal("a click on the words did not close the box")
+		}
+		answer()
+		click(35, 2, time.Second)
+		if w.boardAnswerText() != "" {
+			t.Fatal("a click outside did not close the box")
+		}
+	}
+}
+
+// The words of the full-screen diff take a click, and what lies below it does not.
+func TestClickTheFullScreenDiff(t *testing.T) {
+	w, _ := boardWorkspace(t)
+	t.Cleanup(w.Close)
+	w.frameLines(120, 40)
+	file := func(name string) string {
+		return "diff --git a/" + name + " b/" + name + "\n--- a/" + name + "\n+++ b/" + name + "\n@@ -1 +1 @@\n-old\n+new\n@@ -9 +9 @@\n-old\n+new\n"
+	}
+	w.diffViewer.OpenRaw("task changes", file("a")+file("b"))
+	at := func(file, hunk int) {
+		t.Helper()
+		if w.diffViewer.currentFile != file || w.diffViewer.currentHunk != hunk {
+			t.Fatalf("file %d hunk %d, want %d and %d", w.diffViewer.currentFile, w.diffViewer.currentHunk, file, hunk)
+		}
+	}
+	for _, step := range []struct {
+		text       string
+		file, hunk int
+	}{{"Hunk", 0, 1}, {"p] Hunk", 0, 0}, {"File", 1, 0}, {"←/", 0, 0}, {"→]", 1, 0}, {"+new", 1, 0}} {
+		clickLowest(t, w, step.text, 0)
+		at(step.file, step.hunk)
+	}
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: 5, MouseColumn: 5, MouseButton: 65})
+	at(1, 1)
+	w.handleTerminalKey(t.Context(), KeyEvent{Type: KeyMouse, MouseRow: 5, MouseColumn: 5, MouseButton: 64})
+	at(1, 0)
+	clickLowest(t, w, "Close", 0)
+	if w.diffViewer.IsOpen() {
+		t.Fatal("a click did not close the diff")
+	}
+}

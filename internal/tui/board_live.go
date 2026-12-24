@@ -943,6 +943,9 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 	if console != nil && console.drawn {
 		hits = append(hits, wordHits(lines, w.noteWords())...)
 		hits = append(hits, console.delivery.block.place(lines)...)
+		if p := console.panels; p != nil && p.Open() && !consoleList && quitKind == quitAskNone && !w.consoleAsking() {
+			hits = append(hits, p.block.place(lines)...)
+		}
 		if t := console.thread; t != nil && !consoleList && quitKind == quitAskNone && !t.quiet() {
 			hits = append(hits, wordHits(lines, t.helpWords(w))...)
 		}
@@ -1007,6 +1010,7 @@ func (w *Workspace) boardFrameVitals(state UIState, th *Theme, popup []string, c
 		}
 		popup, ui.answerMax = v.answerOverlay(overlayAnswer, answerIsError, r.W, r.H, ui.answerScroll)
 		ui.answerScroll = min(ui.answerScroll, ui.answerMax)
+		overlayHits = append(overlayHits, w.answerHits(popup, r.X, r.Y, cols, rows)...)
 	}
 	// The docked chat sends Esc to the Board while ANSWER is open.
 	if v.docked {

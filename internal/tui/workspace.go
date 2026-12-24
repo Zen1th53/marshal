@@ -3048,6 +3048,7 @@ func (w *Workspace) frameLinesVitals(cols, rows int, outside bool) ([]string, in
 		if vitals != "" {
 			lines = append([]string{vitals}, lines...)
 		}
+		w.boardHits.set(diffHits(lines))
 		return lines, rows, 1
 	}
 
