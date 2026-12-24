@@ -24,7 +24,7 @@ const (
 
 	maxActBody     = 64 << 10
 	maxTalkBody    = 1 << 20
-	maxPictureBody = 10 << 20
+	maxFileBody    = 25 << 20
 	maxStreams     = 16
 	frameEvery     = 250 * time.Millisecond
 	heartbeatEvery = 15 * time.Second
@@ -87,8 +87,8 @@ func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 		post = s.signedIn(s.serveTalk)
 	case "/api/do":
 		post = s.signedIn(s.serveDo)
-	case "/api/conversation/picture":
-		post = s.signedIn(s.servePicture)
+	case "/api/conversation/file":
+		post = s.signedIn(s.serveFile)
 	}
 	if post != nil {
 		if q.Method != http.MethodPost {
@@ -279,17 +279,15 @@ func (s *Server) serveDo(w http.ResponseWriter, q *http.Request) {
 	}
 }
 
-func (s *Server) servePicture(w http.ResponseWriter, q *http.Request) {
-	kind, _, err := mime.ParseMediaType(q.Header.Get("Content-Type"))
-	if err != nil || !strings.HasPrefix(kind, "image/") {
-		refuse(w, http.StatusUnsupportedMediaType, "This is not a picture.")
-		return
-	}
-	data, ok := body(w, q, maxPictureBody)
+// serveFile takes a file of any kind. A page that is not Marshal's own is
+// refused before, by its origin.
+func (s *Server) serveFile(w http.ResponseWriter, q *http.Request) {
+	data, ok := body(w, q, maxFileBody)
 	if !ok {
 		return
 	}
-	answer(w, http.StatusOK, s.site.Picture(kind, q.URL.Query().Get("name"), data))
+	kind, _, _ := mime.ParseMediaType(q.Header.Get("Content-Type"))
+	answer(w, http.StatusOK, s.site.Attach(kind, q.URL.Query().Get("name"), data))
 }
 
 func (s *Server) frame() ([]byte, error) { return json.Marshal(s.site.Frame(s.sign)) }

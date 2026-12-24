@@ -88,7 +88,7 @@ export function mountConsoleView(slot, board) {
     row.append(name, control(one));
     if (one.why) row.append(make("p", "cs-lead", one.why));
     if (one.note) row.append(make("p", "cs-note cs-warn", one.note));
-    const acts = make("div", "cs-note");
+    const acts = make("div", "cs-note cs-acts");
     if (one.perProject && can("here")) {
       const own = one.from === "project";
       acts.append(press(own ? "Use my setting for every project" : "Only in this project", b => send(b, "here", {id: one.id, on: !own}), "cs-quiet", {"data-focus": one.id + "/here"}));

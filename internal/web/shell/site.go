@@ -28,13 +28,15 @@ type Site struct {
 	// Talk answers the conversation's own requests: part "conversation" or
 	// "provider", and the request as the page sent it.
 	Talk func(part string, body []byte) any
-	// Picture keeps a picture for the next message.
-	Picture func(kind, name string, body []byte) any
+	// Attach keeps a file for the next message.
+	Attach func(kind, name string, body []byte) any
 	// Read answers the pages that are read on their own. A nil value means
 	// that there is nothing yet; found is false for an unknown path.
 	Read func(path string, query url.Values) (value any, found bool)
 	// Do carries out one press in a section: the request as the page sent it.
 	Do func(body []byte) any
+	// Door lets a page open again after Marshal was started anew.
+	Door Door
 }
 
 // Reply is the answer to a pressed button.

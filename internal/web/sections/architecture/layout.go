@@ -41,8 +41,8 @@ type (
 const (
 	minNodeWidth = 150.0
 	maxNodeWidth = 260.0
-	nameAdvance  = 8.6 // horizontal room per rune of a part name
-	namePadding  = 36.0
+	nameAdvance  = 10.4 // horizontal room per rune of a part name, as the page counts it
+	namePadding  = 24.0
 	nodeHeight   = 72.0
 	portPitch    = 12.0 // minimum vertical distance between ports on one side
 	slotHeight   = 12.0 // a reserved slot for a line crossing a column
@@ -56,7 +56,8 @@ const (
 	captionLift  = 7.0
 )
 
-// nameWidth is the box width a part name needs on one line, bounded.
+// nameWidth is the box width a part name needs on one line, bounded; the page
+// writes a longer name on two lines.
 func nameWidth(name string) float64 {
 	return math.Min(maxNodeWidth, math.Max(minNodeWidth, math.Ceil(namePadding+nameAdvance*float64(len([]rune(name))))))
 }

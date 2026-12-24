@@ -80,6 +80,7 @@ type Needs struct {
 	Memory       memory.Needs
 	Install      report.Needs
 	Logs         logs.Needs
+	Browsers     Browsers
 
 	// The needs of the conversation under their earlier names. One that is set
 	// here counts only while the same one of Conversation is not.
@@ -93,6 +94,16 @@ type Needs struct {
 	Delete        func(conversation string) error
 	Engines       func(context.Context) ([]Engine, error)
 	Project       func() (Project, error)
+}
+
+// Browsers keeps which browsers have had the page, and its port, so that an open
+// page works again after Marshal was started anew. It is one small record for the
+// project, without a secret in it. Both may be nil: then such a page asks for a
+// new link.
+type Browsers struct {
+	// Kept gives back what Keep was given last; nothing when there is none.
+	Kept func() ([]byte, error)
+	Keep func([]byte) error
 }
 
 // joined are the needs of the conversation under either name.
@@ -179,15 +190,16 @@ func New(needs Needs) *Pages {
 
 // Begin starts them. changed is called whenever there is something new to draw.
 func (p *Pages) Begin(changed func()) {
-	for _, one := range p.places {
-		one.Begin(p.ctx, changed)
-	}
 	// An engine proposes memories and writes to the journal through its own tools.
 	p.chat.AfterReply(func() {
 		p.memory.Again()
 		p.logs.Look()
 	})
+	p.settings.AfterChange(p.chat.Again)
 	p.chat.Begin(changed)
+	for _, one := range p.places {
+		one.Begin(p.ctx, changed)
+	}
 }
 
 // Close stops every reply and every job.
@@ -217,9 +229,9 @@ func (p *Pages) Decide(card, value string) (why string) { return p.chat.Decide(c
 // Talk answers the conversation's own requests.
 func (p *Pages) Talk(part string, body []byte) any { return p.chat.Talk(part, body) }
 
-// Picture keeps a picture for the next message.
-func (p *Pages) Picture(kind, name string, body []byte) any {
-	return p.chat.Picture(kind, name, body)
+// Attach keeps a file for the next message.
+func (p *Pages) Attach(kind, name string, body []byte) any {
+	return p.chat.Attach(kind, name, body)
 }
 
 // Do carries out one press in a section.

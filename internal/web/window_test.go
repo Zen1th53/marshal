@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -174,11 +175,11 @@ type frame struct {
 }
 
 type reply struct {
-	Status, Text, Current, Picture, Session string
-	Link                                    string
-	Again                                   any // the key, or whether the one that was sent is still good
-	Sessions                                []struct{ ID, Title, Excerpt string }
-	Place                                   struct{ Folder string }
+	Status, Text, Current, File, Session string
+	Link                                 string
+	Again                                any // the key, or whether the one that was sent is still good
+	Sessions                             []struct{ ID, Title, Excerpt string }
+	Place                                struct{ Folder string }
 }
 
 func (p *page) ask(method, path, kind, body string, change func(*http.Request)) (int, reply) {
@@ -356,19 +357,19 @@ func TestFirstPath(t *testing.T) {
 		t.Fatalf("not found: %+v", found)
 	}
 
-	// A message with a picture goes on in the same conversation and is stopped.
-	code, picture := p.ask("POST", "/api/conversation/picture?conversation="+chat+"&request=x&name=plan.png", "image/png", "\x89PNG", nil)
-	if code != 200 || picture.Picture == "" {
-		t.Fatalf("no picture: %d %+v", code, picture)
+	// A message with a file goes on in the same conversation and is stopped.
+	code, file := p.ask("POST", "/api/conversation/file?conversation="+chat+"&request=x&name=../plan.txt", "", "milk", nil)
+	if code != 200 || file.File == "" {
+		t.Fatalf("no file: %d %+v", code, file)
 	}
-	p.talk("/api/conversation/provider", map[string]any{"conversation": chat, "action": "send", "text": "wait", "pictures": []string{picture.Picture}})
+	p.talk("/api/conversation/provider", map[string]any{"conversation": chat, "action": "send", "text": "wait", "files": []string{file.File}})
 	f = p.until("the second reply", func(f frame) bool { return len(f.Thread.Turns) == 2 && f.Conversation.Facts.Turn != nil })
 	p.talk("/api/conversation/provider", map[string]any{"conversation": chat, "action": "stop", "turn": f.Conversation.Facts.Turn.ID})
 	f = p.until("the stop", func(f frame) bool { return f.Conversation.Facts.Turn == nil })
 	if f.Thread.Turns[1].Cut != "Stopped by you" {
 		t.Fatalf("not stopped: %+v", f.Thread.Turns[1])
 	}
-	if m := o.got[1]; m.Conversation != "kept-1" || len(m.Files) != 1 || m.Files[0].Name != "plan.png" {
+	if m := o.got[1]; m.Conversation != "kept-1" || len(m.Files) != 1 || m.Files[0].Name != "plan.txt" || filepath.Base(m.Files[0].Path) != "plan.txt" {
 		t.Fatalf("not the second message: %+v", m)
 	}
 

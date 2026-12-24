@@ -35,7 +35,8 @@
     } catch (e) { return ""; }
   }
   // openAgain trades the key for a link and goes there. When that is refused,
-  // only a new start of Marshal helps, and the page says so.
+  // only a new link of Marshal helps, and the page says so.
+  var otherWay = " Marshal is running, but it does not know this page any more. Press “Open in browser” in its terminal window.";
   function openAgain() {
     var button = $("console-again"), key = againKey();
     button.disabled = true;
@@ -46,7 +47,7 @@
           // Another tab can have got a newer key meanwhile.
           if (againKey() === key) againKey(null);
           button.disabled = false;
-          disconnected("This page cannot be opened again.");
+          disconnected("This page could not be opened again.", false, true);
         });
       })
       .catch(function () { button.disabled = false; disconnected("Marshal is not answering.", true); });
@@ -63,7 +64,7 @@
     disposeConsoleArchitecture();
     cancelRetry();
     try { sessionStorage.removeItem(tokenKey); } catch (e) { /* in memory only */ }
-    disconnected("This page is signed out.");
+    disconnected("This page is signed out.", false, true);
   }
 
   // Marshal's clock counts down to a reset, also on a device whose own clock
@@ -107,7 +108,7 @@
         }
         // The key that was sent is not good any more.
         if (x.d.again === false && key && againKey() === key) againKey(null);
-        disconnected(x.d.text || "This link could not be opened.");
+        disconnected(x.d.text || "This link could not be opened.", false, true);
       })
       .catch(function () { disconnected("Marshal is not answering.", true); });
   }
@@ -205,7 +206,7 @@
     return consoleDelivery.update(f);
   }
 
-  // The model window and the pictures, for the same conversations.
+  // The model window and the files, for the same conversations.
   var providerLoading;
   function loadConsoleProvider() {
     if (typeof createConsoleProvider === "function" || providerLoading) return;
@@ -226,8 +227,8 @@
       updateConsoleStatus(frame);
     },
     post: function (body) { return providerFetch("/api/conversation/provider", "application/json", JSON.stringify(body)); },
-    picture: function (id, request, file) {
-      return providerFetch("/api/conversation/picture?" + new URLSearchParams({ conversation: id, request: request, name: file.name || "" }), file.type, file);
+    attach: function (id, request, file) {
+      return providerFetch("/api/conversation/file?" + new URLSearchParams({ conversation: id, request: request, name: file.name || "" }), file.type || "application/octet-stream", file);
     },
     id: conversationRequestID,
     again: conversationPause
@@ -934,7 +935,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-marks.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-marks.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-reading.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         // The names of engines and models, for the scripts that import nothing.
         if (loadChat) import("/console-engines.js").then(function (module) {
           window.consoleNames = module;
@@ -1526,7 +1527,11 @@
     if (replying(f)) return "Marshal is replying.";
     if (f.conversation?.limit && queued.some(function (m) { return m.state === "intent" && !m.held; })) return "The limit is used up.";
     // "needs-you" without a card: what waited was just answered.
-    if (c.run === "ready" || c.run === "needs-you" || /^ready$/i.test(state)) return "Nothing waits on you.";
+    if (c.run === "ready" || c.run === "needs-you" || /^ready$/i.test(state)) {
+      // What waits in the memory is said in the words of its own section.
+      var proposed = (f.places?.memory?.waiting || []).length;
+      return proposed ? (proposed === 1 ? "One memory waits" : proposed + " memories wait") + " for your word." : "Nothing waits on you.";
+    }
     return state ? sentence(state.toLowerCase()) : "Marshal Console";
   }
 
@@ -1695,21 +1700,17 @@
     return true;
   }
 
-  // A sentence about the project that is told once. It stays on this page until
-  // it is dismissed; the server hears that it was shown and does not send it
-  // again.
-  var noticeTold = "";
-  function projectNotice(f) {
-    var n = f && f.act && f.projectNotice, box = $("console-notice");
-    if (!box || !n || !n.id || n.id === noticeTold || document.hidden || $("console-chat").hidden || !$("offline").hidden) return;
-    noticeTold = n.id;
-    box.querySelector("span").textContent = n.text;
-    box.querySelector("button").onclick = function () { box.hidden = true; };
-    box.hidden = false;
-    var headers = auth();
-    headers["Content-Type"] = "application/json";
-    boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
-      body: JSON.stringify({action: "ack-project-notice", value: n.id})}).catch(function () { /* It is told once more after a reload. */ });
+  // Sentences of Marshal that belong to no reply. They stand here until they are
+  // closed, then in no window any more.
+  function drawNotices(f) {
+    var told = f && f.notices || [], box = $("console-notice");
+    if (!f || !changed("console-notice", told)) return;
+    box.querySelector("span").textContent = told.join(" ");
+    box.querySelector("button").onclick = function () {
+      box.hidden = true;
+      conversationPost({request: conversationRequestID(), action: "noticed"}).then(refresh, function () { feedback("bad", "Marshal is not answering."); });
+    };
+    box.hidden = !told.length;
   }
 
   function renderConsole(f) {
@@ -1729,7 +1730,7 @@
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
     updateConsoleNav(f);
-    projectNotice(f);
+    drawNotices(f);
     var choosing = renderPlanner(f);
     if (choosing && document.activeElement === $("console-lead")) focusConsoleHeading();
     // The card that asks for the engine keeps the page's heading above it.
@@ -2743,15 +2744,15 @@
     if (token && retryTimer !== null) connect();
   }
 
-  // Without a session there is one way back: the button, or a new start when
-  // this browser has no key or Marshal is gone.
-  function disconnected(why, gone) {
+  // Without a session there is one way back: the button; without a key for it,
+  // a new link of the Marshal that answered; and a new start when none did.
+  function disconnected(why, gone, answered) {
     if (!downAt) downAt = performance.now();
     var o = $("offline");
     o.hidden = false;
     var canOpen = !token && !gone && !!againKey();
     $("console-again").hidden = !canOpen;
-    if (!token) offlineMessage = why + (canOpen ? "" : " Start Marshal again in this folder.");
+    if (!token) offlineMessage = why + (canOpen ? "" : answered ? otherWay : gone ? " Start Marshal again in this folder." : " Press “Open in browser” in Marshal's terminal window, or start Marshal in this folder.");
     else offlineMessage = "Disconnected from Marshal. " + why + (lastOK ? " What you see is from " + pad(lastOK.getHours()) + ":" + pad(lastOK.getMinutes()) + ":" + pad(lastOK.getSeconds()) + "." : "");
     if (retryTimer !== null) paintRetry();
     else o.textContent = offlineMessage;

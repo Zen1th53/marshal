@@ -212,7 +212,7 @@ func (p *Page) Frame() any {
 		jobs = append(jobs, j.draw())
 	}
 	for _, r := range p.runs {
-		row := map[string]any{"id": r.ID, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
+		row := map[string]any{"id": r.ID, "task": r.Task.ID, "do": r.Task.Do, "title": name(r.Task), "engine": r.Engine, "model": r.Model, "state": r.State,
 			"why": r.Why, "button": r.Button, "started": r.Started, "branch": r.Branch, "into": r.Into,
 			"reviewed": r.Review != nil, "busy": p.busy[r.ID]}
 		if !r.Ended.IsZero() {

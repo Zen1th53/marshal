@@ -37,7 +37,7 @@ function crash(state, act) {
   return box;
 }
 
-const told = outcome => make("p", "rp-told", [outcome.sentence, !outcome.sent && outcome.file ? "It was written to " + outcome.file + "." : ""].filter(Boolean).join(" "), {role: "status"});
+const told = outcome => make("p", "rp-told", [outcome.sentence, !outcome.sent && outcome.file && !String(outcome.sentence).includes(outcome.file) ? "It was written to " + outcome.file + "." : ""].filter(Boolean).join(" "), {role: "status"});
 
 // Over the conversation: only what has to be known first.
 export function mountFirst(host, board) {

@@ -84,10 +84,9 @@ export function mountStatus(root, trigger, board) {
       ...(repo || { branch: place?.branch }),
       path: repo?.path || place?.folder || snapshot.top?.project
     };
-    // The suggested arrangement leaves to the message box what that shows.
-    // The computer comes back while its warmth holds the work.
-    const warm = snapshot.console?.status?.thermalGuard || snapshot.system?.thermalGuard;
-    const quiet = ["engine", "path", "branch", "plan", "rate", ...(warm ? [] : ["host"])];
+    // What the Settings say is on stands on the line, also when the message box
+    // shows it as well.
+    const quiet = [];
     const options = { snapshot, repository, preference, presets, quiet, lost, now: board.now || Date.now,
       callbacks: { change: next => choose(next.layout), engine: board.engine } };
     if (api) api.update(options);

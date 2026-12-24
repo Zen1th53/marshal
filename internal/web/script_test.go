@@ -125,7 +125,7 @@ const talkPage = `
 func TestTalkSaysWhatHappened(t *testing.T) {
 	b := newBrowser(t)
 	b.module("consoleNames", "console-engines.js")
-	b.script("console-marks.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-thread.js",
+	b.script("console-marks.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-reading.js", "console-thread.js",
 		"console-composer.js", "console-provider.js", "console-conversation.js")
 	b.run(talkPage)
 
@@ -142,7 +142,7 @@ func TestTalkSaysWhatHappened(t *testing.T) {
 	if got := b.says(`at.dock.textContent`); strings.Contains(got, "?") {
 		t.Errorf("the box shows a question mark: %s", got)
 	}
-	b.says(`at.dock.textContent`, "GPT 6 Luna")
+	b.says(`at.dock.textContent`, "6 Luna")
 	b.run(`consoleNames.learnModels([{id: "gpt-6-luna", name: "6 Luna"}])`)
 
 	// The end of a reply that was stopped, with the one name of its model.

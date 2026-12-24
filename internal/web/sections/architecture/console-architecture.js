@@ -316,6 +316,14 @@ const refLabel = key => {
 };
 const accessLong = letters => String(letters || "").split("").map(x => accessWords[x] || x).join(", ");
 
+// A name that is longer than its box is wide stands on two lines, parted
+// between two words where that leaves both short enough.
+function twoLines(name, limit) {
+  if (name.length <= limit) return [name];
+  const space = name.lastIndexOf(" ", limit);
+  return space > 0 ? [name.slice(0, space), name.slice(space + 1)] : [name.slice(0, limit), name.slice(limit)];
+}
+
 function revisionOfferText(offer) {
   const does = [
     offer.unused ? "drops " + count(offer.unused, "dependency", "dependencies") + " no import uses any more" : "",
@@ -1495,7 +1503,7 @@ export function architecture(root, actions = {}) {
       g.onclick = () => choose(null, picked === edge.id ? "" : edge.id);
       const middle = edge.label_at || edgeMidpoint(edge.points) || edge.points[0];
       const at = { x: middle[0], y: middle[1] - 10, width: 0, height: 20 };
-      g.onpointerenter = event => { light(null, edge.id); if (event?.pointerType !== "touch") showPeek(edge.id, at, peekLine); };
+      g.onpointerenter = event => { if (!region.size) light(null, edge.id); if (event?.pointerType !== "touch") showPeek(edge.id, at, peekLine); };
       g.onpointerleave = () => { light(selected, picked); hidePeek(); };
       g.onfocus = () => { if (picked !== edge.id) showPeek(edge.id, at, peekLine); };
       g.onblur = hidePeek;
@@ -1537,8 +1545,8 @@ export function architecture(root, actions = {}) {
       const under = logic ? snapshot.logic.kinds?.[id] || "" : area ? count(snapshot.layouts[area].nodes.length, "part") : part?.kind && !["component", "area", "module"].includes(part.kind) ? part.kind : "";
       if (area) body.append(shape("rect", { class: "ca-under", x: 6, y: 6, width, height, rx: 12 }));
       body.append(shape("rect", { class: "ca-box", width, height, rx: 12 }),
-        shape("text", { x: width / 2, y: height / 2 + (under ? 1 : text / 3), "text-anchor": "middle" }, short(title, limit)));
-      if (under) body.append(shape("text", { class: "ca-kind", x: width / 2, y: height / 2 + 21, "text-anchor": "middle" }, short(under, Math.floor(limit * 1.4))));
+        ...twoLines(title, limit).map((words, i, all) => shape("text", { x: width / 2, y: height / 2 + (under ? 1 : text / 3) + (all.length > 1 ? i * 22 - 11 : 0), "text-anchor": "middle" }, short(words, limit))));
+      if (under) body.append(shape("text", { class: "ca-kind", x: width / 2, y: height / 2 + (title.length > limit ? 30 : 21), "text-anchor": "middle" }, short(under, Math.floor(limit * 1.4))));
       if (change) body.append(shape("text", { class: "ca-tag", x: 10, y: -7 }, change));
       if (part?.built) body.append(shape("text", { class: "ca-tag ca-tag-" + part.built, x: width - 18, y: -7, "text-anchor": "end" }, part.built));
       // Every mark is drawn; which ones are seen is the matter of the layers.
@@ -1584,7 +1592,7 @@ export function architecture(root, actions = {}) {
       };
       group.onblur = hidePeek;
       // A finger has no pointer to rest: its tap opens the details at once.
-      group.onpointerenter = event => { light(id); if (event?.pointerType !== "touch") showPeek(id, node, peekPart); };
+      group.onpointerenter = event => { if (!region.size) light(id); if (event?.pointerType !== "touch") showPeek(id, node, peekPart); };
       group.onpointerleave = () => { light(selected, picked); hidePeek(); };
       group.onkeydown = event => {
         if (event.key === "Escape" && selected) { choose(null); event.stopPropagation(); return; }
@@ -1668,7 +1676,8 @@ export function architecture(root, actions = {}) {
       edges: hasConnections(), access: hasAccessLetters(), logic: logicViews().length > 0 && [...diagrams.keys()].some(id => logicLinksOf(id).length),
       problems: allProblems().length, changes: changedParts().length, functions: hasFunctions(), areas: areasHere().length > 0
     };
-    const offered = logic ? [] : Object.keys(layerNames).filter(id => there[id]);
+    // These three the map always has; the others only with something to show.
+    const offered = logic ? [] : Object.keys(layerNames).filter(id => there[id] || ["edges", "areas", "problems"].includes(id));
     if (offered.length) row.append(element("span", "Show", { class: "ca-layers-name", "aria-hidden": "true" }));
     for (const id of offered) {
       const [text, name, about] = layerNames[id], n = there[id];

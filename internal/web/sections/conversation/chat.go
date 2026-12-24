@@ -35,13 +35,15 @@ type Chat struct {
 	engines  []Engine
 	trouble  string // why no engine is known
 	looking  bool
+	again    bool // something changed while the engines were asked
 	project  Project
-	folder   string // where the pictures of messages wait
-	pictures map[string]File
+	folder   string // where the attached files wait
+	attached map[string]File
 	answers  map[string]*settled
 	order    []string
 	pointed  *pointed // what goes with the next message
 	ended    func()   // called after every reply
+	notices  []string // sentences that belong to no reply, until they are closed
 }
 
 // pointed is a place on the map that the next message is about.
@@ -55,9 +57,12 @@ type talk struct {
 	engine, model, effort string
 	chosen                bool // the user picked the model
 	leveled               bool // the user picked the effort
+	picked                bool // one of the two was picked in this conversation
 	turns                 []*turn
 	used, size            int
 	asked                 *question
+	was                   *question // the one that was asked last
+	lately                time.Time // when it was last used, as far as it was read
 }
 
 type question struct {
@@ -67,6 +72,7 @@ type question struct {
 
 type turn struct {
 	id       string
+	kept     string // its kept ID, once it is known
 	prompt   string
 	engine   string
 	model    string
@@ -100,7 +106,7 @@ type block struct {
 func New(needs Needs) *Chat {
 	ctx, end := context.WithCancel(context.Background())
 	c := &Chat{needs: needs, ctx: ctx, end: end,
-		replying: map[*talk]bool{}, pictures: map[string]File{}, answers: map[string]*settled{}}
+		replying: map[*talk]bool{}, attached: map[string]File{}, answers: map[string]*settled{}}
 	c.open = &talk{page: c.number("chat")}
 	return c
 }
@@ -112,8 +118,34 @@ func (c *Chat) Begin(changed func()) {
 	if project, err := c.needs.Project(); err == nil {
 		c.project = project
 	}
+	if c.needs.Notices != nil {
+		c.running.Add(1)
+		go func() {
+			defer c.running.Done()
+			notices := c.needs.Notices()
+			c.mu.Lock()
+			c.notices = notices
+			c.mu.Unlock()
+			c.changed()
+		}()
+	}
 	c.begin(c.open)
 	c.look()
+	if c.needs.Follow != nil {
+		c.running.Add(1)
+		go c.watch()
+	}
+}
+
+// Again asks once more what a new conversation starts with, after a setting was
+// changed, so that an empty conversation shows it.
+func (c *Chat) Again() {
+	c.mu.Lock()
+	t := c.open
+	c.mu.Unlock()
+	c.begin(t)
+	c.look()
+	c.changed()
 }
 
 // AfterReply names what is called when a reply has ended. Call it before Begin.
@@ -177,16 +209,20 @@ func (c *Chat) fresh() *talk {
 	return t
 }
 
-// begin gives a new conversation what it starts with.
+// begin gives an empty conversation what it starts with, unless the user picked
+// something in it. It asks outside, so it is called without mu.
 func (c *Chat) begin(t *talk) {
 	if c.needs.Start == nil {
 		return
 	}
 	engine, model, effort := c.needs.Start()
 	c.mu.Lock()
+	defer c.mu.Unlock()
+	if len(t.turns) > 0 || t.picked {
+		return
+	}
 	t.engine, t.model, t.effort = engine, model, effort
 	t.chosen, t.leveled = model != "", effort != ""
-	c.mu.Unlock()
 }
 
 // settled is what a message of t goes out with. It needs mu.
@@ -200,24 +236,31 @@ func (c *Chat) settled(t *talk) (engine, model, effort string) {
 func (c *Chat) look() {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if c.looking || c.ctx.Err() != nil {
+	if c.ctx.Err() != nil {
+		return
+	}
+	if c.looking {
+		c.again = true
 		return
 	}
 	c.looking = true
 	c.running.Add(1)
 	go func() {
 		defer c.running.Done()
-		engines, err := c.needs.Engines(c.ctx)
-		c.mu.Lock()
-		c.looking = false
-		c.trouble = ""
-		if err == nil {
-			c.engines = engines
-		} else if len(c.engines) == 0 {
-			c.trouble = err.Error()
+		for more := true; more; {
+			engines, err := c.needs.Engines(c.ctx)
+			c.mu.Lock()
+			c.trouble = ""
+			if err == nil {
+				c.engines = engines
+			} else if len(c.engines) == 0 {
+				c.trouble = err.Error()
+			}
+			more = c.again && c.ctx.Err() == nil
+			c.again, c.looking = false, more
+			c.mu.Unlock()
+			c.changed()
 		}
-		c.mu.Unlock()
-		c.changed()
 	}()
 }
 
@@ -397,7 +440,16 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 			return
 		}
 		t.asked = &question{Question: event.Question, card: c.number("ask")}
+		t.was = t.asked
 	case Answered:
+		if event.Question.Answer == "" {
+			// The answer did not arrive: the question is open again.
+			if t.was != nil && t.was.ID == event.Question.ID {
+				t.asked, r.refused = t.was, false
+				r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.kind == "note" && b.asked == event.Question.ID })
+			}
+			return
+		}
 		if t.asked != nil && t.asked.ID == event.Question.ID {
 			q := t.asked.Question
 			q.Answer = event.Question.Answer
@@ -527,6 +579,7 @@ func (c *Chat) finish(t *talk, r *turn, state string) {
 			r.cut = "Ended after your No"
 		}
 	}
+	t.was = nil
 	r.finished = time.Now()
 	if r.facts.Duration > 0 {
 		r.finished = r.started.Add(r.facts.Duration)
@@ -613,7 +666,11 @@ func (c *Chat) resume(id string) string {
 		ctx, cancel := context.WithCancel(c.ctx)
 		events, runs := c.needs.Follow(ctx, id)
 		if runs {
+			c.mu.Lock()
 			c.join(ctx, cancel, t, last, events)
+			c.open = t
+			c.mu.Unlock()
+			c.changed()
 			return ""
 		}
 		cancel()
@@ -655,21 +712,17 @@ func (t *talk) last() *turn {
 }
 
 // join shows a reply that another window started. The stream tells it from its
-// beginning, so what was kept of it makes room.
+// beginning, so what was kept of it makes room. It needs mu.
 func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *turn, events <-chan Event) {
-	c.mu.Lock()
 	r.state, r.cut, r.live, r.finished, r.cancel, r.followed = "running", "", false, time.Time{}, cancel, true
 	r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.id != "files" })
 	c.replying[t] = true
-	c.open = t
 	c.running.Add(1)
 	go c.follow(ctx, t, r, func() <-chan Event { return events })
-	c.mu.Unlock()
-	c.changed()
 }
 
 func (c *Chat) keptTurn(k Turn) *turn {
-	r := &turn{id: c.number("turn"), prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
+	r := &turn{id: c.number("turn"), kept: k.ID, prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
 		failure: k.Failure, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files)}
 	if !k.Facts.Sent.IsZero() {
 		r.finished = k.Facts.Sent.Add(k.Facts.Duration)

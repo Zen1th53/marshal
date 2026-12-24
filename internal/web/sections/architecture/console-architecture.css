@@ -121,7 +121,8 @@
 /* the map */
 #console-shell .ca-grid {
   display:grid; grid-template-columns:minmax(0,1fr) 320px; height:clamp(420px,calc(100dvh - 226px),820px);
-  background:var(--panel); border-radius:var(--radius-md); overflow:hidden;
+  /* Clipped, not hidden: the panel waiting at the side can never be scrolled to. */
+  background:var(--panel); border-radius:var(--radius-md); overflow:clip;
 }
 /* With a notice over it the map gives up the height, so the row under it stays in sight. */
 @media (min-width:901px) { #console-shell .ca-root:has(.ca-bands:not(:empty)) .ca-grid { height:clamp(420px,calc(100dvh - 300px),820px); } }
@@ -272,6 +273,7 @@
 #console-shell .ca-problem span { color:var(--muted); font-size:13px; }
 #console-shell .ca-problem-meta, #console-shell .ca-comment-meta { display:flex; flex-wrap:wrap; gap:4px; margin-bottom:2px; }
 #console-shell .ca-pill { display:inline-flex; align-items:center; padding:1px 8px; border-radius:var(--radius-round); font:600 11.5px/1.45 var(--mono); background:var(--panel-2); color:var(--muted); }
+#console-shell .ca-info-card > b + .ca-pill { margin-left:8px; }
 #console-shell .ca-pill-ok { color:var(--ok); background:var(--ok-bg); }
 #console-shell .ca-pill-warn { color:var(--warn); background:color-mix(in oklab,var(--warn) 14%,var(--panel)); }
 #console-shell .ca-pill-bad { color:var(--bad); background:var(--del-bg); }

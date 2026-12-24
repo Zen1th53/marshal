@@ -9,9 +9,9 @@ import (
 )
 
 const (
-	turnsShown   = 30  // turns in one frame; the page asks for the earlier ones
-	keptAnswers  = 128 // answers a page may ask for again
-	keptPictures = 64
+	turnsShown  = 30  // turns in one frame; the page asks for the earlier ones
+	keptAnswers = 128 // answers a page may ask for again
+	keptFiles   = 256
 )
 
 // request is what the page asks of the conversation. A request that is asked
@@ -25,7 +25,7 @@ type request struct {
 	Turn         string   `json:"turn"`
 	Value        string   `json:"value"`
 	Provider     string   `json:"provider"`
-	Pictures     []string `json:"pictures"`
+	Files        []string `json:"files"`
 }
 
 // reply is the answer. Only what the action asked for is set.
@@ -33,7 +33,7 @@ type reply struct {
 	Status   string           `json:"status"`
 	Text     string           `json:"text"`
 	Current  string           `json:"current,omitempty"`
-	Picture  string           `json:"picture,omitempty"`
+	File     string           `json:"file,omitempty"`
 	Place    map[string]any   `json:"place,omitempty"`
 	Sessions []map[string]any `json:"sessions,omitempty"`
 	Turns    []map[string]any `json:"turns,omitempty"`
@@ -114,6 +114,12 @@ func (c *Chat) carryOut(part string, q request) reply {
 		}
 		c.changed()
 		return done()
+	case "conversation noticed":
+		c.mu.Lock()
+		c.notices = nil
+		c.mu.Unlock()
+		c.changed()
+		return done()
 	case "conversation rename":
 		if strings.TrimSpace(q.Text) == "" {
 			return refused("A conversation needs a name.")
@@ -142,13 +148,13 @@ func (c *Chat) carryOut(part string, q request) reply {
 		c.About("", "")
 		return done()
 	case "provider send":
-		attached := make([]File, 0, len(q.Pictures))
+		attached := make([]File, 0, len(q.Files))
 		c.mu.Lock()
-		for _, id := range q.Pictures {
-			f, ok := c.pictures[id]
+		for _, id := range q.Files {
+			f, ok := c.attached[id]
 			if !ok {
 				c.mu.Unlock()
-				return refused("A picture is not here any more. Send the message again.")
+				return refused("A file is not here any more. Send the message again.")
 			}
 			attached = append(attached, f)
 		}
@@ -186,11 +192,11 @@ func (c *Chat) list(find string) reply {
 	c.mu.Lock()
 	page, kept := c.open.page, c.open.kept
 	c.mu.Unlock()
-	row := func(id, title string) map[string]any {
+	row := func(id, title, note string, readOnly bool) map[string]any {
 		if id == kept {
 			id = page
 		}
-		r := map[string]any{"id": id, "title": title}
+		r := map[string]any{"id": id, "title": title, "note": note, "readOnly": readOnly}
 		rows = append(rows, r)
 		return r
 	}
@@ -203,7 +209,7 @@ func (c *Chat) list(find string) reply {
 		for _, f := range found {
 			if !seen[f.Conversation] {
 				seen[f.Conversation] = true
-				row(f.Conversation, f.Title)["excerpt"] = f.Excerpt
+				row(f.Conversation, f.Title, f.Note, f.ReadOnly)["excerpt"] = f.Excerpt
 			}
 		}
 		return reply{Status: "done", Sessions: rows}
@@ -213,7 +219,7 @@ func (c *Chat) list(find string) reply {
 		return refused(err.Error())
 	}
 	for _, s := range all {
-		r := row(s.ID, s.Title)
+		r := row(s.ID, s.Title, s.Note, s.ReadOnly)
 		if !s.Last.IsZero() {
 			r["updatedAt"] = s.Last.Format(time.RFC3339)
 		}
@@ -265,7 +271,7 @@ func (c *Chat) pickModel(t *talk, engine, id string) reply {
 		c.mu.Unlock()
 		return refused("This model is not offered now.")
 	}
-	t.engine, t.model, t.chosen = engine, id, true
+	t.engine, t.model, t.chosen, t.picked = engine, id, true, true
 	if t.leveled && effortOf(m, t.effort) != t.effort {
 		t.effort, t.leveled = "", false
 	}
@@ -291,42 +297,64 @@ func (c *Chat) pickEffort(t *talk, id string) reply {
 		c.mu.Unlock()
 		return refused("This thinking level is not offered now.")
 	}
-	t.effort, t.leveled = id, true
+	t.effort, t.leveled, t.picked = id, true, true
 	c.mu.Unlock()
 	c.changed()
 	return reply{Status: "done", Current: id}
 }
 
-// Picture keeps a picture until its message goes. A browser never tells where
-// a file lies, so the engine gets the path of this copy.
-func (c *Chat) Picture(kind, name string, body []byte) any {
+// Attach keeps a file until its message goes. A browser never tells where a file
+// lies, so the engine gets the path of this copy. The copy has the file's own
+// name, because the engine reads what it is from that.
+func (c *Chat) Attach(kind, name string, body []byte) any {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.ctx.Err() != nil {
 		return refused("Marshal is closing.")
 	}
-	if len(c.pictures) >= keptPictures {
-		return refused("Too many pictures were sent since Marshal started. Start it again to send more.")
+	if len(c.attached) >= keptFiles {
+		return refused("Too many files were sent since Marshal started. Start it again to send more.")
 	}
 	if c.folder == "" {
-		folder, err := os.MkdirTemp("", "marshal-pictures-")
+		folder, err := os.MkdirTemp("", "marshal-files-")
 		if err != nil {
-			return refused("The picture could not be kept.")
+			return refused("The file could not be kept.")
 		}
 		c.folder = folder
 	}
-	ending := ".png"
-	if known := map[string]string{"image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[kind]; known != "" {
-		ending = known
+	id := c.number("file")
+	name = plainName(name, kind)
+	path := filepath.Join(c.folder, id, name)
+	if os.Mkdir(filepath.Dir(path), 0o700) != nil || os.WriteFile(path, body, 0o600) != nil {
+		return refused("The file could not be kept.")
 	}
-	id := c.number("picture")
-	path := filepath.Join(c.folder, id+ending)
-	if os.WriteFile(path, body, 0o600) != nil {
-		return refused("The picture could not be kept.")
+	c.attached[id] = File{Path: path, Name: name}
+	return reply{Status: "done", File: id}
+}
+
+// plainName is a name that every file system takes, without a folder in it. A
+// pasted picture has none.
+func plainName(name, kind string) string {
+	name = strings.Map(func(r rune) rune {
+		if r < ' ' || strings.ContainsRune(`<>:"|?*`, r) {
+			return '_'
+		}
+		return r
+	}, strings.ToValidUTF8(name[strings.LastIndexAny(name, `/\`)+1:], "_"))
+	name = strings.TrimSpace(name)
+	ending := filepath.Ext(name)
+	if len(ending) > 20 {
+		ending = ""
 	}
-	if name = filepath.Base(strings.TrimSpace(name)); name == "." || name == string(filepath.Separator) {
-		name = "Picture"
+	if start := strings.TrimSuffix(name, ending); len(start) > 100 {
+		name = strings.ToValidUTF8(start[:100], "") + ending
 	}
-	c.pictures[id] = File{Path: path, Name: name}
-	return reply{Status: "done", Picture: id}
+	if strings.Trim(name, ".") != "" {
+		return name
+	}
+	picture, is := map[string]string{"image/png": ".png", "image/jpeg": ".jpg", "image/gif": ".gif", "image/webp": ".webp"}[kind]
+	if is {
+		return "Picture" + picture
+	}
+	return "File"
 }

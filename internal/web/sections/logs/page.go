@@ -132,7 +132,7 @@ func (p *Page) Activity() []map[string]any {
 func tone(l Line) string {
 	kind := strings.ToLower(l.Kind)
 	switch {
-	case strings.Contains(kind, "fail"), strings.Contains(kind, "error"):
+	case strings.Contains(kind, "fail"), strings.Contains(kind, "error"), strings.Contains(l.Text, " failed: "):
 		return "bad"
 	case strings.Contains(kind, "warn"):
 		return "warn"

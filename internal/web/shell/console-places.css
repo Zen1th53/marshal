@@ -44,6 +44,28 @@
 #console-shell .pl-light { position:relative; }
 #console-shell .pl-light::before { content:""; position:absolute; left:-12px; top:0; bottom:0; width:2px; border-radius:2px; background:var(--light,var(--accent)); }
 
+/* the words of an engine, as the conversation draws them */
+#console-shell .pl-read { white-space:pre-wrap; }
+#console-shell .pl-read strong { font-weight:650; }
+#console-shell .pl-read .rd-code { padding:1px 5px; border-radius:4px; background:color-mix(in oklab,var(--text) 8%,transparent); font:.88em/1.5 var(--mono); }
+#console-shell .pl-read .rd-block { margin:10px 0; padding:10px 12px; border-radius:6px; background:color-mix(in oklab,var(--text) 6%,transparent); font:13px/1.55 var(--mono); white-space:pre; overflow-x:auto; }
+#console-shell .pl-read .rd-items { margin:10px 0; padding:0; list-style:none; }
+#console-shell .pl-read .rd-items li { display:flex; gap:9px; margin:0; padding:0; border:0; }
+#console-shell .pl-read .rd-items li + li { margin-top:5px; }
+#console-shell .pl-read .rd-mark { flex:none; min-width:12px; color:var(--muted); }
+#console-shell .pl-read .rd-items .rd-in1 { margin-left:20px; }
+#console-shell .pl-read .rd-items .rd-in2 { margin-left:40px; }
+#console-shell .pl-read .rd-items .rd-in3 { margin-left:60px; }
+#console-shell .pl-read .rd-table { margin:12px 0; overflow-x:auto; }
+#console-shell .pl-read table { border-collapse:collapse; font-size:14px; line-height:1.5; }
+#console-shell .pl-read :is(th,td) { padding:7px 14px 7px 0; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+#console-shell .pl-read th { color:var(--muted); font-weight:500; }
+#console-shell .pl-read .rd-first { margin-top:0; }
+#console-shell .pl-read .rd-last { margin-bottom:0; }
+#console-shell .pl-read .rd-link { color:var(--accent); text-decoration:underline; text-underline-offset:3px; }
+#console-shell .pl-root .pl-read button.rd-path { display:inline; min-height:0; padding:0 4px; border:0; border-radius:4px; background:var(--hover); color:inherit; font:inherit; text-align:left; cursor:copy; }
+#console-shell .pl-read .rd-path[data-said]::after { content:" · " attr(data-said); color:var(--muted); font-size:12px; }
+
 /* one thing of the view, over it */
 #console-shell .pl-drawer {
   position:fixed; z-index:8; right:0; top:0; bottom:45px; width:min(440px,100%); overflow:auto; overscroll-behavior:contain; scrollbar-width:thin;
@@ -62,7 +84,7 @@
 
 @media (hover:hover) {
   #console-shell .pl-root :is(button:where(:not(.cv-filter,.pl-plain)):enabled,a.pl-button):hover { color:var(--text); border-color:var(--accent); }
-  #console-shell .pl-root :is(button:enabled,a).pl-main:hover { color:var(--bg); }
+  #console-shell .pl-root :is(button:enabled,a):is(.pl-main,.first):hover { color:var(--bg); }
 }
 @media (max-width:719px) {
   #console-shell .pl-root :is(button,a.pl-button,summary) { min-height:44px; }

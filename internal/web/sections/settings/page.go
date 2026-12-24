@@ -89,6 +89,7 @@ type Page struct {
 	ctx     context.Context
 	changed func()
 	running sync.WaitGroup
+	after   func() // called when a setting may have changed
 
 	mu             sync.Mutex
 	groups         []Group
@@ -100,6 +101,17 @@ type Page struct {
 
 // New makes the page.
 func New(needs Needs) *Page { return &Page{needs: needs, changed: func() {}} }
+
+// AfterChange names what is called when a setting may have changed, here or in
+// another window. Call it before Begin.
+func (p *Page) AfterChange(f func()) { p.after = f }
+
+func (p *Page) told() {
+	p.load()
+	if p.after != nil {
+		p.after()
+	}
+}
 
 // Begin reads the settings and follows the look until ctx ends.
 func (p *Page) Begin(ctx context.Context, changed func()) {
@@ -130,7 +142,7 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 			p.changed()
 			// Another window can have changed any of them.
 			if !first {
-				p.load()
+				p.told()
 			}
 		}
 	}()
@@ -220,7 +232,11 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 	default:
 		err = errors.New("This is not offered here.")
 	}
-	p.load()
+	if action == "reload" {
+		p.load()
+	} else {
+		p.told()
+	}
 	if err != nil {
 		return map[string]any{"status": "refused", "text": err.Error()}
 	}

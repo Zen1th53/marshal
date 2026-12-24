@@ -1,7 +1,7 @@
 // Tasks and Reviews: what Marshal can do with work, the plan, the workers and
 // what they built. The two views read the same place of the frame ("work").
 // Everything a worker wrote is untrusted: textContent only.
-import {make, press, heading, choices, rows, scene, waiting, drawing, plural, ago, moment, span} from "./console-places.js";
+import {make, press, reading, heading, choices, rows, scene, waiting, drawing, plural, ago, moment, span} from "./console-places.js";
 import {engineName, modelName, engineMark} from "./console-engines.js";
 
 const place = "work";
@@ -146,7 +146,9 @@ export function mountConsoleView(slot, board) {
 
   const facts = {
     task({task}) {
-      return {mark: "none", name: task.title || task.do, why: task.title ? task.do : "", acts: can("build") && [{text: "Build", first: true, off: !works("build"), run: b => send(b, "build", {id: task.id, ...chosen()})}],
+      // Work that was taken in is not offered again, unless the task was changed since.
+      const built = (state.runs || []).find(r => r.state === "accepted" && r.task && r.task === task.id && r.do === task.do);
+      return {mark: built ? "ok" : "none", name: task.title || task.do, result: built ? "In " + (built.into || "your branch") : "", why: task.title ? task.do : "", acts: !built && can("build") && [{text: "Build", first: true, off: !works("build"), run: b => send(b, "build", {id: task.id, ...chosen()})}],
         more: task.done && [part("How one sees that it is done", make("p", "", task.done))]};
     },
     function({one}) {
@@ -165,7 +167,7 @@ export function mountConsoleView(slot, board) {
         why: q?.text || job.failure, acts, link: web,
         live: running && [job.progress || (job.thinking ? "Thinking" : steps.at(-1)?.title), span((at - Date.parse(job.started)) / 1000)],
         engine: job.engine, who: words(engineName(job.engine), modelName(job.model)),
-        more: [steps.length && part("Steps", list("ct-steps", steps.map(s => ({started: "● ", done: "✓ ", failed: "▲ "}[s.state] || "") + s.title))), job.text && part("What it wrote", make("p", "", job.text))].filter(Boolean)};
+        more: [steps.length && part("Steps", list("ct-steps", steps.map(s => ({started: "● ", done: "✓ ", failed: "▲ "}[s.state] || "") + s.title))), job.text && part("What it wrote", reading(job.text))].filter(Boolean)};
     },
     run({run}) {
       const reviewing = (state.jobs || []).some(j => j.kind === "review" && j.run === run.id && j.state === "running");
@@ -247,12 +249,12 @@ export function mountConsoleView(slot, board) {
     if (mine.lost) return void fold.replaceChildren(make("p", "ct-muted", mine.lost), press("Try again", () => { detailOf = ""; read(); }, "cv-act"));
     const r = mine.run, out = [];
     if (r.task?.do && r.task.do !== r.task.title) out.push(part("What was asked", make("p", "", r.task.do)));
-    if (r.report) out.push(part("What the worker says", make("p", "", r.report)));
+    if (r.report) out.push(part("What the worker says", reading(r.report)));
     if (r.review) {
       const found = r.review.findings || [], ul = make("ul", "ct-findings");
       for (const f of found) {
         const li = make("li");
-        li.append(make("b", "", words(f.serious && f.serious[0].toUpperCase() + f.serious.slice(1), f.place)), make("p", "", f.wrong));
+        li.append(make("b", "", words(f.serious && f.serious[0].toUpperCase() + f.serious.slice(1), f.place)), reading(f.wrong));
         ul.append(li);
       }
       out.push(part(words("Review", engineName(r.review.engine), modelName(r.review.model), moment(r.review.at)), found.length ? ul : make("p", "ct-muted", "The reviewer found nothing wrong.")));
