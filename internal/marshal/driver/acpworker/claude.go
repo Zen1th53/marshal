@@ -26,7 +26,7 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 	}
 	task.options.Version = a.Marshal
 	record := &claudeRecord{news: make(chan struct{}, 1)}
-	record.out = stdout
+	record.out, record.quiet = stdout, task.quiet
 	tap := &tap{Runner: chattransport.ExecRunner{}, read: record.line}
 	d, err := acp.NewClaude(task.options, chattransport.DriverOptions{Runner: tap})
 	if err != nil {
@@ -37,9 +37,12 @@ func runClaude(a Adapter, cli []string, stdout, stderr io.Writer) (code int, dir
 	}
 	connected(stdout, Connection{Adapter: a.Version})
 	record.open()
-	err = claudeWork(d, "task", task.brief, record)
+	if task.brief, err = givenBrief(task.brief); err == nil {
+		err = claudeWork(d, "task", task.brief, record)
+	}
 	closed := d.Close()
 	tap.end()
+	record.end()
 	if err == nil || record.over() {
 		if record.failed {
 			return 1, nil // as the command line ends when its result is an error
@@ -126,9 +129,14 @@ func backgroundWait() time.Duration {
 const idleWait = 30 * time.Second
 
 type task struct {
-	brief   string
+	brief   string // empty: it comes on the standard input
 	options acp.ClaudeOptions
+	quiet   bool // only the result is printed, as with --output-format json
 }
+
+// claudeOwnChoice is Claude Code's name for the model that it takes when the
+// command line names none.
+const claudeOwnChoice = "default"
 
 // readClaudeLine reads the command line of a worker. Whatever it does not know
 // keeps the worker on that command line, so that nothing is lost silently.
@@ -136,7 +144,7 @@ func readClaudeLine(args []string) (t task, err error) {
 	t.options.Unattended = true
 	// The command line leaves these out when nobody is there to answer.
 	t.options.Without = []string{"EnterPlanMode", "ExitPlanMode"}
-	briefs := 0
+	briefs, turns := 0, false
 	for i := 0; i < len(args); i++ {
 		arg := args[i]
 		if !strings.HasPrefix(arg, "-") {
@@ -156,8 +164,14 @@ func readClaudeLine(args []string) (t task, err error) {
 		}
 		value := args[i]
 		switch {
-		case arg == "--output-format" && value == "stream-json":
-		case arg == "--permission-mode" && value == "acceptEdits":
+		case arg == "--output-format" && (value == "stream-json" || value == "json"):
+			t.quiet = value == "json"
+		case arg == "--permission-prompts" && value == "none": // nobody is there anyway
+		case arg == "--max-turns":
+			turns = true
+		case arg == "--allowed-tools" && value == "":
+			t.options.Tools = []string{}
+		case arg == "--permission-mode" && (value == "acceptEdits" || value == "plan"):
 			t.options.Mode = value
 		case arg == "--model":
 			t.options.Model = value
@@ -173,8 +187,13 @@ func readClaudeLine(args []string) (t task, err error) {
 			return t, notCarried("the option " + chattransport.OneLine(arg, 80))
 		}
 	}
-	if briefs != 1 || strings.TrimSpace(t.brief) == "" {
+	switch {
+	case briefs > 1 || briefs == 1 && strings.TrimSpace(t.brief) == "":
 		return t, notCarried("a launch without one task")
+	case turns && t.options.Tools == nil: // without a tool there is one turn
+		return t, notCarried("a number of turns")
+	case t.options.Model == "":
+		t.options.Model = claudeOwnChoice
 	}
 	return t, nil
 }
@@ -196,7 +215,8 @@ func readServers(path string) (map[string]json.RawMessage, error) {
 // claudeRecord takes Claude Code's own messages out of the adapter's stream.
 type claudeRecord struct {
 	printer
-	news chan struct{} // a message arrived; holds one
+	quiet bool          // print the last result only
+	news  chan struct{} // a message arrived; holds one
 
 	state            sync.Mutex
 	finished, failed bool // of the last result; not finished once work follows it
@@ -226,6 +246,15 @@ func (r *claudeRecord) over() bool {
 	r.state.Lock()
 	defer r.state.Unlock()
 	return r.finished && r.tasks == 0
+}
+
+// end prints what a quiet record has kept.
+func (r *claudeRecord) end() {
+	r.state.Lock()
+	defer r.state.Unlock()
+	if r.quiet && r.answer != nil {
+		r.write(r.answer)
+	}
 }
 
 func (r *claudeRecord) line(line []byte) (taken bool) {
@@ -297,6 +326,9 @@ func (r *claudeRecord) print(message json.RawMessage) {
 		return
 	case about.Type != "system" && about.Type != "rate_limit_event":
 		r.finished = false
+	}
+	if r.quiet {
+		return
 	}
 	for _, m := range r.late {
 		r.write(m)

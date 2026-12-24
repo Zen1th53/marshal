@@ -22,7 +22,8 @@ const maxContinues = 10
 // Codex is the task of a Codex worker. Its settings are in the environment of
 // the adapter.
 type Codex struct {
-	Brief   string   `json:"brief"`
+	// Brief is the task; empty means that it comes on the standard input.
+	Brief   string   `json:"brief,omitempty"`
 	Mode    string   `json:"mode"`
 	Model   string   `json:"model,omitempty"`
 	Level   string   `json:"level,omitempty"`
@@ -46,7 +47,10 @@ func runCodex(a Adapter, _ []string, stdout, stderr io.Writer) (code int, direct
 	connected(stdout, Connection{Adapter: a.Version})
 	record.open()
 	record.event("turn.started", nil)
-	err = record.work(d, "task", a.Codex.Brief)
+	brief, err := givenBrief(a.Codex.Brief)
+	if err == nil {
+		err = record.work(d, "task", brief)
+	}
 	closed := d.Close()
 	tap.end()
 	record.text()

@@ -22,7 +22,7 @@ func NativeCurrentModel(ctx context.Context, provider string) (string, bool) {
 	}
 	ctx, cancel := context.WithTimeout(ctx, 60*time.Second)
 	defer cancel()
-	current, ok, err := providers.CurrentModel(ctx, provider, binary, worker.New(60*time.Second, 2*time.Second, 8<<20))
+	current, ok, err := providers.CurrentModel(ctx, provider, binary, overAdapters(p.Spec().ID, worker.New(60*time.Second, 2*time.Second, 8<<20), nil))
 	if err != nil {
 		return "", false
 	}

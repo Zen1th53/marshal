@@ -429,7 +429,7 @@ func (r *Runtime) harnessProbeModel(ctx context.Context, provider, modelName str
 				if err != nil {
 					return "", err
 				}
-				runner := worker.New(60*time.Second, 2*time.Second, 8<<20)
+				runner := overAdapters(provider, worker.New(60*time.Second, 2*time.Second, 8<<20), nil)
 				current, _, err := providers.CurrentModel(ctx, provider, binary, runner)
 				if err != nil {
 					return "", err

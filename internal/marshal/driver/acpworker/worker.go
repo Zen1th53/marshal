@@ -158,6 +158,22 @@ func (a Adapter) open(ctx context.Context, d chattransport.SessionDriver, s chat
 	return err
 }
 
+// givenBrief is the task, from the standard input when the launch has none. It
+// is read when the session is open, so that nothing is taken from it in vain.
+func givenBrief(brief string) (string, error) {
+	if brief == "" {
+		given, err := io.ReadAll(os.Stdin)
+		if err != nil {
+			return "", err
+		}
+		brief = strings.TrimSuffix(string(given), "\n")
+	}
+	if strings.TrimSpace(brief) == "" {
+		return "", errors.New("the worker was given no task")
+	}
+	return brief, nil
+}
+
 // failed tells why the adapter did not finish the task, and the exit code.
 func (a Adapter) failed(stderr io.Writer, err error) int {
 	_, _ = fmt.Fprintf(stderr, "over the ACP adapter %s: %s\n", a.Version, chattransport.OneLine(err.Error(), 600))

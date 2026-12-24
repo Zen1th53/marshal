@@ -117,6 +117,15 @@ func codexWorkerOverACP(worktree string, args, env []string) (acpworker.Adapter,
 	l := HostLaunch{Role: HostRoleSession, Provider: "codex", root: worktree, dir: worktree, Env: env}
 	var briefs []string
 	for i := 2; i < len(args); i++ {
+		switch args[i] {
+		case "-": // the task is on the standard input
+			briefs = append(briefs, "")
+			continue
+		case "--ephemeral", "--ignore-user-config":
+			// The adapter has neither: such a session is kept with Codex's others
+			// and has the owner's configuration, as every other worker's.
+			continue
+		}
 		if !strings.HasPrefix(args[i], "-") {
 			briefs = append(briefs, args[i])
 			continue
@@ -139,7 +148,7 @@ func codexWorkerOverACP(worktree string, args, env []string) (acpworker.Adapter,
 			l.Args = append(l.Args, name, value)
 		}
 	}
-	if len(briefs) != 1 || strings.TrimSpace(briefs[0]) == "" {
+	if len(briefs) != 1 || strings.TrimSpace(briefs[0]) == "" && !slices.Contains(args, "-") {
 		return refuse(notCarried("a launch without one task"))
 	}
 	if given := codexSetting(l.Args, "sandbox_mode", "-s", "--sandbox"); len(given) != 1 || given[0] != acp.CodexWorkspaceWrite {
