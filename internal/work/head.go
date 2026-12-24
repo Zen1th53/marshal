@@ -78,10 +78,3 @@ func (h *Head) Close() {
 
 // Auto is the answer to everybody who asks for Auto: "locked: soon".
 func (h *Head) Auto() string { return auto.Answer }
-
-// FromEarlier settles what an earlier Marshal left in this project: the mode it
-// saved, and the branches of its Auto runs that did not end. The mode is always
-// "manual". The notes are sentences for the user.
-func (h *Head) FromEarlier(savedMode string, unfinishedAuto []string) (mode string, notes []string) {
-	return auto.Settle(savedMode, unfinishedAuto)
-}

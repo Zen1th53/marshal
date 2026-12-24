@@ -4,6 +4,8 @@ import (
 	"context"
 	"strings"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/work/plain"
 )
 
 // Build gives a task to a new worker: a new engine session in a folder and on a
@@ -65,7 +67,7 @@ func (h *Head) build(ctx context.Context, j *job, task Task, choice EngineChoice
 	}
 
 	report, last := h.converse(ctx, j, folder.Work, choice, Message{Text: brief(task)})
-	k.Report = strings.TrimSpace(report)
+	k.Report = plain.Text(report, h.named(folder.Path, place.Sub))
 	if last.Facts.Engine != "" {
 		k.Engine = last.Facts.Engine
 	}
@@ -97,10 +99,17 @@ func (h *Head) endRun(k kept, last Event) Event {
 	return last
 }
 
+// named is how files are named in what an engine wrote: relative to the project,
+// whether they are in the folder it worked in or in the user's own.
+func (h *Head) named(top, sub string) []plain.Folder {
+	return append(plain.Folders(top, sub, h.needs.Folder), plain.Folders(h.needs.Folder, "", h.needs.Folder)...)
+}
+
 // brief is what a worker is told.
 func brief(t Task) string {
 	text := `You do one task in a project. The folder you are in is a copy of the project made only for you, on its own Git branch. Work only in this folder and stay on this branch. You may commit; what you leave uncommitted is committed for you when you end. Do not push and do not merge.
-End with a few plain sentences: what you did, and what you did not do or could not check.
+Write in the language of the user's order; the task below is written in it.
+End with a few plain sentences for the user: what you did, and what you did not do or could not check. Name files relative to the project's folder, and use no Markdown.
 
 The task: ` + t.Title
 	if t.Do != "" {

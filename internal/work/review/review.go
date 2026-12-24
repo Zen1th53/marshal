@@ -21,13 +21,14 @@ func Brief(title, do, done, diff string, files []string, compare string) string 
 	if len(diff) > tooLong {
 		diff = "The diff is long. Read it yourself with: " + compare + "\nThe changed files:\n" + strings.Join(files, "\n")
 	}
-	return `You review the work of somebody else. Below are the task and the diff. The folder you are in has the project with this work in it. Change nothing.
+	return `You review the work of somebody else. Write in the language of the user's order; the task below is written in it. Name files relative to the project's folder, and use no Markdown.
+Below are the task and the diff. The folder you are in has the project with this work in it. Change nothing.
 Look for what is really wrong: the task is not fulfilled, something breaks, something is missing. Leave out matters of taste.
-Write one line for each finding, exactly like this, with the word Finding and high, medium or low in English:
+Write one line for each finding, exactly like this. The word Finding and one of the words high, medium and low stay as they are here; Marshal reads them. What is wrong is in the language of the user's order:
 
 Finding: high | path/to/file:12 | what is wrong
 
-When nothing is wrong, write this one line:
+When nothing is wrong, write this one line, as it stands here:
 
 No findings.
 

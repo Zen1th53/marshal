@@ -14,9 +14,10 @@ type Task struct {
 
 // Brief is what the engine is told for an order.
 func Brief(order string) string {
-	return `You plan work. Read the project as far as you need and change nothing: no file, no commit.
+	return `You plan work. Write in the language of the user's order, which stands at the end of this message. Name files relative to the project's folder, and use no Markdown.
+Read the project as far as you need and change nothing: no file, no commit.
 Split the order below into a short list of tasks. Each task goes to a different worker, who sees only its own task and starts from the project's last commit, without the work of the others. So make the tasks independent. One task is a good list when the work belongs together.
-Write a task exactly like this, with the three words Task, Do and Done in English at the start of a line, and everything else in the language of the order:
+Write a task exactly like this. The three words Task, Do and Done stay as they are here, at the start of a line; Marshal reads them. Everything after them is in the language of the user's order:
 
 Task: a short title
 Do: what is to be done, with the places in the project that matter
@@ -24,9 +25,11 @@ Done: how one sees that it is done
 
 Write nothing after the last task.
 
-The order:
+The user's order:
 
-` + order
+` + order + `
+
+(End of the order. Write the tasks in the language of the user's order.)`
 }
 
 // label finds the start of a part, also when an engine decorates it.

@@ -81,7 +81,7 @@ type Engine struct {
 
 // Record is what the store keeps for this branch. Only this branch reads Data.
 type Record struct {
-	Kind string // "work-plan" or "work-run"
+	Kind string // "work-plan", "work-run" or "work-earlier"
 	Key  string // a-z, 0-9 and "-"
 	Time time.Time
 	Data []byte
@@ -190,6 +190,25 @@ type Task struct {
 	Done  string // how one sees that it is done
 }
 
+// TaskState is how far a task of the list is.
+type TaskState string
+
+const (
+	TaskOpen    TaskState = "open"    // a worker can be started for it
+	TaskRunning TaskState = "running" // a worker is at it
+	TaskWaits   TaskState = "waits"   // a worker has finished; its work waits for the user's word
+	TaskDone    TaskState = "done"    // its work is merged; there is nothing more to build
+)
+
+// Planned is a task of the list with how far it is. Only a task that is
+// TaskOpen offers Build.
+type Planned struct {
+	Task  Task
+	State TaskState
+	Run   string // the run that State speaks of, or the last one that brought nothing; empty when there was none
+	Into  string // the branch that has the work; only with TaskDone
+}
+
 // PlanOrder is an order to split into tasks.
 type PlanOrder struct {
 	Text   string
@@ -234,7 +253,7 @@ type Run struct {
 	Ended   time.Time // zero while it runs
 	Branch  string    // the worker's branch
 	Into    string    // the user's branch it is merged into; empty: the one open then
-	Report  string    // what the worker wrote
+	Report  string    // what the worker wrote, as plain text; files are named relative to the project
 	Review  *Review   // the last review, or nil
 }
 
