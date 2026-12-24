@@ -1,6 +1,7 @@
 package history
 
 import (
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -9,15 +10,15 @@ import (
 
 // Copy makes a new conversation with the turns of another one, all or those
 // before a given one. change gives each turn's body for the copy, or nil to
-// leave it out. The first conversation stays as it is. The heading is saved
-// last, so that a copy in the list is a whole one.
-func (b *Book) Copy(from, to, before string, now time.Time, change func(body []byte) []byte) (Heading, error) {
+// leave it out, and goesOn is Heading.GoesOn of the copy. The first conversation
+// stays as it is. The heading is saved last, so that a copy in the list is a whole one.
+func (b *Book) Copy(from, to, before string, now time.Time, goesOn json.RawMessage, change func(body []byte) []byte) (Heading, error) {
 	h, err := b.heading(from)
 	if err != nil {
 		return Heading{}, err
 	}
 	made := Heading{ID: to, Title: shorten("Copy of " + h.Title), Last: now, Cleared: h.Cleared,
-		CopyOf: append([]string{from}, h.CopyOf...)}
+		CopyOf: append([]string{from}, h.CopyOf...), GoesOn: goesOn}
 	bodies := map[string]Record{}
 	for _, id := range h.Turns {
 		r, found, err := b.store.Load(kindTurn, turnKey(from, id))

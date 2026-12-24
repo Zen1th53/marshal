@@ -145,7 +145,7 @@ func TestWhatEnginesTellBesideTheText(t *testing.T) {
 		Event{Kind: CommandQuiet, Quiet: Quiet{Activity: "a", Title: "Run", For: time.Minute}},
 		Event{Kind: ActivityStep, Activity: Activity{ID: "a", State: ActivityDone, Took: 3 * time.Second}},
 		Event{Kind: ActivityStep, Activity: Activity{ID: "b", Title: "Look", State: ActivityDone, Output: "end", Cut: true}},
-		Event{Kind: Asked, Question: Question{ID: "q", Text: "Go on?", Reason: "It cleans up.", Choices: []Choice{{ID: "y", Label: "Yes"}}}},
+		Event{Kind: Asked, Question: Question{ID: "q", Text: "Go on?", Reason: "It cleans up.", Plan: "# Plan\n\n- one", Choices: []Choice{{ID: "y", Label: "Yes"}}}},
 		Event{Kind: StepsTold, Steps: []Step{{Text: "Read", State: ActivityDone}}},
 		Event{Kind: Finished},
 	)})
@@ -157,7 +157,7 @@ func TestWhatEnginesTellBesideTheText(t *testing.T) {
 		case ev.Kind == StepsTold && len(ev.Steps) == 2 && ev.Steps[1] != (Step{Text: "Write", State: StepWaiting}),
 			ev.Kind == TriesAgain && ev.Text != "The engine was busy.",
 			ev.Kind == CommandQuiet && ev.Quiet != (Quiet{Activity: "a", Title: "Run", For: time.Minute}),
-			ev.Kind == Asked && ev.Question.Reason != "It cleans up.":
+			ev.Kind == Asked && (ev.Question.Reason != "It cleans up." || ev.Question.Plan != "# Plan\n\n- one"):
 			t.Fatalf("event: %+v", ev)
 		}
 	}
@@ -171,7 +171,7 @@ func TestWhatEnginesTellBesideTheText(t *testing.T) {
 		t.Fatalf("saved: %+v", got)
 	}
 	a, b := got.Reply[0].Activity, got.Reply[1].Activity
-	if !a.Cut || a.Took != 3*time.Second || a.State != ActivityDone || !b.Cut || b.Output != "end" || got.Reply[2].Question.Reason != "It cleans up." {
+	if !a.Cut || a.Took != 3*time.Second || a.State != ActivityDone || !b.Cut || b.Output != "end" || got.Reply[2].Question.Reason != "It cleans up." || got.Reply[2].Question.Plan != "# Plan\n\n- one" {
 		t.Fatalf("saved: %+v %+v %+v", a, b, got.Reply[2].Question)
 	}
 	must(t, h.Pin(id, true))
@@ -271,5 +271,57 @@ func TestSignInIsToldWithTheFailure(t *testing.T) {
 		if end.Kind != Failed || end.SignIn == nil || *end.SignIn != want || saved.SignIn == nil || *saved.SignIn != want {
 			t.Fatalf("told %+v, saved %+v", end, saved)
 		}
+	}
+}
+
+// Every window hears when a question was asked, however late it looks, and the
+// engine and the model have their titles before the engine names itself.
+func TestTimeOfAQuestionAndTitles(t *testing.T) {
+	for _, question := range []Event{
+		{Kind: Asked, Question: Question{ID: "q", Text: "Go on?", Choices: []Choice{{ID: "stop", Label: "No"}}}},
+		{Kind: Failed, Text: "Limit.", Limit: &Limit{}},
+	} {
+		engine, cancelled := scripted(), make(chan struct{})
+		engine.Cancel = func(Session) error { close(cancelled); return nil }
+		engine.Send = func(context.Context, Session, EngineMessage) <-chan Event {
+			out := make(chan Event, 2)
+			out <- question
+			go func() {
+				defer close(out)
+				<-cancelled
+				out <- Event{Kind: Finished}
+			}()
+			return out
+		}
+		h := connected(Needs{Engine: engine, Store: memoryStore(), Titles: func(engine, model string) (string, string) {
+			return map[string]string{"claude": "Claude Code"}[engine], map[string]string{"haiku": "Haiku 5.5"}[model]
+		}})
+		before := time.Now()
+		events := h.Take(context.Background(), Message{Text: "one", Engine: "claude", Model: "haiku"})
+		all := until(t, events, Asked)
+		first := all[len(all)-1]
+		id, asked := first.Conversation, first.Question.At
+		if asked.Before(before) || asked.After(time.Now()) {
+			t.Fatalf("asked at %v", asked)
+		}
+		ctx, end := context.WithCancel(context.Background())
+		follow, _ := h.Follow(ctx, id)
+		late := until(t, follow, Asked)
+		if at := late[len(late)-1].Question.At; !at.Equal(asked) {
+			t.Fatalf("a late window hears %v, not %v", at, asked)
+		}
+		for n := range h.Watch(ctx) {
+			if n.Kind == NewsAsked {
+				if !n.Question.At.Equal(asked) {
+					t.Fatalf("the news says %v, not %v", n.Question.At, asked)
+				}
+				break
+			}
+		}
+		if got := last(t, h, id); got.Facts.Engine != "Claude Code" || got.Facts.Model != "Haiku 5.5" || got.Engine != "claude" || got.Model != "haiku" {
+			t.Fatalf("while it runs: %+v", got)
+		}
+		end()
+		h.Close()
 	}
 }

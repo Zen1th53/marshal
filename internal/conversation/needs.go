@@ -29,6 +29,11 @@ type Needs struct {
 	// to another engine. After an error, a sentence the user can read, the message
 	// is saved but not sent, and the next one asks again. It may be nil: then it is the engine's own start mode.
 	StartMode func(engine string) (mode string, err error)
+	// Titles are the names of an engine and one of its models for the screen, by their
+	// ids. They stand in Facts until the engine names itself, also when it never does.
+	// It is asked in every turn, so it has to be quick; "" leaves the id. It may be
+	// nil: then it is the ids.
+	Titles func(engine, model string) (engineTitle, modelTitle string)
 	// Known is a text about the project, such as what is remembered of it, that
 	// every new engine session is told before the first message; "" for nothing.
 	// It may be nil.
@@ -184,6 +189,15 @@ type Store struct {
 	Load   func(kind, key string) (r Record, found bool, err error)
 	List   func(kind string) ([]Record, error) // with Data, in any order
 	Delete func(kind, key string) error        // no error when it is not there
+}
+
+// titles are Needs.Titles, or the ids.
+func (h *Head) titles(engine, model string) (string, string) {
+	if h.needs.Titles == nil || engine == "" {
+		return engine, model
+	}
+	engineTitle, modelTitle := h.needs.Titles(engine, model)
+	return cmp.Or(engineTitle, engine), cmp.Or(modelTitle, model)
 }
 
 // Connect gives the head what it needs. It is called once, before anything else.

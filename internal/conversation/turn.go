@@ -229,10 +229,11 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 		ID: live.turn, Text: m.Text, About: m.About, AboutName: m.AboutName, Before: m.Before, Files: m.Files,
 		Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
 		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
-		State: TurnStopped, CutOff: true, // what it is if Marshal itself ends before the turn does
+		State: TurnStopped, CutOff: true, EndedByMarshal: true, // what it is if Marshal itself ends before the turn does
 		Again: live.again,
-		Facts: Facts{Engine: m.Engine, Model: m.Model, Sent: live.sent},
+		Facts: Facts{Sent: live.sent},
 	}
+	turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Model)
 	// The message is saved before it is sent. If that fails, saving the whole
 	// turn below fails as well and the user is told there.
 	_ = h.keep(m.Conversation, turn)
@@ -251,11 +252,12 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	live.desk.Close()
 	turn.Reply = append(turn.Reply, convertParts(result.Parts, live.given)...)
 	turn.CutOff, turn.EngineSession = live.cutOff, live.key
+	turn.EndedByMarshal = result.Stopped && !live.byUser()
 	turn.Facts = facts(result, turn.Facts)
 	last := Event{Kind: Finished, Facts: turn.Facts}
 	switch {
 	case result.Stopped:
-		last.Stopped = true
+		last.Stopped, last.EndedByMarshal = true, turn.EndedByMarshal
 	case result.Failure != "":
 		turn.State, turn.Failure, turn.Button, turn.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
 		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn}

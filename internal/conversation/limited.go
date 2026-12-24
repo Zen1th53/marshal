@@ -44,7 +44,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		goOn := false
 		if other, chosen := limit.Chosen(choice, others); chosen {
 			from := m
-			live.from = left{name: cmp.Or(result.Facts.Engine, from.Engine), account: other.ID == from.Engine}
+			live.from = left{name: cmp.Or(result.Facts.Engine, turn.Facts.Engine), account: other.ID == from.Engine}
 			m.Engine, m.Account = other.ID, other.Account
 			if !live.from.account {
 				m.Model, m.Effort, m.PermissionMode = "", "", ""
@@ -56,7 +56,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 			m.Account = other.Account // also when that is empty
 			turn.Engine, turn.Account, turn.Model, turn.Effort, turn.PermissionMode = m.Engine, m.Account, m.Model, m.Effort, m.PermissionMode
 			turn.ModeUnknown = noMode != nil
-			turn.Facts.Engine, turn.Facts.Model = m.Engine, m.Model
+			turn.Facts.Engine, turn.Facts.Model = h.titles(m.Engine, m.Model)
 			h.moveWaiting(from, other)
 			if problem != nil {
 				return reply.Result{Failure: problem.Error()}
@@ -75,9 +75,7 @@ func (h *Head) replies(stop context.Context, live *running, m Message, isNew boo
 		if stop.Err() != nil {
 			// Only Head.Stop is surely the user's word. A context also ends when a
 			// window closes together with Marshal; then the message is offered again.
-			live.mu.Lock()
-			live.cutOff = !live.held
-			live.mu.Unlock()
+			live.cutOff = !live.byUser()
 			return reply.Result{Stopped: true, Facts: result.Facts}
 		}
 		if !goOn {
@@ -100,7 +98,7 @@ func (h *Head) takeOver(m Message) []limit.Engine {
 
 func limitQuestion(id string, others []limit.Engine, failed reply.Result) Question {
 	text, choices := limit.Ask(failed.Failure, failed.Limit.Until, time.Now(), others)
-	return Question{ID: id, Text: text, Choices: convert(choices, func(c limit.Choice) Choice { return Choice(c) })}
+	return Question{ID: id, Text: text, At: time.Now(), Choices: convert(choices, func(c limit.Choice) Choice { return Choice(c) })}
 }
 
 // askLimit asks and returns the chosen choice. It returns "" when the turn is

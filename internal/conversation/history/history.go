@@ -61,6 +61,9 @@ type Heading struct {
 	Sizes   map[string]int `json:"sizes,omitempty"`   // bytes of each turn
 
 	CopyOf []string `json:"copy_of,omitempty"` // the conversation it was copied from, then the one that was copied from, and so on
+
+	// GoesOn is opaque here: what a copy goes on with until something is said in it.
+	GoesOn json.RawMessage `json:"goes_on,omitempty"`
 }
 
 // Found is one place where the searched text stands. Turn is empty when it
@@ -103,7 +106,7 @@ func (b *Book) Keep(conversation string, t Turn) error {
 	}
 	if !slices.Contains(h.Turns, t.ID) {
 		h.Turns = append(h.Turns, t.ID)
-		h.Last = t.Sent
+		h.Last, h.GoesOn = t.Sent, nil
 	} else if h.Sizes[t.ID] == len(t.Body) {
 		return nil
 	}

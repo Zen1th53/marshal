@@ -112,6 +112,8 @@ type Question struct {
 	ID      string
 	Text    string
 	Reason  string
+	Plan    string    // the plan to approve, as Markdown; mostly empty
+	At      time.Time // when it came
 	Choices []Choice
 }
 

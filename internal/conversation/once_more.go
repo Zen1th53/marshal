@@ -70,7 +70,7 @@ func (h *Head) settled(conversation string, cut Turn) error {
 		if t.ID != cut.ID {
 			return errNotCut
 		}
-		t.CutOff = false
+		t.EndedByMarshal, t.CutOff = t.EndedByMarshal || t.CutOff, false
 		return nil
 	})
 }
@@ -98,12 +98,17 @@ type Copied struct {
 	Summary
 	Text  string
 	Files []File
+	// GoesOn is as in Conversation: the engine, model, effort and permission mode of
+	// the first conversation as they are now, not as they were at the message at
+	// which the copy ends.
+	GoesOn Settings
 }
 
 // Copy makes a new conversation with everything said in another one, or, to go
 // back, with what was said before a given turn. The first conversation stays as
-// it is, and no file of the project is changed. A turn that still runs is not
-// copied.
+// it is, and no file of the project is changed. The copy goes on with the engine,
+// model, effort and permission mode the first one has now. A turn that still runs
+// is not copied.
 func (h *Head) Copy(conversation, before string) (Copied, error) {
 	h.mu.Lock()
 	running := ""
@@ -112,7 +117,16 @@ func (h *Head) Copy(conversation, before string) (Copied, error) {
 	}
 	h.mu.Unlock()
 	var made Copied
-	heading, err := h.book.Copy(conversation, newID(), before, time.Now(), func(body []byte) []byte {
+	first, err := h.Open(conversation)
+	if err != nil {
+		return made, err
+	}
+	goesOn, err := json.Marshal(first.GoesOn)
+	if err != nil {
+		return made, err
+	}
+	made.GoesOn = first.GoesOn
+	heading, err := h.book.Copy(conversation, newID(), before, time.Now(), goesOn, func(body []byte) []byte {
 		var t Turn
 		if json.Unmarshal(body, &t) != nil {
 			return nil
@@ -124,7 +138,7 @@ func (h *Head) Copy(conversation, before string) (Copied, error) {
 			return nil
 		}
 		t.EngineSession = "" // the engine would go on in the first conversation's session
-		t.CutOff = false
+		t.EndedByMarshal, t.CutOff = t.EndedByMarshal || t.CutOff, false
 		changed, err := json.Marshal(t)
 		if err != nil {
 			return nil

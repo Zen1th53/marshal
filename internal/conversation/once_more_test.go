@@ -184,3 +184,94 @@ func TestOldestConversationsMakeRoom(t *testing.T) {
 		t.Fatalf("list: %+v", list)
 	}
 }
+
+// Going back does not change what the conversation goes on with, wherever it goes
+// back to and also after a restart.
+func TestCopyGoesOnWithThePresentSettings(t *testing.T) {
+	var opened []EngineChoice
+	engine := scripted(Event{Kind: Finished})
+	engine.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+		opened = append(opened, c)
+		return "s", nil
+	}
+	needs := Needs{Engine: engine, Store: memoryStore(),
+		Start:     func() EngineChoice { return EngineChoice{Engine: "claude", Model: "opus"} },
+		StartMode: func(string) (string, error) { return "auto", nil }}
+	h := connected(needs)
+	id, turns := "", []string{}
+	for _, m := range []Message{{Text: "one"}, {Text: "two"}, {Text: "three", Model: "haiku", Effort: "high", PermissionMode: "acceptEdits"}} {
+		m.Conversation = id
+		all := rest(t, h.Take(context.Background(), m))
+		id, turns = all[0].Conversation, append(turns, all[0].Turn)
+	}
+	want := Settings{Engine: "claude", Model: "haiku", Effort: "high", PermissionMode: "acceptEdits", FileChanges: ChangesFree}
+	var copies []string
+	for _, before := range []string{turns[0], turns[1]} {
+		made, err := h.Copy(id, before)
+		must(t, err)
+		again, err := h.Copy(made.ID, "") // nothing was said in it yet
+		must(t, err)
+		if made.GoesOn != want || again.GoesOn != want {
+			t.Fatalf("a copy goes on with %+v, its copy with %+v", made.GoesOn, again.GoesOn)
+		}
+		copies = append(copies, made.ID, again.ID)
+	}
+	h.Close()
+	h = connected(needs)
+	for _, made := range copies {
+		opened = nil
+		rest(t, h.Take(context.Background(), Message{Conversation: made, Text: "other"}))
+		if len(opened) != 1 || opened[0].Model != "haiku" || opened[0].Effort != "high" || opened[0].PermissionMode != "acceptEdits" {
+			t.Fatalf("the copy went on with %+v", opened)
+		}
+		rest(t, h.Take(context.Background(), Message{Conversation: made, Text: "more", Model: "sonnet"}))
+		if c, err := h.Open(made); err != nil || c.GoesOn.Model != "sonnet" {
+			t.Fatalf("after a message of its own: %+v %v", c.GoesOn, err)
+		}
+	}
+}
+
+// Whether the user stopped a reply stays known, also when the message was settled
+// and in a copy.
+func TestAReplyThatMarshalEndedWasNotStoppedByTheUser(t *testing.T) {
+	expect := func(h *Head, id string, byMarshal bool) {
+		t.Helper()
+		c, err := h.Open(id)
+		must(t, err)
+		if got := c.Turns[0]; got.State != TurnStopped || got.EndedByMarshal != byMarshal {
+			t.Fatalf("ended by Marshal should be %v: %+v", byMarshal, got)
+		}
+	}
+	for _, byUser := range []bool{false, true} {
+		s := newStage()
+		needs := Needs{Engine: s.Engine, Store: memoryStore()}
+		h := connected(needs)
+		events := h.Take(context.Background(), Message{Text: "one"})
+		first, _ := next(t, events)
+		id := first.Conversation
+		eventually(t, "the engine has it", func() bool { return len(s.received()) == 1 })
+		if c, err := h.Open(id); err != nil || c.Turns[0].State != TurnRunning || c.Turns[0].EndedByMarshal {
+			t.Fatalf("while it runs: %+v %v", c.Turns, err)
+		}
+		if !byUser { // what the next Marshal finds after an accident
+			killed := connected(needs)
+			expect(killed, id, true)
+			must(t, killed.Leave(id, first.Turn))
+			expect(killed, id, true)
+			made, err := killed.Copy(id, "")
+			must(t, err)
+			expect(killed, made.ID, true)
+		}
+		if byUser {
+			h.Stop(id)
+		} else {
+			go h.Close()
+		}
+		all := rest(t, events)
+		if last := all[len(all)-1]; !last.Stopped || last.EndedByMarshal == byUser {
+			t.Fatalf("stopped by the user %v: %+v", byUser, last)
+		}
+		expect(h, id, !byUser)
+		h.Close()
+	}
+}

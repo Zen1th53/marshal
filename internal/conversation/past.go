@@ -32,9 +32,19 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 			continue // one damaged turn does not hide the others
 		}
 		if live != nil && live.turn == t.ID && t.CutOff {
-			t.State, t.CutOff, t.Reply, t.Notes = TurnRunning, false, nil, nil
+			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes = TurnRunning, false, false, nil, nil
+		} else if t.CutOff { // saved before EndedByMarshal was there
+			t.EndedByMarshal = true
 		}
 		c.Turns = append(c.Turns, t)
+		c.GoesOn = Settings{Engine: t.Engine, Account: t.Account, Model: t.Model, Effort: t.Effort,
+			PermissionMode: t.PermissionMode, ModeUnknown: t.ModeUnknown, FileChanges: t.FileChanges}
+	}
+	if len(heading.GoesOn) > 0 {
+		var carried Settings
+		if json.Unmarshal(heading.GoesOn, &carried) == nil {
+			c.GoesOn = carried
+		}
 	}
 	return c, nil
 }

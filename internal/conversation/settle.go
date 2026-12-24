@@ -3,13 +3,12 @@ package conversation
 import "cmp"
 
 // settle fills in what the message left open: an existing conversation goes on
-// as in its last turn, so that a changed setting does not move it to another
-// engine or model, and a new one begins as Needs.Start says. A model is taken
-// over only for its own engine and an effort only for its own model, and an
-// account only for its own engine. The
-// permission mode also stays only with its engine; for another one, and in a new
-// conversation, it is what Needs.StartMode says. Whether
-// file changes are asked for is not a matter of the conversation: there the
+// as Conversation.GoesOn says, so that a changed setting does not move it to
+// another engine or model, and a new one begins as Needs.Start says. A model is
+// taken over only for its own engine and an effort only for its own model, and an
+// account only for its own engine. The permission mode also stays only with its
+// engine; for another one, and in a new conversation, it is what Needs.StartMode
+// says. Whether file changes are asked for is not a matter of the conversation: there the
 // present setting comes first. Both errors are sentences the user can read: with
 // noMode everything but the permission mode is settled.
 func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error) {
@@ -26,11 +25,9 @@ func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error
 		if err != nil {
 			return m, nil, err
 		}
-		if n := len(c.Turns); n > 0 {
-			last := c.Turns[n-1]
-			goesOn = last.Engine != "" && !last.ModeUnknown
-			base = EngineChoice{Engine: last.Engine, Account: last.Account, Model: last.Model, Effort: last.Effort, FileChanges: last.FileChanges, PermissionMode: last.PermissionMode}
-		}
+		last := c.GoesOn
+		goesOn = last.Engine != "" && !last.ModeUnknown
+		base = EngineChoice{Engine: last.Engine, Account: last.Account, Model: last.Model, Effort: last.Effort, FileChanges: last.FileChanges, PermissionMode: last.PermissionMode}
 	}
 	changes := cmp.Or(m.FileChanges, start.FileChanges, base.FileChanges, ChangesFree)
 	if base.Engine == "" {
