@@ -9,6 +9,11 @@ type Needs struct {
 	// for every LastConversations and may be nil: then there is nothing to tell. A
 	// list can be good also with an error.
 	Conversations func(most int) ([]Talk, error)
+	// CopiedFrom returns the ID of the conversation that this one was copied from, as
+	// when the user went back to an earlier message; "" when it is no copy or not known.
+	// It is asked again for that one, and so on. It may be nil. The engine of a copy is
+	// not told of the conversations behind it.
+	CopiedFrom func(conversation string) string
 }
 
 // Talk is one conversation, for LastConversations.

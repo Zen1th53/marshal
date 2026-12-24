@@ -2,6 +2,7 @@ package memory
 
 import (
 	"fmt"
+	"slices"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/memory/recall"
@@ -21,8 +22,9 @@ type Hidden struct{ Reader, Author string }
 // LastConversations returns excerpts of what was done in the last conversations,
 // for the first message of a new engine session, in at most limit characters; ""
 // when there is nothing to tell. The conversation that the session is for is left
-// out. engine is the one that gets the text; when it is empty, what is hidden from
-// any engine is left out.
+// out, and so are those it was copied from: a user who goes back to an earlier
+// message leaves what came after it. engine is the one that gets the text; when it
+// is empty, what is hidden from any engine is left out.
 func (h *Head) LastConversations(conversation, engine string, limit int) (string, error) {
 	if h.book == nil {
 		return "", errNotConnected
@@ -34,7 +36,8 @@ func (h *Head) LastConversations(conversation, engine string, limit int) (string
 	if err != nil { // what the user forbade is not known
 		return "", err
 	}
-	found, unread := h.needs.Conversations(mostTalks)
+	own := h.ownLine(conversation)
+	found, unread := h.needs.Conversations(mostTalks + len(own))
 	if unread != nil {
 		unread = fmt.Errorf("the last conversations could not all be read: %w", unread)
 	}
@@ -46,11 +49,25 @@ func (h *Head) LastConversations(conversation, engine string, limit int) (string
 		}
 		talks = append(talks, talk)
 	}
-	text, err := recall.Lately(talks, conversation, engine, hidden, limit)
+	text, err := recall.Lately(talks, own, engine, hidden, limit)
 	if err != nil {
 		return "", err
 	}
 	return text, unread
+}
+
+// ownLine returns the conversation, the one it was copied from, the one that was
+// copied from, and so on; nothing for an empty ID.
+func (h *Head) ownLine(conversation string) []string {
+	var line []string
+	for id := conversation; id != "" && !slices.Contains(line, id); {
+		line = append(line, id)
+		if h.needs.CopiedFrom == nil {
+			break
+		}
+		id = h.needs.CopiedFrom(id)
+	}
+	return line
 }
 
 // NotTold returns what the user hid. Nothing is hidden at first.

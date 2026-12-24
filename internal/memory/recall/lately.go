@@ -15,9 +15,9 @@ type (
 	Hidden = lately.Hidden
 )
 
-// Lately tells an engine what was done in the last conversations but this one, at
-// most limit characters.
-func Lately(talks []Talk, except, engine string, c Choice, limit int) (string, error) {
+// Lately tells an engine what was done in the last conversations but those in
+// except, at most limit characters.
+func Lately(talks []Talk, except []string, engine string, c Choice, limit int) (string, error) {
 	hidden, err := c.All()
 	if err != nil { // what the user forbade is not known
 		return "", err

@@ -260,6 +260,48 @@ func TestMemoriesTravelInAFile(t *testing.T) {
 	}
 }
 
+func TestCopyIsNotToldWhatItLeft(t *testing.T) {
+	h := connected()
+	day := time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
+	h.needs.Conversations = func(most int) ([]Talk, error) {
+		var all []Talk
+		for i, id := range []string{"third", "second", "first", "other"} { // the newest first
+			all = append(all, Talk{ID: id, Last: day.Add(-time.Duration(i) * time.Hour), Turns: []TalkTurn{{"claude", "Ask", "the " + id + " way"}}})
+		}
+		return all[:min(most, len(all))], nil
+	}
+	from := map[string]string{"third": "second", "second": "first"}
+	told := func(conversation string) (ways string) {
+		t.Helper()
+		text := must[string](t)(h.LastConversations(conversation, "claude", 4000))
+		for _, id := range []string{"third", "second", "first", "other"} {
+			if strings.Contains(text, "the "+id+" way") {
+				ways += id + " "
+			}
+		}
+		return ways
+	}
+	if got := told("third"); got != "second first other " {
+		t.Fatal("without CopiedFrom:", got)
+	}
+	h.needs.CopiedFrom = func(id string) string { return from[id] }
+	for conversation, want := range map[string]string{
+		"third":  "other ", // a copy of a copy
+		"second": "third other ",
+		"first":  "third second other ",
+		"new":    "third second first other ",
+		"":       "third second first other ",
+	} {
+		if got := told(conversation); got != want {
+			t.Errorf("%q is told %q, not %q", conversation, got, want)
+		}
+	}
+	from["first"] = "third" // damaged records must not hang a message
+	if got := told("third"); got != "other " {
+		t.Error("in a circle:", got)
+	}
+}
+
 func TestLastConversationsAreTold(t *testing.T) {
 	h := connected()
 	if text := must[string](t)(h.LastConversations("", "codex", 4000)); text != "" {
