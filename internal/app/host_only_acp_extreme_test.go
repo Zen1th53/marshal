@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zen1th53/marshal/internal/app/control"
 	"github.com/Zen1th53/marshal/internal/chattransport"
 	"github.com/Zen1th53/marshal/internal/chattransport/acp"
 	"github.com/Zen1th53/marshal/internal/hostlog"
@@ -181,7 +182,7 @@ func TestCodexThatWouldAskNobodyAsks(t *testing.T) {
 	b := newCodexBench(t, "settings")
 	c := b.chat(serveTestHost(t, diffTestRepo(t)), HostLaunch{ID: "own", Settings: []string{"approval=never"}})
 	c.over("ACP 2.17.0")
-	c.until("the line", func() bool { return strings.Contains(c.transcriptText(), `approval_policy="never" does not exist`) })
+	c.until("the line", func() bool { return strings.Contains(c.transcriptText(), `approval_policy=\"never\" does not exist`) })
 	if start := strings.Join(b.wrote("start"), "\n"); !strings.Contains(start, "on-request") || strings.Contains(start, "never") {
 		t.Errorf("started with %s", start)
 	}
@@ -194,9 +195,7 @@ func TestReadOnlyOfAnEarlierConversationHolds(t *testing.T) {
 	root := diffTestRepo(t)
 	first := serveTestHost(t, root)
 	c := b.chat(first, HostLaunch{ID: "own"})
-	if err := chattransport.Configure(t.Context(), c.Driver(), chattransport.Choice{Option: chattransport.OptionMode, Value: "read-only"}); err != nil {
-		t.Fatal(err)
-	}
+	c.chooses(control.ChooseMode{Mode: "read-only"})
 	c.send("one", "question one")
 	c.ends("one")
 	kept := first.Sessions().known["own"]

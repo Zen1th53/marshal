@@ -696,6 +696,9 @@ func adaptersHere() (ACPAdapters, error) {
 	if a := acpAdapters.Load(); a != nil && *a != nil {
 		return *a, nil
 	}
+	if a := testAdapters.Load(); a != nil {
+		return *a, nil
+	}
 	if testing.Testing() { // a test never downloads an adapter
 		return nil, errors.New("this test has given no ACP adapters")
 	}
@@ -713,3 +716,10 @@ func adaptersHere() (ACPAdapters, error) {
 }
 
 var ownDesk sync.Mutex
+
+// testAdapters stand for the desk that a process opens by itself.
+var testAdapters atomic.Pointer[ACPAdapters]
+
+// SetOwnAdaptersForTest gives a test package the adapters that a process without
+// a host's desk would open for itself.
+func SetOwnAdaptersForTest(a ACPAdapters) { testAdapters.Store(&a) }

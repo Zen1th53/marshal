@@ -99,6 +99,9 @@ func codexOverACP(l HostLaunch) (bridgedLaunch, error) {
 	}
 	var notices []string
 	if hostEdition() != hostEditionGoverned && !l.confined() {
+		if own.profile != "" {
+			return bridgedLaunch{}, notCarried("the permission profile in your Codex configuration")
+		}
 		notices = codexHeldTighter(config)
 	}
 	if _, set := config["approval_policy"]; !set {

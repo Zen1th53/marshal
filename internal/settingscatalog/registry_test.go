@@ -99,6 +99,12 @@ func TestProtectionsBelongToTheOwner(t *testing.T) {
 			}
 			t.Errorf("%s is not registered", key)
 		}
+		if adapterSwitchGone(key) {
+			if r.Policy.Decider != DeciderInternal {
+				t.Errorf("%s has no effect here, but its decider is %q", key, r.Policy.Decider)
+			}
+			continue
+		}
 		if r.Policy.Decider != DeciderOwner && r.Policy.Decider != DeciderFixed {
 			t.Errorf("%s: decider %q", key, r.Policy.Decider)
 		}
@@ -282,6 +288,7 @@ func preferenceKeys(t *testing.T) []string {
 func TestEveryPreferenceIsRegistered(t *testing.T) {
 	rows := registryByKey(t)
 	want := append(preferenceKeys(t), CodexHomeKey) // kept as one record per home
+	want = slices.DeleteFunc(want, adapterSwitchGone)
 	slices.Sort(want)
 	if got := keysAt(rows, PlaceUser, PlaceConsole, PlaceProjectFile); !slices.Equal(got, want) {
 		t.Errorf("registered preferences:\n%v\nknown preferences:\n%v", got, want)

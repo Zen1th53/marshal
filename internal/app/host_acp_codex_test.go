@@ -524,7 +524,7 @@ func TestCodexSettingsThatAreNotCarried(t *testing.T) {
 		skip   bool
 		want   string
 	}{
-		"asks like nobody":     {own: plain, launch: HostLaunch{Args: []string{"-c", `approval_policy="untrusted"`}}, skip: governed, want: `approval_policy="untrusted"`},
+		"asks like nobody":     {own: plain, launch: HostLaunch{Settings: []string{"approval=untrusted"}}, skip: governed, want: `approval_policy="untrusted"`},
 		"an option":            {own: plain, launch: HostLaunch{Args: []string{"--oss"}}, want: "the option --oss"},
 		"a date":               {own: plain, launch: HostLaunch{Args: []string{"-c", "since=2026-01-01T00:00:00Z"}}, want: "the Codex setting since"},
 		"broken":               {own: plain, launch: HostLaunch{Args: []string{"-c", "x=[1"}}, want: "the Codex setting x"},
@@ -818,7 +818,7 @@ func TestCodexManualMarshalOverTheAdapter(t *testing.T) {
 		"his folders":     {"sandbox_mode = 'workspace-write'\n[sandbox_workspace_write]\nwritable_roots = ['/mine']\n", "workspace-write", ""},
 		"no sandbox":      {"sandbox_mode = 'danger-full-access'\n", "workspace-write", "sandbox_mode="},
 		"nobody is asked": {"approval_policy = 'never'\n", "workspace-write", "approval_policy="},
-		"his profile":     {"default_permissions = 'mine'\n", "", "without"},
+		"his profile":     {"default_permissions = 'mine'\n", "", "permission profile"},
 		"unreadable":      {"sandbox_mode = ?\n", "", "cannot read"},
 	} {
 		t.Run(name, func(t *testing.T) {

@@ -91,6 +91,10 @@ func TestConversationThatGoesOnKeepsTheRules(t *testing.T) {
 					ruled := false
 					switch provider {
 					case "claude":
+						if !directConnections { // they go with the session, see TestClaudeSettingsForACP
+							ruled = has("CLAUDE_CODE_EXECUTABLE")
+							break
+						}
 						at := slices.Index(args, "--settings")
 						ruled = at >= 0 && strings.Contains(args[at+1], `"deny"`) && strings.Contains(args[at+1], "sudo")
 					case "codex":
