@@ -1,0 +1,5 @@
+{
+  "address": "install/update/fetch",
+  "does": "Downloads a release, checks its checksum and unpacks the program.",
+  "children": []
+}

@@ -1,0 +1,5 @@
+{
+  "address": "install/report/crash",
+  "does": "Keeps the trace of a crash and makes the report from it.",
+  "children": []
+}

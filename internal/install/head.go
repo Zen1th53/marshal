@@ -1,8 +1,12 @@
 package install
 
 import (
+	"context"
 	"embed"
 	"io/fs"
+
+	"github.com/Zen1th53/marshal/internal/install/report"
+	"github.com/Zen1th53/marshal/internal/install/update"
 )
 
 // nodes is this branch's folder, so a new node below appears without an edit here.
@@ -11,7 +15,11 @@ import (
 var nodes embed.FS
 
 // Head is the head of this branch.
-type Head struct{}
+type Head struct {
+	engines  func(context.Context) []Engine
+	updater  *update.Updater
+	reporter *report.Reporter
+}
 
 // Info is what this branch tells its father about itself.
 type Info struct {

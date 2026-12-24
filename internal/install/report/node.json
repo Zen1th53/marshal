@@ -1,5 +1,9 @@
 {
   "address": "install/report",
   "does": "Bug report and crash report, asked at the first crash.",
-  "children": []
+  "children": [
+    "clean",
+    "crash",
+    "send"
+  ]
 }
