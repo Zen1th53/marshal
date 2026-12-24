@@ -353,16 +353,16 @@ func (s *Session) update(raw json.RawMessage) {
 	switch in.Kind {
 	case "config_option_update":
 		s.adopt(raw)
-		s.guard()
+		s.moved()
 		return
 	case "current_mode_update":
-		s.mode = in.Mode
+		s.heard = in.Mode
 		for i := range s.options {
 			if s.options[i].category == Mode {
 				s.options[i].current = in.Mode
 			}
 		}
-		s.guard()
+		s.moved()
 		return
 	case "usage_update": // it can also come between two answers
 		if in.Used == nil || *in.Used < 0 || in.Size <= 0 {
@@ -423,17 +423,4 @@ func (s *Session) say(t *turn, message, text string) {
 		t.refused = false
 	}
 	t.tell(Event{Kind: Text, Text: text})
-}
-
-// guard ends an engine that went over to a mode in which the user does not
-// approve what it does.
-func (s *Session) guard() {
-	if !s.ready || s.kind.userDecides(s.mode, s.order.AskFirst) || s.closing {
-		return
-	}
-	if t := s.turn; t != nil {
-		s.end(t, Event{Kind: Failed, Text: s.kind.title + " stopped asking before it acts, so Marshal ended it."})
-	}
-	s.closing = true
-	go func() { _ = s.Close() }()
 }

@@ -23,6 +23,7 @@ type Head struct {
 	last     int
 	sessions map[Session]*open
 	signIn   map[string]SignIn
+	modes    map[string]Modes // as a session told them last, by engine
 	book     *models.Book
 	stopped  bool
 	life     context.Context // of everything that is being opened; ended by Stop

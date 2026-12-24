@@ -2,9 +2,7 @@ package engines
 
 import (
 	"context"
-	"encoding/json"
 	"os"
-	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -35,7 +33,7 @@ func TestNoGoesOn(t *testing.T) {
 		f.text("agent_message_chunk", "m2", "I left it.")
 		return object{"stopReason": "end_turn", "usage": usage(20, 2)}
 	})
-	s := startAsking(t, h, "codex")
+	s := start(t, h, "codex")
 	same(t, seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(Question) string { return "No" }),
 		"activity started Run touch a", "question Codex wants to run this command:\ntouch a Yes, proceed|No", "activity failed Run touch a",
 		"text I left it.", "finished Codex Opus 30 3")
@@ -54,7 +52,7 @@ func TestNoThatGoesOnByItself(t *testing.T) {
 		f.text("agent_message_chunk", "m1", "Fine.")
 		return object{"stopReason": "end_turn"}
 	})
-	s := startAsking(t, h, "codex")
+	s := start(t, h, "codex")
 	lines := seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(Question) string { return "No, continue without running it" })
 	if got["outcome"].(object)["optionId"] != "decline" || len(f.told) != 1 || !strings.HasPrefix(lines[len(lines)-1], "finished") || !slices.Contains(lines, "activity failed Run ls") {
 		t.Errorf("%v, %q, %q", got, f.told, lines)
@@ -72,7 +70,7 @@ func TestNoAfterAnAnswerPutOff(t *testing.T) {
 		f.text("agent_message_chunk", "m2", "I left it.")
 		return object{"stopReason": "end_turn"}
 	})
-	s := startAsking(t, h, "codex")
+	s := start(t, h, "codex")
 	lines := seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(q Question) string { return q.Choices[len(q.Choices)-1].Label })
 	if len(f.told) != 2 || !slices.Contains(lines, "question Which name? I will answer in my next message") || !slices.Contains(lines, "text I left it.") {
 		t.Errorf("%q, %q", f.told, lines)
@@ -90,7 +88,7 @@ func TestStopAfterNo(t *testing.T) {
 		<-stop
 		return object{"stopReason": "cancelled"}
 	})
-	s := startAsking(t, h, "codex")
+	s := start(t, h, "codex")
 	var last Event
 	for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
 		if e.Kind == KindQuestion {
@@ -103,81 +101,6 @@ func TestStopAfterNo(t *testing.T) {
 	}
 	if last.Kind != KindFailed || !last.Failed.Stopped || last.Failed.Model != "Opus" || last.Failed.ModelID != "opus" || last.Failed.Engine != "Codex" {
 		t.Errorf("%+v", last)
-	}
-}
-
-func openAsking(t *testing.T, h *Head, engine, folder string) {
-	t.Helper()
-	if _, failed := h.Open(context.Background(), Order{Engine: engine, Folder: folder, AskFirst: true}); failed != nil {
-		t.Fatal(failed.Text)
-	}
-}
-
-// The settings with which each engine asks Marshal, in both settings of the user.
-func TestCodexAsksFirst(t *testing.T) {
-	h, f := headWith(t, "codex", nil)
-	openAsking(t, h, "codex", t.TempDir())
-	env := strings.Join(f.env, "\n")
-	for _, want := range []string{`"approval_policy":"on-request"`, `"approvals_reviewer":"user"`, `"sandbox_mode":"read-only"`,
-		"CODEX_ACP_EXTERNAL_SANDBOX=true", "INITIAL_AGENT_MODE=external-sandbox"} {
-		if !strings.Contains(env, want) {
-			t.Errorf("no %s in %s", want, env)
-		}
-	}
-	if f.mode != "external-sandbox" || !slices.Contains(f.chosen, "mode=external-sandbox") {
-		t.Errorf("mode %s, chosen %q", f.mode, f.chosen)
-	}
-
-	t.Setenv("CODEX_ACP_EXTERNAL_SANDBOX", "true")
-	h, f = headWith(t, "codex", nil)
-	home := os.Getenv("HOME")
-	cache := filepath.Join(home, "build-cache")
-	t.Setenv("GOCACHE", cache)
-	t.Setenv("GOMODCACHE", home) // the whole home is never given
-	folder := t.TempDir()
-	for path, text := range map[string]string{
-		filepath.Join(folder, "go.mod"):    "module x\n",
-		filepath.Join(home, "config.toml"): "[sandbox_workspace_write]\nwritable_roots = [\n  \"/mine/a]b\", # one\n  '/mine/c',\n]\n[x]\nwritable_roots = [\"/other\"]\n",
-	} {
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	if _, failed := h.Open(context.Background(), Order{Engine: "codex", Folder: folder}); failed != nil {
-		t.Fatal(failed.Text)
-	}
-	real, err := filepath.EvalSymlinks(cache)
-	if err != nil {
-		t.Fatal(err)
-	}
-	env = strings.Join(f.env, "\n")
-	if want := `"writable_roots":["/mine/a]b","/mine/c","` + real + `"]`; !strings.Contains(env, want) || strings.Contains(env, "CODEX_ACP_EXTERNAL_SANDBOX") || f.mode != "workspace-write" {
-		t.Errorf("no %s in %s, mode %s", want, env, f.mode)
-	}
-}
-
-// Claude Code asks also about what the user's own settings allow.
-func TestClaudeAsksFirst(t *testing.T) {
-	h, f := headWith(t, "claude", nil)
-	folder := t.TempDir()
-	if err := os.Mkdir(filepath.Join(folder, ".claude"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	for path, text := range map[string]string{
-		filepath.Join(os.Getenv("CLAUDE_CONFIG_DIR"), "settings.json"): `{"permissions":{"allow":["Bash(npm run:*)","Read","Edit"]}}`,
-		filepath.Join(folder, ".claude", "settings.json"):              `not readable`,
-	} {
-		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	openAsking(t, h, "claude", folder)
-	meta, _ := json.Marshal(f.opened["_meta"])
-	if want := `"ask":["Edit","Write","NotebookEdit","Bash","PowerShell","Bash(npm run:*)"]`; !strings.Contains(string(meta), want) || strings.Contains(string(meta), `"deny"`) {
-		t.Errorf("%s", meta)
-	}
-	if f.mode != "default" {
-		t.Errorf("mode %s", f.mode)
 	}
 }
 
@@ -212,49 +135,6 @@ func call(fields object) object {
 }
 
 func chosen(answer object) any { return answer["outcome"].(object)["optionId"] }
-
-// With "File changes: Free" Marshal says yes by itself, also to a command with
-// more rights.
-func TestFree(t *testing.T) {
-	for _, engine := range []string{"claude", "codex", "antigravity"} {
-		var got []any
-		h, _ := headWith(t, engine, func(f *fake, _ <-chan struct{}) object {
-			for i, fields := range []object{
-				{"kind": "execute", "rawInput": object{"command": "touch /tmp/x"}},
-				{"kind": "edit", "rawInput": object{"file_path": "/a.txt", "content": "x"}},
-				{"kind": "execute", "rawInput": object{"command": "sudo true"}},
-			} {
-				fields["toolCallId"] = string(rune('a' + i))
-				got = append(got, chosen(f.ask("session/request_permission", call(fields))))
-			}
-			f.text("agent_message_chunk", "m1", "Done.")
-			return object{"stopReason": "end_turn"}
-		})
-		s := start(t, h, engine)
-		lines := seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(q Question) string { t.Error("asked: " + q.Text); return "No" })
-		if !slices.Equal(got, []any{"yes", "yes", "yes"}) || !slices.Contains(lines, "activity done Run sudo true") ||
-			!slices.Contains(lines, "text Done.") || !strings.HasPrefix(lines[len(lines)-1], "finished") {
-			t.Errorf("%s: %q, %q", engine, got, lines)
-		}
-	}
-}
-
-// A user whose own Codex may change nothing unasked is asked all the same.
-func TestFreeKeepsTheUsersReadOnly(t *testing.T) {
-	h, _ := headWith(t, "codex", func(f *fake, _ <-chan struct{}) object {
-		f.ask("session/request_permission", call(object{"toolCallId": "a", "kind": "execute", "rawInput": object{"command": "touch x"}}))
-		return object{"stopReason": "end_turn"}
-	})
-	if err := os.WriteFile(filepath.Join(os.Getenv("CODEX_HOME"), "config.toml"), []byte("sandbox_mode = \"read-only\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	s := start(t, h, "codex")
-	asked := 0
-	seen(t, h, s, h.Send(context.Background(), s, Message{Text: "Go."}), func(Question) string { asked++; return "Yes" })
-	if asked != 1 {
-		t.Errorf("asked %d times", asked)
-	}
-}
 
 // Marshal's own tools are never asked about; those of others are, whatever they
 // call themselves.
@@ -297,7 +177,7 @@ func TestOwnTools(t *testing.T) {
 			f.text("agent_message_chunk", "m1", "Done.")
 			return object{"stopReason": "end_turn"}
 		})
-		s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), AskFirst: true, Tools: []ToolServer{{Name: "marshal memory", Command: here}}})
+		s, failed := h.Open(context.Background(), Order{Engine: engine, Folder: t.TempDir(), Tools: []ToolServer{{Name: "marshal memory", Command: here}}})
 		if failed != nil {
 			t.Fatal(failed.Text)
 		}
@@ -324,7 +204,7 @@ func TestTook(t *testing.T) {
 		f.text("agent_message_chunk", "m1", "Done.")
 		return object{"stopReason": "end_turn"}
 	})
-	s := startAsking(t, h, "codex")
+	s := start(t, h, "codex")
 	took := map[string]time.Duration{}
 	for e := range h.Send(context.Background(), s, Message{Text: "Go."}) {
 		switch {

@@ -159,16 +159,21 @@ func (h *Head) try(ctx context.Context, o Order, without string, tell func(strin
 	for _, tool := range o.Tools {
 		servers = append(servers, session.Server(tool))
 	}
+	var changed func(session.Modes)
+	if o.ModesChanged != nil {
+		changed = func(m session.Modes) { o.ModesChanged(modes(m, true)) }
+	}
 	talk, err := session.Open(ctx, session.Order{
 		Engine: o.Engine, Program: launch.Program, Args: launch.Args, Env: os.Environ(), Extra: launch.Env,
-		Folder: o.Folder, Model: o.Model, Effort: o.Effort, Instructions: o.Instructions, Servers: servers, AskFirst: o.AskFirst,
-		SignedIn: func(in bool) { h.signed(o.Engine, in) },
+		Folder: o.Folder, Model: o.Model, Effort: o.Effort, Instructions: o.Instructions, Servers: servers, Mode: o.Mode,
+		SignedIn: func(in bool) { h.signed(o.Engine, in) }, ModesChanged: changed,
 	}, h.reach.start)
 	if err != nil {
 		launch.Release()
 		return nil, launch.Version, err
 	}
 	h.reach.worked(o.Engine, launch.Version)
+	h.offers(o, talk.Modes())
 	release := sync.OnceFunc(launch.Release)
 	return &open{engine: o.Engine, talk: talk, end: func() error {
 		defer release()
