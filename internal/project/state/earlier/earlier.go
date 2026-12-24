@@ -13,7 +13,12 @@ import (
 
 // Reader reads what an earlier Marshal left for one folder. It never writes,
 // locks or removes anything there, nor in the histories of the engines.
-type Reader struct{ Folder string } // absolute, symbolic links resolved
+type Reader struct {
+	Folder string // absolute, symbolic links resolved
+
+	// anyone also reads what was said with an engine without an earlier Marshal.
+	anyone bool
+}
 
 // Before is what there is.
 type Before struct {
@@ -117,6 +122,12 @@ func (r Reader) Read() (Before, []string) {
 // a plain sentence when something in it had to be left out.
 func (r Reader) Turns(id string) ([]Turn, []string, error) {
 	from, name, _ := strings.Cut(id, "/")
+	if from == fromAnyone {
+		r.anyone = true
+		if from, name, _ = strings.Cut(name, "/"); !slices.ContainsFunc(engines, func(e engine) bool { return e.name == from }) {
+			return nil, nil, ErrGone
+		}
+	}
 	if !r.used() {
 		return nil, nil, ErrGone
 	}
@@ -152,6 +163,9 @@ func (r Reader) Turns(id string) ([]Turn, []string, error) {
 // used reports whether an earlier Marshal kept anything here. Without it no
 // engine's history is looked at.
 func (r Reader) used() bool {
+	if r.anyone {
+		return true
+	}
 	for _, name := range []string{stateName, journalName, tailName} {
 		if info, err := os.Stat(r.path(name)); err == nil && info.Mode().IsRegular() {
 			return true
@@ -164,6 +178,9 @@ func (r Reader) used() bool {
 // is said with this Marshal, or with none, in the same places as before: what
 // began after that moment is nothing of the earlier one.
 func (r Reader) lastUsed() time.Time {
+	if r.anyone {
+		return time.Date(9999, 1, 1, 0, 0, 0, 0, time.UTC) // there is no such moment
+	}
 	var last time.Time
 	for _, name := range []string{"", "claude", "codex", "opencode", "antigravity", "agy"} {
 		entries, _ := os.ReadDir(r.path(name))
