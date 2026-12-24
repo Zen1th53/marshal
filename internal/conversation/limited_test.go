@@ -122,7 +122,7 @@ func TestAPartOfAReplyIsNotDoneTwice(t *testing.T) {
 			out := make(chan Event, 3)
 			if len(received) == 1 {
 				out <- Event{Kind: TextPiece, Text: "Half of it"}
-				out <- Event{Kind: ActivityStep, Activity: Activity{ID: "a", Title: "Change main.go", State: ActivityDone, Output: "ok"}}
+				out <- Event{Kind: ActivityStep, Activity: Activity{ID: "a", Title: "Change main.go", State: ActivityDone, Output: "ok", Change: "+ a line"}}
 				out <- Event{Kind: Failed, Text: "Limit.", Limit: &Limit{}}
 			} else {
 				out <- Event{Kind: Finished}
@@ -141,7 +141,7 @@ func TestAPartOfAReplyIsNotDoneTwice(t *testing.T) {
 	}
 	c, err := h.Open(all[0].Conversation)
 	must(t, err)
-	if r := c.Turns[0].Reply; len(r) != 3 || r[0].Text != "Half of it" || r[1].Activity.Output != "ok" || r[2].Question.Answer != "now" {
+	if r := c.Turns[0].Reply; len(r) != 3 || r[0].Text != "Half of it" || r[1].Activity.Output != "ok" || r[1].Activity.Change != "+ a line" || r[2].Question.Answer != "now" {
 		t.Fatalf("saved: %+v", r)
 	}
 }

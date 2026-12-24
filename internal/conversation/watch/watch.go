@@ -17,6 +17,7 @@ const (
 	Waiting // what waits in a conversation has changed; there is no turn
 	Voices  // other models answer from the next message on; there is no turn
 	Moved   // the engine is in another permission mode; Turn is the last one, which is over
+	Settled // the user decided about a turn that was cut off
 )
 
 // News is one thing that happened to a turn. Q is a question.
@@ -127,6 +128,13 @@ func (b *Board[Q]) Chosen(conversation string) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	b.tell(News[Q]{Kind: Voices, Conversation: conversation})
+}
+
+// Settled tells that the user decided about a turn that was cut off.
+func (b *Board[Q]) Settled(conversation, turn string) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.tell(News[Q]{Kind: Settled, Conversation: conversation, Turn: turn})
 }
 
 // Moves tells that the engine went into another permission mode while no turn runs.

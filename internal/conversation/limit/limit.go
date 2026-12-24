@@ -54,6 +54,16 @@ func Ask(sentence string, until, now time.Time, others []Engine) (text string, c
 	return text, append(choices, Choice{ID: Now, Label: "Try again now"}, Choice{ID: Stop, Label: "Stop", No: true})
 }
 
+// Instead returns the question where the engine is not on this computer, which no waiting
+// and no second try repairs. sentence says so.
+func Instead(sentence string, others []Engine) (text string, choices []Choice) {
+	for _, e := range others {
+		choices = append(choices, Choice{ID: e.choice(), Label: "Go on with " + e.Title})
+	}
+	return strings.TrimSpace(sentence + "\nWhich engine should answer your message instead?"),
+		append(choices, Choice{ID: Stop, Label: "None", No: true})
+}
+
 // Chosen returns which of the offered engines a choice names.
 func Chosen(choice string, others []Engine) (chosen Engine, ok bool) {
 	for _, e := range others {
@@ -68,6 +78,9 @@ func Chosen(choice string, others []Engine) (chosen Engine, ok bool) {
 func Waiting(until, now time.Time) string {
 	return "Waiting for the limit until " + Clock(until, now) + ". Your message then goes out by itself."
 }
+
+// Over is the line that takes the place of Waiting when the reset has come.
+const Over = "The limit should be free again. Your message goes out now."
 
 // Clock writes a time for the user, with the day when it is not today.
 func Clock(at, now time.Time) string {

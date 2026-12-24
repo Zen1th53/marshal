@@ -36,6 +36,7 @@ type Event struct {
 	Limit    *Limit  // Failed; set when a usage limit is reached
 	Addition Addition
 	SignIn   *SignIn // Failed; nil when a sign-in is not what helps
+	Missing  bool    // Failed; the engine is not on this computer
 	Steps    []Step  // StepsTold: the whole list
 	Quiet    Quiet   // CommandQuiet
 }
@@ -94,6 +95,7 @@ type Activity struct {
 	// Output is the end of what it wrote, such as the last lines of a command.
 	Output string
 	Cut    bool          // the beginning of Output is missing
+	Change string        // what it changed in files, line by line
 	Took   time.Duration // 0 is not known
 }
 

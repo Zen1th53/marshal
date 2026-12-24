@@ -55,6 +55,7 @@ func (h *Head) advise(stop context.Context, live *running, m Message, isNew bool
 		ended.Stopped, ended.EndedByMarshal = true, r.EndedByMarshal
 	case result.Failure != "":
 		r.State, r.Failure, r.Button, r.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
+		r.Missing, ended.Missing = result.Missing, result.Missing
 		ended.Text, ended.Button, ended.SignIn, ended.Limit = r.Failure, r.Button, r.SignIn, (*Limit)(result.Limit)
 		ended.Silent = silent(SeatSecond, r.Failure, Turn{Facts: lead}, r.Facts)
 	}
@@ -126,6 +127,8 @@ func (h *Head) consult(stop context.Context, end context.CancelCauseFunc, a *adv
 			return incoming(ctx, h.guarded(a.mode, s.Handle, end, h.needs.Engine.Send(ctx, s.Handle, EngineMessage{Text: text, Files: m.Files})))
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
+		SoFar:  func(now reply.Result) { a.soFar(notes, now) },
+		Every:  h.every,
 	}, func(ev reply.Event) { a.tell(fromReply(ev)) })
 	result.Notes = append(notes, result.Notes...)
 	key = h.used(h.seconds, m.Conversation, s, result, introducing)

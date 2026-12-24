@@ -115,6 +115,15 @@ func (b *Book) Keep(conversation string, t Turn) error {
 	return b.save(h)
 }
 
+// Renew saves a turn once more that Keep has saved and that is not over yet. Nothing else of
+// the conversation is touched; Keep does that at the end of the turn.
+func (b *Book) Renew(conversation string, t Turn) error {
+	if b.store.Save(Record{Kind: kindTurn, Key: turnKey(conversation, t.ID), Time: t.Sent, Data: t.Body}) != nil {
+		return errWrite
+	}
+	return nil
+}
+
 // ChangeGoesOn changes Heading.GoesOn of a conversation. An error of change is passed on,
 // and nothing is changed then.
 func (b *Book) ChangeGoesOn(conversation string, change func(json.RawMessage) (json.RawMessage, error)) error {

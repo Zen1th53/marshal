@@ -36,6 +36,7 @@ type Head struct {
 	making   sync.Mutex     // held while room is made
 	spare    time.Duration  // added to the reset of a limit
 	look     time.Duration  // how often a question about a limit looks whether the reset has come
+	every    time.Duration  // how often a reply is saved while it comes
 	patience time.Duration  // how long an engine may take to accept an addition
 	tidying  sync.WaitGroup // what still writes after a turn has ended
 }

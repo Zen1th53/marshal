@@ -142,6 +142,9 @@ type Failure struct {
 	Button *Button
 	SignIn *SignIn // set when a sign-in helps, as in Event
 	Limit  *Limit  // set when a usage limit is reached, as in Event
+	// Missing says that the engine is not on this computer. The user is then asked, inside
+	// the same turn, which other one of Needs.TakeOver is to answer.
+	Missing bool
 }
 
 func (f *Failure) Error() string { return f.Text }
@@ -273,5 +276,5 @@ func (h *Head) Connect(n Needs) {
 	}, spokenText)
 	h.line = h.newLine(n.Store)
 	h.spare, h.look = cmp.Or(h.spare, limit.Spare), cmp.Or(h.look, 5*time.Second)
-	h.patience = cmp.Or(h.patience, 20*time.Second)
+	h.patience, h.every = cmp.Or(h.patience, 20*time.Second), cmp.Or(h.every, 2*time.Second)
 }

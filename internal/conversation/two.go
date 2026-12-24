@@ -2,7 +2,6 @@ package conversation
 
 import (
 	"context"
-	"sync"
 
 	"github.com/Zen1th53/marshal/internal/conversation/pair"
 )
@@ -31,20 +30,13 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 		}
 	}
 
-	var saving sync.Mutex // which of the two ended first
-	leadEnded := !asksLead
 	second := make(chan SecondReply, 1)
 	if asksSecond {
-		begun := *turn
+		lead := turn.Facts
 		go func() {
-			r := h.advise(stops[SeatSecond], live, m, isNew, begun.Facts)
+			r := h.advise(stops[SeatSecond], live, m, isNew, lead)
 			live.ended(SeatSecond)
-			saving.Lock()
-			if !leadEnded { // it is not lost when Marshal ends before the lead does
-				begun.SecondReply = &r
-				_ = h.keep(m.Conversation, begun)
-			}
-			saving.Unlock()
+			live.saved.second(r) // it is not lost when Marshal ends before the lead does
 			second <- r
 		}()
 	}
@@ -67,20 +59,10 @@ func (h *Head) answerInPair(stop context.Context, live *running, m Message, isNe
 		}
 		live.tell(ended)
 		last.Limit = nil
-		saving.Lock()
-		leadEnded = true
-		saving.Unlock()
+		live.saved.lead(*turn) // the second may still go on
 	}
 	if asksSecond {
-		var r SecondReply
-		select {
-		case r = <-second:
-		default:
-			if asksLead {
-				_ = h.keep(m.Conversation, *turn)
-			}
-			r = <-second
-		}
+		r := <-second
 		turn.SecondReply = &r
 		if r.Failure != "" {
 			turn.Silent = append(turn.Silent, *silent(SeatSecond, r.Failure, *turn, r.Facts))
@@ -111,10 +93,10 @@ func (live *running) inPair() bool {
 // onlySecond ends a turn in which only the second was asked.
 func (t *Turn) onlySecond(r SecondReply) Event {
 	t.State, t.CutOff, t.EndedByMarshal = r.State, false, r.EndedByMarshal
-	t.Failure, t.Button, t.SignIn = r.Failure, r.Button, r.SignIn
+	t.Failure, t.Button, t.SignIn, t.Missing = r.Failure, r.Button, r.SignIn, r.Missing
 	t.Facts.Duration = r.Facts.Duration
 	if r.State == TurnFailed {
-		return Event{Kind: Failed, Text: r.Failure, Button: r.Button, SignIn: r.SignIn}
+		return Event{Kind: Failed, Text: r.Failure, Button: r.Button, SignIn: r.SignIn, Missing: r.Missing}
 	}
 	return Event{Kind: Finished, Facts: r.Facts, Stopped: r.State == TurnStopped, EndedByMarshal: r.EndedByMarshal}
 }

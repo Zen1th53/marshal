@@ -1,8 +1,10 @@
 package conversation
 
 import (
+	"cmp"
 	"encoding/json"
 	"errors"
+	"slices"
 
 	"github.com/Zen1th53/marshal/internal/conversation/pair"
 )
@@ -17,6 +19,7 @@ var (
 	errSameModel = errors.New("This model answers here already. Choose another one.")
 	errNoSecond  = errors.New("Only one model answers here now.")
 	errNoTwo     = errors.New("Two models at once are not possible here.")
+	errNoChange  = errors.New("This is chosen already.") // never told to the user
 	errNoAdvice  = errors.New("There is nothing in this reply to act on.")
 )
 
@@ -24,11 +27,18 @@ var (
 type chosen struct {
 	Lead   *Settings `json:"lead,omitempty"` // nil when the lead stays
 	Second *Voice    `json:"second,omitempty"`
+	// ModeStays says that Lead works in the permission mode of the last turn, also when the
+	// engine or the user changes that one before the next message.
+	ModeStays bool `json:"modeStays,omitempty"`
 }
 
 func (c *chosen) on(now Settings) Settings {
 	if c.Lead != nil {
-		now = *c.Lead
+		lead := *c.Lead
+		if c.ModeStays && lead.Engine == now.Engine {
+			lead.PermissionMode, lead.ModeUnknown = now.PermissionMode, now.ModeUnknown
+		}
+		now = lead
 	}
 	now.Second = c.Second
 	return now
@@ -61,6 +71,56 @@ func (v Voice) lead(from Settings) Settings {
 		to.PermissionMode, to.ModeUnknown = from.PermissionMode, from.ModeUnknown
 	}
 	return to
+}
+
+// SetVoices is what a window calls when the user chose a model or an effort for an existing
+// conversation: lead answers from the next message on, beside second or, when that is nil,
+// alone. Every other window hears it as NewsVoices, so that both send the next message to the
+// same model, and what waits for the lead from before goes to this one too. The same choice
+// once more changes nothing and is no news. An empty Account stays with the engine. An empty
+// PermissionMode stays with the same engine; another one begins as Voice.lead says.
+func (h *Head) SetVoices(conversation string, lead Voice, second *Voice) error {
+	if lead.Engine == "" || second != nil && second.Engine == "" {
+		return errNoModel
+	}
+	if second != nil && h.needs.Engine.Modes == nil {
+		return errNoTwo
+	}
+	return h.choose(conversation, func(now Settings) (chosen, error) {
+		known := []Voice{now.voice()}
+		if now.Second != nil {
+			known = append(known, *now.Second)
+		}
+		whole := func(v Voice) Voice { // the windows name no accounts
+			at := slices.IndexFunc(known, func(k Voice) bool { return k.Engine == v.Engine && k.Model == v.Model })
+			if at < 0 {
+				at = slices.IndexFunc(known, func(k Voice) bool { return k.Engine == v.Engine })
+			}
+			if at >= 0 {
+				v.Account, v.PermissionMode = cmp.Or(v.Account, known[at].Account), cmp.Or(v.PermissionMode, known[at].PermissionMode)
+			}
+			return v
+		}
+		explicit := lead.PermissionMode
+		to := whole(lead).lead(now)
+		if explicit != "" {
+			to.PermissionMode, to.ModeUnknown = explicit, false
+		}
+		next := chosen{Lead: &to, ModeStays: to.Engine == now.Engine && to.PermissionMode == now.PermissionMode}
+		if second != nil {
+			v := whole(*second)
+			if v.is(Message{Engine: to.Engine, Account: to.Account, Model: to.Model}) {
+				return chosen{}, errSameModel
+			}
+			next.Second = &v
+		}
+		same := to
+		same.Second = now.Second
+		if same == now && (next.Second == nil) == (now.Second == nil) && (next.Second == nil || *next.Second == *now.Second) {
+			return chosen{}, errNoChange
+		}
+		return next, nil
+	})
 }
 
 // SetSecond lets a second model answer beside the present one, which is the lead then, or
@@ -123,6 +183,9 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 		return err
 	}
 	next, err := change(c.GoesOn)
+	if err == errNoChange {
+		return nil
+	}
 	if err != nil {
 		return err
 	}
@@ -137,7 +200,7 @@ func (h *Head) choose(conversation string, change func(now Settings) (chosen, er
 			return json.Marshal(with)
 		}
 		if next.Lead == nil && with.Chosen != nil { // one that was chosen before stays
-			next.Lead = with.Chosen.Lead
+			next.Lead, next.ModeStays = with.Chosen.Lead, with.Chosen.ModeStays
 		}
 		return json.Marshal(carried{Chosen: &next})
 	})

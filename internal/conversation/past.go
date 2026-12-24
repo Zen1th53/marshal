@@ -32,12 +32,15 @@ func (h *Head) Open(conversation string) (Conversation, error) {
 			continue // one damaged turn does not hide the others
 		}
 		if live != nil && live.turn == t.ID && (t.CutOff || t.SecondReply != nil && t.SecondReply.CutOff) {
-			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes = TurnRunning, false, false, nil, nil
+			// Follow tells all that has come, so nothing of it stands here.
+			t.State, t.CutOff, t.EndedByMarshal, t.Reply, t.Notes, t.Steps = TurnRunning, false, false, nil, nil, nil
 			if r := t.SecondReply; r != nil {
 				t.SecondReply = &SecondReply{State: TurnRunning, Facts: Facts{Engine: r.Facts.Engine, Model: r.Facts.Model, Sent: r.Facts.Sent}}
-				t.Steps, t.Silent, t.Failure, t.Button, t.SignIn = nil, nil, "", nil, nil
+				t.Silent, t.Failure, t.Button, t.SignIn, t.Missing = nil, "", nil, nil, false
 			}
-		} else if t.CutOff { // saved before EndedByMarshal was there
+		} else if t.CutOff || t.State == TurnStopped && t.Facts.Duration == 0 {
+			// Saved before EndedByMarshal was there. A reply that came to an end, also by the
+			// user's Stop, has a duration; without one Marshal was gone before the end.
 			t.EndedByMarshal = true
 		}
 		c.Turns = append(c.Turns, t)

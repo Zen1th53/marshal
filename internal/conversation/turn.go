@@ -63,6 +63,8 @@ type running struct {
 
 	actsOn string // as in Turn.ActsOn, from the start
 
+	saved *meanwhile // what has come of the turn; set when it begins
+
 	seat Seat // whose events tell tells; empty with one model
 	both bool // both models are asked
 }
@@ -271,6 +273,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	// The message is saved before it is sent. If that fails, saving the whole
 	// turn below fails as well and the user is told there.
 	_ = h.keep(m.Conversation, turn)
+	live.saved = h.saves(m.Conversation, turn)
 	begun()
 	live.kept = true
 	if live.queued {
@@ -284,6 +287,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	} else {
 		last = h.answers(stop, live, m, isNew, noMode, &turn)
 	}
+	live.saved.saver.End()
 	if h.keep(m.Conversation, turn) != nil && last.Kind == Finished {
 		last = Event{Kind: Failed, Text: unsavedSentence}
 	}
@@ -310,7 +314,8 @@ func (h *Head) answers(stop context.Context, live *running, m Message, isNew boo
 		last.Stopped, last.EndedByMarshal = true, turn.EndedByMarshal
 	case result.Failure != "":
 		turn.State, turn.Failure, turn.Button, turn.SignIn = TurnFailed, result.Failure, (*Button)(result.Button), (*SignIn)(result.SignIn)
-		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn}
+		turn.Missing = result.Missing
+		last = Event{Kind: Failed, Text: turn.Failure, Button: turn.Button, SignIn: turn.SignIn, Missing: turn.Missing}
 	default:
 		turn.State = TurnFinished
 	}
@@ -320,8 +325,8 @@ func (h *Head) answers(stop context.Context, live *running, m Message, isNew boo
 	return last
 }
 
-// reply gets the engine's reply over the conversation's session.
-func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool) reply.Result {
+// reply gets the engine's reply over the conversation's session. turn has what came before it.
+func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool, turn *Turn) reply.Result {
 	live.key = "" // of the engine before, after a limit
 	choice := session.Choice{Engine: m.Engine, Account: m.Account, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
 	earlier, err := h.earlier(m.Conversation, live.turn, isNew)
@@ -417,6 +422,8 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		},
 		Cancel: func() error { return h.needs.Engine.Cancel(s.Handle) },
 		Added:  live.added,
+		SoFar:  func(now reply.Result) { live.leadSoFar(*turn, notes, now) },
+		Every:  h.every,
 	}
 	result := reply.Run(stop, engine, func(ev reply.Event) {
 		if ev.Kind == reply.Asked { // open before it is shown, so that no click is too early
@@ -445,6 +452,7 @@ func failed(err error) reply.Result {
 	var failure *Failure
 	if errors.As(err, &failure) {
 		result.Button, result.SignIn, result.Limit = (*reply.Button)(failure.Button), (*reply.SignIn)(failure.SignIn), (*reply.Limit)(failure.Limit)
+		result.Missing = failure.Missing
 	}
 	return result
 }

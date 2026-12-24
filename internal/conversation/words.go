@@ -122,7 +122,8 @@ const (
 
 	// Progress is a plain line, in Text, about what happens before the reply can
 	// come, such as an installation. A new line replaces the one before it.
-	// Thinking stays on meanwhile, and the line is not saved.
+	// Thinking stays on meanwhile, except while the message waits for a limit, which can
+	// take hours. It holds until anything else of the reply comes, and it is not saved.
 	Progress EventKind = "progress"
 
 	// Answered says that a question has got its answer, in this window or in
@@ -189,6 +190,10 @@ type Event struct {
 	// same turn, so the Failed itself is not passed on.
 	Limit *Limit
 	Added *Added // only with AddedToTurn
+
+	// Missing is with Failed, and with VoiceEnded that failed: the engine is not on this
+	// computer, so to send the message to it again does not help.
+	Missing bool
 
 	// Voice says whose reply the event belongs to where two models are chosen. It is empty
 	// for what belongs to the whole turn, and always with one model.
@@ -268,6 +273,9 @@ type Activity struct {
 	Output string `json:"output,omitempty"`
 	// Cut says that the beginning of Output is missing.
 	Cut bool `json:"cut,omitempty"`
+	// Change is what the activity changed in files, also when nobody was asked about it:
+	// lines that begin with "- ", "+ " or two spaces, as in Question.Text. Mostly empty.
+	Change string `json:"change,omitempty"`
 	// Took is how long an ended activity ran, in nanoseconds. 0 is not known.
 	Took time.Duration `json:"took,omitempty"`
 }
@@ -361,7 +369,7 @@ type Turn struct {
 	Reply []Part    `json:"reply,omitempty"` // in the order it arrived
 	State TurnState `json:"state"`
 	// CutOff says that Marshal itself ended before the turn did, so nobody knows
-	// how far the engine came, or that the message was still waiting for a limit
+	// how far the engine came (Reply has what had come up to about two seconds before), or that the message was still waiting for a limit
 	// when its window or Marshal closed. State is then TurnStopped. While such a turn is the
 	// last one, a window offers two clicks: Head.SendAgain and Head.Leave.
 	CutOff bool `json:"cutOff,omitempty"`
@@ -376,6 +384,7 @@ type Turn struct {
 	EngineSession string `json:"engineSession,omitempty"`
 
 	Failure string  `json:"failure,omitempty"` // one plain sentence
+	Missing bool    `json:"missing,omitempty"` // with Failure; as in Event
 	Button  *Button `json:"button,omitempty"`  // with Failure; nil when no click helps
 	SignIn  *SignIn `json:"signIn,omitempty"`  // with Failure; nil when a sign-in is not what helps
 	Facts   Facts   `json:"facts"`
@@ -408,6 +417,7 @@ type SecondReply struct {
 	EndedByMarshal bool      `json:"endedByMarshal,omitempty"`
 	EngineSession  string    `json:"engineSession,omitempty"`
 	Failure        string    `json:"failure,omitempty"`
+	Missing        bool      `json:"missing,omitempty"`
 	Button         *Button   `json:"button,omitempty"`
 	SignIn         *SignIn   `json:"signIn,omitempty"`
 	Facts          Facts     `json:"facts"`
