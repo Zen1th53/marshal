@@ -35,8 +35,10 @@ const (
 	Click     // X, Y: the left button went down on this cell, counted from 0
 	WheelUp
 	WheelDown
-	Resized // Cols, Rows
-	Ended   // the terminal is gone or the program was told to end
+	LookedAt   // the terminal has the keyboard now
+	LookedAway // another program has it
+	Resized    // Cols, Rows
+	Ended      // the terminal is gone or the program was told to end
 )
 
 // Event is one thing that happened at the terminal.
@@ -63,6 +65,7 @@ var sequences = map[string]Kind{
 	"H": Home, "1~": Home, "F": End, "4~": End,
 	"5~": PageUp, "6~": PageDown, "3~": Delete,
 	"1;5D": WordLeft, "1;3D": WordLeft, "1;5C": WordRight, "1;3C": WordRight,
+	"I": LookedAt, "O": LookedAway,
 	"13;2u": NewLine, "27;2;13~": NewLine,
 }
 

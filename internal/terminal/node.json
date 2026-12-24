@@ -6,7 +6,8 @@
     "actions",
     "device",
     "editor",
-    "files"
+    "files",
+    "attention"
   ],
   "imports": [
     "golang.org/x/term",
