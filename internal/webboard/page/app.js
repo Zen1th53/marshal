@@ -1130,6 +1130,9 @@
       if (logs) consoleLogs = logs[1].mountConsoleLogsView({logs: $("console-logs"), nav}, logs[0]);
       var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
         get: evGet, newSettingRequest,
+        // One operation on the open review, at the Board's address for it. TEMP WEBARCH3
+        reviewAct: (path, body) => boardFetch(path, {method: "POST", headers: Object.assign(auth(), {"Content-Type": "application/json"}), credentials: "omit", cache: "no-store",
+          body: JSON.stringify(body)}).then(r => r.json().catch(() => ({})).then(d => ({ok: r.ok, code: r.status, d}))),
         // One press, and the open review's Accept.
         newWorkRequest, sendNow: sendCommandNow, review: {accept: arvPressAccept, unblock: arvPressUnblock},
         previewSetting: function (body, button, applied) {

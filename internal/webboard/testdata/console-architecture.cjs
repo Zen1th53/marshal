@@ -5,7 +5,8 @@ const fixture = require('./architecture-fixture.cjs');
 const read = path => fs.readFileSync(path, 'utf8');
 const source = read('page/console-architecture.js');
 const css = read('page/console-architecture.css');
-const ready = import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
+const module64 = text => 'data:text/javascript;base64,' + Buffer.from(text).toString('base64');
+const ready = import(module64(source.replace('./console-architecture-review.js', module64(read('page/console-architecture-review.js')))));
 
 class Node {
   constructor(tag) {

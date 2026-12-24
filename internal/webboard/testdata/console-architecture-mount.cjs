@@ -15,7 +15,7 @@ const address = vm.runInNewContext(read("testdata/architecture-review.cjs").matc
 
 function page(hash = "#console") {
   const storage = new Map([["marshal-board-session", "fixture"]]);
-  const reads = [], posts = [], imports = [];
+  const reads = [], doors = [], posts = [], imports = [];
   const note = {op: "architecture/note.add", target: {kind: "architecture-element", id: "part"},
     revision: 2, token: "first"};
   const open = {op: "team/architecture.open", target: {kind: "team", id: "architecture"},
@@ -45,6 +45,8 @@ function page(hash = "#console") {
         return reply({requestId: body.requestId, status: "applied"});
       }
       if (path === "/api/act/receipts/restored") return reply({requestId: "restored", status: "applied"});
+      // A Board that does not pass the review on knows no address below it.
+      if (path.startsWith("/api/architecture/review/")) { doors.push(path); return reply({}, 404); }
       reads.push(path);
       if (path === "/api/architecture/review") return reply({key: frame.review.key, url: address});
       if (path === "/api/architecture?kind=THEN&revision=1") return reply({...snapshot, selected: snapshot.history[0]});
@@ -105,8 +107,11 @@ function page(hash = "#console") {
   // review, command and recovery paths, skipping unrelated Board paints.
   env.load = path => {
     imports.push(path);
-    const source = read("page" + path).replace(/^export /gm, "");
-    const names = path.endsWith("-adapter.js") ? "mountConsoleArchitecture" : "advancedNavigation, architecture";
+    // The map's own import: the review's file, read in front of it.
+    const source = read("page" + path).replace(/^import .* from "\.(\/[\w-]+\.js)";$/m, (_, file) =>
+      "const { reviewDesk, reviewPanels, placeKey, placeOfRequest } = (() => {" + read("page" + file).replace(/^export /gm, "") +
+      "\nreturn { reviewDesk, reviewPanels, placeKey, placeOfRequest };})();").replace(/^export /gm, "");
+    const names = path.endsWith("-adapter.js") ? "mountConsoleArchitecture" : "advancedNavigation, architecture, openReviewDesk";
     return Promise.resolve(vm.runInContext("(() => {" + source + "\nreturn {" + names + "};})()", env));
   };
   for (const name of ["marks", "thread-turn", "thread", "composer", "conversation"]) vm.runInContext(read("page/console-" + name + ".js"), env);
@@ -122,7 +127,7 @@ function page(hash = "#console") {
         activate: id => consoleArchitecture.activate(id)});
     })();`), env);
   events.dispatchEvent(new Event("DOMContentLoaded"));
-  return {env, doc, get, nav, map, frame, preference, note, storage, reads, posts, imports, reply, snapshot,
+  return {env, doc, get, nav, map, frame, preference, note, storage, reads, doors, posts, imports, reply, snapshot,
     show() { env.onFrame(JSON.stringify(frame)); },
     go(hash) { env.location.hash = hash; window.dispatchEvent(new Event("hashchange")); },
     view(name) { env.button(nav, name).click(); },
@@ -163,6 +168,7 @@ test("Advanced only, no Security action or route, no late mount, reversible Chat
   assert.equal(p.get("console-composer").hidden, true);
   p.show();
   assert.deepEqual(p.reads, ["/api/architecture"]);
+  assert.deepEqual(p.doors, ["/api/architecture/review/builders?key="], "asked once whether the Board passes a review on");
   p.view("Chat");
   assert.equal(p.map.hidden, true);
   assert.equal(p.get("console-composer").querySelector("textarea"), editor);
@@ -260,13 +266,15 @@ test("accepted fallback, live review and revision survive frame and view changes
   p.find("Before · revision 1").click();
   await settle();
   const history = "/api/architecture?kind=THEN&revision=1";
-  assert.equal(p.reads.at(-1), history);
+  const maps = () => p.reads.filter(r => !r.endsWith("/review"));
+  assert.equal(maps().at(-1), history);
   p.view("Chat");
   p.view("Architecture");
   await settle();
-  assert.equal(p.reads.at(-1), history);
+  assert.equal(maps().at(-1), history);
   assert.equal(p.get("ar-review-frame"), iframe);
-  assert.equal(p.reads.filter(r => r.endsWith("/review")).length, 1);
+  // Its page once, the map's own reading once, and once more when it is seen again.
+  assert.equal(p.reads.filter(r => r.endsWith("/review")).length, 3);
 });
 
 test("reconnect reads once, project and session changes retire pending work", async () => {

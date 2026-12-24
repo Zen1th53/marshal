@@ -12,7 +12,7 @@ import (
 func TestConsoleArchitectureAssets(t *testing.T) {
 	s := Server{port: "8080"}
 	handler := s.Handler()
-	for _, name := range []string{"console-architecture.js", "console-architecture-adapter.js", "console-architecture.css"} {
+	for _, name := range []string{"console-architecture.js", "console-architecture-adapter.js", "console-architecture-review.js", "console-architecture.css"} {
 		want, err := pageFS.ReadFile("page/" + name)
 		if err != nil {
 			t.Fatal(err)

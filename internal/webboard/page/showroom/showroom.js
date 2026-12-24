@@ -245,13 +245,54 @@
     if (review?.scene !== scene.id) review = {scene: scene.id, state: JSON.parse(JSON.stringify(scene.review["/api/review"]))};
     return review.state;
   }
+  // One request on the review, as the review keeps it. The answer is of the
+  // showroom and says so. TEMP WEBARCH3
+  let requests = 0;
+  function reviewAsked(state, asked) {
+    const find = id => state.comments.find(c => c.id === id);
+    if (asked.action === "builder") {
+      state.builders = {...state.builders};
+      if (asked.builder === "auto") delete state.builders[asked.component_id];
+      else state.builders[asked.component_id] = asked.builder;
+      return json(state);
+    }
+    if (asked.action === "withdraw") {
+      for (let c = find(asked.request_id); c && !c.resolved; c = find(c.followup_to)) Object.assign(c, {resolved: true, withdrawn: true});
+      return json(state);
+    }
+    const again = asked.action === "retry" && find(asked.request_id);
+    const next = again ? {...again} : {target: asked.target, request_type: asked.request_type, comment: asked.comment, ...(asked.followup_to ? {followup_to: asked.followup_to} : {}),
+      ...(asked.derived ? {derived: {part: asked.derived.part, dir: asked.derived.dir, elements: asked.derived.items.map(i => ({...i, name: asked.derived.name || i.path.split("/").at(-1)}))}} : {})};
+    for (const key of ["withdrawn", "superseded_by", "error", "reply", "questions"]) delete next[key];
+    Object.assign(next, {id: "synthetic-request-" + ++requests, status: "running", resolved: false, revision: state.revision, digest: state.digest});
+    if (again) Object.assign(again, {resolved: true, superseded_by: next.id});
+    if (next.request_type === "change" && !next.derived) state.approved = false;
+    state.comments = [...state.comments, next];
+    setTimeout(() => {
+      if (next.withdrawn) return;
+      Object.assign(next, {status: "answered", resolved: true, reply: "This is the showroom: no Marshal reads here. In Marshal its answer comes in this place" + (next.request_type === "change" ? ", with a new drawing." : ".")});
+      for (let c = find(next.followup_to); c; c = find(c.followup_to)) c.resolved = true;
+    }, 2600);
+    return json(state);
+  }
+  // The Board's own address of the review. TEMP WEBARCH3
+  const doorPath = "/api/architecture/review/";
+  function reviewDoor(at, options) {
+    if (!frame.review?.key || !scene.review) return soon({error: "No architecture review is open."}, 404);
+    const name = at.pathname.slice(doorPath.length);
+    if (name === "act") return new Promise(done => setTimeout(() => done(showroomReview.read("/api/review", options)), 240));
+    at.searchParams.delete("key");
+    const kept = scene.review["/api/" + name + at.search];
+    return soon(kept || {error: name === "codeview" ? "This part has no code yet." : "Not recorded."}, kept ? 200 : 404, name === "codeview" ? 420 : 60);
+  }
   // The review page is Marshal's own, running in a frame without its server.
   globalThis.showroomReview = {
     read(path, options) {
       if (path === "/api/review") {
         const state = reviewState();
         if (options?.body) {
-          if (JSON.parse(options.body).action !== "approve") return json({error: "The showroom has no Marshal to answer a request."}, 409);
+          const asked = JSON.parse(options.body);
+          if (asked.action !== "approve") return reviewAsked(state, asked);
           state.approved = true;
           setTimeout(() => {
             frame.decision = null;
@@ -436,6 +477,11 @@
       return soon({status: "done", text: "Done."});
     }
     if (body.action !== "cmd") return soon({status: "done", text: "Done."});
+    if (body.op === "team/architecture.open" && scene.review) { // TEMP WEBARCH3
+      frame.review = {key: scene.reads["/api/architecture/review"].body.key, readOnly: true};
+      setTimeout(send, 120);
+      return soon({requestId: body.requestId, status: "applied", text: "Opened."});
+    }
     const key = body.payload?.key || body.target.id, value = body.payload?.value;
     if (key === "console-display") {
       display = {preference: JSON.parse(value).preference, revision: (frame.settingsActions.console?.revision || 0) + 1};
@@ -546,6 +592,7 @@
     if (!at.pathname.startsWith("/api/")) return network(path, options);
     if (at.pathname === "/api/events") return Promise.resolve().then(() => events(options.signal));
     if (down) return Promise.reject(new TypeError("offline"));
+    if (at.pathname.startsWith(doorPath)) return reviewDoor(at, options); // TEMP WEBARCH3
     const body = typeof options.body === "string" ? JSON.parse(options.body) : null;
     const kept = !body && read(at); 
     if (kept) return kept;
