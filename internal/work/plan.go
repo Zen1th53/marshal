@@ -6,6 +6,7 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/Zen1th53/marshal/internal/work/goal"
 	"github.com/Zen1th53/marshal/internal/work/plain"
 	"github.com/Zen1th53/marshal/internal/work/plan"
 )
@@ -19,15 +20,40 @@ const (
 // Finished and was not stopped, the new tasks stand after those that were there,
 // which stay as they are.
 func (h *Head) Plan(ctx context.Context, o PlanOrder) <-chan Event {
-	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
-		return refuse("There is no order to plan yet.")
+	j, err := h.newPlan(ctx, o, false, false)
+	if err != nil {
+		return refuse(err.Error())
 	}
-	return h.start(ctx, about{what: "plan", title: oneLine(o.Text, 80)}, func(ctx context.Context, j *job) Event {
+	return j.watch(ctx, true)
+}
+
+// newPlan plans an order. With change the order is what is to change in the open
+// tasks, and the answer takes their place.
+func (h *Head) newPlan(ctx context.Context, o PlanOrder, change, chat bool) (*job, error) {
+	if strings.TrimSpace(o.Text) == "" && len(o.Files) == 0 {
+		return nil, errors.New("There is no order to plan yet.")
+	}
+	var open []Task
+	if change {
+		var err error
+		if open, err = h.openTasks(); err != nil {
+			return nil, err
+		}
+		if len(open) == 0 {
+			return nil, errors.New("There is no open task to change.")
+		}
+	}
+	return h.begin(ctx, about{what: "plan", title: oneLine(o.Text, 80), chat: chat}, func(ctx context.Context, j *job) Event {
 		choice, err := h.settled(o.Engine)
 		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
-		answer, last := h.converse(ctx, j, Planner, h.needs.Folder, choice, Message{Text: plan.Brief(o.Text), Files: o.Files})
+		g, _ := h.Goal()
+		text := plan.Brief(o.Text) + g.notes()
+		if change {
+			text += goal.Change(plan.Write(toPlan(open)))
+		}
+		answer, last := h.converse(ctx, j, Planner, h.needs.Folder, choice, Message{Text: text, Files: o.Files})
 		if last.Kind == Failed || last.Stopped {
 			return last
 		}
@@ -39,7 +65,12 @@ func (h *Head) Plan(ctx context.Context, o PlanOrder) <-chan Event {
 		for i, t := range tasks {
 			tasks[i] = plan.Task{Title: plain.Text(t.Title, named), Do: plain.Text(t.Do, named), Done: plain.Text(t.Done, named)}
 		}
-		if err := h.addTasks(tasks); err != nil {
+		if change {
+			err = h.replaceOpen(open, tasks)
+		} else if err = h.addTasks(tasks); err == nil {
+			h.ordered(o.Text)
+		}
+		if err != nil {
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 		return last
@@ -66,11 +97,7 @@ func (h *Head) TasksText() (string, error) {
 	if err != nil {
 		return "", err
 	}
-	var list []plan.Task
-	for _, t := range tasks {
-		list = append(list, plan.Task{Title: t.Title, Do: t.Do, Done: t.Done})
-	}
-	return plan.Write(list), nil
+	return plan.Write(toPlan(tasks)), nil
 }
 
 // SaveTasksText takes the edited text and returns the list it gives. Any text is
@@ -101,6 +128,7 @@ func (h *Head) addTasks(list []plan.Task) error {
 
 // keepTasks saves a list in the place of the old one. A task whose title stayed keeps its ID.
 func (h *Head) keepTasks(list []plan.Task) ([]Task, error) {
+	defer h.wake()
 	h.records.Lock()
 	defer h.records.Unlock()
 	known := map[string][]string{}

@@ -34,6 +34,7 @@ func (h *Head) TaskList() ([]Planned, error) {
 		}
 		list = append(list, p)
 	}
+	h.arranged(list)
 	return list, nil
 }
 

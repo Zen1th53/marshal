@@ -1,0 +1,172 @@
+package work
+
+import (
+	"errors"
+	"slices"
+	"strings"
+
+	"github.com/Zen1th53/marshal/internal/work/order"
+	"github.com/Zen1th53/marshal/internal/work/plan"
+)
+
+const besideKey = "beside"
+
+// beside is what is kept of a task beside its text, by its ID.
+type beside struct {
+	After, Files []string
+}
+
+var errNoTask = errors.New("This task is not in the list any more.")
+
+func (h *Head) besides() (map[string]beside, error) {
+	all := map[string]beside{}
+	if _, err := h.loadJSON(planKind, besideKey, &all); err != nil {
+		return map[string]beside{}, errors.New("What the tasks wait for could not be read.")
+	}
+	return all, nil
+}
+
+// AddTask puts one task at the end of the list. Its ID is made here.
+func (h *Head) AddTask(t Task) (Task, error) {
+	t.Title, t.Do, t.Done = oneLine(t.Title, 200), strings.TrimSpace(t.Do), strings.TrimSpace(t.Done)
+	if t.Title == "" {
+		t.Title = oneLine(t.Do, 72)
+	}
+	if t.Title == "" {
+		return t, errors.New("This task has no text yet.")
+	}
+	t.ID = newID()
+	return t, h.changeTasks(func(tasks []Task) ([]Task, error) { return append(tasks, t), nil })
+}
+
+// ChangeTask replaces the text of the task with the same ID.
+func (h *Head) ChangeTask(t Task) error {
+	t.Title, t.Do, t.Done = oneLine(t.Title, 200), strings.TrimSpace(t.Do), strings.TrimSpace(t.Done)
+	if t.Title == "" {
+		return errors.New("A task needs a title.")
+	}
+	return h.changeTasks(func(tasks []Task) ([]Task, error) {
+		at := slices.IndexFunc(tasks, func(old Task) bool { return old.ID == t.ID })
+		if at < 0 {
+			return nil, errNoTask
+		}
+		tasks[at] = t
+		return tasks, nil
+	})
+}
+
+// DropTask takes one task out of the list. Work that was built for it stays, and
+// tasks that waited for it do not wait any more.
+func (h *Head) DropTask(id string) error {
+	return h.changeTasks(func(tasks []Task) ([]Task, error) {
+		at := slices.IndexFunc(tasks, func(t Task) bool { return t.ID == id })
+		if at < 0 {
+			return nil, errNoTask
+		}
+		return slices.Delete(tasks, at, at+1), nil
+	})
+}
+
+func (h *Head) changeTasks(how func([]Task) ([]Task, error)) error {
+	defer h.wake()
+	h.records.Lock()
+	defer h.records.Unlock()
+	tasks, err := h.Tasks()
+	if err != nil {
+		return err
+	}
+	if tasks, err = how(tasks); err != nil {
+		return err
+	}
+	return h.storeTasks(tasks)
+}
+
+// Arrange says for which other tasks one waits, by their IDs, and to which files
+// it keeps. A path that ends in "/" is a folder. Both lists replace the old ones;
+// an empty one takes the limit away. A worker of a task that waits starts by
+// itself when the work before it is merged.
+func (h *Head) Arrange(task string, after, files []string) error {
+	defer h.wake()
+	h.records.Lock()
+	defer h.records.Unlock()
+	tasks, err := h.Tasks()
+	if err != nil {
+		return err
+	}
+	all, err := h.besides()
+	if err != nil {
+		return err
+	}
+	there := func(id string) bool { return slices.ContainsFunc(tasks, func(t Task) bool { return t.ID == id }) }
+	if !there(task) || slices.ContainsFunc(after, func(id string) bool { return !there(id) }) {
+		return errNoTask
+	}
+	if order.Circle(task, after, func(id string) []string { return all[id].After }) {
+		return errors.New("These tasks would wait for each other for ever, so nothing was changed.")
+	}
+	for id := range all {
+		if !there(id) {
+			delete(all, id)
+		}
+	}
+	all[task] = beside{After: slices.Compact(slices.Sorted(slices.Values(after))), Files: order.Files(files)}
+	if h.saveJSON(planKind, besideKey, all) != nil {
+		return errors.New("This could not be saved.")
+	}
+	return nil
+}
+
+// arranged fills in what is kept beside the tasks. A record that cannot be read
+// leaves the tasks as they are.
+func (h *Head) arranged(list []Planned) {
+	all, _ := h.besides()
+	for i := range list {
+		one := all[list[i].Task.ID]
+		list[i].Files = one.Files
+		for _, id := range one.After {
+			if slices.ContainsFunc(list, func(p Planned) bool { return p.Task.ID == id }) {
+				list[i].After = append(list[i].After, id)
+			}
+		}
+		for _, other := range list {
+			if other.Task.ID != list[i].Task.ID && other.State != TaskDone && list[i].State != TaskDone && order.Share(one.Files, all[other.Task.ID].Files) {
+				list[i].Shares = append(list[i].Shares, other.Task.ID)
+			}
+		}
+	}
+}
+
+// besideText is what a worker is told beside its task.
+func (h *Head) besideText(task string) string {
+	text := ""
+	if all, _ := h.besides(); len(all[task].Files) > 0 {
+		text += "\nChange only these files, and say at the end when that was not enough: " + strings.Join(all[task].Files, ", ")
+	}
+	if command := h.testCommand(); command != "" {
+		text += "\nThe project's tests are run with: " + command
+	}
+	g, _ := h.Goal()
+	return text + g.notes()
+}
+
+func (h *Head) testCommand() string { return strings.TrimSpace(h.rules().TestCommand) }
+
+// openTasks are the tasks that nobody works on and that brought nothing yet.
+func (h *Head) openTasks() ([]Task, error) {
+	list, err := h.TaskList()
+	var open []Task
+	for _, p := range list {
+		if p.State == TaskOpen {
+			open = append(open, p.Task)
+		}
+	}
+	return open, err
+}
+
+func toPlan(tasks []Task) []plan.Task {
+	var list []plan.Task
+	for _, t := range tasks {
+		list = append(list, plan.Task{Title: t.Title, Do: t.Do, Done: t.Done})
+	}
+	return list
+}

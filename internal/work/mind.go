@@ -252,10 +252,12 @@ func (h *Head) Jobs() []Job {
 func (h *Head) loadJSON(kind, key string, to any) (found bool, err error) {
 	r, found, err := h.needs.Store.Load(kind, key)
 	if err == nil && found {
-		err = json.Unmarshal(r.Data, to)
+		err = readRecord(r, to)
 	}
 	return found, err
 }
+
+func readRecord(r Record, to any) error { return json.Unmarshal(r.Data, to) }
 
 func (h *Head) saveJSON(kind, key string, what any) error {
 	data, err := json.Marshal(what)

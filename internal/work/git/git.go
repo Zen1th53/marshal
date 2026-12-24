@@ -52,16 +52,16 @@ const Most = 16 << 20
 const TooMuch = "This is more than Marshal reads at once (16 MB)."
 
 type limited struct {
-	bytes.Buffer
+	text bytes.Buffer // not embedded: its ReadFrom would go around Write
 	full bool
 }
 
 func (l *limited) Write(p []byte) (int, error) {
-	if l.Len()+len(p) > Most {
+	if l.text.Len()+len(p) > Most {
 		l.full = true
 		return 0, errors.New(TooMuch)
 	}
-	return l.Buffer.Write(p)
+	return l.text.Write(p)
 }
 
 func run(ctx context.Context, dir string, more, args []string) (string, string, int) {
@@ -79,13 +79,13 @@ func run(ctx context.Context, dir string, more, args []string) (string, string, 
 	case out.full || says.full:
 		return "", TooMuch, -1
 	case err == nil:
-		return out.String(), says.String(), 0
+		return out.text.String(), says.text.String(), 0
 	case errors.Is(err, exec.ErrNotFound):
 		return "", "Git is not installed on this computer.", -1
 	case errors.As(err, &exit):
-		return out.String(), says.String(), exit.ExitCode()
+		return out.text.String(), says.text.String(), exit.ExitCode()
 	}
-	return out.String(), err.Error(), -1
+	return out.text.String(), err.Error(), -1
 }
 
 // surroundings are Marshal's own variables without those that point git to

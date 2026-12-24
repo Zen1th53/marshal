@@ -39,6 +39,9 @@ type Folder struct {
 	Branch string // empty for a folder without a branch
 }
 
+// In is a folder of the project in this copy of it.
+func (f Folder) In(sub string) string { return filepath.Join(f.Path, filepath.FromSlash(sub)) }
+
 // Look finds the repository of the project's folder. The text of an error is a
 // sentence for the user, here and in all of this node.
 func (w *Workers) Look(ctx context.Context, project string) (Place, error) {
@@ -99,7 +102,8 @@ func (w *Workers) add(ctx context.Context, p Place, id, commit string, how ...st
 	if _, says, code := w.Git(ctx, p.Top, args...); code != 0 {
 		return Folder{}, errors.New("Git could not make a folder for the worker: " + reason(says))
 	}
-	f := Folder{Path: path, Work: filepath.Join(path, filepath.FromSlash(p.Sub))}
+	f := Folder{Path: path}
+	f.Work = f.In(p.Sub)
 	// The project's folder may be in no commit yet.
 	if err := os.MkdirAll(f.Work, 0o700); err != nil {
 		return f, errors.New("The project's folder could not be made for the worker.")

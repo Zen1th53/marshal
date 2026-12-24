@@ -1,0 +1,131 @@
+package work
+
+import (
+	"fmt"
+	"strings"
+)
+
+// mostRuns is how many pieces of work a digest tells of.
+const mostRuns = 15
+
+// Digest tells an engine in plain text how the work is: the tasks, what runs, what
+// waits for the user and what was found. It has ids in it, so it is not for a screen.
+func (h *Head) Digest() (string, error) {
+	tasks, err := h.TaskList()
+	if err != nil {
+		return "", err
+	}
+	runs, err := h.Runs()
+	if err != nil {
+		return "", err
+	}
+	var b strings.Builder
+	say := func(format string, args ...any) { fmt.Fprintf(&b, format+"\n", args...) }
+	if len(tasks) == 0 {
+		say("The task list is empty.")
+	} else {
+		say("The task list:")
+	}
+	words := map[TaskState]string{TaskOpen: "open", TaskRunning: "a worker is at it", TaskWaits: "built, waits for the user's word", TaskDone: "merged"}
+	for _, t := range tasks {
+		say("- task %s: %s (%s)", t.Task.ID, t.Task.Title, words[t.State])
+		if len(t.After) > 0 && t.State != TaskDone {
+			say("  waits for: %s", strings.Join(t.After, ", "))
+		}
+		if len(t.Shares) > 0 {
+			say("  touches the same files as: %s", strings.Join(t.Shares, ", "))
+		}
+	}
+	if len(runs) == 0 {
+		say("No worker has been started yet.")
+	} else {
+		say("\nThe work, the newest first:")
+	}
+	for i, r := range runs {
+		if i >= mostRuns && r.State != Running {
+			say("(%d older ones are left out.)", len(runs)-i)
+			break
+		}
+		say("- run %s: %s: %s", r.ID, oneLine(r.Task.Title, 120), stateWords(r))
+		if r.Engine != "" {
+			say("  by %s", strings.TrimSpace(r.Engine+" "+r.Model))
+		}
+		if r.Branch != "" && r.State != Running {
+			say("  changed %d files, +%d -%d", r.Files, r.Added, r.Removed)
+		}
+		for _, one := range []struct{ what, text string }{
+			{"why", r.Why}, {"waits", r.Waits}, {"what followed", r.Follow}, {"no review", r.ReviewWhy},
+			{"the merge was refused for", strings.Join(r.Conflict, ", ")}, {"went on in run", r.Next},
+		} {
+			if one.text != "" {
+				say("  %s: %s", one.what, one.text)
+			}
+		}
+		if r.Question != nil {
+			say("  asks the user, who answers with a click: %s", oneLine(r.Question.Text, 300))
+		}
+		if r.Reviewing {
+			say("  is being reviewed")
+		}
+		if v := r.Review; v != nil && r.State != RunAccepted {
+			say("  the review by %s found: %d", v.Engine, len(v.Findings))
+			for n, f := range v.Findings {
+				if n == 10 {
+					say("    (more are left out)")
+					break
+				}
+				say("    %s %s: %s", f.Serious, f.Place, oneLine(f.Wrong, 300))
+			}
+		}
+		if c := r.Check; c != nil {
+			say("  the tests: %s. %s", c.State, c.Why)
+		}
+		if r.Report != "" && r.State != RunAccepted && r.Next == "" {
+			say("  it wrote: %s", oneLine(r.Report, 600))
+		}
+	}
+	for _, j := range h.Jobs() {
+		if j.What == "plan" || j.What == "design" || j.What == "check" || j.What == "review" && j.Run == "" {
+			say("Also runs now: %s, %s", j.What, j.Title)
+		}
+	}
+	if g, err := h.Goal(); err == nil {
+		if g.Design != "" {
+			say("\nThere is a design:\n%s", oneLine(g.Design, 1500))
+		}
+		if g.Review != nil {
+			say("\nFresh eyes on the plan found: %d", len(g.Review.Findings))
+			for _, f := range g.Review.Findings {
+				say("  %s %s: %s", f.Serious, f.Place, oneLine(f.Wrong, 300))
+			}
+		}
+	}
+	return b.String(), nil
+}
+
+func stateWords(r Run) string {
+	switch r.State {
+	case Running:
+		if r.Waits != "" {
+			return "has not started yet"
+		}
+		if r.Silent {
+			return "runs, but nothing was heard from it for a while"
+		}
+		return "runs"
+	case RunFinished:
+		if r.Empty {
+			return "finished and changed nothing"
+		}
+		return "finished, waits for the user's word"
+	case RunStopped:
+		return "stopped, its work is kept"
+	case RunFailed:
+		return "failed, its work is kept"
+	case RunAccepted:
+		return "merged into " + r.Into
+	case RunDeclined:
+		return "put aside"
+	}
+	return string(r.State)
+}

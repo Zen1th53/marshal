@@ -125,7 +125,7 @@ func (h *Head) build(ctx context.Context, j *job, o BuildOrder, from *kept, told
 		return h.endRun(k, fail(err))
 	}
 
-	text := brief(task) + h.beside(task.ID)
+	text := brief(task) + h.besideText(task.ID)
 	if from != nil {
 		text += rework.Brief(told)
 	}
