@@ -7,7 +7,8 @@
     "logs",
     "places",
     "computer",
-    "running"
+    "running",
+    "backup"
   ],
   "imports": ["modernc.org/sqlite", "golang.org/x/sys"]
 }
