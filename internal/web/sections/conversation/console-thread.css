@@ -120,6 +120,24 @@
   font: 12px/1.5 var(--ct-mono);
   font-variant-numeric: tabular-nums;
 }
+.console-thread .ct-link { color: var(--accent); text-decoration: underline; text-underline-offset: 3px; }
+/* A place on the computer: marked words, and a press copies the whole path. */
+.console-thread .ct-path {
+  display: inline;
+  min-height: 0;
+  margin: 0;
+  padding: 0 4px;
+  border: 0;
+  border-radius: 4px;
+  background: var(--hover);
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: copy;
+}
+.console-thread .ct-path:hover { color: var(--accent); }
+.console-thread .ct-path[data-said]::after { content: " · " attr(data-said); color: var(--ct-muted); font-size: 12px; }
 .console-thread .ct-open {
   display: inline-flex;
   align-items: center;

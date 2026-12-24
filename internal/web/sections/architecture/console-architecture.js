@@ -477,9 +477,10 @@ const layerNames = { // the word on the button, its full name, what it marks
   logic: ["Logic tags", "Show logic tags", "the parts whose steps are drawn"],
   problems: ["Problems", "Show problems", "where something is wrong"],
   changes: ["Changes", "Show changes", "what is new or changed"],
-  functions: ["Functions", "Show functions", "how far the functions of a part are"]
+  functions: ["Functions", "Show functions", "how far the functions of a part are"],
+  areas: ["Areas", "Show areas", "which parts belong together"]
 };
-const layerDefaults = { edges: true, access: false, logic: false, problems: true, changes: true, functions: false };
+const layerDefaults = { edges: true, access: false, logic: false, problems: true, changes: true, functions: false, areas: true };
 // kept is what the page remembers of an earlier choice, if anything.
 const layersFrom = kept => Object.fromEntries(Object.entries(layerDefaults).map(([id, on]) => [id, typeof kept?.[id] === "boolean" ? kept[id] : on]));
 
@@ -517,6 +518,7 @@ export function architecture(root, actions = {}) {
   const showClosedFindings = new Set();
   let whole; // the map itself, also while a part of it is drawn from its code
   let code = null, codeAsked = null, codeSaid = null, comeFrom = "", awaited = null;
+  let regionArea = null;   // the named area that is chosen
   let regionRect = null; // the frame as it was drawn, in the drawing's own measure
   let newsBox = null;
   let snapshot, caps, readOnly, view, selected, inspector, lens, canvas, lastFrame, live = {};
@@ -535,6 +537,8 @@ export function architecture(root, actions = {}) {
   const places = new Map();       // by drawing, where the reader left it
   let lastCompareRef = "", compareDiff = null;
 
+  // The areas of the drawing that is on screen, with the parts of them that are on it.
+  const areasHere = () => logic || !snapshot ? [] : (snapshot.groups?.[view] || []).map(a => ({ ...a, parts: (a.parts || []).filter(id => nodes.has(id) || snapshot.layouts[view]?.nodes.some(n => n.id === id)) })).filter(a => a.parts.length);
   const comparing = () => !!(compareDiff || snapshot?.proposal);
   const layerOn = id => id === "changes" && comparing() ? draftChanges : layers[id];
   const drawing = () => logic ? "logic:" + logic : "map:" + view;
@@ -628,6 +632,7 @@ export function architecture(root, actions = {}) {
     const focusKey = (panel.contains(previous) || head.contains(previous) || bands.contains(previous)) && previous.getAttribute("aria-label");
     lastFrame = frame;
     live = beside || {};
+    if (returning && !next) returning = false;
     const kept = whereNow(), caret = previous && panel.contains(previous) && typeof previous.selectionStart === "number" ? [previous.selectionStart, previous.selectionEnd] : null;
     const scrolled = inspector?.scrollTop || 0;
     whole = next;
@@ -858,15 +863,17 @@ export function architecture(root, actions = {}) {
     const accept = live.accept, draft = whole?.proposal, waits = draft && accept && !accept.accepted;
     if (draft && accept?.accepted) verdict.append(element("span", "Accepted", { class: "ca-stamp", role: "status" }));
     if (waits) {
-      const back = cap("run/architecture.comment");
-      if (back && actions.comment) {
-        verdict.append(button("Return", () => { returning = !returning; returnAbout = ""; full = false; sideTab = ""; redraw(); (returning ? graph.querySelectorAll("textarea")[0] : null)?.focus(); },
-          { "aria-label": "Return with a note", "aria-expanded": String(returning), class: "ca-quiet" }));
+      if (actions.comment) {
+        verdict.append(button("Change it", () => { returning = !returning; returnAbout = ""; full = false; sideTab = ""; redraw(); (returning ? graph.querySelectorAll("textarea")[0] : null)?.focus(); },
+          { "aria-label": "Say what should be different", "aria-expanded": String(returning), class: "ca-quiet" }));
       }
       const yes = button(accept.pending ? "Accepting…" : "Accept", event => desk() ? event?.isTrusted && desk().approve(accept) : actions.accept?.(event),
         { "aria-label": "Accept revision " + accept.revision, class: "ca-accept", ...(desk() ? { title: accept.blocked ? "Accept waits: " + accept.reason : acceptSummary() } : {}) });
       yes.disabled = !!(accept.blocked || accept.pending);
-      verdict.append(yes);
+      if (actions.accept) verdict.append(yes);
+    } else if (snapshot && !code && actions.comment) {
+      verdict.append(button("Change the map", () => { returning = !returning; returnAbout = ""; sideTab = ""; redraw(); (returning ? graph.querySelectorAll("textarea")[0] : null)?.focus(); },
+        { "aria-label": "Change the map", "aria-expanded": String(returning), class: "ca-quiet" }));
     }
   }
 
@@ -887,7 +894,9 @@ export function architecture(root, actions = {}) {
   function drawBands() {
     bands.replaceChildren();
     chosen.replaceChildren();
+    if (live.trouble) band("stop", live.trouble, ...(actions.reload ? [button("Try again", () => actions.reload(), { "aria-label": "Try again" })] : []));
     if (!snapshot) return;
+    drawJob(bands, true);
     const accept = live.accept;
     if (snapshot.code) {
       bandIn(chosen, "back", "This is read from the code. Nobody reviewed it" + (whole.proposal && !live.accept?.accepted ? ", and it is no part of what you accept." : ".") + (snapshot.code.truncated ? " Only a part of the code is shown." : ""),
@@ -930,6 +939,24 @@ export function architecture(root, actions = {}) {
     }
   }
 
+  // A map that is being drawn, reading of the code, and what either asks for.
+  function drawJob(host, small) {
+    const job = live.job, index = live.index;
+    if (index && !index.finished && !index.failed) bandIn(host, "note", [index.text || "Reading the code", index.total ? index.done + " of " + index.total : ""].filter(Boolean).join(" · "));
+    if (index?.failed) bandIn(host, "stop", index.text || "The code could not be read.", ...(actions.index ? [button("Read the code again", event => actions.index(event.currentTarget), { "aria-label": "Read the code again" })] : []));
+    if (!job) return;
+    if (job.state === "running") {
+      const last = (job.steps || []).at(-1)?.title;
+      if (small) bandIn(host, "note", ["The next revision is being drawn", job.progress || (job.thinking ? "Thinking" : last)].filter(Boolean).join(" · "), button("Stop", event => actions.stop(event.currentTarget), { "aria-label": "Stop drawing" }));
+      const q = job.question;
+      if (q) bandIn(host, "stop", q.text, ...(q.choices || []).map(c => button(c.label, event => actions.answer(q.id, c.id, event.currentTarget), { "aria-label": c.label })));
+    } else if (job.state === "failed") {
+      const more = [];
+      if (job.button?.title && /^https?:\/\//.test(job.button.address || "")) more.push(element("a", job.button.title, { href: job.button.address, target: "_blank", rel: "noreferrer noopener" }));
+      bandIn(host, "stop", job.failure || "The map was not finished.", ...more);
+    }
+  }
+
   // ---- when there is no map to draw
   function drawEmpty() {
     const drawing = live.phase === "drawing" || live.phase === "loading";
@@ -946,24 +973,24 @@ export function architecture(root, actions = {}) {
     scene.append(ghost);
     const say = (h, p) => scene.append(element("h2", h), element("p", p));
     const again = () => actions.reload && scene.append(button("Try again", () => actions.reload(), { "aria-label": "Try again", class: "ca-accept" }));
-    const accepted = caps.find(c => c.target.kind === "team" && c.op === "team/architecture.open");
     if (live.phase === "loading") say("Reading the architecture", "One moment.");
     else if (live.phase === "drawing") {
-      say(live.note || "The architecture is being drawn", "The Marshal reads the project and draws its parts. You accept the map before anything is built from it.");
+      const job = live.job || {};
+      say(job.progress || (job.thinking ? "Thinking" : "The architecture is being drawn"), "The Marshal reads the project and draws its parts. You accept the map before it counts.");
       const steps = element("ol", null, { class: "ca-steps", "aria-label": "What the Marshal did last" });
-      for (const step of (lastFrame.steps?.items || []).slice(0, 4)) steps.append(element("li", step.text));
+      for (const step of (job.steps || []).slice(-4).reverse()) steps.append(element("li", step.title));
       if (steps.children.length) scene.append(steps);
-    } else if (live.phase === "failed") { say("The architecture could not be read", "Your project is not touched. Marshal could not open the accepted map just now."); again(); }
+      if (actions.stop) scene.append(button("Stop", event => actions.stop(event.currentTarget), { "aria-label": "Stop drawing", class: "ca-quiet" }));
+      drawJob(scene, false);
+    } else if (live.phase === "offline") say("Marshal is not answering", "The map is here again as soon as Marshal is.");
     else if (live.phase === "expired") say("This page is signed out", "The map is here again as soon as the page is.");
-    else if (accepted && actions.openAccepted) {
-      say("An architecture is accepted", "Its map opens read only.");
-      const label = "Show the accepted architecture map (read only)";
-      scene.append(button("Show the map", event => actions.openAccepted(accepted, event.currentTarget), { "aria-label": label, class: "ca-accept" }));
-    } else if (lastFrame.architecture?.accepted) { say("The map cannot be shown", "The accepted diagram is unavailable. The architecture itself stays accepted."); again(); }
+    else if (live.phase === "failed") { say("The architecture could not be read", "Your project is not touched."); again(); }
+    else if (live.phase === "missing") say("No architecture here yet", "The map of this project is not connected to this window yet.");
     else {
-      say("No architecture yet", "Say what you want to build. The Marshal draws the parts and how they talk to each other here, and waits for your Accept.");
-      const draft = cap("manual/architecture");
-      if (draft && actions.draft) scene.append(button("Draw it from the code", event => actions.draft(draft, event.currentTarget), { "aria-label": "Draw it from the code", class: "ca-accept" }));
+      say("No architecture yet", live.indexed === false ? "First the code is read, on this computer. Then the Marshal draws the parts and how they talk to each other." : "The Marshal draws the parts and how they talk to each other here, and waits for your Accept.");
+      if (live.indexed === false && actions.index) scene.append(button("Read the code", event => actions.index(event.currentTarget), { "aria-label": "Read the code", class: "ca-accept" }));
+      else if (actions.draft) scene.append(button("Draw it from the code", event => actions.draft(event.currentTarget), { "aria-label": "Draw it from the code", class: "ca-accept" }));
+      drawJob(scene, false);
     }
     graph.append(scene);
   }
@@ -991,7 +1018,7 @@ export function architecture(root, actions = {}) {
     } else if (chain.length && !full) {
       crumbs.append(button("All parts", () => go(top), { "aria-label": "All parts" }));
       for (const id of chain) {
-        const here = "sub:" + id === view, item = button(id, () => go(areaView(id)), { "aria-label": "Inside " + id });
+        const here = "sub:" + id === view, item = button(nameOf(id), () => go(areaView(id)), { "aria-label": "Inside " + nameOf(id) });
         if (here) item.setAttribute("aria-current", "page");
         crumbs.append(item);
       }
@@ -1098,6 +1125,14 @@ export function architecture(root, actions = {}) {
         box.append(lineRow);
       }
     });
+    const revisions = snapshot.revisions || [];
+    if (!full && !code && actions.look) side("Code", "Look in the code", "look");
+    if (!full && !code && actions.conform) {
+      const check = button(live.busy === "conform" ? "Comparing…" : "Compare with the code", event => actions.conform(event.currentTarget), { "aria-label": "Compare with the code", class: "ca-choice" });
+      check.disabled = !!live.busy;
+      right.append(check);
+    }
+    if (!full && !code && revisions.length) side("History", "Earlier revisions", "revisions");
     if (!full && actions.reload) {
       const refreshBtn = button(null, () => actions.reload(), {
         "aria-label": "Refresh diagram",
@@ -1111,10 +1146,10 @@ export function architecture(root, actions = {}) {
     if (!full) menu(right, "help", "?", box => {
       for (const [a, b] of [
         ["Point at a part or a line", "what it does, and its connections light up"],
-        ["Press a part", "files, tests, functions and problems; an area opens"],
-        ["Press a line", "what goes over it and its access"],
+        ["Press a part", "what it is and what it is connected with; one with parts inside opens"],
+        ["Press a line", "what goes over it and how it is known"],
         ["Shift and a press, or Pick an area", "choose several parts together"],
-        ...(live.canAsk && actions.ask ? [["Ask the Marshal about this", "puts what you chose into the message box"]] : []),
+        ...(live.canAsk && actions.ask ? [["Ask the Marshal about this", "what you chose goes with your next message"]] : []),
         ["Show, under the map", "switch a mark on everywhere; off, you see it where you point"],
         ["Drag, or arrow keys", "move the map; sideways also with the wheel"],
         ["Ctrl or ⌘ with the wheel, a pinch, + and −", "zoom"],
@@ -1245,7 +1280,7 @@ export function architecture(root, actions = {}) {
     const q = query.trim().toLowerCase();
     for (const [id, { group }] of nodes) {
       const hit = !!q && (
-        id.toLowerCase().includes(q) ||
+        nameOf(id).toLowerCase().includes(q) ||
         (snapshot.parts?.[id]?.purpose || "").toLowerCase().includes(q) ||
         rawFindingsOf(id).some(f => [f.title, f.evidence, f.source].join(" ").toLowerCase().includes(q)) ||
         (snapshot.functions?.[id] || []).some(f => [f.title, f.id].join(" ").toLowerCase().includes(q))
@@ -1257,16 +1292,16 @@ export function architecture(root, actions = {}) {
     const at = text => (text.toLowerCase().indexOf(q) + 1 || 90) + text.length / 100;
     for (const id of diagrams.keys()) {
       const part = snapshot.parts?.[id];
-      const hay = [id, part?.purpose || "", ...(part?.files || [])].join(" ").toLowerCase();
+      const hay = [part?.name || id, part?.purpose || "", ...(part?.files || [])].join(" ").toLowerCase();
       if (hay.includes(q)) {
-        hits.push({ score: at(id), label: id, sub: part?.parent ? "in " + part.parent : part?.purpose || "", aria: "Show " + id, run: () => full ? actions.review?.("show", id) : reveal(id) });
+        hits.push({ score: at(nameOf(id)), label: nameOf(id), sub: part?.parent ? "in " + nameOf(part.parent) : part?.purpose || "", aria: "Show " + nameOf(id), run: () => full ? actions.review?.("show", id) : reveal(id) });
       }
     }
     if (!full) {
       for (const [id, c] of Object.entries(snapshot.connections || {})) {
-        const hay = [id, c.from, c.to, c.carries || "", c.imports || "", c.protocol || "", c.access || ""].join(" ").toLowerCase();
+        const hay = [nameOf(c.from), nameOf(c.to), c.carries || "", c.imports || "", c.protocol || "", c.access || ""].join(" ").toLowerCase();
         if (hay.includes(q)) {
-          const title = c.from + " → " + c.to;
+          const title = nameOf(c.from) + " → " + nameOf(c.to);
           hits.push({ score: 120 + at(title), label: title, sub: [c.carries || c.imports, c.access].filter(Boolean).join(" · ") || "connection", aria: "Show " + title, run: () => revealLine(id) });
         }
       }
@@ -1276,7 +1311,7 @@ export function architecture(root, actions = {}) {
           hits.push({
             score: 140 + at(f.title),
             label: f.title,
-            sub: [f.severity, place || "project"].filter(Boolean).join(" · "),
+            sub: [f.severity, place ? nameOf(place) : "project"].filter(Boolean).join(" · "),
             aria: "Show finding " + f.title,
             run: () => diagrams.has(place) ? reveal(place) : drawnIn(place) ? revealLine(place) : openArea(place)
           });
@@ -1418,6 +1453,7 @@ export function architecture(root, actions = {}) {
     const marker = shape("marker", { id: arrow, orient: "auto", markerWidth: 9, markerHeight: 9, refX: 8, refY: 4.5 });
     marker.append(shape("path", { d: "M1 1L8 4.5L1 8", class: "ca-tip" }));
     svg.append(marker);
+    drawAreas(svg, layout);
     lines = [];
     const later = Math.max(1, layout.width);
     for (const edge of layout.edges || []) {
@@ -1630,7 +1666,7 @@ export function architecture(root, actions = {}) {
     const row = element("div", null, { class: "ca-layers", role: "group", "aria-label": "Shown on the map" });
     const there = {
       edges: hasConnections(), access: hasAccessLetters(), logic: logicViews().length > 0 && [...diagrams.keys()].some(id => logicLinksOf(id).length),
-      problems: allProblems().length, changes: changedParts().length, functions: hasFunctions()
+      problems: allProblems().length, changes: changedParts().length, functions: hasFunctions(), areas: areasHere().length > 0
     };
     const offered = logic ? [] : Object.keys(layerNames).filter(id => there[id]);
     if (offered.length) row.append(element("span", "Show", { class: "ca-layers-name", "aria-hidden": "true" }));
@@ -1680,9 +1716,26 @@ export function architecture(root, actions = {}) {
     framing = false;
     if (touched.length) gather(touched, area); else { choose(selected, picked, true); frameMode(); }
   }
-  // rect is the frame that chose them, when it was one.
-  function gather(ids, rect = null) {
+  // An area is a frame around its parts, under everything else. Where a part of
+  // something else would stand inside it, no frame is drawn: it would lie.
+  function drawAreas(svg, layout) {
+    for (const area of areasHere()) {
+      const mine = layout.nodes.filter(n => area.parts.includes(n.id));
+      const x = Math.min(...mine.map(n => n.x)) - 16, y = Math.min(...mine.map(n => n.y)) - 34;
+      const width = Math.max(...mine.map(n => n.x + n.width)) + 16 - x, height = Math.max(...mine.map(n => n.y + n.height)) + 16 - y;
+      if (layout.nodes.some(n => !mine.includes(n) && n.x < x + width && n.x + n.width > x && n.y < y + height && n.y + n.height > y)) continue;
+      const pick = () => gather(area.parts, null, area);
+      const g = shape("g", { class: "ca-group", role: "button", tabindex: 0, "aria-label": "Area " + area.name });
+      g.append(shape("rect", { x, y, width, height, rx: 16 }), shape("text", { x: x + 12, y: y + 20 }, area.name));
+      g.onclick = pick;
+      g.onkeydown = event => { if (event.key !== "Enter" && event.key !== " ") return; event.preventDefault(); event.stopPropagation(); pick(); };
+      svg.append(g);
+    }
+  }
+  // rect is the frame that chose them, when it was one; area is a named one.
+  function gather(ids, rect = null, area = null) {
     region = new Set(ids);
+    regionArea = area;
     regionRect = rect && region.size ? { x: rect.x, y: rect.y, width: rect.width, height: rect.height, view } : null;
     returning = false;
     sideTab = region.size ? "region" : "";
@@ -1696,7 +1749,7 @@ export function architecture(root, actions = {}) {
   }
   function drop() {
     region = new Set();
-    regionRect = null;
+    regionRect = regionArea = null;
     framing = false;
     if (sideTab === "region") sideTab = "";
   }
@@ -1854,11 +1907,13 @@ export function architecture(root, actions = {}) {
     inspector.append(inside);
     const hasSide = !!(id || line || returning || sideTab);
     if (hasSide) inspector.parentNode?.setAttribute("data-side", slides ? "over" : "open");
-    if (returning && snapshot.proposal) drawReturn(inside);
+    if (returning) drawReturn(inside);
     else if (sideTab === "info") drawRevisionInfo(inside);
     else if (sideTab === "design" && live.desk) panels.design(inside);
     else if (sideTab === "past" && desk()) panels.history(inside);
     else if (sideTab === "asked" && desk()) panels.asked(inside);
+    else if (sideTab === "revisions") drawRevisions(inside);
+    else if (sideTab === "look") drawLook(inside);
     else if (sideTab === "compare") drawCompare(inside);
     else if (sideTab === "region") drawRegion(inside);
     else if (sideTab.startsWith("area:")) drawArea(inside, sideTab.slice(5));
@@ -1918,57 +1973,13 @@ export function architecture(root, actions = {}) {
     host.append(item);
   }
 
-  // ---- a place of the map, said so exactly that the Marshal finds it
   const list = (items, most, sep = ", ") => items.slice(0, most).join(sep) + (items.length > most ? " and " + (items.length - most) + " more" : "");
-  function tellPart(id, short) {
-    if (snapshot.code) return (snapshot.code.kind === "packages" ? "package " : "file ") + pathOf(id) + " (in the part " + code.part + ")";
-    const p = snapshot.parts?.[id], files = p?.files || [], open = problemsOf(id);
-    const out = ["part " + id + (areaView(id) ? " (an area with " + count(snapshot.layouts[areaView(id)].nodes.length, "part") + ")" : p?.parent ? " (in " + p.parent + ")" : "") + (p?.purpose ? ": " + cutTo(p.purpose, short ? 100 : 240) : "")];
-    if (files.length) out.push("files: " + list(files, short ? 3 : 8));
-    if (open.length && !short) out.push("open problems: " + list(open.map(f => cutTo(f.title, 120)), 4, "; "));
-    return out.join("\n  ");
-  }
-  function tellLine(id, short) {
-    const c = ends(id), over = c.carries || c.imports;
-    if (logic) return "transition " + nameOf(c.from) + " → " + nameOf(c.to) + " (id " + id + ") of the logic " + logic;
-    if (snapshot.code) return "connection " + pathOf(c.from) + " → " + pathOf(c.to) + (over ? ": " + cutTo(over, 120) : "");
-    const facts = [over && "carries " + cutTo(over, 120), c.protocol && "over " + c.protocol, c.access && "access " + c.access + " (" + accessLong(c.access) + ")",
-      c.origin === "planned" && "planned, not in the code yet"].filter(Boolean);
-    const out = ["connection " + c.from + " → " + c.to + " (id " + id + ")" + (facts.length ? ": " + facts.join("; ") : "")];
-    if (!short) for (const end of [c.from, c.to]) if (snapshot.parts?.[end]?.files?.length) out.push("files of " + end + ": " + list(snapshot.parts[end].files, 4));
-    return out.join("\n  ");
-  }
-  function tellStep(id) {
-    const to = lines.filter(l => l.connection?.from === id).map(l => nameOf(l.connection.to));
-    return "step “" + nameOf(id) + "” (id " + id + ") of the logic " + logic + (snapshot.logic.actors?.[id] ? ", done by " + snapshot.logic.actors[id] : "") +
-      (to.length ? "; leads to " + list(to, 6) : "") + (snapshot.logic.sources?.[logic] ? "\n  read from " + snapshot.logic.sources[logic] : "");
-  }
-  function tellProblem(f, place) {
-    const c = snapshot.connections?.[place], where = c ? "the connection " + c.from + " → " + c.to : place ? "the part " + place : "";
-    return "problem “" + cutTo(f.title, 200) + "” (" + [f.id && "id " + f.id, f.severity, f.status].filter(Boolean).join(", ") + ")" + (where ? " at " + where : "") +
-      (f.evidence ? "\n  evidence: " + cutTo(f.evidence, 240) : "") + (f.source ? "\n  found by: " + cutTo(f.source, 120) : "");
-  }
-  function whichMap() {
-    if (code) return "drawn from the code of the part " + code.part;
-    if (snapshot.selected) return "revision " + snapshot.selected.revision + ", an earlier one";
-    if (snapshot.proposal && !live.accept?.accepted) return "the draft of revision " + snapshot.proposal.revision + ", not accepted yet";
-    const revision = snapshot.proposal?.revision || lastFrame.architecture?.revision || snapshot.records?.revision;
-    return revision ? "revision " + revision : "the accepted map";
-  }
-  // label names the place in few words, tell gives it line by line. The message
-  // box has room for more than this; the words of the owner come after it.
-  function askButton(host, label, tell, text = "Ask the Marshal about this", cls = "ca-ask") {
-    if (!live.canAsk || !actions.ask) return;
-    const item = button(null, () => {
-      const places = tell(), said = [];
-      let room = 3000;
-      for (const one of places) {
-        if (room < one.length) { said.push("- and " + (places.length - said.length) + " more on the same map"); break; }
-        room -= one.length;
-        said.push("- " + one);
-      }
-      actions.ask({ label, text: (places.length > 1 ? "These places" : "This place") + " in the architecture (" + whichMap() + "):\n" + said.join("\n") + "\n" });
-    }, { "aria-label": text + ": " + label, title: "Puts it into the message box; you add your words", class: cls });
+  // label names the place in few words; place is {kind, id, parts, lines} and
+  // goes with the revision of the map that is on screen.
+  function askButton(host, label, place, text = "Ask the Marshal about this", cls = "ca-ask", words = "") {
+    if (!live.canAsk || !actions.ask || !place) return;
+    const item = button(null, event => actions.ask({ parts: [], lines: [], ...place, name: label, words }, event.currentTarget),
+      { "aria-label": text + ": " + label, title: "It goes with your next message", class: cls });
     const icon = shape("svg", { viewBox: "0 0 16 16", "aria-hidden": "true", class: "ca-icon" });
     icon.append(shape("path", { d: "M2.500 3.500h11v7.500H7L4 13.500V11H2.500z" }));
     item.append(icon, element("span", text));
@@ -1976,10 +1987,10 @@ export function architecture(root, actions = {}) {
   }
   function drawRegion(host) {
     const ids = [...region], inner = lines.filter(l => l.connection && region.has(l.connection.from) && region.has(l.connection.to));
-    const what = logic ? "step" : "part", title = count(ids.length, what) + " chosen";
+    const what = logic ? "step" : "part", title = regionArea?.name || count(ids.length, what) + " chosen";
     topic(host, title, () => canvas);
-    askButton(host, ids.length === 1 ? nameOf(ids[0]) : count(ids.length, what) + ": " + list(ids.map(nameOf), 3),
-      () => [...ids.map(id => logic ? tellStep(id) : tellPart(id, ids.length > 3)), ...inner.map(l => tellLine(l.id, true))]);
+    askButton(host, regionArea?.name || (ids.length === 1 ? nameOf(ids[0]) : count(ids.length, what) + ": " + list(ids.map(nameOf), 3)),
+      !logic && { kind: "area", id: regionArea?.id || "", parts: ids, lines: inner.map(l => l.id) });
     host.append(element("p", "Shift and a press on the map takes a " + what + " in or out.", { class: "ca-muted" }));
     const place = reviewed() && areaPlace();
     if (place) panels.requests(host, place, title);
@@ -2001,19 +2012,18 @@ export function architecture(root, actions = {}) {
     if (snapshot.code) {
       const { part, folder, kind } = snapshot.code;
       host.append(element("h2", whole.parts[part]?.name || part), element("p", (kind === "packages" ? "Its Go packages and who imports whom." : "Its files and who uses whom.") + (folder ? "\n" + folder : "")));
-      askButton(host, part + ", its code", () => ["the part " + part + (folder ? ", folder " + folder : "") + ": " + count(diagrams.size, kind === "packages" ? "package" : "file")]);
       if (reviewed()) host.append(element("p", "Press a " + (kind === "packages" ? "package" : "file") + " to see what it uses, or to ask for a change of it.", { class: "ca-muted" }));
       return;
     }
     const inside = view.startsWith("sub:") ? view.slice(4) : "";
     if (inside) {
-      host.append(element("h2", inside));
+      host.append(element("h2", nameOf(inside)));
       const purpose = snapshot.parts?.[inside]?.purpose;
       if (purpose) host.append(element("p", purpose));
       if (snapshot.members?.[inside]?.length || snapshot.areas?.[inside]?.length) {
-        host.append(button("Area details", () => openArea(inside), { "aria-label": "Area details for " + inside, class: "ca-quiet" }));
+        host.append(button("Area details", () => openArea(inside), { "aria-label": "Area details for " + nameOf(inside), class: "ca-quiet" }));
       }
-      askButton(host, inside, () => [tellPart(inside)]);
+      askButton(host, nameOf(inside), { kind: "part", id: inside });
       if (reviewed()) {
         const place = placeOf("component", inside);
         if (place) panels.requests(host, place, nameOf(inside));
@@ -2025,18 +2035,23 @@ export function architecture(root, actions = {}) {
         heading(host, "Outside this area");
         for (const [id, c] of crossing.slice(0, 12)) {
           const far = isInside(c.from, inside) ? c.to : c.from;
-          row(host, c.from + " → " + c.to, [c.carries || c.imports, c.access].filter(Boolean).join(" · "), () => diagrams.has(far) ? reveal(far) : revealLine(id));
+          row(host, nameOf(c.from) + " → " + nameOf(c.to), [c.carries || c.imports, c.access].filter(Boolean).join(" · "), () => diagrams.has(far) ? reveal(far) : revealLine(id));
         }
         if (crossing.length > 12) host.append(element("p", crossing.length - 12 + " more in the parts themselves", { class: "ca-muted" }));
       }
     } else if (snapshot.purpose) {
       host.append(element("p", snapshot.purpose));
     }
+    const areas = areasHere();
+    if (areas.length) {
+      heading(host, "Areas");
+      for (const a of areas) row(host, a.name, count(a.parts.length, "part"), () => gather(a.parts, null, a));
+    }
     const problems = allProblems(), changes = changedParts();
     if (problems.length && focusOn !== "changes" && kindFilter !== "functions") {
       heading(host, "Problems");
       for (const { f, place } of problems.slice(0, 6)) {
-        row(host, f.title, [diagrams.has(place) ? place : drawnIn(place) && ends(place) ? ends(place).from + " → " + ends(place).to : "", f.evidence].filter(Boolean).join(" · "),
+        row(host, f.title, [diagrams.has(place) ? nameOf(place) : drawnIn(place) && ends(place) ? nameOf(ends(place).from) + " → " + nameOf(ends(place).to) : "", f.evidence].filter(Boolean).join(" · "),
           () => diagrams.has(place) ? reveal(place) : drawnIn(place) ? revealLine(place) : openArea(place),
           "ca-row-" + (f.severity === "error" ? "bad" : f.severity === "warning" ? "warn" : "info"));
       }
@@ -2049,7 +2064,7 @@ export function architecture(root, actions = {}) {
     }
     if (changes.length && focusOn !== "problems") {
       heading(host, snapshot.proposal ? "What this draft changes" : "Changed since the last accepted map");
-      for (const id of changes.slice(0, 8)) row(host, id, changeOf(id) + " · " + (snapshot.parts?.[id]?.purpose || ""), () => reveal(id), "ca-row-new");
+      for (const id of changes.slice(0, 8)) row(host, nameOf(id), changeOf(id) + " · " + (snapshot.parts?.[id]?.purpose || ""), () => reveal(id), "ca-row-new");
     }
     const comments = snapshot.proposal && !(reviewed() && panels.overview(host)) ? reviewComments() : [];
     if (comments.length) {
@@ -2229,10 +2244,87 @@ export function architecture(root, actions = {}) {
     }
   }
 
+  // Every revision there was, the newest first. Only the last one can be drawn.
+  function drawRevisions(host) {
+    topic(host, "History", () => controls.querySelector?.('[aria-label="Earlier revisions"]'));
+    for (const r of snapshot.revisions || []) {
+      const box = element("div", null, { class: "ca-info-card" }), at = Date.parse(r.made);
+      box.append(element("b", "Revision " + r.number + (r.number === snapshot.revision ? " · on the map" : "")), element("span", r.accepted ? "accepted" : "not accepted", { class: "ca-pill ca-pill-" + (r.accepted ? "ok" : "muted") }));
+      if (r.why) box.append(element("p", r.why));
+      box.append(element("p", [at > 0 && new Date(at).toLocaleString([], { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }), count(r.parts, "part"), count(r.lines, "connection")].filter(Boolean).join(" · "), { class: "ca-muted" }));
+      host.append(box);
+    }
+  }
+
+  // ---- looking something up in the code
+  const looks = { find: ["Name", "Where something is defined"], uses: ["Uses", "Where a name is used"], search: ["Words", "Lines with these words"], related: ["Together", "Files that belong with a file"], overview: ["Overview", "The largest pieces of the code"] };
+  let look = { what: "", text: "", offset: 0, before: [], answer: null, place: null, note: "", busy: false }, looked = 0;
+  function lookUp(what = look.what, text = look.text, offset = 0, before = []) {
+    look = { ...look, what, text, offset, before, place: null, note: "" };
+    if (what !== "overview" && !text.trim()) { look.answer = null; looked++; look.busy = false; return redraw(); }
+    look.busy = true;
+    const mine = ++looked;
+    const done = d => {
+      if (mine !== looked) return;
+      look = { ...look, busy: false, answer: d?.answer || null, note: d?.answer ? "" : d?.text || "This could not be read." };
+      if (sideTab === "look") redraw();
+    };
+    actions.look({ what, text: text.trim(), offset }).then(done, () => done(null));
+    redraw();
+  }
+  function openLines(at) {
+    const mine = ++looked;
+    const done = d => {
+      if (mine !== looked) return;
+      look = { ...look, busy: false, place: d?.place || null, note: d?.place ? "" : d?.text || "This could not be read." };
+      if (sideTab === "look") redraw();
+    };
+    look.busy = true;
+    actions.look({ what: "lines", text: at.file, from: at.from, to: Math.max(at.to || 0, at.from + 24) }).then(done, () => done(null));
+    redraw();
+  }
+  function drawLook(host) {
+    const offered = Object.keys(looks).filter(id => live.looks?.[id]);
+    if (!offered.includes(look.what)) look.what = offered[0] || "";
+    topic(host, "In the code", () => controls.querySelector?.('[aria-label="Look in the code"]'));
+    const ways = element("div", null, { class: "ca-picks", role: "group", "aria-label": "How to look" });
+    for (const id of offered) ways.append(button(looks[id][0], () => lookUp(id), { "aria-label": looks[id][1], "aria-pressed": String(look.what === id) }));
+    const field = element("input", null, { type: "search", class: "cv-find", "aria-label": "What to look for", placeholder: looks[look.what]?.[1] || "", autocomplete: "off", spellcheck: "false" });
+    field.value = look.text;
+    field.oninput = () => { look.text = field.value; };
+    field.onkeydown = event => { if (event.key !== "Enter") return; event.preventDefault(); event.stopPropagation(); lookUp(); };
+    host.append(ways);
+    if (look.what !== "overview") host.append(field, button("Look", () => lookUp(), { "aria-label": "Look", class: "ca-accept" }));
+    else if (!look.answer && !look.busy) host.append(button("Show it", () => lookUp(), { "aria-label": "Show the overview", class: "ca-accept" }));
+    if (look.busy) host.append(element("p", "Reading…", { class: "ca-muted", role: "status" }));
+    if (look.note) host.append(element("p", look.note, { class: "ca-muted", role: "status" }));
+    if (look.place) {
+      const p = look.place;
+      host.append(button("Back to what was found", () => { look.place = null; redraw(); }, { "aria-label": "Back to what was found", class: "ca-quiet" }), element("h3", p.file + ":" + p.from), element("pre", p.text, { class: "ca-code-lines", tabindex: 0 }));
+      if (p.cut) host.append(element("p", "Only a part of it is shown.", { class: "ca-muted" }));
+      return;
+    }
+    const answer = look.answer;
+    if (!answer || look.busy) return;
+    if (answer.note) host.append(element("p", answer.note, { class: "ca-muted" }));
+    if (!answer.places?.length) host.append(element("p", "Nothing was found.", { class: "ca-muted" }));
+    for (const at of answer.places || []) {
+      row(host, at.name || at.file, [at.kind, at.file + (at.from ? ":" + at.from : ""), at.name ? cutTo(at.text, 90) : cutTo(at.text, 160)].filter(Boolean).join(" · "), () => live.looks?.lines && openLines(at));
+      const acts = element("div", null, { class: "ca-part-acts" });
+      for (const id of ["uses", "related"]) if ((id === "related" ? at.file : at.name) && live.looks?.[id] && look.what !== id) acts.append(button(id === "uses" ? "Where it is used" : "What belongs with its file", () => lookUp(id, id === "uses" ? at.name : at.file), { "aria-label": id === "uses" ? "Where is it used: " + at.name : "What belongs with " + at.file, class: "ca-quiet ca-small-btn" }));
+      if (acts.children.length) host.append(acts);
+    }
+    const turn = element("div", null, { class: "ca-part-acts" });
+    if (look.before.length) turn.append(button("Earlier ones", () => lookUp(look.what, look.text, look.before.at(-1), look.before.slice(0, -1)), { "aria-label": "Earlier ones", class: "ca-quiet" }));
+    if (answer.next) turn.append(button("More", () => lookUp(look.what, look.text, answer.next, [...look.before, look.offset]), { "aria-label": "More", class: "ca-quiet" }));
+    if (turn.children.length) host.append(turn);
+    if (actions.index) host.append(button("Read the code again", event => actions.index(event.currentTarget), { "aria-label": "Read the code again", class: "ca-quiet ca-link" }));
+  }
+
   function drawArea(host, areaId) {
     const label = areaId || "Whole contract";
     topic(host, label, () => controls.querySelector?.('[aria-label="Revision details"]') || canvas);
-    askButton(host, areaId || "the whole map", () => [areaId ? tellPart(areaId) : "the whole map: " + count(diagrams.size, "part")]);
+    if (areaId) askButton(host, nameOf(areaId), { kind: "part", id: areaId });
     const detail = areaId ? snapshot.parts?.[areaId] : null;
     if (detail?.purpose) host.append(element("p", detail.purpose));
     if (areaId && areaView(areaId)) {
@@ -2257,11 +2349,9 @@ export function architecture(root, actions = {}) {
   }
 
   function drawReturn(host) {
-    host.append(element("h2", returnAbout ? "Comment on " + returnAbout : "Return the draft"),
-      element("p", "Say what should be different. The Marshal reads it and draws the next revision."));
-    const back = cap("run/architecture.comment");
-    const text = element("textarea", null, { "aria-label": "What should be different", maxlength: 8000, rows: 5, placeholder: (returnAbout || selected) ? "About " + (returnAbout || selected) + "…" : "What should be different?" });
-    const send = button("Return it", event => actions.comment(back, text.value.trim(), event.currentTarget), { "aria-label": "Return it", class: "ca-accept" });
+    host.append(element("h2", "What should be different"), element("p", "The Marshal reads it and draws the next revision. You accept it before it counts."));
+    const text = element("textarea", null, { "aria-label": "What should be different", maxlength: 8000, rows: 5, placeholder: "What should be different?" });
+    const send = button("Draw it anew", event => actions.comment(text.value.trim(), event.currentTarget), { "aria-label": "Draw it anew", class: "ca-accept" });
     const ready = () => { returnText = text.value; send.disabled = !text.value.trim(); };
     text.value = returnText;
     text.oninput = ready;
@@ -2275,8 +2365,8 @@ export function architecture(root, actions = {}) {
 
   function drawPart(host, id) {
     const detail = snapshot.parts?.[id], record = elements.get(id);
-    topic(host, id, () => nodes.get(id)?.group);
-    askButton(host, id, () => [tellPart(id)]);
+    topic(host, nameOf(id), () => nodes.get(id)?.group);
+    askButton(host, nameOf(id), { kind: "part", id });
     if (changeOf(id)) host.append(element("p", changeOf(id) === "new" ? "New in this map" : cap1(changeOf(id)) + " in this map", { class: "ca-badge" }));
     if (detail?.purpose) {
       host.append(element("p", detail.purpose));
@@ -2286,7 +2376,7 @@ export function architecture(root, actions = {}) {
     if (detail?.built) host.append(element("p", detail.built === "built" ? "Built as drawn" : "The code differs from the architecture", { class: "ca-origin-tag ca-built-" + detail.built }));
     if (areaView(id)) {
       const areaActs = element("div", null, { class: "ca-part-acts" });
-      areaActs.append(button("Open its " + count(snapshot.layouts[areaView(id)].nodes.length, "part"), () => go(areaView(id), true), { "aria-label": "Open " + id, class: "ca-accept" }));
+      areaActs.append(button("Open its " + count(snapshot.layouts[areaView(id)].nodes.length, "part"), () => go(areaView(id), true), { "aria-label": "Open " + nameOf(id), class: "ca-accept" }));
       if (snapshot.members?.[id]?.length || snapshot.areas?.[id]?.length) {
         areaActs.append(button("Area members", () => openArea(id), { "aria-label": "Area members of " + id, class: "ca-quiet" }));
       }
@@ -2330,9 +2420,9 @@ export function architecture(root, actions = {}) {
         const other = c[destination];
         const originTag = c.origin === "planned" ? "planned" : c.origin === "stated" ? "stated" : "";
         const label = [c.carries || c.imports, c.protocol, c.access, originTag].filter(Boolean).join(" · ");
-        if (diagrams.has(other)) row(host, other, label, () => reveal(other));
-        else if (drawnIn(edgeId)) row(host, other, label, () => revealLine(edgeId));
-        else host.append(element("p", other + (label ? " · " + label : "")));
+        if (diagrams.has(other)) row(host, nameOf(other), label, () => reveal(other));
+        else if (drawnIn(edgeId)) row(host, nameOf(other), label, () => revealLine(edgeId));
+        else host.append(element("p", nameOf(other) + (label ? " · " + label : "")));
       }
     }
 
@@ -2356,8 +2446,9 @@ export function architecture(root, actions = {}) {
     }
     fact("Kind", detail?.kind === "component" ? "" : detail?.kind);
     if (detail?.parent && diagrams.has(detail.parent)) {
-      facts.append(element("dt", "Area"), element("dd", detail.parent));
+      facts.append(element("dt", "Inside"), element("dd", nameOf(detail.parent)));
     }
+    if (detail?.file_count) fact("Files", String(detail.file_count));
     if (detail?.covers?.length) fact("Covers", detail.covers.slice(0, 40).join("\n"));
     const builder = snapshot.proposal && !chose ? live.review?.state?.builders?.[id] : "";
     if (builder) fact("Builder", builder === "auto" ? "The Marshal picks" : builder);
@@ -2381,7 +2472,7 @@ export function architecture(root, actions = {}) {
     if (snapshot.proposal && !talked && !live.desk?.asking) {
       drawReviewComments(host, id);
     }
-    drawNotes(host, record);
+    drawNotes(host, record || { id });
   }
 
   // One package or file of a part, as the code has it.
@@ -2389,7 +2480,6 @@ export function architecture(root, actions = {}) {
     const dir = snapshot.code.drill[id], file = snapshot.code.kind === "files";
     topic(host, nameOf(id), () => nodes.get(id)?.group);
     host.append(element("p", pathOf(id), { class: "ca-path" }));
-    askButton(host, nameOf(id), () => [tellPart(id)]);
     const purpose = snapshot.parts[id]?.purpose;
     if (purpose && !file) host.append(element("p", purpose));
     if (dir) {
@@ -2423,17 +2513,16 @@ export function architecture(root, actions = {}) {
         host.append(card);
       }
     }
-    const back = cap("run/architecture.comment");
-    if (back && actions.comment && !live.accept?.accepted) {
-      host.append(button("Comment on this part", () => {
+    if (actions.comment && !live.accept?.accepted) {
+      host.append(button("Ask for a change of this", () => {
         returnAbout = id;
         returning = true;
         full = false;
         sideTab = "";
-        if (!returnText.trim()) returnText = id + ": ";
+        if (!returnText.trim()) returnText = (snapshot.parts?.[id] ? nameOf(id) : nameOf(ends(id).from) + " → " + nameOf(ends(id).to)) + ": ";
         redraw();
         graph.querySelectorAll("textarea")[0]?.focus();
-      }, { "aria-label": "Comment on " + id, class: "ca-quiet ca-link" }));
+      }, { "aria-label": "Ask for a change of " + (snapshot.parts?.[id] ? nameOf(id) : "this connection"), class: "ca-quiet ca-link" }));
     }
   }
 
@@ -2452,7 +2541,7 @@ export function architecture(root, actions = {}) {
   function drawLine(host, id) {
     const c = ends(id), other = key => nodes.has(key) ? () => choose(key) : () => reveal(key);
     topic(host, nameOf(c.from) + " → " + nameOf(c.to), () => lines.find(l => l.id === id)?.g);
-    askButton(host, nameOf(c.from) + " → " + nameOf(c.to), () => [tellLine(id)]);
+    if (!logic) askButton(host, nameOf(c.from) + " → " + nameOf(c.to), { kind: "line", id });
     const talk = !logic && reviewed() && placeOf("connection", id), talked = talk && panels.requests(host, talk, nameOf(c.from) + " → " + nameOf(c.to));
     const facts = element("dl");
     const fact = (name, value) => { if (value) facts.append(element("dt", name), element("dd", value)); };
@@ -2467,7 +2556,7 @@ export function architecture(root, actions = {}) {
       fact("How", c.protocol);
       fact("Access", c.access ? c.access + " · " + accessLong(c.access) : "");
       fact("Uses", c.imports);
-      fact("How it is known", { extracted: "Read from the code", planned: "Planned; the code does not have it yet", stated: "Stated, not read from the code" }[c.origin]);
+      fact("How it is known", { extracted: "Read from the code", planned: "Planned; the code does not have it yet", stated: "Stated, not proved by the code" }[c.origin]);
       const since = elements.get(id)?.changed_revision;
       fact("Changed in revision", since > 1 ? String(since) : "");
     }
@@ -2475,12 +2564,11 @@ export function architecture(root, actions = {}) {
     for (const key of [c.from, c.to]) row(host, nameOf(key), logic ? snapshot.logic.actors?.[key] || "" : snapshot.parts?.[key]?.purpose || "", other(key));
     if (facts.children.length) host.append(facts);
     if (!logic && snapshot.proposal && !talked && !live.desk?.asking) drawReviewComments(host, id);
-    if (!logic) drawNotes(host, elements.get(id));
+    if (!logic) drawNotes(host, elements.get(id) || { id });
   }
   // One step of a logic drawing, and where it leads.
   function drawStep(host, id) {
     topic(host, nameOf(id), () => nodes.get(id)?.group);
-    askButton(host, nameOf(id), () => [tellStep(id)]);
     const facts = element("dl");
     for (const [name, value] of [["Kind", snapshot.logic.kinds?.[id]], ["Who", snapshot.logic.actors?.[id]]]) if (value) facts.append(element("dt", name), element("dd", value));
     host.append(facts);
@@ -2573,7 +2661,7 @@ export function architecture(root, actions = {}) {
       }
       box.append(steps, whyWrap);
     }
-    askButton(box, cutTo(f.title, 60), () => [tellProblem(f, place)], "Ask about this problem", "ca-ask ca-ask-small");
+    askButton(box, cutTo(f.title, 60), snapshot.parts?.[place] ? { kind: "part", id: place } : snapshot.connections?.[place] ? { kind: "line", id: place } : null, "Ask about this problem", "ca-ask ca-ask-small", f.title);
     host.append(box);
   }
 
@@ -2620,7 +2708,7 @@ export function architecture(root, actions = {}) {
     const key = entry ? entry[0] : anchor;
     if (entry && key.startsWith("area:")) { openArea(key.slice(5)); return true; }
     // A step or a transition of a logic drawing has no record of its own.
-    if (!entry && !snapshot?.ofReview && !snapshot?.logic?.kinds?.[key] && !snapshot?.logic?.ends?.[key]) return false;
+    if (!entry && !snapshot?.ofReview && !snapshot?.logic?.kinds?.[key] && !snapshot?.logic?.ends?.[key] && !snapshot?.parts?.[key] && !snapshot?.connections?.[key]) return false;
     return reveal(key) || revealLine(key) || revealStep(key);
   }
   function revealStep(key) {
@@ -2666,10 +2754,17 @@ export function architecture(root, actions = {}) {
     places.set(drawnAs, lens.position());
     stood.set(project, { view: code ? comeFrom : view, mode, logic, selected: code ? null : selected, picked: code ? "" : picked, region: code ? new Set() : region, places });
   }
+  // Something runs beside the map: only the lines above it are drawn anew.
+  function tell(beside) {
+    live = { ...live, job: beside.job, index: beside.index };
+    const at = bands.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
+    drawBands();
+    if (at) [...bands.querySelectorAll("button")].find(b => b.getAttribute("aria-label") === at)?.focus();
+  }
   function dispose() {
     leave();
     watcher?.disconnect();
   }
 
-  return { update, reviewHost, select, clearDraft, returned, leave, dispose, keys, screenChanged };
+  return { update, tell, reviewHost, select, clearDraft, returned, leave, dispose, keys, screenChanged };
 }

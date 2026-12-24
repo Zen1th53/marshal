@@ -1,0 +1,513 @@
+package architecture
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/url"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	levelsShown = 200 // parts that are drawn from inside
+	stepsShown  = 8
+)
+
+type fields = map[string]any
+
+// Page keeps the map as it was read last, and what is being done with it.
+type Page struct {
+	needs   Needs
+	pointed func(name, text string) // takes a chosen place for the next message
+	ctx     context.Context
+	changed func()
+	running sync.WaitGroup
+
+	reading  sync.Mutex // one reading of the map at a time
+	mu       sync.Mutex
+	version  int
+	state    string // "loading", "none", "map" or "failed"
+	trouble  string
+	snapshot fields
+	report   *Report
+	compared string // the digest that the report is about
+	busy     string // "conform" or "accept"
+	indexed  bool
+	index    *IndexLine
+	drawing  *drawing
+	next     int
+}
+
+// drawing is a map on its way, and why the last one did not come.
+type drawing struct {
+	state    string // "running", "stopped" or "failed"
+	progress string
+	thinking bool
+	steps    []Activity
+	question *Question
+	card     string
+	failure  string
+	button   Button
+	started  time.Time
+	cancel   context.CancelFunc
+}
+
+// New makes the page.
+func New(needs Needs, pointed func(name, text string)) *Page {
+	return &Page{needs: needs, pointed: pointed, changed: func() {}, state: "loading"}
+}
+
+// Begin reads the map that is there. It never reads the code.
+func (p *Page) Begin(ctx context.Context, changed func()) {
+	p.ctx, p.changed = ctx, changed
+	if p.needs.Show != nil {
+		p.beside(p.load)
+	}
+}
+
+// Wait returns when nothing of the page runs any more.
+func (p *Page) Wait() { p.running.Wait() }
+
+func (p *Page) beside(f func()) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.ctx.Err() != nil {
+		return
+	}
+	p.running.Add(1)
+	go func() {
+		defer p.running.Done()
+		f()
+		p.changed()
+	}()
+}
+
+// load reads every level of the map, all of one revision.
+func (p *Page) load() {
+	p.reading.Lock()
+	defer p.reading.Unlock()
+	var levels map[string]Drawing
+	var err error
+	for try := 0; try < 3; try++ {
+		if levels, err = p.levels(); !errors.Is(err, ErrMapChanged) {
+			break
+		}
+	}
+	var history []Revision
+	if err == nil && p.needs.History != nil {
+		history, _ = p.needs.History()
+	}
+	indexed := p.needs.Indexed == nil || p.needs.Indexed()
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.trouble, p.indexed = "", indexed
+	switch {
+	case errors.Is(err, ErrNoMap):
+		p.state, p.snapshot = "none", nil
+	case err != nil:
+		p.state, p.trouble = "failed", err.Error()
+	default:
+		if levels[""].Digest != p.compared {
+			p.report = nil
+		}
+		p.state, p.snapshot = "map", assemble(levels, history, p.report)
+	}
+	p.version++
+}
+
+func (p *Page) levels() (map[string]Drawing, error) {
+	layers := []string{"lines", "areas", "problems"}
+	top, err := p.needs.Show(Look{Layers: layers})
+	if err != nil {
+		return nil, err
+	}
+	levels := map[string]Drawing{"": top}
+	for wait := top.Parts; len(wait) > 0 && len(levels) <= levelsShown; {
+		box := wait[0]
+		wait = wait[1:]
+		if _, seen := levels[box.ID]; box.Inner == 0 || seen {
+			continue
+		}
+		in, err := p.needs.Show(Look{Inside: box.ID, Layers: layers})
+		if err != nil {
+			return nil, err
+		}
+		if in.Digest != top.Digest || in.Revision != top.Revision {
+			return nil, ErrMapChanged
+		}
+		levels[box.ID] = in
+		wait = append(wait[:len(wait):len(wait)], in.Parts...)
+	}
+	return levels, nil
+}
+
+// assemble makes the form in which the page draws a map.
+func assemble(levels map[string]Drawing, history []Revision, report *Report) fields {
+	top := levels[""]
+	layouts, groups, parts, connections := fields{}, fields{}, map[string]fields{}, fields{}
+	for inside, d := range levels {
+		view := "architecture"
+		if inside != "" {
+			view = "sub:" + inside
+		}
+		ids, names, here := []string{}, map[string]string{}, map[string]bool{}
+		for _, b := range d.Parts {
+			ids = append(ids, b.ID)
+			names[b.ID], here[b.ID] = b.Name, true
+			parts[b.ID] = fields{"name": b.Name, "purpose": b.Does, "kind": "", "parent": inside, "file_count": b.Files}
+		}
+		lines := []layoutConn{}
+		for _, l := range d.Lines {
+			if !here[l.From] || !here[l.To] {
+				continue
+			}
+			lines = append(lines, layoutConn{l.ID, l.From, l.To, l.Label})
+			origin := "extracted"
+			if l.Stated {
+				origin = "stated"
+			}
+			connections[l.ID] = fields{"from": l.From, "to": l.To, "carries": l.Label, "origin": origin, "stated": l.Stated,
+				"from_part": l.FromPart, "to_part": l.ToPart}
+		}
+		layouts[view] = layeredView(ids, lines, names)
+		named := []fields{}
+		for _, a := range d.Areas {
+			named = append(named, fields{"id": a.ID, "name": a.Name, "parts": a.Parts})
+		}
+		groups[view] = named
+	}
+	out := fields{"title": top.Title, "purpose": "", "notice": "", "layouts": layouts, "groups": groups, "parts": parts,
+		"connections": connections, "revision": top.Revision, "digest": top.Digest, "accepted": top.Accepted,
+		"revisions": append([]Revision{}, history...)}
+	if !top.Accepted {
+		out["proposal"] = fields{"revision": top.Revision}
+	}
+	if report != nil {
+		out["findings"], out["conform"] = findings(report)
+	}
+	return out
+}
+
+// findings puts what differs at its places.
+func findings(report *Report) (map[string][]fields, fields) {
+	at := map[string][]fields{}
+	open, unknown := 0, 0
+	for i, f := range report.Findings {
+		place := f.Part
+		if place == "" {
+			place = f.Line
+		}
+		where := f.File
+		if f.At > 0 {
+			where += ":" + strconv.Itoa(f.At)
+		}
+		severity := "warning"
+		if f.Unknown {
+			severity = "info"
+			unknown++
+		} else {
+			open++
+		}
+		at[place] = append(at[place], fields{"id": "difference-" + strconv.Itoa(i+1), "title": f.Text, "severity": severity,
+			"status": "open", "evidence": where, "unknown": f.Unknown})
+	}
+	return at, fields{"matches": report.Matches, "differences": open, "unknown": unknown}
+}
+
+// Frame is what the page draws at once. The map itself is read on its own when
+// its version has changed.
+func (p *Page) Frame() any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	n := p.needs
+	out := fields{
+		"ready": n.Show != nil, "version": p.version, "state": p.state, "trouble": p.trouble, "busy": p.busy, "indexed": p.indexed,
+		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil, "accept": n.Accept != nil, "point": n.Point != nil,
+			"conform": n.Conform != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
+			"related": n.Related != nil, "overview": n.Overview != nil, "lines": n.Lines != nil},
+	}
+	if p.index != nil {
+		out["index"] = fields{"text": p.index.Text, "done": p.index.Done, "total": p.index.Total, "finished": p.index.Finished, "failed": p.index.Failed}
+	}
+	if d := p.drawing; d != nil {
+		steps := []fields{}
+		for _, s := range d.steps {
+			steps = append(steps, fields{"title": s.Title, "state": s.State})
+		}
+		one := fields{"state": d.state, "progress": d.progress, "thinking": d.thinking, "steps": steps, "failure": d.failure, "button": d.button, "started": d.started}
+		if d.question != nil {
+			one["question"] = fields{"id": d.card, "text": d.question.Text, "choices": d.question.Choices}
+		}
+		out["drawing"] = one
+	}
+	return out
+}
+
+// Asks reports whether a map is being drawn, and whether it waits for the user.
+func (p *Page) Asks() (runs, asks bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.underway(), p.underway() && p.drawing.question != nil
+}
+
+// Snapshot is the whole map; nil while there is none.
+func (p *Page) Snapshot() any {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if p.snapshot == nil {
+		return nil
+	}
+	return p.snapshot
+}
+
+// Read looks something up in the code.
+func (p *Page) Read(ask func(string) string) any {
+	number := func(name string) int { n, _ := strconv.Atoi(ask(name)); return max(0, n) }
+	n, text, offset := p.needs, ask("text"), number("offset")
+	var answer Answer
+	var err error
+	switch what := ask("what"); {
+	case what == "find" && n.Find != nil:
+		answer, err = n.Find(p.ctx, text, offset)
+	case what == "uses" && n.Uses != nil:
+		answer, err = n.Uses(p.ctx, text, offset)
+	case what == "search" && n.Search != nil:
+		answer, err = n.Search(p.ctx, text, offset)
+	case what == "related" && n.Related != nil:
+		answer, err = n.Related(p.ctx, text, offset)
+	case what == "overview" && n.Overview != nil:
+		answer, err = n.Overview(p.ctx, offset)
+	case what == "lines" && n.Lines != nil:
+		place, err := n.Lines(text, number("from"), number("to"))
+		if err != nil {
+			return refused(err)
+		}
+		return fields{"status": "done", "place": place}
+	default:
+		err = errors.New("This is not offered here.")
+	}
+	if err != nil {
+		return refused(err)
+	}
+	return fields{"status": "done", "answer": answer}
+}
+
+// Do carries out one press.
+func (p *Page) Do(action string, body json.RawMessage) any {
+	var q struct {
+		Selection
+		Name     string `json:"name"`
+		Words    string `json:"words"`
+		Question string `json:"question"`
+		Choice   string `json:"choice"`
+	}
+	if json.Unmarshal(body, &q) != nil {
+		return refused(errors.New("The request could not be read."))
+	}
+	n := p.needs
+	switch {
+	case action == "reload" && n.Show != nil:
+		p.beside(p.load)
+	case action == "index" && n.Index != nil:
+		return p.readCode()
+	case action == "create" && n.Create != nil:
+		return p.create(q.Words)
+	case action == "stop":
+		p.mu.Lock()
+		if p.underway() {
+			p.drawing.cancel()
+		}
+		p.mu.Unlock()
+	case action == "answer" && n.Answer != nil:
+		return p.answer(q.Question, q.Choice)
+	case action == "accept" && n.Accept != nil:
+		return p.once("accept", func() error { return n.Accept(q.Revision, q.Digest) })
+	case action == "conform" && n.Conform != nil:
+		return p.once("conform", func() error {
+			p.mu.Lock()
+			digest, _ := p.snapshot["digest"].(string)
+			p.mu.Unlock()
+			report, err := n.Conform(p.ctx, "")
+			if err == nil {
+				p.mu.Lock()
+				p.report, p.compared = &report, digest
+				p.mu.Unlock()
+			}
+			return err
+		})
+	case action == "point" && n.Point != nil:
+		pointed, err := n.Point(p.ctx, q.Selection, q.Words)
+		if err != nil {
+			return p.failed(err)
+		}
+		p.pointed(q.Name, pointed.Text)
+		return fields{"status": "done", "gone": append([]string{}, pointed.Gone...)}
+	default:
+		return refused(errors.New("This is not offered here."))
+	}
+	return fields{"status": "done"}
+}
+
+// once carries out what must not run twice, and reads the map again.
+func (p *Page) once(name string, f func() error) any {
+	p.mu.Lock()
+	if p.busy != "" {
+		p.mu.Unlock()
+		return refused(errors.New("This is being done already."))
+	}
+	p.busy = name
+	p.mu.Unlock()
+	p.changed()
+	err := f()
+	p.mu.Lock()
+	p.busy = ""
+	p.mu.Unlock()
+	if err != nil {
+		p.changed()
+		return p.failed(err)
+	}
+	p.load()
+	p.changed()
+	return fields{"status": "done"}
+}
+
+// failed tells a changed map from every other failure, and reads it again.
+func (p *Page) failed(err error) any {
+	if !errors.Is(err, ErrMapChanged) {
+		return refused(err)
+	}
+	p.beside(p.load)
+	return fields{"status": "refused", "state": "changed", "text": ErrMapChanged.Error()}
+}
+
+func (p *Page) readCode() any {
+	p.mu.Lock()
+	if p.index != nil && !p.index.Finished && !p.index.Failed {
+		p.mu.Unlock()
+		return refused(errors.New("The code is being read already."))
+	}
+	p.index = &IndexLine{Text: "Reading the code"}
+	p.mu.Unlock()
+	p.beside(func() {
+		for line := range p.needs.Index(p.ctx) {
+			p.mu.Lock()
+			p.index = &line
+			p.mu.Unlock()
+			p.changed()
+		}
+		p.mu.Lock()
+		if !p.index.Finished && !p.index.Failed {
+			p.index = &IndexLine{Text: "The reading ended before it was done.", Failed: true}
+		}
+		p.mu.Unlock()
+		if p.needs.Show != nil {
+			p.load()
+		}
+	})
+	p.changed()
+	return fields{"status": "done"}
+}
+
+// underway needs mu.
+func (p *Page) underway() bool { return p.drawing != nil && p.drawing.state == "running" }
+
+func (p *Page) create(wish string) any {
+	p.mu.Lock()
+	if p.underway() {
+		p.mu.Unlock()
+		return refused(errors.New("A map is being drawn already."))
+	}
+	ctx, cancel := context.WithCancel(p.ctx)
+	d := &drawing{state: "running", started: time.Now(), cancel: cancel}
+	p.drawing = d
+	p.mu.Unlock()
+	p.beside(func() {
+		defer cancel()
+		for e := range p.needs.Create(ctx, wish) {
+			p.mu.Lock()
+			p.next++
+			d.take(e, "ask-"+strconv.Itoa(p.next))
+			p.mu.Unlock()
+			p.changed()
+		}
+		if p.needs.Show != nil {
+			p.load()
+		}
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		d.question = nil
+		switch {
+		case d.state == "finished" && p.drawing == d:
+			p.drawing = nil
+		case d.state == "running" && ctx.Err() == nil:
+			d.state, d.failure = "failed", "The drawing ended before the map was there."
+		case ctx.Err() != nil:
+			d.state, d.failure = "stopped", ""
+		}
+	})
+	p.changed()
+	return fields{"status": "done"}
+}
+
+// take adds one event. It needs the page's mu.
+func (d *drawing) take(e Event, card string) {
+	if e.Kind != Progress {
+		d.progress = ""
+	}
+	switch e.Kind {
+	case Thinking:
+		d.thinking = e.On
+	case Progress:
+		d.progress = e.Text
+	case ActivityStep:
+		for i, s := range d.steps {
+			if e.Activity.ID != "" && s.ID == e.Activity.ID {
+				if e.Activity.Title == "" {
+					e.Activity.Title = s.Title
+				}
+				d.steps[i] = e.Activity
+				return
+			}
+		}
+		d.steps = append(d.steps, e.Activity)
+		if len(d.steps) > stepsShown {
+			d.steps = d.steps[1:]
+		}
+	case Asked:
+		q := e.Question
+		d.question, d.card = &q, card
+	case Finished:
+		d.state = "finished"
+	case Failed:
+		d.state, d.failure = "failed", strings.TrimSpace(e.Text)
+		if at, err := url.Parse(e.Button.Address); err == nil && (at.Scheme == "https" || at.Scheme == "http") && at.Host != "" {
+			d.button = e.Button
+		}
+	}
+}
+
+func (p *Page) answer(card, choice string) any {
+	p.mu.Lock()
+	d := p.drawing
+	if !p.underway() || d.question == nil || d.card != card {
+		p.mu.Unlock()
+		return refused(errors.New("This question is already settled."))
+	}
+	asked := d.question
+	p.mu.Unlock()
+	if err := p.needs.Answer(asked.ID, choice); err != nil {
+		return refused(err)
+	}
+	p.mu.Lock()
+	if d.question == asked {
+		d.question = nil
+	}
+	p.mu.Unlock()
+	p.changed()
+	return fields{"status": "done"}
+}
+
+func refused(err error) any { return fields{"status": "refused", "text": err.Error()} }

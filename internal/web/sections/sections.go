@@ -1,7 +1,11 @@
 package sections
 
 import (
+	"context"
+	"encoding/json"
 	"io/fs"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/web/sections/activity"
@@ -12,7 +16,6 @@ import (
 	"github.com/Zen1th53/marshal/internal/web/sections/memory"
 	"github.com/Zen1th53/marshal/internal/web/sections/questions"
 	"github.com/Zen1th53/marshal/internal/web/sections/report"
-	"github.com/Zen1th53/marshal/internal/web/sections/runs"
 	"github.com/Zen1th53/marshal/internal/web/sections/settings"
 	"github.com/Zen1th53/marshal/internal/web/sections/tasks"
 	"github.com/Zen1th53/marshal/internal/web/sections/team"
@@ -20,7 +23,6 @@ import (
 
 // What the conversation needs and speaks, under the names the head passes up.
 type (
-	Needs     = conversation.Needs
 	Message   = conversation.Message
 	File      = conversation.File
 	EventKind = conversation.EventKind
@@ -51,6 +53,9 @@ const (
 
 	Progress         = conversation.Progress
 	FailedWithButton = conversation.FailedWithButton
+	ContextFigure    = conversation.ContextFigure
+	Answered         = conversation.Answered
+	Note             = conversation.Note
 )
 
 // The states of an Activity and of a kept Turn.
@@ -65,24 +70,139 @@ const (
 	TurnFailed   = conversation.TurnFailed
 )
 
+// Needs is what the Web window needs from outside, by section. A section whose
+// needs are not set says that it has nothing yet.
+type Needs struct {
+	Conversation conversation.Needs
+	Settings     settings.Needs
+	Work         tasks.Needs
+	Map          architecture.Needs
+	Memory       memory.Needs
+	Install      report.Needs
+	Logs         logs.Needs
+
+	// The needs of the conversation under their earlier names. One that is set
+	// here counts only while the same one of Conversation is not.
+	Send          func(context.Context, Message) <-chan Event
+	Answer        func(conversation, question, choice string) error
+	Stop          func(conversation string)
+	Conversations func() ([]Summary, error)
+	Open          func(conversation string) ([]Turn, error)
+	Find          func(text string) ([]Found, error)
+	Rename        func(conversation, title string) error
+	Delete        func(conversation string) error
+	Engines       func(context.Context) ([]Engine, error)
+	Project       func() (Project, error)
+}
+
+// joined are the needs of the conversation under either name.
+func (n Needs) joined() conversation.Needs {
+	c := n.Conversation
+	if c.Send == nil {
+		c.Send = n.Send
+	}
+	if c.Answer == nil {
+		c.Answer = n.Answer
+	}
+	if c.Stop == nil {
+		c.Stop = n.Stop
+	}
+	if c.Conversations == nil {
+		c.Conversations = n.Conversations
+	}
+	if c.Open == nil {
+		c.Open = n.Open
+	}
+	if c.Find == nil {
+		c.Find = n.Find
+	}
+	if c.Rename == nil {
+		c.Rename = n.Rename
+	}
+	if c.Delete == nil {
+		c.Delete = n.Delete
+	}
+	if c.Engines == nil {
+		c.Engines = n.Engines
+	}
+	if c.Project == nil {
+		c.Project = n.Project
+	}
+	return c
+}
+
+// Complete reports whether a conversation can be held at all.
+func (n Needs) Complete() bool {
+	c := n.joined()
+	return c.Send != nil && c.Answer != nil && c.Stop != nil && c.Conversations != nil && c.Open != nil &&
+		c.Find != nil && c.Rename != nil && c.Delete != nil && c.Engines != nil && c.Project != nil
+}
+
+// page is a section beside the conversation. Frame never waits for anything
+// outside: a section reads beside the page and tells when it has something new.
+type page interface {
+	Begin(ctx context.Context, changed func())
+	Wait()
+	Frame() any
+	Read(ask func(string) string) any
+	Do(action string, body json.RawMessage) any
+}
+
 // Pages are all sections of one open Web window.
 type Pages struct {
-	chat *conversation.Chat
+	chat     *conversation.Chat
+	settings *settings.Page
+	work     *tasks.Page
+	plan     *architecture.Page
+	memory   *memory.Page
+	install  *report.Page
+	logs     *logs.Page
+	places   map[string]page
+
+	ctx context.Context
+	end context.CancelFunc
 }
 
 // New makes the pages.
-func New(needs Needs) *Pages { return &Pages{chat: conversation.New(needs)} }
+func New(needs Needs) *Pages {
+	p := &Pages{chat: conversation.New(needs.joined()), settings: settings.New(needs.Settings), memory: memory.New(needs.Memory),
+		install: report.New(needs.Install), logs: logs.New(needs.Logs)}
+	p.work = tasks.New(needs.Work, func() tasks.With {
+		engine, model, effort := p.chat.Leads()
+		return tasks.With{Engine: engine, Model: model, Effort: effort}
+	})
+	p.plan = architecture.New(needs.Map, p.chat.About)
+	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs}
+	p.ctx, p.end = context.WithCancel(context.Background())
+	return p
+}
 
 // Begin starts them. changed is called whenever there is something new to draw.
-func (p *Pages) Begin(changed func()) { p.chat.Begin(changed) }
+func (p *Pages) Begin(changed func()) {
+	for _, one := range p.places {
+		one.Begin(p.ctx, changed)
+	}
+	// An engine proposes memories and writes to the journal through its own tools.
+	p.chat.AfterReply(func() {
+		p.memory.Again()
+		p.logs.Look()
+	})
+	p.chat.Begin(changed)
+}
 
-// Close stops every reply.
-func (p *Pages) Close() { p.chat.Close() }
+// Close stops every reply and every job.
+func (p *Pages) Close() {
+	p.end()
+	p.chat.Close()
+	for _, one := range p.places {
+		one.Wait()
+	}
+}
 
 // Files are the page files of all sections.
 func (p *Pages) Files() []fs.FS {
 	return []fs.FS{
-		conversation.Files(), questions.Files(), runs.Files(), tasks.Files(), architecture.Files(),
+		conversation.Files(), questions.Files(), tasks.Files(), architecture.Files(),
 		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), report.Files(),
 	}
 }
@@ -102,42 +222,60 @@ func (p *Pages) Picture(kind, name string, body []byte) any {
 	return p.chat.Picture(kind, name, body)
 }
 
+// Do carries out one press in a section.
+func (p *Pages) Do(body []byte) any {
+	var q struct{ Section, Action string }
+	if json.Unmarshal(body, &q) != nil || p.places[q.Section] == nil {
+		return fields{"status": "refused", "text": "The request could not be read."}
+	}
+	return p.places[q.Section].Do(q.Action, body)
+}
+
 type fields = map[string]any
 
-// Frame is everything the page draws. The sections beside the conversation have
-// nothing to tell yet: each of them gets its empty part and says so itself.
+// Frame is everything the page draws at once.
 func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	frame := p.chat.Draw(sign, sayMax)
 	folder, engines := frame["folder"], frame["engines"]
 	delete(frame, "folder")
 	delete(frame, "engines")
+	places := fields{}
+	for name, one := range p.places {
+		places[name] = one.Frame()
+	}
 	none := []any{}
+	actions := fields{"projectId": folder, "capabilities": none}
+	look := p.settings.Look()
+	if look != nil {
+		actions["console"] = p.settings.StatusLine()
+	}
 	rest := fields{
 		"v": 1, "now": time.Now().UTC().Format(time.RFC3339Nano), "screen": "ready",
+		"places": places, "look": look,
 		"settings":        fields{"revision": 0, "rows": none, "changes": none, "engines": engines},
-		"settingsActions": fields{"projectId": folder, "capabilities": none},
+		"settingsActions": actions,
 		"plan":            fields{"stages": none, "total": 0, "done": 0},
 		"lanes":           fields{"items": none},
 		"steps":           fields{"items": none},
 		"system":          fields{},
 		"tasks":           none, "limits": none, "workers": none, "approvals": none,
-		"requests": none, "activity": none, "keys": none,
+		"requests": none, "activity": p.logs.Activity(), "keys": none,
 		"paused": nil, "waiting": nil,
 	}
-	for name, empty := range rest {
-		frame[name] = empty
+	for name, part := range rest {
+		frame[name] = part
 	}
 	return frame
 }
 
 // Read answers the sections that are read on their own. A nil value means that
 // there is nothing yet.
-func (p *Pages) Read(path string) (value any, found bool) {
-	switch path {
-	case "/api/architecture":
-		return nil, true
-	case "/api/memory":
-		return fields{"entries": []any{}, "counts": fields{"total": 0}}, true
+func (p *Pages) Read(path string, query url.Values) (value any, found bool) {
+	if path == "/api/architecture" {
+		return p.plan.Snapshot(), true
+	}
+	if name, ok := strings.CutPrefix(path, "/api/places/"); ok && p.places[name] != nil {
+		return p.places[name].Read(query.Get), true
 	}
 	return nil, false
 }

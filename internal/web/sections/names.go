@@ -1,0 +1,118 @@
+package sections
+
+import (
+	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
+	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
+	"github.com/Zen1th53/marshal/internal/web/sections/logs"
+	"github.com/Zen1th53/marshal/internal/web/sections/memory"
+	"github.com/Zen1th53/marshal/internal/web/sections/report"
+	"github.com/Zen1th53/marshal/internal/web/sections/settings"
+	"github.com/Zen1th53/marshal/internal/web/sections/tasks"
+)
+
+// What the sections beside the conversation need and speak, under the names the
+// head passes up. The root sets them; everything is explained where it is made.
+type (
+	ConversationNeeds = conversation.Needs
+	SettingsNeeds     = settings.Needs
+	Look              = settings.Look
+	SettingGroup      = settings.Group
+	Setting           = settings.Setting
+	SettingPart       = settings.Part
+	SettingOption     = settings.Option
+	SettingItem       = settings.Item
+	WorkNeeds         = tasks.Needs
+	WorkWith          = tasks.With
+	WorkFile          = tasks.File
+	Function          = tasks.Function
+	Preparable        = tasks.Preparable
+	Task              = tasks.Task
+	WorkEvent         = tasks.Event
+	WorkActivity      = tasks.Activity
+	WorkQuestion      = tasks.Question
+	WorkChoice        = tasks.Choice
+	WorkButton        = tasks.Button
+	Run               = tasks.Run
+	Review            = tasks.Review
+	WorkFinding       = tasks.Finding
+	Diff              = tasks.Diff
+	Changed           = tasks.Changed
+	WorkLine          = tasks.Line
+	Delivery          = tasks.Delivery
+	MapNeeds          = architecture.Needs
+	IndexLine         = architecture.IndexLine
+	MapLook           = architecture.Look
+	Drawing           = architecture.Drawing
+	MapBox            = architecture.Box
+	MapLine           = architecture.Line
+	MapArea           = architecture.Area
+	MapRevision       = architecture.Revision
+	MapEvent          = architecture.Event
+	MapActivity       = architecture.Activity
+	MapQuestion       = architecture.Question
+	MapChoice         = architecture.Choice
+	MapButton         = architecture.Button
+	Selection         = architecture.Selection
+	Pointed           = architecture.Pointed
+	MapReport         = architecture.Report
+	MapFinding        = architecture.Finding
+	MapAnswer         = architecture.Answer
+	MapPlace          = architecture.Place
+	MemoryNeeds       = memory.Needs
+	Memory            = memory.Memory
+	Candidate         = memory.Candidate
+	MemoryChoice      = memory.Choice
+	InstallNeeds      = report.Needs
+	Check             = report.Check
+	InstallButton     = report.Button
+	Update            = report.Update
+	UpdateLine        = report.UpdateLine
+	Report            = report.Prepared
+	Field             = report.Field
+	CrashQuestion     = report.CrashQuestion
+	InstallChoice     = report.Choice
+	Outcome           = report.Outcome
+	LogsNeeds         = logs.Needs
+	LogLine           = logs.Line
+)
+
+// The kinds and states of these sections.
+const (
+	SettingChoose    = settings.Choose
+	SettingOnOff     = settings.OnOff
+	SettingItems     = settings.Items
+	WorkTextPiece    = tasks.TextPiece
+	WorkThinking     = tasks.Thinking
+	WorkActivityStep = tasks.ActivityStep
+	WorkAsked        = tasks.Asked
+	WorkProgress     = tasks.Progress
+	WorkFinished     = tasks.Finished
+	WorkFailed       = tasks.Failed
+	RunRunning       = tasks.RunRunning
+	RunFinished      = tasks.RunFinished
+	RunStopped       = tasks.RunStopped
+	RunFailed        = tasks.RunFailed
+	RunAccepted      = tasks.RunAccepted
+	RunDeclined      = tasks.RunDeclined
+	MapTextPiece     = architecture.TextPiece
+	MapThinking      = architecture.Thinking
+	MapActivityStep  = architecture.ActivityStep
+	MapAsked         = architecture.Asked
+	MapProgress      = architecture.Progress
+	MapFinished      = architecture.Finished
+	MapFailed        = architecture.Failed
+	SelectPart       = architecture.SelectPart
+	SelectLine       = architecture.SelectLine
+	SelectArea       = architecture.SelectArea
+	MemoryDecision   = memory.Decision
+	MemoryFact       = memory.Fact
+	MemoryPreference = memory.Preference
+	MemoryWarning    = memory.Warning
+)
+
+// ErrNoMap and ErrMapChanged are told apart from a failure. Return them, also
+// wrapped.
+var (
+	ErrNoMap      = architecture.ErrNoMap
+	ErrMapChanged = architecture.ErrMapChanged
+)

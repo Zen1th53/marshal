@@ -1,6 +1,9 @@
 /* Logs: lines on the page itself, no box. The frame (cv-) is in console-tasks.css. */
 #console-shell .console-logs { flex:1; display:flex; flex-direction:column; min-height:0; padding-bottom:0; }
+/* The lines take what room is left. The words above them keep theirs. */
+.console-logs > :not(.cl-scroll) { flex:none; }
 .cl-bar { padding-bottom:10px; }
+.cl-bar[hidden] + .cl-scroll { border-top:0; }
 #console-shell .cl-bar .cv-filters + .cv-filters { margin-top:0; }
 .cl-find { display:flex; flex-wrap:wrap; gap:8px; margin-top:8px; }
 .cl-find .cv-find { flex:1 1 200px; }

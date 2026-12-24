@@ -39,7 +39,7 @@ export const sections = [
   {id: "limits", name: "Limits", group: "Marshal", says: "How much each provider has left, and when it starts again."},
   {id: "activity", name: "Activity", group: "Marshal", says: "Everything that happened, newest first."},
   {id: "logs", name: "Logs", group: "Marshal", says: "The lines behind it, as they come."},
-  {id: "host", name: "This computer", group: "Marshal", says: "Processor, memory, disk, temperature and the version of Marshal."},
+  {id: "host", name: "This computer", group: "end", says: "Processor, memory, disk, temperature and the version of Marshal."},
   {id: "settings", name: "Settings", group: "end", says: "How Marshal works for you."},
   {id: "report", name: "Report a problem", group: "end", says: "Tell us what went wrong."}
 ];
@@ -69,14 +69,18 @@ export function marks(frame) {
     const more = f.console.attention.remaining;
     out.chat = {needs: true, text: more > 0 ? String(more + 1) : "", words: more > 0 ? more + 1 + " wait for you" : "waits for you"};
   }
-  if (f.plan?.total) out.tasks = {text: f.plan.done + "/" + f.plan.total, words: f.plan.done + " of " + f.plan.total + " done"};
-  const reviewing = (f.tasks || []).filter(t => t.state === "review" || t.reviewWait).length;
-  if (reviewing) out.reviews = {text: String(reviewing), words: reviewing + " in review"};
-  if (f.nowLine?.architecturePending || f.nowLine?.fromYouArchitecture) out.architecture = {needs: true, words: "waits for you"};
-  const team = (f.ready?.checks || []).some(c => c.mark !== "ok" && c.tag === "action");
-  if (team) out.team = {needs: true, words: "needs your attention"};
-  const busy = f.lanes?.items?.length;
-  if (!team && busy) out.team = {text: String(busy), words: busy + (busy === 1 ? " worker busy" : " workers busy")};
+  const places = f.places || {}, work = places.work || {}, jobs = (work.jobs || []).filter(j => j.state === "running");
+  const asks = jobs.filter(j => j.question).length, ready = (work.runs || []).filter(r => r.state === "finished").length;
+  if (asks) out.tasks = {needs: true, words: asks + (asks === 1 ? " question waits for you" : " questions wait for you")};
+  else if (ready) out.tasks = {needs: true, text: String(ready), words: ready + (ready === 1 ? " result waits" : " results wait") + " for your word"};
+  else if (jobs.length) out.tasks = {text: String(jobs.length), words: jobs.length + (jobs.length === 1 ? " job runs" : " jobs run")};
+  const reviewing = jobs.filter(j => j.kind === "review").length;
+  if (reviewing) out.reviews = {text: String(reviewing), words: reviewing + (reviewing === 1 ? " review runs" : " reviews run")};
+  if (places.map?.drawing?.question) out.architecture = {needs: true, words: "a question waits for you"};
+  else if (places.map?.drawing?.state === "running") out.architecture = {words: "is being drawn"};
+  const kept = places.memory?.waiting?.length;
+  if (kept) out.memory = {needs: true, text: String(kept), words: kept + (kept === 1 ? " waits" : " wait") + " for your word"};
+  if (places.install?.update?.newer) out.report = {text: places.install.update.version, words: "a newer Marshal is available"};
   const low = (f.workers || []).filter(w => w.installed && w.leftPct >= 0 && w.leftPct <= 15);
   if (low.length) out.limits = {warn: true, text: Math.min(...low.map(w => w.leftPct)) + "%", words: "one provider has little left"};
   if (f.system?.updateAvailable) out.host = {text: f.system.updateAvailable.replace(/^v/, ""), words: "a newer Marshal is available"};
@@ -213,6 +217,13 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
     ], {duration: 420});
   }
 
+  // What belongs to the conversation, as far as it can be used now. One alone
+  // takes the whole row, so that no half of it stays empty.
+  function offer() {
+    for (const {act, tool} of acts) act.hidden = !tool.ready();
+    root.dataset.acts = String(acts.filter(({act}) => !act.hidden).length);
+  }
+
   // ---- the sheet
   function isOpen() { return root.dataset.open === "true"; }
   function close(focus) {
@@ -223,7 +234,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
   }
   opener.onclick = () => {
     if (isOpen()) { close(true); return; }
-    for (const {act, tool} of acts) act.hidden = !tool.ready();
+    offer();
     root.dataset.open = "true";
     opener.setAttribute("aria-expanded", "true");
     if (rail()) return void [...menu.querySelectorAll("button")].find(x => x.checkVisibility?.() ?? !x.hidden)?.focus({preventScroll: true});
@@ -277,7 +288,7 @@ export function mountConsoleNav(root, {open, sheet, tools = [], menu}) {
       }
       place(false);
     }
-    for (const {act, tool} of acts) act.hidden = !tool.ready();
+    offer();
     const say = marks(frame), key = JSON.stringify([say, offline, current]);
     if (key === shown) return;
     shown = key;

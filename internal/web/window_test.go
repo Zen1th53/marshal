@@ -52,6 +52,13 @@ func (o *outside) needs() web.Needs {
 						Button: web.Button{Title: "Get Node.js", Address: "https://nodejs.org/"}})
 					return
 				}
+				if m.Text == "refused" {
+					say(web.Event{Kind: web.ContextFigure, Facts: web.Facts{ContextUsed: 5, ContextSize: 10}})
+					say(web.Event{Kind: web.Asked, Question: web.Question{ID: "q", Text: "Delete it?", Choices: []web.Choice{{ID: "n", Label: "No", No: true}}}})
+					<-o.answered
+					say(web.Event{Kind: web.Failed, Text: "The engine stopped"})
+					return
+				}
 				if m.Text == "bad button" {
 					say(web.Event{Kind: web.FailedWithButton, Text: "It failed.", Button: web.Button{Title: "Press", Address: "javascript:alert(1)"}})
 					return
@@ -235,7 +242,12 @@ func (p *page) until(what string, ok func(frame) bool) frame {
 
 func open(t *testing.T, o *outside) (*web.Window, *page) {
 	t.Helper()
-	w, err := web.New().Serve(0, o.needs())
+	return openWith(t, o.needs())
+}
+
+func openWith(t *testing.T, needs web.Needs) (*web.Window, *page) {
+	t.Helper()
+	w, err := web.New().Serve(0, needs)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -388,14 +400,16 @@ func TestOnlyItsOwnPage(t *testing.T) {
 		change       func(*http.Request)
 		want         int
 	}{
-		"another host":    {"GET", "/api/board", func(q *http.Request) { q.Host = "marshal.example" }, 421},
-		"no session":      {"GET", "/api/board", func(q *http.Request) { q.Header.Del("Authorization") }, 401},
-		"another origin":  {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Origin", "http://127.0.0.1:1") }, 403},
-		"another site":    {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Sec-Fetch-Site", "cross-site") }, 403},
-		"a form":          {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Content-Type", "text/plain") }, 415},
-		"a link as token": {"POST", "/api/session", nil, 410},
-		"no architecture": {"GET", "/api/architecture", nil, 204},
-		"no memories":     {"GET", "/api/memory?view=active", nil, 200},
+		"another host":                {"GET", "/api/board", func(q *http.Request) { q.Host = "marshal.example" }, 421},
+		"no session":                  {"GET", "/api/board", func(q *http.Request) { q.Header.Del("Authorization") }, 401},
+		"another origin":              {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Origin", "http://127.0.0.1:1") }, 403},
+		"another site":                {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Sec-Fetch-Site", "cross-site") }, 403},
+		"a form":                      {"POST", "/api/act", func(q *http.Request) { q.Header.Set("Content-Type", "text/plain") }, 415},
+		"a link as token":             {"POST", "/api/session", nil, 410},
+		"no architecture":             {"GET", "/api/architecture", nil, 204},
+		"no memories":                 {"GET", "/api/places/memory?find=", nil, 200},
+		"a press from another origin": {"POST", "/api/do", func(q *http.Request) { q.Header.Set("Origin", "http://127.0.0.1:1") }, 403},
+		"a press without a session":   {"POST", "/api/do", func(q *http.Request) { q.Header.Del("Authorization") }, 401},
 	} {
 		if code, _ := p.ask(c.method, c.path, "application/json", string(say), c.change); code != c.want {
 			t.Errorf("%s: %d, not %d", name, code, c.want)
@@ -542,12 +556,31 @@ func TestProgressAndButton(t *testing.T) {
 	o.answered <- ""
 	only("text", "Ready.")
 	turn := p.until("the failure", func(f frame) bool { return f.Thread.Turns[0].State == "failed" }).Thread.Turns[0]
-	if turn.Advice != "Codex needs Node.js." || turn.Button == nil || turn.Button.Title != "Get Node.js" || turn.Button.Address != "https://nodejs.org/" {
+	if turn.Advice != "Codex needs Node.js. Send your message again." || turn.Button == nil || turn.Button.Title != "Get Node.js" || turn.Button.Address != "https://nodejs.org/" {
 		t.Fatalf("not the failure with its button: %+v", turn)
 	}
 	send("bad button")
 	turn = p.until("the second failure", func(f frame) bool { return len(f.Thread.Turns) == 2 && f.Thread.Turns[1].State == "failed" }).Thread.Turns[1]
-	if turn.Advice != "It failed." || turn.Button != nil {
+	if turn.Advice != "It failed. Send your message again." || turn.Button != nil {
 		t.Fatalf("a button that opens no Web address is shown: %+v", turn)
+	}
+}
+
+// TestNoIsAnAnswer: a No never marks the message as failed, even when the
+// engine ends its reply because of it.
+func TestNoIsAnAnswer(t *testing.T) {
+	o := &outside{answered: make(chan string), stopped: make(chan string, 1), kept: map[string]string{}}
+	_, p := open(t, o)
+	f := p.until("the engines", func(f frame) bool { return len(f.Conversation.Facts.Model.Options) > 0 })
+	p.act(f, "say", map[string]any{"action": "say", "text": "refused"})
+	f = p.until("the question", func(f frame) bool { return f.Decision != nil })
+	if c := f.Conversation.Facts.Context; c == nil || c.Used != 5 {
+		t.Fatalf("no context during the reply: %+v", c)
+	}
+	no := f.Decision.Choices[0]
+	p.act(f, "choice:"+no.ID+"/"+no.Value, map[string]any{"action": "decide", "choice": no.ID, "value": no.Value, "cardRevision": f.Decision.Revision})
+	turn := p.until("the end", func(f frame) bool { return f.Conversation.Facts.Turn == nil }).Thread.Turns[0]
+	if turn.State != "interrupted" || turn.Cut != "Ended after your No" || turn.Advice != "The engine stopped." || turn.Blocks[0].Text != "Delete it? · No" {
+		t.Fatalf("a No became a failure: %+v", turn)
 	}
 }

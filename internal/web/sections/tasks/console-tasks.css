@@ -133,4 +133,11 @@
   .ct-panel .ct-row::before { transition:transform var(--motion-panel) var(--motion-arrive), opacity var(--motion-base) var(--motion-ease); }
   .cv .ct-mark::before, .cv .ct-mark::after { transition:opacity var(--motion-base) ease-out, transform var(--motion-panel) var(--motion-arrive); }
 }
-#console-shell .cv .ct-begin { margin-top:18px; }
+/* New work, and the plan as text. */
+.cv .ct-new { display:grid; gap:10px; margin-top:20px; }
+.cv .ct-new[hidden] { display:none; }
+#console-shell .cv textarea.ct-field { min-height:88px; font:15px/1.55 var(--sans); }
+#console-shell .cv .ct-text textarea.ct-field { font:13px/1.6 var(--mono); }
+.cv .ct-text .ct-actions { padding-left:0; padding-top:12px; }
+#console-shell .cv .ct-toggle:disabled { cursor:default; }
+.cv .ct-row[data-state="none"] .ct-toggle:disabled { opacity:1; }

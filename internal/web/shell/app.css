@@ -191,12 +191,10 @@ main { max-width: none; padding-inline: var(--space-6); }
   --ok:#17734a; --bad:#c0262c; --add-bg:#e4f5ea; --del-bg:#fbe6e6; --ok-bg:#e1f3e8;
   --float:0 0 0 1px rgb(20 28 45 / .04), 0 24px 60px -20px rgb(20 28 45 / .35); --ground:#f7f8fa;
 }
-#console-tasks { flex:1; min-height:0; overflow:auto; }
 #console-health { flex:1; min-height:0; overflow:auto; }
-#console-settings { flex:1; min-height:0; overflow:auto; }
 /* The menu's link and the status line editor's preview are styled shell-wide. */
-#console-shell #console-settings a { margin-left:0; }
-#console-shell #console-settings .cs-preview { display:block; padding:0; border:0; background:none; font:inherit; }
+#console-shell #console-section a { margin-left:0; }
+#console-shell #console-section .cs-preview { display:block; padding:0; border:0; background:none; font:inherit; }
 #console-logs:not([hidden]) { display:flex; flex-direction:column; flex:1; min-height:0; }
 #console-map { flex:1; min-height:0; overflow:auto; overscroll-behavior:contain; }
 #console-shell .console-scroll {
@@ -291,7 +289,6 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell[data-start]:has(.cp-dialog[open]) #console-lead { opacity:0; }
 #console-functions { max-height:35dvh; overflow:auto; }
 /* Leave the status line below the sheet. */
-#console-runs { --console-runs-bottom:46px; }
 .console-status-row { position:relative; display:flex; flex:none; border-top:1px solid var(--line); }
 #console-status { flex:1; min-width:0; }
 #console-open-runs, #console-look {
@@ -420,3 +417,9 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-shell input.cv-find:focus { border-color:var(--accent); outline:0; }
 @media (max-width:719px) { #console-shell input.cv-find { height:44px; font-size:16px; } }
 @media (prefers-reduced-motion:no-preference) { #console-shell .cv-switch > i::before { transition:transform var(--motion-fast) var(--motion-arrive); } }
+
+/* What the next message is about, over the box that takes it. */
+#console-about:not([hidden]) { display:flex; align-items:center; gap:8px; width:fit-content; max-width:100%; margin:0 0 8px; padding:2px 4px 2px 12px; border:1px solid var(--line); border-radius:var(--radius); font-size:13px; color:var(--muted); }
+#console-about span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+#console-about button { min-width:32px; min-height:32px; border:0; background:none; color:inherit; font:inherit; font-size:16px; cursor:pointer; }
+#console-about button:hover { color:var(--text); }

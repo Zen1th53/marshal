@@ -217,7 +217,7 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
     if (launch) view.launch = launch;
     if (conversation) view.conversation = conversation;
     view.cap = cap;
-    view.say = !cap && !!board.say && !!frame.act?.tokens?.say;
+    view.say = !cap && !!board.say && !!frame?.act?.tokens?.say;
     if (!cap) view.cancelSend?.();
     if (frame) {
       view.turns = frame.thread?.turns;

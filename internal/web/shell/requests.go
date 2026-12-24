@@ -85,6 +85,8 @@ func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 		post = s.signedIn(s.serveAct)
 	case "/api/conversation", "/api/conversation/provider":
 		post = s.signedIn(s.serveTalk)
+	case "/api/do":
+		post = s.signedIn(s.serveDo)
 	case "/api/conversation/picture":
 		post = s.signedIn(s.servePicture)
 	}
@@ -135,7 +137,7 @@ func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 		h.Set("Content-Type", "application/json; charset=utf-8")
 		_, _ = w.Write(body)
 	default:
-		value, found := s.site.Read(q.URL.Path)
+		value, found := s.site.Read(q.URL.Path, q.URL.Query())
 		if !s.allowRead(w, q) {
 			return
 		}
@@ -269,6 +271,12 @@ func (s *Server) serveTalk(w http.ResponseWriter, q *http.Request) {
 		part = "provider"
 	}
 	answer(w, http.StatusOK, s.site.Talk(part, data))
+}
+
+func (s *Server) serveDo(w http.ResponseWriter, q *http.Request) {
+	if data, ok := jsonBody(w, q, maxTalkBody); ok {
+		answer(w, http.StatusOK, s.site.Do(data))
+	}
 }
 
 func (s *Server) servePicture(w http.ResponseWriter, q *http.Request) {

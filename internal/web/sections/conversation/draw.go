@@ -2,6 +2,7 @@ package conversation
 
 import (
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -86,9 +87,23 @@ func (c *Chat) Draw(sign func(card, action string) string, sayMax int) map[strin
 	if len(t.turns) == 0 && c.trouble != "" {
 		thread["note"] = c.trouble
 	}
-	console := fields{"mode": "manual", "run": run, "status": fields{}}
+	status := fields{}
+	if t.size > 0 {
+		status["contextPct"] = min(100, t.used*100/t.size)
+	}
+	if last := t.last(); last != nil && !last.started.IsZero() {
+		turn := fields{"startedAt": stamp(last.started)}
+		if r == nil && !last.finished.IsZero() {
+			turn["endedAt"] = stamp(last.finished)
+		}
+		status["turn"] = turn
+	}
+	console := fields{"mode": "manual", "run": run, "status": status}
 	if attention != nil {
 		console["attention"] = attention
+	}
+	if c.pointed != nil {
+		facts["about"] = c.pointed.name
 	}
 	return fields{
 		"act":          fields{"card": card, "tokens": tokens, "sayMax": sayMax},
@@ -126,6 +141,21 @@ func effortOptions(m Model) []fields {
 		out = append(out, fields{"id": e.ID, "name": e.Name, "meaning": ""})
 	}
 	return out
+}
+
+// advice says why a reply ended early, and what to do about it.
+func (r *turn) advice() string {
+	why := strings.TrimSpace(r.failure)
+	if why == "" {
+		why = "The engine stopped before it was done"
+	}
+	if !strings.ContainsAny(why[len(why)-1:], ".!?") && !strings.HasSuffix(why, "…") {
+		why += "."
+	}
+	if r.state != "failed" {
+		return why
+	}
+	return why + " Send your message again."
 }
 
 func stamp(at time.Time) string { return at.UTC().Format(time.RFC3339Nano) }
@@ -169,8 +199,8 @@ func drawTurns(turns []*turn) []map[string]any {
 		if r.cut != "" {
 			t["cut"] = r.cut
 		}
-		if r.state == "failed" {
-			t["advice"] = r.failure
+		if r.state == "failed" || r.failure != "" {
+			t["advice"] = r.advice()
 			if r.button.Title != "" {
 				t["button"] = fields{"title": r.button.Title, "address": r.button.Address}
 			}

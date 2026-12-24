@@ -39,15 +39,28 @@ function createConsoleThread() {
   // A reply is a tree of {text} and {tag, cls, text | children}, read from
   // the Markdown a reply uses: code, bold, lists and tables. Anything else
   // stays as written. Code ends at as many backticks as it began with.
-  const codeOrBold = /(?<!`)(`+)(?!`)([^\n]*?[^`\n])\1(?!`)|\*\*(?=\S)((?:`[^`\n]+`|[^*\n`]|\*(?!\*))+?)(?<=\S)\*\*/g;
+  const codeOrBold = /(?<!`)(`+)(?!`)([^\n]*?[^`\n])\1(?!`)|\*\*(?=\S)((?:`[^`\n]+`|[^*\n`]|\*(?!\*))+?)(?<=\S)\*\*|(?<!!)\[((?:`[^`\n]+`|[^\[\]\n`])+)\]\((<[^<>\n]+>|(?:[^\s()]|\([^\s()]*\))+)(?:\s+"[^"\n]*")?\)/g;
+  // What a link leads to: a Web address opens in a new tab. Anything else is a
+  // place on the computer: its words are marked, and a press copies the path.
+  function link(words, target) {
+    if (target.startsWith("<")) target = target.slice(1, -1);
+    if (/^https?:\/\/[^\s/]/i.test(target)) return {tag: "a", cls: "ct-link", to: target, children: words};
+    if (/^[a-z][a-z\d+.-]+:/i.test(target) && !/^file:/i.test(target)) return null;
+    let path = target.replace(/^file:\/\/(?:localhost)?/i, "");
+    try { path = decodeURIComponent(path); } catch { /* It is no address, but a path with a percent sign. */ }
+    return {tag: "button", cls: "ct-path", copy: path, children: words};
+  }
   function inline(text) {
     const out = [];
     let from = 0;
     const plain = to => { if (to > from) out.push({text: text.slice(from, to)}); };
     for (const m of text.matchAll(codeOrBold)) {
       plain(m.index);
+      const linked = m[4] && link(inline(m[4]), m[5]);
+      if (linked) out.push(linked);
+      else if (m[4]) out.push({text: m[0]});
       // One space on each side only keeps a backtick apart from the marks.
-      out.push(m[1] ? {tag: "code", cls: "ct-code", text: m[2].replace(/^ (.*\S.*) $/, "$1")} :
+      else out.push(m[1] ? {tag: "code", cls: "ct-code", text: m[2].replace(/^ (.*\S.*) $/, "$1")} :
         {tag: "strong", cls: "", children: inline(m[3])});
       from = m.index + m[0].length;
     }
@@ -72,7 +85,7 @@ function createConsoleThread() {
   const fence = /^([ \t]*)(`{3,}(?!.*`)|~{3,})/;
 
   function blocks(text) {
-    const lines = text.split("\n"), out = [];
+    const lines = text.replace(/^(?:[ \t]*\n)+/, "").split("\n"), out = [];
     let prose = [];
     // The line breaks next to a list or a table are its own margins.
     function flush(last) {
@@ -154,6 +167,24 @@ function createConsoleThread() {
     return tree.reduce((n, piece) => n + (piece.children ? size(piece.children) : piece.text.length), 0);
   }
 
+  function leads(el, to) {
+    if (el.getAttribute("href") === to) return;
+    el.setAttribute("href", to);
+    el.target = "_blank";
+    el.rel = "noopener noreferrer";
+  }
+  // The path stands in the title, so that it can be read before it is copied.
+  function copies(el) {
+    el.type = "button";
+    el.addEventListener("click", async () => {
+      let done = "Path copied";
+      try { await navigator.clipboard.writeText(el.title); } catch { done = "Not copied"; }
+      el.setAttribute("data-said", done);
+      live.textContent = done;
+      setTimeout(() => el.removeAttribute("data-said"), 1600);
+    });
+  }
+
   // paint writes a tree into el, keeping the nodes of the unchanged start.
   // Text from the character at news.from on is new. It waits in a span beside
   // the text it belongs to, noted in news.fresh, until settle joins the two.
@@ -166,12 +197,15 @@ function createConsoleThread() {
         if (!part.parts) part.node = part.content = document.createTextNode("");
         if (piece.tag) {
           part.node = node(piece.tag, piece.cls);
+          if (piece.copy) copies(part.node);
           if (part.content) part.node.append(part.content);
         }
         el.append(part.node);
         parts.push(part);
       }
       if (piece.tag && part.node.className !== piece.cls) part.node.className = piece.cls;
+      if (piece.to) leads(part.node, piece.to);
+      if (piece.copy && part.node.title !== piece.copy) part.node.title = piece.copy;
       if (part.parts) return paint(part.node, part.parts, piece.children, news);
       const old = Math.max(0, Math.min(piece.text.length, news.from - news.at));
       news.at += piece.text.length;
@@ -196,6 +230,8 @@ function createConsoleThread() {
     if (kind === "prompt" && state === "refused") return "Refused";
     if (!gap) {
       if (kind === "prompt" && state === "queued") return "Queued";
+      // The reply is on its way, also while its text comes or a card is open.
+      if (kind === "prompt" && state === "streaming") return "Running";
       if (kind !== "text" && state === "running") return "Running";
       if (kind === "text" && state === "streaming") return "Streaming";
     }
@@ -652,10 +688,8 @@ function createConsoleThread() {
             add(turn, block.id, block.kind, block.text, block.state, past, block);
           }
         }
-        // Why an engine failed, when the server knows it, and what helps.
-        const reason = String(turn.advice || "The engine stopped before it was done").trim();
-        const advice = turn.cut ? turn.advice : turn.state === "failed" && !turn.fromMarshal &&
-          reason + (/[.!?…]$/.test(reason) ? "" : ".") + " Send your message again.";
+        // Why a reply ended early, and what helps, in the server's own words.
+        const advice = turn.advice || turn.state === "failed" && !turn.fromMarshal && "The engine stopped before it was done.";
         if (advice) {
           const key = JSON.stringify([turn.id, null, "cut"]);
           next.set(key, {view: rows.get(key) || clock(), kind: "time", text: advice, state: ""});

@@ -58,7 +58,6 @@
       closeCommandPreview();
       feedback("", "");
     }
-    disposeConsoleRuns();
     disposeConsoleAttention();
     disposeConsoleConversation();
     disposeConsoleArchitecture();
@@ -151,11 +150,11 @@
   }
 
   // ---- routes -------------------------------------------------------------
-  // The Console's sections. The last four are modules of their own: see
+  // The Console's sections. Most are modules of their own: see
   // "the Console's sections" below.
   var consoleSections = ["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings",
     "memory", "team", "activity", "report"];
-  var ownSections = consoleSections.slice(8);
+  var ownSections = ["tasks", "reviews", "settings", "memory", "team", "activity", "report"];
   var route = {};
   function readRoute() {
     // Every section of the Console has an address, and a thing in it another:
@@ -287,9 +286,7 @@
   // remember the failure of the old one.
   var optionalViews = {
     2: again => Promise.all([import("/console-logs.js" + again), import("/console-logs-adapter.js" + again)]),
-    3: again => import("/console-tasks-adapter.js" + again),
-    4: again => import("/console-health-adapter.js" + again),
-    5: again => import("/console-settings-adapter.js" + again)
+    4: again => import("/console-health-adapter.js" + again)
   };
   var viewsAskedAt = 0, viewsAsked = 0, viewsLoading = false, viewsCame = false;
   function loadMissingViews() {
@@ -309,9 +306,7 @@
   }
 
   var consoleLogs, logsOpen = false;
-  var consoleTasks, taskView = "";
   var consoleHealth, healthFrame, healthSystem, healthView = "";
-  var consoleSettings, settingsOpen = false;
 
   function closeHealthPreview() {
     if (commandPreview?.anchor === $("console-health")) {
@@ -322,19 +317,11 @@
 
   function showConsoleView(current) {
     var open = current === "architecture", logs = current === "logs";
-    var tasks = current === "tasks" || current === "reviews" ? current : "";
     var health = current === "limits" || current === "host" ? current : "";
-    var settings = current === "settings", own = ownSections.indexOf(current) >= 0 ? current : "";
-    if (architectureOpen === open && logsOpen === logs && taskView === tasks && healthView === health &&
-        settingsOpen === settings && sectionOpen === own) return;
+    var own = ownSections.indexOf(current) >= 0 ? current : "";
+    if (architectureOpen === open && logsOpen === logs && healthView === health && sectionOpen === own) return;
     leaveSection();
     sectionOpen = own;
-    if (consoleSettings) {
-      consoleSettings.dispose();
-      consoleSettings = null;
-      $("console-settings").hidden = true;
-    }
-    settingsOpen = settings;
     if (consoleHealth) {
       closeHealthPreview();
       consoleHealth.dispose();
@@ -342,20 +329,10 @@
       $("console-health").hidden = true;
     }
     healthView = health;
-    if (consoleTasks) {
-      if (commandPreview?.anchor === $("console-tasks")) {
-        closeCommandPreview();
-        feedback("", "");
-      }
-      consoleTasks.dispose();
-      consoleTasks = null;
-      $("console-tasks").hidden = true;
-    }
     if (architectureOpen) closeCommandPreview();
-    taskView = tasks;
     architectureOpen = open;
     logsOpen = logs;
-    $("console-chat").hidden = $("console-composer").hidden = open || logs || !!tasks || !!health || settings || !!own;
+    $("console-chat").hidden = $("console-composer").hidden = open || logs || !!health || !!own;
   }
 
   // A view asked for by an address or a button of the Console, until the views
@@ -369,7 +346,7 @@
   function openAskedView(f, saved) {
     var asked = viewAsked, name = asked.name;
     viewAsked = null;
-    var module = {logs: 2, tasks: 3, reviews: 3, limits: 4, host: 4, settings: 5}[name];
+    var module = {logs: 2, limits: 4, host: 4}[name];
     if (module && !architectureModules[module] || name === "logs" && !consoleLogs) {
       feedback("bad", "This view could not be loaded. Reload the page to try again.");
       return;
@@ -544,6 +521,7 @@
     system.addEventListener("change", apply);
     function choose() {
       apply();
+      if (keepLook("appearance", setting.value)) return;
       try { localStorage.setItem("marshal-board-theme", setting.value); } catch (e) { /* Keep the choice for this page. */ }
     }
     apply();
@@ -559,7 +537,7 @@
     var openTheme = function () {
       var dialog = el("dialog", "console-theme");
       dialog.setAttribute("aria-label", "Theme");
-      dialog.append(el("h2", "", "Theme"), el("p", "", "Point at one to try it. A click keeps it in this browser."));
+      dialog.append(el("h2", "", "Theme"), el("p", "", frame?.look ? "Point at one to try it. A click keeps it for every window." : "Point at one to try it. A click keeps it in this browser."));
       var buttons = [];
       function finish(value) {
         if (!dialog.open) return;
@@ -609,7 +587,70 @@
       dialog.showModal();
     };
     openTheme.set = function (value) { tryTheme(value); setting.value = value; preview = null; choose(); };
+    // Another window, or the Settings page, has changed it.
+    openTheme.follow = function (value) {
+      if (value === setting.value || preview) return;
+      setting.value = value;
+      apply();
+    };
     consoleTheme = openTheme;
+  }
+
+  // The look is a setting where Marshal keeps one. Without it this browser does.
+  function keepLook(id, value) {
+    if (!frame?.look) return false;
+    if (frame.look[id] !== value) pressPlace(null, "settings", "set", {id: id, option: value});
+    return true;
+  }
+  var followed = "";
+  function followLook(f) {
+    var look = f?.look, now = look ? look.appearance + " " + look.navigation : "";
+    if (!look || now === followed) return;
+    followed = now;
+    if (look.appearance) consoleTheme?.follow(look.appearance);
+    var form = look.navigation === "icons" ? "icons" : "menu";
+    if (look.navigation && sectionsForm.current() !== form) {
+      sectionsForm.now = form;
+      if (consoleNav) consoleNav.layout();
+    }
+  }
+
+  // What Marshal has to say before anything else: what is missing on this
+  // computer, and an earlier crash. It stands over the conversation.
+  var firstModule, firstLoading, firstHost;
+  function updateFirst(f) {
+    var host = $("console-first"), install = f?.places?.install;
+    if (!host) return;
+    var needed = install && ((install.checks || []).some(c => !c.ready) || install.question || install.outcome);
+    if (!needed && !firstHost) return;
+    if (!firstModule) {
+      if (!firstLoading) firstLoading = Promise.all([import("/console-report.js"), sectionStyle("report")]).then(function (x) {
+        firstModule = x[0];
+        updateFirst(frame);
+      }).catch(function () { firstLoading = null; });
+      return;
+    }
+    if (!firstHost) firstHost = firstModule.mountFirst(host, {press: pressPlace});
+    firstHost.update(install, !!downAt);
+  }
+
+  // The place on the map that the next message is about. The cross takes it back.
+  function updateAbout(f) {
+    var host = $("console-about"), about = f?.conversation?.facts?.about || "";
+    if (!host || !changed("console-about", about)) return;
+    host.hidden = !about;
+    clear(host);
+    if (!about) return;
+    var away = el("button", "", "×");
+    away.type = "button";
+    away.setAttribute("aria-label", "Do not send this place");
+    away.onclick = function () {
+      away.disabled = true;
+      problemPost("/api/conversation/provider", {conversation: frame?.conversation?.id, request: conversationRequestID(), action: "unpoint"})
+        .then(refresh, function () { feedback("bad", "Marshal is not answering."); })
+        .finally(function () { away.disabled = false; });
+    };
+    host.append(el("span", "", "About " + about), away);
   }
 
   var statusLoading;
@@ -658,10 +699,18 @@
   }
 
   function setupConsoleHints() {
-    var shell = $("console-shell"), target, timer, tip, last = -Infinity;
+    var shell = $("console-shell"), target, timer, tip, last = -Infinity, watch;
     if (!shell || !shell.addEventListener) return;
+    // A button can turn into another one under a resting pointer, or go. What
+    // its hint says is over then.
+    function still(name) {
+      return target?.isConnected && !target.disabled && target.getClientRects().length && nameOf(target) === name;
+    }
+    function nameOf(button) { return button.getAttribute("aria-label") || button.textContent.trim(); }
     function hide() {
       clearTimeout(timer);
+      watch?.disconnect();
+      watch = null;
       if (tip) {
         last = performance.now();
         tip.remove();
@@ -689,13 +738,17 @@
       }
       timer = setTimeout(function () {
         if (!button.isConnected || !button.getClientRects().length) return;
-        var name = button.getAttribute("aria-label") || button.textContent.trim();
+        var name = nameOf(button);
         var keys = button.dataset.hint || button.getAttribute("aria-keyshortcuts") || "Enter";
         if (!name) return;
         tip = el("div", "console-hint", name + (keys ? " · " + keys : ""));
         tip.setAttribute("aria-hidden", "true");
         var host = button.closest("dialog") || shell;
         host.insertBefore(tip, host.lastElementChild);
+        if (typeof MutationObserver === "function") {
+          watch = new MutationObserver(function () { if (!still(name)) hide(); });
+          watch.observe(shell, {subtree: true, childList: true, attributes: true, attributeFilter: ["aria-label", "disabled", "hidden"]});
+        }
         var box = button.getBoundingClientRect(), size = tip.getBoundingClientRect();
         tip.style.left = Math.max(6, Math.min(innerWidth - size.width - 6, box.left + (box.width - size.width) / 2)) + "px";
         // Over the message box it would hide what is being written.
@@ -789,74 +842,14 @@
     });
   }
 
-  var consoleRuns, runsModule, runsLoading, runsScope;
-  function disposeConsoleRuns() {
-    if (!consoleRuns) return;
-    var button = $("console-open-runs");
-    var focused = consoleRuns.dispose() || document.activeElement === button;
-    consoleRuns = null;
-    button.hidden = true;
-    if (focused) focusConsoleHeading();
-  }
-
-  function updateConsoleRuns(f) {
-    var host = $("console-runs"), button = $("console-open-runs");
-    if (!host || !button || !token || conversationClosed) return;
-    var mode = f?.top.workMode?.toLowerCase();
-    if (mode !== "manual") {
-      disposeConsoleRuns();
-      return;
-    }
-    if (downAt) {
-      if (consoleRuns) {
-        consoleRuns.update(f, {downAt});
-        // Cancel a pending scope lookup, keeping an already open sheet readable.
-        if (button.getAttribute("aria-expanded") !== "true") {
-          consoleRuns.close();
-          button.setAttribute("aria-disabled", "true");
-        }
-      }
-      return;
-    }
-    if (!runsModule) {
-      if (!runsLoading) {
-        runsLoading = import("/console-runs-adapter.js").then(async function (module) {
-          await loadConversationScript("/console-runs.js");
-          runsModule = module;
-          updateConsoleRuns(frame);
-        }).catch(function () {
-          if (token && !conversationClosed) {
-            feedback("bad", "Could not load the task details. Reload this page.");
-          }
-        });
-      }
-      return;
-    }
-    var scope = JSON.stringify([f.settingsActions?.projectId, f.top.project, !!f.act, mode]);
-    if (consoleRuns && scope !== runsScope) disposeConsoleRuns();
-    if (!consoleRuns) {
-      runsScope = scope;
-      // Task navigation stays in the sheet. A Work hash would exit Console.
-      consoleRuns = runsModule.mountConsoleRunsAdapter(host, {
-        createConsoleRuns, evGet,
-        closed: function () {
-          if (downAt) button.setAttribute("aria-disabled", "true");
-        }
-      });
-      button.textContent = "Runs";
-      button.hidden = false;
-    }
-    button.removeAttribute("aria-disabled");
-    var inside = host.contains(document.activeElement);
-    consoleRuns.update(f, {downAt});
-    if (inside && button.getAttribute("aria-expanded") === "false") button.focus();
-  }
-
-  // What a setting is now, in the words of its choices.
-  function settingNow(row, meta) {
-    var value = String(row.effectiveWords || row.effective || row.value || "").trim();
-    if (/,/.test(value) || !value) return "";
-    return meta.opts && meta.opts[value] ? meta.opts[value][0] : value.length > 28 ? "" : cap(value);
+  // The button beside the status line opens what the workers do.
+  function updateRunsButton(f) {
+    var button = $("console-open-runs"), work = f?.places?.work;
+    if (!button) return;
+    button.hidden = !work?.ready;
+    var busy = (work?.jobs || []).filter(j => j.state === "running").length;
+    var text = busy ? "Runs · " + busy : "Runs";
+    if (button.textContent !== text) button.textContent = text;
   }
 
   function consoleTools(f) {
@@ -867,8 +860,7 @@
       $("console-nav").querySelector(".cn-opener")?.focus();
       edit.click();
     }]);
-    var runs = $("console-open-runs");
-    if (runs && !runs.hidden && !runs.disabled) items.push([runs.textContent, "Open panel", () => runs.click()]);
+    for (const one of f.places?.work?.functions || []) items.push([one.name, one.ready ? one.does : one.why || one.does, () => goSection("tasks", "function:" + one.id)]);
     var diff = Array.from($("console-attention")?.querySelectorAll("button") || []).find(button =>
       button.textContent === "Open diff" && !button.disabled && button.getClientRects().length);
     if (diff) items.push(["Open diff", "Review changes", function () {
@@ -877,33 +869,12 @@
     for (const tool of conversationTools) {
       if (tool.ready()) items.push([tool.name, tool.id === "find" ? "In the messages on this page" : "Open an earlier one or begin a new one", tool.run]);
     }
-    var advanced = consoleArchitecture && !architectureOffline && consoleDisplay(f)?.preference?.advanced;
-    function openSetting(key, name) {
-      openConsoleView("settings", function () {
-        var button = key && Array.from($("console-settings").querySelectorAll("button")).find(b => b.dataset.focus === "row-" + key);
-        if (button) { button.focus(); button.click(); return; }
-        if (!key) {
-          $("console-views").querySelector('[aria-current="page"]')?.focus();
-          return;
-        }
-        // A row under another name is looked for as the owner would.
-        var find = $("console-settings").querySelector("input");
-        if (!find) return;
-        find.value = name || key;
-        find.oninput();
-        find.focus();
-      });
-    }
     if (consoleNav) for (const section of navModule.sections) {
       if (section.id !== consoleViewNow()) items.push([section.name, section.says, () => goSection(section.id)]);
     }
-    else items.push(["Settings", "All settings", () => openSetting("")]);
-    if (advanced && !consoleNav) items.push(["Backdrop", "Show dots", () => openSetting("console-display")]);
-    for (const row of mergeChoiceRows(f.settings?.rows || [])) {
-      if (row.key === "console-display") continue;
-      const meta = settingMeta(row);
-      var aliases = row.effectiveWords ? row.key.replace(/choice$/, "model") + " " + row.key.replace(/choice$/, "effort") : "";
-      items.push([meta.label, settingNow(row, meta), () => openSetting(row.key, meta.label), [row.key, aliases, meta.help, row.help].join(" ")]);
+    else items.push(["Settings", "All settings", () => goSection("settings")]);
+    for (const group of f.places?.settings?.groups || []) for (const one of group.settings || []) {
+      items.push([one.title, one.words || one.why, () => goSection("settings", one.id), [group.heading, one.why].join(" ")]);
     }
     return items;
   }
@@ -925,10 +896,7 @@
         // Only a reconciled chat receipt dismisses the sheet.
         var send = state.send;
         if (send) state.send = async function (text) {
-          var runs = consoleRuns;
-          var result = await send(text);
-          if (result?.accepted) runs?.sent();
-          return result;
+          return await send(text);
         };
         // The adapter ignores null. Withdraw actions while keeping the draft offline.
         state.tools = () => f ? consoleTools(f) : [];
@@ -970,7 +938,7 @@
         // The names of engines and models, for the scripts that import nothing.
         if (loadChat) import("/console-engines.js").then(function (module) {
           window.consoleNames = module;
-          if ($("offline").hidden && frame) updateConsoleConversation(frame);
+          if ($("offline").hidden && frame) render(frame, true);
         }, function () { /* The names stay as they came. */ });
         conversationLoading = Promise.all(scripts.map(loadConversationScript))
           .then(function () {
@@ -1019,8 +987,7 @@
       var focused = map.contains(document.activeElement) || nav.contains(document.activeElement) ||
         (logsOpen && $("console-logs").contains(document.activeElement)) ||
         (healthView && $("console-health").contains(document.activeElement)) ||
-        (settingsOpen && $("console-settings").contains(document.activeElement)) ||
-        (taskView && $("console-tasks").contains(document.activeElement));
+        (sectionOpen && $("console-section").contains(document.activeElement));
       disposeConsoleArchitecture();
       if (advanced && project && kept !== "chat" && !viewAsked) viewAsked = {name: kept};
       if (focused) focusConsoleHeading();
@@ -1036,7 +1003,7 @@
         if (architectureOpen) closeCommandPreview();
         nav.hidden = true;
         // What is open stays to be read. It is asked for again afterwards.
-        $("console-chat").hidden = architectureOpen || logsOpen || !!taskView || !!healthView || settingsOpen || !!sectionOpen;
+        $("console-chat").hidden = architectureOpen || logsOpen || !!healthView || !!sectionOpen;
         updateConsoleViews(f, consoleViewNow());
       }
       return;
@@ -1047,9 +1014,8 @@
           import("/console-architecture.js"), import("/console-architecture-adapter.js"),
           // Load optional views independently so one failure leaves the others available.
           optionalViews[2]("").catch(() => null),
-          optionalViews[3]("").catch(() => null),
-          optionalViews[4]("").catch(() => null),
-          optionalViews[5]("").catch(() => null)
+          null,
+          optionalViews[4]("").catch(() => null)
         ])
           .then(function (modules) {
             architectureModules = modules;
@@ -1067,7 +1033,7 @@
     loadMissingViews();
     // The navigation offers what loaded when it was built. Build it again
     // only while the conversation is on screen, so no open view is lost.
-    if (viewsCame && consoleArchitecture && !architectureOpen && !logsOpen && !taskView && !healthView && !settingsOpen && !sectionOpen &&
+    if (viewsCame && consoleArchitecture && !architectureOpen && !logsOpen && !healthView && !sectionOpen &&
         !nav.contains(document.activeElement)) disposeConsoleArchitecture();
     if (!consoleArchitecture) {
       viewsCame = false;
@@ -1076,32 +1042,18 @@
       var logs = architectureModules[2];
       if (logs) consoleLogs = logs[1].mountConsoleLogsView({logs: $("console-logs"), nav}, logs[0]);
       var instance = architectureModules[1].mountConsoleArchitecture({nav: nav, map: map}, architectureModules[0], {
-        get: evGet, newSettingRequest,
-        // One operation on the open review, at the Board's address for it.
-        reviewAct: (path, body) => boardFetch(path, {method: "POST", headers: Object.assign(auth(), {"Content-Type": "application/json"}), credentials: "omit", cache: "no-store",
-          body: JSON.stringify(body)}).then(r => r.json().catch(() => ({})).then(d => ({ok: r.ok, code: r.status, d}))),
-        // One press.
-        newWorkRequest, sendNow: sendCommandNow,
-        previewSetting: function (body, button, applied) {
-          if (active(button)) return previewSetting(body, button, applied);
-        },
-        openAccepted: function (cap, button) {
-          if (active(button)) return openAccepted(cap, button, active);
-        },
+        get: evGet,
+        // One press, for the map alone.
+        press: (button, action, fields) => architectureOffline ? Promise.resolve(null) : pressPlace(button, "map", action, fields),
+        feedback: feedback,
         open: {
           chat: () => switchView("chat"),
           architecture: () => switchView("architecture"),
           logs: consoleLogs && (() => switchView("logs")),
-          tasks: architectureModules[3] && (() => switchView("tasks")),
-          reviews: architectureModules[3] && (() => switchView("reviews")),
           limits: architectureModules[4] && (() => switchView("limits")),
-          host: architectureModules[4] && (() => switchView("host")),
-          settings: architectureModules[5] && (() => switchView("settings"))
+          host: architectureModules[4] && (() => switchView("host"))
         }
       });
-      function active(button) {
-        return instance === consoleArchitecture && architectureOpen && !architectureOffline && map.contains(button);
-      }
       function switchView(current) {
         if (instance !== consoleArchitecture || architectureOffline) return;
         rememberConsoleView(current);
@@ -1112,7 +1064,7 @@
     nav.hidden = false;
     if (architectureOffline) {
       architectureOffline = false;
-      $("console-chat").hidden = architectureOpen || logsOpen || !!taskView || !!healthView || settingsOpen || !!sectionOpen;
+      $("console-chat").hidden = architectureOpen || logsOpen || !!healthView || !!sectionOpen;
       if (healthView) $("console-health").querySelectorAll("button").forEach(button => { button.hidden = false; });
       // Mark the hidden map stale before reopening so reconnect reads once.
       consoleArchitecture.reload();
@@ -1131,12 +1083,10 @@
   }
 
   function consoleViewNow() {
-    return architectureOpen ? "architecture" : logsOpen ? "logs" : settingsOpen ? "settings" : taskView || healthView || sectionOpen || "chat";
+    return architectureOpen ? "architecture" : logsOpen ? "logs" : healthView || sectionOpen || "chat";
   }
   function goConsoleView(current) {
-    var returnFocus = (taskView && $("console-tasks").contains(document.activeElement)) ||
-      (healthView && $("console-health").contains(document.activeElement)) ||
-      (settingsOpen && $("console-settings").contains(document.activeElement));
+    var returnFocus = healthView && $("console-health").contains(document.activeElement);
     showConsoleView(current);
     renderConsole(frame);
     if (returnFocus) $("console-views").querySelector('[aria-current="page"]')?.focus();
@@ -1172,41 +1122,7 @@
     consoleArchitecture.update(f, {current, advanced});
     consoleLogs?.update(f, {current, advanced});
     if (healthView && !architectureOffline) updateConsoleHealth(f);
-    if (settingsOpen) updateConsoleSettings(f);
     if (sectionOpen) updateSection(f);
-    if (!taskView) return;
-    var slot = $("console-tasks");
-    if (!consoleTasks) {
-      slot.hidden = false;
-      slot.scrollTop = 0;
-      consoleTasks = architectureModules[3].mountConsoleTasks(slot, taskView, {
-        evGet,
-        // Every action of a task is one press.
-        press(cap, payload, button) {
-          if (!slot.contains(button) || architectureOffline) return;
-          return doNow(cap.op === "settings/set" ? newSettingRequest(cap, payload.value) : newWorkRequest(cap, payload), button);
-        },
-        // What can be begun while there are no tasks.
-        steps: () => planningOffered(frame).map(function (step) {
-          var goal = step.cap.op === "manual/goal";
-          return {key: JSON.stringify(stepBinding(step)), label: goal ? "Write the goal" : step.label,
-            run: button => goal ? (goSection("chat"), $("console-composer").querySelector(".cc-input")?.focus()) : takeStep(step, button)};
-        }),
-        renderDiff(id, box) {
-          var status = box.appendChild(el("p", "muted"));
-          status.setAttribute("role", "status");
-          evMore("Show the diff", id, box, drawDiffFiles, text => { status.textContent = text; });
-        }
-      });
-    }
-    // Without a connection the tasks stay to be read, and offer nothing.
-    consoleTasks.update(architectureOffline ? Object.assign({}, f, {act: null}) : f);
-    // A review-provider setting can outlive the task that offered it.
-    if (commandPreview?.anchor === slot &&
-        (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
-      closeCommandPreview();
-      feedback("bad", "This action changed. Look it over and preview it again.");
-    }
   }
 
   function updateConsoleHealth(f) {
@@ -1248,31 +1164,6 @@
 
   // Every frame reaches the pane, in a hidden tab too: a change looks up its
   // renewed authority in the frame that refresh() has just drawn.
-  function updateConsoleSettings(f) {
-    if (!consoleSettings) {
-      var slot = $("console-settings");
-      slot.hidden = false;
-      slot.scrollTop = 0;
-      consoleSettings = architectureModules[5].mountConsoleSettingsAdapter(slot, {
-        post: settingPost, receipt: settingReceipt, refresh: refresh, receiptMessage: receiptMessage,
-        remember: function (body) {
-          var submitted = sessionStorage.getItem(settingSubmitted);
-          if (submitted && submitted !== body.requestId) throw new Error("An earlier action is still unresolved. Finish it above the message box first.");
-          rememberSetting(body); sessionStorage.setItem(settingSubmitted, body.requestId);
-        },
-        forget: function (body) {
-          var saved = null;
-          try { saved = JSON.parse(sessionStorage.getItem(settingStorage)); } catch (e) { saved = null; }
-          if (saved && saved.requestId === body.requestId) forgetSetting();
-        },
-        interrupted: saveInterruptedReceipt, saved: savedSetting, mergeChoiceRows: mergeChoiceRows, settingMeta: settingMeta, lockText: settingLockText,
-        sections: sectionsForm,
-        choose: (cap, value, button) => doNow(newWorkRequest(cap, teamPayload(cap, value)), button) // The two choices of what Marshal may send.
-      });
-    }
-    consoleSettings.update(f);
-  }
-
   // ---- the Console's sections ----------------------------------------------
   // console-nav.js draws the way to every section. A section of its own is the
   // module /console-<id>.js with its styles in console-<id>.css:
@@ -1311,7 +1202,7 @@
 
   // The address is relative: the page stands at "/", and in the showroom in a folder.
   function sectionStyle(id) {
-    var href = "console-" + id + ".css";
+    var href = "console-" + (id === "reviews" ? "tasks" : id) + ".css";
     if (document.querySelector('link[href$="' + href + '"]')) return Promise.resolve();
     return new Promise(function (done) {
       var sheet = document.createElement("link");
@@ -1322,11 +1213,23 @@
     });
   }
 
+  function pressPlace(button, place, action, fields) {
+    if (button) button.disabled = true;
+    return problemPost("/api/do", Object.assign({}, fields, {section: place, action: action})).then(function (r) {
+      if (r.ok && r.d.status === "done") { feedback("", ""); return r.d; }
+      if (!r.d?.state) feedback("bad", r.d?.text || "Marshal is not answering.");
+      return r.d?.state ? r.d : null;
+    }, function () { feedback("bad", "Marshal is not answering."); return null; }).finally(function () { if (button) button.disabled = false; });
+  }
+
   function sectionBoard(id, slot) {
     var mine = sectionAsked;
     function here(button) { return mine === sectionAsked && sectionOpen === id && !downAt && (!button || slot.contains(button)); }
     return {
-      get: evGet, post: problemPost, now: boardNow, refresh: refresh, feedback: feedback,
+      id: id, get: evGet, post: problemPost, now: boardNow, refresh: refresh, feedback: feedback,
+      // One press on a button of the section, for a place of the frame. It answers
+      // with what Marshal said, or with null after saying why it was not done.
+      press: function (button, place, action, fields) { return here(button) ? pressPlace(button, place, action, fields) : Promise.resolve(null); },
       frame: function () { return frame; },
       capabilities: function () { return (frame?.settingsActions?.capabilities || []).filter(c => c.token); },
       workRequest: newWorkRequest, settingRequest: newSettingRequest, teamPayload: teamPayload,
@@ -1359,7 +1262,7 @@
     var slot = $("console-section"), mine = ++sectionAsked;
     var wait = navModule.arriving(slot, id, function () { loadSection(id, "?again=" + sectionAsked); });
     var ready = sectionModules[id] ? Promise.resolve(sectionModules[id]) :
-      Promise.all([import("/console-" + id + ".js" + again), sectionStyle(id)]).then(x => x[0]);
+      Promise.all([import("/console-" + (id === "reviews" ? "tasks" : id) + ".js" + again), sectionStyle(id)]).then(x => x[0]);
     ready.then(function (module) {
       if (mine !== sectionAsked || sectionOpen !== id) return;
       if (!module.mountConsoleView) throw new Error("no view");
@@ -1381,8 +1284,7 @@
     sectionDetail = "";
     if (!detail) return;
     if (id === "architecture") { consoleArchitecture?.deepLink("#arch-" + encodeURIComponent(detail)); return; }
-    var view = id === "tasks" || id === "reviews" ? consoleTasks : id === "settings" ? consoleSettings :
-      id === "limits" || id === "host" ? consoleHealth : id === "logs" ? consoleLogs : section;
+    var view = id === "limits" || id === "host" ? consoleHealth : id === "logs" ? consoleLogs : section;
     if (view) view.open?.(detail);
     else sectionDetail = detail;
   }
@@ -1435,7 +1337,7 @@
     },
     choose: function (form) {
       this.now = form === "icons" ? "icons" : "menu";
-      try { localStorage.setItem("marshal-board-sections", this.now); } catch (e) { /* Keep the choice for this page. */ }
+      if (!keepLook("navigation", this.now)) try { localStorage.setItem("marshal-board-sections", this.now); } catch (e) { /* Keep the choice for this page. */ }
       if (consoleNav) consoleNav.layout();
     }
   };
@@ -1460,8 +1362,7 @@
     var now = consoleViewNow();
     keepAddress(now);
     if (now === navView) return;
-    navModule.arrive(["console-chat", "console-composer", "console-map", "console-tasks", "console-health", "console-settings",
-      "console-logs", "console-section"].map($), navView, now);
+    navModule.arrive(["console-chat", "console-composer", "console-map", "console-health", "console-logs", "console-section"].map($), navView, now);
     navView = now;
   }
 
@@ -1821,7 +1722,10 @@
       !f.nowLine.chatQueued && !(f.marshalSays && f.marshalSays.text);
     var display = consoleDisplay(f);
     updateConsoleStatus(f);
-    updateConsoleRuns(f);
+    updateRunsButton(f);
+    updateFirst(f);
+    updateAbout(f);
+    followLook(f);
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
     updateConsoleNav(f);
@@ -2553,6 +2457,7 @@
   function render(f, byItself) {
     if (!f) return;
     if (byItself && pressing) { frameWaits = true; return; }
+    window.consoleNames?.learnModels(Object.values(f.settings?.engines || {}).flatMap(e => e.model?.options || []), f.conversation?.facts?.model?.options || []);
     var panel = commandPreview?.panel;
     var focused = panel && panel.contains(document.activeElement) && document.activeElement;
     renderCommandFailure(f);
@@ -2737,7 +2642,9 @@
         }
         if (res.confirm && body.action === "decide" && !sameCardBinding(frame, binding)) { reportCardRefusal(cardChanged); return false; }
         var word = res.status === "sent" ? "Sent" : res.status === "queued" ? "Queued" : res.status === "started" ? "Started" : "Done";
-        feedback("ok", !text ? word + "." : text.indexOf(word) === 0 ? text : word + ": " + text);
+        // The conversation itself shows a message that left and an answer that
+        // was given. A word like "Done" would speak of work that only begins.
+        feedback(text ? "ok" : "", !text ? "" : text.indexOf(word) === 0 ? text : word + ": " + text);
         if (body.action === "say" && res.status === "queued") showQueuedChatFeedback(frame, true);
         if (body.action === "say" && res.request) followManualRequest(res.request);
         if (body.action === "decide" && body.choice === "architecture.open") location.hash = architectureAddress();
@@ -2980,70 +2887,6 @@
       return r.json().catch(function () { return {}; }).then(function (d) { return { ok: r.ok, code: r.status, d: d || {} }; });
     });
   }
-  function drawDiffLines(pre, text) {
-    clear(pre);
-    var lines = text.split("\n"), inHunk = false;
-    lines.forEach(function (line, i) {
-      if (line.indexOf("diff --git ") === 0) inHunk = false;
-      var hunkHeader = line.indexOf("@@") === 0;
-      if (hunkHeader) inHunk = true;
-      var cls = hunkHeader || (!inHunk && /^(diff --git |index |--- |\+\+\+ )/.test(line)) ? "diff-meta" :
-        line[0] === "+" ? "diff-added" : line[0] === "-" ? "diff-removed" : "";
-      pre.appendChild(el("span", cls, line + (i < lines.length - 1 ? "\n" : "")));
-    });
-  }
-  // drawDiffFiles shows one page of a diff, one file at a time.
-  function drawDiffFiles(d, into, status) {
-    if (d.note) into.appendChild(el("p", "muted", d.note));
-    if (d.text) {
-      var box = into.appendChild(el("div", "dr-diff"));
-      var files = d.text.split(/\n(?=diff --git )/);
-      if (files.length > 1) {
-        var pick = box.appendChild(el("select"));
-        pick.setAttribute("aria-label", "Changed file");
-        files.forEach(function (file, i) {
-          var name = /^diff --git .* b\/(.+)/.exec(file);
-          var option = pick.appendChild(el("option", "", name ? name[1] : "File " + (i + 1)));
-          option.value = String(i);
-        });
-        pick.value = "0";
-        pick.onchange = function () { show(files[pick.value]); };
-      }
-      var pre = box.appendChild(el("pre", "dr-diff-text"));
-      pre.setAttribute("tabindex", "0");
-      pre.setAttribute("aria-label", "Reviewed diff");
-      var all = box.appendChild(el("button", "ghost", "Show all"));
-      all.type = "button";
-      show(files[0]);
-    }
-    if (d.next) evMore("Next files", d.next, into, drawDiffFiles, status);
-    function show(text) {
-      var preview = text.slice(0, 16000).split("\n", 400).join("\n");
-      drawDiffLines(pre, preview);
-      pre.scrollTop = 0;
-      all.hidden = preview.length === text.length;
-      all.onclick = function () {
-        drawDiffLines(pre, text);
-        all.hidden = true;
-        pre.focus();
-      };
-    }
-  }
-  function evMore(label, id, into, draw, status) {
-    var b = el("button", null, label);
-    b.type = "button";
-    b.addEventListener("click", function () {
-      b.disabled = true;
-      evGet("/api/details/page?id=" + encodeURIComponent(id)).then(function (x) {
-        if (!x.ok) { status(x.d.text || "That page is out of date; show the details again."); b.disabled = false; return; }
-        b.remove();
-        status("");
-        draw(x.d, into, status);
-      }).catch(function () { status("The Board is not answering."); b.disabled = false; });
-    });
-    into.appendChild(b);
-  }
-
   document.addEventListener("DOMContentLoaded", function () {
     setupTheme();
     // Nothing endless moves on a page nobody sees.
@@ -3057,20 +2900,7 @@
     $("console-retry-now").onclick = retryNow;
     $("console-again").onclick = openAgain;
     setupFeedback();
-    var runsButton = $("console-open-runs");
-    runsButton?.addEventListener("click", function (event) {
-      if (!consoleRuns) return;
-      if (runsButton.getAttribute("aria-expanded") === "true") consoleRuns.close();
-      else if (!downAt) consoleRuns.open(runsButton, {keyboard: event.detail === 0});
-    });
-    // The panel gives its room back when the press is over: closing on the way
-    // down would move the pressed button from under the pointer.
-    document.addEventListener("click", function (event) { if (event.detail) consoleRuns?.outside(event.target); }, true);
-    document.addEventListener("keydown", function (event) {
-      if (event.key === "Escape" && !event.defaultPrevented && !event.isComposing && consoleRuns?.escape()) {
-        event.preventDefault();
-      }
-    });
+    $("console-open-runs")?.addEventListener("click", function () { if (!downAt) goSection("tasks"); });
     // A link to what the address names already opens it once more.
     document.addEventListener("click", function (event) {
       var link = event.target.closest?.("a[href^='#console/']");
@@ -3102,8 +2932,7 @@
     window.addEventListener("pagehide", function (event) {
       if (event.persisted) return;
       conversationClosed = true;
-      disposeConsoleRuns();
-      disposeConsoleAttention();
+        disposeConsoleAttention();
       disposeConsoleArchitecture();
       disposeConsoleConversation();
     });
