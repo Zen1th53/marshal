@@ -15,11 +15,13 @@ var (
 		TextPiece: reply.Text, Thinking: reply.Thinking, ActivityStep: reply.ActivityStep,
 		Asked: reply.Asked, Finished: reply.Finished, Failed: reply.Failed,
 		Progress: reply.Progress, ContextFilled: reply.ContextFilled, Note: reply.Note,
+		ModeChanged: reply.ModeChanged,
 	}
 	fromReplyKind = map[reply.Kind]EventKind{
 		reply.Text: TextPiece, reply.Thinking: Thinking, reply.ActivityStep: ActivityStep,
 		reply.Asked: Asked, reply.Finished: Finished, reply.Failed: Failed,
 		reply.Progress: Progress, reply.ContextFilled: ContextFilled, reply.Note: Note,
+		reply.ModeChanged: ModeChanged,
 	}
 	toReplyState = map[ActivityState]reply.State{
 		ActivityStarted: reply.Started, ActivityDone: reply.Done, ActivityFailed: reply.Broken,
@@ -67,6 +69,7 @@ func incoming(ctx context.Context, events <-chan Event) <-chan reply.Event {
 				},
 				Context: reply.Context(ev.Context),
 				Button:  (*reply.Button)(ev.Button),
+				Mode:    ev.PermissionMode,
 			}:
 			case <-ctx.Done():
 			}
@@ -79,7 +82,7 @@ func fromReply(ev reply.Event) Event {
 	return Event{
 		Kind: fromReplyKind[ev.Kind], Text: ev.Text, On: ev.On,
 		Activity: activity(ev.Activity), Question: question(ev.Question),
-		Context: Context(ev.Context),
+		Context: Context(ev.Context), PermissionMode: ev.Mode,
 	}
 }
 

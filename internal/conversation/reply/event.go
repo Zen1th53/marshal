@@ -15,6 +15,7 @@ const (
 	Progress
 	ContextFilled
 	Note
+	ModeChanged
 )
 
 // Event is one event of the engine's stream.
@@ -27,6 +28,7 @@ type Event struct {
 	Facts    Facts   // Finished; Failed when the engine names itself
 	Context  Context // ContextFilled
 	Button   *Button // Failed; nil when no click helps
+	Mode     string  // ModeChanged: the id of the permission mode
 }
 
 // Button is the one click that helps after a failure.

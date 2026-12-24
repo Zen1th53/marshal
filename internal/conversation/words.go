@@ -16,9 +16,19 @@ type Message struct {
 
 	// What the user left open is empty. An existing conversation then goes on as
 	// in its last turn, a new one begins as Needs.Start says.
-	Engine      string
-	Model       string
-	Effort      string
+	Engine string
+	Model  string
+	Effort string
+
+	// PermissionMode is the id of one of the engine's own permission modes: what
+	// it does by itself and what it asks about. It belongs to the conversation.
+	// Where it is left open, an existing conversation stays in its mode as long as
+	// it stays with its engine; otherwise Needs.StartMode says it. A message takes
+	// another mode, also the engine's start mode, by naming its id.
+	PermissionMode string
+
+	// FileChanges is replaced by PermissionMode and stays only until nobody sets
+	// it any more.
 	FileChanges FileChanges // empty is what Needs.Start says now, also in an existing conversation
 
 	// About is a text for the engine that the user did not type, such as what a
@@ -37,7 +47,8 @@ type Said struct {
 	Reply string `json:"reply,omitempty"`
 }
 
-// FileChanges says whether the engine asks before it changes files.
+// FileChanges says whether the engine asks before it changes files. It is
+// replaced by the engines' own permission modes.
 type FileChanges string
 
 const (
@@ -70,6 +81,9 @@ const (
 	// Note is a plain sentence, in Text, about the engine's session, such as a
 	// tool that is not available. It stays with the turn; see Turn.Notes.
 	Note EventKind = "note"
+	// ModeChanged says that the engine is in another of its permission modes now:
+	// PermissionMode. The conversation goes on in it; see Turn.PermissionMode.
+	ModeChanged EventKind = "mode"
 )
 
 // Event is one event of a reply. The engine's stream and the stream Take
@@ -88,6 +102,8 @@ type Event struct {
 	Context      Context
 	Stopped      bool
 	Button       *Button // only with Failed; nil when no click helps
+
+	PermissionMode string // the id of the engine's permission mode; only with ModeChanged
 }
 
 // Button is the one click that helps after a failure: it opens a web address.
@@ -177,13 +193,21 @@ type Turn struct {
 	Engine      string      `json:"engine"` // what this message was sent with, also when the user left it open
 	Model       string      `json:"model"`
 	Effort      string      `json:"effort"`
-	FileChanges FileChanges `json:"fileChanges,omitempty"`
-	Notes       []string    `json:"notes,omitempty"` // plain sentences about the engine's session
-	Reply       []Part      `json:"reply,omitempty"` // in the order it arrived
-	State       TurnState   `json:"state"`
-	Failure     string      `json:"failure,omitempty"` // one plain sentence
-	Button      *Button     `json:"button,omitempty"`  // with Failure; nil when no click helps
-	Facts       Facts       `json:"facts"`
+	FileChanges FileChanges `json:"fileChanges,omitempty"` // replaced by PermissionMode
+
+	// PermissionMode is the id of the engine's permission mode that the message
+	// was sent with, or of the one the engine went over to during the turn. The
+	// next message goes on in it. Empty is the engine's own start mode.
+	PermissionMode string `json:"permissionMode,omitempty"`
+	// ModeUnknown says that Needs.StartMode failed, so the message was not sent.
+	ModeUnknown bool `json:"modeUnknown,omitempty"`
+
+	Notes   []string  `json:"notes,omitempty"` // plain sentences about the engine's session
+	Reply   []Part    `json:"reply,omitempty"` // in the order it arrived
+	State   TurnState `json:"state"`
+	Failure string    `json:"failure,omitempty"` // one plain sentence
+	Button  *Button   `json:"button,omitempty"`  // with Failure; nil when no click helps
+	Facts   Facts     `json:"facts"`
 }
 
 // Summary is one line in the list of conversations.

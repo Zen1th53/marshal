@@ -168,13 +168,14 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 	}
-	m, err := h.settle(m, isNew)
+	m, noMode, err := h.settle(m, isNew)
 	if err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
 	}
 	turn := Turn{
 		ID: live.turn, Text: m.Text, About: m.About, Before: m.Before, Files: m.Files,
 		Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
+		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
 		State: TurnStopped, // what it is if Marshal itself ends before the turn does
 		Facts: Facts{Engine: m.Engine, Model: m.Model, Sent: live.sent},
 	}
@@ -183,9 +184,17 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 	_ = h.keep(m.Conversation, turn)
 	h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
 
-	result := h.reply(stop, live, m, isNew)
+	var result reply.Result
+	if noMode != nil {
+		result.Failure = noMode.Error()
+	} else {
+		result = h.reply(stop, live, m, isNew)
+	}
 	turn.Reply = convertParts(result.Parts, live.desk.Close())
 	turn.Notes = result.Notes
+	if result.Mode != "" {
+		turn.PermissionMode = result.Mode
+	}
 	turn.Facts = facts(result, turn.Facts)
 	last := Event{Kind: Finished, Facts: turn.Facts}
 	switch {
@@ -206,7 +215,7 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 // reply gets the engine's reply over the conversation's session.
 func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool) reply.Result {
 	choice := session.Choice{Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: string(m.FileChanges)}
-	s, err := h.sessions.Get(stop, m.Conversation, choice, func(line string) {
+	s, err := h.sessions.Get(stop, m.Conversation, choice, m.PermissionMode, func(line string) {
 		if line != "" {
 			live.tell(Event{Kind: Progress, Text: line})
 		}
@@ -265,6 +274,9 @@ func (h *Head) reply(stop context.Context, live *running, m Message, isNew bool)
 		live.tell(fromReply(ev))
 	})
 	result.Notes = append(notes, result.Notes...)
+	if result.Mode != "" {
+		s.Mode = result.Mode
+	}
 
 	// One failed turn may be a passing fault, and a new session would not know
 	// what was said. A second in a row means that the session is of no use.
