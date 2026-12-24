@@ -49,7 +49,9 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
       if (/^explored\b/i.test(detail)) return detail;
       return "Explored" + (detail ? ": " + detail : valid(b.count) ? " · " + b.count + " calls" : "");
     }
+    if (b.kind === "tool_use") return globalThis.consoleAsk?.title(detail) || detail;
     if (b.kind !== "note") return detail;
+    if (b.command && globalThis.consoleAsk) return detail.replace(b.command, () => consoleAsk.bare(b.command));
     const title = {model: "Model changed", warning: "Warning", retry: "Retrying", compacted: "Context compacted"}[b.note];
     const words = !title || !detail || detail.startsWith(title) || detail.startsWith("Codex ") ?
       detail || title || "" : title + " · " + detail;
@@ -85,7 +87,7 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
   function transcript(turns) {
     const lines = [];
     for (const turn of turns) {
-      if (turn.prompt) lines.push("You: " + turn.prompt);
+      if (turn.prompt) lines.push("You: " + turn.prompt + (turn.about ? " (about " + turn.about + ")" : ""));
       for (const b of turn.blocks || []) {
         if (b.kind === "text" && b.text) lines.push("Marshal: " + b.text);
         else if (["note", "tool_group", "tool_use"].includes(b.kind)) lines.push(summary(b));
@@ -106,7 +108,14 @@ function createConsoleThreadTurn(node, label, resize, readOutput, hostNow) {
     if (kind === "prompt") {
       const time = node("span", "ct-start");
       who.append(time);
-      return turn => label(time, clock(turn.startedAt));
+      // What was pointed at on the map stands with the message that took it along.
+      const about = node("span", "ct-about");
+      return (turn, body) => {
+        label(time, clock(turn.startedAt));
+        label(about, turn.about ? "About " + turn.about : "");
+        if (turn.about && about.parentNode !== body.parentNode) body.after(about);
+        else if (!turn.about) about.remove();
+      };
     }
     const {button, result} = copyButton("Copy", () => ({text: text()}));
     button.setAttribute("aria-label", "Copy reply");

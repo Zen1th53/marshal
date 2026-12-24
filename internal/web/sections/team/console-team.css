@@ -29,32 +29,16 @@
 #console-shell .tv-what { flex:1; font-size:14px; }
 #console-shell .cv .tv-what .pl-word { display:inline; color:var(--text); font:inherit; }
 #console-shell .tv-time { color:var(--muted); font:12px/1.6 var(--mono); text-align:right; }
-#console-shell .tv-how { display:grid; gap:8px; margin:12px 0 0 44px; color:var(--muted); font-size:14px; }
 #console-shell .tv-acts { display:flex; flex-wrap:wrap; gap:8px; margin-top:14px; }
-#console-shell .cv .tv-facts, #console-shell .tv-pair { display:grid; grid-template-columns:200px minmax(0,1fr); gap:4px 18px; }
+#console-shell .cv .tv-facts { display:grid; grid-template-columns:200px minmax(0,1fr); gap:4px 18px; }
 #console-shell .cv .tv-facts { margin-top:14px; padding-left:14px; border-left:2px solid var(--line); color:var(--muted); font:12px/1.8 var(--mono); }
-#console-shell .tv-pair { grid-template-columns:260px minmax(0,1fr); padding:10px 0; border-bottom:1px solid var(--line); }
-#console-shell .tv-pair span { color:var(--muted); font-size:14px; }
-#console-shell .tv-pair b { font-weight:500; font-size:14px; }
-#console-shell .tv-check { display:grid; grid-template-columns:18px 150px minmax(0,1fr); gap:0 12px; padding:10px 0; border-bottom:1px solid var(--line); font-size:14px; }
-#console-shell .tv-check i { align-self:start; margin:7px 0 0 2px; width:8px; height:8px; border-radius:var(--radius-round); background:var(--ok); }
-#console-shell .tv-check[data-mark="warn"] i { background:var(--warn); }
-#console-shell .tv-check[data-mark="bad"] i { background:var(--bad); }
-#console-shell .tv-check b { font-weight:500; }
-#console-shell .tv-check span { color:var(--muted); }
-#console-shell .tv-earlier { display:flex; align-items:center; gap:12px; padding:12px 0; border-bottom:1px solid var(--line); }
-#console-shell .tv-earlier div { flex:1; display:grid; }
-#console-shell .tv-earlier b { font-weight:500; }
-#console-shell .tv-earlier span { color:var(--muted); font:12px/1.6 var(--mono); }
 #console-shell .tv-absent { padding-top:14px !important; color:var(--muted); font-size:14px; }
 @media (max-width:719px) {
   #console-shell .tv-top { flex-wrap:wrap; }
   #console-shell .tv-state { width:100%; padding-left:44px !important; }
   #console-shell .tv-seats li { flex-wrap:wrap; }
   #console-shell .tv-time { width:100%; padding-left:17px; text-align:left; }
-  #console-shell :is(.tv-pair,.cv .tv-facts) { grid-template-columns:minmax(0,1fr); gap:0; }
-  #console-shell .tv-check { grid-template-columns:18px minmax(0,1fr); }
-  #console-shell .tv-check span { grid-column:2; }
+  #console-shell .cv .tv-facts { grid-template-columns:minmax(0,1fr); gap:0; }
 }
 @media (prefers-reduced-motion:no-preference) {
   #console-shell .tv-meter i::before { transition:transform var(--motion-slow) var(--motion-arrive); }

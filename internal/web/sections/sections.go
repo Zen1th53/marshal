@@ -5,12 +5,15 @@ import (
 	"encoding/json"
 	"io/fs"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Zen1th53/marshal/internal/web/sections/activity"
 	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
 	"github.com/Zen1th53/marshal/internal/web/sections/auto"
+	"github.com/Zen1th53/marshal/internal/web/sections/box"
+	"github.com/Zen1th53/marshal/internal/web/sections/computer"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
 	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
@@ -43,6 +46,10 @@ type (
 	Mode      = conversation.Mode
 	Project   = conversation.Project
 	Button    = conversation.Button
+	Waiting   = conversation.Waiting
+	Command   = conversation.Command
+	Queue     = conversation.Queue
+	Queued    = conversation.Queued
 )
 
 // The kinds of events.
@@ -60,6 +67,7 @@ const (
 	Answered         = conversation.Answered
 	Note             = conversation.Note
 	ModeChanged      = conversation.ModeChanged
+	CommandsTold     = conversation.CommandsTold
 )
 
 // The states of an Activity and of a kept Turn.
@@ -84,6 +92,9 @@ type Needs struct {
 	Memory       memory.Needs
 	Install      report.Needs
 	Logs         logs.Needs
+	Limits       limits.Needs
+	Team         team.Needs
+	Computer     computer.Needs
 	Browsers     Browsers
 
 	// The needs of the conversation under their earlier names. One that is set
@@ -172,6 +183,9 @@ type Pages struct {
 	memory   *memory.Page
 	install  *report.Page
 	logs     *logs.Page
+	limits   *limits.Page
+	team     *team.Page
+	computer *computer.Page
 	places   map[string]page
 
 	ctx context.Context
@@ -181,13 +195,20 @@ type Pages struct {
 // New makes the pages.
 func New(needs Needs) *Pages {
 	p := &Pages{chat: conversation.New(needs.joined()), settings: settings.New(needs.Settings), memory: memory.New(needs.Memory),
-		install: report.New(needs.Install), logs: logs.New(needs.Logs)}
+		install: report.New(needs.Install), logs: logs.New(needs.Logs),
+		limits: limits.New(needs.Limits), team: team.New(needs.Team), computer: computer.New(needs.Computer)}
 	p.work = tasks.New(needs.Work, func() tasks.With {
 		engine, model, effort := p.chat.Leads()
 		return tasks.With{Engine: engine, Model: model, Effort: effort}
 	})
-	p.plan = architecture.New(needs.Map, p.chat.About)
-	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs}
+	p.work.Paths(needs.Conversation.Files)
+	around := architecture.Around{Pointed: p.chat.About, Say: p.chat.SayBeside, Said: func() any { return p.chat.Besides() }}
+	if needs.Work.Build != nil {
+		around.Order = p.work.Order
+	}
+	p.plan = architecture.New(needs.Map, around)
+	p.places = map[string]page{"settings": p.settings, "work": p.work, "map": p.plan, "memory": p.memory, "install": p.install, "logs": p.logs,
+		"limits": p.limits, "team": p.team, "computer": p.computer}
 	p.ctx, p.end = context.WithCancel(context.Background())
 	return p
 }
@@ -197,12 +218,30 @@ func (p *Pages) Begin(changed func()) {
 	// An engine proposes memories and writes to the journal through its own tools.
 	p.chat.AfterReply(func() {
 		p.memory.Again()
+		p.work.Again()
 		p.logs.Look()
+		p.limits.Again()
 	})
-	p.settings.AfterChange(p.chat.Again)
+	// A reply or a job spends from the limits; a sign-in brings models and limits.
+	p.work.AfterJob(p.limits.Again)
+	p.team.AfterChange(func() {
+		p.chat.Again()
+		p.limits.Again()
+	})
+	p.settings.AfterChange(func() {
+		p.chat.Again()
+		p.work.Again()
+	})
+	// What a reply calls has to be there before the first reply.
+	first := []string{"limits", "memory", "logs", "work"}
+	for _, name := range first {
+		p.places[name].Begin(p.ctx, changed)
+	}
 	p.chat.Begin(changed)
-	for _, one := range p.places {
-		one.Begin(p.ctx, changed)
+	for name, one := range p.places {
+		if !slices.Contains(first, name) {
+			one.Begin(p.ctx, changed)
+		}
 	}
 }
 
@@ -218,7 +257,7 @@ func (p *Pages) Close() {
 // Files are the page files of all sections.
 func (p *Pages) Files() []fs.FS {
 	return []fs.FS{
-		conversation.Files(), questions.Files(), tasks.Files(), architecture.Files(),
+		conversation.Files(), box.Files(), questions.Files(), tasks.Files(), architecture.Files(),
 		memory.Files(), team.Files(), activity.Files(), logs.Files(), limits.Files(), settings.Files(), report.Files(),
 	}
 }
@@ -227,8 +266,10 @@ func (p *Pages) Files() []fs.FS {
 func (p *Pages) Card() string { return p.chat.Card() }
 
 // Say sends a message, Decide answers a question. Both return why they did not.
-func (p *Pages) Say(text string) (why string)           { return p.chat.Say(text) }
-func (p *Pages) Decide(card, value string) (why string) { return p.chat.Decide(card, value) }
+func (p *Pages) Say(text string) (why string) { return p.chat.Say(text) }
+func (p *Pages) Decide(card, value, words string) (why string) {
+	return p.chat.Decide(card, value, words)
+}
 
 // Talk answers the conversation's own requests.
 func (p *Pages) Talk(part string, body []byte) any { return p.chat.Talk(part, body) }
@@ -267,19 +308,28 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 	if look != nil {
 		actions["console"] = p.settings.StatusLine()
 	}
+	now := time.Now()
+	console := frame["console"].(fields)
+	if leads, _ := frame["marshal"].(fields)["provider"].(string); leads != "" {
+		console["status"].(fields)["limits"] = p.limits.Line(leads, now)
+	}
+	steps, asks := p.chat.Record()
 	rest := fields{
-		"v": 1, "now": time.Now().UTC().Format(time.RFC3339Nano), "screen": "ready",
+		"v": 1, "now": now.UTC().Format(time.RFC3339Nano), "screen": "ready",
 		"places": places, "look": look,
 		"settings":        fields{"revision": 0, "rows": none, "changes": none, "engines": engines},
 		"settingsActions": actions,
 		"plan":            fields{"stages": none, "total": 0, "done": 0},
-		"lanes":           fields{"items": none},
-		"steps":           fields{"items": none},
-		"system":          fields{},
-		"tasks":           none, "limits": none, "workers": none, "approvals": none,
-		"requests": none, "activity": p.logs.Activity(), "keys": none,
+		"lanes":           fields{"items": p.work.Lanes(now)},
+		"steps":           fields{"items": steps},
+		"system":          p.computer.System(),
+		"tasks":           none, "limits": p.limits.Accounts(now), "approvals": none,
+		"workers":  p.team.Workers(func(engine string) int { return p.limits.Left(engine, now) }),
+		"requests": asks, "activity": p.logs.Activity(), "keys": none,
 		"paused": nil, "waiting": nil,
 	}
+	p.waits(frame, console)
+	rest["ended"] = p.ended()
 	for name, part := range rest {
 		frame[name] = part
 	}
@@ -291,6 +341,9 @@ func (p *Pages) Frame(sign func(card, action string) string, sayMax int) any {
 func (p *Pages) Read(path string, query url.Values) (value any, found bool) {
 	if path == "/api/architecture" {
 		return p.plan.Snapshot(), true
+	}
+	if path == "/api/conversation/output" {
+		return p.chat.Output(query.Get("conversation"), query.Get("block")), true
 	}
 	if name, ok := strings.CutPrefix(path, "/api/places/"); ok && p.places[name] != nil {
 		return p.places[name].Read(query.Get), true

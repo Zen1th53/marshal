@@ -13,6 +13,7 @@
 <link rel="stylesheet" href="/console-thread.css">
 <link rel="stylesheet" href="/console-composer.css">
 <link rel="stylesheet" href="/console-functions.css">
+<link rel="stylesheet" href="/console-box.css">
 <link rel="stylesheet" href="/console-architecture.css">
 <link rel="stylesheet" href="/console-logs.css">
 <link rel="stylesheet" href="/console-tasks.css">
@@ -24,6 +25,8 @@
 </head>
 <body>
 <main id="console-shell" aria-label="Marshal Console" hidden>
+  <a id="console-skip" href="#console">Skip the menu</a>
+  <div id="console-dots" aria-hidden="true" hidden></div>
   <nav id="console-nav" aria-label="Sections" hidden></nav>
   <div id="console-views"></div>
   <div id="console-map" hidden></div>
@@ -44,7 +47,7 @@
         <span></span><button type="button" aria-label="Dismiss summary">Dismiss</button>
       </div>
       <div id="console-news" class="return-note" hidden>
-        <span><strong></strong> <!-- release note --></span><button type="button" aria-label="Dismiss update">Dismiss</button>
+        <span></span><button type="button" id="console-news-open">Look at it</button><button type="button" aria-label="Dismiss update">Dismiss</button>
       </div>
       <div id="console-notice" class="return-note" role="status" hidden>
         <span></span><button type="button" aria-label="Dismiss notice">Dismiss</button>
@@ -52,6 +55,7 @@
       <div id="console-first"></div>
       <div id="console-thread"></div>
       <div id="console-attention"></div>
+      <div id="console-waits"></div>
     </div>
   </div>
   <section id="console-feedback" aria-label="Action results and confirmations">

@@ -37,6 +37,11 @@ function createConsoleComposer() {
   functions.className = "cc-functions";
   const submit = button("", () => stopping() ? invoke(state.stop) : send());
   submit.className = "cc-submit";
+  // While a reply runs the square button stops it. What is written then has a
+  // button of its own.
+  const later = button("", () => send());
+  later.className = "cc-later";
+  later.hidden = true;
   const context = make("div", "cc-context");
   context.hidden = true;
   context.setAttribute("role", "meter");
@@ -47,7 +52,7 @@ function createConsoleComposer() {
   unfold.className = "cp-pick";
   unfold.setAttribute("aria-label", "Unfold: show the whole text");
   unfold.hidden = true;
-  tools.append(unfold);
+  tools.append(unfold, later);
   row.append(input, functions, submit, context, tools);
   element.append(queue, row, feedback, reason);
 
@@ -196,6 +201,9 @@ function createConsoleComposer() {
     functions.hidden = state.mode !== "manual" || !state.functions;
     submit.hidden = !stop && !state.send;
     submit.disabled = busy || (!stop && !input.value.trim());
+    later.hidden = !stop || !state.send || !state.later || !input.value.trim();
+    later.disabled = busy;
+    if (later.textContent !== (state.later || "")) later.textContent = state.later || "";
     drafts?.update(!!state.send);
     submit.textContent = stop ? "■" : "↑";
     submit.setAttribute("data-does", stop ? "stop" : "send");

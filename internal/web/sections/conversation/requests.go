@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"time"
 )
@@ -26,6 +27,11 @@ type request struct {
 	Value        string   `json:"value"`
 	Provider     string   `json:"provider"`
 	Files        []string `json:"files"`
+	Message      string   `json:"message"`
+	Revision     int      `json:"revision"`
+	Next         string   `json:"next"`
+	NextRevision int      `json:"nextRevision"`
+	Held         []string `json:"held"`
 }
 
 // reply is the answer. Only what the action asked for is set.
@@ -38,6 +44,10 @@ type reply struct {
 	Sessions []map[string]any `json:"sessions,omitempty"`
 	Turns    []map[string]any `json:"turns,omitempty"`
 	More     bool             `json:"more,omitempty"`
+	Files    []string         `json:"files,omitempty"`
+	Waits    bool             `json:"waits,omitempty"` // the message waits for its turn
+	Message  string           `json:"message,omitempty"`
+	Revision int              `json:"revision,omitempty"`
 }
 
 type settled struct {
@@ -60,11 +70,12 @@ func (c *Chat) Say(text string) (why string) {
 	c.mu.Lock()
 	t := c.open
 	c.mu.Unlock()
-	return c.send(t, text, nil)
+	why, _ = c.send(t, text, nil)
+	return why
 }
 
 // Decide answers the question on the page.
-func (c *Chat) Decide(card, value string) (why string) { return c.answer(card, value) }
+func (c *Chat) Decide(card, value, words string) (why string) { return c.answer(card, value, words) }
 
 // Talk answers one request of the page.
 func (c *Chat) Talk(part string, body []byte) any {
@@ -125,6 +136,11 @@ func (c *Chat) carryOut(part string, q request) reply {
 			return refused("A conversation needs a name.")
 		}
 		return failure(c.needs.Rename(c.keptID(q.Target), strings.TrimSpace(q.Text)))
+	case "conversation pin":
+		if c.needs.Pin == nil {
+			return refused("This is not offered here.")
+		}
+		return failure(c.needs.Pin(c.keptID(q.Target), q.Value == "on"))
 	case "conversation delete":
 		return c.remove(c.keptID(q.Target))
 	}
@@ -136,14 +152,10 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return c.earlier(t, q.Turn)
 	case "provider here":
 		c.look()
-		if project, err := c.needs.Project(); err == nil {
-			c.mu.Lock()
-			c.project = project
-			c.mu.Unlock()
-		}
+		c.askProject()
 		c.mu.Lock()
 		defer c.mu.Unlock()
-		return reply{Status: "done", Place: map[string]any{"folder": c.project.Folder}}
+		return reply{Status: "done", Place: map[string]any{"folder": c.project.Folder, "branch": c.project.Branch}}
 	case "provider unpoint":
 		c.About("", "")
 		return done()
@@ -159,7 +171,17 @@ func (c *Chat) carryOut(part string, q request) reply {
 			attached = append(attached, f)
 		}
 		c.mu.Unlock()
-		return outcome(c.send(t, q.Text, attached))
+		why, waits := c.send(t, q.Text, attached)
+		out := outcome(why)
+		out.Waits = waits
+		return out
+	case "provider add":
+		return outcome(c.steer(t, q.Text))
+	case "provider files":
+		return c.find(q.Text)
+	case "conversation text", "conversation edit", "conversation move", "conversation remove", "conversation send-now", "conversation continue",
+		"conversation arrived", "conversation send-again":
+		return c.queue(t, q)
 	case "provider stop":
 		return outcome(c.stop(t))
 	case "provider model":
@@ -170,6 +192,16 @@ func (c *Chat) carryOut(part string, q request) reply {
 		return c.pickEffort(t, q.Value)
 	}
 	return refused("This is not offered here.")
+}
+
+// askProject reads what is known of the project once more. It asks outside, so it
+// is called without mu.
+func (c *Chat) askProject() {
+	if project, err := c.needs.Project(); err == nil {
+		c.mu.Lock()
+		c.project = project
+		c.mu.Unlock()
+	}
 }
 
 func failure(err error) reply {
@@ -220,10 +252,24 @@ func (c *Chat) list(find string) reply {
 	if err != nil {
 		return refused(err.Error())
 	}
+	if c.needs.Pin != nil {
+		slices.SortStableFunc(all, func(a, b Summary) int {
+			switch {
+			case a.Pinned == b.Pinned:
+				return 0
+			case a.Pinned:
+				return -1
+			}
+			return 1
+		})
+	}
 	for _, s := range all {
 		r := row(s.ID, s.Title, s.Note, s.ReadOnly)
 		if !s.Last.IsZero() {
 			r["updatedAt"] = s.Last.Format(time.RFC3339)
+		}
+		if c.needs.Pin != nil && !s.ReadOnly {
+			r["pin"], r["pinned"] = true, s.Pinned
 		}
 	}
 	return reply{Status: "done", Sessions: rows}
@@ -235,7 +281,10 @@ func (c *Chat) remove(id string) reply {
 	}
 	c.mu.Lock()
 	gone := c.open.kept == id
+	c.forget(id)
+	c.beside = slices.DeleteFunc(c.beside, func(b *beside) bool { return b.talk.kept == id })
 	c.mu.Unlock()
+	c.keepWaiting()
 	if gone {
 		c.show(c.fresh())
 	}
@@ -282,6 +331,7 @@ func (c *Chat) pickModel(t *talk, engine, id string) reply {
 	if t.leveled && effortOf(m, t.effort) != t.effort {
 		t.effort, t.leveled = "", false
 	}
+	c.nudge() // another engine can have room for what waits
 	c.mu.Unlock()
 	c.changed()
 	return reply{Status: "done", Current: id}

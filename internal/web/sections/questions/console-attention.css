@@ -69,7 +69,7 @@
 .ca-copy code { flex: 1; color: var(--ca-text); font: 13px/1.5 var(--ca-mono); user-select: all; }
 .ca-face .ca-copy button { flex: none; min-width: 76px; min-height: 32px; padding: 2px 12px; }
 .ca-facts { overflow: auto; max-height: min(27vh, 300px); }
-.ca-facts:has(.ca-copy) { max-height: min(44vh, 380px); }
+.ca-facts:has(.ca-copy, .ck-change) { max-height: min(44vh, 380px); }
 .ca-face[data-compact] .ca-facts { max-height: 6.8em; }
 .ca-face .ca-facts.ca-open { max-height: none; }
 .ca-face .ca-facts .ca-item { margin-top: 10px; color: var(--ca-text); }
@@ -188,6 +188,16 @@
 .cd-code .cd-meta:not(:first-child) { margin-top: 6px; }
 .cd[aria-busy="true"] .cd-code { opacity: .55; }
 .cd :focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+/* What an engine asks for (console-ask.js): the command, or the files with their
+   lines. In the card the facts scroll, so the lines do not scroll once more. */
+.ck-command { margin: 8px 0 0; padding: 8px 12px; max-height: min(27vh, 300px); overflow: auto; border-radius: var(--radius-md); color: var(--text); background: var(--panel-2); font: 13px/1.5 var(--mono); white-space: pre-wrap; overflow-wrap: anywhere; }
+.ck-whole { margin-top: 4px; padding: 4px 0; min-height: 28px; border: 0; background: none; color: var(--muted); font: 12.5px/1.4 var(--sans); text-align: left; cursor: pointer; }
+.ck-whole:hover { color: var(--text); }
+.ck-change { margin-top: 10px; }
+.ck-file { font-weight: 500; color: var(--text); overflow-wrap: anywhere; }
+.ca-face .ca-facts .ck-command { max-height: none; }
+.ca-face .ca-facts .ck-whole { min-height: 32px; padding: 4px 0; border: 0; background: none; }
+.ca-face .ca-facts .cd-code { margin: 0; padding: 8px 0; max-height: none; background: var(--panel); font: 12.5px/1.6 var(--mono); white-space: pre; }
 /* On a laptop's short window the card's title and answers both stay in sight. */
 @media (max-height: 800px) { .cd .cd-code { max-height: 36vh; } }
 @media (pointer: coarse), (max-width: 640px) {
@@ -248,3 +258,15 @@
   .ca-ghost { animation: ca-vanish 150ms var(--motion-ease) forwards; }
 }
 
+
+/* What waits in other places. */
+.cw-box { margin:18px 0 0; padding:12px 14px; border:1px solid var(--line); border-radius:var(--radius, 10px); }
+.cw-box h2 { margin:0; font-size:14px; font-weight:600; }
+.cw-box ul { margin:6px 0 0; padding:0; list-style:none; }
+.cw-box li { display:flex; align-items:center; gap:12px; padding:8px 0; border-top:1px solid var(--line); }
+.cw-box li:first-child { border-top:0; }
+.cw-box li > div { flex:1; min-width:0; display:grid; }
+.cw-box li b { font-weight:500; overflow-wrap:anywhere; }
+.cw-box li span { color:var(--muted); font-size:14px; overflow-wrap:anywhere; }
+.cw-box li button { flex:none; }
+@media (max-width:719px) { .cw-box li { flex-wrap:wrap; } .cw-box li > div { flex-basis:100%; } }

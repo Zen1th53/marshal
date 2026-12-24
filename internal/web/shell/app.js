@@ -211,7 +211,7 @@
   var providerLoading;
   function loadConsoleProvider() {
     if (typeof createConsoleProvider === "function" || providerLoading) return;
-    providerLoading = loadConversationScript("/console-provider.js").then(function () {
+    providerLoading = Promise.all([loadConversationScript("/console-box.js"), loadConversationScript("/console-provider.js")]).then(function () {
       if ($("offline").hidden && frame) updateConsoleConversation(frame);
     }).catch(function () { providerLoading = null; });
   }
@@ -232,6 +232,8 @@
       return providerFetch("/api/conversation/file?" + new URLSearchParams({ conversation: id, request: request, name: file.name || "" }), file.type || "application/octet-stream", file);
     },
     id: conversationRequestID,
+    // One press for an engine that cannot be used yet, as on the Team page.
+    team: function (button, action, fields) { return pressPlace(button, "team", action, fields); },
     again: conversationPause
   };
 
@@ -636,6 +638,28 @@
     firstHost.update(install, !!downAt);
   }
 
+  // What waits for the user in other places. One press opens the place.
+  var waitsModule, waitsLoading, waitsHost;
+  function updateWaits(f) {
+    var waits = f && !downAt && f.waits || [];
+    if (!waits.length && !waitsHost) return;
+    if (!waitsModule) {
+      if (!waitsLoading) waitsLoading = import("/console-waits.js").then(function (x) { waitsModule = x; updateWaits(frame); }).catch(function () { waitsLoading = null; });
+      return;
+    }
+    if (!waitsHost) waitsHost = waitsModule.mountWaits($("console-waits"), openWait);
+    waitsHost.update(waits);
+  }
+  function openWait(wait, button) {
+    if (wait.place !== "chat") return goSection(wait.place, wait.id);
+    if (button) button.disabled = true;
+    return conversationPost({request: conversationRequestID(), action: "resume", target: wait.id}).then(function (r) {
+      if (r.status !== "done") feedback("bad", r.text || "Marshal is not answering.");
+      else if (consoleViewNow() !== "chat") goSection("chat");
+      return refresh();
+    }, function () { feedback("bad", "Marshal is not answering."); }).finally(function () { if (button) button.disabled = false; });
+  }
+
   // The place on the map that the next message is about. The cross takes it back.
   function updateAbout(f) {
     var host = $("console-about"), about = f?.conversation?.facts?.about || "";
@@ -789,6 +813,68 @@
     }, true);
   }
 
+  // What this browser remembers for itself: whether the empty page has dots, and
+  // the newer version that was already told.
+  function ownChoice(name, set) {
+    try {
+      if (set !== undefined) localStorage.setItem("marshal-board-" + name, set);
+      return localStorage.getItem("marshal-board-" + name) || "";
+    } catch (e) { return ""; }
+  }
+  var emptyPage = false;
+  function drawDots(empty) {
+    emptyPage = empty;
+    show("console-dots", empty && ownChoice("dots") !== "off");
+  }
+  function menuButton(menu, text, run) {
+    var item = el("button", "", text);
+    item.type = "button";
+    item.onclick = run;
+    menu.appendChild(item);
+    return item;
+  }
+  function setupOwnPage(menu) {
+    $("console-skip").onclick = function (event) {
+      event.preventDefault();
+      var own = [$("console-section"), $("console-health"), $("console-logs"), $("console-map")].find(function (n) { return !n.hidden; });
+      var head = own && own.querySelector("h1, h2, button");
+      if (!head) return focusConsoleHeading();
+      if (head.localName !== "button") head.setAttribute("tabindex", "-1");
+      head.focus();
+    };
+    if (!menu.appendChild) return;
+    var dots = menuButton(menu, "Dots on the empty page", function () {
+      ownChoice("dots", ownChoice("dots") === "off" ? "on" : "off");
+      dots.setAttribute("aria-checked", String(ownChoice("dots") !== "off"));
+      drawDots(emptyPage);
+    });
+    dots.setAttribute("role", "switch");
+    dots.setAttribute("aria-checked", String(ownChoice("dots") !== "off"));
+    // A link opens Marshal once. Another browser needs its own.
+    menuButton(menu, "Link for another browser", function () {
+      problemPost("/api/link", {}).then(function (r) {
+        if (!r.ok || !r.d.link) return feedback("bad", r.d?.text || "Marshal is not answering.");
+        var says = " It opens Marshal once in another browser of this computer, within five minutes.";
+        return Promise.resolve().then(function () { return navigator.clipboard.writeText(r.d.link); })
+          .then(function () { feedback("ok", "The link is copied." + says); }, function () { feedback("ok", r.d.link + says); });
+      }, function () { feedback("bad", "Marshal is not answering."); });
+    });
+    var docs = link("https://marshal.blackhat.uz/docs/", "Documentation");
+    docs.target = "_blank";
+    docs.rel = "noopener noreferrer";
+    menu.appendChild(docs);
+  }
+  // One line when a newer Marshal is there, until it is closed.
+  function updateNews(f) {
+    var box = $("console-news"), next = f && f.places && f.places.install && f.places.install.update;
+    var on = !!next && next.newer && !!next.version && ownChoice("news") !== next.version;
+    box.hidden = !on;
+    if (!on) return;
+    box.querySelector("span").textContent = "Marshal " + next.version + " is there.";
+    $("console-news-open").onclick = function () { goSection("report"); };
+    box.querySelector("[aria-label='Dismiss update']").onclick = function () { ownChoice("news", next.version); box.hidden = true; };
+  }
+
   function setupConsoleMenu() {
     setupConsoleHints();
     var menu = $("console-menu"), look = $("console-look");
@@ -797,6 +883,7 @@
       look.hidden = false;
       look.onclick = function () { consoleTheme.set(document.documentElement.dataset.theme === "light" ? "dark" : "light"); };
     }
+    setupOwnPage(menu);
     if (consoleTheme && menu.appendChild) {
       var theme = el("button", "", "Theme");
       theme.type = "button";
@@ -939,7 +1026,7 @@
       typeof createConsoleFunctionsAdapter !== "function");
     if (loadChat || loadFunctions) {
       if (!conversationLoading) {
-        var scripts = loadChat ? ["/console-marks.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-reading.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
+        var scripts = loadChat ? ["/console-marks.js", "/console-ask.js", "/console-particles.js", "/console-living.js", "/console-level.js", "/console-thread-turn.js", "/console-reading.js", "/console-thread.js", "/console-composer.js", "/console-conversation.js"] : [];
         // The names of engines and models, for the scripts that import nothing.
         if (loadChat) import("/console-engines.js").then(function (module) {
           window.consoleNames = module;
@@ -966,6 +1053,8 @@
       createConsoleThread.readOutput = (block, turn) =>
         readConsoleToolOutput(evGet, frame?.conversation?.id, block, turn);
       createConsoleThread.now = boardNow;
+      // What went wrong is written into the report. Nothing is sent by this.
+      createConsoleThread.report = frame?.places?.install?.can?.report ? function (why) { goSection("report", "The reply ended early: " + why); } : null;
       conversation = mountConsoleConversation($("console-thread"), dock, {
         composer: withFunctions ? consoleFunctionsHook(slot) : null,
         composerCapabilities, newWorkRequest, commandCapability, refresh,
@@ -1135,19 +1224,13 @@
     if (!consoleHealth) {
       slot.hidden = false;
       slot.scrollTop = 0;
-      var pane = architectureModules[4].mountConsoleHealth(slot, healthView, f.act ? {
-        // Every action of an engine is one press.
-        act(cap, button) {
-          if (pane !== consoleHealth || architectureOffline || !slot.contains(button)) return;
-          return doNow(newWorkRequest(cap, teamPayload(cap)), button);
+      var pane = architectureModules[4].mountConsoleHealth(slot, healthView, {
+        press: function (button, place, action, fields) {
+          return pane !== consoleHealth || architectureOffline || !slot.contains(button) ? Promise.resolve(null) : pressPlace(button, place, action, fields);
         },
-        answered: () => feedback("", ""), // The view shows this answer in its own row.
-        // Without a reading there is nothing to read again.
-        postBoardStatus: f.limits?.length ? function (body) {
-          if (pane !== consoleHealth || architectureOffline) return;
-          return postBoardStatus(body);
-        } : undefined
-      } : {});
+        get: evGet,
+        show: goSection
+      });
       consoleHealth = pane;
     }
     // Skip hidden clock renders without delaying a new authority frame or
@@ -1155,16 +1238,7 @@
     if (document.hidden && f === healthFrame && f.system === healthSystem) return;
     healthFrame = f;
     healthSystem = f.system;
-    var caps = f.settingsActions?.capabilities;
-    if (healthView === "limits" && caps?.some(c => !c.token)) {
-      f = {...f, settingsActions: {...f.settingsActions, capabilities: caps.filter(c => c.token)}};
-    }
     consoleHealth.update(f, boardNow());
-    if (commandPreview?.anchor === slot &&
-        (!slot.contains(commandPreview.trigger) || !commandCapability(commandPreview.body)?.token)) {
-      closeCommandPreview();
-      feedback("bad", "This action changed. Look it over and preview it again.");
-    }
   }
 
   // Every frame reaches the pane, in a hidden tab too: a change looks up its
@@ -1185,7 +1259,7 @@
   //   workRequest(cap, payload), settingRequest(cap, value), teamPayload(cap, value)
   //   act(body, button)                    carries it out with this one press
   //   preview(body, button, notify)        asks first, for what cannot be undone
-  //   openAccepted(cap, button), refreshLimits(), refresh(), feedback(kind, text)
+  //   openAccepted(cap, button), refresh(), feedback(kind, text)
   //   frame(), now(), show(section, detail)
   var consoleNav, navModule, navLoading, navView = "chat";
   var sectionOpen = "", section = null, sectionModules = {}, sectionAsked = 0;
@@ -1241,7 +1315,6 @@
       act: function (body, button) { return here(button) ? doNow(body, button) : Promise.resolve(); },
       preview: function (body, button, notify) { if (here(button)) return previewSetting(body, button, null, notify || previewNotRefreshed); },
       openAccepted: function (cap, button) { if (here(button)) return openAccepted(cap, button, here); },
-      refreshLimits: function () { return refreshLimits(); },
       show: goSection
     };
   }
@@ -1658,6 +1731,8 @@
     var c = f && f.console || {}, left = c.attention && c.attention.remaining;
     if (settingUp(f) && !left) return "Working · Marshal";
     if (c.attention && !c.quietResult) return (left > 0 ? left + 1 + " need you" : left === 0 ? "1 needs you" : "Needs you") + " · Marshal";
+    var others = (f && f.waits || []).filter(w => w.blocks).length;
+    if (others) return (others === 1 ? "1 needs you" : others + " need you") + " · Marshal";
     return (c.run === "planning" || c.run === "working" || replying(f) ?
       "Working · " : "") + "Marshal";
   }
@@ -1732,6 +1807,8 @@
     updateRunsButton(f);
     updateFirst(f);
     updateAbout(f);
+    updateWaits(f);
+    updateNews(f);
     followLook(f);
     updateConsoleConversation(offline.hidden ? f : null);
     updateConsoleArchitecture(f, display);
@@ -1744,6 +1821,7 @@
     var starting = !choosing && !!empty && !calm.console?.attention && !replying(f) && !(f.thread && f.thread.turns && f.thread.turns.length) &&
       consoleViewNow() === "chat";
     consoleStart(starting, f);
+    drawDots(starting);
     consoleSteps(calm, starting || !!choosing);
     var why = choosing || !f || !offline.hidden ? "" : consoleWhy(f);
     setText("console-why", why);
@@ -2437,9 +2515,6 @@
 
   // ---- render ------------------------------------------------------------------
   var settingsRecovered = false;
-  // refreshLimits asks the providers for an explicit limits read: Codex's
-  // app-server, which runs at most every five minutes per Codex home however
-  // often this is pressed. The new figures arrive with a later frame.
   function postBoardStatus(body) {
     var headers = auth(); headers["Content-Type"] = "application/json";
     return boardFetch("/api/act", {method: "POST", headers: headers, credentials: "omit", cache: "no-store",
@@ -2448,15 +2523,6 @@
 
   function reportCardRefusal(reason) {
     feedback("bad", reason);
-  }
-
-  function refreshLimits() {
-    return postBoardStatus({action: "refresh-limits"}).then(function (r) {
-      return r.json().then(function (res) {
-        var text = res.text || (r.ok ? "Limits refresh requested." : "The refresh was refused.");
-        if (!r.ok) feedback("bad", text, res.commandFailureSequence);
-      });
-    }).catch(function () { /* The next frame tells what is known. */ });
   }
 
   // byItself: the owner did nothing that this drawing answers, so it can wait

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"sync"
+	"time"
 )
 
 // Needs is what the first use, the update and the reports need from outside.
@@ -17,12 +18,18 @@ type Needs struct {
 	ChooseFolder func(ctx context.Context, step string) error
 
 	LookForUpdate func(ctx context.Context) Update
+	// NewVersion is a quiet look for a newer version, asked at the start and once a
+	// day. What it could not find out is not told. Nil: only a press looks.
+	NewVersion func(ctx context.Context) Update
 	// InstallUpdate ends with one line that is Done or Failed.
 	InstallUpdate func(ctx context.Context, version string) <-chan UpdateLine
 
 	// PrepareReport shows what would be sent. Only SendReport sends it.
 	PrepareReport func(words string) (Prepared, error)
 	SendReport    func(ctx context.Context, id string) Outcome
+	// Sent are the reports that were sent, the newest first, and what became of
+	// them. Nil: they are not listed.
+	Sent func(ctx context.Context) ([]Sent, error)
 
 	// Crashed asks about an earlier crash, or says what became of its report, or
 	// neither. It may take seconds, and is asked again after an answer.
@@ -75,6 +82,14 @@ type Field struct {
 	Value string `json:"value"`
 }
 
+// Sent is a report that was sent.
+type Sent struct {
+	At    time.Time `json:"at"`
+	About string    `json:"about"` // its first words
+	State string    `json:"state"` // a plain sentence, such as "Fixed in 1.2"
+	Page  string    `json:"page"`  // where it can be followed, or ""
+}
+
 // CrashQuestion asks whether the report of a crash may be sent.
 type CrashQuestion struct {
 	ID       string   `json:"id"`
@@ -113,6 +128,8 @@ type Page struct {
 	line              *UpdateLine
 	question          *CrashQuestion
 	outcome           *Outcome // of a crash report
+	sent              []Sent
+	sentTrouble       string
 }
 
 // New makes the page.
@@ -126,6 +143,48 @@ func (p *Page) Begin(ctx context.Context, changed func()) {
 	}
 	p.check()
 	p.crashed()
+	p.askSent()
+	if p.needs.NewVersion != nil {
+		p.running.Add(1)
+		go p.watchVersion()
+	}
+}
+
+// watchVersion looks for a newer version without a press.
+func (p *Page) watchVersion() {
+	defer p.running.Done()
+	tick := time.NewTicker(24 * time.Hour)
+	defer tick.Stop()
+	for {
+		if update := p.needs.NewVersion(p.ctx); update.Newer && !update.Failed {
+			p.mu.Lock()
+			p.update = &update
+			p.mu.Unlock()
+			p.changed()
+		}
+		select {
+		case <-p.ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (p *Page) askSent() {
+	if p.needs.Sent == nil {
+		return
+	}
+	p.beside(nil, func() {
+		sent, err := p.needs.Sent(p.ctx)
+		p.mu.Lock()
+		defer p.mu.Unlock()
+		p.sentTrouble = ""
+		if err != nil {
+			p.sentTrouble = err.Error()
+			return
+		}
+		p.sent = sent
+	})
 }
 
 // Wait returns when nothing of the page runs any more.
@@ -210,7 +269,7 @@ func (p *Page) Frame() any {
 	return map[string]any{
 		"version": p.version, "checks": append([]Check{}, p.checks...), "checked": p.checked, "checking": p.checking,
 		"update": p.update, "looking": p.looking, "installing": p.installing, "line": p.line,
-		"question": p.question, "outcome": p.outcome,
+		"question": p.question, "outcome": p.outcome, "sent": append([]Sent{}, p.sent...), "sentTrouble": p.sentTrouble,
 		"can": map[string]bool{"look": n.LookForUpdate != nil, "install": n.InstallUpdate != nil,
 			"report": n.PrepareReport != nil && n.SendReport != nil, "answer": n.AnswerCrash != nil, "step": n.ChooseFolder != nil},
 	}
@@ -259,7 +318,9 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		}
 		return map[string]any{"status": "done", "report": report}
 	case action == "send" && n.SendReport != nil:
-		return map[string]any{"status": "done", "outcome": n.SendReport(p.ctx, q.ID)}
+		outcome := n.SendReport(p.ctx, q.ID)
+		p.askSent()
+		return map[string]any{"status": "done", "outcome": outcome}
 	case action == "crash" && n.AnswerCrash != nil:
 		p.mu.Lock()
 		open := p.question != nil && p.question.ID == q.ID
@@ -275,6 +336,7 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		p.outcome = &outcome
 		p.mu.Unlock()
 		p.crashed()
+		p.askSent()
 	default:
 		return refused(errors.New("This is not offered here."))
 	}

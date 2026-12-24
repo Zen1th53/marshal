@@ -3,6 +3,7 @@ package tasks
 import (
 	"context"
 	"net/url"
+	"slices"
 	"strings"
 	"time"
 )
@@ -10,7 +11,9 @@ import (
 const (
 	textShown  = 4000 // characters of what an engine writes, the last ones
 	stepsShown = 12
-	jobsKept   = 12
+
+	outputShown = 4000
+	jobsKept    = 12
 )
 
 // job is a plan, a build or a review while it runs, and its end.
@@ -35,6 +38,12 @@ type job struct {
 	ended    time.Time
 	stopping bool
 	cancel   context.CancelFunc
+	todo     []Step
+	helpers  []Step
+	heard    time.Time // when the engine gave its last sign
+	own      string    // the changes outside a run that it reviews
+	no       bool      // the user said No, and nothing has followed yet
+	refused  []string  // the steps that were under way then
 }
 
 // take adds one event. The page's mu is held.
@@ -47,6 +56,15 @@ func (j *job) take(e Event, card string) {
 	}
 	if j.state != "running" {
 		return
+	}
+	j.heard = time.Now()
+	if e.Kind == ActivityStep && e.Activity.State == "failed" {
+		// What the user refused did not go wrong.
+		if j.no || slices.Contains(j.refused, e.Activity.key()) {
+			e.Activity.State = "declined"
+		}
+	} else if e.Kind == ActivityStep || e.Kind == TextPiece || e.Kind == Asked {
+		j.no = false
 	}
 	if e.Kind != Progress {
 		j.progress = ""
@@ -66,6 +84,10 @@ func (j *job) take(e Event, card string) {
 	case Asked:
 		q := e.Question
 		j.question, j.card = &q, card
+	case ToDo:
+		j.todo = e.Steps
+	case Helpers:
+		j.helpers = e.Steps
 	case Finished:
 		if e.Stopped {
 			j.end("stopped")
@@ -81,11 +103,35 @@ func (j *job) take(e Event, card string) {
 	}
 }
 
+func (a Activity) key() string {
+	if a.ID != "" {
+		return a.ID
+	}
+	return a.Title
+}
+
+// say keeps whether the user refused what was asked. A step that was refused stays
+// so, whatever the user says to a later question.
+func (j *job) say(no bool) {
+	j.no = no
+	for _, s := range j.steps {
+		if no && s.State == "started" {
+			j.refused = append(j.refused, s.key())
+		}
+	}
+}
+
+// unsaid takes that back: the answer did not arrive.
+func (j *job) unsaid() { j.no, j.refused = false, nil }
+
 func (j *job) step(a Activity) {
 	for i, s := range j.steps {
 		if a.ID != "" && s.ID == a.ID || a.ID == "" && s.Title == a.Title && s.State == "started" {
 			if a.Title == "" {
 				a.Title = s.Title
+			}
+			if a.Output == "" {
+				a.Output = s.Output
 			}
 			j.steps[i] = a
 			return
@@ -97,6 +143,14 @@ func (j *job) step(a Activity) {
 	}
 }
 
+// ending is the end of a command's output, as much as the page shows.
+func ending(text string) string {
+	if n := len(text) - outputShown; n > 0 {
+		text = strings.ToValidUTF8(text[n:], "")
+	}
+	return text
+}
+
 func (j *job) end(state string) {
 	j.state, j.ended = state, time.Now()
 	j.thinking, j.question, j.progress = false, nil, ""
@@ -105,6 +159,9 @@ func (j *job) end(state string) {
 			j.steps[i].State = "done"
 			if state != "done" {
 				j.steps[i].State = "failed"
+				if slices.Contains(j.refused, j.steps[i].key()) {
+					j.steps[i].State = "declined"
+				}
 			}
 		}
 	}
@@ -117,12 +174,16 @@ func (j *job) draw() map[string]any {
 	}
 	steps := []map[string]any{}
 	for _, s := range j.steps {
-		steps = append(steps, map[string]any{"title": s.Title, "state": s.State})
+		steps = append(steps, map[string]any{"title": s.Title, "state": s.State, "output": ending(s.Output)})
 	}
 	out := map[string]any{
 		"id": j.id, "kind": j.kind, "title": j.title, "run": j.run, "task": j.task, "state": j.state,
 		"engine": j.with.Engine, "model": j.with.Model, "text": string(text), "thinking": j.thinking,
 		"progress": j.progress, "steps": steps, "failure": j.failure, "button": j.button, "started": j.started,
+		"effort": j.with.Effort, "todo": append([]Step{}, j.todo...), "helpers": append([]Step{}, j.helpers...), "own": j.own != "", "tell": j.kind == "build" && j.real != "",
+	}
+	if j.state == "running" && !j.heard.IsZero() {
+		out["heard"] = j.heard
 	}
 	if !j.ended.IsZero() {
 		out["ended"] = j.ended

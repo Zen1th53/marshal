@@ -1,15 +1,17 @@
 // Tasks and Reviews: what Marshal can do with work, the plan, the workers and
 // what they built. The two views read the same place of the frame ("work").
 // Everything a worker wrote is untrusted: textContent only.
+import "./console-ask.js";
 import {make, press, reading, heading, choices, rows, scene, waiting, drawing, plural, ago, moment, span} from "./console-places.js";
-import {engineName, modelName, engineMark} from "./console-engines.js";
+import {engineName, modelName, levelName, engineMark} from "./console-engines.js";
 
 const place = "work";
 const words = (...parts) => parts.filter(Boolean).join(" · ");
 const kinds = {plan: "Plan", build: "Build", review: "Review"};
 const now = {plan: "Making the plan", build: "Building", review: "Reviewing"};
 const ends = {running: ["Building", "run"], finished: ["Ready for you", "you"], accepted: ["Accepted", "ok"], declined: ["Declined", "stop"], stopped: ["Stopped", "stop"], failed: ["Not finished", "back"], done: ["Done", "ok"]};
-const linesShown = 2000;
+const linesShown = 2000, silent = 180;
+const tokens = n => n >= 1e6 ? Number((n / 1e6).toFixed(1)) + "M" : n >= 1000 ? Math.round(n / 1000) + "k" : String(n);
 
 const art = () => drawing("0 0 460 150", ["M40 30h150v90H40z", "M58 54h90", "M58 74h70", "M58 94h50", "M200 75h50", "m242 67 9 8-9 8", "M262 30h150v90H262z", "m318 76 14 14 28-32"], "pl-art");
 
@@ -73,6 +75,7 @@ export function mountConsoleView(slot, board) {
   let state = null, engines = {}, lead = {}, offline = false, at = Date.now(), gone = false;
   let open = "", detail = null, detailOf = "", asked = 0, wish = "", told = "";
   let mind = {engine: "", model: "", effort: ""};
+  let only = "", note = null; // the group that is shown alone; the row whose words are being written
 
   const can = name => !offline && !!state?.can?.[name];
   const send = (b, action, fields) => board.press(b, place, action, fields);
@@ -85,7 +88,8 @@ export function mountConsoleView(slot, board) {
   const who = make("div"), askActs = make("div", "ct-acts");
   const plan = press("Make a plan", b => begin(b, "plan"), "cv-act first");
   const build = press("Build it now", b => begin(b, "build"), "cv-act");
-  askActs.append(plan, build);
+  const change = press("Change the plan this way", b => begin(b, "change"), "cv-act");
+  askActs.append(plan, build, change);
   ask.append(field, who, askActs);
   field.oninput = paintAsk;
   function begin(b, action) {
@@ -97,6 +101,8 @@ export function mountConsoleView(slot, board) {
     field.hidden = askActs.hidden = reviews;
     plan.hidden = !can("plan");
     build.hidden = !can("build");
+    change.hidden = !can("change") || !state?.tasks?.length;
+    change.disabled = !field.value.trim() || !works("plan");
     build.className = "cv-act" + (can("plan") ? "" : " first");
     const empty = !field.value.trim();
     plan.disabled = empty || !works("plan");
@@ -110,16 +116,18 @@ export function mountConsoleView(slot, board) {
     choices(host, "Engine", ids.map(id => ({id, name: engineName(id), provider: id})), provider(), id => { mind = {engine: id, model: "", effort: ""}; paint(); });
     const own = engines[provider()] || {}, models = own.model?.options || [], efforts = own.level?.options || [];
     const model = mind.engine ? mind.model || models[0]?.id : lead.model;
-    choices(host, "Model", models.map(m => ({id: m.id, name: m.name || modelName(m.id)})), model, id => { mind = {engine: provider(), model: id, effort: mind.effort || (mind.engine ? "" : lead.effort || "")}; paint(); });
-    // The efforts are those of the first model; another one gets its own default.
-    choices(host, "Thinking", model === models[0]?.id ? efforts.map(e => ({id: e.id, name: e.name || e.id})) : [], mind.engine ? mind.effort : lead.effort, id => { mind = {engine: provider(), model: model || "", effort: id}; paint(); });
+    // Every model has its own efforts; one that the next model does not have goes.
+    const levels = id => models.find(m => m.id === id)?.efforts || (id === models[0]?.id ? efforts : []);
+    const kept = (id, effort) => levels(id).some(e => e.id === effort) ? effort : "";
+    choices(host, "Model", models.map(m => ({id: m.id, name: m.name || modelName(m.id)})), model, id => { mind = {engine: provider(), model: id, effort: kept(id, mind.effort || (mind.engine ? "" : lead.effort || ""))}; paint(); });
+    choices(host, "Thinking", levels(model).map(e => ({id: e.id, name: e.name || e.id})), mind.engine ? mind.effort : lead.effort, id => { mind = {engine: provider(), model: model || "", effort: id}; paint(); });
   }
 
   // ---- the lanes
   function lane(id, title, items) { return {id, title, items: items.filter(Boolean)}; }
   function lanes() {
     const jobs = state.jobs || [], runs = state.runs || [], live = jobs.filter(j => j.state === "running");
-    const ended = jobs.filter(j => j.state !== "running" && !(j.kind === "build" && runs.some(r => r.id === j.run)) && !(j.kind === "review" && j.state === "done"));
+    const ended = jobs.filter(j => j.state !== "running" && !(j.kind === "build" && runs.some(r => r.id === j.run)) && !(j.kind === "review" && j.state === "done" && !j.own));
     const job = j => ({kind: "job", id: j.id, job: j}), run = r => ({kind: "run", id: "run:" + r.id, run: r});
     const seen = new Set(live.map(j => j.kind === "build" && j.run));
     const rest = runs.filter(r => !seen.has(r.id));
@@ -132,6 +140,7 @@ export function mountConsoleView(slot, board) {
     return [lane("now", "Now", live.map(job)), lane("ended", "Ended last", ended.slice(0, 3).map(job)),
       lane("you", "Waits for you", rest.filter(r => r.state === "finished").map(run)),
       lane("plan", "Plan", [...(state.tasks || []).map(t => ({kind: "task", id: "task:" + t.id, task: t})), can("text") && {kind: "text", id: "+text"}]),
+      lane("own", "Changed outside a task", can("own") ? (state.own || []).map(o => ({kind: "own", id: "own:" + o.id, own: o})) : []),
       lane("runs", "Built before", rest.filter(r => r.state !== "finished").map(run)),
       lane("can", "What Marshal can do here", (state.functions || []).map(f => ({kind: "function", id: "function:" + f.id, one: f})))].filter(l => l.items.length);
   }
@@ -140,7 +149,7 @@ export function mountConsoleView(slot, board) {
     if (item.kind === "text") return editor();
     const node = make("li", "ct-row"), toggle = press(null, () => turn(item.id), "ct-toggle pl-plain", {"aria-expanded": "false"});
     toggle.append(make("i", "ct-mark", null, {"aria-hidden": "true"}), make("span", "ct-name"), make("span", "ct-result"), make("span", "ct-why"), make("span", "ct-live"), make("span", "ct-who"));
-    node.append(toggle, make("div", "ct-actions"), make("div", "ct-fold"));
+    node.append(toggle, make("div", "ct-actions"), make("div", "ct-note"), make("div", "ct-fold"));
     return node;
   }
 
@@ -148,7 +157,10 @@ export function mountConsoleView(slot, board) {
     task({task}) {
       // Work that was taken in is not offered again, unless the task was changed since.
       const built = (state.runs || []).find(r => r.state === "accepted" && r.task && r.task === task.id && r.do === task.do);
-      return {mark: built ? "ok" : "none", name: task.title || task.do, result: built ? "In " + (built.into || "your branch") : "", why: task.title ? task.do : "", acts: !built && can("build") && [{text: "Build", first: true, off: !works("build"), run: b => send(b, "build", {id: task.id, ...chosen()})}],
+      const named = ids => (ids || []).map(id => (state.tasks || []).find(t => t.id === id)).filter(Boolean).map(t => "“" + (t.title || t.do) + "”").join(", ");
+      const files = task.files || [], first = named(task.after), shares = named(task.shares);
+      const order = words(files.length && "Keeps to " + files.slice(0, 3).join(", ") + (files.length > 3 ? " and " + (files.length - 3) + " more" : ""), first && "Starts after " + first, shares && "Names the same files as " + shares);
+      return {mark: built ? "ok" : "none", name: task.title || task.do, result: built ? "In " + (built.into || "your branch") : "", why: task.title ? task.do : "", order, acts: [!built && can("build") && {text: "Build", first: true, off: !works("build"), run: b => send(b, "build", {id: task.id, ...chosen()})}, !built && can("arrange") && {text: "Files and order", quiet: true, run: () => write({id: "task:" + task.id, task: task.id, order: true, files: [...files], after: [...(task.after || [])]})}, can("remove") && {text: "Remove", quiet: true, run: b => send(b, "remove", {id: task.id})}].filter(Boolean),
         more: task.done && [part("How one sees that it is done", make("p", "", task.done))]};
     },
     function({one}) {
@@ -156,35 +168,61 @@ export function mountConsoleView(slot, board) {
       if (one.ready && one.id !== "deliver") acts.push({text: one.id === "review" ? "Choose the work" : "Open", run: () => goFunction(one.id)});
       return {mark: one.ready ? "ok" : "wait", name: one.name, result: one.ready ? "" : "Not ready", why: one.ready ? one.does : words(one.does, one.why), acts: acts.length && acts};
     },
+    own({own}) {
+      const id = "own:" + own.id, reviewing = (state.jobs || []).some(j => j.kind === "review" && j.task === own.id && j.state === "running");
+      return {mark: "none", name: own.name, why: own.about, run: id, acts: can("reviewown") && [{text: reviewing ? "Reviewing…" : "Review", off: reviewing, run: b => send(b, "reviewown", {id: own.id, ...chosen()})}]};
+    },
     job({job}) {
       const running = job.state === "running", q = job.question, acts = [];
       for (const c of q?.choices || []) acts.push({text: c.label, run: b => send(b, "answer", {id: job.id, question: q.id, choice: c.id})});
+      if (running && job.tell && can("tell")) acts.push({text: "Tell it something", quiet: true, run: () => write({id: job.id, action: "tell", hint: "The worker reads it while it works", go: "Send"})});
       if (running) acts.push({text: "Stop", quiet: true, run: b => send(b, "stop", {id: job.id})});
       const web = job.button?.title && /^https?:\/\//.test(job.button.address || "") && job.button;
-      const steps = job.steps || [];
+      const steps = job.steps || [], todo = job.todo || [], done = todo.filter(s => s.state === "done").length;
+      const quiet = running && !q && job.heard ? (at - Date.parse(job.heard)) / 1000 : 0, sign = {waits: "○ ", started: "● ", done: "✓ ", failed: "▲ ", declined: "– "};
       const mark = running ? q ? "you" : job.kind === "review" ? "look" : "run" : ends[job.state]?.[1] || "none";
       return {mark, name: job.title || kinds[job.kind], result: running ? now[job.kind] : words(kinds[job.kind], ends[job.state]?.[0].toLowerCase()),
-        why: q?.text || job.failure, acts, link: web,
-        live: running && [job.progress || (job.thinking ? "Thinking" : steps.at(-1)?.title), span((at - Date.parse(job.started)) / 1000)],
-        engine: job.engine, who: words(engineName(job.engine), modelName(job.model)),
-        more: [steps.length && part("Steps", list("ct-steps", steps.map(s => ({started: "● ", done: "✓ ", failed: "▲ "}[s.state] || "") + s.title))), job.text && part("What it wrote", reading(job.text))].filter(Boolean)};
+        asked: q && consoleAsk.read(q.text), why: q ? consoleAsk.read(q.text).lead : job.failure || (quiet > silent ? "It has given no sign for " + span(quiet) + ". You can wait, or stop it and let it go on." : ""), acts, link: web,
+        live: running && [job.progress || words(todo.length && done + " of " + todo.length, job.thinking ? "Thinking" : todo.find(s => s.state === "started")?.title || consoleAsk.title(steps.at(-1)?.title)), span((at - Date.parse(job.started)) / 1000)],
+        engine: job.engine, who: words(engineName(job.engine), modelName(job.model), levelName(job.effort)),
+        more: [todo.length && part("What it wants to do", list("ct-steps", todo.map(s => (sign[s.state] || "") + s.title))), job.helpers?.length && part("Its helpers", list("ct-steps", job.helpers.map(s => (sign[s.state] || "") + consoleAsk.title(s.title)))), steps.length && part("Steps", stepList(steps, sign)), job.text && part("What it wrote", reading(job.text))].filter(Boolean)};
     },
     run({run}) {
       const reviewing = (state.jobs || []).some(j => j.kind === "review" && j.run === run.id && j.state === "running");
       const [result, mark] = ends[run.state] || [run.state, "none"], acts = [], busy = run.busy;
+      // The engine that worked on it goes on, unless another one is chosen above.
+      const other = mind.engine && mind.engine !== run.engine ? " with " + engineName(mind.engine) : "";
+      if (run.refused && can("goon")) acts.push({text: "Let a worker repair it" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, repair: true, ...chosen()})});
+      if (["stopped", "failed"].includes(run.state) && can("goon")) acts.push({text: "Go on" + other, first: true, off: busy, run: b => send(b, "goon", {id: run.id, ...chosen()})});
       if (run.state === "finished") {
-        if (can("accept")) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: true, off: busy, run: b => deliver(b, "accept", run)});
+        if (can("accept")) acts.push({text: busy ? "Working…" : run.into ? "Accept into " + run.into : "Accept", first: !run.refused, off: busy, run: b => deliver(b, "accept", run)});
+        if (can("goon")) acts.push({text: "Send it back" + other, off: busy, run: () => write({id: "run:" + run.id, action: "goon", fields: () => ({...chosen(), id: run.id, findings: !!run.findings}), hint: run.findings ? "What the reviewer found goes with it. You can add words." : "What should be different?", empty: !!run.findings, go: "Send it back"})});
         if (can("decline")) acts.push({text: "Decline", off: busy, run: b => deliver(b, "decline", run)});
-      }
+      } else if (["stopped", "failed"].includes(run.state) && run.branch && can("accept")) acts.push({text: "Accept what is there", quiet: true, off: busy, run: b => deliver(b, "accept", run)});
+      if (["stopped", "failed", "declined"].includes(run.state) && can("build")) acts.push({text: "Build it anew", quiet: run.state !== "declined", off: busy || !works("build"), run: b => send(b, "again", {id: run.id, ...chosen()})});
       if (["finished", "stopped", "failed"].includes(run.state) && can("review")) acts.push({text: reviewing ? "Reviewing…" : run.reviewed ? "Review again" : "Review", quiet: run.state !== "finished", off: reviewing || !works("review"), run: b => send(b, "review", {id: run.id, ...chosen()})});
       const web = run.button?.title && /^https?:\/\//.test(run.button.address || "") && run.button;
       const took = run.ended && Date.parse(run.ended) > Date.parse(run.started) ? span((Date.parse(run.ended) - Date.parse(run.started)) / 1000) : "";
-      return {mark, name: run.title || "Work", result, why: run.why, acts, link: web, engine: run.engine,
-        who: words(engineName(run.engine), modelName(run.model), ago(run.ended || run.started, at), took, run.reviewed ? run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found" : ""),
+      return {mark, name: run.title || "Work", result, why: run.refused ? "It could not be taken in: " + run.refused : run.why, acts, link: web, engine: run.engine,
+        who: words(engineName(run.engine), modelName(run.model), levelName(run.effort), run.tokensIn + run.tokensOut > 0 && tokens(run.tokensIn + run.tokensOut) + " tokens", run.added + run.removed > 0 && "+" + run.added + " −" + run.removed, ago(run.ended || run.started, at), took, run.reviewed ? run.findings ? plural(run.findings, "finding") : "Reviewed, nothing found" : ""),
         run: run.id};
     }
   };
 
+  // What a command wrote stands folded under its step.
+  function stepList(steps, sign) {
+    const ul = make("ul", "ct-steps");
+    for (const s of steps) {
+      const li = make("li", "", (sign[s.state] || "") + consoleAsk.title(s.title));
+      if (s.output) {
+        const more = make("details");
+        more.append(make("summary", "", "What it wrote"), make("pre", "", s.output));
+        li.append(more);
+      }
+      ul.append(li);
+    }
+    return ul;
+  }
   function list(cls, lines) {
     const ul = make("ul", cls);
     for (const line of lines) ul.append(make("li", "", line));
@@ -194,7 +232,7 @@ export function mountConsoleView(slot, board) {
 
   function paintRow(node, item) {
     if (item.kind === "text") return;
-    const f = facts[item.kind](item), [toggle, acts, fold] = node.children, [mark, name, result, why, live, who] = toggle.children;
+    const f = facts[item.kind](item), [toggle, acts, noteBox, fold] = node.children, [mark, name, result, why, live, who] = toggle.children;
     const folds = !!(f.run || f.more?.length);
     node.dataset.state = f.mark;
     mark.className = "ct-mark ct-" + f.mark;
@@ -207,7 +245,8 @@ export function mountConsoleView(slot, board) {
       text(live.children[0], f.live[0]);
       text(live.children[1], f.live[1]);
     }
-    who.hidden = !f.who;
+    who.hidden = !f.who && !f.order;
+    if (f.order) text(who, f.order);
     if (f.who) {
       if (!who.children.length) who.append(make("i"), make("span", "ct-meta"));
       engineMark(who.children[0], {provider: f.engine});
@@ -225,8 +264,9 @@ export function mountConsoleView(slot, board) {
         line.append(b);
       });
       if (f.link) line.append(make("a", "cv-act", f.link.title, {href: f.link.address, target: "_blank", rel: "noreferrer noopener"}));
-      acts.replaceChildren(...(line.children.length ? [line] : []));
+      acts.replaceChildren(...(f.asked ? consoleAsk.show(f.asked) : []), ...(line.children.length ? [line] : []));
     }
+    paintNote(noteBox, item);
     const shown = folds && open === item.id;
     toggle.disabled = !folds;
     if (folds) toggle.setAttribute("aria-expanded", String(shown)); else toggle.removeAttribute("aria-expanded");
@@ -240,6 +280,62 @@ export function mountConsoleView(slot, board) {
     fold.replaceChildren(...f.more);
   }
 
+  // Words for a worker, written under the row that they are for.
+  function write(what) {
+    note = {text: "", ...what};
+    paint();
+    body.querySelector(".ct-note :is(textarea,input)")?.focus();
+  }
+  function paintNote(box, item) {
+    const mine = note && note.id === item.id ? note : null;
+    box.hidden = !mine;
+    if (!mine) { box.replaceChildren(); return; }
+    if (box.firstChild) return;
+    if (mine.order) return orderOf(box, mine);
+    const area = make("textarea", "ct-field", null, {rows: "3", "aria-label": mine.hint, placeholder: mine.hint}), acts = make("div", "ct-acts");
+    const go = press(mine.go, b => send(b, mine.action, {id: mine.id, ...(mine.fields?.() || {}), text: area.value.trim()}).then(d => { if (d) { note = null; paint(); } }), "cv-act first", {"aria-label": mine.go + " now"});
+    area.value = mine.text;
+    area.oninput = () => { mine.text = area.value; go.disabled = !mine.empty && !area.value.trim(); };
+    area.oninput();
+    acts.append(go, press("Leave it", () => { note = null; paint(); }, "cv-act quiet"));
+    box.append(area, acts);
+  }
+
+  // The files that a task keeps to, and the tasks it waits for.
+  function orderOf(box, mine) {
+    const kept = make("div", "ct-acts", null, {role: "group", "aria-label": "Files it keeps to"}), found = make("div", "ct-acts", null, {role: "group", "aria-label": "Files of the project"});
+    const search = make("input", "ct-field", null, {type: "search", "aria-label": "Find a file for this task", placeholder: "Find a file for this task"}), said = make("p", "cd-note", null, {role: "status"});
+    const others = (state.tasks || []).filter(t => t.id !== mine.task), waits = make("div", "ct-acts", null, {role: "group", "aria-label": "Starts after"});
+    let asks = 0, timer = null;
+    const drop = path => { mine.files = mine.files.filter(f => f !== path); draw(); };
+    function draw() {
+      kept.replaceChildren(...mine.files.map(f => press(f + " ×", () => drop(f), "cv-act quiet", {"aria-label": "Do not keep to " + f})));
+      if (!mine.files.length) kept.append(make("p", "cd-note", "No files are named. The worker decides."));
+    }
+    function look() {
+      clearTimeout(timer);
+      const turn = ++asks;
+      timer = setTimeout(() => board.get("/api/places/work?what=files&text=" + encodeURIComponent(search.value.trim())).then(r => r.d, () => null).then(d => {
+        if (gone || turn !== asks) return;
+        const files = d?.status === "done" ? d.files : [];
+        found.replaceChildren(...files.slice(0, 12).filter(f => !mine.files.includes(f)).map(f => press(f, b => { mine.files.push(f); b.remove(); draw(); }, "cv-act quiet", {"aria-label": "Keep to " + f})));
+        text(said, d?.status !== "done" ? d?.text || "The project could not be searched." : !files.length ? "No file has this in its path." : "");
+      }), 120);
+    }
+    for (const t of others) {
+      const b = press(t.title || t.do, () => { mine.after = mine.after.includes(t.id) ? mine.after.filter(id => id !== t.id) : [...mine.after, t.id]; b.setAttribute("aria-pressed", String(mine.after.includes(t.id))); }, "cv-act quiet", {"aria-pressed": String(mine.after.includes(t.id))});
+      waits.append(b);
+    }
+    search.oninput = look;
+    const acts = make("div", "ct-acts");
+    acts.append(press("Save", b => send(b, "arrange", {id: mine.task, files: mine.files, after: mine.after}).then(d => { if (d) { note = null; paint(); } }), "cv-act first", {"aria-label": "Save files and order"}), press("Leave it", () => { note = null; paint(); }, "cv-act quiet"));
+    box.append(make("h3", "", "Files it keeps to"), kept);
+    if (can("find")) { box.append(search, found, said); look(); }
+    if (others.length) box.append(make("h3", "", "Starts after"), waits);
+    box.append(acts);
+    draw();
+  }
+
   // One run: what the worker says, what a reviewer says, what was changed.
   function paintRun(fold, id) {
     const mine = detail?.id === id ? detail : null, key = id + ":" + (mine ? mine.key : "");
@@ -247,7 +343,7 @@ export function mountConsoleView(slot, board) {
     fold.dataset.key = key;
     if (!mine) return void fold.replaceChildren(waiting("line", 3));
     if (mine.lost) return void fold.replaceChildren(make("p", "ct-muted", mine.lost), press("Try again", () => { detailOf = ""; read(); }, "cv-act"));
-    const r = mine.run, out = [];
+    const r = mine.run || {}, out = [];
     if (r.task?.do && r.task.do !== r.task.title) out.push(part("What was asked", make("p", "", r.task.do)));
     if (r.report) out.push(part("What the worker says", reading(r.report)));
     if (r.review) {
@@ -259,25 +355,40 @@ export function mountConsoleView(slot, board) {
       }
       out.push(part(words("Review", engineName(r.review.engine), modelName(r.review.model), moment(r.review.at)), found.length ? ul : make("p", "ct-muted", "The reviewer found nothing wrong.")));
     }
+    const drift = mine.drift;
+    if (drift?.compared) {
+      const ul = make("ul", "ct-findings");
+      for (const d of drift.departures) {
+        const li = make("li");
+        li.append(make("b", "", words(d.place, d.unknown && "could not be checked")), make("p", "", d.text));
+        ul.append(li);
+      }
+      out.push(part("Against the accepted map", drift.departures.length ? ul : make("p", "ct-muted", "It is built as the map says.")));
+    } else if (drift?.lost) out.push(part("Against the accepted map", make("p", "ct-muted", drift.lost)));
     if (mine.diff) out.push(part("Changes", changes(mine.diff)));
     else if (mine.trouble) out.push(part("Changes", make("p", "ct-muted", mine.trouble)));
     if (r.branch) out.push(part("Where it is", make("p", "ct-muted", "Branch " + r.branch + (r.into ? ", for " + r.into : ""))));
     fold.replaceChildren(...out);
   }
   function read() {
-    if (!open.startsWith("run:")) return;
-    const id = open.slice(4), want = id + ":" + state.version;
+    const own = open.startsWith("own:");
+    if (!own && !open.startsWith("run:")) return;
+    const id = own ? open : open.slice(4), want = id + ":" + state.version;
     if (detailOf === want) return;
     detailOf = want;
     const mine = ++asked;
     const done = d => {
       if (gone || mine !== asked) return;
-      const key = JSON.stringify([d.run, d.diff?.added, d.diff?.removed, d.diff?.files?.length, d.trouble, d.lost]);
+      const key = JSON.stringify([d.run, d.diff?.added, d.diff?.removed, d.diff?.files?.length, d.trouble, d.lost, d.drift]);
       if (detail?.id === id && detail.key === key) return;
       detail = {...d, id, key};
       paint();
     };
-    board.get("/api/places/work?run=" + encodeURIComponent(id)).then(r => done(r.ok && r.d.status === "done" ? r.d : {lost: r.d?.text || "This could not be read."}), () => done({lost: "Marshal is not answering."}));
+    // The comparison with the map can take longer than the rest.
+    let first, drift;
+    const both = () => { if (first) done(drift ? {...first, drift} : first); };
+    if (!own && can("drift")) board.get("/api/places/work?what=drift&run=" + encodeURIComponent(id)).then(r => { drift = r.ok && r.d.status === "done" ? r.d : {lost: r.d?.text || "It could not be compared."}; both(); }, () => {});
+    board.get("/api/places/work?" + (own ? "own=" + encodeURIComponent(id.slice(4)) : "run=" + encodeURIComponent(id))).then(r => { first = r.ok && r.d.status === "done" ? r.d : {lost: r.d?.text || "This could not be read."}; both(); }, () => done({lost: "Marshal is not answering."}));
   }
   function turn(id) {
     open = open === id ? "" : id;
@@ -311,6 +422,8 @@ export function mountConsoleView(slot, board) {
     return li;
   }
 
+  const stopAll = press("Stop everything", b => send(b, "stopall"), "cv-act");
+
   // ---- the page
   function paint() {
     if (gone) return;
@@ -342,6 +455,7 @@ export function mountConsoleView(slot, board) {
     });
     const all = lanes(), count = id => all.find(l => l.id === id)?.items.length || 0;
     const wait = (s.runs || []).filter(r => r.state === "finished").length, asks = (s.jobs || []).filter(j => j.question).length;
+    paintSide(all);
     head.say(!s.loaded ? "" : [count("now") && plural(count("now"), reviews ? "review runs" : "job runs", reviews ? "reviews run" : "jobs run"), asks && plural(asks, "question waits", "questions wait") + " for you", !reviews && wait && plural(wait, "result waits", "results wait") + " for your word"].filter(Boolean).join(" · ") ||
       (reviews ? "Another engine reads what a worker built." : "Say what should be done. You see every change before it is taken in."));
     if (!s.loaded || !all.length) {
@@ -354,7 +468,7 @@ export function mountConsoleView(slot, board) {
       return;
     }
     if (body.dataset.state !== "list") { body.dataset.state = "list"; body.replaceChildren(); }
-    rows(body, all, l => l.id, l => {
+    rows(body, only ? all.filter(l => l.id === only) : all, l => l.id, l => {
       const section = make("section", "ct-lane", null, {"aria-label": l.title});
       section.append(make("h2", "", l.title), make("ul"));
       return section;
@@ -363,11 +477,23 @@ export function mountConsoleView(slot, board) {
     if (wish) goFunction(wish);
   }
 
+  // The groups with their totals, to show one alone, and the stop for everything.
+  function paintSide(all) {
+    if (only && !all.some(l => l.id === only)) only = "";
+    const groups = all.filter(l => l.id !== "can").map(l => ({id: l.id, name: l.title, count: l.items.filter(i => i.kind !== "text").length})).filter(g => g.count);
+    head.tools.hidden = groups.length < 2;
+    if (groups.length > 1) choices(head.tools, "Show", [{id: "", name: "Everything", count: groups.reduce((n, g) => n + g.count, 0)}, ...groups], only, id => { only = id; paint(); });
+    const runs = (state.jobs || []).filter(j => j.state === "running").length;
+    stopAll.hidden = runs < 2 || offline;
+    if (!stopAll.isConnected) head.side.append(stopAll);
+  }
+
   // Where a function is started from.
   function goFunction(id) {
     wish = "";
     if (id === "plan" || id === "build") {
-      if (ask.hidden) return;
+      only = "";
+    if (ask.hidden) return;
       ask.scrollIntoView?.({block: "center"});
       return field.focus();
     }
@@ -386,7 +512,8 @@ export function mountConsoleView(slot, board) {
     update(frame, view) {
       state = frame.places?.work;
       engines = frame.settings?.engines || {};
-      lead = {provider: frame.marshal?.provider, model: frame.marshal?.model, effort: frame.marshal?.effort};
+      const usual = state?.default;
+      lead = usual?.engine ? {provider: usual.engine, model: usual.model, effort: usual.effort} : {provider: frame.marshal?.provider, model: frame.marshal?.model, effort: frame.marshal?.effort};
       offline = !!view.offline;
       at = view.now || Date.now();
       paint();

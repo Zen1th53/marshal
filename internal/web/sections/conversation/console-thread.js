@@ -114,6 +114,8 @@ function createConsoleThread() {
     if (state === "interrupted") return "Interrupted";
     if (state === "complete") return "Complete";
     if (kind !== "text" && state === "failed") return "Failed";
+    // The user said No to it, so nothing went wrong.
+    if (kind === "tool_use" && state === "declined") return "Declined";
     if (kind === "prompt" && state === "refused") return "Refused";
     if (!gap) {
       if (kind === "prompt" && state === "queued") return "Queued";
@@ -164,7 +166,7 @@ function createConsoleThread() {
         if (fading) fading.onfinish = settle;
       }
       shown = text;
-      extras?.(data);
+      extras?.(data, body);
       const item = turnsUI?.outcome(state);
       label(status, item?.glyph ? item.glyph + " " + item.word : state);
       // The working line says it for the eye.
@@ -211,7 +213,7 @@ function createConsoleThread() {
       write(nameText, text);
       if (!extras) write(statusText, state);
       const name = data?.kind === "tool_group" && data.count ? data.count + " calls" : data?.text;
-      write(detailName, name && name !== text ? name + "\n" + text : text);
+      write(detailName, data?.kind === "tool_use" ? name || text : name && name !== text ? name + "\n" + text : text);
       write(detailState, extras ? turnsUI.outcome(state).word : state);
       const timer = extras?.render(data, state);
       if (timer) toolClocks.push(timer);
@@ -257,6 +259,17 @@ function createConsoleThread() {
       label(open, text);
       if (open.getAttribute("href") !== address) open.setAttribute("href", address);
     }};
+  }
+
+  // The way from what went wrong to a report of it.
+  function telling() {
+    const row = node("li", "ct-time ct-help");
+    const open = node("button", "ct-open");
+    let why = "";
+    open.type = "button";
+    open.addEventListener("click", event => { if (!(event?.detail > 1)) createConsoleThread.report?.(why); });
+    row.append(open);
+    return {row, text: () => open.textContent, render(text, state, grows, said) { label(open, text); why = said; }};
   }
 
   // The line where another provider went on with the conversation.
@@ -584,6 +597,10 @@ function createConsoleThread() {
         if (turn.button) {
           const key = JSON.stringify([turn.id, null, "help"]);
           next.set(key, {view: rows.get(key) || help(), kind: "time", text: turn.button.title, state: "", data: turn.button.address});
+        }
+        if (turn.state === "failed" && createConsoleThread.report) {
+          const key = JSON.stringify([turn.id, null, "report"]);
+          next.set(key, {view: rows.get(key) || telling(), kind: "time", text: "Report this", state: "", data: turn.failure || advice});
         }
         const local = timing(turn, snapshot.resync);
         const time = turnsUI ? turnsUI.footer(turn, local, snapshot.resync) : local;

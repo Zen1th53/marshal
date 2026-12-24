@@ -2,12 +2,15 @@ package sections
 
 import (
 	"github.com/Zen1th53/marshal/internal/web/sections/architecture"
+	"github.com/Zen1th53/marshal/internal/web/sections/computer"
 	"github.com/Zen1th53/marshal/internal/web/sections/conversation"
+	"github.com/Zen1th53/marshal/internal/web/sections/limits"
 	"github.com/Zen1th53/marshal/internal/web/sections/logs"
 	"github.com/Zen1th53/marshal/internal/web/sections/memory"
 	"github.com/Zen1th53/marshal/internal/web/sections/report"
 	"github.com/Zen1th53/marshal/internal/web/sections/settings"
 	"github.com/Zen1th53/marshal/internal/web/sections/tasks"
+	"github.com/Zen1th53/marshal/internal/web/sections/team"
 )
 
 // What the sections beside the conversation need and speak, under the names the
@@ -39,6 +42,9 @@ type (
 	Changed           = tasks.Changed
 	WorkLine          = tasks.Line
 	Delivery          = tasks.Delivery
+	Departure         = tasks.Departure
+	OwnChanges        = tasks.OwnChanges
+	WorkStep          = tasks.Step
 	MapNeeds          = architecture.Needs
 	IndexLine         = architecture.IndexLine
 	MapLook           = architecture.Look
@@ -47,6 +53,10 @@ type (
 	MapLine           = architecture.Line
 	MapArea           = architecture.Area
 	MapRevision       = architecture.Revision
+	PartFunction      = architecture.PartFunction
+	Course            = architecture.Course
+	CourseStep        = architecture.CourseStep
+	CourseWay         = architecture.CourseWay
 	MapEvent          = architecture.Event
 	MapActivity       = architecture.Activity
 	MapQuestion       = architecture.Question
@@ -72,8 +82,20 @@ type (
 	CrashQuestion     = report.CrashQuestion
 	InstallChoice     = report.Choice
 	Outcome           = report.Outcome
+	SentReport        = report.Sent
 	LogsNeeds         = logs.Needs
 	LogLine           = logs.Line
+	LimitsNeeds       = limits.Needs
+	Account           = limits.Account
+	LimitSpan         = limits.Span
+	TeamNeeds         = team.Needs
+	TeamEngine        = team.Engine
+	SignInWay         = team.Way
+	TeamButton        = team.Button
+	Known             = team.Known
+	ComputerNeeds     = computer.Needs
+	Reading           = computer.Reading
+	Space             = computer.Space
 )
 
 // The kinds and states of these sections.
@@ -88,6 +110,8 @@ const (
 	WorkProgress     = tasks.Progress
 	WorkFinished     = tasks.Finished
 	WorkFailed       = tasks.Failed
+	WorkToDo         = tasks.ToDo
+	WorkHelpers      = tasks.Helpers
 	RunRunning       = tasks.RunRunning
 	RunFinished      = tasks.RunFinished
 	RunStopped       = tasks.RunStopped
@@ -108,6 +132,9 @@ const (
 	MemoryFact       = memory.Fact
 	MemoryPreference = memory.Preference
 	MemoryWarning    = memory.Warning
+	NotKnown         = team.Unknown
+	Yes              = team.Yes
+	No               = team.No
 )
 
 // ErrNoMap and ErrMapChanged are told apart from a failure. Return them, also

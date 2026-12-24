@@ -1,6 +1,8 @@
 // Binds the map to the page: it reads the map when its version has changed,
 // carries each press to Marshal, and hands on the page's keys. Every press is
 // one request and one answer.
+import {engineName} from "./console-engines.js";
+
 export const ADVANCED_VIEWS = Object.freeze(["chat", "architecture", "logs", "tasks", "reviews", "limits", "host", "settings"]);
 
 // Which marks the map shows, kept in this browser. It is only how the page looks.
@@ -27,6 +29,8 @@ export function mountConsoleArchitecture(slots, component, controller) {
 
   let map, frame = null, state = {}, offline = false, visible = false, disposed = false;
   let snapshot = null, count = 0, phase = "loading", read = -1, sequence = 0, refreshing = false;
+  // An earlier revision that is looked at, and one that the map is compared with.
+  let past = null, compared = null;
   let project, navKey = null, renderKey = null, told = "", pending = null, returnFocus = null, offered = "";
 
   const press = (button, action, fields) => controller.press(button, action, fields).then(d => {
@@ -42,12 +46,20 @@ export function mountConsoleArchitecture(slots, component, controller) {
   // What the map can be asked for now. A thing that is not offered has no button.
   function actions() {
     const can = state.can || {}, out = {layers: keptLayers(), keepLayers, reload: () => { press(null, "reload"); load(true); }};
+    if (can.earlier) {
+      out.revision = value => { past = null; if (value) fetchRevision(value, found => { past = found; }); else render(); };
+      out.compare = value => { compared = null; if (value) fetchRevision(value, found => { compared = found; }); else render(); };
+      if (can.restore) out.restore = (number, button) => press(button, "restore", {revision: number}).then(d => { if (d && !disposed) { past = compared = null; render(); } });
+    }
     if (can.point) out.ask = (place, button) => press(button, "point", {...place, revision: snapshot.revision, digest: snapshot.digest}).then(d => {
       if (!d || disposed) return;
       if (d.gone?.length) controller.feedback("bad", d.gone.length === 1 ? "One file of this place is not there any more." : d.gone.length + " files of this place are not there any more.");
       map.leave?.();
       open.chat?.();
     });
+    const hand = action => (place, button) => press(button, action, {parts: [], lines: [], ...place, revision: snapshot.revision, digest: snapshot.digest});
+    if (can.talk) out.talk = hand("talk");
+    if (can.order) out.order = hand("order");
     if (can.accept) out.accept = event => press(event.currentTarget, "accept", {revision: snapshot.revision, digest: snapshot.digest});
     if (can.create) {
       out.draft = button => press(button, "create", {words: ""});
@@ -59,6 +71,22 @@ export function mountConsoleArchitecture(slots, component, controller) {
     if (can.conform) out.conform = button => press(button, "conform");
     if (lookups.some(id => id !== "lines" && can[id])) out.look = fields => controller.get("/api/places/map?" + new URLSearchParams(fields)).then(r => r.ok ? r.d : {text: r.d?.text});
     return out;
+  }
+  // The phase is "loading" until it is there; a later wish makes it go nowhere.
+  function fetchRevision(value, keep) {
+    const mine = {ref: value, phase: "loading"};
+    keep(mine);
+    render();
+    controller.get("/api/places/map?what=revision&number=" + value.split(":")[1]).then(r => r.ok && r.d?.map, () => null).then(d => {
+      if (disposed) return;
+      mine.phase = d ? "" : "failed";
+      mine.snapshot = d;
+      if (mine === past && !d) {
+        past = null;
+        controller.feedback("bad", "This revision could not be read.");
+      }
+      if (mine === past || mine === compared || !d) render();
+    });
   }
   function remount() {
     if (map) map.dispose();
@@ -73,6 +101,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     notice.hidden = !text;
   }
   function choose(anchor) {
+    if (past) { past = null; render(); }
     const found = map.select(anchor);
     say(found ? "" : "This place is not on the map any more.");
     return found;
@@ -116,12 +145,13 @@ export function mountConsoleArchitecture(slots, component, controller) {
     const now = !state.ready ? "missing" : running ? "drawing" : offline && !snapshot ? "offline" : phase || (state.state === "loading" ? "loading" : state.state === "failed" ? "failed" : "");
     const live = {
       phase: now, job, index: state.index || null, indexed: state.indexed, busy: state.busy, trouble: state.trouble,
-      looks: state.can || {}, refreshing, canAsk: !offline && !!state.can?.point && !!snapshot, compare: null, review: null, desk: null,
+      looks: state.can || {}, refreshing, talks: state.talks || {}, engines: Object.keys(frame.settings?.engines || {}).map(id => ({id, name: engineName(id)})),
+      canAsk: !offline && !!state.can?.point && !!snapshot, compare: compared, review: null, desk: null,
       accept: snapshot ? {revision: snapshot.revision, accepted: !!snapshot.accepted, pending: state.busy === "accept", blocked: false, reason: ""} : null
     };
     // How far a drawing or a reading is stands over the map. The map itself is
     // not drawn anew for it, so that a frame can be drawn on it meanwhile.
-    const still = {...live, job: job?.state, index: null}, key = JSON.stringify([count, snapshot ? still : live, offline]), news = JSON.stringify([job, live.index]);
+    const still = {...live, talks: null, job: job?.state, index: null, compare: compared && [compared.ref, compared.phase]}, key = JSON.stringify([count, snapshot ? still : live, offline, past && [past.ref, past.phase]]), news = JSON.stringify([job, live.index, live.talks]);
     if (key === renderKey) {
       if (news !== told) { told = news; map.tell(live); }
       return;
@@ -132,6 +162,13 @@ export function mountConsoleArchitecture(slots, component, controller) {
     if (snapshot?.conform) {
       const c = snapshot.conform, some = (n, one, many) => n + " " + (n === 1 ? one : many);
       shown = {...snapshot, notice: "Compared with the code: " + [c.differences ? some(c.differences, "difference", "differences") : c.matches ? "it is as drawn" : "no difference was found", c.unknown && some(c.unknown, "place", "places") + " could not be checked"].filter(Boolean).join(", ") + "."};
+    }
+    // Looking back: nothing on an earlier map can be asked about or changed.
+    if (snapshot && past?.snapshot) {
+      shown = {...past.snapshot, proposal: undefined, revisions: snapshot.revisions, now: snapshot.revision, selected: {kind: "THEN", revision: past.snapshot.revision}};
+      live.accept = null;
+      live.canAsk = false;
+      live.compare = null;
     }
     // While something runs that asks for the whole place, an old map stays.
     map.update({settingsActions: {projectId: project, capabilities: []}, architecture: snapshot ? {accepted: !!snapshot.accepted, revision: snapshot.revision} : null}, shown, live);
@@ -148,7 +185,7 @@ export function mountConsoleArchitecture(slots, component, controller) {
     offline = !!view.offline;
     const id = next.settingsActions?.projectId || "", can = JSON.stringify(state.can || {});
     if (project !== id || can !== offered) {
-      if (project !== id) { snapshot = null; count++; read = -1; phase = "loading"; }
+      if (project !== id) { snapshot = past = compared = null; count++; read = -1; phase = "loading"; }
       project = id;
       offered = can;
       remount();

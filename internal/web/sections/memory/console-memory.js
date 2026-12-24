@@ -133,7 +133,7 @@ export function mountConsoleView(slot, board) {
     top.setAttribute("aria-label", "Open " + e.title);
     set(top.children[0], e.title || "A memory");
     set(top.children[1], e.body || "");
-    set(node.querySelector(".me-from"), [waits ? kinds[kindOf(e)][1] : "", by(e), ago(e.changed || e.made, now)].filter(Boolean).join(" · "));
+    set(node.querySelector(".me-from"), [waits && e.replaces ? "takes the place of “" + (e.replaces.title || "a memory") + "”" : "", waits ? kinds[kindOf(e)][1] : "", by(e), ago(e.changed || e.made, now)].filter(Boolean).join(" · "));
     const acts = node.querySelector(".me-acts"), done = settled.get(e.id), key = done ? "=" + done.text : waits ? JSON.stringify([e.choices, can("choose")]) : "";
     if (acts.dataset.key === key) return;
     acts.dataset.key = key;
@@ -159,6 +159,7 @@ export function mountConsoleView(slot, board) {
     if (!e) return;
     const waits = (state.waiting || []).some(w => w.id === e.id);
     host.append(make("p", "me-state me-is-" + (waits ? "waits" : "confirmed"), waits ? "Waits for your word" : kinds[kindOf(e)][1]), make("h2", "", e.title || "A memory"), make("p", "me-words", e.body || ""));
+    if (waits && e.replaces) host.append(make("h3", "", "It takes the place of"), make("p", "me-words", [e.replaces.title, e.replaces.body].filter(Boolean).join("\n")));
     const acts = make("div", "me-do");
     if (waits && can("choose")) acts.append(...answers((state.waiting || []).find(w => w.id === e.id)));
     if (!waits && can("edit")) acts.append(press("Edit", () => { mode = "edit"; draft = {title: e.title || "", body: e.body || "", kind: kindOf(e)}; paintRecord(); host.querySelector("textarea").focus(); }, "pl-edge"));

@@ -30,7 +30,8 @@ type Needs struct {
 
 	// Engines lists the engines that can lead a conversation, with their models.
 	Engines func(context.Context) ([]Engine, error)
-	// Project tells what the frame shows of the open project.
+	// Project tells what the frame shows of the open project. It is asked again
+	// after every reply.
 	Project func() (Project, error)
 
 	// Start tells what a new conversation starts with. An empty value leaves it
@@ -50,6 +51,60 @@ type Needs struct {
 	// the conversation until the user closes them. Asked once, when the window
 	// opens. Nil: there are none.
 	Notices func() []string
+	// Waiting are the conversations of this project in which a question waits, in
+	// whatever window it was asked. It is asked every five seconds and answers at
+	// once. Nil: only questions of replies that this window follows are told.
+	Waiting func() ([]Waiting, error)
+
+	// Files finds files of the project by a piece of their path, the best ones
+	// first; an empty text gives any. more says that there are others. Nil: the
+	// message box offers none.
+	Files func(ctx context.Context, text string) (paths []string, more bool, err error)
+	// Steer adds words to the running reply. Nil: words written meanwhile wait for
+	// its end.
+	Steer func(conversation, text string) error
+	// AnswerWith is Answer with words of the user, such as why they said No. Nil: a
+	// question is answered without words.
+	AnswerWith func(conversation, question, choice, words string) error
+	// KeptWaiting gives back what KeepWaiting was given last, nothing when there is
+	// none: the messages that wait to be sent, one small record for the project.
+	// Nil: they are gone when Marshal closes.
+	KeptWaiting func() ([]byte, error)
+	KeepWaiting func([]byte) error
+	// Pin keeps a conversation at the top of the list, or no longer. Nil: it is not
+	// offered.
+	Pin func(conversation string, on bool) error
+	// Queue holds the messages that wait where every window sees them. Nil: this
+	// window holds its own, and KeptWaiting and KeepWaiting count. With it they do
+	// not, and Follow has to be set: what goes out is seen through it.
+	Queue *Queue
+	// SendAgain sends the message of a turn that has CutOff once more, and Leave
+	// lets it be. Nil: nothing is offered for such a turn.
+	SendAgain func(conversation, turn string) error
+	Leave     func(conversation, turn string) error
+}
+
+// Queue are the messages that wait in a conversation. Every function has to be set.
+type Queue struct {
+	// Add puts a message behind the others. It goes out after the running reply.
+	Add func(Message) error
+	// List is asked once a second and answers at once.
+	List   func(conversation string) ([]Queued, error)
+	Edit   func(conversation, id, text string) error
+	Move   func(conversation, id, before string) error // before is the ID of another one
+	Remove func(conversation, id string) error
+	GoOn   func(conversation string) error // lets the held ones go
+	// SendNow sends one before all others, or adds it to the running reply.
+	SendNow func(conversation, id string) error
+}
+
+// Queued is one message that waits.
+type Queued struct {
+	ID    string
+	Text  string
+	Files []File
+	Held  bool   // it goes only after GoOn or SendNow
+	About string // the AboutName of the Message; empty when that is not kept
 }
 
 // Message is what the user says to the Marshal.
@@ -57,6 +112,7 @@ type Message struct {
 	Conversation string // empty begins a new conversation
 	Text         string
 	About        string // what the user pointed at on the map; for the engine, not to be shown as typed
+	AboutName    string // its name on the map, which the page shows with the message; to be kept for Turn.About
 	Files        []File
 	Engine       string // empty when no engine is known yet
 	Model        string // empty is the engine's own default
@@ -99,6 +155,9 @@ const (
 	ModeChanged EventKind = "mode"
 	// FailedWithButton is Failed with one Button that helps.
 	FailedWithButton EventKind = "failed-button"
+	// CommandsTold tells the engine's own functions that a message can begin with,
+	// after it told or changed them: Commands.
+	CommandsTold EventKind = "commands"
 )
 
 // Event is one event of a reply.
@@ -113,6 +172,10 @@ type Event struct {
 	Stopped      bool
 	Button       Button
 	Mode         string // the ID of a permission mode
+	Commands     []Command
+	// Until comes with Failed and FailedWithButton when a limit of the engine was
+	// reached: then it is over. The message goes out again after it by itself.
+	Until time.Time
 }
 
 // Button opens a Web address in a new tab. Without a title, or with an address
@@ -134,6 +197,14 @@ type Activity struct {
 	ID    string
 	Title string
 	State string
+	// Output is everything a command has written until now, or its end; Cut says
+	// that the beginning is missing. It is shown when the user opens the line.
+	Output string
+	Cut    bool
+	// At and Took are for a kept turn: when it began and how long it took. Zero
+	// when that is not known.
+	At   time.Time
+	Took time.Duration
 }
 
 // Question is answered with one press on one of its choices.
@@ -142,6 +213,7 @@ type Question struct {
 	Text    string
 	Choices []Choice
 	Answer  string // in a kept turn: the ID of the pressed choice
+	Words   string // in a kept turn: what the user wrote with it
 }
 
 // Choice is one possible answer.
@@ -171,6 +243,7 @@ type Summary struct {
 	Note  string // a word beside the title, such as "earlier version"
 	// ReadOnly: it cannot be renamed or deleted, so neither is offered.
 	ReadOnly bool
+	Pinned   bool // the user keeps it at the top of the list
 }
 
 // Found is one conversation a searched text stands in.
@@ -194,6 +267,7 @@ const (
 type Turn struct {
 	ID      string
 	Text    string
+	About   string // the AboutName of the Message; empty when there was none, or it is not kept
 	Files   []File
 	Engine  string
 	Model   string
@@ -204,6 +278,7 @@ type Turn struct {
 	Failure string // one plain sentence
 	Button  Button // helps against the failure
 	Facts   Facts
+	CutOff  bool // Marshal closed before the reply came, and nobody has decided about it yet
 }
 
 // Part is a piece of a kept reply. One field is set.
@@ -223,6 +298,17 @@ type Engine struct {
 	// Modes are its own permission modes, in its order and in its own words. Nil
 	// while they are not known: then none is shown.
 	Modes []Mode
+	// Commands are its own functions that a message can begin with. Nil while they
+	// are not known.
+	Commands []Command
+}
+
+// Command is one of an engine's own functions. A message that begins with a
+// slash and its name calls it.
+type Command struct {
+	Name  string // without the slash
+	About string
+	Hint  string // what can be written behind it, may be empty
 }
 
 // Mode is one of an engine's own permission modes.
@@ -252,4 +338,11 @@ type Effort struct {
 type Project struct {
 	Name   string
 	Folder string
+	// What stands in the folder, when that is known: the branch, how many files are
+	// changed, the lines added and removed, and the number of its pull request.
+	Branch      string
+	Dirty       int
+	Added       int
+	Removed     int
+	PullRequest int
 }

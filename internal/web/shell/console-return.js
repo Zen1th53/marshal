@@ -6,7 +6,6 @@ const byID = id => document.getElementById(id);
 const summary = byID("console-return"), news = byID("console-news");
 const inbox = byID("console-inbox");
 let latest, visit, storageKey, version;
-const failures = new Set();
 
 function read(key) {
   try { return JSON.parse(localStorage.getItem(key)); } catch { return null; }
@@ -34,18 +33,13 @@ function release(value, words) {
   };
 }
 
-function waitingCount(frame) {
-  const attention = frame.console?.attention;
-  if (Number.isInteger(attention?.remaining)) return attention.remaining + 1;
-  // The Board omits remaining when requests may overlap.
-  return attention ? null : frame.inbox?.count;
-}
+// What waits: the question of the open conversation and those of other places.
+const waitingCount = frame => (frame.console?.attention ? 1 : 0) + (frame.waits || []).filter(w => w.blocks).length;
 
 inbox.onclick = () => {
   const views = byID("console-views").querySelectorAll("button");
   Array.from(views).find(b => b.textContent === "Chat")?.click();
-  const card = byID("console-attention").querySelector(".ca-card");
-  // Without a card what waits is said above the message box.
+  const card = byID("console-attention").querySelector(".ca-card") || byID("console-waits").querySelector("button");
   if (card) card.focus();
   else byID("console-lead").focus();
 };
@@ -59,44 +53,42 @@ function fingerprint(text) {
   return hash.toString(36);
 }
 
+// What came to its end by itself, and what the journal calls an error. The end
+// of a job is told by the job: its line in the journal is not a second one.
+const told = ["plan", "build", "review", "map"];
 function snapshot(frame) {
   const rows = [];
+  for (const e of frame.ended || []) rows.push({key: fingerprint([e.kind, e.id, e.at].join("|")), at: Date.parse(e.at), state: e.state, kind: e.kind});
   for (const e of frame.activity || []) {
-    const match = /^(\S+)(?: build failed:|: check failed:| does not compile:)/.exec(e.text);
-    const task = match && frame.tasks?.find(t => t.id === match[1]);
-    if (!task && e.kind !== "merge" && e.kind !== "error") continue;
-    const at = Date.parse(e.last || e.at);
-    if (!Number.isFinite(at)) continue;
-    const key = fingerprint([at, e.kind, e.text, e.count].join("|"));
-    // Only a task's build failure is a failed task. A general error or a
-    // paused run still merits an error notice.
-    rows.push({key, at, kind: task ? "error" : e.kind, task: task && fingerprint(task.id)});
+    if (e.tone === "bad" && !told.includes(e.kind)) rows.push({key: fingerprint([e.at, e.kind, e.text].join("|")), at: Date.parse(e.last || e.at), state: "error", kind: e.kind});
   }
-  const failed = (frame.tasks || []).filter(t => t.state === "waiting" &&
-    (t.note === "check failed · your call" || t.note === "does not compile · your call")).map(t => fingerprint(t.id));
-  return {at: Date.parse(frame.now), failed, done: frame.console?.status?.tasks?.done ?? frame.plan?.done,
-    waiting: waitingCount(frame), rows};
+  return {at: Date.parse(frame.now), waiting: waitingCount(frame), asks: (frame.waits || []).filter(w => w.blocks).map(w => fingerprint([w.place, w.id, w.text].join("|"))),
+    rows: rows.filter(r => Number.isFinite(r.at))};
 }
 
-function fresh(row, before) {
-  return Number.isFinite(before?.at) && row.at >= before.at &&
-    !before.rows.some(old => old.key === row.key);
+const fresh = (row, before) => Number.isFinite(before?.at) && row.at >= before.at && !before.rows.some(old => old.key === row.key);
+
+function count(rows, state, kinds, one, many) {
+  const n = rows.filter(r => r.state === state && kinds.includes(r.kind)).length;
+  return n ? n + " " + (n === 1 ? one : many) + (state === "done" ? " finished" : " failed") : "";
 }
 
 function revisit() {
   if (!latest || document.hidden) return;
   if (visit) {
     summary.hidden = true;
-    const done = latest.done - visit.done, n = latest.waiting, parts = [];
-    if (done > 0) parts.push(done + (done === 1 ? " task finished" : " tasks finished"));
-    if (failures.size) parts.push(failures.size + (failures.size === 1 ? " task failed" : " tasks failed"));
-    if (n) parts.push(n + (n === 1 ? " decision waits" : " decisions wait"));
-    if (parts.length) {
-      summary.querySelector("span").textContent = "While you were away: " + parts.join(", ") + ".";
+    const since = latest.rows.filter(row => fresh(row, visit)), n = latest.waiting, parts = [];
+    for (const state of ["done", "failed"]) {
+      parts.push(count(since, state, ["reply"], "reply", "replies"), count(since, state, ["build"], "task", "tasks"), count(since, state, ["plan"], "plan", "plans"), count(since, state, ["review"], "review", "reviews"));
+    }
+    const errors = since.filter(r => r.state === "error").length;
+    parts.push(errors && errors + (errors === 1 ? " error" : " errors"), n && n + (n === 1 ? " decision waits" : " decisions wait"));
+    const words = parts.filter(Boolean);
+    if (words.length) {
+      summary.querySelector("span").textContent = "While you were away: " + words.join(", ") + ".";
       summary.hidden = false;
     }
   }
-  failures.clear();
   visit = null;
   save(storageKey, latest);
 }
@@ -114,7 +106,6 @@ export function update(frame) {
   if (storageKey !== key) {
     storageKey = key;
     latest = null;
-    failures.clear();
     summary.hidden = true;
     visit = read(key);
     if (!Array.isArray(visit?.rows)) visit = null;
@@ -123,18 +114,16 @@ export function update(frame) {
   inbox.hidden = !next.waiting;
   inbox.querySelector("span").textContent = next.waiting || "";
 
-  const notices = new Map();
-  for (const task of next.failed) {
-    if (visit && !visit.failed?.includes(task)) failures.add(task);
-    if (document.hidden && latest && !latest.failed.includes(task)) notices.set("error", task);
-  }
-  for (const row of next.rows) {
-    if (row.task && fresh(row, visit)) failures.add(row.task);
-    if (document.hidden && fresh(row, latest)) notices.set(row.kind, row.key);
-  }
-  for (const [kind, id] of notices) {
-    const done = kind === "merge";
-    notifyActivity(done ? "done" : "error", key + id, done ? "Work finished." : "An error was reported. See Activity.");
+  if (document.hidden && latest) {
+    const now = next.rows.filter(row => fresh(row, latest)), places = {reply: "chat", build: "tasks", plan: "tasks", review: "reviews"};
+    const words = {reply: "A reply", build: "A task", plan: "A plan", review: "A review"};
+    for (const row of now) {
+      if (row.state === "done") notifyActivity("done", key + row.key, words[row.kind] + " is finished.", places[row.kind]);
+      else notifyActivity("error", key + row.key, row.state === "failed" ? words[row.kind] + " failed." : "An error was reported. See Activity.", places[row.kind]);
+    }
+    next.asks.forEach((ask, i) => {
+      if (!latest.asks?.includes(ask)) notifyActivity("decision", key + ask, "A question waits for your answer.", frame.waits.filter(w => w.blocks)[i].place);
+    });
   }
   latest = next;
   // What waited is told once; when it no longer does, the line goes.

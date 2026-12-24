@@ -48,6 +48,8 @@ type Memory struct {
 type Candidate struct {
 	Memory
 	Choices []Choice `json:"choices"`
+	// Replaces is the kept memory whose place it takes; nil when there is none.
+	Replaces *Memory `json:"replaces"`
 }
 
 // Choice is one answer.
@@ -169,4 +171,19 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return map[string]any{"status": "refused", "text": err.Error()}
 	}
 	return map[string]any{"status": "done"}
+}
+
+// Waiting are the names of the memories that wait for the user's word.
+func (p *Page) Waiting() []string {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	var out []string
+	for _, m := range p.waiting {
+		name := m.Title
+		if name == "" {
+			name = "A memory"
+		}
+		out = append(out, name)
+	}
+	return out
 }

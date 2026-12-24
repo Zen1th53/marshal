@@ -423,3 +423,16 @@ body.is-expired #console-shell .console-column { padding-top:66px; }
 #console-about span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 #console-about button { min-width:32px; min-height:32px; border:0; background:none; color:inherit; font:inherit; font-size:16px; cursor:pointer; }
 #console-about button:hover { color:var(--text); }
+
+/* The first stop of the Tab key: past the sections, to what is open. */
+#console-skip { position:absolute; left:8px; top:-60px; z-index:30; padding:10px 14px; background:var(--accent); color:var(--bg); border-radius:var(--radius); font:14px var(--sans); }
+#console-skip:focus { top:8px; }
+/* Faint dots in the corner of the empty page. */
+#console-shell { isolation:isolate; }
+#console-dots {
+  position:absolute; right:0; bottom:0; z-index:-1; width:min(62%,760px); height:58%; pointer-events:none;
+  background-image:radial-gradient(var(--accent) 1px,transparent 1.3px), radial-gradient(var(--muted) 1px,transparent 1.3px);
+  background-size:6px 6px,9px 9px; background-position:0 0,3px 4px; opacity:.3;
+  mask-image:linear-gradient(to top left,#000,transparent 62%);
+}
+#console-dots[hidden] { display:none; }

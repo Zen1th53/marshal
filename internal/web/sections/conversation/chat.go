@@ -12,6 +12,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/Zen1th53/marshal/internal/web/sections/conversation/waiting"
 )
 
 //go:embed *.js *.css
@@ -42,10 +44,23 @@ type Chat struct {
 	attached map[string]File
 	answers  map[string]*settled
 	order    []string
+	beside   []*beside
 	pointed  *pointed // what goes with the next message
+	about    []*aboutSent
 	ended    func()   // called after every reply
 	start    start    // what a new conversation starts with, as it was told last
 	notices  []string // sentences that belong to no reply, until they are closed
+	waits    []Waiting
+	ends     []Ended
+	waiting  map[*talk]bool           // conversations in which messages wait
+	left     map[string][]keptMessage // what waited before the start, by kept ID
+	limits   map[string]time.Time     // by engine, when it takes messages again
+	wake     chan struct{}
+	keeping  sync.Mutex // orders what KeepWaiting gets
+	keptLast string
+	did      []*did
+	asks     []*asking
+	commands map[string][]Command // by engine, as they were told during a reply
 }
 
 // pointed is a place on the map that the next message is about.
@@ -66,6 +81,9 @@ type talk struct {
 	asked                 *question
 	was                   *question // the one that was asked last
 	lately                time.Time // when it was last used, as far as it was read
+	waits                 waiting.List[goods]
+	shared                []Queued // what waits in Needs.Queue
+	cutOff                string   // the kept ID of the last turn, when it was cut off
 }
 
 // mode is a permission mode of an engine in one conversation. An empty id is the
@@ -109,24 +127,34 @@ type turn struct {
 	refused  bool // the user said No, and nothing has followed yet
 	followed bool // another window sent the message
 	live     bool // it was still running when it was read
+	with     goods
+	tries    int       // how often the message went out before
+	until    time.Time // a limit was reached, and is over then
+	again    bool      // the message goes out once more by itself
 }
 
 type block struct {
-	id      string
-	kind    string // text, tool_use, note, progress
-	state   string
-	text    string
-	tool    string // what tells a tool apart
-	asked   string // the question that a note answers
-	started time.Time
-	took    time.Duration
+	id       string
+	kind     string // text, tool_use, note, progress
+	state    string
+	text     string
+	tool     string // what tells a tool apart
+	asked    string // the question that a note answers
+	started  time.Time
+	took     time.Duration
+	output   string // what a command wrote, the end of it
+	cut      bool   // the output was longer
+	refused  bool   // it was under way when the user said No
+	command  string // the command in the text of a note
+	question bool   // a kept note with a question
 }
 
 // New begins with an empty conversation.
 func New(needs Needs) *Chat {
 	ctx, end := context.WithCancel(context.Background())
 	c := &Chat{needs: needs, ctx: ctx, end: end,
-		replying: map[*talk]bool{}, attached: map[string]File{}, answers: map[string]*settled{}}
+		replying: map[*talk]bool{}, attached: map[string]File{}, answers: map[string]*settled{},
+		waiting: map[*talk]bool{}, left: map[string][]keptMessage{}, limits: map[string]time.Time{}, wake: make(chan struct{}, 1), commands: map[string][]Command{}}
 	c.open = &talk{page: c.number("chat")}
 	return c
 }
@@ -144,16 +172,28 @@ func (c *Chat) Begin(changed func()) {
 			defer c.running.Done()
 			notices := c.needs.Notices()
 			c.mu.Lock()
-			c.notices = notices
+			c.notices = append(notices, c.notices...)
 			c.mu.Unlock()
 			c.changed()
 		}()
 	}
 	c.begin(c.open)
 	c.look()
+	if c.needs.Queue == nil {
+		c.readWaiting()
+		c.running.Add(1)
+		go c.sender()
+	} else {
+		c.running.Add(1)
+		go c.watchQueue()
+	}
 	if c.needs.Follow != nil {
 		c.running.Add(1)
 		go c.watch()
+	}
+	if c.needs.Waiting != nil {
+		c.running.Add(1)
+		go c.askWaits()
 	}
 }
 
@@ -395,42 +435,63 @@ func (t *talk) running() *turn {
 	return last
 }
 
-// send lets a message go. The returned text says why it did not.
-func (c *Chat) send(t *talk, text string, attached []File) string {
-	if strings.TrimSpace(text) == "" && len(attached) == 0 {
-		return "Write a message first."
+// send lets a message go, or wait when the engine cannot take it now. why says
+// why neither happened.
+func (c *Chat) send(t *talk, text string, attached []File) (why string, waits bool) {
+	return c.sendWith(t, text, goods{files: attached})
+}
+
+// sendWith is send for a message that may have its place on the map already.
+func (c *Chat) sendWith(t *talk, text string, with goods) (why string, waits bool) {
+	if strings.TrimSpace(text) == "" && len(with.files) == 0 {
+		return "Write a message first.", false
 	}
+	defer c.keepWaiting()
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.ctx.Err() != nil {
-		return "Marshal is closing."
+		return "Marshal is closing.", false
 	}
-	if t.asked != nil {
-		return "Answer the question first, or stop the reply."
+	if c.pointed != nil && with.about == "" {
+		with.about, with.name, c.pointed = c.pointed.text, c.pointed.name, nil
 	}
-	if t.running() != nil {
-		return "The reply is not finished yet. Wait for its end or stop it, then send this."
+	if c.needs.Queue != nil && (c.busy(t) || len(t.shared) > 0) {
+		return c.share(t, text, with)
 	}
+	if c.mustWait(t) {
+		c.wait(t, text, with)
+		c.changed()
+		return "", true
+	}
+	c.leave(t, text, with, 0)
+	c.changed()
+	return "", false
+}
+
+// leave gives a message to the engine. It needs mu.
+func (c *Chat) leave(t *talk, text string, with goods, tries int) {
 	// From its first message on a conversation keeps what it was sent with, also
 	// when the leading engine or a default changes later.
 	t.engine, t.model, t.effort = c.settled(t)
 	allowed := c.modeOf(t, c.engineOf(t))
 	t.setMode(t.engine, mode{id: allowed})
-	message := Message{Conversation: t.kept, Text: text, Files: attached, Engine: t.engine, Model: t.model, Effort: t.effort, Mode: allowed}
-	if c.pointed != nil {
-		message.About, c.pointed = c.pointed.text, nil
-	}
+	message := Message{Conversation: t.kept, Text: text, About: with.about, AboutName: with.name, Files: with.files, Engine: t.engine, Model: t.model, Effort: t.effort, Mode: allowed}
 	ctx, cancel := context.WithCancel(c.ctx)
 	now := time.Now()
 	r := &turn{id: c.number("turn"), prompt: text, engine: t.engine, model: t.model,
-		state: "running", started: now, cancel: cancel, blocks: attachedNote(attached)}
+		state: "running", started: now, cancel: cancel, blocks: attachedNote(with.files), with: with, tries: tries}
 	t.turns = append(t.turns, r)
+	if with.beside != nil {
+		with.beside.turn = r
+	}
+	if with.about != "" {
+		c.about = last(append(c.about, &aboutSent{talk: t, turn: r, text: text, name: with.shownName(), sent: now}))
+	}
+	t.cutOff = ""
 	c.replying[t] = true
 	c.running.Add(1)
 	events := func() <-chan Event { return c.needs.Send(ctx, message) }
 	go c.follow(ctx, t, r, events)
-	c.changed()
-	return ""
 }
 
 // attachedNote names the files that went with a message.
@@ -468,7 +529,11 @@ func (c *Chat) follow(ctx context.Context, t *talk, r *turn, events func() <-cha
 		}
 	}
 	delete(c.replying, t)
+	c.keepEnd(t, r)
+	c.afterEnd(t, r)
 	c.mu.Unlock()
+	c.keepWaiting()
+	c.askProject()
 	c.changed()
 	if c.ended != nil {
 		c.ended()
@@ -480,8 +545,10 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 	if !r.finished.IsZero() {
 		return
 	}
+	no := r.refused
 	if event.Text != "" || event.Kind == ActivityStep || event.Kind == Asked {
-		if event.Kind != Failed && event.Kind != FailedWithButton {
+		// What fails right after a No is what was refused.
+		if event.Kind != Failed && event.Kind != FailedWithButton && !(event.Kind == ActivityStep && event.Activity.State == ActivityFailed) {
 			r.refused = false
 		}
 	}
@@ -511,7 +578,12 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 	case ActivityStep:
 		r.dropProgress()
 		r.settleText()
-		r.step(event.Activity, c.number("part"), time.Now())
+		if b := r.step(event.Activity, c.number("part"), time.Now()); b != nil {
+			c.noteStep(r, b)
+			if no && b.state == "failed" {
+				b.state = "declined"
+			}
+		}
 	case Asked:
 		r.dropProgress()
 		r.settleText()
@@ -524,11 +596,14 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		}
 		t.asked = &question{Question: event.Question, card: c.number("ask")}
 		t.was = t.asked
+		c.noteAsked(t.asked)
 	case Answered:
 		if event.Question.Answer == "" {
 			// The answer did not arrive: the question is open again.
 			if t.was != nil && t.was.ID == event.Question.ID {
-				t.asked, r.refused = t.was, false
+				t.asked = t.was
+				r.unanswered()
+				c.noteAnswer(t.was, Choice{})
 				r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b.kind == "note" && b.asked == event.Question.ID })
 			}
 			return
@@ -536,6 +611,11 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if t.asked != nil && t.asked.ID == event.Question.ID {
 			q := t.asked.Question
 			q.Answer = event.Question.Answer
+			for _, choice := range q.Choices {
+				if choice.ID == q.Answer {
+					c.noteAnswer(t.asked, choice)
+				}
+			}
 			t.asked = nil
 			r.settle(q, c.number("part"))
 		}
@@ -559,10 +639,12 @@ func (c *Chat) take(t *talk, r *turn, event Event) {
 		if event.Mode != "" {
 			t.heard(r.engine, event.Mode)
 		}
+	case CommandsTold:
+		c.commands[r.engine] = event.Commands
 	case ContextFigure:
 		t.fill(event.Facts)
 	case Failed, FailedWithButton:
-		r.failure = event.Text
+		r.failure, r.until = event.Text, event.Until
 		if event.Kind == FailedWithButton && event.Button.opens() {
 			r.button = event.Button
 		}
@@ -584,12 +666,32 @@ func (r *turn) settle(q Question, id string) {
 		}
 		text := answered(q, choice)
 		for _, b := range r.blocks {
-			if b.kind == "note" && b.asked == q.ID && b.text == text {
+			if b.kind == "note" && b.asked == q.ID && strings.HasPrefix(b.text, text) {
 				return
 			}
 		}
-		r.refused = choice.No
-		r.blocks = append(r.blocks, &block{id: id, kind: "note", state: "complete", text: text, asked: q.ID})
+		r.answeredWith(choice)
+		r.blocks = append(r.blocks, &block{id: id, kind: "note", state: "complete", text: text, asked: q.ID, command: commandOf(q.Text)})
+	}
+}
+
+// answeredWith keeps whether the user refused something, and which steps were under
+// way then: one of them that does not get done has not failed, whatever the user
+// says to a later question.
+func (r *turn) answeredWith(choice Choice) {
+	r.refused = choice.No
+	for _, b := range r.blocks {
+		if choice.No && b.kind == "tool_use" && b.state == "running" {
+			b.refused = true
+		}
+	}
+}
+
+// unanswered takes that back: the answer did not arrive.
+func (r *turn) unanswered() {
+	r.refused = false
+	for _, b := range r.blocks {
+		b.refused = false
 	}
 }
 
@@ -619,7 +721,8 @@ func (r *turn) settleText() {
 	}
 }
 
-func (r *turn) step(a Activity, id string, now time.Time) {
+// step returns the block when it is a new one.
+func (r *turn) step(a Activity, id string, now time.Time) (fresh *block) {
 	key := a.ID
 	if key == "" {
 		key = a.Title
@@ -633,21 +736,30 @@ func (r *turn) step(a Activity, id string, now time.Time) {
 	if at == nil {
 		at = &block{id: id, kind: "tool_use", tool: key, state: "running", started: now}
 		r.blocks = append(r.blocks, at)
+		fresh = at
 	}
 	if a.Title != "" {
 		at.text = a.Title
+	}
+	if a.Output != "" {
+		at.output, at.cut = lastOf(a.Output)
+		at.cut = at.cut || a.Cut
 	}
 	switch a.State {
 	case ActivityDone:
 		at.state = "complete"
 	case ActivityFailed:
 		at.state = "failed"
+		if at.refused {
+			at.state = "declined"
+		}
 	default:
-		return
+		return fresh
 	}
 	if !at.started.IsZero() {
 		at.took = now.Sub(at.started)
 	}
+	return fresh
 }
 
 // finish needs mu.
@@ -657,6 +769,9 @@ func (c *Chat) finish(t *talk, r *turn, state string) {
 	for _, b := range r.blocks {
 		if b.state == "running" {
 			b.state = "interrupted"
+			if b.refused {
+				b.state = "declined"
+			}
 		}
 	}
 	r.state = state
@@ -665,6 +780,9 @@ func (c *Chat) finish(t *talk, r *turn, state string) {
 		if r.refused && !r.stopping {
 			r.cut = "Ended after your No"
 		}
+	}
+	if t.asked != nil {
+		c.noteEnded(t.asked)
 	}
 	t.was = nil
 	r.finished = time.Now()
@@ -675,7 +793,7 @@ func (c *Chat) finish(t *talk, r *turn, state string) {
 }
 
 // answer passes a pressed choice on. The returned text says why it did not.
-func (c *Chat) answer(card, value string) string {
+func (c *Chat) answer(card, value, words string) string {
 	c.mu.Lock()
 	t := c.open
 	asked := t.asked
@@ -686,25 +804,41 @@ func (c *Chat) answer(card, value string) string {
 	}
 	choice := asked.Choices[at]
 	kept := t.kept
+	words = strings.TrimSpace(words)
+	if words != "" && c.needs.AnswerWith == nil {
+		c.mu.Unlock()
+		return "This is not offered here."
+	}
+	said := answered(asked.Question, choice)
+	if words != "" {
+		said += ": " + words
+	}
 	r := t.running()
 	// The reply can go on before Answer returns, and the answer stands before
 	// what follows it.
-	note := &block{id: c.number("part"), kind: "note", state: "complete", text: answered(asked.Question, choice), asked: asked.ID}
+	note := &block{id: c.number("part"), kind: "note", state: "complete", text: said, asked: asked.ID, command: commandOf(asked.Text)}
 	if r != nil {
 		r.blocks = append(r.blocks, note)
-		r.refused = choice.No
+		r.answeredWith(choice)
 	}
 	c.mu.Unlock()
-	if err := c.needs.Answer(kept, asked.ID, choice.ID); err != nil {
+	if words != "" {
+		err = c.needs.AnswerWith(kept, asked.ID, choice.ID, words)
+	} else {
+		err = c.needs.Answer(kept, asked.ID, choice.ID)
+	}
+	if err != nil {
 		c.mu.Lock()
 		if r != nil {
 			r.blocks = slices.DeleteFunc(r.blocks, func(b *block) bool { return b == note })
+			r.unanswered()
 		}
 		c.mu.Unlock()
 		c.changed()
 		return err.Error()
 	}
 	c.mu.Lock()
+	c.noteAnswer(asked, choice)
 	if t.asked == asked {
 		t.asked = nil
 	}
@@ -713,7 +847,38 @@ func (c *Chat) answer(card, value string) string {
 	return ""
 }
 
-func answered(q Question, choice Choice) string { return q.Text + " · " + choice.Label }
+func answered(q Question, choice Choice) string { return oneLine(q.Text) + " · " + choice.Label }
+
+// lead is what an engine asks for in one line. What it wants to run or change
+// stands under that line, and the page shows it with the open question only.
+func lead(text string) string {
+	first, _, under := strings.Cut(text, "\n")
+	if under && strings.Contains(first, " wants to ") && strings.HasSuffix(first, ":") {
+		return strings.TrimSuffix(first, ":")
+	}
+	return text
+}
+
+// commandOf is the first line of the command that a question is about, or "".
+func commandOf(text string) string {
+	first, under, _ := strings.Cut(text, "\n")
+	if !strings.HasSuffix(first, " wants to run this command:") {
+		return ""
+	}
+	command, _, more := strings.Cut(under, "\n")
+	if more {
+		command += " …"
+	}
+	return command
+}
+
+// oneLine is a question on one line, as it stands beside its answer.
+func oneLine(text string) string {
+	if command := commandOf(text); command != "" {
+		return lead(text) + ": " + command
+	}
+	return lead(text)
+}
 
 // stop ends the running reply of t.
 func (c *Chat) stop(t *talk) string {
@@ -736,12 +901,14 @@ func (c *Chat) stop(t *talk) string {
 // resume opens a kept conversation. One whose reply is on its way is still here.
 func (c *Chat) resume(id string) string {
 	c.mu.Lock()
-	for t := range c.replying {
-		if t.kept == id || t.page == id {
-			c.open = t
-			c.mu.Unlock()
-			c.changed()
-			return ""
+	for _, some := range []map[*talk]bool{c.replying, c.waiting} {
+		for t := range some {
+			if t.kept == id || t.page == id {
+				c.open = t
+				c.mu.Unlock()
+				c.changed()
+				return ""
+			}
 		}
 	}
 	c.mu.Unlock()
@@ -783,12 +950,19 @@ func (c *Chat) read(id string) (*talk, error) {
 	defer c.mu.Unlock()
 	t := &talk{page: c.number("chat"), kept: id}
 	for _, k := range kept {
-		t.turns = append(t.turns, c.keptTurn(k))
+		r := c.keptTurn(k)
+		c.nameAbout(t, r)
+		t.turns = append(t.turns, r)
 		t.engine, t.model, t.effort = k.Engine, k.Model, k.Effort
 		t.chosen, t.leveled = k.Model != "", k.Effort != ""
 		t.heard(k.Engine, k.Mode)
 		t.fill(k.Facts)
+		t.cutOff = ""
+		if k.CutOff && c.needs.SendAgain != nil && c.needs.Leave != nil {
+			t.cutOff = k.ID
+		}
 	}
+	c.takeLeft(t)
 	return t, nil
 }
 
@@ -809,9 +983,24 @@ func (c *Chat) join(ctx context.Context, cancel context.CancelFunc, t *talk, r *
 	go c.follow(ctx, t, r, func() <-chan Event { return events })
 }
 
+// refuse marks the step that the question at the end of a kept reply was about.
+// It is false when no such step stands before the question.
+func (r *turn) refuse() bool {
+	for _, b := range slices.Backward(r.blocks) {
+		if b.question || b.kind == "text" {
+			return false
+		}
+		if b.kind == "tool_use" && (b.state == "failed" || b.state == "interrupted") {
+			b.state = "declined"
+			return true
+		}
+	}
+	return false
+}
+
 func (c *Chat) keptTurn(k Turn) *turn {
 	r := &turn{id: c.number("turn"), kept: k.ID, prompt: k.Text, engine: k.Engine, model: k.Model, state: "complete",
-		failure: k.Failure, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files)}
+		failure: k.Failure, started: k.Facts.Sent, facts: k.Facts, blocks: attachedNote(k.Files), with: goods{name: k.About}}
 	if !k.Facts.Sent.IsZero() {
 		r.finished = k.Facts.Sent.Add(k.Facts.Duration)
 	}
@@ -826,23 +1015,38 @@ func (c *Chat) keptTurn(k Turn) *turn {
 			r.button = k.Button
 		}
 	}
+	no := false // the user said No, and nothing has followed yet
 	for _, p := range k.Reply {
 		b := &block{id: c.number("part"), state: "complete"}
+		right := no
+		no = false
 		switch {
 		case p.Activity != nil:
 			b.kind, b.text = "tool_use", p.Activity.Title
+			b.started, b.took = p.Activity.At, p.Activity.Took
+			if p.Activity.Output != "" {
+				b.output, b.cut = lastOf(p.Activity.Output)
+				b.cut = b.cut || p.Activity.Cut
+			}
 			if p.Activity.State == ActivityFailed {
 				b.state = "failed"
+				if right {
+					b.state = "declined"
+				}
 			} else if p.Activity.State == ActivityStarted {
 				b.state = "interrupted"
 			}
 		case p.Note != "":
 			b.kind, b.text = "note", p.Note
 		case p.Question != nil:
-			b.kind, b.text = "note", p.Question.Text
+			b.kind, b.text, b.command, b.question = "note", oneLine(p.Question.Text), commandOf(p.Question.Text), true
 			for _, choice := range p.Question.Choices {
 				if choice.ID == p.Question.Answer {
 					b.text = answered(*p.Question, choice)
+					if p.Question.Words != "" {
+						b.text += ": " + p.Question.Words
+					}
+					no = choice.No && !r.refuse()
 				}
 			}
 		default:

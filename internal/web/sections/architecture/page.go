@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,7 +22,7 @@ type fields = map[string]any
 // Page keeps the map as it was read last, and what is being done with it.
 type Page struct {
 	needs   Needs
-	pointed func(name, text string) // takes a chosen place for the next message
+	around  Around
 	ctx     context.Context
 	changed func()
 	running sync.WaitGroup
@@ -34,6 +35,7 @@ type Page struct {
 	snapshot fields
 	report   *Report
 	compared string // the digest that the report is about
+	draft    bool   // nobody has accepted the newest map yet
 	busy     string // "conform" or "accept"
 	indexed  bool
 	index    *IndexLine
@@ -56,8 +58,8 @@ type drawing struct {
 }
 
 // New makes the page.
-func New(needs Needs, pointed func(name, text string)) *Page {
-	return &Page{needs: needs, pointed: pointed, changed: func() {}, state: "loading"}
+func New(needs Needs, around Around) *Page {
+	return &Page{needs: needs, around: around, changed: func() {}, state: "loading"}
 }
 
 // Begin reads the map that is there. It never reads the code.
@@ -92,7 +94,7 @@ func (p *Page) load() {
 	var levels map[string]Drawing
 	var err error
 	for try := 0; try < 3; try++ {
-		if levels, err = p.levels(); !errors.Is(err, ErrMapChanged) {
+		if levels, err = levelsOf(p.needs.Show); !errors.Is(err, ErrMapChanged) {
 			break
 		}
 	}
@@ -101,6 +103,14 @@ func (p *Page) load() {
 		history, _ = p.needs.History()
 	}
 	indexed := p.needs.Indexed == nil || p.needs.Indexed()
+	var functions map[string][]PartFunction
+	if err == nil && p.needs.Functions != nil {
+		functions, _ = p.needs.Functions()
+	}
+	var courses []Course
+	if err == nil && p.needs.Logic != nil {
+		courses, _ = p.needs.Logic()
+	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.trouble, p.indexed = "", indexed
@@ -114,13 +124,20 @@ func (p *Page) load() {
 			p.report = nil
 		}
 		p.state, p.snapshot = "map", assemble(levels, history, p.report)
+		if len(functions) > 0 {
+			p.snapshot["functions"] = functions
+		}
+		if drawn := logic(courses); drawn != nil {
+			p.snapshot["logic"] = drawn
+		}
+		p.draft = !levels[""].Accepted
 	}
 	p.version++
 }
 
-func (p *Page) levels() (map[string]Drawing, error) {
+func levelsOf(show func(Look) (Drawing, error)) (map[string]Drawing, error) {
 	layers := []string{"lines", "areas", "problems"}
-	top, err := p.needs.Show(Look{Layers: layers})
+	top, err := show(Look{Layers: layers})
 	if err != nil {
 		return nil, err
 	}
@@ -131,7 +148,7 @@ func (p *Page) levels() (map[string]Drawing, error) {
 		if _, seen := levels[box.ID]; box.Inner == 0 || seen {
 			continue
 		}
-		in, err := p.needs.Show(Look{Inside: box.ID, Layers: layers})
+		in, err := show(Look{Inside: box.ID, Layers: layers})
 		if err != nil {
 			return nil, err
 		}
@@ -164,6 +181,7 @@ func assemble(levels map[string]Drawing, history []Revision, report *Report) fie
 			if !here[l.From] || !here[l.To] {
 				continue
 			}
+			l.Label = once(l.Label)
 			lines = append(lines, layoutConn{l.ID, l.From, l.To, l.Label})
 			origin := "extracted"
 			if l.Stated {
@@ -220,13 +238,14 @@ func findings(report *Report) (map[string][]fields, fields) {
 // Frame is what the page draws at once. The map itself is read on its own when
 // its version has changed.
 func (p *Page) Frame() any {
+	said := p.around.Said()
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	n := p.needs
 	out := fields{
-		"ready": n.Show != nil, "version": p.version, "state": p.state, "trouble": p.trouble, "busy": p.busy, "indexed": p.indexed,
-		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil, "accept": n.Accept != nil, "point": n.Point != nil,
-			"conform": n.Conform != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
+		"ready": n.Show != nil, "version": p.version, "state": p.state, "trouble": p.trouble, "busy": p.busy, "indexed": p.indexed, "talks": said,
+		"can": map[string]bool{"index": n.Index != nil, "create": n.Create != nil, "accept": n.Accept != nil, "point": n.Point != nil, "talk": n.Point != nil, "order": n.Point != nil && p.around.Order != nil,
+			"conform": n.Conform != nil, "earlier": n.ShowAt != nil, "restore": n.Restore != nil, "find": n.Find != nil, "uses": n.Uses != nil, "search": n.Search != nil,
 			"related": n.Related != nil, "overview": n.Overview != nil, "lines": n.Lines != nil},
 	}
 	if p.index != nil {
@@ -246,11 +265,21 @@ func (p *Page) Frame() any {
 	return out
 }
 
-// Asks reports whether a map is being drawn, and whether it waits for the user.
-func (p *Page) Asks() (runs, asks bool) {
+// Question is the one that waits while a map is drawn.
+func (p *Page) Question() (text string, asks bool) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
-	return p.underway(), p.underway() && p.drawing.question != nil
+	if !p.underway() || p.drawing.question == nil {
+		return "", false
+	}
+	return p.drawing.question.Text, true
+}
+
+// Draft reports whether a drawn map waits for the user's Accept.
+func (p *Page) Draft() bool {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return p.state == "map" && p.draft && p.needs.Accept != nil && !p.underway()
 }
 
 // Snapshot is the whole map; nil while there is none.
@@ -263,9 +292,24 @@ func (p *Page) Snapshot() any {
 	return p.snapshot
 }
 
-// Read looks something up in the code.
+// earlier reads one revision of the history for the page.
+func (p *Page) earlier(revision int) any {
+	if p.needs.ShowAt == nil || revision <= 0 {
+		return refused(errors.New("This is not offered here."))
+	}
+	levels, err := levelsOf(func(l Look) (Drawing, error) { return p.needs.ShowAt(revision, l) })
+	if err != nil {
+		return refused(err)
+	}
+	return fields{"status": "done", "map": assemble(levels, nil, nil)}
+}
+
+// Read looks something up in the code, or reads an earlier revision.
 func (p *Page) Read(ask func(string) string) any {
 	number := func(name string) int { n, _ := strconv.Atoi(ask(name)); return max(0, n) }
+	if ask("what") == "revision" {
+		return p.earlier(number("number"))
+	}
 	n, text, offset := p.needs, ask("text"), number("offset")
 	var answer Answer
 	var err error
@@ -295,15 +339,18 @@ func (p *Page) Read(ask func(string) string) any {
 	return fields{"status": "done", "answer": answer}
 }
 
+type request struct {
+	Selection
+	Name     string `json:"name"`
+	Words    string `json:"words"`
+	Question string `json:"question"`
+	Choice   string `json:"choice"`
+	Engine   string `json:"engine"`
+}
+
 // Do carries out one press.
 func (p *Page) Do(action string, body json.RawMessage) any {
-	var q struct {
-		Selection
-		Name     string `json:"name"`
-		Words    string `json:"words"`
-		Question string `json:"question"`
-		Choice   string `json:"choice"`
-	}
+	var q request
 	if json.Unmarshal(body, &q) != nil {
 		return refused(errors.New("The request could not be read."))
 	}
@@ -325,6 +372,14 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 		return p.answer(q.Question, q.Choice)
 	case action == "accept" && n.Accept != nil:
 		return p.once("accept", func() error { return n.Accept(q.Revision, q.Digest) })
+	case action == "restore" && n.Restore != nil && q.Revision > 0:
+		p.mu.Lock()
+		underway := p.underway()
+		p.mu.Unlock()
+		if underway {
+			return refused(errors.New("A map is being drawn. Wait for its end or stop it."))
+		}
+		return p.once("restore", func() error { return n.Restore(q.Revision) })
 	case action == "conform" && n.Conform != nil:
 		return p.once("conform", func() error {
 			p.mu.Lock()
@@ -338,12 +393,16 @@ func (p *Page) Do(action string, body json.RawMessage) any {
 			}
 			return err
 		})
+	case action == "talk" && n.Point != nil:
+		return p.hand(q, false)
+	case action == "order" && n.Point != nil && p.around.Order != nil:
+		return p.hand(q, true)
 	case action == "point" && n.Point != nil:
 		pointed, err := n.Point(p.ctx, q.Selection, q.Words)
 		if err != nil {
 			return p.failed(err)
 		}
-		p.pointed(q.Name, pointed.Text)
+		p.around.Pointed(q.Name, pointed.Text)
 		return fields{"status": "done", "gone": append([]string{}, pointed.Gone...)}
 	default:
 		return refused(errors.New("This is not offered here."))
@@ -511,3 +570,19 @@ func (p *Page) answer(card, choice string) any {
 }
 
 func refused(err error) any { return fields{"status": "refused", "text": err.Error()} }
+
+// once is what a line says without the names that it repeats: the two parts can
+// use one thing in several ways.
+func once(label string) string {
+	verb, names := "", label
+	if rest, uses := strings.CutPrefix(label, "uses "); uses {
+		verb, names = "uses ", rest
+	}
+	var out []string
+	for _, name := range strings.Split(names, ", ") {
+		if !slices.Contains(out, name) {
+			out = append(out, name)
+		}
+	}
+	return verb + strings.Join(out, ", ")
+}

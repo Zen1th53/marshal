@@ -101,10 +101,11 @@ function liveLimits(limits, sent, now, aged) {
   const stale = Boolean(limits.stale || aged);
   const mark = text => text.replace(/ stale$/, "") + (stale ? " stale" : "");
   const full = limits.full.replace(/ stale$/, "");
-  const week = full.search(/\bwk /);
+  // An engine without the two usual windows names the one it has.
+  const own = limits.name || "", week = own ? -1 : full.search(/\bwk /);
   // Each window apart: both can have the same time left.
   const windows = [
-    ["5h", week < 0 ? full : full.slice(0, week).replace(/ · $/, ""), limits.reset5h],
+    [own || "5h", week < 0 ? full : full.slice(0, week).replace(/ · $/, ""), limits.reset5h],
     ["wk", week < 0 ? "" : full.slice(week), limits.resetWk]
   ].filter(([, text]) => text).map(([name, text, at]) => {
     const end = Date.parse(at);
@@ -118,14 +119,14 @@ function liveLimits(limits, sent, now, aged) {
   const tighter = windows.reduce((a, b) => b.used > a.used ? b : a);
   const passed = windows.some(w => w.passed);
   // One figure says enough: the week, or the five hours when they run out first.
-  const [short, long] = ["5h", "wk"].map(name => windows.find(w => w.used >= 0 && w.brief.startsWith(name)));
+  const [short, long] = [own || "5h", "wk"].map(name => windows.find(w => w.used >= 0 && w.brief.startsWith(name)));
   const one = short && (!long || short.used >= 80 && short.used > long.used) ? short : long;
   return {
     full: mark(windows.map(w => w.full).join(" · ")),
     medium: mark(passed ? windows.map(w => w.brief).join(" · ") : limits.medium),
     short: mark(passed ? tighter.brief : limits.short),
     timed: windows.some(w => w.timed),
-    left: one && !stale ? { word: one === long ? "week" : "5 hours", pct: Math.max(0, 100 - one.used) } : null,
+    left: one && !stale ? { word: one === long ? "week" : own || "5 hours", pct: Math.max(0, 100 - one.used) } : null,
     peak: tighter.used < 0 ? null : tighter.used,
     stale
   };

@@ -29,6 +29,10 @@ type (
 	Mode      = sections.Mode
 	Project   = sections.Project
 	Button    = sections.Button
+	Waiting   = sections.Waiting
+	Command   = sections.Command
+	Queue     = sections.Queue
+	Queued    = sections.Queued
 )
 
 // The kinds of events.
@@ -46,6 +50,7 @@ const (
 	Answered         = sections.Answered
 	Note             = sections.Note
 	ModeChanged      = sections.ModeChanged
+	CommandsTold     = sections.CommandsTold
 )
 
 // The states of an Activity and of a kept Turn.
@@ -83,7 +88,7 @@ func (h *Head) Serve(port int, needs Needs) (*Window, error) {
 			if action == "say" {
 				why = pages.Say(text)
 			} else {
-				why = pages.Decide(card, value)
+				why = pages.Decide(card, value, text)
 			}
 			if why != "" {
 				return shell.Reply{Status: "refused", Text: why}

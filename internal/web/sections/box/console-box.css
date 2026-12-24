@@ -1,0 +1,11 @@
+/* The lists beside the message box: files of the project, the engine's functions. */
+#console-shell .cx-box { box-sizing:border-box; margin-bottom:8px; padding:4px; background:var(--panel); border:1px solid var(--line); border-radius:var(--radius-lg); box-shadow:var(--shadow); }
+#console-shell .cx-box[hidden], #console-shell .cx-top[hidden] { display:none; }
+#console-shell .cx-top { display:flex; align-items:center; padding-inline-start:10px; border-bottom:1px solid var(--line); }
+#console-shell .cx-list { max-height:min(320px,40dvh); overflow-y:auto; }
+#console-shell .console-compose .cx-row { display:flex; flex-wrap:wrap; align-items:baseline; gap:2px 12px; width:100%; min-height:38px; padding:7px 10px; color:var(--text); text-align:start; white-space:normal; overflow-wrap:anywhere; }
+#console-shell .cx-row strong { font:500 13px/1.4 var(--mono); }
+#console-shell .cx-row span { flex:1 1 220px; min-width:0; color:var(--muted); font:13px/1.4 var(--sans); }
+#console-shell .console-compose .cx-row[data-at] { background:var(--hover); }
+#console-shell .cx-said { margin:0; padding:7px 10px; color:var(--muted); font:13px/1.5 var(--sans); }
+#console-shell .cx-said[hidden] { display:none; }

@@ -141,3 +141,9 @@
 .cv .ct-text .ct-actions { padding-left:0; padding-top:12px; }
 #console-shell .cv .ct-toggle:disabled { cursor:default; }
 .cv .ct-row[data-state="none"] .ct-toggle:disabled { opacity:1; }
+.cv .ct-note { display:grid; gap:8px; padding:0 0 18px 30px; }
+.cv .ct-note[hidden] { display:none; }
+@media (max-width:719px) { .cv .ct-note { padding-left:28px; } }
+.cv .ct-note input.ct-field { min-height:40px; padding:6px 12px; border:1px solid var(--control-edge); border-radius:var(--radius-sm); background:var(--panel); color:var(--text); font:14px/1.5 var(--sans); }
+.cv .ct-note h3 { margin:6px 0 0; font:600 13px/1.4 var(--sans); }
+.cv .ct-note [aria-pressed="true"] { border-color:var(--accent); color:var(--accent); }

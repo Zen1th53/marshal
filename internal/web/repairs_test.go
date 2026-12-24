@@ -405,7 +405,7 @@ func TestWaitingMemoryAndUntimedStep(t *testing.T) {
 
 	c := newBrowser(t)
 	c.module("consoleNames", "console-engines.js")
-	c.script("console-marks.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-reading.js", "console-thread.js",
+	c.script("console-marks.js", "console-ask.js", "console-particles.js", "console-living.js", "console-level.js", "console-thread-turn.js", "console-reading.js", "console-thread.js",
 		"console-composer.js", "console-provider.js", "console-conversation.js")
 	c.run(talkPage)
 	c.run(`talk.update(frame([{id: "t1", state: "complete", prompt: "Hello", blocks: [{id: "b1", kind: "tool_use", state: "complete", text: "Read a.go", tookMs: 0}, {id: "b2", kind: "tool_use", state: "complete", text: "Read b.go", tookMs: 4}]}]))`)

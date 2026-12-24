@@ -1,0 +1,5 @@
+{
+  "address": "web/sections/conversation/waiting",
+  "does": "The messages of one conversation that wait for their turn, in their order.",
+  "children": []
+}

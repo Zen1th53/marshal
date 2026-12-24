@@ -30,6 +30,9 @@ type (
 	Changed           = sections.Changed
 	WorkLine          = sections.WorkLine
 	Delivery          = sections.Delivery
+	Departure         = sections.Departure
+	OwnChanges        = sections.OwnChanges
+	WorkStep          = sections.WorkStep
 	MapNeeds          = sections.MapNeeds
 	IndexLine         = sections.IndexLine
 	MapLook           = sections.MapLook
@@ -38,6 +41,10 @@ type (
 	MapLine           = sections.MapLine
 	MapArea           = sections.MapArea
 	MapRevision       = sections.MapRevision
+	PartFunction      = sections.PartFunction
+	Course            = sections.Course
+	CourseStep        = sections.CourseStep
+	CourseWay         = sections.CourseWay
 	MapEvent          = sections.MapEvent
 	MapActivity       = sections.MapActivity
 	MapQuestion       = sections.MapQuestion
@@ -63,8 +70,20 @@ type (
 	CrashQuestion     = sections.CrashQuestion
 	InstallChoice     = sections.InstallChoice
 	Outcome           = sections.Outcome
+	SentReport        = sections.SentReport
 	LogsNeeds         = sections.LogsNeeds
 	LogLine           = sections.LogLine
+	LimitsNeeds       = sections.LimitsNeeds
+	Account           = sections.Account
+	LimitSpan         = sections.LimitSpan
+	TeamNeeds         = sections.TeamNeeds
+	TeamEngine        = sections.TeamEngine
+	SignInWay         = sections.SignInWay
+	TeamButton        = sections.TeamButton
+	Known             = sections.Known
+	ComputerNeeds     = sections.ComputerNeeds
+	Reading           = sections.Reading
+	Space             = sections.Space
 	Browsers          = sections.Browsers
 )
 
@@ -80,6 +99,8 @@ const (
 	WorkProgress     = sections.WorkProgress
 	WorkFinished     = sections.WorkFinished
 	WorkFailed       = sections.WorkFailed
+	WorkToDo         = sections.WorkToDo
+	WorkHelpers      = sections.WorkHelpers
 	RunRunning       = sections.RunRunning
 	RunFinished      = sections.RunFinished
 	RunStopped       = sections.RunStopped
@@ -100,6 +121,9 @@ const (
 	MemoryFact       = sections.MemoryFact
 	MemoryPreference = sections.MemoryPreference
 	MemoryWarning    = sections.MemoryWarning
+	NotKnown         = sections.NotKnown
+	Yes              = sections.Yes
+	No               = sections.No
 )
 
 // ErrNoMap says that nobody has drawn a map yet, ErrMapChanged that the user chose

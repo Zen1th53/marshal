@@ -87,6 +87,8 @@ func (s *Server) serve(w http.ResponseWriter, q *http.Request) {
 		post = s.signedIn(s.serveTalk)
 	case "/api/do":
 		post = s.signedIn(s.serveDo)
+	case "/api/link":
+		post = s.signedIn(s.serveLink)
 	case "/api/conversation/file":
 		post = s.signedIn(s.serveFile)
 	}
@@ -277,6 +279,17 @@ func (s *Server) serveDo(w http.ResponseWriter, q *http.Request) {
 	if data, ok := jsonBody(w, q, maxTalkBody); ok {
 		answer(w, http.StatusOK, s.site.Do(data))
 	}
+}
+
+// serveLink gives the page a link for another browser, so that nobody has to go
+// back to the terminal for one.
+func (s *Server) serveLink(w http.ResponseWriter, _ *http.Request) {
+	link, err := s.Link()
+	if err != nil {
+		refuse(w, http.StatusServiceUnavailable, "The link could not be made. Press again.")
+		return
+	}
+	answer(w, http.StatusOK, map[string]string{"status": "done", "link": link})
 }
 
 // serveFile takes a file of any kind. A page that is not Marshal's own is

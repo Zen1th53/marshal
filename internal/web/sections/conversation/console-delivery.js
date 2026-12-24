@@ -44,6 +44,7 @@ function createConsoleDelivery(thread, host) {
 
   let conversation = "", owner = false, online = false, busy = false, disposed = false;
   let past = [], live = [], shown = [], loading = false, begins = "";
+  let now = "Send now"; // what sending a waiting message at once means
   let queue = null, limit = null, drawn = "", editing = null, removing = "", asked = 0, whole = "";
 
   // One press is one request. A lost answer is asked for again under the same
@@ -190,7 +191,7 @@ function createConsoleDelivery(thread, host) {
     if (!message.fromMarshal && draftBox()) named("Pull back", () => pull(message));
     if (!message.fromMarshal) named("Edit", () => edit(message));
     if (!message.fromMarshal && message.state === "intent") {
-      named("Send now", () => act({action: "send-now", message: message.id, revision: message.revision}));
+      named(now, () => act({action: "send-now", message: message.id, revision: message.revision}));
     }
     named("Remove", () => {
       removing = message.id;
@@ -209,7 +210,7 @@ function createConsoleDelivery(thread, host) {
   function draw(force) {
     const messages = queue || [];
     const reset = new Date(limit?.until || NaN), passed = reset <= Date.now();
-    const key = JSON.stringify([conversation, owner, messages, limit, passed, !!draftBox()]);
+    const key = JSON.stringify([conversation, owner, messages, now, limit, passed, !!draftBox()]);
     if (key === drawn && !force) return;
     const had = below.contains(document.activeElement) && document.activeElement.getAttribute("aria-label");
     drawn = key;
@@ -219,16 +220,16 @@ function createConsoleDelivery(thread, host) {
     if (lost) {
       const box = make("div", "command-confirm");
       box.setAttribute("role", "group");
-      box.setAttribute("aria-label", "Did this message arrive?");
-      box.append(make("strong", "", "Did this message arrive?"), make("p", "", lost.text),
-        make("p", "cc-reason", "Marshal lost the provider before it confirmed the message. Later messages wait for your answer."));
+      box.setAttribute("aria-label", "Send this message again?");
+      box.append(make("strong", "", "Send this message again?"), make("p", "", lost.text),
+        make("p", "cc-reason", "Marshal was closed before the reply was done. The engine can have done a part of it already."));
       if (owner) {
         const answer = (what, body) => {
           const el = button(what, () => act({message: lost.id, ...body}));
           el.setAttribute("aria-label", what);
           box.append(el);
         };
-        answer("It arrived", {action: "arrived"});
+        answer("Leave it", {action: "arrived"});
         answer("Send again", {action: "send-again", newId: host.id()});
       }
       face.push(box);
@@ -317,10 +318,10 @@ function createConsoleDelivery(thread, host) {
   }
 
   function update(frame) {
-    const now = frame.conversation;
-    if ((now?.id || "") !== conversation) {
+    const talk = frame.conversation;
+    if ((talk?.id || "") !== conversation) {
       sessions?.close();
-      conversation = now?.id || "";
+      conversation = talk?.id || "";
       past = []; live = []; shown = [];
       begins = removing = said.textContent = start.textContent = "";
       editing = null;
@@ -329,10 +330,11 @@ function createConsoleDelivery(thread, host) {
     owner = !!frame.act;
     if (!owner) sessions?.close();
     older.disabled = loading;
-    queue = now?.queue || null;
-    limit = now?.limit || null;
-    above.hidden = below.hidden = !now;
-    if (!now) return frame;
+    queue = talk?.queue || null;
+    limit = talk?.limit || null;
+    now = talk?.sendNow || "Send now";
+    above.hidden = below.hidden = !talk;
+    if (!talk) return frame;
     draw(false);
     for (const el of below.querySelectorAll("button")) if (!busy && !editing?.gone) el.disabled = false;
     if (!frame.thread?.available || frame.thread.resync) {
@@ -341,7 +343,7 @@ function createConsoleDelivery(thread, host) {
       return frame;
     }
     join(frame.thread.turns || []);
-    older.hidden = !!begins || !(frame.thread.truncated || now.oldest > 1 || past.length);
+    older.hidden = !!begins || !(frame.thread.truncated || talk.oldest > 1 || past.length);
     if (!begins && past.length >= pastLimit) {
       older.hidden = true;
       start.textContent = "No more earlier messages can be shown at once.";

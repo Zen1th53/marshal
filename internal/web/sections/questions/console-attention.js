@@ -16,6 +16,7 @@
 //
 // mountNotify(menu) adds the "Notify me" switch. Optional
 // controller.reveal() brings the card's view to the front.
+import "./console-ask.js";
 import {diffView} from "./console-diff.js";
 import {engineName} from "./console-engines.js";
 
@@ -234,9 +235,10 @@ export function createAttention(root, controller) {
       if (wait.textContent !== label) wait.textContent = label;
     }
     const facts = element("div", "ca-facts");
+    facts.onclick = () => measure(); // The whole line of a command can be longer.
     let told;
     function tell() {
-      told = JSON.stringify([model.lines, model.command, model.copy]);
+      told = JSON.stringify([model.lines, model.command, model.copy, model.asked]);
       const edit = model.actions.find(a => a.edit && a.choice?.id === "requirements.edit");
       facts.replaceChildren(...model.lines.map(line => {
         const key = model.lineKeys?.get(line), name = key && line.split(" · ")[0];
@@ -256,8 +258,8 @@ export function createAttention(root, controller) {
           openEditor(edit, null, key);
         };
         return row;
-      }), ...(model.command ? [element("pre", "", model.command)] : []), ...(model.copy ? [copyBox(model.copy)] : []));
-      if (model.lines.length || model.command) facts.tabIndex = 0;
+      }), ...(model.command ? [element("pre", "", model.command)] : []), ...(model.asked ? consoleAsk.show(model.asked) : []), ...(model.copy ? [copyBox(model.copy)] : []));
+      if (model.lines.length || model.command || model.asked) facts.tabIndex = 0;
     }
     // What Marshal cannot do from here is given to take along, never to type.
     function copyBox(text) {
@@ -397,8 +399,8 @@ export function createAttention(root, controller) {
         disableActions(false);
         message("The figures changed. Choose again.");
       }
-      if (model !== updated && JSON.stringify([updated.lines, updated.command, updated.copy]) !== told) {
-        Object.assign(model, {lines: updated.lines, command: updated.command, copy: updated.copy, lineKeys: updated.lineKeys});
+      if (model !== updated && JSON.stringify([updated.lines, updated.command, updated.copy, updated.asked]) !== told) {
+        Object.assign(model, {lines: updated.lines, command: updated.command, copy: updated.copy, asked: updated.asked, lineKeys: updated.lineKeys});
         tell();
         measure();
       }
@@ -547,7 +549,7 @@ export function createAttention(root, controller) {
       const back = action.cap?.op === "task/return";
       const plan = action.cap?.op === "run/plan.comment";
       const reason = confirm?.text && /^Reason then Enter:\s*$/.test(confirm.prompt || "");
-      const prompt = confirm ? reason ? "Why not? Marshal reads your reason." : confirm.prompt || confirm.label :
+      const prompt = action.why ? "Why not? Your words go with the answer." : confirm ? reason ? "Why not? Marshal reads your reason." : confirm.prompt || confirm.label :
         edit ? "New text" : plan ? "What should change in the plan?" :
           action.changes ? "What should change before delivery?" : "What should change?";
       message(prompt, !confirm || confirm.text);
@@ -587,9 +589,9 @@ export function createAttention(root, controller) {
       }
       const row = element("div", "ca-send");
       note.append(row);
-      const submit = button(row, (reason ? "Deny with this reason" : confirm?.label) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
+      const submit = button(row, (action.why || (reason ? "Deny with this reason" : confirm?.label)) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
         const text = input?.value || "";
-        if (action.changes && !text.trim()) {
+        if ((action.changes || action.why) && !text.trim()) {
           message(prompt);
           input.focus();
           return;
@@ -661,13 +663,13 @@ export function createAttention(root, controller) {
       page.open(0);
     }
     function draw() {
-      card.setAttribute("aria-label", [model.title, model.command].filter(Boolean).join(" · "));
+      card.setAttribute("aria-label", [model.title, model.command || model.asked?.command].filter(Boolean).join(" · "));
       for (const [name, on] of [["data-compact", model.compact], ["data-result", model.quiet], ["data-list", model.list], ["data-planner", model.planner]]) {
         if (on) card.setAttribute(name, "");
         else card.removeAttribute(name);
       }
       if (title.textContent !== model.title) title.textContent = model.title;
-      if (JSON.stringify([model.lines, model.command, model.copy]) !== told) tell();
+      if (JSON.stringify([model.lines, model.command, model.copy, model.asked]) !== told) tell();
       model.actions.forEach((action, i) => {
         if (action.button) return;
         action.button = button(answers, action.label, () => choose(action), i === model.main && !model.list);
@@ -782,7 +784,7 @@ function mayNotify(doc, kind) {
 }
 
 // Activity notices never carry a task, command, link or error text.
-export function notifyActivity(kind, key, message) {
+export function notifyActivity(kind, key, message, place = "activity") {
   if (!mayNotify(document, kind)) return;
   try {
     const notice = new Notification("Marshal", {
@@ -791,7 +793,7 @@ export function notifyActivity(kind, key, message) {
     notice.onclick = () => {
       window.focus();
       notice.close();
-      location.hash = "#console/activity";
+      location.hash = "#console" + (place === "chat" ? "" : "/" + place);
     };
   } catch { /* Page notices are unavailable in some browsers. */ }
 }
@@ -1043,7 +1045,7 @@ function selection(f, kind, review, controller) {
   const editable = (d?.lines || []).filter(l => l.key);
   const tokens = f.act?.tokens || {};
   const caps = controller.work && f.act?.card ? (f.settingsActions?.capabilities || []).filter(c => c.token) : [];
-  let title = "Waiting on you", diffs = [], diffNote = "", subject, command = "", copy = "", planner = false;
+  let title = "Waiting on you", diffs = [], diffNote = "", subject, command = "", copy = "", asked = null, planner = false;
   const lineKeys = new Map(), heads = new Set();
 
   function work(cap, label, edit) {
@@ -1097,7 +1099,12 @@ function selection(f, kind, review, controller) {
     }
     const question = d.kind === "ask" && d.title?.startsWith("Marshal asks · ") && d.lines?.[0];
     const inTitle = question?.text && !question.label && !question.key && !question.note;
-    if (inTitle) title = question.text;
+    if (inTitle) {
+      // The title says what is asked. The command or the changed lines stand under it.
+      const ask = consoleAsk.read(question.text);
+      title = ask.lead;
+      if (title !== question.text) asked = ask;
+    }
     const helper = inTitle && d.summary === "your answer goes to the Marshal chat as your own message";
     // The corner names keys, or what the card says anyway.
     lines.push(helper || tool || command === d.summary ? "" : upper(d.summary), upper(d.changedNote), d.selfApproval);
@@ -1145,6 +1152,11 @@ function selection(f, kind, review, controller) {
       const key = d.kind === "ask" && /^[1-9]$/.test(c.key) ? c.key : undefined;
       actions.push({choice: c, label, key, name, edit,
         run: (shown, extra) => controller.decide(c, extra, label, shown)});
+      // A No can say why in the same step.
+      if (d.words && c.no) {
+        actions.push({choice: c, label: label + ", and say why", name: name + "#why", why: label, edit: true,
+          run: (shown, extra) => controller.decide(c, extra, label, shown)});
+      }
     }
     const comment = caps.find(c => c.op === "run/plan.comment" && c.target.kind === "run");
     if (d.plan && comment) work(comment, "Request plan edits", true);
@@ -1324,12 +1336,12 @@ function selection(f, kind, review, controller) {
   const moving = d?.kind === "codex-account" || progress;
   const identity = JSON.stringify([kind, f.console.quietResult, f.console.mode,
     moving ? null : f.act?.card, subject, d?.revision, d?.binding,
-    d?.plan?.digest, title, moving ? null : lines, details?.scope, task?.result, diffs,
+    d?.plan?.digest, title, asked, moving ? null : lines, details?.scope, task?.result, diffs,
     actions.map(a => [a.name, a.label, a.key, a.cap && {...a.cap, token: undefined}])]);
   // A hand-in and a delivery are reviewed: their changes are on the way.
   const awaits = !diffs.length && !!controller.evGet && !f.console.quietResult && (!!link?.resultId || d?.kind === "delivery");
   const said = kind === "chat" && !!f.nowLine?.chatAsked && !f.nowLine.chatPrompt && !actions.length;
-  return {identity, key, said, title, command, copy, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, progress: progress || d?.kind === "finished", main: 0, quiet: f.console.quietResult,
+  return {identity, key, said, title, command, copy, asked, planner, lineKeys, heads, awaits, result: task?.result, list: (d?.kind === "ask" || planner) && actions.length > 1, noticeTitle, moving, progress: progress || d?.kind === "finished", main: 0, quiet: f.console.quietResult,
     compact: (!!task && !d && kind !== "approval") || ["architecture", "delivery", "finished"].includes(d?.kind),
     lines: lines.filter(Boolean), editable, actions, diffs, diffNote, delivery: d?.kind === "delivery"};
 }
