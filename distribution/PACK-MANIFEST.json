@@ -3676,8 +3676,8 @@
     },
     {
       "path": "internal/app/host_session_decisions.go",
-      "sha256": "b74826a570c93444218196e89601d7b51cce207adfb6fca99893558af866e0a7",
-      "bytes": 15175
+      "sha256": "0e0de9eeb31315883b770eb8c0eb8ed9177fac475c4331bf2a2b46994c12ab45",
+      "bytes": 15627
     },
     {
       "path": "internal/app/host_session_decisions_test.go",
@@ -3736,8 +3736,8 @@
     },
     {
       "path": "internal/app/host_session_model_test.go",
-      "sha256": "86e006037f88a8bec14e98d87aed3ca04730dd53779d1dc0b5fa38abe78e01bf",
-      "bytes": 2276
+      "sha256": "1f9c2f587372065f05c7e2ebd86ca76d34513c79721b341b06f0c96199f8a397",
+      "bytes": 2802
     },
     {
       "path": "internal/app/host_session_notice_test.go",
@@ -9621,8 +9621,8 @@
     },
     {
       "path": "internal/chattransport/acp/acptest/README.md",
-      "sha256": "f3338e4e2424bbc504f19876635016af1a687ff732559a64616f843c1d105644",
-      "bytes": 6136
+      "sha256": "edf7e3ba2bfc43d01f514c0fa8ee033d23979128e89c5be8983c1421bd6d0455",
+      "bytes": 6310
     },
     {
       "path": "internal/chattransport/acp/acptest/acptest_test.go",
@@ -9631,8 +9631,8 @@
     },
     {
       "path": "internal/chattransport/acp/acptest/agent.go",
-      "sha256": "d13fc3a3c5c7447eda59f386bef2a4c472b51248224d095198864f718be91bd8",
-      "bytes": 30014
+      "sha256": "16f787e43345c1ca8a0ab32424cea117605049a3343f9fdb41bb188490290c65",
+      "bytes": 30157
     },
     {
       "path": "internal/chattransport/acp/acptest/cliagent/cliagent.go",
@@ -9641,8 +9641,8 @@
     },
     {
       "path": "internal/chattransport/acp/acptest/face.go",
-      "sha256": "f5e92b9fbc846688968ba52ddaf83e137025952392185fee326ea7dbb84e0519",
-      "bytes": 16085
+      "sha256": "7342afe1084607be7bc16421939059cd38e700cf421ec0031d9d3e6f6cf8f7a9",
+      "bytes": 17404
     },
     {
       "path": "internal/chattransport/acp/acptest/runner.go",
@@ -9885,9 +9885,14 @@
       "bytes": 10294
     },
     {
+      "path": "internal/chattransport/acp/claude_calls_test.go",
+      "sha256": "2317093717b89d74d7bb70298a509b9162bc9395b457bba412af4aac37a99bff",
+      "bytes": 6837
+    },
+    {
       "path": "internal/chattransport/acp/claudeacp.go",
-      "sha256": "4ebe6ac89da8375d96fd2719dcc3ca8a9cd83c408d75a86955dfb29de008dfe2",
-      "bytes": 14930
+      "sha256": "e22294928bf3853801ef6c20b58d4092755de8e9fa394fc081a97be9234f0a61",
+      "bytes": 16295
     },
     {
       "path": "internal/chattransport/acp/claudeacp_test.go",
@@ -9916,8 +9921,8 @@
     },
     {
       "path": "internal/chattransport/acp/edits.go",
-      "sha256": "35318acebeffbf6dc4e328da2f3c22eece8661e2298933c832b88fde29160b23",
-      "bytes": 9095
+      "sha256": "c9f31166a3dd0eaeeedff4053d6624602e772b99c16a8e817cb4566b09271c81",
+      "bytes": 9839
     },
     {
       "path": "internal/chattransport/acp/edits_test.go",
@@ -9936,8 +9941,8 @@
     },
     {
       "path": "internal/chattransport/acp/facts.go",
-      "sha256": "6e97c6b5bb0e70aa032f7d267cbb7b08e5adf5197aaddebd88a715dafe940a78",
-      "bytes": 17666
+      "sha256": "280aa6e972862639110ff1150a6f8543767aa42e377f0bf404b91a0595a8fccc",
+      "bytes": 18587
     },
     {
       "path": "internal/chattransport/acp/facts_test.go",
@@ -9946,8 +9951,8 @@
     },
     {
       "path": "internal/chattransport/acp/helpers.go",
-      "sha256": "644ee651fb9d81590b039c2b1e217b5b3664f18d7f8b3b0baeeea0faf8e099e3",
-      "bytes": 7755
+      "sha256": "af47de8f429e660093e455efc0337f5a7898375281c5043cd8f325261bd6fbe7",
+      "bytes": 7812
     },
     {
       "path": "internal/chattransport/acp/hooks_test.go",
@@ -9986,8 +9991,8 @@
     },
     {
       "path": "internal/chattransport/acp/session.go",
-      "sha256": "c5bd7702947b2a13dc9dd9a4460bc590a2c9cca64b247482d9fc5646b45e96c7",
-      "bytes": 56719
+      "sha256": "5ad538a510cec699d6ec1c1ffd824425a7561c66d82372fd01c92b5c7aaec2fc",
+      "bytes": 59279
     },
     {
       "path": "internal/chattransport/acp/session_test.go",
@@ -20296,8 +20301,8 @@
     },
     {
       "path": "internal/tui/boardv2_cards_decision.go",
-      "sha256": "ecd74428d11f3477b4b0c42319c1cf9766f5226f47316b03886f43f8f79eb6bc",
-      "bytes": 23321
+      "sha256": "8c39c1d6917c1f55e1fc1e738c6cda60be8ea0d0b8116bffe8e739cb1057e0d1",
+      "bytes": 23476
     },
     {
       "path": "internal/tui/boardv2_cards_governed_test.go",
@@ -21161,13 +21166,13 @@
     },
     {
       "path": "internal/tui/console_card_click_test.go",
-      "sha256": "9b278651cdbfefc367c55175364ed5801b5502b470d057d7cca273035401c0ab",
-      "bytes": 9523
+      "sha256": "5267bcf18e0738591ffe1085c6bb47c658c236ec131c8a0661d02ee63b70031b",
+      "bytes": 9515
     },
     {
       "path": "internal/tui/console_card_order_test.go",
-      "sha256": "caad4a56c89e0e4b1cf89576182238d4f61b34afa53c138282aedc9f7f5088bd",
-      "bytes": 7429
+      "sha256": "58ccfa7db4498045d513df6ec7bc5b1e6b1919ddf2909bb204a3b53c1ba6bb2c",
+      "bytes": 7412
     },
     {
       "path": "internal/tui/console_chat_speed.go",
@@ -21861,8 +21866,8 @@
     },
     {
       "path": "internal/tui/hand_click.go",
-      "sha256": "76c1c1b0578fae4ad67b81253e9c07ad94426764d1fefaafcfb917e323d4dd99",
-      "bytes": 10549
+      "sha256": "bbcbb0564085db79f04a9a253cc6d471ebd23d56da76257855f08f8247a1fa3e",
+      "bytes": 10705
     },
     {
       "path": "internal/tui/hand_click_test.go",
@@ -21873,6 +21878,16 @@
       "path": "internal/tui/hand_earlier.go",
       "sha256": "ae3e8877fdd4c70abc0ce5dc21507ad2a8ad9e9bb684a001695f70f72fa2315c",
       "bytes": 1464
+    },
+    {
+      "path": "internal/tui/hand_lost.go",
+      "sha256": "0b7f498c9cbed60d6e9c36bad75424dd5d1a6c7cd000c2256e91301df12fb105",
+      "bytes": 4250
+    },
+    {
+      "path": "internal/tui/hand_lost_test.go",
+      "sha256": "f943d88bb54c3fdfa46040f456e630e7ed93d72844c8ab3935c4eea59b0bed6d",
+      "bytes": 4585
     },
     {
       "path": "internal/tui/hand_output.go",
@@ -21886,8 +21901,8 @@
     },
     {
       "path": "internal/tui/hand_session.go",
-      "sha256": "e45fc59f91bcdf2a75f4c9ce6b7f3e8023dcae024c4f8bf685c8d6341789439d",
-      "bytes": 37962
+      "sha256": "5a8e80bb6b9adc22a5a91ce12b518026402b9734fa13f3c9922d320446301b85",
+      "bytes": 38933
     },
     {
       "path": "internal/tui/hand_session_card_test.go",
