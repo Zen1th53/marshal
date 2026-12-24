@@ -13,7 +13,8 @@ type Needs struct {
 	// and the way back for the user's answers to the questions in it, with the
 	// engine's own ids. Only Create uses it, up to three times for one map, and
 	// ReadPart, up to twice; each text is complete in itself. Cancelling ctx stops
-	// the reply. It may be nil: then no map can be drawn and no part be read.
+	// the reply. What happens before the reply can come in it as KindProgress. It may
+	// be nil: then no map can be drawn and no part be read.
 	Converse func(ctx context.Context, text string) (events <-chan Event, answer func(question, choice string) error)
 	// Ask is the older form, without a way back for answers. It is used only when
 	// Converse is nil.
@@ -254,13 +255,17 @@ const (
 	KindQuestion Kind = "question"
 	KindFinished Kind = "finished"
 	KindFailed   Kind = "failed"
+	// KindProgress is one plain line, in Text, about what happens before the reply,
+	// such as an adapter that is being installed. It takes the place of the line
+	// before and is no part of the answer; an empty one takes the line away.
+	KindProgress Kind = "progress"
 )
 
 // Event is one event of a reply, both of the engine's to this branch and of
 // Create's and ReadPart's to the user. The field named after the kind is set.
 type Event struct {
 	Kind     Kind
-	Text     string // KindText: a piece to append. KindFailed: one plain sentence
+	Text     string // KindText: a piece to append. KindFailed and KindProgress: one plain sentence
 	Thinking Thinking
 	Activity Activity
 	Question Question
