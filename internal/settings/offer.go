@@ -125,6 +125,9 @@ type Start struct{ Engine, Model, Effort string }
 // Change is one changed setting. Its new value is in Now, which holds all values
 // after the change.
 type Change struct {
-	ID  string // "start", "permissions", "appearance", "navigation", "status-line", "open-web", "crash-reports"
+	// ID is "start", "permissions", "appearance", "navigation", "status-line",
+	// "open-web" or "crash-reports"; also "file-changes" until the root has stopped
+	// reading FileChanges.
+	ID  string
 	Now Values
 }

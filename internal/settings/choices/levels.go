@@ -78,6 +78,9 @@ func (b *Box) Value(id string) ([]byte, From, error) {
 		if c.id == FileChanges { // "ask" may be what could not be read
 			return write("ask"), FromDefault, err
 		}
+		if c.id == Permissions { // the user's own may be looser than the project's
+			return b.first(c), FromDefault, err
+		}
 	}
 	if data != nil {
 		return data, FromUser, err

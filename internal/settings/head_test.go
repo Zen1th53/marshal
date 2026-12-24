@@ -239,12 +239,17 @@ func TestSettings(t *testing.T) {
 		t.Fatalf("after all back %+v", values())
 	}
 
-	// A choice that cannot be read never turns into writing freely.
+	// A choice that cannot be read never turns into writing freely, nor into the
+	// user's mode where the project may have another.
+	click("permissions", "Claude", "Auto")
 	broken := needs
 	broken.Project.Get = func(string) ([]byte, error) { return nil, errors.New("unreadable") }
 	h.Connect(broken)
 	if v, err := h.Values(); err == nil || v.FileChanges != "ask" {
 		t.Fatalf("unreadable gave %q and %v", v.FileChanges, err)
+	}
+	if v, err := h.Values(); err == nil || v.Permissions != nil {
+		t.Fatalf("unreadable gave %v and %v", v.Permissions, err)
 	}
 	h.Connect(needs)
 

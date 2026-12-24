@@ -201,8 +201,8 @@ func (h *Head) ResetAll() error {
 
 // Values returns what counts now. With an error, what could not be read has its
 // default, except FileChanges, which is then "ask". No mode of an engine is safe
-// for all of them, so Permissions may then be empty although one was chosen: do
-// not start a conversation on it without saying so.
+// for all of them, so Permissions is then empty although one may have been chosen:
+// do not start a conversation on it without saying so.
 func (h *Head) Values() (Values, error) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
