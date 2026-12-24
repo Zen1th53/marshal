@@ -184,6 +184,32 @@ async function race() {
   assert.equal(a.root.all("SECTION").length, 0);
 }
 
+// A tool of the engine is asked for in plain words, with its file on a line of
+// its own, and a refusal asks why in a person's words.
+async function toolWords() {
+  const v = mount({decide(c, extra) {
+    if (!extra.confirmed) return {status: "done", confirm: {label: "Confirm Deny with a reason", prompt: "Reason then Enter: ", text: true}};
+    return {status: "done", text: "Request denied."};
+  }});
+  const f = decision("inbox", [{id: "inbox.return", label: "Deny with a reason"}]);
+  f.decision.title = "Allow marshal-tool Write /p/demo/a.txt?";
+  f.decision.summary = "this tool call · The Marshal asked to run Write in the native chat.";
+  v.update(f);
+  assert.match(v.root.textContent, /Let Marshal write this file\?/);
+  assert.match(v.root.textContent, /\/p\/demo\/a\.txt/);
+  assert.doesNotMatch(v.root.textContent, /marshal-tool|native chat/);
+  now += 500;
+  v.button("Deny with a reason").click();
+  await settle();
+  assert.match(v.root.textContent, /Why not\?/);
+  assert.doesNotMatch(v.root.textContent, /then Enter|Confirm Deny/);
+  assert.ok(v.button("Deny"));
+  f.decision.title = "Allow marshal-tool mcp__notes__add?";
+  const other = mount({});
+  other.update(f);
+  assert.match(other.root.textContent, /Let Marshal use mcp__notes__add\?/);
+}
+
 async function edits() {
   const sent = [];
   const v = mount({decide(c, extra) {
@@ -821,6 +847,7 @@ function savedAnswer() {
   beside.destroy();
   await keyboard();
   await race();
+  await toolWords();
   await edits();
   await review();
   await owner();

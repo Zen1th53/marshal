@@ -39,6 +39,15 @@ func runActionResultText(operation, state string) string {
 	return strings.ToUpper(words[:1]) + words[1:] + "."
 }
 
+// returnedTaskText is the Web Board's answer to a send-back. A Manual run parks
+// the task until the owner orders its build, so the answer must not promise one.
+func returnedTaskText(task string, manual bool) string {
+	if !manual {
+		return runActionResultText("return", "")
+	}
+	return task + " is sent back with your note. Nothing builds it yet: open Tasks and press Build again."
+}
+
 var (
 	staleBaseCode    = regexp.MustCompile(`\bstale_base\b(:?)`)
 	ownerRebuildText = regexp.MustCompile(`(?i)\bthe owner ordered another build\b`)

@@ -546,7 +546,8 @@ export function createAttention(root, controller) {
       const edit = action.choice?.id === "requirements.edit";
       const back = action.cap?.op === "task/return";
       const plan = action.cap?.op === "run/plan.comment";
-      const prompt = confirm ? confirm.prompt || confirm.label :
+      const reason = confirm?.text && /^Reason then Enter:\s*$/.test(confirm.prompt || "");
+      const prompt = confirm ? reason ? "Why not? Marshal reads your reason." : confirm.prompt || confirm.label :
         edit ? "New text" : plan ? "What should change in the plan?" :
           action.changes ? "What should change before delivery?" : "What should change?";
       message(prompt, !confirm || confirm.text);
@@ -586,7 +587,7 @@ export function createAttention(root, controller) {
       }
       const row = element("div", "ca-send");
       note.append(row);
-      const submit = button(row, confirm?.label || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
+      const submit = button(row, (reason ? "Deny" : confirm?.label) || (back ? "Send back" : action.changes ? "Send" : "Send the edit"), b => {
         const text = input?.value || "";
         if (action.changes && !text.trim()) {
           message(prompt);
@@ -944,6 +945,15 @@ function mergeOffer(f, words, runId, controller) {
   return {line: typed ? words.replace(typed[0], "") : words, task, cap: caps.length === 1 ? caps[0] : null};
 }
 
+// What a tool of the engine does, asked in plain words. Its file or command
+// stands on a line of its own.
+const toolAsk = {
+  Write: "Let Marshal write this file?", Edit: "Let Marshal change this file?",
+  MultiEdit: "Let Marshal change this file?", NotebookEdit: "Let Marshal change this notebook?",
+  Read: "Let Marshal read this file?", Bash: "Let Marshal run this command?",
+  WebFetch: "Let Marshal open this address?", WebSearch: "Let Marshal search the web for this?",
+};
+
 // runOffer is the button for a step that is the owner's to order: a build, or after the
 // last merge the final check or the delivery. It is offered only when the Board offers
 // exactly that step.
@@ -1047,6 +1057,12 @@ function selection(f, kind, review, controller) {
     // A command is read on a line of its own.
     command = d.kind === "inbox" && /^Allow command ([^]+)\?$/.exec(title)?.[1] || "";
     if (command) title = "Allow this command?";
+    // The engine's own name of a tool is not a word for the owner.
+    const tool = d.kind === "inbox" && /^Allow marshal-tool (\S+)(?: ([^]+))?\?$/.exec(title);
+    if (tool) {
+      title = toolAsk[tool[1]] || "Let Marshal use " + tool[1] + "?";
+      command = tool[2] || "";
+    }
     if (title === "Allow credential read?") {
       title = "Allow reading this file once? It holds secrets.";
       command = d.summary;
@@ -1056,8 +1072,8 @@ function selection(f, kind, review, controller) {
     if (inTitle) title = question.text;
     const helper = inTitle && d.summary === "your answer goes to the Marshal chat as your own message";
     // The corner names the terminal's own keys, or what the card says anyway.
-    lines.push(helper || command === d.summary ? "" : upper(d.summary), upper(d.changedNote), d.selfApproval);
-    if (d.kind === "inbox" && d.choices?.length) lines.push("Use a button on this card. Typing yes or no does not answer it.");
+    lines.push(helper || tool || command === d.summary ? "" : upper(d.summary), upper(d.changedNote), d.selfApproval);
+    if (d.kind === "inbox" && d.choices?.length) lines.push("Answer with a button here. A yes or no in the conversation does not count.");
     for (const node of d.nodes || []) lines.push([node.name, node.sub, node.changed && "changed by this goal"].filter(Boolean).join(" · "));
     for (const l of d.lines || []) {
       if (inTitle && l === question) continue;

@@ -139,6 +139,8 @@
   #console-shell { --aside: 0px; }
   #console-shell:has(.console-runs:not([hidden], .cr-ghost)) { --aside: -180px; --tools-at: 360px; }
   #console-shell:has(.console-runs:not([hidden], .cr-ghost)):not([data-start]) .console-column { padding-top: 50px; }
+  /* A section has buttons up to its right edge, so it gives up the width. */
+  #console-shell:has(.console-runs:not([hidden], .cr-ghost)) :is(#console-tasks, #console-section, #console-settings, #console-health, #console-logs) { margin-right: 360px; }
   /* The column itself stays, so that the tools in the corner keep their corner. */
   #console-shell :is(.console-column > :not(#console-thread, .console-earlier), .ct-viewport, .ct-jump, #console-composer, #console-feedback, #console-auto-dock, #console-offline) { translate: var(--aside) 0; }
 }

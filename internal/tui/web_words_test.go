@@ -71,3 +71,14 @@ func TestWebChecksArePlainWords(t *testing.T) {
 		}
 	}
 }
+
+// A Manual run parks a task that was sent back, so the answer names the step
+// that starts its build.
+func TestWebReturnNamesTheNextStep(t *testing.T) {
+	if got := returnedTaskText("order-1", true); got != "order-1 is sent back with your note. Nothing builds it yet: open Tasks and press Build again." {
+		t.Fatalf("manual: %q", got)
+	}
+	if got := returnedTaskText("order-1", false); got != "Task sent back for another build." {
+		t.Fatalf("auto: %q", got)
+	}
+}

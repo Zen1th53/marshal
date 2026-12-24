@@ -99,7 +99,8 @@ function mountConsoleConversation(historySlot, dockSlot, board) {
           const effects = receipt.effects;
           const replies = accepted && (!Array.isArray(effects) || effects.includes("owner-message") &&
             !effects.some(e => /^manual-request:/.test(e)));
-          return {accepted, replies, message: accepted && receipt.code === "queued_for_chat" ?
+          // The provider's part shows a message that waits, for as long as it waits.
+          return {accepted, replies, message: accepted && receipt.code === "queued_for_chat" && !session.provider ?
             "Queued for chat." : accepted ? "" : // the message itself appears
              board.receiptMessage({status: receipt.status})};
         }

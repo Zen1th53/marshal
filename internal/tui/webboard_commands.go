@@ -218,6 +218,10 @@ func (w *Workspace) webWorkCommand(a webboard.Action) webboard.Result {
 		execute = func() webboard.Result {
 			receipt, err := w.submitMarshalRunAction(service, a.localControl.Context(context.Background()), app.CommandEnvelope{ProjectID: a.runtime.ProjectIdentity(), SessionID: i.RunID, TargetID: i.Key, ExpectedVersion: i.Revision, IdempotencyKey: i.RequestID}, input)
 			r := webboard.Result{Status: "done", Text: runActionResultText(receipt.Operation, receipt.State)}
+			if receipt.Operation == "return" && receipt.State != "queued" {
+				run, err := service.Snapshot(context.Background(), i.RunID)
+				r.Text = returnedTaskText(i.Key, err == nil && run.Settings.EffectiveWorkMode() == marshal.WorkModeManual)
+			}
 			status := "applied"
 			if err != nil {
 				r = refusedErr(err)
