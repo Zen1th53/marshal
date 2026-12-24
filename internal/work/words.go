@@ -470,6 +470,10 @@ type Run struct {
 	// history: it waits for no word of the user, and when it is accepted, it was merged
 	// as a part of that one. Next can name one that came to nothing.
 	Newer string
+	// Wants says for what this run waits for the user, or is empty. Count and list what
+	// waits by it alone, in every window. A run with WantsLimit goes on with a
+	// ReworkOrder; Head.Decline puts it aside, and then it waits no longer.
+	Wants Wanted
 	// Dropped is what is in the user's branch and this work would take out of it, after a
 	// worker had brought the two together. Why says it in one sentence as long as the
 	// user has not decided.

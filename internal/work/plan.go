@@ -158,7 +158,7 @@ func (h *Head) keepTasks(list []plan.Task) ([]Task, error) {
 func (h *Head) storeTasks(tasks []Task) error {
 	data, err := json.Marshal(tasks)
 	if err == nil {
-		err = h.needs.Store.Save(Record{Kind: planKind, Key: planKey, Data: data})
+		err = h.put(Record{Kind: planKind, Key: planKey, Data: data})
 	}
 	if err != nil {
 		return errors.New("The task list could not be saved.")

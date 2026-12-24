@@ -12,8 +12,14 @@ func newer(all []kept) map[string]string {
 		at[k.ID] = k
 	}
 	for _, k := range all {
-		// What goes on after a merge begins from the user's branch: it is new work.
-		if from, there := at[k.From]; there && k.Branch != "" && (k.AskSolve || k.Base == from.Base) {
+		from, there := at[k.From]
+		if !there {
+			continue
+		}
+		// What goes on after a merge begins from the user's branch: it is new work. One
+		// that has not begun yet, or waits for its turn, has no branch and no base so far.
+		begins := k.State == Running && k.Branch == "" && from.State != RunAccepted
+		if begins || k.Branch != "" && (k.AskSolve || k.Base == from.Base) {
 			next[k.From] = append(next[k.From], k)
 		}
 	}

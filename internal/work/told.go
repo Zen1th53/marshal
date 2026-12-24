@@ -35,6 +35,8 @@ func (h *Head) waiting() (string, error) {
 		}
 		line := fmt.Sprintf("“%s” (run %s): %s", r.Task.Title, r.ID, stateWords(r))
 		switch {
+		case r.Wants == WantsLimit:
+			line += "; its worker met a usage limit, and nobody has gone on with it yet: " + r.Why
 		case r.Reviewing:
 			line += "; it is being reviewed now"
 		case len(r.Conflict) > 0:

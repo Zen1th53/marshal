@@ -65,6 +65,7 @@ func (h *Head) Talk(run string, on bool) error {
 	}
 	j.talk = on
 	j.mu.Unlock()
+	h.changed()
 	ring(j.poke)
 	return nil
 }
@@ -83,7 +84,10 @@ func (h *Head) next(ctx context.Context, j *job, last Event, cutOff bool) (messa
 	waiting := false
 	for {
 		j.mu.Lock()
-		j.asked = nil
+		if len(j.asked) > 0 { // the words have cut it off, or the engine did not wait
+			j.asked = nil
+			h.changed()
+		}
 		stay := j.talk && last.Kind == Finished && ctx.Err() == nil
 		if j.paused && ctx.Err() == nil && (cutOff || stay || len(j.words) > 0) {
 			j.mu.Unlock()

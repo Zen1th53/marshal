@@ -112,6 +112,9 @@ func Parted(ctx context.Context, git Git, top, one, other string) string {
 func Tip(ctx context.Context, git Git, top, branch string) (string, error) {
 	out, _, code := git(ctx, top, "rev-parse", "--verify", "--quiet", "refs/heads/"+branch+"^{commit}")
 	if code != 0 {
+		if strings.HasPrefix(branch, "marshal/") { // a worker's, whose name says nothing to the user
+			return "", errors.New("The branch with this work is not there any more.")
+		}
 		return "", fmt.Errorf("The branch %s is not there any more.", branch)
 	}
 	return strings.TrimSpace(out), nil
