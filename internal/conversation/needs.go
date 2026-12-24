@@ -25,7 +25,7 @@ type Needs struct {
 	// engine, where the message leaves it open; "" for the engine's own start
 	// mode. It is asked for a new conversation, and when a conversation goes over
 	// to another engine. After an error, a sentence the user can read, the message
-	// is not sent. It may be nil: then it is the engine's own start mode.
+	// is saved but not sent, and the next one asks again. It may be nil: then it is the engine's own start mode.
 	StartMode func(engine string) (mode string, err error)
 	// Known is a text about the project, such as what is remembered of it, that
 	// every new engine session is told before the first message; "" for nothing.

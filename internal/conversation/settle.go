@@ -9,10 +9,11 @@ import "cmp"
 // permission mode also stays only with its engine; for another one, and in a new
 // conversation, it is what Needs.StartMode says. Whether
 // file changes are asked for is not a matter of the conversation: there the
-// present setting comes first. The error is a sentence the user can read.
-func (h *Head) settle(m Message, isNew bool) (Message, error) {
+// present setting comes first. Both errors are sentences the user can read: with
+// noMode everything but the permission mode is settled.
+func (h *Head) settle(m Message, isNew bool) (settled Message, noMode, err error) {
 	if m.Engine != "" && m.Model != "" && m.Effort != "" && m.PermissionMode != "" && m.FileChanges != "" {
-		return m, nil
+		return m, nil, nil
 	}
 	var start, base EngineChoice
 	goesOn := false
@@ -22,11 +23,11 @@ func (h *Head) settle(m Message, isNew bool) (Message, error) {
 	if !isNew {
 		c, err := h.Open(m.Conversation)
 		if err != nil {
-			return m, err
+			return m, nil, err
 		}
 		if n := len(c.Turns); n > 0 {
 			last := c.Turns[n-1]
-			goesOn = last.Engine != ""
+			goesOn = last.Engine != "" && !last.ModeUnknown
 			base = EngineChoice{Engine: last.Engine, Model: last.Model, Effort: last.Effort, FileChanges: last.FileChanges, PermissionMode: last.PermissionMode}
 		}
 	}
@@ -45,13 +46,11 @@ func (h *Head) settle(m Message, isNew bool) (Message, error) {
 		if goesOn && m.Engine == base.Engine {
 			m.PermissionMode = base.PermissionMode
 		} else if h.needs.StartMode != nil && m.Engine != "" {
-			mode, err := h.needs.StartMode(m.Engine)
-			if err != nil {
-				return m, err
+			if m.PermissionMode, noMode = h.needs.StartMode(m.Engine); noMode != nil {
+				m.PermissionMode = ""
 			}
-			m.PermissionMode = mode
 		}
 	}
 	m.FileChanges = changes
-	return m, nil
+	return m, noMode, nil
 }

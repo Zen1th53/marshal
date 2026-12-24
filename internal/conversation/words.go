@@ -199,6 +199,8 @@ type Turn struct {
 	// was sent with, or of the one the engine went over to during the turn. The
 	// next message goes on in it. Empty is the engine's own start mode.
 	PermissionMode string `json:"permissionMode,omitempty"`
+	// ModeUnknown says that Needs.StartMode failed, so the message was not sent.
+	ModeUnknown bool `json:"modeUnknown,omitempty"`
 
 	Notes   []string  `json:"notes,omitempty"` // plain sentences about the engine's session
 	Reply   []Part    `json:"reply,omitempty"` // in the order it arrived

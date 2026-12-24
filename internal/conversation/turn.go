@@ -168,23 +168,28 @@ func (h *Head) carry(stop context.Context, live *running, m Message, isNew bool)
 			return Event{Kind: Failed, Text: err.Error()}
 		}
 	}
-	m, err := h.settle(m, isNew)
+	m, noMode, err := h.settle(m, isNew)
 	if err != nil {
 		return Event{Kind: Failed, Text: err.Error()}
 	}
 	turn := Turn{
 		ID: live.turn, Text: m.Text, About: m.About, Before: m.Before, Files: m.Files,
 		Engine: m.Engine, Model: m.Model, Effort: m.Effort, FileChanges: m.FileChanges,
-		PermissionMode: m.PermissionMode,
-		State:          TurnStopped, // what it is if Marshal itself ends before the turn does
-		Facts:          Facts{Engine: m.Engine, Model: m.Model, Sent: live.sent},
+		PermissionMode: m.PermissionMode, ModeUnknown: noMode != nil,
+		State: TurnStopped, // what it is if Marshal itself ends before the turn does
+		Facts: Facts{Engine: m.Engine, Model: m.Model, Sent: live.sent},
 	}
 	// The message is saved before it is sent. If that fails, saving the whole
 	// turn below fails as well and the user is told there.
 	_ = h.keep(m.Conversation, turn)
 	h.board.Start(m.Conversation, live.turn) // not earlier: a window that hears it opens the conversation
 
-	result := h.reply(stop, live, m, isNew)
+	var result reply.Result
+	if noMode != nil {
+		result.Failure = noMode.Error()
+	} else {
+		result = h.reply(stop, live, m, isNew)
+	}
 	turn.Reply = convertParts(result.Parts, live.desk.Close())
 	turn.Notes = result.Notes
 	if result.Mode != "" {

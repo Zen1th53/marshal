@@ -110,13 +110,46 @@ func TestPermissionModeStaysWithTheConversation(t *testing.T) {
 	if _, last := say(Message{Engine: "broken"}); last.Kind != Failed || last.Text != "The settings could not be read." {
 		t.Fatalf("an unknown start mode: %+v", last)
 	}
-	expect(nil, nil, 0, "read-only")
+	expect(nil, nil, 0, "")
 
 	// Without SetMode another mode opens another session.
 	h.Close()
 	needs.Engine.SetMode = nil
 	h = connected(needs)
-	say(Message{})
+	say(Message{Engine: "codex"})
 	say(Message{PermissionMode: "auto"})
 	expect([]string{"codex:read-only", "codex:auto"}, nil, 2, "auto")
+}
+
+// When the mode to start in cannot be told, nothing is sent in a wrong one, and
+// the new conversation is there to go on with.
+func TestUnknownStartModeIsAskedForAgain(t *testing.T) {
+	var opened []EngineChoice
+	engine := scripted(Event{Kind: Finished})
+	engine.Open = func(_ context.Context, c EngineChoice) (Session, error) {
+		opened = append(opened, c)
+		return "s", nil
+	}
+	for _, named := range []string{"", "default"} {
+		opened = nil
+		unread := errors.New("The settings could not be read.")
+		h := connected(Needs{Engine: engine, Store: memoryStore(),
+			StartMode: func(string) (string, error) { return "plan", unread }})
+		all := rest(t, h.Take(context.Background(), Message{Text: "Go", Engine: "claude", Model: "opus"}))
+		last := all[len(all)-1]
+		id := last.Conversation
+		c, err := h.Open(id)
+		if last.Kind != Failed || last.Text != unread.Error() || len(opened) != 0 || err != nil ||
+			len(c.Turns) != 1 || c.Turns[0].Text != "Go" || c.Turns[0].State != TurnFailed || c.Turns[0].PermissionMode != "" {
+			t.Fatalf("last %+v, opened %+v, saved %+v %v", last, opened, c, err)
+		}
+		want := "default"
+		if named == "" {
+			unread, want = nil, "plan"
+		}
+		all = rest(t, h.Take(context.Background(), Message{Conversation: id, Text: "Again", PermissionMode: named}))
+		if last = all[len(all)-1]; last.Kind != Finished || len(opened) != 1 || opened[0].PermissionMode != want || opened[0].Model != "opus" {
+			t.Fatalf("the next message: %+v, opened %+v", last, opened)
+		}
+	}
 }
