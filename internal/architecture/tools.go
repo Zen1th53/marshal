@@ -11,7 +11,7 @@ import (
 	"github.com/Zen1th53/marshal/internal/architecture/tell"
 )
 
-// mapTools tell an engine about the map. They only read.
+// mapTools tell an engine about the map. They only read, and change nothing that the user sees.
 func (p *Project) mapTools() []lookup.Tool {
 	part := lookup.Argument{Name: "part", About: "A part's id or name"}
 	paged := []lookup.Argument{{Name: "offset", About: "Where the page begins", Number: true}, {Name: "max_records", About: "Lines on a page, at most 200", Number: true}}
@@ -113,10 +113,11 @@ func (p *Project) tellHistory(_ context.Context, c lookup.Call) (string, error) 
 }
 
 func (p *Project) tellCheck(ctx context.Context, c lookup.Call) (string, error) {
-	r, err := p.Conform(ctx, c.Text("commit"))
+	now, _, err := p.check(ctx, c.Text("commit"))
 	if err != nil {
 		return "", err
 	}
+	r := report(now.of.Number, c.Text("commit"), now.made, now.found)
 	head := fmt.Sprintf("The code departs from revision %d of the map:", r.Revision)
 	if r.Matches {
 		head = fmt.Sprintf("The code matches revision %d of the map.", r.Revision)
